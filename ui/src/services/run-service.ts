@@ -87,7 +87,8 @@ export function createRunService(
 		},
 		async pickPath(kind, start, filter) {
 			if (!invoke) return undefined
-			const p = await run<string | null>("run.pickFailed", "pick_path", { kind, start: start || null, filter: filter ?? null })
+			// a plain path, not JSON
+			const p = await run<string | null>("run.pickFailed", "pick_path", { kind, start: start || null, filter: filter ?? null }, true)
 			return p ?? undefined
 		},
 		autostartNodes,

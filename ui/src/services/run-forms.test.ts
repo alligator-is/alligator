@@ -36,6 +36,8 @@ test("run service: start selects the node, tray texts follow the language", asyn
 			return undefined as T
 		}
 		if (cmd === "config_read") return "{\n}" as T
+		if (cmd === "pick_path") return (args?.kind === "folder" ? "C:\\Users\\x\\mein-netz" : null) as T
+		if (cmd === "copy_folder") return JSON.stringify({ dir: args?.to, files: ["a.root"] }) as T
 		return undefined as T
 	}
 	const i18n = createI18nService(undefined, "de")
@@ -53,6 +55,10 @@ test("run service: start selects the node, tray texts follow the language", asyn
 		await s.stop(2)
 		assert.equal(s.nodes.get()[0]?.state, "stopped")
 		assert.equal(await s.readConfig("x"), "{\n}", "read as text, not parsed")
+		assert.equal(await s.pickPath("folder"), "C:\\Users\\x\\mein-netz", "a plain path, not parsed")
+		assert.equal(await s.pickPath("open", "C:\\a", ["JSON", ["json"]]), undefined, "cancelled")
+		assert.deepEqual(calls.findLast(([c]) => c === "pick_path")?.[1], { kind: "open", start: "C:\\a", filter: ["JSON", ["json"]] })
+		assert.deepEqual(await s.copyFolder("C:\\a", "E:\\b"), { dir: "E:\\b", files: ["a.root"] })
 	} finally {
 		s.dispose()
 	}
