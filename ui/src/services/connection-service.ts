@@ -1,7 +1,7 @@
 import { defineService } from "../core/service-container.ts"
 import {
 	ConnectionServiceIdentity,
-	type AppError, type ConnectionInfo, type IConnectionService, type Invoke, type MakeChannel, type MethodInfo, type StreamEvent,
+	type AppError, type BalancedResult, type CandidateList, type ConnectionInfo, type IConnectionService, type Invoke, type MakeChannel, type MethodInfo, type StreamEvent,
 } from "../core/identities.ts"
 
 /** Whether `e` is an error of a Tauri command (`{ code, params }`). */
@@ -43,6 +43,13 @@ export function createConnectionService(invoke: Invoke | undefined, channel?: Ma
 		},
 		async describe(id) {
 			return JSON.parse(await run<string>("describe", { id })) as MethodInfo[]
+		},
+		async candidates(method, kind, needs) {
+			return JSON.parse(await run<string>("candidates", { method, kind, needs: needs ?? null })) as CandidateList
+		},
+		async balancedCall(method, args, options) {
+			const o = { needs: options?.needs ?? null, mode: options?.mode ?? null, key: options?.key ?? null }
+			return JSON.parse(await run<string>("balanced_call", { method, args: args.map(argText), ...o })) as BalancedResult
 		},
 		async openStream(id, method, args, onEvent, options) {
 			if (!channel) throw { code: "noTauri" } satisfies AppError

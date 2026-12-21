@@ -4,6 +4,7 @@
  * Selection and I18n are Alligator's own. Everything here works without React, so services can be
  * tested headless; only the shell types reference React components.
  */
+import type { HwInfo, LoadInfo } from "../services/load.ts"
 import type { ComponentType } from "react"
 import { createIdentity, type IDisposable } from "./service-container.ts"
 import type { Emitter, ReadonlyStore, Store } from "./store.ts"
@@ -207,6 +208,10 @@ export interface IConnectionService {
 	call(id: number, method: string, args: unknown[]): Promise<unknown>
 	/** Methods of the node (`$manifest`, `$describe`): kind, description and schemas, sorted by name. */
 	describe(id: number): Promise<MethodInfo[]>
+	/** Candidates of a distributed call over all connected nodes, ranked like the choice (SPEC 13.5). */
+	candidates(method: string, kind: number, needs?: string): Promise<CandidateList>
+	/** A distributed call over all connected nodes; names the node that answered. */
+	balancedCall(method: string, args: unknown[], options?: BalanceInput): Promise<BalancedResult>
 	/** Opens a stream (kind 2, or 1 and 3 with `options`); events go to `onEvent`. The result is the stream's handle. */
 	openStream(id: number, method: string, args: unknown[], onEvent: (e: StreamEvent) => void, options?: StreamOptions): Promise<number>
 	/** Writes bytes (`hex:…`, e.g. a result) to a file; the number of bytes. */
@@ -222,6 +227,18 @@ export interface IConnectionService {
 }
 /** Identity of the {@link IConnectionService}. */
 export const ConnectionServiceIdentity = createIdentity<IConnectionService>("ConnectionService")
+
+/** A provider in the ranking: `id` is the app's connection handle (`null` if not one of its own). */
+export type Candidate = {
+	id: number | null, peer: string, tier: number, cost: number, f: number, rtt: number, ownOpen: number,
+	load: LoadInfo | null, loadAgeMs: number, hw: HwInfo | null, measuredMs: number | null, state: string,
+}
+/** A provider left out: `must`, `paused` or `avoid`. */
+export type ExcludedCandidate = { id: number | null, peer: string, reason: string }
+export type CandidateList = { ranked: Candidate[], excluded: ExcludedCandidate[] }
+/** `needs` as JSON text (overrides `$describe` key by key), `mode` `cost`, `roundRobin` or `key`. */
+export type BalanceInput = { needs?: string, mode?: "cost" | "roundRobin" | "key", key?: string }
+export type BalancedResult = { value: unknown, id: number | null, peer: string }
 
 /** A method of a node from `$describe` (SPEC 7.2). */
 export type MethodInfo = {
@@ -260,6 +277,10 @@ export interface INetworkService {
 	refresh(id: number, quiet?: boolean): Promise<void>
 	/** Calls a method on a node. */
 	call(id: number, method: string, args: unknown[]): Promise<unknown>
+	/** Candidates of a distributed call over all connected nodes (errors rethrown, not reported). */
+	candidates(method: string, kind: number, needs?: string): Promise<CandidateList>
+	/** A distributed call over all connected nodes (errors rethrown, not reported). */
+	balancedCall(method: string, args: unknown[], options?: BalanceInput): Promise<BalancedResult>
 	/** Follows a stream until the result is disposed; errors on opening are reported and rethrown. */
 	openStream(id: number, method: string, args: unknown[], onEvent: (e: StreamEvent) => void, options?: StreamOptions): Promise<IDisposable>
 	/** An admin operation; errors are reported and rethrown. */
@@ -606,9 +627,13 @@ export type MetricSample = { t: number, connections: number }
 export interface IMetricsService {
 	/** Connection id → samples, oldest first. */
 	readonly samples: ReadonlyStore<Record<number, MetricSample[]>>
+	/** Connection id → the last `node.load.get` of nodes that report load (only the current value, no history). */
+	readonly loads: ReadonlyStore<Record<number, NodeLoad>>
 	/** Checks all nodes now. */
 	sample(): Promise<void>
 }
+/** What a node reports with `node.load.get` (SPEC 13.5). */
+export type NodeLoad = { load: LoadInfo, hw: HwInfo | null }
 /** Identity of the {@link IMetricsService}. */
 export const MetricsServiceIdentity = createIdentity<IMetricsService>("MetricsService")
 /** Identity of the {@link INicknameService}. */

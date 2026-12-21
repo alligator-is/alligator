@@ -11,7 +11,7 @@ import { ArrowRightRegular, BoardRegular, ErrorCircleRegular, GridRegular, PlayR
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
 	CommandServiceIdentity, MetricsServiceIdentity, NetworkServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
-	SigningServiceIdentity, type IShellService, type MetricSample, type NodeEntry, type RootInfo, type RunNode, type IssuedEntry,
+	SigningServiceIdentity, type IShellService, type MetricSample, type NodeEntry, type NodeLoad, type RootInfo, type RunNode, type IssuedEntry,
 } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
 import { logReducer, peersReducer, type LogItem, type PeerItem } from "../services/live.ts"
@@ -23,6 +23,7 @@ import { useText } from "../shell/Shell.tsx"
 import { IdText, PeerSymbol, shortId, symbolCells, timeText, useHideIds, useIdMask, useLive, useNickname } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
 import { useOwnPeers } from "./signing-panels.tsx"
+import { NodeLoadView } from "./candidates.tsx"
 
 /** Key of the workspace; the app starts in it. */
 export const OVERVIEW = "overview"
@@ -80,6 +81,7 @@ const useStyles = makeStyles({
 const ENGINE = { rust: "Rust", node: "Node.js", go: "Go" } as const
 const EMPTY = createStore<never[]>([])
 const NO_SAMPLES = createStore<Record<number, MetricSample[]>>({})
+const NO_LOADS = createStore<Record<number, NodeLoad>>({})
 const LOG = logReducer(20)
 
 /** A series of a live chart; `dashed` for the second one. */
@@ -307,7 +309,7 @@ function Empty() {
 }
 
 /** A connected node as a card: symbol, name, how it is reached, a status dot, small numbers, a live chart. */
-function NodeCard({ node, list }: { node: NodeEntry, list: MetricSample[] }) {
+function NodeCard({ node, list, load }: { node: NodeEntry, list: MetricSample[], load?: NodeLoad }) {
 	const styles = useStyles()
 	const t = useText()
 	const open = useOpen()
@@ -344,6 +346,7 @@ function NodeCard({ node, list }: { node: NodeEntry, list: MetricSample[] }) {
 						))}
 					</div>
 					<LiveChart title={null} series={series} spanS={spanS} height={64} plain />
+					<NodeLoadView value={load} />
 				</>
 			) : <Caption1 style={{ color: dot }}>{t(state === "forbidden" ? "overview.forbidden" : "overview.noAnswer")}</Caption1>}
 		</div>
@@ -351,7 +354,7 @@ function NodeCard({ node, list }: { node: NodeEntry, list: MetricSample[] }) {
 }
 
 /** All connected nodes as cards. */
-function NodesCard({ nodes, samples }: { nodes: NodeEntry[], samples: Record<number, MetricSample[]> }) {
+function NodesCard({ nodes, samples, loads }: { nodes: NodeEntry[], samples: Record<number, MetricSample[]>, loads: Record<number, NodeLoad> }) {
 	const styles = useStyles()
 	const t = useText()
 	return (
@@ -359,7 +362,7 @@ function NodesCard({ nodes, samples }: { nodes: NodeEntry[], samples: Record<num
 			<Subtitle2>{t("overview.nodes")}</Subtitle2>
 			{nodes.length === 0 ? <Caption1 className={styles.hint}>{t("overview.nodesNone")}</Caption1> : null}
 			<div className={styles.charts}>
-				{nodes.map((n) => <NodeCard key={n.id} node={n} list={samples[n.id] ?? []} />)}
+				{nodes.map((n) => <NodeCard key={n.id} node={n} list={samples[n.id] ?? []} load={loads[n.id]} />)}
 			</div>
 		</section>
 	)
@@ -508,6 +511,7 @@ export function OverviewView() {
 	const roots = useStore(signing?.roots ?? EMPTY)
 	const issued = useStore(signing?.issued ?? EMPTY)
 	const samples = useStore(metrics?.samples ?? NO_SAMPLES)
+	const loads = useStore(metrics?.loads ?? NO_LOADS)
 	const [now, setNow] = useState(() => Date.now())
 	useEffect(() => {
 		// fresh numbers right away, then the metrics service's rhythm
@@ -544,7 +548,7 @@ export function OverviewView() {
 						{list.map((w, i) => <WarningRow key={i} warning={w} />)}
 					</section>
 				) : null}
-				<NodesCard nodes={nodes} samples={samples} />
+				<NodesCard nodes={nodes} samples={samples} loads={loads} />
 				<section className={styles.card} aria-label={t("overview.started")}>
 					<Subtitle2>{t("overview.started")}</Subtitle2>
 					{started.length === 0 ? <Caption1 className={styles.hint}>{t("overview.startedNone")}</Caption1> : null}

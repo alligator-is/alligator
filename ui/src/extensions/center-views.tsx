@@ -8,7 +8,7 @@ import { Body1, Button, Caption1, makeStyles, Subtitle1, tokens } from "@fluentu
 import { ChevronDownRegular, ChevronRightRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import {
-	MetricsServiceIdentity, NetworkServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity, type MetricSample,
+	MetricsServiceIdentity, NetworkServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity, type MetricSample, type NodeLoad,
 } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -19,6 +19,7 @@ import { MethodDetail } from "./methods-panel.tsx"
 import { StatusTable } from "./status-view.tsx"
 import { LiveChart, nodeSeries, Tile, Tiles, useOpenCalls } from "./overview.tsx"
 import { NodeJsonPanel } from "./run-panels.tsx"
+import { NodeLoadView } from "./candidates.tsx"
 import { IssuePanel } from "./signing-panels.tsx"
 
 const useStyles = makeStyles({
@@ -37,6 +38,7 @@ const useStyles = makeStyles({
 
 const NO_SAMPLES = createStore<Record<number, MetricSample[]>>({})
 const NONE: MetricSample[] = []
+const NO_LOADS = createStore<Record<number, NodeLoad>>({})
 
 /** Network: the selected node (tiles, live chart, status on request) and the selected method. */
 function NetworkCenter() {
@@ -49,6 +51,7 @@ function NetworkCenter() {
 	const id = useStore(selection.node)
 	const selected = useStore(selection.method)
 	const samples = useStore(metrics?.samples ?? NO_SAMPLES)
+	const loads = useStore(metrics?.loads ?? NO_LOADS)
 	const mask = useIdMask()
 	const [table, setTable] = useState(false)
 	const node = nodes.find((n) => n.id === id)
@@ -74,6 +77,7 @@ function NetworkCenter() {
 					<Tile label={t("center.tile.profile")} value={String(status.profile ?? "–")} hint={t("nodes.kind." + node.kind)} />
 				</Tiles>
 			</div>
+			{loads[node.id] ? <div className={`${styles.card} ${styles.wide}`}><NodeLoadView value={loads[node.id]} /></div> : null}
 			<div className={styles.wide}><LiveChart title={t("center.live")} series={series} spanS={spanS} height={110} /></div>
 			<div className={styles.wide}>
 				<Button appearance="subtle" size="small" icon={table ? <ChevronDownRegular /> : <ChevronRightRegular />} aria-expanded={table} onClick={() => setTable(!table)}>

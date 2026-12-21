@@ -58,6 +58,30 @@ async fn call(
     admin::call(&c, id, &method, &args).await
 }
 
+/// Candidates of a distributed call over all connected nodes (SPEC 13.5, PLANUNG 64).
+#[tauri::command]
+async fn candidates(
+    c: State<'_, Connections>,
+    method: String,
+    kind: u8,
+    needs: Option<String>,
+) -> Result<String, AppError> {
+    admin::candidates(&c, &method, kind, needs.as_deref()).await
+}
+
+/// A distributed call over all connected nodes; the result names the node that answered.
+#[tauri::command]
+async fn balanced_call(
+    c: State<'_, Connections>,
+    method: String,
+    args: Vec<String>,
+    needs: Option<String>,
+    mode: Option<String>,
+    key: Option<String>,
+) -> Result<String, AppError> {
+    admin::balanced_call(&c, &method, &args, needs.as_deref(), mode, key).await
+}
+
 #[tauri::command]
 async fn describe(c: State<'_, Connections>, id: u32) -> Result<String, AppError> {
     admin::describe(&c, id).await
@@ -409,6 +433,8 @@ pub fn run() {
             disconnect,
             call,
             describe,
+            candidates,
+            balanced_call,
             open_stream,
             close_stream,
             save_bytes,

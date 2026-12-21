@@ -920,6 +920,7 @@ fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
         mode,
         key,
         idempotent: flag(a, "idempotent").then_some(true),
+        ..Default::default()
     };
     let targets = balance_targets(a, io)?;
     block_on(async {

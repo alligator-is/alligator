@@ -96,6 +96,8 @@ export type BalanceOptions = {
 	key?: string;
 	/** Overrides `idempotent` from `$describe`: may a failed call run again elsewhere? */
 	idempotent?: boolean;
+	/** Called with each chosen provider before the attempt; on success the last one answered. */
+	onChoose?: (peer: PeerId) => void;
 };
 
 /** What a connection tells about its provider: shared by all balancers (one watch per connection). */
@@ -392,6 +394,7 @@ async function choose(b: Balancer, name: string, kind: number, opts: BalanceOpti
 	if (!r) throw callError(CODE.unreachable, `no provider for ${name} fits`);
 	const p = ps.find((x) => compareBytes(x.conn.peer!, r!.candidate.id) === 0)!;
 	if (r.candidate.state === "probe") startProbe(b.health, p.conn.peer!);
+	opts.onChoose?.(p.conn.peer!);
 	const described = descs.map((d) => d?.idempotent).find((v) => typeof v === "boolean");
 	return { p, idempotent: opts.idempotent ?? described === true };
 }

@@ -198,9 +198,16 @@ func TestBalancedCallRetryAndPause(t *testing.T) {
 	b := NewBalancer(BalancerOptions{Conns: func() []*RPCConn { return conns }, Now: func() float64 { return now }, Random: func() float64 { return 0 }})
 	defer CloseBalancer(b)
 	rr := BalanceOptions{Mode: "roundRobin"}
+	// OnChoose names every chosen provider; the last one answered
 	for i := 0; i < 3; i++ {
-		if v, err := BalancedCall(ctx, b, "work", nil, rr); v != "y" {
+		var chosen []PeerID
+		named := rr
+		named.OnChoose = func(p PeerID) { chosen = append(chosen, p) }
+		if v, err := BalancedCall(ctx, b, "work", nil, named); v != "y" {
 			t.Fatal(v, err)
+		}
+		if len(chosen) == 0 || chosen[len(chosen)-1] != y.n.PeerID {
+			t.Fatal("OnChoose", chosen)
 		}
 	}
 	excludedAs := func(reason string) bool {

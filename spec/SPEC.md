@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.66)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.67)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2396,7 +2396,9 @@ keinen zentralen Load-Balancer.
   Ein Abbruch durch den Aufrufer zählt für keinen Anbieter; `502` gilt als
   Verbindungsfehler, `504` als Timeout. `providerState` (Go `ProviderState`, Rust
   `provider_state`) nennt den Zustand eines Anbieters im Verteiler (`ok`, `paused`,
-  `probe`, `avoid`), z. B. für Werkzeuge (0.66).
+  `probe`, `avoid`), z. B. für Werkzeuge (0.66). Die Option `onChoose` (Go `OnChoose`,
+  Rust `on_choose`) wird mit jedem gewählten Anbieter vor dem Versuch aufgerufen; bei
+  Erfolg hat der zuletzt genannte geantwortet (0.67).
 - **Befehl** (0.66): `alligator node call <methode> [arg…] --balance` verteilt über
   mehrere Knoten: jedes `--node node.json` (lokal), jede `--target`-Datei aus
   `node connect` und `--peer …`; ohne Angabe das gemerkte Ziel. Optionen `--mode
@@ -2406,6 +2408,17 @@ keinen zentralen Load-Balancer.
   Knoten, der nicht erreichbar ist, wird gemeldet und ausgelassen; ist keiner erreichbar,
   endet der Befehl mit einem Fehler. Die Werte erscheinen nur in der Ausgabe und werden
   nirgends gespeichert (14.2).
+- **App** (0.67): Bei einer Methode zeigt die App auf Wunsch die Kandidaten über alle
+  verbundenen Knoten, gereiht wie beim verteilten Aufruf, mit freien Werten, grober
+  Ausstattung, `cost` und RTT sowie den ausgelassenen Knoten mit Grund. Umschalter für
+  `important` und ein eigener Bedarf (JSON) ersetzen den Bedarf aus `$describe` nur für
+  diese Ansicht und den nächsten Aufruf. „Verteilt aufrufen“ (kind 0, nach Wartezeit oder
+  reihum) nennt den Knoten, der geantwortet hat; direkt aufrufen bleibt der Normalfall.
+  Jeder Kandidat und jede Knotenkarte mit `node.load.*` ist nach Auslastung eingefärbt:
+  belegt ist `1 − frei/Ausstattung` (CPU und GPU in %, RAM gegen `hw.ram`, Bandbreite
+  gegen `hw.net.up`) und `open/max`; unter 50 % grün, unter 80 % gelb, sonst rot; der
+  Engpass unter `important` (und immer `open`) entscheidet. Die App fragt alle 5 s nach
+  und hält nur den letzten Wert, keinen Verlauf (14.2).
 - **Freie Leistung und Ausstattung melden**: Jeder Anbieter SOLL melden, wie viel
   Leistung er frei hat, und KANN melden, welche Ausstattung er hat:
 
@@ -3112,6 +3125,15 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (Phase 4e, Schritt 4e.5 App, 0.67, 2026-12-21):
+- Rust-Teil der App gegen zwei Knoten mit `"load": true`: Rangfolge mit Last und Handle,
+  ein Bedarf, den keiner erfüllt (beide `must`), falsches JSON, reihum mit dem
+  antwortenden Knoten, `503` ohne passenden Anbieter. `onChoose` in den Tests der drei
+  Bibliotheken.
+- Oberfläche: Auslastung, Stufen, Engpass und Bedarf als reine Funktionen getestet; in der
+  echten App zwei verbundene Knoten, Kandidaten mit Balken, verteilter Aufruf, Knoten
+  ausgelassen nach Bedarf, Auslastung auf den Knotenkarten.
+
 Im Code geprüft (Phase 4e, Schritt 4e.4 Befehl und Interop, 0.66, 2026-12-21):
 - `interop/balance.ts` (auch am Ende von `interop/run.ts`): je ein Aufrufer in TS, Go und
   Rust verteilt 9 Aufrufe reihum über Anbieter in allen drei Sprachen (mit
@@ -3780,6 +3802,11 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.66 → 0.67 (App, Schritt 4e.5)
+
+- **13.5**: `onChoose`; Kandidaten und Auslastung in der App.
+- **A.5**: Prüfung 4e.5.
 
 ### 0.65 → 0.66 (Befehl und Interop, Schritt 4e.4)
 

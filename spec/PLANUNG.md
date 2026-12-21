@@ -2898,7 +2898,7 @@ classic, neu darin Datei hoch- und herunterladen über Streams und die Übersich
 Abnahme klickt jetzt in die Mitte des Editors (oben liegt bei gescrolltem Editor ein
 Schatten, der den Klick schluckte).
 
-## 64. Vorschlag: Kandidaten der Lastverteilung in der App (geplant)
+## 64. Vorschlag: Kandidaten der Lastverteilung in der App – ✅ umgesetzt in 4e.5 (SPEC 0.67)
 
 Wunsch: „könnte man auch Load-Balancing-Kandidaten, die besten, anzeigen, je nachdem was
 man machen will?“ Voraussetzung ist die Lastverteilung im Code (SPEC 13.5: `node.load.get`,
@@ -2965,6 +2965,7 @@ Festgelegt für 4e.3 (übernommen in SPEC 0.65):
 |---|---|---|
 | L18 | Form der API und Einzelheiten | Eigene Funktionen statt einer Option an `call`, weil `call` eine Verbindung bekommt: `createBalancer`, `balancedCall`, `balancedNotify`, `balancedSource`, `balancedSink`, `balancedDuplex`, `balancerCandidates`, `closeBalancer` (Go `NewBalancer`, `BalancedCall` …, Rust `create_balancer`, `balanced_call` …). Optionen je Aufruf: `needs` (überschreibt `must`, `should`, `important` aus `$describe` einzeln), `mode` (`cost` Standard, `roundRobin`, `key` mit `key`), `idempotent` (überschreibt `$describe`), `signal`/Kontext. `needs` und `idempotent` kommen aus `$describe` des ersten Anbieters in Peer-ID-Reihenfolge, der sie angibt. Anbieter: verbundene Peers mit der Methode in passender Art, dazu eine Liste der Anwendung (bei Bedarf gewählt und gehalten), mit `only` nur diese. Je Verbindung einmal `$describe` (die Dauer ist die RTT) und `node.load.watch`, falls angeboten; der erste Aufruf wartet höchstens 1 s auf die erste Meldung. Ein Watch je Verbindung für alle Verteiler; eigene offene Aufrufe = offene Aufrufe auf der Verbindung ohne den Watch. Dauer gemessen nur bei kind 0 (bei Streams hängt sie an den Daten der Anwendung); den Durchsatz von Streams misst 4e.3 nicht. Wiederholen: Aufrufe nach 13.5; `source` wartet auf das erste Item oder das Ende, damit eine sofortige Ablehnung (`429`, `404`) noch woanders laufen kann; `sink` hält das erste Item zurück, bis es gesendet ist; `duplex` nur, wenn das Öffnen scheitert; `notify` nie. Ein Abbruch durch den Aufrufer zählt für keinen Anbieter. Fehlercode `502` zählt als Verbindungsfehler, `504` als Timeout. Kein Anbieter oder keiner passt: `503`. |
 | L19 | Befehl und Interop (4e.4) | `alligator node call <methode> --balance` sammelt Ziele aus jedem `--node`, jeder `--target`-Datei und `--peer …`, ohne Angabe das gemerkte Ziel; Optionen `--mode`, `--key`, `--needs` (JSON), `--idempotent`, `--repeat n`. `--candidates` zeigt die Rangfolge statt aufzurufen (Peer, Stufe, `cost`, `f`, `open/max`, freie CPU, RAM, Netz; dann die ausgelassenen mit Grund). Ein Ziel, das nicht erreichbar ist, wird gemeldet und ausgelassen; ohne erreichbares Ziel ein Fehler. `providerState` nennt den Zustand eines Anbieters (`ok`, `paused`, `probe`, `avoid`) für Werkzeuge. Interop mit den Testpeers: `--work`, `--work-fail`, `--load` als Anbieter, `--balance host:port=peer,… --calls n` als Aufrufer, eine Zeile, die in allen Sprachen gleich sein muss. |
+| L20 | App (4e.5) | Ein Verteiler im Rust-Teil der App über alle offenen Verbindungen; Befehle `candidates` und `balanced_call`, Handle der Verbindung je Kandidat. Damit die App nennen kann, wer geantwortet hat, die Option `onChoose` in allen drei Bibliotheken (statt einer eigenen Funktion je Art). Der Abschnitt „Lastverteilung: Kandidaten“ steht bei jeder Methode, erst ab zwei verbundenen Knoten und zugeklappt (direkt bleibt der Normalfall); offen lädt er alle 2 s neu. Belegt = `1 − frei/Ausstattung` und `open/max`, Stufen unter 50 % grün, unter 80 % gelb, sonst rot; der Engpass unter `important`, `open` zählt immer. Die Übersicht und die Mitte von Netz zeigen die Auslastung, sobald ein Knoten `node.load.get` anbietet; der Dienst für die Messwerte fragt alle 5 s und hält nur den letzten Wert. |
 
 Erledigt 4e.1 (2026-12-21): Auswahl in `js/src/balance.ts`, `go/balance.go` und
 `rust/src/balance.rs`, Vektoren aus `js/examples/balance-vectors.ts` in
@@ -2995,4 +2996,11 @@ Schlüssel, Rangfolge mit Last, falsches `--mode`, gestoppter Knoten ausgelassen
 über Anbieter in allen drei Sprachen, der mit `429` wird gemieden, der unerreichbare pausiert;
 dieselbe Zeile in allen drei Sprachen. L19 in SPEC 0.66 übernommen. Geprüft: JS 178 Tests, Go
 alle Pakete grün, Rust 203 Tests, ganzer Interop-Lauf grün, clippy ohne Warnung.
+
+Erledigt 4e.5 (2026-12-21): Kandidaten und Auslastung in der App nach Abschnitt 64 (K1–K5)
+und L20: `ui/src/extensions/candidates.tsx`, `ui/src/services/load.ts`, Befehle `candidates`
+und `balanced_call` in `ui/src-tauri`; `onChoose` in TS, Go und Rust. L20 in SPEC 0.67
+übernommen. Geprüft: JS 178 Tests, Go alle Pakete grün, Rust 204 Tests (mit der
+App), UI 55 Tests, in der echten App zwei Knoten mit Kandidaten, verteiltem Aufruf und
+Auslastung auf den Karten, clippy ohne Warnung.
 

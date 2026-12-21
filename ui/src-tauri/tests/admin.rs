@@ -145,6 +145,115 @@ async fn connect_call_describe() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A local node with `"load": true` and a method `who` that answers `name`.
+async fn load_node(seed: u8, name: &'static str) -> (alligator::run::RunningNode, PathBuf) {
+    use alligator::ServiceMethod;
+    use alligator::cbor::Value;
+    use alligator::rpc::{Call, handler};
+    let dir = temp_dir(&format!("balance-{name}"));
+    std::fs::write(dir.join("node.seed"), format!("{seed:02x}").repeat(32)).unwrap();
+    std::fs::write(
+        dir.join("node.json"),
+        r#"{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "load": true}"#,
+    )
+    .unwrap();
+    let methods = vec![ServiceMethod {
+        name: "who".into(),
+        id: 8,
+        describe: None,
+        handler: handler(move |_c: Call| async move { Ok(Value::Text(name.into())) }),
+    }];
+    let n = run_node(
+        &dir.join("node.json"),
+        RunOptions {
+            methods,
+            ..RunOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    (n, dir)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn candidates_and_balanced_call() {
+    let (a, da) = load_node(0x31, "a").await;
+    let (b, db) = load_node(0x32, "b").await;
+    let c = create_connections([4u8; 32]);
+    let mut ids = Vec::new();
+    for d in [&da, &db] {
+        let input: TargetInput = serde_json::from_value(serde_json::json!({
+            "kind": "local", "node": d.join("node.json").to_string_lossy()
+        }))
+        .unwrap();
+        let info: serde_json::Value =
+            serde_json::from_str(&connect(&c, &input).await.unwrap()).unwrap();
+        ids.push(info["id"].as_u64().unwrap());
+    }
+    // both rank, with load from node.load.watch and their handle
+    let r: serde_json::Value =
+        serde_json::from_str(&candidates(&c, "who", 0, None).await.unwrap()).unwrap();
+    let ranked = r["ranked"].as_array().unwrap();
+    assert_eq!(ranked.len(), 2, "{r}");
+    let mut got: Vec<u64> = ranked.iter().map(|x| x["id"].as_u64().unwrap()).collect();
+    got.sort();
+    assert_eq!(got, ids);
+    for x in ranked {
+        assert_eq!(x["tier"], 0, "{x}");
+        assert_eq!(x["state"], "ok");
+        assert_eq!(x["load"]["max"], 64, "{x}");
+    }
+    assert!(r["excluded"].as_array().unwrap().is_empty());
+    // a need nobody meets: both left out with the reason
+    let must = r#"{"must": {"gpu": {"vram": 999999}}}"#;
+    let r: serde_json::Value =
+        serde_json::from_str(&candidates(&c, "who", 0, Some(must)).await.unwrap()).unwrap();
+    assert!(r["ranked"].as_array().unwrap().is_empty(), "{r}");
+    assert!(
+        r["excluded"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["reason"] == "must"),
+        "{r}"
+    );
+    assert_eq!(
+        candidates(&c, "who", 0, Some("{nope"))
+            .await
+            .unwrap_err()
+            .code,
+        "invalidArg"
+    );
+    // round robin: each answer names its node
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        let v: serde_json::Value = serde_json::from_str(
+            &balanced_call(&c, "who", &[], None, Some("roundRobin".into()), None)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let id = v["id"].as_u64().unwrap();
+        let want = if id == ids[0] { "a" } else { "b" };
+        assert_eq!(v["value"], want, "{v}");
+        let peer = if id == ids[0] { &a.peer } else { &b.peer };
+        assert_eq!(v["peer"], peer.as_str());
+        seen.push(want);
+    }
+    seen.sort();
+    assert_eq!(seen, ["a", "a", "b", "b"]);
+    let e = balanced_call(&c, "who", &[], Some(must), None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, "callFailed");
+    assert_eq!(e.params["code"], "503");
+    close_all(&c).await;
+    close_node(&a);
+    close_node(&b);
+    let _ = std::fs::remove_dir_all(&da);
+    let _ = std::fs::remove_dir_all(&db);
+}
+
 /// Events of a stream collected for the test.
 fn collector() -> (
     std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,

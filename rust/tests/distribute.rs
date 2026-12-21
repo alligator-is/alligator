@@ -307,11 +307,22 @@ async fn retry_after_429_and_pause_after_3_failures() {
         random: Some(Arc::new(|| 0.0)),
         ..over(conns)
     });
+    // on_choose names every chosen provider; the last one answered
+    let chosen = Arc::new(Mutex::new(Vec::new()));
+    let c2 = chosen.clone();
+    let named = BalanceOptions {
+        on_choose: Some(Arc::new(move |p: &PeerId| {
+            c2.lock().unwrap().push(p.clone())
+        })),
+        ..rr()
+    };
     for _ in 0..3 {
         assert_eq!(
-            text(&balanced_call(&b, "work", vec![], &rr()).await.unwrap()),
+            text(&balanced_call(&b, "work", vec![], &named).await.unwrap()),
             "y"
         );
+        assert_eq!(chosen.lock().unwrap().pop().as_ref(), Some(&y.n.peer_id));
+        chosen.lock().unwrap().clear();
     }
     let excluded_as = |reason: &'static str| {
         let b = b.clone();

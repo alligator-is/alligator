@@ -331,3 +331,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   --node b/node.json [--mode roundRobin] [--repeat n]` verteilt über mehrere Knoten,
   `--candidates` zeigt die Rangfolge. Interop: Aufrufer in TS, Go und Rust verteilen über
   Anbieter in allen drei Sprachen (`node interop/balance.ts`). SPEC 0.66.
+- Lastverteilung, Schritt 4e.5: In der App zeigt jede Methode (ab zwei verbundenen Knoten)
+  „Lastverteilung: Kandidaten“ mit Rangfolge, Auslastung als farbige Balken und „Verteilt
+  aufrufen“; Knotenkarten zeigen die Auslastung, sobald ein Knoten sie meldet. SPEC 0.67.

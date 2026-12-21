@@ -143,7 +143,12 @@ test("balancedCall: 429 is retried elsewhere and avoided; 500 is not retried and
 	const b = createBalancer({ conns: () => conns, now: () => now, random: () => 0 });
 	t.after(() => closeBalancer(b));
 	// 429 at x (if chosen) is retried at y
-	for (let i = 0; i < 3; i++) assert.equal(await balancedCall(b, "work", [], { mode: "roundRobin" }), "y");
+	// onChoose names every chosen provider; the last one answered
+	for (let i = 0; i < 3; i++) {
+		const chosen: string[] = [];
+		assert.equal(await balancedCall(b, "work", [], { mode: "roundRobin", onChoose: (p) => chosen.push(toHex(p)) }), "y");
+		assert.equal(chosen.at(-1), toHex(y.n.peerId));
+	}
 	const c1 = await balancerCandidates(b, "work");
 	assert.ok(c1.excluded.some((e) => toHex(e.id) === xId && e.reason === "avoid"), "x avoided after 429");
 	now += 6000;

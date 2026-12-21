@@ -55,8 +55,12 @@ pub struct BalancerOptions {
     pub random: Option<ClockFn>,
 }
 
+/// Called with each provider a distributed call chooses, before the attempt; on success the
+/// last one answered (e.g. to name it in a tool).
+pub type ChooseFn = Arc<dyn Fn(&PeerId) + Send + Sync>;
+
 /// Options for one distributed call.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct BalanceOptions {
     /// Overrides the method's `needs` from `$describe` key by key (`must`, `should`, `important`).
     pub needs: Option<Needs>,
@@ -65,6 +69,7 @@ pub struct BalanceOptions {
     pub key: Option<String>,
     /// Overrides `idempotent` from `$describe`: may a failed call run again elsewhere?
     pub idempotent: Option<bool>,
+    pub on_choose: Option<ChooseFn>,
 }
 
 /// What a connection tells about its provider: shared by all balancers (one watch per connection).
@@ -508,6 +513,10 @@ async fn choose(
         .expect("ranked provider");
     if r.candidate.state == "probe" {
         st.health.start_probe(&r.candidate.id);
+    }
+    drop(st);
+    if let Some(f) = &o.on_choose {
+        f(&PeerId(r.candidate.id.clone()));
     }
     Ok((p, idem))
 }

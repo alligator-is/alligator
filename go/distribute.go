@@ -54,6 +54,9 @@ type BalanceOptions struct {
 	Key  string
 	// Idempotent overrides idempotent from $describe: may a failed call run again elsewhere?
 	Idempotent *bool
+	// OnChoose is called with each chosen provider before the attempt; on success the last
+	// one answered.
+	OnChoose func(PeerID)
 }
 
 // providerInfo is what a connection tells about its provider: shared by all balancers
@@ -497,6 +500,11 @@ func choose(ctx context.Context, b *Balancer, name string, kind uint8, o Balance
 			if r.Candidate.State == "probe" {
 				b.health.StartProbe([]byte(p.conn.Peer))
 			}
+			b.mu.Unlock()
+			if o.OnChoose != nil {
+				o.OnChoose(p.conn.Peer)
+			}
+			b.mu.Lock()
 			return p, idem, nil
 		}
 	}

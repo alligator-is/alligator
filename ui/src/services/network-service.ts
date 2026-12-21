@@ -64,6 +64,8 @@ export function createNetworkService(
 			}
 		},
 		call: (id, method, args) => connection.call(id, method, args),
+		candidates: (method, kind, needs) => connection.candidates(method, kind, needs),
+		balancedCall: (method, args, options) => connection.balancedCall(method, args, options),
 		openStream: (id, method, args, onEvent, options) => guarded("network.streamFailed", async () => {
 			let open = true
 			const stream = await connection.openStream(id, method, args, (e) => { if (open) onEvent(e) }, options)

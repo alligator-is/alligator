@@ -1,6 +1,9 @@
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import { createStore } from "../core/store.ts"
-import { MetricsServiceIdentity, NetworkServiceIdentity, type IMetricsService, type INetworkService, type MetricSample } from "../core/identities.ts"
+import {
+	MetricsServiceIdentity, NetworkServiceIdentity, type IMetricsService, type INetworkService, type MetricSample, type NodeLoad,
+} from "../core/identities.ts"
+import { loadFromAnswer } from "./load.ts"
 
 /** How often the nodes are checked. */
 export const SAMPLE_MS = 5000
@@ -20,9 +23,13 @@ export function addSamples(
 	return out
 }
 
-/** Checks the connected nodes regularly (`admin.status`, quietly) and keeps their numbers for live charts. */
+/**
+ * Checks the connected nodes regularly (`admin.status`, quietly) and keeps their numbers for live charts;
+ * of nodes that offer `node.load.get` (SPEC 13.5) only the current load, no history (14.2).
+ */
 export function createMetricsService(network: INetworkService, now: () => number = Date.now, everyMs = SAMPLE_MS): IMetricsService & IDisposable {
 	const samples = createStore<Record<number, MetricSample[]>>({})
+	const loads = createStore<Record<number, NodeLoad>>({})
 	let running = false
 	const sample = async () => {
 		if (running) return
@@ -30,7 +37,15 @@ export function createMetricsService(network: INetworkService, now: () => number
 		try {
 			const ids = network.nodes.get().map((n) => n.id)
 			const next: Record<number, MetricSample | undefined> = {}
+			const nextLoads: Record<number, NodeLoad> = {}
 			await Promise.all(ids.map(async (id) => {
+				const offers = network.nodes.get().find((n) => n.id === id)?.methods?.some((m) => m.name === "node.load.get")
+				if (offers) {
+					try {
+						const l = loadFromAnswer(await network.call(id, "node.load.get", []))
+						if (l) nextLoads[id] = l
+					} catch { /* no load this time */ }
+				}
 				try {
 					await network.refresh(id, true)
 					const node = network.nodes.get().find((n) => n.id === id)
@@ -39,6 +54,7 @@ export function createMetricsService(network: INetworkService, now: () => number
 				} catch { /* noted in the node's `problem` */ }
 			}))
 			samples.set(addSamples(samples.get(), next, network.nodes.get().map((n) => n.id)))
+			loads.set(nextLoads)
 		} finally {
 			running = false
 		}
@@ -46,6 +62,7 @@ export function createMetricsService(network: INetworkService, now: () => number
 	const timer = everyMs > 0 ? setInterval(() => void sample(), everyMs) : undefined
 	return {
 		samples,
+		loads,
 		sample,
 		dispose() {
 			if (timer) clearInterval(timer)

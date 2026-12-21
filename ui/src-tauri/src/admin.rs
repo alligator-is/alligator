@@ -13,7 +13,12 @@ use alligator::admin_client::{
 };
 use alligator::api::{duplex, sink_open, source};
 use alligator::authorizer::TokenBundle;
+use alligator::balance::{Excluded, Hw, Load, Needs, Ranked, parse_needs};
 use alligator::cbor::Value;
+use alligator::distribute::{
+    BalanceOptions, Balancer, BalancerOptions, balanced_call as balanced_call_at,
+    balancer_candidates, close_balancer, create_balancer,
+};
 use alligator::identity::{Profile, create_identity, parse_peer_id_text, peer_id_text};
 use alligator::roots::{parse_root_id_text, parse_token_text, root_id_text, token_text};
 use alligator::rpc::{
@@ -192,21 +197,34 @@ pub fn own_peer(seed: &[u8; 32], profile: Profile) -> String {
 /// Open streams by handle: the connection they run on and the task that reads them.
 type Streams = Arc<Mutex<HashMap<u32, (u32, AbortHandle)>>>;
 
-/// Open connections and streams by handle.
+type Open = Arc<std::sync::Mutex<HashMap<u32, RpcConn>>>;
+
+/// Open connections and streams by handle; one balancer over all open connections (SPEC 13.5,
+/// PLANUNG 64).
 pub struct Connections {
     pub seed: [u8; 32],
     next: AtomicU32,
-    open: Mutex<HashMap<u32, RpcConn>>,
+    open: Open,
     streams: Streams,
+    balancer: Balancer,
 }
 
 /// Connections with the own identity `seed`.
 pub fn create_connections(seed: [u8; 32]) -> Connections {
+    let open: Open = Arc::default();
+    let all = open.clone();
+    let balancer = create_balancer(BalancerOptions {
+        conns: Some(Arc::new(move || {
+            all.lock().unwrap().values().cloned().collect()
+        })),
+        ..Default::default()
+    });
     Connections {
         seed,
         next: AtomicU32::new(1),
-        open: Mutex::new(HashMap::new()),
+        open,
         streams: Arc::new(Mutex::new(HashMap::new())),
+        balancer,
     }
 }
 
@@ -224,7 +242,7 @@ fn call_error(method: &str, e: CallError) -> AppError {
 async fn get(c: &Connections, id: u32) -> Result<RpcConn, AppError> {
     c.open
         .lock()
-        .await
+        .unwrap()
         .get(&id)
         .cloned()
         .ok_or_else(|| app_error("unknownConnection", &[("id", &id.to_string())]))
@@ -252,7 +270,7 @@ pub async fn connect(c: &Connections, input: &TargetInput) -> Result<String, App
         }
     };
     let id = c.next.fetch_add(1, Ordering::Relaxed);
-    c.open.lock().await.insert(id, conn);
+    c.open.lock().unwrap().insert(id, conn);
     Ok(format!(
         "{{\"id\":{id},\"peer\":{},\"kind\":\"{}\",\"to\":{},\"status\":{}}}",
         serde_json::Value::String(r.target.peer.clone()),
@@ -270,7 +288,8 @@ pub async fn disconnect(c: &Connections, id: u32) {
         }
         *conn != id
     });
-    if let Some(conn) = c.open.lock().await.remove(&id) {
+    let conn = c.open.lock().unwrap().remove(&id);
+    if let Some(conn) = conn {
         close_rpc(&conn);
     }
 }
@@ -668,7 +687,144 @@ pub async fn close_all(c: &Connections) {
     for (_, (_, task)) in c.streams.lock().await.drain() {
         task.abort();
     }
-    for (_, conn) in c.open.lock().await.drain() {
+    close_balancer(&c.balancer);
+    let all: Vec<RpcConn> = c
+        .open
+        .lock()
+        .unwrap()
+        .drain()
+        .map(|(_, conn)| conn)
+        .collect();
+    for conn in all {
         close_rpc(&conn);
     }
+}
+
+// ---------- load balancing over the open connections (SPEC 13.5, PLANUNG 64) ----------
+
+/// The handle of the open connection to `peer` (the first, if there are several).
+fn handle_of(c: &Connections, peer: &[u8]) -> Option<u32> {
+    let open = c.open.lock().unwrap();
+    let mut ids: Vec<u32> = open
+        .iter()
+        .filter(|(_, conn)| conn.peer.as_ref().is_some_and(|p| p.0 == peer))
+        .map(|(id, _)| *id)
+        .collect();
+    ids.sort();
+    ids.first().copied()
+}
+
+fn needs_arg(needs: Option<&str>) -> Result<Option<Needs>, AppError> {
+    let Some(text) = needs.filter(|t| !t.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let j: serde_json::Value = serde_json::from_str(text).map_err(|e| invalid(&e.to_string()))?;
+    parse_needs(&alligator::admin_client::json_to_value(&j))
+        .map(Some)
+        .map_err(|e| invalid(&e.0))
+}
+
+fn opt(v: Option<u64>) -> serde_json::Value {
+    v.map_or(serde_json::Value::Null, serde_json::Value::from)
+}
+
+fn load_json(l: &Load) -> serde_json::Value {
+    serde_json::json!({
+        "cpu": opt(l.cpu), "ram": opt(l.ram), "net": opt(l.net), "gpu": opt(l.gpu),
+        "vram": opt(l.vram), "open": l.open, "max": l.max,
+    })
+}
+
+fn hw_json(h: &Hw) -> serde_json::Value {
+    serde_json::json!({
+        "cores": opt(h.cpu.as_ref().and_then(|c| c.cores)),
+        "score": opt(h.cpu.as_ref().and_then(|c| c.score)),
+        "ram": opt(h.ram),
+        "gpus": h.gpu.as_ref().map_or(0, |g| g.len()),
+        "vram": opt(h.gpu.as_ref().map(|g| g.iter().map(|x| x.vram).sum())),
+        "up": opt(h.net.as_ref().map(|n| n.up)),
+    })
+}
+
+fn ranked_json(c: &Connections, r: &Ranked) -> serde_json::Value {
+    let k = &r.candidate;
+    serde_json::json!({
+        "id": handle_of(c, &k.id),
+        "peer": peer_id_text(&alligator::identity::PeerId(k.id.clone())),
+        "tier": r.tier,
+        "cost": r.cost,
+        "f": r.f,
+        "rtt": k.rtt_ms,
+        "ownOpen": k.own_open,
+        "load": k.load.as_ref().map(load_json),
+        "loadAgeMs": k.load_age_ms,
+        "hw": k.hw.as_ref().map(hw_json),
+        "measuredMs": k.measured.map(|m| m.ms),
+        "state": if k.state.is_empty() { "ok" } else { &k.state },
+    })
+}
+
+fn excluded_json(c: &Connections, e: &Excluded) -> serde_json::Value {
+    serde_json::json!({
+        "id": handle_of(c, &e.id),
+        "peer": peer_id_text(&alligator::identity::PeerId(e.id.clone())),
+        "reason": e.reason,
+    })
+}
+
+/// The candidates for `method` among all open connections, ranked like a distributed call:
+/// `{ranked: […], excluded: […]}` as JSON text. `needs` (JSON, optional) overrides the needs
+/// from `$describe` key by key, as in a call.
+pub async fn candidates(
+    c: &Connections,
+    method: &str,
+    kind: u8,
+    needs: Option<&str>,
+) -> Result<String, AppError> {
+    let needs = needs_arg(needs)?;
+    let (ranked, excluded, _) = balancer_candidates(&c.balancer, method, kind, needs.as_ref())
+        .await
+        .map_err(|e| call_error(method, e))?;
+    Ok(serde_json::json!({
+        "ranked": ranked.iter().map(|r| ranked_json(c, r)).collect::<Vec<_>>(),
+        "excluded": excluded.iter().map(|e| excluded_json(c, e)).collect::<Vec<_>>(),
+    })
+    .to_string())
+}
+
+/// A distributed call (kind 0) over all open connections: `{value, id, peer}` as JSON text,
+/// `id` and `peer` of the node that answered. `mode`: `cost` (default), `roundRobin` or `key`.
+pub async fn balanced_call(
+    c: &Connections,
+    method: &str,
+    args: &[String],
+    needs: Option<&str>,
+    mode: Option<String>,
+    key: Option<String>,
+) -> Result<String, AppError> {
+    let chosen = Arc::new(std::sync::Mutex::new(None));
+    let set = chosen.clone();
+    let o = BalanceOptions {
+        needs: needs_arg(needs)?,
+        mode,
+        key,
+        on_choose: Some(Arc::new(move |p: &alligator::identity::PeerId| {
+            *set.lock().unwrap() = Some(p.clone())
+        })),
+        ..Default::default()
+    };
+    let v = balanced_call_at(&c.balancer, method, parse_args(args)?, &o)
+        .await
+        .map_err(|e| call_error(method, e))?;
+    let peer = chosen
+        .lock()
+        .unwrap()
+        .clone()
+        .unwrap_or(alligator::identity::PeerId(Vec::new()));
+    Ok(format!(
+        "{{\"value\":{},\"id\":{},\"peer\":{}}}",
+        json_text(&v),
+        opt(handle_of(c, &peer.0).map(u64::from)),
+        serde_json::Value::String(peer_id_text(&peer))
+    ))
 }

@@ -13,6 +13,7 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
 import { ResultView, StreamRunner } from "./method-io.tsx"
+import { CandidatesSection } from "./candidates.tsx"
 import { ValueEditor } from "./value-editor.tsx"
 import { draftFrom, draftOf, valueOf, type Draft, type Schema } from "../services/value-form.ts"
 import { CHUNK_MAX } from "../core/identities.ts"
@@ -151,6 +152,7 @@ export function MethodDetail({ id, method }: { id: number, method: MethodInfo })
 						<Button appearance="primary" icon={<PlayRegular />} disabled={(!parsed && !formMode) || busy} onClick={() => void call()}>{t("methods.call")}</Button>
 						{result !== undefined ? <ResultView value={result.value} /> : null}
 					</>}
+				<CandidatesSection method={method} args={parsed} onTry={() => setTouched(true)} />
 			</>}
 		</div>
 	)
