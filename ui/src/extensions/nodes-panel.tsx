@@ -248,7 +248,7 @@ export function NodesPanel() {
 				<Button size="small" appearance={pane === "connect" ? "primary" : "secondary"} icon={<PlugConnectedRegular />} onClick={() => toggle("connect")}>{t("nodes.connectDevice")}</Button>
 			</div>
 			{pane === "start" ? <StartForm onStarted={() => nodesPane.set(undefined)} /> : null}
-			{pane === "new" ? <NewNode onCreated={(p) => { run?.configPath.set(p); nodesPane.set(undefined) }} /> : null}
+			{pane === "new" ? <NewNode onCreated={(p, node) => { run?.configPath.set(p); if (node) run?.selected.set(node.id); nodesPane.set(undefined) }} /> : null}
 			{pane === "connect" ? <ConnectDevice onDone={() => nodesPane.set(undefined)} /> : null}
 		</div>
 	)

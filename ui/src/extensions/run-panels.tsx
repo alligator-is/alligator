@@ -14,6 +14,7 @@ import {
 } from "../core/identities.ts"
 import { words } from "../services/admin-forms.ts"
 import { engineFields, nodeName, stateIntent } from "../services/run-forms.ts"
+import { nextListen } from "../services/node-rows.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
@@ -26,7 +27,7 @@ import { NODE_JSON, PathInput } from "./path-input.tsx"
 type Engine = "rust" | "node" | "go"
 
 /** Form for a new node (`alligator node init`). */
-export function NewNode({ onCreated }: { onCreated: (path: string) => void }) {
+export function NewNode({ onCreated }: { onCreated: (path: string, node?: RunNode) => void }) {
 	const styles = useViewStyles()
 	const t = useText()
 	const run = useService(RunServiceIdentity)
@@ -40,8 +41,18 @@ export function NewNode({ onCreated }: { onCreated: (path: string) => void }) {
 	// a second node of the same network: folder suggested, app key, profile and roots from a node started here
 	useEffect(() => {
 		void run.suggestDir(t("run.dirName")).then((d) => { if (d) setDir((cur) => cur || d) })
-		const source = run.nodes.get().find((n) => n.state === "running") ?? run.nodes.get()[0]
+		const started = run.nodes.get()
+		const source = started.find((n) => n.state === "running") ?? started[0]
 		if (!source) return
+		// a free port: after the highest any node here listens on (configs and running addresses)
+		void Promise.all(started.map((n) => run.readConfig(n.path, true).then((text) => {
+			const l = (JSON.parse(text) as { listen?: unknown }).listen
+			return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : []
+		}, () => [] as string[]))).then((lists) => {
+			const own = lists[started.indexOf(source)] ?? []
+			const next = nextListen([...own, ...lists.flat(), ...started.flatMap((n) => n.addresses)])
+			if (next) setListen((cur) => cur || next)
+		})
 		void run.readConfig(source.path, true).then((text) => {
 			const c = JSON.parse(text) as { appKey?: string, profile?: string, roots?: unknown[] }
 			if (typeof c.appKey === "string") setAppKey((cur) => cur || c.appKey!)
@@ -66,9 +77,11 @@ export function NewNode({ onCreated }: { onCreated: (path: string) => void }) {
 			<Button appearance="primary" icon={<FolderAddRegular />} disabled={!dir.trim() || !appKey.trim() || action.busy}
 				onClick={() => void action.run("run.created", async () => {
 					const path = await run.init({ dir, appKey, profile, listen: words(listen), roots: words(roots), accessTemplate: t("run.accessTemplate") })
-					onCreated(path)
+					// started right away; the app connects it by itself once it runs
+					const node = await run.start({ path, engine: "rust" }).catch(() => undefined)
+					onCreated(path, node)
 				})}>
-				{t("run.create")}
+				{t("run.createStart")}
 			</Button>
 		</div>
 	)

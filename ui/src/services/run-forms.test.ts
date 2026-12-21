@@ -81,3 +81,12 @@ test("node rows: started nodes joined with their local connection, others after;
 	assert.deepEqual(toDisconnect([r(2, "C:\\a\\node.json", "stopped")], conns).map((x) => x.id), [8])
 	assert.deepEqual(toDisconnect(run, conns), [], "still running")
 })
+
+test("next listen address: same host and transport, port after the highest in use", async () => {
+	const { nextListen } = await import("./node-rows.ts")
+	assert.equal(nextListen(["/ip4/127.0.0.1/tcp/4100", "/ip4/127.0.0.1/tcp/4102", "/ip4/0.0.0.0/udp/4101/quic-v1"]), "/ip4/127.0.0.1/tcp/4103")
+	assert.equal(nextListen(["/ip4/0.0.0.0/udp/4100/quic-v1"]), "/ip4/0.0.0.0/udp/4101/quic-v1")
+	assert.equal(nextListen([]), "")
+	assert.equal(nextListen(["/dns4/x/tcp/1"]), "")
+	assert.equal(nextListen(["/ip4/127.0.0.1/tcp/65535"]), "")
+})

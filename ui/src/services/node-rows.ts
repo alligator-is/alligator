@@ -34,3 +34,16 @@ export function toDisconnect(run: RunNode[], conns: NodeEntry[]): NodeEntry[] {
 	return conns.filter((c) => c.kind === "local" && run.some((r) => samePath(c.to, r.path) && r.state !== "running" && r.state !== "starting")
 		&& !run.some((r) => samePath(c.to, r.path) && (r.state === "running" || r.state === "starting")))
 }
+
+/**
+ * Listen address for one more node on this computer: like the first one given (same host and transport),
+ * on the port after the highest in use, so it does not collide with the nodes already there. Empty when
+ * none is given (the node's default then).
+ */
+export function nextListen(inUse: string[]): string {
+	const re = /^(\/ip[46]\/[^/]+\/(?:tcp|udp)\/)(\d+)(.*)$/
+	const found = inUse.map((a) => re.exec(a.trim())).filter((m): m is RegExpExecArray => m !== null)
+	if (found.length === 0) return ""
+	const port = Math.max(...found.map((m) => Number(m[2]))) + 1
+	return port > 65535 ? "" : `${found[0]![1]}${port}${found[0]![3]}`
+}

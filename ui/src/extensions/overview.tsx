@@ -65,7 +65,7 @@ const useStyles = makeStyles({
 		whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
 	},
 	// words instead of a number ("noch unbekannt", "pq"): smaller, so they fit in one line like the numbers
-	tileWord: { fontSize: tokens.fontSizeBase500, lineHeight: tokens.lineHeightHero700 },
+	tileWord: { fontSize: tokens.fontSizeBase400 },
 	tileHint: { color: tokens.colorNeutralForeground3, marginTop: "auto", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
 	tileWarn: { ...shorthands.borderColor(tokens.colorPaletteYellowBorder2) },
 	tileError: { ...shorthands.borderColor(tokens.colorPaletteRedBorder2) },
@@ -286,7 +286,8 @@ export function Tile({ label, value, hint, level }: { label: string, value: stri
 		<div className={mergeClasses(styles.tile, level === "warning" && styles.tileWarn, level === "error" && styles.tileError)} data-tile={label}>
 			<Caption1 className={styles.tileLabel} title={label}>{label}</Caption1>
 			<span className={mergeClasses(styles.tileValue, isWord(value) && styles.tileWord)} title={String(value)}>{value}</span>
-			{hint ? <Caption1 className={styles.tileHint} title={hint}>{hint}</Caption1> : null}
+			{/* the hint line always, so all tiles are equally high */}
+			<Caption1 className={styles.tileHint} title={hint}>{hint || "\u00a0"}</Caption1>
 		</div>
 	)
 }
