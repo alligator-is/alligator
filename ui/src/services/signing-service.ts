@@ -93,6 +93,7 @@ export function createSigningService(
 		},
 		createTicket: (node, addrs, staticEk) => run("signing.ticketFailed", "ticket_create", { node, addrs, staticEk }),
 		inspectTicket: (ticket) => run("signing.ticketFailed", "ticket_inspect", { ticket }),
+		qr: (text) => run("signing.ticketFailed", "qr_text", { text }),
 		issued,
 		forgetIssued: (filter) => keep(issued.get().filter((e) => !filter(e))),
 		dispose() {

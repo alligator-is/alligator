@@ -69,6 +69,10 @@ test("access rows, grantable methods and the invitation text", async () => {
 	assert.equal(text.split(" ").length, 3)
 	assert.deepEqual(parseInvitation(text), { ticket: "alg1abc", tokens: ["alt1def"], appKey: "mein netz ü" })
 	assert.deepEqual(parseInvitation("  alg1x\nalt1y alt1z "), { ticket: "alg1x", tokens: ["alt1y", "alt1z"] })
+	// upper case (a scanned QR code) and the base32 of RFC 4648
+	assert.deepEqual(parseInvitation(text.toUpperCase()), { ticket: "alg1abc", tokens: ["alt1def"], appKey: "mein netz ü" })
+	const { base32 } = await import("./invite.ts")
+	assert.deepEqual(["", "f", "fo", "foo", "foob", "fooba", "foobar"].map(base32), ["", "my", "mzxq", "mzxw6", "mzxw6yq", "mzxw6ytb", "mzxw6ytboi"])
 })
 
 test("holder kind: a node when it is one known here, else another device", async () => {

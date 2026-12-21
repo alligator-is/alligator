@@ -349,6 +349,8 @@ export interface ISigningService {
 	revoke(root: string, what: string, block: number, untilMs?: number, out?: string): Promise<Revoked>
 	createTicket(node: string, addrs: string[], staticEk: boolean): Promise<TicketInfo>
 	inspectTicket(ticket: string): Promise<TicketInfo>
+	/** QR code of a text such as an invitation (upper case, alphanumeric mode); null when too long. */
+	qr(text: string): Promise<TicketInfo["qr"]>
 	/** Tokens issued with this app, newest first (kept in the settings). */
 	readonly issued: ReadonlyStore<IssuedEntry[]>
 	/** Removes entries from the list (not the tokens themselves). */
