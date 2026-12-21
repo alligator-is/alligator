@@ -326,7 +326,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Autostart, Updates und die Expertenansicht liegen hinter dem Zahnrad.
 - App, Zugang: „Wer darf was“ getrennt nach anderen Geräten und eigenen Knoten, mit Entziehen und Erneuern;
   „Jemanden einladen“ in drei Schritten (welches Gerät, was, wie lange) ergibt eine Einladung zum
-  Kopieren, die unter „Gerät verbinden“ eingefügt wird.
+  Kopieren; „Gerät verbinden“ hat dafür nur noch ein Feld „Einladung“.
 - Lastverteilung, Schritt 4e.1: Auswahl des Anbieters als reine Funktionen in TS, Go und
   Rust, gleich nach `vectors/balance.json` (Filtern nach `must`, Stufen, erwartete
   Wartezeit, zwei gewichtet ziehen, fest nach Schlüssel, reihum, Pausen nach Ausfällen,

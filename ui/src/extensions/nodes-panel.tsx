@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import {
-	Button, Caption1, Field, Input, makeStyles, Radio, RadioGroup, Switch, Tab, TabList, Text, tokens, Tooltip,
+	Button, Caption1, Field, Input, makeStyles, Radio, RadioGroup, Switch, Text, tokens, Tooltip,
 } from "@fluentui/react-components"
 import { AddRegular, BroomRegular, ChevronDownRegular, ChevronRightRegular, DismissRegular, PlayRegular, PlugConnectedRegular, ServerRegular, StopRegular } from "@fluentui/react-icons"
 import { createStore, subscribeAll } from "../core/store.ts"
@@ -181,49 +181,59 @@ function ConnectDevice({ onDone }: { onDone: () => void }) {
 			setBusy(false)
 		}
 	}
+	const [invite, setInvite] = useState("")
+	const parsed = parseInvitation(invite)
+	const pasteInvite = (text: string) => {
+		setInvite(text)
+		const inv = parseInvitation(text)
+		if (inv.ticket) setForm({ kind: "network", ticket: inv.ticket, tokens: inv.tokens.join("\n"), ...(inv.appKey !== undefined ? { appKey: inv.appKey } : {}) })
+	}
+	const found = [
+		form.kind === "network" && form.ticket.trim() ? t("nodes.part.ticket") : "",
+		form.kind === "network" && form.tokens.trim() ? t("nodes.part.tokens") : "",
+		form.kind === "network" && form.appKey.trim() ? t("nodes.part.appKey") : "",
+	].filter(Boolean)
+	const missingKey = form.kind === "network" && !!form.ticket.trim() && !form.appKey.trim()
 	return (
 		<div className={styles.form}>
-			<TabList size="small" selectedValue={form.kind} onTabSelect={(_, d) => setForm({ kind: d.value as ConnectForm["kind"] })}>
-				<Tab value="network">{t("nodes.network")}</Tab>
-				<Tab value="local">{t("nodes.local")}</Tab>
-			</TabList>
-			{form.kind === "local" ? (
-				<Field label={t("nodes.nodeJson")} hint={t("nodes.localHint")}>
-					<PathInput kind="open" filter={NODE_JSON} value={form.node} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setForm({ node: d.value })} onPick={(p) => setForm({ node: p })} />
+			<Field label={t("nodes.invitation")} hint={t("nodes.invitationHint")}
+				validationState={invite.trim() && !parsed.ticket ? "error" : undefined}
+				validationMessage={invite.trim() && !parsed.ticket ? t("nodes.notInvitation") : undefined}>
+				<SecretArea value={invite} rows={3} label={t("nodes.invitation")} placeholder={t("nodes.invitationPlaceholder")} onChange={pasteInvite} />
+			</Field>
+			{found.length > 0 ? (
+				<Caption1 className={styles.hint}>
+					{t("nodes.found", { parts: found.join(" · ") })}{missingKey ? ` ${t("nodes.missingKey")}` : ""}
+				</Caption1>
+			) : null}
+			<Button appearance="transparent" size="small" style={{ alignSelf: "flex-start", padding: 0 }} icon={more || missingKey ? <ChevronDownRegular /> : <ChevronRightRegular />} onClick={() => setMore(!more)}>{t("wizard.advanced")}</Button>
+			{more || missingKey ? <>
+				<Field label={t("nodes.ticket")}>
+					<SecretInput value={form.ticket} onChange={(_, d) => setForm({ kind: "network", ticket: d.value })} />
 				</Field>
-			) : <>
-				<Field label={t("nodes.ticket")} hint={t("nodes.ticketHint")}>
-					<SecretInput value={form.ticket} onChange={(_, d) => {
-						// a pasted invitation fills the connection code, the permissions and the app key at once
-						const inv = parseInvitation(d.value)
-						if (inv.ticket && (inv.tokens.length > 0 || inv.appKey !== undefined)) {
-							setForm({ ticket: inv.ticket, ...(inv.tokens.length ? { tokens: inv.tokens.join("\n") } : {}), ...(inv.appKey !== undefined ? { appKey: inv.appKey } : {}) })
-						} else setForm({ ticket: d.value })
-					}} />
-				</Field>
-				<Field label={t("nodes.appKey")} hint={t("nodes.appKeyHint")} required>
-					<SecretInput value={form.appKey} onChange={(_, d) => setForm({ appKey: d.value })} />
+				<Field label={t("nodes.appKey")} hint={t("nodes.appKeyHint")}>
+					<SecretInput value={form.appKey} onChange={(_, d) => setForm({ kind: "network", appKey: d.value })} />
 				</Field>
 				<Field label={t("nodes.tokens")} hint={t("nodes.tokensHint")}>
-					<SecretArea value={form.tokens} label={t("nodes.tokens")} onChange={(v) => setForm({ tokens: v })} />
+					<SecretArea value={form.tokens} label={t("nodes.tokens")} onChange={(v) => setForm({ kind: "network", tokens: v })} />
 				</Field>
-				<Button appearance="transparent" size="small" style={{ alignSelf: "flex-start", padding: 0 }} icon={more ? <ChevronDownRegular /> : <ChevronRightRegular />} onClick={() => setMore(!more)}>{t("wizard.advanced")}</Button>
-				{more ? <>
-					<Caption1 className={styles.hint}>{t("nodes.orPeer")}</Caption1>
-					<Field label={t("nodes.peer")}>
-						<IdInput value={form.peer} onChange={(_, d) => setForm({ peer: d.value })} />
-					</Field>
-					<Field label={t("nodes.addr")}>
-						<Input value={form.addr} placeholder="127.0.0.1:4100" onChange={(_, d) => setForm({ addr: d.value })} />
-					</Field>
-					<Field label={t("nodes.profile")}>
-						<RadioGroup layout="horizontal" value={form.profile} onChange={(_, d) => setForm({ profile: d.value as ConnectForm["profile"] })}>
-							<Radio value="pq" label={t("wizard.profilePq")} />
-							<Radio value="classic" label={t("wizard.profileClassic")} />
-						</RadioGroup>
-					</Field>
-				</> : null}
-			</>}
+				<Caption1 className={styles.hint}>{t("nodes.orPeer")}</Caption1>
+				<Field label={t("nodes.peer")}>
+					<IdInput value={form.peer} onChange={(_, d) => setForm({ kind: "network", peer: d.value })} />
+				</Field>
+				<Field label={t("nodes.addr")}>
+					<Input value={form.addr} placeholder="127.0.0.1:4100" onChange={(_, d) => setForm({ kind: "network", addr: d.value })} />
+				</Field>
+				<Field label={t("nodes.profile")}>
+					<RadioGroup layout="horizontal" value={form.profile} onChange={(_, d) => setForm({ profile: d.value as ConnectForm["profile"] })}>
+						<Radio value="pq" label={t("wizard.profilePq")} />
+						<Radio value="classic" label={t("wizard.profileClassic")} />
+					</RadioGroup>
+				</Field>
+				<Field label={t("nodes.local")} hint={t("nodes.localHint")}>
+					<PathInput kind="open" filter={NODE_JSON} value={form.node} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setForm({ kind: d.value.trim() ? "local" : "network", node: d.value })} onPick={(p) => setForm({ kind: "local", node: p })} />
+				</Field>
+			</> : null}
 			<div>
 				<Button appearance="primary" icon={<PlugConnectedRegular />} disabled={!target || busy} onClick={() => void connect()}>
 					{t("nodes.connect")}
