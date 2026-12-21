@@ -104,6 +104,12 @@ export type RpcConfig = {
 	 */
 	onHandlerError?: (method: string, error: unknown) => void;
 	/**
+	 * Check own results and items against `result` and `item` from `$describe` before
+	 * sending (SPEC 9.3): a violation goes out as `ERROR 500` without text, the place only
+	 * to `onHandlerError`. Default on; off only when the check is too expensive.
+	 */
+	checkOutput?: boolean;
+	/**
 	 * Access of the node (SPEC 8.5, 8.10; access.ts): load tokens, admit, check every
 	 * call. Without access everything is allowed (only for tests and local tools).
 	 */
@@ -149,6 +155,14 @@ type CallEntry = {
 	inDone: boolean;
 	/** callee: schema of the input stream's items (`input`, 7.2) */
 	input?: Value;
+	/**
+	 * Schemas of the output (`item`, `result`; 7.2, 9.3): the callee checks what it sends,
+	 * the caller with `validate` what it receives.
+	 */
+	itemSchema?: Value;
+	resultSchema?: Value;
+	/** first violation of `itemSchema`/`resultSchema`; the call ends with it */
+	outFault?: AlligatorError;
 	/** waiting for the next change */
 	waiters: Array<() => void>;
 	/** callee: cancel the handler */
@@ -181,6 +195,7 @@ export type RpcConn = {
 	/** running handlers for NOTIFY; count like open calls (SPEC 6.5) */
 	notes: Set<AbortController>;
 	onHandlerError?: (method: string, error: unknown) => void;
+	checkOutput: boolean;
 	live: Promise<void>;
 	setLive: () => void;
 	closed: boolean;
@@ -234,6 +249,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		in: new Map(),
 		notes: new Set(),
 		onHandlerError: cfg.onHandlerError,
+		checkOutput: cfg.checkOutput ?? true,
 		live: new Promise((r) => (setLive = r)),
 		setLive: () => setLive(),
 		closed: false,
@@ -540,6 +556,10 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 		return true;
 	}
 	const e: CallEntry = { id, callee: true, st: newCallState(true, m.kind ?? KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [], ac: new AbortController(), input: m.describe?.["input"] };
+	if (c.checkOutput) {
+		e.itemSchema = m.describe?.["item"];
+		e.resultSchema = m.describe?.["result"];
+	}
 	c.in.set(id, e);
 	void runHandler(c, e, m, { peer: c.peer, method: m.name, args, conn: c });
 	return true;
@@ -559,6 +579,11 @@ async function runHandler(c: RpcConn, e: CallEntry, m: ServiceMethod, call: Call
 		}
 	} catch (err) {
 		error = err;
+	}
+	if (e.outFault) error = e.outFault; // an item was wrong: the call ends with 500
+	else if (error === undefined && e.resultSchema !== undefined) {
+		const bad = checkSchema(e.resultSchema, result ?? null);
+		if (bad) error = alligatorError("schema", schemaMessage(bad, "result"));
 	}
 	if (error === undefined) {
 		try {
@@ -738,6 +763,12 @@ function abortStream(s: Stream, signal?: AbortSignal): Error {
 
 /** Sends an ITEM. Without credit it waits until the remote side sends CREDIT (SPEC 6.3). */
 export async function streamSend(s: Stream, value: Value, signal?: AbortSignal): Promise<void> {
+	const e = s.entry;
+	if (e.outFault) throw e.outFault;
+	if (e.callee && e.itemSchema !== undefined) {
+		const bad = checkSchema(e.itemSchema, value);
+		if (bad) throw (e.outFault = alligatorError("schema", schemaMessage(bad, "item")));
+	}
 	if (encodeFrames([{ type: "item", id: s.entry.id, value }]).length > MAX_PLAINTEXT) throw alligatorError("value", "item larger than 65519 bytes");
 	for (;;) {
 		if (signal?.aborted) throw abortStream(s, signal);
@@ -762,10 +793,19 @@ export async function streamRecv(s: Stream, signal?: AbortSignal): Promise<{ don
 	const e = s.entry;
 	for (;;) {
 		if (signal?.aborted) throw abortStream(s, signal); // even if items are still in the buffer
+		if (e.outFault) throw e.outFault;
 		if (e.items.length > 0) {
 			const value = e.items.shift()!;
 			releaseBytes(s.conn, e, e.sizes.shift()!);
 			stepEntry(s.conn, e, { type: "consumed" });
+			if (!e.callee && e.itemSchema !== undefined) {
+				const bad = checkSchema(e.itemSchema, value);
+				if (bad) {
+					e.outFault = alligatorError("schema", schemaMessage(bad, "item"));
+					stepEntry(s.conn, e, { type: "cancel" }); // do not trust the rest (9.3)
+					throw e.outFault;
+				}
+			}
 			return { done: false, value };
 		}
 		if (e.callee ? e.inDone : e.final && !e.final.error) return { done: true };
@@ -775,9 +815,41 @@ export async function streamRecv(s: Stream, signal?: AbortSignal): Promise<{ don
 }
 
 /** Waits for the result of an own call; ITEMs not taken are discarded. */
-export function streamResult(s: Stream, signal?: AbortSignal): Promise<Value> {
-	if (s.entry.callee) return Promise.reject(alligatorError("invalid", "only for own calls"));
-	return finalOf(s.conn, s.entry, signal);
+export async function streamResult(s: Stream, signal?: AbortSignal): Promise<Value> {
+	const e = s.entry;
+	if (e.callee) throw alligatorError("invalid", "only for own calls");
+	if (e.outFault) throw e.outFault;
+	let v: Value;
+	try {
+		v = await finalOf(s.conn, e, signal);
+	} catch (err) {
+		throw e.outFault ?? err; // canceled because of a wrong item: report that
+	}
+	if (e.outFault) throw e.outFault;
+	return checkResult(e.resultSchema, v);
+}
+
+/** Caller with `validate`: the result against `result` (9.3); throws `schema` with the place. */
+export function checkResult(schema: Value | undefined, v: Value): Value {
+	const bad = schema === undefined ? undefined : checkSchema(schema, v);
+	if (bad) throw alligatorError("schema", schemaMessage(bad, "result"));
+	return v;
+}
+
+/** Caller with `validate`: check the items and the result of this stream (9.3). */
+export function validateStream(s: Stream, d: Value | undefined): void {
+	if (!isDescription(d)) return;
+	s.entry.itemSchema = d["item"];
+	s.entry.resultSchema = d["result"];
+}
+
+function isDescription(d: Value | undefined): d is { [k: string]: Value } {
+	return typeof d === "object" && d !== null && !Array.isArray(d) && !(d instanceof Uint8Array) && !(d instanceof Map);
+}
+
+/** One schema from a description (`args`, `item`, `input`, `result`; 7.2). */
+export function describedSchema(d: Value | undefined, key: string): Value | undefined {
+	return isDescription(d) ? d[key] : undefined;
 }
 
 /** Cancels an own call (ERROR 499, SPEC 6.2). */
@@ -844,6 +916,23 @@ export async function invokeName(c: RpcConn, name: string, args: Value[] = [], s
 /** Calls `$describe` of the remote side. */
 export function describe(c: RpcConn, signal?: AbortSignal): Promise<Value> {
 	return invoke(c, METHOD.describe, [], signal);
+}
+
+const described = new WeakMap<RpcConn, Promise<Value>>();
+
+/**
+ * Description of one method of the remote side, from `$describe` once per connection
+ * (the remote service does not change while it is connected). `undefined` without one.
+ */
+export async function remoteDescription(c: RpcConn, name: string, signal?: AbortSignal): Promise<Value | undefined> {
+	let p = described.get(c);
+	if (!p) {
+		p = describe(c, signal);
+		described.set(c, p);
+		p.catch(() => described.delete(c)); // try again next time
+	}
+	const all = await p;
+	return isDescription(all) ? all[name] : undefined;
 }
 
 /** Same canonical encoding? Helper function for tests. */

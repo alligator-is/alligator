@@ -52,6 +52,12 @@ for (const lang of Object.keys(PEERS)) {
 		assert.match(cfg, /limits\s+\{.*"admissionS":3/);
 		lines.push(cfg.split("\n").filter((l) => !l.startsWith("seed")).join("\n"));
 		lines.push(await ok("node", "call", "echo", "hi"));
+		const methods = await ok("node", "methods");
+		assert.match(methods, /^admin\.status\s+call\s+node state$/m);
+		assert.match(methods, /^admin\.log\s+source\b/m);
+		assert.match(methods, /^echo\s+call\b/m);
+		const schemas = await ok("node", "methods", "--schema");
+		assert.match(schemas, /^admin\.config\.set\s+call\b.*\n    args\s+\{"t":"tuple"/m);
 		lines.push(await ok("node", "call", "echo", '{"a":[1,"hex:ff"]}'));
 		const bad = await cmd("node", "config", "set", "seed=x");
 		assert.equal(bad.code, 1);

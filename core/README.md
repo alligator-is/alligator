@@ -262,3 +262,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Admin Deutsch und Englisch nach Systemsprache (`--lang de|en`), `token revoke --until`,
   `node methods`; gemeinsamer Befehl `alligator` eingeplant. PLANUNG.md, Abschnitt 56;
   SPEC 0.50.
+- Ausgaben prüfen: Ergebnis und Stream-Items gegen `result`/`item` aus `$describe`, beim
+  Aufgerufenen immer, beim Aufrufer mit `validate`; Lastverteilung nur auf Wunsch; `runNode`
+  startet einen Knoten aus `node.json`. PLANUNG.md, Abschnitt 57; SPEC 0.51.

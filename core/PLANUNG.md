@@ -1375,17 +1375,26 @@ der ausfallen könnte.
   einem Root, dem alle vertrauen. Bei Workflows (SPEC 12, falls sie kommen) kann ein
   Schritt dieselbe Auswahl verwenden statt der festen Reihenfolge.
 
+**Nur auf Wunsch, beides möglich** (entschieden 2026-12-21): Der Normalfall ist der
+direkte Aufruf an eine Peer-ID; die Lastverteilung greift nur, wenn der Aufrufer sie für
+diesen Aufruf verlangt. Das entscheidet der Aufrufer pro Aufruf, nicht die Methode:
+Dieselbe Methode geht direkt an einen bestimmten Knoten oder verteilt an irgendeinen
+Anbieter. Methoden für ein bestimmtes Gegenüber (eine Person anrufen, eine Nachricht an
+ein Gerät) ruft man immer direkt auf (SPEC 13.5).
+
 **API-Skizze**
 ```js
-await node.call('bild.render', [datei], { verteilung: 'auto' })
-await node.call('kunden.lesen', [id], { verteilung: { schluessel: id } })
+await call(connTo(peerAnna), 'phone.ring', [me])                 // direkt, der Normalfall
+await call(conn, 'image.render', [file])                         // direkt an diesen Knoten
+await callAny(node, 'image.render', [file], { balance: 'auto' }) // verteilt
+await callAny(node, 'customers.read', [id], { balance: { key: id } })
 ```
 
 ### 10.6 Was dafür in die SPEC muss
 
 1. Standardmethoden `nat.observed`, `nat.dialback`, `nat.punch`, `nat.sync` (für jeden
    zugelassenen Peer) und `relay.reserve`, `relay.connect`, `relay.accept` (mit Recht).
-   Die reservierten IDs 6–7 bleiben frei; die Methoden haben feste Namen wie die
+   Die reservierte ID 7 bleibt frei (ID 6 ist seit 0.51 für `$ping` eingeplant); die Methoden haben feste Namen wie die
    Admin-API.
 2. `"idempotent": bool` in `$describe` (SPEC 7.2).
 3. Multiaddr-Code für Relay-Adressen.
@@ -1398,7 +1407,7 @@ await node.call('kunden.lesen', [id], { verteilung: { schluessel: id } })
 - **Phase 4** (Adressen) wird erweitert: Verbindungsmanager mit automatischem Aufbau,
   Neuaufbau und dauerhaften Verbindungen; Lastverteilung.
 - **Neuer Schritt: Ausgaben prüfen** (entschieden 2026-12-21, vor dem Befehl
-  `alligator`): Bisher prüft der Knoten nur `args` und `input`. Neu prüft der Aufgerufene
+  `alligator`; ✅ umgesetzt in SPEC 0.51, Abschnitt 57): Bisher prüft der Knoten nur `args` und `input`. Neu prüft der Aufgerufene
   auch Ergebnis und Items gegen `result` und `item` aus `$describe`, bevor er sie sendet:
   Verstoß → `ERROR 500` ohne Text, Stelle nur lokal über `onHandlerError` (z. B.
   `result.total: type`), Stream endet; pro Knoten abschaltbar. Der Aufrufer kann mit der
@@ -1407,6 +1416,23 @@ await node.call('kunden.lesen', [id], { verteilung: { schluessel: id } })
   In allen drei Sprachen mit gemeinsamen Vektoren (Verstöße bei Ergebnis, erstem und
   späterem Item, Aufrufer mit und ohne `validate`). Dazu zeigt `node methods --schema`
   die Schemas an.
+- **Neuer Schritt: Lebendigkeit in drei Ebenen** (entschieden 2026-12-21, nach dem Befehl
+  `alligator`, vor dem Verbindungsmanager, der sie braucht): Bisher ist nirgends
+  TCP-Keepalive eingeschaltet; ein Peer, der bei offenen Aufrufen verschwindet, hält
+  Plätze und Speicher für immer (der Idle-Timeout greift nur ohne offene Aufrufe), und
+  ein hängender Handler belegt einen der 64 Plätze, bis der Aufrufer abbricht.
+  1. Keepalive je Transport, ≤ 60 s bis zur Erkennung, 0 Byte im Protokoll (TCP:
+     `setKeepAlive` bzw. `SetKeepAlivePeriod`/`socket2`; QUIC und WebSocket später mit
+     ihren eigenen Mitteln).
+  2. Fristen pro Aufruf: Höchstdauer des Handlers (Standard pro Knoten, z. B. 5 min;
+     `"timeoutS"` in `$describe` pro Methode; danach `ERROR 504`, Handler abbrechen) und
+     Frist für blockiertes Senden (ebenso lang ohne neue Credits → 504).
+  3. `$ping` (ID 6, kind 0, `[]` → `null`) nur bei offenen Aufrufen nach 30 s ohne
+     eingehende Bytes; keine Antwort in 30 s → Verbindung verloren (`502` lokal, alle
+     Aufrufe enden). Im Leerlauf 0 Byte.
+  Tests in allen drei Sprachen: Peer verschwindet bei offenem Aufruf (Netz-Namespace bzw.
+  Pod ohne Antwort in Kubernetes), Handler hängt, Leser gibt keine Credits; dazu die
+  Byte-Messung, dass Leerlauf weiter 0 Byte kostet.
 - **Neuer Schritt: ein Befehl `alligator`** (entschieden 2026-12-21, vor dem
   Verbindungsmanager): `alligator run [node.json]` startet einen Knoten (zuerst die
   JS-Implementierung, Konfiguration wie in SPEC 11.4), `alligator root|token|ticket|node …`
@@ -2683,3 +2709,29 @@ der die Funktionen und Streams eines Knotens auflistet, und ein gemeinsamer Befe
 Offen bleiben: eine Vorab-Anzeige, welche Methoden ein Token erlaubt (bräuchte eine
 Protokoll-Methode oder die Auswertung des Tokens im Admin); die Prüfung der Ausgaben gegen
 `result` und `item` und der Befehl `alligator` (beide eingeplant, 10.7).
+
+## 57. Ausgaben prüfen, Lastverteilung nur auf Wunsch – ✅ übernommen in SPEC 0.51 (9.3, 13.5, A.5)
+
+Entschieden 2026-12-21: Bisher prüfte der Knoten nur, was hereinkommt (`args`, `input`).
+Neu auch, was hinausgeht (`result`, `item`), beim Aufgerufenen standardmäßig und beim
+Aufrufer auf Wunsch. Dazu: Lastverteilung nur, wenn der Aufrufer sie verlangt; direkt und
+verteilt müssen beide gehen („es muss beides gehen“).
+
+| # | Was | Umsetzung |
+|---|---|---|
+| O1 | Aufgerufener | Beim Start eines Aufrufs nimmt der Knoten `item` und `result` aus der Beschreibung. Senden eines Items prüft es; der erste Verstoß wird am Aufruf gemerkt und als Fehler an den Handler gegeben, jedes weitere Senden scheitert gleich. Am Ende gewinnt ein gemerkter Fehler, sonst wird das Ergebnis geprüft (`null`, wenn keins). Weiter wie ein Absturz: `ERROR 500` ohne Text, Stelle an `onHandlerError`. |
+| O2 | Aufrufer | Option `validate`: `$describe` einmal pro Verbindung (Fehler werden nicht gemerkt), eine Methoden-ID wird über das Manifest zum Namen. Items werden geprüft, wenn die Anwendung sie abholt; beim ersten Verstoß `ERROR 499` an die Gegenseite und lokal `item: …`, auch beim Ergebnis danach. Ergebnis gegen `result`. |
+| O3 | Fehlerformen | TS `AlligatorError` mit Code `schema`; Go `*SchemaError` (neues Feld `Root`); Rust `CallError` mit lokalem Code `CODE_SCHEMA = 600` (600–999 werden nie gesendet, 6.4; ein empfangener 600 wird 500). |
+| O4 | Vektoren | `vectors/output.json`, 13 Fälle; Tests in TS (`output.test.ts`), Go (`output_test.go`), Rust (`tests/output.rs`) über echte Verbindungen. Go und Rust prüfen zusätzlich den Aufruf über die Methoden-ID. |
+| O5 | Admin | `node methods --schema` zeigt `args`, `input`, `item`, `result` als JSON. |
+| O6 | Lastverteilung | SPEC 13.5 und 10.5: direkt ist der Normalfall, verteilt nur auf Wunsch, pro Aufruf; Methoden für ein bestimmtes Gegenüber (anrufen, Nachricht an ein Gerät) immer direkt. API-Skizze englisch. |
+| O7 | `runNode` | TS `runNode(path, { methods, onHandlerError, checkOutput })` startet einen Knoten aus `node.json` mit Admin-API auf allen `listen`-Adressen, lokalem Transport, mDNS und pkarr; Grundlage für `alligator run` (10.7). |
+
+Befund: Der Manifest-Hash deckt nur Namen und Arten; Beschreibungen können sich bei
+gleichem Hash unterscheiden. `$describe` wird darum pro Verbindung gemerkt (SPEC 9.3).
+
+Eingeplant (gefragt: „gibt es Schutzmechanismen für hängende Peers?“, „es gibt noch andere
+Protokolle als TCP, was wäre die beste Lösung?“): Lebendigkeit in drei Ebenen, unabhängig
+vom Transport (10.7, SPEC 4): Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`,
+`$ping` nur bei offenen Aufrufen. QUIC allein genügt nicht, weil UDP in manchen Netzen
+gesperrt ist und Browser kein rohes QUIC können; TCP und WebSocket bleiben nötig.

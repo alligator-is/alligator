@@ -15,12 +15,16 @@ package alligator
 // The method is its name (from the other side's manifest) or its ID. By name
 // the library checks the kind and rejects a wrong call locally with 400, without
 // sending. Abort via ctx; the caller sends ERROR 499 (SPEC 6.2).
+//
+// With WithValidate(ctx) the caller checks items and result against `item` and `result`
+// from the other side's $describe (SPEC 9.3); a violation comes back as *SchemaError.
 
 import (
 	"context"
 	"fmt"
 	"io"
 	"iter"
+	"slices"
 )
 
 // MethodRef is the name of a method or its ID.
@@ -56,13 +60,59 @@ func methodID[M MethodRef](ctx context.Context, c *RPCConn, m M, kind uint8) (ui
 	return meth.ID, nil
 }
 
+type validateKey struct{}
+
+// WithValidate makes Call, Source, Sink and Duplex with this context check what comes
+// back (SPEC 9.3): every item against `item`, the result against `result` from the other
+// side's $describe (fetched once per connection). The first violation cancels the call
+// (ERROR 499) and comes back as *SchemaError with Root item or result, e.g. its
+// message "item: min"; reading the result afterwards returns the same error.
+func WithValidate(ctx context.Context) context.Context {
+	return context.WithValue(ctx, validateKey{}, true)
+}
+
+func validating(ctx context.Context) bool {
+	v, _ := ctx.Value(validateKey{}).(bool)
+	return v
+}
+
+// descriptionOf is the description of the method from $describe (by name; an ID is
+// looked up in the manifest). nil without one.
+func descriptionOf[M MethodRef](ctx context.Context, c *RPCConn, m M, id uint64) (any, error) {
+	name, ok := any(m).(string)
+	if !ok {
+		ms, err := RemoteManifest(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(ms, func(x Method) bool { return x.ID == id })
+		if i < 0 {
+			return nil, nil
+		}
+		name = ms[i].Name
+	}
+	return remoteDescription(ctx, c, name)
+}
+
 // Call calls a method with kind 0 and waits for the result.
 func Call[M MethodRef](ctx context.Context, c *RPCConn, m M, args ...any) (any, error) {
 	id, err := methodID(ctx, c, m, KindCall)
 	if err != nil {
 		return nil, err
 	}
-	return Invoke(ctx, c, id, args)
+	if !validating(ctx) {
+		return Invoke(ctx, c, id, args)
+	}
+	d, err := descriptionOf(ctx, c, m, id)
+	if err != nil {
+		return nil, err
+	}
+	v, err := Invoke(ctx, c, id, args)
+	if err != nil {
+		return nil, err
+	}
+	result, _ := schemaGet(d, "result")
+	return checkResult(result, v)
 }
 
 // Notify sends a NOTIFY (kind 4): no answer; the sender does not learn whether it arrives.
@@ -79,7 +129,19 @@ func open[M MethodRef](ctx context.Context, c *RPCConn, m M, kind uint8, args []
 	if err != nil {
 		return nil, err
 	}
-	return OpenStream(ctx, c, id, kind, args)
+	if !validating(ctx) {
+		return OpenStream(ctx, c, id, kind, args)
+	}
+	d, err := descriptionOf(ctx, c, m, id)
+	if err != nil {
+		return nil, err
+	}
+	s, err := OpenStream(ctx, c, id, kind, args)
+	if err != nil {
+		return nil, err
+	}
+	validateStream(s, d)
+	return s, nil
 }
 
 // Source calls a method with kind 2. Items yields the items, StreamResult the

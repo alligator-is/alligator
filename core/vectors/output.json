@@ -1,0 +1,123 @@
+{
+	"comment": "Output checks (SPEC 9.3): a handler of method `m` with this description sends `items` and returns `result` (sink: after reading `input`). callee = callee checks its output, caller without validate: items received, then result or ERROR code (500 without text), place only to onHandlerError (`hook`). caller = callee without check, caller with validate: items received, then result or the local error text.",
+	"cases": [
+		{
+			"name": "call: result ok",
+			"kind": "call",
+			"describe": { "result": { "t": "uint" } },
+			"items": [],
+			"result": 5,
+			"callee": { "received": 0, "error": null, "hook": null },
+			"caller": { "received": 0, "error": null }
+		},
+		{
+			"name": "call: result of the wrong type",
+			"kind": "call",
+			"describe": { "result": { "t": "uint" } },
+			"items": [],
+			"result": "five",
+			"callee": { "received": 0, "error": 500, "hook": "result: type" },
+			"caller": { "received": 0, "error": "result: type" }
+		},
+		{
+			"name": "call: field inside the result",
+			"kind": "call",
+			"describe": { "result": { "t": "struct", "fields": { "total": { "t": "uint" }, "unit": { "t": "str", "opt": true } } } },
+			"items": [],
+			"result": { "total": -1 },
+			"callee": { "received": 0, "error": 500, "hook": "result.total: type" },
+			"caller": { "received": 0, "error": "result.total: type" }
+		},
+		{
+			"name": "call: unknown field in the result",
+			"kind": "call",
+			"describe": { "result": { "t": "struct", "fields": { "total": { "t": "uint" } } } },
+			"items": [],
+			"result": { "total": 1, "extra": true },
+			"callee": { "received": 0, "error": 500, "hook": "result.extra: unknown" },
+			"caller": { "received": 0, "error": "result.extra: unknown" }
+		},
+		{
+			"name": "call: no result (null) where a number is described",
+			"kind": "call",
+			"describe": { "result": { "t": "uint" } },
+			"items": [],
+			"result": null,
+			"callee": { "received": 0, "error": 500, "hook": "result: type" },
+			"caller": { "received": 0, "error": "result: type" }
+		},
+		{
+			"name": "call: enum",
+			"kind": "call",
+			"describe": { "result": { "t": "enum", "enum": ["on", "off"] } },
+			"items": [],
+			"result": "maybe",
+			"callee": { "received": 0, "error": 500, "hook": "result: enum" },
+			"caller": { "received": 0, "error": "result: enum" }
+		},
+		{
+			"name": "source: items and result ok",
+			"kind": "source",
+			"describe": { "item": { "t": "uint", "min": 1 }, "result": { "t": "uint" } },
+			"items": [1, 2, 3],
+			"result": 3,
+			"callee": { "received": 3, "error": null, "hook": null },
+			"caller": { "received": 3, "error": null }
+		},
+		{
+			"name": "source: second item below min",
+			"kind": "source",
+			"describe": { "item": { "t": "uint", "min": 1 }, "result": { "t": "uint" } },
+			"items": [3, 0, 5],
+			"result": 3,
+			"callee": { "received": 1, "error": 500, "hook": "item: min" },
+			"caller": { "received": 1, "error": "item: min" }
+		},
+		{
+			"name": "source: first item of the wrong type",
+			"kind": "source",
+			"describe": { "item": { "t": "uint" } },
+			"items": ["a"],
+			"result": null,
+			"callee": { "received": 0, "error": 500, "hook": "item: type" },
+			"caller": { "received": 0, "error": "item: type" }
+		},
+		{
+			"name": "source: items ok, result wrong",
+			"kind": "source",
+			"describe": { "item": { "t": "uint" }, "result": { "t": "uint" } },
+			"items": [1, 2],
+			"result": "x",
+			"callee": { "received": 2, "error": 500, "hook": "result: type" },
+			"caller": { "received": 2, "error": "result: type" }
+		},
+		{
+			"name": "duplex: place inside an item",
+			"kind": "duplex",
+			"describe": { "item": { "t": "array", "items": { "t": "int" } } },
+			"items": [[1, 2], [1, "x"]],
+			"result": null,
+			"callee": { "received": 1, "error": 500, "hook": "item[1]: type" },
+			"caller": { "received": 1, "error": "item[1]: type" }
+		},
+		{
+			"name": "sink: result too long",
+			"kind": "sink",
+			"describe": { "result": { "t": "str", "max": 3 } },
+			"input": [1, 2],
+			"items": [],
+			"result": "too long",
+			"callee": { "received": 0, "error": 500, "hook": "result: max" },
+			"caller": { "received": 0, "error": "result: max" }
+		},
+		{
+			"name": "without schemas everything passes",
+			"kind": "source",
+			"describe": { "desc": "no schemas" },
+			"items": ["any", 1],
+			"result": { "a": 1 },
+			"callee": { "received": 2, "error": null, "hook": null },
+			"caller": { "received": 2, "error": null }
+		}
+	]
+}

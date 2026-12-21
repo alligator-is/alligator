@@ -53,6 +53,9 @@ pub const CODE_INTERNAL: u64 = 500;
 /// Local only, never sent.
 pub const CODE_CONNECTION_LOST: u64 = 502;
 pub const CODE_UNREACHABLE: u64 = 503;
+/// Local only, never sent (600–999, SPEC 6.4): an item or a result violates `item` or
+/// `result` from `$describe` (9.3). The message names the place, e.g. `result.total: type`.
+pub const CODE_SCHEMA: u64 = 600;
 pub const FIRST_APP_ERROR_CODE: u64 = 1000;
 pub const DEFAULT_MAX_INBOUND: usize = 64;
 pub const DEFAULT_MAX_OUTBOUND: usize = 64;
@@ -71,6 +74,7 @@ pub struct CallError {
 impl std::fmt::Display for CallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.message {
+            Some(m) if self.code == CODE_SCHEMA => write!(f, "schema violated: {m}"),
             Some(m) => write!(f, "call ended with {}: {m}", self.code),
             None => write!(f, "call ended with {}", self.code),
         }
@@ -207,6 +211,10 @@ pub struct Service {
     pub args: HashMap<u64, Value>,
     /// Schema of the items of the input stream per method (`input`, 7.2).
     pub inputs: HashMap<u64, Value>,
+    /// Schema of the items of the output stream per method (`item`, 7.2, 9.3).
+    pub items: HashMap<u64, Value>,
+    /// Schema of the result per method (`result`, 7.2, 9.3).
+    pub results: HashMap<u64, Value>,
 }
 
 /// Checks the methods and builds manifest and hash (streams only with kind 1 to 3).
@@ -240,12 +248,16 @@ pub fn create_service(
     let mut handlers = HashMap::new();
     let mut args = HashMap::new();
     let mut inputs = HashMap::new();
+    let mut items = HashMap::new();
+    let mut results = HashMap::new();
     for m in methods {
         if let Some(Value::Map(d)) = &m.describe {
             for (k, s) in d {
                 match k {
                     Value::Text(t) if t == "args" => _ = args.insert(m.id, s.clone()),
                     Value::Text(t) if t == "input" => _ = inputs.insert(m.id, s.clone()),
+                    Value::Text(t) if t == "item" => _ = items.insert(m.id, s.clone()),
+                    Value::Text(t) if t == "result" => _ = results.insert(m.id, s.clone()),
                     _ => {}
                 }
             }
@@ -263,6 +275,8 @@ pub fn create_service(
         describe: Value::Map(describe),
         args,
         inputs,
+        items,
+        results,
     }))
 }
 
@@ -282,6 +296,11 @@ pub struct RpcConfig {
     /// and crashes of NOTIFY handlers and everything that goes out as ERROR 500. For
     /// logging; the hook must not send anything.
     pub on_handler_error: Option<HandlerErrorHook>,
+    /// Check own results and items against `result` and `item` from `$describe` before
+    /// sending (SPEC 9.3): a violation goes out as ERROR 500 without text, the place only
+    /// to `on_handler_error` (code `CODE_SCHEMA`). Default on; off only when the check is
+    /// too expensive.
+    pub check_output: bool,
     /// Access of the node (SPEC 8.5, 8.10; access.rs): load tokens, admit, check every
     /// call. `None`: everything allowed (only for tests and local tools).
     pub access: Option<Arc<Access>>,
@@ -309,6 +328,7 @@ impl Default for RpcConfig {
             max_buffered_bytes: DEFAULT_MAX_BUFFERED,
             cache: Arc::new(Mutex::new(create_manifest_cache(16))),
             on_handler_error: None,
+            check_output: true,
             access: None,
             tokens: Vec::new(),
             revocations: None,
@@ -334,6 +354,12 @@ struct EntryData {
     in_done: bool,
     /// callee: task of the handler
     task: Option<AbortHandle>,
+    /// Schemas of the output (`item`, `result`; 7.2, 9.3): the callee checks what it
+    /// sends, the caller with `validate` what it receives.
+    item_schema: Option<Value>,
+    result_schema: Option<Value>,
+    /// first violation of `item_schema`/`result_schema`; the call ends with it
+    out_fault: Option<CallError>,
     /// caller: slot under `max_outbound`, freed together with the ID
     slot: Option<OwnedSemaphorePermit>,
 }
@@ -380,6 +406,10 @@ pub struct RpcInner {
     slots: Arc<Semaphore>,
     cache: Arc<Mutex<ManifestCache>>,
     on_handler_error: Option<HandlerErrorHook>,
+    check_output: bool,
+    /// `$describe` of the other side, fetched once (the service does not change while
+    /// connected)
+    described: Mutex<Option<Value>>,
     /// Encoded frames for the write task (bundling, SPEC 5).
     queue: mpsc::UnboundedSender<Vec<u8>>,
     transport: Mutex<Transport>,
@@ -428,6 +458,8 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         slots: Arc::new(Semaphore::new(cfg.max_outbound.max(1))),
         cache: cfg.cache,
         on_handler_error: cfg.on_handler_error,
+        check_output: cfg.check_output,
+        described: Mutex::new(None),
         queue,
         transport: Mutex::new(conn.transport),
         sent_messages: AtomicU64::new(0),
@@ -775,6 +807,9 @@ fn new_entry(
             result: None,
             in_done: false,
             task: None,
+            item_schema: None,
+            result_schema: None,
+            out_fault: None,
             slot,
         }),
         changed: watch::Sender::new(0),
@@ -885,6 +920,11 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
         None,
         c.service.inputs.get(&method).cloned(),
     );
+    if c.check_output {
+        let mut d = e.data.lock().unwrap();
+        d.item_schema = c.service.items.get(&method).cloned();
+        d.result_schema = c.service.results.get(&method).cloned();
+    }
     // The handler runs in its own task: cancellation via its AbortHandle, a crash
     // (panic) results in 500.
     let fut = match h {
@@ -941,6 +981,14 @@ fn report_handler_error(c: &RpcConn, method: &str, err: &CallError) {
 }
 
 fn finish_call(c: &RpcConn, e: &EntryRef, method: &str, res: Result<Value, CallError>) {
+    let res = {
+        let d = e.data.lock().unwrap();
+        match (&d.out_fault, &d.result_schema, res) {
+            (Some(f), _, _) => Err(f.clone()), // an item was wrong: the call ends with 500
+            (None, Some(s), Ok(v)) => check_result(Some(s), v),
+            (None, _, res) => res,
+        }
+    };
     let res = res.and_then(|v| {
         let f = Frame::Done {
             id: e.id,
@@ -1219,7 +1267,23 @@ fn end_error(e: &Entry, d: &EntryData) -> CallError {
 }
 
 /// Sends an ITEM. Without credit it waits until the other side sends CREDIT (SPEC 6.3).
+/// The callee checks the item against `item` first (9.3); after a violation every send
+/// returns the same error.
 pub async fn stream_send(s: &Stream, value: Value) -> Result<(), CallError> {
+    {
+        let mut d = s.e.data.lock().unwrap();
+        if let Some(f) = &d.out_fault {
+            return Err(f.clone());
+        }
+        if s.e.callee
+            && let Some(schema) = &d.item_schema
+            && let Some(bad) = crate::schema::check_schema(schema, &value)
+        {
+            let f = schema_error("item", &bad);
+            d.out_fault = Some(f.clone());
+            return Err(f);
+        }
+    }
     let item = Frame::Item { id: s.e.id, value };
     if encode_frames(std::slice::from_ref(&item))
         .map(|b| b.len() > MAX_PLAINTEXT)
@@ -1255,12 +1319,16 @@ pub fn stream_close_send(s: &Stream) -> Result<(), CallError> {
 
 /// Returns the next ITEM or `None` at the end (`stream_result` returns the result);
 /// after an error, the error of the call. Every ITEM picked up counts as processed;
-/// after 8, CREDIT goes out.
+/// after 8, CREDIT goes out. A caller with `validate` checks each item against `item`
+/// (9.3): the first violation cancels the call and is returned from then on.
 pub async fn stream_recv(s: &Stream) -> Result<Option<Value>, CallError> {
     loop {
         let mut rx = s.e.changed.subscribe();
         let item = {
             let mut d = s.e.data.lock().unwrap();
+            if let Some(f) = &d.out_fault {
+                return Err(f.clone());
+            }
             match d.items.pop_front() {
                 Some(v) => {
                     let n = d.sizes.pop_front().unwrap_or(0);
@@ -1285,18 +1353,88 @@ pub async fn stream_recv(s: &Stream) -> Result<Option<Value>, CallError> {
         };
         if let Some(v) = item {
             step_entry(&s.c, &s.e, CallEvent::Consumed, None);
+            if !s.e.callee {
+                let fault = {
+                    let mut d = s.e.data.lock().unwrap();
+                    let bad = d
+                        .item_schema
+                        .as_ref()
+                        .and_then(|schema| crate::schema::check_schema(schema, &v));
+                    if let Some(bad) = bad {
+                        d.out_fault = Some(schema_error("item", &bad));
+                    }
+                    d.out_fault.clone()
+                };
+                if let Some(f) = fault {
+                    cancel_entry(&s.c, &s.e); // do not trust the rest (9.3)
+                    return Err(f);
+                }
+            }
             return Ok(Some(v));
         }
         let _ = rx.changed().await;
     }
 }
 
-/// Waits for the result of an own call; ITEMs not picked up are dropped.
+/// Waits for the result of an own call; ITEMs not picked up are dropped. With `validate`
+/// the result is checked against `result`; after a wrong item it is that item's error.
 pub async fn stream_result(s: &Stream) -> Result<Value, CallError> {
     if s.e.callee {
         return Err(call_error(CODE_BAD_REQUEST, Some("only for own calls")));
     }
-    result_of(&s.e).await
+    let res = result_of(&s.e).await;
+    let d = s.e.data.lock().unwrap();
+    if let Some(f) = &d.out_fault {
+        return Err(f.clone()); // also when the call ended with the cancellation
+    }
+    check_result(d.result_schema.as_ref(), res?)
+}
+
+/// Error `CODE_SCHEMA` for a violation of an output schema; `root` is `item` or `result`.
+fn schema_error(root: &str, bad: &crate::schema::SchemaError) -> CallError {
+    let text = format!(
+        "{}: {}",
+        crate::schema::schema_path_text(root, &bad.path),
+        bad.reason
+    );
+    call_error(CODE_SCHEMA, Some(&text))
+}
+
+/// Checks a result against `result` (9.3): `CODE_SCHEMA` with the place, e.g.
+/// `result.total: type`. Without a schema the value passes.
+pub fn check_result(schema: Option<&Value>, v: Value) -> Result<Value, CallError> {
+    match schema.and_then(|s| crate::schema::check_schema(s, &v)) {
+        Some(bad) => Err(schema_error("result", &bad)),
+        None => Ok(v),
+    }
+}
+
+/// One schema from a method description (`args`, `item`, `input`, `result`; 7.2).
+pub fn described_schema(d: Option<&Value>, key: &str) -> Option<Value> {
+    let Some(Value::Map(d)) = d else { return None };
+    d.iter()
+        .find(|(k, _)| matches!(k, Value::Text(t) if t == key))
+        .map(|(_, s)| s.clone())
+}
+
+/// Caller with `validate`: check the items and the result of this stream against the
+/// method description `d` from `$describe` (9.3).
+pub fn validate_stream(s: &Stream, d: Option<&Value>) {
+    let mut e = s.e.data.lock().unwrap();
+    e.item_schema = described_schema(d, "item");
+    e.result_schema = described_schema(d, "result");
+}
+
+/// Description of one method of the other side, from `$describe` once per connection
+/// (on error it is fetched again next time). `None` without one.
+pub async fn remote_description(c: &RpcConn, name: &str) -> Result<Option<Value>, CallError> {
+    if let Some(all) = c.described.lock().unwrap().as_ref() {
+        return Ok(described_schema(Some(all), name));
+    }
+    let all = describe(c).await?;
+    let d = described_schema(Some(&all), name);
+    *c.described.lock().unwrap() = Some(all);
+    Ok(d)
 }
 
 /// Cancels an own call (ERROR 499, SPEC 6.2). The same happens when the

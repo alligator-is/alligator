@@ -13,6 +13,7 @@ import { dirname, resolve } from "node:path";
 import {
 	type Address,
 	call,
+	describe,
 	closeRpc,
 	connectAddrs,
 	connectHello,
@@ -376,15 +377,22 @@ async function privacy(a: Args, io: Io): Promise<void> {
 }
 
 const KIND_NAMES = ["call", "sink", "source", "duplex", "notify"];
+const SCHEMA_KEYS = ["args", "input", "item", "result"];
 
 /** Functions and streams of the node: name, kind and description from `$manifest` and `$describe` (SPEC 7). */
 async function methods(a: Args, io: Io): Promise<void> {
 	await withNode(a, io, async (c) => {
 		const list = await remoteManifest(c);
-		const described = plain(await invoke(c, "$describe", [])) as Record<string, { desc?: string } | undefined>;
+		const described = plain(await describe(c).catch((e) => {
+			throw callFailed("$describe", e);
+		})) as Record<string, Record<string, unknown> | undefined>;
 		const w = Math.max(0, ...list.map((m) => m.name.length));
-		for (const m of [...list].sort((x, y) => (x.name < y.name ? -1 : 1)))
-			io.out(`${m.name.padEnd(w)}  ${(KIND_NAMES[m.kind] ?? String(m.kind)).padEnd(6)}  ${described[m.name]?.desc ?? ""}`.trimEnd());
+		for (const m of [...list].sort((x, y) => (x.name < y.name ? -1 : 1))) {
+			const d = described[m.name];
+			io.out(`${m.name.padEnd(w)}  ${(KIND_NAMES[m.kind] ?? String(m.kind)).padEnd(6)}  ${typeof d?.["desc"] === "string" ? d["desc"] : ""}`.trimEnd());
+			// --schema: the schemas from $describe (SPEC 7.2), one line each
+			if (a.flags.has("schema")) for (const k of SCHEMA_KEYS) if (d?.[k] !== undefined) io.out(`    ${k.padEnd(6)}  ${JSON.stringify(d[k])}`);
+		}
 		io.err(msg(io.lang, "methodCount", { n: list.length }));
 	});
 }

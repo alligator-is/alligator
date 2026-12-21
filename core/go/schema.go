@@ -19,9 +19,13 @@ import (
 )
 
 // SchemaError is the first violation: path (indices as int, keys as in the value) and reason.
+// Root is where the path starts in the message: empty for args, or input, item, result.
+// The output checks (9.3) report it with root item or result: to OnHandlerError at the
+// callee, as the error of the call at the caller with WithValidate.
 type SchemaError struct {
 	Path   []any
 	Reason string
+	Root   string
 }
 
 func (e *SchemaError) Error() string { return SchemaMessage(e) }
@@ -210,7 +214,7 @@ func checkSchemaAt(schema, v any, path []any) *SchemaError {
 	tv, _ := schemaGet(schema, "t")
 	t, ok := tv.(string)
 	if !ok || !schemaTypeOK(t, v) {
-		return &SchemaError{path, "type"}
+		return &SchemaError{Path: path, Reason: "type"}
 	}
 	if en, ok := schemaGet(schema, "enum"); ok {
 		if list, ok := en.([]any); ok {
@@ -219,7 +223,7 @@ func checkSchemaAt(schema, v any, path []any) *SchemaError {
 				found = found || sameCBOR(x, v)
 			}
 			if !found {
-				return &SchemaError{path, "enum"}
+				return &SchemaError{Path: path, Reason: "enum"}
 			}
 		}
 	}
@@ -230,12 +234,12 @@ func checkSchemaAt(schema, v any, path []any) *SchemaError {
 		}
 		if mv, ok := schemaGet(schema, "min"); ok {
 			if m := bigNum(mv); m != nil && (nan || n.Cmp(m) < 0) {
-				return &SchemaError{path, "min"}
+				return &SchemaError{Path: path, Reason: "min"}
 			}
 		}
 		if mv, ok := schemaGet(schema, "max"); ok {
 			if m := bigNum(mv); m != nil && (nan || n.Cmp(m) > 0) {
-				return &SchemaError{path, "max"}
+				return &SchemaError{Path: path, Reason: "max"}
 			}
 		}
 	}
@@ -254,13 +258,13 @@ func checkSchemaAt(schema, v any, path []any) *SchemaError {
 		a := v.([]any)
 		for i := 0; i < max(len(a), len(elems)); i++ {
 			if i >= len(elems) {
-				return &SchemaError{withPath(path, i), "unknown"}
+				return &SchemaError{Path: withPath(path, i), Reason: "unknown"}
 			}
 			if i >= len(a) {
 				if o, _ := schemaGet(elems[i], "opt"); o == true {
 					continue
 				}
-				return &SchemaError{withPath(path, i), "missing"}
+				return &SchemaError{Path: withPath(path, i), Reason: "missing"}
 			}
 			if e := checkSchemaAt(elems[i], a[i], withPath(path, i)); e != nil {
 				return e
@@ -298,12 +302,12 @@ func checkSchemaAt(schema, v any, path []any) *SchemaError {
 			x, inValue := m[k]
 			switch {
 			case !inSchema:
-				return &SchemaError{withPath(path, k), "unknown"}
+				return &SchemaError{Path: withPath(path, k), Reason: "unknown"}
 			case !inValue:
 				if o, _ := schemaGet(f, "opt"); o == true {
 					continue
 				}
-				return &SchemaError{withPath(path, k), "missing"}
+				return &SchemaError{Path: withPath(path, k), Reason: "missing"}
 			}
 			if e := checkSchemaAt(f, x, withPath(path, k)); e != nil {
 				return e
@@ -328,9 +332,14 @@ func SchemaPathText(root string, path []any) string {
 	return b.String()
 }
 
-// SchemaMessage is the message for ERROR 400 (9.3): "args[0].x: unknown".
+// SchemaMessage is the message for ERROR 400 (9.3): "args[0].x: unknown"; with Root
+// e.g. "result.total: type".
 func SchemaMessage(e *SchemaError) string {
-	return SchemaPathText("args", e.Path) + ": " + e.Reason
+	root := e.Root
+	if root == "" {
+		root = "args"
+	}
+	return SchemaPathText(root, e.Path) + ": " + e.Reason
 }
 
 var schemaTypes = map[string]bool{"str": true, "bytes": true, "int": true, "uint": true, "float": true, "bool": true,
@@ -348,12 +357,12 @@ func SchemaFault(schema any) *SchemaError {
 func schemaFaultAt(schema any, path []any) *SchemaError {
 	m, ok := schemaMap(schema)
 	if !ok {
-		return &SchemaError{path, "schema"}
+		return &SchemaError{Path: path, Reason: "schema"}
 	}
 	tv, _ := schemaGet(schema, "t")
 	t, ok := tv.(string)
 	if !ok || !schemaTypes[t] {
-		return &SchemaError{withPath(path, "t"), "t"}
+		return &SchemaError{Path: withPath(path, "t"), Reason: "t"}
 	}
 	keys := make([]any, 0, len(m))
 	for k := range m {
@@ -363,41 +372,41 @@ func schemaFaultAt(schema any, path []any) *SchemaError {
 	for _, k := range w5Keys(keys) {
 		ks, ok := k.(string)
 		if !ok {
-			return &SchemaError{path, "key"}
+			return &SchemaError{Path: path, Reason: "key"}
 		}
 		v, p := m[k], withPath(path, ks)
 		switch ks {
 		case "t":
 		case "opt":
 			if _, ok := v.(bool); !ok {
-				return &SchemaError{p, "value"}
+				return &SchemaError{Path: p, Reason: "value"}
 			}
 		case "min", "max":
 			if bigNum(v) == nil {
-				return &SchemaError{p, "value"}
+				return &SchemaError{Path: p, Reason: "value"}
 			}
 		case "desc":
 			if _, ok := v.(string); !ok {
-				return &SchemaError{p, "value"}
+				return &SchemaError{Path: p, Reason: "value"}
 			}
 		case "enum":
 			if _, ok := v.([]any); !ok {
-				return &SchemaError{p, "value"}
+				return &SchemaError{Path: p, Reason: "value"}
 			}
 		case "items", "values":
 			if t != child[ks] {
-				return &SchemaError{p, "key"}
+				return &SchemaError{Path: p, Reason: "key"}
 			}
 			if f := schemaFaultAt(v, p); f != nil {
 				return f
 			}
 		case "fields":
 			if t != "struct" {
-				return &SchemaError{p, "key"}
+				return &SchemaError{Path: p, Reason: "key"}
 			}
 			fm, ok := schemaMap(v)
 			if !ok {
-				return &SchemaError{p, "value"}
+				return &SchemaError{Path: p, Reason: "value"}
 			}
 			fkeys := make([]any, 0, len(fm))
 			for fk := range fm {
@@ -406,7 +415,7 @@ func schemaFaultAt(schema any, path []any) *SchemaError {
 			for _, fk := range w5Keys(fkeys) {
 				fs, ok := fk.(string)
 				if !ok {
-					return &SchemaError{p, "value"}
+					return &SchemaError{Path: p, Reason: "value"}
 				}
 				if f := schemaFaultAt(fm[fk], withPath(p, fs)); f != nil {
 					return f
@@ -414,11 +423,11 @@ func schemaFaultAt(schema any, path []any) *SchemaError {
 			}
 		case "elems":
 			if t != "tuple" {
-				return &SchemaError{p, "key"}
+				return &SchemaError{Path: p, Reason: "key"}
 			}
 			list, ok := v.([]any)
 			if !ok {
-				return &SchemaError{p, "value"}
+				return &SchemaError{Path: p, Reason: "value"}
 			}
 			opt := false
 			for i, el := range list {
@@ -428,15 +437,15 @@ func schemaFaultAt(schema any, path []any) *SchemaError {
 				if o, _ := schemaGet(el, "opt"); o == true {
 					opt = true
 				} else if opt {
-					return &SchemaError{withPath(p, i), "opt"}
+					return &SchemaError{Path: withPath(p, i), Reason: "opt"}
 				}
 			}
 		default:
-			return &SchemaError{p, "key"}
+			return &SchemaError{Path: p, Reason: "key"}
 		}
 	}
 	if _, ok := schemaGet(schema, "enum"); t == "enum" && !ok {
-		return &SchemaError{withPath(path, "enum"), "missing"}
+		return &SchemaError{Path: withPath(path, "enum"), Reason: "missing"}
 	}
 	return nil
 }

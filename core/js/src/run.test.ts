@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { call } from "./api.ts";
+import { toHex } from "./bytes.ts";
+import { LOCAL_PIPE_PREFIX } from "./local.ts";
+import { closeRpc, describe, isCallError, serveRpc } from "./rpc.ts";
+import { runNode } from "./run.ts";
+import { connectHello } from "./transport.ts";
+
+test("runNode: node.json with own methods, admin API and output checks", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "alligator-run-"));
+	writeFileSync(join(dir, "node.seed"), toHex(new Uint8Array(32).fill(9)) + "\n");
+	// local transport: no token needed (11.1); over TCP the node needs tokens for app methods
+	const local = process.platform === "win32" ? `${LOCAL_PIPE_PREFIX}run-test-${randomBytes(6).toString("hex")}` : join(dir, "node.sock");
+	const cfg = { v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0", "/ip4/127.0.0.1/tcp/0"], mdns: false, local };
+	writeFileSync(join(dir, "node.json"), JSON.stringify(cfg));
+	const errors: string[] = [];
+	const n = await runNode(join(dir, "node.json"), {
+		methods: [
+			{ name: "echo", id: 8, describe: { desc: "returns the argument" }, handler: (c) => c.args[0]! },
+			{ name: "count", id: 9, describe: { result: { t: "uint" } }, handler: () => "not a number" },
+		],
+		onHandlerError: (m, e) => errors.push(`${m}: ${(e as Error).message}`),
+	});
+	t.after(async () => {
+		await n.close();
+		rmSync(dir, { recursive: true, force: true });
+	});
+	assert.equal(n.addresses.length, 2, "every listen address");
+	assert.deepEqual(n.discovery, []);
+	assert.equal(n.local, local);
+	const hs = { profile: "classic" as const, appKey: "test", seed: new Uint8Array(32).fill(3), remote: n.peerId };
+	const [host, port] = n.addresses[1]!.split(":");
+	const tcp = serveRpc(await connectHello({ host: host!, port: Number(port) }, hs, { features: 0n, tokenRefs: [] }), undefined, {});
+	t.after(() => closeRpc(tcp));
+	assert.ok(tcp.sc.remotePeerId, "handshake over TCP"); // app methods only with a token (closed mode, 8.10)
+	const c = serveRpc(await connectHello({ path: local }, hs, { features: 0n, tokenRefs: [] }), undefined, {});
+	t.after(() => closeRpc(c));
+	assert.equal(await call(c, "echo", ["hi"]), "hi");
+	const d = (await describe(c)) as { [k: string]: unknown };
+	assert.ok("admin.status" in d && "echo" in d, "admin API next to the own methods");
+	const code = await call(c, "count").then(
+		() => 0,
+		(e) => (isCallError(e) ? e.callCode : -1),
+	);
+	assert.equal(code, 500);
+	assert.deepEqual(errors, ["count: result: type"]);
+});

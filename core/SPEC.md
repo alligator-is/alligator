@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.50)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.51)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -538,6 +538,20 @@ und braucht bei Peers keine PQ-Signaturen.
   Verbindungen SOLLEN nach einem Idle-Timeout geschlossen und bei Bedarf neu
   aufgebaut werden. Offen gehalten werden nur Verbindungen, die für NAT-Bindings
   nötig sind.
+- **Lebendigkeit in drei Ebenen** (eingeplant 2026-12-21, A.2; noch nicht umgesetzt):
+  1. Jeder Transport MUSS eine tote Gegenstelle innerhalb von etwa 60 s erkennen, auf
+     seine Art und ohne Bytes im Protokoll: TCP mit Keepalive (z. B. nach 30 s, 3
+     Proben im Abstand von 10 s), QUIC mit seiner Leerlauf-Frist, WebSocket mit
+     Ping/Pong; der lokale Transport braucht nichts.
+  2. Fristen pro Aufruf beim Aufgerufenen, unabhängig vom Transport (9.2): eine
+     Höchstdauer für Handler (Standard pro Knoten, in `$describe` pro Methode änderbar,
+     danach `ERROR 504` und Abbruch des Handlers) und eine Frist für blockiertes Senden,
+     wenn der Leser keine Credits mehr gibt.
+  3. Lebenszeichen nur bei offenen Aufrufen: Kommt bei offenen Aufrufen 30 s lang nichts
+     an, ruft der Knoten `$ping` (ID 6) auf; ohne Antwort innerhalb der Frist gilt die
+     Verbindung als verloren (`502` lokal). Im Leerlauf bleibt es bei 0 Byte. Das deckt
+     Relays (13.3; das Keepalive reicht dort nur bis zum Relay) und hängende Programme
+     ab, deren Rechner noch Keepalives beantwortet.
 
 ### 5.1 Verbindungsfehler
 
@@ -843,6 +857,7 @@ ERROR [4,5,499]          ──────────▶
 | 499  | vom Aufrufer abgebrochen                  |
 | 500  | Fehler im Handler                         |
 | 503  | Ziel nicht erreichbar (Relay, Abschnitt 13.3) |
+| 504  | Höchstdauer des Handlers überschritten (eingeplant, 4 und 9.2) |
 | 502  | Verbindung verloren – **nur lokal**, wird nie gesendet (Abschnitt 5.1) |
 
 Codes 400–599 sind für das Protokoll reserviert. Codes ab 1000 sind frei für
@@ -924,7 +939,8 @@ bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen.
 | 3  | `$revocations`| 2    | `[root-id, since: uint]` | Items: Einträge mit `seq > since`, aufsteigend; Ergebnis: höchste `seq`, `null` bei unbekanntem Root (8.8) | immer¹ (mit Rate-Limit) |
 | 4  | `$describe`   | 0    | `[]`                        | Map: Name → Beschreibung (7.2)   | immer¹       |
 | 5  | `$present`    | 0    | `[[* token-ref]]`           | `null` (nach der Prüfung)        | immer        |
-| 6–7 | –            | –    | –                           | –                                | reserviert   |
+| 6  | `$ping`       | 0    | `[]`                        | `null` (eingeplant, 4)           | immer        |
+| 7  | –            | –    | –                           | –                                | reserviert   |
 
 ¹ Im geschlossenen Modus (Abschnitt 8.10) erst, wenn der Peer zugelassen ist.
 
@@ -1577,16 +1593,20 @@ Verbindung belegen.
     `ERROR 400` und der Meldung ab `input` (z. B. `input.n: type`) und bricht den
     Handler ab; das falsche Item erreicht ihn nicht. `item` und `result` beschreiben die
     eigene Ausgabe.
-  - **Ausgaben prüfen** (eingeplant 2026-12-21, A.2; noch nicht umgesetzt): Der
-    aufgerufene Knoten SOLL Ergebnis und Items vor dem Senden gegen `result` bzw. `item`
-    prüfen. Bei einem Verstoß geht `ERROR 500` ohne Text hinaus (wie ein Absturz, keine
-    Schema-Details an Fremde), lokal meldet der Hook `onHandlerError` die Stelle, z. B.
-    `result.total: type` oder `item.n: min`; ein Stream endet dabei. Abschaltbar pro
-    Knoten, wenn die Prüfung zu teuer ist. Der Aufrufer KANN mit der Option `validate`
-    selbst prüfen: Die Bibliothek holt `$describe` (pro Manifest-Hash zwischengespeichert)
-    und prüft jedes Item und das Ergebnis; beim ersten Verstoß bricht sie den Aufruf mit
-    `CANCEL` ab und meldet lokal `result: …` bzw. `item: …`. So muss er einem fremden
-    Knoten nicht blind trauen.
+  - **Ausgaben prüfen** (`vectors/output.json`): Der aufgerufene Knoten SOLL Ergebnis
+    und Items vor dem Senden gegen `result` bzw. `item` prüfen. Ein falsches Item erreicht
+    die Leitung nicht; der Handler bekommt beim Senden den Fehler, jedes weitere Senden
+    scheitert ebenso, und der Aufruf endet mit `ERROR 500` ohne Text (wie ein Absturz,
+    keine Schema-Details an Fremde), auch wenn der Handler den Fehler abfängt. Lokal
+    meldet der Hook `onHandlerError` die Stelle, z. B. `result.total: type` oder
+    `item: min` (Pfad wie bei `args`, Wurzel `result` bzw. `item`). Fehlt das Ergebnis,
+    wird `null` geprüft. In der Bibliothek abschaltbar, wenn die Prüfung zu teuer ist.
+    Der Aufrufer KANN mit der Option `validate` selbst prüfen: Die Bibliothek holt
+    `$describe` einmal pro Verbindung und prüft das Ergebnis und jedes Item, wenn die
+    Anwendung es abholt; beim ersten falschen Item bricht sie den Aufruf ab (`ERROR 499`)
+    und meldet lokal `item: …`, auch beim späteren Abholen des Ergebnisses; ein falsches
+    Ergebnis meldet sie als `result: …`. So muss er einem fremden Knoten nicht blind
+    trauen.
   Eine Methode KANN eine kleinere Grenze für die Item-Größe festlegen.
 - **Audit-Log**: Ein Knoten SOLL protokollieren: abgelehnte Aufrufe (403) mit Peer-ID
   und Methode, Verbindungsfehler (5.1), ungültige Tokens, abgewiesene Verbindungen
@@ -2227,6 +2247,17 @@ Bieten mehrere Knoten dieselbe Methode an, KANN die Anwendung sie beim Namen sta
 einer Peer-ID aufrufen. Der Verbindungsmanager wählt den Anbieter beim Aufrufer; es gibt
 keinen zentralen Load-Balancer.
 
+- **Nur auf Wunsch** (entschieden 2026-12-21): Der Normalfall ist der direkte Aufruf an
+  die Peer-ID bzw. die Verbindung, die die Anwendung angibt; daran ändert die
+  Lastverteilung nie etwas. Sie greift nur, wenn der Aufrufer sie für diesen Aufruf
+  ausdrücklich verlangt, und ist nur für Methoden gedacht, die mehrere Anbieter
+  gleichwertig erledigen (Rechnen, Rendern, Suchen). Methoden, die an ein bestimmtes
+  Gegenüber gehen müssen (z. B. eine Person anrufen, eine Nachricht an ein Gerät), ruft
+  man immer direkt auf.
+- **Beides geht**: Ob direkt oder verteilt, entscheidet der Aufrufer bei jedem Aufruf,
+  nicht die Methode. Dieselbe Methode kann einmal direkt an einen bestimmten Knoten und
+  einmal verteilt aufgerufen werden.
+
 - **Anbieter**: aus einer konfigurierten Liste pro Dienst und aus den Manifesten der
   Peers, mit denen der Knoten verbunden war (Cache nach Hash, 7).
 - **Freie Leistung und Ausstattung melden**: Jeder Anbieter SOLL melden, wie viel
@@ -2238,7 +2269,7 @@ keinen zentralen Load-Balancer.
   | `load.watch` | 2 | Items: `load`, sobald sich ein Wert um mindestens 10 Prozentpunkte ändert, höchstens alle 5 s; `hw` nur im ersten Item und wenn sie sich ändert |
 
   ```
-  last = {"cpu": 0..100,      ; freie CPU in % (über alle Kerne, 10-%-Schritte)
+  load = {"cpu": 0..100,      ; freie CPU in % (über alle Kerne, 10-%-Schritte)
           "ram": uint,        ; freier Arbeitsspeicher in MB (auf 64 MB gerundet)
           "net": uint,       ; freie Bandbreite nach außen in KB/s (geschätzt)
           "open": uint,      ; offene eingehende Aufrufe
@@ -2516,8 +2547,9 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 4. **Adressen**: Peer-ID-Textform, Multiaddr, Adress-Records (mit `static-ek`), Tickets,
    `$lookup`, mDNS mit verdeckter ID, verschlüsselte pkarr-Einträge;
    Verbindungsmanager (13.1) und Lastverteilung (13.5).
-   Davor die **Prüfung der Ausgaben** gegen `result` und `item` (9.3, beim Aufgerufenen
-   SOLL, beim Aufrufer mit `validate`) und ein **gemeinsamer Befehl `alligator`** (entschieden 2026-12-21): `alligator run
+   Davor ein **gemeinsamer Befehl `alligator`** und danach die **Lebendigkeit in drei
+   Ebenen** (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur
+   bei offenen Aufrufen); dann der (entschieden 2026-12-21): `alligator run
    [node.json]` startet einen Knoten, `alligator root|token|ticket|node …` verwaltet wie
    bisher `alligator-admin`, das darin aufgeht. Offline-Befehle mit Root-Schlüssel und
    Befehle an laufende Knoten bleiben getrennte Unterbefehle.
@@ -2862,6 +2894,31 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Ausgaben prüfen, 2026-12-21):
+- Gemeinsame Vektoren `vectors/output.json` (13 Fälle: Ergebnis falsch, Feld im Ergebnis,
+  unbekanntes Feld, `null` statt Zahl, `enum`, erstes und späteres Item, Pfad im Item,
+  Items gut und Ergebnis falsch, `sink`, ohne Schemas) in allen drei Sprachen, je über
+  eine echte Verbindung: Aufgerufener prüft (Aufrufer ohne `validate` sieht die Items
+  vor dem Fehler und dann `ERROR 500` ohne Text, der Hook die Stelle) und Aufrufer prüft
+  (Aufgerufener ohne Prüfung, gleiche Zahl Items, lokale Meldung).
+- API: TS `checkOutput: false` in der Konfiguration, `{ validate: true }` bei `call`,
+  `source`, `sink`, `duplex`, Fehler mit Code `schema`; Go `RPCConfig.SkipOutputCheck`,
+  `WithValidate(ctx)`, Fehler `*SchemaError`; Rust `RpcConfig.check_output`,
+  `CallOptions { validate }` mit `call_with`, `source_with`, `sink_with`, `duplex_with`,
+  Fehler `CallError` mit dem nur lokalen Code `CODE_SCHEMA` (600, wird nie gesendet, 6.4).
+- Die Admin-Methoden aller drei Sprachen halten ihre eigenen Schemas ein (alle Tests mit
+  eingeschalteter Prüfung grün). `alligator-admin node methods --schema` zeigt `args`,
+  `input`, `item` und `result`.
+- Befund: `$describe` wird pro Verbindung zwischengespeichert, nicht pro Manifest-Hash:
+  Der Hash deckt nur Namen und Arten, nicht die Beschreibungen.
+- In TS neu `runNode(path, { methods })`: ein Knoten aus `node.json` mit eigenen Methoden,
+  Admin-API, allen `listen`-Adressen, lokalem Transport, mDNS und pkarr (Grundlage für
+  `alligator run`).
+- Alle Tests grün (Go, TS 165, Rust 134, Admin 17, alle mit eingeschalteter Prüfung der
+  Ausgaben); voller Interop unverändert grün.
+- Befund: `alligator-admin node methods` suchte `$describe` im Manifest, wo
+  Protokoll-Methoden nicht stehen (7.1); jetzt über den direkten Aufruf.
 
 Im Code geprüft (Admin Deutsch und Englisch, 2026-12-21):
 - `alligator-admin` gibt alles für Menschen über einen Katalog aus (rund 90 Meldungen, je
@@ -3273,6 +3330,19 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.50 → 0.51 (Ausgaben prüfen, Lastverteilung nur auf Wunsch)
+
+- **9.3**: Ausgaben prüfen umgesetzt: Aufgerufener SOLL Ergebnis und Items gegen
+  `result`/`item` prüfen (Verstoß → `ERROR 500` ohne Text, Stelle an `onHandlerError`);
+  Aufrufer KANN mit `validate` prüfen (`$describe` pro Verbindung, Abbruch mit 499).
+  Neue Vektoren `vectors/output.json`.
+- **13.5**: Lastverteilung nur auf Wunsch; der direkte Aufruf an eine Peer-ID ist der
+  Normalfall; beides geht für dieselbe Methode, der Aufrufer entscheidet pro Aufruf.
+  CDDL-Name `load` statt `last`.
+- **4, 6.4, 7.1, A.2**: Lebendigkeit in drei Ebenen eingeplant (Keepalive je Transport,
+  Fristen pro Aufruf mit `ERROR 504`, `$ping` mit ID 6 nur bei offenen Aufrufen).
+- **A.5**: Ausgaben-Prüfung in allen drei Sprachen geprüft; `runNode` in TS.
 
 ### 0.49 → 0.50 (Admin Deutsch und Englisch, Befehl `alligator` eingeplant)
 

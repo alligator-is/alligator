@@ -66,7 +66,24 @@ func abort(ctx context.Context, s *Stream) error {
 }
 
 // StreamSend sends an ITEM. Without credit it waits until the other side sends CREDIT.
+// The callee checks its items against `item` (9.3): after the first violation every
+// send returns that *SchemaError and the call ends with 500.
 func StreamSend(ctx context.Context, s *Stream, v any) error {
+	var bad *SchemaError
+	if s.e.callee && s.e.item != nil {
+		if bad = CheckSchema(s.e.item, v); bad != nil {
+			bad.Root = "item"
+		}
+	}
+	s.c.mu.Lock()
+	if s.e.outFault == nil && bad != nil {
+		s.e.outFault = bad
+	}
+	fault := s.e.outFault
+	s.c.mu.Unlock()
+	if fault != nil {
+		return fault
+	}
 	if b, err := EncodeFrames(Frame{Type: FrameItem, ID: s.e.id, Value: v}); err != nil || len(b) > MaxPlaintext {
 		return ErrValue
 	}
@@ -112,13 +129,19 @@ func StreamCloseSend(s *Stream) error {
 
 // StreamRecv returns the next ITEM. At the end of the stream it returns io.EOF (the result
 // comes from StreamResult), after an error the error of the call. Every picked-up ITEM
-// counts as processed; after 8, CREDIT goes out.
+// counts as processed; after 8, CREDIT goes out. With WithValidate the caller checks
+// each item against `item` (9.3): the first violation cancels the call (ERROR 499) and
+// comes back as *SchemaError, here and from every later StreamRecv and StreamResult.
 func StreamRecv(ctx context.Context, s *Stream) (any, error) {
 	for {
 		if ctx.Err() != nil {
 			return nil, abort(ctx, s) // even if items are still in the buffer
 		}
 		s.c.mu.Lock()
+		if fault := s.e.outFault; fault != nil {
+			s.c.mu.Unlock()
+			return nil, fault
+		}
 		if len(s.e.items) > 0 {
 			v := s.e.items[0]
 			s.e.items[0] = nil
@@ -128,6 +151,17 @@ func StreamRecv(ctx context.Context, s *Stream) (any, error) {
 			r := stepEntry(s.c, s.e, CallEvent{Type: EvConsumed})
 			s.c.mu.Unlock()
 			sendAll(s.c, r.Send)
+			if !s.e.callee && s.e.item != nil {
+				if bad := CheckSchema(s.e.item, v); bad != nil {
+					bad.Root = "item"
+					s.c.mu.Lock()
+					s.e.outFault = bad
+					r := stepEntry(s.c, s.e, CallEvent{Type: EvCancel}) // do not trust the rest (9.3)
+					s.c.mu.Unlock()
+					sendAll(s.c, r.Send)
+					return nil, bad
+				}
+			}
 			return v, nil
 		}
 		var err error
@@ -154,11 +188,26 @@ func StreamRecv(ctx context.Context, s *Stream) (any, error) {
 }
 
 // StreamResult waits for the result of an own call (DONE or ERROR).
-// ITEMs not picked up are discarded.
+// ITEMs not picked up are discarded. With WithValidate the result is checked against
+// `result` (9.3); after a wrong item this returns that item's *SchemaError.
 func StreamResult(ctx context.Context, s *Stream) (any, error) {
 	if s.e.callee {
 		return nil, ErrInvalid
 	}
+	v, err := streamFinal(ctx, s)
+	s.c.mu.Lock()
+	fault := s.e.outFault
+	s.c.mu.Unlock()
+	if fault != nil {
+		return nil, fault // also when the call ended because of that cancellation
+	}
+	if err != nil {
+		return nil, err
+	}
+	return checkResult(s.e.result, v)
+}
+
+func streamFinal(ctx context.Context, s *Stream) (any, error) {
 	for {
 		s.c.mu.Lock()
 		if s.e.final != nil {
@@ -178,6 +227,29 @@ func StreamResult(ctx context.Context, s *Stream) (any, error) {
 			return nil, abort(ctx, s)
 		}
 	}
+}
+
+// checkResult is the caller's check of a result against `result` (9.3, WithValidate);
+// schema nil: nothing to check.
+func checkResult(schema, v any) (any, error) {
+	if schema == nil {
+		return v, nil
+	}
+	if bad := CheckSchema(schema, v); bad != nil {
+		bad.Root = "result"
+		return nil, bad
+	}
+	return v, nil
+}
+
+// validateStream lets the caller check the items and the result of its stream against
+// the method's description (9.3, WithValidate); d nil: nothing to check.
+func validateStream(s *Stream, d any) {
+	item, _ := schemaGet(d, "item")
+	result, _ := schemaGet(d, "result")
+	s.c.mu.Lock()
+	s.e.item, s.e.result = item, result
+	s.c.mu.Unlock()
 }
 
 // streamEnded: result or error is there, or the call is finished.

@@ -176,6 +176,11 @@ type RPCConfig struct {
 	// Lookup is the own record and record store (SPEC 2, 7.1; lookup.go): answers
 	// $lookup; every connection registers there for the single hop.
 	Lookup *Lookup
+	// SkipOutputCheck turns off the check of own results and items against `result`
+	// and `item` from $describe before sending (SPEC 9.3); only when it is too
+	// expensive. With the check a violation goes out as ERROR 500 without text, the
+	// place (*SchemaError, e.g. result.total: type) only to OnHandlerError.
+	SkipOutputCheck bool
 }
 
 type callResult struct {
@@ -197,6 +202,11 @@ type callEntry struct {
 	input   any                // callee: schema of the items of the input stream (7.2), nil = none
 	changed chan struct{}      // closed and replaced on every change
 	cancel  context.CancelFunc // callee: cancel handler
+
+	// Schemas of the output (`item`, `result`; 7.2, 9.3), nil = none: the callee checks
+	// what it sends, the caller with WithValidate what it receives.
+	item, result any
+	outFault     error // first violation of item/result; the call ends with it
 }
 
 // RPCConn is a connection over which both sides send calls.
@@ -232,6 +242,7 @@ type RPCConn struct {
 	pending    []Frame                // CALLs deferred before admission or during helloLoad; under mu
 	helloLoad  bool                   // tokens from the HELLO are still being loaded (8.7); under mu
 	admitTimer *time.Timer
+	described  any // answer of the other side's $describe (for WithValidate); nil = not yet; under mu
 }
 
 // SentStats returns how many Noise messages and frames were sent.
@@ -612,6 +623,9 @@ func handleCall(c *RPCConn, f Frame) bool {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &callEntry{id: f.ID, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel, input: m.Describe["input"]}
+	if !c.cfg.SkipOutputCheck {
+		e.item, e.result = m.Describe["item"], m.Describe["result"]
+	}
 	c.in[f.ID] = e
 	c.mu.Unlock()
 	go runHandler(c, e, ctx, m, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c})
@@ -639,6 +653,17 @@ func runHandler(c *RPCConn, e *callEntry, ctx context.Context, m ServiceMethod, 
 		}
 	}()
 	defer e.cancel()
+	c.mu.Lock()
+	fault := e.outFault
+	c.mu.Unlock()
+	if fault != nil {
+		err = fault // an item was wrong: the call ends with 500 (9.3)
+	} else if err == nil && e.result != nil {
+		if bad := CheckSchema(e.result, res); bad != nil {
+			bad.Root = "result"
+			err = bad
+		}
+	}
 	if err == nil {
 		b, encErr := EncodeFrames(Frame{Type: FrameDone, ID: e.id, Value: res, HasValue: true})
 		if encErr == nil && len(b) <= MaxPlaintext {
@@ -874,6 +899,26 @@ func InvokeName(ctx context.Context, c *RPCConn, name string, args []any) (any, 
 // Describe calls $describe of the other side.
 func Describe(ctx context.Context, c *RPCConn) (any, error) {
 	return Invoke(ctx, c, MethodDescribe, nil)
+}
+
+// remoteDescription is the description of one method of the other side, from $describe
+// once per connection (the other service does not change while it is connected; after an
+// error it asks again next time). nil without one.
+func remoteDescription(ctx context.Context, c *RPCConn, name string) (any, error) {
+	c.mu.Lock()
+	all := c.described
+	c.mu.Unlock()
+	if all == nil {
+		var err error
+		if all, err = Describe(ctx, c); err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		c.described = all
+		c.mu.Unlock()
+	}
+	d, _ := schemaGet(all, name)
+	return d, nil
 }
 
 func idleLoop(c *RPCConn) {

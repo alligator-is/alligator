@@ -210,7 +210,8 @@ export const MESSAGES = {
   node revocations put <datei.rev>
   node config get | set schlüssel=wert…   (z. B. mode=open limits.admissionS=5)
   node privacy export | delete <peer-id>   Auskunft bzw. Löschung (SPEC 14.4)
-  node methods                   Funktionen und Streams des Knotens mit Art und Beschreibung
+  node methods [--schema]        Funktionen und Streams des Knotens mit Art und Beschreibung
+                                 (--schema: dazu args, input, item, result aus $describe)
   node call <methode> [arg…]     Argumente als JSON, hex:… für Bytes, sonst Text
 
 Passphrase: ALLIGATOR_PASSPHRASE oder Eingabe im Terminal.
@@ -254,7 +255,8 @@ Sprache: Systemsprache (de* = Deutsch, sonst Englisch); ändern mit --lang de|en
   node revocations put <file.rev>
   node config get | set key=value…   (e.g. mode=open limits.admissionS=5)
   node privacy export | delete <peer-id>   export or deletion (SPEC 14.4)
-  node methods                   functions and streams of the node with kind and description
+  node methods [--schema]        functions and streams of the node with kind and description
+                                 (--schema: plus args, input, item, result from $describe)
   node call <method> [arg…]      arguments as JSON, hex:… for bytes, otherwise text
 
 Passphrase: ALLIGATOR_PASSPHRASE or input in the terminal.

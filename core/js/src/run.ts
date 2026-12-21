@@ -1,0 +1,119 @@
+/**
+ * Runs a node from `node.json` (SPEC 11.4; PLANUNG 10.7, command `alligator run`): own
+ * methods plus the admin API (11.1), listening on every `listen` address, local transport
+ * (11.1), mDNS (2) and pkarr (2) as configured. The counterpart of the test peers, for
+ * applications and the command line.
+ *
+ *   const n = await runNode("node.json", { methods: [{ name: "echo", id: 8, handler: (c) => c.args[0]! }] });
+ *   …
+ *   await n.close();
+ */
+import type { AddressInfo, Server } from "node:net";
+import { dirname } from "node:path";
+import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
+import { loadNodeConfig } from "./config.ts";
+import { peerIdText, type PeerId } from "./identity.ts";
+import { serveNode } from "./limits.ts";
+import { configLocalPath, serveLocal } from "./local.ts";
+import { localIps, netKey, serveMdns } from "./mdns.ts";
+import { nodeFromConfig } from "./node.ts";
+import { createPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "./pkarr.ts";
+import { adminPrivacyMethods } from "./privacy.ts";
+import { closeRpc, createService, type RpcConn, type ServiceMethod } from "./rpc.ts";
+
+export type RunOptions = {
+	/** The node's own functions and streams (IDs from 8, SPEC 7.1). */
+	methods?: ServiceMethod[];
+	/** Reports errors of own handlers (SPEC 6.2, 9.3), e.g. to a log. */
+	onHandlerError?: (method: string, error: unknown) => void;
+	/** Check own results and items against `$describe` (SPEC 9.3); default on. */
+	checkOutput?: boolean;
+};
+
+export type RunningNode = {
+	peerId: PeerId;
+	/** Peer-ID in text form (11.2). */
+	peer: string;
+	/** Bound TCP addresses as `host:port` (port 0 in `listen` becomes the real one). */
+	addresses: string[];
+	/** Path of the local transport, if on (11.1). */
+	local?: string;
+	/** What is running besides TCP: `mdns`, `pkarr`. */
+	discovery: string[];
+	/** Stops listening and discovery and closes all open connections. */
+	close(): Promise<void>;
+};
+
+function listen(server: Server, host: string, port: number): Promise<string> {
+	return new Promise((resolve, reject) => {
+		server.once("error", reject);
+		server.listen(port, host, () => {
+			server.off("error", reject);
+			const a = server.address() as AddressInfo;
+			resolve(`${a.family === "IPv6" ? `[${a.address}]` : a.address}:${a.port}`);
+		});
+	});
+}
+
+/** Starts the node described by `path` and returns when it listens everywhere. */
+export async function runNode(path: string, opts: RunOptions = {}): Promise<RunningNode> {
+	const loaded = await loadNodeConfig(path);
+	const c = loaded.config;
+	const setup = await nodeFromConfig(loaded);
+	const id = setup.identity;
+	const admin = createAdmin({ peerId: id.peerId, profile: c.profile, level: c.metadata, audit: setup.rpc.audit });
+	const service = createService([...(opts.methods ?? []), ...adminMethods(admin), ...adminWriteMethods(setup), ...adminPrivacyMethods(setup, admin)]);
+	const conns = new Set<RpcConn>();
+	const nodeCfg = {
+		accept: { handshake: setup.handshake },
+		hello: { features: BigInt(c.metadata), tokenRefs: [] },
+		rpc: { ...setup.rpc, onHandlerError: opts.onHandlerError, checkOutput: opts.checkOutput },
+		limits: setup.limits,
+		onConn: (conn: RpcConn) => {
+			trackConn(admin, conn, "in");
+			conns.add(conn);
+			void conn.done.then(() => conns.delete(conn));
+		},
+	};
+	const servers: Server[] = [];
+	const stops: Array<() => void> = [];
+	const close = async () => {
+		for (const s of stops.splice(0)) s();
+		// stop listening, then close the open connections (server.close waits for them)
+		const closing = Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))));
+		for (const conn of conns) closeRpc(conn);
+		await closing;
+	};
+	try {
+		const local = configLocalPath(c.local, id.peerId, dirname(path));
+		if (local) servers.push(await serveLocal(service, nodeCfg, local));
+		const addresses: string[] = [];
+		for (const { host, port } of setup.listen) {
+			const server = serveNode(service, nodeCfg);
+			servers.push(server);
+			addresses.push(await listen(server, host, port));
+		}
+		const discovery: string[] = [];
+		const first = servers.at(-1)?.address() as AddressInfo | undefined;
+		if (c.mdns && first) {
+			const m = await serveMdns({ kNet: netKey(c.appKey), peer: id.peerId, tcpPort: first.port, ips: () => localIps(first.address) });
+			stops.push(() => m.close());
+			discovery.push("mdns");
+		}
+		if (c.pkarr.length > 0) {
+			const publish = () => {
+				const payload = createPkarr(id, netKey(c.appKey), setup.lookup.announce, Date.now() * 1000, crypto.getRandomValues(new Uint8Array(12)));
+				return Promise.all(c.pkarr.map((r) => publishPkarr(r, id.peerId, payload)));
+			};
+			await publish();
+			const t = setInterval(() => publish().catch(() => {}), PKARR_REPUBLISH_MS);
+			t.unref();
+			stops.push(() => clearInterval(t));
+			discovery.push("pkarr");
+		}
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close };
+	} catch (e) {
+		await close();
+		throw e;
+	}
+}

@@ -15,13 +15,17 @@
 //! The method is its name (from the remote side's manifest) or its ID. Via the name the
 //! library checks the kind and rejects a wrong call locally with 400, without
 //! sending. Cancellation via `drop`: a dropped call or stream sends ERROR 499.
+//!
+//! The `…_with` variants take `CallOptions`; with `validate` the library checks items
+//! and result against `item` and `result` from the other side's `$describe` (SPEC 9.3).
 
 use crate::cbor::Value;
 use crate::frames::MAX_FRAME_UINT;
 use crate::manifest::{KIND_CALL, KIND_DUPLEX, KIND_INPUT, KIND_NOTIFY, KIND_OUTPUT, find_method};
 use crate::rpc::{
-    CODE_BAD_REQUEST, CODE_NOT_FOUND, CallError, RpcConn, Stream, call_error, invoke, notify_id,
-    open_stream, remote_manifest, stream_close_send, stream_ended, stream_result, stream_send,
+    CODE_BAD_REQUEST, CODE_NOT_FOUND, CallError, RpcConn, Stream, call_error, check_result,
+    described_schema, invoke, notify_id, open_stream, remote_description, remote_manifest,
+    stream_close_send, stream_ended, stream_result, stream_send, validate_stream,
 };
 
 /// A method: its name or its ID.
@@ -56,6 +60,15 @@ impl From<i32> for MethodRef {
     }
 }
 
+/// Options of a call.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CallOptions {
+    /// Check items and result against `item` and `result` from the other side's
+    /// `$describe` (SPEC 9.3): the first violation cancels the call (ERROR 499) and
+    /// returns an error with code `CODE_SCHEMA` and the place, e.g. `result.total: type`.
+    pub validate: bool,
+}
+
 fn kind_name(kind: u8) -> &'static str {
     match kind {
         KIND_CALL => "call",
@@ -87,14 +100,43 @@ async fn method_id(c: &RpcConn, m: MethodRef, kind: u8) -> Result<u64, CallError
     Ok(found.id)
 }
 
+/// Description of the method from `$describe` (by name; an ID is looked up in the
+/// manifest). `None` without one.
+async fn description_of(c: &RpcConn, m: &MethodRef) -> Result<Option<Value>, CallError> {
+    let name = match m {
+        MethodRef::Name(n) => n.clone(),
+        MethodRef::Id(id) => match remote_manifest(c).await?.into_iter().find(|x| x.id == *id) {
+            Some(x) => x.name,
+            None => return Ok(None),
+        },
+    };
+    remote_description(c, &name).await
+}
+
 /// Calls a method with kind 0 and waits for the result.
 pub async fn call(
     c: &RpcConn,
     m: impl Into<MethodRef>,
     args: Vec<Value>,
 ) -> Result<Value, CallError> {
-    let id = method_id(c, m.into(), KIND_CALL).await?;
-    invoke(c, id, args).await
+    call_with(c, m, args, &CallOptions::default()).await
+}
+
+/// `call` with options.
+pub async fn call_with(
+    c: &RpcConn,
+    m: impl Into<MethodRef>,
+    args: Vec<Value>,
+    opts: &CallOptions,
+) -> Result<Value, CallError> {
+    let m = m.into();
+    let id = method_id(c, m.clone(), KIND_CALL).await?;
+    if !opts.validate {
+        return invoke(c, id, args).await;
+    }
+    let d = description_of(c, &m).await?;
+    let schema = described_schema(d.as_ref(), "result");
+    check_result(schema.as_ref(), invoke(c, id, args).await?)
 }
 
 /// Sends a NOTIFY (kind 4): no reply; the sender does not learn whether it arrives.
@@ -107,9 +149,24 @@ pub async fn notify(
     notify_id(c, id, args).await
 }
 
-async fn open(c: &RpcConn, m: MethodRef, kind: u8, args: Vec<Value>) -> Result<Stream, CallError> {
-    let id = method_id(c, m, kind).await?;
-    open_stream(c, id, kind, args).await
+async fn open(
+    c: &RpcConn,
+    m: MethodRef,
+    kind: u8,
+    args: Vec<Value>,
+    opts: &CallOptions,
+) -> Result<Stream, CallError> {
+    let id = method_id(c, m.clone(), kind).await?;
+    let d = if opts.validate {
+        description_of(c, &m).await?
+    } else {
+        None
+    };
+    let s = open_stream(c, id, kind, args).await?;
+    if opts.validate {
+        validate_stream(&s, d.as_ref());
+    }
+    Ok(s)
 }
 
 /// Calls a method with kind 2: items with `stream_recv`, result with
@@ -119,7 +176,17 @@ pub async fn source(
     m: impl Into<MethodRef>,
     args: Vec<Value>,
 ) -> Result<Stream, CallError> {
-    open(c, m.into(), KIND_OUTPUT, args).await
+    source_with(c, m, args, &CallOptions::default()).await
+}
+
+/// `source` with options.
+pub async fn source_with(
+    c: &RpcConn,
+    m: impl Into<MethodRef>,
+    args: Vec<Value>,
+    opts: &CallOptions,
+) -> Result<Stream, CallError> {
+    open(c, m.into(), KIND_OUTPUT, args, opts).await
 }
 
 /// Calls a method with kind 3: `stream_send` and `stream_close_send` for the
@@ -130,7 +197,17 @@ pub async fn duplex(
     m: impl Into<MethodRef>,
     args: Vec<Value>,
 ) -> Result<Stream, CallError> {
-    open(c, m.into(), KIND_DUPLEX, args).await
+    duplex_with(c, m, args, &CallOptions::default()).await
+}
+
+/// `duplex` with options.
+pub async fn duplex_with(
+    c: &RpcConn,
+    m: impl Into<MethodRef>,
+    args: Vec<Value>,
+    opts: &CallOptions,
+) -> Result<Stream, CallError> {
+    open(c, m.into(), KIND_DUPLEX, args, opts).await
 }
 
 /// Calls a method with kind 1: sends all items from `input`, closes the input
@@ -143,7 +220,18 @@ pub async fn sink(
     args: Vec<Value>,
     input: impl IntoIterator<Item = Value>,
 ) -> Result<Value, CallError> {
-    let s = sink_open(c, m, args).await?;
+    sink_with(c, m, args, input, &CallOptions::default()).await
+}
+
+/// `sink` with options.
+pub async fn sink_with(
+    c: &RpcConn,
+    m: impl Into<MethodRef>,
+    args: Vec<Value>,
+    input: impl IntoIterator<Item = Value>,
+    opts: &CallOptions,
+) -> Result<Value, CallError> {
+    let s = open(c, m.into(), KIND_INPUT, args, opts).await?;
     for v in input {
         if stream_ended(&s) {
             break;
@@ -167,5 +255,5 @@ pub async fn sink_open(
     m: impl Into<MethodRef>,
     args: Vec<Value>,
 ) -> Result<Stream, CallError> {
-    open(c, m.into(), KIND_INPUT, args).await
+    open(c, m.into(), KIND_INPUT, args, &CallOptions::default()).await
 }
