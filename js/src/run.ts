@@ -57,6 +57,8 @@ export type RunningNode = {
 	dial(peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal): Promise<RpcConn>;
 	/** Hole punching over a relayed connection; see `nodeHolePunch`. */
 	holePunch(relayed: RpcConn, signal?: AbortSignal): Promise<RpcConn>;
+	/** Reachability (13.2, E5): `public`, `private` or `unknown`. */
+	reach(): string;
 };
 
 /**
@@ -68,10 +70,11 @@ export function nodeDial(n: RunningNode, peer: PeerId, addrs: Uint8Array[], sign
 	return n.dial(peer, addrs, signal);
 }
 
+/** Listens on `host:port`; `::` only over IPv6, `0.0.0.0` only over IPv4 (PLANUNG J1). */
 function listen(server: Server, host: string, port: number): Promise<string> {
 	return new Promise((resolve, reject) => {
 		server.once("error", reject);
-		server.listen(port, host, () => {
+		server.listen({ port, host, ipv6Only: host.includes(":") }, () => {
 			server.off("error", reject);
 			const a = server.address() as AddressInfo;
 			resolve(`${a.family === "IPv6" ? `[${a.address}]` : a.address}:${a.port}`);
@@ -159,10 +162,12 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const base = [...setup.lookup.announce];
 		admin.reach = { state: "unknown", addrs: base };
 		const record: OwnRecord = { admin, lookup: setup.lookup, base, direct: base, fixed: !!c.announce, relays: c.relay.use.map(parseMultiaddr) };
-		const ports = servers.flatMap((s) => {
+		const bound = servers.flatMap((s) => {
 			const a = s.address();
-			return a && typeof a === "object" ? [a.port] : [];
+			return a && typeof a === "object" ? [{ host: a.address, port: a.port }] : [];
 		});
+		// port mapping only for IPv4 (PLANUNG J4)
+		const ports = [...new Set(bound.filter((a) => !a.host.includes(":")).map((a) => a.port))];
 		// port mapping (13.2, D7): only with "portMapping"
 		const mapper = c.portMapping ? startPortMap(ports) : undefined;
 		if (mapper) stops.push(mapper.stop);
@@ -170,7 +175,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			startReach({
 				conns: () => [...admin.conns.keys()],
 				base,
-				ports,
+				listen: bound,
 				extra: mapper?.mapped,
 				done: (r) => {
 					// with announce in node.json the record stays as configured (E4, U6)
@@ -233,7 +238,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		punch.serve = (s) => punchServer.emit("connection", s);
 		punch.adopt = adopt;
 		const holePunch = (relayed: RpcConn, signal?: AbortSignal) => punchConn(punch, relayed, signal);
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial, holePunch };
+		const reach = () => admin.reach.state;
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial, holePunch, reach };
 	} catch (e) {
 		await close();
 		throw e;

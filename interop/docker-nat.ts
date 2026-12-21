@@ -9,7 +9,7 @@
  *
  * Builds the Go driver for Linux, the Rust driver in `rust:1-alpine` (musl, static; crates
  * from the local Cargo cache, offline), the image `alligator-nat` (node:24-alpine with
- * iproute2, iptables, iptables-legacy, miniupnpd), then runs interop/nat-net.ts in a privileged container
+ * iproute2, iptables, iptables-legacy, ip6tables, miniupnpd), then runs interop/nat-net.ts in a privileged container
  * (only for namespaces and iptables; nothing leaves the container) and removes it.
  */
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
@@ -37,7 +37,7 @@ try {
 	sh("docker", ["run", "--rm", "-v", `${root.replace(/[\\/]$/, "")}:/src:ro`, "-v", `${join(homedir(), ".cargo", "registry")}:/host-cargo:ro`, "-v", "alligator-rust-target:/target", "-v", `${stage}:/out`, "rust:1-alpine", "sh", "-c", script], { stdio: "inherit" });
 
 	console.log("Image alligator-nat …");
-	sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables iptables-legacy miniupnpd\n" });
+	sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables iptables-legacy ip6tables miniupnpd\n" });
 
 	for (const p of ["src", "node_modules", "package.json"]) cpSync(join(root, "js", p), join(stage, "js", p), { recursive: true });
 	cpSync(join(root, "interop", "nat-net.ts"), join(stage, "nat-net.ts"));

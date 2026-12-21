@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.78)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.79)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2075,7 +2075,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `seed` | ja | – | Pfad der Seed-Datei |
 | `appKey` | ja | – | 1 bis 256 Byte UTF-8 (4) |
 | `profile` | nein | `pq` | `pq` oder `classic` |
-| `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>` |
+| `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`. `/ip4/0.0.0.0/…` lauscht nur über IPv4, `/ip6/::/…` nur über IPv6 (seit 0.79, PLANUNG J1); für beide Familien zwei Einträge, gern mit demselben Port |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | `true` | `true` oder `false`: im LAN auf Fragen nach der verdeckten ID antworten (2). In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
@@ -2088,7 +2088,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `local` | nein | `null` | Lokaler Transport (11.1): `null` = Standardadresse, Pfad (relativ zu `node.json`; unter Windows mit `\\.\pipe\` am Anfang) oder `false` = aus |
 | `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
 | `nat` | nein | `true` | NAT-Hilfe und Hole Punching (13.2, 13.4): `true` (alles), `false` (nichts) oder einzeln `{"observe", "dialback", "punch"}` mit je `true`/`false`, fehlende Einträge `true` (seit 0.78, PLANUNG Y1–Y5). `observe` bietet `node.nat.observed` an, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` und `node.nat.sync` und erlaubt Hole Punching. In der geprüften Konfiguration immer als Objekt. In `admin.config.get`, nicht in `.set` |
-| `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (13.2). In `admin.config.get`, nicht in `.set` |
+| `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (13.2), nur für die IPv4-Adressen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `relay` | nein | `{"serve": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (13.3). In `admin.config.get`, nicht in `.set` |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
 
@@ -2357,7 +2357,11 @@ veröffentlichen, die funktionieren.
    erst nach den Rückrufen in den Record. Beim Beenden löscht der Knoten die
    Weiterleitungen (`stop_node` in Rust, `CloseNode` in Go, `close` in TS; `alligator run`
    bei Strg+C). NAT-PMP und PCP später: In A.3 fehlt dafür eine Rust-Bibliothek, und die
-   Adresse des Routers liefern die Standardbibliotheken nicht.
+   Adresse des Routers liefern die Standardbibliotheken nicht. Port-Mapping gilt nur für
+   IPv4 (seit 0.79, PLANUNG J4): Für IPv6 bittet der Knoten den Router nicht um eine
+   Freigabe (kein PCP-Pinhole, kein UPnP-IGD `AddPinhole`), weil sie den Port für das ganze
+   Internet öffnet und Hole Punching hinter einer IPv6-Firewall meist gelingt (13.4); wer
+   einen Knoten dauerhaft erreichbar braucht, gibt den Port von Hand im Router frei.
 2. **`node.nat.observed`** (ID 59, kind 0, `[]` → `multiaddr / null`): liefert die
    Adresse, von der die Verbindung des Aufrufers kommt, so wie der Knoten sie sieht:
    `/ip4/…/tcp/…` bzw. `/ip6/…/tcp/…` (IPv4 in IPv6 als `ip4`); über den lokalen
@@ -2384,13 +2388,18 @@ veröffentlichen, die funktionieren.
      30 min, nach dem Ergebnis `unknown` schon nach 5 min. Ohne Verbindungen fragt er
      niemanden (0 Byte).
    - **Kandidaten** (höchstens 8): die öffentlichen TCP-Adressen des eigenen Records und
-     jede öffentliche IP aus `node.nat.observed` mit jedem eigenen TCP-Port, auf dem der
-     Knoten lauscht (der beobachtete Port gehört zur ausgehenden Verbindung und zählt
-     nicht).
-   - Je Kandidat rufen 3 Helfer zugleich `node.nat.dialback` auf (Frist 10 s). 2 Mal
-     `true`: erreichbar; 2 Mal `false`: nicht erreichbar; sonst offen. Fehler zählen
-     nicht. Zustand: `public`, wenn ein Kandidat erreichbar ist; `private`, wenn alle
-     Kandidaten nicht erreichbar sind; sonst `unknown`.
+     jede öffentliche IP aus `node.nat.observed` mit jedem eigenen TCP-Port derselben
+     Familie, auf dem der Knoten lauscht (der beobachtete Port gehört zur ausgehenden
+     Verbindung und zählt nicht; Familie seit 0.79, PLANUNG J6).
+   - Der Knoten fragt alle Helfer (höchstens 8) nach `node.nat.observed`. Je Kandidat rufen
+     bis zu 3 Helfer zugleich `node.nat.dialback` auf (Frist 10 s), und zwar nur solche,
+     die ihn von der IP des Kandidaten aus sehen; die übrigen würden mit `403` antworten.
+     Sehen ihn weniger als 2 Helfer von dieser IP, wird der Kandidat nicht geprüft (seit
+     0.79, PLANUNG J5: ein Knoten mit IPv4 und IPv6 ist mit manchen Helfern über die eine,
+     mit anderen über die andere Familie verbunden). 2 Mal `true`: erreichbar; 2 Mal
+     `false`: nicht erreichbar; sonst offen. Fehler zählen nicht. Zustand: `public`, wenn
+     ein Kandidat erreichbar ist; `private`, wenn mindestens einer geprüft wurde und alle
+     geprüften nicht erreichbar sind; sonst `unknown`.
    - **Record**: ohne `announce` die bisherigen Adressen ohne die nicht erreichbaren,
      dazu die erreichbaren Kandidaten (höchstens 16). Mit `announce` bleibt der Record,
      wie konfiguriert. `admin.status` zeigt `reach` und `addresses` (Anhang C).
@@ -2521,7 +2530,8 @@ Regeln (seit 0.75, PLANUNG P1–P9):
   auch für `NOTIFY` (8.5). Gefunden in 4b.6: Vorher verwarf B das `sync` still, weil der
   Authorizer es ablehnte, und wählte nie.
 - Lauscht ein Knoten auf `0.0.0.0`, lauscht er nur über IPv4 (in Go `tcp4` statt `tcp`;
-  `tcp` lauscht dort auf beiden und meldet `[::]`, dann fehlen die IPv4-Kandidaten).
+  `tcp` lauscht dort auf beiden und meldet `[::]`, dann fehlen die IPv4-Kandidaten); auf
+  `::` nur über IPv6 (seit 0.79, `IPV6_V6ONLY`, auch ohne Hole Punching, 11.4).
 - Unter Windows erlaubt `SO_REUSEADDR` auf dem lauschenden Socket anderen lokalen
   Programmen, denselben Port zu belegen. Der Knoten setzt es deshalb nur mit `punch` an;
   der Noise-Handshake schützt die Verbindungen ohnehin.
@@ -2546,6 +2556,25 @@ wählt sie von einem eigenen freien Port X ohne Listener, je Versuch einem neuen
 - Das klappt bei endpunktunabhängigem NAT, das fremde SYN still verwirft (die meisten
   Heimrouter). Auf Loopback klappt Simultaneous Open nicht (der Kernel antwortet sofort mit
   RST); dort entsteht die Verbindung über die Adressen zum Lauschen.
+
+**IPv6** (seit 0.79, PLANUNG J1–J8): Ein Router ohne NAT mit zustandsbehafteter Firewall
+(herein nur, was zu einer bestehenden Verbindung gehört) verhält sich beim Hole Punching wie
+endpunktunabhängiges NAT, das fremde SYN still verwirft: Die ausgehenden SYN beider Seiten
+öffnen den Rückweg, Simultaneous Open gelingt, Adresse und Port bleiben gleich. Das
+Protokoll bleibt unverändert.
+- Kandidaten für `::` sind die Adressen der Schnittstellen (globale und ULA, ohne
+  Link-local, Loopback und Multicast; Rust nimmt die Quelladresse, die das System für ein
+  globales Ziel wählt) und jede beobachtete öffentliche IPv6 mit jedem eigenen IPv6-Port.
+  In den Record (13.2) kommen nur öffentliche; ULA ist `lan` (2).
+- Privacy-Adressen (RFC 8981): Ausgehende Verbindungen nehmen die Quelladresse, die das
+  System wählt, meist die temporäre; dieselbe sehen die Helfer, und von ihr wählt der Knoten
+  beim Hole Punching (er bindet nur den Port). Wechselt sie, gilt 13.1 „Neue eigene Adresse“.
+- Gemischte Kandidaten: Jede Seite wählt jeden Kandidaten der Gegenseite von ihrer Adresse
+  derselben Familie (bzw. von X); hat sie keine, lässt sie ihn aus. Die erste Verbindung mit
+  vollständigem Handshake gewinnt, gleich welche Familie. Im reinen Wähl-Modus sucht TS X auf
+  `::`, damit der Port in beiden Familien frei ist.
+- Keine automatische Freigabe der Firewall (13.2). Verwirft sie alles Eingehende, bleibt es
+  beim Relay.
 
 Bei symmetrischen NATs (z. B. vielen Mobilfunknetzen) gelingt Hole Punching meist nicht;
 es bleibt beim Relay. Implementierungen, die es nicht können, verwenden nur das Relay und
@@ -2961,7 +2990,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
    Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73, 4b.4 ✅ 0.74, 4b.5 ✅ 0.75, 4b.6 ✅ 0.76 mit
-   Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar; danach 4b.6c IPv6 hinter Router-Firewall, ohne automatische Freigabe): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
+   Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe; danach 4b.7 Messung): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
    Danach **Phase 4c, Einladungen**: Einladungs-QR mit Ticket ohne `static-ek` und
@@ -3368,6 +3397,39 @@ Test mehr und 68 Konfig-Vektoren (4 neue):
   zeigt `nat` immer als Objekt.
 - Gefunden (offen, 4b.7): In Go schließt die Relay-Verbindung nach erfolgreichem Hole
   Punching erst nach der Frist von 5 s (sanftes Schließen nach 6.6), in TS sofort.
+
+Im Code geprüft (Phase 4b, Schritt 4b.6c, 0.79, 2026-12-21), in TS, Go und Rust je ein
+Test mehr (Helfer je Kandidat) und erweiterte Tests für Kandidaten; Docker-Umgebung aus
+4b.6 mit IPv6 (PLANUNG J8), 21 Szenarien grün:
+- IPv4 hinter symmetrischem NAT, IPv6 hinter einer Firewall ohne NAT (herein nur
+  `ESTABLISHED,RELATED`): A Go → B Rust, A Rust → B Go, A TS → B Go, A Go → B TS und
+  A Rust → B TS verbinden sich über R (IPv4) und dann direkt über IPv6
+  (`[2001:db8:2::10]:…`), Hole Punching in 9 bis 242 ms; `echo` geht direkt. Kommt das
+  erste SYN von B vor dem von A an der Firewall von A an, verwirft sie es, und TCP
+  wiederholt es nach 1 s: dann rund 1 s.
+- Firewall verwirft alles Eingehende über IPv6: A Go → B Rust bleibt nach 3 Versuchen beim
+  Relay (15 s), `echo` geht weiter darüber.
+- Erreichbarkeit: B mit H1 und H2 über IPv6 und R über IPv4 meldet in Go, Rust und TS
+  `private` (der IPv4-Kandidat sieht nur R und bleibt ungeprüft, J5); mit Port 4100 von
+  Hand freigegeben meldet B (Rust) `public`, und A wählt B direkt über IPv6 ohne Relay.
+- Die 11 Szenarien aus 4b.6 und 4b.6b bleiben grün; R, H1 und H2 lauschen jetzt auf
+  beiden Familien mit demselben Port.
+- Gefunden und behoben: Lauschen auf `::` war in allen drei Sprachen dual-stack (Go auch
+  auf `0.0.0.0` ohne Hole Punching), ein zweiter Eintrag mit demselben Port scheiterte
+  (J1); Rust kannte für `::` keine eigene IPv6-Adresse (J2); die Erreichbarkeit fragte
+  IPv6-Kandidaten bei Helfern über IPv4 (`403`) und blieb `unknown` (J5); Kandidaten mit
+  Ports der anderen Familie (J6). In der Testumgebung legte jedes `nattest init` ein
+  weiteres Token in `held/` ab; nach 9 Läufen im Debug-Container passte es nicht mehr in
+  die 8 Plätze des HELLO und jeder Handshake scheiterte; `init` leert `held/` jetzt.
+- Gefunden (offen, Protokoll): Ein Wählender, der nach dem Handshake 10 s lang nichts
+  sendet, wird von einem Annehmenden im geschlossenen Modus getrennt, auch wenn sein HELLO
+  gültige Tokens nennt: Der Annehmende darf `$token` erst nach der ersten
+  Transport-Nachricht des Wählenden holen (B7) und trennt nach der Frist (8.10). In der
+  Testumgebung traf das B (Go) bei H2 (TS) beim ersten Kontakt, etwa jeden zweiten Lauf,
+  je nachdem, ob die Relay-Reservierung zufällig vorher eine Nachricht auslöste. Die
+  Treiber rufen nach `connect` jetzt `$manifest` auf, wie eine Anwendung, die die
+  Verbindung benutzt. Vorschlag: Der Wählende sendet direkt nach dem Handshake eine leere
+  Nachricht (PAD), wenn sein HELLO Token-Refs nennt.
 
 Im Code geprüft (Phase 4b, Schritt 4b.5, 0.75, 2026-12-21), in Go und Rust je 2 Tests mehr,
 in TS eine Prüfung:
@@ -4124,6 +4186,20 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.78 → 0.79 (Phase 4b, Schritt 4b.6c)
+
+- **11.4, 13.4**: `/ip6/::/…` lauscht nur über IPv6, `/ip4/0.0.0.0/…` nur über IPv4, in
+  allen drei Sprachen und auch ohne Hole Punching; beide Familien mit zwei Einträgen
+  (PLANUNG J1).
+- **13.2**: Kandidaten nur mit Ports derselben Familie (J6); je Kandidat nur Helfer, die den
+  Knoten von dessen IP aus sehen, mindestens 2, sonst ungeprüft; `private` nur mit
+  mindestens einem geprüften Kandidaten (J5). Port-Mapping nur IPv4, keine automatische
+  Freigabe für IPv6 (J4).
+- **13.4**: IPv6 hinter einer Router-Firewall ohne NAT: Kandidaten, Privacy-Adressen,
+  gemischte Familien (J2, J3, J7).
+- **A.2, A.5**: 4b.6c umgesetzt; Docker-Umgebung mit IPv6. Offener Befund zu B7 und 8.10:
+  ein Wählender, der nach dem Handshake schweigt, wird nach 10 s getrennt (A.5).
 
 ### 0.77 → 0.78 (Phase 4b, Schritt 4b.6d)
 

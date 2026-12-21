@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -201,7 +202,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		if n.punch != nil { // so that the hole punching can dial from this port (P5)
 			ln, err = listenShared(ctx, addr)
 		} else {
-			ln, err = net.Listen("tcp", addr)
+			ln, err = net.Listen(listenNetwork(addr), addr)
 		}
 		if err != nil {
 			return fmt.Errorf("listen %s: %w", addr, err)
@@ -219,10 +220,14 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		n.Addresses = append(n.Addresses, bound.String())
 	}
 	// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
-	var ports []uint16
+	var bound []netip.AddrPort
+	var ports []uint16 // port mapping only for IPv4 (PLANUNG J4)
 	for _, a := range n.Addresses {
 		if ap, err := netip.ParseAddrPort(a); err == nil {
-			ports = append(ports, ap.Port())
+			bound = append(bound, unmapped(ap))
+			if ap.Addr().Unmap().Is4() && !slices.Contains(ports, ap.Port()) {
+				ports = append(ports, ap.Port())
+			}
 		}
 	}
 	base := Announce(setup.Lookup)
@@ -238,7 +243,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		n.mapper = rec.mapper
 		go portMapLoop(ctx, rec.mapper, ports)
 	}
-	go reachLoop(ctx, rec, ports)
+	go reachLoop(ctx, rec, bound)
 	// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
 	n.Admin.SetRelays(c.Relay.Use)
 	for i := range rec.relays {

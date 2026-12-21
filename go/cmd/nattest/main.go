@@ -1,10 +1,11 @@
 // nattest is the Go driver for the NAT test environment (PLANUNG 67 step 4b.6, D3).
 //
-//	nattest run <node.json> [connect <peer> <multiaddr>]... [dial <peer> <multiaddr> [punch]]
+//	nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch]]
 //
-// It runs the node and prints {"peer": …}; connects to helpers, dials the target (also over
-// a relay address), calls echo, tries hole punching and prints one JSON line. The node
-// folders come from the Rust driver (nattest init).
+// It runs the node and prints {"peer": …}; connects to helpers, waits with reach until the
+// reachability is known (13.2) and prints {"reach": …}, dials the target (also over a relay
+// address), calls echo, tries hole punching and prints one JSON line. The node folders come
+// from the Rust driver (nattest init).
 package main
 
 import (
@@ -21,7 +22,7 @@ import (
 func main() {
 	args := os.Args[1:]
 	if len(args) < 2 || args[0] != "run" {
-		fmt.Fprintln(os.Stderr, "usage: nattest run <node.json> [connect <peer> <ma>]… [dial <peer> <ma> [punch]]")
+		fmt.Fprintln(os.Stderr, "usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch]]")
 		os.Exit(2)
 	}
 	os.Exit(run(args[1:]))
@@ -59,13 +60,29 @@ func run(args []string) int {
 		switch args[i] {
 		case "connect":
 			peer, ma := target(args, i+1)
+			var err error
 			for range 100 {
-				if _, err := alligator.NodeDial(ctx, n, peer, [][]byte{ma}); err == nil {
+				var c *alligator.RPCConn
+				if c, err = alligator.NodeDial(ctx, n, peer, [][]byte{ma}); err == nil {
+					// use it at once: a closed responder fetches our token only after our
+					// first message (B7) and drops a silent connection after 10 s (8.10)
+					_, err = alligator.RemoteManifest(ctx, c)
 					break
 				}
 				time.Sleep(200 * time.Millisecond)
 			}
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "nattest: connect", args[i+2]+":", err)
+			}
 			i += 3
+		case "reach":
+			// until the first check is done (E1: every 30 s), at most 90 s
+			state := n.Admin.Reach()
+			for t0 := time.Now(); (state == "" || state == alligator.ReachUnknown) && time.Since(t0) < 90*time.Second; state = n.Admin.Reach() {
+				time.Sleep(500 * time.Millisecond)
+			}
+			emit(map[string]any{"reach": state})
+			i++
 		case "dial":
 			peer, ma := target(args, i+1)
 			punch := i+3 < len(args) && args[i+3] == "punch"
@@ -105,7 +122,7 @@ func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, 
 		return 1
 	}
 	out := map[string]any{"connected": true, "connectMs": time.Since(t0).Milliseconds(),
-		"relayed": conn.SC.Conn.RemoteAddr().Network() == "relay"}
+		"relayed": conn.SC.Conn.RemoteAddr().Network() == "relay", "addr": conn.SC.Conn.RemoteAddr().String()}
 	_, err := alligator.InvokeName(ctx, conn, "echo", []any{"x"})
 	out["echo"] = err == nil
 	if punch {
@@ -116,6 +133,7 @@ func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, 
 		if perr == nil {
 			_, e := alligator.InvokeName(ctx, d, "echo", []any{"y"})
 			out["directEcho"] = e == nil
+			out["directAddr"] = d.SC.Conn.RemoteAddr().String()
 		} else {
 			out["punchError"] = perr.Error()
 			_, e := alligator.InvokeName(ctx, conn, "echo", []any{"z"}) // the relay still works

@@ -96,16 +96,22 @@ func unmapped(a netip.AddrPort) netip.AddrPort {
 // [::], and the IPv4 candidates would be lost (finding in 4b.6).
 func listenShared(ctx context.Context, addr string) (net.Listener, error) {
 	lc := net.ListenConfig{Control: reuseControl}
-	network := "tcp"
+	return lc.Listen(ctx, listenNetwork(addr), addr)
+}
+
+// listenNetwork is the network for a listening address: the family follows the host, so
+// 0.0.0.0 listens only over IPv4 and :: only over IPv6 (PLANUNG J1). With "tcp" Go listens
+// dual-stack on both; a second entry with the same port then fails.
+func listenNetwork(addr string) string {
 	if host, _, err := net.SplitHostPort(addr); err == nil {
 		if ip, err := netip.ParseAddr(host); err == nil {
-			network = "tcp6"
 			if ip.Is4() {
-				network = "tcp4"
+				return "tcp4"
 			}
+			return "tcp6"
 		}
 	}
-	return lc.Listen(ctx, network, addr)
+	return "tcp"
 }
 
 // dialFrom dials target from the own listening address local (P5).

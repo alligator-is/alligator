@@ -264,12 +264,18 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }
         n.parts = Some(parts);
         // reachability (13.2, PLANUNG E1–E5): only with connections, otherwise 0 bytes
-        let ports: Vec<u16> = n
+        let bound: Vec<std::net::SocketAddr> = n
             .addresses
             .iter()
             .filter_map(|a| a.parse::<std::net::SocketAddr>().ok())
-            .map(|a| a.port())
             .collect();
+        // port mapping only for IPv4 (PLANUNG J4)
+        let mut ports: Vec<u16> = Vec::new();
+        for a in bound.iter().filter(|a| a.is_ipv4()) {
+            if !ports.contains(&a.port()) {
+                ports.push(a.port());
+            }
+        }
         let base = announce(&setup.lookup);
         *admin.reach.lock().unwrap() = (crate::reach::REACH_UNKNOWN, base.clone());
         let record = Arc::new(Record {
@@ -293,7 +299,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             )));
         }
         n.tasks
-            .push(tokio::spawn(reach_loop(record.clone(), base, ports)));
+            .push(tokio::spawn(reach_loop(record.clone(), base, bound)));
         // relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
         *admin.relays.lock().unwrap() = c.relay_use.iter().map(|t| (t.clone(), false)).collect();
         if !record.relays.is_empty() {
@@ -376,6 +382,13 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             Err(e)
         }
     }
+}
+
+/// Reachability of the running node (13.2, E5): `public`, `private` or `unknown`.
+pub fn node_reach(n: &RunningNode) -> &'static str {
+    n.parts.as_ref().map_or(crate::reach::REACH_UNKNOWN, |p| {
+        p.admin.reach.lock().unwrap().0
+    })
 }
 
 /// Stops listening and discovery and closes all open connections.
@@ -516,7 +529,7 @@ async fn relay_loop(
 
 /// Checks the reachability when it is due (E1) and keeps the own record and
 /// `admin.status` up to date (E4, E5).
-async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, ports: Vec<u16>) {
+async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, listen: Vec<std::net::SocketAddr>) {
     use crate::reach::*;
     let admin = r.admin.clone();
     let mut last: Option<(std::time::Instant, &'static str)> = None;
@@ -545,13 +558,20 @@ async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, ports: Vec<u16>) {
         if helpers.len() < REACH_HELPERS {
             continue;
         }
-        let observed = observed_addrs(&helpers[..REACH_HELPERS]).await;
+        // every helper, so that each candidate finds those that see its IP (J5)
+        let helpers = &helpers[..helpers.len().min(REACH_MAX_CANDIDATES)];
+        let observed = observed_addrs(helpers).await;
         // forwarded addresses are candidates too (D7)
         let mut cands = base.clone();
         if let Some(m) = &r.mapper {
             cands.extend(m.mapped());
         }
-        let x = check_reach(&helpers, &reach_candidates(&cands, &observed, &ports)).await;
+        let x = check_reach(
+            helpers,
+            &observed,
+            &reach_candidates(&cands, &observed, &listen),
+        )
+        .await;
         *r.direct.lock().unwrap() = reach_record(&base, &x);
         admin.reach.lock().unwrap().0 = x.state;
         publish_record(&r);
@@ -560,13 +580,11 @@ async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, ports: Vec<u16>) {
 }
 
 /// Listens on `host:port`; with hole punching so that it can dial from the same port (P5).
+/// `::` listens only over IPv6, `0.0.0.0` only over IPv4 (PLANUNG J1).
 async fn listen_addr(addr: &str, shared: bool) -> std::io::Result<TcpListener> {
-    if !shared {
-        return TcpListener::bind(addr).await;
-    }
     let mut last = std::io::Error::new(std::io::ErrorKind::InvalidInput, "no address");
     for a in tokio::net::lookup_host(addr).await? {
-        match crate::punch::listen_tcp(a) {
+        match crate::punch::listen_tcp(a, shared) {
             Ok(l) => return Ok(l),
             Err(e) => last = e,
         }

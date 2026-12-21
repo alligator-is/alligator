@@ -370,3 +370,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   UPnP-IGD um eine Weiterleitung seines Ports und löscht sie beim Beenden.
   `node interop/docker-nat.ts` prüft Relay, Hole Punching und Port-Mapping mit echtem NAT
   in Docker (Linux-Network-Namespaces, `miniupnpd`). SPEC 0.76.
+- IPv6: `listen` mit `/ip4/0.0.0.0/…` und `/ip6/::/…` lauscht auf beiden Familien getrennt
+  (auch mit demselben Port). Hinter einer IPv6-Firewall ohne NAT gelingt Hole Punching
+  direkt über IPv6; die Erreichbarkeit fragt je Adresse nur Helfer, die den Knoten von
+  dieser Adresse aus sehen. Keine automatische Freigabe im Router; wer dauerhaft
+  erreichbar sein muss, gibt den Port von Hand frei. Geprüft in Docker. SPEC 0.79.

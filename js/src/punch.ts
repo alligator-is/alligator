@@ -259,7 +259,8 @@ async function refreshObserved(p: PunchCtx, signal?: AbortSignal): Promise<void>
 
 /** X and its public addresses, learned before a punch. */
 async function prepare(p: PunchCtx, relayed: RpcConn): Promise<{ x: number; own: Uint8Array[] }> {
-	const x = await freePort(p.listen[0]!.host);
+	// with an IPv6 listening address on ::, so that X is free in both families (PLANUNG J7)
+	const x = await freePort(p.listen.some((l) => !is4(l.host)) ? "::" : p.listen[0]!.host);
 	const pub = await probe(p, x, relayVia(relayed.sc.socket));
 	if (!pub.length && !p.observed.length) await refreshObserved(p);
 	return { x, own: punchCandidates(p.listen, p.observed, x, pub) };
