@@ -2,13 +2,13 @@
  * TS driver for the NAT test environment (PLANUNG 67 step 4b.6, D3):
  * `node nattest.ts run <node.json> [connect <peer> <multiaddr>]… [dial <peer> <multiaddr> [punch]]`
  * runs the node and prints `{"peer": …}`; connects to helpers, dials the target (also over a
- * relay address), calls echo and prints one JSON line. TS has no hole punching (P2): with
- * `punch` it reports `"direct": false`. The node folders come from the Rust driver (`nattest init`).
+ * relay address), calls echo, tries hole punching (13.4, 4b.6b) and prints one JSON line.
+ * The node folders come from the Rust driver (`nattest init`).
  */
 import { parsePeerIdText } from "../identity.ts";
 import { parseMultiaddr } from "../multiaddr.ts";
 import { invokeName, type RpcConn } from "../rpc.ts";
-import { nodeDial, runNode, type RunningNode } from "../run.ts";
+import { nodeDial, nodeHolePunch, runNode, type RunningNode } from "../run.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const emit = (v: unknown) => process.stdout.write(`${JSON.stringify(v)}\n`);
@@ -37,8 +37,24 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean): P
 		() => false,
 	);
 	if (punch) {
-		out.direct = false; // no hole punching in TS (13.4, PLANUNG P2)
-		out.punchError = "not supported";
+		const t1 = Date.now();
+		try {
+			const d = await nodeHolePunch(n, conn);
+			out.punchMs = Date.now() - t1;
+			out.direct = true;
+			out.directEcho = await invokeName(d, "echo", ["y"]).then(
+				() => true,
+				() => false,
+			);
+		} catch (e) {
+			out.punchMs = Date.now() - t1;
+			out.direct = false;
+			out.punchError = (e as Error).message;
+			out.relayEcho = await invokeName(conn, "echo", ["z"]).then(
+				() => true,
+				() => false,
+			); // the relay still works
+		}
 	}
 	emit(out);
 	return out.echo ? 0 : 1;

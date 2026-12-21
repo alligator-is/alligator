@@ -196,8 +196,11 @@ if (process.argv[3] === "setup") {
 await scenario("eim: A Go → B Rust, direkt", "eim", "go", "rust", direct);
 await scenario("eim: A Rust → B Go, direkt", "eim", "rust", "go", direct);
 await scenario("sym: A Go → B Rust, bleibt beim Relay", "sym", "go", "rust", relayOnly);
-await scenario("eim: A TS → B Go, über Relay", "eim", "ts", "go", relayOnly);
-await scenario("eim: A Go → B TS, über Relay", "eim", "go", "ts", relayOnly);
+await scenario("eim: A TS → B Go, direkt", "eim", "ts", "go", direct);
+await scenario("eim: A Go → B TS, direkt", "eim", "go", "ts", direct);
+await scenario("eim: A TS → B Rust, direkt", "eim", "ts", "rust", direct);
+await scenario("eim: A TS → B TS, direkt", "eim", "ts", "ts", direct);
+await scenario("sym: A TS → B Go, bleibt beim Relay", "sym", "ts", "go", relayOnly);
 for (const b of ["rust", "go", "ts"] as const) await portMapScenario(b);
 
 let failed = 0;

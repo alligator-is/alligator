@@ -350,8 +350,10 @@ export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: O
 /** Over a relay: own connection to it with the tokens for it, then `node.relay.connect` and the inner handshake. */
 async function dialRelay(base: Uint8Array, relay: Uint8Array, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, tokens: TokenBundle[], signal: AbortSignal): Promise<SecureConn> {
 	const hello = { features: local.features, tokenRefs: tokens.length ? tokenRefsOf(tokens) : local.tokenRefs };
-	const sc = await connectHello(dialTarget(base).address, { ...cfg, remote: relay }, hello, undefined, signal);
-	return relayConnectOwned(serveRpc(sc, undefined, { tokens }), cfg, local, signal);
+	const at = dialTarget(base).address;
+	const sc = await connectHello(at, { ...cfg, remote: relay }, hello, undefined, signal);
+	const via = "host" in at ? { host: at.host, port: at.port, relay } : undefined;
+	return relayConnectOwned(serveRpc(sc, undefined, { tokens }), cfg, local, signal, via);
 }
 
 /** `connectAddrs` with settings, e.g. the tokens for relays. */

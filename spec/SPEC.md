@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.76)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.77)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2505,8 +2505,8 @@ Regeln (seit 0.75, PLANUNG P1–P9):
   laufende Versuche, sonst `429`. `node.nat.sync` gilt nur innerhalb von 10 s nach dem
   letzten `node.nat.punch` desselben Aufrufers über dieselbe Verbindung, sonst wird es
   verworfen.
-- Auslösen: bis zum Verbindungsmanager (13.1) die Anwendung, mit `node_hole_punch` (Rust)
-  bzw. `HolePunch` (Go) für eine Verbindung über ein Relay. Die direkte Verbindung zeigt
+- Auslösen: bis zum Verbindungsmanager (13.1) die Anwendung, mit `node_hole_punch` (Rust),
+  `HolePunch` (Go) bzw. `nodeHolePunch` (TS, seit 0.77) für eine Verbindung über ein Relay. Die direkte Verbindung zeigt
   `admin.peers` als `out`. Die Verbindung über das Relay baut ein laufender Knoten mit
   seiner eigenen Identität und seinen eigenen Tokens auf (`node_dial`, `NodeDial`,
   `nodeDial`, seit 0.76); auch sie zeigt `admin.peers` als `out`.
@@ -2523,13 +2523,31 @@ Regeln (seit 0.75, PLANUNG P1–P9):
   Programmen, denselben Port zu belegen. Der Knoten setzt es deshalb nur mit `"nat"`;
   der Noise-Handshake schützt die Verbindungen ohnehin.
 
-Bei symmetrischen NATs (z. B. vielen Mobilfunknetzen) gelingt Hole Punching meist nicht.
-Implementierungen, die es nicht können, verwenden nur das Relay; TS gehört dazu, weil
-`node:net` einen Port nicht zwischen Lauschen und Wählen teilen kann (`404`; mit Node 24
-unter Windows geprüft: `EADDRINUSE`, `reusePort` gibt es nur beim Lauschen und unter
-Windows nicht). Geplant ist für TS ein reiner Wähl-Modus von einem eigenen Port ohne
-Listener (PLANUNG 4b.6b). Mit Port-Mapping (13.2) ist ein TS-Knoten hinter einem passenden
-Router auch ohne Hole Punching direkt erreichbar.
+**Reiner Wähl-Modus** (seit 0.77, PLANUNG X1–X7): Kann eine Implementierung einen Port
+nicht zwischen Lauschen und Wählen teilen (TS: `node:net`, mit Node 24 unter Windows
+geprüft: `EADDRINUSE`; `reusePort` gibt es nur beim Lauschen und unter Windows nicht),
+wählt sie von einem eigenen freien Port X ohne Listener, je Versuch einem neuen:
+- Vor `node.nat.punch` (als A) bzw. vor der Antwort darauf (als B) baut sie von X eine
+  Probe-Verbindung zu einem Helfer auf: zum Relay der Verbindung, sonst zu einem Peer, den
+  sie selbst über TCP angewählt hat (höchstens 3, Frist 2 s). Sie ruft dort
+  `node.nat.observed` und schließt die Probe; die Antwort ist die öffentliche Adresse von X.
+- Kandidaten: zuerst die öffentliche Adresse von X, dann die beobachteten öffentlichen IPs
+  mit X (viele NATs behalten den Port), die Schnittstellen mit X, danach die Adressen zum
+  Lauschen wie oben; Regeln wie oben, höchstens 8.
+- Sie wählt alle Ziele zugleich von X und wiederholt ein abgelehntes Wählen (RST) alle
+  200 ms bis zur Frist. Unter Windows geht von einem Port nur eine Verbindung zur selben
+  Zeit; dort wählt sie nacheinander, öffentliche Ziele zuerst.
+- Rollen, Gewinner und Grenzen wie oben. Verbindungen der Gegenseite an die eigenen
+  Ports zum Lauschen gehen während des Versuchs an ihn; danach schließt A sie bis zur
+  Frist, damit kein halber Handshake hängen bleibt.
+- Das klappt bei endpunktunabhängigem NAT, das fremde SYN still verwirft (die meisten
+  Heimrouter). Auf Loopback klappt Simultaneous Open nicht (der Kernel antwortet sofort mit
+  RST); dort entsteht die Verbindung über die Adressen zum Lauschen.
+
+Bei symmetrischen NATs (z. B. vielen Mobilfunknetzen) gelingt Hole Punching meist nicht;
+es bleibt beim Relay. Implementierungen, die es nicht können, verwenden nur das Relay und
+antworten auf `node.nat.punch` mit `404`. Mit Port-Mapping (13.2) ist ein Knoten hinter
+einem passenden Router auch ohne Hole Punching direkt erreichbar.
 
 ### 13.5 Lastverteilung
 
@@ -2940,7 +2958,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
    Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73, 4b.4 ✅ 0.74, 4b.5 ✅ 0.75, 4b.6 ✅ 0.76 mit
-   Port-Mapping und Testumgebung in Docker; danach 4b.6b Hole Punching in TS und 4b.6c IPv6 hinter Router-Firewall, ohne automatische Freigabe): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
+   Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS; danach 4b.6d Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c IPv6 hinter Router-Firewall, ohne automatische Freigabe): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
    Danach **Phase 4c, Einladungen**: Einladungs-QR mit Ticket ohne `static-ek` und
@@ -3317,6 +3335,25 @@ Test mehr für 8.10 und in Go und Rust je eine Prüfung mehr für `node.nat.sync
   Protokolle und verlor die IPv4-Kandidaten (13.4); ein Knoten im geschlossenen Modus
   trennte nach 10 s seine eigene Verbindung zum Relay (8.10); `alligator run` löschte bei
   Strg+C die Weiterleitung nicht (13.2).
+
+Im Code geprüft (Phase 4b, Schritt 4b.6b, 0.77, 2026-12-21), in TS 3 Tests mehr und in der
+Docker-Umgebung aus 4b.6 (11 Szenarien grün):
+- Endpunktunabhängiges NAT: A TS → B Go, A Go → B TS, A TS → B Rust und A TS → B TS
+  verbinden sich über R und dann direkt (Hole Punching in 39 bis 93 ms nach dem Relay,
+  mit Probe); `echo` geht direkt. Go ↔ Rust unverändert direkt.
+- Symmetrisches NAT: A TS → B Go bleibt nach 3 Versuchen beim Relay (15 s), `echo` geht
+  weiter darüber.
+- Loopback (Windows und Linux): A und B in TS über ein Relay in TS, dann direkt über die
+  Adressen zum Lauschen; A ist der Noise-Initiator, die Relay-Verbindung schließt sanft.
+  `node.nat.punch` über TCP gibt `403`; Regeln für Kandidaten und Ziele.
+- Vorher geprüft: Simultaneous Open mit Node 24 unter Linux geht, wenn fremde SYN still
+  verworfen werden; auf Loopback und unter Windows nicht (sofort RST bzw.
+  `ECONNREFUSED`). Vom selben Port gehen unter Linux mehrere Verbindungen zugleich, unter
+  Windows nur eine (`EADDRINUSE`); nach dem Schließen ist der Port in beiden sofort wieder
+  nutzbar.
+- Gefunden und behoben: Eine späte Verbindung von B an As Port zum Lauschen hing nach dem
+  Gewinn bis zur Handshake-Frist; A schließt solche Verbindungen jetzt bis zur Frist
+  (13.4).
 
 Im Code geprüft (Phase 4b, Schritt 4b.5, 0.75, 2026-12-21), in Go und Rust je 2 Tests mehr,
 in TS eine Prüfung:
@@ -3878,7 +3915,7 @@ Noch offen:
   Umgang mit Bytes und CBOR-Werten). Für die Engine in JS zuerst.
 - Graph-Editor: Drawflow, Rete.js, LiteGraph.js ohne Build-Schritt ausprobieren.
 - Hole Punching: Erfolgsquote mit TCP außerhalb der Testumgebung (echte Router,
-  Mobilfunk); in TS der reine Wähl-Modus (4b.6b).
+  Mobilfunk), auch für den reinen Wähl-Modus in TS (seit 0.77).
 - Multiaddr-Code `0x300003` (`alg-relay`) registrieren.
 - YubiKey: ob sich Biscuit-Blöcke mit einem Ed25519-Schlüssel auf dem YubiKey
   signieren lassen.
@@ -4073,6 +4110,13 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.76 → 0.77 (Phase 4b, Schritt 4b.6b)
+
+- **13.4**: Reiner Wähl-Modus für Implementierungen ohne geteilten Port (TS): eigener Port
+  X ohne Listener, öffentliche Adresse über eine Probe von X, Kandidaten zuerst mit X,
+  Wiederholen nach RST, unter Windows nacheinander (PLANUNG X1–X7); `nodeHolePunch`.
+- **A.2, A.5**: 4b.6b umgesetzt; Prüfung in Docker mit TS auf beiden Seiten.
 
 ### 0.75 → 0.76 (Phase 4b, Schritt 4b.6)
 

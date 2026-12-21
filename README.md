@@ -359,7 +359,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   SPEC 0.74.
 - Hole Punching: Zwei Knoten hinter NAT, die sich über ein Relay erreichen, versuchen eine
   direkte Verbindung (TCP Simultaneous Open); gelingt sie, endet die über das Relay. In Go
-  und Rust; TS bleibt beim Relay. SPEC 0.75.
+  und Rust vom Port zum Lauschen, in TS von einem eigenen Port ohne Listener (Node.js kann
+  einen Port nicht teilen). SPEC 0.75, TS seit 0.77.
 - Port-Mapping und NAT-Test: Mit `"portMapping": true` bittet ein Knoten den Router per
   UPnP-IGD um eine Weiterleitung seines Ports und löscht sie beim Beenden.
   `node interop/docker-nat.ts` prüft Relay, Hole Punching und Port-Mapping mit echtem NAT

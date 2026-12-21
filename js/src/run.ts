@@ -8,7 +8,8 @@
  *   …
  *   await n.close();
  */
-import type { AddressInfo, Server } from "node:net";
+import type { AddressInfo, Server, Socket } from "node:net";
+import type { SecureConn } from "./transport.ts";
 import { dirname } from "node:path";
 import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { loadNodeConfig } from "./config.ts";
@@ -23,6 +24,7 @@ import { createLoadMeter, loadMethods } from "./load.ts";
 import { connectAddrsWith, parseMultiaddr } from "./multiaddr.ts";
 import { tokenRefsOf } from "./access.ts";
 import { natMethods } from "./nat.ts";
+import { createPunch, punchConn, punchMethods, punchTake } from "./punch.ts";
 import { relayMethods } from "./relay.ts";
 import { startPortMap } from "./portmap.ts";
 import { reachRecord, startReach } from "./reach.ts";
@@ -53,6 +55,8 @@ export type RunningNode = {
 	close(): Promise<void>;
 	/** The node dials itself; see `nodeDial`. */
 	dial(peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal): Promise<RpcConn>;
+	/** Hole punching over a relayed connection; see `nodeHolePunch`. */
+	holePunch(relayed: RpcConn, signal?: AbortSignal): Promise<RpcConn>;
 };
 
 /**
@@ -75,6 +79,16 @@ function listen(server: Server, host: string, port: number): Promise<string> {
 	});
 }
 
+/**
+ * Hole punching (13.4, PLANUNG 4b.6b): tries a direct connection to the peer of `relayed`
+ * (a connection over a relay), at most 3 times; needs `"nat"` and a TCP listening address.
+ * On success the direct connection serves the node's functions and the relayed one closes
+ * gracefully; otherwise it fails and the relay stays.
+ */
+export function nodeHolePunch(n: RunningNode, relayed: RpcConn, signal?: AbortSignal): Promise<RpcConn> {
+	return n.holePunch(relayed, signal);
+}
+
 /** Starts the node described by `path` and returns when it listens everywhere. */
 /** Name prefixes that belong to the node itself (SPEC 7.1): own methods must not use them. */
 export const NODE_PREFIXES = ["admin.", "node."];
@@ -93,7 +107,17 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const load = c.load
 		? loadMethods(createLoadMeter({ hw: c.hw ?? undefined, max: c.limits.inboundCalls, open: () => [...admin.conns.keys()].reduce((n, conn) => n + openCalls(conn), 0) }))
 		: [];
-	const service = createService([...(opts.methods ?? []), ...adminMethods(admin), ...adminWriteMethods(setup), ...adminPrivacyMethods(setup, admin), ...load, ...(c.relay.serve ? relayMethods() : []), ...(c.nat ? natMethods(setup.handshake) : [])]);
+	const hello = () => ({ features: BigInt(c.metadata), tokenRefs: tokenRefsOf(setup.held), manifestHash: service.manifestHash });
+	const punch = createPunch({ hs: setup.handshake, hello, tokens: () => setup.held, conns: () => [...admin.conns.keys()] });
+	const service = createService([
+		...(opts.methods ?? []),
+		...adminMethods(admin),
+		...adminWriteMethods(setup),
+		...adminPrivacyMethods(setup, admin),
+		...load,
+		...(c.relay.serve ? relayMethods() : []),
+		...(c.nat ? [...natMethods(setup.handshake), ...punchMethods(punch)] : []),
+	]);
 	const conns = new Set<RpcConn>();
 	const nodeCfg = {
 		accept: { handshake: setup.handshake },
@@ -105,6 +129,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			conns.add(conn);
 			void conn.done.then(() => conns.delete(conn));
 		},
+		take: (socket: Socket) => punchTake(punch, socket),
 	};
 	const servers: Server[] = [];
 	const stops: Array<() => void | Promise<void>> = [];
@@ -124,6 +149,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const server = serveNode(service, nodeCfg);
 			servers.push(server);
 			addresses.push(await listen(server, host, port));
+			const a = server.address() as AddressInfo;
+			if (c.nat) punch.listen.push({ host, port: a.port });
 		}
 		// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
 		const base = [...setup.lookup.announce];
@@ -186,17 +213,24 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			stops.push(() => clearInterval(t));
 			discovery.push("pkarr");
 		}
-		const dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
-			const tokens = setup.held;
-			const hello = { features: BigInt(c.metadata), tokenRefs: tokenRefsOf(tokens), manifestHash: service.manifestHash };
-			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello, { tokens, ...(signal ? { signal } : {}) });
+		const adopt = (sc: SecureConn) => {
 			const conn = serveRpc(sc, service, nodeCfg.rpc);
 			trackConn(admin, conn, "out");
 			conns.add(conn);
 			void conn.done.then(() => conns.delete(conn));
 			return conn;
 		};
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial };
+		const dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
+			const tokens = setup.held;
+			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(), { tokens, ...(signal ? { signal } : {}) });
+			return adopt(sc);
+		};
+		// hole punching (13.4, X5): B serves its new connections like incoming ones
+		const punchServer = serveNode(service, nodeCfg);
+		punch.serve = (s) => punchServer.emit("connection", s);
+		punch.adopt = adopt;
+		const holePunch = (relayed: RpcConn, signal?: AbortSignal) => punchConn(punch, relayed, signal);
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial, holePunch };
 	} catch (e) {
 		await close();
 		throw e;

@@ -122,6 +122,8 @@ export type NodeConfig = {
 	rpc?: RpcConfig;
 	limits?: Limits;
 	onConn?: (c: RpcConn) => void;
+	/** Takes an accepted connection before the handshake, e.g. for a running hole punch (13.4, P6); true if taken. */
+	take?: (socket: Socket) => boolean;
 };
 
 /**
@@ -132,6 +134,7 @@ export function serveNode(service: Service, cfg: NodeConfig): Server {
 	const g = createGate(cfg.limits ?? DEFAULT_LIMITS);
 	const local = { features: 0n, tokenRefs: [], ...cfg.hello, manifestHash: service.manifestHash };
 	const server = createServer((socket: Socket) => {
+		if (cfg.take?.(socket)) return;
 		const address = socket.remoteAddress ?? "";
 		const a = admitConn(g, address);
 		const log = cfg.rpc?.audit;

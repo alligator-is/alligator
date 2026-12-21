@@ -199,7 +199,7 @@ export function relayMethods(): ServiceMethod[] {
  * A byte stream over the items of an own duplex call (R7), shaped like a socket without
  * address (R8). `opened` is the call, still being opened.
  */
-export function relaySocket(opened: Promise<Stream>, onEnd?: () => void): Socket {
+export function relaySocket(opened: Promise<Stream>, onEnd?: () => void, via?: RelayVia): Socket {
 	let sent = false; // own end sent (empty item)
 	let got = false; // end of the other side received
 	let more: (() => void) | undefined;
@@ -253,7 +253,7 @@ export function relaySocket(opened: Promise<Stream>, onEnd?: () => void): Socket
 		d.push(null);
 	})().catch((e: unknown) => d.destroy(e instanceof Error ? e : new Error(String(e))));
 	// no TCP below: delay and keepalive settings mean nothing here; `relayed` marks it (U5)
-	Object.assign(d, { setNoDelay: () => d, setKeepAlive: () => d, relayed: true });
+	Object.assign(d, { setNoDelay: () => d, setKeepAlive: () => d, relayed: true, via });
 	return d as unknown as Socket;
 }
 
@@ -272,7 +272,7 @@ export function relayConnect(relay: RpcConn, cfg: HandshakeConfig, local: Omit<H
  * `relayConnect` over an own connection to the relay, which is closed with the inner
  * connection or on failure (PLANUNG U7).
  */
-export async function relayConnectOwned(relay: RpcConn, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, signal?: AbortSignal): Promise<SecureConn> {
+export async function relayConnectOwned(relay: RpcConn, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, signal?: AbortSignal, via?: RelayVia): Promise<SecureConn> {
 	const target = cfg.remote;
 	if (!target) throw callError(CODE.badRequest, "no target");
 	let active = 0;
@@ -287,9 +287,13 @@ export async function relayConnectOwned(relay: RpcConn, cfg: HandshakeConfig, lo
 				open: () => {
 					active++;
 					let ended = false;
-					return relaySocket(openStreamName(relay, "node.relay.connect", [target]), () => {
-						if (!ended) (ended = true), release();
-					});
+					return relaySocket(
+						openStreamName(relay, "node.relay.connect", [target]),
+						() => {
+							if (!ended) (ended = true), release();
+						},
+						via,
+					);
 				},
 			},
 			cfg,
@@ -304,6 +308,14 @@ export async function relayConnectOwned(relay: RpcConn, cfg: HandshakeConfig, lo
 		closeRpc(relay);
 		throw e;
 	}
+}
+
+/** The relay a relayed connection runs over: its TCP address and peer ID (for the probe of 4b.6b, X2). */
+export type RelayVia = { host: string; port: number; relay: Uint8Array };
+
+/** The relay of a relayed connection, if known. */
+export function relayVia(socket: Socket): RelayVia | undefined {
+	return (socket as Socket & { via?: RelayVia }).via;
 }
 
 /** Whether a socket is a relayed connection (U5). */
@@ -328,8 +340,10 @@ export async function relayListen(relay: RpcConn, server: Server, signal?: Abort
 			continue;
 		}
 		const s = openStreamName(relay, "node.relay.accept", [x.value[0]!]);
+		const sock = relay.sc.socket;
+		const via = relay.peer && sock.remoteAddress && sock.remotePort ? { host: sock.remoteAddress, port: sock.remotePort, relay: relay.peer } : undefined;
 		s.then(
-			() => server.emit("connection", relaySocket(s)),
+			() => server.emit("connection", relaySocket(s, undefined, via)),
 			() => {},
 		);
 	}
