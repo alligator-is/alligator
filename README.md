@@ -321,3 +321,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   CPU, ihren freien Arbeitsspeicher und ihre freie Bandbreite (`node.load.get`, `node.load.watch`)
   samt Ausstattung aus `hw`; nur an Peers, die dort eine Anwendungsmethode aufrufen
   dürfen. Die Präfixe `admin.` und `node.` gehören dem Knoten. SPEC 0.64.
+- Lastverteilung, Schritt 4e.3: verteilte Aufrufe in TS, Go und Rust. Ein Verteiler
+  (`createBalancer`) wählt unter den verbundenen Anbietern einer Methode, folgt ihren
+  Lastmeldungen und wiederholt bei einem anderen Anbieter, wo das sicher ist:
+  `balancedCall(b, "bild.rendern", args, {needs: {important: ["gpu"]}})`, dazu
+  `balancedSource`, `balancedSink`, `balancedDuplex`, `balancedNotify`. Mit `only` nur
+  eine feste Liste. SPEC 0.65.

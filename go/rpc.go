@@ -1010,6 +1010,13 @@ func Draining(c *RPCConn) bool {
 	return c.drain
 }
 
+// OpenOutgoing: own calls on the connection that are still open (for the choice of a provider, 13.5).
+func OpenOutgoing(c *RPCConn) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.out)
+}
+
 // Closed says whether the connection has ended.
 func Closed(c *RPCConn) bool {
 	select {

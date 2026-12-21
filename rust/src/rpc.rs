@@ -1383,6 +1383,35 @@ pub async fn stream_recv(s: &Stream) -> Result<Option<Value>, CallError> {
     }
 }
 
+/// Waits until an item is there or the call has ended; the call's error if it ended with one
+/// before any item (so that a refusal can still go to another provider, 13.5).
+pub async fn stream_wait_first(s: &Stream) -> Result<(), CallError> {
+    loop {
+        let mut rx = s.e.changed.subscribe();
+        {
+            let d = s.e.data.lock().unwrap();
+            if !d.items.is_empty() {
+                return Ok(());
+            }
+            if let Some(r) = &d.result {
+                return r.clone().map(|_| ());
+            }
+            if !call_active(&d.st) {
+                return Err(end_error(&s.e, &d));
+            }
+        }
+        let _ = rx.changed().await;
+    }
+}
+
+/// The end of a stream without holding it: its result or error (499 when it was dropped).
+pub fn stream_end(
+    s: &Stream,
+) -> impl std::future::Future<Output = Result<Value, CallError>> + Send + 'static {
+    let e = s.e.clone();
+    async move { result_of(&e).await }
+}
+
 /// Waits for the result of an own call; ITEMs not picked up are dropped. With `validate`
 /// the result is checked against `result`; after a wrong item it is that item's error.
 pub async fn stream_result(s: &Stream) -> Result<Value, CallError> {

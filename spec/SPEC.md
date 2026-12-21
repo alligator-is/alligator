@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.64)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.65)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -976,6 +976,11 @@ bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen.
   bloßen Namen antwortet immer der Gateway selbst (z. B. mit seiner eigenen Last). Tun
   gleichnamige Anwendungsmethoden zweier gebündelter Knoten Verschiedenes, gibt er sie
   ebenfalls mit Vorsatz weiter; tun sie dasselbe, unter einem Namen und verteilt (13.5).
+  **Ein Name ist kein Herkunftsnachweis** (0.65): Jeder Knoten kann eine Methode
+  `lager-1/node.load.get` oder `bild.rendern` anbieten. Wer antwortet, steht nur über die
+  Peer-ID fest (Noise, 4); welchen Knoten ein Aufrufer vertraut, regeln Roots und Tokens
+  (8, 8.10). Bei der Lastverteilung wählt der Aufrufer deshalb nur unter Anbietern, die er
+  zulässt: eine feste Liste oder später Gruppen unter `must` (13.5).
 - Mit `$present` reicht ein Peer während einer laufenden Verbindung weitere Tokens nach
   (Abschnitt 8.7). Die Referenzen gelten zusätzlich zu denen aus dem HELLO. Der Knoten
   antwortet erst, wenn er die Tokens geholt und geprüft hat (Ergebnis `null`). Gilt
@@ -2371,7 +2376,25 @@ keinen zentralen Load-Balancer.
   einmal verteilt aufgerufen werden.
 
 - **Anbieter**: aus einer konfigurierten Liste pro Dienst und aus den Manifesten der
-  Peers, mit denen der Knoten verbunden war (Cache nach Hash, 7).
+  Peers, mit denen der Knoten verbunden war (Cache nach Hash, 7). Ein Anbieter zählt nur,
+  wenn sein Manifest die Methode in der verlangten Art (kind) hat. Weil ein Name nichts
+  beweist (7.1), KANN die Anwendung die Wahl auf die konfigurierte Liste beschränken
+  (`only`, 0.65).
+- **In den Bibliotheken** (0.65): eigene Funktionen neben dem direkten Aufruf, denn der
+  bekommt eine Verbindung: `createBalancer`, `balancedCall`, `balancedNotify`,
+  `balancedSource`, `balancedSink`, `balancedDuplex`, `balancerCandidates` und
+  `closeBalancer` (Go `NewBalancer`, `BalancedCall` …; Rust `create_balancer`,
+  `balanced_call` …). Optionen je Aufruf: `needs` (ersetzt `must`, `should` und
+  `important` aus `$describe` einzeln), `mode` (`cost` Standard, `roundRobin`, `key` mit
+  `key`) und `idempotent` (ersetzt den Wert aus `$describe`). `needs` und `idempotent`
+  kommen aus `$describe` des ersten Anbieters in Peer-ID-Reihenfolge, der sie angibt. Je
+  Verbindung fragt der Verteiler einmal `$describe` (dessen Dauer gilt als RTT) und folgt
+  `node.load.watch`, falls angeboten, mit einem Watch je Verbindung für alle Verteiler;
+  ein neuer Anbieter wird beim ersten Aufruf höchstens 1 s auf seine erste Meldung
+  gewartet. Eigene offene Aufrufe sind die offenen Aufrufe auf der Verbindung ohne den
+  Watch. Die Dauer bis `DONE` misst er nur bei kind 0. Kein passender Anbieter: `503`.
+  Ein Abbruch durch den Aufrufer zählt für keinen Anbieter; `502` gilt als
+  Verbindungsfehler, `504` als Timeout.
 - **Freie Leistung und Ausstattung melden**: Jeder Anbieter SOLL melden, wie viel
   Leistung er frei hat, und KANN melden, welche Ausstattung er hat:
 
@@ -2531,7 +2554,10 @@ keinen zentralen Load-Balancer.
 - **Wiederholen bei einem anderen Anbieter**: wenn der Aufruf sicher nicht ausgeführt
   wurde (keine Verbindung, `429`, `404`), sonst nur bei `"idempotent": true`.
   Höchstens 2 Wiederholungen innerhalb der Frist des Aufrufs. Ein Stream wird nur
-  wiederholt, solange noch kein `ITEM` angekommen ist.
+  wiederholt, solange noch kein `ITEM` angekommen ist. Genau (0.65): `source` wartet auf
+  das erste Item oder das Ende, damit eine sofortige Ablehnung woanders laufen kann;
+  `sink` hält das erste Item zurück, bis es gesendet ist, und wiederholt nur davor;
+  `duplex` nur, wenn das Öffnen scheitert.
 - Der Aufrufer braucht ein Token, das bei allen Anbietern gilt.
 - **Gilt für alle Arten von Aufrufen** (kind 0–4):
   - **Methoden ohne Stream** (kind 0): Jeder Aufruf wird neu verteilt.
@@ -3074,6 +3100,17 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 4e, Schritt 4e.3 verteilte Aufrufe, 0.65, 2026-12-21):
+- `balancedCall`, `balancedSource`, `balancedSink`, `balancedDuplex` und `balancedNotify`
+  in TS, Go und Rust gegen echte Knoten: reihum erreicht jeden Anbieter; die Last kommt
+  aus `node.load.watch` (mit `hw`), ein Knoten ohne `"load": true` bleibt ohne Last; ein
+  unerfüllbares `must` und eine unbekannte Methode geben `503`; derselbe Schlüssel landet
+  beim selben Anbieter. `429` läuft beim anderen Anbieter weiter, der erste wird 5 s
+  gemieden; `500` wird ohne `idempotent` nicht wiederholt, nach 3 Fehlern pausiert der
+  Anbieter, mit `idempotent` läuft es woanders weiter. `only` mit einer Liste wählt nur
+  diese und baut die Verbindung einmal auf. Ein Stream, der vor dem ersten Item mit `429`
+  endet, läuft beim anderen Anbieter.
 
 Im Code geprüft (Phase 4e, Schritt 4e.2 Lastmeldungen, 0.64, 2026-12-21):
 - `node.load.get` und `node.load.watch` in TS, Go und Rust mit `alligator run` bzw. `runNode`, nur
@@ -3721,6 +3758,14 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.64 → 0.65 (verteilte Aufrufe, Schritt 4e.3)
+
+- **7.1**: Ein Name ist kein Herkunftsnachweis; bei der Lastverteilung nur zugelassene
+  Anbieter.
+- **13.5**: Verteilte Aufrufe in den Bibliotheken (Funktionen, Optionen, Herkunft von
+  `needs` und `idempotent`, RTT, erste Meldung, `only`); Wiederholen bei Streams genau.
+- **A.5**: Prüfung 4e.3.
 
 ### 0.63 → 0.64 (Lastmeldungen, Schritt 4e.2)
 

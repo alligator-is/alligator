@@ -26,6 +26,7 @@ export * from "./local.ts";
 export * from "./schema.ts";
 export * from "./balance.ts";
 export * from "./load.ts";
+export * from "./distribute.ts";
 export * from "./admin.ts";
 export * from "./privacy.ts";
 export * from "./multiaddr.ts";
