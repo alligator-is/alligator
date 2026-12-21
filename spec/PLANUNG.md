@@ -3188,8 +3188,9 @@ Entschieden für die Veröffentlichung (2026-12-21, ohne Zeitplan): **eine Rust-
 ## Phase 4d: Eigene DHT (SPEC 2, 13.1; Skizze in 20.3)
 
 Wunsch (2026-12-21): Eine eigene Kademlia-ähnliche DHT **nur für das eigene Netz** (gleicher
-`appKey`), zusätzlich zu mDNS. Nie die Mainline-DHT von BitTorrent; pkarr bleibt nur mit
-eigenen Relays. Ziel: Ein Knoten findet jeden anderen Knoten seines Netzes **nur mit der
+`appKey`), zusätzlich zu mDNS. pkarr-Relays bleiben nur selbst betrieben. Die Mainline-DHT
+von BitTorrent kommt als **eigener Schalter, standardmäßig aus** dazu (Wunsch 2026-12-21,
+ersetzt „nie die Mainline-DHT“; DH21–DH24). Ziel: Ein Knoten findet jeden anderen Knoten seines Netzes **nur mit der
 Peer-ID**, auch wenn beide hinter NAT sitzen, ohne zentralen Server und ohne dass jemand
 ohne `appKey` mitlesen oder mitmachen kann.
 
@@ -3201,6 +3202,11 @@ ohne `appKey` mitlesen oder mitmachen kann.
   kein Finden von Relays (Relays nur aus der konfigurierten Liste, 14.2).
 - Sie ergänzt Cache, mDNS, pkarr und `$lookup` (2) und ersetzt keines davon. mDNS bleibt für
   das LAN, `$lookup` für bekannte Peers.
+- **Mainline-DHT** (BitTorrent, weltweit, fremde Knoten) nur auf ausdrücklichen Wunsch
+  (`"mainline"`, Standard aus, DH21): Der Knoten legt sein pkarr-Paket unter einem täglich
+  wechselnden, verdeckten Schlüssel direkt in die Mainline-DHT, als reiner Client. Für Netze
+  ohne eigene erreichbare Knoten und ohne eigenen pkarr-Relay. Unabhängig von `dht` und
+  `pkarr` schaltbar; die eigene DHT bleibt der Weg für Netze, die keine fremden Knoten wollen.
 - Knoten hinter NAT nehmen als **Client** teil: Sie suchen und veröffentlichen ihren Record
   (mit Relay-Adressen aus 4b.4), werden aber nicht in fremde Routing-Tabellen aufgenommen.
   Gefunden werden sie über ihren Record, verbunden über Relay und Hole Punching (13.3, 13.4).
@@ -3250,6 +3256,7 @@ ohne `appKey` mitlesen oder mitmachen kann.
 | Teilnehmer mit `appKey` | falsche Kontakte in Antworten | Kontakte aus Antworten sind nur Hinweise; aufgenommen wird erst nach eigener Probe (DH11) | `verify` |
 | Teilnehmer mit `appKey` | CPU-Last durch Signaturen | erst `k_dht` prüfen (billig), dann Grenzen pro IP, Signaturen nur bei Antworten auf eigene Anfragen (DH16) | – |
 | Teilnehmer mit `appKey` | mitlesen, wer wen sucht und wo jemand ist | Client-Anfragen ohne Peer-ID (DH6), Record nur mit der Peer-ID lesbar (DH8), verdeckter Schlüssel (DH7) | – |
+| Knoten der Mainline-DHT (weltweit, fremd; nur mit `mainline`) | mitlesen, verknüpfen, Einträge unterdrücken | Inhalt verschlüsselt wie pkarr (M7), Schlüssel täglich verdeckt (DH22): ohne `appKey` und Peer-ID nur Zufallswerte; Fälschen scheitert an der Signatur und danach an Noise. Sichtbar bleiben die IPs von Veröffentlichendem und Suchendem. Unterdrücken ist in Mainline billig (Sybil dort frei); dann bleiben die anderen Wege | Mainline aus lassen (Standard) |
 | Angreifer mit Quantencomputer | Signaturen fälschen | `k_dht` ist symmetrisch, Fremde lesen auch dann nichts; Signaturen sind Ed25519 wie beim Record (2), Fälschen führt nur zu einem gescheiterten Handshake im Profil `pq` | – |
 
 ### Festlegungen
@@ -3276,6 +3283,10 @@ ohne `appKey` mitlesen oder mitmachen kann.
 | DH18 | Multiaddr | Für `bootstrap` kommen zwei Codes in die Teilmenge (2): `udp` (`0x0111`, 2 Byte Big Endian, Text wie `tcp`) und `alg-dht` (`0x300004`, Länge + Peer-ID, Text Textform der Peer-ID, nur als letzter Teil nach `udp`). Beide sind nicht wählbar (2), nur in `bootstrap` erlaubt; Records enthalten sie nicht. | 2 |
 | DH19 | Anzeige | `admin.status` bekommt mit eingeschalteter DHT `? "dht": {"mode": "server" / "client", "state": "starting" / "ready" / "alone", "contacts": uint, "verified": uint / null, "stored": uint, "published": uint}` (`published`: wie viele `store` beim letzten Veröffentlichen `ok` oder `known` ergaben). `alligator node status` zeigt es, `alligator node dht lookup <peer-id>` sucht über `admin.dht.lookup`; die App bekommt eine Kachel „DHT“ (Rolle, Kontakte, zuletzt veröffentlicht). | 11, 11.1, Anhang C |
 | DH20 | Datenschutz | Neue Zeilen in 14.1 (Kontakte der DHT: Peer-ID und IP der Server; gespeicherte Einträge: ohne Peer-ID nicht zuordenbar) und 14.3 (`dht.cache` höchstens 7 Tage, Einträge höchstens 26 h, keine Protokolle über Anfragen); 14.5: im Verzeichnis aufführen, Server sehen die IPs der Fragenden. `admin.privacy.delete` löscht Kontakte zu einer Peer-ID aus Tabelle und `dht.cache`. | 14 |
+| DH21 | Mainline-DHT: Schalter | Neuer Schlüssel `mainline` in `node.json`: `false` (**Standard**), `true` oder ein Objekt `{"bootstrap", "port"}`; geprüfte Form immer als Objekt mit `"on"` (wie DH1), Fehler wie DH1. Unabhängig von `dht` und `pkarr`; ein Knoten kann nur Mainline nutzen. Mit `metadata: 2` ein Fehler `conflict`. In `admin.config.get`, nicht in `.set`. **Warum aus**: Fremde Knoten weltweit sehen die IP von Veröffentlichendem und Suchendem und wann veröffentlicht wird; die Verfügbarkeit liegt nicht in unserer Hand; Übermittlung ins Ausland (14.5, D9). **Wozu**: Ein Netz ohne eigenen erreichbaren Knoten und ohne eigenen pkarr-Relay findet sich trotzdem, nur mit der Peer-ID. | 2, 11.4, 14.2 |
+| DH22 | Mainline-DHT: verdeckter Schlüssel | Nie unter dem echten Ed25519-Schlüssel des Peers (der wäre weltweit über Tage verknüpfbar), sondern geblindet wie DH7 mit eigenem Label: `h_m = clamp(BLAKE2s-256(key = k_net, "mainline blind" ‖ peer-id ‖ uint32be(Tag)))`, `m-key = [h_m]·A`. Eintrag nach BEP 44 (veränderlich, ohne `salt`): `k = m-key`, `seq` = Zeit in µs wie pkarr, `v` = pkarr-Paket (2) mit dem Namen `_alligator.<z32(m-key)>` und dem verschlüsselten Ticket (M7), `sig` nach BEP 44 mit dem geblindeten privaten Schlüssel; Ziel in der DHT `SHA-1(m-key)`. Mainline-Knoten prüfen die Signatur wie jede andere; ohne `appKey` und Peer-ID sehen sie täglich neue Zufallsschlüssel. Tageswechsel wie DH13 (ab 23:00 UTC auch morgen), Suche in der ersten Stunde des Tages auch gestern. Lesen nach den Regeln für pkarr (2), mit `m-key` statt des Schlüssels; das Ticket darin muss die gesuchte Peer-ID tragen. | 2 |
+| DH23 | Mainline-DHT: nur Client | Nur Client nach BEP 43 (`ro: 1`): Der Knoten fragt, speichert nichts für andere und beantwortet keine Anfragen. KRPC (bencode über UDP, BEP 5) mit `ping`, `find_node`, `get` und `put` (BEP 44, `put` mit dem `token` aus `get`) an die 8 nächsten Knoten. Die Suche nutzt die Maschine aus 4d.2 und 4d.4 (XOR, α = 3, Ende bei den 8 nächsten), aber mit 160-Bit-IDs und einer eigenen Tabelle ohne Verbindung zur eigenen DHT. `"port"`: `null` = zufällig. `"bootstrap"`: höchstens 8 Einträge `host:port`, Standard die bekannten Router (`router.bittorrent.com:6881`, `dht.transmissionbt.com:6881`, `dht.libtorrent.org:25401`); danach der Kontakt-Speicher `mainline.cache` (64 Kontakte, 7 Tage, wie DH17). Eigene Umsetzung (DQ9). | 2, A.3 |
+| DH24 | Mainline-DHT: Ablauf und Grenzen | Veröffentlichen beim Start, bei neuen Adressen und alle 60 min (Mainline-Knoten vergessen Einträge nach etwa 2 h). Suchen in Schritt 3 der Discovery (2) zugleich mit den pkarr-Relays; der erste gültige Eintrag genügt (DH15). Grenzen: höchstens 4 Suchen zugleich, Frist 15 s, höchstens 200 Anfragen pro Suche, Antworten über 1500 Byte verworfen, höchstens 20 Anfragen pro Sekunde insgesamt. `admin.status` bekommt `? "mainline": {"state", "contacts", "published"}` wie DH19. Datenschutz: 14.1 (Einträge weltweit, verschlüsselt), 14.3 (`mainline.cache` 7 Tage), 14.5 (weltweite DHT, `privacy report` nennt sie). | 2, 9.2, 11.1, 14 |
 
 ### Datenmodell (was gespeichert wird)
 
@@ -3373,7 +3384,12 @@ Kontakt neu, sobald er ihn das nächste Mal braucht.
   Servers bleibt fest (sonst müssten sich die Tabellen täglich neu ordnen).
 - **Keine internen Adressen**: Records in der DHT enthalten nur `public`-Adressen (M8), außer
   bei `"scope": "lan"` für Netze, die ganz privat sind (Kubernetes, Firmennetz).
-- **Metadaten-Stufe 2**: DHT aus (`conflict`), wie pkarr. Suchen, Veröffentlichen und die
+- **Mainline-DHT** (nur mit `mainline`): Fremde Knoten weltweit sehen die IP des Knotens,
+  wann er veröffentlicht und sucht, und täglich einen neuen Zufallsschlüssel. Ohne `appKey`
+  und Peer-ID verknüpfen sie weder Tage noch Knoten und lesen keine Adressen (DH22). Das ist
+  mehr als bei pkarr über einen eigenen Relay (dort sieht nur der eigene Relay die IPs) und
+  der Grund, warum der Schalter aus ist.
+- **Metadaten-Stufe 2**: DHT und Mainline aus (`conflict`), wie pkarr. Suchen, Veröffentlichen und die
   Rolle als Server verraten Aktivität und IP an alle Teilnehmer.
 - **Wer Server sein will**, macht seine IP allen Teilnehmern bekannt. `"mode": "client"` für
   Knoten, die das nicht wollen; sie finden und werden gefunden, solange es Server gibt.
@@ -3390,12 +3406,17 @@ Kontakt neu, sobald er ihn das nächste Mal braucht.
 | 4d.5 Schutz (Option) | `verify` mit `node.dht.join` (67) nach DH14, Widerruf entfernt die Prüfung, `paths` 1–4. | Loopback: Knoten ohne Token kommen in keine Tabelle (auch nicht über Antworten anderer); Widerruf wirkt; Suche mit `paths` 3 findet den Record, obwohl ein Pfad nur Angreifer trifft (Test-Angreifer antwortet mit falschen Kontakten). |
 | 4d.6 Docker-Netz | `interop/dht-net.ts` nach dem Vorbild von `interop/nat-net.ts` (ein Container, Network-Namespaces): drei öffentliche Netze (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) mit je 7 Servern (TS, Go, Rust gemischt), ein Relay, zwei Clients hinter NAT (`eim` und `sym`), ein Angreifer. Szenarien: (1) jeder Server findet jeden; (2) Client A findet Client B nur mit der Peer-ID über die DHT, verbindet über das Relay und bei `eim` per Hole Punching direkt, bei `sym` bleibt es beim Relay; (3) Knoten mit falschem `appKey`: keine Antworten, keine Suche; (4) Eclipse-Versuch: Angreifer mit `appKey` und 30 Knoten aus einer /24 mit Knoten-IDs nahe am Ziel von heute: mit Grundschutz bleibt der Record auffindbar (Vielfalt, LRU), mit `verify` kommt er in keine Tabelle; (5) Neustart nur mit `dht.cache`. | Tabelle der Szenarien wie in 4b.6, alle grün; Bytes pro Suche und Grundverkehr pro Knoten je Rolle gemessen. |
 | 4d.7 Kubernetes und Abnahme | Mindestens 20 Pods (alle drei Sprachen) mit `"scope": "lan"`, Bootstrap über einen Headless-Service (`/dns/<service>/udp/<port>`, DH17), ohne Multicast. Abnahme aus Abschnitt 10: jeder findet jeden nur mit der Peer-ID; ohne `appKey` keine Suche; Bytes pro Suche und Grundverkehr pro Knoten über eine Stunde. | Ergebnisse in SPEC A.5; Vergleich mit der Schätzung oben. |
+| 4d.8 Mainline-DHT (optional) | Schlüssel `mainline` (DH21), verdeckter Schlüssel und BEP-44-Eintrag (DH22), KRPC-Client nur lesend und schreibend ohne Server (DH23), Ablauf und Grenzen (DH24); nach 4d.4, weil es Blinding (4d.0) und die Suche (4d.2, 4d.4) wiederverwendet. | `vectors/mainline.json` (`m-key`, BEP-44-Signatur, bencode der vier Anfragen und Antworten, gültige und ungültige Einträge), alle drei Sprachen byte-gleich. Tests nie gegen die echte Mainline-DHT (wie P8): ein **lokales Mainline-Testnetz** im Docker-Netz aus 4d.6 (etwa 10 Knoten, z. B. die Rust-Bibliothek `mainline` im Testnetz-Modus nur als Gegenstelle im Test, zu prüfen); Go veröffentlicht, TS und Rust finden, alle Kombinationen; Mainline aus: kein UDP-Paket nach außen (gemessen). Ein Versuch gegen die echte Mainline-DHT nur von Hand, auf ausdrücklichen Wunsch, mit Wegwerf-`appKey` und Wegwerf-Seed. |
 
 Jeder Schritt endet wie bisher mit Befunden, die in SPEC übernommen werden. Änderungen in
 SPEC, die 4d bringt (für die Übernahme, jetzt nicht geändert): 2 (DHT als Discovery-Schritt,
 Formate DH4–DH13, Multiaddr DH18), 7.1 (`node.dht.*`), 9.1 (Bedrohungen), 9.2 (DH16), 11.1
 (`admin.dht.lookup`, `admin.status`), 11.4 (`dht`, Grenzen, `dht.cache`), 13.1 (DH15), 14
 (DH20), A.2, A.3 (eigene Umsetzung, keine Bibliothek), Anhang B (Vektoren), Anhang C (CDDL).
+Für die Mainline-DHT (DH21–DH24) außerdem: 2 (Absatz „Relays nur selbst betrieben“: pkarr-Relays
+weiter nur eigene, Mainline als eigener Schalter, standardmäßig aus), 11.4 (`mainline`), 14.2
+(Mainline aus), 14.5 (weltweite DHT); in PLANUNG die Stellen, die „Mainline-DHT wird nicht
+genutzt“ sagen (20.1, 20.2, 54, 55 U6), mit Verweis auf diesen Abschnitt.
 
 ### Offene Fragen
 
@@ -3409,3 +3430,6 @@ Formate DH4–DH13, Multiaddr DH18), 7.1 (`node.dht.*`), 9.1 (Bedrohungen), 9.2 
 | DQ6 | Anbieter-Einträge („wer bietet Methode X an“) für die Lastverteilung (13.5)? | Nicht in 4d. Später möglich mit demselben Format (Ziel aus `k_net` und Methodenname), aber das verrät allen Teilnehmern, welche Methoden es gibt. Erst bei Bedarf. |
 | DQ7 | QUIC (Phase 7) braucht ohnehin UDP. Soll die DHT später denselben Port teilen? | Ja, dann über ein Unterscheidungsbyte vor dem Paket (QUIC setzt das oberste Bit des ersten Bytes, die DHT nicht). Jetzt nur den Port nicht anders belegen als nötig (`"port": null`). |
 | DQ8 | Soll ein Knoten im Profil `pq` die DHT-Signaturen hybrid machen (ML-DSA)? | Nein: Die Peer-ID enthält keinen ML-DSA-Schlüssel, und Fälschen führt nur zu einem gescheiterten Handshake (Noise `pq` prüft). Wie beim Adress-Record (2). |
+| DQ9 | Mainline-DHT selbst umsetzen oder Bibliotheken (Rust `mainline`, Go `github.com/anacrolix/dht/v2` mit BEP 44, JS `bittorrent-dht`)? | Selbst, nur als Client: Die Suche aus 4d ist schon da, KRPC ist klein (bencode, vier Anfragen). Die Bibliotheken bringen einen Server-Modus und große Abhängigkeiten (9.3) und verhalten sich je Sprache anders; gleiche Vektoren wären schwer (wie P2 bei pkarr). Eine Bibliothek höchstens als Gegenstelle im Test. |
+| DQ10 | Soll `mainline` auch ohne geblindeten Schlüssel gehen, damit öffentliche pkarr-Werkzeuge den Eintrag unter der normalen pkarr-Adresse des Peers finden? | Nein: Das machte den Peer weltweit über Tage verknüpfbar. Wer das will, kann später einen eigenen Wert `"plainKey": true` bekommen; jetzt nicht. |
+| DQ11 | Darf ein Knoten die Mainline-DHT nutzen, wenn `appKey` schwach oder öffentlich ist? | Erlauben, aber beim Einschalten warnen (`alligator node status`, App): Dann schützt der verdeckte Schlüssel nur noch die Peer-ID, nicht mehr die Adressen. |
