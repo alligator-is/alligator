@@ -44,7 +44,7 @@ type relayWish struct {
 
 // relayHandover: the accepting side hands its input and output over and waits for the end.
 type relayHandover struct {
-	next func() (any, error, bool)
+	in   iter.Seq2[any, error]
 	out  func(any) error
 	done chan error
 }
@@ -118,14 +118,13 @@ func (st *relayState) reserve(ctx context.Context, r Request, out func(any) erro
 }
 
 // relayPump passes the items of one direction on, at most RelayRate bytes per second (R6).
-func relayPump(next func() (any, error, bool), out func(any) error) error {
+// It ranges over the input itself (no iter.Pull2): a stop() from the handler would wait for
+// a pump still blocked in reading, so the relayed connection would end only at the
+// peer's hard close; this way the handler returns, its context ends and the pump with it.
+func relayPump(in iter.Seq2[any, error], out func(any) error) error {
 	start := time.Now()
 	bytes := 0
-	for {
-		v, err, ok := next()
-		if !ok {
-			return nil
-		}
+	for v, err := range in {
 		if err != nil {
 			return relayErr(CodeUnreachable, "relayed connection")
 		}
@@ -142,6 +141,7 @@ func relayPump(next func() (any, error, bool), out func(any) error) error {
 			return relayErr(CodeUnreachable, "relayed connection")
 		}
 	}
+	return nil
 }
 
 func (st *relayState) connect(ctx context.Context, r Request, in iter.Seq2[any, error], out func(any) error) (any, error) {
@@ -195,12 +195,10 @@ func (st *relayState) connect(ctx context.Context, r Request, in iter.Seq2[any, 
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	next, stop := iter.Pull2(in)
-	defer stop()
 	// the end of one side ends both (R6)
 	first := make(chan error, 2)
-	go func() { first <- relayPump(next, h.out) }()
-	go func() { first <- relayPump(h.next, out) }()
+	go func() { first <- relayPump(in, h.out) }()
+	go func() { first <- relayPump(h.in, out) }()
 	var res2 error
 	select {
 	case res2 = <-first:
@@ -230,10 +228,8 @@ func (st *relayState) accept(ctx context.Context, r Request, in iter.Seq2[any, e
 	if !found { // R5: not the own reservation, already taken or unknown
 		return nil, relayErr(CodeNotFound, "conn-id")
 	}
-	next, stop := iter.Pull2(in)
-	defer stop()
 	done := make(chan error, 1)
-	p.ch <- relayHandover{next, out, done}
+	p.ch <- relayHandover{in, out, done}
 	select {
 	case err := <-done:
 		return nil, err
