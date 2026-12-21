@@ -3184,3 +3184,150 @@ Erledigt in der App, Sicherung (2026-12-21, Wunsch des Nutzers): Assistent „Er
 Idee für später (2026-12-21, ohne Zeitplan, erst ansehen, wenn gewünscht): `alligator update [--check]` aktualisiert den Befehl selbst über dieselben signierten Updates wie die App (11.5, `release sign` mit einem Ziel für die CLI, Vertrauensanker eingebettet); unter Windows die laufende Datei erst umbenennen; nie ungefragt im Hintergrund; bei Installation über `cargo install` nur Hinweis. Dazu passend `alligator install <teil>@<version>` (sich selbst, App, Go-Knoten-Datei für `--engine go`, jede Datei gegen den Release-Root geprüft); für `--engine node` die Node.js-Version prüfen (ab 24) und auf fnm/nvm/Volta verweisen oder Node.js von nodejs.org laden, geprüft mit den signierten Prüfsummen des Node-Teams. Go- und Rust-Knoten werden als fertige, signierte Programmdateien je Plattform ausgeliefert, ohne Toolchain beim Nutzer; der Rust-Knoten steckt in `alligator` selbst, separat kommt nur die Go-Datei `alligator-node`; `alligator run` prüft die Node.js-Version und nennt bei einer zu alten den Befehl zum Aktualisieren. Ebenso liest `alligator run --engine go` die Version von `alligator-node` und meldet, wenn sie zu alt ist oder nicht zum Befehl passt; `alligator install go@<version>` lädt dann die passende signierte Datei.
 
 Entschieden für die Veröffentlichung (2026-12-21, ohne Zeitplan): **eine Rust-CLI, viele Installationswege**: `cargo install`, npm-Paket mit fertigen Programmdateien je Plattform (`npx`/`npm i -g`), winget, Homebrew, GitHub-Releases mit signierten Dateien. Keine CLI je Sprache; die Sprachen bleiben über `alligator run --engine rust|node|go` erreichbar.
+
+
+## Schritt 4e.6: Gruppen und Zonen
+
+Wünsche (Zeile 4e.6 in Abschnitt 65): „aus DSGVO-Gründen mehrere Zonen unterstützen“, „Zonen
+könnten vielleicht auch Gruppen sein“, „so, dass man mit `must` Gruppen angeben kann“, „auch
+später in anderen Versionen einbauen“. Entschieden: Zonen sind einfach Gruppen, der Name ist
+egal; Root und Methoden verwenden im ganzen Netz dieselben Namen.
+
+**Ziele**
+
+- Ein verteilter Aufruf geht nur an Anbieter, die eine verlangte Gruppe nachweisen, z. B. nur
+  an Knoten in `zone:ch` oder `zone:eu`, damit Personendaten nur dort verarbeitet werden.
+- Den Nachweis kann kein Anbieter fälschen: Er steht in einem Token, das ein Root des
+  **Aufrufers** signiert hat und das an die Peer-ID des Anbieters gebunden ist.
+- Eine Anwendung kann die Regel einmal für alle ihre verteilten Aufrufe festlegen; ein
+  Anbieter kann sie über `$describe` nicht aufweichen.
+- Bevorzugen geht auch (`should`), z. B. erst `zone:ch`, sonst `zone:eu`.
+- Keine neue Protokollversion, keine neue Methode, kein neues Feld im HELLO: Tokens mit
+  `group(…)` gibt es seit Phase 3, beide Seiten holen die Tokens der Gegenseite schon heute
+  (8.10, HELLO_R). Ältere Aufrufer wählen bei `groups` unter `must` keinen Anbieter (L8).
+- Direkt aufrufen bleibt der Normalfall (13.5); Gruppen wirken nur beim verteilten Aufruf.
+
+**Befund aus dem Code** (Stand 4e.5): Ein Knoten gibt mit `rpc.tokens = held` die Referenzen
+seiner eigenen Tokens in jedes HELLO, auch als Responder; `loadTokens` holt die Tokens der
+Gegenseite in beiden Richtungen mit `$token` und prüft sie mit `addToken` (Root, Widerruf,
+Siegel, Holder) in den Authorizer des eigenen Knotens. Der Verteiler (`distribute.ts`,
+`distribute.go`, `distribute.rs`) liest diese Tokens bisher nicht. Der Befehl (`cli/src/node.rs`)
+und die App (`ui/src-tauri/src/admin.rs`) bauen ihre Verbindungen ohne `access`, prüfen also
+keine Tokens der Anbieter. `alligator token issue … --group g` gibt es schon.
+
+### Festlegungen
+
+| Nr. | Thema | Festlegung |
+|---|---|---|
+| GZ1 | Zone = Gruppe | Eine Zone ist eine gewöhnliche Gruppe. `zone:` vor dem Namen ist nur eine Empfehlung, damit Menschen und die App Zonen erkennen (die App zeigt sie getrennt als „Zonen“); geprüft wird überall nur der ganze Name, Byte für Byte, ohne Groß/klein-Ausgleich und ohne Rangordnung (`zone:eu` umfasst nicht `zone:ch`; ein Knoten in der Schweiz, der auch für die EU zählen soll, bekommt beide Gruppen). Namen wie in 8.3: nur ASCII-Buchstaben, Ziffern und `_ . : / -`, 1–128 Byte. |
+| GZ2 | Ein Name, eine Bedeutung im Netz | Ein Gruppenname bedeutet im ganzen Netz dasselbe: im Token die Mitgliedschaft (8.3), in `access.datalog` die Rechte der Gruppe (8.4), im Bedarf die Auswahl (13.5). Roots und Anwendungen sprechen die Namen ab (z. B. `zone:ch`, `zone:eu`, `rechenfarm`). Folge: Hat ein Knoten `group_right("zone:ch", …)`, bekommt jedes Token mit `group("zone:ch")` dort diese Rechte. Empfehlung: Zonen in `access.datalog` keine Rechte geben und die Mitgliedschaft in einem eigenen, schmalen Token ausstellen (nur `holder`, `group`, Ablauf), getrennt von den Tokens mit Rechten. |
+| GZ3 | Woher die Gruppen eines Anbieters kommen | **Nur aus Tokens**, die der Anbieter als Holder vorlegt (HELLO_R bzw. HELLO und `$present`, geholt mit `$token`) und die beim Aufrufer alle Prüfungen beim Vorlegen bestehen (8.7: Vorprüfung, Signatur eines Roots, dem der **Aufrufer** vertraut, Widerruf, im Profil `pq` das Siegel, `holder` = per Noise authentifizierte Peer-ID des Anbieters). Es zählen nur `group`-Facts im **Authority-Block** (Facts aus Attenuation-Blöcken gewähren nichts, 8.3). **Nicht** zählen: Angaben des Anbieters in `$describe`, `hw`, `load`, `node.json` oder im Record; lokale Gruppenrechte aus `access.datalog` (sie sagen, was eine Gruppe darf, nicht wer dazugehört); Tokens, die der Aufrufer selbst hält. |
+| GZ4 | Gültig zum Zeitpunkt der Wahl | Ein Token belegt seine Gruppen nur, wenn seine Checks jetzt erfüllt sind. Der Aufrufer wertet es mit dem Authorizer aus: Facts `peer(Anbieter)`, `node(eigene ID)`, `time(jetzt)`, **ohne** `method`, `kind` und `arg`, ohne `access.datalog`, Policy `allow if peer($p), holder($p);`, Grenzen aus 9.2. Ergibt das `allow`, gelten die `group`-Namen des Authority-Blocks, gelesen ohne Auswertung aus dem Protobuf wie `holder` (Facts `group` mit genau einem `string`-Term; ein Name gegen GZ1 zählt nicht). Folge: Ein abgelaufenes Token belegt nichts; ein Token, das sein Holder auf Methoden eingeschränkt hat (`check if method($m), …`), belegt ebenfalls nichts, weil `method` fehlt. Ein Anbieter, der Gruppen nachweisen will, legt ein uneingeschränktes Token vor. Das Ergebnis je Anbieter ist die Vereinigung über alle seine Tokens, sortiert. |
+| GZ5 | Zwischenspeicher | Die Gruppen je Peer KANN der Aufrufer bis zu 60 s halten, wie Entscheidungen in 8.5 (ein gerade abgelaufenes Token wirkt so bis zu 60 s länger, bewusst in Kauf genommen). Ein neues Token des Peers leert seinen Eintrag, ein neuer Widerruf alle (sofort wirksam), mit der letzten Verbindung des Peers fällt er weg. Eine Auswertung, die eine Laufgrenze erreicht, belegt keine Gruppe und wird nicht gespeichert. |
+| GZ6 | Welche Roots zählen | Standard: jeder Root, dem der Authorizer des Aufrufers vertraut (`roots` aus `node.json`, der eigene Schlüssel, 8.1). Weil bei mehreren Roots auch ein Partner-Root Zonen-Namen vergeben könnte, kann der Verteiler die Roots für Gruppen einschränken: Option `groupRoots` (Liste von Root-IDs, Go `GroupRoots`, Rust `group_roots`); dann zählen nur Tokens dieser Roots. Eine leere Liste ist ein Fehler (`invalid`), weggelassen heißt alle. |
+| GZ7 | Form im Bedarf | `requirement` bekommt `? "groups": [+ tstr]`, unter `must` und unter `should`: Der Anbieter erfüllt es, wenn er **mindestens eine** der Gruppen nachweist (GZ3–GZ6). 1–16 Namen nach GZ1; doppelte werden übergangen. Leere Liste, mehr als 16, kein Text oder ein Name gegen GZ1: Fehler `format` an `needs.must.groups` bzw. `needs.should.groups` (falscher Typ bei einem bekannten Schlüssel, L8). Ohne Nachweis (kein Token, Verbindung ohne `access`, nicht gültig) gilt `groups` als nicht erfüllt, unter `must` wie unter `should`; anders als bei freien Werten gibt es hier kein „unbekannt = erfüllt“. |
+| GZ8 | Auswahl | `must.groups` filtert wie jedes `must` (Stufe 1 in 13.5): Wer es nicht erfüllt, wird nie gewählt. `should.groups` wirkt wie jedes `should`: wer es verfehlt, kommt in Stufe 1, also nur, wenn kein Anbieter der Stufe 0 da ist. Damit geht „bevorzugt `zone:ch`, sonst `zone:eu`, nie anderswo“ als `{"must": {"groups": ["zone:ch", "zone:eu"]}, "should": {"groups": ["zone:ch"]}}`. Kosten, Ziehen, `roundRobin` und `key` bleiben, wie sie sind, nur über die übrigen Anbieter. |
+| GZ9 | Kein Rückfall bei `must` | Erfüllt kein Anbieter `must.groups`, endet der Aufruf lokal mit `503` (wie heute bei `must`); es gibt bewusst keinen Rückfall auf Anbieter außerhalb, auch nicht nach Pausen, `429` oder Wiederholungen (eine Wiederholung wählt nur unter denen, die `must` erfüllen). Wer einen Rückfall will, schreibt die Zone unter `should`. In `balancerCandidates` und `--candidates` bekommen solche Anbieter den neuen Grund `groups` (vor `must` geprüft; `must` bleibt für die übrigen Anforderungen); die Meldung bei `503` nennt die verlangten Gruppen. |
+| GZ10 | Vorgabe der Anwendung | Neue Option des Verteilers `must` (Requirement, Go `Must`, Rust `must`): gilt für **jeden** verteilten Aufruf dieses Verteilers zusätzlich zum Bedarf des Aufrufs (beide müssen erfüllt sein; bei `groups` also je eine Gruppe aus beiden Listen). Weder `needs` je Aufruf noch `$describe` können sie ersetzen. Beispiel: `createBalancer({ conns, must: { groups: ["zone:ch", "zone:eu"] } })`. |
+| GZ11 | `$describe` ist nur ein Hinweis | `needs` kommt aus `$describe` des ersten Anbieters in Peer-ID-Reihenfolge (L18), also vom Anbieter selbst; ein Knoten mit kleiner Peer-ID könnte `groups` weglassen, und ein falsches `needs` ergibt heute ganz `{}`. `groups` aus `$describe` gelten weiter (für bequeme Methoden ohne eigene Regel), aber **eine Datenschutz-Regel MUSS der Aufrufer setzen**: als Vorgabe GZ10 oder in `needs` des Aufrufs. So steht es in 13.5 und in der Hilfe der Bibliotheken. |
+| GZ12 | Verbindungen brauchen `access` | Nachweisen kann nur eine Verbindung mit `access` (Authorizer mit Roots), denn nur dort werden die Tokens der Gegenseite geholt und geprüft. Verbindungen eines Knotens haben das. Für einen Client ohne Knoten: ein `access` mit einem Authorizer, der die gewünschten Roots kennt (`createAuthorizer`, `addRoot`, `createAccess`), an `connect`/`dial` geben (Go, Rust entsprechend); der Verteiler nimmt den Authorizer aus der Verbindung (`conn.access`), keine eigene Option. Ohne `access` hat ein Kandidat `groups` nicht (unbekannt) und erfüllt `groups` nie (GZ7). Gilt auch für Verbindungen, die der Verteiler mit `dial` selbst aufbaut. |
+| GZ13 | Anzeige und Werkzeuge | `Candidate` bekommt `groups` (nachgewiesene Gruppen, sortiert; fehlt = nicht prüfbar). Der Befehl zeigt sie in `--candidates` (Spalte „Gruppen“), die App bei jedem Kandidaten (Zonen getrennt) und den Grund „Gruppe fehlt“ bzw. „nicht prüfbar (kein Root)“. Die Gruppen sind Metadaten wie `hw`: nur live, kein Log, keine Platte (14.2). |
+| GZ14 | Datenschutz | Gruppennamen beschreiben Rollen und Orte, nicht Personen (8.3); `zone:ch` an einer Peer-ID ist trotzdem ein Metadatum. **Befund**: `$token` beantwortet ein Knoten vor der Zulassung (7.1), wer den `appKey` kennt, kann also nach dem Handshake die Tokens des Knotens lesen (heute schon, mit allen Rechten darin); mit Zonen-Tokens kommt die Zone dazu. Vorerst so lassen (eigene Zonen-Tokens nach GZ2 verraten nur die Zone), siehe offene Frage 4. Ein Relay sieht keine Inhalte (R9) und ändert an einer Zonen-Regel nichts; ein Gateway, das weiterreicht (L16), muss die Zone selbst einhalten: Ein Root gibt ihm das Zonen-Token nur dann. |
+| GZ15 | Ältere Versionen | Aufrufer vor 4e.6 lesen `groups` unter `must` als unbekannten Schlüssel und wählen den Anbieter nie (L8, sicher), unter `should` übergehen sie es. Anbieter brauchen nichts Neues außer einem Token in `held/`, das sie seit 3.4 ohnehin im HELLO anbieten; ein Knoten mit mehr als 8 eigenen Tokens bietet nur 8 an (9.2), das Zonen-Token gehört dann unter die ersten. |
+
+### Wie ein Knoten seine Gruppen belegt
+
+1. Der Root stellt für die Peer-ID des Anbieters ein Token aus:
+   `alligator token issue <peer-id> --group zone:ch [--group zone:eu] --expires 90d --out zone.tok`
+   (gibt es schon; im Profil `pq` mit Siegel).
+2. Der Betreiber legt es in `held/` des Anbieters: `alligator node tokens put zone.tok`
+   (`admin.tokens.put`, gibt es schon). Ab der nächsten Verbindung steht seine Referenz im
+   HELLO bzw. HELLO_R; auf laufenden Verbindungen KANN der Knoten es mit `$present`
+   nachreichen (Schritt c).
+3. Der Aufrufer holt es mit `$token`, prüft es gegen **seine** Roots und wertet es nach GZ4
+   aus. Erneuern vor Ablauf wie bei jedem Token (8.8: höchstens 90 Tage); ein Widerruf wirkt
+   sofort (GZ5).
+
+**Selbst behauptet vs. bestätigt**: Selbst behauptet wäre alles, was der Anbieter frei
+schreiben kann (`$describe`, `hw`, `node.json`, Record) – das zählt nie (GZ3). Bestätigt ist
+nur die Signatur eines Roots, dem der Aufrufer vertraut, über ein Token, dessen `holder` die
+Peer-ID ist, mit der die Verbindung per Noise authentifiziert ist. Damit:
+
+- kann ein Anbieter keine Gruppe erfinden (keine Signatur eines Roots des Aufrufers),
+- kann er kein fremdes Token benutzen (`holder` passt nicht, 8.7: das Token zählt nicht),
+- kann er per Attenuation keine Gruppe ergänzen (nur der Authority-Block zählt),
+- hilft ihm ein eigener Schlüssel als Root nicht (das ist sein Root, nicht der des Aufrufers;
+  der eigene Schlüssel ist nur beim Aufrufer selbst ein Root, das ist dessen Entscheidung),
+- endet die Mitgliedschaft mit Ablauf oder Widerruf,
+- bleibt nur ein Partner-Root mit eigener Namenswahl: dagegen `groupRoots` (GZ6).
+
+### Änderungen an Konfiguration und API
+
+- **`needs`** (13.5, 7.2, Anhang C): `requirement = {…, ? "groups": [+ name]}` nach GZ7.
+- **Bibliotheken, Auswahl** (`balance.ts`, `balance.go`, `balance.rs`): `Requirement.groups`,
+  `Candidate.groups` (Go `Groups []string` mit `nil` = unbekannt, Rust `Option<Vec<String>>`),
+  `meets` prüft Gruppen nach GZ7, `rank` gibt den Grund `groups` (GZ9) und bekommt die
+  Vorgabe GZ10 als zusätzliches Requirement (`rank(candidates, needs, baseline?)`, Go und Rust
+  entsprechend): ein Anbieter muss `needs.must` und `baseline` erfüllen. Die Form von `needs`
+  bleibt gleich.
+- **Bibliotheken, Authorizer** (`authorizer.ts`, `authorizer.go`, `authorizer.rs`, `biscuit.*`):
+  `tokenGroups(token)` liest die `group`-Namen des Authority-Blocks aus dem Protobuf (wie
+  `tokenHolders`, Symbole aus der Tabelle des Blocks und den Standardsymbolen);
+  `peerGroups(az, peer, now, roots?)` (Go `PeerGroups`, Rust `peer_groups`) nach GZ4–GZ6,
+  mit dem Zwischenspeicher aus GZ5. Dafür merkt sich der Authorizer je Token den Root, der es
+  signiert hat.
+- **Verteiler** (`distribute.*`): Optionen `must` (GZ10) und `groupRoots` (GZ6); `candidateOf`
+  setzt `groups` aus `conn.access` (GZ12); die Meldung bei `503` nennt die Gruppen.
+- **Knoten**: keine neuen Schlüssel in `node.json`. Neu `$present` aus dem Knoten heraus: Nach
+  `admin.tokens.put` legt ein laufender Knoten das neue Token auf allen offenen Verbindungen
+  mit `$present` vor (bisher erst bei der nächsten Verbindung). `admin.status` bekommt
+  `? "groups": [* tstr]`: die Gruppen der eigenen Tokens in `held/`, gültig nach GZ4 gegen die
+  **eigenen** Roots (nur ein Hinweis für den Betreiber: ob ein Aufrufer sie anerkennt, hängt
+  an dessen Roots).
+- **Befehl**: `node call … --balance` bekommt `--group g` (mehrfach; ergänzt
+  `must.groups`, Kurzform für `--needs`) und `--root <root-id|datei.id>` (mehrfach). Die
+  Verbindungen bekommen `access` mit diesen Roots und den `roots` aus jeder `--node`-Datei;
+  ohne Root und mit `groups` im Bedarf ein Hinweis „Gruppen nicht prüfbar: kein Root
+  (--root)“. `--candidates` zeigt die Spalte „Gruppen“. `node status` zeigt `groups`.
+- **App**: Die Verbindungen des Verteilers bekommen `access` mit den Roots der Netze im
+  Arbeitsbereich (Root-IDs aus den `.id`-Dateien bzw. den `roots` der verwalteten Knoten).
+  Kandidaten-Ansicht: Zonen und Gruppen je Kandidat, Grund „Gruppe fehlt“ bzw. „nicht
+  prüfbar“; im Bedarf ein Feld „Gruppen (muss)“ und „Gruppen (bevorzugt)“. Beim Signieren
+  eines Tokens ein Feld „Zonen“ (setzt `group("zone:…")`), Hinweis aus GZ2. Übersicht: Zonen
+  eines Knotens aus `admin.status.groups`.
+
+### Schritte mit Prüfkriterien
+
+| Schritt | Inhalt | Geprüft, wenn |
+|---|---|---|
+| 4e.6a Auswahl | `groups` lesen und prüfen (GZ1, GZ7), `meets` und `rank` mit Grund `groups` (GZ8, GZ9), Vorgabe verbinden (GZ10) in TS, Go und Rust. Vektoren in `vectors/balance.json` aus `js/examples/balance-vectors.ts`. | Neue Lese-Fälle (gültig, doppelt, leer, 17 Namen, kein Text, Name mit Leerzeichen, 129 Byte, unter `should`) und Auswahl-Fälle (erfüllt, nicht erfüllt, `groups` unbekannt, zwei Gruppen „mindestens eine“, `should` in Stufe 1, `must` + `should` „ch vor eu“, Vorgabe und Bedarf zusammen, kein Anbieter → leere Rangfolge mit Grund `groups`, unbekannter Schlüssel daneben weiter nach L8) in allen drei Sprachen gleich; bestehende Fälle unverändert. |
+| 4e.6b Nachweis | `tokenGroups` und `peerGroups` mit Zwischenspeicher (GZ3–GZ6) in allen drei Sprachen; Root je Token merken. Vektoren in `vectors/authorizer.json` (bzw. eigener Teil `groups`). | Fälle: Token mit zwei Gruppen → beide; abgelaufen → keine; Attenuation mit `check if method(…)` → keine; `group` nur im Attenuation-Block → keine; fremder Holder, unbekannter Root, widerrufen, falsches Siegel → nicht geladen, keine; zwei Tokens → Vereinigung; `groupRoots` filtert; Name gegen GZ1 im Token → übergangen; Laufgrenze → keine und nicht gespeichert; Widerruf leert den Zwischenspeicher sofort. Gleiche Ergebnisse in TS, Go und Rust. |
+| 4e.6c Verteiler und Knoten | `must` und `groupRoots` im Verteiler, `groups` aus `conn.access` (GZ12), Meldung bei `503`; `$present` nach `admin.tokens.put`; `admin.status.groups`. | Tests gegen echte Knoten in `distribute.test.ts`, `distribute_test.go`, `rust/tests/distribute.rs`: drei Anbieter (zwei mit `zone:ch`, einer mit `zone:us`), `must` `zone:ch` wählt nie den dritten, auch nicht nach `429` oder Pause der anderen (dann `503`); `should` bevorzugt und fällt zurück; Vorgabe lässt sich mit `needs` je Aufruf nicht umgehen; Anbieter mit `groups` in `$describe`, aber ohne Token → nicht gewählt; Token eines Roots, dem der Aufrufer nicht vertraut → nicht gewählt; selbst signiertes Token des Anbieters → nicht gewählt; Verbindung ohne `access` → Grund `groups`; Token nach `admin.tokens.put` ohne neue Verbindung wirksam; Widerruf → sofort nicht mehr gewählt. |
+| 4e.6d Befehl und Interop | `--group`, `--root`, Spalte „Gruppen“, `node status` mit `groups`; Interop in `interop/balance.ts`. | `cli/tests/cli.rs`: zwei Knoten mit verschiedenen Zonen, `--group zone:ch` ruft nur den einen, `--candidates` zeigt Gruppen und Grund; ohne `--root` der Hinweis. Interop: Aufrufer in TS, Go und Rust verteilen mit `must` `zone:ch` über Anbieter in allen drei Sprachen (Zonen-Tokens vom gemeinsamen Test-Root, einer mit `zone:us`, einer mit Token eines fremden Roots); dieselbe Zeile in allen drei Sprachen. |
+| 4e.6e App | Roots für die Verbindungen, Kandidaten mit Zonen und Gründen, Felder im Bedarf, Feld „Zonen“ beim Signieren, Zonen in der Übersicht. | UI-Tests für Anzeige und Felder; in der echten App zwei Knoten mit verschiedenen Zonen: Kandidaten zeigen Zonen, „verteilt aufrufen“ mit Gruppe trifft nur den passenden. |
+| Übernahme | SPEC: 13.5 (Form, Nachweis, Auswahl, Vorgabe, Hinweis zu `$describe`), 8.3/8.4 (Gruppe auch als Nachweis gegenüber dem Aufrufer, GZ2), 7.1 (Verweis aus „Ein Name ist kein Herkunftsnachweis“), 11.1 (`admin.status.groups`), 11 Befehl, 14.2 (GZ13, GZ14), Anhang C (`requirement`), A.5, Anhang D. | Abschnitt hier mit „übernommen in SPEC …“ markiert. |
+
+Reihenfolge: a und b unabhängig voneinander (zwei Sitzungen möglich), c braucht beide, d und e
+brauchen c.
+
+### Offene Fragen
+
+1. **Welche Roots zählen standardmäßig?** Vorschlag GZ6: alle Roots des Aufrufers, mit
+   `groupRoots` einschränkbar. Strenger wäre: Gruppen zählen nur mit ausdrücklichem
+   `groupRoots`. Für ein Netz mit einem Root egal; bei Partner-Roots sicherer.
+2. **Rangordnung von Zonen** (`zone:eu` umfasst `zone:ch`)? Vorschlag: nein, der Root gibt
+   beide Gruppen (GZ1); eine Präfix-Regel (`zone:eu/` …) wäre später als eigener Schlüssel
+   (`groupPrefix`) möglich, ohne neue Protokollversion (L8).
+3. **Mehr als zwei Stufen der Bevorzugung** (erst `ch`, dann `eu`, dann Rest)? Mit `must` und
+   `should` gehen zwei; eine geordnete Liste `prefer` wäre eine Erweiterung nach L8.
+4. **`$token` vor der Zulassung**: Soll ein Knoten seine eigenen Tokens erst nach der
+   Zulassung der Gegenseite ausliefern (GZ14)? Das schützt Gruppen und Rechte vor jedem, der
+   nur den `appKey` kennt, verzögert aber die gegenseitige Zulassung (beide warten
+   aufeinander) und gehört eher zu 8.7/8.10 als zu 4e.6.
+5. **Gruppen auch beim direkten Aufruf prüfen?** Etwa eine Option `must` an `call`, die vor
+   dem Senden prüft, ob die Gegenseite eine Gruppe nachweist. Nützlich für Datenschutz auch
+   ohne Lastverteilung; Vorschlag: später, eigener Schritt.
+6. **App: Woher die Roots?** Vorschlag: Root-IDs der Netze im Arbeitsbereich; alternativ die
+   `roots` des Knotens, über den die App verbunden ist (`admin.roots.ls`).
+7. **`$describe`**: `groups` von dort weiter gelten lassen (GZ11, bequem) oder ganz übergehen
+   (strenger, eine Regel kommt dann nur vom Aufrufer)?
