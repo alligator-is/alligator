@@ -54,6 +54,7 @@ type RunningNode struct {
 	nc        NodeConfig
 	listeners []net.Listener
 	mdns      *MDNSResponder
+	punch     *punchCtx
 	serving   sync.WaitGroup
 	mu        sync.Mutex
 	closed    bool
@@ -100,6 +101,11 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	if c.Nat { // reachability help for other nodes (13.2)
 		methods = append(methods, NatMethods(setup.Handshake)...)
 	}
+	var punch *punchCtx
+	if c.Nat && len(setup.Listen) > 0 { // hole punching over a relay (13.4, P1)
+		punch = &punchCtx{calls: map[PeerID][]time.Time{}, pending: map[PeerID]punchPending{}}
+		methods = append(methods, punchMethods(punch)...)
+	}
 	svc, err := NewService(methods)
 	if err != nil {
 		return nil, err
@@ -115,6 +121,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		Admin:     admin,
 		cancel:    cancel,
 		conns:     map[*RPCConn]struct{}{},
+		punch:     punch,
 	}
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
@@ -131,6 +138,9 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		OnConn:  func(conn *RPCConn) { trackRunConn(n, conn) },
 	}
 	n.svc, n.nc = svc, nc
+	if punch != nil {
+		punch.n, punch.server = n, newTCPServer(svc, nc)
+	}
 	serve := func(ln net.Listener, f serveFunc) {
 		n.listeners = append(n.listeners, ln)
 		n.serving.Add(1)
@@ -166,12 +176,22 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 	}
 	var first *net.TCPAddr
 	for _, addr := range setup.Listen {
-		ln, err := net.Listen("tcp", addr)
+		var ln net.Listener
+		if n.punch != nil { // so that the hole punching can dial from this port (P5)
+			ln, err = listenShared(ctx, addr)
+		} else {
+			ln, err = net.Listen("tcp", addr)
+		}
 		if err != nil {
 			return fmt.Errorf("listen %s: %w", addr, err)
 		}
 		serve(ln, ServeListener)
 		bound := ln.Addr().(*net.TCPAddr)
+		if n.punch != nil {
+			n.punch.mu.Lock()
+			n.punch.listen = append(n.punch.listen, unmapped(bound.AddrPort()))
+			n.punch.mu.Unlock()
+		}
 		if first == nil {
 			first = bound
 		}

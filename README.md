@@ -357,3 +357,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Reservierung, veröffentlicht die Relay-Adresse und ist darüber erreichbar; wer wählt,
   probiert Relay-Adressen nach den direkten (auch `alligator call`). Anzeige in der App.
   SPEC 0.74.
+- Hole Punching: Zwei Knoten hinter NAT, die sich über ein Relay erreichen, versuchen eine
+  direkte Verbindung (TCP Simultaneous Open); gelingt sie, endet die über das Relay. In Go
+  und Rust; TS bleibt beim Relay. SPEC 0.75.

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.74)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.75)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2462,19 +2462,44 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
 Sind beide Peers hinter NAT, verbinden sie sich zuerst über ein Relay. Über die innere
 Verbindung versuchen sie dann eine direkte:
 
-1. A ruft bei B `node.nat.punch` auf (kind 0, `[[* multiaddr]]` → `[[* multiaddr]]`): A
-   sendet seine beobachteten Adressen (13.2), B antwortet mit seinen. A misst dabei die
-   Laufzeit `RTT`.
-2. A sendet `node.nat.sync` als `NOTIFY` (kind 4, `[]`). B wählt sofort, A wartet `RTT/2` und
-   wählt dann.
+1. A ruft bei B `node.nat.punch` auf (ID 61, kind 0, `[[* multiaddr]]` → `[* multiaddr]`):
+   A sendet seine Kandidaten, B antwortet mit seinen. A misst dabei die Laufzeit `RTT`.
+2. A sendet `node.nat.sync` als `NOTIFY` (ID 62, kind 4, `[]`). B wählt sofort alle
+   Kandidaten von A, A wartet `RTT/2` und wählt dann alle von B; Frist 5 s.
 3. Beide wählen vom Port aus, auf dem sie lauschen (TCP Simultaneous Open, mit
-   `SO_REUSEADDR` bzw. `SO_REUSEPORT`).
-4. Auf der neuen Verbindung ist A der Noise-Initiator. Gelingt der Handshake, gehen neue
-   Aufrufe direkt; die Relay-Verbindung wird nach 5.2 geschlossen, sobald sie leer ist.
-   Nach 3 erfolglosen Versuchen bleibt es beim Relay.
+   `SO_REUSEADDR`, unter Unix auch `SO_REUSEPORT`; der lauschende Socket bekommt es ebenso).
+4. Auf jeder neuen Verbindung ist A der Noise-Initiator und B der Responder, egal ob sie
+   durch Simultaneous Open, durch As Wählen oder beim Lauschen entstand: Nimmt As
+   lauschender Socket während des Versuchs eine Verbindung von einem Kandidaten von B an,
+   geht sie an den Versuch. B behandelt jede neue Verbindung wie eine eingehende über TCP
+   (9.2). Der erste vollständige Handshake gewinnt, die übrigen schließt A. Danach gehen
+   neue Aufrufe direkt; die Relay-Verbindung wird nach 5.2 geschlossen, sobald sie leer
+   ist. Nach 3 erfolglosen Versuchen bleibt es beim Relay.
+
+Regeln (seit 0.75, PLANUNG P1–P9):
+- Beide Methoden ohne Recht wie die übrigen `node.nat.*` (13.2), aber nur über eine
+  Verbindung ohne IP-Adresse (Relay); über TCP `403`. Angeboten von Knoten mit `"nat"` und
+  mindestens einer TCP-Adresse zum Lauschen.
+- **Kandidaten**: höchstens 8 je Seite, nur `ip4`/`ip6` mit `tcp`: die eigenen Adressen
+  zum Lauschen (bei `0.0.0.0`/`::` die der Schnittstellen) und jede beobachtete
+  öffentliche IP (13.2) mit jedem eigenen Port. Ohne Multicast, Link-local, unspezifizierte
+  Adressen und Port 0; **Loopback nur, wenn der Knoten selbst nur auf Loopback lauscht**, damit
+  niemand einen Knoten seine lokalen Dienste anwählen lässt. Eine leere Liste, mehr als 8
+  Einträge oder andere Formen geben `400`.
+- **Grenzen**: je Aufrufer höchstens 3 `node.nat.punch` pro Minute, im Knoten höchstens 4
+  laufende Versuche, sonst `429`. `node.nat.sync` gilt nur innerhalb von 10 s nach dem
+  letzten `node.nat.punch` desselben Aufrufers über dieselbe Verbindung, sonst wird es
+  verworfen.
+- Auslösen: bis zum Verbindungsmanager (13.1) die Anwendung, mit `node_hole_punch` (Rust)
+  bzw. `HolePunch` (Go) für eine Verbindung über ein Relay. Die direkte Verbindung zeigt
+  `admin.peers` als `out`.
+- Unter Windows erlaubt `SO_REUSEADDR` auf dem lauschenden Socket anderen lokalen
+  Programmen, denselben Port zu belegen. Der Knoten setzt es deshalb nur mit `"nat"`;
+  der Noise-Handshake schützt die Verbindungen ohnehin.
 
 Bei symmetrischen NATs (z. B. vielen Mobilfunknetzen) gelingt Hole Punching meist nicht.
-Implementierungen, die es nicht können, verwenden nur das Relay.
+Implementierungen, die es nicht können, verwenden nur das Relay; TS gehört dazu, weil
+`node:net` einen Port nicht zwischen Lauschen und Wählen teilen kann (`404`).
 
 ### 13.5 Lastverteilung
 
@@ -2884,7 +2909,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Unterbefehle. Danach die **Lebendigkeit in drei Ebenen** (✅ 0.70)
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
-   Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73, 4b.4 ✅ 0.74; Port-Mapping mit der
+   Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73, 4b.4 ✅ 0.74, 4b.5 ✅ 0.75; Port-Mapping mit der
    Testumgebung in 4b.6): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
@@ -3243,6 +3268,17 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 4b, Schritt 4b.5, 0.75, 2026-12-21), in Go und Rust je 2 Tests mehr,
+in TS eine Prüfung:
+- A und B kennen sich nur über ein Relay; nach `HolePunch`/`node_hole_punch` hat A eine
+  direkte TCP-Verbindung zu B (richtige Peer-ID, `echo` geht), die über das Relay endet.
+- `node.nat.punch` über TCP gibt `403`; Kandidaten mit Loopback nur bei Lauschen auf
+  Loopback; Multicast, Link-local und Port 0 fallen weg; `dns`, leere Liste und 9 Einträge
+  sind falsch. In TS gibt `node.nat.punch` `404`.
+- Gefunden: Unter Windows darf ein Socket den Port eines Listeners nur teilen, wenn auch
+  der Listener `SO_REUSEADDR` hat (sonst `WSAEACCES`); deshalb setzt der Knoten es mit
+  `"nat"` auch dort.
 
 Im Code geprüft (Phase 4b, Schritt 4b.4, 0.74, 2026-12-21), in TS, Go und Rust je 2 Tests
 mehr:
@@ -3990,6 +4026,12 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.74 → 0.75 (Phase 4b, Schritt 4b.5)
+
+- **13.4**: Hole Punching genauer: IDs, Rollen, wer gewinnt, Regeln für Kandidaten,
+  Grenzen, nur über ein Relay, Auslösen, Windows (PLANUNG P1–P9).
+- **A.2, A.5**: 4b.5 umgesetzt (Go, Rust; TS ohne); Prüfung.
 
 ### 0.73 → 0.74 (Phase 4b, Schritt 4b.4)
 

@@ -3115,3 +3115,19 @@ Festgelegt für 4b.4 (übernommen in SPEC 0.74):
 | U8 | Anzeige | `admin.status` bekommt `? "relays": [* {"address": tstr, "reserved": bool}]`, nur mit `use`; `addresses` zeigt den veröffentlichten Record mit Relay-Adressen. App: Kachel „Relays“ (n von m reserviert). |
 
 Erledigt 4b.4 (2026-12-21, SPEC 0.74): `"relay": {"use"}` in Rust, Go und TS: Reservierung mit Bestätigung, Erneuern und Warten nach U4, Record mit Relay-Adressen, `admin.status` mit `relays`, `admin.peers` mit `relay`; Wählen über Relay-Adressen in `connect_addrs_with`/`DialAddrsWith`/`connectAddrsWith`, auch im Befehl `alligator`; App-Kachel „Relays“. Je 2 Tests mehr, Konfigurations-Vektoren mit `relay.use`. Nächster Schritt: 4b.5 (Hole Punching).
+
+Festgelegt für 4b.5 (übernommen in SPEC 0.75):
+
+| Nr. | Frage | Festlegung |
+|---|---|---|
+| P1 | Wer, wo | `node.nat.punch` (ID 61) und `node.nat.sync` (ID 62) wie die anderen `node.nat.*` ohne Recht (N2), aber nur über eine Verbindung ohne IP (Relay); über TCP `403`. Angeboten von Knoten mit `"nat"` und mindestens einer TCP-Adresse zum Lauschen, in Rust und Go. |
+| P2 | TS | `node:net` kann einen Port nicht zwischen Lauschen und Wählen teilen (kein `SO_REUSEPORT`, unter Windows kein `SO_REUSEADDR` für ausgehende Sockets). TS bietet `node.nat.punch` nicht an (`404`) und versucht es nicht; es bleibt beim Relay (13.4 erlaubt das). |
+| P3 | Adressen | Jede Seite schickt höchstens 8 eigene Kandidaten: ihre Adressen zum Lauschen (bei `0.0.0.0`/`::` die Adressen der Schnittstellen) und jede beobachtete öffentliche IP (13.2, aus `node.nat.observed` bei verbundenen Peers über TCP, auch beim Relay) mit jedem eigenen Port. Nur `ip4`/`ip6` mit `tcp`; ohne Multicast, Link-local und unspezifizierte Adressen; **Loopback nur, wenn der Knoten selbst nur auf Loopback lauscht** (sonst könnte man ihn lokale Dienste anwählen lassen). Ungültige Einträge im Argument geben `400`, leere Liste `400`. |
+| P4 | Grenzen | Je Aufrufer höchstens 3 `node.nat.punch` pro Minute, im Knoten höchstens 4 laufende Versuche, sonst `429`. Ein `node.nat.sync` gilt nur innerhalb von 10 s nach dem letzten `node.nat.punch` desselben Aufrufers über dieselbe Verbindung, sonst wird es verworfen. |
+| P5 | Wählen | Von der eigenen Adresse zum Lauschen aus (gleiche Familie), mit `SO_REUSEADDR`, unter Unix auch `SO_REUSEPORT` (auch der lauschende Socket bekommt es). B wählt bei `node.nat.sync` sofort alle Kandidaten von A, A wartet `RTT/2` und wählt dann alle von B; Frist 5 s. |
+| P6 | Rollen | A ist auf jeder neuen Verbindung Noise-Initiator, B Responder, egal ob die Verbindung durch Simultaneous Open, durch `connect` oder beim Lauschen entstand. Nimmt As lauschender Socket während des Versuchs eine Verbindung von einem Kandidaten von B an, geht sie an den Versuch (A Initiator) statt an die normale Annahme. B behandelt jede neue Verbindung wie eine eingehende über TCP (Grenzen, Zulassung, Rechte). |
+| P7 | Ergebnis | Der erste vollständige Handshake gewinnt, die übrigen Verbindungen schließt A. A gibt die direkte Verbindung zurück (in `admin.peers` als `out`) und schließt die über das Relay sanft (6.6). Nach 3 erfolglosen Versuchen bleibt es beim Relay. |
+| P8 | Auslösen | Bis zum Verbindungsmanager (13.1) ruft die Anwendung es auf: `node_hole_punch` (Rust), `HolePunch` (Go) mit dem laufenden Knoten und der Verbindung über das Relay. |
+| P9 | Prüfung | Unit-Tests auf Loopback (zwei Knoten, ein Relay); echte NATs prüft 4b.6 in Docker. |
+
+Erledigt 4b.5 (2026-12-21, SPEC 0.75): `node.nat.punch` und `node.nat.sync` in Go und Rust nach P1–P9, mit `HolePunch`/`node_hole_punch`; Listener mit geteiltem Port nur bei `"nat"`; TS bietet es nicht an (P2). Je 2 Tests in Go und Rust, eine Prüfung in TS. Gefunden: Windows braucht `SO_REUSEADDR` auch auf dem Listener. Nächster Schritt: 4b.6 (Docker-Testumgebung mit echtem NAT).

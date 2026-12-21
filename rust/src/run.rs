@@ -20,7 +20,7 @@ use crate::admin_write::{ADMIN_WRITE_IDS, admin_write_methods};
 use crate::config::load_node_config;
 use crate::hello::Hello;
 use crate::identity::{PeerId, peer_id_text};
-use crate::limits::{NodeConfig, serve_listener};
+use crate::limits::{NodeConfig, serve_listener_shared, start_node};
 use crate::local::{config_local_path, serve_local};
 use crate::lookup::announce;
 use crate::mdns::{MdnsResponder, MdnsServeOptions, close_mdns, local_ips, net_key, serve_mdns};
@@ -57,6 +57,19 @@ pub struct RunningNode {
     tasks: Vec<JoinHandle<()>>,
     mdns: Option<MdnsResponder>,
     conns: Arc<Mutex<Vec<RpcConn>>>,
+    punch: Option<Arc<crate::punch::PunchCtx>>,
+}
+
+/// Tries a direct connection to the peer of a connection over a relay (13.4, PLANUNG P8);
+/// needs `"nat"` and a TCP listener. On success the relayed connection is closed gently.
+pub async fn node_hole_punch(
+    n: &RunningNode,
+    relayed: &RpcConn,
+) -> Result<RpcConn, crate::punch::PunchError> {
+    match &n.punch {
+        Some(p) => crate::punch::hole_punch(p, relayed).await,
+        None => Err(crate::punch::PunchError::NotReady),
+    }
 }
 
 fn now_ms() -> i64 {
@@ -118,9 +131,15 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         // relay for others, only on request (13.3, 14.2)
         methods.extend(crate::relay::relay_methods());
     }
+    let punch =
+        (c.nat && !setup.listen.is_empty()).then(|| Arc::new(crate::punch::PunchCtx::default()));
     if c.nat {
         // reachability help for other nodes (13.2)
         methods.extend(crate::nat::nat_methods(setup.handshake));
+    }
+    if let Some(p) = &punch {
+        // hole punching over a relay (13.4, PLANUNG P1)
+        methods.extend(crate::punch::punch_methods(p.clone()));
     }
     let svc = create_service(methods).map_err(|e| e.to_string())?;
 
@@ -163,6 +182,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         tasks: Vec::new(),
         mdns: None,
         conns,
+        punch: punch.clone(),
     };
     let dir = path.parent().unwrap_or(Path::new("."));
     let started: Result<(), String> = async {
@@ -174,15 +194,31 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             n.local = Some(p);
         }
         let mut first = None;
+        // one gate for all TCP listeners and the connections of the hole punching (P6)
+        let tcp = start_node(svc.clone(), node_cfg());
         for addr in &setup.listen {
-            let ln = TcpListener::bind(addr)
+            let ln = listen_addr(addr, punch.is_some())
                 .await
                 .map_err(|e| format!("listen {addr}: {e}"))?;
             let bound = ln.local_addr().map_err(|e| e.to_string())?;
             first.get_or_insert(bound);
             n.addresses.push(bound.to_string());
+            if let Some(p) = &punch {
+                p.listen.lock().unwrap().push(bound);
+            }
             n.tasks
-                .push(tokio::spawn(serve_listener(ln, svc.clone(), node_cfg())));
+                .push(tokio::spawn(serve_listener_shared(ln, tcp.clone())));
+        }
+        if let Some(p) = &punch {
+            let _ = p.node.set(crate::punch::PunchNode {
+                setup: setup.clone(),
+                service: svc.clone(),
+                rpc: rpc.clone(),
+                admin: admin.clone(),
+                conns: n.conns.clone(),
+                shared: tcp.clone(),
+                features: c.metadata as u64,
+            });
         }
         // reachability (13.2, PLANUNG E1–E5): only with connections, otherwise 0 bytes
         let ports: Vec<u16> = n
@@ -455,4 +491,19 @@ async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, ports: Vec<u16>) {
         publish_record(&r);
         last = Some((std::time::Instant::now(), x.state));
     }
+}
+
+/// Listens on `host:port`; with hole punching so that it can dial from the same port (P5).
+async fn listen_addr(addr: &str, shared: bool) -> std::io::Result<TcpListener> {
+    if !shared {
+        return TcpListener::bind(addr).await;
+    }
+    let mut last = std::io::Error::new(std::io::ErrorKind::InvalidInput, "no address");
+    for a in tokio::net::lookup_host(addr).await? {
+        match crate::punch::listen_tcp(a) {
+            Ok(l) => return Ok(l),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
 }

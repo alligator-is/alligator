@@ -81,6 +81,8 @@ test("node.nat.observed and node.nat.dialback without a right", async (t) => {
 	// another caller: there listens the identity of 3, not of 4 → false
 	const c4 = await dial(t, n, 4, ["admin.status"]);
 	assert.equal(await invokeName(c4, "node.nat.dialback", [target]), false);
+	// no hole punching in TS: node:net cannot share the port (13.4, PLANUNG P2)
+	assert.equal(await code(invokeName(c, "node.nat.punch", [[target]])), 404);
 });
 
 test("nat false removes the methods", async (t) => {

@@ -199,16 +199,37 @@ type NodeConfig struct {
 // ServeListener accepts connections, applies the limits from 9.2, exchanges HELLOs
 // and starts the call layer. Ends when ctx ends or the listener closes.
 func ServeListener(ctx context.Context, ln net.Listener, svc *Service, cfg NodeConfig) error {
+	return serveListenerWith(ctx, ln, newTCPServer(svc, cfg))
+}
+
+// tcpServer is what the connections of a listener share: limits, settings, own HELLO.
+type tcpServer struct {
+	g     *Gate
+	cfg   NodeConfig
+	svc   *Service
+	local Hello
+}
+
+func newTCPServer(svc *Service, cfg NodeConfig) *tcpServer {
 	if cfg.Limits == (Limits{}) {
 		cfg.Limits = DefaultLimits()
 	}
-	g := NewGate(cfg.Limits)
+	local := cfg.Hello
+	local.ManifestHash = svc.ManifestHash
+	return &tcpServer{g: NewGate(cfg.Limits), cfg: cfg, svc: svc, local: local}
+}
+
+// serveListenerWith accepts for s; a connection that a running hole punch waits for goes
+// to it (13.4, P6).
+func serveListenerWith(ctx context.Context, ln net.Listener, s *tcpServer) error {
 	go func() {
 		<-ctx.Done()
 		ln.Close()
 	}()
-	local := cfg.Hello
-	local.ManifestHash = svc.ManifestHash
+	port := 0
+	if t, ok := ln.Addr().(*net.TCPAddr); ok {
+		port = t.Port
+	}
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -217,40 +238,49 @@ func ServeListener(ctx context.Context, ln net.Listener, svc *Service, cfg NodeC
 			}
 			return err
 		}
-		a, ok := AdmitConn(g, conn.RemoteAddr())
-		rpc := cfg.RPC
-		if cfg.RPCFunc != nil {
-			rpc = cfg.RPCFunc()
-		}
-		log := rpc.Audit
-		if !ok {
-			if log != nil {
-				Audit(log, "rejected", nil, hostOf(conn.RemoteAddr()), RejectReason(g, conn.RemoteAddr()), time.Now())
-			}
-			conn.Close()
+		if port != 0 && punchTake(port, conn) {
 			continue
 		}
-		go func() {
-			sc, err := AcceptHello(conn, cfg.Accept, local, func(h Hello) error {
-				if !AdmitPeer(g, a, h.PeerID) {
-					if log != nil {
-						Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "peer", time.Now())
-					}
-					return ErrHello
-				}
-				return nil
-			})
-			HandshakeDone(g, a)
-			if err != nil {
-				ReleaseConn(g, a)
-				return
-			}
-			c := ServeRPC(sc, svc, rpc)
-			if cfg.OnConn != nil {
-				cfg.OnConn(c)
-			}
-			<-RPCDone(c)
-			ReleaseConn(g, a)
-		}()
+		s.serveConn(conn)
 	}
+}
+
+// serveConn admits a connection as the responder (9.2) and serves it.
+func (s *tcpServer) serveConn(conn net.Conn) {
+	cfg, g := s.cfg, s.g
+	a, ok := AdmitConn(g, conn.RemoteAddr())
+	rpc := cfg.RPC
+	if cfg.RPCFunc != nil {
+		rpc = cfg.RPCFunc()
+	}
+	log := rpc.Audit
+	if !ok {
+		if log != nil {
+			Audit(log, "rejected", nil, hostOf(conn.RemoteAddr()), RejectReason(g, conn.RemoteAddr()), time.Now())
+		}
+		conn.Close()
+		return
+	}
+	go func() {
+		sc, err := AcceptHello(conn, cfg.Accept, s.local, func(h Hello) error {
+			if !AdmitPeer(g, a, h.PeerID) {
+				if log != nil {
+					Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "peer", time.Now())
+				}
+				return ErrHello
+			}
+			return nil
+		})
+		HandshakeDone(g, a)
+		if err != nil {
+			ReleaseConn(g, a)
+			return
+		}
+		c := ServeRPC(sc, s.svc, rpc)
+		if cfg.OnConn != nil {
+			cfg.OnConn(c)
+		}
+		<-RPCDone(c)
+		ReleaseConn(g, a)
+	}()
 }

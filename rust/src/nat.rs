@@ -31,7 +31,10 @@ pub const DIALBACK_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Is this one of the methods any admitted peer may call without a right (13.2)?
 pub fn is_nat_method(name: &str) -> bool {
-    name == "node.nat.observed" || name == "node.nat.dialback"
+    matches!(
+        name,
+        "node.nat.observed" | "node.nat.dialback" | "node.nat.punch" | "node.nat.sync"
+    )
 }
 
 /// Multiaddr of a socket address (IPv4 in IPv6 as `ip4`).

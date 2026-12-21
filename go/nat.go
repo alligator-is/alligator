@@ -28,7 +28,13 @@ const (
 )
 
 // IsNatMethod: methods any admitted peer may call without a right (13.2).
-func IsNatMethod(name string) bool { return name == "node.nat.observed" || name == "node.nat.dialback" }
+func IsNatMethod(name string) bool {
+	switch name {
+	case "node.nat.observed", "node.nat.dialback", "node.nat.punch", "node.nat.sync":
+		return true
+	}
+	return false
+}
 
 // SocketMultiaddr is the multiaddr of a TCP address (IPv4 in IPv6 as ip4).
 func SocketMultiaddr(a netip.AddrPort) []byte {

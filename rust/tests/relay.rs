@@ -426,3 +426,143 @@ fn relay_addresses_are_dialed_last() {
     let bad = parse_multiaddr(&format!("/ip4/1.2.3.4/alg-relay/{}", peer_id_text(&relay))).unwrap();
     assert!(dial_target(&bad).is_err());
 }
+
+/// Hole punching (13.4, PLANUNG P1–P9): A and B know each other only over the relay; after
+/// `node_hole_punch` A has a direct TCP connection to B and the relayed one closes.
+#[tokio::test]
+async fn hole_punch_gives_a_direct_connection() {
+    let (r, rdir) = node("punch-r", r#", "relay": {"serve": true}"#).await;
+    let port = r.addresses[0].rsplit(':').next().unwrap();
+    let relay_addr = format!("/ip4/127.0.0.1/tcp/{port}/alg-relay/{}", r.peer);
+    let held = token(
+        &SB,
+        r#"right("node.relay.reserve"); right("node.relay.accept");"#,
+    );
+    let (b, bdir) = node_held(
+        "punch-b",
+        &format!(r#", "relay": {{"use": ["{relay_addr}"]}}"#),
+        0x31,
+        &[held],
+    )
+    .await;
+    // A is a running node itself (seed 0x32 = SA); its tokens: relay and echo at B
+    let a_tok = token(&SA, r#"right("node.relay.connect"); right("echo");"#);
+    let (a, adir) = node_held("punch-a", "", 0x32, std::slice::from_ref(&a_tok)).await;
+    let tokens = vec![a_tok];
+    let hello = Hello {
+        token_refs: token_refs_of(&tokens),
+        ..Hello::default()
+    };
+    let b_id = leak(b.peer_id.clone());
+    let opts = DialOptions {
+        tokens: tokens.clone(),
+        ..DialOptions::default()
+    };
+    let addrs = vec![parse_multiaddr(&relay_addr).unwrap()];
+    let mut sc = None;
+    for _ in 0..100 {
+        if let Ok(x) = connect_addrs_with(&addrs, &hs(&SA, Some(b_id)), &hello, &opts).await {
+            sc = Some(x);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let relayed = serve_rpc(
+        sc.expect("over the relay"),
+        None,
+        RpcConfig {
+            tokens,
+            ..RpcConfig::default()
+        },
+    );
+    assert_eq!(remote_addr(&relayed), None);
+    assert_eq!(
+        invoke_name(&relayed, "echo", vec![Value::Text("relayed".into())])
+            .await
+            .unwrap(),
+        Value::Text("relayed".into())
+    );
+    let direct = alligator::run::node_hole_punch(&a, &relayed)
+        .await
+        .expect("direct connection");
+    assert!(remote_addr(&direct).is_some(), "direct over TCP");
+    assert_eq!(direct.peer.as_ref(), Some(&b.peer_id));
+    assert_eq!(
+        invoke_name(&direct, "echo", vec![Value::Text("direct".into())])
+            .await
+            .unwrap(),
+        Value::Text("direct".into())
+    );
+    // the relayed connection is closed gently (P7)
+    for _ in 0..100 {
+        if rpc_closed(&relayed) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(rpc_closed(&relayed));
+    close_rpc(&direct);
+    close_node(&a);
+    close_node(&b);
+    close_node(&r);
+    for d in [adir, bdir, rdir] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+/// `node.nat.punch` only over a relay (P1), with checked candidates (P3).
+#[tokio::test]
+async fn hole_punch_rules() {
+    let (b, bdir) = node("punch-tcp", "").await;
+    let c = dial(&b, &SC, r#"right("echo");"#).await;
+    let arg = Value::Array(vec![Value::Bytes(
+        parse_multiaddr("/ip4/127.0.0.1/tcp/4100").unwrap(),
+    )]);
+    let e = invoke_name(&c, "node.nat.punch", vec![arg])
+        .await
+        .unwrap_err();
+    assert_eq!(e.code, 403);
+    close_rpc(&c);
+    close_node(&b);
+    let _ = std::fs::remove_dir_all(bdir);
+
+    let lo: std::net::SocketAddr = "127.0.0.1:4100".parse().unwrap();
+    let any: std::net::SocketAddr = "0.0.0.0:4100".parse().unwrap();
+    let pub_ip: std::net::IpAddr = "203.0.113.7".parse().unwrap();
+    // loopback only when the node itself listens only on loopback
+    assert_eq!(
+        punch_candidates(&[lo], &[pub_ip]),
+        vec![lo, "203.0.113.7:4100".parse().unwrap()]
+    );
+    let ma = |t: &str| Value::Bytes(parse_multiaddr(t).unwrap());
+    let list = |v: Vec<Value>| Value::Array(v);
+    assert_eq!(
+        punch_targets(&list(vec![ma("/ip4/127.0.0.1/tcp/1")]), &[any]),
+        Some(vec![])
+    );
+    assert_eq!(
+        punch_targets(&list(vec![ma("/ip4/127.0.0.1/tcp/1")]), &[lo]),
+        Some(vec!["127.0.0.1:1".parse().unwrap()])
+    );
+    // multicast, link-local, port 0 are left out; dns, unix and an empty list are wrong
+    assert_eq!(
+        punch_targets(
+            &list(vec![
+                ma("/ip4/224.0.0.1/tcp/1"),
+                ma("/ip6/fe80::1/tcp/1"),
+                ma("/ip4/203.0.113.7/tcp/0")
+            ]),
+            &[any]
+        ),
+        Some(vec![])
+    );
+    assert_eq!(
+        punch_targets(&list(vec![ma("/dns4/example.org/tcp/1")]), &[any]),
+        None
+    );
+    assert_eq!(punch_targets(&list(vec![]), &[any]), None);
+    assert_eq!(
+        punch_targets(&list(vec![ma("/ip4/1.2.3.4/tcp/1"); 9]), &[any]),
+        None
+    );
+}

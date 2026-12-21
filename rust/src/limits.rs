@@ -204,14 +204,22 @@ pub struct NodeConfig {
 /// Accepts connections, applies the limits from 9.2, exchanges HELLOs and starts
 /// the call layer. Runs until the task is aborted.
 pub async fn serve_listener(ln: TcpListener, service: Arc<Service>, cfg: NodeConfig) {
-    let node = start_node(service, cfg);
+    serve_listener_shared(ln, start_node(service, cfg)).await
+}
+
+/// Like `serve_listener` with a prepared node; a connection that a running hole punch
+/// waits for goes to it (13.4, P6).
+pub async fn serve_listener_shared(ln: TcpListener, node: NodeShared) {
+    let port = ln.local_addr().map(|a| a.port()).unwrap_or(0);
     loop {
         let Ok((stream, addr)) = ln.accept().await else {
             tokio::time::sleep(Duration::from_millis(10)).await;
             continue;
         };
         crate::transport::tune_tcp(&stream);
-        serve_conn(&node, Box::new(stream), Some(addr));
+        if let Some(stream) = crate::punch::punch_take(port, addr, stream) {
+            serve_conn(&node, Box::new(stream), Some(addr));
+        }
     }
 }
 

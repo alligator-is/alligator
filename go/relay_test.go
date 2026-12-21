@@ -6,6 +6,9 @@ package alligator
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -175,6 +178,123 @@ func TestNodeReachableOnlyThroughItsRelay(t *testing.T) {
 		t.Fatal("peers: in over relay", in, "out", out)
 	}
 	CloseRPCGracefully(inner, 2*time.Second)
+}
+
+// heldNode runs a node with seed byte seed and an own token in held/ (U4).
+func heldNode(t *testing.T, extra string, seed byte, code string) *RunningNode {
+	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
+	dir := nodeDir(t, `, "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "local": false, "roots": ["`+RootIDText(rootID)+`"], "limits": {"datalogTimeMs": 1000}`+extra, "")
+	os.WriteFile(filepath.Join(dir, "node.seed"), []byte(strings.Repeat(fmt.Sprintf("%02x", seed), 32)+"\n"), 0o600)
+	if err := saveHeld(HeldDir(filepath.Join(dir, "node.json")), nodeToken(t, seedOf(7), peerOf(seed), code)); err != nil {
+		t.Fatal(err)
+	}
+	n, err := RunNode(filepath.Join(dir, "node.json"), RunOptions{Methods: []ServiceMethod{
+		{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { CloseNode(n) })
+	return n
+}
+
+// Hole punching (13.4, PLANUNG P1–P9): A and B know each other only over the relay; after
+// HolePunch A has a direct TCP connection to B and the relayed one closes.
+func TestHolePunchGivesADirectConnection(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	r, _ := loadNode(t, `, "relay": {"serve": true}`)
+	relayAddr := "/ip4/127.0.0.1/tcp/" + r.Addresses[0][strings.LastIndex(r.Addresses[0], ":")+1:] + "/alg-relay/" + r.Peer
+	b := heldNode(t, `, "relay": {"use": ["`+relayAddr+`"]}`, 31, `right("node.relay.reserve"); right("node.relay.accept");`)
+	code := `right("node.relay.connect"); right("echo");`
+	a := heldNode(t, "", 32, code)
+	tokens := []TokenBundle{nodeToken(t, seedOf(7), peerOf(32), code)}
+	hc := HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(32), Remote: b.PeerID}
+	ra, _ := ParseMultiaddr(relayAddr)
+	var sc *SecureConn
+	var err error
+	for range 100 {
+		if sc, err = DialAddrsWith(ctx, [][]byte{ra}, hc, Hello{TokenRefs: TokenRefsOf(tokens)}, DialOptions{Tokens: tokens}); err == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal("over the relay:", err)
+	}
+	relayed := ServeRPC(sc, nil, RPCConfig{Tokens: tokens})
+	direct, err := HolePunch(ctx, a, relayed)
+	if err != nil {
+		t.Fatal("hole punch:", err)
+	}
+	if _, ok := tcpRemote(direct); !ok || direct.SC.RemotePeerID != b.PeerID {
+		t.Fatal("not direct to B:", direct.SC.Conn.RemoteAddr())
+	}
+	if v, err := InvokeName(ctx, direct, "echo", []any{"direct"}); err != nil || v != "direct" {
+		t.Fatal("echo:", v, err)
+	}
+	select { // the relayed connection is closed gently (P7)
+	case <-RPCDone(relayed):
+	case <-time.After(5 * time.Second):
+		t.Fatal("relayed connection still open")
+	}
+	CloseRPC(direct)
+}
+
+// node.nat.punch only over a relay (P1), with checked candidates (P3).
+func TestHolePunchRules(t *testing.T) {
+	_, dial := loadNode(t, "")
+	c := dial(33, `right("echo");`)
+	arg := []any{[]any{mustMA(t, "/ip4/127.0.0.1/tcp/4100")}}
+	if _, err := InvokeName(context.Background(), c, "node.nat.punch", arg); !isCode(err, CodeForbidden) {
+		t.Fatal("over TCP:", err)
+	}
+	lo := netip.MustParseAddrPort("127.0.0.1:4100")
+	anyAddr := netip.MustParseAddrPort("0.0.0.0:4100")
+	pub := netip.MustParseAddr("203.0.113.7")
+	if got := PunchCandidates([]netip.AddrPort{lo}, []netip.Addr{pub}); !slices.Equal(got, []netip.AddrPort{lo, netip.MustParseAddrPort("203.0.113.7:4100")}) {
+		t.Fatal("candidates:", got)
+	}
+	list := func(ts ...string) []any {
+		out := []any{}
+		for _, x := range ts {
+			out = append(out, mustMA(t, x))
+		}
+		return out
+	}
+	check := func(v any, listen netip.AddrPort, want []netip.AddrPort, wantOK bool) {
+		t.Helper()
+		got, ok := PunchTargets(v, []netip.AddrPort{listen})
+		if ok != wantOK || ok && !slices.Equal(got, want) {
+			t.Fatal("targets:", v, got, ok)
+		}
+	}
+	// loopback only when the node itself listens only on loopback
+	check(list("/ip4/127.0.0.1/tcp/1"), anyAddr, []netip.AddrPort{}, true)
+	check(list("/ip4/127.0.0.1/tcp/1"), lo, []netip.AddrPort{netip.MustParseAddrPort("127.0.0.1:1")}, true)
+	// multicast, link-local, port 0 are left out; dns, an empty list, 9 entries are wrong
+	check(list("/ip4/224.0.0.1/tcp/1", "/ip6/fe80::1/tcp/1", "/ip4/203.0.113.7/tcp/0"), anyAddr, []netip.AddrPort{}, true)
+	check(list("/dns4/example.org/tcp/1"), anyAddr, nil, false)
+	check(list(), anyAddr, nil, false)
+	nine := []string{}
+	for range 9 {
+		nine = append(nine, "/ip4/1.2.3.4/tcp/1")
+	}
+	check(list(nine...), anyAddr, nil, false)
+}
+
+func mustMA(t *testing.T, s string) []byte {
+	t.Helper()
+	b, err := ParseMultiaddr(s)
+	if err != nil {
+		t.Fatal(s, err)
+	}
+	return b
+}
+
+func isCode(err error, code uint64) bool {
+	var ce *CallError
+	return errors.As(err, &ce) && ce.Code == code
 }
 
 func TestRelayAddresses(t *testing.T) {
