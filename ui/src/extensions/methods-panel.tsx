@@ -2,7 +2,7 @@ import { useMemo, useState } from "react"
 import {
 	Badge, Body1, Button, Caption1, Field, Input, makeStyles, Text, Textarea, tokens,
 } from "@fluentui/react-components"
-import { BracesRegular, PlayRegular } from "@fluentui/react-icons"
+import { BracesRegular, PlayRegular, StopRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import {
 	I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
@@ -11,6 +11,12 @@ import {
 import { errorText } from "../services/network-service.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
+import { useLive } from "./node-view.tsx"
+import { LiveBadge } from "./peers-panel.tsx"
+
+/** At most this many stream items stay in the view. */
+const MAX_ITEMS = 500
+const appendItem = (items: unknown[], item: unknown) => [...items, item].slice(-MAX_ITEMS)
 
 const useStyles = makeStyles({
 	root: { display: "flex", flexDirection: "column", gap: "8px", padding: "10px", height: "100%", boxSizing: "border-box", overflow: "hidden" },
@@ -57,6 +63,8 @@ function MethodDetail({ id, method }: { id: number, method: MethodInfo }) {
 	const [args, setArgs] = useState("")
 	const [result, setResult] = useState<string | undefined>()
 	const [busy, setBusy] = useState(false)
+	const [streaming, setStreaming] = useState<unknown[] | undefined>()
+	const live = useLive<unknown>(id, method.name, streaming ?? [], appendItem, streaming !== undefined)
 	const parsed = parseArgs(args)
 	const call = async () => {
 		if (!parsed) return
@@ -80,13 +88,23 @@ function MethodDetail({ id, method }: { id: number, method: MethodInfo }) {
 			{Object.keys(schema).length > 0 ? (
 				<Field label={t("methods.schema")}><pre className={styles.pre}>{JSON.stringify(schema, null, 2)}</pre></Field>
 			) : null}
-			{method.kind !== 0 ? <Caption1 className={styles.hint}>{t("methods.streamLater")}</Caption1> : <>
+			{method.kind === 1 || method.kind === 3 ? <Caption1 className={styles.hint}>{t("methods.inputLater")}</Caption1> : <>
 				<Field label={t("methods.args")} validationMessage={parsed ? undefined : t("methods.argsInvalid")}>
 					<Textarea value={args} placeholder='["hi"]' resize="vertical" onChange={(_, d) => setArgs(d.value)}
 						textarea={{ style: { fontFamily: tokens.fontFamilyMonospace } }} />
 				</Field>
-				<Button appearance="primary" icon={<PlayRegular />} disabled={!parsed || busy} onClick={() => void call()}>{t("methods.call")}</Button>
-				{result !== undefined ? <Field label={t("methods.result")}><pre className={styles.pre}>{result}</pre></Field> : null}
+				{method.kind === 2 ? <>
+					{streaming === undefined
+						? <Button appearance="primary" icon={<PlayRegular />} disabled={!parsed} onClick={() => setStreaming(parsed)}>{t("methods.start")}</Button>
+						: <Button icon={<StopRegular />} onClick={() => setStreaming(undefined)}>{t("methods.stop")}</Button>}
+					{live ? <>
+						<div><LiveBadge status={live.status} /> <Caption1 className={styles.hint}>{t("methods.items", { n: live.items.length })}</Caption1></div>
+						<pre className={styles.pre}>{live.items.map((x) => JSON.stringify(x)).join("\n")}</pre>
+					</> : null}
+				</> : <>
+					<Button appearance="primary" icon={<PlayRegular />} disabled={!parsed || busy} onClick={() => void call()}>{t("methods.call")}</Button>
+					{result !== undefined ? <Field label={t("methods.result")}><pre className={styles.pre}>{result}</pre></Field> : null}
+				</>}
 			</>}
 		</div>
 	)
@@ -129,6 +147,6 @@ export const methodsExtension = defineService({
 	friendlyName: "methods",
 	consumes: [ShellServiceIdentity],
 	factory: (shell) => shell.addPanel({
-		key: "methods", title: "methods.title", icon: BracesRegular, content: MethodsPanel, defaultDock: "right", order: 0,
+		key: "methods", title: "methods.title", icon: BracesRegular, content: MethodsPanel, defaultDock: "right", order: 0, workspaces: ["network"],
 	}),
 })

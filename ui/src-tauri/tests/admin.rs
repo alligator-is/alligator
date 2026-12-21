@@ -139,3 +139,199 @@ async fn connect_call_describe() {
     close_node(&n);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Events of a stream collected for the test.
+fn collector() -> (
+    std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+    impl Fn(String) + Send + Sync + 'static,
+) {
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let s = seen.clone();
+    (seen, move |e: String| {
+        s.lock().unwrap().push(serde_json::from_str(&e).unwrap())
+    })
+}
+
+async fn wait_for(
+    seen: &std::sync::Mutex<Vec<serde_json::Value>>,
+    ok: impl Fn(&[serde_json::Value]) -> bool,
+) {
+    for _ in 0..100 {
+        if ok(&seen.lock().unwrap()) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("events: {:?}", seen.lock().unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn streams_and_admin_ops() {
+    use alligator::identity::{Profile, parse_peer_id_text};
+    use alligator::issue::{Grant, create_root, issue_token};
+    use alligator::roots::{root_id_text, token_text};
+
+    let dir = temp_dir("streams");
+    std::fs::write(dir.join("node.seed"), "44".repeat(32)).unwrap();
+    std::fs::write(
+        dir.join("node.json"),
+        r#"{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "pq", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false}"#,
+    )
+    .unwrap();
+    let n = run_node(&dir.join("node.json"), RunOptions::default())
+        .await
+        .unwrap();
+    let c = create_connections([5u8; 32]);
+    let input: TargetInput = serde_json::from_value(serde_json::json!({
+        "kind": "local", "node": dir.join("node.json").to_string_lossy()
+    }))
+    .unwrap();
+    let info: serde_json::Value =
+        serde_json::from_str(&connect(&c, &input).await.unwrap()).unwrap();
+    let id = info["id"].as_u64().unwrap() as u32;
+
+    // live peers: the own connection first, keys in the node's order; closing cancels
+    let (seen, sink) = collector();
+    let sid = open_stream(&c, id, "admin.peers", &["true".into()], sink)
+        .await
+        .unwrap();
+    wait_for(&seen, |e| !e.is_empty()).await;
+    let first = seen.lock().unwrap()[0]["item"].clone();
+    assert_eq!(first["direction"], "in");
+    let keys: Vec<&String> = first.as_object().unwrap().keys().collect();
+    assert_eq!(keys.len(), 5);
+    assert_eq!(open_streams(&c).await, 1);
+    close_stream(&c, sid).await;
+    assert_eq!(open_streams(&c).await, 0);
+
+    // log without live: items, then the end with the count
+    let (seen, sink) = collector();
+    open_stream(&c, id, "admin.log", &["0".into(), "false".into()], sink)
+        .await
+        .unwrap();
+    wait_for(&seen, |e| e.last().is_some_and(|x| x.get("end").is_some())).await;
+    wait_for(&seen, |_| true).await;
+    for _ in 0..20 {
+        if open_streams(&c).await == 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(open_streams(&c).await, 0);
+
+    // errors arrive as the last event
+    let (seen, sink) = collector();
+    open_stream(&c, id, "admin.log", &["\"x\"".into()], sink)
+        .await
+        .unwrap();
+    wait_for(&seen, |e| {
+        e.last().is_some_and(|x| x.get("error").is_some())
+    })
+    .await;
+    assert_eq!(
+        seen.lock().unwrap().last().unwrap()["error"]["code"],
+        "callFailed"
+    );
+
+    // roots in text form, also from a file
+    let root = create_root(&[9u8; 32], Profile::Pq).unwrap();
+    let root_text = root_id_text(&root.root_id);
+    std::fs::write(dir.join("root.root.id"), format!("{root_text}\n")).unwrap();
+    admin_op(
+        &c,
+        id,
+        "roots.add",
+        &[
+            dir.join("root.root.id").to_string_lossy().into(),
+            root.mldsa
+                .as_ref()
+                .unwrap()
+                .public_key
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect(),
+        ],
+    )
+    .await
+    .unwrap();
+    let roots: Vec<String> =
+        serde_json::from_str(&admin_op(&c, id, "roots.ls", &[]).await.unwrap()).unwrap();
+    assert_eq!(roots, vec![root_text.clone()]);
+    assert_eq!(
+        admin_op(&c, id, "roots.add", &["nonsense".into()])
+            .await
+            .unwrap_err()
+            .code,
+        "invalidArg"
+    );
+
+    // token from a file, then listed by token-ref
+    // tokens.put keeps tokens the node itself presents: the holder is the node
+    let node_peer = parse_peer_id_text(&n.peer).unwrap();
+    let token = issue_token(
+        &root,
+        &Grant {
+            holder: node_peer.0.clone(),
+            rights: vec!["echo".into()],
+            prefixes: vec![],
+            groups: vec![],
+            expires: Some(4_000_000_000),
+        },
+    )
+    .unwrap();
+    std::fs::write(dir.join("me.token"), token_text(&token)).unwrap();
+    let r: String = serde_json::from_str(
+        &admin_op(
+            &c,
+            id,
+            "tokens.put",
+            &[dir.join("me.token").to_string_lossy().into()],
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(r.starts_with("hex:"));
+    let refs: Vec<String> =
+        serde_json::from_str(&call(&c, id, "admin.tokens.ls", &[]).await.unwrap()).unwrap();
+    assert_eq!(refs, vec![r]);
+
+    // export for a peer ID; unknown operations and files
+    let export: serde_json::Value = serde_json::from_str(
+        &admin_op(&c, id, "privacy.export", std::slice::from_ref(&n.peer))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(export.is_object());
+    assert_eq!(
+        admin_op(&c, id, "privacy.export", &["x".into()])
+            .await
+            .unwrap_err()
+            .code,
+        "invalidArg"
+    );
+    assert_eq!(
+        admin_op(&c, id, "revocations.put", &["missing.rev".into()])
+            .await
+            .unwrap_err()
+            .code,
+        "fileUnreadable"
+    );
+    assert_eq!(
+        admin_op(&c, id, "status", &[]).await.unwrap_err().code,
+        "unknownOp"
+    );
+
+    // disconnecting ends the open streams of that connection
+    let (_seen, sink) = collector();
+    open_stream(&c, id, "admin.peers", &["true".into()], sink)
+        .await
+        .unwrap();
+    disconnect(&c, id).await;
+    assert_eq!(open_streams(&c).await, 0);
+
+    close_all(&c).await;
+    close_node(&n);
+    let _ = std::fs::remove_dir_all(&dir);
+}

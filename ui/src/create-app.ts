@@ -4,7 +4,7 @@
  * and own extensions via `services`.
  */
 import { createServiceContainer, type AnyServiceDefinition, type ServiceContainer } from "./core/service-container.ts"
-import type { Invoke, Lang } from "./core/identities.ts"
+import type { Invoke, Lang, MakeChannel } from "./core/identities.ts"
 import { settingsServiceDefinition } from "./services/settings-service.ts"
 import { notificationServiceDefinition } from "./services/notification-service.ts"
 import { commandServiceDefinition } from "./services/command-service.ts"
@@ -20,6 +20,8 @@ import { networkCommandsDefinition } from "./services/network-commands.ts"
 export type AppOptions = {
 	/** Tauri's `invoke`; undefined in the browser preview and in tests without the Rust part. */
 	invoke: Invoke | undefined
+	/** Tauri's `Channel` for streams; undefined without the Rust part. */
+	channel?: MakeChannel
 	/** Language when the user hasn't chosen one (system language). */
 	lang: Lang
 	/** Persist settings (layout, language) in localStorage. Default true. */
@@ -40,7 +42,7 @@ export function coreServiceDefinitions(options: AppOptions): AnyServiceDefinitio
 		commandServiceDefinition,
 		i18nServiceDefinition(options.lang),
 		appearanceServiceDefinition,
-		connectionServiceDefinition(options.invoke),
+		connectionServiceDefinition(options.invoke, options.channel),
 		networkServiceDefinition,
 		selectionServiceDefinition,
 		networkCommandsDefinition,

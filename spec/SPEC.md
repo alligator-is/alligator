@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.55)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.56)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2923,6 +2923,22 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (Phase 5, Schritt 5.2, 0.56, 2026-12-21):
+- Live-Ansichten der App: `admin.peers` und `admin.log` mit `live` als Streams. Der Rust-Teil
+  liest jeden Stream in einer eigenen Aufgabe und schickt die Ereignisse `{"item"}`,
+  `{"end"}` bzw. `{"error"}` als JSON-Text über einen Tauri-Kanal; Schließen der Ansicht
+  bricht den Stream ab (ERROR 499 beim Knoten), Trennen beendet alle Streams der Verbindung.
+- Gegen einen echten Knoten: eine zweite Verbindung von `alligator node peers --live`
+  erschien in der Ansicht Peers und verschwand mit ihrem Ende; ein Token eines fremden Roots
+  über das Netz erschien sofort im Log (`token … root`, `rejected … admission`).
+- Arbeitsbereich „Zugang“ mit Roots, Gruppen, Tokens, Widerrufen, Konfiguration und
+  Datenschutz. Root-IDs, Tokens, Widerrufs-Dateien und Peer-IDs liest der Rust-Teil
+  (Befehl `admin`), die Oberfläche gibt nur Texte und Pfade weiter. Root und Gruppe, über
+  die App gesetzt, zeigt `alligator node roots|groups ls` gleich an.
+- Im Methoden-Panel lassen sich Source-Streams (kind 2) starten und stoppen.
+- Tests: App-Rust 4 (Streams live/Ende/Fehler/Abbruch, alle Admin-Aktionen), App-Dienste 20
+  ohne Browser.
+
 Im Code geprüft (Phase 5, Schritt 5.1, 0.55, 2026-12-21):
 - Desktop-App `alligator-ui` (Tauri 2, React 19, Fluent UI v9) in `ui/`: Shell, Dienste und
   Erweiterungen in einer Shell mit Docks; grünes Theme,
@@ -3413,6 +3429,10 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.55 → 0.56 (Oberfläche, Schritt 5.2)
+
+- Keine Änderung am Protokoll. **A.5**: Live-Ansichten und Verwaltung in der App geprüft.
 
 ### 0.54 → 0.55 (Oberfläche, Schritt 5.1; Schlüssel der Lastverteilung englisch)
 

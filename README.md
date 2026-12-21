@@ -285,3 +285,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   verbinden, Status, Methoden aus `$describe` aufrufen. Bauen: `npm install` und
   `npx tauri build --debug --no-bundle` in `ui/`; starten mit `alligator ui`.
   PLANUNG.md, Abschnitt 61; SPEC 0.55.
+- App, Schritt 5.2: Peers und Log live, Arbeitsbereich „Zugang“ mit Roots, Gruppen,
+  Tokens, Widerrufen, Konfiguration und Datenschutz; Source-Streams im Methoden-Panel.
+  PLANUNG.md, Abschnitt 61; SPEC 0.56.

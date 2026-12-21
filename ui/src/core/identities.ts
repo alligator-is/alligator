@@ -150,6 +150,23 @@ export type AppError = { code: string, params?: Record<string, string | number> 
 /** Calls into the Rust part; `invoke` is Tauri's, or a fake in tests and the browser preview. */
 export type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
 
+/**
+ * Makes a channel for a Tauri command that sends many messages (Tauri's `Channel`, or a fake in tests):
+ * every message (JSON text) goes to `onMessage`, in order.
+ */
+export type MakeChannel = (onMessage: (text: string) => void) => unknown
+
+/** An event of a stream: an item, the end with the result, or an error (then nothing follows). */
+export type StreamEvent = { item: unknown } | { end: unknown } | { error: AppError }
+
+/**
+ * Admin operations the Rust part does with more than JSON arguments: it reads files, root IDs, tokens
+ * and peer IDs itself (SPEC 11.1, like `alligator node …`).
+ */
+export type AdminOp =
+	| "roots.ls" | "roots.add" | "roots.remove" | "tokens.put" | "revocations.put"
+	| "privacy.export" | "privacy.delete"
+
 /** Connections to nodes through the Rust part. */
 export interface IConnectionService {
 	/** Whether the app runs inside Tauri (false: browser preview without the Rust part). */
@@ -164,6 +181,12 @@ export interface IConnectionService {
 	call(id: number, method: string, args: unknown[]): Promise<unknown>
 	/** Methods of the node (`$manifest`, `$describe`): kind, description and schemas, sorted by name. */
 	describe(id: number): Promise<MethodInfo[]>
+	/** Opens a stream (kind 2); events go to `onEvent`. The result is the stream's handle. */
+	openStream(id: number, method: string, args: unknown[], onEvent: (e: StreamEvent) => void): Promise<number>
+	/** Ends a stream (the node gets a cancellation); no more events. */
+	closeStream(stream: number): Promise<void>
+	/** An admin operation with texts (root IDs, peer IDs, file paths); the result as JSON. */
+	admin(id: number, op: AdminOp, args: string[]): Promise<unknown>
 }
 /** Identity of the {@link IConnectionService}. */
 export const ConnectionServiceIdentity = createIdentity<IConnectionService>("ConnectionService")
@@ -203,6 +226,10 @@ export interface INetworkService {
 	refresh(id: number): Promise<void>
 	/** Calls a method on a node. */
 	call(id: number, method: string, args: unknown[]): Promise<unknown>
+	/** Follows a stream until the result is disposed; errors on opening are reported and rethrown. */
+	openStream(id: number, method: string, args: unknown[], onEvent: (e: StreamEvent) => void): Promise<IDisposable>
+	/** An admin operation; errors are reported and rethrown. */
+	admin(id: number, op: AdminOp, args: string[]): Promise<unknown>
 }
 /** Identity of the {@link INetworkService}. */
 export const NetworkServiceIdentity = createIdentity<INetworkService>("NetworkService")

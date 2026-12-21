@@ -4,18 +4,22 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use alligator::admin_client::{
     AdminAddr, AdminTarget, ConnectError, connect_admin, describe_methods, json_text, local_target,
     parse_arg, parse_network_addr, profile_of_name, ticket_target,
 };
+use alligator::api::source;
 use alligator::authorizer::TokenBundle;
-use alligator::identity::{Profile, create_identity, peer_id_text};
-use alligator::roots::parse_token_text;
-use alligator::rpc::{CallError, RpcConn, close_rpc, invoke_name};
+use alligator::cbor::Value;
+use alligator::identity::{Profile, create_identity, parse_peer_id_text, peer_id_text};
+use alligator::roots::{parse_root_id_text, parse_token_text, root_id_text, token_text};
+use alligator::rpc::{CallError, RpcConn, close_rpc, invoke_name, stream_recv, stream_result};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
+use tokio::task::AbortHandle;
 
 /// Error of a command: a code for the text catalog of the UI (`error.<code>`) and parameters.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -181,11 +185,15 @@ pub fn own_peer(seed: &[u8; 32]) -> String {
         .unwrap_or_default()
 }
 
-/// Open connections by handle.
+/// Open streams by handle: the connection they run on and the task that reads them.
+type Streams = Arc<Mutex<HashMap<u32, (u32, AbortHandle)>>>;
+
+/// Open connections and streams by handle.
 pub struct Connections {
     pub seed: [u8; 32],
     next: AtomicU32,
     open: Mutex<HashMap<u32, RpcConn>>,
+    streams: Streams,
 }
 
 /// Connections with the own identity `seed`.
@@ -194,6 +202,7 @@ pub fn create_connections(seed: [u8; 32]) -> Connections {
         seed,
         next: AtomicU32::new(1),
         open: Mutex::new(HashMap::new()),
+        streams: Arc::new(Mutex::new(HashMap::new())),
     }
 }
 
@@ -244,8 +253,14 @@ pub async fn connect(c: &Connections, input: &TargetInput) -> Result<String, App
     ))
 }
 
-/// Closes a connection (unknown handles are fine).
+/// Closes a connection and its streams (unknown handles are fine).
 pub async fn disconnect(c: &Connections, id: u32) {
+    c.streams.lock().await.retain(|_, (conn, task)| {
+        if *conn == id {
+            task.abort();
+        }
+        *conn != id
+    });
     if let Some(conn) = c.open.lock().await.remove(&id) {
         close_rpc(&conn);
     }
@@ -260,11 +275,7 @@ pub async fn call(
     args: &[String],
 ) -> Result<String, AppError> {
     let conn = get(c, id).await?;
-    let values = args
-        .iter()
-        .map(|a| parse_arg(a).map_err(|e| app_error("invalidArg", &[("text", &e)])))
-        .collect::<Result<Vec<_>, _>>()?;
-    let v = invoke_name(&conn, method, values)
+    let v = invoke_name(&conn, method, parse_args(args)?)
         .await
         .map_err(|e| call_error(method, e))?;
     Ok(json_text(&v))
@@ -278,8 +289,191 @@ pub async fn describe(c: &Connections, id: u32) -> Result<String, AppError> {
         .map_err(|e| call_error("$describe", e))
 }
 
+fn parse_args(args: &[String]) -> Result<Vec<Value>, AppError> {
+    args.iter()
+        .map(|a| parse_arg(a).map_err(|e| app_error("invalidArg", &[("text", &e)])))
+        .collect()
+}
+
+/// Event of a stream as JSON text: `{"item":…}`, `{"end":…}` or `{"error":{"code","params"}}`.
+fn error_event(e: &AppError) -> String {
+    format!(
+        "{{\"error\":{}}}",
+        serde_json::to_string(e).unwrap_or_else(|_| "{}".into())
+    )
+}
+
+async fn read_stream(
+    conn: &RpcConn,
+    method: &str,
+    args: Vec<Value>,
+    sink: &(dyn Fn(String) + Sync),
+) -> String {
+    let s = match source(conn, method, args).await {
+        Ok(s) => s,
+        Err(e) => return error_event(&call_error(method, e)),
+    };
+    loop {
+        match stream_recv(&s).await {
+            Ok(Some(v)) => sink(format!("{{\"item\":{}}}", json_text(&v))),
+            Ok(None) => break,
+            Err(e) => return error_event(&call_error(method, e)),
+        }
+    }
+    match stream_result(&s).await {
+        Ok(v) => format!("{{\"end\":{}}}", json_text(&v)),
+        Err(e) => error_event(&call_error(method, e)),
+    }
+}
+
+/// Opens a stream (kind 2, e.g. `admin.peers` or `admin.log` with `live`) and hands its events
+/// to `sink` as JSON text: one `{"item":…}` per item, at the end `{"end":…}` with the result or
+/// `{"error":…}`. Returns the handle for [`close_stream`]. Items keep their key order.
+pub async fn open_stream(
+    c: &Connections,
+    id: u32,
+    method: &str,
+    args: &[String],
+    sink: impl Fn(String) + Send + Sync + 'static,
+) -> Result<u32, AppError> {
+    let conn = get(c, id).await?;
+    let values = parse_args(args)?;
+    let sid = c.next.fetch_add(1, Ordering::Relaxed);
+    let streams = c.streams.clone();
+    let method = method.to_string();
+    // Held until the handle is in the map, so a stream that ends at once still removes itself.
+    let mut open = c.streams.lock().await;
+    let task = tokio::spawn(async move {
+        let last = read_stream(&conn, &method, values, &sink).await;
+        sink(last);
+        streams.lock().await.remove(&sid);
+    });
+    open.insert(sid, (id, task.abort_handle()));
+    Ok(sid)
+}
+
+/// Ends a stream: the node gets a cancellation (ERROR 499); no more events. Unknown handles
+/// are fine (the stream may have ended by itself).
+pub async fn close_stream(c: &Connections, sid: u32) {
+    if let Some((_, task)) = c.streams.lock().await.remove(&sid) {
+        task.abort();
+    }
+}
+
+/// Number of open streams (for tests).
+pub async fn open_streams(c: &Connections) -> usize {
+    c.streams.lock().await.len()
+}
+
+/// A value given directly or the content of a file (root ID `….id`, token file, key).
+fn value_or_file(s: &str) -> String {
+    let p = Path::new(s.trim());
+    if !s.trim().is_empty() && p.is_file() {
+        std::fs::read_to_string(p)
+            .map(|t| t.trim().to_string())
+            .unwrap_or_default()
+    } else {
+        s.trim().to_string()
+    }
+}
+
+fn from_hex(s: &str) -> Option<Vec<u8>> {
+    let s = s.trim();
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok())
+        .collect()
+}
+
+fn invalid(text: &str) -> AppError {
+    app_error("invalidArg", &[("text", text)])
+}
+
+fn root_arg(args: &[String]) -> Result<Vec<u8>, AppError> {
+    let s = args.first().map(|s| value_or_file(s)).unwrap_or_default();
+    parse_root_id_text(&s).ok_or_else(|| invalid("root ID"))
+}
+
+/// Admin operations that need more than JSON arguments; files and texts are read here, never in
+/// the UI (like `alligator node …`, SPEC 11.1):
+///
+/// - `roots.ls` → root IDs in text form; `roots.add` [root ID or `….id` file, PQ key hex or file
+///   (optional)]; `roots.remove` [root ID]
+/// - `tokens.put` [token text or file] → token-ref as `hex:…`
+/// - `revocations.put` [file `….rev`]
+/// - `privacy.export` / `privacy.delete` [peer ID]
+///
+/// The result as JSON text.
+pub async fn admin_op(
+    c: &Connections,
+    id: u32,
+    op: &str,
+    args: &[String],
+) -> Result<String, AppError> {
+    let conn = get(c, id).await?;
+    let method = format!("admin.{op}");
+    let values = match op {
+        "roots.ls" => vec![],
+        "roots.add" => {
+            let mut v = vec![Value::Bytes(root_arg(args)?)];
+            if let Some(k) = args.get(1).filter(|k| !k.trim().is_empty()) {
+                let key = from_hex(&value_or_file(k)).ok_or_else(|| invalid("PQ key (hex)"))?;
+                v.push(Value::Bytes(key));
+            }
+            v
+        }
+        "roots.remove" => vec![Value::Bytes(root_arg(args)?)],
+        "tokens.put" => {
+            let s = args.first().map(|s| value_or_file(s)).unwrap_or_default();
+            let t = parse_token_text(&s).ok_or_else(|| invalid("token"))?;
+            vec![Value::Text(token_text(&t))]
+        }
+        "revocations.put" => {
+            let f = args
+                .first()
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
+            let entry = std::fs::read(&f).map_err(|e| {
+                app_error("fileUnreadable", &[("path", &f), ("text", &e.to_string())])
+            })?;
+            vec![Value::Bytes(entry)]
+        }
+        "privacy.export" | "privacy.delete" => {
+            let p = args
+                .first()
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
+            let peer = parse_peer_id_text(&p).map_err(|_| invalid("peer ID"))?;
+            vec![Value::Bytes(peer.0)]
+        }
+        _ => return Err(app_error("unknownOp", &[("op", op)])),
+    };
+    let v = invoke_name(&conn, &method, values)
+        .await
+        .map_err(|e| call_error(&method, e))?;
+    Ok(match (op, &v) {
+        ("roots.ls", Value::Array(rs)) => {
+            let ids: Vec<serde_json::Value> = rs
+                .iter()
+                .filter_map(|r| match r {
+                    Value::Bytes(b) => Some(serde_json::Value::String(root_id_text(b))),
+                    _ => None,
+                })
+                .collect();
+            serde_json::Value::Array(ids).to_string()
+        }
+        _ => json_text(&v),
+    })
+}
+
 /// Closes all connections (when the app ends).
 pub async fn close_all(c: &Connections) {
+    for (_, (_, task)) in c.streams.lock().await.drain() {
+        task.abort();
+    }
     for (_, conn) in c.open.lock().await.drain() {
         close_rpc(&conn);
     }

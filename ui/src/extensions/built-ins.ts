@@ -8,5 +8,12 @@ import { statusExtension } from "./status-view.tsx"
 import { methodsExtension } from "./methods-panel.tsx"
 import { languageExtension } from "./language-switch.tsx"
 import { appearanceExtension } from "./appearance-switch.tsx"
+import { peersExtension } from "./peers-panel.tsx"
+import { logExtension } from "./log-panel.tsx"
+import { accessExtension } from "./access-panels.tsx"
+import { settingsExtension } from "./settings-panels.tsx"
 
-export const BUILT_INS: AnyServiceDefinition[] = [nodesExtension, statusExtension, methodsExtension, appearanceExtension, languageExtension]
+export const BUILT_INS: AnyServiceDefinition[] = [
+	nodesExtension, statusExtension, methodsExtension, peersExtension, logExtension, accessExtension, settingsExtension,
+	appearanceExtension, languageExtension,
+]

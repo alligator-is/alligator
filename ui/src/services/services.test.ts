@@ -7,7 +7,7 @@ import assert from "node:assert/strict"
 import { createServiceContainer } from "../core/service-container.ts"
 import {
 	CommandServiceIdentity, I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity,
-	ShellServiceIdentity, type Invoke, type Notification,
+	ShellServiceIdentity, type Invoke, type Notification, type StreamEvent,
 } from "../core/identities.ts"
 import { coreServiceDefinitions, createAppContainer } from "../create-app.ts"
 import { argText, createConnectionService, isAppError } from "./connection-service.ts"
@@ -114,6 +114,31 @@ test("network: connect loads $describe, selects the node, calls keep the key ord
 	assert.equal(selection.method.get(), undefined)
 	assert.deepEqual(calls.map((c) => c.command), ["connect", "describe", "call", "disconnect"])
 	container.dispose()
+})
+
+test("streams through the channel; admin operations with texts", async () => {
+	const commands: { command: string, args?: Record<string, unknown> }[] = []
+	const invoke: Invoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+		commands.push({ command, args })
+		if (command === "open_stream") {
+			const channel = args?.onEvent as { on: (text: string) => void }
+			channel.on(`{"item":{"z":1,"a":2}}`)
+			channel.on(`{"end":1}`)
+			return 7 as T
+		}
+		if (command === "admin") return `["root1"]` as T
+		return undefined as T
+	}
+	const c = createConnectionService(invoke, (on) => ({ on }))
+	const events: StreamEvent[] = []
+	assert.equal(await c.openStream(1, "admin.peers", [true], (e) => events.push(e)), 7)
+	assert.deepEqual(events, [{ item: { z: 1, a: 2 } }, { end: 1 }])
+	assert.deepEqual(Object.keys((events[0] as { item: object }).item), ["z", "a"])
+	assert.deepEqual(commands[0]!.args?.args, ["true"])
+	await c.closeStream(7)
+	assert.deepEqual(await c.admin(1, "roots.ls", []), ["root1"])
+	assert.deepEqual(commands.map((x) => x.command), ["open_stream", "close_stream", "admin"])
+	await assert.rejects(createConnectionService(invoke).openStream(1, "x", [], () => {}), (e) => isAppError(e) && e.code === "noTauri")
 })
 
 test("network: errors become notifications with catalog texts and are rethrown", async () => {

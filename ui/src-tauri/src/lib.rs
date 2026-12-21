@@ -6,6 +6,7 @@ pub mod admin;
 
 use admin::{AppError, Connections, TargetInput};
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{Manager, State};
 
 /// What `app_info` reports.
@@ -50,6 +51,38 @@ async fn describe(c: State<'_, Connections>, id: u32) -> Result<String, AppError
     admin::describe(&c, id).await
 }
 
+/// Opens a stream; its events (`{"item"}`, `{"end"}`, `{"error"}` as JSON text) arrive on
+/// `on_event` in order.
+#[tauri::command]
+async fn open_stream(
+    c: State<'_, Connections>,
+    id: u32,
+    method: String,
+    args: Vec<String>,
+    on_event: Channel<String>,
+) -> Result<u32, AppError> {
+    admin::open_stream(&c, id, &method, &args, move |e| {
+        let _ = on_event.send(e);
+    })
+    .await
+}
+
+#[tauri::command]
+async fn close_stream(c: State<'_, Connections>, stream: u32) -> Result<(), AppError> {
+    admin::close_stream(&c, stream).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn admin(
+    c: State<'_, Connections>,
+    id: u32,
+    op: String,
+    args: Vec<String>,
+) -> Result<String, AppError> {
+    admin::admin_op(&c, id, &op, &args).await
+}
+
 /// Starts the app: own identity from the app data folder, then the window.
 pub fn run() {
     tauri::Builder::default()
@@ -61,7 +94,14 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            app_info, connect, disconnect, call, describe
+            app_info,
+            connect,
+            disconnect,
+            call,
+            describe,
+            open_stream,
+            close_stream,
+            admin
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Alligator app");

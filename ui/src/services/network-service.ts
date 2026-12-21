@@ -58,6 +58,18 @@ export function createNetworkService(
 			update(id, (node) => ({ ...node, status }))
 		}),
 		call: (id, method, args) => connection.call(id, method, args),
+		openStream: (id, method, args, onEvent) => guarded("network.streamFailed", async () => {
+			let open = true
+			const stream = await connection.openStream(id, method, args, (e) => { if (open) onEvent(e) })
+			return {
+				dispose() {
+					if (!open) return
+					open = false
+					connection.closeStream(stream).catch(() => {})
+				},
+			}
+		}),
+		admin: (id, op, args) => guarded("network.adminFailed", () => connection.admin(id, op, args)),
 	}
 }
 

@@ -1,7 +1,7 @@
 import { defineService } from "../core/service-container.ts"
 import {
 	ConnectionServiceIdentity,
-	type AppError, type ConnectionInfo, type IConnectionService, type Invoke, type MethodInfo,
+	type AppError, type ConnectionInfo, type IConnectionService, type Invoke, type MakeChannel, type MethodInfo, type StreamEvent,
 } from "../core/identities.ts"
 
 /** Whether `e` is an error of a Tauri command (`{ code, params }`). */
@@ -24,7 +24,7 @@ export function argText(value: unknown): string {
  * object keys keep the node's order. Without Tauri (`invoke` undefined, browser preview) every call
  * fails with `noTauri`.
  */
-export function createConnectionService(invoke: Invoke | undefined): IConnectionService {
+export function createConnectionService(invoke: Invoke | undefined, channel?: MakeChannel): IConnectionService {
 	const run = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
 		if (!invoke) throw { code: "noTauri" } satisfies AppError
 		return await invoke<T>(command, args)
@@ -44,11 +44,22 @@ export function createConnectionService(invoke: Invoke | undefined): IConnection
 		async describe(id) {
 			return JSON.parse(await run<string>("describe", { id })) as MethodInfo[]
 		},
+		async openStream(id, method, args, onEvent) {
+			if (!channel) throw { code: "noTauri" } satisfies AppError
+			const onMessage = (text: string) => onEvent(JSON.parse(text) as StreamEvent)
+			return await run<number>("open_stream", { id, method, args: args.map(argText), onEvent: channel(onMessage) })
+		},
+		async closeStream(stream) {
+			await run("close_stream", { stream })
+		},
+		async admin(id, op, args) {
+			return JSON.parse(await run<string>("admin", { id, op, args }))
+		},
 	}
 }
 
-export const connectionServiceDefinition = (invoke: Invoke | undefined) => defineService({
+export const connectionServiceDefinition = (invoke: Invoke | undefined, channel?: MakeChannel) => defineService({
 	friendlyName: "Connection",
 	produces: [ConnectionServiceIdentity],
-	factory: () => createConnectionService(invoke),
+	factory: () => createConnectionService(invoke, channel),
 })
