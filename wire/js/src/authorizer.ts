@@ -153,6 +153,19 @@ export function addOwnRoot(az: Authorizer, seed: Uint8Array): Uint8Array {
 }
 
 /** Nimmt einen Root auf (admin.roots.add); `false`, wenn die ID nicht zum Profil passt. */
+/** ML-DSA-65-Schlüssel eines Roots, falls bekannt (eigener Root, konfiguriert oder aus dem ersten gültigen Token, 8.11). */
+export function rootPqKeyOf(az: Authorizer, id: Uint8Array): Uint8Array | undefined {
+	return az.roots.find((r) => equalBytes(r.id, id))?.pqKey?.slice();
+}
+
+/** Setzt den ML-DSA-65-Schlüssel eines bekannten Roots (etwa aus `roots/<root-id>.pq`); `false`, wenn der Root fehlt oder der Schlüssel nicht zum Hash passt. */
+export function setRootPqKey(az: Authorizer, id: Uint8Array, key: Uint8Array): boolean {
+	const r = az.roots.find((x) => equalBytes(x.id, id));
+	if (!r || rootIdProfile(id) !== "pq" || id.length !== 68 || key.length !== 1952 || !equalBytes(blake2s(key), id.subarray(36))) return false;
+	r.pqKey = key.slice();
+	return true;
+}
+
 export function addRoot(az: Authorizer, id: Uint8Array, pqKey?: Uint8Array): boolean {
 	if (az.profile === "pq" && rootIdProfile(id) !== "pq") return false;
 	if (az.roots.some((r) => equalBytes(r.id, id))) return true;
@@ -315,7 +328,15 @@ type Outcome = "allow" | "deny" | "limit";
 /** Facts eines Aufrufs höchstens: peer, node, method, kind, time und die `arg`-Facts. */
 const CALL_FACTS = 5 + MAX_ARG_FACTS;
 
+/** Wie runOnce; endet die Auswertung wegen der Zeit, einmal wiederholen (9.2: Wanduhr-Zeit unter Last). */
 function run(az: Authorizer, biscuit: unknown, code: string, timeMicro = az.limits.timeMs * 1000): Outcome {
+	const o = runOnce(az, biscuit, code, timeMicro);
+	if (o !== "time") return o;
+	const again = runOnce(az, biscuit, code, timeMicro);
+	return again === "time" ? "limit" : again;
+}
+
+function runOnce(az: Authorizer, biscuit: unknown, code: string, timeMicro: number): Outcome | "time" {
 	const ab = new az.b.AuthorizerBuilder();
 	// max_steps (nur biscuit-auth) ist unbegrenzt: biscuit-go kennt die Grenze nicht, und schon
 	// 300 Facts im Token oder 2000 in access.datalog überschreiten den Standardwert 1000 (9.2).
@@ -328,7 +349,8 @@ function run(az: Authorizer, biscuit: unknown, code: string, timeMicro = az.limi
 		return "allow";
 	} catch (e) {
 		const err = e as { type?: string; value?: { type?: string } } | undefined;
-		return err?.type === "run_limit" ? "limit" : "deny";
+		if (err?.type !== "run_limit") return "deny";
+		return err.value?.type === "timeout" ? "time" : "limit";
 	}
 }
 

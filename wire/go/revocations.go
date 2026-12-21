@@ -160,6 +160,15 @@ type revRoot struct {
 	entries   map[uint64]revEntry
 	lastPoll  time.Time
 	polling   bool
+	// pending: Einträge aus der Datei eines pq-Roots, solange sein ML-DSA-Schlüssel fehlt
+	// (11.4); sie werden geprüft, sobald er bekannt ist. Bis dahin bleibt die Datei, wie sie ist.
+	pending    [][]byte
+	pendingMax uint64
+}
+
+// waitsForKey: pq-Root ohne ML-DSA-Schlüssel; seine Widerrufe lassen sich nicht prüfen.
+func (r *revRoot) waitsForKey() bool {
+	return r.pqKey == nil && RootIDProfile(r.id) == "pq"
 }
 
 // RevocationStore hält Widerrufe pro Root; sicher für mehrere Verbindungen.
@@ -168,6 +177,25 @@ type RevocationStore struct {
 	dir    string
 	pollMs time.Duration
 	roots  map[string]*revRoot
+	// KeysDir: gelernte ML-DSA-Schlüssel als <root-id hex>.pq dorthin schreiben (11.4);
+	// leer = nicht speichern.
+	KeysDir string
+}
+
+// LoadRootPQKeys liest roots/<root-id hex>.pq für die pq-Roots (11.4). Dateien, die nicht
+// zum Hash in der Root-ID passen, werden übergangen.
+func LoadRootPQKeys(dir string, roots [][]byte) map[string][]byte {
+	out := map[string][]byte{}
+	for _, id := range roots {
+		if RootIDProfile(id) != "pq" {
+			continue
+		}
+		k, err := os.ReadFile(filepath.Join(dir, hex.EncodeToString(id)+".pq"))
+		if err == nil && RootPQKeyMatches(id, k) {
+			out[string(id)] = k
+		}
+	}
+	return out
 }
 
 // NewRevocationStore legt den Speicher an; mit dir werden vorhandene Dateien geladen und
@@ -205,6 +233,15 @@ func loadRevRoot(dir string, root *revRoot, now time.Time) {
 	maxSeq, ok1 := a[0].(uint64)
 	list, ok2 := a[1].([]any)
 	if !ok1 || !ok2 {
+		return
+	}
+	if root.waitsForKey() {
+		for _, e := range list {
+			if b, ok := e.([]byte); ok {
+				root.pending = append(root.pending, b)
+			}
+		}
+		root.pendingMax = maxSeq
 		return
 	}
 	root.maxSeq = maxSeq
@@ -265,7 +302,7 @@ func addToRoot(root *revRoot, entry []byte, now time.Time) (string, Revocation) 
 }
 
 func (s *RevocationStore) save(root *revRoot) {
-	if s.dir == "" {
+	if s.dir == "" || root.waitsForKey() {
 		return
 	}
 	seqs := sortedSeqs(root, 0)
@@ -304,8 +341,8 @@ func AddRevocation(s *RevocationStore, entry []byte, now time.Time) (string, Rev
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	root := s.roots[hex.EncodeToString(p.RootID)]
-	if root == nil {
-		return "root", Revocation{}
+	if root == nil || root.waitsForKey() {
+		return "root", Revocation{} // ohne ML-DSA-Schlüssel nicht prüfbar (11.4)
 	}
 	before := root.maxSeq
 	res, r := addToRoot(root, entry, now)
@@ -413,6 +450,38 @@ func startRevocationPoll(c *RPCConn) {
 	}()
 }
 
+// LearnRootPQKeys übernimmt ML-DSA-65-Schlüssel, die der Speicher noch nicht kennt (Profil
+// pq), etwa aus dem Authorizer, der sie mit dem ersten gültigen Token gelernt hat (8.11),
+// speichert sie in KeysDir und prüft die wartenden Einträge aus der Datei. Gibt deren
+// Revocation-IDs zurück; der Aufrufer gibt sie dem Authorizer.
+func LearnRootPQKeys(s *RevocationStore, keyOf func(rootID []byte) []byte) [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var ids [][]byte
+	now := time.Now()
+	for _, r := range s.roots {
+		if !r.waitsForKey() {
+			continue
+		}
+		k := keyOf(r.id)
+		if k == nil || !RootPQKeyMatches(r.id, k) {
+			continue
+		}
+		r.pqKey = k
+		if s.KeysDir != "" {
+			_ = writeAtomic(filepath.Join(s.KeysDir, hex.EncodeToString(r.id)+".pq"), k)
+		}
+		r.maxSeq = max(r.maxSeq, r.pendingMax)
+		for _, e := range r.pending {
+			if res, rev := addToRoot(r, e, now); res == "ok" {
+				ids = append(ids, rev.RevocationID)
+			}
+		}
+		r.pending, r.pendingMax = nil, 0
+	}
+	return ids
+}
+
 // PollRevocations fragt bei der Gegenseite neue Widerrufe ab, für jeden Root, dessen letzte
 // Abfrage (über alle Verbindungen) mindestens ein Intervall her ist, oder mit force sofort.
 // Neue Einträge kommen in den Speicher und in den Authorizer. Gibt ihre Zahl zurück.
@@ -423,6 +492,9 @@ func PollRevocations(ctx context.Context, c *RPCConn, force bool) int {
 	}
 	PruneRevocations(s, time.Now())
 	var added [][]byte
+	if a := c.cfg.Access; a != nil {
+		added = LearnRootPQKeys(s, func(id []byte) []byte { return RootPQKeyOf(a.Authorizer, id) })
+	}
 	s.mu.Lock()
 	var roots []*revRoot
 	for _, r := range s.roots {

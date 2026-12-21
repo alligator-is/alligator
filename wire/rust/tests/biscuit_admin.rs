@@ -107,3 +107,21 @@ fn widerruf_aus_dem_admin() {
     bad[20] ^= 1;
     assert!(key.verify(&bad, &sig).is_err());
 }
+
+#[test]
+fn textform_der_tokens() {
+    let v = vectors();
+    let tt = &v["token_text"];
+    assert!(!tt["valid"].as_array().unwrap().is_empty());
+    for x in tt["valid"].as_array().unwrap() {
+        let b = parse_token_text(x["text"].as_str().unwrap()).expect("gültig");
+        assert_eq!(hex::encode(b.token), x["token"].as_str().unwrap());
+    }
+    for x in tt["invalid"].as_array().unwrap() {
+        assert!(
+            parse_token_text(x["text"].as_str().unwrap()).is_none(),
+            "angenommen: {}",
+            x["name"]
+        );
+    }
+}

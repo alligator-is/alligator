@@ -1,5 +1,4 @@
 //! Widerrufe gegen vectors/revocation.json und über eine Verbindung (Schritt 3.5).
-//! Im Profil `pq` lehnt Rust ab, bis ML-DSA-65 da ist (T9).
 
 use alligator_wire::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
@@ -34,8 +33,7 @@ fn eintraege_pruefen() {
             &root_id,
             key.as_deref(),
         );
-        // T9: im Profil pq ist jeder Eintrag ungültig (fail-closed)
-        let want = c["valid"].as_bool().unwrap() && root == "classic";
+        let want = c["valid"].as_bool().unwrap();
         assert_eq!(got.is_some(), want, "{}", c["name"]);
         if let Some(r) = got {
             assert_eq!(r.seq, c["seq"].as_u64().unwrap());
@@ -129,6 +127,77 @@ fn speicher_pro_root() {
     assert_eq!(revocations_since(&d2, &root, 0).unwrap().1, 5);
     assert_eq!(revoked_ids(&d2).len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Ein gespeicherter pq-Widerruf überlebt den Neustart nur mit dem ML-DSA-Schlüssel des
+/// Roots; der kommt aus `roots/<root-id>.pq` (11.4) oder wird gelernt und dort gespeichert.
+#[test]
+fn pq_schluessel_datei() {
+    let v = vectors();
+    let c = v["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["root"] == "pq" && c["valid"] == true)
+        .unwrap();
+    let entry = unhex(c["entry"].as_str().unwrap());
+    let key = unhex(c["rootPqKey"].as_str().unwrap());
+    let id = unhex(v["roots"]["pq"]["rootId"].as_str().unwrap());
+    let base = std::env::temp_dir().join(format!("alligator-revpq-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (dir, keys) = (base.join("revocations"), base.join("roots"));
+    let cfg = |k: Option<Vec<u8>>| {
+        vec![RevocationRootConfig {
+            root_id: id.clone(),
+            root_pq_key: k,
+        }]
+    };
+    let now = 1_800_000_000;
+    let mut s =
+        create_revocation_store(cfg(None), Some(dir.clone()), REVOCATION_POLL, now).unwrap();
+    s.keys_dir = Some(keys.clone());
+    assert_eq!(
+        add_revocation(&mut s, &entry, now).0,
+        RevocationResult::Root
+    );
+    assert!(learn_root_pq_keys(&mut s, |_| Some(key.clone())).is_empty());
+    assert_eq!(add_revocation(&mut s, &entry, now).0, RevocationResult::Ok);
+    let got = load_root_pq_keys(&keys, std::slice::from_ref(&id));
+    assert_eq!(
+        got,
+        vec![(id.clone(), key.clone())],
+        "Schlüssel gespeichert"
+    );
+    let with = create_revocation_store(
+        cfg(Some(key.clone())),
+        Some(dir.clone()),
+        REVOCATION_POLL,
+        now,
+    )
+    .unwrap();
+    assert_eq!(revoked_ids(&with).len(), 1);
+    // ohne Schlüssel: Einträge warten, die Datei bleibt, wie sie ist; mit dem Schlüssel
+    // kommen sie heraus (für den Authorizer)
+    let file = dir.join(hex::encode(&id));
+    let before = std::fs::read(&file).unwrap();
+    let mut without =
+        create_revocation_store(cfg(None), Some(dir.clone()), REVOCATION_POLL, now).unwrap();
+    prune_revocations(&mut without, now);
+    assert_eq!(
+        add_revocation(&mut without, &entry, now).0,
+        RevocationResult::Root
+    );
+    assert_eq!(revoked_ids(&without).len(), 0);
+    assert_eq!(std::fs::read(&file).unwrap(), before, "Datei geändert");
+    assert_eq!(
+        learn_root_pq_keys(&mut without, |_| Some(key.clone())).len(),
+        1
+    );
+    assert_eq!(revoked_ids(&without).len(), 1);
+    // falscher Schlüssel in der Datei: übergangen
+    std::fs::write(keys.join(format!("{}.pq", hex::encode(&id))), &key[..100]).unwrap();
+    assert!(load_root_pq_keys(&keys, std::slice::from_ref(&id)).is_empty());
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 // ---- über eine Verbindung ----

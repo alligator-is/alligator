@@ -137,3 +137,34 @@ func TestRevocationFromAdmin(t *testing.T) {
 		t.Fatal("veränderte Signatur angenommen")
 	}
 }
+
+func TestTokenTextVectors(t *testing.T) {
+	var v struct {
+		TokenText struct {
+			Valid []struct {
+				Name  string `json:"name"`
+				Text  string `json:"text"`
+				Token string `json:"token"`
+			} `json:"valid"`
+			Invalid []struct {
+				Name string `json:"name"`
+				Text string `json:"text"`
+			} `json:"invalid"`
+		} `json:"token_text"`
+	}
+	readJSON(t, "../vectors/tokens.json", &v)
+	if len(v.TokenText.Valid) == 0 {
+		t.Fatal("token_text fehlt")
+	}
+	for _, x := range v.TokenText.Valid {
+		b, err := ParseTokenText(x.Text)
+		if err != nil || hex.EncodeToString(b.Token) != x.Token {
+			t.Errorf("%s: %v", x.Name, err)
+		}
+	}
+	for _, x := range v.TokenText.Invalid {
+		if _, err := ParseTokenText(x.Text); err == nil {
+			t.Errorf("angenommen: %s", x.Name)
+		}
+	}
+}

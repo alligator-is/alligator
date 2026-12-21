@@ -41,6 +41,7 @@
           "datalogTimeMs": 5,
           "admissionS": 10
         },
+        "metadata": 1,
         "adminRemote": false
       }
     },
@@ -67,6 +68,7 @@
           "idleTimeoutS": 0,
           "datalogTimeMs": 10
         },
+        "metadata": 2,
         "adminRemote": true
       },
       "config": {
@@ -102,6 +104,7 @@
           "datalogTimeMs": 10,
           "admissionS": 10
         },
+        "metadata": 2,
         "adminRemote": true
       }
     },
@@ -146,6 +149,7 @@
           "datalogTimeMs": 5,
           "admissionS": 10
         },
+        "metadata": 1,
         "adminRemote": false
       }
     },
@@ -187,6 +191,7 @@
           "datalogTimeMs": 5,
           "admissionS": 10
         },
+        "metadata": 1,
         "adminRemote": false
       }
     },
@@ -219,6 +224,7 @@
           "datalogTimeMs": 5,
           "admissionS": 10
         },
+        "metadata": 1,
         "adminRemote": false
       }
     },
@@ -256,6 +262,7 @@
           "datalogTimeMs": 5,
           "admissionS": 10
         },
+        "metadata": 1,
         "adminRemote": false
       }
     },
@@ -299,6 +306,7 @@
           "datalogTimeMs": 5,
           "admissionS": 10
         },
+        "metadata": 1,
         "adminRemote": false
       }
     },
@@ -661,6 +669,89 @@
       "issues": [
         [
           "adminRemote",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "metadata 0",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 0
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 0,
+        "adminRemote": false
+      }
+    },
+    {
+      "name": "metadata zu groß",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 3
+      },
+      "issues": [
+        [
+          "metadata",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "metadata keine ganze Zahl",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 1.5
+      },
+      "issues": [
+        [
+          "metadata",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "metadata als String",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": "1"
+      },
+      "issues": [
+        [
+          "metadata",
           "type"
         ]
       ]

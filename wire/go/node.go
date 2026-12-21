@@ -2,6 +2,7 @@ package wire
 
 import (
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -108,6 +109,9 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	c := n.Config
 	l := c.Limits
 	dir := filepath.Dir(n.Path)
+	if c.Metadata > SupportedMetadataLevel {
+		return nil, fmt.Errorf("metadata %d: diese Stufe ist noch nicht umgesetzt (SPEC 5.3)", c.Metadata)
+	}
 	profile := ProfilePQ
 	if c.Profile == "classic" {
 		profile = ProfileClassic
@@ -128,15 +132,22 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		return nil, err
 	}
 	roots := append(append([][]byte{}, n.Roots...), own)
+	// ML-DSA-Schlüssel aus roots/<root-id>.pq (11.4), bevor der Speicher die Widerrufe
+	// prüft: sonst fielen gespeicherte pq-Widerrufe beim Start weg.
+	keysDir := filepath.Join(dir, "roots")
+	for id, k := range LoadRootPQKeys(keysDir, n.Roots) {
+		SetRootPQKey(az, []byte(id), k)
+	}
 	// Der Speicher lädt nur Dateien bekannter Roots, darum erst nach dem eigenen Root.
 	cfgs := make([]RevocationRootConfig, len(roots))
 	for i, r := range roots {
-		cfgs[i] = RevocationRootConfig{RootID: r}
+		cfgs[i] = RevocationRootConfig{RootID: r, RootPQKey: RootPQKeyOf(az, r)}
 	}
 	revs, err := NewRevocationStore(cfgs, filepath.Join(dir, "revocations"), 0, now)
 	if err != nil {
 		return nil, err
 	}
+	revs.KeysDir = keysDir
 	Revoke(az, RevokedIDs(revs))
 	store, err := NewTokenStore(filepath.Join(dir, "tokens"), 0)
 	if err != nil {

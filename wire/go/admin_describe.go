@@ -43,6 +43,7 @@ var AdminDescribe = map[string]map[string]any{
 		"mode":        sm{"t": "enum", "enum": []any{"open", "closed"}, "opt": true},
 		"listen":      sm{"t": "array", "items": sm{"t": "str"}, "opt": true},
 		"limits":      sm{"t": "map", "values": sm{"t": "uint"}, "opt": true},
+		"metadata":    sm{"t": "uint", "opt": true},
 		"adminRemote": sm{"t": "bool", "opt": true},
 	}}), "result": nullS},
 }

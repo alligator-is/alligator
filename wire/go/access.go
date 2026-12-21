@@ -251,17 +251,24 @@ func startAccess(c *RPCConn) {
 	accessOpened(a, []byte(c.Peer))
 	c.counted = true
 	peer := []byte(c.Peer)
-	if !c.admitted {
-		d := a.Admission
-		if d <= 0 {
-			d = DefaultAdmission
-		}
+	refs := c.SC.RemoteHello.TokenRefs
+	d := a.Admission
+	if d <= 0 {
+		d = DefaultAdmission
+	}
+	c.mu.Lock()
+	c.helloLoad = len(refs) > 0
+	admittedNow := c.admitted
+	c.mu.Unlock()
+	if !admittedNow {
 		c.admitTimer = time.AfterFunc(d, func() {
 			c.mu.Lock()
+			c.helloLoad = false
 			admitted := c.admitted
 			c.mu.Unlock()
 			if admitted {
-				return // ein später widerrufenes Token gibt 403 (8.10), kein Trennen
+				flushPending(c) // ein später widerrufenes Token gibt 403 (8.10), kein Trennen
+				return
 			}
 			if PeerTokenCount(a.Authorizer, peer) > 0 {
 				admit(c)
@@ -270,13 +277,24 @@ func startAccess(c *RPCConn) {
 				shutdown(c)
 			}
 		})
+	} else if len(refs) > 0 {
+		// offener Modus: nicht länger als die Frist auf die Tokens warten
+		c.admitTimer = time.AfterFunc(d, func() {
+			c.mu.Lock()
+			c.helloLoad = false
+			c.mu.Unlock()
+			flushPending(c)
+		})
 	}
-	refs := c.SC.RemoteHello.TokenRefs
 	go func() {
 		loadTokens(context.Background(), c, refs)
+		c.mu.Lock()
+		c.helloLoad = false
+		c.mu.Unlock()
 		if PeerTokenCount(a.Authorizer, peer) > 0 {
 			admit(c)
 		}
+		flushPending(c)
 	}()
 }
 
@@ -288,12 +306,30 @@ func admit(c *RPCConn) {
 		return
 	}
 	c.admitted = true
+	c.mu.Unlock()
+	if c.admitTimer != nil && !c.helloLoadNow() {
+		c.admitTimer.Stop()
+	}
+	flushPending(c)
+}
+
+func (c *RPCConn) helloLoadNow() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.helloLoad
+}
+
+// flushPending bearbeitet zurückgestellte CALLs, sobald der Peer zugelassen ist und die
+// Tokens aus dem HELLO geladen sind.
+func flushPending(c *RPCConn) {
+	c.mu.Lock()
+	if !c.admitted || c.helloLoad || Closed(c) {
+		c.mu.Unlock()
+		return
+	}
 	pending := c.pending
 	c.pending = nil
 	c.mu.Unlock()
-	if c.admitTimer != nil {
-		c.admitTimer.Stop()
-	}
 	for _, f := range pending {
 		if !handleCall(c, f) {
 			shutdown(c)
@@ -343,9 +379,25 @@ func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) {
 			} else if res != "ok" && res != "duplicate" {
 				auditConn(c, "token", res)
 			}
+			if res == "ok" && b.RootPQKey != nil {
+				learnPQKeys(c)
+			}
 		}()
 	}
 	wg.Wait()
+}
+
+// learnPQKeys: Kennt der Authorizer einen neuen ML-DSA-Schlüssel, prüft der
+// Widerrufs-Speicher damit seine wartenden Einträge (11.4). Ein Token, das dort schon
+// widerrufen war, fällt so sofort wieder heraus, vor der Zulassung.
+func learnPQKeys(c *RPCConn) {
+	s, a := c.cfg.Revocations, c.cfg.Access
+	if s == nil || a == nil {
+		return
+	}
+	if ids := LearnRootPQKeys(s, func(id []byte) []byte { return RootPQKeyOf(a.Authorizer, id) }); len(ids) > 0 {
+		Revoke(a.Authorizer, ids)
+	}
 }
 
 // tokenAnswer: $token(token-ref) liefert ein eigenes Token aus (7.1).

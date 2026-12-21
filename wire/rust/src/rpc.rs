@@ -6,7 +6,8 @@ use crate::access::{
 };
 use crate::audit::{AuditLog, audit, now_ms};
 use crate::authorizer::{
-    CallFacts, TokenBundle, add_token, authorize, peer_token_count, token_ref, tokens_per_peer,
+    CallFacts, TokenBundle, add_token, authorize, peer_token_count, root_pq_key, token_ref,
+    tokens_per_peer,
 };
 use crate::bundle::pad_message;
 use crate::callstate::{
@@ -26,8 +27,8 @@ use crate::manifest::{
 use crate::manifest::{KIND_OUTPUT, METHOD_REVOCATIONS};
 use crate::noise::{Transport, decrypt, encrypt};
 use crate::revocations::{
-    MAX_REVOCATIONS_PER_POLL, RevocationResult, RevocationStore, add_revocation, prune_revocations,
-    revocations_since,
+    MAX_REVOCATIONS_PER_POLL, RevocationResult, RevocationStore, add_revocation,
+    learn_root_pq_keys, prune_revocations, revocations_since,
 };
 use crate::transport::BoxStream;
 use crate::transport::{MAX_PLAINTEXT, SecureConn, TransportError, read_frame, write_frame};
@@ -341,8 +342,10 @@ struct State {
     reader: Option<AbortHandle>,
     /// geschlossener Modus: Peer zugelassen (8.10)
     admitted: bool,
-    /// vor der Zulassung zurückgestellte CALLs
+    /// vor der Zulassung oder während `hello_load` zurückgestellte CALLs
     pending: Vec<(u64, u64, Vec<Value>)>,
+    /// Tokens aus dem HELLO werden noch geladen (8.7); CALLs warten, höchstens bis zur Frist
+    hello_load: bool,
 }
 
 pub struct RpcInner {
@@ -420,6 +423,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             reader: None,
             admitted,
             pending: Vec::new(),
+            hello_load: false,
         }),
         live: watch::Sender::new(conn.live),
         done: watch::Sender::new(false),
@@ -731,7 +735,11 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
         }
         let full = st.inbound.len() + st.notes.len() + st.pending.len() >= c.max_inbound;
         // Geschlossener Modus (8.10): bis zur Zulassung nur $token und $present.
-        if !full && !st.admitted && method != METHOD_TOKEN && method != METHOD_PRESENT {
+        if !full
+            && (!st.admitted || st.hello_load)
+            && method != METHOD_TOKEN
+            && method != METHOD_PRESENT
+        {
             st.pending.push((id, method, args));
             return true;
         }
@@ -1417,15 +1425,47 @@ fn start_access(c: &RpcConn) {
         return;
     };
     access_opened(a, &peer.0);
-    if !c.state.lock().unwrap().admitted {
+    let refs = c
+        .remote_hello
+        .as_ref()
+        .map(|h| h.token_refs.clone())
+        .unwrap_or_default();
+    let admitted_now = {
+        let mut st = c.state.lock().unwrap();
+        st.hello_load = !refs.is_empty();
+        st.admitted
+    };
+    if admitted_now && !refs.is_empty() {
+        // offener Modus: nicht länger als die Frist auf die Tokens warten
         let c2 = c.clone();
         let d = a.admission;
         tokio::spawn(async move {
             let mut done = c2.done.subscribe();
             tokio::select! {
                 _ = tokio::time::sleep(d) => {
-                    // schon zugelassen: nichts tun (ein später widerrufenes Token gibt 403, 8.10)
-                    if c2.state.lock().unwrap().admitted {
+                    c2.state.lock().unwrap().hello_load = false;
+                    flush_pending(&c2);
+                }
+                _ = done.wait_for(|d| *d) => {}
+            }
+        });
+    }
+    if !admitted_now {
+        let c2 = c.clone();
+        let d = a.admission;
+        tokio::spawn(async move {
+            let mut done = c2.done.subscribe();
+            tokio::select! {
+                _ = tokio::time::sleep(d) => {
+                    let admitted = {
+                        let mut st = c2.state.lock().unwrap();
+                        st.hello_load = false;
+                        st.admitted
+                    };
+                    // schon zugelassen: nur Zurückgestelltes bearbeiten (ein später
+                    // widerrufenes Token gibt 403, 8.10)
+                    if admitted {
+                        flush_pending(&c2);
                         return;
                     }
                     if has_tokens(&c2) {
@@ -1439,28 +1479,37 @@ fn start_access(c: &RpcConn) {
             }
         });
     }
-    let refs = c
-        .remote_hello
-        .as_ref()
-        .map(|h| h.token_refs.clone())
-        .unwrap_or_default();
     let c2 = c.clone();
     tokio::spawn(async move {
         load_tokens(&c2, refs).await;
+        c2.state.lock().unwrap().hello_load = false;
         if has_tokens(&c2) {
             admit(&c2);
         }
+        flush_pending(&c2);
     });
 }
 
 /// Zulassen: zurückgestellte CALLs jetzt bearbeiten.
 fn admit(c: &RpcConn) {
-    let pending = {
+    {
         let mut st = c.state.lock().unwrap();
         if st.admitted || st.closed {
             return;
         }
         st.admitted = true;
+    }
+    flush_pending(c);
+}
+
+/// Zurückgestellte CALLs bearbeiten, sobald der Peer zugelassen ist und die Tokens aus dem
+/// HELLO geladen sind.
+fn flush_pending(c: &RpcConn) {
+    let pending = {
+        let mut st = c.state.lock().unwrap();
+        if !st.admitted || st.hello_load || st.closed {
+            return;
+        }
         std::mem::take(&mut st.pending)
     };
     for (id, method, args) in pending {
@@ -1511,9 +1560,30 @@ async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
             } else if code != "ok" && code != "duplicate" {
                 audit_conn(&c, "token", code);
             }
+            if code == "ok" && b.root_pq_key.is_some() {
+                learn_pq_keys(&c);
+            }
         });
     }
     while set.join_next().await.is_some() {}
+}
+
+/// Kennt der Authorizer einen neuen ML-DSA-Schlüssel, prüft der Widerrufs-Speicher damit
+/// seine wartenden Einträge (11.4). Ein Token, das dort schon widerrufen war, fällt so
+/// sofort wieder heraus, vor der Zulassung.
+fn learn_pq_keys(c: &RpcConn) {
+    let (Some(s), Some(a)) = (&c.revocations, &c.access) else {
+        return;
+    };
+    // Reihenfolge wie in poll_revocations: erst der Speicher, dann der Authorizer
+    let ids = {
+        let mut st = s.lock().unwrap();
+        let az = a.authorizer.lock().unwrap();
+        learn_root_pq_keys(&mut st, |id| root_pq_key(&az, id))
+    };
+    if !ids.is_empty() {
+        crate::authorizer::revoke(&mut a.authorizer.lock().unwrap(), &ids);
+    }
 }
 
 fn one_ref(args: &[Value]) -> Option<Vec<u8>> {
@@ -1627,12 +1697,16 @@ pub async fn poll_revocations(c: &RpcConn, force: bool) -> usize {
     if rpc_closed(c) {
         return 0;
     }
+    let mut added = Vec::new();
     let ids: Vec<Vec<u8>> = {
         let mut st = s.lock().unwrap();
         prune_revocations(&mut st, now_secs());
+        if let Some(a) = &c.access {
+            let az = a.authorizer.lock().unwrap();
+            added = learn_root_pq_keys(&mut st, |id| root_pq_key(&az, id));
+        }
         st.roots.keys().cloned().collect()
     };
-    let mut added = Vec::new();
     for id in ids {
         let (since, prev) = {
             let mut st = s.lock().unwrap();

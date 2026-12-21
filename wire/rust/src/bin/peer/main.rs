@@ -172,8 +172,10 @@ async fn main() {
         Some("classic") => Profile::Classic,
         _ => Profile::Pq, // Standard (SPEC 1.1)
     };
+    // Stufe aus node.json (11.4), außer --level steht ausdrücklich da
     let level: u64 = arg(&args, "--level")
         .map(|l| l.parse().unwrap_or_else(|_| fail("Stufe ungültig")))
+        .or_else(|| node.as_ref().map(|n| n.config.metadata as u64))
         .unwrap_or(0);
     let tokens: usize = arg(&args, "--tokens")
         .map(|t| {
@@ -228,7 +230,7 @@ async fn main() {
         .unwrap_or(900_000);
     let revs = root_arg
         .clone()
-        .map(|root| new_revocations(root, Duration::from_millis(poll_ms)));
+        .map(|root| new_revocations(root, Duration::from_millis(poll_ms), None));
     if let Some(addr) = listen {
         let audit = arg(&args, "--audit").map(|d| {
             let o = AuditOptions {
@@ -281,11 +283,18 @@ async fn main() {
         let remote = parse_peer_id_text(&arg(&args, "--remote").unwrap_or_default())
             .unwrap_or_else(|_| fail("Peer-ID ungültig"));
         let flag = |n: &str| args.iter().any(|a| a == n || *a == format!("-{n}"));
+        // hex (nur das Token) oder die Textform `alt1…` mit Siegel und Schlüssel (11.2)
         let bundles: Vec<TokenBundle> = arg(&args, "--token")
-            .map(|t| TokenBundle {
-                token: hex_decode(&t).unwrap_or_else(|| fail("Token ungültig")),
-                seal: None,
-                root_pq_key: None,
+            .map(|t| {
+                if t.trim().to_ascii_lowercase().starts_with("alt1") {
+                    parse_token_text(&t).unwrap_or_else(|| fail("Token ungültig"))
+                } else {
+                    TokenBundle {
+                        token: hex_decode(&t).unwrap_or_else(|| fail("Token ungültig")),
+                        seal: None,
+                        root_pq_key: None,
+                    }
+                }
             })
             .into_iter()
             .collect();
@@ -899,10 +908,14 @@ async fn access_client(
     close_rpc(&c2);
 }
 
-fn new_revocations(root: Vec<u8>, poll: Duration) -> Arc<Mutex<RevocationStore>> {
+fn new_revocations(
+    root: Vec<u8>,
+    poll: Duration,
+    pq_key: Option<Vec<u8>>,
+) -> Arc<Mutex<RevocationStore>> {
     let cfg = vec![RevocationRootConfig {
         root_id: root,
-        root_pq_key: None,
+        root_pq_key: pq_key,
     }];
     let s = create_revocation_store(cfg, None, poll, 0).unwrap_or_else(|e| fail(&e.to_string()));
     Arc::new(Mutex::new(s))
@@ -926,7 +939,7 @@ async fn revocation_client(
     let remote: &'static PeerId = Box::leak(Box::new(remote.clone()));
     cfg.remote = Some(remote);
     let svc = service();
-    let store = new_revocations(root, Duration::from_secs(3600));
+    let store = new_revocations(root, Duration::from_secs(3600), tok.root_pq_key.clone());
     let hello = Hello {
         manifest_hash: svc.manifest_hash.clone(),
         token_refs: token_refs_of(std::slice::from_ref(&tok)),

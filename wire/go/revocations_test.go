@@ -1,10 +1,12 @@
 package wire
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -117,6 +119,62 @@ func TestRevocationStore(t *testing.T) {
 	d2, _ := NewRevocationStore(roots, dir, 0, now)
 	if _, maxSeq, _ := RevocationsSince(d2, roots[0].RootID, 0); maxSeq != 5 || len(RevokedIDs(d2)) != 1 {
 		t.Fatal(maxSeq, len(RevokedIDs(d2)))
+	}
+}
+
+// Ein gespeicherter pq-Widerruf überlebt den Neustart nur mit dem ML-DSA-Schlüssel des
+// Roots; der kommt aus roots/<root-id>.pq (11.4) oder wird gelernt und dort gespeichert.
+func TestRevocationPQKeyFile(t *testing.T) {
+	var v revocationVectors
+	readJSON(t, "../vectors/revocation.json", &v)
+	var entry, key []byte
+	for _, c := range v.Cases {
+		if c.Root == "pq" && c.Valid {
+			entry, key = unhexT(t, c.Entry), unhexT(t, c.RootPQKey)
+			break
+		}
+	}
+	id := unhexT(t, v.Roots["pq"].RootID)
+	dir, keys := t.TempDir(), t.TempDir()
+	s, _ := NewRevocationStore([]RevocationRootConfig{{RootID: id}}, dir, 0, time.Now())
+	s.KeysDir = keys
+	if r, _ := AddRevocation(s, entry, time.Now()); r != "root" {
+		t.Fatal("ohne Schlüssel:", r)
+	}
+	if ids := LearnRootPQKeys(s, func([]byte) []byte { return key }); len(ids) != 0 {
+		t.Fatal(ids)
+	}
+	if r, _ := AddRevocation(s, entry, time.Now()); r != "ok" {
+		t.Fatal("mit Schlüssel:", r)
+	}
+	got := LoadRootPQKeys(keys, [][]byte{id})
+	if !bytes.Equal(got[string(id)], key) {
+		t.Fatal("Schlüssel nicht gespeichert")
+	}
+	with, _ := NewRevocationStore([]RevocationRootConfig{{RootID: id, RootPQKey: got[string(id)]}}, dir, 0, time.Now())
+	if len(RevokedIDs(with)) != 1 {
+		t.Fatal(len(RevokedIDs(with)))
+	}
+	// ohne Schlüssel: Einträge warten, die Datei bleibt, wie sie ist; mit dem Schlüssel
+	// kommen sie heraus (für den Authorizer)
+	before, _ := os.ReadFile(filepath.Join(dir, hex.EncodeToString(id)))
+	without, _ := NewRevocationStore([]RevocationRootConfig{{RootID: id}}, dir, 0, time.Now())
+	PruneRevocations(without, time.Now())
+	if r, _ := AddRevocation(without, entry, time.Now()); len(RevokedIDs(without)) != 0 || r != "root" {
+		t.Fatal(len(RevokedIDs(without)), r)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, hex.EncodeToString(id))); !bytes.Equal(before, after) {
+		t.Fatal("Datei geändert")
+	}
+	if ids := LearnRootPQKeys(without, func([]byte) []byte { return key }); len(ids) != 1 || len(RevokedIDs(without)) != 1 {
+		t.Fatal(len(ids))
+	}
+	// falscher Schlüssel in der Datei: übergangen
+	if err := os.WriteFile(filepath.Join(keys, hex.EncodeToString(id)+".pq"), key[:100], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if len(LoadRootPQKeys(keys, [][]byte{id})) != 0 {
+		t.Fatal("kaputte Datei angenommen")
 	}
 }
 

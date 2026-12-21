@@ -10,14 +10,15 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue, createAccess, createTokenStore } from "./access.ts";
 import { createAuditLog } from "./audit.ts";
-import { addOwnRoot, type Authorizer, createAuthorizer, revoke, tokenRef, type TokenBundle } from "./authorizer.ts";
-import { toHex } from "./bytes.ts";
+import { addOwnRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, listenHostPort, type LoadedNode } from "./config.ts";
 import { createIdentity, type Identity } from "./identity.ts";
 import type { Limits } from "./limits.ts";
+import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
 import type { HandshakeConfig } from "./noise.ts";
-import { createRevocationStore, revokedIds } from "./revocations.ts";
+import { createRevocationStore, loadRootPqKeys, revokedIds } from "./revocations.ts";
 import type { RpcConfig } from "./rpc.ts";
 
 /** Alles, was `serveNode` und `listen` für einen Knoten aus `node.json` brauchen. */
@@ -79,6 +80,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	const c = n.config;
 	const l = c.limits;
 	const dir = dirname(n.path);
+	if (c.metadata > SUPPORTED_METADATA_LEVEL) throw new Error(`metadata ${c.metadata}: diese Stufe ist noch nicht umgesetzt (SPEC 5.3)`);
 	const identity = createIdentity(n.seed, c.profile);
 	const authorizer = await createAuthorizer({
 		profile: c.profile,
@@ -90,8 +92,16 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	});
 	const own = addOwnRoot(authorizer, n.seed);
 	const roots = [...n.roots, own];
+	// ML-DSA-Schlüssel aus roots/<root-id>.pq (11.4), bevor der Speicher die Widerrufe prüft:
+	// sonst fielen gespeicherte pq-Widerrufe beim Start weg.
+	const keysDir = join(dir, "roots");
+	for (const [id, k] of loadRootPqKeys(keysDir, n.roots)) setRootPqKey(authorizer, fromHex(id), k);
 	// Der Speicher lädt nur Dateien bekannter Roots, darum erst nach dem eigenen Root.
-	const store = createRevocationStore(roots.map((rootId) => ({ rootId })), { dir: join(dir, "revocations") });
+	const store = createRevocationStore(
+		roots.map((rootId) => ({ rootId, rootPqKey: rootPqKeyOf(authorizer, rootId) })),
+		{ dir: join(dir, "revocations") },
+	);
+	store.keysDir = keysDir;
 	revoke(authorizer, revokedIds(store));
 	const held = loadHeld(heldDir(n.path));
 	const access = createAccess(authorizer, { mode: c.mode, store: createTokenStore(join(dir, "tokens")), admissionMs: l.admissionS * 1000 });

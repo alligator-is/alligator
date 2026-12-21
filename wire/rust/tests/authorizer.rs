@@ -96,12 +96,7 @@ fn ablaeufe_aus_den_vektoren() {
                 };
                 let got = add_token(&mut az, &peer(&a["peer"]), &b).code();
                 let want = s["expect"].as_str().unwrap();
-                if profile == Profile::Pq && want == "ok" {
-                    // T9: ohne ML-DSA-65 lehnt Rust im Profil pq ab (fail-closed).
-                    assert_eq!(got, "seal", "{at}");
-                } else {
-                    assert_eq!(got, want, "{at}: {}", a["token"]);
-                }
+                assert_eq!(got, want, "{at}: {}", a["token"]);
             } else if let Some(r) = s.get("revoke") {
                 let ids: Vec<Vec<u8>> = r
                     .as_array()
@@ -122,10 +117,6 @@ fn ablaeufe_aus_den_vektoren() {
                         now: unix(c["time"].as_str().unwrap()),
                     },
                 );
-                if profile == Profile::Pq {
-                    assert!(!d.allow, "{at}: pq ohne Siegelprüfung darf nichts erlauben");
-                    continue;
-                }
                 let want = Decision {
                     allow: s["expect"]["allow"].as_bool().unwrap(),
                     cached: s["expect"]["cached"].as_bool().unwrap(),
@@ -189,8 +180,40 @@ fn eigener_schluessel_als_root() {
         v["scenarios"][0]["roots"][0].as_str().unwrap()
     );
     assert_eq!(add_token(&mut az, &p1, &basis), AddResult::Ok);
-    // T9: im Profil pq noch nicht (kein ML-DSA-65 in Rust).
+    // Im Profil pq hybrid, mit ML-DSA-65 aus dem Seed (wie js createRoot(seed, "pq")).
     let mut pq =
         new_authorizer(Profile::Pq, &node, &[], &[], DEFAULT_AUTHORIZER_LIMITS, &[]).unwrap();
-    assert_eq!(add_own_root(&mut pq, &[7; 32]), None);
+    let id = add_own_root(&mut pq, &[7; 32]).unwrap();
+    assert_eq!(
+        hex::encode(&id),
+        "8280c001ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c4421194d474ecbcd72b6740fc213b3cbe588034c74d3ac39a06bd1f21ba69444"
+    );
+    assert!(root_pq_key(&pq, &id).is_some());
+}
+
+#[test]
+fn siegel_wie_js() {
+    use alligator_wire::roots::{root_id_from_seed, root_pq_public, sign_seal, verify_seal};
+    use blake2::{Blake2s256, Digest};
+    let seed = [7u8; 32];
+    let id = root_id_from_seed(&seed, Profile::Pq);
+    let rev0 = [0x11u8; 64];
+    // deterministisch: gleiche Bytes wie js sealToken(root, rev0, { deterministic: true })
+    let seal = sign_seal(&seed, &id, &rev0);
+    assert_eq!(seal.len(), 3309);
+    assert_eq!(
+        hex::encode(Blake2s256::digest(&seal)),
+        "d87e4b6eb51b2d6e9f65f8589e7682d8870cf6abf982c4b41f2b1ca8d3ba043d"
+    );
+    let key = root_pq_public(&seed);
+    assert!(verify_seal(&id, &key, &rev0, &seal));
+    let mut bad = seal.clone();
+    bad[100] ^= 1;
+    assert!(!verify_seal(&id, &key, &rev0, &bad));
+    assert!(!verify_seal(&id, &key, &[0x12; 64], &seal));
+    let other = root_pq_public(&[8; 32]);
+    assert!(
+        !verify_seal(&id, &other, &rev0, &seal),
+        "Schlüssel passt nicht zum Hash"
+    );
 }

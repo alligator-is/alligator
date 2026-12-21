@@ -9,8 +9,8 @@ use crate::access::{
 };
 use crate::audit::{AuditLog, AuditOptions, create_audit_log};
 use crate::authorizer::{
-    AuthorizerLimits, TokenBundle, add_own_root, new_authorizer, revoke, set_admin_remote,
-    token_ref,
+    AuthorizerLimits, TokenBundle, add_own_root, new_authorizer, revoke, root_pq_key,
+    set_admin_remote, set_root_pq_key, token_ref,
 };
 use crate::cbor::{decode_value, encode_value};
 use crate::config::{AccessFact, LoadedNode, limit, listen_host_port};
@@ -18,7 +18,8 @@ use crate::identity::{Identity, Profile, create_identity};
 use crate::limits::Limits;
 use crate::noise::HandshakeConfig;
 use crate::revocations::{
-    REVOCATION_POLL, RevocationRootConfig, RevocationStore, create_revocation_store, revoked_ids,
+    REVOCATION_POLL, RevocationRootConfig, RevocationStore, create_revocation_store,
+    load_root_pq_keys, revoked_ids,
 };
 use crate::rpc::RpcConfig;
 use std::path::{Path, PathBuf};
@@ -40,8 +41,7 @@ pub struct NodeSetup {
     pub idle_timeout: Option<Duration>,
     /// Adressen aus `listen` als `host:port`.
     pub listen: Vec<String>,
-    /// Root-IDs aus `roots` und der eigene Root (8.1; im Profil `pq` fehlt er, solange
-    /// ML-DSA in Rust fehlt).
+    /// Root-IDs aus `roots` und der eigene Root (8.1; im Profil `pq` hybrid).
     pub roots: Vec<Vec<u8>>,
     /// Pfad von `node.json` (für die Admin-API, 11.1).
     pub path: PathBuf,
@@ -112,6 +112,12 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     let c = &n.config;
     let l = |name: &str| limit(&c.limits, name);
     let dir = n.path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    if c.metadata > crate::hello::SUPPORTED_METADATA_LEVEL {
+        return Err(format!(
+            "metadata {}: diese Stufe ist noch nicht umgesetzt (SPEC 5.3)",
+            c.metadata
+        ));
+    }
     let profile = if c.profile == "classic" {
         Profile::Classic
     } else {
@@ -139,21 +145,28 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     set_admin_remote(&mut az, c.admin_remote);
     let mut roots = n.roots.clone();
     roots.extend(add_own_root(&mut az, seed));
+    // ML-DSA-Schlüssel aus roots/<root-id>.pq (11.4), bevor der Speicher die Widerrufe
+    // prüft: sonst fielen gespeicherte pq-Widerrufe beim Start weg.
+    let keys_dir = dir.join("roots");
+    for (id, k) in load_root_pq_keys(&keys_dir, &n.roots) {
+        set_root_pq_key(&mut az, &id, &k);
+    }
     // Der Speicher lädt nur Dateien bekannter Roots, darum erst nach dem eigenen Root.
     let cfgs = roots
         .iter()
         .map(|r| RevocationRootConfig {
             root_id: r.clone(),
-            root_pq_key: None,
+            root_pq_key: root_pq_key(&az, r),
         })
         .collect();
-    let revs = create_revocation_store(
+    let mut revs = create_revocation_store(
         cfgs,
         Some(dir.join("revocations")),
         REVOCATION_POLL,
         now_ms / 1000,
     )
     .map_err(|e| e.to_string())?;
+    revs.keys_dir = Some(keys_dir);
     revoke(&mut az, &revoked_ids(&revs));
     let store = create_token_store(Some(dir.join("tokens")), DEFAULT_TOKEN_STORE_SIZE)
         .map_err(|e| e.to_string())?;

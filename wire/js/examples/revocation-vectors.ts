@@ -39,7 +39,7 @@ function signPq(o: { root: Root; payload: Uint8Array; body?: Uint8Array; order?:
 	const body = o.body ?? new Uint8Array();
 	const tbs = (p: Uint8Array) => encodeValue(["Signature", body, p, AAD, o.payload]);
 	const sEd: Value = [hdr(-8), new Map(), ed25519.sign(tbs(hdr(-8)), o.root.seed)];
-	const sPq: Value = [hdr(-49), new Map(), ml_dsa65.sign(tbs(hdr(-49)), o.pqKey ?? o.root.mldsa!.secretKey)];
+	const sPq: Value = [hdr(-49), new Map(), ml_dsa65.sign(tbs(hdr(-49)), o.pqKey ?? o.root.mldsa!.secretKey, { extraEntropy: false })];
 	const sigs = o.order === "pq-ed" ? [sPq, sEd] : o.order === "ed" ? [sEd] : [sEd, sPq];
 	return encodeValue([body, new Map(), o.payload, sigs]);
 }
@@ -49,17 +49,17 @@ const cases: Case[] = [];
 const add = (name: string, root: "classic" | "pq", entry: Uint8Array, valid: boolean, rootPqKey?: Uint8Array | null) => cases.push({ name, root, entry, valid, rootPqKey });
 
 // gültig
-add("classic gültig", "classic", signRevocation(classic, 1, rid(0xa1), BIS), true);
-add("classic ohne Ablauf (bis 0)", "classic", signRevocation(classic, 2, rid(0xa2), 0), true);
-add("pq gültig", "pq", signRevocation(pq, 1, rid(0xb1), BIS), true);
+add("classic gültig", "classic", signRevocation(classic, 1, rid(0xa1), BIS, { deterministic: true }), true);
+add("classic ohne Ablauf (bis 0)", "classic", signRevocation(classic, 2, rid(0xa2), 0, { deterministic: true }), true);
+add("pq gültig", "pq", signRevocation(pq, 1, rid(0xb1), BIS, { deterministic: true }), true);
 // ungültig, classic
 const p1 = payloadOf(classic, 3, rid(0xa3), BIS);
 add("classic ohne external_aad", "classic", sign1({ root: classic, payload: p1, aad: new Uint8Array() }), false);
 add("classic aad eines Adress-Records", "classic", sign1({ root: classic, payload: p1, aad: enc("alligator-wire/2 addr") }), false);
-add("classic Eintrag eines anderen Roots", "classic", signRevocation(other, 3, rid(0xa3), BIS), false);
+add("classic Eintrag eines anderen Roots", "classic", signRevocation(other, 3, rid(0xa3), BIS, { deterministic: true }), false);
 add("classic Root-ID in der Payload falsch", "classic", sign1({ root: classic, payload: payloadOf(other, 3, rid(0xa3), BIS) }), false);
 {
-	const good = signRevocation(classic, 3, rid(0xa3), BIS);
+	const good = signRevocation(classic, 3, rid(0xa3), BIS, { deterministic: true });
 	const bad = good.slice();
 	bad[bad.length - 70] = bad[bad.length - 70]! ^ 1; // ein Byte in der Payload (bis)
 	add("classic Payload nachträglich verändert", "classic", bad, false);
@@ -80,7 +80,7 @@ add("classic bis als Text", "classic", sign1({ root: classic, payload: payloadOf
 add("classic Signatur mit falschem Schlüssel", "classic", sign1({ root: classic, payload: p1, key: other.seed }), false);
 {
 	// nicht kanonisch: Länge der Signatur mit 2 statt 1 Byte codiert (59 0040 statt 58 40)
-	const good = signRevocation(classic, 6, rid(0xa6), BIS);
+	const good = signRevocation(classic, 6, rid(0xa6), BIS, { deterministic: true });
 	const i = good.length - 66;
 	const bad = new Uint8Array([...good.subarray(0, i), 0x59, 0x00, 0x40, ...good.subarray(i + 2)]);
 	add("classic nicht kanonisches CBOR", "classic", bad, false);
@@ -106,8 +106,8 @@ add("pq nur Ed25519-Signatur", "pq", signPq({ root: pq, payload: pp, order: "ed"
 add("pq Signaturen vertauscht", "pq", signPq({ root: pq, payload: pp, order: "pq-ed" }), false);
 add("pq ML-DSA mit fremdem Schlüssel", "pq", signPq({ root: pq, payload: pp, pqKey: otherPq.mldsa!.secretKey }), false);
 add("pq protected Header des COSE_Sign nicht leer", "pq", signPq({ root: pq, payload: pp, body: hdr(-8) }), false);
-add("pq falscher rootPqKey", "pq", signRevocation(pq, 2, rid(0xb2), BIS), false, otherPq.mldsa!.publicKey);
-add("pq ohne rootPqKey", "pq", signRevocation(pq, 2, rid(0xb2), BIS), false, null);
+add("pq falscher rootPqKey", "pq", signRevocation(pq, 2, rid(0xb2), BIS, { deterministic: true }), false, otherPq.mldsa!.publicKey);
+add("pq ohne rootPqKey", "pq", signRevocation(pq, 2, rid(0xb2), BIS, { deterministic: true }), false, null);
 add("pq als COSE_Sign1", "pq", sign1({ root: pq, payload: pp }), false);
 
 // Erwartungen aus der eigenen Prüfung (und gegen das Soll oben)
@@ -130,13 +130,13 @@ const outCases = cases.map((c) => {
 const NOW = new Date("2027-01-01T00:00:00Z");
 const LATER = new Date("2027-06-01T00:00:00Z");
 const e = {
-	s1: signRevocation(classic, 1, rid(0xc1), BIS),
-	s2: signRevocation(classic, 2, rid(0xc2), 0),
-	s5: signRevocation(classic, 5, rid(0xc5), BIS),
-	s3: signRevocation(classic, 3, rid(0xc3), 1767225600), // 2026-01-01: schon abgelaufen
-	s4: signRevocation(classic, 4, rid(0xc4), BIS),
-	s2b: signRevocation(classic, 2, rid(0xc9), 0), // gleiche seq, andere ID
-	foreign: signRevocation(other, 1, rid(0xd1), BIS),
+	s1: signRevocation(classic, 1, rid(0xc1), BIS, { deterministic: true }),
+	s2: signRevocation(classic, 2, rid(0xc2), 0, { deterministic: true }),
+	s5: signRevocation(classic, 5, rid(0xc5), BIS, { deterministic: true }),
+	s3: signRevocation(classic, 3, rid(0xc3), 1767225600, { deterministic: true }), // 2026-01-01: schon abgelaufen
+	s4: signRevocation(classic, 4, rid(0xc4), BIS, { deterministic: true }),
+	s2b: signRevocation(classic, 2, rid(0xc9), 0, { deterministic: true }), // gleiche seq, andere ID
+	foreign: signRevocation(other, 1, rid(0xd1), BIS, { deterministic: true }),
 	bad: sign1({ root: classic, payload: payloadOf(classic, 6, rid(0xc6), BIS), aad: new Uint8Array() }),
 };
 const store = createRevocationStore([{ rootId: classic.rootId }]);

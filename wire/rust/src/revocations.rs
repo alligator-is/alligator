@@ -2,11 +2,11 @@
 //! Root und Antworten auf `$revocations`. Gleiches Verhalten wie js/src/revocations.ts und
 //! go/revocations.go (vectors/revocation.json).
 //!
-//! Offen (T9): Rust hat noch kein ML-DSA-65. Einträge im Profil `pq` gelten darum als
-//! ungültig (fail-closed), bis die Prüfung da ist.
+//! Einträge im Profil `pq` tragen zwei Signaturen (Ed25519 und ML-DSA-65); beide müssen
+//! gültig sein.
 
 use crate::cbor::{Value, decode_value, encode_value};
-use crate::roots::root_id_profile;
+use crate::roots::{mldsa_verify, root_id_profile, root_pq_key_matches};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -21,6 +21,8 @@ const MAX_UINT: i128 = (1 << 53) - 1;
 
 const REVOKE_AAD: &[u8] = b"alligator-wire/2 revoke";
 const HDR_EDDSA: [u8; 3] = [0xa1, 0x01, 0x27];
+/// `{1: -49}` (ML-DSA-65).
+const HDR_MLDSA65: [u8; 4] = [0xa1, 0x01, 0x38, 0x30];
 
 /// Die Payload eines Widerrufs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,15 +75,54 @@ fn revocation_parts(entry: &[u8]) -> Option<(Vec<Value>, Revocation)> {
     Some((a, r))
 }
 
-/// Prüft einen Eintrag gegen die Root-ID, streng nach 8.8. Profil `pq`: immer ungültig,
-/// solange ML-DSA-65 fehlt (T9).
+fn verify_ed(key: &[u8], msg: &[u8], sig: &[u8]) -> Option<()> {
+    let key = VerifyingKey::from_bytes(key.try_into().ok()?).ok()?;
+    key.verify(msg, &Signature::from_slice(sig).ok()?).ok()
+}
+
+/// Prüft einen Eintrag gegen die Root-ID, streng nach 8.8. Profil `pq`: COSE_Sign mit
+/// Ed25519 und ML-DSA-65; `root_pq_key` muss zum Hash in der Root-ID passen.
 pub fn verify_revocation(
     entry: &[u8],
     root_id: &[u8],
-    _root_pq_key: Option<&[u8]>,
+    root_pq_key: Option<&[u8]>,
 ) -> Option<Revocation> {
     let (a, r) = revocation_parts(entry)?;
-    if r.root_id != root_id || root_id_profile(root_id) != "classic" || root_id.len() != 34 {
+    if r.root_id != root_id {
+        return None;
+    }
+    if root_id_profile(root_id) == "pq" {
+        let pq_key = root_pq_key.filter(|k| root_pq_key_matches(root_id, k))?;
+        let (Value::Bytes(body), Value::Bytes(payload), Value::Array(sigs)) = (&a[0], &a[2], &a[3])
+        else {
+            return None;
+        };
+        if !body.is_empty() || sigs.len() != 2 {
+            return None;
+        }
+        let part = |s: &Value, hdr: &[u8]| -> Option<(Vec<u8>, Vec<u8>)> {
+            let Value::Array(x) = s else { return None };
+            match x.as_slice() {
+                [Value::Bytes(p), m, Value::Bytes(sig)] if p.as_slice() == hdr && empty_map(m) => {
+                    let tbs = encode_value(&Value::Array(vec![
+                        Value::Text("Signature".into()),
+                        Value::Bytes(body.clone()),
+                        Value::Bytes(p.clone()),
+                        Value::Bytes(REVOKE_AAD.to_vec()),
+                        Value::Bytes(payload.clone()),
+                    ]))
+                    .ok()?;
+                    Some((tbs, sig.clone()))
+                }
+                _ => None,
+            }
+        };
+        let (tbs_ed, sig_ed) = part(&sigs[0], &HDR_EDDSA)?;
+        let (tbs_pq, sig_pq) = part(&sigs[1], &HDR_MLDSA65)?;
+        verify_ed(&root_id[4..36], &tbs_ed, &sig_ed)?;
+        return mldsa_verify(pq_key, &tbs_pq, b"", &sig_pq).then_some(r);
+    }
+    if root_id.len() != 34 {
         return None;
     }
     let (Value::Bytes(prot), Value::Bytes(payload), Value::Bytes(sig)) = (&a[0], &a[2], &a[3])
@@ -98,10 +139,42 @@ pub fn verify_revocation(
         Value::Bytes(payload.clone()),
     ]))
     .ok()?;
-    let key = VerifyingKey::from_bytes(root_id[2..].try_into().ok()?).ok()?;
-    let sig = Signature::from_slice(sig).ok()?;
-    key.verify(&tbs, &sig).ok()?;
+    verify_ed(&root_id[2..], &tbs, sig)?;
     Some(r)
+}
+
+/// Übernimmt ML-DSA-65-Schlüssel, die der Speicher noch nicht kennt (Profil `pq`), etwa aus
+/// dem Authorizer, der sie mit dem ersten gültigen Token gelernt hat (8.11), speichert sie
+/// in `keys_dir` und prüft die wartenden Einträge aus der Datei. Gibt deren Revocation-IDs
+/// zurück; der Aufrufer gibt sie dem Authorizer.
+pub fn learn_root_pq_keys(
+    s: &mut RevocationStore,
+    key_of: impl Fn(&[u8]) -> Option<Vec<u8>>,
+) -> Vec<Vec<u8>> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let mut ids = Vec::new();
+    for r in s.roots.values_mut() {
+        if !r.waits_for_key() {
+            continue;
+        }
+        let Some(k) = key_of(&r.id).filter(|k| root_pq_key_matches(&r.id, k)) else {
+            continue;
+        };
+        if let Some(d) = &s.keys_dir {
+            let _ = crate::node::write_atomic(&d.join(format!("{}.pq", hex(&r.id))), &k);
+        }
+        r.pq_key = Some(k);
+        r.max_seq = r.max_seq.max(r.pending_max);
+        for e in std::mem::take(&mut r.pending) {
+            if let (RevocationResult::Ok, Some(x)) = add_to_root(r, &e, now) {
+                ids.push(x.revocation_id);
+            }
+        }
+        r.pending_max = 0;
+    }
+    ids
 }
 
 /// Ergebnis von `add_revocation`.
@@ -139,6 +212,17 @@ pub(crate) struct RevRoot {
     entries: HashMap<u64, (Vec<u8>, Revocation)>,
     pub(crate) last_poll: Option<Instant>,
     pub(crate) polling: bool,
+    /// Einträge aus der Datei eines pq-Roots, solange sein ML-DSA-Schlüssel fehlt (11.4);
+    /// sie werden geprüft, sobald er bekannt ist. Bis dahin bleibt die Datei, wie sie ist.
+    pending: Vec<Vec<u8>>,
+    pending_max: u64,
+}
+
+impl RevRoot {
+    /// pq-Root ohne ML-DSA-Schlüssel: seine Widerrufe lassen sich nicht prüfen.
+    fn waits_for_key(&self) -> bool {
+        self.pq_key.is_none() && root_id_profile(&self.id) == "pq"
+    }
 }
 
 /// Widerrufe pro Root. Der Aufrufer legt den Speicher in einen Mutex.
@@ -146,6 +230,21 @@ pub struct RevocationStore {
     dir: Option<PathBuf>,
     pub(crate) poll: Duration,
     pub(crate) roots: HashMap<Vec<u8>, RevRoot>,
+    /// Gelernte ML-DSA-Schlüssel als `<root-id hex>.pq` dorthin schreiben (11.4).
+    pub keys_dir: Option<PathBuf>,
+}
+
+/// Liest `roots/<root-id hex>.pq` für die pq-Roots (11.4). Dateien, die nicht zum Hash in
+/// der Root-ID passen, werden übergangen.
+pub fn load_root_pq_keys(dir: &std::path::Path, roots: &[Vec<u8>]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    roots
+        .iter()
+        .filter(|id| root_id_profile(id) == "pq")
+        .filter_map(|id| {
+            let k = std::fs::read(dir.join(format!("{}.pq", hex(id)))).ok()?;
+            root_pq_key_matches(id, &k).then(|| (id.clone(), k))
+        })
+        .collect()
 }
 
 fn hex(b: &[u8]) -> String {
@@ -167,6 +266,7 @@ pub fn create_revocation_store(
         dir,
         poll,
         roots: HashMap::new(),
+        keys_dir: None,
     };
     if let Some(d) = &s.dir {
         std::fs::create_dir_all(d)?;
@@ -186,6 +286,8 @@ fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> R
         entries: HashMap::new(),
         last_poll: None,
         polling: false,
+        pending: Vec::new(),
+        pending_max: 0,
     };
     let Some(raw) = dir
         .as_ref()
@@ -196,11 +298,19 @@ fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> R
     if let Ok(Value::Array(a)) = decode_value(&raw)
         && let [Value::Int(max), Value::Array(list)] = a.as_slice()
     {
-        root.max_seq = (*max).clamp(0, MAX_UINT) as u64;
-        for e in list {
-            if let Value::Bytes(b) = e {
-                add_to_root(&mut root, b, now_secs);
-            }
+        let max = (*max).clamp(0, MAX_UINT) as u64;
+        let list = list.iter().filter_map(|e| match e {
+            Value::Bytes(b) => Some(b.clone()),
+            _ => None,
+        });
+        if root.waits_for_key() {
+            root.pending = list.collect();
+            root.pending_max = max;
+            return root;
+        }
+        root.max_seq = max;
+        for b in list {
+            add_to_root(&mut root, &b, now_secs);
         }
     }
     root
@@ -263,6 +373,9 @@ fn sorted_seqs(root: &RevRoot, since: u64) -> Vec<u64> {
 
 fn save(dir: &Option<PathBuf>, root: &RevRoot) {
     let Some(d) = dir else { return };
+    if root.waits_for_key() {
+        return; // Datei bleibt, wie sie ist (11.4)
+    }
     let list = sorted_seqs(root, 0)
         .into_iter()
         .map(|q| Value::Bytes(root.entries[&q].0.clone()))
@@ -290,7 +403,8 @@ pub fn add_revocation(
         return (RevocationResult::Invalid, None);
     };
     let dir = s.dir.clone();
-    let Some(root) = s.roots.get_mut(&p.root_id) else {
+    let Some(root) = s.roots.get_mut(&p.root_id).filter(|r| !r.waits_for_key()) else {
+        // unbekannt, oder pq-Root ohne ML-DSA-Schlüssel: nicht prüfbar (11.4)
         return (RevocationResult::Root, None);
     };
     let before = root.max_seq;

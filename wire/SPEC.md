@@ -1,4 +1,4 @@
-# Alligator Wire v2 – Protokoll-Spezifikation (Entwurf 0.42)
+# Alligator Wire v2 – Protokoll-Spezifikation (Entwurf 0.44)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -400,7 +400,9 @@ HELLO_R = [features, manifest-hash, [* token-ref],
 - `static-ek-r` darf nur stehen, wenn `kem-ct-r` `null` war; sonst ist HELLO_R ein
   Verbindungsfehler (5.1).
 - Über eine Verbindung, in der ein `kem-ct-r` oder `kem-ct-i` `null` war, DÜRFEN keine
-  Frames gesendet werden. Sie dient nur dem Abruf des Schlüssels. Der Responder schließt
+  Frames gesendet werden. Sie dient nur dem Abruf des Schlüssels. Beim Abruf
+  (`kem-ct-r = null`) SOLL der Initiator darum keine `token-ref`s senden (17 Byte pro
+  Token gespart). Der Responder schließt
   sie direkt nach HELLO_R; die zufällige Wartezeit aus Abschnitt 4 gilt nur für
   gescheiterte Handshakes.
 - Pro Verbindungswunsch baut der Initiator höchstens **zweimal** neu auf (Abruf von
@@ -1161,6 +1163,10 @@ spätere Version geplant.
 - `token-ref = BLAKE2s-256(token-bytes)[0..16]`
 - Das HELLO enthält nur `token-ref`s, nicht die Tokens selbst. Weitere Tokens kann ein
   Peer während der Verbindung mit `$present` nachreichen (Abschnitt 7.1).
+- Bis die Tokens aus dem HELLO geladen oder abgelehnt sind, stellt der Knoten CALLs
+  zurück (außer `$token` und `$present`), in beiden Modi und höchstens bis zur Frist
+  der Zulassung (8.10). Sonst entscheidet der Zufall, ob ein Aufruf, den erst ein
+  solches Token erlaubt, `403` bekommt. NOTIFYs werden nicht zurückgestellt.
 - Kennt der Authorizer eine Referenz nicht, ruft er beim Peer `$token(token-ref)` auf.
   Er MUSS den Hash prüfen und SOLL das Token (mit Siegel) dauerhaft unter seiner
   Referenz speichern. Der Hash geht nur über `token-bytes`.
@@ -1616,7 +1622,8 @@ Anwendung DARF andere wählen. `$describe` liefert für jede
 Admin-Methode `desc`, `args`, bei Streams `item`, und `result` (7.2); die Schemas stehen
 in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben Bytes.
 `admin.config.set` nimmt ein `struct` mit `mode` (`open`/`closed`), `listen`, `limits`
-(Map mit `uint`) und `adminRemote`; jeder andere Schlüssel ist `unknown`.
+(Map mit `uint`), `metadata` (`uint`, 0–2) und `adminRemote`; jeder andere Schlüssel ist
+`unknown`.
 
 | Methode | kind | Argumente | Ergebnis bzw. Items |
 |---|---|---|---|
@@ -1874,6 +1881,11 @@ Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
   ersten gültigen Token des Roots oder aus `admin.roots.add` und speichert ihn als
   `roots/<root-id hex>.pq` neben `node.json`. Bis dahin kann er Widerrufe dieses Roots
   nicht prüfen und weist sie mit `root` ab.
+  Beim Start liest er die `.pq`-Dateien, bevor er `revocations/` lädt. Fehlt eine, bleiben
+  die gespeicherten Einträge dieses Roots ungeprüft liegen (die Datei wird nicht
+  überschrieben) und werden geprüft, sobald der Schlüssel bekannt ist; ihre
+  Revocation-IDs gehen dann sofort in den Authorizer, noch bevor das Token, das den
+  Schlüssel brachte, einen Peer zulässt.
 - **Lokaler Transport** (11.1): Ein Knoten aus `node.json` lauscht zusätzlich auf der
   Standardadresse (Windows `\\.\pipe\alligator-wire-<peer-id>`, sonst `node.sock`
   neben `node.json`). Einen Schlüssel dafür gibt es noch nicht; ein späterer Schlüssel
@@ -2416,7 +2428,7 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | Async | – | `tokio` | – |
 | Biscuit | `github.com/eclipse-biscuit/biscuit-go/v2` v2.2.3 (nur Datalog v3.0) | `biscuit-auth` 7.0.0 | `@biscuit-auth/biscuit-wasm` 0.7.0 (WASM) |
 | ML-KEM (pq) | `crypto/mlkem` (Standardbibliothek ab Go 1.24; `mlkemtest` für Vektoren ab 1.26; `NewDecapsulationKey768(seed)` für die Ableitung aus `d ‖ z`) | `ml-kem` | `@noble/post-quantum` (`ml_kem768.keygen(seed)`) |
-| ML-DSA-65 (Roots) | zu wählen: Standardbibliothek oder `circl` | `ml-dsa` | `@noble/post-quantum` (`ml_dsa65`; Kontext und deterministisches Signieren geprüft) |
+| ML-DSA-65 (Roots) | `crypto/mldsa` (Standardbibliothek) | `ml-dsa` 0.1.3 (RustCrypto, ohne Standard-Features, mit `alloc`; `ExpandedSigningKey::from_seed(ξ)`, `sign_deterministic`, `verify_with_context`) | `@noble/post-quantum` (`ml_dsa65`; Kontext und deterministisches Signieren geprüft) |
 | CEL (Workflows) | `github.com/google/cel-go` | `cel-interpreter` | `cel-js` o. ä. (zu wählen) |
 | Argon2id, XChaCha20 (Root-Datei) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
 | Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp`, `github.com/jackpal/go-nat-pmp` | `igd-next` | `@achingbrain/nat-port-mapper` (eigenständig, nicht libp2p) |
@@ -2716,6 +2728,54 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (ML-DSA-65 in Rust, 2026-12-21):
+- Rust prüft Siegel (8.11) und Widerrufe im Profil `pq` (`COSE_Sign` mit Ed25519 und
+  ML-DSA-65, Header `{1: -49}`) mit der Crate `ml-dsa` 0.1.3; der eigene Root ist im
+  Profil `pq` hybrid. Das deterministische Siegel aus dem Seed ist Byte für Byte gleich
+  wie in JS (`sealToken(…, { deterministic: true })`). Alle pq-Abläufe aus
+  `authorizer.json` und alle pq-Einträge aus `revocation.json` gelten jetzt auch in Rust.
+- `authorizer.json` hat einen neuen pq-Ablauf: Schlüssel eines anderen Roots (`seal`)
+  und eine eingeschränkte Kopie mit dem Siegel des Originals (`ok`). Neu erzeugt mit
+  `node examples/authorizer-vectors.ts … --ergaenzen` (nur angehängt).
+- Der Widerrufs-Speicher übernimmt den ML-DSA-Schlüssel eines Roots vom Authorizer,
+  sobald dieser ihn aus einem gültigen Token kennt (vor jeder Abfrage, alle drei
+  Sprachen). Vorher konnte ein Knoten mit pq-Root aus `roots` (ohne `.pq`-Datei) keinen
+  pq-Widerruf annehmen.
+- Die Test-Peers nehmen bei `--token` auch die Textform `alt1…`. Das Interop prüft
+  Zugang, Widerruf, Audit-Log und die Abnahmen von Phase 3 und 3b jetzt in beiden
+  Profilen (je 9 Kombinationen, alle grün).
+- **Gefunden**: Fehlte beim Start der ML-DSA-Schlüssel eines pq-Roots, verwarf der
+  Speicher die gespeicherten pq-Widerrufe, behielt aber `maxSeq` aus der Datei. Der
+  Knoten holte sie nie wieder, und widerrufene Tokens galten nach dem Neustart wieder.
+  Jetzt liest der Knoten `roots/<root-id>.pq` vor `revocations/`, ungeprüfte Einträge
+  warten, und gelernte Schlüssel werden gespeichert (11.4). Ohne Schlüssel antworten
+  alle drei jetzt `root` statt `invalid`, wie 11.4 es verlangt.
+- **Gefunden**: Im Profil `pq` kostete eine warme Verbindung mit Token beim ersten
+  Kontakt 34 statt 17 Byte mehr: Die `token-ref`s standen auch im HELLO der
+  Abruf-Verbindung, die keine Frames trägt. Jetzt fehlen sie dort (4.1, SOLL).
+- **Gefunden**: Der Rust-Knoten nahm beim Lernen des Schlüssels die Sperren von
+  Authorizer und Widerrufs-Speicher in umgekehrter Reihenfolge wie die Abfrage der
+  Widerrufe. Nach dem ersten Token im Profil `pq` blieb er hängen. Jetzt überall erst der
+  Speicher, dann der Authorizer.
+- `metadata` in `node.json` (11.4) in allen drei Sprachen: geprüft wie die Grenzen
+  (ganze Zahl 0–2, `vectors/config.json`), in `admin.config.get` und `.set` und im Schema
+  von `admin.config.set`. Ein Knoten aus der Datei bietet die Stufe im HELLO an; Stufe 2
+  lehnt er beim Start ab, solange sie nicht umgesetzt ist (Phase 2b).
+
+Im Code geprüft (offene Punkte, 2026-12-21):
+- Token-Textform (11.2): `tokens.json` hat `token_text` (4 gültige Texte, 8 ungültige:
+  Füllbits ungleich null, Padding, Präfix eines Tickets, Leerzeichen innen); Go
+  vergleicht jetzt wie bei Peer-ID und Ticket die Neucodierung.
+- `js/examples/revocation-vectors.ts` signiert ML-DSA deterministisch
+  (`signRevocation(…, { deterministic: true })`); `revocation.json` ist reproduzierbar
+  (die Einträge im Profil `pq` haben sich dabei einmal geändert).
+- CALLs warten auf die Tokens aus dem HELLO (8.7), in allen drei Implementierungen;
+  vorher bekam ein Aufruf unter Last gelegentlich `403`.
+- Datalog: Endet die Auswertung wegen der Zeit, wird sie einmal wiederholt (9.2), in
+  allen drei Implementierungen (JS `run_limit`/`timeout`, Go
+  `ErrWorldRunLimitTimeout`, Rust `RunLimit::Timeout`). Ein Test mit Frist 300 ms ist
+  auf 1 s gestellt. Die TS-Suite war danach 8 von 8 Mal grün.
+
 Im Code geprüft (Schritt 4.4, 2026-12-21):
 - Tickets (2) in allen drei Implementierungen gegen `vectors/ticket.json` (aus Go):
   7 gültige (classic und pq, mit und ohne `static-ek`, 16 Adressen, Relay, lokale
@@ -2774,14 +2834,7 @@ Im Code geprüft (nach der Abnahme Phase 3b, 2026-12-21):
   zeigt lokal dieselbe Peer-ID wie über das Netz.
 
 Noch offen:
-- Go `ParseTokenText` (11.2) nimmt Füllbits ungleich null an (`encoding/base32`
-  ignoriert sie), JS und Rust lehnen ab: wie bei Peer-ID und Ticket die Neucodierung
-  vergleichen; Vektor in `tokens.json`.
 - QR-Code einmal mit einer Handy-Kamera lesen (kein QR-Leser auf dem Testrechner).
-- Zeitkritische TS-Tests wackeln unter Last gelegentlich (Aufruf mit 403, bevor das
-  Token angekommen ist): auf Ereignisse warten statt auf Zeit.
-- `js/examples/revocation-vectors.ts` deterministisch machen (ML-DSA mit
-  `extraEntropy: false` beim Erzeugen der Vektoren).
 - Adress-Record (2): `seq = max(jetzt, letzte eigene seq + 1)` kommt mit dem
   Veröffentlichen (`$lookup`).
 - Multiaddr (2): In JS werden übrige Versuche erst geschlossen, wenn sie fertig sind
@@ -2793,25 +2846,13 @@ Noch offen:
   bisher ein Knoten zur Zeit.
 - Schemas: `input` (Items des Eingabe-Streams) wird noch nicht geprüft; Schemas werden
   beim Anlegen des Dienstes noch nicht geprüft (7.2).
-- ML-DSA-65 in Rust: Bis dahin lehnt der Authorizer in Rust im Profil `pq` jedes Token
-  ab (fail-closed), ebenso jeden Widerruf im Profil `pq`. Den Widerruf im Profil `pq`
-  prüfen bisher JS und Go; danach
-  `vectors/tokens.json` um das Profil `pq` erweitern und den Zugang sowie die Abnahmen
-  von Phase 3 und 3b auch im Profil `pq` über alle drei Sprachen prüfen.
-- ML-DSA-Schlüssel der Roots in `roots/<root-id>.pq` (11.4): `admin.roots.add` schreibt
-  die Datei (3b.2); beim Start lesen und aus dem ersten gültigen Token übernehmen fehlt
-  noch.
 - Lokaler Transport unter Unix: Go nur mit `GOOS=linux go vet` geprüft, Rust nur
   geschrieben (kein Linux-Ziel installiert); gelaufen ist nur die Named Pipe. In CI unter
   Linux laufen lassen. Schlüssel `local` in `node.json` (11.4) fehlt noch.
-- Datalog-Auswertung einmal wiederholen, wenn sie wegen der Zeit endet (9.2).
 - Audit-Log: Fristen werden beim Start und beim Schreiben durchgesetzt (spätestens
   24 h nach dem letzten Mal); schreibt ein Knoten tagelang nichts, fehlt ein täglicher
   Timer (14.3). Eine Tagesdatei mit unvollständigem letztem Eintrag wird beim Aufräumen
   noch nicht gekürzt (gelesen wird sie seit 3b.1 bis zum kaputten Eintrag).
-- `metadata` in `node.json` (11.4): `nodeFromConfig` liest den Schlüssel noch nicht; die
-  Knoten aus der Datei laufen bisher mit Stufe 0. Ebenso fehlt er noch in
-  `admin.config.get` und `.set`.
 - Lücken bei `seq` (8.8): Kommt `seq` 7 vor 6 an (z. B. über
   `admin.revocations.put`), fragt der Knoten ab 7 und holt 6 nie. Vorschlag: `seq`
   steigt pro Root genau um 1, abgefragt wird ab der höchsten `seq` ohne Lücke darunter
@@ -3014,6 +3055,24 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.43 → 0.44 (ML-DSA-65 in Rust, Abnahmen im Profil pq)
+
+- **A.3**: ML-DSA-65 in Go `crypto/mldsa`, in Rust `ml-dsa` 0.1.3.
+- **4.1**: Beim Abruf (`kem-ct-r = null`) SOLL der Initiator keine `token-ref`s senden.
+- **11.1**: `admin.config.set` nimmt auch `metadata`.
+- **11.4**: `.pq`-Dateien vor `revocations/` lesen; ohne Schlüssel bleiben gespeicherte
+  Einträge ungeprüft liegen und werden geprüft, sobald der Schlüssel kommt.
+- **A.5**: Rust prüft Siegel und pq-Widerrufe; Widerrufs-Speicher lernt den
+  ML-DSA-Schlüssel vom Authorizer; Zugang, Widerruf und Abnahmen 3 und 3b auch im Profil
+  `pq` über alle drei Sprachen.
+
+### 0.42 → 0.43 (offene Punkte, Teil 1)
+
+- **8.7**: CALLs warten auf die Tokens aus dem HELLO (beide Modi, höchstens bis zur
+  Frist); NOTIFYs nicht.
+- **A.5**: Token-Textform in Go streng, Vektoren `token_text`; Widerrufs-Vektoren
+  reproduzierbar; Wiederholung der Datalog-Auswertung nach Zeitablauf umgesetzt.
 
 ### 0.41 → 0.42 (Befunde aus Schritt 4.4)
 

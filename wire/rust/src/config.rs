@@ -52,6 +52,8 @@ pub struct NodeConfigFile {
     pub mode: String,
     pub access: Option<String>,
     pub limits: NodeLimits,
+    /// Metadaten-Stufe 0–2 (5.3), Bits 0–1 der Features im HELLO; Standard 1.
+    pub metadata: u8,
     /// `admin.roots.*` und `admin.config.set` auch über das Netz (11.1).
     pub admin_remote: bool,
 }
@@ -66,7 +68,8 @@ impl NodeConfigFile {
             .collect();
         json!({"v": 1, "seed": self.seed, "appKey": self.app_key, "profile": self.profile,
             "listen": self.listen, "roots": self.roots, "mode": self.mode,
-            "access": self.access, "limits": limits, "adminRemote": self.admin_remote})
+            "access": self.access, "limits": limits, "metadata": self.metadata,
+            "adminRemote": self.admin_remote})
     }
 }
 
@@ -81,7 +84,7 @@ pub struct ConfigIssue {
 /// Meldet einen Befund (Pfad, Code, Text).
 type AddIssue<'a> = dyn FnMut(&str, &'static str, String) + 'a;
 
-const TOP_KEYS: [&str; 10] = [
+const TOP_KEYS: [&str; 11] = [
     "v",
     "seed",
     "appKey",
@@ -89,6 +92,7 @@ const TOP_KEYS: [&str; 10] = [
     "listen",
     "roots",
     "mode",
+    "metadata",
     "access",
     "limits",
     "adminRemote",
@@ -240,6 +244,20 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         }
     }
     let mut access = None;
+    let metadata = match obj.get("metadata") {
+        None => 1,
+        Some(v) => match check_int(v, 0, crate::hello::MAX_METADATA_LEVEL as i64) {
+            Ok(n) => n as u8,
+            Err(code) => {
+                add(
+                    "metadata",
+                    code,
+                    "„metadata“ muss eine ganze Zahl von 0 bis 2 sein (SPEC 5.3)".into(),
+                );
+                1
+            }
+        },
+    };
     let admin_remote = match obj.get("adminRemote") {
         None => false,
         Some(J::Bool(b)) => *b,
@@ -360,6 +378,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         mode,
         access,
         limits,
+        metadata,
         admin_remote,
     })
 }

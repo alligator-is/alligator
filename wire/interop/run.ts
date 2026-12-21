@@ -76,7 +76,7 @@ import { auditEntryFromValue } from "../js/src/audit.ts";
 import { decodeFrames, encodeFrames, type Frame } from "../js/src/frames.ts";
 import { connectHello, recv, send } from "../js/src/transport.ts";
 import { createIdentity, parsePeerIdText, peerIdText } from "../js/src/identity.ts";
-import { createRoot, inspectToken, issueToken, rootIdEd25519, rootIdText, signRevocation } from "../js/src/roots.ts";
+import { createRoot, inspectToken, issueToken, rootIdEd25519, rootIdText, signRevocation, tokenText, type IssuedToken } from "../js/src/roots.ts";
 import { loadBiscuit, tokenPrecheck } from "../js/src/biscuit.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -366,44 +366,46 @@ for (const profile of profiles) {
 	}
 }
 
-// Zugang (PLANUNG 3.4): Token vom Admin in TypeScript, im Profil classic (Rust prüft im
-// Profil pq noch kein Siegel, T9).
-const accessRows: Array<{ server: Lang; client: Lang; cell: Cell }> = [];
+/** `--token` für die Test-Peers: hex im Profil classic, die Textform mit Siegel und Schlüssel im Profil pq (11.2). */
+const tokArg = (t: IssuedToken) => (t.seal ? tokenText(t) : toHex(t.token));
+
+// Zugang (PLANUNG 3.4): Token vom Admin in TypeScript, in beiden Profilen.
+const accessRows: Array<{ profile: Profile; server: Lang; client: Lang; cell: Cell }> = [];
 // Audit-Log (PLANUNG 3.6): Dateien jedes Servers aus dem Zugangs-Teil, gelesen mit TypeScript.
-const auditRows: Array<{ server: Lang; cell: Cell }> = [];
+const auditRows: Array<{ profile: Profile; server: Lang; cell: Cell }> = [];
 // Widerruf (PLANUNG 3.5): der Server fragt den Client alle 300 ms ab; danach echo 403.
-const revokeRows: Array<{ server: Lang; client: Lang; cell: Cell }> = [];
-if (profiles.includes("classic")) {
-	const adminRoot = createRoot(fromHex("07".repeat(32)), "classic");
-	const holder = createIdentity(fromHex(CLIENT_SEED), "classic").peerId;
-	const { token } = await issueToken(adminRoot, { holder, rights: ["echo"], expires: new Date(Date.now() + 86_400_000) });
+const revokeRows: Array<{ profile: Profile; server: Lang; client: Lang; cell: Cell }> = [];
+for (const prof of profiles) {
+	const adminRoot = createRoot(fromHex("07".repeat(32)), prof);
+	const holder = createIdentity(fromHex(CLIENT_SEED), prof).peerId;
+	const issued = await issueToken(adminRoot, { holder, rights: ["echo"], expires: new Date(Date.now() + 86_400_000) });
 	for (const server of langs) {
 		const auditDir = mkdtempSync(join(tmpdir(), `alligator-audit-${server}-`));
-		const s = await startServer(server, "classic", 0, ["--root", toHex(adminRoot.rootId), "--admission-ms", "300", "--audit", auditDir]);
+		const s = await startServer(server, prof, 0, ["--root", toHex(adminRoot.rootId), "--admission-ms", "300", "--audit", auditDir]);
 		try {
 			for (const client of langs) {
-				const r = await runClient(client, s.port, ["--remote", s.peerId, "--profile", "classic", "--token", toHex(token)]);
+				const r = await runClient(client, s.port, ["--remote", s.peerId, "--profile", prof, "--token", tokArg(issued)]);
 				const ok = r.code === 0 && r.out === "ok access";
-				accessRows.push({ server, client, cell: { ok, text: ok ? "ok" : "FEHLER", detail: r.out } });
+				accessRows.push({ profile: prof, server, client, cell: { ok, text: ok ? "ok" : "FEHLER", detail: r.out } });
 			}
 		} finally {
 			s.child.kill();
 		}
-		auditRows.push({ server, cell: checkAudit(auditDir, langs.length) });
+		auditRows.push({ profile: prof, server, cell: checkAudit(auditDir, langs.length) });
 		rmSync(auditDir, { recursive: true, force: true });
 	}
 	// Jede Kombination braucht ein eigenes Token: der Server kennt die früheren Widerrufe schon.
 	let seq = 0;
 	for (const server of langs) {
-		const s = await startServer(server, "classic", 0, ["--root", toHex(adminRoot.rootId), "--admission-ms", "300", "--poll-ms", "300"]);
+		const s = await startServer(server, prof, 0, ["--root", toHex(adminRoot.rootId), "--admission-ms", "300", "--poll-ms", "300"]);
 		try {
 			for (const client of langs) {
-				const t = (await issueToken(adminRoot, { holder, rights: ["echo"], expires: new Date(Date.now() + 86_400_000) })).token;
-				const revocationId = (await inspectToken(t, adminRoot.rootId)).blocks[0]!.revocationId;
+				const it = await issueToken(adminRoot, { holder, rights: ["echo"], expires: new Date(Date.now() + 86_400_000) });
+				const revocationId = (await inspectToken(it.token, adminRoot.rootId)).blocks[0]!.revocationId;
 				const entry = signRevocation(adminRoot, ++seq, revocationId, Math.floor(Date.now() / 1000) + 86_400);
-				const r = await runClient(client, s.port, ["--remote", s.peerId, "--profile", "classic", "--token", toHex(t), "--root", toHex(adminRoot.rootId), "--revocation", toHex(entry)]);
+				const r = await runClient(client, s.port, ["--remote", s.peerId, "--profile", prof, "--token", tokArg(it), "--root", toHex(adminRoot.rootId), "--revocation", toHex(entry)]);
 				const ok = r.code === 0 && r.out === "ok revoked";
-				revokeRows.push({ server, client, cell: { ok, text: ok ? "ok" : "FEHLER", detail: r.out } });
+				revokeRows.push({ profile: prof, server, client, cell: { ok, text: ok ? "ok" : "FEHLER", detail: r.out } });
 			}
 		} finally {
 			s.child.kill();
@@ -413,34 +415,37 @@ if (profiles.includes("classic")) {
 
 /** Größe des Handshakes im Profil classic, Stufe 0, ohne Tokens (Byte-Zählung oben). */
 const CLASSIC_HANDSHAKE = 222;
+/** Im Profil pq: erster Kontakt (Abruf und Aufbau), Stufe 0, ohne Tokens. */
+const PQ_HANDSHAKE = 9632;
 
-// Abnahme Phase 3 (PLANUNG 5.3), Profil classic.
-const acceptRows: Array<{ server: Lang; client: Lang; cells: Cell[] }> = [];
-const closedRows: Array<{ server: Lang; cell: Cell }> = [];
-const v31Results: Array<{ server: Lang; details: string[] }> = [];
+// Abnahme Phase 3 (PLANUNG 5.3), in beiden Profilen.
+const acceptRows: Array<{ profile: Profile; server: Lang; client: Lang; cells: Cell[] }> = [];
+const closedRows: Array<{ profile: Profile; server: Lang; cell: Cell }> = [];
+const v31Results: Array<{ profile: Profile; server: Lang; details: string[] }> = [];
 const sleep = (ms: number) => new Promise((res) => setTimeout(res, ms));
-if (profiles.includes("classic")) {
-	const adminRoot = createRoot(fromHex("07".repeat(32)), "classic");
-	const holder = createIdentity(fromHex(CLIENT_SEED), "classic").peerId;
+for (const prof of profiles) {
+	const adminRoot = createRoot(fromHex("07".repeat(32)), prof);
+	const holder = createIdentity(fromHex(CLIENT_SEED), prof).peerId;
 	const expires = new Date(Date.now() + 30 * 86_400_000);
-	const example = (await issueToken(adminRoot, { holder, groups: ["admins"], rights: ["echo"], expires })).token;
-	const plain = (await issueToken(adminRoot, { holder, rights: ["echo"], expires })).token;
-	const v31 = await attenuateRaw(plain, adminRoot.rootId, 'check if method($m), $m != "callback";');
-	if (!(() => { try { tokenPrecheck(v31); return false; } catch { return true; } })()) throw new Error("Token mit != besteht die Vorprüfung");
+	const example = await issueToken(adminRoot, { holder, groups: ["admins"], rights: ["echo"], expires });
+	const plain = await issueToken(adminRoot, { holder, rights: ["echo"], expires });
+	// Eine Einschränkung ändert Block 0 nicht: das Siegel bleibt gültig (8.11).
+	const v31: IssuedToken = { ...plain, token: await attenuateRaw(plain.token, adminRoot.rootId, 'check if method($m), $m != "callback";') };
+	if (!(() => { try { tokenPrecheck(v31.token); return false; } catch { return true; } })()) throw new Error("Token mit != besteht die Vorprüfung");
 	const accessText = 'group_prefix("admins", "kontakte.");\ngroup_right("admins", "lb.addrs");';
 	for (const server of langs) {
 		const auditDir = mkdtempSync(join(tmpdir(), `alligator-accept-${server}-`));
-		const s = await startServer(server, "classic", 0, ["--root", toHex(adminRoot.rootId), "--admission-ms", "300", "--access", accessText, "--audit", auditDir]);
+		const s = await startServer(server, prof, 0, ["--root", toHex(adminRoot.rootId), "--admission-ms", "300", "--access", accessText, "--audit", auditDir]);
 		try {
 			for (const client of langs) {
 				await sleep(1100); // neues Fenster für die Handshake-Rate (9.2)
-				const base = ["--remote", s.peerId, "--profile", "classic"];
-				const ex = await runClient(client, s.port, [...base, "--token", toHex(example), "--example"]);
+				const base = ["--remote", s.peerId, "--profile", prof];
+				const ex = await runClient(client, s.port, [...base, "--token", tokArg(example), "--example"]);
 				const exCell = { ok: ex.code === 0 && ex.out === "ok example", text: ex.code === 0 && ex.out === "ok example" ? "ok" : "FEHLER", detail: ex.out };
-				const v = await runClient(client, s.port, [...base, "--token", toHex(v31), "--closed"]);
+				const v = await runClient(client, s.port, [...base, "--token", tokArg(v31), "--closed"]);
 				const vOk = v.code === 0 && /^ok closed \d+$/.test(v.out);
 				const vCell = { ok: vOk, text: vOk ? "zu" : "FEHLER", detail: v.out };
-				acceptRows.push({ server, client, cells: [exCell, vCell, await checkWarmToken(client, s, plain)] });
+				acceptRows.push({ profile: prof, server, client, cells: [exCell, vCell, await checkWarmToken(client, s, plain)] });
 			}
 		} finally {
 			s.child.kill();
@@ -450,68 +455,71 @@ if (profiles.includes("classic")) {
 			.flatMap((f) => decodeSequence(readFileSync(join(auditDir, f))).map((x) => auditEntryFromValue(x)))
 			.filter((e) => e?.kind === "token")
 			.map((e) => e!.detail);
-		v31Results.push({ server, details });
+		v31Results.push({ profile: prof, server, details });
 		rmSync(auditDir, { recursive: true, force: true });
 	}
 	// Standardfrist (10 s): alle drei Clients gleichzeitig, ohne Token.
 	for (const server of langs) {
-		const s = await startServer(server, "classic", 0, ["--root", toHex(adminRoot.rootId)]);
+		const s = await startServer(server, prof, 0, ["--root", toHex(adminRoot.rootId)]);
 		try {
-			const runs = await Promise.all(langs.map((client) => runClient(client, s.port, ["--remote", s.peerId, "--profile", "classic", "--closed"])));
+			const runs = await Promise.all(langs.map((client) => runClient(client, s.port, ["--remote", s.peerId, "--profile", prof, "--closed"])));
 			const ms = runs.map((x) => Number(/^ok closed (\d+)$/.exec(x.out)?.[1] ?? NaN));
 			const ok = runs.every((x) => x.code === 0) && ms.every((m) => m >= 9_000 && m <= 10_500);
-			closedRows.push({ server, cell: { ok, text: ok ? "ok" : "FEHLER", detail: runs.map((x, i) => `${langs[i]}: ${x.out}`).join("; ") } });
+			closedRows.push({ profile: prof, server, cell: { ok, text: ok ? "ok" : "FEHLER", detail: runs.map((x, i) => `${langs[i]}: ${x.out}`).join("; ") } });
 		} finally {
 			s.child.kill();
 		}
 	}
 }
 
-// Knoten aus node.json (PLANUNG 3b.0), Profil classic.
-const configRows: Array<{ server: Lang; cells: Cell[] }> = [];
-const adminLines: string[] = [];
+// Knoten aus node.json (PLANUNG 3b.0), in beiden Profilen.
+const configRows: Array<{ profile: Profile; server: Lang; cells: Cell[] }> = [];
+/** Ausgaben pro Profil: alle Server und Clients eines Profils müssen gleich antworten. */
+const adminLines: Record<string, string[]> = {};
 const writeLines: string[] = [];
 const WRITE_PREFIX = "ok write roots=403 config.set=403 groups.set=0 groups=2 config=closed/1 tokens=0 rev=400";
 const WRITE_EXACT = "ok write roots=1 config.set=0 groups.set=0 groups=2 config=closed/2 tokens=0 rev=400";
 const LOCAL_PREFIX = "ok local roots=1/2/1 add=0 remove=0 echo=lokal describe=";
 const LOCAL_SCHEMA = " schema=400 args[0].seed: unknown";
-const localLines: string[] = [];
-if (profiles.includes("classic")) {
-	const adminRoot = createRoot(fromHex("07".repeat(32)), "classic");
-	const holder = createIdentity(fromHex(CLIENT_SEED), "classic").peerId;
-	const example = (await issueToken(adminRoot, { holder, groups: ["admins"], rights: ["echo"], expires: new Date(Date.now() + 30 * 86_400_000) })).token;
-	const adminToken = (await issueToken(adminRoot, { holder, prefixes: ["admin."], expires: new Date(Date.now() + 30 * 86_400_000) })).token;
-	const exactToken = (await issueToken(adminRoot, { holder, rights: ["admin.roots.ls", "admin.config.set"], prefixes: ["admin."], expires: new Date(Date.now() + 30 * 86_400_000) })).token;
-	const otherRoot = toHex(createRoot(fromHex("08".repeat(32)), "classic").rootId);
+const localLines: Record<string, string[]> = {};
+for (const prof of profiles) {
+	const admin: string[] = (adminLines[prof] = []);
+	const locals: string[] = (localLines[prof] = []);
+	const adminRoot = createRoot(fromHex("07".repeat(32)), prof);
+	const holder = createIdentity(fromHex(CLIENT_SEED), prof).peerId;
+	const example = await issueToken(adminRoot, { holder, groups: ["admins"], rights: ["echo"], expires: new Date(Date.now() + 30 * 86_400_000) });
+	const adminToken = await issueToken(adminRoot, { holder, prefixes: ["admin."], expires: new Date(Date.now() + 30 * 86_400_000) });
+	const exactToken = await issueToken(adminRoot, { holder, rights: ["admin.roots.ls", "admin.config.set"], prefixes: ["admin."], expires: new Date(Date.now() + 30 * 86_400_000) });
+	const otherRoot = toHex(createRoot(fromHex("08".repeat(32)), prof).rootId);
 	for (const server of langs) {
 		const dir = mkdtempSync(join(tmpdir(), `alligator-config-${server}-`));
 		writeFileSync(join(dir, "node.seed"), SERVER_SEED + "\n");
 		writeFileSync(join(dir, "access.datalog"), 'group_prefix("admins", "kontakte.");\ngroup_right("admins", "lb.addrs");\n');
-		const json = { v: 1, seed: "node.seed", appKey: "interop", profile: "classic", roots: [rootIdText(adminRoot.rootId)], access: "access.datalog", limits: { admissionS: 1 }, adminRemote: true };
+		const json = { v: 1, seed: "node.seed", appKey: "interop", profile: prof, roots: [rootIdText(adminRoot.rootId)], access: "access.datalog", limits: { admissionS: 1 }, adminRemote: true };
 		writeFileSync(join(dir, "node.json"), JSON.stringify(json, null, "\t"));
 		// eigene Adresse, damit ein anderer Knoten mit demselben Seed nicht stört
-		const localAt = process.platform === "win32" ? `\\\\.\\pipe\\alligator-wire-interop-${process.pid}-${server}` : join(dir, "node.sock");
-		const s = await startServer(server, "classic", 0, ["--config", join(dir, "node.json"), "--local", localAt]);
-		const writeAll = async (port: number, peerId: string, token: Uint8Array) => {
+		const localAt = process.platform === "win32" ? `\\\\.\\pipe\\alligator-wire-interop-${process.pid}-${prof}-${server}` : join(dir, "node.sock");
+		const s = await startServer(server, prof, 0, ["--config", join(dir, "node.json"), "--local", localAt]);
+		const writeAll = async (port: number, peerId: string, token: IssuedToken) => {
 			const out: string[] = [];
-			for (const client of langs) out.push((await runClient(client, port, ["--remote", peerId, "--profile", "classic", "--token", toHex(token), "--admin-write"])).out);
+			for (const client of langs) out.push((await runClient(client, port, ["--remote", peerId, "--profile", prof, "--token", tokArg(token), "--admin-write"])).out);
 			return out;
 		};
 		let write: string[] = [];
 		const cells: Cell[] = [];
 		try {
 			for (const client of langs) {
-				const base = ["--remote", s.peerId, "--profile", "classic"];
-				const ex = await runClient(client, s.port, [...base, "--token", toHex(example), "--example"]);
+				const base = ["--remote", s.peerId, "--profile", prof];
+				const ex = await runClient(client, s.port, [...base, "--token", tokArg(example), "--example"]);
 				const closed = await runClient(client, s.port, [...base, "--closed"]);
 				const ms = Number(/^ok closed (\d+)$/.exec(closed.out)?.[1] ?? NaN);
 				const ok = ex.out === "ok example" && ms >= 900 && ms <= 1500;
 				cells.push({ ok, text: ok ? `ok ${ms} ms` : "FEHLER", detail: `${ex.out}; ${closed.out}` });
 			}
 			const lines: string[] = [];
-			for (const client of langs) lines.push((await runClient(client, s.port, ["--remote", s.peerId, "--profile", "classic", "--token", toHex(adminToken), "--admin"])).out);
-			adminLines.push(...lines);
-			const same = lines.every((l) => l.startsWith("ok admin ") && l === adminLines[0]);
+			for (const client of langs) lines.push((await runClient(client, s.port, ["--remote", s.peerId, "--profile", prof, "--token", tokArg(adminToken), "--admin"])).out);
+			admin.push(...lines);
+			const same = lines.every((l) => l.startsWith("ok admin ") && l === admin[0]);
 			cells.push({ ok: same, text: same ? "gleich" : "VERSCHIEDEN", detail: lines.join(" | ") });
 			write = [...(await writeAll(s.port, s.peerId, adminToken)), ...(await writeAll(s.port, s.peerId, exactToken))];
 		} finally {
@@ -522,12 +530,12 @@ if (profiles.includes("classic")) {
 		cells.push({ ok: tokens.length === 3, text: `${tokens.length} Token`, detail: tokens.join(",") });
 		cells.push(checkAudit(join(dir, "audit"), langs.length));
 		// Neustart: Änderungen aus node.json und access.datalog gelten weiter
-		const s2 = await startServer(server, "classic", 0, ["--config", join(dir, "node.json"), "--local", localAt]);
+		const s2 = await startServer(server, prof, 0, ["--config", join(dir, "node.json"), "--local", localAt]);
 		const local: string[] = [];
 		try {
-			write.push((await runClient(server, s2.port, ["--remote", s2.peerId, "--profile", "classic", "--token", toHex(exactToken), "--admin-write"])).out);
+			write.push((await runClient(server, s2.port, ["--remote", s2.peerId, "--profile", prof, "--token", tokArg(exactToken), "--admin-write"])).out);
 			// Lokaler Transport (3b.3): ohne Token, Root hinzufügen und entfernen
-			for (const client of langs) local.push((await runClient(client, s2.port, ["--local", localAt, "--remote", s2.peerId, "--profile", "classic", "--root", otherRoot])).out);
+			for (const client of langs) local.push((await runClient(client, s2.port, ["--local", localAt, "--remote", s2.peerId, "--profile", prof, "--root", otherRoot])).out);
 		} finally {
 			await stopChild(s2.child);
 		}
@@ -543,11 +551,11 @@ if (profiles.includes("classic")) {
 			access.includes('group_prefix("ops", "kontakte.");');
 		writeLines.push(...write);
 		cells.push({ ok: writeOk, text: writeOk ? "ok" : "FEHLER", detail: `${write.join(" | ")}; node.json limits ${JSON.stringify(saved.limits)}; access.datalog ${JSON.stringify(access)}` });
-		const first = localLines[0] ?? local[0] ?? "";
+		const first = locals[0] ?? local[0] ?? "";
 		const localOk = local.every((l) => l === first && l.startsWith(LOCAL_PREFIX) && l.endsWith(LOCAL_SCHEMA)) && saved.roots?.length === 1;
-		localLines.push(...local);
+		locals.push(...local);
 		cells.push({ ok: localOk, text: localOk ? "ok" : "FEHLER", detail: `${local.join(" | ")}; node.json roots ${JSON.stringify(saved.roots)}` });
-		configRows.push({ server, cells });
+		configRows.push({ profile: prof, server, cells });
 		rmSync(dir, { recursive: true, force: true });
 	}
 }
@@ -576,18 +584,23 @@ async function attenuateRaw(token: Uint8Array, rootId: Uint8Array, code: string)
  * (Handshake, $manifest, echo, echo), echo warm 26/24 und höchstens 18 Byte mehr im
  * Handshake.
  */
-async function checkWarmToken(client: Lang, s: Server, token: Uint8Array): Promise<Cell> {
-	const args = ["--remote", s.peerId, "--profile", "classic", "--token", toHex(token), "--measure"];
+async function checkWarmToken(client: Lang, s: Server, token: IssuedToken): Promise<Cell> {
+	const args = ["--remote", s.peerId, "--profile", s.profile, "--token", tokArg(token), "--measure"];
 	const cold = await runClient(client, s.port, args);
 	if (cold.code !== 0 || cold.out !== "ok token") return { ok: false, text: "FEHLER", detail: `kalt: ${cold.out}` };
 	const p = await startProxy(s);
 	try {
 		const r = await runClient(client, p.port, args);
 		await sleep(50);
-		const hs = (p.c2s[0] ?? 0) + (p.s2c[0] ?? 0);
-		const more = hs - CLASSIC_HANDSHAKE;
-		const ok = r.code === 0 && r.out === "ok token" && p.c2s.length === 4 && p.s2c.length === 4 && more <= 18 && p.c2s[3] === 26 && p.s2c[3] === 24;
-		return { ok, text: `${hs} (+${more}) ${p.c2s[3]}/${p.s2c[3]}`, detail: `${r.out}; hin ${p.c2s.join(",")}; zurück ${p.s2c.join(",")}` };
+		// pq: erster Kontakt über zwei Verbindungen (Abruf des statischen Schlüssels, dann
+		// Aufbau), darum zwei Handshake-Nachrichten je Richtung und eine Nachricht mehr.
+		const pq = s.profile === "pq";
+		const h = pq ? 2 : 1;
+		const hs = p.c2s.slice(0, h).reduce((x, y) => x + y, 0) + p.s2c.slice(0, h).reduce((x, y) => x + y, 0);
+		const more = hs - (pq ? PQ_HANDSHAKE : CLASSIC_HANDSHAKE);
+		const n = p.c2s.length;
+		const ok = r.code === 0 && r.out === "ok token" && n === 3 + h && p.s2c.length === n && more <= 18 && p.c2s[n - 1] === 26 && p.s2c[n - 1] === 24;
+		return { ok, text: `${hs} (+${more}) ${p.c2s[n - 1]}/${p.s2c[n - 1]}`, detail: `${r.out}; hin ${p.c2s.join(",")}; zurück ${p.s2c.join(",")}` };
 	} finally {
 		p.close();
 	}
@@ -629,14 +642,14 @@ console.log("\nRohe Frames (Client TypeScript): Credit-Verletzung → 400, Abbru
 for (const r of raw) console.log(`${r.profile.padEnd(9)}${r.server.padEnd(8)}${r.cell.ok ? "ok" : "FEHLER ✗"}  ${r.cell.detail}`);
 console.log("\nLast (S1, Standardgrenzen, Profil classic): 10 Handshakes/s pro IP, 16 Verbindungen pro IP.");
 for (const r of raw) if (r.load) console.log(`${r.server.padEnd(8)}${r.load.ok ? "ok" : "FEHLER ✗"}  ${r.load.detail}`);
-console.log("\nZugang (Profil classic, Token vom Admin, geschlossener Modus): ohne Token zu, echo erlaubt, callback 403, $present.");
-for (const r of accessRows) console.log(`${r.server.padEnd(8)}← ${r.client.padEnd(6)}${r.cell.ok ? "ok" : `FEHLER ✗  ${r.cell.detail}`}`);
+console.log("\nZugang (Token vom Admin, geschlossener Modus; pq mit Siegel): ohne Token zu, echo erlaubt, callback 403, $present.");
+for (const r of accessRows) console.log(`${r.profile.padEnd(9)}${r.server.padEnd(8)}← ${r.client.padEnd(6)}${r.cell.ok ? "ok" : `FEHLER ✗  ${r.cell.detail}`}`);
 const accessFailed = accessRows.filter((r) => !r.cell.ok);
 console.log("\nAudit-Log (Dateien aus dem Zugangs-Teil, gelesen mit TypeScript):");
-for (const r of auditRows) console.log(`${r.server.padEnd(8)}${r.cell.ok ? "ok" : "FEHLER ✗"}  ${r.cell.detail}`);
+for (const r of auditRows) console.log(`${r.profile.padEnd(9)}${r.server.padEnd(8)}${r.cell.ok ? "ok" : "FEHLER ✗"}  ${r.cell.detail}`);
 const auditFailed = auditRows.filter((r) => !r.cell.ok);
-console.log("\nWiderruf (Profil classic, Server fragt alle 300 ms ab): echo erlaubt, Eintrag beim Client, echo 403.");
-for (const r of revokeRows) console.log(`${r.server.padEnd(8)}← ${r.client.padEnd(6)}${r.cell.ok ? "ok" : `FEHLER ✗  ${r.cell.detail}`}`);
+console.log("\nWiderruf (Server fragt alle 300 ms ab; pq mit Ed25519 und ML-DSA-65): echo erlaubt, Eintrag beim Client, echo 403.");
+for (const r of revokeRows) console.log(`${r.profile.padEnd(9)}${r.server.padEnd(8)}← ${r.client.padEnd(6)}${r.cell.ok ? "ok" : `FEHLER ✗  ${r.cell.detail}`}`);
 const revokeFailed = revokeRows.filter((r) => !r.cell.ok);
 const failed = rows.filter((r) => r.cells.some((c) => !c.ok));
 const rawFailed = raw.filter((r) => !r.cell.ok || (r.load && !r.load.ok));
@@ -651,29 +664,29 @@ console.log(accessFailed.length === 0 ? `alle ${accessRows.length} Kombinationen
 console.log(revokeFailed.length === 0 ? `alle ${revokeRows.length} Kombinationen bestehen die Prüfung des Widerrufs` : `${revokeFailed.length} Kombination(en) beim Widerruf fehlgeschlagen`);
 console.log(auditFailed.length === 0 ? `alle ${auditRows.length} Server schreiben ein gültiges Audit-Log` : `${auditFailed.length} Server mit fehlerhaftem Audit-Log`);
 
-console.log("\nAbnahme Phase 3 (Profil classic): Beispiel 8.9, Token mit != (v3.1), warme Verbindung mit Token (Handshake, echo hin/zurück):");
+console.log("\nAbnahme Phase 3 (beide Profile): Beispiel 8.9, Token mit != (v3.1), warme Verbindung mit Token (Handshake, echo hin/zurück):");
 const acceptChecks = ["8.9", "v3.1", "warm mit Token"];
-const aw = [8, 8, 10, 10, 22];
+const aw = [9, 8, 8, 10, 10, 22];
 const aline = (cols: string[]) => cols.map((c, i) => c.padEnd(aw[i]!)).join("");
-console.log(aline(["Server", "Client", ...acceptChecks]));
-for (const r of acceptRows) console.log(aline([r.server, r.client, ...r.cells.map((c) => (c.ok ? c.text : `${c.text} ✗`))]));
-for (const r of acceptRows) for (const [i, c] of r.cells.entries()) if (!c.ok) console.log(`${r.server} ← ${r.client}, ${acceptChecks[i]}: ${c.detail}`);
+console.log(aline(["Profil", "Server", "Client", ...acceptChecks]));
+for (const r of acceptRows) console.log(aline([r.profile, r.server, r.client, ...r.cells.map((c) => (c.ok ? c.text : `${c.text} ✗`))]));
+for (const r of acceptRows) for (const [i, c] of r.cells.entries()) if (!c.ok) console.log(`${r.profile}: ${r.server} ← ${r.client}, ${acceptChecks[i]}: ${c.detail}`);
 const v31Details = new Set(v31Results.flatMap((r) => r.details));
 const v31Ok = v31Results.length === 0 || (v31Results.every((r) => r.details.length === langs.length) && v31Details.size === 1);
-console.log(`v3.1 im Audit-Log: ${v31Results.map((r) => `${r.server} ${r.details.length}× ${[...new Set(r.details)].join(",")}`).join("; ")}${v31Ok ? "" : " ✗"}`);
+console.log(`v3.1 im Audit-Log: ${v31Results.map((r) => `${r.profile} ${r.server} ${r.details.length}× ${[...new Set(r.details)].join(",")}`).join("; ")}${v31Ok ? "" : " ✗"}`);
 console.log("Standardfrist ohne Token (≤ 10 s, kein Manifest):");
-for (const r of closedRows) console.log(`${r.server.padEnd(8)}${r.cell.ok ? "ok" : "FEHLER ✗"}  ${r.cell.detail}`);
+for (const r of closedRows) console.log(`${r.profile.padEnd(9)}${r.server.padEnd(8)}${r.cell.ok ? "ok" : "FEHLER ✗"}  ${r.cell.detail}`);
 const acceptFailed = acceptRows.filter((r) => r.cells.some((c) => !c.ok)).length + closedRows.filter((r) => !r.cell.ok).length + (v31Ok ? 0 : 1);
 console.log(acceptFailed === 0 ? "Abnahme Phase 3 bestanden" : `Abnahme Phase 3: ${acceptFailed} Fehler`);
 
-console.log("\nKnoten aus node.json (3b.0, Profil classic): je Client Beispiel 8.9 und Frist 1 s ohne Token; danach tokens/ und audit/:");
-const cw = [8, 14, 14, 14, 12, 10, 8, 11, 8];
-console.log(["Server", ...langs, "admin.*", "tokens/", "audit/", "schreiben", "lokal"].map((c, i) => c.padEnd(cw[i]!)).join(""));
-for (const r of configRows) console.log([r.server, ...r.cells.map((c) => (c.ok ? c.text : `${c.text} ✗`))].map((c, i) => c.padEnd(cw[i]!)).join(""));
-for (const r of configRows) for (const c of r.cells) if (!c.ok) console.log(`${r.server}: ${c.detail}`);
-if (adminLines[0]) console.log(`Admin-API (alle Server, alle Clients): ${adminLines[0]}`);
+console.log("\nKnoten aus node.json (3b.0, beide Profile): je Client Beispiel 8.9 und Frist 1 s ohne Token; danach tokens/ und audit/:");
+const cw = [9, 8, 14, 14, 14, 12, 10, 8, 11, 8];
+console.log(["Profil", "Server", ...langs, "admin.*", "tokens/", "audit/", "schreiben", "lokal"].map((c, i) => c.padEnd(cw[i]!)).join(""));
+for (const r of configRows) console.log([r.profile, r.server, ...r.cells.map((c) => (c.ok ? c.text : `${c.text} ✗`))].map((c, i) => c.padEnd(cw[i]!)).join(""));
+for (const r of configRows) for (const c of r.cells) if (!c.ok) console.log(`${r.profile} ${r.server}: ${c.detail}`);
+for (const [prof, l] of Object.entries(adminLines)) if (l[0]) console.log(`Admin-API ${prof} (alle Server, alle Clients): ${l[0]}`);
 if (writeLines[0]) console.log(`Admin-API schreiben (3b.2, adminRemote): Präfix-Token „${WRITE_PREFIX}“, Token mit right(…) „${WRITE_EXACT}“, nach Neustart gleich`);
-if (localLines[0]) console.log(`Lokaler Transport (3b.3, ohne Token) und Schemas (3b.4): „${localLines[0]}“ in allen Sprachen`);
+for (const [prof, l] of Object.entries(localLines)) if (l[0]) console.log(`Lokaler Transport ${prof} (3b.3, ohne Token) und Schemas (3b.4): „${l[0]}“ in allen Sprachen`);
 const configFailed = configRows.filter((r) => r.cells.some((c) => !c.ok)).length;
 console.log(configFailed === 0 ? `alle ${configRows.length} Server starten richtig aus node.json` : `${configFailed} Server mit Fehlern aus node.json`);
 process.exit(failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 ? 0 : 1);

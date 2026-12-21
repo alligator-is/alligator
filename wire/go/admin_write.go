@@ -29,7 +29,7 @@ type AdminWriteMethodIDs struct {
 var AdminWriteIDs = AdminWriteMethodIDs{43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54}
 
 // ConfigSetKeys: Schlüssel, die admin.config.set ändern darf.
-var ConfigSetKeys = []string{"mode", "listen", "limits", "adminRemote"}
+var ConfigSetKeys = []string{"mode", "listen", "limits", "metadata", "adminRemote"}
 
 func badRequest(format string, a ...any) error {
 	return NewCallError(CodeBadRequest, fmt.Sprintf(format, a...))
@@ -105,7 +105,7 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 	for i, x := range c.Roots {
 		roots[i] = x
 	}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "roots": roots, "access": access, "limits": limits, "adminRemote": c.AdminRemote}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "adminRemote": c.AdminRemote}
 }
 
 // GroupsValue: Gruppen für admin.groups.ls, [name, [* methode], [* präfix]] nach Namen.

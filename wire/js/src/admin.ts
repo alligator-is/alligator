@@ -158,6 +158,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 				mode: { t: "enum", enum: ["open", "closed"], opt: true },
 				listen: { t: "array", items: { t: "str" }, opt: true },
 				limits: { t: "map", values: { t: "uint" }, opt: true },
+				metadata: { t: "uint", opt: true },
 				adminRemote: { t: "bool", opt: true },
 			},
 		}),
@@ -249,7 +250,7 @@ export const ADMIN_WRITE_IDS = {
 } as const;
 
 /** Schlüssel, die `admin.config.set` ändern darf; Roots und Gruppen haben eigene Methoden. */
-export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "adminRemote"];
+export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "metadata", "adminRemote"];
 
 const bad = (msg: string) => callError(CODE.badRequest, msg);
 
@@ -287,6 +288,7 @@ export function configValue(c: NodeConfigFile): Value {
 		roots: c.roots,
 		access: c.access,
 		limits: { ...c.limits },
+		metadata: c.metadata,
 		adminRemote: c.adminRemote,
 	};
 }

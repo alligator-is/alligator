@@ -16,8 +16,8 @@ import { callActive, CODE, newCallState, sendableCode, stepCall, type CallEvent,
 import { addToken, authorize, peerTokenCount, type TokenBundle, tokenRef } from "./authorizer.ts";
 import { accessClosed, accessOpened, bundleFromValue, bundleValue, storeGet, storePut, type Access } from "./access.ts";
 import { equalBytes, toHex } from "./bytes.ts";
-import { addRevocation, pruneRevocations, revocationsSince, type RevocationStore } from "./revocations.ts";
-import { revoke } from "./authorizer.ts";
+import { addRevocation, learnRootPqKeys, pruneRevocations, revocationsSince, type RevocationStore } from "./revocations.ts";
+import { revoke, rootPqKeyOf } from "./authorizer.ts";
 import { audit, type AuditLog } from "./audit.ts";
 
 export { CODE, FIRST_APP_ERROR_CODE, receivedCode, sendableCode } from "./callstate.ts";
@@ -192,7 +192,9 @@ export type RpcConn = {
 	own: Map<string, TokenBundle>;
 	/** geschlossener Modus: Peer zugelassen (8.10) */
 	admitted: boolean;
-	/** vor der Zulassung zurückgestellte CALLs */
+	/** Tokens aus dem HELLO werden noch geladen: CALLs warten (8.7), höchstens bis zur Frist */
+	helloLoading: boolean;
+	/** vor der Zulassung oder während helloLoading zurückgestellte CALLs */
 	pending: Array<{ id: number; method: number; args: Value[] }>;
 	admitTimer?: ReturnType<typeof setTimeout>;
 	revocations?: RevocationStore;
@@ -234,6 +236,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		counted: false,
 		own: new Map((cfg.tokens ?? []).map((b) => [toHex(tokenRef(b.token)), b])),
 		admitted: !cfg.access || cfg.access.mode === "open",
+		helloLoading: false,
 		pending: [],
 		revocations: cfg.revocations,
 		audit: cfg.audit,
@@ -473,8 +476,9 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 		sendFrame(c, { type: "error", id, code: CODE.tooMany });
 		return true;
 	}
-	// Geschlossener Modus (8.10): bis zur Zulassung nur $token und $present.
-	if (!c.admitted && method !== METHOD.token && method !== METHOD.present) {
+	// Geschlossener Modus (8.10): bis zur Zulassung nur $token und $present; in beiden Modi
+	// warten CALLs, bis die Tokens aus dem HELLO geladen sind (8.7).
+	if ((!c.admitted || c.helloLoading) && method !== METHOD.token && method !== METHOD.present) {
 		c.pending.push({ id, method, args });
 		return true;
 	}
@@ -871,16 +875,31 @@ function startAccess(c: RpcConn): void {
 	}
 	accessOpened(a, c.peer);
 	c.counted = true;
+	const refs = c.sc.remoteHello?.tokenRefs ?? [];
+	c.helloLoading = refs.length > 0;
 	if (!c.admitted) {
 		c.admitTimer = setTimeout(() => {
+			c.helloLoading = false;
 			if (peerTokenCount(a.authorizer, c.peer!) > 0) return admit(c);
 			auditConn(c, "rejected", "admission");
 			closeRpc(c);
 		}, a.admissionMs);
 		c.admitTimer.unref?.();
+	} else if (c.helloLoading) {
+		// offener Modus: nicht länger als die Frist auf die Tokens warten
+		c.admitTimer = setTimeout(() => {
+			c.helloLoading = false;
+			flushPending(c);
+		}, a.admissionMs);
+		c.admitTimer.unref?.();
 	}
-	void loadTokens(c, c.sc.remoteHello?.tokenRefs ?? []).then(() => {
+	void loadTokens(c, refs).then(() => {
+		c.helloLoading = false;
 		if (peerTokenCount(a.authorizer, c.peer!) > 0) admit(c);
+		if (c.admitted) {
+			if (c.admitTimer) clearTimeout(c.admitTimer);
+			flushPending(c);
+		}
 	});
 }
 
@@ -889,6 +908,12 @@ function admit(c: RpcConn): void {
 	if (c.admitted || c.closed) return;
 	c.admitted = true;
 	if (c.admitTimer) clearTimeout(c.admitTimer);
+	flushPending(c);
+}
+
+/** Zurückgestellte CALLs bearbeiten, sobald der Peer zugelassen ist und die HELLO-Tokens da sind. */
+function flushPending(c: RpcConn): void {
+	if (c.closed || !c.admitted || c.helloLoading) return;
 	for (const p of c.pending.splice(0)) {
 		if (!handleCall(c, p.id, p.method, p.args)) {
 			closeRpc(c);
@@ -921,8 +946,22 @@ async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<void> {
 			const res = addToken(a.authorizer, c.peer!, b);
 			if (res === "ok" && fetched) storePut(a.store, b);
 			else if (res !== "ok" && res !== "duplicate") auditConn(c, "token", res);
+			if (res === "ok" && b.rootPqKey) learnPqKeys(c);
 		}),
 	);
+}
+
+/**
+ * Kennt der Authorizer einen neuen ML-DSA-Schlüssel, prüft der Widerrufs-Speicher damit seine
+ * wartenden Einträge (11.4). Ein Token, das dort schon widerrufen war, fällt so sofort wieder
+ * heraus, vor der Zulassung.
+ */
+function learnPqKeys(c: RpcConn): void {
+	const s = c.revocations;
+	const az = c.access?.authorizer;
+	if (!s || !az) return;
+	const ids = learnRootPqKeys(s, (id) => rootPqKeyOf(az, id));
+	if (ids.length > 0) revoke(az, ids);
 }
 
 /** `$token(token-ref)`: eigenes Token ausliefern (7.1). */
@@ -983,6 +1022,10 @@ export async function pollRevocations(c: RpcConn, force = false): Promise<number
 	if (!s || c.closed) return 0;
 	pruneRevocations(s);
 	const added: Uint8Array[] = [];
+	if (c.access) {
+		const az = c.access.authorizer;
+		added.push(...learnRootPqKeys(s, (id) => rootPqKeyOf(az, id)));
+	}
 	for (const root of s.roots.values()) {
 		const now = Date.now();
 		if (root.polling || (!force && now - root.lastPoll < s.pollMs)) continue;

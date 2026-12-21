@@ -159,6 +159,45 @@ func newAzRoot(id, pqKey []byte) *azRoot {
 	return &azRoot{id: bytes.Clone(id), key: ed25519.PublicKey(bytes.Clone(id[off : off+32])), pqKey: bytes.Clone(pqKey)}
 }
 
+// RootPQKeyOf liefert den ML-DSA-65-Schlüssel eines Roots, falls bekannt (eigener Root,
+// konfiguriert oder aus dem ersten gültigen Token, 8.11).
+func RootPQKeyOf(az *Authorizer, id []byte) []byte {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	for _, r := range az.roots {
+		if bytes.Equal(r.id, id) {
+			return bytes.Clone(r.pqKey)
+		}
+	}
+	return nil
+}
+
+// SetRootPQKey setzt den ML-DSA-65-Schlüssel eines bekannten Roots (etwa aus
+// roots/<root-id>.pq); false, wenn der Root fehlt oder der Schlüssel nicht zum Hash passt.
+func SetRootPQKey(az *Authorizer, id, key []byte) bool {
+	if !RootPQKeyMatches(id, key) {
+		return false
+	}
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	for _, r := range az.roots {
+		if bytes.Equal(r.id, id) {
+			r.pqKey = bytes.Clone(key)
+			return true
+		}
+	}
+	return false
+}
+
+// RootPQKeyMatches prüft root-pq-key gegen den Hash in der hybriden Root-ID (8.11).
+func RootPQKeyMatches(id, key []byte) bool {
+	if RootIDProfile(id) != "pq" || len(id) != 68 || len(key) != mldsaPubSize {
+		return false
+	}
+	h := blake2s.Sum256(key)
+	return bytes.Equal(h[:], id[36:])
+}
+
 // AddRoot nimmt einen Root auf (admin.roots.add); false, wenn die ID ungültig ist oder
 // nicht zum Profil passt.
 func AddRoot(az *Authorizer, id, pqKey []byte) bool {
@@ -474,7 +513,19 @@ const callFactsMax = 5 + MaxArgFacts
 
 // run gibt allow, deny oder limit zurück. limit (eine Laufgrenze erreicht) wird nie
 // gespeichert: ob Facts, Iterationen oder Zeit zuerst greifen, hängt von Bibliothek und Last ab.
+// Endet die Auswertung wegen der Zeit, wird sie einmal wiederholt (9.2: Wanduhr-Zeit unter Last).
 func (az *Authorizer) run(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer) string {
+	o := az.runOnce(t, facts, local)
+	if o != "time" {
+		return o
+	}
+	if o = az.runOnce(t, facts, local); o == "time" {
+		return "limit"
+	}
+	return o
+}
+
+func (az *Authorizer) runOnce(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer) string {
 	// MaxFacts zählt alle Facts der Welt; die Grenze gilt aber für die aus dem Token (9.2).
 	a, err := t.biscuit.Authorizer(t.root.key, biscuit.WithWorldOptions(
 		datalog.WithMaxFacts(az.limits.Facts+az.localFacts+callFactsMax),
@@ -488,8 +539,9 @@ func (az *Authorizer) run(t *storedToken, facts biscuit.ParsedBlock, local biscu
 	switch err := a.Authorize(); {
 	case err == nil:
 		return "allow"
-	case errors.Is(err, datalog.ErrWorldRunLimitTimeout), errors.Is(err, datalog.ErrWorldRunLimitMaxFacts),
-		errors.Is(err, datalog.ErrWorldRunLimitMaxIterations):
+	case errors.Is(err, datalog.ErrWorldRunLimitTimeout):
+		return "time"
+	case errors.Is(err, datalog.ErrWorldRunLimitMaxFacts), errors.Is(err, datalog.ErrWorldRunLimitMaxIterations):
 		return "limit"
 	default:
 		return "deny"

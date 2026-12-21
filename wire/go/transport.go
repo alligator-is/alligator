@@ -305,6 +305,11 @@ func initiateHello(ctx context.Context, conn net.Conn, cfg HandshakeConfig, loca
 			conn.Close()
 			return nil, err
 		}
+		// Abruf (kem-ct-r = null, 4.1): Die Verbindung trägt keine Frames, token-refs
+		// wären umsonst.
+		if local.KEMStatic == nil {
+			local.TokenRefs = nil
+		}
 	}
 	helloI, err := EncodeHello(local, true)
 	if err != nil {

@@ -5,6 +5,11 @@
  *   node examples/authorizer-vectors.ts ../vectors/authorizer.json
  *
  * Biscuit-Signaturen sind zufällig; die Datei wird darum nur bei Bedarf neu erzeugt.
+ *
+ *   node examples/authorizer-vectors.ts ../vectors/authorizer.json --ergaenzen
+ *
+ * ergänzt eine vorhandene Datei um die Fälle aus `EXTRA` (aus deren Bytes gebaut, mit
+ * Erwartungen aus diesem Authorizer) und lässt alles andere, wie es ist.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import {
@@ -101,6 +106,36 @@ const hexPeer: Record<string, Uint8Array> = { P1, P2, P3 };
 const add = (p: string, t: string): [string, string] => [p, t];
 const call = (p: string, method: string, time = T1, args: Value[] = [], kind = 0) => ({ p, method, time, args, kind });
 const rev0 = async (name: string) => toHex((await inspectToken(tokens[name]!.token, rootA.rootId)).blocks[0]!.revocationId);
+
+if (process.argv.includes("--ergaenzen")) {
+	const file = process.argv[2]!;
+	const old = JSON.parse(readFileSync(file, "utf8")) as { tokens: Record<string, { token: string; seal?: string; root_pq_key?: string }>; scenarios: Array<{ name: string } & Record<string, unknown>> } & Record<string, unknown>;
+	const get = (k: string): TokenBundle => {
+		const t = old.tokens[k]!;
+		return { token: fromHex(t.token), ...(t.seal ? { seal: fromHex(t.seal) } : {}), ...(t.root_pq_key ? { rootPqKey: fromHex(t.root_pq_key) } : {}) };
+	};
+	const pqBasis = get("pq_basis");
+	const other = createRoot(new Uint8Array(32).fill(9), "pq");
+	const extra: Record<string, TokenBundle> = {
+		// Schlüssel eines anderen Roots: passt nicht zum Hash in der Root-ID (8.11).
+		pq_falscher_schluessel: { ...pqBasis, rootPqKey: other.mldsa!.publicKey },
+		// Einschränkung ändert Block 0 nicht: das Siegel des Originals gilt weiter (8.11).
+		pq_eingeschraenkt: { ...pqBasis, token: await attenuateToken(pqBasis.token, rootQ.rootId, { only: ["echo"] }) },
+	};
+	const az = await createAuthorizer({ profile: "pq", node: NODE, roots: [rootQ.rootId], access: parseAccess(ACCESS), limits: { timeMs: 1000, tokensPerPeer: 8 } });
+	const steps: Step[] = [];
+	for (const [peerName, name] of [["P1", "pq_falscher_schluessel"], ["P1", "pq_eingeschraenkt"]] as const) steps.push({ add: { peer: peerName, token: name }, expect: addToken(az, hexPeer[peerName]!, extra[name]!) });
+	for (const m of ["echo", "status"]) {
+		const d = authorize(az, { peer: P1, method: m, kind: 0, args: [], now: new Date(T1) });
+		steps.push({ call: { peer: "P1", method: m, kind: 0, args: toHex(encodeValue([])), time: T1 }, expect: d });
+	}
+	const name = "Profil pq: falscher Schlüssel, eingeschränkte Kopie";
+	old.scenarios = [...old.scenarios.filter((x) => x.name !== name), { name, profile: "pq", roots: [toHex(rootQ.rootId)], tokensPerPeer: 8, steps }];
+	for (const [k, t] of Object.entries(extra)) old.tokens[k] = { token: toHex(t.token), ...(t.seal ? { seal: toHex(t.seal) } : {}), ...(t.rootPqKey ? { root_pq_key: toHex(t.rootPqKey) } : {}) };
+	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
+	console.log(`authorizer.json ergänzt: ${steps.map((x) => ("expect" in x ? JSON.stringify(x.expect) : "")).join(" ")}`);
+	process.exit(0);
+}
 
 const plans: Array<{ name: string; profile: Profile; roots: typeof rootA[]; tokensPerPeer?: number; limits?: { facts: number; iterations: number; timeMs: number }; access?: string; steps: Array<[string, string] | ReturnType<typeof call> | { revoke: string[] }> }> = [
 	{

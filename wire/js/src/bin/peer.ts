@@ -56,6 +56,7 @@ import { connectHello, type Address } from "../transport.ts";
 import { localPath, serveLocal } from "../local.ts";
 import { createAccess, tokenRefsOf } from "../access.ts";
 import { createAuthorizer, type TokenBundle } from "../authorizer.ts";
+import { parseTokenText } from "../roots.ts";
 import { presentTokens } from "../rpc.ts";
 import { addRevocation, createRevocationStore } from "../revocations.ts";
 import { createAuditLog } from "../audit.ts";
@@ -74,7 +75,7 @@ const { values: a } = parseArgs({
 		seed: { type: "string" },
 		"app-key": { type: "string", default: "interop" },
 		profile: { type: "string", default: "pq" },
-		level: { type: "string", default: "0" },
+		level: { type: "string" },
 		tokens: { type: "string", default: "1" },
 		measure: { type: "boolean", default: false },
 		phase2: { type: "boolean", default: false },
@@ -117,16 +118,23 @@ if (a.config) {
 		process.exit(0);
 	}
 }
+/** `--token`: hex (nur das Token) oder die Textform `alt1…` mit Siegel und Schlüssel (11.2). */
+function tokenArg(t: string): TokenBundle {
+	return /^alt1/i.test(t.trim()) ? parseTokenText(t) : { token: fromHex(t) };
+}
+
 const seed = node?.seed ?? fromHex(a.seed ?? "");
 if (seed.length !== 32) fail("Seed fehlt oder ungültig");
 const profile = (node?.config.profile ?? a.profile) as Profile;
 const cfg = { profile, appKey: node?.config.appKey ?? a["app-key"]!, seed };
 const listenAt = a.listen ?? (node?.config.listen[0] ? listenHostPort(node.config.listen[0]) : undefined);
-const hello = { features: BigInt(a.level!), tokenRefs: Array.from({ length: Number(a.tokens) }, () => new Uint8Array(HASH_SIZE).fill(1)) };
+// Stufe aus node.json (11.4), außer --level steht ausdrücklich da
+const level = Number(a.level ?? node?.config.metadata ?? 0);
+const hello = { features: BigInt(level), tokenRefs: Array.from({ length: Number(a.tokens) }, () => new Uint8Array(HASH_SIZE).fill(1)) };
 
 // Knoten aus node.json (3b.0) mit Admin-API (3b.1), nur beim Server
 const fromConfig = node && listenAt ? await nodeFromConfig(node) : undefined;
-const admin = fromConfig ? createAdmin({ peerId: fromConfig.identity.peerId, profile, level: Number(a.level), audit: fromConfig.rpc.audit }) : undefined;
+const admin = fromConfig ? createAdmin({ peerId: fromConfig.identity.peerId, profile, level, audit: fromConfig.rpc.audit }) : undefined;
 
 /** Zahl gleichzeitiger Aufrufe im Client (unter der Grenze von 64). */
 const BURST = 50;
@@ -182,35 +190,35 @@ if (listenAt) {
 } else if (a.connect) {
 	const remote = parsePeerIdText(a.remote ?? "");
 	if (a.closed) {
-		const ms = await closedClient(hostPort(a.connect), { ...cfg, remote }, a.token ? [{ token: fromHex(a.token) }] : []);
+		const ms = await closedClient(hostPort(a.connect), { ...cfg, remote }, a.token ? [tokenArg(a.token)] : []);
 		console.log(`ok closed ${ms}`);
 		process.exit(0);
 	}
 	if (a.token && a["admin-write"]) {
-		console.log(await adminWriteClient(hostPort(a.connect), { ...cfg, remote }, { token: fromHex(a.token) }));
+		console.log(await adminWriteClient(hostPort(a.connect), { ...cfg, remote }, tokenArg(a.token)));
 		process.exit(0);
 	}
 	if (a.token && a.admin) {
-		console.log(await adminClient(hostPort(a.connect), { ...cfg, remote }, { token: fromHex(a.token) }));
+		console.log(await adminClient(hostPort(a.connect), { ...cfg, remote }, tokenArg(a.token)));
 		process.exit(0);
 	}
 	if (a.token && a.example) {
-		await exampleClient(hostPort(a.connect), { ...cfg, remote }, { token: fromHex(a.token) });
+		await exampleClient(hostPort(a.connect), { ...cfg, remote }, tokenArg(a.token));
 		console.log("ok example");
 		process.exit(0);
 	}
 	if (a.token && a.measure) {
-		await tokenMeasure(hostPort(a.connect), { ...cfg, remote }, { token: fromHex(a.token) });
+		await tokenMeasure(hostPort(a.connect), { ...cfg, remote }, tokenArg(a.token));
 		console.log("ok token");
 		process.exit(0);
 	}
 	if (a.token && a.revocation) {
-		await revocationClient(hostPort(a.connect), { ...cfg, remote }, { token: fromHex(a.token) }, fromHex(a.root ?? ""), fromHex(a.revocation));
+		await revocationClient(hostPort(a.connect), { ...cfg, remote }, tokenArg(a.token), fromHex(a.root ?? ""), fromHex(a.revocation));
 		console.log("ok revoked");
 		process.exit(0);
 	}
 	if (a.token) {
-		await accessClient(hostPort(a.connect), { ...cfg, remote }, { token: fromHex(a.token) });
+		await accessClient(hostPort(a.connect), { ...cfg, remote }, tokenArg(a.token));
 		console.log("ok access");
 		process.exit(0);
 	}
@@ -431,7 +439,7 @@ async function closedClient(addr: { host: string; port: number }, hc: Hc, tokens
 
 /** Ablauf für den Widerruf (gleich in Go und Rust): echo geht, Eintrag beim Client, echo 403. */
 async function revocationClient(addr: { host: string; port: number }, hc: typeof cfg & { remote: ReturnType<typeof parsePeerIdText> }, tok: TokenBundle, rootId: Uint8Array, entry: Uint8Array): Promise<void> {
-	const store = createRevocationStore([{ rootId }], { pollMs: 3_600_000 });
+	const store = createRevocationStore([{ rootId, rootPqKey: tok.rootPqKey }], { pollMs: 3_600_000 });
 	const sc = await connectHello(addr, hc, { features: 0n, manifestHash: service.manifestHash, tokenRefs: tokenRefsOf([tok]) });
 	const c = serveRpc(sc, service, { tokens: [tok], revocations: store });
 	if ((await invokeName(c, "echo", ["a"]).catch((e) => fail(`echo: ${e.message}`))) !== "a") fail("echo");

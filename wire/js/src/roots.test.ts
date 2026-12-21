@@ -185,3 +185,10 @@ deny if true;`);
 	const r = verifyRevocation(fromHex(v.revocation.entry), fromHex(v.root_id));
 	assert.equal(toHex(r.revocationId), v.revocation.revocation_id);
 });
+
+test("Textform der Tokens (11.2): vectors/tokens.json token_text", () => {
+	const v = JSON.parse(readFileSync(new URL("../../vectors/tokens.json", import.meta.url), "utf8"));
+	assert.ok(v.token_text.valid.length > 0);
+	for (const x of v.token_text.valid) assert.equal(toHex(parseTokenText(x.text).token), x.token, x.name);
+	for (const x of v.token_text.invalid) assert.throws(() => parseTokenText(x.text), x.name);
+});

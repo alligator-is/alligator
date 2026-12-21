@@ -50,6 +50,8 @@ type NodeConfigFile struct {
 	Mode    string     `json:"mode"`
 	Access  *string    `json:"access"`
 	Limits  NodeLimits `json:"limits"`
+	// Metadata: Metadaten-Stufe 0–2 (5.3), Bits 0–1 der Features im HELLO; Standard 1.
+	Metadata int `json:"metadata"`
 	// AdminRemote: admin.roots.* und admin.config.set auch über das Netz (11.1).
 	AdminRemote bool `json:"adminRemote"`
 }
@@ -95,7 +97,7 @@ func DefaultNodeLimits() NodeLimits {
 	return l
 }
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "roots", "mode", "access", "limits", "adminRemote"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "roots", "mode", "metadata", "access", "limits", "adminRemote"}
 
 // namePattern: Namen nach SPEC 8.3, nur ASCII-Buchstaben, Ziffern und _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
@@ -211,6 +213,15 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 			add("mode", "format", "Modus muss „closed“ oder „open“ sein")
 		}
 	}
+	metadata := 1
+	if v, present := obj["metadata"]; present {
+		n, c := checkInt(v, 0, MaxMetadataLevel)
+		if c != "" {
+			add("metadata", c, "„metadata“ muss eine ganze Zahl von 0 bis 2 sein (SPEC 5.3)")
+		} else {
+			metadata = int(n)
+		}
+	}
 	adminRemote := false
 	if v, present := obj["adminRemote"]; present {
 		if b, ok := v.(bool); ok {
@@ -304,7 +315,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Roots: roots, Mode: mode, Access: access, Limits: limits, AdminRemote: adminRemote}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, AdminRemote: adminRemote}, nil
 }
 
 // AccessFact ist ein lokales Gruppenrecht (SPEC 8.4): group_right oder group_prefix.

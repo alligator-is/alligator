@@ -80,7 +80,7 @@ func main() {
 	check := flag.Bool("check", false, "mit -config: nur prüfen und eine Zeile ausgeben")
 	rootHex := flag.String("root", "", "Server: geschlossener Modus mit dieser Root-ID (hex)")
 	admissionMs := flag.Int("admission-ms", 10000, "Server: Frist bis zur Zulassung")
-	tokenHex := flag.String("token", "", "Client: Zugang mit diesem Token prüfen (hex)")
+	tokenHex := flag.String("token", "", "Client: Zugang mit diesem Token prüfen (hex oder Textform alt1…)")
 	pollMs := flag.Int("poll-ms", 900000, "Server: Abfrageintervall für Widerrufe")
 	auditDir := flag.String("audit", "", "Server: Ordner für das Audit-Log")
 	revocationHex := flag.String("revocation", "", "Client: Widerruf prüfen mit diesem Eintrag (hex, mit -token und -root)")
@@ -106,6 +106,12 @@ func main() {
 		*appKey, *profileName = node.Config.AppKey, node.Config.Profile
 		seed = node.Seed
 		loaded = node
+		// Stufe aus node.json (11.4), außer -level steht ausdrücklich da
+		levelSet := false
+		flag.Visit(func(f *flag.Flag) { levelSet = levelSet || f.Name == "level" })
+		if !levelSet {
+			*level = node.Config.Metadata
+		}
 		withExample = withExample || len(node.Access) > 0
 		if *listen == "" && len(node.Config.Listen) > 0 {
 			*listen = wire.ListenHostPort(node.Config.Listen[0])
@@ -136,7 +142,7 @@ func main() {
 				fail(err.Error())
 			}
 			access = newAccess(seed, profile, *rootHex, local, time.Duration(*admissionMs)*time.Millisecond)
-			revs = newRevocations(*rootHex, time.Duration(*pollMs)*time.Millisecond)
+			revs = newRevocations(*rootHex, time.Duration(*pollMs)*time.Millisecond, nil)
 		}
 		var log *wire.AuditLog
 		if *auditDir != "" {
@@ -181,18 +187,22 @@ func main() {
 		cfg.Remote = p
 		var bundles []wire.TokenBundle
 		if *tokenHex != "" {
-			tok, err := hex.DecodeString(*tokenHex)
+			b, err := wire.ParseTokenText(*tokenHex)
+			if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(*tokenHex)), "alt1") {
+				var tok []byte
+				tok, err = hex.DecodeString(*tokenHex)
+				b = wire.TokenBundle{Token: tok}
+			}
 			if err != nil {
 				fail("Token ungültig")
 			}
-			bundles = []wire.TokenBundle{{Token: tok}}
+			bundles = []wire.TokenBundle{b}
 		}
 		if *closed {
 			fmt.Printf("ok closed %d\n", closedClient(*connect, cfg, bundles))
 			return
 		}
 		if *tokenHex != "" {
-			tok := bundles[0].Token
 			if *adminWrite {
 				fmt.Println(adminWriteClient(*connect, cfg, bundles[0]))
 				return
@@ -216,11 +226,11 @@ func main() {
 				if err != nil {
 					fail("Eintrag ungültig")
 				}
-				revocationClient(*connect, cfg, wire.TokenBundle{Token: tok}, *rootHex, entry)
+				revocationClient(*connect, cfg, bundles[0], *rootHex, entry)
 				fmt.Println("ok revoked")
 				return
 			}
-			accessClient(*connect, cfg, wire.TokenBundle{Token: tok})
+			accessClient(*connect, cfg, bundles[0])
 			fmt.Println("ok access")
 			return
 		}
@@ -695,12 +705,12 @@ func accessClient(addr string, cfg wire.HandshakeConfig, tok wire.TokenBundle) {
 	wire.CloseRPC(c2)
 }
 
-func newRevocations(rootHex string, poll time.Duration) *wire.RevocationStore {
+func newRevocations(rootHex string, poll time.Duration, pqKey []byte) *wire.RevocationStore {
 	root, err := hex.DecodeString(rootHex)
 	if err != nil {
 		fail("Root ungültig")
 	}
-	s, err := wire.NewRevocationStore([]wire.RevocationRootConfig{{RootID: root}}, "", poll, time.Now())
+	s, err := wire.NewRevocationStore([]wire.RevocationRootConfig{{RootID: root, RootPQKey: pqKey}}, "", poll, time.Now())
 	if err != nil {
 		fail(err.Error())
 	}
@@ -712,7 +722,7 @@ func revocationClient(addr string, cfg wire.HandshakeConfig, tok wire.TokenBundl
 	svc := service()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	store := newRevocations(rootHex, time.Hour)
+	store := newRevocations(rootHex, time.Hour, tok.RootPQKey)
 	sc, err := wire.DialHello(ctx, "tcp", addr, cfg, wire.Hello{ManifestHash: svc.ManifestHash, TokenRefs: wire.TokenRefsOf([]wire.TokenBundle{tok})})
 	if err != nil {
 		fail("Handshake: " + err.Error())

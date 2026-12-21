@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { fromHex } from "./bytes.ts";
 import { wireError } from "./errors.ts";
+import { MAX_METADATA_LEVEL } from "./hello.ts";
 import type { Profile } from "./identity.ts";
 import { dialTarget, parseMultiaddr } from "./multiaddr.ts";
 import { NAME_PATTERN, parseRootIdText, rootIdProfile, rootIdText } from "./roots.ts";
@@ -46,6 +47,8 @@ export type NodeConfigFile = {
 	/** Pfad von `access.datalog`, relativ zur Konfiguration; `null` = keine lokalen Facts. */
 	access: string | null;
 	limits: NodeLimits;
+	/** Metadaten-Stufe 0–2 (5.3), Bits 0–1 der Features im HELLO; Standard 1. */
+	metadata: number;
 	/** Übernahme-Schutz (11.1): `admin.roots.*` und `admin.config.set` auch über das Netz. */
 	adminRemote: boolean;
 };
@@ -74,7 +77,7 @@ export const DEFAULT_NODE_LIMITS = Object.fromEntries(Object.entries(LIMIT_RANGE
 export type IssueCode = "missing" | "type" | "range" | "format" | "unknown" | "duplicate" | "profile";
 export type ConfigIssue = { path: string; code: IssueCode; message: string };
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "roots", "mode", "access", "limits", "adminRemote"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "roots", "mode", "metadata", "access", "limits", "adminRemote"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const utf8Length = (s: string) => new TextEncoder().encode(s).length;
@@ -207,6 +210,13 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		return text;
 	});
 
+	let metadata = 1;
+	if (raw.metadata !== undefined) {
+		const c = checkInt(raw.metadata, 0, MAX_METADATA_LEVEL);
+		if (c) add("metadata", c, "„metadata“ muss eine ganze Zahl von 0 bis 2 sein (SPEC 5.3)");
+		else metadata = raw.metadata as number;
+	}
+
 	let adminRemote = false;
 	if (raw.adminRemote !== undefined) {
 		if (typeof raw.adminRemote !== "boolean") add("adminRemote", "type", "„adminRemote“ muss true oder false sein");
@@ -231,7 +241,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, roots, mode, access, limits, adminRemote }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, roots, mode, access, limits, metadata, adminRemote }, issues };
 }
 
 // ---------------------------------------------------------------------------

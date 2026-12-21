@@ -15,7 +15,7 @@ const min = { v: 1, seed: "node.seed", appKey: "mein-netz" };
 
 const nodeCases: Array<[string, unknown]> = [
 	["minimal", min],
-	["vollständig", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, datalogTimeMs: 10 }, adminRemote: true }],
+	["vollständig", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, datalogTimeMs: 10 }, metadata: 2, adminRemote: true }],
 	["classic mit beiden Arten von Roots", { ...min, profile: "classic", roots: [classic7, pq7] }],
 	["Root in Großbuchstaben wird klein", { ...min, roots: [pq7.toUpperCase()] }],
 	["1.0 und 1e3 sind ganze Zahlen", '{"v": 1.0, "seed": "node.seed", "appKey": "mein-netz", "limits": {"connections": 1e3, "handshakes": 6.4e1}}'],
@@ -39,6 +39,10 @@ const nodeCases: Array<[string, unknown]> = [
 	["access falscher Typ und leer", { ...min, access: 5 }],
 	["access leer", { ...min, access: "" }],
 	["adminRemote kein bool", { ...min, adminRemote: "ja" }],
+	["metadata 0", { ...min, metadata: 0 }],
+	["metadata zu groß", { ...min, metadata: 3 }],
+	["metadata keine ganze Zahl", { ...min, metadata: 1.5 }],
+	["metadata als String", { ...min, metadata: "1" }],
 ];
 
 const accessCases: Array<[string, string]> = [

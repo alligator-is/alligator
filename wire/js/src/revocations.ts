@@ -17,7 +17,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { equalBytes, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
-import { revocationEntryPayload, verifyRevocation, type Revocation } from "./roots.ts";
+import { blake2s } from "@noble/hashes/blake2.js";
+import { revocationEntryPayload, rootIdProfile, verifyRevocation, type Revocation } from "./roots.ts";
 
 /** Abfrageintervall pro Root (SPEC 8.8: mindestens alle 15 min). */
 export const REVOCATION_POLL_MS = 15 * 60_000;
@@ -33,18 +34,79 @@ export type RevocationRoot = {
 	/** letzte begonnene Abfrage (ms), für die Abfrage höchstens einmal pro Intervall */
 	lastPoll: number;
 	polling: boolean;
+	/**
+	 * Einträge aus der Datei eines pq-Roots, solange sein ML-DSA-Schlüssel fehlt (11.4); sie
+	 * werden geprüft, sobald er bekannt ist. Bis dahin bleibt die Datei, wie sie ist.
+	 */
+	pending?: { entries: Uint8Array[]; maxSeq: number };
 };
 
 export type RevocationStore = {
 	dir?: string;
 	pollMs: number;
 	roots: Map<string, RevocationRoot>;
+	/** gelernte ML-DSA-Schlüssel als `<root-id hex>.pq` dorthin schreiben (11.4) */
+	keysDir?: string;
 };
+
+/** pq-Root ohne ML-DSA-Schlüssel: seine Widerrufe lassen sich nicht prüfen. */
+const waitsForKey = (r: RevocationRoot) => !r.rootPqKey && rootIdProfile(r.rootId) === "pq";
+
+/** Prüft `root-pq-key` gegen den Hash in der hybriden Root-ID (8.11). */
+export function rootPqKeyMatches(rootId: Uint8Array, key: Uint8Array): boolean {
+	return rootIdProfile(rootId) === "pq" && rootId.length === 68 && key.length === 1952 && equalBytes(blake2s(key), rootId.subarray(36));
+}
+
+/** Liest `roots/<root-id hex>.pq` für die pq-Roots (11.4); passt eine Datei nicht zum Hash, wird sie übergangen. */
+export function loadRootPqKeys(dir: string, roots: Uint8Array[]): Map<string, Uint8Array> {
+	const out = new Map<string, Uint8Array>();
+	for (const id of roots) {
+		if (rootIdProfile(id) !== "pq") continue;
+		try {
+			const k = new Uint8Array(readFileSync(join(dir, `${toHex(id)}.pq`)));
+			if (rootPqKeyMatches(id, k)) out.set(toHex(id), k);
+		} catch {
+			// keine Datei
+		}
+	}
+	return out;
+}
 
 export type RevocationRootConfig = { rootId: Uint8Array; rootPqKey?: Uint8Array };
 
 const nowSecs = (now: Date) => Math.floor(now.getTime() / 1000);
 const expired = (r: Revocation, now: Date) => r.bis !== 0 && r.bis < nowSecs(now);
+
+/**
+ * Übernimmt ML-DSA-65-Schlüssel, die der Speicher noch nicht kennt (Profil `pq`), etwa aus dem
+ * Authorizer, der sie mit dem ersten gültigen Token gelernt hat (8.11), speichert sie in
+ * `keysDir` und prüft die wartenden Einträge aus der Datei. Gibt deren Revocation-IDs zurück;
+ * der Aufrufer gibt sie dem Authorizer.
+ */
+export function learnRootPqKeys(s: RevocationStore, keyOf: (rootId: Uint8Array) => Uint8Array | undefined, now = new Date()): Uint8Array[] {
+	const ids: Uint8Array[] = [];
+	for (const root of s.roots.values()) {
+		if (!waitsForKey(root)) continue;
+		const k = keyOf(root.rootId);
+		if (!k || !rootPqKeyMatches(root.rootId, k)) continue;
+		root.rootPqKey = k;
+		if (s.keysDir) {
+			mkdirSync(s.keysDir, { recursive: true });
+			const file = join(s.keysDir, `${toHex(root.rootId)}.pq`);
+			writeFileSync(`${file}.tmp`, k);
+			renameSync(`${file}.tmp`, file);
+		}
+		const p = root.pending;
+		root.pending = undefined;
+		if (!p) continue;
+		root.maxSeq = Math.max(root.maxSeq, p.maxSeq);
+		for (const e of p.entries) {
+			const r = addToRoot(root, e, now);
+			if (r.result === "ok") ids.push(r.revocation!.revocationId);
+		}
+	}
+	return ids;
+}
 
 /** Legt den Speicher für die konfigurierten Roots an; mit `dir` werden vorhandene Dateien geladen und geprüft. */
 export function createRevocationStore(roots: RevocationRootConfig[], o: { dir?: string; pollMs?: number; now?: Date } = {}): RevocationStore {
@@ -65,6 +127,10 @@ function loadRoot(dir: string, root: RevocationRoot, now: Date): void {
 		return; // fehlt oder kaputt: leer anfangen
 	}
 	if (!Array.isArray(v) || v.length !== 2 || typeof v[0] !== "number" || !Array.isArray(v[1])) return;
+	if (waitsForKey(root)) {
+		root.pending = { entries: v[1].filter((e): e is Uint8Array => e instanceof Uint8Array), maxSeq: v[0] };
+		return;
+	}
 	root.maxSeq = v[0];
 	for (const e of v[1]) if (e instanceof Uint8Array) addToRoot(root, e, now);
 }
@@ -102,7 +168,7 @@ function addToRoot(root: RevocationRoot, entry: Uint8Array, now: Date): { result
 }
 
 function save(s: RevocationStore, root: RevocationRoot): void {
-	if (!s.dir) return;
+	if (!s.dir || waitsForKey(root)) return; // ohne Schlüssel bleibt die Datei, wie sie ist (11.4)
 	const entries = [...root.entries.keys()].sort((a, b) => a - b).map((k) => root.entries.get(k)!.entry);
 	const file = join(s.dir, toHex(root.rootId));
 	writeFileSync(`${file}.tmp`, encodeValue([root.maxSeq, entries]));
@@ -114,7 +180,8 @@ export function addRevocation(s: RevocationStore, entry: Uint8Array, now = new D
 	const p = revocationEntryPayload(entry);
 	if (!p) return { result: "invalid" };
 	const root = s.roots.get(toHex(p.rootId));
-	if (!root) return { result: "root" };
+	// unbekannt, oder pq-Root ohne ML-DSA-Schlüssel: nicht prüfbar (11.4)
+	if (!root || waitsForKey(root)) return { result: "root" };
 	const before = root.maxSeq;
 	const res = addToRoot(root, entry, now);
 	if (res.result === "ok" || root.maxSeq !== before) save(s, root);

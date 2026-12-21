@@ -57,7 +57,7 @@ pub const ADMIN_WRITE_IDS: AdminWriteIds = AdminWriteIds {
 };
 
 /// Schlüssel, die `admin.config.set` ändern darf.
-pub const CONFIG_SET_KEYS: [&str; 4] = ["mode", "listen", "limits", "adminRemote"];
+pub const CONFIG_SET_KEYS: [&str; 5] = ["mode", "listen", "limits", "metadata", "adminRemote"];
 
 struct Ctx {
     path: PathBuf,
@@ -150,6 +150,7 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
             c.access.as_deref().map_or(Value::Null, text),
         ),
         (text("limits"), Value::Map(limits)),
+        (text("metadata"), Value::Int(c.metadata as i128)),
         (text("adminRemote"), Value::Bool(c.admin_remote)),
     ])
 }

@@ -64,8 +64,8 @@ func ParseTokenText(s string) (TokenBundle, error) {
 		return TokenBundle{}, ErrTokenText
 	}
 	raw, err := b32.DecodeString(strings.ToUpper(l[4:]))
-	if err != nil {
-		return TokenBundle{}, ErrTokenText
+	if err != nil || "alt1"+strings.ToLower(b32.EncodeToString(raw)) != l {
+		return TokenBundle{}, ErrTokenText // auch Füllbits ungleich null (11.2)
 	}
 	v, err := DecodeValue(raw)
 	if err != nil {

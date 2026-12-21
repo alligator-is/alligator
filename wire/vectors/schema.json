@@ -787,6 +787,10 @@
                 },
                 "opt": true
               },
+              "metadata": {
+                "t": "uint",
+                "opt": true
+              },
               "adminRemote": {
                 "t": "bool",
                 "opt": true
@@ -826,6 +830,10 @@
                 "values": {
                   "t": "uint"
                 },
+                "opt": true
+              },
+              "metadata": {
+                "t": "uint",
                 "opt": true
               },
               "adminRemote": {
@@ -1185,6 +1193,10 @@
                 "values": {
                   "t": "uint"
                 },
+                "opt": true
+              },
+              "metadata": {
+                "t": "uint",
                 "opt": true
               },
               "adminRemote": {

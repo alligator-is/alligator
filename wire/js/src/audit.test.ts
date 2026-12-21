@@ -124,7 +124,7 @@ const service = createService([
 async function start(t: T, log: AuditLog, limits = DEFAULT_LIMITS): Promise<number> {
 	const az = await createAuthorizer({ profile: "classic", node: server, roots: [root.rootId] });
 	const conns: RpcConn[] = [];
-	const node = serveNode(service, { accept: acceptOpts, limits, rpc: { access: createAccess(az, { store: createTokenStore(), admissionMs: 300 }), audit: log }, onConn: (c) => conns.push(c) });
+	const node = serveNode(service, { accept: acceptOpts, limits, rpc: { access: createAccess(az, { store: createTokenStore(), admissionMs: 1000 }), audit: log }, onConn: (c) => conns.push(c) });
 	await new Promise<void>((r) => node.listen(0, "127.0.0.1", r));
 	t.after(() => {
 		for (const c of conns) closeRpc(c);
@@ -157,7 +157,7 @@ test("Einträge: 403, NOTIFY, ungültiges Token, Frist, abgewiesene Verbindung",
 	assert.equal(await invokeName(c, "echo", ["a"]), "a");
 	await assert.rejects(invokeName(c, "geheim"), (e) => isCallError(e) && e.callCode === CODE.forbidden);
 	await notifyName(c, "hinweis");
-	await wait(500);
+	await wait(1300); // Frist 1 s für den Peer ohne Token (unter Last braucht das Laden der Tokens Zeit)
 	s.destroy();
 	const got = auditEntries(log).map((e) => [e.kind, e.peer && toHex(e.peer), e.ip, e.detail]);
 	const key = log.keys.at(-1)!.key;

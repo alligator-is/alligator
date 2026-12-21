@@ -349,6 +349,7 @@ pub fn admin_describe(name: &str) -> Option<Value> {
                 "mode": {"t": "enum", "enum": ["open", "closed"], "opt": true},
                 "listen": {"t": "array", "items": {"t": "str"}, "opt": true},
                 "limits": {"t": "map", "values": {"t": "uint"}, "opt": true},
+                "metadata": {"t": "uint", "opt": true},
                 "adminRemote": {"t": "bool", "opt": true}}})]),
             "result": nul}),
         _ => return None,

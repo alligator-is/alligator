@@ -251,6 +251,8 @@ export async function connectHelloOnce(address: Address, cfg: HandshakeConfig, l
 	const h: Hello = { ...local, peerId: id.peerId };
 	let pq: PqInitiator | undefined;
 	if (cfg.profile === "pq") pq = pqHelloI(cfg, id, h, kemRandom(cfg), sendOwn);
+	// Abruf (kem-ct-r = null, 4.1): Die Verbindung trägt keine Frames, token-refs wären umsonst.
+	if (pq && !h.kemStatic) h.tokenRefs = [];
 	const { conn, hello } = await connect(address, cfg, encodeHello(h, true), timeoutMs);
 	try {
 		const remote = decodeHello(hello, false, cfg.profile);

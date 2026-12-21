@@ -217,7 +217,8 @@ type RPCConn struct {
 	counted    bool                   // Peer bei Access gezählt
 	own        map[string]TokenBundle // eigene Tokens nach token-ref; unter mu
 	admitted   bool                   // geschlossener Modus: Peer zugelassen (8.10); unter mu
-	pending    []Frame                // vor der Zulassung zurückgestellte CALLs; unter mu
+	pending    []Frame                // vor der Zulassung oder während helloLoad zurückgestellte CALLs; unter mu
+	helloLoad  bool                   // Tokens aus dem HELLO werden noch geladen (8.7); unter mu
 	admitTimer *time.Timer
 }
 
@@ -509,10 +510,11 @@ func handleCall(c *RPCConn, f Frame) bool {
 		sendError(c, f.ID, CodeTooMany)
 		return true
 	}
-	// Geschlossener Modus (8.10): bis zur Zulassung nur $token und $present.
+	// Geschlossener Modus (8.10): bis zur Zulassung nur $token und $present; in beiden Modi
+	// warten CALLs, bis die Tokens aus dem HELLO geladen sind (8.7).
 	tokenMethod := f.Method == MethodToken || f.Method == MethodPresent
 	withArgs := tokenMethod || f.Method == MethodRevocations
-	if !c.admitted && !tokenMethod {
+	if (!c.admitted || c.helloLoad) && !tokenMethod {
 		c.pending = append(c.pending, f)
 		c.mu.Unlock()
 		return true

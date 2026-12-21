@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { KIND, METHOD } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
-import { addRevocation, createRevocationStore, pruneRevocations, revocationsSince, revokedIds, type RevocationStore } from "./revocations.ts";
+import { addRevocation, createRevocationStore, learnRootPqKeys, loadRootPqKeys, pruneRevocations, revocationsSince, revokedIds, type RevocationStore } from "./revocations.ts";
 import { createRoot, inspectToken, issueToken, signRevocation, verifyRevocation } from "./roots.ts";
 import { closeRpc, CODE, createService, invoke, invokeName, isCallError, items, openStream, pollRevocations, serveRpc, streamResult, type RpcConn } from "./rpc.ts";
 import { connectHello, type AcceptOptions } from "./transport.ts";
@@ -94,6 +94,38 @@ async function pair(t: T, pollMs: number): Promise<{ c: RpcConn; serverStore: Re
 	t.after(() => closeRpc(c));
 	return { c, serverStore, clientStore, tok };
 }
+
+test("pq: Schlüssel aus roots/<root-id>.pq, wartende Einträge ohne Schlüssel (11.4)", (t) => {
+	const c = v.cases.find((x) => x.root === "pq" && x.valid)!;
+	const entry = fromHex(c.entry);
+	const key = fromHex(c.rootPqKey!);
+	const id = fromHex(v.roots.pq.rootId);
+	const base = mkdtempSync(join(tmpdir(), "alligator-revpq-"));
+	t.after(() => rmSync(base, { recursive: true, force: true }));
+	const dir = join(base, "revocations");
+	const keys = join(base, "roots");
+	const s = createRevocationStore([{ rootId: id }], { dir });
+	s.keysDir = keys;
+	assert.equal(addRevocation(s, entry).result, "root");
+	assert.deepEqual(learnRootPqKeys(s, () => key), []);
+	assert.equal(addRevocation(s, entry).result, "ok");
+	const got = loadRootPqKeys(keys, [id]);
+	assert.deepEqual(got.get(toHex(id)), key, "Schlüssel gespeichert");
+	assert.equal(revokedIds(createRevocationStore([{ rootId: id, rootPqKey: key }], { dir })).length, 1);
+	// ohne Schlüssel: Einträge warten, die Datei bleibt, wie sie ist; mit dem Schlüssel kommen sie heraus
+	const file = join(dir, toHex(id));
+	const before = readFileSync(file);
+	const without = createRevocationStore([{ rootId: id }], { dir });
+	pruneRevocations(without);
+	assert.equal(addRevocation(without, entry).result, "root");
+	assert.equal(revokedIds(without).length, 0);
+	assert.deepEqual(readFileSync(file), before, "Datei geändert");
+	assert.equal(learnRootPqKeys(without, () => key).length, 1);
+	assert.equal(revokedIds(without).length, 1);
+	// kaputte Schlüsseldatei: übergangen
+	writeFileSync(join(keys, `${toHex(id)}.pq`), key.subarray(0, 100));
+	assert.equal(loadRootPqKeys(keys, [id]).size, 0);
+});
 
 test("Widerruf erreicht den Knoten innerhalb eines Abfrageintervalls", async (t) => {
 	const { c, clientStore, tok } = await pair(t, 300);

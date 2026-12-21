@@ -1,15 +1,13 @@
 //! Authorizer (SPEC 8.3–8.5, 8.11, 9.2; PLANUNG 3.3): prüft Tokens beim Vorlegen und jeden
 //! Aufruf gegen die Policies aus 8.5. Gleiches Verhalten wie js/src/authorizer.ts und
 //! go/authorizer.go (vectors/authorizer.json).
-//!
-//! Offen (T9): Rust hat noch kein ML-DSA-65. Im Profil `pq` wird darum jedes Token mit
-//! `seal` abgelehnt, bis die Prüfung des Siegels da ist (fail-closed).
+//! Im Profil `pq` braucht jedes Token ein gültiges Siegel (ML-DSA-65, 8.11).
 
 use crate::biscuit::{TokenError, TokenLimits, token_holders, token_precheck, token_symbols};
 use crate::cbor::Value;
 use crate::config::{AccessFact, access_code, is_name};
 use crate::identity::Profile;
-use crate::roots::{parse_root_id, root_id_profile};
+use crate::roots::{parse_root_id, root_id_from_seed, root_id_profile, verify_seal};
 use biscuit_auth::{Algorithm, AuthorizerBuilder, AuthorizerLimits as BLimits, Biscuit, PublicKey};
 use blake2::{Blake2s256, Digest};
 use std::collections::{HashMap, HashSet};
@@ -72,6 +70,8 @@ pub struct TokenBundle {
 struct AzRoot {
     id: Vec<u8>,
     key: PublicKey,
+    /// ML-DSA-65-Schlüssel (Profil `pq`), aus dem ersten gültigen Token gemerkt (8.11).
+    pq_key: Option<Vec<u8>>,
 }
 
 struct StoredToken {
@@ -146,7 +146,11 @@ fn az_root(id: &[u8]) -> Option<AzRoot> {
     let id = parse_root_id(id)?;
     let off = if root_id_profile(&id) == "pq" { 4 } else { 2 };
     let key = PublicKey::from_bytes(&id[off..off + 32], Algorithm::Ed25519).ok()?;
-    Some(AzRoot { id, key })
+    Some(AzRoot {
+        id,
+        key,
+        pq_key: None,
+    })
 }
 
 /// Setzt `adminRemote` aus node.json (11.1).
@@ -188,26 +192,43 @@ pub fn set_access(az: &mut Authorizer, facts: &[AccessFact]) {
     az.cache.clear();
 }
 
-/// Nimmt den eigenen Schlüssel als Root auf (8.1, PLANUNG K8) und gibt die Root-ID zurück.
-/// Nur im Profil `classic`: für `pq` fehlt Rust noch ML-DSA-65 (T9), dann `None`.
+/// Nimmt den eigenen Schlüssel als Root auf (8.1, PLANUNG K8) und gibt die Root-ID zurück;
+/// im Profil `pq` hybrid, mit ML-DSA-65 aus dem Seed.
 pub fn add_own_root(az: &mut Authorizer, seed: &[u8; 32]) -> Option<Vec<u8>> {
-    if az.profile == Profile::Pq {
-        return None;
-    }
-    let ed = ed25519_dalek::SigningKey::from_bytes(seed)
-        .verifying_key()
-        .to_bytes();
-    let mut id = vec![0xed, 0x01];
-    id.extend_from_slice(&ed);
-    let key = PublicKey::from_bytes(&ed, Algorithm::Ed25519).ok()?;
+    let id = root_id_from_seed(seed, az.profile);
+    let pq_key = (az.profile == Profile::Pq).then(|| crate::roots::root_pq_public(seed));
     if !az.own_roots.contains(&id) {
+        let mut r = az_root(&id)?;
+        r.pq_key = pq_key;
         az.own_roots.push(id.clone());
-        az.roots.push(AzRoot {
-            id: id.clone(),
-            key,
-        });
+        if let Some(x) = az.roots.iter_mut().find(|x| x.id == id) {
+            x.pq_key = x.pq_key.take().or(r.pq_key);
+        } else {
+            az.roots.push(r);
+        }
     }
     Some(id)
+}
+
+/// ML-DSA-65-Schlüssel eines Roots, falls bekannt (eigener Root, gesetzt oder aus dem ersten
+/// gültigen Token, 8.11).
+pub fn root_pq_key(az: &Authorizer, id: &[u8]) -> Option<Vec<u8>> {
+    az.roots.iter().find(|r| r.id == id)?.pq_key.clone()
+}
+
+/// Setzt den ML-DSA-65-Schlüssel eines Roots (gelesen aus `roots/<root-id>.pq`); `false`,
+/// wenn der Root fehlt oder der Schlüssel nicht zum Hash in der Root-ID passt.
+pub fn set_root_pq_key(az: &mut Authorizer, id: &[u8], key: &[u8]) -> bool {
+    if !crate::roots::root_pq_key_matches(id, key) {
+        return false;
+    }
+    match az.roots.iter_mut().find(|r| r.id == id) {
+        Some(r) => {
+            r.pq_key = Some(key.to_vec());
+            true
+        }
+        None => false,
+    }
 }
 
 /// `token-ref = BLAKE2s-256(token-bytes)[0..16]` (8.7).
@@ -251,6 +272,12 @@ impl AddResult {
 pub fn add_token(az: &mut Authorizer, peer: &[u8], t: &TokenBundle) -> AddResult {
     match verify_token(az, peer, t, true) {
         Ok(stored) => {
+            if let Some(k) = &t.root_pq_key
+                && let Some(r) = az.roots.iter_mut().find(|r| r.id == stored.root)
+                && r.pq_key.is_none()
+            {
+                r.pq_key = Some(k.clone()); // geprüft in verify_token (8.11)
+            }
             az.peers.entry(peer.to_vec()).or_default().push(stored);
             clear_peer_cache(az, peer);
             AddResult::Ok
@@ -289,20 +316,28 @@ fn verify_token(
     if slot && list.len() >= az.limits.tokens_per_peer {
         return Err(AddResult::Limit);
     }
-    let Some((root, biscuit)) = az.roots.iter().find_map(|root| {
-        Biscuit::from(&t.token, root.key)
-            .ok()
-            .map(|b| (root.id.clone(), b))
-    }) else {
+    let Some((az_root, biscuit)) = az
+        .roots
+        .iter()
+        .find_map(|root| Biscuit::from(&t.token, root.key).ok().map(|b| (root, b)))
+    else {
         return Err(AddResult::Root);
     };
+    let root = az_root.id.clone();
     let ids = biscuit.revocation_identifiers();
     if ids.iter().any(|id| az.revoked.contains(id)) {
         return Err(AddResult::Revoked);
     }
     if az.profile == Profile::Pq {
-        // T9: ohne ML-DSA-65 kann Rust das Siegel noch nicht prüfen (fail-closed).
-        return Err(AddResult::Seal);
+        let (Some(seal), Some(id0)) = (&t.seal, ids.first()) else {
+            return Err(AddResult::Seal);
+        };
+        let Some(key) = t.root_pq_key.as_ref().or(az_root.pq_key.as_ref()) else {
+            return Err(AddResult::Seal);
+        };
+        if root_id_profile(&root) != "pq" || !verify_seal(&root, key, id0, seal) {
+            return Err(AddResult::Seal);
+        }
     }
     // Nur Tokens dieses Peers belegen einen Platz und lassen ihn zu (8.10).
     match token_holders(&t.token) {
@@ -444,7 +479,17 @@ enum Outcome {
     Limit,
 }
 
+/// Endet die Auswertung wegen der Zeit, wird sie einmal wiederholt (9.2: Wanduhr-Zeit unter
+/// Last).
 fn run(az: &Authorizer, t: &StoredToken, code: &str) -> Outcome {
+    match run_once(az, t, code) {
+        Some(o) => o,
+        None => run_once(az, t, code).unwrap_or(Outcome::Limit),
+    }
+}
+
+/// `None`: Zeitgrenze erreicht.
+fn run_once(az: &Authorizer, t: &StoredToken, code: &str) -> Option<Outcome> {
     let limits = BLimits {
         // max_facts zählt alle Facts der Welt; die Grenze gilt aber für die aus dem Token (9.2).
         max_facts: az.limits.facts + az.local_facts + 5 + MAX_ARG_FACTS as u64,
@@ -460,9 +505,10 @@ fn run(az: &Authorizer, t: &StoredToken, code: &str) -> Outcome {
         .and_then(|b| b.build(&t.biscuit))
         .and_then(|mut a| a.authorize())
     {
-        Ok(_) => Outcome::Allow,
-        Err(biscuit_auth::error::Token::RunLimit(_)) => Outcome::Limit,
-        Err(_) => Outcome::Deny,
+        Ok(_) => Some(Outcome::Allow),
+        Err(biscuit_auth::error::Token::RunLimit(biscuit_auth::error::RunLimit::Timeout)) => None,
+        Err(biscuit_auth::error::Token::RunLimit(_)) => Some(Outcome::Limit),
+        Err(_) => Some(Outcome::Deny),
     }
 }
 

@@ -312,7 +312,7 @@ function revocationPayload(r: Revocation): Uint8Array {
  * Signiert einen Widerruf: Profil `classic` als `COSE_Sign1` mit Ed25519, Profil `pq` als
  * `COSE_Sign` mit zwei Signaturen (Ed25519 und ML-DSA-65); `external_aad = "alligator-wire/2 revoke"`.
  */
-export function signRevocation(root: Root, seq: number, revocationId: Uint8Array, bis: number): Uint8Array {
+export function signRevocation(root: Root, seq: number, revocationId: Uint8Array, bis: number, opts: { deterministic?: boolean } = {}): Uint8Array {
 	const payload = revocationPayload({ rootId: root.rootId, seq, revocationId, bis });
 	if (!root.mldsa) {
 		const prot = header(ALG_EDDSA);
@@ -324,7 +324,8 @@ export function signRevocation(root: Root, seq: number, revocationId: Uint8Array
 	const pEd = header(ALG_EDDSA);
 	const pPq = header(ALG_MLDSA65);
 	const sigEd = ed25519.sign(tbs(pEd), root.seed);
-	const sigPq = ml_dsa65.sign(tbs(pPq), root.mldsa.secretKey);
+	// deterministisch nur für Vektoren; sonst mit Zufall (hedged, FIPS 204)
+	const sigPq = ml_dsa65.sign(tbs(pPq), root.mldsa.secretKey, opts.deterministic ? { extraEntropy: false } : {});
 	return encodeValue([body, new Map(), payload, [[pEd, new Map(), sigEd], [pPq, new Map(), sigPq]]]);
 }
 

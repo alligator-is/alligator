@@ -378,6 +378,11 @@ where
         let mut rnd = kem_random(cfg);
         let st = pq_hello_i(cfg, &id, &mut h, &mut rnd, send_own)
             .map_err(|_| TransportError::Handshake)?;
+        // Abruf (kem-ct-r = null, 4.1): Die Verbindung trägt keine Frames, token-refs
+        // wären umsonst.
+        if h.kem_static.is_none() {
+            h.token_refs.clear();
+        }
         Some(st)
     } else {
         None

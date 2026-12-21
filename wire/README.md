@@ -231,3 +231,10 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - 4.4: Tickets `alg1…` erzeugen und streng lesen in allen drei Sprachen
   (`vectors/ticket.json`); `alligator-admin ticket create/show [--qr]` mit eigenem
   QR-Encoder. Befunde in PLANUNG.md, Abschnitt 48, übernommen in SPEC 0.42.
+- Offene Punkte, Teil 1: CALLs warten auf die Tokens aus dem HELLO, Datalog wird nach
+  Zeitablauf einmal wiederholt, Token-Text in Go streng, Widerrufs-Vektoren
+  reproduzierbar. PLANUNG.md, Abschnitt 49; SPEC 0.43.
+- ML-DSA-65 in Rust (`ml-dsa` 0.1.3): Siegel und pq-Widerrufe in allen drei Sprachen;
+  `roots/<root-id>.pq` wird beim Start gelesen und mit dem ersten Token gelernt;
+  Zugang, Widerruf und die Abnahmen 3 und 3b im Interop auch im Profil `pq`;
+  `metadata` in `node.json` und `admin.config.*`. PLANUNG.md, Abschnitt 50; SPEC 0.44.
