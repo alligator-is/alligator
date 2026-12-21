@@ -14,22 +14,13 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+use alligator::engine::{Started, parse_started, resolve_node_engine};
 use alligator::run::{RunOptions, run_node};
-use serde_json::Value as J;
 
 use crate::Io;
 use crate::args::{Args, many, one};
 use crate::i18n::{R, fail, msg, text};
 use crate::p;
-
-/// What a running node reports.
-struct Started {
-    peer: String,
-    addresses: Vec<String>,
-    local: Option<String>,
-    discovery: Vec<String>,
-    methods: usize,
-}
 
 fn report(io: &mut Io, s: &Started) {
     io.out(&msg(io.lang, "running", &p!("peer" => s.peer)));
@@ -123,18 +114,7 @@ fn run_rust(path: &std::path::Path, io: &mut Io) -> R<()> {
 
 /// Path of the Node.js engine of `@alligator/core`, resolved from the working directory.
 fn node_engine(io: &Io) -> R<PathBuf> {
-    let script = "import { fileURLToPath } from 'node:url'; \
-        process.stdout.write(fileURLToPath(import.meta.resolve('@alligator/core/bin/node')))";
-    let out = Command::new("node")
-        .args(["--input-type=module", "-e", script])
-        .current_dir(&io.cwd)
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|e| fail("engineStart", p!("program" => "node", "text" => e)))?;
-    if !out.status.success() || out.stdout.is_empty() {
-        return Err(fail("nodeEngineMissing", p!()));
-    }
-    Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+    resolve_node_engine(&io.cwd).ok_or_else(|| fail("nodeEngineMissing", p!()))
 }
 
 fn run_child(program: &str, args: &[String], io: &mut Io) -> R<()> {
@@ -149,34 +129,14 @@ fn run_child(program: &str, args: &[String], io: &mut Io) -> R<()> {
     let mut out = BufReader::new(child.stdout.take().expect("stdout"));
     let mut first = String::new();
     out.read_line(&mut first).map_err(text)?;
-    let j: Option<J> = serde_json::from_str(first.trim()).ok();
-    let Some(j) = j.filter(|j| j.get("peer").is_some()) else {
+    let Some(started) = parse_started(&first) else {
         let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(1);
         return Err(fail(
             "engineFailed",
             p!("program" => program, "code" => code),
         ));
     };
-    let list = |k: &str| -> Vec<String> {
-        j.get(k)
-            .and_then(|v| v.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    report(
-        io,
-        &Started {
-            peer: j["peer"].as_str().unwrap_or("").to_string(),
-            addresses: list("addresses"),
-            local: j.get("local").and_then(|v| v.as_str()).map(str::to_string),
-            discovery: list("discovery"),
-            methods: j.get("methods").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
-        },
-    );
+    report(io, &started);
     io.flush();
     // further output of the engine goes through unchanged
     let mut rest = Vec::new();

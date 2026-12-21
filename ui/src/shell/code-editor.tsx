@@ -54,6 +54,17 @@ export function loadMonaco(): Promise<MonacoApi> {
 	return loading
 }
 
+/** JSON schemas by model URI; Monaco gets all at once (one setting for the whole JSON language). */
+const schemas = new Map<string, unknown>()
+
+function useSchema(monaco: MonacoApi, uri: string, schema: unknown) {
+	schemas.set(uri, schema)
+	monaco.jsonDefaults.setDiagnosticsOptions({
+		validate: true, allowComments: false, enableSchemaRequest: false,
+		schemas: [...schemas].map(([u, s]) => ({ uri: `${u}#schema`, fileMatch: [u], schema: s as never })),
+	})
+}
+
 /** Whether Monaco failed to load (then a plain text area is used). */
 const failed = createStore(false)
 /** Without an appearance service (tests, own containers): light like the app's default. */
@@ -64,14 +75,18 @@ export type CodeEditorProps = {
 	onChange?: (value: string) => void
 	language: "datalog" | "json" | "plaintext"
 	readOnly?: boolean
-	/** Height in px; default 160. */
-	height?: number
+	/** Height in px or as CSS (e.g. "100%"); default 160. */
+	height?: number | string
 	/** Accessible name. */
 	label?: string
+	/** JSON Schema for `json` (completion, hover, findings); needs `uri`. */
+	schema?: unknown
+	/** Model URI, unique per editor with a schema, e.g. `inmemory://alligator/node.json`. */
+	uri?: string
 }
 
 /** A Monaco editor; a plain text area while it loads or if it cannot load. */
-export function CodeEditor({ value, onChange, language, readOnly, height = 160, label }: CodeEditorProps) {
+export function CodeEditor({ value, onChange, language, readOnly, height = 160, label, schema, uri }: CodeEditorProps) {
 	const t = useText()
 	const host = useRef<HTMLDivElement>(null)
 	const editor = useRef<Monaco.editor.IStandaloneCodeEditor | undefined>(undefined)
@@ -86,8 +101,10 @@ export function CodeEditor({ value, onChange, language, readOnly, height = 160, 
 		let disposed = false
 		loadMonaco().then((monaco) => {
 			if (disposed || !host.current) return
+			if (schema !== undefined && uri) useSchema(monaco, uri, schema)
+			const model = uri ? monaco.editor.getModel(monaco.Uri.parse(uri)) ?? monaco.editor.createModel(value, language, monaco.Uri.parse(uri)) : undefined
 			const e = monaco.editor.create(host.current, {
-				value, language, readOnly, automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false,
+				...(model ? { model } : { value, language }), readOnly, automaticLayout: true, minimap: { enabled: false }, scrollBeyondLastLine: false,
 				fontSize: 12, lineNumbers: readOnly ? "off" : "on", wordWrap: "on", tabSize: 2, ariaLabel: label,
 				theme: dark ? "vs-dark" : "vs", renderLineHighlight: readOnly ? "none" : "line",
 			})

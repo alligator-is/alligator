@@ -23,3 +23,4 @@ import "../../node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon
 import "../../node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon-modifiers.css"
 
 export * from "monaco-editor/editor/editor.api.js"
+export { jsonDefaults } from "monaco-editor/languages/features/json/register.js"

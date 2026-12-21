@@ -95,25 +95,30 @@ test("without Tauri every call fails with noTauri", async () => {
 test("network: connect loads $describe, selects the node, calls keep the key order", async () => {
 	const { invoke, calls } = fakeInvoke()
 	const container = app(invoke)
-	const network = container.get(NetworkServiceIdentity)!
-	const selection = container.get(SelectionServiceIdentity)!
-	const node = await network.connect({ kind: "local", node: "node.json" })
-	assert.equal(node.peer, "peer1")
-	assert.deepEqual(node.methods?.map((m) => m.name), ["admin.status", "admin.log"])
-	assert.equal(selection.node.get(), node.id)
-	assert.deepEqual(Object.keys(network.nodes.get()[0]!.status), ["version", "profile"])
+	try {
+		const network = container.get(NetworkServiceIdentity)!
+		const selection = container.get(SelectionServiceIdentity)!
+		const node = await network.connect({ kind: "local", node: "node.json" })
+		assert.equal(node.peer, "peer1")
+		assert.deepEqual(node.methods?.map((m) => m.name), ["admin.status", "admin.log"])
+		assert.equal(selection.node.get(), node.id)
+		assert.deepEqual(Object.keys(network.nodes.get()[0]!.status), ["version", "profile"])
 
-	const result = await network.call(node.id, "echo", ["hex:00", "text", 7]) as Record<string, unknown>
-	assert.deepEqual(Object.keys(result), ["z", "a"])
-	assert.deepEqual(result.a, ["hex:00", "\"text\"", "7"])
+		const result = await network.call(node.id, "echo", ["hex:00", "text", 7]) as Record<string, unknown>
+		assert.deepEqual(Object.keys(result), ["z", "a"])
+		assert.deepEqual(result.a, ["hex:00", "\"text\"", "7"])
 
-	selection.method.set("admin.status")
-	await network.disconnect(node.id)
-	assert.equal(network.nodes.get().length, 0)
-	assert.equal(selection.node.get(), undefined)
-	assert.equal(selection.method.get(), undefined)
-	assert.deepEqual(calls.map((c) => c.command), ["connect", "describe", "call", "disconnect"])
-	container.dispose()
+		selection.method.set("admin.status")
+		await network.disconnect(node.id)
+		assert.equal(network.nodes.get().length, 0)
+		assert.equal(selection.node.get(), undefined)
+		assert.equal(selection.method.get(), undefined)
+		// background calls of other services (tray texts, list of started nodes) do not count here
+		const background = new Set(["set_tray_texts", "node_list", "root_list"])
+		assert.deepEqual(calls.map((c) => c.command).filter((c) => !background.has(c)), ["connect", "describe", "call", "disconnect"])
+	} finally {
+		container.dispose()
+	}
 })
 
 test("streams through the channel; admin operations with texts", async () => {

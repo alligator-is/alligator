@@ -1,7 +1,6 @@
 //! Dispatch of the commands and `node init|check` (PLANUNG 9.3; SPEC 11).
 
-use alligator::config::{check_node_config, config_summary, load_node_config};
-use serde_json::{Value as J, json};
+use alligator::config::{NodeInit, config_summary, load_node_config, node_init_json};
 
 use crate::args::{Args, flag, many, one, parse_args};
 use crate::i18n::{Lang, R, error_text, fail, msg, text};
@@ -13,7 +12,7 @@ use crate::{Io, p, to_hex, write_new};
 
 fn node_init(a: &Args, io: &mut Io) -> R<()> {
     let dir = io.path(&one(a, "dir")?.unwrap_or(".".into()));
-    let files: Vec<_> = ["node.seed", "node.json", "access.datalog"]
+    let files: Vec<_> = alligator::config::NODE_FILES
         .iter()
         .map(|f| dir.join(f))
         .collect();
@@ -39,44 +38,26 @@ fn node_init(a: &Args, io: &mut Io) -> R<()> {
             }
         })
         .collect();
-    let listen = match many(a, "listen") {
-        l if l.is_empty() => vec!["/ip4/0.0.0.0/tcp/4100".to_string()],
-        l => l,
+    let init = NodeInit {
+        app_key: one(a, "app-key")?,
+        profile: one(a, "profile")?,
+        listen: many(a, "listen"),
+        roots,
     };
-    // in this order in the file
-    let mut fields: Vec<(&str, J)> = vec![("v", json!(1)), ("seed", json!("node.seed"))];
-    if let Some(k) = one(a, "app-key")? {
-        fields.push(("appKey", json!(k)));
-    }
-    fields.extend([
-        ("profile", json!(one(a, "profile")?.unwrap_or("pq".into()))),
-        ("listen", json!(listen)),
-        ("roots", json!(roots)),
-        ("mode", json!("closed")),
-        ("access", json!("access.datalog")),
-    ]);
-    let obj: serde_json::Map<String, J> = fields
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.clone()))
-        .collect();
-    if let Err(issues) = check_node_config(&J::Object(obj)) {
+    let json_text = node_init_json(&init).map_err(|issues| {
         let t: Vec<String> = issues
             .iter()
             .map(|x| format!("{}: {}", x.path, x.message))
             .collect();
-        return Err(text(t.join("; ")));
-    }
+        text(t.join("; "))
+    })?;
     std::fs::create_dir_all(&dir).map_err(text)?;
     write_new(
         &files[0],
         format!("{}\n", to_hex(&io.random(32))).as_bytes(),
         true,
     )?;
-    write_new(
-        &files[1],
-        format!("{}\n", pretty(&fields)).as_bytes(),
-        false,
-    )?;
+    write_new(&files[1], json_text.as_bytes(), false)?;
     write_new(
         &files[2],
         msg(io.lang, "accessTemplate", &p!()).as_bytes(),
@@ -86,26 +67,6 @@ fn node_init(a: &Args, io: &mut Io) -> R<()> {
     let loaded = load_node_config(&files[1]).map_err(text)?;
     io.out(&config_summary(&loaded));
     Ok(())
-}
-
-/// JSON with two spaces, keys in the given order (like `JSON.stringify(x, null, 2)`).
-fn pretty(fields: &[(&str, J)]) -> String {
-    let value = |v: &J| match v {
-        J::Array(a) if a.is_empty() => "[]".to_string(),
-        J::Array(a) => format!(
-            "[\n{}\n  ]",
-            a.iter()
-                .map(|x| format!("    {x}"))
-                .collect::<Vec<_>>()
-                .join(",\n")
-        ),
-        _ => v.to_string(),
-    };
-    let body: Vec<String> = fields
-        .iter()
-        .map(|(k, v)| format!("  \"{k}\": {}", value(v)))
-        .collect();
-    format!("{{\n{}\n}}", body.join(",\n"))
 }
 
 fn node_check(a: &Args, io: &mut Io) -> R<()> {

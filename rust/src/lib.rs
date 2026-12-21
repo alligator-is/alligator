@@ -13,6 +13,7 @@ pub mod bundle;
 pub mod callstate;
 pub mod cbor;
 pub mod config;
+pub mod engine;
 pub mod frames;
 pub mod hello;
 pub mod identity;

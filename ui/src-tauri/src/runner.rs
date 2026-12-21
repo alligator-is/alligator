@@ -1,0 +1,621 @@
+//! Starting nodes from the app (PLANUNG 61, step 5.4), without Tauri (testable): like
+//! `alligator run --engine rust|node|go`. `rust` runs in this process with `run_node`; `node`
+//! and `go` run as child processes without a console window, their first line is the JSON line
+//! of every engine (`alligator::engine`). Output lines are kept (the last [`MAX_LINES`]); all
+//! nodes stop when the app ends. Also reading, checking and writing `node.json` and creating a
+//! new node like `alligator node init`.
+
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use alligator::config::{
+    NODE_FILES, NodeInit, check_node_config, load_node_config, node_config_schema, node_init_json,
+};
+use alligator::engine::{Started, no_console_window, parse_started, resolve_node_engine};
+use alligator::run::{RunOptions, RunningNode, close_node, run_node};
+use serde_json::{Value as J, json};
+
+use crate::admin::{AppError, app_error, write_secret};
+
+/// Output lines kept per node.
+pub const MAX_LINES: usize = 1000;
+/// How long an engine may take to print its first line.
+pub const START_TIMEOUT: Duration = Duration::from_secs(30);
+/// Largest `node.json` the editor reads.
+const MAX_CONFIG_BYTES: u64 = 1 << 20;
+
+enum Handle {
+    Rust(RunningNode),
+    Child(Arc<Mutex<Child>>),
+    None,
+}
+
+struct NodeRun {
+    path: PathBuf,
+    engine: String,
+    /// starting, running, stopped (by the app), ended (by itself), failed
+    state: &'static str,
+    started: Option<Started>,
+    exit: Option<i32>,
+    error: Option<AppError>,
+    since_ms: i64,
+    lines: VecDeque<String>,
+    /// Number of the first line in `lines` (lines are numbered from 0 for `output`).
+    first_line: usize,
+    handle: Handle,
+}
+
+type OnChange = Arc<dyn Fn() + Send + Sync>;
+
+/// The nodes this app started.
+#[derive(Clone)]
+pub struct Runner {
+    nodes: Arc<Mutex<HashMap<u32, NodeRun>>>,
+    next: Arc<Mutex<u32>>,
+    on_change: Arc<Mutex<Option<OnChange>>>,
+}
+
+pub fn create_runner() -> Runner {
+    Runner {
+        nodes: Arc::new(Mutex::new(HashMap::new())),
+        next: Arc::new(Mutex::new(1)),
+        on_change: Arc::new(Mutex::new(None)),
+    }
+}
+
+/// Called after every change of a node's state (for the tray icon).
+pub fn set_on_change(r: &Runner, f: impl Fn() + Send + Sync + 'static) {
+    *r.on_change.lock().unwrap() = Some(Arc::new(f));
+}
+
+fn changed(r: &Runner) {
+    let f = r.on_change.lock().unwrap().clone();
+    if let Some(f) = f {
+        f();
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn push_line(r: &Runner, id: u32, line: String) {
+    if let Some(n) = r.nodes.lock().unwrap().get_mut(&id) {
+        n.lines.push_back(line);
+        while n.lines.len() > MAX_LINES {
+            n.lines.pop_front();
+            n.first_line += 1;
+        }
+    }
+}
+
+fn set_state(r: &Runner, id: u32, f: impl FnOnce(&mut NodeRun)) {
+    if let Some(n) = r.nodes.lock().unwrap().get_mut(&id) {
+        f(n);
+    }
+    changed(r);
+}
+
+/// What the UI gives to start a node.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct StartInput {
+    /// Path of `node.json`.
+    pub path: String,
+    /// `rust` (default), `node` or `go`.
+    #[serde(default)]
+    pub engine: Option<String>,
+    /// Own program instead of the engine's (`node`, `go`).
+    #[serde(default)]
+    pub program: Option<String>,
+    /// Modules with functions and streams (`node` only).
+    #[serde(default)]
+    pub modules: Vec<String>,
+}
+
+fn info(id: u32, n: &NodeRun) -> J {
+    let s = n.started.clone().unwrap_or_default();
+    json!({
+        "id": id,
+        "path": n.path.display().to_string(),
+        "engine": n.engine,
+        "state": n.state,
+        "peer": n.started.as_ref().map(|_| s.peer.clone()),
+        "addresses": s.addresses,
+        "local": s.local,
+        "discovery": s.discovery,
+        "methods": s.methods,
+        "exit": n.exit,
+        "error": n.error.as_ref().map(|e| json!({"code": e.code, "params": e.params})),
+        "sinceMs": n.since_ms,
+        "lines": n.first_line + n.lines.len(),
+    })
+}
+
+/// The started nodes, newest first.
+pub fn node_list(r: &Runner) -> String {
+    let g = r.nodes.lock().unwrap();
+    let mut ids: Vec<&u32> = g.keys().collect();
+    ids.sort_by(|a, b| b.cmp(a));
+    J::Array(ids.into_iter().map(|id| info(*id, &g[id])).collect()).to_string()
+}
+
+/// Output lines of a node from line `from` on (numbered from 0), and the next number.
+pub fn node_output(r: &Runner, id: u32, from: usize) -> Result<String, AppError> {
+    let g = r.nodes.lock().unwrap();
+    let n = g
+        .get(&id)
+        .ok_or_else(|| app_error("unknownNode", &[("id", &id.to_string())]))?;
+    let skip = from.saturating_sub(n.first_line);
+    let lines: Vec<&String> = n.lines.iter().skip(skip).collect();
+    Ok(json!({
+        "from": from.max(n.first_line),
+        "lines": lines,
+        "next": n.first_line + n.lines.len(),
+    })
+    .to_string())
+}
+
+/// Removes ended, stopped and failed nodes from the list.
+pub fn node_forget(r: &Runner) {
+    r.nodes
+        .lock()
+        .unwrap()
+        .retain(|_, n| n.state == "running" || n.state == "starting");
+    changed(r);
+}
+
+/// Number of nodes that are starting or running.
+pub fn running_count(r: &Runner) -> usize {
+    r.nodes
+        .lock()
+        .unwrap()
+        .values()
+        .filter(|n| n.state == "running" || n.state == "starting")
+        .count()
+}
+
+/// Names (folder of `node.json`) and IDs of the running nodes, for the tray menu.
+pub fn running_names(r: &Runner) -> Vec<(u32, String)> {
+    let g = r.nodes.lock().unwrap();
+    let mut v: Vec<(u32, String)> = g
+        .iter()
+        .filter(|(_, n)| n.state == "running" || n.state == "starting")
+        .map(|(id, n)| (*id, node_name(&n.path, &n.engine)))
+        .collect();
+    v.sort();
+    v
+}
+
+fn node_name(path: &Path, engine: &str) -> String {
+    let dir = path
+        .parent()
+        .and_then(|d| d.file_name())
+        .map(|d| d.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.display().to_string());
+    format!("{dir} ({engine})")
+}
+
+/// Starts a node; returns when it runs (its info) or with the reason it did not start.
+pub async fn node_start(r: &Runner, input: StartInput) -> Result<String, AppError> {
+    let path = PathBuf::from(input.path.trim());
+    let engine = input.engine.clone().unwrap_or_else(|| "rust".into());
+    if !path.is_file() {
+        return Err(app_error(
+            "nodeConfig",
+            &[("text", &format!("{} not found", path.display()))],
+        ));
+    }
+    // the same checks as the node will do, with the path of the problem
+    load_node_config(&path).map_err(|e| app_error("nodeConfig", &[("text", &e.to_string())]))?;
+    let modules: Vec<String> = input
+        .modules
+        .iter()
+        .map(|m| m.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .collect();
+    let program = input
+        .program
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty());
+    match engine.as_str() {
+        "rust" if program.is_some() => return Err(app_error("programNotRust", &[])),
+        "rust" | "go" if !modules.is_empty() => return Err(app_error("modulesNodeOnly", &[])),
+        "rust" | "node" | "go" => {}
+        _ => return Err(app_error("engineUnknown", &[("engine", &engine)])),
+    }
+    let id = {
+        let mut g = r.nodes.lock().unwrap();
+        if g.values()
+            .any(|n| n.path == path && (n.state == "running" || n.state == "starting"))
+        {
+            return Err(app_error(
+                "alreadyRunning",
+                &[("path", &path.display().to_string())],
+            ));
+        }
+        let mut next = r.next.lock().unwrap();
+        let id = *next;
+        *next += 1;
+        g.insert(
+            id,
+            NodeRun {
+                path: path.clone(),
+                engine: engine.clone(),
+                state: "starting",
+                started: None,
+                exit: None,
+                error: None,
+                since_ms: now_ms(),
+                lines: VecDeque::new(),
+                first_line: 0,
+                handle: Handle::None,
+            },
+        );
+        id
+    };
+    changed(r);
+    let res = if engine == "rust" {
+        start_rust(r, id, &path).await
+    } else {
+        let r2 = r.clone();
+        let p2 = path.clone();
+        let program = program.map(str::to_string);
+        tokio::task::spawn_blocking(move || start_child(&r2, id, &p2, &engine, program, &modules))
+            .await
+            .map_err(|e| app_error("engineStart", &[("program", "?"), ("text", &e.to_string())]))
+            .and_then(|x| x)
+    };
+    match res {
+        Ok(()) => {
+            let g = r.nodes.lock().unwrap();
+            Ok(info(id, &g[&id]).to_string())
+        }
+        Err(e) => {
+            set_state(r, id, |n| {
+                n.state = "failed";
+                n.error = Some(e.clone());
+            });
+            Err(e)
+        }
+    }
+}
+
+async fn start_rust(r: &Runner, id: u32, path: &Path) -> Result<(), AppError> {
+    let r2 = r.clone();
+    let n = run_node(
+        path,
+        RunOptions {
+            on_handler_error: Some(Arc::new(move |m: &str, e| {
+                let t = e.message.clone().unwrap_or_else(|| e.code.to_string());
+                push_line(&r2, id, format!("{m}: {t}"));
+            })),
+            ..RunOptions::default()
+        },
+    )
+    .await
+    .map_err(|e| app_error("engineFailedText", &[("text", &e)]))?;
+    let started = Started {
+        peer: n.peer.clone(),
+        addresses: n.addresses.clone(),
+        local: n.local.clone(),
+        discovery: n.discovery.clone(),
+        methods: 0,
+    };
+    set_state(r, id, |x| {
+        x.state = "running";
+        x.started = Some(started);
+        x.handle = Handle::Rust(n);
+    });
+    Ok(())
+}
+
+fn start_child(
+    r: &Runner,
+    id: u32,
+    path: &Path,
+    engine: &str,
+    program: Option<String>,
+    modules: &[String],
+) -> Result<(), AppError> {
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .to_path_buf();
+    let (prog, mut args) = if engine == "node" {
+        let script = match program {
+            Some(p) => PathBuf::from(p),
+            None => resolve_node_engine(&dir).ok_or_else(|| app_error("nodeEngineMissing", &[]))?,
+        };
+        ("node".to_string(), vec![script.display().to_string()])
+    } else {
+        (program.unwrap_or_else(|| "alligator-node".into()), vec![])
+    };
+    args.push(path.display().to_string());
+    for m in modules {
+        args.push("--module".into());
+        args.push(m.clone());
+    }
+    let mut cmd = Command::new(&prog);
+    cmd.args(&args)
+        .current_dir(&dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    no_console_window(&mut cmd);
+    let mut child = cmd.spawn().map_err(|e| {
+        app_error(
+            "engineStart",
+            &[("program", &prog), ("text", &e.to_string())],
+        )
+    })?;
+    let stdout = child.stdout.take().expect("stdout");
+    let stderr = child.stderr.take().expect("stderr");
+    let child = Arc::new(Mutex::new(child));
+    set_state(r, id, |n| n.handle = Handle::Child(child.clone()));
+    // stderr: every line into the output
+    let r_err = r.clone();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+            push_line(&r_err, id, line);
+        }
+    });
+    // stdout: the first line says the node runs, the rest goes into the output
+    let (tx, rx) = std::sync::mpsc::channel::<Option<Started>>();
+    let r_out = r.clone();
+    std::thread::spawn(move || {
+        let mut lines = BufReader::new(stdout).lines().map_while(Result::ok);
+        let first = lines.next();
+        let started = first.as_deref().and_then(parse_started);
+        if started.is_none()
+            && let Some(l) = first
+        {
+            push_line(&r_out, id, l);
+        }
+        let _ = tx.send(started);
+        for line in lines {
+            push_line(&r_out, id, line);
+        }
+    });
+    // watch for the end of the process
+    let r_wait = r.clone();
+    let c_wait = child.clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_millis(300));
+            let status = c_wait.lock().unwrap().try_wait();
+            match status {
+                Ok(None) => continue,
+                Ok(Some(s)) => {
+                    set_state(&r_wait, id, |n| {
+                        n.exit = s.code();
+                        if n.state == "running" {
+                            n.state = "ended";
+                        }
+                    });
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    match rx.recv_timeout(START_TIMEOUT) {
+        Ok(Some(started)) => {
+            set_state(r, id, |n| {
+                n.state = "running";
+                n.started = Some(started);
+            });
+            Ok(())
+        }
+        Ok(None) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            // ended without the line: wait a moment for the exit code and the last lines
+            let code = wait_exit(&child, Duration::from_secs(2));
+            Err(app_error(
+                "engineFailed",
+                &[
+                    ("program", &prog),
+                    ("code", &code.map_or("?".into(), |c| c.to_string())),
+                ],
+            ))
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            let _ = child.lock().unwrap().kill();
+            Err(app_error(
+                "engineTimeout",
+                &[
+                    ("program", &prog),
+                    ("s", &START_TIMEOUT.as_secs().to_string()),
+                ],
+            ))
+        }
+    }
+}
+
+fn wait_exit(child: &Arc<Mutex<Child>>, max: Duration) -> Option<i32> {
+    let until = std::time::Instant::now() + max;
+    while std::time::Instant::now() < until {
+        if let Ok(Some(s)) = child.lock().unwrap().try_wait() {
+            return s.code();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    None
+}
+
+/// Stops a node: `rust` closes it in the process, `node` and `go` end their process.
+pub fn node_stop(r: &Runner, id: u32) -> Result<(), AppError> {
+    let handle = {
+        let mut g = r.nodes.lock().unwrap();
+        let n = g
+            .get_mut(&id)
+            .ok_or_else(|| app_error("unknownNode", &[("id", &id.to_string())]))?;
+        if n.state != "running" && n.state != "starting" {
+            return Ok(());
+        }
+        n.state = "stopped";
+        std::mem::replace(&mut n.handle, Handle::None)
+    };
+    match handle {
+        Handle::Rust(n) => close_node(&n),
+        Handle::Child(c) => {
+            let mut c = c.lock().unwrap();
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        Handle::None => {}
+    }
+    changed(r);
+    Ok(())
+}
+
+/// Stops every node (when the app ends).
+pub fn stop_all(r: &Runner) {
+    let ids: Vec<u32> = r.nodes.lock().unwrap().keys().copied().collect();
+    for id in ids {
+        let _ = node_stop(r, id);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// node.json
+
+/// Text of a `node.json` for the editor (it holds paths, never a key).
+pub fn config_read(path: &str) -> Result<String, AppError> {
+    let p = Path::new(path.trim());
+    let meta = std::fs::metadata(p).map_err(|e| file_error(p, e))?;
+    if meta.len() > MAX_CONFIG_BYTES {
+        return Err(app_error(
+            "fileTooLarge",
+            &[("path", &p.display().to_string())],
+        ));
+    }
+    std::fs::read_to_string(p).map_err(|e| file_error(p, e))
+}
+
+fn file_error(p: &Path, e: std::io::Error) -> AppError {
+    app_error(
+        "fileUnreadable",
+        &[("path", &p.display().to_string()), ("text", &e.to_string())],
+    )
+}
+
+/// Findings of a `node.json` text: `[{path, code, message}]`, empty if it is valid. A JSON
+/// syntax error is one finding with code `json` and its line and column.
+pub fn config_check(text: &str) -> String {
+    let issues: Vec<J> = match serde_json::from_str::<J>(text) {
+        Err(e) => vec![
+            json!({"path": "", "code": "json", "message": e.to_string(), "line": e.line(), "column": e.column()}),
+        ],
+        Ok(raw) => match check_node_config(&raw) {
+            Ok(_) => vec![],
+            Err(list) => list
+                .iter()
+                .map(|i| json!({"path": i.path, "code": i.code, "message": i.message}))
+                .collect(),
+        },
+    };
+    J::Array(issues).to_string()
+}
+
+/// Writes a `node.json` text after checking it (unchanged formatting).
+pub fn config_write(path: &str, text: &str) -> Result<(), AppError> {
+    let issues: Vec<J> = serde_json::from_str(&config_check(text)).unwrap_or_default();
+    if let Some(first) = issues.first() {
+        return Err(app_error(
+            "configInvalid",
+            &[
+                ("count", &issues.len().to_string()),
+                ("path", first["path"].as_str().unwrap_or("")),
+                ("text", first["message"].as_str().unwrap_or("")),
+            ],
+        ));
+    }
+    let p = Path::new(path.trim());
+    alligator::node::write_atomic(p, text.as_bytes()).map_err(|e| file_error(p, e))
+}
+
+/// JSON Schema of `node.json` for the editor.
+pub fn config_schema() -> String {
+    node_config_schema().to_string()
+}
+
+/// What the UI gives for a new node.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct InitInput {
+    pub dir: String,
+    #[serde(rename = "appKey")]
+    pub app_key: String,
+    #[serde(default)]
+    pub profile: Option<String>,
+    #[serde(default)]
+    pub listen: Vec<String>,
+    #[serde(default)]
+    pub roots: Vec<String>,
+    /// Content of `access.datalog` (a commented template in the UI's language).
+    #[serde(rename = "accessTemplate", default)]
+    pub access_template: String,
+}
+
+/// Creates a node like `alligator node init`: `node.seed` (new random seed, only readable
+/// by the user), `node.json`, `access.datalog`; refuses if one exists. Returns the path of
+/// `node.json`.
+pub fn node_init(input: &InitInput) -> Result<String, AppError> {
+    let dir = PathBuf::from(input.dir.trim());
+    if dir.as_os_str().is_empty() {
+        return Err(app_error("pathMissing", &[]));
+    }
+    let files: Vec<PathBuf> = NODE_FILES.iter().map(|f| dir.join(f)).collect();
+    let there: Vec<String> = files
+        .iter()
+        .filter(|f| f.exists())
+        .map(|f| f.display().to_string())
+        .collect();
+    if !there.is_empty() {
+        return Err(app_error("nodeFilesExist", &[("files", &there.join(", "))]));
+    }
+    let app_key = input.app_key.trim();
+    let text = node_init_json(&NodeInit {
+        app_key: (!app_key.is_empty()).then(|| app_key.to_string()),
+        profile: input.profile.clone(),
+        listen: input
+            .listen
+            .iter()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect(),
+        roots: input
+            .roots
+            .iter()
+            .map(|l| l.trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect(),
+    })
+    .map_err(|issues| {
+        let first = &issues[0];
+        app_error(
+            "configInvalid",
+            &[
+                ("count", &issues.len().to_string()),
+                ("path", &first.path),
+                ("text", &first.message),
+            ],
+        )
+    })?;
+    std::fs::create_dir_all(&dir).map_err(|e| file_error(&dir, e))?;
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed)
+        .map_err(|e| app_error("sign", &[("code", "random"), ("text", &e.to_string())]))?;
+    let hex: String = seed.iter().map(|b| format!("{b:02x}")).collect();
+    write_secret(&files[0], format!("{hex}\n").as_bytes()).map_err(|e| file_error(&files[0], e))?;
+    std::fs::write(&files[1], text).map_err(|e| file_error(&files[1], e))?;
+    std::fs::write(&files[2], &input.access_template).map_err(|e| file_error(&files[2], e))?;
+    Ok(files[1].display().to_string())
+}

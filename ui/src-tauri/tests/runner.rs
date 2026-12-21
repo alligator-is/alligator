@@ -1,0 +1,330 @@
+//! Starting nodes from the app without Tauri (PLANUNG 61, step 5.4): a new node like
+//! `alligator node init`, node.json checked and written, then run with the engines rust, go and
+//! node (as far as present), stopped, and engines that fail.
+
+use alligator_ui::runner::*;
+use serde_json::Value as J;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("alligator-ui-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn json(s: &str) -> J {
+    serde_json::from_str(s).unwrap()
+}
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// A new node on 127.0.0.1 with a free port and without mDNS (no firewall prompt).
+fn new_node(dir: &Path) -> String {
+    let path = node_init(&InitInput {
+        dir: dir.to_string_lossy().to_string(),
+        app_key: "ui-test".into(),
+        profile: Some("classic".into()),
+        listen: vec!["/ip4/127.0.0.1/tcp/0".into()],
+        roots: vec![],
+        access_template: "// groups\n".into(),
+    })
+    .unwrap();
+    let text = config_read(&path).unwrap();
+    assert!(text.contains("\"appKey\": \"ui-test\""), "{text}");
+    let with = text.replace(
+        "\"mode\": \"closed\",",
+        "\"mode\": \"closed\",\n  \"mdns\": false,",
+    );
+    config_write(&path, &with).unwrap();
+    path
+}
+
+async fn wait_state(r: &Runner, id: u64, state: &str) -> J {
+    for _ in 0..100 {
+        let list = json(&node_list(r));
+        if let Some(n) = list.as_array().unwrap().iter().find(|n| n["id"] == id)
+            && n["state"] == state
+        {
+            return n.clone();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("state {state} not reached: {}", node_list(r));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn init_check_and_run() {
+    let dir = temp_dir("runner");
+    let path = new_node(&dir);
+    // the seed and access.datalog are there; a second init refuses
+    assert_eq!(
+        std::fs::read_to_string(dir.join("node.seed"))
+            .unwrap()
+            .trim()
+            .len(),
+        64
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("access.datalog")).unwrap(),
+        "// groups\n"
+    );
+    let again = node_init(&InitInput {
+        dir: dir.to_string_lossy().to_string(),
+        app_key: "x".into(),
+        ..Default::default()
+    });
+    assert_eq!(again.unwrap_err().code, "nodeFilesExist");
+
+    // checks: JSON syntax with line, unknown key, valid
+    let bad = json(&config_check("{\n  \"v\": 1,\n"));
+    assert_eq!(bad[0]["code"], "json");
+    assert_eq!(bad[0]["line"], 3);
+    let unknown = json(&config_check(
+        r#"{"v": 1, "seed": "s", "appKey": "a", "colour": 1}"#,
+    ));
+    assert_eq!(unknown[0]["path"], "colour");
+    assert_eq!(unknown[0]["code"], "unknown");
+    assert_eq!(
+        json(&config_check(&config_read(&path).unwrap())),
+        J::Array(vec![])
+    );
+    assert_eq!(config_write(&path, "{}").unwrap_err().code, "configInvalid");
+    let schema = json(&config_schema());
+    assert_eq!(schema["properties"].as_object().unwrap().len(), 15);
+    assert_eq!(
+        schema["properties"]["limits"]["properties"]["connections"]["maximum"],
+        1_000_000
+    );
+
+    let r = create_runner();
+    let changes = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let c2 = changes.clone();
+    set_on_change(&r, move || {
+        c2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+
+    // rust in this process
+    let n = json(
+        &node_start(
+            &r,
+            StartInput {
+                path: path.clone(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap(),
+    );
+    assert_eq!(n["state"], "running");
+    assert_eq!(n["engine"], "rust");
+    assert!(n["peer"].as_str().unwrap().len() > 40);
+    assert!(
+        n["addresses"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("127.0.0.1:")
+    );
+    assert_eq!(running_count(&r), 1);
+    assert_eq!(
+        running_names(&r)[0].1,
+        format!("{} (rust)", dir.file_name().unwrap().to_string_lossy())
+    );
+    let twice = node_start(
+        &r,
+        StartInput {
+            path: path.clone(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(twice.unwrap_err().code, "alreadyRunning");
+    let id = n["id"].as_u64().unwrap() as u32;
+    node_stop(&r, id).unwrap();
+    assert_eq!(running_count(&r), 0);
+    assert_eq!(
+        json(&node_list(&r))[0]["state"],
+        "stopped",
+        "{}",
+        node_list(&r)
+    );
+    assert!(changes.load(std::sync::atomic::Ordering::SeqCst) >= 3);
+
+    // go as a child process, if built (interop builds go/bin/alligator-node)
+    let go = repo().join("go/bin").join(if cfg!(windows) {
+        "alligator-node.exe"
+    } else {
+        "alligator-node"
+    });
+    if go.is_file() {
+        let n = json(
+            &node_start(
+                &r,
+                StartInput {
+                    path: path.clone(),
+                    engine: Some("go".into()),
+                    program: Some(go.to_string_lossy().to_string()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap(),
+        );
+        assert_eq!(n["state"], "running", "{n}");
+        let id = n["id"].as_u64().unwrap() as u32;
+        node_stop(&r, id).unwrap();
+        assert_eq!(running_count(&r), 0);
+    } else {
+        eprintln!("go engine not built, skipped");
+    }
+
+    // node with the TypeScript engine of the repository
+    let ts = repo().join("js/src/bin/node.ts");
+    let n = json(
+        &node_start(
+            &r,
+            StartInput {
+                path: path.clone(),
+                engine: Some("node".into()),
+                program: Some(ts.to_string_lossy().to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap(),
+    );
+    assert_eq!(n["state"], "running", "{n}");
+    assert_eq!(n["engine"], "node");
+    let id = n["id"].as_u64().unwrap() as u32;
+    node_stop(&r, id).unwrap();
+
+    // a child that ends by itself: state ended with exit code
+    let ends = dir.join("ends.mjs");
+    std::fs::write(&ends, "console.log(JSON.stringify({peer: 'p', addresses: [], discovery: [], methods: 0})); console.error('bye'); process.exit(4)").unwrap();
+    let n = json(
+        &node_start(
+            &r,
+            StartInput {
+                path: path.clone(),
+                engine: Some("node".into()),
+                program: Some(ends.to_string_lossy().to_string()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap(),
+    );
+    let id = n["id"].as_u64().unwrap();
+    let ended = wait_state(&r, id, "ended").await;
+    assert_eq!(ended["exit"], 4);
+    let out = json(&node_output(&r, id as u32, 0).unwrap());
+    assert!(
+        out["lines"].as_array().unwrap().iter().any(|l| l == "bye"),
+        "{out}"
+    );
+
+    // engines that fail: missing program, exit without the line, wrong options
+    let missing = node_start(
+        &r,
+        StartInput {
+            path: path.clone(),
+            engine: Some("go".into()),
+            program: Some(dir.join("nothing.exe").to_string_lossy().to_string()),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(missing.unwrap_err().code, "engineStart");
+    let fails = dir.join("fails.mjs");
+    std::fs::write(&fails, "console.error('no config'); process.exit(3)").unwrap();
+    let failed = node_start(
+        &r,
+        StartInput {
+            path: path.clone(),
+            engine: Some("node".into()),
+            program: Some(fails.to_string_lossy().to_string()),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(failed.code, "engineFailed");
+    assert_eq!(failed.params["code"], "3");
+    assert_eq!(
+        node_start(
+            &r,
+            StartInput {
+                path: path.clone(),
+                program: Some("x".into()),
+                ..Default::default()
+            }
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "programNotRust"
+    );
+    assert_eq!(
+        node_start(
+            &r,
+            StartInput {
+                path: path.clone(),
+                modules: vec!["m.ts".into()],
+                ..Default::default()
+            }
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "modulesNodeOnly"
+    );
+    assert_eq!(
+        node_start(
+            &r,
+            StartInput {
+                path: path.clone(),
+                engine: Some("java".into()),
+                ..Default::default()
+            }
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "engineUnknown"
+    );
+    assert_eq!(
+        node_start(
+            &r,
+            StartInput {
+                path: dir.join("none.json").to_string_lossy().to_string(),
+                ..Default::default()
+            }
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "nodeConfig"
+    );
+
+    // forget keeps only running ones; stop_all ends the rest
+    let n = json(
+        &node_start(
+            &r,
+            StartInput {
+                path: path.clone(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap(),
+    );
+    node_forget(&r);
+    assert_eq!(json(&node_list(&r)).as_array().unwrap().len(), 1);
+    assert_eq!(json(&node_list(&r))[0]["id"], n["id"]);
+    stop_all(&r);
+    assert_eq!(running_count(&r), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.57)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.58)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1728,7 +1728,11 @@ Knoten: `alligator run [node.json] [--engine rust|node|go] [--program datei]
 oder einem eigenen Programm, das die Bibliothek nutzt. Jede Engine meldet sich mit
 einer JSON-Zeile auf stdout (`peer`, `addresses`, `local`, `discovery`, `methods`).
 `alligator ui` startet die Desktop-App (`alligator-ui` neben dem Befehl, Tauri, seit 0.55);
-sie kann seit 0.57 auch signieren (Root-Datei, Tokens, Widerrufe, Tickets mit QR-Code).
+sie kann seit 0.57 auch signieren (Root-Datei, Tokens, Widerrufe, Tickets mit QR-Code)
+und seit 0.58 Knoten starten wie `alligator run` (dieselben Engines und dieselbe
+Start-Zeile), neue anlegen wie `alligator node init` und `node.json` bearbeiten. Von der
+App gestartete Knoten laufen weiter, wenn das Fenster zu ist (Symbol im Infobereich), und
+enden mit der App.
 Ein Ticket aus `node.json` nimmt ohne angegebene Adressen die Listen-Adressen außer
 `0.0.0.0`, `::` und Port 0 (den wählt erst das System beim Lauschen).
 `root`, `token` und `ticket` laufen offline mit dem Root-Schlüssel, `node …` spricht mit
@@ -1935,7 +1939,9 @@ geheim     = [? seed: bstr .size 32, ? mldsa-xi: bstr .size 32]
 
 Damit `alligator` Knoten in allen Sprachen gleich einrichten kann, lesen alle
 Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
-`vectors/config.json` (Anhang B).
+`vectors/config.json` (Anhang B). Ein JSON Schema (draft-07) aus denselben Regeln gibt
+die Rust-Bibliothek aus (`node_config_schema`, für Editoren); es ist informativ, maßgeblich
+bleibt die Prüfung nach diesem Abschnitt.
 
 ```json
 {
@@ -2635,7 +2641,7 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp`, `github.com/jackpal/go-nat-pmp` | `igd-next` | `@achingbrain/nat-port-mapper` (eigenständig, nicht libp2p) |
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` (zu prüfen) |
 | Root-Datei, QR-Code, Passphrase (Befehl `alligator`) | – | `argon2`, `chacha20poly1305`; QR-Code eigene Umsetzung (`qr.rs`); verdeckte Eingabe über die Konsole des Systems, ohne weitere Kiste | – |
-| Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13; `@tauri-apps/api`, `@tauri-apps/cli`) | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
+| Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13, Feature `tray-icon` für das Symbol im Infobereich; `@tauri-apps/api`, `@tauri-apps/cli`) | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
 | Bedienelemente der Oberfläche | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |
 | Editor (Datalog, `node.json`, Argumente) | – | – | Monaco (`monaco-editor` 0.58.0, ohne `@monaco-editor/react`), erst beim Öffnen geladen, nur Editor und JSON; im Installer lokal, ohne Netz. `dompurify` per `overrides` auf 3.5.2 (die mitgelieferte 3.4.17 hat GHSA-qm7q-q8h9-jg8q) |
 | Graph-Editor (Oberfläche) | – | – | React Flow (`@xyflow/react`), nur wenn Workflows beschlossen werden |
@@ -2932,6 +2938,26 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 5, Schritt 5.4, 0.58, 2026-12-21):
+- Knoten aus der App: Rust im Prozess der App (`run_node`), Node.js und Go als
+  Kindprozesse ohne Konsolenfenster mit derselben Start-Zeile wie `alligator run` (11);
+  Zustände startet, läuft, gestoppt, beendet (mit Exit-Code) und Fehler; stdout und stderr
+  der Engine als Ausgabe (höchstens 1000 Zeilen je Knoten). Gemeinsam neu in der
+  Bibliothek: `engine.rs` (Start-Zeile lesen, `@alligator/core` finden), `node_init_json`
+  und `node_config_schema`; `alligator run` und `alligator node init` nutzen sie auch.
+- In der App geprüft: neuer Knoten (`node.seed`, `node.json`, `access.datalog`) auf
+  127.0.0.1 mit Port 0; `"mdns": "nein"` im Editor unterstrichen (Schema) und von der
+  Prüfung gemeldet, Speichern abgewiesen; korrigiert gespeichert; mit Rust gestartet,
+  über den lokalen Transport verbunden (17 Methoden), gestoppt; Node.js ohne erreichbares
+  `@alligator/core` mit klarer Meldung abgewiesen, mit angegebenem Programm gestartet.
+  Fenster schließen mit laufendem Knoten versteckt nur; der Knoten lief weiter.
+- Im Test des Rust-Teils alle drei Engines gegen echte Knoten, dazu ein Kindprozess, der
+  mit Code 4 endet, eine Engine, die ohne Start-Zeile mit Code 3 endet, und alle
+  Fehlercodes der Eingaben.
+- Offen: Kindprozesse hängen unter Windows nicht an einem Job-Objekt; stürzt die App ab,
+  laufen sie weiter (Schritt 5.5).
+- Tests: Rust 180, clippy ohne Befund; App-Dienste 25; Interop Admin 63 Prüfungen und Abnahme 3b 81.
 
 Im Code geprüft (Phase 5, Schritt 5.3, 0.57, 2026-12-21):
 - Signieren in der App: Root-Datei erstellen und entsperren, Tokens ausstellen, prüfen
@@ -3464,6 +3490,14 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.57 → 0.58 (Oberfläche, Schritt 5.4: Knoten starten)
+
+- **11**: Die App startet Knoten wie `alligator run`, legt neue an und bearbeitet `node.json`;
+  gestartete Knoten laufen bei geschlossenem Fenster weiter (Symbol im Infobereich).
+- **11.4**: JSON Schema von `node.json` aus der Rust-Bibliothek, informativ.
+- **A.3**: Tauri mit Feature `tray-icon`.
+- **A.5**: Schritt 5.4 geprüft.
 
 ### 0.56 → 0.57 (Oberfläche, Schritt 5.3: Signieren)
 

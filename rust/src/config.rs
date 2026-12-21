@@ -518,6 +518,112 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
     })
 }
 
+/// What a new node gets (`alligator node init`, the app): files `node.seed`, `node.json`,
+/// `access.datalog` in one folder.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NodeInit {
+    pub app_key: Option<String>,
+    /// `pq` (default) or `classic`.
+    pub profile: Option<String>,
+    /// Empty: `/ip4/0.0.0.0/tcp/4100`.
+    pub listen: Vec<String>,
+    pub roots: Vec<String>,
+}
+
+/// File names of a new node, in the order `node.seed`, `node.json`, `access.datalog`.
+pub const NODE_FILES: [&str; 3] = ["node.seed", "node.json", "access.datalog"];
+
+/// Text of a new `node.json` (keys in a fixed order, two spaces, like
+/// `JSON.stringify(x, null, 2)`), checked with [`check_node_config`].
+pub fn node_init_json(init: &NodeInit) -> Result<String, Vec<ConfigIssue>> {
+    let listen = if init.listen.is_empty() {
+        vec!["/ip4/0.0.0.0/tcp/4100".to_string()]
+    } else {
+        init.listen.clone()
+    };
+    let mut fields: Vec<(&str, J)> = vec![("v", json!(1)), ("seed", json!(NODE_FILES[0]))];
+    if let Some(k) = &init.app_key {
+        fields.push(("appKey", json!(k)));
+    }
+    fields.extend([
+        (
+            "profile",
+            json!(init.profile.clone().unwrap_or("pq".into())),
+        ),
+        ("listen", json!(listen)),
+        ("roots", json!(init.roots)),
+        ("mode", json!("closed")),
+        ("access", json!(NODE_FILES[2])),
+    ]);
+    let obj: Map<String, J> = fields
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.clone()))
+        .collect();
+    check_node_config(&J::Object(obj))?;
+    let value = |v: &J| match v {
+        J::Array(a) if a.is_empty() => "[]".to_string(),
+        J::Array(a) => format!(
+            "[\n{}\n  ]",
+            a.iter()
+                .map(|x| format!("    {x}"))
+                .collect::<Vec<_>>()
+                .join(",\n")
+        ),
+        _ => v.to_string(),
+    };
+    let body: Vec<String> = fields
+        .iter()
+        .map(|(k, v)| format!("  \"{k}\": {}", value(v)))
+        .collect();
+    Ok(format!("{{\n{}\n}}\n", body.join(",\n")))
+}
+
+/// JSON Schema (draft-07) of `node.json` for editors (SPEC 11.4): keys, types, values and
+/// limits from the same constants as [`check_node_config`], which stays the authority (it
+/// also checks addresses, root IDs and conflicts).
+pub fn node_config_schema() -> J {
+    let strings =
+        |desc: &str| json!({"type": "array", "items": {"type": "string"}, "description": desc});
+    let limits: Map<String, J> = LIMITS
+        .iter()
+        .map(|(name, default, lo, hi)| {
+            (
+                name.to_string(),
+                json!({"type": "integer", "minimum": lo, "maximum": hi, "default": default}),
+            )
+        })
+        .collect();
+    let properties = json!({
+        "v": {"const": 1, "description": "file version"},
+        "seed": {"type": "string", "minLength": 1, "description": "path of the seed file (32 bytes hex), relative to node.json; never check it in"},
+        "appKey": {"type": "string", "minLength": 1, "maxLength": 256, "description": "key of the application; only nodes with the same appKey talk to each other"},
+        "profile": {"enum": ["pq", "classic"], "default": "pq", "description": "pq: X25519 + ML-KEM-768 and ML-DSA seals; classic: X25519 and Ed25519 only"},
+        "listen": strings("addresses to listen on, e.g. /ip4/127.0.0.1/tcp/4100"),
+        "announce": {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": MAX_ANNOUNCE, "description": "addresses of the own record; null = the public ones from listen"},
+        "mdns": {"type": "boolean", "default": true, "description": "answer mDNS queries in the LAN"},
+        "pkarr": {"type": "array", "items": {"type": "string", "pattern": "^https?://"}, "maxItems": MAX_PKARR_RELAYS, "description": "own pkarr relays (never the Mainline DHT); empty = off"},
+        "roots": strings("root IDs whose tokens the node accepts"),
+        "mode": {"enum": ["closed", "open"], "default": "closed", "description": "closed: only peers with a valid token are admitted"},
+        "metadata": {"type": "integer", "minimum": 0, "maximum": crate::hello::MAX_METADATA_LEVEL, "default": 1, "description": "metadata protection level 0 to 2"},
+        "local": {"type": ["string", "boolean", "null"], "description": "local transport for the admin API: path, false (off) or null (default)"},
+        "access": {"type": ["string", "null"], "description": "path of access.datalog (groups)"},
+        "limits": {"type": "object", "properties": limits, "additionalProperties": false},
+        "adminRemote": {"type": "boolean", "default": false, "description": "admin.roots.* and admin.config.set also over the network"},
+    });
+    debug_assert_eq!(
+        properties.as_object().map(|o| o.len()),
+        Some(TOP_KEYS.len())
+    );
+    json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "node.json",
+        "type": "object",
+        "required": ["v", "seed", "appKey"],
+        "properties": properties,
+        "additionalProperties": false,
+    })
+}
+
 /// Local group right (SPEC 8.4): `group_right` or `group_prefix`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccessFact {

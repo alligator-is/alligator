@@ -285,6 +285,52 @@ export interface ISigningService {
 export const SigningServiceIdentity = createIdentity<ISigningService>("SigningService")
 
 // ---------------------------------------------------------------------------------------------------------
+// Running nodes from the app (SPEC 11, PLANUNG 61 step 5.4), all in the Rust part
+// ---------------------------------------------------------------------------------------------------------
+
+/** A node started by the app. */
+export type RunNode = {
+	id: number, path: string, engine: "rust" | "node" | "go",
+	state: "starting" | "running" | "stopped" | "ended" | "failed",
+	peer: string | null, addresses: string[], local: string | null, discovery: string[], methods: number,
+	exit: number | null, error: AppError | null, sinceMs: number,
+	/** Number of output lines so far (numbered from 0). */
+	lines: number,
+}
+/** What a node is started with; `program` replaces the engine's program, `modules` only for `node`. */
+export type StartInput = { path: string, engine: "rust" | "node" | "go", program?: string, modules?: string[] }
+/** Output lines from `from` on, and the number of the next. */
+export type RunOutput = { from: number, lines: string[], next: number }
+/** A finding in a `node.json` text; `json` findings carry line and column. */
+export type ConfigIssue = { path: string, code: string, message: string, line?: number, column?: number }
+/** A new node like `alligator node init`. */
+export type InitInput = { dir: string, appKey: string, profile: "pq" | "classic", listen: string[], roots: string[], accessTemplate: string }
+
+/** Starts and stops nodes in the Rust part; reads, checks and writes `node.json`. */
+export interface IRunService {
+	/** The started nodes, newest first (refreshed regularly). */
+	readonly nodes: ReadonlyStore<RunNode[]>
+	/** The started node whose output is shown. */
+	readonly selected: Store<number | undefined>
+	/** Path of the `node.json` open in the editor. */
+	readonly configPath: Store<string>
+	start(input: StartInput): Promise<RunNode>
+	stop(id: number): Promise<void>
+	output(id: number, from: number): Promise<RunOutput>
+	/** Removes stopped, ended and failed nodes from the list. */
+	forget(): Promise<void>
+	refresh(): Promise<void>
+	init(input: InitInput): Promise<string>
+	readConfig(path: string): Promise<string>
+	checkConfig(text: string): Promise<ConfigIssue[]>
+	writeConfig(path: string, text: string): Promise<void>
+	/** JSON Schema of `node.json` (from the Rust rules). */
+	configSchema(): Promise<unknown>
+}
+/** Identity of the {@link IRunService}. */
+export const RunServiceIdentity = createIdentity<IRunService>("RunService")
+
+// ---------------------------------------------------------------------------------------------------------
 // Selection
 // ---------------------------------------------------------------------------------------------------------
 

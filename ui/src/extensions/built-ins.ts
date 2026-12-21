@@ -13,8 +13,9 @@ import { logExtension } from "./log-panel.tsx"
 import { accessExtension } from "./access-panels.tsx"
 import { settingsExtension } from "./settings-panels.tsx"
 import { signingExtension } from "./signing-panels.tsx"
+import { runExtension } from "./run-panels.tsx"
 
 export const BUILT_INS: AnyServiceDefinition[] = [
-	nodesExtension, statusExtension, methodsExtension, peersExtension, logExtension, accessExtension, settingsExtension, signingExtension,
+	nodesExtension, statusExtension, methodsExtension, peersExtension, logExtension, accessExtension, settingsExtension, signingExtension, runExtension,
 	appearanceExtension, languageExtension,
 ]

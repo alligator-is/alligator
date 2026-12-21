@@ -1,0 +1,93 @@
+import { defineService, type IDisposable } from "../core/service-container.ts"
+import { createStore } from "../core/store.ts"
+import {
+	I18nServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, SettingsServiceIdentity,
+	type AppError, type II18nService, type INotificationService, type IRunService, type ISettingsService, type Invoke, type RunNode,
+} from "../core/identities.ts"
+import { errorText } from "./network-service.ts"
+
+/** How often the list of started nodes is reloaded (states change in the Rust part). */
+const REFRESH_MS = 1500
+/** Keys of the tray menu texts (`tray.<key>` in the catalog). */
+export const TRAY_KEYS = ["open", "stopAll", "quit", "running", "none", "stop"] as const
+
+/**
+ * Nodes started from the app (PLANUNG 61, step 5.4) and `node.json` in the editor, through the Rust
+ * part. Errors are reported as notifications and rethrown. Gives the tray menu its texts in the UI's
+ * language.
+ */
+export function createRunService(
+	invoke: Invoke | undefined, notifications: INotificationService | undefined, i18n: II18nService | undefined,
+	settings: ISettingsService | undefined,
+): IRunService & IDisposable {
+	const nodes = createStore<RunNode[]>([])
+	const selected = createStore<number | undefined>(undefined)
+	const configPath = createStore<string>(settings?.get<string>("run.configPath", "") ?? "")
+	const unsubPath = configPath.subscribe(() => settings?.set("run.configPath", configPath.get()))
+	const run = async <T>(titleKey: string, command: string, args?: Record<string, unknown>, raw = false): Promise<T> => {
+		try {
+			if (!invoke) throw { code: "noTauri" } satisfies AppError
+			const out = await invoke<string>(command, args)
+			return (!raw && typeof out === "string" && out ? JSON.parse(out) : out) as T
+		} catch (e) {
+			notifications?.notify({ intent: "error", title: i18n?.t(titleKey) ?? titleKey, body: errorText(e, i18n) })
+			throw e
+		}
+	}
+	const refresh = async () => {
+		if (!invoke) return
+		const list = JSON.parse(await invoke<string>("node_list")) as RunNode[]
+		nodes.set(list)
+		const s = selected.get()
+		if (s === undefined || !list.some((n) => n.id === s)) selected.set(list[0]?.id)
+	}
+	const timer = invoke ? setInterval(() => void refresh().catch(() => {}), REFRESH_MS) : undefined
+	const trayTexts = () => {
+		if (!invoke || !i18n) return
+		const values = Object.fromEntries(TRAY_KEYS.map((k) => [k, i18n.t(`tray.${k}`)]))
+		void invoke("set_tray_texts", { values }).catch(() => {})
+	}
+	trayTexts()
+	const unsubLang = i18n?.lang.subscribe(trayTexts)
+	return {
+		nodes,
+		selected,
+		configPath,
+		async start(input) {
+			try {
+				const n = await run<RunNode>("run.startFailed", "node_start", { input })
+				selected.set(n.id)
+				return n
+			} finally {
+				await refresh().catch(() => {})
+			}
+		},
+		async stop(id) {
+			await run("run.stopFailed", "node_stop", { id })
+			await refresh()
+		},
+		output: (id, from) => run("run.outputFailed", "node_output", { id, from }),
+		async forget() {
+			await run("run.forgetFailed", "node_forget")
+			await refresh()
+		},
+		refresh,
+		init: (input) => run("run.initFailed", "node_init", { input }, true),
+		readConfig: (path) => run("run.readFailed", "config_read", { path }, true),
+		checkConfig: (text) => run("run.checkFailed", "config_check", { text }),
+		writeConfig: (path, text) => run("run.writeFailed", "config_write", { path, text }),
+		configSchema: () => run("run.schemaFailed", "config_schema"),
+		dispose() {
+			if (timer) clearInterval(timer)
+			unsubLang?.()
+			unsubPath()
+		},
+	}
+}
+
+export const runServiceDefinition = (invoke: Invoke | undefined) => defineService({
+	friendlyName: "Run",
+	produces: [RunServiceIdentity],
+	optional: [NotificationServiceIdentity, I18nServiceIdentity, SettingsServiceIdentity],
+	factory: (notifications, i18n, settings) => createRunService(invoke, notifications, i18n, settings),
+})

@@ -292,3 +292,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Tokens ausstellen, prüfen, einschränken und widerrufen, Tickets mit QR-Code; der Schlüssel
   bleibt im Rust-Teil, ein entsperrter Root sperrt sich nach 15 Minuten. Monaco für Datalog
   und Argumente. Die App startet hell. PLANUNG.md, Abschnitt 61; SPEC 0.57.
+- App, Schritt 5.4: Arbeitsbereich „Betrieb“ – Knoten starten und stoppen wie mit
+  `alligator run` (Rust im Prozess, Node.js und Go als Kindprozesse), Ausgabe live, neuer
+  Knoten wie `alligator node init`, `node.json` im Editor mit Schema und Prüfung. Symbol im
+  Infobereich; mit laufenden Knoten versteckt Schließen das Fenster nur. PLANUNG.md,
+  Abschnitt 61; SPEC 0.58.

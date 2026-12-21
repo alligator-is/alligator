@@ -14,6 +14,7 @@ import { connectionServiceDefinition } from "./services/connection-service.ts"
 import { networkServiceDefinition } from "./services/network-service.ts"
 import { selectionServiceDefinition } from "./services/selection-service.ts"
 import { signingServiceDefinition } from "./services/signing-service.ts"
+import { runServiceDefinition } from "./services/run-service.ts"
 import { shellServiceDefinition } from "./shell/shell-service.ts"
 import { networkCommandsDefinition } from "./services/network-commands.ts"
 
@@ -45,6 +46,7 @@ export function coreServiceDefinitions(options: AppOptions): AnyServiceDefinitio
 		appearanceServiceDefinition,
 		connectionServiceDefinition(options.invoke, options.channel),
 		signingServiceDefinition(options.invoke),
+		runServiceDefinition(options.invoke),
 		networkServiceDefinition,
 		selectionServiceDefinition,
 		networkCommandsDefinition,
