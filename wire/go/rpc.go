@@ -173,6 +173,9 @@ type RPCConfig struct {
 	// Verbindungsfehler und Verbindungen, die die Frist der Zulassung nicht schaffen.
 	// ServeNode schreibt dort auch die abgewiesenen Verbindungen (9.2) hinein.
 	Audit *AuditLog
+	// Lookup sind eigener Record und Record-Speicher (SPEC 2, 7.1; lookup.go): beantwortet
+	// $lookup; jede Verbindung meldet sich dort für den einen Hop an.
+	Lookup *Lookup
 }
 
 type callResult struct {
@@ -201,20 +204,22 @@ type RPCConn struct {
 	SC   *SecureConn
 	Peer PeerID
 
-	svc      *Service
-	cfg      RPCConfig
-	mu       sync.Mutex
-	out      map[uint64]*callEntry // eigene Aufrufe, bis die ID frei ist
-	in       map[uint64]*callEntry // eingehende Aufrufe, bis DONE/ERROR gesendet ist
-	notes    int                   // laufende Handler für NOTIFY; zählen wie offene Aufrufe (6.5)
-	drain    bool                  // wird abgebaut (SPEC 5.2)
-	buffered int                   // Bytes nicht abgeholter ITEMs (SPEC 6.5)
-	bufFree  *sync.Cond            // weckt die Leseschleife, wenn das Budget frei wird
-	live     chan struct{}
-	done     chan struct{}
-	last     time.Time
-	once     sync.Once
-	lonce    sync.Once
+	svc *Service
+	cfg RPCConfig
+	mu  sync.Mutex
+	// lookupConn ist die Anmeldung bei cfg.Lookup für den einen Hop (lookup.go)
+	lookupConn *LookupConn
+	out        map[uint64]*callEntry // eigene Aufrufe, bis die ID frei ist
+	in         map[uint64]*callEntry // eingehende Aufrufe, bis DONE/ERROR gesendet ist
+	notes      int                   // laufende Handler für NOTIFY; zählen wie offene Aufrufe (6.5)
+	drain      bool                  // wird abgebaut (SPEC 5.2)
+	buffered   int                   // Bytes nicht abgeholter ITEMs (SPEC 6.5)
+	bufFree    *sync.Cond            // weckt die Leseschleife, wenn das Budget frei wird
+	live       chan struct{}
+	done       chan struct{}
+	last       time.Time
+	once       sync.Once
+	lonce      sync.Once
 
 	queue        chan []byte   // codierte Frames für den Schreiber (Bündelung, SPEC 5)
 	slots        chan struct{} // ein Eintrag pro eigenem offenen Aufruf (SPEC 6.5)
@@ -273,6 +278,13 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	if MayInitiate(sc) {
 		c.lonce.Do(func() { close(c.live) })
 	}
+	if cfg.Lookup != nil && c.Peer != "" {
+		c.lookupConn = &LookupConn{Peer: c.Peer, Ready: func() bool { return MayInitiate(sc) && !isClosed(c) },
+			Ask: func(ctx context.Context, p PeerID) (any, error) {
+				return Invoke(ctx, c, MethodLookup, []any{[]byte(p)})
+			}}
+		lookupConnOpened(cfg.Lookup, c.lookupConn)
+	}
 	startAccess(c)
 	startRevocationPoll(c)
 	go readLoop(c)
@@ -281,6 +293,16 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 		go idleLoop(c)
 	}
 	return c
+}
+
+// isClosed meldet, ob die Verbindung beendet ist.
+func isClosed(c *RPCConn) bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // RPCDone ist geschlossen, sobald die Verbindung beendet ist.
@@ -297,6 +319,9 @@ func shutdown(c *RPCConn) {
 		}
 		if c.counted {
 			accessClosed(c.cfg.Access, []byte(c.Peer))
+		}
+		if c.lookupConn != nil {
+			lookupConnClosed(c.cfg.Lookup, c.lookupConn)
 		}
 		c.mu.Lock()
 		c.pending = nil
@@ -536,7 +561,7 @@ func handleCall(c *RPCConn, f Frame) bool {
 	// Geschlossener Modus (8.10): bis zur Zulassung nur $token und $present; in beiden Modi
 	// warten CALLs, bis die Tokens aus dem HELLO geladen sind (8.7).
 	tokenMethod := f.Method == MethodToken || f.Method == MethodPresent
-	withArgs := tokenMethod || f.Method == MethodRevocations
+	withArgs := tokenMethod || f.Method == MethodRevocations || f.Method == MethodLookup
 	if (!c.admitted || c.helloLoad) && !tokenMethod {
 		c.pending = append(c.pending, f)
 		c.mu.Unlock()
@@ -554,6 +579,8 @@ func handleCall(c *RPCConn, f Frame) bool {
 		m = ServiceMethod{Name: "$revocations", Kind: KindOutput, Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
 			return revocationsAnswer(ctx, c, r.Args, out)
 		}}
+	case f.Method == MethodLookup && c.cfg.Lookup != nil:
+		m = ServiceMethod{Name: "$lookup", Handler: func(ctx context.Context, r Request) (any, error) { return lookupHandler(ctx, c, r.Args) }}
 	case f.Method == MethodPresent:
 		m = ServiceMethod{Name: "$present", Handler: func(ctx context.Context, r Request) (any, error) { return presentAnswer(ctx, c, r.Args) }}
 	default:

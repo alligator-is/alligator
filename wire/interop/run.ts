@@ -108,9 +108,9 @@ function command(lang: Lang): [string, string[]] {
 
 type Server = { child: ChildProcess; host: string; port: number; peerId: string; profile: Profile };
 
-async function startServer(lang: Lang, profile: Profile, tokens: number, extra: string[] = []): Promise<Server> {
+async function startServer(lang: Lang, profile: Profile, tokens: number, extra: string[] = [], seed = SERVER_SEED): Promise<Server> {
 	const [cmd, base] = command(lang);
-	const child = spawn(cmd, [...base, "--listen", "127.0.0.1:0", "--seed", SERVER_SEED, "--profile", profile, "--level", "0", "--tokens", String(tokens), ...extra], { stdio: ["ignore", "pipe", "inherit"] });
+	const child = spawn(cmd, [...base, "--listen", "127.0.0.1:0", "--seed", seed, "--profile", profile, "--level", "0", "--tokens", String(tokens), ...extra], { stdio: ["ignore", "pipe", "inherit"] });
 	const line = await new Promise<string>((resolve, reject) => {
 		createInterface({ input: child.stdout! }).once("line", resolve);
 		child.once("exit", () => reject(new Error(`${lang}-Server beendet`)));
@@ -123,9 +123,9 @@ async function startServer(lang: Lang, profile: Profile, tokens: number, extra: 
 type Run = { code: number | null; out: string };
 
 /** Startet einen Client (asynchron, damit der Proxy im selben Prozess weiterläuft). */
-function runClient(lang: Lang, port: number, args: string[], timeoutMs = 30_000): Promise<Run> {
+function runClient(lang: Lang, port: number, args: string[], timeoutMs = 30_000, connectAs = `127.0.0.1:${port}`): Promise<Run> {
 	const [cmd, base] = command(lang);
-	const child = spawn(cmd, [...base, "--connect", `127.0.0.1:${port}`, "--seed", CLIENT_SEED, ...args]);
+	const child = spawn(cmd, [...base, "--connect", connectAs, "--seed", CLIENT_SEED, ...args]);
 	let out = "";
 	child.stdout.on("data", (d) => (out += d));
 	child.stderr.on("data", (d) => (out += d));
@@ -689,4 +689,38 @@ if (writeLines[0]) console.log(`Admin-API schreiben (3b.2, adminRemote): Präfix
 for (const [prof, l] of Object.entries(localLines)) if (l[0]) console.log(`Lokaler Transport ${prof} (3b.3, ohne Token) und Schemas (3b.4): „${l[0]}“ in allen Sprachen`);
 const configFailed = configRows.filter((r) => r.cells.some((c) => !c.ok)).length;
 console.log(configFailed === 0 ? `alle ${configRows.length} Server starten richtig aus node.json` : `${configFailed} Server mit Fehlern aus node.json`);
-process.exit(failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 ? 0 : 1);
+// Adressen finden (PLANUNG 4.5): C meldet sich bei B an (--join) und veröffentlicht seine
+// gebundene Adresse (Loopback, nur im Test). A fragt B nach C: B holt C's eigenen Record
+// über die Verbindung von C (ein Hop). Mit --dial-loopback wählt A die Adresse und ruft echo
+// auf; ohne fällt sie als Loopback weg (SPEC 2), dann mit --connect als Multiaddr. Pro Profil
+// alle 9 Paare B, C; A wechselt.
+type LookupRow = { profile: Profile; b: Lang; c: Lang; a: Lang; cell: Cell };
+const lookupRows: LookupRow[] = [];
+for (const prof of profiles) {
+	for (const [i, b] of langs.entries()) {
+		for (const [j, c] of langs.entries()) {
+			const a = langs[(i + j) % 3]!;
+			const sb = await startServer(b, prof, 0);
+			let sc: Server | undefined;
+			try {
+				sc = await startServer(c, prof, 0, ["--announce-self", "--join", `127.0.0.1:${sb.port}`, "--join-remote", sb.peerId], "03".repeat(32));
+				const base = ["--remote", sb.peerId, "--profile", prof, "--find", sc.peerId];
+				const yes = await runClient(a, sb.port, [...base, "--dial-loopback"]);
+				// ohne --dial-loopback, und --connect als Multiaddr (SPEC 2)
+				const no = await runClient(a, sb.port, base, 30_000, `/ip4/127.0.0.1/tcp/${sb.port}`);
+				const ok = yes.code === 0 && yes.out === "ok find addrs=1 dialable=1" && no.code === 0 && no.out === "ok find addrs=1 dialable=0";
+				lookupRows.push({ profile: prof, b, c, a, cell: { ok, text: ok ? "ok" : "FEHLER", detail: `${yes.out} | ${no.out}` } });
+			} catch (e) {
+				lookupRows.push({ profile: prof, b, c, a, cell: { ok: false, text: "FEHLER", detail: (e as Error).message } });
+			} finally {
+				if (sc) await stopChild(sc.child);
+				await stopChild(sb.child);
+			}
+		}
+	}
+}
+console.log("\nAdressen finden (4.5, $lookup über B, ein Hop): Profil, B, C, A:");
+for (const r of lookupRows) console.log(`${r.profile.padEnd(9)}${r.b.padEnd(6)}${r.c.padEnd(6)}${r.a.padEnd(6)}${r.cell.ok ? "ok" : `FEHLER ✗  ${r.cell.detail}`}`);
+const lookupFailed = lookupRows.filter((r) => !r.cell.ok).length;
+console.log(lookupFailed === 0 ? `$lookup: alle ${lookupRows.length} Kombinationen bestanden` : `$lookup: ${lookupFailed} Fehler`);
+process.exit(failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 ? 0 : 1);

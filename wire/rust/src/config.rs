@@ -48,6 +48,9 @@ pub struct NodeConfigFile {
     pub app_key: String,
     pub profile: String,
     pub listen: Vec<String>,
+    /// Adressen des eigenen Records (SPEC 2, 11.4), höchstens 16; `None` = die
+    /// öffentlichen Adressen aus `listen`.
+    pub announce: Option<Vec<String>>,
     pub roots: Vec<String>,
     pub mode: String,
     pub access: Option<String>,
@@ -71,7 +74,7 @@ impl NodeConfigFile {
             .map(|(l, v)| (l.0.to_string(), json!(v)))
             .collect();
         json!({"v": 1, "seed": self.seed, "appKey": self.app_key, "profile": self.profile,
-            "listen": self.listen, "roots": self.roots, "mode": self.mode,
+            "listen": self.listen, "announce": self.announce, "roots": self.roots, "mode": self.mode,
             "access": self.access, "limits": limits, "metadata": self.metadata,
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
@@ -90,12 +93,16 @@ pub struct ConfigIssue {
 /// Meldet einen Befund (Pfad, Code, Text).
 type AddIssue<'a> = dyn FnMut(&str, &'static str, String) + 'a;
 
-const TOP_KEYS: [&str; 12] = [
+/// Höchstens so viele Adressen in `announce` (wie im Record, SPEC 2).
+pub const MAX_ANNOUNCE: usize = 16;
+
+const TOP_KEYS: [&str; 13] = [
     "v",
     "seed",
     "appKey",
     "profile",
     "listen",
+    "announce",
     "roots",
     "mode",
     "metadata",
@@ -349,6 +356,38 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             None
         }
     });
+    let announce = match obj.get("announce") {
+        None | Some(J::Null) => None,
+        Some(v) => {
+            let mut seen_ma: Vec<Vec<u8>> = Vec::new();
+            let out = list("announce", &mut add, &mut |s, path, add| {
+                let Ok(b) = crate::multiaddr::parse_multiaddr(s) else {
+                    add(path, "format", format!("keine gültige Multiaddr: {s}"));
+                    return None;
+                };
+                if seen_ma.contains(&b) {
+                    add(
+                        path,
+                        "duplicate",
+                        "Adresse steht doppelt in der Liste".into(),
+                    );
+                    return None;
+                }
+                seen_ma.push(b);
+                Some(s.to_string())
+            });
+            if let J::Array(arr) = v
+                && arr.len() > MAX_ANNOUNCE
+            {
+                add(
+                    "announce",
+                    "range",
+                    format!("höchstens {MAX_ANNOUNCE} Adressen (SPEC 2)"),
+                );
+            }
+            Some(out)
+        }
+    };
     let mut seen = std::collections::HashSet::new();
     let profile_now = profile.clone();
     let roots = list("roots", &mut add, &mut |s, path, add| {
@@ -402,6 +441,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         app_key: app_key.unwrap_or_default(),
         profile,
         listen,
+        announce,
         roots,
         mode,
         access,

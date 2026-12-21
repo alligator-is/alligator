@@ -393,7 +393,7 @@ Rechteprüfung braucht und bis dahin über den lokalen Zugang getestet werden ka
 | 4.2 ✅ | Multiaddr binär/Text mit den Bibliotheken aus A.3; in Phase 4 nur `ip4`, `ip6`, `dns`, `tcp`, `unix`; `connect()` nimmt Peer-ID + Multiaddr-Liste und probiert parallel (Happy Eyeballs, 250 ms Versatz) | API-Umstellung von `{host, port}` auf Multiaddr. **Erledigt 2026-12-21**: eigene Teilmenge statt der Bibliotheken (Entscheidung 2026-12-21), `ip4`, `ip6`, `dns`, `dns4`, `dns6`, `tcp`, `unix` und `alg-relay`; `vectors/multiaddr.json` (19 gültig, 9 Aliase, 36 ungültige Texte, 19 ungültige Bytes); `connectAddrs`/`DialAddrs`/`connect_addrs` mit Happy Eyeballs; `listen` in `node.json` über denselben Parser; Befunde in Abschnitt 46 |
 | 4.3 ✅ | Adress-Record: COSE_Sign1 mit `external_aad` (L7), `seq` als Zeit in ms (L6), Prüfung, Speicher mit „höchste `seq` gewinnt“ | `vectors/address-record.json`. **Erledigt 2026-12-21**: `addrrecord.go`, `addrrecord.ts`, `addrrecord.rs` (erzeugen, prüfen, Speicher); 6 gültige Records (byte-gleich erzeugt), 35 ungültige, 1 Grenzfall der Signatur, 3 Fälle für den Speicher; Befunde in Abschnitt 47 |
 | 4.4 ✅ | Ticket `alg1…`: erzeugen, parsen, CLI-Befehl zum Anzeigen bzw. als QR-Code | Vektor im selben Dokument. **Erledigt 2026-12-21**: `ticket.go`, `ticket.ts`, `ticket.rs`; `vectors/ticket.json` (7 gültige, 3 Aliase, 27 ungültige); `alligator-admin ticket create/show [--qr]` mit eigenem QR-Encoder (`admin/src/qr.ts`, ohne Bibliothek); Befunde in Abschnitt 48 |
-| 4.5 | `$lookup`: Antwort aus dem eigenen Record-Speicher; ein Knoten veröffentlicht seinen eigenen Record beim Start und bei Adressänderungen neu | Interop-Test: A findet C über B |
+| 4.5 ✅ | `$lookup`: Antwort aus dem eigenen Record-Speicher; ein Knoten veröffentlicht seinen eigenen Record beim Start und bei Adressänderungen neu | Interop-Test: A findet C über B. **Erledigt 2026-12-21**: `lookup.go`, `lookup.ts`, `lookup.rs`; `vectors/lookup.json`; `announce` in `node.json`; Interop in 18 Kombinationen; Befunde in Abschnitt 52 |
 | 4.6 | mDNS: Dienst `_alligator._tcp.local`, TXT-Eintrag `id=<Textform>`, Port aus dem SRV-Eintrag; der Adress-Record selbst wird danach per Verbindung geholt | Test im LAN bzw. auf Loopback |
 | 4.7 | pkarr (L8), optional: siehe unten | Record per Relay veröffentlicht und von der anderen Sprache gefunden |
 
@@ -2539,3 +2539,24 @@ neuen Pakete.
 
 Offen bleiben: Multiaddrs in Test-Peers und Admin (mit `$lookup`, 4.5), Auskunft und
 Widerrufe über alle Knoten (14.4).
+
+## 52. `$lookup` und eigener Record – ✅ übernommen in SPEC 0.46 (2, 7.1, 11.4, A.5)
+
+Schritt 4.5 in Go, TS und Rust mit gemeinsamen Vektoren (`vectors/lookup.json`); keine
+neuen Pakete.
+
+| Nr. | Befund | Umsetzung |
+|---|---|---|
+| L1 | Woher kommen die Adressen des eigenen Records? `listen` ist oft `0.0.0.0` oder eine Adresse hinter NAT. | Neuer Schlüssel `announce` in `node.json` (Multiaddr-Text, höchstens 16, keine doppelt); `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` (eine falsche Adresse macht den Knoten unauffindbar). |
+| L2 | `seq = max(jetzt, letzte + 1)` stand seit 0.39 in der SPEC, aber niemand erzeugte eigene Records. | `ownRecord`/`OwnRecord`/`own_record`: `ttl` 3600 s, neu bei Adresswechsel und nach ¾ der `ttl`, auch im eigenen Speicher. Vektoren mit zurückgestellter Uhr und Adresswechsel, Record byte-gleich. |
+| L3 | „öffentlich“, „LAN“ und „Loopback“ waren nur in Worten beschrieben; `0.0.0.0/8`, `localhost`, `*.local`, IPv4-mapped und CGNAT blieben offen. | Tabelle der Bereiche in SPEC 2 und 34 Vektoren: `unspecified`, `loopback`, `multicast`, `lan`, `local`, `public`. CGNAT (`100.64/10`) und `fec0::/10` gelten als öffentlich. |
+| L4 | Beim Wählen fremder Adressen fehlte `unix`: Ein fremder Record konnte auf den lokalen Admin-Zugang zeigen. | `unix` (Bereich `local`) fällt beim Wählen fremder Adressen weg. |
+| L5 | **Hop hing bis zur Frist**: B fragte C über die Verbindung, die C aufgebaut hatte. Als Responder darf B dort erst senden, wenn C etwas geschickt hat (SPEC 4). | B nimmt für den Hop nur Verbindungen, auf denen er senden darf. Im Test meldet sich C deshalb mit einem `$lookup` bei B an (`--join`). |
+| L6 | Wer darf was fragen? | Eigener Record: jeder zugelassene Peer (wer verbunden ist, kennt die Adresse ohnehin). Fremde: Recht `$lookup`, sonst 403 mit Audit `forbidden`. Falsche Argumente 400. Nur ein Hop, keine Weitergabe über mehrere Knoten. |
+| L7 | Test-Peers und Admin nahmen nur `host:port`. | `--connect` (Peers) und `--addr` (Admin) nehmen auch Multiaddrs, im Admin mehrere mit Komma (Happy Eyeballs). Interop nutzt beides. |
+
+Interop „A findet C über B“: pro Profil alle 9 Paare B, C (A wechselt), A wählt mit
+`--dial-loopback` und ruft `echo`, ohne den Schalter bleibt keine Adresse übrig. Echte
+Adressen hinter NAT kommen mit Phase 4b.
+
+Offen bleiben: Auskunft und Widerrufe über alle Knoten (14.4).

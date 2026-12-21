@@ -40,6 +40,15 @@
  * fügt den Root lokal hinzu, entfernt ihn wieder und gibt eine Zeile aus, die in allen
  * Sprachen gleich sein muss ("ok local …"); dazu (3b.4) die ersten 8 Byte des SHA-256 von
  * `$describe` und die Antwort auf `admin.config.set` mit einem unbekannten Schlüssel.
+ *
+ * Adressen finden (PLANUNG 4.5): Der Server veröffentlicht `--announce <ma,…>` (mit
+ * `--announce-self` die Adresse, an die er gebunden ist; nur für Tests, meist Loopback). Mit
+ * `--join <host:port> --join-remote <peer-id>` verbindet er sich vor der Zeile „listening“ mit
+ * diesem Knoten und fragt dort einmal `$lookup` (danach darf der andere auf der Verbindung
+ * senden, SPEC 4). Der Client mit `--find <peer-id>` fragt den Knoten aus `--connect` nach
+ * dem Record, filtert die Adressen wie für fremde Records (mit `--dial-loopback` bleibt
+ * Loopback, nur für Tests), wählt sie und ruft echo auf. Ausgabe
+ * „ok find addrs=<n> dialable=<m>“, gleich in allen Sprachen.
  */
 import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
@@ -65,6 +74,10 @@ import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "../admi
 import { adminPrivacyMethods } from "../privacy.ts";
 import { source } from "../api.ts";
 import { phase2Client, phase2Methods } from "./phase2.ts";
+import { createAddressBook } from "../addrrecord.ts";
+import { createLookup, dialableForeignAddrs, setAnnounce, takeLookupResult } from "../lookup.ts";
+import { connectAddrs, parseMultiaddr } from "../multiaddr.ts";
+import { lookupPeer } from "../rpc.ts";
 
 const { values: a } = parseArgs({
 	options: {
@@ -93,6 +106,12 @@ const { values: a } = parseArgs({
 		admin: { type: "boolean", default: false },
 		"admin-write": { type: "boolean", default: false },
 		revocation: { type: "string" },
+		announce: { type: "string" },
+		"announce-self": { type: "boolean", default: false },
+		join: { type: "string" },
+		"join-remote": { type: "string" },
+		find: { type: "string" },
+		"dial-loopback": { type: "boolean", default: false },
 	},
 });
 
@@ -123,6 +142,16 @@ function tokenArg(t: string): TokenBundle {
 	return /^alt1/i.test(t.trim()) ? parseTokenText(t) : { token: fromHex(t) };
 }
 
+// --connect auch als Multiaddr /ip4|ip6|dns…/…/tcp/… (SPEC 2)
+if (a.connect?.startsWith("/")) {
+	try {
+		parseMultiaddr(a.connect);
+	} catch (e) {
+		fail(`--connect: ${(e as Error).message}`);
+	}
+	const { host, port } = listenHostPort(a.connect);
+	a.connect = `${host.includes(":") ? `[${host}]` : host}:${port}`;
+}
 const seed = node?.seed ?? fromHex(a.seed ?? "");
 if (seed.length !== 32) fail("Seed fehlt oder ungültig");
 const profile = (node?.config.profile ?? a.profile) as Profile;
@@ -170,7 +199,9 @@ if (listenAt) {
 	const local = a.access !== undefined ? parseAccess(a.access) : [];
 	const access = a.root ? createAccess(await createAuthorizer({ profile, node: id.peerId, roots: [fromHex(a.root)], access: local }), { admissionMs: Number(a["admission-ms"]) }) : undefined;
 	const revocations = a.root ? createRevocationStore([{ rootId: fromHex(a.root) }], { pollMs: Number(a["poll-ms"]) }) : undefined;
-	const rpc = fromConfig?.rpc ?? { access, revocations, audit: a.audit ? createAuditLog({ dir: a.audit }) : undefined };
+	const lookup = fromConfig?.lookup ?? createLookup(id, createAddressBook(), []);
+	if (a.announce !== undefined) setAnnounce(lookup, a.announce.split(",").filter((x) => x).map(parseMultiaddr));
+	const rpc = fromConfig?.rpc ?? { access, revocations, audit: a.audit ? createAuditLog({ dir: a.audit }) : undefined, lookup };
 	const onConn = admin ? (c: RpcConn) => trackConn(admin, c, "ein") : undefined;
 	const nodeCfg = { accept: { handshake: cfg }, hello, rpc, limits: fromConfig?.limits, onConn };
 	if (fromConfig) {
@@ -184,8 +215,15 @@ if (listenAt) {
 	}
 	const server = serveNode(service, nodeCfg);
 	const { host, port } = typeof listenAt === "string" ? hostPort(listenAt) : listenAt;
-	server.listen(port, host, () => {
+	server.listen(port, host, async () => {
 		const addr = server.address() as AddressInfo;
+		if (a["announce-self"]) setAnnounce(lookup, [parseMultiaddr(`/${addr.family === "IPv6" ? "ip6" : "ip4"}/${addr.address}/tcp/${addr.port}`)]);
+		if (a.join) {
+			// Beim anderen Knoten anmelden: Verbindung offen lassen, einmal $lookup (SPEC 4)
+			const sc = await connectHello(hostPort(a.join), { ...cfg, remote: parsePeerIdText(a["join-remote"] ?? "") }, { ...hello, manifestHash: service.manifestHash }).catch((e: Error) => fail(`join: ${e.message}`));
+			const j = serveRpc(sc, service, rpc);
+			await lookupPeer(j, sc.remotePeerId!).catch((e: Error) => fail(`join: ${e.message}`));
+		}
 		console.log(`listening ${addr.address}:${addr.port} ${peerIdText(id.peerId)}`);
 	});
 } else if (a.local) {
@@ -194,6 +232,10 @@ if (listenAt) {
 	process.exit(0);
 } else if (a.connect) {
 	const remote = parsePeerIdText(a.remote ?? "");
+	if (a.find) {
+		console.log(await findClient(hostPort(a.connect), { ...cfg, remote }, parsePeerIdText(a.find), a["dial-loopback"]!));
+		process.exit(0);
+	}
 	if (a.closed) {
 		const ms = await closedClient(hostPort(a.connect), { ...cfg, remote }, a.token ? [tokenArg(a.token)] : []);
 		console.log(`ok closed ${ms}`);
@@ -286,6 +328,27 @@ if (listenAt) {
 	closeRpc(c);
 } else {
 	fail("--listen, --connect oder --local angeben");
+}
+
+/**
+ * Adressen finden (PLANUNG 4.5, gleich in Go und Rust): den Knoten nach dem Record von
+ * `target` fragen, übernehmen, filtern, wählen und echo aufrufen.
+ */
+async function findClient(addr: { host: string; port: number }, hc: typeof cfg & { remote: ReturnType<typeof parsePeerIdText> }, target: Uint8Array, loopback: boolean): Promise<string> {
+	const sc = await connectHello(addr, hc, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] }).catch((e: Error) => fail(`Handshake: ${e.message}`));
+	const c = serveRpc(sc, service, {});
+	const book = createAddressBook();
+	const r = takeLookupResult(book, target, await lookupPeer(c, target).catch((e: Error) => fail(`$lookup: ${e.message}`)), Date.now());
+	closeRpc(c);
+	if (!r) fail("$lookup: kein Record");
+	const dialable = loopback ? r.addrs : dialableForeignAddrs(r.addrs);
+	if (dialable.length > 0) {
+		const sc2 = await connectAddrs(dialable, { ...cfg, remote: target }, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] }).catch((e: Error) => fail(`wählen: ${e.message}`));
+		const c2 = serveRpc(sc2, service, {});
+		if ((await invokeName(c2, "echo", ["hi"])) !== "hi") fail("echo");
+		closeRpc(c2);
+	}
+	return `ok find addrs=${r.addrs.length} dialable=${dialable.length}`;
 }
 
 /**

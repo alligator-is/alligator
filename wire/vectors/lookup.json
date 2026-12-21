@@ -1,0 +1,180 @@
+{
+	"comment": "Erzeugt von js/examples/lookup-vectors.ts (SPEC 2, PLANUNG 4.5).",
+	"scopes": [
+		[
+			"/ip4/203.0.113.7/tcp/4100",
+			"public"
+		],
+		[
+			"/ip4/0.0.0.0/tcp/4100",
+			"unspecified"
+		],
+		[
+			"/ip4/0.1.2.3/tcp/1",
+			"unspecified"
+		],
+		[
+			"/ip4/127.0.0.1/tcp/4100",
+			"loopback"
+		],
+		[
+			"/ip4/127.255.255.254/tcp/1",
+			"loopback"
+		],
+		[
+			"/ip4/10.1.2.3/tcp/1",
+			"lan"
+		],
+		[
+			"/ip4/172.16.0.1/tcp/1",
+			"lan"
+		],
+		[
+			"/ip4/172.31.255.255/tcp/1",
+			"lan"
+		],
+		[
+			"/ip4/172.32.0.1/tcp/1",
+			"public"
+		],
+		[
+			"/ip4/192.168.1.10/tcp/1",
+			"lan"
+		],
+		[
+			"/ip4/192.169.1.10/tcp/1",
+			"public"
+		],
+		[
+			"/ip4/169.254.1.1/tcp/1",
+			"lan"
+		],
+		[
+			"/ip4/224.0.0.251/tcp/5353",
+			"multicast"
+		],
+		[
+			"/ip4/255.255.255.255/tcp/1",
+			"multicast"
+		],
+		[
+			"/ip4/100.64.0.1/tcp/1",
+			"public"
+		],
+		[
+			"/ip6/2001:db8::1/tcp/4100",
+			"public"
+		],
+		[
+			"/ip6/::/tcp/4100",
+			"unspecified"
+		],
+		[
+			"/ip6/::1/tcp/4100",
+			"loopback"
+		],
+		[
+			"/ip6/fe80::1/tcp/1",
+			"lan"
+		],
+		[
+			"/ip6/febf::1/tcp/1",
+			"lan"
+		],
+		[
+			"/ip6/fec0::1/tcp/1",
+			"public"
+		],
+		[
+			"/ip6/fd12:3456::1/tcp/1",
+			"lan"
+		],
+		[
+			"/ip6/fc00::1/tcp/1",
+			"lan"
+		],
+		[
+			"/ip6/ff02::fb/tcp/1",
+			"multicast"
+		],
+		[
+			"/ip6/::ffff:127.0.0.1/tcp/1",
+			"loopback"
+		],
+		[
+			"/ip6/::ffff:192.168.0.1/tcp/1",
+			"lan"
+		],
+		[
+			"/ip6/::ffff:8.8.8.8/tcp/1",
+			"public"
+		],
+		[
+			"/dns/knoten.example.org/tcp/443",
+			"public"
+		],
+		[
+			"/dns4/localhost/tcp/1",
+			"loopback"
+		],
+		[
+			"/dns6/a.b.LOCALHOST/tcp/1",
+			"loopback"
+		],
+		[
+			"/dns/drucker.local/tcp/1",
+			"lan"
+		],
+		[
+			"/dns/localhostx/tcp/1",
+			"public"
+		],
+		[
+			"/unix/tmp/node.sock",
+			"local"
+		],
+		[
+			"/alg-relay/b5uaycolxb2uh2f27k2rvizwdjr7mzs4nrki3j3rxujo7md23r7e3hfa",
+			"public"
+		]
+	],
+	"own": {
+		"seed": "0101010101010101010101010101010101010101010101010101010101010101",
+		"profile": "classic",
+		"ttl": 4,
+		"announce": [
+			"/ip4/203.0.113.7/tcp/4100"
+		],
+		"steps": [
+			{
+				"now": 1800000000000,
+				"seq": 1800000000000
+			},
+			{
+				"now": 1800000002999,
+				"seq": 1800000000000
+			},
+			{
+				"now": 1800000003000,
+				"seq": 1800000003000
+			},
+			{
+				"now": 1799999000000,
+				"seq": 1800000003000
+			},
+			{
+				"now": 1799999000000,
+				"announce": [
+					"/ip4/203.0.113.7/tcp/4100",
+					"/dns/knoten.example.org/tcp/443"
+				],
+				"seq": 1800000003001
+			},
+			{
+				"now": 1800000010000,
+				"seq": 1800000010000
+			}
+		],
+		"record": "8443a10127a05851845822ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c1b000001a3185c7710824804cb0071070610045735126b6e6f74656e2e6578616d706c652e6f72670601bb04584092937f5ff18a6dd237af6e2f9a38104ad2250fcd20ae7347d144bff3b795c9760c2757a461ada46c08dc0d5d2f8f89fbac9d6c34eab55e7158a7bf2e7f61d707"
+	}
+}

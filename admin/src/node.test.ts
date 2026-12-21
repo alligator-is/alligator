@@ -91,6 +91,11 @@ for (const lang of Object.keys(PEERS)) {
 		// wieder vor, und der Knoten speichert es neu.
 		await ok("node", "status");
 		lines.push(`danach tokens=${JSON.parse(await ok("node", "privacy", "export", me)).tokens.length}`);
+		// --addr auch als Multiaddrs (SPEC 2): eine falsche zuerst, dann die richtige
+		const port = n.addr.slice(n.addr.lastIndexOf(":") + 1);
+		const ma = ["--peer", n.peer, "--addr", `/ip4/127.0.0.1/tcp/1,/ip4/127.0.0.1/tcp/${port}`, "--token", "admin.token", "--app-key", "test", "--profile", "classic"];
+		assert.match(await ok("node", "status", ...ma), /./);
+		assert.match((await cmd("node", "status", ...ma.slice(0, 3), "/ip4/127.0.0.1/tcpx/1", ...ma.slice(4))).err, /Multiaddr|multiaddr|tcpx/);
 		// ohne Token-Datei bzw. falscher Knoten: klare Fehler
 		const wrong = await cmd("node", "status", "--peer", me, "--addr", n.addr, "--token", "admin.token", "--app-key", "test", "--profile", "classic");
 		assert.equal(wrong.code, 1);

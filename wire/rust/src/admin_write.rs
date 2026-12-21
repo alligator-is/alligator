@@ -142,6 +142,12 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
             Value::Array(c.listen.iter().map(|x| text(x)).collect()),
         ),
         (
+            text("announce"),
+            c.announce.as_ref().map_or(Value::Null, |a| {
+                Value::Array(a.iter().map(|x| text(x)).collect())
+            }),
+        ),
+        (
             text("roots"),
             Value::Array(c.roots.iter().map(|x| text(x)).collect()),
         ),

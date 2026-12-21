@@ -19,6 +19,7 @@ import { equalBytes, toHex } from "./bytes.ts";
 import { addRevocation, learnRootPqKeys, pruneRevocations, revocationsSince, revokedIds, type RevocationStore } from "./revocations.ts";
 import { forgetRevoked, revoke, rootPqKeyOf } from "./authorizer.ts";
 import { audit, type AuditLog } from "./audit.ts";
+import { lookupAnswer, lookupArgs, lookupConnClosed, lookupConnOpened, type Lookup, type LookupConn } from "./lookup.ts";
 
 export { CODE, FIRST_APP_ERROR_CODE, receivedCode, sendableCode } from "./callstate.ts";
 
@@ -121,6 +122,11 @@ export type RpcConfig = {
 	 * dort auch die abgewiesenen Verbindungen (9.2) hinein.
 	 */
 	audit?: AuditLog;
+	/**
+	 * Adressen des Knotens (SPEC 2, 7.1; lookup.ts): beantwortet `$lookup` mit dem eigenen
+	 * Record bzw. dem Record-Speicher; jede Verbindung meldet sich dort für den einen Hop an.
+	 */
+	lookup?: Lookup;
 };
 
 /**
@@ -205,6 +211,8 @@ export type RpcConn = {
 	revocations?: RevocationStore;
 	pollTimer?: ReturnType<typeof setInterval>;
 	audit?: AuditLog;
+	lookup?: Lookup;
+	lookupConn?: LookupConn;
 };
 
 /** Startet die Aufrufschicht auf einer Verbindung nach dem HELLO. */
@@ -245,8 +253,13 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		pending: [],
 		revocations: cfg.revocations,
 		audit: cfg.audit,
+		lookup: cfg.lookup,
 	};
 	if (mayInitiate(sc)) c.setLive();
+	if (c.lookup && c.peer) {
+		c.lookupConn = { peer: c.peer, ask: (p) => invoke(c, METHOD.lookup, [p]), ready: () => !c.closed && mayInitiate(c.sc) };
+		lookupConnOpened(c.lookup, c.lookupConn);
+	}
 	startAccess(c);
 	startRevocationPoll(c);
 	void readLoop(c);
@@ -266,6 +279,7 @@ export function closeRpc(c: RpcConn): void {
 	if (c.admitTimer) clearTimeout(c.admitTimer);
 	if (c.pollTimer) clearInterval(c.pollTimer);
 	if (c.counted) accessClosed(c.access!, c.peer!);
+	if (c.lookupConn) lookupConnClosed(c.lookup!, c.lookupConn);
 	c.pending.length = 0;
 	if (c.idleTimer) clearInterval(c.idleTimer);
 	if (c.drainTimer) clearInterval(c.drainTimer);
@@ -503,12 +517,13 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 	else if (method === METHOD.token) m = { name: "$token", id: method, handler: (call) => tokenAnswer(c, call.args) };
 	else if (method === METHOD.present) m = { name: "$present", id: method, handler: (call) => presentAnswer(c, call.args) };
 	else if (method === METHOD.revocations && c.revocations) m = { name: "$revocations", id: method, kind: KIND.output, stream: (call, _in, out) => revocationsAnswer(c, call.args, out) };
+	else if (method === METHOD.lookup && c.lookup) m = { name: "$lookup", id: method, handler: (call) => lookupHandler(c, call.args) };
 	else m = c.service.handlers.get(method);
 	if (!m) {
 		sendFrame(c, { type: "error", id, code: CODE.notFound });
 		return true;
 	}
-	if ((method < FIRST_APP_METHOD_ID && method !== METHOD.token && method !== METHOD.present && method !== METHOD.revocations && args.length !== 0) || m.kind === KIND.notify) {
+	if ((method < FIRST_APP_METHOD_ID && method !== METHOD.token && method !== METHOD.present && method !== METHOD.revocations && method !== METHOD.lookup && args.length !== 0) || m.kind === KIND.notify) {
 		sendFrame(c, { type: "error", id, code: CODE.badRequest }); // CALL an kind 4: 400 (SPEC 6.2)
 		return true;
 	}
@@ -996,6 +1011,29 @@ async function presentAnswer(c: RpcConn, args: Value[]): Promise<Value> {
 	await loadTokens(c, refs as Uint8Array[]);
 	if (peerTokenCount(c.access.authorizer, c.peer) > 0) admit(c);
 	return null;
+}
+
+/**
+ * `$lookup([peer-id])` (SPEC 7.1): den eigenen Record bekommt jeder zugelassene Peer;
+ * fremde Records nur mit Recht `$lookup`, sonst 403 (wie Anwendungsmethoden, 8.5).
+ */
+async function lookupHandler(c: RpcConn, args: Value[]): Promise<Value> {
+	const l = c.lookup!;
+	const peer = lookupArgs(args);
+	if (!peer) throw callError(CODE.badRequest, "args[0]: Peer-ID erwartet");
+	const self = equalBytes(peer, l.identity.peerId);
+	if (!self && !allowed(c, { name: "$lookup", id: METHOD.lookup, handler: () => null }, args)) {
+		auditConn(c, "forbidden", "$lookup");
+		throw callError(CODE.forbidden);
+	}
+	return lookupAnswer(l, peer, true);
+}
+
+/** Fragt den Peer nach dem Record einer Peer-ID (`$lookup`, 7.1); Ergebnis ungeprüft. */
+export async function lookupPeer(c: RpcConn, peer: PeerId, signal?: AbortSignal): Promise<Uint8Array[]> {
+	const r = await invoke(c, METHOD.lookup, [peer], signal);
+	if (!Array.isArray(r) || !r.every((x) => x instanceof Uint8Array)) throw callError(CODE.badRequest, "$lookup: Liste von Records erwartet");
+	return r as Uint8Array[];
 }
 
 /** Reicht eigene Tokens nach (`$present`); die Gegenseite holt sie mit `$token`. */

@@ -24,7 +24,7 @@ use crate::manifest::{
     create_manifest_cache, decode_manifest, encode_manifest, find_method, manifest_hash,
     verify_manifest,
 };
-use crate::manifest::{KIND_OUTPUT, METHOD_REVOCATIONS};
+use crate::manifest::{KIND_OUTPUT, METHOD_LOOKUP, METHOD_REVOCATIONS};
 use crate::noise::{Transport, decrypt, encrypt};
 use crate::revocations::{
     MAX_REVOCATIONS_PER_POLL, RevocationResult, RevocationStore, add_revocation,
@@ -295,6 +295,9 @@ pub struct RpcConfig {
     /// Verbindungsfehler und Verbindungen, die die Frist der Zulassung nicht schaffen.
     /// `serve_listener` schreibt dort auch die abgewiesenen Verbindungen (9.2) hinein.
     pub audit: Option<Arc<Mutex<AuditLog>>>,
+    /// Eigener Record und Record-Speicher (SPEC 2, 7.1; lookup.rs): beantwortet `$lookup`;
+    /// jede Verbindung meldet sich dort für den einen Hop an.
+    pub lookup: Option<Arc<crate::lookup::Lookup>>,
 }
 
 impl Default for RpcConfig {
@@ -310,6 +313,7 @@ impl Default for RpcConfig {
             tokens: Vec::new(),
             revocations: None,
             audit: None,
+            lookup: None,
         }
     }
 }
@@ -396,6 +400,7 @@ pub struct RpcInner {
     remote_addr: Option<std::net::SocketAddr>,
     /// eigene Tokens nach token-ref
     own: Mutex<HashMap<Vec<u8>, TokenBundle>>,
+    lookup: Option<Arc<crate::lookup::Lookup>>,
 }
 
 /// Eine Verbindung, über die beide Seiten Aufrufe senden (billig zu klonen).
@@ -450,7 +455,11 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         audit: cfg.audit,
         remote_addr,
         own: Mutex::new(own),
+        lookup: cfg.lookup,
     });
+    if let (Some(l), Some(p)) = (&c.lookup, &c.peer) {
+        crate::lookup::lookup_conn_opened(l, p, Arc::downgrade(&c));
+    }
     let reader = tokio::spawn(read_loop(c.clone(), read));
     tokio::spawn(write_loop(c.clone(), rx, write));
     c.state.lock().unwrap().reader = Some(reader.abort_handle());
@@ -488,6 +497,9 @@ pub fn close_rpc(c: &RpcConn) {
         st.pending.clear();
         if let (Some(a), Some(p)) = (&c.access, &c.peer) {
             access_closed(a, &p.0);
+        }
+        if let (Some(l), Some(p)) = (&c.lookup, &c.peer) {
+            crate::lookup::lookup_conn_closed(l, p, Arc::as_ptr(c));
         }
         if let Some(r) = st.reader.take() {
             r.abort();
@@ -817,6 +829,10 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
                 revocations_answer(&call.conn, &call.args, &o).await
             }),
         )),
+        METHOD_LOOKUP if c.lookup.is_some() => Some((
+            "$lookup".into(),
+            handler(|call: Call| async move { lookup_handler(&call.conn, &call.args).await }),
+        )),
         METHOD_PRESENT => Some((
             "$present".into(),
             handler(|call: Call| async move { present_answer(&call.conn, &call.args).await }),
@@ -830,6 +846,7 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
     if (method < FIRST_APP_METHOD_ID
         && !token_method
         && method != METHOD_REVOCATIONS
+        && method != METHOD_LOOKUP
         && !args.is_empty())
         || matches!(h, Handler::Notify(_))
     {
@@ -1642,6 +1659,26 @@ fn one_ref(args: &[Value]) -> Option<Vec<u8>> {
 }
 
 /// `$token(token-ref)`: eigenes Token ausliefern (7.1).
+/// Darf diese Seite auf der Verbindung schon senden (offen, Sendesperre vorbei, SPEC 4)?
+pub fn rpc_may_send(c: &RpcConn) -> bool {
+    !rpc_closed(c) && (c.initiator || *c.live.borrow())
+}
+
+/// `$lookup([peer-id])` (SPEC 7.1): den eigenen Record bekommt jeder zugelassene Peer;
+/// fremde Records nur mit Recht `$lookup`, sonst 403 (wie Anwendungsmethoden, 8.5).
+async fn lookup_handler(c: &RpcConn, args: &[Value]) -> Result<Value, CallError> {
+    let l = c.lookup.clone().expect("lookup");
+    let peer = crate::lookup::lookup_args(args)
+        .ok_or_else(|| call_error(CODE_BAD_REQUEST, Some("args[0]: Peer-ID erwartet")))?;
+    if peer != l.identity.peer_id && !allowed(c, "$lookup", KIND_CALL, args) {
+        audit_conn(c, "forbidden", "$lookup");
+        return Err(call_error(CODE_FORBIDDEN, None));
+    }
+    Ok(Value::Array(
+        crate::lookup::lookup_answer(&l, &peer, true).await,
+    ))
+}
+
 fn token_answer(c: &RpcConn, args: &[Value]) -> Result<Value, CallError> {
     let r =
         one_ref(args).ok_or_else(|| call_error(CODE_BAD_REQUEST, Some("token-ref erwartet")))?;

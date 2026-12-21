@@ -41,6 +41,8 @@ pub struct NodeSetup {
     pub idle_timeout: Option<Duration>,
     /// Adressen aus `listen` als `host:port`.
     pub listen: Vec<String>,
+    /// Eigener Record und Record-Speicher für `$lookup` (SPEC 2, 7.1).
+    pub lookup: Arc<crate::lookup::Lookup>,
     /// Root-IDs aus `roots` und der eigene Root (8.1; im Profil `pq` hybrid).
     pub roots: Vec<Vec<u8>>,
     /// Pfad von `node.json` (für die Admin-API, 11.1).
@@ -219,6 +221,20 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
             .iter()
             .filter_map(|m| listen_host_port(m))
             .collect(),
+        lookup: {
+            // Eigener Record: Adressen aus announce, sonst die öffentlichen aus listen (11.4)
+            let parse = |v: &[String]| -> Vec<Vec<u8>> {
+                v.iter()
+                    .filter_map(|m| crate::multiaddr::parse_multiaddr(m).ok())
+                    .collect()
+            };
+            let announce = match &c.announce {
+                Some(a) => parse(a),
+                None => crate::lookup::publishable_addrs(&parse(&c.listen)),
+            };
+            let id = create_identity(seed, profile).map_err(|e| e.to_string())?;
+            crate::lookup::create_lookup(id, crate::addrrecord::create_address_book(0), announce, 0)
+        },
         roots: roots.clone(),
         path: n.path.clone(),
         admin: Arc::new(Mutex::new(NodeAdmin {
@@ -235,6 +251,7 @@ pub fn node_rpc_config(n: &NodeSetup) -> RpcConfig {
         access: Some(n.access.clone()),
         revocations: Some(n.revocations.clone()),
         audit: Some(n.audit.clone()),
+        lookup: Some(n.lookup.clone()),
         max_inbound: n.max_inbound,
         max_buffered_bytes: n.max_buffered_bytes,
         idle_timeout: n.idle_timeout,

@@ -21,6 +21,7 @@
         "appKey": "mein-netz",
         "profile": "pq",
         "listen": [],
+        "announce": null,
         "roots": [],
         "mode": "closed",
         "access": null,
@@ -71,7 +72,11 @@
         },
         "metadata": 2,
         "local": "admin.sock",
-        "adminRemote": true
+        "adminRemote": true,
+        "announce": [
+          "/dns4/knoten.example.org/tcp/443",
+          "/ip6/2001:db8::1/tcp/4100"
+        ]
       },
       "config": {
         "v": 1,
@@ -82,6 +87,10 @@
           "/ip4/0.0.0.0/tcp/4100",
           "/ip6/::/tcp/4100",
           "/dns4/knoten.example.org/tcp/443"
+        ],
+        "announce": [
+          "/dns4/knoten.example.org/tcp/443",
+          "/ip6/2001:db8::1/tcp/4100"
         ],
         "roots": [
           "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfrcccgkni5hmxtlswz2a7qqtwpf6lcadjr2nhlbzubv5d4q3u2kei",
@@ -129,6 +138,7 @@
         "appKey": "mein-netz",
         "profile": "classic",
         "listen": [],
+        "announce": null,
         "roots": [
           "b5ua6ustmmprjyuqkx32va6ytf3c7tfkho2xl5pt3sjbb52tjcrdnela",
           "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfrcccgkni5hmxtlswz2a7qqtwpf6lcadjr2nhlbzubv5d4q3u2kei"
@@ -173,6 +183,7 @@
         "appKey": "mein-netz",
         "profile": "pq",
         "listen": [],
+        "announce": null,
         "roots": [
           "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfrcccgkni5hmxtlswz2a7qqtwpf6lcadjr2nhlbzubv5d4q3u2kei"
         ],
@@ -209,6 +220,7 @@
         "appKey": "mein-netz",
         "profile": "pq",
         "listen": [],
+        "announce": null,
         "roots": [],
         "mode": "closed",
         "access": null,
@@ -248,6 +260,7 @@
         "appKey": "mein-netz",
         "profile": "pq",
         "listen": [],
+        "announce": null,
         "roots": [],
         "mode": "closed",
         "access": null,
@@ -293,6 +306,7 @@
           "/ip6/::ffff:10.0.0.1/tcp/0",
           "/ip6/fe80:0:0:0:0:0:0:1/tcp/65535"
         ],
+        "announce": null,
         "roots": [],
         "mode": "closed",
         "access": null,
@@ -481,6 +495,163 @@
         [
           "listen",
           "type"
+        ]
+      ]
+    },
+    {
+      "name": "announce null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "announce": null
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false
+      }
+    },
+    {
+      "name": "announce leer",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "announce": []
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": [],
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false
+      }
+    },
+    {
+      "name": "announce kein Array",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "announce": "/ip4/1.2.3.4/tcp/1"
+      },
+      "issues": [
+        [
+          "announce",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "announce schlecht und doppelt",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "announce": [
+          "/ip4/1.2.3.4/tcp/1",
+          "/ip4/1.2.3.4/tcp/1",
+          "/ip4/1.2.3/tcp/1",
+          7,
+          "/unix/tmp/x.sock"
+        ]
+      },
+      "issues": [
+        [
+          "announce[1]",
+          "duplicate"
+        ],
+        [
+          "announce[2]",
+          "format"
+        ],
+        [
+          "announce[3]",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "announce zu viele",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "announce": [
+          "/ip4/1.2.3.4/tcp/1",
+          "/ip4/1.2.3.4/tcp/2",
+          "/ip4/1.2.3.4/tcp/3",
+          "/ip4/1.2.3.4/tcp/4",
+          "/ip4/1.2.3.4/tcp/5",
+          "/ip4/1.2.3.4/tcp/6",
+          "/ip4/1.2.3.4/tcp/7",
+          "/ip4/1.2.3.4/tcp/8",
+          "/ip4/1.2.3.4/tcp/9",
+          "/ip4/1.2.3.4/tcp/10",
+          "/ip4/1.2.3.4/tcp/11",
+          "/ip4/1.2.3.4/tcp/12",
+          "/ip4/1.2.3.4/tcp/13",
+          "/ip4/1.2.3.4/tcp/14",
+          "/ip4/1.2.3.4/tcp/15",
+          "/ip4/1.2.3.4/tcp/16",
+          "/ip4/1.2.3.4/tcp/17"
+        ]
+      },
+      "issues": [
+        [
+          "announce",
+          "range"
         ]
       ]
     },
@@ -695,6 +866,7 @@
         "appKey": "mein-netz",
         "profile": "pq",
         "listen": [],
+        "announce": null,
         "roots": [],
         "mode": "closed",
         "access": null,
@@ -779,6 +951,7 @@
         "appKey": "mein-netz",
         "profile": "pq",
         "listen": [],
+        "announce": null,
         "roots": [],
         "mode": "closed",
         "access": null,
@@ -818,6 +991,7 @@
         "appKey": "mein-netz",
         "profile": "pq",
         "listen": [],
+        "announce": null,
         "roots": [],
         "mode": "closed",
         "access": null,

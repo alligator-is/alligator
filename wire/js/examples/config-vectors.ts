@@ -15,7 +15,7 @@ const min = { v: 1, seed: "node.seed", appKey: "mein-netz" };
 
 const nodeCases: Array<[string, unknown]> = [
 	["minimal", min],
-	["vollständig", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, datalogTimeMs: 10 }, metadata: 2, local: "admin.sock", adminRemote: true }],
+	["vollständig", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, datalogTimeMs: 10 }, metadata: 2, local: "admin.sock", adminRemote: true, announce: ["/dns4/knoten.example.org/tcp/443", "/ip6/2001:db8::1/tcp/4100"] }],
 	["classic mit beiden Arten von Roots", { ...min, profile: "classic", roots: [classic7, pq7] }],
 	["Root in Großbuchstaben wird klein", { ...min, roots: [pq7.toUpperCase()] }],
 	["1.0 und 1e3 sind ganze Zahlen", '{"v": 1.0, "seed": "node.seed", "appKey": "mein-netz", "limits": {"connections": 1e3, "handshakes": 6.4e1}}'],
@@ -32,6 +32,11 @@ const nodeCases: Array<[string, unknown]> = [
 	["falsches Profil", { ...min, profile: "PQ" }],
 	["falscher Modus", { ...min, mode: "offen" }],
 	["listen kein Array", { ...min, listen: "/ip4/0.0.0.0/tcp/1" }],
+	["announce null", { ...min, announce: null }],
+	["announce leer", { ...min, announce: [] }],
+	["announce kein Array", { ...min, announce: "/ip4/1.2.3.4/tcp/1" }],
+	["announce schlecht und doppelt", { ...min, announce: ["/ip4/1.2.3.4/tcp/1", "/ip4/1.2.3.4/tcp/1", "/ip4/1.2.3/tcp/1", 7, "/unix/tmp/x.sock"] }],
+	["announce zu viele", { ...min, announce: Array.from({ length: 17 }, (_, i) => `/ip4/1.2.3.4/tcp/${i + 1}`) }],
 	["schlechte Adressen", { ...min, listen: ["/ip4/1.2.3/tcp/1", "/ip4/01.2.3.4/tcp/1", "/ip4/1.2.3.4/tcp/65536", "/ip4/1.2.3.4/udp/1", "/ip6/fe80::1%eth0/tcp/1", "/ip6/1::2::3/tcp/1", "/dns/-x.example/tcp/1", "/ip4/1.2.3.4/tcp/01", "ip4/1.2.3.4/tcp/1", 4100] }],
 	["Roots: kaputt, doppelt, classic im Profil pq", { ...min, roots: ["bxyz", pq7, pq7, classic7, "b" + "a".repeat(55)] }],
 	["Grenzen falsch", { ...min, limits: { tokenSize: 100, tokenBlocks: 2.5, datalogTimeMs: "5", unbekannt: 1, connections: true, idleTimeoutS: -1 } }],

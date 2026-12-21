@@ -25,6 +25,9 @@ type NodeSetup struct {
 	Listen []string
 	// Roots sind die Root-IDs aus roots und der eigene Root (8.1).
 	Roots [][]byte
+	// Lookup: eigener Record und Record-Speicher für $lookup (SPEC 2, 7.1); derselbe wie
+	// RPC.Lookup.
+	Lookup *Lookup
 	// Für die Admin-API (11.1): Pfad von node.json, Authorizer, lokale Gruppenrechte.
 	Path       string
 	Authorizer *Authorizer
@@ -169,9 +172,24 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		idle = -1 // 0 in node.json heißt: nie
 	}
 	listen := make([]string, len(c.Listen))
+	var listenMa [][]byte
 	for i, m := range c.Listen {
 		listen[i] = ListenHostPort(m)
+		if b, err := ParseMultiaddr(m); err == nil {
+			listenMa = append(listenMa, b)
+		}
 	}
+	// Eigener Record: Adressen aus announce, sonst die öffentlichen aus listen (SPEC 2, 11.4)
+	announce := PublishableAddrs(listenMa)
+	if c.Announce != nil {
+		announce = [][]byte{}
+		for _, m := range c.Announce {
+			if b, err := ParseMultiaddr(m); err == nil {
+				announce = append(announce, b)
+			}
+		}
+	}
+	lookup := NewLookup(id, NewAddressBook(0), announce, 0)
 	return &NodeSetup{
 		Identity:  id,
 		Handshake: HandshakeConfig{Profile: profile, AppKey: c.AppKey, Seed: n.Seed},
@@ -185,7 +203,9 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 			MaxBufferedBytes: int(l.BufferedBytes),
 			IdleTimeout:      idle,
 			Tokens:           held,
+			Lookup:           lookup,
 		},
+		Lookup:     lookup,
 		Listen:     listen,
 		Roots:      roots,
 		Path:       n.Path,

@@ -89,8 +89,21 @@ func main() {
 	closed := flag.Bool("closed", false, "Client: erwartet kein Manifest und eine geschlossene Verbindung")
 	adminFlag := flag.Bool("admin", false, "Client: Admin-API aufrufen (mit -token)")
 	adminWrite := flag.Bool("admin-write", false, "Client: schreibende Admin-API aufrufen (mit -token)")
+	announceFlag := flag.String("announce", "", "Server: Adressen des eigenen Records (Multiaddrs, mit Komma getrennt)")
+	flag.BoolVar(&announceSelf, "announce-self", false, "Server: die gebundene Adresse veröffentlichen (nur für Tests)")
+	flag.StringVar(&joinAddr, "join", "", "Server: vor „listening“ mit diesem Knoten verbinden und $lookup fragen")
+	flag.StringVar(&joinRemote, "join-remote", "", "Server: Peer-ID des Knotens aus -join")
+	find := flag.String("find", "", "Client: Record dieser Peer-ID beim Knoten aus -connect suchen, wählen, echo")
+	dialLoopback := flag.Bool("dial-loopback", false, "Client mit -find: Loopback aus fremden Records wählen (nur für Tests)")
 	flag.Parse()
 	withExample = *accessText != ""
+	// -connect auch als Multiaddr /ip4|ip6|dns…/…/tcp/… (SPEC 2)
+	if strings.HasPrefix(*connect, "/") {
+		if _, err := wire.ParseMultiaddr(*connect); err != nil {
+			fail("-connect: " + err.Error())
+		}
+		*connect = wire.ListenHostPort(*connect)
+	}
 	var seed []byte
 	var loaded *wire.LoadedNode
 	if *configPath != "" {
@@ -152,7 +165,11 @@ func main() {
 			}
 			log = l
 		}
-		rpc := wire.RPCConfig{Access: access, Revocations: revs, Audit: log}
+		id, err := wire.NewIdentity(seed, profile)
+		if err != nil {
+			fail(err.Error())
+		}
+		rpc := wire.RPCConfig{Access: access, Revocations: revs, Audit: log, Lookup: wire.NewLookup(id, wire.NewAddressBook(0), nil, 0)}
 		var limits wire.Limits
 		if loaded != nil {
 			n, err := wire.NodeFromConfig(loaded, time.Now())
@@ -168,6 +185,17 @@ func main() {
 					fail(err.Error())
 				}
 			}
+		}
+		if *announceFlag != "" {
+			var addrs [][]byte
+			for _, m := range strings.Split(*announceFlag, ",") {
+				b, err := wire.ParseMultiaddr(m)
+				if err != nil {
+					fail(err.Error())
+				}
+				addrs = append(addrs, b)
+			}
+			wire.SetAnnounce(rpc.Lookup, addrs)
 		}
 		serve(*listen, cfg, profile, local, rpc, limits)
 	case *localFlag != "":
@@ -187,6 +215,14 @@ func main() {
 			fail("Peer-ID ungültig")
 		}
 		cfg.Remote = p
+		if *find != "" {
+			target, err := wire.ParsePeerIDText(*find)
+			if err != nil {
+				fail("Peer-ID ungültig")
+			}
+			fmt.Println(findClient(*connect, cfg, target, *dialLoopback))
+			return
+		}
 		var bundles []wire.TokenBundle
 		if *tokenHex != "" {
 			b, err := wire.ParseTokenText(*tokenHex)
@@ -303,6 +339,35 @@ func serve(addr string, cfg wire.HandshakeConfig, profile wire.Profile, local wi
 			fail("lokaler Transport " + localAt + ": " + err.Error())
 		}
 		go wire.ServeLocal(context.Background(), lln, svc, nc)
+	}
+	if announceSelf {
+		a := ln.Addr().(*net.TCPAddr)
+		proto := "ip4"
+		if a.IP.To4() == nil {
+			proto = "ip6"
+		}
+		b, err := wire.ParseMultiaddr(fmt.Sprintf("/%s/%s/tcp/%d", proto, a.IP, a.Port))
+		if err != nil {
+			fail(err.Error())
+		}
+		wire.SetAnnounce(rpc.Lookup, [][]byte{b})
+	}
+	if joinAddr != "" {
+		// Beim anderen Knoten anmelden: Verbindung offen lassen, einmal $lookup (SPEC 4)
+		jr, err := wire.ParsePeerIDText(joinRemote)
+		if err != nil {
+			fail("join: Peer-ID ungültig")
+		}
+		jc := cfg
+		jc.Remote = jr
+		sc, err := wire.DialHello(context.Background(), "tcp", joinAddr, jc, wire.Hello{Features: local.Features, ManifestHash: svc.ManifestHash})
+		if err != nil {
+			fail("join: " + err.Error())
+		}
+		j := wire.ServeRPC(sc, svc, rpc)
+		if _, err := wire.LookupPeer(context.Background(), j, jr); err != nil {
+			fail("join: " + err.Error())
+		}
 	}
 	fmt.Printf("listening %s %s\n", ln.Addr(), wire.PeerIDText(id.PeerID))
 	err = wire.ServeListener(context.Background(), ln, svc, nc)
@@ -660,6 +725,52 @@ func newAccess(seed []byte, profile wire.Profile, rootHex string, local []wire.A
 
 // accessClient prüft den Zugang wie js/src/bin/peer.ts: zuerst ohne Token (Tokens gelten
 // pro Peer, solange eine Verbindung offen ist, 8.5), dann mit Token im HELLO, dann mit $present.
+// Adressen finden (PLANUNG 4.5, gleich wie in js/src/bin/peer.ts): den Knoten nach dem
+// Record von target fragen, übernehmen, filtern, wählen und echo aufrufen.
+var announceSelf bool
+var joinAddr, joinRemote string
+
+func findClient(addr string, cfg wire.HandshakeConfig, target wire.PeerID, loopback bool) string {
+	ctx := context.Background()
+	svc := service()
+	sc, err := wire.DialHello(ctx, "tcp", addr, cfg, wire.Hello{ManifestHash: svc.ManifestHash})
+	if err != nil {
+		fail("Handshake: " + err.Error())
+	}
+	c := wire.ServeRPC(sc, svc, wire.RPCConfig{})
+	recs, err := wire.LookupPeer(ctx, c, target)
+	if err != nil {
+		fail("$lookup: " + err.Error())
+	}
+	list := make([]any, len(recs))
+	for i, r := range recs {
+		list[i] = r
+	}
+	r, ok := wire.TakeLookupResult(wire.NewAddressBook(0), target, list, uint64(time.Now().UnixMilli()))
+	wire.CloseRPC(c)
+	if !ok {
+		fail("$lookup: kein Record")
+	}
+	dialable := r.Addrs
+	if !loopback {
+		dialable = wire.DialableForeignAddrs(r.Addrs)
+	}
+	if len(dialable) > 0 {
+		tc := cfg
+		tc.Remote = target
+		sc2, err := wire.DialAddrs(ctx, dialable, tc, wire.Hello{ManifestHash: svc.ManifestHash})
+		if err != nil {
+			fail("wählen: " + err.Error())
+		}
+		c2 := wire.ServeRPC(sc2, svc, wire.RPCConfig{})
+		if v, err := wire.InvokeName(ctx, c2, "echo", []any{"hi"}); err != nil || v != "hi" {
+			fail(fmt.Sprint("echo: ", v, err))
+		}
+		wire.CloseRPC(c2)
+	}
+	return fmt.Sprintf("ok find addrs=%d dialable=%d", len(r.Addrs), len(dialable))
+}
+
 func accessClient(addr string, cfg wire.HandshakeConfig, tok wire.TokenBundle) {
 	svc := service()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)

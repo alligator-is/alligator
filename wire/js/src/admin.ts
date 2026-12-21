@@ -285,6 +285,7 @@ export function configValue(c: NodeConfigFile): Value {
 		profile: c.profile,
 		mode: c.mode,
 		listen: c.listen,
+		announce: c.announce,
 		roots: c.roots,
 		access: c.access,
 		limits: { ...c.limits },

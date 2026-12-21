@@ -241,6 +241,7 @@ async fn main() {
             Arc::new(Mutex::new(l))
         });
         let mut local_at = None;
+        let lookup;
         let (rpc, limits): (RpcFn, Limits) = match &node {
             Some(n) => {
                 let setup = Arc::new(node_from_config(n, now_ms()).unwrap_or_else(|e| fail(&e)));
@@ -261,26 +262,48 @@ async fn main() {
                     Some(setup.audit.clone()),
                 ));
                 let _ = NODE.set(setup.clone());
+                lookup = Some(setup.lookup.clone());
                 (Arc::new(move || node_rpc_config(&setup)), limits)
             }
-            None => (
-                Arc::new(move || RpcConfig {
-                    access: access.clone(),
-                    revocations: revs.clone(),
-                    audit: audit.clone(),
-                    ..RpcConfig::default()
-                }),
-                DEFAULT_LIMITS,
-            ),
+            None => {
+                let id =
+                    create_identity(cfg.seed, cfg.profile).unwrap_or_else(|e| fail(&e.to_string()));
+                let l = create_lookup(id, create_address_book(0), vec![], 0);
+                lookup = Some(l.clone());
+                (
+                    Arc::new(move || RpcConfig {
+                        access: access.clone(),
+                        revocations: revs.clone(),
+                        audit: audit.clone(),
+                        lookup: Some(l.clone()),
+                        ..RpcConfig::default()
+                    }),
+                    DEFAULT_LIMITS,
+                )
+            }
         };
-        serve(&addr, cfg, hello, rpc, limits, local_at).await
+        let lookup = lookup.expect("lookup");
+        if let Some(list) = arg(&args, "--announce") {
+            let addrs = list
+                .split(',')
+                .filter(|x| !x.is_empty())
+                .map(|m| parse_multiaddr(m).unwrap_or_else(|e| fail(&e.0)))
+                .collect();
+            set_announce(&lookup, addrs);
+        }
+        serve(&addr, cfg, hello, rpc, limits, local_at, lookup).await
     } else if let Some(path) = arg(&args, "--local") {
         let remote = parse_peer_id_text(&arg(&args, "--remote").unwrap_or_default())
             .unwrap_or_else(|_| fail("Peer-ID ungültig"));
         let remote: &'static PeerId = Box::leak(Box::new(remote));
         let root = root_arg.unwrap_or_else(|| fail("--root fehlt"));
         println!("{}", local_client(&path, cfg, remote, root).await);
-    } else if let Some(addr) = arg(&args, "--connect") {
+    } else if let Some(mut addr) = arg(&args, "--connect") {
+        // --connect auch als Multiaddr /ip4|ip6|dns…/…/tcp/… (SPEC 2)
+        if addr.starts_with('/') {
+            parse_multiaddr(&addr).unwrap_or_else(|e| fail(&format!("--connect: {}", e.0)));
+            addr = listen_host_port(&addr).unwrap_or_else(|| fail("--connect: host:port"));
+        }
         let remote = parse_peer_id_text(&arg(&args, "--remote").unwrap_or_default())
             .unwrap_or_else(|_| fail("Peer-ID ungültig"));
         let flag = |n: &str| args.iter().any(|a| a == n || *a == format!("-{n}"));
@@ -300,6 +323,14 @@ async fn main() {
             .into_iter()
             .collect();
         let remote: &'static PeerId = Box::leak(Box::new(remote));
+        if let Some(t) = arg(&args, "--find") {
+            let target = parse_peer_id_text(&t).unwrap_or_else(|_| fail("Peer-ID ungültig"));
+            println!(
+                "{}",
+                find_client(&addr, cfg, remote, target, flag("--dial-loopback")).await
+            );
+            return;
+        }
         if flag("--closed") {
             let ms = closed_client(&addr, cfg, remote, bundles).await;
             println!("ok closed {ms}");
@@ -624,6 +655,59 @@ async fn token_measure(
     close_rpc(&c);
 }
 
+/// Adressen finden (PLANUNG 4.5, gleich wie in js/src/bin/peer.ts): den Knoten nach dem
+/// Record von `target` fragen, übernehmen, filtern, wählen und echo aufrufen.
+async fn find_client(
+    addr: &str,
+    mut cfg: HandshakeConfig<'static>,
+    remote: &'static PeerId,
+    target: PeerId,
+    loopback: bool,
+) -> String {
+    let svc = service();
+    let hello = Hello {
+        manifest_hash: svc.manifest_hash.clone(),
+        ..Hello::default()
+    };
+    cfg.remote = Some(remote);
+    let sc = connect_hello(addr, &cfg, &hello)
+        .await
+        .unwrap_or_else(|e| fail(&format!("Handshake: {e}")));
+    let c = serve_rpc(sc, Some(svc.clone()), RpcConfig::default());
+    let recs = lookup_peer(&c, &target)
+        .await
+        .unwrap_or_else(|e| fail(&format!("$lookup: {e}")));
+    let list = Value::Array(recs.into_iter().map(Value::Bytes).collect());
+    let r = take_lookup_result(&mut create_address_book(0), &target, &list, now_ms() as u64)
+        .unwrap_or_else(|| fail("$lookup: kein Record"));
+    close_rpc(&c);
+    let dialable = if loopback {
+        r.addrs.clone()
+    } else {
+        dialable_foreign_addrs(&r.addrs)
+    };
+    if !dialable.is_empty() {
+        let target: &'static PeerId = Box::leak(Box::new(target));
+        cfg.remote = Some(target);
+        let sc2 = connect_addrs(&dialable, &cfg, &hello)
+            .await
+            .unwrap_or_else(|e| fail(&format!("wählen: {e:?}")));
+        let c2 = serve_rpc(sc2, Some(svc), RpcConfig::default());
+        let v = invoke_name(&c2, "echo", vec![text("hi")])
+            .await
+            .unwrap_or_else(|e| fail(&format!("echo: {e}")));
+        if v != text("hi") {
+            fail("echo");
+        }
+        close_rpc(&c2);
+    }
+    format!(
+        "ok find addrs={} dialable={}",
+        r.addrs.len(),
+        dialable.len()
+    )
+}
+
 /// Geschlossener Modus (8.10): kein Manifest, Verbindung zu; Zeit in ms.
 async fn closed_client(
     addr: &str,
@@ -673,7 +757,9 @@ async fn serve(
     rpc: RpcFn,
     limits: Limits,
     local_at: Option<String>,
+    lookup: Arc<Lookup>,
 ) {
+    let args: Vec<String> = std::env::args().collect();
     let id = create_identity(cfg.seed, cfg.profile).unwrap_or_else(|e| fail(&e.to_string()));
     let ln = TcpListener::bind(addr)
         .await
@@ -695,11 +781,41 @@ async fn serve(
         serve_local(&path, svc.clone(), node())
             .unwrap_or_else(|e| fail(&format!("lokaler Transport {path}: {e}")));
     }
-    println!(
-        "listening {} {}",
-        ln.local_addr().unwrap(),
-        peer_id_text(&id.peer_id)
-    );
+    let bound = ln.local_addr().unwrap();
+    if args
+        .iter()
+        .any(|a| a == "--announce-self" || a == "-announce-self")
+    {
+        let proto = if bound.is_ipv4() { "ip4" } else { "ip6" };
+        let m = format!("/{proto}/{}/tcp/{}", bound.ip(), bound.port());
+        set_announce(
+            &lookup,
+            vec![parse_multiaddr(&m).unwrap_or_else(|e| fail(&e.0))],
+        );
+    }
+    let mut _join = None;
+    if let Some(join) = arg(&args, "--join") {
+        // Beim anderen Knoten anmelden: Verbindung offen lassen, einmal $lookup (SPEC 4)
+        let jr = parse_peer_id_text(&arg(&args, "--join-remote").unwrap_or_default())
+            .unwrap_or_else(|_| fail("join: Peer-ID ungültig"));
+        let jr: &'static PeerId = Box::leak(Box::new(jr));
+        let mut jc = cfg;
+        jc.remote = Some(jr);
+        let h = Hello {
+            features: hello.features,
+            manifest_hash: svc.manifest_hash.clone(),
+            ..Hello::default()
+        };
+        let sc = connect_hello(&join, &jc, &h)
+            .await
+            .unwrap_or_else(|e| fail(&format!("join: {e}")));
+        let j = serve_rpc(sc, Some(svc.clone()), rpc());
+        lookup_peer(&j, jr)
+            .await
+            .unwrap_or_else(|e| fail(&format!("join: {e}")));
+        _join = Some(j);
+    }
+    println!("listening {} {}", bound, peer_id_text(&id.peer_id));
     serve_listener(ln, svc, node()).await
 }
 

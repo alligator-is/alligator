@@ -242,3 +242,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   und kürzt kaputte Tagesdateien; Widerrufe mit lückenloser `seq` und Vergessen nach
   `bis`; Schemas werden beim Anlegen geprüft, Items gegen `input`; JS bricht übrige
   Verbindungsversuche ab. PLANUNG.md, Abschnitt 51; SPEC 0.45.
+- `$lookup` (4.5): Jeder Knoten erstellt seinen eigenen Adress-Record (`announce` in
+  `node.json`, sonst die öffentlichen Adressen aus `listen`) und beantwortet `$lookup` aus
+  dem Speicher oder mit einem Hop über eine direkte Verbindung. Adressbereiche nach
+  Tabelle; Interop „A findet C über B“ in 18 Kombinationen. Test-Peers und Admin nehmen
+  Multiaddrs. PLANUNG.md, Abschnitt 52; SPEC 0.46.

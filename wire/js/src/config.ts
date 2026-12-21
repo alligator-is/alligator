@@ -7,7 +7,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { fromHex } from "./bytes.ts";
+import { fromHex, toHex } from "./bytes.ts";
 import { wireError } from "./errors.ts";
 import { MAX_METADATA_LEVEL } from "./hello.ts";
 import type { Profile } from "./identity.ts";
@@ -41,6 +41,11 @@ export type NodeConfigFile = {
 	profile: Profile;
 	/** Multiaddr-Text, z. B. `/ip4/0.0.0.0/tcp/4100`. */
 	listen: string[];
+	/**
+	 * Adressen des eigenen Records (SPEC 2, 11.4), Multiaddr-Text, höchstens 16; `null` = die
+	 * öffentlichen Adressen aus `listen`.
+	 */
+	announce: string[] | null;
 	/** Root-IDs in Textform (klein). */
 	roots: string[];
 	mode: "closed" | "open";
@@ -82,7 +87,10 @@ export const DEFAULT_NODE_LIMITS = Object.fromEntries(Object.entries(LIMIT_RANGE
 export type IssueCode = "missing" | "type" | "range" | "format" | "unknown" | "duplicate" | "profile";
 export type ConfigIssue = { path: string; code: IssueCode; message: string };
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"];
+/** Höchstens so viele Adressen in `announce` (wie im Record, SPEC 2). */
+export const MAX_ANNOUNCE = 16;
+
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const utf8Length = (s: string) => new TextEncoder().encode(s).length;
@@ -193,6 +201,28 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		return undefined;
 	});
 
+	let announce: string[] | null = null;
+	if (raw.announce !== undefined && raw.announce !== null) {
+		const seenMa = new Set<string>();
+		announce = list("announce", (s, path) => {
+			let b: Uint8Array;
+			try {
+				b = parseMultiaddr(s);
+			} catch {
+				add(path, "format", `keine gültige Multiaddr: ${s}`);
+				return undefined;
+			}
+			const k = toHex(b);
+			if (seenMa.has(k)) {
+				add(path, "duplicate", "Adresse steht doppelt in der Liste");
+				return undefined;
+			}
+			seenMa.add(k);
+			return s;
+		});
+		if (Array.isArray(raw.announce) && raw.announce.length > MAX_ANNOUNCE) add("announce", "range", `höchstens ${MAX_ANNOUNCE} Adressen (SPEC 2)`);
+	}
+
 	const seen = new Set<string>();
 	const roots = list("roots", (s, path) => {
 		let id: Uint8Array;
@@ -254,7 +284,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, roots, mode, access, limits, metadata, local, adminRemote }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote }, issues };
 }
 
 // ---------------------------------------------------------------------------

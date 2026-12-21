@@ -20,6 +20,9 @@ import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRevocationStore, loadRootPqKeys, revokedIds } from "./revocations.ts";
 import type { RpcConfig } from "./rpc.ts";
+import { createAddressBook } from "./addrrecord.ts";
+import { createLookup, publishableAddrs, type Lookup } from "./lookup.ts";
+import { parseMultiaddr } from "./multiaddr.ts";
 
 /** Alles, was `serveNode` und `listen` für einen Knoten aus `node.json` brauchen. */
 export type NodeSetup = {
@@ -39,6 +42,8 @@ export type NodeSetup = {
 	access: AccessFact[];
 	/** Eigene Tokens als Holder (`held/`); dieselbe Liste wie `rpc.tokens`. */
 	held: TokenBundle[];
+	/** Eigener Record und Record-Speicher für `$lookup` (SPEC 2, 7.1); derselbe wie `rpc.lookup`. */
+	lookup: Lookup;
 };
 
 /** Ordner der eigenen Tokens neben node.json. */
@@ -107,6 +112,9 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	const access = createAccess(authorizer, { mode: c.mode, store: createTokenStore(join(dir, "tokens")), admissionMs: l.admissionS * 1000 });
 	const audit = createAuditLog({ dir: join(dir, "audit") });
 	startAuditTimer(audit); // Fristen auch ohne neue Einträge täglich (14.3)
+	// Eigener Record: Adressen aus announce, sonst die öffentlichen aus listen (SPEC 2, 11.4)
+	const announce = c.announce ? c.announce.map(parseMultiaddr) : publishableAddrs(c.listen.map(parseMultiaddr));
+	const lookup = createLookup(identity, createAddressBook(), announce);
 	return {
 		identity,
 		handshake: { profile: c.profile, appKey: c.appKey, seed: n.seed },
@@ -115,6 +123,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 			access,
 			revocations: store,
 			audit,
+			lookup,
 			maxInbound: l.inboundCalls,
 			maxBufferedBytes: l.bufferedBytes,
 			idleTimeoutMs: l.idleTimeoutS * 1000,
@@ -126,5 +135,6 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 		authorizer,
 		access: [...n.access],
 		held,
+		lookup,
 	};
 }

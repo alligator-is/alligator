@@ -41,15 +41,18 @@ type NodeLimits struct {
 
 // NodeConfigFile ist eine geprüfte node.json mit allen Standardwerten.
 type NodeConfigFile struct {
-	V       int        `json:"v"`
-	Seed    string     `json:"seed"`
-	AppKey  string     `json:"appKey"`
-	Profile string     `json:"profile"`
-	Listen  []string   `json:"listen"`
-	Roots   []string   `json:"roots"`
-	Mode    string     `json:"mode"`
-	Access  *string    `json:"access"`
-	Limits  NodeLimits `json:"limits"`
+	V       int      `json:"v"`
+	Seed    string   `json:"seed"`
+	AppKey  string   `json:"appKey"`
+	Profile string   `json:"profile"`
+	Listen  []string `json:"listen"`
+	// Announce: Adressen des eigenen Records (SPEC 2, 11.4), höchstens 16; nil = die
+	// öffentlichen Adressen aus listen.
+	Announce []string   `json:"announce"`
+	Roots    []string   `json:"roots"`
+	Mode     string     `json:"mode"`
+	Access   *string    `json:"access"`
+	Limits   NodeLimits `json:"limits"`
 	// Metadata: Metadaten-Stufe 0–2 (5.3), Bits 0–1 der Features im HELLO; Standard 1.
 	Metadata int `json:"metadata"`
 	// Local: lokaler Transport (11.4); nil = Standardadresse, false = abgeschaltet, sonst
@@ -100,7 +103,10 @@ func DefaultNodeLimits() NodeLimits {
 	return l
 }
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"}
+// MaxAnnounce ist die größte Zahl Adressen in announce (wie im Record, SPEC 2).
+const MaxAnnounce = 16
+
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"}
 
 // namePattern: Namen nach SPEC 8.3, nur ASCII-Buchstaben, Ziffern und _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
@@ -292,6 +298,26 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 		add(path, "format", "keine Adresse zum Lauschen: "+s+" (z. B. /ip4/0.0.0.0/tcp/4100)")
 		return "", false
 	})
+	var announce []string
+	if v, present := obj["announce"]; present && v != nil {
+		seenMa := map[string]bool{}
+		announce = list("announce", func(s, path string) (string, bool) {
+			b, err := ParseMultiaddr(s)
+			if err != nil {
+				add(path, "format", "keine gültige Multiaddr: "+s)
+				return "", false
+			}
+			if seenMa[string(b)] {
+				add(path, "duplicate", "Adresse steht doppelt in der Liste")
+				return "", false
+			}
+			seenMa[string(b)] = true
+			return s, true
+		})
+		if arr, ok := v.([]any); ok && len(arr) > MaxAnnounce {
+			add("announce", "range", fmt.Sprintf("höchstens %d Adressen (SPEC 2)", MaxAnnounce))
+		}
+	}
 	seen := map[string]bool{}
 	roots := list("roots", func(s, path string) (string, bool) {
 		id, err := ParseRootIDText(s)
@@ -336,7 +362,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote}, nil
 }
 
 // AccessFact ist ein lokales Gruppenrecht (SPEC 8.4): group_right oder group_prefix.

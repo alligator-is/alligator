@@ -1,4 +1,4 @@
-# Alligator Wire v2 – Protokoll-Spezifikation (Entwurf 0.45)
+# Alligator Wire v2 – Protokoll-Spezifikation (Entwurf 0.46)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -211,16 +211,36 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - Im Profil `pq` KANN der Record den statischen ML-KEM-Schlüssel (`static-ek`,
     1184 Byte) enthalten. Dann entfällt beim ersten Kontakt der Abruf des Schlüssels
     (Abschnitt 4.1). Der Empfänger MUSS ihn gegen den Hash in der Peer-ID prüfen.
-  - Records, die über `$lookup` oder pkarr verteilt werden, enthalten nur öffentliche
-    und Relay-Adressen. LAN-Adressen (RFC 1918, IPv6-ULA, Link-local) werden nur über
-    mDNS bekannt gegeben. So verrät ein Record nichts über interne Netze.
+  - Records, die über `$lookup` oder pkarr verteilt werden, enthalten nur Adressen aus
+    dem Bereich `public` (Tabelle unten, auch Relay-Adressen). LAN-Adressen (RFC 1918,
+    IPv6-ULA, Link-local) werden nur über mDNS bekannt gegeben. So verrät ein Record
+    nichts über interne Netze.
   - Das `external_aad` trennt diese Signaturen von anderen Signaturen desselben
     Schlüssels (Widerrufe, Biscuit-Blöcke).
+- **Adressbereiche** (normativ, Vektoren `vectors/lookup.json`, 34 Fälle). Entscheidend
+  ist der erste Teil der Multiaddr; IPv4-mapped (`::ffff:a.b.c.d`) zählt wie die
+  IPv4-Adresse:
+
+  | Bereich | Adressen |
+  |---|---|
+  | `unspecified` | `0.0.0.0/8`, `::` |
+  | `loopback` | `127.0.0.0/8`, `::1`, `localhost` und `*.localhost` (RFC 6761) |
+  | `multicast` | ab `224.0.0.0` (Multicast, `240.0.0.0/4`, Broadcast), `ff00::/8` |
+  | `lan` | `10/8`, `172.16/12`, `192.168/16`, `169.254/16`, `fc00::/7`, `fe80::/10`, `local` und `*.local` |
+  | `local` | `unix` |
+  | `public` | alles andere, auch `alg-relay`, `100.64.0.0/10` (CGNAT) und `fec0::/10` |
+
+- **Eigener Record**: Seine Adressen stehen in `announce` (11.4); ohne `announce` sind es
+  die öffentlichen Adressen aus `listen`. Ein Knoten hinter NAT oder auf `0.0.0.0` gibt
+  `announce` an. `seq = max(jetzt, letzte eigene seq + 1)`, `ttl` SOLL 3600 s sein. Er
+  erstellt den Record neu, wenn sich die Adressen ändern und wenn ¾ der `ttl` vorbei
+  sind, und legt ihn auch in den eigenen Speicher. `static-ek` steht standardmäßig nicht
+  darin (1187 Byte mehr pro Antwort; der Schlüssel kommt beim ersten Kontakt, 4.1).
 - **Wählen fremder Adressen**: Adressen aus Records, die ein Knoten über `$lookup` oder
-  pkarr erhalten hat, MÜSSEN verworfen werden, wenn sie auf Loopback, eine
-  unspezifizierte Adresse (`0.0.0.0`, `::`) oder Multicast zeigen. Sonst könnte ein
-  Angreifer Knoten auf deren eigene lokale Dienste lenken. Verbindungsversuche pro
-  Ziel-IP SOLLEN begrenzt werden (Abschnitt 9.2).
+  pkarr erhalten hat, MÜSSEN verworfen werden, wenn sie in den Bereichen `loopback`,
+  `unspecified`, `multicast` oder `local` liegen (`unix` zeigt immer auf den eigenen
+  Rechner). Sonst könnte ein Angreifer Knoten auf deren eigene lokale Dienste lenken.
+  Verbindungsversuche pro Ziel-IP SOLLEN begrenzt werden (Abschnitt 9.2).
 - **Ticket** (zum Teilen, z. B. für Bootstrap, Config oder QR-Codes):
   `"alg1" ‖ base32(CBOR [peer-id, [0*16 multiaddr-bytes], ? static-ek])`.
   - base32 wie bei der Peer-ID (RFC 4648, ohne Padding, Füllbits null); erzeugt wird
@@ -867,6 +887,17 @@ bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen.
   Knoten die Referenz bei `$token` nicht als eigenes Token, antwortet er mit `ERROR 404`.
 - `$revocations` mit etwas anderem als `[bstr, uint]` wird mit `ERROR 400` beantwortet.
   Ein Knoten ohne Speicher für Widerrufe antwortet mit `ERROR 404`.
+- `$lookup` mit etwas anderem als genau einer gültigen Peer-ID (1) wird mit `ERROR 400`
+  beantwortet. Den **eigenen** Record bekommt jeder Peer, der den Knoten aufrufen darf
+  (im geschlossenen Modus erst nach der Zulassung); fremde Records nur mit dem Recht
+  `$lookup` (8.3, sonst `ERROR 403` und ein Eintrag `forbidden` im Audit-Log). Der
+  Knoten antwortet mit dem gespeicherten Record (2). Hat er keinen und ist der gesuchte
+  Peer direkt mit ihm verbunden, fragt er diesen nach dessen eigenem Record, übernimmt
+  ihn und gibt ihn weiter (**ein Hop**, nie weiter). Dafür kommen nur Verbindungen in
+  Frage, auf denen er schon senden darf (Responder erst nach der ersten
+  Transportnachricht des Initiators, 4); sonst wartete die Frage bis zur Frist. Ohne
+  Record ist das Ergebnis `[]`. Der Empfänger prüft jeden Record (2) und nimmt nur den
+  zur gesuchten Peer-ID.
 - `$describe` liefert die Beschreibungen, die nicht ins Manifest gehören (Abschnitt 7),
   z. B. für eine CLI oder den Admin. Ein Knoten DARF eine leere Map liefern.
 - Mit `$present` reicht ein Peer während einer laufenden Verbindung weitere Tokens nach
@@ -1707,7 +1738,9 @@ in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben
   eigene Methoden. `limits` wird mit den bisherigen Grenzen zusammengeführt. Die neue
   Datei wird nach 11.4 geprüft; mit einem Fehler bleibt sie unverändert, und die
   Antwort ist `ERROR 400` mit allen Befunden. Die Änderung wirkt erst nach einem
-  Neustart; `admin.config.get` zeigt schon die neue Datei.
+  Neustart; `admin.config.get` zeigt schon die neue Datei. `announce` und `local` zeigt
+  nur `admin.config.get`: Eine falsche Adresse machte den Knoten unauffindbar bzw.
+  schnitte den lokalen Zugang ab.
 - **Lokaler Zugang**: Ein Knoten MUSS die Admin-API auch über einen lokalen Transport
   anbieten (Unix-Socket bzw. Named Pipe unter Windows), auf den nur der
   Betriebssystem-Benutzer des Knotens zugreifen kann. Aufrufe über diesen Transport
@@ -1827,6 +1860,7 @@ Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
 | `appKey` | ja | – | 1 bis 256 Byte UTF-8 (4) |
 | `profile` | nein | `pq` | `pq` oder `classic` |
 | `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>` |
+| `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11), keine doppelt; im Profil `pq` keine aus `classic` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
 | `metadata` | nein | `1` | Metadaten-Stufe 0–2 (5.3); Bits 0–1 der Features im HELLO |
@@ -2757,6 +2791,22 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (`$lookup`, 2026-12-21):
+- Eigener Record, `$lookup` und Adressbereiche in allen drei Sprachen mit
+  `vectors/lookup.json` (34 Adressen, 6 Schritte des eigenen Records mit zurückgestellter
+  Uhr und Adresswechsel, Record byte-gleich). `announce` in `node.json` (11.4,
+  `vectors/config.json` jetzt 39 Fälle).
+- Interop „A findet C über B“: C meldet sich bei B an, A fragt B; B holt C's Record über
+  die Verbindung von C (ein Hop). 18 Kombinationen (beide Profile, alle Paare B, C),
+  A wählt die Adresse und ruft `echo`; ohne `--dial-loopback` fällt die
+  Loopback-Adresse weg.
+- **Befund**: Der Hop hing zuerst bis zur Frist: B ist bei der Verbindung von C
+  Responder und darf erst senden, wenn C etwas geschickt hat (4). Jetzt nimmt B nur
+  Verbindungen, auf denen er senden darf (7.1).
+- Test-Peers nehmen bei `--connect` und `alligator-admin` bei `--addr` auch Multiaddrs
+  (mehrere mit Komma, Happy Eyeballs).
+- Echte Adressen hinter NAT kommen mit Phase 4b (Kubernetes).
+
 Im Code geprüft (Konfiguration, Audit, Widerrufe, Schemas, 2026-12-21):
 - `local` in `node.json` (11.4) in allen drei Sprachen und im Admin: Pfad relativ zu
   `node.json`, unter Windows nur Named Pipes, `false` schaltet ab
@@ -2883,10 +2933,6 @@ Im Code geprüft (nach der Abnahme Phase 3b, 2026-12-21):
 
 Noch offen:
 - QR-Code einmal mit einer Handy-Kamera lesen (kein QR-Leser auf dem Testrechner).
-- Adress-Record (2): `seq = max(jetzt, letzte eigene seq + 1)` kommt mit dem
-  Veröffentlichen (`$lookup`).
-- Multiaddr (2): Die Test-Peers und `alligator-admin` nehmen noch `host:port` statt
-  Multiaddrs (Umstellung mit `$lookup`).
 - Auskunft, Löschung und Widerrufe über alle Knoten eines Netzes (`alligator-admin
   privacy …`, 14.4; Widerrufe an Knoten ohne Verbindung untereinander) fehlen noch;
   bisher ein Knoten zur Zeit.
@@ -3089,6 +3135,17 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.45 → 0.46 (`$lookup` und eigener Record)
+
+- **2**: Tabelle der Adressbereiche (auch `0.0.0.0/8`, `localhost`, `*.local`, CGNAT
+  öffentlich); eigener Record aus `announce` bzw. `listen`, `ttl` 3600 s, neu nach ¾;
+  beim Wählen fremder Adressen fällt auch `unix` weg.
+- **7.1**: `$lookup`: 400 bei falschen Argumenten; eigener Record für jeden zugelassenen
+  Peer, fremde mit Recht `$lookup`; ein Hop nur über Verbindungen, auf denen der Knoten
+  senden darf.
+- **11.4**: Schlüssel `announce` (nur in `admin.config.get`).
+- **A.5**: Befunde dazu; Multiaddrs in Test-Peers und Admin.
 
 ### 0.44 → 0.45 (Konfiguration, Audit, Widerrufe, Schemas)
 

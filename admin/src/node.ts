@@ -14,6 +14,7 @@ import {
 	type Address,
 	call,
 	closeRpc,
+	connectAddrs,
 	connectHello,
 	createIdentity,
 	createService,
@@ -22,6 +23,7 @@ import {
 	isWireError,
 	loadNodeConfig,
 	configLocalPath,
+	parseMultiaddr,
 	parsePeerIdText,
 	parseRootIdText,
 	parseTokenText,
@@ -75,7 +77,8 @@ async function targetFromArgs(a: Args, io: Io): Promise<Target | undefined> {
 	if (!peer) return undefined;
 	const addr = one(a, "addr");
 	const tokens = many(a, "token");
-	if (!addr || !tokens.length) throw new Error("über das Netz: --peer, --addr host:port und --token datei angeben");
+	if (!addr || !tokens.length) throw new Error("über das Netz: --peer, --addr (host:port oder Multiaddrs) und --token datei angeben");
+	if (addr.startsWith("/")) for (const m of addr.split(",")) parseMultiaddr(m); // früh melden
 	const appKey = one(a, "app-key");
 	if (!appKey) throw new Error("--app-key fehlt");
 	const profile = (one(a, "profile") ?? "pq") as Profile;
@@ -108,14 +111,15 @@ const RETRY_MS = [250, 500, 1000, undefined];
  * Admin wiedererkennt (SPEC 11). Lokal geht es auch ohne: dann mit einer Wegwerf-Identität.
  */
 async function open(t: Target, a: Args, io: Io): Promise<RpcConn> {
-	let address: Address;
+	let address: Address | undefined;
 	let seed: Uint8Array;
 	let tokens: TokenBundle[] = [];
 	if (t.kind === "lokal") {
 		address = { path: t.path };
 		seed = existsSync(resolve(io.cwd, one(a, "identity") ?? DEFAULT_IDENTITY)) ? identitySeed(a, io, false) : io.random(32);
 	} else {
-		address = hostPort(t.addr);
+		// Multiaddrs (SPEC 2, mit Komma getrennt; Happy Eyeballs) oder host:port
+		address = t.addr.startsWith("/") ? undefined : hostPort(t.addr);
 		seed = identitySeed(a, io, false);
 		tokens = t.tokens.map((f) => parseTokenText(readFileSync(resolve(io.cwd, f), "utf8")));
 	}
@@ -125,7 +129,8 @@ async function open(t: Target, a: Args, io: Io): Promise<RpcConn> {
 	// handshakeRate pro Sekunde); viele Befehle hintereinander warten deshalb kurz.
 	for (const wait of RETRY_MS) {
 		try {
-			return serveRpc(await connectHello(address, cfg, hello), CLIENT, { tokens });
+			const sc = address ? await connectHello(address, cfg, hello) : await connectAddrs((t as { addr: string }).addr.split(",").map(parseMultiaddr), cfg, hello);
+			return serveRpc(sc, CLIENT, { tokens });
 		} catch (e) {
 			if (wait === undefined || !isWireError(e, "handshake")) throw new Error(`Verbindung zu ${t.kind === "lokal" ? t.path : t.addr} gescheitert: ${(e as Error).message}`);
 			await new Promise((r) => setTimeout(r, wait));
