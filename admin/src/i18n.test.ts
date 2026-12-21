@@ -38,7 +38,7 @@ test("errors are translated only on output", () => {
 });
 
 test("command line in English and German, --lang overrides", async (t) => {
-	const dir = mkdtempSync(join(tmpdir(), "alligator-admin-lang-"));
+	const dir = mkdtempSync(join(tmpdir(), "alligator-lang-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const out: string[] = [];
 	const err: string[] = [];
@@ -52,7 +52,7 @@ test("command line in English and German, --lang overrides", async (t) => {
 		lang: "en",
 	};
 	assert.equal(await run(["--help"], io), 0);
-	assert.match(out.join("\n"), /^alligator-admin – roots, tokens, tickets and nodes/);
+	assert.match(out.join("\n"), /^alligator – nodes, roots, tokens and tickets/);
 	assert.match(out.join("\n"), /--until date/);
 	assert.equal(await run(["token", "show"], io), 1);
 	assert.equal(err.at(-1), "error: token file missing");

@@ -265,3 +265,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Ausgaben prüfen: Ergebnis und Stream-Items gegen `result`/`item` aus `$describe`, beim
   Aufgerufenen immer, beim Aufrufer mit `validate`; Lastverteilung nur auf Wunsch; `runNode`
   startet einen Knoten aus `node.json`. PLANUNG.md, Abschnitt 57; SPEC 0.51.
+- Ein Befehl `alligator` statt `alligator-admin`, neu `alligator run [node.json]
+  [--module datei.ts]` startet einen Knoten. PLANUNG.md, Abschnitt 58; SPEC 0.52.

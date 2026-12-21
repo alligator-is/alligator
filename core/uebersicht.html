@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alligator v2</title>
-<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.51: ein sicheres Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
+<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.52: ein sicheres Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
@@ -85,7 +85,7 @@ footer{color:var(--mute);font-size:14px}
 
 <header class="band">
 <div class="wrap">
-<p class="meta">Protokoll-Spezifikation · Entwurf 0.51 · Stand 21. Dezember 2026 · Zusammenfassung von SPEC.md</p>
+<p class="meta">Protokoll-Spezifikation · Entwurf 0.52 · Stand 21. Dezember 2026 · Zusammenfassung von SPEC.md</p>
 <h1>Alligator v2</h1>
 <p class="lead">Ein sicheres Peer-to-Peer-RPC-Protokoll: Knoten bieten APIs an, und Berechtigungen legen fest, wer sie aufrufen darf. Es ist der Nachfolger von Alligator 1.x, wird nativ in Rust, Go und JS/TS umgesetzt und spart Traffic, wo es geht. Gegen Quantencomputer ist es standardmäßig hybrid geschützt, und Metadaten werden standardmäßig verschleiert.</p>
 
@@ -158,7 +158,7 @@ footer{color:var(--mute);font-size:14px}
 <tr><td>Metadaten</td><td>Padding als Standard, Deck-Traffic wählbar, verdeckte IDs in der Discovery</td></tr>
 <tr><td>Schema</td><td>CDDL; Argument-Schemas der Methoden in <code>$describe</code></td></tr>
 <tr><td>Verbindungen</td><td>automatischer Aufbau, Relay, Hole Punching, Lastverteilung; ohne libp2p</td></tr>
-<tr><td>Verwaltung</td><td>Admin-API in jedem Knoten, Werkzeug <code>alligator-admin</code></td></tr>
+<tr><td>Verwaltung</td><td>Admin-API in jedem Knoten, Befehl <code>alligator</code></td></tr>
 <tr><td>Datenschutz</td><td>datenschutzfreundliche Voreinstellungen, Speicherfristen, pseudonyme Logs, Auskunft und Löschung (DSGVO, Schweizer DSG)</td></tr>
 </tbody></table></div>
 <p class="note">Zwei Profile: <b><code>pq</code></b> ist Standard. <code>classic</code> (nur X25519/Ed25519) ist eine Übergangsoption für sehr knappe Leitungen. Ein Netz verwendet genau ein Profil; Profil und <code>appKey</code> stehen im Noise-Prologue, deshalb scheitern fremde Knoten schon an der ersten Nachricht.</p>
@@ -355,7 +355,7 @@ group_prefix("admins", "kontakte.");</code></pre>
 <tr><td>Beobachter von Metadaten</td><td>Padding, Deck-Traffic, verdeckte IDs</td></tr>
 </tbody></table></div>
 <h3>Datenschutz (DSGVO, Schweizer DSG)</h3>
-<p class="col" style="font-size:15px">Konform ist am Ende der Betrieb eines Netzes; das Protokoll gibt die Werkzeuge mit. Voreinstellungen: geschlossener Modus, Padding, pkarr aus, Relays nur aus einer Liste. Fristen: Audit-Log 30 Tage, IP-Adressen darin nach 7 Tagen gekürzt, Widerrufe bis zum Ablauf des Tokens, Relays ohne Verbindungsprotokolle. Peer-IDs stehen im Log nur als Hash mit wechselndem Schlüssel. Auskunft und Löschung pro Peer-ID im ganzen Netz mit <code>alligator-admin privacy export</code> bzw. <code>delete</code>; dazu ein Verzeichnis der Verarbeitungen auf Knopfdruck. Tokens enthalten keine Klarnamen.</p>
+<p class="col" style="font-size:15px">Konform ist am Ende der Betrieb eines Netzes; das Protokoll gibt die Werkzeuge mit. Voreinstellungen: geschlossener Modus, Padding, pkarr aus, Relays nur aus einer Liste. Fristen: Audit-Log 30 Tage, IP-Adressen darin nach 7 Tagen gekürzt, Widerrufe bis zum Ablauf des Tokens, Relays ohne Verbindungsprotokolle. Peer-IDs stehen im Log nur als Hash mit wechselndem Schlüssel. Auskunft und Löschung pro Peer-ID im ganzen Netz mit <code>alligator privacy export</code> bzw. <code>delete</code>; dazu ein Verzeichnis der Verarbeitungen auf Knopfdruck. Tokens enthalten keine Klarnamen.</p>
 <p class="note">Restrisiken: Wer mit wem spricht, bleibt auf IP-Ebene sichtbar. JavaScript garantiert keine konstante Laufzeit. Ein kompromittierter Knoten mit gültigem Token wirkt bis Widerruf oder Ablauf. Eine eingeschränkte Token-Kopie ließe sich mit einem Quantencomputer entsperren, nützt aber ohne den Schlüssel des Holders nichts. Adress-Records bleiben bei Ed25519: Eine Fälschung lenkt nur auf eine falsche Adresse, wo die PQ-Authentisierung scheitert.</p>
 </div></section>
 
@@ -434,17 +434,17 @@ f    = Engpass der wichtigen Ressourcen (cpu, gpu, ram, netz)</code></pre>
 <h2>Verwaltung: ein Werkzeug, eine Admin-API</h2>
 <div class="grid2">
 <div>
-<p><b><code>alligator-admin</code></b> ist ein Node-Programm mit Befehlszeile. Mit <code>alligator-admin ui</code> startet es eine Oberfläche im Browser auf <code>127.0.0.1</code>. Die Schlüssel bleiben im lokalen Prozess, nie im Browser. Dieselbe Befehlszeile läuft auf einem Rechner ohne Netz, auf dem der Root signiert.</p>
+<p><b><code>alligator</code></b> ist ein Node-Programm mit Befehlszeile; <code>alligator run</code> startet einen Knoten. Mit <code>alligator ui</code> startet es eine Oberfläche im Browser auf <code>127.0.0.1</code>. Die Schlüssel bleiben im lokalen Prozess, nie im Browser. Dieselbe Befehlszeile läuft auf einem Rechner ohne Netz, auf dem der Root signiert.</p>
 <ul>
 <li><b>Root</b>: Schlüssel erzeugen, als Datei mit Passphrase verschlüsselt (Argon2id, XChaCha20-Poly1305); der Ed25519-Teil optional auf einem YubiKey.</li>
-<li><b>Tokens</b>: ausstellen, einschränken, widerrufen; als Text <code>alt1…</code> weitergeben. Für eigene Geräte gibt <code>alligator-admin trust &lt;peer-id&gt;</code> Vollzugriff als Token mit Ablauf.</li>
+<li><b>Tokens</b>: ausstellen, einschränken, widerrufen; als Text <code>alt1…</code> weitergeben. Für eigene Geräte gibt <code>alligator trust &lt;peer-id&gt;</code> Vollzugriff als Token mit Ablauf.</li>
 <li><b>Knoten</b>: Root-Liste, Gruppen, Einstellungen, Verbindungen, Audit-Log.</li>
 <li><b>Methoden aufrufen</b> mit Formularen, die aus den Schemas in <code>$describe</code> entstehen.</li>
 </ul>
-<pre><code>alligator-admin root init --pq
-alligator-admin token issue &lt;peer-id&gt; --group admins --expires 90d
-alligator-admin node groups set admins --prefix kontakte.
-alligator-admin token revoke &lt;datei&gt;</code></pre>
+<pre><code>alligator root init --pq
+alligator token issue &lt;peer-id&gt; --group admins --expires 90d
+alligator node groups set admins --prefix kontakte.
+alligator token revoke &lt;datei&gt;</code></pre>
 </div>
 <div>
 <h3 style="margin-top:0">Admin-API in jedem Knoten</h3>
@@ -485,7 +485,7 @@ alligator-admin token revoke &lt;datei&gt;</code></pre>
 <p style="font-size:15px">Bündelung bei 100 gleichzeitigen Aufrufen: TypeScript 1 Nachricht pro Richtung, Rust 1–2, Go 5–21. Im Profil <code>pq</code> prüfen 5 Testvektoren (<code>vectors/noise-ik-pq.json</code>) jede Sprache bytegleich, als Initiator und als Responder.</p>
 </div>
 <div>
-<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.51</span></h3>
+<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.52</span></h3>
 <ul style="font-size:15px">
 <li><b>Wertemodell</b> (5.4): JS kennt nur <code>number</code>. Deshalb wird 1.0 als Ganzzahl codiert, Frame-Felder gehen höchstens bis 2<sup>53</sup> − 1, und der Decoder lehnt jede nicht kanonische Form ab. Jede Sprache hat einen eigenen kleinen CBOR-Codec.</li>
 <li><b>HELLO</b>: Mit Padding sind es 498 statt 496 Byte, gemessen bestätigt.</li>
@@ -531,7 +531,8 @@ alligator-admin token revoke &lt;datei&gt;</code></pre>
 <li><b>pkarr verschlüsselt</b> (0.48): Ein Knoten kann sein Ticket bei einem eigenen pkarr-Relay ablegen; die Mainline-DHT von BitTorrent wird nicht genutzt. Gefunden wird es nur mit der Peer-ID, lesen kann es nur, wer den <code>appKey</code> hat, und fälschen kann es niemand (Ed25519 wie BEP44). Standardmäßig aus, mit einer eigenen Liste erlaubter Relays; getestet nur mit einem eigenen Relay auf dem Testrechner.</li>
 <li><b>Alligator v2</b> (0.49): neuer Name ohne „Wire“, Ordner <code>core/</code>, Protokoll-Strings <code>alligator/2 …</code>. Aller Code und alle Protokoll-Attribute sind englisch; die Dokumente bleiben deutsch.</li>
 <li><b>Admin zweisprachig</b> (0.50): <code>alligator-admin</code> spricht Deutsch oder Englisch nach Systemsprache (<code>--lang de|en</code>), deutsche Argumente sind weg (<code>token revoke --until</code>), <code>node methods</code> listet Funktionen und Streams eines Knotens. Eingeplant: ein gemeinsamer Befehl <code>alligator</code> mit <code>run</code> und der Verwaltung.</li>
-<li><b>Ausgaben prüfen</b> (0.51): Ergebnis und Stream-Items werden vor dem Senden gegen ihr Schema aus <code>$describe</code> geprüft (Verstoß: <code>ERROR 500</code> ohne Text, Stelle nur im eigenen Log); der Aufrufer kann mit <code>validate</code> selbst prüfen. Lastverteilung gilt nur auf Wunsch, der direkte Aufruf an eine Peer-ID ist der Normalfall.</li>
+<li><b>Ausgaben prüfen</b> (0.51): Ergebnis und Stream-Items werden vor dem Senden gegen ihr Schema aus <code>$describe</code> geprüft (Verstoß: <code>ERROR 500</code> ohne Text, Stelle nur im eigenen Log); der Aufrufer kann mit <code>validate</code> selbst prüfen. Lastverteilung gilt nur auf Wunsch, der direkte Aufruf an eine Peer-ID ist der Normalfall. Eingeplant: Lebendigkeit in drei Ebenen (Keepalive je Transport, Fristen pro Aufruf, <code>$ping</code> nur bei offenen Aufrufen).</li>
+<li><b>Ein Befehl <code>alligator</code></b> (0.52): <code>alligator run</code> startet einen Knoten aus <code>node.json</code> mit eigenen Modulen, <code>alligator root|token|ticket|node …</code> verwaltet; früher <code>alligator-admin</code>.</li>
 <li><b>Fehler</b>: 502 wird nie gesendet, Texte haben höchstens 1024 Byte (an einer Zeichengrenze gekürzt), bei 500 geht kein interner Text hinaus.</li>
 </ul>
 </div>
@@ -574,7 +575,7 @@ alligator-admin token revoke &lt;datei&gt;</code></pre>
 </ul>
 </div></section>
 
-<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/core/SPEC.md</code>, Entwurf 0.51. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
+<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/core/SPEC.md</code>, Entwurf 0.52. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
 
 </body>
 </html>

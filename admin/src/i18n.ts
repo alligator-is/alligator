@@ -1,5 +1,5 @@
 /**
- * Languages of `alligator-admin`: German and English, chosen by the system language
+ * Languages of `alligator`: German and English, chosen by the system language
  * (`de*` → German, everything else → English). `ALLIGATOR_LANG` or `--lang` override it.
  * Only the output for people is translated; commands, options, file formats and the
  * protocol stay the same in every language.
@@ -168,10 +168,22 @@ export const MESSAGES = {
 	no: { de: "nein", en: "no" },
 	ticketPeer: { de: "peer-id  {id}", en: "peer-id  {id}" },
 	ticketAddr: { de: "adresse  {addr}", en: "address  {addr}" },
+	running: { de: "Knoten läuft: {peer}", en: "node running: {peer}" },
+	runListen: { de: "  lauscht auf  {addr}", en: "  listening    {addr}" },
+	runLocal: { de: "  lokal        {path}", en: "  local        {path}" },
+	runDiscovery: { de: "  Suche        {what}", en: "  discovery    {what}" },
+	runMethods: { de: "{n} eigene Funktionen und Streams aus Modulen; beenden mit Strg+C", en: "{n} own functions and streams from modules; stop with Ctrl+C" },
+	stopped: { de: "Knoten beendet", en: "node stopped" },
+	handlerError: { de: "Fehler im Handler {method}: {text}", en: "error in handler {method}: {text}" },
+	moduleNoMethods: { de: "{file} exportiert keine Liste „methods“", en: "{file} exports no list “methods”" },
 	aborted: { de: "abgebrochen", en: "aborted" },
 	qrTooLong: { de: "zu lang für einen QR-Code ({count} Zeichen)", en: "too long for a QR code ({count} characters)" },
 	help: {
-		de: `alligator-admin – Roots, Tokens, Tickets und Knoten für Alligator v2
+		de: `alligator – Knoten, Roots, Tokens und Tickets für Alligator v2
+
+  run [node.json] [--module datei.ts]…
+        Knoten aus node.json starten, mit Admin-API und den Funktionen und Streams
+        der Module (jedes exportiert „methods“); beenden mit Strg+C
 
   root init [--pq | --classic] [--file root.root]
         Root-Schlüssel erzeugen; die Datei ist mit einer Passphrase verschlüsselt,
@@ -216,7 +228,11 @@ export const MESSAGES = {
 
 Passphrase: ALLIGATOR_PASSPHRASE oder Eingabe im Terminal.
 Sprache: Systemsprache (de* = Deutsch, sonst Englisch); ändern mit --lang de|en oder ALLIGATOR_LANG.`,
-		en: `alligator-admin – roots, tokens, tickets and nodes for Alligator v2
+		en: `alligator – nodes, roots, tokens and tickets for Alligator v2
+
+  run [node.json] [--module file.ts]…
+        start a node from node.json with the admin API and the functions and streams
+        of the modules (each exports “methods”); stop with Ctrl+C
 
   root init [--pq | --classic] [--file root.root]
         create a root key; the file is encrypted with a passphrase,

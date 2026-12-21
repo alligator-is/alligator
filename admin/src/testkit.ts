@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import type { RunningNode } from "@alligator/core";
 import { type Io, run } from "./cli.ts";
 
 const CORE = resolve(fileURLToPath(new URL("../../core/", import.meta.url)));
@@ -18,6 +19,7 @@ export const PEERS: Record<string, [string, string[]]> = {
 export function makeIo(cwd: string, lang: "de" | "en" = "de") {
 	const out: string[] = [];
 	const err: string[] = [];
+	const nodes: RunningNode[] = [];
 	const io: Io = {
 		cwd,
 		out: (s) => out.push(s),
@@ -26,6 +28,7 @@ export function makeIo(cwd: string, lang: "de" | "en" = "de") {
 		now: () => new Date(),
 		random: (len) => new Uint8Array(randomBytes(len)),
 		lang,
+		started: (n) => nodes.push(n),
 	};
 	const cmd = async (...argv: string[]): Promise<{ code: number; out: string; err: string }> => {
 		out.length = 0;
@@ -38,7 +41,7 @@ export function makeIo(cwd: string, lang: "de" | "en" = "de") {
 		assert.equal(r.code, 0, `${argv.join(" ")}: ${r.err}`);
 		return r.out;
 	};
-	return { cmd, ok };
+	return { cmd, ok, nodes };
 }
 
 export async function startNode(lang: string, config: string, local: string): Promise<{ child: ChildProcess; addr: string; peer: string }> {

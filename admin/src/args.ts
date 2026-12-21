@@ -8,7 +8,7 @@ export type Args = { positional: string[]; options: Map<string, string[]>; flags
 const FLAGS = new Set(["pq", "classic", "help", "force", "live", "qr", "light", "static-ek", "schema"]);
 /** Options with a value; anything else is an error (no silently ignored typos). */
 const OPTIONS = new Set([
-	"addr", "app-key", "block", "dir", "expires", "file", "group", "identity", "lang", "listen", "local", "node",
+	"addr", "app-key", "block", "dir", "expires", "file", "group", "identity", "lang", "listen", "local", "module", "node",
 	"only", "out", "peer", "pq-key", "prefix", "profile", "right", "root", "since", "target", "token", "until",
 ]);
 

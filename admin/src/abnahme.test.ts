@@ -1,6 +1,6 @@
 /**
  * Phase 3b acceptance (PLANUNG 5b.2): a fresh root and three fresh nodes (JS, Go,
- * Rust), set up and managed only with `alligator-admin`.
+ * Rust), set up and managed only with `alligator` (then `alligator-admin`).
  *
  * 1. Set up the network, issue a token, call allowed, revoke the token, then 403.
  * 2. `admin.roots.*` and `admin.config.set` not reachable over the network, not even with

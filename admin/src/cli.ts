@@ -1,10 +1,11 @@
 /**
- * Commands of `alligator-admin` for roots and tokens (PLANUNG 9.3, step 3.1; SPEC 8, 11).
+ * Commands of `alligator` for roots and tokens (PLANUNG 9.3, step 3.1; SPEC 8, 11).
  * Everything runs in the local Node process; keys never leave it.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+	type RunningNode,
 	checkNodeConfig,
 	configSummary,
 	isAlligatorError,
@@ -35,6 +36,7 @@ import {
 import { type Args, many, one, parseArgs, parseExpiry } from "./args.ts";
 import { errorText, fail, type Lang, msg } from "./i18n.ts";
 import { NODE_COMMANDS } from "./node.ts";
+import { runCmd } from "./start.ts";
 import { TICKET_COMMANDS } from "./ticket.ts";
 
 /** Input and output; replaced in tests. */
@@ -48,6 +50,8 @@ export type Io = {
 	random: (n: number) => Uint8Array;
 	/** Language of the output for people (i18n.ts). */
 	lang: Lang;
+	/** `alligator run`: the node is running (main.ts stops it on Ctrl+C, tests themselves). */
+	started?: (n: RunningNode) => void;
 };
 
 /** Maximum lifetime of a token (SPEC 8.3). */
@@ -249,6 +253,10 @@ export async function run(argv: string[], io: Io): Promise<number> {
 			io = { ...io, lang };
 		}
 		const [group, cmd, ...rest] = a.positional;
+		if (group === "run" && !a.flags.has("help")) {
+			await runCmd({ ...a, positional: a.positional.slice(1) }, io);
+			return 0;
+		}
 		const node = group === "node" && cmd !== undefined && Object.hasOwn(NODE_COMMANDS, cmd) ? NODE_COMMANDS[cmd] : undefined;
 		const f = COMMANDS[`${group} ${cmd}`] ?? node;
 		if (!f || a.flags.has("help")) {

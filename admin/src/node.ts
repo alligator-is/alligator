@@ -1,5 +1,5 @@
 /**
- * Commands `alligator-admin node …` against a running node (PLANUNG 3b.5; SPEC 11.1).
+ * Commands `alligator node …` against a running node (PLANUNG 3b.5; SPEC 11.1).
  *
  * The target is either **local** (`--node node.json`: named pipe or Unix socket, without
  * token, 11.1) or **over the network** (`--peer <peer-id> --addr host:port --token file`:

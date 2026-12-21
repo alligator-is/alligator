@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Entry point of the `alligator-admin` command line. */
+/** Entry point of the `alligator` command line. */
 import { randomBytes } from "node:crypto";
 import { run } from "./cli.ts";
 import { detectLang, fail, msg } from "./i18n.ts";
@@ -26,4 +26,15 @@ process.exitCode = await run(argv, {
 	now: () => new Date(),
 	random: (n) => new Uint8Array(randomBytes(n)),
 	lang,
+	// alligator run: keep running until Ctrl+C or SIGTERM, then close cleanly
+	started: (n) => {
+		const stop = () => {
+			void n.close().then(() => {
+				process.stderr.write(msg(lang, "stopped") + "\n");
+				process.exit(0);
+			});
+		};
+		process.once("SIGINT", stop);
+		process.once("SIGTERM", stop);
+	},
 });

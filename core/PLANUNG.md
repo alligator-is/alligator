@@ -1434,7 +1434,7 @@ await callAny(node, 'customers.read', [id], { balance: { key: id } })
   Pod ohne Antwort in Kubernetes), Handler hängt, Leser gibt keine Credits; dazu die
   Byte-Messung, dass Leerlauf weiter 0 Byte kostet.
 - **Neuer Schritt: ein Befehl `alligator`** (entschieden 2026-12-21, vor dem
-  Verbindungsmanager): `alligator run [node.json]` startet einen Knoten (zuerst die
+  Verbindungsmanager; ✅ umgesetzt in SPEC 0.52, Abschnitt 58): `alligator run [node.json]` startet einen Knoten (zuerst die
   JS-Implementierung, Konfiguration wie in SPEC 11.4), `alligator root|token|ticket|node …`
   verwaltet wie bisher `alligator-admin`, das darin aufgeht; `alligator invite …` kommt
   mit Phase 4c dazu. Die Trennung bleibt als Unterbefehle: `root`, `token` und `ticket`
@@ -2735,3 +2735,19 @@ Protokolle als TCP, was wäre die beste Lösung?“): Lebendigkeit in drei Ebene
 vom Transport (10.7, SPEC 4): Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`,
 `$ping` nur bei offenen Aufrufen. QUIC allein genügt nicht, weil UDP in manchen Netzen
 gesperrt ist und Browser kein rohes QUIC können; TCP und WebSocket bleiben nötig.
+
+## 58. Ein Befehl `alligator` – ✅ übernommen in SPEC 0.52 (11, 14, A.2, A.5)
+
+Entschieden 2026-12-21: „warum gibt es nicht einen `alligator`-Befehl, der alles
+erledigt?“ → `alligator-admin` geht in `alligator` auf; dazu `alligator run`.
+
+| # | Was | Umsetzung |
+|---|---|---|
+| B1 | Name | Paket und Programm `alligator` (Ordner `admin/` bleibt vorerst); Hilfe, Kommentare und SPEC 11, 14, A.2 angepasst. Ältere Abschnitte dieser Planung behalten den alten Namen. |
+| B2 | `alligator run [node.json] [--module datei.ts]…` | `admin/src/start.ts` über `runNode` aus `@alligator/core`: Admin-API, alle `listen`-Adressen, lokaler Transport, mDNS und pkarr wie in `node.json`. Ein Modul exportiert `methods` (Liste von `ServiceMethod`, IDs ab 8); ohne `methods` ein Fehler. Fehler in Handlern gehen nach stderr. |
+| B3 | Beenden | Strg+C bzw. SIGTERM: Suche stoppen, Listener zu, offene Verbindungen schließen, „Knoten beendet“. Im Test über `Io.started`. |
+| B4 | Tests | `start.test.ts`: im Prozess (Modul mit Schema, `node status`, `node methods`, `node call`, falsches Argument → 400, Modul ohne `methods`) und als eigenes Programm (`main.ts run …`, erste Zeile, `node status`). |
+
+Offen bleiben: `run` für Knoten in Go und Rust (dort bindet man die Bibliothek ein; ein
+eigenes `run` nur bei Bedarf); Umbenennen des Ordners `admin/`; Module in anderen Sprachen
+als TS.

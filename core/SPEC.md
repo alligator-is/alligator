@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.51)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.52)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1718,13 +1718,17 @@ deshalb nur eine Übergangsoption.
 
 ## 11. Verwaltung
 
-Verwaltet wird ein Netz mit dem Werkzeug `alligator-admin` (Befehlszeile und lokale
+Verwaltet wird ein Netz mit dem Befehl `alligator` (Befehlszeile und lokale
 Oberfläche, siehe `PLANUNG.md`; Ausgaben deutsch oder englisch nach Systemsprache,
-`--lang de|en`; eingeplant ist ein gemeinsamer Befehl `alligator`, A.2). Dieser Abschnitt legt fest, was jede
+`--lang de|en`). Derselbe Befehl startet auch Knoten: `alligator run [node.json]
+[--module datei.ts]…` mit Admin-API und den Funktionen und Streams der Module (jedes
+exportiert `methods`). `root`, `token` und `ticket` laufen offline mit dem
+Root-Schlüssel, `node …` spricht mit laufenden Knoten (bis 0.51 hieß das Werkzeug
+`alligator-admin`). Dieser Abschnitt legt fest, was jede
 Knoten-Implementierung dafür anbieten MUSS, damit ein Admin Knoten in JS, Go und Rust
 gleich verwalten kann.
 
-Die Befehlszeile erreicht einen laufenden Knoten über die Admin-API (`alligator-admin
+Die Befehlszeile erreicht einen laufenden Knoten über die Admin-API (`alligator
 node …`, informativ):
 - **Ziel lokal**: `node.json` genügt; daraus folgen Peer-ID, App-Key, Profil und die
   Adresse des lokalen Transports (11.1). Ein Token braucht es nicht.
@@ -1915,7 +1919,7 @@ geheim     = [? seed: bstr .size 32, ? mldsa-xi: bstr .size 32]
 
 ### 11.4 Konfiguration eines Knotens
 
-Damit `alligator-admin` Knoten in allen Sprachen gleich einrichten kann, lesen alle
+Damit `alligator` Knoten in allen Sprachen gleich einrichten kann, lesen alle
 Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
 `vectors/config.json` (Anhang B).
 
@@ -2030,7 +2034,7 @@ Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
 - **Lokaler Transport** (11.1): Ein Knoten aus `node.json` lauscht zusätzlich auf der
   Adresse aus `local`, ohne Angabe auf der Standardadresse (Windows
   `\\.\pipe\alligator-<peer-id>`, sonst `node.sock` neben `node.json`). Mit
-  `false` lauscht er nicht lokal; `alligator-admin` verbindet sich dann nur über das Netz.
+  `false` lauscht er nicht lokal; `alligator` verbindet sich dann nur über das Netz.
   Ein leerer Pfad ist `format`, ein anderer Typ `type`. `local` steht in
   `admin.config.get`, aber nicht in `admin.config.set` (sonst könnte ein Fehler den
   lokalen Zugang abschneiden).
@@ -2480,14 +2484,14 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
   Verbindung wieder vor, und der Knoten speichert es neu. Den Zugang beendet ein Widerruf
   (8.8); Auskunft und Löschung betreffen nur gespeicherte Daten.
 - Die Auskunft ist selbst Personendaten: Sie geht nur über die Admin-API.
-- `alligator-admin privacy export <peer-id>` bzw. `delete` führt das auf allen Knoten
+- `alligator privacy export <peer-id>` bzw. `delete` führt das auf allen Knoten
   eines Netzes aus und fasst die Ergebnisse zusammen.
 - Tokens SOLLEN keine Klarnamen, E-Mail-Adressen oder anderen direkten Kennungen von
   Personen enthalten (8.3). Namen gehören in das Verzeichnis des Admins, nicht ins Netz.
 
 ### 14.5 Verzeichnis, Meldungen, Ausland
 
-- **Verzeichnis der Verarbeitungen**: `alligator-admin privacy report` erstellt aus der
+- **Verzeichnis der Verarbeitungen**: `alligator privacy report` erstellt aus der
   Konfiguration der Knoten eine Übersicht: welche Daten, auf welchen Knoten, wie lange,
   an wen (Relays, pkarr). Sie dient als Grundlage für das Verzeichnis nach Art. 30
   DSGVO bzw. Art. 12 DSG.
@@ -2518,7 +2522,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 | JS-Variante | **entschieden (0.9):** TypeScript ohne Build-Schritt (Node ≥ 24.12 führt `.ts` direkt aus); für Browser werden die Typen beim Veröffentlichen entfernt, ohne Bundler |
 | PQ-Authentisierung, hybride Roots | **entschieden (0.5):** jetzt statt in v3 (4.1, 8.11) |
 | Metadaten-Stufe | **entschieden (0.5):** Stufe 1 als Standard (5.3) |
-| Verwaltung | **entschieden (0.6):** `alligator-admin` als Befehlszeile mit lokaler Oberfläche (TypeScript); Admin-API (11) |
+| Verwaltung | **entschieden (0.6):** `alligator` als Befehlszeile mit lokaler Oberfläche (TypeScript); Admin-API (11) |
 | Workflows | **offen:** ob ein Flow-System sinnvoll ist; Entwurf in Abschnitt 12 |
 
 ### A.2 Phasen
@@ -2537,22 +2541,22 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Widerruf mit `$revocations`, geschlossener Modus (8.10), Grenzen (9.2), Audit-Log (9.3),
    hybride Roots mit PQ-Siegel und Widerrufen mit zwei Signaturen (8.11);
    Widerrufe mit `until`, Speicherfristen und pseudonyme Logs (14.3).
-   Dazu die ersten Befehle von `alligator-admin`: Root anlegen, Tokens ausstellen,
+   Dazu die ersten Befehle von `alligator`: Root anlegen, Tokens ausstellen,
    einschränken und widerrufen (11.2, 11.3).
    Danach **Phase 3b**: Admin-API (11.1) samt lokalem Transport in allen drei
-   Implementierungen, Schemas in `$describe` (7.2), Befehle `alligator-admin node …`;
-   Auskunft und Löschung (14.4), `alligator-admin privacy …` (14.5).
+   Implementierungen, Schemas in `$describe` (7.2), Befehle `alligator node …`;
+   Auskunft und Löschung (14.4), `alligator privacy …` (14.5).
    **Phase 3c (offen, nur wenn Workflows beschlossen werden)**: Flow-Engine in JS (12),
    `admin.flows.*`, Bereitstellen per Befehlszeile.
 4. **Adressen**: Peer-ID-Textform, Multiaddr, Adress-Records (mit `static-ek`), Tickets,
    `$lookup`, mDNS mit verdeckter ID, verschlüsselte pkarr-Einträge;
    Verbindungsmanager (13.1) und Lastverteilung (13.5).
-   Davor ein **gemeinsamer Befehl `alligator`** und danach die **Lebendigkeit in drei
-   Ebenen** (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur
-   bei offenen Aufrufen); dann der (entschieden 2026-12-21): `alligator run
-   [node.json]` startet einen Knoten, `alligator root|token|ticket|node …` verwaltet wie
-   bisher `alligator-admin`, das darin aufgeht. Offline-Befehle mit Root-Schlüssel und
-   Befehle an laufende Knoten bleiben getrennte Unterbefehle.
+   Davor der **gemeinsame Befehl `alligator`** (✅ 0.52): `alligator run [node.json]`
+   startet einen Knoten, `alligator root|token|ticket|node …` verwaltet ihn (früher
+   `alligator-admin`); Offline-Befehle mit Root-Schlüssel und Befehle an laufende
+   Knoten bleiben getrennte Unterbefehle. Danach die **Lebendigkeit in drei Ebenen**
+   (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
+   offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung.
    Danach **Phase 4b, NAT**: Port-Mapping, `nat.observed`, `nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
@@ -2562,7 +2566,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
    verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 20.3).
 5. **WebSocket-Transport** (Browser), auch als Tarnung über TLS auf Port 443.
-   Dazu die Oberfläche `alligator-admin ui`: Netz, Peers und Tokens, Gruppen, Knoten,
+   Dazu die Oberfläche `alligator ui`: Netz, Peers und Tokens, Gruppen, Knoten,
    Methoden aufrufen; Graph-Editor nur, wenn Workflows beschlossen werden.
 6. **Messung** des eigenen Traffics (A.4), dazu Lasttests über Sprachen hinweg
    (Byte-Budget mit großen Items, viele Verbindungen).
@@ -2630,7 +2634,7 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
   Gemessen in Phase 3 (Spike): ein Token nach 8.3 (Peer-ID mit 34 Byte, ein Recht, ein
   Präfix, eine Gruppe, Ablauf) hat 319–321 Byte, mit einer Einschränkung 481–485 Byte
   (je nach Bibliothek). Im Handshake geht davon nur die Referenz mit 16 Byte (8.7).
-  Gemessen in Schritt 3.1 (`alligator-admin`, TS): Textform (11.2) im Profil `classic`
+  Gemessen in Schritt 3.1 (`alligator`, TS): Textform (11.2) im Profil `classic`
   521 Zeichen, im Profil `pq` 8 948 Zeichen (ohne Root-Schlüssel 5 820); Widerruf
   (8.8) 183 Byte bzw. 3 540 Byte.
 
@@ -2894,6 +2898,18 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Befehl `alligator`, 2026-12-21):
+- `alligator-admin` heißt jetzt `alligator` (Paket und Programm), mit dem neuen Befehl
+  `alligator run [node.json] [--module datei.ts]…`: Knoten aus `node.json` über `runNode`
+  (TS) mit Admin-API auf allen `listen`-Adressen, lokalem Transport, mDNS und pkarr wie
+  konfiguriert, dazu die Methoden der Module. Ausgabe: Peer-ID, Adressen, lokaler Pfad,
+  Suche; Fehler in Handlern gehen nach stderr; Strg+C bzw. SIGTERM schließt Verbindungen
+  und Listener.
+- Getestet im Prozess (Modul mit Schema, `node status|methods|call` gegen den Knoten,
+  falsches Argument → 400, Modul ohne `methods` → Fehler) und als eigenes Programm.
+- Befund: `runNode.close()` musste die offenen Verbindungen selbst schließen; sonst
+  wartet `server.close()` auf sie.
 
 Im Code geprüft (Ausgaben prüfen, 2026-12-21):
 - Gemeinsame Vektoren `vectors/output.json` (13 Fälle: Ergebnis falsch, Feld im Ergebnis,
@@ -3330,6 +3346,13 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.51 → 0.52 (Befehl `alligator`)
+
+- **11, 14, A.2**: Das Werkzeug heißt `alligator` (vorher `alligator-admin`); neu
+  `alligator run [node.json] [--module datei.ts]…` startet einen Knoten.
+- **A.2**: Satz zur Reihenfolge (Befehl, Lebendigkeit, Verbindungsmanager) bereinigt.
+- **A.5**: `alligator run` geprüft.
 
 ### 0.50 → 0.51 (Ausgaben prüfen, Lastverteilung nur auf Wunsch)
 
