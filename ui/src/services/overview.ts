@@ -2,7 +2,7 @@
  * What the overview shows (PLANUNG 61, step 5.7), as plain functions of the services' state: the warnings,
  * the numbers at the top and where the network graph puts its points. Everything here works headless.
  */
-import type { IssuedEntry, NodeEntry, RootInfo, RunNode } from "../core/identities.ts"
+import type { IssuedEntry, NodeEntry, RootInfo, RunNode, MetricSample } from "../core/identities.ts"
 
 /** A root about to lock itself is shown from this many seconds on. */
 export const ROOT_SOON_S = 120
@@ -145,4 +145,21 @@ export function leftText(ms: number): string {
 export function latestEvents<T extends { time: number }>(byNode: Record<number, T[]>, max = 8): (T & { node: number })[] {
 	return Object.entries(byNode).flatMap(([id, items]) => items.map((e) => ({ ...e, node: Number(id) })))
 		.sort((a, b) => b.time - a.time).slice(0, max)
+}
+
+/**
+ * Connections of all nodes added up over time, for the overview's chart: the series of each node aligned
+ * at their newest sample (the metrics service samples all nodes in one rhythm), as long as the longest.
+ */
+export function totalSeries(samples: Record<number, MetricSample[]>, ids: number[]): number[] {
+	const lists = ids.map((id) => samples[id] ?? []).filter((l) => l.length > 0)
+	const length = Math.max(0, ...lists.map((l) => l.length))
+	const out: number[] = []
+	for (let i = 0; i < length; i++) {
+		out.push(lists.reduce((sum, l) => {
+			const j = l.length - length + i
+			return j >= 0 ? sum + l[j]!.connections : sum
+		}, 0))
+	}
+	return out
 }

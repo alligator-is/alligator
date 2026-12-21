@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import {
 	Badge, Body1, Button, Caption1, makeStyles, mergeClasses, shorthands, Subtitle1, Subtitle2, Text, Title3, tokens,
 } from "@fluentui/react-components"
-import { ArrowRightRegular, BoardRegular, ErrorCircleRegular, GridRegular, PersonAddRegular, PlugConnectedRegular, QrCodeRegular, ServerRegular, SparkleRegular, WarningRegular } from "@fluentui/react-icons"
+import { ArrowRightRegular, BoardRegular, ErrorCircleRegular, GridRegular, PersonAddRegular, PlayRegular, PlugConnectedRegular, QrCodeRegular, ServerRegular, SparkleRegular, WarningRegular } from "@fluentui/react-icons"
 import { nodesPane } from "./nodes-panel.tsx"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
@@ -17,26 +17,27 @@ import {
 import { createStore } from "../core/store.ts"
 import { logReducer, peersReducer, type LogItem, type PeerItem } from "../services/live.ts"
 import {
-	clock, counts, latestEvents, layoutGraph, leftText, nextExpiring, sparkline, TOKEN_SOON_MS, warnings, type GraphPoint, type Warning,
+	clock, counts, latestEvents, layoutGraph, leftText, nextExpiring, sparkline, TOKEN_SOON_MS, totalSeries, warnings, type GraphPoint, type Warning,
 } from "../services/overview.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { IdText, PeerSymbol, shortId, symbolCells, timeText, useHideIds, useIdMask, useLive, useNickname } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
 import { ticketDialog, useOwnPeers } from "./signing-panels.tsx"
-import { NodeLoadView } from "./candidates.tsx"
+import { LEVEL_COLOR } from "./candidates.tsx"
+import { levelOf, usageOf } from "../services/load.ts"
 
 /** Key of the workspace; the app starts in it. */
 export const OVERVIEW = "overview"
 
 const useStyles = makeStyles({
 	root: {
-		position: "absolute", inset: 0, pointerEvents: "auto", overflow: "auto", boxSizing: "border-box", padding: "20px 24px",
-		backgroundColor: tokens.colorNeutralBackground1, display: "flex", flexDirection: "column", gap: "16px",
+		position: "absolute", inset: 0, pointerEvents: "auto", overflow: "auto", boxSizing: "border-box", padding: "12px 16px",
+		backgroundColor: tokens.colorNeutralBackground1, display: "flex", flexDirection: "column", gap: "10px",
 	},
 	head: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" },
 	grow: { flexGrow: 1 },
-	tiles: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))", gap: "12px" },
+	tiles: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "8px" },
 	charts: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(300px, 1fr))", gap: "12px" },
 	chart: {
 		display: "flex", flexDirection: "column", gap: "6px", padding: "10px 12px", borderRadius: tokens.borderRadiusLarge, minWidth: 0,
@@ -56,12 +57,12 @@ const useStyles = makeStyles({
 	mono: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200 },
 	// all tiles of a row equally high: label at the top, value below, hint at the bottom
 	tile: {
-		display: "flex", flexDirection: "column", gap: "2px", padding: "12px 14px", borderRadius: tokens.borderRadiusLarge, minWidth: 0,
+		display: "flex", flexDirection: "column", gap: "0px", padding: "8px 12px", borderRadius: tokens.borderRadiusLarge, minWidth: 0,
 		boxSizing: "border-box", backgroundColor: tokens.colorNeutralBackground2, border: `1px solid ${tokens.colorNeutralStroke2}`,
 	},
 	tileLabel: { color: tokens.colorNeutralForeground3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
 	tileValue: {
-		fontSize: tokens.fontSizeHero700, lineHeight: tokens.lineHeightHero700, fontWeight: tokens.fontWeightSemibold,
+		fontSize: tokens.fontSizeBase600, lineHeight: tokens.lineHeightBase600, fontWeight: tokens.fontWeightSemibold,
 		whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
 	},
 	// words instead of a number ("noch unbekannt", "pq"): smaller, so they fit in one line like the numbers
@@ -69,9 +70,11 @@ const useStyles = makeStyles({
 	tileHint: { color: tokens.colorNeutralForeground3, marginTop: "auto", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
 	tileWarn: { ...shorthands.borderColor(tokens.colorPaletteYellowBorder2) },
 	tileError: { ...shorthands.borderColor(tokens.colorPaletteRedBorder2) },
-	grid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: "16px", alignItems: "start" },
+	// two columns (graph | chart, nodes | next), one when narrow
+	grid: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: "10px", alignItems: "stretch", "@media (max-width: 900px)": { gridTemplateColumns: "minmax(0, 1fr)" } },
+	grid3: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "10px", alignItems: "start" },
 	card: {
-		display: "flex", flexDirection: "column", gap: "8px", padding: "14px 16px", borderRadius: tokens.borderRadiusLarge, minWidth: 0,
+		display: "flex", flexDirection: "column", gap: "6px", padding: "10px 12px", borderRadius: tokens.borderRadiusLarge, minWidth: 0,
 		backgroundColor: tokens.colorNeutralBackground2, border: `1px solid ${tokens.colorNeutralStroke2}`,
 	},
 	wide: { gridColumn: "1 / -1" },
@@ -94,7 +97,10 @@ const useStyles = makeStyles({
 	actionIcon: { color: tokens.colorBrandForeground1, marginBottom: "4px" },
 	actionTitle: { fontSize: tokens.fontSizeBase400, fontWeight: tokens.fontWeightSemibold },
 	actionText: { fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
-	graph: { width: "100%", height: "auto", maxHeight: "460px", display: "block" },
+	graph: { width: "100%", height: "auto", maxHeight: "260px", display: "block" },
+	nodeRow: { display: "grid", gridTemplateColumns: "10px minmax(0, 1fr) auto 64px 90px 40px", alignItems: "center", gap: "8px", padding: "5px 8px", borderRadius: tokens.borderRadiusMedium, cursor: "pointer", ":hover": { backgroundColor: tokens.colorNeutralBackground2Hover } },
+	track: { height: "6px", borderRadius: "3px", backgroundColor: tokens.colorNeutralBackground5, overflow: "hidden" },
+	chip: { flexShrink: 0 },
 	legend: { display: "flex", gap: "16px", flexWrap: "wrap", color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
 })
 
@@ -360,66 +366,6 @@ function Empty() {
 	)
 }
 
-/** A connected node as a card: symbol, name, how it is reached, a status dot, small numbers, a live chart. */
-function NodeCard({ node, list, load }: { node: NodeEntry, list: MetricSample[], load?: NodeLoad }) {
-	const styles = useStyles()
-	const t = useText()
-	const open = useOpen()
-	const forbidden = node.problem !== undefined && String((node.problem as { params?: { code?: unknown } }).params?.code) === "403"
-	const state = node.problem === undefined ? "ok" : forbidden ? "forbidden" : "noAnswer"
-	const dot = { ok: tokens.colorPaletteGreenForeground1, forbidden: tokens.colorPaletteYellowForeground2, noAnswer: tokens.colorPaletteRedForeground1 }[state]
-	const status = node.status as Record<string, unknown>
-	const up = Number(status["uptime-s"])
-	const calls = useOpenCalls(node.id, list, state === "ok")
-	const { series, spanS } = nodeSeries(t, list, calls.values)
-	const nums: [string, string][] = [
-		[t("center.tile.connections"), String(status.connections ?? "–")],
-		[t("center.tile.calls"), String(calls.now ?? "–")],
-		[t("center.tile.uptime"), Number.isFinite(up) ? uptimeText(up) : "–"],
-		[t("center.tile.profile"), String(status.profile ?? "–")],
-	]
-	return (
-		<div className={styles.nodeCard} role="button" tabIndex={0} data-node-card={node.id}
-			onClick={() => open.node(node.id)} onKeyDown={(e) => { if (e.key === "Enter") open.node(node.id) }}>
-			<div className={styles.head}>
-				<span role="img" aria-label={t("overview.state." + state)} title={t("overview.state." + state)}
-					style={{ width: 10, height: 10, borderRadius: "50%", background: dot, flexShrink: 0 }} />
-				<span className={styles.grow} style={{ minWidth: 0, overflow: "hidden" }}><IdText id={node.peer} keep={6} peer /></span>
-				<Badge size="small" appearance="tint" color={node.kind === "local" ? "informative" : "brand"}>{t("nodes.kind." + node.kind)}</Badge>
-			</div>
-			{state === "ok" ? (
-				<>
-					<div className={styles.nums}>
-						{nums.map(([label, value]) => (
-							<div key={label} className={styles.num}>
-								<span className={styles.numValue}>{value}</span>
-								<Caption1 className={styles.hint}>{label}</Caption1>
-							</div>
-						))}
-					</div>
-					<LiveChart title={null} series={series} spanS={spanS} height={64} plain />
-					<NodeLoadView value={load} />
-				</>
-			) : <Caption1 style={{ color: dot }}>{t(state === "forbidden" ? "overview.forbidden" : "overview.noAnswer")}</Caption1>}
-		</div>
-	)
-}
-
-/** All connected nodes as cards. */
-function NodesCard({ nodes, samples, loads }: { nodes: NodeEntry[], samples: Record<number, MetricSample[]>, loads: Record<number, NodeLoad> }) {
-	const styles = useStyles()
-	const t = useText()
-	return (
-		<section className={mergeClasses(styles.card, styles.wide)} aria-label={t("overview.nodes")} data-overview-nodes="">
-			<Subtitle2>{t("overview.nodes")}</Subtitle2>
-			{nodes.length === 0 ? <Caption1 className={styles.hint}>{t("overview.nodesNone")}</Caption1> : null}
-			<div className={styles.charts}>
-				{nodes.map((n) => <NodeCard key={n.id} node={n} list={samples[n.id] ?? []} load={loads[n.id]} />)}
-			</div>
-		</section>
-	)
-}
-
 /** Reads `admin.log` of a node (the last hour, live) and passes the entries up; renders nothing. */
 function LogOf({ id, onItems }: { id: number, onItems: (id: number, items: LogItem[]) => void }) {
 	const [since] = useState(() => Date.now() - 3600_000)
@@ -521,34 +467,83 @@ function RootsCard({ roots }: { roots: RootInfo[] }) {
 	)
 }
 
-/** A node started by this app, with its last line of output. */
-function StartedRow({ node }: { node: RunNode }) {
+/** A connected node or a started one as one line: state, name, kind, engine, how busy it is (worst part). */
+function NodeRow({ node, started, load }: { node?: NodeEntry, started?: RunNode, load?: NodeLoad }) {
 	const styles = useStyles()
 	const t = useText()
 	const open = useOpen()
-	const mask = useIdMask()
-	const run = useOptionalService(RunServiceIdentity)
-	const [last, setLast] = useState("")
-	useEffect(() => {
-		if (!run || node.lines === 0) return
-		let gone = false
-		run.output(node.id, node.lines - 1).then((o) => { if (!gone) setLast(o.lines.at(-1) ?? "") }, () => {})
-		return () => { gone = true }
-	}, [run, node.id, node.lines])
+	const forbidden = node?.problem !== undefined && String((node?.problem as { params?: { code?: unknown } } | undefined)?.params?.code) === "403"
+	const state = node ? (node.problem === undefined ? "ok" : forbidden ? "forbidden" : "noAnswer") : started?.state === "failed" ? "noAnswer" : "off"
+	const dot = { ok: tokens.colorPaletteGreenForeground1, forbidden: tokens.colorPaletteYellowForeground2, noAnswer: tokens.colorPaletteRedForeground1, off: tokens.colorNeutralForeground4 }[state]
+	const usage = load ? usageOf(load.load, load.hw) : undefined
+	const used = usage?.worst !== undefined ? usage.used[usage.worst]! : undefined
+	const go = () => node ? open.node(node.id) : started ? open.run(started.id) : undefined
 	return (
-		<div className={styles.row} role="button" tabIndex={0} onClick={() => open.run(node.id)} onKeyDown={(e) => { if (e.key === "Enter") open.run(node.id) }}
-			style={{ flexWrap: "wrap" }}>
-			{node.peer ? <PeerSymbol id={node.peer} /> : <GridRegular />}
-			<Text className={styles.grow} truncate wrap={false} style={{ minWidth: 0, flexBasis: 0 }}>{node.path}</Text>
-			<Badge size="small" appearance="tint" color={node.state === "running" ? "success" : node.state === "failed" ? "danger" : "subtle"}>{t("run.state." + node.state)}</Badge>
-			<Caption1 className={styles.hint}>{ENGINE[node.engine]}</Caption1>
-			<ArrowRightRegular />
-			{last ? <Caption1 className={mergeClasses(styles.hint, styles.clip, styles.mono)} style={{ flexBasis: "100%", paddingLeft: 24 }} data-last-line="">{mask(last)}</Caption1> : null}
+		<div className={styles.nodeRow} role="button" tabIndex={0} data-node-row={node?.id ?? started?.path} onClick={go} onKeyDown={(e) => { if (e.key === "Enter") go() }}>
+			<span role="img" aria-label={t(state === "off" ? "run.state." + (started?.state ?? "stopped") : "overview.state." + state)}
+				style={{ width: 10, height: 10, borderRadius: "50%", background: dot }} />
+			<span style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 6 }}>
+				{node ? <><PeerSymbol id={node.peer} size={14} /><NodeName peer={node.peer} /></> : <Text truncate wrap={false}>{started?.path.split(/[\\/]/).slice(-2, -1)[0] ?? started?.path}</Text>}
+			</span>
+			<Badge size="small" appearance="tint" color={node ? (node.kind === "local" ? "informative" : "brand") : "subtle"}>
+				{node ? t("nodes.kind." + node.kind) : t("run.state." + (started?.state ?? "stopped"))}
+			</Badge>
+			<Caption1 className={styles.hint}>{started ? ENGINE[started.engine] : ""}</Caption1>
+			<div className={styles.track} role="meter" aria-label={t("load.title")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={used === undefined ? undefined : Math.round(used * 100)}>
+				{used !== undefined ? <div style={{ width: `${Math.max(3, used * 100)}%`, height: "100%", backgroundColor: LEVEL_COLOR[levelOf(used)] }} /> : null}
+			</div>
+			<Caption1 className={styles.hint} title={usage?.worst ? t("load.part." + usage.worst) : undefined}>{used === undefined ? "–" : `${Math.round(used * 100)} %`}</Caption1>
 		</div>
 	)
 }
 
-/** The overview: numbers, warnings, nodes, graph. */
+/** A node's nickname, else its shortened (or hidden) ID, as plain text for lists. */
+function NodeName({ peer }: { peer: string }) {
+	const styles = useStyles()
+	const name = useNickname(peer)
+	const hidden = useHideIds()
+	return <Text truncate wrap={false} className={name ? undefined : styles.mono} title={hidden ? undefined : peer}>{name ?? (hidden ? MASK : shortId(peer, 6))}</Text>
+}
+
+/** The connected nodes and the started ones not connected, one line each. */
+function NodesList({ nodes, started, loads }: { nodes: NodeEntry[], started: RunNode[], loads: Record<number, NodeLoad> }) {
+	const styles = useStyles()
+	const t = useText()
+	const of = (n: NodeEntry) => started.find((r) => (r.peer && r.peer === n.peer) || (n.kind === "local" && r.path === n.to))
+	const loose = started.filter((r) => !nodes.some((n) => of(n) === r))
+	return (
+		<section className={styles.card} aria-label={t("overview.nodes")} data-overview-nodes="">
+			<div className={styles.head}><Subtitle2 className={styles.grow}>{t("overview.nodes")}</Subtitle2><Caption1 className={styles.hint}>{t("overview.nodesHint")}</Caption1></div>
+			{nodes.length + loose.length === 0 ? <Caption1 className={styles.hint}>{t("overview.nodesNone")}</Caption1> : null}
+			{nodes.map((n) => <NodeRow key={n.id} node={n} started={of(n)} load={loads[n.id]} />)}
+			{loose.map((r) => <NodeRow key={"run" + r.id} started={r} />)}
+		</section>
+	)
+}
+
+/** What to do next: the warnings first, then the usual tasks as one-click ways. */
+function NextCard({ list }: { list: Warning[] }) {
+	const styles = useStyles()
+	const t = useText()
+	const open = useOpen()
+	const tasks = [
+		{ key: "try", icon: <PlayRegular />, text: t("overview.action.try"), go: () => open.workspace("network") },
+		{ key: "connect", icon: <PlugConnectedRegular />, text: t("overview.action.connect"), go: () => open.pane("connect") },
+		{ key: "add", icon: <ServerRegular />, text: t("overview.action.add"), go: () => open.pane("new") },
+		{ key: "invite", icon: <PersonAddRegular />, text: t("overview.action.invite"), go: () => open.workspace("access") },
+	]
+	return (
+		<section className={styles.card} aria-label={t("overview.next")} data-overview-next="">
+			<Subtitle2>{t("overview.next")}</Subtitle2>
+			{list.map((w, i) => <WarningRow key={i} warning={w} />)}
+			{tasks.map((a) => (
+				<Button key={a.key} appearance="subtle" icon={a.icon} onClick={a.go} data-action={a.key} style={{ justifyContent: "flex-start" }}>{a.text}</Button>
+			))}
+		</section>
+	)
+}
+
+/** The overview: state, numbers, graph and chart, nodes, what to do next, events, permissions, keys. */
 export function OverviewView() {
 	const styles = useStyles()
 	const t = useText()
@@ -578,42 +573,46 @@ export function OverviewView() {
 		return <div className={styles.root} data-overview="empty"><Empty /></div>
 	}
 	const errors = list.filter((w) => w.level === "error").length
+	const answering = nodes.filter((n) => n.problem === undefined).length
+	const ids = nodes.map((n) => n.id)
+	const total = totalSeries(samples, ids)
+	const longest = ids.map((id) => samples[id] ?? []).reduce((a, l) => l.length > a.length ? l : a, [] as MetricSample[])
+	const spanS = longest.length > 1 ? (longest.at(-1)!.t - longest[0]!.t) / 1000 : 0
 	return (
 		<div className={styles.root} data-overview="full">
 			<div className={styles.head}>
-				<Subtitle1 className={styles.grow}>{t("workspace.overview")}</Subtitle1>
-				{wizard ? <Button size="small" icon={<SparkleRegular />} onClick={wizard}>{t("wizard.open")}</Button> : null}
+				<Subtitle1>{t("workspace.overview")}</Subtitle1>
+				<Badge className={styles.chip} appearance="tint" color={answering === nodes.length ? "success" : "warning"}>{t("overview.reachable", { n: answering, all: nodes.length })}</Badge>
+				{list.length > 0
+					? <Badge className={styles.chip} appearance="tint" color={errors ? "danger" : "warning"}>{t("overview.chipWarnings", { n: list.length })}</Badge>
+					: <Badge className={styles.chip} appearance="tint" color="success">{t("overview.tile.allGood")}</Badge>}
+				<span className={styles.grow} />
+				{wizard ? <Button size="small" appearance="subtle" icon={<SparkleRegular />} onClick={wizard}>{t("wizard.open")}</Button> : null}
+				<Button size="small" icon={<QrCodeRegular />} onClick={() => ticketDialog.set(true)}>{t("center.qrTicket")}</Button>
+				<Button size="small" icon={<PersonAddRegular />} onClick={() => open.workspace("access")}>{t("overview.action.invite")}</Button>
 			</div>
-			<Actions />
 			<div className={styles.tiles}>
 				<Tile label={t("overview.tile.connected")} value={c.connected} hint={t("overview.tile.connectedHint", { local: c.local, network: c.network })} />
 				<Tile label={t("overview.tile.running")} value={`${c.running}/${c.started}`} hint={t("overview.tile.runningHint")} />
-				<Tile label={t("overview.tile.roots")} value={c.roots} hint={t("overview.tile.rootsHint")} />
+				<Tile label={t("overview.tile.links")} value={total.at(-1) ?? "–"} hint={t("overview.tile.linksHint")} />
 				<Tile label={t("overview.tile.tokens")} value={c.tokensActive} hint={t("overview.tile.tokensHint", { n: c.tokensRevoked })} />
-				<Tile label={t("overview.tile.warnings")} value={list.length} level={errors ? "error" : list.length ? "warning" : undefined}
-					hint={list.length ? t("overview.tile.warningsHint", { n: errors }) : t("overview.tile.allGood")} />
+				<Tile label={t("overview.tile.roots")} value={c.roots} hint={t("overview.tile.rootsHint")} />
 			</div>
 			<div className={styles.grid}>
-				{list.length > 0 ? (
-					<section className={mergeClasses(styles.card, styles.wide)} aria-label={t("overview.warnings")}>
-						<Subtitle2>{t("overview.warnings")}</Subtitle2>
-						{list.map((w, i) => <WarningRow key={i} warning={w} />)}
-					</section>
-				) : null}
-				<NodesCard nodes={nodes} samples={samples} loads={loads} />
-				<section className={styles.card} aria-label={t("overview.started")}>
-					<Subtitle2>{t("overview.started")}</Subtitle2>
-					{started.length === 0 ? <Caption1 className={styles.hint}>{t("overview.startedNone")}</Caption1> : null}
-					{started.map((n) => <StartedRow key={n.id} node={n} />)}
+				<section className={styles.card} aria-label={t("overview.graph")}>
+					<Subtitle2>{t("overview.graph")}</Subtitle2>
+					<NetGraph nodes={nodes} />
 				</section>
+				<section className={styles.card} aria-label={t("overview.chart")}>
+					<LiveChart title={<Subtitle2>{t("overview.chart")}</Subtitle2>} series={[{ label: t("overview.tile.links"), values: total }]} spanS={spanS} height={150} plain />
+				</section>
+				<NodesList nodes={nodes} started={started} loads={loads} />
+				<NextCard list={list} />
+			</div>
+			<div className={styles.grid3}>
 				{nodes.length > 0 ? <EventsCard nodes={nodes} /> : null}
 				<TokensCard issued={issued} now={now} />
 				<RootsCard roots={roots} />
-				<section className={mergeClasses(styles.card, styles.wide)} aria-label={t("overview.graph")}>
-					<Subtitle2>{t("overview.graph")}</Subtitle2>
-					<Caption1 className={styles.hint}>{t("overview.graphHint")}</Caption1>
-					<NetGraph nodes={nodes} />
-				</section>
 			</div>
 		</div>
 	)

@@ -92,3 +92,10 @@ test("remembered connections: kept once per peer and kind, forgotten on closing,
 	assert.deepEqual(missing(list, [{ peer: "p1", kind: "network" }]).map((r) => r.target.kind), ["local"])
 	assert.deepEqual(forget(list, { peer: "p1", kind: "network" }).map((r) => r.target.kind), ["local"])
 })
+
+test("overview: connections of all nodes added up, aligned at the newest sample", async () => {
+	const { totalSeries } = await import("./overview.ts")
+	const s = (...c: number[]) => c.map((connections, t) => ({ t, connections }))
+	assert.deepEqual(totalSeries({ 1: s(1, 2, 3), 2: s(5, 6) }, [1, 2]), [1, 7, 9])
+	assert.deepEqual(totalSeries({ 1: s(1) }, [2]), [])
+})

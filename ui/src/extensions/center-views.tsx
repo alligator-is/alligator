@@ -4,7 +4,7 @@
  * (Access has its own middle, access-view.tsx).
  */
 import { useState } from "react"
-import { Body1, Button, Caption1, makeStyles, Subtitle1, tokens } from "@fluentui/react-components"
+import { Badge, Body1, Button, Caption1, makeStyles, Subtitle1, tokens } from "@fluentui/react-components"
 import { ChevronDownRegular, ChevronRightRegular, QrCodeRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import {
@@ -36,14 +36,16 @@ const NODE_SECTIONS = [
 
 const useStyles = makeStyles({
 	// the area around scrolls; boxes count their padding into their width (no horizontal scrolling)
-	page: { padding: "20px 24px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "16px", minWidth: 0 },
-	wide: { maxWidth: "980px", width: "100%", boxSizing: "border-box", minWidth: 0 },
+	page: { padding: "12px 16px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "10px", minWidth: 0 },
+	wide: { maxWidth: "1200px", width: "100%", boxSizing: "border-box", minWidth: 0 },
 	head: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" },
 	hint: { color: tokens.colorNeutralForeground3 },
 	card: {
-		padding: "12px 14px", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorNeutralBackground1,
+		padding: "10px 12px", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorNeutralBackground1,
 		border: `1px solid ${tokens.colorNeutralStroke2}`, display: "flex", flexDirection: "column", gap: "6px",
 	},
+	// live chart and load side by side, one below the other when narrow
+	pair: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "10px", alignItems: "stretch" },
 	fill: { height: "100%", display: "flex", flexDirection: "column", minHeight: 0 },
 	title: { padding: "14px 20px 0" },
 })
@@ -78,12 +80,13 @@ function NetworkCenter() {
 			<div className={`${styles.head} ${styles.wide}`}>
 				<Subtitle1>{t("center.node")}</Subtitle1>
 				<IdText id={node.peer} keep={12} peer />
+				<Badge appearance="tint" color={node.problem === undefined ? "success" : "danger"}>{t(node.problem === undefined ? "overview.state.ok" : "overview.state.noAnswer")}</Badge>
 				<span style={{ flexGrow: 1 }} />
 				<Button size="small" icon={<QrCodeRegular />} onClick={() => ticketDialog.set(true)}>{t("center.qrTicket")}</Button>
 				<Caption1 className={styles.hint} style={{ wordBreak: "break-all", flexBasis: "100%" }}>{mask(node.to)}</Caption1>
 			</div>
 			<div className={styles.wide}>
-				<Tiles min={160}>
+				<Tiles min={130}>
 					<Tile label={t("center.tile.connections")} value={String(status.connections ?? "–")} />
 					<Tile label={t("center.tile.uptime")} value={typeof status["uptime-s"] === "number" ? clock(status["uptime-s"]) : "–"} />
 					<Tile label={t("center.tile.calls")} value={String(calls.now ?? "–")} />
@@ -100,8 +103,12 @@ function NetworkCenter() {
 					) : null}
 				</Tiles>
 			</div>
-			{loads[node.id] ? <div className={`${styles.card} ${styles.wide}`}><NodeLoadView value={loads[node.id]} /></div> : null}
-			<div className={styles.wide}><LiveChart title={t("center.live")} series={series} spanS={spanS} height={110} /></div>
+			<div className={`${styles.pair} ${styles.wide}`}>
+				<LiveChart title={t("center.live")} series={series} spanS={spanS} height={110} />
+				{loads[node.id]
+					? <div className={styles.card}><NodeLoadView value={loads[node.id]} /></div>
+					: <div className={styles.card}><Caption1 className={styles.hint}>{t("center.noLoad")}</Caption1></div>}
+			</div>
 			<div className={styles.wide}>
 				<Button appearance="subtle" size="small" icon={table ? <ChevronDownRegular /> : <ChevronRightRegular />} aria-expanded={table} onClick={() => setTable(!table)}>
 					{t("center.allStatus")}
