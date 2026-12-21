@@ -3184,3 +3184,162 @@ Erledigt in der App, Sicherung (2026-12-21, Wunsch des Nutzers): Assistent „Er
 Idee für später (2026-12-21, ohne Zeitplan, erst ansehen, wenn gewünscht): `alligator update [--check]` aktualisiert den Befehl selbst über dieselben signierten Updates wie die App (11.5, `release sign` mit einem Ziel für die CLI, Vertrauensanker eingebettet); unter Windows die laufende Datei erst umbenennen; nie ungefragt im Hintergrund; bei Installation über `cargo install` nur Hinweis. Dazu passend `alligator install <teil>@<version>` (sich selbst, App, Go-Knoten-Datei für `--engine go`, jede Datei gegen den Release-Root geprüft); für `--engine node` die Node.js-Version prüfen (ab 24) und auf fnm/nvm/Volta verweisen oder Node.js von nodejs.org laden, geprüft mit den signierten Prüfsummen des Node-Teams. Go- und Rust-Knoten werden als fertige, signierte Programmdateien je Plattform ausgeliefert, ohne Toolchain beim Nutzer; der Rust-Knoten steckt in `alligator` selbst, separat kommt nur die Go-Datei `alligator-node`; `alligator run` prüft die Node.js-Version und nennt bei einer zu alten den Befehl zum Aktualisieren. Ebenso liest `alligator run --engine go` die Version von `alligator-node` und meldet, wenn sie zu alt ist oder nicht zum Befehl passt; `alligator install go@<version>` lädt dann die passende signierte Datei.
 
 Entschieden für die Veröffentlichung (2026-12-21, ohne Zeitplan): **eine Rust-CLI, viele Installationswege**: `cargo install`, npm-Paket mit fertigen Programmdateien je Plattform (`npx`/`npm i -g`), winget, Homebrew, GitHub-Releases mit signierten Dateien. Keine CLI je Sprache; die Sprachen bleiben über `alligator run --engine rust|node|go` erreichbar.
+
+## WebSocket-Transport
+
+Auftrag: WebSocket-Transport im Detail planen (2026-12-21). Bisher steht er nur als Absicht
+in SPEC A.1/A.2 (Phase 5: „für reine Browser-Apps ohne Tauri, auch als Tarnung über TLS auf
+Port 443“), in SPEC 3 (Nachrichten-Transporte: eine Noise-Nachricht pro Transport-Nachricht,
+ohne Längenpräfix), in SPEC 4 (Lebendigkeit: „WebSocket mit Ping/Pong“), in SPEC 5.3
+(Tarnung) und als Beispiel `/dns/relay.example.net/tcp/443/tls/ws` in SPEC 2. Entscheidungen
+des Nutzers: **keine doppelte Verschlüsselung** (Noise schützt ohnehin; TLS unter WebSocket
+nur, wo es nötig ist) und **keine Schlüssel von Root-Dateien im Browser**.
+
+**Ist-Stand im Code** (geprüft 2026-12-21):
+
+- TS: `SecureConn` hält ein `Socket` aus `node:net` und einen `FrameReader` mit 2-Byte-Längen
+  (`transport.ts`); `send` schreibt `encodeFrame(…)` direkt auf den Socket. `connect` kennt
+  `Address` (TCP oder Pfad) und `Opener` (beliebiger Byte-Stream, z. B. Relay). `dialTarget`
+  in `multiaddr.ts` liefert nur `tcp`, `tcp4`, `tcp6` und `unix`; `MA` kennt die Codes aus
+  SPEC 2, nicht `ws`, `tls` oder `http-path`. `run.ts` lauscht über `node:net`-Server je
+  `listen`-Eintrag (nur `…/tcp/<port>`, SPEC 11.4). Mehrere Module (`transport.ts`,
+  `run.ts`, `local.ts`, `mdns.ts`, …) importieren `node:`-Module; eine Browser-Fassung
+  gibt es nicht.
+- Go: `SecureConn.Conn` ist ein `net.Conn`, `WriteFrame`/`ReadFrame` setzen das
+  Längenpräfix (`transport.go`); `Initiate`/`Accept` nehmen jedes `net.Conn`.
+- Rust: `SecureConn.stream` ist `Box<dyn AsyncRead + AsyncWrite>` (LT9), das Längenpräfix
+  steckt in `transport.rs`; eigener HTTP/1.1-Client in `http.rs` (nur `http://`, „bis TLS in
+  Phase 5“, SPEC A.3 pkarr).
+- Alle drei Transporte sind **Byte-Ströme**. Ein WebSocket ist ein Nachrichten-Transport;
+  ihn als Byte-Strom mit Längenpräfix in WebSocket-Nachrichten zu verpacken, widerspräche
+  SPEC 3. Darum kommt zuerst eine kleine Abstraktion „Nachrichten-Verbindung“ (WS.1).
+
+### Ziele
+
+1. **Browser-Apps** (ohne Tauri) sprechen direkt mit Alligator-Knoten: als Initiator, mit
+   eigener Peer-ID, Tokens und denselben Aufrufen wie jeder andere Client.
+2. **Durch Netze, die nur HTTP(S) durchlassen**: Firmen-Proxys, Hotel- und Gäste-WLANs,
+   Firewalls mit nur Port 80/443 nach außen. Dort hilft `/tls/ws` auf Port 443.
+3. **Tarnung** (SPEC 5.3): Über TLS auf Port 443 sieht die Verbindung aus wie HTTPS; die
+   Handshake-Größen von Noise sind dann nicht mehr sichtbar.
+4. **Hinter einem Reverse Proxy** (nginx, Caddy, Traefik) auf derselben Domain wie eine
+   Webseite, mit eigenem Pfad.
+5. **Keine doppelte Verschlüsselung**: Noise IK bleibt die einzige Schicht, die Vertraulichkeit,
+   Integrität und Identität sichert. TLS ist nur Verpackung, wo die Umgebung es verlangt.
+6. **Keine neue Angriffsfläche vor Noise**: Das HTTP-Upgrade ist klein, streng begrenzt und
+   zählt in die bestehenden Grenzen (SPEC 9.2).
+
+Nicht Ziel: Browser als Responder (Browser können nicht lauschen), WebSocket über HTTP/2
+(RFC 8441) oder HTTP/3 (RFC 9220), Kompression, ein Admin-Werkzeug mit Root-Schlüsseln im
+Browser (R8 bleibt: signiert wird in App oder Befehl).
+
+### Wann TLS (`/tls/ws`) nötig ist und wann nicht
+
+Noise IK authentisiert den Responder über seine Peer-ID und verschlüsselt alles ab der
+ersten Nachricht (im Profil `pq` hybrid). TLS darunter fügt für Vertraulichkeit und
+Identität **nichts** hinzu; ein TLS-Zertifikat beweist nur den Besitz eines DNS-Namens,
+nicht den einer Peer-ID. TLS ist trotzdem nötig, wenn:
+
+| Fall | Warum TLS | Form |
+|---|---|---|
+| Browser-Seite über `https://` | Browser sperren `ws://` von HTTPS-Seiten (Mixed Content). Ausnahme: Ziele auf Loopback (`localhost`, `127.0.0.1`, `[::1]`) gelten als vertrauenswürdig und gehen auch mit `ws://`. | `/dns/<name>/tcp/443/tls/ws` |
+| Nur Port 443 mit TLS kommt durch | Firewalls und Proxys, die nur TLS auf 443 (oder `CONNECT` nur zu 443) erlauben; transparente HTTP-Proxys auf Port 80, die das Upgrade brechen | `/tls/ws` auf 443 |
+| TLS-prüfender Firmen-Proxy | Er lässt nur echtes TLS mit HTTP darin durch und bricht es mit eigener CA auf. Noise bleibt Ende-zu-Ende; der Proxy sieht nur Chiffrat. Der Client muss dafür dem Zertifikatsspeicher des Systems vertrauen (WS16). | `/tls/ws` |
+| Tarnung | ohne TLS sind Upgrade und Noise-Größen sichtbar | `/tls/ws` auf 443 |
+
+**Ohne TLS** (`/ws`) genügt es: Browser-Seiten über `http://` (z. B. im LAN), Browser-Seiten
+mit Ziel auf Loopback, native Clients in Netzen, die WebSocket auf beliebigen Ports
+durchlassen, und der Weg vom Reverse Proxy zum Knoten (der Proxy beendet TLS, dahinter
+`ws://127.0.0.1:<port>`). Ein Knoten SOLL `/tls/ws` darum meist **nicht selbst** anbieten,
+sondern hinter einem Reverse Proxy, der ohnehin das Zertifikat der Domain verwaltet.
+
+### Festlegungen WS1–WS21
+
+| Nr | Punkt | Festlegung |
+|---|---|---|
+| WS1 | Rolle | WebSocket ist ein weiterer Transport neben TCP, lokalem Transport und Relay, für alle drei Knoten (lauschen und wählen) und für Browser (nur wählen). Handshake (SPEC 4), HELLO, Frames, Aufrufe, Zulassung und Grenzen bleiben unverändert. |
+| WS2 | Multiaddr-Codes | Neu in der Teilmenge aus SPEC 2: `tls` (`0x01c0`, ohne Wert), `ws` (`0x01dd`, ohne Wert), `http-path` (`0x01e1`, Länge + Pfad). Codes aus der Multicodec-Tabelle (geprüft 2026-12-21: `ws` permanent, `tls` und `http-path` Entwurf). `wss` (`0x01de`, permanent) wird **binär abgelehnt**; im Text wird `/wss` als Kurzform gelesen und als `/tls/ws` geschrieben (wie Großbuchstaben bei `ip6`: eine Binärform, eine kanonische Textform). `sni` (`0x01c1`) zunächst nicht (offene Frage F3). |
+| WS3 | Wählbare Formen | `<ip4\|ip6\|dns\|dns4\|dns6>/tcp/<port>/ws`, dieselbe mit `/tls/ws`, jeweils optional gefolgt von `/http-path/<pfad>`, und jede dieser Formen gefolgt von `/alg-relay/<peer-id>` (Relay über WebSocket, wichtig für Browser zu Knoten hinter NAT). `tls` nur direkt vor `ws`; `http-path` nur direkt nach `ws`. Andere Kombinationen (z. B. `/tls` allein, `/unix/…/ws`) MÜSSEN abgelehnt werden. |
+| WS4 | `http-path` | Binär: Pfad ohne führendes `/`, 1–256 Byte aus `A-Z a-z 0-9 - . _ ~ /`, kein `//`, kein `/` am Ende, keine Segmente `.` oder `..`. Text: dieselben Zeichen, jedes `/` als `%2F` (gelesen auch `%2f`, sonst kein Prozent-Escape). Beispiel `/dns/example.org/tcp/443/tls/ws/http-path/alligator%2Fv2` → URL `wss://example.org/alligator/v2`. Ohne `http-path` ist der Pfad `/`. Vektoren in `vectors/multiaddr.json`. |
+| WS5 | URL aus Multiaddr | `ws://` bzw. `wss://`, Host aus `ip4` (dezimal), `ip6` (in eckigen Klammern) oder `dns*`; Port immer ausgeschrieben; Pfad aus WS4. `dns4`/`dns6` lösen wie bei TCP nur eine Familie auf (im Browser nicht durchsetzbar: dort wie `dns`). |
+| WS6 | Rahmung | Eine Noise-Nachricht (Handshake wie Transport) = eine WebSocket-**Binärnachricht**, ohne Längenpräfix (SPEC 3). Höchstens 65535 Byte Nutzlast; leere Nachricht oder größere → Verbindungsfehler (wie Länge 0 bei TCP, 1.3). **Textnachrichten** → Verbindungsfehler. Senden immer in einem Frame (FIN gesetzt, Opcode 2); **Empfangen** setzt Fortsetzungs-Frames zusammen (Browser und Proxys dürfen teilen), bis höchstens 65535 Byte, sonst Verbindungsfehler. Kontroll-Frames (Ping, Pong, Close) zwischen Fortsetzungen sind erlaubt (RFC 6455). |
+| WS7 | Maskierung | Client → Server maskiert mit zufälligem Schlüssel je Frame (RFC 6455, MUSS; Browser tun es selbst), Server → Client unmaskiert. Ein Server schließt bei unmaskiertem Frame, ein Client bei maskiertem. Reservierte Bits gesetzt oder unbekannter Opcode → Verbindungsfehler. |
+| WS8 | Keine Erweiterungen, kein Subprotokoll | Der Client bietet weder `Sec-WebSocket-Extensions` noch `Sec-WebSocket-Protocol` an; der Server antwortet ohne beide und ignoriert angebotene. Kompression (`permessage-deflate`) bringt auf Chiffrat nichts und würde Größen verändern (SPEC 5.3). Ein Subprotokoll-Name würde ohne TLS das Protokoll benennen und schützt nichts; zur Trennung dient der Pfad. |
+| WS9 | HTTP-Upgrade (Server) | Genau eine Anfrage pro TCP-Verbindung: `GET`, `HTTP/1.1`, `Host` vorhanden, `Upgrade: websocket`, `Connection` enthält `upgrade`, `Sec-WebSocket-Version: 13`, `Sec-WebSocket-Key` = 16 Byte in Base64, kein Body. Kopf höchstens 8 KB und 64 Zeilen. Antwort `101` mit `Sec-WebSocket-Accept` (Base64 von SHA-1 aus Key + GUID). Sonst eine kurze Antwort ohne Hinweis auf Alligator und schließen: falscher Pfad oder kein Upgrade `404`, Origin abgelehnt `403`, sonst kaputt `400`. Kein Keep-Alive, kein Pipelining, keine weiteren Anfragen. |
+| WS10 | Zeiten und Grenzen | Das Upgrade zählt in die **Dauer des Handshakes** (10 s ab TCP-Annahme) und in die Grenzen aus SPEC 9.2 (gleichzeitige Handshakes, neue Handshakes pro IP, Verbindungen pro IP). Gescheiterter Noise-Handshake: wie bisher still schließen nach 0–1 s (M9), ohne Close-Frame (der Browser sieht Code 1006). Grenzen sind dieselben Schlüssel in `limits`; keine eigenen für WebSocket. |
+| WS11 | Origin | Native Clients senden keinen `Origin`. Browser senden ihn immer. Der Knoten nimmt Anfragen **ohne** `Origin` immer an und Anfragen **mit** `Origin` nur, wenn er in `ws.origins` steht (genaue Übereinstimmung von Schema, Host und Port, z. B. `https://app.example.org`); `"*"` erlaubt alle. Standard `[]`: kein Browser. Begründung: Origin ist hier kein Zugangsschutz (es gibt keine Cookies, Noise und Tokens entscheiden), aber er verhindert, dass beliebige Webseiten die Browser ihrer Besucher auf einen Knoten (auch im LAN) lenken und so Handshakes, Grenzen pro IP und Logs belasten. |
+| WS12 | Lebendigkeit (SPEC 4, Ebene 1) | Auf dem TCP darunter Keepalive wie bei TCP (LB1), wo der Knoten den Socket hält. Dazu **WebSocket-Ping**: Hat eine Seite 30 s nichts empfangen, sendet sie einen Ping (leer); kommt in weiteren 30 s nichts (Pong oder Daten), schließt sie: tot nach ≤ 60 s. Der Ping reicht durch Reverse Proxys bis zur Gegenseite (TCP-Keepalive nur bis zum Proxy) und hält die Leerlauf-Frist üblicher Proxys (nginx `proxy_read_timeout` 60 s) offen. Pings beantwortet jede Seite mit Pong (Nutzlast ≤ 125 Byte zurück); mehr als 10 Pings pro Sekunde → Verbindungsfehler. 0 Byte im Protokoll. Im Browser kann JavaScript keinen Ping senden: Der Browser beantwortet Pings des Knotens selbst und verlässt sich für eigene Aufrufe auf `$ping` (Ebene 3). |
+| WS13 | Schließen | Sanftes Schließen (L22, SPEC 6.6): „Senderichtung schließen“ = Close-Frame (Code 1000) senden; danach nur noch empfangen, bis der Close-Frame der Gegenseite kommt (Frist 2 s wie bisher), dann TCP schließen. Ein empfangener Close-Frame wird mit Close beantwortet (Ende der Gegenrichtung). Hartes Schließen und Fehler: TCP ohne Close-Frame schließen. |
+| WS14 | Gegendruck und Puffer | Native Seiten lesen wie bei TCP nur wenige Nachrichten voraus (SPEC 6.5, P6: TS 256 KB) und pausieren sonst den Socket. Der **Browser** kann das Lesen nicht anhalten (das `WebSocket`-API liefert jede Nachricht als Ereignis; `WebSocketStream` gibt es nur in Chromium): Dort begrenzt allein das Credit-System die Menge; eine Gegenseite, die mehr schickt als die Credits erlauben, verletzt das Protokoll (Verbindungsfehler, wie bisher). Beim Senden wartet der Browser, solange `bufferedAmount` über 256 KB liegt. |
+| WS15 | Adressen hinter Proxys | Hinter einem Reverse Proxy sieht der Knoten nur dessen IP; ohne Ausgleich teilen sich alle Browser die Grenzen pro IP (16 Verbindungen). `ws.trustedProxies` (Liste von IPs bzw. Präfixen, Standard `[]`): Kommt die TCP-Verbindung von dort, gilt der **letzte** Eintrag aus `Forwarded: for=` bzw. `X-Forwarded-For` als Adresse des Clients (Grenzen, Audit-Log, `admin.peers`); sonst werden beide Köpfe ignoriert. `node.nat.observed` antwortet bei einer weitergereichten Adresse `null` (Port unbekannt), `node.nat.dialback` gilt nur für TCP-Adressen (wie bisher). |
+| WS16 | TLS beim Wählen | Native Clients prüfen das Zertifikat wie ein Browser gegen den **Zertifikatsspeicher des Systems** (damit auch Firmen-CAs gelten, siehe Tabelle oben), Name aus `dns*`; ALPN `http/1.1`. Kein Abschalten der Prüfung zunächst (F2). Mit `ip4`/`ip6` vor `/tls/ws` braucht der Server ein Zertifikat für die IP. |
+| WS17 | TLS beim Lauschen | Optional, nicht der empfohlene Weg: `ws.tls = {"cert": "…", "key": "…"}` (PEM-Dateien relativ zu `node.json`, wie `seed`), nur für `listen`-Einträge mit `/tls/ws`. Neu laden beim Ändern der Dateien (Let's-Encrypt-Erneuerung) ohne Neustart. ALPN nur `http/1.1`, mindestens TLS 1.2. Empfohlen bleibt der Reverse Proxy (Beispiele für nginx und Caddy in der Doku). |
+| WS18 | Konfiguration | `listen` nimmt zusätzlich `…/tcp/<port>/ws` und `…/tcp/<port>/tls/ws`, jeweils optional mit `/http-path/…` (dann nur dieser Pfad, sonst `404`; ohne `http-path` jeder Pfad, weil Proxys ihn oft umschreiben). Ein Port gehört genau einem Transport (kein Erkennen von `GET ` gegen Noise auf demselben Port; F4). Neuer Schlüssel `ws` (optional): `{"origins": [], "trustedProxies": [], "tls": null}`. `announce` nimmt alle wählbaren Formen aus WS3; hinter einem Proxy steht dort die öffentliche Adresse (`/dns/example.org/tcp/443/tls/ws/http-path/…`), in `listen` die innere (`/ip4/127.0.0.1/tcp/4101/ws`). Ohne `announce` kommen nur öffentliche `listen`-Adressen in den Record (wie bisher). In `admin.config.get`; in `.set` nur `listen` (wie bisher), `ws` erst nach Neustart. Konfig-Vektoren. |
+| WS19 | Reihenfolge beim Wählen | Unverändert SPEC 2: Adressen in ihrer Reihenfolge (Happy Eyeballs), Relay-Adressen nach allen direkten. Native Clients wählen alle Formen, der Browser überspringt alles außer `/ws` und `/tls/ws` (und deren Relay-Formen); von einer `https://`-Seite auch `/ws`, außer zu Loopback. Wer `announce` schreibt, stellt TCP vor WebSocket. |
+| WS20 | Browser-Identität und Schlüssel | Der Browser hält **nur seinen eigenen Peer-Schlüssel** (Seed, im Profil `pq` mit ML-KEM-Schlüssel) und Tokens, **nie** eine Root-Datei, einen Root-Schlüssel oder ein Passwort dafür. Der Seed entsteht im Browser (`crypto.getRandomValues`) und liegt in IndexedDB oder nur im Speicher (Wegwerf-Identität pro Sitzung). Tokens bekommt der Browser von außen: über eine Einladung (Phase 4c, `invite.redeem` über die WebSocket-Verbindung), von einem Backend der App oder von Hand; signiert wird in der App oder mit dem Befehl. Empfohlen: kurze Gültigkeit und Rechte nur für die App. Ein verlorener Browser wird über seine Peer-ID bzw. seine Tokens widerrufen (8.8). |
+| WS21 | Browser-Bibliothek | Ein eigener Einstiegspunkt `js/src/browser.ts` mit genau dem, was ein Client braucht (Noise, HELLO, Frames, Aufrufe, CBOR, Multiaddr, WebSocket-Wählen); keine `node:`-Importe im Importgraphen (Test prüft das), kein `@biscuit-auth/biscuit-wasm` (der Client reicht Tokens nur als Bytes weiter), kein mDNS, kein pkarr, kein Lauschen. Ausgeliefert als `.js` durch reines Entfernen der Typen (SPEC A.1, ohne Bundler); Zufall über `crypto.getRandomValues`, Zeit über `performance.now()`. |
+
+### Rahmung im Bild
+
+```
+TCP ─ [HTTP/1.1 GET … Upgrade: websocket] → [101 Switching Protocols]
+    ─ WS-Binärnachricht: Noise-Handshake 1 (HELLO_I)       Client → Server, maskiert
+    ─ WS-Binärnachricht: Noise-Handshake 2 (HELLO_R)       Server → Client
+    ─ WS-Binärnachricht: Noise-Transport (Frames, PAD)     beide Richtungen
+    ─ WS-Ping/Pong (nur bei 30 s Stille), Close am Ende
+mit /tls/ws: dasselbe in TLS (ALPN http/1.1)
+```
+
+Zusatzkosten gegenüber TCP: einmalig das Upgrade (Anfrage etwa 200–400 Byte, Antwort etwa
+130 Byte), je Nachricht 2–4 Byte Kopf statt 2 Byte Länge (Server → Client) bzw. 6–8 Byte
+mit Maske (Client → Server), bei 65535 Byte 10 bzw. 14 Byte. Gemessen wird in WS.9.
+
+### Bibliotheken
+
+Keine der Kandidaten steht in SPEC Anhang A.3. Gebraucht wird nur eine kleine Teilmenge von
+RFC 6455 (ein Opcode für Daten, keine Erweiterungen, kein Subprotokoll); das passt zur Linie
+des Projekts (Multiaddr, mDNS, pkarr und CBOR selbst umgesetzt). **Empfehlung: eigene
+Umsetzung der Teilmenge in allen drei Sprachen** (je Sprache etwa 300–400 Zeilen für
+Upgrade, Rahmen, Maske, Ping und Close), Bibliotheken nur als Rückfall.
+
+| Zweck | Go | Rust | TS (Node) | Browser |
+|---|---|---|---|---|
+| WebSocket | **eigen** über `net/http` (Server: `Hijack`; Client: eigene Anfrage auf `net.Conn`). Kandidaten, *Vorschlag, nicht in A.3*: `github.com/coder/websocket` (früher `nhooyr.io/websocket`), `github.com/gorilla/websocket`. `golang.org/x/net/websocket` nicht (eingeschränkt, die eigene Doku verweist auf andere Pakete). | **eigen** auf `tokio` (Upgrade über den vorhandenen HTTP-Code in `http.rs` erweitern). Kandidaten, *Vorschlag, nicht in A.3*: `tokio-tungstenite`/`tungstenite` (zieht `http`, `httparse`, `sha1`, `rand`, …), `fastwebsockets`. | **eigen** über `node:http` (Server: Ereignis `upgrade`, Client: `http.request` mit `Upgrade`, beide liefern den rohen Socket) und `node:net`. Der eingebaute `WebSocket` (Node ≥ 22, undici) kann nicht lauschen und hat beim Lesen keinen Gegendruck (WS14). Kandidat, *Vorschlag, nicht in A.3*: `ws`. | eingebautes `WebSocket` (`binaryType = "arraybuffer"`), keine Bibliothek |
+| SHA-1 und Base64 (nur `Sec-WebSocket-Accept`) | `crypto/sha1`, `encoding/base64` (Standardbibliothek) | *Vorschlag, nicht in A.3*: `sha1` (RustCrypto, dieselbe Familie wie `sha2` 0.11); Base64 eigen (wenige Zeilen) | `node:crypto` | – (macht der Browser) |
+| TLS (Wählen und optional Lauschen) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | *Vorschlag, nicht in A.3*: `rustls` mit `tokio-rustls`, Anbieter `ring` (nicht `aws-lc-rs`, das unter Windows CMake und NASM braucht), Zertifikatsspeicher des Systems über `rustls-platform-verifier` (nicht `webpki-roots`, das Firmen-CAs nicht kennt, WS16); `rustls-pki-types` für PEM. Nützt zugleich pkarr über `https://` (A.3: „bis TLS in Phase 5“). | `node:tls` | – (macht der Browser) |
+
+Die Entscheidung „eigen oder Bibliothek“ fällt je Sprache am Anfang von WS.3–WS.5 nach einem
+kurzen Versuch; jede neue Abhängigkeit geht vorher als Vorschlag an den Nutzer (A.3).
+
+### Schritte
+
+| Schritt | Inhalt | Prüfkriterien |
+|---|---|---|
+| WS.0 Festlegungen | WS1–WS21 in die SPEC (2 Teilmenge und wählbare Formen, 3 Rahmung, 4 Lebendigkeit, 9.2 Upgrade in den Grenzen, 11.4 `listen`/`ws`/`announce`, A.3 Kandidaten als Vorschlag); Vektoren: `multiaddr.json` (gültige und ungültige `ws`/`tls`/`http-path`/`wss`-Formen, Kurzform `/wss`, Prozent-Regeln, Relay über WS), `config.json` (`listen` mit WS, `ws`-Schlüssel, Fehler). | Vektoren in allen drei Sprachen grün (nach WS.2) |
+| WS.1 Nachrichten-Verbindung | Ohne neues Verhalten: `SecureConn` liest und schreibt **Noise-Nachrichten** über eine kleine Schnittstelle statt über den Socket. TS `MessageConn { send(msg), next(): Promise<msg>, pause/resume, end(), destroy() }`, Go `msgConn { ReadMsg, WriteMsg, CloseWrite, Close }`, Rust Trait mit `read_msg`/`write_msg`/`shutdown`. Erste Umsetzung: Byte-Strom mit 2-Byte-Länge (TCP, lokal, Relay). Keepalive, Gegendruck (P6) und Byte-Zähler (L12) bleiben, wo sie sind. | alle Tests in TS, Go, Rust unverändert grün; Interop 9 Kombinationen (Echo, Admin 63 Prüfungen, Abnahme 3b); Messung A.4 ergibt dieselben Bytes |
+| WS.2 Multiaddr | Codes `tls`, `ws`, `http-path` in TS, Go, Rust; Lesen von `/wss`; `dialTarget` liefert zusätzlich `{ws, tls, host, port, path}`; `relayBase` erlaubt WS-Basen; URL nach WS5; `listen`/`announce` in der Konfiguration. | Vektoren aus WS.0 in allen drei grün; Fuzz-Korpus erweitert; alte Vektoren unverändert |
+| WS.3 TS (Node) | Server und Client nach WS6–WS15 auf `node:http`/`node:net`, `/tls/ws` beim Wählen über `node:tls`, beim Lauschen optional (WS17); `run.ts` lauscht auf WS-Einträgen; `connectAddrs` wählt WS. | Tests: Echo über `/ws`; 65535 Byte gehen, 65536 und leere Nachricht schließen; Textnachricht schließt; geteilte Nachricht (Fortsetzungs-Frames, dazwischen Ping) kommt an; unmaskiert zum Server schließt; Upgrade-Fehler `400`/`403`/`404`; Kopf > 8 KB schließt; Upgrade, das nicht in 10 s fertig wird, schließt; Origin-Regeln (ohne, erlaubt, abgelehnt, `*`); `trustedProxies` mit und ohne Kopf; Ping nach 30 s und Abbruch nach 60 s (mit verkürzten Zeiten im Test); sanftes Schließen mit Close-Frames; Gegendruck: Server liest nicht weiter, solange die Anwendung nicht abholt; Grenzen pro IP zählen WS mit |
+| WS.4 Go | wie WS.3 (`net/http`, `crypto/tls`). | dieselben Tests wie WS.3 in Go |
+| WS.5 Rust | wie WS.3 auf `tokio`; Entscheidung zu `sha1` und `rustls` (Vorschlag an den Nutzer vor dem Einbau). | dieselben Tests wie WS.3 in Rust; clippy ohne Befund |
+| WS.6 Interop | `interop/run.ts` mit WebSocket: jede Sprache als Client gegen jede als Server über `/ws` (9 Kombinationen), Relay über `/ws` (`…/ws/alg-relay/<peer>`), sanftes Schließen und Ping über Sprachgrenzen. | 9/9 Echo, Admin-Aufrufe und Relay über WS; Testlauf mit kurzen Zeiten für Ping/Tod |
+| WS.7 TLS und Proxy | `/tls/ws` in allen drei Sprachen beim Wählen; Lauschen mit `ws.tls`; in der Docker-Umgebung aus 4b.6 ein Caddy oder nginx als Reverse Proxy (TLS mit eigener Test-CA, die der Testlauf in den Zertifikatsspeicher des Containers legt) vor Knoten aller drei Sprachen; ein Netz, das nur Port 443 nach außen erlaubt. | Verbindung über Proxy mit Pfad in allen drei Sprachen; falsches Zertifikat wird abgelehnt; Adresse des Clients aus `Forwarded` in `admin.peers` und im Audit-Log; Ping hält die Verbindung über die Leerlauf-Frist des Proxys offen; Neuladen des Zertifikats ohne Neustart |
+| WS.8 Browser | `js/src/browser.ts` (WS21); Erzeugen der `.js`-Dateien beim Veröffentlichen; Beispiel `examples/browser/` (statische Seite, die sich mit Ticket und Token an einen Knoten verbindet und `$describe` sowie einen Stream aufruft); Wegwerf- oder gespeicherte Identität nach WS19. | Test ohne Browser: Importgraph ohne `node:` und ohne `biscuit-wasm`. Im Browser (Chromium und Firefox, eine Seite über `http://localhost` und eine über `https://` hinter dem Proxy aus WS.7): Profil `classic` und `pq`, Aufruf, Stream mit Credits, Abbruch 499, Origin abgelehnt, `/ws` von `https://` wird übersprungen, Relay über `/tls/ws` zu einem Knoten hinter NAT. Automatisiert, wenn ohne neues Paket möglich (Chromium headless über das DevTools-Protokoll mit dem eingebauten `WebSocket` von Node), sonst einmal von Hand beim Abnehmen. |
+| WS.9 Abnahme | Messung nach A.4: Bytes des Upgrades, Zusatz je Nachricht, Zeit bis HELLO über `/ws` und `/tls/ws` im Vergleich zu TCP; Ergebnis in SPEC A.5. App (`alligator ui`): WS-Adressen in Ticket, `node.json`-Editor (Schema), Anzeige des Transports in den Peers. | Messwerte in A.5; App zeigt und wählt WS-Adressen |
+
+Reihenfolge: WS.0 → WS.1 → WS.2, dann WS.3–WS.5 einzeln (je Sprache, unabhängig), dann WS.6,
+WS.7, WS.8, WS.9. WS.8 braucht nur WS.3 und den Proxy aus WS.7 für den Teil über `https://`.
+
+### Offene Fragen
+
+| Nr | Frage | Vorschlag |
+|---|---|---|
+| F1 | Eigene Umsetzung oder Bibliothek je Sprache? | eigene Teilmenge in allen drei (siehe Bibliotheken); `sha1` und `rustls` in Rust als Vorschlag an den Nutzer |
+| F2 | Sollen native Clients bei `/tls/ws` die Zertifikatsprüfung abschalten dürfen (Noise authentisiert ohnehin), etwa für selbst signierte Zertifikate im LAN? | zunächst nein: Wer kein echtes Zertifikat hat, nimmt `/ws`. Später denkbar mit `certhash` (`0x01d2`) wie bei libp2p, das den Hash des Zertifikats in die Adresse schreibt |
+| F3 | `sni` (`0x01c1`) für `/ip4/…/tls/sni/<name>/ws` (IP bekannt, Name fürs Zertifikat)? | erst, wenn jemand es braucht; bis dahin `dns*` |
+| F4 | TCP und WebSocket auf **einem** Port (Erkennen an `GET ` gegen 2-Byte-Länge)? | nein (WS18): ein Port je Transport ist einfacher und klarer für Firewalls |
+| F5 | HTTP-`CONNECT`-Proxy für native Clients (`HTTPS_PROXY`), der eigentliche Fall „nur HTTP(S) kommt durch“ in Firmen? Darüber ginge auch rohes TCP zu Port 443. | als eigener kleiner Schritt nach WS.7, in allen drei Sprachen; Proxy-Adresse aus der Umgebung oder `node.json` |
+| F6 | Browser-Identität: Seed in IndexedDB im Klartext oder mit WebCrypto (nicht exportierbarer AES-Schlüssel, der den Seed verschlüsselt)? Noble braucht den Seed roh. | Wegwerf-Identität als Standard; gespeicherte Identität mit WebCrypto-verschlüsseltem Seed, wenn die App Wiederkehr braucht |
+| F7 | Chromes „Local Network Access“ fragt nach, wenn eine öffentliche Seite eine private Adresse wählt. Hinweis in der Doku genügt? | ja; LAN-Knoten für Browser über `http://`-Seiten im LAN oder über den Reverse Proxy |
+| F8 | WebSocket-Adressen in Tickets und mDNS: Tickets ja (WS3); mDNS nur TCP? | mDNS nur TCP (Browser können kein mDNS); Tickets und Records mit allen Formen |
+| F9 | Soll der Knoten auf Anfragen ohne Upgrade etwas Neutrales ausliefern (Tarnung, z. B. eine leere Seite statt `404`)? | nein, `404` wirkt wie ein gewöhnlicher Webserver; wer mehr Tarnung braucht, stellt den Knoten hinter einen Reverse Proxy mit echter Seite |
+| F10 | WebTransport (Phase 7) später mit denselben Regeln (Rahmung SPEC 3, Origin, Browser-Identität)? | ja; WS6, WS11, WS20 und WS21 so schreiben, dass sie für beide Browser-Transporte gelten |
