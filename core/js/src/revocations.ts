@@ -4,7 +4,7 @@
  * behaviour as go/revocations.go and rust/src/revocations.rs (vectors/revocation.json).
  *
  * - An entry is fully verified before it is stored (`verifyRevocation`). Result:
- *   `ok`, `known` (this `seq` is already present), `expired` (`bis` passed; not stored,
+ *   `ok`, `known` (this `seq` is already present), `expired` (`until` passed; not stored,
  *   but `maxSeq` rises), `root` (root not configured), `invalid`.
  * - `maxSeq` is the highest `seq` ever seen for a root, also after deleting
  *   expired entries; it is the result of `$revocations`.
@@ -82,7 +82,7 @@ export function loadRootPqKeys(dir: string, roots: Uint8Array[]): Map<string, Ui
 export type RevocationRootConfig = { rootId: Uint8Array; rootPqKey?: Uint8Array };
 
 const nowSecs = (now: Date) => Math.floor(now.getTime() / 1000);
-const expired = (r: Revocation, now: Date) => r.bis !== 0 && r.bis < nowSecs(now);
+const expired = (r: Revocation, now: Date) => r.until !== 0 && r.until < nowSecs(now);
 
 /**
  * Takes over ML-DSA-65 keys the store does not know yet (profile `pq`), e.g. from the
@@ -246,7 +246,7 @@ export function revocationsGapless(s: RevocationStore, rootId: Uint8Array): numb
 	return root && equalBytes(root.rootId, rootId) ? root.gapless : null;
 }
 
-/** Deletes expired entries (`bis` passed, not 0; SPEC 8.8, 14.3). Returns the count. */
+/** Deletes expired entries (`until` passed, not 0; SPEC 8.8, 14.3). Returns the count. */
 export function pruneRevocations(s: RevocationStore, now = new Date()): number {
 	let n = 0;
 	for (const root of s.roots.values()) {

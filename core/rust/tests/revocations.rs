@@ -41,7 +41,7 @@ fn verify_entries() {
                 hex::encode(&r.revocation_id),
                 c["revocationId"].as_str().unwrap()
             );
-            assert_eq!(r.bis, c["bis"].as_u64().unwrap());
+            assert_eq!(r.until, c["until"].as_u64().unwrap());
         }
     }
 }

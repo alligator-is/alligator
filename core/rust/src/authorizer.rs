@@ -368,7 +368,7 @@ pub fn remove_peer(az: &mut Authorizer, peer: &[u8]) {
 }
 
 /// Adds revocations: affected tokens are dropped, the cache is cleared (8.5, 8.8).
-/// Forgets revoked IDs whose entry was deleted after `bis` (8.8): the token has
+/// Forgets revoked IDs whose entry was deleted after `until` (8.8): the token has
 /// expired by then anyway, and the list does not grow forever.
 pub fn forget_revoked(az: &mut Authorizer, ids: &[Vec<u8>]) {
     for id in ids {

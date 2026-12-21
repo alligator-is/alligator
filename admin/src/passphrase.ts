@@ -2,10 +2,11 @@
  * Passphrase for the root's key file: from `ALLIGATOR_PASSPHRASE` or read hidden
  * from the terminal. It is never printed and never stored.
  */
+import { fail } from "./i18n.ts";
 
 export async function promptHidden(prompt: string): Promise<string> {
 	const { stdin, stderr } = process;
-	if (!stdin.isTTY) throw new Error("Keine Passphrase: ALLIGATOR_PASSPHRASE setzen oder im Terminal starten");
+	if (!stdin.isTTY) fail("noTerminal");
 	stderr.write(prompt);
 	stdin.setRawMode(true);
 	stdin.resume();
@@ -24,7 +25,11 @@ export async function promptHidden(prompt: string): Promise<string> {
 					if (ch === "\u0003") {
 						stdin.off("data", onData);
 						stderr.write("\n");
-						reject(new Error("abgebrochen"));
+						try {
+						fail("aborted");
+					} catch (e) {
+						reject(e);
+					}
 						return;
 					}
 					if (ch === "\u007f" || ch === "\b") s = s.slice(0, -1);

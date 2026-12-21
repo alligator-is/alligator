@@ -30,10 +30,10 @@ pub struct Revocation {
     pub root_id: Vec<u8>,
     pub seq: u64,
     pub revocation_id: Vec<u8>,
-    pub bis: u64,
+    pub until: u64,
 }
 
-/// Reads `[root-id, seq: uint, revocation-id (64 bytes), bis: uint]` without signature.
+/// Reads `[root-id, seq: uint, revocation-id (64 bytes), until: uint]` without signature.
 pub fn parse_revocation_payload(payload: &[u8]) -> Option<Revocation> {
     let Ok(Value::Array(a)) = decode_value(payload) else {
         return None;
@@ -43,13 +43,13 @@ pub fn parse_revocation_payload(payload: &[u8]) -> Option<Revocation> {
             Value::Bytes(rid),
             Value::Int(seq),
             Value::Bytes(id),
-            Value::Int(bis),
-        ] if id.len() == 64 && (0..=MAX_UINT).contains(seq) && (0..=MAX_UINT).contains(bis) => {
+            Value::Int(until),
+        ] if id.len() == 64 && (0..=MAX_UINT).contains(seq) && (0..=MAX_UINT).contains(until) => {
             Some(Revocation {
                 root_id: rid.clone(),
                 seq: *seq as u64,
                 revocation_id: id.clone(),
-                bis: *bis as u64,
+                until: *until as u64,
             })
         }
         _ => None,
@@ -278,7 +278,7 @@ fn hex(b: &[u8]) -> String {
 }
 
 fn expired(r: &Revocation, now_secs: i64) -> bool {
-    r.bis != 0 && (r.bis as i64) < now_secs
+    r.until != 0 && (r.until as i64) < now_secs
 }
 
 /// Creates the store; with `dir`, existing files are loaded and checked again.
@@ -486,7 +486,7 @@ pub fn revocations_gapless(s: &RevocationStore, root_id: &[u8]) -> Option<u64> {
     s.roots.get(root_id).map(|r| r.gapless)
 }
 
-/// Deletes expired entries (`bis` passed, not 0; 8.8, 14.3). Returns the count.
+/// Deletes expired entries (`until` passed, not 0; 8.8, 14.3). Returns the count.
 pub fn prune_revocations(s: &mut RevocationStore, now_secs: i64) -> usize {
     let dir = s.dir.clone();
     let mut n = 0;

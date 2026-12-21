@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { createIdentity, isAlligatorError, loadNodeConfig, multiaddrComponents, multiaddrText, parseMultiaddr, parseTicket, peerIdProfile, peerIdText, type Ticket, ticketText } from "@alligator/core";
 import { type Args, many, one } from "./args.ts";
 import type { Io } from "./cli.ts";
+import { fail, msg } from "./i18n.ts";
 import { qrEncode, qrTerminal } from "./qr.ts";
 
 /** From this version on a QR code in the terminal becomes unwieldy for cameras. */
@@ -22,8 +23,8 @@ function unspecified(ma: Uint8Array): boolean {
 function printQr(text: string, a: Args, io: Io): void {
 	const q = qrEncode(text.toUpperCase(), "M");
 	io.out(qrTerminal(q, !a.flags.has("light")));
-	io.err(`QR-Code: Version ${q.version} (${q.size}×${q.size} Module), Fehlerkorrektur M, Alphanumerik-Modus`);
-	if (q.version > QR_LARGE) io.err("Hinweis: groß für eine Kamera im Terminal; ohne --static-ek und mit weniger Adressen wird er kleiner");
+	io.err(msg(io.lang, "qrInfo", { version: q.version, size: q.size }));
+	if (q.version > QR_LARGE) io.err(msg(io.lang, "qrLarge"));
 }
 
 async function ticketCreate(a: Args, io: Io): Promise<void> {
@@ -43,44 +44,44 @@ async function ticketCreate(a: Args, io: Io): Promise<void> {
 			try {
 				return parseMultiaddr(s);
 			} catch {
-				throw new Error(`keine gültige Multiaddr: ${s}`);
+				fail("notMultiaddr", { s });
 			}
 		});
 	} else {
 		const listen = node.config.listen.map((s) => parseMultiaddr(s));
 		addrs = listen.filter((m) => !unspecified(m));
-		if (listen.length && !addrs.length) throw new Error("die Listen-Adressen sind unspezifisch (0.0.0.0 bzw. ::): --addr /ip4/<öffentliche-ip>/tcp/<port> angeben");
-		if (!listen.length) io.err("Hinweis: keine Adresse; das Ticket enthält nur die Peer-ID (genügt, wenn der Peer über Discovery auffindbar ist)");
+		if (listen.length && !addrs.length) fail("listenUnspecified");
+		if (!listen.length) io.err(msg(io.lang, "noAddress"));
 	}
 	const t: Ticket = { peerId: id.peerId, addrs };
 	if (a.flags.has("static-ek")) {
-		if (!id.mlkem) throw new Error("--static-ek gibt es nur im Profil pq");
+		if (!id.mlkem) fail("staticEkPqOnly");
 		t.staticEk = id.mlkem.publicKey;
 	}
 	const text = ticketText(t);
 	const out = one(a, "out");
 	if (out) {
 		writeFileSync(resolve(io.cwd, out), text + "\n");
-		io.err(`geschrieben: ${out}`);
+		io.err(msg(io.lang, "written", { path: out }));
 	} else io.out(text);
 	if (a.flags.has("qr")) printQr(text, a, io);
 }
 
 async function ticketShow(a: Args, io: Io): Promise<void> {
 	const arg = a.positional[0];
-	if (!arg) throw new Error("Ticket oder Datei angeben");
+	if (!arg) fail("ticketArgMissing");
 	const p = resolve(io.cwd, arg);
 	const text = existsSync(p) ? readFileSync(p, "utf8") : arg;
 	let t: Ticket;
 	try {
 		t = parseTicket(text);
 	} catch {
-		throw new Error("Ticket ungültig");
+		fail("ticketInvalid");
 	}
 	const canonical = ticketText(t);
-	io.out(`ticket ok: profil=${peerIdProfile(t.peerId)} adressen=${t.addrs.length} static-ek=${t.staticEk ? "ja" : "nein"} zeichen=${canonical.length}`);
-	io.out(`peer-id  ${peerIdText(t.peerId)}`);
-	for (const m of t.addrs) io.out(`adresse  ${multiaddrText(m)}`);
+	io.out(msg(io.lang, "ticketOk", { profile: peerIdProfile(t.peerId), addrs: t.addrs.length, ek: msg(io.lang, t.staticEk ? "yes" : "no"), chars: canonical.length }));
+	io.out(msg(io.lang, "ticketPeer", { id: peerIdText(t.peerId) }));
+	for (const m of t.addrs) io.out(msg(io.lang, "ticketAddr", { addr: multiaddrText(m) }));
 	if (a.flags.has("qr")) printQr(canonical, a, io);
 }
 

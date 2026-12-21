@@ -35,7 +35,7 @@ type tokenVectors struct {
 		Entry        string `json:"entry"`
 		Seq          uint64 `json:"seq"`
 		RevocationID string `json:"revocation_id"`
-		Until        uint64 `json:"bis"`
+		Until        uint64 `json:"until"`
 	} `json:"revocation"`
 }
 

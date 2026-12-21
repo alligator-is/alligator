@@ -1,7 +1,7 @@
 /**
  * Generates vectors/revocation.json (SPEC 8.8, PLANUNG 3.5): valid and invalid
  * revocation entries in both profiles and a sequence for the store per root
- * (results of addRevocation, replies to $revocations, deletion after `bis`).
+ * (results of addRevocation, replies to $revocations, deletion after `until`).
  *
  *   node examples/revocation-vectors.ts ../vectors/revocation.json
  */
@@ -25,7 +25,7 @@ const otherPq = createRoot(new Uint8Array(32).fill(8), "pq");
 const rid = (b: number) => new Uint8Array(64).fill(b);
 const BIS = 1803859200; // 2027-03-01
 const hdr = (alg: number) => encodeValue(new Map<number, Value>([[1, alg]]));
-const payloadOf = (root: Root, seq: Value, id: Uint8Array, bis: Value) => encodeValue([root.rootId, seq, id, bis]);
+const payloadOf = (root: Root, seq: Value, id: Uint8Array, until: Value) => encodeValue([root.rootId, seq, id, until]);
 
 /** COSE_Sign1 with freely chosen parts (for invalid cases). */
 function sign1(o: { root: Root; payload: Uint8Array; prot?: Uint8Array; unprot?: Map<number, Value>; aad?: Uint8Array; key?: Uint8Array }): Uint8Array {
@@ -50,7 +50,7 @@ const add = (name: string, root: "classic" | "pq", entry: Uint8Array, valid: boo
 
 // valid
 add("classic valid", "classic", signRevocation(classic, 1, rid(0xa1), BIS, { deterministic: true }), true);
-add("classic without expiry (bis 0)", "classic", signRevocation(classic, 2, rid(0xa2), 0, { deterministic: true }), true);
+add("classic without expiry (until 0)", "classic", signRevocation(classic, 2, rid(0xa2), 0, { deterministic: true }), true);
 add("pq valid", "pq", signRevocation(pq, 1, rid(0xb1), BIS, { deterministic: true }), true);
 // invalid, classic
 const p1 = payloadOf(classic, 3, rid(0xa3), BIS);
@@ -61,7 +61,7 @@ add("classic root ID in the payload wrong", "classic", sign1({ root: classic, pa
 {
 	const good = signRevocation(classic, 3, rid(0xa3), BIS, { deterministic: true });
 	const bad = good.slice();
-	bad[bad.length - 70] = bad[bad.length - 70]! ^ 1; // one byte in the payload (bis)
+	bad[bad.length - 70] = bad[bad.length - 70]! ^ 1; // one byte in the payload (until)
 	add("classic payload modified afterwards", "classic", bad, false);
 }
 add("classic unprotected header not empty", "classic", sign1({ root: classic, payload: p1, unprot: new Map<number, Value>([[4, Uint8Array.of(1)]]) }), false);
@@ -76,7 +76,7 @@ add("classic algorithm ES256 in the header", "classic", sign1({ root: classic, p
 add("classic seq negative", "classic", sign1({ root: classic, payload: payloadOf(classic, -1, rid(0xa5), BIS) }), false);
 add("classic revocation ID with 63 bytes", "classic", sign1({ root: classic, payload: payloadOf(classic, 5, new Uint8Array(63), BIS) }), false);
 add("classic payload with 5 elements", "classic", sign1({ root: classic, payload: encodeValue([classic.rootId, 5, rid(0xa5), BIS, 0]) }), false);
-add("classic bis as text", "classic", sign1({ root: classic, payload: payloadOf(classic, 5, rid(0xa5), "2027") }), false);
+add("classic until as text", "classic", sign1({ root: classic, payload: payloadOf(classic, 5, rid(0xa5), "2027") }), false);
 add("classic signature with wrong key", "classic", sign1({ root: classic, payload: p1, key: other.seed }), false);
 {
 	// not canonical: length of the signature encoded with 2 instead of 1 byte (59 0040 instead of 58 40)
@@ -115,10 +115,10 @@ const roots = { classic, pq };
 const outCases = cases.map((c) => {
 	const root = roots[c.root];
 	const key = c.rootPqKey === null ? undefined : (c.rootPqKey ?? root.mldsa?.publicKey);
-	let got: { seq: number; revocationId: string; bis: number } | undefined;
+	let got: { seq: number; revocationId: string; until: number } | undefined;
 	try {
 		const r = verifyRevocation(c.entry, root.rootId, key);
-		got = { seq: r.seq, revocationId: toHex(r.revocationId), bis: r.bis };
+		got = { seq: r.seq, revocationId: toHex(r.revocationId), until: r.until };
 	} catch {
 		got = undefined;
 	}

@@ -42,10 +42,10 @@ type Revocation struct {
 	RootID       []byte
 	Seq          uint64
 	RevocationID []byte
-	Bis          uint64
+	Until        uint64
 }
 
-// ParseRevocationPayload reads [root-id, seq: uint, revocation-id (64 bytes), bis: uint]
+// ParseRevocationPayload reads [root-id, seq: uint, revocation-id (64 bytes), until: uint]
 // without signature; the encoding must match exactly.
 func ParseRevocationPayload(payload []byte) (Revocation, bool) {
 	v, err := DecodeValue(payload)
@@ -61,7 +61,7 @@ func ParseRevocationPayload(payload []byte) (Revocation, bool) {
 	if !ok1 || !ok2 || !ok3 || !ok4 || len(id) != 64 || seq > 1<<53-1 || until > 1<<53-1 {
 		return Revocation{}, false
 	}
-	return Revocation{RootID: rid, Seq: seq, RevocationID: id, Bis: until}, true
+	return Revocation{RootID: rid, Seq: seq, RevocationID: id, Until: until}, true
 }
 
 func emptyMap(v any) bool {
@@ -321,7 +321,7 @@ func RemoveRevocationRoot(s *RevocationStore, rootID []byte) {
 }
 
 func revExpired(r Revocation, now time.Time) bool {
-	return r.Bis != 0 && int64(r.Bis) < now.Unix()
+	return r.Until != 0 && int64(r.Until) < now.Unix()
 }
 
 func addToRoot(root *revRoot, entry []byte, now time.Time) (string, Revocation) {
@@ -433,7 +433,7 @@ func RevocationsGapless(s *RevocationStore, rootID []byte) (gapless uint64, know
 	return 0, false
 }
 
-// PruneRevocations deletes expired entries (bis passed, not 0; 8.8, 14.3).
+// PruneRevocations deletes expired entries (until passed, not 0; 8.8, 14.3).
 func PruneRevocations(s *RevocationStore, now time.Time) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -545,7 +545,7 @@ func PollRevocations(ctx context.Context, c *RPCConn, force bool) int {
 	if s == nil || Closed(c) {
 		return 0
 	}
-	// Forget deleted entries (bis passed) in the authorizer too (8.8)
+	// Forget deleted entries (until passed) in the authorizer too (8.8)
 	before := map[string][]byte{}
 	for _, id := range RevokedIDs(s) {
 		before[string(id)] = id

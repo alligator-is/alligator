@@ -28,6 +28,7 @@ import {
 	parseRootIdText,
 	parseTokenText,
 	peerIdText,
+	remoteManifest,
 	type Profile,
 	rootIdText,
 	type RpcConn,
@@ -41,6 +42,7 @@ import {
 } from "@alligator/core";
 import { type Args, many, one } from "./args.ts";
 import type { Io } from "./cli.ts";
+import { fail, msg } from "./i18n.ts";
 
 const DEFAULT_IDENTITY = "admin.seed";
 const DEFAULT_TARGET = "admin.target.json";
@@ -48,18 +50,18 @@ const DEFAULT_TARGET = "admin.target.json";
 /** Remembered target (admin.target.json). Paths relative to the working directory as given. */
 export type Target =
 	| { kind: "local"; node: string; path: string; peer: string; appKey: string; profile: Profile }
-	| { kind: "netz"; peer: string; addr: string; tokens: string[]; appKey: string; profile: Profile };
+	| { kind: "network"; peer: string; addr: string; tokens: string[]; appKey: string; profile: Profile };
 
 /** The admin's own identity (seed in `admin.seed`, 0600); `create` creates it. */
 function identitySeed(a: Args, io: Io, create: boolean): Uint8Array {
 	const path = resolve(io.cwd, one(a, "identity") ?? DEFAULT_IDENTITY);
 	if (!existsSync(path)) {
-		if (!create) throw new Error(`Identität fehlt: ${path} (zuerst „node whoami“)`);
+		if (!create) fail("identityMissing", { path });
 		writeFileSync(path, toHex(io.random(32)) + "\n", { flag: "wx", mode: 0o600 });
-		io.err(`Identität angelegt: ${path} (nie einchecken)`);
+		io.err(msg(io.lang, "identityCreated", { path }));
 	}
 	const seed = fromHex(readFileSync(path, "utf8").trim());
-	if (seed.length !== 32) throw new Error(`${path}: kein Seed (64 Hex-Zeichen)`);
+	if (seed.length !== 32) fail("noSeed", { path });
 	return seed;
 }
 
@@ -70,35 +72,35 @@ async function targetFromArgs(a: Args, io: Io): Promise<Target | undefined> {
 		const n = await loadNodeConfig(resolve(io.cwd, node));
 		const peer = createIdentity(n.seed, n.config.profile).peerId;
 		const path = one(a, "local") ?? configLocalPath(n.config.local, peer, dirname(resolve(io.cwd, node)));
-		if (!path) throw new Error(`${node}: lokaler Transport abgeschaltet („local“: false); --local angeben oder über das Netz verbinden`);
+		if (!path) fail("localOff", { node });
 		return { kind: "local", node, path, peer: peerIdText(peer), appKey: n.config.appKey, profile: n.config.profile };
 	}
 	const peer = one(a, "peer");
 	if (!peer) return undefined;
 	const addr = one(a, "addr");
 	const tokens = many(a, "token");
-	if (!addr || !tokens.length) throw new Error("über das Netz: --peer, --addr (host:port oder Multiaddrs) und --token datei angeben");
+	if (!addr || !tokens.length) fail("networkArgs");
 	if (addr.startsWith("/")) for (const m of addr.split(",")) parseMultiaddr(m); // report early
 	const appKey = one(a, "app-key");
-	if (!appKey) throw new Error("--app-key fehlt");
+	if (!appKey) fail("appKeyMissing");
 	const profile = (one(a, "profile") ?? "pq") as Profile;
-	if (profile !== "pq" && profile !== "classic") throw new Error("--profile pq oder classic");
+	if (profile !== "pq" && profile !== "classic") fail("profileArg");
 	parsePeerIdText(peer);
-	return { kind: "netz", peer, addr, tokens, appKey, profile };
+	return { kind: "network", peer, addr, tokens, appKey, profile };
 }
 
 async function target(a: Args, io: Io): Promise<Target> {
 	const t = await targetFromArgs(a, io);
 	if (t) return t;
 	const path = resolve(io.cwd, one(a, "target") ?? DEFAULT_TARGET);
-	if (!existsSync(path)) throw new Error("kein Ziel: --node node.json oder --peer … angeben, oder zuerst „node connect“");
+	if (!existsSync(path)) fail("noTarget");
 	return JSON.parse(readFileSync(path, "utf8")) as Target;
 }
 
 function hostPort(s: string): { host: string; port: number } {
 	const i = s.lastIndexOf(":");
 	const port = Number(s.slice(i + 1));
-	if (i < 0 || !Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`Adresse nicht lesbar: ${s} (host:port)`);
+	if (i < 0 || !Number.isInteger(port) || port < 1 || port > 65535) fail("addressUnreadable", { s });
 	return { host: s.slice(0, i).replace(/^\[(.*)\]$/, "$1"), port };
 }
 
@@ -132,11 +134,11 @@ async function open(t: Target, a: Args, io: Io): Promise<RpcConn> {
 			const sc = address ? await connectHello(address, cfg, hello) : await connectAddrs((t as { addr: string }).addr.split(",").map(parseMultiaddr), cfg, hello);
 			return serveRpc(sc, CLIENT, { tokens });
 		} catch (e) {
-			if (wait === undefined || !isAlligatorError(e, "handshake")) throw new Error(`Verbindung zu ${t.kind === "local" ? t.path : t.addr} gescheitert: ${(e as Error).message}`);
+			if (wait === undefined || !isAlligatorError(e, "handshake")) fail("connectFailed", { to: t.kind === "local" ? t.path : t.addr, text: (e as Error).message });
 			await new Promise((r) => setTimeout(r, wait));
 		}
 	}
-	throw new Error("unerreichbar");
+	fail("unreachable");
 }
 
 /** Value as text: bytes as `hex:…`, peer IDs in text form. */
@@ -210,13 +212,13 @@ async function whoami(a: Args, io: Io): Promise<void> {
 
 async function connect(a: Args, io: Io): Promise<void> {
 	const t = await targetFromArgs(a, io);
-	if (!t) throw new Error("Ziel fehlt: --node node.json oder --peer <peer-id> --addr host:port --token datei");
+	if (!t) fail("targetMissing");
 	const c = await open(t, a, io);
 	try {
 		const status = await invoke(c, "admin.status", []);
 		const path = resolve(io.cwd, one(a, "target") ?? DEFAULT_TARGET);
 		writeFileSync(path, JSON.stringify(t, null, "\t") + "\n");
-		io.err(`verbunden (${t.kind}), Ziel gemerkt: ${path}`);
+		io.err(msg(io.lang, "connected", { kind: msg(io.lang, t.kind === "local" ? "kindLocal" : "kindNetwork"), path }));
 		printMap(io, status);
 	} finally {
 		closeRpc(c);
@@ -233,7 +235,7 @@ async function stream(a: Args, io: Io, m: string, args: Value[], line: (v: Value
 		const s = source(c, m, args);
 		try {
 			for await (const v of s) io.out(line(v));
-			io.err(`${await s.result} Einträge`);
+			io.err(msg(io.lang, "entries", { n: String(await s.result) }));
 		} catch (e) {
 			throw callFailed(m, e);
 		}
@@ -243,8 +245,8 @@ async function stream(a: Args, io: Io, m: string, args: Value[], line: (v: Value
 function peers(a: Args, io: Io): Promise<void> {
 	return stream(a, io, "admin.peers", [a.flags.has("live")], (v) => {
 		const p = plain(v) as Record<string, unknown>;
-		const end = p.end === undefined ? "" : ` ende=${p.end}`;
-		return `${p["peer-id"]} ${p.direction} ${p.address} seit=${p.since} offen=${p["open-calls"]}${end}`;
+		const end = p.end === undefined ? "" : msg(io.lang, "peerEnd", { end: String(p.end) });
+		return msg(io.lang, "peerLine", { peer: String(p["peer-id"]), direction: String(p.direction), address: String(p.address), since: String(p.since), open: String(p["open-calls"]), end });
 	});
 }
 
@@ -256,7 +258,7 @@ function since(a: Args, io: Io): number {
 	const m = /^(\d+)([dhm])$/.exec(s);
 	if (m) return io.now().getTime() - Number(m[1]) * { d: 86_400_000, h: 3_600_000, m: 60_000 }[m[2] as "d" | "h" | "m"];
 	const d = new Date(s).getTime();
-	if (Number.isNaN(d)) throw new Error(`--since nicht lesbar: ${s}`);
+	if (Number.isNaN(d)) fail("sinceUnreadable", { s });
 	return d;
 }
 
@@ -270,7 +272,7 @@ function log(a: Args, io: Io): Promise<void> {
 
 /** Root ID as text or from a file `….id`. */
 function rootIdArg(s: string | undefined, io: Io): Uint8Array {
-	if (!s) throw new Error("Root-ID fehlt");
+	if (!s) fail("rootIdMissingShort");
 	const p = resolve(io.cwd, s);
 	return parseRootIdText(existsSync(p) ? readFileSync(p, "utf8").trim() : s);
 }
@@ -282,11 +284,11 @@ async function roots(a: Args, io: Io): Promise<void> {
 		else if (cmd === "add") {
 			const pq = one(a, "pq-key");
 			await invoke(c, "admin.roots.add", pq ? [rootIdArg(arg, io), fromHex(readArg(pq, io))] : [rootIdArg(arg, io)]);
-			io.err("Root hinzugefügt");
+			io.err(msg(io.lang, "rootAdded"));
 		} else if (cmd === "remove") {
 			await invoke(c, "admin.roots.remove", [rootIdArg(arg, io)]);
-			io.err("Root entfernt");
-		} else throw new Error("node roots ls | add <root-id> | remove <root-id>");
+			io.err(msg(io.lang, "rootRemoved"));
+		} else fail("usageRoots");
 	});
 }
 
@@ -303,14 +305,14 @@ async function groups(a: Args, io: Io): Promise<void> {
 			for (const [g, rights, prefixes] of (await invoke(c, "admin.groups.ls", [])) as Array<[string, string[], string[]]>)
 				io.out(`${g}: ${[...rights, ...prefixes.map((p) => p + "*")].join(" ")}`);
 		} else if (cmd === "set") {
-			if (!name) throw new Error("Name der Gruppe fehlt");
+			if (!name) fail("groupNameMissing");
 			await invoke(c, "admin.groups.set", [name, many(a, "right"), many(a, "prefix")]);
-			io.err(`Gruppe ${name} gesetzt`);
+			io.err(msg(io.lang, "groupSet", { name }));
 		} else if (cmd === "remove") {
-			if (!name) throw new Error("Name der Gruppe fehlt");
+			if (!name) fail("groupNameMissing");
 			await invoke(c, "admin.groups.remove", [name]);
-			io.err(`Gruppe ${name} entfernt`);
-		} else throw new Error("node groups ls | set <name> [--right m]… [--prefix p.]… | remove <name>");
+			io.err(msg(io.lang, "groupRemoved", { name }));
+		} else fail("usageGroups");
 	});
 }
 
@@ -319,24 +321,24 @@ async function tokens(a: Args, io: Io): Promise<void> {
 	await withNode(a, io, async (c) => {
 		if (cmd === "ls") for (const r of (await invoke(c, "admin.tokens.ls", [])) as Uint8Array[]) io.out(toHex(r));
 		else if (cmd === "put") {
-			if (!arg) throw new Error("Token-Datei fehlt");
+			if (!arg) fail("tokenFileMissing");
 			const t = parseTokenText(readFileSync(resolve(io.cwd, arg), "utf8"));
 			io.out(toHex((await invoke(c, "admin.tokens.put", [tokenText(t)])) as Uint8Array));
 		} else if (cmd === "remove") {
-			if (!arg) throw new Error("token-ref fehlt");
+			if (!arg) fail("tokenRefMissing");
 			await invoke(c, "admin.tokens.remove", [fromHex(arg)]);
-			io.err("Token entfernt");
-		} else throw new Error("node tokens ls | put <datei> | remove <token-ref>");
+			io.err(msg(io.lang, "tokenRemoved"));
+		} else fail("usageTokens");
 	});
 }
 
 async function revocations(a: Args, io: Io): Promise<void> {
 	const [cmd, file] = a.positional;
-	if (cmd !== "put" || !file) throw new Error("node revocations put <datei.rev>");
+	if (cmd !== "put" || !file) fail("usageRevocations");
 	const entry = new Uint8Array(readFileSync(resolve(io.cwd, file)));
 	await withNode(a, io, async (c) => {
 		await invoke(c, "admin.revocations.put", [entry]);
-		io.err("Widerruf eingetragen");
+		io.err(msg(io.lang, "revocationAdded"));
 	});
 }
 
@@ -345,7 +347,7 @@ export function configArgs(pairs: string[]): { [key: string]: Value } {
 	const out: { [key: string]: Value } = {};
 	for (const p of pairs) {
 		const i = p.indexOf("=");
-		if (i < 1) throw new Error(`schlüssel=wert erwartet: ${p}`);
+		if (i < 1) fail("keyValueExpected", { p });
 		const keys = p.slice(0, i).split(".");
 		let o = out;
 		for (const k of keys.slice(0, -1)) o = (o[k] ??= {}) as { [key: string]: Value };
@@ -360,22 +362,36 @@ async function config(a: Args, io: Io): Promise<void> {
 		if (cmd === "get") printMap(io, await invoke(c, "admin.config.get", []));
 		else if (cmd === "set" && pairs.length) {
 			await invoke(c, "admin.config.set", [configArgs(pairs)]);
-			io.err("gespeichert; wirkt nach dem Neustart des Knotens");
-		} else throw new Error("node config get | set schlüssel=wert…");
+			io.err(msg(io.lang, "configSaved"));
+		} else fail("usageConfig");
 	});
 }
 
 /** Export or deletion for a peer ID on this node (SPEC 14.4). */
 async function privacy(a: Args, io: Io): Promise<void> {
 	const [cmd, peer] = a.positional;
-	if ((cmd !== "export" && cmd !== "delete") || !peer) throw new Error("node privacy export | delete <peer-id>");
+	if ((cmd !== "export" && cmd !== "delete") || !peer) fail("usagePrivacy");
 	const id = parsePeerIdText(peer);
 	await withNode(a, io, async (c) => io.out(show(await invoke(c, `admin.privacy.${cmd}`, [id]))));
 }
 
+const KIND_NAMES = ["call", "sink", "source", "duplex", "notify"];
+
+/** Functions and streams of the node: name, kind and description from `$manifest` and `$describe` (SPEC 7). */
+async function methods(a: Args, io: Io): Promise<void> {
+	await withNode(a, io, async (c) => {
+		const list = await remoteManifest(c);
+		const described = plain(await invoke(c, "$describe", [])) as Record<string, { desc?: string } | undefined>;
+		const w = Math.max(0, ...list.map((m) => m.name.length));
+		for (const m of [...list].sort((x, y) => (x.name < y.name ? -1 : 1)))
+			io.out(`${m.name.padEnd(w)}  ${(KIND_NAMES[m.kind] ?? String(m.kind)).padEnd(6)}  ${described[m.name]?.desc ?? ""}`.trimEnd());
+		io.err(msg(io.lang, "methodCount", { n: list.length }));
+	});
+}
+
 async function callCmd(a: Args, io: Io): Promise<void> {
 	const [m, ...args] = a.positional;
-	if (!m) throw new Error("Methode fehlt");
+	if (!m) fail("methodMissing");
 	await withNode(a, io, async (c) => io.out(show(await invoke(c, m, args.map(parseValue)))));
 }
 
@@ -392,5 +408,6 @@ export const NODE_COMMANDS: Record<string, (a: Args, io: Io) => Promise<void>> =
 	revocations,
 	config,
 	privacy,
+	methods,
 	call: callCmd,
 };

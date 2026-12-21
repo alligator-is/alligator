@@ -259,3 +259,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `alligator`, JS `@alligator/core`); Protokoll-Strings `alligator/2 …`; aller Code und die
   Protokoll-Attribute englisch. pkarr nur mit eigenen Relays, keine Mainline-DHT.
   PLANUNG.md, Abschnitt 55; SPEC 0.49.
+- Admin Deutsch und Englisch nach Systemsprache (`--lang de|en`), `token revoke --until`,
+  `node methods`; gemeinsamer Befehl `alligator` eingeplant. PLANUNG.md, Abschnitt 56;
+  SPEC 0.50.

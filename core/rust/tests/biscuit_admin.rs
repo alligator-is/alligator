@@ -99,7 +99,7 @@ fn revocation_from_the_admin() {
         Value::Bytes(unhex(&v["root_id"])),
         Value::Int(r["seq"].as_u64().unwrap().into()),
         Value::Bytes(unhex(&r["revocation_id"])),
-        Value::Int(r["bis"].as_u64().unwrap().into()),
+        Value::Int(r["until"].as_u64().unwrap().into()),
     ]))
     .unwrap();
     assert_eq!(payload, &want_payload);

@@ -99,7 +99,7 @@ const out = {
 	tokens: Object.fromEntries(Object.entries(tokens).map(([k, t]) => [k, toHex(t)])),
 	revocation_ids: ids,
 	cases: cases.map(([token, peer, method, time, allow, name]) => ({ name, token, peer: toHex(peer), method, time, allow })),
-	revocation: { entry: toHex(revocation), seq: 1, revocation_id: ids.basis![0], bis: 1_803_859_200 },
+	revocation: { entry: toHex(revocation), seq: 1, revocation_id: ids.basis![0], until: 1_803_859_200 },
 	token_text: tokenTextCases(Object.fromEntries(Object.entries(tokens).map(([k, t]) => [k, toHex(t)]))),
 };
 writeFileSync(process.argv[2] ?? "../vectors/tokens.json", JSON.stringify(out, null, 2) + "\n");

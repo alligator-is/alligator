@@ -26,7 +26,7 @@ type revocationVectors struct {
 		Valid        bool   `json:"valid"`
 		Seq          uint64 `json:"seq"`
 		RevocationID string `json:"revocationId"`
-		Until        uint64 `json:"bis"`
+		Until        uint64 `json:"until"`
 	} `json:"cases"`
 	Store struct {
 		Root    string            `json:"root"`
@@ -45,7 +45,7 @@ func TestRevocationVectors(t *testing.T) {
 			t.Errorf("%s: %v", c.Name, err)
 			continue
 		}
-		if err == nil && (r.Seq != c.Seq || hex.EncodeToString(r.RevocationID) != c.RevocationID || r.Bis != c.Until) {
+		if err == nil && (r.Seq != c.Seq || hex.EncodeToString(r.RevocationID) != c.RevocationID || r.Until != c.Until) {
 			t.Errorf("%s: %+v", c.Name, r)
 		}
 	}

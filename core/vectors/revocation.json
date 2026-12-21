@@ -21,17 +21,17 @@
 			"valid": true,
 			"seq": 1,
 			"revocationId": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
-			"bis": 1803859200
+			"until": 1803859200
 		},
 		{
-			"name": "classic without expiry (bis 0)",
+			"name": "classic without expiry (until 0)",
 			"root": "classic",
 			"entry": "8443a10127a05869845822ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c025840a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2005840bbcf417d09583c3e42b125d187eaad4be1a5bf0332793bbf055df1a64f2807c30ff72fff4893a1c383e35a6eaa9d0b49a92d9f8b7cc376c2e4569e37d0e29305",
 			"rootPqKey": null,
 			"valid": true,
 			"seq": 2,
 			"revocationId": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2",
-			"bis": 0
+			"until": 0
 		},
 		{
 			"name": "pq valid",
@@ -41,7 +41,7 @@
 			"valid": true,
 			"seq": 1,
 			"revocationId": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1",
-			"bis": 1803859200
+			"until": 1803859200
 		},
 		{
 			"name": "classic without external_aad",
@@ -121,7 +121,7 @@
 			"valid": false
 		},
 		{
-			"name": "classic bis as text",
+			"name": "classic until as text",
 			"root": "classic",
 			"entry": "8443a10127a0586d845822ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c055840a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a564323032375840953beca35e028a755ef4ef79ba282531a35dbe70da1a669c78e9f234d5500a6ef1f1a1997c89aec001a072bfd20cdd2c7637c9cfee424e902d90d79431869808",
 			"rootPqKey": null,

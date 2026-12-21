@@ -20,6 +20,7 @@ function makeIo(cwd: string, pass = "richtig-lange-passphrase") {
 		passphrase: async () => pass,
 		now: () => NOW,
 		random: (len) => new Uint8Array(len).fill(++n),
+		lang: "de",
 	};
 	return { io, out, err };
 }
@@ -62,7 +63,7 @@ for (const profile of ["classic", "pq"] as const) {
 		const pqKey = profile === "pq" ? (await import("@alligator/core")).decryptRootFile(readFileSync(join(dir, "root.root")), "richtig-lange-passphrase").mldsa!.publicKey : undefined;
 		const entries = log.map((e) => verifyRevocation(e as Uint8Array, parseRootIdText(rootId), pqKey));
 		assert.deepEqual(entries.map((e) => e.seq), [1, 2]);
-		assert.equal(entries[0]!.bis, Date.parse("2027-01-19T12:00:00Z") / 1000, "bis = expiry of the token");
+		assert.equal(entries[0]!.until, Date.parse("2027-01-19T12:00:00Z") / 1000, "until = expiry of the token");
 		assert.deepEqual(readFileSync(join(dir, "revocation-2.rev")), Buffer.from(log[1] as Uint8Array));
 	});
 }
@@ -96,14 +97,14 @@ test("node init and node check (PLANUNG 3.2)", async (t) => {
 	const { io, out, err } = makeIo(dir);
 	assert.equal(await run(["root", "init", "--pq"], io), 0);
 	out.length = 0;
-	assert.equal(await run(["node", "init", "--app-key", "netz", "--root", "root.root.id", "--dir", "knoten"], io), 0, err.at(-1));
+	assert.equal(await run(["node", "init", "--app-key", "net", "--root", "root.root.id", "--dir", "node-dir"], io), 0, err.at(-1));
 	assert.equal(out.at(-1), "config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/0.0.0.0/tcp/4100");
-	assert.match(readFileSync(join(dir, "knoten", "node.seed"), "utf8"), /^[0-9a-f]{64}\n$/);
-	assert.equal(await run(["node", "init", "--app-key", "netz", "--dir", "knoten"], io), 1, "overwrites nothing");
+	assert.match(readFileSync(join(dir, "node-dir", "node.seed"), "utf8"), /^[0-9a-f]{64}\n$/);
+	assert.equal(await run(["node", "init", "--app-key", "net", "--dir", "node-dir"], io), 1, "overwrites nothing");
 	assert.match(err.at(-1)!, /gibt es schon/);
-	assert.equal(await run(["node", "check", join("knoten", "node.json")], io), 0);
-	writeFileSync(join(dir, "knoten", "access.datalog"), 'group_right("a", "b")');
-	assert.equal(await run(["node", "check", join("knoten", "node.json")], io), 1);
+	assert.equal(await run(["node", "check", join("node-dir", "node.json")], io), 0);
+	writeFileSync(join(dir, "node-dir", "access.datalog"), 'group_right("a", "b")');
+	assert.equal(await run(["node", "check", join("node-dir", "node.json")], io), 1);
 	assert.match(err.at(-1)!, /access\.datalog, line 1: ";" expected/);
 	assert.equal(await run(["node", "init", "--dir", "leer"], io), 1, "appKey missing");
 	assert.match(err.at(-1)!, /appKey/);

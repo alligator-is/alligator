@@ -296,7 +296,7 @@ export function decryptRootFile(file: Uint8Array, passphrase: string): Root {
 // ---------------------------------------------------------------------------
 // Revocation (SPEC 8.8)
 
-export type Revocation = { rootId: Uint8Array; seq: number; revocationId: Uint8Array; bis: number };
+export type Revocation = { rootId: Uint8Array; seq: number; revocationId: Uint8Array; until: number };
 
 /** COSE algorithms: EdDSA and ML-DSA-65 (draft-ietf-cose-dilithium). */
 const ALG_EDDSA = -8;
@@ -305,15 +305,15 @@ const header = (alg: number) => encodeValue(new Map<number, Value>([[1, alg]]));
 
 function revocationPayload(r: Revocation): Uint8Array {
 	if (r.revocationId.length !== 64) throw alligatorError("revocation-id", "revocation ID must be 64 bytes long");
-	return encodeValue([r.rootId, r.seq, r.revocationId, r.bis]);
+	return encodeValue([r.rootId, r.seq, r.revocationId, r.until]);
 }
 
 /**
  * Signs a revocation: profile `classic` as `COSE_Sign1` with Ed25519, profile `pq` as
  * `COSE_Sign` with two signatures (Ed25519 and ML-DSA-65); `external_aad = "alligator/2 revoke"`.
  */
-export function signRevocation(root: Root, seq: number, revocationId: Uint8Array, bis: number, opts: { deterministic?: boolean } = {}): Uint8Array {
-	const payload = revocationPayload({ rootId: root.rootId, seq, revocationId, bis });
+export function signRevocation(root: Root, seq: number, revocationId: Uint8Array, until: number, opts: { deterministic?: boolean } = {}): Uint8Array {
+	const payload = revocationPayload({ rootId: root.rootId, seq, revocationId, until });
 	if (!root.mldsa) {
 		const prot = header(ALG_EDDSA);
 		const sig = ed25519.sign(encodeValue(["Signature1", prot, REVOKE_AAD, payload]), root.seed);
@@ -333,7 +333,7 @@ export function signRevocation(root: Root, seq: number, revocationId: Uint8Array
  * Checks a revocation against the root ID (in profile `pq` with the root's ML-DSA key).
  * Strictly per 8.8: headers exactly as prescribed (unprotected empty, in `COSE_Sign` also the
  * protected header of the whole), payload exactly the canonical encoding of
- * `[root-id, seq: uint, revocation-id (64 bytes), bis: uint]`.
+ * `[root-id, seq: uint, revocation-id (64 bytes), until: uint]`.
  */
 export function verifyRevocation(entry: Uint8Array, rootId: Uint8Array, rootPqKey?: Uint8Array): Revocation {
 	const bad = () => alligatorError("revocation", "invalid revocation");
@@ -377,12 +377,12 @@ export function parseRevocationPayload(payload: Uint8Array): Revocation | undefi
 		return undefined;
 	}
 	if (!Array.isArray(p) || p.length !== 4) return undefined;
-	const [rid, seq, revocationId, bis] = p;
+	const [rid, seq, revocationId, until] = p;
 	const uint = (x: Value | undefined): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
-	if (!(rid instanceof Uint8Array) || !uint(seq) || !(revocationId instanceof Uint8Array) || revocationId.length !== 64 || !uint(bis)) return undefined;
+	if (!(rid instanceof Uint8Array) || !uint(seq) || !(revocationId instanceof Uint8Array) || revocationId.length !== 64 || !uint(until)) return undefined;
 	// decodeValue reads integers as floats (e.g. 1.0) as numbers; the encoding must match exactly.
-	if (!equalBytes(encodeValue([rid, seq, revocationId, bis]), payload)) return undefined;
-	return { rootId: rid, seq, revocationId, bis };
+	if (!equalBytes(encodeValue([rid, seq, revocationId, until]), payload)) return undefined;
+	return { rootId: rid, seq, revocationId, until };
 }
 
 /** Payload of a revocation from an entry, without checking the signature (for mapping to the root). */

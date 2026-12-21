@@ -18,7 +18,7 @@ import { connectHello, type AcceptOptions } from "./transport.ts";
 
 type V = {
 	roots: { classic: { rootId: string }; pq: { rootId: string; rootPqKey: string }; other: { rootId: string } };
-	cases: Array<{ name: string; root: "classic" | "pq"; entry: string; rootPqKey: string | null; valid: boolean; seq?: number; revocationId?: string; bis?: number }>;
+	cases: Array<{ name: string; root: "classic" | "pq"; entry: string; rootPqKey: string | null; valid: boolean; seq?: number; revocationId?: string; until?: number }>;
 	store: { root: string; now: string; entries: Record<string, string>; steps: Array<Record<string, unknown>> };
 };
 const v = JSON.parse(readFileSync(new URL("../../vectors/revocation.json", import.meta.url), "utf8")) as V;
@@ -33,7 +33,7 @@ test("vectors: verify entries (8.8)", () => {
 			got = undefined;
 		}
 		assert.equal(!!got, c.valid, c.name);
-		if (got) assert.deepEqual({ seq: got.seq, revocationId: toHex(got.revocationId), bis: got.bis }, { seq: c.seq, revocationId: c.revocationId, bis: c.bis }, c.name);
+		if (got) assert.deepEqual({ seq: got.seq, revocationId: toHex(got.revocationId), until: got.until }, { seq: c.seq, revocationId: c.revocationId, until: c.until }, c.name);
 	}
 });
 
@@ -64,7 +64,7 @@ test("store on disk: loaded and verified again", (t) => {
 	assert.deepEqual(readdirSync(dir), [v.store.root]);
 	const s2 = createRevocationStore(roots, { dir, now: new Date(v.store.now) });
 	assert.deepEqual(revocationsSince(s2, fromHex(v.store.root), 0).maxSeq, 5);
-	assert.equal(revokedIds(s2).length, 1); // after deletion only seq 2 remains (bis 0)
+	assert.equal(revokedIds(s2).length, 1); // after deletion only seq 2 remains (until 0)
 });
 
 // ---- over a connection ----

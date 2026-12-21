@@ -147,7 +147,7 @@ test("revocation in both profiles (8.8)", () => {
 		const root = createRoot(seed, profile);
 		const e = signRevocation(root, 1, rid, 1_800_000_000);
 		const r = verifyRevocation(e, root.rootId, root.mldsa?.publicKey);
-		assert.deepEqual(r, { rootId: root.rootId, seq: 1, revocationId: rid, bis: 1_800_000_000 });
+		assert.deepEqual(r, { rootId: root.rootId, seq: 1, revocationId: rid, until: 1_800_000_000 });
 		const foreign = createRoot(new Uint8Array(32).fill(9), profile);
 		assert.throws(() => verifyRevocation(e, foreign.rootId, foreign.mldsa?.publicKey), (x) => isAlligatorError(x, "revocation"));
 		const broken = e.slice();

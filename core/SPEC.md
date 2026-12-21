@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.49)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.50)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1577,6 +1577,16 @@ Verbindung belegen.
     `ERROR 400` und der Meldung ab `input` (z. B. `input.n: type`) und bricht den
     Handler ab; das falsche Item erreicht ihn nicht. `item` und `result` beschreiben die
     eigene Ausgabe.
+  - **Ausgaben prüfen** (eingeplant 2026-12-21, A.2; noch nicht umgesetzt): Der
+    aufgerufene Knoten SOLL Ergebnis und Items vor dem Senden gegen `result` bzw. `item`
+    prüfen. Bei einem Verstoß geht `ERROR 500` ohne Text hinaus (wie ein Absturz, keine
+    Schema-Details an Fremde), lokal meldet der Hook `onHandlerError` die Stelle, z. B.
+    `result.total: type` oder `item.n: min`; ein Stream endet dabei. Abschaltbar pro
+    Knoten, wenn die Prüfung zu teuer ist. Der Aufrufer KANN mit der Option `validate`
+    selbst prüfen: Die Bibliothek holt `$describe` (pro Manifest-Hash zwischengespeichert)
+    und prüft jedes Item und das Ergebnis; beim ersten Verstoß bricht sie den Aufruf mit
+    `CANCEL` ab und meldet lokal `result: …` bzw. `item: …`. So muss er einem fremden
+    Knoten nicht blind trauen.
   Eine Methode KANN eine kleinere Grenze für die Item-Größe festlegen.
 - **Audit-Log**: Ein Knoten SOLL protokollieren: abgelehnte Aufrufe (403) mit Peer-ID
   und Methode, Verbindungsfehler (5.1), ungültige Tokens, abgewiesene Verbindungen
@@ -1689,7 +1699,8 @@ deshalb nur eine Übergangsoption.
 ## 11. Verwaltung
 
 Verwaltet wird ein Netz mit dem Werkzeug `alligator-admin` (Befehlszeile und lokale
-Oberfläche, siehe `PLANUNG.md`). Dieser Abschnitt legt fest, was jede
+Oberfläche, siehe `PLANUNG.md`; Ausgaben deutsch oder englisch nach Systemsprache,
+`--lang de|en`; eingeplant ist ein gemeinsamer Befehl `alligator`, A.2). Dieser Abschnitt legt fest, was jede
 Knoten-Implementierung dafür anbieten MUSS, damit ein Admin Knoten in JS, Go und Rust
 gleich verwalten kann.
 
@@ -2505,6 +2516,11 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 4. **Adressen**: Peer-ID-Textform, Multiaddr, Adress-Records (mit `static-ek`), Tickets,
    `$lookup`, mDNS mit verdeckter ID, verschlüsselte pkarr-Einträge;
    Verbindungsmanager (13.1) und Lastverteilung (13.5).
+   Davor die **Prüfung der Ausgaben** gegen `result` und `item` (9.3, beim Aufgerufenen
+   SOLL, beim Aufrufer mit `validate`) und ein **gemeinsamer Befehl `alligator`** (entschieden 2026-12-21): `alligator run
+   [node.json]` startet einen Knoten, `alligator root|token|ticket|node …` verwaltet wie
+   bisher `alligator-admin`, das darin aufgeht. Offline-Befehle mit Root-Schlüssel und
+   Befehle an laufende Knoten bleiben getrennte Unterbefehle.
    Danach **Phase 4b, NAT**: Port-Mapping, `nat.observed`, `nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
@@ -2846,6 +2862,19 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Admin Deutsch und Englisch, 2026-12-21):
+- `alligator-admin` gibt alles für Menschen über einen Katalog aus (rund 90 Meldungen, je
+  Deutsch und Englisch mit gleichen Platzhaltern, im Test geprüft). Die Sprache kommt aus
+  `--lang`, `ALLIGATOR_LANG`, `LC_ALL`, `LC_MESSAGES`, `LANG`, `LANGUAGE` (ohne `C` und
+  `POSIX`) und sonst aus der Systemsprache; `de…` heißt Deutsch, alles andere Englisch.
+  Fehler tragen einen Schlüssel und werden erst bei der Ausgabe übersetzt.
+- Keine deutschen Argumente mehr: `token revoke --until` (vorher `--bis`), Ziel-Art
+  `network` in `admin.target.json`, Feld `until` der Widerrufe in allen drei Sprachen und
+  in den Vektoren. Unbekannte Optionen lehnt der Admin jetzt ab (vorher still übergangen).
+- Neu `node methods`: Funktionen und Streams des Knotens mit Art und Beschreibung aus
+  `$manifest` und `$describe` (7). Ob ein Aufruf erlaubt ist, entscheidet weiter der
+  Knoten beim Aufruf.
 
 Im Code geprüft (Umbenennung und Englisch, 2026-12-21):
 - Ordner `core/` statt `wire/`; Go-Modul und -Paket `alligator`, Rust-Crate `alligator`,
@@ -3244,6 +3273,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.49 → 0.50 (Admin Deutsch und Englisch, Befehl `alligator` eingeplant)
+
+- **11**: `alligator-admin` gibt deutsch oder englisch aus (Systemsprache, `--lang`);
+  `token revoke --until`; `node methods` listet Funktionen und Streams.
+- **8.8**: Feld der Widerrufe auch im Code `until` (Bytes unverändert).
+- **A.2**: gemeinsamer Befehl `alligator` (`run` und Verwaltung) und die Prüfung der
+  Ausgaben gegen `result`/`item` (9.3) vor Phase 4b eingeplant.
+- **A.5**: Admin-Katalog geprüft.
 
 ### 0.48 → 0.49 (Alligator v2, englische Attribute, keine Mainline-DHT)
 

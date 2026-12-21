@@ -67,7 +67,7 @@ for (const lang of Object.keys(PEERS)) {
 		// over the network with token right_prefix("admin.")
 		const net = ["--peer", n.peer, "--addr", n.addr, "--token", "admin.token", "--app-key", "test", "--profile", "classic"];
 		await ok("node", "connect", ...net);
-		assert.deepEqual(JSON.parse(readFileSync(join(dir, "admin.target.json"), "utf8")).kind, "netz");
+		assert.deepEqual(JSON.parse(readFileSync(join(dir, "admin.target.json"), "utf8")).kind, "network");
 		const peers = await ok("node", "peers");
 		// local with the same identity as over the network (admin.seed)
 		const localPeers = await ok("node", "peers", "--node", "knoten/node.json", "--local", local);

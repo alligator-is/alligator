@@ -264,7 +264,7 @@ export function removePeer(az: Authorizer, peer: Uint8Array): void {
 
 /** Adds revocations: affected tokens are dropped, the cache is cleared (8.5, 8.8). */
 /**
- * Forgets revoked IDs whose entry was deleted after `bis` (8.8): the token has
+ * Forgets revoked IDs whose entry was deleted after `until` (8.8): the token has
  * expired anyway by then, and the list does not grow forever.
  */
 export function forgetRevoked(az: Authorizer, ids: Uint8Array[]): void {

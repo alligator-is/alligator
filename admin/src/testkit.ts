@@ -15,7 +15,7 @@ export const PEERS: Record<string, [string, string[]]> = {
 	rust: [join(CORE, `rust/target/debug/peer${exe}`), []],
 };
 
-export function makeIo(cwd: string) {
+export function makeIo(cwd: string, lang: "de" | "en" = "de") {
 	const out: string[] = [];
 	const err: string[] = [];
 	const io: Io = {
@@ -25,6 +25,7 @@ export function makeIo(cwd: string) {
 		passphrase: async () => "richtig-lange-passphrase",
 		now: () => new Date(),
 		random: (len) => new Uint8Array(randomBytes(len)),
+		lang,
 	};
 	const cmd = async (...argv: string[]): Promise<{ code: number; out: string; err: string }> => {
 		out.length = 0;

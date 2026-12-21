@@ -63,7 +63,7 @@ test("own key as root (8.1, K8)", async () => {
 	assert.equal(authorize(pq, { peer: p1, method: "kontakte.list", kind: 0, now: new Date("2027-01-01T00:00:00Z") }).allow, true);
 });
 
-test("revocation forgotten after bis (8.8)", async () => {
+test("revocation forgotten after until (8.8)", async () => {
 	const sc = v.scenarios[0]!;
 	const az = await createAuthorizer({ profile: sc.profile, node: fromHex(v.node), roots: sc.roots.map(fromHex), access: parseAccess(v.access), limits: { ...v.limits, tokensPerPeer: 8 } });
 	const p1 = fromHex(v.peers.P1!);

@@ -3,6 +3,7 @@
  * versions 1 to 40, error correction L, M, Q, H, mask by the four penalty rules.
  * Tickets in upper case fit the alphanumeric mode (base32 only uses A–Z, 2–7).
  */
+import { fail } from "./i18n.ts";
 
 export type Ecc = "L" | "M" | "Q" | "H";
 export type Qr = { version: number; ecc: Ecc; mask: number; size: number; modules: boolean[][] };
@@ -102,7 +103,7 @@ export function qrData(text: string, ecc: Ecc): { version: number; data: number[
 			break;
 		}
 	}
-	if (!version) throw new Error(`zu lang für einen QR-Code (${count} Zeichen)`);
+	if (!version) fail("qrTooLong", { count });
 	const bits: number[] = [];
 	const put = (value: number, n: number) => {
 		for (let i = n - 1; i >= 0; i--) bits.push((value >>> i) & 1);

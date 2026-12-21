@@ -1397,6 +1397,24 @@ await node.call('kunden.lesen', [id], { verteilung: { schluessel: id } })
 
 - **Phase 4** (Adressen) wird erweitert: Verbindungsmanager mit automatischem Aufbau,
   Neuaufbau und dauerhaften Verbindungen; Lastverteilung.
+- **Neuer Schritt: Ausgaben prüfen** (entschieden 2026-12-21, vor dem Befehl
+  `alligator`): Bisher prüft der Knoten nur `args` und `input`. Neu prüft der Aufgerufene
+  auch Ergebnis und Items gegen `result` und `item` aus `$describe`, bevor er sie sendet:
+  Verstoß → `ERROR 500` ohne Text, Stelle nur lokal über `onHandlerError` (z. B.
+  `result.total: type`), Stream endet; pro Knoten abschaltbar. Der Aufrufer kann mit der
+  Option `validate` selbst prüfen (Beschreibung aus `$describe`, pro Manifest-Hash
+  zwischengespeichert; beim Verstoß `CANCEL` und lokaler Fehler `item: …`/`result: …`).
+  In allen drei Sprachen mit gemeinsamen Vektoren (Verstöße bei Ergebnis, erstem und
+  späterem Item, Aufrufer mit und ohne `validate`). Dazu zeigt `node methods --schema`
+  die Schemas an.
+- **Neuer Schritt: ein Befehl `alligator`** (entschieden 2026-12-21, vor dem
+  Verbindungsmanager): `alligator run [node.json]` startet einen Knoten (zuerst die
+  JS-Implementierung, Konfiguration wie in SPEC 11.4), `alligator root|token|ticket|node …`
+  verwaltet wie bisher `alligator-admin`, das darin aufgeht; `alligator invite …` kommt
+  mit Phase 4c dazu. Die Trennung bleibt als Unterbefehle: `root`, `token` und `ticket`
+  laufen offline mit dem Root-Schlüssel, `node …` spricht mit einem laufenden Knoten.
+  Go und Rust behalten ihre Bibliotheken zum Einbetten; ein eigenes `run` dort nur bei
+  Bedarf.
 - **Neue Phase 4b: NAT**: Port-Mapping, `nat.observed`, `nat.dialback`, Relay, Hole
   Punching. Braucht Duplex-Streams (Phase 2) und Rechte (Phase 3).
 - **Neue Phase 4c: Einladungen** (entschieden 2026-12-21, direkt nach Phase 4b): Der
@@ -2646,3 +2664,22 @@ genutzt**; pkarr bleibt nur mit eigenen Relays.
 | U4 | Code | Kommentare, Bezeichner, Testnamen, Fehlertexte, Vektor-Namen und -Kommentare englisch in Go, TS, Rust, Interop und Beispielen; Fehlerpräfix in Go `alligator: `; `alligatorError` statt `wireError`. |
 | U5 | Admin | Bezeichner und Kommentare englisch; Ausgaben vorerst deutsch, danach Katalog Deutsch/Englisch. |
 | U6 | Mainline-DHT | SPEC 2, PLANUNG 20 und Übersicht: pkarr nur mit eigenen Relays; weltweite Suche über Phase 4d. |
+
+## 56. Admin Deutsch und Englisch – ✅ übernommen in SPEC 0.50 (8.8, 11, A.2, A.5)
+
+Entschieden 2026-12-21: `alligator-admin` spricht Deutsch oder Englisch nach
+Systemsprache; „deutsche Argumente weg machen“, z. B. `--bis`. Dazu gewünscht: ein Befehl,
+der die Funktionen und Streams eines Knotens auflistet, und ein gemeinsamer Befehl
+`alligator` statt getrennter Werkzeuge (eingeplant, 10.7).
+
+| # | Was | Umsetzung |
+|---|---|---|
+| M1 | Katalog | `admin/src/i18n.ts`: jede Meldung als `{ de, en }`, Platzhalter `{name}`; `msg(lang, key, params)`; Fehler mit `fail(key, params)` werfen einen Schlüssel und werden erst bei der Ausgabe übersetzt (`errorText`). Fehler aus `@alligator/core` bleiben englisch. Hilfe, Vorlage für `access.datalog`, Zeilen von `node peers` und `ticket show` gehören dazu. |
+| M2 | Sprache | `--lang de|en` vor allem anderen; sonst `ALLIGATOR_LANG`, `LC_ALL`, `LC_MESSAGES`, `LANG`, `LANGUAGE` (ohne `C`/`POSIX`), sonst `Intl` (Systemsprache unter Windows). `de`, `de-CH`, `de_CH.UTF-8` und `German_Switzerland.1252` sind Deutsch, alles andere Englisch. |
+| M3 | Keine deutschen Argumente | `token revoke --until` ohne Alias `--bis`; `admin.target.json` mit `"kind": "network"`; Feld `until` der Widerrufe in JS, Go, Rust und in `revocation.json`/`tokens.json` (nur Namen, Bytes gleich). Unbekannte Optionen sind jetzt ein Fehler mit Hinweis auf `--help`. |
+| M4 | `node methods` | Liste aus `$manifest` (Name, Art: call, sink, source, duplex, notify) und `$describe` (Beschreibung), sortiert. Erlaubt oder nicht zeigt die Liste nicht: Das entscheidet der Authorizer erst beim Aufruf, eine Vorab-Prüfung pro Methode gibt es im Protokoll nicht. |
+| M5 | Tests | Bisherige Tests mit `lang: "de"`; neu `i18n.test.ts`: Erkennung, beide Sprachen je Meldung mit gleichen Platzhaltern, Fehler erst bei der Ausgabe übersetzt, Befehlszeile englisch, `--lang`, `--bis` abgelehnt, `--until` geht. |
+
+Offen bleiben: eine Vorab-Anzeige, welche Methoden ein Token erlaubt (bräuchte eine
+Protokoll-Methode oder die Auswertung des Tokens im Admin); die Prüfung der Ausgaben gegen
+`result` und `item` und der Befehl `alligator` (beide eingeplant, 10.7).
