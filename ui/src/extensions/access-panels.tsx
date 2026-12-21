@@ -11,7 +11,7 @@ import { NotificationServiceIdentity, ShellServiceIdentity, type IShellService }
 import { groups as readGroups, words } from "../services/admin-forms.ts"
 import { useOptionalService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { ConfirmButton, NoNode, shortId, useNodeData, useSelectedNode, useViewStyles } from "./node-view.tsx"
+import { ConfirmButton, NoNode, useNodeData, useSelectedNode, useViewStyles, IdText, LoadError } from "./node-view.tsx"
 
 /** Runs an action and tells the user it worked; errors are already reported by the network service. */
 export function useAction() {
@@ -48,7 +48,7 @@ export function RootsPanel() {
 	const styles = useViewStyles()
 	const t = useText()
 	const { id, network } = useSelectedNode()
-	const roots = useNodeData(id, (n) => network.admin(n, "roots.ls", []) as Promise<string[]>)
+	const roots = useNodeData(id, (n) => network.admin(n, "roots.ls", [], true) as Promise<string[]>)
 	const action = useAction()
 	const [root, setRoot] = useState("")
 	const [pqKey, setPqKey] = useState("")
@@ -59,10 +59,11 @@ export function RootsPanel() {
 				<Caption1 className={`${styles.hint} ${styles.grow}`}>{t("roots.hint")}</Caption1>
 				<Reload busy={roots.busy} onClick={() => void roots.reload()} />
 			</div>
+			<LoadError error={roots.error} />
 			{roots.data?.length === 0 ? <Caption1 className={styles.hint}>{t("roots.none")}</Caption1> : null}
 			{(roots.data ?? []).map((r) => (
 				<div key={r} className={styles.item}>
-					<Tooltip content={r} relationship="description"><Text className={`${styles.mono} ${styles.grow}`}>{shortId(r, 16)}</Text></Tooltip>
+					<span className={styles.grow}><IdText id={r} keep={16} /></span>
 					<ConfirmButton size="small" appearance="subtle" icon={<DeleteRegular />} disabled={action.busy}
 						onConfirm={() => void action.run("roots.removed", () => network.admin(id, "roots.remove", [r]), roots.reload)}>
 						{t("view.remove")}
@@ -111,6 +112,7 @@ export function GroupsPanel() {
 				<Caption1 className={`${styles.hint} ${styles.grow}`}>{t("groups.hint")}</Caption1>
 				<Reload busy={list.busy} onClick={() => void list.reload()} />
 			</div>
+			<LoadError error={list.error} />
 			{list.data?.length === 0 ? <Caption1 className={styles.hint}>{t("groups.none")}</Caption1> : null}
 			{(list.data ?? []).map((g) => (
 				<div key={g.name} className={styles.item} style={{ cursor: "pointer" }} onClick={() => edit(g)}>
@@ -152,11 +154,12 @@ export function TokensPanel() {
 				<Caption1 className={`${styles.hint} ${styles.grow}`}>{t("tokens.hint")}</Caption1>
 				<Reload busy={list.busy} onClick={() => void list.reload()} />
 			</div>
+			<LoadError error={list.error} />
 			{list.data?.length === 0 ? <Caption1 className={styles.hint}>{t("tokens.none")}</Caption1> : null}
 			{(list.data ?? []).map((r) => (
 				<div key={r} className={styles.item}>
 					<Tooltip content={r.replace(/^hex:/, "")} relationship="description">
-						<Text className={`${styles.mono} ${styles.grow}`}>{shortId(r.replace(/^hex:/, ""), 12)}</Text>
+						<span className={styles.grow}><IdText id={r.replace(/^hex:/, "")} keep={12} /></span>
 					</Tooltip>
 					<ConfirmButton size="small" appearance="subtle" icon={<DeleteRegular />} disabled={action.busy}
 						onConfirm={() => void action.run("tokens.removed", () => network.call(id, "admin.tokens.remove", [r]), list.reload)}>

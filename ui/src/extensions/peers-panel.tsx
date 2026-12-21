@@ -1,10 +1,10 @@
-import { Badge, Caption1, Tooltip } from "@fluentui/react-components"
+import { Badge, Caption1 } from "@fluentui/react-components"
 import { PeopleRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import { ShellServiceIdentity } from "../core/identities.ts"
 import { peersReducer, type PeerItem } from "../services/live.ts"
 import { useText } from "../shell/Shell.tsx"
-import { NoNode, shortId, timeText, useLive, useSelectedNode, useViewStyles } from "./node-view.tsx"
+import { NoNode, timeText, useLive, useSelectedNode, useViewStyles, IdText } from "./node-view.tsx"
 
 /** Status of a live list as a badge. */
 export function LiveBadge({ status }: { status: string | undefined }) {
@@ -38,7 +38,7 @@ export function PeersPanel() {
 				<tbody>
 					{peers.map((p) => (
 						<tr key={`${p["peer-id"]} ${p.since} ${p.address}`}>
-							<td className={styles.td}><Tooltip content={p["peer-id"]} relationship="description"><span>{shortId(p["peer-id"])}</span></Tooltip></td>
+							<td className={styles.td}><IdText id={p["peer-id"]} size={100} /></td>
 							<td className={styles.td}>{t("peers.dir." + p.direction)}</td>
 							<td className={styles.tdWrap}>{p.address}</td>
 							<td className={styles.td}>{timeText(p.since)}</td>

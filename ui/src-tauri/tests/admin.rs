@@ -61,7 +61,11 @@ fn identity_is_created_once() {
     let a = load_identity(&dir.join("app")).unwrap();
     let b = load_identity(&dir.join("app")).unwrap();
     assert_eq!(a, b);
-    assert!(own_peer(&a).len() > 20);
+    // one identity, one peer ID per profile
+    let pq = own_peer(&a, alligator::identity::Profile::Pq);
+    let classic = own_peer(&a, alligator::identity::Profile::Classic);
+    assert!(pq.len() > 20 && classic.len() > 20);
+    assert_ne!(pq, classic);
     std::fs::write(dir.join("bad").join("identity.seed"), "xyz").unwrap_or_else(|_| {
         std::fs::create_dir_all(dir.join("bad")).unwrap();
         std::fs::write(dir.join("bad").join("identity.seed"), "xyz").unwrap();
@@ -131,9 +135,10 @@ async fn connect_call_describe() {
         "kind": "network", "peer": n.peer, "addr": n.addresses[0], "appKey": "ui-test", "profile": "pq", "tokens": []
     }))
     .unwrap();
+    // reported as "not admitted" with the target, not as a bare 502 (SPEC 11)
     let e = connect(&c, &network_input).await.unwrap_err();
-    assert_eq!(e.code, "callFailed");
-    assert_eq!(e.params["code"], "502");
+    assert_eq!(e.code, "notAdmitted");
+    assert!(!e.params["to"].is_empty(), "{:?}", e.params);
 
     close_all(&c).await;
     close_node(&n);

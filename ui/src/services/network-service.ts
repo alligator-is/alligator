@@ -69,7 +69,7 @@ export function createNetworkService(
 				},
 			}
 		}),
-		admin: (id, op, args) => guarded("network.adminFailed", () => connection.admin(id, op, args)),
+		admin: (id, op, args, quiet) => quiet ? connection.admin(id, op, args) : guarded("network.adminFailed", () => connection.admin(id, op, args)),
 	}
 }
 

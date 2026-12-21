@@ -172,7 +172,8 @@ export interface IConnectionService {
 	/** Whether the app runs inside Tauri (false: browser preview without the Rust part). */
 	readonly available: boolean
 	/** Info of the app's Rust part: version and own peer ID. */
-	appInfo(): Promise<{ version: string, peer: string }>
+	/** Version and own peer ID (`peer` in profile pq, `peerClassic` in classic; same seed). */
+	appInfo(): Promise<{ version: string, peer: string, peerClassic: string }>
 	/** Opens a connection. */
 	connect(target: TargetInput): Promise<ConnectionInfo>
 	/** Closes a connection. */
@@ -229,7 +230,8 @@ export interface INetworkService {
 	/** Follows a stream until the result is disposed; errors on opening are reported and rethrown. */
 	openStream(id: number, method: string, args: unknown[], onEvent: (e: StreamEvent) => void): Promise<IDisposable>
 	/** An admin operation; errors are reported and rethrown. */
-	admin(id: number, op: AdminOp, args: string[]): Promise<unknown>
+	/** `quiet`: errors only rethrown (a view shows them itself). */
+	admin(id: number, op: AdminOp, args: string[], quiet?: boolean): Promise<unknown>
 }
 /** Identity of the {@link INetworkService}. */
 export const NetworkServiceIdentity = createIdentity<INetworkService>("NetworkService")
@@ -327,7 +329,8 @@ export interface IRunService {
 	forget(): Promise<void>
 	refresh(): Promise<void>
 	init(input: InitInput): Promise<string>
-	readConfig(path: string): Promise<string>
+	/** `quiet`: errors only rethrown (automatic loading, e.g. a remembered path that is gone). */
+	readConfig(path: string, quiet?: boolean): Promise<string>
 	checkConfig(text: string): Promise<ConfigIssue[]>
 	writeConfig(path: string, text: string): Promise<void>
 	/** JSON Schema of `node.json` (from the Rust rules). */

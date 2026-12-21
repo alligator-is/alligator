@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react"
-import { Button, Caption1, Input, Switch, Tooltip } from "@fluentui/react-components"
+import { Button, Caption1, Input, Switch } from "@fluentui/react-components"
 import { DocumentTextRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import { ShellServiceIdentity } from "../core/identities.ts"
 import { filterLog, logReducer, type LogItem } from "../services/live.ts"
 import { useText } from "../shell/Shell.tsx"
-import { NoNode, shortId, timeText, useLive, useSelectedNode, useViewStyles } from "./node-view.tsx"
+import { NoNode, timeText, useLive, useSelectedNode, useViewStyles, IdText } from "./node-view.tsx"
 import { LiveBadge } from "./peers-panel.tsx"
 
 /** At most this many entries stay in the view. */
@@ -46,7 +46,7 @@ export function LogPanel() {
 						<tr key={`${e.time} ${i}`}>
 							<td className={styles.td}>{timeText(e.time)}</td>
 							<td className={styles.td}>{t("log.kind." + e.kind)}</td>
-							<td className={styles.td}>{e.peer ? <Tooltip content={e.peer} relationship="description"><span>{shortId(e.peer, 6)}</span></Tooltip> : ""}</td>
+							<td className={styles.td}>{e.peer ? <IdText id={e.peer} keep={6} size={100} /> : ""}</td>
 							<td className={styles.td}>{e.ip ?? ""}</td>
 							<td className={styles.tdWrap}>{e.detail}</td>
 						</tr>

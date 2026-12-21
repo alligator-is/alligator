@@ -15,9 +15,10 @@ function Notifications() {
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	useEffect(() => notifications?.notifications.on((n) => dispatchToast(
 		<Toast><ToastTitle>{n.title}</ToastTitle>{n.body ? <ToastBody>{n.body}</ToastBody> : null}</Toast>,
-		{ intent: n.intent, timeout: n.intent === "error" ? 8000 : 4000 },
+		// short for success, so that piled-up messages do not cover buttons for long
+		{ intent: n.intent, timeout: n.intent === "error" ? 8000 : n.intent === "warning" ? 5000 : 2500 },
 	)), [notifications, dispatchToast])
-	return <Toaster toasterId={toasterId} position="bottom-end" />
+	return <Toaster toasterId={toasterId} position="bottom-end" limit={3} />
 }
 
 function Body() {

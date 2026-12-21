@@ -301,3 +301,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   aus der App (`alligator release sign|show|trust`, SPEC 11.5), Start beim Anmelden, Knoten
   mit der App starten; Engines enden mit `alligator run` und der App (Job-Objekt).
   PLANUNG.md, Abschnitt 61; SPEC 0.59.
+- Abnahme Phase 5, Schritt 5.6: `npm run acceptance` in `ui/` spielt den ganzen Ablauf in der
+  echten App durch (Root, Knoten in TS, Go und Rust, Token, über das Netz, Widerruf, 403), in
+  beiden Profilen. IDs, Passphrasen und Tokens mit Auge und Kopieren. PLANUNG.md, Abschnitte
+  61 und 62; SPEC 0.60.

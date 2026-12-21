@@ -1,15 +1,16 @@
 import { useState } from "react"
 import {
-	Button, Caption1, Field, Input, makeStyles, Radio, RadioGroup, Tab, TabList, Text, Textarea, tokens, Tooltip,
+	Button, Caption1, Field, Input, makeStyles, Radio, RadioGroup, Tab, TabList, Textarea, tokens, Tooltip,
 } from "@fluentui/react-components"
 import { ArrowSyncRegular, DismissRegular, PlugConnectedRegular, ServerRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import {
-	NetworkServiceIdentity, SelectionServiceIdentity, SettingsServiceIdentity, ShellServiceIdentity,
+	NetworkServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, SettingsServiceIdentity, ShellServiceIdentity,
 	type INetworkService, type ISelectionService, type TargetInput,
 } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
+import { IdText } from "./node-view.tsx"
 
 const useStyles = makeStyles({
 	root: { display: "flex", flexDirection: "column", gap: "12px", padding: "10px" },
@@ -67,7 +68,7 @@ function NodeList({ network, selection }: { network: INetworkService, selection:
 					className={`${styles.item} ${node.id === selected ? styles.selected : ""}`}
 					onClick={() => selection.node.set(node.id)}>
 					<ServerRegular />
-					<Tooltip content={node.peer} relationship="description"><Text className={styles.peer}>{shortPeer(node.peer)}</Text></Tooltip>
+					<span className={styles.peer}><IdText id={node.peer} keep={8} /></span>
 					<Caption1>{t("nodes.kind." + node.kind)}</Caption1>
 					<Tooltip content={t("nodes.refresh")} relationship="label">
 						<Button size="small" appearance="subtle" icon={<ArrowSyncRegular />} onClick={(e) => { e.stopPropagation(); void network.refresh(node.id).catch(() => { }) }} />
@@ -88,6 +89,7 @@ export function NodesPanel() {
 	const network = useService(NetworkServiceIdentity)
 	const selection = useService(SelectionServiceIdentity)
 	const settings = useOptionalService(SettingsServiceIdentity)
+	const notifications = useOptionalService(NotificationServiceIdentity)
 	const [form, setFormState] = useState<ConnectForm>(() => ({ ...EMPTY_FORM, ...settings?.get<Partial<ConnectForm>>(FORM_KEY, {}) }))
 	const [busy, setBusy] = useState(false)
 	const setForm = (patch: Partial<ConnectForm>) => setFormState((f) => {
@@ -102,6 +104,7 @@ export function NodesPanel() {
 		try {
 			const node = await network.connect(target)
 			selection.node.set(node.id)
+			notifications?.notify({ intent: "success", title: t("nodes.connected", { peer: shortPeer(node.peer) }) })
 		} catch {
 			// reported by the network service
 		} finally {

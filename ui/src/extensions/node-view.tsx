@@ -1,12 +1,18 @@
 /**
  * Building blocks of the views of one node (PLANUNG 61, step 5.2): the selected node, data loaded from
- * it, a live list, buttons that ask before something is removed, and the common styles.
+ * it, a live list, buttons that ask before something is removed, IDs and secrets with an eye to show
+ * them and a button to copy them, and the common styles.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import { Button, Caption1, makeStyles, tokens, type ButtonProps } from "@fluentui/react-components"
-import { NetworkServiceIdentity, SelectionServiceIdentity, type INetworkService, type NodeEntry } from "../core/identities.ts"
+import { Button, Caption1, Field, Input, makeStyles, Text, tokens, Tooltip, type ButtonProps, type InputProps } from "@fluentui/react-components"
+import { CopyRegular, EyeOffRegular, EyeRegular } from "@fluentui/react-icons"
+import {
+	I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, type INetworkService, type NodeEntry,
+} from "../core/identities.ts"
+import { isAppError } from "../services/connection-service.ts"
+import { errorText } from "../services/network-service.ts"
 import { openLive, type LiveState, type Reducer } from "../services/live.ts"
-import { useService, useStore } from "../shell/use-store.ts"
+import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 
 export const useViewStyles = makeStyles({
@@ -55,6 +61,7 @@ export function NoNode() {
  */
 export function useNodeData<T>(id: number | undefined, load: (id: number) => Promise<T>) {
 	const [data, setData] = useState<T | undefined>()
+	const [error, setError] = useState<unknown>()
 	const [busy, setBusy] = useState(false)
 	const loadRef = useRef(load)
 	loadRef.current = load
@@ -63,17 +70,33 @@ export function useNodeData<T>(id: number | undefined, load: (id: number) => Pro
 		setBusy(true)
 		try {
 			setData(await loadRef.current(id))
-		} catch {
+			setError(undefined)
+		} catch (e) {
 			setData(undefined)
+			setError(e)
 		} finally {
 			setBusy(false)
 		}
 	}, [id])
 	useEffect(() => {
 		setData(undefined)
+		setError(undefined)
 		void reload()
 	}, [reload])
-	return { data, busy, reload }
+	return { data, error, busy, reload }
+}
+
+/** Why a view could not load its data, in the view itself (no notification for every switch). */
+export function LoadError({ error }: { error: unknown }) {
+	const t = useText()
+	const i18n = useOptionalService(I18nServiceIdentity)
+	const { node } = useSelectedNode()
+	if (error === undefined) return null
+	const forbidden = isAppError(error) && String(error.params?.code) === "403"
+	const text = forbidden
+		? t(node?.kind === "network" ? "view.forbiddenRemote" : "view.forbidden")
+		: errorText(error, i18n)
+	return <Caption1 role="alert" style={{ color: tokens.colorPaletteRedForeground1 }}>{text}</Caption1>
 }
 
 /** A live list of the node's stream, open while the view is shown and `on`. */
@@ -124,4 +147,75 @@ export function timeText(ms: number): string {
 /** Shortened ID for lists (full one in the tooltip). */
 export function shortId(id: string, keep = 10): string {
 	return id.length > 2 * keep + 1 ? `${id.slice(0, keep)}…${id.slice(-keep)}` : id
+}
+
+/** Copies a text (ID, token, ticket, passphrase) to the clipboard; the click goes no further (list rows). */
+export function CopyButton({ text, disabled }: { text: string, disabled?: boolean }) {
+	const t = useText()
+	const notifications = useOptionalService(NotificationServiceIdentity)
+	return (
+		<Tooltip content={t("signing.copy")} relationship="label">
+			<Button size="small" appearance="subtle" icon={<CopyRegular />} disabled={disabled} onClick={(e) => {
+				e.stopPropagation()
+				void navigator.clipboard.writeText(text).then(
+					() => notifications?.notify({ intent: "success", title: t("signing.copied") }),
+					() => notifications?.notify({ intent: "error", title: t("signing.copyFailed") }),
+				)
+			}} />
+		</Tooltip>
+	)
+}
+
+/** The eye: shows a value whole (or in clear text) and back. */
+export function EyeButton({ open, onToggle, secret }: { open: boolean, onToggle: (open: boolean) => void, secret?: boolean }) {
+	const t = useText()
+	const label = t(open ? (secret ? "view.hideSecret" : "view.shorten") : (secret ? "view.showSecret" : "view.showAll"))
+	return (
+		<Tooltip content={label} relationship="label">
+			<Button size="small" appearance="subtle" icon={open ? <EyeOffRegular /> : <EyeRegular />} aria-pressed={open}
+				onClick={(e) => { e.stopPropagation(); onToggle(!open) }} />
+		</Tooltip>
+	)
+}
+
+/** An ID (peer, root, revocation, token ref): shortened; the eye shows it whole, the button copies it. */
+export function IdText({ id, keep = 10, size = 200 }: { id: string, keep?: number, size?: 100 | 200 | 300 }) {
+	const [all, setAll] = useState(false)
+	const short = shortId(id, keep)
+	return (
+		<span data-id={id} style={{ display: "inline-flex", alignItems: "center", gap: 0, minWidth: 0, maxWidth: "100%", verticalAlign: "middle" }}>
+			<Text size={size} style={{ fontFamily: tokens.fontFamilyMonospace, wordBreak: "break-all", whiteSpace: all ? "normal" : "nowrap", minWidth: 0 }}>{all ? id : short}</Text>
+			{short !== id ? <EyeButton open={all} onToggle={setAll} /> : null}
+			<CopyButton text={id} />
+		</span>
+	)
+}
+
+/** A long value (token, ticket): shortened at first; the eye shows it whole, the button copies it. */
+export function LongText({ text, label }: { text: string, label: string }) {
+	const styles = useViewStyles()
+	const [all, setAll] = useState(false)
+	return (
+		<Field label={label}>
+			<div className={styles.row} style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
+				<Text className={`${styles.mono} ${styles.grow}`} style={{ maxHeight: all ? 160 : undefined, overflow: "auto" }} data-long={text}>
+					{all ? text : shortId(text, 24)}
+				</Text>
+				<EyeButton open={all} onToggle={setAll} />
+				<CopyButton text={text} />
+			</div>
+		</Field>
+	)
+}
+
+/** A passphrase field: hidden; the eye shows it in clear text, the button copies it. */
+export function SecretInput(props: Omit<InputProps, "type" | "contentAfter"> & { value: string }) {
+	const [open, setOpen] = useState(false)
+	return (
+		<Input {...props} type={open ? "text" : "password"} autoComplete="off" spellCheck={false}
+			contentAfter={<>
+				<EyeButton open={open} onToggle={setOpen} secret />
+				<CopyButton text={props.value} disabled={!props.value} />
+			</>} />
+	)
 }

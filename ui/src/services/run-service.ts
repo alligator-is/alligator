@@ -26,13 +26,13 @@ export function createRunService(
 	const autostartNodes = createStore<StartInput[]>([])
 	const configPath = createStore<string>(settings?.get<string>("run.configPath", "") ?? "")
 	const unsubPath = configPath.subscribe(() => settings?.set("run.configPath", configPath.get()))
-	const run = async <T>(titleKey: string, command: string, args?: Record<string, unknown>, raw = false): Promise<T> => {
+	const run = async <T>(titleKey: string, command: string, args?: Record<string, unknown>, raw = false, quiet = false): Promise<T> => {
 		try {
 			if (!invoke) throw { code: "noTauri" } satisfies AppError
 			const out = await invoke<string>(command, args)
 			return (!raw && typeof out === "string" && out ? JSON.parse(out) : out) as T
 		} catch (e) {
-			notifications?.notify({ intent: "error", title: i18n?.t(titleKey) ?? titleKey, body: errorText(e, i18n) })
+			if (!quiet) notifications?.notify({ intent: "error", title: i18n?.t(titleKey) ?? titleKey, body: errorText(e, i18n) })
 			throw e
 		}
 	}
@@ -76,7 +76,7 @@ export function createRunService(
 		},
 		refresh,
 		init: (input) => run("run.initFailed", "node_init", { input }, true),
-		readConfig: (path) => run("run.readFailed", "config_read", { path }, true),
+		readConfig: (path, quiet) => run("run.readFailed", "config_read", { path }, true, quiet),
 		checkConfig: (text) => run("run.checkFailed", "config_check", { text }),
 		writeConfig: (path, text) => run("run.writeFailed", "config_write", { path, text }),
 		configSchema: () => run("run.schemaFailed", "config_schema"),

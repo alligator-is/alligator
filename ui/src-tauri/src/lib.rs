@@ -22,15 +22,18 @@ use tauri::{Manager, RunEvent, State, WindowEvent};
 #[derive(Serialize)]
 pub struct AppInfo {
     pub version: String,
-    /// Own peer ID (profile pq).
+    /// Own peer ID in profile pq, and in profile classic (for tokens in a classic network).
     pub peer: String,
+    #[serde(rename = "peerClassic")]
+    pub peer_classic: String,
 }
 
 #[tauri::command]
 fn app_info(c: State<'_, Connections>) -> AppInfo {
     AppInfo {
         version: env!("CARGO_PKG_VERSION").into(),
-        peer: admin::own_peer(&c.seed),
+        peer: admin::own_peer(&c.seed, alligator::identity::Profile::Pq),
+        peer_classic: admin::own_peer(&c.seed, alligator::identity::Profile::Classic),
     }
 }
 

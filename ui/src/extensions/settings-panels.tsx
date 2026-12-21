@@ -11,7 +11,7 @@ import { NotificationServiceIdentity, ShellServiceIdentity, type IShellService }
 import { configArgs, flatten } from "../services/admin-forms.ts"
 import { useOptionalService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { ConfirmButton, NoNode, useNodeData, useSelectedNode, useViewStyles } from "./node-view.tsx"
+import { ConfirmButton, NoNode, useNodeData, useSelectedNode, useViewStyles, LoadError } from "./node-view.tsx"
 
 /** Panel "Configuration": the node's settings, and changes as `key=value` lines. */
 export function ConfigPanel() {
@@ -46,6 +46,7 @@ export function ConfigPanel() {
 					<Button size="small" appearance="subtle" icon={<ArrowClockwiseRegular />} disabled={config.busy} onClick={() => void config.reload()} />
 				</Tooltip>
 			</div>
+			<LoadError error={config.error} />
 			<table className={styles.table}>
 				<tbody>
 					{config.data !== undefined ? flatten(config.data).map(([k, v]) => (

@@ -3,15 +3,15 @@
  * ticket`. Every key stays in the Rust part: the passphrase goes there once to unlock and is cleared
  * here right after; an unlocked root locks itself after 15 minutes without use.
  */
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Button, Caption1, Field, Input, Radio, RadioGroup, Switch, Text, Tooltip, tokens } from "@fluentui/react-components"
 import {
-	CopyRegular, DocumentSearchRegular, KeyMultipleRegular, KeyRegular, LockClosedRegular, LockOpenRegular, QrCodeRegular,
+	DocumentSearchRegular, KeyMultipleRegular, KeyRegular, LockClosedRegular, LockOpenRegular, QrCodeRegular,
 	ShieldDismissRegular, SignatureRegular, TicketDiagonalRegular,
 } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
-	NotificationServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
+	ConnectionServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
 	type IShellService, type IssuedToken, type Revoked, type TicketInfo, type TokenInfo,
 } from "../core/identities.ts"
 import { words } from "../services/admin-forms.ts"
@@ -20,33 +20,16 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
 import { useAction } from "./access-panels.tsx"
-import { ConfirmButton, shortId, timeText, useSelectedNode, useViewStyles } from "./node-view.tsx"
+import { ConfirmButton, IdText, LongText, SecretInput, shortId, timeText, useSelectedNode, useViewStyles } from "./node-view.tsx"
 
-/** Copies a text (token, ticket, ID) to the clipboard. */
-function CopyButton({ text }: { text: string }) {
-	const t = useText()
-	const notifications = useOptionalService(NotificationServiceIdentity)
-	return (
-		<Tooltip content={t("signing.copy")} relationship="label">
-			<Button size="small" appearance="subtle" icon={<CopyRegular />} onClick={() => void navigator.clipboard.writeText(text).then(
-				() => notifications?.notify({ intent: "success", title: t("signing.copied") }),
-				() => notifications?.notify({ intent: "error", title: t("signing.copyFailed") }),
-			)} />
-		</Tooltip>
-	)
-}
-
-/** A long text (token, ticket) shortened, with copy button. */
-function LongText({ text, label }: { text: string, label: string }) {
-	const styles = useViewStyles()
-	return (
-		<Field label={label}>
-			<div className={styles.row} style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
-				<Text className={`${styles.mono} ${styles.grow}`} style={{ maxHeight: 64, overflow: "auto" }}>{text}</Text>
-				<CopyButton text={text} />
-			</div>
-		</Field>
-	)
+/** Own peer IDs of the app (`pq`, `classic`), or undefined (browser preview). */
+export function useOwnPeers(): { pq: string, classic: string } | undefined {
+	const connection = useOptionalService(ConnectionServiceIdentity)
+	const [peers, setPeers] = useState<{ pq: string, classic: string }>()
+	useEffect(() => {
+		if (connection?.available) void connection.appInfo().then((i) => setPeers({ pq: i.peer, classic: i.peerClassic }), () => {})
+	}, [connection])
+	return peers
 }
 
 /** Panel "Keys": create a root file, unlock and lock roots. */
@@ -85,8 +68,7 @@ export function KeysPanel() {
 					<div className={styles.grow}>
 						<Tooltip content={r.path} relationship="description"><Text weight="semibold" truncate wrap={false}>{r.path.split(/[\\/]/).pop()}</Text></Tooltip>
 						<div className={styles.row}>
-							<Tooltip content={r.rootId} relationship="description"><Caption1 className={styles.mono}>{shortId(r.rootId, 14)}</Caption1></Tooltip>
-							<CopyButton text={r.rootId} />
+							<IdText id={r.rootId} keep={14} />
 						</div>
 						<Caption1 className={styles.hint}>{r.profile} · {t("signing.locksIn", { time: locksIn(r.locksInS) })}</Caption1>
 						{id !== undefined ? (
@@ -121,12 +103,12 @@ export function KeysPanel() {
 					</RadioGroup>
 				) : null}
 				<Field label={t("signing.passphrase")} validationMessage={short ? t("error.passphraseShort") : undefined}>
-					<Input type="password" value={passphrase} autoComplete="off" onChange={(_, d) => setPassphrase(d.value)}
+					<SecretInput value={passphrase} onChange={(_, d) => setPassphrase(d.value)}
 						onKeyDown={(e) => { if (e.key === "Enter" && ready && !creating) submit() }} />
 				</Field>
 				{creating ? (
 					<Field label={t("signing.passphraseRepeat")} validationMessage={mismatch ? t("signing.passphraseMismatch") : undefined}>
-						<Input type="password" value={repeat} autoComplete="off" onChange={(_, d) => setRepeat(d.value)} />
+						<SecretInput value={repeat} onChange={(_, d) => setRepeat(d.value)} />
 					</Field>
 				) : null}
 				<Button appearance="primary" icon={creating ? <KeyMultipleRegular /> : <LockOpenRegular />} disabled={!ready || action.busy} onClick={submit}>
@@ -147,6 +129,7 @@ export function IssuePanel() {
 	const roots = useStore(signing.roots)
 	const { id, node, network } = useSelectedNode()
 	const action = useAction()
+	const own = useOwnPeers()
 	const [holder, setHolder] = useState("")
 	const [rights, setRights] = useState("")
 	const [prefixes, setPrefixes] = useState("")
@@ -174,6 +157,7 @@ export function IssuePanel() {
 				<div className={styles.row}>
 					<Input className={styles.grow} value={holder} onChange={(_, d) => setHolder(d.value)} />
 					{node ? <Button size="small" onClick={() => setHolder(node.peer)}>{t("signing.thisNode")}</Button> : null}
+					{own && root ? <Button size="small" onClick={() => setHolder(root.profile === "classic" ? own.classic : own.pq)}>{t("signing.thisApp")}</Button> : null}
 				</div>
 			</Field>
 			<Field label={t("signing.rights")} hint={t("signing.rightsHint")}><Input value={rights} placeholder="chat.send chat.read" onChange={(_, d) => setRights(d.value)} /></Field>
@@ -265,7 +249,7 @@ export function InspectPanel() {
 									</ConfirmButton>
 								) : null}
 							</div>
-							<Tooltip content={b.revocationId} relationship="description"><Caption1 className={styles.mono}>{shortId(b.revocationId, 20)}</Caption1></Tooltip>
+							<IdText id={b.revocationId} keep={20} />
 							<CodeEditor language="datalog" readOnly value={b.code} height={Math.min(220, 24 + 18 * b.code.split("\n").length)} label={t("signing.datalog")} />
 						</div>
 					))}
@@ -334,7 +318,7 @@ export function TicketPanel() {
 				<div style={{ display: "flex", flexDirection: "column", gap: 6, flex: "1 1 280px", minWidth: 0 }}>
 					<Text weight="semibold">{t("signing.ticketInfo", { profile: ticket.profile, addrs: ticket.addrs.length, chars: ticket.ticket.length })}</Text>
 					{ticket.warning ? <Caption1 className={styles.error}>{t(`signing.${ticket.warning}`)}</Caption1> : null}
-					<Tooltip content={ticket.peer} relationship="description"><Caption1 className={styles.mono}>{shortId(ticket.peer, 20)}</Caption1></Tooltip>
+					<IdText id={ticket.peer} keep={20} />
 					{ticket.addrs.map((a) => <Caption1 key={a} className={styles.mono}>{a}</Caption1>)}
 					{ticket.staticEk ? <Caption1 className={styles.hint}>{t("signing.withStaticEk")}</Caption1> : null}
 					<LongText text={ticket.ticket} label={t("signing.ticket")} />

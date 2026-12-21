@@ -10,7 +10,8 @@
 		"check": "tsc --noEmit",
 		"test": "node --test \"src/**/*.test.ts\"",
 		"tauri": "tauri",
-		"bundle": "node scripts/bundle.ts"
+		"bundle": "node scripts/bundle.ts",
+		"acceptance": "node scripts/acceptance.ts"
 	},
 	"dependencies": {
 		"@fluentui/react-components": "9.75.3",

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.59)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.60)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1756,6 +1756,12 @@ node …`, informativ):
   Peer-ID oder der App-Key falsch ist oder eine Grenze griff. Ein Werkzeug SOLL ihn
   darum wenige Male mit wachsender Pause wiederholen (z. B. 250, 500, 1000 ms) und dann
   alle möglichen Ursachen nennen.
+- Schließt der Knoten die Verbindung erst nach dem Handshake (nicht zugelassen, 8.10: kein
+  gültiges Token bis zur Frist), sieht das Werkzeug beim ersten Aufruf `502`. Es SOLL das
+  als „nicht zugelassen“ melden, mit den Ursachen: kein Token für die eigene Peer-ID,
+  Token abgelaufen oder widerrufen, Root dem Knoten unbekannt, Grenze des Knotens.
+- Die eigene Identität hat je Profil eine eigene Peer-ID (gleicher Seed). Ein Werkzeug
+  SOLL beide zeigen; ein Token für das Werkzeug nennt die ID im Profil seines Roots.
 - Argumente auf der Befehlszeile sind JSON, Bytes `hex:…`; die Antwort zeigt Bytes als
   `hex:…` und Peer-IDs als Text. Fehler zeigt sie mit Code und der Meldung des Knotens,
   z. B. `400 args[0].seed: unknown` (9.3).
@@ -2977,6 +2983,23 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (Phase 5, Schritt 5.6 Abnahme, 0.60, 2026-12-21):
+- Abnahme in der echten App (`npm run acceptance` in `ui/`: die App mit DevTools-Port auf
+  127.0.0.1, Klicks und Eingaben wie ein Mensch), je Profil `pq` und `classic` in einem
+  frischen Ordner, 50 Schritte, bestanden: Root-Datei erstellt; drei Knoten (TS mit eigenem
+  Modul, Go, Rust) in der App angelegt, im Editor `"mdns": false` gesetzt, gestartet und
+  lokal verbunden; Roots gelesen und `limits.admissionS` geändert; Tickets erstellt; ein
+  Token für die App (`admin.` und `hello`) ausgestellt. Über das Netz ohne Token nach rund
+  10 s „nicht zugelassen“, mit Token `admin.status` und `hello` erlaubt, `admin.roots.ls`
+  `403` (Übernahme-Schutz, 11.1). Token in der App widerrufen, den Widerruf jedem Knoten
+  lokal gegeben; danach über die offenen Verbindungen jeder Aufruf `403` (8.10). Aufrufe
+  über das Netz rund 110 ms.
+- Befunde (PLANUNG 62): eigene Peer-ID nicht sichtbar (AP1), „502“ statt „nicht
+  zugelassen“ (AP2, jetzt 11), keine Bestätigung nach dem Verbinden (AP3), 403 als
+  Fehlermeldung statt im Panel (AP4), Meldungen verdeckten Knöpfe (AP5), gemerkter Pfad
+  einer gelöschten `node.json` (AP7); alle in der App behoben, AP5 nur gemildert. Dazu
+  auf Wunsch IDs, Passphrasen und Tokens mit Auge und Kopieren (AP8).
+
 Im Code geprüft (Phase 5, Schritt 5.5, 0.59, 2026-12-21):
 - Installer: NSIS über den Tauri-Bundler (`npm run bundle` in `ui/`), für den aktuellen
   Benutzer ohne Admin-Rechte, Deutsch und Englisch, mit `alligator` neben der App; rund
@@ -3554,6 +3577,12 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.59 → 0.60 (Abnahme Phase 5, Schritt 5.6)
+
+- **11**: Werkzeuge melden eine Verbindung, die der Knoten nach dem Handshake schließt,
+  als „nicht zugelassen“ mit Ursachen; sie zeigen die eigene Peer-ID in beiden Profilen.
+- **A.5**: Abnahme in der App in beiden Profilen.
 
 ### 0.58 → 0.59 (Auslieferung, Schritt 5.5)
 

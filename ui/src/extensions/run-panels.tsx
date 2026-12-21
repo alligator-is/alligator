@@ -22,7 +22,8 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
 import { useAction } from "./access-panels.tsx"
-import { ConfirmButton, shortId, timeText, useViewStyles } from "./node-view.tsx"
+import { ConfirmButton, IdText, shortId, timeText, useViewStyles } from "./node-view.tsx"
+import { useOwnPeers } from "./signing-panels.tsx"
 
 type Engine = "rust" | "node" | "go"
 
@@ -44,7 +45,7 @@ function RunItem({ n, selected }: { n: RunNode, selected: boolean }) {
 					<Badge size="small" appearance="tint" color={stateIntent(n.state)}>{t(`run.state.${n.state}`)}</Badge>
 					<Caption1 className={styles.hint}>{n.engine}</Caption1>
 				</div>
-				{n.peer ? <Tooltip content={n.peer} relationship="description"><Caption1 className={styles.mono}>{shortId(n.peer, 12)}</Caption1></Tooltip> : null}
+				{n.peer ? <div><IdText id={n.peer} keep={12} /></div> : null}
 				{n.addresses.map((a) => <Caption1 key={a} className={styles.mono} style={{ display: "block" }}>{a}</Caption1>)}
 				<Caption1 className={styles.hint} style={{ display: "block" }}>
 					{t("run.since", { time: timeText(n.sinceMs) })}{n.exit !== null ? ` · ${t("run.exit", { code: n.exit })}` : ""}
@@ -184,8 +185,8 @@ export function NodeJsonPanel() {
 	const [issues, setIssues] = useState<ConfigIssue[] | undefined>()
 	const [schema, setSchema] = useState<unknown>()
 	useEffect(() => void run.configSchema().then(setSchema, () => setSchema({})), [run])
-	const load = async (p: string) => {
-		const s = await run.readConfig(p)
+	const load = async (p: string, quiet = false) => {
+		const s = await run.readConfig(p, quiet)
 		setText(s)
 		setLoaded(s)
 		setIssues(undefined)
@@ -193,7 +194,11 @@ export function NodeJsonPanel() {
 	// a path chosen elsewhere (list, new node) is loaded right away
 	useEffect(() => {
 		setPath(configPath)
-		if (configPath) void load(configPath).catch(() => setLoaded(undefined))
+		// quietly: a remembered file that is gone (folder deleted) is simply forgotten
+		if (configPath) void load(configPath, true).catch(() => {
+			setLoaded(undefined)
+			if (run.configPath.get() === configPath) run.configPath.set("")
+		})
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [configPath])
 	const dirty = loaded !== undefined && text !== loaded
@@ -300,6 +305,7 @@ export function AppPanel() {
 	const [url, setUrl] = useState("")
 	const [trust, setTrust] = useState("")
 	const [found, setFound] = useState<FoundUpdate | null | undefined>()
+	const own = useOwnPeers()
 	const reload = async () => {
 		const i = await run.updateInfo()
 		setInfo(i)
@@ -321,6 +327,18 @@ export function AppPanel() {
 					})} />
 				<Caption1 className={styles.hint}>{t("system.autostartHint")}</Caption1>
 			</div>
+			{own ? (
+				<div className={styles.section}>
+					<Text weight="semibold">{t("system.identityTitle")}</Text>
+					<Caption1 className={styles.hint}>{t("system.identityHint")}</Caption1>
+					{([["pq", own.pq], ["classic", own.classic]] as const).map(([profile, peer]) => (
+						<div key={profile} className={styles.row} style={{ flexWrap: "nowrap" }}>
+							<Caption1 style={{ width: 52 }}>{profile}</Caption1>
+							<span className={styles.grow} data-peer={profile}><IdText id={peer} keep={16} /></span>
+						</div>
+					))}
+				</div>
+			) : null}
 			<div className={styles.section}>
 				<Text weight="semibold">{t("system.updatesTitle")}</Text>
 				{info ? <Caption1 className={styles.hint}>{t("system.version", { version: info.version, target: info.target })}</Caption1> : null}

@@ -178,9 +178,9 @@ pub(crate) fn write_secret(path: &Path, data: &[u8]) -> std::io::Result<()> {
     o.open(path)?.write_all(data)
 }
 
-/// Peer ID of the own identity (profile pq, like the command).
-pub fn own_peer(seed: &[u8; 32]) -> String {
-    create_identity(seed, Profile::Pq)
+/// Peer ID of the own identity in a profile (the same seed gives one per profile).
+pub fn own_peer(seed: &[u8; 32], profile: Profile) -> String {
+    create_identity(seed, profile)
         .map(|i| peer_id_text(&i.peer_id))
         .unwrap_or_default()
 }
@@ -237,6 +237,11 @@ pub async fn connect(c: &Connections, input: &TargetInput) -> Result<String, App
         })?;
     let status = match invoke_name(&conn, "admin.status", vec![]).await {
         Ok(v) => v,
+        // closed right after the handshake: the node did not admit this app (SPEC 8.10, 9.3)
+        Err(e) if e.code == alligator::rpc::CODE_CONNECTION_LOST && r.kind == "network" => {
+            close_rpc(&conn);
+            return Err(app_error("notAdmitted", &[("to", &r.to)]));
+        }
         Err(e) => {
             close_rpc(&conn);
             return Err(call_error("admin.status", e));
