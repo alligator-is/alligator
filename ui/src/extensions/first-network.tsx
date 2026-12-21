@@ -5,10 +5,11 @@
  */
 import { useState } from "react"
 import {
-	Body1, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input,
+	Body1, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field,
 	makeStyles, Radio, RadioGroup, Spinner, tokens,
 } from "@fluentui/react-components"
-import { CheckmarkCircleRegular, CircleRegular, DismissCircleRegular } from "@fluentui/react-icons"
+import { CheckmarkCircleRegular, CircleRegular, DismissCircleRegular, KeyMultipleRegular } from "@fluentui/react-icons"
+import { generatePassphrase, PASSPHRASE_MIN } from "../services/passphrase.ts"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
 	CommandServiceIdentity, NetworkServiceIdentity, RunServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
@@ -21,6 +22,7 @@ import { I18nServiceIdentity } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { IdText, SecretInput, SecretText } from "./node-view.tsx"
+import { PathInput } from "./path-input.tsx"
 
 const open = createStore(false)
 
@@ -73,7 +75,9 @@ function Wizard() {
 		setPass("")
 		setPass2("")
 	}
-	const ready = dir.trim() !== "" && pass.length >= 8 && pass === pass2
+	const [generated, setGenerated] = useState(false)
+	const short = pass !== "" && [...pass].length < PASSPHRASE_MIN
+	const ready = dir.trim() !== "" && [...pass].length >= PASSPHRASE_MIN && pass === pass2
 	const go = async () => {
 		const plan = firstNetworkPlan(dir, profile)
 		const appKey = randomAppKey()
@@ -129,18 +133,22 @@ function Wizard() {
 						<div className={styles.form}>
 							<Body1>{t("wizard.intro")}</Body1>
 							<Field label={t("wizard.dir")} hint={t("wizard.dirHint")} required>
-								<Input value={dir} disabled={started} placeholder={"C:\\…\\mein-netz"} onChange={(_, d) => setDir(d.value)} />
+								<PathInput kind="folder" value={dir} disabled={started} placeholder={"C:\\…\\mein-netz"} onChange={(_, d) => setDir(d.value)} onPick={setDir} />
 							</Field>
 							<RadioGroup layout="horizontal" value={profile} disabled={started} onChange={(_, d) => setProfile(d.value as "pq" | "classic")}>
 								<Radio value="pq" label={t("signing.profilePq")} />
 								<Radio value="classic" label={t("signing.profileClassic")} />
 							</RadioGroup>
-							<Field label={t("signing.passphrase")} hint={t("wizard.passHint")} required>
-								<SecretInput value={pass} disabled={started} onChange={(_, d) => setPass(d.value)} />
+							<Field label={t("signing.passphrase")} hint={t("wizard.passHint")} validationMessage={short ? t("error.passphraseShort") : undefined} required>
+								<SecretInput value={pass} disabled={started} onChange={(_, d) => { setPass(d.value); setGenerated(false) }} />
 							</Field>
 							<Field label={t("signing.passphraseRepeat")} validationMessage={pass2 && pass !== pass2 ? t("signing.passphraseMismatch") : undefined} required>
-								<SecretInput value={pass2} disabled={started} onChange={(_, d) => setPass2(d.value)} />
+								<SecretInput value={pass2} disabled={started} onChange={(_, d) => { setPass2(d.value); setGenerated(false) }} />
 							</Field>
+							<div>
+								<Button size="small" icon={<KeyMultipleRegular />} disabled={started} onClick={() => { const p = generatePassphrase(); setPass(p); setPass2(p); setGenerated(true) }}>{t("passphrase.generate")}</Button>
+							</div>
+							{generated && !started ? <Caption1 className={styles.hint}>{t("passphrase.generated")}</Caption1> : null}
 							<Checkbox checked={mdns} disabled={started} label={t("wizard.mdns")} onChange={(_, d) => setMdns(!!d.checked)} />
 							{started ? (
 								<div className={styles.steps} role="list" aria-label={t("wizard.progress")}>

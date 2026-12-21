@@ -311,6 +311,10 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Formulare mit Einträgen, optionalen Feldern und Formen (`union`), Formate bei Bytes
   (`media`), Geheimes und auf Wunsch IDs verdeckt, Mitte je Arbeitsbereich, Übersicht mit
   Karten je Knoten. PLANUNG.md, Abschnitte 63 und 64; SPEC 0.62.
+- App: Ordner und Dateien lassen sich überall, wo ein Pfad steht, mit dem Dialog des Systems
+  auswählen (Erstes Netz, neuer Knoten, `node.json`, Root-Datei, Widerrufe, Dateien bei
+  Methoden). Beim Anlegen eines Roots schlägt „Passphrase erzeugen“ eine starke Passphrase
+  vor; mindestens 12 Zeichen auch im Assistenten.
 - Lastverteilung, Schritt 4e.1: Auswahl des Anbieters als reine Funktionen in TS, Go und
   Rust, gleich nach `vectors/balance.json` (Filtern nach `must`, Stufen, erwartete
   Wartezeit, zwei gewichtet ziehen, fest nach Schlüssel, reihum, Pausen nach Ausfällen,

@@ -12,6 +12,7 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { IdInput, IdText, SecretArea, SecretInput, idLabel, useHideIds } from "./node-view.tsx"
 import { NicknameServiceIdentity } from "../core/identities.ts"
+import { NODE_JSON, PathInput } from "./path-input.tsx"
 
 const useStyles = makeStyles({
 	root: { display: "flex", flexDirection: "column", gap: "12px", padding: "10px" },
@@ -124,7 +125,7 @@ export function NodesPanel() {
 				</TabList>
 				{form.kind === "local" ? (
 					<Field label={t("nodes.nodeJson")}>
-						<Input value={form.node} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setForm({ node: d.value })} />
+						<PathInput kind="open" filter={NODE_JSON} value={form.node} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setForm({ node: d.value })} onPick={(p) => setForm({ node: p })} />
 					</Field>
 				) : <>
 					<Field label={t("nodes.ticket")}>

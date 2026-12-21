@@ -381,6 +381,11 @@ export type FoundUpdate = { version: string, date: number, notes: string, size: 
 export type InitInput = { dir: string, appKey: string, profile: "pq" | "classic", listen: string[], roots: string[], accessTemplate: string }
 
 /** Starts and stops nodes in the Rust part; reads, checks and writes `node.json`. */
+/** Kind of a path chooser. */
+export type PickKind = "folder" | "open" | "save"
+/** File types of a path chooser: a name and the extensions without dot, e.g. `["JSON", ["json"]]`. */
+export type PathFilter = [string, string[]]
+
 export interface IRunService {
 	/** The started nodes, newest first (refreshed regularly). */
 	readonly nodes: ReadonlyStore<RunNode[]>
@@ -401,6 +406,11 @@ export interface IRunService {
 	writeConfig(path: string, text: string): Promise<void>
 	/** JSON Schema of `node.json` (from the Rust rules). */
 	configSchema(): Promise<unknown>
+	/**
+	 * Chooses a path with the system dialog: a folder, a file to open or a file to save to; undefined
+	 * when cancelled or without the Rust part. `start` is where it opens, `filter` the file types.
+	 */
+	pickPath(kind: PickKind, start?: string, filter?: PathFilter): Promise<string | undefined>
 	/** Nodes that start with the app (by path of `node.json`). */
 	readonly autostartNodes: ReadonlyStore<StartInput[]>
 	setNodeAutostart(input: StartInput, on: boolean): Promise<void>

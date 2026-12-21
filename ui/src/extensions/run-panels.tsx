@@ -21,6 +21,7 @@ import { useAction } from "./access-panels.tsx"
 import { ConfirmButton, IdText, SecretInput, shortId, timeText, useHideIds, useIdMask, useViewStyles } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
 import { useOwnPeers } from "./signing-panels.tsx"
+import { NODE_JSON, PathInput } from "./path-input.tsx"
 
 type Engine = "rust" | "node" | "go"
 
@@ -90,7 +91,7 @@ function NewNode({ onCreated }: { onCreated: (path: string) => void }) {
 	return (
 		<div className={styles.section}>
 			<Text weight="semibold">{t("run.newTitle")}</Text>
-			<Field label={t("run.dir")} hint={t("run.dirHint")}><Input value={dir} placeholder={"C:\\…\\mein-knoten"} onChange={(_, d) => setDir(d.value)} /></Field>
+			<Field label={t("run.dir")} hint={t("run.dirHint")}><PathInput kind="folder" value={dir} placeholder={"C:\\…\\mein-knoten"} onChange={(_, d) => setDir(d.value)} onPick={setDir} /></Field>
 			<Field label={t("run.appKey")} hint={t("run.appKeyHint")}><SecretInput value={appKey} onChange={(_, d) => setAppKey(d.value)} /></Field>
 			<RadioGroup layout="horizontal" value={profile} onChange={(_, d) => setProfile(d.value as "pq" | "classic")}>
 				<Radio value="pq" label="pq" />
@@ -128,7 +129,7 @@ export function RunPanel() {
 	return (
 		<div className={styles.root}>
 			<Caption1 className={styles.hint}>{t("run.hint")}</Caption1>
-			<Field label={t("run.path")}><Input value={path} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setPath(d.value)} /></Field>
+			<Field label={t("run.path")}><PathInput kind="open" filter={NODE_JSON} value={path} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setPath(d.value)} onPick={setPath} /></Field>
 			<RadioGroup layout="horizontal" value={engine} onChange={(_, d) => setEngine(d.value as Engine)}>
 				<Radio value="rust" label="Rust" />
 				<Radio value="node" label="Node.js" />
@@ -136,7 +137,7 @@ export function RunPanel() {
 			</RadioGroup>
 			<Caption1 className={styles.hint}>{t(`run.engine.${engine}`)}</Caption1>
 			{fields.program ? (
-				<Field label={t("run.program")} hint={t(`run.programHint.${engine}`)}><Input value={program} placeholder={t("signing.optional")} onChange={(_, d) => setProgram(d.value)} /></Field>
+				<Field label={t("run.program")} hint={t(`run.programHint.${engine}`)}><PathInput kind="open" value={program} placeholder={t("signing.optional")} onChange={(_, d) => setProgram(d.value)} onPick={setProgram} /></Field>
 			) : null}
 			{fields.modules ? (
 				<Field label={t("run.modules")} hint={t("run.modulesHint")}><Input value={modules} placeholder="chat.ts" onChange={(_, d) => setModules(d.value)} /></Field>
@@ -213,7 +214,8 @@ export function NodeJsonPanel() {
 	return (
 		<div className={styles.root}>
 			<div className={styles.row} style={{ flexWrap: "nowrap" }}>
-				<Input className={styles.grow} value={path} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setPath(d.value)}
+				<PathInput kind="open" filter={NODE_JSON} className={styles.grow} value={path} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setPath(d.value)}
+					onPick={(p) => { setPath(p); run.configPath.set(p) }}
 					onKeyDown={(e) => { if (e.key === "Enter" && path.trim()) run.configPath.set(path.trim()) }} />
 				<Button disabled={!path.trim()} onClick={() => {
 					if (path.trim() === configPath) void load(path.trim()).catch(() => {})

@@ -12,6 +12,7 @@ import { groups as readGroups, words } from "../services/admin-forms.ts"
 import { useOptionalService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { ConfirmButton, NoNode, useNodeData, useSelectedNode, useViewStyles, IdText, LoadError } from "./node-view.tsx"
+import { PathInput } from "./path-input.tsx"
 
 /** Runs an action and tells the user it worked; errors are already reported by the network service. */
 export function useAction() {
@@ -192,7 +193,7 @@ export function RevocationsPanel() {
 	return (
 		<div className={styles.root}>
 			<Caption1 className={styles.hint}>{t("revocations.hint")}</Caption1>
-			<Field label={t("revocations.file")}><Input value={file} placeholder={"C:\\…\\token.rev"} onChange={(_, d) => setFile(d.value)} /></Field>
+			<Field label={t("revocations.file")}><PathInput kind="open" filter={["Widerruf / revocation", ["rev"]]} value={file} placeholder={"C:\\…\\token.rev"} onChange={(_, d) => setFile(d.value)} onPick={setFile} /></Field>
 			<Button appearance="primary" icon={<ShieldDismissRegular />} disabled={!file.trim() || action.busy}
 				onClick={() => void action.run("revocations.added", () => network.admin(id, "revocations.put", [file]), () => setFile(""))}>
 				{t("revocations.put")}

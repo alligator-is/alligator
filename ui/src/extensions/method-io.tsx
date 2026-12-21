@@ -22,6 +22,7 @@ import { errorText } from "../services/network-service.ts"
 import { useOptionalService, useService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { LiveBadge } from "./peers-panel.tsx"
+import { PathInput } from "./path-input.tsx"
 
 const useStyles = makeStyles({
 	box: { display: "flex", flexDirection: "column", gap: "6px" },
@@ -85,7 +86,7 @@ function BytesValue({ label, hex }: { label: string, hex: string }) {
 			<Text weight="semibold">{label ? `${label}: ` : ""}{t("bytes.size", { size: sizeText(p.size) })}</Text>
 			{p.text !== undefined ? <pre className={styles.pre}>{p.text}</pre> : <Caption1 style={{ fontFamily: tokens.fontFamilyMonospace }}>{p.hex}</Caption1>}
 			<div className={styles.row}>
-				<Field className={styles.grow} label={t("bytes.saveAs")}><Input size="small" value={path} placeholder={"C:\\…\\datei.bin"} onChange={(_, d) => setPath(d.value)} /></Field>
+				<Field className={styles.grow} label={t("bytes.saveAs")}><PathInput kind="save" size="small" value={path} placeholder={"C:\\…\\datei.bin"} onChange={(_, d) => setPath(d.value)} onPick={setPath} /></Field>
 				<Button size="small" icon={<SaveRegular />} disabled={!path.trim()} onClick={() => void save()}>{t("bytes.save")}</Button>
 			</div>
 		</div>
@@ -212,7 +213,7 @@ export function StreamRunner({ id, method, args, onTry }: { id: number, method: 
 				{source === "file" ? (
 					<div className={styles.row}>
 						<Field className={styles.grow} label={t("stream.inFile")} hint={media.length ? `${t("stream.inFileHint")} ${t("stream.formats", { media: media.join(", ") })}` : t("stream.inFileHint")}>
-							<Input value={inFile} disabled={running} placeholder={"C:\\…\\datei.bin"} onChange={(_, d) => setInFile(d.value)} />
+							<PathInput kind="open" value={inFile} disabled={running} placeholder={"C:\\…\\datei.bin"} onChange={(_, d) => setInFile(d.value)} onPick={setInFile} />
 						</Field>
 						<Field label={t("stream.chunk")} validationMessage={chunkOk ? undefined : t("stream.chunkInvalid", { max: CHUNK_MAX / 1024 })} style={{ width: 110 }}>
 							<Input value={chunkKb} disabled={running} onChange={(_, d) => setChunkKb(d.value)} contentAfter={<Caption1>KB</Caption1>} />

@@ -107,6 +107,17 @@ test("first network: paths with the folder's separator, a fresh app key", async 
 	assert.match(randomAppKey(), /^[0-9a-f]{32}$/)
 })
 
+test("passphrase: 5 groups of 5 without look-alikes, unbiased, long enough", async () => {
+	const { generatePassphrase, PASSPHRASE_MIN } = await import("./passphrase.ts")
+	const p = generatePassphrase()
+	assert.match(p, /^[a-km-zA-HJ-NP-Z2-9]{5}(-[a-km-zA-HJ-NP-Z2-9]{5}){4}$/)
+	assert.ok(p.length >= PASSPHRASE_MIN)
+	assert.notEqual(generatePassphrase(), p)
+	// bytes at or above 224 (= 4 × 56) are skipped: only 255 first, then 0 → "a"
+	let calls = 0
+	assert.equal(generatePassphrase((b) => b.fill(calls++ === 0 ? 255 : 0)), "aaaaa-aaaaa-aaaaa-aaaaa-aaaaa")
+})
+
 test("palette: every word must occur, word starts first, accents ignored", async () => {
 	const { findEntries, score } = await import("./palette.ts")
 	assert.equal(score("Gehe zu: Übersicht", "ubers"), 1)

@@ -19,6 +19,8 @@ import { CodeEditor } from "../shell/code-editor.tsx"
 import { useAction } from "./access-panels.tsx"
 import { ConfirmButton, IdInput, IdText, LongText, SecretInput, shortId, timeText, useHideIds, useSelectedNode, useViewStyles } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
+import { NODE_JSON, PathInput } from "./path-input.tsx"
+import { generatePassphrase, PASSPHRASE_MIN } from "../services/passphrase.ts"
 
 /** Own peer IDs of the app (`pq`, `classic`), or undefined (browser preview). */
 export function useOwnPeers(): { pq: string, classic: string } | undefined {
@@ -47,7 +49,8 @@ export function KeysPanel() {
 	const [mode, setMode] = useState<"unlock" | "create">("unlock")
 	const creating = mode === "create"
 	const mismatch = creating && repeat !== "" && repeat !== passphrase
-	const short = creating && passphrase !== "" && [...passphrase].length < 12
+	const [generated, setGenerated] = useState(false)
+	const short = creating && passphrase !== "" && [...passphrase].length < PASSPHRASE_MIN
 	const ready = path.trim() !== "" && passphrase !== "" && (!creating || (repeat === passphrase && !short))
 	const submit = () => {
 		const pass = passphrase
@@ -93,7 +96,7 @@ export function KeysPanel() {
 					<Radio value="create" label={t("signing.modeCreate")} />
 				</RadioGroup>
 				<Field label={t("signing.rootFile")} hint={creating ? t("signing.rootFileNewHint") : t("signing.rootFileHint")}>
-					<Input value={path} placeholder={"C:\\…\\root.root"} onChange={(_, d) => setPath(d.value)} />
+					<PathInput kind={creating ? "save" : "open"} filter={["Root", ["root"]]} value={path} placeholder={"C:\\…\\root.root"} onChange={(_, d) => setPath(d.value)} onPick={setPath} />
 				</Field>
 				{creating ? (
 					<RadioGroup layout="horizontal" value={profile} onChange={(_, d) => setProfile(d.value as "pq" | "classic")}>
@@ -102,14 +105,20 @@ export function KeysPanel() {
 					</RadioGroup>
 				) : null}
 				<Field label={t("signing.passphrase")} validationMessage={short ? t("error.passphraseShort") : undefined}>
-					<SecretInput value={passphrase} onChange={(_, d) => setPassphrase(d.value)}
+					<SecretInput value={passphrase} onChange={(_, d) => { setPassphrase(d.value); setGenerated(false) }}
 						onKeyDown={(e) => { if (e.key === "Enter" && ready && !creating) submit() }} />
 				</Field>
 				{creating ? (
 					<Field label={t("signing.passphraseRepeat")} validationMessage={mismatch ? t("signing.passphraseMismatch") : undefined}>
-						<SecretInput value={repeat} onChange={(_, d) => setRepeat(d.value)} />
+						<SecretInput value={repeat} onChange={(_, d) => { setRepeat(d.value); setGenerated(false) }} />
 					</Field>
 				) : null}
+				{creating ? (
+					<div>
+						<Button size="small" icon={<KeyMultipleRegular />} onClick={() => { const p = generatePassphrase(); setPassphrase(p); setRepeat(p); setGenerated(true) }}>{t("passphrase.generate")}</Button>
+					</div>
+				) : null}
+				{creating && generated ? <Caption1 className={styles.hint}>{t("passphrase.generated")}</Caption1> : null}
 				<Button appearance="primary" icon={creating ? <KeyMultipleRegular /> : <LockOpenRegular />} disabled={!ready || action.busy} onClick={submit}>
 					{creating ? t("signing.create") : t("signing.unlock")}
 				</Button>
@@ -297,7 +306,7 @@ export function TicketPanel() {
 		<div className={styles.root} style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
 			<div style={{ display: "flex", flexDirection: "column", gap: 8, flex: "1 1 280px", minWidth: 0 }}>
 				<Caption1 className={styles.hint}>{t("signing.ticketHint")}</Caption1>
-				<Field label={t("signing.nodeJson")}><Input value={node} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setNode(d.value)} /></Field>
+				<Field label={t("signing.nodeJson")}><PathInput kind="open" filter={NODE_JSON} value={node} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setNode(d.value)} onPick={setNode} /></Field>
 				<Field label={t("signing.addrs")} hint={t("signing.addrsHint")}><Input value={addrs} placeholder="/ip4/203.0.113.7/tcp/4100" onChange={(_, d) => setAddrs(d.value)} /></Field>
 				<Switch checked={staticEk} label={t("signing.staticEk")} onChange={(_, d) => setStaticEk(d.checked)} />
 				<Button appearance="primary" icon={<QrCodeRegular />} disabled={!node.trim() || action.busy}

@@ -80,6 +80,11 @@ export function createRunService(
 		checkConfig: (text) => run("run.checkFailed", "config_check", { text }),
 		writeConfig: (path, text) => run("run.writeFailed", "config_write", { path, text }),
 		configSchema: () => run("run.schemaFailed", "config_schema"),
+		async pickPath(kind, start, filter) {
+			if (!invoke) return undefined
+			const p = await run<string | null>("run.pickFailed", "pick_path", { kind, start: start || null, filter: filter ?? null })
+			return p ?? undefined
+		},
 		autostartNodes,
 		async setNodeAutostart(input, on) {
 			autostartNodes.set(await run<StartInput[]>("run.autostartFailed", "node_autostart_set", { input, on }))

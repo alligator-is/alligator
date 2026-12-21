@@ -382,9 +382,64 @@ fn set_tray_texts(
     tray::update_tray(&app);
 }
 
+/// Kind of a path chooser: a folder, an existing file or a file to save to.
+#[derive(serde::Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+enum PickKind {
+    Folder,
+    Open,
+    Save,
+}
+
+/// Chooses a path with the dialog of the system (folder, file to open or to save); `None`
+/// when the user cancels. `start` is where the dialog opens, `filter` the file types shown.
+#[tauri::command]
+async fn pick_path(
+    window: tauri::WebviewWindow,
+    kind: PickKind,
+    start: Option<String>,
+    filter: Option<(String, Vec<String>)>,
+) -> Result<Option<String>, AppError> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut d = window.dialog().file().set_parent(&window);
+    if let Some(s) = start.filter(|s| !s.trim().is_empty()) {
+        let p = std::path::PathBuf::from(s.trim());
+        // a file opens in its folder, a folder in itself
+        let dir = if p.is_dir() {
+            Some(p.clone())
+        } else {
+            p.parent().map(|x| x.to_path_buf())
+        };
+        if let Some(dir) = dir.filter(|d| d.is_dir()) {
+            d = d.set_directory(dir);
+        }
+        if kind == PickKind::Save
+            && let Some(name) = p.file_name()
+        {
+            d = d.set_file_name(name.to_string_lossy());
+        }
+    }
+    if let Some((name, exts)) = &filter {
+        let exts: Vec<&str> = exts.iter().map(String::as_str).collect();
+        d = d.add_filter(name, &exts);
+    }
+    let picked = tauri::async_runtime::spawn_blocking(move || match kind {
+        PickKind::Folder => d.blocking_pick_folder(),
+        PickKind::Open => d.blocking_pick_file(),
+        PickKind::Save => d.blocking_save_file(),
+    })
+    .await
+    .ok()
+    .flatten();
+    Ok(picked
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned()))
+}
+
 /// Starts the app: own identity from the app data folder, then the window.
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             let seed =
@@ -469,7 +524,8 @@ pub fn run() {
             update_info,
             update_configure,
             update_check,
-            update_install
+            update_install,
+            pick_path
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Alligator app")
