@@ -1478,7 +1478,7 @@ await callAny(node, 'customers.read', [id], { balance: { key: id } })
   nie `admin.*`, und ist einzeln widerrufbar. Code einmalig bzw. mit Zahl der Nutzungen,
   kurze Frist, Fehlversuche pro IP gebremst, im Audit-Log nur sein Hash; optional bestätigt
   der Einladende jede Einlösung. Befehl `alligator-admin invite create --group … --uses …
-  --expires …` (QR und Link). Nach Phase 4b, weil Einladende oft hinter NAT sind.
+  --expires …` (QR und Link). Nach Phase 4b, weil Einladende oft hinter NAT sind. Plan im Detail: Abschnitt 68.
 - **Neue Phase 4d: eigene DHT nur für das eigene Netz** (entschieden 2026-12-21, zuerst als
   Phase 4c eingeplant) nach der
   Skizze in 20.3: verdeckte, täglich wechselnde Schlüssel aus `appKey` und Peer-ID,
@@ -3190,3 +3190,216 @@ Erledigt in der App, Zugang einfach (2026-12-22, Wunsch des Nutzers: „Zugang i
 Idee für später (2026-12-21, ohne Zeitplan, erst ansehen, wenn gewünscht): `alligator update [--check]` aktualisiert den Befehl selbst über dieselben signierten Updates wie die App (11.5, `release sign` mit einem Ziel für die CLI, Vertrauensanker eingebettet); unter Windows die laufende Datei erst umbenennen; nie ungefragt im Hintergrund; bei Installation über `cargo install` nur Hinweis. Dazu passend `alligator install <teil>@<version>` (sich selbst, App, Go-Knoten-Datei für `--engine go`, jede Datei gegen den Release-Root geprüft); für `--engine node` die Node.js-Version prüfen (ab 24) und auf fnm/nvm/Volta verweisen oder Node.js von nodejs.org laden, geprüft mit den signierten Prüfsummen des Node-Teams. Go- und Rust-Knoten werden als fertige, signierte Programmdateien je Plattform ausgeliefert, ohne Toolchain beim Nutzer; der Rust-Knoten steckt in `alligator` selbst, separat kommt nur die Go-Datei `alligator-node`; `alligator run` prüft die Node.js-Version und nennt bei einer zu alten den Befehl zum Aktualisieren. Ebenso liest `alligator run --engine go` die Version von `alligator-node` und meldet, wenn sie zu alt ist oder nicht zum Befehl passt; `alligator install go@<version>` lädt dann die passende signierte Datei.
 
 Entschieden für die Veröffentlichung (2026-12-21, ohne Zeitplan): **eine Rust-CLI, viele Installationswege**: `cargo install`, npm-Paket mit fertigen Programmdateien je Plattform (`npx`/`npm i -g`), winget, Homebrew, GitHub-Releases mit signierten Dateien. Keine CLI je Sprache; die Sprachen bleiben über `alligator run --engine rust|node|go` erreichbar.
+
+---
+
+## 68. Phase 4c: Einladungen – Plan (eingeplant in SPEC A.2, Skizze in 10.7)
+
+Wunsch des Nutzers (2026-12-21): Leute einfach einladen, die danach einen bestimmten Dienst
+benutzen dürfen, z. B. lädt der Messenger auf dem Handy von Person 1 Person 2 ein. So
+einfach wie ein Link oder QR-Code, aber sicher, im Profil `pq` auch gegen Quantencomputer.
+Dieser Abschnitt plant 4c im Detail und ersetzt die Skizze in 10.7 dort, wo er abweicht
+(Befunde in EL3, EL9, EL16). Die SPEC ändert sich erst mit den Schritten.
+
+### 68.1 Ziele
+
+- **Ein Schritt für beide**: Person 1 tippt „Einladen“, wählt den Dienst (eine Gruppe) und
+  zeigt einen QR-Code oder schickt einen Link. Person 2 scannt bzw. öffnet ihn; danach darf
+  ihr Knoten genau die Methoden dieser Gruppe beim Knoten von Person 1 aufrufen. Niemand
+  tippt Peer-IDs, Root-IDs oder Tokens ab.
+- **Kein Haupt-Root nötig**: Der Haupt-Root bleibt offline (1, 11.3). Aussteller ist ein
+  eigener **Einladungs-Root** im einladenden Knoten, der nur einen festen Bereich vergeben
+  darf (Gruppen, nie `admin.*`).
+- **Klein genug für einen QR-Code**: höchstens 300 Zeichen (QR Version 10, Fehlerkorrektur
+  M, Alphanumerik-Modus). Das große Token (im Profil `pq` knapp 9 000 Zeichen, 11.2) kommt
+  erst über die Verbindung.
+- **Sicher ohne Vertrauen in den Übertragungsweg für alles außer dem Code**: Die Einladung
+  enthält nur öffentliche Angaben und einen geheimen Einmal-Code. Wer den Code nicht hat,
+  kann nichts einlösen; wer ihn abfängt, hat ein kurzes Zeitfenster, eine einzige Nutzung,
+  und der Einladende sieht, wer eingelöst hat.
+- **Gleich in TS, Go und Rust**, gemeinsame Testvektoren, Befehl `alligator invite …` und
+  Dialoge in der App.
+- **Hinter NAT** (darum nach Phase 4b): Der Einladende ist oft ein Handy oder Laptop
+  hinter NAT; die Einladung nennt dann sein Relay (13.3).
+
+Nicht in 4c: Einladungen ohne laufenden Einladenden (Briefkasten bei einem Dritten),
+Delegation über Third-Party-Blöcke (8.6, erst mit Datalog v3.2), die eigene DHT (Phase 4d;
+die Mainline-DHT bleibt ausgeschlossen, pkarr nur mit eigenen Relays), Apps für Handys.
+
+### 68.2 Bedrohungen
+
+| Bedrohung | Gegenmaßnahme | Rest |
+|---|---|---|
+| **Abgefangener Link oder QR** (Blick über die Schulter, Foto, mitgelesener Chat, Vorschau eines Messengers, Verlauf) | Code einmalig (EL5), kurze Frist (Standard 24 h, EL5), Einlösen nur über die verschlüsselte Verbindung (EL9); der Einladende sieht jede Einlösung mit Peer-ID und kann widerrufen (EL18); optional bestätigt er jede Einlösung mit Vergleichszahl (EL14). Löst der Angreifer zuerst ein, scheitert die echte Person mit `403` und meldet sich. Das Geheimnis steht nie in einem Teil der URL, den ein Webserver sieht (EL8). | Ohne Bestätigung gewinnt, wer zuerst einlöst. Wer Link **und** Zeitvorsprung hat, bekommt bis zum Widerruf die Rechte der Gruppe. |
+| **Weitergabe** der Einladung durch die eingeladene Person | Einmalig; Bestätigung mit Vergleichszahl; Einladungen mit mehreren Nutzungen nur ausdrücklich (`uses`, höchstens 100) | Mehrfach-Einladungen sind bewusst weitergebbar. |
+| **Weitergabe des Tokens** | Das Token ist an die Peer-ID des Einlösenden gebunden (`holder`, 8.5); ohne dessen privaten Schlüssel nützt es nichts. | Wer das ganze Gerät (Seed) weitergibt, gibt alles weiter. |
+| **Wiederverwendung, Replay** | Zähler der Nutzungen wird atomar vor dem Ausstellen gesenkt; der Code liegt beim Einladenden nur als Hash (EL5); ein mitgeschnittener Aufruf ist durch Noise geschützt und an die Verbindung gebunden. Erneutes Einlösen **derselben** Peer-ID gibt dasselbe Token zurück (EL10, für abgebrochene Verbindungen). | – |
+| **Erraten des Codes** | 16 Byte Zufall (128 Bit); Prüfung nur online beim Einladenden, gebremst pro IP bzw. Relay (EL11). Auch gegen Grover reicht das: es gibt keinen Offline-Test. | Liest jemand die Dateien des Einladenden, kann er die Hashes offline angreifen; bei 128 Bit und kurzer Frist aussichtslos. |
+| **Ablauf** | Einladung mit Frist (`expires`, in der Einladung und beim Einladenden gespeichert; maßgeblich ist der Einladende); das ausgestellte Token mit eigener Frist (Standard 90 Tage, 8.3) und Erneuerung (EL17). | Uhren nach 9.5. |
+| **Widerruf** | Offene Einladung löschen; eingelöste über Widerrufe des Einladungs-Roots (8.8, im Profil `pq` mit beiden Signaturen); den ganzen Einladungs-Root entfernt man aus `roots` der anderen Knoten (EL18). | Ein Knoten, der Widerrufe zurückhält, wirkt bis zum Ablauf (8.8). |
+| **Gestohlenes Gerät des Einladenden** | Der Einladungs-Root darf nur seinen Bereich vergeben, nie `admin.*` (EL3); seine Tokens gelten standardmäßig nur beim einladenden Knoten (EL13). Ein Root je Gerät (EL23); „Gerät verloren“ auf einem anderen eigenen Gerät entfernt den Root, widerruft und meldet es den Kontakten (EL25). | Bis jemand den Verlust bemerkt, kann der Dieb Tokens im Bereich ausstellen; danach höchstens noch falsche Verlustmeldungen (EL25). |
+| **Falscher Einladender (MITM beim ersten Kontakt)** | Die Peer-ID in der Einladung bindet im Profil `pq` auch den ML-KEM-Schlüssel (Hash, 1); B prüft den geholten Schlüssel dagegen (4.1). Ein Angreifer müsste X25519 **und** ML-KEM-768 brechen. | Wer den QR-Code vor dem Anzeigen austauscht, lädt selbst ein; dagegen hilft nur die Vergleichszahl. |
+| **„Jetzt aufzeichnen, später entschlüsseln“** | Der Code geht nie in HELLO_I (nur klassisch verschlüsselt, 1.1), sondern erst in einer Transport-Nachricht mit den hybriden Schlüsseln (4.1); Token mit ML-DSA-65-Siegel (8.11). | Ein Quantencomputer könnte aufgezeichnete Handshakes später B zuordnen (1.1), nicht den Inhalt lesen. |
+| **Überlastung des Einladenden** | `$invite` vor der Zulassung erlaubt, aber nur mit kleinen Argumenten, Bremsen pro IP, Relay und Knoten; ML-DSA-Signatur erst nach gültigem Code (EL11). | – |
+| **Datenschutz** | Die Einladung verrät Peer-ID und Adressen des Einladenden; Peer-IDs der Eingeladenen und eine Notiz liegen nur lokal (EL19). | Ein abgefangener Link zeigt, wo der Einladende zu erreichen ist (ein Seed pro Netz, 1). |
+
+### 68.3 Festlegungen (Präfix EL)
+
+| Nr. | Thema | Festlegung |
+|---|---|---|
+| EL1 | Rollen | **A** lädt ein (Knoten von Person 1, läuft beim Einlösen und ist erreichbar, direkt oder über ein Relay), **B** wird eingeladen. A stellt das Token selbst aus; ein Admin oder Haupt-Root wird nicht gebraucht. B braucht dasselbe Profil und denselben `appKey` wie A (Prologue, 4). |
+| EL2 | Einladungs-Root | Jeder Knoten mit Einladungen hat einen eigenen Root, **nicht** den eigenen Schlüssel (der ist implizit Root mit allen Rechten, 8.1). Seed zufällig, Datei `invites/root.seed` neben `node.json` (64 Hex-Zeichen, `0600`, nie überschreiben, wie die Seed-Datei in 11.4); daraus Ed25519 und im Profil `pq` ML-DSA-65 wie in 8.1 (`ξ = HKDF(seed, "alligator/2 mldsa")`), Root-ID nach 8.11 bzw. 34 Byte im Profil `classic`. Angelegt beim ersten Start mit `invite`. Der Knoten vertraut ihm implizit, aber nur im Bereich aus EL4. Weil er online liegt, signiert der Knoten Tokens, Siegel und Widerrufe selbst. |
+| EL3 | Bereich eines Roots (**Befund** zu 10.7) | 10.7 wollte den Bereich in `access.datalog`; die Datei kennt aber nur Gruppe → Methoden (8.4), und Vertrauen gehört zu `roots` in `node.json` mit dem Übernahme-Schutz (11.1). Neu: Ein Eintrag in `roots` ist entweder die Root-ID (wie bisher, volle Rechte) oder ein Objekt `{"id": root-id, "groups": [1*16 name]}`. Für Tokens eines Roots mit `groups` gelten nur die beiden Gruppen-Policies aus 8.5, ergänzt um `allowed_group($g)` (der Authorizer setzt je Gruppe aus `groups` ein Fact); `right` und `right_prefix` aus solchen Tokens gewähren nichts; Methoden, die mit `admin.` beginnen, erlaubt so ein Token **nie**, auch wenn `access.datalog` die Gruppe dorthin abbildet. `admin.roots.add` bekommt ein optionales drittes Argument `groups`; `admin.roots.ls` liefert Objekte für Roots mit Bereich. Zulassung (8.10) wie bisher. Vektoren in `authorizer.json` und `config.json`. |
+| EL4 | Konfiguration | Neuer Schlüssel `invite` in `node.json`: Standard `null` (aus, 14.2). Sonst `{"groups": [1*16 name], "confirm": false}`: welche Gruppen Einladungen vergeben dürfen (Bereich des eigenen Einladungs-Roots, EL3) und ob jede Einlösung bestätigt werden muss (EL14, Standard für alle Einladungen dieses Knotens). Fehler wie in 11.4 (`invite.groups[i]` `format`, `duplicate`; leere Liste `range`). Nur in `admin.config.get`, nicht in `.set`: der Bereich entscheidet über Rechte. |
+| EL5 | Einladung erstellen | Eingaben: `groups` (1–4, jede in `invite.groups`, sonst `400` `args[0].groups[i]: scope`), `uses` (Standard 1, 1–100), `expiresS` (Standard 86 400, 60 s bis 30 Tage), `validS` (Frist des Tokens, Standard 90 Tage, 1 h bis 90 Tage), `confirm` (Standard aus `invite.confirm`), `mutual` (EL15), `net` (EL6), `label` (Notiz bis 64 Byte UTF-8, nur lokal, EL19), `anywhere` (EL13), `device` (EL23). Der Knoten zieht 16 Byte Code aus dem CSPRNG und speichert **nur** `code-hash = BLAKE2s-256(key = code, "alligator/2 invite")`; `id` = die ersten 8 Byte davon als 16 Hex-Zeichen (für Listen und das Audit-Log). Der Code ist danach nicht mehr abrufbar: verloren heißt neu einladen. Datensatz in `invites/<id>` (CBOR, temporäre Datei und Umbenennen wie 11.4). |
+| EL6 | Format | `invite-text = "ali1" ‖ base32(CBOR invite-payload)` mit `invite-payload = [ticket-payload ohne static-ek, code: bstr .size 16, expires: uint, flags: uint, ? net: tstr]`; base32, Groß-/Kleinschreibung und Leerraum wie beim Ticket (2). **Strenge Form** (MUSS): deterministisches CBOR (neu codiert byte-gleich), Ticket nach den Regeln aus 2 und **ohne** `static-ek` (die Peer-ID bindet ihn schon, 4.1), `expires` ≤ 2^53−1, `net` 1–256 Byte wie `appKey` (11.4), höchstens 1024 Byte CBOR. `flags`: Bit 0 `confirm` (B zeigt „wartet auf Bestätigung“ und die Vergleichszahl), Bit 1 `mutual`, Bit 2 `device` (eigenes Gerät, EL23); unbekannte Bits werden ignoriert. `net` (der `appKey`) nur, wenn der Einladende es wählt (Befehl und App für „Gerät ins eigene Netz“; eine Anwendung mit festem `appKey` lässt es weg). Das Profil folgt aus der Länge der Peer-ID. |
+| EL7 | Größe und Adressen | Werkzeuge und Bibliotheken MÜSSEN Einladungen mit höchstens 300 Zeichen erzeugen. Adressen in dieser Reihenfolge, solange es passt: bei Erreichbarkeit `private`/`unknown` (13.2) zuerst eine Relay-Adresse mit gehaltener Reservierung, dann öffentliche direkte Adressen, sonst keine (B findet A dann über mDNS, pkarr oder `$lookup` beim Relay, 2). Größen im Profil `pq`: nur Peer-ID und Code etwa 160 Zeichen, mit einer IPv4-Adresse etwa 175 (QR Version 7), mit einer Relay-Adresse etwa 290 (Version 10); im Profil `classic` mit Relay etwa 180. Ein `net`, das nicht mehr passt, ist ein Fehler, keine stille Kürzung. QR wie beim Ticket: Großbuchstaben im Alphanumerik-Modus (`ALI1…`), Fehlerkorrektur M. |
+| EL8 | Link | Als Link setzt eine Anwendung ein eigenes Präfix vor den Text, z. B. `meinchat://invite/ali1…`. Das Geheimnis DARF nie im Pfad oder in der Abfrage einer `https://`-URL stehen, nur im Fragment nach `#` (das sendet kein Browser an den Server). Befehl und App nutzen `alligator://invite/ali1…` (in QR-Codes als Byte-Segment für das Präfix und Alphanumerik-Segment für `ALI1…`). Jedes Lesen nimmt auch den bloßen Text. |
+| EL9 | Einlösen (**Befund** zu 10.7) | 10.7 nannte `invite.redeem`. Zwei Gründe dagegen: Namen ohne `admin.`/`node.` gehören Anwendungen (N1), und vor der Zulassung kann B das Manifest nicht laden (8.10, 7.1), kennt also keine Methoden-ID. Darum eine **Protokoll-Methode `$invite`** mit der letzten reservierten ID **7**: kind 0, Argumente `[code: bstr .size 16, ? back: token-result]`, Ergebnis `[root-id, token-result, ? devices: [* peer-id]]` (`devices` nach EL23; `token-result` wie bei `$token`, 8.11: im Profil `pq` mit Siegel und `root-pq-key`). Berechtigung „immer“, auch vor der Zulassung (wie `$token` und `$present`), aber nur über das Netz und nur bei Knoten mit `invite`; sonst `404`. Der Code geht nie ins HELLO. **Entschieden 2026-12-21**: `$invite` bekommt die ID 7 (statt einer Methoden-ID in der Einladung): Was vor der Zulassung gehen muss, hat wie `$token` und `$present` eine feste Nummer, die Regel steht an einer Stelle im Protokoll, und die Einladung hängt an keiner Nummer, die A neu vergeben könnte. Damit sind die IDs 0–7 belegt; weitere Protokoll-Methoden bekommen Nummern aus EL22. |
+| EL10 | Prüfung beim Einlösen | Reihenfolge: Argumente (`400`), Bremse (EL11, `429`), Code-Hash nachschlagen (konstante Zeit), Frist, Nutzungen, ggf. Bestätigung (EL14), dann ausstellen. Unbekannt, abgelaufen, aufgebraucht und abgelehnt geben **alle** `ERROR 403` mit dem Text `invite` (kein Orakel; der Grund steht nur im Audit-Log). Ausnahme: Löst dieselbe Peer-ID dieselbe Einladung erneut ein, solange der Datensatz besteht, bekommt sie dasselbe Token ohne neue Nutzung (abgebrochene Verbindung). Zwei gleichzeitige Einlösungen einer Einladung mit `uses: 1`: genau eine gewinnt. |
+| EL11 | Bremsen | Pro IPv4-Adresse bzw. IPv6-/64 höchstens 5 gescheiterte `$invite` in 10 min, danach `429` bis zum Ende des Fensters; Verbindungen über ein Relay (ohne IP, R8) zählen gemeinsam pro Relay-Peer-ID; über den lokalen Transport gibt es kein `$invite`. Im Knoten höchstens 4 Einlösungen zugleich und 60 Versuche pro Minute (`429`). Argumente über 32 Byte ohne `back` bzw. über 12 KB mit `back` (Token, Siegel und `root-pq-key` im Profil `pq`) sind `400`. Grenzen in 9.2 und `limits` (Namen beim Umsetzen). |
+| EL12 | Zulassung | Solange ein `$invite` von B läuft, ruht die Frist der Zulassung (8.10), höchstens 120 s (Bestätigung durch einen Menschen). Nach Erfolg gilt das neue Token sofort als von B vorgelegt (8.7): B ist zugelassen und kann ohne `$present` und ohne neue Verbindung aufrufen; künftige Verbindungen legen es im HELLO vor. Scheitert `$invite`, läuft die Frist weiter. |
+| EL13 | Inhalt des Tokens | Authority-Block: `holder(hex:<Peer-ID von B aus dem Handshake>)`, je Gruppe `group("…")`, Ablauf `check if time($t), $t < …` (`validS`), und standardmäßig `check if node(hex:<Peer-ID von A>)`, damit das Token nur beim einladenden Knoten gilt. Mit `anywhere` fehlt dieser Check, dann gilt das Token bei jedem Knoten, der den Einladungs-Root mit passendem Bereich kennt (z. B. weitere Server eines Admins). Keine Namen, keine Notiz (8.3). Vorprüfung nach dem Ausstellen (8.2), Siegel im Profil `pq` (8.11). |
+| EL14 | Bestätigung und Vergleichszahl | Mit `confirm` wartet `$invite`, bis der Mensch bei A zustimmt (höchstens 120 s, sonst `403`). A zeigt Notiz, Peer-ID von B und eine **Vergleichszahl**: `sas = uint32be(BLAKE2s-256(key = code, "alligator/2 invite sas" ‖ peer-id-A ‖ peer-id-B)[0..4]) mod 1 000 000`, sechs Ziffern als `123 456`. B berechnet sie aus Einladung und eigener Peer-ID und zeigt sie während des Wartens. Stimmen die Zahlen nicht (ein anderer löst gerade ein), lehnt A ab. Auch ohne `confirm` zeigen beide Seiten die Zahl nach der Einlösung (Liste in EL18). Vektoren in `invite.json`. |
+| EL15 | Gegeneinladung (`mutual`) | Für Messenger: Beide sollen einander aufrufen dürfen. Mit Bit `mutual` stellt B vor dem Aufruf mit seinem eigenen Einladungs-Root ein Token für die Peer-ID von A aus (Gruppen aus seinem `invite.groups`, die die Anwendung wählt, Frist wie bei sich) und gibt es als `back` mit. A prüft es wie `admin.tokens.put` (EL16) und legt es in `held/`. Ohne Bit `mutual` ignoriert A `back`. Hat B kein `invite`, fehlt `back`; A bekommt dann keine Rechte bei B. |
+| EL16 | Speichern bei B (**Befund**) | `admin.tokens.put` verlangt einen bekannten Root (11.1); B vertraut dem Einladungs-Root von A aber nicht (er soll bei B nichts erlauben). Darum liefert `$invite` die `root-id` mit, und B prüft selbst: Vorprüfung (8.2), Ed25519-Signatur mit dem Schlüssel aus der Root-ID, im Profil `pq` `root-pq-key` gegen den Hash und das Siegel, `holder` = eigene Peer-ID. Dann legt B es in `held/` (11.4) mit einer Begleitdatei `held/<token-ref>.root` (Root-ID), und `admin.tokens.put` nimmt künftig ebenso ein Token eines fremden Roots, wenn die Root-ID mitkommt (`[token-text, ? root-id]`). Der Authorizer von B lernt dadurch keinen Root. |
+| EL17 | Erneuern | `node.invite.renew` (ID 66, kind 0, `[]` → `[root-id, token-result, ? devices]`) für jeden zugelassenen Peer ohne eigenes Recht (wie N2), aber nur bei Knoten mit `invite`. A antwortet nur, wenn der Aufrufer ein gültiges, nicht widerrufenes Token seines Einladungs-Roots hält, das A bei einer noch bestehenden Einlösung ausgestellt hat, und höchstens ein Drittel der Frist übrig ist; sonst `403`. Das neue Token hat dieselben Gruppen und Checks und eine neue Frist; das alte bleibt bis zu seinem Ablauf (beide stehen im Datensatz, ein Widerruf trifft beide). B erneuert von selbst, wenn er mit A verbunden ist; höchstens einmal pro Stunde je Token. Ist A nicht erreichbar, erneuert ein anderes eigenes Gerät von Person 1 (EL24). |
+| EL18 | Widerruf und Übersicht | Offene Einladung: `admin.invites.remove` löscht den Datensatz (kein Widerruf nötig, es gibt noch kein Token). Eingelöste: `admin.invites.revoke [id, ? peer-id]` signiert mit dem Einladungs-Root Widerrufseinträge (8.8; `seq` aus `revocations/<root-id>`, `until` = Ablauf des Tokens) für alle Tokens dieser Einlösung(en), übernimmt sie sofort und gibt sie über `$revocations` weiter; danach wird die Einlösung aus dem Datensatz gelöscht. Den ganzen Einladungs-Root entfernt ein Admin mit `admin.roots.remove` bei den anderen Knoten; ein neuer Einladungs-Root entsteht durch Löschen von `invites/root.seed` (offene Frage 1). `admin.invites.ls` zeigt je Einladung `id`, Gruppen, übrige Nutzungen, Frist, Notiz, Flags und die Einlösungen (Peer-ID, Zeit, Ablauf, Vergleichszahl), nie den Code. |
+| EL19 | Audit und Datenschutz | Neue Art `invite` im Audit-Log (9.3): `detail` = Grund (`ok`, `unknown`, `expired`, `used`, `declined`, `rate`) und bei bekannter Einladung ` <id>`; `peer` ja, `ip` nein; nie der Code. Datensätze in `invites/` enthalten Peer-IDs und die Notiz (die eine Person nennen kann): sie gehören zu Auskunft und Löschung (14.4, `admin.privacy.*`) und werden gelöscht, sobald die Einladung abgelaufen oder aufgebraucht ist und alle ihre Tokens abgelaufen oder widerrufen sind. |
+| EL20 | Profil `pq` zusammen | Gegen Quantencomputer schützen: Peer-ID mit ML-KEM-Hash in der Einladung und Prüfung des geholten Schlüssels (1, 4.1; erster Kontakt mit Abruf, etwa 9,6 KB Handshake, 4.1), Code nur in Transport-Nachrichten mit hybriden Schlüsseln (EL9), hybrider Einladungs-Root mit ML-DSA-65-Siegel auf jedem Token (8.11) und Widerrufen mit zwei Signaturen (8.8), Gegeneinladung ebenso. Klassisch bleiben nur Adress-Records (DoS, 8.11) und die Zuordnung von HELLO_I (1.1). |
+| EL21 | Admin-API und IDs | `admin.invites.ls` (67, kind 0), `.create` (68, `[struct]` → `{"id", "text", "expires"}`), `.remove` (69), `.revoke` (70), `.pending` (71, kind 2, `[live: bool]`: wartende Einlösungen mit Vergleichszahl), `.confirm` (72, `[id, peer-id, bool]`), `.accept` (73, `[invite-text, ? back-groups]`: der laufende Knoten wählt A mit eigener Identität und eigenen Tokens wie D4 und löst ein), `.root` (74, `[]` → `[root-id, ? root-pq-key]` zum Eintragen bei anderen Knoten). Rechte wie bei jeder Admin-Methode (11.1); `invite.groups` ändert nur `node.json` (Übernahme-Schutz). Schemas in `schema.json`. Für eigene Geräte dazu `node.devices.revoke` (75), `node.devices.lost` (76), `node.invite.gone` (77), `admin.invites.lost` (78) und `admin.invites.devices` (79, `[]` → eigene Geräte mit Peer-ID, Root-ID, verloren ja/nein) (EL23–EL25). |
+| EL22 | Nummern für spätere Protokoll-Methoden (entschieden 2026-12-21) | Weil `$invite` die letzte reservierte ID 7 belegt, gehören die IDs **2^20 bis 2^21 − 1** (1 048 576 bis 2 097 151) ebenfalls dem Protokoll. Ein Knoten DARF sie im Manifest nicht vergeben; ein Manifest mit so einer ID ist ungültig (7, wie die anderen Regeln für Manifeste) und ein Aufruf einer solchen ID ohne definierte Methode `ERROR 404` (wie 7.1). Die nächste Protokoll-Methode bekommt 2^20. Eine ID dort kostet im Aufruf 5 statt 1 Byte, das ist für seltene Aufrufe egal. Heute vergibt keine Implementierung so große IDs, darum bricht die Regel keinen bestehenden Knoten. Mit 4c.4 in SPEC 7 und 7.1 und als Fälle in `manifest.json`. |
+| EL23 | Eigene Geräte, ein Root je Gerät (entschieden 2026-12-21) | Hat Person 1 mehrere Geräte (Handy H, Laptop L), behält **jedes seinen eigenen Einladungs-Root**; Seeds werden nie kopiert. Grund: Ein gestohlenes Gerät trifft nur seinen Root und nur die, die es eingeladen hat. Ein eigenes Gerät lädt man mit `device` ein (Flag-Bit 2; setzt `mutual` und `net`). Beim Einlösen tauschen beide ihre Einladungs-Roots: A trägt die Root-ID aus `back`, B die aus dem Ergebnis in `roots` ein, mit dem Bereich `invite.groups` des eintragenden Geräts (EL3), und beide merken sich das andere als eigenes Gerät in `invites/devices` (Peer-ID, Root-ID). Damit gilt ein Token eines eigenen Geräts mit `anywhere` genau auf den eigenen Geräten; sobald es eigene Geräte gibt, ist `anywhere` der Standard für neue Einladungen. `$invite` und `node.invite.renew` liefern in `devices` die Peer-IDs der übrigen eigenen Geräte (ohne verlorene), damit Kontakte sie erreichen und ihre Meldungen annehmen (EL25). Ein Root kommt auf diesem Weg nur mit dem Bit `device`, das der Mensch beim Erstellen setzt, und nur beim Einlösen in `roots`; sonst bleibt der Übernahme-Schutz (11.1). |
+| EL24 | Erneuern durch ein anderes eigenes Gerät (entschieden 2026-12-21) | Ist H weg oder nicht erreichbar, erneuert L: `node.invite.renew` bei L gilt auch für ein Token vom Einladungs-Root eines eigenen Geräts, das nicht als verloren markiert ist, mit denselben Regeln wie EL17 (gültig, nicht widerrufen, letztes Drittel). L stellt das neue Token mit **seinem** Root aus (den Schlüssel von H hat er nicht), mit denselben Gruppen und `anywhere`, und legt einen eigenen Datensatz an. Ein Widerruf eines Kontakts auf einem eigenen Gerät gilt für alle: Das Gerät ruft bei jedem erreichbaren eigenen Gerät `node.devices.revoke [peer-id]` (ID 75, nur für eigene Geräte, sonst `403`) auf, das alle eigenen Tokens dieses Peers widerruft (EL18); nicht erreichbare bekommen es beim nächsten Kontakt (Liste offener Widerrufe in `invites/devices`). B fragt beim Erneuern zuerst das ausstellende Gerät, dann die übrigen aus `devices`. |
+| EL25 | Gerät verloren (entschieden 2026-12-21) | Auf einem anderen eigenen Gerät (App, Befehl, `admin.invites.lost [peer-id]`, ID 78): (1) Root des verlorenen Geräts aus `roots` entfernen und es in `invites/devices` als verloren markieren, sofort; (2) dasselbe bei jedem erreichbaren eigenen Gerät mit `node.devices.lost [peer-id]` (ID 76, nur von eigenen, nicht verlorenen Geräten, sonst `403`), nicht erreichbare beim nächsten Kontakt; (3) eigene Tokens für das verlorene Gerät widerrufen (EL18); (4) jedem Kontakt, der von einem eigenen Gerät eingeladen wurde oder ein Gegen-Token gab, `node.invite.gone [peer-id]` (ID 77) schicken. Ein Kontakt nimmt die Meldung nur von einem Peer an, der für ihn zu denselben eigenen Geräten gehört (`devices` aus EL23) und nicht selbst als verloren gemeldet ist (sonst `403`); dann widerruft er seine Tokens für das verlorene Gerät (mit seinem Einladungs-Root, EL18), streicht es aus der Liste und antwortet `null`. Ein als verloren gemeldetes Gerät kann danach niemanden mehr als verloren melden. Rest: Ein Dieb, der zuerst meldet, kann ein echtes Gerät aussperren (DoS, keine Rechte; offene Frage 7). Bis jemand den Verlust bemerkt, bleibt die Frist von 90 Tagen die Grenze. |
+
+### 68.4 Ablauf
+
+```
+A (Person 1, z. B. hinter NAT mit Relay R)            B (Person 2)
+1. erstellen: Gruppe "chat", 1 Nutzung, 24 h
+   Code ← Zufall, speichert nur code-hash
+   Einladung = ali1[Ticket(A, R-Adresse), Code, Frist, Flags]
+2. zeigen ── QR / Link ─────────────────────────────▶ scannen, streng prüfen (EL6),
+                                                       Frist grob prüfen (±5 min)
+3.                     ◀── Verbindung (direkt oder über R) ── wählt A per Peer-ID;
+                                                       pq: holt ek-A, prüft gegen den Hash,
+                                                       baut neu auf und sendet static-ek-B
+4.                     ◀── CALL $invite [Code, ? back] ──  erste Transport-Nachricht
+   nicht zugelassen, aber $invite erlaubt (EL9);
+   Frist ruht (EL12); Bremse, Hash, Frist, Nutzung;
+   bei confirm: Mensch vergleicht die Zahl (EL14)
+5. Token ausstellen: holder = B aus dem Handshake,
+   group("chat"), node(A), Ablauf, pq: Siegel;
+   Nutzung −1, Einlösung im Datensatz; B zugelassen
+                       ── DONE [root-id, token-result] ──▶ prüft (EL16), legt nach held/
+6.                     ◀── CALL chat.send … ──────────  sofort erlaubt (Gruppe "chat" bei A)
+7. später: B erneuert mit node.invite.renew (EL17); A widerruft mit admin.invites.revoke (EL18)
+```
+
+- **Übertragen**: QR auf dem Bildschirm von A (Countdown bis zur Frist), Link zum
+  Kopieren oder Teilen, Text `ali1…`. Wer den Link über einen Chat schickt, sollte
+  `confirm` einschalten; die App schlägt es dann vor.
+- **Einmal-Code und Gültigkeit**: Der Code gilt für `uses` Einlösungen und bis `expires`;
+  das Token gilt `validS` und wird erneuert. Endet die Einladung ungenutzt, löscht A den
+  Datensatz.
+- **Bindung an den Schlüssel von B**: A nimmt die Peer-ID nicht aus den Argumenten,
+  sondern aus dem Noise-Handshake (im Profil `pq` mit ML-KEM authentisiert, 4.1). Ein
+  Angreifer, der den Aufruf weiterreicht, bekäme ein Token für B, das ihm nichts nützt.
+
+### 68.5 Bezug zu Tickets
+
+Die Einladung **ist** ein Ticket (2) plus Code, Frist und Flags: dieselbe strenge Form,
+dieselben Adressen, dieselbe Peer-ID. Ohne `static-ek`, weil der Hash in der Peer-ID den
+Schlüssel bindet und der QR-Code sonst Version 31 bräuchte. Das Präfix `ali1` (statt
+`alg1`) zeigt jedem Leser, dass ein Geheimnis darin steht: Werkzeuge zeigen Einladungen
+verdeckt (11, „Geheimes zeigt ein Werkzeug verdeckt“), Tickets nicht unbedingt. Ein
+Ticket-Leser lehnt `ali1` ab, ein Einladungs-Leser `alg1`. Gemeinsamer Code: Ticket
+lesen und schreiben aus Schritt 4.4 wird wiederverwendet.
+
+### 68.6 Befehl `alligator` und App
+
+**Befehl** (spricht über die Admin-API mit dem laufenden Knoten, 11):
+- `alligator invite create [node.json] --group chat [--group …] [--uses 1] [--expires 24h]
+  [--valid 90d] [--confirm] [--mutual] [--net] [--anywhere] [--label text] [--qr]`:
+  gibt Text, Link `alligator://invite/…` und mit `--qr` den QR-Code im Terminal aus
+  (vorhandener QR-Code aus 4.4, `vectors/qr.json`).
+- `alligator invite ls`, `invite remove <id>`, `invite revoke <id> [--peer <peer-id>]`,
+  `invite confirm` (wartende Einlösungen live, mit Vergleichszahl, `j`/`n`),
+  `invite root` (Root-ID und `root-pq-key` zum Eintragen mit
+  `alligator node roots add <root-id> --groups …` bei anderen Knoten).
+- Eigene Geräte (EL23–EL25): `alligator invite create --device …` (eigenes Gerät einladen,
+  tauscht die Einladungs-Roots), `alligator invite devices` (Liste), `alligator invite lost
+  <peer-id>` (Gerät verloren: Root entfernen, widerrufen, eigene Geräte und Kontakte
+  benachrichtigen; mit Rückfrage und Zusammenfassung, wer erreicht wurde).
+- `alligator invite accept <ali1…|Link|Datei> [node.json] [--back-group g]`: Läuft der
+  Knoten, über `admin.invites.accept`; sonst nimmt der Befehl die Identität aus
+  `node.json` und schreibt `held/` selbst. Zeigt danach Einladenden, Gruppen, Ablauf und
+  Vergleichszahl.
+- `alligator node init --invite <ali1…>`: neuer Knoten mit `appKey` und Profil aus der
+  Einladung (`net` nötig), danach `accept`. Für „neues Gerät ins Netz“.
+- Fehler beim Annehmen mit allen Ursachen wie in 11 (Code falsch, abgelaufen, schon
+  benutzt oder abgelehnt; A nicht erreichbar; anderes Profil oder `appKey`).
+
+**App** (Tauri, React):
+- Knoten-Ansicht: Knopf **„Einladen“** → Dialog mit Gruppe (aus `invite.groups`, mit den
+  Methoden aus `access.datalog` als Hilfe), Nutzungen, Gültigkeit (15 min, 1 h, 24 h,
+  7 Tage), „jede Einlösung bestätigen“, „gegenseitig“; dann großer QR-Code mit Countdown,
+  Link kopieren, Text verdeckt. Liste der Einladungen (offen, eingelöst von …, abgelaufen)
+  mit Löschen und Widerrufen.
+- Bestätigung: Benachrichtigung im Infobereich und Dialog „Peer … möchte die Einladung
+  ‚Notiz‘ einlösen. Vergleichszahl 123 456“ mit Annehmen/Ablehnen (über
+  `admin.invites.pending`/`.confirm`).
+- **„Einladung annehmen“**: Text oder Link einfügen, QR-Bild aus einer Datei; Link
+  `alligator://invite/…` öffnet die App (Deep Link, Tauri-Plugin). Zeigt vorher
+  Einladenden (Peer-ID verdeckbar) und Frist, nachher Gruppen und Ablauf.
+- Assistent **„Einem Netz beitreten“** neben „Erstes Netz einrichten“: Einladung mit
+  `net` → Ordner, Knoten, `node.json`, annehmen, Knoten starten.
+- Abschnitt „Einladungs-Root“ in „Signieren“: Root-ID zeigen, bei anderen Knoten mit
+  Bereich eintragen.
+- **„Meine Geräte“**: Liste der eigenen Geräte, „Gerät hinzufügen“ (Einladung mit `device`)
+  und **„Gerät verloren“** mit Rückfrage; danach zeigt die App, welche eigenen Geräte und
+  Kontakte schon benachrichtigt sind und wer noch fehlt.
+
+### 68.7 Schritte
+
+| Schritt | Inhalt | Prüfkriterien |
+|---|---|---|
+| 4c.1 Format | `ali1` lesen und schreiben (EL6–EL8), Auswahl der Adressen bis 300 Zeichen, Link-Präfixe, Vergleichszahl (EL14), `code-hash` und `id` (EL5) in TS, Go und Rust. Vektoren `spec/vectors/invite.json` aus Go (wie `ticket.json`). | Alle drei lesen `parse_valid` gleich und lehnen `parse_invalid` ab (Leerraum innen, `static-ek`, Code 15/17 Byte, nicht deterministisch, `alg1`-Präfix, zu groß, `net` leer); Groß- und Kleinschreibung, Link mit `#` und mit eigenem Schema; unbekannte Flag-Bits ignoriert; Vergleichszahl und `id` byte-gleich; erzeugte Einladung im Profil `pq` mit einer Relay-Adresse ≤ 300 Zeichen und als QR Version ≤ 10 (M). |
+| 4c.2 Bereich der Roots | `roots` mit Objekten, `allowed_group`, keine `right`/`right_prefix`, nie `admin.*` (EL3); `admin.roots.add` mit `groups`, `admin.roots.ls` mit Objekten; `node.json`-Prüfung. | Vektoren in `authorizer.json` (Gruppe im Bereich erlaubt, außerhalb `403`, `right_prefix("")` eines Roots mit Bereich erlaubt nichts, Gruppe auf `admin.` abgebildet bleibt `403`, `node`-Check) und `config.json` (Formen, Fehler) in allen drei gleich; bestehende Vektoren unverändert grün. |
+| 4c.3 Einladungen bei A | `invite` in `node.json` (EL4), `invites/root.seed` und Datensätze (EL2, EL5), Tokens ausstellen (EL13), `admin.invites.create/ls/remove/root` (EL21), Widerruf mit dem Einladungs-Root (EL18), Audit `invite` (EL19). | Tests `invite.test.ts`, `invite_test.go`, `rust/tests/invite.rs`: Datensatz enthält keinen Code; Token besteht die Vorprüfung, hat Holder, Gruppen, `node`-Check und Ablauf, im Profil `pq` ein gültiges Siegel; Widerrufseintrag gültig nach `revocation.json`-Regeln (beide Signaturen in `pq`); Neustart behält Einladungen und Root; Schemas in `schema.json`. |
+| 4c.4 Einlösen | `$invite` (ID 7) vor der Zulassung (EL9–EL12), Annehmen bei B als Bibliotheksfunktion (`accept_invite` / `AcceptInvite` / `acceptInvite`) mit Prüfung und `held/` samt `.root` (EL16), `admin.tokens.put` mit Root-ID, `admin.invites.accept`. | In allen drei Sprachen und beiden Profilen, auch über Kreuz (Interop 3 × 3): B ruft danach genau die Methoden der Gruppe auf, andere `403`; zweites Einlösen durch C `403`, durch B dasselbe Token; abgelaufener, falscher und gelöschter Code `403` mit demselben Text; 6. Fehlversuch pro IP `429`; zwei gleichzeitige Einlösungen: eine gewinnt; Frist der Zulassung ruht während des Aufrufs; im Profil `pq` erster Kontakt ohne `static-ek` gelingt; der Code steht in keinem HELLO (Prüfung am Klartext der HELLO-Payloads im Test); ohne `invite` `404`; ein Manifest mit einer ID aus 2^20 bis 2^21 − 1 lehnen alle drei ab (EL22). |
+| 4c.5 Bestätigung und Gegeneinladung | `confirm` mit Vergleichszahl, `admin.invites.pending/confirm`, Hook in den Bibliotheken (`onInvite` o. ä.); `mutual` mit `back` (EL14, EL15). | Ablehnen gibt B `403`, keine Antwort nach 120 s ebenso; beide Seiten zeigen dieselbe Zahl; mit `mutual` darf A danach die Gruppe bei B aufrufen, ohne Bit wird `back` ignoriert; `back` mit falschem Holder wird abgewiesen. |
+| 4c.6 Erneuern | `node.invite.renew` (ID 66) und automatisches Erneuern bei B (EL17). | Mit `validS` = 1 h und vorgestellter Uhr: Erneuern erst im letzten Drittel, neues Token mit denselben Gruppen; nach Widerruf `403`; ein fremdes Token `403`; Widerruf trifft altes und neues. |
+| 4c.6b Eigene Geräte | Bit `device`, Austausch der Roots, `invites/devices`, `devices` im Ergebnis (EL23); Erneuern durch ein anderes eigenes Gerät und gemeinsamer Widerruf (EL24); „Gerät verloren“ mit `node.devices.*`, `node.invite.gone`, `admin.invites.lost/devices` (EL25). | Drei Knoten H, L (eigene Geräte) und B, alle drei Sprachen: B, von H eingeladen, ruft auch bei L auf; H gestoppt, B erneuert bei L; Widerruf von B auf L wirkt auch auf H (sofort bzw. beim nächsten Kontakt); „H verloren“ auf L: Tokens von H gelten bei L nicht mehr, B widerruft sein Gegen-Token für H, H kann danach L nicht als verloren melden; eine Verlustmeldung von einem fremden Peer gibt `403`. |
+| 4c.7 Befehl | `alligator invite …` und `node init --invite` (68.6), Meldungen deutsch und englisch. | Tests im Befehl: erstellen, QR im Terminal, annehmen mit laufendem und gestopptem Knoten, widerrufen, bestätigen; Fehlermeldungen nennen alle Ursachen. |
+| 4c.8 App | Dialoge aus 68.6, Deep Link, Assistent „Einem Netz beitreten“. | Prüfung mit zwei Knoten auf einem Rechner: einladen, annehmen per Link, bestätigen mit Zahl, widerrufen; QR-Code lesbar mit einem Handy. |
+| 4c.9 Abnahme | Abnahme aus 10.7 in der Docker-Umgebung von 4b.6: A hinter NAT mit Relay lädt B hinter einem anderen NAT ein; alle drei Sprachen, beide Profile; Beispiel `examples/invite-chat` (zwei Knoten, gegenseitige Einladung, Nachrichten). | Einladung ≤ 300 Zeichen; B ruft danach nur die Methoden der Einladung; zweites Einlösen, abgelaufener und falscher Code scheitern, falsche Codes werden gebremst; gemessen: Bytes und Zeit vom Scannen bis zum ersten erlaubten Aufruf (direkt, über das Relay, `pq` mit Abruf des Schlüssels); Ergebnis in SPEC A.5. |
+
+Jeder Schritt endet wie in Phase 4b mit „Festgelegt für 4c.n“ (falls Neues auftaucht),
+„Erledigt 4c.n“ und einer neuen Version der SPEC (7 und 7.1 `$invite` und Bereich ab 2^20, 8.5/8.10 Bereich und
+Zulassung, 9.2 Grenzen, 9.3 Audit, 11.1 Admin-API, 11.2 `admin.tokens.put`, 11.4 `invite`
+und `roots`, 2 bzw. neuer Abschnitt für das Format, Anhang B und C).
+
+### 68.8 Offene Fragen
+
+1. **Neuer Einladungs-Root** (nach Verlust oder regelmäßig): Bisher nur durch Löschen der
+   Datei; alle Tokens werden bei den anderen Knoten ungültig, sobald der alte Root dort
+   entfernt ist. Braucht es `admin.invites.rotate` mit Übergangszeit?
+2. **Webseite für Links** unter der eigenen Domain (`https://…/i#ali1…`, das Geheimnis nur
+   im Fragment), damit ein Link auch ohne installierte App etwas Sinnvolles zeigt? Oder nur
+   eigene Schemata?
+3. **QR-Code mit der Kamera scannen** in der Desktop-App (Bibliothek zum Lesen) oder nur
+   Bild aus Datei und Einfügen?
+4. **Standardwerte**: 24 h für die Einladung und 90 Tage für das Token, `confirm` aus.
+   Lieber 1 h und `confirm` an, wenn ein Link (nicht ein QR-Code vor Ort) geteilt wird?
+5. **`net` im Befehl standardmäßig an?** Für „neues Gerät ins eigene Netz“ nötig, für
+   Dienste einer Anwendung unnötig; der `appKey` ist kein starkes Geheimnis (2), steht aber
+   dann in jedem abgefangenen Link.
+6. **A schläft** (Handy im Hintergrund): Einlösen und Erneuern brauchen A online. Reicht
+   das für den Messenger, oder kommt später ein Briefkasten bei einem Relay, der den Aufruf
+   aufhebt, bis A wieder da ist?
+7. **Widersprüchliche Verlustmeldungen** (EL25): Meldet ein Dieb mit H zuerst L als verloren,
+   sperrt er L bei Kontakten aus, die die Meldung von H zuerst bekommen. Reicht „neu einladen“,
+   oder braucht eine Verlustmeldung eine zweite Bestätigung (z. B. vom Haupt-Root oder von
+   einem zweiten eigenen Gerät), wenn es mehr als zwei Geräte gibt?
