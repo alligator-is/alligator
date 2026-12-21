@@ -71,10 +71,8 @@ test("access rows, grantable methods and the invitation text", async () => {
 	assert.deepEqual(parseInvitation("  alg1x\nalt1y alt1z "), { ticket: "alg1x", tokens: ["alt1y", "alt1z"] })
 })
 
-test("holder kind: chosen when inviting, else a node when known as one", async () => {
+test("holder kind: a node when it is one known here, else another device", async () => {
 	const { holderKind } = await import("./invite.ts")
-	assert.equal(holderKind("a", { a: "person" }, ["a"]), "person")
-	assert.equal(holderKind("b", {}, ["b"]), "node")
-	assert.equal(holderKind("c", {}, ["b"]), "person")
-	assert.equal(holderKind("d", { d: "node" }, []), "node")
+	assert.equal(holderKind("b", ["a", "b"]), "node")
+	assert.equal(holderKind("c", ["a"]), "device")
 })

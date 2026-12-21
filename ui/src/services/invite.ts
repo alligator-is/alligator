@@ -53,13 +53,10 @@ export function parseInvitation(text: string): { ticket?: string, tokens: string
 	return out
 }
 
-/** Settings key: holder peer ID → "person" or "node", as chosen when inviting (nothing secret). */
-export const KINDS_KEY = "access.kinds"
-
 /**
- * Whether a holder is a person (their device) or a node of the network: as chosen when inviting, else a
- * node when it is one of the nodes known here. Technically both are a peer ID (a key).
+ * Where a holder is listed: under "my nodes" when it is one of the nodes known here, else under "other
+ * devices". Technically both are a peer ID (a key); nothing has to be chosen for it.
  */
-export function holderKind(holder: string, kinds: Record<string, "person" | "node">, nodePeers: string[]): "person" | "node" {
-	return kinds[holder] ?? (nodePeers.includes(holder) ? "node" : "person")
+export function holderKind(holder: string, nodePeers: string[]): "device" | "node" {
+	return nodePeers.includes(holder) ? "node" : "device"
 }

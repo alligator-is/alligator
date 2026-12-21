@@ -10,7 +10,7 @@ import {
 	makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Subtitle1, Switch, Text, tokens, ToggleButton, Tooltip,
 } from "@fluentui/react-components"
 import {
-	ArrowClockwiseRegular, ArrowCounterclockwiseRegular, KeyRegular, PeopleTeamRegular, PersonAddRegular, PersonRegular, ProhibitedRegular, ServerRegular, SignatureRegular,
+	ArrowClockwiseRegular, ArrowCounterclockwiseRegular, KeyRegular, PeopleTeamRegular, PersonAddRegular, PhoneLaptopRegular, ProhibitedRegular, ServerRegular, SignatureRegular,
 } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import { createStore } from "../core/store.ts"
@@ -19,7 +19,7 @@ import {
 	ShellServiceIdentity, SigningServiceIdentity, type IssuedEntry, type NodeEntry, type RootInfo, type RunNode,
 } from "../core/identities.ts"
 import { groups as readGroups } from "../services/admin-forms.ts"
-import { accessRows, DURATIONS, grantable, holderKind, invitationText, KINDS_KEY, type AccessRow } from "../services/invite.ts"
+import { accessRows, DURATIONS, grantable, holderKind, invitationText, type AccessRow } from "../services/invite.ts"
 import { LAST_ROOT_KEY } from "../services/signing-forms.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -133,7 +133,7 @@ function useInviteNode(): NodeEntry | undefined {
 	return local.find((n) => n.id === id) ?? local[0]
 }
 
-type Prefill = { kind: "person" | "node", holder: string, name: string, rights: string[], groups: string[] }
+type Prefill = { holder: string, name: string, rights: string[], groups: string[] }
 
 /** Dialog "Invite someone": for whom, what, how long; then the invitation to copy. */
 function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Prefill, onClose: () => void }) {
@@ -150,8 +150,6 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 	const node = useInviteNode()
 	const others = useStore(network.nodes).filter((n) => n.peer !== node?.peer)
 	const signer = useSigner()
-	const settings = useOptionalService(SettingsServiceIdentity)
-	const [kind, setKind] = useState<"person" | "node">("person")
 	const [holder, setHolder] = useState("")
 	const [name, setName] = useState("")
 	const [rights, setRights] = useState<string[]>([])
@@ -163,7 +161,6 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 	const methods = grantable(node?.methods)
 	useEffect(() => {
 		if (!open) return
-		setKind(prefill?.kind ?? "person")
 		setHolder(prefill?.holder ?? "")
 		setName(prefill?.name ?? "")
 		setRights(prefill?.rights ?? [])
@@ -181,7 +178,6 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 				root: root.path, holder: holder.trim(), rights, prefixes: [], groups, expiresMs: Date.now() + days * 86_400_000,
 			})
 			if (name.trim()) nicknames?.set(holder.trim(), name.trim())
-			settings?.set(KINDS_KEY, { ...settings.get<Record<string, string>>(KINDS_KEY, {}), [holder.trim()]: kind })
 			const started = run?.nodes.get().find((r) => r.path === node!.to)
 			const addrs = (started?.addresses ?? []).filter((a) => !/\/ip4\/0\.0\.0\.0\/|\/ip6\/::\//.test(a))
 			const ticket = await signing.createTicket(node!.to, addrs, false)
@@ -203,24 +199,18 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 						{!node ? <Caption1 className={styles.error}>{t("access.noNode")}</Caption1> : null}
 						<div className={styles.step}>
 							<Text className={styles.stepTitle}>{t("access.step1")}</Text>
-							<div className={styles.chips}>
-								<ToggleButton size="small" appearance={kind === "person" ? "primary" : "secondary"} icon={<PersonRegular />} checked={kind === "person"} onClick={() => setKind("person")}>{t("access.kind.person")}</ToggleButton>
-								<ToggleButton size="small" appearance={kind === "node" ? "primary" : "secondary"} icon={<ServerRegular />} checked={kind === "node"} onClick={() => setKind("node")}>{t("access.kind.node")}</ToggleButton>
-							</div>
-							<Caption1 className={styles.hint}>{t(`access.kindHint.${kind}`)}</Caption1>
 							<div className={styles.head}>
-								<Input className={styles.grow} value={name} placeholder={t(`access.namePlaceholder.${kind}`)} onChange={(_, d) => setName(d.value)} />
+								<Input className={styles.grow} value={name} placeholder={t("access.namePlaceholder")} onChange={(_, d) => setName(d.value)} />
 								<Menu>
-									<MenuTrigger disableButtonEnhancement><Button>{t(kind === "node" ? "access.myNodes" : "access.myDevices")}</Button></MenuTrigger>
+									<MenuTrigger disableButtonEnhancement><Button>{t("access.myDevices")}</Button></MenuTrigger>
 									<MenuPopover>
 										<MenuList>
-											{kind === "person" && own ? <MenuItem onClick={() => { setHolder(own.pq); setName(name || t("access.thisApp")) }}>{t("access.thisApp")}</MenuItem> : null}
-											{kind === "node" ? others.map((n) => (
+											{own ? <MenuItem icon={<PhoneLaptopRegular />} onClick={() => { setHolder(own.pq); setName(name || t("access.thisApp")) }}>{t("access.thisApp")}</MenuItem> : null}
+											{others.map((n) => (
 												<MenuItem key={n.id} icon={<ServerRegular />} onClick={() => { setHolder(n.peer); setName(name || names[n.peer] || "") }}>
 													{idLabel(n.peer, hidden, names)}
 												</MenuItem>
-											)) : null}
-											{kind === "node" && others.length === 0 ? <MenuItem disabled>{t("access.noOtherNodes")}</MenuItem> : null}
+											))}
 										</MenuList>
 									</MenuPopover>
 								</Menu>
@@ -307,7 +297,7 @@ function RootLine({ onGroups }: { onGroups: () => void }) {
 
 /** One person or device in "who may do what". */
 function AccessItem({ entry, state, daysLeft, kind, onExtend, onRevoke }: {
-	entry: IssuedEntry, state: "valid" | "expired" | "revoked", daysLeft: number, kind: "person" | "node", onExtend: () => void, onRevoke: () => void,
+	entry: IssuedEntry, state: "valid" | "expired" | "revoked", daysLeft: number, kind: "device" | "node", onExtend: () => void, onRevoke: () => void,
 }) {
 	const styles = useStyles()
 	const t = useText()
@@ -319,7 +309,7 @@ function AccessItem({ entry, state, daysLeft, kind, onExtend, onRevoke }: {
 	const when = state === "valid" ? t("access.daysLeft", { n: daysLeft }) : state === "expired" ? t("access.expired") : t("access.revoked")
 	return (
 		<div className={`${styles.row} ${state === "valid" ? "" : styles.dim}`} data-access={state}>
-			<Avatar name={kind === "person" ? names[entry.holder] ?? undefined : undefined} icon={kind === "node" ? <ServerRegular /> : <PersonRegular />} size={32} color={state === "valid" ? "brand" : "neutral"} />
+			<Avatar icon={kind === "node" ? <ServerRegular /> : <PhoneLaptopRegular />} size={32} color={state === "valid" ? "brand" : "neutral"} />
 			<div className={styles.grow}>
 				<Text weight="semibold" block truncate wrap={false}>{label}</Text>
 				<Caption1 className={styles.hint} block>{t("access.may", { what: what || "–" })} · {when}</Caption1>
@@ -344,13 +334,11 @@ export function AccessView() {
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	const nicknames = useOptionalService(NicknameServiceIdentity)
 	const issued = useStore(signing.issued)
-	const settings = useOptionalService(SettingsServiceIdentity)
 	const run = useOptionalService(RunServiceIdentity)
 	const connected = useStore(network.nodes)
 	const started = useStore(run?.nodes ?? NO_RUN)
-	const kinds = settings?.get<Record<string, "person" | "node">>(KINDS_KEY, {}) ?? {}
 	const nodePeers = [...connected.map((n) => n.peer), ...started.map((n) => n.peer).filter((p): p is string => !!p)]
-	const kindOf = (r: AccessRow) => holderKind(r.entry.holder, kinds, nodePeers)
+	const kindOf = (r: AccessRow) => holderKind(r.entry.holder, nodePeers)
 	const [all, setAll] = useState(false)
 	const [inviting, setInviting] = useState<Prefill | null>()
 	const [groupsOpen, setGroupsOpen] = useState(false)
@@ -375,7 +363,7 @@ export function AccessView() {
 				{hiddenCount > 0 ? <Switch checked={all} label={t("access.showOld", { n: hiddenCount })} onChange={(_, d) => setAll(d.checked)} /> : null}
 				<Button appearance="primary" icon={<PersonAddRegular />} onClick={() => setInviting(null)}>{t("overview.action.invite")}</Button>
 			</div>
-			{(["person", "node"] as const).map((k) => {
+			{(["device", "node"] as const).map((k) => {
 				const list = rows.filter((r) => kindOf(r) === k)
 				return (
 					<div key={k} className={styles.step} data-access-section={k}>
@@ -386,7 +374,7 @@ export function AccessView() {
 								: list.map((r, i) => (
 									<AccessItem key={`${r.entry.holder}:${r.entry.issuedMs}:${i}`} {...r} kind={k}
 										onRevoke={() => revoke(r.entry)}
-										onExtend={() => setInviting({ kind: k, holder: r.entry.holder, name: nicknames?.names.get()[r.entry.holder] ?? "", rights: r.entry.rights, groups: r.entry.groups })} />
+										onExtend={() => setInviting({ holder: r.entry.holder, name: nicknames?.names.get()[r.entry.holder] ?? "", rights: r.entry.rights, groups: r.entry.groups })} />
 								))}
 						</div>
 					</div>
