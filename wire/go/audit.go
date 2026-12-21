@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"weak"
 
 	"golang.org/x/crypto/blake2s"
 )
@@ -438,7 +439,30 @@ func AuditEntries(l *AuditLog, since int64) []AuditEntry {
 	return out
 }
 
-// PruneAudit setzt die Fristen durch (14.3): beim Start und mindestens täglich.
+// StartAuditTimer setzt die Fristen auch dann täglich durch, wenn der Knoten nichts
+// schreibt (14.3): prüft stündlich, ob das letzte Aufräumen 24 h her ist. Der Timer hält
+// das Log nicht am Leben; ist es weg, endet er.
+func StartAuditTimer(l *AuditLog) {
+	w := weak.Make(l)
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for range t.C {
+			l := w.Value()
+			if l == nil {
+				return
+			}
+			l.mu.Lock()
+			if now := time.Now().UnixMilli(); now-l.lastPrune >= auditDay.Milliseconds() {
+				l.prune(now)
+			}
+			l.mu.Unlock()
+		}
+	}()
+}
+
+// PruneAudit setzt die Fristen durch (14.3): beim Start und mindestens täglich. Liest jede
+// Tagesdatei und schneidet ein kaputtes Ende ab.
 func PruneAudit(l *AuditLog, now time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -493,36 +517,25 @@ func (l *AuditLog) prune(now int64) {
 			os.Remove(file) // alle Einträge älter als die Frist
 			continue
 		}
-		if now-day <= ipMs {
-			continue // noch nichts zu kürzen
-		}
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			continue
 		}
-		values, err := DecodeSequence(raw)
-		if err != nil {
-			continue // kaputte Datei: bleibt bis zum Ende der Frist
-		}
+		// Ein kaputtes Ende (Abbruch beim Schreiben) wird abgeschnitten, sonst wären alle
+		// späteren Einträge des Tages dahinter unlesbar. Ohne lesbaren Eintrag geht die Datei.
 		var out []byte
-		changed := false
-		for _, v := range values {
+		for _, v := range DecodeSequencePrefix(raw) {
 			e, ok := AuditEntryFromValue(v)
 			if !ok {
-				changed = true
 				continue
 			}
-			g, keepIt := fix(e)
-			if !keepIt || g.IP != e.IP {
-				changed = true
-			}
-			if keepIt {
+			if g, keepIt := fix(e); keepIt {
 				out = append(out, encodeEntry(g)...)
 			}
 		}
 		if len(out) == 0 {
 			os.Remove(file)
-		} else if changed {
+		} else if !bytes.Equal(out, raw) {
 			if os.WriteFile(file+".tmp", out, 0o600) == nil {
 				os.Rename(file+".tmp", file)
 			}

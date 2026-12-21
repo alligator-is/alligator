@@ -10,7 +10,7 @@
  */
 import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import { connect as netConnect, type Server } from "node:net";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { peerIdText, type PeerId } from "./identity.ts";
 import { serveNode, type NodeConfig } from "./limits.ts";
 import type { Service } from "./rpc.ts";
@@ -24,6 +24,24 @@ export const LOCAL_PIPE_PREFIX = "\\\\.\\pipe\\alligator-wire-";
  */
 export function localPath(peerId: PeerId, dir: string): string {
 	return process.platform === "win32" ? LOCAL_PIPE_PREFIX + peerIdText(peerId) : join(dir, "node.sock");
+}
+
+/** Präfix jeder Named Pipe unter Windows. */
+const PIPE_ROOT = "\\\\.\\pipe\\";
+
+/**
+ * Adresse des lokalen Transports nach `local` in node.json (11.4): `null` = Standardadresse,
+ * `false` = abgeschaltet (`undefined`), sonst der Pfad, relativ zum Ordner von node.json.
+ * Unter Windows muss er eine Named Pipe sein.
+ */
+export function configLocalPath(local: string | false | null, peerId: PeerId, dir: string): string | undefined {
+	if (local === false) return undefined;
+	if (local === null) return localPath(peerId, dir);
+	if (process.platform === "win32") {
+		if (!local.toLowerCase().startsWith(PIPE_ROOT)) throw new Error(`local: unter Windows eine Named Pipe (${PIPE_ROOT}…), nicht ${local}`);
+		return local;
+	}
+	return isAbsolute(local) ? local : join(dir, local);
 }
 
 /** Lebt hinter dem Unix-Socket noch ein Knoten? Sonst ist die Datei ein Rest. */

@@ -6,7 +6,7 @@
 //! Eintrag: CBOR `[zeit-ms, art, peer (16 Byte) / null, ip / null, detail]`. Gleiches
 //! Verhalten wie js/src/audit.ts und go/audit.go (vectors/audit.json).
 
-use crate::cbor::{Value, decode_sequence, decode_sequence_prefix, decode_value, encode_value};
+use crate::cbor::{Value, decode_sequence_prefix, decode_value, encode_value};
 use blake2::Blake2sMac;
 use blake2::digest::consts::U16;
 use blake2::digest::{KeyInit, Mac};
@@ -446,6 +446,26 @@ fn fix(e: &AuditEntry, now: i64) -> Option<AuditEntry> {
 }
 
 /// Fristen durchsetzen (14.3): beim Start und mindestens täglich.
+/// Setzt die Fristen auch dann täglich durch, wenn der Knoten nichts schreibt (14.3): prüft
+/// stündlich, ob das letzte Aufräumen 24 h her ist. Der Thread hält das Log nicht am Leben;
+/// ist es weg, endet er.
+pub fn start_audit_timer(log: &std::sync::Arc<std::sync::Mutex<AuditLog>>) {
+    let w = std::sync::Arc::downgrade(log);
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+            let Some(l) = w.upgrade() else { return };
+            let Ok(mut l) = l.lock() else { return };
+            let now = now_ms();
+            if now - l.last_prune >= DAY_MS {
+                prune_audit(&mut l, now);
+            }
+        }
+    });
+}
+
+/// Fristen durchsetzen (14.3): beim Start und mindestens täglich. Liest jede Tagesdatei und
+/// schneidet ein kaputtes Ende ab.
 pub fn prune_audit(l: &mut AuditLog, now: i64) {
     l.last_prune = now;
     l.entries = l.entries.iter().filter_map(|e| fix(e, now)).collect();
@@ -473,33 +493,20 @@ pub fn prune_audit(l: &mut AuditLog, now: i64) {
             let _ = std::fs::remove_file(&file); // alle Einträge älter als die Frist
             continue;
         }
-        if now - day <= AUDIT_IP_MS {
-            continue; // noch nichts zu kürzen
-        }
         let Ok(raw) = std::fs::read(&file) else {
             continue;
         };
-        let Ok(values) = decode_sequence(&raw) else {
-            continue; // kaputte Datei: bleibt bis zum Ende der Frist
-        };
+        // Ein kaputtes Ende (Abbruch beim Schreiben) wird abgeschnitten, sonst wären alle
+        // späteren Einträge des Tages dahinter unlesbar. Ohne lesbaren Eintrag geht die Datei.
         let mut out = Vec::new();
-        let mut changed = false;
-        for v in &values {
-            let Some(e) = audit_entry_from_value(v) else {
-                changed = true;
-                continue;
-            };
-            match fix(&e, now) {
-                Some(g) => {
-                    changed |= g != e;
-                    out.extend(encode_entry(&g));
-                }
-                None => changed = true,
+        for v in decode_sequence_prefix(&raw) {
+            if let Some(g) = audit_entry_from_value(&v).and_then(|e| fix(&e, now)) {
+                out.extend(encode_entry(&g));
             }
         }
         if out.is_empty() {
             let _ = std::fs::remove_file(&file);
-        } else if changed {
+        } else if out != raw {
             let tmp = d.join(format!("{name}.tmp"));
             if std::fs::write(&tmp, out).is_ok() {
                 let _ = std::fs::rename(&tmp, &file);

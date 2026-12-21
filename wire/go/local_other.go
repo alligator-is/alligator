@@ -19,6 +19,21 @@ func LocalPath(peer PeerID, dir string) string {
 	return filepath.Join(dir, "node.sock")
 }
 
+// ConfigLocalPath ist die Adresse nach `local` in node.json (11.4): nil = Standardadresse,
+// false = abgeschaltet (""), sonst der Pfad, relativ zum Ordner von node.json.
+func ConfigLocalPath(local any, peer PeerID, dir string) (string, error) {
+	switch v := local.(type) {
+	case string:
+		if filepath.IsAbs(v) {
+			return v, nil
+		}
+		return filepath.Join(dir, v), nil
+	case bool:
+		return "", nil
+	}
+	return LocalPath(peer, dir), nil
+}
+
 // ListenLocal lauscht auf dem lokalen Transport. Eine Datei ohne lauschenden Knoten
 // dahinter ist ein Rest und wird entfernt; lauscht schon einer, scheitert es.
 func ListenLocal(path string) (net.Listener, error) {

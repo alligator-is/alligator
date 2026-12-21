@@ -15,7 +15,7 @@ const min = { v: 1, seed: "node.seed", appKey: "mein-netz" };
 
 const nodeCases: Array<[string, unknown]> = [
 	["minimal", min],
-	["vollständig", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, datalogTimeMs: 10 }, metadata: 2, adminRemote: true }],
+	["vollständig", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, datalogTimeMs: 10 }, metadata: 2, local: "admin.sock", adminRemote: true }],
 	["classic mit beiden Arten von Roots", { ...min, profile: "classic", roots: [classic7, pq7] }],
 	["Root in Großbuchstaben wird klein", { ...min, roots: [pq7.toUpperCase()] }],
 	["1.0 und 1e3 sind ganze Zahlen", '{"v": 1.0, "seed": "node.seed", "appKey": "mein-netz", "limits": {"connections": 1e3, "handshakes": 6.4e1}}'],
@@ -43,6 +43,11 @@ const nodeCases: Array<[string, unknown]> = [
 	["metadata zu groß", { ...min, metadata: 3 }],
 	["metadata keine ganze Zahl", { ...min, metadata: 1.5 }],
 	["metadata als String", { ...min, metadata: "1" }],
+	["local abgeschaltet", { ...min, local: false }],
+	["local null", { ...min, local: null }],
+	["local true", { ...min, local: true }],
+	["local leer", { ...min, local: "" }],
+	["local als Zahl", { ...min, local: 4100 }],
 ];
 
 const accessCases: Array<[string, string]> = [

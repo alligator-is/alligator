@@ -7,10 +7,13 @@
  *   `ok`, `known` (diese `seq` liegt schon vor), `expired` (`bis` vorbei; nicht gespeichert,
  *   aber `maxSeq` steigt), `root` (Root nicht konfiguriert), `invalid`.
  * - `maxSeq` ist die höchste je gesehene `seq` eines Roots, auch nach dem Löschen
- *   abgelaufener Einträge; sie ist das Ergebnis von `$revocations` und das `since` der
- *   nächsten Abfrage.
+ *   abgelaufener Einträge; sie ist das Ergebnis von `$revocations`.
+ * - `gapless` ist die höchste `seq`, bis zu der der Knoten jede kennt (gespeichert,
+ *   abgelaufen oder schon gelöscht); sie ist das `since` der nächsten Abfrage. So holt er
+ *   eine `seq`, die vor einer niedrigeren ankam, beim nächsten Mal nach (8.8: `seq` steigt
+ *   pro Root um genau 1).
  * - Mit Ordner: eine Datei pro Root (`revocations/<root-id hex>`, CBOR
- *   `[maxSeq, [* eintrag]]`), atomar geschrieben. Beim Laden wird jeder Eintrag wieder
+ *   `[maxSeq, [* eintrag], gapless]`), atomar geschrieben. Beim Laden wird jeder Eintrag wieder
  *   geprüft; der Speicher ist nicht vertrauenswürdig.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -29,6 +32,10 @@ export type RevocationRoot = {
 	rootId: Uint8Array;
 	rootPqKey?: Uint8Array;
 	maxSeq: number;
+	/** höchste seq, bis zu der jede bekannt ist; `since` der nächsten Abfrage (8.8) */
+	gapless: number;
+	/** bekannte seqs über `gapless` ohne gespeicherten Eintrag (abgelaufen, gelöscht) */
+	seen: Set<number>;
 	/** seq → Eintrag */
 	entries: Map<number, { entry: Uint8Array; r: Revocation }>;
 	/** letzte begonnene Abfrage (ms), für die Abfrage höchstens einmal pro Intervall */
@@ -38,7 +45,7 @@ export type RevocationRoot = {
 	 * Einträge aus der Datei eines pq-Roots, solange sein ML-DSA-Schlüssel fehlt (11.4); sie
 	 * werden geprüft, sobald er bekannt ist. Bis dahin bleibt die Datei, wie sie ist.
 	 */
-	pending?: { entries: Uint8Array[]; maxSeq: number };
+	pending?: { entries: Uint8Array[]; maxSeq: number; gapless: number };
 };
 
 export type RevocationStore = {
@@ -100,6 +107,7 @@ export function learnRootPqKeys(s: RevocationStore, keyOf: (rootId: Uint8Array) 
 		root.pending = undefined;
 		if (!p) continue;
 		root.maxSeq = Math.max(root.maxSeq, p.maxSeq);
+		root.gapless = Math.max(root.gapless, p.gapless);
 		for (const e of p.entries) {
 			const r = addToRoot(root, e, now);
 			if (r.result === "ok") ids.push(r.revocation!.revocationId);
@@ -111,12 +119,30 @@ export function learnRootPqKeys(s: RevocationStore, keyOf: (rootId: Uint8Array) 
 /** Legt den Speicher für die konfigurierten Roots an; mit `dir` werden vorhandene Dateien geladen und geprüft. */
 export function createRevocationStore(roots: RevocationRootConfig[], o: { dir?: string; pollMs?: number; now?: Date } = {}): RevocationStore {
 	const s: RevocationStore = { dir: o.dir, pollMs: o.pollMs ?? REVOCATION_POLL_MS, roots: new Map() };
-	for (const r of roots) s.roots.set(toHex(r.rootId), { rootId: r.rootId, rootPqKey: r.rootPqKey, maxSeq: 0, entries: new Map(), lastPoll: 0, polling: false });
+	for (const r of roots) s.roots.set(toHex(r.rootId), newRoot(r));
 	if (!o.dir) return s;
 	mkdirSync(o.dir, { recursive: true });
 	const now = o.now ?? new Date();
 	for (const root of s.roots.values()) loadRoot(o.dir, root, now);
 	return s;
+}
+
+function newRoot(r: RevocationRootConfig): RevocationRoot {
+	return { rootId: r.rootId.slice(), rootPqKey: r.rootPqKey, maxSeq: 0, gapless: 0, seen: new Set(), entries: new Map(), lastPoll: 0, polling: false };
+}
+
+/** `gapless` so weit heben, wie die seqs darüber lückenlos bekannt sind. */
+function advance(root: RevocationRoot): void {
+	for (;;) {
+		const q = root.gapless + 1;
+		if (root.seen.delete(q) || root.entries.has(q)) root.gapless = q;
+		else return;
+	}
+}
+
+/** Merkt sich eine bekannte seq ohne gespeicherten Eintrag. */
+function sawSeq(root: RevocationRoot, q: number): void {
+	if (q > root.gapless) root.seen.add(q);
 }
 
 function loadRoot(dir: string, root: RevocationRoot, now: Date): void {
@@ -126,13 +152,17 @@ function loadRoot(dir: string, root: RevocationRoot, now: Date): void {
 	} catch {
 		return; // fehlt oder kaputt: leer anfangen
 	}
-	if (!Array.isArray(v) || v.length !== 2 || typeof v[0] !== "number" || !Array.isArray(v[1])) return;
+	// [maxSeq, [* eintrag], gapless]; ohne gapless (ältere Dateien) wird ab 0 nachgeholt
+	if (!Array.isArray(v) || (v.length !== 2 && v.length !== 3) || typeof v[0] !== "number" || !Array.isArray(v[1])) return;
+	const gapless = typeof v[2] === "number" && v[2] <= v[0] ? v[2] : 0;
 	if (waitsForKey(root)) {
-		root.pending = { entries: v[1].filter((e): e is Uint8Array => e instanceof Uint8Array), maxSeq: v[0] };
+		root.pending = { entries: v[1].filter((e): e is Uint8Array => e instanceof Uint8Array), maxSeq: v[0], gapless };
 		return;
 	}
 	root.maxSeq = v[0];
+	root.gapless = gapless;
 	for (const e of v[1]) if (e instanceof Uint8Array) addToRoot(root, e, now);
+	advance(root);
 }
 
 /**
@@ -142,7 +172,7 @@ function loadRoot(dir: string, root: RevocationRoot, now: Date): void {
 export function addRevocationRoot(s: RevocationStore, r: RevocationRootConfig, now = new Date()): Uint8Array[] {
 	const key = toHex(r.rootId);
 	if (s.roots.has(key)) return [];
-	const root: RevocationRoot = { rootId: r.rootId.slice(), rootPqKey: r.rootPqKey, maxSeq: 0, entries: new Map(), lastPoll: 0, polling: false };
+	const root = newRoot(r);
 	s.roots.set(key, root);
 	if (s.dir) loadRoot(s.dir, root, now);
 	return [...root.entries.values()].map((e) => e.r.revocationId);
@@ -162,8 +192,13 @@ function addToRoot(root: RevocationRoot, entry: Uint8Array, now: Date): { result
 	}
 	if (root.entries.has(r.seq)) return { result: "known", revocation: r };
 	root.maxSeq = Math.max(root.maxSeq, r.seq);
-	if (expired(r, now)) return { result: "expired", revocation: r };
+	if (expired(r, now)) {
+		sawSeq(root, r.seq);
+		advance(root);
+		return { result: "expired", revocation: r };
+	}
 	root.entries.set(r.seq, { entry: entry.slice(), r });
+	advance(root);
 	return { result: "ok", revocation: r };
 }
 
@@ -171,7 +206,7 @@ function save(s: RevocationStore, root: RevocationRoot): void {
 	if (!s.dir || waitsForKey(root)) return; // ohne Schlüssel bleibt die Datei, wie sie ist (11.4)
 	const entries = [...root.entries.keys()].sort((a, b) => a - b).map((k) => root.entries.get(k)!.entry);
 	const file = join(s.dir, toHex(root.rootId));
-	writeFileSync(`${file}.tmp`, encodeValue([root.maxSeq, entries]));
+	writeFileSync(`${file}.tmp`, encodeValue([root.maxSeq, entries, root.gapless]));
 	renameSync(`${file}.tmp`, file);
 }
 
@@ -182,9 +217,9 @@ export function addRevocation(s: RevocationStore, entry: Uint8Array, now = new D
 	const root = s.roots.get(toHex(p.rootId));
 	// unbekannt, oder pq-Root ohne ML-DSA-Schlüssel: nicht prüfbar (11.4)
 	if (!root || waitsForKey(root)) return { result: "root" };
-	const before = root.maxSeq;
+	const before = [root.maxSeq, root.gapless];
 	const res = addToRoot(root, entry, now);
-	if (res.result === "ok" || root.maxSeq !== before) save(s, root);
+	if (res.result === "ok" || root.maxSeq !== before[0] || root.gapless !== before[1]) save(s, root);
 	return res;
 }
 
@@ -205,12 +240,22 @@ export function revocationsSince(s: RevocationStore, rootId: Uint8Array, since: 
 	return { entries: seqs.map((q) => root.entries.get(q)!.entry), maxSeq: root.maxSeq };
 }
 
+/** Höchste lückenlos bekannte seq eines Roots: `since` der nächsten Abfrage (8.8); unbekannt: null. */
+export function revocationsGapless(s: RevocationStore, rootId: Uint8Array): number | null {
+	const root = s.roots.get(toHex(rootId));
+	return root && equalBytes(root.rootId, rootId) ? root.gapless : null;
+}
+
 /** Löscht abgelaufene Einträge (`bis` vorbei, nicht 0; SPEC 8.8, 14.3). Gibt die Zahl zurück. */
 export function pruneRevocations(s: RevocationStore, now = new Date()): number {
 	let n = 0;
 	for (const root of s.roots.values()) {
 		const before = root.entries.size;
-		for (const [q, e] of root.entries) if (expired(e.r, now)) root.entries.delete(q);
+		for (const [q, e] of root.entries)
+			if (expired(e.r, now)) {
+				root.entries.delete(q);
+				sawSeq(root, q);
+			}
 		if (root.entries.size !== before) {
 			n += before - root.entries.size;
 			save(s, root);

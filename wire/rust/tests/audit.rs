@@ -167,12 +167,24 @@ fn auf_der_platte() {
     assert_ne!(hex::encode(&again.keys[1].1), v["logKey"]);
     prune_audit(&mut again, t0 + 31 * DAY_MS + 2 + 30 * DAY_MS + 1);
     assert_eq!(again.keys.len(), 1);
-    std::fs::write(dir.join("2027-04-01"), [0x85, 0xff]).unwrap();
+    // Kaputtes Ende: beim Aufräumen abgeschnitten, auch am selben Tag; eine Datei ohne
+    // lesbaren Eintrag wird gelöscht.
     let t1 = 1_806_537_600_000; // 2027-04-01T00:00:00Z
-    prune_audit(&mut again, t1 + 8 * DAY_MS);
-    assert!(names().contains(&"2027-04-01".to_string()));
-    prune_audit(&mut again, t1 + 32 * DAY_MS);
-    assert!(!names().contains(&"2027-04-01".to_string()));
+    let ok = encode_value(&audit_entry_value(&AuditEntry {
+        time: t1 + 1,
+        kind: "forbidden".into(),
+        peer: None,
+        ip: None,
+        detail: "echo".into(),
+    }))
+    .unwrap();
+    let mut broken = ok.clone();
+    broken.extend([0x85, 0xff]);
+    std::fs::write(dir.join("2027-04-01"), &broken).unwrap();
+    std::fs::write(dir.join("2027-04-02"), [0x85, 0xff]).unwrap();
+    prune_audit(&mut again, t1 + DAY_MS + 3_600_000);
+    assert_eq!(std::fs::read(dir.join("2027-04-01")).unwrap(), ok);
+    assert!(!names().contains(&"2027-04-02".to_string()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

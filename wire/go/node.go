@@ -154,6 +154,9 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		return nil, err
 	}
 	log, err := NewAuditLog(AuditOptions{Dir: filepath.Join(dir, "audit")}, now)
+	if err == nil {
+		StartAuditTimer(log) // Fristen auch ohne neue Einträge täglich (14.3)
+	}
 	if err != nil {
 		return nil, err
 	}

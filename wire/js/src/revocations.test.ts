@@ -11,7 +11,7 @@ import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { KIND, METHOD } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
-import { addRevocation, createRevocationStore, learnRootPqKeys, loadRootPqKeys, pruneRevocations, revocationsSince, revokedIds, type RevocationStore } from "./revocations.ts";
+import { addRevocation, createRevocationStore, learnRootPqKeys, loadRootPqKeys, pruneRevocations, revocationsGapless, revocationsSince, revokedIds, type RevocationStore } from "./revocations.ts";
 import { createRoot, inspectToken, issueToken, signRevocation, verifyRevocation } from "./roots.ts";
 import { closeRpc, CODE, createService, invoke, invokeName, isCallError, items, openStream, pollRevocations, serveRpc, streamResult, type RpcConn } from "./rpc.ts";
 import { connectHello, type AcceptOptions } from "./transport.ts";
@@ -41,7 +41,8 @@ function runStoreSteps(s: RevocationStore): void {
 	const now = new Date(v.store.now);
 	const seqs = (entries: Uint8Array[]) => entries.map((e) => verifyRevocation(e, fromHex(v.store.root)).seq);
 	for (const st of v.store.steps) {
-		if ("add" in st) assert.equal(addRevocation(s, fromHex(v.store.entries[st.add as string]!), now).result, st.expect, `add ${st.add}`);
+		if ("gapless" in st) assert.equal(revocationsGapless(s, fromHex(v.store.root)), st.gapless, "gapless");
+		else if ("add" in st) assert.equal(addRevocation(s, fromHex(v.store.entries[st.add as string]!), now).result, st.expect, `add ${st.add}`);
 		else if ("prune" in st) assert.equal(pruneRevocations(s, new Date(st.prune as string)), st.expect);
 		else {
 			const r = revocationsSince(s, fromHex((st.sinceRoot as string) ?? v.store.root), st.since as number);

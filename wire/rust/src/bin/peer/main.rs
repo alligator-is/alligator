@@ -248,10 +248,11 @@ async fn main() {
                 let dir = std::path::Path::new(&config)
                     .parent()
                     .unwrap_or(std::path::Path::new("."));
-                local_at = Some(
-                    arg(&args, "--local")
-                        .unwrap_or_else(|| local_path(&setup.identity.peer_id, dir)),
-                );
+                local_at = match arg(&args, "--local") {
+                    Some(p) => Some(p),
+                    None => config_local_path(&n.config.local, &setup.identity.peer_id, dir)
+                        .unwrap_or_else(|e| fail(&e)),
+                };
                 let limits = setup.limits;
                 let _ = ADMIN.set(create_admin(
                     setup.identity.peer_id.clone(),

@@ -155,7 +155,96 @@ export function schemaPathText(root: string, path: SchemaPath): string {
 	return root + path.map((p) => (typeof p === "number" ? `[${p}]` : `.${p}`)).join("");
 }
 
-/** Meldung für `ERROR 400` (9.3): `args[0].x: unknown`. */
-export function schemaMessage(e: SchemaError): string {
-	return `${schemaPathText("args", e.path)}: ${e.reason}`;
+/** Meldung für `ERROR 400` (9.3): `args[0].x: unknown`; für Items des Eingabe-Streams `input…`. */
+export function schemaMessage(e: SchemaError, root = "args"): string {
+	return `${schemaPathText(root, e.path)}: ${e.reason}`;
+}
+
+const TYPES = ["str", "bytes", "int", "uint", "float", "bool", "null", "any", "array", "map", "struct", "tuple", "enum", "peer-id"];
+/** Schlüssel mit Kind-Schemas und der Typ, zu dem sie gehören. */
+const CHILD_FOR: { [k: string]: string } = { items: "array", values: "map", fields: "struct", elems: "tuple" };
+
+/**
+ * Fehler im Schema selbst (7.2), der erste in dieser Reihenfolge: kein Map (`schema`), `t`
+ * fehlt oder unbekannt (`t`), dann die Schlüssel nach W5: unbekannt oder für diesen Typ
+ * nicht erlaubt (`key`), falscher Wert (`value`), Kind-Schemas rekursiv, im Tupel ein
+ * Pflichtelement nach einem optionalen (`opt`); zuletzt `enum` ohne Liste (`missing`).
+ */
+export type SchemaFault = { path: SchemaPath; reason: "schema" | "t" | "key" | "value" | "missing" | "opt" };
+
+export function schemaFault(schema: Value, path: SchemaPath = []): SchemaFault | undefined {
+	if (!isMap(schema)) return { path, reason: "schema" };
+	const t = get(schema, "t");
+	if (typeof t !== "string" || !TYPES.includes(t)) return { path: [...path, "t"], reason: "t" };
+	for (const [k, v] of entries(schema)) {
+		if (typeof k !== "string") return { path, reason: "key" };
+		const p = [...path, k];
+		switch (k) {
+			case "t":
+				break;
+			case "opt":
+				if (typeof v !== "boolean") return { path: p, reason: "value" };
+				break;
+			case "min":
+			case "max":
+				if (typeof v !== "number" && typeof v !== "bigint") return { path: p, reason: "value" };
+				break;
+			case "desc":
+				if (typeof v !== "string") return { path: p, reason: "value" };
+				break;
+			case "enum":
+				if (!Array.isArray(v)) return { path: p, reason: "value" };
+				break;
+			case "items":
+			case "values": {
+				if (t !== CHILD_FOR[k]) return { path: p, reason: "key" };
+				const f = schemaFault(v, p);
+				if (f) return f;
+				break;
+			}
+			case "fields": {
+				if (t !== "struct") return { path: p, reason: "key" };
+				if (!isMap(v)) return { path: p, reason: "value" };
+				for (const [fk, fv] of entries(v)) {
+					if (typeof fk !== "string") return { path: p, reason: "value" };
+					const f = schemaFault(fv, [...p, fk]);
+					if (f) return f;
+				}
+				break;
+			}
+			case "elems": {
+				if (t !== "tuple") return { path: p, reason: "key" };
+				if (!Array.isArray(v)) return { path: p, reason: "value" };
+				let opt = false;
+				for (const [i, el] of v.entries()) {
+					const f = schemaFault(el, [...p, i]);
+					if (f) return f;
+					if (get(el, "opt") === true) opt = true;
+					else if (opt) return { path: [...p, i], reason: "opt" };
+				}
+				break;
+			}
+			default:
+				return { path: p, reason: "key" };
+		}
+	}
+	if (t === "enum" && get(schema, "enum") === undefined) return { path: [...path, "enum"], reason: "missing" };
+	return undefined;
+}
+
+/**
+ * Prüft die Beschreibung einer Methode für `$describe` (7.2): `args` (ein Tupel), `item`,
+ * `input` und `result` müssen gültige Schemas sein. Gibt den ersten Fehler als Text zurück,
+ * z. B. `args.elems[1]: opt`.
+ */
+export function describeFault(d: Value): string | undefined {
+	if (!isMap(d)) return "beschreibung: schema";
+	for (const k of ["args", "item", "input", "result"]) {
+		const s = get(d, k);
+		if (s === undefined) continue;
+		const f = schemaFault(s);
+		if (f) return `${schemaPathText(k, f.path)}: ${f.reason}`;
+		if (k === "args" && get(s, "t") !== "tuple") return "args.t: t";
+	}
+	return undefined;
 }

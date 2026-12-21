@@ -418,6 +418,20 @@ func RemovePeer(az *Authorizer, peer []byte) {
 }
 
 // Revoke nimmt Widerrufe auf: betroffene Tokens fallen weg, der Cache wird geleert (8.5, 8.8).
+// ForgetRevoked vergisst widerrufene IDs, deren Eintrag nach bis gelöscht wurde (8.8): das
+// Token ist dann ohnehin abgelaufen, und die Liste wächst nicht für immer.
+func ForgetRevoked(az *Authorizer, ids [][]byte) {
+	if len(ids) == 0 {
+		return
+	}
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	for _, id := range ids {
+		delete(az.revoked, hex.EncodeToString(id))
+	}
+	clear(az.cache)
+}
+
 func Revoke(az *Authorizer, ids [][]byte) {
 	az.mu.Lock()
 	defer az.mu.Unlock()

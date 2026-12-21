@@ -7,7 +7,7 @@ use crate::access::{
     Access, DEFAULT_TOKEN_STORE_SIZE, bundle_from_value, bundle_value, create_access,
     create_token_store,
 };
-use crate::audit::{AuditLog, AuditOptions, create_audit_log};
+use crate::audit::{AuditLog, AuditOptions, create_audit_log, start_audit_timer};
 use crate::authorizer::{
     AuthorizerLimits, TokenBundle, add_own_root, new_authorizer, revoke, root_pq_key,
     set_admin_remote, set_root_pq_key, token_ref,
@@ -206,7 +206,11 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         },
         access,
         revocations: Arc::new(Mutex::new(revs)),
-        audit: Arc::new(Mutex::new(audit)),
+        audit: {
+            let a = Arc::new(Mutex::new(audit));
+            start_audit_timer(&a); // Fristen auch ohne neue Einträge täglich (14.3)
+            a
+        },
         max_inbound: l("inboundCalls") as usize,
         max_buffered_bytes: l("bufferedBytes") as usize,
         idle_timeout: (idle > 0).then(|| Duration::from_secs(idle as u64)),

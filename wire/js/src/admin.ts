@@ -289,6 +289,7 @@ export function configValue(c: NodeConfigFile): Value {
 		access: c.access,
 		limits: { ...c.limits },
 		metadata: c.metadata,
+		local: c.local,
 		adminRemote: c.adminRemote,
 	};
 }

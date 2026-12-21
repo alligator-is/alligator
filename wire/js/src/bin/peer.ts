@@ -53,7 +53,7 @@ import { createIdentity, parsePeerIdText, peerIdText, type Profile } from "../id
 import { serveNode } from "../limits.ts";
 import { callError, closeRpc, CODE, createService, describe, invoke, invokeName, isCallError, openStreamName, remoteManifest, sameValue, sentStats, serveRpc, streamRecv, streamResult, type RpcConn } from "../rpc.ts";
 import { connectHello, type Address } from "../transport.ts";
-import { localPath, serveLocal } from "../local.ts";
+import { configLocalPath, serveLocal } from "../local.ts";
 import { createAccess, tokenRefsOf } from "../access.ts";
 import { createAuthorizer, type TokenBundle } from "../authorizer.ts";
 import { parseTokenText } from "../roots.ts";
@@ -174,8 +174,13 @@ if (listenAt) {
 	const onConn = admin ? (c: RpcConn) => trackConn(admin, c, "ein") : undefined;
 	const nodeCfg = { accept: { handshake: cfg }, hello, rpc, limits: fromConfig?.limits, onConn };
 	if (fromConfig) {
-		const path = a.local ?? localPath(id.peerId, dirname(a.config!));
-		await serveLocal(service, nodeCfg, path).catch((e: Error) => fail(`lokaler Transport ${path}: ${e.message}`));
+		let path: string | undefined;
+		try {
+			path = a.local ?? configLocalPath(node!.config.local, id.peerId, dirname(a.config!));
+		} catch (e) {
+			fail((e as Error).message);
+		}
+		if (path) await serveLocal(service, nodeCfg, path).catch((e: Error) => fail(`lokaler Transport ${path}: ${e.message}`));
 	}
 	const server = serveNode(service, nodeCfg);
 	const { host, port } = typeof listenAt === "string" ? hostPort(listenAt) : listenAt;

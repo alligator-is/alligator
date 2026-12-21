@@ -42,6 +42,7 @@
           "admissionS": 10
         },
         "metadata": 1,
+        "local": null,
         "adminRemote": false
       }
     },
@@ -69,6 +70,7 @@
           "datalogTimeMs": 10
         },
         "metadata": 2,
+        "local": "admin.sock",
         "adminRemote": true
       },
       "config": {
@@ -105,6 +107,7 @@
           "admissionS": 10
         },
         "metadata": 2,
+        "local": "admin.sock",
         "adminRemote": true
       }
     },
@@ -150,6 +153,7 @@
           "admissionS": 10
         },
         "metadata": 1,
+        "local": null,
         "adminRemote": false
       }
     },
@@ -192,6 +196,7 @@
           "admissionS": 10
         },
         "metadata": 1,
+        "local": null,
         "adminRemote": false
       }
     },
@@ -225,6 +230,7 @@
           "admissionS": 10
         },
         "metadata": 1,
+        "local": null,
         "adminRemote": false
       }
     },
@@ -263,6 +269,7 @@
           "admissionS": 10
         },
         "metadata": 1,
+        "local": null,
         "adminRemote": false
       }
     },
@@ -307,6 +314,7 @@
           "admissionS": 10
         },
         "metadata": 1,
+        "local": null,
         "adminRemote": false
       }
     },
@@ -708,6 +716,7 @@
           "admissionS": 10
         },
         "metadata": 0,
+        "local": null,
         "adminRemote": false
       }
     },
@@ -752,6 +761,129 @@
       "issues": [
         [
           "metadata",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "local abgeschaltet",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "local": false
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": false,
+        "adminRemote": false
+      }
+    },
+    {
+      "name": "local null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "local": null
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false
+      }
+    },
+    {
+      "name": "local true",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "local": true
+      },
+      "issues": [
+        [
+          "local",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "local leer",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "local": ""
+      },
+      "issues": [
+        [
+          "local",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "local als Zahl",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "local": 4100
+      },
+      "issues": [
+        [
+          "local",
           "type"
         ]
       ]

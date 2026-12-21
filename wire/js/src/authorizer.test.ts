@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { addOwnRoot, addToken, authorize, callFacts, createAuthorizer, type TokenBundle, revoke } from "./authorizer.ts";
+import { addOwnRoot, addToken, authorize, callFacts, createAuthorizer, forgetRevoked, type TokenBundle, revoke } from "./authorizer.ts";
+import { inspectToken } from "./roots.ts";
 import { fromHex, toHex } from "./bytes.ts";
 import { decodeValue, type Value } from "./cbor.ts";
 import { parseAccess } from "./config.ts";
@@ -60,4 +61,16 @@ test("Eigener Schlüssel als Root (8.1, K8)", async () => {
 	assert.equal(toHex(addOwnRoot(pq, seed)), v.scenarios.find((s) => s.profile === "pq")!.roots[0]);
 	assert.equal(addToken(pq, p1, bundle("pq_ohne_schluessel")), "ok");
 	assert.equal(authorize(pq, { peer: p1, method: "kontakte.list", kind: 0, now: new Date("2027-01-01T00:00:00Z") }).allow, true);
+});
+
+test("Widerruf nach bis vergessen (8.8)", async () => {
+	const sc = v.scenarios[0]!;
+	const az = await createAuthorizer({ profile: sc.profile, node: fromHex(v.node), roots: sc.roots.map(fromHex), access: parseAccess(v.access), limits: { ...v.limits, tokensPerPeer: 8 } });
+	const p1 = fromHex(v.peers.P1!);
+	const ids = (await inspectToken(bundle("basis").token, fromHex(sc.roots[0]!))).blocks.map((b) => b.revocationId);
+	revoke(az, ids);
+	assert.notEqual(addToken(az, p1, bundle("basis")), "ok");
+	forgetRevoked(az, ids);
+	assert.equal(az.revoked.size, 0);
+	assert.equal(addToken(az, p1, bundle("basis")), "ok");
 });

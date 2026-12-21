@@ -12,12 +12,18 @@ import { loadNodeConfig } from "./config.ts";
 import { serveNode } from "./limits.ts";
 import { LOCAL_PIPE_PREFIX, serveLocal } from "./local.ts";
 import { nodeFromConfig } from "./node.ts";
-import { closeRpc, createService, describe, invokeName, isCallError, sameValue, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
-import { checkSchema, schemaMessage } from "./schema.ts";
+import { KIND } from "./manifest.ts";
+import { closeRpc, createService, describe, invokeName, isCallError, openStreamName, sameValue, serveRpc, streamCloseSend, streamResult, streamSend, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { checkSchema, describeFault, schemaFault, schemaMessage, schemaPathText } from "./schema.ts";
 import { connectHello, type Address } from "./transport.ts";
 
 type Case = { name: string; schema: Value; value: string; error: null | { path: Array<string | number>; reason: string; message: string } };
-const v = JSON.parse(readFileSync(new URL("../../vectors/schema.json", import.meta.url), "utf8")) as { cases: Case[]; admin: { [name: string]: Value } };
+const v = JSON.parse(readFileSync(new URL("../../vectors/schema.json", import.meta.url), "utf8")) as {
+	cases: Case[];
+	admin: { [name: string]: Value };
+	wellformed: Array<{ name: string; schema: Value; fault: string | null }>;
+	describes: Array<{ name: string; describe: Value; fault: string | null }>;
+};
 
 test("Vektoren: erster Verstoß mit Pfad, Grund und Meldung", () => {
 	for (const c of v.cases) {
@@ -29,6 +35,20 @@ test("Vektoren: erster Verstoß mit Pfad, Grund und Meldung", () => {
 test("Vektoren: Beschreibungen der Admin-API", () => {
 	assert.deepEqual(Object.keys(ADMIN_DESCRIBE).sort(), Object.keys(v.admin).sort());
 	for (const [name, d] of Object.entries(v.admin)) assert.ok(sameValue(ADMIN_DESCRIBE[name]!, d), name);
+});
+
+test("Vektoren: Fehler im Schema selbst und in Beschreibungen (7.2)", () => {
+	for (const w of v.wellformed) {
+		const f = schemaFault(w.schema);
+		assert.equal(f ? `${schemaPathText("schema", f.path)}: ${f.reason}` : null, w.fault, w.name);
+	}
+	for (const d of v.describes) assert.equal(describeFault(d.describe) ?? null, d.fault, d.name);
+	for (const [name, d] of Object.entries(v.admin)) assert.equal(describeFault(d), undefined, name);
+});
+
+test("Dienst mit kaputtem Schema lässt sich nicht anlegen (7.2)", () => {
+	assert.throws(() => createService([{ name: "x", id: 8, describe: { args: { t: "tuple", elems: [{ t: "zahl" }] } }, handler: () => null }]), /Methode x: Schema args\.elems\[0\]\.t: t/);
+	assert.throws(() => createService([{ name: "x", id: 8, describe: { args: { t: "array" } }, handler: () => null }]), /args\.t: t/);
 });
 
 const seed = (b: number) => new Uint8Array(32).fill(b);
@@ -81,4 +101,47 @@ test("Knoten prüft Argumente nach der Berechtigung; $describe liefert die Schem
 	assert.ok(sameValue(d["admin.config.set"]!, ADMIN_DESCRIBE["admin.config.set"]!));
 	assert.ok(sameValue(d["sum"]!, sum.describe));
 	assert.equal(Object.keys(d).filter((k) => k.startsWith("admin.")).length, 15);
+});
+
+test("Items des Eingabe-Streams gegen input (7.2): erster Verstoß beendet mit 400", async (t) => {
+	const id = { profile: "classic" as const, appKey: "test", seed: seed(2) };
+	let seen = 0;
+	const total: ServiceMethod = {
+		name: "total",
+		id: 8,
+		kind: KIND.input,
+		describe: { args: { t: "tuple", elems: [] }, input: { t: "struct", fields: { n: { t: "uint" } } } },
+		stream: async (_c, input) => {
+			let sum = 0;
+			for await (const x of input) {
+				if (typeof (x as { n: unknown }).n !== "number") seen++;
+				sum += (x as { n: number }).n;
+			}
+			return sum;
+		},
+	};
+	const service = createService([total]);
+	const tcp = serveNode(service, { accept: { handshake: id, failureDelayMs: 0 }, rpc: {} });
+	await new Promise<void>((r) => tcp.listen(0, "127.0.0.1", r));
+	const server = (await import("./identity.ts")).createIdentity(seed(2), "classic").peerId;
+	const sc = await connectHello({ host: "127.0.0.1", port: (tcp.address() as AddressInfo).port }, { profile: "classic", appKey: "test", seed: seed(5), remote: server }, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] });
+	const c = serveRpc(sc, service, {});
+	t.after(() => {
+		closeRpc(c);
+		tcp.close();
+	});
+	const ok = await openStreamName(c, "total");
+	await streamSend(ok, { n: 1 });
+	await streamSend(ok, { n: 2 });
+	streamCloseSend(ok);
+	assert.equal(await streamResult(ok), 3);
+	const bad = await openStreamName(c, "total");
+	await streamSend(bad, { n: 1 });
+	await streamSend(bad, { n: "zwei" });
+	const err = await streamResult(bad).then(
+		() => "ok",
+		(e) => (isCallError(e) ? `${e.callCode} ${e.callMessage}` : String(e)),
+	);
+	assert.equal(err, "400 input.n: type");
+	assert.equal(seen, 0, "das falsche Item erreicht den Handler nicht");
 });

@@ -11,9 +11,11 @@ package wire
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -25,6 +27,21 @@ import (
 // \\.\pipe\alligator-wire-<peer-id>, sonst node.sock im Ordner von node.json.
 func LocalPath(peer PeerID, dir string) string {
 	return LocalPipePrefix + PeerIDText(peer)
+}
+
+// ConfigLocalPath ist die Adresse nach `local` in node.json (11.4): nil = Standardadresse,
+// false = abgeschaltet (""), sonst der Pfad; unter Windows muss er eine Named Pipe sein.
+func ConfigLocalPath(local any, peer PeerID, dir string) (string, error) {
+	switch v := local.(type) {
+	case string:
+		if !strings.HasPrefix(strings.ToLower(v), `\\.\pipe\`) {
+			return "", fmt.Errorf(`local: unter Windows eine Named Pipe (\\.\pipe\…), nicht %s`, v)
+		}
+		return v, nil
+	case bool:
+		return "", nil
+	}
+	return LocalPath(peer, dir), nil
 }
 
 type pipeAddr string

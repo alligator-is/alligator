@@ -12,7 +12,7 @@ import type { Value } from "./cbor.ts";
 import { loadNodeConfig } from "./config.ts";
 import { createIdentity, peerIdText } from "./identity.ts";
 import { serveNode } from "./limits.ts";
-import { LOCAL_PIPE_PREFIX, localPath, serveLocal } from "./local.ts";
+import { configLocalPath, LOCAL_PIPE_PREFIX, localPath, serveLocal } from "./local.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createRoot, issueToken, type Grant } from "./roots.ts";
 import { closeRpc, CODE, createService, invokeName, isCallError, openStreamName, serveRpc, streamRecv, type RpcConn } from "./rpc.ts";
@@ -129,4 +129,15 @@ test("Standardadresse des lokalen Transports", () => {
 	const p = localPath(id, join("x", "y"));
 	if (process.platform === "win32") assert.equal(p, `\\\\.\\pipe\\alligator-wire-${peerIdText(id)}`);
 	else assert.equal(p, join("x", "y", "node.sock"));
+});
+
+test("Schlüssel local in node.json (11.4)", () => {
+	const id = peerOf(2);
+	const dir = join("x", "y");
+	assert.equal(configLocalPath(null, id, dir), localPath(id, dir));
+	assert.equal(configLocalPath(false, id, dir), undefined);
+	if (process.platform === "win32") {
+		assert.equal(configLocalPath("\\\\.\\pipe\\mein-knoten", id, dir), "\\\\.\\pipe\\mein-knoten");
+		assert.throws(() => configLocalPath("admin.sock", id, dir), /Named Pipe/);
+	} else assert.equal(configLocalPath("admin.sock", id, dir), join(dir, "admin.sock"));
 });

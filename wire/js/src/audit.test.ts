@@ -16,6 +16,8 @@ import {
 	createAuditLog,
 	DAY_MS,
 	pruneAudit,
+	readAudit,
+	startAuditTimer,
 	truncateIp,
 	type AuditLog,
 } from "./audit.ts";
@@ -97,13 +99,29 @@ test("auf der Platte: Tagesdateien, Kürzen, Löschen, log-key", (t) => {
 	// Der alte Schlüssel bleibt, bis die Einträge seines Zeitraums weg sind (30 Tage nach seinem Ende).
 	pruneAudit(again, t0 + 31 * DAY_MS + 2 + 30 * DAY_MS + 1);
 	assert.equal(again.keys.length, 1);
-	// Eine kaputte Datei stört nicht und bleibt bis zum Ende der Frist.
-	writeFileSync(join(dir, "2027-04-01"), new Uint8Array([0x85, 0xff]));
+	// Kaputtes Ende (Abbruch beim Schreiben): beim Aufräumen abgeschnitten, auch am selben Tag,
+	// damit spätere Einträge lesbar bleiben. Eine Datei ohne lesbaren Eintrag wird gelöscht.
 	const t1 = Date.parse("2027-04-01T00:00:00Z");
-	pruneAudit(again, t1 + 8 * DAY_MS);
-	assert.ok(readdirSync(dir).includes("2027-04-01"));
-	pruneAudit(again, t1 + 32 * DAY_MS);
-	assert.ok(!readdirSync(dir).includes("2027-04-01"));
+	const ok = encodeValue(auditEntryValue({ time: t1 + 1, kind: "forbidden", peer: null, ip: null, detail: "echo" }));
+	writeFileSync(join(dir, "2027-04-01"), Buffer.concat([ok, new Uint8Array([0x85, 0xff])]));
+	writeFileSync(join(dir, "2027-04-02"), new Uint8Array([0x85, 0xff]));
+	pruneAudit(again, t1 + DAY_MS + 3_600_000);
+	assert.deepEqual(new Uint8Array(readFileSync(join(dir, "2027-04-01"))), ok);
+	assert.ok(!readdirSync(dir).includes("2027-04-02"));
+});
+
+test("Fristen ohne neue Einträge: Timer räumt nach 24 h auf (14.3)", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "alligator-audit-timer-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	let now = Date.parse("2027-01-01T00:00:00Z");
+	t.mock.timers.enable({ apis: ["setInterval"] });
+	const log = createAuditLog({ dir, now: () => now });
+	const stop = startAuditTimer(log);
+	audit(log, "forbidden", { ip: "192.0.2.1", detail: "echo" }, now);
+	now += 8 * DAY_MS;
+	t.mock.timers.tick(3_600_000);
+	assert.equal(readAudit(log)[0]!.ip, "192.0.2.0/24", "IP nach 7 Tagen gekürzt");
+	stop();
 });
 
 // ---- Einträge aus echten Verbindungen ----

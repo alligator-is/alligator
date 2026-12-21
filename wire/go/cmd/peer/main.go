@@ -164,7 +164,9 @@ func main() {
 			node = n
 			localAt = *localFlag
 			if localAt == "" {
-				localAt = wire.LocalPath(n.Identity.PeerID, filepath.Dir(*configPath))
+				if localAt, err = wire.ConfigLocalPath(loaded.Config.Local, n.Identity.PeerID, filepath.Dir(*configPath)); err != nil {
+					fail(err.Error())
+				}
 			}
 		}
 		serve(*listen, cfg, profile, local, rpc, limits)

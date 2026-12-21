@@ -134,22 +134,31 @@ export function readFrame(r: FrameReader): Promise<Uint8Array> {
 	return new Promise((resolve, reject) => r.waiters.push({ resolve, reject }));
 }
 
-function withTimeout<T>(p: Promise<T>, ms: number, socket: Socket): Promise<T> {
+function withTimeout<T>(p: Promise<T>, ms: number, socket: Socket, signal?: AbortSignal): Promise<T> {
 	let timer: NodeJS.Timeout | undefined;
+	let onAbort: (() => void) | undefined;
 	const t = new Promise<never>((_, reject) => {
-		timer = setTimeout(() => {
+		const fail = () => {
 			socket.destroy();
 			reject(wireError("handshake", "Handshake gescheitert"));
-		}, ms);
+		};
+		timer = setTimeout(fail, ms);
+		// Abbruch von außen (z. B. ein anderer Versuch hat gewonnen): Socket sofort schließen
+		if (signal?.aborted) fail();
+		onAbort = fail;
+		signal?.addEventListener("abort", onAbort, { once: true });
 	});
-	return Promise.race([p, t]).finally(() => clearTimeout(timer));
+	return Promise.race([p, t]).finally(() => {
+		clearTimeout(timer);
+		if (onAbort) signal?.removeEventListener("abort", onAbort);
+	});
 }
 
 /** Ziel einer Verbindung: TCP oder lokal (Named Pipe bzw. Unix-Socket, SPEC 11.1). */
 export type Address = { host: string; port: number; family?: 4 | 6 } | { path: string };
 
-/** Baut eine Verbindung als Initiator auf und liefert HELLO_R der Gegenseite. */
-export async function connect(address: Address, cfg: HandshakeConfig, hello: Uint8Array, timeoutMs = HANDSHAKE_TIMEOUT_MS): Promise<{ conn: SecureConn; hello: Uint8Array }> {
+/** Baut eine Verbindung als Initiator auf und liefert HELLO_R der Gegenseite. `signal` bricht den Aufbau ab. */
+export async function connect(address: Address, cfg: HandshakeConfig, hello: Uint8Array, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<{ conn: SecureConn; hello: Uint8Array }> {
 	const socket = "path" in address ? netConnect({ path: address.path }) : netConnect({ host: address.host, port: address.port, noDelay: true, ...(address.family ? { family: address.family } : {}) });
 	const reader = createFrameReader(socket);
 	const opened = new Promise<void>((resolve, reject) => {
@@ -157,7 +166,7 @@ export async function connect(address: Address, cfg: HandshakeConfig, hello: Uin
 		socket.once("error", reject);
 	});
 	try {
-		return await withTimeout(initiate(socket, reader, opened, cfg, hello), timeoutMs, socket);
+		return await withTimeout(initiate(socket, reader, opened, cfg, hello), timeoutMs, socket, signal);
 	} catch (e) {
 		socket.destroy();
 		throw e;
@@ -226,13 +235,13 @@ export function close(conn: SecureConn): void {
  * Baut eine Verbindung als Initiator auf und tauscht HELLOs aus; `peerId` wird aus dem Seed
  * gesetzt. Ein ungültiges HELLO_R oder eine zu niedrige Stufe ist ein Verbindungsfehler. Im
  * Profil pq wird neu aufgebaut, wenn erst ein statischer Schlüssel ausgetauscht werden muss
- * (SPEC 4.1), höchstens zweimal.
+ * (SPEC 4.1), höchstens zweimal. `signal` bricht den Aufbau ab.
  */
-export async function connectHello(address: Address, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS): Promise<SecureConn> {
+export async function connectHello(address: Address, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<SecureConn> {
 	let sendOwn = false;
 	for (let attempt = 0; ; attempt++) {
 		try {
-			return await connectHelloOnce(address, cfg, local, timeoutMs, sendOwn);
+			return await connectHelloOnce(address, cfg, local, timeoutMs, sendOwn, signal);
 		} catch (e) {
 			const retry = isWireError(e, STATIC_KEY_FETCHED) || isWireError(e, STATIC_KEY_WANTED);
 			if (!retry || attempt >= 2) throw e;
@@ -245,7 +254,7 @@ export async function connectHello(address: Address, cfg: HandshakeConfig, local
  * Ein einzelner Aufbau ohne Neuaufbau. Im Profil pq kann er mit `static-key-fetched` oder
  * `static-key-wanted` scheitern; dann gelingt ein neuer Aufbau.
  */
-export async function connectHelloOnce(address: Address, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, sendOwn = false): Promise<SecureConn> {
+export async function connectHelloOnce(address: Address, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, sendOwn = false, signal?: AbortSignal): Promise<SecureConn> {
 	const id = createIdentity(cfg.seed, cfg.profile);
 	if (metadataLevel(local.features) > SUPPORTED_METADATA_LEVEL) throw wireError("hello", "Metadaten-Stufe nicht unterstützt");
 	const h: Hello = { ...local, peerId: id.peerId };
@@ -253,7 +262,7 @@ export async function connectHelloOnce(address: Address, cfg: HandshakeConfig, l
 	if (cfg.profile === "pq") pq = pqHelloI(cfg, id, h, kemRandom(cfg), sendOwn);
 	// Abruf (kem-ct-r = null, 4.1): Die Verbindung trägt keine Frames, token-refs wären umsonst.
 	if (pq && !h.kemStatic) h.tokenRefs = [];
-	const { conn, hello } = await connect(address, cfg, encodeHello(h, true), timeoutMs);
+	const { conn, hello } = await connect(address, cfg, encodeHello(h, true), timeoutMs, signal);
 	try {
 		const remote = decodeHello(hello, false, cfg.profile);
 		// Der Responder meldet die angewandte Stufe; sie darf nicht unter der eigenen liegen.

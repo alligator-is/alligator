@@ -167,12 +167,14 @@ pub fn learn_root_pq_keys(
         }
         r.pq_key = Some(k);
         r.max_seq = r.max_seq.max(r.pending_max);
+        r.gapless = r.gapless.max(r.pending_gapless);
         for e in std::mem::take(&mut r.pending) {
             if let (RevocationResult::Ok, Some(x)) = add_to_root(r, &e, now) {
                 ids.push(x.revocation_id);
             }
         }
         r.pending_max = 0;
+        r.pending_gapless = 0;
     }
     ids
 }
@@ -209,6 +211,11 @@ pub(crate) struct RevRoot {
     pub(crate) id: Vec<u8>,
     pq_key: Option<Vec<u8>>,
     pub(crate) max_seq: u64,
+    /// Höchste `seq`, bis zu der jede bekannt ist (gespeichert, abgelaufen oder gelöscht);
+    /// das `since` der nächsten Abfrage (8.8).
+    pub(crate) gapless: u64,
+    /// Bekannte seqs über `gapless` ohne gespeicherten Eintrag.
+    seen: std::collections::HashSet<u64>,
     entries: HashMap<u64, (Vec<u8>, Revocation)>,
     pub(crate) last_poll: Option<Instant>,
     pub(crate) polling: bool,
@@ -216,9 +223,28 @@ pub(crate) struct RevRoot {
     /// sie werden geprüft, sobald er bekannt ist. Bis dahin bleibt die Datei, wie sie ist.
     pending: Vec<Vec<u8>>,
     pending_max: u64,
+    pending_gapless: u64,
 }
 
 impl RevRoot {
+    /// `gapless` heben, so weit die seqs darüber lückenlos bekannt sind.
+    fn advance(&mut self) {
+        loop {
+            let q = self.gapless + 1;
+            if !self.seen.remove(&q) && !self.entries.contains_key(&q) {
+                return;
+            }
+            self.gapless = q;
+        }
+    }
+
+    /// Merkt sich eine bekannte seq ohne gespeicherten Eintrag.
+    fn saw(&mut self, q: u64) {
+        if q > self.gapless {
+            self.seen.insert(q);
+        }
+    }
+
     /// pq-Root ohne ML-DSA-Schlüssel: seine Widerrufe lassen sich nicht prüfen.
     fn waits_for_key(&self) -> bool {
         self.pq_key.is_none() && root_id_profile(&self.id) == "pq"
@@ -283,11 +309,14 @@ fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> R
         id: r.root_id,
         pq_key: r.root_pq_key,
         max_seq: 0,
+        gapless: 0,
+        seen: Default::default(),
         entries: HashMap::new(),
         last_poll: None,
         polling: false,
         pending: Vec::new(),
         pending_max: 0,
+        pending_gapless: 0,
     };
     let Some(raw) = dir
         .as_ref()
@@ -295,10 +324,16 @@ fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> R
     else {
         return root;
     };
+    // [maxSeq, [* eintrag], gapless]; ohne gapless (ältere Dateien) wird ab 0 nachgeholt
     if let Ok(Value::Array(a)) = decode_value(&raw)
-        && let [Value::Int(max), Value::Array(list)] = a.as_slice()
+        && let [Value::Int(max), Value::Array(list), rest @ ..] = a.as_slice()
+        && rest.len() <= 1
     {
         let max = (*max).clamp(0, MAX_UINT) as u64;
+        let gapless = match rest {
+            [Value::Int(g)] if *g >= 0 && (*g as u64) <= max => *g as u64,
+            _ => 0,
+        };
         let list = list.iter().filter_map(|e| match e {
             Value::Bytes(b) => Some(b.clone()),
             _ => None,
@@ -306,12 +341,15 @@ fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> R
         if root.waits_for_key() {
             root.pending = list.collect();
             root.pending_max = max;
+            root.pending_gapless = gapless;
             return root;
         }
         root.max_seq = max;
+        root.gapless = gapless;
         for b in list {
             add_to_root(&mut root, &b, now_secs);
         }
+        root.advance();
     }
     root
 }
@@ -354,9 +392,12 @@ fn add_to_root(
     }
     root.max_seq = root.max_seq.max(r.seq);
     if expired(&r, now_secs) {
+        root.saw(r.seq);
+        root.advance();
         return (RevocationResult::Expired, Some(r));
     }
     root.entries.insert(r.seq, (entry.to_vec(), r.clone()));
+    root.advance();
     (RevocationResult::Ok, Some(r))
 }
 
@@ -383,6 +424,7 @@ fn save(dir: &Option<PathBuf>, root: &RevRoot) {
     let Ok(raw) = encode_value(&Value::Array(vec![
         Value::Int(root.max_seq as i128),
         Value::Array(list),
+        Value::Int(root.gapless as i128),
     ])) else {
         return;
     };
@@ -407,9 +449,9 @@ pub fn add_revocation(
         // unbekannt, oder pq-Root ohne ML-DSA-Schlüssel: nicht prüfbar (11.4)
         return (RevocationResult::Root, None);
     };
-    let before = root.max_seq;
+    let before = (root.max_seq, root.gapless);
     let res = add_to_root(root, entry, now_secs);
-    if res.0 == RevocationResult::Ok || root.max_seq != before {
+    if res.0 == RevocationResult::Ok || (root.max_seq, root.gapless) != before {
         save(&dir, root);
     }
     res
@@ -438,13 +480,28 @@ pub fn revocations_since(
     Some((entries, root.max_seq))
 }
 
+/// Höchste lückenlos bekannte `seq` eines Roots, das `since` der nächsten Abfrage (8.8);
+/// `None`, wenn der Root unbekannt ist.
+pub fn revocations_gapless(s: &RevocationStore, root_id: &[u8]) -> Option<u64> {
+    s.roots.get(root_id).map(|r| r.gapless)
+}
+
 /// Löscht abgelaufene Einträge (`bis` vorbei, nicht 0; 8.8, 14.3). Gibt die Zahl zurück.
 pub fn prune_revocations(s: &mut RevocationStore, now_secs: i64) -> usize {
     let dir = s.dir.clone();
     let mut n = 0;
     for root in s.roots.values_mut() {
         let before = root.entries.len();
-        root.entries.retain(|_, (_, r)| !expired(r, now_secs));
+        let gone: Vec<u64> = root
+            .entries
+            .iter()
+            .filter(|(_, (_, r))| expired(r, now_secs))
+            .map(|(q, _)| *q)
+            .collect();
+        for q in gone {
+            root.entries.remove(&q);
+            root.saw(q);
+        }
         if root.entries.len() != before {
             n += before - root.entries.len();
             save(&dir, root);

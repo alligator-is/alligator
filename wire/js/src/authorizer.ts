@@ -263,6 +263,15 @@ export function removePeer(az: Authorizer, peer: Uint8Array): void {
 }
 
 /** Nimmt Widerrufe auf: betroffene Tokens fallen weg, der Cache wird geleert (8.5, 8.8). */
+/**
+ * Vergisst widerrufene IDs, deren Eintrag nach `bis` gelöscht wurde (8.8): das Token ist
+ * dann ohnehin abgelaufen, und die Liste wächst nicht für immer.
+ */
+export function forgetRevoked(az: Authorizer, ids: Uint8Array[]): void {
+	for (const id of ids) az.revoked.delete(toHex(id));
+	if (ids.length) az.cache.clear();
+}
+
 export function revoke(az: Authorizer, ids: Uint8Array[]): void {
 	for (const id of ids) az.revoked.add(toHex(id));
 	for (const [p, list] of az.peers) {

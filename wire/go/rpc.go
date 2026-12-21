@@ -117,6 +117,12 @@ func NewService(methods []ServiceMethod) (*Service, error) {
 		if !ok {
 			return nil, ErrManifest
 		}
+		// Schemas schon beim Anlegen prüfen (7.2): ein kaputtes Schema ließe jeden Aufruf scheitern
+		if m.Describe != nil {
+			if bad := DescribeFault(m.Describe); bad != "" {
+				return nil, fmt.Errorf("%w: Methode %s: Schema %s", ErrManifest, m.Name, bad)
+			}
+		}
 		ms = append(ms, Method{Name: m.Name, ID: m.ID, Kind: m.Kind})
 		s.handlers[m.ID] = m
 		if m.Describe != nil {
@@ -185,6 +191,7 @@ type callEntry struct {
 	held    int                // Bytes, die noch im Budget der Verbindung zählen
 	final   *callResult        // Aufrufer: Ergebnis oder Fehler für die Anwendung
 	inDone  bool               // Aufgerufener: Eingabe mit DONE beendet
+	input   any                // Aufgerufener: Schema der Items des Eingabe-Streams (7.2), nil = keins
 	changed chan struct{}      // wird bei jeder Änderung geschlossen und ersetzt
 	cancel  context.CancelFunc // Aufgerufener: Handler abbrechen
 }
@@ -487,6 +494,22 @@ func handleFrame(c *RPCConn, f Frame) bool {
 		c.mu.Unlock()
 		return true // unbekannte oder beendete ID: ignorieren (SPEC 6.2)
 	}
+	// Items des Eingabe-Streams gegen input aus $describe (7.2): der erste Verstoß beendet
+	// den Aufruf mit 400, der Handler wird abgebrochen
+	if f.Type == FrameItem && e.input != nil && CallActive(e.st) {
+		if bad := CheckSchema(e.input, f.Value); bad != nil {
+			r := stepEntry(c, e, CallEvent{Type: EvFail, N: CodeBadRequest})
+			e.cancel()
+			c.mu.Unlock()
+			for _, x := range r.Send {
+				if x.Type == FrameError {
+					x.Message, x.HasMessage = SchemaPathText("input", bad.Path)+": "+bad.Reason, true
+				}
+				send(c, x)
+			}
+			return true
+		}
+	}
 	r := stepEntry(c, e, ev)
 	if f.Type == FrameError && r.App.Type == AppError && f.HasMessage {
 		e.final.err = NewCallError(r.App.Code, f.Message)
@@ -561,7 +584,7 @@ func handleCall(c *RPCConn, f Frame) bool {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &callEntry{id: f.ID, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel}
+	e := &callEntry{id: f.ID, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel, input: m.Describe["input"]}
 	c.in[f.ID] = e
 	c.mu.Unlock()
 	go runHandler(c, e, ctx, m, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c})

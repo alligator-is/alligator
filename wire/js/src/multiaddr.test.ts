@@ -62,7 +62,13 @@ test("connectAddrs: Happy Eyeballs mit 250 ms Versatz", async (t) => {
 	t.after(() => conns.forEach(closeRpc));
 	// nimmt an und antwortet nie
 	const held: Socket[] = [];
-	const silent = await listen(t, createServer((s) => held.push(s)));
+	const silent = await listen(
+		t,
+		createServer((s) => {
+			held.push(s);
+			s.resume(); // liest und verwirft: so meldet der Socket das Schließen der Gegenseite
+		}),
+	);
 	t.after(() => held.forEach((s) => s.destroy()));
 	// nimmt an und schließt sofort (ein abgelehnter Aufbau dauert unter Windows je nach Laufzeit bis zu 2 s)
 	const refused = await listen(t, createServer((s) => s.destroy()));
@@ -74,6 +80,21 @@ test("connectAddrs: Happy Eyeballs mit 250 ms Versatz", async (t) => {
 	let d = performance.now() - t0;
 	assert.ok(d >= HAPPY_EYEBALLS_MS - 5 && d < 5000, `Dauer ${d}`);
 	close(sc);
+	// Der hängende Versuch wird nach dem Gewinn sofort abgebrochen, nicht erst nach der Handshake-Frist.
+	await Promise.race([
+		new Promise((r) => (held[0]!.closed ? r(null) : held[0]!.once("close", r))),
+		new Promise((_, rej) => setTimeout(() => rej(new Error("übriger Versuch nicht abgebrochen")), 2000)),
+	]);
+	held.forEach((s) => s.destroy());
+
+	// Abbruch von außen: alle Versuche enden sofort
+	const ac = new AbortController();
+	const p = connectAddrs([ma(silent)], cfg, local, undefined, ac.signal);
+	setTimeout(() => ac.abort(), 50);
+	t0 = performance.now();
+	await assert.rejects(p, (e) => isWireError(e, "handshake"));
+	assert.ok(performance.now() - t0 < 1000);
+	await assert.rejects(connectAddrs([ma(port)], cfg, local, undefined, AbortSignal.abort()), (e) => isWireError(e, "handshake"));
 	held.forEach((s) => s.destroy());
 
 	// Nicht wählbar und sofort geschlossen: der nächste Versuch beginnt sofort.

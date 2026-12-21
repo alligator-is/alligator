@@ -26,12 +26,14 @@ pub const FIRST_APP_METHOD_ID: u64 = 8;
 /// Obergrenze des Manifest-Caches (PLANUNG S5).
 pub const DEFAULT_MANIFEST_CACHE_SIZE: usize = 1000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ManifestError {
     /// Manifest entspricht nicht SPEC 7.
     Invalid,
     /// Die Bytes passen nicht zum manifest-hash.
     Hash,
+    /// Ein Schema in der Beschreibung einer Methode ist kaputt (7.2): Methode und Fehler.
+    Schema(String),
 }
 
 impl std::fmt::Display for ManifestError {

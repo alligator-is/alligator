@@ -4,6 +4,8 @@
     "cases: schema (JSON), value (CBOR hex); error ist null oder der erste Verstoß: path (Indizes und Schlüssel), reason, message (Text für ERROR 400, Wurzel args).",
     "Gründe: type, enum, min, max, missing, unknown. Reihenfolge: Typ, enum, min/max, dann die Kinder; Maps und Structs nach W5.",
     "admin: $describe der Admin-API (alle Implementierungen gleich).",
+    "wellformed: Fehler im Schema selbst (7.2); fault ist null oder der erste Fehler als Text (Wurzel schema). Gründe: schema, t, key, value, missing, opt.",
+    "describes: Fehler in einer Beschreibung (args muss ein Tupel sein); fault ist null oder Text.",
     "Erzeugt mit node examples/schema-vectors.ts."
   ],
   "cases": [
@@ -1211,5 +1213,312 @@
         "t": "null"
       }
     }
-  }
+  },
+  "wellformed": [
+    {
+      "name": "einfach",
+      "schema": {
+        "t": "str",
+        "min": 1,
+        "max": 10,
+        "desc": "Name"
+      },
+      "fault": null
+    },
+    {
+      "name": "kein Map",
+      "schema": "str",
+      "fault": "schema: schema"
+    },
+    {
+      "name": "Liste statt Map",
+      "schema": [
+        {
+          "t": "str"
+        }
+      ],
+      "fault": "schema: schema"
+    },
+    {
+      "name": "t fehlt",
+      "schema": {
+        "min": 1
+      },
+      "fault": "schema.t: t"
+    },
+    {
+      "name": "t unbekannt",
+      "schema": {
+        "t": "zahl"
+      },
+      "fault": "schema.t: t"
+    },
+    {
+      "name": "t keine Zeichenkette",
+      "schema": {
+        "t": 1
+      },
+      "fault": "schema.t: t"
+    },
+    {
+      "name": "unbekannter Schlüssel",
+      "schema": {
+        "t": "str",
+        "maxLen": 3
+      },
+      "fault": "schema.maxLen: key"
+    },
+    {
+      "name": "items bei str",
+      "schema": {
+        "t": "str",
+        "items": {
+          "t": "uint"
+        }
+      },
+      "fault": "schema.items: key"
+    },
+    {
+      "name": "fields bei map",
+      "schema": {
+        "t": "map",
+        "fields": {}
+      },
+      "fault": "schema.fields: key"
+    },
+    {
+      "name": "opt kein bool",
+      "schema": {
+        "t": "str",
+        "opt": "ja"
+      },
+      "fault": "schema.opt: value"
+    },
+    {
+      "name": "min als Text",
+      "schema": {
+        "t": "uint",
+        "min": "1"
+      },
+      "fault": "schema.min: value"
+    },
+    {
+      "name": "max als Gleitkommazahl",
+      "schema": {
+        "t": "float",
+        "max": 0.5
+      },
+      "fault": null
+    },
+    {
+      "name": "desc keine Zeichenkette",
+      "schema": {
+        "t": "str",
+        "desc": 1
+      },
+      "fault": "schema.desc: value"
+    },
+    {
+      "name": "enum keine Liste",
+      "schema": {
+        "t": "enum",
+        "enum": "a"
+      },
+      "fault": "schema.enum: value"
+    },
+    {
+      "name": "enum ohne Liste",
+      "schema": {
+        "t": "enum"
+      },
+      "fault": "schema.enum: missing"
+    },
+    {
+      "name": "array mit kaputtem items",
+      "schema": {
+        "t": "array",
+        "items": {
+          "t": "liste"
+        }
+      },
+      "fault": "schema.items.t: t"
+    },
+    {
+      "name": "map mit values",
+      "schema": {
+        "t": "map",
+        "values": {
+          "t": "uint"
+        }
+      },
+      "fault": null
+    },
+    {
+      "name": "struct mit kaputtem Feld",
+      "schema": {
+        "t": "struct",
+        "fields": {
+          "a": {
+            "t": "str"
+          },
+          "b": {
+            "t": "uint",
+            "min": "x"
+          }
+        }
+      },
+      "fault": "schema.fields.b.min: value"
+    },
+    {
+      "name": "struct fields keine Map",
+      "schema": {
+        "t": "struct",
+        "fields": []
+      },
+      "fault": "schema.fields: value"
+    },
+    {
+      "name": "tuple mit optionalem Ende",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str"
+          },
+          {
+            "t": "uint",
+            "opt": true
+          },
+          {
+            "t": "bool",
+            "opt": true
+          }
+        ]
+      },
+      "fault": null
+    },
+    {
+      "name": "tuple: Pflicht nach optional",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "opt": true
+          },
+          {
+            "t": "uint"
+          }
+        ]
+      },
+      "fault": "schema.elems[1]: opt"
+    },
+    {
+      "name": "tuple elems keine Liste",
+      "schema": {
+        "t": "tuple",
+        "elems": {
+          "t": "str"
+        }
+      },
+      "fault": "schema.elems: value"
+    },
+    {
+      "name": "Schlüssel nach W5: erst t, dann kurze",
+      "schema": {
+        "t": "array",
+        "zz": 1,
+        "items": {
+          "t": "x"
+        }
+      },
+      "fault": "schema.zz: key"
+    },
+    {
+      "name": "verschachtelt tief",
+      "schema": {
+        "t": "struct",
+        "fields": {
+          "a": {
+            "t": "array",
+            "items": {
+              "t": "tuple",
+              "elems": [
+                {
+                  "t": "map",
+                  "values": {
+                    "t": "nix"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "fault": "schema.fields.a.items.elems[0].values.t: t"
+    }
+  ],
+  "describes": [
+    {
+      "name": "vollständig",
+      "describe": {
+        "desc": "x",
+        "args": {
+          "t": "tuple",
+          "elems": []
+        },
+        "item": {
+          "t": "uint"
+        },
+        "input": {
+          "t": "str"
+        },
+        "result": {
+          "t": "null"
+        },
+        "idempotent": true
+      },
+      "fault": null
+    },
+    {
+      "name": "args kein Tupel",
+      "describe": {
+        "args": {
+          "t": "array",
+          "items": {
+            "t": "str"
+          }
+        }
+      },
+      "fault": "args.t: t"
+    },
+    {
+      "name": "input kaputt",
+      "describe": {
+        "args": {
+          "t": "tuple",
+          "elems": []
+        },
+        "input": {
+          "t": "struct",
+          "fields": {
+            "a": {
+              "t": "?"
+            }
+          }
+        }
+      },
+      "fault": "input.fields.a.t: t"
+    },
+    {
+      "name": "result kaputt",
+      "describe": {
+        "result": {
+          "t": "str",
+          "opt": 1
+        }
+      },
+      "fault": "result.opt: value"
+    }
+  ]
 }

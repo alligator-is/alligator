@@ -54,6 +54,10 @@ pub struct NodeConfigFile {
     pub limits: NodeLimits,
     /// Metadaten-Stufe 0–2 (5.3), Bits 0–1 der Features im HELLO; Standard 1.
     pub metadata: u8,
+    /// Lokaler Transport (11.4): `None` = Standardadresse, `Some(None)` = abgeschaltet
+    /// (`false`), `Some(Some(pfad))` = Pfad (relativ zu node.json; unter Windows eine
+    /// Named Pipe).
+    pub local: Option<Option<String>>,
     /// `admin.roots.*` und `admin.config.set` auch über das Netz (11.1).
     pub admin_remote: bool,
 }
@@ -69,6 +73,8 @@ impl NodeConfigFile {
         json!({"v": 1, "seed": self.seed, "appKey": self.app_key, "profile": self.profile,
             "listen": self.listen, "roots": self.roots, "mode": self.mode,
             "access": self.access, "limits": limits, "metadata": self.metadata,
+            "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
+                Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote})
     }
 }
@@ -84,7 +90,7 @@ pub struct ConfigIssue {
 /// Meldet einen Befund (Pfad, Code, Text).
 type AddIssue<'a> = dyn FnMut(&str, &'static str, String) + 'a;
 
-const TOP_KEYS: [&str; 11] = [
+const TOP_KEYS: [&str; 12] = [
     "v",
     "seed",
     "appKey",
@@ -93,6 +99,7 @@ const TOP_KEYS: [&str; 11] = [
     "roots",
     "mode",
     "metadata",
+    "local",
     "access",
     "limits",
     "adminRemote",
@@ -258,6 +265,27 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             }
         },
     };
+    let local = match obj.get("local") {
+        None | Some(J::Null) => None,
+        Some(J::Bool(false)) => Some(None),
+        Some(J::String(s)) if s.is_empty() => {
+            add(
+                "local",
+                "format",
+                "Pfad des lokalen Transports ist leer".into(),
+            );
+            None
+        }
+        Some(J::String(s)) => Some(Some(s.clone())),
+        Some(_) => {
+            add(
+                "local",
+                "type",
+                "„local“ muss ein Pfad, false oder null sein".into(),
+            );
+            None
+        }
+    };
     let admin_remote = match obj.get("adminRemote") {
         None => false,
         Some(J::Bool(b)) => *b,
@@ -379,6 +407,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         access,
         limits,
         metadata,
+        local,
         admin_remote,
     })
 }

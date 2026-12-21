@@ -9,7 +9,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue, createAccess, createTokenStore } from "./access.ts";
-import { createAuditLog } from "./audit.ts";
+import { createAuditLog, startAuditTimer } from "./audit.ts";
 import { addOwnRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
@@ -105,6 +105,8 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	revoke(authorizer, revokedIds(store));
 	const held = loadHeld(heldDir(n.path));
 	const access = createAccess(authorizer, { mode: c.mode, store: createTokenStore(join(dir, "tokens")), admissionMs: l.admissionS * 1000 });
+	const audit = createAuditLog({ dir: join(dir, "audit") });
+	startAuditTimer(audit); // Fristen auch ohne neue Einträge täglich (14.3)
 	return {
 		identity,
 		handshake: { profile: c.profile, appKey: c.appKey, seed: n.seed },
@@ -112,7 +114,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 		rpc: {
 			access,
 			revocations: store,
-			audit: createAuditLog({ dir: join(dir, "audit") }),
+			audit,
 			maxInbound: l.inboundCalls,
 			maxBufferedBytes: l.bufferedBytes,
 			idleTimeoutMs: l.idleTimeoutS * 1000,

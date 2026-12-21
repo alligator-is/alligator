@@ -11,6 +11,7 @@ import (
 	"crypto/mldsa"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -157,13 +158,43 @@ type revEntry struct {
 type revRoot struct {
 	id, pqKey []byte
 	maxSeq    uint64
-	entries   map[uint64]revEntry
-	lastPoll  time.Time
-	polling   bool
+	// gapless: höchste seq, bis zu der jede bekannt ist (gespeichert, abgelaufen oder
+	// gelöscht); das since der nächsten Abfrage (8.8). seen: bekannte seqs darüber ohne
+	// gespeicherten Eintrag.
+	gapless  uint64
+	seen     map[uint64]bool
+	entries  map[uint64]revEntry
+	lastPoll time.Time
+	polling  bool
 	// pending: Einträge aus der Datei eines pq-Roots, solange sein ML-DSA-Schlüssel fehlt
 	// (11.4); sie werden geprüft, sobald er bekannt ist. Bis dahin bleibt die Datei, wie sie ist.
-	pending    [][]byte
-	pendingMax uint64
+	pending        [][]byte
+	pendingMax     uint64
+	pendingGapless uint64
+}
+
+func newRevRoot(r RevocationRootConfig) *revRoot {
+	return &revRoot{id: bytes.Clone(r.RootID), pqKey: r.RootPQKey, entries: map[uint64]revEntry{}, seen: map[uint64]bool{}}
+}
+
+// advance hebt gapless, so weit die seqs darüber lückenlos bekannt sind.
+func (r *revRoot) advance() {
+	for {
+		q := r.gapless + 1
+		_, stored := r.entries[q]
+		if !stored && !r.seen[q] {
+			return
+		}
+		delete(r.seen, q)
+		r.gapless = q
+	}
+}
+
+// saw merkt sich eine bekannte seq ohne gespeicherten Eintrag.
+func (r *revRoot) saw(q uint64) {
+	if q > r.gapless {
+		r.seen[q] = true
+	}
 }
 
 // waitsForKey: pq-Root ohne ML-DSA-Schlüssel; seine Widerrufe lassen sich nicht prüfen.
@@ -206,7 +237,7 @@ func NewRevocationStore(roots []RevocationRootConfig, dir string, poll time.Dura
 	}
 	s := &RevocationStore{dir: dir, pollMs: poll, roots: map[string]*revRoot{}}
 	for _, r := range roots {
-		s.roots[hex.EncodeToString(r.RootID)] = &revRoot{id: bytes.Clone(r.RootID), pqKey: r.RootPQKey, entries: map[uint64]revEntry{}}
+		s.roots[hex.EncodeToString(r.RootID)] = newRevRoot(r)
 	}
 	if dir == "" {
 		return s, nil
@@ -227,7 +258,8 @@ func loadRevRoot(dir string, root *revRoot, now time.Time) {
 	}
 	v, err := DecodeValue(raw)
 	a, ok := v.([]any)
-	if err != nil || !ok || len(a) != 2 {
+	// [maxSeq, [* eintrag], gapless]; ohne gapless (ältere Dateien) wird ab 0 nachgeholt
+	if err != nil || !ok || (len(a) != 2 && len(a) != 3) {
 		return
 	}
 	maxSeq, ok1 := a[0].(uint64)
@@ -235,21 +267,28 @@ func loadRevRoot(dir string, root *revRoot, now time.Time) {
 	if !ok1 || !ok2 {
 		return
 	}
+	var gapless uint64
+	if len(a) == 3 {
+		if g, ok := a[2].(uint64); ok && g <= maxSeq {
+			gapless = g
+		}
+	}
 	if root.waitsForKey() {
 		for _, e := range list {
 			if b, ok := e.([]byte); ok {
 				root.pending = append(root.pending, b)
 			}
 		}
-		root.pendingMax = maxSeq
+		root.pendingMax, root.pendingGapless = maxSeq, gapless
 		return
 	}
-	root.maxSeq = maxSeq
+	root.maxSeq, root.gapless = maxSeq, gapless
 	for _, e := range list {
 		if b, ok := e.([]byte); ok {
 			addToRoot(root, b, now)
 		}
 	}
+	root.advance()
 }
 
 // AddRevocationRoot nimmt einen Root auf (admin.roots.add) und lädt seine Datei, falls
@@ -262,7 +301,7 @@ func AddRevocationRoot(s *RevocationStore, r RevocationRootConfig, now time.Time
 	if _, ok := s.roots[key]; ok {
 		return nil
 	}
-	root := &revRoot{id: bytes.Clone(r.RootID), pqKey: r.RootPQKey, entries: map[uint64]revEntry{}}
+	root := newRevRoot(r)
 	s.roots[key] = root
 	if s.dir != "" {
 		loadRevRoot(s.dir, root, now)
@@ -295,9 +334,12 @@ func addToRoot(root *revRoot, entry []byte, now time.Time) (string, Revocation) 
 	}
 	root.maxSeq = max(root.maxSeq, r.Seq)
 	if revExpired(r, now) {
+		root.saw(r.Seq)
+		root.advance()
 		return "expired", r
 	}
 	root.entries[r.Seq] = revEntry{bytes.Clone(entry), r}
+	root.advance()
 	return "ok", r
 }
 
@@ -310,7 +352,7 @@ func (s *RevocationStore) save(root *revRoot) {
 	for i, q := range seqs {
 		list[i] = root.entries[q].entry
 	}
-	raw, err := EncodeValue([]any{root.maxSeq, list})
+	raw, err := EncodeValue([]any{root.maxSeq, list, root.gapless})
 	if err != nil {
 		return
 	}
@@ -344,9 +386,9 @@ func AddRevocation(s *RevocationStore, entry []byte, now time.Time) (string, Rev
 	if root == nil || root.waitsForKey() {
 		return "root", Revocation{} // ohne ML-DSA-Schlüssel nicht prüfbar (11.4)
 	}
-	before := root.maxSeq
+	before, beforeGapless := root.maxSeq, root.gapless
 	res, r := addToRoot(root, entry, now)
-	if res == "ok" || root.maxSeq != before {
+	if res == "ok" || root.maxSeq != before || root.gapless != beforeGapless {
 		s.save(root)
 	}
 	return res, r
@@ -380,6 +422,17 @@ func RevocationsSince(s *RevocationStore, rootID []byte, since uint64) (entries 
 	return entries, root.maxSeq, true
 }
 
+// RevocationsGapless: höchste lückenlos bekannte seq eines Roots, das since der nächsten
+// Abfrage (8.8); known = false: Root unbekannt.
+func RevocationsGapless(s *RevocationStore, rootID []byte) (gapless uint64, known bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if root := s.roots[hex.EncodeToString(rootID)]; root != nil {
+		return root.gapless, true
+	}
+	return 0, false
+}
+
 // PruneRevocations löscht abgelaufene Einträge (bis vorbei, nicht 0; 8.8, 14.3).
 func PruneRevocations(s *RevocationStore, now time.Time) int {
 	s.mu.Lock()
@@ -390,6 +443,7 @@ func PruneRevocations(s *RevocationStore, now time.Time) int {
 		for q, e := range root.entries {
 			if revExpired(e.r, now) {
 				delete(root.entries, q)
+				root.saw(q)
 			}
 		}
 		if len(root.entries) != before {
@@ -472,12 +526,13 @@ func LearnRootPQKeys(s *RevocationStore, keyOf func(rootID []byte) []byte) [][]b
 			_ = writeAtomic(filepath.Join(s.KeysDir, hex.EncodeToString(r.id)+".pq"), k)
 		}
 		r.maxSeq = max(r.maxSeq, r.pendingMax)
+		r.gapless = max(r.gapless, r.pendingGapless)
 		for _, e := range r.pending {
 			if res, rev := addToRoot(r, e, now); res == "ok" {
 				ids = append(ids, rev.RevocationID)
 			}
 		}
-		r.pending, r.pendingMax = nil, 0
+		r.pending, r.pendingMax, r.pendingGapless = nil, 0, 0
 	}
 	return ids
 }
@@ -490,7 +545,18 @@ func PollRevocations(ctx context.Context, c *RPCConn, force bool) int {
 	if s == nil || Closed(c) {
 		return 0
 	}
+	// Gelöschte Einträge (bis vorbei) auch im Authorizer vergessen (8.8)
+	before := map[string][]byte{}
+	for _, id := range RevokedIDs(s) {
+		before[string(id)] = id
+	}
 	PruneRevocations(s, time.Now())
+	for _, id := range RevokedIDs(s) {
+		delete(before, string(id))
+	}
+	if a := c.cfg.Access; a != nil && len(before) > 0 {
+		ForgetRevoked(a.Authorizer, slices.Collect(maps.Values(before)))
+	}
 	var added [][]byte
 	if a := c.cfg.Access; a != nil {
 		added = LearnRootPQKeys(s, func(id []byte) []byte { return RootPQKeyOf(a.Authorizer, id) })
@@ -511,7 +577,7 @@ func PollRevocations(ctx context.Context, c *RPCConn, force bool) int {
 		root.polling = true
 		prev := root.lastPoll
 		root.lastPoll = now
-		since := root.maxSeq
+		since := root.gapless // ab der höchsten lückenlosen seq: eine Lücke wird so gefüllt
 		s.mu.Unlock()
 		again := pollRoot(ctx, c, s, root.id, since, &added)
 		s.mu.Lock()

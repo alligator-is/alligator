@@ -12,7 +12,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSyn
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { blake2s } from "@noble/hashes/blake2.js";
-import { decodeSequence, decodeSequencePrefix, decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { decodeSequencePrefix, decodeValue, encodeValue, type Value } from "./cbor.ts";
 
 export const DAY_MS = 86_400_000;
 /** Frist für Einträge und Wechsel des log-key (14.3). */
@@ -250,7 +250,24 @@ export function watchAudit(log: AuditLog, since: number, f: (e: AuditEntry) => v
 	return { entries, stop: () => log.listeners.delete(f) };
 }
 
-/** Fristen durchsetzen (14.3): beim Start und mindestens täglich. */
+/**
+ * Setzt die Fristen auch dann täglich durch, wenn der Knoten nichts schreibt (14.3): prüft
+ * stündlich, ob das letzte Aufräumen 24 h her ist. Hält den Prozess nicht am Leben; die
+ * zurückgegebene Funktion hält den Timer an.
+ */
+export function startAuditTimer(log: AuditLog): () => void {
+	const t = setInterval(() => {
+		const now = log.now();
+		if (now - log.lastPrune >= DAY_MS) pruneAudit(log, now);
+	}, 3_600_000);
+	t.unref();
+	return () => clearInterval(t);
+}
+
+/**
+ * Fristen durchsetzen (14.3): beim Start und mindestens täglich. Liest jede Tagesdatei und
+ * schneidet ein kaputtes Ende ab.
+ */
 export function pruneAudit(log: AuditLog, now: number): void {
 	log.lastPrune = now;
 	const fix = (e: AuditEntry): AuditEntry | undefined => (now - e.time > AUDIT_KEEP_MS ? undefined : e.ip && now - e.time > AUDIT_IP_MS ? { ...e, ip: truncateIp(e.ip) } : e);
@@ -270,24 +287,24 @@ export function pruneAudit(log: AuditLog, now: number): void {
 			rmSync(file, { force: true }); // alle Einträge älter als die Frist
 			continue;
 		}
-		if (now - day <= AUDIT_IP_MS) continue; // noch nichts zu kürzen
-		let values: Value[];
+		let raw: Uint8Array;
 		try {
-			values = decodeSequence(readFileSync(file));
+			raw = readFileSync(file);
 		} catch {
-			continue; // kaputte Datei: bleibt bis zum Ende der Frist
+			continue;
 		}
+		// Ein kaputtes Ende (Abbruch beim Schreiben) wird abgeschnitten, sonst wären alle
+		// späteren Einträge des Tages dahinter unlesbar. Ohne lesbaren Eintrag geht die Datei.
 		const out: Uint8Array[] = [];
-		let changed = false;
-		for (const v of values) {
+		for (const v of decodeSequencePrefix(raw)) {
 			const e = auditEntryFromValue(v);
 			const f = e && fix(e);
-			if (f !== e || !f) changed = true;
 			if (f) out.push(encodeValue(auditEntryValue(f)));
 		}
+		const data = Buffer.concat(out);
 		if (out.length === 0) rmSync(file, { force: true });
-		else if (changed) {
-			writeFileSync(file + ".tmp", Buffer.concat(out), { mode: 0o600 });
+		else if (!data.equals(raw)) {
+			writeFileSync(file + ".tmp", data, { mode: 0o600 });
 			renameSync(file + ".tmp", file);
 		}
 	}

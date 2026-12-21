@@ -238,3 +238,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `roots/<root-id>.pq` wird beim Start gelesen und mit dem ersten Token gelernt;
   Zugang, Widerruf und die Abnahmen 3 und 3b im Interop auch im Profil `pq`;
   `metadata` in `node.json` und `admin.config.*`. PLANUNG.md, Abschnitt 50; SPEC 0.44.
+- Offene Punkte, Teil 2: Schlüssel `local` in `node.json`; Audit-Log räumt täglich auf
+  und kürzt kaputte Tagesdateien; Widerrufe mit lückenloser `seq` und Vergessen nach
+  `bis`; Schemas werden beim Anlegen geprüft, Items gegen `input`; JS bricht übrige
+  Verbindungsversuche ab. PLANUNG.md, Abschnitt 51; SPEC 0.45.

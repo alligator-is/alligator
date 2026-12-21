@@ -151,6 +151,14 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
         ),
         (text("limits"), Value::Map(limits)),
         (text("metadata"), Value::Int(c.metadata as i128)),
+        (
+            text("local"),
+            match &c.local {
+                None => Value::Null,
+                Some(None) => Value::Bool(false),
+                Some(Some(p)) => text(p),
+            },
+        ),
         (text("adminRemote"), Value::Bool(c.admin_remote)),
     ])
 }

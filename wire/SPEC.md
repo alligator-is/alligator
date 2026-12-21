@@ -1,4 +1,4 @@
-# Alligator Wire v2 – Protokoll-Spezifikation (Entwurf 0.44)
+# Alligator Wire v2 – Protokoll-Spezifikation (Entwurf 0.45)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -920,8 +920,19 @@ typ    = "str" / "bytes" / "int" / "uint" / "float" / "bool" / "null" / "any"
   - `tuple`: `opt` nur am Ende; ein Element nach den `elems` ist `unknown`.
   - `enum` vergleicht die kanonische Codierung und DARF auch neben einem anderen Typ
     stehen.
-  - Fehlt `t` oder ist der Typ unbekannt, passt kein Wert (`type`). Eine Bibliothek SOLL
-    Schemas schon beim Anlegen des Dienstes prüfen.
+  - Fehlt `t` oder ist der Typ unbekannt, passt kein Wert (`type`).
+- **Schemas selbst prüfen** (SOLL, `vectors/schema.json`, `wellformed` und `describes`):
+  Eine Bibliothek prüft jede Beschreibung schon beim Anlegen des Dienstes und legt ihn
+  mit einem kaputten Schema nicht an. Erster Fehler in dieser Reihenfolge: kein Map
+  (`schema`); `t` fehlt, ist kein Text oder unbekannt (`t`, Pfad `….t`); dann die
+  Schlüssel nach W5: unbekannt oder für den Typ nicht erlaubt (`key`; `items` nur bei
+  `array`, `values` nur bei `map`, `fields` nur bei `struct`, `elems` nur bei `tuple`),
+  falscher Wert (`value`: `opt` kein bool, `min`/`max` keine Zahl, `desc` kein Text,
+  `enum` kein Array, `fields` kein Map mit Text-Schlüsseln, `elems` kein Array), Kinder
+  rekursiv, im Tupel ein Pflichtelement nach einem optionalen (`opt`); zuletzt `t =
+  "enum"` ohne `enum` (`missing`). In der Beschreibung prüft sie `args`, `item`, `input`
+  und `result`; `args` MUSS ein Tupel sein. Meldung wie 9.3 mit dem Schlüssel als Wurzel,
+  z. B. `args.elems[1]: opt`.
 - Dasselbe Schema prüft der Knoten vor dem Handler (Abschnitt 9.3). Werkzeuge wie der
   Admin erzeugen daraus Formulare und prüfen Verbindungen in Workflows (Abschnitt 12).
 
@@ -1228,10 +1239,16 @@ spätere Version geplant.
   `bis` aus dem Ablauf im Authority-Block nehmen (Einschränkungen können ihn nur
   verkürzen) und `0` setzen, wenn sie das Token nicht kennen, sondern nur die
   Revocation-ID.
-- `seq` MUSS pro Root streng steigen. Ein Knoten verwirft einen Eintrag, dessen `seq`
-  er schon kennt.
+- `seq` MUSS pro Root bei 1 beginnen und um genau 1 steigen. Ein Knoten verwirft einen
+  Eintrag, dessen `seq` er schon kennt. Er merkt sich pro Root die **lückenlose**
+  `seq`: die höchste, bis zu der er jede `seq` kennt; abgelaufene (`expired`) und nach
+  `bis` gelöschte zählen als bekannt. Kommt `seq` 7 vor 6 an (z. B. über
+  `admin.revocations.put`), bleibt die lückenlose `seq` bei 5, bis 6 da ist.
 - Enthält ein Token eine widerrufene ID, ist es ungültig. Ein Widerruf eines späteren
   Attenuation-Blocks trifft nur die eingeschränkte Kopie.
+- Löscht der Speicher einen Eintrag nach `bis`, vergisst auch der Authorizer dessen
+  Revocation-ID (das Token ist ohnehin abgelaufen). So wächst auch die Menge der
+  widerrufenen IDs nicht für immer.
 - `$revocations` ist immer erlaubt, ohne Recht im Token, denn die Einträge sind
   öffentlich und signiert. Im geschlossenen Modus beantwortet der Knoten die Abfrage
   erst nach der Zulassung (8.10). Ein Knoten KANN die Abfrage pro Peer begrenzen.
@@ -1243,7 +1260,8 @@ spätere Version geplant.
   bei einem Peer abfragen, der diesen Root ebenfalls kennt, und sie an Peers
   weitergeben, die danach fragen. Das Intervall gilt **pro Root, nicht pro
   Verbindung**: Ist die letzte Abfrage über irgendeine Verbindung jünger, fragt er
-  nicht erneut. Gefragt wird ab der höchsten bekannten `seq`. Ergebnis `null` oder ein
+  nicht erneut. Gefragt wird ab der lückenlosen `seq` (`since`), so kommen fehlende
+  Einträge nach. Ergebnis `null` oder ein
   Fehler zählen nicht als Abfrage (eine andere Verbindung darf gleich fragen),
   `ERROR 404` schon. Eine Abfrage nimmt höchstens 10 000 Einträge an (9.2).
 - Ein Knoten kann Widerrufe zurückhalten. Der Widerruf ist deshalb eine Ergänzung,
@@ -1475,7 +1493,10 @@ Verbindung belegen.
     Ganzzahl-Schlüssel in Klammern, Text-Schlüssel mit Punkt, z. B.
     `args[0].limits.connections: type`. So melden alle Implementierungen denselben Text.
   - Geprüft wird `args`. `input` (Items des Eingabe-Streams) SOLL der Knoten ebenso
-    prüfen; `item` und `result` beschreiben die eigene Ausgabe.
+    prüfen, jedes Item vor dem Handler: Beim ersten Verstoß beendet er den Aufruf mit
+    `ERROR 400` und der Meldung ab `input` (z. B. `input.n: type`) und bricht den
+    Handler ab; das falsche Item erreicht ihn nicht. `item` und `result` beschreiben die
+    eigene Ausgabe.
   Eine Methode KANN eine kleinere Grenze für die Item-Größe festlegen.
 - **Audit-Log**: Ein Knoten SOLL protokollieren: abgelehnte Aufrufe (403) mit Peer-ID
   und Methode, Verbindungsfehler (5.1), ungültige Tokens, abgewiesene Verbindungen
@@ -1812,6 +1833,7 @@ Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
 | `access` | nein | `null` | Pfad von `access.datalog` (8.4); `null` = keine lokalen Gruppenrechte |
 | `limits` | nein | 9.2 | Objekt mit den Grenzen unten |
 | `adminRemote` | nein | `false` | `true` oder `false`: `admin.roots.*` und `admin.config.set` auch über das Netz (11.1) |
+| `local` | nein | `null` | Lokaler Transport (11.1): `null` = Standardadresse, Pfad (relativ zu `node.json`; unter Windows mit `\\.\pipe\` am Anfang) oder `false` = aus |
 
 | Grenze | Standard | Bereich | | Grenze | Standard | Bereich |
 |---|---|---|---|---|---|---|
@@ -1849,7 +1871,9 @@ Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
   der letzten Benutzung, beim Start nach der Änderungszeit der Dateien.
 - **Widerrufs-Speicher** (SOLL, 8.8): Einträge liegen im Unterordner `revocations/`
   neben `node.json`, eine Datei pro Root. Name: `root-id` als kleine Hex-Zeichen.
-  Inhalt: CBOR `[höchste seq, [* eintrag]]`, Einträge nach `seq` aufsteigend.
+  Inhalt: CBOR `[höchste seq, [* eintrag], lückenlose seq]`, Einträge nach `seq`
+  aufsteigend. Eine ältere Datei mit zwei Elementen gilt als lückenlos bis 0 (der Knoten
+  fragt einmal alles neu ab).
   Geschrieben wird über eine temporäre Datei und Umbenennen. Die Datei ist nicht
   vertrauenswürdig: Beim Start prüft der Knoten jeden Eintrag erneut (8.8) und löscht
   abgelaufene; vor jeder Abfrage löscht er abgelaufene erneut.
@@ -1857,8 +1881,9 @@ Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
   Datei `JJJJ-MM-TT` mit den Einträgen als CBOR-Folge (`audit-entry` hintereinander),
   angehängt. Die log-keys (14.3) liegen in `audit/keys` als CBOR
   `[* [beginn-ms: uint, key: bstr .size 32]]`. Zum Kürzen wird eine Datei über eine
-  temporäre Datei und Umbenennen neu geschrieben. Eine Datei, die sich nicht lesen
-  lässt, bleibt bis zum Ende ihrer Frist liegen.
+  temporäre Datei und Umbenennen neu geschrieben. Beim Aufräumen liest der Knoten jede
+  Tagesdatei bis zum ersten kaputten Eintrag und schreibt sie ohne den kaputten Rest neu;
+  ist nichts lesbar, löscht er sie.
 - **Eigene Tokens** (SOLL, 11.1): Tokens, die der Knoten als Holder vorlegt, liegen im
   Unterordner `held/` neben `node.json`, Name und Inhalt wie in `tokens/`. Beim Start
   lädt er sie und prüft den Hash wie dort.
@@ -1887,9 +1912,12 @@ Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
   Revocation-IDs gehen dann sofort in den Authorizer, noch bevor das Token, das den
   Schlüssel brachte, einen Peer zulässt.
 - **Lokaler Transport** (11.1): Ein Knoten aus `node.json` lauscht zusätzlich auf der
-  Standardadresse (Windows `\\.\pipe\alligator-wire-<peer-id>`, sonst `node.sock`
-  neben `node.json`). Einen Schlüssel dafür gibt es noch nicht; ein späterer Schlüssel
-  `local` (Pfad, oder `false` zum Abschalten) ist vorgesehen.
+  Adresse aus `local`, ohne Angabe auf der Standardadresse (Windows
+  `\\.\pipe\alligator-wire-<peer-id>`, sonst `node.sock` neben `node.json`). Mit
+  `false` lauscht er nicht lokal; `alligator-admin` verbindet sich dann nur über das Netz.
+  Ein leerer Pfad ist `format`, ein anderer Typ `type`. `local` steht in
+  `admin.config.get`, aber nicht in `admin.config.set` (sonst könnte ein Fehler den
+  lokalen Zugang abschneiden).
 - `admin.config.get` liefert diese Werte, `admin.config.set` prüft nach denselben Regeln
   (11.1).
 
@@ -2296,8 +2324,9 @@ konfiguriert werden:
   gelöscht, wenn er älter als 30 Tage ist. Eine Tagesdatei (11.4) wird gelöscht, wenn
   ihr ganzer Tag älter als 30 Tage ist.
 - Eine Implementierung MUSS die Fristen selbst durchsetzen (Löschen beim Start und
-  mindestens täglich). Ein Betreiber KANN sie verkürzen, Verlängerungen MÜSSEN
-  ausdrücklich konfiguriert werden.
+  mindestens täglich, auch wenn nichts Neues geschrieben wird; die Bibliotheken prüfen
+  stündlich, ob das letzte Aufräumen 24 h her ist). Ein Betreiber KANN sie verkürzen,
+  Verlängerungen MÜSSEN ausdrücklich konfiguriert werden.
 
 ### 14.4 Auskunft und Löschung
 
@@ -2728,6 +2757,25 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (Konfiguration, Audit, Widerrufe, Schemas, 2026-12-21):
+- `local` in `node.json` (11.4) in allen drei Sprachen und im Admin: Pfad relativ zu
+  `node.json`, unter Windows nur Named Pipes, `false` schaltet ab
+  (`vectors/config.json`, 34 Fälle).
+- Audit-Log: Ein Timer (stündlich, hält den Prozess nicht am Leben) räumt auf, wenn das
+  letzte Aufräumen 24 h her ist; Tagesdateien mit kaputtem Rest werden gekürzt, ganz
+  unlesbare gelöscht (14.3, 11.4). Getestet mit Mock-Timern (JS) und kaputten Dateien
+  in allen drei Sprachen.
+- Widerrufe: lückenlose `seq` pro Root, abgefragt ab dort; Vektoren
+  `revocation.json` mit Schritten `gapless`. Nach `bis` gelöschte Einträge verschwinden
+  auch aus dem Authorizer (8.8).
+- Schemas: Prüfung der Schemas selbst (`wellformed`, 24 Fälle) und der Beschreibungen
+  (`describes`, 4 Fälle) in `vectors/schema.json`; alle 15 Beschreibungen der Admin-API
+  sind gültig. Ein Dienst mit kaputtem Schema lässt sich nicht anlegen; Items gegen
+  `input` geprüft, der erste Verstoß gibt `400 input…` (alle drei Sprachen getestet).
+- JS: `connectAddrs` bricht nach dem Gewinn die übrigen Versuche sofort ab (vorher liefen
+  sie bis zur Handshake-Frist) und nimmt ein `AbortSignal`; ebenso `connectHello`.
+- Volles Interop danach grün (alle Kombinationen, beide Profile).
+
 Im Code geprüft (ML-DSA-65 in Rust, 2026-12-21):
 - Rust prüft Siegel (8.11) und Widerrufe im Profil `pq` (`COSE_Sign` mit Ed25519 und
   ML-DSA-65, Header `{1: -49}`) mit der Crate `ml-dsa` 0.1.3; der eigene Root ist im
@@ -2837,29 +2885,15 @@ Noch offen:
 - QR-Code einmal mit einer Handy-Kamera lesen (kein QR-Leser auf dem Testrechner).
 - Adress-Record (2): `seq = max(jetzt, letzte eigene seq + 1)` kommt mit dem
   Veröffentlichen (`$lookup`).
-- Multiaddr (2): In JS werden übrige Versuche erst geschlossen, wenn sie fertig sind
-  (kein Abbruch; ein hängender Versuch läuft bis zur Handshake-Frist). Die Test-Peers
-  und `alligator-admin` nehmen noch `host:port` statt Multiaddrs (Umstellung mit
-  `$lookup`).
+- Multiaddr (2): Die Test-Peers und `alligator-admin` nehmen noch `host:port` statt
+  Multiaddrs (Umstellung mit `$lookup`).
 - Auskunft, Löschung und Widerrufe über alle Knoten eines Netzes (`alligator-admin
   privacy …`, 14.4; Widerrufe an Knoten ohne Verbindung untereinander) fehlen noch;
   bisher ein Knoten zur Zeit.
-- Schemas: `input` (Items des Eingabe-Streams) wird noch nicht geprüft; Schemas werden
-  beim Anlegen des Dienstes noch nicht geprüft (7.2).
 - Lokaler Transport unter Unix: Go nur mit `GOOS=linux go vet` geprüft, Rust nur
   geschrieben (kein Linux-Ziel installiert); gelaufen ist nur die Named Pipe. In CI unter
-  Linux laufen lassen. Schlüssel `local` in `node.json` (11.4) fehlt noch.
-- Audit-Log: Fristen werden beim Start und beim Schreiben durchgesetzt (spätestens
-  24 h nach dem letzten Mal); schreibt ein Knoten tagelang nichts, fehlt ein täglicher
-  Timer (14.3). Eine Tagesdatei mit unvollständigem letztem Eintrag wird beim Aufräumen
-  noch nicht gekürzt (gelesen wird sie seit 3b.1 bis zum kaputten Eintrag).
-- Lücken bei `seq` (8.8): Kommt `seq` 7 vor 6 an (z. B. über
-  `admin.revocations.put`), fragt der Knoten ab 7 und holt 6 nie. Vorschlag: `seq`
-  steigt pro Root genau um 1, abgefragt wird ab der höchsten `seq` ohne Lücke darunter
-  (abgelaufene zählen als vorhanden). Noch nicht entschieden.
-- Widerrufene IDs im Authorizer werden nicht gelöscht, wenn der Speicher den Eintrag
-  nach `bis` löscht; Rate-Limit für `$revocations` (8.8, KANN) zusammen mit den
-  übrigen Rate-Limits.
+  Linux laufen lassen.
+- Rate-Limit für `$revocations` (8.8, KANN) zusammen mit den übrigen Rate-Limits.
 - Multicodec: Registrierung von `0x300001`/`0x300002` bzw. endgültigen Codes beantragen.
 - CEL: Bibliotheken in allen drei Sprachen vergleichen (gleiche Ergebnisse, Kostengrenze,
   Umgang mit Bytes und CBOR-Werten). Für die Engine in JS zuerst.
@@ -3055,6 +3089,18 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.44 → 0.45 (Konfiguration, Audit, Widerrufe, Schemas)
+
+- **7.2**: Schemas selbst prüfen (Gründe `schema`, `t`, `key`, `value`, `opt`,
+  `missing`); Dienst mit kaputtem Schema wird nicht angelegt.
+- **8.8**: `seq` beginnt bei 1 und steigt um genau 1; Abfrage ab der lückenlosen `seq`;
+  nach `bis` gelöschte IDs verlässt auch der Authorizer.
+- **9.3**: Items gegen `input` prüfen, erster Verstoß `400 input…`, Handler abbrechen.
+- **11.4**: Schlüssel `local`; Widerrufs-Datei mit dritter Stelle (lückenlose `seq`);
+  Tagesdateien des Audit-Logs werden gekürzt bzw. gelöscht.
+- **14.3**: Aufräumen auch ohne neue Einträge (stündliche Prüfung).
+- **A.5**: Befunde dazu; JS bricht übrige Verbindungsversuche ab.
 
 ### 0.43 → 0.44 (ML-DSA-65 in Rust, Abnahmen im Profil pq)
 

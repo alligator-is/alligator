@@ -29,6 +29,30 @@ pub fn local_path(peer: &PeerId, dir: &Path) -> String {
     }
 }
 
+/// Adresse nach `local` in node.json (11.4): `None` = Standardadresse, `Some(None)` =
+/// abgeschaltet (Ergebnis `Ok(None)`), sonst der Pfad, relativ zum Ordner von node.json;
+/// unter Windows muss er eine Named Pipe sein.
+pub fn config_local_path(
+    local: &Option<Option<String>>,
+    peer: &PeerId,
+    dir: &Path,
+) -> Result<Option<String>, String> {
+    match local {
+        None => Ok(Some(local_path(peer, dir))),
+        Some(None) => Ok(None),
+        Some(Some(p)) if cfg!(windows) => {
+            if p.to_lowercase().starts_with(r"\\.\pipe\") {
+                Ok(Some(p.clone()))
+            } else {
+                Err(format!(
+                    r"local: unter Windows eine Named Pipe (\\.\pipe\…), nicht {p}"
+                ))
+            }
+        }
+        Some(Some(p)) => Ok(Some(dir.join(p).to_string_lossy().into_owned())),
+    }
+}
+
 /// Lauscht auf dem lokalen Transport, wie `serve_listener`, aber ohne Zugang: jeder Aufruf
 /// ist erlaubt (11.1). Ist die Adresse belegt, scheitert es sofort; sonst läuft die
 /// Annahme im zurückgegebenen Task, bis er abgebrochen wird.

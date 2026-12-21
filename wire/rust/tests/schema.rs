@@ -39,6 +39,41 @@ fn vektoren() {
 }
 
 #[test]
+fn schemas_selbst() {
+    let v = vectors();
+    for w in v["wellformed"].as_array().unwrap() {
+        let got = schema_fault(&json_value(&w["schema"]))
+            .map(|f| format!("{}: {}", schema_path_text("schema", &f.path), f.reason));
+        assert_eq!(got.as_deref(), w["fault"].as_str(), "{}", w["name"]);
+    }
+    for d in v["describes"].as_array().unwrap() {
+        let got = describe_fault(&json_value(&d["describe"]));
+        assert_eq!(got.as_deref(), d["fault"].as_str(), "{}", d["name"]);
+    }
+    for (name, _) in v["admin"].as_object().unwrap() {
+        assert_eq!(
+            describe_fault(&admin_describe(name).unwrap()),
+            None,
+            "{name}"
+        );
+    }
+    let bad = create_service(vec![ServiceMethod {
+        name: "x".into(),
+        id: 8,
+        handler: handler(|_c: Call| async { Ok(Value::Null) }),
+        describe: Some(json_value(
+            &serde_json::json!({"args": {"t": "tuple", "elems": [{"t": "zahl"}]}}),
+        )),
+    }]);
+    assert_eq!(
+        bad.err(),
+        Some(ManifestError::Schema(
+            "Methode x: Schema args.elems[0].t: t".into()
+        ))
+    );
+}
+
+#[test]
 fn admin_beschreibungen() {
     let v = vectors();
     let admin = v["admin"].as_object().unwrap();

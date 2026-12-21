@@ -332,3 +332,133 @@ func SchemaPathText(root string, path []any) string {
 func SchemaMessage(e *SchemaError) string {
 	return SchemaPathText("args", e.Path) + ": " + e.Reason
 }
+
+var schemaTypes = map[string]bool{"str": true, "bytes": true, "int": true, "uint": true, "float": true, "bool": true,
+	"null": true, "any": true, "array": true, "map": true, "struct": true, "tuple": true, "enum": true, "peer-id": true}
+
+// SchemaFault ist ein Fehler im Schema selbst (7.2), der erste in dieser Reihenfolge: kein
+// Map (schema), t fehlt oder unbekannt (t), dann die Schlüssel nach W5: unbekannt oder für
+// diesen Typ nicht erlaubt (key), falscher Wert (value), Kind-Schemas rekursiv, im Tupel
+// ein Pflichtelement nach einem optionalen (opt); zuletzt enum ohne Liste (missing). Gleich
+// wie schemaFault in js/src/schema.ts.
+func SchemaFault(schema any) *SchemaError {
+	return schemaFaultAt(schema, []any{})
+}
+
+func schemaFaultAt(schema any, path []any) *SchemaError {
+	m, ok := schemaMap(schema)
+	if !ok {
+		return &SchemaError{path, "schema"}
+	}
+	tv, _ := schemaGet(schema, "t")
+	t, ok := tv.(string)
+	if !ok || !schemaTypes[t] {
+		return &SchemaError{withPath(path, "t"), "t"}
+	}
+	keys := make([]any, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	child := map[string]string{"items": "array", "values": "map", "fields": "struct", "elems": "tuple"}
+	for _, k := range w5Keys(keys) {
+		ks, ok := k.(string)
+		if !ok {
+			return &SchemaError{path, "key"}
+		}
+		v, p := m[k], withPath(path, ks)
+		switch ks {
+		case "t":
+		case "opt":
+			if _, ok := v.(bool); !ok {
+				return &SchemaError{p, "value"}
+			}
+		case "min", "max":
+			if bigNum(v) == nil {
+				return &SchemaError{p, "value"}
+			}
+		case "desc":
+			if _, ok := v.(string); !ok {
+				return &SchemaError{p, "value"}
+			}
+		case "enum":
+			if _, ok := v.([]any); !ok {
+				return &SchemaError{p, "value"}
+			}
+		case "items", "values":
+			if t != child[ks] {
+				return &SchemaError{p, "key"}
+			}
+			if f := schemaFaultAt(v, p); f != nil {
+				return f
+			}
+		case "fields":
+			if t != "struct" {
+				return &SchemaError{p, "key"}
+			}
+			fm, ok := schemaMap(v)
+			if !ok {
+				return &SchemaError{p, "value"}
+			}
+			fkeys := make([]any, 0, len(fm))
+			for fk := range fm {
+				fkeys = append(fkeys, fk)
+			}
+			for _, fk := range w5Keys(fkeys) {
+				fs, ok := fk.(string)
+				if !ok {
+					return &SchemaError{p, "value"}
+				}
+				if f := schemaFaultAt(fm[fk], withPath(p, fs)); f != nil {
+					return f
+				}
+			}
+		case "elems":
+			if t != "tuple" {
+				return &SchemaError{p, "key"}
+			}
+			list, ok := v.([]any)
+			if !ok {
+				return &SchemaError{p, "value"}
+			}
+			opt := false
+			for i, el := range list {
+				if f := schemaFaultAt(el, withPath(p, i)); f != nil {
+					return f
+				}
+				if o, _ := schemaGet(el, "opt"); o == true {
+					opt = true
+				} else if opt {
+					return &SchemaError{withPath(p, i), "opt"}
+				}
+			}
+		default:
+			return &SchemaError{p, "key"}
+		}
+	}
+	if _, ok := schemaGet(schema, "enum"); t == "enum" && !ok {
+		return &SchemaError{withPath(path, "enum"), "missing"}
+	}
+	return nil
+}
+
+// DescribeFault prüft die Beschreibung einer Methode für $describe (7.2): args (ein
+// Tupel), item, input und result müssen gültige Schemas sein. Ergebnis: der erste Fehler
+// als Text, z. B. "args.elems[1]: opt", sonst "".
+func DescribeFault(d any) string {
+	if _, ok := schemaMap(d); !ok {
+		return "beschreibung: schema"
+	}
+	for _, k := range []string{"args", "item", "input", "result"} {
+		s, ok := schemaGet(d, k)
+		if !ok {
+			continue
+		}
+		if f := SchemaFault(s); f != nil {
+			return SchemaPathText(k, f.Path) + ": " + f.Reason
+		}
+		if t, _ := schemaGet(s, "t"); k == "args" && t != "tuple" {
+			return "args.t: t"
+		}
+	}
+	return ""
+}

@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
@@ -189,15 +190,18 @@ func TestAuditDisk(t *testing.T) {
 	if len(again.keys) != 1 {
 		t.Fatal("alter log-key nicht gelöscht")
 	}
-	os.WriteFile(filepath.Join(dir, "2027-04-01"), []byte{0x85, 0xff}, 0o600)
+	// Kaputtes Ende: beim Aufräumen abgeschnitten, auch am selben Tag; eine Datei ohne
+	// lesbaren Eintrag wird gelöscht.
 	t1 := time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
-	PruneAudit(again, time.UnixMilli(t1+8*day))
-	if !slices.Contains(names(), "2027-04-01") {
-		t.Fatal("kaputte Datei zu früh gelöscht")
+	ok := encodeEntry(AuditEntry{Time: t1 + 1, Kind: "forbidden", Detail: "echo"})
+	os.WriteFile(filepath.Join(dir, "2027-04-01"), append(slices.Clone(ok), 0x85, 0xff), 0o600)
+	os.WriteFile(filepath.Join(dir, "2027-04-02"), []byte{0x85, 0xff}, 0o600)
+	PruneAudit(again, time.UnixMilli(t1+day+3_600_000))
+	if got, _ := os.ReadFile(filepath.Join(dir, "2027-04-01")); !bytes.Equal(got, ok) {
+		t.Fatalf("kaputtes Ende nicht abgeschnitten: %x", got)
 	}
-	PruneAudit(again, time.UnixMilli(t1+32*day))
-	if slices.Contains(names(), "2027-04-01") {
-		t.Fatal("kaputte Datei nicht gelöscht")
+	if slices.Contains(names(), "2027-04-02") {
+		t.Fatal("unlesbare Datei nicht gelöscht")
 	}
 }
 

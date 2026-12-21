@@ -56,7 +56,9 @@ fn run_steps(v: &J, s: &mut RevocationStore) {
             .collect()
     };
     for st in v["store"]["steps"].as_array().unwrap() {
-        if let Some(name) = st["add"].as_str() {
+        if let Some(g) = st["gapless"].as_u64() {
+            assert_eq!(revocations_gapless(s, &root), Some(g), "gapless");
+        } else if let Some(name) = st["add"].as_str() {
             let e = unhex(v["store"]["entries"][name].as_str().unwrap());
             assert_eq!(
                 add_revocation(s, &e, NOW).0.code(),

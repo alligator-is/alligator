@@ -308,10 +308,11 @@ export function dialTarget(b: Uint8Array): DialTarget {
 /**
  * Verbindet sich mit `cfg.remote` über eine Liste von Multiaddrs (Happy Eyeballs): Versuch i
  * beginnt 250 ms nach Versuch i−1 oder sofort, wenn alle laufenden gescheitert sind. Der
- * erste vollständige Handshake gewinnt; spätere Gewinner werden geschlossen. Nicht wählbare
- * Adressen werden übersprungen.
+ * erste vollständige Handshake gewinnt; die übrigen Versuche werden sofort abgebrochen,
+ * spätere Gewinner geschlossen. Nicht wählbare Adressen werden übersprungen. `signal` bricht
+ * alle Versuche ab.
  */
-export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: Omit<Hello, "peerId">, delayMs = HAPPY_EYEBALLS_MS): Promise<SecureConn> {
+export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: Omit<Hello, "peerId">, delayMs = HAPPY_EYEBALLS_MS, signal?: AbortSignal): Promise<SecureConn> {
 	const targets: Address[] = [];
 	let firstErr: unknown;
 	for (const a of addrs) {
@@ -322,7 +323,12 @@ export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: O
 		}
 	}
 	if (targets.length === 0) return Promise.reject(firstErr ?? maError("keine Adresse"));
-	return new Promise((resolve, reject) => {
+	// Ein Controller für alle Versuche: Gewinn, Scheitern aller oder Abbruch von außen
+	const ac = new AbortController();
+	const onAbort = () => ac.abort();
+	if (signal?.aborted) ac.abort();
+	signal?.addEventListener("abort", onAbort, { once: true });
+	return new Promise<SecureConn>((resolve, reject) => {
 		let next = 0;
 		let running = 0;
 		let done = false;
@@ -333,12 +339,13 @@ export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: O
 			if (done || next >= targets.length) return;
 			const t = targets[next++]!;
 			running++;
-			connectHello(t, cfg, local).then(
+			connectHello(t, cfg, local, undefined, ac.signal).then(
 				(sc) => {
 					running--;
 					if (done) return close(sc);
 					done = true;
 					clearTimeout(timer);
+					ac.abort(); // übrige Versuche sofort abbrechen
 					resolve(sc);
 				},
 				(e: unknown) => {
@@ -354,6 +361,12 @@ export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: O
 			);
 			if (next < targets.length) timer = setTimeout(start, delayMs);
 		};
+		ac.signal.addEventListener("abort", () => {
+			if (done) return;
+			done = true;
+			clearTimeout(timer);
+			reject(wireError("handshake", "Verbindungsaufbau abgebrochen"));
+		});
 		start();
-	});
+	}).finally(() => signal?.removeEventListener("abort", onAbort));
 }

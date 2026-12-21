@@ -67,6 +67,10 @@ func runRevocationSteps(t *testing.T, v revocationVectors, s *RevocationStore) {
 	}
 	for i, st := range v.Store.Steps {
 		switch {
+		case st["gapless"] != nil:
+			if got, _ := RevocationsGapless(s, root); float64(got) != st["gapless"] {
+				t.Errorf("Schritt %d gapless: %d, erwartet %v", i, got, st["gapless"])
+			}
 		case st["add"] != nil:
 			if got, _ := AddRevocation(s, unhexT(t, v.Store.Entries[st["add"].(string)]), now); got != st["expect"] {
 				t.Errorf("Schritt %d add %v: %s, erwartet %v", i, st["add"], got, st["expect"])

@@ -2520,3 +2520,22 @@ eigenen hybriden Root wie JS und Go (gleiche Bytes, gleiches Siegel).
 | P5 | Das Interop prüfte Zugang, Widerruf, Audit-Log und die Abnahmen 3 und 3b nur in `classic`. | Alle Blöcke laufen über beide Profile; die Test-Peers nehmen bei `--token` die Textform `alt1…` (mit Siegel und Schlüssel). |
 | P6 | **Verklemmung in Rust**: Das Lernen des Schlüssels nach `add_token` nahm erst den Authorizer, dann den Widerrufs-Speicher; die Abfrage der Widerrufe umgekehrt. Nach dem ersten Client mit Token blieb der Server im Profil `pq` hängen (gefunden vom Interop, nicht von den Unit-Tests). | Überall erst Speicher, dann Authorizer. Go hält die Reihenfolge schon ein; JS hat keine Sperren. |
 | P7 | `metadata` in `node.json` wurde nicht gelesen; Knoten aus der Datei liefen mit Stufe 0, `admin.config.*` kannte den Schlüssel nicht (aus A.5). | In allen drei Sprachen gelesen, geprüft (Vektoren), in `admin.config.get/set` und im Schema; der Peer nimmt die Stufe aus der Datei, außer `--level` steht da. Stufe 2 gibt beim Start einen Fehler, bis Phase 2b sie umsetzt. |
+
+## 51. Konfiguration, Audit, Widerrufe, Schemas – ✅ übernommen in SPEC 0.45 (7.2, 8.8, 9.3, 11.4, 14.3, A.5)
+
+Offene Punkte aus A.5, Teil 2. Alles in Go, TS und Rust mit gemeinsamen Vektoren; keine
+neuen Pakete.
+
+| Nr. | Befund | Umsetzung |
+|---|---|---|
+| K1 | Den lokalen Transport konnte man nicht verlegen oder abschalten; 11.4 nannte einen späteren Schlüssel `local`. | `local` in `node.json`: `null` = Standardadresse, Pfad relativ zu `node.json` (unter Windows nur `\\.\pipe\…`), `false` = aus. Vektoren `config.json` (34 Fälle). In `admin.config.get`, bewusst nicht in `.set`: ein Tippfehler schnitte sonst den lokalen Zugang ab. `alligator-admin` meldet bei `false` klar, dass nur das Netz bleibt. |
+| K2 | **Audit-Fristen ohne Schreiben**: Aufgeräumt wurde nur beim Start und beim Schreiben. Ein Knoten, der tagelang nichts protokolliert, hielt alte Einträge (und ungekürzte IPs) zu lange (14.3, MUSS). | Stündlicher Timer (unref bzw. schwache Referenz, hält den Prozess nicht), räumt auf, wenn das letzte Mal 24 h her ist; gestartet beim Einrichten des Knotens. JS-Test mit Mock-Timern. |
+| K3 | Tagesdateien mit kaputtem Ende blieben bis zum Ende der Frist liegen; jedes Lesen stolperte wieder darüber. | Aufräumen liest bis zum ersten kaputten Eintrag und schreibt die Datei ohne den Rest neu; ganz unlesbare werden gelöscht. Dafür fiel die Regel „junge Dateien überspringen“ weg. |
+| K4 | **Lücken bei `seq`**: Kam `seq` 7 vor 6 an, fragte der Knoten ab 7 und holte 6 nie (ein Widerruf ging verloren). | Entschieden: `seq` beginnt bei 1 und steigt um genau 1 (8.8). Der Speicher führt pro Root die lückenlose `seq` und die bekannten darüber (auch abgelaufene und gelöschte); abgefragt wird ab der lückenlosen. Datei `[höchste, [* eintrag], lückenlos]`, alte Dateien mit 0. Vektoren `revocation.json` mit Schritten `gapless`. |
+| K5 | Nach `bis` löschte der Speicher einen Eintrag, der Authorizer behielt die ID für immer. | `forgetRevoked`: Was das Aufräumen löscht, verlässt auch den Authorizer (Cache geleert). Das Rate-Limit für `$revocations` bleibt bei den übrigen Rate-Limits (das Interop fragt alle 300 ms, eine feste Grenze brächte nur Zeitfehler). |
+| K6 | **Kaputte Schemas** fielen erst beim Aufruf auf: Ein Schema mit Tippfehler (`t: "zahl"`) ließ jeden Aufruf mit `400 args[0]: type` scheitern, ohne Hinweis auf die Ursache. | `schemaFault`/`describeFault` in allen drei Sprachen, Gründe `schema`, `t`, `key`, `value`, `opt`, `missing`; `createService` lehnt ab mit „Methode x: Schema args.elems[0].t: t“. Vektoren `schema.json`: `wellformed` (24) und `describes` (4); alle Admin-Beschreibungen gültig. |
+| K7 | `input` wurde nicht geprüft; der Handler bekam beliebige Items. | Jedes Item vor dem Handler gegen `input`; der erste Verstoß beendet mit `400 input…` und bricht den Handler ab (9.3). Tests in allen drei Sprachen (das falsche Item erreicht den Handler nicht). |
+| K8 | JS `connectAddrs` ließ die übrigen Versuche nach dem Gewinn weiterlaufen, ein hängender bis zur Handshake-Frist (10 s, offener Socket). | Ein `AbortController` für alle Versuche: Gewinn bricht die anderen sofort ab; `connectAddrs` und `connectHello` nehmen ein `AbortSignal`. Test: der hängende Socket schließt sofort. |
+
+Offen bleiben: Multiaddrs in Test-Peers und Admin (mit `$lookup`, 4.5), Auskunft und
+Widerrufe über alle Knoten (14.4).

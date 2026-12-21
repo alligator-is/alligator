@@ -3,7 +3,7 @@
  * kommt aus callstate.ts; NOTIFY hat keinen Zustand. Eine Verbindung ist ein einfaches
  * Zustandsobjekt; alles andere sind Funktionen.
  */
-import { checkSchema, schemaMessage } from "./schema.ts";
+import { checkSchema, describeFault, schemaMessage } from "./schema.ts";
 import { decodeFrames, encodeFrames, type Frame } from "./frames.ts";
 import { encodeValue, type Value } from "./cbor.ts";
 import { isWireError, wireError, type WireError } from "./errors.ts";
@@ -16,8 +16,8 @@ import { callActive, CODE, newCallState, sendableCode, stepCall, type CallEvent,
 import { addToken, authorize, peerTokenCount, type TokenBundle, tokenRef } from "./authorizer.ts";
 import { accessClosed, accessOpened, bundleFromValue, bundleValue, storeGet, storePut, type Access } from "./access.ts";
 import { equalBytes, toHex } from "./bytes.ts";
-import { addRevocation, learnRootPqKeys, pruneRevocations, revocationsSince, type RevocationStore } from "./revocations.ts";
-import { revoke, rootPqKeyOf } from "./authorizer.ts";
+import { addRevocation, learnRootPqKeys, pruneRevocations, revocationsSince, revokedIds, type RevocationStore } from "./revocations.ts";
+import { forgetRevoked, revoke, rootPqKeyOf } from "./authorizer.ts";
 import { audit, type AuditLog } from "./audit.ts";
 
 export { CODE, FIRST_APP_ERROR_CODE, receivedCode, sendableCode } from "./callstate.ts";
@@ -72,6 +72,9 @@ export function createService(methods: ServiceMethod[]): Service {
 		const kind = m.kind ?? KIND.call;
 		const ok = kind === KIND.call || kind === KIND.notify ? !!m.handler && !m.stream : kind >= KIND.input && kind <= KIND.duplex && !!m.stream && !m.handler;
 		if (!ok) throw wireError("manifest", `Methode ${m.name}: Handler passt nicht zu kind ${kind}`);
+		// Schemas schon beim Anlegen prüfen (7.2): ein kaputtes Schema ließe jeden Aufruf scheitern
+		const bad = m.describe === undefined ? undefined : describeFault(m.describe);
+		if (bad) throw wireError("manifest", `Methode ${m.name}: Schema ${bad}`);
 	}
 	const manifestBytes = encodeManifest(methods.map((m) => ({ name: m.name, id: m.id, kind: m.kind ?? KIND.call })));
 	const describe: { [name: string]: Value } = {};
@@ -138,6 +141,8 @@ type CallEntry = {
 	final?: { value?: Value; error?: Error };
 	/** Aufgerufener: Eingabe mit DONE beendet */
 	inDone: boolean;
+	/** Aufgerufener: Schema der Items des Eingabe-Streams (`input`, 7.2) */
+	input?: Value;
 	/** warten auf die nächste Änderung */
 	waiters: Array<() => void>;
 	/** Aufgerufener: Handler abbrechen */
@@ -466,6 +471,16 @@ function handleFrame(c: RpcConn, f: Frame): boolean {
 			return true; // PAD: ignorieren
 	}
 	const e = ownId(c, f.id) ? c.out.get(f.id) : c.in.get(f.id);
+	// Items des Eingabe-Streams gegen `input` aus $describe (7.2): der erste Verstoß beendet
+	// den Aufruf mit 400, der Handler wird abgebrochen
+	if (e && f.type === "item" && e.input !== undefined && callActive(e.st)) {
+		const bad = checkSchema(e.input, f.value);
+		if (bad) {
+			stepEntry(c, e, { type: "fail", code: CODE.badRequest }, schemaMessage(bad, "input"));
+			e.ac?.abort();
+			return true;
+		}
+	}
 	if (e) stepEntry(c, e, ev, f.type === "error" ? f.message : undefined); // unbekannte ID: ignorieren (SPEC 6.2)
 	return true;
 }
@@ -509,7 +524,7 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 		sendFrame(c, { type: "error", id, code: CODE.badRequest, message: schemaMessage(bad) });
 		return true;
 	}
-	const e: CallEntry = { id, callee: true, st: newCallState(true, m.kind ?? KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [], ac: new AbortController() };
+	const e: CallEntry = { id, callee: true, st: newCallState(true, m.kind ?? KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [], ac: new AbortController(), input: m.describe?.["input"] };
 	c.in.set(id, e);
 	void runHandler(c, e, m, { peer: c.peer, method: m.name, args, conn: c });
 	return true;
@@ -1020,7 +1035,11 @@ function startRevocationPoll(c: RpcConn): void {
 export async function pollRevocations(c: RpcConn, force = false): Promise<number> {
 	const s = c.revocations;
 	if (!s || c.closed) return 0;
+	// Gelöschte Einträge (bis vorbei) auch im Authorizer vergessen (8.8)
+	const before = new Map(revokedIds(s).map((id) => [toHex(id), id]));
 	pruneRevocations(s);
+	for (const id of revokedIds(s)) before.delete(toHex(id));
+	if (c.access && before.size) forgetRevoked(c.access.authorizer, [...before.values()]);
 	const added: Uint8Array[] = [];
 	if (c.access) {
 		const az = c.access.authorizer;
@@ -1033,7 +1052,8 @@ export async function pollRevocations(c: RpcConn, force = false): Promise<number
 		const prev = root.lastPoll;
 		root.lastPoll = now;
 		try {
-			const st = await openStream(c, METHOD.revocations, KIND.output, [root.rootId, root.maxSeq]);
+			// ab der höchsten lückenlosen seq, damit eine Lücke beim nächsten Mal gefüllt wird
+			const st = await openStream(c, METHOD.revocations, KIND.output, [root.rootId, root.gapless]);
 			let n = 0;
 			for await (const v of items(st)) {
 				if (++n > MAX_REVOCATIONS_PER_POLL) {

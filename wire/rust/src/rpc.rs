@@ -28,7 +28,7 @@ use crate::manifest::{KIND_OUTPUT, METHOD_REVOCATIONS};
 use crate::noise::{Transport, decrypt, encrypt};
 use crate::revocations::{
     MAX_REVOCATIONS_PER_POLL, RevocationResult, RevocationStore, add_revocation,
-    learn_root_pq_keys, prune_revocations, revocations_since,
+    learn_root_pq_keys, prune_revocations, revocations_since, revoked_ids,
 };
 use crate::transport::BoxStream;
 use crate::transport::{MAX_PLAINTEXT, SecureConn, TransportError, read_frame, write_frame};
@@ -205,6 +205,8 @@ pub struct Service {
     pub describe: Value,
     /// Schema der Argumente je Methode (`args` aus der Beschreibung, 7.2, 9.3).
     pub args: HashMap<u64, Value>,
+    /// Schema der Items des Eingabe-Streams je Methode (`input`, 7.2).
+    pub inputs: HashMap<u64, Value>,
 }
 
 /// Prüft die Methoden und baut Manifest und Hash (Streams nur mit kind 1 bis 3).
@@ -213,6 +215,14 @@ pub fn create_service(
 ) -> Result<Arc<Service>, crate::manifest::ManifestError> {
     let mut ms = Vec::new();
     for m in &methods {
+        // Schemas schon beim Anlegen prüfen (7.2): ein kaputtes Schema ließe jeden Aufruf
+        // scheitern
+        if let Some(bad) = m.describe.as_ref().and_then(crate::schema::describe_fault) {
+            return Err(crate::manifest::ManifestError::Schema(format!(
+                "Methode {}: Schema {bad}",
+                m.name
+            )));
+        }
         let kind = handler_kind(&m.handler);
         if let Handler::Stream(k, _) = m.handler
             && !(KIND_INPUT..=KIND_DUPLEX).contains(&k)
@@ -229,11 +239,16 @@ pub fn create_service(
     let mut describe = Vec::new();
     let mut handlers = HashMap::new();
     let mut args = HashMap::new();
+    let mut inputs = HashMap::new();
     for m in methods {
-        if let Some(Value::Map(d)) = &m.describe
-            && let Some((_, s)) = d.iter().find(|(k, _)| *k == Value::Text("args".into()))
-        {
-            args.insert(m.id, s.clone());
+        if let Some(Value::Map(d)) = &m.describe {
+            for (k, s) in d {
+                match k {
+                    Value::Text(t) if t == "args" => _ = args.insert(m.id, s.clone()),
+                    Value::Text(t) if t == "input" => _ = inputs.insert(m.id, s.clone()),
+                    _ => {}
+                }
+            }
         }
         if let Some(d) = m.describe {
             describe.push((Value::Text(m.name.clone()), d));
@@ -247,6 +262,7 @@ pub fn create_service(
         handlers,
         describe: Value::Map(describe),
         args,
+        inputs,
     }))
 }
 
@@ -322,6 +338,8 @@ struct EntryData {
 struct Entry {
     id: u64,
     callee: bool,
+    /// Aufgerufener: Schema der Items des Eingabe-Streams (`input`, 7.2)
+    input: Option<Value>,
     data: Mutex<EntryData>,
     /// zählt jede Änderung; wer wartet, abonniert vor der Prüfung
     changed: watch::Sender<u64>,
@@ -704,15 +722,39 @@ fn handle_frame(c: &RpcConn, f: Frame) -> bool {
         }
     };
     if let Some(e) = e {
+        // Items des Eingabe-Streams gegen `input` aus $describe (7.2): der erste Verstoß
+        // beendet den Aufruf mit 400, der Handler wird abgebrochen
+        if let (CallEvent::RecvItem(v), Some(schema)) = (&ev, &e.input)
+            && call_active(&e.data.lock().unwrap().st)
+            && let Some(bad) = crate::schema::check_schema(schema, v)
+        {
+            let msg = format!(
+                "{}: {}",
+                crate::schema::schema_path_text("input", &bad.path),
+                bad.reason
+            );
+            step_entry(c, &e, CallEvent::Fail(CODE_BAD_REQUEST), Some(msg));
+            if let Some(t) = &e.data.lock().unwrap().task {
+                t.abort();
+            }
+            return true;
+        }
         step_entry(c, &e, ev, message); // unbekannte ID: ignorieren (SPEC 6.2)
     }
     true
 }
 
-fn new_entry(id: u64, callee: bool, kind: u8, slot: Option<OwnedSemaphorePermit>) -> EntryRef {
+fn new_entry(
+    id: u64,
+    callee: bool,
+    kind: u8,
+    slot: Option<OwnedSemaphorePermit>,
+    input: Option<Value>,
+) -> EntryRef {
     Arc::new(Entry {
         id,
         callee,
+        input,
         data: Mutex::new(EntryData {
             st: new_call_state(callee, kind, id),
             items: VecDeque::new(),
@@ -819,7 +861,13 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
         args,
         conn: c.clone(),
     };
-    let e = new_entry(id, true, handler_kind(&h), None);
+    let e = new_entry(
+        id,
+        true,
+        handler_kind(&h),
+        None,
+        c.service.inputs.get(&method).cloned(),
+    );
     // Der Handler läuft in eigenem Task: Abbruch über dessen AbortHandle, ein Absturz
     // (panic) ergibt 500.
     let fut = match h {
@@ -1040,7 +1088,7 @@ async fn open_call(
         while st.out.contains_key(&id) {
             id += 2; // kleinste freie ID (SPEC 6.1)
         }
-        let e = new_entry(id, false, kind, Some(slot));
+        let e = new_entry(id, false, kind, Some(slot), None);
         st.out.insert(id, e.clone());
         e
     };
@@ -1700,7 +1748,14 @@ pub async fn poll_revocations(c: &RpcConn, force: bool) -> usize {
     let mut added = Vec::new();
     let ids: Vec<Vec<u8>> = {
         let mut st = s.lock().unwrap();
+        // Gelöschte Einträge (bis vorbei) auch im Authorizer vergessen (8.8)
+        let before: std::collections::HashSet<Vec<u8>> = revoked_ids(&st).into_iter().collect();
         prune_revocations(&mut st, now_secs());
+        let after: std::collections::HashSet<Vec<u8>> = revoked_ids(&st).into_iter().collect();
+        let gone: Vec<Vec<u8>> = before.difference(&after).cloned().collect();
+        if let (Some(a), false) = (&c.access, gone.is_empty()) {
+            crate::authorizer::forget_revoked(&mut a.authorizer.lock().unwrap(), &gone);
+        }
         if let Some(a) = &c.access {
             let az = a.authorizer.lock().unwrap();
             added = learn_root_pq_keys(&mut st, |id| root_pq_key(&az, id));
@@ -1720,7 +1775,8 @@ pub async fn poll_revocations(c: &RpcConn, force: bool) -> usize {
             }
             root.polling = true;
             let prev = root.last_poll.replace(Instant::now());
-            (root.max_seq, prev)
+            // ab der höchsten lückenlosen seq: eine Lücke wird so gefüllt (8.8)
+            (root.gapless, prev)
         };
         let again = poll_root(c, &s, &id, since, &mut added).await;
         let mut st = s.lock().unwrap();

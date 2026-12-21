@@ -368,6 +368,17 @@ pub fn remove_peer(az: &mut Authorizer, peer: &[u8]) {
 }
 
 /// Nimmt Widerrufe auf: betroffene Tokens fallen weg, der Cache wird geleert (8.5, 8.8).
+/// Vergisst widerrufene IDs, deren Eintrag nach `bis` gelöscht wurde (8.8): das Token ist
+/// dann ohnehin abgelaufen, und die Liste wächst nicht für immer.
+pub fn forget_revoked(az: &mut Authorizer, ids: &[Vec<u8>]) {
+    for id in ids {
+        az.revoked.remove(id);
+    }
+    if !ids.is_empty() {
+        az.cache.clear();
+    }
+}
+
 pub fn revoke(az: &mut Authorizer, ids: &[Vec<u8>]) {
     az.revoked.extend(ids.iter().cloned());
     let revoked = &az.revoked;

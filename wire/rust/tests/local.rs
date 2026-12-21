@@ -365,3 +365,27 @@ async fn futures_join<F: std::future::Future>(fs: impl Iterator<Item = F>) -> Ve
     .await;
     out.into_iter().map(Option::unwrap).collect()
 }
+
+#[test]
+fn schluessel_local() {
+    let dir = std::path::Path::new("x");
+    let peer = id(&S2);
+    assert_eq!(
+        config_local_path(&None, &peer, dir).unwrap(),
+        Some(local_path(&peer, dir))
+    );
+    assert_eq!(config_local_path(&Some(None), &peer, dir).unwrap(), None);
+    let pipe = r"\\.\pipe\mein-knoten".to_string();
+    if cfg!(windows) {
+        assert_eq!(
+            config_local_path(&Some(Some(pipe.clone())), &peer, dir).unwrap(),
+            Some(pipe)
+        );
+        assert!(config_local_path(&Some(Some("admin.sock".into())), &peer, dir).is_err());
+    } else {
+        assert_eq!(
+            config_local_path(&Some(Some("admin.sock".into())), &peer, dir).unwrap(),
+            Some(dir.join("admin.sock").to_string_lossy().into_owned())
+        );
+    }
+}

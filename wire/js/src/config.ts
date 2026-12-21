@@ -49,6 +49,11 @@ export type NodeConfigFile = {
 	limits: NodeLimits;
 	/** Metadaten-Stufe 0–2 (5.3), Bits 0–1 der Features im HELLO; Standard 1. */
 	metadata: number;
+	/**
+	 * Lokaler Transport (11.4): `null` = Standardadresse, ein Pfad (relativ zu node.json; unter
+	 * Windows eine Named Pipe `\\.\pipe\…`) oder `false` = abgeschaltet.
+	 */
+	local: string | false | null;
 	/** Übernahme-Schutz (11.1): `admin.roots.*` und `admin.config.set` auch über das Netz. */
 	adminRemote: boolean;
 };
@@ -77,7 +82,7 @@ export const DEFAULT_NODE_LIMITS = Object.fromEntries(Object.entries(LIMIT_RANGE
 export type IssueCode = "missing" | "type" | "range" | "format" | "unknown" | "duplicate" | "profile";
 export type ConfigIssue = { path: string; code: IssueCode; message: string };
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "roots", "mode", "metadata", "access", "limits", "adminRemote"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const utf8Length = (s: string) => new TextEncoder().encode(s).length;
@@ -217,6 +222,14 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		else metadata = raw.metadata as number;
 	}
 
+	let local: string | false | null = null;
+	if (raw.local !== undefined && raw.local !== null) {
+		if (raw.local === false) local = false;
+		else if (typeof raw.local !== "string") add("local", "type", "„local“ muss ein Pfad, false oder null sein");
+		else if (raw.local === "") add("local", "format", "Pfad des lokalen Transports ist leer");
+		else local = raw.local;
+	}
+
 	let adminRemote = false;
 	if (raw.adminRemote !== undefined) {
 		if (typeof raw.adminRemote !== "boolean") add("adminRemote", "type", "„adminRemote“ muss true oder false sein");
@@ -241,7 +254,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, roots, mode, access, limits, metadata, adminRemote }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, roots, mode, access, limits, metadata, local, adminRemote }, issues };
 }
 
 // ---------------------------------------------------------------------------

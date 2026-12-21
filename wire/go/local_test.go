@@ -168,6 +168,30 @@ func TestLocalPath(t *testing.T) {
 	}
 }
 
+// TestConfigLocalPath: Schlüssel `local` in node.json (11.4).
+func TestConfigLocalPath(t *testing.T) {
+	id, _ := NewIdentity(seedOf(2), ProfileClassic)
+	dir := filepath.Join("x", "y")
+	if p, err := ConfigLocalPath(nil, id.PeerID, dir); err != nil || p != LocalPath(id.PeerID, dir) {
+		t.Fatal("Standard", p, err)
+	}
+	if p, err := ConfigLocalPath(false, id.PeerID, dir); err != nil || p != "" {
+		t.Fatal("abgeschaltet", p, err)
+	}
+	pipe := `\\.\pipe\mein-knoten`
+	p, err := ConfigLocalPath(pipe, id.PeerID, dir)
+	if runtime.GOOS == "windows" {
+		if err != nil || p != pipe {
+			t.Fatal("Pipe", p, err)
+		}
+		if _, err := ConfigLocalPath("admin.sock", id.PeerID, dir); err == nil {
+			t.Fatal("Datei unter Windows angenommen")
+		}
+	} else if p, err = ConfigLocalPath("admin.sock", id.PeerID, dir); err != nil || p != filepath.Join(dir, "admin.sock") {
+		t.Fatal("relativ", p, err)
+	}
+}
+
 // TestLocalNoPerIPLimits: 20 lokale Verbindungen auf einmal, über handshakeRate (10/s) und
 // connectionsPerIp (16); für den lokalen Transport gelten diese Grenzen nicht (9.2, 11.1).
 func TestLocalNoPerIPLimits(t *testing.T) {

@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"os"
+	"slices"
 	"testing"
 	"time"
 )
@@ -22,7 +24,53 @@ type schemaVectors struct {
 			Message string `json:"message"`
 		} `json:"error"`
 	} `json:"cases"`
-	Admin map[string]any `json:"admin"`
+	Admin      map[string]any `json:"admin"`
+	Wellformed []struct {
+		Name   string  `json:"name"`
+		Schema any     `json:"schema"`
+		Fault  *string `json:"fault"`
+	} `json:"wellformed"`
+	Describes []struct {
+		Name     string  `json:"name"`
+		Describe any     `json:"describe"`
+		Fault    *string `json:"fault"`
+	} `json:"describes"`
+}
+
+// Fehler im Schema selbst und in Beschreibungen (7.2), wie js/src/schema.test.ts.
+func TestSchemaWellformedVectors(t *testing.T) {
+	v := loadSchemaVectors(t)
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	for _, w := range v.Wellformed {
+		got := ""
+		if f := SchemaFault(w.Schema); f != nil {
+			got = SchemaPathText("schema", f.Path) + ": " + f.Reason
+		}
+		if got != str(w.Fault) {
+			t.Errorf("%s: %q, erwartet %q", w.Name, got, str(w.Fault))
+		}
+	}
+	for _, d := range v.Describes {
+		if got := DescribeFault(d.Describe); got != str(d.Fault) {
+			t.Errorf("%s: %q, erwartet %q", d.Name, got, str(d.Fault))
+		}
+	}
+	for name, d := range AdminDescribe {
+		if f := DescribeFault(d); f != "" {
+			t.Errorf("%s: %s", name, f)
+		}
+	}
+	_, err := NewService([]ServiceMethod{{Name: "x", ID: 8, Kind: KindCall,
+		Describe: map[string]any{"args": map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "zahl"}}}},
+		Handler:  func(context.Context, Request) (any, error) { return nil, nil }}})
+	if err == nil || !errors.Is(err, ErrManifest) {
+		t.Fatal("Dienst mit kaputtem Schema angelegt:", err)
+	}
 }
 
 func loadSchemaVectors(t *testing.T) schemaVectors {
@@ -108,5 +156,47 @@ func TestSchemaNodeChecksArgs(t *testing.T) {
 	}
 	if !sameCBOR(d.(map[any]any)["admin.config.set"], AdminDescribe["admin.config.set"]) {
 		t.Fatal("$describe ohne Schema")
+	}
+}
+
+// Items des Eingabe-Streams gegen input (7.2): der erste Verstoß beendet mit 400 und Pfad,
+// das falsche Item erreicht den Handler nicht (wie js/src/schema.test.ts).
+func TestSchemaInputItems(t *testing.T) {
+	sawBad := make(chan bool, 4)
+	svc, err := NewService([]ServiceMethod{{Name: "total", ID: 8, Kind: KindInput,
+		Describe: map[string]any{"args": map[string]any{"t": "tuple", "elems": []any{}},
+			"input": map[string]any{"t": "struct", "fields": map[string]any{"n": map[string]any{"t": "uint"}}}},
+		Stream: func(_ context.Context, _ Request, in iter.Seq2[any, error], _ func(any) error) (any, error) {
+			var sum uint64
+			for v, err := range in {
+				if err != nil {
+					return nil, err
+				}
+				n, ok := v.(map[any]any)["n"].(uint64)
+				if !ok {
+					sawBad <- true
+				}
+				sum += n
+			}
+			return sum, nil
+		}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := startNode(t, svc, RPCConfig{}, Limits{})
+	c := dialNode(t, n, svc, RPCConfig{})
+	ctx := context.Background()
+	if r, err := Sink(ctx, c, "total", nil, slices.Values([]any{map[string]any{"n": 1}, map[string]any{"n": 2}})); err != nil || r != uint64(3) {
+		t.Fatalf("gültig: %v %v", r, err)
+	}
+	_, err = Sink(ctx, c, "total", nil, slices.Values([]any{map[string]any{"n": 1}, map[string]any{"n": "zwei"}}))
+	var ce *CallError
+	if !errors.As(err, &ce) || ce.Code != CodeBadRequest || ce.Message != "input.n: type" {
+		t.Fatalf("falsches Item: %v", err)
+	}
+	select {
+	case <-sawBad:
+		t.Fatal("falsches Item erreichte den Handler")
+	default:
 	}
 }

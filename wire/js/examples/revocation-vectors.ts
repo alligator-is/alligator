@@ -13,7 +13,7 @@ import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { concatBytes, fromHex, toHex } from "../src/bytes.ts";
 import { encodeValue, type Value } from "../src/cbor.ts";
 import { createRoot, signRevocation, verifyRevocation, type Root } from "../src/roots.ts";
-import { addRevocation, createRevocationStore, pruneRevocations, revocationsSince } from "../src/revocations.ts";
+import { addRevocation, createRevocationStore, pruneRevocations, revocationsGapless, revocationsSince } from "../src/revocations.ts";
 
 const out = process.argv[2] ?? "../vectors/revocation.json";
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -140,11 +140,13 @@ const e = {
 	bad: sign1({ root: classic, payload: payloadOf(classic, 6, rid(0xc6), BIS), aad: new Uint8Array() }),
 };
 const store = createRevocationStore([{ rootId: classic.rootId }]);
-type Step = { add?: string; now?: string; expect?: string } | { since: number; expect: { seqs: number[]; maxSeq: number | null } } | { sinceRoot: string; since: number; expect: { seqs: number[]; maxSeq: number | null } } | { prune: string; expect: number };
+type Step = { gapless: number } | { add?: string; now?: string; expect?: string } | { since: number; expect: { seqs: number[]; maxSeq: number | null } } | { sinceRoot: string; since: number; expect: { seqs: number[]; maxSeq: number | null } } | { prune: string; expect: number };
 const steps: Step[] = [];
 const seqsOf = (entries: Uint8Array[]) => entries.map((x) => verifyRevocation(x, classic.rootId).seq);
 for (const name of ["s1", "s2", "s5", "s3", "s2b", "foreign", "bad", "s4", "s1"] as const) {
 	steps.push({ add: name, expect: addRevocation(store, e[name], NOW).result });
+	// höchste lückenlose seq (8.8): 2 nach s5, 3 nach dem abgelaufenen s3, 5 nach s4
+	if (name === "s5" || name === "s3" || (name === "s4")) steps.push({ gapless: revocationsGapless(store, classic.rootId)! });
 }
 for (const since of [0, 2, 5]) {
 	const r = revocationsSince(store, classic.rootId, since);
@@ -155,6 +157,7 @@ for (const since of [0, 2, 5]) {
 	steps.push({ sinceRoot: toHex(other.rootId), since: 0, expect: { seqs: [], maxSeq: r.maxSeq } });
 }
 steps.push({ prune: LATER.toISOString(), expect: pruneRevocations(store, LATER) });
+steps.push({ gapless: revocationsGapless(store, classic.rootId)! });
 {
 	const r = revocationsSince(store, classic.rootId, 0);
 	steps.push({ since: 0, expect: { seqs: seqsOf(r.entries), maxSeq: r.maxSeq } });

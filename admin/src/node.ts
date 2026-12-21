@@ -21,7 +21,7 @@ import {
 	isCallError,
 	isWireError,
 	loadNodeConfig,
-	localPath,
+	configLocalPath,
 	parsePeerIdText,
 	parseRootIdText,
 	parseTokenText,
@@ -67,7 +67,8 @@ async function targetFromArgs(a: Args, io: Io): Promise<Target | undefined> {
 	if (node) {
 		const n = await loadNodeConfig(resolve(io.cwd, node));
 		const peer = createIdentity(n.seed, n.config.profile).peerId;
-		const path = one(a, "local") ?? localPath(peer, dirname(resolve(io.cwd, node)));
+		const path = one(a, "local") ?? configLocalPath(n.config.local, peer, dirname(resolve(io.cwd, node)));
+		if (!path) throw new Error(`${node}: lokaler Transport abgeschaltet („local“: false); --local angeben oder über das Netz verbinden`);
 		return { kind: "lokal", node, path, peer: peerIdText(peer), appKey: n.config.appKey, profile: n.config.profile };
 	}
 	const peer = one(a, "peer");

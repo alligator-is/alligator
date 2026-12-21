@@ -6,7 +6,7 @@
  *   node examples/schema-vectors.ts ../vectors/schema.json
  */
 import { writeFileSync } from "node:fs";
-import { ADMIN_DESCRIBE, checkSchema, createIdentity, encodeValue, schemaMessage, toHex, type Value } from "../src/main.ts";
+import { ADMIN_DESCRIBE, checkSchema, createIdentity, describeFault, encodeValue, schemaFault, schemaMessage, schemaPathText, toHex, type Value } from "../src/main.ts";
 
 const peer = createIdentity(new Uint8Array(32).fill(1), "classic").peerId;
 const peerPq = createIdentity(new Uint8Array(32).fill(1), "pq").peerId;
@@ -77,12 +77,49 @@ const cases: Array<[string, Value, Value]> = [
 	["admin.peers ohne live", ADMIN_DESCRIBE["admin.peers"]!["args"]!, []],
 ];
 
+// Fehler im Schema selbst (7.2): die Bibliothek prüft Schemas beim Anlegen des Dienstes
+const wellformed: Array<[string, Value]> = [
+	["einfach", { t: "str", min: 1, max: 10, desc: "Name" }],
+	["kein Map", "str"],
+	["Liste statt Map", [{ t: "str" }]],
+	["t fehlt", { min: 1 }],
+	["t unbekannt", { t: "zahl" }],
+	["t keine Zeichenkette", { t: 1 }],
+	["unbekannter Schlüssel", { t: "str", maxLen: 3 }],
+	["items bei str", { t: "str", items: { t: "uint" } }],
+	["fields bei map", { t: "map", fields: {} }],
+	["opt kein bool", { t: "str", opt: "ja" }],
+	["min als Text", { t: "uint", min: "1" }],
+	["max als Gleitkommazahl", { t: "float", max: 0.5 }],
+	["desc keine Zeichenkette", { t: "str", desc: 1 }],
+	["enum keine Liste", { t: "enum", enum: "a" }],
+	["enum ohne Liste", { t: "enum" }],
+	["array mit kaputtem items", { t: "array", items: { t: "liste" } }],
+	["map mit values", { t: "map", values: { t: "uint" } }],
+	["struct mit kaputtem Feld", { t: "struct", fields: { a: { t: "str" }, b: { t: "uint", min: "x" } } }],
+	["struct fields keine Map", { t: "struct", fields: [] }],
+	["tuple mit optionalem Ende", { t: "tuple", elems: [{ t: "str" }, { t: "uint", opt: true }, { t: "bool", opt: true }] }],
+	["tuple: Pflicht nach optional", { t: "tuple", elems: [{ t: "str", opt: true }, { t: "uint" }] }],
+	["tuple elems keine Liste", { t: "tuple", elems: { t: "str" } }],
+	["Schlüssel nach W5: erst t, dann kurze", { t: "array", zz: 1, items: { t: "x" } }],
+	["verschachtelt tief", { t: "struct", fields: { a: { t: "array", items: { t: "tuple", elems: [{ t: "map", values: { t: "nix" } }] } } } }],
+];
+
+const describes: Array<[string, Value]> = [
+	["vollständig", { desc: "x", args: { t: "tuple", elems: [] }, item: { t: "uint" }, input: { t: "str" }, result: { t: "null" }, idempotent: true }],
+	["args kein Tupel", { args: { t: "array", items: { t: "str" } } }],
+	["input kaputt", { args: { t: "tuple", elems: [] }, input: { t: "struct", fields: { a: { t: "?" } } } }],
+	["result kaputt", { result: { t: "str", opt: 1 } }],
+];
+
 const out = {
 	comment: [
 		"Argument-Schemas (SPEC 7.2, 9.3, PLANUNG 3b.4).",
 		"cases: schema (JSON), value (CBOR hex); error ist null oder der erste Verstoß: path (Indizes und Schlüssel), reason, message (Text für ERROR 400, Wurzel args).",
 		"Gründe: type, enum, min, max, missing, unknown. Reihenfolge: Typ, enum, min/max, dann die Kinder; Maps und Structs nach W5.",
 		"admin: $describe der Admin-API (alle Implementierungen gleich).",
+		"wellformed: Fehler im Schema selbst (7.2); fault ist null oder der erste Fehler als Text (Wurzel schema). Gründe: schema, t, key, value, missing, opt.",
+		"describes: Fehler in einer Beschreibung (args muss ein Tupel sein); fault ist null oder Text.",
 		"Erzeugt mit node examples/schema-vectors.ts.",
 	],
 	cases: cases.map(([name, schema, value]) => {
@@ -90,7 +127,14 @@ const out = {
 		return { name, schema, value: toHex(encodeValue(value)), error: e ? { path: e.path, reason: e.reason, message: schemaMessage(e) } : null };
 	}),
 	admin: ADMIN_DESCRIBE,
+	wellformed: wellformed.map(([name, schema]) => {
+		const f = schemaFault(schema);
+		return { name, schema, fault: f ? `${schemaPathText("schema", f.path)}: ${f.reason}` : null };
+	}),
+	describes: describes.map(([name, d]) => ({ name, describe: d, fault: describeFault(d) ?? null })),
 };
 const json = JSON.stringify(out, null, 2); // Schemas ohne bigint (JSON)
 writeFileSync(process.argv[2] ?? "../vectors/schema.json", json + "\n");
-console.log(`${out.cases.length} Fälle`);
+console.log(`${out.cases.length} Fälle, ${out.wellformed.length} Schemas, ${out.describes.length} Beschreibungen`);
+for (const w of [...out.wellformed, ...out.describes]) console.log(`  ${w.name}: ${w.fault}`);
+for (const [name, d] of Object.entries(ADMIN_DESCRIBE)) if (describeFault(d)) throw new Error(`${name}: ${describeFault(d)}`);

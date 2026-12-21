@@ -52,6 +52,9 @@ type NodeConfigFile struct {
 	Limits  NodeLimits `json:"limits"`
 	// Metadata: Metadaten-Stufe 0–2 (5.3), Bits 0–1 der Features im HELLO; Standard 1.
 	Metadata int `json:"metadata"`
+	// Local: lokaler Transport (11.4); nil = Standardadresse, false = abgeschaltet, sonst
+	// der Pfad als string (relativ zu node.json; unter Windows eine Named Pipe).
+	Local any `json:"local"`
 	// AdminRemote: admin.roots.* und admin.config.set auch über das Netz (11.1).
 	AdminRemote bool `json:"adminRemote"`
 }
@@ -97,7 +100,7 @@ func DefaultNodeLimits() NodeLimits {
 	return l
 }
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "roots", "mode", "metadata", "access", "limits", "adminRemote"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"}
 
 // namePattern: Namen nach SPEC 8.3, nur ASCII-Buchstaben, Ziffern und _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
@@ -222,6 +225,24 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 			metadata = int(n)
 		}
 	}
+	var local any
+	switch v := obj["local"].(type) {
+	case nil:
+	case bool:
+		if v {
+			add("local", "type", "„local“ muss ein Pfad, false oder null sein")
+		} else {
+			local = false
+		}
+	case string:
+		if v == "" {
+			add("local", "format", "Pfad des lokalen Transports ist leer")
+		} else {
+			local = v
+		}
+	default:
+		add("local", "type", "„local“ muss ein Pfad, false oder null sein")
+	}
 	adminRemote := false
 	if v, present := obj["adminRemote"]; present {
 		if b, ok := v.(bool); ok {
@@ -315,7 +336,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, AdminRemote: adminRemote}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote}, nil
 }
 
 // AccessFact ist ein lokales Gruppenrecht (SPEC 8.4): group_right oder group_prefix.

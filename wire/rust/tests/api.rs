@@ -129,6 +129,26 @@ fn api_service(p: Arc<Probe>) -> Arc<Service> {
                 },
             ),
         ),
+        ServiceMethod {
+            name: "total".into(),
+            id: 25,
+            // Items des Eingabe-Streams gegen input (7.2)
+            describe: Some(json_value(&serde_json::json!({
+                "args": {"t": "tuple", "elems": []},
+                "input": {"t": "uint", "max": 100}
+            }))),
+            handler: stream_handler(
+                KIND_INPUT,
+                |_c: Call, input: Input, _o: Output| async move {
+                    let mut sum = 0;
+                    while let Some(v) = input_next(&input).await? {
+                        assert!(as_u64(&v) <= 100, "falsches Item erreichte den Handler");
+                        sum += as_u64(&v);
+                    }
+                    Ok(int(sum))
+                },
+            ),
+        },
         m(
             "broken",
             24,
@@ -309,6 +329,19 @@ async fn source_items_ergebnis_fehler_und_drop() {
     let pending = source(&c, "count", vec![int(1_000_000)]);
     drop(pending);
     assert_eq!(call(&c, "add", vec![int(1), int(1)]).await, Ok(int(2)));
+}
+
+#[tokio::test]
+async fn input_gegen_schema() {
+    let Pair { c, .. } = pair().await;
+    assert_eq!(
+        sink(&c, "total", vec![], [int(1), int(2)]).await,
+        Ok(int(3))
+    );
+    let e = sink(&c, "total", vec![], [int(1), int(101), int(2)])
+        .await
+        .unwrap_err();
+    assert_eq!((e.code, e.message.as_deref()), (400, Some("input: max")));
 }
 
 #[tokio::test]

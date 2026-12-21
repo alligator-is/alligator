@@ -232,8 +232,14 @@
 				"expect": "ok"
 			},
 			{
+				"gapless": 2
+			},
+			{
 				"add": "s3",
 				"expect": "expired"
+			},
+			{
+				"gapless": 3
 			},
 			{
 				"add": "s2b",
@@ -250,6 +256,9 @@
 			{
 				"add": "s4",
 				"expect": "ok"
+			},
+			{
+				"gapless": 5
 			},
 			{
 				"add": "s1",
@@ -295,6 +304,9 @@
 			{
 				"prune": "2027-06-01T00:00:00.000Z",
 				"expect": 3
+			},
+			{
+				"gapless": 5
 			},
 			{
 				"since": 0,

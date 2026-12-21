@@ -259,6 +259,117 @@ pub fn schema_message(e: &SchemaError) -> String {
     format!("{}: {}", schema_path_text("args", &e.path), e.reason)
 }
 
+const SCHEMA_TYPES: [&str; 14] = [
+    "str", "bytes", "int", "uint", "float", "bool", "null", "any", "array", "map", "struct",
+    "tuple", "enum", "peer-id",
+];
+
+/// Fehler im Schema selbst (7.2), der erste in dieser Reihenfolge: kein Map (`schema`), `t`
+/// fehlt oder unbekannt (`t`), dann die Schlüssel nach W5: unbekannt oder für diesen Typ
+/// nicht erlaubt (`key`), falscher Wert (`value`), Kind-Schemas rekursiv, im Tupel ein
+/// Pflichtelement nach einem optionalen (`opt`); zuletzt `enum` ohne Liste (`missing`).
+/// Gleich wie `schemaFault` in js/src/schema.ts.
+pub fn schema_fault(schema: &Value) -> Option<SchemaError> {
+    fault_at(schema, &[])
+}
+
+fn key(k: &str) -> PathStep {
+    PathStep::Key(Value::Text(k.into()))
+}
+
+fn fault_at(schema: &Value, path: &[PathStep]) -> Option<SchemaError> {
+    let Value::Map(m) = schema else {
+        return err(path, "schema");
+    };
+    let t = match get(schema, "t") {
+        Some(Value::Text(t)) if SCHEMA_TYPES.contains(&t.as_str()) => t.as_str(),
+        _ => return err(&with(path, key("t")), "t"),
+    };
+    for (k, v) in w5(m) {
+        let Value::Text(k) = k else {
+            return err(path, "key");
+        };
+        let p = with(path, key(k));
+        match k.as_str() {
+            "t" => {}
+            "opt" if !matches!(v, Value::Bool(_)) => return err(&p, "value"),
+            "min" | "max" if num(v).is_none() => return err(&p, "value"),
+            "desc" if !matches!(v, Value::Text(_)) => return err(&p, "value"),
+            "enum" if !matches!(v, Value::Array(_)) => return err(&p, "value"),
+            "opt" | "min" | "max" | "desc" | "enum" => {}
+            "items" | "values" => {
+                let want = if k == "items" { "array" } else { "map" };
+                if t != want {
+                    return err(&p, "key");
+                }
+                if let Some(f) = fault_at(v, &p) {
+                    return Some(f);
+                }
+            }
+            "fields" => {
+                if t != "struct" {
+                    return err(&p, "key");
+                }
+                let Value::Map(fm) = v else {
+                    return err(&p, "value");
+                };
+                for (fk, fv) in w5(fm) {
+                    let Value::Text(fk) = fk else {
+                        return err(&p, "value");
+                    };
+                    if let Some(f) = fault_at(fv, &with(&p, key(fk))) {
+                        return Some(f);
+                    }
+                }
+            }
+            "elems" => {
+                if t != "tuple" {
+                    return err(&p, "key");
+                }
+                let Value::Array(list) = v else {
+                    return err(&p, "value");
+                };
+                let mut seen_opt = false;
+                for (i, el) in list.iter().enumerate() {
+                    let q = with(&p, PathStep::Index(i));
+                    if let Some(f) = fault_at(el, &q) {
+                        return Some(f);
+                    }
+                    if opt(el) {
+                        seen_opt = true;
+                    } else if seen_opt {
+                        return err(&q, "opt");
+                    }
+                }
+            }
+            _ => return err(&p, "key"),
+        }
+    }
+    if t == "enum" && get(schema, "enum").is_none() {
+        return err(&with(path, key("enum")), "missing");
+    }
+    None
+}
+
+/// Prüft die Beschreibung einer Methode für `$describe` (7.2): `args` (ein Tupel), `item`,
+/// `input` und `result` müssen gültige Schemas sein. Ergebnis: der erste Fehler als Text,
+/// z. B. `args.elems[1]: opt`.
+pub fn describe_fault(d: &Value) -> Option<String> {
+    if !matches!(d, Value::Map(_)) {
+        return Some("beschreibung: schema".into());
+    }
+    for k in ["args", "item", "input", "result"] {
+        let Some(s) = get(d, k) else { continue };
+        if let Some(f) = schema_fault(s) {
+            return Some(format!("{}: {}", schema_path_text(k, &f.path), f.reason));
+        }
+        if k == "args" && !matches!(get(s, "t"), Some(Value::Text(t)) if t == "tuple") {
+            return Some("args.t: t".into());
+        }
+    }
+    None
+}
+
 /// JSON (z. B. ein Schema) als Wert: Zahlen ohne Bruchteil werden Ganzzahlen (W3).
 pub fn json_value(j: &serde_json::Value) -> Value {
     use serde_json::Value as J;
