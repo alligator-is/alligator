@@ -80,3 +80,15 @@ test("holder kind: a node when it is one known here, else another device", async
 	assert.equal(holderKind("b", ["a", "b"]), "node")
 	assert.equal(holderKind("c", ["a"]), "device")
 })
+
+test("remembered connections: kept once per peer and kind, forgotten on closing, missing ones", async () => {
+	const { remember, forget, missing } = await import("./remembered.ts")
+	const local = { kind: "local" as const, node: "C:/a/node.json" }
+	const net = { kind: "network" as const, ticket: "alg1x", appKey: "k", tokens: ["alt1y"] }
+	let list = remember([], local, "p1")
+	list = remember(list, net, "p1")
+	list = remember(list, { ...local, node: "C:/b/node.json" }, "p1")
+	assert.equal(list.length, 2)
+	assert.deepEqual(missing(list, [{ peer: "p1", kind: "network" }]).map((r) => r.target.kind), ["local"])
+	assert.deepEqual(forget(list, { peer: "p1", kind: "network" }).map((r) => r.target.kind), ["local"])
+})

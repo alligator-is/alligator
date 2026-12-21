@@ -62,6 +62,9 @@ export const TEXTS: { de: Record<string, string>, en: Record<string, string> } =
 		"status.none": "Links einen Knoten wählen oder verbinden.",
 
 		"details.nodeTitle": "Mehr zu diesem Knoten",
+		"center.qrTicket": "QR-Ticket",
+		"overview.action.ticket": "QR-Ticket",
+		"overview.action.ticketText": "Verbindungscode eines Knotens als QR-Code zeigen",
 		"details.ticket": "Verbindungscode teilen",
 		"details.roots": "Wem der Knoten vertraut",
 		"details.tokens": "Berechtigungen des Knotens",
@@ -908,6 +911,9 @@ export const TEXTS: { de: Record<string, string>, en: Record<string, string> } =
 		"status.none": "Select or connect a node on the left.",
 
 		"details.nodeTitle": "More about this node",
+		"center.qrTicket": "QR ticket",
+		"overview.action.ticket": "QR ticket",
+		"overview.action.ticketText": "Show a node's connection code as a QR code",
 		"details.ticket": "Share the connection code",
 		"details.roots": "Whom the node trusts",
 		"details.tokens": "The node's permissions",

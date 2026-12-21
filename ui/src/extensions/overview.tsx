@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import {
 	Badge, Body1, Button, Caption1, makeStyles, mergeClasses, shorthands, Subtitle1, Subtitle2, Text, Title3, tokens,
 } from "@fluentui/react-components"
-import { ArrowRightRegular, BoardRegular, ErrorCircleRegular, GridRegular, PersonAddRegular, PlugConnectedRegular, ServerRegular, SparkleRegular, WarningRegular } from "@fluentui/react-icons"
+import { ArrowRightRegular, BoardRegular, ErrorCircleRegular, GridRegular, PersonAddRegular, PlugConnectedRegular, QrCodeRegular, ServerRegular, SparkleRegular, WarningRegular } from "@fluentui/react-icons"
 import { nodesPane } from "./nodes-panel.tsx"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
@@ -23,7 +23,7 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { IdText, PeerSymbol, shortId, symbolCells, timeText, useHideIds, useIdMask, useLive, useNickname } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
-import { useOwnPeers } from "./signing-panels.tsx"
+import { ticketDialog, useOwnPeers } from "./signing-panels.tsx"
 import { NodeLoadView } from "./candidates.tsx"
 
 /** Key of the workspace; the app starts in it. */
@@ -326,6 +326,7 @@ function Actions() {
 		{ key: "add", icon: <ServerRegular fontSize={28} />, title: t("overview.action.add"), text: t("overview.action.addText"), go: () => open.pane("new") },
 		{ key: "connect", icon: <PlugConnectedRegular fontSize={28} />, title: t("overview.action.connect"), text: t("overview.action.connectText"), go: () => open.pane("connect") },
 		{ key: "invite", icon: <PersonAddRegular fontSize={28} />, title: t("overview.action.invite"), text: t("overview.action.inviteText"), go: () => open.workspace("access") },
+		{ key: "ticket", icon: <QrCodeRegular fontSize={28} />, title: t("overview.action.ticket"), text: t("overview.action.ticketText"), go: () => ticketDialog.set(true) },
 	]
 	return (
 		<div className={styles.actions}>

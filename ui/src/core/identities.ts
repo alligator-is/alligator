@@ -269,8 +269,8 @@ export type NodeEntry = ConnectionInfo & {
 export interface INetworkService {
 	/** The connected nodes. */
 	readonly nodes: ReadonlyStore<NodeEntry[]>
-	/** Connects and loads the methods; errors are reported and rethrown. */
-	connect(target: TargetInput): Promise<NodeEntry>
+	/** Connects and loads the methods; errors are reported (unless `quiet`) and rethrown. */
+	connect(target: TargetInput, quiet?: boolean): Promise<NodeEntry>
 	/** Closes the connection to a node. */
 	disconnect(id: number): Promise<void>
 	/** Loads `admin.status` again; `quiet`: a failure is only noted in `problem` (regular checks). */

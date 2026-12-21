@@ -5,7 +5,7 @@
  */
 import { useState } from "react"
 import { Body1, Button, Caption1, makeStyles, Subtitle1, tokens } from "@fluentui/react-components"
-import { ChevronDownRegular, ChevronRightRegular } from "@fluentui/react-icons"
+import { ChevronDownRegular, ChevronRightRegular, QrCodeRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import {
 	MetricsServiceIdentity, NetworkServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity, type MetricSample, type NodeLoad,
@@ -22,11 +22,11 @@ import { NodeLoadView } from "./candidates.tsx"
 import { Details } from "./details.tsx"
 import { RevocationsPanel, RootsPanel, TokensPanel } from "./access-panels.tsx"
 import { ConfigPanel, PrivacyPanel } from "./settings-panels.tsx"
-import { TicketPanel } from "./signing-panels.tsx"
+import { SelectedTicket, TicketDialog, ticketDialog } from "./signing-panels.tsx"
 
 /** What else there is about the selected node, each folded until needed. */
 const NODE_SECTIONS = [
-	{ key: "ticket", title: "details.ticket", content: TicketPanel },
+	{ key: "ticket", title: "details.ticket", content: SelectedTicket },
 	{ key: "roots", title: "details.roots", content: RootsPanel },
 	{ key: "tokens", title: "details.tokens", content: TokensPanel },
 	{ key: "revocations", title: "details.revocations", content: RevocationsPanel },
@@ -78,6 +78,8 @@ function NetworkCenter() {
 			<div className={`${styles.head} ${styles.wide}`}>
 				<Subtitle1>{t("center.node")}</Subtitle1>
 				<IdText id={node.peer} keep={12} peer />
+				<span style={{ flexGrow: 1 }} />
+				<Button size="small" icon={<QrCodeRegular />} onClick={() => ticketDialog.set(true)}>{t("center.qrTicket")}</Button>
 				<Caption1 className={styles.hint} style={{ wordBreak: "break-all", flexBasis: "100%" }}>{mask(node.to)}</Caption1>
 			</div>
 			<div className={styles.wide}>
@@ -126,6 +128,7 @@ export const centerViewsExtension = defineService({
 	factory: (shell) => {
 		const list = [
 			shell.addCentralContent({ key: "network-center", component: NetworkCenter, workspaces: ["network"] }),
+			shell.addFullscreen({ key: "ticket", component: TicketDialog }),
 		]
 		return { dispose: () => list.forEach((d) => d.dispose()) }
 	},

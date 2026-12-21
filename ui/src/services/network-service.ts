@@ -35,7 +35,7 @@ export function createNetworkService(
 	}
 	return {
 		nodes,
-		connect: (target) => guarded("network.connectFailed", async () => {
+		connect: (target, quiet) => (quiet ? <T>(_: string, f: () => Promise<T>) => f() : guarded)("network.connectFailed", async () => {
 			const info = await connection.connect(target)
 			const entry: NodeEntry = { ...info, methods: undefined }
 			nodes.set((list) => [...list.filter((node) => node.id !== info.id), entry])

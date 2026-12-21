@@ -7,12 +7,13 @@ import { createStore, subscribeAll } from "../core/store.ts"
 import { nodeRows, samePath, toConnect, toDisconnect, type NodeRow } from "../services/node-rows.ts"
 import { lanOf, withLan } from "../services/lan.ts"
 import { parseInvitation } from "../services/invite.ts"
+import { forget, missing, remember, REMEMBERED_KEY, type Remembered } from "../services/remembered.ts"
 import { NewNode, StartForm } from "./run-panels.tsx"
 import { useAction } from "./access-panels.tsx"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
 	NetworkServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, SettingsServiceIdentity, ShellServiceIdentity,
-	type INetworkService, type IRunService, type ISelectionService, type RunNode, type TargetInput,
+	type INetworkService, type IRunService, type ISelectionService, type ISettingsService, type RunNode, type TargetInput,
 } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -76,6 +77,7 @@ function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean
 	const run = useService(RunServiceIdentity)
 	const network = useService(NetworkServiceIdentity)
 	const action = useAction()
+	const settings = useOptionalService(SettingsServiceIdentity)
 	const autostart = useStore(run.autostartNodes).some((a) => row.run && samePath(a.path, row.run.path))
 	const r = row.run
 	const active = r?.state === "running" || r?.state === "starting"
@@ -112,7 +114,11 @@ function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean
 				</Tooltip>
 			)) : (
 				<Tooltip content={t("nodes.disconnect")} relationship="label">
-					<Button size="small" appearance="subtle" icon={<DismissRegular />} onClick={(e) => { e.stopPropagation(); void network.disconnect(row.conn!.id).catch(() => { }) }} />
+					<Button size="small" appearance="subtle" icon={<DismissRegular />} onClick={(e) => {
+						e.stopPropagation()
+						settings?.set(REMEMBERED_KEY, forget(settings.get<Remembered[]>(REMEMBERED_KEY, []), row.conn!))
+						void network.disconnect(row.conn!.id).catch(() => { })
+					}} />
 				</Tooltip>
 			)}
 		</div>
@@ -172,6 +178,7 @@ function ConnectDevice({ onDone }: { onDone: () => void }) {
 		setBusy(true)
 		try {
 			const node = await network.connect(target)
+			settings?.set(REMEMBERED_KEY, remember(settings.get<Remembered[]>(REMEMBERED_KEY, []), target, node.peer))
 			selection.node.set(node.id)
 			notifications?.notify({ intent: "success", title: t("nodes.connected", { peer: hidden || nicknames?.names.get()[node.peer] ? idLabel(node.peer, hidden, nicknames?.names.get()) : shortPeer(node.peer) }) })
 			onDone()
@@ -340,12 +347,23 @@ export function autoConnect(run: IRunService, network: INetworkService, selectio
 	return { dispose: off }
 }
 
+/** Makes the kept connections again, one after the other, without error messages (a node may be off). */
+export async function reconnect(network: INetworkService, settings: ISettingsService): Promise<void> {
+	for (const r of missing(settings.get<Remembered[]>(REMEMBERED_KEY, []), network.nodes.get())) {
+		await network.connect(r.target, true).catch(() => { })
+	}
+}
+
 /** Extension "Nodes": the panel in the left dock, and started nodes connected by themselves. */
 export const nodesExtension = defineService({
 	friendlyName: "nodes",
 	consumes: [ShellServiceIdentity, NetworkServiceIdentity],
-	optional: [RunServiceIdentity, SelectionServiceIdentity],
-	factory: (shell, network, run, selection) => {
+	optional: [RunServiceIdentity, SelectionServiceIdentity, SettingsServiceIdentity],
+	factory: (shell, network, run, selection, settings) => {
+		if (settings) void reconnect(network, settings).then(() => {
+			const first = network.nodes.get()[0]
+			if (selection && selection.node.get() === undefined && first) selection.node.set(first.id)
+		})
 		const panel = shell.addPanel({
 			key: "nodes", title: "nodes.title", icon: ServerRegular, content: NodesPanel, defaultDock: "left", order: 0, keepMounted: true, workspaces: ["network"],
 		})

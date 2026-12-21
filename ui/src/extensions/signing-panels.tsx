@@ -4,13 +4,14 @@
  * here right after; an unlocked root locks itself after 15 minutes without use.
  */
 import { useEffect, useState } from "react"
+import { createStore } from "../core/store.ts"
 import {
 	Button, Caption1, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Radio, RadioGroup, Switch, Text, Tooltip, tokens,
 } from "@fluentui/react-components"
 import { DocumentSearchRegular, KeyMultipleRegular, KeyRegular, LockClosedRegular, LockOpenRegular, QrCodeRegular, ShieldDismissRegular, SignatureRegular } from "@fluentui/react-icons"
 import {
-	ConnectionServiceIdentity, SettingsServiceIdentity, SigningServiceIdentity,
-	type RootInfo, type Revoked, type TicketInfo, type TokenInfo,
+	ConnectionServiceIdentity, NetworkServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, SettingsServiceIdentity, SigningServiceIdentity,
+	type RootInfo, type Revoked, type RunNode, type TicketInfo, type TokenInfo,
 } from "../core/identities.ts"
 import { words } from "../services/admin-forms.ts"
 import { expiryFromDays, LAST_ROOT_KEY, locksIn, MAX_TOKEN_DAYS, rootFor, svgDataUrl } from "../services/signing-forms.ts"
@@ -265,16 +266,20 @@ export function InspectPanel() {
 }
 
 /** Panel "Ticket": a node's ticket from its `node.json`, or a ticket read back – with QR code. */
-export function TicketPanel() {
+export function TicketPanel({ node: given }: { node?: string } = {}) {
 	const styles = useViewStyles()
 	const t = useText()
 	const signing = useService(SigningServiceIdentity)
 	const action = useAction()
-	const [node, setNode] = useState("")
+	const [node, setNode] = useState(given ?? "")
 	const [addrs, setAddrs] = useState("")
 	const [staticEk, setStaticEk] = useState(false)
 	const [read, setRead] = useState("")
 	const [ticket, setTicket] = useState<TicketInfo>()
+	// with a node given: its ticket (and QR code) right away
+	useEffect(() => {
+		if (given) void signing.createTicket(given, [], false).then(setTicket, () => {})
+	}, [given, signing])
 	return (
 		<div className={styles.root} style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
 			<div style={{ display: "flex", flexDirection: "column", gap: 8, flex: "1 1 280px", minWidth: 0 }}>
@@ -313,5 +318,46 @@ export function TicketPanel() {
 				</div>
 			) : null}
 		</div>
+	)
+}
+
+/** The `node.json` of the selected node, else of the first node on this computer (local connection or started here). */
+export function useNodeJson(): string | undefined {
+	const network = useService(NetworkServiceIdentity)
+	const selection = useService(SelectionServiceIdentity)
+	const run = useOptionalService(RunServiceIdentity)
+	const nodes = useStore(network.nodes)
+	const id = useStore(selection.node)
+	const started = useStore(run?.nodes ?? NO_RUN_NODES)
+	const pathOf = (n: { kind: string, to: string, peer: string } | undefined) =>
+		n ? (n.kind === "local" ? n.to : started.find((r) => r.peer === n.peer)?.path) : undefined
+	return pathOf(nodes.find((n) => n.id === id)) ?? pathOf(nodes.find((n) => n.kind === "local")) ?? started[0]?.path
+}
+const NO_RUN_NODES = createStore<RunNode[]>([])
+
+/** Ticket of the node {@link useNodeJson} finds, made at once. */
+export function SelectedTicket() {
+	const path = useNodeJson()
+	return <TicketPanel key={path ?? ""} node={path} />
+}
+
+/** Open state of the ticket dialog (overview, node view). */
+export const ticketDialog = createStore(false)
+
+/** The ticket with its QR code in a dialog, for the node in use. */
+export function TicketDialog() {
+	const t = useText()
+	const open = useStore(ticketDialog)
+	if (!open) return null
+	return (
+		<Dialog open onOpenChange={(_, d) => { if (!d.open) ticketDialog.set(false) }}>
+			<DialogSurface style={{ maxWidth: 760 }} aria-label={t("signing.ticketTitle")}>
+				<DialogBody>
+					<DialogTitle>{t("signing.ticketTitle")}</DialogTitle>
+					<DialogContent><SelectedTicket /></DialogContent>
+					<DialogActions><Button appearance="primary" onClick={() => ticketDialog.set(false)}>{t("settings.close")}</Button></DialogActions>
+				</DialogBody>
+			</DialogSurface>
+		</Dialog>
 	)
 }

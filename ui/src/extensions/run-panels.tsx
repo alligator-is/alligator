@@ -16,6 +16,7 @@ import { words } from "../services/admin-forms.ts"
 import { engineFields, nodeName, stateIntent } from "../services/run-forms.ts"
 import { nextListen } from "../services/node-rows.ts"
 import { randomAppKey } from "../services/first-network.ts"
+import { lanOf, withLan } from "../services/lan.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
@@ -78,6 +79,9 @@ export function NewNode({ onCreated }: { onCreated: (path: string, node?: RunNod
 			<Button appearance="primary" icon={<FolderAddRegular />} disabled={!dir.trim() || !appKey.trim() || action.busy}
 				onClick={() => void action.run("run.created", async () => {
 					const path = await run.init({ dir, appKey, profile, listen: words(listen), roots: words(roots), accessTemplate: t("run.accessTemplate") })
+					// only on this computer (loopback listen): not announced in the local network either (like the LAN switch)
+					const config = JSON.parse(await run.readConfig(path)) as Record<string, unknown>
+					if (!lanOf(config) && config.mdns !== false) await run.writeConfig(path, JSON.stringify(withLan(config, false), null, "\t") + "\n")
 					// started right away; the app connects it by itself once it runs
 					const node = await run.start({ path, engine: "rust" }).catch(() => undefined)
 					onCreated(path, node)
