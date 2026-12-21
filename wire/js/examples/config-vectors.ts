@@ -15,7 +15,7 @@ const min = { v: 1, seed: "node.seed", appKey: "mein-netz" };
 
 const nodeCases: Array<[string, unknown]> = [
 	["minimal", min],
-	["vollständig", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, datalogTimeMs: 10 }, metadata: 2, local: "admin.sock", adminRemote: true, mdns: false, announce: ["/dns4/knoten.example.org/tcp/443", "/ip6/2001:db8::1/tcp/4100"] }],
+	["vollständig", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, datalogTimeMs: 10 }, metadata: 0, local: "admin.sock", adminRemote: true, mdns: false, pkarr: ["https://relay.example.org", "http://127.0.0.1:6881/"], announce: ["/dns4/knoten.example.org/tcp/443", "/ip6/2001:db8::1/tcp/4100"] }],
 	["classic mit beiden Arten von Roots", { ...min, profile: "classic", roots: [classic7, pq7] }],
 	["Root in Großbuchstaben wird klein", { ...min, roots: [pq7.toUpperCase()] }],
 	["1.0 und 1e3 sind ganze Zahlen", '{"v": 1.0, "seed": "node.seed", "appKey": "mein-netz", "limits": {"connections": 1e3, "handshakes": 6.4e1}}'],
@@ -45,6 +45,12 @@ const nodeCases: Array<[string, unknown]> = [
 	["access leer", { ...min, access: "" }],
 	["adminRemote kein bool", { ...min, adminRemote: "ja" }],
 	["mdns kein bool", { ...min, mdns: 1 }],
+	["pkarr keine Liste", { ...min, pkarr: true }],
+	["pkarr keine URL", { ...min, pkarr: ["ftp://relay.example.org", "relay.example.org", "http://", "http:///pfad", "https://a b", "https://relay.example.org/?x", 7] }],
+	["pkarr doppelt", { ...min, pkarr: ["https://relay.example.org", "https://relay.example.org"] }],
+	["pkarr zu viele", { ...min, pkarr: Array.from({ length: 9 }, (_, i) => `https://r${i}.example.org`) }],
+	["pkarr in Stufe 2", { ...min, metadata: 2, pkarr: ["https://relay.example.org"] }],
+	["pkarr leer in Stufe 2", { ...min, metadata: 2, pkarr: [] }],
 	["metadata 0", { ...min, metadata: 0 }],
 	["metadata zu groß", { ...min, metadata: 3 }],
 	["metadata keine ganze Zahl", { ...min, metadata: 1.5 }],

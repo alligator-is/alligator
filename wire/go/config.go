@@ -62,10 +62,12 @@ type NodeConfigFile struct {
 	AdminRemote bool `json:"adminRemote"`
 	// MDNS: im LAN auf Fragen nach der verdeckten ID antworten (SPEC 2), Standard true.
 	MDNS bool `json:"mdns"`
+	// Pkarr: pkarr-Relays (SPEC 2); leer = aus (Standard, 14.2).
+	Pkarr []string `json:"pkarr"`
 }
 
 // ConfigIssue ist ein Befund der Prüfung. Code: missing, type, range, format, unknown,
-// duplicate, profile.
+// duplicate, profile, conflict.
 type ConfigIssue struct {
 	Path    string
 	Code    string
@@ -105,10 +107,36 @@ func DefaultNodeLimits() NodeLimits {
 	return l
 }
 
+// MaxPkarrRelays ist die größte Zahl pkarr-Relays.
+const MaxPkarrRelays = 8
+
+// IsRelayURL: http:// oder https://, danach ein Host, höchstens 256 Zeichen, nur sichtbares
+// ASCII, ohne ? und # (gleich in js und rust).
+func IsRelayURL(s string) bool {
+	var rest string
+	switch {
+	case strings.HasPrefix(s, "https://"):
+		rest = s[8:]
+	case strings.HasPrefix(s, "http://"):
+		rest = s[7:]
+	default:
+		return false
+	}
+	if len(s) > 256 || rest == "" || rest[0] == '/' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c < 0x21 || c > 0x7e || c == '?' || c == '#' {
+			return false
+		}
+	}
+	return true
+}
+
 // MaxAnnounce ist die größte Zahl Adressen in announce (wie im Record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"}
 
 // namePattern: Namen nach SPEC 8.3, nur ASCII-Buchstaben, Ziffern und _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
@@ -328,6 +356,27 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 			add("announce", "range", fmt.Sprintf("höchstens %d Adressen (SPEC 2)", MaxAnnounce))
 		}
 	}
+	seenRelay := map[string]bool{}
+	pkarr := list("pkarr", func(s, path string) (string, bool) {
+		if !IsRelayURL(s) {
+			add(path, "format", "keine URL eines pkarr-Relays: "+s+" (http:// oder https://)")
+			return "", false
+		}
+		if seenRelay[s] {
+			add(path, "duplicate", "Relay steht doppelt in der Liste")
+			return "", false
+		}
+		seenRelay[s] = true
+		return s, true
+	})
+	if arr, ok := obj["pkarr"].([]any); ok {
+		if len(arr) > MaxPkarrRelays {
+			add("pkarr", "range", fmt.Sprintf("höchstens %d Relays", MaxPkarrRelays))
+		}
+		if metadata == 2 && len(arr) > 0 {
+			add("pkarr", "conflict", "in Metadaten-Stufe 2 ist pkarr aus (SPEC 5.3)")
+		}
+	}
 	seen := map[string]bool{}
 	roots := list("roots", func(s, path string) (string, bool) {
 		id, err := ParseRootIDText(s)
@@ -372,7 +421,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, MDNS: mdns}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, MDNS: mdns, Pkarr: pkarr}, nil
 }
 
 // AccessFact ist ein lokales Gruppenrecht (SPEC 8.4): group_right oder group_prefix.

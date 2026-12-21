@@ -63,6 +63,8 @@ export type NodeConfigFile = {
 	adminRemote: boolean;
 	/** mDNS im LAN (SPEC 2): auf Fragen nach der verdeckten ID antworten. Standard `true`. */
 	mdns: boolean;
+	/** pkarr-Relays (SPEC 2): dort das verschlüsselte Ticket veröffentlichen; `[]` = aus (Standard, 14.2). */
+	pkarr: string[];
 };
 
 /** Standard, Minimum und Maximum jeder Grenze (Standard = Empfehlung aus SPEC 9.2). */
@@ -86,13 +88,29 @@ export const LIMIT_RANGES: Record<keyof NodeLimits, [number, number, number]> = 
 
 export const DEFAULT_NODE_LIMITS = Object.fromEntries(Object.entries(LIMIT_RANGES).map(([k, [d]]) => [k, d])) as NodeLimits;
 
-export type IssueCode = "missing" | "type" | "range" | "format" | "unknown" | "duplicate" | "profile";
+export type IssueCode = "missing" | "type" | "range" | "format" | "unknown" | "duplicate" | "profile" | "conflict";
 export type ConfigIssue = { path: string; code: IssueCode; message: string };
 
 /** Höchstens so viele Adressen in `announce` (wie im Record, SPEC 2). */
 export const MAX_ANNOUNCE = 16;
+/** Höchstens so viele pkarr-Relays. */
+export const MAX_PKARR_RELAYS = 8;
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"];
+/**
+ * URL eines pkarr-Relays: `http://` oder `https://`, danach ein Host, höchstens 256 Zeichen,
+ * nur sichtbares ASCII, ohne `?` und `#` (gleich in Go und Rust).
+ */
+export function isRelayUrl(s: string): boolean {
+	const rest = s.startsWith("https://") ? s.slice(8) : s.startsWith("http://") ? s.slice(7) : undefined;
+	if (rest === undefined || s.length > 256 || rest.startsWith("/") || rest === "") return false;
+	for (let i = 0; i < s.length; i++) {
+		const c = s.charCodeAt(i);
+		if (c < 0x21 || c > 0x7e || c === 0x3f || c === 0x23) return false;
+	}
+	return true;
+}
+
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const utf8Length = (s: string) => new TextEncoder().encode(s).length;
@@ -267,6 +285,21 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		if (typeof raw.mdns !== "boolean") add("mdns", "type", "„mdns“ muss true oder false sein");
 		else mdns = raw.mdns;
 	}
+	const seenRelay = new Set<string>();
+	const pkarr = list("pkarr", (s, path) => {
+		if (!isRelayUrl(s)) {
+			add(path, "format", `keine URL eines pkarr-Relays: ${s} (http:// oder https://)`);
+			return undefined;
+		}
+		if (seenRelay.has(s)) {
+			add(path, "duplicate", "Relay steht doppelt in der Liste");
+			return undefined;
+		}
+		seenRelay.add(s);
+		return s;
+	});
+	if (Array.isArray(raw.pkarr) && raw.pkarr.length > MAX_PKARR_RELAYS) add("pkarr", "range", `höchstens ${MAX_PKARR_RELAYS} Relays`);
+	if (metadata === 2 && Array.isArray(raw.pkarr) && raw.pkarr.length > 0) add("pkarr", "conflict", "in Metadaten-Stufe 2 ist pkarr aus (SPEC 5.3)");
 	let adminRemote = false;
 	if (raw.adminRemote !== undefined) {
 		if (typeof raw.adminRemote !== "boolean") add("adminRemote", "type", "„adminRemote“ muss true oder false sein");
@@ -291,7 +324,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr }, issues };
 }
 
 // ---------------------------------------------------------------------------

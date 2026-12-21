@@ -65,6 +65,8 @@ pub struct NodeConfigFile {
     pub admin_remote: bool,
     /// mDNS im LAN (SPEC 2): auf Fragen nach der verdeckten ID antworten, Standard `true`.
     pub mdns: bool,
+    /// pkarr-Relays (SPEC 2); leer = aus (Standard, 14.2).
+    pub pkarr: Vec<String>,
 }
 
 impl NodeConfigFile {
@@ -80,11 +82,12 @@ impl NodeConfigFile {
             "access": self.access, "limits": limits, "metadata": self.metadata,
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
-            "adminRemote": self.admin_remote, "mdns": self.mdns})
+            "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr})
     }
 }
 
-/// Befund der Prüfung. `code`: missing, type, range, format, unknown, duplicate, profile.
+/// Befund der Prüfung. `code`: missing, type, range, format, unknown, duplicate, profile,
+/// conflict.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigIssue {
     pub path: String,
@@ -98,7 +101,26 @@ type AddIssue<'a> = dyn FnMut(&str, &'static str, String) + 'a;
 /// Höchstens so viele Adressen in `announce` (wie im Record, SPEC 2).
 pub const MAX_ANNOUNCE: usize = 16;
 
-const TOP_KEYS: [&str; 14] = [
+/// Höchstens so viele pkarr-Relays.
+pub const MAX_PKARR_RELAYS: usize = 8;
+
+/// URL eines pkarr-Relays: `http://` oder `https://`, danach ein Host, höchstens 256
+/// Zeichen, nur sichtbares ASCII, ohne `?` und `#` (gleich in js und go).
+pub fn is_relay_url(s: &str) -> bool {
+    let Some(rest) = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    s.len() <= 256
+        && !rest.is_empty()
+        && !rest.starts_with('/')
+        && s.bytes()
+            .all(|c| (0x21..=0x7e).contains(&c) && c != b'?' && c != b'#')
+}
+
+const TOP_KEYS: [&str; 15] = [
     "v",
     "seed",
     "appKey",
@@ -106,6 +128,7 @@ const TOP_KEYS: [&str; 14] = [
     "listen",
     "announce",
     "mdns",
+    "pkarr",
     "roots",
     "mode",
     "metadata",
@@ -417,6 +440,38 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         }
         Some(text)
     });
+    let mut seen_relay = std::collections::HashSet::new();
+    let pkarr = list("pkarr", &mut add, &mut |s, path, add| {
+        if !is_relay_url(s) {
+            add(
+                path,
+                "format",
+                format!("keine URL eines pkarr-Relays: {s} (http:// oder https://)"),
+            );
+            return None;
+        }
+        if !seen_relay.insert(s.to_string()) {
+            add(path, "duplicate", "Relay steht doppelt in der Liste".into());
+            return None;
+        }
+        Some(s.to_string())
+    });
+    if let Some(J::Array(arr)) = obj.get("pkarr") {
+        if arr.len() > MAX_PKARR_RELAYS {
+            add(
+                "pkarr",
+                "range",
+                format!("höchstens {MAX_PKARR_RELAYS} Relays"),
+            );
+        }
+        if metadata == 2 && !arr.is_empty() {
+            add(
+                "pkarr",
+                "conflict",
+                "in Metadaten-Stufe 2 ist pkarr aus (SPEC 5.3)".into(),
+            );
+        }
+    }
     let mut limits = default_node_limits();
     match obj.get("limits") {
         None => {}
@@ -461,6 +516,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         local,
         admin_remote,
         mdns,
+        pkarr,
     })
 }
 

@@ -293,6 +293,7 @@ export function configValue(c: NodeConfigFile): Value {
 		local: c.local,
 		adminRemote: c.adminRemote,
 		mdns: c.mdns,
+		pkarr: c.pkarr,
 	};
 }
 

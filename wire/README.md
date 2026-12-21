@@ -251,3 +251,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   seiner täglich wechselnden verdeckten ID, per Unicast mit Port und Adressen. Getestet
   per Loopback unter Windows und mit echtem Multicast in Kubernetes
   (`node interop/k8s-mdns.ts`). PLANUNG.md, Abschnitt 53; SPEC 0.47.
+- pkarr (4.7), selbst gebaut und standardmäßig aus: Ein Knoten legt sein Ticket
+  verschlüsselt und signiert bei einem pkarr-Relay ab (`pkarr` in `node.json`); wer den
+  `appKey` hat, findet ihn weltweit nur mit der Peer-ID. Getestet mit einem eigenen Relay
+  auf 127.0.0.1. PLANUNG.md, Abschnitt 54; SPEC 0.48.

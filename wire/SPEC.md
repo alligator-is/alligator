@@ -1,4 +1,4 @@
-# Alligator Wire v2 – Protokoll-Spezifikation (Entwurf 0.47)
+# Alligator Wire v2 – Protokoll-Spezifikation (Entwurf 0.48)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -292,13 +292,33 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
      - Danach wählt der Sucher die Adressen mit der Peer-ID: Noise IK prüft den
        Schlüssel, eine gefälschte Antwort kostet nur einen Versuch. Den Adress-Record
        holt er bei Bedarf über die Verbindung (`$lookup`).
-  3. DNS bzw. pkarr (optional, **standardmäßig aus**, 14.2): Unter pkarr wird ein Peer mit dem z-base32-codierten
-     Ed25519-Public-Key aus seiner Peer-ID gefunden (52 Zeichen). Das signierte
-     DNS-Paket enthält einen TXT-Eintrag `_alligator` mit dem **verschlüsselten**
-     Ticket (ohne `static-ek`): `base32(nonce ‖ ChaCha20-Poly1305(k, nonce, ticket))` mit
-     `k = BLAKE2s-256(key = k_net, "pkarr" ‖ peer-id)` und zufälliger 12-Byte-Nonce.
-     Sichtbar bleibt nur, *dass* dieser Schlüssel Records veröffentlicht. In
-     Metadaten-Stufe 2 ist pkarr ausgeschaltet.
+  3. pkarr (optional, **standardmäßig aus**, 14.2; Vektoren `vectors/pkarr.json`): Unter
+     pkarr wird ein Peer mit dem z-base32-codierten Ed25519-Public-Key aus seiner Peer-ID
+     gefunden (52 Zeichen, Alphabet `ybndrfg8ejkmcpqxot1uwisza345h769`, Füllbits null).
+     - **Paket**: eine DNS-Nachricht (ID 0, Flags `0x8400`, ohne Namenskompression) mit
+       einem TXT-Eintrag `_alligator.<z32>`, Klasse IN, TTL 3600 s. Sein Inhalt ist das
+       **verschlüsselte** Ticket ohne `static-ek`, mit denselben Adressen wie der eigene
+       Record (nur `public`, siehe oben):
+       `base32(nonce ‖ ChaCha20-Poly1305(k, nonce, CBOR [peer-id, [* multiaddr]]))` mit
+       `k = BLAKE2s-256(key = k_net, "pkarr" ‖ peer-id)` und zufälliger 12-Byte-Nonce,
+       aufgeteilt in Zeichenketten zu höchstens 255 Byte. Das Paket hat höchstens
+       1000 Byte.
+     - **Signatur** wie BEP44: Ed25519 des Peers über
+       `"3:seqi" ‖ t ‖ "e1:v" ‖ länge ‖ ":" ‖ paket` (Zahlen dezimal), `t` = Unix-Zeit in
+       Mikrosekunden.
+     - **Relay** (HTTP wie bei pkarr): `PUT /<z32>` mit
+       `signatur (64) ‖ uint64be(t) ‖ paket`, Antwort 2xx (409: älter als bekannt);
+       `GET /<z32>` gibt dieselbe Nutzlast oder 404. Die Relays stehen in `pkarr` (11.4).
+       Ein Knoten veröffentlicht beim Start und nach ¾ der TTL neu.
+     - **Lesen** in dieser Reihenfolge, jeder Fehler verwirft den Eintrag: Größe
+       (72 + 12 bis 72 + 1000 Byte), Signatur, Zeit (höchstens 5 min in der Zukunft), DNS
+       nach den Regeln von oben, TXT `_alligator.<z32>` (Klasse genau IN, Name ohne
+       Groß-/Kleinschreibung), Entschlüsseln, Ticket (gültig, dieselbe Peer-ID, ohne
+       `static-ek`). Die Adressen werden wie fremde gefiltert (oben); der Noise-Handshake
+       prüft danach den Schlüssel, ein alter Eintrag kostet nur einen Versuch.
+     - Sichtbar bleibt nur, *dass* und *wann* dieser Schlüssel veröffentlicht, und für
+       den Relay die IP-Adressen von Veröffentlichendem und Suchendem. In Metadaten-Stufe 2
+       ist pkarr ausgeschaltet.
   4. Methode `$lookup` bei bekannten Peers bzw. beim Relay (Abschnitt 7.1).
 
 ## 3. Transport-Framing
@@ -1887,6 +1907,7 @@ Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
 | `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>` |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | `true` | `true` oder `false`: im LAN auf Fragen nach der verdeckten ID antworten (2). In `admin.config.get`, nicht in `.set` |
+| `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11), keine doppelt; im Profil `pq` keine aus `classic` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
 | `metadata` | nein | `1` | Metadaten-Stufe 0–2 (5.3); Bits 0–1 der Features im HELLO |
@@ -1919,7 +1940,7 @@ Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
   Knoten beim Start warnen, wenn andere Benutzer sie lesen dürfen.
 - **Fehler**: Ein Knoten prüft alles vor dem Start und meldet alle Fehler auf einmal,
   jeweils mit Pfad (`limits.tokenSize`, `roots[2]`) und Code (`missing`, `type`,
-  `range`, `format`, `unknown`, `duplicate`, `profile`), sortiert nach Pfad. Mit einem
+  `range`, `format`, `unknown`, `duplicate`, `profile`, `conflict`), sortiert nach Pfad. Mit einem
   Fehler startet er nicht.
 - Der eigene Schlüssel gehört implizit zu den Roots (8.1) und steht nicht in `roots`.
 - **Token-Speicher** (SOLL, 8.7): Vorgelegte Tokens liegen im Unterordner `tokens/`
@@ -2483,6 +2504,8 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Danach **Phase 4b, NAT**: Port-Mapping, `nat.observed`, `nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
+   Danach **Phase 4c, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
+   verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 20.3).
 5. **WebSocket-Transport** (Browser), auch als Tarnung über TLS auf Port 443.
    Dazu die Oberfläche `alligator-admin ui`: Netz, Peers und Tokens, Gruppen, Knoten,
    Methoden aufrufen; Graph-Editor nur, wenn Workflows beschlossen werden.
@@ -2513,7 +2536,7 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | BLAKE2s | `golang.org/x/crypto/blake2s` | `blake2` | `@noble/hashes` |
 | Multiaddr | **eigene Teilmenge nach 2** (keine Bibliothek, entschieden 2026-12-21) | eigene Teilmenge nach 2 | eigene Teilmenge nach 2 |
 | mDNS | **eigene Umsetzung nach 2** (keine Bibliothek, entschieden 2026-12-21) | eigene Umsetzung; `socket2` für `SO_REUSEADDR` (schon über `tokio` im Lockfile) | eigene Umsetzung (`node:dgram`) |
-| pkarr (optional) | eigene Kodierung + HTTP-Relay-Client | `pkarr` 9.0.0 (offiziell) | `@synonymdev/pkarr` 9.0.0 |
+| pkarr (optional) | **eigene Umsetzung nach 2** (keine Bibliothek, entschieden 2026-12-21; nur Relay-Client, keine eigene DHT), `net/http` | eigene Umsetzung mit eigenem HTTP/1.1-Client (nur `http://`, bis TLS in Phase 5); `chacha20poly1305` (schon über `snow` im Lockfile) | eigene Umsetzung, `fetch`; dazu ein Relay im Speicher (`servePkarrRelay`) für Tests und eigene Netze |
 | Async | – | `tokio` | – |
 | Biscuit | `github.com/eclipse-biscuit/biscuit-go/v2` v2.2.3 (nur Datalog v3.0) | `biscuit-auth` 7.0.0 | `@biscuit-auth/biscuit-wasm` 0.7.0 (WASM) |
 | ML-KEM (pq) | `crypto/mlkem` (Standardbibliothek ab Go 1.24; `mlkemtest` für Vektoren ab 1.26; `NewDecapsulationKey768(seed)` für die Ableitung aus `d ‖ z`) | `ml-kem` | `@noble/post-quantum` (`ml_kem768.keygen(seed)`) |
@@ -2817,6 +2840,18 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (pkarr, 2026-12-21):
+- z-base32, Name, Schlüssel `k`, BEP44-Form, Nutzlast und Lesen in allen drei Sprachen
+  mit `vectors/pkarr.json` (4 Nutzlasten byte-gleich, auch pq und TXT in zwei Teilen;
+  22 Fälle zum Öffnen mit allen sieben Fehlern).
+- Interop mit einem Test-Relay auf 127.0.0.1 (keine öffentlichen Relays, keine DHT):
+  jeder Server veröffentlicht, jeder Client findet ihn und ruft `echo` auf
+  (18 Kombinationen); je Server einmal ohne `--dial-loopback` (Loopback verworfen) und
+  mit falschem `appKey` (`decrypt`).
+- Relay: ältere Nutzlast 409, fremde Signatur 400, dieselbe noch einmal 204.
+- Schlüssel `pkarr` in `node.json` mit neuem Code `conflict` (`vectors/config.json`
+  jetzt 46 Fälle).
+
 Im Code geprüft (mDNS, 2026-12-21):
 - Verdeckte ID, Frage, Antwort und Lesen in allen drei Sprachen mit `vectors/mdns.json`
   (3 Netzschlüssel, 7 IDs, 13 Antworten, 8 Ergebnisse auch mit fremder, komprimierter
@@ -2981,6 +3016,9 @@ Noch offen:
   Bibliothek für Schnittstellen); JS und Go nennen alle.
 - mDNS in einem echten LAN mit mehreren Rechnern (bisher ein Pod; zwischen Pods gibt es in
   Kubernetes kein Multicast).
+- pkarr mit einem öffentlichen Relay und der Mainline-DHT (bisher nur der eigene
+  Test-Relay; veröffentlicht weltweit, darum nicht ohne Rückfrage); in Rust `https://`
+  erst mit TLS (Phase 5).
 - Auskunft, Löschung und Widerrufe über alle Knoten eines Netzes (`alligator-admin
   privacy …`, 14.4; Widerrufe an Knoten ohne Verbindung untereinander) fehlen noch;
   bisher ein Knoten zur Zeit.
@@ -3183,6 +3221,17 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.47 → 0.48 (pkarr)
+
+- **2**: pkarr genau festgelegt: z-base32, DNS-Paket mit TXT `_alligator.<z32>`,
+  Aufteilung in 255-Byte-Zeichenketten, BEP44-Signatur mit Zeit in µs, Relay-API
+  `PUT`/`GET /<z32>`, Reihenfolge der Prüfungen beim Lesen.
+- **11.4**: Schlüssel `pkarr` (Liste der Relays, Standard leer = aus) und Fehlercode
+  `conflict` (pkarr mit Metadaten-Stufe 2).
+- **A.3**: pkarr selbst umgesetzt statt mit Bibliotheken.
+- **A.5**: Befunde dazu; offen ein öffentlicher Relay und `https://` in Rust.
+- **A.2**: Phase 4c (eigene DHT nur für das eigene Netz) fest eingeplant.
 
 ### 0.46 → 0.47 (mDNS)
 

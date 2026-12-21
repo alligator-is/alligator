@@ -167,6 +167,10 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
         ),
         (text("adminRemote"), Value::Bool(c.admin_remote)),
         (text("mdns"), Value::Bool(c.mdns)),
+        (
+            text("pkarr"),
+            Value::Array(c.pkarr.iter().map(|x| text(x)).collect()),
+        ),
     ])
 }
 

@@ -49,6 +49,11 @@
  * dem Record, filtert die Adressen wie für fremde Records (mit `--dial-loopback` bleibt
  * Loopback, nur für Tests), wählt sie und ruft echo auf. Ausgabe
  * „ok find addrs=<n> dialable=<m>“, gleich in allen Sprachen.
+ *
+ * pkarr (PLANUNG 4.7): Der Server mit `--pkarr <relay-url>` (oder `pkarr` in node.json)
+ * veröffentlicht vor der Zeile „listening“ die Adressen seines Records (` pkarr=<n>` am
+ * Ende der Zeile). Der Client mit `--pkarr-find <peer-id> --pkarr-relay <url>` holt und
+ * öffnet den Eintrag, wählt und ruft echo auf.
  */
 import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
@@ -78,6 +83,7 @@ import { createAddressBook } from "../addrrecord.ts";
 import { createLookup, dialableForeignAddrs, setAnnounce, takeLookupResult } from "../lookup.ts";
 import { connectAddrs, parseMultiaddr } from "../multiaddr.ts";
 import { findMdns, localIps, netKey, serveMdns } from "../mdns.ts";
+import { createPkarr, fetchPkarr, openPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "../pkarr.ts";
 import { lookupPeer } from "../rpc.ts";
 
 const { values: a } = parseArgs({
@@ -116,6 +122,9 @@ const { values: a } = parseArgs({
 		mdns: { type: "string" },
 		"mdns-find": { type: "string" },
 		"mdns-at": { type: "string" },
+		pkarr: { type: "string" },
+		"pkarr-find": { type: "string" },
+		"pkarr-relay": { type: "string" },
 	},
 });
 
@@ -235,8 +244,24 @@ if (listenAt) {
 			const r = await serveMdns({ kNet: netKey(cfg.appKey), peer: id.peerId, tcpPort: addr.port, ips: () => localIps(addr.address), bind: a.mdns === "multicast" ? undefined : hostPort(a.mdns) }).catch((e: Error) => fail(`mDNS: ${e.message}`));
 			mdnsAt = ` mdns=${r.port}`;
 		}
-		console.log(`listening ${addr.address}:${addr.port} ${peerIdText(id.peerId)}${mdnsAt}`);
+		// pkarr (4.7): nur mit --pkarr <relay> oder "pkarr" in node.json; veröffentlicht die
+		// Adressen des eigenen Records, danach alle 45 min neu
+		const relays = a.pkarr ? [a.pkarr] : (node?.config.pkarr ?? []);
+		let pkarrAt = "";
+		if (relays.length > 0) {
+			const publish = () => {
+				const payload = createPkarr(id, netKey(cfg.appKey), lookup.announce, Date.now() * 1000, crypto.getRandomValues(new Uint8Array(12)));
+				return Promise.all(relays.map((r) => publishPkarr(r, id.peerId, payload)));
+			};
+			await publish().catch((e: Error) => fail(`pkarr: ${e.message}`));
+			setInterval(() => publish().catch(() => {}), PKARR_REPUBLISH_MS).unref();
+			pkarrAt = ` pkarr=${relays.length}`;
+		}
+		console.log(`listening ${addr.address}:${addr.port} ${peerIdText(id.peerId)}${mdnsAt}${pkarrAt}`);
 	});
+} else if (a["pkarr-find"]) {
+	console.log(await pkarrClient(parsePeerIdText(a["pkarr-find"]), a["pkarr-relay"] ?? fail("--pkarr-relay fehlt"), a["dial-loopback"]!));
+	process.exit(0);
 } else if (a["mdns-find"]) {
 	console.log(await mdnsClient(parsePeerIdText(a["mdns-find"]), a["mdns-at"] ? hostPort(a["mdns-at"]) : undefined));
 	process.exit(0);
@@ -357,6 +382,26 @@ async function mdnsClient(target: Uint8Array, at: { host: string; port: number }
 		closeRpc(c);
 	}
 	return `ok mdns addrs=${addrs.length}`;
+}
+
+/**
+ * pkarr (PLANUNG 4.7, gleich in Go und Rust): Nutzlast vom Relay holen, öffnen, Adressen wie
+ * fremde filtern (mit `--dial-loopback` bleibt Loopback), wählen und echo aufrufen. Ausgabe
+ * „ok pkarr addrs=<n> dialable=<m>“, „ok pkarr none“ oder „ok pkarr error=<grund>“.
+ */
+async function pkarrClient(target: Uint8Array, relay: string, loopback: boolean): Promise<string> {
+	const payload = await fetchPkarr(relay, target).catch((e: Error) => fail(`pkarr: ${e.message}`));
+	if (!payload) return "ok pkarr none";
+	const r = openPkarr(payload, target, netKey(cfg.appKey), Date.now() * 1000);
+	if ("error" in r) return `ok pkarr error=${r.error}`;
+	const dialable = loopback ? r.addrs : dialableForeignAddrs(r.addrs);
+	if (dialable.length > 0) {
+		const sc = await connectAddrs(dialable, { ...cfg, remote: target }, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] }).catch((e: Error) => fail(`wählen: ${e.message}`));
+		const c = serveRpc(sc, service, {});
+		if ((await invokeName(c, "echo", ["hi"])) !== "hi") fail("echo");
+		closeRpc(c);
+	}
+	return `ok pkarr addrs=${r.addrs.length} dialable=${dialable.length}`;
 }
 
 /**

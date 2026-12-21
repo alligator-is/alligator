@@ -75,6 +75,8 @@ fn text(s: &str) -> Value {
 static WITH_EXAMPLE: AtomicBool = AtomicBool::new(false);
 /// node.json mit "mdns": false (mDNS bleibt dann aus, auch mit --mdns).
 static MDNS_OFF: AtomicBool = AtomicBool::new(false);
+/// pkarr-Relays aus node.json ("pkarr"); `--pkarr` geht vor.
+static PKARR_RELAYS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
 
 /// Admin-API anbieten (Server mit `--config`).
 static ADMIN: std::sync::OnceLock<Arc<AdminState>> = std::sync::OnceLock::new();
@@ -218,6 +220,11 @@ async fn main() {
         node.as_ref().is_some_and(|n| !n.config.mdns),
         Ordering::Relaxed,
     );
+    let _ = PKARR_RELAYS.set(
+        node.as_ref()
+            .map(|n| n.config.pkarr.clone())
+            .unwrap_or_default(),
+    );
     WITH_EXAMPLE.store(
         arg(&args, "--access").is_some() || config_access,
         Ordering::Relaxed,
@@ -298,6 +305,20 @@ async fn main() {
             set_announce(&lookup, addrs);
         }
         serve(&addr, cfg, hello, rpc, limits, local_at, lookup).await
+    } else if let Some(t) = arg(&args, "--pkarr-find") {
+        let target = parse_peer_id_text(&t).unwrap_or_else(|_| fail("Peer-ID ungültig"));
+        let relay = arg(&args, "--pkarr-relay").unwrap_or_else(|| fail("--pkarr-relay fehlt"));
+        println!(
+            "{}",
+            pkarr_client(
+                cfg,
+                target,
+                &relay,
+                args.iter()
+                    .any(|a| a == "--dial-loopback" || a == "-dial-loopback")
+            )
+            .await
+        );
     } else if let Some(t) = arg(&args, "--mdns-find") {
         let target = parse_peer_id_text(&t).unwrap_or_else(|_| fail("Peer-ID ungültig"));
         let at = arg(&args, "--mdns-at").map(|a| {
@@ -709,6 +730,57 @@ async fn mdns_client(
     format!("ok mdns addrs={}", addrs.len())
 }
 
+/// pkarr (PLANUNG 4.7, gleich wie in js/src/bin/peer.ts): Eintrag vom Relay holen, öffnen,
+/// Adressen wie fremde filtern, wählen und echo aufrufen.
+async fn pkarr_client(
+    mut cfg: HandshakeConfig<'static>,
+    target: PeerId,
+    relay: &str,
+    loopback: bool,
+) -> String {
+    let Some(payload) = fetch_pkarr(relay, &target)
+        .await
+        .unwrap_or_else(|e| fail(&format!("pkarr: {e}")))
+    else {
+        return "ok pkarr none".into();
+    };
+    let addrs = match open_pkarr(
+        &payload,
+        &target,
+        &net_key(cfg.app_key),
+        now_ms() as u64 * 1000,
+    ) {
+        Ok((a, _)) => a,
+        Err(e) => return format!("ok pkarr error={e}"),
+    };
+    let dialable = if loopback {
+        addrs.clone()
+    } else {
+        dialable_foreign_addrs(&addrs)
+    };
+    if !dialable.is_empty() {
+        let svc = service();
+        let hello = Hello {
+            manifest_hash: svc.manifest_hash.clone(),
+            ..Hello::default()
+        };
+        let target: &'static PeerId = Box::leak(Box::new(target));
+        cfg.remote = Some(target);
+        let sc = connect_addrs(&dialable, &cfg, &hello)
+            .await
+            .unwrap_or_else(|e| fail(&format!("wählen: {e:?}")));
+        let c = serve_rpc(sc, Some(svc), RpcConfig::default());
+        let v = invoke_name(&c, "echo", vec![text("hi")])
+            .await
+            .unwrap_or_else(|e| fail(&format!("echo: {e}")));
+        if v != text("hi") {
+            fail("echo");
+        }
+        close_rpc(&c);
+    }
+    format!("ok pkarr addrs={} dialable={}", addrs.len(), dialable.len())
+}
+
 /// Adressen finden (PLANUNG 4.5, gleich wie in js/src/bin/peer.ts): den Knoten nach dem
 /// Record von `target` fragen, übernehmen, filtern, wählen und echo aufrufen.
 async fn find_client(
@@ -888,11 +960,56 @@ async fn serve(
         mdns_at = format!(" mdns={}", r.addr.port());
         _mdns = Some(r);
     }
+    // pkarr (4.7): nur mit --pkarr oder "pkarr" in node.json; die Adressen des eigenen
+    // Records, danach alle 45 min neu
+    let relays = arg(&args, "--pkarr")
+        .map(|r| vec![r])
+        .unwrap_or_else(|| PKARR_RELAYS.get().cloned().unwrap_or_default());
+    let mut pkarr_at = String::new();
+    if !relays.is_empty() {
+        let publish = {
+            let id = Arc::new(
+                create_identity(cfg.seed, cfg.profile).unwrap_or_else(|e| fail(&e.to_string())),
+            );
+            let (lookup, relays) = (lookup.clone(), relays.clone());
+            let k_net = net_key(cfg.app_key);
+            move || {
+                let (lookup, id, relays, k_net) =
+                    (lookup.clone(), id.clone(), relays.clone(), k_net.clone());
+                async move {
+                    let mut nonce = [0u8; 12];
+                    getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
+                    let payload = create_pkarr(
+                        &id,
+                        &k_net,
+                        &announce(&lookup),
+                        now_ms() as u64 * 1000,
+                        &nonce,
+                    )?;
+                    for r in &relays {
+                        publish_pkarr(r, &id.peer_id, &payload).await?;
+                    }
+                    Ok::<(), String>(())
+                }
+            }
+        };
+        publish()
+            .await
+            .unwrap_or_else(|e| fail(&format!("pkarr: {e}")));
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(PKARR_REPUBLISH).await;
+                let _ = publish().await;
+            }
+        });
+        pkarr_at = format!(" pkarr={}", relays.len());
+    }
     println!(
-        "listening {} {}{}",
+        "listening {} {}{}{}",
         bound,
         peer_id_text(&id.peer_id),
-        mdns_at
+        mdns_at,
+        pkarr_at
     );
     serve_listener(ln, svc, node()).await
 }

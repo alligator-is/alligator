@@ -45,7 +45,8 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
-        "mdns": true
+        "mdns": true,
+        "pkarr": []
       }
     },
     {
@@ -71,10 +72,14 @@
           "idleTimeoutS": 0,
           "datalogTimeMs": 10
         },
-        "metadata": 2,
+        "metadata": 0,
         "local": "admin.sock",
         "adminRemote": true,
         "mdns": false,
+        "pkarr": [
+          "https://relay.example.org",
+          "http://127.0.0.1:6881/"
+        ],
         "announce": [
           "/dns4/knoten.example.org/tcp/443",
           "/ip6/2001:db8::1/tcp/4100"
@@ -117,10 +122,14 @@
           "datalogTimeMs": 10,
           "admissionS": 10
         },
-        "metadata": 2,
+        "metadata": 0,
         "local": "admin.sock",
         "adminRemote": true,
-        "mdns": false
+        "mdns": false,
+        "pkarr": [
+          "https://relay.example.org",
+          "http://127.0.0.1:6881/"
+        ]
       }
     },
     {
@@ -168,7 +177,8 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
-        "mdns": true
+        "mdns": true,
+        "pkarr": []
       }
     },
     {
@@ -213,7 +223,8 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
-        "mdns": true
+        "mdns": true,
+        "pkarr": []
       }
     },
     {
@@ -249,7 +260,8 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
-        "mdns": true
+        "mdns": true,
+        "pkarr": []
       }
     },
     {
@@ -290,7 +302,8 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
-        "mdns": true
+        "mdns": true,
+        "pkarr": []
       }
     },
     {
@@ -337,7 +350,8 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
-        "mdns": true
+        "mdns": true,
+        "pkarr": []
       }
     },
     {
@@ -544,7 +558,8 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
-        "mdns": true
+        "mdns": true,
+        "pkarr": []
       }
     },
     {
@@ -585,7 +600,8 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
-        "mdns": true
+        "mdns": true,
+        "pkarr": []
       }
     },
     {
@@ -878,6 +894,172 @@
       ]
     },
     {
+      "name": "pkarr keine Liste",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "pkarr": true
+      },
+      "issues": [
+        [
+          "pkarr",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "pkarr keine URL",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "pkarr": [
+          "ftp://relay.example.org",
+          "relay.example.org",
+          "http://",
+          "http:///pfad",
+          "https://a b",
+          "https://relay.example.org/?x",
+          7
+        ]
+      },
+      "issues": [
+        [
+          "pkarr[0]",
+          "format"
+        ],
+        [
+          "pkarr[1]",
+          "format"
+        ],
+        [
+          "pkarr[2]",
+          "format"
+        ],
+        [
+          "pkarr[3]",
+          "format"
+        ],
+        [
+          "pkarr[4]",
+          "format"
+        ],
+        [
+          "pkarr[5]",
+          "format"
+        ],
+        [
+          "pkarr[6]",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "pkarr doppelt",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "pkarr": [
+          "https://relay.example.org",
+          "https://relay.example.org"
+        ]
+      },
+      "issues": [
+        [
+          "pkarr[1]",
+          "duplicate"
+        ]
+      ]
+    },
+    {
+      "name": "pkarr zu viele",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "pkarr": [
+          "https://r0.example.org",
+          "https://r1.example.org",
+          "https://r2.example.org",
+          "https://r3.example.org",
+          "https://r4.example.org",
+          "https://r5.example.org",
+          "https://r6.example.org",
+          "https://r7.example.org",
+          "https://r8.example.org"
+        ]
+      },
+      "issues": [
+        [
+          "pkarr",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "pkarr in Stufe 2",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 2,
+        "pkarr": [
+          "https://relay.example.org"
+        ]
+      },
+      "issues": [
+        [
+          "pkarr",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "name": "pkarr leer in Stufe 2",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 2,
+        "pkarr": []
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 2,
+        "local": null,
+        "adminRemote": false,
+        "mdns": true,
+        "pkarr": []
+      }
+    },
+    {
       "name": "metadata 0",
       "input": {
         "v": 1,
@@ -915,7 +1097,8 @@
         "metadata": 0,
         "local": null,
         "adminRemote": false,
-        "mdns": true
+        "mdns": true,
+        "pkarr": []
       }
     },
     {
@@ -1001,7 +1184,8 @@
         "metadata": 1,
         "local": false,
         "adminRemote": false,
-        "mdns": true
+        "mdns": true,
+        "pkarr": []
       }
     },
     {
@@ -1042,7 +1226,8 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
-        "mdns": true
+        "mdns": true,
+        "pkarr": []
       }
     },
     {

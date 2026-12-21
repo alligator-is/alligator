@@ -28,5 +28,6 @@ export * from "./admin.ts";
 export * from "./privacy.ts";
 export * from "./multiaddr.ts";
 export * from "./mdns.ts";
+export * from "./pkarr.ts";
 export * from "./addrrecord.ts";
 export * from "./ticket.ts";

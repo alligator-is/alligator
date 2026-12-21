@@ -47,6 +47,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -98,6 +99,9 @@ func main() {
 	flag.StringVar(&mdnsFlag, "mdns", "", "Server: mDNS-Responder, „multicast“ oder host:port (Unicast, nur für Tests)")
 	mdnsFind := flag.String("mdns-find", "", "Client: diese Peer-ID per mDNS suchen, wählen, echo")
 	mdnsAt := flag.String("mdns-at", "", "Client mit -mdns-find: Frage per Unicast an host:port (nur für Tests)")
+	flag.StringVar(&pkarrFlag, "pkarr", "", "Server: beim pkarr-Relay (URL) veröffentlichen")
+	pkarrFind := flag.String("pkarr-find", "", "Client: diese Peer-ID per pkarr suchen, wählen, echo")
+	pkarrRelay := flag.String("pkarr-relay", "", "Client mit -pkarr-find: URL des pkarr-Relays")
 	flag.Parse()
 	withExample = *accessText != ""
 	// -connect auch als Multiaddr /ip4|ip6|dns…/…/tcp/… (SPEC 2)
@@ -130,6 +134,7 @@ func main() {
 		}
 		withExample = withExample || len(node.Access) > 0
 		mdnsOff = !node.Config.MDNS
+		pkarrRelays = node.Config.Pkarr
 		if *listen == "" && len(node.Config.Listen) > 0 {
 			*listen = wire.ListenHostPort(node.Config.Listen[0])
 		}
@@ -202,6 +207,15 @@ func main() {
 			wire.SetAnnounce(rpc.Lookup, addrs)
 		}
 		serve(*listen, cfg, profile, local, rpc, limits)
+	case *pkarrFind != "":
+		target, err := wire.ParsePeerIDText(*pkarrFind)
+		if err != nil {
+			fail("Peer-ID ungültig")
+		}
+		if *pkarrRelay == "" {
+			fail("-pkarr-relay fehlt")
+		}
+		fmt.Println(pkarrClient(cfg, target, *pkarrRelay, *dialLoopback))
 	case *mdnsFind != "":
 		target, err := wire.ParsePeerIDText(*mdnsFind)
 		if err != nil {
@@ -394,7 +408,42 @@ func serve(addr string, cfg wire.HandshakeConfig, profile wire.Profile, local wi
 		}
 		mdnsAt = fmt.Sprintf(" mdns=%d", r.Addr().(*net.UDPAddr).Port)
 	}
-	fmt.Printf("listening %s %s%s\n", ln.Addr(), wire.PeerIDText(id.PeerID), mdnsAt)
+	// pkarr (4.7): nur mit -pkarr oder "pkarr" in node.json; die Adressen des eigenen
+	// Records, danach alle 45 min neu
+	relays := pkarrRelays
+	if pkarrFlag != "" {
+		relays = []string{pkarrFlag}
+	}
+	pkarrAt := ""
+	if len(relays) > 0 {
+		publish := func() error {
+			nonce := make([]byte, 12)
+			rand.Read(nonce)
+			payload, err := wire.CreatePkarr(&id, wire.NetKey(cfg.AppKey), wire.Announce(rpc.Lookup), uint64(time.Now().UnixMicro()), nonce)
+			if err != nil {
+				return err
+			}
+			for _, r := range relays {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				err := wire.PublishPkarr(ctx, r, id.PeerID, payload)
+				cancel()
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if err := publish(); err != nil {
+			fail("pkarr: " + err.Error())
+		}
+		go func() {
+			for range time.Tick(wire.PkarrRepublish) {
+				publish()
+			}
+		}()
+		pkarrAt = fmt.Sprintf(" pkarr=%d", len(relays))
+	}
+	fmt.Printf("listening %s %s%s%s\n", ln.Addr(), wire.PeerIDText(id.PeerID), mdnsAt, pkarrAt)
 	err = wire.ServeListener(context.Background(), ln, svc, nc)
 	fail(fmt.Sprint(err))
 }
@@ -752,6 +801,45 @@ func newAccess(seed []byte, profile wire.Profile, rootHex string, local []wire.A
 // pro Peer, solange eine Verbindung offen ist, 8.5), dann mit Token im HELLO, dann mit $present.
 var mdnsFlag string
 var mdnsOff bool
+var pkarrFlag string
+var pkarrRelays []string
+
+// pkarrClient (PLANUNG 4.7, gleich wie in js/src/bin/peer.ts): Eintrag vom Relay holen,
+// öffnen, Adressen wie fremde filtern, wählen und echo aufrufen.
+func pkarrClient(cfg wire.HandshakeConfig, target wire.PeerID, relay string, loopback bool) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	payload, err := wire.FetchPkarr(ctx, relay, target)
+	if err != nil {
+		fail("pkarr: " + err.Error())
+	}
+	if payload == nil {
+		return "ok pkarr none"
+	}
+	addrs, _, e := wire.OpenPkarr(payload, target, wire.NetKey(cfg.AppKey), uint64(time.Now().UnixMicro()))
+	if e != "" {
+		return "ok pkarr error=" + e
+	}
+	dialable := addrs
+	if !loopback {
+		dialable = wire.DialableForeignAddrs(addrs)
+	}
+	if len(dialable) > 0 {
+		svc := service()
+		tc := cfg
+		tc.Remote = target
+		sc, err := wire.DialAddrs(ctx, dialable, tc, wire.Hello{ManifestHash: svc.ManifestHash})
+		if err != nil {
+			fail("wählen: " + err.Error())
+		}
+		c := wire.ServeRPC(sc, svc, wire.RPCConfig{})
+		if v, err := wire.InvokeName(ctx, c, "echo", []any{"hi"}); err != nil || v != "hi" {
+			fail(fmt.Sprint("echo: ", v, err))
+		}
+		wire.CloseRPC(c)
+	}
+	return fmt.Sprintf("ok pkarr addrs=%d dialable=%d", len(addrs), len(dialable))
+}
 
 // mdnsClient (PLANUNG 4.6, gleich wie in js/src/bin/peer.ts): target per mDNS suchen,
 // wählen und echo aufrufen.

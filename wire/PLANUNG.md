@@ -395,7 +395,7 @@ Rechteprüfung braucht und bis dahin über den lokalen Zugang getestet werden ka
 | 4.4 ✅ | Ticket `alg1…`: erzeugen, parsen, CLI-Befehl zum Anzeigen bzw. als QR-Code | Vektor im selben Dokument. **Erledigt 2026-12-21**: `ticket.go`, `ticket.ts`, `ticket.rs`; `vectors/ticket.json` (7 gültige, 3 Aliase, 27 ungültige); `alligator-admin ticket create/show [--qr]` mit eigenem QR-Encoder (`admin/src/qr.ts`, ohne Bibliothek); Befunde in Abschnitt 48 |
 | 4.5 ✅ | `$lookup`: Antwort aus dem eigenen Record-Speicher; ein Knoten veröffentlicht seinen eigenen Record beim Start und bei Adressänderungen neu | Interop-Test: A findet C über B. **Erledigt 2026-12-21**: `lookup.go`, `lookup.ts`, `lookup.rs`; `vectors/lookup.json`; `announce` in `node.json`; Interop in 18 Kombinationen; Befunde in Abschnitt 52 |
 | 4.6 ✅ | mDNS: Dienst `_alligator._tcp.local`, TXT-Eintrag `id=<Textform>`, Port aus dem SRV-Eintrag; der Adress-Record selbst wird danach per Verbindung geholt | Test im LAN bzw. auf Loopback. **Erledigt 2026-12-21**: eigene Umsetzung `mdns.go`, `mdns.ts`, `mdns.rs` mit verdeckter ID statt Peer-ID (M6); `vectors/mdns.json`; Interop auf Loopback, Multicast in Kubernetes; Befunde in Abschnitt 53 |
-| 4.7 | pkarr (L8), optional: siehe unten | Record per Relay veröffentlicht und von der anderen Sprache gefunden |
+| 4.7 ✅ | pkarr (L8), optional: siehe unten | Record per Relay veröffentlicht und von der anderen Sprache gefunden. **Erledigt 2026-12-21**: eigene Umsetzung `pkarr.go`, `pkarr.ts`, `pkarr.rs`; `vectors/pkarr.json`; Interop mit Test-Relay auf Loopback; Befunde in Abschnitt 54 |
 
 **pkarr** (Stand der Recherche): Schlüssel ist z-base32 des rohen 32-Byte-Ed25519-Schlüssels
 (52 Zeichen), Inhalt ein signiertes DNS-Paket (< 1000 Byte) als BEP44-Item, Zeitstempel in
@@ -1399,6 +1399,10 @@ await node.call('kunden.lesen', [id], { verteilung: { schluessel: id } })
   Neuaufbau und dauerhaften Verbindungen; Lastverteilung.
 - **Neue Phase 4b: NAT**: Port-Mapping, `nat.observed`, `nat.dialback`, Relay, Hole
   Punching. Braucht Duplex-Streams (Phase 2) und Rechte (Phase 3).
+- **Neue Phase 4c: eigene DHT nur für das eigene Netz** (entschieden 2026-12-21) nach der
+  Skizze in 20.3: verdeckte, täglich wechselnde Schlüssel aus `appKey` und Peer-ID,
+  verschlüsselte Records, UDP ohne Handshake, Schutz gegen Verstärkung, Sybil und
+  Eclipse; standardmäßig aus. Nach Phase 4b, weil die DHT erreichbare Knoten braucht.
 - **Testumgebung für NAT**: Linux-Network-Namespaces mit `iptables`-Masquerading, z. B.
   in der vorhandenen WSL-Ubuntu: zwei private Netze hinter je einem NAT, dazwischen ein
   öffentliches Netz mit dem Relay. Getestet werden beide NAT-Arten
@@ -1412,6 +1416,9 @@ await node.call('kunden.lesen', [id], { verteilung: { schluessel: id } })
   etwa gleichmäßig.
 - Phase 4b: Zwei Knoten hinter getrennten NATs verbinden sich über das Relay, danach
   per Hole Punching direkt; gemessen werden Bytes und Zeit bis zur direkten Verbindung.
+- Phase 4c: In einem Netz aus mindestens 20 Knoten in Kubernetes (alle drei Sprachen)
+  findet jeder jeden nur mit der Peer-ID über die DHT; ohne `appKey` ist keine Suche
+  möglich; gemessen werden Bytes pro Suche und der Grundverkehr pro Knoten.
 
 **Bibliotheken für Port-Mapping** (zu prüfen): Go `github.com/huin/goupnp` und
 `github.com/jackpal/go-nat-pmp`, Rust `igd-next`, JS `@achingbrain/nat-port-mapper`
@@ -1754,7 +1761,7 @@ Sybil-Angriffe teuer sind, und wir müssen sie nicht betreiben.
    ohne Internet.
 2. **pkarr bleibt die erste Wahl** für weltweite Discovery ohne eigene Server
    (optional, Standard aus, 14.2).
-3. **Eigene Kademlia-DHT als Option für später** (Phase 4b), nur wenn sich zeigt, dass
+3. **Eigene Kademlia-DHT als Phase 4c** (entschieden 2026-12-21; früher: Option, nur wenn sich zeigt, dass
    `$lookup` plus pkarr nicht reichen, z. B. für große Netze ohne Relays oder wenn die
    Mainline-DHT nicht erreichbar ist. Ohne libp2p, im eigenen Format.
 4. Für Container und Kubernetes, wo Multicast oft fehlt: **Bootstrap-Liste** aus Tickets
@@ -1799,6 +1806,9 @@ Sybil-Angriffe teuer sind, und wir müssen sie nicht betreiben.
 - E1: Reicht für den Anfang mDNS + `$lookup` + pkarr (Empfehlung), und die eigene DHT
   kommt nur bei Bedarf als Phase 4b?
 - E2: Soll die Bootstrap-Liste für Kubernetes (Headless-Service) schon in Phase 4?
+
+Antwort zu E1 (2026-12-21): mDNS, `$lookup` und pkarr sind gebaut (4.5–4.7); die eigene
+DHT kommt fest als **Phase 4c** nach NAT und Relay (Phase 4b).
 
 ## 21. Befunde aus Schritt 2.1: Zustandsautomat – ✅ übernommen in SPEC 0.13 (6.2, 6.3, Anhang E)
 
@@ -2581,3 +2591,22 @@ Pakete: Rust nutzt `socket2` direkt, das über `tokio` schon im Lockfile war.
 Offen bleiben: IPv6-Multicast (`ff02::fb`); in Rust bei `0.0.0.0` nur die Adresse der
 Standardroute; ein echtes LAN mit mehreren Rechnern; Auskunft und Widerrufe über alle
 Knoten (14.4).
+
+## 54. pkarr – ✅ übernommen in SPEC 0.48 (2, 11.4, A.3, A.5)
+
+Schritt 4.7 in Go, TS und Rust mit gemeinsamen Vektoren (`vectors/pkarr.json`). Keine neuen
+Pakete: Rust nutzt `chacha20poly1305` direkt, das über `snow` schon im Lockfile war.
+
+| Nr. | Befund | Umsetzung |
+|---|---|---|
+| P1 | Das Format von pkarr (Design-Dokumente im Repository `pubky/pkarr`): signiertes Paket `schlüssel ‖ signatur ‖ uint64be(µs) ‖ dns`, signiert in BEP44-Form; der Relay bekommt es ohne den Schlüssel, der in der URL steht. | Genau so übernommen, damit echte pkarr-Relays unsere Einträge annehmen. Namen relativ zum Schlüssel: `_alligator.<z32>`. |
+| P2 | Bibliotheken: Rust `pkarr` bringt DHT-Client und HTTP-Stack mit, JS `@synonymdev/pkarr` ebenso, für Go gibt es keine. Byte-gleiche Vektoren wären so nicht möglich. | Eigene Umsetzung, etwa 250 Zeilen pro Sprache, nur der Relay-Client. Die DHT spricht der Relay. |
+| P3 | Was steht im Eintrag? Ein Adress-Record mit `static-ek` passt nicht in 1000 Byte. | Das Ticket ohne `static-ek` mit den Adressen des eigenen Records; 16 IPv6-Adressen passen. Den Record holt der Sucher danach per `$lookup`. |
+| P4 | Ein Angreifer kann einen alten, echt signierten Eintrag ausliefern. | Kein Ablauf beim Lesen: Ein alter Eintrag liefert höchstens veraltete Adressen, der Noise-Handshake prüft den Schlüssel. Nur Einträge mehr als 5 min in der Zukunft werden verworfen (wie beim Record). |
+| P5 | Strenge beim Lesen, gleich in allen Sprachen. | Feste Reihenfolge der sieben Fehler (`size`, `signature`, `future`, `dns`, `txt`, `decrypt`, `ticket`); TXT nur mit Klasse genau IN; Name ohne Groß-/Kleinschreibung; base32 und z-base32 nur kanonisch. 22 Fälle in den Vektoren. |
+| P6 | pkarr an- und abschalten, und welche Relays (Datenschutz D9: Ausland). | `pkarr` in `node.json` als Liste der Relays, Standard leer = aus (14.2). Mit Metadaten-Stufe 2 ein Fehler mit dem neuen Code `conflict`. |
+| P7 | Rust hat keinen HTTP-Client im Projekt; `reqwest` wäre ein großes neues Paket. | Eigener kleiner HTTP/1.1-Client (`Connection: close`, `Content-Length` oder `chunked`), nur `http://`, bis TLS in Phase 5 kommt. |
+| P8 | Tests dürfen nicht weltweit veröffentlichen. | `servePkarrRelay` in JS: Relay im Speicher, prüft Signatur, 409 für Älteres. Interop gegen ihn auf 127.0.0.1; Go und Rust haben einen eigenen kleinen Relay im Test. Er taugt auch für ein eigenes Netz ohne DHT. |
+
+Offen bleiben: ein Test mit einem öffentlichen Relay und der Mainline-DHT (nur nach
+Rückfrage); `https://` in Rust (Phase 5).

@@ -78,6 +78,7 @@ import { connectHello, recv, send } from "../js/src/transport.ts";
 import { createIdentity, parsePeerIdText, peerIdText } from "../js/src/identity.ts";
 import { createRoot, inspectToken, issueToken, rootIdEd25519, rootIdText, signRevocation, tokenText, type IssuedToken } from "../js/src/roots.ts";
 import { loadBiscuit, tokenPrecheck } from "../js/src/biscuit.ts";
+import { servePkarrRelay } from "../js/src/pkarr.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -747,6 +748,37 @@ for (const prof of profiles) {
 	}
 }
 
+// pkarr (PLANUNG 4.7): ein Test-Relay in diesem Prozess auf 127.0.0.1 (keine öffentlichen
+// Relays, keine DHT). Jeder Server veröffentlicht, jeder Client findet ihn und ruft echo
+// auf; pro Server einmal ohne --dial-loopback (Loopback wird verworfen) und einmal mit
+// falschem appKey (nicht zu entschlüsseln).
+type PkarrRow = { profile: Profile; server: Lang; client: Lang; cell: Cell };
+const pkarrRows: PkarrRow[] = [];
+const relay = await servePkarrRelay({ host: "127.0.0.1", port: 0 });
+const relayUrl = `http://127.0.0.1:${relay.port}`;
+for (const prof of profiles) {
+	for (const server of langs) {
+		const s = await startServer(server, prof, 0, ["--announce-self", "--pkarr", relayUrl]);
+		try {
+			const base = ["--profile", prof, "--pkarr-find", s.peerId, "--pkarr-relay", relayUrl];
+			for (const client of langs) {
+				const r = await runClient(client, s.port, [...base, "--dial-loopback"]);
+				const ok = r.code === 0 && r.out === "ok pkarr addrs=1 dialable=1";
+				pkarrRows.push({ profile: prof, server, client, cell: { ok, text: ok ? "ok" : "FEHLER", detail: r.out } });
+			}
+			const no = await runClient(server, s.port, base);
+			const wrong = await runClient(server, s.port, [...base, "--dial-loopback", "--app-key", "anders"]);
+			const ok = no.code === 0 && no.out === "ok pkarr addrs=1 dialable=0" && wrong.code === 0 && wrong.out === "ok pkarr error=decrypt";
+			pkarrRows.push({ profile: prof, server, client: server, cell: { ok, text: ok ? "ok" : "FEHLER", detail: `ohne Loopback / falscher appKey: ${no.out} | ${wrong.out}` } });
+		} catch (e) {
+			pkarrRows.push({ profile: prof, server, client: server, cell: { ok: false, text: "FEHLER", detail: (e as Error).message } });
+		} finally {
+			await stopChild(s.child);
+		}
+	}
+}
+await relay.close();
+
 console.log("\nAdressen finden (4.5, $lookup über B, ein Hop): Profil, B, C, A:");
 for (const r of lookupRows) console.log(`${r.profile.padEnd(9)}${r.b.padEnd(6)}${r.c.padEnd(6)}${r.a.padEnd(6)}${r.cell.ok ? "ok" : `FEHLER ✗  ${r.cell.detail}`}`);
 const lookupFailed = lookupRows.filter((r) => !r.cell.ok).length;
@@ -755,5 +787,10 @@ console.log("\nmDNS (4.6, Unicast auf Loopback): Profil, Server, Client:");
 for (const r of mdnsRows) if (!r.cell.ok) console.log(`${r.profile.padEnd(9)}${r.server.padEnd(6)}${r.client.padEnd(6)}FEHLER ✗  ${r.cell.detail}`);
 const mdnsFailed = mdnsRows.filter((r) => !r.cell.ok).length;
 const mdnsPairs = mdnsRows.length - profiles.length * langs.length;
+console.log("\npkarr (4.7, Test-Relay auf Loopback): Profil, Server, Client:");
+for (const r of pkarrRows) if (!r.cell.ok) console.log(`${r.profile.padEnd(9)}${r.server.padEnd(6)}${r.client.padEnd(6)}FEHLER ✗  ${r.cell.detail}`);
+const pkarrFailed = pkarrRows.filter((r) => !r.cell.ok).length;
+const pkarrPairs = pkarrRows.length - profiles.length * langs.length;
+console.log(pkarrFailed === 0 ? `pkarr: alle ${pkarrRows.length} Prüfungen bestanden (${pkarrPairs} Kombinationen, ${pkarrRows.length - pkarrPairs} ohne Loopback und mit falschem appKey)` : `pkarr: ${pkarrFailed} Fehler`);
 console.log(mdnsFailed === 0 ? `mDNS: alle ${mdnsRows.length} Prüfungen bestanden (${mdnsPairs} Kombinationen, ${mdnsRows.length - mdnsPairs} mit falschem appKey)` : `mDNS: ${mdnsFailed} Fehler`);
-process.exit(failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 ? 0 : 1);
+process.exit(failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);
