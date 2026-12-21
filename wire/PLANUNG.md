@@ -1,0 +1,2494 @@
+# Wire v2 – Planung
+
+Stand: 2026-12-20. Bezieht sich auf [SPEC.md](SPEC.md) (jetzt Entwurf 0.9).
+
+Dieses Dokument enthält:
+
+- **Abschnitt 1:** Befunde aus der Durchsicht der SPEC 0.2 mit Änderungsvorschlägen
+- **Abschnitt 2:** Entscheidungen, die vor Phase 1 noch fehlen
+- **Abschnitte 3–6:** Phasen 1 bis 4 im Detail, mit Abnahmekriterien
+- **Abschnitt 7:** Formulierungen für die offenen L-Punkte (Vorschlag für SPEC 0.4)
+- **Abschnitt 8:** Sicherheit: Bedrohungsmodell, Härtung (S1–S12), Quantencomputer (Q1–Q3),
+  Schutz der Metadaten (8.8, M1–M10) und die vorgezogene PQ-Authentisierung (8.9)
+- **Abschnitt 9:** `alligator-admin`, das neue Verwaltungswerkzeug (Vorschlag)
+- **Abschnitt 10:** Verbindungen: automatischer Aufbau, NAT-Traversal, Lastverteilung (ohne libp2p)
+- **Abschnitt 11:** Datenschutz: DSGVO und Schweizer DSG
+- **Abschnitt 12:** was ich von dir brauche
+
+Reihenfolge der Phasen: 1 → **1b (`pq` mit PQ-Authentisierung)** → 2 → **2b (Metadaten-Stufe 2)**
+→ 3 → **3b (`alligator-admin`, Admin-API; Schritte in 5b)** → 3c (Workflows, offen) und 4 mit Verbindungsmanager und Lastverteilung (parallel möglich)
+→ **4b (NAT: Relay, Hole Punching)** → 5 → 6 → 7.
+Alle Phasen in JS, Go und Rust.
+
+**Status:** Alle Befunde sind in die SPEC übernommen (siehe deren Anhang D):
+B1–B8, L12, L13 in 0.3; L1–L3, L5–L11, L14, S1–S12, `pq` als Standard (Q1), der
+Stufenplan für Signaturen (Q2/Q3) und der Zustandsautomat (Anhang E) in 0.4.
+L4 ist durch `$present` (B6) gelöst. Dieses Dokument bleibt als Begründung und als
+Arbeitsplan für die Phasen.
+
+In **0.5** übernommen: Schutz der Metadaten (8.8, SPEC 5.3) und die vorgezogene
+PQ-Authentisierung der Peers samt hybriden Roots (8.9, SPEC 4.1 und 8.11).
+
+---
+
+## 1. Befunde aus der Durchsicht
+
+### 1.1 Vor Phase 1 zu klären (betrifft das Wire-Format von Phase 1) – ✅ übernommen in 0.3
+
+| Nr | Abschnitt | Problem | Vorschlag |
+|---|---|---|---|
+| B1 | 6.1, 6.2 | **ID-Wiederverwendung nach Abbruch ist nicht sicher.** Der Aufrufer bricht mit `ERROR 499` ab, hält den Aufruf damit für beendet und vergibt die ID sofort neu. Unterwegs befindliche `ITEM`s oder ein `DONE` des Aufgerufenen zum *alten* Aufruf landen dann beim *neuen*. | Der Aufrufer gibt eine ID erst frei, wenn er vom Aufgerufenen `DONE` oder `ERROR` erhalten hat. Der Aufgerufene beantwortet ein `ERROR` des Aufrufers mit `ERROR 499`, sofern er den Aufruf nicht schon beendet hat. Ein `CALL` mit einer noch aktiven ID ist eine Protokollverletzung (siehe B2). Kosten: höchstens 4 Byte pro Abbruch. |
+| B2 | 5, 6.4 | **Fehler auf Verbindungsebene sind nicht definiert.** Bei ungültigem CBOR, einem unbekannten Frame-Typ oder einem MAC-Fehler gibt es keine ID, an die man ein `ERROR` senden könnte. | Neuer Abschnitt „Verbindungsfehler“: In diesen Fällen MUSS die Verbindung ohne weitere Nachricht geschlossen werden. `ERROR 400` gilt nur für Fehler innerhalb eines Aufrufs. Offene Aufrufe enden dann lokal mit einem Code, der nie gesendet wird (Vorschlag: 502 „Verbindung verloren“). |
+| B3 | 5 | **Die maximale Frame-Größe steht nur indirekt in der SPEC.** Ein Frame kann nicht über mehrere Noise-Nachrichten verteilt werden. Damit ist jeder Wert auf etwa 65 KB begrenzt. | Ausdrücklich festhalten: Ein Frame MUSS in eine Noise-Nachricht passen (≤ 65519 Byte). Größere Daten werden über einen Stream (kind 1 bis 3) in Teilen übertragen. Zusätzlich eine maximale Schachtelungstiefe beim Decodieren festlegen (Vorschlag: 32), als Schutz gegen DoS. |
+| B4 | 1, 4 | **Die Prüfung der Schlüssel fehlt.** Ein Ed25519-Public-Key mit kleiner Ordnung oder in nicht kanonischer Codierung ergibt ein X25519-DH-Ergebnis aus lauter Nullen. | Peer-IDs mit nicht kanonischem oder kleinordnungigem Schlüssel MÜSSEN abgelehnt werden. Ein DH-Ergebnis aus lauter Nullen MUSS zum Abbruch führen. Hinweis für die SPEC: `P` und `−P` ergeben denselben X25519-Schlüssel, weil `u` nur von `y` abhängt. Wer den Schlüssel zu `P` hat, kann sich also auch als `−P` ausgeben. Das ist unschädlich, weil beide IDs nur demselben Besitzer gehören können und Tokens an die volle Peer-ID gebunden sind. Es gehört aber in die SPEC, damit niemand Peer-IDs über den X25519-Schlüssel vergleicht. |
+| B5 | 6.3 | **Es gibt keine Grenze für gleichzeitige Aufrufe.** Credits begrenzen nur Stream-Items. Aufrufe mit kind 0 und neue Streams kann ein Peer beliebig viele öffnen. | Neue Grenze: maximal offene eingehende Aufrufe pro Verbindung (Vorschlag: 64). Was darüber hinausgeht, wird mit einem neuen Code **429** („zu viele Aufrufe“) abgelehnt. |
+| B6 | 7.1 | **Es fehlt Platz für künftige Protokoll-Methoden.** Anwendungen beginnen bei ID 4. Jede neue `$`-Methode würde mit bestehenden Manifesten kollidieren. Mindestens zwei werden absehbar gebraucht: `$describe` für die Beschreibungen, die laut Abschnitt 7 nicht ins Manifest gehören, damit eine CLI sie bei jedem Knoten gleich abfragen kann, und `$present` für Tokens, die ein Peer während einer laufenden Verbindung nachreicht (siehe L4). | IDs 0–7 reservieren, Anwendungsmethoden beginnen bei 8. Gleich festlegen: 4 = `$describe` (`[]` → Map Name → `{desc, usage}`), 5 = `$present`; 6 und 7 bleiben frei. Damit bleiben 16 IDs mit 1 Byte für Anwendungen. Im Beispiel bekommt `echo` dann ID 8; `CALL` bleibt 8 Byte groß. |
+| B7 | 4 | **Der Responder kann zu früh senden.** Nachricht 1 kann ein Replay sein. Nach den Noise-Sicherheitseigenschaften (Ziel-Eigenschaft 4 statt 5) ist dem Responder erst nach der ersten gültigen Transport-Nachricht des Initiators sicher, dass dieser live ist. | Der Responder SOLL keine eigenen `CALL`s oder `NOTIFY`s senden, bevor er eine gültige Transport-Nachricht des Initiators erhalten hat. Das kostet praktisch nichts: `$token` holt er ohnehin erst beim ersten `CALL`. |
+| B8 | 4 | **Die Versionsnummer im HELLO hat keine Wirkung.** Der Prologue enthält schon `alligator-wire/2`. Bei einer anderen Version scheitert bereits die erste Nachricht, ein HELLO mit Version ≠ 2 kommt also nie an. | Das Feld umdeuten zu `features: uint` (Bitfeld für optionale Erweiterungen, 0 = Basis). Es bleibt 1 Byte groß, ermöglicht aber kompatible Erweiterungen innerhalb von v2. |
+
+### 1.2 Vor späteren Phasen zu klären – ✅ übernommen in 0.4
+
+| Nr | Phase | Abschnitt | Problem | Vorschlag |
+|---|---|---|---|---|
+| L1 | 3 | 8.6 | **Das Attenuation-Beispiel widerspricht sich.** Zusammen erlauben die drei Checks gar nichts, denn der zweite verlangt `method("friends.put")`, der erste aber eine Methode aus `["echo","lb.addrs"]`. | Beispiel mit `or` schreiben: `check if method($m), ["echo","lb.addrs"].contains($m) or method("friends.put"), arg(0,$k), [hex:…].contains($k);` (`or` in Checks gibt es in v3.0, laut Recherche bestätigt). |
+| L2 | 3 | 8.5 | **Die Cache-Regel ist zur Laufzeit nicht prüfbar.** Ob eine Entscheidung von `arg(…)` abhängt, sieht der Authorizer dem Ergebnis nicht an. | Statisch prüfen: Kommt in irgendeinem Block der vorgelegten Tokens das Prädikat `arg` vor, wird nicht gecacht. Bei neuen Widerrufen wird der Cache geleert. |
+| L3 | 3 | 8.3 | Die Toleranz für Uhrabweichungen bei `time` fehlt. | Empfehlung: Abläufe mit ±5 min Toleranz ausstellen. In der SPEC festhalten, dass Knoten eine synchronisierte Uhr brauchen. |
+| L4 ✅ | 3 | 8.7 | **Ein Token lässt sich nicht nachreichen.** Neue Tokens gibt es nur über das HELLO, also nur mit einer neuen Verbindung. | `$present([* token-ref])` (ID 5, siehe B6), oder bewusst „Reconnect“ festschreiben. |
+| L5 | 3/7 | 8.8 | **Die Verteilung der Widerrufe ist offen.** Root-Schlüssel sind offline. Wer `$revocations` beantwortet, wie oft abgefragt wird und wie aktuell die Liste ist, steht nirgends. Ein Knoten kann Widerrufe auch zurückhalten. | `$revocations` immer erlauben, denn es sind öffentliche, signierte Daten (mit Rate-Limit). Kurze Token-Laufzeiten (z. B. 30 bis 90 Tage) als Hauptmittel, Widerruf als Ergänzung. Ein Abfrageintervall als SOLL angeben. |
+| L6 | 4 | 2 | **Der Bezugspunkt von `ttl` ist unklar.** Gilt `ttl` ab Empfang, verlängert jedes Weiterreichen den Record. | `seq` = Unix-Zeit in ms (übersteht Neustarts ohne gespeicherten Zähler). Ablauf = `seq/1000 + ttl`. |
+| L7 | 4 | 2, 8.8 | **Die Signaturen sind nicht voneinander getrennt.** Derselbe Ed25519-Schlüssel signiert Adress-Records, Widerrufe und (als Root) Biscuit-Blöcke. | COSE `external_aad` = `"alligator-wire/2 addr"` bzw. `"alligator-wire/2 revoke"`. Das kostet auf der Leitung 0 Byte. |
+| L8 | 4 | 2 | **pkarr passt nicht zur Textform.** pkarr verwendet z-base32 des rohen 32-Byte-Schlüssels (52 Zeichen) und eigene DNS-Pakete, nicht die 56 Zeichen lange Textform. | Die Abbildung festlegen: pkarr-Label aus dem Public-Key, Adress-Record als TXT- oder Binär-Record darin. |
+| L9 | 2 | neu | **Doppelte Verbindungen sind nicht geregelt.** Wählen sich zwei Peers gleichzeitig an, entstehen zwei Verbindungen. | Regel: Behalten wird die Verbindung, deren Initiator die bytewise kleinere Peer-ID hat. Die andere wird geschlossen, sobald sie keine offenen Aufrufe mehr hat. |
+| L10 | 2 | 6.4 | Es gibt keinen Bereich für Fehlercodes der Anwendung. | 400–599 für das Protokoll, ≥ 1000 frei für Anwendungen. |
+| L11 | 2 | 6 | Falsch adressierte Aufrufe sind nicht geregelt: `NOTIFY` an eine Methode mit kind ≠ 4, `CALL` an eine Methode mit kind 4. | `NOTIFY` still verwerfen, `CALL` mit `ERROR 400` ablehnen. |
+| L12 ✅ | 1 | 5 | Nagle ist nicht erwähnt. | `TCP_NODELAY` setzen. Die Bündelung im Protokoll übernimmt die Aufgabe von Nagle. |
+| L13 ✅ | – | 4 | Kleiner Rechenfehler: Der erste `token-ref` kostet 18 Byte (dazu kommt der Array-Header), jeder weitere 17. | Text korrigieren. |
+| L14 | 7 | 1.1 | Bei `pq` ist die Identität des Initiators in Nachricht 1 weiter nur klassisch geschützt (`es`). | Als Hinweis aufnehmen. Unkritisch, weil HELLO_I nur öffentliche Daten enthält. |
+
+---
+
+## 2. Entscheidungen vor Phase 1
+
+| Punkt | Stand | Vorschlag |
+|---|---|---|
+| Sprachen | **JS, Go und Rust von Anfang an**, in jeder Phase alle drei | Drei unabhängige Implementierungen mit verschiedenen Bibliotheken (eigenes Noise in JS, `flynn/noise`, `snow`) prüfen sich gegenseitig. Jede Phase dauert dadurch länger. Falls Rust eine Phase aufhält, darf es höchstens eine Phase zurückliegen. |
+| Rust-Toolchain | **nicht installiert** | aktuelles stabiles Rust über `rustup`; `rust-version` im `Cargo.toml` festlegen |
+| Go-Toolchain | **nicht installiert** (lokal ist nur Node v24.19.0 vorhanden) | aktuelles Go installieren (derzeit 1.27; `crypto/mlkem` gibt es ab 1.24, die deterministischen Testhilfen `crypto/mlkem/mlkemtest` ab 1.26) |
+| JS oder TS | **entschieden (2026-12-20)** | **TypeScript ohne Build-Schritt**: Node führt `.ts` seit v24.12 stabil und ohne Flag aus (lokal v24.19.0). Nicht erlaubt sind `enum`, `namespace` mit Code, Parameter-Properties, `import x = …` und Dekoratoren; Importe brauchen die Endung `.ts`, Typ-Importe `import type`. Prüfung mit `tsc --noEmit` (mit `erasableSyntaxOnly`), Tests mit `node:test`. **Browser** (Phase 5) können kein `.ts` ausführen: Für sie entstehen beim Veröffentlichen `.js`-Dateien durch reines Entfernen der Typen (`module.stripTypeScriptTypes` aus Node), ohne Bundler. |
+| Code-Stil | **entschieden (2026-12-20)** | **Funktionen statt Klassen.** Daten sind einfache Typen (TS `type`, Go/Rust `struct` mit öffentlichen Feldern), alle Logik steckt in freien Funktionen der Module (`createIdentity`, `parsePeerId`, …). Factory-Funktionen geben einfache Objekte zurück. Keine Klassen in TS, keine Methoden-Sammlungen auf Typen in Go; in Rust freie Funktionen, `enum` nur für Fehler und Auswahlwerte. Kleine Module nach Thema, Tests neben dem Code (`*.test.ts`; Go `*_test.go`; Rust `tests/`). |
+| Versionskontrolle | **entschieden (2026-12-20)**: Monorepo `alligator`, Wire v2 im Unterordner `wire/` (vorher eigener Ordner `alligator-wire`, verschoben am 2026-12-20, noch ohne Commits) | ein Git-Repo im Wurzelordner `alligator` |
+| Adressen in Phase 1 | Multiaddr kommt erst in Phase 4 | In Phase 1 nur `{host, port}`. Multiaddr kommt in Phase 4 dazu. |
+
+### 2.1 Verzeichnisstruktur
+
+```
+alligator/wire/        (Monorepo alligator)
+  SPEC.md
+  uebersicht.html     Zusammenfassung (Quelle der Übersichtsseite)
+  PLANUNG.md
+  vectors/            JSON-Testvektoren, von allen drei Implementierungen gelesen
+    identity.json     Seed → Peer-ID → Textform → X25519
+    noise-ik.json     Handshake mit festen Ephemeral-Keys inkl. HELLO
+    frames.json       Frame → CBOR-Bytes (hex)
+    manifest.json     Manifest → Bytes → manifest-hash
+    multiaddr.json    Multiaddr Text ↔ Bytes, Aliase, ungültige Formen (4.2)
+    address-record.json  Adress-Records erzeugen, prüfen, Speicher (4.3)
+    ticket.json       Tickets alg1…: erzeugen, Aliase, ungültige (4.4)
+  js/                 Paket `@alligator/wire`
+    src/identity.ts  src/noise.ts  src/frames.ts  src/manifest.ts
+    src/conn.ts      src/node.ts   src/tcp.ts
+    test/
+  go/                 Modul `…/alligator/wire`
+    identity.go  noise.go  frames.go  manifest.go  conn.go  node.go
+    cmd/vectors/      erzeugt vectors/*.json
+    cmd/peer/         Test-Peer für die Interop-Tests
+  rust/               Crate `alligator-wire`
+    src/identity.rs  src/noise.rs  src/frames.rs  src/manifest.rs
+    src/conn.rs      src/node.rs
+    src/bin/peer.rs   Test-Peer für die Interop-Tests
+    tests/fuzz.rs     Fuzzing mit eigenem Mutator (2.7); cargo-fuzz-Ziele erst mit einer Linux-CI
+  interop/            startet JS-, Go- und Rust-Peers in allen 9 Kombinationen (Node-Skript)
+```
+
+**Referenz für die Testvektoren** ist Go, weil es dort fertige, unabhängige Bibliotheken gibt (`flynn/noise`, `x/crypto`). Die eigene Noise-Implementierung in JS wird zuerst gegen die cacophony-Vektoren für `Noise_IK_25519_ChaChaPoly_BLAKE2s` geprüft und danach gegen die Vektoren aus Go. Rust prüft dieselben Vektoren mit `snow` (feste Ephemeral-Keys über `Builder::fixed_ephemeral_key_for_testing_only`) und erzeugt zusätzlich einen eigenen Handshake, der mit dem aus Go übereinstimmen muss. Damit ist jeder Vektor von zwei fertigen Bibliotheken bestätigt. Feste Ephemeral-Keys setzt man bei `flynn/noise` v1.1.0 über `Config.Random` (wie in dessen `vector_test.go`), nicht über `Config.EphemeralKeypair`. Die cacophony-Datei mit dem IK-Vektor: `https://raw.githubusercontent.com/haskell-cryptography/cacophony/master/vectors/cacophony.txt`.
+
+**Festgelegte Versionen:** `flynn/noise` v1.1.0 (der Hauptzweig markiert `DH25519` als veraltet, siehe 8.7), `filippo.io/edwards25519` **≥ v1.1.1** (ältere Versionen haben die Lücke CVE-2026-26958), `biscuit-go` unter dem neuen Pfad `github.com/eclipse-biscuit/biscuit-go/v2`.
+
+**Rust-Bibliotheken** (vorgesehen, Funktionen im ersten Schritt von Phase 1 zu prüfen):
+
+| Zweck | Crate | Benötigte Funktionen |
+|---|---|---|
+| Noise | `snow` | IK mit BLAKE2s/ChaChaPoly; `fixed_ephemeral_key_for_testing_only` für Vektoren; `get_handshake_hash()` und `dangerously_get_raw_split()` für `pq` (SPEC 4.1) |
+| Ed25519 → X25519 | `ed25519-dalek` 2.x | `VerifyingKey::to_montgomery()`, `is_weak()` für die Schlüsselprüfung, `SigningKey::to_scalar_bytes()` |
+| BLAKE2s | `blake2` | `Blake2s256` |
+| CBOR | `minicbor` | schreibt in der Reihenfolge der Aufrufe, damit deterministisch für Manifest und COSE |
+| ML-KEM (1b) | `ml-kem` | ML-KEM-768; deterministisches Kapseln für Vektoren |
+| Async | `tokio` | TCP, Tasks, Kanäle |
+| Biscuit (3) | `biscuit-auth` 7.0.0 | kann bis Datalog v3.3, deshalb Blockversion prüfen (SPEC 8.2) |
+| Multiaddr, mDNS, pkarr (4) | `multiaddr`, `mdns-sd`, `pkarr` 9.0.0 | – |
+
+---
+
+## 3. Phase 1 im Detail
+
+Umfang: Identität, Noise IK über TCP, HELLO, alle Frame-Typen im Codec, Manifest mit `$manifest`, Aufrufe mit kind 0. Streams, Credits und `notify` folgen in Phase 2.
+
+| Schritt | Inhalt | Ergebnis |
+|---|---|---|
+| 1.1 ✅ | **Identität**: Seed → Ed25519 → Peer-ID (34 Byte) → Textform; Ed25519 → X25519 (privat/öffentlich); Schlüsselprüfung nach B4 | `vectors/identity.json` (aus Go), JS- und Rust-Tests grün. **Erledigt 2026-12-20**: auch die `pq`-Peer-ID mit ML-KEM-Schlüssel; 4 Identitäten, 78 ungültige Peer-IDs, 9 ungültige Textformen; Go, TypeScript und Rust grün. |
+| 1.2 ✅ | **Noise IK**: Go mit `flynn/noise`, Rust mit `snow`. In JS eigene `CipherState`/`SymmetricState`/`HandshakeState`, nur für IK, mit `@noble/*` | JS und Rust bestehen die cacophony-Vektoren. `vectors/noise-ik.json` aus Go, JS und Rust reproduzieren es bytegenau. **Erledigt 2026-12-20**: alle drei bytegleich, Nachricht 1 = 151 Byte, Nachricht 2 = 67 Byte wie in SPEC 4; falscher `appKey`, falsches Profil, veränderte Nachricht und Schlüssel kleiner Ordnung werden abgelehnt. `snow` prüft das DH-Ergebnis nicht auf Nullen, deshalb eigener Resolver in Rust (SPEC A.5). |
+| 1.3 ✅ | **Transport**: TCP, 2-Byte-Längenpräfix, Noise-Transport ver- und entschlüsseln, Grenzen nach B3, `TCP_NODELAY` | Tests mit Nachrichten an der Grenze (65519/65520 Byte). **Erledigt 2026-12-20**: Handshake über TCP mit 10 s Zeitgrenze, stilles Scheitern nach 0–1 s, MAC-Fehler und Länge 0 schließen die Verbindung, 65519 Byte gehen durch, 65520 werden abgelehnt. Vorgezogen aus 1.9: Test-Peers in allen drei Sprachen und `node interop/run.ts`, alle 9 Kombinationen bestehen (bisher nur Transport mit Echo). Grenzen für Verbindungen pro IP usw. (9.2) kommen mit dem Knoten. |
+| 1.4 ✅ | **CBOR und Frames**: deterministische Codierung, Decoder mit Prüfung nach CDDL (Anhang C), Schachtelungstiefe, Verbindungsfehler nach B2 | `vectors/frames.json`, Negativtests (Müll, falsche Typen, zu tief verschachtelt). **Erledigt 2026-12-20**: eigener kleiner Codec in allen drei Sprachen nach dem Wertemodell in Abschnitt 13 (Vorschlag). 38 Werte, 29 ungültige Werte, 15 Frame-Folgen, 30 ungültige Frames; alle drei Sprachen grün. Go prüft zusätzlich gegen `fxamacker/cbor` im Modus „Core Deterministic“. `echo("hi")` = 8 + 6 Byte wie in SPEC 6.2. |
+| 1.5 ✅ | **HELLO**: Austausch, Prüfung Peer-ID ↔ `rs`, Feld `features` nach B8, Sendesperre des Responders nach B7 | Negativtests: falscher appKey, falsche Peer-ID, Peer-ID passt nicht zu `rs`. **Erledigt 2026-12-20**: HELLO_I/HELLO_R im Profil `classic` mit `token-ref`s und fester Größe ab Metadaten-Stufe 1; Aushandlung der Stufe; Peer-ID ↔ `rs` beim Responder; Sendesperre als `MayInitiate`/`mayInitiate`/`may_initiate`. `vectors/hello.json` mit 17 gültigen und 28 ungültigen HELLOs; alle drei Sprachen grün. Interop über alle 9 Kombinationen mit echtem HELLO (Server Stufe 0, Client Stufe 1, beide wenden Stufe 1 an). Befunde: Abschnitt 14. |
+| 1.6 ✅ | **Manifest**: Aufbau, Sortierung, Hash, `$manifest`, Cache im Speicher (persistenter Cache in Phase 3 zusammen mit dem Token-Cache) | `vectors/manifest.json`; Test bei falschem Hash. **Erledigt 2026-12-20**: Codieren mit Sortierung nach UTF-8-Bytes, strenges Lesen, `manifest-hash`, Prüfung des `$manifest`-Ergebnisses gegen den Hash aus dem HELLO, Suche nach Namen, Cache nach (Peer-ID, Hash) mit LRU und Obergrenze 1000 (S5). 6 gültige und 19 ungültige Manifeste, 6 nicht codierbare Listen, 3 falsche Hashes; alle drei Sprachen grün. Die Test-Peers tragen den Hash ihres Manifests im HELLO, der Interop-Lauf prüft ihn sprachübergreifend. `$manifest` über die Leitung kommt mit den Aufrufen in 1.7. Befunde: Abschnitt 15. |
+| 1.7 ✅ | **Aufrufe (kind 0)**: `CALL`/`DONE`/`ERROR`, ID-Vergabe nach Parität und B1, 404/500/400, Grenze nach B5 (429) | Unit-Tests pro Sprache. **Erledigt 2026-12-20**: Aufrufschicht in allen drei Sprachen nach Anhang E (kind 0): kleinste freie ID nach Parität, Freigabe erst nach DONE/ERROR der Gegenseite (B1), Abbruch mit 499, ITEM zu kind 0 → 400, Codes nach 6.4, 429 ab 64 offenen eingehenden Aufrufen, Verbindungsfehler bei falscher Parität, aktiver ID und ungültigem CBOR, Sendesperre des Responders (wartet bis zur ersten Nachricht), `$manifest` und `$describe`, Aufruf über den Namen mit Manifest-Cache, Idle-Timeout 5 min. Dazu die Grenzen aus 9.2 im Listener: insgesamt, pro Peer-ID, pro IPv4 bzw. IPv6-/64, laufende Handshakes, Handshakes pro IP und Sekunde. Interop: alle 9 Kombinationen mit echo (Text, Map, 60 000 Byte), 404, 400, `$describe` und einem Rückruf vom Responder zum Initiator. Befunde: Abschnitt 16. |
+| 1.8 ✅ | **Bündelung**: JS sammelt Frames und schreibt sie per `queueMicrotask` gesammelt; Go und Rust leeren die Schreib-Queue nicht blockierend vor dem Verschlüsseln (Rust: `try_recv` auf dem `mpsc`-Kanal des Schreib-Tasks); Aufteilen bei > 65519 Byte | Test: 100 gleichzeitige Aufrufe ergeben deutlich weniger als 100 Noise-Nachrichten. **Erledigt 2026-12-20**: Schreib-Warteschlange in allen drei Sprachen, Aufteilen bei 65519 Byte; dazu das Padding der Datenphase nach Stufe 1 (Padmé mit `PAD`-Frames, 5.3), das bisher fehlte. 100 gleichzeitige Aufrufe: TypeScript 1 Nachricht pro Richtung, Rust 1–2, Go 5–21. `vectors/padding.json` (21 Padmé-Werte, 13 aufgefüllte Nachrichten, auch mit zwei `PAD`s). Interop: alle 9 Kombinationen mit 50 gleichzeitigen Aufrufen in Stufe 1. Befunde: Abschnitt 17. |
+| 1.9 ✅ | **Interop**: `interop/` startet Server und Client in allen **9 Kombinationen** (jede Sprache als Client gegen jede als Server) | ein Befehl, der die ganze Matrix ausführt und als Tabelle ausgibt. **Erledigt 2026-12-20**: `node interop/run.ts` prüft pro Kombination vier Dinge: Aufrufe (inkl. 100 × `echo` und 50 gleichzeitige), Bytes in Stufe 0 und 1 über einen zählenden Proxy, Negativtests (falscher appKey, falsche Peer-ID, danach antwortet der Server weiter). Gemessen in allen 9 Kombinationen: Handshake ohne Tokens **222 Byte**, `echo("hi")` warm **26/24 Byte** (Stufe 0); **498 Byte** und **82/82 Byte** (Stufe 1, bestätigt Befund H1). Laufzeit etwa 20 s. Damit sind alle Abnahmekriterien aus 3.2 erfüllt. |
+
+### 3.1 API-Skizze
+
+```ts
+// JS / TS
+const node = await createNode({ seed, appKey, profile: 'classic' })
+node.method('echo', { kind: 0 }, async ([s]) => s)
+await node.listen({ host: '127.0.0.1', port: 4239 })
+const conn = await node.connect(peerId, { host: '127.0.0.1', port: 4239 })
+await conn.call('echo', ['hi'])            // → 'hi'
+```
+
+```go
+// Go
+n, _ := wire.NewNode(wire.Config{Seed: seed, AppKey: "…"})
+n.Handle("echo", wire.Unary(func(ctx context.Context, args []any) (any, error) {
+    return args[0], nil
+}))
+ln, _ := n.Listen("tcp", "127.0.0.1:4239")
+c, _ := n.Dial(ctx, peerID, "tcp", "127.0.0.1:4239")
+res, err := c.Call(ctx, "echo", "hi")
+```
+
+```rust
+// Rust
+let node = Node::builder().seed(seed).app_key("…").build()?;
+node.handle("echo", unary(|args: Vec<Value>| async move { Ok(args[0].clone()) }));
+node.listen("127.0.0.1:4239").await?;
+let conn = node.connect(peer_id, "127.0.0.1:4239").await?;
+let res: String = conn.call("echo", ("hi",)).await?;
+```
+
+### 3.2 Abnahmekriterien Phase 1
+
+✅ Alle erfüllt (2026-12-20, Schritt 1.9).
+
+- Alle Vektoren laufen in JS, Go und Rust grün, die Noise-Vektoren bytegenau.
+- Alle 9 Interop-Kombinationen bestehen: Handshake, kalter `$manifest`-Abruf, 100 × `echo`.
+- Byte-Zählung im Test (vorgezogene Light-Version des Proxys aus A.4):
+  - Handshake ohne Tokens = **222 Byte**,
+  - `echo("hi")` warm = 8 + 18 = **26 Byte** hin und 6 + 18 = **24 Byte** zurück.
+- Alle Negativtests aus 1.4 und 1.5 schließen die Verbindung, ohne dass es abstürzt oder hängt.
+
+### 3.3 Phase 1b: Profil `pq` (SPEC 4.1) – ✅ abgeschlossen (2026-12-20)
+
+| Schritt | Inhalt | Ergebnis |
+|---|---|---|
+| 1b.1 ✅ | Prüfen, ob die Noise-Bibliotheken Split-Schlüssel und Handshake-Hash herausgeben (`flynn/noise` v1.1.0, `snow`); falls Go nicht, Noise IK in Go selbst bauen | Erledigt in 1.2: beide geben sie heraus (SPEC A.5) |
+| 1b.2 ✅ | ML-KEM-768 in allen drei Sprachen (Go `crypto/mlkem`, Rust `ml-kem`, JS `@noble/post-quantum`), Prüfung von `ek`, HKDF-Mischung | `vectors/noise-ik-pq.json` mit 5 Fällen (beide Schlüssel bekannt, erster Kontakt mit `static-ek-i`, Abruf von `static-ek-r`, Responder kennt `ek-i` nicht, Stufe 1), unabhängig vom Ablauf in `wire` berechnet; alle drei Sprachen spielen beide Seiten gegen die Vektoren |
+| 1b.3 ✅ | `pq` als Standardprofil in der Konfiguration, `classic` als Option | Interop über alle 9 Kombinationen in beiden Profilen (18), Test-Peers mit `pq` als Standard |
+
+Abnahme: Handshake ohne Tokens = **4720 Byte** bei bekannten statischen Schlüsseln
+(Stufe 1: 4994 Byte; SPEC 1.1 und 4.1, drei ML-KEM-Austausche; 2502 Byte galten vor der
+PQ-Authentisierung), dazu 5906 und 9632 Byte beim ersten Kontakt (Abschnitt 13); ein
+Knoten mit `pq` und einer mit `classic` bekommen keine Verbindung zustande; verändertes
+`ek` oder `ct` führt zum Abbruch.
+
+**✅ Alle erfüllt**, gemessen mit dem zählenden Proxy in allen 9 Kombinationen: erster
+Kontakt 9632 Byte (Abruf 1377 + 2349, Aufbau mit `static-ek-i` 3653 + 2253), danach
+4720 Byte (2467 + 2253); Stufe 1: 10180 und 4994 Byte; `echo("hi")` warm wie bei
+`classic` (26/24 bzw. 82/82). 5906 Byte (erster Kontakt mit bekanntem `ek-r`) messen die
+Unit-Tests. Ein Client im jeweils anderen Profil scheitert. Ein veränderter `kem-ct-r`
+oder `kem-ct` lässt die erste Transport-Nachricht scheitern, ein ungültiges `kem-ek` den
+Handshake (Go-Test `TestPQTampered`). Befunde in Abschnitt 19.
+
+---
+
+## 4. Phase 2 im Detail: Streams, Credits, Notify
+
+Umfang: kind 1 bis 4, Credits, Abbruch mit Bestätigung (6.2), Verbindungsverwaltung
+(Idle-Timeout, doppelte Verbindungen nach L9). Voraussetzung: Phase 1 ist abgenommen.
+
+### 4.1 Zustandsautomat eines Aufrufs
+
+Die SPEC beschreibt den Ablauf in Prosa. Für die Umsetzung braucht es eine Tabelle, die
+alle drei Sprachen gleich umsetzen. Sie steht inzwischen als Anhang E in der SPEC.
+**Maßgeblich ist Anhang E** (seit 0.13 mit EINGABE_ZU beim Aufgerufenen, Abschnitt 21);
+die Tabellen hier sind der erste Entwurf.
+
+**Aufrufer**
+
+| Zustand | Ereignis | Aktion | neuer Zustand |
+|---|---|---|---|
+| OFFEN | sendet `ITEM` (nur mit Input-Bit, Credit > 0) | Credit − 1 | OFFEN |
+| OFFEN | sendet `DONE` (nur mit Input-Bit) | Eingabe geschlossen | EINGABE_ZU |
+| OFFEN, EINGABE_ZU | empfängt `ITEM` (nur mit Output-Bit) | an Anwendung; zu viele → `ERROR 400` senden | unverändert bzw. ABBRUCH |
+| OFFEN, EINGABE_ZU | empfängt `CREDIT n` | Credit + n | unverändert |
+| OFFEN, EINGABE_ZU | empfängt `DONE`/`ERROR` | Ergebnis bzw. Fehler an Anwendung, **ID frei** | ZU |
+| OFFEN, EINGABE_ZU | Anwendung bricht ab | `ERROR 499` senden | ABBRUCH |
+| ABBRUCH | empfängt `ITEM`/`CREDIT` | verwerfen | ABBRUCH |
+| ABBRUCH | empfängt `DONE`/`ERROR` | **ID frei** | ZU |
+| jeder | Verbindung endet | lokal 502 | ZU |
+
+**Aufgerufener**
+
+| Zustand | Ereignis | Aktion | neuer Zustand |
+|---|---|---|---|
+| – | empfängt `CALL` | Grenze (6.5) und Rechte prüfen, Handler starten | OFFEN |
+| OFFEN | empfängt `ITEM` (ohne Input-Bit: `ERROR 400`) | Credit prüfen, an Handler | OFFEN |
+| OFFEN | empfängt `DONE` | Eingabe zu | OFFEN |
+| OFFEN | empfängt `ERROR` | Handler abbrechen, `ERROR 499` senden | ZU |
+| OFFEN | Handler sendet `ITEM` (nur mit Output-Bit, Credit > 0) | Credit − 1 | OFFEN |
+| OFFEN | Handler endet | `DONE` mit Ergebnis bzw. `ERROR 500` senden | ZU |
+| ZU | Frames zur ID außer `CALL` | ignorieren | ZU |
+
+Noch festzulegen (geht mit Anhang E in die SPEC): Ein `CREDIT` für eine Richtung, die
+es bei dieser Methode nicht gibt, wird ignoriert. Ein `ITEM` an den Aufrufer bei einer
+Methode ohne Output-Bit führt zum Abbruch mit `ERROR 400`.
+
+### 4.2 Schritte
+
+| Schritt | Inhalt | Ergebnis |
+|---|---|---|
+| 2.1 ✅ | Zustandsautomat aus 4.1 in allen drei Sprachen, getrennt vom Transport (reine Funktionen: Zustand + Ereignis → Zustand + zu sendende Frames) | `vectors/call-states.json` mit 35 Fällen; `callstate.go`, `callstate.ts`, `callstate.rs` bestehen alle; Befunde in Abschnitt 21 |
+| 2.2 ✅ | Credits: Startfenster 16, Nachvergabe nach 8 verarbeiteten Items, Prüfung beim Empfang | Automat aus 2.1 in der Verbindung (alle kinds, auch 0); einfache Stream-Funktionen als Grundlage für 2.4–2.5r; Tests in allen drei Sprachen: Sender bleibt nach 16 Items stehen, CREDIT erst nach dem 8. verarbeiteten Item, Puffer beim Empfänger = Fenster, 17 Items ohne Credit → `ERROR 400`, Source/Sink mit 10 000 Items, Duplex-Echo, Abbruch; Befunde in Abschnitt 22 |
+| 2.3 ✅ | `NOTIFY` (kind 4), falsch adressierte Aufrufe nach L11 | Senden und Empfangen in allen drei Sprachen (`Notify`/`notify`, über den Namen nur an kind 4); Tests: Handler läuft, keine Antwort, Ergebnis verworfen, Absturz stört nicht, `CALL` an kind 4 → `ERROR 400`, `NOTIFY` an kind 0, unbekannte und Protokoll-Methoden still verworfen, laufende Handler zählen zur Grenze 64, Verbindungsende bricht sie ab; Befunde in Abschnitt 23 |
+| 2.4 ✅ | API in JS: `conn.call()` für kind 0, `conn.source()` als async iterable mit `.result`, `conn.sink(args, iterable)`, `conn.duplex()`; Abbruch über `AbortSignal` | Umgesetzt als freie Funktionen (Code-Stil): `call`, `notify`, `source`, `sink`, `duplex` in `js/src/api.ts`, Methode über Namen oder ID, falsches kind lokal abgelehnt; `items(stream)` für Handler; Hook `onHandlerError` (N4); Beispiel `js/examples/streams.ts`; 5 Tests; Befunde in Abschnitt 24 |
+| 2.5 ✅ | API in Go nach SPEC 6 (0.16), freie Funktionen: `Call`, `Notify`, `Source`, `Sink`, `Duplex` mit `(ctx, conn, methode, args…)`, Methode über Namen oder ID; Source als `iter.Seq2[any, error]` plus `Result`; Abbruch über `ctx`; Handler `func(ctx, call, in, out) (any, error)`; Hook `OnHandlerError`. **Dazu TS**: Handler auf `(call, in, out)` umstellen (A5) | `go/api.go` mit `Call`, `Notify`, `Source`, `Sink`, `Duplex`, `Items`; Handler `(ctx, req, in, out)`; `OnHandlerError`; Beispiel `go run ./examples/streams`; 4 Tests wie in 2.4; TS-Handler `(call, input, output, signal)`; Befunde in Abschnitt 25 |
+| 2.5r ✅ | API in Rust nach SPEC 6 (0.16), freie Funktionen: `call`, `notify`, `source`, `sink`, `duplex` mit `(&conn, methode, args)`, Methode über Namen oder ID; Source mit `next().await` plus `result()` (ohne neue Crate; `futures::Stream` nur, wenn es sich lohnt); **Abbruch durch `drop`** sendet `ERROR 499`; Handler `async fn(call, in, out) -> Result<Value, CallError>`; Hook `on_handler_error` | `rust/src/api.rs` mit `call`, `notify`, `source`, `sink`, `sink_open`, `duplex`, `MethodRef`; Handler `(call, input, output)` mit `input_next`/`output_send`; Hook `on_handler_error`; Beispiel `cargo run --example streams`; 4 Tests wie in 2.4; Befunde in Abschnitt 26 |
+| 2.6 ✅ | Verbindungsverwaltung: Idle-Timeout (Vorschlag: 5 min ohne offene Aufrufe), doppelte Verbindungen nach L9, ein Pool pro Peer-ID; dazu C1 (Byte-Budget 8 MB) und R5 (Standard-Hash im HELLO) | Pool in allen drei Sprachen (`pool.ts`, `pool.go`, `pool.rs`): bevorzugt die Verbindung, deren Initiator die kleinere Peer-ID hat, baut die andere ab (`drainRpc`), wählt pro Peer nur einmal; Byte-Budget mit Pause der Leseschleife; HELLO ohne Manifest-Hash = Hash des leeren Manifests; je 4 Pool-Tests (gleichzeitiges Wählen, Abbau mit offenem Aufruf, einmal wählen, leeres Manifest) und 1 Budget-Test; Befunde in Abschnitt 27 |
+| 2.7 ✅ | Fuzzing des Decoders und des Automaten: Go mit `go test -fuzz`, Rust mit `cargo-fuzz`, JS mit `fast-check` | Kein Absturz, kein Hänger, Speicher begrenzt. **Erledigt 2026-12-20**: Go `fuzz_test.go` mit 6 Zielen (CBOR-Wert, Frames, HELLO, Manifest, Peer-ID, Automat), je 60 s ≈ 3 Mio. Eingaben, kein Fund; TS `fuzz.test.ts` und Rust `tests/fuzz.rs` mit eigenem, geseedetem Mutator (ohne neue Pakete) über dieselben Ziele, Rust 2 × 1 Mio., TS 200 000 pro Ziel, kein Fund; `vectors/fuzz-corpus.json` (833 Eingaben aus dem Go-Korpus, `go run ./cmd/fuzzcorpus`): TS und Rust entscheiden alle wie Go, mit denselben Bytes; riesige Längenangaben in allen drei Sprachen sofort und ohne Speicher abgelehnt. Befunde in Abschnitt 28 |
+| 2.8 ✅ | Interop in allen 9 Kombinationen (siehe 4.3); dazu der Rest der Abnahme aus 4.3 (F6): Grenzen aus B5, S1, S3 mit Lasttests, langsamer Leser, Abbruch-Stürme | ein Befehl wie in Phase 1. **Erledigt 2026-12-20**: Test-Peers aller drei Sprachen mit den Methoden 10–19 (`js/src/bin/phase2.ts`, `go/cmd/peer/phase2.go`, `rust/src/bin/peer/phase2.rs`) und `--phase2`/`--his n`; `node interop/run.ts` prüft jetzt 6 Dinge pro Kombination, in beiden Profilen alle **18 bestanden**: Source/Sink 10 000, Duplex 1000, NOTIFY, Abbruch mitten im Burst, Abbruch-Sturm mit 100 Streams, langsamer Leser (Sender steht bei 16, nach 8 gelesenen bei 24), 65 gleichzeitige → genau einmal 429; Stream-Bytes 100 × `"hi"` = **6 Noise-Nachrichten, 709 Byte** (Go-Server 6–11). Dazu pro Server mit rohen Frames: Credit-Verletzung → `ERROR 400`, Abbruch → genau ein `ERROR 499`, dieselbe ID danach sauber; Last S1 mit Standardgrenzen: 12 Handshakes auf einmal → 10, 16 pro IP, die 17. abgelehnt. Gefunden und behoben: TS bündelte Items eines Handlers nicht (I1). Laufzeit etwa 2 min. Befunde in Abschnitt 29 |
+
+### 4.3 Abnahmekriterien Phase 2
+
+- Source mit 10 000 Items, Sink mit 10 000 Items, Duplex-Echo, jeweils mit Ergebnis.
+- Abbruch mitten in einem Burst: Der Aufrufer bekommt genau ein abschließendes Frame,
+  danach funktioniert die neu vergebene ID ohne vermischte Frames.
+- Credit-Verletzung (über einen Test-Schalter erzwungen) führt zu `ERROR 400`.
+- Langsamer Leser: Der Speicher beim Sender wächst nicht über das Credit-Fenster hinaus.
+- 65 gleichzeitige Aufrufe: Der 65. bekommt `ERROR 429`.
+- Byte-Zählung: 100 Items `"hi"` in einem Source-Stream bündeln sich zu wenigen
+  Noise-Nachrichten. Die Zahl wird im Test festgehalten und dient als Basis für Phase 6.
+
+---
+
+## 5. Phase 3 im Detail: Rechte mit Biscuit
+
+Umfang: Token-Werkzeug, Authorizer, `$token`, `$present`, Token-Cache, lokaler Zugang und
+Gruppen, geschlossener Modus (S2), Widerruf mit `$revocations` (wegen der Sicherheit
+aus Phase 7 vorgezogen).
+
+### 5.1 Stand der Bibliotheken (recherchiert am 2026-12-20)
+
+| Sprache | Bibliothek | Stand | Datalog |
+|---|---|---|---|
+| Go | `github.com/eclipse-biscuit/biscuit-go/v2` (neuer Modulpfad) | v2.2.2 vom 2026-10-14, aktiv gepflegt; im Spike 3.0 **v2.2.3** | **nur v3.0**; v3.1–3.3 liegen in einem offenen PR |
+| Rust | `biscuit-auth` | 7.0.0 vom 2026-12-10 | v3.0 bis v3.3 |
+| JS | `@biscuit-auth/biscuit-wasm` | 0.7.0 vom 2026-12-11 (WASM, baut auf `biscuit-auth` 7.0) | v3.0 bis v3.3; in Node laut README mit `--experimental-wasm-modules` |
+
+Folgerungen:
+- Die Beschränkung auf **Datalog v3.0** in SPEC 8.2 ist richtig. Sie ist sogar zwingend,
+  solange Go mitmachen soll.
+- `or` zwischen Check-Bedingungen gibt es in v3.0. Damit lässt sich L1 so lösen wie
+  vorgeschlagen.
+- `!=` gibt es erst ab v3.1. In Tokens wird stattdessen `!($a == $b)` geschrieben.
+- Byte-Literale werden klein geschrieben (`hex:ed01…`).
+- Bestätigt ist: Policies vertrauen standardmäßig nur dem Authority-Block und dem
+  Authorizer, und die Revocation-ID ist die Signatur des Blocks.
+- Token-Größe: laut Doku etwa 250 Byte für einen kleinen Authority-Block und etwa
+  385 Byte mit einer Einschränkung. Das ist noch zu messen.
+
+### 5.2 Schritte
+
+| Schritt | Inhalt | Ergebnis |
+|---|---|---|
+| 3.0 ✅ | **Spike** (vor allem anderen): Token in Go ausstellen, in JS und Rust prüfen und umgekehrt; `biscuit-wasm` in Node 24 laden (geht es ohne Flag, z. B. über den CommonJS-Build?); Grenzen für die Auswertung in allen drei Bibliotheken finden (S4); prüfen, wie Rust und JS die Blockversion eines Tokens melden (SPEC 8.2); Größen messen | kurzer Bericht; Go/No-Go für `biscuit-wasm`. **Erledigt 2026-12-20**: `go run ./cmd/biscuitspike`, `cargo run --example biscuit_spike`, `node spike/biscuit.ts` (je `issue`, `verify`, `bench`); 4 Tokens pro Sprache × 7 Fälle nach SPEC 8.3/8.5 werden in allen drei Sprachen gleich entschieden, sobald Blöcke über Version 3 abgelehnt werden; Widerrufs-IDs gleich. Token 319–321 Byte, mit einer Einschränkung 481–485 Byte. **Go für `biscuit-wasm`**: lädt in Node 24 ohne Flag, selbst instanziiert auch ohne Warnung. Befunde in Abschnitt 30 |
+| 3.1 ✅ | **Werkzeug für Roots**: `alligator-admin` in TypeScript im Monorepo (`alligator/admin`, nach Befund T8 statt einer Go-CLI; signiert nur im lokalen Node-Prozess, SPEC 11): `alligator-admin root new`, `token issue --holder … --group … --right … --expires 90d`, `token attenuate`, `token inspect`, `token revoke`. Prüft nach dem Ausstellen mit der Vorprüfung aus SPEC 8.2, dass jeder Block Version 3 hat. Root-Schlüssel nur verschlüsselt auf der Platte (11.3). Dazu die Vorprüfung als Funktion in allen drei Bibliotheken. | CLI mit Tests; Vorprüfung mit Vektoren in allen drei Sprachen. **Erledigt 2026-12-20**: Vorprüfung `tokenPrecheck` / `TokenPrecheck` / `token_precheck` mit 16 Vektoren (`vectors/token-precheck.json`, aus biscuit-go); TS-Modul `roots.ts` (Root und Root-ID, Tokens, PQ-Siegel, Textform `alt1…`, Schlüsseldatei, Widerruf); `alligator/admin` mit `root init/show`, `token issue/show/attenuate/revoke` (Namen wie 9.3). Querprüfung: Tokens und Widerruf aus TS (`vectors/tokens.json`, 13 Fälle mit allen Policies aus 8.5) gelten in Go und Rust gleich. Tests: TS 89, Go ok, Rust 75, Admin 3, clippy 0. Befunde in Abschnitt 31 |
+| 3.2 ✅ | **Konfiguration**: `node.json` (Seed-Pfad, `appKey`, Profil, Listen-Adressen, Roots, Modus geschlossen/offen, Grenzen) und `access.datalog` mit den lokalen Facts wie in SPEC 8.9 (`group_right`, `group_prefix`). Dieselbe Syntax wie in den Tokens, wird vom Authorizer direkt geladen. | Beispielkonfiguration, Validierung beim Start. **Erledigt 2026-12-20**: `config.ts` / `config.go` / `config.rs` prüfen `node.json` gleich (strenge Schlüssel, Standardwerte aus 9.2, alle Fehler mit Pfad und Code auf einmal) und lesen `access.datalog` mit eigenem kleinen Parser (nur `group_right`/`group_prefix`); 38 gemeinsame Vektoren (`vectors/config.json`). Peers in allen drei Sprachen mit `--config node.json [--check]` (Exit 2 bei Fehlern), Beispiel in `examples/node/`, im Admin `node init` und `node check`. Tests: TS 92, Go ok, Rust 78, Admin 4, Interop 18/18. Befunde in Abschnitt 32 |
+| 3.3 ✅ | **Authorizer**: Facts pro Aufruf (8.3), Policies (8.5), Grenzen (S4), Cache der Entscheidung (L2), mehrere Tokens pro Peer | Tests für die Matrix aus 8.6. **Erledigt 2026-12-20**: `authorizer.ts` / `authorizer.go` / `authorizer.rs` mit `addToken` (Vorprüfung, Root, Widerruf, Siegel in `pq`, höchstens `tokensPerPeer`, doppelte per `token-ref`), `authorize` (Facts nach 8.3, Policies nach 8.5, jedes Token einzeln, Cache 60 s pro Peer und Methode außer bei `arg` und Laufgrenzen), `revoke`, `removePeer` und `addOwnRoot` (K8). Vorprüfung prüft jetzt alle Protobuf-Felder gegen Datalog v3.0. Go prüft das Siegel mit `crypto/mldsa` (Standardbibliothek); Rust lehnt im Profil `pq` noch ab (T9). Gemeinsame Vektoren `vectors/authorizer.json` (8 Abläufe, 76 Schritte, 6 Fälle für Facts), `token-precheck.json` mit 9 neuen Fällen. Tests: TS 102, Go ok, Rust 82, Admin 4, Interop 18/18. Befunde in Abschnitt 33 |
+| 3.4 ✅ | **Tokens übertragen**: `$token`, `$present`, Cache auf der Platte (`tokens/<ref>`), Grenzen (S5); geschlossener Modus (S2): Prüfung direkt nach dem Handshake | Interop: Token aus jeder Sprache, geprüft in jeder Sprache. **Erledigt 2026-12-20**: `access.ts` / `access.go` / `access.rs` mit Token-Speicher (`tokens/<ref>`, atomar, höchstens 10 000, Hash beim Lesen geprüft) und Zugang pro Knoten (Authorizer, Modus, Speicher, Verbindungen pro Peer). Die Aufrufschicht lädt die Tokens aus dem HELLO (Speicher oder `$token`), beantwortet `$token` und `$present`, stellt im geschlossenen Modus alles andere bis zur Zulassung zurück (Frist 10 s), prüft jede Anwendungsmethode (403) und verwirft verbotene NOTIFYs. `addToken` prüft jetzt auch `holder` = Peer (neues Ergebnis `holder`). Test-Peers mit `--root`/`--admission-ms` (Server) und `--token` (Client). Tests: TS 108, Go ok, Rust ok (je 6 neue Tests zum Zugang), Admin 4, Interop 18/18 und Zugang 9/9 (Token vom Admin, jede Sprache als Client und Server). Befunde in Abschnitt 34 |
+| 3.5 ✅ | **Widerruf**: signierte Einträge (mit `external_aad` nach L7), Speicher pro Root, `$revocations` beantworten und regelmäßig abfragen (L5) | Test: widerrufenes Token wird innerhalb eines Abfrageintervalls abgelehnt. **Erledigt 2026-12-20**: `revocations.ts` / `revocations.go` / `revocations.rs` mit strenger Prüfung der Einträge (classic `COSE_Sign1`, pq `COSE_Sign` mit Ed25519 und ML-DSA-65; Rust nur classic, pq fail-closed nach T9) und Speicher pro Root (`revocations/<root-id>`, abgelaufene werden gelöscht). Die Aufrufschicht beantwortet `$revocations(root-id, since)` (Items ab `since`, Ergebnis höchste seq, `null` für unbekannten Root) und fragt jeden Root höchstens einmal pro Intervall bei der Gegenseite ab; neue Einträge gehen in den Authorizer. Vektoren `vectors/revocation.json` (25 Einträge, 15 Schritte für den Speicher). Test-Peers mit `--poll-ms` (Server) und `--revocation` (Client). Tests: TS 113, Go ok, Rust ok, Admin 4, Interop 18/18, Zugang 9/9 und Widerruf 9/9 (Server fragt alle 300 ms ab, echo danach 403). Dabei gefunden: Zulassungsfrist trennte in Rust auch zugelassene Peers (R12, behoben). Befunde in Abschnitt 35 |
+| 3.6 ✅ | **Audit-Log** (S8) | Log-Einträge im Test geprüft. **Erledigt 2026-12-20**: `audit.ts` / `audit.go` / `audit.rs`: Einträge als CBOR `[zeit-ms, art, peer, ip, detail]` für 403 (auch verbotene NOTIFYs), ungültige Tokens, Verbindungsfehler (5.1) und abgewiesene Verbindungen (9.2, Frist aus 8.10). Peer-IDs pseudonym mit wechselndem log-key, IP-Adressen nur bei Ereignissen der Verbindung, gekürzt nach 7 Tagen, gelöscht nach 30 Tagen; Tagesdateien `audit/JJJJ-MM-TT`; Rate-Limit 100 pro Sekunde mit Eintrag `dropped`. Vektoren `vectors/audit.json`. Test-Peers mit `--audit`. Tests: TS 118, Go ok, Rust ok, Admin 4, Interop 18/18, Zugang 9/9, Widerruf 9/9, Audit-Log 3/3 (Dateien jeder Sprache mit TS gelesen). Dabei im Interop gefunden: „Phase 2“ konnte an der Handshake-Rate scheitern (V12, der Lauf wartet jetzt ein Fenster ab). Befunde in Abschnitt 36 |
+
+### 5.3 Abnahmekriterien Phase 3
+
+- Das Beispiel aus SPEC 8.9 läuft in allen 9 Kombinationen.
+- Ein Token mit Datalog-v3.1-Sprachmitteln (z. B. `!=`) wird in allen drei Sprachen
+  gleich abgelehnt.
+- Die Sicherheitstests für Phase 3 aus 8.6 sind alle grün.
+- Im geschlossenen Modus wird ein Peer ohne Rechte nach höchstens 10 s getrennt und
+  sieht kein Manifest.
+- Warme Verbindung mit einem Token: höchstens 18 Byte mehr im Handshake, kein
+  weiterer Round Trip.
+
+**Abgenommen 2026-12-20** (Profil `classic`, `node interop/run.ts`, Abschnitt „Abnahme
+Phase 3“; Befunde in Abschnitt 37):
+
+| Kriterium | Ergebnis |
+|---|---|
+| Beispiel aus SPEC 8.9 | ✅ 9/9: Token mit `group("admins")`, `right("echo")` und Ablauf, beim Server `group_prefix("admins", "kontakte.")` und `group_right("admins", "lb.addrs")`; `kontakte.put` und `lb.addrs` erlaubt, `echo` erlaubt, `callback` 403 |
+| Token mit `!=` (v3.1) | ✅ 9/9 abgelehnt, ohne Manifest geschlossen; im Audit-Log jedes Servers 3× `token precheck:version`, in allen drei Sprachen dasselbe Ergebnis; dazu die Vektoren in `token-precheck.json` |
+| Sicherheitstests aus 8.6 | ✅ über die gemeinsamen Vektoren in allen drei Sprachen (Zuordnung in Abschnitt 37, AB3) |
+| Geschlossener Modus, ohne Rechte | ✅ jeder Server mit der Standardfrist, je drei Clients gleichzeitig: kein Manifest, geschlossen nach 9997–10 022 ms (beim Client gemessen ab dem Ende des Handshakes) |
+| Warme Verbindung mit Token | ✅ 9/9: Handshake 240 statt 222 Byte (+18, genau die Grenze), je 4 Nachrichten wie ohne Token, kein `$token`, echo 26/24 |
+
+---
+
+## 5b. Phase 3b im Detail: Admin-API und `alligator-admin node …`
+
+Umfang nach 9.6: die Admin-API aus SPEC 11.1 in allen drei Knoten, die Befehle
+`alligator-admin node …` und Schemas in `$describe` (SPEC 7.2). Workflows (`admin.flows.*`)
+gehören zu Phase 3c, die Oberfläche zu Phase 5.
+
+### 5b.1 Schritte
+
+| Schritt | Inhalt | Prüfung |
+|---|---|---|
+| 3b.0 ✅ | **Knoten aus `node.json`**: Ein Knoten startet nur aus der Datei: Roots, Modus, `access.datalog`, Grenzen, Speicher `tokens/`, `revocations/` und `audit/` neben `node.json`; Grenze `admissionS` (11.4, AB6) | Interop: die Peers in allen drei Sprachen mit `--config`, Zugang wie in 3.4 ohne die Schalter `--root`/`--access`. **Erledigt 2026-12-20**: `nodeFromConfig` (`node.ts`), `NodeFromConfig` (`node.go`), `node_from_config` (`node.rs`); `admissionS` (1–60, Standard 10) in `limits`, `vectors/config.json` neu erzeugt. Tests je 3 (Gruppenrechte und Speicher, eigener Root und Frist, Widerrufe nach dem Neustart). Interop: jeder Server nur mit `--config`, 9/9 Beispiel 8.9 und Frist 1 s, danach 1 Token in `tokens/` und ein gültiges `audit/`. Befunde in Abschnitt 38 |
+| 3b.1 ✅ | **Admin-API lesen**: `admin.status`, `admin.peers` (Stream, `live`), `admin.log` (Speicher und Dateien, `since` in ms, `live`) | gleiche Antworten in allen drei Sprachen; Interop mit Token `right_prefix("admin.")`. **Erledigt 2026-12-21**: `admin.ts`, `admin.go`, `admin.rs` (`createAdmin`, `trackConn`, `adminMethods`); Audit-Log mit `readAudit` (Tagesdateien, kaputtes Ende wird übersprungen) und `watchAudit` (live ohne Lücke). Tests je 4. Interop: Server mit `--config` bieten die Admin-API an, Client `--admin`; alle 9 Kombinationen antworten gleich. Befunde in Abschnitt 39 |
+| 3b.2 ✅ | **Admin-API schreiben**: `admin.roots.*`, `admin.groups.*`, `admin.tokens.*`, `admin.revocations.put`, `admin.config.get/set`; Änderungen gehen sofort in den Authorizer und atomar in `node.json` bzw. `access.datalog`; Übernahme-Schutz (11.1) | Matrix: erlaubt/403 je Methode; nach Neustart ist die Änderung noch da. **Erledigt 2026-12-21**: `adminWriteMethods` (`admin.ts`), `AdminWriteMethods` (`admin_write.go`), `admin_write_methods` (`admin_write.rs`), IDs 43–54; neuer Schlüssel `adminRemote` (Standard false), eigene Tokens in `held/`. Tests je 3. Interop mit `adminRemote: true`: Präfix-Token 403 für `admin.roots.*` und `admin.config.set`, Token mit `right("…")` erlaubt, alle 9 Kombinationen gleich, nach dem Neustart gleich. Befunde in Abschnitt 40 |
+| 3b.3 ✅ | **Lokaler Transport**: Named Pipe unter Windows, Unix-Socket sonst, nur für den Benutzer des Knotens; ohne Token, ohne Noise. Go ohne neues Paket über `golang.org/x/sys/windows` (schon im Modul-Cache), Rust über `tokio::net::windows::named_pipe` | frischer Knoten ohne Roots: erste Root-Liste nur lokal setzen; über das Netz 403. **Erledigt 2026-12-21**: `serveLocal`/`localPath` (`local.ts`), `ListenLocal`/`DialLocal`/`ServeLocal`/`DialHelloLocal` (`local.go`, `local_windows.go`, `local_other.go`), `serve_local`/`connect_hello_local` (`local.rs`); **mit** Noise-Handshake (LT1). Go mit `x/sys/windows` (jetzt direkte Abhängigkeit, kein Download), Rust ohne neues Paket (eigene Aufrufe in advapi32). Tests je 3 (erste Roots nur lokal, falscher Knoten und belegte Adresse, Standardadresse). Interop: jeder Server mit `--config` lauscht auch lokal, alle 9 Kombinationen `ok local roots=1/2/1 add=0 remove=0 echo=lokal`. Befunde in Abschnitt 41 |
+| 3b.4 ✅ | **Schemas**: `$describe` liefert `args`/`item`/`result` (7.2); der Knoten prüft Argumente vor dem Handler (9.3, `ERROR 400`); Schemas für alle `admin.*` | gemeinsame Vektoren (gültig/ungültig). **Erledigt 2026-12-21**: `checkSchema` (`schema.ts`), `CheckSchema` (`schema.go`), `check_schema` (`schema.rs`): erster Verstoß mit Pfad und Grund, Meldung `args[0].x: unknown` im `ERROR 400`; Prüfung nach der Berechtigung, `NOTIFY` mit falschen Argumenten still verworfen. Beschreibungen aller 15 `admin.*` mit `desc`/`args`/`item`/`result`, in allen Sprachen dieselben Bytes. `vectors/schema.json` neu (60 Fälle und die Admin-Beschreibungen, erzeugt mit `examples/schema-vectors.ts`). Tests: TS 3, Go 3, Rust 3. Interop: der lokale Client vergleicht den Hash von `$describe` und den Verstoß gegen das Schema von `admin.config.set`, alle 9 Kombinationen gleich. Befunde in Abschnitt 42 |
+| 3b.5 ✅ | **`alligator-admin node …`**: `connect`, `status`, `peers`, `log`, `roots`, `groups`, `tokens put`, `revocations put`, `config`, `call`; Ziel lokal (`--node node.json`) oder über das Netz (Peer-ID, Adresse, eigenes Token) | Tests im Admin gegen Knoten in JS, Go und Rust. **Erledigt 2026-12-21**: `admin/src/node.ts` mit `whoami`, `connect`, `status`, `peers`, `log`, `roots`, `groups`, `tokens`, `revocations put`, `config`, `call`; Ziel lokal aus `node.json` (Pipe bzw. Socket ohne Token) oder über das Netz (`--peer`, `--addr`, `--token`, eigene Identität `admin.seed`), gemerkt in `admin.target.json`. Test `node.test.ts` startet je einen frischen Knoten in TS, Go und Rust (Peers aus dem Interop) und geht alle Befehle lokal und über das Netz durch; die Ausgaben sind in allen drei Sprachen gleich. Admin 8/8. Befunde in Abschnitt 43 |
+| 3b.6 ✅ | **Datenschutz**: `admin.privacy.export` / `.delete` (14.4) über Tokens, Audit-Log, Widerrufe | Auskunft und Löschung im Test. **Erledigt 2026-12-21**: `adminPrivacyMethods` (`privacy.ts`), `AdminPrivacyMethods` (`privacy.go`), `admin_privacy_methods` (`privacy.rs`), IDs 55 und 56, Schemas in `$describe` (`vectors/schema.json` neu: 17 Admin-Methoden). Auskunft: Tokens aus `tokens/` mit dem Peer als Holder, Log-Einträge über das Pseudonym mit jedem log-key, offene Verbindungen, statischer Schlüssel. Löschung: Tokens (Datei und Authorizer) und Schlüssel sofort; es bleiben Log, Widerrufe und offene Verbindungen. Neu `tokenRevocationIds` direkt aus dem Protobuf. Tests: TS 2, Go 2, Rust 2; dazu `alligator-admin node privacy export|delete` im Admin-Test gegen alle drei Knoten mit gleichen Zeilen. Befunde in Abschnitt 44 |
+
+### 5b.2 Abnahmekriterien Phase 3b
+
+- Mit einem frischen Root und drei frischen Knoten (JS, Go, Rust) lässt sich nur mit
+  `alligator-admin` ein Netz einrichten, ein Token ausstellen, ein Aufruf erlauben, das
+  Token widerrufen und der Aufruf danach mit `403` ablehnen (9.6).
+- `admin.roots.*` und `admin.config.set` sind über das Netz nicht erreichbar, solange das
+  nicht eingeschaltet ist; auch nicht mit `right_prefix("admin.")`.
+- Jede `admin.*`-Methode antwortet in allen drei Sprachen gleich (gleiche CBOR-Bytes bei
+  gleichem Zustand) und lehnt ungültige Argumente mit `ERROR 400` ab.
+
+**Abgenommen 2026-12-21** (Profil `classic`, `admin/src/abnahme.test.ts` gegen frische
+Knoten in JS, Go und Rust, die gleichzeitig laufen; Befunde in Abschnitt 45):
+
+| Kriterium | Ergebnis |
+|---|---|
+| Netz nur mit `alligator-admin` | ✅ `root init`, `node whoami`, `token issue` (Admin-Token `right_prefix("admin.")`), dreimal `node init`; über das Netz `echo` 403, nach `token issue --right echo` erlaubt (`"hi"`), nach `token revoke` und `node revocations put` (lokal) in allen drei Knoten wieder 403 |
+| Übernahme-Schutz | ✅ über das Netz mit `right_prefix("admin.")`: `roots ls`, `roots add`, `roots remove`, `config set` 403 in allen drei Sprachen; `config get` und `groups ls` erlaubt |
+| Gleiche Antworten, 400 bei ungültigen Argumenten | ✅ 19 Aufrufe aller 17 `admin.*`-Methoden über den lokalen Transport mit denselben CBOR-Bytes in allen drei Sprachen (in `status`, `peers` und `log` ohne Laufzeit, eigene Peer-ID, Zeitpunkte und Pseudonym), dazu dieselben Codes und Meldungen (404, 400) und `$describe`; jede der 17 Methoden mit ungültigen Argumenten `400 args[0]: …`, gleich in allen drei Sprachen |
+
+---
+
+## 6. Phase 4 im Detail: Adressen und Discovery
+
+Umfang: Textform der Peer-ID, Multiaddr, Adress-Records (mit L6, L7), Tickets,
+`$lookup`, mDNS. Kann parallel zu Phase 3 laufen, weil `$lookup` nur die normale
+Rechteprüfung braucht und bis dahin über den lokalen Zugang getestet werden kann.
+
+| Schritt | Inhalt | Ergebnis |
+|---|---|---|
+| 4.1 ✅ | Textform `b` + base32, Parser mit Prüfung (Länge, Präfix, Schlüssel nach Abschnitt 1) | Vektoren in `identity.json` ergänzt. **Erledigt schon in 1.1 (2026-12-20)**: `peerIdText`/`parsePeerIdText` in allen drei Sprachen, `text_valid` (Großschreibung) und 9 ungültige Textformen in `identity.json` |
+| 4.2 ✅ | Multiaddr binär/Text mit den Bibliotheken aus A.3; in Phase 4 nur `ip4`, `ip6`, `dns`, `tcp`, `unix`; `connect()` nimmt Peer-ID + Multiaddr-Liste und probiert parallel (Happy Eyeballs, 250 ms Versatz) | API-Umstellung von `{host, port}` auf Multiaddr. **Erledigt 2026-12-21**: eigene Teilmenge statt der Bibliotheken (Entscheidung 2026-12-21), `ip4`, `ip6`, `dns`, `dns4`, `dns6`, `tcp`, `unix` und `alg-relay`; `vectors/multiaddr.json` (19 gültig, 9 Aliase, 36 ungültige Texte, 19 ungültige Bytes); `connectAddrs`/`DialAddrs`/`connect_addrs` mit Happy Eyeballs; `listen` in `node.json` über denselben Parser; Befunde in Abschnitt 46 |
+| 4.3 ✅ | Adress-Record: COSE_Sign1 mit `external_aad` (L7), `seq` als Zeit in ms (L6), Prüfung, Speicher mit „höchste `seq` gewinnt“ | `vectors/address-record.json`. **Erledigt 2026-12-21**: `addrrecord.go`, `addrrecord.ts`, `addrrecord.rs` (erzeugen, prüfen, Speicher); 6 gültige Records (byte-gleich erzeugt), 35 ungültige, 1 Grenzfall der Signatur, 3 Fälle für den Speicher; Befunde in Abschnitt 47 |
+| 4.4 ✅ | Ticket `alg1…`: erzeugen, parsen, CLI-Befehl zum Anzeigen bzw. als QR-Code | Vektor im selben Dokument. **Erledigt 2026-12-21**: `ticket.go`, `ticket.ts`, `ticket.rs`; `vectors/ticket.json` (7 gültige, 3 Aliase, 27 ungültige); `alligator-admin ticket create/show [--qr]` mit eigenem QR-Encoder (`admin/src/qr.ts`, ohne Bibliothek); Befunde in Abschnitt 48 |
+| 4.5 | `$lookup`: Antwort aus dem eigenen Record-Speicher; ein Knoten veröffentlicht seinen eigenen Record beim Start und bei Adressänderungen neu | Interop-Test: A findet C über B |
+| 4.6 | mDNS: Dienst `_alligator._tcp.local`, TXT-Eintrag `id=<Textform>`, Port aus dem SRV-Eintrag; der Adress-Record selbst wird danach per Verbindung geholt | Test im LAN bzw. auf Loopback |
+| 4.7 | pkarr (L8), optional: siehe unten | Record per Relay veröffentlicht und von der anderen Sprache gefunden |
+
+**pkarr** (Stand der Recherche): Schlüssel ist z-base32 des rohen 32-Byte-Ed25519-Schlüssels
+(52 Zeichen), Inhalt ein signiertes DNS-Paket (< 1000 Byte) als BEP44-Item, Zeitstempel in
+Mikrosekunden. Bibliotheken: Rust `pkarr` 9.0.0 (offiziell, Rust ist hier die Referenz) und JS `@synonymdev/pkarr` 9.0.0; **für Go
+gibt es keine offizielle**. Vorschlag für L8:
+- Label = z-base32 des Public-Keys aus der Peer-ID (die Umrechnung ist eindeutig).
+- Im DNS-Paket ein TXT-Eintrag `_alligator` mit dem Ticket (`alg1…`). Der Adress-Record
+  selbst wird danach wie gewohnt per Verbindung geholt.
+- In Go nur Kodierung, Signatur und den HTTP-Relay-Client (`PUT`/`GET /:z32`) selbst
+  bauen, das ist klein. Die DHT bleibt in Go vorerst weg.
+- pkarr ist optional und nicht Teil der Abnahme von Phase 4.
+
+Abnahme: Ein Knoten verbindet sich nur mit Peer-ID (ohne Adresse) zu einem anderen
+im selben LAN, und über einen dritten Knoten per `$lookup` zu einem Knoten außerhalb.
+
+---
+
+## 7. Formulierungen für die L-Punkte – ✅ übernommen in SPEC 0.4
+
+Diese Texte sind so geschrieben, dass sie direkt in die SPEC übernommen werden können.
+
+**L1 → 8.6, Beispiel für Attenuation**
+> ```
+> check if method($m), ["echo", "lb.addrs"].contains($m)
+>       or method("friends.put"), arg(0, $k), [hex:…, hex:…].contains($k);
+> check if time($t), $t < 2026-12-21T00:00:00Z;
+> ```
+> Mehrere `check if` gelten alle gleichzeitig. Alternativen werden mit `or` innerhalb
+> eines Checks geschrieben. `!=` gibt es in Datalog v3.0 nicht; stattdessen
+> `!($a == $b)`. Byte-Literale werden klein geschrieben.
+
+**L8 → 2, pkarr**
+> Unter pkarr wird ein Peer mit dem z-base32-codierten Ed25519-Public-Key aus seiner
+> Peer-ID gefunden (52 Zeichen). Das DNS-Paket enthält einen TXT-Eintrag `_alligator`
+> mit dem Ticket des Peers. pkarr ist optional.
+
+**L2 → 8.5, Cache der Entscheidung**
+> Ein Authorizer KANN die Entscheidung pro (Verbindung, Methode) bis zu 60 s
+> zwischenspeichern. Ein abgelaufenes Token kann dadurch bis zu 60 s länger wirken;
+> das ist bewusst in Kauf genommen. Verwendet irgendein Block eines vorgelegten Tokens das Prädikat `arg`, DARF
+> er für diesen Peer nicht cachen. Das wird beim Laden des Tokens einmal statisch
+> geprüft. Neue Widerrufe und `$present` leeren den Cache für die Verbindung.
+
+**L3 → 8.3, Uhrzeit**
+> Knoten MÜSSEN eine synchronisierte Uhr haben (z. B. NTP). Wer Tokens ausstellt, SOLL
+> Abläufe mit mindestens 5 min Reserve setzen. Der Authorizer setzt `time` ohne
+> Korrektur auf die eigene Uhrzeit.
+
+**L5 → 8.8, Verteilung der Widerrufe**
+> `$revocations` ist immer erlaubt, denn die Einträge sind öffentlich und signiert.
+> Ein Knoten KANN die Abfrage pro Peer begrenzen. Ein Knoten SOLL neue Einträge für
+> jeden konfigurierten Root mindestens alle 15 min bei einem Peer abfragen, der diesen
+> Root ebenfalls kennt, und sie an Peers weitergeben, die danach fragen. Tokens SOLLEN
+> eine Laufzeit von höchstens 90 Tagen haben. Der Widerruf ist eine Ergänzung, kein
+> Ersatz für kurze Laufzeiten, denn ein Knoten kann Widerrufe zurückhalten.
+
+**L6 → 2, Adress-Record**
+> `seq` ist die Unix-Zeit der Erstellung in Millisekunden. Der Record gilt bis
+> `seq / 1000 + ttl` (Sekunden, Unix-Zeit). Ein Empfänger MUSS Records verwerfen, deren
+> `seq` mehr als 5 min in der Zukunft liegt.
+
+**L7 → 2 und 8.8, Trennung der Signaturen**
+> Das `external_aad` im `Sig_structure` (RFC 9052 §4.4) ist bei Adress-Records
+> `"alligator-wire/2 addr"`, bei Widerrufen `"alligator-wire/2 revoke"` (UTF-8). Es
+> wird nicht übertragen.
+
+**L9 → neuer Abschnitt 5.2, doppelte Verbindungen**
+> Bestehen zwischen zwei Peers zwei Verbindungen, bleibt die bestehen, deren Initiator
+> die bytewise kleinere Peer-ID hat. Neue Aufrufe gehen nur noch über diese. Die
+> andere wird geschlossen, sobald sie keine offenen Aufrufe mehr hat.
+
+**L10 → 6.4, Fehlercodes der Anwendung**
+> Codes 400–599 sind für das Protokoll reserviert. Codes ab 1000 sind frei für
+> Anwendungen. Codes 0–399 und 600–999 DÜRFEN nicht gesendet werden.
+
+**L11 → 6.2, falsch adressierte Aufrufe**
+> Ein `NOTIFY` an eine Methode mit kind ≠ 4 wird still verworfen. Ein `CALL` an eine
+> Methode mit kind 4 wird mit `ERROR 400` beantwortet.
+
+**L14 → 1.1, Hinweis zu `pq`**
+> Im Profil `pq` ist die Payload der 1. Nachricht (HELLO_I mit der Peer-ID des
+> Initiators) weiterhin nur klassisch verschlüsselt. Ein späterer Quantencomputer könnte
+> aufgezeichnete Handshakes also den Initiatoren zuordnen, aber nicht den Inhalt der
+> Verbindung entschlüsseln.
+
+---
+
+## 8. Sicherheit: Bedrohungsmodell und Härtung
+
+### 8.1 Schutzziele
+
+| Ziel | Wie erreicht | Stand in 0.3 |
+|---|---|---|
+| Vertraulichkeit | Noise IK, ChaChaPoly; optional `pq` gegen spätere Entschlüsselung | ✅ |
+| Integrität, Schutz vor Replay | AEAD mit Nonce pro Nachricht, geordneter Transport | ✅ |
+| Gegenseitige Authentisierung | Statische Schlüssel in IK, Bindung Peer-ID ↔ `rs` | ✅ |
+| Forward Secrecy | Ephemeral-Keys (`ee`, `se`) | ✅ (nicht für die Payload von Nachricht 1, die ist öffentlich) |
+| Autorisierung | Biscuit mit `holder`-Bindung, `deny if true` als Standard | ✅ |
+| Netztrennung | `appKey` im Prologue | ✅ |
+| Verfügbarkeit (DoS) | Credits, Grenze offener Aufrufe, Frame-Größe | ⚠️ teilweise, siehe S1–S6 |
+| Schutz der Metadaten | – | ❌ kein Ziel von v2, siehe 8.5 |
+
+### 8.2 Angreifer
+
+| Nr | Angreifer | Fähigkeiten |
+|---|---|---|
+| A1 | Passiver Lauscher | liest den gesamten Traffic mit, auch zur späteren Entschlüsselung |
+| A2 | Aktiver Angreifer im Netz | fängt Pakete ab, ändert, wiederholt oder verwirft sie (MITM) |
+| A3 | Fremder ohne `appKey` | erreicht die Ports der Knoten |
+| A4 | Teilnehmer mit `appKey`, aber ohne Rechte | kann Handshakes abschließen, beliebig viele Peer-IDs erzeugen (Sybil) |
+| A5 | Berechtigter Peer | will mehr, als sein Token erlaubt, oder Ressourcen erschöpfen |
+| A6 | Dieb eines Tokens | hat die Token-Bytes, aber nicht den Schlüssel des Holders |
+| A7 | Dieb eines Knoten-Schlüssels | kann sich als dieser Knoten ausgeben |
+| A8 | Dieb eines Root-Schlüssels | kann beliebige Tokens ausstellen |
+| A9 | Böswilliger Teilnehmer an Discovery | liefert falsche, alte oder zu große Adress-Records, fälscht mDNS |
+| A10 | Angriff auf die Lieferkette | manipulierte Abhängigkeit in npm oder Go |
+
+### 8.3 Angriffe und Abwehr
+
+| Angriff | Abwehr in 0.3 | Lücke |
+|---|---|---|
+| Mitlesen (A1) | Noise, Forward Secrecy, optional `pq` | – |
+| MITM, Pakete ändern (A2) | Authentisierte Schlüssel, AEAD | – |
+| Replay von Nachricht 1 (A2) | Antwort nur mit privatem Schlüssel lesbar; Sendesperre des Responders (B7) | – |
+| Downgrade des Profils (A2) | Profil im Prologue, keine Aushandlung | – |
+| Schwache Schlüssel (A4) | Prüfung kanonisch/kleine Ordnung, DH ≠ 0 (B4) | – |
+| Scannen und Handshake-Flut (A3, A4) | Ohne `appKey` scheitert Nachricht 1 | **S1**: keine Grenzen für Verbindungen und Handshakes |
+| API ausspähen (A4) | – | **S2**: `$manifest`/`$describe` sind für jeden mit `appKey` offen |
+| Speicher erschöpfen (A4, A5) | Credits, 64 offene Aufrufe, Frame ≤ 64 KB | **S3**: schlimmster Fall 64 × 16 × 64 KB = **64 MB pro Verbindung** |
+| Teure Tokens (A4, A5) | Größenlimits 4 KB, 8 Tokens | **S4**: keine Grenzen für die Datalog-Auswertung und Blöcke |
+| Caches füllen (A4) | Hash-Prüfung | **S5**: Token- und Manifest-Cache wachsen unbegrenzt |
+| Rechte überschreiten (A5) | Policies, Checks, Holder-Bindung | **S7**: ungeprüfte Argumente erreichen die Handler |
+| Gestohlenes Token (A6) | `holder` = per Noise geprüfte Peer-ID | – |
+| Gestohlener Knoten-Schlüssel (A7) | Widerruf, Ablauf | **S11**: kein festgelegter Ablauf für den Ernstfall |
+| Gestohlener Root-Schlüssel (A8) | Root offline bzw. in Hardware | **S11** |
+| Falsche Adress-Records (A9) | Signatur, höchste `seq` gewinnt | **S6**: keine Größenlimits; Adressen wie `127.0.0.1` werden gewählt |
+| mDNS-Fälschung (A9) | Noise scheitert bei falschem Ziel | – (nur Verzögerung) |
+| Widerrufe zurückhalten (A9) | – | L5 (kurze Laufzeiten) |
+| Uhr manipulieren (A2 über NTP) | – | **S12** |
+| Angriffe unbemerkt (alle) | – | **S8**: kein Audit-Log |
+| Manipulierte Abhängigkeit (A10) | – | **S9** |
+| Friends mit Vollzugriff | – | **S10**: ein falscher Eintrag gibt alles frei (seit SPEC 0.7 entfernt) |
+
+### 8.4 Befunde und Vorschläge – ✅ übernommen in SPEC 0.4 (Abschnitte 8.10 und 9)
+
+| Nr | Vorschlag |
+|---|---|
+| S1 | **Grenzen für Verbindungen.** Ein Knoten MUSS begrenzen: Verbindungen insgesamt (Vorschlag 1024), Verbindungen pro Peer-ID (4) und pro IP-Adresse bzw. IPv6-/64 (16), gleichzeitig laufende Handshakes (64). Handshake-Timeout 10 s. Neue Handshakes pro IP begrenzen (Vorschlag: 10/s). |
+| S2 | **Geschlossener Modus als Standard.** Nach dem Handshake prüft der Responder sofort die `token-ref`s aus dem HELLO (holt sie mit `$token`). Ist der Peer innerhalb von 10 s weder Friend (seit 0.7: lokal verbunden) noch Holder eines gültigen Tokens, schließt er die Verbindung. `$manifest` und `$describe` gibt es dann nur für berechtigte Peers. Ein offener Modus (jeder mit `appKey` darf das Manifest sehen) muss ausdrücklich eingeschaltet werden. Kosten: Beim ersten Kontakt kommt der Token-Abruf hinzu (1 RTT). Danach ist er im Cache. |
+| S3 | **Speicherbudget pro Verbindung.** Neben den Credits begrenzt ein Knoten die gepufferten Bytes pro Verbindung (Vorschlag 8 MB). Ist das Budget erreicht, liest er nicht mehr vom Socket (Gegendruck über TCP), bis die Anwendung Daten verarbeitet hat. Keine Änderung am Wire-Format. Zusätzlich SOLL eine Methode eine eigene, kleinere Grenze für die Item-Größe setzen können. |
+| S4 | **Biscuit-Auswertung begrenzen.** Höchstens 8 Blöcke pro Token, und Grenzen für die Auswertung (Vorschlag: 1000 Facts, 100 Iterationen, 5 ms). Wer eine Grenze überschreitet, wird abgelehnt (403). Signaturen erst prüfen, nachdem die Größenlimits geprüft sind. |
+| S5 | **Caches begrenzen.** Tokens nur speichern, wenn sie von einem vertrauenswürdigen Root signiert und gültig sind. Token- und Manifest-Cache mit fester Obergrenze und LRU (Vorschlag: 10 000 Tokens, 1 000 Manifeste). Ein Manifest ist durch die Frame-Größe ohnehin auf 64 KB begrenzt. |
+| S6 | **Adress-Records begrenzen.** Höchstens 16 Adressen und 1 KB pro Record. Adressen aus fremden Records (`$lookup`, pkarr) werden nie gewählt, wenn sie Loopback, unspecified oder Multicast sind. Das verhindert, dass ein Angreifer Knoten auf lokale Dienste lenkt. Verbindungsversuche pro Ziel-IP begrenzen. |
+| S7 | **Argumente prüfen.** Die Bibliotheken bieten pro Methode ein Schema für die Argumente (Typen, Längen). Es wird vor dem Handler geprüft; bei Verstoß `ERROR 400`. Standardgrenzen für Strings und Bytes, wenn kein Schema angegeben ist. Nicht auf der Leitung, nur in der Implementierung. |
+| S8 | **Audit-Log.** Protokolliert werden: abgelehnte Aufrufe (403) mit Peer-ID und Methode, Verbindungsfehler (5.1), ungültige Tokens, abgewiesene Verbindungen nach S1/S2. Das Log selbst hat ein Rate-Limit. |
+| S9 | **Lieferkette.** Möglichst wenige Abhängigkeiten, Lockfiles mit festen Versionen, `npm audit`, `govulncheck` und `cargo audit`/`cargo deny` in CI. Für die eigene Noise-Implementierung in JS: Testvektoren, Kreuztests mit Go und Rust, Review durch eine zweite Person bzw. extern. |
+| S10 | **Friends absichern.** *(Erledigt anders: In SPEC 0.7 sind Friends ganz entfernt.)* Die Friends-Liste ist standardmäßig leer. Beim Start wird jeder Friend im Log genannt. Empfehlung in der Doku: Statt Friends lieber Tokens mit dem eigenen Schlüssel als Root ausstellen. Das ist genauso einfach, aber eingeschränkt und mit Ablauf. |
+| S11 | **Notfallablauf festschreiben.** Gestohlener Knoten-Schlüssel: alle Tokens dieses Holders widerrufen, neuen Schlüssel erzeugen, neue Tokens ausstellen. Gestohlener Root: Root aus allen Root-Listen entfernen (Konfigurationsänderung auf jedem Knoten), neuen Root anlegen, alle Tokens neu ausstellen. Empfehlung: getrennte Roots pro Zuständigkeit, damit ein Verlust nicht alles betrifft. Root-Schlüssel liegen nie auf einem Knoten. |
+| S12 | **Uhrzeit.** Authentisierte Zeit empfehlen (NTS statt NTP). Eine Uhr, die mehr als 5 min von Zeiten in Adress-Records anderer Peers abweicht, wird im Log gemeldet. |
+
+### 8.5 Restrisiken und Nicht-Ziele
+
+- **Metadaten**: Die Größe der Nachrichten verrät viel (z. B. ist `echo("hi")` immer
+  26 Byte groß). Schutz gegen Traffic-Analyse ist kein Ziel von v2. Padding kann später
+  als `features`-Bit dazukommen.
+- **Konstante Laufzeit in JS**: JavaScript garantiert keine konstante Laufzeit. Die
+  noble-Bibliotheken minimieren das Risiko, ausschließen können sie es nicht.
+- **Kompromittierter Knoten mit gültigem Token**: Er wirkt bis zum Widerruf bzw. Ablauf.
+  Deshalb kurze Laufzeiten (L5).
+- **Volumen-DoS**: Gegen reine Bandbreitenangriffe hilft nur Schutz auf Netzebene.
+- **Fehler in der Anwendung**: Die Autorisierung entscheidet nur, *wer* eine Methode
+  aufrufen darf. Was der Handler mit den Argumenten tut, liegt bei der Anwendung (S7
+  hilft dabei).
+
+### 8.6 Sicherheitstests pro Phase
+
+| Phase | Tests |
+|---|---|
+| 1 | Handshake mit falschem `appKey`, falscher Peer-ID, schwachem Schlüssel, verändertem Byte in jeder Nachricht; Replay von Nachricht 1; Timeouts; Fuzzing des Decoders |
+| 2 | Fuzzing des Zustandsautomaten; Grenzen aus B5, S1, S3 mit Lasttests; langsamer Leser; Abbruch-Stürme |
+| 3 | Matrix für jede Policy-Regel (erlaubt/verboten); Token eines anderen Peers → 403; abgelaufen, widerrufen, eingeschränkt; Token mit Müll-Bytes, zu groß, zu viele Blöcke, teure Regeln (S4); geschlossener Modus (S2) |
+| 4 | Gefälschter, älterer, zu großer Record; Adressen wie `127.0.0.1` (S6); mDNS-Fälschung |
+| vor 1.0 | Externes Review der Noise-Implementierung in JS und des Authorizers; Penetrationstest eines Testnetzes |
+
+### 8.7 Quantencomputer – ✅ übernommen in SPEC 0.4 (Abschnitte 4.1 und 9.6)
+
+Ein Quantencomputer, der Kryptographie bricht (CRQC), würde X25519 und Ed25519 brechen.
+Symmetrische Verfahren (ChaCha20, BLAKE2s mit 256 Bit) bleiben sicher. Wie dringend
+das ist, hängt davon ab, *wann* ein Angriff wirken kann:
+
+| Was | Bedrohung | Ab wann relevant | Maßnahme |
+|---|---|---|---|
+| Vertraulichkeit der Verbindungen | Traffic wird **heute** aufgezeichnet und später entschlüsselt („harvest now, decrypt later“) | **heute** | Q1: `pq` als Standard, früh umsetzen |
+| Root-Schlüssel und Tokens | Mit dem öffentlichen Root-Schlüssel lassen sich dann beliebige Tokens fälschen | sobald ein CRQC existiert; Roots leben jahrelang | Q2: hybride Roots (Stufe 2) |
+| Authentisierung der Peers (statisches X25519 in Noise) | Ein aktiver Angreifer leitet den privaten Schlüssel aus der Peer-ID ab und gibt sich als dieser Peer aus | sobald ein CRQC existiert, nur live, nicht rückwirkend | Q3: PQ-Peer-Schlüssel (Stufe 3) |
+| Adress-Records, Widerrufe | Fälschbar wie Tokens | wie oben | mit Stufe 2 bzw. 3 |
+| Gekürzte Hashes (`manifest-hash`, `token-ref`, 128 Bit) | Zweites Urbild klassisch 2¹²⁸, mit Grover theoretisch 2⁶⁴ | unkritisch | Manifest-Cache nach (Peer-ID, Hash) schlüsseln oder Hash prüfen, wie in 7 schon verlangt |
+
+Zum Zeitrahmen: Laut dem Entwurf NIST IR 8547 sollen klassische Signaturen und
+Schlüsselaustausche wie Ed25519 und X25519 ab 2030 als veraltet gelten und ab 2035
+nicht mehr zulässig sein. Die EU-Roadmap sieht vor, kritische Systeme bis 2030 umzustellen.
+
+#### Q1: `pq` als Standard und wie ML-KEM eingebunden wird
+
+Die SPEC sieht bisher Noise-HFS (`IKhfs`) vor. Geprüft habe ich drei Varianten:
+
+| Variante | Vorteile | Nachteile |
+|---|---|---|
+| a) Noise-HFS (Stand 0.3) | sauber in Noise integriert | `flynn/noise` hat kein HFS, `snow` nur mit dem alten Kyber; HFS ist noch kein fertiger Standard. Für Go wäre eine eigene Noise-Implementierung nötig. |
+| b) X-Wing (X25519 + ML-KEM-768 als ein KEM) an der HFS-Stelle | fertig analysierter Hybrid-KEM (IETF-Entwurf) | dasselbe Bibliotheksproblem wie a). Der X25519-Teil ist doppelt, weil Noise selbst schon `ee` macht. 64 Byte mehr. |
+| **c) ML-KEM-768 in den HELLO-Payloads, Schlüssel danach mischen** | funktioniert mit jeder Noise-Bibliothek; hybrid ist es bereits durch Noise (`ee`, `es`, `se`); ML-KEM-768 gibt es in allen drei Sprachen (Go `crypto/mlkem`, Rust `ml-kem`, JS `@noble/post-quantum`) | Eigene Mischregel, die genau spezifiziert und mit Vektoren abgesichert werden muss. Die Noise-Bibliothek muss die Split-Schlüssel herausgeben, für Go zu prüfen. |
+
+**Empfehlung: c).** Ablauf im Profil `pq`:
+
+```
+HELLO_I = [features, peer-id, manifest-hash, token-refs, kem-ek]   ; ek: 1184 Byte
+HELLO_R = [features, manifest-hash, token-refs, kem-ct]            ; ct: 1088 Byte
+(k1, k2) = Noise-Split()
+k1', k2' = HKDF-BLAKE2s(salt = Noise-Handshake-Hash h, ikm = k1 ‖ k2 ‖ ML-KEM-ss)
+Transport mit k1', k2' (ChaChaPoly, Nonce-Zähler wie Noise)
+```
+
+- Der Transport-Schlüssel ist sicher, solange Noise **oder** ML-KEM sicher ist.
+  Ein Quantencomputer allein reicht also nicht, und eine Schwäche in ML-KEM allein auch nicht.
+- `ek` und `ct` stehen in den verschlüsselten Payloads und sind über `h` an den
+  Handshake gebunden. Ein Replay von Nachricht 1 bringt nichts, weil der private
+  KEM-Schlüssel beim Initiator bleibt.
+- Kosten: rund **2,5 KB pro Handshake** statt 222 Byte, nur beim Verbindungsaufbau.
+  Leerlauf und Aufrufe kosten gleich viel wie bei `classic`.
+- **ML-KEM-768** ist der richtige Mittelweg (NIST-Kategorie 3, wie TLS und Signal).
+  ML-KEM-1024 würde rund 1 KB mehr pro Handshake kosten. Da ohnehin hybrid, ist der
+  Gewinn klein.
+- **Neu aus der Recherche:** `flynn/noise` hat im Dezember 2026 auf dem Hauptzweig
+  `DH25519` als veraltet markiert ("Migrate to an ML-KEM handshake … as soon as
+  possible") und reine KEM-Handshakes mit ML-KEM-768/1024 im Stil von PQNoise eingebaut.
+  Das ist noch nicht veröffentlicht; die letzte Version ist v1.1.0 von 2024. Hybride gibt
+  es dort nur mit P-384/P-521 oder einem selbst gelieferten DH, eine JS-Entsprechung fehlt.
+  Folgerungen:
+  - Für Phase 1 und 1b wird `flynn/noise` **v1.1.0** fest eingebunden. Für c) braucht
+    Go die Split-Schlüssel; ob v1.1.0 sie herausgibt, prüft der erste Schritt von Phase 1b.
+    Falls nicht, wird Noise IK auch in Go selbst gebaut. Das ist klein, und die
+    Testvektoren gibt es ohnehin.
+  - Die KEM-Handshakes von `flynn/noise` sind ein Kandidat für **Stufe 3**
+    (PQ-Authentisierung), sobald sie veröffentlicht sind und es sie auch für JS gibt.
+  - Das Signal ist deutlich: Reine X25519-Handshakes sollen nicht lange Standard bleiben.
+    Das spricht zusätzlich dafür, `pq` zum Standard zu machen.
+- Vorschlag: `pq` wird **Standardprofil**, `classic` bleibt als Option für sehr
+  knappe Leitungen. `pq` kommt aus Phase 7 nach vorne, als **Phase 1b** direkt nach
+  Phase 1, damit die Handshake-Vektoren nur einmal entstehen.
+
+#### Q2 und Q3: Stufenplan für Post-Quanten-Signaturen
+
+| Stufe | Wann | Inhalt |
+|---|---|---|
+| 1 | v2.0 (jetzt) | Ed25519 überall. Austauschbarkeit über das Multicodec-Präfix der Peer-ID, die `features`-Bits und einen Algorithmus-Header in COSE. |
+| 2 | ~~v2.x~~ **mit Q3 vorgezogen, siehe 8.9** | **Hybride Roots**: Ein Root hat zusätzlich einen ML-DSA-65-Schlüssel. Er signiert den Authority-Block des Tokens zusätzlich mit ML-DSA („PQ-Siegel“, ~3,3 KB), `$token` liefert das Siegel mit. Ein Authorizer mit hybrid konfiguriertem Root verlangt beide Signaturen. Attenuation-Blöcke brauchen kein Siegel, weil sie nur einschränken können. **Unabhängig von Biscuit**, das selbst nur Ed25519 und P-256 kennt. Adress-Records und Widerrufe: zusätzliche ML-DSA-Signatur über COSE_Sign (mehrere Signaturen). |
+| 3 | ~~v3~~ **vorgezogen, siehe 8.9** | **PQ-Peer-Schlüssel**: neue Peer-ID-Art (neues Multicodec-Präfix, Peer-ID = Hash über Ed25519- und PQ-Schlüssel) und ein Handshake mit PQ-Authentisierung (z. B. statische ML-KEM-Schlüssel wie bei PQNoise oder eine ML-DSA-Signatur über den Handshake-Hash). |
+
+Warum nicht sofort Post-Quanten-Signaturen überall:
+- Signaturen werden nur beim Prüfen gebraucht. Ein späterer Quantencomputer kann
+  heutige Verbindungen nicht nachträglich fälschen. Anders als bei der Vertraulichkeit
+  gibt es kein „harvest now“.
+- Im Handshake würden ML-DSA-Schlüssel und -Signaturen (~5 KB) die Verbindung um
+  ein Vielfaches verteuern.
+- Biscuit unterstützt keine PQ-Signaturen. Hybride Signaturformate sind bei der IETF
+  noch in Arbeit. YubiKeys können ML-DSA noch nicht.
+- Für Root-Schlüssel, die selten signieren, ist **SLH-DSA** (nur hash-basiert, sehr
+  konservativ; öffentlicher Schlüssel 32 Byte, Signatur ~7,8 KB) eine Alternative zu
+  ML-DSA. Weil Tokens gecacht werden, fällt die Größe kaum ins Gewicht.
+
+### 8.8 Schutz der Metadaten – ✅ übernommen in SPEC 0.5 (Abschnitte 2, 4, 5.3, 9)
+
+Bisher ist der Schutz der Metadaten ein Nicht-Ziel (SPEC 9.1). Er widerspricht dem Ziel
+„minimaler Traffic“. Deshalb schlage ich **einstellbare Stufen** vor, mit den Kosten in Byte.
+
+#### Was heute sichtbar ist
+
+| Metadatum | Wer sieht es | Heute |
+|---|---|---|
+| Größe jeder Nachricht | jeder im Netz | genau sichtbar. `echo("hi")` ist immer 26 Byte groß, daraus lassen sich Methoden und Inhalte erraten. |
+| Zeitpunkt jeder Nachricht | jeder im Netz | genau sichtbar |
+| Aktivität (wann eine Verbindung läuft) | jeder im Netz | sichtbar, Leerlauf = 0 Byte |
+| Protokoll erkennbar | jeder im Netz | ja, an den festen Handshake-Größen (151/67 bzw. 1339/1159 Byte) |
+| Anzahl der Tokens eines Peers | jeder im Netz | über die Größe von Nachricht 1 |
+| Wer mit wem (IP-Adressen) | jeder im Netz | sichtbar |
+| Identität des Responders | jeder, der seine Adresse kennt | praktisch öffentlich über Adress-Records und Discovery |
+| Identität des Initiators | nur der Responder | verschlüsselt; ein späterer Quantencomputer könnte sie aufdecken (SPEC 1.1) |
+| Anwesenheit im LAN | jeder im LAN | mDNS sendet die Peer-ID im Klartext |
+| Anwesenheit über pkarr | jeder | Records liegen in einer öffentlichen DHT unter dem Public-Key |
+| Interne Adressen | Empfänger von Adress-Records | LAN-Adressen stehen mit im Record |
+| Wer wen sucht | der gefragte Peer | über `$lookup` |
+| Gleiche Person in mehreren Netzen | Teilnehmer beider Netze | ja, wenn derselbe Schlüssel verwendet wird |
+
+#### Stufen
+
+| Stufe | Name | Schutz | Kosten |
+|---|---|---|---|
+| 0 | aus | keiner (wie bisher) | 0 |
+| 1 | **Padding** (Vorschlag: Standard) | Größen werden auf Stufen gerundet, HELLO hat feste Größe | kleine Nachrichten: 26 → **82 Byte**; ab ~100 Byte höchstens **+11,6 %**, meist 1–3 %; Handshake ~+280 Byte; Leerlauf weiter 0 |
+| 2 | **Konstant** | zusätzlich Zeitpunkte und Volumen: feste Nachrichtengröße im festen Takt, mit Deck-Traffic | dauerhaft, solange die Verbindung offen ist: siehe Tabelle unten |
+
+Kosten der Stufe 2 pro Verbindung und Richtung:
+
+| Nachrichtengröße | Takt | Bandbreite | pro Tag |
+|---|---|---|---|
+| 512 Byte | 200 ms | 2,6 KB/s | ~230 MB |
+| 1024 Byte | 100 ms | 10,2 KB/s | ~900 MB |
+| 1024 Byte | 50 ms | 20,4 KB/s | ~1,8 GB |
+
+Dazu kommt **Tarnung**, unabhängig von der Stufe: Läuft die Verbindung über TLS +
+WebSocket auf Port 443 (Phase 5), sieht sie aus wie normales HTTPS. Damit ist das
+Protokoll nicht mehr an den Handshake-Größen erkennbar.
+
+#### Vorschläge M1–M10
+
+| Nr | Vorschlag |
+|---|---|
+| M1 | **Neuer Frame `PAD = [6, bstr]`**, wird vom Empfänger ignoriert. Muss schon jetzt in die SPEC, weil ein unbekannter Frame-Typ ein Verbindungsfehler ist. |
+| M2 | **Stufe 1**: Jede Noise-Nachricht wird mit einem `PAD`-Frame auf die Zielgröße `Z = min(65519, max(64, Padmé(L + 3)))` aufgefüllt (L = Länge der Frames). Padmé rundet so, dass höchstens O(log log L) Bit über die Länge verraten werden (Nikitin u. a. 2019). |
+| M3 | **HELLO mit fester Größe** ab Stufe 1: ein zusätzliches Feld `pad` füllt auf die Größe von 8 `token-ref`s auf. Die Anzahl der Tokens ist dann nicht mehr sichtbar. |
+| M4 | **Stufe 2**: Jede Seite sendet im festen Takt T genau eine Nachricht der Größe S (konfigurierbar, Standard 1024 Byte / 100 ms), auch ohne Daten (dann nur `PAD`). Daten warten auf den nächsten Takt. Wahlweise streng (Durchsatz höchstens S/T) oder mit erlaubten Bursts (Volumen dann teilweise sichtbar). Verbindungen zu konfigurierten Peers bleiben offen, damit Auf- und Abbau keine Aktivität verraten. |
+| M5 | **Stufe aushandeln**: Die Bits 0–1 von `features` im HELLO sind die gewünschte Stufe. Jede Seite wendet mindestens das Maximum aus eigener und gewünschter Stufe an. Das kostet 0 Byte, und die Bits sind verschlüsselt. Ausnahme von der Regel „gilt nur, wenn beide setzen“ (SPEC 4). |
+| M6 | **mDNS mit verdeckter ID** (in allen Stufen): Statt der Peer-ID steht im TXT-Eintrag `bid = base32(BLAKE2s-128(key = k_mdns, peer-id ‖ Tag))`, mit `k_mdns = BLAKE2s-256(key = "alligator-wire/2 mdns", appKey)` und `Tag = floor(Unix-Zeit / 86400)`. Wer einen Peer sucht, berechnet dessen `bid` für heute und die Nachbartage. Fremde ohne `appKey` sehen nur täglich wechselnde Zufallswerte. Wirkt nur, wenn der `appKey` geheim ist. |
+| M7 | **pkarr verschlüsselt**: Der TXT-Eintrag (Ticket) wird mit einem aus `appKey` und Peer-ID abgeleiteten Schlüssel verschlüsselt (ChaCha20-Poly1305). Sichtbar bleibt nur, *dass* dieser Public-Key Records veröffentlicht. In Stufe 2 ist pkarr ausgeschaltet. |
+| M8 | **Keine internen Adressen in Records**: Adress-Records, die über `$lookup` oder pkarr verteilt werden, enthalten nur öffentliche und Relay-Adressen. LAN-Adressen (RFC 1918, ULA, Link-local) gibt es nur über mDNS. |
+| M9 | **Einheitliches Scheitern**: Ein Handshake, der aus irgendeinem Grund scheitert (falscher `appKey`, falsche Peer-ID, ungültiger Schlüssel), endet immer gleich: Verbindung ohne Antwort schließen, nach einer zufälligen Wartezeit (0–1 s). So kann niemand testen, welche Peer-ID hinter einer Adresse steckt, ohne den `appKey` zu kennen. |
+| M10 | **Getrennte Identitäten und sparsame Logs**: Ein Knoten SOLL pro Netz (`appKey`) einen eigenen Schlüssel verwenden, damit er nicht über Netze hinweg verfolgt werden kann. Das Audit-Log enthält keine Inhalte von Argumenten und wird standardmäßig nach 30 Tagen gelöscht. |
+
+#### Was auch mit Stufe 2 bleibt
+
+- **Wer mit wem auf IP-Ebene**: Das verbirgt nur ein Weg über Relays bzw. ein
+  Anonymisierungsnetz (z. B. Tor, Multiaddr `/onion3`). Das ist ein Kandidat für Phase 7
+  und nicht Teil von v2.0.
+- **Identität des Responders**: Wer seine Adresse kennt, kennt ihn praktisch. Das ist
+  die Folge von Discovery über Peer-IDs.
+- **Relays** (Phase 7) sehen, wer mit wem verbunden ist, aber keine Inhalte.
+
+#### Einordnung in die Phasen
+
+| Was | Phase |
+|---|---|
+| M1 (`PAD`-Frame), M5 (Aushandlung), M9 | Phase 1 (Wire-Format und Handshake) |
+| M2, M3 (Stufe 1) | Phase 2, zusammen mit der Bündelung |
+| M4 (Stufe 2) | neue **Phase 2b** nach Phase 2 |
+| M6, M7, M8 | Phase 4 (Discovery) |
+| M10 | Phase 3 (Audit-Log) bzw. Doku |
+| Tarnung | Phase 5 (WebSocket über TLS) |
+
+Tests: Für jede Stufe misst der Byte-Zähler aus A.4, dass Nachrichten verschiedener
+Methoden gleich groß (Stufe 1) bzw. Größe und Takt konstant sind (Stufe 2), auch im
+Leerlauf und bei Bursts.
+
+### 8.9 Q3 vorgezogen: Post-Quanten-Authentisierung der Peers – ✅ übernommen in SPEC 0.5 (Abschnitte 1, 4.1, 8.11)
+
+Entscheidung vom 2026-12-20: Stufe 3 wird **nicht** auf v3 verschoben, sondern jetzt
+eingeplant. Weil sich dadurch das Format der Peer-ID und der Handshake ändern, muss das
+**vor den Testvektoren von Phase 1** feststehen.
+
+#### Varianten
+
+| Variante | Handshake warm | Bewertung |
+|---|---|---|
+| Heute (0.4, `pq`): nur Vertraulichkeit hybrid | 2502 Byte | Authentisierung nur klassisch |
+| **a) Authentisierung über statische ML-KEM-Schlüssel** (wie KEMTLS bzw. PQNoise) | **4720 Byte** | gleiche Bausteine wie 4.1, keine PQ-Signaturen bei Peers nötig, schnell |
+| b) ML-DSA-44-Signatur über den Handshake-Hash, beide Seiten | 7381 Byte | zusätzlich ML-DSA in allen drei Sprachen, Signieren ist langsamer |
+| b') dasselbe mit ML-DSA-65 | 9159 Byte | wie b |
+| c) auf die KEM-Handshakes von `flynn/noise` warten | – | noch nicht veröffentlicht, kein JS, Hybrid nur mit P-384/P-521 |
+
+**Empfehlung: a).** Sie erweitert den Mechanismus aus SPEC 4.1 nur um zwei statische
+KEM-Schlüssel.
+
+#### Entwurf
+
+**Schlüssel**
+- Aus dem einen 32-Byte-Seed wird zusätzlich ein statisches ML-KEM-768-Schlüsselpaar
+  abgeleitet: `(d ‖ z) = HKDF(seed, "alligator-wire/2 mlkem", 64 Byte)`, dann
+  `KeyGen_internal(d, z)` nach FIPS 203. Es bleibt bei **einem** Geheimnis pro Knoten.
+  In allen drei Sprachen gibt es dafür die deterministische Schlüsselerzeugung (Go
+  `mlkem.NewDecapsulationKey768(seed)`, JS `ml_kem768.keygen(seed)`, Rust `ml-kem` mit
+  deterministischer Erzeugung; zu prüfen).
+- ML-KEM ist gegen gewählte Chiffretexte sicher (IND-CCA2). Einen statischen Schlüssel
+  dauerhaft wiederzuverwenden ist deshalb in Ordnung.
+
+**Peer-ID im Profil `pq`** (68 Byte; das varint-Präfix von `0x300001` hat 4 Byte)
+```
+peer-id = varint(Multicodec „ed25519+mlkem768“, Private-Use-Code 0x300001, 4 Byte)
+          ‖ Ed25519-Public-Key (32)
+          ‖ BLAKE2s-256(ML-KEM-Encapsulation-Key) (32)
+```
+- Der Ed25519-Teil bleibt direkt enthalten. IK funktioniert damit wie bisher, und
+  Adress-Records lassen sich ohne weiteren Schlüssel prüfen.
+- Der Hash bindet den ML-KEM-Schlüssel an die ID. Einen untergeschobenen Schlüssel
+  erkennt jeder sofort.
+- Textform: 110 Zeichen. Damit ist die ID **kein DNS-Label mehr** (≤ 63 Zeichen). Das
+  schadet nicht: pkarr verwendet den Ed25519-Schlüssel und mDNS die verdeckte ID (M6).
+- Im Profil `classic` bleibt die 34-Byte-ID.
+
+**Handshake** (erweitert SPEC 4.1)
+```
+HELLO_I = [features, peer-id, manifest-hash, [* token-ref],
+           kem-ek,                 ; ephemer, 1184 Byte (wie 4.1, für Forward Secrecy)
+           kem-ct-r / null,        ; Encaps an den statischen Schlüssel des Responders, 1088 Byte
+           static-ek-i / null]     ; eigener statischer Schlüssel, nur beim ersten Kontakt
+HELLO_R = [features, manifest-hash, [* token-ref],
+           kem-ct,                 ; Antwort auf kem-ek, 1088 Byte
+           kem-ct-i / null,        ; Encaps an den statischen Schlüssel des Initiators
+           static-ek-r / null]     ; nur wenn der Initiator ihn nicht hatte
+
+(k1', k2') = HKDF(h, "alligator-wire/2 pq" ‖ k1 ‖ k2 ‖ ss-e ‖ ss-r ‖ ss-i, 2)
+```
+- **Den Responder** kann nur authentisieren, wer `ss-r` kennt, also den statischen
+  Schlüssel des Responders hat. Ohne ihn hat ein Angreifer die Transport-Schlüssel nicht.
+  Alles, was der Initiator sendet, kann nur der echte Responder lesen. Jede Nachricht,
+  die sich entschlüsseln lässt, stammt vom echten Responder.
+- **Der Initiator** ist für den Responder über `ss-i` authentisiert, sobald dessen erste
+  Transport-Nachricht gültig ist. Genau dann darf der Responder nach SPEC 4 ohnehin erst
+  reagieren. Es kommt also **kein zusätzlicher Round Trip** dazu.
+- **Hybrid**: Ein Angreifer muss X25519 (Noise) *und* ML-KEM brechen. `ss-e` sorgt
+  für Forward Secrecy, auch gegen Quantencomputer.
+- **Schlüssel unbekannt**: Statische `ek`s werden nach Peer-ID gecacht (geprüft gegen den
+  Hash in der ID).
+  - Fehlt dem Initiator der Schlüssel des Responders, sendet er `kem-ct-r = null`. Der
+    Responder antwortet mit `static-ek-r`, und beide schließen die Verbindung. Der
+    Initiator prüft den Schlüssel, speichert ihn und baut neu auf. Über diese erste
+    Verbindung laufen **keine Aufrufe**.
+  - Fehlt dem Responder der Schlüssel des Initiators, antwortet er mit
+    `kem-ct-i = null`, und der Initiator baut mit `static-ek-i` neu auf.
+  - Adress-Records und Tickets KÖNNEN den statischen Schlüssel mitführen, dann entfällt
+    der zusätzliche Aufbau.
+
+**Kosten in Byte**
+
+| Fall | Profil `classic` | `pq` (0.4) | `pq` mit PQ-Authentisierung |
+|---|---|---|---|
+| Warm (Schlüssel gecacht), Normalfall | 222 | 2502 | **4720** |
+| Erster Kontakt, Schlüssel des Responders aus Record oder Ticket | 222 | 2502 | 5906 |
+| Erster Kontakt ohne Schlüssel (Abruf + Neuaufbau, 2 RTT mehr) | 222 | 2502 | 9632 |
+| Aufrufe, Leerlauf | gleich | gleich | gleich |
+
+Ein Aufruf kostet weiter 26/24 Byte (bzw. 82 Byte mit Metadaten-Stufe 1), der Leerlauf 0.
+Die Mehrkosten fallen nur beim Verbindungsaufbau an.
+
+#### Q2 muss mitkommen
+
+Mit Q3 allein wäre ein Quantenangreifer nicht aufgehalten. Er würde nicht mehr den
+Handshake angreifen, sondern den **Ed25519-Root**: mit einem gefälschten Token für die
+eigene, korrekt PQ-authentisierte Peer-ID. Die Kette ist nur so stark wie ihr
+schwächstes Glied. Deshalb schlage ich vor, **Q2 (hybride Roots) gleich mitzuziehen**:
+
+- Ein Root hat zusätzlich einen ML-DSA-65-Schlüssel (öffentlich 1952 Byte). Er steht
+  in der Root-Liste jedes Knotens.
+- **PQ-Siegel**: ML-DSA-65-Signatur des Roots über
+  Root-ID ‖ Signatur des Authority-Blocks, Kontext `"alligator-wire/2 seal"`,
+  3309 Byte. (In der SPEC über die Signatur statt über die Block-Bytes, weil die
+  Signatur ein festes Feld ist und nicht von der Serialisierung abhängt.) `$token` liefert `[token-bytes, siegel]`. Ein Authorizer mit hybridem
+  Root verlangt das Siegel.
+- Kosten: einmal pro Token und Knoten, danach im Cache. Im Handshake: **0 Byte**.
+- Attenuation-Blöcke brauchen kein Siegel, weil sie nur einschränken können.
+- Widerrufe bekommen eine zweite Signatur mit ML-DSA-65 (COSE_Sign mit zwei
+  Signaturen).
+- Adress-Records bleiben bei Ed25519: Ein gefälschter Record kann nur auf eine falsche
+  Adresse lenken. Dort scheitert dann die PQ-Authentisierung. Das ist DoS, kein Einbruch.
+- Bibliotheken: JS `@noble/post-quantum` (`ml_dsa65`), Rust `ml-dsa`, Go
+  Standardbibliothek oder `circl` (zu prüfen). YubiKeys können ML-DSA nicht. Der
+  PQ-Root-Schlüssel liegt deshalb verschlüsselt offline oder in einem HSM mit ML-DSA.
+
+#### Auswirkungen auf die Phasen
+
+- **Phase 1** verwendet von Anfang an die 68-Byte-Peer-ID (im Profil `classic` die 34-Byte-ID).
+  Die Vektoren für die Identität enthalten den abgeleiteten ML-KEM-Schlüssel.
+- **Phase 1b** umfasst `pq` mit PQ-Authentisierung: die drei KEM-Austausche, Cache der
+  statischen Schlüssel, die beiden Abläufe für unbekannte Schlüssel, Vektoren für warm
+  und kalt.
+- **Phase 3** umfasst Q2: Siegel ausstellen (CLI) und prüfen, hybride Root-Liste,
+  Widerrufe mit zwei Signaturen.
+- Die Abnahme von 1b misst 4720 Byte (warm), 5906 Byte und 9632 Byte (kalt).
+
+---
+
+## 9. alligator-admin – ✅ übernommen in SPEC 0.6 (Abschnitte 7.2 und 11)
+
+Wire v2 braucht ein Werkzeug für die Menschen, die ein Netz betreiben. Es wird neu
+geschrieben; die bisherigen Projekte bleiben unangetastet.
+
+### 9.1 Was es bisher gab
+
+Es gibt vier Vorgänger, alle für Alligator 1.x:
+
+| Projekt | Stand | Technik |
+|---|---|---|
+| Admin-App 1 | 2017–2019 | Electron |
+| Admin-App 2 | 2019 | NW.js, lit-element |
+| Admin-App 3 | 2020–2021 | Electron, Webpack |
+| Admin-App 4 | 2021, v0.1.4 | React-Web-App über `shs+ws` und das RPC von 1.x |
+
+Die letzte Version hatte drei Ansichten:
+- **Functions**: jede Methode eines Knotens aufrufen, mit Formularen, die aus dem
+  Eingabe-Schema der Methode erzeugt wurden (superstruct), auch Streams.
+- **Identities**: Identitäten mit Namen, Gruppen und Metadaten pflegen
+  (`identities.ls/put/remove`, live).
+- **Groups**: Gruppen pflegen (`groups.ls/put/remove`).
+
+Zugang: Die Admin-App zeigte ihre ID; auf dem Server wurde sie mit
+`alligator friends.put <id>` freigeschaltet.
+
+### 9.2 Was sich mit Wire v2 ändert
+
+In 1.x wurden Identitäten und Gruppen auf alle Knoten repliziert. In v2 gibt es das
+nicht mehr: **Rechte stecken in Tokens**, die ein Root ausstellt. Jeder Knoten prüft sie
+lokal. Der Admin bekommt damit neue Hauptaufgaben:
+
+| Aufgabe | Wo in der SPEC | bisher |
+|---|---|---|
+| Root-Schlüssel erzeugen und sicher aufbewahren (Ed25519 + ML-DSA-65) | 1, 8.11 | – |
+| Tokens ausstellen: Holder, Gruppen, Rechte, Ablauf; mit PQ-Siegel | 8.3–8.6, 8.11 | Identities, Groups |
+| Tokens einschränken (Attenuation) und weitergeben (Datei, Text, QR) | 8.6 | – |
+| Tokens widerrufen und den Widerruf ins Netz bringen | 8.8 | Identities löschen |
+| Knoten einrichten: Root-Liste, Gruppenrechte, Profil, Metadaten-Stufe (Friends entfallen seit 0.7) | 8.1, 8.4, 8.10, 5.3 | `friends.put` |
+| Methoden eines Knotens aufrufen (generische Formulare) | 6, 7 | Functions |
+| Knoten beobachten: Verbindungen, abgelehnte Aufrufe, Grenzen | 9.2, 9.3 | – |
+
+### 9.3 Vorschlag: ein Programm, Befehlszeile plus lokale Oberfläche
+
+```
+alligator-admin            (Node.js, nutzt die JS-Implementierung von Wire v2)
+├── Befehlszeile           für Skripte und für den Offline-Rechner des Roots
+└── alligator-admin ui     startet die Oberfläche auf http://127.0.0.1:<port>
+                           im Browser; Schlüssel bleiben im Node-Prozess
+```
+
+Warum so:
+- **Schlüssel nie im Browser.** Die Oberfläche ist nur Anzeige; signiert wird im
+  lokalen Prozess. Die alte Web-App hätte Root-Schlüssel im Browser halten müssen.
+- **Keine Desktop-Hülle** wie Electron oder NW.js, die gepflegt werden muss.
+- **Offline-Root**: Dieselbe Befehlszeile läuft auf einem Rechner ohne Netz. Tokens,
+  Siegel und Widerrufe werden dort signiert und als Datei hinübergetragen.
+- **Eine Sprache**: TypeScript ohne Build-Schritt, wie die Wire-v2-Implementierung; Biscuit über `biscuit-wasm`,
+  ML-DSA über `@noble/post-quantum`.
+
+Der Admin ist selbst ein Peer mit eigener Identität. Er verbindet sich mit Knoten wie
+jeder andere und braucht dafür ein Token mit `right_prefix("admin.")`, das ihm der Root
+ausstellt.
+
+**Befehle (Entwurf)**
+
+```
+alligator-admin root init [--pq]              Root-Schlüssel erzeugen (verschlüsselte Datei)
+alligator-admin root show                     Root-ID anzeigen
+
+alligator-admin token issue <peer-id> --group admins --right echo --expires 90d
+alligator-admin token show <datei>            Inhalt, Ablauf, Siegel prüfen
+alligator-admin token attenuate <datei> --only echo --expires 1d
+alligator-admin token revoke <datei|revocation-id>
+alligator-admin trust <peer-id> [--expires 90d]   Vollzugriff für eigene Geräte: Token mit
+                                              right_prefix("") vom eigenen Root, beim
+                                              Holder hinterlegt (ersetzt friends.put)
+
+alligator-admin ticket create [node.json] [--addr ma]… [--static-ek] [--qr [--light]]
+                                              Ticket alg1… eines Knotens (4.4, ohne --addr die
+                                              Listen-Adressen außer 0.0.0.0/::)
+alligator-admin ticket show <ticket|datei> [--qr]   prüfen, anzeigen, als QR-Code
+
+alligator-admin node connect <ticket|peer-id>
+alligator-admin node status | peers | log
+alligator-admin node roots ls|add|remove
+alligator-admin node groups ls|set|remove
+alligator-admin node tokens put <datei>       Token beim Holder hinterlegen
+alligator-admin node call <methode> [args…]   beliebige Methode aufrufen
+
+alligator-admin ui                            Oberfläche starten
+```
+
+**Oberfläche** (Ansichten): Netz und Roots · Peers und Tokens (ersetzt Identities) ·
+Gruppen · Knoten (Status, Verbindungen, Log) · Methoden (ersetzt Functions) · Widerrufe.
+
+### 9.3b Oberfläche aus Erweiterungen, Shell und Docks (Vorschlag)
+
+Die Oberfläche hat diesen Aufbau: ein **Service-Container**, eine **Shell** mit Docks und
+Workspaces, und jede Ansicht ist eine **Erweiterung** (Extension).
+
+**Technik**: React 19, Fluent UI v9, Monaco (lazy) für Token-Datalog,
+Konfiguration und Argumente, eigene `createStore`/`useStore` statt Redux, kein Router.
+
+**Ausnahme vom Build-Schritt**: JSX und die Browser-Pakete brauchen einen Bundler. Die
+Oberfläche wird deshalb mit Vite gebaut; `alligator-admin ui` liefert
+das fertige Bündel aus. Befehlszeile, Schlüssel und Verbindung zum Netz (Node-Prozess)
+bleiben TypeScript ohne Build-Schritt.
+
+**Aufbau**
+
+```
+admin/
+  cli/              Befehlszeile und lokaler Server (Node, ohne Build)
+  ui/
+    core/           service-container, store, identities
+    shell/          Docks, Panels, Toolbars, Workspaces
+    services/       Verbindung, Netz, Auswahl, Befehle, Einstellungen, Meldungen
+    extensions/     eine Datei oder ein Ordner pro Ansicht
+```
+
+**Dienste** (per `defineService`, Kennungen in `core/identities.ts`):
+
+| Dienst | Aufgabe |
+|---|---|
+| Shell, Commands, Settings, Notifications | allgemeine Dienste der Shell |
+| Connection | Verbindung zum lokalen Prozess (WebSocket); die Oberfläche spricht nie direkt mit dem Netz |
+| Network | Knoten, Peers, Status, Log über `admin.*`; Daten als `Store`s |
+| Selection | gewählter Knoten, Peer, Token |
+
+**Eingebaute Erweiterungen** (jede abschaltbar, wie `excludeBuiltIns`):
+Netz und Roots · Peers und Tokens · Gruppen · Knoten (Status, Verbindungen, Log) ·
+Methoden (Aufruf mit Formularen aus den Schemas von `$describe`) · Widerrufe ·
+Verbindungen und Last (13) · Datenschutz (Auskunft, Löschung, Verzeichnis; 14) ·
+**Flows** (Graph-Editor, nur wenn Workflows kommen: als Erweiterung bleibt die Frage
+offen, ohne den Rest zu blockieren).
+
+**Workspaces**: „Netz“ und „Methoden“ als Layout-Workspaces; „Flows“ als Tool-Workspace
+der Flow-Erweiterung.
+
+**Eigene Erweiterungen** kommen über die Liste `services` oder
+`container.addServices(...)`, z. B. Ansichten für die Methoden eines bestimmten Netzes.
+
+**Regeln**
+- **Keine Schlüssel im Browser.** Erweiterungen sehen nur Dienste. Alles, was signiert
+  (Tokens, Widerrufe, Siegel), ist ein Befehl im lokalen Prozess.
+- **Ein Befehl, zwei Wege**: Jeder Befehl der Oberfläche ist auch ein Befehl der
+  Befehlszeile.
+- **Stil** wie überall: Factory-Funktionen, `Store`s, keine Klassen; Dienste werden ohne
+  Browser getestet (`*.test.ts`).
+
+**Offen**: Die Teile aus `core/` und `shell/` zuerst kopieren und anpassen. Ein
+gemeinsames Paket für die Shell lohnt sich erst, wenn beide sich bewährt haben.
+
+### 9.4 Was dafür in die SPEC muss
+
+1. **Admin-API**: einheitliche Anwendungsmethoden zur Verwaltung, die jede
+   Knoten-Implementierung (JS, Go, Rust) anbietet:
+
+   | Methode | kind | Zweck |
+   |---|---|---|
+   | `admin.status` | 0 | Version, Profil, Metadaten-Stufe, Peer-ID, Laufzeit |
+   | `admin.peers` | 2 | offene Verbindungen (Stream, live) |
+   | `admin.log` | 2 | Audit-Log (9.3), live |
+   | `admin.roots.ls/add/remove` | 0 | Root-Liste |
+   | `admin.groups.ls/set/remove` | 0 | Gruppe → Methoden bzw. Präfixe (8.4) |
+   | `admin.tokens.ls/put/remove` | 0 | eigene Tokens des Knotens (als Holder) |
+   | `admin.revocations.put` | 0 | signierten Widerruf einspeisen; der Knoten verteilt ihn weiter |
+   | `admin.config.get/set` | 0 | Grenzen, Modus, Metadaten-Stufe |
+
+   **Schutz**: `admin.roots.*` entscheidet, wer überhaupt Rechte
+   bekommen kann. Wer sie ändern darf, übernimmt den Knoten. Deshalb sind sie
+   standardmäßig **nur lokal** erreichbar (Unix-Socket bzw. Named Pipe). Über das Netz
+   nur, wenn das auf dem Knoten ausdrücklich eingeschaltet ist, und dann nur mit einem
+   Token, das genau dieses Recht nennt (nicht über `right_prefix("")`).
+
+2. **Argument-Schemas in `$describe`**: Für die generischen Formulare (bisher
+   Functions) braucht der Admin das Schema der Argumente. SPEC 9.3 verlangt solche
+   Schemas schon in den Bibliotheken; `$describe` liefert sie zusätzlich aus:
+   `{? "desc", ? "usage", ? "args": schema, ? "item": schema, ? "result": schema}`.
+   Format: eine kleine CBOR-Beschreibung (Typen `tstr`, `bstr`, `int`, `uint`, `bool`,
+   `array`, `map`, optional, Längen- und Wertgrenzen), keine vollständige CDDL.
+
+3. **Datei- und Textformat für Tokens**: `"alt1" ‖ base32(CBOR [token-bytes, siegel,
+   root-pq-key])`, damit Tokens per Datei, Chat oder QR-Code zum Holder kommen.
+
+4. **Schlüsseldatei des Roots**: Seed(s) verschlüsselt mit Passphrase (Argon2id +
+   XChaCha20-Poly1305). Optional liegt der Ed25519-Teil auf einem YubiKey; der
+   ML-DSA-Teil bleibt in der Datei.
+
+### 9.5 Workflows: Funktionen im Graph verbinden und als neue Funktion anbieten – offen
+
+**Status:** als Entwurf in SPEC 0.6 Abschnitt 12, als optional markiert. Ob ein
+Flow-System sinnvoll ist, ist noch nicht entschieden. Es blockiert nichts: Workflows
+ändern das Wire-Format nicht.
+
+**Geht das? Ja, und ohne Änderung am Wire-Protokoll.** Ein Workflow („Flow“) ist für
+seine Aufrufer eine ganz normale Methode. Ein Knoten mit Flow-Engine (der **Flow-Host**)
+führt sie aus, indem er selbst die Methoden anderer Knoten aufruft.
+
+```
+Aufrufer ──CALL flow.bestellung──▶ Flow-Host ──CALL lager.reservieren──▶ Knoten A
+                                      │      ──CALL preis.berechnen───▶ Knoten B
+                                      │      ──CALL mail.senden───────▶ Knoten C
+         ◀──────DONE (Ergebnis)───────┘
+```
+
+#### Ablauf für den Admin
+
+1. **Katalog**: Der Admin sammelt von allen erreichbaren Knoten Manifest und
+   `$describe` (mit Argument-Schemas, 9.4 Punkt 2). Das ergibt die Liste aller
+   Funktionen im Netz, durchsuchbar nach Name, Knoten und Typ.
+2. **Graph zeichnen**: Funktionen aus dem Katalog auf die Fläche ziehen, Ausgänge mit
+   Eingängen verbinden. Die Schemas zeigen sofort, ob die Typen passen.
+3. **Daten zuordnen**: Für jeden Eingang eine Zuordnung, z. B.
+   `args.kunde.id` oder `steps.preis.result.total * 1.081`.
+4. **Testlauf** mit Beispieldaten: Der Editor zeigt das Ergebnis jedes Schritts.
+5. **Bereitstellen**: Der Admin sendet den Flow mit `admin.flows.put` an einen
+   Flow-Host. Dort erscheint er als neue Methode, z. B. `flow.bestellung`, mit eigenem
+   Schema, Beschreibung und `kind`.
+6. **Beobachten**: Aufrufe, Fehler und Laufzeiten pro Flow und pro Schritt.
+
+#### Flow-Dokument (Entwurf)
+
+CBOR, deterministisch codiert; der Hash ist die Version.
+
+```
+flow = {
+  name:   "bestellung",              ; wird zu flow.bestellung
+  kind:   0..3,                      ; wie jede Methode (Streams möglich)
+  args:   schema, result: schema,    ; für Manifest und $describe
+  desc:   tstr,
+  steps:  { * step-id => step },
+  result: ausdruck                   ; was der Flow zurückgibt
+}
+step = { call: [peer-id / [* peer-id], methode], args: ausdruck,
+         ? if: ausdruck, ? each: ausdruck,            ; Bedingung, Schleife über Liste/Stream
+         ? timeout: ms, ? retry: uint, ? fallback: ausdruck }
+```
+
+- Abhängigkeiten ergeben sich aus den Ausdrücken (`steps.x` → `x` muss vorher fertig
+  sein). Unabhängige Schritte laufen **parallel**. Zyklen sind verboten.
+- Mehrere `peer-id`s je Schritt: werden der Reihe nach versucht (Ausfallsicherheit).
+- **Ausdruckssprache: CEL** (Common Expression Language). Sie ist absichtlich nicht
+  Turing-vollständig, hat eine Kostengrenze, läuft in einer Sandbox und ist in allen
+  drei Sprachen verfügbar (Go `cel-go`, Rust `cel-interpreter`, JS `cel-js`; zu
+  prüfen). JavaScript als Ausdruckssprache wäre unsicher und nicht portabel.
+- Fehler: Ein Schritt ohne `fallback` bricht den Flow mit `ERROR` ab. Die Meldung nennt
+  den Schritt. Bricht der Aufrufer ab (`499`), bricht die Engine alle laufenden
+  Teilaufrufe ebenfalls mit `499` ab.
+
+#### Rechte – der wichtigste Punkt
+
+- **Den Flow aufrufen** braucht ein normales Recht beim Flow-Host, z. B.
+  `right("flow.bestellung")`.
+- **Der Flow selbst** ruft die Funktionen mit der Identität des Flow-Hosts auf. Der
+  Host braucht dafür ein Token mit genau diesen Rechten. Der Admin berechnet die Liste
+  aus dem Graphen und stellt dem Host beim Bereitstellen ein passendes Token aus
+  (nicht mehr Rechte als nötig).
+- **Folge**: Wer `flow.bestellung` aufrufen darf, kann damit indirekt
+  `lager.reservieren` auslösen, aber nur so, wie der Flow es vorgibt (wie eine
+  gespeicherte Prozedur). Das ist gewollt. Der Editor zeigt beim Bereitstellen an,
+  welche Rechte der Flow damit weitergibt.
+- Im Namen des ursprünglichen Aufrufers weiterzurufen, ginge nur mit
+  Third-Party-Blöcken von Biscuit (ab Datalog v3.2). Die sind in v2.0 bewusst nicht
+  erlaubt (SPEC 8.2), deshalb kommt das später. Bis dahin schreibt der Flow-Host ins
+  Log, welcher Aufrufer welchen Lauf ausgelöst hat.
+- `admin.flows.put/remove` sind Admin-Rechte wie `admin.groups.*`.
+
+#### Grenzen pro Lauf (Empfehlungen)
+
+100 Schritte · 60 s Laufzeit · 16 parallele Teilaufrufe · 8 MB Zwischendaten ·
+Kostengrenze für CEL. Überschreitung: `ERROR 500` mit Hinweis.
+
+#### Nicht in der ersten Version
+
+- **Langlaufende Workflows** (warten auf Tage, Zustand übersteht Neustarts): v1 läuft
+  nur so lange wie der Aufruf. Später mit gespeichertem Zustand möglich.
+- **Auslöser** wie Zeitplan oder Ereignis: später (ein Flow-Host kann einen Flow per
+  Zeitplan selbst aufrufen).
+- **Eigener Code** in Schritten (z. B. WASM): später.
+
+#### Editor in der Oberfläche
+
+Graph-Bibliothek im Browser, Kandidaten (zu prüfen): **Drawflow** (reines JS, MIT,
+ohne Build-Schritt, passt zur Oberfläche ohne Framework), Rete.js v2, LiteGraph.js.
+React Flow (xyflow) ist am ausgereiftesten, braucht aber React und einen Build-Schritt.
+Der Flow wird immer als Dokument gespeichert, nicht als Zeichnung. Die Positionen der
+Kästen stehen in einem eigenen Feld, das nicht zum Hash gehört.
+
+#### Was dazukommt
+
+- SPEC: `admin.flows.ls/put/remove` und `admin.flows.runs` (Stream mit Läufen) in der
+  Admin-API; Flow-Format und Grenzen als neuer Anhang. Das Wire-Protokoll bleibt
+  unverändert.
+- Flow-Engine als Bibliothek, zuerst in JS. Weil Format und CEL überall gleich sind,
+  können Go und Rust sie später ebenfalls anbieten.
+
+### 9.6 Einordnung in die Phasen
+
+- **Phase 3** (Biscuit): `root init`, `token issue/show/attenuate/revoke` als
+  Befehlszeile. Ohne sie lassen sich die Tokens für die Tests von Phase 3 gar nicht
+  bequem erzeugen.
+- **Neue Phase 3b**: Admin-API in allen drei Knoten-Implementierungen,
+  `node …`-Befehle, Schemas in `$describe`; Interop: der Admin (JS) gegen Knoten in
+  JS, Go und Rust.
+- **Phase 3c (offen)**: Flow-Engine (JS), Flow-Format, `admin.flows.*`, Flows als
+  Datei mit der Befehlszeile bereitstellen (`alligator-admin flow deploy <datei>`).
+- **Phase 5** (nach WebSocket): Oberfläche `alligator-admin ui` nach dem Vorbild der
+  Shell (9.3b) mit den eingebauten Erweiterungen; Flows mit Graph-Editor, Katalog,
+  Testlauf und Beobachtung als eigene Erweiterung, falls Workflows kommen.
+
+**Abnahme**: Mit einem frischen Root und drei frischen Knoten (JS, Go, Rust) lässt
+sich nur mit `alligator-admin` ein Netz einrichten, ein Token ausstellen, ein Aufruf
+erlauben, das Token widerrufen und der Aufruf danach mit `403` ablehnen. Für 3c: ein
+Flow, der Funktionen auf allen drei Knoten verbindet, läuft als neue Methode und
+liefert das erwartete Ergebnis; ohne Recht auf den Flow gibt es `403`.
+
+**Ort**: Vorschlag `alligator/admin/` im Monorepo (Paketname `alligator-admin`), neben `wire/` (früher geplant: neben `js/`, `go/`,
+`rust/`). Die alte Admin-App von 1.x bleibt, wie sie ist.
+
+---
+
+## 10. Verbindungen: automatischer Aufbau, NAT-Traversal, Lastverteilung – ✅ übernommen in SPEC 0.8 (Abschnitt 13)
+
+In der SPEC zusätzlich: Lastverteilung auch für Streams und `notify` sowie Meldung der
+freien Leistung (CPU, Arbeitsspeicher, Bandbreite) mit `load.get`/`load.watch` und
+Auswahl nach erwarteter Wartezeit (SPEC 13.5).
+
+Entscheidung vom 2026-12-20: **kein libp2p.** Alles in diesem Abschnitt sind eigene
+Bausteine von Wire v2. Sie setzen auf dem bestehenden Protokoll auf (Aufrufe, Streams,
+Tokens, Adress-Records) und brauchen keine neuen Frame-Typen.
+
+```
+Anwendung:  node.call(peer-id, "methode", args)        ein bestimmter Peer
+            node.call("methode", args)                  irgendein Anbieter (Lastverteilung)
+                │
+Verbindungsmanager: Adressen finden → wählen → aufbauen → halten → neu aufbauen
+                │
+   LAN (mDNS) · direkt · Port-Mapping · Hole Punching · Relay
+```
+
+### 10.1 Verbindungsmanager: automatisch verbinden und neu verbinden
+
+Die Anwendung nennt nur eine Peer-ID (oder einen Methodennamen, 10.5). Den Rest macht
+der Verbindungsmanager jeder Implementierung:
+
+1. **Bestehende Verbindung** zu dieser Peer-ID? Dann diese.
+2. **Adressen sammeln** in der Reihenfolge aus SPEC 2: Cache der Adress-Records, mDNS,
+   pkarr, `$lookup`.
+3. **Parallel wählen** wie „Happy Eyeballs“ (RFC 8305): LAN-Adressen zuerst, dann
+   direkte öffentliche Adressen, je 250 ms versetzt. Der erste erfolgreiche Handshake
+   gewinnt, die übrigen Versuche werden abgebrochen.
+4. Klappt nichts direkt: **über ein Relay** (10.3) verbinden und dort **Hole
+   Punching** (10.4) versuchen. Gelingt es, wechseln neue Aufrufe auf die direkte
+   Verbindung; die Relay-Verbindung schließt, sobald sie leer ist (SPEC 5.2).
+
+**Neu verbinden**
+- Bricht eine Verbindung ab, bekommen offene Aufrufe lokal `502` (SPEC 5.1). Der Manager
+  baut die Verbindung neu auf, sobald sie wieder gebraucht wird.
+- Wartezeit zwischen Versuchen wächst exponentiell: 1 s, 2 s, 4 s … höchstens 5 min,
+  jeweils ±20 % Zufall, damit nicht alle Knoten gleichzeitig wählen. Nach einem Erfolg
+  beginnt sie wieder bei 1 s.
+- **Aufrufe werden nicht automatisch wiederholt**, weil unklar ist, ob der Aufgerufene
+  sie schon ausgeführt hat. Ausnahme: Methoden, die in `$describe` als
+  `"idempotent": true` markiert sind (mehrfach ausführen schadet nicht).
+- Ändert sich die eigene Adresse (anderes WLAN, neue IP), veröffentlicht der Knoten einen
+  neuen Adress-Record, prüft seine Erreichbarkeit neu (10.2) und baut dauerhafte
+  Verbindungen neu auf.
+
+**Dauerhafte Verbindungen**
+- In der Konfiguration lassen sich Peers als **dauerhaft** markieren, z. B. das eigene
+  Relay, der Admin oder wichtige Gegenstellen. Zu ihnen hält der Manager die Verbindung
+  offen und baut sie nach einem Abbruch sofort (mit Wartezeit) neu auf.
+- Alle anderen Verbindungen entstehen bei Bedarf und schließen nach dem Idle-Timeout
+  (SPEC 9.2: 5 min ohne offene Aufrufe). Der Leerlauf bleibt bei 0 Byte.
+- Grenzen: höchstens 8 gleichzeitige Verbindungsversuche, pro Ziel-IP 10 pro Minute
+  (SPEC 9.2).
+
+**API-Skizze**
+```js
+const node = await createNode({ seed, appKey, dauerhaft: [relayId, adminId] })
+const r = await node.call(peerId, 'echo', ['hi'])     // verbindet bei Bedarf selbst
+node.on('peer', (id, zustand) => …)                    // verbunden / getrennt / über Relay
+```
+
+### 10.2 Erreichbarkeit prüfen (wie AutoNAT)
+
+Ein Knoten muss wissen, ob andere ihn direkt erreichen. Sonst veröffentlicht er
+Adressen, die nicht funktionieren.
+
+1. **Port-Mapping** zuerst: Der Knoten bittet den Router per UPnP-IGD, NAT-PMP oder PCP
+   um eine Portfreigabe. Bei vielen Heimroutern genügt das schon.
+2. **Beobachtete Adresse**: `nat.observed` liefert dem Aufrufer die Adresse, von der
+   seine Verbindung kommt. So erfährt ein Knoten seine öffentliche IP und seinen
+   öffentlichen Port.
+3. **Rückruf-Test**: `nat.dialback [multiaddr]` bittet einen anderen Knoten, diese
+   Adresse anzuwählen und einen Handshake auf die Peer-ID des Aufrufers zu versuchen.
+   Ergebnis: `true` oder `false`.
+   - Der Helfer wählt **nur die IP, von der der Aufruf kommt**. Sonst ließe sich die
+     Methode missbrauchen, um fremde Rechner anwählen zu lassen.
+   - Höchstens 1 Test pro Minute und Aufrufer.
+4. Der Knoten fragt mindestens 3 verschiedene Helfer. Die Mehrheit entscheidet:
+   **öffentlich** (direkte Adressen veröffentlichen), **privat** (Relay reservieren,
+   Relay-Adresse veröffentlichen) oder **unbekannt** (beides).
+
+`nat.*` darf jeder zugelassene Peer aufrufen, ohne eigenes Recht.
+
+### 10.3 Relay
+
+Ein öffentlich erreichbarer Knoten kann als **Relay** dienen, wenn das in seiner
+Konfiguration eingeschaltet ist. Ein Knoten hinter NAT hält eine dauerhafte Verbindung
+zu einem oder zwei Relays.
+
+| Methode | kind | Zweck |
+|---|---|---|
+| `relay.reserve` | 2 | Platz reservieren. Der Aufruf bleibt offen; das Relay meldet als Items eingehende Verbindungswünsche `{conn-id, von: peer-id}`. |
+| `relay.connect` | 3 | `[ziel-peer-id]`, Duplex: die Bytes der inneren Verbindung |
+| `relay.accept` | 3 | `[conn-id]`, Duplex: die Gegenseite nimmt an |
+
+```
+A ──relay.connect(B)──▶ Relay ──Item {conn-id, von: A}──▶ B (hält relay.reserve offen)
+                         Relay ◀──relay.accept(conn-id)── B
+A ◀════ innere Wire-v2-Verbindung: Noise IK, pq, Padding, Ende-zu-Ende ════▶ B
+```
+
+- Das Relay verbindet die beiden Duplex-Aufrufe und reicht die Items unverändert durch.
+  **Innen läuft eine vollständige Wire-v2-Verbindung**: eigener Handshake, PQ-Schutz,
+  Padding. Das Relay sieht nur verschlüsselte Bytes, Größen, Zeitpunkte und wer mit
+  wem verbunden ist.
+- Rechte: `relay.reserve` und `relay.connect` brauchen ein Token des Relays
+  (z. B. `right_prefix("relay.")`), weil ein Relay Bandbreite kostet. Ein Netz kann ein
+  öffentliches Relay betreiben, indem es jedem Mitglied dieses Recht gibt.
+- Grenzen (Empfehlungen): 128 Reservierungen, 256 weitergeleitete Verbindungen,
+  1 MB/s pro Verbindung, Reservierung läuft nach 1 h ab und wird erneuert.
+- Kosten: pro innerem Paket etwa 25 Byte zusätzlich (Item-Kopf und äußerer Rahmen).
+  Damit die NAT-Zuordnung zum Relay nicht verfällt, sendet der Knoten hinter NAT auf
+  dieser Verbindung TCP-Keepalives, z. B. alle 60–120 s: etwa 80–160 KB pro Tag, nur
+  für Knoten hinter NAT und nur zum Relay.
+- Adresse im Record: Relay-Adresse plus Relay-Peer-ID plus Ziel. Dafür braucht es
+  einen eigenen Multiaddr-Code (wie bei den Multicodec-Codes zu registrieren), weil
+  `/p2p-circuit` an libp2p-Peer-IDs hängt.
+
+### 10.4 Hole Punching (wie DCUtR)
+
+Sind beide Peers hinter NAT, laufen sie zuerst über ein Relay. Über diese innere
+Verbindung versuchen sie, eine direkte zu öffnen:
+
+1. A ruft `nat.punch [eigene beobachtete Adressen]` bei B auf. B antwortet mit seinen
+   Adressen. A misst dabei die Laufzeit (RTT).
+2. A sendet `nat.sync` als `NOTIFY`. B wählt sofort, A wartet RTT/2 und wählt dann.
+3. Beide wählen gleichzeitig vom Port aus, auf dem sie lauschen (TCP Simultaneous Open;
+   `SO_REUSEADDR`/`SO_REUSEPORT`). Die NATs beider Seiten lassen die Antworten durch,
+   weil sie wie Antworten auf eigene Pakete aussehen.
+4. Auf der neuen TCP-Verbindung ist A der Noise-Initiator. Gelingt der Handshake,
+   gehen neue Aufrufe direkt. Höchstens 3 Versuche, dann bleibt es beim Relay.
+
+- Erfolgsquote: Nach meinem Kenntnisstand hat das libp2p-Projekt in einer großen
+  Messung rund 70 % erfolgreiche Versuche gefunden, mit TCP und QUIC ähnlich gut (zu
+  prüfen). Bei symmetrischen NATs, z. B. bei vielen Mobilfunknetzen, klappt es meist
+  nicht. Dann bleibt das Relay.
+- Umsetzung: Go über `net.ListenConfig`/`net.Dialer` mit `Control`, Rust über `socket2`.
+  **Node.js ist offen**: Ob `net.connect` mit `localPort` auf dem Port eines laufenden
+  Servers funktioniert, muss geprüft werden. Wenn nicht, nutzen JS-Knoten bis zu einem
+  UDP- bzw. QUIC-Transport nur das Relay. Unter Windows hat `SO_REUSEADDR` eine andere
+  Bedeutung als unter Linux und macOS; auch das ist zu prüfen.
+
+### 10.5 Lastverteilung
+
+Bieten mehrere Knoten dieselbe Methode an, z. B. `bild.render`, ruft die Anwendung die
+Methode beim Namen statt bei einer Peer-ID auf. Der Verbindungsmanager wählt den
+Anbieter. Verteilt wird beim **Aufrufer**; es braucht keinen zentralen Load-Balancer,
+der ausfallen könnte.
+
+**Anbieter finden**
+- **Konfiguriert**: eine Liste von Peer-IDs pro Dienst, z. B. vom Admin gepflegt.
+- **Aus den Manifesten**: Der Manager kennt die Manifeste aller Peers, mit denen er
+  verbunden war (Cache nach Hash), und damit, wer welche Methode anbietet.
+
+**Anbieter wählen** (Standard: „die Wenigsten offenen Aufrufe aus zwei zufälligen“)
+- Zwei Anbieter zufällig ziehen und den mit weniger offenen Aufrufen nehmen; bei
+  Gleichstand den mit kürzerer RTT. Das verteilt gut und braucht keine Absprache
+  zwischen den Aufrufern.
+- Wählbar: reihum, gewichtet (Gewichte aus der Konfiguration), oder **fest nach
+  Schlüssel**: Dasselbe Argument (z. B. eine Kunden-ID) landet immer beim selben
+  Anbieter (Rendezvous-Hashing). Das hilft bei Caches; fällt ein Anbieter aus, wandern
+  nur seine Schlüssel weiter.
+
+**Ausfälle**
+- Ein Anbieter mit 3 Fehlern hintereinander (Verbindung, `500`, `502`, Timeout) wird
+  30 s pausiert, danach mit einem einzelnen Aufruf getestet (Circuit Breaker). Bei
+  `429` (überlastet, SPEC 6.5) wird er für einige Sekunden gemieden.
+- **Wiederholen bei einem anderen Anbieter**: immer, wenn der Aufruf sicher nicht
+  ausgeführt wurde (Verbindung kam nicht zustande, `429`, `404`); sonst nur bei
+  Methoden mit `"idempotent": true`. Höchstens 2 Wiederholungen innerhalb einer
+  Gesamtfrist.
+- Rechte: Der Aufrufer braucht ein Token, das bei allen Anbietern gilt, z. B. von
+  einem Root, dem alle vertrauen. Bei Workflows (SPEC 12, falls sie kommen) kann ein
+  Schritt dieselbe Auswahl verwenden statt der festen Reihenfolge.
+
+**API-Skizze**
+```js
+await node.call('bild.render', [datei], { verteilung: 'auto' })
+await node.call('kunden.lesen', [id], { verteilung: { schluessel: id } })
+```
+
+### 10.6 Was dafür in die SPEC muss
+
+1. Standardmethoden `nat.observed`, `nat.dialback`, `nat.punch`, `nat.sync` (für jeden
+   zugelassenen Peer) und `relay.reserve`, `relay.connect`, `relay.accept` (mit Recht).
+   Die reservierten IDs 6–7 bleiben frei; die Methoden haben feste Namen wie die
+   Admin-API.
+2. `"idempotent": bool` in `$describe` (SPEC 7.2).
+3. Multiaddr-Code für Relay-Adressen.
+4. Verhalten des Verbindungsmanagers und der Lastverteilung als SOLL-Regeln
+   (Reihenfolge, Wartezeiten, keine automatische Wiederholung ohne `idempotent`).
+5. Neue Grenzen in SPEC 9.2 (Relay, Dialback, Verbindungsversuche).
+
+### 10.7 Einordnung in die Phasen
+
+- **Phase 4** (Adressen) wird erweitert: Verbindungsmanager mit automatischem Aufbau,
+  Neuaufbau und dauerhaften Verbindungen; Lastverteilung.
+- **Neue Phase 4b: NAT**: Port-Mapping, `nat.observed`, `nat.dialback`, Relay, Hole
+  Punching. Braucht Duplex-Streams (Phase 2) und Rechte (Phase 3).
+- **Testumgebung für NAT**: Linux-Network-Namespaces mit `iptables`-Masquerading, z. B.
+  in der vorhandenen WSL-Ubuntu: zwei private Netze hinter je einem NAT, dazwischen ein
+  öffentliches Netz mit dem Relay. Getestet werden beide NAT-Arten
+  (endpunktunabhängig: Hole Punching muss klappen; symmetrisch: muss sauber beim Relay
+  bleiben).
+
+**Abnahme**
+- Phase 4: Ein Peer ist nur über seine Peer-ID erreichbar. Nach einem Abbruch baut der
+  Manager die Verbindung mit wachsender Wartezeit neu auf. Bei drei Anbietern einer
+  Methode laufen Aufrufe weiter, wenn einer ausfällt, und verteilen sich unter Last
+  etwa gleichmäßig.
+- Phase 4b: Zwei Knoten hinter getrennten NATs verbinden sich über das Relay, danach
+  per Hole Punching direkt; gemessen werden Bytes und Zeit bis zur direkten Verbindung.
+
+**Bibliotheken für Port-Mapping** (zu prüfen): Go `github.com/huin/goupnp` und
+`github.com/jackpal/go-nat-pmp`, Rust `igd-next`, JS `@achingbrain/nat-port-mapper`
+(eigenständiges Paket, nicht Teil von libp2p).
+
+---
+
+## 11. Datenschutz: DSGVO und Schweizer DSG – ✅ übernommen in SPEC 0.9 (Abschnitt 14)
+
+**Vorweg:** „DSGVO-konform“ ist nicht ein Protokoll, sondern ein **Betrieb**: Wer ein Netz
+betreibt, ist Verantwortlicher und muss Zweck, Rechtsgrundlage, Information der
+Betroffenen usw. selbst regeln. Wire v2 kann dafür sorgen, dass es **datenschutzfreundlich
+gebaut** ist (Art. 25 DSGVO „Privacy by Design und by Default“, Art. 32 Sicherheit) und
+dass Betreiber die nötigen **Werkzeuge** haben (Auskunft, Löschung, Fristen). Für die
+Schweiz gilt das revidierte DSG mit denselben Grundsätzen (Art. 7 Datenschutz durch
+Technik und Voreinstellungen, Art. 8 Datensicherheit, Art. 24 Meldung von Verletzungen).
+Das ist eine technische Einordnung, keine Rechtsberatung; vor dem Einsatz mit
+Personendaten sollte eine Fachperson für Datenschutz draufschauen.
+
+### 11.1 Welche Personendaten im Protokoll vorkommen
+
+| Daten | Personenbezug | Wo |
+|---|---|---|
+| Peer-ID | pseudonym; personenbezogen, sobald ein Gerät einer Person zugeordnet ist | Handshake, Tokens, Logs, Records |
+| IP-Adressen | personenbezogen (EuGH, Breyer, C-582/14) | Verbindungen, Adress-Records, Logs, `nat.observed` |
+| Tokens | Peer-ID plus Gruppen und Rechte, also Rollen | Token-Cache, `$token` |
+| Audit-Log | wer wann welche Methode aufgerufen hat | jeder Knoten (SPEC 9.3) |
+| Widerrufe | Revocation-IDs, indirekt einem Holder zuordenbar | `$revocations`, bei allen Knoten |
+| Adress-Records | Peer-ID, IP-Adressen, Zeitpunkte | Cache, `$lookup`, pkarr (weltweite DHT) |
+| Relay | wer mit wem wann verbunden ist | Relay-Knoten |
+| Lastmeldungen | Auslastung eines Geräts | `load.*` |
+| Workflow-Läufe | Aufrufer und Zeitpunkt | Flow-Host |
+| Inhalte der Aufrufe | beliebig, Sache der Anwendung | Ende-zu-Ende verschlüsselt unterwegs |
+
+### 11.2 Was schon eingebaut ist
+
+- Inhalte immer verschlüsselt, hybrid gegen Quantencomputer (Art. 32).
+- Rechte werden lokal geprüft; es gibt keinen zentralen Server, der Zugriffe sammelt.
+- Datensparsam: Manifest und Tokens nur als Hash, Lastwerte grob gerundet.
+- Geschlossener Modus als Standard; Lastmeldungen nur an berechtigte Peers.
+- Metadaten-Schutz: Padding als Standard, verdeckte mDNS-ID, verschlüsselte
+  pkarr-Einträge, keine LAN-Adressen in verteilten Records, ein Seed pro Netz
+  (Netze lassen sich nicht verknüpfen).
+- Logs höchstens 30 Tage, keine Argumente im Log (SPEC 9.3).
+
+### 11.3 Was fehlt (D1–D9)
+
+| Nr | Vorschlag | DSGVO / DSG |
+|---|---|---|
+| D1 | **Datenschutzfreundliche Voreinstellungen** festschreiben: geschlossener Modus, Metadaten-Stufe 1, **pkarr standardmäßig aus** (veröffentlicht in eine weltweite DHT), Relays nur aus einer konfigurierten Liste. | Art. 25 Abs. 2 / Art. 7 DSG |
+| D2 | **Speicherfristen** für alles, was ein Knoten speichert: Audit-Log 30 Tage; IP-Adressen darin nach 7 Tagen kürzen (IPv4 auf /24, IPv6 auf /48); Token-Cache bis zum Ablauf des Tokens; Adress-Records bis zu ihrem Ablauf; Workflow-Läufe 30 Tage; Relays speichern keine Verbindungsprotokolle, nur Zähler; Lastmeldungen werden nicht gespeichert. | Art. 5 Abs. 1 lit. e |
+| D3 | **Widerrufe mit Ablauf**: Jeder Widerrufseintrag bekommt `bis`, den spätesten Ablauf des widerrufenen Tokens. Danach dürfen alle Knoten den Eintrag löschen. Ohne das wächst die Liste für immer. | Art. 5 Abs. 1 lit. e |
+| D4 | **Pseudonyme Logs**: Peer-IDs im Log als verschlüsselter Hash mit einem Schlüssel, der nur auf dem Knoten liegt. Der Admin kann sie für eine Untersuchung auflösen. | Art. 25, Art. 32 |
+| D5 | **Auskunft und Löschung**: Admin-API `admin.privacy.export [peer-id]` liefert alles, was ein Knoten zu dieser Peer-ID gespeichert hat (Tokens, Log-Einträge, Records, Workflow-Läufe). `admin.privacy.delete [peer-id]` löscht es, außer was für die Sicherheit noch innerhalb der Frist nötig ist (Widerrufe, Sicherheitslog). `alligator-admin privacy export/delete <peer-id>` macht das über alle Knoten eines Netzes. | Art. 15, 17 / Art. 25, 32 DSG |
+| D6 | **Keine Klarnamen in Tokens**: Tokens enthalten nur Peer-ID, Gruppen und Rechte. Namen und Kontaktdaten stehen nur im Verzeichnis des Admins. | Art. 5 Abs. 1 lit. c |
+| D7 | **Verzeichnis der Verarbeitungen**: `alligator-admin privacy report` erstellt aus Konfiguration und Fristen eine Übersicht: welche Daten, wo, wie lange, an wen (Relays, pkarr). Grundlage für das Verzeichnis nach Art. 30 bzw. Art. 12 DSG. | Art. 30 / Art. 12 DSG |
+| D8 | **Datenschutzverletzungen**: Ernstfall-Ablauf (SPEC 9.4) um die Meldung innerhalb von 72 h ergänzen. Der Admin listet betroffene Peers und Zeiträume aus den Logs. | Art. 33, 34 / Art. 24 DSG |
+| D9 | **Übermittlung ins Ausland**: Relays und pkarr-Relays können im Ausland stehen. Konfiguration mit erlaubten Relays; Hinweis, dass die pkarr-DHT weltweit ist. | Kapitel V / Art. 16 DSG |
+
+### 11.4 Was in die SPEC müsste
+
+- D1: Standardwerte in SPEC 2 (pkarr aus), 13.3 (Relay-Liste).
+- D2, D4: neue Tabelle „Speicherfristen“ in SPEC 9.3.
+- D3: Feld `bis` im Widerrufseintrag (SPEC 8.8, Anhang C).
+- D5: `admin.privacy.export` und `admin.privacy.delete` in der Admin-API (SPEC 11.1).
+- D6: Regel in SPEC 8.3.
+- D7–D9: Werkzeuge des Admins und Hinweise in SPEC 9.4 und 13.3.
+
+Kosten in Byte: keine im Normalbetrieb. D3 macht jeden Widerrufseintrag einige Byte
+größer und die Liste langfristig kleiner.
+
+---
+
+## 12. Was ich von dir brauche
+
+Erledigt: SPEC 0.9 (PQ-Authentisierung, hybride Roots, Metadaten-Stufe 1 als Standard,
+Admin-API, keine Friends, kein libp2p, Verbindungsmanager, NAT-Traversal, Lastverteilung,
+Datenschutz). JS-Variante in TypeScript ohne Build-Schritt.
+Peer-ID und Handshake stehen für die Testvektoren von Phase 1 fest.
+
+Entscheidungen für den Start der Umsetzung:
+
+1. Go und Rust installieren (beide fehlen auf diesem Rechner).
+2. Git: `git init` hier, oder liegt `alligator` schon irgendwo als Repository?
+Testumgebung: lokaler Kubernetes-Cluster in Docker Desktop (Kontext `docker-desktop`,
+kind, 1 Knoten, Kubernetes 1.36.1), eingerichtet 2026-12-20. Gedacht für Interop-Tests
+mit Peers in Containern und später für Netztests (Phase 4, 4b).
+
+3. Workflows (9.5): Ist ein Flow-System sinnvoll? Der Admin selbst ist in SPEC 0.6
+   übernommen; Workflows sind dort als optionaler Entwurf markiert.
+
+## 13. CBOR-Wertemodell (aus Schritt 1.4) – ✅ übernommen in SPEC 0.11 (Abschnitt 5.4)
+
+SPEC 5 verlangt deterministisches CBOR, legt aber nicht fest, welche Werte es gibt. Ohne
+diese Festlegung codieren die Sprachen dieselbe Zahl verschieden (JS kennt nur `number`,
+Go und Rust unterscheiden `int` und `float`). Dann stimmen Hashes (Manifest, Flows) und
+Byte-Zählungen nicht mehr überein. Umgesetzt ist in Schritt 1.4 deshalb dieses
+Wertemodell:
+
+| Regel | Inhalt |
+|---|---|
+| W1 Werte | `null`, `false`, `true`, Ganzzahl, Gleitkommazahl, Bytes, Text (UTF-8), Array, Map. Keine Tags, kein `undefined`, keine anderen einfachen Werte. |
+| W2 Ganzzahlen | −2^63 bis 2^64 − 1, immer in der kürzesten Form. |
+| W3 Gleitkomma | Ganzzahlige Werte im Ganzzahlbereich werden als **Ganzzahl** codiert (1.0 → `01`), damit JS und Go/Rust gleich codieren. `-0` bleibt Gleitkomma. Sonst die kürzeste Form (16, 32 oder 64 Bit), die den Wert exakt erhält; NaN immer `f9 7e00`. |
+| W4 Längen | Nur feste Längen in kürzester Form; keine unbestimmten Längen. |
+| W5 Maps | Schlüssel nur Text oder Ganzzahl, eindeutig, bytewise sortiert nach ihrer Codierung (RFC 8949 §4.2.1). |
+| W6 Decoder | Lehnt alles andere ab, auch nicht kanonische Codierung (Prüfung durch erneutes Codieren und Vergleichen). Jeder Fehler ist ein Verbindungsfehler (SPEC 5.1). |
+| W7 Tiefe | Das Frame-Array zählt als Ebene 1. Unterstützt werden 40 Ebenen (SPEC verlangt mindestens 32); tiefer ist ein Verbindungsfehler. |
+| W8 Frame-Felder | `id`, `method`, `code` und `n` höchstens 2^53 − 1, damit JS sie exakt als `number` darstellt. Größere Werte sind ein Verbindungsfehler. |
+
+Folgen:
+
+- Ein Parameter mit Schematyp `float` (SPEC 7.2) kann als Ganzzahl ankommen. Die
+  Schemaprüfung MUSS für `float` auch Ganzzahlen annehmen.
+- Statt `fxamacker/cbor`, `minicbor` und `cbor-x` (SPEC A.3) gibt es einen eigenen kleinen
+  Codec pro Sprache (je etwa 300 Zeilen), weil keine der drei Bibliotheken W3, W6 und W8
+  genau so umsetzt. Go testet gegen `fxamacker/cbor` als unabhängige Gegenprobe.
+- `vectors/frames.json` beschreibt Werte sprachneutral (`{"t":"int","v":"-5"}` usw.).
+
+Was in die SPEC müsste: W1–W8 als neuer Abschnitt 5.4 „Werte und Codierung“, Hinweis zu
+`float` in 7.2, Zeile CBOR in A.3 („eigener Codec nach 5.4“).
+
+## 14. Befunde aus Schritt 1.5: HELLO – ✅ übernommen in SPEC 0.11
+
+| Nr. | Befund | Umgesetzt im Code | Was in die SPEC müsste |
+|---|---|---|---|
+| H1 | **Größe ab Metadaten-Stufe 1 im Profil `classic` falsch berechnet.** Ohne Tokens fehlen dort Liste und `pad` ganz. Ab Stufe 1 kommen Array-Kopf (1 Byte), 8 `token-ref`s (136 Byte) und leeres `pad` (1 Byte) dazu, also **138 Byte** pro Nachricht statt 137. HELLO_I = 193 Byte, HELLO_R = 157 Byte. Im Profil `pq` ist die Liste immer da, dort stimmen 137 Byte. | Größen in `vectors/hello.json` | 4: „um 138 Byte größer … zusammen **498 Byte**“; 1.1-Tabelle `classic` 498 Byte; 4.1 „Stufe 1 fügt pro Nachricht 137 Byte hinzu“ bleibt (pq); 5.3 Tabelle: „Handshake +276 Byte (`classic`) bzw. +274 Byte (`pq`)“. Übersichtsseite: 496 → 498. |
+| H2 | **Metadaten-Bits mit Wert 3** sind nicht definiert. | Abgelehnt (Handshake scheitert beim Responder, Verbindungsfehler beim Initiator) | 4: „Der Wert 3 in Bits 0–1 ist ungültig.“ |
+| H3 | **Welche Stufe meldet HELLO_R?** Die SPEC sagt nur, dass jede Seite das Maximum anwendet. | HELLO_R trägt die **angewandte** Stufe (Maximum aus eigener und gewünschter). Meldet der Responder weniger, als der Initiator wünscht, ist das ein Verbindungsfehler. | 4: diese beiden Sätze. |
+| H4 | **CDDL `? [* token-ref], ? pad`** erlaubt auch `pad` ohne Liste. Beide sind am Typ unterscheidbar (Array bzw. Bytes). | So umgesetzt; ab Stufe 1 MÜSSEN Liste und `pad` da sein. Die genaue Größe prüft der Empfänger nicht. | Anhang C: Hinweis zur Unterscheidung am Typ; 4: Pflicht ab Stufe 1 auch für den Empfänger. |
+| H5 | **Inhalt von `pad`**: nicht festgelegt. | Null-Bytes (die Payload ist ohnehin verschlüsselt); Empfänger ignorieren den Inhalt. | 4: „`pad` besteht aus Null-Bytes; der Empfänger ignoriert den Inhalt.“ |
+| H6 | **Sendesperre (B7)** als Abfrage pro Verbindung: Der Initiator darf sofort, der Responder erst nach der ersten gültig entschlüsselten Transport-Nachricht. Die eigentliche Sperre beim Senden von `CALL`/`NOTIFY` kommt mit den Aufrufen in 1.7. | `MayInitiate` usw. | – (entspricht SPEC 4) |
+
+## 15. Befunde aus Schritt 1.6: Manifest – ✅ übernommen in SPEC 0.11
+
+| Nr. | Befund | Umgesetzt im Code | Was in die SPEC müsste |
+|---|---|---|---|
+| F1 | **Eindeutigkeit**: SPEC 7 sagt nicht, dass Namen und IDs im Manifest eindeutig sein müssen. | Doppelte Namen oder IDs sind ungültig; der Decoder verlangt streng aufsteigende Namen. | 7: „Namen und IDs MÜSSEN eindeutig sein; der Empfänger MUSS ein Manifest ablehnen, das nicht streng sortiert ist.“ |
+| F2 | **Gültige Namen** sind nicht festgelegt. | Nicht leer, gültiges UTF-8, nicht mit `$` beginnend (reserviert, 7.1). Keine eigene Längengrenze; die Frame-Größe begrenzt ohnehin. | 7: diese drei Regeln. |
+| F3 | **IDs**: Anwendungen ab 8 (7.1), aber keine Obergrenze. | 8 bis 2^53 − 1, wie W8 für Frames (Abschnitt 13). | 7: Bereich der IDs. |
+| F4 | **Sortierung in JS**: `<` und `sort()` vergleichen UTF-16-Einheiten, nicht UTF-8-Bytes. Ab Zeichen außerhalb der BMP (z. B. Emoji) weicht die Reihenfolge ab, und der Hash stimmt nicht mehr. | Eigener Vergleich nach UTF-8-Bytes in TS; Testvektor „UTF-8 statt UTF-16“. | 7: Hinweis für Implementierungen. |
+| F5 | **Cache** nach (Peer-ID, Hash), LRU, 1000 Einträge (S5), nur im Speicher; dauerhaft in Phase 3. | So umgesetzt. Abgelegt werden nur Manifeste, deren Hash geprüft ist. | – (entspricht 7 und S5) |
+| F6 | **Leeres Manifest** = `80`, Hash `fc8447d55641beee0c65d385e8d8539a`. Ein Knoten ohne Anwendungsmethoden sendet diesen Hash im HELLO. | Testvektor „leer“. | Anhang B: als Beispiel aufnehmen. |
+
+## 16. Befunde aus Schritt 1.7: Aufrufe – ✅ übernommen in SPEC 0.11
+
+| Nr. | Befund | Umgesetzt im Code | Was in die SPEC müsste |
+|---|---|---|---|
+| A1 | **Empfangenes 502**: 6.4 sagt, 502 wird nie gesendet, aber nicht, was ein Empfänger damit macht. | Wie 500 behandelt (wie 0–399 und 600–999). | 6.4: „Ein empfangenes 502 gilt als 500.“ |
+| A2 | **Länge von `message`** in ERROR ist nicht begrenzt. | Höchstens 1024 Byte; längere werden gekürzt (an einer Zeichengrenze). | 6.4: Obergrenze 1024 Byte. |
+| A3 | **Details nach außen**: Unerwartete Fehler im Handler könnten interne Details verraten. | Go und TS senden für unerwartete Fehler und Abstürze nur `ERROR 500` ohne Text; Text nur bei bewusst gesetztem Code. | 9.3: „Bei 500 SOLL kein interner Fehlertext gesendet werden.“ |
+| A4 | **Protokoll-Methoden ohne Umsetzung**: `$token`, `$lookup`, `$revocations`, `$present` kommen erst in Phase 3/4. | Bis dahin 404. `$manifest` und `$describe` mit Argumenten ≠ `[]` → 400. | – (vorübergehend) |
+| A5 | **Sendesperre (B7) beim Aufrufen**: Ein Aufruf des Responders vor der ersten Nachricht des Initiators wartet, statt zu scheitern. | So umgesetzt; Abbruch über Kontext, Signal bzw. Timeout. | 4: „… SOLL warten, bis …“ als Empfehlung. |
+| A6 | **Responder-IDs ab 0**: Gerade IDs schließen 0 ein. | Der Responder beginnt bei 0, der Initiator bei 1. | 6.1: klarstellen, dass 0 erlaubt ist. |
+| A7 | **Falsches Manifest**: Passt das Ergebnis von `$manifest` nicht zum Hash, sagt 7 nicht, was folgt. | Die Verbindung wird geschlossen. | 7: „… MUSS die Verbindung schließen.“ |
+| A8 | **IPv4 in IPv6** (`::ffff:a.b.c.d`) zählt sonst als eigenes /64. | Als IPv4-Adresse gezählt. | 9.2: Hinweis. |
+| A9 | **Ergebnis zu groß** (> 65519 Byte Klartext) oder nicht codierbar. | `ERROR 500`; beim Aufrufer lokal ein Fehler vor dem Senden. Große Daten gehen über Streams (Phase 2). | 6.2: „Passt ein Ergebnis nicht in eine Nachricht, sendet der Aufgerufene ERROR 500.“ |
+| A10 | **Noch nicht umgesetzt**: Zulassung innerhalb von 10 s (8.10) und Rechte (8.5) kommen mit den Tokens in Phase 3; bis dahin sind alle Aufrufe erlaubt. Bündelung kommt in 1.8; bis dahin geht jeder Frame in einer eigenen Noise-Nachricht. | – | – |
+
+## 17. Befunde aus Schritt 1.8: Bündelung und Padding – ✅ übernommen in SPEC 0.11
+
+| Nr. | Befund | Umgesetzt im Code | Was in die SPEC müsste |
+|---|---|---|---|
+| G1 | **Bündelung trifft die Grenze von 64 offenen Aufrufen**: Gute Bündelung bringt einen Burst auf einmal an. 100 gleichzeitige Aufrufe aus TypeScript kamen in einer Nachricht an; alle über 64 bekamen 429. Ohne Bündelung verteilen sie sich und fallen selten auf. | Noch nichts. Die Tests heben die Grenze des Servers auf 128, die Interop-Peers senden 50 gleichzeitig. | 6.5: „Ein Aufrufer SOLL nicht mehr als 64 eigene Aufrufe pro Verbindung offen haben; weitere SOLLEN lokal warten.“ Dann eine Warteschlange im Aufrufer (Phase 2, mit den Credits). |
+| G2 | **Wahl der `PAD`-Frames**: 5.3 erlaubt einen oder zwei, sagt aber nicht, welche. Für bytegleiche Testvektoren braucht es eine feste Regel. | Ein `PAD`, wenn er genau passt; sonst zuerst ein leerer (3 Byte), dann einer mit dem Rest. Nötig nur bei 27 und 260 Byte. Inhalt sind Null-Bytes. | 5.3: Regel als SOLL, Empfänger akzeptieren jede Aufteilung. |
+| G3 | **Padding der Datenphase fehlte**: In 1.5 wurde nur das HELLO in fester Größe umgesetzt. | Jetzt in allen drei Sprachen, gegen `vectors/padding.json` geprüft. `echo("hi")` wird wie in 5.3 angegeben 82 Byte groß. | – |
+| G4 | **Stufe 2 ist noch nicht umgesetzt**: Wird sie ausgehandelt, füllen die Implementierungen wie in Stufe 1 auf. Das ist falsch, denn Stufe 2 hat ein eigenes Klartext-Format. | – | Bis zur Umsetzung (Phase 5) SOLL kein Knoten Stufe 2 anbieten; besser: HELLO mit Stufe 2 ablehnen, solange sie nicht unterstützt wird. |
+| G5 | **Wie gut gebündelt wird, hängt von der Laufzeit ab**: TypeScript fasst alles aus einem Tick zusammen, Rust nach `yield_now`, Go nach `runtime.Gosched`. Go streut am meisten (5–21 Nachrichten für 100 Aufrufe). | So belassen; deutlich unter 100. | – (Hinweis in Anhang A.4: Messwerte pro Sprache) |
+| G6 | **Zähler für die Messung** (Phase 6): gesendete Nachrichten und Frames pro Verbindung. | `SentStats` / `sentStats` / `sent_stats`. | – |
+
+**Code an SPEC 0.11 angeglichen (2026-12-20)** in allen drei Sprachen:
+
+- **G1:** Höchstens 64 eigene offene Aufrufe pro Verbindung (`MaxOutbound` /
+  `maxOutbound` / `max_outbound`); weitere warten beim Aufrufer, auch abbrechbar. 100
+  gleichzeitige Aufrufe gehen jetzt ohne 429 durch die übliche Grenze von 64.
+- **G4:** Stufe 2 wird weder angeboten noch angenommen; der Handshake scheitert. Die
+  Interop-Matrix prüft das in den Negativtests.
+- **A2:** `message` wird an einer Zeichengrenze auf 1024 Byte UTF-8 gekürzt. Bisher
+  schnitt Go mitten in Zeichen und TypeScript zählte UTF-16-Einheiten statt Bytes.
+
+## 18. Lastverteilung nach Ausstattung: CPU, GPU, Arbeitsspeicher, Netz – ✅ übernommen in SPEC 0.10 (Abschnitt 13.5)
+
+**Ziel:** Je nachdem, was ein Peer kann und was eine Methode braucht, wählt der Aufrufer
+den passenden Anbieter. Ein Render- oder KI-Peer braucht eine starke GPU mit viel VRAM,
+ein Rechen-Peer schnelle CPU-Kerne, ein Cache-Peer viel Arbeitsspeicher, ein Upload- oder
+Relay-Peer eine schnelle Verbindung. Manche Methoden brauchen mehreres zugleich.
+
+Ergänzt SPEC 13.5. Bisher kennt sie nur **freie** CPU, RAM und Bandbreite. Es fehlen:
+
+- die GPU,
+- wie **schnell** ein Gerät ist (50 % frei auf einem alten Laptop ist etwas anderes als
+  50 % frei auf einem Server),
+- harte Mindestanforderungen,
+- die Angabe, welche Ressource bei einer Methode den Ausschlag gibt.
+
+### 18.1 Ausstattung melden (neu, selten geändert)
+
+`load.get` liefert zusätzlich einmal pro Verbindung die Ausstattung `hw`; `load.watch`
+schickt sie nur, wenn sie sich ändert.
+
+```
+hw = {? "cpu":  {"kerne": uint, "punkte": uint},       ; Punkte pro Kern, 100 = Referenz
+      ? "ram":  uint,                                  ; gesamt in MB, auf 1 GB gerundet
+      ? "gpu":  [* {"vram": uint,                      ; MB, auf 1 GB gerundet
+                    "punkte": uint,                    ; 100 = Referenz
+                    "api": [* tstr]}],                 ; "cuda", "rocm", "metal", "vulkan", "webgpu"
+      ? "netz": {"auf": uint, "ab": uint}}             ; Anschluss in KB/s
+```
+
+- **Punkte** sind grobe Leistungsklassen in Zweierpotenzen (25, 50, 100, 200, 400, …).
+  Sie stammen aus einem kurzen Messlauf beim Start oder aus der Konfiguration. Es gibt
+  keine Modellnamen, damit Geräte schwer wiederzuerkennen sind (Metadaten, SPEC 5.3/14).
+- **Woher die Werte kommen:**
+  - Zuerst aus der Konfiguration des Knotens. Der Betreiber trägt ein, was das Gerät
+    hat; das reicht für Server und feste Rollen.
+  - Erkennung später und optional: Rust über `wgpu`, Go und Node über `nvidia-smi` bzw.
+    Plattform-Werkzeuge.
+- `last` bekommt zwei Felder: `"gpu": 0..100` (freie GPU in %) und `"vram": uint` (freier
+  VRAM in MB).
+
+### 18.2 Bedarf einer Methode (Erweiterung von `"bedarf"` in `$describe`)
+
+```
+bedarf = {? "muss":    anforderung,       ; harte Grenze: wer sie nicht erfüllt, wird nie gewählt
+          ? "soll":    anforderung,       ; weiche Grenze (wie bisher): nur, wenn kein anderer passt
+          ? "wichtig": [* ressource]}     ; was die Auswahl entscheidet; Standard ["cpu"]
+anforderung = {? "cpu": {? "kerne": uint, ? "punkte": uint, ? "frei": 0..100},
+               ? "ram": uint,                                    ; frei in MB
+               ? "gpu": {? "vram": uint, ? "punkte": uint, ? "api": [* tstr], ? "frei": 0..100},
+               ? "netz": {? "auf": uint, ? "ab": uint}}          ; frei in KB/s
+ressource   = "cpu" / "gpu" / "ram" / "netz"
+```
+
+Die bisherige Form `{"cpu", "ram", "netz"}` bleibt gültig und bedeutet dasselbe wie `"soll"`.
+
+### 18.3 Beispiele: je nachdem, was für ein Peer man baut
+
+| Peer-Art | Beispiel-Methode | `bedarf` |
+|---|---|---|
+| Grafik / KI | `bild.rendern`, `ki.antwort` | `{"muss": {"gpu": {"vram": 8192, "api": ["cuda", "vulkan"]}}, "wichtig": ["gpu"]}` |
+| Rechnen | `video.kodieren`, `daten.auswerten` | `{"soll": {"cpu": {"kerne": 8}}, "wichtig": ["cpu"]}` |
+| Speicher / Cache | `cache.suchen`, `index.laden` | `{"muss": {"ram": 16384}, "wichtig": ["ram"]}` |
+| Netz / Dateien / Relay | `datei.hochladen`, `relay.verbinden` | `{"soll": {"netz": {"auf": 10000}}, "wichtig": ["netz"]}` |
+| Alles zusammen | `simulation.starten` | `{"muss": {"gpu": {"vram": 4096}, "ram": 32768}, "wichtig": ["gpu", "cpu", "ram"]}` |
+| Klein und schnell | `echo`, `status` | kein `bedarf` → Standard (freie CPU und Wartezeit) |
+
+Die Anwendung KANN den Bedarf beim Aufruf überschreiben, z. B.
+`call("bild.rendern", args, {wichtig: ["gpu"]})`.
+
+### 18.4 Auswahl
+
+1. **Filtern:** Anbieter, die `muss` nicht erfüllen, fallen weg. Bleibt keiner übrig,
+   endet der Aufruf lokal mit `503`.
+2. **Bewerten** wie bisher nach erwarteter Wartezeit, aber mit der Leistung der
+   wichtigen Ressourcen:
+
+   ```
+   wert = RTT + 50 ms × (offen + 1) / max(0,05; f)        ; kleiner ist besser
+   f    = min über r in "wichtig" von leistung(r)          ; der Engpass entscheidet
+   leistung("cpu")  = cpu_frei/100 × cpu_punkte/100
+   leistung("gpu")  = gpu_frei/100 × gpu_punkte/100        ; ohne passende GPU: 0
+   leistung("ram")  = min(1; ram_frei / ram_bedarf)        ; ohne Bedarf: ram_frei / 8 GB
+   leistung("netz") = min(1; netz_frei / netz_bedarf)      ; ohne Bedarf: netz_frei / 10 MB/s
+   ```
+
+   Ohne `"wichtig"` gilt `["cpu"]`; mit `cpu_punkte = 100` ist das genau die heutige
+   Formel.
+3. **Zwei zufällig ziehen**, den besseren nehmen (wie bisher), gewichtet nach `f`.
+4. **Messen statt glauben:** Der Aufrufer misst pro (Anbieter, Methode) die tatsächliche
+   Dauer, als gleitenden Mittelwert. Sobald es mindestens 5 Messungen gibt, ersetzt
+   diese Dauer die Schätzung `50 ms / f`. Wer zu viel meldet, wird damit nach wenigen
+   Aufrufen richtig eingestuft.
+
+### 18.5 Sicherheit und Datenschutz
+
+- **Falsche Meldungen:** Ein Peer könnte eine riesige GPU melden, um Arbeit (und Daten)
+  anzuziehen. Dagegen helfen:
+  - Nur Anbieter mit gültigem Token kommen überhaupt in Frage (13.5, 8).
+  - Die gemessene Dauer zählt mehr als die Meldung (18.4, Punkt 4).
+  - Der Vorteil aus einer Meldung ist begrenzt: `f` höchstens 8.
+- **Wiedererkennbarkeit:** `hw` gibt es nur in groben Klassen. Es geht nur an Peers mit
+  Recht auf `load.*` (wie bisher). Ein Knoten KANN `hw` ganz weglassen und wird dann wie
+  ein Gerät mit 100 Punkten behandelt.
+- **Kosten:** `hw` etwa 40–80 Byte einmal pro Verbindung; `last` wächst um etwa 8 Byte.
+  Im Leerlauf weiterhin 0 Byte.
+
+### 18.6 Einordnung im Plan
+
+Gehört zur Lastverteilung in **Phase 4**. Vorher braucht es nichts im Code. Wenn du es
+übernimmst, ändern sich in der SPEC:
+
+- Abschnitt 13.5: `hw`, die neuen Felder in `last`, `bedarf` mit `muss`/`soll`/`wichtig`,
+  die Formel und die Messung,
+- Abschnitt 7.2: die Form von `bedarf`,
+- Anhang C: die CDDL,
+- Abschnitt 14: `hw` als Metadatum.
+
+## 19. Befunde aus Phase 1b: Profil `pq` – ✅ übernommen in SPEC 0.12 (Q1–Q8; Q9 bleibt für Phase 4)
+
+Umgesetzt in Go, TypeScript und Rust; alle Größen aus SPEC 4.1 stimmen genau. Diese
+Punkte sind in der SPEC offen oder nur implizit und sollten normativ werden:
+
+| Nr. | Befund | Vorschlag für die SPEC | Abschnitt |
+|---|---|---|---|
+| Q1 | **static-ek-i beim Abruf**: Die 9632 Byte für den ersten Kontakt gelten nur, wenn der Initiator ohne `ek-r` kein `static-ek-i` mitsendet. Die SPEC sagt „wenn er annimmt, dass der Responder ihn nicht kennt“. | „Ohne `ek-r` (Abruf) sendet der Initiator `static-ek-i = null`; der Schlüssel käme erst in der nächsten Verbindung zum Einsatz.“ | 4.1 |
+| Q2 | **HELLO_R beim Abruf**: Was in `kem-ct-i` steht, ist nicht festgelegt. `kem-ct` bleibt Pflicht (Format), obwohl die Verbindung nur dem Abruf dient. | „Beim Abruf: `kem-ct` wie immer, `kem-ct-i = null`, `static-ek-r` gesetzt.“ | 4.1, Anhang C |
+| Q3 | **Woher der Initiator weiß, ob der Responder `ek-i` kennt**: Umgesetzt als Merker im Cache: gesetzt nach einer Verbindung mit `kem-ct-i`, gelöscht nach `kem-ct-i = null`. | Als Empfehlung (SOLL) aufnehmen; der Neuaufbau deckt jeden Irrtum ab. | 4.1 |
+| Q4 | **Neuaufbau begrenzen**: Ohne Grenze könnte ein Responder den Initiator endlos neu verbinden lassen. Umgesetzt: höchstens zwei Neuaufbauten pro Verbindungswunsch. | „Höchstens zwei Neuaufbauten; danach Verbindungsfehler.“ | 4.1, 9.2 |
+| Q5 | **Responder schließt sofort**: Nach HELLO_R einer Abruf-Verbindung schließt der Responder ohne die zufällige Wartezeit aus Abschnitt 4 (die gilt nur für gescheiterte Handshakes). | Klarstellen. | 4.1 |
+| Q6 | **Leeres bstr ist nicht null**: Die drei ML-KEM-Felder sind bstr fester Länge oder null; ein leeres bstr ist ungültig. | In Anhang C die Längen der Felder angeben (1184, 1088, 1184 bzw. 1088, 1088, 1184). | Anhang C |
+| Q7 | **Rust `ml-kem`**: Deterministisches Kapseln gibt es als `encapsulate_deterministic` (ohne Feature `hazmat` nur versteckt dokumentiert). Mit Systemzufall ist das genau Encaps nach FIPS 203 (zufälliges `m`, dann Encaps_internal). | A.5: Punkt „Deterministisches Kapseln in `ml-kem`“ als geklärt eintragen. | A.5 |
+| Q8 | **Vektoren**: `vectors/noise-ik-pq.json` hat 5 Fälle statt der 3 aus Anhang B (dazu „Responder kennt `ek-i` nicht“ und Stufe 1), mit `ss-e`, `ss-r`, `ss-i`, `k1`, `k2` zur Fehlersuche. Reihenfolge des ML-KEM-Zufalls: Initiator 64 Byte KeyGen, dann 32 Byte Encaps an `ek-r`; Responder 32 Byte Encaps an `kem-ek`, dann 32 Byte an `ek-i`. | Anhang B ergänzen. | Anhang B |
+| Q9 | **Noch nicht umgesetzt**: die Grenze „Abruf statischer Schlüssel pro IP: 10 pro Minute“ (9.2). Sie gehört zu den Grenzen pro IP in `limits` und kommt mit Phase 4 (Verbindungsmanager). | – | 9.2 |
+
+## 20. Discovery: mDNS, DHT (Kademlia) oder beides? – Vorschlag, offen
+
+Frage: Gibt es Besseres als mDNS, z. B. eine Kademlia-DHT?
+
+### 20.1 Einordnung
+
+mDNS und eine DHT lösen verschiedene Aufgaben. mDNS findet Peers **im selben LAN**, ohne
+Server und ohne Internet; eine DHT findet Adressen **weltweit** ohne zentralen Server.
+Eine DHT ersetzt mDNS also nicht, sondern ergänzt es.
+
+| Verfahren | Reichweite | Server nötig | Traffic | Schwächen |
+|---|---|---|---|---|
+| Cache der Records | bekannte Peers | nein | 0 | nur wer schon einmal da war |
+| mDNS (SPEC 2, Schritt 2) | LAN | nein | wenige 100 Byte pro Anfrage, nur im LAN | nur LAN; Multicast in manchen Netzen gesperrt (WLAN-Isolation, Docker, Kubernetes) |
+| `$lookup` bei bekannten Peers bzw. Relay (Schritt 4) | so weit die Bekannten reichen | einige gut erreichbare Peers | 1 Aufruf | braucht mindestens einen bekannten, erreichbaren Peer |
+| pkarr (Schritt 3, optional) | weltweit | nein (Mainline-DHT von BitTorrent, rund 10 Mio. Knoten) bzw. HTTP-Relay | ~1 KB pro Abfrage über Relay | Go ohne Bibliothek; Record höchstens 1000 Byte (ohne `static-ek`); sichtbar, *dass* ein Schlüssel veröffentlicht |
+| eigene Kademlia-DHT (neu, Vorschlag) | weltweit im eigenen Netz | nein, nur Bootstrap-Peers | ständiger Grundverkehr, ~13 KB pro Suche (20.3) | Sybil- und Eclipse-Angriffe, Grundverkehr, IP-Adressen aller Teilnehmer sichtbar |
+
+Wichtig: Mit pkarr ist eine Kademlia-DHT **schon vorgesehen**. pkarr legt die Records
+in der Mainline-DHT ab, einer Kademlia mit Millionen Knoten. Die ist groß genug, dass
+Sybil-Angriffe teuer sind, und wir müssen sie nicht betreiben.
+
+### 20.2 Vorschlag
+
+1. **mDNS bleibt** für das LAN (Standard an). Es kostet fast nichts und funktioniert
+   ohne Internet.
+2. **pkarr bleibt die erste Wahl** für weltweite Discovery ohne eigene Server
+   (optional, Standard aus, 14.2).
+3. **Eigene Kademlia-DHT als Option für später** (Phase 4b), nur wenn sich zeigt, dass
+   `$lookup` plus pkarr nicht reichen, z. B. für große Netze ohne Relays oder wenn die
+   Mainline-DHT nicht erreichbar ist. Ohne libp2p, im eigenen Format.
+4. Für Container und Kubernetes, wo Multicast oft fehlt: **Bootstrap-Liste** aus Tickets
+   bzw. ein Kubernetes-Headless-Service als Einstieg, danach `$lookup`.
+
+### 20.3 Skizze einer eigenen DHT (falls Punkt 3 kommt)
+
+- **Schlüssel**: Knoten-ID = BLAKE2s-256(`"alligator-wire/2 dht"` ‖ peer-id). Ein Record
+  liegt unter einem **verdeckten Schlüssel**, der täglich wechselt:
+  BLAKE2s-256(key = `k_net`, `"dht"` ‖ peer-id ‖ uint32be(Tag)). Wer den `appKey` nicht
+  kennt, kann nicht nach einer Peer-ID suchen und sieht nicht, wessen Record er speichert.
+- **Wert**: der Adress-Record, verschlüsselt wie bei pkarr (ChaCha20-Poly1305 mit einem
+  Schlüssel aus `k_net` und peer-id). Speichernde Knoten prüfen nur Größe und Ablauf;
+  der Suchende prüft die Signatur (SPEC 2).
+- **Parameter**: k = 20 Kontakte pro Bucket, α = 3 parallele Anfragen, 256-Bit-IDs.
+  Records werden stündlich neu veröffentlicht, TTL 24 h; Buckets ohne Verkehr werden
+  stündlich aufgefrischt.
+- **Transport: UDP ohne Handshake**, eine Anfrage, eine Antwort (≤ 1200 Byte, passt
+  ohne Fragmentierung). Über Noise wäre jede Suche teuer, weil sie rund 10 fremde Knoten
+  anspricht: im Profil `pq` 10 × 4720 Byte warm bzw. 10 × 9632 Byte kalt (≈ 50–100 KB).
+  Die DHT braucht keinen vertraulichen Kanal, weil die Records signiert und
+  verschlüsselt sind.
+- **Kosten** (Netz mit 10 000 Knoten, ~10 Anfragen pro Suche): Suche ≈ 10 × (100 +
+  1200) Byte ≈ **13 KB**. Grundverkehr pro Knoten ≈ 14 Auffrischungen pro Stunde plus
+  Neuveröffentlichung an 20 Knoten ≈ 200 KB pro Stunde. Zum Vergleich: mDNS ≈ 0,
+  `$lookup` ≈ 100 Byte.
+- **Schutz**:
+  - Gegen Verstärkungsangriffe (gefälschte Absender-IP): Eine Antwort ist höchstens 3×
+    so groß wie die Anfrage, außer die Anfrage enthält ein **Token** aus einer früheren
+    Antwort (wie BEP 5); `store` nur mit Token.
+  - Gegen Sybil- und Eclipse-Angriffe: höchstens 2 Kontakte pro /24 (IPv4) bzw. /48
+    (IPv6) pro Bucket; alte, erreichbare Kontakte werden nicht verdrängt (Kademlia-LRU);
+    Suche über d = 3 getrennte Pfade (S/Kademlia), Ergebnis = Record mit höchster `seq`
+    und gültiger Signatur.
+  - Grenzen wie in 9.2: Anfragen pro IP und Minute, gespeicherte Records pro IP.
+- **Datenschutz**: Wer an der DHT teilnimmt, macht seine IP-Adresse allen Teilnehmern
+  sichtbar. Darum wie pkarr **standardmäßig aus** (14.2), in Metadaten-Stufe 2 aus, und
+  im Verzeichnis der Bearbeitungen aufführen (14.5).
+
+### 20.4 Offene Fragen an dich
+
+- E1: Reicht für den Anfang mDNS + `$lookup` + pkarr (Empfehlung), und die eigene DHT
+  kommt nur bei Bedarf als Phase 4b?
+- E2: Soll die Bootstrap-Liste für Kubernetes (Headless-Service) schon in Phase 4?
+
+## 21. Befunde aus Schritt 2.1: Zustandsautomat – ✅ übernommen in SPEC 0.13 (6.2, 6.3, Anhang E)
+
+Der Automat ist in allen drei Sprachen eine reine Funktion `StepCall` / `stepCall` /
+`step_call`: Zustand + Ereignis → neuer Zustand, zu sendende Frames, Meldung an die
+Anwendung und ein lokaler Fehler (`blocked` = kein Credit, `invalid` = Aktion nicht
+erlaubt). Die Erwartungen in `vectors/call-states.json` stammen aus einem vierten,
+eigenen Modell. Credits stecken mit im Automaten (`out`, `in`, verarbeitete Items),
+damit 2.2 nur noch das Warten und die Verbindung ergänzen muss.
+
+Diese Punkte lässt Anhang E offen; so sind sie umgesetzt:
+
+| Nr. | Befund | Vorschlag für die SPEC | Abschnitt |
+|---|---|---|---|
+| Z1 | Der Aufgerufene kennt in Anhang E nur OFFEN. Nach dem `DONE` des Aufrufers braucht er aber EINGABE_ZU, sonst nimmt er weitere `ITEM`s an. | Zustand EINGABE_ZU auch beim Aufgerufenen; `ITEM` in EINGABE_ZU → `ERROR 400`. | Anhang E |
+| Z2 | `DONE` des Aufrufers ohne Input-Bit oder ein zweites `DONE`: nicht geregelt. | Ignorieren (schadet nicht, kostet keinen Abbruch). | Anhang E |
+| Z3 | Credits addieren sich unbegrenzt. Ein Peer kann mit vielen `CREDIT [id, 2^53 − 1]` den Zähler in Go und Rust überlaufen lassen. | Credits und erlaubte Items sättigen bei 2^53 − 1. | 6.3 |
+| Z4 | Neue Credits nur für offene Richtungen: Nach dem `DONE` der Eingabe vergibt der Aufgerufene keine mehr, und ein `CREDIT` für die geschlossene Eingabe ignoriert der Aufrufer. | So aufnehmen. | 6.3 |
+| Z5 | Der Aufgerufene endet, während der Aufrufer noch sendet (`DONE`/`ERROR` in OFFEN): Der Aufruf ist sofort ZU, weitere `ITEM`s des Aufrufers sind lokal ungültig. | Klarstellen in 6.2 („beendet den ganzen Aufruf“ gilt auch bei offener Eingabe). | 6.2, Anhang E |
+| Z6 | `ERROR` des Aufrufers mit einem anderen Code als 499 (z. B. 400 nach einer Verletzung) bestätigt der Aufgerufene ebenfalls mit `ERROR 499`. | So aufnehmen (6.2 sagt „ein `ERROR` des Aufrufers“, ohne Code). | 6.2 |
+| Z7 | `DONE` des Aufgerufenen trägt immer ein Ergebnis, auch `null`. Ein `DONE` ohne Ergebnis gilt beim Aufrufer als Ergebnis `null`. | Klarstellen. | 6.2 |
+| Z8 | Endet der Handler nach einem Abbruch, wird sein Ergebnis verworfen; ein zweiter Abbruch durch die Anwendung sendet kein zweites `ERROR`. | Klarstellen in Anhang E (Ereignisse in ZU bzw. ABBRUCH). | Anhang E |
+| Z9 | Die Startwerte hängen von Rolle und kind ab: Der Aufrufer hat Credits nur mit Input-Bit, der Aufgerufene nur mit Output-Bit; „erlaubte Items“ entsprechend umgekehrt. | Als Satz in 6.3. | 6.3 |
+
+## 22. Befunde aus Schritt 2.2: Credits in der Verbindung – ✅ übernommen in SPEC 0.14 (C1 wird in 2.6 umgesetzt, C5 mit einer CI)
+
+Umgesetzt: Jeder Aufruf (auch kind 0) läuft jetzt über den Automaten aus 2.1. Empfangene
+ITEMs liegen in einem Puffer pro Aufruf, bis die Anwendung sie abholt; „verarbeitet“
+heißt „abgeholt“. Ohne Credit wartet der Sender. Vorläufige Funktionen (die Form der
+API kommt in 2.4 bis 2.5r): Go `OpenStream`/`OpenStreamName`, `StreamSend`,
+`StreamCloseSend`, `StreamRecv` (io.EOF am Ende), `StreamResult`, `StreamCancel`;
+TypeScript `openStream`, `streamSend`, `streamCloseSend`, `streamRecv`
+(`{ done: true }` am Ende), `streamResult`, `streamCancel`; Rust dieselben Namen, Abbruch
+auch durch `drop` des Streams. Handler für Streams: Go `ServiceMethod.Stream`, TS
+`stream`, Rust `stream_handler(kind, …)`.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| C1 | **Speicher pro Verbindung**: Ein Peer kann pro Aufruf 16 Items à knapp 64 KB in den Puffer legen, bei 64 Aufrufen also bis zu 64 MB. Die Grenze „gepufferte Bytes pro Verbindung 8 MB“ aus 9.2 ist noch nicht umgesetzt. | In 2.6 umsetzen: Über 8 MB liest die Verbindung nicht mehr vom Socket, bis die Anwendung Items abholt. Kein Deadlock, weil das Abholen den Puffer leert. | 9.2, Schritt 2.6 |
+| C2 | **„Verarbeitet“** ist in 6.3 nicht definiert. Umgesetzt als „von der Anwendung abgeholt“; sonst hätte ein Empfänger, der Items nur puffert, keinen Gegendruck. | In 6.3: „verarbeitet = an die Anwendung übergeben“. | 6.3 |
+| C3 | **Ende eines Streams beim Aufrufer**: Das Lesen meldet zuerst alle gepufferten Items, dann das Ende (bzw. den Fehler); das Ergebnis kommt getrennt. Ein Fehler des Aufgerufenen verwirft also keine Items, die schon da sind. | So in 2.4–2.5r übernehmen. | API |
+| C4 | **Abbruch beim Aufgerufenen in Rust**: Der Task des Handlers wird abgebrochen (das Future verworfen); Aufräumen geht nur über `Drop`. In Go und TS sieht der Handler den Abbruch über `ctx` bzw. `signal`. | So lassen (üblich in Rust), in 2.5r dokumentieren. | API |
+| C5 | **Kein Race-Detektor unter Windows**: `go test -race` braucht cgo. Ersatz: Aufruf- und Stream-Tests 10× wiederholt, Zugriffe ohne Sperre nur auf unveränderliche Felder (ID, Rolle). | `-race` in einer CI unter Linux, sobald es das GitHub-Repo gibt. | Test |
+
+## 23. Befunde aus Schritt 2.3: NOTIFY – ✅ übernommen in SPEC 0.15 (Hook aus N4 kommt in 2.4–2.5r)
+
+Umgesetzt: Ein `NOTIFY` an eine Methode mit kind 4 startet deren Handler, das Ergebnis
+wird verworfen. Alles andere wird still verworfen (L11). Senden: Go `Notify`/`NotifyName`,
+TS `notify`/`notifyName`, Rust `notify`/`notify_name`; Handler: Go `Kind: KindNotify`,
+TS `kind: KIND.notify`, Rust `notify_handler(…)`. `NOTIFY [0, 8, ["hi"]]` hat 7 Byte
+Klartext (Methoden-IDs 8 bis 23 kosten 1 Byte, ab 24 zwei).
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| N1 | **NOTIFY ohne Grenze**: 6.5 zählt nur Aufrufe „ab dem `CALL`“. Ein Peer könnte mit `NOTIFY`s beliebig viele Handler gleichzeitig starten. Umgesetzt: Ein laufender NOTIFY-Handler zählt als offener eingehender Aufruf, bis er endet; über der Grenze wird ein `NOTIFY` still verworfen, ein `CALL` bekommt 429. | In 6.5: „Ein `NOTIFY` zählt als offen, solange sein Handler läuft.“ (MUSS) | 6.5 |
+| N2 | **Verbindungsende**: Was mit laufenden NOTIFY-Handlern passiert, ist nicht geregelt. Umgesetzt: Sie werden abgebrochen, wie Handler von Aufrufen. | In 6.2: SOLL abgebrochen werden. | 6.2 |
+| N3 | **Leerlauf**: Laufende NOTIFY-Handler halten die Verbindung offen; sonst würde der Leerlauf-Timeout sie über N2 abbrechen. | In 9.2 bei „ohne offene Aufrufe schließen“ ergänzen. | 9.2 |
+| N4 | **Rückmeldung an den Sender**: Ein `NOTIFY` hat keine Antwort, auch nicht bei falscher Adresse oder fehlender Berechtigung. Über den Namen prüft die Bibliothek das kind lokal (Manifest) und meldet einen Fehler ohne zu senden; über die ID nicht. Ergebnis, Fehler und Absturz eines NOTIFY-Handlers verschwinden still. | API (2.4–2.5r): Fehler des Handlers lokal protokollierbar machen (Hook), nicht senden. | API |
+
+## 24. Befunde aus Schritt 2.4: API in TypeScript – ✅ übernommen in SPEC 0.16 (A1 und A5 als Vorgabe für 2.5/2.5r; TS-Handler werden in 2.5 auf `(call, in, out)` umgestellt)
+
+Umgesetzt in `js/src/api.ts` (Beispiel: `node examples/streams.ts`):
+
+```ts
+const n = await call(conn, "add", [1, 2]);                 // kind 0
+await notify(conn, "log", ["hi"]);                          // kind 4
+const s = source(conn, "count", [10]);                      // kind 2
+for await (const x of s) …; const r = await s.result;
+const sum = await sink(conn, "sum", [], [1, 2, 3]);         // kind 1, auch async iterable
+const d = duplex(conn, "pipe"); await d.send(1); await d.close(); for await (const y of d) …
+```
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| A1 | **Freie Funktionen statt `conn.call()`**: Der Plan schreibt Methoden am Verbindungsobjekt; der vereinbarte Code-Stil heißt freie Funktionen auf einfachen Daten. Umgesetzt als `call(conn, …)` usw. | Texte von 2.5 und 2.5r anpassen: Go `wire.Open(ctx, conn, name, args…)`, Rust `open(&conn, name, args)`, ebenfalls frei. | PLANUNG 4.2 |
+| A2 | **Abbruch mit vollem Puffer**: Nach einem Abbruch über `signal` lieferte das Lesen erst noch gepufferte Items und meldete dann „Stream geschlossen“ statt `AbortError`. Behoben: Lesen und Senden prüfen das Signal vor jedem Schritt; das entspricht 6.2 („ein eigener Abbruch verwirft sie“). | erledigt | Code |
+| A3 | **Name oder ID**: Über den Namen prüft die Bibliothek das kind (SPEC 6.2) und meldet z. B. „count ist source, nicht call“ mit 400, ohne zu senden; über die ID nicht (es gibt evtl. kein Manifest). `notify` aus `rpc.ts` heißt jetzt `notifyId`, damit `notify` aus der API beides annimmt. | so lassen | API |
+| A4 | **Ergebnis und `break`**: `break` in `for await` bricht ab (499); `.result` lehnt dann mit dem Abbruch ab. Wer `.result` nie abholt, bekommt keine Warnung „unhandled rejection“. Items lassen sich nur einmal lesen. | so lassen, in die Doku | API |
+| A5 | **Handler-Seite**: Handler bleiben `stream: (call, s, signal)` mit `items(s)` und `streamSend(s, v)`. Der Plan für Go/Rust beschreibt Handler als `(ctx, args, in, out)`. | Entscheiden, ob alle drei Sprachen dieselbe Form bekommen; Vorschlag: `(call, in, out)` mit `in` als iterable und `out.send`, in 2.5/2.5r einheitlich. | API |
+| A6 | **Hook `onHandlerError`** (N4): meldet Fehler von NOTIFY-Handlern und alles, was als `ERROR 500` hinausgeht; Fehler mit sendbarem Code (z. B. 1001) nicht. Go und Rust folgen in 2.5/2.5r. | wie umgesetzt | API |
+
+## 25. Befunde aus Schritt 2.5: API in Go – ✅ übernommen in SPEC 0.17
+
+Umgesetzt in `go/api.go` (Beispiel: `go run ./examples/streams` im Ordner `go`):
+
+```go
+n, err := wire.Call(ctx, conn, "add", 1, 2)                     // kind 0
+err = wire.Notify(ctx, conn, "log", "hi")                       // kind 4
+s, err := wire.Source(ctx, conn, "count", 10)                   // kind 2
+for v, err := range wire.Items(ctx, s) { … }
+r, err := wire.StreamResult(ctx, s)
+sum, err := wire.Sink(ctx, conn, "sum", nil, slices.Values(xs)) // kind 1
+d, err := wire.Duplex(ctx, conn, "pipe")                        // kind 3: StreamSend, StreamCloseSend, Items
+// Handler kind 1 bis 3:
+Stream: func(ctx context.Context, req wire.Request, in iter.Seq2[any, error], out func(any) error) (any, error)
+```
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| G1 | **Namenskonflikt in Go**: Die Funktion `Call` und der bisherige Typ `Call` (eingehender Aufruf für den Handler) können nicht gleich heißen. Der Typ heißt jetzt `Request` (wie `http.Request`); in TS und Rust bleibt `Call`. | In SPEC 6 (Form der Bibliotheken) vermerken. | SPEC 6 |
+| G2 | **Kein Objekt mit Methoden**: `Source` und `Duplex` liefern `*Stream`; Lesen über `Items(ctx, s)` (`iter.Seq2`), Senden über `StreamSend`/`StreamCloseSend`, Ergebnis über `StreamResult`. So bleibt es bei freien Funktionen. | so lassen | API |
+| G3 | **Name oder ID** als Typparameter `string | int | uint64`; ungetypte Zahlen werden zu `int`, darum ist `int` dabei. Argumente sind variadisch (`Call(ctx, conn, "add", 1, 2)`), bei `Sink` als `[]any` vor der Eingabe `iter.Seq[any]`. | so lassen | API |
+| G4 | **Alte Funktionen**: `Invoke`, `InvokeName`, `OpenStream` bleiben als untere Ebene; `NotifyName` ist entfallen, `Notify` nimmt Name oder ID. | so lassen | API |
+| G5 | **Handler-Form vereinheitlicht** (A5): Go `(ctx, req, in, out)`, TS jetzt `(call, input, output, signal)`; `in` ist bei kind 2 leer, `out` meldet bei kind 1 einen Fehler. Abbruch: Go über `ctx`, TS über `signal`. | In SPEC 6 die Reihenfolge pro Sprache nennen. | SPEC 6 |
+| G6 | **Abstürze**: Ein `panic` im Handler geht als `ERROR 500` hinaus (ohne Text) und an `OnHandlerError` als „Handler abgestürzt: …“; ebenso bei NOTIFY. Lesen und Senden prüfen `ctx` jetzt vor jedem Schritt (SPEC 0.16). | wie umgesetzt | Code |
+
+## 26. Befunde aus Schritt 2.5r: API in Rust – ✅ übernommen in SPEC 0.18 (Standard-Hash aus R5 kommt in 2.6)
+
+Umgesetzt in `rust/src/api.rs` (Beispiel: `cargo run --example streams` im Ordner `rust`):
+
+```rust
+let n = call(&conn, "add", vec![int(1), int(2)]).await?;      // kind 0
+notify(&conn, "log", vec![text("hi")]).await?;                // kind 4
+let s = source(&conn, "count", vec![int(10)]).await?;         // kind 2
+while let Some(v) = stream_recv(&s).await? { … }
+let r = stream_result(&s).await?;                             // drop(s) bricht ab: 499
+let sum = sink(&conn, "sum", vec![], (1..=100).map(int)).await?; // kind 1
+let d = duplex(&conn, "pipe", vec![]).await?;                 // kind 3, Senden und Lesen mit tokio::join!
+// Handler kind 1 bis 3:
+stream_handler(KIND_DUPLEX, |call: Call, input: Input, output: Output| async move { … })
+```
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| R1 | **Namen im Handler**: `send` und `recv` gibt es schon (Transport, über `pub use` im ganzen Crate). Die Eingabe heißt darum `Input` mit `input_next`, die Ausgabe `Output` mit `output_send`. | In SPEC 6 (Tabelle Rust) eintragen. | SPEC 6 |
+| R2 | **Name oder ID** über `impl Into<MethodRef>`: `&str`, `String`, `u64` und `i32` (damit `call(&conn, 10, …)` ohne Typangabe geht); eine negative ID wird lokal mit 400 abgelehnt. | so lassen | API |
+| R3 | **Sink nur mit synchroner Eingabe** (`IntoIterator`), ohne neue Crate. Für Eingaben, die erst nach und nach entstehen: `sink_open`, dann `stream_send` und `stream_close_send`. | so lassen; `futures::Stream` erst, wenn ein Nutzer es braucht | API |
+| R4 | **Abbruch nur über `drop`**: Ein verworfener Stream sendet 499; ein Aufruf-Future, das vor dem Öffnen verworfen wird, sendet nichts. Eine Prüfung „vor jedem Schritt“ wie bei Signal/ctx braucht Rust nicht. | so lassen | API |
+| R5 | **`Hello::default()` ist ungültig**: Ohne Manifest-Hash mit 16 Byte scheitert der Handshake nur mit „Handshake“. Dasselbe gilt für ein leeres `Hello{}` in Go. **Korrektur beim Übernehmen**: SPEC 7 kennt schon das leere Manifest `80` mit Hash `fc8447d5…`; einen Null-Hash gibt es nicht. Die drei Beispiele sendeten 16 Nullbytes; das fiel nur nicht auf, weil die Gegenseite ihr Manifest nie lädt (sonst hätte sie die Verbindung geschlossen). Beispiele korrigiert. | Standard im HELLO = Hash des leeren Manifests, klare Meldung bei falscher Länge (SPEC 7, 0.18); Code in 2.6 | SPEC 7, Code |
+| R6 | **Abstürze**: Ein `panic` geht als `ERROR 500` ohne Text hinaus und als „Handler abgestürzt: …“ an `on_handler_error` (Typ `HandlerErrorHook`, Argumente Methode und `CallError`). Der Test `fehlercodes` hat dabei einen eigenen Fehler sofort gefunden: Der Text des Absturzes ging kurz mit hinaus. | wie umgesetzt | Code |
+| R7 | **Alte Funktionen**: `notify` mit ID heißt jetzt `notify_id`, `notify_name` ist entfallen (wie in TS und Go); `invoke`, `invoke_name`, `open_stream` bleiben als untere Ebene. | so lassen | API |
+
+## 27. Befunde aus Schritt 2.6: Verbindungsverwaltung – ✅ übernommen in SPEC 0.19 (P6 im Code: Transportpuffer in TS 256 KB)
+
+Umgesetzt in allen drei Sprachen (TS `js/src/pool.ts`, Go `go/pool.go`, Rust `rust/src/pool.rs`):
+
+```ts
+const pool = createPool(selfId, (peer) => dialPeer(peer));        // Wählen gibt die Anwendung vor
+serveNode(service, { …, onConn: (c) => poolAdd(pool, c) });       // angenommene kommen dazu
+const conn = await poolGet(pool, peerId);                         // bevorzugte oder neu gewählt
+```
+
+Go: `NewPool`, `PoolAdd`, `PoolGet(ctx, …)`, `PoolClose`; Rust: `new_pool`, `pool_add`,
+`pool_get(&pool, &peer).await`, `pool_close`. Abbau einzeln: `drainRpc` / `DrainRPC` /
+`drain_rpc`. Budget: Einstellung `maxBufferedBytes` / `MaxBufferedBytes` /
+`max_buffered_bytes`, Stand über `bufferedBytes`.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| P1 | **Wettlauf beim Abbau**: Die Gegenseite kann noch über die unterlegene Verbindung rufen, bevor sie selbst von der zweiten weiß. Schließt man sofort bei null offenen Aufrufen, scheitert dieser Aufruf mit 502. Umgesetzt: Eine Verbindung im Abbau nimmt weiter Aufrufe an und schließt erst, wenn keine Aufrufe offen sind **und** 2 s lang nichts kam oder ging. | SPEC 5.2 ergänzen: Im Abbau werden ankommende Aufrufe weiter bedient; schließen erst nach einer kurzen Wartezeit ohne Verkehr (SOLL, Vorschlag 2 s). Ein Aufruf, der trotzdem verloren geht, endet wie jeder bei Verbindungsende mit 502 (6.2). | SPEC 5.2 |
+| P2 | **Gleicher Initiator**: Baut derselbe Peer neu auf (z. B. nach einem Netzwechsel), haben beide Verbindungen denselben Initiator; L9 entscheidet dann nicht. Umgesetzt: die jüngste gewinnt. Sehen beide Seiten eine andere als jüngste, baut jede die andere ab; das endet trotzdem mit einer Verbindung, weil die abgebaute nach P1 schließt und dann wegfällt. | SPEC 5.2: bei gleichem Initiator bleibt die neuere. | SPEC 5.2 |
+| P3 | **Pool wählt nicht selbst**: Wie man einen Peer erreicht (Adresse, Discovery, Relay), weiß der Pool nicht; die Anwendung gibt eine Wählfunktion. Gleichzeitige `poolGet` zum selben Peer wählen nur einmal, ein Fehler beim Wählen kommt bei allen Wartenden an. Die Grenze von 4 Verbindungen pro Peer-ID (9.2) prüft weiter der Listener. | so lassen; die Wählfunktion füllt Phase 3 (Discovery) | API |
+| P4 | **Byte-Budget ist eine Schätzung** aus dem decodierten Wert (Bytes und Text mit Länge, sonst wenige Byte), nicht die genaue CBOR-Länge. Über dem Budget liest die Verbindung nach der aktuellen Nachricht nicht weiter, also höchstens 65519 Byte darüber. Items eines beendeten Aufrufs zählen nicht mehr: Sie gehören dann der Anwendung. | SPEC 6.5: „geschätzt nach der codierten Größe“ erlauben. | SPEC 6.5 |
+| P5 | **Gegendruck trifft die ganze Verbindung**: Solange gepausiert ist, kommen auch DONE, ERROR und CREDIT anderer Aufrufe nicht an. Wartet die Anwendung auf das Ergebnis eines anderen Aufrufs, bevor sie die Items abholt, blockiert sie sich selbst. Der Test zeigt genau das (Antwort auf `who` kommt erst nach dem Abholen). In der Praxis selten: Ein Stream hält höchstens 16 Items (~1 MB), erst mehr als 8 volle, nicht abgeholte Streams erreichen 8 MB. | SPEC 6.5 / 9.2: Hinweis für Anwendungen ergänzen (Items abholen, bevor man auf andere Aufrufe derselben Verbindung wartet). | SPEC 6.5 |
+| P6 | **TS liest doppelt vor**: Der Transport in TS hat für noch nicht entschlüsselte Nachrichten einen eigenen Puffer von 8 MB, erst dann pausiert er den Socket. Im schlimmsten Fall hält eine TS-Verbindung also 16 MB. Go und Rust lesen nur eine Nachricht im Voraus. | Puffer des TS-Transports auf wenige Nachrichten senken (Vorschlag 256 KB); keine Änderung an der SPEC | Code TS |
+| P7 | **Standard-Hash umgesetzt** (R5, SPEC 7): Ohne Manifest-Hash sendet das HELLO den Hash des leeren Manifests (TS: Feld weglassen, Go: `nil`, Rust: leerer `Vec` bzw. `Hello::default()`). Eine falsche Länge gibt eine klare Meldung („manifestHash muss 16 Byte haben …“; Rust: `HelloError::ManifestHashLength`). Die drei Beispiele brauchen den Hash nicht mehr anzugeben. | wie umgesetzt | Code |
+
+## 28. Befunde aus Schritt 2.7: Fuzzing – ✅ übernommen in SPEC 0.20 (F2 in 4 und 5.4, F3–F5 in A.5, F6 in Zeile 2.8)
+
+Ziele in allen drei Sprachen: CBOR-Wert, Frames, HELLO, Manifest, Peer-ID und der
+Zustandsautomat (Anhang E). Startkorpus sind die Testvektoren. Geprüft wird: kein
+Absturz, kein Hänger, und was ein Decoder annimmt, codiert der Encoder wieder zu genau
+denselben Bytes (SPEC 5.4). Für den Automaten gelten: nie mehr ITEMs angenommen als
+Credits vergeben, nie mehr gesendet als Credits da waren, ZU bleibt ZU und sendet nichts
+mehr, jeder Frame trägt die ID des Aufrufs, das Empfangsfenster bleibt ≤ 16.
+
+```
+go test -run '^$' -fuzz '^FuzzFrames$' -fuzztime 60s .        # Go, Ordner go
+FUZZ_ITERS=200000 FUZZ_SEED=7 node --test src/fuzz.test.ts    # TS, Ordner js
+FUZZ_ITERS=1000000 cargo test --release --test fuzz           # Rust, Ordner rust
+go run ./cmd/fuzzcorpus                                        # Korpus → vectors/fuzz-corpus.json
+```
+
+| Ziel | Go (60 s, abdeckungsgesteuert) | Rust (2 × 1 Mio.) | TS (200 000) |
+|---|---|---|---|
+| CBOR-Wert | 3,0 Mio., 327 im Korpus | ok | ok |
+| Frames | 3,3 Mio., 273 | ok | ok |
+| HELLO | 2,9 Mio., 370 | ok | ok |
+| Manifest | 3,1 Mio., 219 | ok | ok |
+| Peer-ID | 2,8 Mio., 91 | ok | ok |
+| Automat | 3,9 Mio., 211 | ok | ok |
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| F1 | **Kein Fehler in den Bibliotheken gefunden**: kein Absturz, kein Hänger, keine Eingabe, die anders codiert zurückkommt; die Invarianten des Automaten halten auch mit Credits bis 2^53−1. Riesige Längenangaben (z. B. Array mit 2^40 Elementen, unbestimmte Länge) lehnen alle drei Sprachen sofort und ohne nennenswerten Speicher ab (fester Test in allen drei). | so lassen | – |
+| F2 | **HELLO ist nicht eindeutig**: Der erste Fund des TS-Fuzzers war ein HELLO mit einem Byte ≠ 0 im `pad`. Das ist richtig so: Nach SPEC 4 ignoriert der Empfänger Inhalt und Länge von `pad`. Angenommene HELLO-Bytes kommen darum nicht gleich zurück; geprüft wird dort, dass das Ergebnis stabil codiert. Unschädlich, weil das HELLO verschlüsselt ist und nirgends gehasht wird. | SPEC 4 / 5.4 klarstellen: „kanonisch“ gilt für Werte, Frames und Manifest; beim HELLO nur für die Felder vor `pad`. | SPEC 4, 5.4 |
+| F3 | **Werkzeuge**: `cargo-fuzz` braucht Rust nightly und libFuzzer (unter Windows nur experimentell), `fast-check` wäre ein neues npm-Paket. Umgesetzt stattdessen: Go abdeckungsgesteuert mit Bordmitteln, TS und Rust mit einem kleinen eigenen Mutator (geseedet, ein Fund lässt sich mit demselben `FUZZ_SEED` nachstellen), ohne neue Abhängigkeit. | Abdeckungsgesteuertes Fuzzing für Rust (`cargo-fuzz`) in der Linux-CI, zusammen mit dem Race-Detector aus C5; `fast-check` nicht nötig. Zeile `fuzz/` in der Ordnerstruktur (3.1) entsprechend ändern. | PLANUNG 3.1, CI |
+| F4 | **Gegenprüfung über alle Sprachen**: `vectors/fuzz-corpus.json` enthält 833 Eingaben aus dem Go-Korpus mit Entscheidung und neu codierten Bytes; TS und Rust entscheiden alle gleich. Der Korpus besteht fast nur aus abgelehnten Eingaben (Manifest 0, HELLO 1 angenommen): Abdeckungsgesteuertes Fuzzing sucht neue Fehlerpfade. Angenommene Eingaben decken die normalen Vektoren ab. | Korpus in der CI nach längeren Läufen neu erzeugen; als Vektor-Datei im Repo lassen | Vektoren |
+| F5 | **60 s pro Ziel sind kurz**: Für die Abnahme „kein Hänger“ reicht das als Rauchtest, nicht als Nachweis. | In der CI nachts 10 min pro Ziel und Sprache; Funde landen in `go/testdata/fuzz` bzw. als Seed im Test. | CI |
+| F6 | **Rest aus der Abnahme Phase 2** (Abschnitt 4.3): Grenzen aus B5, S1, S3 mit Lasttests, langsamer Leser und Abbruch-Stürme sind noch nicht geprüft. Der langsame Leser ist mit dem Byte-Budget-Test aus 2.6 teilweise abgedeckt. | in 2.8 zusammen mit der Interop-Matrix für Phase 2 | 2.8 |
+
+## 29. Befunde aus Schritt 2.8: Interop Phase 2 und Lasttests – ✅ übernommen in SPEC 0.21 (I1 in 5, I2 in A.4, I5–I6 in A.5, I6 auch in A.2 Phase 6)
+
+Die Test-Peers aller drei Sprachen haben dieselben Methoden 10–19 (`count`, `sum`,
+`pipe`, `note`, `ticks`, `stats`, `slow`, `hold`, `his`, `stuck`); die Zähler gelten pro
+Prozess, der Client prüft darum Differenzen. `node interop/run.ts` ergänzt die Matrix aus
+1.9 um zwei Spalten und zwei Prüfungen pro Server:
+
+| Prüfung | Ergebnis |
+|---|---|
+| Phase 2 (Client `--phase2`) | 18/18 ok, beide Profile, je 2–4,5 s |
+| Stream-Bytes (100 × `"hi"`, Differenz zu 0 Items) | TS- und Rust-Server **6 Nachrichten, 709 Byte**; Go-Server 6–11 Nachrichten, 709–799 Byte |
+| Rohe Frames (Client TS) | alle 6 Server: 17 Items ohne Credit → `ERROR 400`; nach `ERROR 499` genau ein `ERROR 499` zurück, danach trägt dieselbe ID nur `ITEM`s und `DONE` des neuen Aufrufs |
+| Last S1 (Standardgrenzen, classic) | alle 3 Server: 12 Handshakes auf einmal → 10 angenommen, eine Sekunde später 6 → 16 offen, die 17. abgelehnt, nach dem Schließen wieder angenommen |
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| I1 | **TS bündelte die Items eines Handlers nicht** (behoben): Ein Handler, der Item für Item mit `await` sendet, gibt zwischen zwei Items nur Microtasks ab. Die Warteschlange wurde per `queueMicrotask` geleert, also ging jedes Item in einer eigenen Noise-Nachricht hinaus: 100 × `"hi"` = 100 Nachrichten und 2401 Byte statt 6 und 709. Jetzt leert `setImmediate` die Warteschlange nach dem Durchlauf der Ereignisschleife; alle 79 TS-Tests und die Matrix bestehen, die Bytes aus Phase 1 bleiben gleich. | SPEC 5 präzisieren: „im selben Tick“ heißt „bevor die Laufzeit wieder auf Eingaben wartet“; eine Implementierung SOLL Items, die ein Handler nacheinander sendet, ohne dass dazwischen etwas vom Netz kommt, zusammen hinausschicken. Satz in A.x „JS fasst einen Tick zusammen“ anpassen. | SPEC 5, A |
+| I2 | **Go bündelt je nach Zeitablauf unterschiedlich** (6–13 Nachrichten bei 100 Items): Der Schreiber-Goroutine leert die Warteschlange, sobald sie Arbeit hat; ob der Handler schon weitere Items eingereiht hat, hängt vom Scheduler ab. Die Bytes bleiben klein (höchstens rund 90 Byte mehr). | so lassen; in der Matrix gilt eine Grenze von höchstens 20 Nachrichten. Als Basis für Phase 6 gilt **6 Nachrichten, 709 Byte**. | Phase 6 |
+| I3 | **Langsamer Leser: Speicher beim Sender = Credit-Fenster**, in allen 9 Kombinationen genau 16 erzeugte Items, nach 8 gelesenen genau 24. Der Handler wartet in `output_send`, es wird nichts gepuffert. | so lassen | – |
+| I4 | **Abbruch und Abbruch-Sturm**: Nach `ERROR 499` kommt genau ein abschließendes `ERROR 499`, ohne späte Items (im rohen Test waren alle Credits verbraucht; späte Items im Flug decken die Unit-Tests aus 2.2 ab). 100 abgebrochene Streams beenden alle Handler (`openCalls` zurück auf 1), keine Lecks. In Rust bricht der Abbruch den Handler-Task ab, der Zähler läuft über einen Drop-Guard. | so lassen | – |
+| I5 | **429 nur mit Test-Schalter**: Mit Standardwerten wartet der Aufrufer ab dem 65. eigenen Aufruf lokal (SPEC 6.5), der Server sieht nie mehr als 64. Für die Abnahme setzen die Test-Peers `maxOutbound` auf 128. | so lassen (gewollt) | – |
+| I6 | **S3 (Byte-Budget) nur in den Unit-Tests**: Die Matrix prüft den langsamen Leser über Credits; das Budget von 8 MB mit großen Items prüfen die Budget-Tests aus 2.6 in jeder Sprache für sich, nicht sprachübergreifend. | sprachübergreifende Last mit großen Items in Phase 6 (Lasttests) | Phase 6 |
+| I7 | **Laufzeit der Matrix** steigt von etwa 20 s auf etwa 2 min (65 × `hold(1000)`, Pausen für das Handshake-Fenster). | so lassen; für die CI ist das tragbar | CI |
+
+## 30. Befunde aus Schritt 3.0: Spike Biscuit – ✅ übernommen in SPEC 0.22 (T2–T3 in 8.2, T4–T5 in 9.2, T1/T4/T6 in A.4–A.5, T8 in Zeile 3.1, T9 bleibt offen in A.5)
+
+Bibliotheken: Go `github.com/eclipse-biscuit/biscuit-go/v2` **v2.2.3** (neuer als die
+recherchierte 2.2.2; nur Datalog v3.0, `MaxSchemaVersion = 3`), Rust `biscuit-auth`
+7.0.0 (vorerst nur für das Beispiel, `dev-dependencies`), JS `@biscuit-auth/biscuit-wasm`
+0.7.0 (2,5 MB). Spike-Programme mit denselben Tokens und Fällen in allen drei Sprachen:
+
+```
+go run ./cmd/biscuitspike issue|verify|bench <ordner>           # Ordner go
+cargo run --example biscuit_spike -- issue|verify|bench <ordner>  # Ordner rust
+node spike/biscuit.ts issue|verify|bench <ordner>                 # Ordner js
+```
+
+Tokens: `basic` (Authority-Block nach 8.3 mit `holder`, `right`, `right_prefix`,
+`group`, Ablauf), `att` (+ Einschränkung auf `kontakte.`), `v31` (+ Check mit `!=`),
+`bomb` (40 Facts und eine Regel, die 64 000 Facts erzeugt). Fälle: eigene Methode,
+Präfix, Gruppenrecht, fremde Methode, anderer Peer, abgelaufen, `kontakte.geheim`.
+
+| Token | Größe (Go / Rust / JS) | Entscheidung, gleich in allen drei Sprachen |
+|---|---|---|
+| `basic` | 321 / 319 / 319 Byte | erlaubt: eigene Methode, Präfix, Gruppe; abgelehnt: fremd, anderer Peer, abgelaufen |
+| `att` | 485 / 481 / 481 Byte | nur noch `kontakte.*` erlaubt |
+| `v31` | – / 500 / 500 Byte | Go: nicht ausstellbar und nicht lesbar; Rust und JS lesen es (Version 6) → mit Regel aus 8.2 abgelehnt |
+| `bomb` | 727 / 725 / 725 Byte | überall Grenze überschritten → keine Rechte |
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| T1 | **`biscuit-wasm` geht in Node 24 (Go)**: Der normale Import lädt das WASM über einen ESM-Import; das klappt in Node 24.19 ohne Flag, gibt aber eine ExperimentalWarning aus. Selbst instanziiert (WASM kompilieren, `biscuit_bg.js` und die `snippets/…/inline0.js` als Imports) gibt es weder Flag noch Warnung. Die Bibliothek schreibt beim Start „biscuit-wasm loading“ auf die Konsole. | Laden wie im Spike in einer kleinen Funktion der TS-Bibliothek kapseln; die Konsolenzeile hinnehmen oder beim Laden `console.log` kurz umleiten. A.5-Punkt „ohne Flag laden“ ist erledigt. | TS, SPEC A.5 |
+| T2 | **Version 3 zwingend prüfen**: Rust und JS lesen Blöcke bis Version 6 und würden das `v31`-Token gelten lassen, Go lehnt es schon beim Lesen ab. Mit `!=` schreiben Rust und JS Version **6**, nicht 4 wie erwartet. Rust meldet die Version (`block_version(i)`), JS nicht; im Spike liest TS sie mit 40 Zeilen selbst aus dem Protobuf (Biscuit-Felder 2/3 → SignedBlock 1 → Block 3). | SPEC 8.2 bestätigt. Präzisieren: geprüft wird das Feld `version` jedes Blocks, bevor der Authorizer läuft; erlaubt ist genau 3 (v3.0). Bibliotheken prüfen das selbst und verlassen sich nicht auf den Parser. | SPEC 8.2 |
+| T3 | **Vorprüfung ohne Bibliothek**: Rust und JS haben Grenzen beim Lesen (`DeserializationLimits`: Größe, Zahl der Blöcke, erlaubte Operatoren), Go hat keine und prüft beim Lesen sofort die Signaturen. S4 verlangt Größenprüfung vor der Signatur. | In allen drei Sprachen dieselbe Vorprüfung über das Protobuf, bevor die Bibliothek das Token sieht: Größe ≤ 4 KB, Blöcke ≤ 8, jede Version = 3. | SPEC 8.2, 9.2 |
+| T4 | **Grenzen unterscheiden sich im Standard**: Go 1000 Facts, 100 Iterationen, 2 ms; Rust und JS 1000 Facts, 100 Iterationen, 1 ms und zusätzlich 1000 „Steps“ (nur dort). Die Faktenbombe scheitert überall. 1200 lokale `group_right`-Facts gehen überall durch (gezählt werden nur erzeugte Facts). | Grenzen aus 9.2 immer ausdrücklich setzen (1000, 100, 5 ms), nie den Standard der Bibliothek nehmen. „Steps“ bleiben beim Standard von Rust/JS, weil Go sie nicht kennt; in A.5 vermerken. | Bibliotheken, SPEC 9.2 |
+| T5 | **Zeitgrenze und Aufwärmen**: In JS braucht die erste Prüfung nach dem Start etwa 20 ms (WASM wird erst übersetzt) und wird bei 5 ms **fälschlich abgelehnt**; danach etwa 140 µs. Rust 110 µs, Go 690 µs im Mittel, jeweils mit dem Parsen der Policies (der Parser von Go ist langsam); einzelne Ausreißer bis 8 ms. | SPEC 9.2: Ein Knoten SOLL den Authorizer beim Start einmal aufwärmen und Policies und lokale Facts nur einmal parsen. Die Zeitgrenze schützt gegen Ausreißer des Tokens, nicht gegen Last der Maschine. | SPEC 9.2, 3.3 |
+| T6 | **Größen**: 319–321 Byte für ein Token nach 8.3, 481–485 Byte mit einer Einschränkung (Doku: 250 bzw. 385 Byte; die Peer-ID mit 34 Byte und der Ablauf-Check kosten mehr). Weit unter der Grenze von 4 KB. Im Handshake geht nur die Referenz (8.7). | Zahlen in SPEC A.4 eintragen | SPEC A.4 |
+| T7 | **Widerrufs-IDs** sind in allen drei Sprachen für dasselbe Token gleich (Signatur jedes Blocks). | so lassen; Grundlage für 3.5 | – |
+| T8 | **Werkzeug für 3.1**: Weil `biscuit-wasm` in Node gut läuft, kann das Ausstellen in TypeScript passieren, wie in SPEC 11 vorgesehen (`alligator-admin`, signiert nur im lokalen Node-Prozess). Der Parser von Go lehnt `!=` schon beim Ausstellen ab, der von JS nicht. | 3.1 als `alligator-admin` in TS im Monorepo (`alligator/admin`) statt Go-CLI `wire …`; nach dem Ausstellen prüft das Werkzeug mit T2/T3, dass jeder Block Version 3 hat. Zeile 3.1 anpassen. | PLANUNG 3.1 |
+| T9 | **Noch nicht im Spike**: ML-DSA-65 für hybride Roots und das PQ-Siegel (8.11), Signatur des Authority-Blocks aus den Bibliotheken herausholen. | in 3.1 bzw. einem kleinen zweiten Spike vor 3.5 | SPEC A.5 |
+
+## 31. Befunde aus Schritt 3.1: alligator-admin und Vorprüfung – ✅ übernommen in SPEC 0.23 (A1 in 7 und 8.3, A2 und A5–A6 in 8.8, A4 in 8.11, A3 in 11.2, A6 und A8 in 11.3, A7–A9 in A.4–A.5; A9 bleibt offen)
+
+Neu: `wire/js/src/biscuit.ts` (Vorprüfung, Laden von `biscuit-wasm`), `wire/js/src/roots.ts`
+(Formate aus 8.1, 8.3, 8.6, 8.8, 8.11, 11.2, 11.3), `wire/go/biscuit.go`,
+`wire/rust/src/biscuit.rs`, Vektoren `token-precheck.json` (Go, `go run ./cmd/vectors`)
+und `tokens.json` (TS, `node examples/token-vectors.ts`), dazu das Paket
+`alligator/admin` (bindet `@alligator/wire` über `file:../wire/js` ein, ohne Download).
+Im Monorepo liegt jetzt eine `.gitignore` mit `node_modules/`, `*.seed`, `*.root`.
+
+```
+alligator-admin root init [--pq|--classic]          # root.root (verschlüsselt) + root.root.id
+alligator-admin token issue <peer-id> --right echo --prefix kontakte. --expires 30d --out a.token
+alligator-admin token attenuate a.token --only kontakte. --expires 1d --out b.token
+alligator-admin token show b.token                  # Blöcke, Ablauf, Siegel, Revocation-IDs
+alligator-admin token revoke a.token                # signiert, sammelt in root.root.revocations
+```
+
+Messung (Profil `pq`): Token 300 Byte, mit Einschränkung 504 Byte; Textform mit Siegel und
+ML-DSA-Schlüssel 8 919 Zeichen; Widerruf 3 540 Byte (classic etwa 190 Byte); Öffnen der
+Schlüsseldatei mit Argon2id 64 MiB/t=3 etwa 0,5 s; `root init --pq` 2,3 s.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| A1 | **Parameter von `biscuit-wasm` unbrauchbar**: `addCodeWithParameters` bricht bei Bytes (Peer-ID) und Datum mit einem WASM-Panic ab, das den Prozess beendet. Das Werkzeug baut den Datalog-Text darum selbst; Namen von Rechten, Präfixen und Gruppen sind auf `[\p{L}\p{N}_.:/-]{0,128}` beschränkt, damit nichts in den Text einbrechen kann. Die SPEC legt für Methodennamen bisher keine Zeichen fest. | SPEC 7: erlaubte Zeichen und Länge von Methoden- und Gruppennamen festlegen (z. B. wie oben, Groß-/Kleinschreibung beachtet, höchstens 128 Byte); Knoten lehnen andere Namen im Manifest ab. | SPEC 7, 8.3 |
+| A2 | **COSE-Algorithmus für ML-DSA-65 fehlt**: Für den Widerruf im Profil `pq` (8.8, `COSE_Sign`) braucht die zweite Signatur eine Algorithmusnummer. Verwendet: **−49** (draft-ietf-cose-dilithium, ML-DSA-65); Kontext leer, deterministisch nicht vorgeschrieben. | In 8.8 festlegen: protected `{1: -8}` bzw. `{1: -49}`, Reihenfolge Ed25519 vor ML-DSA, beide MÜSSEN gültig sein; Hinweis, dass −49 aus einem Entwurf stammt. | SPEC 8.8 |
+| A3 | **Textform im Profil `pq` ist groß**: 8 919 Zeichen, weil jedes Token Siegel (3 309 B) und ML-DSA-Schlüssel (1 952 B) mitträgt. Für Kopieren und Einfügen geht das, für QR-Codes nicht. Der Schlüssel ist für alle Tokens eines Roots gleich. | In 11.2: `root-pq-key` DARF fehlen, wenn der Empfänger ihn schon hat (z. B. über `trust` oder ein früheres Token); dann sind es etwa 5 300 Zeichen. Klassische Tokens bleiben bei etwa 500 bzw. 800 Zeichen. | SPEC 11.2 |
+| A4 | **Siegel überlebt Einschränkung**: Das Siegel deckt `root-id ‖ revocation-id-0`, also nur den Authority-Block. Nach `token attenuate` ist es unverändert gültig (Test). | In 8.11 ausdrücklich sagen: Einschränkungen ändern Block 0 nicht, das Siegel bleibt gültig und wird mitgegeben. | SPEC 8.11 |
+| A5 | **`bis` beim Widerruf**: Das Werkzeug setzt `bis` auf den Ablauf aus dem Authority-Block (Einschränkungen können ihn nur verkürzen), ohne Ablauf 0 = für immer; bei Widerruf über eine bloße Revocation-ID ohne `--bis` ebenfalls 0. | In 8.8 als Empfehlung für Werkzeuge aufnehmen. | SPEC 8.8 |
+| A6 | **Zustand des Werkzeugs**: `seq` der Widerrufe ergibt sich aus `<root-datei>.revocations` (CBOR-Folge aller signierten Einträge, beim Lesen jeder Eintrag geprüft); doppelte Widerrufe werden abgelehnt. Die SPEC sagt nicht, wo ein Root seine Widerrufe hält. | In 11.3 bzw. 11: Datei neben der Schlüsseldatei beschreiben; `seq` MUSS streng steigen, auch nach Wiederherstellung aus einer Sicherung (sonst gelten neue Einträge als alt). | SPEC 11.3, 8.8 |
+| A7 | **Standardgrenzen von `biscuit-wasm` brechen Tests**: Ohne `setLimits` (Standard 1 ms) scheiterte die erste Prüfung im Testlauf gelegentlich (T5). Mit ausdrücklichen Grenzen stabil. | bestätigt SPEC 9.2 („immer ausdrücklich setzen“); nichts zu ändern | – |
+| A8 | **Höchstlaufzeit**: Das Werkzeug lehnt `--expires` über 90 Tage ab (8.3) und Passphrasen unter 12 Zeichen. Beim Lesen der Schlüsseldatei werden zu große KDF-Parameter abgelehnt (höchstens 4 GiB, t ≤ 16, p ≤ 8), damit eine fremde Datei keinen unbegrenzten Speicher verlangt. | Grenzen für KDF-Parameter in 11.3 aufnehmen. | SPEC 11.3 |
+| A9 | **Noch offen aus T9**: Siegel und `pq`-Widerruf prüft nur TS; Go und Rust haben noch kein ML-DSA. Die Querprüfung deckt darum nur Profil `classic` (Biscuit-Entscheidungen, Revocation-IDs, `COSE_Sign1`). | ML-DSA in Go und Rust mit 3.5 (Widerrufe verteilen) oder einem kleinen Schritt davor; dann `tokens.json` um Profil `pq` erweitern. | PLANUNG 3.5 |
+
+## 32. Befunde aus Schritt 3.2: Konfiguration der Knoten – ✅ übernommen in SPEC 0.24 (K1, K5–K7 in 11.4 und 9.2, K7 auch in 1, K2 in 7 und 8.3, K3 in 8.4, K4 in 8.11, K9 in A.5; K8 bleibt für 3.3)
+
+Neu: `wire/js/src/config.ts`, `wire/go/config.go` mit `roots.go`, `wire/rust/src/config.rs`
+mit `roots.rs`; Vektoren `vectors/config.json` (24 Konfigurationen, 14 Texte für
+`access.datalog`, erzeugt mit `node examples/config-vectors.ts`); Beispiel
+`wire/examples/node/` (ohne `node.seed`). In Rust ist `serde_json` jetzt eine normale
+Abhängigkeit (war schon da, kein Download).
+
+```json
+{
+  "v": 1,
+  "seed": "node.seed",
+  "appKey": "beispiel-netz",
+  "profile": "pq",
+  "listen": ["/ip4/127.0.0.1/tcp/4100"],
+  "roots": ["bqkam…"],
+  "mode": "closed",
+  "access": "access.datalog",
+  "limits": {"tokensPerPeer": 8, "datalogTimeMs": 5}
+}
+```
+
+| Schlüssel | Pflicht | Standard | Regel |
+|---|---|---|---|
+| `v` | ja | – | genau 1 |
+| `seed` | ja | – | Pfad (relativ zu `node.json`); Datei mit 64 Hex-Zeichen |
+| `appKey` | ja | – | 1 bis 256 Byte UTF-8 |
+| `profile` | nein | `pq` | `pq` oder `classic` |
+| `listen` | nein | `[]` | Multiaddr-Text `/ip4\|ip6\|dns\|dns4\|dns6/<host>/tcp/<port>` |
+| `roots` | nein | `[]` | Root-IDs in Textform, keine doppelt; im Profil `pq` keine Roots aus `classic` |
+| `mode` | nein | `closed` | `closed` oder `open` (8.10) |
+| `access` | nein | `null` | Pfad von `access.datalog` |
+| `limits` | nein | 9.2 | 14 Grenzen mit Bereich (z. B. `tokenSize` 256–65 536, `datalogTimeMs` 1–1000, `idleTimeoutS` 0–86 400) |
+
+Fehlercodes: `missing`, `type`, `range`, `format`, `unknown`, `duplicate`, `profile`;
+Pfade wie `limits.tokenSize` oder `roots[2]`, sortiert. Beim Start (`--check` oder
+`alligator-admin node check`) eine gleiche Zeile in allen drei Sprachen, z. B.
+`config ok: profil=pq modus=closed roots=1 facts=4 listen=/ip4/127.0.0.1/tcp/4100`.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| K1 | **Format gehört in die SPEC**: Damit `alligator-admin` Knoten in allen drei Sprachen gleich einrichten kann (11), muss `node.json` überall gleich gelesen werden; die Vektoren zeigen, dass das geht (alle 38 Fälle in TS, Go und Rust gleich, auch die Fehler). | Neuer Abschnitt SPEC 11.4 „Konfiguration eines Knotens“ mit der Tabelle oben: strenge Schlüssel (unbekannte sind Fehler, damit Tippfehler wie `limit` auffallen), Standardwerte aus 9.2, alle Fehler auf einmal mit Pfad. Bereiche der Grenzen als Tabelle. | SPEC 11.4, 9.2 |
+| K2 | **„Buchstaben“ ist über Sprachen nicht gleich**: `\p{L}` (TS, Go) und `char::is_alphabetic` (Rust) unterscheiden sich (Rust zählt z. B. manche Kombinationszeichen und Zahlbuchstaben mit), und jede Sprache bringt eine andere Unicode-Version mit. Für Namen in Tokens und in `access.datalog` gilt darum jetzt nur ASCII: `A–Z a–z 0–9 _ . : / -`. `roots.ts` (3.1) ist angepasst. | SPEC 7 und 8.3: „ASCII-Buchstaben und Ziffern“ statt „Buchstaben, Ziffern“. Umlaute in Methodennamen gehen damit in Tokens nicht; sie wären im Manifest weiter erlaubt, aber nicht einzeln freizugeben. | SPEC 7, 8.3 |
+| K3 | **`access.datalog` mit eigenem Parser**: Erlaubt sind nur `group_right("g", "m");` und `group_prefix("g", "p");` mit Kommentaren `//`. So kann keine Regel, kein `check` und keine Policy in die lokalen Facts gelangen, und alle drei Sprachen lesen die Datei gleich (die Biscuit-Parser unterscheiden sich, T8). Der Authorizer bekommt einen kanonischen Text (ein Fact pro Zeile). Fehler nennen die Zeile. Höchstens 10 000 Facts. | SPEC 8.4: Format der lokalen Gruppenrechte normativ, mit Grammatik und Höchstzahl. | SPEC 8.4 |
+| K4 | **Classic-Root im Profil `pq` ist nutzlos**: Ein solcher Root kann kein Siegel ausstellen (8.11), seine Tokens gewähren dort nie Rechte. Die Prüfung meldet das als Fehler (`profile`) statt still. Umgekehrt geht ein hybrider Root im Profil `classic` (nur der Ed25519-Teil zählt). | SPEC 8.11: Ein Knoten im Profil `pq` MUSS Roots aus `classic` beim Einrichten ablehnen. | SPEC 8.1, 8.11 |
+| K5 | **Zahlen in JSON**: JS kennt `1.0` und `1` nicht getrennt; damit alle gleich entscheiden, gelten in Go und Rust ebenfalls `1.0`, `1e3` und `6.4e1` als ganze Zahlen. | in 11.4 festhalten | SPEC 11.4 |
+| K6 | **Adressen zum Lauschen**: Multiaddr als Text, nur `ip4`, `ip6` (ohne Zone `%eth0`, Zonen sind rechnerabhängig) und `dns…` mit `tcp`; eigene Prüfung in jeder Sprache, weil noch keine Multiaddr-Bibliothek eingebunden ist (A.3). Port 0 ist erlaubt (Port vom System). | in 11.4; Multiaddr-Bibliotheken mit Phase 4 | SPEC 11.4, A.3 |
+| K7 | **Seed-Datei**: SPEC 1 sagt nur, dass der Seed gespeichert wird. Gewählt: 64 Hex-Zeichen, Leerraum am Ende erlaubt; `alligator-admin node init` schreibt sie mit Modus 600 und nie über eine vorhandene. Unter Unix SOLL ein Knoten warnen, wenn andere die Datei lesen dürfen (noch nicht umgesetzt; unter Windows nicht sinnvoll prüfbar). | SPEC 1 bzw. 11.4: Format der Seed-Datei; Warnung bei zu weiten Rechten | SPEC 1, 11.4 |
+| K8 | **Eigener Schlüssel als Root**: Nach 8.1 gehört der eigene Schlüssel implizit zu den Roots. Er steht nicht in `roots`; der Authorizer (3.3) fügt ihn hinzu. | so lassen, in 3.3 umsetzen | PLANUNG 3.3 |
+| K9 | **Ablauf beim Start**: Peers in allen drei Sprachen laden mit `--config` Seed, `appKey`, Profil und erste Adresse, `--check` prüft nur; Fehler beenden mit Exit 2 und allen Befunden. Getestet: Server aus derselben `node.json` in TS, Go und Rust haben dieselbe Peer-ID, ein Go-Client verbindet sich mit jedem. | so lassen; im Knoten aus Phase 3b übernehmen | – |
+
+## 33. Befunde aus Schritt 3.3: Authorizer – ✅ übernommen in SPEC 0.25 (Z1–Z3 in 8.2, Z1 auch in 8.6 und 12.3, Z4–Z5 in 9.2, Z6–Z7 in 8.5 und 8.7, Z8 in 8.3, Z9–Z12 in A.5 und Anhang B; Z10 und die Frage aus Z6 bleiben offen)
+
+Neu: `wire/js/src/authorizer.ts`, `wire/go/authorizer.go`, `wire/rust/src/authorizer.rs`
+(gleiche Funktionen in allen drei Sprachen: `createAuthorizer`/`NewAuthorizer`/`new_authorizer`,
+`addToken`, `authorize`, `revoke`, `removePeer`, `addOwnRoot`, `callFacts`); Vektoren
+`vectors/authorizer.json` (erzeugt mit `node examples/authorizer-vectors.ts`). In Rust ist
+`biscuit-auth` jetzt eine normale Abhängigkeit (war schon da, kein Download).
+
+Ergebnis von `addToken`: `ok`, `duplicate` (gleiche `token-ref`), `precheck:size|blocks|version|format`,
+`root` (kein vertrauenswürdiger Root hat signiert), `revoked`, `seal` (Profil `pq`: Siegel
+fehlt oder falsch, Root nicht hybrid), `limit` (mehr als `tokensPerPeer`).
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| Z1 | **Arrays rutschen durch die Versionsprüfung**: biscuit-auth (Rust 7, biscuit-wasm 0.7) schreibt `["a", "b"]` als **Array** (Term-Feld 9, Datalog 3.3), setzt die Blockversion aber auf 3. biscuit-go kennt nur v3.0 und lehnt das Token ab („unsupported id type“); TS und Rust würden es annehmen. Das Beispiel in 8.6 (`["echo", "lb.addrs"].contains($m)`) und das Flow-Token in 12.3 (`[hex:…, hex:…]`) sind darum nicht portabel. Mit `{…}` entsteht eine echte Menge (Feld 7), die alle drei lesen. | SPEC 8.2: Die Vorprüfung MUSS jedes Protobuf-Feld gegen Datalog v3.0 prüfen (Positivliste nach dem Schema von biscuit-go v2.2.3: Term-Typen 1–7, Operationen 0–16 binär und 0–2 unär, Block-Felder 1–6); sonst `token-version`. SPEC 8.6 und 12.3: Mengen mit `{…}`. | SPEC 8.2, 8.6, 12.3 |
+| Z2 | **Unbekannte Felder liest Go stillschweigend nicht**: Protobuf überspringt sie. Ein `check all` (v3.1, Feld `kind` im Check) würde in Go zu `check if`, eine Signatur eines Dritten (SignedBlock Feld 4) oder ein Schlüssel mit P-256 (Algorithmus 1) würde nicht beachtet. Die Positivliste aus Z1 lehnt das ab. Ebenso: leere Mengen und Mengen mit gemischten Typen (lehnt biscuit-go ab, biscuit-auth nicht). | mit Z1; 9 neue Fälle in `token-precheck.json` (Array, `check all`, BitwiseAnd, gemischte und leere Menge, P-256, Dritter, Term ohne Inhalt, falscher Wire-Typ); Größen-Fälle füllen jetzt `context` statt eines unbekannten Felds | SPEC 8.2, Anhang B |
+| Z3 | **Schreibweise in v3.0**: `==`, `!=`, `!==` und `\|\|` erzeugen in biscuit-auth Blöcke mit Version 4 oder 6 und werden abgewiesen. In v3.0 gehen `===`, `!($a === $b)`, `{…}.contains()` und Alternativen mit `or`. | SPEC 8.6: kurze Liste „so schreiben“ für Einschränkungen | SPEC 8.6 |
+| Z4 | **`max_steps` nur in biscuit-auth**: Rust und wasm haben eine vierte Grenze (Schritte, Standard 1000), die biscuit-go nicht kennt. Schon 300 Facts im Token oder 2000 in `access.datalog` überschreiten sie, weil jeder betrachtete Fact zählt; TS und Rust lehnten dann ab, Go nicht. | SPEC 9.2: Grenzen sind Facts, Iterationen und Zeit; eine zusätzliche Schrittgrenze der Bibliothek MUSS aus sein (in TS `Number.MAX_SAFE_INTEGER`, in Rust `u64::MAX`). | SPEC 9.2 |
+| Z5 | **`max_facts` zählt die ganze Welt**: auch die lokalen Facts aus `access.datalog` (bis 10 000) und die des Aufrufs, geprüft aber nur, wenn neue Facts entstehen. Mit mehr als 1000 lokalen Facts scheiterte so jedes Token mit einer Regel. | SPEC 9.2: Die Grenze `datalogFacts` gilt für Facts aus den Tokens; der Bibliothek wird `datalogFacts + lokale Facts + 21` übergeben (5 Facts des Aufrufs, höchstens 16 `arg`). | SPEC 9.2 |
+| Z6 | **Laufgrenzen sind nicht deterministisch**: Go zählt Facts erst nach einer ganzen Iteration und läuft darum bei der „Bombe“ in die Zeitgrenze, TS und Rust in die Facts-Grenze; unter Last kann jeder Aufruf die Zeitgrenze reißen (im Test lief der erste Aufruf mit parallelen Tests über 50 ms). Eine Ablehnung wegen einer Laufgrenze darf darum **nie** gespeichert werden, sonst gilt ein Zufall 60 s lang. | SPEC 8.5: Ergebnis „Grenze erreicht“ zählt als Ablehnung, wird aber nicht gespeichert. Frage für 3.4: eigener Fehlercode (z. B. „später erneut“) statt 403? | SPEC 8.5, PLANUNG 3.4 |
+| Z7 | **Cache**: pro (Peer, Methode) 60 s; nicht gespeichert, wenn ein Token des Peers `arg` verwendet (Symboltabelle, statisch) oder eine Laufgrenze griff; geleert für den Peer bei neuem Token, ganz bei Widerruf; höchstens 10 000 Einträge (dann leer). Eine Entscheidung kann so bis zu 60 s **über den Ablauf** eines Tokens hinaus gelten (Vektor: erlaubt um 00:00:30 nach Ablauf um 00:00:00). | SPEC 8.5: ausdrücklich so festhalten (Ablauf wird bis zu 60 s später wirksam, Widerruf sofort). | SPEC 8.5 |
+| Z8 | **`arg`-Facts**: aus `int` (ohne −2⁶³), `bool`, `bytes` (als `hex:`) und `str` (höchstens 1024 Byte, ohne `"`, `\` und Steuerzeichen, weil Datalog-Strings keine Escapes haben); `float`, `null`, Arrays und Maps werden kein Fact; höchstens die ersten 16 Argumente. Zeit in Sekunden (RFC 3339, ohne Bruchteile). Methodennamen außerhalb von 8.3 (leer, Leerzeichen, Umlaute) ergeben keine Facts und damit Ablehnung. | SPEC 8.3: Tabelle der Abbildung, mit „fehlt“ statt Fehler | SPEC 8.3 |
+| Z9 | **Eigener Root (K8)**: `addOwnRoot(az, seed)` nimmt den eigenen Schlüssel auf, im Profil `pq` mit dem ML-DSA-Schlüssel aus `ξ` (eigene Tokens brauchen dann keinen `rootPqKey`). Die pq-Root-ID aus Go (`crypto/mldsa`) ist byte-gleich mit TS (noble). | so lassen | – |
+| Z10 | **Rust ohne ML-DSA (T9)**: Im Profil `pq` lehnt der Rust-Authorizer jedes Token mit `seal` ab (fail-closed), `add_own_root` gibt dort `None`. Go hat ML-DSA in der Standardbibliothek (`crypto/mldsa`, getestet mit Go 1.27.5). | Für Rust die Crate `ml-dsa` (RustCrypto) aufnehmen – braucht dein OK für den Download. | A.5 (T9) |
+| Z11 | **Kosten**: neue Entscheidung TS 0,15–0,2 ms, Go 0,13 ms (2 Tokens, 2 lokale Facts); aus dem Cache TS 3 µs, Go 0,24 µs. Erster Aufruf in TS ohne Aufwärmen ~20 ms (T5), darum wertet `createAuthorizer` einmal ein Probe-Token aus. | in A.5 | SPEC A.5 |
+| Z12 | **Vektoren und Last**: Die Vektoren setzen `timeMs` 1000 statt 5, damit die Entscheidungen nicht von der Last abhängen; nur der Ablauf „Zeitgrenze überschritten“ setzt 0 ms mit hohen Facts-/Iterationsgrenzen (dann greift in allen drei Sprachen die Zeit). | so lassen | Anhang B |
+
+## 34. Befunde aus Schritt 3.4: Tokens übertragen – ✅ übernommen in SPEC 0.26 (U1 in 8.7 und 8.10, U2 in 7.1, U3, U4 und U9 in 8.10, U5 in 8.7 und 11.4, U6 in 8.7, U7 in 9.2, U1/U7/U11 in A.5, U1 in Anhang B; U10 bleibt offen in A.5, U8 ohne Wirkung auf die SPEC)
+
+Neu: `wire/js/src/access.ts`, `wire/go/access.go`, `wire/rust/src/access.rs` (Token-Speicher
+`createTokenStore`/`storeGet`/`storePut`, Zugang `createAccess`, `tokenRefsOf`); in der
+Aufrufschicht `RpcConfig.access` und `RpcConfig.tokens` (eigene Tokens) sowie
+`presentTokens`/`PresentTokens`/`present_tokens`. Ohne `access` verhält sich die
+Aufrufschicht wie bisher (für Tests und lokale Werkzeuge). Tests `access.test.ts`,
+`access_test.go`, `tests/access.rs` (je 6 Fälle); Interop mit neuem Teil „Zugang“.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| U1 | **Holder beim Vorlegen prüfen**: 8.10 verlangt für die Zulassung ein Token mit `holder` = Peer-ID, 8.7 prüft beim Vorlegen aber nur Vorprüfung, Doppel, Zahl, Root, Widerruf und Siegel. Ohne Prüfung könnte ein Peer mit fremden Tokens Plätze belegen (bis zu 8) und gälte als zugelassen. Die Holder lassen sich ohne Datalog direkt aus dem Protobuf lesen: Symbol `holder` im Authority-Block (Index ab 1024), Facts mit diesem Namen und einem `bytes`-Term. | SPEC 8.7: nach dem Siegel als letzter Schritt „`holder` enthält die Peer-ID“, neues Ergebnis `holder`; 8.10 verweist darauf. Vektor „Matrix nach 8.5“ hat den Fall schon (Token von P1, vorgelegt von P2 → `holder`). | SPEC 8.7, 8.10, Anhang B |
+| U2 | **Argumente von `$token` und `$present`**: `$token` ohne genau eine 16-Byte-`bstr` → 400, unbekannte Referenz → 404. `$present` mit etwas anderem als einer Liste von 16-Byte-`bstr` → 400. `$present` antwortet erst, wenn die Tokens geholt und geprüft sind; danach gilt die Zulassung schon. Alle drei Sprachen senden dabei DONE mit `null` (wie andere Handler ohne Ergebnis), 7.1 sagt „kein Ergebnis“. | SPEC 7.1: die beiden Fehlerfälle, „antwortet nach der Prüfung“ und „Ergebnis `null`“ ergänzen. Der Test „Fehlercodes“ (TS/Go/Rust) prüft beides. | SPEC 7.1 |
+| U3 | **Zurückgestellte Aufrufe**: zählen gegen `inboundCalls` (64, sonst 429) und gegen die Regel „ID nicht doppelt“ (5.1); nach der Zulassung laufen sie in der Reihenfolge des Eingangs. NOTIFY vor der Zulassung und verbotene NOTIFYs werden still verworfen (es gibt nichts zum Zurückstellen und keine Antwort). | SPEC 8.10: so festhalten. | SPEC 8.10 |
+| U4 | **Zulassung gilt pro Peer**: Weil Tokens pro Peer gelten (8.5), ist eine zweite Verbindung desselben Peers sofort zugelassen, solange eine Verbindung mit seinen Tokens offen ist, auch ohne Refs im HELLO. Nach Ablauf der Frist wird erneut geprüft (ein Token kann über eine andere Verbindung gekommen sein). Mit der letzten Verbindung fallen die Tokens weg. Der Interop-Client prüft darum zuerst „ohne Token“. | SPEC 8.10: Satz „zugelassen ist der Peer, nicht die Verbindung“. | SPEC 8.10 |
+| U5 | **Token-Speicher**: Datei `tokens/<ref als 32 Hex-Zeichen>`, Inhalt CBOR wie die Antwort von `$token`, geschrieben über eine temporäre Datei mit Umbenennen; höchstens 10 000 Einträge, am längsten nicht benutzte fallen weg (beim Start nach Änderungszeit). Beim Lesen wird der Hash geprüft, ein kaputter Eintrag gelöscht. Gespeichert wird nur, was mit `$token` geholt wurde und `addToken` mit `ok` bestanden hat. Der Speicher ist nicht vertrauenswürdig: jedes Token aus dem Speicher geht wieder durch `addToken` (Root, Widerruf, Holder). | SPEC 11.4 (Ordner des Knotens): `tokens/` mit diesem Format als SOLL, damit Admin und alle Sprachen denselben Ordner lesen. | SPEC 8.7, 11.4 |
+| U6 | **Zahl der Refs**: Aus dem HELLO und aus `$present` werden höchstens `tokensPerPeer` (8) Refs geholt, parallel; Refs mit falscher Länge werden übergangen. Fehler einzelner Tokens (404, falscher Hash, abgelehnt) zählen nicht, der Peer ist zugelassen, sobald eines gilt. | SPEC 8.7 / 9.2: so festhalten. | SPEC 8.7, 9.2 |
+| U7 | **Aufwärmen in TS**: Das Probe-Token aus 3.3 reichte nicht. Der erste echte Aufruf brauchte noch 13 ms, über der Zeitgrenze von 5 ms, und wurde abgelehnt (403 beim ersten `echo` nach dem Start). Jetzt läuft das Aufwärmen durch denselben Pfad (Policies, lokale Facts, Ablauf, Präfix, vier Methoden); die erste Entscheidung braucht unter 1 ms. | SPEC A.5 (T5): Aufwärmen MUSS den echten Pfad nehmen; sonst greift die Zeitgrenze beim ersten Aufruf. | SPEC A.5 |
+| U8 | **Zähler der gesendeten Nachrichten (Go, Rust)**: wurden erst nach dem Schreiben erhöht; der Client konnte die Antwort sehen, bevor sie gezählt war. Der Test „100 Aufrufe, wenige Nachrichten“ in Rust schlug darum einmal fehl. Jetzt wird vor dem Schreiben gezählt. Keine Wirkung auf das Protokoll. | so lassen | – |
+| U9 | **Symmetrisch**: Die Aufrufschicht ist auf beiden Seiten gleich. Hat der Initiator einen Zugang, holt er die Tokens des Responders aus HELLO_R und prüft Rückrufe (z. B. `callback`) genauso. Die Test-Peers nutzen das nur auf der Server-Seite. | so lassen; in 8.10 erwähnen, dass der Modus für beide Richtungen gilt | SPEC 8.10 |
+| U10 | **Noch offen**: (a) Lokaler Transport gilt nach 8.10 als zugelassen; es gibt ihn noch nicht. (b) Die Peers mit `--config node.json` bauen den Zugang noch nicht aus `roots`, `mode`, `access.datalog` und den Grenzen. Das gehört zu 3.5 oder einem eigenen Schritt. (c) Die Frist von 10 s ist fest, `node.json` hat keine Grenze dafür; Vorschlag `admissionS` (1–60, Standard 10). (d) Zugang im Profil `pq` über alle Sprachen erst mit ML-DSA in Rust (T9). | (c) in 9.2 und 11.4 aufnehmen; (a), (b), (d) später | SPEC 9.2, 11.4 |
+| U11 | **Kosten**: Ab der zweiten Verbindung liegt das Token im Speicher: Zulassung ohne `$token`, 17 Byte pro Token im HELLO (8.7). Die erste Verbindung holt jedes Token einmal (`$token` hin, Token mit Siegel zurück). Nur der Admin (TS) stellt Tokens aus; Go und Rust prüfen nur, das genügt für die Abnahme („Token aus jeder Sprache“ = jede Sprache liefert es mit `$token` aus). | so lassen | – |
+
+## 35. Befunde aus Schritt 3.5: Widerruf – ✅ übernommen in SPEC 0.27 (R1 in 7.1 und 8.10, R2 in 8.8, CDDL und Anhang B, R3, R5 und R6 in 8.8, R5 auch in 9.2, R6 auch in 7.1, R7 in 11.4, R8 und R12 in 8.10, R9, R11 und R12 in A.5; R4 und R10 bleiben offen in A.5)
+
+Neu: `wire/js/src/revocations.ts`, `wire/go/revocations.go`, `wire/rust/src/revocations.rs`
+(Prüfung `verifyRevocation`/`VerifyRevocation`/`verify_revocation`, Speicher pro Root
+`createRevocationStore`/`addRevocation`/`revocationsSince`/`pruneRevocations`); in der
+Aufrufschicht `RpcConfig.revocations`: beantwortet `$revocations` und fragt die Gegenseite
+ab (`pollRevocations`/`PollRevocations`/`poll_revocations`), neue Einträge gehen in den
+Authorizer. Vektoren `vectors/revocation.json` (25 Einträge, davon 3 gültig, und 15
+Schritte für den Speicher). Tests `revocations.test.ts` (5), `revocations_test.go` (3),
+`tests/revocations.rs` (3); Interop mit neuem Teil „Widerruf“.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| R1 | **`$revocations` im geschlossenen Modus**: 8.8 und die Tabelle in 7.1 sagen „immer erlaubt“, 8.10 nimmt vor der Zulassung aber nur `$token` und `$present` aus. Im Code wird `$revocations` darum bis zur Zulassung zurückgestellt (wie jeder andere Aufruf), danach immer beantwortet, auch ohne passendes Recht. Ein Peer ohne Token bekommt also keine Widerrufe; das ist richtig, denn er kann sie nicht brauchen. | SPEC 8.8 und 7.1: „immer erlaubt“ heißt „ohne Recht, aber erst nach der Zulassung“; 8.10 so ergänzen. | SPEC 7.1, 8.8, 8.10 |
+| R2 | **Strenge Prüfung**: Payload genau `[bstr, uint, bstr(64), uint]`, deterministisch codiert (neu codiert MUSS sie gleich sein; ein `seq` als Gleitkommazahl fällt durch), `seq` und `bis` höchstens 2^53−1 (damit TS mit `number` gleich entscheidet), `root-id` der Payload gleich dem konfigurierten Root. Unprotected Header MUSS eine leere Map sein, der Body des `COSE_Sign` eine leere `bstr`, genau zwei Signaturen in der Reihenfolge Ed25519, ML-DSA-65; der ML-DSA-Schlüssel MUSS zum Hash in der Root-ID passen. 22 ungültige Vektoren decken das ab. | SPEC 8.8: diese Regeln als MUSS, mit Verweis auf `vectors/revocation.json`. | SPEC 8.8, Anhang B |
+| R3 | **Ergebnisse von `addRevocation`**: `ok`, `known` (seq schon da), `expired` (`bis` vorbei, wird nicht gespeichert, hebt aber die höchste seq), `root` (Root nicht konfiguriert), `invalid`. Nur `ok` geht in den Authorizer. | SPEC 8.8: Ergebnisse wie bei `addToken` (8.7) benennen. | SPEC 8.8 |
+| R4 | **Lücken**: Abgefragt wird ab der höchsten bekannten seq. Kommt seq 7 (z. B. über `admin.revocations.put`) vor seq 6 an, holt der Knoten 6 nie. 8.8 verlangt nur „streng steigend“, nicht lückenlos, darum kann der Knoten eine Lücke nicht erkennen. | Vorschlag: `seq` MUSS pro Root genau um 1 steigen; der Knoten fragt ab der höchsten seq ohne Lücke darunter (abgelaufene zählen als vorhanden). Entscheidung offen. | SPEC 8.8 |
+| R5 | **Abfrage pro Root, nicht pro Verbindung**: Jeder Root wird höchstens einmal pro Intervall abgefragt, über alle Verbindungen (sonst fragen 100 Verbindungen 100-mal). Jede Verbindung prüft alle `pollMs/4` (50 ms bis 60 s), ob ein Root fällig ist; die Verzögerung ist darum höchstens etwa 1,25 Intervalle. Antwortet die Gegenseite mit `null` (Root unbekannt) oder einem Fehler, zählt die Abfrage nicht, eine andere Verbindung darf gleich fragen; 404 (kein Speicher) zählt. Höchstens 10 000 Einträge pro Abfrage, danach Abbruch. | SPEC 8.8: „pro Root, nicht pro Verbindung“, `null` für unbekannten Root und die Obergrenze festhalten. | SPEC 8.8, 9.2 |
+| R6 | **Ergebnis `null`**: Ein Knoten, der den Root nicht kennt, antwortet ohne Items mit `null` (nicht 404, denn die Methode gibt es). Damit sieht der Fragende, wem er vertraut; im geschlossenen Modus nur zugelassene Peers (R1). | SPEC 7.1 (Tabelle) und 8.8: „Ergebnis `null`, wenn der Root unbekannt ist“. | SPEC 7.1, 8.8 |
+| R7 | **Speicher auf der Platte**: `revocations/<root-id als Hex>`, Inhalt CBOR `[höchste seq, [einträge …]]`, über eine temporäre Datei geschrieben. Beim Start wird jeder Eintrag wieder geprüft (die Datei ist nicht vertrauenswürdig); abgelaufene werden gelöscht, vor jeder Abfrage erneut. | SPEC 11.4: `revocations/` mit diesem Format als SOLL (wie `tokens/`, U5). | SPEC 11.4 |
+| R8 | **Widerrufenes Token, offene Verbindung**: Der Authorizer entfernt das Token sofort, für alle Verbindungen des Knotens; die Verbindung bleibt offen, jeder Aufruf bekommt 403. Der Peer bleibt zugelassen und kann mit `$present` ein neues Token vorlegen. Eine neue Verbindung mit nur diesem Token wird nicht mehr zugelassen (im ersten Interop-Lauf sichtbar: derselbe Server, dasselbe Token für den zweiten Client → Verbindung zu; jetzt bekommt jede Kombination ein eigenes Token). | SPEC 8.10: so festhalten (kein Trennen beim Widerruf). | SPEC 8.10 |
+| R9 | **Rust ohne ML-DSA (T9)**: Einträge im Profil `pq` sind in Rust immer `invalid` (fail-closed). Ein Rust-Knoten mit pq-Root lernt also keine pq-Widerrufe; da er pq-Tokens ohnehin nicht annimmt (kein Siegel), entsteht keine Lücke. Der Test in Rust erwartet für den gültigen pq-Vektor „ungültig“. | so lassen bis ML-DSA in Rust; A.5 (T9) ergänzen. | SPEC A.5 |
+| R10 | **Menge im Authorizer wächst**: Der Speicher löscht abgelaufene Einträge, die Menge der widerrufenen IDs im Authorizer behält sie. Bei 90 Tagen Laufzeit (8.8) ist das klein, aber unnötig. Kein Rate-Limit für Antworten (8.8: KANN) eingebaut. | später: beim Löschen auch aus dem Authorizer nehmen; Rate-Limit mit Q9 | SPEC A.5 |
+| R11 | **Kosten**: Ein classic-Eintrag hat 183 Byte (Payload 109; mit `bis = 0` 179), ein pq-Eintrag 3540 Byte (Payload 143), wie in 8.8 geschätzt. Eine Abfrage ohne Neues kostet einen CALL und ein DONE mit der seq. | so lassen | – |
+| R12 | **Fehler aus 3.4 gefunden: Frist nach der Zulassung**: In Rust lief der Timer der Zulassungsfrist auch nach der Zulassung weiter und trennte die Verbindung, wenn der Peer an der Frist kein Token mehr hatte. Wird das einzige Token vor Ablauf der Frist widerrufen, kam 502 (Verbindung zu) statt 403. In Go wurde der Timer gestoppt, konnte aber knapp danach noch feuern. Jetzt tut die Frist bei einem zugelassenen Peer nichts (TS, Go, Rust gleich). Der Interop-Lauf zeigte es nur bei Rust ← Rust; die Tests prüfen jetzt nach der Frist erneut auf 403. | SPEC 8.10: „Die Frist gilt nur bis zur Zulassung; danach entscheidet jeder Aufruf (403).“ | SPEC 8.10 |
+
+## 36. Befunde aus Schritt 3.6: Audit-Log – ✅ übernommen in SPEC 0.28 (9.2 Rate-Limit; 9.3 Format, Arten, Sparsamkeit; 11.1 `admin.log`; 11.4 `audit/`; 14.3 Pseudonym, log-key, IP-Schreibweise, Fristen; CDDL `audit-entry`; A.5 V6/V8/V9/V12 und Anhang B)
+
+Neu: `wire/js/src/audit.ts`, `wire/go/audit.go`, `wire/rust/src/audit.rs` (Log
+`createAuditLog`/`audit`/`auditEntries`/`pruneAudit`, Pseudonym `auditPseudonym`,
+`canonicalIp`/`truncateIp`); in der Aufrufschicht `RpcConfig.audit`, das `serveNode`
+auch für abgewiesene Verbindungen nimmt. Vektoren `vectors/audit.json` (Pseudonyme, 23
+Adressen, 5 Einträge, Ablauf mit 16 Schritten). Tests `audit.test.ts`, `audit_test.go`,
+`tests/audit.rs` (je 5); Test-Peers mit `--audit <ordner>`; Interop liest die Dateien
+jedes Servers mit TypeScript.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| V1 | **Format fehlte**: 9.3 sagt, *was* ins Log gehört, aber nicht wie. Gewählt: ein Eintrag ist CBOR `[zeit-ms: uint, art: tstr, peer: bstr .size 16 / null, ip: tstr / null, detail: tstr]`. Alle drei Sprachen schreiben und lesen dieselben Bytes (Vektoren, Interop). | SPEC 9.3: Format als SOLL, CDDL in Anhang C, Vektoren in Anhang B. | SPEC 9.3, Anhang B, C |
+| V2 | **Arten und Details**: `forbidden` (403 und verbotenes NOTIFY, Detail = Methodenname), `token` (Ergebnis von `addToken` außer `ok`/`duplicate`, oder `hash`, wenn ein mit `$token` geholtes Token nicht zur Referenz passt), `conn` (`transport`: Länge 0 oder Entschlüsselung; `protocol`: CBOR oder Regel aus 5.1), `rejected` (`total`, `handshakes`, `ip`, `rate` vor dem Handshake ohne Peer; `peer` nach dem HELLO; `admission` nach der Frist aus 8.10), `dropped` (Rate-Limit, Detail = Zahl). Ein normales Verbindungsende und Fehler des Sockets kommen nicht ins Log. | SPEC 9.3: diese Tabelle. | SPEC 9.3 |
+| V3 | **Sparsam**: Die IP-Adresse steht nur bei `conn` und `rejected` (Ereignissen der Verbindung), nicht bei `forbidden` und `token`; dort genügt das Pseudonym. Argumente nie, Methodennamen ja (sie sind Metadaten, 14). | SPEC 9.3 und 14.3: so festhalten. | SPEC 9.3, 14.3 |
+| V4 | **Pseudonym und log-key**: `BLAKE2s-128(key = log-key, peer-id)` ist BLAKE2s mit Schlüsselparameter (RFC 7693), 16 Byte Ausgabe, über die binäre Peer-ID; in allen drei Sprachen aus vorhandenen Bibliotheken. Der log-key entsteht beim ersten Eintrag und gilt 30 Tage; ein alter Schlüssel bleibt, bis 30 Tage nach Beginn seines Nachfolgers (dann sind die Einträge seines Zeitraums weg). Ablage `audit/keys` als CBOR `[[beginn-ms, key], …]`. | SPEC 14.3: „Schlüsselparameter von BLAKE2s, 16 Byte“, Ablauf und Ablage. | SPEC 14.3, 11.4 |
+| V5 | **Form der IP-Adressen**: IPv4 mit Punkten, IPv6 nach RFC 5952 (klein, ohne führende Nullen, längste Folge von mindestens zwei Nullgruppen als `::`), IPv4 in IPv6 als IPv4, ohne Zone. Gekürzt: `a.b.c.0/24` bzw. `x:y:z::/48`. Go (`netip`) und Rust (`std::net`) parsen gleich wie der eigene Parser in TS (23 Fälle, auch führende Nullen und `::1.2.3.4`). | SPEC 14.3: diese Schreibweise. | SPEC 14.3 |
+| V6 | **Fristen**: Gekürzt wird, wenn ein Eintrag älter als 7 Tage ist, gelöscht, wenn er älter als 30 Tage ist (jeweils „älter als“, nicht „genau“). Auf der Platte: Tagesdateien `audit/JJJJ-MM-TT` (UTC) als CBOR-Folge; eine Datei wird gelöscht, wenn ihr ganzer Tag älter als 30 Tage ist, und zum Kürzen neu geschrieben (temporäre Datei, Umbenennen). Durchgesetzt beim Start und beim ersten Eintrag eines neuen Tages. **Lücke**: Schreibt ein Knoten tagelang nichts, bleiben alte Dateien bis zum nächsten Eintrag oder Neustart liegen. | SPEC 11.4: Ordner `audit/`; 14.3: „älter als“; Lücke: täglicher Timer im Knoten (offen). | SPEC 11.4, 14.3 |
+| V7 | **Rate-Limit**: 100 Einträge pro Sekunde, festes Fenster ab dem ersten Eintrag. Darüber wird verworfen und gezählt; der erste Eintrag des nächsten Fensters ist `dropped` mit der Zahl. Ein Angreifer kann so das Log nicht fluten, und es fehlt trotzdem nicht stumm. | SPEC 9.2: Zeile „Audit-Log: 100 Einträge pro Sekunde, Rest zählen (`dropped`)“. | SPEC 9.2, 9.3 |
+| V8 | **Kaputte Datei**: Bricht ein Knoten beim Schreiben ab, ist der letzte Eintrag unvollständig, und die ganze Tagesdatei lässt sich nicht mehr lesen. Sie bleibt dann bis zum Ende der Frist, ohne gekürzt zu werden (IP-Adressen eines Tages länger als 7 Tage). | später: beim Lesen bis zum ersten kaputten Eintrag nehmen und den Rest verwerfen | SPEC A.5 |
+| V9 | **Speicher und `admin.log`**: Im Speicher liegen die letzten 10 000 Einträge, `auditEntries(since)` liest daraus (`since` in Millisekunden). Nach einem Neustart sind nur die Dateien da; `admin.log` (Phase 3b) muss sie lesen. Fehler beim Schreiben werden übergangen (der Knoten läuft weiter). | `admin.log`: `since` = Zeit in ms; liest Speicher und Dateien (Phase 3b) | SPEC 11.1 |
+| V10 | **Nicht im Log**: Gescheiterte Handshakes (falscher `appKey`, kaputte Nachricht). Sie haben keine Peer-ID, kommen oft von Scannern und würden das Rate-Limit füllen; S1 begrenzt sie schon. | so lassen; in 9.3 erwähnen | SPEC 9.3 |
+| V11 | **Interop**: Jeder Server schreibt im Zugangs-Teil sein Log auf die Platte; TypeScript liest die Dateien von TS, Go und Rust: je 3× `rejected admission` (erste Verbindung ohne Token), 3× `forbidden callback`, IP nur bei `rejected`, ein Pseudonym, ein log-key. | so lassen | – |
+| V12 | **Interop: Handshake-Rate**: Im Profil pq schlug „Phase 2“ Go → Go einmal mit „Handshake gescheitert“ fehl. „Negativ“ davor startet fünf Clients gegen denselben Server, im Profil pq teils mit zwei Handshakes; Go-Clients sind schnell genug, dass mit „Aufrufe“ mehr als 10 Handshakes in eine Sekunde fallen, und der Server weist nach 9.2 ab (richtig). Der Lauf wartet vor „Phase 2“ jetzt 1,1 s. Gerade hier hätte ein Audit-Log mit `rejected rate` den Grund sofort gezeigt. | so lassen; in A.5 festhalten | SPEC A.5 |
+
+## 37. Befunde aus der Abnahme von Phase 3 – ✅ übernommen in SPEC 0.29 (8.10 Frist ab Ende des Handshakes; A.5 Ergebnisse der Abnahme, AB1–AB3; „Noch offen“ AB5 und AB6)
+
+Neu: In `interop/run.ts` der Abschnitt „Abnahme Phase 3“; die Test-Peers in allen drei
+Sprachen mit `--access <datalog>` (Server: lokale Gruppenrechte, dazu `kontakte.put` und
+`lb.addrs`), `--example`, `--closed` und `--measure` mit `--token` (Client).
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| AB1 | **18 Byte ohne Reserve**: Gemessen 240 statt 222 Byte, genau wie in SPEC 4 berechnet (der erste `token-ref` kostet Array-Kopf + 17 Byte, weil das leere Feld im Profil `classic` auf Stufe 0 ganz fehlt). Das Kriterium hat damit keine Reserve. Im Profil `pq` steht das leere Array immer drin: +17 Byte. | so lassen; Messung in A.5 festhalten | SPEC A.5 |
+| AB2 | **v3.1 gleich abgelehnt**: Ein Token mit `!=` hat in biscuit-wasm die Blockversion 6; alle drei Vorprüfungen melden `precheck:version`, und der Server schreibt genau das ins Audit-Log. Der Admin selbst kann ein solches Token nicht erzeugen (`attenuateToken` prüft das Ergebnis vor); der Test baut es direkt mit biscuit-wasm. | so lassen | – |
+| AB3 | **Sicherheitstests aus PLANUNG 8.6 (Phase 3)**, alle in TS, Go und Rust über gemeinsame Vektoren: Matrix der Policies (`authorizer.json` „Matrix nach 8.5“, `tokens.json` right/right_prefix/group_right/group_prefix/kein Recht); Token eines anderen Peers (`tokens.json` „anderer Peer“, Ergebnis `holder`); abgelaufen, eingeschränkt (`tokens.json`, `authorizer.json` „Einschränkung aus 8.6“); widerrufen (`authorizer.json` „Widerruf leert den Cache“, `revocation.json`, Interop 9/9); Müll-Bytes, zu groß, zu viele Blöcke (`token-precheck.json`, 25 Fälle); teure Regeln S4 (`authorizer.json` „Vorprüfung und teure Tokens“, „Zeitgrenze überschritten“); geschlossener Modus S2 (Tests `access.*` und Interop). | so lassen; in A.5 festhalten | SPEC A.5 |
+| AB4 | **Frist gemessen**: Der Client misst 9997–10 022 ms ab dem Ende des Handshakes bis zum Schließen. Die Frist beim Server beginnt mit der Verbindung; dazu kommen beim Client die Zeit bis zum Lesen des Endes und das Scheduling. „Höchstens 10 s“ gilt beim Server; im Test gilt ≤ 10,5 s. | SPEC 8.10: „Frist ab dem Ende des Handshakes beim Server“ klarstellen | SPEC 8.10 |
+| AB5 | **Nur Profil `classic`**: Im Profil `pq` lehnt Rust jedes Token ab (ML-DSA fehlt, fail-closed). Die Abnahme in `pq` über alle drei Sprachen steht aus, bis ML-DSA-65 in Rust da ist (Paket `ml-dsa`, Download noch nicht freigegeben). | offen lassen; in A.5 unter „Noch offen“ | SPEC A.5 |
+| AB6 | **Zugang nur über Schalter**: Die Gruppenrechte kommen in den Test-Peers aus `--access`, nicht aus `access.datalog` neben `node.json`. Echte Knoten brauchen den Zugang aus der Datei (offen seit 3.4). | in Phase 3b zusammen mit der Admin-API | PLANUNG 3b |
+| AB7 | **Handshake-Rate im Test**: Pro Client und Server gibt es vier Verbindungen; der Lauf wartet vor jedem Client 1,1 s (wie V12). | so lassen | – |
+
+## 38. Befunde aus Schritt 3b.0: Knoten aus `node.json` – ✅ übernommen in SPEC 0.30 (8.10 und 11.4 `admissionS`; 11.4 Reihenfolge beim Start, entfernte Roots, `roots/<root-id>.pq`; 11.1 `admin.roots.add` mit Schlüssel; A.5 NK2, NK4, NK6)
+
+Neu: `wire/js/src/node.ts`, `wire/go/node.go`, `wire/rust/src/node.rs` (`nodeFromConfig`
+baut Identität, Handshake, Grenzen und Aufrufschicht aus einer geprüften `node.json`);
+Tests `node.test.ts`, `node_test.go`, `tests/node.rs` (je 3); die Test-Peers bauen den
+Server mit `--config` daraus; Interop-Abschnitt „Knoten aus node.json“.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| NK1 | **`admissionS` fehlte**: Die Frist bis zur Zulassung (8.10) ließ sich nicht einstellen. Jetzt in `limits`: 1–60 s, Standard 10. `vectors/config.json` enthält den Wert in allen 24 Konfigurationen. | SPEC 11.4: Zeile in der Tabelle der Grenzen; 8.10 verweist darauf | SPEC 11.4, 8.10 |
+| NK2 | **Eigener Root immer dabei**: Der eigene Schlüssel ist Root, ohne Eintrag in `roots` (8.1, K8), auch für Widerrufe (`revocations/` kennt ihn). In Rust fehlt er im Profil `pq`, solange ML-DSA fehlt. | so lassen | – |
+| NK3 | **Reihenfolge beim Start**: Der Widerrufs-Speicher lädt nur Dateien bekannter Roots. Darum: erst Authorizer mit eigenem Root, dann `revocations/` laden, dann deren Revocation-IDs in den Authorizer, erst dann annehmen. Dateien eines Roots, der aus `roots` entfernt wurde, bleiben liegen und werden nicht geladen. | SPEC 11.4: Reihenfolge als SOLL; entfernte Roots: Dateien bis `bis` behalten (falls der Root zurückkommt) | SPEC 11.4 |
+| NK4 | **`idleTimeoutS = 0` heißt „nie“** (11.4), aber in den APIs verschieden: TS `idleTimeoutMs: 0` = nie, Go `IdleTimeout: 0` = 5 min (nie = negativ), Rust `None` = nie. `NodeFromConfig` übersetzt das; eine Bibliothek ohne `node.json` muss es wissen. | so lassen; im Code dokumentiert | – |
+| NK5 | **pq-Roots ohne `root-pq-key`**: `node.json` hat keinen Platz für den ML-DSA-Schlüssel eines Roots. Tokens bringen ihn mit (`$token`), Widerrufe eines pq-Roots kann der Knoten aber erst prüfen, wenn er den Schlüssel kennt. | SPEC 11.4: Schlüssel aus dem ersten gültigen Token des Roots übernehmen und in `roots/<root-id>.pq` speichern, oder `admin.roots.add` mit Schlüssel (3b.2) | SPEC 11.4, 11.1 |
+| NK6 | **Nicht in `node.json`**: Größe des Token-Speichers (10 000), Rate des Audit-Logs (100/s) und Abfrageintervall der Widerrufe (15 min) bleiben feste Werte. | so lassen bis Bedarf; über `admin.config` (3b.2) zeigen | – |
+| NK7 | **Rust**: `HandshakeConfig` ist jetzt `Clone`/`Copy` (nur Referenzen); Seed und `appKey` aus `node.json` werden für die Laufzeit des Prozesses festgehalten (`'static`). | so lassen | – |
+| NK8 | **Seltener Testfehler in TS**: „Widerruf erreicht den Knoten innerhalb eines Abfrageintervalls“ bekam einmal in der ganzen Suite schon beim ersten Aufruf 403; danach 7 Läufe ohne Fehler. Vermutlich Zeit unter Last (Abfrage alle 300 ms, Frist 600 ms). | beobachten; bei Wiederholung untersuchen | – |
+
+## 39. Befunde aus Schritt 3b.1: Admin-API lesen – ✅ übernommen in SPEC 0.31 (11.1 und Anhang A Form, `version`, eigene Verbindung und `live`; 9.2 Rückstand 1024; 9.3 Lesen der Dateien; 11.4 `metadata`; 14.1/14.2 Adressen in `admin.peers`; AL7 bleibt so)
+
+Neu: `wire/js/src/admin.ts`, `wire/go/admin.go`, `wire/rust/src/admin.rs`; im Audit-Log
+`readAudit`/`watchAudit` (TS), `ReadAudit`/`WatchAudit` (Go), `read_audit`/`watch_audit`
+(Rust) und `decodeSequencePrefix`; Tests `admin.test.ts`, `admin_test.go`,
+`tests/admin.rs` (je 4). Interop-Zeile in allen 9 Kombinationen:
+`ok admin alligator-wire/2 classic s0 c1 peers=1[ein:1:ip] log=6[forbidden:callback,rejected:admission,…]`.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| AL1 | **Form der Antworten**: SPEC 11.1 nennt nur Feldnamen. Umgesetzt als CBOR-Map mit Text-Schlüsseln: `admin.status` = `{"version": "alligator-wire/2", "profil", "metadaten-stufe": uint, "peer-id": bstr, "laufzeit-s": uint, "verbindungen": uint}`; Item von `admin.peers` = `{"peer-id": bstr, "adresse": "ip:port", "seit": ms, "richtung": "ein"/"aus", "offene-aufrufe": uint, ? "ende": ms}`; Item von `admin.log` = `audit-entry`. Ergebnis der Streams: Zahl der Items. | SPEC 11.1 und CDDL: `admin-status`, `peer-info`; Ergebnis = Zahl | SPEC 11.1, Anhang A |
+| AL2 | **`version`** ist die Protokollversion, nicht die Version der Bibliothek, damit alle drei gleich antworten. Welche Implementierung läuft, sieht der Admin so nicht. | so lassen; Implementierung und Version später in `$describe` oder `admin.config.get` | – |
+| AL3 | **`live`**: Nach dem Stand kommen neue Verbindungen als Item, geschlossene als Item mit `ende`; bei `admin.log` jeder neue Eintrag. Der Stream läuft, bis der Aufrufer abbricht. Liest der Empfänger zu langsam (mehr als 1024 Items im Rückstand), endet der Stream mit `ERROR 429`, statt Speicher zu belegen. | SPEC 11.1: `live` so beschreiben; Rückstand 1024 als Grenze in 9.2 | SPEC 11.1, 9.2 |
+| AL4 | **`admin.log` liest die Dateien**: Mit Ordner kommen die Einträge aus den Tagesdateien ab dem Tag von `since` (damit auch ältere als die 10 000 im Speicher), ohne Ordner aus dem Speicher. Eine Datei mit kaputtem letztem Eintrag wird bis dahin gelesen. Lesen und Anmelden für `live` geschehen ohne Lücke (TS: synchron; Go und Rust: unter der Sperre des Logs). | SPEC 9.3/11.1 so festhalten; A.5 „admin.log liest Dateien“ und „bis zum ersten kaputten Eintrag lesen“ (nur für das Lesen) erledigt; Kürzen beim Aufräumen kaputter Dateien bleibt offen | SPEC 9.3, 11.1, A.5 |
+| AL5 | **`admin.peers` sieht den Aufrufer selbst** (`offene-aufrufe` mindestens 1: der laufende Aufruf). Ausgehende Verbindungen (`richtung: "aus"`) nimmt `trackConn` an, die Test-Peers haben aber keine. | so lassen | – |
+| AL6 | **Metadaten-Stufe fehlt in `node.json`**: `admin.status` meldet die Stufe aus dem eigenen HELLO; ein Knoten aus `node.json` (3b.0) bekommt keine und läuft mit Stufe 0, obwohl SPEC 5.3 Stufe 1 als Standard nennt. | SPEC 11.4: Schlüssel `metadata` (0–2, Standard 1) in `node.json`; `nodeFromConfig` setzt die Features im HELLO | SPEC 11.4, 5.3 |
+| AL7 | **Admin-Tokens landen in `tokens/`** wie alle anderen (im Interop zwei Tokens). Ein Admin-Token liegt damit 30 Tage beim Knoten. | so lassen; `admin.tokens.ls` (3b.2) zeigt sie | – |
+| AL8 | **Adresse der Verbindung**: Rust hielt nur die IP für das Audit-Log; jetzt Adresse mit Port (`remote_addr`). Die Adresse ist personenbezogen (14.2) und steht nur in der Antwort, nicht im Log. | SPEC 14.2: `admin.peers` zeigt Adressen nur Admins (Rechte nach 8) | SPEC 14.2 |
+
+## 40. Befunde aus Schritt 3b.2: Admin-API schreiben – ✅ übernommen in SPEC 0.32 (11.1 Form, IDs, Roots, Gruppen, eigene Tokens, `admin.config.set`, Übernahme-Schutz mit `adminRemote`; 11.4 `adminRemote`, `held/`, Schreiben der Dateien; 9.2 Wiederholung bei der Zeitgrenze; 8.10 Hinweis 502; Anhang C `gruppe`, `node-config`; AW3 über 3b.3, AW8 bleibt so)
+
+Neu: `adminWriteMethods` (`wire/js/src/admin.ts`), `AdminWriteMethods`
+(`wire/go/admin_write.go`), `admin_write_methods` (`wire/rust/src/admin_write.rs`); im
+Authorizer `addRoot`/`removeRoot`/`setAccess`/`checkToken` und `STRICT_POLICIES`, im
+Widerrufs-Speicher Roots hinzufügen und entfernen, im Knoten `held/` für eigene Tokens,
+Textform der Tokens (`alt1…`) jetzt auch in Go und Rust. Tests `admin-write.test.ts`,
+`admin_write_test.go`, `tests/admin_write.rs` (je 3: Schutz ohne `adminRemote`, Schutz mit
+`adminRemote`, Änderungen wirken sofort und bleiben nach dem Neustart). Interop mit
+`adminRemote: true`, in allen 9 Kombinationen gleich:
+Präfix-Token `ok write roots=403 config.set=403 groups.set=0 groups=2 config=closed/1 tokens=0 rev=400`,
+Token mit `right("admin.roots.ls")` und `right("admin.config.set")`
+`ok write roots=1 config.set=0 groups.set=0 groups=2 config=closed/2 tokens=0 rev=400`;
+nach dem Neustart dieselbe Zeile, `node.json` und `access.datalog` enthalten die Änderungen.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| AW1 | **Form und IDs**: SPEC 11.1 nennt nur Namen. Umgesetzt (IDs 43–54): `admin.roots.ls` `[]` → `[* root-id]`; `.add` `[root-id, ? root-pq-key]` → null (schon da: auch null); `.remove` `[root-id]` → null, 404 wenn nicht in `node.json`; `admin.groups.ls` `[]` → `[* [name, [* methode], [* präfix]]]` nach Namen; `.set` `[name, [* methode], [* präfix]]` → null (ersetzt die Gruppe, ohne Rechte 400); `.remove` `[name]` → null, 404 wenn unbekannt; `admin.tokens.ls` `[]` → `[* token-ref]` sortiert; `.put` `[token-text]` → token-ref; `.remove` `[token-ref]` → null, 404; `admin.revocations.put` `[eintrag]` → null (neu oder schon bekannt), sonst 400 mit Grund; `admin.config.get` `[]` → Map; `admin.config.set` `[map]` → null. | SPEC 11.1 und CDDL so festhalten; IDs in einer Tabelle (wie 40–42) | SPEC 11.1, Anhang A |
+| AW2 | **Übernahme-Schutz**: Neuer Schlüssel `adminRemote` in `node.json` (bool, Standard false). Ohne ihn sind `admin.roots.*` und `admin.config.set` über das Netz immer 403, auch mit passendem Token. Mit ihm gilt für diese Methoden nur `right("<methode>")` genau; `right_prefix`, `group_right` und `group_prefix` zählen nicht. Alle anderen `admin.*` folgen den normalen Regeln (8.5). Der Authorizer prüft das selbst (`STRICT_POLICIES`), nicht der Handler. | SPEC 11.1: Übernahme-Schutz so festhalten; 11.4: Zeile `adminRemote` | SPEC 11.1, 11.4 |
+| AW3 | **Ohne lokalen Transport sind die geschützten Methoden gesperrt**: Mit `adminRemote: false` (Standard) lassen sich Roots und Einstellungen derzeit nur durch Ändern der Datei und Neustart setzen. | 3b.3 (Named Pipe / Unix-Socket) schließt die Lücke; bis dahin so lassen | PLANUNG 3b.3 |
+| AW4 | **`admin.tokens.*` verwaltet die eigenen Tokens** (der Knoten ist Holder), nicht die, die Peers vorlegen (`tokens/`). Ablage in `held/<token-ref hex>` (CBOR wie in `tokens/`); `put` prüft wie bei einem Peer (Vorprüfung, Root bekannt, nicht widerrufen, Holder = eigene Peer-ID, im Profil pq Siegel) und gibt ein abgelehntes Token mit 400 und Grund zurück. Neue Verbindungen legen die Tokens im HELLO vor; offene bleiben, wie sie sind. | SPEC 11.1: Bedeutung so festhalten; 11.4: Ordner `held/` neben `tokens/`; Tokens der Peers zeigt später `admin.peers` (Refs) | SPEC 11.1, 11.4 |
+| AW5 | **`admin.config.set` ändert nur** `mode`, `listen`, `limits` (wird mit den bisherigen Grenzen gemischt) und `adminRemote`; alles andere gibt 400. `seed`, `appKey` und `profile` ändern die Identität, `roots` und `access` haben eigene Methoden. Die neue Datei wird nach 11.4 geprüft (sonst 400 mit allen Befunden) und wirkt **erst nach dem Neustart**; `admin.config.get` zeigt schon die neue Datei. | SPEC 11.1: Schlüssel und „wirkt nach Neustart“ festhalten; später ein Feld „neu starten nötig“ in `admin.status` | SPEC 11.1 |
+| AW6 | **Schreiben von `node.json`**: atomar (temporäre Datei, umbenennen), Tabulator-Einrückung. Die Reihenfolge der Schlüssel bleibt in TS erhalten, Go und Rust schreiben sie alphabetisch. `access.datalog` wird ganz neu geschrieben (Kommentare und Reihenfolge gehen verloren); fehlt `access`, legt `admin.groups.set` `access.datalog` an und trägt es ein. | SPEC 11.4: „Der Knoten darf beide Dateien neu schreiben; Kommentare in `access.datalog` bleiben nicht erhalten“ | SPEC 11.4 |
+| AW7 | **`admin.roots.ls` zeigt nur die Roots aus `node.json`**, nicht den eigenen (8.1); den eigenen kann `admin.roots.remove` nicht entfernen (404). Ein entfernter Root nimmt seine Tokens sofort aus dem Authorizer; seine Datei in `revocations/` bleibt (11.4) und gilt wieder, wenn er zurückkommt. | so festhalten in SPEC 11.1 | SPEC 11.1 |
+| AW8 | **`admin.roots.add` mit `root-pq-key`** schreibt `roots/<root-id hex>.pq` (NK5) und gibt den Schlüssel dem Widerrufs-Speicher. Rust prüft pq-Siegel weiter nicht (T9, ML-DSA fehlt). | so lassen | – |
+| AW9 | **Datalog-Zeitgrenze 5 ms unter Last**: Läuft viel gleichzeitig (volle Test-Suite, Interop parallel), überschreitet eine Prüfung die Wanduhr-Grenze; das Ergebnis `limit` wird zu 403 (nicht gespeichert). So entstanden die seltenen Ausreißer (NK8; heute einmal `audit.test.ts`, einmal `kontakte.put` nach `groups.set`). Die Tests nehmen jetzt `datalogTimeMs: 1000`. | SPEC 9.2: Standard `datalogTimeMs` auf 20 heben **oder** bei `limit` einmal wiederholen, bevor 403 kommt; Ausreißer im Audit-Log als `limit` erkennbar machen | SPEC 9.2, 8.5 |
+| AW10 | **Geschlossener Modus und ungültige Tokens**: Legt ein Peer nur ein widerrufenes Token oder eines eines unbekannten Roots vor, wird er nie zugelassen; die Verbindung schließt nach `admissionS`, der Client sieht 502 statt 403. | so lassen (8.10 gewollt); in SPEC 8.10 als Hinweis | SPEC 8.10 |
+| AW11 | **Ein Schreiber zur Zeit**: Alle schreibenden Methoden laufen unter einer Sperre pro Knoten (TS: ohne `await` zwischen Lesen und Schreiben; Go und Rust: Mutex), damit zwei Admins `node.json` nicht gegenseitig überschreiben. Ändert jemand die Datei von Hand, während der Knoten läuft, gewinnt der letzte Schreiber. | SPEC 11.4: Datei nicht von Hand ändern, solange der Knoten läuft, oder danach neu starten | SPEC 11.4 |
+
+## 41. Befunde aus Schritt 3b.3: Lokaler Transport – ✅ übernommen in SPEC 0.33 (11.1 lokaler Transport normativ: Handshake, Rechte, Zugriff, Doppelstart, Adresse; 8.10 sofort zugelassen; 9.2 eine Adresse für alle lokalen; 9.3 `ip` null; 11.4 Standardadresse, Schlüssel `local` vorgesehen; 3 Named Pipe; LT7 und LT9 bleiben so, LT8 in A.5 offen)
+
+Neu: `wire/js/src/local.ts` (`serveLocal`, `localPath`, Adresse `{ path }` in
+`connectHello`), `wire/go/local.go` mit `local_windows.go` (Named Pipe mit überlappender
+Ein-/Ausgabe über `golang.org/x/sys/windows`) und `local_other.go` (Unix-Socket),
+`wire/rust/src/local.rs` (`tokio::net::windows::named_pipe`, Unix-Socket); in Rust trägt
+`SecureConn` jetzt einen beliebigen Byte-Strom (`BoxStream`) und `remote_addr`,
+`serve_listener` ist in `start_node` und `serve_conn` geteilt. Tests `local.test.ts`,
+`local_test.go`, `tests/local.rs` (je 3): frischer Knoten ohne Roots: über das Netz mit
+einem Token des eigenen Roots `admin.roots.add` und `admin.config.set` 403, lokal ohne
+Token Root hinzufügen und Grenze setzen, danach gilt der neue Root sofort über das Netz,
+`admin.peers` zeigt die Verbindung mit Adresse `lokal`; ein Client, der einen anderen
+Knoten erwartet, scheitert im Handshake; ein zweiter Knoten auf derselben Adresse scheitert
+sofort. Interop: jeder Server mit `--config` lauscht zusätzlich lokal (`--local`), jeder
+Client fügt dort ohne Token einen Root hinzu und entfernt ihn wieder.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| LT1 | **Noise bleibt auch lokal**: Die Planung sagte „ohne Noise“. Umgesetzt ist derselbe Handshake mit HELLO wie über TCP. Nur so weiß der Client, dass die Pipe wirklich vom erwarteten Knoten gehalten wird (ein anderer Prozess könnte einen freien Namen zuerst belegen, „Pipe Squatting“), und es gibt keinen zweiten Weg durch die Aufrufschicht. Kosten: ein Handshake pro Verbindung, lokal unter 1 ms. | SPEC 11.1: lokaler Transport = gleicher Handshake (4) über Named Pipe/Unix-Socket; der Client SOLL die Peer-ID des Knotens prüfen | SPEC 11.1 |
+| LT2 | **Lokal ist alles erlaubt**: Auf dem lokalen Listener läuft die Aufrufschicht ohne Zugang (8.1 „alle erlaubt“), auch im geschlossenen Modus, ohne Token, ohne Frist `admissionS`; der Übernahme-Schutz gilt nicht. Eigene Tokens (`held/`), Widerrufe und Audit-Log bleiben. Wer zugreifen darf, regelt allein das Betriebssystem. | SPEC 11.1: so festhalten; 8.10: lokaler Transport ausgenommen | SPEC 11.1, 8.10 |
+| LT3 | **Rechte der Pipe**: Go und Rust setzen die Zugriffsliste `D:P(A;;GA;;;<SID des Benutzers>)`, also nur der Benutzer des Knotens, und `PIPE_REJECT_REMOTE_CLIENTS` (kein Zugriff über SMB). Node.js kann keine Zugriffsliste setzen: Die Standardliste gibt anderen Benutzern nur Lesen; da der Knoten erst antwortet, wenn der Client geschrieben hat (Noise IK: der Initiator beginnt), kann ein anderer Benutzer nichts tun. Unter Unix: Socket mit 0600. Der Client öffnet mit `SECURITY_IDENTIFICATION` (der Knoten kann nicht in seinem Namen handeln). | SPEC 11.1: Zugriff nur für den Benutzer des Knotens (MUSS); Hinweis zu Node.js | SPEC 11.1 |
+| LT4 | **Doppelstart verhindert**: Die erste Instanz wird mit `FILE_FLAG_FIRST_PIPE_INSTANCE` angelegt (libuv tut das selbst), ein zweiter Knoten auf demselben Namen scheitert sofort mit Fehler statt Verbindungen zu teilen. Unter Unix wird eine Socket-Datei ohne lauschenden Knoten als Rest entfernt, eine belegte nicht. | so festhalten in SPEC 11.1 | SPEC 11.1 |
+| LT5 | **Standardadresse**: Windows `\\.\pipe\alligator-wire-<peer-id als Text>`, sonst `node.sock` im Ordner von `node.json`. Einen Schlüssel in `node.json` dafür gibt es noch nicht; die Peers nehmen `--local <Pfad>`. Zwei Knoten mit demselben Seed teilen sich unter Windows die Adresse (der zweite startet nicht, LT4). | SPEC 11.4: Standardadresse festhalten; Schlüssel `local` (Pfad oder false zum Abschalten) später, wenn ihn jemand braucht | SPEC 11.4 |
+| LT6 | **Keine IP-Adresse**: Lokale Verbindungen stehen im Audit-Log ohne `ip`, `admin.peers` zeigt `lokal`. Für die Grenzen pro IP (9.2) zählen alle lokalen Verbindungen zusammen wie eine Adresse (TS und Go Schlüssel „“, Rust `::`); die Gesamtgrenzen gelten auch lokal. | SPEC 9.2: lokale Verbindungen zählen als eine Adresse; Anhang C: `ip` fehlt bei lokalen Verbindungen | SPEC 9.2, 11.3 |
+| LT7 | **Go-Pipe selbst gebaut**: `net.Conn` über überlappende `ReadFile`/`WriteFile` mit Ereignis pro Vorgang; Fristen werden zu Beginn jedes Vorgangs gelesen (eine während eines Vorgangs neu gesetzte Frist wirkt erst beim nächsten), Ablauf bricht mit `CancelIoEx` ab. Reicht für den Handshake (nur dort gibt es Fristen) und die Aufrufschicht. | so lassen; falls später nötig `go-winio` prüfen (neues Paket, erst fragen) | – |
+| LT8 | **Unix-Socket nur übersetzt**: Go wird mit `GOOS=linux go vet` geprüft, Rust nur mit `#[cfg(not(windows))]` geschrieben (kein Linux-Ziel installiert), TS nutzt denselben Code wie unter Windows. Gelaufen ist nur die Named Pipe. | in CI unter Linux laufen lassen (offen seit 1.9) | CI |
+| LT9 | **Rust-Transport allgemein**: `SecureConn.stream` ist jetzt `Box<dyn AsyncRead + AsyncWrite>` statt `TcpStream`, die Aufrufschicht teilt mit `tokio::io::split` (eine Sperre statt zwei Hälften). Kein messbarer Unterschied in den Tests; `remote_addr` ist eigenes Feld. | so lassen | – |
+
+## 42. Befunde aus Schritt 3b.4: Schemas – ✅ übernommen in SPEC 0.34 (7.2 Prüfung normativ: Reihenfolge, Gründe, `str` in Bytes, Zahlen, `struct`/`map`, `opt`, unbekannter Typ; 9.3 Reihenfolge 403 vor 400, Meldung, NOTIFY, Größe eines Frames statt Standardgrenzen, `input` SOLL; 11.1 Schemas der Admin-API; Anhang B `schema.json`; SC4 und SC8 in A.5 offen)
+
+Neu: `wire/js/src/schema.ts`, `wire/go/schema.go` und `admin_describe.go`,
+`wire/rust/src/schema.rs` (mit `json_value` und `admin_describe`); `ADMIN_DESCRIBE` in
+`admin.ts`. Die Prüfung sitzt in der Aufrufschicht (`handleCall`/`handleNotify` bzw.
+`check_args`) und nimmt `args` aus der Beschreibung der Methode, ohne neues Feld. Vektoren
+`vectors/schema.json`: 60 Fälle (Schema als JSON, Wert als CBOR-Hex, weil JSON 1 und 1.0
+oder Bytes nicht unterscheidet) mit Pfad, Grund und Meldung, dazu die Beschreibungen der
+Admin-API. Tests `schema.test.ts`, `schema_test.go`, `tests/schema.rs` und ein Test im
+Knoten (über das Netz 403, lokal 400 mit Pfad, `$describe` mit den Schemas).
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| SC1 | **Erster Verstoß, festgelegte Reihenfolge**: An jeder Stelle erst der Typ, dann `enum`, dann `min`/`max`, dann die Kinder; Arrays und Tupel nach Index, Maps und Structs nach ihren Schlüsseln in der Reihenfolge von W5 (bytewise nach der CBOR-Codierung, also kurze Schlüssel zuerst), bei Structs die Schlüssel aus Schema und Wert zusammen. Gründe `type`, `enum`, `min`, `max`, `missing`, `unknown`. Ohne feste Reihenfolge würden die Sprachen verschiedene Verstöße melden (Go-Maps sind ungeordnet, JS ordnet Zahlen-Schlüssel um). | SPEC 7.2: Reihenfolge und Gründe normativ | SPEC 7.2 |
+| SC2 | **Meldung im `ERROR 400`**: `<pfad>: <grund>`, Pfad ab `args`, Index in Klammern, Text-Schlüssel mit Punkt (`args[0].limits.connections: type`), Ganzzahl-Schlüssel ebenfalls in Klammern. Alle drei Sprachen senden denselben Text. | SPEC 9.3: Form der Meldung (SOLL) | SPEC 9.3 |
+| SC3 | **Erst die Berechtigung, dann das Schema**: Ein Peer ohne Recht bekommt 403, auch mit falschen Argumenten; so kann er Schemas nicht über die Fehler ausspähen. `$describe` selbst ist für zugelassene Peers frei (7.1). Ein `NOTIFY` mit falschen Argumenten wird still verworfen. | SPEC 9.3: Reihenfolge 404 → 400 (kind) → 403 → 400 (Schema) | SPEC 9.3, 6.2 |
+| SC4 | **Nur `args` wird geprüft**: `input` (Items des Eingabe-Streams) noch nicht; `item` und `result` beschreiben die eigene Ausgabe und werden nicht geprüft. | `input` später in der Aufrufschicht prüfen (Item verwerfen → `ERROR 400`, Aufruf endet); bis dahin so in A.5 | SPEC 7.2, A.5 |
+| SC5 | **`str` in UTF-8-Bytes**: `min`/`max` zählen bei `str` die Bytes, nicht die Zeichen („äö“ hat 4). Das ist in allen Sprachen billig und passt zu den Grenzen der Frames. | SPEC 7.2: so festhalten | SPEC 7.2 |
+| SC6 | **`struct` ist streng**: Ein Schlüssel, der nicht in `fields` steht, ist ein Verstoß (`unknown`); Schlüssel nur Text. `map` nimmt Schlüssel nach W5 (Text oder Ganzzahl) ohne eigenes Schema für die Schlüssel. Ein neuer optionaler Schlüssel lässt ältere Knoten 400 antworten. | SPEC 7.2: so festhalten; wer erweitern will, nimmt `map` | SPEC 7.2 |
+| SC7 | **Zahlen**: `int`/`uint` nur Ganzzahlen (−0 ist Gleitkomma, W3), `float` nimmt beides; `min`/`max` vergleichen exakt über Ganzzahl und Gleitkomma (Go `big.Float`, Rust `i128`/`f64`, JS `number`/`bigint`); NaN erfüllt keine Grenze. `enum` vergleicht die kanonische Codierung und gilt auch neben einem anderen Typ. | SPEC 7.2: so festhalten | SPEC 7.2 |
+| SC8 | **Kaputte Schemas**: Fehlt `t` oder ist der Typ unbekannt, passt kein Wert (`type`); die Methode ist dann nicht aufrufbar. Beim Anlegen des Dienstes wird das Schema noch nicht geprüft. `opt` wirkt bei Tupeln nur am Ende (Arrays haben keine Lücken). | Schema beim Anlegen des Dienstes prüfen (später); `opt` nur am Ende erlaubt, in SPEC 7.2 | SPEC 7.2, A.5 |
+| SC9 | **Schemas der Admin-API**: alle 15 Methoden mit `desc`, `args`, bei Streams `item`, und `result`; `admin.config.set` mit `struct` (`mode` als `enum`, `limits` als `map` mit `uint`, `listen`, `adminRemote`). Dieselben CBOR-Bytes in allen Sprachen (1940 Byte für die 15 Einträge). Die Handler prüfen weiter selbst (Inhalt, z. B. gültige Root-ID); manche Meldungen sind jetzt die des Schemas. | SPEC 11.1: Schemas der Admin-API als Teil der Tabelle bzw. in Anhang C | SPEC 11.1, Anhang C |
+| SC10 | **„Standardgrenzen ohne Schema“** (9.3) sind nicht umgesetzt: Ohne Schema begrenzt nur die Größe eines Frames (65519 Byte) die Argumente. | SPEC 9.3: Satz streichen oder durch „Größe eines Frames“ ersetzen | SPEC 9.3 |
+
+## 43. Befunde aus Schritt 3b.5: `alligator-admin node …` – ✅ übernommen in SPEC 0.35 (9.2/11.1 lokale Verbindungen ohne Grenzen pro IP; 11 Befehlszeile: Ziel, Identität, Ziel-Datei ohne Schlüssel, Wiederholen still gescheiterter Handshakes, Werte; A.5: NC2 und NC3 im Code offen; NC6 „neu starten nötig“ bleibt Vorschlag)
+
+Neu: `admin/src/node.ts` (Befehle unter `node`, eingehängt in `cli.ts`) und
+`admin/src/node.test.ts`. Der Test legt mit den Befehlen der Phase 3 einen Root, die
+Identität des Admins, ein Admin-Token (`right_prefix("admin.")`) und einen frischen Knoten
+an, startet ihn als Peer in TS, Go bzw. Rust (`--config`, `--local`) und prüft: lokal
+`connect`, `roots ls`, `groups set/ls`, `config set/get` (mit Verstoß gegen das Schema),
+`call echo`, `tokens put/ls`, `revocations put`; über das Netz `connect`, `peers`, `log`,
+`roots add` (403), `groups ls`, `tokens ls` und einen falschen Knoten. Die Zeilen sind in
+allen drei Sprachen gleich (bis auf die neue Root-ID und Token-Ref je Test).
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| NC1 | **Ziel**: lokal genügt `--node node.json`; daraus folgen Peer-ID, App-Key, Profil und die Adresse der Pipe bzw. des Sockets (11.1, `--local` überschreibt sie). Über das Netz braucht es Peer-ID, `host:port`, App-Key, Profil und eine Token-Datei. `node connect` prüft das Ziel mit `admin.status` und merkt es in `admin.target.json` (nur Pfade und öffentliche Angaben, keine Schlüssel); die übrigen Befehle nehmen es von dort. | so lassen; später Ziel aus einem Ticket (Peer-ID und Adressen) | PLANUNG 9.3 |
+| NC2 | **Identität des Admins**: `node whoami` legt `admin.seed` an (0600, über `*.seed` nie eingecheckt) und zeigt die Peer-ID für `token issue`. Lokal verbindet sich der Admin mit einer Wegwerf-Identität, denn der lokale Transport braucht kein Token; im Audit-Log hat so jeder lokale Befehl eine andere Peer-ID. | lokal `admin.seed` nehmen, wenn vorhanden, damit das Log einen Admin wiedererkennt | PLANUNG 9.3 |
+| NC3 | **`handshakeRate` trifft lokale Befehle**: Alle lokalen Verbindungen teilen einen Schlüssel für die Grenzen pro IP (3b.3). Mehr als 10 Befehle in einer Sekunde (Skript, Test) lassen den Handshake still scheitern. Die Befehlszeile wiederholt deshalb nach 250, 500 und 1000 ms. | SPEC 9.3/11.1: lokale Verbindungen von `handshakeRate` und `connectionsPerIp` ausnehmen (nur der eigene Benutzer kommt an Pipe bzw. Socket) oder Wiederholen für Werkzeuge empfehlen | SPEC 9.3, 11.1 |
+| NC4 | **Stille Fehler sind nicht unterscheidbar**: falsche Peer-ID, falscher App-Key und eine Grenze sehen für den Client gleich aus („Handshake gescheitert“, 9.3). Mit den Wiederholungen dauert ein falsches Ziel etwa 1,75 s bis zur Meldung. | so lassen (Absicht der Spec); die Meldung nennt die Ursachen | – |
+| NC5 | **Werte auf der Befehlszeile**: Argumente als JSON, `hex:…` für Bytes, sonst Text; Ausgabe als JSON mit Bytes als `hex:…`, Peer-IDs als Text und Ganzzahlen über 2^53 als Text. JSON unterscheidet 1 und 1.0 nicht (W1 macht daraus ohnehin 1) und kennt keine Ganzzahl-Schlüssel. | reicht für Admin und Tests; für Gleitkomma und Ganzzahl-Schlüssel später `--cbor <hex>` | – |
+| NC6 | **`config set schlüssel=wert…`**: Punkte bilden verschachtelte Maps (`limits.admissionS=3`); der Knoten prüft mit dem Schema aus 3b.4 und meldet z. B. `400 args[0].seed: unknown` wörtlich. Die Änderung wirkt erst nach dem Neustart (AW5); die Befehlszeile sagt das. | Feld „neu starten nötig“ in `admin.status` (wie AW5) | SPEC 11.1 |
+| NC7 | **Übernahme-Schutz in der Praxis**: Mit dem Token `right_prefix("admin.")` über das Netz gibt `roots add` 403, lesen geht. Lokal geht alles ohne Token. Damit ist der Ablauf aus 5b.2 (frischer Root, frischer Knoten, Admin nur über die Befehlszeile) in allen drei Sprachen durchgespielt. | Abnahme 3b mit diesem Test belegen | PLANUNG 5b.2 |
+| NC8 | **Ausgabe von `peers` und `log`**: `peers` zeigt die eigene Verbindung (`offen=1`, der Aufruf selbst); `log` zeigt den Peer als Pseudonym in Hex (14.2), nicht als Peer-ID. `--live` folgt beiden, bis der Prozess endet. | so lassen | – |
+
+## 44. Befunde aus Schritt 3b.6: Auskunft und Löschung – ✅ übernommen in SPEC 0.36 (14.4 Umfang, Log über alle log-keys, Audit-Log bleibt ganz, Widerrufe zu gelöschten Tokens, „Löschen ist kein Widerruf“; 11.1 IDs 55/56; Anhang C `privacy-export`/`privacy-delete`; PV8 in A.5 offen)
+
+Neu: `wire/js/src/privacy.ts`, `wire/go/privacy.go`, `wire/rust/src/privacy.rs`, dazu
+`storeEntries`/`storeRemove` (Token-Speicher), `keyCacheOf`/`forgetStaticKey` (Cache
+statischer Schlüssel) und `tokenRevocationIds` (Revocation-IDs aus dem Protobuf, gleich
+denen der Biscuit-Bibliothek). Die Peers bieten beide Methoden mit `--config` an. Tests
+`privacy.test.ts`, `privacy_test.go`, `tests/privacy.rs`: Peer mit zwei Tokens und einem
+verbotenen Aufruf, Auskunft, ein Token widerrufen, Löschung, danach `echo` 403, Löschen
+wiederholbar. Im Admin-Test `node privacy export|delete` gegen TS, Go und Rust.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| PV1 | **Form der Antworten**: `export` = `{peer-id, tokens: [* token-bundle], log: [* audit-entry], verbindungen: [* peer-info], schluessel: [* bstr]}`; `delete` = `{geloescht: {tokens, schluessel}, bleibt: {log, log-bis, widerrufe, verbindungen}}`. `log-bis` ist der jüngste Eintrag plus 30 Tage (ms) oder `null`. Tokens aufsteigend nach token-ref, Log in der Reihenfolge der Dateien. In allen drei Sprachen gleich. | SPEC 14.4 und Anhang C: CDDL `privacy-export`, `privacy-delete` | SPEC 14.4, Anhang C |
+| PV2 | **Was ein Knoten heute zu einer Peer-ID hält**: Tokens in `tokens/` (der Speicher kennt nur token-refs, darum werden alle Tokens gelesen und die `holder`-Facts verglichen; höchstens 10 000), dieselben im Authorizer, Log-Einträge als Pseudonym, den statischen ML-KEM-Schlüssel (nur Profil `pq`) und offene Verbindungen. Adress-Records, Workflow-Läufe und Relay-Reservierungen gibt es noch nicht. | SPEC 14.4: Liste als „soweit der Knoten sie hat“; neue Speicher (Phase 4, 3c) gehören in beide Methoden | SPEC 14.4 |
+| PV3 | **Log über alle log-keys**: Das Pseudonym wird mit jedem vorhandenen Schlüssel berechnet (14.3), so findet die Auskunft auch Einträge aus dem vorigen Zeitraum. Die Einträge zeigen das Pseudonym, nicht die Peer-ID. | so festhalten | SPEC 14.3, 14.4 |
+| PV4 | **Löschen ist kein Widerruf**: Ein Peer, der das Token noch hat, legt es bei der nächsten Verbindung wieder vor, und der Knoten speichert es neu (im Admin-Test: nach `delete` geht `status` wieder, `tokens=1`). Wer den Zugang beenden will, widerruft (8.8). Offene Verbindungen bleiben offen, verlieren aber ihre Tokens (gleich danach `echo` 403). | SPEC 14.4: Hinweis „Löschung entfernt gespeicherte Daten; den Zugang beendet ein Widerruf“; offene Verbindungen nicht schließen (der Admin kann selbst die eigene sein) | SPEC 14.4 |
+| PV5 | **Widerrufe zählen**: `bleibt.widerrufe` zählt bekannte Widerrufe, deren Revocation-ID zu einem Block eines gelöschten Tokens gehört. Dafür liest `tokenRevocationIds` die Signaturen der Blöcke direkt aus dem Protobuf, ohne Root und ohne Bibliothek (Rust und Go ohne `pq`-Root). Widerrufe zu Tokens, die nicht mehr im Speicher sind, lassen sich keinem Peer zuordnen. | SPEC 14.4: „Widerrufe zu den gelöschten Tokens“ | SPEC 14.4 |
+| PV6 | **Audit-Log bleibt ganz**: Alle Arten (`forbidden`, `token`, `conn`, `rejected`) dienen der Sicherheit (9.3); darum löscht `delete` keine Einträge, sondern nennt Zahl und Frist. Die IP-Adressen darin werden nach 7 Tagen gekürzt wie immer. | SPEC 14.4: „Einträge im Audit-Log bleiben bis zum Ende ihrer Frist“ statt „die für die Sicherheit nötig sind“ | SPEC 14.4 |
+| PV7 | **IDs und Schemas**: `admin.privacy.export` 55, `.delete` 56; Argument `[peer-id]` als `bytes`, die Peer-ID wird wie im Handshake geprüft (sonst 400). Ergebnis `map`. Die Admin-Beschreibungen in `vectors/schema.json` haben jetzt 17 Einträge. | SPEC 11.1: IDs 40–56 in der Reihenfolge der Tabelle bzw. 55/56 für `privacy` | SPEC 11.1 |
+| PV8 | **Auskunft ist selbst Personendaten**: Die Antwort enthält Tokens (mit Rechten und Gruppen) und Zeitpunkte; sie geht nur über die Admin-API und verschlüsselt. `alligator-admin node privacy export` gibt sie als JSON aus; über alle Knoten zusammengefasst (14.4) gibt es das noch nicht. | `alligator-admin privacy export|delete` über alle Knoten eines Netzes später (mit einer Liste von Zielen) | PLANUNG 9.3 |
+
+## 45. Befunde aus der Abnahme von Phase 3b – ✅ übernommen in SPEC 0.37 (11.1 `roots.remove` 400 vor 404, „Gleiche Antworten“ mit den zustandsabhängigen Feldern; A3b3 stand schon in 8.10; A.5: A3b4 und A3b5 offen; A3b6 umgesetzt 2026-12-21, in SPEC 0.38)
+
+Neu: `admin/src/abnahme.test.ts` (die drei Kriterien aus 5b.2), `admin/src/testkit.ts`
+(Peers starten, gemeinsam mit `node.test.ts`); `--token` darf bei `alligator-admin node …`
+mehrfach stehen. Mit `ABNAHME_ZEILEN=1` gibt der Test die verglichenen Zeilen aus.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| A3b1 | **`admin.roots.remove` mit kaputter Root-ID**: TS antwortete 404 („nicht in node.json“), Go und Rust 400 („keine gültige Root-ID“). TS prüft jetzt wie bei `admin.roots.add` (behoben). | SPEC 11.1: „ungültige Root-ID `ERROR 400`“ auch für `.remove`; Reihenfolge 400 vor 404 | SPEC 11.1 |
+| A3b2 | **„Gleiche Bytes bei gleichem Zustand“** gilt bis auf Werte, die sich zwischen Knoten notwendig unterscheiden: in `admin.status` die eigene Peer-ID und die Laufzeit, in `admin.peers` `seit`, in `admin.log` Zeit und Pseudonym (eigener log-key je Knoten). Alles andere, auch die Arten und Details der Log-Einträge nach demselben Ablauf (`forbidden echo`, `token revoked` …), ist byte-gleich. | SPEC 11.1: diese Felder als zustandsabhängig nennen | SPEC 11.1 |
+| A3b3 | **Ein widerrufenes Token allein lässt nicht zu**: Im geschlossenen Modus (8.10) wird eine Verbindung, deren einziges Token widerrufen ist, nie zugelassen; der Client sieht dann keinen 403, sondern das Ende der Verbindung. Für „danach 403“ legt der Admin zusätzlich sein Admin-Token vor; dafür darf `--token` jetzt mehrfach stehen. | so lassen (richtiges Verhalten); in 8.10 als Beispiel nennen | SPEC 8.10 |
+| A3b4 | **Widerrufe gehen an jeden Knoten einzeln**: `node revocations put` lokal an drei Knoten. Untereinander verteilen sich Widerrufe nur über `$revocations` (8.8) bei bestehender Verbindung; frische Knoten ohne Verbindung erfahren nichts. | `alligator-admin` mit einer Liste von Zielen (wie PV8): Widerruf, Auskunft und Löschung an alle Knoten eines Netzes | PLANUNG 9.3 |
+| A3b5 | **Nur Profil `classic`**: wie AB5; im Profil `pq` lehnt Rust jedes Token ab, solange ML-DSA-65 fehlt. | offen lassen (A.5) | SPEC A.5 |
+| A3b6 ✅ | **Offen aus 3b.5** (umgesetzt 2026-12-21: `admitConn`/`AdmitConn`/`admit_conn` lassen für lokale Verbindungen nur `total` und `handshakes` gelten, Test je Sprache mit 20 lokalen Verbindungen auf einmal; die Befehlszeile nimmt lokal `admin.seed`): lokale Verbindungen zählen in allen drei Knoten noch für `connectionsPerIp` und `handshakeRate` (SPEC 0.35 sagt: nicht); die Befehlszeile wiederholt. Die Abnahme läuft trotzdem, braucht aber die Wiederholungen. Lokal nimmt die Befehlszeile noch eine Wegwerf-Identität statt `admin.seed`. | vor Phase 4 umsetzen (klein: `ipKey` für lokale Verbindungen ausnehmen) | SPEC 9.2, 11.1 |
+
+## 46. Befunde aus Schritt 4.2 – ✅ übernommen in SPEC 0.39 (2 Multiaddr-Teilmenge mit M2, M3, M6, M8; 11.1 M4; A.3 M1; A.5 M6 offen in JS, M7, M9; M5, M10, M11 nur im Code)
+
+Neu: `go/multiaddr.go`, `js/src/multiaddr.ts`, `rust/src/multiaddr.rs` mit Tests,
+`go/cmd/vectors/multiaddr.go` erzeugt `vectors/multiaddr.json`. Ohne neues Paket.
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| M1 | **Eigene Teilmenge statt Bibliothek**: je Sprache etwa 300 Zeilen für Kodierung, Prüfung und Happy Eyeballs. Die Bytes sind mit dem Multiaddr-Standard verträglich (gleiche Codes, `unix` mit führendem `/` wie `go-multiaddr`). | A.3: Multiaddr ohne Bibliothek, eigene Teilmenge mit gemeinsamen Vektoren | SPEC A.3 |
+| M2 | **Strenge Regeln fehlten in der SPEC**: varint minimal (höchstens 9 Byte), höchstens 512 Byte; `ip4` ohne führende Nullen; `ip6` ohne Zone; `tcp` 0–65535 ohne führende Nullen und ohne Vorzeichen; `dns*` nach LDH (Labels 1–63 aus Buchstaben, Ziffern und `-`, nicht am Rand, insgesamt höchstens 253, kein `_`, kein Punkt am Ende); `unix` nur am Ende; `alg-relay` ist eine gültige Peer-ID mit Längenpräfix (Textform wie 1); unbekannte Codes und Namen werden abgelehnt. | als Regeln in Abschnitt 2 | SPEC 2 |
+| M3 | **Kanonischer Text**: Text → Bytes → Text gibt eine feste Form. `ip6` nach RFC 5952 (klein, längste Nullfolge ab 2 Gruppen als `::`, eine einzelne Null bleibt), IPv4-mapped als `::ffff:a.b.c.d`, sonst kein eingebettetes IPv4 (`::1.2.3.4` wird `::102:304`). Go (`netip`) und Rust (`Display`) geben das von selbst aus, JS hat einen eigenen Formatierer. Signiert wird immer über die Bytes. | in Abschnitt 2; `listen` in `node.json` bleibt so, wie es geschrieben ist | SPEC 2 |
+| M4 | **Named Pipes**: `/unix/\\.\pipe\…` ist unter Windows die Named Pipe; beim Wählen fällt das führende `/` weg. | in 11.1 nennen | SPEC 11.1 |
+| M5 | **Eine Regel für DNS-Namen**: `listen` in `node.json` hatte eigene Prüfungen für `ip4`, `ip6` und DNS-Namen; sie laufen jetzt in allen drei Sprachen über denselben Parser (`config.json` unverändert grün). Die eigenen Prüfungen sind entfernt. | — | — |
+| M6 | **Happy Eyeballs**: Versuch i beginnt 250 ms nach Versuch i−1 oder sofort, wenn alle laufenden gescheitert sind (wie RFC 8305). Es gewinnt der erste vollständige Handshake mit HELLO, also auch mit geprüfter Peer-ID; eine falsche Peer-ID an einer Adresse ist ein Fehlschlag, kein Treffer. Nicht wählbare Adressen werden übersprungen. Die übrigen Versuche: Go bricht sie über den Kontext ab, Rust verwirft sie, TS schließt sie erst, wenn sie fertig sind (ein hängender Versuch läuft bis zur Handshake-Frist). | SPEC 2 so fassen; in TS ein `AbortSignal` für `connect` (klein) | SPEC 2, Code |
+| M7 | **Windows**: Ein abgelehnter Verbindungsaufbau scheitert in Rust (tokio) erst nach etwa 2 s (SYN-Wiederholungen), in Go und Node sofort. Mit mehreren Adressen fängt Happy Eyeballs das ab, mit einer einzigen Adresse wartet Rust 2 s. | so lassen, in den Tests eine Adresse nehmen, die sofort schließt | — |
+| M8 | **`dns4`/`dns6`** schränken die Auflösung ein (Go `tcp4`/`tcp6`, Node `family`, Rust filtert nach `lookup_host`). Wählbar sind in Phase 4 nur `<ip4\|ip6\|dns\|dns4\|dns6>/tcp` und `unix`; `alg-relay` wird gelesen, aber noch nicht gewählt (Phase 6). | — | — |
+| M9 | **API**: `connectAddrs` (TS), `DialAddrs` (Go), `connect_addrs` (Rust) kommen neben die bisherigen Funktionen mit Host und Port, die als untere Schicht bleiben. Die Test-Peers und `alligator-admin` nehmen weiter `host:port`. | Umstellung der Peers und der Befehlszeile auf Multiaddr mit 4.5 (`$lookup` liefert Multiaddrs) | PLANUNG 4.5 |
+| M10 | **Vektor-Generator war nicht deterministisch**: Biscuit hängt Blöcke mit zufälligen Schlüsseln an, deshalb schrieb jeder Lauf `token-precheck.json` neu (die Tokens bleiben gültig, alle Tests grün). Jetzt mit festem Seed (`biscuit.WithRNG`, ChaCha8); zwei Läufe ergeben dieselben Dateien. `token-precheck.json` hat sich dabei einmal geändert. | — | — |
+| M11 | **Zeitkritische TS-Tests**: Direkt nach den Builds schwankte die TS-Suite (Frist `admissionMs` 300 ms, Rate pro Sekunde); danach neun Läufe hintereinander grün. Der Audit-Test macht die drei Handshakes jetzt direkt hintereinander. | im Blick behalten | — |
+
+## 47. Befunde aus Schritt 4.3 – ✅ übernommen in SPEC 0.40 (1 Torsionsfreiheit und Ed25519-Regel aus R5; 2 Record mit R1–R4, R6–R8; 8.8 R5; Anhang C; A.5). R5 im Code umgesetzt, SPEC 0.41 (A.5): Torsionsprüfung in allen drei Sprachen, `verifyEd25519` in JS, Vektoren mit Torsionsanteil, Fuzzkorpus neu erzeugt
+
+Neu: `go/addrrecord.go`, `js/src/addrrecord.ts`, `rust/src/addrrecord.rs` mit Tests;
+`go/cmd/vectors/addrrecord.go` erzeugt `vectors/address-record.json`. Aus Seed, Profil,
+Zeit, Adressen und ttl entsteht in allen drei Sprachen derselbe Record (Ed25519 ist
+deterministisch).
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| R1 | **`ttl` hatte keine Grenzen**: Ein Record mit sehr großem `ttl` gälte praktisch ewig, und `seq + ttl·1000` könnte in JS über 2^53 laufen. Umgesetzt: 1 ≤ `ttl` ≤ 7 Tage (604 800 s), `seq` ≤ 2^53 − 1 (wie bei Widerrufen). | in 2 | SPEC 2 |
+| R2 | **Gültigkeit in ms**: „bis `seq / 1000 + ttl` (Sekunden)“ lässt offen, wie gerundet wird. Umgesetzt: gültig bis `seq + ttl·1000` ms einschließlich, abgelaufen bei `now > seq + ttl·1000`; Zukunft: `seq > now + 300 000` wird verworfen. | in 2 so fassen | SPEC 2 |
+| R3 | **„Ohne static-ek höchstens 1 KB“** präzisiert: Länge des ganzen Records minus 1187 Byte (der `static-ek` als CBOR-bstr) ≤ 1024. 16 IPv6-Adressen passen leicht (rund 460 Byte), 16 lange DNS-Namen nicht. | in 2 | SPEC 2 |
+| R4 | **Strenge Prüfung**: ohne Tag 18; protected genau `bstr(a10127)`; unprotected leer; Signatur 64 Byte; Record und Payload kanonisch codiert (JS vergleicht mit der Neucodierung, weil `decodeValue` Floats wie `1.0` als Zahl liest); jede Adresse eine gültige Multiaddr nach 2, sonst ist der ganze Record ungültig; 0–16 Adressen; `static-ek` nur im Profil `pq` und passend zum Hash. 35 ungültige Fälle in den Vektoren. | in 2 | SPEC 2 |
+| R5 | **Ed25519-Prüfung war nicht festgelegt**: Go (`crypto/ed25519`) und Rust (`verify`, nicht `verify_strict`) prüfen nach RFC 8032 **ohne** Cofactor, verlangen `s < L` und kanonische Codierungen und nehmen R kleiner Ordnung an. noble (JS) prüft **immer mit** Cofactor; mit `zip215: false` verlangt es wenigstens kanonische Codierungen. Gleich entscheiden die drei nur, wenn A und R keinen Torsionsanteil haben. Wer seinen eigenen Schlüssel oder seine Signatur absichtlich mit Torsionsanteil baut, bekommt einen Record, den JS annimmt und Go und Rust nicht (schadet nur seiner eigenen Erreichbarkeit, ist aber eine Abweichung). Der Grenzfall R = Neutralelement steht als `parse_valid` in den Vektoren; alle drei nehmen ihn an. **Die Widerrufe in JS prüfen noch mit der Voreinstellung `zip215: true`** (nimmt auch nicht kanonische Codierungen an). | Eine Regel für alle Ed25519-Signaturen außerhalb von Noise und Biscuit (Records, Widerrufe): RFC 8032 ohne Cofactor, `s < L`, kanonische Codierung; Peer-IDs und Root-IDs MÜSSEN torsionsfrei sein (`[L]A = O`), und JS prüft zusätzlich R auf Torsionsfreiheit; Vektoren mit Torsionsanteil; JS-Widerrufe auf `zip215: false` | SPEC 1, 2, 8.8, Code |
+| R6 | **Speicher**: pro Peer-ID der Record mit der höchsten `seq`; derselbe Record noch einmal = `known`; gleiche `seq` mit anderem Inhalt = `old` (der erste bleibt); Ergebnisse `ok`, `known`, `old`, `expired`, `future`, `invalid`. Höchstens 10 000 Einträge; ist der Speicher voll, weicht der Eintrag, der am frühesten abläuft (bei Gleichstand die kleinere Peer-ID). Abgelaufene Einträge fallen beim Lesen weg. | in 2 | SPEC 2 |
+| R7 | **Zeit rückwärts**: `seq` ist die Uhrzeit. Geht die Uhr eines Knotens zurück, sind seine neuen Records `old`, bis die alte Zeit wieder erreicht ist. | Knoten nimmt `seq = max(jetzt, letzte seq + 1)`; mit 4.5 | SPEC 2, PLANUNG 4.5 |
+| R8 | **Filter beim Prüfen?** Ein Record darf jede gültige Multiaddr enthalten, auch Loopback und LAN. Gefiltert wird beim Veröffentlichen (LAN nur über mDNS) und beim Wählen fremder Adressen (2); beides kommt mit 4.5. | so lassen | — |
+
+## 48. Befunde aus Schritt 4.4 – ✅ übernommen in SPEC 0.42 (2 Ticket mit T1–T3; Anhang C; A.5 mit T5–T8; T4 in 9.3)
+
+Neu: `go/ticket.go`, `js/src/ticket.ts`, `rust/src/ticket.rs` mit Tests;
+`go/cmd/vectors/ticket.go` erzeugt `vectors/ticket.json`. Im Admin: `admin/src/qr.ts`
+(QR-Code nach ISO/IEC 18004, selbst gebaut, entschieden 2026-12-21), `admin/src/ticket.ts`
+mit `ticket create` und `ticket show`, Tests `qr.test.ts` und `ticket.test.ts`.
+
+Größen (Seed 1, Adressen `/ip4/203.0.113.7/tcp/4100` und `/dns/knoten.example.org/tcp/443`,
+QR mit Fehlerkorrektur M):
+
+| Ticket | Zeichen | QR in Großbuchstaben (alphanumerisch) | QR im Byte-Modus |
+|---|---|---|---|
+| classic, nur Peer-ID | 65 | Version 4 (33×33) | Version 5 |
+| classic, 2 Adressen | 118 | Version 5 (37×37) | Version 7 |
+| pq, 2 Adressen | 172 | Version 7 (45×45) | Version 9 |
+| pq, 2 Adressen, `static-ek` | 2 072 | Version 31 (141×141) | Version 38 |
+
+| Nr. | Befund | Vorschlag | Wo |
+|---|---|---|---|
+| T1 | **Ticket war nur als Form beschrieben.** Umgesetzt, streng wie beim Record: Präfix `alg1` (Groß- und Kleinschreibung egal), Leerraum nur außen, base32 ohne Padding mit Füllbits null, deterministisches CBOR, Array mit 2 oder 3 Elementen, gültige Peer-ID, **höchstens 16** gültige Multiaddrs (SPEC sagt `[* …]`), `static-ek` nur im Profil `pq` und passend zum Hash, ohne `static-ek` höchstens 1024 Byte. Erzeugt wird klein geschrieben. | in 2 und Anhang C | SPEC 2, C |
+| T2 | **QR-Codes in Großbuchstaben**: base32 in Großbuchstaben und `ALG1` liegen ganz im Alphanumerik-Modus des QR-Codes (5,5 statt 8 Bit pro Zeichen); das spart zwei Versionen. Ein gelesenes Ticket in Großbuchstaben ist gültig (T1). | in 2: „Für QR-Codes SOLL das Ticket in Großbuchstaben im Alphanumerik-Modus codiert werden, ohne `static-ek`.“ | SPEC 2 |
+| T3 | **`static-ek` im QR-Code ist unhandlich** (Version 31, 141×141 Module, im Terminal nicht scanbar). `ticket create` lässt ihn darum ohne `--static-ek` weg und warnt ab Version 16. Der Empfänger holt den Schlüssel beim ersten Kontakt (Noise IK mit Rückfall, SPEC 5). | so lassen; in 2 „rund 2 KB“ durch die gemessenen Werte ersetzen | SPEC 2 |
+| T4 | **CLI**: `ticket create [node.json]` nimmt `--addr` oder die Listen-Adressen ohne `0.0.0.0`/`::`; sind alle unspezifisch, bricht es mit Hinweis ab; ganz ohne Adresse entsteht ein Ticket nur mit Peer-ID (mit Hinweis). `ticket show` nimmt Text oder Datei. `--qr` zeichnet mit Halbblöcken und 4 Modulen Ruhezone, `--light` für helle Terminals. | in PLANUNG 9.3 (Admin-Befehle) aufnehmen | PLANUNG 9.3 |
+| T5 | **QR-Encoder geprüft** gegen Werte aus dem Standard (Formatbits L und M, Versionsbits 7, Ausrichtungsmuster, Kapazitäten, Beispiel „HELLO WORLD“ 1-Q mit Daten- und Korrekturcodewörtern) und mit einem unabhängig geschriebenen Decoder im Test (eigene GF-Tabellen, Syndrome, Segment). Auf dem Rechner gibt es keinen QR-Leser (auch kein `BarcodeDetector` im Browser); **einmal mit dem Handy scannen** steht noch aus. | Handy-Test beim Abnehmen | — |
+| T6 | **Ed25519 in JS war teuer**: `isTorsionFree` kostet in noble rund 2,3 ms, `parsePeerId` damit 2,6 ms pro Aufruf; das machte zeitkritische Tests unter Last wackelig. Geändert: geprüfte Schlüssel werden gemerkt (4096, älteste zuerst raus; `parsePeerId` jetzt 0,01 ms), und `verifyEd25519` rechnet die Gleichung ohne Cofactor selbst, genau wie Go: `encode([s]B − [k]A)` muss byte-gleich R sein. Damit braucht es keine eigene Prüfung von R. A.5 in SPEC 0.41 beschreibt noch den alten Weg. | A.5 berichtigen | SPEC A.5 |
+| T7 | **Go nimmt Token-Text mit Füllbits ungleich null an**: `encoding/base32` ignoriert sie; Peer-ID und Ticket prüfen in Go die Neucodierung, `ParseTokenText` nicht. JS und Rust lehnen ab. | `ParseTokenText` in Go wie bei der Peer-ID prüfen; Vektor in `tokens.json` | Code, Vektoren |
+| T8 | **Wackelige TS-Tests unter Last** (Aufruf endet mit 403, weil das Token noch nicht angekommen ist; Fristen): schon vorher gelegentlich, mit T6 seltener. Nach T6 7 Läufe in Folge grün. | beobachten; bei Bedarf in den Tests auf das Ereignis warten statt auf Zeit | Tests |

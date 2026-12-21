@@ -1,0 +1,116 @@
+package wire
+
+import (
+	"encoding/hex"
+	"errors"
+	"testing"
+)
+
+type manifestVecFile struct {
+	Valid []struct {
+		Name    string `json:"name"`
+		Methods []struct {
+			Name string `json:"name"`
+			ID   uint64 `json:"id"`
+			Kind uint8  `json:"kind"`
+		} `json:"methods"`
+		Sorted []string `json:"sorted_names"`
+		Hex    string   `json:"hex"`
+		Hash   string   `json:"manifest_hash"`
+	} `json:"valid"`
+	Invalid []struct {
+		Hex    string `json:"hex"`
+		Reason string `json:"reason"`
+	} `json:"invalid"`
+	InvalidEncode []struct {
+		Methods []struct {
+			Name string `json:"name"`
+			ID   uint64 `json:"id"`
+			Kind uint8  `json:"kind"`
+		} `json:"methods"`
+		Reason string `json:"reason"`
+	} `json:"invalid_encode"`
+	WrongHash []struct {
+		Hex    string `json:"hex"`
+		Hash   string `json:"manifest_hash"`
+		Reason string `json:"reason"`
+	} `json:"wrong_hash"`
+}
+
+func TestManifestVectors(t *testing.T) {
+	var f manifestVecFile
+	readJSON(t, "../vectors/manifest.json", &f)
+	for _, v := range f.Valid {
+		var ms []Method
+		for _, m := range v.Methods {
+			ms = append(ms, Method{m.Name, m.ID, m.Kind})
+		}
+		b, err := EncodeManifest(ms)
+		if err != nil || hex.EncodeToString(b) != v.Hex {
+			t.Errorf("%s: %x (%v)", v.Name, b, err)
+		}
+		if hex.EncodeToString(ManifestHash(b)) != v.Hash {
+			t.Errorf("%s: Hash", v.Name)
+		}
+		back, err := VerifyManifest(hx(t, v.Hex), hx(t, v.Hash))
+		if err != nil || len(back) != len(v.Sorted) {
+			t.Errorf("%s: %v", v.Name, err)
+			continue
+		}
+		for i, m := range back {
+			if m.Name != v.Sorted[i] {
+				t.Errorf("%s: Reihenfolge %v", v.Name, back)
+			}
+			if got, ok := FindMethod(back, m.Name); !ok || got != m {
+				t.Errorf("%s: FindMethod(%q)", v.Name, m.Name)
+			}
+		}
+	}
+	for _, v := range f.Invalid {
+		if _, err := DecodeManifest(hx(t, v.Hex)); err == nil {
+			t.Errorf("angenommen: %s", v.Reason)
+		}
+	}
+	for _, v := range f.InvalidEncode {
+		var ms []Method
+		for _, m := range v.Methods {
+			ms = append(ms, Method{m.Name, m.ID, m.Kind})
+		}
+		if _, err := EncodeManifest(ms); err == nil {
+			t.Errorf("codiert: %s", v.Reason)
+		}
+	}
+	for _, v := range f.WrongHash {
+		if _, err := VerifyManifest(hx(t, v.Hex), hx(t, v.Hash)); !errors.Is(err, ErrManifestHash) {
+			t.Errorf("angenommen: %s (%v)", v.Reason, err)
+		}
+	}
+	if _, err := VerifyManifest("kein bstr", ManifestHash([]byte{0x80})); !errors.Is(err, ErrManifest) {
+		t.Errorf("Ergebnis ohne bstr angenommen")
+	}
+	if _, ok := FindMethod(nil, "echo"); ok {
+		t.Errorf("FindMethod im leeren Manifest")
+	}
+}
+
+func TestManifestCacheLRU(t *testing.T) {
+	c := NewManifestCache(2)
+	a, b := mustID(t, seedOf(1)).PeerID, mustID(t, seedOf(2)).PeerID
+	h1, h2 := ManifestHash([]byte{1}), ManifestHash([]byte{2})
+	m := []Method{{"echo", 8, KindCall}}
+	CachePut(c, a, h1, m)
+	CachePut(c, b, h1, nil)
+	if _, ok := CacheGet(c, a, h2); ok {
+		t.Fatal("falscher Hash gefunden")
+	}
+	if got, ok := CacheGet(c, a, h1); !ok || len(got) != 1 { // a ist jetzt zuletzt benutzt
+		t.Fatal("Eintrag fehlt")
+	}
+	CachePut(c, a, h2, m) // verdrängt (b, h1)
+	if _, ok := CacheGet(c, b, h1); ok || CacheLen(c) != 2 {
+		t.Fatalf("LRU: %d Einträge", CacheLen(c))
+	}
+	if _, ok := CacheGet(c, a, h1); !ok {
+		t.Fatal("zuletzt benutzter Eintrag verdrängt")
+	}
+}

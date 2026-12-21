@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "seed": "node.seed",
+  "appKey": "beispiel-netz",
+  "profile": "pq",
+  "listen": ["/ip4/127.0.0.1/tcp/4100"],
+  "roots": ["bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfrcccgkni5hmxtlswz2a7qqtwpf6lcadjr2nhlbzubv5d4q3u2kei"],
+  "mode": "closed",
+  "access": "access.datalog",
+  "limits": {
+    "tokensPerPeer": 8,
+    "datalogTimeMs": 5
+  }
+}

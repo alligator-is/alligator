@@ -1,0 +1,128 @@
+/** Manifest (SPEC 7): `[* [name, id, kind]]`, sortiert bytewise nach dem UTF-8 des Namens. */
+import { blake2s } from "@noble/hashes/blake2.js";
+import { equalBytes, toHex } from "./bytes.ts";
+import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { wireError } from "./errors.ts";
+import { HASH_SIZE } from "./hello.ts";
+import type { PeerId } from "./identity.ts";
+
+/** Arten eines Aufrufs (SPEC 6). */
+export const KIND = { call: 0, input: 1, output: 2, duplex: 3, notify: 4 } as const;
+/** IDs der Protokoll-Methoden (SPEC 7.1); 0–7 sind reserviert. */
+export const METHOD = { manifest: 0, token: 1, lookup: 2, revocations: 3, describe: 4, present: 5 } as const;
+export const FIRST_APP_METHOD_ID = 8;
+/** Obergrenze des Manifest-Caches (PLANUNG S5). */
+export const DEFAULT_MANIFEST_CACHE_SIZE = 1000;
+
+export type Method = { name: string; id: number; kind: number };
+
+const utf8 = new TextEncoder();
+
+function manifestError() {
+	return wireError("manifest", "ungültiges Manifest");
+}
+
+/** Vergleicht Namen bytewise nach UTF-8 (nicht nach UTF-16 wie `<` in JS). */
+export function compareNames(a: string, b: string): number {
+	const x = utf8.encode(a);
+	const y = utf8.encode(b);
+	const n = Math.min(x.length, y.length);
+	for (let i = 0; i < n; i++) if (x[i] !== y[i]) return x[i]! - y[i]!;
+	return x.length - y.length;
+}
+
+function checkMethods(methods: Method[]): void {
+	const names = new Set<string>();
+	const ids = new Set<number>();
+	for (const m of methods) {
+		if (
+			typeof m.name !== "string" || m.name === "" || m.name.startsWith("$") || !m.name.isWellFormed() ||
+			!Number.isSafeInteger(m.id) || m.id < FIRST_APP_METHOD_ID ||
+			!Number.isInteger(m.kind) || m.kind < 0 || m.kind > KIND.notify ||
+			names.has(m.name) || ids.has(m.id)
+		) {
+			throw manifestError();
+		}
+		names.add(m.name);
+		ids.add(m.id);
+	}
+}
+
+/** Prüft die Methoden, sortiert sie nach Namen und codiert sie kanonisch. */
+export function encodeManifest(methods: Method[]): Uint8Array {
+	checkMethods(methods);
+	const sorted = [...methods].sort((a, b) => compareNames(a.name, b.name));
+	return encodeValue(sorted.map((m) => [m.name, m.id, m.kind]));
+}
+
+/** Liest Manifest-Bytes: kanonisch, streng sortiert, Namen und IDs eindeutig, IDs ab 8, kind 0–4. */
+export function decodeManifest(b: Uint8Array): Method[] {
+	let v: Value;
+	try {
+		v = decodeValue(b);
+	} catch {
+		throw manifestError();
+	}
+	if (!Array.isArray(v)) throw manifestError();
+	const out: Method[] = [];
+	for (const e of v) {
+		if (!Array.isArray(e) || e.length !== 3) throw manifestError();
+		const [name, id, kind] = e;
+		if (typeof name !== "string" || typeof id !== "number" || typeof kind !== "number") throw manifestError();
+		const prev = out.at(-1);
+		if (prev && compareNames(prev.name, name) >= 0) throw manifestError();
+		out.push({ name, id, kind });
+	}
+	checkMethods(out);
+	return out;
+}
+
+/** manifest-hash = BLAKE2s-256(Manifest-Bytes)[0..16]. */
+export function manifestHash(b: Uint8Array): Uint8Array {
+	return blake2s(b).subarray(0, HASH_SIZE);
+}
+
+/** Prüft das Ergebnis von `$manifest` gegen den manifest-hash aus dem HELLO und liest es. */
+export function verifyManifest(result: Value, hash: Uint8Array): Method[] {
+	if (!(result instanceof Uint8Array)) throw manifestError();
+	if (hash.length !== HASH_SIZE || !equalBytes(manifestHash(result), hash)) throw wireError("manifest-hash", "manifest-hash passt nicht");
+	return decodeManifest(result);
+}
+
+/** Sucht eine Methode im (sortierten) Manifest nach Namen. */
+export function findMethod(methods: Method[], name: string): Method | undefined {
+	let lo = 0;
+	let hi = methods.length;
+	while (lo < hi) {
+		const mid = (lo + hi) >>> 1;
+		if (compareNames(methods[mid]!.name, name) < 0) lo = mid + 1;
+		else hi = mid;
+	}
+	return methods[lo]?.name === name ? methods[lo] : undefined;
+}
+
+/** Cache geprüfter Manifeste nach (Peer-ID, manifest-hash) mit Obergrenze und LRU (PLANUNG S5). */
+export type ManifestCache = { max: number; entries: Map<string, Method[]> };
+
+export function createManifestCache(max = DEFAULT_MANIFEST_CACHE_SIZE): ManifestCache {
+	return { max: max > 0 ? max : DEFAULT_MANIFEST_CACHE_SIZE, entries: new Map() };
+}
+
+const cacheKey = (peer: PeerId, hash: Uint8Array) => toHex(peer) + ":" + toHex(hash);
+
+export function cacheGet(c: ManifestCache, peer: PeerId, hash: Uint8Array): Method[] | undefined {
+	const k = cacheKey(peer, hash);
+	const m = c.entries.get(k);
+	if (m !== undefined) {
+		c.entries.delete(k); // ans Ende = zuletzt benutzt
+		c.entries.set(k, m);
+	}
+	return m;
+}
+
+export function cachePut(c: ManifestCache, peer: PeerId, hash: Uint8Array, methods: Method[]): void {
+	const k = cacheKey(peer, hash);
+	c.entries.delete(k);
+	c.entries.set(k, methods);
+	while (c.entries.size > c.max) c.entries.delete(c.entries.keys().next().value!);
+}

@@ -1,0 +1,8 @@
+// Lokale Gruppenrechte dieses Knotens (SPEC 8.4, 8.9).
+// Das Token bestätigt nur die Gruppe; welche Methoden sie aufrufen darf, steht hier.
+// Erlaubt sind nur group_right("gruppe", "methode"); und group_prefix("gruppe", "präfix");
+
+group_prefix("admins", "admin.");
+group_prefix("admins", "kontakte.");
+group_right("leser", "kontakte.list");
+group_right("leser", "kontakte.get");

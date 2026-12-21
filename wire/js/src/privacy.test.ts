@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { tokenRefsOf } from "./access.ts";
+import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
+import { auditPseudonym } from "./audit.ts";
+import { tokenRef, type TokenBundle } from "./authorizer.ts";
+import { tokenRevocationIds } from "./biscuit.ts";
+import { toHex } from "./bytes.ts";
+import type { Value } from "./cbor.ts";
+import { loadNodeConfig } from "./config.ts";
+import { createIdentity } from "./identity.ts";
+import { serveNode } from "./limits.ts";
+import { nodeFromConfig } from "./node.ts";
+import { adminPrivacyMethods } from "./privacy.ts";
+import { createRoot, inspectToken, issueToken, rootIdText, signRevocation } from "./roots.ts";
+import { closeRpc, createService, invokeName, isCallError, serveRpc, type RpcConn } from "./rpc.ts";
+import { connectHello } from "./transport.ts";
+
+const seed = (b: number) => new Uint8Array(32).fill(b);
+const root = createRoot(seed(7), "classic");
+const EXP = new Date(Date.now() + 30 * 86_400_000);
+const peerOf = (s: number) => createIdentity(seed(s), "classic").peerId;
+const DAY = 86_400_000;
+
+test("tokenRevocationIds entspricht den Revocation-IDs der Bibliothek", async () => {
+	const t = await issueToken(root, { holder: peerOf(5), rights: ["echo"], expires: EXP });
+	const info = await inspectToken(t.token, root.rootId);
+	assert.deepEqual(tokenRevocationIds(t.token).map(toHex), info.blocks.map((b) => toHex(b.revocationId)));
+});
+
+test("admin.privacy.export und .delete (14.4)", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "alligator-privacy-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	writeFileSync(join(dir, "node.seed"), "02".repeat(32) + "\n");
+	writeFileSync(join(dir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", roots: [rootIdText(root.rootId)], limits: { datalogTimeMs: 1000 } }));
+	const n = await nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
+	const admin = createAdmin({ peerId: n.identity.peerId, profile: "classic", level: 0, audit: n.rpc.audit });
+	const service = createService([
+		{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null },
+		{ name: "kontakte.put", id: 9, handler: () => null },
+		...adminMethods(admin),
+		...adminWriteMethods(n),
+		...adminPrivacyMethods(n, admin),
+	]);
+	const conns: RpcConn[] = [];
+	const server = serveNode(service, {
+		accept: { handshake: n.handshake, failureDelayMs: 0 },
+		rpc: n.rpc,
+		limits: n.limits,
+		onConn: (c) => {
+			conns.push(c);
+			trackConn(admin, c, "ein");
+		},
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	t.after(() => {
+		for (const c of conns) closeRpc(c);
+		server.close();
+	});
+	const port = (server.address() as AddressInfo).port;
+	const dial = async (s: number, tokens: TokenBundle[]) => {
+		const sc = await connectHello({ host: "127.0.0.1", port }, { profile: "classic", appKey: "test", seed: seed(s), remote: n.identity.peerId }, { features: 0n, manifestHash: service.manifestHash, tokenRefs: tokenRefsOf(tokens) });
+		const c = serveRpc(sc, service, { tokens });
+		conns.push(c);
+		return c;
+	};
+	const code = (c: RpcConn, m: string, args: Value[]) =>
+		invokeName(c, m, args).then(
+			() => 0,
+			(e) => (isCallError(e) ? e.callCode : -1),
+		);
+
+	// Peer 5 mit zwei Tokens; ein verbotener Aufruf erzeugt einen Eintrag im Audit-Log
+	const tx = await issueToken(root, { holder: peerOf(5), rights: ["echo"], expires: EXP });
+	const ty = await issueToken(root, { holder: peerOf(5), rights: ["lb.addrs"], expires: EXP });
+	const x = await dial(5, [tx, ty]);
+	assert.equal(await code(x, "echo", ["hi"]), 0);
+	assert.equal(await code(x, "kontakte.put", []), 403);
+	const adm = await dial(4, [await issueToken(root, { holder: peerOf(4), prefixes: ["admin."], expires: EXP })]);
+
+	// Auskunft
+	const e = (await invokeName(adm, "admin.privacy.export", [peerOf(5)])) as { [k: string]: Value };
+	assert.deepEqual(Object.keys(e).sort(), ["log", "peer-id", "schluessel", "tokens", "verbindungen"]);
+	const refs = [tx, ty].map((b) => toHex(tokenRef(b.token))).sort();
+	assert.deepEqual((e.tokens as Value[][]).map((b) => toHex(tokenRef(b[0] as Uint8Array))), refs);
+	const log = e.log as Value[][];
+	const pseudonym = toHex(auditPseudonym(n.rpc.audit!.keys.at(-1)!.key, peerOf(5)));
+	assert.ok(log.length >= 1);
+	assert.ok(log.every((x) => toHex(x[2] as Uint8Array) === pseudonym));
+	assert.ok(log.some((x) => x[1] === "forbidden" && x[4] === "kontakte.put"));
+	assert.equal((e.verbindungen as Value[]).length, 1);
+	assert.deepEqual(e.schluessel, []);
+	const before = readdirSync(join(dir, "tokens")).length; // mit dem Token des Admins
+	// eine unbekannte Peer-ID: leer
+	const other = (await invokeName(adm, "admin.privacy.export", [peerOf(6)])) as { [k: string]: Value };
+	assert.deepEqual([other.tokens, other.log, other.verbindungen], [[], [], []]);
+	assert.equal(await code(adm, "admin.privacy.export", [new Uint8Array(34)]), 400);
+
+	// ty widerrufen, dann löschen
+	const id = (await inspectToken(ty.token, root.rootId)).blocks[0]!.revocationId;
+	await invokeName(adm, "admin.revocations.put", [signRevocation(root, 1, id, 0)]);
+	const d = (await invokeName(adm, "admin.privacy.delete", [peerOf(5)])) as { [k: string]: { [k: string]: Value } };
+	const last = Math.max(...log.map((x) => x[0] as number));
+	assert.deepEqual({ ...d.geloescht }, { tokens: 2, schluessel: 0 });
+	assert.equal(d.bleibt!.widerrufe, 1);
+	assert.equal(d.bleibt!.verbindungen, 1);
+	assert.ok((d.bleibt!.log as number) >= log.length);
+	assert.ok((d.bleibt!["log-bis"] as number) >= last + 30 * DAY);
+	assert.equal(readdirSync(join(dir, "tokens")).length, before - 2);
+	// Die Verbindung bleibt, aber ohne Tokens
+	assert.equal(await code(x, "echo", ["hi"]), 403);
+	const after = (await invokeName(adm, "admin.privacy.export", [peerOf(5)])) as { [k: string]: Value };
+	assert.deepEqual(after.tokens, []);
+	assert.ok((after.log as Value[]).length >= log.length);
+	// Löschen ist wiederholbar
+	const again = (await invokeName(adm, "admin.privacy.delete", [peerOf(5)])) as { [k: string]: { [k: string]: Value } };
+	assert.deepEqual({ ...again.geloescht }, { tokens: 0, schluessel: 0 });
+});

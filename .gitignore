@@ -1,0 +1,7 @@
+# Monorepo alligator: gilt für alle Unterordner (wire/ hat zusätzlich eine eigene .gitignore)
+node_modules/
+*.tsbuildinfo
+
+# Geheimnisse: Seeds und Root-Schlüsseldateien nie einchecken
+*.seed
+*.root

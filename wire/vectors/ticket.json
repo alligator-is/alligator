@@ -1,0 +1,228 @@
+{
+  "comment": [
+    "Alligator Wire v2, SPEC Abschnitt 2 (Ticket). Erzeugt mit go/cmd/vectors.",
+    "valid: aus peer_id (aus seed und profile), addrs (Multiaddr-Text) und static_ek entsteht genau text; ParseTicket(text) gibt dieselben Felder.",
+    "aliases: text MUSS angenommen werden und dasselbe Ticket ergeben wie is (Groß- und Kleinschreibung, Leerraum außen).",
+    "invalid MÜSSEN abgelehnt werden; name ist nur ein Hinweis."
+  ],
+  "valid": [
+    {
+      "name": "classic, zwei Adressen",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "addrs": [
+        "/ip4/203.0.113.7/tcp/4100",
+        "/dns/knoten.example.org/tcp/443"
+      ],
+      "static_ek": false,
+      "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm"
+    },
+    {
+      "name": "classic, nur Peer-ID",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "addrs": [],
+      "static_ek": false,
+      "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oia"
+    },
+    {
+      "name": "classic, 16 Adressen",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "addrs": [
+        "/ip6/2001:db8::1/tcp/4100",
+        "/ip6/2001:db8::2/tcp/4101",
+        "/ip6/2001:db8::3/tcp/4102",
+        "/ip6/2001:db8::4/tcp/4103",
+        "/ip6/2001:db8::5/tcp/4104",
+        "/ip6/2001:db8::6/tcp/4105",
+        "/ip6/2001:db8::7/tcp/4106",
+        "/ip6/2001:db8::8/tcp/4107",
+        "/ip6/2001:db8::9/tcp/4108",
+        "/ip6/2001:db8::a/tcp/4109",
+        "/ip6/2001:db8::b/tcp/4110",
+        "/ip6/2001:db8::c/tcp/4111",
+        "/ip6/2001:db8::d/tcp/4112",
+        "/ip6/2001:db8::e/tcp/4113",
+        "/ip6/2001:db8::f/tcp/4114",
+        "/ip6/2001:db8::10/tcp/4115"
+      ],
+      "static_ek": false,
+      "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5ojavbjeaaq3oaaaaaaaaaaaaaaaaaaaedbabcufeqacdnyaaaaaaaaaaaaaaaaaabameafkqusaainxaaaaaaaaaaaaaaaaaaagbqqazkcsiabbw4aaaaaaaaaaaaaaaaaabagcadvikjaaeg3qaaaaaaaaaaaaaaaaaafayiaqvbjeaaq3oaaaaaaaaaaaaaaaaaaaydbackufeqacdnyaaaaaaaaaaaaaaaaaadqmeakkqusaainxaaaaaaaaaaaaaaaaaaaqbqqbnkcsiabbw4aaaaaaaaaaaaaaaaaacigcagfikjaaeg3qaaaaaaaaaaaaaaaaaakayia2vbjeaaq3oaaaaaaaaaaaaaaaaaabmdbadsufeqacdnyaaaaaaaaaaaaaaaaaagameapkqusaainxaaaaaaaaaaaaaaaaaaa2bqqcbkcsiabbw4aaaaaaaaaaaaaaaaaadqgcaivikjaaeg3qaaaaaaaaaaaaaaaaaapayibevbjeaaq3oaaaaaaaaaaaaaaaaaacadbaey"
+    },
+    {
+      "name": "classic, Relay-Adresse",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "addrs": [
+        "/ip4/192.0.2.1/tcp/4100/alg-relay/b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga"
+      ],
+      "static_ek": false,
+      "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicwbpataaaaqbayiaja4ayaasf3ib7ulsioc2uddvwzh3pdgwal5b3gi7327xnmj4ldwxalvmqnpj6yma"
+    },
+    {
+      "name": "classic, lokale Adresse",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "addrs": [
+        "/unix/\\\\.\\pipe\\alligator-1"
+      ],
+      "static_ek": false,
+      "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicwaysabrkl24lqxfy4djobsvyylmnruwoylun5zc2mi"
+    },
+    {
+      "name": "pq mit static-ek",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "addrs": [
+        "/ip6/2001:db8::7/tcp/4100"
+      ],
+      "static_ek": true,
+      "peer_id": "8180c0018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c8fc5f74451d10c05a0036b28a894976661217bb1f346ca46d485355406dbc0a1",
+      "text": "alg1qnmejamayaayvchd3v2at4mv7vjnwlj4xjoxfsthbg7r3fasdpzxjcabwqhw6xepyx3uiuorbqc2aa3lfcujjf3gmeqxxmpti3fenvefgvkanw6augavikjaaeg3qaaaaaaaaaaaaaaaaaahayiaiwieucvtbla4rjjx5vn4i4edv6kborfrmz4f4gcenoqtfqerfcrmjv3oynnwxfmsjo4i7ttmsxfgnv3ntfuc6j3e7ijntkbd3dw4prxfyjki4z4e2bfzzhjdqcozcimpusphkcefqgizpg3s6qdbi53jwatq27gorqlflkywj5caixpqrfigiimolwcrw5yjjookrkj3gpek2rgdeeab3otejidagxrspry4ibe5q6clly43z6rbpspvdhdrwqv4jm4qmwtxresqgtvsqk6mwbqti5n7nodsaixjcjyjoa4exindznj2d44zvhf2x7qsi6t3eiiz7vcdv6nzzuiio6xwus2mugdzhn3f2rcxcb7lrsnqboinssxh57ctsric7pxgpov2jgnp5oszjlat6pajreyujtkbcolse477db4l3sf266wifsabdf5aeokvz2wpy6cmukjih5zmumv3ca3s6kln5hkjrqylryrzey6tzjie6vffww6doj23qfcuidtumwah4c36za5xhga2dehmjdiu4c4rvj3woksafh63e65yyefxeldhkffbh2uyeq6tkmgrcqnnwcppk64rbfglxi7vcmxzs4x24nfglrdcz7thpbygxmgxsdxoa4i2tcgpx4nv5atwdsfuewcmegxheglz7cmv4nsxt7dgsdamg5zit2zjfomkrsxywyamkf7ykzpi7fdtbvsdfcc4cgkzawegrok5ocicv5cgfgqzlwz4cfri3qwmfm4ykwt2johbsw2dvlg42rkwx5iqiuqbs53msbilfkibgv7pkrdp6qvipjw3mnejmu3ken46gijkj5i2dqusd5awy262w3dxyk5v6wcla3lymp2nlosaapezqu4ioymd6ajgozdhq6mxdqlprtevtdc4v3rsk4pvamilc22veqmmq75g65ljpec7y6tqdmvstbmi2nwl6hlsw2qayjhc6afvr6rgq5ogs65zyqyyc4qx2swvefcb5v3yyzvfecnrzmilocgvmwffjfdxy6uruxdnwp6fhozbyq6cmvnx2reyiaqezdv7ifktjawoo3th4vumdymhjffbsck7aqqq3komuaaiu7g7xmmcdrypzsvbqp5sn7u3wjv3wfuaclds32sy6wdmsajzrjb3q2c2un5cxnyox3abjw4gtydegudscmw7sbgfdfvdf4gsccrmgenj64txy6akv5rlqyx4cu33aqmnsyzo6ujsqsa4zvksmbl7s5gamczefncv66lmaswwvb7jqj6mgetxtikd5jnajwvyxnx7dovya4etw3agttzlobuxzk5osf54rgamvnr33hv44zcveyxhg3b3ygkibuzwllugf4mdaxdvzc2ua42435jrdujcnvekrng5k6ghk52fjkepanjjhm3xzai5tkg2gidqkjfrkiisgvnhhot6m4jteynemcj7pzyeburutz4vzf4awqkk6o5yivyh7tiraheokp6dcyqagn54l6kj7gwwmq2jqspu4jcnqa4yvxeuwoaezc3kgtzmwqqnkddd4nvfpk2lfcyndjm6gouf4mq6yt2z75tguethtqk7ag5zbtbx5bruf444vjiig3kz7fe652wax5azarwgc2pssajneuw5hfze7w6fbtplsdw6jetzrbjincmtzatdgryzjfylw37nxinqqwi7grildrqvlykiyrgpuzxgpjt6qr4xatttx7wwmw7xnqmuo5ev44ldhelcgmzakowgy2utezcwo2yyaqgidxsyfeprjlfk44y3qd3wg2eusqm6ia5ayszbydfqbyojnyqbjamzobpprkv2ligjft3coyiym4viabiixsrczfmn3ambgpc24rlpyb3wcclq7alhl6ulplkf"
+    },
+    {
+      "name": "pq ohne static-ek",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "addrs": [
+        "/ip6/2001:db8::7/tcp/4100"
+      ],
+      "static_ek": false,
+      "peer_id": "8180c0018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c8fc5f74451d10c05a0036b28a894976661217bb1f346ca46d485355406dbc0a1",
+      "text": "alg1qjmejamayaayvchd3v2at4mv7vjnwlj4xjoxfsthbg7r3fasdpzxjcabwqhw6xepyx3uiuorbqc2aa3lfcujjf3gmeqxxmpti3fenvefgvkanw6augavikjaaeg3qaaaaaaaaaaaaaaaaaahayiai"
+    }
+  ],
+  "aliases": [
+    {
+      "name": "Großbuchstaben (für QR im Alphanumerik-Modus)",
+      "text": "ALG1QJMCF3IBRKEOHXLUBHYZL7KS3MWTZOS5OLFGOCN7DWKBEG7TOSEADNAPN5OIESAEZMAHCBYGCACFONISNNXG65DFNYXGK6DBNVYGYZJON5ZGOBQBXM",
+      "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm"
+    },
+    {
+      "name": "gemischt",
+      "text": "ALG1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm",
+      "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm"
+    },
+    {
+      "name": "Leerraum außen",
+      "text": "  alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm\r\n",
+      "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "leer",
+      "text": ""
+    },
+    {
+      "name": "nur Präfix",
+      "text": "alg1"
+    },
+    {
+      "name": "Präfix eines Tokens",
+      "text": "alt1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcaca"
+    },
+    {
+      "name": "anderes Präfix",
+      "text": "alg2qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcaca"
+    },
+    {
+      "name": "ohne Präfix",
+      "text": "qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcaca"
+    },
+    {
+      "name": "mit Padding",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcaca===="
+    },
+    {
+      "name": "Füllbits nicht null",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcacb"
+    },
+    {
+      "name": "Zeichen außerhalb base32 (1)",
+      "text": "alg1qjmcf31brkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcaca"
+    },
+    {
+      "name": "Zeilenumbruch innen",
+      "text": "alg1qjmcf3ibrkeohxlu\nbhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcaca"
+    },
+    {
+      "name": "Leerzeichen innen",
+      "text": "alg1qjmcf3ibrkeohxlu bhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcaca"
+    },
+    {
+      "name": "CBOR nicht kanonisch",
+      "text": "alg1tabfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiai"
+    },
+    {
+      "name": "Bytes nach dem CBOR",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcacaa"
+    },
+    {
+      "name": "Map statt Array",
+      "text": "alg1ueafqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvy"
+    },
+    {
+      "name": "Array mit einem Element",
+      "text": "alg1qfmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oa"
+    },
+    {
+      "name": "Array mit vier Elementen",
+      "text": "alg1qrmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcacfsbfavmykyhekkn7nlpchba5psqlujmlgpbpbqrdluezmbejiulcno3wdlnvzleslxch443evzjtno3mznaxsozh2clm2qi6y5xd4nzockshgpbgqjooj2i4atwisdd5etz2qrbmbsglzw4xuaykho2nqe4gxztumczk2wfspiqcf34ejkbscdds5qunxockltsuksoztzcwujqzbaao3uzckaybv4mt4ohcajhmhqs26hg6puil4t5izy4nufpclhedfu54jeubu5mucxtfqme2hlp3lq4qcf2isoclqhbf2di6lkoq7hgnjzov74eshu6zccgp5iq5ptoonccdxv5vewtfbq6j3ozouivyqp24mtmalsdmuvz7pyu4ukax35zt3vosjtl7luwkkye7tycmjgfcm2qits4rhh7yypc64roxxvsbmqaizpibdsvoovt6hqtfcskb7olfdfoyqg4xss3pj2smmgc4oeojghu6kkbhvjjnvxq3sow4bivca45dfqb7aw7wihnzzqgqzb3ci2fhaxenko5tsuqbj7wzhxogbbnzcyz2rjij6vgbehu2tbuiudlnqt32xxeijjs52h5itf6mxf6xdjjs4iywp4z3yobv3bv4q53qhcguyrt57dnpie5q4rnbfqtbbvzzbs6pytfpdmv47yzuqydbxoke6wkjltcumv6fwadcrp6cwl2hzi4ynmqziqxarswifrbulsxlqsavpirrjugk5wparmkg4ftblhgcvu6slrymvwq5kzxgukvv7kecfeamxo3eqkczksajvp32ui37ufkd2nw3djclfg2rdphrsckspkgq4feq7ifwgxwvwy56cxnpvqsyg26dd6tk3uqadzgmfhcdwda7qcjtwiz4htfy4c34mzfmyyxfo4msxd5idccywwvjeddeh7jxxk2lzax6hu4a3fmuylcgtns7r24vwuagcjyxqbnmpujuhlruxxooeggaxef6uvvjbiqpno6ggnjjatmolcc3qrvlfrjkji56hvenfy3nt7rj3wioehqtfln6ujgcaebgi5p2bku2ifttw4z7fnda6db2jjimqsxyeeeg2ttfaacfhzx53daq4od6mvimd7mtp5g5sno5rnaasy4w6uwhvq3eqcomkio4gqwvdpiv3odv6yaknxbu6azbva4qtfx4qjriznizpbuqqulbrdkpxe56hqcvpmk4gf7avg6yeddmwglxvcmueqhgnkutak74xjqdawjblivpxs3aevvvip2mcptbre542cq7klicnvof3n7y3voahbe5wybu46k3qnf6kxlurppejqdflmo6z5phgivjgfzzwyo6bssangns25brpdayfy5oiwvahgxg7kmi5citnjculjxkxrr2xorkkrdydkkj3g56ichm2rwrsa4csjmkscervljz3u7thcmzgdjdasp36obanene6pfojpafucsxtxocfob742eibzdst7qyweabtppc7sspzvvtegsmet5hcitmahgfnzfftqbgiw2ru6lfuedkqyy7dnjl2wsziwdi2lhrtvbpdehwe6wp7mzvbez44cxybxoimyn7imnbphhfkkcbw2wpzjhxovqf7igienrqwt4uqcljffxjzojh5xrim324q5xsje6mikkdite6ieyzuogkjoc5w73n2dmefshzukcy4mfk6csgejt5gnzt2m7uepfye44575vtfx53mdfdxjfphcyzzcyrtgictvrwgvezgivtwwgaebsa54wbjd4kkzkxhgg4a65rwrfeudhsahigewioazmaodsloeakidglql34kvos2bsjm6ytwcgdhfkaakcf4uiwjldoydajtywxek36ao5qqs4hycz27vc322ria"
+    },
+    {
+      "name": "Peer-ID als Text",
+      "text": "alg1qj4dqyrvovqxs5tdnbsdg5rsmf2di3lwg53gu3txnrvdi6dkn54gm43unbrgon3sgntgc43eob5hq2tdmfrho4lio43hqymbjacmwadra4dbaba"
+    },
+    {
+      "name": "Peer-ID ungültig (Torsionsanteil)",
+      "text": "alg1qjmcf3ibtbiz5lptlomvem5vdnonepu4ywriwy43ljfpb3eqhs4wbwa3pamycsaezmahcbygcaca"
+    },
+    {
+      "name": "Peer-ID mit falschem Präfix",
+      "text": "alg1qjmcf3icrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcaca"
+    },
+    {
+      "name": "Adressen keine Liste",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oeqbglabyqobqqaq"
+    },
+    {
+      "name": "Adresse als Text",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oic6azf5uxanbpgiydglrqfyytcmzog4xxiy3qf42dcmbq"
+    },
+    {
+      "name": "Adresse ungültig (ip4 abgeschnitten)",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicraeaebag"
+    },
+    {
+      "name": "17 Adressen",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5ojcvbjeaaq3oaaaaaaaaaaaaaaaaaaaedbabcufeqacdnyaaaaaaaaaaaaaaaaaabameafkqusaainxaaaaaaaaaaaaaaaaaaagbqqazkcsiabbw4aaaaaaaaaaaaaaaaaabagcadvikjaaeg3qaaaaaaaaaaaaaaaaaafayiaqvbjeaaq3oaaaaaaaaaaaaaaaaaaaydbackufeqacdnyaaaaaaaaaaaaaaaaaadqmeakkqusaainxaaaaaaaaaaaaaaaaaaaqbqqbnkcsiabbw4aaaaaaaaaaaaaaaaaacigcagfikjaaeg3qaaaaaaaaaaaaaaaaaakayia2vbjeaaq3oaaaaaaaaaaaaaaaaaabmdbadsufeqacdnyaaaaaaaaaaaaaaaaaagameapkqusaainxaaaaaaaaaaaaaaaaaaa2bqqcbkcsiabbw4aaaaaaaaaaaaaaaaaadqgcaivikjaaeg3qaaaaaaaaaaaaaaaaaapayibevbjeaaq3oaaaaaaaaaaaaaaaaaacadbae2iaqaqeayeayaac"
+    },
+    {
+      "name": "größer als 1 KB",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5ojawcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbgayc4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbgays4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbgazc4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbgazs4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbga2c4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbga2s4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbga3c4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbga3s4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbga4c4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbga4s4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbgeyc4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbgeys4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbgezc4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbgezs4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbge2c4zlymfwxa3dfayiaiwcjgvcgcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbge2s4zlymfwxa3dfayiai"
+    },
+    {
+      "name": "static-ek im Profil classic",
+      "text": "alg1qnmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcacfsbfavmykyhekkn7nlpchba5psqlujmlgpbpbqrdluezmbejiulcno3wdlnvzleslxch443evzjtno3mznaxsozh2clm2qi6y5xd4nzockshgpbgqjooj2i4atwisdd5etz2qrbmbsglzw4xuaykho2nqe4gxztumczk2wfspiqcf34ejkbscdds5qunxockltsuksoztzcwujqzbaao3uzckaybv4mt4ohcajhmhqs26hg6puil4t5izy4nufpclhedfu54jeubu5mucxtfqme2hlp3lq4qcf2isoclqhbf2di6lkoq7hgnjzov74eshu6zccgp5iq5ptoonccdxv5vewtfbq6j3ozouivyqp24mtmalsdmuvz7pyu4ukax35zt3vosjtl7luwkkye7tycmjgfcm2qits4rhh7yypc64roxxvsbmqaizpibdsvoovt6hqtfcskb7olfdfoyqg4xss3pj2smmgc4oeojghu6kkbhvjjnvxq3sow4bivca45dfqb7aw7wihnzzqgqzb3ci2fhaxenko5tsuqbj7wzhxogbbnzcyz2rjij6vgbehu2tbuiudlnqt32xxeijjs52h5itf6mxf6xdjjs4iywp4z3yobv3bv4q53qhcguyrt57dnpie5q4rnbfqtbbvzzbs6pytfpdmv47yzuqydbxoke6wkjltcumv6fwadcrp6cwl2hzi4ynmqziqxarswifrbulsxlqsavpirrjugk5wparmkg4ftblhgcvu6slrymvwq5kzxgukvv7kecfeamxo3eqkczksajvp32ui37ufkd2nw3djclfg2rdphrsckspkgq4feq7ifwgxwvwy56cxnpvqsyg26dd6tk3uqadzgmfhcdwda7qcjtwiz4htfy4c34mzfmyyxfo4msxd5idccywwvjeddeh7jxxk2lzax6hu4a3fmuylcgtns7r24vwuagcjyxqbnmpujuhlruxxooeggaxef6uvvjbiqpno6ggnjjatmolcc3qrvlfrjkji56hvenfy3nt7rj3wioehqtfln6ujgcaebgi5p2bku2ifttw4z7fnda6db2jjimqsxyeeeg2ttfaacfhzx53daq4od6mvimd7mtp5g5sno5rnaasy4w6uwhvq3eqcomkio4gqwvdpiv3odv6yaknxbu6azbva4qtfx4qjriznizpbuqqulbrdkpxe56hqcvpmk4gf7avg6yeddmwglxvcmueqhgnkutak74xjqdawjblivpxs3aevvvip2mcptbre542cq7klicnvof3n7y3voahbe5wybu46k3qnf6kxlurppejqdflmo6z5phgivjgfzzwyo6bssangns25brpdayfy5oiwvahgxg7kmi5citnjculjxkxrr2xorkkrdydkkj3g56ichm2rwrsa4csjmkscervljz3u7thcmzgdjdasp36obanene6pfojpafucsxtxocfob742eibzdst7qyweabtppc7sspzvvtegsmet5hcitmahgfnzfftqbgiw2ru6lfuedkqyy7dnjl2wsziwdi2lhrtvbpdehwe6wp7mzvbez44cxybxoimyn7imnbphhfkkcbw2wpzjhxovqf7igienrqwt4uqcljffxjzojh5xrim324q5xsje6mikkdite6ieyzuogkjoc5w73n2dmefshzukcy4mfk6csgejt5gnzt2m7uepfye44575vtfx53mdfdxjfphcyzzcyrtgictvrwgvezgivtwwgaebsa54wbjd4kkzkxhgg4a65rwrfeudhsahigewioazmaodsloeakidglql34kvos2bsjm6ytwcgdhfkaakcf4uiwjldoydajtywxek36ao5qqs4hycz27vc322ri"
+    },
+    {
+      "name": "static-ek eines anderen Schlüssels",
+      "text": "alg1qnmejamayaayvchd3v2at4mv7vjnwlj4xjoxfsthbg7r3fasdpzxjcabwqhw6xepyx3uiuorbqc2aa3lfcujjf3gmeqxxmpti3fenvefgvkanw6augauqbglabyqobqqarmqjiabykvndjyexyeasqnbu6pennt7liaqvauhidlg64wwgovbwk4whsb7v4y57fqtwqficg27go6oqnidyumtnekg6wr3wnotdj7mpfqoyclev4jlsyxeanfuc62rozmh7nnil7dxzn3wejveqt4ssr3vxzghjcnup6ubmenrfowkdjkxrsezd6whgmqgrm3iu7h2ugojhjvt3h5vx74apalbqqhv3f4tkhgayoufvfxrvzstvtip7deveftydbefs224deazthmeeffv3o5r5f32m55txtuiuujvmmrgpal2allsjusywl7swrirsrf4ifazsokl7qetg3gvev6cuiyqfgriv5gl6jujt2a6negckvavbbn342muhovqv2hmlr7scblcrfjdqngepz7bax6khkjphre44o3nf4sigmwfd6yew3yug2lr7inw44zcyibyyfxhicowi2zk7gmyt3ukvslhha4lohl5gvjit5leygvwdphmmjyxlm2i6uqyxf4mdytv6qtcw6jfisqn4smp7egd652ycwrqhdhgwcy46omvz3fn3ssrlv43blnnsxqfsndtaz2fygya763wpyqqtf2mrsz2psooqayaym5yoyzerdnfoxbkxnjlqvavnjtxxicrnpjfeuz6sr3m2magoqzgjg73hiajcb54m6ukk2jh7vnyznbrfbfqhtfdxcre4i5glreyuc7jvbzhmmjqpgbwer5evn54gbtdxntd5rwjrwcdqizbzmmwgtvnctmn5sq6kn45cwwby2dyeufxuetrxfjtko3w4vjmjqivrxv6mzf5kgutb6um35ac7k74qumfk6dy7bc7jgc33gemezxwnug2el4p6zeh6o34z4ulhimgenvsfodmve5skot4d6rwvkftrfd7u4a3ncq2tbn7nbmgveccplo6ag4huz5wthdyqtacluu3p6rnhcgwemgtz54zneisqzmyd4jmiekt6aq6prf427lew4gkr5jqxntvyg6u6i3cnbjyoowftqgmui4tpabydqn3j6kdnshhqqo3io65ti6eqzz7zm5qdm7abimkoycoeuzs4iv2fttbmyjjuhtjmrm3ursj2fnpzglu7qdrmt5vom2cakmr7ns2qaalroveztx4tcd36dgsykfl2sekxp54qg5fuf6y3qmjyv4hdo3atnwklhhrlfnrxg3o7jbrwu5r4enycphlzomlm4toskuamvlercwtdyowcv6uzgyxlevjmdccaulllr5ugp77sjz4tjbnhqalhdmllanbptqepbpah5brwiwm4iguwl7xhblg3asmo6ybeeycrlnxburcw76kafwvmnsu24ekncbhz6oyxp2qy6prjasaeybiwqbqxumrqwpp4yxt5bvid7bat2ie2cfawb7pjavc5derg6usx75duchnlhsdc4azzugjfv3kw5fuf5wnwvgjk6toqawlhemicauegq6alpxiwz2z5vvwqqqietzqbxwgk5mkjnbljr3edkksxxqavkwnrg7pjpbpcil6dnc4zkryz3dlbrbvlokzfe6ggavgwblsfcflornz5jveeu4k4xwamyxfrkdgy3fxogppgjebfreyusawxm55xjvasa2ayrn25quqdxovsnpjekknoiba4i2sqkumwhkreen2uyys3igr3s3f7jjy2hsefsvulphjmokqfwywuuqbznlxscbzdedgaqweu6v2524e2isvrodrmikw2zy2w53qe5lwjwghqanuq76d4yuduicdeosisu4dogj3cz4ukn55dfe7rmix6l2zjtcjsdw4gz6uqamhvmmafadrrpelhg7asle6gx3hvlqttxmcjaqyceii5thj2uxf74l2qp2u5dmfs"
+    },
+    {
+      "name": "static-ek zu kurz",
+      "text": "alg1qnmejamayaayvchd3v2at4mv7vjnwlj4xjoxfsthbg7r3fasdpzxjcabwqhw6xepyx3uiuorbqc2aa3lfcujjf3gmeqxxmpti3fenvefgvkanw6augauqbglabyqobqqarmqjh5lgcwbzcstp3k3yryihl4uc5clcztylymei25bglajckfcytlw5q23nokzes5yr7hgzfokm3lw3glif4twj6qs3guchwhny7dolqsurztyjucltsoshae5seqy7je6oueilamrs6nxf5agcr3wtmbhbv6m5dawkwvrmt2earo7bckqmqqy4xmfdn3qss44vcutwm6ivvcmgiiadw5gisqganpde7dryqcj3b4ewxrzxt5cc7e7kgohdnblyszzaznhpcjfanhlfav4zmdbgr23624hearosetqs4byjoq2hs2tuhzztkolvp7ber5hwiqrt7kehl43ttiqq55pnjfuzimhso3wlvcfoed6xde3ac4q3ffop36fhfcqf67om65lusm2725fsswbh46atcjritguce4xejz76gdyxxelv55mqleacgl2ai4vltvm7r4eziusqp3szizlwebxf4uw32outdbqxdrdsjr5hssqj5kklnn4g4tvxakfiqhhizmapyfx5sb3oombugioysgrjyfzdktxm4veakp5wj53rqiloiwgoukkcpvjqjb5guyncfa23me66v5zcckmxor7kezptfzpvy2kmxcgft7go6dqnoynpeho4byrvgem7py3l2bhmhelijmeyinooimxt6ezly3fph6gnegayn3srhvssk4yvdfprnqayul7qvs6r6khgdlegkefyemvsbminc4v24eqfl2emknbsxntyelcrxbmykzzqvnhus4odfnuhkwnzvcvnp2rarjadf3wzecqwkuqcnl66vcg75bkq6tnwy2iszjwui3z4mqsut2ruhbjeh2bnrv5vnwhpqv3l5mewbwxqy7u2w5eaa6jtbjyq5qyh4asm5sgpb4zohaw7dgjlggfzlxdevy7kayqwfvvkjayzb72n52ws6if7r5hagzlfgcyru3mx4oxfnvabqsof4alld5cnb24nf53trbrqfzbpvfnkiked3lxrrtkkie3dsyqw4enkzmkkskhpr5jdjog3m74ko5sdrb4ezk3pvcjqqbajshl6qkvgsbm45xgpzliyhqyoskkdeev6bbbbwu4ziaarj6n7oyyehdq7tfkda73e37jxmtlxmliaewhfxvfr5mgzeattcsdxbufvi32fo3q5pwactnynhqginiheezn7ecmkglkglyneefcymi2t5zhpr4avl3cxbrpyfjxwbay3frs55itfbebztkveycx7f2mayfsik2fl54wybfnnkd6tat4ymjhpgquh2s2atnlro3p6g5lqbyjhnwanhhsw4djpsv25el3zcmazk3dxwplzzsfkjroonwdxqmuqdjtmwximlyygbohlsfvibzvzx2tchise3kivc2n2v4mov3uksui6a2ssozxpsar3gunumqhauslcuqrenk2oo5h4zytgjq2iyet67tqidjdjhtzlslybnauv453qrlqp7grcaoi4u74gfraam33yx4ut6nnmzbutbe7jyse3abzrlojjm4ajsfwunhsznba2ugghy3kk6vuwkfq2gsz4m5ilyzb5rhvt73gnijgphav6an3sdgdp2ddilzzzksqqnwvt6kj53vmbp2bsbdmmfu7feas2jjn2olsj7n4kdg6xehn4sjhtccsq2ezhsbggndrsslqxnx63oq3bbmr6ncqwhdbkxqurrcm7jtom6th5bdzobhhhp7nmzn7o3azi52jlzywgoiwemzsau5mnrvjgjsfm5vrqbamqhpfqki7cswkvzzrxahxmnujjfaz4qb2brfsdqgladq4s3racsazs4c67cvluwqmslhwe5qrqzzkqacqrpfcfsky3waycm6fvzcw7qdxmeexb6awox5iw6wq"
+    },
+    {
+      "name": "static-ek als Text",
+      "text": "alg1qnmejamayaayvchd3v2at4mv7vjnwlj4xjoxfsthbg7r3fasdpzxjcabwqhw6xepyx3uiuorbqc2aa3lfcujjf3gmeqxxmpti3fenvefgvkanw6augauqbglabyqobqqarrgk2y"
+    }
+  ]
+}

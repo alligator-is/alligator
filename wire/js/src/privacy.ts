@@ -1,0 +1,127 @@
+/**
+ * Auskunft und Löschung (SPEC 14.4, PLANUNG 3b.6): `admin.privacy.export` und
+ * `admin.privacy.delete`. Gewöhnliche Admin-Methoden; ein Knoten speichert zu einer Peer-ID:
+ * Tokens im Speicher `tokens/` (und dieselben im Authorizer), Einträge im Audit-Log (als
+ * Pseudonym, 14.3), den statischen ML-KEM-Schlüssel im Cache und offene Verbindungen.
+ *
+ * Gleich in Go (`privacy.go`) und Rust (`privacy.rs`).
+ */
+import { bundleValue, storeEntries, storeRemove } from "./access.ts";
+import { type AdminState, ADMIN_DESCRIBE, peerValue } from "./admin.ts";
+import { AUDIT_KEEP_MS, type AuditEntry, auditEntryValue, auditPseudonym, readAudit } from "./audit.ts";
+import { removePeer, type TokenBundle } from "./authorizer.ts";
+import { tokenHolders, tokenRevocationIds } from "./biscuit.ts";
+import { equalBytes, toHex } from "./bytes.ts";
+import { CODE } from "./callstate.ts";
+import type { Value } from "./cbor.ts";
+import { parsePeerId } from "./identity.ts";
+import type { NodeSetup } from "./node.ts";
+import { forgetStaticKey, keyCacheOf } from "./pq.ts";
+import { revokedIds } from "./revocations.ts";
+import { callError, type ServiceMethod } from "./rpc.ts";
+
+/** IDs der beiden Methoden, wenn der Aufrufer keine anderen wählt (nach 40–54). */
+export const ADMIN_PRIVACY_IDS = { export: 55, delete: 56 } as const;
+
+function holds(b: TokenBundle, peer: Uint8Array): boolean {
+	try {
+		return tokenHolders(b.token).some((h) => equalBytes(h, peer));
+	} catch {
+		return false;
+	}
+}
+
+/** Tokens im Speicher, deren Holder der Peer ist, aufsteigend nach token-ref. */
+function tokensOf(n: NodeSetup, peer: Uint8Array): Array<{ ref: Uint8Array; bundle: TokenBundle }> {
+	const store = n.rpc.access?.store;
+	if (!store) return [];
+	return storeEntries(store)
+		.filter((e) => holds(e.bundle, peer))
+		.sort((a, b) => (toHex(a.ref) < toHex(b.ref) ? -1 : 1));
+}
+
+/** Einträge des Audit-Logs zu diesem Peer: Pseudonym mit jedem vorhandenen log-key (14.3). */
+function logOf(n: NodeSetup, peer: Uint8Array): AuditEntry[] {
+	const log = n.rpc.audit;
+	if (!log) return [];
+	const names = log.keys.map((k) => toHex(auditPseudonym(k.key, peer)));
+	return readAudit(log, 0).filter((e) => e.peer !== null && names.includes(toHex(e.peer)));
+}
+
+function peerArg(args: Value[]): Uint8Array {
+	const p = args[0];
+	if (!(p instanceof Uint8Array)) throw callError(CODE.badRequest, "peer-id muss bstr sein");
+	try {
+		parsePeerId(p);
+	} catch {
+		throw callError(CODE.badRequest, "keine gültige Peer-ID");
+	}
+	return p;
+}
+
+/**
+ * Auskunft: `{peer-id, tokens: [* token-bundle], log: [* audit-entry],
+ * verbindungen: [* peer-info], schluessel: [* bstr]}` (Anhang C, `privacy-export`).
+ */
+export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
+	const ek = keyCacheOf(n.handshake).keys.get(toHex(peer))?.ek;
+	return {
+		"peer-id": peer,
+		tokens: tokensOf(n, peer).map((e) => bundleValue(e.bundle)),
+		log: logOf(n, peer).map(auditEntryValue),
+		verbindungen: [...s.conns.values()].filter((r) => equalBytes(r.peer, peer)).map((r) => peerValue(r)),
+		schluessel: ek ? [ek.slice()] : [],
+	};
+}
+
+/**
+ * Löschung: Tokens (Speicher und Authorizer) und der statische Schlüssel gehen sofort.
+ * Es bleiben bis zum Ende ihrer Frist (14.3) die Einträge im Audit-Log und die Widerrufe,
+ * die Tokens des Peers betreffen; offene Verbindungen bleiben offen, aber ohne Tokens.
+ * `{geloescht: {tokens, schluessel}, bleibt: {log, log-bis, widerrufe, verbindungen}}`.
+ */
+export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
+	const tokens = tokensOf(n, peer);
+	const revoked = new Set((n.rpc.revocations ? revokedIds(n.rpc.revocations) : []).map(toHex));
+	let widerrufe = 0;
+	for (const t of tokens) {
+		try {
+			widerrufe += tokenRevocationIds(t.bundle.token).filter((id) => revoked.has(toHex(id))).length;
+		} catch {
+			// kaputtes Token: keine IDs
+		}
+	}
+	let deleted = 0;
+	for (const t of tokens) if (n.rpc.access && storeRemove(n.rpc.access.store, t.ref)) deleted++;
+	removePeer(n.authorizer, peer);
+	const key = forgetStaticKey(keyCacheOf(n.handshake), peer) ? 1 : 0;
+	const log = logOf(n, peer);
+	const last = log.reduce((m, e) => Math.max(m, e.time), -1);
+	return {
+		geloescht: { tokens: deleted, schluessel: key },
+		bleibt: {
+			log: log.length,
+			"log-bis": last < 0 ? null : last + AUDIT_KEEP_MS,
+			widerrufe,
+			verbindungen: [...s.conns.values()].filter((r) => equalBytes(r.peer, peer)).length,
+		},
+	};
+}
+
+/** Die beiden Methoden für einen Knoten aus node.json. */
+export function adminPrivacyMethods(n: NodeSetup, s: AdminState, ids: { export: number; delete: number } = ADMIN_PRIVACY_IDS): ServiceMethod[] {
+	return [
+		{
+			name: "admin.privacy.export",
+			describe: ADMIN_DESCRIBE["admin.privacy.export"]!,
+			id: ids.export,
+			handler: (c) => privacyExport(n, s, peerArg(c.args)),
+		},
+		{
+			name: "admin.privacy.delete",
+			describe: ADMIN_DESCRIBE["admin.privacy.delete"]!,
+			id: ids.delete,
+			handler: (c) => privacyDelete(n, s, peerArg(c.args)),
+		},
+	];
+}

@@ -1,0 +1,20 @@
+# TypeScript / Node
+node_modules/
+*.tsbuildinfo
+dist-browser/
+
+# Rust
+target/
+
+# Go
+/go/bin/
+
+# Editor, System
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Geheimnisse: Seeds und Root-Schlüsseldateien nie einchecken
+*.seed
+*.root
