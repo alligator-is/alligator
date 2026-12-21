@@ -4,15 +4,17 @@
  * here right after; an unlocked root locks itself after 15 minutes without use.
  */
 import { useEffect, useState } from "react"
-import { Button, Caption1, Field, Input, Radio, RadioGroup, Switch, Text, Tooltip, tokens } from "@fluentui/react-components"
+import {
+	Button, Caption1, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Radio, RadioGroup, Switch, Text, Tooltip, tokens,
+} from "@fluentui/react-components"
 import { DocumentSearchRegular, KeyMultipleRegular, KeyRegular, LockClosedRegular, LockOpenRegular, QrCodeRegular, ShieldDismissRegular, SignatureRegular, TicketDiagonalRegular } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
-	ConnectionServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
-	type IShellService, type IssuedToken, type Revoked, type TicketInfo, type TokenInfo,
+	ConnectionServiceIdentity, SettingsServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
+	type IShellService, type IssuedToken, type RootInfo, type Revoked, type TicketInfo, type TokenInfo,
 } from "../core/identities.ts"
 import { words } from "../services/admin-forms.ts"
-import { expiryFromDays, locksIn, MAX_TOKEN_DAYS, rootFor, svgDataUrl } from "../services/signing-forms.ts"
+import { expiryFromDays, LAST_ROOT_KEY, locksIn, MAX_TOKEN_DAYS, rootFor, svgDataUrl } from "../services/signing-forms.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
@@ -43,7 +45,8 @@ export function KeysPanel() {
 	const selected = useStore(signing.selected)
 	const { id, network } = useSelectedNode()
 	const action = useAction()
-	const [path, setPath] = useState("")
+	const settings = useOptionalService(SettingsServiceIdentity)
+	const [path, setPath] = useState(() => settings?.get<string>(LAST_ROOT_KEY, "") ?? "")
 	const [passphrase, setPassphrase] = useState("")
 	const [repeat, setRepeat] = useState("")
 	const [profile, setProfile] = useState<"pq" | "classic">("pq")
@@ -60,7 +63,7 @@ export function KeysPanel() {
 		setPassphrase("")
 		setRepeat("")
 		void action.run(creating ? "signing.rootCreated" : "signing.unlocked",
-			() => creating ? signing.createRoot(path, profile, pass) : signing.unlock(path, pass))
+			async () => settings?.set(LAST_ROOT_KEY, (await (creating ? signing.createRoot(path, profile, pass) : signing.unlock(path, pass))).path))
 	}
 	return (
 		<div className={styles.root}>
@@ -132,6 +135,48 @@ export function KeysPanel() {
 	)
 }
 
+/** Small dialog: the passphrase of a root file, sent once to the Rust part to unlock it, then cleared. */
+export function PassphraseDialog({ open, path, onClose, onUnlocked }: { open: boolean, path: string, onClose: () => void, onUnlocked: (root: RootInfo) => void }) {
+	const t = useText()
+	const signing = useService(SigningServiceIdentity)
+	const [pass, setPass] = useState("")
+	const [busy, setBusy] = useState(false)
+	const [failed, setFailed] = useState(false)
+	const unlock = async () => {
+		const p = pass
+		setPass("")
+		setBusy(true)
+		setFailed(false)
+		try {
+			onUnlocked(await signing.unlock(path, p))
+		} catch {
+			setFailed(true)
+		} finally {
+			setBusy(false)
+		}
+	}
+	const close = () => { setPass(""); setFailed(false); onClose() }
+	return (
+		<Dialog open={open} onOpenChange={(_, d) => { if (!d.open) close() }}>
+			<DialogSurface style={{ maxWidth: 420 }}>
+				<DialogBody>
+					<DialogTitle>{t("signing.passTitle")}</DialogTitle>
+					<DialogContent style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+						<Caption1>{t("signing.passFor", { file: path.split(/[\\/]/).pop() ?? path })}</Caption1>
+						<Field label={t("signing.passphrase")} validationMessage={failed ? t("signing.passWrong") : undefined}>
+							<SecretInput autoFocus value={pass} onChange={(_, d) => setPass(d.value)} onKeyDown={(e) => { if (e.key === "Enter" && pass && !busy) void unlock() }} />
+						</Field>
+					</DialogContent>
+					<DialogActions>
+						<Button onClick={close}>{t("signing.cancel")}</Button>
+						<Button appearance="primary" icon={<SignatureRegular />} disabled={!pass || busy} onClick={() => void unlock()}>{t("signing.sign")}</Button>
+					</DialogActions>
+				</DialogBody>
+			</DialogSurface>
+		</Dialog>
+	)
+}
+
 /** Panel "Issue token": a token for a peer, signed with the selected unlocked root. */
 export function IssuePanel() {
 	const styles = useViewStyles()
@@ -149,22 +194,34 @@ export function IssuePanel() {
 	const [days, setDays] = useState("30")
 	const [out, setOut] = useState("")
 	const [issued, setIssued] = useState<{ token: IssuedToken, holder: string, info?: TokenInfo }>()
+	const settings = useOptionalService(SettingsServiceIdentity)
+	const [rootPath, setRootPath] = useState(() => settings?.get<string>(LAST_ROOT_KEY, "") ?? "")
+	const [asking, setAsking] = useState(false)
 	const root = roots.find((r) => r.path === selected)
 	const expires = expiryFromDays(days, Date.now())
-	const ready = root !== undefined && holder.trim() !== "" && expires !== undefined
-	const issue = () => void action.run("signing.issued", async () => {
+	const ready = (root !== undefined || rootPath.trim() !== "") && holder.trim() !== "" && expires !== undefined
+	const issueWith = (r: RootInfo) => action.run("signing.issued", async () => {
 		const token = await signing.issue({
-			root: root!.path, holder: holder.trim(), rights: words(rights), prefixes: words(prefixes), groups: words(groups),
+			root: r.path, holder: holder.trim(), rights: words(rights), prefixes: words(prefixes), groups: words(groups),
 			expiresMs: expiryFromDays(days, Date.now())!, out: out.trim() || undefined,
 		})
-		const info = await signing.inspect(token.token, root!.rootId).catch(() => undefined)
+		const info = await signing.inspect(token.token, r.rootId).catch(() => undefined)
 		setIssued({ token, holder: holder.trim(), info })
 	})
+	// without an unlocked root the passphrase is asked for right here, in a small dialog
+	const issue = () => root ? void issueWith(root) : setAsking(true)
 	return (
 		<div className={styles.root}>
-			<Caption1 className={styles.hint}>
-				{root ? t("signing.issueWith", { file: root.path.split(/[\\/]/).pop() ?? root.path, profile: root.profile }) : t("signing.unlockFirst")}
-			</Caption1>
+			{root ? (
+				<Caption1 className={styles.hint}>{t("signing.issueWith", { file: root.path.split(/[\\/]/).pop() ?? root.path, profile: root.profile })}</Caption1>
+			) : (
+				<Field label={t("signing.rootFile")} hint={t("signing.askedWhenSigning")}>
+					<PathInput kind="open" filter={["Root", ["root"]]} value={rootPath} placeholder={"C:\\…\\root-pq.root"}
+						onChange={(_, d) => setRootPath(d.value)} onPick={setRootPath} />
+				</Field>
+			)}
+			<PassphraseDialog open={asking} path={rootPath.trim()} onClose={() => setAsking(false)}
+				onUnlocked={(r) => { settings?.set(LAST_ROOT_KEY, r.path); setAsking(false); void issueWith(r) }} />
 			<Field label={t("signing.holder")} hint={t("signing.holderHint")}>
 				<div className={styles.row}>
 					<IdInput className={styles.grow} value={holder} onChange={(_, d) => setHolder(d.value)} />
@@ -347,18 +404,17 @@ export function TicketPanel() {
 	)
 }
 
-/** Registers the workspace "Signing" and its panels. */
+/** Registers the signing panels in the area "Access". */
 export function addSigning(shell: IShellService): IDisposable {
 	const parts = [
-		shell.addWorkspace({ key: "sign", title: "workspace.sign", icon: SignatureRegular, order: 20, description: "workspace.sign.desc" }),
-		shell.addPanel({ key: "keys", title: "signing.keys", icon: KeyMultipleRegular, content: KeysPanel, defaultDock: "left", order: 10, workspaces: ["sign"] }),
-		shell.addPanel({ key: "inspect", title: "signing.inspectTitle", icon: DocumentSearchRegular, content: InspectPanel, defaultDock: "right", order: 10, workspaces: ["sign"] }),
-		shell.addPanel({ key: "ticket", title: "signing.ticketTitle", icon: QrCodeRegular, content: TicketPanel, defaultDock: "right", order: 20, workspaces: ["sign"] }),
+		shell.addPanel({ key: "keys", title: "signing.keys", icon: KeyMultipleRegular, content: KeysPanel, defaultDock: "left", order: 10, workspaces: ["access"] }),
+		shell.addPanel({ key: "ticket", title: "signing.ticketTitle", icon: QrCodeRegular, content: TicketPanel, defaultDock: "bottom", order: 10, workspaces: ["access"] }),
+		shell.addPanel({ key: "inspect", title: "signing.inspectTitle", icon: DocumentSearchRegular, content: InspectPanel, defaultDock: "bottom", order: 20, workspaces: ["access"], expert: true }),
 	]
 	return { dispose: () => parts.forEach((p) => p.dispose()) }
 }
 
-/** Extension "Signing": root file, tokens and tickets in their own workspace. */
+/** Extension "Signing": root file, tokens and tickets in the area "Access". */
 export const signingExtension = defineService({
 	friendlyName: "signing",
 	consumes: [ShellServiceIdentity],

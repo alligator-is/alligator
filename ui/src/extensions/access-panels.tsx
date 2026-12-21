@@ -205,11 +205,11 @@ export function RevocationsPanel() {
 /** Registers the workspace "Access" and its panels (right dock); the nodes panel is in every workspace. */
 export function addAccess(shell: IShellService): IDisposable {
 	const parts = [
-		shell.addWorkspace({ key: "access", title: "workspace.access", icon: ShieldKeyholeRegular, order: 10, description: "workspace.access.desc" }),
-		shell.addPanel({ key: "roots", title: "roots.title", icon: KeyRegular, content: RootsPanel, defaultDock: "right", order: 0, workspaces: ["access"] }),
+		shell.addWorkspace({ key: "access", title: "workspace.access", icon: ShieldKeyholeRegular, order: 20, description: "workspace.access.desc" }),
+		shell.addPanel({ key: "roots", title: "roots.title", icon: KeyRegular, content: RootsPanel, defaultDock: "right", order: 20, workspaces: ["access"], expert: true }),
 		shell.addPanel({ key: "groups", title: "groups.title", icon: PeopleTeamRegular, content: GroupsPanel, defaultDock: "right", order: 10, workspaces: ["access"] }),
-		shell.addPanel({ key: "tokens", title: "tokens.title", icon: TicketDiagonalRegular, content: TokensPanel, defaultDock: "right", order: 20, workspaces: ["access"] }),
-		shell.addPanel({ key: "revocations", title: "revocations.title", icon: ShieldDismissRegular, content: RevocationsPanel, defaultDock: "right", order: 30, workspaces: ["access"] }),
+		shell.addPanel({ key: "tokens", title: "tokens.title", icon: TicketDiagonalRegular, content: TokensPanel, defaultDock: "right", order: 30, workspaces: ["access"], expert: true }),
+		shell.addPanel({ key: "revocations", title: "revocations.title", icon: ShieldDismissRegular, content: RevocationsPanel, defaultDock: "right", order: 40, workspaces: ["access"], expert: true }),
 	]
 	return { dispose: () => parts.forEach((p) => p.dispose()) }
 }

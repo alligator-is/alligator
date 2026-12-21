@@ -13,11 +13,12 @@ import { generatePassphrase, PASSPHRASE_MIN } from "../services/passphrase.ts"
 import { printSheet } from "../services/emergency-sheet.ts"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
-	CommandServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
+	CommandServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, SettingsServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
 	type ICommandService, type IShellService,
 } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
 import { firstNetworkPlan, joinPath, randomAppKey } from "../services/first-network.ts"
+import { LAST_ROOT_KEY } from "../services/signing-forms.ts"
 import { errorText } from "../services/network-service.ts"
 import { I18nServiceIdentity } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
@@ -69,6 +70,7 @@ function Wizard() {
 	const t = useText()
 	const shown = useStore(open)
 	const signing = useService(SigningServiceIdentity)
+	const settings = useOptionalService(SettingsServiceIdentity)
 	const run = useService(RunServiceIdentity)
 	const network = useService(NetworkServiceIdentity)
 	const shell = useService(ShellServiceIdentity)
@@ -203,6 +205,7 @@ function Wizard() {
 		setError(undefined)
 		try {
 			const root = await step("root", () => signing.createRoot(plan.root, profile, pass))
+			settings?.set(LAST_ROOT_KEY, root.path)
 			setDonePass(pass)
 			setPass("")
 			setPass2("")
@@ -328,7 +331,7 @@ function Wizard() {
 							<Button onClick={() => warnLeave()}>{t("wizard.leaveAnyway")}</Button>
 						</> : result ? <>
 							<Button appearance="primary" onClick={() => leave(() => { close(); shell.selectWorkspace("overview") })}>{t("wizard.toOverview")}</Button>
-							<Button onClick={() => leave(() => { close(); shell.selectWorkspace("sign") })}>{t("wizard.toSign")}</Button>
+							<Button onClick={() => leave(() => { close(); shell.selectWorkspace("access") })}>{t("wizard.toSign")}</Button>
 						</> : failed ? <>
 							<Button appearance="primary" onClick={() => { setSteps({}); setError(undefined); if (mode === "new") { setPass(generatePassphrase()); setOwn(false) } }}>{t("wizard.back")}</Button>
 							<Button onClick={close}>{t("wizard.cancel")}</Button>

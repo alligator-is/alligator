@@ -75,7 +75,7 @@ function RootItem() {
 	const soon = Number.isFinite(left) && left < 120
 	return (
 		<Tooltip content={t("statusbar.rootHint", { n: roots.length })} relationship="description">
-			<button type="button" className={`${styles.item} ${soon ? styles.warn : ""}`} data-status="root" onClick={() => shell.selectWorkspace("sign")}>
+			<button type="button" className={`${styles.item} ${soon ? styles.warn : ""}`} data-status="root" onClick={() => shell.selectWorkspace("access")}>
 				{soon ? <LockClosedRegular /> : <KeyRegular />}
 				{Number.isFinite(left) ? t("statusbar.rootLocks", { t: clock(left) }) : t("statusbar.rootOpen", { n: roots.length })}
 			</button>

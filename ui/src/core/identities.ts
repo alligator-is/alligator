@@ -479,6 +479,8 @@ export type PanelDefinition = {
 	toolbar?: ComponentType
 	/** The layout workspaces this panel is shown in; default: all of them. */
 	workspaces?: string[]
+	/** Only shown in the expert view (`IShellService.expert`). */
+	expert?: boolean
 }
 
 /**
@@ -510,8 +512,8 @@ export type WorkspaceDefinition = {
 
 /** An item of the status bar at the bottom edge of the app. */
 export type StatusItemDefinition = ContentDefinition & {
-	/** "start": left, "end": right. */
-	side: "start" | "end"
+	/** "start": left, "end": right; "bar": at the end of the workspace bar at the top. */
+	side: "start" | "end" | "bar"
 }
 
 /** A toolbar item of a dock, registered with {@link IShellService.addToolbarItem}. */
@@ -593,6 +595,8 @@ export interface IShellService {
 	readonly workspaces: ReadonlyStore<WorkspaceDefinition[]>
 	/** Key of the active workspace. */
 	readonly activeWorkspace: ReadonlyStore<string>
+	/** Expert view: also the panels marked `expert` (kept in the settings). */
+	readonly expert: Store<boolean>
 
 	/** Registers a panel. */
 	addPanel(panel: PanelDefinition): PanelHandle

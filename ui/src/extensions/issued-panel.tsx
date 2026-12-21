@@ -144,6 +144,6 @@ export const issuedExtension = defineService({
 	friendlyName: "issued",
 	consumes: [ShellServiceIdentity],
 	factory: (shell) => shell.addPanel({
-		key: "issued", title: "issued.title", icon: HistoryRegular, content: IssuedPanel, defaultDock: "bottom", order: 0, workspaces: ["sign"],
+		key: "issued", title: "issued.title", icon: HistoryRegular, content: IssuedPanel, defaultDock: "right", order: 0, workspaces: ["access"],
 	}),
 })

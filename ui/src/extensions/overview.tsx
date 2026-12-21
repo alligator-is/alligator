@@ -7,7 +7,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import {
 	Badge, Body1, Button, Caption1, makeStyles, mergeClasses, shorthands, Subtitle1, Subtitle2, Text, Title3, tokens,
 } from "@fluentui/react-components"
-import { ArrowRightRegular, BoardRegular, ErrorCircleRegular, GridRegular, PlayRegular, PlugConnectedRegular, SparkleRegular, WarningRegular } from "@fluentui/react-icons"
+import { ArrowRightRegular, BoardRegular, ErrorCircleRegular, GridRegular, PersonAddRegular, PlugConnectedRegular, ServerRegular, SparkleRegular, WarningRegular } from "@fluentui/react-icons"
+import { nodesPane } from "./nodes-panel.tsx"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
 	CommandServiceIdentity, MetricsServiceIdentity, NetworkServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
@@ -74,6 +75,17 @@ const useStyles = makeStyles({
 	warn: { display: "flex", alignItems: "flex-start", gap: "8px", padding: "4px 0" },
 	empty: { display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: "12px", padding: "48px 24px", maxWidth: "640px", alignSelf: "center" },
 	emptyActions: { display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center" },
+	actions: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "12px", width: "100%", maxWidth: "860px" },
+	action: {
+		display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "4px", padding: "16px", textAlign: "left", cursor: "pointer",
+		borderRadius: tokens.borderRadiusXLarge, border: `1px solid ${tokens.colorNeutralStroke2}`, backgroundColor: tokens.colorNeutralBackground1,
+		color: tokens.colorNeutralForeground1, fontFamily: "inherit",
+		":hover": { backgroundColor: tokens.colorNeutralBackground1Hover, border: `1px solid ${tokens.colorBrandStroke1}` },
+		":focus-visible": { outline: `2px solid ${tokens.colorBrandStroke1}` },
+	},
+	actionIcon: { color: tokens.colorBrandForeground1, marginBottom: "4px" },
+	actionTitle: { fontSize: tokens.fontSizeBase400, fontWeight: tokens.fontWeightSemibold },
+	actionText: { fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground3 },
 	graph: { width: "100%", height: "auto", maxHeight: "460px", display: "block" },
 	legend: { display: "flex", gap: "16px", flexWrap: "wrap", color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
 })
@@ -164,7 +176,12 @@ function useOpen() {
 		},
 		run(id: number) {
 			run?.selected.set(id)
-			shell.selectWorkspace("run")
+			shell.selectWorkspace("network")
+		},
+		/** The area "Nodes" with one of the forms below its list open. */
+		pane(p: "start" | "new" | "connect") {
+			nodesPane.set(p)
+			shell.selectWorkspace("network")
 		},
 		workspace: (key: string) => shell.selectWorkspace(key),
 	}
@@ -288,6 +305,29 @@ function useFirstNetwork(): (() => void) | undefined {
 	return () => void commands.execute("ui.firstNetwork").catch(() => {})
 }
 
+/** The three big things to do: add a node, connect a device, invite someone. */
+function Actions() {
+	const styles = useStyles()
+	const t = useText()
+	const open = useOpen()
+	const items = [
+		{ key: "add", icon: <ServerRegular fontSize={28} />, title: t("overview.action.add"), text: t("overview.action.addText"), go: () => open.pane("new") },
+		{ key: "connect", icon: <PlugConnectedRegular fontSize={28} />, title: t("overview.action.connect"), text: t("overview.action.connectText"), go: () => open.pane("connect") },
+		{ key: "invite", icon: <PersonAddRegular fontSize={28} />, title: t("overview.action.invite"), text: t("overview.action.inviteText"), go: () => open.workspace("access") },
+	]
+	return (
+		<div className={styles.actions}>
+			{items.map((a) => (
+				<button key={a.key} type="button" className={styles.action} data-action={a.key} onClick={a.go}>
+					<span className={styles.actionIcon}>{a.icon}</span>
+					<span className={styles.actionTitle}>{a.title}</span>
+					<span className={styles.actionText}>{a.text}</span>
+				</button>
+			))}
+		</div>
+	)
+}
+
 /** Nothing yet: what the app is for, and the ways to start. */
 function Empty() {
 	const styles = useStyles()
@@ -300,10 +340,9 @@ function Empty() {
 			<Title3>{t("overview.empty.title")}</Title3>
 			<Body1>{t("overview.empty.text")}</Body1>
 			<div className={styles.emptyActions}>
-				{wizard ? <Button appearance="primary" icon={<SparkleRegular />} onClick={wizard}>{t("wizard.open")}</Button> : null}
-				<Button icon={<PlayRegular />} onClick={() => open.workspace("run")}>{t("overview.empty.run")}</Button>
-				<Button icon={<PlugConnectedRegular />} onClick={() => open.workspace("network")}>{t("overview.empty.connect")}</Button>
+				{wizard ? <Button appearance="primary" size="large" icon={<SparkleRegular />} onClick={wizard}>{t("wizard.open")}</Button> : null}
 			</div>
+			<Actions />
 		</div>
 	)
 }
@@ -422,7 +461,7 @@ function TokensCard({ issued, now }: { issued: IssuedEntry[], now: number }) {
 			{next.map((e, i) => {
 				const left = e.expiresMs - now
 				return (
-					<div key={i} className={styles.row} role="button" tabIndex={0} onClick={() => open.workspace("sign")} onKeyDown={(k) => { if (k.key === "Enter") open.workspace("sign") }}>
+					<div key={i} className={styles.row} role="button" tabIndex={0} onClick={() => open.workspace("access")} onKeyDown={(k) => { if (k.key === "Enter") open.workspace("access") }}>
 						<span className={styles.grow} style={{ minWidth: 0, overflow: "hidden" }}><IdText id={e.holder} keep={6} peer /></span>
 						<Caption1 className={styles.hint}>{e.rights.length ? e.rights.join(", ") : t("overview.tokenAll")}</Caption1>
 						<Badge size="small" appearance="tint" color={left <= TOKEN_SOON_MS ? "warning" : "subtle"}>{t("overview.expiresIn", { t: leftText(left) })}</Badge>
@@ -448,7 +487,7 @@ function RootRow({ root }: { root: RootInfo }) {
 	const left = root.locksInS === undefined ? undefined : Math.max(0, root.locksInS - (now - stamp) / 1000)
 	const name = root.path.split(/[\\/]/).pop() ?? root.path
 	return (
-		<div className={styles.row} role="button" tabIndex={0} onClick={() => open.workspace("sign")} onKeyDown={(k) => { if (k.key === "Enter") open.workspace("sign") }}>
+		<div className={styles.row} role="button" tabIndex={0} onClick={() => open.workspace("access")} onKeyDown={(k) => { if (k.key === "Enter") open.workspace("access") }}>
 			<Text className={mergeClasses(styles.grow, styles.clip)}>{name}</Text>
 			<span style={{ minWidth: 0, overflow: "hidden" }}><IdText id={root.rootId} keep={6} /></span>
 			<Badge size="small" appearance="tint" color="subtle">{root.profile}</Badge>
@@ -531,8 +570,8 @@ export function OverviewView() {
 			<div className={styles.head}>
 				<Subtitle1 className={styles.grow}>{t("workspace.overview")}</Subtitle1>
 				{wizard ? <Button size="small" icon={<SparkleRegular />} onClick={wizard}>{t("wizard.open")}</Button> : null}
-				<Button size="small" icon={<PlugConnectedRegular />} onClick={() => open.workspace("network")}>{t("overview.empty.connect")}</Button>
 			</div>
+			<Actions />
 			<div className={styles.tiles}>
 				<Tile label={t("overview.tile.connected")} value={c.connected} hint={t("overview.tile.connectedHint", { local: c.local, network: c.network })} />
 				<Tile label={t("overview.tile.running")} value={`${c.running}/${c.started}`} hint={t("overview.tile.runningHint")} />

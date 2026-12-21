@@ -63,3 +63,21 @@ test("run service: start selects the node, tray texts follow the language", asyn
 		s.dispose()
 	}
 })
+
+test("node rows: started nodes joined with their local connection, others after; auto connect and disconnect", async () => {
+	const { nodeRows, toConnect, toDisconnect } = await import("./node-rows.ts")
+	const r = (id: number, path: string, state: RunNode["state"], local: string | null = "pipe"): RunNode => ({
+		id, path, engine: "rust", program: null, modules: [], state, peer: null, addresses: [], local, discovery: [], methods: 0, exit: null, error: null, sinceMs: 0, lines: 0,
+	})
+	const c = (id: number, kind: "local" | "network", to: string) => ({ id, peer: `p${id}`, kind, to, status: {}, methods: undefined })
+	const run = [r(2, "C:\\a\\node.json", "running"), r(1, "C:\\b\\node.json", "stopped")]
+	const conns = [c(7, "network", "/ip4/1.2.3.4/tcp/4100"), c(8, "local", "c:/A/node.json")]
+	const rows = nodeRows(run, conns)
+	assert.deepEqual(rows.map((x) => [x.key, x.name, x.here, x.conn?.id]), [["run:2", "a", true, 8], ["run:1", "b", true, undefined], ["conn:7", "", false, 7]])
+	assert.deepEqual(toConnect(run, [], new Set()).map((x) => x.id), [2])
+	assert.deepEqual(toConnect(run, conns, new Set()), [], "already connected")
+	assert.deepEqual(toConnect(run, [], new Set([2])), [], "tried before")
+	assert.deepEqual(toConnect([r(3, "C:\\d\\node.json", "running", null)], [], new Set()), [], "no local transport")
+	assert.deepEqual(toDisconnect([r(2, "C:\\a\\node.json", "stopped")], conns).map((x) => x.id), [8])
+	assert.deepEqual(toDisconnect(run, conns), [], "still running")
+})

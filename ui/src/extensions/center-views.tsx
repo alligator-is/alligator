@@ -1,7 +1,7 @@
 /**
- * What each workspace shows in the middle (step 5.7, wish of the user: not the status everywhere):
- * Network the selected node with tiles and a live chart, below it the selected method with its form;
- * Run the editor of `node.json`; Sign issuing a token. Access keeps the status table (status-view.tsx).
+ * What each area shows in the middle (step 5.7, wish of the user: not the status everywhere):
+ * Nodes the selected node with tiles and a live chart, below it the selected method with its form;
+ * Access giving someone rights (issuing a token).
  */
 import { useState } from "react"
 import { Body1, Button, Caption1, makeStyles, Subtitle1, tokens } from "@fluentui/react-components"
@@ -18,7 +18,6 @@ import { IdText, useIdMask } from "./node-view.tsx"
 import { MethodDetail } from "./methods-panel.tsx"
 import { StatusTable } from "./status-view.tsx"
 import { LiveChart, nodeSeries, Tile, Tiles, useOpenCalls } from "./overview.tsx"
-import { NodeJsonPanel } from "./run-panels.tsx"
 import { NodeLoadView } from "./candidates.tsx"
 import { IssuePanel } from "./signing-panels.tsx"
 
@@ -117,15 +116,14 @@ function centered(title: string, Content: () => React.ReactNode, key: string) {
 	}
 }
 
-/** Extension "Center views": the middle of Network, Run and Sign. */
+/** Extension "Center views": the middle of Nodes and Access. */
 export const centerViewsExtension = defineService({
 	friendlyName: "center views",
 	consumes: [ShellServiceIdentity],
 	factory: (shell) => {
 		const list = [
 			shell.addCentralContent({ key: "network-center", component: NetworkCenter, workspaces: ["network"] }),
-			shell.addCentralContent({ key: "run-center", component: centered("run.editorTitle", NodeJsonPanel, "run"), workspaces: ["run"] }),
-			shell.addCentralContent({ key: "sign-center", component: centered("signing.issueTitle", IssuePanel, "sign"), workspaces: ["sign"] }),
+			shell.addCentralContent({ key: "sign-center", component: centered("signing.issueTitle", IssuePanel, "sign"), workspaces: ["access"] }),
 		]
 		return { dispose: () => list.forEach((d) => d.dispose()) }
 	},

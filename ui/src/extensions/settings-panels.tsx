@@ -109,8 +109,8 @@ export function PrivacyPanel() {
 /** Registers the panels in the bottom dock of the workspace "Access". */
 export function addSettings(shell: IShellService): IDisposable {
 	const parts = [
-		shell.addPanel({ key: "config", title: "config.title", icon: SettingsRegular, content: ConfigPanel, defaultDock: "bottom", order: 0, workspaces: ["access"] }),
-		shell.addPanel({ key: "privacy", title: "privacy.title", icon: LockClosedRegular, content: PrivacyPanel, defaultDock: "bottom", order: 10, workspaces: ["access"] }),
+		shell.addPanel({ key: "config", title: "config.title", icon: SettingsRegular, content: ConfigPanel, defaultDock: "bottom", order: 30, workspaces: ["network"], expert: true }),
+		shell.addPanel({ key: "privacy", title: "privacy.title", icon: LockClosedRegular, content: PrivacyPanel, defaultDock: "bottom", order: 40, workspaces: ["network"], expert: true }),
 	]
 	return { dispose: () => parts.forEach((p) => p.dispose()) }
 }

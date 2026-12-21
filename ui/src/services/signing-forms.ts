@@ -28,3 +28,6 @@ export function locksIn(seconds: number | undefined): string {
 	const s = Math.max(0, seconds ?? 0)
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`
 }
+
+/** Settings key of the root file used last (a path, nothing secret): signing asks only for its passphrase. */
+export const LAST_ROOT_KEY = "signing.lastRoot"
