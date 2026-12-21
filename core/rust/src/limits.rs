@@ -1,0 +1,317 @@
+//! Limits for connections (SPEC 9.2) and a listening node.
+
+use crate::audit::{audit, now_ms};
+use crate::hello::Hello;
+use crate::identity::PeerId;
+use crate::noise::HandshakeConfig;
+use crate::rpc::{RpcConfig, RpcConn, Service, rpc_done, serve_rpc};
+use crate::transport::{AcceptOptions, BoxStream, accept_hello_stream};
+use std::collections::HashMap;
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::net::TcpListener;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// connections in total
+    pub total: usize,
+    /// connections per peer ID
+    pub per_peer: usize,
+    /// connections per IPv4 address or IPv6 /64
+    pub per_ip: usize,
+    /// concurrently running handshakes
+    pub handshakes: usize,
+    /// new handshakes per IP and second
+    pub handshake_rate: usize,
+}
+
+/// Recommendations from SPEC 9.2.
+pub const DEFAULT_LIMITS: Limits = Limits {
+    total: 1024,
+    per_peer: 4,
+    per_ip: 16,
+    handshakes: 64,
+    handshake_rate: 10,
+};
+
+pub struct GateState {
+    total: usize,
+    handshakes: usize,
+    per_ip: HashMap<Vec<u8>, usize>,
+    per_peer: HashMap<PeerId, usize>,
+    rate: HashMap<Vec<u8>, (Instant, usize)>,
+}
+
+pub struct Gate {
+    pub limits: Limits,
+    state: Mutex<GateState>,
+}
+
+#[derive(Debug)]
+pub struct Admission {
+    ip: Vec<u8>,
+    peer: Option<PeerId>,
+    handshake: bool,
+    released: bool,
+}
+
+pub fn create_gate(limits: Limits) -> Gate {
+    Gate {
+        limits,
+        state: Mutex::new(GateState {
+            total: 0,
+            handshakes: 0,
+            per_ip: HashMap::new(),
+            per_peer: HashMap::new(),
+            rate: HashMap::new(),
+        }),
+    }
+}
+
+/// IPv4 address or /64 prefix of an IPv6 address.
+pub fn ip_key(ip: IpAddr) -> Vec<u8> {
+    match ip {
+        IpAddr::V4(v4) => v4.octets().to_vec(),
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.octets().to_vec(),
+            None => v6.octets()[..8].to_vec(),
+        },
+    }
+}
+
+/// Before the handshake: total, per IP, running handshakes, rate per IP. `None` = close
+/// at once. The local transport (11.1) comes with the address `::`: only `total` and
+/// `handshakes` apply to it, not the per-IP limits (9.2).
+pub fn admit_conn(g: &Gate, ip: IpAddr, now: Instant) -> Option<Admission> {
+    let mut st = g.state.lock().unwrap();
+    if ip.is_unspecified() {
+        if st.total >= g.limits.total || st.handshakes >= g.limits.handshakes {
+            return None;
+        }
+        st.total += 1;
+        st.handshakes += 1;
+        return Some(Admission {
+            ip: Vec::new(),
+            peer: None,
+            handshake: true,
+            released: false,
+        });
+    }
+    let key = ip_key(ip);
+    let second = Duration::from_secs(1);
+    if st.rate.len() > 10_000 {
+        st.rate
+            .retain(|_, (start, _)| now.duration_since(*start) < second);
+    }
+    let w = st.rate.entry(key.clone()).or_insert((now, 0));
+    if now.duration_since(w.0) >= second {
+        *w = (now, 0);
+    }
+    let rate_full = w.1 >= g.limits.handshake_rate;
+    let l = g.limits;
+    if st.total >= l.total
+        || st.per_ip.get(&key).copied().unwrap_or(0) >= l.per_ip
+        || st.handshakes >= l.handshakes
+        || rate_full
+    {
+        return None;
+    }
+    st.rate.get_mut(&key).unwrap().1 += 1;
+    st.total += 1;
+    st.handshakes += 1;
+    *st.per_ip.entry(key.clone()).or_insert(0) += 1;
+    Some(Admission {
+        ip: key,
+        peer: None,
+        handshake: true,
+        released: false,
+    })
+}
+
+/// Which limit made `admit_conn` reject (for the audit log, 9.3): total, handshakes,
+/// ip or rate.
+pub fn reject_reason(g: &Gate, ip: IpAddr) -> &'static str {
+    let st = g.state.lock().unwrap();
+    let l = g.limits;
+    if st.total >= l.total {
+        "total"
+    } else if st.handshakes >= l.handshakes {
+        "handshakes"
+    } else if st.per_ip.get(&ip_key(ip)).copied().unwrap_or(0) >= l.per_ip {
+        "ip"
+    } else {
+        "rate"
+    }
+}
+
+/// After the HELLO: limit per peer ID. false = let the handshake fail silently.
+pub fn admit_peer(g: &Gate, a: &mut Admission, peer: &PeerId) -> bool {
+    let mut st = g.state.lock().unwrap();
+    let n = st.per_peer.entry(peer.clone()).or_insert(0);
+    if *n >= g.limits.per_peer {
+        return false;
+    }
+    *n += 1;
+    a.peer = Some(peer.clone());
+    true
+}
+
+pub fn handshake_done(g: &Gate, a: &mut Admission) {
+    if a.handshake {
+        a.handshake = false;
+        g.state.lock().unwrap().handshakes -= 1;
+    }
+}
+
+/// Releases a connection (also after a failed handshake).
+pub fn release_conn(g: &Gate, a: &mut Admission) {
+    if a.released {
+        return;
+    }
+    handshake_done(g, a);
+    a.released = true;
+    let mut st = g.state.lock().unwrap();
+    st.total -= 1;
+    if let Some(n) = st.per_ip.get_mut(&a.ip) {
+        *n -= 1;
+        if *n == 0 {
+            st.per_ip.remove(&a.ip);
+        }
+    }
+    if let Some(p) = &a.peer
+        && let Some(n) = st.per_peer.get_mut(p)
+    {
+        *n -= 1;
+        if *n == 0 {
+            st.per_peer.remove(p);
+        }
+    }
+}
+
+pub struct NodeConfig {
+    pub handshake: HandshakeConfig<'static>,
+    pub accept: AcceptOptions,
+    /// features and token-refs; manifest-hash comes from the service.
+    pub hello: Hello,
+    pub limits: Limits,
+    /// Creates the settings of each connection.
+    pub rpc: Arc<dyn Fn() -> RpcConfig + Send + Sync>,
+    /// Called for each established connection (optional).
+    pub on_conn: Option<Arc<dyn Fn(RpcConn) + Send + Sync>>,
+}
+
+/// Accepts connections, applies the limits from 9.2, exchanges HELLOs and starts
+/// the call layer. Runs until the task is aborted.
+pub async fn serve_listener(ln: TcpListener, service: Arc<Service>, cfg: NodeConfig) {
+    let node = start_node(service, cfg);
+    loop {
+        let Ok((stream, addr)) = ln.accept().await else {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            continue;
+        };
+        stream.set_nodelay(true).ok();
+        serve_conn(&node, Box::new(stream), Some(addr));
+    }
+}
+
+/// What all connections of a listener share: limits, settings, own HELLO.
+#[derive(Clone)]
+pub struct NodeShared {
+    gate: Arc<Gate>,
+    cfg: Arc<NodeConfig>,
+    local: Arc<Hello>,
+    service: Arc<Service>,
+}
+
+/// Prepares a listener (for `serve_conn`).
+pub fn start_node(service: Arc<Service>, cfg: NodeConfig) -> NodeShared {
+    let mut local = cfg.hello.clone();
+    local.manifest_hash = service.manifest_hash.clone();
+    NodeShared {
+        gate: Arc::new(create_gate(cfg.limits)),
+        cfg: Arc::new(cfg),
+        local: Arc::new(local),
+        service,
+    }
+}
+
+/// Key of the per-IP limits for the local transport: `::` never occurs over TCP.
+const LOCAL_IP: IpAddr = IpAddr::V6(Ipv6Addr::UNSPECIFIED);
+
+/// One accepted connection: limits from 9.2, HELLOs, call layer. `addr` is `None`
+/// for the local transport (no IP in the audit log).
+pub fn serve_conn(node: &NodeShared, stream: BoxStream, addr: Option<SocketAddr>) {
+    let NodeShared {
+        gate: g,
+        cfg,
+        local,
+        service,
+    } = node.clone();
+    let ip = addr.map_or(LOCAL_IP, |a| a.ip());
+    let ip_text = addr.map(|a| a.ip().to_string());
+    let log = (cfg.rpc)().audit;
+    let Some(mut a) = admit_conn(&g, ip, Instant::now()) else {
+        if let Some(l) = &log {
+            audit(
+                &mut l.lock().unwrap(),
+                "rejected",
+                None,
+                ip_text.as_deref(),
+                reject_reason(&g, ip),
+                now_ms(),
+            );
+        }
+        drop(stream);
+        return;
+    };
+    tokio::spawn(async move {
+        let adm = Arc::new(Mutex::new(Admission {
+            ip: a.ip.clone(),
+            peer: None,
+            handshake: true,
+            released: true, // only a carrier for the peer ID; counting is done via `a`
+        }));
+        let adm2 = adm.clone();
+        let g2 = g.clone();
+        let r = accept_hello_stream(
+            stream,
+            addr,
+            &cfg.handshake,
+            &cfg.accept,
+            &local,
+            move |h| {
+                let peer = h.peer_id.as_ref().ok_or(())?;
+                let mut x = adm2.lock().unwrap();
+                if admit_peer(&g2, &mut x, peer) {
+                    Ok(())
+                } else {
+                    if let Some(l) = &log {
+                        audit(
+                            &mut l.lock().unwrap(),
+                            "rejected",
+                            Some(&peer.0),
+                            ip_text.as_deref(),
+                            "peer",
+                            now_ms(),
+                        );
+                    }
+                    Err(())
+                }
+            },
+        )
+        .await;
+        a.peer = adm.lock().unwrap().peer.clone();
+        handshake_done(&g, &mut a);
+        let Ok(sc) = r else {
+            release_conn(&g, &mut a);
+            return;
+        };
+        let c = serve_rpc(sc, Some(service), (cfg.rpc)());
+        if let Some(f) = &cfg.on_conn {
+            f(c.clone());
+        }
+        rpc_done(&c).await;
+        release_conn(&g, &mut a);
+    });
+}

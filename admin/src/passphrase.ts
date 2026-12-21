@@ -1,6 +1,6 @@
 /**
- * Passphrase für die Schlüsseldatei des Roots: aus `ALLIGATOR_PASSPHRASE` oder verdeckt
- * vom Terminal gelesen. Sie wird nie ausgegeben und nie gespeichert.
+ * Passphrase for the root's key file: from `ALLIGATOR_PASSPHRASE` or read hidden
+ * from the terminal. It is never printed and never stored.
  */
 
 export async function promptHidden(prompt: string): Promise<string> {

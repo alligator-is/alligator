@@ -1,0 +1,265 @@
+/**
+ * Distributing revocations (SPEC 8.8; PLANUNG 3.5): per-root store for signed entries,
+ * answers to `$revocations` and what a node needs when polling. Same
+ * behaviour as go/revocations.go and rust/src/revocations.rs (vectors/revocation.json).
+ *
+ * - An entry is fully verified before it is stored (`verifyRevocation`). Result:
+ *   `ok`, `known` (this `seq` is already present), `expired` (`bis` passed; not stored,
+ *   but `maxSeq` rises), `root` (root not configured), `invalid`.
+ * - `maxSeq` is the highest `seq` ever seen for a root, also after deleting
+ *   expired entries; it is the result of `$revocations`.
+ * - `gapless` is the highest `seq` up to which the node knows every one (stored,
+ *   expired or already deleted); it is the `since` of the next poll. That way it fetches
+ *   a `seq` that arrived before a lower one next time (8.8: `seq` rises
+ *   by exactly 1 per root).
+ * - With a directory: one file per root (`revocations/<root-id hex>`, CBOR
+ *   `[maxSeq, [* entry], gapless]`), written atomically. On load every entry is
+ *   verified again; the storage is not trusted.
+ */
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { equalBytes, toHex } from "./bytes.ts";
+import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { blake2s } from "@noble/hashes/blake2.js";
+import { revocationEntryPayload, rootIdProfile, verifyRevocation, type Revocation } from "./roots.ts";
+
+/** Poll interval per root (SPEC 8.8: at least every 15 min). */
+export const REVOCATION_POLL_MS = 15 * 60_000;
+
+export type RevocationResult = "ok" | "known" | "expired" | "root" | "invalid";
+
+export type RevocationRoot = {
+	rootId: Uint8Array;
+	rootPqKey?: Uint8Array;
+	maxSeq: number;
+	/** highest seq up to which every one is known; `since` of the next poll (8.8) */
+	gapless: number;
+	/** known seqs above `gapless` without a stored entry (expired, deleted) */
+	seen: Set<number>;
+	/** seq → entry */
+	entries: Map<number, { entry: Uint8Array; r: Revocation }>;
+	/** last started poll (ms), so polling happens at most once per interval */
+	lastPoll: number;
+	polling: boolean;
+	/**
+	 * Entries from the file of a pq root while its ML-DSA key is missing (11.4); they
+	 * are verified as soon as it is known. Until then the file stays as it is.
+	 */
+	pending?: { entries: Uint8Array[]; maxSeq: number; gapless: number };
+};
+
+export type RevocationStore = {
+	dir?: string;
+	pollMs: number;
+	roots: Map<string, RevocationRoot>;
+	/** write learned ML-DSA keys there as `<root-id hex>.pq` (11.4) */
+	keysDir?: string;
+};
+
+/** pq root without ML-DSA key: its revocations cannot be verified. */
+const waitsForKey = (r: RevocationRoot) => !r.rootPqKey && rootIdProfile(r.rootId) === "pq";
+
+/** Checks `root-pq-key` against the hash in the hybrid root ID (8.11). */
+export function rootPqKeyMatches(rootId: Uint8Array, key: Uint8Array): boolean {
+	return rootIdProfile(rootId) === "pq" && rootId.length === 68 && key.length === 1952 && equalBytes(blake2s(key), rootId.subarray(36));
+}
+
+/** Reads `roots/<root-id hex>.pq` for the pq roots (11.4); a file that does not match the hash is skipped. */
+export function loadRootPqKeys(dir: string, roots: Uint8Array[]): Map<string, Uint8Array> {
+	const out = new Map<string, Uint8Array>();
+	for (const id of roots) {
+		if (rootIdProfile(id) !== "pq") continue;
+		try {
+			const k = new Uint8Array(readFileSync(join(dir, `${toHex(id)}.pq`)));
+			if (rootPqKeyMatches(id, k)) out.set(toHex(id), k);
+		} catch {
+			// no file
+		}
+	}
+	return out;
+}
+
+export type RevocationRootConfig = { rootId: Uint8Array; rootPqKey?: Uint8Array };
+
+const nowSecs = (now: Date) => Math.floor(now.getTime() / 1000);
+const expired = (r: Revocation, now: Date) => r.bis !== 0 && r.bis < nowSecs(now);
+
+/**
+ * Takes over ML-DSA-65 keys the store does not know yet (profile `pq`), e.g. from the
+ * authorizer that learned them with the first valid token (8.11), stores them in
+ * `keysDir` and verifies the waiting entries from the file. Returns their revocation IDs;
+ * the caller passes them to the authorizer.
+ */
+export function learnRootPqKeys(s: RevocationStore, keyOf: (rootId: Uint8Array) => Uint8Array | undefined, now = new Date()): Uint8Array[] {
+	const ids: Uint8Array[] = [];
+	for (const root of s.roots.values()) {
+		if (!waitsForKey(root)) continue;
+		const k = keyOf(root.rootId);
+		if (!k || !rootPqKeyMatches(root.rootId, k)) continue;
+		root.rootPqKey = k;
+		if (s.keysDir) {
+			mkdirSync(s.keysDir, { recursive: true });
+			const file = join(s.keysDir, `${toHex(root.rootId)}.pq`);
+			writeFileSync(`${file}.tmp`, k);
+			renameSync(`${file}.tmp`, file);
+		}
+		const p = root.pending;
+		root.pending = undefined;
+		if (!p) continue;
+		root.maxSeq = Math.max(root.maxSeq, p.maxSeq);
+		root.gapless = Math.max(root.gapless, p.gapless);
+		for (const e of p.entries) {
+			const r = addToRoot(root, e, now);
+			if (r.result === "ok") ids.push(r.revocation!.revocationId);
+		}
+	}
+	return ids;
+}
+
+/** Creates the store for the configured roots; with `dir` existing files are loaded and verified. */
+export function createRevocationStore(roots: RevocationRootConfig[], o: { dir?: string; pollMs?: number; now?: Date } = {}): RevocationStore {
+	const s: RevocationStore = { dir: o.dir, pollMs: o.pollMs ?? REVOCATION_POLL_MS, roots: new Map() };
+	for (const r of roots) s.roots.set(toHex(r.rootId), newRoot(r));
+	if (!o.dir) return s;
+	mkdirSync(o.dir, { recursive: true });
+	const now = o.now ?? new Date();
+	for (const root of s.roots.values()) loadRoot(o.dir, root, now);
+	return s;
+}
+
+function newRoot(r: RevocationRootConfig): RevocationRoot {
+	return { rootId: r.rootId.slice(), rootPqKey: r.rootPqKey, maxSeq: 0, gapless: 0, seen: new Set(), entries: new Map(), lastPoll: 0, polling: false };
+}
+
+/** Raise `gapless` as far as the seqs above it are known without gaps. */
+function advance(root: RevocationRoot): void {
+	for (;;) {
+		const q = root.gapless + 1;
+		if (root.seen.delete(q) || root.entries.has(q)) root.gapless = q;
+		else return;
+	}
+}
+
+/** Remembers a known seq without a stored entry. */
+function sawSeq(root: RevocationRoot, q: number): void {
+	if (q > root.gapless) root.seen.add(q);
+}
+
+function loadRoot(dir: string, root: RevocationRoot, now: Date): void {
+	let v: Value;
+	try {
+		v = decodeValue(readFileSync(join(dir, toHex(root.rootId))));
+	} catch {
+		return; // missing or broken: start empty
+	}
+	// [maxSeq, [* entry], gapless]; without gapless (older files) catch-up starts at 0
+	if (!Array.isArray(v) || (v.length !== 2 && v.length !== 3) || typeof v[0] !== "number" || !Array.isArray(v[1])) return;
+	const gapless = typeof v[2] === "number" && v[2] <= v[0] ? v[2] : 0;
+	if (waitsForKey(root)) {
+		root.pending = { entries: v[1].filter((e): e is Uint8Array => e instanceof Uint8Array), maxSeq: v[0], gapless };
+		return;
+	}
+	root.maxSeq = v[0];
+	root.gapless = gapless;
+	for (const e of v[1]) if (e instanceof Uint8Array) addToRoot(root, e, now);
+	advance(root);
+}
+
+/**
+ * Adds a root (admin.roots.add) and loads its file, if present (11.4:
+ * files of removed roots stay in place). Returns the stored revocation IDs.
+ */
+export function addRevocationRoot(s: RevocationStore, r: RevocationRootConfig, now = new Date()): Uint8Array[] {
+	const key = toHex(r.rootId);
+	if (s.roots.has(key)) return [];
+	const root = newRoot(r);
+	s.roots.set(key, root);
+	if (s.dir) loadRoot(s.dir, root, now);
+	return [...root.entries.values()].map((e) => e.r.revocationId);
+}
+
+/** Forgets a root (admin.roots.remove); its file stays in place (11.4). */
+export function removeRevocationRoot(s: RevocationStore, rootId: Uint8Array): void {
+	s.roots.delete(toHex(rootId));
+}
+
+function addToRoot(root: RevocationRoot, entry: Uint8Array, now: Date): { result: RevocationResult; revocation?: Revocation } {
+	let r: Revocation;
+	try {
+		r = verifyRevocation(entry, root.rootId, root.rootPqKey);
+	} catch {
+		return { result: "invalid" };
+	}
+	if (root.entries.has(r.seq)) return { result: "known", revocation: r };
+	root.maxSeq = Math.max(root.maxSeq, r.seq);
+	if (expired(r, now)) {
+		sawSeq(root, r.seq);
+		advance(root);
+		return { result: "expired", revocation: r };
+	}
+	root.entries.set(r.seq, { entry: entry.slice(), r });
+	advance(root);
+	return { result: "ok", revocation: r };
+}
+
+function save(s: RevocationStore, root: RevocationRoot): void {
+	if (!s.dir || waitsForKey(root)) return; // without a key the file stays as it is (11.4)
+	const entries = [...root.entries.keys()].sort((a, b) => a - b).map((k) => root.entries.get(k)!.entry);
+	const file = join(s.dir, toHex(root.rootId));
+	writeFileSync(`${file}.tmp`, encodeValue([root.maxSeq, entries, root.gapless]));
+	renameSync(`${file}.tmp`, file);
+}
+
+/** Verifies and stores an entry. On `ok` the revocation ID belongs in the authorizer. */
+export function addRevocation(s: RevocationStore, entry: Uint8Array, now = new Date()): { result: RevocationResult; revocation?: Revocation } {
+	const p = revocationEntryPayload(entry);
+	if (!p) return { result: "invalid" };
+	const root = s.roots.get(toHex(p.rootId));
+	// unknown, or pq root without ML-DSA key: not verifiable (11.4)
+	if (!root || waitsForKey(root)) return { result: "root" };
+	const before = [root.maxSeq, root.gapless];
+	const res = addToRoot(root, entry, now);
+	if (res.result === "ok" || root.maxSeq !== before[0] || root.gapless !== before[1]) save(s, root);
+	return res;
+}
+
+/** All stored revocation IDs (for the authorizer at startup). */
+export function revokedIds(s: RevocationStore): Uint8Array[] {
+	return [...s.roots.values()].flatMap((root) => [...root.entries.values()].map((e) => e.r.revocationId));
+}
+
+/**
+ * Answer to `$revocations(root-id, since)`: entries with `seq > since`, ascending, and
+ * `maxSeq`. Unknown root: no entries and `maxSeq` null, so the poller asks
+ * another peer.
+ */
+export function revocationsSince(s: RevocationStore, rootId: Uint8Array, since: number): { entries: Uint8Array[]; maxSeq: number | null } {
+	const root = s.roots.get(toHex(rootId));
+	if (!root || !equalBytes(root.rootId, rootId)) return { entries: [], maxSeq: null };
+	const seqs = [...root.entries.keys()].filter((q) => q > since).sort((a, b) => a - b);
+	return { entries: seqs.map((q) => root.entries.get(q)!.entry), maxSeq: root.maxSeq };
+}
+
+/** Highest seq of a root known without gaps: `since` of the next poll (8.8); unknown: null. */
+export function revocationsGapless(s: RevocationStore, rootId: Uint8Array): number | null {
+	const root = s.roots.get(toHex(rootId));
+	return root && equalBytes(root.rootId, rootId) ? root.gapless : null;
+}
+
+/** Deletes expired entries (`bis` passed, not 0; SPEC 8.8, 14.3). Returns the count. */
+export function pruneRevocations(s: RevocationStore, now = new Date()): number {
+	let n = 0;
+	for (const root of s.roots.values()) {
+		const before = root.entries.size;
+		for (const [q, e] of root.entries)
+			if (expired(e.r, now)) {
+				root.entries.delete(q);
+				sawSeq(root, q);
+			}
+		if (root.entries.size !== before) {
+			n += before - root.entries.size;
+			save(s, root);
+		}
+	}
+	return n;
+}

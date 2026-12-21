@@ -1,8 +1,8 @@
-/** Befehlszeile zerlegen: Positionsargumente und Optionen (`--name wert`, mehrfach erlaubt, `--schalter`). */
+/** Split the command line: positional arguments and options (`--name value`, repeatable, `--switch`). */
 
 export type Args = { positional: string[]; options: Map<string, string[]>; flags: Set<string> };
 
-/** Optionen ohne Wert. */
+/** Options without a value. */
 const FLAGS = new Set(["pq", "classic", "help", "force", "live", "qr", "light", "static-ek"]);
 
 export function parseArgs(argv: string[]): Args {
@@ -35,7 +35,7 @@ export function many(a: Args, name: string): string[] {
 	return a.options.get(name) ?? [];
 }
 
-/** Dauer (`90d`, `12h`, `30m`) ab `now` oder ein Datum (`2027-03-01`, `2027-03-01T12:00:00Z`). */
+/** Duration (`90d`, `12h`, `30m`) from `now` or a date (`2027-03-01`, `2027-03-01T12:00:00Z`). */
 export function parseExpiry(s: string, now: Date): Date {
 	const m = /^(\d+)([dhm])$/.exec(s);
 	if (m) {

@@ -1,0 +1,202 @@
+package alligator
+
+import (
+	"container/list"
+	"crypto/subtle"
+	"errors"
+	"sort"
+	"sync"
+	"unicode/utf8"
+
+	"golang.org/x/crypto/blake2s"
+)
+
+// Manifest (SPEC 7): [* [name, id, kind]], sorted by name (bytewise UTF-8).
+
+// Kinds of a call (SPEC 6).
+const (
+	KindCall   = 0 // arguments → result
+	KindInput  = 1 // + input stream
+	KindOutput = 2 // + output stream
+	KindDuplex = 3 // both
+	KindNotify = 4 // no response
+)
+
+// IDs of the protocol methods (SPEC 7.1). 0–7 are reserved, applications start at 8.
+const (
+	MethodManifest    = 0
+	MethodToken       = 1
+	MethodLookup      = 2
+	MethodRevocations = 3
+	MethodDescribe    = 4
+	MethodPresent     = 5
+	FirstAppMethodID  = 8
+)
+
+// DefaultManifestCacheSize is the upper limit of the manifest cache (PLANUNG S5).
+const DefaultManifestCacheSize = 1000
+
+// ErrManifest stands for a manifest that does not conform to SPEC 7.
+var ErrManifest = errors.New("alligator: invalid manifest")
+
+// ErrManifestHash: the manifest bytes do not match the manifest-hash.
+var ErrManifestHash = errors.New("alligator: manifest-hash does not match")
+
+// Method is an entry in the manifest.
+type Method struct {
+	Name string
+	ID   uint64
+	Kind uint8
+}
+
+func checkMethods(methods []Method) error {
+	names := map[string]bool{}
+	ids := map[uint64]bool{}
+	for _, m := range methods {
+		if m.Name == "" || m.Name[0] == '$' || !utf8.ValidString(m.Name) ||
+			m.ID < FirstAppMethodID || m.ID > MaxFrameUint || m.Kind > KindNotify ||
+			names[m.Name] || ids[m.ID] {
+			return ErrManifest
+		}
+		names[m.Name], ids[m.ID] = true, true
+	}
+	return nil
+}
+
+// EncodeManifest checks the methods, sorts them by name and encodes them canonically.
+func EncodeManifest(methods []Method) ([]byte, error) {
+	if err := checkMethods(methods); err != nil {
+		return nil, err
+	}
+	sorted := append([]Method{}, methods...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name }) // Go compares bytewise
+	v := make([]any, len(sorted))
+	for i, m := range sorted {
+		v[i] = []any{m.Name, m.ID, uint64(m.Kind)}
+	}
+	return EncodeValue(v)
+}
+
+// DecodeManifest reads manifest bytes and checks them: canonical, strictly sorted by
+// name, names and IDs unique, IDs from 8, kind 0–4, no $ names.
+func DecodeManifest(b []byte) ([]Method, error) {
+	v, err := DecodeValue(b)
+	if err != nil {
+		return nil, ErrManifest
+	}
+	a, ok := v.([]any)
+	if !ok {
+		return nil, ErrManifest
+	}
+	out := make([]Method, 0, len(a))
+	for i, e := range a {
+		t, ok := e.([]any)
+		if !ok || len(t) != 3 {
+			return nil, ErrManifest
+		}
+		name, ok1 := t[0].(string)
+		id, ok2 := t[1].(uint64)
+		kind, ok3 := t[2].(uint64)
+		if !ok1 || !ok2 || !ok3 || kind > KindNotify {
+			return nil, ErrManifest
+		}
+		if i > 0 && name <= out[i-1].Name {
+			return nil, ErrManifest // not sorted or duplicate
+		}
+		out = append(out, Method{name, id, uint8(kind)})
+	}
+	if err := checkMethods(out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ManifestHash = BLAKE2s-256(manifest bytes)[0..16] (SPEC 7).
+func ManifestHash(b []byte) []byte {
+	h := blake2s.Sum256(b)
+	return h[:HashSize]
+}
+
+// VerifyManifest checks manifest bytes (e.g. the result of $manifest) against the
+// manifest-hash from the HELLO and reads them.
+func VerifyManifest(result any, hash []byte) ([]Method, error) {
+	b, ok := result.([]byte)
+	if !ok {
+		return nil, ErrManifest
+	}
+	if len(hash) != HashSize || subtle.ConstantTimeCompare(ManifestHash(b), hash) != 1 {
+		return nil, ErrManifestHash
+	}
+	return DecodeManifest(b)
+}
+
+// FindMethod looks up a method in the manifest by name.
+func FindMethod(methods []Method, name string) (Method, bool) {
+	i := sort.Search(len(methods), func(i int) bool { return methods[i].Name >= name })
+	if i < len(methods) && methods[i].Name == name {
+		return methods[i], true
+	}
+	return Method{}, false
+}
+
+// ManifestCache stores verified manifests by (peer ID, manifest-hash), with a fixed
+// upper limit and LRU (PLANUNG S5). Safe for multiple goroutines.
+type ManifestCache struct {
+	mu      sync.Mutex
+	max     int
+	order   *list.List // front = most recently used
+	entries map[string]*list.Element
+}
+
+type cacheEntry struct {
+	key     string
+	methods []Method
+}
+
+// NewManifestCache creates a cache; max ≤ 0 = DefaultManifestCacheSize.
+func NewManifestCache(max int) *ManifestCache {
+	if max <= 0 {
+		max = DefaultManifestCacheSize
+	}
+	return &ManifestCache{max: max, order: list.New(), entries: map[string]*list.Element{}}
+}
+
+func cacheKey(peer PeerID, hash []byte) string {
+	return string(peer) + "\x00" + string(hash)
+}
+
+// CacheGet returns a manifest from the cache.
+func CacheGet(c *ManifestCache, peer PeerID, hash []byte) ([]Method, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[cacheKey(peer, hash)]
+	if !ok {
+		return nil, false
+	}
+	c.order.MoveToFront(e)
+	return e.Value.(*cacheEntry).methods, true
+}
+
+// CachePut stores a verified manifest and evicts the oldest one if needed.
+func CachePut(c *ManifestCache, peer PeerID, hash []byte, methods []Method) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := cacheKey(peer, hash)
+	if e, ok := c.entries[k]; ok {
+		c.order.MoveToFront(e)
+		return
+	}
+	c.entries[k] = c.order.PushFront(&cacheEntry{k, methods})
+	for c.order.Len() > c.max {
+		old := c.order.Back()
+		c.order.Remove(old)
+		delete(c.entries, old.Value.(*cacheEntry).key)
+	}
+}
+
+// CacheLen is the number of entries.
+func CacheLen(c *ManifestCache) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.order.Len()
+}

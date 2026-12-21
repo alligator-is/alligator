@@ -1,0 +1,301 @@
+{
+	"description": "Audit log (SPEC 9.3, 14.3): pseudonym = BLAKE2s-128(key = log key, peer-id); IP addresses canonical (IPv4 dotted, IPv6 per RFC 5952, IPv4 in IPv6 as IPv4, without zone) and truncated (IPv4 /24, IPv6 /48); entry = CBOR [time-ms, kind, peer / null, ip / null, detail]; sequence with rate 3 per second (window starts at the first entry), truncation after more than 7 days, deletion after more than 30 days.",
+	"logKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+	"pseudonyms": [
+		{
+			"peerId": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+			"pseudonym": "6f7fba74e6c7769ebe5a7fa226767f4f"
+		},
+		{
+			"peerId": "8180c0018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394d2ae7d42db76e395e7fcd2b7cb26d2ed9f30a2783d13d7c1791b81083ccd1590",
+			"pseudonym": "a416049bf7e02b8e27a1c3a062906d72"
+		}
+	],
+	"ips": [
+		{
+			"input": "192.0.2.1",
+			"canonical": "192.0.2.1",
+			"truncated": "192.0.2.0/24"
+		},
+		{
+			"input": "203.0.113.255",
+			"canonical": "203.0.113.255",
+			"truncated": "203.0.113.0/24"
+		},
+		{
+			"input": "::ffff:192.0.2.1",
+			"canonical": "192.0.2.1",
+			"truncated": "192.0.2.0/24"
+		},
+		{
+			"input": "::FFFF:c000:0201",
+			"canonical": "192.0.2.1",
+			"truncated": "192.0.2.0/24"
+		},
+		{
+			"input": "2001:DB8::1",
+			"canonical": "2001:db8::1",
+			"truncated": "2001:db8::/48"
+		},
+		{
+			"input": "2001:0db8:0000:0000:0000:0000:0000:0001",
+			"canonical": "2001:db8::1",
+			"truncated": "2001:db8::/48"
+		},
+		{
+			"input": "2001:db8:0:0:1:0:0:1",
+			"canonical": "2001:db8::1:0:0:1",
+			"truncated": "2001:db8::/48"
+		},
+		{
+			"input": "2001:db8:1:2:3:4:5:6",
+			"canonical": "2001:db8:1:2:3:4:5:6",
+			"truncated": "2001:db8:1::/48"
+		},
+		{
+			"input": "2001:db8:0:1:0:0:0:1",
+			"canonical": "2001:db8:0:1::1",
+			"truncated": "2001:db8::/48"
+		},
+		{
+			"input": "fe80::1%eth0",
+			"canonical": "fe80::1",
+			"truncated": "fe80::/48"
+		},
+		{
+			"input": "::1",
+			"canonical": "::1",
+			"truncated": "::/48"
+		},
+		{
+			"input": "::",
+			"canonical": "::",
+			"truncated": "::/48"
+		},
+		{
+			"input": "1::",
+			"canonical": "1::",
+			"truncated": "1::/48"
+		},
+		{
+			"input": "::1.2.3.4",
+			"canonical": "::102:304",
+			"truncated": "::/48"
+		},
+		{
+			"input": "2001:db8:aaaa:bbbb::",
+			"canonical": "2001:db8:aaaa:bbbb::",
+			"truncated": "2001:db8:aaaa::/48"
+		},
+		{
+			"input": "1.2.3",
+			"canonical": null,
+			"truncated": null
+		},
+		{
+			"input": "256.1.1.1",
+			"canonical": null,
+			"truncated": null
+		},
+		{
+			"input": "01.2.3.4",
+			"canonical": null,
+			"truncated": null
+		},
+		{
+			"input": "1::2::3",
+			"canonical": null,
+			"truncated": null
+		},
+		{
+			"input": "1:2:3:4:5:6:7:8:9",
+			"canonical": null,
+			"truncated": null
+		},
+		{
+			"input": "12345::",
+			"canonical": null,
+			"truncated": null
+		},
+		{
+			"input": "g::1",
+			"canonical": null,
+			"truncated": null
+		},
+		{
+			"input": "",
+			"canonical": null,
+			"truncated": null
+		}
+	],
+	"entries": [
+		{
+			"time": 1798761600000,
+			"kind": "forbidden",
+			"peer": "6f7fba74e6c7769ebe5a7fa226767f4f",
+			"ip": null,
+			"detail": "echo",
+			"cbor": "851b000001a2ce8bd40069666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f"
+		},
+		{
+			"time": 1798761600001,
+			"kind": "token",
+			"peer": "a416049bf7e02b8e27a1c3a062906d72",
+			"ip": null,
+			"detail": "precheck:size",
+			"cbor": "851b000001a2ce8bd40165746f6b656e50a416049bf7e02b8e27a1c3a062906d72f66d707265636865636b3a73697a65"
+		},
+		{
+			"time": 1798761600002,
+			"kind": "conn",
+			"peer": "6f7fba74e6c7769ebe5a7fa226767f4f",
+			"ip": "2001:db8::1",
+			"detail": "protocol",
+			"cbor": "851b000001a2ce8bd40264636f6e6e506f7fba74e6c7769ebe5a7fa226767f4f6b323030313a6462383a3a316870726f746f636f6c"
+		},
+		{
+			"time": 1798761600003,
+			"kind": "rejected",
+			"peer": null,
+			"ip": "192.0.2.1",
+			"detail": "rate",
+			"cbor": "851b000001a2ce8bd4036872656a6563746564f6693139322e302e322e316472617465"
+		},
+		{
+			"time": 1798761600004,
+			"kind": "dropped",
+			"peer": null,
+			"ip": null,
+			"detail": "17",
+			"cbor": "851b000001a2ce8bd4046764726f70706564f6f6623137"
+		}
+	],
+	"log": {
+		"rate": 3,
+		"steps": [
+			{
+				"at": 1798761600000,
+				"add": {
+					"kind": "forbidden",
+					"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+					"ip": null,
+					"detail": "echo"
+				},
+				"expect": "ok"
+			},
+			{
+				"at": 1798761600010,
+				"add": {
+					"kind": "token",
+					"peer": "8180c0018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394d2ae7d42db76e395e7fcd2b7cb26d2ed9f30a2783d13d7c1791b81083ccd1590",
+					"ip": null,
+					"detail": "holder"
+				},
+				"expect": "ok"
+			},
+			{
+				"at": 1798761600020,
+				"add": {
+					"kind": "conn",
+					"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+					"ip": "::ffff:192.0.2.7",
+					"detail": "transport"
+				},
+				"expect": "ok"
+			},
+			{
+				"at": 1798761600030,
+				"add": {
+					"kind": "rejected",
+					"peer": null,
+					"ip": "2001:db8:5::9",
+					"detail": "ip"
+				},
+				"expect": "dropped"
+			},
+			{
+				"at": 1798761600999,
+				"add": {
+					"kind": "rejected",
+					"peer": null,
+					"ip": "192.0.2.8",
+					"detail": "rate"
+				},
+				"expect": "dropped"
+			},
+			{
+				"at": 1798761601000,
+				"add": {
+					"kind": "forbidden",
+					"peer": "8180c0018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394d2ae7d42db76e395e7fcd2b7cb26d2ed9f30a2783d13d7c1791b81083ccd1590",
+					"ip": null,
+					"detail": "admin.status"
+				},
+				"expect": "ok"
+			},
+			{
+				"at": 1798761601500,
+				"add": {
+					"kind": "rejected",
+					"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+					"ip": "192.0.2.9",
+					"detail": "admission"
+				},
+				"expect": "ok"
+			},
+			{
+				"entries": [
+					"851b000001a2ce8bd40069666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+					"851b000001a2ce8bd40a65746f6b656e50a416049bf7e02b8e27a1c3a062906d72f666686f6c646572",
+					"851b000001a2ce8bd41464636f6e6e506f7fba74e6c7769ebe5a7fa226767f4f693139322e302e322e37697472616e73706f7274",
+					"851b000001a2ce8bd7e86764726f70706564f6f66132",
+					"851b000001a2ce8bd7e869666f7262696464656e50a416049bf7e02b8e27a1c3a062906d72f66c61646d696e2e737461747573",
+					"851b000001a2ce8bd9dc6872656a6563746564506f7fba74e6c7769ebe5a7fa226767f4f693139322e302e322e396961646d697373696f6e"
+				]
+			},
+			{
+				"prune": 1799366400000
+			},
+			{
+				"entries": [
+					"851b000001a2ce8bd40069666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+					"851b000001a2ce8bd40a65746f6b656e50a416049bf7e02b8e27a1c3a062906d72f666686f6c646572",
+					"851b000001a2ce8bd41464636f6e6e506f7fba74e6c7769ebe5a7fa226767f4f693139322e302e322e37697472616e73706f7274",
+					"851b000001a2ce8bd7e86764726f70706564f6f66132",
+					"851b000001a2ce8bd7e869666f7262696464656e50a416049bf7e02b8e27a1c3a062906d72f66c61646d696e2e737461747573",
+					"851b000001a2ce8bd9dc6872656a6563746564506f7fba74e6c7769ebe5a7fa226767f4f693139322e302e322e396961646d697373696f6e"
+				]
+			},
+			{
+				"prune": 1799366400025
+			},
+			{
+				"entries": [
+					"851b000001a2ce8bd40069666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+					"851b000001a2ce8bd40a65746f6b656e50a416049bf7e02b8e27a1c3a062906d72f666686f6c646572",
+					"851b000001a2ce8bd41464636f6e6e506f7fba74e6c7769ebe5a7fa226767f4f6c3139322e302e322e302f3234697472616e73706f7274",
+					"851b000001a2ce8bd7e86764726f70706564f6f66132",
+					"851b000001a2ce8bd7e869666f7262696464656e50a416049bf7e02b8e27a1c3a062906d72f66c61646d696e2e737461747573",
+					"851b000001a2ce8bd9dc6872656a6563746564506f7fba74e6c7769ebe5a7fa226767f4f693139322e302e322e396961646d697373696f6e"
+				]
+			},
+			{
+				"prune": 1801353600015
+			},
+			{
+				"entries": [
+					"851b000001a2ce8bd41464636f6e6e506f7fba74e6c7769ebe5a7fa226767f4f6c3139322e302e322e302f3234697472616e73706f7274",
+					"851b000001a2ce8bd7e86764726f70706564f6f66132",
+					"851b000001a2ce8bd7e869666f7262696464656e50a416049bf7e02b8e27a1c3a062906d72f66c61646d696e2e737461747573",
+					"851b000001a2ce8bd9dc6872656a6563746564506f7fba74e6c7769ebe5a7fa226767f4f6c3139322e302e322e302f32346961646d697373696f6e"
+				]
+			},
+			{
+				"prune": 1801440000000
+			},
+			{
+				"entries": []
+			}
+		]
+	}
+}

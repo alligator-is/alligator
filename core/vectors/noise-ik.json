@@ -1,0 +1,123 @@
+{
+  "comment": [
+    "Alligator v2, SPEC section 4 (Noise IK). Generated with go/cmd/vectors (flynn/noise v1.1.0).",
+    "Static keys: init_static/resp_static = x25519_private(seed) (SPEC 1). The initiator knows the target via init_remote_peer_id.",
+    "Ephemeral keys are fixed private X25519 keys. messages[0..1] are the handshake messages with HELLO_I/HELLO_R (profile classic, without tokens, metadata level 0), followed by transport messages alternating initiator → responder and back.",
+    "k1 = key initiator → responder, k2 = responder → initiator (Noise Split).",
+    "wrong_app_key: a responder with this appKey MUST reject messages[0]. wrong_profile: likewise a responder with this profile.",
+    "remote_static_small_order: an initiator with this static key of the target MUST abort (DH result of all zeros)."
+  ],
+  "protocol": "Noise_IK_25519_ChaChaPoly_BLAKE2s",
+  "cases": [
+    {
+      "name": "classic-1",
+      "profile": "classic",
+      "app_key": "alligator-test",
+      "prologue": "616c6c696761746f722f3200636c617373696300616c6c696761746f722d74657374",
+      "init_seed": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "init_static": "3894eea49c580aef816935762be049559d6d1440dede12e6a125f1841fff8e6f",
+      "init_ephemeral": "c05a30e63ccc5987157be83d1205c549723751f40889646bdff3741d1ef6b9bb",
+      "init_remote_peer_id": "ed01b2b4b1b80c24675275f51be90fad39c5f561298b8347b828a276c25acff90bb1",
+      "resp_seed": "19eaecd44dce909f2fbd85be88aa256a3b3e5ea956f6ac6c08246076f5ac0243",
+      "resp_static": "4026dc0de274cadf48ee0d53226df02421b89e84a2bb946ce77c8e120e91127a",
+      "resp_ephemeral": "683aad9737e9044a88b997c2e289b78cbdac83d4978bbf507a3f152a30f01dfc",
+      "handshake_hash": "ccc1bc62a7acee5a5ba83d4929d95bff1f77654b23c298172b74ef7c6622cf47",
+      "k1": "6aab5c271d14a0d39c5ab9615f51e6628f2e2d77fc23b82915b257804f6dae73",
+      "k2": "8b34b23ce5772de621f9acc6a14a5dc7ba56c80e53b18cb14167067dff08bc5d",
+      "messages": [
+        {
+          "payload": "83005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b85000112233445566778899aabbccddeeff",
+          "ciphertext": "8fdec0539025538d9892564097ea222a4fd6963ef9212720d2a50769be1f713ddd4eceffe5a71f3ff6eb12d63d2bdfd5148e044629600d0a6e175e8f0702a535ebc7d7607647f2de417dea2bb083462967b10c260e649cb2ba64671d619b21154e99f5f01c0c6ac9cc65b9bf29a39af223df9f7687e2cbc0adc521edb976792af94e570dbb7cab5adbb836a86318998f292862f89f7d61"
+        },
+        {
+          "payload": "82005000112233445566778899aabbccddeeff",
+          "ciphertext": "be9f173d917cfa06b60767c3141259f3b3479cf8464c8cf9a9dd402441ace31135f6f0be0cdee1899482ba4d466369302148be5520e8a0e24583a58c6a526676d1acb9"
+        },
+        {
+          "payload": "65727374657220417566727566",
+          "ciphertext": "1b29730e51182737cc025d32c753384579dc4fbfd13570192e7c7c42b3"
+        },
+        {
+          "payload": "416e74776f7274",
+          "ciphertext": "93cdda2892352ba5ce3197ed49456a860be2f10fb49acb"
+        },
+        {
+          "payload": "",
+          "ciphertext": "39454931ce32165c4c76414b6bf68351"
+        },
+        {
+          "payload": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+          "ciphertext": "c5d35a36a2fc664eaf3beef79616bc00ec2c6c70dab516239cefa6619aa3bca682e084cd42e9ebbee4dfa7bf7f929518d0b3957607ece9cf5abe1e6bc5fc50c7c4b39c01e8bc51b158339099e750318adb2831408406825b70281c665f3497ff4b9b88e2035533f4e8ce9874eea391b6217700c9002b279a4081af87eae1cee0d8c285ea68c07c27d9c4e1d4b013228ab8dbca4bf9fc4325e1668f8ad567caff333513be626d2abfdb959d37f6a40ebdf9760bd6b5dea0436357c299ae809d451c77ee58112741f13eae1ff795fe1bd246e039fd9e0645c934cde5bc0c122eebb3b9b87c258f7a55bd0c6b657a14c98587fd22ad7fa9a3d3f86e29db0e2347be5013aa5f97ed4d8e7196699f0a45d6acb6507a1e81238004b5f4342894b86a27a98a1313a0905f40b65d4454d09934c260fb9eed4a094d4e1550ee61"
+        }
+      ],
+      "wrong_app_key": "alligator-testx",
+      "wrong_profile": "pq"
+    },
+    {
+      "name": "classic-2",
+      "profile": "classic",
+      "app_key": "",
+      "prologue": "616c6c696761746f722f3200636c617373696300",
+      "init_seed": "19eaecd44dce909f2fbd85be88aa256a3b3e5ea956f6ac6c08246076f5ac0243",
+      "init_static": "4026dc0de274cadf48ee0d53226df02421b89e84a2bb946ce77c8e120e91127a",
+      "init_ephemeral": "90d0a8f726933d49527dbe895d1502aeb3f284ac14c57539ef1c1c791e20b1c1",
+      "init_remote_peer_id": "ed0176a1592044a6e4f511265bca73a604d90b0529d1df602be30a19a9257660d1f5",
+      "resp_seed": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "resp_static": "20cd6935864716a79d74dd5fabbd8964304051ca41a31c4659158ebb7c3d0b57",
+      "resp_ephemeral": "1a62c68d06cc8b9a7708410e3a6e9afe22865a852c6c0367e6fff25eca5f01f1",
+      "handshake_hash": "94955c007ae6e1694e441853c81d9378662333405d503f05d643175e20a15f8c",
+      "k1": "616e7545657ddb478ecaa576cb90657d1cdf42a76210eaac0837b0a337983d2e",
+      "k2": "e11b257d1533e6b04c6970516b961f6e7df233c8cd76b06175e582787313b6ef",
+      "messages": [
+        {
+          "payload": "83005822ed01b2b4b1b80c24675275f51be90fad39c5f561298b8347b828a276c25acff90bb150ffeeddccbbaa99887766554433221100",
+          "ciphertext": "4a6c087a59ec0f837de1ac3e7d8e9722f6119336e20a90c4e7172c2d8bf0466d1bd2d8a10375455d284e81a9acbddfcbef5c36719e512250caf86290725e73ec5a009577bc21aa71005d7ca807795618a8be61736c3e5f1b5dde69cf8bbfa6dc9b8ba1f6f92180984087d0c4b97f827ebb8d824913e253a51ec36fb0280f2effbf44b9d5b545d48e13281a95a87eba4744c75818af5e35"
+        },
+        {
+          "payload": "820050ffeeddccbbaa99887766554433221100",
+          "ciphertext": "8b89f869591acf25998670988cda6d46e430b0e9dcb200989106e328082db133c403659c3a3fadf770bf2f1d76f001cdaa2f914635ebce99d3b9ab46496b110488d955"
+        },
+        {
+          "payload": "65727374657220417566727566",
+          "ciphertext": "3aea5786cc4311e6a069bd69cf9737309be7da88ef7b8e996db71411d2"
+        },
+        {
+          "payload": "416e74776f7274",
+          "ciphertext": "472024cb3fc3d4af864cd66e07d29312cb342e3bed83b9"
+        },
+        {
+          "payload": "",
+          "ciphertext": "60856471676c4781ef5e34cfa00862ab"
+        },
+        {
+          "payload": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+          "ciphertext": "ec7733ff5a7891513d9f3f19cedc5790582d68272f7243ad874ebbd33c69f79b1b3e3f9dfc4d43d860348bcd4db0b271b6f96336728923836a3be1c685cb62128aa366b3e4f38bd56a831e242a21b4626f07a217379da69200f38049e662eb1176ec88d130ffab0afac1a75e083c560869509471876a32c6d5da63ecfcfae08a4ab348cc04effe3f6612e02d4baac567f454d5f737129688a9bae1c9d1c26d4e8ba64cf359aef50626b2b2e1678faea9c5f244452f044feb607bd538681a48a7290c95b3b0e8334186e144bd898628ea3973489f17da6c047a3278abeb9e93477c5594d98566ba2b19cb7f859c435669db8f6f8d265d7360ce81e217dfbb6be279cf65a8ff094b61c831c355fec52d4b4a5fee3b6c8bae565a5ac378dac7caf730d539e7c1f8b210b0a5af45153b2074cb592cfb1c39ec4341e9b87f"
+        }
+      ],
+      "wrong_app_key": "x",
+      "wrong_profile": "pq"
+    }
+  ],
+  "remote_static_small_order": [
+    {
+      "u": "0000000000000000000000000000000000000000000000000000000000000000",
+      "reason": "u = 0"
+    },
+    {
+      "u": "0100000000000000000000000000000000000000000000000000000000000000",
+      "reason": "u = 1"
+    },
+    {
+      "u": "e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800",
+      "reason": "order 8"
+    },
+    {
+      "u": "5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157",
+      "reason": "order 8"
+    },
+    {
+      "u": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "reason": "u = p − 1"
+    }
+  ]
+}

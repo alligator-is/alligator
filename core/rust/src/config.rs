@@ -1,0 +1,772 @@
+//! Configuration of a node (PLANUNG 3.2): `node.json` and `access.datalog`. Validation
+//! is the same in TS, Go and Rust (`vectors/config.json`): unknown keys are errors,
+//! missing values get the recommendations from SPEC 9.2, all errors are reported at once.
+
+use crate::roots::{parse_root_id_text, root_id_profile, root_id_text};
+use serde_json::{Map, Value as J, json};
+use std::path::{Path, PathBuf};
+
+/// Configurable limits (SPEC 9.2), in the order of `LIMITS`.
+pub type NodeLimits = [i64; LIMITS.len()];
+
+/// Name, default, minimum, maximum of each limit (default = recommendation from SPEC 9.2).
+pub const LIMITS: [(&str, i64, i64, i64); 15] = [
+    ("connections", 1024, 1, 1_000_000),
+    ("connectionsPerPeer", 4, 1, 1024),
+    ("connectionsPerIp", 16, 1, 65_536),
+    ("handshakes", 64, 1, 65_536),
+    ("handshakeRate", 10, 1, 10_000),
+    ("idleTimeoutS", 300, 0, 86_400),
+    ("inboundCalls", 64, 1, 4096),
+    ("bufferedBytes", 8 << 20, 65_536, 1 << 30),
+    ("tokensPerPeer", 8, 1, 64),
+    ("tokenSize", 4096, 256, 65_536),
+    ("tokenBlocks", 8, 1, 64),
+    ("datalogFacts", 1000, 1, 100_000),
+    ("datalogIterations", 100, 1, 10_000),
+    ("datalogTimeMs", 5, 1, 1000),
+    ("admissionS", 10, 1, 60),
+];
+
+/// Value of a limit by name.
+pub fn limit(l: &NodeLimits, name: &str) -> i64 {
+    let i = LIMITS
+        .iter()
+        .position(|x| x.0 == name)
+        .expect("known limit");
+    l[i]
+}
+
+pub fn default_node_limits() -> NodeLimits {
+    LIMITS.map(|x| x.1)
+}
+
+/// Validated `node.json` with all default values.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NodeConfigFile {
+    pub seed: String,
+    pub app_key: String,
+    pub profile: String,
+    pub listen: Vec<String>,
+    /// Addresses of the own record (SPEC 2, 11.4), at most 16; `None` = the
+    /// public addresses from `listen`.
+    pub announce: Option<Vec<String>>,
+    pub roots: Vec<String>,
+    pub mode: String,
+    pub access: Option<String>,
+    pub limits: NodeLimits,
+    /// Metadata level 0–2 (5.3), bits 0–1 of the features in the HELLO; default 1.
+    pub metadata: u8,
+    /// Local transport (11.4): `None` = default address, `Some(None)` = disabled
+    /// (`false`), `Some(Some(path))` = path (relative to node.json; a named pipe on
+    /// Windows).
+    pub local: Option<Option<String>>,
+    /// `admin.roots.*` and `admin.config.set` also over the network (11.1).
+    pub admin_remote: bool,
+    /// mDNS in the LAN (SPEC 2): answer queries for the blinded ID, default `true`.
+    pub mdns: bool,
+    /// pkarr relays (SPEC 2); empty = off (default, 14.2).
+    pub pkarr: Vec<String>,
+}
+
+impl NodeConfigFile {
+    /// As JSON, as in `vectors/config.json`.
+    pub fn to_json(&self) -> J {
+        let limits: Map<String, J> = LIMITS
+            .iter()
+            .zip(self.limits)
+            .map(|(l, v)| (l.0.to_string(), json!(v)))
+            .collect();
+        json!({"v": 1, "seed": self.seed, "appKey": self.app_key, "profile": self.profile,
+            "listen": self.listen, "announce": self.announce, "roots": self.roots, "mode": self.mode,
+            "access": self.access, "limits": limits, "metadata": self.metadata,
+            "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
+                Some(Some(p)) => J::String(p.clone()) },
+            "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr})
+    }
+}
+
+/// Validation finding. `code`: missing, type, range, format, unknown, duplicate, profile,
+/// conflict.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigIssue {
+    pub path: String,
+    pub code: &'static str,
+    pub message: String,
+}
+
+/// Reports a finding (path, code, text).
+type AddIssue<'a> = dyn FnMut(&str, &'static str, String) + 'a;
+
+/// At most this many addresses in `announce` (as in the record, SPEC 2).
+pub const MAX_ANNOUNCE: usize = 16;
+
+/// At most this many pkarr relays.
+pub const MAX_PKARR_RELAYS: usize = 8;
+
+/// URL of a pkarr relay: `http://` or `https://`, followed by a host, at most 256
+/// characters, only visible ASCII, without `?` and `#` (same in js and go).
+pub fn is_relay_url(s: &str) -> bool {
+    let Some(rest) = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    s.len() <= 256
+        && !rest.is_empty()
+        && !rest.starts_with('/')
+        && s.bytes()
+            .all(|c| (0x21..=0x7e).contains(&c) && c != b'?' && c != b'#')
+}
+
+const TOP_KEYS: [&str; 15] = [
+    "v",
+    "seed",
+    "appKey",
+    "profile",
+    "listen",
+    "announce",
+    "mdns",
+    "pkarr",
+    "roots",
+    "mode",
+    "metadata",
+    "local",
+    "access",
+    "limits",
+    "adminRemote",
+];
+
+/// Name per SPEC 8.3: only ASCII letters, digits and `_ . : / -`, at most 128 bytes.
+pub fn is_name(s: &str) -> bool {
+    s.len() <= 128
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_.:/-".contains(&c))
+}
+
+/// Multiaddr text to listen on: `/ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>` (the same
+/// rules as `parse_multiaddr`, SPEC 2).
+pub fn is_listen_addr(s: &str) -> bool {
+    crate::multiaddr::parse_multiaddr(s)
+        .and_then(|b| crate::multiaddr::dial_target(&b))
+        .is_ok_and(|t| matches!(t, crate::multiaddr::DialTarget::Tcp { .. }))
+}
+
+/// Turns an address from `listen` into `host:port` (IPv6 in brackets).
+pub fn listen_host_port(ma: &str) -> Option<String> {
+    let p: Vec<&str> = ma.split('/').collect();
+    if p.len() != 5 {
+        return None;
+    }
+    Some(if p[1] == "ip6" {
+        format!("[{}]:{}", p[2], p[4])
+    } else {
+        format!("{}:{}", p[2], p[4])
+    })
+}
+
+/// One line to confirm at startup (same in TS, Go and Rust).
+pub fn config_summary(n: &LoadedNode) -> String {
+    let c = &n.config;
+    let listen = if c.listen.is_empty() {
+        "-".to_string()
+    } else {
+        c.listen.join(",")
+    };
+    format!(
+        "config ok: profile={} mode={} roots={} facts={} listen={listen}",
+        c.profile,
+        c.mode,
+        c.roots.len(),
+        n.access.len()
+    )
+}
+
+/// Integer in range; `1.0` and `1e3` count as integers.
+fn check_int(v: &J, lo: i64, hi: i64) -> Result<i64, &'static str> {
+    let f = match v {
+        J::Number(n) => n.as_f64().ok_or("type")?,
+        _ => return Err("type"),
+    };
+    if !f.is_finite() || f.trunc() != f {
+        return Err("type");
+    }
+    if f < lo as f64 || f > hi as f64 {
+        return Err("range");
+    }
+    Ok(f as i64)
+}
+
+/// Validates a parsed `node.json`.
+pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
+    let mut issues: Vec<ConfigIssue> = Vec::new();
+    let mut add = |path: &str, code: &'static str, message: String| {
+        issues.push(ConfigIssue {
+            path: path.to_string(),
+            code,
+            message,
+        })
+    };
+    let Some(obj) = raw.as_object() else {
+        return Err(vec![ConfigIssue {
+            path: String::new(),
+            code: "type",
+            message: "configuration must be a JSON object".into(),
+        }]);
+    };
+    for k in obj.keys() {
+        if !TOP_KEYS.contains(&k.as_str()) {
+            add(k, "unknown", format!("unknown key \"{k}\""));
+        }
+    }
+    let str_field = |key: &str, required: bool, add: &mut AddIssue| -> Option<String> {
+        match obj.get(key) {
+            None => {
+                if required {
+                    add(key, "missing", format!("\"{key}\" is missing"));
+                }
+                None
+            }
+            Some(J::String(s)) => Some(s.clone()),
+            Some(_) => {
+                add(key, "type", format!("\"{key}\" must be a string"));
+                None
+            }
+        }
+    };
+
+    match obj.get("v") {
+        None => add("v", "missing", "\"v\" is missing (file version, 1)".into()),
+        Some(v) => {
+            if let Err(c) = check_int(v, 1, 1) {
+                add("v", c, "\"v\" must be 1".into());
+            }
+        }
+    }
+    let seed = str_field("seed", true, &mut add);
+    if seed.as_deref() == Some("") {
+        add("seed", "format", "path of the seed file is empty".into());
+    }
+    let app_key = str_field("appKey", true, &mut add);
+    if app_key
+        .as_ref()
+        .is_some_and(|a| a.is_empty() || a.len() > 256)
+    {
+        add(
+            "appKey",
+            "format",
+            "appKey must be 1 to 256 bytes long".into(),
+        );
+    }
+    let mut profile = "pq".to_string();
+    if let Some(p) = str_field("profile", false, &mut add) {
+        if p == "pq" || p == "classic" {
+            profile = p;
+        } else {
+            add(
+                "profile",
+                "format",
+                "profile must be \"pq\" or \"classic\"".into(),
+            );
+        }
+    }
+    let mut mode = "closed".to_string();
+    if let Some(m) = str_field("mode", false, &mut add) {
+        if m == "closed" || m == "open" {
+            mode = m;
+        } else {
+            add(
+                "mode",
+                "format",
+                "mode must be \"closed\" or \"open\"".into(),
+            );
+        }
+    }
+    let mut access = None;
+    let metadata = match obj.get("metadata") {
+        None => 1,
+        Some(v) => match check_int(v, 0, crate::hello::MAX_METADATA_LEVEL as i64) {
+            Ok(n) => n as u8,
+            Err(code) => {
+                add(
+                    "metadata",
+                    code,
+                    "\"metadata\" must be an integer from 0 to 2 (SPEC 5.3)".into(),
+                );
+                1
+            }
+        },
+    };
+    let local = match obj.get("local") {
+        None | Some(J::Null) => None,
+        Some(J::Bool(false)) => Some(None),
+        Some(J::String(s)) if s.is_empty() => {
+            add(
+                "local",
+                "format",
+                "path of the local transport is empty".into(),
+            );
+            None
+        }
+        Some(J::String(s)) => Some(Some(s.clone())),
+        Some(_) => {
+            add(
+                "local",
+                "type",
+                "\"local\" must be a path, false or null".into(),
+            );
+            None
+        }
+    };
+    let mdns = match obj.get("mdns") {
+        None => true,
+        Some(J::Bool(b)) => *b,
+        Some(_) => {
+            add("mdns", "type", "\"mdns\" must be true or false".into());
+            true
+        }
+    };
+    let admin_remote = match obj.get("adminRemote") {
+        None => false,
+        Some(J::Bool(b)) => *b,
+        Some(_) => {
+            add(
+                "adminRemote",
+                "type",
+                "\"adminRemote\" must be true or false".into(),
+            );
+            false
+        }
+    };
+    match obj.get("access") {
+        None | Some(J::Null) => {}
+        Some(J::String(s)) if s.is_empty() => {
+            add("access", "format", "path of access.datalog is empty".into())
+        }
+        Some(J::String(s)) => access = Some(s.clone()),
+        Some(_) => add(
+            "access",
+            "type",
+            "\"access\" must be a string or null".into(),
+        ),
+    }
+
+    let list = |key: &str,
+                add: &mut AddIssue,
+                each: &mut dyn FnMut(&str, &str, &mut AddIssue) -> Option<String>|
+     -> Vec<String> {
+        let mut out = Vec::new();
+        match obj.get(key) {
+            None => {}
+            Some(J::Array(arr)) => {
+                for (i, x) in arr.iter().enumerate() {
+                    let path = format!("{key}[{i}]");
+                    match x {
+                        J::String(s) => {
+                            if let Some(r) = each(s, &path, add) {
+                                out.push(r);
+                            }
+                        }
+                        _ => add(&path, "type", "entry must be a string".into()),
+                    }
+                }
+            }
+            Some(_) => add(key, "type", format!("\"{key}\" must be a list")),
+        }
+        out
+    };
+    let listen = list("listen", &mut add, &mut |s, path, add| {
+        if is_listen_addr(s) {
+            Some(s.to_string())
+        } else {
+            add(
+                path,
+                "format",
+                format!("not an address to listen on: {s} (e.g. /ip4/0.0.0.0/tcp/4100)"),
+            );
+            None
+        }
+    });
+    let announce = match obj.get("announce") {
+        None | Some(J::Null) => None,
+        Some(v) => {
+            let mut seen_ma: Vec<Vec<u8>> = Vec::new();
+            let out = list("announce", &mut add, &mut |s, path, add| {
+                let Ok(b) = crate::multiaddr::parse_multiaddr(s) else {
+                    add(path, "format", format!("not a valid multiaddr: {s}"));
+                    return None;
+                };
+                if seen_ma.contains(&b) {
+                    add(
+                        path,
+                        "duplicate",
+                        "address appears twice in the list".into(),
+                    );
+                    return None;
+                }
+                seen_ma.push(b);
+                Some(s.to_string())
+            });
+            if let J::Array(arr) = v
+                && arr.len() > MAX_ANNOUNCE
+            {
+                add(
+                    "announce",
+                    "range",
+                    format!("at most {MAX_ANNOUNCE} addresses (SPEC 2)"),
+                );
+            }
+            Some(out)
+        }
+    };
+    let mut seen = std::collections::HashSet::new();
+    let profile_now = profile.clone();
+    let roots = list("roots", &mut add, &mut |s, path, add| {
+        let Some(id) = parse_root_id_text(s) else {
+            add(path, "format", "not a valid root ID".into());
+            return None;
+        };
+        let text = root_id_text(&id);
+        if !seen.insert(text.clone()) {
+            add(path, "duplicate", "root appears twice in the list".into());
+            return None;
+        }
+        if profile_now == "pq" && root_id_profile(&id) == "classic" {
+            add(path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)".into());
+            return None;
+        }
+        Some(text)
+    });
+    let mut seen_relay = std::collections::HashSet::new();
+    let pkarr = list("pkarr", &mut add, &mut |s, path, add| {
+        if !is_relay_url(s) {
+            add(
+                path,
+                "format",
+                format!("not a pkarr relay URL: {s} (http:// or https://)"),
+            );
+            return None;
+        }
+        if !seen_relay.insert(s.to_string()) {
+            add(path, "duplicate", "relay appears twice in the list".into());
+            return None;
+        }
+        Some(s.to_string())
+    });
+    if let Some(J::Array(arr)) = obj.get("pkarr") {
+        if arr.len() > MAX_PKARR_RELAYS {
+            add(
+                "pkarr",
+                "range",
+                format!("at most {MAX_PKARR_RELAYS} relays"),
+            );
+        }
+        if metadata == 2 && !arr.is_empty() {
+            add(
+                "pkarr",
+                "conflict",
+                "pkarr is off at metadata level 2 (SPEC 5.3)".into(),
+            );
+        }
+    }
+    let mut limits = default_node_limits();
+    match obj.get("limits") {
+        None => {}
+        Some(J::Object(m)) => {
+            for (k, x) in m {
+                let Some(i) = LIMITS.iter().position(|l| l.0 == k) else {
+                    add(
+                        &format!("limits.{k}"),
+                        "unknown",
+                        format!("unknown limit \"{k}\""),
+                    );
+                    continue;
+                };
+                let (_, _, lo, hi) = LIMITS[i];
+                match check_int(x, lo, hi) {
+                    Ok(n) => limits[i] = n,
+                    Err(c) => add(
+                        &format!("limits.{k}"),
+                        c,
+                        format!("{k} must be an integer from {lo} to {hi}"),
+                    ),
+                }
+            }
+        }
+        Some(_) => add("limits", "type", "\"limits\" must be an object".into()),
+    }
+    issues.sort_by(|a, b| a.path.cmp(&b.path));
+    if !issues.is_empty() {
+        return Err(issues);
+    }
+    Ok(NodeConfigFile {
+        seed: seed.unwrap_or_default(),
+        app_key: app_key.unwrap_or_default(),
+        profile,
+        listen,
+        announce,
+        roots,
+        mode,
+        access,
+        limits,
+        metadata,
+        local,
+        admin_remote,
+        mdns,
+        pkarr,
+    })
+}
+
+/// Local group right (SPEC 8.4): `group_right` or `group_prefix`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessFact {
+    pub kind: &'static str,
+    pub group: String,
+    pub value: String,
+}
+
+/// Maximum number of facts in `access.datalog`.
+pub const MAX_ACCESS_FACTS: usize = 10_000;
+
+/// Error in `access.datalog` with the line (from 1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessError {
+    pub line: usize,
+    pub message: String,
+}
+
+impl std::fmt::Display for AccessError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "access.datalog, line {}: {}", self.line, self.message)
+    }
+}
+
+impl std::error::Error for AccessError {}
+
+/// Reads `access.datalog`: only `group_right("g", "m");` and `group_prefix("g", "p");` with
+/// names per SPEC 8.3, plus comments `// …`.
+pub fn parse_access(text: &str) -> Result<Vec<AccessFact>, AccessError> {
+    let b = text.as_bytes();
+    let mut facts = Vec::new();
+    let (mut i, mut line) = (0usize, 1usize);
+    let fail = |line: usize, m: String| AccessError { line, message: m };
+    let skip = |i: &mut usize, line: &mut usize| {
+        while *i < b.len() {
+            match b[*i] {
+                b'\n' => {
+                    *line += 1;
+                    *i += 1;
+                }
+                b' ' | b'\t' | b'\r' => *i += 1,
+                b'/' if b.get(*i + 1) == Some(&b'/') => {
+                    while *i < b.len() && b[*i] != b'\n' {
+                        *i += 1;
+                    }
+                }
+                _ => return,
+            }
+        }
+    };
+    let expect = |i: &mut usize, line: &mut usize, ch: u8| -> Result<(), AccessError> {
+        skip(i, line);
+        if b.get(*i) != Some(&ch) {
+            return Err(fail(*line, format!("\"{}\" expected", ch as char)));
+        }
+        *i += 1;
+        Ok(())
+    };
+    let string = |i: &mut usize, line: &mut usize| -> Result<String, AccessError> {
+        skip(i, line);
+        if b.get(*i) != Some(&b'"') {
+            return Err(fail(*line, "string expected".into()));
+        }
+        let rest = &text[*i + 1..];
+        let end = rest.find('"');
+        let nl = rest.find('\n');
+        let Some(end) = end.filter(|e| nl.is_none_or(|n| n > *e)) else {
+            return Err(fail(*line, "string not terminated".into()));
+        };
+        let s = &rest[..end];
+        if !is_name(s) {
+            return Err(fail(
+                *line,
+                format!(
+                    "name not allowed: {s:?} (only A–Z, a–z, 0–9 and _ . : / -, at most 128 bytes)"
+                ),
+            ));
+        }
+        *i += end + 2;
+        Ok(s.to_string())
+    };
+    loop {
+        skip(&mut i, &mut line);
+        if i >= b.len() {
+            return Ok(facts);
+        }
+        let start = i;
+        while i < b.len() && i - start < 32 && (b[i] == b'_' || b[i].is_ascii_lowercase()) {
+            i += 1;
+        }
+        if i == start {
+            return Err(fail(
+                line,
+                "fact expected (group_right or group_prefix)".into(),
+            ));
+        }
+        let kind: &'static str = match &text[start..i] {
+            "group_right" => "group_right",
+            "group_prefix" => "group_prefix",
+            other => {
+                return Err(fail(
+                    line,
+                    format!("unknown fact \"{other}\"; allowed are group_right and group_prefix"),
+                ));
+            }
+        };
+        expect(&mut i, &mut line, b'(')?;
+        let group = string(&mut i, &mut line)?;
+        if group.is_empty() {
+            return Err(fail(line, "group name is empty".into()));
+        }
+        expect(&mut i, &mut line, b',')?;
+        let value = string(&mut i, &mut line)?;
+        if value.is_empty() && kind == "group_right" {
+            return Err(fail(line, "method name is empty".into()));
+        }
+        expect(&mut i, &mut line, b')')?;
+        expect(&mut i, &mut line, b';')?;
+        if facts.len() >= MAX_ACCESS_FACTS {
+            return Err(fail(line, format!("more than {MAX_ACCESS_FACTS} facts")));
+        }
+        facts.push(AccessFact { kind, group, value });
+    }
+}
+
+/// Canonical datalog text for the authorizer: one fact per line.
+pub fn access_code(facts: &[AccessFact]) -> String {
+    facts
+        .iter()
+        .map(|f| format!("{}(\"{}\", \"{}\");", f.kind, f.group, f.value))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Loaded and validated configuration.
+#[derive(Debug, Clone)]
+pub struct LoadedNode {
+    pub path: PathBuf,
+    pub config: NodeConfigFile,
+    pub seed: [u8; 32],
+    pub roots: Vec<Vec<u8>>,
+    pub access: Vec<AccessFact>,
+}
+
+/// All findings while loading.
+#[derive(Debug, Clone)]
+pub struct ConfigError {
+    pub path: String,
+    pub issues: Vec<ConfigIssue>,
+}
+
+impl std::fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} is invalid:", self.path)?;
+        for x in &self.issues {
+            let p = if x.path.is_empty() { "(file)" } else { &x.path };
+            write!(f, "\n  {p}: {}", x.message)?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+/// Seed file: 64 hex characters, trailing whitespace allowed.
+pub fn parse_seed_file(text: &str) -> Option<[u8; 32]> {
+    let t = text.trim();
+    if t.len() != 64 {
+        return None;
+    }
+    hex_decode(t)?.try_into().ok()
+}
+
+fn hex_decode(s: &str) -> Option<Vec<u8>> {
+    let b = s.as_bytes();
+    if !b.len().is_multiple_of(2) {
+        return None;
+    }
+    let v = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    b.chunks(2)
+        .map(|p| Some(v(p[0])? << 4 | v(p[1])?))
+        .collect()
+}
+
+/// Loads `node.json` together with the seed and `access.datalog`; paths relative to the file.
+pub fn load_node_config(path: &Path) -> Result<LoadedNode, ConfigError> {
+    let shown = path.display().to_string();
+    let err = |issues: Vec<ConfigIssue>| ConfigError {
+        path: shown.clone(),
+        issues,
+    };
+    let issue = |path: &str, code: &'static str, message: String| ConfigIssue {
+        path: path.into(),
+        code,
+        message,
+    };
+    let abs =
+        std::path::absolute(path).map_err(|e| err(vec![issue("", "missing", e.to_string())]))?;
+    let dir = abs.parent().map(Path::to_path_buf).unwrap_or_default();
+    let rel = |p: &str| dir.join(p);
+    let text = std::fs::read_to_string(&abs)
+        .map_err(|_| err(vec![issue("", "missing", "file not readable".into())]))?;
+    let raw: J = serde_json::from_str(&text)
+        .map_err(|e| err(vec![issue("", "format", format!("not valid JSON ({e})"))]))?;
+    let config = check_node_config(&raw).map_err(err)?;
+    let mut more = Vec::new();
+    let mut seed = None;
+    match std::fs::read_to_string(rel(&config.seed)) {
+        Err(_) => more.push(issue(
+            "seed",
+            "missing",
+            format!("seed file not readable: {}", rel(&config.seed).display()),
+        )),
+        Ok(t) => match parse_seed_file(&t) {
+            Some(s) => seed = Some(s),
+            None => more.push(issue(
+                "seed",
+                "format",
+                "seed file must contain exactly 64 hex characters".into(),
+            )),
+        },
+    }
+    let mut access = Vec::new();
+    if let Some(a) = &config.access {
+        match std::fs::read_to_string(rel(a)) {
+            Err(_) => more.push(issue(
+                "access",
+                "missing",
+                format!("access.datalog not readable: {}", rel(a).display()),
+            )),
+            Ok(t) => match parse_access(&t) {
+                Ok(f) => access = f,
+                Err(e) => more.push(issue("access", "format", e.to_string())),
+            },
+        }
+    }
+    if !more.is_empty() {
+        return Err(err(more));
+    }
+    let roots = config
+        .roots
+        .iter()
+        .filter_map(|r| parse_root_id_text(r))
+        .collect();
+    Ok(LoadedNode {
+        path: abs,
+        config,
+        seed: seed.unwrap_or_default(),
+        roots,
+        access,
+    })
+}

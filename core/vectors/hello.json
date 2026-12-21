@@ -1,0 +1,413 @@
+{
+  "comment": [
+    "Alligator v2, HELLO_I and HELLO_R in profile classic (SPEC 4, Appendix C). Generated with go/cmd/vectors.",
+    "valid: content → bytes. Each language encodes hello (= hex) and decodes hex again (= hello). features as decimal text.",
+    "From metadata level 1 (features bits 0–1) on, token_refs are mandatory, and pad (zero bytes) fills up to the size with 8 token-refs and an empty pad.",
+    "invalid MUST be rejected (initiator = true: as HELLO_I, otherwise as HELLO_R)."
+  ],
+  "valid": [
+    {
+      "name": "HELLO_I, level 0, 0 tokens",
+      "initiator": true,
+      "hello": {
+        "features": "0",
+        "peer_id": "ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": []
+      },
+      "hex": "83005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc",
+      "size": 55
+    },
+    {
+      "name": "HELLO_R, level 0, 0 tokens",
+      "initiator": false,
+      "hello": {
+        "features": "0",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": []
+      },
+      "hex": "8200507814f3509f174d6d47bf1793fc7137dc",
+      "size": 19
+    },
+    {
+      "name": "HELLO_I, level 0, 2 tokens",
+      "initiator": true,
+      "hello": {
+        "features": "0",
+        "peer_id": "ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b",
+          "21ce39bd72b5782a4631a0e7fb1b92e2"
+        ]
+      },
+      "hex": "84005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc82501f037683c8f0c75e7a6dd712f9c1b58b5021ce39bd72b5782a4631a0e7fb1b92e2",
+      "size": 90
+    },
+    {
+      "name": "HELLO_R, level 0, 2 tokens",
+      "initiator": false,
+      "hello": {
+        "features": "0",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b",
+          "21ce39bd72b5782a4631a0e7fb1b92e2"
+        ]
+      },
+      "hex": "8300507814f3509f174d6d47bf1793fc7137dc82501f037683c8f0c75e7a6dd712f9c1b58b5021ce39bd72b5782a4631a0e7fb1b92e2",
+      "size": 54
+    },
+    {
+      "name": "HELLO_I, level 1, 0 tokens",
+      "initiator": true,
+      "hello": {
+        "features": "1",
+        "peer_id": "ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": []
+      },
+      "hex": "85015822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc805887000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "size": 193
+    },
+    {
+      "name": "HELLO_R, level 1, 0 tokens",
+      "initiator": false,
+      "hello": {
+        "features": "1",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": []
+      },
+      "hex": "8401507814f3509f174d6d47bf1793fc7137dc805887000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "size": 157
+    },
+    {
+      "name": "HELLO_I, level 1, 1 tokens",
+      "initiator": true,
+      "hello": {
+        "features": "1",
+        "peer_id": "ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b"
+        ]
+      },
+      "hex": "85015822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc81501f037683c8f0c75e7a6dd712f9c1b58b587600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "size": 193
+    },
+    {
+      "name": "HELLO_R, level 1, 1 tokens",
+      "initiator": false,
+      "hello": {
+        "features": "1",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b"
+        ]
+      },
+      "hex": "8401507814f3509f174d6d47bf1793fc7137dc81501f037683c8f0c75e7a6dd712f9c1b58b587600000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "size": 157
+    },
+    {
+      "name": "HELLO_I, level 1, 6 tokens",
+      "initiator": true,
+      "hello": {
+        "features": "1",
+        "peer_id": "ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b",
+          "21ce39bd72b5782a4631a0e7fb1b92e2",
+          "b643261100a211ce44e5056b75a301f2",
+          "577e8d0b1915fdae647b6e01a540fc40",
+          "74da0c4d71dbab71f836aa72f98f65f0",
+          "e921009c17fbfa192de3b82845e287a1"
+        ]
+      },
+      "hex": "85015822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc86501f037683c8f0c75e7a6dd712f9c1b58b5021ce39bd72b5782a4631a0e7fb1b92e250b643261100a211ce44e5056b75a301f250577e8d0b1915fdae647b6e01a540fc405074da0c4d71dbab71f836aa72f98f65f050e921009c17fbfa192de3b82845e287a15821000000000000000000000000000000000000000000000000000000000000000000",
+      "size": 193
+    },
+    {
+      "name": "HELLO_R, level 1, 6 tokens",
+      "initiator": false,
+      "hello": {
+        "features": "1",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b",
+          "21ce39bd72b5782a4631a0e7fb1b92e2",
+          "b643261100a211ce44e5056b75a301f2",
+          "577e8d0b1915fdae647b6e01a540fc40",
+          "74da0c4d71dbab71f836aa72f98f65f0",
+          "e921009c17fbfa192de3b82845e287a1"
+        ]
+      },
+      "hex": "8401507814f3509f174d6d47bf1793fc7137dc86501f037683c8f0c75e7a6dd712f9c1b58b5021ce39bd72b5782a4631a0e7fb1b92e250b643261100a211ce44e5056b75a301f250577e8d0b1915fdae647b6e01a540fc405074da0c4d71dbab71f836aa72f98f65f050e921009c17fbfa192de3b82845e287a15821000000000000000000000000000000000000000000000000000000000000000000",
+      "size": 157
+    },
+    {
+      "name": "HELLO_I, level 1, 7 tokens",
+      "initiator": true,
+      "hello": {
+        "features": "1",
+        "peer_id": "ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b",
+          "21ce39bd72b5782a4631a0e7fb1b92e2",
+          "b643261100a211ce44e5056b75a301f2",
+          "577e8d0b1915fdae647b6e01a540fc40",
+          "74da0c4d71dbab71f836aa72f98f65f0",
+          "e921009c17fbfa192de3b82845e287a1",
+          "5bae8996e3f54cfae09786925c8fb793"
+        ]
+      },
+      "hex": "85015822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc87501f037683c8f0c75e7a6dd712f9c1b58b5021ce39bd72b5782a4631a0e7fb1b92e250b643261100a211ce44e5056b75a301f250577e8d0b1915fdae647b6e01a540fc405074da0c4d71dbab71f836aa72f98f65f050e921009c17fbfa192de3b82845e287a1505bae8996e3f54cfae09786925c8fb793510000000000000000000000000000000000",
+      "size": 193
+    },
+    {
+      "name": "HELLO_R, level 1, 7 tokens",
+      "initiator": false,
+      "hello": {
+        "features": "1",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b",
+          "21ce39bd72b5782a4631a0e7fb1b92e2",
+          "b643261100a211ce44e5056b75a301f2",
+          "577e8d0b1915fdae647b6e01a540fc40",
+          "74da0c4d71dbab71f836aa72f98f65f0",
+          "e921009c17fbfa192de3b82845e287a1",
+          "5bae8996e3f54cfae09786925c8fb793"
+        ]
+      },
+      "hex": "8401507814f3509f174d6d47bf1793fc7137dc87501f037683c8f0c75e7a6dd712f9c1b58b5021ce39bd72b5782a4631a0e7fb1b92e250b643261100a211ce44e5056b75a301f250577e8d0b1915fdae647b6e01a540fc405074da0c4d71dbab71f836aa72f98f65f050e921009c17fbfa192de3b82845e287a1505bae8996e3f54cfae09786925c8fb793510000000000000000000000000000000000",
+      "size": 157
+    },
+    {
+      "name": "HELLO_I, level 1, 8 tokens",
+      "initiator": true,
+      "hello": {
+        "features": "1",
+        "peer_id": "ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b",
+          "21ce39bd72b5782a4631a0e7fb1b92e2",
+          "b643261100a211ce44e5056b75a301f2",
+          "577e8d0b1915fdae647b6e01a540fc40",
+          "74da0c4d71dbab71f836aa72f98f65f0",
+          "e921009c17fbfa192de3b82845e287a1",
+          "5bae8996e3f54cfae09786925c8fb793",
+          "11cd628d214a1c16419c1a86ae64fd5d"
+        ]
+      },
+      "hex": "85015822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc88501f037683c8f0c75e7a6dd712f9c1b58b5021ce39bd72b5782a4631a0e7fb1b92e250b643261100a211ce44e5056b75a301f250577e8d0b1915fdae647b6e01a540fc405074da0c4d71dbab71f836aa72f98f65f050e921009c17fbfa192de3b82845e287a1505bae8996e3f54cfae09786925c8fb7935011cd628d214a1c16419c1a86ae64fd5d40",
+      "size": 193
+    },
+    {
+      "name": "HELLO_R, level 1, 8 tokens",
+      "initiator": false,
+      "hello": {
+        "features": "1",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b",
+          "21ce39bd72b5782a4631a0e7fb1b92e2",
+          "b643261100a211ce44e5056b75a301f2",
+          "577e8d0b1915fdae647b6e01a540fc40",
+          "74da0c4d71dbab71f836aa72f98f65f0",
+          "e921009c17fbfa192de3b82845e287a1",
+          "5bae8996e3f54cfae09786925c8fb793",
+          "11cd628d214a1c16419c1a86ae64fd5d"
+        ]
+      },
+      "hex": "8401507814f3509f174d6d47bf1793fc7137dc88501f037683c8f0c75e7a6dd712f9c1b58b5021ce39bd72b5782a4631a0e7fb1b92e250b643261100a211ce44e5056b75a301f250577e8d0b1915fdae647b6e01a540fc405074da0c4d71dbab71f836aa72f98f65f050e921009c17fbfa192de3b82845e287a1505bae8996e3f54cfae09786925c8fb7935011cd628d214a1c16419c1a86ae64fd5d40",
+      "size": 157
+    },
+    {
+      "name": "HELLO_I, level 2, 3 tokens",
+      "initiator": true,
+      "hello": {
+        "features": "2",
+        "peer_id": "ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b",
+          "21ce39bd72b5782a4631a0e7fb1b92e2",
+          "b643261100a211ce44e5056b75a301f2"
+        ]
+      },
+      "hex": "85025822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc83501f037683c8f0c75e7a6dd712f9c1b58b5021ce39bd72b5782a4631a0e7fb1b92e250b643261100a211ce44e5056b75a301f25854000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "size": 193
+    },
+    {
+      "name": "HELLO_I, level 1 with unknown bit 5",
+      "initiator": true,
+      "hello": {
+        "features": "33",
+        "peer_id": "ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": [
+          "1f037683c8f0c75e7a6dd712f9c1b58b",
+          "21ce39bd72b5782a4631a0e7fb1b92e2"
+        ]
+      },
+      "hex": "8518215822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc82501f037683c8f0c75e7a6dd712f9c1b58b5021ce39bd72b5782a4631a0e7fb1b92e258650000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "size": 194
+    },
+    {
+      "name": "HELLO_R, unknown bit 40",
+      "initiator": false,
+      "hello": {
+        "features": "1099511627776",
+        "manifest_hash": "7814f3509f174d6d47bf1793fc7137dc",
+        "token_refs": []
+      },
+      "hex": "821b0000010000000000507814f3509f174d6d47bf1793fc7137dc",
+      "size": 27
+    }
+  ],
+  "invalid": [
+    {
+      "initiator": true,
+      "hex": "",
+      "reason": "empty"
+    },
+    {
+      "initiator": true,
+      "hex": "80",
+      "reason": "empty array"
+    },
+    {
+      "initiator": true,
+      "hex": "83005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc00",
+      "reason": "extra bytes after the HELLO"
+    },
+    {
+      "initiator": true,
+      "hex": "a0",
+      "reason": "map instead of array"
+    },
+    {
+      "initiator": true,
+      "hex": "82005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "reason": "manifest-hash missing"
+    },
+    {
+      "initiator": true,
+      "hex": "8361305822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "features as text"
+    },
+    {
+      "initiator": true,
+      "hex": "83205822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "features negative"
+    },
+    {
+      "initiator": true,
+      "hex": "8318005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "features not shortest"
+    },
+    {
+      "initiator": true,
+      "hex": "85035822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc8040",
+      "reason": "metadata level 3"
+    },
+    {
+      "initiator": true,
+      "hex": "83005821ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "peer ID 33 bytes"
+    },
+    {
+      "initiator": true,
+      "hex": "83005822ed010000000000000000000000000000000000000000000000000000000000000000507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "peer ID with small-order key"
+    },
+    {
+      "initiator": true,
+      "hex": "830058448180c00103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b808799ba34dec7fef54a5230017ee4154529310f60f884ea44ee0ef8d423045fa507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "peer ID in profile pq"
+    },
+    {
+      "initiator": true,
+      "hex": "8300783862357561716869696878377a34346566366476796e326768686a70616a737a37653279796a786a696e6c346f357a627465636a6b74646f61507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "peer ID as text"
+    },
+    {
+      "initiator": true,
+      "hex": "83005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b84f7814f3509f174d6d47bf1793fc7137",
+      "reason": "manifest-hash 15 bytes"
+    },
+    {
+      "initiator": true,
+      "hex": "83005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8517814f3509f174d6d47bf1793fc7137dc00",
+      "reason": "manifest-hash 17 bytes"
+    },
+    {
+      "initiator": true,
+      "hex": "84005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc8151ec308c07c83582c663e922066c44923bf7",
+      "reason": "token-ref 17 bytes"
+    },
+    {
+      "initiator": true,
+      "hex": "84005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc8165746f6b656e",
+      "reason": "token-ref as text"
+    },
+    {
+      "initiator": true,
+      "hex": "85005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc81501f037683c8f0c75e7a6dd712f9c1b58b63706164",
+      "reason": "pad as text"
+    },
+    {
+      "initiator": true,
+      "hex": "86005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc81501f037683c8f0c75e7a6dd712f9c1b58b4040",
+      "reason": "two pads"
+    },
+    {
+      "initiator": true,
+      "hex": "85005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc4081501f037683c8f0c75e7a6dd712f9c1b58b",
+      "reason": "pad before the token-refs"
+    },
+    {
+      "initiator": true,
+      "hex": "83015822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "level 1 without token-refs and pad"
+    },
+    {
+      "initiator": true,
+      "hex": "84015822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc88501f037683c8f0c75e7a6dd712f9c1b58b5021ce39bd72b5782a4631a0e7fb1b92e250b643261100a211ce44e5056b75a301f250577e8d0b1915fdae647b6e01a540fc405074da0c4d71dbab71f836aa72f98f65f050e921009c17fbfa192de3b82845e287a1505bae8996e3f54cfae09786925c8fb7935011cd628d214a1c16419c1a86ae64fd5d",
+      "reason": "level 1 without pad"
+    },
+    {
+      "initiator": true,
+      "hex": "84015822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc588800000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "reason": "level 1 without token-refs"
+    },
+    {
+      "initiator": false,
+      "hex": "8100",
+      "reason": "HELLO_R without manifest-hash"
+    },
+    {
+      "initiator": false,
+      "hex": "83005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "HELLO_R with peer ID"
+    },
+    {
+      "initiator": false,
+      "hex": "8403507814f3509f174d6d47bf1793fc7137dc8040",
+      "reason": "HELLO_R with metadata level 3"
+    },
+    {
+      "initiator": false,
+      "hex": "8202507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "HELLO_R level 2 without pad"
+    },
+    {
+      "initiator": false,
+      "hex": "8500507814f3509f174d6d47bf1793fc7137dc804000",
+      "reason": "HELLO_R with 5 elements"
+    }
+  ]
+}

@@ -1,0 +1,196 @@
+//! Manifest (SPEC 7): `[* [name, id, kind]]`, sorted bytewise by the UTF-8 of the name.
+
+use crate::cbor::{Value, decode_value, encode_value};
+use crate::frames::MAX_FRAME_UINT;
+use crate::hello::HASH_SIZE;
+use crate::identity::PeerId;
+use blake2::{Blake2s256, Digest};
+use std::collections::{HashMap, HashSet};
+
+/// Kinds of a call (SPEC 6).
+pub const KIND_CALL: u8 = 0;
+pub const KIND_INPUT: u8 = 1;
+pub const KIND_OUTPUT: u8 = 2;
+pub const KIND_DUPLEX: u8 = 3;
+pub const KIND_NOTIFY: u8 = 4;
+
+/// IDs of the protocol methods (SPEC 7.1); 0–7 are reserved.
+pub const METHOD_MANIFEST: u64 = 0;
+pub const METHOD_TOKEN: u64 = 1;
+pub const METHOD_LOOKUP: u64 = 2;
+pub const METHOD_REVOCATIONS: u64 = 3;
+pub const METHOD_DESCRIBE: u64 = 4;
+pub const METHOD_PRESENT: u64 = 5;
+pub const FIRST_APP_METHOD_ID: u64 = 8;
+
+/// Upper bound of the manifest cache (PLANUNG S5).
+pub const DEFAULT_MANIFEST_CACHE_SIZE: usize = 1000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ManifestError {
+    /// Manifest does not conform to SPEC 7.
+    Invalid,
+    /// The bytes do not match the manifest-hash.
+    Hash,
+    /// A schema in the description of a method is broken (7.2): method and error.
+    Schema(String),
+}
+
+impl std::fmt::Display for ManifestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for ManifestError {}
+
+/// An entry in the manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Method {
+    pub name: String,
+    pub id: u64,
+    pub kind: u8,
+}
+
+fn check_methods(methods: &[Method]) -> Result<(), ManifestError> {
+    let mut names = HashSet::new();
+    let mut ids = HashSet::new();
+    for m in methods {
+        if m.name.is_empty()
+            || m.name.starts_with('$')
+            || !(FIRST_APP_METHOD_ID..=MAX_FRAME_UINT).contains(&m.id)
+            || m.kind > KIND_NOTIFY
+            || !names.insert(m.name.as_str())
+            || !ids.insert(m.id)
+        {
+            return Err(ManifestError::Invalid);
+        }
+    }
+    Ok(())
+}
+
+/// Checks the methods, sorts them by name (bytewise UTF-8) and encodes them canonically.
+pub fn encode_manifest(methods: &[Method]) -> Result<Vec<u8>, ManifestError> {
+    check_methods(methods)?;
+    let mut sorted = methods.to_vec();
+    sorted.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
+    let v = Value::Array(
+        sorted
+            .into_iter()
+            .map(|m| {
+                Value::Array(vec![
+                    Value::Text(m.name),
+                    Value::Int(m.id as i128),
+                    Value::Int(m.kind as i128),
+                ])
+            })
+            .collect(),
+    );
+    encode_value(&v).map_err(|_| ManifestError::Invalid)
+}
+
+/// Reads manifest bytes: canonical, strictly sorted, names and IDs unique, IDs from 8, kind 0–4.
+pub fn decode_manifest(b: &[u8]) -> Result<Vec<Method>, ManifestError> {
+    let bad = ManifestError::Invalid;
+    let Ok(Value::Array(a)) = decode_value(b) else {
+        return Err(bad);
+    };
+    let mut out: Vec<Method> = Vec::with_capacity(a.len());
+    for e in a {
+        let Value::Array(t) = e else { return Err(bad) };
+        let [Value::Text(name), Value::Int(id), Value::Int(kind)] = t.as_slice() else {
+            return Err(bad);
+        };
+        if !(0..=MAX_FRAME_UINT as i128).contains(id) || !(0..=KIND_NOTIFY as i128).contains(kind) {
+            return Err(bad);
+        }
+        if out
+            .last()
+            .is_some_and(|p| p.name.as_bytes() >= name.as_bytes())
+        {
+            return Err(bad); // not sorted or duplicate
+        }
+        out.push(Method {
+            name: name.clone(),
+            id: *id as u64,
+            kind: *kind as u8,
+        });
+    }
+    check_methods(&out)?;
+    Ok(out)
+}
+
+/// manifest-hash = BLAKE2s-256(manifest bytes)[0..16].
+pub fn manifest_hash(b: &[u8]) -> [u8; HASH_SIZE] {
+    let mut h = [0u8; HASH_SIZE];
+    h.copy_from_slice(&Blake2s256::digest(b)[..HASH_SIZE]);
+    h
+}
+
+/// Checks the result of `$manifest` against the manifest-hash from the HELLO and reads it.
+pub fn verify_manifest(result: &Value, hash: &[u8]) -> Result<Vec<Method>, ManifestError> {
+    let Value::Bytes(b) = result else {
+        return Err(ManifestError::Invalid);
+    };
+    if manifest_hash(b).as_slice() != hash {
+        return Err(ManifestError::Hash);
+    }
+    decode_manifest(b)
+}
+
+/// Looks up a method by name in the (sorted) manifest.
+pub fn find_method<'a>(methods: &'a [Method], name: &str) -> Option<&'a Method> {
+    methods
+        .binary_search_by(|m| m.name.as_bytes().cmp(name.as_bytes()))
+        .ok()
+        .map(|i| &methods[i])
+}
+
+/// Cache of verified manifests by (peer ID, manifest-hash) with upper bound and LRU
+/// (PLANUNG S5). Put it in a `Mutex` for multiple tasks.
+pub struct ManifestCache {
+    pub max: usize,
+    tick: u64,
+    entries: HashMap<(PeerId, Vec<u8>), (u64, Vec<Method>)>,
+}
+
+/// `max == 0` = [`DEFAULT_MANIFEST_CACHE_SIZE`].
+pub fn create_manifest_cache(max: usize) -> ManifestCache {
+    ManifestCache {
+        max: if max == 0 {
+            DEFAULT_MANIFEST_CACHE_SIZE
+        } else {
+            max
+        },
+        tick: 0,
+        entries: HashMap::new(),
+    }
+}
+
+pub fn cache_get(c: &mut ManifestCache, peer: &PeerId, hash: &[u8]) -> Option<Vec<Method>> {
+    c.tick += 1;
+    let tick = c.tick;
+    let e = c.entries.get_mut(&(peer.clone(), hash.to_vec()))?;
+    e.0 = tick;
+    Some(e.1.clone())
+}
+
+pub fn cache_put(c: &mut ManifestCache, peer: &PeerId, hash: &[u8], methods: Vec<Method>) {
+    c.tick += 1;
+    c.entries
+        .insert((peer.clone(), hash.to_vec()), (c.tick, methods));
+    while c.entries.len() > c.max {
+        let oldest = c
+            .entries
+            .iter()
+            .min_by_key(|(_, (t, _))| *t)
+            .map(|(k, _)| k.clone());
+        if let Some(k) = oldest {
+            c.entries.remove(&k);
+        }
+    }
+}
+
+pub fn cache_len(c: &ManifestCache) -> usize {
+    c.entries.len()
+}

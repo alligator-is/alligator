@@ -1,7 +1,7 @@
 {
   "name": "alligator-admin",
   "version": "0.0.1",
-  "description": "Verwaltung eines Alligator-Wire-v2-Netzes: Roots, Tokens, Widerrufe (TypeScript, ohne Build-Schritt)",
+  "description": "Verwaltung eines Alligator-v2-Netzes: Roots, Tokens, Widerrufe (TypeScript, ohne Build-Schritt)",
   "type": "module",
   "private": true,
   "engines": {
@@ -12,9 +12,9 @@
   },
   "scripts": {
     "test": "node --test \"src/**/*.test.ts\"",
-    "check": "node ../wire/js/node_modules/typescript/bin/tsc --noEmit -p ."
+    "check": "node ../core/js/node_modules/typescript/bin/tsc --noEmit -p ."
   },
   "dependencies": {
-    "@alligator/wire": "file:../wire/js"
+    "@alligator/core": "file:../core/js"
   }
 }

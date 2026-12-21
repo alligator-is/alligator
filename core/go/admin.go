@@ -1,0 +1,292 @@
+package alligator
+
+// Admin API, read part (SPEC 11.1, PLANUNG 3b.1): admin.status, admin.peers and
+// admin.log. Ordinary application methods; who may call them is decided by the
+// authorizer (e.g. right_prefix("admin.")).
+//
+//	admin := alligator.NewAdmin(peerID, profile, 1, audit, time.Now())
+//	svc, _ := alligator.NewService(append(methods, alligator.AdminMethods(admin, alligator.AdminIDs)...))
+//	alligator.ServeListener(ctx, ln, svc, alligator.NodeConfig{…, OnConn: func(c *alligator.RPCConn) { alligator.TrackConn(admin, c, "in") }})
+
+import (
+	"context"
+	"iter"
+	"net"
+	"strings"
+	"sync"
+	"time"
+)
+
+// AdminVersion appears in admin.status.
+const AdminVersion = "alligator/2"
+
+// AdminLiveBacklog: a live stream may fall behind by at most this many items, otherwise
+// it ends with 429.
+const AdminLiveBacklog = 1024
+
+// AdminMethodIDs are the IDs of the three reading methods.
+type AdminMethodIDs struct{ Status, Peers, Log uint64 }
+
+// AdminIDs are the IDs when the caller chooses no others (as in TS and Rust).
+var AdminIDs = AdminMethodIDs{Status: 40, Peers: 41, Log: 42}
+
+// PeerRecord is a connection in admin.peers.
+type PeerRecord struct {
+	Conn      *RPCConn
+	Peer      PeerID
+	Address   string
+	Since     int64 // ms
+	Direction string
+}
+
+// AdminState holds what the admin API knows about the node.
+type AdminState struct {
+	PeerID  PeerID
+	Profile Profile
+	Level   int
+	Started time.Time
+	Audit   *AuditLog
+
+	mu       sync.Mutex
+	conns    []*PeerRecord // in the order in which they were added
+	watchers map[int]func(*PeerRecord, int64)
+	nextID   int
+}
+
+// NewAdmin creates the state; uptime counts from now.
+func NewAdmin(peerID PeerID, profile Profile, level int, audit *AuditLog, now time.Time) *AdminState {
+	return &AdminState{PeerID: peerID, Profile: profile, Level: level, Started: now, Audit: audit, watchers: map[int]func(*PeerRecord, int64){}}
+}
+
+// AddressText: "ip:port" (IPv6 in brackets), IP in the form from 9.3.
+func AddressText(a net.Addr) string {
+	if isLocalAddr(a) {
+		return "local" // named pipe or Unix socket: no IP address
+	}
+	host, port, err := net.SplitHostPort(a.String())
+	if err != nil {
+		return a.String()
+	}
+	if c, ok := CanonicalIP(host); ok {
+		host = c
+	}
+	if strings.Contains(host, ":") {
+		return "[" + host + "]:" + port
+	}
+	return host + ":" + port
+}
+
+// TrackConn adds a finished connection to admin.peers; it drops out when
+// closed.
+func TrackConn(s *AdminState, c *RPCConn, direction string) {
+	r := &PeerRecord{Conn: c, Peer: c.Peer, Address: AddressText(c.SC.Conn.RemoteAddr()), Since: time.Now().UnixMilli(), Direction: direction}
+	s.mu.Lock()
+	s.conns = append(s.conns, r)
+	for _, f := range s.watchers {
+		f(r, 0)
+	}
+	s.mu.Unlock()
+	go func() {
+		<-RPCDone(c)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for i, x := range s.conns {
+			if x == r {
+				s.conns = append(s.conns[:i:i], s.conns[i+1:]...)
+				end := time.Now().UnixMilli()
+				for _, f := range s.watchers {
+					f(r, end)
+				}
+				return
+			}
+		}
+	}()
+}
+
+// AdminWatchers: number of live streams of admin.peers (for tests).
+func AdminWatchers(s *AdminState) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.watchers)
+}
+
+func profileText(p Profile) string {
+	if p == ProfileClassic {
+		return "classic"
+	}
+	return "pq"
+}
+
+// AdminStatus is the result of admin.status.
+func AdminStatus(s *AdminState, now time.Time) map[string]any {
+	s.mu.Lock()
+	n := len(s.conns)
+	s.mu.Unlock()
+	return map[string]any{
+		"version":        AdminVersion,
+		"profile":        profileText(s.Profile),
+		"metadata-level": uint64(s.Level),
+		"peer-id":        []byte(s.PeerID),
+		"uptime-s":       uint64(now.Sub(s.Started) / time.Second),
+		"connections":    uint64(n),
+	}
+}
+
+// PeerValue is an item of admin.peers; end > 0 only in the live stream when the
+// connection is closed.
+func PeerValue(r *PeerRecord, end int64) map[string]any {
+	open := uint64(0)
+	if end == 0 {
+		open = uint64(OpenCalls(r.Conn))
+	}
+	m := map[string]any{
+		"peer-id":    []byte(r.Peer),
+		"address":    r.Address,
+		"since":      uint64(r.Since),
+		"direction":  r.Direction,
+		"open-calls": open,
+	}
+	if end > 0 {
+		m["end"] = uint64(end)
+	}
+	return m
+}
+
+// feed is the queue of a live stream: the producer appends without
+// blocking, the handler sends with credit.
+type feed struct {
+	mu    sync.Mutex
+	items []any
+	over  bool
+	wake  chan struct{}
+}
+
+func newFeed() *feed { return &feed{wake: make(chan struct{}, 1)} }
+
+func (f *feed) push(v any) {
+	f.mu.Lock()
+	if len(f.items) >= AdminLiveBacklog {
+		f.over = true
+	} else {
+		f.items = append(f.items, v)
+	}
+	f.mu.Unlock()
+	select {
+	case f.wake <- struct{}{}:
+	default:
+	}
+}
+
+// follow sends what comes until the call is aborted or the receiver is too
+// slow.
+func follow(ctx context.Context, f *feed, out func(any) error) (any, error) {
+	for {
+		f.mu.Lock()
+		items, over := f.items, f.over
+		f.items = nil
+		f.mu.Unlock()
+		for _, v := range items {
+			if err := out(v); err != nil {
+				return nil, err
+			}
+		}
+		if len(items) > 0 {
+			continue
+		}
+		if over {
+			return nil, NewCallError(CodeTooMany, "live stream consumed too slowly")
+		}
+		select {
+		case <-ctx.Done():
+			return nil, NewCallError(CodeCanceled, "")
+		case <-f.wake:
+		}
+	}
+}
+
+func liveArg(v any) (bool, error) {
+	b, ok := v.(bool)
+	if !ok {
+		return false, NewCallError(CodeBadRequest, "live must be bool")
+	}
+	return b, nil
+}
+
+// AdminMethods are the three reading methods of the admin API.
+func AdminMethods(s *AdminState, ids AdminMethodIDs) []ServiceMethod {
+	return []ServiceMethod{
+		{Name: "admin.status", Describe: AdminDescribe["admin.status"], ID: ids.Status, Handler: func(_ context.Context, r Request) (any, error) {
+			if len(r.Args) != 0 {
+				return nil, NewCallError(CodeBadRequest, "no arguments")
+			}
+			return AdminStatus(s, time.Now()), nil
+		}},
+		{Name: "admin.peers", Describe: AdminDescribe["admin.peers"], ID: ids.Peers, Kind: KindOutput, Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
+			if len(r.Args) != 1 {
+				return nil, NewCallError(CodeBadRequest, "[live]")
+			}
+			live, err := liveArg(r.Args[0])
+			if err != nil {
+				return nil, err
+			}
+			f := newFeed()
+			s.mu.Lock()
+			now := append([]*PeerRecord(nil), s.conns...)
+			id := s.nextID
+			if live {
+				s.nextID++
+				s.watchers[id] = func(r *PeerRecord, end int64) { f.push(PeerValue(r, end)) }
+			}
+			s.mu.Unlock()
+			defer func() {
+				s.mu.Lock()
+				delete(s.watchers, id)
+				s.mu.Unlock()
+			}()
+			for _, r := range now {
+				if err := out(PeerValue(r, 0)); err != nil {
+					return nil, err
+				}
+			}
+			if !live {
+				return uint64(len(now)), nil
+			}
+			return follow(ctx, f, out)
+		}},
+		{Name: "admin.log", Describe: AdminDescribe["admin.log"], ID: ids.Log, Kind: KindOutput, Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
+			if len(r.Args) != 2 {
+				return nil, NewCallError(CodeBadRequest, "[since, live]")
+			}
+			since, ok := r.Args[0].(uint64)
+			if !ok || since > 1<<53-1 {
+				return nil, NewCallError(CodeBadRequest, "since must be uint")
+			}
+			live, err := liveArg(r.Args[1])
+			if err != nil {
+				return nil, err
+			}
+			f := newFeed()
+			if s.Audit == nil {
+				if !live {
+					return uint64(0), nil
+				}
+				return follow(ctx, f, out)
+			}
+			entries, stop := WatchAudit(s.Audit, int64(since), func(e AuditEntry) {
+				if live {
+					f.push(AuditEntryValue(e))
+				}
+			})
+			defer stop()
+			for _, e := range entries {
+				if err := out(AuditEntryValue(e)); err != nil {
+					return nil, err
+				}
+			}
+			if !live {
+				return uint64(len(entries)), nil
+			}
+			return follow(ctx, f, out)
+		}},
+	}
+}

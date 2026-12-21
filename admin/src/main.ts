@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** Einstieg der Befehlszeile `alligator-admin`. */
+/** Entry point of the `alligator-admin` command line. */
 import { randomBytes } from "node:crypto";
 import { run } from "./cli.ts";
 import { promptHidden } from "./passphrase.ts";

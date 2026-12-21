@@ -1,4 +1,4 @@
-# Monorepo alligator: gilt für alle Unterordner (wire/ hat zusätzlich eine eigene .gitignore)
+# Monorepo alligator: gilt für alle Unterordner (core/ hat zusätzlich eine eigene .gitignore)
 node_modules/
 *.tsbuildinfo
 

@@ -1,0 +1,33 @@
+package alligator
+
+// Local transport (SPEC 11.1, 8.10, PLANUNG 3b.3): named pipe on Windows
+// (local_windows.go), Unix socket otherwise (local_other.go). The same handshake runs over it
+// as over TCP; every connection counts as admitted and authorized without a token. Same as
+// js/src/local.ts.
+
+import (
+	"context"
+	"net"
+)
+
+// LocalPipePrefix is the beginning of the names of the named pipes on Windows.
+const LocalPipePrefix = `\\.\pipe\alligator-`
+
+// isLocalAddr: address of a connection over the local transport.
+func isLocalAddr(a net.Addr) bool {
+	return a != nil && (a.Network() == "pipe" || a.Network() == "unix" || a.Network() == "unixpacket")
+}
+
+// ServeLocal is ServeListener on the local transport, without access control: every call is
+// allowed (11.1). Who may access it is governed by the operating system.
+func ServeLocal(ctx context.Context, ln net.Listener, svc *Service, cfg NodeConfig) error {
+	cfg.RPC.Access = nil
+	if f := cfg.RPCFunc; f != nil {
+		cfg.RPCFunc = func() RPCConfig {
+			r := f()
+			r.Access = nil
+			return r
+		}
+	}
+	return ServeListener(ctx, ln, svc, cfg)
+}

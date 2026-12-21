@@ -1,4 +1,4 @@
-/** Gemeinsame Helfer der Tests gegen laufende Knoten: Peers aus dem Interop starten, Io. */
+/** Shared helpers for tests against running nodes: start peers from the interop, Io. */
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -7,12 +7,12 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { type Io, run } from "./cli.ts";
 
-const WIRE = resolve(fileURLToPath(new URL("../../wire/", import.meta.url)));
+const CORE = resolve(fileURLToPath(new URL("../../core/", import.meta.url)));
 const exe = process.platform === "win32" ? ".exe" : "";
 export const PEERS: Record<string, [string, string[]]> = {
-	ts: [process.execPath, [join(WIRE, "js/src/bin/peer.ts")]],
-	go: [join(WIRE, `go/bin/peer${exe}`), []],
-	rust: [join(WIRE, `rust/target/debug/peer${exe}`), []],
+	ts: [process.execPath, [join(CORE, "js/src/bin/peer.ts")]],
+	go: [join(CORE, `go/bin/peer${exe}`), []],
+	rust: [join(CORE, `rust/target/debug/peer${exe}`), []],
 };
 
 export function makeIo(cwd: string) {
@@ -45,7 +45,7 @@ export async function startNode(lang: string, config: string, local: string): Pr
 	const child = spawn(bin, [...base, "--config", config, "--local", local, "--listen", "127.0.0.1:0", "--tokens", "0", "--level", "0"], { stdio: ["ignore", "pipe", "inherit"] });
 	const line = await new Promise<string>((res, rej) => {
 		createInterface({ input: child.stdout! }).once("line", res);
-		child.once("exit", () => rej(new Error(`${lang}-Knoten beendet`)));
+		child.once("exit", () => rej(new Error(`${lang} node exited`)));
 	});
 	const [, addr, peer] = line.split(" ");
 	return { child, addr: addr!, peer: peer! };

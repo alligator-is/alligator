@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createIdentity, parseMultiaddr, ticketText } from "@alligator/wire";
+import { createIdentity, parseMultiaddr, ticketText } from "@alligator/core";
 import { ALPHANUMERIC, alignmentPositions, dataCodewords, type Ecc, formatBits, qrData, qrEncode, type Qr, reedSolomon, versionBits } from "./qr.ts";
 
-test("QR: Werte aus dem Standard", () => {
-	// Formatbits (Tabelle in ISO/IEC 18004, Stufen L und M)
+test("QR: values from the standard", () => {
+	// Format bits (table in ISO/IEC 18004, levels L and M)
 	const L = ["111011111000100", "111001011110011", "111110110101010", "111100010011101", "110011000101111", "110001100011000", "110110001000001", "110100101110110"];
 	const M = ["101010000010010", "101000100100101", "101111001111100", "101101101001011", "100010111111001", "100000011001110", "100111110010111", "100101010100000"];
 	for (let m = 0; m < 8; m++) {
@@ -24,7 +24,7 @@ test("QR: Werte aus dem Standard", () => {
 		[20, "M", 669], [40, "L", 2956], [40, "M", 2334], [40, "Q", 1666], [40, "H", 1276],
 	];
 	for (const [v, e, n] of cap) assert.equal(dataCodewords(v, e), n, `${v}-${e}`);
-	// Beispiel „HELLO WORLD“, 1-Q
+	// Example "HELLO WORLD", 1-Q
 	const d = qrData("HELLO WORLD", "Q");
 	assert.equal(d.version, 1);
 	assert.deepEqual(d.data, [32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236]);
@@ -32,7 +32,7 @@ test("QR: Werte aus dem Standard", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Unabhängiger Decoder für die Prüfung (eigene GF-Tabellen, eigene Funktionsflächen)
+// Independent decoder for checking (own GF tables, own function areas)
 
 const EXP: number[] = [];
 const LOG: number[] = [];
@@ -47,7 +47,7 @@ function decode(q: Qr, blocksOf: (v: number, e: Ecc) => [number, number]): strin
 	const n = q.size;
 	const v = (n - 17) / 4;
 	const at = (x: number, y: number) => q.modules[y]![x]!;
-	// Format aus der ersten Kopie
+	// Format from the first copy
 	let f = 0;
 	const pos: [number, number][] = [];
 	for (let i = 0; i <= 5; i++) pos.push([8, i]);
@@ -57,8 +57,8 @@ function decode(q: Qr, blocksOf: (v: number, e: Ecc) => [number, number]): strin
 	let ecc: Ecc | undefined;
 	let mask = -1;
 	for (const e of ["L", "M", "Q", "H"] as Ecc[]) for (let m = 0; m < 8; m++) if (formatBits(e, m) === f) [ecc, mask] = [e, m];
-	assert.ok(ecc, "Format nicht lesbar");
-	// Funktionsflächen
+	assert.ok(ecc, "format not readable");
+	// Function areas
 	const al = alignmentPositions(v);
 	const isFn = (x: number, y: number) => {
 		if ((x < 9 && y < 9) || (x >= n - 8 && y < 9) || (x < 9 && y >= n - 8)) return true;
@@ -81,7 +81,7 @@ function decode(q: Qr, blocksOf: (v: number, e: Ecc) => [number, number]): strin
 		(x: number, y: number) => (((x * y) % 2) + ((x * y) % 3)) % 2 === 0,
 		(x: number, y: number) => (((x + y) % 2) + ((x * y) % 3)) % 2 === 0,
 	][mask]!;
-	// Bits im Zickzack: Spaltenpaare von rechts, abwechselnd aufwärts und abwärts
+	// Bits in zigzag: column pairs from the right, alternately upwards and downwards
 	const bits: number[] = [];
 	let upward = true;
 	for (let col = n - 1; col > 0; col -= 2) {
@@ -94,7 +94,7 @@ function decode(q: Qr, blocksOf: (v: number, e: Ecc) => [number, number]): strin
 	}
 	const cw: number[] = [];
 	for (let i = 0; i + 8 <= bits.length; i += 8) cw.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
-	// Blöcke entflechten und jeden mit Syndromen prüfen
+	// De-interleave blocks and check each with syndromes
 	const [nb, ecLen] = blocksOf(v, ecc!);
 	const total = cw.length;
 	const short = nb - (total % nb);
@@ -109,11 +109,11 @@ function decode(q: Qr, blocksOf: (v: number, e: Ecc) => [number, number]): strin
 		for (let i = 0; i < ecLen; i++) {
 			let s = 0;
 			for (const c of blk) s = (s === 0 ? 0 : EXP[(LOG[s]! + i) % 255]!) ^ c;
-			assert.equal(s, 0, "Syndrom ungleich null");
+			assert.equal(s, 0, "syndrome not zero");
 		}
 		data.push(...blk.slice(0, blk.length - ecLen));
 	}
-	// Segment lesen
+	// Read the segment
 	const db = data.flatMap((b) => [7, 6, 5, 4, 3, 2, 1, 0].map((i) => (b >>> i) & 1));
 	let p = 0;
 	const read = (len: number) => {
@@ -137,14 +137,14 @@ function decode(q: Qr, blocksOf: (v: number, e: Ecc) => [number, number]): strin
 	return new TextDecoder().decode(Uint8Array.from({ length: count }, () => read(8)));
 }
 
-// Blöcke und Korrekturlänge aus der Kapazität: EC-Länge pro Block ist ganzzahlig und für
-// alle Blöcke gleich; aus Datenkapazität und Rohkapazität ergibt sich EC gesamt.
+// Blocks and correction length from the capacity: EC length per block is an integer and the
+// same for all blocks; total EC follows from data capacity and raw capacity.
 const BLOCKS_KNOWN: Record<string, [number, number]> = {
 	"1-M": [1, 10], "2-M": [1, 16], "3-M": [1, 26], "4-M": [2, 18], "5-M": [2, 24], "6-M": [4, 16], "7-M": [4, 18], "8-M": [4, 22],
 	"9-M": [5, 22], "10-M": [5, 26], "1-L": [1, 7], "3-L": [1, 15], "5-L": [1, 26], "6-L": [2, 18], "1-Q": [1, 13], "1-H": [1, 17], "2-H": [1, 28],
 };
 
-test("QR: erzeugen und unabhängig zurücklesen", () => {
+test("QR: encode and read back independently", () => {
 	const id = createIdentity(new Uint8Array(32).fill(1), "classic");
 	const ticket = ticketText({ peerId: id.peerId, addrs: [parseMultiaddr("/ip4/203.0.113.7/tcp/4100")] }).toUpperCase();
 	const cases: [string, Ecc][] = [
@@ -161,7 +161,7 @@ test("QR: erzeugen und unabhängig zurücklesen", () => {
 	for (const [text, ecc] of cases) {
 		const q = qrEncode(text, ecc);
 		const key = `${q.version}-${ecc}`;
-		assert.ok(BLOCKS_KNOWN[key], `Blocktabelle für ${key} fehlt im Test`);
+		assert.ok(BLOCKS_KNOWN[key], `block table for ${key} missing in the test`);
 		assert.equal(decode(q, () => BLOCKS_KNOWN[key]!), text, `${text.slice(0, 20)} ${key}`);
 	}
 });

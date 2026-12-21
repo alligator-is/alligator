@@ -1,0 +1,1524 @@
+{
+  "comment": [
+    "Argument schemas (SPEC 7.2, 9.3, PLANUNG 3b.4).",
+    "cases: schema (JSON), value (CBOR hex); error is null or the first violation: path (indices and keys), reason, message (text for ERROR 400, root args).",
+    "Reasons: type, enum, min, max, missing, unknown. Order: type, enum, min/max, then the children; maps and structs per W5.",
+    "admin: $describe of the admin API (the same in all implementations).",
+    "wellformed: errors in the schema itself (7.2); fault is null or the first error as text (root schema). Reasons: schema, t, key, value, missing, opt.",
+    "describes: errors in a description (args must be a tuple); fault is null or text.",
+    "Generated with node examples/schema-vectors.ts."
+  ],
+  "cases": [
+    {
+      "name": "str",
+      "schema": {
+        "t": "str"
+      },
+      "value": "63616263",
+      "error": null
+    },
+    {
+      "name": "str instead of bytes",
+      "schema": {
+        "t": "str"
+      },
+      "value": "43ababab",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "str min in UTF-8 bytes",
+      "schema": {
+        "t": "str",
+        "min": 3
+      },
+      "value": "62c3a4",
+      "error": {
+        "path": [],
+        "reason": "min",
+        "message": "args: min"
+      }
+    },
+    {
+      "name": "str max in UTF-8 bytes",
+      "schema": {
+        "t": "str",
+        "max": 3
+      },
+      "value": "64c3a4c3b6",
+      "error": {
+        "path": [],
+        "reason": "max",
+        "message": "args: max"
+      }
+    },
+    {
+      "name": "str exactly max",
+      "schema": {
+        "t": "str",
+        "max": 4
+      },
+      "value": "64c3a4c3b6",
+      "error": null
+    },
+    {
+      "name": "bytes",
+      "schema": {
+        "t": "bytes",
+        "min": 2,
+        "max": 4
+      },
+      "value": "44abababab",
+      "error": null
+    },
+    {
+      "name": "bytes too long",
+      "schema": {
+        "t": "bytes",
+        "max": 4
+      },
+      "value": "45ababababab",
+      "error": {
+        "path": [],
+        "reason": "max",
+        "message": "args: max"
+      }
+    },
+    {
+      "name": "bytes instead of str",
+      "schema": {
+        "t": "bytes"
+      },
+      "value": "626162",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "int negative",
+      "schema": {
+        "t": "int",
+        "min": -5
+      },
+      "value": "24",
+      "error": null
+    },
+    {
+      "name": "int too small",
+      "schema": {
+        "t": "int",
+        "min": -5
+      },
+      "value": "25",
+      "error": {
+        "path": [],
+        "reason": "min",
+        "message": "args: min"
+      }
+    },
+    {
+      "name": "int instead of float",
+      "schema": {
+        "t": "int"
+      },
+      "value": "f93e00",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "int large",
+      "schema": {
+        "t": "int",
+        "min": 0
+      },
+      "value": "1bffffffffffffffff",
+      "error": null
+    },
+    {
+      "name": "int at the edge of i64 below min",
+      "schema": {
+        "t": "int",
+        "min": -5
+      },
+      "value": "3b7fffffffffffffff",
+      "error": {
+        "path": [],
+        "reason": "min",
+        "message": "args: min"
+      }
+    },
+    {
+      "name": "uint",
+      "schema": {
+        "t": "uint"
+      },
+      "value": "00",
+      "error": null
+    },
+    {
+      "name": "uint negative",
+      "schema": {
+        "t": "uint"
+      },
+      "value": "20",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "uint large above max",
+      "schema": {
+        "t": "uint",
+        "max": 1000
+      },
+      "value": "1bffffffffffffffff",
+      "error": {
+        "path": [],
+        "reason": "max",
+        "message": "args: max"
+      }
+    },
+    {
+      "name": "float accepts integer",
+      "schema": {
+        "t": "float",
+        "min": 0.5,
+        "max": 2
+      },
+      "value": "02",
+      "error": null
+    },
+    {
+      "name": "float",
+      "schema": {
+        "t": "float"
+      },
+      "value": "f93d00",
+      "error": null
+    },
+    {
+      "name": "float too large",
+      "schema": {
+        "t": "float",
+        "max": 1
+      },
+      "value": "f93e00",
+      "error": {
+        "path": [],
+        "reason": "max",
+        "message": "args: max"
+      }
+    },
+    {
+      "name": "-0 is float, not int",
+      "schema": {
+        "t": "int"
+      },
+      "value": "f98000",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "bool",
+      "schema": {
+        "t": "bool"
+      },
+      "value": "f4",
+      "error": null
+    },
+    {
+      "name": "bool instead of null",
+      "schema": {
+        "t": "bool"
+      },
+      "value": "f6",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "null",
+      "schema": {
+        "t": "null"
+      },
+      "value": "f6",
+      "error": null
+    },
+    {
+      "name": "any",
+      "schema": {
+        "t": "any"
+      },
+      "value": "83016178f6",
+      "error": null
+    },
+    {
+      "name": "unknown type",
+      "schema": {
+        "t": "zahl"
+      },
+      "value": "01",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "array with items",
+      "schema": {
+        "t": "array",
+        "items": {
+          "t": "uint"
+        },
+        "max": 3
+      },
+      "value": "83010203",
+      "error": null
+    },
+    {
+      "name": "array: first wrong element",
+      "schema": {
+        "t": "array",
+        "items": {
+          "t": "uint"
+        }
+      },
+      "value": "8301616120",
+      "error": {
+        "path": [
+          1
+        ],
+        "reason": "type",
+        "message": "args[1]: type"
+      }
+    },
+    {
+      "name": "array too long before the elements",
+      "schema": {
+        "t": "array",
+        "items": {
+          "t": "uint"
+        },
+        "max": 2
+      },
+      "value": "83616161626163",
+      "error": {
+        "path": [],
+        "reason": "max",
+        "message": "args: max"
+      }
+    },
+    {
+      "name": "array instead of map",
+      "schema": {
+        "t": "array"
+      },
+      "value": "a1616101",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "tuple",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str"
+          },
+          {
+            "t": "uint"
+          }
+        ]
+      },
+      "value": "82616101",
+      "error": null
+    },
+    {
+      "name": "tuple: element missing",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str"
+          },
+          {
+            "t": "uint"
+          }
+        ]
+      },
+      "value": "816161",
+      "error": {
+        "path": [
+          1
+        ],
+        "reason": "missing",
+        "message": "args[1]: missing"
+      }
+    },
+    {
+      "name": "tuple: optional element missing",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str"
+          },
+          {
+            "t": "uint",
+            "opt": true
+          }
+        ]
+      },
+      "value": "816161",
+      "error": null
+    },
+    {
+      "name": "tuple: one element too many",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str"
+          }
+        ]
+      },
+      "value": "82616101",
+      "error": {
+        "path": [
+          1
+        ],
+        "reason": "unknown",
+        "message": "args[1]: unknown"
+      }
+    },
+    {
+      "name": "tuple: wrong type before missing",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str"
+          },
+          {
+            "t": "uint"
+          }
+        ]
+      },
+      "value": "8101",
+      "error": {
+        "path": [
+          0
+        ],
+        "reason": "type",
+        "message": "args[0]: type"
+      }
+    },
+    {
+      "name": "empty tuple",
+      "schema": {
+        "t": "tuple",
+        "elems": []
+      },
+      "value": "80",
+      "error": null
+    },
+    {
+      "name": "empty tuple with argument",
+      "schema": {
+        "t": "tuple",
+        "elems": []
+      },
+      "value": "81f5",
+      "error": {
+        "path": [
+          0
+        ],
+        "reason": "unknown",
+        "message": "args[0]: unknown"
+      }
+    },
+    {
+      "name": "map with values",
+      "schema": {
+        "t": "map",
+        "values": {
+          "t": "uint"
+        }
+      },
+      "value": "a2616102616201",
+      "error": null
+    },
+    {
+      "name": "map: order per W5 (short before long)",
+      "schema": {
+        "t": "map",
+        "values": {
+          "t": "uint"
+        }
+      },
+      "value": "a2616261796261616178",
+      "error": {
+        "path": [
+          "b"
+        ],
+        "reason": "type",
+        "message": "args.b: type"
+      }
+    },
+    {
+      "name": "map with integer keys",
+      "schema": {
+        "t": "map",
+        "values": {
+          "t": "str"
+        }
+      },
+      "value": "a30161612002617803",
+      "error": {
+        "path": [
+          -1
+        ],
+        "reason": "type",
+        "message": "args[-1]: type"
+      }
+    },
+    {
+      "name": "map too large",
+      "schema": {
+        "t": "map",
+        "max": 1
+      },
+      "value": "a2616101616202",
+      "error": {
+        "path": [],
+        "reason": "max",
+        "message": "args: max"
+      }
+    },
+    {
+      "name": "struct",
+      "schema": {
+        "t": "struct",
+        "fields": {
+          "name": {
+            "t": "str"
+          },
+          "n": {
+            "t": "uint",
+            "opt": true
+          }
+        }
+      },
+      "value": "a1646e616d656178",
+      "error": null
+    },
+    {
+      "name": "struct: required field missing",
+      "schema": {
+        "t": "struct",
+        "fields": {
+          "name": {
+            "t": "str"
+          },
+          "n": {
+            "t": "uint",
+            "opt": true
+          }
+        }
+      },
+      "value": "a1616e01",
+      "error": {
+        "path": [
+          "name"
+        ],
+        "reason": "missing",
+        "message": "args.name: missing"
+      }
+    },
+    {
+      "name": "struct: unknown field before missing",
+      "schema": {
+        "t": "struct",
+        "fields": {
+          "name": {
+            "t": "str"
+          }
+        }
+      },
+      "value": "a1617801",
+      "error": {
+        "path": [
+          "x"
+        ],
+        "reason": "unknown",
+        "message": "args.x: unknown"
+      }
+    },
+    {
+      "name": "struct: missing field before unknown",
+      "schema": {
+        "t": "struct",
+        "fields": {
+          "a": {
+            "t": "str"
+          }
+        }
+      },
+      "value": "a162626201",
+      "error": {
+        "path": [
+          "a"
+        ],
+        "reason": "missing",
+        "message": "args.a: missing"
+      }
+    },
+    {
+      "name": "struct: wrong value",
+      "schema": {
+        "t": "struct",
+        "fields": {
+          "a": {
+            "t": "str"
+          },
+          "b": {
+            "t": "bool"
+          }
+        }
+      },
+      "value": "a261616178616201",
+      "error": {
+        "path": [
+          "b"
+        ],
+        "reason": "type",
+        "message": "args.b: type"
+      }
+    },
+    {
+      "name": "struct with integer key",
+      "schema": {
+        "t": "struct",
+        "fields": {}
+      },
+      "value": "a1016161",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "struct nested",
+      "schema": {
+        "t": "struct",
+        "fields": {
+          "limits": {
+            "t": "map",
+            "values": {
+              "t": "uint"
+            }
+          }
+        }
+      },
+      "value": "a1666c696d697473a26161016b636f6e6e656374696f6e73657669656c65",
+      "error": {
+        "path": [
+          "limits",
+          "connections"
+        ],
+        "reason": "type",
+        "message": "args.limits.connections: type"
+      }
+    },
+    {
+      "name": "enum",
+      "schema": {
+        "t": "enum",
+        "enum": [
+          "open",
+          "closed"
+        ]
+      },
+      "value": "66636c6f736564",
+      "error": null
+    },
+    {
+      "name": "enum: other value",
+      "schema": {
+        "t": "enum",
+        "enum": [
+          "open",
+          "closed"
+        ]
+      },
+      "value": "656f6666656e",
+      "error": {
+        "path": [],
+        "reason": "enum",
+        "message": "args: enum"
+      }
+    },
+    {
+      "name": "enum with numbers",
+      "schema": {
+        "t": "enum",
+        "enum": [
+          1,
+          2,
+          3
+        ]
+      },
+      "value": "02",
+      "error": null
+    },
+    {
+      "name": "enum in addition to the type",
+      "schema": {
+        "t": "str",
+        "enum": [
+          "a"
+        ],
+        "max": 0
+      },
+      "value": "6161",
+      "error": {
+        "path": [],
+        "reason": "max",
+        "message": "args: max"
+      }
+    },
+    {
+      "name": "peer-id classic",
+      "schema": {
+        "t": "peer-id"
+      },
+      "value": "5822ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "error": null
+    },
+    {
+      "name": "peer-id pq",
+      "schema": {
+        "t": "peer-id"
+      },
+      "value": "58448180c0018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c79b7b08544e04635abbe9b4e6d84b6e88c446107d7347e9da4433c0576c250b4",
+      "error": null
+    },
+    {
+      "name": "peer-id with wrong prefix",
+      "schema": {
+        "t": "peer-id"
+      },
+      "value": "582200018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "peer-id too short",
+      "schema": {
+        "t": "peer-id"
+      },
+      "value": "54ed018a88e3dd7409f195fd52db2d3cba5d72ca67",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "schema without t",
+      "schema": {
+        "min": 1
+      },
+      "value": "01",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "arguments of admin.config.set",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "mode": {
+                "t": "enum",
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "opt": true
+              },
+              "listen": {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "opt": true
+              },
+              "limits": {
+                "t": "map",
+                "values": {
+                  "t": "uint"
+                },
+                "opt": true
+              },
+              "metadata": {
+                "t": "uint",
+                "opt": true
+              },
+              "adminRemote": {
+                "t": "bool",
+                "opt": true
+              }
+            }
+          }
+        ]
+      },
+      "value": "81a2646d6f646566636c6f736564666c696d697473a16a61646d697373696f6e5302",
+      "error": null
+    },
+    {
+      "name": "admin.config.set with unknown key",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "mode": {
+                "t": "enum",
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "opt": true
+              },
+              "listen": {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "opt": true
+              },
+              "limits": {
+                "t": "map",
+                "values": {
+                  "t": "uint"
+                },
+                "opt": true
+              },
+              "metadata": {
+                "t": "uint",
+                "opt": true
+              },
+              "adminRemote": {
+                "t": "bool",
+                "opt": true
+              }
+            }
+          }
+        ]
+      },
+      "value": "81a2646d6f6465656f6666656e64736565646178",
+      "error": {
+        "path": [
+          0,
+          "mode"
+        ],
+        "reason": "enum",
+        "message": "args[0].mode: enum"
+      }
+    },
+    {
+      "name": "admin.roots.add without root-pq-key",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "bytes",
+            "opt": true,
+            "desc": "root-pq-key"
+          }
+        ]
+      },
+      "value": "815822abababababababababababababababababababababababababababababababababab",
+      "error": null
+    },
+    {
+      "name": "admin.peers without live",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bool",
+            "desc": "live"
+          }
+        ]
+      },
+      "value": "80",
+      "error": {
+        "path": [
+          0
+        ],
+        "reason": "missing",
+        "message": "args[0]: missing"
+      }
+    }
+  ],
+  "admin": {
+    "admin.status": {
+      "desc": "node state",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "map"
+      }
+    },
+    "admin.peers": {
+      "desc": "connections; with live, new and ended ones follow",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bool",
+            "desc": "live"
+          }
+        ]
+      },
+      "item": {
+        "t": "map"
+      },
+      "result": {
+        "t": "uint"
+      }
+    },
+    "admin.log": {
+      "desc": "audit log from since (time in ms); with live, new entries follow",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "uint",
+            "desc": "since"
+          },
+          {
+            "t": "bool",
+            "desc": "live"
+          }
+        ]
+      },
+      "item": {
+        "t": "array"
+      },
+      "result": {
+        "t": "uint"
+      }
+    },
+    "admin.roots.ls": {
+      "desc": "roots from node.json",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "array",
+        "items": {
+          "t": "bytes"
+        }
+      }
+    },
+    "admin.roots.add": {
+      "desc": "add a root",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "bytes",
+            "opt": true,
+            "desc": "root-pq-key"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
+    "admin.roots.remove": {
+      "desc": "remove a root",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
+    "admin.groups.ls": {
+      "desc": "groups with methods and prefixes",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "array",
+        "items": {
+          "t": "tuple",
+          "elems": [
+            {
+              "t": "str"
+            },
+            {
+              "t": "array",
+              "items": {
+                "t": "str"
+              }
+            },
+            {
+              "t": "array",
+              "items": {
+                "t": "str"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "admin.groups.set": {
+      "desc": "set a group (replaces it completely)",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "name"
+          },
+          {
+            "t": "array",
+            "items": {
+              "t": "str"
+            },
+            "desc": "methods"
+          },
+          {
+            "t": "array",
+            "items": {
+              "t": "str"
+            },
+            "desc": "prefixes"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
+    "admin.groups.remove": {
+      "desc": "remove a group",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "name"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
+    "admin.tokens.ls": {
+      "desc": "own tokens (token-refs)",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "array",
+        "items": {
+          "t": "bytes"
+        }
+      }
+    },
+    "admin.tokens.put": {
+      "desc": "add an own token in text form",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "token-text"
+          }
+        ]
+      },
+      "result": {
+        "t": "bytes"
+      }
+    },
+    "admin.tokens.remove": {
+      "desc": "remove an own token",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "token-ref"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
+    "admin.revocations.put": {
+      "desc": "add a revocation",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "entry"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
+    "admin.privacy.export": {
+      "desc": "export: everything the node stores about this peer ID",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "peer-id"
+          }
+        ]
+      },
+      "result": {
+        "t": "map"
+      }
+    },
+    "admin.privacy.delete": {
+      "desc": "deletion: what was deleted and what is retained until the end of the period",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "peer-id"
+          }
+        ]
+      },
+      "result": {
+        "t": "map"
+      }
+    },
+    "admin.config.get": {
+      "desc": "settings from node.json with defaults",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "map"
+      }
+    },
+    "admin.config.set": {
+      "desc": "change settings; takes effect after restart",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "mode": {
+                "t": "enum",
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "opt": true
+              },
+              "listen": {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "opt": true
+              },
+              "limits": {
+                "t": "map",
+                "values": {
+                  "t": "uint"
+                },
+                "opt": true
+              },
+              "metadata": {
+                "t": "uint",
+                "opt": true
+              },
+              "adminRemote": {
+                "t": "bool",
+                "opt": true
+              }
+            }
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    }
+  },
+  "wellformed": [
+    {
+      "name": "simple",
+      "schema": {
+        "t": "str",
+        "min": 1,
+        "max": 10,
+        "desc": "Name"
+      },
+      "fault": null
+    },
+    {
+      "name": "not a map",
+      "schema": "str",
+      "fault": "schema: schema"
+    },
+    {
+      "name": "list instead of map",
+      "schema": [
+        {
+          "t": "str"
+        }
+      ],
+      "fault": "schema: schema"
+    },
+    {
+      "name": "t missing",
+      "schema": {
+        "min": 1
+      },
+      "fault": "schema.t: t"
+    },
+    {
+      "name": "t unknown",
+      "schema": {
+        "t": "zahl"
+      },
+      "fault": "schema.t: t"
+    },
+    {
+      "name": "t not a string",
+      "schema": {
+        "t": 1
+      },
+      "fault": "schema.t: t"
+    },
+    {
+      "name": "unknown key",
+      "schema": {
+        "t": "str",
+        "maxLen": 3
+      },
+      "fault": "schema.maxLen: key"
+    },
+    {
+      "name": "items with str",
+      "schema": {
+        "t": "str",
+        "items": {
+          "t": "uint"
+        }
+      },
+      "fault": "schema.items: key"
+    },
+    {
+      "name": "fields with map",
+      "schema": {
+        "t": "map",
+        "fields": {}
+      },
+      "fault": "schema.fields: key"
+    },
+    {
+      "name": "opt not a bool",
+      "schema": {
+        "t": "str",
+        "opt": "ja"
+      },
+      "fault": "schema.opt: value"
+    },
+    {
+      "name": "min as text",
+      "schema": {
+        "t": "uint",
+        "min": "1"
+      },
+      "fault": "schema.min: value"
+    },
+    {
+      "name": "max as floating-point number",
+      "schema": {
+        "t": "float",
+        "max": 0.5
+      },
+      "fault": null
+    },
+    {
+      "name": "desc not a string",
+      "schema": {
+        "t": "str",
+        "desc": 1
+      },
+      "fault": "schema.desc: value"
+    },
+    {
+      "name": "enum not a list",
+      "schema": {
+        "t": "enum",
+        "enum": "a"
+      },
+      "fault": "schema.enum: value"
+    },
+    {
+      "name": "enum without list",
+      "schema": {
+        "t": "enum"
+      },
+      "fault": "schema.enum: missing"
+    },
+    {
+      "name": "array with broken items",
+      "schema": {
+        "t": "array",
+        "items": {
+          "t": "liste"
+        }
+      },
+      "fault": "schema.items.t: t"
+    },
+    {
+      "name": "map with values",
+      "schema": {
+        "t": "map",
+        "values": {
+          "t": "uint"
+        }
+      },
+      "fault": null
+    },
+    {
+      "name": "struct with broken field",
+      "schema": {
+        "t": "struct",
+        "fields": {
+          "a": {
+            "t": "str"
+          },
+          "b": {
+            "t": "uint",
+            "min": "x"
+          }
+        }
+      },
+      "fault": "schema.fields.b.min: value"
+    },
+    {
+      "name": "struct fields not a map",
+      "schema": {
+        "t": "struct",
+        "fields": []
+      },
+      "fault": "schema.fields: value"
+    },
+    {
+      "name": "tuple with optional end",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str"
+          },
+          {
+            "t": "uint",
+            "opt": true
+          },
+          {
+            "t": "bool",
+            "opt": true
+          }
+        ]
+      },
+      "fault": null
+    },
+    {
+      "name": "tuple: required after optional",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "opt": true
+          },
+          {
+            "t": "uint"
+          }
+        ]
+      },
+      "fault": "schema.elems[1]: opt"
+    },
+    {
+      "name": "tuple elems not a list",
+      "schema": {
+        "t": "tuple",
+        "elems": {
+          "t": "str"
+        }
+      },
+      "fault": "schema.elems: value"
+    },
+    {
+      "name": "keys per W5: first t, then short ones",
+      "schema": {
+        "t": "array",
+        "zz": 1,
+        "items": {
+          "t": "x"
+        }
+      },
+      "fault": "schema.zz: key"
+    },
+    {
+      "name": "deeply nested",
+      "schema": {
+        "t": "struct",
+        "fields": {
+          "a": {
+            "t": "array",
+            "items": {
+              "t": "tuple",
+              "elems": [
+                {
+                  "t": "map",
+                  "values": {
+                    "t": "nix"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "fault": "schema.fields.a.items.elems[0].values.t: t"
+    }
+  ],
+  "describes": [
+    {
+      "name": "complete",
+      "describe": {
+        "desc": "x",
+        "args": {
+          "t": "tuple",
+          "elems": []
+        },
+        "item": {
+          "t": "uint"
+        },
+        "input": {
+          "t": "str"
+        },
+        "result": {
+          "t": "null"
+        },
+        "idempotent": true
+      },
+      "fault": null
+    },
+    {
+      "name": "args not a tuple",
+      "describe": {
+        "args": {
+          "t": "array",
+          "items": {
+            "t": "str"
+          }
+        }
+      },
+      "fault": "args.t: t"
+    },
+    {
+      "name": "input broken",
+      "describe": {
+        "args": {
+          "t": "tuple",
+          "elems": []
+        },
+        "input": {
+          "t": "struct",
+          "fields": {
+            "a": {
+              "t": "?"
+            }
+          }
+        }
+      },
+      "fault": "input.fields.a.t: t"
+    },
+    {
+      "name": "result broken",
+      "describe": {
+        "result": {
+          "t": "str",
+          "opt": 1
+        }
+      },
+      "fault": "result.opt: value"
+    }
+  ]
+}

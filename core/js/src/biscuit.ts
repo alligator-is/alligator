@@ -1,0 +1,227 @@
+/**
+ * Biscuit (SPEC 8): precheck of a token without the library (8.2) and loading of
+ * `biscuit-wasm` without flag and without warning (A.5). Only data and functions.
+ */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { alligatorError } from "./errors.ts";
+
+/** Limits of the precheck (SPEC 9.2). */
+export type TokenLimits = { maxSize: number; maxBlocks: number };
+export const DEFAULT_TOKEN_LIMITS: TokenLimits = { maxSize: 4096, maxBlocks: 8 };
+
+/** The only allowed block version (Datalog v3.0, SPEC 8.2). */
+export const BLOCK_VERSION = 3;
+
+type Field = { no: number; wire: number; varint?: number; bytes?: Uint8Array };
+
+/** Reads the fields of a protobuf message; throws `token-format` on broken data. */
+function protoFields(buf: Uint8Array): Field[] {
+	const bad = () => alligatorError("token-format", "token is not valid protobuf");
+	const out: Field[] = [];
+	let i = 0;
+	const varint = (): number => {
+		let v = 0;
+		for (let shift = 0; ; shift += 7) {
+			// int64 comes with up to 10 bytes; large values are only approximate here (enough for checking).
+			if (i >= buf.length || shift > 63) throw bad();
+			const b = buf[i++]!;
+			v += (b & 0x7f) * 2 ** shift;
+			if (b < 0x80) return v;
+		}
+	};
+	while (i < buf.length) {
+		const key = varint();
+		const no = Math.floor(key / 8);
+		const wire = key % 8;
+		if (no === 0) throw bad();
+		if (wire === 0) out.push({ no, wire, varint: varint() });
+		else if (wire === 2) {
+			const n = varint();
+			if (n > buf.length - i) throw bad();
+			out.push({ no, wire, bytes: buf.subarray(i, i + n) });
+			i += n;
+		} else if (wire === 1 || wire === 5) {
+			const n = wire === 1 ? 8 : 4;
+			if (n > buf.length - i) throw bad();
+			out.push({ no, wire });
+			i += n;
+		} else throw bad();
+	}
+	return out;
+}
+
+/**
+ * Allowed fields per protobuf message: Datalog v3.0, as in the schema of biscuit-go v2.2.3.
+ * Entry: [wire type, submessage or largest enum value].
+ */
+type Rule = [wire: number, sub?: string | number];
+const V30: Record<string, Record<number, Rule>> = {
+	Biscuit: { 1: [0], 2: [2, "SignedBlock"], 3: [2, "SignedBlock"], 4: [2] },
+	SignedBlock: { 1: [2, "Block"], 2: [2, "PublicKey"], 3: [2] },
+	PublicKey: { 1: [0, 0], 2: [2] },
+	Block: { 1: [2], 2: [2], 3: [0], 4: [2, "Fact"], 5: [2, "Rule"], 6: [2, "Check"] },
+	Fact: { 1: [2, "Predicate"] },
+	Rule: { 1: [2, "Predicate"], 2: [2, "Predicate"], 3: [2, "Expression"] },
+	Check: { 1: [2, "Rule"] },
+	Predicate: { 1: [0], 2: [2, "Term"] },
+	Term: { 1: [0], 2: [0], 3: [0], 4: [0], 5: [2], 6: [0], 7: [2, "Set"] },
+	Set: { 1: [2, "SetTerm"] },
+	SetTerm: { 1: [0], 2: [0], 3: [0], 4: [0], 5: [2], 6: [0] },
+	Expression: { 1: [2, "Op"] },
+	Op: { 1: [2, "Term"], 2: [2, "Unary"], 3: [2, "Binary"] },
+	Unary: { 1: [0, 2] },
+	Binary: { 1: [0, 16] },
+};
+const ONE_OF = new Set(["Term", "SetTerm", "Op"]);
+
+function checkV30(buf: Uint8Array, type: string): void {
+	const rules = V30[type]!;
+	const fields = protoFields(buf);
+	if (ONE_OF.has(type) && fields.length !== 1) throw alligatorError("token-format", `${type} needs exactly one content`);
+	if (type === "Set") {
+		// Like biscuit-go: not empty, all elements of the same type.
+		const kinds = new Set(fields.map((f) => protoFields(f.bytes ?? new Uint8Array()).map((x) => x.no).join()));
+		if (fields.length === 0 || kinds.size !== 1) throw alligatorError("token-version", "set empty or with mixed types");
+	}
+	for (const f of fields) {
+		const rule = rules[f.no];
+		if (!rule) throw alligatorError("token-version", `${type}: field ${f.no} is not part of Datalog v3.0`);
+		if (rule[0] !== f.wire) throw alligatorError("token-format", `${type}: field ${f.no} with wrong type`);
+		const sub = rule[1];
+		if (typeof sub === "number" && f.varint! > sub) throw alligatorError("token-version", `${type}: value ${f.varint} is not part of Datalog v3.0`);
+		if (typeof sub === "string") checkV30(f.bytes!, sub);
+	}
+}
+
+/**
+ * Precheck per SPEC 8.2 before the Biscuit library sees the token: size, number
+ * of blocks and version of each block. Returns the versions (authority first) or
+ * throws `token-size`, `token-blocks`, `token-version` or `token-format`. It does not
+ * check signatures.
+ */
+export function tokenPrecheck(token: Uint8Array, limits: TokenLimits = DEFAULT_TOKEN_LIMITS): number[] {
+	if (token.length > limits.maxSize) throw alligatorError("token-size", `token has ${token.length} bytes, allowed are ${limits.maxSize}`);
+	const top = protoFields(token);
+	const signed = top.filter((f) => f.no === 2 || f.no === 3);
+	const authority = top.filter((f) => f.no === 2);
+	if (authority.length !== 1 || signed.some((f) => !f.bytes)) throw alligatorError("token-format", "token needs exactly one authority block");
+	if (signed.length > limits.maxBlocks) throw alligatorError("token-blocks", `token has ${signed.length} blocks, allowed are ${limits.maxBlocks}`);
+	const ordered = [authority[0]!, ...top.filter((f) => f.no === 3)];
+	const versions = ordered.map((s) => {
+		const block = protoFields(s.bytes!).find((f) => f.no === 1)?.bytes;
+		if (!block) throw alligatorError("token-format", "SignedBlock without block");
+		const version = protoFields(block).find((f) => f.no === 3)?.varint ?? 0;
+		if (version !== BLOCK_VERSION) throw alligatorError("token-version", `block with version ${version}, only ${BLOCK_VERSION} is allowed`);
+		return version;
+	});
+	// The version alone is not enough: biscuit-auth writes e.g. arrays ([…], Datalog 3.3)
+	// into blocks with version 3. Therefore all fields are checked against v3.0.
+	checkV30(token, "Biscuit");
+	return versions;
+}
+
+/**
+ * Symbols of all blocks (field `symbols` in the block protobuf), e.g. to see whether a
+ * token uses the predicate `arg` (SPEC 8.5, cache). Expects a prechecked token.
+ */
+export function tokenSymbols(token: Uint8Array): string[] {
+	const dec = new TextDecoder("utf-8", { fatal: true });
+	const out: string[] = [];
+	for (const s of protoFields(token).filter((f) => f.no === 2 || f.no === 3)) {
+		const block = protoFields(s.bytes!).find((f) => f.no === 1)?.bytes;
+		if (!block) throw alligatorError("token-format", "SignedBlock without block");
+		for (const f of protoFields(block)) {
+			if (f.no !== 1) continue;
+			if (!f.bytes) throw alligatorError("token-format", "symbol is not a string");
+			try {
+				out.push(dec.decode(f.bytes));
+			} catch {
+				throw alligatorError("token-format", "symbol is not UTF-8");
+			}
+		}
+	}
+	return out;
+}
+
+/** First symbol of a block; 0–27 are Biscuit's fixed symbols. */
+const SYMBOL_OFFSET = 1024;
+
+/**
+ * Peer IDs from the facts `holder(hex:…)` of the authority block (SPEC 8.3, 8.10), directly from
+ * the protobuf. Expects a prechecked token.
+ */
+export function tokenHolders(token: Uint8Array): Uint8Array[] {
+	const authority = protoFields(token).find((f) => f.no === 2)?.bytes;
+	const block = authority && protoFields(authority).find((f) => f.no === 1)?.bytes;
+	if (!block) throw alligatorError("token-format", "token without authority block");
+	const fields = protoFields(block);
+	const dec = new TextDecoder();
+	const idx = fields.filter((f) => f.no === 1).findIndex((f) => dec.decode(f.bytes!) === "holder");
+	if (idx < 0) return [];
+	const out: Uint8Array[] = [];
+	for (const f of fields) {
+		if (f.no !== 4 || !f.bytes) continue;
+		const pred = protoFields(f.bytes).find((x) => x.no === 1)?.bytes;
+		if (!pred) continue;
+		const pf = protoFields(pred);
+		const terms = pf.filter((x) => x.no === 2);
+		if (pf.find((x) => x.no === 1)?.varint !== SYMBOL_OFFSET + idx || terms.length !== 1) continue;
+		const value = protoFields(terms[0]!.bytes!).find((x) => x.no === 5)?.bytes;
+		if (value) out.push(value.slice());
+	}
+	return out;
+}
+
+/**
+ * Revocation IDs (8.8) directly from the protobuf: the signature of each block, authority
+ * first. Without checking the signatures; for data access and erasure (14.4).
+ */
+export function tokenRevocationIds(token: Uint8Array): Uint8Array[] {
+	const top = protoFields(token);
+	const ordered = [...top.filter((f) => f.no === 2), ...top.filter((f) => f.no === 3)];
+	return ordered.map((s) => {
+		const sig = s.bytes && protoFields(s.bytes).find((f) => f.no === 3)?.bytes;
+		if (!sig) throw alligatorError("token-format", "SignedBlock without signature");
+		return sig.slice();
+	});
+}
+
+/** The exports of `biscuit-wasm` (classes of the library; without own types). */
+export type BiscuitLib = Record<string, any>;
+
+let loading: Promise<BiscuitLib> | undefined;
+
+/** WebAssembly of the runtime (lib es2024 ships no types for it). */
+const Wasm = (globalThis as unknown as { WebAssembly: BiscuitLib }).WebAssembly;
+
+/**
+ * Loads `biscuit-wasm` once per process: compiles and instantiates the WASM itself,
+ * so that Node neither needs a flag nor prints an ExperimentalWarning. The line
+ * "biscuit-wasm loading" that the library prints at start is suppressed.
+ */
+export function loadBiscuit(): Promise<BiscuitLib> {
+	loading ??= (async () => {
+		const dir = dirname(fileURLToPath(import.meta.resolve("@biscuit-auth/biscuit-wasm")));
+		const bg: BiscuitLib = await import(pathToFileURL(join(dir, "biscuit_bg.js")).href);
+		const mod = await Wasm.compile(readFileSync(join(dir, "biscuit_bg.wasm")));
+		const imports: Record<string, BiscuitLib> = { "./biscuit_bg.js": bg };
+		for (const { module } of Wasm.Module.imports(mod) as Array<{ module: string }>) {
+			imports[module] ??= await import(pathToFileURL(join(dir, module)).href);
+		}
+		const instance = await Wasm.instantiate(mod, imports);
+		bg.__wbg_set_wasm(instance.exports);
+		const log = console.log;
+		console.log = (...a: unknown[]) => {
+			if (a[0] !== "biscuit-wasm loading") log(...a);
+		};
+		try {
+			(instance.exports as { __wbindgen_start?: () => void }).__wbindgen_start?.();
+		} finally {
+			console.log = log;
+		}
+		return bg;
+	})();
+	return loading;
+}

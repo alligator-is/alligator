@@ -1,12 +1,12 @@
 /**
- * Befehle `alligator-admin node …` gegen einen laufenden Knoten (PLANUNG 3b.5; SPEC 11.1).
+ * Commands `alligator-admin node …` against a running node (PLANUNG 3b.5; SPEC 11.1).
  *
- * Ziel ist entweder **lokal** (`--node node.json`: Named Pipe bzw. Unix-Socket, ohne
- * Token, 11.1) oder **über das Netz** (`--peer <peer-id> --addr host:port --token datei`:
- * mit der eigenen Identität aus `admin.seed` und einem Token, das der Root ausgestellt
- * hat). `node connect` prüft das Ziel und merkt es sich in `admin.target.json`; die
- * übrigen Befehle nehmen es von dort, wenn keine Ziel-Optionen angegeben sind.
- * Schlüssel verlassen den Node-Prozess nie.
+ * The target is either **local** (`--node node.json`: named pipe or Unix socket, without
+ * token, 11.1) or **over the network** (`--peer <peer-id> --addr host:port --token file`:
+ * with the own identity from `admin.seed` and a token issued by the root).
+ * `node connect` checks the target and remembers it in `admin.target.json`; the
+ * other commands take it from there if no target options are given.
+ * Keys never leave the Node process.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -20,7 +20,7 @@ import {
 	createService,
 	fromHex,
 	isCallError,
-	isWireError,
+	isAlligatorError,
 	loadNodeConfig,
 	configLocalPath,
 	parseMultiaddr,
@@ -38,19 +38,19 @@ import {
 	tokenRefsOf,
 	tokenText,
 	type Value,
-} from "@alligator/wire";
+} from "@alligator/core";
 import { type Args, many, one } from "./args.ts";
 import type { Io } from "./cli.ts";
 
 const DEFAULT_IDENTITY = "admin.seed";
 const DEFAULT_TARGET = "admin.target.json";
 
-/** Gemerktes Ziel (admin.target.json). Pfade relativ zum Arbeitsordner wie angegeben. */
+/** Remembered target (admin.target.json). Paths relative to the working directory as given. */
 export type Target =
-	| { kind: "lokal"; node: string; path: string; peer: string; appKey: string; profile: Profile }
+	| { kind: "local"; node: string; path: string; peer: string; appKey: string; profile: Profile }
 	| { kind: "netz"; peer: string; addr: string; tokens: string[]; appKey: string; profile: Profile };
 
-/** Eigene Identität des Admins (Seed in `admin.seed`, 0600); `create` legt sie an. */
+/** The admin's own identity (seed in `admin.seed`, 0600); `create` creates it. */
 function identitySeed(a: Args, io: Io, create: boolean): Uint8Array {
 	const path = resolve(io.cwd, one(a, "identity") ?? DEFAULT_IDENTITY);
 	if (!existsSync(path)) {
@@ -63,7 +63,7 @@ function identitySeed(a: Args, io: Io, create: boolean): Uint8Array {
 	return seed;
 }
 
-/** Ziel aus den Optionen; `undefined`, wenn keine angegeben sind. */
+/** Target from the options; `undefined` if none are given. */
 async function targetFromArgs(a: Args, io: Io): Promise<Target | undefined> {
 	const node = one(a, "node");
 	if (node) {
@@ -71,14 +71,14 @@ async function targetFromArgs(a: Args, io: Io): Promise<Target | undefined> {
 		const peer = createIdentity(n.seed, n.config.profile).peerId;
 		const path = one(a, "local") ?? configLocalPath(n.config.local, peer, dirname(resolve(io.cwd, node)));
 		if (!path) throw new Error(`${node}: lokaler Transport abgeschaltet („local“: false); --local angeben oder über das Netz verbinden`);
-		return { kind: "lokal", node, path, peer: peerIdText(peer), appKey: n.config.appKey, profile: n.config.profile };
+		return { kind: "local", node, path, peer: peerIdText(peer), appKey: n.config.appKey, profile: n.config.profile };
 	}
 	const peer = one(a, "peer");
 	if (!peer) return undefined;
 	const addr = one(a, "addr");
 	const tokens = many(a, "token");
 	if (!addr || !tokens.length) throw new Error("über das Netz: --peer, --addr (host:port oder Multiaddrs) und --token datei angeben");
-	if (addr.startsWith("/")) for (const m of addr.split(",")) parseMultiaddr(m); // früh melden
+	if (addr.startsWith("/")) for (const m of addr.split(",")) parseMultiaddr(m); // report early
 	const appKey = one(a, "app-key");
 	if (!appKey) throw new Error("--app-key fehlt");
 	const profile = (one(a, "profile") ?? "pq") as Profile;
@@ -103,43 +103,43 @@ function hostPort(s: string): { host: string; port: number } {
 }
 
 const CLIENT = createService([]);
-/** Wartezeiten zwischen den Versuchen; zusammen länger als ein Fenster von handshakeRate. */
+/** Wait times between attempts; together longer than one handshakeRate window. */
 const RETRY_MS = [250, 500, 1000, undefined];
 
 /**
- * Verbindung zum Ziel mit der eigenen Identität (`admin.seed`), damit das Audit-Log den
- * Admin wiedererkennt (SPEC 11). Lokal geht es auch ohne: dann mit einer Wegwerf-Identität.
+ * Connection to the target with the own identity (`admin.seed`), so that the audit log
+ * recognizes the admin (SPEC 11). Locally it also works without: then with a throwaway identity.
  */
 async function open(t: Target, a: Args, io: Io): Promise<RpcConn> {
 	let address: Address | undefined;
 	let seed: Uint8Array;
 	let tokens: TokenBundle[] = [];
-	if (t.kind === "lokal") {
+	if (t.kind === "local") {
 		address = { path: t.path };
 		seed = existsSync(resolve(io.cwd, one(a, "identity") ?? DEFAULT_IDENTITY)) ? identitySeed(a, io, false) : io.random(32);
 	} else {
-		// Multiaddrs (SPEC 2, mit Komma getrennt; Happy Eyeballs) oder host:port
+		// Multiaddrs (SPEC 2, comma-separated; Happy Eyeballs) or host:port
 		address = t.addr.startsWith("/") ? undefined : hostPort(t.addr);
 		seed = identitySeed(a, io, false);
 		tokens = t.tokens.map((f) => parseTokenText(readFileSync(resolve(io.cwd, f), "utf8")));
 	}
 	const cfg = { profile: t.profile, appKey: t.appKey, seed, remote: parsePeerIdText(t.peer) };
 	const hello = { features: 0n, manifestHash: CLIENT.manifestHash, tokenRefs: tokenRefsOf(tokens) };
-	// Ein Knoten lässt Handshakes über seinen Grenzen still scheitern (SPEC 9.3, z. B.
-	// handshakeRate pro Sekunde); viele Befehle hintereinander warten deshalb kurz.
+	// A node lets handshakes beyond its limits fail silently (SPEC 9.3, e.g.
+	// handshakeRate per second); many commands in a row therefore wait briefly.
 	for (const wait of RETRY_MS) {
 		try {
 			const sc = address ? await connectHello(address, cfg, hello) : await connectAddrs((t as { addr: string }).addr.split(",").map(parseMultiaddr), cfg, hello);
 			return serveRpc(sc, CLIENT, { tokens });
 		} catch (e) {
-			if (wait === undefined || !isWireError(e, "handshake")) throw new Error(`Verbindung zu ${t.kind === "lokal" ? t.path : t.addr} gescheitert: ${(e as Error).message}`);
+			if (wait === undefined || !isAlligatorError(e, "handshake")) throw new Error(`Verbindung zu ${t.kind === "local" ? t.path : t.addr} gescheitert: ${(e as Error).message}`);
 			await new Promise((r) => setTimeout(r, wait));
 		}
 	}
 	throw new Error("unerreichbar");
 }
 
-/** Wert als Text: Bytes als `hex:…`, Peer-IDs als Textform. */
+/** Value as text: bytes as `hex:…`, peer IDs in text form. */
 export function show(v: Value, key?: string): string {
 	return JSON.stringify(plain(v, key));
 }
@@ -150,7 +150,7 @@ function plain(v: Value, key?: string): unknown {
 			try {
 				return peerIdText(v);
 			} catch {
-				// keine Peer-ID: als Hex
+				// not a peer ID: as hex
 			}
 		}
 		return "hex:" + toHex(v);
@@ -162,7 +162,7 @@ function plain(v: Value, key?: string): unknown {
 	return v;
 }
 
-/** Argument der Befehlszeile: `hex:…` = Bytes, sonst JSON, sonst Text. */
+/** Command line argument: `hex:…` = bytes, else JSON, else text. */
 export function parseValue(s: string): Value {
 	if (s.startsWith("hex:")) return fromHex(s.slice(4));
 	try {
@@ -172,7 +172,7 @@ export function parseValue(s: string): Value {
 	}
 }
 
-/** Ruft eine Methode auf und übersetzt Fehler in eine Meldung mit Code. */
+/** Calls a method and translates errors into a message with code. */
 async function invoke(c: RpcConn, m: string, args: Value[]): Promise<Value> {
 	try {
 		return await call(c, m, args);
@@ -186,7 +186,7 @@ function callFailed(m: string, e: unknown): Error {
 	return e as Error;
 }
 
-/** Öffnet das Ziel, führt `f` aus und schließt die Verbindung. */
+/** Opens the target, runs `f` and closes the connection. */
 async function withNode<T>(a: Args, io: Io, f: (c: RpcConn, t: Target) => Promise<T>): Promise<T> {
 	const t = await target(a, io);
 	const c = await open(t, a, io);
@@ -227,7 +227,7 @@ async function status(a: Args, io: Io): Promise<void> {
 	await withNode(a, io, async (c) => printMap(io, await invoke(c, "admin.status", [])));
 }
 
-/** Items eines Streams als Zeilen; `--live` folgt, bis der Prozess beendet wird. */
+/** Items of a stream as lines; `--live` follows until the process is terminated. */
 async function stream(a: Args, io: Io, m: string, args: Value[], line: (v: Value) => string): Promise<void> {
 	await withNode(a, io, async (c) => {
 		const s = source(c, m, args);
@@ -243,12 +243,12 @@ async function stream(a: Args, io: Io, m: string, args: Value[], line: (v: Value
 function peers(a: Args, io: Io): Promise<void> {
 	return stream(a, io, "admin.peers", [a.flags.has("live")], (v) => {
 		const p = plain(v) as Record<string, unknown>;
-		const end = p.ende === undefined ? "" : ` ende=${p.ende}`;
-		return `${p["peer-id"]} ${p.richtung} ${p.adresse} seit=${p.seit} offen=${p["offene-aufrufe"]}${end}`;
+		const end = p.end === undefined ? "" : ` ende=${p.end}`;
+		return `${p["peer-id"]} ${p.direction} ${p.address} seit=${p.since} offen=${p["open-calls"]}${end}`;
 	});
 }
 
-/** `--since`: Zeit in ms, Datum oder Dauer zurück (`1h`, `2d`). */
+/** `--since`: time in ms, date or duration back (`1h`, `2d`). */
 function since(a: Args, io: Io): number {
 	const s = one(a, "since");
 	if (s === undefined) return 0;
@@ -268,7 +268,7 @@ function log(a: Args, io: Io): Promise<void> {
 	});
 }
 
-/** Root-ID als Text oder aus einer Datei `….id`. */
+/** Root ID as text or from a file `….id`. */
 function rootIdArg(s: string | undefined, io: Io): Uint8Array {
 	if (!s) throw new Error("Root-ID fehlt");
 	const p = resolve(io.cwd, s);
@@ -290,7 +290,7 @@ async function roots(a: Args, io: Io): Promise<void> {
 	});
 }
 
-/** Wert direkt oder Inhalt einer Datei. */
+/** Value directly or content of a file. */
 function readArg(s: string, io: Io): string {
 	const p = resolve(io.cwd, s);
 	return (existsSync(p) ? readFileSync(p, "utf8") : s).trim();
@@ -340,7 +340,7 @@ async function revocations(a: Args, io: Io): Promise<void> {
 	});
 }
 
-/** `key=wert` und `limits.key=wert` zu einer Map; Werte als JSON, sonst Text. */
+/** `key=value` and `limits.key=value` into a map; values as JSON, else text. */
 export function configArgs(pairs: string[]): { [key: string]: Value } {
 	const out: { [key: string]: Value } = {};
 	for (const p of pairs) {
@@ -365,7 +365,7 @@ async function config(a: Args, io: Io): Promise<void> {
 	});
 }
 
-/** Auskunft bzw. Löschung zu einer Peer-ID auf diesem Knoten (SPEC 14.4). */
+/** Export or deletion for a peer ID on this node (SPEC 14.4). */
 async function privacy(a: Args, io: Io): Promise<void> {
 	const [cmd, peer] = a.positional;
 	if ((cmd !== "export" && cmd !== "delete") || !peer) throw new Error("node privacy export | delete <peer-id>");
@@ -379,7 +379,7 @@ async function callCmd(a: Args, io: Io): Promise<void> {
 	await withNode(a, io, async (c) => io.out(show(await invoke(c, m, args.map(parseValue)))));
 }
 
-/** Befehle unter `node`, nach dem zweiten Wort. */
+/** Commands under `node`, by the second word. */
 export const NODE_COMMANDS: Record<string, (a: Args, io: Io) => Promise<void>> = {
 	whoami,
 	connect,

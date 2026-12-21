@@ -1,24 +1,24 @@
 /**
- * QR-Code nach ISO/IEC 18004, ohne Bibliothek (Schritt 4.4): Modus alphanumerisch oder Byte,
- * Versionen 1 bis 40, Fehlerkorrektur L, M, Q, H, Maske nach den vier Strafregeln.
- * Tickets passen in Großbuchstaben in den Alphanumerik-Modus (base32 nutzt nur A–Z, 2–7).
+ * QR code per ISO/IEC 18004, without a library (step 4.4): alphanumeric or byte mode,
+ * versions 1 to 40, error correction L, M, Q, H, mask by the four penalty rules.
+ * Tickets in upper case fit the alphanumeric mode (base32 only uses A–Z, 2–7).
  */
 
 export type Ecc = "L" | "M" | "Q" | "H";
 export type Qr = { version: number; ecc: Ecc; mask: number; size: number; modules: boolean[][] };
 
 const ECC_ROW: Record<Ecc, number> = { L: 0, M: 1, Q: 2, H: 3 };
-/** Bits der Fehlerkorrektur im Formatfeld. */
+/** Error correction bits in the format field. */
 const ECC_FORMAT: Record<Ecc, number> = { L: 1, M: 0, Q: 3, H: 2 };
 
-/** Fehlerkorrektur-Codewörter pro Block, [Stufe][Version]. */
+/** Error correction codewords per block, [level][version]. */
 const EC_PER_BLOCK = [
 	[-1, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
 	[-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28],
 	[-1, 13, 22, 18, 26, 18, 24, 18, 22, 20, 24, 28, 26, 24, 20, 30, 24, 28, 28, 26, 30, 28, 30, 30, 30, 30, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
 	[-1, 17, 28, 22, 16, 22, 28, 26, 26, 24, 28, 24, 28, 22, 24, 24, 30, 28, 28, 26, 28, 30, 24, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30],
 ];
-/** Anzahl Blöcke, [Stufe][Version]. */
+/** Number of blocks, [level][version]. */
 const BLOCKS = [
 	[-1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25],
 	[-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49],
@@ -28,7 +28,7 @@ const BLOCKS = [
 
 export const ALPHANUMERIC = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
-/** Module für Daten und Fehlerkorrektur (ohne Funktionsmuster, Format, Version). */
+/** Modules for data and error correction (without function patterns, format, version). */
 export function rawDataModules(ver: number): number {
 	let r = (16 * ver + 128) * ver + 64;
 	if (ver >= 2) {
@@ -39,13 +39,13 @@ export function rawDataModules(ver: number): number {
 	return r;
 }
 
-/** Datencodewörter einer Version und Stufe. */
+/** Data codewords of a version and level. */
 export function dataCodewords(ver: number, ecc: Ecc): number {
 	const e = ECC_ROW[ecc];
 	return Math.floor(rawDataModules(ver) / 8) - EC_PER_BLOCK[e]![ver]! * BLOCKS[e]![ver]!;
 }
 
-/** Mittelpunkte der Ausrichtungsmuster (Zeilen und Spalten) einer Version. */
+/** Centers of the alignment patterns (rows and columns) of a version. */
 export function alignmentPositions(ver: number): number[] {
 	if (ver === 1) return [];
 	const n = Math.floor(ver / 7) + 2;
@@ -55,7 +55,7 @@ export function alignmentPositions(ver: number): number[] {
 	return out;
 }
 
-// GF(256) mit x^8 + x^4 + x^3 + x^2 + 1
+// GF(256) with x^8 + x^4 + x^3 + x^2 + 1
 function gfMul(a: number, b: number): number {
 	let r = 0;
 	for (let i = 7; i >= 0; i--) {
@@ -65,9 +65,9 @@ function gfMul(a: number, b: number): number {
 	return r & 0xff;
 }
 
-/** Rest der Division durch das Generatorpolynom vom Grad `degree` (Fehlerkorrektur eines Blocks). */
+/** Remainder of the division by the generator polynomial of degree `degree` (error correction of a block). */
 export function reedSolomon(data: number[], degree: number): number[] {
-	// Generator (x − α^0)…(x − α^(degree−1)), höchster Koeffizient (1) weggelassen
+	// Generator (x − α^0)…(x − α^(degree−1)), highest coefficient (1) omitted
 	const gen = new Array<number>(degree).fill(0);
 	gen[degree - 1] = 1;
 	let root = 1;
@@ -89,7 +89,7 @@ export function reedSolomon(data: number[], degree: number): number[] {
 
 const charCountBits = (alnum: boolean, ver: number) => (alnum ? (ver < 10 ? 9 : ver < 27 ? 11 : 13) : ver < 10 ? 8 : 16);
 
-/** Version und Datencodewörter (mit Modus, Länge, Abschluss und Füllbytes) für einen Text. */
+/** Version and data codewords (with mode, length, terminator and pad bytes) for a text. */
 export function qrData(text: string, ecc: Ecc): { version: number; data: number[] } {
 	const alnum = [...text].every((c) => ALPHANUMERIC.includes(c));
 	const bytes = alnum ? [] : [...new TextEncoder().encode(text)];
@@ -122,7 +122,7 @@ export function qrData(text: string, ecc: Ecc): { version: number; data: number[
 	return { version, data };
 }
 
-/** Datencodewörter in Blöcke teilen, Fehlerkorrektur anhängen und verschränken. */
+/** Split data codewords into blocks, append error correction and interleave. */
 export function interleave(data: number[], version: number, ecc: Ecc): number[] {
 	const e = ECC_ROW[ecc];
 	const n = BLOCKS[e]![version]!;
@@ -142,7 +142,7 @@ export function interleave(data: number[], version: number, ecc: Ecc): number[] 
 	return out;
 }
 
-/** 15 Formatbits (Stufe, Maske, BCH, XOR 0x5412). */
+/** 15 format bits (level, mask, BCH, XOR 0x5412). */
 export function formatBits(ecc: Ecc, mask: number): number {
 	const d = (ECC_FORMAT[ecc] << 3) | mask;
 	let r = d;
@@ -150,7 +150,7 @@ export function formatBits(ecc: Ecc, mask: number): number {
 	return ((d << 10) | r) ^ 0x5412;
 }
 
-/** 18 Versionsbits (ab Version 7). */
+/** 18 version bits (from version 7). */
 export function versionBits(ver: number): number {
 	let r = ver;
 	for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1f25);
@@ -185,7 +185,7 @@ function drawFormat(g: Grid, ecc: Ecc, mask: number): void {
 	for (let i = 9; i < 15; i++) setFn(g, 14 - i, 8, bit(i));
 	for (let i = 0; i < 8; i++) setFn(g, g.size - 1 - i, 8, bit(i));
 	for (let i = 8; i < 15; i++) setFn(g, 8, g.size - 15 + i, bit(i));
-	setFn(g, 8, g.size - 8, true); // dunkles Modul
+	setFn(g, 8, g.size - 8, true); // dark module
 }
 
 function functionPatterns(version: number): Grid {
@@ -215,7 +215,7 @@ function functionPatterns(version: number): Grid {
 			if ((i === 0 && j === 0) || (i === 0 && j === al.length - 1) || (i === al.length - 1 && j === 0)) continue;
 			for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) setFn(g, al[i]! + dx, al[j]! + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
 		}
-	drawFormat(g, "L", 0); // reserviert; echte Bits je Maske
+	drawFormat(g, "L", 0); // reserved; real bits per mask
 	if (version >= 7) {
 		const bits = versionBits(version);
 		for (let i = 0; i < 18; i++) {
@@ -251,7 +251,7 @@ function applyMask(g: Grid, mask: number): void {
 	for (let y = 0; y < g.size; y++) for (let x = 0; x < g.size; x++) if (!g.fn[y]![x] && f(x, y)) g.m[y]![x] = !g.m[y]![x];
 }
 
-/** Strafpunkte nach den vier Regeln (Läufe, 2×2-Blöcke, Suchmuster-Ähnliches, Verhältnis). */
+/** Penalty points by the four rules (runs, 2×2 blocks, finder-like patterns, ratio). */
 export function penalty(m: boolean[][]): number {
 	const size = m.length;
 	let p = 0;
@@ -286,7 +286,7 @@ export function penalty(m: boolean[][]): number {
 	return p;
 }
 
-/** QR-Code für einen Text; die kleinste passende Version, die Maske mit den wenigsten Strafpunkten. */
+/** QR code for a text; the smallest fitting version, the mask with the fewest penalty points. */
 export function qrEncode(text: string, ecc: Ecc = "M"): Qr {
 	const { version, data } = qrData(text, ecc);
 	const cw = interleave(data, version, ecc);
@@ -303,8 +303,8 @@ export function qrEncode(text: string, ecc: Ecc = "M"): Qr {
 }
 
 /**
- * Für das Terminal mit Halbblöcken (zwei Modulzeilen pro Zeile) und 4 Modulen Ruhezone.
- * `dark` = dunkler Hintergrund: helle Module werden als Block gezeichnet.
+ * For the terminal with half blocks (two module rows per line) and 4 modules quiet zone.
+ * `dark` = dark background: light modules are drawn as a block.
  */
 export function qrTerminal(q: Qr, darkBackground = true): string {
 	const quiet = 4;

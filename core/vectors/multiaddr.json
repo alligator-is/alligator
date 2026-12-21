@@ -1,0 +1,367 @@
+{
+  "comment": [
+    "Alligator v2, SPEC section 2 (multiaddr). Generated with go/cmd/vectors.",
+    "valid: text is canonical; ParseMultiaddr(text) = hex and MultiaddrText(hex) = text. dial: network and address to dial (tcp, tcp4, tcp6, unix), empty = not dialable.",
+    "aliases: text is accepted and canonically yields canonical.",
+    "invalid_texts and invalid_bytes MUST be rejected; reason is only a hint."
+  ],
+  "valid": [
+    {
+      "text": "/ip4/127.0.0.1/tcp/4100",
+      "hex": "047f000001061004",
+      "dial": "tcp 127.0.0.1:4100"
+    },
+    {
+      "text": "/ip4/0.0.0.0/tcp/0",
+      "hex": "0400000000060000",
+      "dial": "tcp 0.0.0.0:0"
+    },
+    {
+      "text": "/ip4/255.255.255.255/tcp/65535",
+      "hex": "04ffffffff06ffff",
+      "dial": "tcp 255.255.255.255:65535"
+    },
+    {
+      "text": "/ip6/::1/tcp/4100",
+      "hex": "2900000000000000000000000000000001061004",
+      "dial": "tcp [::1]:4100"
+    },
+    {
+      "text": "/ip6/2001:db8::7:1/tcp/443",
+      "hex": "2920010db80000000000000000000700010601bb",
+      "dial": "tcp [2001:db8::7:1]:443"
+    },
+    {
+      "text": "/ip6/fe80::1:2:3:4/tcp/1",
+      "hex": "29fe800000000000000001000200030004060001",
+      "dial": "tcp [fe80::1:2:3:4]:1"
+    },
+    {
+      "text": "/ip6/::ffff:10.0.0.1/tcp/80",
+      "hex": "2900000000000000000000ffff0a000001060050",
+      "dial": "tcp [::ffff:10.0.0.1]:80"
+    },
+    {
+      "text": "/ip6/::/tcp/9",
+      "hex": "2900000000000000000000000000000000060009",
+      "dial": "tcp [::]:9"
+    },
+    {
+      "text": "/dns/example.org/tcp/4100",
+      "hex": "350b6578616d706c652e6f7267061004",
+      "dial": "tcp example.org:4100"
+    },
+    {
+      "text": "/dns4/node-1.example.org/tcp/1",
+      "hex": "36126e6f64652d312e6578616d706c652e6f7267060001",
+      "dial": "tcp4 node-1.example.org:1"
+    },
+    {
+      "text": "/dns6/a-b.local/tcp/2",
+      "hex": "3709612d622e6c6f63616c060002",
+      "dial": "tcp6 a-b.local:2"
+    },
+    {
+      "text": "/dns/LOCALHOST/tcp/4",
+      "hex": "35094c4f43414c484f5354060004",
+      "dial": "tcp LOCALHOST:4"
+    },
+    {
+      "text": "/dns/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/tcp/3",
+      "hex": "35fd016161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161612e6262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262622e6363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363632e64646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464060003",
+      "dial": "tcp aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd:3"
+    },
+    {
+      "text": "/unix/tmp/alligator/node.sock",
+      "hex": "9003182f746d702f616c6c696761746f722f6e6f64652e736f636b",
+      "dial": "unix /tmp/alligator/node.sock"
+    },
+    {
+      "text": "/unix/\\\\.\\pipe\\alligator-x",
+      "hex": "9003152f5c5c2e5c706970655c616c6c696761746f722d78",
+      "dial": "unix \\\\.\\pipe\\alligator-x"
+    },
+    {
+      "text": "/ip4/127.0.0.1",
+      "hex": "047f000001",
+      "dial": ""
+    },
+    {
+      "text": "/tcp/4100",
+      "hex": "061004",
+      "dial": ""
+    },
+    {
+      "text": "/ip4/1.2.3.4/tcp/5/ip4/6.7.8.9",
+      "hex": "04010203040600050406070809",
+      "dial": ""
+    },
+    {
+      "text": "/ip4/192.0.2.1/tcp/4100/alg-relay/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa",
+      "hex": "04c00002010610048380c00122ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "dial": ""
+    }
+  ],
+  "aliases": [
+    {
+      "text": "/ip6/0:0:0:0:0:0:0:1/tcp/4100",
+      "canonical": "/ip6/::1/tcp/4100"
+    },
+    {
+      "text": "/ip6/2001:DB8:0:0:0:0:7:1/tcp/443",
+      "canonical": "/ip6/2001:db8::7:1/tcp/443"
+    },
+    {
+      "text": "/ip6/::FFFF:A00:1/tcp/80",
+      "canonical": "/ip6/::ffff:10.0.0.1/tcp/80"
+    },
+    {
+      "text": "/ip6/::1.2.3.4/tcp/1",
+      "canonical": "/ip6/::102:304/tcp/1"
+    },
+    {
+      "text": "/ip6/2001:db8:0:0:1:0:0:1/tcp/1",
+      "canonical": "/ip6/2001:db8::1:0:0:1/tcp/1"
+    },
+    {
+      "text": "/ip6/2001:0db8::0001/tcp/1",
+      "canonical": "/ip6/2001:db8::1/tcp/1"
+    },
+    {
+      "text": "/ip6/1:0:0:2:0:0:0:3/tcp/1",
+      "canonical": "/ip6/1:0:0:2::3/tcp/1"
+    },
+    {
+      "text": "/ip6/1:0:2:3:4:5:6:7/tcp/1",
+      "canonical": "/ip6/1:0:2:3:4:5:6:7/tcp/1"
+    },
+    {
+      "text": "/alg-relay/B5UAQHIIHX7Z44EF6DVYN2GHHJPAJSZ7E2YYJXJINL4O5ZBTECJKTDOA",
+      "canonical": "/alg-relay/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa"
+    }
+  ],
+  "invalid_texts": [
+    {
+      "text": "",
+      "reason": "empty"
+    },
+    {
+      "text": "/",
+      "reason": "only /"
+    },
+    {
+      "text": "ip4/1.2.3.4",
+      "reason": "without / at the start"
+    },
+    {
+      "text": "/ip4/1.2.3.4/",
+      "reason": "/ at the end"
+    },
+    {
+      "text": "/ip4",
+      "reason": "value missing"
+    },
+    {
+      "text": "/ip4/1.2.3.4/tcp",
+      "reason": "value missing"
+    },
+    {
+      "text": "/ip4//tcp/1",
+      "reason": "empty value"
+    },
+    {
+      "text": "/udp/1",
+      "reason": "unknown protocol"
+    },
+    {
+      "text": "/IP4/1.2.3.4",
+      "reason": "upper case in the name"
+    },
+    {
+      "text": "/ip4/1.2.3",
+      "reason": "three octets"
+    },
+    {
+      "text": "/ip4/1.2.3.4.5",
+      "reason": "five octets"
+    },
+    {
+      "text": "/ip4/1.2.3.256",
+      "reason": "octet too large"
+    },
+    {
+      "text": "/ip4/01.2.3.4",
+      "reason": "leading zero"
+    },
+    {
+      "text": "/ip4/1.2.3.-4",
+      "reason": "sign"
+    },
+    {
+      "text": "/ip4/::1",
+      "reason": "ip6 in ip4"
+    },
+    {
+      "text": "/ip6/1.2.3.4",
+      "reason": "ip4 in ip6"
+    },
+    {
+      "text": "/ip6/fe80::1%eth0",
+      "reason": "Zone"
+    },
+    {
+      "text": "/ip6/1::2::3",
+      "reason": "twice ::"
+    },
+    {
+      "text": "/ip6/12345::",
+      "reason": "group too long"
+    },
+    {
+      "text": "/ip6/1:2:3:4:5:6:7:8:9",
+      "reason": "nine groups"
+    },
+    {
+      "text": "/tcp/65536",
+      "reason": "port too large"
+    },
+    {
+      "text": "/tcp/080",
+      "reason": "leading zero"
+    },
+    {
+      "text": "/tcp/+80",
+      "reason": "sign"
+    },
+    {
+      "text": "/tcp/8a",
+      "reason": "not a number"
+    },
+    {
+      "text": "/dns/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc.ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddda/tcp/1",
+      "reason": "name too long"
+    },
+    {
+      "text": "/dns/a b/tcp/1",
+      "reason": "space in the name"
+    },
+    {
+      "text": "/dns/x_y/tcp/1",
+      "reason": "_ in the name"
+    },
+    {
+      "text": "/dns/-x.example/tcp/1",
+      "reason": "- at the start of a label"
+    },
+    {
+      "text": "/dns/x-.example/tcp/1",
+      "reason": "- at the end of a label"
+    },
+    {
+      "text": "/dns/a..b/tcp/1",
+      "reason": "empty label"
+    },
+    {
+      "text": "/dns/example.org./tcp/1",
+      "reason": "dot at the end"
+    },
+    {
+      "text": "/dns/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/tcp/1",
+      "reason": "label longer than 63"
+    },
+    {
+      "text": "/dns/ä.example/tcp/1",
+      "reason": "non-ASCII in the name"
+    },
+    {
+      "text": "/unix",
+      "reason": "path missing"
+    },
+    {
+      "text": "/unix/",
+      "reason": "path empty"
+    },
+    {
+      "text": "/alg-relay/bnotapeerid",
+      "reason": "not a peer ID"
+    }
+  ],
+  "invalid_bytes": [
+    {
+      "hex": "",
+      "reason": "empty"
+    },
+    {
+      "hex": "04010203",
+      "reason": "ip4 truncated"
+    },
+    {
+      "hex": "06",
+      "reason": "tcp without value"
+    },
+    {
+      "hex": "0400000000ff",
+      "reason": "rest without code"
+    },
+    {
+      "hex": "8000",
+      "reason": "varint not minimal"
+    },
+    {
+      "hex": "84000100000001",
+      "reason": "code 0x04 not minimal"
+    },
+    {
+      "hex": "80",
+      "reason": "varint truncated"
+    },
+    {
+      "hex": "21",
+      "reason": "unknown code 0x21 (udp)"
+    },
+    {
+      "hex": "350568616c6c",
+      "reason": "dns: length larger than rest"
+    },
+    {
+      "hex": "3500",
+      "reason": "dns: empty name"
+    },
+    {
+      "hex": "35026120",
+      "reason": "dns: space"
+    },
+    {
+      "hex": "35800100",
+      "reason": "dns: length not minimal"
+    },
+    {
+      "hex": "80030161",
+      "reason": "unix: path without /"
+    },
+    {
+      "hex": "8003012f",
+      "reason": "unix: only /"
+    },
+    {
+      "hex": "8003022fff",
+      "reason": "unix: not UTF-8"
+    },
+    {
+      "hex": "8003032f6100",
+      "reason": "unix: NUL in path"
+    },
+    {
+      "hex": "8003022f610406",
+      "reason": "unix not at the end"
+    },
+    {
+      "hex": "83807a00",
+      "reason": "alg-relay: empty peer ID"
+    },
+    {
+      "hex": "04060400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000",
+      "reason": "longer than 512 bytes"
+    }
+  ]
+}

@@ -1,0 +1,439 @@
+//! Multiaddr (SPEC 2): binary a sequence of (varint code, value), in text `/name/value/…`.
+//! Only the subset from Phase 4 and the relay address (SPEC 10); without a third-party crate.
+
+use crate::hello::Hello;
+use crate::identity::{PeerId, parse_peer_id, parse_peer_id_text, peer_id_text};
+use crate::local::connect_hello_local;
+use crate::noise::HandshakeConfig;
+use crate::transport::{SecureConn, TransportError, connect_hello};
+use std::future::Future;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::pin::Pin;
+use std::task::Poll;
+use std::time::Duration;
+
+pub const MA_IP4: u64 = 0x04;
+pub const MA_TCP: u64 = 0x06;
+pub const MA_IP6: u64 = 0x29;
+pub const MA_DNS: u64 = 0x35;
+pub const MA_DNS4: u64 = 0x36;
+pub const MA_DNS6: u64 = 0x37;
+pub const MA_UNIX: u64 = 0x0190;
+pub const MA_ALG_RELAY: u64 = 0x30_0003;
+
+/// Largest allowed binary multiaddr in bytes.
+pub const MAX_MULTIADDR_LEN: usize = 512;
+const MAX_DNS_LEN: usize = 253;
+/// Offset between two connection attempts (Happy Eyeballs, SPEC 2).
+pub const HAPPY_EYEBALLS_DELAY: Duration = Duration::from_millis(250);
+
+/// Invalid or non-dialable multiaddr.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MultiaddrError(pub String);
+
+impl std::fmt::Display for MultiaddrError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid multiaddr: {}", self.0)
+    }
+}
+
+impl std::error::Error for MultiaddrError {}
+
+fn err<T>(m: impl Into<String>) -> Result<T, MultiaddrError> {
+    Err(MultiaddrError(m.into()))
+}
+
+/// (code, name, fixed length; `None` = with length prefix)
+const PROTOS: &[(u64, &str, Option<usize>)] = &[
+    (MA_IP4, "ip4", Some(4)),
+    (MA_TCP, "tcp", Some(2)),
+    (MA_IP6, "ip6", Some(16)),
+    (MA_DNS, "dns", None),
+    (MA_DNS4, "dns4", None),
+    (MA_DNS6, "dns6", None),
+    (MA_UNIX, "unix", None),
+    (MA_ALG_RELAY, "alg-relay", None),
+];
+
+fn by_code(c: u64) -> Option<(u64, &'static str, Option<usize>)> {
+    PROTOS.iter().copied().find(|p| p.0 == c)
+}
+
+fn by_name(n: &str) -> Option<(u64, &'static str, Option<usize>)> {
+    PROTOS.iter().copied().find(|p| p.1 == n)
+}
+
+/// One part of a multiaddr: code and raw value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MaComponent<'a> {
+    pub code: u64,
+    pub value: &'a [u8],
+}
+
+fn read_uvarint(b: &[u8]) -> Result<(u64, usize), MultiaddrError> {
+    let mut v: u64 = 0;
+    for (i, &x) in b.iter().enumerate().take(9) {
+        v |= u64::from(x & 0x7f) << (7 * i);
+        if x & 0x80 == 0 {
+            if i > 0 && x == 0 {
+                return err("varint not minimal");
+            }
+            return Ok((v, i + 1));
+        }
+    }
+    err("varint truncated")
+}
+
+fn put_uvarint(out: &mut Vec<u8>, mut n: u64) {
+    while n >= 0x80 {
+        out.push((n as u8) | 0x80);
+        n >>= 7;
+    }
+    out.push(n as u8);
+}
+
+/// Splits and checks a binary multiaddr.
+pub fn multiaddr_components(b: &[u8]) -> Result<Vec<MaComponent<'_>>, MultiaddrError> {
+    if b.is_empty() {
+        return err("empty");
+    }
+    if b.len() > MAX_MULTIADDR_LEN {
+        return err(format!("longer than {MAX_MULTIADDR_LEN} bytes"));
+    }
+    let mut out: Vec<MaComponent<'_>> = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let (code, n) = read_uvarint(&b[i..])?;
+        i += n;
+        let Some((_, name, size)) = by_code(code) else {
+            return err(format!("unknown code 0x{code:x}"));
+        };
+        let size = match size {
+            Some(s) => s,
+            None => {
+                let (l, m) = read_uvarint(&b[i..])?;
+                i += m;
+                usize::try_from(l).unwrap_or(usize::MAX)
+            }
+        };
+        if size > b.len() - i {
+            return err(format!("{name}: value truncated"));
+        }
+        let value = &b[i..i + size];
+        i += size;
+        check_value(code, name, value)?;
+        if out.last().is_some_and(|c| c.code == MA_UNIX) {
+            return err("unix must be last");
+        }
+        out.push(MaComponent { code, value });
+    }
+    Ok(out)
+}
+
+fn check_value(code: u64, name: &str, v: &[u8]) -> Result<(), MultiaddrError> {
+    match code {
+        MA_DNS | MA_DNS4 | MA_DNS6 => {
+            if !is_dns_name(v) {
+                return err(format!(
+                    "{name}: not a DNS name (labels of letters, digits and -, at most {MAX_DNS_LEN} characters)"
+                ));
+            }
+        }
+        MA_UNIX => match std::str::from_utf8(v) {
+            Ok(s) if s.len() >= 2 && s.starts_with('/') && !s.contains('\0') => {}
+            _ => return err("unix: invalid path"),
+        },
+        MA_ALG_RELAY => {
+            if let Err(e) = parse_peer_id(v) {
+                return err(format!("alg-relay: {e:?}"));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// 1 to 253 characters, labels of 1 to 63 characters from letters, digits and `-`, not
+/// at the start or end of a label (LDH, RFC 1123).
+fn is_dns_name(v: &[u8]) -> bool {
+    !v.is_empty()
+        && v.len() <= MAX_DNS_LEN
+        && v.split(|&c| c == b'.').all(|l| {
+            (1..=63).contains(&l.len())
+                && l.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')
+                && l[0] != b'-'
+                && l[l.len() - 1] != b'-'
+        })
+}
+
+/// Canonical text form of a binary multiaddr.
+pub fn multiaddr_text(b: &[u8]) -> Result<String, MultiaddrError> {
+    let mut s = String::new();
+    for c in multiaddr_components(b)? {
+        let (_, name, _) = by_code(c.code).expect("checked");
+        s.push('/');
+        s.push_str(name);
+        match c.code {
+            MA_IP4 => {
+                let a: [u8; 4] = c.value.try_into().expect("checked");
+                s.push_str(&format!("/{}", Ipv4Addr::from(a)));
+            }
+            MA_IP6 => {
+                let a: [u8; 16] = c.value.try_into().expect("checked");
+                s.push_str(&format!("/{}", Ipv6Addr::from(a)));
+            }
+            MA_TCP => s.push_str(&format!(
+                "/{}",
+                u16::from_be_bytes([c.value[0], c.value[1]])
+            )),
+            MA_UNIX => s.push_str(std::str::from_utf8(c.value).expect("checked")),
+            MA_ALG_RELAY => {
+                s.push('/');
+                s.push_str(&peer_id_text(&PeerId(c.value.to_vec())));
+            }
+            _ => {
+                s.push('/');
+                s.push_str(std::str::from_utf8(c.value).expect("checked"));
+            }
+        }
+    }
+    Ok(s)
+}
+
+/// Reads the text form and returns the binary form.
+pub fn parse_multiaddr(s: &str) -> Result<Vec<u8>, MultiaddrError> {
+    let Some(rest) = s.strip_prefix('/') else {
+        return err("must start with /");
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < parts.len() {
+        let Some((code, name, size)) = by_name(parts[i]) else {
+            return err(format!("unknown protocol {:?}", parts[i]));
+        };
+        let v = if code == MA_UNIX {
+            let v = format!("/{}", parts[i + 1..].join("/")).into_bytes();
+            i = parts.len();
+            v
+        } else {
+            if i + 1 >= parts.len() {
+                return err(format!("{name}: value missing"));
+            }
+            i += 2;
+            text_value(code, name, parts[i - 1])?
+        };
+        put_uvarint(&mut out, code);
+        if size.is_none() {
+            put_uvarint(&mut out, v.len() as u64);
+        }
+        out.extend_from_slice(&v);
+    }
+    multiaddr_components(&out)?;
+    Ok(out)
+}
+
+/// Decimal number without sign and without leading zeros.
+fn decimal(s: &str, max: u32) -> Option<u32> {
+    let ok = !s.is_empty()
+        && s.len() <= 5
+        && s.bytes().all(|c| c.is_ascii_digit())
+        && (s.len() == 1 || !s.starts_with('0'));
+    let n: u32 = if ok { s.parse().ok()? } else { return None };
+    (n <= max).then_some(n)
+}
+
+fn text_value(code: u64, name: &str, s: &str) -> Result<Vec<u8>, MultiaddrError> {
+    match code {
+        MA_IP4 => {
+            let f: Vec<&str> = s.split('.').collect();
+            let v: Option<Vec<u8>> = (f.len() == 4)
+                .then(|| f.iter().map(|x| decimal(x, 255).map(|n| n as u8)).collect())
+                .flatten();
+            v.map_or_else(|| err(format!("ip4: {s:?}")), Ok)
+        }
+        MA_IP6 => {
+            // IPv4 in the last 32 bits only without leading zeros (like ip4)
+            if let Some(i) = s.rfind(':')
+                && s[i + 1..].contains('.')
+                && decimal_ip4(&s[i + 1..]).is_none()
+            {
+                return err(format!("ip6: {s:?}"));
+            }
+            match s.parse::<Ipv6Addr>() {
+                Ok(a) => Ok(a.octets().to_vec()),
+                Err(_) => err(format!("ip6: {s:?}")),
+            }
+        }
+        MA_TCP => match decimal(s, 65535) {
+            Some(p) => Ok((p as u16).to_be_bytes().to_vec()),
+            None => err(format!("tcp: port {s:?}")),
+        },
+        MA_ALG_RELAY => match parse_peer_id_text(s) {
+            Ok(p) => Ok(p.0),
+            Err(e) => err(format!("alg-relay: {e:?}")),
+        },
+        _ => {
+            let _ = name;
+            Ok(s.as_bytes().to_vec())
+        }
+    }
+}
+
+fn decimal_ip4(s: &str) -> Option<()> {
+    let f: Vec<&str> = s.split('.').collect();
+    (f.len() == 4 && f.iter().all(|x| decimal(x, 255).is_some())).then_some(())
+}
+
+/// How a multiaddr is dialed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DialTarget {
+    /// TCP; `family` 4 or 6 restricts name resolution (dns4, dns6).
+    Tcp {
+        host: String,
+        port: u16,
+        family: Option<u8>,
+    },
+    /// Local transport (Unix socket or named pipe).
+    Local { path: String },
+}
+
+/// In Phase 4 only `<ip4|ip6|dns|dns4|dns6>/tcp` and `unix` are dialable
+/// (`/unix/\\.\pipe\…` is a named pipe on Windows).
+pub fn dial_target(b: &[u8]) -> Result<DialTarget, MultiaddrError> {
+    let cs = multiaddr_components(b)?;
+    if cs.len() == 1 && cs[0].code == MA_UNIX {
+        let p = std::str::from_utf8(cs[0].value).expect("checked");
+        let p = if p.starts_with("/\\\\") { &p[1..] } else { p };
+        return Ok(DialTarget::Local { path: p.into() });
+    }
+    if cs.len() != 2 || cs[1].code != MA_TCP {
+        return err("not dialable");
+    }
+    let port = u16::from_be_bytes([cs[1].value[0], cs[1].value[1]]);
+    let text = |v: &[u8]| std::str::from_utf8(v).expect("checked").to_string();
+    let (host, family) = match cs[0].code {
+        MA_IP4 => (
+            Ipv4Addr::from(<[u8; 4]>::try_from(cs[0].value).expect("checked")).to_string(),
+            None,
+        ),
+        MA_IP6 => (
+            Ipv6Addr::from(<[u8; 16]>::try_from(cs[0].value).expect("checked")).to_string(),
+            None,
+        ),
+        MA_DNS => (text(cs[0].value), None),
+        MA_DNS4 => (text(cs[0].value), Some(4)),
+        MA_DNS6 => (text(cs[0].value), Some(6)),
+        _ => return err("not dialable"),
+    };
+    Ok(DialTarget::Tcp { host, port, family })
+}
+
+/// Error when connecting via an address list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DialError {
+    Multiaddr(MultiaddrError),
+    Transport(TransportError),
+}
+
+async fn dial_one(
+    t: &DialTarget,
+    cfg: &HandshakeConfig<'_>,
+    local: &Hello,
+) -> Result<SecureConn, TransportError> {
+    match t {
+        DialTarget::Local { path } => connect_hello_local(path, cfg, local).await,
+        DialTarget::Tcp {
+            host,
+            port,
+            family: None,
+        } => connect_hello((host.as_str(), *port), cfg, local).await,
+        DialTarget::Tcp {
+            host,
+            port,
+            family: Some(f),
+        } => {
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), *port))
+                .await
+                .map_err(|_| TransportError::Handshake)?
+                .filter(|a| a.is_ipv4() == (*f == 4))
+                .collect();
+            if addrs.is_empty() {
+                return Err(TransportError::Handshake);
+            }
+            connect_hello(addrs.as_slice(), cfg, local).await
+        }
+    }
+}
+
+type Attempt<'a> = Pin<Box<dyn Future<Output = Result<SecureConn, TransportError>> + 'a>>;
+
+/// Connects to `cfg.remote` via a list of multiaddrs (Happy Eyeballs): attempt
+/// i starts 250 ms after attempt i−1, or at once when all running ones have failed. The
+/// first complete handshake wins; the remaining attempts are dropped. Non-dialable
+/// addresses are skipped.
+pub async fn connect_addrs(
+    addrs: &[Vec<u8>],
+    cfg: &HandshakeConfig<'_>,
+    local: &Hello,
+) -> Result<SecureConn, DialError> {
+    connect_addrs_with_delay(addrs, cfg, local, HAPPY_EYEBALLS_DELAY).await
+}
+
+/// `connect_addrs` with its own offset (for tests).
+pub async fn connect_addrs_with_delay(
+    addrs: &[Vec<u8>],
+    cfg: &HandshakeConfig<'_>,
+    local: &Hello,
+    delay: Duration,
+) -> Result<SecureConn, DialError> {
+    let mut first_err = None;
+    let mut targets = Vec::new();
+    for a in addrs {
+        match dial_target(a) {
+            Ok(t) => targets.push(t),
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
+        }
+    }
+    if targets.is_empty() {
+        return Err(DialError::Multiaddr(
+            first_err.unwrap_or_else(|| MultiaddrError("no address".into())),
+        ));
+    }
+    let targets = &targets;
+    let mut running: Vec<Attempt<'_>> = Vec::new();
+    let mut next = 0;
+    let mut last_err = TransportError::Handshake;
+    let mut sleep = Box::pin(tokio::time::sleep(Duration::ZERO));
+    std::future::poll_fn(|cx| {
+        loop {
+            // start a new attempt: at the beginning, after the offset, or when none is running anymore
+            while next < targets.len() && (running.is_empty() || sleep.as_mut().poll(cx).is_ready())
+            {
+                running.push(Box::pin(dial_one(&targets[next], cfg, local)));
+                next += 1;
+                sleep.as_mut().reset(tokio::time::Instant::now() + delay);
+            }
+            let mut i = 0;
+            while i < running.len() {
+                match running[i].as_mut().poll(cx) {
+                    Poll::Ready(Ok(sc)) => return Poll::Ready(Ok(sc)),
+                    Poll::Ready(Err(e)) => {
+                        last_err = e;
+                        drop(running.swap_remove(i));
+                    }
+                    Poll::Pending => i += 1,
+                }
+            }
+            if !running.is_empty() {
+                return Poll::Pending;
+            }
+            if next >= targets.len() {
+                return Poll::Ready(Err(DialError::Transport(last_err)));
+            }
+        }
+    })
+    .await
+}

@@ -1,19 +1,19 @@
 /**
- * Tickets (SPEC 2, Schritt 4.4): `ticket create` aus node.json, `ticket show` mit Prüfung,
- * beide auf Wunsch als QR-Code im Terminal. Ein Ticket enthält nur Öffentliches (Peer-ID,
- * Adressen, im Profil pq optional den statischen ML-KEM-Schlüssel).
+ * Tickets (SPEC 2, step 4.4): `ticket create` from node.json, `ticket show` with checks,
+ * both optionally as a QR code in the terminal. A ticket contains only public data (peer ID,
+ * addresses, in profile pq optionally the static ML-KEM key).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createIdentity, isWireError, loadNodeConfig, multiaddrComponents, multiaddrText, parseMultiaddr, parseTicket, peerIdProfile, peerIdText, type Ticket, ticketText } from "@alligator/wire";
+import { createIdentity, isAlligatorError, loadNodeConfig, multiaddrComponents, multiaddrText, parseMultiaddr, parseTicket, peerIdProfile, peerIdText, type Ticket, ticketText } from "@alligator/core";
 import { type Args, many, one } from "./args.ts";
 import type { Io } from "./cli.ts";
 import { qrEncode, qrTerminal } from "./qr.ts";
 
-/** Ab dieser Version wird ein QR-Code für Kameras im Terminal unhandlich. */
+/** From this version on a QR code in the terminal becomes unwieldy for cameras. */
 const QR_LARGE = 15;
 
-/** Listen-Adressen auf 0.0.0.0 oder :: taugen nicht für andere. */
+/** Listen addresses on 0.0.0.0 or :: are of no use to others. */
 function unspecified(ma: Uint8Array): boolean {
 	const [first] = multiaddrComponents(ma);
 	return !!first && (first.name === "ip4" || first.name === "ip6") && first.value.every((b) => b === 0);
@@ -32,7 +32,7 @@ async function ticketCreate(a: Args, io: Io): Promise<void> {
 	try {
 		node = await loadNodeConfig(path);
 	} catch (e) {
-		if (isWireError(e, "config")) throw new Error((e as Error).message);
+		if (isAlligatorError(e, "config")) throw new Error((e as Error).message);
 		throw e;
 	}
 	const id = createIdentity(node.seed, node.config.profile);

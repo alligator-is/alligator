@@ -1,13 +1,13 @@
 /**
- * Befehle von `alligator-admin` für Roots und Tokens (PLANUNG 9.3, Schritt 3.1; SPEC 8, 11).
- * Alles läuft im lokalen Node-Prozess; Schlüssel verlassen ihn nie.
+ * Commands of `alligator-admin` for roots and tokens (PLANUNG 9.3, step 3.1; SPEC 8, 11).
+ * Everything runs in the local Node process; keys never leave it.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
 	checkNodeConfig,
 	configSummary,
-	isWireError,
+	isAlligatorError,
 	loadNodeConfig,
 	attenuateToken,
 	createRoot,
@@ -31,27 +31,27 @@ import {
 	toHex,
 	verifyRevocation,
 	verifySeal,
-} from "@alligator/wire";
+} from "@alligator/core";
 import { type Args, many, one, parseArgs, parseExpiry } from "./args.ts";
 import { NODE_COMMANDS } from "./node.ts";
 import { TICKET_COMMANDS } from "./ticket.ts";
 
-/** Ein- und Ausgabe; in Tests ersetzt. */
+/** Input and output; replaced in tests. */
 export type Io = {
 	cwd: string;
 	out: (s: string) => void;
 	err: (s: string) => void;
-	/** Passphrase lesen (`confirm`: zweimal fragen). */
+	/** Read the passphrase (`confirm`: ask twice). */
 	passphrase: (prompt: string, confirm?: boolean) => Promise<string>;
 	now: () => Date;
 	random: (n: number) => Uint8Array;
 };
 
-/** Höchste Laufzeit eines Tokens (SPEC 8.3). */
+/** Maximum lifetime of a token (SPEC 8.3). */
 const MAX_DAYS = 90;
 const DEFAULT_ROOT_FILE = "root.root";
 
-const HELP = `alligator-admin – Roots, Tokens, Tickets und Knoten für Alligator Wire v2
+const HELP = `alligator-admin – Roots, Tokens, Tickets und Knoten für Alligator v2
 
   root init [--pq | --classic] [--file root.root]
         Root-Schlüssel erzeugen; die Datei ist mit einer Passphrase verschlüsselt,
@@ -105,7 +105,7 @@ async function openRoot(a: Args, io: Io): Promise<{ root: Root; path: string }> 
 	return { root, path };
 }
 
-/** Root-ID aus `--root` (Text oder Datei) oder aus `root.root.id`. */
+/** Root ID from `--root` (text or file) or from `root.root.id`. */
 function rootIdArg(a: Args, io: Io): Uint8Array {
 	const v = one(a, "root") ?? DEFAULT_ROOT_FILE + ".id";
 	const p = resolve(io.cwd, v);
@@ -198,7 +198,7 @@ async function tokenRevoke(a: Args, io: Io): Promise<void> {
 	if (!what) throw new Error("Token-Datei oder Revocation-ID fehlt");
 	const { root, path } = await openRoot(a, io);
 	let revocationId: Uint8Array;
-	let bis = 0;
+	let until = 0;
 	const tokenPath = resolve(io.cwd, what);
 	if (existsSync(tokenPath)) {
 		const info = await inspectToken(readTokenFile(what, io).token, root.rootId);
@@ -207,22 +207,22 @@ async function tokenRevoke(a: Args, io: Io): Promise<void> {
 		if (!b) throw new Error(`Block ${block} gibt es nicht`);
 		revocationId = b.revocationId;
 		const exp = tokenExpiry(info);
-		if (exp) bis = Math.ceil(exp.getTime() / 1000);
+		if (exp) until = Math.ceil(exp.getTime() / 1000);
 	} else if (/^[0-9a-f]{128}$/i.test(what)) {
 		revocationId = fromHex(what.toLowerCase());
 	} else throw new Error(`weder Datei noch Revocation-ID: ${what}`);
-	const bisArg = one(a, "bis");
-	if (bisArg) bis = Math.ceil(parseExpiry(bisArg, io.now()).getTime() / 1000);
+	const untilArg = one(a, "bis");
+	if (untilArg) until = Math.ceil(parseExpiry(untilArg, io.now()).getTime() / 1000);
 	const logPath = path + ".revocations";
 	const log = existsSync(logPath) ? decodeSequence(readFileSync(logPath)) : [];
 	const entries = log.map((e) => verifyRevocation(e as Uint8Array, root.rootId, root.mldsa?.publicKey));
 	if (entries.some((e) => toHex(e.revocationId) === toHex(revocationId))) throw new Error("schon widerrufen");
 	const seq = entries.length + 1;
-	const entry = signRevocation(root, seq, revocationId, bis);
+	const entry = signRevocation(root, seq, revocationId, until);
 	writeFileSync(logPath, encodeValue(entry), { flag: "a" });
 	const out = one(a, "out") ?? `revocation-${seq}.rev`;
 	writeFileSync(resolve(io.cwd, out), entry);
-	io.err(`Widerruf ${seq} signiert (${entry.length} Byte, gilt bis ${bis === 0 ? "immer" : fmtDate(new Date(bis * 1000))}): ${out}`);
+	io.err(`Widerruf ${seq} signiert (${entry.length} Byte, gilt bis ${until === 0 ? "immer" : fmtDate(new Date(until * 1000))}): ${out}`);
 	io.out(toHex(revocationId));
 }
 
@@ -267,7 +267,7 @@ async function nodeCheck(a: Args, io: Io): Promise<void> {
 	try {
 		io.out(configSummary(await loadNodeConfig(path)));
 	} catch (e) {
-		if (isWireError(e, "config")) throw new Error((e as Error).message);
+		if (isAlligatorError(e, "config")) throw new Error((e as Error).message);
 		throw e;
 	}
 }
@@ -284,7 +284,7 @@ const COMMANDS: Record<string, (a: Args, io: Io) => Promise<void>> = {
 	...TICKET_COMMANDS,
 };
 
-/** Führt einen Befehl aus; gibt den Exit-Code zurück. */
+/** Runs a command; returns the exit code. */
 export async function run(argv: string[], io: Io): Promise<number> {
 	try {
 		const a = parseArgs(argv);

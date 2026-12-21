@@ -5,7 +5,7 @@
 		"moduleResolution": "nodenext",
 		"lib": ["es2024"],
 		"types": ["node"],
-		"typeRoots": ["../wire/js/node_modules/@types"],
+		"typeRoots": ["../core/js/node_modules/@types"],
 		"strict": true,
 		"noEmit": true,
 		"allowImportingTsExtensions": true,

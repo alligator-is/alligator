@@ -1,0 +1,109 @@
+/**
+ * Generates vectors/config.json: cases for node.json and access.datalog (PLANUNG 3.2).
+ * Go and Rust must report the same errors (path and code) or the same complete
+ * configuration.
+ *
+ *   node examples/config-vectors.ts ../vectors/config.json
+ */
+import { writeFileSync } from "node:fs";
+import { accessCode, checkNodeConfig, createRoot, parseAccess, rootIdText } from "../src/main.ts";
+
+const pq7 = rootIdText(createRoot(new Uint8Array(32).fill(7), "pq").rootId);
+const pq9 = rootIdText(createRoot(new Uint8Array(32).fill(9), "pq").rootId);
+const classic7 = rootIdText(createRoot(new Uint8Array(32).fill(7), "classic").rootId);
+const min = { v: 1, seed: "node.seed", appKey: "mein-netz" };
+
+const nodeCases: Array<[string, unknown]> = [
+	["minimal", min],
+	["complete", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, datalogTimeMs: 10 }, metadata: 0, local: "admin.sock", adminRemote: true, mdns: false, pkarr: ["https://relay.example.org", "http://127.0.0.1:6881/"], announce: ["/dns4/knoten.example.org/tcp/443", "/ip6/2001:db8::1/tcp/4100"] }],
+	["classic with both kinds of roots", { ...min, profile: "classic", roots: [classic7, pq7] }],
+	["root in upper case becomes lower case", { ...min, roots: [pq7.toUpperCase()] }],
+	["1.0 and 1e3 are integers", '{"v": 1.0, "seed": "node.seed", "appKey": "mein-netz", "limits": {"connections": 1e3, "handshakes": 6.4e1}}'],
+	["access null", { ...min, access: null }],
+	["IPv6 with IPv4 at the end", { ...min, listen: ["/ip6/::ffff:10.0.0.1/tcp/0", "/ip6/fe80:0:0:0:0:0:0:1/tcp/65535"] }],
+	["not an object", [1, 2]],
+	["empty object", {}],
+	["wrong version", { ...min, v: 2 }],
+	["version as string", { ...min, v: "1" }],
+	["unknown keys", { ...min, friends: [], limit: {} }],
+	["empty seed path", { ...min, seed: "" }],
+	["appKey empty", { ...min, appKey: "" }],
+	["appKey too long", { ...min, appKey: "ä".repeat(129) }],
+	["wrong profile", { ...min, profile: "PQ" }],
+	["wrong mode", { ...min, mode: "offen" }],
+	["listen not an array", { ...min, listen: "/ip4/0.0.0.0/tcp/1" }],
+	["announce null", { ...min, announce: null }],
+	["announce empty", { ...min, announce: [] }],
+	["announce not an array", { ...min, announce: "/ip4/1.2.3.4/tcp/1" }],
+	["announce bad and duplicate", { ...min, announce: ["/ip4/1.2.3.4/tcp/1", "/ip4/1.2.3.4/tcp/1", "/ip4/1.2.3/tcp/1", 7, "/unix/tmp/x.sock"] }],
+	["announce too many", { ...min, announce: Array.from({ length: 17 }, (_, i) => `/ip4/1.2.3.4/tcp/${i + 1}`) }],
+	["bad addresses", { ...min, listen: ["/ip4/1.2.3/tcp/1", "/ip4/01.2.3.4/tcp/1", "/ip4/1.2.3.4/tcp/65536", "/ip4/1.2.3.4/udp/1", "/ip6/fe80::1%eth0/tcp/1", "/ip6/1::2::3/tcp/1", "/dns/-x.example/tcp/1", "/ip4/1.2.3.4/tcp/01", "ip4/1.2.3.4/tcp/1", 4100] }],
+	["roots: broken, duplicate, classic in profile pq", { ...min, roots: ["bxyz", pq7, pq7, classic7, "b" + "a".repeat(55)] }],
+	["limits wrong", { ...min, limits: { tokenSize: 100, tokenBlocks: 2.5, datalogTimeMs: "5", unbekannt: 1, connections: true, idleTimeoutS: -1 } }],
+	["limits not an object", { ...min, limits: [] }],
+	["access wrong type and empty", { ...min, access: 5 }],
+	["access empty", { ...min, access: "" }],
+	["adminRemote not a bool", { ...min, adminRemote: "ja" }],
+	["mdns not a bool", { ...min, mdns: 1 }],
+	["pkarr not a list", { ...min, pkarr: true }],
+	["pkarr not a URL", { ...min, pkarr: ["ftp://relay.example.org", "relay.example.org", "http://", "http:///pfad", "https://a b", "https://relay.example.org/?x", 7] }],
+	["pkarr duplicate", { ...min, pkarr: ["https://relay.example.org", "https://relay.example.org"] }],
+	["pkarr too many", { ...min, pkarr: Array.from({ length: 9 }, (_, i) => `https://r${i}.example.org`) }],
+	["pkarr at level 2", { ...min, metadata: 2, pkarr: ["https://relay.example.org"] }],
+	["pkarr empty at level 2", { ...min, metadata: 2, pkarr: [] }],
+	["metadata 0", { ...min, metadata: 0 }],
+	["metadata too large", { ...min, metadata: 3 }],
+	["metadata not an integer", { ...min, metadata: 1.5 }],
+	["metadata as string", { ...min, metadata: "1" }],
+	["local disabled", { ...min, local: false }],
+	["local null", { ...min, local: null }],
+	["local true", { ...min, local: true }],
+	["local empty", { ...min, local: "" }],
+	["local as number", { ...min, local: 4100 }],
+];
+
+const accessCases: Array<[string, string]> = [
+	["empty", ""],
+	["example from SPEC 8.9", 'group_prefix("admins", "kontakte.");\ngroup_right("admins", "lb.addrs");\n'],
+	["comments and whitespace", '// Admins\r\n  group_right ( "admins" ,"echo" ) ; // Echo\n\n\tgroup_prefix("alle", "");'],
+	["slash and colon in the name", 'group_right("ops", "a/b:c-d_e.f");'],
+	["other fact", 'right("echo");'],
+	["rule", 'group_right($g, "x") <- group($g);'],
+	["semicolon missing", 'group_right("a", "b")\ngroup_right("c", "d");'],
+	["quote in the name", 'group_right("a", "b\\"c");'],
+	["umlaut in the name", 'group_right("a", "grüße");'],
+	["empty group", 'group_right("", "b");'],
+	["empty method", '\n\ngroup_right("a", "");'],
+	["unterminated string", 'group_right("a, "b");\n'],
+	["comment with /*", '/* nein */ group_right("a", "b");'],
+	["three arguments", 'group_prefix("a", "b", "c");'],
+];
+
+const out = {
+	comment: [
+		"Configuration of a node (PLANUNG 3.2).",
+		"node: input is the content of node.json (or json: the text of the file); expected is either config (complete, with defaults)",
+		"or issues: [path, code], sorted by path. Codes: missing, type, range, format, unknown, duplicate, profile.",
+		"access: input is the text of access.datalog; expected is facts [kind, group, value] and code (canonical)",
+		"or error_line (line of the first error, from 1).",
+		"Generated with node examples/config-vectors.ts.",
+	],
+	node: nodeCases.map(([name, given]) => {
+		// A string is the text of the file (for numbers like 1e3 that JSON.stringify rewrites).
+		const json = typeof given === "string" ? given : undefined;
+		const input = json === undefined ? given : JSON.parse(json);
+		const r = checkNodeConfig(input);
+		const head = json === undefined ? { name, input } : { name, json };
+		return r.config ? { ...head, config: r.config } : { ...head, issues: r.issues.map((x) => [x.path, x.code]) };
+	}),
+	access: accessCases.map(([name, input]) => {
+		try {
+			const facts = parseAccess(input);
+			return { name, input, facts: facts.map((f) => [f.kind, f.group, f.value]), code: accessCode(facts) };
+		} catch (e) {
+			return { name, input, error_line: (e as { line: number }).line };
+		}
+	}),
+};
+writeFileSync(process.argv[2] ?? "../vectors/config.json", JSON.stringify(out, null, 2) + "\n");
+console.log(`config.json: ${nodeCases.length} configurations, ${accessCases.length} access texts`);

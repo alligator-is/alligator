@@ -1,0 +1,256 @@
+package alligator
+
+import (
+	"context"
+	"net"
+	"sync"
+	"time"
+)
+
+// Limits for connections (SPEC 9.2). The values are recommendations and configurable.
+
+// Limits describes the limits of a node.
+type Limits struct {
+	Total         int // connections in total
+	PerPeer       int // connections per peer ID
+	PerIP         int // connections per IPv4 address or IPv6 /64
+	Handshakes    int // concurrently running handshakes
+	HandshakeRate int // new handshakes per IP and second
+}
+
+// DefaultLimits are the recommendations from SPEC 9.2.
+func DefaultLimits() Limits {
+	return Limits{Total: 1024, PerPeer: 4, PerIP: 16, Handshakes: 64, HandshakeRate: 10}
+}
+
+type rateWindow struct {
+	start time.Time
+	n     int
+}
+
+// Gate counts connections and handshakes. Safe for multiple goroutines.
+type Gate struct {
+	mu         sync.Mutex
+	limits     Limits
+	total      int
+	handshakes int
+	perIP      map[string]int
+	perPeer    map[PeerID]int
+	rate       map[string]*rateWindow
+	now        func() time.Time
+}
+
+// Admission is an admitted connection; ReleaseConn frees it.
+type Admission struct {
+	ip        string
+	peer      PeerID
+	handshake bool
+	released  bool
+}
+
+// NewGate creates a counter for the limits.
+func NewGate(l Limits) *Gate {
+	return &Gate{limits: l, perIP: map[string]int{}, perPeer: map[PeerID]int{}, rate: map[string]*rateWindow{}, now: time.Now}
+}
+
+// ipKey: IPv4 address or the /64 prefix of an IPv6 address.
+func ipKey(addr net.Addr) string {
+	if isLocalAddr(addr) {
+		return "" // local transport: no limits per IP (AdmitConn)
+	}
+	var ip net.IP
+	switch a := addr.(type) {
+	case *net.TCPAddr:
+		ip = a.IP
+	case *net.UDPAddr:
+		ip = a.IP
+	default:
+		host, _, err := net.SplitHostPort(addr.String())
+		if err != nil {
+			return addr.String()
+		}
+		ip = net.ParseIP(host)
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return string(v4)
+	}
+	if len(ip) == net.IPv6len {
+		return string(ip[:8])
+	}
+	return addr.String()
+}
+
+// AdmitConn checks a new connection before the handshake: in total, per IP, running
+// handshakes and handshakes per IP and second. false = close immediately. For the local
+// transport (11.1) only Total and Handshakes apply, not the limits per IP (9.2).
+func AdmitConn(g *Gate, remote net.Addr) (*Admission, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	ip := ipKey(remote)
+	if ip == "" {
+		if g.total >= g.limits.Total || g.handshakes >= g.limits.Handshakes {
+			return nil, false
+		}
+		g.total++
+		g.handshakes++
+		return &Admission{ip: ip, handshake: true}, true
+	}
+	now := g.now()
+	w := g.rate[ip]
+	if w == nil || now.Sub(w.start) >= time.Second {
+		if len(g.rate) > 10000 {
+			for k, x := range g.rate {
+				if now.Sub(x.start) >= time.Second {
+					delete(g.rate, k)
+				}
+			}
+		}
+		w = &rateWindow{start: now}
+		g.rate[ip] = w
+	}
+	l := g.limits
+	if g.total >= l.Total || g.perIP[ip] >= l.PerIP || g.handshakes >= l.Handshakes || w.n >= l.HandshakeRate {
+		return nil, false
+	}
+	w.n++
+	g.total++
+	g.perIP[ip]++
+	g.handshakes++
+	return &Admission{ip: ip, handshake: true}, true
+}
+
+// RejectReason says which limit made AdmitConn reject (for the audit log, 9.3):
+// total, handshakes, ip or rate.
+func RejectReason(g *Gate, remote net.Addr) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	ip := ipKey(remote)
+	l := g.limits
+	switch {
+	case g.total >= l.Total:
+		return "total"
+	case g.handshakes >= l.Handshakes:
+		return "handshakes"
+	case g.perIP[ip] >= l.PerIP:
+		return "ip"
+	}
+	return "rate"
+}
+
+// AdmitPeer counts the peer ID after the HELLO. false = let the handshake fail silently.
+func AdmitPeer(g *Gate, a *Admission, peer PeerID) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.perPeer[peer] >= g.limits.PerPeer {
+		return false
+	}
+	g.perPeer[peer]++
+	a.peer = peer
+	return true
+}
+
+// HandshakeDone ends counting as a running handshake.
+func HandshakeDone(g *Gate, a *Admission) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if a.handshake {
+		a.handshake = false
+		g.handshakes--
+	}
+}
+
+// ReleaseConn frees a connection (also after a failed handshake).
+func ReleaseConn(g *Gate, a *Admission) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if a.released {
+		return
+	}
+	a.released = true
+	if a.handshake {
+		g.handshakes--
+	}
+	g.total--
+	if a.ip != "" {
+		if g.perIP[a.ip]--; g.perIP[a.ip] <= 0 {
+			delete(g.perIP, a.ip)
+		}
+	}
+	if a.peer != "" {
+		if g.perPeer[a.peer]--; g.perPeer[a.peer] <= 0 {
+			delete(g.perPeer, a.peer)
+		}
+	}
+}
+
+// NodeConfig describes a listening node.
+type NodeConfig struct {
+	Accept AcceptConfig
+	Hello  Hello
+	RPC    RPCConfig
+	Limits Limits // empty = DefaultLimits()
+	// OnConn is called for every finished connection (optional).
+	OnConn func(*RPCConn)
+	// RPCFunc, if set, returns the settings of every new connection instead of RPC
+	// (e.g. NodeRPC: own tokens that change at runtime).
+	RPCFunc func() RPCConfig
+}
+
+// ServeListener accepts connections, applies the limits from 9.2, exchanges HELLOs
+// and starts the call layer. Ends when ctx ends or the listener closes.
+func ServeListener(ctx context.Context, ln net.Listener, svc *Service, cfg NodeConfig) error {
+	if cfg.Limits == (Limits{}) {
+		cfg.Limits = DefaultLimits()
+	}
+	g := NewGate(cfg.Limits)
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
+	local := cfg.Hello
+	local.ManifestHash = svc.ManifestHash
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		a, ok := AdmitConn(g, conn.RemoteAddr())
+		rpc := cfg.RPC
+		if cfg.RPCFunc != nil {
+			rpc = cfg.RPCFunc()
+		}
+		log := rpc.Audit
+		if !ok {
+			if log != nil {
+				Audit(log, "rejected", nil, hostOf(conn.RemoteAddr()), RejectReason(g, conn.RemoteAddr()), time.Now())
+			}
+			conn.Close()
+			continue
+		}
+		go func() {
+			sc, err := AcceptHello(conn, cfg.Accept, local, func(h Hello) error {
+				if !AdmitPeer(g, a, h.PeerID) {
+					if log != nil {
+						Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "peer", time.Now())
+					}
+					return ErrHello
+				}
+				return nil
+			})
+			HandshakeDone(g, a)
+			if err != nil {
+				ReleaseConn(g, a)
+				return
+			}
+			c := ServeRPC(sc, svc, rpc)
+			if cfg.OnConn != nil {
+				cfg.OnConn(c)
+			}
+			<-RPCDone(c)
+			ReleaseConn(g, a)
+		}()
+	}
+}

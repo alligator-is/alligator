@@ -1,0 +1,338 @@
+{
+  "comment": [
+    "Alligator v2, manifest (SPEC 7, 7.1). Generated with go/cmd/vectors.",
+    "valid: methods (arbitrary order) → manifest bytes (hex), sorted bytewise by the UTF-8 of the name; manifest_hash = BLAKE2s-256(bytes)[0..16].",
+    "Caution JS: strings are compared by UTF-16 there; sorting is by UTF-8 bytes (see vector \"UTF-8 instead of UTF-16\").",
+    "invalid: manifest bytes that a decoder MUST reject. invalid_encode: method lists that cannot be encoded.",
+    "wrong_hash: bytes whose hash does not match the given manifest_hash; MUST be rejected."
+  ],
+  "valid": [
+    {
+      "name": "empty",
+      "methods": [],
+      "sorted_names": [],
+      "hex": "80",
+      "manifest_hash": "fc8447d55641beee0c65d385e8d8539a"
+    },
+    {
+      "name": "echo",
+      "methods": [
+        {
+          "name": "echo",
+          "id": 8,
+          "kind": 0
+        }
+      ],
+      "sorted_names": [
+        "echo"
+      ],
+      "hex": "8183646563686f0800",
+      "manifest_hash": "4339ac4382f6ced3620fa50a8e1229ea"
+    },
+    {
+      "name": "all kinds, unsorted",
+      "methods": [
+        {
+          "name": "tail",
+          "id": 9,
+          "kind": 2
+        },
+        {
+          "name": "upload",
+          "id": 10,
+          "kind": 1
+        },
+        {
+          "name": "chat",
+          "id": 11,
+          "kind": 3
+        },
+        {
+          "name": "ping",
+          "id": 12,
+          "kind": 4
+        },
+        {
+          "name": "echo",
+          "id": 8,
+          "kind": 0
+        }
+      ],
+      "sorted_names": [
+        "chat",
+        "echo",
+        "ping",
+        "tail",
+        "upload"
+      ],
+      "hex": "858364636861740b0383646563686f0800836470696e670c0483647461696c0902836675706c6f61640a01",
+      "manifest_hash": "e6dcdb3419c82e9279e72b3be39a10e5"
+    },
+    {
+      "name": "prefixes and upper case",
+      "methods": [
+        {
+          "name": "ab",
+          "id": 8,
+          "kind": 0
+        },
+        {
+          "name": "a",
+          "id": 9,
+          "kind": 0
+        },
+        {
+          "name": "B",
+          "id": 10,
+          "kind": 0
+        },
+        {
+          "name": "a.b",
+          "id": 11,
+          "kind": 0
+        },
+        {
+          "name": "a_b",
+          "id": 12,
+          "kind": 0
+        }
+      ],
+      "sorted_names": [
+        "B",
+        "a",
+        "a.b",
+        "a_b",
+        "ab"
+      ],
+      "hex": "858361420a0083616109008363612e620b008363615f620c00836261620800",
+      "manifest_hash": "662689a776ad039bd0291c34e23089f6"
+    },
+    {
+      "name": "large IDs",
+      "methods": [
+        {
+          "name": "x",
+          "id": 23,
+          "kind": 0
+        },
+        {
+          "name": "y",
+          "id": 24,
+          "kind": 0
+        },
+        {
+          "name": "z",
+          "id": 1048576,
+          "kind": 0
+        },
+        {
+          "name": "max",
+          "id": 9007199254740991,
+          "kind": 0
+        }
+      ],
+      "sorted_names": [
+        "max",
+        "x",
+        "y",
+        "z"
+      ],
+      "hex": "8483636d61781b001fffffffffffff00836178170083617918180083617a1a0010000000",
+      "manifest_hash": "378d3e9df0c1ec3a489d8d31c4de0220"
+    },
+    {
+      "name": "UTF-8 instead of UTF-16",
+      "methods": [
+        {
+          "name": "😀",
+          "id": 8,
+          "kind": 0
+        },
+        {
+          "name": "｡",
+          "id": 9,
+          "kind": 0
+        },
+        {
+          "name": "é",
+          "id": 10,
+          "kind": 0
+        }
+      ],
+      "sorted_names": [
+        "é",
+        "｡",
+        "😀"
+      ],
+      "hex": "838362c3a90a008363efbda109008364f09f98800800",
+      "manifest_hash": "08f35ee80e9dd6e1d8681e1f48fd7973"
+    }
+  ],
+  "invalid": [
+    {
+      "hex": "",
+      "reason": "empty"
+    },
+    {
+      "hex": "a0",
+      "reason": "map instead of array"
+    },
+    {
+      "hex": "8283616208008361610900",
+      "reason": "not sorted"
+    },
+    {
+      "hex": "8283616108008361610900",
+      "reason": "duplicate name"
+    },
+    {
+      "hex": "8283616108008361620800",
+      "reason": "duplicate ID"
+    },
+    {
+      "hex": "818361610700",
+      "reason": "ID below 8 (reserved)"
+    },
+    {
+      "hex": "818361610805",
+      "reason": "kind 5"
+    },
+    {
+      "hex": "818369246d616e69666573740800",
+      "reason": "name with $"
+    },
+    {
+      "hex": "8183600800",
+      "reason": "empty name"
+    },
+    {
+      "hex": "8182616108",
+      "reason": "entry with 2 elements"
+    },
+    {
+      "hex": "81846161080000",
+      "reason": "entry with 4 elements"
+    },
+    {
+      "hex": "818341610800",
+      "reason": "name as bytes"
+    },
+    {
+      "hex": "81836161613800",
+      "reason": "ID as text"
+    },
+    {
+      "hex": "818361612700",
+      "reason": "ID negative"
+    },
+    {
+      "hex": "8183616108f93800",
+      "reason": "kind as float"
+    },
+    {
+      "hex": "818361611b002000000000000000",
+      "reason": "ID 2^53"
+    },
+    {
+      "hex": "828364f09f988008008363efbda10900",
+      "reason": "sorted by UTF-16 instead of UTF-8"
+    },
+    {
+      "hex": "81836161180800",
+      "reason": "ID not shortest"
+    },
+    {
+      "hex": "81836161080000",
+      "reason": "extra bytes"
+    }
+  ],
+  "invalid_encode": [
+    {
+      "methods": [
+        {
+          "name": "a",
+          "id": 8,
+          "kind": 0
+        },
+        {
+          "name": "a",
+          "id": 9,
+          "kind": 0
+        }
+      ],
+      "reason": "duplicate name"
+    },
+    {
+      "methods": [
+        {
+          "name": "a",
+          "id": 8,
+          "kind": 0
+        },
+        {
+          "name": "b",
+          "id": 8,
+          "kind": 0
+        }
+      ],
+      "reason": "duplicate ID"
+    },
+    {
+      "methods": [
+        {
+          "name": "a",
+          "id": 0,
+          "kind": 0
+        }
+      ],
+      "reason": "ID 0 is $manifest"
+    },
+    {
+      "methods": [
+        {
+          "name": "$x",
+          "id": 8,
+          "kind": 0
+        }
+      ],
+      "reason": "name with $"
+    },
+    {
+      "methods": [
+        {
+          "name": "a",
+          "id": 8,
+          "kind": 5
+        }
+      ],
+      "reason": "kind 5"
+    },
+    {
+      "methods": [
+        {
+          "name": "",
+          "id": 8,
+          "kind": 0
+        }
+      ],
+      "reason": "empty name"
+    }
+  ],
+  "wrong_hash": [
+    {
+      "hex": "8183646563686f0800",
+      "manifest_hash": "fc8447d55641beee0c65d385e8d8539a",
+      "reason": "hash of a different manifest"
+    },
+    {
+      "hex": "8183646563686f0800",
+      "manifest_hash": "4339ac4382f6ced3620fa50a8e1229eb",
+      "reason": "last bit of the hash modified"
+    },
+    {
+      "hex": "8183646563686f0800",
+      "manifest_hash": "21853332c749d7bce769b738faab6338",
+      "reason": "arbitrary hash"
+    }
+  ]
+}

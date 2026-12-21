@@ -1,12 +1,12 @@
 /**
- * Abnahme Phase 3b (PLANUNG 5b.2): ein frischer Root und drei frische Knoten (JS, Go,
- * Rust), eingerichtet und verwaltet nur mit `alligator-admin`.
+ * Phase 3b acceptance (PLANUNG 5b.2): a fresh root and three fresh nodes (JS, Go,
+ * Rust), set up and managed only with `alligator-admin`.
  *
- * 1. Netz einrichten, Token ausstellen, Aufruf erlaubt, Token widerrufen, danach 403.
- * 2. `admin.roots.*` und `admin.config.set` über das Netz nicht erreichbar, auch nicht mit
+ * 1. Set up the network, issue a token, call allowed, revoke the token, then 403.
+ * 2. `admin.roots.*` and `admin.config.set` not reachable over the network, not even with
  *    `right_prefix("admin.")`.
- * 3. Jede `admin.*`-Methode antwortet in allen drei Sprachen gleich (gleiche CBOR-Bytes bei
- *    gleichem Zustand) und lehnt ungültige Argumente mit `ERROR 400` ab.
+ * 3. Every `admin.*` method answers the same in all three languages (same CBOR bytes for
+ *    the same state) and rejects invalid arguments with `ERROR 400`.
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -32,14 +32,14 @@ import {
 	source,
 	toHex,
 	type Value,
-} from "@alligator/wire";
+} from "@alligator/core";
 import { makeIo, PEERS, startNode, stopNode } from "./testkit.ts";
 
 const LANGS = Object.keys(PEERS);
 const CLIENT = createService([]);
-const SEED = new Uint8Array(32).fill(9); // fester Seed des rohen Clients: gleiche Peer-ID überall
+const SEED = new Uint8Array(32).fill(9); // fixed seed of the raw client: same peer ID everywhere
 
-/** Ergebnis eines Aufrufs als Text: `ok <CBOR hex>` bzw. `<code> <meldung>`. */
+/** Result of a call as text: `ok <CBOR hex>` or `<code> <message>`. */
 async function outcome(c: RpcConn, m: string, args: Value[], mask?: (v: Value) => Value): Promise<string> {
 	const kind = ADMIN_DESCRIBE[m]?.item === undefined ? 0 : 2;
 	try {
@@ -57,23 +57,23 @@ async function outcome(c: RpcConn, m: string, args: Value[], mask?: (v: Value) =
 	}
 }
 
-/** Felder, die sich zwischen Knoten notwendig unterscheiden (Zeit, eigene Peer-ID, log-key). */
+/** Fields that necessarily differ between nodes (time, own peer ID, log key). */
 function maskStatus(v: Value): Value {
-	const { "peer-id": _p, "laufzeit-s": _l, ...rest } = v as { [k: string]: Value };
+	const { "peer-id": _p, "uptime-s": _l, ...rest } = v as { [k: string]: Value };
 	return rest;
 }
 function maskPeers(v: Value): Value {
 	const [items, n] = v as [Value[], Value];
-	return [items.map((x) => ({ ...(x as { [k: string]: Value }), seit: 0 })), n];
+	return [items.map((x) => ({ ...(x as { [k: string]: Value }), since: 0 })), n];
 }
 function maskLog(v: Value): Value {
 	const [items, n] = v as [Value[][], Value];
 	return [items.map(([, kind, peer, ip, detail]) => [0, kind!, peer === null ? null : "pseudonym", ip!, detail!]), n];
 }
 
-test("Abnahme Phase 3b: drei frische Knoten nur mit alligator-admin", async (t) => {
+test("Phase 3b acceptance: three fresh nodes with alligator-admin only", async (t) => {
 	const missing = LANGS.filter((l) => !existsSync(PEERS[l]![0]));
-	if (missing.length) return t.skip(`Peers fehlen: ${missing.join(", ")} (zuerst bauen, z. B. node interop/run.ts)`);
+	if (missing.length) return t.skip(`peers missing: ${missing.join(", ")} (build first, e.g. node interop/run.ts)`);
 	const dir = mkdtempSync(join(tmpdir(), "alligator-abnahme-3b-"));
 	const { cmd, ok } = makeIo(dir);
 	const nodes: Array<{ lang: string; child: import("node:child_process").ChildProcess; addr: string; peer: string; local: string }> = [];
@@ -82,7 +82,7 @@ test("Abnahme Phase 3b: drei frische Knoten nur mit alligator-admin", async (t) 
 		rmSync(dir, { recursive: true, force: true });
 	});
 
-	// Frischer Root, Identität des Admins, Admin-Token; drei frische Knoten
+	// Fresh root, admin identity, admin token; three fresh nodes
 	const rootId = await ok("root", "init", "--classic");
 	const me = await ok("node", "whoami", "--profile", "classic");
 	await ok("token", "issue", me, "--prefix", "admin.", "--expires", "1d", "--out", "admin.token");
@@ -92,23 +92,23 @@ test("Abnahme Phase 3b: drei frische Knoten nur mit alligator-admin", async (t) 
 		nodes.push({ lang, ...(await startNode(lang, join(dir, `knoten-${lang}`, "node.json"), local)), local });
 	}
 	const net = (n: (typeof nodes)[number], ...tokens: string[]) => ["--peer", n.peer, "--addr", n.addr, ...tokens.flatMap((f) => ["--token", f]), "--app-key", "abnahme", "--profile", "classic"];
-	const lokal = (n: (typeof nodes)[number]) => ["--node", `knoten-${n.lang}/node.json`, "--local", n.local];
+	const localArgs = (n: (typeof nodes)[number]) => ["--node", `knoten-${n.lang}/node.json`, "--local", n.local];
 
-	// 1. Token ausstellen, Aufruf erlaubt, widerrufen, danach 403
+	// 1. Issue a token, call allowed, revoke, then 403
 	for (const n of nodes) {
 		const r = await cmd("node", "call", "echo", "hi", ...net(n, "admin.token"));
-		assert.equal(r.err, "Fehler: echo: 403", `${n.lang}: ohne Recht`);
+		assert.equal(r.err, "Fehler: echo: 403", `${n.lang}: without right`);
 	}
 	await ok("token", "issue", me, "--right", "echo", "--expires", "1d", "--out", "echo.token");
-	for (const n of nodes) assert.equal(await ok("node", "call", "echo", "hi", ...net(n, "admin.token", "echo.token")), '"hi"', `${n.lang}: erlaubt`);
+	for (const n of nodes) assert.equal(await ok("node", "call", "echo", "hi", ...net(n, "admin.token", "echo.token")), '"hi"', `${n.lang}: allowed`);
 	const revocationId = await ok("token", "revoke", "echo.token", "--out", "echo.rev");
-	for (const n of nodes) await ok("node", "revocations", "put", "echo.rev", ...lokal(n));
+	for (const n of nodes) await ok("node", "revocations", "put", "echo.rev", ...localArgs(n));
 	for (const n of nodes) {
 		const r = await cmd("node", "call", "echo", "hi", ...net(n, "admin.token", "echo.token"));
-		assert.equal(r.err, "Fehler: echo: 403", `${n.lang}: nach dem Widerruf`);
+		assert.equal(r.err, "Fehler: echo: 403", `${n.lang}: after the revocation`);
 	}
 
-	// 2. Übernahme-Schutz: über das Netz mit right_prefix("admin.") 403, lesen geht
+	// 2. Takeover protection: over the network with right_prefix("admin.") 403, reading works
 	for (const n of nodes) {
 		for (const argv of [["roots", "ls"], ["roots", "add", rootId], ["roots", "remove", rootId], ["config", "set", "mode=open"]]) {
 			const r = await cmd("node", ...argv, ...net(n, "admin.token"));
@@ -118,10 +118,10 @@ test("Abnahme Phase 3b: drei frische Knoten nur mit alligator-admin", async (t) 
 		await ok("node", "groups", "ls", ...net(n, "admin.token"));
 	}
 
-	// 3. Jede admin.*-Methode gleich in allen drei Sprachen, ungültige Argumente 400
+	// 3. Every admin.* method the same in all three languages, invalid arguments 400
 	const rev = new Uint8Array(readFileSync(join(dir, "echo.rev")));
 	const stranger = parsePeerIdText(me).slice();
-	stranger[stranger.length - 1]! ^= 1; // gültige Form, aber unbekannt (oder ungültig: dann 400 überall)
+	stranger[stranger.length - 1]! ^= 1; // valid form, but unknown (or invalid: then 400 everywhere)
 	const root = parseRootIdText(rootId);
 	const cases: Array<[string, Value[], ((v: Value) => Value)?]> = [
 		["admin.status", [], maskStatus],
@@ -144,7 +144,7 @@ test("Abnahme Phase 3b: drei frische Knoten nur mit alligator-admin", async (t) 
 		["admin.config.set", [{ limits: { admissionS: 5 } }]],
 		["admin.config.get", []],
 	];
-	// ungültige Argumente: ein Element zu viel bzw. ein falscher Typ
+	// invalid arguments: one element too many or a wrong type
 	const invalid: Array<[string, Value[]]> = Object.keys(ADMIN_DESCRIBE).map((m) => {
 		const elems = ((ADMIN_DESCRIBE[m]!.args as { elems: Value[] }).elems ?? []) as Value[];
 		return [m, elems.length === 0 ? [1] : [null]];
@@ -159,7 +159,7 @@ test("Abnahme Phase 3b: drei frische Knoten nur mit alligator-admin", async (t) 
 			for (const [m, args] of invalid) {
 				const o = await outcome(c, m, args);
 				assert.match(o, /^400 args\[0\]: (type|unknown)$/, `${n.lang} ${m}`);
-				lines.push(`${m} ungültig: ${o}`);
+				lines.push(`${m} invalid: ${o}`);
 			}
 			const d = (await describe(c)) as { [k: string]: Value };
 			lines.push(`$describe ${toHex(encodeValue(Object.fromEntries(Object.entries(d).filter(([k]) => k.startsWith("admin.")))))}`);
@@ -172,16 +172,16 @@ test("Abnahme Phase 3b: drei frische Knoten nur mit alligator-admin", async (t) 
 	for (const l of rest) {
 		const a = results[first!]!;
 		const b = results[l]!;
-		for (let i = 0; i < a.length; i++) assert.equal(b[i], a[i], `${l} weicht von ${first} ab`);
+		for (let i = 0; i < a.length; i++) assert.equal(b[i], a[i], `${l} differs from ${first}`);
 	}
-	// gelesen: was die Fälle sagen (ein paar Stichproben)
+	// read: what the cases say (a few samples)
 	const r = results[first!]!;
-	if (process.env.ABNAHME_ZEILEN) console.log(r.join("\n")); // zum Ansehen der verglichenen Zeilen
+	if (process.env.ABNAHME_ZEILEN) console.log(r.join("\n")); // to look at the compared lines
 	assert.ok(r.some((l) => l.startsWith("admin.roots.remove 404")));
-	assert.ok(r.some((l) => l === "admin.roots.remove 400 keine gültige Root-ID"));
+	assert.ok(r.some((l) => l === "admin.roots.remove 400 not a valid root ID"));
 	assert.ok(r.some((l) => l.startsWith("admin.groups.remove 404")));
 	assert.ok(r.some((l) => l.startsWith("admin.tokens.put 400")));
 	assert.ok(r.some((l) => l === `admin.revocations.put ok ${toHex(encodeValue(null))}`));
-	assert.equal(r.filter((l) => l.includes(" ungültig: 400 ")).length, Object.keys(ADMIN_DESCRIBE).length);
-	t.diagnostic(`Widerruf ${revocationId.slice(0, 16)}…; ${r.length} Zeilen in allen drei Sprachen gleich`);
+	assert.equal(r.filter((l) => l.includes(" invalid: 400 ")).length, Object.keys(ADMIN_DESCRIBE).length);
+	t.diagnostic(`revocation ${revocationId.slice(0, 16)}…; ${r.length} lines the same in all three languages`);
 });

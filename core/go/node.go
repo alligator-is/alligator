@@ -1,0 +1,216 @@
+package alligator
+
+import (
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"sync"
+	"time"
+)
+
+// NodeSetup is everything ServeListener needs for a node from node.json
+// (PLANUNG 3b.0, SPEC 11.4; same as nodeFromConfig in js/src/node.ts).
+type NodeSetup struct {
+	Identity  Identity
+	Handshake HandshakeConfig
+	// Limits are the limits for the listener (9.2).
+	Limits Limits
+	// RPC is the call layer: access, revocations, audit log and limits per connection.
+	RPC RPCConfig
+	// Listen are the addresses from listen as host:port.
+	Listen []string
+	// Roots are the root IDs from roots and the own root (8.1).
+	Roots [][]byte
+	// Lookup: own record and record store for $lookup (SPEC 2, 7.1); the same as
+	// RPC.Lookup.
+	Lookup *Lookup
+	// For the admin API (11.1): path of node.json, authorizer, local group rights.
+	Path       string
+	Authorizer *Authorizer
+
+	mu     sync.Mutex
+	access []AccessFact
+	// held: own tokens as holder (held/), go into every new connection via NodeRPC
+	held []TokenBundle
+}
+
+// NodeRPC returns the settings of a new connection with the current own
+// tokens (for NodeConfig.RPCFunc).
+func NodeRPC(n *NodeSetup) RPCConfig {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	r := n.RPC
+	r.Tokens = slices.Clone(n.held)
+	return r
+}
+
+// HeldDir is the folder of the own tokens next to node.json.
+func HeldDir(path string) string { return filepath.Join(filepath.Dir(path), "held") }
+
+var heldName = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// LoadHeld reads held/: one file per token, name = token-ref (hex), content as in tokens/.
+func LoadHeld(dir string) ([]TokenBundle, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	names, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, n := range names {
+		if heldName.MatchString(n.Name()) {
+			files = append(files, n.Name())
+		}
+	}
+	sort.Strings(files)
+	var out []TokenBundle
+	for _, f := range files {
+		raw, err := os.ReadFile(filepath.Join(dir, f))
+		if err != nil {
+			continue
+		}
+		v, err := DecodeValue(raw)
+		if err != nil {
+			continue
+		}
+		if b, ok := BundleFromValue(v); ok && hex.EncodeToString(TokenRef(b.Token)) == f {
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
+func saveHeld(dir string, b TokenBundle) error {
+	raw, err := EncodeValue(BundleValue(b))
+	if err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(dir, hex.EncodeToString(TokenRef(b.Token))), raw)
+}
+
+// writeAtomic writes via a temporary file and rename.
+func writeAtomic(file string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(file+".tmp", data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(file+".tmp", file)
+}
+
+// NodeFromConfig builds a node from node.json. The stores are next to the file:
+// tokens/, revocations/, audit/. The own key is always a root (8.1); known
+// revocations from revocations/ go into the authorizer before the first call.
+func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
+	c := n.Config
+	l := c.Limits
+	dir := filepath.Dir(n.Path)
+	if c.Metadata > SupportedMetadataLevel {
+		return nil, fmt.Errorf("metadata %d: this level is not implemented yet (SPEC 5.3)", c.Metadata)
+	}
+	profile := ProfilePQ
+	if c.Profile == "classic" {
+		profile = ProfileClassic
+	}
+	id, err := NewIdentity(n.Seed, profile)
+	if err != nil {
+		return nil, err
+	}
+	az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: []byte(id.PeerID), Roots: n.Roots, Access: n.Access,
+		Limits: &AuthorizerLimits{Facts: int(l.DatalogFacts), Iterations: int(l.DatalogIterations), TimeMs: int(l.DatalogTimeMs),
+			TokenSize: int(l.TokenSize), TokenBlocks: int(l.TokenBlocks), TokensPerPeer: int(l.TokensPerPeer)},
+		AdminRemote: c.AdminRemote})
+	if err != nil {
+		return nil, err
+	}
+	own, err := AddOwnRoot(az, n.Seed)
+	if err != nil {
+		return nil, err
+	}
+	roots := append(append([][]byte{}, n.Roots...), own)
+	// ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the
+	// revocations: otherwise stored pq revocations would be dropped at startup.
+	keysDir := filepath.Join(dir, "roots")
+	for id, k := range LoadRootPQKeys(keysDir, n.Roots) {
+		SetRootPQKey(az, []byte(id), k)
+	}
+	// The store only loads files of known roots, therefore only after the own root.
+	cfgs := make([]RevocationRootConfig, len(roots))
+	for i, r := range roots {
+		cfgs[i] = RevocationRootConfig{RootID: r, RootPQKey: RootPQKeyOf(az, r)}
+	}
+	revs, err := NewRevocationStore(cfgs, filepath.Join(dir, "revocations"), 0, now)
+	if err != nil {
+		return nil, err
+	}
+	revs.KeysDir = keysDir
+	Revoke(az, RevokedIDs(revs))
+	store, err := NewTokenStore(filepath.Join(dir, "tokens"), 0)
+	if err != nil {
+		return nil, err
+	}
+	log, err := NewAuditLog(AuditOptions{Dir: filepath.Join(dir, "audit")}, now)
+	if err == nil {
+		StartAuditTimer(log) // deadlines daily even without new entries (14.3)
+	}
+	if err != nil {
+		return nil, err
+	}
+	held, err := LoadHeld(HeldDir(n.Path))
+	if err != nil {
+		return nil, err
+	}
+	idle := time.Duration(l.IdleTimeoutS) * time.Second
+	if idle == 0 {
+		idle = -1 // 0 in node.json means: never
+	}
+	listen := make([]string, len(c.Listen))
+	var listenMa [][]byte
+	for i, m := range c.Listen {
+		listen[i] = ListenHostPort(m)
+		if b, err := ParseMultiaddr(m); err == nil {
+			listenMa = append(listenMa, b)
+		}
+	}
+	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)
+	announce := PublishableAddrs(listenMa)
+	if c.Announce != nil {
+		announce = [][]byte{}
+		for _, m := range c.Announce {
+			if b, err := ParseMultiaddr(m); err == nil {
+				announce = append(announce, b)
+			}
+		}
+	}
+	lookup := NewLookup(id, NewAddressBook(0), announce, 0)
+	return &NodeSetup{
+		Identity:  id,
+		Handshake: HandshakeConfig{Profile: profile, AppKey: c.AppKey, Seed: n.Seed},
+		Limits: Limits{Total: int(l.Connections), PerPeer: int(l.ConnectionsPerPeer), PerIP: int(l.ConnectionsPerIP),
+			Handshakes: int(l.Handshakes), HandshakeRate: int(l.HandshakeRate)},
+		RPC: RPCConfig{
+			Access:           &Access{Authorizer: az, Open: c.Mode == "open", Store: store, Admission: time.Duration(l.AdmissionS) * time.Second},
+			Revocations:      revs,
+			Audit:            log,
+			MaxInbound:       int(l.InboundCalls),
+			MaxBufferedBytes: int(l.BufferedBytes),
+			IdleTimeout:      idle,
+			Tokens:           held,
+			Lookup:           lookup,
+		},
+		Lookup:     lookup,
+		Listen:     listen,
+		Roots:      roots,
+		Path:       n.Path,
+		Authorizer: az,
+		access:     slices.Clone(n.Access),
+		held:       held,
+	}, nil
+}
