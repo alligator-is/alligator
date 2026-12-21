@@ -77,6 +77,9 @@ function Wizard() {
 	const [mode, setMode] = useState<"new" | "restore">("new")
 	const [dir, setDir] = useState("")
 	const [from, setFrom] = useState("")
+	// where a backup is restored to: suggested from its name until the user chooses another place
+	const [to, setTo] = useState("")
+	const [toChosen, setToChosen] = useState(false)
 	// the passphrase stays until the dialog closes, only for the emergency sheet; never stored
 	const [donePass, setDonePass] = useState("")
 	// copied or printed on the done page; until then leaving asks once more
@@ -115,11 +118,21 @@ function Wizard() {
 		setWarnLeave(undefined)
 		setMode("new")
 		setFrom("")
+		setTo("")
+		setToChosen(false)
 	}
 	const short = pass !== "" && [...pass].length < PASSPHRASE_MIN
 	const mismatch = own && pass2 !== "" && pass2 !== pass
+	// the target follows the backup's name: Documents/Alligator/<name> (or -2 …)
+	useEffect(() => {
+		if (mode !== "restore" || toChosen) return
+		const name = baseName(from)
+		if (!name) { setTo(""); return }
+		const timer = setTimeout(() => void run.suggestDir(name).then((d) => setTo(d ?? "")), 250)
+		return () => clearTimeout(timer)
+	}, [from, mode, toChosen])
 	const ready = mode === "restore"
-		? from.trim() !== "" && dir.trim() !== ""
+		? from.trim() !== "" && to.trim() !== ""
 		: dir.trim() !== "" && [...pass].length >= PASSPHRASE_MIN && (!own || pass === pass2)
 	const step = async <T,>(name: string, f: () => Promise<T>): Promise<T> => {
 		setSteps((s) => ({ ...s, [name]: "busy" }))
@@ -148,7 +161,7 @@ function Wizard() {
 		setError(undefined)
 		try {
 			const copied = await step("copy", async () => {
-				const c = await run.copyFolder(from, dir)
+				const c = await run.copyFolder(from, to)
 				const node = c.files.find((f) => f.endsWith("node.json"))
 				if (!node) throw { code: "noNodeInBackup" }
 				return joinPath(c.dir, node.replaceAll("/", c.dir.includes("\\") ? "\\" : "/"))
@@ -212,15 +225,24 @@ function Wizard() {
 		: s === "failed" ? <DismissCircleRegular style={{ color: tokens.colorPaletteRedForeground1 }} /> : <CircleRegular style={{ color: tokens.colorNeutralForeground3 }} />
 	const started = Object.keys(steps).length > 0
 	const failed = started && !!error
+	const chooseTo = async () => {
+		const p = await run.pickPath("folder", to).catch(() => undefined)
+		if (!p) return
+		setTo(p)
+		setToChosen(true)
+	}
 	const restoreForm = (
 		<div className={styles.form}>
 			<Body1>{t("wizard.restoreIntro")}</Body1>
 			<Field label={t("wizard.restoreFrom")} required>
 				<PathInput kind="folder" value={from} placeholder={"E:\\…\\mein-netz"} onChange={(_, d) => setFrom(d.value)} onPick={setFrom} />
 			</Field>
-			<Field label={t("wizard.restoreTo")} hint={t("wizard.restoreToHint")} required>
-				<PathInput kind="folder" value={dir} placeholder={"C:\\…\\mein-netz"} onChange={(_, d) => setDir(d.value)} onPick={setDir} />
-			</Field>
+			{to ? (
+				<div className={styles.done} data-restore-to="">
+					<Caption1 className={styles.hint} style={{ wordBreak: "break-all" }}>{t("wizard.restoreToLine", { dir: to })}</Caption1>
+					<Button size="small" appearance="transparent" onClick={() => void chooseTo()}>{t("wizard.change")}</Button>
+				</div>
+			) : null}
 			<Button className={styles.more} appearance="transparent" size="small" onClick={() => setMode("new")}>{t("wizard.toNew")}</Button>
 		</div>
 	)
