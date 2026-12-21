@@ -6,11 +6,7 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { Badge, Button, Caption1, Field, Input, Radio, RadioGroup, Switch, Text, Tooltip, tokens } from "@fluentui/react-components"
-import {
-	AddRegular, AppsRegular, ArrowDownloadRegular, ArrowSyncRegular, BroomRegular, DocumentTextRegular, EditRegular,
-	FolderAddRegular, PlayRegular, PlugConnectedRegular, SaveRegular, ServerPlayRegular, StopRegular, TaskListLtrRegular,
-	TextBulletListSquareRegular,
-} from "@fluentui/react-icons"
+import { AddRegular, AppsRegular, ArrowDownloadRegular, ArrowSyncRegular, BroomRegular, DocumentTextRegular, EditRegular, FolderAddRegular, PlayRegular, PlugConnectedRegular, SaveRegular, ServerPlayRegular, StopRegular, TaskListLtrRegular, TextBulletListSquareRegular } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
 	NetworkServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, ShellServiceIdentity,
@@ -22,7 +18,8 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
 import { useAction } from "./access-panels.tsx"
-import { ConfirmButton, IdText, shortId, timeText, useViewStyles } from "./node-view.tsx"
+import { ConfirmButton, IdText, SecretInput, shortId, timeText, useHideIds, useIdMask, useViewStyles } from "./node-view.tsx"
+import { MASK } from "../services/privacy.ts"
 import { useOwnPeers } from "./signing-panels.tsx"
 
 type Engine = "rust" | "node" | "go"
@@ -94,7 +91,7 @@ function NewNode({ onCreated }: { onCreated: (path: string) => void }) {
 		<div className={styles.section}>
 			<Text weight="semibold">{t("run.newTitle")}</Text>
 			<Field label={t("run.dir")} hint={t("run.dirHint")}><Input value={dir} placeholder={"C:\\…\\mein-knoten"} onChange={(_, d) => setDir(d.value)} /></Field>
-			<Field label={t("run.appKey")} hint={t("run.appKeyHint")}><Input value={appKey} onChange={(_, d) => setAppKey(d.value)} /></Field>
+			<Field label={t("run.appKey")} hint={t("run.appKeyHint")}><SecretInput value={appKey} onChange={(_, d) => setAppKey(d.value)} /></Field>
 			<RadioGroup layout="horizontal" value={profile} onChange={(_, d) => setProfile(d.value as "pq" | "classic")}>
 				<Radio value="pq" label="pq" />
 				<Radio value="classic" label="classic" />
@@ -226,7 +223,7 @@ export function NodeJsonPanel() {
 			{loaded === undefined ? <Caption1 className={styles.hint}>{t("run.editorHint")}</Caption1> : <>
 				<div style={{ flex: "1 1 auto", minHeight: 240, display: "flex", flexDirection: "column" }}>
 					{schema === undefined ? null : (
-						<CodeEditor language="json" value={text} onChange={setText} height="100%" label="node.json" schema={schema} uri="inmemory://alligator/node.json" />
+						<CodeEditor language="json" value={text} onChange={setText} height="100%" label="node.json" schema={schema} uri="inmemory://alligator/node.json" secrets={["appKey"]} />
 					)}
 				</div>
 				<div className={styles.row}>
@@ -249,6 +246,7 @@ export function NodeJsonPanel() {
 
 /** Panel "Output": lines of the selected started node, followed live. */
 export function OutputPanel() {
+	const mask = useIdMask()
 	const styles = useViewStyles()
 	const t = useText()
 	const run = useService(RunServiceIdentity)
@@ -289,13 +287,14 @@ export function OutputPanel() {
 			</div>
 			{lines.length === 0
 				? <Caption1 className={styles.hint}>{t("run.outputEmpty")}</Caption1>
-				: <pre ref={box} className={styles.pre} style={{ flex: "1 1 auto", minHeight: 0 }}>{lines.join("\n")}</pre>}
+				: <pre ref={box} className={styles.pre} style={{ flex: "1 1 auto", minHeight: 0 }}>{mask(lines.join("\n"))}</pre>}
 		</div>
 	)
 }
 
 /** Panel "App": start at login, and signed updates (SPEC 11.5). */
 export function AppPanel() {
+	const hideIds = useHideIds()
 	const styles = useViewStyles()
 	const t = useText()
 	const run = useService(RunServiceIdentity)
@@ -343,8 +342,8 @@ export function AppPanel() {
 				<Text weight="semibold">{t("system.updatesTitle")}</Text>
 				{info ? <Caption1 className={styles.hint}>{t("system.version", { version: info.version, target: info.target })}</Caption1> : null}
 				{info?.root ? (
-					<Tooltip content={info.root} relationship="description">
-						<Caption1 className={styles.hint}>{t(`system.source.${info.source}`, { root: shortId(info.root, 10) })}</Caption1>
+					<Tooltip content={hideIds ? MASK : info.root} relationship="description">
+						<Caption1 className={styles.hint}>{t(`system.source.${info.source}`, { root: hideIds ? MASK : shortId(info.root, 10) })}</Caption1>
 					</Tooltip>
 				) : <Caption1 className={styles.hint}>{t("system.notConfigured")}</Caption1>}
 				<Field label={t("system.url")} hint={t("system.urlHint")}><Input value={url} placeholder="http://updates.example/alligator/update.cbor" onChange={(_, d) => setUrl(d.value)} /></Field>
@@ -387,9 +386,8 @@ export function AppPanel() {
 /** Registers the workspace "Run" and its panels. */
 export function addRun(shell: IShellService): IDisposable {
 	const parts = [
-		shell.addWorkspace({ key: "run", title: "workspace.run", order: 5, description: "workspace.run.desc" }),
+		shell.addWorkspace({ key: "run", title: "workspace.run", icon: ServerPlayRegular, order: 5, description: "workspace.run.desc" }),
 		shell.addPanel({ key: "started", title: "run.title", icon: ServerPlayRegular, content: RunPanel, defaultDock: "left", order: -10, workspaces: ["run"] }),
-		shell.addPanel({ key: "nodejson", title: "run.editorTitle", icon: DocumentTextRegular, content: NodeJsonPanel, defaultDock: "right", order: 0, workspaces: ["run"] }),
 		shell.addPanel({ key: "output", title: "run.outputTitle", icon: TextBulletListSquareRegular, content: OutputPanel, defaultDock: "bottom", order: 0, workspaces: ["run"] }),
 		shell.addPanel({ key: "app", title: "system.title", icon: AppsRegular, content: AppPanel, defaultDock: "right", order: 10, workspaces: ["run"] }),
 	]

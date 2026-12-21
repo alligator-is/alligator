@@ -75,6 +75,12 @@ const cases: Array<[string, Value, Value]> = [
 	["admin.config.set with unknown key", ADMIN_DESCRIBE["admin.config.set"]!["args"]!, [{ seed: "x", mode: "offen" }]],
 	["admin.roots.add without root-pq-key", ADMIN_DESCRIBE["admin.roots.add"]!["args"]!, [bytes(34)]],
 	["admin.peers without live", ADMIN_DESCRIBE["admin.peers"]!["args"]!, []],
+	["union: first form", { t: "union", elems: [{ t: "bytes", media: "image/*" }, { t: "str", max: 3 }] }, bytes(4)],
+	["union: second form", { t: "union", elems: [{ t: "bytes" }, { t: "str", max: 3 }] }, "abc"],
+	["union: no form fits", { t: "union", elems: [{ t: "bytes" }, { t: "str", max: 3 }] }, "abcd"],
+	["union in a tuple", { t: "tuple", elems: [{ t: "uint" }, { t: "union", elems: [{ t: "null" }, { t: "array", items: { t: "uint" } }] }] }, [1, [2, "x"]]],
+	["union with enum", { t: "union", elems: [{ t: "str" }, { t: "uint" }], enum: ["a", 1] }, "b"],
+	["bytes with media: the node does not check the content", { t: "bytes", media: ["image/png", "image/jpeg"] }, bytes(3)],
 ];
 
 // Errors in the schema itself (7.2): the library checks schemas when the service is created
@@ -102,6 +108,16 @@ const wellformed: Array<[string, Value]> = [
 	["tuple: required after optional", { t: "tuple", elems: [{ t: "str", opt: true }, { t: "uint" }] }],
 	["tuple elems not a list", { t: "tuple", elems: { t: "str" } }],
 	["keys per W5: first t, then short ones", { t: "array", zz: 1, items: { t: "x" } }],
+	["media on bytes", { t: "bytes", media: "image/*" }],
+	["media as a list", { t: "bytes", media: ["application/zip", "image/png"] }],
+	["media on str", { t: "str", media: "text/plain" }],
+	["media not a media type", { t: "bytes", media: "png" }],
+	["media empty list", { t: "bytes", media: [] }],
+	["union", { t: "union", elems: [{ t: "bytes" }, { t: "struct", fields: { url: { t: "str" } } }] }],
+	["union without elems", { t: "union" }],
+	["union with empty elems", { t: "union", elems: [] }],
+	["union with broken form", { t: "union", elems: [{ t: "str" }, { t: "uint", min: "x" }] }],
+	["union: optional forms are no tuple rule", { t: "union", elems: [{ t: "str", opt: true }, { t: "uint" }] }],
 	["deeply nested", { t: "struct", fields: { a: { t: "array", items: { t: "tuple", elems: [{ t: "map", values: { t: "nix" } }] } } } }],
 ];
 
@@ -116,7 +132,7 @@ const out = {
 	comment: [
 		"Argument schemas (SPEC 7.2, 9.3, PLANUNG 3b.4).",
 		"cases: schema (JSON), value (CBOR hex); error is null or the first violation: path (indices and keys), reason, message (text for ERROR 400, root args).",
-		"Reasons: type, enum, min, max, missing, unknown. Order: type, enum, min/max, then the children; maps and structs per W5.",
+		"Reasons: type, enum, min, max, missing, unknown. Order: type, enum, min/max, then the children; maps and structs per W5. A union matches if one of its elems matches, else type. media (on bytes) is not checked by the node.",
 		"admin: $describe of the admin API (the same in all implementations).",
 		"wellformed: errors in the schema itself (7.2); fault is null or the first error as text (root schema). Reasons: schema, t, key, value, missing, opt.",
 		"describes: errors in a description (args must be a tuple); fault is null or text.",

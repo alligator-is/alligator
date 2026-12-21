@@ -1,0 +1,119 @@
+/**
+ * What each workspace shows in the middle (step 5.7, wish of the user: not the status everywhere):
+ * Network the selected node with tiles and a live chart, below it the selected method with its form;
+ * Run the editor of `node.json`; Sign issuing a token. Access keeps the status table (status-view.tsx).
+ */
+import { useState } from "react"
+import { Body1, Button, Caption1, makeStyles, Subtitle1, tokens } from "@fluentui/react-components"
+import { ChevronDownRegular, ChevronRightRegular } from "@fluentui/react-icons"
+import { defineService } from "../core/service-container.ts"
+import {
+	MetricsServiceIdentity, NetworkServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity, type MetricSample,
+} from "../core/identities.ts"
+import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
+import { useText } from "../shell/Shell.tsx"
+import { createStore } from "../core/store.ts"
+import { clock } from "../services/overview.ts"
+import { IdText, useIdMask } from "./node-view.tsx"
+import { MethodDetail } from "./methods-panel.tsx"
+import { StatusTable } from "./status-view.tsx"
+import { LiveChart, nodeSeries, Tile, Tiles, useOpenCalls } from "./overview.tsx"
+import { NodeJsonPanel } from "./run-panels.tsx"
+import { IssuePanel } from "./signing-panels.tsx"
+
+const useStyles = makeStyles({
+	// the area around scrolls; boxes count their padding into their width (no horizontal scrolling)
+	page: { padding: "20px 24px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "16px", minWidth: 0 },
+	wide: { maxWidth: "980px", width: "100%", boxSizing: "border-box", minWidth: 0 },
+	head: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" },
+	hint: { color: tokens.colorNeutralForeground3 },
+	card: {
+		padding: "12px 14px", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorNeutralBackground1,
+		border: `1px solid ${tokens.colorNeutralStroke2}`, display: "flex", flexDirection: "column", gap: "6px",
+	},
+	fill: { height: "100%", display: "flex", flexDirection: "column", minHeight: 0 },
+	title: { padding: "14px 20px 0" },
+})
+
+const NO_SAMPLES = createStore<Record<number, MetricSample[]>>({})
+const NONE: MetricSample[] = []
+
+/** Network: the selected node (tiles, live chart, status on request) and the selected method. */
+function NetworkCenter() {
+	const styles = useStyles()
+	const t = useText()
+	const network = useService(NetworkServiceIdentity)
+	const selection = useService(SelectionServiceIdentity)
+	const metrics = useOptionalService(MetricsServiceIdentity)
+	const nodes = useStore(network.nodes)
+	const id = useStore(selection.node)
+	const selected = useStore(selection.method)
+	const samples = useStore(metrics?.samples ?? NO_SAMPLES)
+	const mask = useIdMask()
+	const [table, setTable] = useState(false)
+	const node = nodes.find((n) => n.id === id)
+	const list = (node && samples[node.id]) || NONE
+	const calls = useOpenCalls(node?.id ?? -1, list, node !== undefined && node.problem === undefined)
+	if (!node) return <div className={styles.page}><Body1 className={styles.hint}>{t("status.none")}</Body1></div>
+	const method = node.methods?.find((m) => m.name === selected)
+	const status = node.status as Record<string, unknown>
+	const { series, spanS } = nodeSeries(t, list, calls.values)
+	return (
+		<div className={styles.page} data-center="network">
+			<div className={`${styles.head} ${styles.wide}`}>
+				<Subtitle1>{t("center.node")}</Subtitle1>
+				<IdText id={node.peer} keep={12} peer />
+				<Caption1 className={styles.hint} style={{ wordBreak: "break-all", flexBasis: "100%" }}>{mask(node.to)}</Caption1>
+			</div>
+			<div className={styles.wide}>
+				<Tiles min={110}>
+					<Tile label={t("center.tile.connections")} value={String(status.connections ?? "–")} />
+					<Tile label={t("center.tile.uptime")} value={typeof status["uptime-s"] === "number" ? clock(status["uptime-s"]) : "–"} />
+					<Tile label={t("center.tile.calls")} value={String(calls.now ?? "–")} />
+					<Tile label={t("center.tile.methods")} value={node.methods?.length ?? 0} />
+					<Tile label={t("center.tile.profile")} value={String(status.profile ?? "–")} hint={t("nodes.kind." + node.kind)} />
+				</Tiles>
+			</div>
+			<div className={styles.wide}><LiveChart title={t("center.live")} series={series} spanS={spanS} height={110} /></div>
+			<div className={styles.wide}>
+				<Button appearance="subtle" size="small" icon={table ? <ChevronDownRegular /> : <ChevronRightRegular />} aria-expanded={table} onClick={() => setTable(!table)}>
+					{t("center.allStatus")}
+				</Button>
+				{table ? <StatusTable status={status} /> : null}
+			</div>
+			<div className={`${styles.card} ${styles.wide}`} data-center-method={method?.name ?? ""}>
+				{method
+					? <MethodDetail key={`${node.id}:${method.name}`} id={node.id} method={method} />
+					: <Body1 className={styles.hint}>{t("center.chooseMethod")}</Body1>}
+			</div>
+		</div>
+	)
+}
+
+/** A panel's content as the middle of a workspace, with a heading. */
+function centered(title: string, Content: () => React.ReactNode, key: string) {
+	return function Center() {
+		const styles = useStyles()
+		const t = useText()
+		return (
+			<div className={styles.fill} data-center={key}>
+				<Subtitle1 className={styles.title}>{t(title)}</Subtitle1>
+				<div style={{ flex: "1 1 auto", minHeight: 0, maxWidth: 980 }}><Content /></div>
+			</div>
+		)
+	}
+}
+
+/** Extension "Center views": the middle of Network, Run and Sign. */
+export const centerViewsExtension = defineService({
+	friendlyName: "center views",
+	consumes: [ShellServiceIdentity],
+	factory: (shell) => {
+		const list = [
+			shell.addCentralContent({ key: "network-center", component: NetworkCenter, workspaces: ["network"] }),
+			shell.addCentralContent({ key: "run-center", component: centered("run.editorTitle", NodeJsonPanel, "run"), workspaces: ["run"] }),
+			shell.addCentralContent({ key: "sign-center", component: centered("signing.issueTitle", IssuePanel, "sign"), workspaces: ["sign"] }),
+		]
+		return { dispose: () => list.forEach((d) => d.dispose()) }
+	},
+})

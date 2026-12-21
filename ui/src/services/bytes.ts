@@ -64,3 +64,13 @@ export function shortenBytes(v: unknown, keep = 32): unknown {
 	if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shortenBytes(x, keep)]))
 	return v
 }
+
+/** About how many bytes a value takes on the wire (CBOR: bytes as bytes, a little for each header); at most a few bytes too many. */
+export function wireSize(v: unknown): number {
+	if (isBytes(v)) return (v.length - 4) / 2 + 5
+	if (typeof v === "string") return new TextEncoder().encode(v).length + 5
+	if (typeof v === "number" || typeof v === "boolean" || v === null || v === undefined) return 9
+	if (Array.isArray(v)) return 5 + v.reduce<number>((n, x) => n + wireSize(x), 0)
+	if (typeof v === "object") return 5 + Object.entries(v).reduce<number>((n, [k, x]) => n + wireSize(k) + wireSize(x), 0)
+	return 9
+}

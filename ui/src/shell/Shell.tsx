@@ -369,7 +369,7 @@ export default function Shell({ shell, className, style }: { shell: IShellServic
 					<DockArea dock="bottom" shell={shell} styles={styles} onResizing={setResizing} />
 				</>}
 				<div className={mergeClasses(styles.center, noDocks && styles.centerHeadless)}>
-					{central.map(({ key, component: Component }) => <Component key={key} />)}
+					{central.filter((c) => !c.workspaces || c.workspaces.includes(activeWorkspace)).map(({ key, component: Component }) => <Component key={key} />)}
 					<div className={styles.overlays}>
 						{overlays.map(({ key, component: Component }) => <Component key={key} />)}
 					</div>

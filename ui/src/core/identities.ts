@@ -46,9 +46,11 @@ export const I18nServiceIdentity = createIdentity<II18nService>("I18nService")
 // Appearance
 // ---------------------------------------------------------------------------------------------------------
 
-/** Light or dark; dark is the default, the user's choice is kept in the settings. */
+/** Light (default) or dark, and whether IDs are hidden on the screen; kept in the settings. */
 export interface IAppearanceService {
 	readonly dark: Store<boolean>
+	/** IDs (peers, roots, revocations) shown as dots until the eye shows one; secrets are hidden always. */
+	readonly hideIds: Store<boolean>
 }
 /** Identity of the {@link IAppearanceService}. */
 export const AppearanceServiceIdentity = createIdentity<IAppearanceService>("AppearanceService")
@@ -211,6 +213,8 @@ export interface IConnectionService {
 	saveBytes(path: string, hex: string): Promise<number>
 	/** A small file as `hex:…` (at most {@link CHUNK_MAX} bytes) for a bytes argument. */
 	loadBytes(path: string): Promise<string>
+	/** Size and the first 16 bytes (`hex:…`) of a file: to check its format before it is sent. */
+	fileHead(path: string): Promise<{ size: number, head: string }>
 	/** Ends a stream (the node gets a cancellation); no more events. */
 	closeStream(stream: number): Promise<void>
 	/** An admin operation with texts (root IDs, peer IDs, file paths); the result as JSON. */
@@ -494,6 +498,8 @@ export type ContentDefinition = {
 	component: ComponentType
 	/** Stacking order, lower first (below). */
 	order?: number
+	/** Central content: only in these workspaces (default: all). */
+	workspaces?: string[]
 }
 
 /** The saved state of one dock. */

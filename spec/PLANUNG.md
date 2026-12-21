@@ -2851,7 +2851,7 @@ to clipboard button“, „bei token“ (AP8).
 | AP7 | **Gemerkter Pfad weg**: Ist der Ordner der zuletzt bearbeiteten `node.json` gelöscht (z. B. nach der Abnahme), meldete die App beim Start einen Fehler. | Automatisches Laden still (`readConfig(…, quiet)`); eine Datei, die es nicht mehr gibt, wird vergessen. Nur „Laden“ meldet Fehler. | App |
 | AP8 | **IDs, Passphrasen, Tokens**: IDs waren gekürzt nur mit Tooltip, Passphrasen nur verdeckt, Tokens ganz ausgeschrieben. | Einheitlich: IDs (Peer, Root, Widerruf, Token-Ref) gekürzt mit Auge (ganz anzeigen) und Kopieren; Passphrasen mit Auge (anzeigen) und Kopieren; Tokens und Tickets gekürzt mit Auge und Kopieren (`IdText`, `LongText`, `SecretInput`). Kopierte Passphrasen landen in der Zwischenablage, auch im Verlauf von Windows (Win+V). | App |
 
-## 63. Phase 5, Schritt 5.7: Oberfläche verbessert – ✅ übernommen in SPEC 0.61 (11, A.5)
+## 63. Phase 5, Schritt 5.7: Oberfläche verbessert – ✅ übernommen in SPEC 0.61 und 0.62 (7.2, 11, A.5)
 
 Umgesetzt 2026-12-21. Wunsch während des Schritts: „auch um die Methoden auszuführen: manche
 Methoden kann man auch binäre Daten reinschicken oder empfangen oder Dateien“ (O9).
@@ -2878,6 +2878,41 @@ Befunde beim Prüfen:
 | UB3 | Die Revocation-ID eines ausgestellten Tokens fehlte im Vermerk (Prüfung mit der Root-Datei statt der Root-ID), der Widerruf erschien nicht in der Zeitleiste. | Prüfung mit der Root-ID. |
 | UB4 | Die Abnahme lief mit den Einstellungen des Benutzers (Layout, gemerkte Pfade, Vermerke). | Eigener Ordner für den Web-Teil (`WEBVIEW2_USER_DATA_FOLDER`), bei jedem Lauf frisch. |
 
-Geprüft: Rust 189 Tests, clippy ohne Warnung; Oberfläche 45 Tests; Abnahme der App
-(`npm run acceptance`) 54 von 54 Schritten in pq und classic, neu darin Datei hoch- und
-herunterladen über Streams und die Übersicht.
+Nachtrag (Wünsche während der Abnahme von 5.7, SPEC 0.62):
+
+| Nr. | Wunsch | Umsetzung |
+|---|---|---|
+| O11 | „alles was unsicher ist zu sehen verdecken“ | Tokens, Tickets, Passphrasen und App-Key überall verdeckt (Punkte und Länge), aufdecken mit dem Auge, kopieren geht immer; im Editor von `node.json` der Wert von `appKey` abgedeckt. Schalter „IDs verdecken“ (links unten und Ctrl+K): Peer-, Root- und Widerrufs-IDs als Punkte, auch in Status, Log, Ausgabe, Ergebnissen, Meldungen, Graph und Palette; Symbol und Spitzname bleiben. |
+| O12 | Argumente „schöner hinzufügen mit Einträgen“, bei Streams Dateien oder JSON je nach dem, was der Stream kann | Formular rekursiv aus dem Schema: Listen und Maps mit Einträgen zum Hinzufügen und Entfernen, optionale Felder zum Einschalten, Tupel, Pflichtfelder mit *. Eingabe-Streams nach `input`: Bytes aus einer Datei, sonst Einträge im Formular; JSON pro Zeile nur ohne Schema. Das Schema selbst lässt sich aufklappen. |
+| O13 | „manche können nur Bilder oder ZIP oder andere Formate“, auch bei Funktionen je Argument verschieden | `media` an `bytes` (SPEC 7.2): Dateiauswahl zeigt nur passende Dateien, die App prüft die ersten Bytes (PNG, JPEG, GIF, WebP, PDF, ZIP, GZIP, WASM, …), sonst Typ oder Endung, vor dem Senden; bei Streams über `file_head` im Rust-Teil. Je Argument eigenes Schema. |
+| O14 | Argumente mit verschiedenen Formen | Typ `union` (SPEC 7.2) in TS, Go und Rust mit Vektoren; im Formular zuerst die Form wählen. |
+| O15 | Größe | Alle Argumente zusammen höchstens knapp 60 KB (ein Frame); das Formular sagt es vor dem Senden und verweist auf Streams. |
+| O16 | „warum wird bei jedem Tab der Status in der Mitte angezeigt“, „vielleicht so Diagramme wie auf Übersicht“ | Die Mitte gehört zum Arbeitsbereich (`workspaces` an zentralen Inhalten): Netz zeigt den gewählten Knoten mit Kacheln (Verbindungen, offene Aufrufe, Laufzeit, Methoden, Profil) und Live-Verlauf, darunter die gewählte Methode mit ihrem Formular, die ganze Statustabelle zum Aufklappen; Betrieb den Editor von `node.json`, Signieren „Token ausstellen“, Zugang den Status. Die Methodenliste rechts ist nur noch Liste. |
+| O17 | Leiste oben „mit Icon und so“, „auch gleich funktionieren“ | Jeder Arbeitsbereich hat ein Symbol (Übersicht, Netz, Betrieb, Zugang, Signieren); der aktive hervorgehoben, Beschreibung als Tooltip. |
+| O18 | „bei der Übersicht könnte man auch mehr anzeigen“, „Verbundene Knoten ist noch nicht schön“ | Knoten als Karten (Statuspunkt, Symbol, Name, lokal oder über das Netz, Verbindungen, offene Aufrufe, Laufzeit, Profil, Live-Kurve mit beiden Werten); letzte Ereignisse aus `admin.log` aller Knoten; Tokens, die als Nächste ablaufen; entsperrte Roots mit Countdown; bei gestarteten Knoten die letzte Ausgabezeile. Offene Aufrufe sind die Summe von `open-calls` aus `admin.peers` (nicht im Status). |
+
+Geprüft: Rust 189 Tests, clippy ohne Warnung; Oberfläche 51 Tests (neu: Verdecken,
+Formulare aus dem Schema, Größe eines Frames, Übersicht); JS 165, Go und Rust mit den neuen
+Schema-Vektoren; Abnahme der App (`npm run acceptance`) 54 von 54 Schritten in pq und
+classic, neu darin Datei hoch- und herunterladen über Streams und die Übersicht. Die
+Abnahme klickt jetzt in die Mitte des Editors (oben liegt bei gescrolltem Editor ein
+Schatten, der den Klick schluckte).
+
+## 64. Vorschlag: Kandidaten der Lastverteilung in der App (geplant)
+
+Wunsch: „könnte man auch Load-Balancing-Kandidaten, die besten, anzeigen, je nachdem was
+man machen will?“ Voraussetzung ist die Lastverteilung im Code (SPEC 13.5: `load.get`,
+`load.watch`, `needs`, Auswahl nach erwarteter Wartezeit); bisher steht sie nur in der
+Spezifikation.
+
+| Nr. | Teil | Inhalt |
+|---|---|---|
+| K1 | Kandidaten einer Methode | Bei einer gewählten Methode alle verbundenen Knoten, die sie anbieten, gereiht wie die Auswahl beim Aufrufer: zuerst nach `must` gefiltert, dann nach `cost` (RTT und Wartezeit aus `open`, `max` und Leistung). |
+| K2 | „je nachdem, was man machen will“ | Umschalter für `important` (CPU, GPU, RAM, Netz) und optional ein eigener Bedarf; überschreibt den Bedarf aus `$describe` nur für diese Ansicht und den nächsten Aufruf, wie `call(…, {important})`. |
+| K3 | Werte und Gründe | Je Kandidat die freien Werte (`load`) und die Ausstattung (`hw`, grob gerundet), sein Rang und warum ein Knoten wegfällt (`must` nicht erfüllt, Werte unbekannt oder älter als 30 s, Grenze `max` erreicht). |
+| K4 | Aufrufen | „Verteilt aufrufen“ neben dem direkten Aufruf; das Ergebnis nennt den gewählten Anbieter. Direkt bleibt der Normalfall (13.5, „nur auf Wunsch“). |
+| K5 | „einfärben, welche ausgelastet sind und wie viel“ | Jeder Kandidat nach Auslastung eingefärbt (grün frei, gelb mittel, rot ausgelastet; der Engpass unter `important` entscheidet), dazu kleine Balken für belegte CPU, GPU, RAM, Netz und offene Aufrufe (`open`/`max`). Dieselben Farben und Balken auch auf den Knotenkarten der Übersicht und in der Mitte von Netz, sobald ein Knoten `load` meldet. |
+| K6 | „load.get/load.watch, darf man das (DSGVO)?“ | Auslastung eines Geräts einer Person ist über die Peer-ID personenbezogen. Übernommen in SPEC 0.62 (13.5, 14.2): Lastmeldungen standardmäßig aus, ein Knoten bietet sie nur mit `"load": true` an (Server, Rechenknoten); ohne das `404`. Der Aufrufer nutzt die Werte nur für die Auswahl (höchstens 30 s im Speicher, kein Log, keine Platte, keine Weitergabe). Die App zeigt sie live und führt keinen Verlauf. Keine Rechtsberatung: Wer ein Netz mit Geräten von Personen betreibt, prüft das selbst. |
+
+Datenschutz: `load` und `hw` sind Metadaten; die Ansicht zeigt nur, was die Knoten ohnehin
+melden, und IDs nach dem Schalter „IDs verdecken“.

@@ -14,7 +14,7 @@ import { createStore } from "../core/store.ts"
 import { findEntries } from "../services/palette.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { PeerSymbol, shortId } from "./node-view.tsx"
+import { PeerSymbol, idLabel, useHideIds } from "./node-view.tsx"
 
 const open = createStore(false)
 const NO_NAMES = createStore<Record<string, string>>({})
@@ -44,6 +44,7 @@ function Palette() {
 	const list = useStore(commands.commands)
 	const nodes = useStore(network.nodes)
 	const names = useStore(nicknames?.names ?? NO_NAMES)
+	const hidden = useHideIds()
 	const [query, setQuery] = useState("")
 	const [index, setIndex] = useState(0)
 	const listRef = useRef<HTMLDivElement>(null)
@@ -79,7 +80,7 @@ function Palette() {
 			},
 		})),
 		...nodes.map((n) => ({
-			key: "n:" + n.id, label: t("palette.node", { name: names[n.peer] ?? shortId(n.peer, 6), kind: t("nodes.kind." + n.kind) }), group: t("palette.nodes"), peer: n.peer,
+			key: "n:" + n.id, label: t("palette.node", { name: idLabel(n.peer, hidden, names), kind: t("nodes.kind." + n.kind) }), group: t("palette.nodes"), peer: n.peer,
 			run: () => {
 				selection.node.set(n.id)
 				shell.selectWorkspace("network")
@@ -131,6 +132,9 @@ function shellCommands(commands: ICommandService, shell: IShellService, appearan
 		commands.addCommand({ id: "ui.palette", description: "open the command palette", execute: () => open.set(true) }),
 		commands.addCommand({ id: "ui.resetLayout", title: "shell.resetLayout", description: "reset the layout of the current workspace", execute: () => shell.resetLayout() }),
 		...(appearance ? [commands.addCommand({
+			id: "ui.toggleIds", title: "palette.toggleIds", description: "hide or show IDs", execute: () => appearance.hideIds.set(!appearance.hideIds.get()),
+		}),
+		commands.addCommand({
 			id: "ui.toggleDark", title: "palette.toggleDark", description: "switch between light and dark", execute: () => appearance.dark.set(!appearance.dark.get()),
 		})] : []),
 		...(i18n ? [commands.addCommand({

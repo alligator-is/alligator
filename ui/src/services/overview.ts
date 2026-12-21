@@ -112,9 +112,9 @@ export function layoutGraph(input: {
 }
 
 /** The points of a sparkline in a `width`×`height` box (y grows downwards), scaled to the largest value (at least 1). */
-export function sparkline(values: number[], width: number, height: number): string {
+export function sparkline(values: number[], width: number, height: number, top?: number): string {
 	if (values.length === 0) return ""
-	const max = Math.max(1, ...values)
+	const max = top ?? Math.max(1, ...values)
 	const step = values.length > 1 ? width / (values.length - 1) : 0
 	return values.map((v, i) => `${(i * step).toFixed(1)},${(height - (v / max) * (height - 2) - 1).toFixed(1)}`).join(" ")
 }
@@ -125,4 +125,24 @@ export function clock(s: number): string {
 	const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60
 	const mm = h ? String(m).padStart(2, "0") : String(m)
 	return `${h ? h + ":" : ""}${mm}:${String(sec).padStart(2, "0")}`
+}
+
+/** Active tokens (not revoked, not expired), the next to expire first; at most `max`. */
+export function nextExpiring(issued: IssuedEntry[], now: number, max = 5): IssuedEntry[] {
+	return issued.filter((e) => e.revokedMs === undefined && e.expiresMs > now).sort((a, b) => a.expiresMs - b.expiresMs).slice(0, max)
+}
+
+/** Time left as "3 d", "5 h", "12 min" or "40 s" (nothing left: "0 s"). */
+export function leftText(ms: number): string {
+	const s = Math.max(0, Math.floor(ms / 1000))
+	if (s >= 86400) return `${Math.floor(s / 86400)} d`
+	if (s >= 3600) return `${Math.floor(s / 3600)} h`
+	if (s >= 60) return `${Math.floor(s / 60)} min`
+	return `${s} s`
+}
+
+/** The log entries of several nodes, newest first, each with its node; at most `max`. */
+export function latestEvents<T extends { time: number }>(byNode: Record<number, T[]>, max = 8): (T & { node: number })[] {
+	return Object.entries(byNode).flatMap(([id, items]) => items.map((e) => ({ ...e, node: Number(id) })))
+		.sort((a, b) => b.time - a.time).slice(0, max)
 }

@@ -522,6 +522,12 @@ async fn files_over_streams() {
         .rev()
         .find_map(|e| e.get("written").cloned());
     assert_eq!(last_written, Some(serde_json::json!(5500)));
+    // the first bytes of a file, for the format check of the app
+    let head: serde_json::Value =
+        serde_json::from_str(&file_head(got.to_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(head["size"], 5500);
+    assert_eq!(head["head"].as_str().unwrap().len(), 4 + 32);
+    assert!(file_head("does-not-exist.bin").is_err());
     assert_eq!(
         std::fs::read(&got).unwrap(),
         (0..5500).map(|i| (i % 251) as u8).collect::<Vec<u8>>()

@@ -307,5 +307,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   61 und 62; SPEC 0.60.
 - Oberfläche, Schritt 5.7: Übersicht als Startseite mit Netz-Graph, Statuszeile, Befehlspalette
   (Ctrl+K), Assistent „Erstes Netz“, Formulare aus `$describe`, Dateien und Binärdaten bei
-  Methoden (über Streams), Zeitleiste und Rechte-Matrix der ausgestellten Tokens. PLANUNG.md,
-  Abschnitt 63; SPEC 0.61.
+  Methoden (über Streams), Zeitleiste und Rechte-Matrix der ausgestellten Tokens. Nachtrag:
+  Formulare mit Einträgen, optionalen Feldern und Formen (`union`), Formate bei Bytes
+  (`media`), Geheimes und auf Wunsch IDs verdeckt, Mitte je Arbeitsbereich, Übersicht mit
+  Karten je Knoten. PLANUNG.md, Abschnitte 63 und 64; SPEC 0.62.

@@ -10,7 +10,8 @@ import {
 } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { IdText } from "./node-view.tsx"
+import { IdInput, IdText, SecretArea, SecretInput, idLabel, useHideIds } from "./node-view.tsx"
+import { NicknameServiceIdentity } from "../core/identities.ts"
 
 const useStyles = makeStyles({
 	root: { display: "flex", flexDirection: "column", gap: "12px", padding: "10px" },
@@ -98,13 +99,15 @@ export function NodesPanel() {
 		return next
 	})
 	const target = targetOf(form)
+	const hidden = useHideIds()
+	const nicknames = useOptionalService(NicknameServiceIdentity)
 	const connect = async () => {
 		if (!target) return
 		setBusy(true)
 		try {
 			const node = await network.connect(target)
 			selection.node.set(node.id)
-			notifications?.notify({ intent: "success", title: t("nodes.connected", { peer: shortPeer(node.peer) }) })
+			notifications?.notify({ intent: "success", title: t("nodes.connected", { peer: hidden || nicknames?.names.get()[node.peer] ? idLabel(node.peer, hidden, nicknames?.names.get()) : shortPeer(node.peer) }) })
 		} catch {
 			// reported by the network service
 		} finally {
@@ -125,11 +128,11 @@ export function NodesPanel() {
 					</Field>
 				) : <>
 					<Field label={t("nodes.ticket")}>
-						<Input value={form.ticket} onChange={(_, d) => setForm({ ticket: d.value })} />
+						<SecretInput value={form.ticket} onChange={(_, d) => setForm({ ticket: d.value })} />
 					</Field>
 					<Caption1 className={styles.hint}>{t("nodes.orPeer")}</Caption1>
 					<Field label={t("nodes.peer")}>
-						<Input value={form.peer} onChange={(_, d) => setForm({ peer: d.value })} />
+						<IdInput value={form.peer} onChange={(_, d) => setForm({ peer: d.value })} />
 					</Field>
 					<Field label={t("nodes.addr")}>
 						<Input value={form.addr} placeholder="127.0.0.1:4100" onChange={(_, d) => setForm({ addr: d.value })} />
@@ -141,10 +144,10 @@ export function NodesPanel() {
 						</RadioGroup>
 					</Field>
 					<Field label={t("nodes.appKey")} required>
-						<Input value={form.appKey} onChange={(_, d) => setForm({ appKey: d.value })} />
+						<SecretInput value={form.appKey} onChange={(_, d) => setForm({ appKey: d.value })} />
 					</Field>
 					<Field label={t("nodes.tokens")}>
-						<Textarea value={form.tokens} resize="vertical" onChange={(_, d) => setForm({ tokens: d.value })} />
+						<SecretArea value={form.tokens} label={t("nodes.tokens")} onChange={(v) => setForm({ tokens: v })} />
 					</Field>
 				</>}
 				<Button appearance="primary" icon={<PlugConnectedRegular />} disabled={!target || busy} onClick={() => void connect()}>

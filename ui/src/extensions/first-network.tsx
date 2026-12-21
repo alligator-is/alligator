@@ -20,7 +20,7 @@ import { errorText } from "../services/network-service.ts"
 import { I18nServiceIdentity } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { IdText, SecretInput } from "./node-view.tsx"
+import { IdText, SecretInput, SecretText } from "./node-view.tsx"
 
 const open = createStore(false)
 
@@ -152,7 +152,7 @@ function Wizard() {
 								<div className={styles.form} data-wizard="done">
 									<Body1>{t("wizard.done")}</Body1>
 									<Field label={t("wizard.rootId")}><IdText id={result.rootId} keep={14} /></Field>
-									<Field label={t("wizard.appKey")} hint={t("wizard.appKeyHint")}><IdText id={result.appKey} keep={8} /></Field>
+									<Field label={t("wizard.appKey")} hint={t("wizard.appKeyHint")}><SecretText text={result.appKey} /></Field>
 									<Caption1 className={styles.hint}>{t("wizard.next")}</Caption1>
 								</div>
 							) : null}

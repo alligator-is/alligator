@@ -11,7 +11,7 @@ import { NotificationServiceIdentity, ShellServiceIdentity, type IShellService }
 import { configArgs, flatten } from "../services/admin-forms.ts"
 import { useOptionalService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { ConfirmButton, NoNode, useNodeData, useSelectedNode, useViewStyles, LoadError } from "./node-view.tsx"
+import { ConfirmButton, IdInput, NoNode, useIdMask, useNodeData, useSelectedNode, useViewStyles, LoadError } from "./node-view.tsx"
 
 /** Panel "Configuration": the node's settings, and changes as `key=value` lines. */
 export function ConfigPanel() {
@@ -72,6 +72,7 @@ export function ConfigPanel() {
 
 /** Panel "Privacy": what the node keeps about a peer – export, or delete (SPEC 14.4). */
 export function PrivacyPanel() {
+	const mask = useIdMask()
 	const styles = useViewStyles()
 	const t = useText()
 	const { id, network } = useSelectedNode()
@@ -95,12 +96,12 @@ export function PrivacyPanel() {
 	return (
 		<div className={styles.root}>
 			<Caption1 className={styles.hint}>{t("privacy.hint")}</Caption1>
-			<Field label={t("privacy.peer")}><Input value={peer} onChange={(_, d) => { setPeer(d.value); setResult(undefined) }} /></Field>
+			<Field label={t("privacy.peer")}><IdInput value={peer} onChange={(_, d) => { setPeer(d.value); setResult(undefined) }} /></Field>
 			<div className={styles.row}>
 				<Button disabled={!peer.trim() || busy} onClick={() => void run("privacy.export")}>{t("privacy.export")}</Button>
 				<ConfirmButton icon={<DeleteRegular />} disabled={!peer.trim() || busy} onConfirm={() => void run("privacy.delete")}>{t("privacy.delete")}</ConfirmButton>
 			</div>
-			{result !== undefined ? <pre className={styles.pre}>{result}</pre> : null}
+			{result !== undefined ? <pre className={styles.pre}>{mask(result)}</pre> : null}
 		</div>
 	)
 }

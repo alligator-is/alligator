@@ -5,7 +5,7 @@
  */
 import { useState } from "react"
 import { Button, Caption1, Field, Input, Text, Tooltip } from "@fluentui/react-components"
-import { AddRegular, ArrowClockwiseRegular, DeleteRegular, KeyRegular, PeopleTeamRegular, ShieldDismissRegular, TicketDiagonalRegular } from "@fluentui/react-icons"
+import { AddRegular, ArrowClockwiseRegular, DeleteRegular, KeyRegular, PeopleTeamRegular, ShieldDismissRegular, ShieldKeyholeRegular, TicketDiagonalRegular } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import { NotificationServiceIdentity, ShellServiceIdentity, type IShellService } from "../core/identities.ts"
 import { groups as readGroups, words } from "../services/admin-forms.ts"
@@ -204,7 +204,7 @@ export function RevocationsPanel() {
 /** Registers the workspace "Access" and its panels (right dock); the nodes panel is in every workspace. */
 export function addAccess(shell: IShellService): IDisposable {
 	const parts = [
-		shell.addWorkspace({ key: "access", title: "workspace.access", order: 10, description: "workspace.access.desc" }),
+		shell.addWorkspace({ key: "access", title: "workspace.access", icon: ShieldKeyholeRegular, order: 10, description: "workspace.access.desc" }),
 		shell.addPanel({ key: "roots", title: "roots.title", icon: KeyRegular, content: RootsPanel, defaultDock: "right", order: 0, workspaces: ["access"] }),
 		shell.addPanel({ key: "groups", title: "groups.title", icon: PeopleTeamRegular, content: GroupsPanel, defaultDock: "right", order: 10, workspaces: ["access"] }),
 		shell.addPanel({ key: "tokens", title: "tokens.title", icon: TicketDiagonalRegular, content: TokensPanel, defaultDock: "right", order: 20, workspaces: ["access"] }),

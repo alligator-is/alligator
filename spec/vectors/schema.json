@@ -2,7 +2,7 @@
   "comment": [
     "Argument schemas (SPEC 7.2, 9.3, PLANUNG 3b.4).",
     "cases: schema (JSON), value (CBOR hex); error is null or the first violation: path (indices and keys), reason, message (text for ERROR 400, root args).",
-    "Reasons: type, enum, min, max, missing, unknown. Order: type, enum, min/max, then the children; maps and structs per W5.",
+    "Reasons: type, enum, min, max, missing, unknown. Order: type, enum, min/max, then the children; maps and structs per W5. A union matches if one of its elems matches, else type. media (on bytes) is not checked by the node.",
     "admin: $describe of the admin API (the same in all implementations).",
     "wellformed: errors in the schema itself (7.2); fault is null or the first error as text (root schema). Reasons: schema, t, key, value, missing, opt.",
     "describes: errors in a description (args must be a tuple); fault is null or text.",
@@ -894,6 +894,131 @@
         "reason": "missing",
         "message": "args[0]: missing"
       }
+    },
+    {
+      "name": "union: first form",
+      "schema": {
+        "t": "union",
+        "elems": [
+          {
+            "t": "bytes",
+            "media": "image/*"
+          },
+          {
+            "t": "str",
+            "max": 3
+          }
+        ]
+      },
+      "value": "44abababab",
+      "error": null
+    },
+    {
+      "name": "union: second form",
+      "schema": {
+        "t": "union",
+        "elems": [
+          {
+            "t": "bytes"
+          },
+          {
+            "t": "str",
+            "max": 3
+          }
+        ]
+      },
+      "value": "63616263",
+      "error": null
+    },
+    {
+      "name": "union: no form fits",
+      "schema": {
+        "t": "union",
+        "elems": [
+          {
+            "t": "bytes"
+          },
+          {
+            "t": "str",
+            "max": 3
+          }
+        ]
+      },
+      "value": "6461626364",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "union in a tuple",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "uint"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "null"
+              },
+              {
+                "t": "array",
+                "items": {
+                  "t": "uint"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "value": "820182026178",
+      "error": {
+        "path": [
+          1
+        ],
+        "reason": "type",
+        "message": "args[1]: type"
+      }
+    },
+    {
+      "name": "union with enum",
+      "schema": {
+        "t": "union",
+        "elems": [
+          {
+            "t": "str"
+          },
+          {
+            "t": "uint"
+          }
+        ],
+        "enum": [
+          "a",
+          1
+        ]
+      },
+      "value": "6162",
+      "error": {
+        "path": [],
+        "reason": "enum",
+        "message": "args: enum"
+      }
+    },
+    {
+      "name": "bytes with media: the node does not check the content",
+      "schema": {
+        "t": "bytes",
+        "media": [
+          "image/png",
+          "image/jpeg"
+        ]
+      },
+      "value": "43ababab",
+      "error": null
     }
   ],
   "admin": {
@@ -1433,6 +1558,116 @@
         }
       },
       "fault": "schema.zz: key"
+    },
+    {
+      "name": "media on bytes",
+      "schema": {
+        "t": "bytes",
+        "media": "image/*"
+      },
+      "fault": null
+    },
+    {
+      "name": "media as a list",
+      "schema": {
+        "t": "bytes",
+        "media": [
+          "application/zip",
+          "image/png"
+        ]
+      },
+      "fault": null
+    },
+    {
+      "name": "media on str",
+      "schema": {
+        "t": "str",
+        "media": "text/plain"
+      },
+      "fault": "schema.media: key"
+    },
+    {
+      "name": "media not a media type",
+      "schema": {
+        "t": "bytes",
+        "media": "png"
+      },
+      "fault": "schema.media: value"
+    },
+    {
+      "name": "media empty list",
+      "schema": {
+        "t": "bytes",
+        "media": []
+      },
+      "fault": "schema.media: value"
+    },
+    {
+      "name": "union",
+      "schema": {
+        "t": "union",
+        "elems": [
+          {
+            "t": "bytes"
+          },
+          {
+            "t": "struct",
+            "fields": {
+              "url": {
+                "t": "str"
+              }
+            }
+          }
+        ]
+      },
+      "fault": null
+    },
+    {
+      "name": "union without elems",
+      "schema": {
+        "t": "union"
+      },
+      "fault": "schema.elems: missing"
+    },
+    {
+      "name": "union with empty elems",
+      "schema": {
+        "t": "union",
+        "elems": []
+      },
+      "fault": "schema.elems: missing"
+    },
+    {
+      "name": "union with broken form",
+      "schema": {
+        "t": "union",
+        "elems": [
+          {
+            "t": "str"
+          },
+          {
+            "t": "uint",
+            "min": "x"
+          }
+        ]
+      },
+      "fault": "schema.elems[1].min: value"
+    },
+    {
+      "name": "union: optional forms are no tuple rule",
+      "schema": {
+        "t": "union",
+        "elems": [
+          {
+            "t": "str",
+            "opt": true
+          },
+          {
+            "t": "uint"
+          }
+        ]
+      },
+      "fault": null
     },
     {
       "name": "deeply nested",

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.61)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.62)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -990,16 +990,28 @@ Ein **Schema** ist eine kleine CBOR-Beschreibung, keine vollständige CDDL:
 ```
 schema = {"t": typ, ? "opt": bool, ? "min": zahl, ? "max": zahl,
           ? "items": schema, ? "fields": {* tstr => schema}, ? "values": schema,
-          ? "elems": [* schema], ? "enum": [* any], ? "desc": tstr}
+          ? "elems": [* schema], ? "enum": [* any], ? "desc": tstr,
+          ? "media": medientyp / [+ medientyp]}
 typ    = "str" / "bytes" / "int" / "uint" / "float" / "bool" / "null" / "any"
-       / "array" / "map" / "struct" / "tuple" / "enum" / "peer-id"
+       / "array" / "map" / "struct" / "tuple" / "enum" / "peer-id" / "union"
+medientyp = tstr   ; RFC 6838 in Kleinbuchstaben, Untertyp darf "*" sein: "image/png", "image/*"
 ```
 
 - `min`/`max` begrenzen bei `str`, `bytes`, `array` und `map` die Länge, bei Zahlen den
   Wert. Ein Wert vom Typ `float` kann als Ganzzahl ankommen (5.4); die Prüfung MUSS für
   `float` auch Ganzzahlen annehmen. `items` gilt für `array`, `fields` für `struct` (Map mit festen
-  String-Schlüsseln), `values` für `map`, `elems` für `tuple`. `opt` markiert ein
+  String-Schlüsseln), `values` für `map`, `elems` für `tuple` und `union`. `opt` markiert ein
   Feld bzw. Element als optional.
+- **`union`** (0.62): Ein Wert hat eine von mehreren Formen; `elems` zählt sie auf (z. B.
+  ein Bild als Bytes oder eine Adresse als Text). Er passt, wenn er zu einer der Formen
+  ohne Verstoß passt, sonst ist der Grund `type` an der Stelle der Union (kein Pfad in
+  eine Form hinein). Danach gilt `enum` der Union selbst, `min`/`max` gelten nur in den
+  Formen. Ein Werkzeug lässt erst die Form wählen.
+- **`media`** (0.62, nur bei `bytes`): Formate, die eine Methode annimmt oder liefert, als
+  Medientyp oder Liste davon. Das ist ein Hinweis für Werkzeuge und Handler: Der Knoten
+  prüft den Inhalt nicht (das Format zu prüfen ist Sache des Handlers). Ein Werkzeug
+  SOLL nur passende Dateien anbieten und eine Datei vor dem Senden prüfen, an ihren
+  ersten Bytes, sonst am Medientyp des Systems oder an der Endung.
 - **Prüfung** (normativ, `vectors/schema.json`): Ergebnis ist der **erste Verstoß** mit
   Pfad und Grund. An jeder Stelle prüft der Knoten erst den Typ, dann `enum`, dann
   `min`/`max`, dann die Kinder: Arrays und Tupel nach Index, Maps und Structs nach ihren
@@ -1025,8 +1037,10 @@ typ    = "str" / "bytes" / "int" / "uint" / "float" / "bool" / "null" / "any"
   `array`, `values` nur bei `map`, `fields` nur bei `struct`, `elems` nur bei `tuple`),
   falscher Wert (`value`: `opt` kein bool, `min`/`max` keine Zahl, `desc` kein Text,
   `enum` kein Array, `fields` kein Map mit Text-Schlüsseln, `elems` kein Array), Kinder
-  rekursiv, im Tupel ein Pflichtelement nach einem optionalen (`opt`); zuletzt `t =
-  "enum"` ohne `enum` (`missing`). In der Beschreibung prüft sie `args`, `item`, `input`
+  rekursiv, im Tupel ein Pflichtelement nach einem optionalen (`opt`; in einer Union
+  gilt diese Regel nicht); zuletzt `t = "enum"` ohne `enum` und `t = "union"` ohne
+  oder mit leerem `elems` (`missing`). `media` nur bei `bytes` (sonst `key`), als
+  gültiger Medientyp oder nicht leere Liste davon (sonst `value`). In der Beschreibung prüft sie `args`, `item`, `input`
   und `result`; `args` MUSS ein Tupel sein. Meldung wie 9.3 mit dem Schlüssel als Wurzel,
   z. B. `args.elems[1]: opt`.
 - Dasselbe Schema prüft der Knoten vor dem Handler (Abschnitt 9.3). Werkzeuge wie der
@@ -1764,7 +1778,13 @@ node …`, informativ):
   SOLL beide zeigen; ein Token für das Werkzeug nennt die ID im Profil seines Roots.
 - Hat eine Methode ein Argument-Schema (`args` als Tupel, 7.2), SOLL ein grafisches
   Werkzeug ein Formular daraus anbieten (ein Feld je Element nach Typ, `opt` am Ende
-  leer = weggelassen) und JSON nur auf Wunsch.
+  leer = weggelassen) und JSON nur auf Wunsch. Listen und Maps als Einträge zum
+  Hinzufügen und Entfernen, optionale Felder eines `struct` zum Einschalten, bei `union`
+  zuerst die Form; ebenso für die Items des Eingabe-Streams (`input`).
+- Geheimes zeigt ein Werkzeug verdeckt, bis man es aufdeckt: Tokens, Tickets,
+  Passphrasen, den App-Key (auch in `node.json` im Editor). Kopieren gibt den ganzen
+  Wert. IDs (Peers, Roots, Widerrufe) sind keine Geheimnisse; ein Werkzeug SOLL sie
+  auf Wunsch trotzdem überall verdecken können (Blicke über die Schulter).
 - Dateien: Ein Wert ist auf knapp 64 KB begrenzt (5). Ein Werkzeug sendet eine Datei
   darum an Methoden der Art 1 oder 3 als Folge von Bytes-Items (Stücke bis 60 KB) und
   schreibt Bytes-Items von Art 2 oder 3 auf Wunsch aneinandergehängt in eine Datei.
@@ -2375,6 +2395,15 @@ keinen zentralen Load-Balancer.
   mindestens eine Anwendungsmethode hat; der Anbieter KANN das weiter einschränken.
   Kosten: `hw` etwa 40–80 Byte einmal pro Verbindung; im Leerlauf 0 Byte, sonst ein
   kleines Item höchstens alle 5 s.
+- **Datenschutz der Lastmeldungen** (0.62): Auslastung und Ausstattung eines Geräts,
+  das einer Person gehört (z. B. ein Handy), sind über die Peer-ID personenbezogen
+  (14.1). Deshalb meldet ein Knoten `load.*` nur, wenn er es ausdrücklich anbietet
+  (Schlüssel `load` in `node.json`, Standard `false`; vorgesehen mit der Umsetzung der
+  Lastverteilung); sonst antworten `load.get` und `load.watch` mit `404` wie eine
+  fehlende Methode. Server und Rechenknoten, die verteilt aufgerufen werden sollen,
+  schalten es ein. Der Aufrufer DARF die Werte nur für die Auswahl verwenden: im
+  Speicher höchstens so lange, wie sie gelten (30 s), nicht ins Audit-Log, nicht auf
+  Platte, nicht weitergeben. Werkzeuge zeigen sie live und führen keinen Verlauf.
 - **Bedarf einer Methode** (optional in `$describe`, 7.2):
 
   ```
@@ -2496,7 +2525,7 @@ konfiguriert werden:
 - **pkarr aus**: pkarr veröffentlicht in eine weltweite DHT (2);
 - **Relays nur aus einer konfigurierten Liste** (13.3), kein automatisch gefundenes
   Relay;
-- Lastmeldungen nur an berechtigte Peers (13.5);
+- Lastmeldungen aus; eingeschaltet nur an berechtigte Peers (13.5);
 - pseudonyme Logs (14.3);
 - die Admin-API (11.1) nur für Tokens, die ihre Methoden nennen; `admin.peers` zeigt
   Peer-IDs und IP-Adressen, nicht pseudonym.
@@ -2991,6 +3020,23 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Schritt 5.7, Nachtrag 0.62, 2026-12-21):
+- `union` und `media` in TS, Go und Rust gleich; `vectors/schema.json` mit 6 neuen
+  Fällen und 10 neuen Schemas (Form passt, keine Form passt, Union im Tupel, Union mit
+  `enum`, `media` an `bytes`, an `str`, falscher Medientyp, leere Liste, Union ohne Formen).
+- App: Formulare rekursiv aus dem Schema (Einträge, optionale Felder, Form einer Union,
+  Bytes aus Dateien nur in den Formaten von `media`, Prüfung an den ersten Bytes, auch
+  für Dateien als Stream über `file_head` im Rust-Teil); Geheimes verdeckt, Einstellung
+  „IDs verdecken“. Vorgeführt mit einem Knoten in TS mit Beispielmethoden: Profil mit
+  optionalen Feldern, ZIP an eine Methode für Bilder abgewiesen, 200 KB als PNG in
+  Stücken hochgeladen.
+- App: Mitte je Arbeitsbereich (Netz: gewählter Knoten mit Kacheln und Live-Verlauf,
+  darunter die gewählte Methode; Betrieb: `node.json`; Signieren: Token ausstellen;
+  Zugang: Status), Symbole in der Leiste der Arbeitsbereiche; Übersicht mit Karten je
+  Knoten (Verbindungen, offene Aufrufe aus `admin.peers`, Laufzeit, Profil, Live-Kurve),
+  letzten Ereignissen aus `admin.log`, bald ablaufenden Tokens, entsperrten Roots mit
+  Countdown und der letzten Ausgabezeile gestarteter Knoten.
 
 Im Code geprüft (Phase 5, Schritt 5.7 Oberfläche, 0.61, 2026-12-21):
 - App: Übersicht als Startseite (Kennzahlen, Warnungen, Knoten mit Live-Kurve, Netz-Graph),
@@ -3599,6 +3645,19 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.61 → 0.62 (Schemas für Formulare, Schritt 5.7)
+
+- **7.2**: Typ `union` (eine von mehreren Formen, `elems`) und `media` bei `bytes`
+  (Formate als Medientypen; Hinweis für Werkzeuge, der Knoten prüft den Inhalt nicht).
+  Wohlgeformtheit und Prüfung dazu; `vectors/schema.json` erweitert.
+- **11**: Formulare mit Einträgen, optionalen Feldern und Formen, auch für `input`;
+  Geheimes verdeckt, IDs auf Wunsch. Die App zeigt in der Mitte, was zum Arbeitsbereich
+  gehört, und auf der Übersicht Karten je Knoten mit Live-Werten.
+- **13.5, 14.2**: Lastmeldungen (`load.*`) standardmäßig aus, nur auf ausdrücklichen
+  Wunsch des Knotens (Schlüssel `load`, vorgesehen); der Aufrufer nutzt die Werte nur für
+  die Auswahl und speichert sie nicht.
+- **A.5**: Prüfung.
 
 ### 0.60 → 0.61 (Oberfläche, Schritt 5.7)
 

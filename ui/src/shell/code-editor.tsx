@@ -4,7 +4,9 @@
  * from the network. Light or dark follows the app.
  */
 import { useEffect, useRef, useState } from "react"
-import { Caption1, tokens } from "@fluentui/react-components"
+import { Button, Caption1, tokens, Tooltip } from "@fluentui/react-components"
+import { EyeOffRegular, EyeRegular } from "@fluentui/react-icons"
+import { secretRanges } from "../services/privacy.ts"
 import type * as Monaco from "./monaco.ts"
 import { AppearanceServiceIdentity } from "../core/identities.ts"
 import { useOptionalService, useStore } from "./use-store.ts"
@@ -83,10 +85,22 @@ export type CodeEditorProps = {
 	schema?: unknown
 	/** Model URI, unique per editor with a schema, e.g. `inmemory://alligator/node.json`. */
 	uri?: string
+	/** JSON keys whose string values are secret (e.g. `appKey`): covered until the eye shows them. */
+	secrets?: string[]
+}
+
+/** Covers secret ranges (a bar instead of the letters; the text itself stays as it is). */
+let maskStyle = false
+function addMaskStyle() {
+	if (maskStyle || typeof document === "undefined") return
+	maskStyle = true
+	const s = document.createElement("style")
+	s.textContent = ".alg-secret { color: transparent !important; background-color: var(--colorNeutralForeground3); border-radius: 3px; }"
+	document.head.appendChild(s)
 }
 
 /** A Monaco editor; a plain text area while it loads or if it cannot load. */
-export function CodeEditor({ value, onChange, language, readOnly, height = 160, label, schema, uri }: CodeEditorProps) {
+export function CodeEditor({ value, onChange, language, readOnly, height = 160, label, schema, uri, secrets }: CodeEditorProps) {
 	const t = useText()
 	const host = useRef<HTMLDivElement>(null)
 	const editor = useRef<Monaco.editor.IStandaloneCodeEditor | undefined>(undefined)
@@ -96,6 +110,11 @@ export function CodeEditor({ value, onChange, language, readOnly, height = 160, 
 	const dark = useStore(appearance?.dark ?? darkDefault)
 	const broken = useStore(failed)
 	const [ready, setReady] = useState(false)
+	const hideIds = useStore(appearance?.hideIds ?? darkDefault)
+	const [shown, setShown] = useState(false)
+	const [text, setText] = useState(value)
+	const ranges = shown ? [] : secretRanges(text, secrets ?? [], hideIds)
+	const decorations = useRef<Monaco.editor.IEditorDecorationsCollection | undefined>(undefined)
 
 	useEffect(() => {
 		let disposed = false
@@ -108,7 +127,12 @@ export function CodeEditor({ value, onChange, language, readOnly, height = 160, 
 				fontSize: 12, lineNumbers: readOnly ? "off" : "on", wordWrap: "on", tabSize: 2, ariaLabel: label,
 				theme: dark ? "vs-dark" : "vs", renderLineHighlight: readOnly ? "none" : "line",
 			})
-			e.onDidChangeModelContent(() => onChangeRef.current?.(e.getValue()))
+			e.onDidChangeModelContent(() => {
+				setText(e.getValue())
+				onChangeRef.current?.(e.getValue())
+			})
+			setText(e.getValue())
+			decorations.current = e.createDecorationsCollection()
 			editor.current = e
 			setReady(true)
 		}, () => failed.set(true))
@@ -131,6 +155,18 @@ export function CodeEditor({ value, onChange, language, readOnly, height = 160, 
 	useEffect(() => {
 		editor.current?.updateOptions({ readOnly })
 	}, [readOnly, ready])
+	const rangeKey = JSON.stringify(ranges)
+	useEffect(() => {
+		const model = editor.current?.getModel()
+		if (!model || !decorations.current) return
+		if (ranges.length) addMaskStyle()
+		decorations.current.set(ranges.map((r) => {
+			const a = model.getPositionAt(r.start), b = model.getPositionAt(r.end)
+			return { range: { startLineNumber: a.lineNumber, startColumn: a.column, endLineNumber: b.lineNumber, endColumn: b.column }, options: { inlineClassName: "alg-secret" } }
+		}))
+	}, [rangeKey, ready])
+	const maskable = (secrets?.length ?? 0) > 0 || hideIds
+	const eyeLabel = t(shown ? "editor.hideSecrets" : "editor.showSecrets")
 
 	if (broken) {
 		return (
@@ -142,6 +178,12 @@ export function CodeEditor({ value, onChange, language, readOnly, height = 160, 
 		<div style={{ position: "relative", height, border: `1px solid ${tokens.colorNeutralStroke1}`, borderRadius: tokens.borderRadiusMedium, overflow: "hidden" }}>
 			<div ref={host} style={{ position: "absolute", inset: 0 }} />
 			{ready ? null : <Caption1 style={{ position: "absolute", left: 8, top: 6, color: tokens.colorNeutralForeground3 }}>{t("editor.loading")}</Caption1>}
+			{ready && maskable && (shown || ranges.length > 0) ? (
+				<Tooltip content={eyeLabel} relationship="label">
+					<Button size="small" appearance="subtle" aria-pressed={shown} icon={shown ? <EyeOffRegular /> : <EyeRegular />} data-editor-eye=""
+						style={{ position: "absolute", right: 16, top: 2, zIndex: 1, minWidth: 28 }} onClick={() => setShown(!shown)} />
+				</Tooltip>
+			) : null}
 		</div>
 	)
 }

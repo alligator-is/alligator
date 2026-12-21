@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { bytesIn, bytesPreview, bytesToHex, hexToBytes, isBytes, shortenBytes, sizeText } from "./bytes.ts"
+import { wireSize, bytesIn, bytesPreview, bytesToHex, hexToBytes, isBytes, shortenBytes, sizeText } from "./bytes.ts"
 
 test("hex both ways", () => {
 	assert.equal(bytesToHex(new Uint8Array([0, 255, 16])), "hex:00ff10")
@@ -30,4 +30,9 @@ test("bytes in results, shortened for display", () => {
 	assert.deepEqual(bytesIn({ a: 1, data: "hex:0a" }), [{ key: "data", hex: "hex:0a" }])
 	assert.deepEqual(bytesIn([1, "x"]), [])
 	assert.deepEqual(shortenBytes({ d: "hex:" + "ab".repeat(40), n: 1 }, 2), { d: "hex:abab… (40 B)", n: 1 })
+})
+
+test("size on the wire: bytes count as bytes, not as hex", () => {
+	assert.equal(wireSize("hex:" + "00".repeat(1000)), 1005)
+	assert.ok(wireSize(["a", 1, { k: "hex:00" }]) < 40)
 })

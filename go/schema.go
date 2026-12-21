@@ -213,6 +213,35 @@ func CheckSchema(schema, v any) *SchemaError {
 func checkSchemaAt(schema, v any, path []any) *SchemaError {
 	tv, _ := schemaGet(schema, "t")
 	t, ok := tv.(string)
+	if ok && t == "union" {
+		// one of the forms must match (SPEC 0.62); then only enum of the union itself
+		fits := false
+		if alts, ok := schemaGet(schema, "elems"); ok {
+			if list, ok := alts.([]any); ok {
+				for _, a := range list {
+					if checkSchemaAt(a, v, path) == nil {
+						fits = true
+						break
+					}
+				}
+			}
+		}
+		if !fits {
+			return &SchemaError{Path: path, Reason: "type"}
+		}
+		if en, ok := schemaGet(schema, "enum"); ok {
+			if list, ok := en.([]any); ok {
+				found := false
+				for _, x := range list {
+					found = found || sameCBOR(x, v)
+				}
+				if !found {
+					return &SchemaError{Path: path, Reason: "enum"}
+				}
+			}
+		}
+		return nil
+	}
 	if !ok || !schemaTypeOK(t, v) {
 		return &SchemaError{Path: path, Reason: "type"}
 	}
@@ -343,12 +372,30 @@ func SchemaMessage(e *SchemaError) string {
 }
 
 var schemaTypes = map[string]bool{"str": true, "bytes": true, "int": true, "uint": true, "float": true, "bool": true,
-	"null": true, "any": true, "array": true, "map": true, "struct": true, "tuple": true, "enum": true, "peer-id": true}
+	"null": true, "any": true, "array": true, "map": true, "struct": true, "tuple": true, "enum": true, "peer-id": true, "union": true}
+
+// mediaOK: a media type for media (RFC 6838, the subtype may be *): image/png, image/*.
+func mediaOK(m string) bool {
+	part := func(s string) bool {
+		if s == "" || !(s[0] >= 'a' && s[0] <= 'z' || s[0] >= '0' && s[0] <= '9') {
+			return false
+		}
+		for _, c := range s {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("!#$&^_.+-", c)) {
+				return false
+			}
+		}
+		return true
+	}
+	a, b, ok := strings.Cut(m, "/")
+	return ok && part(a) && (b == "*" || part(b))
+}
 
 // SchemaFault is an error in the schema itself (7.2), the first in this order: not a
 // map (schema), t missing or unknown (t), then the keys per W5: unknown or not allowed
 // for this type (key), wrong value (value), child schemas recursively, in a tuple
-// a required element after an optional one (opt); finally enum without list (missing). Same
+// a required element after an optional one (opt); finally enum without list and union
+// without forms (missing). media only for bytes: a media type or a list of them. Same
 // as schemaFault in js/src/schema.ts.
 func SchemaFault(schema any) *SchemaError {
 	return schemaFaultAt(schema, []any{})
@@ -393,6 +440,24 @@ func schemaFaultAt(schema any, path []any) *SchemaError {
 			if _, ok := v.([]any); !ok {
 				return &SchemaError{Path: p, Reason: "value"}
 			}
+		case "media":
+			if t != "bytes" {
+				return &SchemaError{Path: p, Reason: "key"}
+			}
+			good := false
+			switch m := v.(type) {
+			case string:
+				good = mediaOK(m)
+			case []any:
+				good = len(m) > 0
+				for _, x := range m {
+					s, ok := x.(string)
+					good = good && ok && mediaOK(s)
+				}
+			}
+			if !good {
+				return &SchemaError{Path: p, Reason: "value"}
+			}
 		case "items", "values":
 			if t != child[ks] {
 				return &SchemaError{Path: p, Reason: "key"}
@@ -422,7 +487,7 @@ func schemaFaultAt(schema any, path []any) *SchemaError {
 				}
 			}
 		case "elems":
-			if t != "tuple" {
+			if t != "tuple" && t != "union" {
 				return &SchemaError{Path: p, Reason: "key"}
 			}
 			list, ok := v.([]any)
@@ -433,6 +498,9 @@ func schemaFaultAt(schema any, path []any) *SchemaError {
 			for i, el := range list {
 				if f := schemaFaultAt(el, withPath(p, i)); f != nil {
 					return f
+				}
+				if t != "tuple" {
+					continue
 				}
 				if o, _ := schemaGet(el, "opt"); o == true {
 					opt = true
@@ -446,6 +514,11 @@ func schemaFaultAt(schema any, path []any) *SchemaError {
 	}
 	if _, ok := schemaGet(schema, "enum"); t == "enum" && !ok {
 		return &SchemaError{Path: withPath(path, "enum"), Reason: "missing"}
+	}
+	if t == "union" {
+		if l, _ := m["elems"].([]any); len(l) == 0 {
+			return &SchemaError{Path: withPath(path, "elems"), Reason: "missing"}
+		}
 	}
 	return nil
 }

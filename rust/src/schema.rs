@@ -149,6 +149,20 @@ fn check_at(schema: &Value, v: &Value, path: &[PathStep]) -> Option<SchemaError>
         return err(path, "type");
     };
     let t = t.as_str();
+    if t == "union" {
+        // one of the forms must match (SPEC 0.62); then only `enum` of the union itself
+        let fits = matches!(get(schema, "elems"), Some(Value::Array(alts)) if alts.iter().any(|a| check_at(a, v, path).is_none()));
+        if !fits {
+            return err(path, "type");
+        }
+        if let Some(Value::Array(list)) = get(schema, "enum") {
+            let x = enc(v);
+            if !list.iter().any(|e| enc(e) == x) {
+                return err(path, "enum");
+            }
+        }
+        return None;
+    }
     if !type_ok(t, v) {
         return err(path, "type");
     }
@@ -259,15 +273,30 @@ pub fn schema_message(e: &SchemaError) -> String {
     format!("{}: {}", schema_path_text("args", &e.path), e.reason)
 }
 
-const SCHEMA_TYPES: [&str; 14] = [
+const SCHEMA_TYPES: [&str; 15] = [
     "str", "bytes", "int", "uint", "float", "bool", "null", "any", "array", "map", "struct",
-    "tuple", "enum", "peer-id",
+    "tuple", "enum", "peer-id", "union",
 ];
+
+/// A media type for `media` (RFC 6838, the subtype may be `*`): `image/png`, `image/*`.
+fn media_ok(m: &str) -> bool {
+    let part = |s: &str| {
+        let mut c = s.chars();
+        c.next()
+            .is_some_and(|f| f.is_ascii_lowercase() || f.is_ascii_digit())
+            && c.all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || "!#$&^_.+-".contains(x))
+    };
+    match m.split_once('/') {
+        Some((a, b)) => part(a) && (b == "*" || part(b)),
+        None => false,
+    }
+}
 
 /// Error in the schema itself (7.2), the first in this order: not a map (`schema`), `t`
 /// missing or unknown (`t`), then the keys per W5: unknown or not allowed for this type
 /// (`key`), wrong value (`value`), child schemas recursively, in a tuple a
-/// required element after an optional one (`opt`); finally `enum` without a list (`missing`).
+/// required element after an optional one (`opt`); finally `enum` without a list and `union`
+/// without forms (`missing`). `media` only for `bytes`: a media type or a list of them.
 /// Same as `schemaFault` in js/src/schema.ts.
 pub fn schema_fault(schema: &Value) -> Option<SchemaError> {
     fault_at(schema, &[])
@@ -297,6 +326,22 @@ fn fault_at(schema: &Value, path: &[PathStep]) -> Option<SchemaError> {
             "desc" if !matches!(v, Value::Text(_)) => return err(&p, "value"),
             "enum" if !matches!(v, Value::Array(_)) => return err(&p, "value"),
             "opt" | "min" | "max" | "desc" | "enum" => {}
+            "media" => {
+                if t != "bytes" {
+                    return err(&p, "key");
+                }
+                let ok = match v {
+                    Value::Text(m) => media_ok(m),
+                    Value::Array(l) => {
+                        !l.is_empty()
+                            && l.iter().all(|m| matches!(m, Value::Text(m) if media_ok(m)))
+                    }
+                    _ => false,
+                };
+                if !ok {
+                    return err(&p, "value");
+                }
+            }
             "items" | "values" => {
                 let want = if k == "items" { "array" } else { "map" };
                 if t != want {
@@ -323,7 +368,7 @@ fn fault_at(schema: &Value, path: &[PathStep]) -> Option<SchemaError> {
                 }
             }
             "elems" => {
-                if t != "tuple" {
+                if t != "tuple" && t != "union" {
                     return err(&p, "key");
                 }
                 let Value::Array(list) = v else {
@@ -334,6 +379,9 @@ fn fault_at(schema: &Value, path: &[PathStep]) -> Option<SchemaError> {
                     let q = with(&p, PathStep::Index(i));
                     if let Some(f) = fault_at(el, &q) {
                         return Some(f);
+                    }
+                    if t != "tuple" {
+                        continue;
                     }
                     if opt(el) {
                         seen_opt = true;
@@ -347,6 +395,9 @@ fn fault_at(schema: &Value, path: &[PathStep]) -> Option<SchemaError> {
     }
     if t == "enum" && get(schema, "enum").is_none() {
         return err(&with(path, key("enum")), "missing");
+    }
+    if t == "union" && !matches!(get(schema, "elems"), Some(Value::Array(l)) if !l.is_empty()) {
+        return err(&with(path, key("elems")), "missing");
     }
     None
 }

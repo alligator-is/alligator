@@ -5,17 +5,18 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
-	Button, Caption1, Field, Input, makeStyles, Popover, PopoverSurface, PopoverTrigger, Text, tokens, Tooltip, type ButtonProps, type InputProps,
+	Button, Caption1, Field, Input, makeStyles, Popover, PopoverSurface, PopoverTrigger, Text, Textarea, tokens, Tooltip, type ButtonProps, type InputProps,
 } from "@fluentui/react-components"
 import { CopyRegular, EditRegular, EyeOffRegular, EyeRegular } from "@fluentui/react-icons"
 import {
-	I18nServiceIdentity, NetworkServiceIdentity, NicknameServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
+	AppearanceServiceIdentity, I18nServiceIdentity, NetworkServiceIdentity, NicknameServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
 	type INetworkService, type NodeEntry,
 } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
 import { isAppError } from "../services/connection-service.ts"
 import { errorText } from "../services/network-service.ts"
 import { openLive, type LiveState, type Reducer } from "../services/live.ts"
+import { MASK, maskIds, maskSecret } from "../services/privacy.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 
@@ -156,6 +157,25 @@ export function timeText(ms: number): string {
 	return ms ? new Date(ms).toLocaleString() : ""
 }
 
+const SHOWN = createStore(false)
+
+/** Whether IDs are hidden on the screen (setting "IDs verdecken"). */
+export function useHideIds(): boolean {
+	const appearance = useOptionalService(AppearanceServiceIdentity)
+	return useStore(appearance?.hideIds ?? SHOWN)
+}
+
+/** A text for display with its IDs hidden when the setting says so. */
+export function useIdMask(): (text: string) => string {
+	const hidden = useHideIds()
+	return hidden ? maskIds : (text) => text
+}
+
+/** An ID for a short label (notification, palette, graph): its nickname, else short, or dots when hidden. */
+export function idLabel(id: string, hidden: boolean, names: Record<string, string> = {}, keep = 6): string {
+	return names[id] ?? (hidden ? MASK : shortId(id, keep))
+}
+
 /** Shortened ID for lists (full one in the tooltip). */
 export function shortId(id: string, keep = 10): string {
 	return id.length > 2 * keep + 1 ? `${id.slice(0, keep)}…${id.slice(-keep)}` : id
@@ -270,7 +290,8 @@ export function NicknameButton({ id }: { id: string }) {
 export function IdText({ id, keep = 10, size = 200, peer }: { id: string, keep?: number, size?: 100 | 200 | 300, peer?: boolean }) {
 	const [all, setAll] = useState(false)
 	const name = useNickname(id)
-	const short = shortId(id, keep)
+	const hidden = useHideIds()
+	const short = hidden ? MASK : shortId(id, keep)
 	return (
 		<span data-id={id} style={{ display: "inline-flex", alignItems: "center", gap: 0, minWidth: 0, maxWidth: "100%", verticalAlign: "middle" }}>
 			{peer ? <span style={{ marginRight: 4, display: "inline-flex" }}><PeerSymbol id={id} size={size === 100 ? 14 : 16} /></span> : null}
@@ -278,7 +299,7 @@ export function IdText({ id, keep = 10, size = 200, peer }: { id: string, keep?:
 			<Text size={size} style={{
 				fontFamily: tokens.fontFamilyMonospace, wordBreak: "break-all", whiteSpace: all ? "normal" : "nowrap", minWidth: 0,
 				color: name && !all ? tokens.colorNeutralForeground3 : undefined,
-			}}>{all ? id : name ? shortId(id, 4) : short}</Text>
+			}} data-masked={hidden && !all ? "" : undefined}>{all ? id : name ? (hidden ? MASK : shortId(id, 4)) : short}</Text>
 			{short !== id || name ? <EyeButton open={all} onToggle={setAll} /> : null}
 			<CopyButton text={id} />
 			{peer ? <NicknameButton id={id} /> : null}
@@ -286,7 +307,7 @@ export function IdText({ id, keep = 10, size = 200, peer }: { id: string, keep?:
 	)
 }
 
-/** A long value (token, ticket): shortened at first; the eye shows it whole, the button copies it. */
+/** A long secret (token, ticket): hidden at first; the eye shows it whole, the button copies it. */
 export function LongText({ text, label }: { text: string, label: string }) {
 	const styles = useViewStyles()
 	const [all, setAll] = useState(false)
@@ -294,12 +315,48 @@ export function LongText({ text, label }: { text: string, label: string }) {
 		<Field label={label}>
 			<div className={styles.row} style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
 				<Text className={`${styles.mono} ${styles.grow}`} style={{ maxHeight: all ? 160 : undefined, overflow: "auto" }} data-long={text}>
-					{all ? text : shortId(text, 24)}
+					{all ? text : maskSecret(text)}
 				</Text>
-				<EyeButton open={all} onToggle={setAll} />
+				<EyeButton open={all} onToggle={setAll} secret />
 				<CopyButton text={text} />
 			</div>
 		</Field>
+	)
+}
+
+/** A short secret (app key) as text: dots until the eye shows it; the button copies it. */
+export function SecretText({ text }: { text: string }) {
+	const styles = useViewStyles()
+	const [open, setOpen] = useState(false)
+	return (
+		<span style={{ display: "inline-flex", alignItems: "center", minWidth: 0, maxWidth: "100%" }}>
+			<Text className={styles.mono} data-secret={open ? undefined : ""}>{open ? text : maskSecret(text)}</Text>
+			<EyeButton open={open} onToggle={setOpen} secret />
+			<CopyButton text={text} />
+		</span>
+	)
+}
+
+/** A field for an ID: shown as dots while IDs are hidden (the eye shows it); the value stays the same. */
+export function IdInput(props: Omit<InputProps, "contentAfter"> & { value: string }) {
+	const hidden = useHideIds()
+	const [open, setOpen] = useState(false)
+	const masked = hidden && !open
+	return (
+		<Input {...props} autoComplete="off" spellCheck={false} input={{ style: masked ? { WebkitTextSecurity: "disc" } as React.CSSProperties : undefined }}
+			contentAfter={hidden ? <EyeButton open={open} onToggle={setOpen} /> : undefined} />
+	)
+}
+
+/** A field for secrets over several lines (tokens): dots until the eye shows them. */
+export function SecretArea({ value, onChange, label }: { value: string, onChange: (v: string) => void, label?: string }) {
+	const [open, setOpen] = useState(false)
+	return (
+		<div style={{ display: "flex", gap: 4, alignItems: "flex-start" }}>
+			<Textarea value={value} resize="vertical" aria-label={label} spellCheck={false} style={{ flexGrow: 1 }}
+				textarea={{ style: open ? undefined : { WebkitTextSecurity: "disc" } as React.CSSProperties }} onChange={(_, d) => onChange(d.value)} />
+			<EyeButton open={open} onToggle={setOpen} secret />
+		</div>
 	)
 }
 

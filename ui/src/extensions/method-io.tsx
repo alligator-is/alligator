@@ -13,6 +13,11 @@ import {
 } from "../core/identities.ts"
 import type { IDisposable } from "../core/service-container.ts"
 import { bytesIn, bytesPreview, bytesToHex, isBytes, shortenBytes, sizeText } from "../services/bytes.ts"
+import { maskIdsIn } from "../services/privacy.ts"
+import { acceptOf, checkMedia, draftOf, editKind, mediaOf, valueOf, type Draft, type Schema } from "../services/value-form.ts"
+import { hexToBytes } from "../services/bytes.ts"
+import { ValueEditor } from "./value-editor.tsx"
+import { useHideIds } from "./node-view.tsx"
 import { errorText } from "../services/network-service.ts"
 import { useOptionalService, useService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -30,13 +35,13 @@ const useStyles = makeStyles({
 	bytes: { display: "flex", flexDirection: "column", gap: "4px", padding: "8px", borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground3 },
 })
 
-/** Picks a file and gives its bytes as `hex:…` (only up to {@link CHUNK_MAX}: one value). */
-export function BytesFileButton({ onLoad }: { onLoad: (hex: string, name: string) => void }) {
+/** Picks a file and gives its bytes as `hex:…` (only up to {@link CHUNK_MAX}: one value; only in the formats of `media`). */
+export function BytesFileButton({ onLoad, media = [] }: { onLoad: (hex: string, name: string) => void, media?: string[] }) {
 	const t = useText()
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	const input = useRef<HTMLInputElement>(null)
 	return <>
-		<input ref={input} type="file" hidden onChange={(e) => {
+		<input ref={input} type="file" hidden accept={acceptOf(media)} onChange={(e) => {
 			const file = e.target.files?.[0]
 			e.target.value = ""
 			if (!file) return
@@ -44,7 +49,15 @@ export function BytesFileButton({ onLoad }: { onLoad: (hex: string, name: string
 				notifications?.notify({ intent: "warning", title: t("bytes.tooBig", { size: sizeText(file.size), max: sizeText(CHUNK_MAX) }), body: t("bytes.tooBigHint") })
 				return
 			}
-			void file.arrayBuffer().then((b) => onLoad(bytesToHex(new Uint8Array(b)), file.name))
+			void file.arrayBuffer().then((b) => {
+				const bytes = new Uint8Array(b)
+				const check = checkMedia(media, { name: file.name, head: bytes.subarray(0, 16), type: file.type })
+				if (!check.ok) {
+					notifications?.notify({ intent: "warning", title: t("bytes.wrongFormat", { name: file.name }), body: t("bytes.wrongFormatBody", { want: media.join(", "), found: check.found ?? t("bytes.unknownFormat") }) })
+					return
+				}
+				onLoad(bytesToHex(bytes), file.name)
+			})
 		}} />
 		<Button size="small" icon={<DocumentArrowUpRegular />} onClick={() => input.current?.click()}>{t("bytes.pickFile")}</Button>
 	</>
@@ -84,10 +97,12 @@ export function ResultView({ value }: { value: unknown }) {
 	const styles = useStyles()
 	const t = useText()
 	const bytes = bytesIn(value)
+	const hidden = useHideIds()
+	const shown = (v: unknown) => hidden ? maskIdsIn(shortenBytes(v)) : shortenBytes(v)
 	return (
 		<Field label={t("methods.result")}>
 			<div className={styles.box}>
-				{bytes.length === 0 || !isBytes(value) ? <pre className={styles.pre} data-result="json">{JSON.stringify(shortenBytes(value), null, 2)}</pre> : null}
+				{bytes.length === 0 || !isBytes(value) ? <pre className={styles.pre} data-result="json">{JSON.stringify(shown(value), null, 2)}</pre> : null}
 				{bytes.map((b) => <BytesValue key={b.key} label={b.key} hex={b.hex} />)}
 			</div>
 		</Field>
@@ -106,18 +121,30 @@ export function StreamRunner({ id, method, args, onTry }: { id: number, method: 
 	const t = useText()
 	const network = useService(NetworkServiceIdentity)
 	const i18n = useOptionalService(I18nServiceIdentity)
+	const connection = useService(ConnectionServiceIdentity)
 	const kind = method.kind as 1 | 2 | 3
 	const hasInput = kind === 1 || kind === 3
 	const hasOutput = kind === 2 || kind === 3
-	const [source, setSource] = useState<"file" | "items">("file")
+	// the items of the input by their schema (SPEC 7.2 `input`): bytes from a file, else entries in a form
+	const inputSchema = method.input as Schema | undefined
+	const bytesIn = inputSchema?.t === "bytes" || (inputSchema?.t === "union" && (inputSchema.elems ?? []).some((e) => e.t === "bytes"))
+	const bytesSchema = inputSchema?.t === "bytes" ? inputSchema : inputSchema?.elems?.find((e) => e.t === "bytes")
+	const media = mediaOf(bytesSchema)
+	const formItems = inputSchema !== undefined && editKind(inputSchema) !== "json"
+	const listSchema: Schema = { t: "array", items: inputSchema ?? { t: "any" } }
+	const [listDraft, setListDraft] = useState<Draft>(() => draftOf(listSchema))
+	const [touched, setTouched] = useState(false)
+	const [source, setSource] = useState<"file" | "items">(inputSchema === undefined || bytesIn ? "file" : "items")
 	const [inFile, setInFile] = useState("")
 	const [chunkKb, setChunkKb] = useState("32")
 	const [itemsText, setItemsText] = useState("")
 	const [outFile, setOutFile] = useState("")
 	const [progress, setProgress] = useState<Progress>({ items: [], status: "idle" })
+	const hidden = useHideIds()
 	const stream = useRef<IDisposable | undefined>(undefined)
 	useEffect(() => () => stream.current?.dispose(), [])
-	const items = (() => {
+	const fromForm = formItems ? valueOf(listSchema, listDraft) : undefined
+	const items = fromForm ? (fromForm.errors.length ? undefined : fromForm.value as unknown[]) : (() => {
 		const out: unknown[] = []
 		for (const line of itemsText.split("\n")) {
 			if (!line.trim()) continue
@@ -135,7 +162,22 @@ export function StreamRunner({ id, method, args, onTry }: { id: number, method: 
 	const running = progress.status === "live"
 	const start = async () => {
 		onTry()
+		setTouched(true)
 		if (!args || !inputOk) return
+		// the file's format before it goes out (`media`, SPEC 0.62)
+		if (hasInput && source === "file" && media.length) {
+			try {
+				const h = await connection.fileHead(inFile.trim())
+				const check = checkMedia(media, { name: inFile.trim(), head: hexToBytes(h.head) })
+				if (!check.ok) {
+					setProgress({ items: [], status: "error", error: t("bytes.wrongFormatBody", { want: media.join(", "), found: check.found ?? t("bytes.unknownFormat") }) })
+					return
+				}
+			} catch (e) {
+				setProgress({ items: [], status: "error", error: errorText(e, i18n) })
+				return
+			}
+		}
 		const options: StreamOptions = { kind }
 		if (hasInput && source === "file") Object.assign(options, { inFile: inFile.trim(), chunk })
 		if (hasInput && source === "items") options.inItems = items
@@ -169,13 +211,15 @@ export function StreamRunner({ id, method, args, onTry }: { id: number, method: 
 				</RadioGroup>
 				{source === "file" ? (
 					<div className={styles.row}>
-						<Field className={styles.grow} label={t("stream.inFile")} hint={t("stream.inFileHint")}>
+						<Field className={styles.grow} label={t("stream.inFile")} hint={media.length ? `${t("stream.inFileHint")} ${t("stream.formats", { media: media.join(", ") })}` : t("stream.inFileHint")}>
 							<Input value={inFile} disabled={running} placeholder={"C:\\…\\datei.bin"} onChange={(_, d) => setInFile(d.value)} />
 						</Field>
 						<Field label={t("stream.chunk")} validationMessage={chunkOk ? undefined : t("stream.chunkInvalid", { max: CHUNK_MAX / 1024 })} style={{ width: 110 }}>
 							<Input value={chunkKb} disabled={running} onChange={(_, d) => setChunkKb(d.value)} contentAfter={<Caption1>KB</Caption1>} />
 						</Field>
 					</div>
+				) : formItems ? (
+					<ValueEditor schema={{ ...listSchema, desc: t("stream.entries") }} draft={listDraft} onChange={setListDraft} errors={fromForm?.errors ?? []} path={[]} touched={touched} />
 				) : (
 					<Field label={t("stream.items")} hint={t("stream.itemsHint")} validationMessage={items === undefined ? t("stream.itemsInvalid") : undefined}>
 						<Textarea value={itemsText} disabled={running} resize="vertical" style={{ fontFamily: tokens.fontFamilyMonospace }} onChange={(_, d) => setItemsText(d.value)} />
@@ -197,7 +241,7 @@ export function StreamRunner({ id, method, args, onTry }: { id: number, method: 
 				{hasOutput && progress.items.length ? <Caption1 className={styles.hint}>{t("methods.items", { n: progress.items.length })}</Caption1> : null}
 			</div>
 			{progress.error ? <Caption1 role="alert" style={{ color: tokens.colorPaletteRedForeground1 }}>{progress.error}</Caption1> : null}
-			{progress.items.length ? <pre className={styles.pre} data-items="stream">{progress.items.map((x) => JSON.stringify(shortenBytes(x))).join("\n")}</pre> : null}
+			{progress.items.length ? <pre className={styles.pre} data-items="stream">{progress.items.map((x) => JSON.stringify(hidden ? maskIdsIn(shortenBytes(x)) : shortenBytes(x))).join("\n")}</pre> : null}
 			{progress.status === "ended" && progress.end !== undefined ? <ResultView value={progress.end} /> : null}
 		</div>
 	)

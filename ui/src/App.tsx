@@ -30,7 +30,7 @@ function Body() {
 	</>
 }
 
-/** The app: green theme (dark unless the user chose light), the container, the shell and the toasts. */
+/** The app: green theme (light unless the user chose light), the container, the shell and the toasts. */
 export function App({ container }: { container: ServiceContainer }) {
 	const dark = useStore(container.get(AppearanceServiceIdentity)!.dark)
 	useEffect(() => {

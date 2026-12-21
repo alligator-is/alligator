@@ -52,6 +52,7 @@ export function createConnectionService(invoke: Invoke | undefined, channel?: Ma
 		},
 		saveBytes: (path, hex) => run<number>("save_bytes", { path, hex }),
 		loadBytes: (path) => run<string>("load_bytes", { path }),
+		fileHead: async (path) => JSON.parse(await run<string>("file_head", { path })) as { size: number, head: string },
 		async closeStream(stream) {
 			await run("close_stream", { stream })
 		},

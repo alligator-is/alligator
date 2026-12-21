@@ -5,7 +5,7 @@ import { defineService } from "../core/service-container.ts"
 import { ShellServiceIdentity } from "../core/identities.ts"
 import { filterLog, logKinds, logReducer, type LogItem } from "../services/live.ts"
 import { useText } from "../shell/Shell.tsx"
-import { NoNode, timeText, useLive, useSelectedNode, useViewStyles, IdText } from "./node-view.tsx"
+import { NoNode, timeText, useIdMask, useLive, useSelectedNode, useViewStyles, IdText } from "./node-view.tsx"
 import { LiveBadge } from "./peers-panel.tsx"
 
 /** At most this many entries stay in the view. */
@@ -14,6 +14,7 @@ const reduce = logReducer(MAX)
 
 /** Panel "Log": the node's audit log (SPEC 14), from the last hour on and live. */
 export function LogPanel() {
+	const mask = useIdMask()
 	const styles = useViewStyles()
 	const t = useText()
 	const { id } = useSelectedNode()
@@ -56,7 +57,7 @@ export function LogPanel() {
 							<td className={styles.td}>{t("log.kind." + e.kind)}</td>
 							<td className={styles.td}>{e.peer ? <IdText id={e.peer} keep={6} size={100} /> : ""}</td>
 							<td className={styles.td}>{e.ip ?? ""}</td>
-							<td className={styles.tdWrap}>{e.detail}</td>
+							<td className={styles.tdWrap}>{mask(String(e.detail ?? ""))}</td>
 						</tr>
 					))}
 				</tbody>

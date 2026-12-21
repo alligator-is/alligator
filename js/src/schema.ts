@@ -8,6 +8,8 @@
  * order of W5 (bytewise by the CBOR encoding of the key), for structs the
  * keys from schema and value together. Reasons: `type`, `enum`, `min`, `max`,
  * `missing` (required field or element missing), `unknown` (extra field or element).
+ * A `union` matches if one of its `elems` matches (else `type`); `media` on `bytes` is a
+ * hint for tools (SPEC 0.62), the node does not check it.
  */
 import { compareBytes } from "./bytes.ts";
 import { encodeValue, type Value } from "./cbor.ts";
@@ -98,6 +100,13 @@ function num(v: Value | undefined): number | bigint | undefined {
 /** First violation of `schema` by `v`, otherwise `undefined`. */
 export function checkSchema(schema: Value, v: Value, path: SchemaPath = []): SchemaError | undefined {
 	const t = get(schema, "t");
+	if (t === "union") {
+		const alts = get(schema, "elems");
+		if (!Array.isArray(alts) || !alts.some((a) => checkSchema(a, v, path) === undefined)) return { path, reason: "type" };
+		const en = get(schema, "enum");
+		if (Array.isArray(en) && !en.some((x) => sameValue(x, v))) return { path, reason: "enum" };
+		return undefined;
+	}
 	if (typeof t !== "string" || !typeOk(t, v)) return { path, reason: "type" };
 	const en = get(schema, "enum");
 	if (Array.isArray(en) && !en.some((x) => sameValue(x, v))) return { path, reason: "enum" };
@@ -160,7 +169,9 @@ export function schemaMessage(e: SchemaError, root = "args"): string {
 	return `${schemaPathText(root, e.path)}: ${e.reason}`;
 }
 
-const TYPES = ["str", "bytes", "int", "uint", "float", "bool", "null", "any", "array", "map", "struct", "tuple", "enum", "peer-id"];
+const TYPES = ["str", "bytes", "int", "uint", "float", "bool", "null", "any", "array", "map", "struct", "tuple", "enum", "peer-id", "union"];
+/** A media type for `media` (RFC 6838, the subtype may be `*`): `image/png`, `image/*`. */
+const MEDIA = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/(?:\*|[a-z0-9][a-z0-9!#$&^_.+-]*)$/;
 /** Keys with child schemas and the type they belong to. */
 const CHILD_FOR: { [k: string]: string } = { items: "array", values: "map", fields: "struct", elems: "tuple" };
 
@@ -168,7 +179,8 @@ const CHILD_FOR: { [k: string]: string } = { items: "array", values: "map", fiel
  * Error in the schema itself (7.2), the first in this order: not a map (`schema`), `t`
  * missing or unknown (`t`), then the keys by W5: unknown or not allowed for this type
  * (`key`), wrong value (`value`), child schemas recursively, in a tuple a
- * required element after an optional one (`opt`); finally `enum` without list (`missing`).
+ * required element after an optional one (`opt`); finally `enum` without list and `union`
+ * without alternatives (`missing`). `media` only for `bytes`: a media type or a list of them.
  */
 export type SchemaFault = { path: SchemaPath; reason: "schema" | "t" | "key" | "value" | "missing" | "opt" };
 
@@ -195,6 +207,10 @@ export function schemaFault(schema: Value, path: SchemaPath = []): SchemaFault |
 			case "enum":
 				if (!Array.isArray(v)) return { path: p, reason: "value" };
 				break;
+			case "media":
+				if (t !== "bytes") return { path: p, reason: "key" };
+				if (!(typeof v === "string" ? MEDIA.test(v) : Array.isArray(v) && v.length > 0 && v.every((m) => typeof m === "string" && MEDIA.test(m)))) return { path: p, reason: "value" };
+				break;
 			case "items":
 			case "values": {
 				if (t !== CHILD_FOR[k]) return { path: p, reason: "key" };
@@ -213,12 +229,13 @@ export function schemaFault(schema: Value, path: SchemaPath = []): SchemaFault |
 				break;
 			}
 			case "elems": {
-				if (t !== "tuple") return { path: p, reason: "key" };
+				if (t !== "tuple" && t !== "union") return { path: p, reason: "key" };
 				if (!Array.isArray(v)) return { path: p, reason: "value" };
 				let opt = false;
 				for (const [i, el] of v.entries()) {
 					const f = schemaFault(el, [...p, i]);
 					if (f) return f;
+					if (t !== "tuple") continue;
 					if (get(el, "opt") === true) opt = true;
 					else if (opt) return { path: [...p, i], reason: "opt" };
 				}
@@ -229,6 +246,10 @@ export function schemaFault(schema: Value, path: SchemaPath = []): SchemaFault |
 		}
 	}
 	if (t === "enum" && get(schema, "enum") === undefined) return { path: [...path, "enum"], reason: "missing" };
+	if (t === "union") {
+		const alts = get(schema, "elems");
+		if (!Array.isArray(alts) || alts.length === 0) return { path: [...path, "elems"], reason: "missing" };
+	}
 	return undefined;
 }
 

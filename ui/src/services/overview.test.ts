@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { clock, counts, layoutGraph, sparkline, warnings } from "./overview.ts"
+import { clock, counts, latestEvents, layoutGraph, leftText, nextExpiring, sparkline, warnings } from "./overview.ts"
 import { addSamples } from "./metrics-service.ts"
 import { createNotificationService, HISTORY_MAX } from "./notification-service.ts"
 import { createNicknameService } from "./nickname-service.ts"
@@ -115,4 +115,20 @@ test("palette: every word must occur, word starts first, accents ignored", async
 	const e = [{ label: "Knoten: alpha" }, { label: "Netz-Graph" }, { label: "Gehe zu: Netz" }]
 	assert.deepEqual(findEntries(e, "netz").map((x) => x.label), ["Netz-Graph", "Gehe zu: Netz"])
 	assert.equal(findEntries(e, "").length, 3)
+})
+
+test("overview: next expiring tokens, time left, latest events of all nodes, chart with headroom", () => {
+	const entry = (holder: string, expiresMs: number, revokedMs?: number) => ({
+		issuedMs: 0, expiresMs, rootId: "r", profile: "pq", holder, rights: [], prefixes: [], groups: [], out: null, ...(revokedMs ? { revokedMs } : {}),
+	}) as IssuedEntry
+	const list = [entry("a", 5000), entry("b", 2000), entry("c", 500), entry("d", 3000, 100)]
+	assert.deepEqual(nextExpiring(list, 1000).map((e) => e.holder), ["b", "a"])
+	assert.deepEqual(nextExpiring(list, 1000, 1).map((e) => e.holder), ["b"])
+	assert.equal(leftText(90_000), "1 min")
+	assert.equal(leftText(-5), "0 s")
+	assert.equal(leftText(3 * 86400_000), "3 d")
+	const ev = latestEvents({ 1: [{ time: 1 }, { time: 5 }], 2: [{ time: 3 }] }, 2)
+	assert.deepEqual(ev, [{ time: 5, node: 1 }, { time: 3, node: 2 }])
+	// with an upper bound, the largest value stays below the top edge
+	assert.equal(sparkline([1, 1], 10, 12, 2), "0.0,6.0 10.0,6.0")
 })

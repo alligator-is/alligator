@@ -493,6 +493,24 @@ pub fn load_bytes(path: &str) -> Result<String, AppError> {
     ))
 }
 
+/// Size and first 16 bytes of a file (JSON `{"size", "head"}`, head as `hex:…`): the app checks
+/// the format (`media`, SPEC 0.62) before sending a file as a stream.
+pub fn file_head(path: &str) -> Result<String, AppError> {
+    let mut f = std::fs::File::open(path).map_err(|e| file_error(path, e))?;
+    let size = f.metadata().map_err(|e| file_error(path, e))?.len();
+    let mut head = [0u8; 16];
+    let mut n = 0;
+    while n < head.len() {
+        match f.read(&mut head[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) => return Err(file_error(path, e)),
+        }
+    }
+    let hex: String = head[..n].iter().map(|b| format!("{b:02x}")).collect();
+    Ok(serde_json::json!({ "size": size, "head": format!("hex:{hex}") }).to_string())
+}
+
 pub async fn open_stream(
     c: &Connections,
     id: u32,

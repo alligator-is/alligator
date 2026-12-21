@@ -5,10 +5,7 @@
  */
 import { useEffect, useState } from "react"
 import { Button, Caption1, Field, Input, Radio, RadioGroup, Switch, Text, Tooltip, tokens } from "@fluentui/react-components"
-import {
-	DocumentSearchRegular, KeyMultipleRegular, KeyRegular, LockClosedRegular, LockOpenRegular, QrCodeRegular,
-	ShieldDismissRegular, SignatureRegular, TicketDiagonalRegular,
-} from "@fluentui/react-icons"
+import { DocumentSearchRegular, KeyMultipleRegular, KeyRegular, LockClosedRegular, LockOpenRegular, QrCodeRegular, ShieldDismissRegular, SignatureRegular, TicketDiagonalRegular } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
 	ConnectionServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
@@ -20,7 +17,8 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
 import { useAction } from "./access-panels.tsx"
-import { ConfirmButton, IdText, LongText, SecretInput, shortId, timeText, useSelectedNode, useViewStyles } from "./node-view.tsx"
+import { ConfirmButton, IdInput, IdText, LongText, SecretInput, shortId, timeText, useHideIds, useSelectedNode, useViewStyles } from "./node-view.tsx"
+import { MASK } from "../services/privacy.ts"
 
 /** Own peer IDs of the app (`pq`, `classic`), or undefined (browser preview). */
 export function useOwnPeers(): { pq: string, classic: string } | undefined {
@@ -34,6 +32,7 @@ export function useOwnPeers(): { pq: string, classic: string } | undefined {
 
 /** Panel "Keys": create a root file, unlock and lock roots. */
 export function KeysPanel() {
+	const hideIds = useHideIds()
 	const styles = useViewStyles()
 	const t = useText()
 	const signing = useService(SigningServiceIdentity)
@@ -66,7 +65,7 @@ export function KeysPanel() {
 					onClick={() => signing.selected.set(r.path)}>
 					<LockOpenRegular />
 					<div className={styles.grow}>
-						<Tooltip content={r.path} relationship="description"><Text weight="semibold" truncate wrap={false}>{r.path.split(/[\\/]/).pop()}</Text></Tooltip>
+						<Tooltip content={hideIds ? MASK : r.path} relationship="description"><Text weight="semibold" truncate wrap={false}>{r.path.split(/[\\/]/).pop()}</Text></Tooltip>
 						<div className={styles.row}>
 							<IdText id={r.rootId} keep={14} />
 						</div>
@@ -155,7 +154,7 @@ export function IssuePanel() {
 			</Caption1>
 			<Field label={t("signing.holder")} hint={t("signing.holderHint")}>
 				<div className={styles.row}>
-					<Input className={styles.grow} value={holder} onChange={(_, d) => setHolder(d.value)} />
+					<IdInput className={styles.grow} value={holder} onChange={(_, d) => setHolder(d.value)} />
 					{node ? <Button size="small" onClick={() => setHolder(node.peer)}>{t("signing.thisNode")}</Button> : null}
 					{own && root ? <Button size="small" onClick={() => setHolder(root.profile === "classic" ? own.classic : own.pq)}>{t("signing.thisApp")}</Button> : null}
 				</div>
@@ -197,6 +196,7 @@ export function IssuePanel() {
 
 /** Panel "Check token": shows a token's blocks as Datalog, restricts it, revokes it. */
 export function InspectPanel() {
+	const hideIds = useHideIds()
 	const styles = useViewStyles()
 	const t = useText()
 	const signing = useService(SigningServiceIdentity)
@@ -225,9 +225,9 @@ export function InspectPanel() {
 	return (
 		<div className={styles.root}>
 			<Caption1 className={styles.hint}>{t("signing.inspectHint")}</Caption1>
-			<Field label={t("signing.token")} hint={t("signing.tokenHint")}><Input value={token} onChange={(_, d) => setToken(d.value)} /></Field>
+			<Field label={t("signing.token")} hint={t("signing.tokenHint")}><SecretInput value={token} onChange={(_, d) => setToken(d.value)} /></Field>
 			<Field label={t("signing.rootId")} hint={t("signing.rootIdHint")}>
-				<Input value={root} placeholder={rootText ? shortId(rootText, 16) : undefined} onChange={(_, d) => setRoot(d.value)} />
+				<IdInput value={root} placeholder={rootText ? (hideIds ? MASK : shortId(rootText, 16)) : undefined} onChange={(_, d) => setRoot(d.value)} />
 			</Field>
 			<Button appearance="primary" icon={<DocumentSearchRegular />} disabled={!token.trim() || !rootText || action.busy} onClick={inspect}>{t("signing.check")}</Button>
 			{info ? (
@@ -337,9 +337,8 @@ export function TicketPanel() {
 /** Registers the workspace "Signing" and its panels. */
 export function addSigning(shell: IShellService): IDisposable {
 	const parts = [
-		shell.addWorkspace({ key: "sign", title: "workspace.sign", order: 20, description: "workspace.sign.desc" }),
+		shell.addWorkspace({ key: "sign", title: "workspace.sign", icon: SignatureRegular, order: 20, description: "workspace.sign.desc" }),
 		shell.addPanel({ key: "keys", title: "signing.keys", icon: KeyMultipleRegular, content: KeysPanel, defaultDock: "left", order: 10, workspaces: ["sign"] }),
-		shell.addPanel({ key: "issue", title: "signing.issueTitle", icon: SignatureRegular, content: IssuePanel, defaultDock: "right", order: 0, workspaces: ["sign"] }),
 		shell.addPanel({ key: "inspect", title: "signing.inspectTitle", icon: DocumentSearchRegular, content: InspectPanel, defaultDock: "right", order: 10, workspaces: ["sign"] }),
 		shell.addPanel({ key: "ticket", title: "signing.ticketTitle", icon: QrCodeRegular, content: TicketPanel, defaultDock: "right", order: 20, workspaces: ["sign"] }),
 	]

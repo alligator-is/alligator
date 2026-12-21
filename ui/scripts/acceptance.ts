@@ -309,8 +309,9 @@ async function formArgs(method: string, args: unknown[]): Promise<void> {
 }
 
 /** Clicks into the visible Monaco editor and presses keys (names like `ctrl+End`, `End`, `Up`). */
+/** Clicks into the visible editor (its middle: not on the shadow at the top when it is scrolled), then presses the keys. */
 async function editorKeys(...keys: string[]): Promise<void> {
-	const rect = await page<{ x: number, y: number }>(`(async () => { const e = [...document.querySelectorAll(".monaco-editor .view-lines")].find(A.visible); e.scrollIntoView({ block: "center" }); await A.sleep(200); const r = e.getBoundingClientRect(); return { x: r.x + 40, y: r.y + 10 } })()`)
+	const rect = await page<{ x: number, y: number }>(`(async () => { const e = [...document.querySelectorAll(".monaco-editor")].find(A.visible); e.scrollIntoView({ block: "center" }); await A.sleep(200); const r = e.getBoundingClientRect(); return { x: r.x + 80, y: r.y + r.height / 2 } })()`)
 	for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: rect.x, y: rect.y, button: "left", clickCount: 1 })
 	const codes: Record<string, [string, number]> = { Home: ["Home", 36], End: ["End", 35], Up: ["ArrowUp", 38], Down: ["ArrowDown", 40], a: ["KeyA", 65], Delete: ["Delete", 46], Backspace: ["Backspace", 8] }
 	const mod = process.platform === "darwin" ? 4 : 2
@@ -370,7 +371,8 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			await page(`A.set(${q(t("run.roots"))}, ${q(rootId)})`)
 			await act(`A.click(${q(t("run.create"))})`, t("run.created"))
 			// the new node.json is in the editor
-			await page(`A.panel(${q(t("run.editorTitle"))})`)
+			// in the middle of the workspace (no dock tab): nothing to open
+			await sleep(150)
 			// the editor loads the new file (the path field shows it), then the text
 			await page(`A.until(() => [...document.querySelectorAll("input")].some((i) => A.visible(i) && i.value === ${q(json)})
 				&& [...document.querySelectorAll(".monaco-editor")].some((e) => A.visible(e) && e.innerText.includes(${q(profile)})), "editor with the new node.json")`)
@@ -378,8 +380,14 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			// after the last value (the line before the closing brace) like a person would type it
 			const before = readFileSync(json, "utf8")
 			assert.match(before, /"access": "access\.datalog"\n}\n?$/, "node.json does not end with access")
-			await editorKeys("ctrl+End", ...(before.endsWith("\n") ? ["Up", "Up"] : ["Up"]), "End")
-			await typeText(`,\n"mdns": false`)
+			// the editor stays open in the middle: if the new file arrives only after typing, it replaces the text; type again
+			for (let attempt = 0; attempt < 3; attempt++) {
+				await editorKeys("ctrl+End", ...(before.endsWith("\n") ? ["Up", "Up"] : ["Up"]), "End")
+				await typeText(`,\n"mdns": false`)
+				await sleep(600)
+				const typed = await page<boolean>(`[...document.querySelectorAll(".monaco-editor")].some((e) => A.visible(e) && /"mdns":\\s*false/.test(e.innerText.replace(/\\u00a0/g, " ")))`)
+				if (typed) break
+			}
 			await act(`A.click(${q(t("run.save"))})`, t("run.saved"))
 			const saved = JSON.parse(readFileSync(json, "utf8"))
 			assert.equal(saved.mdns, false, "mdns not saved as false")
@@ -472,7 +480,8 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		})
 	}
 	const token = await step("Token für diese App ausstellen (admin. und hello)", async () => {
-		await page(`A.panel(${q(t("signing.issueTitle"))})`)
+		// in the middle of the workspace (no dock tab)
+		await sleep(150)
 		await page(`A.click(${q(t("signing.thisApp"))})`)
 		const holder = await page<string>(`A.field(${q(t("signing.holder"))}).value`)
 		assert.match(holder, /^[a-z2-7]{20,}$/, "holder is no peer ID")

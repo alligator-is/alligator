@@ -100,6 +100,11 @@ fn load_bytes(path: String) -> Result<String, AppError> {
 }
 
 #[tauri::command]
+fn file_head(path: String) -> Result<String, AppError> {
+    admin::file_head(&path)
+}
+
+#[tauri::command]
 async fn close_stream(c: State<'_, Connections>, stream: u32) -> Result<(), AppError> {
     admin::close_stream(&c, stream).await;
     Ok(())
@@ -408,6 +413,7 @@ pub fn run() {
             close_stream,
             save_bytes,
             load_bytes,
+            file_head,
             admin,
             root_init,
             root_unlock,
