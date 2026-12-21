@@ -1,0 +1,179 @@
+//! Client of the admin API (PLANUNG 61, step 5.1): addresses, conversions, connecting to a
+//! node started with `run_node` over TCP and over the local transport.
+
+use alligator::admin_client::*;
+use alligator::cbor::Value;
+use alligator::identity::{Profile, parse_peer_id_text};
+use alligator::multiaddr::parse_multiaddr;
+use alligator::rpc::{close_rpc, invoke_name};
+use alligator::run::{RunOptions, close_node, run_node};
+use alligator::ticket::{Ticket, ticket_text};
+use std::path::PathBuf;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!(
+        "alligator-admin-client-{name}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[test]
+fn host_port_and_network_addresses() {
+    assert_eq!(
+        host_port("127.0.0.1:4100"),
+        Some(("127.0.0.1".into(), 4100))
+    );
+    assert_eq!(host_port("[::1]:7"), Some(("::1".into(), 7)));
+    assert_eq!(host_port("host:0"), None);
+    assert_eq!(host_port("host"), None);
+    assert!(matches!(
+        parse_network_addr("/ip4/127.0.0.1/tcp/4100"),
+        Ok(AdminAddr::Multiaddrs(m)) if m.len() == 1
+    ));
+    assert!(matches!(
+        parse_network_addr("/ip4/127.0.0.1/tcp/1, /ip4/127.0.0.1/tcp/2"),
+        Ok(AdminAddr::Multiaddrs(m)) if m.len() == 2
+    ));
+    assert_eq!(
+        parse_network_addr("example.org:80"),
+        Ok(AdminAddr::HostPort("example.org".into(), 80))
+    );
+    assert!(matches!(
+        parse_network_addr("/ip4/x"),
+        Err(ConnectError::Address(_))
+    ));
+    assert!(matches!(
+        parse_network_addr("nohost"),
+        Err(ConnectError::Address(_))
+    ));
+}
+
+#[test]
+fn json_conversions_keep_order() {
+    let v = Value::Map(vec![
+        (Value::Text("z".into()), Value::Int(1)),
+        (Value::Text("a".into()), Value::Bytes(vec![0xab, 0x01])),
+        (Value::Text("big".into()), Value::Int(1 << 60)),
+    ]);
+    assert_eq!(
+        json_text(&v),
+        r#"{"z":1,"a":"hex:ab01","big":"1152921504606846976"}"#
+    );
+    assert_eq!(key_text(&Value::Int(5)), "5");
+    assert_eq!(map_get(&v, "z"), Some(&Value::Int(1)));
+    assert_eq!(parse_arg("hex:ab01"), Ok(Value::Bytes(vec![0xab, 0x01])));
+    assert!(parse_arg("hex:abc").is_err());
+    assert!(parse_arg("hex:zz").is_err());
+    assert_eq!(parse_arg("42"), Ok(Value::Int(42)));
+    assert_eq!(parse_arg("hello"), Ok(Value::Text("hello".into())));
+    assert_eq!(
+        parse_arg(r#"{"b":[true,null]}"#),
+        Ok(Value::Map(vec![(
+            Value::Text("b".into()),
+            Value::Array(vec![Value::Bool(true), Value::Null])
+        )]))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connects_over_tcp_and_local_transport() {
+    let dir = temp_dir("connect");
+    std::fs::write(dir.join("node.seed"), "11".repeat(32)).unwrap();
+    std::fs::write(
+        dir.join("node.json"),
+        r#"{"v": 1, "seed": "node.seed", "appKey": "admin-client-test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false}"#,
+    )
+    .unwrap();
+    let n = run_node(&dir.join("node.json"), RunOptions::default())
+        .await
+        .unwrap();
+    let seed = [9u8; 32];
+
+    // local transport: admin rights without a token (SPEC 11.1)
+    let local = local_target(&dir.join("node.json"))
+        .unwrap()
+        .expect("local transport");
+    assert_eq!(local.addr, AdminAddr::Local(n.local.clone().unwrap()));
+    assert_eq!(local.peer, n.peer);
+    assert_eq!(local.app_key, "admin-client-test");
+    assert_eq!(local.profile, Profile::Classic);
+    let c = connect_admin(&local, &seed, vec![]).await.unwrap();
+    let status = invoke_name(&c, "admin.status", vec![]).await.unwrap();
+    assert_eq!(
+        map_get(&status, "profile").map(json_text),
+        Some("\"classic\"".into())
+    );
+    let methods: serde_json::Value =
+        serde_json::from_str(&describe_methods(&c).await.unwrap()).unwrap();
+    let list = methods.as_array().unwrap();
+    let status_entry = list.iter().find(|m| m["name"] == "admin.status").unwrap();
+    assert_eq!(status_entry["kind"], 0);
+    assert!(status_entry["desc"].is_string());
+    let names: Vec<&str> = list.iter().map(|m| m["name"].as_str().unwrap()).collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(names, sorted);
+    close_rpc(&c);
+
+    // over TCP: the handshake works, but a closed node (default mode) without roots admits
+    // no one without a token and closes the connection: the call ends locally with 502
+    // (SPEC 6.4, 8.10)
+    let (h, p) = host_port(&n.addresses[0]).unwrap();
+    let tcp = AdminTarget {
+        addr: AdminAddr::HostPort(h, p),
+        ..local.clone()
+    };
+    let c = connect_admin(&tcp, &seed, vec![]).await.unwrap();
+    let e = invoke_name(&c, "admin.status", vec![]).await.unwrap_err();
+    assert_eq!(e.code, 502);
+    close_rpc(&c);
+
+    // the same over a ticket with the TCP address
+    let (h, p) = host_port(&n.addresses[0]).unwrap();
+    let ticket = ticket_text(&Ticket {
+        peer_id: parse_peer_id_text(&n.peer).unwrap(),
+        addrs: vec![parse_multiaddr(&format!("/ip4/{h}/tcp/{p}")).unwrap()],
+        static_ek: None,
+    })
+    .unwrap();
+    let via = ticket_target(&ticket, "admin-client-test").unwrap();
+    assert_eq!(via.profile, Profile::Classic);
+    let c = connect_admin(&via, &seed, vec![]).await.unwrap();
+    assert_eq!(
+        invoke_name(&c, "admin.status", vec![])
+            .await
+            .unwrap_err()
+            .code,
+        502
+    );
+    close_rpc(&c);
+    assert!(matches!(
+        ticket_target("alg1nope", "x"),
+        Err(ConnectError::Address(_))
+    ));
+
+    // wrong app key: handshake fails on every attempt
+    let wrong = AdminTarget {
+        app_key: "other".into(),
+        ..tcp.clone()
+    };
+    assert!(matches!(
+        connect_admin(&wrong, &seed, vec![]).await,
+        Err(ConnectError::Failed(_))
+    ));
+    // unreadable peer ID
+    let bad = AdminTarget {
+        peer: "nope".into(),
+        ..tcp
+    };
+    assert!(matches!(
+        connect_admin(&bad, &seed, vec![]).await,
+        Err(ConnectError::Address(_))
+    ));
+
+    close_node(&n);
+    let _ = std::fs::remove_dir_all(&dir);
+}

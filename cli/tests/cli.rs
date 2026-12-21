@@ -987,3 +987,25 @@ fn run_rejects_wrong_engine_options() {
         r.err
     );
 }
+
+#[test]
+fn ui_command_names_the_missing_app() {
+    let d = temp_dir("alligator-cli");
+    let dir = d.0.as_path();
+    let r = cmd(dir, "de", &["ui", "--program", "fehlt.exe"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.err.contains("Die Oberfläche") && r.err.contains("fehlt.exe"),
+        "{}",
+        r.err
+    );
+    let r = cmd(dir, "en", &["ui", "--program", "missing.exe"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.err.contains("The app") && r.err.contains("missing.exe"),
+        "{}",
+        r.err
+    );
+    assert!(ok(dir, "en", &["--help"]).contains("ui [--program file]"));
+    assert!(ok(dir, "de", &["ui", "--help"]).contains("ui [--program datei]"));
+}

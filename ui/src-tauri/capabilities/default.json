@@ -1,0 +1,7 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "default",
+	"description": "The main window: core functions and the window theme (title bar light/dark); the app's own commands are allowed by default",
+	"windows": ["main"],
+	"permissions": ["core:default", "core:window:allow-set-theme"]
+}

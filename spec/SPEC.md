@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.54)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.55)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1727,6 +1727,7 @@ Knoten: `alligator run [node.json] [--engine rust|node|go] [--program datei]
 `methods`; `--module` wählt `node` von selbst), `go` mit dem Programm `alligator-node`
 oder einem eigenen Programm, das die Bibliothek nutzt. Jede Engine meldet sich mit
 einer JSON-Zeile auf stdout (`peer`, `addresses`, `local`, `discovery`, `methods`).
+`alligator ui` startet die Desktop-App (`alligator-ui` neben dem Befehl, Tauri, seit 0.55).
 `root`, `token` und `ticket` laufen offline mit dem Root-Schlüssel, `node …` spricht mit
 laufenden Knoten (bis 0.51 hieß das Werkzeug `alligator-admin`, bis 0.52 war es in
 TypeScript). Dieser Abschnitt legt fest, was jede
@@ -2323,7 +2324,7 @@ keinen zentralen Load-Balancer.
   genannten Schnittstellen. Ist ein Wert unbekannt (keine Meldung oder älter als 30 s),
   gilt eine `must`-Anforderung an eine Ausstattung (`cores`, `score`, `vram` gesamt,
   `api`) als nicht erfüllt, eine an freie Werte als erfüllt. Die Anwendung KANN den
-  Bedarf beim Aufruf überschreiben (z. B. `call("bild.rendern", args, {wichtig: ["gpu"]})`).
+  Bedarf beim Aufruf überschreiben (z. B. `call("bild.rendern", args, {important: ["gpu"]})`).
   Die Form aus 0.8, `{? "cpu": 0..100, ? "ram": MB, ? "net": KB/s}`, bleibt gültig und
   bedeutet dasselbe wie `{"should": {"cpu": {"free": …}, "ram": …, "net": {"up": …}}}`.
 
@@ -2344,13 +2345,13 @@ keinen zentralen Load-Balancer.
   2. **Bewerten** mit der **erwarteten Wartezeit**:
 
      ```
-     wert = RTT + d × (offen + 1)                           ; kleiner ist besser
+     cost = RTT + d × (open + 1)                            ; kleiner ist besser
      d    = 50 ms / min(8; max(0,05; f))                    ; geschätzte Dauer eines Aufrufs
-     f    = min über r in "important" von leistung(r)          ; der Engpass entscheidet
-     leistung("cpu")  = cpu/100 × punkte_cpu/100
-     leistung("gpu")  = gpu/100 × punkte_gpu/100             ; beste passende GPU, ohne: 0
-     leistung("ram")  = min(1; ram / ram_bedarf)             ; ohne Bedarf: ram / 8192
-     leistung("net") = min(1; netz / netz_bedarf)           ; ohne Bedarf: netz / 10240
+     f    = min über r in "important" von power(r)          ; der Engpass entscheidet
+     power("cpu") = cpu/100 × cpu.score/100
+     power("gpu") = gpu/100 × gpu.score/100                 ; beste passende GPU, ohne: 0
+     power("ram") = min(1; ram / needs.ram)                 ; ohne Bedarf: ram / 8192
+     power("net") = min(1; net / needs.net.up)              ; ohne Bedarf: net / 10240
      ```
 
      Ohne `"important"` gilt `["cpu"]`; mit 100 Punkten ist das die Formel aus 0.8.
@@ -2624,7 +2625,9 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp`, `github.com/jackpal/go-nat-pmp` | `igd-next` | `@achingbrain/nat-port-mapper` (eigenständig, nicht libp2p) |
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` (zu prüfen) |
 | Root-Datei, QR-Code, Passphrase (Befehl `alligator`) | – | `argon2`, `chacha20poly1305`; QR-Code eigene Umsetzung (`qr.rs`); verdeckte Eingabe über die Konsole des Systems, ohne weitere Kiste | – |
-| Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (Version beim Einrichten prüfen) | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
+| Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13; `@tauri-apps/api`, `@tauri-apps/cli`) | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
+| Bedienelemente der Oberfläche | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |
+| Editor (Datalog, `node.json`, Argumente) | – | – | Monaco (`monaco-editor`, `@monaco-editor/react`), erst beim Öffnen geladen; im Installer lokal, ohne Netz |
 | Graph-Editor (Oberfläche) | – | – | React Flow (`@xyflow/react`), nur wenn Workflows beschlossen werden |
 
 ### A.4 Messmethode
@@ -2919,6 +2922,22 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 5, Schritt 5.1, 0.55, 2026-12-21):
+- Desktop-App `alligator-ui` (Tauri 2, React 19, Fluent UI v9) in `ui/`: Shell, Dienste und
+  Erweiterungen in einer Shell mit Docks; grünes Theme,
+  Dunkelmodus als Standard, umschaltbar auf hell; Texte deutsch und englisch.
+- Gegen einen echten Rust-Knoten über den lokalen Transport: verbinden, `admin.status`,
+  17 Methoden aus `$describe` mit Art und Schema, Aufruf mit JSON-Argumenten; die
+  Reihenfolge der Schlüssel bleibt, weil die Tauri-Befehle JSON-Text liefern. Schlüssel
+  und Seeds bleiben im Rust-Teil (eigene Identität `identity.seed` im App-Datenordner).
+- Neues Bibliotheksmodul `admin_client` (Ziel, Verbindung mit Wiederholung, JSON ⇄ CBOR,
+  `describe_methods`), genutzt von `alligator node …` und der App; `alligator ui`.
+- Tests: Rust 175 (davon `admin_client` 3, App 3, Befehl 12 und 12), clippy ohne Befund;
+  Go und TS 165 grün; App-Dienste 14 Tests ohne Browser (`node --test`).
+- Befund: Tauri hängt eine Nonce an `style-src`, dann gilt `'unsafe-inline'` nicht mehr und
+  die Stile von Fluent fehlen; daher `dangerousDisableAssetCspModification: ["style-src"]`
+  (Skripte bleiben mit Nonce bzw. `'self'`).
 
 Im Code geprüft (Ordner neu aufgeteilt, 0.54, 2026-12-21):
 - Ohne `core/`: `spec/`, `js/`, `go/`, `rust/`, `cli/`, `interop/`, `examples/`, alles mit
@@ -3394,6 +3413,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.54 → 0.55 (Oberfläche, Schritt 5.1; Schlüssel der Lastverteilung englisch)
+
+- **13.5**: Alle Schlüssel der Lastverteilung sind englisch wie die übrigen
+  Protokoll-Attribute: `needs` mit `must`/`should`/`important`, `requirement` mit `cores`,
+  `score`, `free`, `net` mit `up`/`down`; Formel mit `cost` und `power`. Am Draht ändert
+  sich nichts, weil es dafür noch keinen Code gab.
+- **11**: `alligator ui` startet die Desktop-App.
+- **A.5**: Schritt 5.1 geprüft.
 
 ### 0.53 → 0.54 (Ordner neu aufgeteilt)
 

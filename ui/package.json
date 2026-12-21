@@ -1,0 +1,30 @@
+{
+	"name": "@alligator/ui",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Desktop app of Alligator v2: Tauri 2 with React (PLANUNG 9.3b, 61)",
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"check": "tsc --noEmit",
+		"test": "node --test \"src/**/*.test.ts\"",
+		"tauri": "tauri"
+	},
+	"dependencies": {
+		"@fluentui/react-components": "9.75.3",
+		"@fluentui/react-icons": "2.0.348",
+		"@tauri-apps/api": "2.13.0",
+		"react": "19.3.1",
+		"react-dom": "19.3.1"
+	},
+	"devDependencies": {
+		"@tauri-apps/cli": "2.13.1",
+		"@types/node": "26.6.12",
+		"@types/react": "19.3.4",
+		"@types/react-dom": "19.3.0",
+		"@vitejs/plugin-react": "6.3.1",
+		"typescript": "7.1.2",
+		"vite": "8.4.5"
+	}
+}

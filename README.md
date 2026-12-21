@@ -13,7 +13,7 @@ Umsetzung in TypeScript, Go und Rust.
 - `rust/` – Bibliothek (Crate `alligator`)
 - `cli/` – der Befehl `alligator` (Rust, nutzt `rust/`)
 - `interop/` – Tests über die Sprachen hinweg; `examples/` – Beispiele
-- später `ui/` – Oberfläche als Tauri-App mit React
+- `ui/` – Desktop-App mit Tauri und React (Befehl `alligator ui`)
 
 Rust ist ein Workspace im Wurzelordner (`Cargo.toml`, `Cargo.lock`, `target/`).
 
@@ -280,3 +280,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   PLANUNG.md, Abschnitt 59; SPEC 0.53.
 - Ordner neu aufgeteilt (ohne `core/`): `spec/`, `js/`, `go/`, `rust/`, `cli/`, `interop/`,
   `examples/`; Rust-Workspace im Wurzelordner. PLANUNG.md, Abschnitt 60; SPEC 0.54.
+- Desktop-App (Phase 5.1) in `ui/`: Tauri 2 mit React und Fluent UI im Stil der
+  Oberfläche mit Erweiterungen und Docks (grün, dunkel oder hell, deutsch oder englisch). Knoten
+  verbinden, Status, Methoden aus `$describe` aufrufen. Bauen: `npm install` und
+  `npx tauri build --debug --no-bundle` in `ui/`; starten mit `alligator ui`.
+  PLANUNG.md, Abschnitt 61; SPEC 0.55.

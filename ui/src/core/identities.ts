@@ -1,0 +1,389 @@
+/**
+ * Contracts (identities) of the services of the Alligator app (PLANUNG 9.3b, 61). Shell, Settings,
+ * Notifications and Commands follow the shell pattern (PLANUNG 9.3b); Connection, Network,
+ * Selection and I18n are Alligator's own. Everything here works without React, so services can be
+ * tested headless; only the shell types reference React components.
+ */
+import type { ComponentType } from "react"
+import { createIdentity, type IDisposable } from "./service-container.ts"
+import type { Emitter, ReadonlyStore, Store } from "./store.ts"
+
+// ---------------------------------------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------------------------------------
+
+/** App settings (layout, sizes, last targets), persisted in localStorage unless `persist: false`. */
+export interface ISettingsService {
+	/** Reads a persisted value; `fallback` when missing, unreadable or storage is unavailable. */
+	get<T>(key: string, fallback: T): T
+	/** Stores a value (JSON-serializable); kept in memory only when storage is unavailable. */
+	set<T>(key: string, value: T): void
+	/** Deletes a stored value. */
+	remove(key: string): void
+}
+/** Identity of the {@link ISettingsService}. */
+export const SettingsServiceIdentity = createIdentity<ISettingsService>("SettingsService")
+
+// ---------------------------------------------------------------------------------------------------------
+// Language
+// ---------------------------------------------------------------------------------------------------------
+
+/** The languages of the app, like the command `alligator` (de/en by system language). */
+export type Lang = "de" | "en"
+/** Texts of the app in both languages. */
+export interface II18nService {
+	/** The current language. */
+	readonly lang: Store<Lang>
+	/** Text for `key` in the current language, `{name}` replaced from `params`; the key itself when unknown. */
+	t(key: string, params?: Record<string, string | number>): string
+	/** Adds texts (e.g. of an extension); later additions win. */
+	addTexts(texts: Partial<Record<Lang, Record<string, string>>>): IDisposable
+}
+/** Identity of the {@link II18nService}. */
+export const I18nServiceIdentity = createIdentity<II18nService>("I18nService")
+
+// ---------------------------------------------------------------------------------------------------------
+// Appearance
+// ---------------------------------------------------------------------------------------------------------
+
+/** Light or dark; dark is the default, the user's choice is kept in the settings. */
+export interface IAppearanceService {
+	readonly dark: Store<boolean>
+}
+/** Identity of the {@link IAppearanceService}. */
+export const AppearanceServiceIdentity = createIdentity<IAppearanceService>("AppearanceService")
+
+// ---------------------------------------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------------------------------------
+
+/** A message shown to the user as a toast. */
+export type Notification = {
+	/** Severity, decides color and icon. */
+	intent: "error" | "warning" | "success" | "info"
+	/** The headline. */
+	title: string
+	/** Optional details below the title. */
+	body?: string
+}
+/** Shows notifications; the UI subscribes to `notifications`, headless they are only emitted. */
+export interface INotificationService {
+	/** Emits every notification passed to `notify`. */
+	readonly notifications: Emitter<Notification>
+	/** Shows a notification. */
+	notify(notification: Notification): void
+}
+/** Identity of the {@link INotificationService}. */
+export const NotificationServiceIdentity = createIdentity<INotificationService>("NotificationService")
+
+// ---------------------------------------------------------------------------------------------------------
+// Commands (one command, two ways: the UI and scripts)
+// ---------------------------------------------------------------------------------------------------------
+
+/** How a command argument is parsed, see {@link CommandArg}. */
+export type CommandArgType = "string" | "number" | "boolean" | "json"
+/** An argument of a command. */
+export type CommandArg = {
+	/** Argument name. */
+	name: string
+	/** Shown in the command list. */
+	description: string
+	/** The command fails without it. */
+	required?: boolean
+	/** How the argument is parsed. Default "string". */
+	type?: CommandArgType
+}
+/** A command, registered with {@link ICommandService.addCommand}. */
+export type CommandDescriptor = {
+	/** Unique id, e.g. `node.connect`. */
+	id: string
+	/** Shown in the command list. */
+	description: string
+	/** Accepted arguments. */
+	args?: CommandArg[]
+	/** Returns any JSON-serializable value. */
+	execute(args: Record<string, unknown>): unknown | Promise<unknown>
+}
+/** A command as listed (without its implementation). */
+export type CommandInfo = Omit<CommandDescriptor, "execute">
+
+/** Registry and runner of commands. */
+export interface ICommandService {
+	/** The registered commands. */
+	readonly commands: ReadonlyStore<CommandInfo[]>
+	/** Registers a command; disposing the result removes it again. */
+	addCommand(descriptor: CommandDescriptor): IDisposable
+	/** Runs a command; string args are converted according to the declared arg types. */
+	execute(id: string, args?: Record<string, unknown>): Promise<unknown>
+}
+/** Identity of the {@link ICommandService}. */
+export const CommandServiceIdentity = createIdentity<ICommandService>("CommandService")
+
+// ---------------------------------------------------------------------------------------------------------
+// Connection: the only way to the Rust part of the app (Tauri commands); never to the network directly
+// ---------------------------------------------------------------------------------------------------------
+
+/** A node to connect to, as the user gives it (SPEC 11.1). */
+export type TargetInput =
+	/** Local transport of a node on this computer: path of its `node.json`. */
+	| { kind: "local", node: string }
+	/** Over the network: ticket `alg1…` or peer ID with address, plus app key and token files. */
+	| { kind: "network", ticket?: string, peer?: string, addr?: string, appKey: string, profile?: "classic" | "pq", tokens: string[] }
+
+/** An open connection to a node, as the Rust part reports it. */
+export type ConnectionInfo = {
+	/** Handle of the connection in the Rust part. */
+	id: number
+	/** Peer ID of the node in text form. */
+	peer: string
+	/** `local` or `network`. */
+	kind: "local" | "network"
+	/** Where it is connected to (path, multiaddrs or host:port). */
+	to: string
+	/** `admin.status` right after connecting. */
+	status: Record<string, unknown>
+}
+
+/** Error of a Tauri command: a code for the text catalog and the parameters. */
+export type AppError = { code: string, params?: Record<string, string | number> }
+
+/** Calls into the Rust part; `invoke` is Tauri's, or a fake in tests and the browser preview. */
+export type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>
+
+/** Connections to nodes through the Rust part. */
+export interface IConnectionService {
+	/** Whether the app runs inside Tauri (false: browser preview without the Rust part). */
+	readonly available: boolean
+	/** Info of the app's Rust part: version and own peer ID. */
+	appInfo(): Promise<{ version: string, peer: string }>
+	/** Opens a connection. */
+	connect(target: TargetInput): Promise<ConnectionInfo>
+	/** Closes a connection. */
+	disconnect(id: number): Promise<void>
+	/** Calls a method with JSON arguments; the result as JSON (bytes as `hex:…`, keys in their order). */
+	call(id: number, method: string, args: unknown[]): Promise<unknown>
+	/** Methods of the node (`$manifest`, `$describe`): kind, description and schemas, sorted by name. */
+	describe(id: number): Promise<MethodInfo[]>
+}
+/** Identity of the {@link IConnectionService}. */
+export const ConnectionServiceIdentity = createIdentity<IConnectionService>("ConnectionService")
+
+/** A method of a node from `$describe` (SPEC 7.2). */
+export type MethodInfo = {
+	name: string
+	/** 0 call, 1 sink, 2 source, 3 duplex, 4 notify (SPEC 7.1). */
+	kind: number
+	desc?: string
+	usage?: string
+	args?: unknown
+	input?: unknown
+	item?: unknown
+	result?: unknown
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Network: the nodes the app is connected to, as stores
+// ---------------------------------------------------------------------------------------------------------
+
+/** A connected node. */
+export type NodeEntry = ConnectionInfo & {
+	/** Methods from `$manifest` and `$describe`, loaded after connecting. */
+	methods: MethodInfo[] | undefined
+}
+
+/** Nodes, their status and methods. */
+export interface INetworkService {
+	/** The connected nodes. */
+	readonly nodes: ReadonlyStore<NodeEntry[]>
+	/** Connects and loads the methods; errors are reported and rethrown. */
+	connect(target: TargetInput): Promise<NodeEntry>
+	/** Closes the connection to a node. */
+	disconnect(id: number): Promise<void>
+	/** Loads `admin.status` again. */
+	refresh(id: number): Promise<void>
+	/** Calls a method on a node. */
+	call(id: number, method: string, args: unknown[]): Promise<unknown>
+}
+/** Identity of the {@link INetworkService}. */
+export const NetworkServiceIdentity = createIdentity<INetworkService>("NetworkService")
+
+// ---------------------------------------------------------------------------------------------------------
+// Selection
+// ---------------------------------------------------------------------------------------------------------
+
+/** What is selected across views. */
+export interface ISelectionService {
+	/** The selected node (connection id). */
+	readonly node: Store<number | undefined>
+	/** The selected method of that node. */
+	readonly method: Store<string | undefined>
+}
+/** Identity of the {@link ISelectionService}. */
+export const SelectionServiceIdentity = createIdentity<ISelectionService>("SelectionService")
+
+// ---------------------------------------------------------------------------------------------------------
+// Shell (layout registry; rendering is done by shell/Shell.tsx, so the service itself also exists headless)
+// ---------------------------------------------------------------------------------------------------------
+
+/** The docks around the central area that hold panels. */
+export type DockId = "left" | "right" | "top" | "bottom"
+/** All docks. */
+export const DOCK_IDS: DockId[] = ["left", "right", "top", "bottom"]
+
+/** A panel (tab in a dock), registered with {@link IShellService.addPanel}. */
+export type PanelDefinition = {
+	/** Unique key, also used in the saved layout. */
+	key: string
+	/** Tab label (already translated, or a text key resolved by the shell). */
+	title: string
+	/** Tab icon. */
+	icon: ComponentType
+	/** The panel's content. */
+	content: ComponentType
+	/** The dock the panel starts in (until the user moves it). */
+	defaultDock: DockId
+	/** Position among the panels of the default dock, lower first. Default 0. */
+	order?: number
+	/** Keep the content mounted while another tab is active. */
+	keepMounted?: boolean
+	/** Panel-specific actions shown in the panel header toolbar. */
+	toolbar?: ComponentType
+	/** The layout workspaces this panel is shown in; default: all of them. */
+	workspaces?: string[]
+}
+
+/**
+ * A workspace: the bar at the top switches between them. All services stay the same, only what is shown
+ * changes.
+ * - "layout": the docks, with an own saved arrangement per workspace (and only its panels)
+ * - "tool": the tool takes the area (no docks)
+ */
+export type WorkspaceDefinition = {
+	/** Unique key. */
+	key: string
+	/** Tab label (text key). */
+	title: string
+	/** Tab icon. */
+	icon?: ComponentType
+	/** Position in the workspace bar, lower first. */
+	order?: number
+	/** Default "layout". */
+	kind?: "layout" | "tool"
+	/** Layout workspaces: only these panels (in addition to `PanelDefinition.workspaces`); default: all. */
+	panels?: string[] | ((panel: PanelDefinition) => boolean)
+	/** Called when the workspace is entered; the result is disposed when it is left. */
+	activate?: () => IDisposable | void
+	/** While false the workspace can't be selected; an active one is left. Default: always. */
+	available?: ReadonlyStore<boolean>
+	/** Shown in the tab's tooltip (text key). */
+	description?: string
+}
+
+/** A toolbar item of a dock, registered with {@link IShellService.addToolbarItem}. */
+export type ToolbarItemDefinition = {
+	/** Unique key. */
+	key: string
+	/** The dock it is shown in. */
+	dock: DockId
+	/** "top": header toolbar of the dock; "bottom": the end of the dock's tab strip. */
+	placement: "top" | "bottom"
+	/** Only shown while this panel is active. */
+	panelKey?: string
+	/** Position among the dock's items, lower first. */
+	order?: number
+	/** The item itself. */
+	component: ComponentType
+}
+
+/** Content of the central area, an overlay or a fullscreen layer. */
+export type ContentDefinition = {
+	/** Unique key. */
+	key: string
+	/** The content. */
+	component: ComponentType
+	/** Stacking order, lower first (below). */
+	order?: number
+}
+
+/** The saved state of one dock. */
+export type DockState = {
+	/** Panel keys in tab order. Keeps keys of panels that are not registered (right now). */
+	panels: string[]
+	/** Key of the active tab. */
+	active?: string
+	/** Only the tab strip is shown. */
+	collapsed: boolean
+	/** Size of the panel area in px (width for left/right, height for top/bottom). */
+	size?: number
+}
+/** The arrangement of the panels in the docks (saved per layout workspace). */
+export type LayoutState = {
+	/** The state of each dock. */
+	docks: Record<DockId, DockState>
+}
+
+/** A registered panel; disposing it removes the panel. */
+export type PanelHandle = IDisposable & {
+	/** The panel's key. */
+	readonly key: string
+	/** Makes the panel the active tab of its dock. */
+	select(): void
+	/** Moves the panel into `dock`, at tab position `index` (default: last). */
+	moveTo(dock: DockId, index?: number): void
+}
+
+/** The layout registry: panels, toolbar items, central content, overlays, workspaces and the dock layout. */
+export interface IShellService {
+	/** The panels of the current layout workspace. */
+	readonly panels: ReadonlyStore<PanelDefinition[]>
+	/** The registered toolbar items. */
+	readonly toolbarItems: ReadonlyStore<ToolbarItemDefinition[]>
+	/** Content of the central area. */
+	readonly centralContent: ReadonlyStore<ContentDefinition[]>
+	/** Layers above the central area. */
+	readonly overlays: ReadonlyStore<ContentDefinition[]>
+	/** Layers above the whole app, docks included (e.g. dialogs). */
+	readonly fullscreen: ReadonlyStore<ContentDefinition[]>
+	/** The dock layout of the current layout workspace. */
+	readonly layout: ReadonlyStore<LayoutState>
+	/** Headless: only the central content and overlays are rendered; all services keep running. */
+	readonly headless: Store<boolean>
+	/** Key of the panel tab currently being dragged. */
+	readonly dragging: Store<string | undefined>
+	/** Registered workspaces by `order`. */
+	readonly workspaces: ReadonlyStore<WorkspaceDefinition[]>
+	/** Key of the active workspace. */
+	readonly activeWorkspace: ReadonlyStore<string>
+
+	/** Registers a panel. */
+	addPanel(panel: PanelDefinition): PanelHandle
+	/** Registers a toolbar item; disposing the result removes it. */
+	addToolbarItem(item: ToolbarItemDefinition): IDisposable
+	/** Adds content to the central area; disposing the result removes it. */
+	addCentralContent(content: ContentDefinition): IDisposable
+	/** Adds a layer above the central area; disposing the result removes it. */
+	addOverlay(content: ContentDefinition): IDisposable
+	/** Content rendered above the whole app; it should render nothing while it isn't needed. */
+	addFullscreen(content: ContentDefinition): IDisposable
+	/** Registers a workspace; disposing the result removes it. */
+	addWorkspace(workspace: WorkspaceDefinition): IDisposable
+	/** Switches to a workspace (ignored while it isn't available). */
+	selectWorkspace(key: string): void
+
+	/** The dock a panel is in, if registered. */
+	dockOf(key: string): DockId | undefined
+	/** Makes a panel the active tab of its dock. */
+	selectPanel(key: string): void
+	/** Moves a panel into `dock`, at tab position `index` (default: last). */
+	movePanel(key: string, dock: DockId, index?: number): void
+	/** Tab click: collapse when it is the active tab of an expanded dock, else select and expand. */
+	activatePanel(key: string): void
+	/** Collapses or expands a dock. */
+	setDockCollapsed(dock: DockId, collapsed: boolean): void
+	/** Sets the size of a dock's panel area in px. */
+	setDockSize(dock: DockId, size: number): void
+	/** Restores the default layout of the current workspace. */
+	resetLayout(): void
+}
+/** Identity of the {@link IShellService}. */
+export const ShellServiceIdentity = createIdentity<IShellService>("ShellService")

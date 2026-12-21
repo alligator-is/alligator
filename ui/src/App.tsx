@@ -1,0 +1,49 @@
+import { useEffect, useId } from "react"
+import {
+	FluentProvider, Toast, ToastBody, Toaster, ToastTitle, useToastController,
+} from "@fluentui/react-components"
+import type { ServiceContainer } from "./core/service-container.ts"
+import { AppearanceServiceIdentity, NotificationServiceIdentity, ShellServiceIdentity } from "./core/identities.ts"
+import Shell from "./shell/Shell.tsx"
+import { ServiceContainerContext, useOptionalService, useStore } from "./shell/use-store.ts"
+import { darkTheme, lightTheme } from "./theme.ts"
+
+/** Shows the notifications of the services as toasts. */
+function Notifications() {
+	const toasterId = useId()
+	const { dispatchToast } = useToastController(toasterId)
+	const notifications = useOptionalService(NotificationServiceIdentity)
+	useEffect(() => notifications?.notifications.on((n) => dispatchToast(
+		<Toast><ToastTitle>{n.title}</ToastTitle>{n.body ? <ToastBody>{n.body}</ToastBody> : null}</Toast>,
+		{ intent: n.intent, timeout: n.intent === "error" ? 8000 : 4000 },
+	)), [notifications, dispatchToast])
+	return <Toaster toasterId={toasterId} position="bottom-end" />
+}
+
+function Body() {
+	const shell = useOptionalService(ShellServiceIdentity)
+	return <>
+		{shell ? <Shell shell={shell} /> : null}
+		<Notifications />
+	</>
+}
+
+/** The app: green theme (dark unless the user chose light), the container, the shell and the toasts. */
+export function App({ container }: { container: ServiceContainer }) {
+	const dark = useStore(container.get(AppearanceServiceIdentity)!.dark)
+	useEffect(() => {
+		document.documentElement.style.colorScheme = dark ? "dark" : "light"
+		document.documentElement.style.background = dark ? darkTheme.colorNeutralBackground1 : lightTheme.colorNeutralBackground1
+		if ("__TAURI_INTERNALS__" in globalThis) {
+			// The window's title bar follows the theme; without Tauri (browser preview) there is none.
+			import("@tauri-apps/api/window").then((w) => w.getCurrentWindow().setTheme(dark ? "dark" : "light")).catch(() => {})
+		}
+	}, [dark])
+	return (
+		<FluentProvider theme={dark ? darkTheme : lightTheme} style={{ height: "100%" }}>
+			<ServiceContainerContext.Provider value={container}>
+				<Body />
+			</ServiceContainerContext.Provider>
+		</FluentProvider>
+	)
+}

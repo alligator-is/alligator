@@ -1,0 +1,171 @@
+/**
+ * Services of the app without browser and without the Rust part (PLANUNG 9.3b: services are tested
+ * headless). The Rust part is replaced by a fake `invoke` that answers like the Tauri commands.
+ */
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { createServiceContainer } from "../core/service-container.ts"
+import {
+	CommandServiceIdentity, I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity,
+	ShellServiceIdentity, type Invoke, type Notification,
+} from "../core/identities.ts"
+import { coreServiceDefinitions, createAppContainer } from "../create-app.ts"
+import { argText, createConnectionService, isAppError } from "./connection-service.ts"
+import { createI18nService, fill, langOf } from "./i18n-service.ts"
+import { errorText } from "./network-service.ts"
+import { createSettingsService } from "./settings-service.ts"
+import { createAppearanceService } from "./appearance-service.ts"
+import { TEXTS } from "../texts.ts"
+
+/** A fake Rust part: one node with two methods; records the calls. */
+function fakeInvoke() {
+	const calls: { command: string, args?: Record<string, unknown> }[] = []
+	let next = 1
+	const invoke: Invoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+		calls.push({ command, args })
+		const answer = (v: unknown) => v as T
+		switch (command) {
+			case "connect": {
+				const target = args?.target as { kind: string, node?: string }
+				if (target.node === "missing.json") throw { code: "nodeConfig", params: { text: "not found" } }
+				return answer(`{"id":${next++},"peer":"peer1","kind":"local","to":"pipe","status":{"version":"0.53","profile":"pq"}}`)
+			}
+			case "describe":
+				return answer(`[{"name":"admin.status","kind":0,"desc":"Status"},{"name":"admin.log","kind":2}]`)
+			case "call":
+				if (args?.method === "boom") throw { code: "callFailed", params: { method: "boom", code: "403", text: "" } }
+				return answer(`{"z":1,"a":${JSON.stringify(args?.args)}}`)
+			case "disconnect":
+				return answer(undefined)
+			default:
+				throw new Error("unknown command " + command)
+		}
+	}
+	return { invoke, calls }
+}
+
+const app = (invoke: Invoke | undefined) =>
+	createAppContainer({ invoke, lang: "de", persist: false })
+
+test("texts: languages, placeholders, both catalogs have the same keys", () => {
+	assert.equal(langOf("de-CH"), "de")
+	assert.equal(langOf("en-US"), "en")
+	assert.equal(langOf(undefined), "en")
+	assert.equal(fill("{a} und {b} {c}", { a: 1, b: "x" }), "1 und x {c}")
+	assert.deepEqual(Object.keys(TEXTS.de).sort(), Object.keys(TEXTS.en).sort())
+	const i18n = createI18nService(createSettingsService({ persist: false }), "de")
+	assert.equal(i18n.t("nodes.connect"), "Verbinden")
+	i18n.lang.set("en")
+	assert.equal(i18n.t("nodes.connect"), "Connect")
+	assert.equal(i18n.t("unknown.key"), "unknown.key")
+	const extra = i18n.addTexts({ en: { "nodes.connect": "Link" } })
+	assert.equal(i18n.t("nodes.connect"), "Link")
+	extra.dispose()
+	assert.equal(i18n.t("nodes.connect"), "Connect")
+})
+
+test("dark is the default; the choice is remembered", () => {
+	const settings = createSettingsService({ persist: false })
+	const appearance = createAppearanceService(settings)
+	assert.equal(appearance.dark.get(), true)
+	appearance.dark.set(false)
+	assert.equal(createAppearanceService(settings).dark.get(), false)
+})
+
+test("the chosen language is remembered in the settings", () => {
+	const settings = createSettingsService({ persist: false })
+	createI18nService(settings, "de").lang.set("en")
+	assert.equal(createI18nService(settings, "de").lang.get(), "en")
+})
+
+test("arguments for the Rust part: hex stays, everything else as JSON", () => {
+	assert.equal(argText("hex:ab01"), "hex:ab01")
+	assert.equal(argText("42"), "\"42\"")
+	assert.equal(argText(42), "42")
+	assert.equal(argText({ a: [1] }), "{\"a\":[1]}")
+	assert.equal(argText(undefined), "null")
+})
+
+test("without Tauri every call fails with noTauri", async () => {
+	const c = createConnectionService(undefined)
+	assert.equal(c.available, false)
+	await assert.rejects(c.connect({ kind: "local", node: "x" }), (e) => isAppError(e) && e.code === "noTauri")
+})
+
+test("network: connect loads $describe, selects the node, calls keep the key order", async () => {
+	const { invoke, calls } = fakeInvoke()
+	const container = app(invoke)
+	const network = container.get(NetworkServiceIdentity)!
+	const selection = container.get(SelectionServiceIdentity)!
+	const node = await network.connect({ kind: "local", node: "node.json" })
+	assert.equal(node.peer, "peer1")
+	assert.deepEqual(node.methods?.map((m) => m.name), ["admin.status", "admin.log"])
+	assert.equal(selection.node.get(), node.id)
+	assert.deepEqual(Object.keys(network.nodes.get()[0]!.status), ["version", "profile"])
+
+	const result = await network.call(node.id, "echo", ["hex:00", "text", 7]) as Record<string, unknown>
+	assert.deepEqual(Object.keys(result), ["z", "a"])
+	assert.deepEqual(result.a, ["hex:00", "\"text\"", "7"])
+
+	selection.method.set("admin.status")
+	await network.disconnect(node.id)
+	assert.equal(network.nodes.get().length, 0)
+	assert.equal(selection.node.get(), undefined)
+	assert.equal(selection.method.get(), undefined)
+	assert.deepEqual(calls.map((c) => c.command), ["connect", "describe", "call", "disconnect"])
+	container.dispose()
+})
+
+test("network: errors become notifications with catalog texts and are rethrown", async () => {
+	const { invoke } = fakeInvoke()
+	const container = app(invoke)
+	const seen: Notification[] = []
+	container.get(NotificationServiceIdentity)!.notifications.on((n) => seen.push(n))
+	const network = container.get(NetworkServiceIdentity)!
+	await assert.rejects(network.connect({ kind: "local", node: "missing.json" }))
+	assert.equal(seen.length, 1)
+	assert.equal(seen[0]!.title, "Verbinden fehlgeschlagen")
+	assert.equal(seen[0]!.body, "node.json nicht lesbar: not found")
+	const i18n = container.get(I18nServiceIdentity)!
+	assert.equal(errorText({ code: "callFailed", params: { method: "boom", code: 403, text: "" } }, i18n), "boom: 403 ")
+	assert.equal(errorText(new Error("plain"), i18n), "plain")
+	container.dispose()
+})
+
+test("commands: one command, two ways", async () => {
+	const { invoke } = fakeInvoke()
+	const container = app(invoke)
+	const commands = container.get(CommandServiceIdentity)!
+	assert.deepEqual(commands.commands.get().map((c) => c.id), ["node.call", "node.connect", "node.disconnect", "node.list"])
+	const r = await commands.execute("node.connect", { target: "{\"kind\":\"local\",\"node\":\"node.json\"}" }) as { id: number, methods: number }
+	assert.equal(r.methods, 2)
+	assert.deepEqual(await commands.execute("node.list"), [{ id: r.id, peer: "peer1", kind: "local", to: "pipe" }])
+	await assert.rejects(commands.execute("node.call", { method: "x" }), /missing required argument "id"/)
+	container.dispose()
+})
+
+test("built-in extensions can be left out; own ones come in through services", () => {
+	const registered: string[] = []
+	const ext = (name: string) => ({
+		friendlyName: name,
+		consumes: [ShellServiceIdentity],
+		factory: () => { registered.push(name); return {} },
+	})
+	const container = createAppContainer({
+		invoke: undefined, lang: "en", persist: false,
+		extensions: [ext("nodes"), ext("methods")], exclude: ["methods"], services: [ext("own")],
+	})
+	assert.deepEqual(registered.sort(), ["nodes", "own"])
+	assert.equal(container.pendingServices.length, 0)
+	assert.equal(container.failedServices.length, 0)
+	container.dispose()
+})
+
+test("all core services start", () => {
+	const container = createServiceContainer("test")
+	container.addServices(...coreServiceDefinitions({ invoke: undefined, lang: "en", persist: false }))
+	assert.deepEqual(container.pendingServices, [])
+	assert.deepEqual(container.failedServices, [])
+	assert.ok(container.get(ShellServiceIdentity)!.workspaces.get().some((w) => w.key === "network"))
+	container.dispose()
+})

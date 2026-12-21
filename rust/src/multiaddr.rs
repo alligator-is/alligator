@@ -366,7 +366,7 @@ async fn dial_one(
     }
 }
 
-type Attempt<'a> = Pin<Box<dyn Future<Output = Result<SecureConn, TransportError>> + 'a>>;
+type Attempt<'a> = Pin<Box<dyn Future<Output = Result<SecureConn, TransportError>> + Send + 'a>>;
 
 /// Connects to `cfg.remote` via a list of multiaddrs (Happy Eyeballs): attempt
 /// i starts 250 ms after attempt i−1, or at once when all running ones have failed. The

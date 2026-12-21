@@ -6,25 +6,22 @@
 //! `node connect` checks the target and remembers it in `admin.target.json`; the other
 //! commands take it from there if no target options are given. Keys never leave the process.
 
-use std::sync::Arc;
-use std::time::Duration;
-
-use alligator::access::token_refs_of;
+use alligator::admin_client::{
+    AdminAddr, AdminTarget, ConnectError, connect_admin, json_text, json_text_at, key_text,
+    map_get, parse_arg, parse_network_addr, plain_json,
+};
 use alligator::api::source;
 use alligator::authorizer::TokenBundle;
 use alligator::cbor::Value;
 use alligator::config::load_node_config;
-use alligator::hello::Hello;
 use alligator::identity::{Profile, create_identity, parse_peer_id_text, peer_id_text};
-use alligator::local::{config_local_path, connect_hello_local};
-use alligator::multiaddr::{connect_addrs, parse_multiaddr};
-use alligator::noise::HandshakeConfig;
+use alligator::local::config_local_path;
+use alligator::multiaddr::parse_multiaddr;
 use alligator::roots::{parse_root_id_text, parse_token_text, root_id_text, token_text};
 use alligator::rpc::{
-    CallError, RpcConfig, RpcConn, Service, close_rpc, create_service, describe, invoke_name,
-    remote_manifest, serve_rpc, stream_recv, stream_result,
+    CallError, RpcConn, close_rpc, describe, invoke_name, remote_manifest, stream_recv,
+    stream_result,
 };
-use alligator::transport::{TransportError, connect_hello};
 use serde_json::Value as J;
 
 use crate::args::{Args, duration_ms, flag, many, one};
@@ -221,25 +218,8 @@ fn target(a: &Args, io: &Io) -> R<Target> {
 }
 
 fn host_port(s: &str) -> R<(String, u16)> {
-    let bad = || fail("addressUnreadable", p!("s" => s));
-    let (h, port) = s.rsplit_once(':').ok_or_else(bad)?;
-    let port: u16 = port.parse().map_err(|_| bad())?;
-    if port == 0 {
-        return Err(bad());
-    }
-    let h = h
-        .strip_prefix('[')
-        .and_then(|x| x.strip_suffix(']'))
-        .unwrap_or(h);
-    Ok((h.to_string(), port))
+    alligator::admin_client::host_port(s).ok_or_else(|| fail("addressUnreadable", p!("s" => s)))
 }
-
-fn client() -> Arc<Service> {
-    create_service(vec![]).expect("empty service")
-}
-
-/// Wait times between attempts; together longer than one handshakeRate window.
-const RETRY_MS: [Option<u64>; 4] = [Some(250), Some(500), Some(1000), None];
 
 /// Connection to the target with the own identity (`admin.seed`), so that the audit log
 /// recognizes the admin (SPEC 11). Locally it also works without: then with a throwaway
@@ -265,194 +245,73 @@ async fn open(t: &Target, a: &Args, io: &mut Io) -> R<RpcConn> {
             (seed, out)
         }
     };
-    let (peer, app_key, profile) = match t {
+    let (target, to) = match t {
         Target::Local {
+            path,
             peer,
             app_key,
             profile,
             ..
-        } => (peer, app_key, *profile),
+        } => (
+            AdminTarget {
+                addr: AdminAddr::Local(path.clone()),
+                peer: peer.clone(),
+                app_key: app_key.clone(),
+                profile: *profile,
+            },
+            path.clone(),
+        ),
         Target::Network {
             peer,
+            addr,
             app_key,
             profile,
             ..
-        } => (peer, app_key, *profile),
-    };
-    let remote = parse_peer_id_text(peer).map_err(text)?;
-    let cfg = HandshakeConfig {
-        profile,
-        app_key,
-        seed: &seed,
-        remote: Some(&remote),
-        ephemeral: None,
-        keys: None,
-        kem_random: None,
-    };
-    let svc = client();
-    let hello = Hello {
-        features: 0,
-        manifest_hash: svc.manifest_hash.clone(),
-        token_refs: token_refs_of(&tokens),
-        ..Hello::default()
-    };
-    let to = match t {
-        Target::Local { path, .. } => path.clone(),
-        Target::Network { addr, .. } => addr.clone(),
-    };
-    // A node lets handshakes beyond its limits fail silently (SPEC 9.3, e.g.
-    // handshakeRate per second); many commands in a row therefore wait briefly.
-    for wait in RETRY_MS {
-        let r: Result<_, String> = match t {
-            Target::Local { path, .. } => connect_hello_local(path, &cfg, &hello)
-                .await
-                .map_err(|e| e.to_string()),
-            Target::Network { addr, .. } if addr.starts_with('/') => {
-                let mas: Vec<Vec<u8>> = addr
-                    .split(',')
-                    .map(|m| parse_multiaddr(m).map_err(text))
-                    .collect::<R<_>>()?;
-                connect_addrs(&mas, &cfg, &hello)
-                    .await
-                    .map_err(|e| format!("{e:?}"))
-            }
-            Target::Network { addr, .. } => {
-                let hp = host_port(addr)?;
-                connect_hello(hp, &cfg, &hello).await.map_err(|e| {
-                    if e == TransportError::Handshake {
-                        "Handshake".into()
-                    } else {
-                        e.to_string()
-                    }
-                })
-            }
-        };
-        match r {
-            Ok(sc) => {
-                return Ok(serve_rpc(
-                    sc,
-                    Some(svc),
-                    RpcConfig {
-                        tokens,
-                        ..RpcConfig::default()
-                    },
-                ));
-            }
-            Err(e) => match wait {
-                Some(ms) => tokio::time::sleep(Duration::from_millis(ms)).await,
-                None => {
-                    return Err(fail("connectFailed", p!("to" => to, "text" => e)));
-                }
-            },
+        } => {
+            let a = if addr.starts_with('/') {
+                parse_network_addr(addr).map_err(|e| match e {
+                    ConnectError::Address(x) | ConnectError::Failed(x) => text(x),
+                })?
+            } else {
+                let (h, p) = host_port(addr)?;
+                AdminAddr::HostPort(h, p)
+            };
+            (
+                AdminTarget {
+                    addr: a,
+                    peer: peer.clone(),
+                    app_key: app_key.clone(),
+                    profile: *profile,
+                },
+                addr.clone(),
+            )
         }
-    }
-    Err(fail("unreachable", p!()))
+    };
+    connect_admin(&target, &seed, tokens)
+        .await
+        .map_err(|e| match e {
+            ConnectError::Address(x) => text(x),
+            ConnectError::Failed(x) => fail("connectFailed", p!("to" => to, "text" => x)),
+        })
 }
 
 /// Value as plain JSON: bytes as `hex:…`, peer IDs in text form.
 pub fn plain(v: &Value, key: Option<&str>) -> J {
-    match v {
-        Value::Null => J::Null,
-        Value::Bool(b) => J::Bool(*b),
-        Value::Int(i) => {
-            if i.unsigned_abs() < (1u128 << 53) {
-                J::from(*i as i64)
-            } else {
-                J::String(i.to_string())
-            }
-        }
-        Value::Float(f) => serde_json::Number::from_f64(*f).map_or(J::Null, J::Number),
-        Value::Text(s) => J::String(s.clone()),
-        Value::Bytes(b) => {
-            if matches!(key, Some("peer-id" | "peer"))
-                && let Ok(p) = alligator::identity::parse_peer_id(b)
-            {
-                return J::String(peer_id_text(&p));
-            }
-            J::String(format!("hex:{}", to_hex(b)))
-        }
-        Value::Array(a) => J::Array(a.iter().map(|x| plain(x, None)).collect()),
-        Value::Map(m) => {
-            let mut o = serde_json::Map::new();
-            for (k, x) in m {
-                let k = match k {
-                    Value::Text(s) => s.clone(),
-                    other => match plain(other, None) {
-                        J::String(s) => s,
-                        j => j.to_string(),
-                    },
-                };
-                let x = plain(x, Some(&k));
-                o.insert(k, x);
-            }
-            J::Object(o)
-        }
-    }
+    plain_json(v, key)
 }
 
 /// Value as one line of JSON; object keys in their order.
 pub fn show(v: &Value) -> String {
-    json_line(v, None)
+    json_text(v)
 }
 
 fn json_line(v: &Value, key: Option<&str>) -> String {
-    match v {
-        Value::Array(a) => format!(
-            "[{}]",
-            a.iter()
-                .map(|x| json_line(x, None))
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-        Value::Map(m) => format!(
-            "{{{}}}",
-            m.iter()
-                .map(|(k, x)| {
-                    let k = match plain(k, None) {
-                        J::String(s) => s,
-                        j => j.to_string(),
-                    };
-                    format!("{}:{}", J::String(k.clone()), json_line(x, Some(&k)))
-                })
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
-        _ => plain(v, key).to_string(),
-    }
-}
-
-fn to_value(j: &J) -> Value {
-    match j {
-        J::Null => Value::Null,
-        J::Bool(b) => Value::Bool(*b),
-        J::Number(n) => match n.as_i64() {
-            Some(i) => Value::Int(i.into()),
-            None => match n.as_u64() {
-                Some(u) => Value::Int(u.into()),
-                None => Value::Float(n.as_f64().unwrap_or(0.0)),
-            },
-        },
-        J::String(s) => Value::Text(s.clone()),
-        J::Array(a) => Value::Array(a.iter().map(to_value).collect()),
-        J::Object(o) => Value::Map(
-            o.iter()
-                .map(|(k, v)| (Value::Text(k.clone()), to_value(v)))
-                .collect(),
-        ),
-    }
+    json_text_at(v, key)
 }
 
 /// Command line argument: `hex:…` = bytes, else JSON, else text.
 pub fn parse_value(s: &str) -> R<Value> {
-    if let Some(h) = s.strip_prefix("hex:") {
-        return from_hex(h)
-            .map(Value::Bytes)
-            .ok_or_else(|| text("invalid hex"));
-    }
-    Ok(match serde_json::from_str::<J>(s) {
-        Ok(j) => to_value(&j),
-        Err(_) => Value::Text(s.to_string()),
-    })
+    parse_arg(s).map_err(text)
 }
 
 fn call_failed(m: &str, e: CallError) -> Fail {
@@ -487,20 +346,8 @@ where
     })
 }
 
-/// Key of a map entry as text.
-fn key_text(k: &Value) -> String {
-    match plain(k, None) {
-        J::String(s) => s,
-        j => j.to_string(),
-    }
-}
-
-/// Entry of a CBOR map by text key.
 fn get<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
-    match v {
-        Value::Map(m) => m.iter().find(|(k, _)| key_text(k) == key).map(|(_, x)| x),
-        _ => None,
-    }
+    map_get(v, key)
 }
 
 /// Map as lines `key  value`, keys sorted; nested values as JSON in their own order.

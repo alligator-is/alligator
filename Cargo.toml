@@ -1,7 +1,7 @@
 # Rust workspace of the monorepo: the library (rust/) and the command `alligator` (cli/);
-# later also the desktop app (ui/src-tauri). One Cargo.lock and one target/ here.
+# the desktop app (ui/src-tauri). One Cargo.lock and one target/ here.
 [workspace]
-members = ["rust", "cli"]
+members = ["rust", "cli", "ui/src-tauri"]
 resolver = "3"
 
 # Argon2id for root files is slow without optimization (also in tests)

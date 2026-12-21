@@ -144,6 +144,11 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
         run_cmd(&a, io)?;
         return Ok(0);
     }
+    if group == "ui" && !flag(&a, "help") {
+        a.positional.remove(0);
+        crate::ui::ui_cmd(&a, io)?;
+        return Ok(0);
+    }
     let f = command(&group, &cmd);
     match f {
         Some(f) if !flag(&a, "help") => {
@@ -153,11 +158,8 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
         }
         _ => {
             io.out(&msg(io.lang, "help", &p!("days" => MAX_DAYS)));
-            Ok(if f.is_some() || group.is_empty() {
-                0
-            } else {
-                2
-            })
+            let known = f.is_some() || matches!(group.as_str(), "" | "run" | "ui");
+            Ok(if known { 0 } else { 2 })
         }
     }
 }

@@ -1705,12 +1705,12 @@ Ergänzt SPEC 13.5. Bisher kennt sie nur **freie** CPU, RAM und Bandbreite. Es f
 schickt sie nur, wenn sie sich ändert.
 
 ```
-hw = {? "cpu":  {"kerne": uint, "punkte": uint},       ; Punkte pro Kern, 100 = Referenz
+hw = {? "cpu":  {"cores": uint, "score": uint},       ; Punkte pro Kern, 100 = Referenz
       ? "ram":  uint,                                  ; gesamt in MB, auf 1 GB gerundet
       ? "gpu":  [* {"vram": uint,                      ; MB, auf 1 GB gerundet
-                    "punkte": uint,                    ; 100 = Referenz
+                    "score": uint,                    ; 100 = Referenz
                     "api": [* tstr]}],                 ; "cuda", "rocm", "metal", "vulkan", "webgpu"
-      ? "netz": {"auf": uint, "ab": uint}}             ; Anschluss in KB/s
+      ? "net": {"up": uint, "down": uint}}             ; Anschluss in KB/s
 ```
 
 - **Punkte** sind grobe Leistungsklassen in Zweierpotenzen (25, 50, 100, 200, 400, …).
@@ -1721,55 +1721,55 @@ hw = {? "cpu":  {"kerne": uint, "punkte": uint},       ; Punkte pro Kern, 100 = 
     hat; das reicht für Server und feste Rollen.
   - Erkennung später und optional: Rust über `wgpu`, Go und Node über `nvidia-smi` bzw.
     Plattform-Werkzeuge.
-- `last` bekommt zwei Felder: `"gpu": 0..100` (freie GPU in %) und `"vram": uint` (freier
+- `load` bekommt zwei Felder: `"gpu": 0..100` (freie GPU in %) und `"vram": uint` (freier
   VRAM in MB).
 
-### 18.2 Bedarf einer Methode (Erweiterung von `"bedarf"` in `$describe`)
+### 18.2 Bedarf einer Methode (Erweiterung von `"needs"` in `$describe`)
 
 ```
-bedarf = {? "muss":    anforderung,       ; harte Grenze: wer sie nicht erfüllt, wird nie gewählt
-          ? "soll":    anforderung,       ; weiche Grenze (wie bisher): nur, wenn kein anderer passt
-          ? "wichtig": [* ressource]}     ; was die Auswahl entscheidet; Standard ["cpu"]
-anforderung = {? "cpu": {? "kerne": uint, ? "punkte": uint, ? "frei": 0..100},
+needs = {? "must":    requirement,      ; harte Grenze: wer sie nicht erfüllt, wird nie gewählt
+         ? "should":  requirement,      ; weiche Grenze (wie bisher): nur, wenn kein anderer passt
+         ? "important": [* resource]}     ; was die Auswahl entscheidet; Standard ["cpu"]
+requirement = {? "cpu": {? "cores": uint, ? "score": uint, ? "free": 0..100},
                ? "ram": uint,                                    ; frei in MB
-               ? "gpu": {? "vram": uint, ? "punkte": uint, ? "api": [* tstr], ? "frei": 0..100},
-               ? "netz": {? "auf": uint, ? "ab": uint}}          ; frei in KB/s
-ressource   = "cpu" / "gpu" / "ram" / "netz"
+               ? "gpu": {? "vram": uint, ? "score": uint, ? "api": [* tstr], ? "free": 0..100},
+               ? "net": {? "up": uint, ? "down": uint}}          ; frei in KB/s
+resource    = "cpu" / "gpu" / "ram" / "net"
 ```
 
-Die bisherige Form `{"cpu", "ram", "netz"}` bleibt gültig und bedeutet dasselbe wie `"soll"`.
+Die bisherige Form `{"cpu", "ram", "net"}` bleibt gültig und bedeutet dasselbe wie `"should"`.
 
 ### 18.3 Beispiele: je nachdem, was für ein Peer man baut
 
-| Peer-Art | Beispiel-Methode | `bedarf` |
+| Peer-Art | Beispiel-Methode | `needs` |
 |---|---|---|
-| Grafik / KI | `bild.rendern`, `ki.antwort` | `{"muss": {"gpu": {"vram": 8192, "api": ["cuda", "vulkan"]}}, "wichtig": ["gpu"]}` |
-| Rechnen | `video.kodieren`, `daten.auswerten` | `{"soll": {"cpu": {"kerne": 8}}, "wichtig": ["cpu"]}` |
-| Speicher / Cache | `cache.suchen`, `index.laden` | `{"muss": {"ram": 16384}, "wichtig": ["ram"]}` |
-| Netz / Dateien / Relay | `datei.hochladen`, `relay.verbinden` | `{"soll": {"netz": {"auf": 10000}}, "wichtig": ["netz"]}` |
-| Alles zusammen | `simulation.starten` | `{"muss": {"gpu": {"vram": 4096}, "ram": 32768}, "wichtig": ["gpu", "cpu", "ram"]}` |
-| Klein und schnell | `echo`, `status` | kein `bedarf` → Standard (freie CPU und Wartezeit) |
+| Grafik / KI | `bild.rendern`, `ki.antwort` | `{"must": {"gpu": {"vram": 8192, "api": ["cuda", "vulkan"]}}, "important": ["gpu"]}` |
+| Rechnen | `video.kodieren`, `daten.auswerten` | `{"should": {"cpu": {"cores": 8}}, "important": ["cpu"]}` |
+| Speicher / Cache | `cache.suchen`, `index.laden` | `{"must": {"ram": 16384}, "important": ["ram"]}` |
+| Netz / Dateien / Relay | `datei.hochladen`, `relay.verbinden` | `{"should": {"net": {"up": 10000}}, "important": ["net"]}` |
+| Alles zusammen | `simulation.starten` | `{"must": {"gpu": {"vram": 4096}, "ram": 32768}, "important": ["gpu", "cpu", "ram"]}` |
+| Klein und schnell | `echo`, `status` | kein `needs` → Standard (freie CPU und Wartezeit) |
 
 Die Anwendung KANN den Bedarf beim Aufruf überschreiben, z. B.
-`call("bild.rendern", args, {wichtig: ["gpu"]})`.
+`call("bild.rendern", args, {important: ["gpu"]})`.
 
 ### 18.4 Auswahl
 
-1. **Filtern:** Anbieter, die `muss` nicht erfüllen, fallen weg. Bleibt keiner übrig,
+1. **Filtern:** Anbieter, die `must` nicht erfüllen, fallen weg. Bleibt keiner übrig,
    endet der Aufruf lokal mit `503`.
 2. **Bewerten** wie bisher nach erwarteter Wartezeit, aber mit der Leistung der
    wichtigen Ressourcen:
 
    ```
-   wert = RTT + 50 ms × (offen + 1) / max(0,05; f)        ; kleiner ist besser
-   f    = min über r in "wichtig" von leistung(r)          ; der Engpass entscheidet
-   leistung("cpu")  = cpu_frei/100 × cpu_punkte/100
-   leistung("gpu")  = gpu_frei/100 × gpu_punkte/100        ; ohne passende GPU: 0
-   leistung("ram")  = min(1; ram_frei / ram_bedarf)        ; ohne Bedarf: ram_frei / 8 GB
-   leistung("netz") = min(1; netz_frei / netz_bedarf)      ; ohne Bedarf: netz_frei / 10 MB/s
+   cost = RTT + 50 ms × (open + 1) / max(0,05; f)         ; kleiner ist besser
+   f    = min über r in "important" von power(r)           ; der Engpass entscheidet
+   power("cpu") = cpu.free/100 × cpu.score/100
+   power("gpu") = gpu.free/100 × gpu.score/100             ; ohne passende GPU: 0
+   power("ram") = min(1; ram.free / needs.ram)             ; ohne Bedarf: ram.free / 8 GB
+   power("net") = min(1; net.free / needs.net.up)          ; ohne Bedarf: net.free / 10 MB/s
    ```
 
-   Ohne `"wichtig"` gilt `["cpu"]`; mit `cpu_punkte = 100` ist das genau die heutige
+   Ohne `"important"` gilt `["cpu"]`; mit `cpu_punkte = 100` ist das genau die heutige
    Formel.
 3. **Zwei zufällig ziehen**, den besseren nehmen (wie bisher), gewichtet nach `f`.
 4. **Messen statt glauben:** Der Aufrufer misst pro (Anbieter, Methode) die tatsächliche
@@ -1787,7 +1787,7 @@ Die Anwendung KANN den Bedarf beim Aufruf überschreiben, z. B.
 - **Wiedererkennbarkeit:** `hw` gibt es nur in groben Klassen. Es geht nur an Peers mit
   Recht auf `load.*` (wie bisher). Ein Knoten KANN `hw` ganz weglassen und wird dann wie
   ein Gerät mit 100 Punkten behandelt.
-- **Kosten:** `hw` etwa 40–80 Byte einmal pro Verbindung; `last` wächst um etwa 8 Byte.
+- **Kosten:** `hw` etwa 40–80 Byte einmal pro Verbindung; `load` wächst um etwa 8 Byte.
   Im Leerlauf weiterhin 0 Byte.
 
 ### 18.6 Einordnung im Plan
@@ -1795,9 +1795,9 @@ Die Anwendung KANN den Bedarf beim Aufruf überschreiben, z. B.
 Gehört zur Lastverteilung in **Phase 4**. Vorher braucht es nichts im Code. Wenn du es
 übernimmst, ändern sich in der SPEC:
 
-- Abschnitt 13.5: `hw`, die neuen Felder in `last`, `bedarf` mit `muss`/`soll`/`wichtig`,
+- Abschnitt 13.5: `hw`, die neuen Felder in `load`, `needs` mit `must`/`should`/`important`,
   die Formel und die Messung,
-- Abschnitt 7.2: die Form von `bedarf`,
+- Abschnitt 7.2: die Form von `needs`,
 - Anhang C: die CDDL,
 - Abschnitt 14: `hw` als Metadatum.
 
@@ -2812,4 +2812,18 @@ besser aufteilen?“ → „ja, so aufteilen“. Seit `admin/` weg ist, trennte 
 | O3 | Rust-Workspace | `Cargo.toml` und `Cargo.lock` im Wurzelordner (Mitglieder `rust`, `cli`, später `ui/src-tauri`), ein `target/`; die Profile für `argon2` und `blake2` im Workspace. |
 | O4 | Pfade | Vektoren `../vectors` → `../spec/vectors` (gleiche Tiefe), Interop baut mit `cargo build --bins` im Wurzelordner und startet `target/debug/…`, dazu `go/bin/alligator-node`; das K8s-Skript bindet den ganzen Ordner ein und baut `-p alligator --bin peer`. |
 | O5 | Namen | unverändert: `@alligator/core`, Go-Modul `alligator`, Crate `alligator`. |
+
+## 61. Phase 5: Oberfläche als Tauri-App – Schritte
+
+Entschieden 2026-12-21: „Tauri-Oberfläche (Phase 5)“, „das UI so machen in der Art wie die
+Oberfläche, so flexibel“; „Style so machen, grün, aber im Darkmode“, „auch Hellmodus umschaltbar machen“. Aufbau wie in 9.3b und R8.
+
+| Schritt | Inhalt |
+|---|---|
+| 5.1 Grundgerüst ✅ | `ui/` mit Tauri 2, React 19, Vite, Fluent UI v9; `core/` (Service-Container, Store) und `shell/` (Docks, Panels, Workspaces); Dienste Settings, Notifications, Commands, I18n (de/en nach Systemsprache), Connection (Tauri-Befehle), Network, Selection. Rust: neues Bibliotheksmodul `admin_client.rs` (Ziel, Verbindung mit Wiederholung, JSON ⇄ CBOR), genutzt vom Befehl und von der App. Tauri-Befehle `connect`, `disconnect`, `call`, `describe`. Erweiterungen „Knoten“ (verbinden, Status) und „Methoden“ (Liste aus `$describe`, Aufruf mit JSON-Argumenten). `alligator ui` startet die App. Tests der Dienste ohne Browser, Rust-Tests für `admin_client`. **Erledigt 2026-12-21:** wie geplant, dazu ein grünes Theme (`#008000` als Markenfarbe) mit Dunkelmodus als Standard und Schalter hell/dunkel, Titelleiste folgt; Sprachschalter DE/EN. Gegen einen echten Knoten bedient (verbinden, Status, 17 Methoden, Aufruf). Befund: Tauris Nonce in `style-src` blockiert die Stile von Fluent (SPEC A.5). |
+| 5.2 Live-Ansichten | `admin.peers` und `admin.log` als Streams → Tauri-Ereignisse; Ansichten Peers, Log, Roots, Gruppen, Tokens, Widerrufe, Konfiguration, Datenschutz. |
+| 5.3 Signieren | Root-Datei, Tokens ausstellen/einschränken/widerrufen, Tickets mit QR (SVG aus `qr.rs`) – alles im Rust-Teil; Passphrase nur kurz durchgereicht, nie gespeichert; Monaco für Datalog, `node.json` und Argumente. |
+| 5.4 Knoten starten | Knoten aus der App mit `run_node` (oder einer Engine wie bei `alligator run`); Symbol im Infobereich. |
+| 5.5 Auslieferung | Icons, Installer (MSI/NSIS, dmg, deb/rpm/AppImage), Autostart, signierte Updates (R10). |
+| 5.6 Abnahme | Ablauf Root → Token → Knoten verwalten in der App gegen Knoten in TS, Go und Rust. |
 

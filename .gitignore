@@ -3,9 +3,11 @@
 node_modules/
 *.tsbuildinfo
 dist-browser/
+/ui/dist/
 
 # Rust (Workspace im Wurzelordner: target/ hier)
 target/
+/ui/src-tauri/gen/
 
 # Go
 /go/bin/

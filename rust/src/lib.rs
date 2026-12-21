@@ -3,6 +3,7 @@
 pub mod access;
 pub mod addrrecord;
 pub mod admin;
+pub mod admin_client;
 pub mod admin_write;
 pub mod api;
 pub mod audit;
