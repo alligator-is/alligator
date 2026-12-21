@@ -4,6 +4,7 @@
 
 pub mod admin;
 pub mod autostart;
+pub mod backup;
 pub mod runner;
 pub mod signing;
 pub mod tray;
@@ -175,6 +176,42 @@ async fn root_unlock(
     passphrase: String,
 ) -> Result<String, AppError> {
     blocking(&keys, move |k| signing::root_unlock(k, &path, &passphrase)).await
+}
+
+/// A suggestion for a new folder: `Documents/Alligator/<name>`, with `-2`, `-3` … when that one
+/// exists and is not empty. None without a documents folder or with a name that is not plain.
+#[tauri::command]
+fn suggest_dir(app: tauri::AppHandle, name: String) -> Option<String> {
+    if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
+        return None;
+    }
+    let base = app.path().document_dir().ok()?.join("Alligator");
+    (1..100)
+        .map(|i| match i {
+            1 => base.join(&name),
+            _ => base.join(format!("{name}-{i}")),
+        })
+        .find(|p| {
+            !p.exists()
+                || p.read_dir()
+                    .map(|mut d| d.next().is_none())
+                    .unwrap_or(false)
+        })
+        .map(|p| p.display().to_string())
+}
+
+#[tauri::command]
+async fn copy_folder(from: String, to: String) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || backup::copy_folder(&from, &to))
+        .await
+        .map_err(|e| admin::app_error("sign", &[("code", "task"), ("text", &e.to_string())]))?
+}
+
+#[tauri::command]
+async fn root_backup(path: String, dir: String) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || signing::root_backup(&path, &dir))
+        .await
+        .map_err(|e| admin::app_error("sign", &[("code", "task"), ("text", &e.to_string())]))?
 }
 
 #[tauri::command]
@@ -499,6 +536,9 @@ pub fn run() {
             root_init,
             root_unlock,
             root_lock,
+            root_backup,
+            suggest_dir,
+            copy_folder,
             root_list,
             token_issue,
             token_inspect,

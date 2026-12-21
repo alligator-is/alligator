@@ -3,20 +3,21 @@
  * node in its own folder that trusts the root, started in the app and connected over the local transport.
  * The passphrase goes to the Rust part once, like in the panel "Keys".
  */
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
 	Body1, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field,
-	makeStyles, Radio, RadioGroup, Spinner, tokens,
+	makeStyles, Radio, RadioGroup, Spinner, Switch, Text, tokens,
 } from "@fluentui/react-components"
-import { CheckmarkCircleRegular, CircleRegular, DismissCircleRegular, KeyMultipleRegular } from "@fluentui/react-icons"
+import { ArrowUndoRegular, CheckmarkCircleFilled, CheckmarkCircleRegular, ChevronDownRegular, ChevronRightRegular, CircleRegular, DismissCircleRegular, PrintRegular, SaveRegular } from "@fluentui/react-icons"
 import { generatePassphrase, PASSPHRASE_MIN } from "../services/passphrase.ts"
+import { printSheet } from "../services/emergency-sheet.ts"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
-	CommandServiceIdentity, NetworkServiceIdentity, RunServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
+	CommandServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
 	type ICommandService, type IShellService,
 } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
-import { firstNetworkPlan, randomAppKey } from "../services/first-network.ts"
+import { firstNetworkPlan, joinPath, randomAppKey } from "../services/first-network.ts"
 import { errorText } from "../services/network-service.ts"
 import { I18nServiceIdentity } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
@@ -27,15 +28,30 @@ import { PathInput } from "./path-input.tsx"
 const open = createStore(false)
 
 const useStyles = makeStyles({
-	form: { display: "flex", flexDirection: "column", gap: "10px" },
-	steps: { display: "flex", flexDirection: "column", gap: "6px", marginTop: "8px" },
-	step: { display: "flex", alignItems: "center", gap: "8px" },
+	surface: { maxWidth: "520px" },
+	form: { display: "flex", flexDirection: "column", gap: "14px" },
+	steps: { display: "flex", flexDirection: "column", gap: "10px", padding: "8px 0" },
+	step: { display: "flex", alignItems: "center", gap: "10px" },
 	hint: { color: tokens.colorNeutralForeground3 },
 	error: { color: tokens.colorPaletteRedForeground1, wordBreak: "break-word" },
+	more: { alignSelf: "flex-start", paddingLeft: 0, minWidth: 0 },
+	advanced: {
+		display: "flex", flexDirection: "column", gap: "8px", padding: "10px 12px",
+		borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground2,
+	},
+	done: { display: "flex", alignItems: "center", gap: "8px" },
+	card: {
+		display: "flex", flexDirection: "column", gap: "6px", padding: "10px 12px",
+		borderRadius: tokens.borderRadiusMedium, border: `1px solid ${tokens.colorNeutralStroke2}`,
+	},
 })
 
 type StepState = "todo" | "busy" | "done" | "failed"
 const STEPS = ["root", "node", "start", "connect"] as const
+const RESTORE_STEPS = ["copy", "start", "connect"] as const
+
+/** Last part of a path. */
+const baseName = (p: string) => p.trim().replace(/[\\/]+$/, "").split(/[\\/]/).pop() ?? ""
 
 /** Waits until `check` gives a value (polling), at most `ms`. */
 async function until<T>(check: () => Promise<T | undefined>, ms: number): Promise<T> {
@@ -57,15 +73,32 @@ function Wizard() {
 	const network = useService(NetworkServiceIdentity)
 	const shell = useService(ShellServiceIdentity)
 	const i18n = useOptionalService(I18nServiceIdentity)
+	const notifications = useOptionalService(NotificationServiceIdentity)
+	const [mode, setMode] = useState<"new" | "restore">("new")
 	const [dir, setDir] = useState("")
+	const [from, setFrom] = useState("")
+	// the passphrase stays until the dialog closes, only for the emergency sheet; never stored
+	const sheetPass = useRef("")
+	const [backedUp, setBackedUp] = useState<string>()
 	const [profile, setProfile] = useState<"pq" | "classic">("pq")
+	// a generated passphrase needs no repetition: it is shown and copied; an own one is typed twice
 	const [pass, setPass] = useState("")
+	const [own, setOwn] = useState(false)
 	const [pass2, setPass2] = useState("")
+	const [kept, setKept] = useState(false)
+	const [advanced, setAdvanced] = useState(false)
 	const [mdns, setMdns] = useState(false)
 	const [steps, setSteps] = useState<Record<string, StepState>>({})
 	const [error, setError] = useState<string>()
-	const [result, setResult] = useState<{ rootId: string, node: string, appKey: string }>()
+	const [result, setResult] = useState<{ rootId?: string, node: string, appKey?: string }>()
 	const busy = Object.values(steps).includes("busy")
+	// on opening: a folder suggestion and a fresh passphrase
+	useEffect(() => {
+		if (!shown) return
+		setPass(generatePassphrase())
+		setOwn(false)
+		void run.suggestDir(t("wizard.dirName")).then((d) => { if (d) setDir((cur) => cur || d) })
+	}, [shown])
 	const close = () => {
 		if (busy) return
 		open.set(false)
@@ -74,27 +107,82 @@ function Wizard() {
 		setResult(undefined)
 		setPass("")
 		setPass2("")
+		setKept(false)
+		setBackedUp(undefined)
+		setMode("new")
+		setFrom("")
+		sheetPass.current = ""
 	}
-	const [generated, setGenerated] = useState(false)
 	const short = pass !== "" && [...pass].length < PASSPHRASE_MIN
-	const ready = dir.trim() !== "" && [...pass].length >= PASSPHRASE_MIN && pass === pass2
+	const mismatch = own && pass2 !== "" && pass2 !== pass
+	const ready = mode === "restore"
+		? from.trim() !== "" && dir.trim() !== ""
+		: dir.trim() !== "" && [...pass].length >= PASSPHRASE_MIN && (!own || pass === pass2) && kept
+	const step = async <T,>(name: string, f: () => Promise<T>): Promise<T> => {
+		setSteps((s) => ({ ...s, [name]: "busy" }))
+		try {
+			const v = await f()
+			setSteps((s) => ({ ...s, [name]: "done" }))
+			return v
+		} catch (e) {
+			setSteps((s) => ({ ...s, [name]: "failed" }))
+			throw e
+		}
+	}
+	const startAndConnect = async (path: string) => {
+		await step("start", async () => {
+			const started = await run.start({ path, engine: "rust" })
+			await until(async () => {
+				await run.refresh()
+				const n = run.nodes.get().find((x) => x.id === started.id)
+				if (n?.state === "failed" || n?.state === "ended") throw n.error ?? new Error(n.state)
+				return n?.state === "running" ? n : undefined
+			}, 20_000)
+		})
+		await step("connect", () => network.connect({ kind: "local", node: path }))
+	}
+	const restore = async () => {
+		setError(undefined)
+		try {
+			const copied = await step("copy", async () => {
+				const c = await run.copyFolder(from, dir)
+				const node = c.files.find((f) => f.endsWith("node.json"))
+				if (!node) throw { code: "noNodeInBackup" }
+				return joinPath(c.dir, node.replaceAll("/", c.dir.includes("\\") ? "\\" : "/"))
+			})
+			await startAndConnect(copied)
+			setResult({ node: copied })
+		} catch (e) {
+			setError(errorText(e, i18n))
+		}
+	}
+	const backup = async () => {
+		const to = await run.pickPath("folder").catch(() => undefined)
+		if (!to) return
+		const done = await run.copyFolder(dir, joinPath(to, baseName(dir))).catch(() => undefined)
+		if (!done) return
+		setBackedUp(done.dir)
+		notifications?.notify({ intent: "success", title: t("backup.done", { count: done.files.length, dir: done.dir }), body: t("backup.nextNetwork") })
+	}
+	const sheet = () => printSheet({
+		title: t("sheet.title"),
+		date: new Date().toLocaleString(i18n?.lang.get()),
+		rows: [
+			[t("signing.passphrase"), sheetPass.current],
+			[t("wizard.rootId"), result?.rootId ?? ""],
+			[t("wizard.appKey"), result?.appKey ?? ""],
+			[t("sheet.folder"), dir],
+			...(backedUp ? [[t("sheet.backup"), backedUp] as [string, string]] : []),
+		],
+		notes: [t("sheet.note1"), t("sheet.note2"), t("sheet.note3")],
+	})
 	const go = async () => {
 		const plan = firstNetworkPlan(dir, profile)
 		const appKey = randomAppKey()
 		setError(undefined)
-		const step = async <T,>(name: string, f: () => Promise<T>): Promise<T> => {
-			setSteps((s) => ({ ...s, [name]: "busy" }))
-			try {
-				const v = await f()
-				setSteps((s) => ({ ...s, [name]: "done" }))
-				return v
-			} catch (e) {
-				setSteps((s) => ({ ...s, [name]: "failed" }))
-				throw e
-			}
-		}
 		try {
 			const root = await step("root", () => signing.createRoot(plan.root, profile, pass))
+			sheetPass.current = pass
 			setPass("")
 			setPass2("")
 			const path = await step("node", async () => {
@@ -105,16 +193,7 @@ function Wizard() {
 				await run.writeConfig(p, JSON.stringify(config, null, "\t") + "\n")
 				return p
 			})
-			await step("start", async () => {
-				const started = await run.start({ path, engine: "rust" })
-				await until(async () => {
-					await run.refresh()
-					const n = run.nodes.get().find((x) => x.id === started.id)
-					if (n?.state === "failed" || n?.state === "ended") throw n.error ?? new Error(n.state)
-					return n?.state === "running" ? n : undefined
-				}, 20_000)
-			})
-			await step("connect", () => network.connect({ kind: "local", node: path }))
+			await startAndConnect(path)
 			setResult({ rootId: root.rootId, node: path, appKey })
 		} catch (e) {
 			setError(errorText(e, i18n))
@@ -124,54 +203,102 @@ function Wizard() {
 		? <CheckmarkCircleRegular style={{ color: tokens.colorPaletteGreenForeground1 }} />
 		: s === "failed" ? <DismissCircleRegular style={{ color: tokens.colorPaletteRedForeground1 }} /> : <CircleRegular style={{ color: tokens.colorNeutralForeground3 }} />
 	const started = Object.keys(steps).length > 0
+	const failed = started && !!error
+	const restoreForm = (
+		<div className={styles.form}>
+			<Body1>{t("wizard.restoreIntro")}</Body1>
+			<Field label={t("wizard.restoreFrom")} required>
+				<PathInput kind="folder" value={from} placeholder={"E:\\…\\mein-netz"} onChange={(_, d) => setFrom(d.value)} onPick={setFrom} />
+			</Field>
+			<Field label={t("wizard.restoreTo")} hint={t("wizard.restoreToHint")} required>
+				<PathInput kind="folder" value={dir} placeholder={"C:\\…\\mein-netz"} onChange={(_, d) => setDir(d.value)} onPick={setDir} />
+			</Field>
+			<Button className={styles.more} appearance="transparent" size="small" onClick={() => setMode("new")}>{t("wizard.toNew")}</Button>
+		</div>
+	)
+	const form = mode === "restore" ? restoreForm : (
+		<div className={styles.form}>
+			<Body1>{t("wizard.intro")}</Body1>
+			<Field label={t("wizard.dir")} required>
+				<PathInput kind="folder" value={dir} placeholder={"C:\\…\\mein-netz"} onChange={(_, d) => setDir(d.value)} onPick={setDir} />
+			</Field>
+			<Field label={t("signing.passphrase")} required
+				hint={own ? t("wizard.passOwnHint") : t("wizard.passHint")}
+				validationMessage={short ? t("error.passphraseShort") : undefined}>
+				<SecretInput key={own ? "own" : "generated"} revealed={!own} value={pass}
+					onChange={(_, d) => { setPass(d.value); setOwn(true); setKept(false) }}
+					onGenerate={() => { setPass(generatePassphrase()); setOwn(false); setPass2(""); setKept(false) }} />
+			</Field>
+			{own ? (
+				<Field label={t("signing.passphraseRepeat")} required validationMessage={mismatch ? t("signing.passphraseMismatch") : undefined}>
+					<SecretInput value={pass2} onChange={(_, d) => setPass2(d.value)} />
+				</Field>
+			) : null}
+			<Checkbox checked={kept} onChange={(_, d) => setKept(!!d.checked)}
+				label={t(own ? "wizard.keptOwn" : "wizard.kept")} />
+			<Button className={styles.more} appearance="transparent" size="small"
+				icon={advanced ? <ChevronDownRegular /> : <ChevronRightRegular />} onClick={() => setAdvanced(!advanced)}>
+				{t("wizard.advanced")}
+			</Button>
+			{advanced ? (
+				<div className={styles.advanced}>
+					<Field label={t("wizard.profile")}>
+						<RadioGroup value={profile} onChange={(_, d) => setProfile(d.value as "pq" | "classic")}>
+							<Radio value="pq" label={t("wizard.profilePq")} />
+							<Radio value="classic" label={t("wizard.profileClassic")} />
+						</RadioGroup>
+					</Field>
+					<Switch checked={mdns} label={t("wizard.mdns")} onChange={(_, d) => setMdns(d.checked)} />
+				</div>
+			) : null}
+			<Button className={styles.more} appearance="transparent" size="small" icon={<ArrowUndoRegular />} onClick={() => setMode("restore")}>{t("wizard.toRestore")}</Button>
+		</div>
+	)
+	const progress = (
+		<div className={styles.steps} role="list" aria-label={t("wizard.progress")}>
+			{(mode === "restore" ? RESTORE_STEPS : STEPS).map((s) => <div key={s} className={styles.step} role="listitem" data-step={s} data-state={steps[s] ?? "todo"}>{icon(steps[s])}<Body1>{t("wizard.step." + s)}</Body1></div>)}
+			{error ? <Caption1 role="alert" className={styles.error}>{error}</Caption1> : null}
+		</div>
+	)
+	const done = result ? (
+		<div className={styles.form} data-wizard="done">
+			<div className={styles.done}>
+				<CheckmarkCircleFilled fontSize={24} style={{ color: tokens.colorPaletteGreenForeground1 }} />
+				<Text weight="semibold">{t(mode === "restore" ? "wizard.restored" : "wizard.done")}</Text>
+			</div>
+			{result.rootId ? <Field label={t("wizard.rootId")}><IdText id={result.rootId} keep={14} /></Field> : null}
+			{result.appKey ? <Field label={t("wizard.appKey")} hint={t("wizard.appKeyHint")}><SecretText text={result.appKey} /></Field> : null}
+			{mode === "new" ? (
+				<div className={styles.card}>
+					<Text weight="semibold">{t("wizard.backupTitle")}</Text>
+					<Caption1 className={styles.hint}>{t("wizard.backupHint")}</Caption1>
+					<div className={styles.done}>
+						<Button icon={<SaveRegular />} onClick={() => void backup()}>{t("backup.create")}</Button>
+						<Button icon={<PrintRegular />} onClick={sheet}>{t("sheet.print")}</Button>
+					</div>
+					{backedUp ? <Caption1 className={styles.hint}>{t("wizard.backedUp", { dir: backedUp })}</Caption1> : null}
+				</div>
+			) : <Caption1 className={styles.hint}>{t("wizard.restoredHint")}</Caption1>}
+			{mode === "new" ? <Caption1 className={styles.hint}>{t("wizard.next")}</Caption1> : null}
+		</div>
+	) : null
 	return (
 		<Dialog open={shown} onOpenChange={(_, d) => { if (!d.open) close() }} modalType={busy ? "alert" : "modal"}>
-			<DialogSurface aria-label={t("wizard.title")}>
+			<DialogSurface className={styles.surface} aria-label={t("wizard.title")}>
 				<DialogBody>
-					<DialogTitle>{t("wizard.title")}</DialogTitle>
+					<DialogTitle>{t(mode === "restore" ? "wizard.toRestore" : "wizard.title")}</DialogTitle>
 					<DialogContent>
-						<div className={styles.form}>
-							<Body1>{t("wizard.intro")}</Body1>
-							<Field label={t("wizard.dir")} hint={t("wizard.dirHint")} required>
-								<PathInput kind="folder" value={dir} disabled={started} placeholder={"C:\\…\\mein-netz"} onChange={(_, d) => setDir(d.value)} onPick={setDir} />
-							</Field>
-							<RadioGroup layout="horizontal" value={profile} disabled={started} onChange={(_, d) => setProfile(d.value as "pq" | "classic")}>
-								<Radio value="pq" label={t("signing.profilePq")} />
-								<Radio value="classic" label={t("signing.profileClassic")} />
-							</RadioGroup>
-							<Field label={t("signing.passphrase")} hint={t("wizard.passHint")} validationMessage={short ? t("error.passphraseShort") : undefined} required>
-								<SecretInput value={pass} disabled={started} onChange={(_, d) => { setPass(d.value); setGenerated(false) }} />
-							</Field>
-							<Field label={t("signing.passphraseRepeat")} validationMessage={pass2 && pass !== pass2 ? t("signing.passphraseMismatch") : undefined} required>
-								<SecretInput value={pass2} disabled={started} onChange={(_, d) => { setPass2(d.value); setGenerated(false) }} />
-							</Field>
-							<div>
-								<Button size="small" icon={<KeyMultipleRegular />} disabled={started} onClick={() => { const p = generatePassphrase(); setPass(p); setPass2(p); setGenerated(true) }}>{t("passphrase.generate")}</Button>
-							</div>
-							{generated && !started ? <Caption1 className={styles.hint}>{t("passphrase.generated")}</Caption1> : null}
-							<Checkbox checked={mdns} disabled={started} label={t("wizard.mdns")} onChange={(_, d) => setMdns(!!d.checked)} />
-							{started ? (
-								<div className={styles.steps} role="list" aria-label={t("wizard.progress")}>
-									{STEPS.map((s) => <div key={s} className={styles.step} role="listitem" data-step={s} data-state={steps[s] ?? "todo"}>{icon(steps[s])}<Body1>{t("wizard.step." + s)}</Body1></div>)}
-								</div>
-							) : null}
-							{error ? <Caption1 role="alert" className={styles.error}>{error}</Caption1> : null}
-							{result ? (
-								<div className={styles.form} data-wizard="done">
-									<Body1>{t("wizard.done")}</Body1>
-									<Field label={t("wizard.rootId")}><IdText id={result.rootId} keep={14} /></Field>
-									<Field label={t("wizard.appKey")} hint={t("wizard.appKeyHint")}><SecretText text={result.appKey} /></Field>
-									<Caption1 className={styles.hint}>{t("wizard.next")}</Caption1>
-								</div>
-							) : null}
-						</div>
+						{result ? done : started ? progress : form}
 					</DialogContent>
 					<DialogActions>
 						{result ? <>
 							<Button appearance="primary" onClick={() => { close(); shell.selectWorkspace("overview") }}>{t("wizard.toOverview")}</Button>
 							<Button onClick={() => { close(); shell.selectWorkspace("sign") }}>{t("wizard.toSign")}</Button>
+						</> : failed ? <>
+							<Button appearance="primary" onClick={() => { setSteps({}); setError(undefined); setKept(false); if (mode === "new") { setPass(generatePassphrase()); setOwn(false) } }}>{t("wizard.back")}</Button>
+							<Button onClick={close}>{t("wizard.cancel")}</Button>
 						</> : <>
-							<Button appearance="primary" disabled={!ready || busy || (started && !error)} onClick={() => void go()}>{t("wizard.create")}</Button>
+							<Button appearance="primary" disabled={!ready || started} onClick={() => void (mode === "restore" ? restore() : go())}>{t(mode === "restore" ? "wizard.restore" : "wizard.create")}</Button>
 							<Button disabled={busy} onClick={close}>{t("wizard.cancel")}</Button>
 						</>}
 					</DialogActions>

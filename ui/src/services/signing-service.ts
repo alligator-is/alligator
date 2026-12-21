@@ -3,7 +3,7 @@ import { createStore } from "../core/store.ts"
 import {
 	I18nServiceIdentity, NotificationServiceIdentity, SettingsServiceIdentity, SigningServiceIdentity,
 	type AppError, type II18nService, type INotificationService, type ISettingsService, type ISigningService, type Invoke,
-	type IssuedEntry, type IssuedToken, type Revoked, type RootInfo, type TokenInfo,
+	type IssuedEntry, type IssuedToken, type Revoked, type RootBackup, type RootInfo, type TokenInfo,
 } from "../core/identities.ts"
 import { errorText } from "./network-service.ts"
 
@@ -58,6 +58,7 @@ export function createSigningService(
 		selected,
 		createRoot: async (path, profile, passphrase) => opened(await run("signing.rootFailed", "root_init", { path, profile, passphrase })),
 		unlock: async (path, passphrase) => opened(await run("signing.unlockFailed", "root_unlock", { path, passphrase })),
+		backup: (path, dir) => run<RootBackup>("backup.failed", "root_backup", { path, dir }),
 		async lock(path) {
 			await run("signing.lockFailed", "root_lock", { path })
 			await refresh()

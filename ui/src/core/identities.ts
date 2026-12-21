@@ -328,6 +328,9 @@ export type TicketInfo = {
 	qr: { svg: string, version: number, size: number, large: boolean } | null, warning: string | null,
 }
 
+/** Result of a root backup: the folder and the names of the copied files (root file first). */
+export type RootBackup = { dir: string, files: string[] }
+
 /** Signing in the Rust part; the UI passes the passphrase once to unlock and never keeps it. */
 export interface ISigningService {
 	/** The unlocked roots (refreshed regularly: they lock themselves after 15 minutes without use). */
@@ -337,6 +340,8 @@ export interface ISigningService {
 	createRoot(path: string, profile: "pq" | "classic", passphrase: string): Promise<RootInfo>
 	unlock(path: string, passphrase: string): Promise<RootInfo>
 	lock(path: string): Promise<void>
+	/** Copies a root file with its `.id` and `.revocations` into `dir`; no passphrase needed. */
+	backup(path: string, dir: string): Promise<RootBackup>
 	refresh(): Promise<void>
 	issue(input: IssueInput): Promise<IssuedToken>
 	inspect(token: string, root: string): Promise<TokenInfo>
@@ -411,6 +416,10 @@ export interface IRunService {
 	 * when cancelled or without the Rust part. `start` is where it opens, `filter` the file types.
 	 */
 	pickPath(kind: PickKind, start?: string, filter?: PathFilter): Promise<string | undefined>
+	/** A free folder `Documents/Alligator/<name>` (or `<name>-2` …); undefined without the Rust part. */
+	suggestDir(name: string): Promise<string | undefined>
+	/** Copies every file of folder `from` into `to` (missing or empty) and compares the copies. */
+	copyFolder(from: string, to: string): Promise<RootBackup>
 	/** Nodes that start with the app (by path of `node.json`). */
 	readonly autostartNodes: ReadonlyStore<StartInput[]>
 	setNodeAutostart(input: StartInput, on: boolean): Promise<void>

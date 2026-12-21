@@ -315,6 +315,11 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   auswählen (Erstes Netz, neuer Knoten, `node.json`, Root-Datei, Widerrufe, Dateien bei
   Methoden). Beim Anlegen eines Roots schlägt „Passphrase erzeugen“ eine starke Passphrase
   vor; mindestens 12 Zeichen auch im Assistenten.
+- App, Sicherung: Der Assistent „Erstes Netz einrichten“ schlägt Ordner und Passphrase vor
+  (Rest unter „Erweitert“), sichert am Ende den ganzen Netz-Ordner und druckt ein
+  Notfallblatt mit Passphrase, Root-ID und App-Key; „Aus Sicherung wiederherstellen“
+  kopiert ihn zurück, startet den Knoten und verbindet die App. Unter „Signieren“ sichert
+  „Sicherung erstellen“ eine Root-Datei mit `.id` und `.revocations`.
 - Lastverteilung, Schritt 4e.1: Auswahl des Anbieters als reine Funktionen in TS, Go und
   Rust, gleich nach `vectors/balance.json` (Filtern nach `must`, Stufen, erwartete
   Wartezeit, zwei gewichtet ziehen, fest nach Schlüssel, reihum, Pausen nach Ausfällen,

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
 	Button, Caption1, Field, Input, makeStyles, Popover, PopoverSurface, PopoverTrigger, Text, Textarea, tokens, Tooltip, type ButtonProps, type InputProps,
 } from "@fluentui/react-components"
-import { CopyRegular, EditRegular, EyeOffRegular, EyeRegular } from "@fluentui/react-icons"
+import { CopyRegular, EditRegular, EyeOffRegular, EyeRegular, SparkleRegular } from "@fluentui/react-icons"
 import {
 	AppearanceServiceIdentity, I18nServiceIdentity, NetworkServiceIdentity, NicknameServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
 	type INetworkService, type NodeEntry,
@@ -361,11 +361,25 @@ export function SecretArea({ value, onChange, label }: { value: string, onChange
 }
 
 /** A passphrase field: hidden; the eye shows it in clear text, the button copies it. */
-export function SecretInput(props: Omit<InputProps, "type" | "contentAfter"> & { value: string }) {
-	const [open, setOpen] = useState(false)
+export function SecretInput({ onGenerate, revealed, ...props }: Omit<InputProps, "type" | "contentAfter"> & {
+	value: string
+	/** Shows a button that fills in a generated value (the field then shows it in clear text). */
+	onGenerate?: () => void
+	/** Shown in clear text from the start. */
+	revealed?: boolean
+}) {
+	const t = useText()
+	const [open, setOpen] = useState(!!revealed)
 	return (
 		<Input {...props} type={open ? "text" : "password"} autoComplete="off" spellCheck={false}
+			input={{ style: open ? { fontFamily: tokens.fontFamilyMonospace } : undefined }}
 			contentAfter={<>
+				{onGenerate ? (
+					<Tooltip content={t("passphrase.generate")} relationship="label">
+						<Button size="small" appearance="transparent" icon={<SparkleRegular />} disabled={props.disabled} data-generate=""
+							onClick={() => { onGenerate(); setOpen(true) }} />
+					</Tooltip>
+				) : null}
 				<EyeButton open={open} onToggle={setOpen} secret />
 				<CopyButton text={props.value} disabled={!props.value} />
 			</>} />

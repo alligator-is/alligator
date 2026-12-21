@@ -21,6 +21,7 @@ import { ConfirmButton, IdInput, IdText, LongText, SecretInput, shortId, timeTex
 import { MASK } from "../services/privacy.ts"
 import { NODE_JSON, PathInput } from "./path-input.tsx"
 import { generatePassphrase, PASSPHRASE_MIN } from "../services/passphrase.ts"
+import { RootBackupButton } from "./root-backup.tsx"
 
 /** Own peer IDs of the app (`pq`, `classic`), or undefined (browser preview). */
 export function useOwnPeers(): { pq: string, classic: string } | undefined {
@@ -50,6 +51,8 @@ export function KeysPanel() {
 	const creating = mode === "create"
 	const mismatch = creating && repeat !== "" && repeat !== passphrase
 	const [generated, setGenerated] = useState(false)
+	const [checking, setChecking] = useState(false)
+	const checkCopy = (_: unknown, copy: string) => { setMode("unlock"); setPath(copy); setPassphrase(""); setRepeat(""); setChecking(true) }
 	const short = creating && passphrase !== "" && [...passphrase].length < PASSPHRASE_MIN
 	const ready = path.trim() !== "" && passphrase !== "" && (!creating || (repeat === passphrase && !short))
 	const submit = () => {
@@ -82,6 +85,7 @@ export function KeysPanel() {
 							</Button>
 						) : null}
 					</div>
+					<RootBackupButton size="small" appearance="subtle" iconOnly root={r.path} onDone={checkCopy} />
 					<Tooltip content={t("signing.lock")} relationship="label">
 						<Button size="small" appearance="subtle" icon={<LockClosedRegular />} onClick={(e) => {
 							e.stopPropagation()
@@ -96,7 +100,7 @@ export function KeysPanel() {
 					<Radio value="create" label={t("signing.modeCreate")} />
 				</RadioGroup>
 				<Field label={t("signing.rootFile")} hint={creating ? t("signing.rootFileNewHint") : t("signing.rootFileHint")}>
-					<PathInput kind={creating ? "save" : "open"} filter={["Root", ["root"]]} value={path} placeholder={"C:\\…\\root.root"} onChange={(_, d) => setPath(d.value)} onPick={setPath} />
+					<PathInput kind={creating ? "save" : "open"} filter={["Root", ["root"]]} value={path} placeholder={"C:\\…\\root.root"} onChange={(_, d) => { setPath(d.value); setChecking(false) }} onPick={(p) => { setPath(p); setChecking(false) }} />
 				</Field>
 				{creating ? (
 					<RadioGroup layout="horizontal" value={profile} onChange={(_, d) => setProfile(d.value as "pq" | "classic")}>
@@ -105,23 +109,23 @@ export function KeysPanel() {
 					</RadioGroup>
 				) : null}
 				<Field label={t("signing.passphrase")} validationMessage={short ? t("error.passphraseShort") : undefined}>
-					<SecretInput value={passphrase} onChange={(_, d) => { setPassphrase(d.value); setGenerated(false) }}
+					<SecretInput key={generated ? "generated" : "typed"} revealed={generated} value={passphrase} onChange={(_, d) => { setPassphrase(d.value); setGenerated(false) }}
+						onGenerate={creating ? () => { const p = generatePassphrase(); setPassphrase(p); setRepeat(p); setGenerated(true) } : undefined}
 						onKeyDown={(e) => { if (e.key === "Enter" && ready && !creating) submit() }} />
 				</Field>
-				{creating ? (
+				{creating && !generated ? (
 					<Field label={t("signing.passphraseRepeat")} validationMessage={mismatch ? t("signing.passphraseMismatch") : undefined}>
 						<SecretInput value={repeat} onChange={(_, d) => { setRepeat(d.value); setGenerated(false) }} />
 					</Field>
 				) : null}
-				{creating ? (
-					<div>
-						<Button size="small" icon={<KeyMultipleRegular />} onClick={() => { const p = generatePassphrase(); setPassphrase(p); setRepeat(p); setGenerated(true) }}>{t("passphrase.generate")}</Button>
-					</div>
-				) : null}
 				{creating && generated ? <Caption1 className={styles.hint}>{t("passphrase.generated")}</Caption1> : null}
-				<Button appearance="primary" icon={creating ? <KeyMultipleRegular /> : <LockOpenRegular />} disabled={!ready || action.busy} onClick={submit}>
-					{creating ? t("signing.create") : t("signing.unlock")}
-				</Button>
+				{checking && !creating ? <Caption1 className={styles.hint}>{t("backup.checkHint")}</Caption1> : null}
+				<div className={styles.row}>
+					<Button appearance="primary" icon={creating ? <KeyMultipleRegular /> : <LockOpenRegular />} disabled={!ready || action.busy} onClick={() => { setChecking(false); submit() }}>
+						{creating ? t("signing.create") : t("signing.unlock")}
+					</Button>
+					{!creating ? <RootBackupButton root={path} disabled={action.busy} onDone={checkCopy} /> : null}
+				</div>
 				<Caption1 className={styles.hint}>{t("signing.passphraseNote")}</Caption1>
 			</div>
 		</div>
