@@ -6,6 +6,7 @@ import { AddRegular, BroomRegular, ChevronDownRegular, ChevronRightRegular, Dism
 import { createStore, subscribeAll } from "../core/store.ts"
 import { nodeRows, samePath, toConnect, toDisconnect, type NodeRow } from "../services/node-rows.ts"
 import { lanOf, withLan } from "../services/lan.ts"
+import { parseInvitation } from "../services/invite.ts"
 import { NewNode, StartForm } from "./run-panels.tsx"
 import { useAction } from "./access-panels.tsx"
 import { defineService, type IDisposable } from "../core/service-container.ts"
@@ -192,7 +193,13 @@ function ConnectDevice({ onDone }: { onDone: () => void }) {
 				</Field>
 			) : <>
 				<Field label={t("nodes.ticket")} hint={t("nodes.ticketHint")}>
-					<SecretInput value={form.ticket} onChange={(_, d) => setForm({ ticket: d.value })} />
+					<SecretInput value={form.ticket} onChange={(_, d) => {
+						// a pasted invitation fills the connection code, the permissions and the app key at once
+						const inv = parseInvitation(d.value)
+						if (inv.ticket && (inv.tokens.length > 0 || inv.appKey !== undefined)) {
+							setForm({ ticket: inv.ticket, ...(inv.tokens.length ? { tokens: inv.tokens.join("\n") } : {}), ...(inv.appKey !== undefined ? { appKey: inv.appKey } : {}) })
+						} else setForm({ ticket: d.value })
+					}} />
 				</Field>
 				<Field label={t("nodes.appKey")} hint={t("nodes.appKeyHint")} required>
 					<SecretInput value={form.appKey} onChange={(_, d) => setForm({ appKey: d.value })} />

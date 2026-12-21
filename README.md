@@ -324,6 +324,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   und verbundenen Knoten; selbst gestartete verbindet die App von allein) und Zugang (Recht
   vergeben, die Passphrase fragt ein kleiner Dialog beim Unterschreiben). Sprache, Design,
   Autostart, Updates und die Expertenansicht liegen hinter dem Zahnrad.
+- App, Zugang: „Wer darf was“ getrennt nach Personen und Knoten, mit Entziehen und Erneuern;
+  „Jemanden einladen“ in drei Schritten (für wen, was, wie lange) ergibt eine Einladung zum
+  Kopieren, die unter „Gerät verbinden“ eingefügt wird.
 - Lastverteilung, Schritt 4e.1: Auswahl des Anbieters als reine Funktionen in TS, Go und
   Rust, gleich nach `vectors/balance.json` (Filtern nach `must`, Stufen, erwartete
   Wartezeit, zwei gewichtet ziehen, fest nach Schlüssel, reihum, Pausen nach Ausfällen,

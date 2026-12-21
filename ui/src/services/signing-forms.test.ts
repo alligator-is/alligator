@@ -56,3 +56,25 @@ test("signing service: commands, unlocked roots, errors reported", async () => {
 		s.dispose()
 	}
 })
+
+test("access rows, grantable methods and the invitation text", async () => {
+	const { accessRows, grantable, invitationText, parseInvitation } = await import("./invite.ts")
+	const e = (holder: string, issuedMs: number, expiresMs: number, revokedMs?: number) =>
+		({ issuedMs, expiresMs, rootId: "r", profile: "pq" as const, holder, rights: [], prefixes: [], groups: [], out: null, revokedMs })
+	const day = 86_400_000
+	const rows = accessRows([e("old", 1, 2), e("b", 5, 10 * day), e("a", 6, 3 * day), e("gone", 7, 50 * day, 8)], day)
+	assert.deepEqual(rows.map((r) => [r.entry.holder, r.state, r.daysLeft]), [["a", "valid", 2], ["b", "valid", 9], ["gone", "revoked", 49], ["old", "expired", 0]])
+	assert.deepEqual(grantable([{ name: "chat.send", kind: 0 }, { name: "admin.status", kind: 0 }, { name: "$describe", kind: 0 }, { name: "node.load.get", kind: 0 }, { name: "chat.read", kind: 2 }, { name: "chat.send", kind: 0 }]), ["chat.read", "chat.send"])
+	const text = invitationText({ ticket: "alg1abc", token: "alt1def", appKey: "mein netz ü" })
+	assert.equal(text.split(" ").length, 3)
+	assert.deepEqual(parseInvitation(text), { ticket: "alg1abc", tokens: ["alt1def"], appKey: "mein netz ü" })
+	assert.deepEqual(parseInvitation("  alg1x\nalt1y alt1z "), { ticket: "alg1x", tokens: ["alt1y", "alt1z"] })
+})
+
+test("holder kind: chosen when inviting, else a node when known as one", async () => {
+	const { holderKind } = await import("./invite.ts")
+	assert.equal(holderKind("a", { a: "person" }, ["a"]), "person")
+	assert.equal(holderKind("b", {}, ["b"]), "node")
+	assert.equal(holderKind("c", {}, ["b"]), "person")
+	assert.equal(holderKind("d", { d: "node" }, []), "node")
+})

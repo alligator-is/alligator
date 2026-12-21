@@ -407,8 +407,9 @@ export function TicketPanel() {
 /** Registers the signing panels in the area "Access". */
 export function addSigning(shell: IShellService): IDisposable {
 	const parts = [
-		shell.addPanel({ key: "keys", title: "signing.keys", icon: KeyMultipleRegular, content: KeysPanel, defaultDock: "left", order: 10, workspaces: ["access"] }),
-		shell.addPanel({ key: "ticket", title: "signing.ticketTitle", icon: QrCodeRegular, content: TicketPanel, defaultDock: "bottom", order: 10, workspaces: ["access"] }),
+		shell.addPanel({ key: "keys", title: "signing.keys", icon: KeyMultipleRegular, content: KeysPanel, defaultDock: "left", order: 10, workspaces: ["access"], expert: true }),
+		shell.addPanel({ key: "issue", title: "signing.issueTitle", icon: SignatureRegular, content: IssuePanel, defaultDock: "bottom", order: 5, workspaces: ["access"], expert: true }),
+		shell.addPanel({ key: "ticket", title: "signing.ticketTitle", icon: QrCodeRegular, content: TicketPanel, defaultDock: "bottom", order: 10, workspaces: ["access"], expert: true }),
 		shell.addPanel({ key: "inspect", title: "signing.inspectTitle", icon: DocumentSearchRegular, content: InspectPanel, defaultDock: "bottom", order: 20, workspaces: ["access"], expert: true }),
 	]
 	return { dispose: () => parts.forEach((p) => p.dispose()) }

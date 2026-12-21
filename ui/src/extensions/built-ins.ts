@@ -18,11 +18,12 @@ import { firstNetworkExtension } from "./first-network.tsx"
 import { overviewExtension } from "./overview.tsx"
 import { centerViewsExtension } from "./center-views.tsx"
 import { issuedExtension } from "./issued-panel.tsx"
+import { accessViewExtension } from "./access-view.tsx"
 
 export const BUILT_INS: AnyServiceDefinition[] = [
 	nodesExtension, methodsExtension, peersExtension, logExtension, accessExtension, settingsExtension, signingExtension, runExtension,
 	settingsDialogExtension, statusBarExtension, paletteExtension, firstNetworkExtension, issuedExtension,
 	// last: the app starts in the overview, after the other workspaces are there
-	centerViewsExtension,
+	centerViewsExtension, accessViewExtension,
 	overviewExtension,
 ]
