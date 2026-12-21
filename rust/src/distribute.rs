@@ -141,6 +141,12 @@ pub fn close_balancer(b: &Balancer) {
     }
 }
 
+/// The state of a provider in this balancer: `ok`, `paused`, `probe` or `avoid` (e.g. for tools).
+pub fn provider_state(b: &Balancer, peer: &PeerId) -> &'static str {
+    let now = (b.now)();
+    b.st.lock().unwrap().health.state(&peer.0, now)
+}
+
 /// How a failed call ended, as far as the choice is concerned (13.5).
 pub fn outcome_of(e: &CallError) -> &'static str {
     match e.code {

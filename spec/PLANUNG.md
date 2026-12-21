@@ -2964,6 +2964,7 @@ Festgelegt für 4e.3 (übernommen in SPEC 0.65):
 | Nr. | Frage | Festlegung |
 |---|---|---|
 | L18 | Form der API und Einzelheiten | Eigene Funktionen statt einer Option an `call`, weil `call` eine Verbindung bekommt: `createBalancer`, `balancedCall`, `balancedNotify`, `balancedSource`, `balancedSink`, `balancedDuplex`, `balancerCandidates`, `closeBalancer` (Go `NewBalancer`, `BalancedCall` …, Rust `create_balancer`, `balanced_call` …). Optionen je Aufruf: `needs` (überschreibt `must`, `should`, `important` aus `$describe` einzeln), `mode` (`cost` Standard, `roundRobin`, `key` mit `key`), `idempotent` (überschreibt `$describe`), `signal`/Kontext. `needs` und `idempotent` kommen aus `$describe` des ersten Anbieters in Peer-ID-Reihenfolge, der sie angibt. Anbieter: verbundene Peers mit der Methode in passender Art, dazu eine Liste der Anwendung (bei Bedarf gewählt und gehalten), mit `only` nur diese. Je Verbindung einmal `$describe` (die Dauer ist die RTT) und `node.load.watch`, falls angeboten; der erste Aufruf wartet höchstens 1 s auf die erste Meldung. Ein Watch je Verbindung für alle Verteiler; eigene offene Aufrufe = offene Aufrufe auf der Verbindung ohne den Watch. Dauer gemessen nur bei kind 0 (bei Streams hängt sie an den Daten der Anwendung); den Durchsatz von Streams misst 4e.3 nicht. Wiederholen: Aufrufe nach 13.5; `source` wartet auf das erste Item oder das Ende, damit eine sofortige Ablehnung (`429`, `404`) noch woanders laufen kann; `sink` hält das erste Item zurück, bis es gesendet ist; `duplex` nur, wenn das Öffnen scheitert; `notify` nie. Ein Abbruch durch den Aufrufer zählt für keinen Anbieter. Fehlercode `502` zählt als Verbindungsfehler, `504` als Timeout. Kein Anbieter oder keiner passt: `503`. |
+| L19 | Befehl und Interop (4e.4) | `alligator node call <methode> --balance` sammelt Ziele aus jedem `--node`, jeder `--target`-Datei und `--peer …`, ohne Angabe das gemerkte Ziel; Optionen `--mode`, `--key`, `--needs` (JSON), `--idempotent`, `--repeat n`. `--candidates` zeigt die Rangfolge statt aufzurufen (Peer, Stufe, `cost`, `f`, `open/max`, freie CPU, RAM, Netz; dann die ausgelassenen mit Grund). Ein Ziel, das nicht erreichbar ist, wird gemeldet und ausgelassen; ohne erreichbares Ziel ein Fehler. `providerState` nennt den Zustand eines Anbieters (`ok`, `paused`, `probe`, `avoid`) für Werkzeuge. Interop mit den Testpeers: `--work`, `--work-fail`, `--load` als Anbieter, `--balance host:port=peer,… --calls n` als Aufrufer, eine Zeile, die in allen Sprachen gleich sein muss. |
 
 Erledigt 4e.1 (2026-12-21): Auswahl in `js/src/balance.ts`, `go/balance.go` und
 `rust/src/balance.rs`, Vektoren aus `js/examples/balance-vectors.ts` in
@@ -2986,4 +2987,12 @@ dem Watch, `must`, Schlüssel, `429` woanders, Pause nach 3 Fehlern, `idempotent
 mit Liste, Streams und `notify`). Neu in der Aufrufschicht: `OpenOutgoing` (Go),
 `stream_wait_first` und `stream_end` (Rust). L17 und L18 in SPEC 0.65 übernommen.
 Geprüft: JS 178 Tests, Go alle Pakete grün, Rust 202 Tests (mit der App), clippy ohne Warnung.
+
+Erledigt 4e.4 (2026-12-21): `alligator node call --balance` und `--candidates` in
+`cli/src/node.rs` nach L19, geprüft in `cli/tests/cli.rs` gegen zwei laufende Knoten (reihum,
+Schlüssel, Rangfolge mit Last, falsches `--mode`, gestoppter Knoten ausgelassen). Interop
+`interop/balance.ts` (auch am Ende von `interop/run.ts`): Aufrufer in TS, Go und Rust verteilen
+über Anbieter in allen drei Sprachen, der mit `429` wird gemieden, der unerreichbare pausiert;
+dieselbe Zeile in allen drei Sprachen. L19 in SPEC 0.66 übernommen. Geprüft: JS 178 Tests, Go
+alle Pakete grün, Rust 203 Tests, ganzer Interop-Lauf grün, clippy ohne Warnung.
 

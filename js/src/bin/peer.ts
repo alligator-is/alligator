@@ -85,6 +85,9 @@ import { connectAddrs, parseMultiaddr } from "../multiaddr.ts";
 import { findMdns, localIps, netKey, serveMdns } from "../mdns.ts";
 import { createPkarr, fetchPkarr, openPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "../pkarr.ts";
 import { lookupPeer } from "../rpc.ts";
+import { createLoadMeter, loadMethods } from "../load.ts";
+import { balancedCall, closeBalancer, createBalancer, providerState } from "../distribute.ts";
+import { toHex } from "../bytes.ts";
 
 const { values: a } = parseArgs({
 	options: {
@@ -125,6 +128,11 @@ const { values: a } = parseArgs({
 		pkarr: { type: "string" },
 		"pkarr-find": { type: "string" },
 		"pkarr-relay": { type: "string" },
+		work: { type: "string" },
+		"work-fail": { type: "string" },
+		load: { type: "boolean", default: false },
+		balance: { type: "string" },
+		calls: { type: "string", default: "9" },
 	},
 });
 
@@ -202,6 +210,21 @@ const service = createService([
 				{ name: "lb.addrs", id: 31, handler: () => [] },
 			]
 		: []),
+	// Load balancing (PLANUNG 4e.4): lb.work answers --work or the error --work-fail;
+	// --load offers node.load.get and node.load.watch (13.5)
+	...(a.work !== undefined
+		? [
+				{
+					name: "lb.work",
+					id: 32,
+					handler: () => {
+						if (a["work-fail"]) throw callError(Number(a["work-fail"]));
+						return a.work!;
+					},
+				},
+			]
+		: []),
+	...(a.load ? loadMethods(createLoadMeter({ max: 64, open: () => 0 })) : []),
 	...(admin ? adminMethods(admin) : []),
 	...(fromConfig ? adminWriteMethods(fromConfig) : []),
 	...(fromConfig && admin ? adminPrivacyMethods(fromConfig, admin) : []),
@@ -259,6 +282,9 @@ if (listenAt) {
 		}
 		console.log(`listening ${addr.address}:${addr.port} ${peerIdText(id.peerId)}${mdnsAt}${pkarrAt}`);
 	});
+} else if (a.balance) {
+	console.log(await balanceClient(a.balance, Number(a.calls)));
+	process.exit(0);
 } else if (a["pkarr-find"]) {
 	console.log(await pkarrClient(parsePeerIdText(a["pkarr-find"]), a["pkarr-relay"] ?? fail("--pkarr-relay missing"), a["dial-loopback"]!));
 	process.exit(0);
@@ -595,4 +621,33 @@ async function revocationClient(addr: { host: string; port: number }, hc: typeof
 		await new Promise((res) => setTimeout(res, 50));
 	}
 	closeRpc(c);
+}
+
+/**
+ * Load balancing (PLANUNG 4e.4): `--balance host:port=peer,…` distributes `--calls` calls of
+ * `lb.work` round robin over exactly these providers (dialed when needed) and prints the
+ * answers and the state of each provider, e.g. a busy one `avoid` and an unreachable one `paused`.
+ */
+async function balanceClient(list: string, calls: number): Promise<string> {
+	const providers = list.split(",").map((x) => {
+		const [addr, peer] = x.split("=");
+		return { addr: hostPort(addr!), peer: parsePeerIdText(peer!) };
+	});
+	const b = createBalancer({
+		providers: providers.map((p) => p.peer),
+		only: true,
+		dial: async (peer) => {
+			const p = providers.find((x) => toHex(x.peer) === toHex(peer))!;
+			return serveRpc(await connectHello(p.addr, { ...cfg, remote: peer }, hello), undefined, {});
+		},
+	});
+	const names = new Set<string>();
+	let ok = 0;
+	for (let i = 0; i < calls; i++) {
+		names.add(String(await balancedCall(b, "lb.work", [], { mode: "roundRobin" }).catch((e: Error) => fail(`lb.work: ${e.message}`))));
+		ok++;
+	}
+	const states = providers.map((p) => `${peerIdText(p.peer)}:${providerState(b, p.peer)}`).sort();
+	closeBalancer(b);
+	return `balance ok=${ok} answered=${[...names].sort().join(",")} states=${states.join(",")}`;
 }

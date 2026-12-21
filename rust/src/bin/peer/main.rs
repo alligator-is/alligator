@@ -83,6 +83,11 @@ static ADMIN: std::sync::OnceLock<Arc<AdminState>> = std::sync::OnceLock::new();
 /// Node from node.json (server with `--config`), for the writing admin API.
 static NODE: std::sync::OnceLock<Arc<NodeSetup>> = std::sync::OnceLock::new();
 
+/// Load balancing (PLANUNG 4e.4): `--work <text>` offers `lb.work`, `--work-fail <code>` makes
+/// it answer that error, `--load` offers `node.load.get` and `node.load.watch` (13.5).
+static WORK: std::sync::OnceLock<(String, u64)> = std::sync::OnceLock::new();
+static LOAD: AtomicBool = AtomicBool::new(false);
+
 /// Number of concurrent calls in the client (below the limit of 64).
 const BURST: u64 = 50;
 
@@ -119,6 +124,26 @@ fn service() -> Arc<Service> {
     }
     if let (Some(n), Some(a)) = (NODE.get(), ADMIN.get()) {
         methods.extend(admin_privacy_methods(n, a, ADMIN_PRIVACY_IDS));
+    }
+    if let Some((name, code)) = WORK.get() {
+        let (name, code) = (name.clone(), *code);
+        methods.push(ServiceMethod {
+            name: "lb.work".into(),
+            id: 32,
+            describe: None,
+            handler: handler(move |_c: Call| {
+                let name = name.clone();
+                async move {
+                    if code != 0 {
+                        return Err(call_error(code, None));
+                    }
+                    Ok(Value::Text(name))
+                }
+            }),
+        });
+    }
+    if LOAD.load(Ordering::Relaxed) {
+        methods.extend(load_methods(Arc::new(LoadMeter::new(None, 64, || 0))));
     }
     if WITH_EXAMPLE.load(Ordering::Relaxed) {
         methods.push(ServiceMethod {
@@ -205,6 +230,16 @@ async fn main() {
         keys: None,
         kem_random: None,
     };
+    if let Some(w) = arg(&args, "--work") {
+        let code = arg(&args, "--work-fail").map_or(0, |c| {
+            c.parse().unwrap_or_else(|_| fail("--work-fail invalid"))
+        });
+        let _ = WORK.set((w, code));
+    }
+    LOAD.store(
+        args.iter().any(|a| a == "--load" || a == "-load"),
+        Ordering::Relaxed,
+    );
     let listen = arg(&args, "--listen").or_else(|| {
         node.as_ref()
             .and_then(|n| n.config.listen.first())
@@ -302,6 +337,10 @@ async fn main() {
             set_announce(&lookup, addrs);
         }
         serve(&addr, cfg, hello, rpc, limits, local_at, lookup).await
+    } else if let Some(list) = arg(&args, "--balance") {
+        let calls: usize = arg(&args, "--calls")
+            .map_or(9, |n| n.parse().unwrap_or_else(|_| fail("--calls invalid")));
+        println!("{}", balance_client(cfg, hello, &list, calls).await);
     } else if let Some(t) = arg(&args, "--pkarr-find") {
         let target = parse_peer_id_text(&t).unwrap_or_else(|_| fail("peer ID invalid"));
         let relay = arg(&args, "--pkarr-relay").unwrap_or_else(|| fail("--pkarr-relay missing"));
@@ -1282,4 +1321,79 @@ async fn revocation_client(
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     close_rpc(&c);
+}
+
+/// Distributes `calls` calls of `lb.work` round robin over exactly the given providers
+/// (`host:port=peer,…`, dialed when needed) and prints the answers and each provider's state.
+async fn balance_client(
+    cfg: HandshakeConfig<'static>,
+    hello: Hello,
+    list: &str,
+    calls: usize,
+) -> String {
+    let provs: Vec<(String, PeerId)> = list
+        .split(',')
+        .map(|x| {
+            let (addr, peer) = x
+                .split_once('=')
+                .unwrap_or_else(|| fail("--balance: host:port=peer"));
+            (
+                addr.to_string(),
+                parse_peer_id_text(peer).unwrap_or_else(|_| fail("peer ID invalid")),
+            )
+        })
+        .collect();
+    let table = Arc::new(provs.clone());
+    let dial: DialFn = Arc::new(move |peer: PeerId| {
+        let (table, hello) = (table.clone(), hello.clone());
+        Box::pin(async move {
+            let addr = table
+                .iter()
+                .find(|(_, p)| *p == peer)
+                .map(|(a, _)| a.clone())
+                .ok_or(PoolError::NoConn)?;
+            let remote: &'static PeerId = Box::leak(Box::new(peer));
+            let hs = HandshakeConfig {
+                remote: Some(remote),
+                ..cfg
+            };
+            let sc = connect_hello(addr.as_str(), &hs, &hello)
+                .await
+                .map_err(|e| PoolError::Dial(Arc::new(e)))?;
+            Ok(serve_rpc(sc, None, RpcConfig::default()))
+        })
+    });
+    let b = create_balancer(BalancerOptions {
+        providers: provs.iter().map(|(_, p)| p.clone()).collect(),
+        only: true,
+        dial: Some(dial),
+        ..Default::default()
+    });
+    let rr = BalanceOptions {
+        mode: Some("roundRobin".into()),
+        ..Default::default()
+    };
+    let mut names = std::collections::BTreeSet::new();
+    let mut ok = 0;
+    for _ in 0..calls {
+        match balanced_call(&b, "lb.work", vec![], &rr).await {
+            Ok(Value::Text(t)) => {
+                names.insert(t);
+                ok += 1;
+            }
+            Ok(v) => fail(&format!("lb.work: {v:?}")),
+            Err(e) => fail(&format!("lb.work: {}", e.code)),
+        }
+    }
+    let mut states: Vec<String> = provs
+        .iter()
+        .map(|(_, p)| format!("{}:{}", peer_id_text(p), provider_state(&b, p)))
+        .collect();
+    states.sort();
+    close_balancer(&b);
+    format!(
+        "balance ok={ok} answered={} states={}",
+        names.into_iter().collect::<Vec<_>>().join(","),
+        states.join(",")
+    )
 }

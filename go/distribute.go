@@ -109,6 +109,13 @@ func CloseBalancer(b *Balancer) {
 	}
 }
 
+// ProviderState: the state of a provider in this balancer: ok, paused, probe or avoid (e.g. for tools).
+func ProviderState(b *Balancer, peer PeerID) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.health.State([]byte(peer), b.o.Now())
+}
+
 // OutcomeOf: how a failed call ended, as far as the choice is concerned (13.5).
 func OutcomeOf(err error) string {
 	var ce *CallError

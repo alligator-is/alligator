@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.65)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.66)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2394,7 +2394,18 @@ keinen zentralen Load-Balancer.
   gewartet. Eigene offene Aufrufe sind die offenen Aufrufe auf der Verbindung ohne den
   Watch. Die Dauer bis `DONE` misst er nur bei kind 0. Kein passender Anbieter: `503`.
   Ein Abbruch durch den Aufrufer zählt für keinen Anbieter; `502` gilt als
-  Verbindungsfehler, `504` als Timeout.
+  Verbindungsfehler, `504` als Timeout. `providerState` (Go `ProviderState`, Rust
+  `provider_state`) nennt den Zustand eines Anbieters im Verteiler (`ok`, `paused`,
+  `probe`, `avoid`), z. B. für Werkzeuge (0.66).
+- **Befehl** (0.66): `alligator node call <methode> [arg…] --balance` verteilt über
+  mehrere Knoten: jedes `--node node.json` (lokal), jede `--target`-Datei aus
+  `node connect` und `--peer …`; ohne Angabe das gemerkte Ziel. Optionen `--mode
+  cost|roundRobin|key`, `--key`, `--needs json`, `--idempotent` und `--repeat n`.
+  `--candidates` zeigt statt eines Aufrufs die Rangfolge (Peer, Stufe, `cost`, `f`,
+  `open/max`, freie CPU, RAM und Bandbreite) und die ausgelassenen Anbieter mit Grund. Ein
+  Knoten, der nicht erreichbar ist, wird gemeldet und ausgelassen; ist keiner erreichbar,
+  endet der Befehl mit einem Fehler. Die Werte erscheinen nur in der Ausgabe und werden
+  nirgends gespeichert (14.2).
 - **Freie Leistung und Ausstattung melden**: Jeder Anbieter SOLL melden, wie viel
   Leistung er frei hat, und KANN melden, welche Ausstattung er hat:
 
@@ -3101,6 +3112,17 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (Phase 4e, Schritt 4e.4 Befehl und Interop, 0.66, 2026-12-21):
+- `interop/balance.ts` (auch am Ende von `interop/run.ts`): je ein Aufrufer in TS, Go und
+  Rust verteilt 9 Aufrufe reihum über Anbieter in allen drei Sprachen (mit
+  `node.load.watch`), einen, der mit `429` antwortet, und einen ohne erreichbare Adresse.
+  Alle drei geben dieselbe Zeile aus: 9 Antworten von ts, go und rust, der ausgelastete
+  Anbieter `avoid`, der ausgefallene `paused`.
+- `alligator node call --balance` gegen zwei laufende Knoten (Node-Engine mit Modul):
+  reihum abwechselnd, `--mode key` immer derselbe Knoten, `--candidates` mit Last
+  (`open/64`), falsches `--mode` mit Meldung, ein gestoppter Knoten wird gemeldet und
+  ausgelassen.
+
 Im Code geprüft (Phase 4e, Schritt 4e.3 verteilte Aufrufe, 0.65, 2026-12-21):
 - `balancedCall`, `balancedSource`, `balancedSink`, `balancedDuplex` und `balancedNotify`
   in TS, Go und Rust gegen echte Knoten: reihum erreicht jeden Anbieter; die Last kommt
@@ -3758,6 +3780,11 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.65 → 0.66 (Befehl und Interop, Schritt 4e.4)
+
+- **13.5**: `alligator node call --balance` und `--candidates`; `providerState`.
+- **A.5**: Prüfung 4e.4 (Interop über drei Sprachen, Befehl).
 
 ### 0.64 → 0.65 (verteilte Aufrufe, Schritt 4e.3)
 

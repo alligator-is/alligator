@@ -58,6 +58,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -102,6 +103,11 @@ func main() {
 	flag.StringVar(&pkarrFlag, "pkarr", "", "server: publish at the pkarr relay (URL)")
 	pkarrFind := flag.String("pkarr-find", "", "client: look up this peer ID via pkarr, dial, echo")
 	pkarrRelay := flag.String("pkarr-relay", "", "client with -pkarr-find: URL of the pkarr relay")
+	flag.StringVar(&workName, "work", "", "server: offer lb.work, which answers this text (PLANUNG 4e.4)")
+	flag.IntVar(&workFail, "work-fail", 0, "server with -work: lb.work answers this error code instead")
+	flag.BoolVar(&loadFlag, "load", false, "server: offer node.load.get and node.load.watch (13.5)")
+	balance := flag.String("balance", "", "client: host:port=peer,… distribute -calls calls of lb.work over them")
+	calls := flag.Int("calls", 9, "client with -balance: number of calls")
 	flag.Parse()
 	withExample = *accessText != ""
 	// -connect also as multiaddr /ip4|ip6|dns…/…/tcp/… (SPEC 2)
@@ -207,6 +213,8 @@ func main() {
 			alligator.SetAnnounce(rpc.Lookup, addrs)
 		}
 		serve(*listen, cfg, profile, local, rpc, limits)
+	case *balance != "":
+		fmt.Println(balanceClient(cfg, local, *balance, *calls))
 	case *pkarrFind != "":
 		target, err := alligator.ParsePeerIDText(*pkarrFind)
 		if err != nil {
@@ -330,7 +338,7 @@ func service() *alligator.Service {
 		{Name: "callback", ID: 9, Handler: func(ctx context.Context, c alligator.Request) (any, error) {
 			return alligator.InvokeName(ctx, c.Conn, "echo", c.Args)
 		}},
-	}, append(phase2Methods(), append(exampleMethods(), adminMethods()...)...)...))
+	}, append(phase2Methods(), append(exampleMethods(), append(balanceMethods(), adminMethods()...)...)...)...))
 	if err != nil {
 		fail(err.Error())
 	}
@@ -1000,4 +1008,89 @@ func revocationClient(addr string, cfg alligator.HandshakeConfig, tok alligator.
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// Load balancing (PLANUNG 4e.4): -work, -work-fail and -load on the server.
+var (
+	workName string
+	workFail int
+	loadFlag bool
+)
+
+// balanceMethods: lb.work answers -work or the error -work-fail; -load offers node.load.*.
+func balanceMethods() []alligator.ServiceMethod {
+	var ms []alligator.ServiceMethod
+	if workName != "" {
+		ms = append(ms, alligator.ServiceMethod{Name: "lb.work", ID: 32, Handler: func(context.Context, alligator.Request) (any, error) {
+			if workFail != 0 {
+				return nil, alligator.NewCallError(uint64(workFail), "")
+			}
+			return workName, nil
+		}})
+	}
+	if loadFlag {
+		ms = append(ms, alligator.LoadMethods(alligator.NewLoadMeter(nil, 64, func() uint64 { return 0 }))...)
+	}
+	return ms
+}
+
+// balanceClient distributes calls of lb.work round robin over exactly the given providers
+// (dialed when needed) and prints the answers and the state of each provider.
+func balanceClient(cfg alligator.HandshakeConfig, local alligator.Hello, list string, calls int) string {
+	type prov struct {
+		addr string
+		peer alligator.PeerID
+	}
+	var ps []prov
+	var peers []alligator.PeerID
+	for _, x := range strings.Split(list, ",") {
+		addr, peerText, _ := strings.Cut(x, "=")
+		p, err := alligator.ParsePeerIDText(peerText)
+		if err != nil {
+			fail("invalid peer ID")
+		}
+		ps = append(ps, prov{addr, p})
+		peers = append(peers, p)
+	}
+	b := alligator.NewBalancer(alligator.BalancerOptions{
+		Providers: peers,
+		Only:      true,
+		Dial: func(ctx context.Context, peer alligator.PeerID) (*alligator.RPCConn, error) {
+			for _, p := range ps {
+				if p.peer == peer {
+					c := cfg
+					c.Remote = peer
+					sc, err := alligator.DialHello(ctx, "tcp", p.addr, c, local)
+					if err != nil {
+						return nil, err
+					}
+					return alligator.ServeRPC(sc, nil, alligator.RPCConfig{}), nil
+				}
+			}
+			return nil, fmt.Errorf("unknown provider")
+		},
+	})
+	defer alligator.CloseBalancer(b)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	names := map[string]bool{}
+	ok := 0
+	for range calls {
+		v, err := alligator.BalancedCall(ctx, b, "lb.work", nil, alligator.BalanceOptions{Mode: "roundRobin"})
+		if err != nil {
+			fail("lb.work: " + err.Error())
+		}
+		names[fmt.Sprint(v)] = true
+		ok++
+	}
+	var answered, states []string
+	for n := range names {
+		answered = append(answered, n)
+	}
+	for _, p := range ps {
+		states = append(states, alligator.PeerIDText(p.peer)+":"+alligator.ProviderState(b, p.peer))
+	}
+	slices.Sort(answered)
+	slices.Sort(states)
+	return fmt.Sprintf("balance ok=%d answered=%s states=%s", ok, strings.Join(answered, ","), strings.Join(states, ","))
 }

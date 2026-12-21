@@ -159,6 +159,14 @@ fn identity_seed(a: &Args, io: &mut Io, create: bool) -> R<[u8; 32]> {
 /// Target from the options; `None` if none are given.
 fn target_from_args(a: &Args, io: &Io) -> R<Option<Target>> {
     if let Some(node) = one(a, "node")? {
+        return local_target(node, a, io).map(Some);
+    }
+    network_target(a)
+}
+
+/// Local target from a node.json (named pipe or Unix socket, without token).
+fn local_target(node: String, a: &Args, io: &Io) -> R<Target> {
+    {
         let file = io.path(&node);
         let n = load_node_config(&file).map_err(text)?;
         let profile = profile_of(&n.config.profile);
@@ -170,14 +178,18 @@ fn target_from_args(a: &Args, io: &Io) -> R<Option<Target>> {
                 .map_err(text)?
                 .ok_or_else(|| fail("localOff", p!("node" => node)))?,
         };
-        return Ok(Some(Target::Local {
+        Ok(Target::Local {
             node,
             path,
             peer: peer_id_text(&peer),
             app_key: n.config.app_key.clone(),
             profile,
-        }));
+        })
     }
+}
+
+/// Network target from `--peer`, `--addr`, `--token` and `--app-key`; `None` without `--peer`.
+fn network_target(a: &Args) -> R<Option<Target>> {
     let Some(peer) = one(a, "peer")? else {
         return Ok(None);
     };
@@ -811,6 +823,9 @@ fn call_cmd(a: &Args, io: &mut Io) -> R<()> {
         .iter()
         .map(|s| parse_value(s))
         .collect::<R<Vec<_>>>()?;
+    if flag(a, "balance") || flag(a, "candidates") {
+        return balance_cmd(a, io, &m, args);
+    }
     with_node(a, io, async |c, _, io| {
         let v = invoke(c, &m, args).await?;
         io.out(&show(&v));
@@ -836,4 +851,163 @@ pub fn node_command(name: &str) -> Option<fn(&Args, &mut Io) -> R<()>> {
         "call" => call_cmd,
         _ => return None,
     })
+}
+
+/// Targets for `node call --balance`: every `--node`, every `--target` file and `--peer …`;
+/// without any the remembered one.
+fn balance_targets(a: &Args, io: &Io) -> R<Vec<Target>> {
+    let mut out = Vec::new();
+    for node in many(a, "node") {
+        out.push(local_target(node, a, io)?);
+    }
+    for f in many(a, "target") {
+        let s = std::fs::read_to_string(io.path(&f)).map_err(|_| fail("noTarget", p!()))?;
+        out.push(target_from_json(&s).ok_or_else(|| fail("noTarget", p!()))?);
+    }
+    if let Some(t) = network_target(a)? {
+        out.push(t);
+    }
+    if out.is_empty() {
+        out.push(target(a, io)?);
+    }
+    Ok(out)
+}
+
+fn target_name(t: &Target) -> String {
+    match t {
+        Target::Local { node, .. } => node.clone(),
+        Target::Network { addr, .. } => addr.clone(),
+    }
+}
+
+/// `node call <method> --balance`: distributes the call over several nodes (SPEC 13.5) with
+/// `--mode cost|roundRobin|key`, `--key`, `--needs json`, `--idempotent` and `--repeat n`;
+/// `--candidates` shows the ranking instead of calling. A node that cannot be reached is
+/// reported and left out.
+fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
+    use alligator::balance::{Needs, parse_needs};
+    use alligator::distribute::{
+        BalanceOptions, BalancerOptions, balanced_call, balancer_candidates, close_balancer,
+        create_balancer,
+    };
+    use alligator::manifest::{KIND_CALL, find_method};
+    let mode = one(a, "mode")?;
+    if let Some(x) = mode.as_deref()
+        && !["cost", "roundRobin", "key"].contains(&x)
+    {
+        return Err(fail("modeArg", p!()));
+    }
+    let key = one(a, "key")?;
+    if mode.as_deref() == Some("key") && key.is_none() {
+        return Err(fail("keyMissing", p!()));
+    }
+    let needs: Option<Needs> = match one(a, "needs")? {
+        Some(s) => {
+            Some(parse_needs(&parse_value(&s)?).map_err(|e| text(format!("--needs: {}", e.0)))?)
+        }
+        None => None,
+    };
+    let repeat: usize = match one(a, "repeat")? {
+        Some(n) => n
+            .parse()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| fail("repeatArg", p!()))?,
+        None => 1,
+    };
+    let opts = BalanceOptions {
+        needs: needs.clone(),
+        mode,
+        key,
+        idempotent: flag(a, "idempotent").then_some(true),
+    };
+    let targets = balance_targets(a, io)?;
+    block_on(async {
+        let mut conns = Vec::new();
+        for t in &targets {
+            match open(t, a, io).await {
+                Ok(c) => conns.push(c),
+                Err(e) => io.err(&msg(
+                    io.lang,
+                    "balanceSkip",
+                    &p!("to" => target_name(t), "text" => crate::i18n::error_text(io.lang, &e)),
+                )),
+            }
+        }
+        if conns.is_empty() {
+            return Err(fail("balanceNone", p!()));
+        }
+        let shared = conns.clone();
+        let b = create_balancer(BalancerOptions {
+            conns: Some(std::sync::Arc::new(move || shared.clone())),
+            ..Default::default()
+        });
+        let r = async {
+            if flag(a, "candidates") {
+                // the kind from the first manifest that has the method
+                let mut kind = KIND_CALL;
+                for c in &conns {
+                    if let Ok(ms) = remote_manifest(c).await
+                        && let Some(x) = find_method(&ms, m)
+                    {
+                        kind = x.kind;
+                        break;
+                    }
+                }
+                let (ranked, excluded, _) = balancer_candidates(&b, m, kind, needs.as_ref())
+                    .await
+                    .map_err(|e| call_failed(m, e))?;
+                print_candidates(io, &ranked, &excluded);
+                return Ok(());
+            }
+            for _ in 0..repeat {
+                let v = balanced_call(&b, m, args.clone(), &opts)
+                    .await
+                    .map_err(|e| call_failed(m, e))?;
+                io.out(&show(&v));
+            }
+            Ok(())
+        }
+        .await;
+        close_balancer(&b);
+        for c in &conns {
+            close_rpc(c);
+        }
+        r
+    })
+}
+
+/// Ranking as a table: peer, tier, cost, f, open/max and the free values; then the excluded.
+fn print_candidates(
+    io: &mut Io,
+    ranked: &[alligator::balance::Ranked],
+    excluded: &[alligator::balance::Excluded],
+) {
+    use alligator::identity::PeerId;
+    let peer = |id: &[u8]| peer_id_text(&PeerId(id.to_vec()));
+    let opt = |v: Option<u64>| v.map_or("–".to_string(), |x| x.to_string());
+    io.out("peer  tier  cost  f  open/max  cpu  ram  net");
+    for r in ranked {
+        let c = &r.candidate;
+        let (open, max, cpu, ram, net) = match &c.load {
+            Some(l) => (
+                l.open.max(c.own_open),
+                opt(Some(l.max)),
+                opt(l.cpu),
+                opt(l.ram),
+                opt(l.net),
+            ),
+            None => (c.own_open, "–".into(), "–".into(), "–".into(), "–".into()),
+        };
+        io.out(&format!(
+            "{}  {}  {:.0}  {:.2}  {open}/{max}  {cpu}  {ram}  {net}",
+            peer(&c.id),
+            r.tier,
+            r.cost,
+            r.f
+        ));
+    }
+    for e in excluded {
+        io.out(&format!("{}  –  {}", peer(&e.id), e.reason));
+    }
 }

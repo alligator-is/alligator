@@ -59,6 +59,8 @@
  *
  * At the end interop/admin.ts: the command `alligator` (Rust binary) against fresh nodes in
  * all three languages and the Phase 3b acceptance.
+ * Then interop/balance.ts: a caller in each language distributes calls over providers in all
+ * three languages (PLANUNG 4e.4).
  *
  * Run from the project directory:
  *
@@ -801,4 +803,8 @@ console.log(mdnsFailed === 0 ? `mDNS: all ${mdnsRows.length} checks passed (${md
 console.log("");
 const adminRun = spawnSync(process.execPath, [root + "interop/admin.ts", "--no-build"], { cwd: root, stdio: "inherit" });
 const adminFailed = adminRun.status !== 0;
-process.exit(!adminFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);
+// Load balancing across languages (interop/balance.ts, PLANUNG 4e.4)
+console.log("");
+const balanceRun = spawnSync(process.execPath, [root + "interop/balance.ts", "--no-build"], { cwd: root, stdio: "inherit" });
+const balanceFailed = balanceRun.status !== 0;
+process.exit(!adminFailed && !balanceFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);

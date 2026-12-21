@@ -946,6 +946,144 @@ fn run_node_engine_with_a_module() {
     }
 }
 
+/// `node init` in `<dir>/<name>` with `"load": true`, only 127.0.0.1, no mDNS; a module
+/// whose `who` answers the name.
+fn balance_node(dir: &Path, name: &str) {
+    ok(
+        dir,
+        "en",
+        &[
+            "node",
+            "init",
+            "--app-key",
+            "test",
+            "--profile",
+            "classic",
+            "--listen",
+            "/ip4/127.0.0.1/tcp/0",
+            "--dir",
+            name,
+        ],
+    );
+    let path = dir.join(name).join("node.json");
+    let mut j: J = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    j["mdns"] = J::Bool(false);
+    j["load"] = J::Bool(true);
+    std::fs::write(&path, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+    std::fs::write(
+        dir.join(format!("{name}.ts")),
+        format!(
+            "export const methods = [{{ name: \"who\", id: 8, handler: () => \"{name}\" }}];\n"
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn node_call_balance_over_two_nodes() {
+    if !node_available() {
+        eprintln!("note: node is not on PATH; skipping node call --balance");
+        return;
+    }
+    let d = temp_dir("alligator-balance");
+    let dir = d.0.as_path();
+    let program = repo_dir()
+        .join("js")
+        .join("src")
+        .join("bin")
+        .join("node.ts");
+    let mut running = Vec::new();
+    for name in ["a", "b"] {
+        balance_node(dir, name);
+        let n = start(
+            dir,
+            &[
+                "run",
+                &format!("{name}/node.json"),
+                "--module",
+                &format!("{name}.ts"),
+                "--program",
+                program.to_str().unwrap(),
+            ],
+        );
+        n.started();
+        running.push(n);
+    }
+    let both = ["--node", "a/node.json", "--node", "b/node.json"];
+    let out = ok(
+        dir,
+        "en",
+        &[
+            &["node", "call", "who", "--balance"][..],
+            &both,
+            &["--mode", "roundRobin", "--repeat", "4"],
+        ]
+        .concat(),
+    );
+    let mut lines: Vec<&str> = out.lines().collect();
+    lines.sort();
+    assert_eq!(lines, ["\"a\"", "\"a\"", "\"b\"", "\"b\""], "{out}");
+    // fixed by key: always the same node
+    let keyed = ok(
+        dir,
+        "en",
+        &[
+            &["node", "call", "who", "--balance"][..],
+            &both,
+            &["--mode", "key", "--key", "kunde-17", "--repeat", "3"],
+        ]
+        .concat(),
+    );
+    let first = keyed.lines().next().unwrap().to_string();
+    assert!(keyed.lines().all(|l| l == first), "{keyed}");
+    // the ranking: a header and both nodes, with load from node.load.watch
+    let cands = ok(
+        dir,
+        "en",
+        &[&["node", "call", "who", "--candidates"][..], &both].concat(),
+    );
+    let rows: Vec<&str> = cands.lines().collect();
+    assert_eq!(rows.len(), 3, "{cands}");
+    assert!(rows[0].starts_with("peer  tier  cost"), "{cands}");
+    assert!(
+        rows[1..]
+            .iter()
+            .all(|r| r.split("  ").nth(4).is_some_and(|o| o.ends_with("/64"))),
+        "{cands}"
+    );
+    // errors of the options
+    let bad = cmd(
+        dir,
+        "en",
+        &[
+            &["node", "call", "who", "--balance", "--mode", "fast"][..],
+            &both,
+        ]
+        .concat(),
+    );
+    assert_eq!(bad.code, 1);
+    assert_eq!(
+        bad.last_err(),
+        "error: --mode must be cost, roundRobin or key",
+        "{}",
+        bad.err
+    );
+    // b stopped: reported and left out, a answers
+    drop(running.pop());
+    let rest = cmd(
+        dir,
+        "en",
+        &[&["node", "call", "who", "--balance"][..], &both].concat(),
+    );
+    assert_eq!(rest.code, 0, "{}", rest.err);
+    assert_eq!(rest.out.trim(), "\"a\"");
+    assert!(
+        rest.err.contains("b/node.json: not reachable, left out"),
+        "{}",
+        rest.err
+    );
+}
+
 #[test]
 fn run_go_engine() {
     let exe = if cfg!(windows) {

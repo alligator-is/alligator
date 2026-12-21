@@ -327,3 +327,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `balancedCall(b, "bild.rendern", args, {needs: {important: ["gpu"]}})`, dazu
   `balancedSource`, `balancedSink`, `balancedDuplex`, `balancedNotify`. Mit `only` nur
   eine feste Liste. SPEC 0.65.
+- Lastverteilung, Schritt 4e.4: `alligator node call <methode> --balance --node a/node.json
+  --node b/node.json [--mode roundRobin] [--repeat n]` verteilt über mehrere Knoten,
+  `--candidates` zeigt die Rangfolge. Interop: Aufrufer in TS, Go und Rust verteilen über
+  Anbieter in allen drei Sprachen (`node interop/balance.ts`). SPEC 0.66.

@@ -21,6 +21,7 @@ import {
 	createHealth,
 	type Health,
 	healthState,
+	type HealthState,
 	type Hw,
 	type Load,
 	LOAD_STALE_MS,
@@ -151,6 +152,11 @@ export function closeBalancer(b: Balancer): void {
 	b.closed = true;
 	for (const c of b.dialed.values()) closeRpc(c);
 	b.dialed.clear();
+}
+
+/** State of a provider in this balancer: `ok`, `paused`, `probe` or `avoid` (e.g. for tools). */
+export function providerState(b: Balancer, peer: PeerId): HealthState {
+	return healthState(b.health, peer, b.now());
 }
 
 /** How a failed call ended, as far as the choice is concerned (13.5). */

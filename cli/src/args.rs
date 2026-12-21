@@ -23,6 +23,9 @@ const FLAGS: &[&str] = &[
     "light",
     "static-ek",
     "schema",
+    "balance",
+    "candidates",
+    "idempotent",
 ];
 
 /// Options with a value; anything else is an error (no silently ignored typos).
@@ -59,6 +62,10 @@ const OPTIONS: &[&str] = &[
     "base-url",
     "notes",
     "trust",
+    "mode",
+    "key",
+    "needs",
+    "repeat",
 ];
 
 pub fn parse_args(argv: &[String]) -> R<Args> {
