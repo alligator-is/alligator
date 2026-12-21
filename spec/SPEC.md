@@ -3368,6 +3368,11 @@ Test mehr und 68 Konfig-Vektoren (4 neue):
   zeigt `nat` immer als Objekt.
 - Gefunden (offen, 4b.7): In Go schließt die Relay-Verbindung nach erfolgreichem Hole
   Punching erst nach der Frist von 5 s (sanftes Schließen nach 6.6), in TS sofort.
+- Behoben (2026-12-22): Go schließt die weitergeleitete Verbindung nach erfolgreichem Hole
+  Punching jetzt wie TS und Rust sofort, sobald nichts mehr offen ist. Die Verzögerung bis
+  zum Deckel von 5 s kam aus dem Relay-Knoten (Go): Seine Handler warteten beim Aufräumen
+  auf ein Lesen, das erst beim harten Schließen endete. Der Befund aus 4b.6d ist damit
+  erledigt.
 
 Im Code geprüft (Phase 4b, Schritt 4b.5, 0.75, 2026-12-21), in Go und Rust je 2 Tests mehr,
 in TS eine Prüfung:
