@@ -1,0 +1,231 @@
+//! Signing in the app without Tauri (PLANUNG 61, step 5.3): root file, tokens, revocations and
+//! tickets like `alligator root|token|ticket`, with the same files.
+
+use alligator::identity::{Profile, create_identity, peer_id_text};
+use alligator::issue::decrypt_root_file;
+use alligator::revocations::verify_revocation;
+use alligator_ui::signing::*;
+use serde_json::Value as J;
+use std::path::PathBuf;
+
+fn temp_dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("alligator-ui-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn json(s: &str) -> J {
+    serde_json::from_str(s).unwrap()
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+const PASS: &str = "correct horse battery";
+
+#[test]
+fn root_token_revocation() {
+    let dir = temp_dir("signing");
+    let keys = create_keys();
+    let file = dir.join("keys").join("app.root");
+    let path = file.to_string_lossy().to_string();
+
+    assert_eq!(
+        root_init(&keys, &path, "pq", "short").unwrap_err().code,
+        "passphraseShort"
+    );
+    let info = json(&root_init(&keys, &path, "pq", PASS).unwrap());
+    assert_eq!(info["profile"], "pq");
+    assert_eq!(info["pqKey"].as_str().unwrap().len(), 1952 * 2);
+    let root_id = info["rootId"].as_str().unwrap().to_string();
+    // the same files as the command: encrypted key file and <file>.id
+    let root = decrypt_root_file(&std::fs::read(&file).unwrap(), PASS).unwrap();
+    assert_eq!(alligator::roots::root_id_text(&root.root_id), root_id);
+    let id_file = format!("{path}.id");
+    assert_eq!(std::fs::read_to_string(&id_file).unwrap().trim(), root_id);
+    assert_eq!(
+        root_init(&keys, &path, "pq", PASS).unwrap_err().code,
+        "exists"
+    );
+
+    // locked and unlocked
+    let list = json(&root_list(&keys));
+    assert_eq!(list[0]["rootId"], root_id.as_str());
+    assert!(list[0]["locksInS"].as_u64().unwrap() > 800);
+    root_lock(&keys, &path);
+    assert_eq!(json(&root_list(&keys)), J::Array(vec![]));
+    let holder = peer_id_text(&create_identity(&[7u8; 32], Profile::Pq).unwrap().peer_id);
+    let input = |expires_ms: i64, out: Option<String>| IssueInput {
+        root: path.clone(),
+        holder: holder.clone(),
+        rights: vec!["echo".into()],
+        prefixes: vec!["chat.".into()],
+        groups: vec![],
+        expires_ms,
+        out,
+    };
+    let day = 86_400_000;
+    assert_eq!(
+        token_issue(&keys, &input(now_ms() + day, None))
+            .unwrap_err()
+            .code,
+        "rootLocked"
+    );
+    assert_eq!(
+        root_unlock(&keys, &path, "wrong passphrase!")
+            .unwrap_err()
+            .code,
+        "passphraseWrong"
+    );
+    assert_eq!(
+        root_unlock(&keys, "missing.root", PASS).unwrap_err().code,
+        "rootFileMissing"
+    );
+    root_unlock(&keys, &path, PASS).unwrap();
+
+    // issue: expiry checked, token written to a file
+    assert_eq!(
+        token_issue(&keys, &input(now_ms() - 1, None))
+            .unwrap_err()
+            .code,
+        "expiryPast"
+    );
+    assert_eq!(
+        token_issue(&keys, &input(now_ms() + 91 * day, None))
+            .unwrap_err()
+            .code,
+        "expiryMax"
+    );
+    let token_file = dir.join("peer.token").to_string_lossy().to_string();
+    let t =
+        json(&token_issue(&keys, &input(now_ms() + 30 * day, Some(token_file.clone()))).unwrap());
+    assert_eq!(t["seal"], true);
+    assert_eq!(t["out"], token_file.as_str());
+    assert_eq!(
+        std::fs::read_to_string(&token_file).unwrap().trim(),
+        t["token"].as_str().unwrap()
+    );
+
+    // inspect from the file against the .id file: one block, seal valid, Datalog with the rights
+    let shown = json(&token_inspect(&token_file, &id_file).unwrap());
+    assert_eq!(shown["seal"], "valid");
+    assert_eq!(shown["blocks"].as_array().unwrap().len(), 1);
+    let code = shown["blocks"][0]["code"].as_str().unwrap();
+    assert!(
+        code.contains("\"echo\"") && code.contains("\"chat.\""),
+        "{code}"
+    );
+    assert!(shown["expiresMs"].as_i64().unwrap() > now_ms());
+
+    // attenuate (no root key needed): a second block
+    let r = json(
+        &token_attenuate(
+            &token_file,
+            &root_id,
+            &["echo".into()],
+            Some(now_ms() + day),
+            &None,
+        )
+        .unwrap(),
+    );
+    let shown = json(&token_inspect(r["token"].as_str().unwrap(), &root_id).unwrap());
+    assert_eq!(shown["blocks"][1]["kind"], "attenuation");
+
+    // revoke: entry in <root file>.revocations and as .rev file; twice is refused
+    let rev = json(&token_revoke(&keys, &path, &token_file, 0, None, &None).unwrap());
+    assert_eq!(rev["seq"], 1);
+    let entry = std::fs::read(rev["out"].as_str().unwrap()).unwrap();
+    let checked = verify_revocation(
+        &entry,
+        &root.root_id,
+        root.mldsa.as_ref().map(|m| m.public_key.as_slice()),
+    )
+    .unwrap();
+    assert_eq!(
+        checked
+            .revocation_id
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>(),
+        rev["revocationId"].as_str().unwrap()
+    );
+    assert!(dir.join("keys").join("app.root.revocations").is_file());
+    assert_eq!(
+        token_revoke(
+            &keys,
+            &path,
+            rev["revocationId"].as_str().unwrap(),
+            0,
+            None,
+            &None
+        )
+        .unwrap_err()
+        .code,
+        "alreadyRevoked"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn tickets_with_qr() {
+    let dir = temp_dir("tickets");
+    std::fs::write(dir.join("node.seed"), "66".repeat(32)).unwrap();
+    let node = |listen: &str, profile: &str| {
+        std::fs::write(
+            dir.join("node.json"),
+            format!(r#"{{"v": 1, "seed": "node.seed", "appKey": "t", "profile": "{profile}", "listen": ["{listen}"], "mdns": false}}"#),
+        )
+        .unwrap();
+        dir.join("node.json").to_string_lossy().to_string()
+    };
+    let path = node("/ip4/127.0.0.1/tcp/4100", "pq");
+    let t = json(&ticket_create(&path, &[], false).unwrap());
+    assert!(t["ticket"].as_str().unwrap().starts_with("alg1"));
+    assert_eq!(t["addrs"], serde_json::json!(["/ip4/127.0.0.1/tcp/4100"]));
+    assert!(t["qr"]["svg"].as_str().unwrap().starts_with("<svg"));
+    assert_eq!(t["staticEk"], false);
+    // given addresses win; with static key the ticket grows
+    let t2 = json(&ticket_create(&path, &["/ip4/203.0.113.7/tcp/4100".into()], true).unwrap());
+    assert_eq!(
+        t2["addrs"],
+        serde_json::json!(["/ip4/203.0.113.7/tcp/4100"])
+    );
+    assert_eq!(t2["staticEk"], true);
+    assert!(t2["ticket"].as_str().unwrap().len() > t["ticket"].as_str().unwrap().len());
+    // read back: the same peer
+    let back = json(&ticket_inspect(t["ticket"].as_str().unwrap()).unwrap());
+    assert_eq!(back["peer"], t["peer"]);
+    assert_eq!(
+        ticket_inspect("alg1nonsense").unwrap_err().code,
+        "ticketInvalid"
+    );
+    assert_eq!(
+        ticket_create(&path, &["no address".into()], false)
+            .unwrap_err()
+            .code,
+        "notMultiaddr"
+    );
+
+    let path = node("/ip4/0.0.0.0/tcp/4100", "pq");
+    assert_eq!(
+        ticket_create(&path, &[], false).unwrap_err().code,
+        "listenUnspecified"
+    );
+    // port 0: the system picks it when listening, of no use in a ticket
+    let path = node("/ip4/127.0.0.1/tcp/0", "pq");
+    assert_eq!(
+        ticket_create(&path, &[], false).unwrap_err().code,
+        "listenUnspecified"
+    );
+    let path = node("/ip4/127.0.0.1/tcp/4100", "classic");
+    assert_eq!(
+        ticket_create(&path, &[], true).unwrap_err().code,
+        "staticEkPqOnly"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

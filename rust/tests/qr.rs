@@ -381,3 +381,33 @@ fn vectors_from_typescript() {
         );
     }
 }
+
+#[test]
+fn svg_has_every_dark_module_once() {
+    let q = qr_encode("ALG1HELLO", Ecc::M).unwrap();
+    let svg = qr_svg(&q);
+    let n = q.size + 8;
+    assert!(svg.starts_with(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {n} {n}\""
+    )));
+    // every run "M x y h w v1 h-w z" covers w dark modules of one row
+    let path = svg
+        .split(" d=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let mut dark = vec![vec![false; q.size]; q.size];
+    for run in path.split('M').filter(|r| !r.is_empty()) {
+        let (pos, rest) = run.split_once('h').unwrap();
+        let (x, y) = pos.split_once(' ').unwrap();
+        let w: usize = rest.split('v').next().unwrap().parse().unwrap();
+        let (x, y): (usize, usize) = (x.parse().unwrap(), y.parse().unwrap());
+        for i in 0..w {
+            assert!(!dark[y - 4][x - 4 + i]);
+            dark[y - 4][x - 4 + i] = true;
+        }
+    }
+    assert_eq!(dark, q.modules);
+}

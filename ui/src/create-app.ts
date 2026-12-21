@@ -13,6 +13,7 @@ import { i18nServiceDefinition } from "./services/i18n-service.ts"
 import { connectionServiceDefinition } from "./services/connection-service.ts"
 import { networkServiceDefinition } from "./services/network-service.ts"
 import { selectionServiceDefinition } from "./services/selection-service.ts"
+import { signingServiceDefinition } from "./services/signing-service.ts"
 import { shellServiceDefinition } from "./shell/shell-service.ts"
 import { networkCommandsDefinition } from "./services/network-commands.ts"
 
@@ -43,6 +44,7 @@ export function coreServiceDefinitions(options: AppOptions): AnyServiceDefinitio
 		i18nServiceDefinition(options.lang),
 		appearanceServiceDefinition,
 		connectionServiceDefinition(options.invoke, options.channel),
+		signingServiceDefinition(options.invoke),
 		networkServiceDefinition,
 		selectionServiceDefinition,
 		networkCommandsDefinition,

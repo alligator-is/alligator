@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
 import {
-	Badge, Body1, Button, Caption1, Field, Input, makeStyles, Text, Textarea, tokens,
+	Badge, Body1, Button, Caption1, Field, Input, makeStyles, Text, tokens,
 } from "@fluentui/react-components"
 import { BracesRegular, PlayRegular, StopRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
@@ -11,6 +11,7 @@ import {
 import { errorText } from "../services/network-service.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
+import { CodeEditor } from "../shell/code-editor.tsx"
 import { useLive } from "./node-view.tsx"
 import { LiveBadge } from "./peers-panel.tsx"
 
@@ -90,8 +91,7 @@ function MethodDetail({ id, method }: { id: number, method: MethodInfo }) {
 			) : null}
 			{method.kind === 1 || method.kind === 3 ? <Caption1 className={styles.hint}>{t("methods.inputLater")}</Caption1> : <>
 				<Field label={t("methods.args")} validationMessage={parsed ? undefined : t("methods.argsInvalid")}>
-					<Textarea value={args} placeholder='["hi"]' resize="vertical" onChange={(_, d) => setArgs(d.value)}
-						textarea={{ style: { fontFamily: tokens.fontFamilyMonospace } }} />
+					<CodeEditor language="json" value={args} onChange={setArgs} height={90} label={t("methods.args")} />
 				</Field>
 				{method.kind === 2 ? <>
 					{streaming === undefined

@@ -571,3 +571,58 @@ pub fn sign_revocation(
         ]),
     ]))
 }
+
+// ---------------------------------------------------------------------------
+// Revocation log next to the root file (11.3), shared by the command and the app
+
+/// Longest lifetime of a token in days (8.3).
+pub const MAX_TOKEN_DAYS: i64 = 90;
+
+/// The revocation log of a root file: `<root file>.revocations` (CBOR sequence of entries).
+pub fn revocation_log_path(root_file: &std::path::Path) -> std::path::PathBuf {
+    let mut p = root_file.as_os_str().to_owned();
+    p.push(".revocations");
+    p.into()
+}
+
+/// Signs a revocation of `revocation_id` with the next `seq` of the log and appends it there
+/// (`<root file>.revocations`). Errors: `log` (unreadable or an invalid entry),
+/// `already-revoked`. Returns `seq` and the signed entry (the content of a `.rev` file).
+pub fn revoke_logged(
+    root: &Root,
+    root_file: &std::path::Path,
+    revocation_id: &[u8],
+    until: u64,
+) -> Result<(u64, Vec<u8>), IssueError> {
+    let log_path = revocation_log_path(root_file);
+    let log = match std::fs::read(&log_path) {
+        Ok(b) => {
+            crate::cbor::decode_sequence(&b).map_err(|_| err("log", "revocation log unreadable"))?
+        }
+        Err(_) => vec![],
+    };
+    let pq_key = root.mldsa.as_ref().map(|m| m.public_key.as_slice());
+    let mut seen = Vec::new();
+    for e in &log {
+        let Value::Bytes(b) = e else {
+            return Err(err("log", "revocation log unreadable"));
+        };
+        let r = crate::revocations::verify_revocation(b, &root.root_id, pq_key)
+            .ok_or_else(|| err("log", "revocation log: invalid entry"))?;
+        seen.push(r.revocation_id);
+    }
+    if seen.iter().any(|s| s.as_slice() == revocation_id) {
+        return Err(err("already-revoked", "already revoked"));
+    }
+    let seq = seen.len() as u64 + 1;
+    let entry = sign_revocation(root, seq, revocation_id, until)?;
+    let bytes =
+        encode_value(&Value::Bytes(entry.clone())).map_err(|e| err("log", e.to_string()))?;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .map_err(|e| err("log", e.to_string()))?;
+    std::io::Write::write_all(&mut f, &bytes).map_err(|e| err("log", e.to_string()))?;
+    Ok((seq, entry))
+}

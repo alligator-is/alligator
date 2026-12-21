@@ -437,3 +437,17 @@ pub async fn connect_addrs_with_delay(
     })
     .await
 }
+
+/// Whether a listen address is of no use to others, e.g. in a ticket: it starts with
+/// 0.0.0.0 or ::, or has port 0 (tcp or udp; the system picks the port when listening).
+pub fn multiaddr_unspecified(ma: &[u8]) -> bool {
+    match multiaddr_components(ma) {
+        Ok(c) => {
+            c.first()
+                .is_some_and(|f| (f.code == 4 || f.code == 41) && f.value.iter().all(|b| *b == 0))
+                || c.iter()
+                    .any(|f| (f.code == 6 || f.code == 273) && f.value.iter().all(|b| *b == 0))
+        }
+        Err(_) => false,
+    }
+}

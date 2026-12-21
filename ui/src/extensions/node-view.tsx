@@ -10,7 +10,7 @@ import { useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 
 export const useViewStyles = makeStyles({
-	root: { display: "flex", flexDirection: "column", gap: "8px", padding: "10px", height: "100%", boxSizing: "border-box", overflow: "auto" },
+	root: { display: "flex", flexDirection: "column", gap: "8px", padding: "10px", height: "100%", boxSizing: "border-box", overflow: "auto", "& > *": { flexShrink: 0 } },
 	row: { display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" },
 	grow: { flexGrow: 1, minWidth: 0 },
 	hint: { color: tokens.colorNeutralForeground3 },

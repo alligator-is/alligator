@@ -14,7 +14,7 @@ import { useText } from "../shell/Shell.tsx"
 import { ConfirmButton, NoNode, shortId, useNodeData, useSelectedNode, useViewStyles } from "./node-view.tsx"
 
 /** Runs an action and tells the user it worked; errors are already reported by the network service. */
-function useAction() {
+export function useAction() {
 	const t = useText()
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	const [busy, setBusy] = useState(false)

@@ -171,7 +171,8 @@ function loadRoot(dir: string, root: RevocationRoot, now: Date): void {
  */
 export function addRevocationRoot(s: RevocationStore, r: RevocationRootConfig, now = new Date()): Uint8Array[] {
 	const key = toHex(r.rootId);
-	if (s.roots.has(key)) return [];
+	// a known pq root still waiting for its ML-DSA key takes over the given key at once
+	if (s.roots.has(key)) return r.rootPqKey ? learnRootPqKeys(s, (id) => toHex(id) === key ? r.rootPqKey : undefined, now) : [];
 	const root = newRoot(r);
 	s.roots.set(key, root);
 	if (s.dir) loadRoot(s.dir, root, now);

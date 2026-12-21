@@ -2,14 +2,12 @@
 //! runs in this process; the root key never leaves it.
 
 use alligator::authorizer::TokenBundle;
-use alligator::cbor::{Value, decode_sequence, encode_value};
 use alligator::identity::{Profile, parse_peer_id_text};
 use alligator::issue::{
-    DEFAULT_KDF, Grant, IssueError, Restriction, Root, attenuate_token, create_root,
-    decrypt_root_file, encrypt_root_file, inspect_token, issue_token, sign_revocation,
+    DEFAULT_KDF, Grant, IssueError, MAX_TOKEN_DAYS, Restriction, Root, attenuate_token,
+    create_root, decrypt_root_file, encrypt_root_file, inspect_token, issue_token, revoke_logged,
     token_expiry,
 };
-use alligator::revocations::verify_revocation;
 use alligator::roots::{
     parse_root_id_text, parse_token_text, root_id_profile, root_id_text, token_text, verify_seal,
 };
@@ -21,7 +19,7 @@ use crate::time::iso_s;
 use crate::{Io, from_hex, p, to_hex, write_new};
 
 /// Maximum lifetime of a token (SPEC 8.3).
-pub const MAX_DAYS: i64 = 90;
+pub const MAX_DAYS: i64 = MAX_TOKEN_DAYS;
 const DEFAULT_ROOT_FILE: &str = "root.root";
 
 /// Errors of the library keep their (English) text.
@@ -275,37 +273,11 @@ fn token_revoke(a: &Args, io: &mut Io) -> R<()> {
         // rounded up to whole seconds
         until = (parse_expiry(&u, io.now_ms())? + 999).div_euclid(1000) as u64;
     }
-    let mut log_path = path.clone().into_os_string();
-    log_path.push(".revocations");
-    let log = match std::fs::read(&log_path) {
-        Ok(b) => decode_sequence(&b).map_err(|_| text("revocation log unreadable"))?,
-        Err(_) => vec![],
-    };
-    let pq_key = root.mldsa.as_ref().map(|m| m.public_key.as_slice());
-    let mut seen = Vec::new();
-    for e in &log {
-        let Value::Bytes(b) = e else {
-            return Err(text("revocation log unreadable"));
-        };
-        let r = verify_revocation(b, &root.root_id, pq_key)
-            .ok_or_else(|| text("revocation log: invalid entry"))?;
-        seen.push(r.revocation_id);
-    }
-    if seen.contains(&revocation_id) {
-        return Err(fail("alreadyRevoked", p!()));
-    }
-    let seq = seen.len() as u64 + 1;
-    let entry = sign_revocation(&root, seq, &revocation_id, until).map_err(iss)?;
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log_path)
-        .map_err(text)?;
-    std::io::Write::write_all(
-        &mut f,
-        &encode_value(&Value::Bytes(entry.clone())).map_err(text)?,
-    )
-    .map_err(text)?;
+    let (seq, entry) =
+        revoke_logged(&root, &path, &revocation_id, until).map_err(|e| match e.code {
+            "already-revoked" => fail("alreadyRevoked", p!()),
+            _ => iss(e),
+        })?;
     let out = one(a, "out")?.unwrap_or(format!("revocation-{seq}.rev"));
     std::fs::write(io.path(&out), &entry).map_err(text)?;
     let until_text = if until == 0 {

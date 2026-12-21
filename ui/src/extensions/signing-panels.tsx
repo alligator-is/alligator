@@ -1,0 +1,370 @@
+/**
+ * Workspace "Signing" (PLANUNG 61, step 5.3): root file, tokens and tickets like `alligator root|token|
+ * ticket`. Every key stays in the Rust part: the passphrase goes there once to unlock and is cleared
+ * here right after; an unlocked root locks itself after 15 minutes without use.
+ */
+import { useState } from "react"
+import { Button, Caption1, Field, Input, Radio, RadioGroup, Switch, Text, Tooltip, tokens } from "@fluentui/react-components"
+import {
+	CopyRegular, DocumentSearchRegular, KeyMultipleRegular, KeyRegular, LockClosedRegular, LockOpenRegular, QrCodeRegular,
+	ShieldDismissRegular, SignatureRegular, TicketDiagonalRegular,
+} from "@fluentui/react-icons"
+import { defineService, type IDisposable } from "../core/service-container.ts"
+import {
+	NotificationServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
+	type IShellService, type IssuedToken, type Revoked, type TicketInfo, type TokenInfo,
+} from "../core/identities.ts"
+import { words } from "../services/admin-forms.ts"
+import { expiryFromDays, locksIn, MAX_TOKEN_DAYS, rootFor, svgDataUrl } from "../services/signing-forms.ts"
+import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
+import { useText } from "../shell/Shell.tsx"
+import { CodeEditor } from "../shell/code-editor.tsx"
+import { useAction } from "./access-panels.tsx"
+import { ConfirmButton, shortId, timeText, useSelectedNode, useViewStyles } from "./node-view.tsx"
+
+/** Copies a text (token, ticket, ID) to the clipboard. */
+function CopyButton({ text }: { text: string }) {
+	const t = useText()
+	const notifications = useOptionalService(NotificationServiceIdentity)
+	return (
+		<Tooltip content={t("signing.copy")} relationship="label">
+			<Button size="small" appearance="subtle" icon={<CopyRegular />} onClick={() => void navigator.clipboard.writeText(text).then(
+				() => notifications?.notify({ intent: "success", title: t("signing.copied") }),
+				() => notifications?.notify({ intent: "error", title: t("signing.copyFailed") }),
+			)} />
+		</Tooltip>
+	)
+}
+
+/** A long text (token, ticket) shortened, with copy button. */
+function LongText({ text, label }: { text: string, label: string }) {
+	const styles = useViewStyles()
+	return (
+		<Field label={label}>
+			<div className={styles.row} style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
+				<Text className={`${styles.mono} ${styles.grow}`} style={{ maxHeight: 64, overflow: "auto" }}>{text}</Text>
+				<CopyButton text={text} />
+			</div>
+		</Field>
+	)
+}
+
+/** Panel "Keys": create a root file, unlock and lock roots. */
+export function KeysPanel() {
+	const styles = useViewStyles()
+	const t = useText()
+	const signing = useService(SigningServiceIdentity)
+	const roots = useStore(signing.roots)
+	const selected = useStore(signing.selected)
+	const { id, network } = useSelectedNode()
+	const action = useAction()
+	const [path, setPath] = useState("")
+	const [passphrase, setPassphrase] = useState("")
+	const [repeat, setRepeat] = useState("")
+	const [profile, setProfile] = useState<"pq" | "classic">("pq")
+	const [mode, setMode] = useState<"unlock" | "create">("unlock")
+	const creating = mode === "create"
+	const mismatch = creating && repeat !== "" && repeat !== passphrase
+	const short = creating && passphrase !== "" && [...passphrase].length < 12
+	const ready = path.trim() !== "" && passphrase !== "" && (!creating || (repeat === passphrase && !short))
+	const submit = () => {
+		const pass = passphrase
+		setPassphrase("")
+		setRepeat("")
+		void action.run(creating ? "signing.rootCreated" : "signing.unlocked",
+			() => creating ? signing.createRoot(path, profile, pass) : signing.unlock(path, pass))
+	}
+	return (
+		<div className={styles.root}>
+			<Caption1 className={styles.hint}>{t("signing.keysHint")}</Caption1>
+			{roots.length === 0 ? <Caption1 className={styles.hint}>{t("signing.noneUnlocked")}</Caption1> : null}
+			{roots.map((r) => (
+				<div key={r.path} className={styles.item} style={{ cursor: "pointer", outline: r.path === selected ? `1px solid ${tokens.colorBrandStroke1}` : undefined }}
+					onClick={() => signing.selected.set(r.path)}>
+					<LockOpenRegular />
+					<div className={styles.grow}>
+						<Tooltip content={r.path} relationship="description"><Text weight="semibold" truncate wrap={false}>{r.path.split(/[\\/]/).pop()}</Text></Tooltip>
+						<div className={styles.row}>
+							<Tooltip content={r.rootId} relationship="description"><Caption1 className={styles.mono}>{shortId(r.rootId, 14)}</Caption1></Tooltip>
+							<CopyButton text={r.rootId} />
+						</div>
+						<Caption1 className={styles.hint}>{r.profile} · {t("signing.locksIn", { time: locksIn(r.locksInS) })}</Caption1>
+						{id !== undefined ? (
+							<Button size="small" appearance="transparent" icon={<KeyRegular />} disabled={action.busy} onClick={(e) => {
+								e.stopPropagation()
+								void action.run("roots.added", () => network.admin(id, "roots.add", r.pqKey ? [r.rootId, r.pqKey] : [r.rootId]))
+							}}>
+								{t("signing.rootToNode")}
+							</Button>
+						) : null}
+					</div>
+					<Tooltip content={t("signing.lock")} relationship="label">
+						<Button size="small" appearance="subtle" icon={<LockClosedRegular />} onClick={(e) => {
+							e.stopPropagation()
+							void action.run("signing.locked", () => signing.lock(r.path))
+						}} />
+					</Tooltip>
+				</div>
+			))}
+			<div className={styles.section}>
+				<RadioGroup layout="horizontal" value={mode} onChange={(_, d) => setMode(d.value as "unlock" | "create")}>
+					<Radio value="unlock" label={t("signing.modeUnlock")} />
+					<Radio value="create" label={t("signing.modeCreate")} />
+				</RadioGroup>
+				<Field label={t("signing.rootFile")} hint={creating ? t("signing.rootFileNewHint") : t("signing.rootFileHint")}>
+					<Input value={path} placeholder={"C:\\…\\root.root"} onChange={(_, d) => setPath(d.value)} />
+				</Field>
+				{creating ? (
+					<RadioGroup layout="horizontal" value={profile} onChange={(_, d) => setProfile(d.value as "pq" | "classic")}>
+						<Radio value="pq" label={t("signing.profilePq")} />
+						<Radio value="classic" label={t("signing.profileClassic")} />
+					</RadioGroup>
+				) : null}
+				<Field label={t("signing.passphrase")} validationMessage={short ? t("error.passphraseShort") : undefined}>
+					<Input type="password" value={passphrase} autoComplete="off" onChange={(_, d) => setPassphrase(d.value)}
+						onKeyDown={(e) => { if (e.key === "Enter" && ready && !creating) submit() }} />
+				</Field>
+				{creating ? (
+					<Field label={t("signing.passphraseRepeat")} validationMessage={mismatch ? t("signing.passphraseMismatch") : undefined}>
+						<Input type="password" value={repeat} autoComplete="off" onChange={(_, d) => setRepeat(d.value)} />
+					</Field>
+				) : null}
+				<Button appearance="primary" icon={creating ? <KeyMultipleRegular /> : <LockOpenRegular />} disabled={!ready || action.busy} onClick={submit}>
+					{creating ? t("signing.create") : t("signing.unlock")}
+				</Button>
+				<Caption1 className={styles.hint}>{t("signing.passphraseNote")}</Caption1>
+			</div>
+		</div>
+	)
+}
+
+/** Panel "Issue token": a token for a peer, signed with the selected unlocked root. */
+export function IssuePanel() {
+	const styles = useViewStyles()
+	const t = useText()
+	const signing = useService(SigningServiceIdentity)
+	const selected = useStore(signing.selected)
+	const roots = useStore(signing.roots)
+	const { id, node, network } = useSelectedNode()
+	const action = useAction()
+	const [holder, setHolder] = useState("")
+	const [rights, setRights] = useState("")
+	const [prefixes, setPrefixes] = useState("")
+	const [groups, setGroups] = useState("")
+	const [days, setDays] = useState("30")
+	const [out, setOut] = useState("")
+	const [issued, setIssued] = useState<{ token: IssuedToken, holder: string, info?: TokenInfo }>()
+	const root = roots.find((r) => r.path === selected)
+	const expires = expiryFromDays(days, Date.now())
+	const ready = root !== undefined && holder.trim() !== "" && expires !== undefined
+	const issue = () => void action.run("signing.issued", async () => {
+		const token = await signing.issue({
+			root: root!.path, holder: holder.trim(), rights: words(rights), prefixes: words(prefixes), groups: words(groups),
+			expiresMs: expiryFromDays(days, Date.now())!, out: out.trim() || undefined,
+		})
+		const info = await signing.inspect(token.token, root!.rootId).catch(() => undefined)
+		setIssued({ token, holder: holder.trim(), info })
+	})
+	return (
+		<div className={styles.root}>
+			<Caption1 className={styles.hint}>
+				{root ? t("signing.issueWith", { file: root.path.split(/[\\/]/).pop() ?? root.path, profile: root.profile }) : t("signing.unlockFirst")}
+			</Caption1>
+			<Field label={t("signing.holder")} hint={t("signing.holderHint")}>
+				<div className={styles.row}>
+					<Input className={styles.grow} value={holder} onChange={(_, d) => setHolder(d.value)} />
+					{node ? <Button size="small" onClick={() => setHolder(node.peer)}>{t("signing.thisNode")}</Button> : null}
+				</div>
+			</Field>
+			<Field label={t("signing.rights")} hint={t("signing.rightsHint")}><Input value={rights} placeholder="chat.send chat.read" onChange={(_, d) => setRights(d.value)} /></Field>
+			<Field label={t("signing.prefixes")} hint={t("signing.prefixesHint")}><Input value={prefixes} placeholder="chat." onChange={(_, d) => setPrefixes(d.value)} /></Field>
+			<Field label={t("signing.groups")} hint={t("signing.groupsHint")}><Input value={groups} placeholder="chat" onChange={(_, d) => setGroups(d.value)} /></Field>
+			<div className={styles.row}>
+				<Field label={t("signing.days")} validationMessage={expires === undefined ? t("signing.daysInvalid", { max: MAX_TOKEN_DAYS }) : undefined}>
+					<Input type="number" min={1} max={MAX_TOKEN_DAYS} value={days} style={{ width: 90 }} onChange={(_, d) => setDays(d.value)} />
+				</Field>
+				<Field label={t("signing.outFile")} className={styles.grow}><Input value={out} placeholder={t("signing.optional")} onChange={(_, d) => setOut(d.value)} /></Field>
+			</div>
+			<Button appearance="primary" icon={<SignatureRegular />} disabled={!ready || action.busy} onClick={issue}>{t("signing.issue")}</Button>
+			{issued ? (
+				<div className={styles.section}>
+					<Text weight="semibold">
+						{t("signing.issuedInfo", { bytes: issued.token.bytes, until: timeText(issued.token.expiresMs) })}
+						{issued.token.seal ? ` · ${t("signing.sealed")}` : ""}
+					</Text>
+					{issued.token.out ? <Caption1 className={styles.hint} style={{ wordBreak: "break-all" }}>{t("signing.writtenTo", { path: issued.token.out })}</Caption1> : null}
+					<LongText text={issued.token.token} label={t("signing.token")} />
+					{issued.info ? (
+						<Field label={t("signing.datalog")}>
+							<CodeEditor language="datalog" readOnly value={issued.info.blocks.map((b) => b.code).join("\n\n")} height={140} label={t("signing.datalog")} />
+						</Field>
+					) : null}
+					{id !== undefined && node?.peer === issued.holder ? (
+						<Button icon={<TicketDiagonalRegular />} disabled={action.busy}
+							onClick={() => void action.run("tokens.added", () => network.admin(id, "tokens.put", [issued.token.token]))}>
+							{t("signing.giveToNode")}
+						</Button>
+					) : null}
+				</div>
+			) : null}
+		</div>
+	)
+}
+
+/** Panel "Check token": shows a token's blocks as Datalog, restricts it, revokes it. */
+export function InspectPanel() {
+	const styles = useViewStyles()
+	const t = useText()
+	const signing = useService(SigningServiceIdentity)
+	const roots = useStore(signing.roots)
+	const { id, network } = useSelectedNode()
+	const action = useAction()
+	const [token, setToken] = useState("")
+	const [root, setRoot] = useState("")
+	const [info, setInfo] = useState<TokenInfo>()
+	const [only, setOnly] = useState("")
+	const [days, setDays] = useState("")
+	const [restricted, setRestricted] = useState<string>()
+	const [revoked, setRevoked] = useState<Revoked>()
+	const rootText = root.trim() || roots.find((r) => r.path === signing.selected.get())?.rootId || ""
+	const signer = info ? rootFor(roots, info.rootId) : undefined
+	const inspect = () => void action.run("signing.checked", async () => {
+		setRestricted(undefined)
+		setRevoked(undefined)
+		setInfo(await signing.inspect(token, rootText))
+	})
+	const restrict = () => void action.run("signing.restricted", async () => {
+		const r = await signing.attenuate(token, rootText, words(only), days.trim() ? expiryFromDays(days, Date.now()) : undefined)
+		setRestricted(r.token)
+	})
+	const seal = info?.seal === "valid" ? "signing.sealValid" : info?.seal === "invalid" ? "signing.sealInvalid" : info?.seal === "missing" ? "signing.sealMissing" : undefined
+	return (
+		<div className={styles.root}>
+			<Caption1 className={styles.hint}>{t("signing.inspectHint")}</Caption1>
+			<Field label={t("signing.token")} hint={t("signing.tokenHint")}><Input value={token} onChange={(_, d) => setToken(d.value)} /></Field>
+			<Field label={t("signing.rootId")} hint={t("signing.rootIdHint")}>
+				<Input value={root} placeholder={rootText ? shortId(rootText, 16) : undefined} onChange={(_, d) => setRoot(d.value)} />
+			</Field>
+			<Button appearance="primary" icon={<DocumentSearchRegular />} disabled={!token.trim() || !rootText || action.busy} onClick={inspect}>{t("signing.check")}</Button>
+			{info ? (
+				<div className={styles.section}>
+					<Text weight="semibold">
+						{t("signing.checkedInfo", { bytes: info.bytes, blocks: info.blocks.length, until: info.expiresMs ? timeText(info.expiresMs) : t("signing.noExpiry") })}
+					</Text>
+					{seal ? <Caption1 className={info.seal === "valid" ? styles.hint : styles.error}>{t(seal)}</Caption1> : null}
+					{info.blocks.map((b, i) => (
+						<div key={b.revocationId} className={styles.section} style={{ borderTop: "none", paddingTop: 0 }}>
+							<div className={styles.row}>
+								<Text className={styles.grow} size={200}>
+									{t(b.kind === "authority" ? "signing.blockAuthority" : "signing.blockAttenuation", { i })} · v{b.version}
+								</Text>
+								{signer ? (
+									<ConfirmButton size="small" appearance="subtle" icon={<ShieldDismissRegular />} disabled={action.busy}
+										onConfirm={() => void action.run("signing.revoked", async () => setRevoked(await signing.revoke(signer.path, token, i)))}>
+										{t("signing.revoke")}
+									</ConfirmButton>
+								) : null}
+							</div>
+							<Tooltip content={b.revocationId} relationship="description"><Caption1 className={styles.mono}>{shortId(b.revocationId, 20)}</Caption1></Tooltip>
+							<CodeEditor language="datalog" readOnly value={b.code} height={Math.min(220, 24 + 18 * b.code.split("\n").length)} label={t("signing.datalog")} />
+						</div>
+					))}
+					{signer ? null : <Caption1 className={styles.hint}>{t("signing.revokeNeedsRoot")}</Caption1>}
+					{revoked ? (
+						<div className={styles.section}>
+							<Text>{t("signing.revokedInfo", { seq: revoked.seq, until: revoked.untilMs ? timeText(revoked.untilMs) : t("signing.forever") })}</Text>
+							<Caption1 className={styles.hint} style={{ wordBreak: "break-all" }}>{t("signing.writtenTo", { path: revoked.out })}</Caption1>
+							{id !== undefined ? (
+								<Button icon={<ShieldDismissRegular />} disabled={action.busy}
+									onClick={() => void action.run("revocations.added", () => network.admin(id, "revocations.put", [revoked.out]))}>
+									{t("signing.revocationToNode")}
+								</Button>
+							) : null}
+						</div>
+					) : null}
+					<div className={styles.section}>
+						<Text weight="semibold">{t("signing.restrict")}</Text>
+						<Caption1 className={styles.hint}>{t("signing.restrictHint")}</Caption1>
+						<Field label={t("signing.only")}><Input value={only} placeholder="chat.read" onChange={(_, d) => setOnly(d.value)} /></Field>
+						<Field label={t("signing.days")} validationMessage={days.trim() && expiryFromDays(days, 0) === undefined ? t("signing.daysInvalid", { max: MAX_TOKEN_DAYS }) : undefined}>
+							<Input type="number" min={1} max={MAX_TOKEN_DAYS} value={days} placeholder={t("signing.optional")} style={{ width: 120 }} onChange={(_, d) => setDays(d.value)} />
+						</Field>
+						<Button disabled={(!only.trim() && !days.trim()) || action.busy} onClick={restrict}>{t("signing.restrictButton")}</Button>
+						{restricted ? <LongText text={restricted} label={t("signing.restrictedToken")} /> : null}
+					</div>
+				</div>
+			) : null}
+		</div>
+	)
+}
+
+/** Panel "Ticket": a node's ticket from its `node.json`, or a ticket read back – with QR code. */
+export function TicketPanel() {
+	const styles = useViewStyles()
+	const t = useText()
+	const signing = useService(SigningServiceIdentity)
+	const action = useAction()
+	const [node, setNode] = useState("")
+	const [addrs, setAddrs] = useState("")
+	const [staticEk, setStaticEk] = useState(false)
+	const [read, setRead] = useState("")
+	const [ticket, setTicket] = useState<TicketInfo>()
+	return (
+		<div className={styles.root} style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
+			<div style={{ display: "flex", flexDirection: "column", gap: 8, flex: "1 1 280px", minWidth: 0 }}>
+				<Caption1 className={styles.hint}>{t("signing.ticketHint")}</Caption1>
+				<Field label={t("signing.nodeJson")}><Input value={node} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setNode(d.value)} /></Field>
+				<Field label={t("signing.addrs")} hint={t("signing.addrsHint")}><Input value={addrs} placeholder="/ip4/203.0.113.7/tcp/4100" onChange={(_, d) => setAddrs(d.value)} /></Field>
+				<Switch checked={staticEk} label={t("signing.staticEk")} onChange={(_, d) => setStaticEk(d.checked)} />
+				<Button appearance="primary" icon={<QrCodeRegular />} disabled={!node.trim() || action.busy}
+					onClick={() => void action.run("signing.ticketCreated", async () => setTicket(await signing.createTicket(node, words(addrs), staticEk)))}>
+					{t("signing.ticketCreate")}
+				</Button>
+				<Field label={t("signing.ticketRead")}>
+					<div className={styles.row}>
+						<Input className={styles.grow} value={read} placeholder="alg1…" onChange={(_, d) => setRead(d.value)} />
+						<Button disabled={!read.trim() || action.busy}
+							onClick={() => void action.run("signing.ticketChecked", async () => setTicket(await signing.inspectTicket(read)))}>
+							{t("signing.check")}
+						</Button>
+					</div>
+				</Field>
+			</div>
+			{ticket ? (
+				<div style={{ display: "flex", flexDirection: "column", gap: 6, flex: "1 1 280px", minWidth: 0 }}>
+					<Text weight="semibold">{t("signing.ticketInfo", { profile: ticket.profile, addrs: ticket.addrs.length, chars: ticket.ticket.length })}</Text>
+					{ticket.warning ? <Caption1 className={styles.error}>{t(`signing.${ticket.warning}`)}</Caption1> : null}
+					<Tooltip content={ticket.peer} relationship="description"><Caption1 className={styles.mono}>{shortId(ticket.peer, 20)}</Caption1></Tooltip>
+					{ticket.addrs.map((a) => <Caption1 key={a} className={styles.mono}>{a}</Caption1>)}
+					{ticket.staticEk ? <Caption1 className={styles.hint}>{t("signing.withStaticEk")}</Caption1> : null}
+					<LongText text={ticket.ticket} label={t("signing.ticket")} />
+					{ticket.qr ? <>
+						<img src={svgDataUrl(ticket.qr.svg)} alt={t("signing.qrAlt")} style={{ width: 220, height: 220, imageRendering: "pixelated", borderRadius: 4 }} />
+						<Caption1 className={styles.hint}>
+							{t("signing.qrInfo", { version: ticket.qr.version, size: ticket.qr.size })}{ticket.qr.large ? ` · ${t("signing.qrLarge")}` : ""}
+						</Caption1>
+					</> : <Caption1 className={styles.error}>{t("signing.qrTooLong")}</Caption1>}
+				</div>
+			) : null}
+		</div>
+	)
+}
+
+/** Registers the workspace "Signing" and its panels. */
+export function addSigning(shell: IShellService): IDisposable {
+	const parts = [
+		shell.addWorkspace({ key: "sign", title: "workspace.sign", order: 20, description: "workspace.sign.desc" }),
+		shell.addPanel({ key: "keys", title: "signing.keys", icon: KeyMultipleRegular, content: KeysPanel, defaultDock: "left", order: 10, workspaces: ["sign"] }),
+		shell.addPanel({ key: "issue", title: "signing.issueTitle", icon: SignatureRegular, content: IssuePanel, defaultDock: "right", order: 0, workspaces: ["sign"] }),
+		shell.addPanel({ key: "inspect", title: "signing.inspectTitle", icon: DocumentSearchRegular, content: InspectPanel, defaultDock: "right", order: 10, workspaces: ["sign"] }),
+		shell.addPanel({ key: "ticket", title: "signing.ticketTitle", icon: QrCodeRegular, content: TicketPanel, defaultDock: "right", order: 20, workspaces: ["sign"] }),
+	]
+	return { dispose: () => parts.forEach((p) => p.dispose()) }
+}
+
+/** Extension "Signing": root file, tokens and tickets in their own workspace. */
+export const signingExtension = defineService({
+	friendlyName: "signing",
+	consumes: [ShellServiceIdentity],
+	factory: (shell) => addSigning(shell),
+})

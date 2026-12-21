@@ -355,14 +355,19 @@ fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> R
 }
 
 /// Adds a root (`admin.roots.add`) and loads its file, if present (11.4:
-/// files of removed roots are kept). Returns the stored revocation IDs.
+/// files of removed roots are kept). Returns the stored revocation IDs. A known pq root
+/// still waiting for its ML-DSA key takes over the given key at once (like
+/// [`learn_root_pq_keys`]).
 pub fn add_revocation_root(
     s: &mut RevocationStore,
     r: RevocationRootConfig,
     now_secs: i64,
 ) -> Vec<Vec<u8>> {
     if s.roots.contains_key(&r.root_id) {
-        return Vec::new();
+        let Some(k) = r.root_pq_key else {
+            return Vec::new();
+        };
+        return learn_root_pq_keys(s, |id| (id == r.root_id.as_slice()).then(|| k.clone()));
     }
     let root = load_root(&s.dir, r, now_secs);
     let ids = root

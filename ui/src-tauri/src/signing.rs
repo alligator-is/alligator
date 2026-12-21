@@ -1,0 +1,499 @@
+//! Signing in the app (PLANUNG 61, step 5.3), without Tauri (testable): root file, tokens,
+//! revocations and tickets with the library, like `alligator root|token|ticket`. The root key
+//! only exists in this process: the passphrase comes in once to unlock and is never kept; an
+//! unlocked root locks itself after [`IDLE`] without use. The UI gets JSON text only.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use alligator::authorizer::TokenBundle;
+use alligator::config::load_node_config;
+use alligator::identity::{
+    Profile, create_identity, parse_peer_id_text, peer_id_profile, peer_id_text,
+};
+use alligator::issue::{
+    DEFAULT_KDF, Grant, IssueError, MAX_TOKEN_DAYS, Restriction, Root, attenuate_token,
+    create_root, decrypt_root_file, encrypt_root_file, inspect_token, issue_token, revoke_logged,
+    token_expiry,
+};
+use alligator::multiaddr::{multiaddr_text, multiaddr_unspecified, parse_multiaddr};
+use alligator::qr::{Ecc, QrError, qr_encode, qr_svg};
+use alligator::roots::{
+    parse_root_id_text, parse_token_text, root_id_profile, root_id_text, token_text, verify_seal,
+};
+use alligator::ticket::{Ticket, parse_ticket, ticket_text};
+use serde_json::{Value as J, json};
+
+use crate::admin::{AppError, app_error};
+
+/// An unlocked root locks itself after this long without use.
+pub const IDLE: Duration = Duration::from_secs(15 * 60);
+/// From this QR version on cameras struggle on screens (like the command).
+const QR_LARGE: usize = 15;
+
+/// Unlocked roots by the path of their file.
+pub struct Keys {
+    unlocked: Mutex<HashMap<PathBuf, (Root, Instant)>>,
+}
+
+pub fn create_keys() -> Keys {
+    Keys {
+        unlocked: Mutex::new(HashMap::new()),
+    }
+}
+
+fn sign_error(e: IssueError) -> AppError {
+    app_error("sign", &[("code", e.code), ("text", &e.message)])
+}
+
+fn io_error(path: &Path, e: std::io::Error) -> AppError {
+    app_error(
+        "fileUnreadable",
+        &[
+            ("path", &path.display().to_string()),
+            ("text", &e.to_string()),
+        ],
+    )
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn profile_name(p: Profile) -> &'static str {
+    match p {
+        Profile::Pq => "pq",
+        Profile::Classic => "classic",
+    }
+}
+
+/// A value given directly or the content of a file (token, root ID, ticket).
+fn text_or_file(s: &str) -> Result<String, AppError> {
+    let t = s.trim();
+    let p = Path::new(t);
+    if !t.is_empty() && p.is_file() {
+        return std::fs::read_to_string(p)
+            .map(|x| x.trim().to_string())
+            .map_err(|e| io_error(p, e));
+    }
+    Ok(t.to_string())
+}
+
+/// Public data of a root: path, root ID, profile and in profile pq the ML-DSA public key
+/// (hex), which a node needs to check the root's revocations (11.4).
+fn root_info(path: &Path, root: &Root) -> J {
+    json!({
+        "path": path.display().to_string(),
+        "rootId": root_id_text(&root.root_id),
+        "profile": profile_name(root.profile),
+        "pqKey": root.mldsa.as_ref().map(|m| m.public_key.iter().map(|b| format!("{b:02x}")).collect::<String>()),
+    })
+}
+
+/// The `.id` file next to a root file.
+fn id_path(path: &Path) -> PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(".id");
+    p.into()
+}
+
+/// Locks roots that were not used for [`IDLE`].
+fn expire(keys: &Keys) {
+    keys.unlocked
+        .lock()
+        .unwrap()
+        .retain(|_, (_, used)| used.elapsed() < IDLE);
+}
+
+/// The unlocked root of `path`; marks it as used.
+fn unlocked(keys: &Keys, path: &str) -> Result<Root, AppError> {
+    expire(keys);
+    let mut g = keys.unlocked.lock().unwrap();
+    let (root, used) = g
+        .get_mut(Path::new(path.trim()))
+        .ok_or_else(|| app_error("rootLocked", &[("path", path.trim())]))?;
+    *used = Instant::now();
+    Ok(root.clone())
+}
+
+/// Creates a root file (refuses an existing one), next to it `<file>.id`; the root is then
+/// unlocked. The passphrase needs at least 12 characters (like the command).
+pub fn root_init(
+    keys: &Keys,
+    path: &str,
+    profile: &str,
+    passphrase: &str,
+) -> Result<String, AppError> {
+    let path = PathBuf::from(path.trim());
+    if path.as_os_str().is_empty() {
+        return Err(app_error("pathMissing", &[]));
+    }
+    if path.exists() {
+        return Err(app_error(
+            "exists",
+            &[("path", &path.display().to_string())],
+        ));
+    }
+    if passphrase.chars().count() < 12 {
+        return Err(app_error("passphraseShort", &[]));
+    }
+    let profile = if profile == "classic" {
+        Profile::Classic
+    } else {
+        Profile::Pq
+    };
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed)
+        .map_err(|e| app_error("sign", &[("code", "random"), ("text", &e.to_string())]))?;
+    let root = create_root(&seed, profile).map_err(sign_error)?;
+    let file = encrypt_root_file(&root, passphrase, DEFAULT_KDF).map_err(sign_error)?;
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).map_err(|e| io_error(dir, e))?;
+    }
+    crate::admin::write_secret(&path, &file).map_err(|e| io_error(&path, e))?;
+    let id = id_path(&path);
+    std::fs::write(&id, format!("{}\n", root_id_text(&root.root_id)))
+        .map_err(|e| io_error(&id, e))?;
+    let info = root_info(&path, &root);
+    keys.unlocked
+        .lock()
+        .unwrap()
+        .insert(path, (root, Instant::now()));
+    Ok(info.to_string())
+}
+
+/// Unlocks a root file with its passphrase.
+pub fn root_unlock(keys: &Keys, path: &str, passphrase: &str) -> Result<String, AppError> {
+    let path = PathBuf::from(path.trim());
+    if !path.is_file() {
+        return Err(app_error(
+            "rootFileMissing",
+            &[("path", &path.display().to_string())],
+        ));
+    }
+    let file = std::fs::read(&path).map_err(|e| io_error(&path, e))?;
+    let root = decrypt_root_file(&file, passphrase).map_err(|e| match e.code {
+        "root-passphrase" => app_error("passphraseWrong", &[]),
+        _ => sign_error(e),
+    })?;
+    let info = root_info(&path, &root);
+    keys.unlocked
+        .lock()
+        .unwrap()
+        .insert(path, (root, Instant::now()));
+    Ok(info.to_string())
+}
+
+/// Locks a root (unknown paths are fine).
+pub fn root_lock(keys: &Keys, path: &str) {
+    keys.unlocked.lock().unwrap().remove(Path::new(path.trim()));
+}
+
+/// The unlocked roots with the seconds until they lock themselves.
+pub fn root_list(keys: &Keys) -> String {
+    expire(keys);
+    let g = keys.unlocked.lock().unwrap();
+    let mut list: Vec<J> = g
+        .iter()
+        .map(|(path, (root, used))| {
+            let mut info = root_info(path, root);
+            info["locksInS"] = json!(IDLE.saturating_sub(used.elapsed()).as_secs());
+            info
+        })
+        .collect();
+    list.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    J::Array(list).to_string()
+}
+
+/// What the UI gives for a new token.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct IssueInput {
+    pub root: String,
+    pub holder: String,
+    #[serde(default)]
+    pub rights: Vec<String>,
+    #[serde(default)]
+    pub prefixes: Vec<String>,
+    #[serde(default)]
+    pub groups: Vec<String>,
+    /// Expiry in ms since 1970; at most [`MAX_TOKEN_DAYS`] from now.
+    #[serde(rename = "expiresMs")]
+    pub expires_ms: i64,
+    /// File to write the token to (optional).
+    pub out: Option<String>,
+}
+
+fn write_out(out: &Option<String>, text: &str) -> Result<Option<String>, AppError> {
+    let Some(out) = out.as_deref().map(str::trim).filter(|o| !o.is_empty()) else {
+        return Ok(None);
+    };
+    let p = Path::new(out);
+    std::fs::write(p, format!("{text}\n")).map_err(|e| io_error(p, e))?;
+    Ok(Some(out.to_string()))
+}
+
+/// Issues a token with an unlocked root (`alligator token issue`).
+pub fn token_issue(keys: &Keys, input: &IssueInput) -> Result<String, AppError> {
+    let holder = parse_peer_id_text(input.holder.trim())
+        .map_err(|_| app_error("invalidArg", &[("text", "peer ID")]))?;
+    let now = now_ms();
+    if input.expires_ms <= now {
+        return Err(app_error("expiryPast", &[]));
+    }
+    if input.expires_ms - now > MAX_TOKEN_DAYS * 86_400_000 + 60_000 {
+        return Err(app_error(
+            "expiryMax",
+            &[("days", &MAX_TOKEN_DAYS.to_string())],
+        ));
+    }
+    let root = unlocked(keys, &input.root)?;
+    let t = issue_token(
+        &root,
+        &Grant {
+            holder: holder.0,
+            rights: input.rights.clone(),
+            prefixes: input.prefixes.clone(),
+            groups: input.groups.clone(),
+            expires: Some(input.expires_ms / 1000),
+        },
+    )
+    .map_err(sign_error)?;
+    let text = token_text(&t);
+    let out = write_out(&input.out, &text)?;
+    Ok(json!({
+        "token": text,
+        "bytes": t.token.len(),
+        "seal": t.seal.is_some(),
+        "expiresMs": input.expires_ms / 1000 * 1000,
+        "out": out,
+    })
+    .to_string())
+}
+
+fn read_token(token: &str) -> Result<TokenBundle, AppError> {
+    parse_token_text(&text_or_file(token)?)
+        .ok_or_else(|| app_error("invalidArg", &[("text", "token")]))
+}
+
+fn read_root_id(root: &str) -> Result<Vec<u8>, AppError> {
+    parse_root_id_text(&text_or_file(root)?)
+        .ok_or_else(|| app_error("invalidArg", &[("text", "root ID")]))
+}
+
+/// Checks and shows a token against a root ID (`alligator token show`): blocks with Datalog,
+/// expiry and, in profile pq, the seal.
+pub fn token_inspect(token: &str, root: &str) -> Result<String, AppError> {
+    let t = read_token(token)?;
+    let root_id = read_root_id(root)?;
+    let info = inspect_token(&t.token, &root_id).map_err(sign_error)?;
+    let seal = if root_id_profile(&root_id) == "pq" {
+        match (&t.seal, &t.root_pq_key, info.blocks.first()) {
+            (Some(s), Some(k), Some(b)) if verify_seal(&root_id, k, &b.revocation_id, s) => "valid",
+            (Some(_), _, _) => "invalid",
+            _ => "missing",
+        }
+    } else {
+        "none"
+    };
+    let blocks: Vec<J> = info
+        .blocks
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            json!({
+                "kind": if i == 0 { "authority" } else { "attenuation" },
+                "version": b.version,
+                "revocationId": b.revocation_id.iter().map(|x| format!("{x:02x}")).collect::<String>(),
+                "code": b.code,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "rootId": root_id_text(&root_id),
+        "bytes": t.token.len(),
+        "expiresMs": token_expiry(&info).map(|s| s * 1000),
+        "seal": seal,
+        "blocks": blocks,
+    })
+    .to_string())
+}
+
+/// A restricted copy of a token (`alligator token attenuate`): needs no root key.
+pub fn token_attenuate(
+    token: &str,
+    root: &str,
+    only: &[String],
+    expires_ms: Option<i64>,
+    out: &Option<String>,
+) -> Result<String, AppError> {
+    let t = read_token(token)?;
+    let r = Restriction {
+        only: only.to_vec(),
+        expires: expires_ms.map(|e| e / 1000),
+    };
+    let restricted = attenuate_token(&t.token, &read_root_id(root)?, &r).map_err(sign_error)?;
+    let text = token_text(&TokenBundle {
+        token: restricted,
+        ..t
+    });
+    let out = write_out(out, &text)?;
+    Ok(json!({ "token": text, "out": out }).to_string())
+}
+
+/// Revokes a token (text or file; `block` of it) or a revocation ID (128 hex characters) with an
+/// unlocked root (`alligator token revoke`): appended to `<root file>.revocations` and written
+/// as `.rev` file (`out`, by default `revocation-<seq>.rev` next to the root file).
+pub fn token_revoke(
+    keys: &Keys,
+    root_path: &str,
+    what: &str,
+    block: usize,
+    until_ms: Option<i64>,
+    out: &Option<String>,
+) -> Result<String, AppError> {
+    let root = unlocked(keys, root_path)?;
+    let w = what.trim();
+    let mut until: u64 = 0;
+    let revocation_id = if w.len() == 128 && w.bytes().all(|c| c.is_ascii_hexdigit()) {
+        (0..128)
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&w[i..i + 2], 16).unwrap_or(0))
+            .collect::<Vec<u8>>()
+    } else {
+        let t = read_token(w)?;
+        let info = inspect_token(&t.token, &root.root_id).map_err(sign_error)?;
+        let b = info
+            .blocks
+            .get(block)
+            .ok_or_else(|| app_error("blockMissing", &[("n", &block.to_string())]))?;
+        if let Some(e) = token_expiry(&info) {
+            until = e as u64;
+        }
+        b.revocation_id.clone()
+    };
+    if let Some(u) = until_ms {
+        until = (u.max(0) as u64).div_ceil(1000);
+    }
+    let path = PathBuf::from(root_path.trim());
+    let (seq, entry) =
+        revoke_logged(&root, &path, &revocation_id, until).map_err(|e| match e.code {
+            "already-revoked" => app_error("alreadyRevoked", &[]),
+            _ => sign_error(e),
+        })?;
+    let out_path = match out.as_deref().map(str::trim).filter(|o| !o.is_empty()) {
+        Some(o) => PathBuf::from(o),
+        None => path
+            .parent()
+            .unwrap_or(Path::new("."))
+            .join(format!("revocation-{seq}.rev")),
+    };
+    std::fs::write(&out_path, &entry).map_err(|e| io_error(&out_path, e))?;
+    Ok(json!({
+        "seq": seq,
+        "revocationId": revocation_id.iter().map(|x| format!("{x:02x}")).collect::<String>(),
+        "bytes": entry.len(),
+        "untilMs": if until == 0 { J::Null } else { json!(until * 1000) },
+        "out": out_path.display().to_string(),
+    })
+    .to_string())
+}
+
+/// QR code of a ticket as SVG (upper case fits the alphanumeric mode), or null when too long.
+fn qr_of(ticket: &str) -> J {
+    match qr_encode(&ticket.to_uppercase(), Ecc::M) {
+        Ok(q) => json!({
+            "svg": qr_svg(&q),
+            "version": q.version,
+            "size": q.size,
+            "large": q.version > QR_LARGE,
+        }),
+        Err(QrError::TooLong(_)) => J::Null,
+    }
+}
+
+fn ticket_json(t: &Ticket, warning: Option<&str>) -> Result<String, AppError> {
+    let text = ticket_text(t).map_err(|_| app_error("ticketInvalid", &[]))?;
+    let addrs: Vec<String> = t
+        .addrs
+        .iter()
+        .map(|m| multiaddr_text(m).unwrap_or_default())
+        .collect();
+    Ok(json!({
+        "ticket": text,
+        "peer": peer_id_text(&t.peer_id),
+        "profile": profile_name(peer_id_profile(&t.peer_id)),
+        "addrs": addrs,
+        "staticEk": t.static_ek.is_some(),
+        "qr": qr_of(&text),
+        "warning": warning,
+    })
+    .to_string())
+}
+
+/// A node's ticket from its `node.json` (`alligator ticket create`): the given addresses, or
+/// the listen addresses except 0.0.0.0/::; with `static_ek` the static ML-KEM key (pq only).
+pub fn ticket_create(node: &str, addrs: &[String], static_ek: bool) -> Result<String, AppError> {
+    let path = Path::new(node.trim());
+    let cfg =
+        load_node_config(path).map_err(|e| app_error("nodeConfig", &[("text", &e.to_string())]))?;
+    let profile = if cfg.config.profile == "classic" {
+        Profile::Classic
+    } else {
+        Profile::Pq
+    };
+    let id = create_identity(&cfg.seed, profile)
+        .map_err(|e| app_error("identity", &[("text", &e.to_string())]))?;
+    let given: Vec<&String> = addrs.iter().filter(|a| !a.trim().is_empty()).collect();
+    let mut warning = None;
+    let addrs: Vec<Vec<u8>> = if !given.is_empty() {
+        given
+            .iter()
+            .map(|s| {
+                parse_multiaddr(s.trim()).map_err(|_| app_error("notMultiaddr", &[("s", s.trim())]))
+            })
+            .collect::<Result<_, _>>()?
+    } else {
+        let listen: Vec<Vec<u8>> = cfg
+            .config
+            .listen
+            .iter()
+            .filter_map(|s| parse_multiaddr(s).ok())
+            .collect();
+        let usable: Vec<Vec<u8>> = listen
+            .iter()
+            .filter(|m| !multiaddr_unspecified(m))
+            .cloned()
+            .collect();
+        if !listen.is_empty() && usable.is_empty() {
+            return Err(app_error("listenUnspecified", &[]));
+        }
+        if listen.is_empty() {
+            warning = Some("noAddress");
+        }
+        usable
+    };
+    let mut t = Ticket {
+        peer_id: id.peer_id.clone(),
+        addrs,
+        static_ek: None,
+    };
+    if static_ek {
+        let k = id
+            .mlkem
+            .as_ref()
+            .ok_or_else(|| app_error("staticEkPqOnly", &[]))?;
+        t.static_ek = Some(k.ek.clone());
+    }
+    ticket_json(&t, warning)
+}
+
+/// Checks a ticket (text or file) and shows it with QR code (`alligator ticket show`).
+pub fn ticket_inspect(ticket: &str) -> Result<String, AppError> {
+    let t = parse_ticket(&text_or_file(ticket)?).map_err(|_| app_error("ticketInvalid", &[]))?;
+    ticket_json(&t, None)
+}

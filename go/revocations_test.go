@@ -173,6 +173,17 @@ func TestRevocationPQKeyFile(t *testing.T) {
 	if ids := LearnRootPQKeys(without, func([]byte) []byte { return key }); len(ids) != 1 || len(RevokedIDs(without)) != 1 {
 		t.Fatal(len(ids))
 	}
+	// admin.roots.add of the known root with its key: taken over at once (no restart)
+	again, _ := NewRevocationStore([]RevocationRootConfig{{RootID: id}}, dir, 0, time.Now())
+	if ids := AddRevocationRoot(again, RevocationRootConfig{RootID: id}, time.Now()); len(ids) != 0 {
+		t.Fatal("without key:", len(ids))
+	}
+	if ids := AddRevocationRoot(again, RevocationRootConfig{RootID: id, RootPQKey: key}, time.Now()); len(ids) != 1 || len(RevokedIDs(again)) != 1 {
+		t.Fatal("with key:", len(ids))
+	}
+	if r, _ := AddRevocation(again, entry, time.Now()); r != "known" {
+		t.Fatal("again:", r)
+	}
 	// wrong key in the file: skipped
 	if err := os.WriteFile(filepath.Join(keys, hex.EncodeToString(id)+".pq"), key[:100], 0o600); err != nil {
 		t.Fatal(err)

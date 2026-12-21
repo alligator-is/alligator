@@ -293,14 +293,24 @@ func loadRevRoot(dir string, root *revRoot, now time.Time) {
 
 // AddRevocationRoot adds a root (admin.roots.add) and loads its file, if
 // present (11.4: files of removed roots are kept). Returns the stored
-// revocation IDs.
+// revocation IDs. A known pq root still waiting for its ML-DSA key takes over
+// the given key at once (like LearnRootPQKeys).
 func AddRevocationRoot(s *RevocationStore, r RevocationRootConfig, now time.Time) [][]byte {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	key := hex.EncodeToString(r.RootID)
 	if _, ok := s.roots[key]; ok {
-		return nil
+		s.mu.Unlock()
+		if r.RootPQKey == nil {
+			return nil
+		}
+		return LearnRootPQKeys(s, func(id []byte) []byte {
+			if bytes.Equal(id, r.RootID) {
+				return r.RootPQKey
+			}
+			return nil
+		})
 	}
+	defer s.mu.Unlock()
 	root := newRevRoot(r)
 	s.roots[key] = root
 	if s.dir != "" {

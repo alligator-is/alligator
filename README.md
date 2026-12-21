@@ -288,3 +288,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - App, Schritt 5.2: Peers und Log live, Arbeitsbereich „Zugang“ mit Roots, Gruppen,
   Tokens, Widerrufen, Konfiguration und Datenschutz; Source-Streams im Methoden-Panel.
   PLANUNG.md, Abschnitt 61; SPEC 0.56.
+- App, Schritt 5.3: Arbeitsbereich „Signieren“ – Root-Datei erstellen und entsperren,
+  Tokens ausstellen, prüfen, einschränken und widerrufen, Tickets mit QR-Code; der Schlüssel
+  bleibt im Rust-Teil, ein entsperrter Root sperrt sich nach 15 Minuten. Monaco für Datalog
+  und Argumente. Die App startet hell. PLANUNG.md, Abschnitt 61; SPEC 0.57.

@@ -313,8 +313,8 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     (
         "listenUnspecified",
-        "die Listen-Adressen sind unspezifisch (0.0.0.0 bzw. ::): --addr /ip4/<öffentliche-ip>/tcp/<port> angeben",
-        "the listen addresses are unspecified (0.0.0.0 or ::): give --addr /ip4/<public-ip>/tcp/<port>",
+        "die Listen-Adressen sind unspezifisch (0.0.0.0, :: oder Port 0): --addr /ip4/<öffentliche-ip>/tcp/<port> angeben",
+        "the listen addresses are unspecified (0.0.0.0, :: or port 0): give --addr /ip4/<public-ip>/tcp/<port>",
     ),
     (
         "noAddress",

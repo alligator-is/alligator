@@ -195,6 +195,20 @@ fn pq_key_file() {
         1
     );
     assert_eq!(revoked_ids(&without).len(), 1);
+    // admin.roots.add of the known root with its key: taken over at once (no restart)
+    let mut again =
+        create_revocation_store(cfg(None), Some(dir.clone()), REVOCATION_POLL, now).unwrap();
+    assert!(add_revocation_root(&mut again, cfg(None).pop().unwrap(), now).is_empty());
+    assert_eq!(revoked_ids(&again).len(), 0);
+    assert_eq!(
+        add_revocation_root(&mut again, cfg(Some(key.clone())).pop().unwrap(), now).len(),
+        1
+    );
+    assert_eq!(revoked_ids(&again).len(), 1);
+    assert_eq!(
+        add_revocation(&mut again, &entry, now).0,
+        RevocationResult::Known
+    );
     // wrong key in the file: skipped
     std::fs::write(keys.join(format!("{}.pq", hex::encode(&id))), &key[..100]).unwrap();
     assert!(load_root_pq_keys(&keys, std::slice::from_ref(&id)).is_empty());

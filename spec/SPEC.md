@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.56)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.57)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1727,7 +1727,10 @@ Knoten: `alligator run [node.json] [--engine rust|node|go] [--program datei]
 `methods`; `--module` wählt `node` von selbst), `go` mit dem Programm `alligator-node`
 oder einem eigenen Programm, das die Bibliothek nutzt. Jede Engine meldet sich mit
 einer JSON-Zeile auf stdout (`peer`, `addresses`, `local`, `discovery`, `methods`).
-`alligator ui` startet die Desktop-App (`alligator-ui` neben dem Befehl, Tauri, seit 0.55).
+`alligator ui` startet die Desktop-App (`alligator-ui` neben dem Befehl, Tauri, seit 0.55);
+sie kann seit 0.57 auch signieren (Root-Datei, Tokens, Widerrufe, Tickets mit QR-Code).
+Ein Ticket aus `node.json` nimmt ohne angegebene Adressen die Listen-Adressen außer
+`0.0.0.0`, `::` und Port 0 (den wählt erst das System beim Lauschen).
 `root`, `token` und `ticket` laufen offline mit dem Root-Schlüssel, `node …` spricht mit
 laufenden Knoten (bis 0.51 hieß das Werkzeug `alligator-admin`, bis 0.52 war es in
 TypeScript). Dieser Abschnitt legt fest, was jede
@@ -1922,6 +1925,11 @@ geheim     = [? seed: bstr .size 32, ? mldsa-xi: bstr .size 32]
   `mldsa-xi`. YubiKeys können kein ML-DSA.
 - Roots SOLLEN auf einem Rechner ohne Netz signieren. Tokens, Siegel und Widerrufe
   werden als Datei hinübergetragen (11.2, 11.1 `admin.revocations.put`).
+- Ein Werkzeug mit Oberfläche (z. B. `alligator ui`) DARF einen entsperrten Root im
+  Speicher halten, MUSS ihn aber nach einer Zeit ohne Nutzung wieder vergessen (die App:
+  15 Minuten) und DARF die Passphrase nicht speichern. Der Schlüssel bleibt im Prozess,
+  der signiert; eine Web-Oberfläche bekommt nur öffentliche Angaben (Root-ID, Profil,
+  `root-pq-key`).
 
 ### 11.4 Konfiguration eines Knotens
 
@@ -2031,7 +2039,9 @@ Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
   öffentlichen ML-DSA-65-Schlüssel (`root-pq-key`, 8.11) übernimmt ein Knoten aus dem
   ersten gültigen Token des Roots oder aus `admin.roots.add` und speichert ihn als
   `roots/<root-id hex>.pq` neben `node.json`. Bis dahin kann er Widerrufe dieses Roots
-  nicht prüfen und weist sie mit `root` ab.
+  nicht prüfen und weist sie mit `root` ab. `admin.roots.add` mit `root-pq-key` für einen
+  schon bekannten Root, dem der Schlüssel noch fehlt, MUSS den Schlüssel sofort
+  übernehmen und die wartenden Einträge prüfen, nicht erst beim nächsten Start.
   Beim Start liest er die `.pq`-Dateien, bevor er `revocations/` lädt. Fehlt eine, bleiben
   die gespeicherten Einträge dieses Roots ungeprüft liegen (die Datei wird nicht
   überschrieben) und werden geprüft, sobald der Schlüssel bekannt ist; ihre
@@ -2627,7 +2637,7 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | Root-Datei, QR-Code, Passphrase (Befehl `alligator`) | – | `argon2`, `chacha20poly1305`; QR-Code eigene Umsetzung (`qr.rs`); verdeckte Eingabe über die Konsole des Systems, ohne weitere Kiste | – |
 | Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13; `@tauri-apps/api`, `@tauri-apps/cli`) | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
 | Bedienelemente der Oberfläche | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |
-| Editor (Datalog, `node.json`, Argumente) | – | – | Monaco (`monaco-editor`, `@monaco-editor/react`), erst beim Öffnen geladen; im Installer lokal, ohne Netz |
+| Editor (Datalog, `node.json`, Argumente) | – | – | Monaco (`monaco-editor` 0.58.0, ohne `@monaco-editor/react`), erst beim Öffnen geladen, nur Editor und JSON; im Installer lokal, ohne Netz. `dompurify` per `overrides` auf 3.5.2 (die mitgelieferte 3.4.17 hat GHSA-qm7q-q8h9-jg8q) |
 | Graph-Editor (Oberfläche) | – | – | React Flow (`@xyflow/react`), nur wenn Workflows beschlossen werden |
 
 ### A.4 Messmethode
@@ -2922,6 +2932,31 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 5, Schritt 5.3, 0.57, 2026-12-21):
+- Signieren in der App: Root-Datei erstellen und entsperren, Tokens ausstellen, prüfen
+  (Datalog im Editor, ML-DSA-Siegel), einschränken und widerrufen, Tickets aus `node.json`
+  mit QR-Code als SVG. Alles im Rust-Teil der App mit denselben Bibliotheksfunktionen wie
+  `alligator root|token|ticket` und denselben Dateien (`.root`, `.root.id`,
+  `.root.revocations`, `revocation-<seq>.rev`); gemeinsam neu in der Bibliothek:
+  `revoke_logged`, `qr_svg`, `multiaddr_unspecified`.
+- Die Passphrase geht einmal an den Rust-Teil und wird im Formular gleich geleert; ein
+  entsperrter Root sperrt sich nach 15 Minuten ohne Nutzung und ist nach einem Neustart
+  der App weg. Argon2id und ML-DSA laufen außerhalb des UI-Threads.
+- Gegen einen echten Knoten: falsche Passphrase abgewiesen, Token für den Knoten
+  ausgestellt und ihm übergeben (`node tokens ls` zeigt ihn), geprüft (Siegel gültig),
+  widerrufen, Widerruf dem Knoten übergeben (liegt danach in `revocations/`); Ticket mit
+  und ohne statischen ML-KEM-Schlüssel (QR Version 6 bzw. 31 mit Hinweis „groß“).
+- Monaco nur mit Editor und JSON (ein Teil von etwa 3,5 MB, erst beim Öffnen geladen);
+  Datalog mit eigener Syntaxfärbung; Argumente im Methoden-Panel ebenfalls im Editor.
+- Befund 1: Ein pq-Root, den ein Knoten nur mit Root-ID kannte, wurde durch
+  `admin.roots.add` mit `root-pq-key` erst nach einem Neustart prüfbar; Widerrufe wurden
+  bis dahin mit `root` abgewiesen. Behoben in Rust, Go und TS (11.4), mit Tests.
+- Befund 2: `ticket create` übernahm `/ip4/127.0.0.1/tcp/0` aus `listen`; Port 0 gilt jetzt
+  wie `0.0.0.0` als unbrauchbar (11).
+- Die App startet jetzt hell; dunkel bleibt umschaltbar, eine gespeicherte Wahl gilt.
+- Tests: Rust 179, clippy ohne Befund; Go und TS 165 grün; App-Dienste 23; Interop Admin
+  63 Prüfungen und Abnahme 3b 81.
 
 Im Code geprüft (Phase 5, Schritt 5.2, 0.56, 2026-12-21):
 - Live-Ansichten der App: `admin.peers` und `admin.log` mit `live` als Streams. Der Rust-Teil
@@ -3429,6 +3464,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.56 → 0.57 (Oberfläche, Schritt 5.3: Signieren)
+
+- **11.4**: `admin.roots.add` mit `root-pq-key` für einen bekannten Root ohne Schlüssel
+  übernimmt ihn sofort (vorher erst nach einem Neustart).
+- **11**: Tickets aus `node.json` lassen Listen-Adressen mit Port 0 weg; die App signiert.
+- **11.3**: Regel für Werkzeuge, die einen entsperrten Root im Speicher halten.
+- **A.3**: Monaco 0.58.0 ohne React-Hülle, `dompurify` 3.5.2 per `overrides`.
+- **A.5**: Schritt 5.3 geprüft.
 
 ### 0.55 → 0.56 (Oberfläche, Schritt 5.2)
 

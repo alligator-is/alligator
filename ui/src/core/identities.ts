@@ -235,6 +235,56 @@ export interface INetworkService {
 export const NetworkServiceIdentity = createIdentity<INetworkService>("NetworkService")
 
 // ---------------------------------------------------------------------------------------------------------
+// Signing: root file, tokens, revocations and tickets, all in the Rust part (SPEC 8, 11.3)
+// ---------------------------------------------------------------------------------------------------------
+
+/** An unlocked root (its key stays in the Rust part). */
+/** `pqKey`: the public ML-DSA key (hex) in profile pq, needed by nodes to check revocations. */
+export type RootInfo = { path: string, rootId: string, profile: "pq" | "classic", pqKey?: string | null, locksInS?: number }
+
+/** A new token. `root` is the path of an unlocked root file; `expiresMs` at most 90 days ahead. */
+export type IssueInput = {
+	root: string, holder: string, rights: string[], prefixes: string[], groups: string[], expiresMs: number, out?: string,
+}
+/** An issued token in text form. */
+export type IssuedToken = { token: string, bytes: number, seal: boolean, expiresMs: number, out: string | null }
+
+/** A block of a token: the authority block first, then restrictions. */
+export type TokenBlockInfo = { kind: "authority" | "attenuation", version: number, revocationId: string, code: string }
+/** A checked token: `seal` only in profile pq ("none" in classic). */
+export type TokenInfo = {
+	rootId: string, bytes: number, expiresMs: number | null, seal: "valid" | "invalid" | "missing" | "none", blocks: TokenBlockInfo[],
+}
+/** A signed revocation: entry `seq` of the root's log, written to `out`. */
+export type Revoked = { seq: number, revocationId: string, bytes: number, untilMs: number | null, out: string }
+
+/** A ticket with its QR code (SVG; null when the ticket is too long for one). */
+export type TicketInfo = {
+	ticket: string, peer: string, profile: "pq" | "classic", addrs: string[], staticEk: boolean,
+	qr: { svg: string, version: number, size: number, large: boolean } | null, warning: string | null,
+}
+
+/** Signing in the Rust part; the UI passes the passphrase once to unlock and never keeps it. */
+export interface ISigningService {
+	/** The unlocked roots (refreshed regularly: they lock themselves after 15 minutes without use). */
+	readonly roots: ReadonlyStore<RootInfo[]>
+	/** The root file chosen for signing (path). */
+	readonly selected: Store<string | undefined>
+	createRoot(path: string, profile: "pq" | "classic", passphrase: string): Promise<RootInfo>
+	unlock(path: string, passphrase: string): Promise<RootInfo>
+	lock(path: string): Promise<void>
+	refresh(): Promise<void>
+	issue(input: IssueInput): Promise<IssuedToken>
+	inspect(token: string, root: string): Promise<TokenInfo>
+	attenuate(token: string, root: string, only: string[], expiresMs?: number, out?: string): Promise<{ token: string, out: string | null }>
+	revoke(root: string, what: string, block: number, untilMs?: number, out?: string): Promise<Revoked>
+	createTicket(node: string, addrs: string[], staticEk: boolean): Promise<TicketInfo>
+	inspectTicket(ticket: string): Promise<TicketInfo>
+}
+/** Identity of the {@link ISigningService}. */
+export const SigningServiceIdentity = createIdentity<ISigningService>("SigningService")
+
+// ---------------------------------------------------------------------------------------------------------
 // Selection
 // ---------------------------------------------------------------------------------------------------------
 

@@ -11,7 +11,7 @@ import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { KIND, METHOD } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
-import { addRevocation, createRevocationStore, learnRootPqKeys, loadRootPqKeys, pruneRevocations, revocationsGapless, revocationsSince, revokedIds, type RevocationStore } from "./revocations.ts";
+import { addRevocation, addRevocationRoot, createRevocationStore, learnRootPqKeys, loadRootPqKeys, pruneRevocations, revocationsGapless, revocationsSince, revokedIds, type RevocationStore } from "./revocations.ts";
 import { createRoot, inspectToken, issueToken, signRevocation, verifyRevocation } from "./roots.ts";
 import { closeRpc, CODE, createService, invoke, invokeName, isCallError, items, openStream, pollRevocations, serveRpc, streamResult, type RpcConn } from "./rpc.ts";
 import { connectHello, type AcceptOptions } from "./transport.ts";
@@ -123,6 +123,12 @@ test("pq: key from roots/<root-id>.pq, waiting entries without key (11.4)", (t) 
 	assert.deepEqual(readFileSync(file), before, "file changed");
 	assert.equal(learnRootPqKeys(without, () => key).length, 1);
 	assert.equal(revokedIds(without).length, 1);
+	// admin.roots.add of the known root with its key: taken over at once (no restart)
+	const again = createRevocationStore([{ rootId: id }], { dir });
+	assert.deepEqual(addRevocationRoot(again, { rootId: id }), []);
+	assert.equal(addRevocationRoot(again, { rootId: id, rootPqKey: key }).length, 1);
+	assert.equal(revokedIds(again).length, 1);
+	assert.equal(addRevocation(again, entry).result, "known");
 	// broken key file: skipped
 	writeFileSync(join(keys, `${toHex(id)}.pq`), key.subarray(0, 100));
 	assert.equal(loadRootPqKeys(keys, [id]).size, 0);

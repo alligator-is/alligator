@@ -4,7 +4,7 @@
 
 use alligator::config::load_node_config;
 use alligator::identity::{Profile, create_identity, peer_id_profile, peer_id_text};
-use alligator::multiaddr::{multiaddr_components, multiaddr_text, parse_multiaddr};
+use alligator::multiaddr::{multiaddr_text, multiaddr_unspecified as unspecified, parse_multiaddr};
 use alligator::qr::{Ecc, qr_encode, qr_terminal};
 use alligator::ticket::{Ticket, parse_ticket, ticket_text};
 
@@ -15,16 +15,6 @@ use crate::p;
 
 /// From this version on a QR code in the terminal becomes unwieldy for cameras.
 const QR_LARGE: usize = 15;
-
-/// Listen addresses on 0.0.0.0 or :: are of no use to others.
-fn unspecified(ma: &[u8]) -> bool {
-    match multiaddr_components(ma) {
-        Ok(c) => c
-            .first()
-            .is_some_and(|f| (f.code == 4 || f.code == 41) && f.value.iter().all(|b| *b == 0)),
-        Err(_) => false,
-    }
-}
 
 fn print_qr(t: &str, a: &Args, io: &mut Io) -> R<()> {
     let q = qr_encode(&t.to_uppercase(), Ecc::M).map_err(|e| match e {

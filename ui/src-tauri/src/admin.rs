@@ -166,7 +166,7 @@ pub fn load_identity(dir: &Path) -> Result<[u8; 32], AppError> {
 }
 
 /// New file only readable by the owner (0600 on Unix).
-fn write_secret(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_secret(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create_new(true);

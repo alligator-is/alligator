@@ -562,3 +562,34 @@ pub fn qr_terminal(q: &Qr, dark_background: bool) -> String {
     }
     rows.join("\n")
 }
+
+/// As SVG with a quiet zone of 4 modules: one path of the dark modules, `viewBox` in
+/// modules, so it scales without blur. Black on white, as cameras expect.
+pub fn qr_svg(q: &Qr) -> String {
+    let quiet = 4;
+    let n = q.size + 2 * quiet;
+    let mut path = String::new();
+    for (y, row) in q.modules.iter().enumerate() {
+        let mut x = 0;
+        while x < row.len() {
+            if !row[x] {
+                x += 1;
+                continue;
+            }
+            let start = x;
+            while x < row.len() && row[x] {
+                x += 1;
+            }
+            path.push_str(&format!(
+                "M{} {}h{}v1h-{}z",
+                start + quiet,
+                y + quiet,
+                x - start,
+                x - start
+            ));
+        }
+    }
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {n} {n}\" shape-rendering=\"crispEdges\"><rect width=\"{n}\" height=\"{n}\" fill=\"#fff\"/><path d=\"{path}\" fill=\"#000\"/></svg>"
+    )
+}

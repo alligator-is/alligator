@@ -4,9 +4,9 @@ import { AppearanceServiceIdentity, SettingsServiceIdentity, type IAppearanceSer
 
 const DARK_KEY = "dark"
 
-/** Light or dark: the user's choice from the settings, otherwise dark. */
+/** Light or dark: the user's choice from the settings, otherwise light. */
 export function createAppearanceService(settings: ISettingsService | undefined): IAppearanceService {
-	const dark = createStore<boolean>(settings?.get<boolean>(DARK_KEY, true) ?? true)
+	const dark = createStore<boolean>(settings?.get<boolean>(DARK_KEY, false) ?? false)
 	dark.subscribe(() => settings?.set(DARK_KEY, dark.get()))
 	return { dark }
 }
