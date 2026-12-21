@@ -70,6 +70,8 @@ type NodeConfigFile struct {
 	Load bool `json:"load"`
 	// Nat: offer node.nat.observed and node.nat.dialback (13.2); default true.
 	Nat bool `json:"nat"`
+	// Relay (13.3): Serve offers node.relay.* to peers with the right; default off.
+	Relay RelayConfig `json:"relay"`
 	// Hw: equipment for node.load.* (13.5); nil = none given.
 	Hw *Hw `json:"hw"`
 }
@@ -148,7 +150,7 @@ func IsRelayURL(s string) bool {
 // MaxAnnounce is the largest number of addresses in announce (as in the record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "hw"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "relay", "hw"}
 
 // namePattern: names according to SPEC 8.3, only ASCII letters, digits and _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
@@ -313,6 +315,22 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 			nat = b
 		} else {
 			add("nat", "type", "\"nat\" must be true or false")
+		}
+	}
+	var relay RelayConfig
+	if v, present := obj["relay"]; present && v != nil {
+		if r, ok := v.(map[string]any); !ok {
+			add("relay", "type", "\"relay\" must be an object")
+		} else {
+			for k, x := range r {
+				if k != "serve" {
+					add("relay."+k, "unknown", "unknown key \""+k+"\"")
+				} else if b, ok := x.(bool); ok {
+					relay.Serve = b
+				} else {
+					add("relay.serve", "type", "\"relay.serve\" must be true or false")
+				}
+			}
 		}
 	}
 	var hw *Hw
@@ -482,7 +500,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, MDNS: mdns, Pkarr: pkarr, Load: load, Nat: nat, Hw: hw}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, MDNS: mdns, Pkarr: pkarr, Load: load, Nat: nat, Relay: relay, Hw: hw}, nil
 }
 
 // AccessFact is a local group right (SPEC 8.4): group_right or group_prefix.
@@ -701,4 +719,9 @@ func LoadNodeConfig(path string) (*LoadedNode, error) {
 		roots[i], _ = ParseRootIDText(r)
 	}
 	return &LoadedNode{Path: abs, Config: *cfg, Seed: seed, Roots: roots, Access: access}, nil
+}
+
+// RelayConfig is "relay" in node.json (13.3).
+type RelayConfig struct {
+	Serve bool `json:"serve"`
 }

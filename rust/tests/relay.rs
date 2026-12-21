@@ -1,0 +1,287 @@
+//! Relay (step 4b.3, PLANUNG R1–R9): a caller reaches a target through a relay node; inside
+//! runs a complete connection over the items of two duplex calls.
+
+use alligator::run::{RunOptions, RunningNode, close_node, run_node};
+use alligator::*;
+use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
+use ed25519_dalek::SigningKey;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+static ROOT: [u8; 32] = [7; 32];
+
+fn id(seed: &[u8; 32]) -> PeerId {
+    create_identity(seed, Profile::Classic).unwrap().peer_id
+}
+
+fn token(holder: &[u8; 32], code: &str) -> TokenBundle {
+    let h: String = id(holder).0.iter().map(|b| format!("{b:02x}")).collect();
+    let key = PrivateKey::from_bytes(&ROOT, Algorithm::Ed25519).unwrap();
+    let b = Biscuit::builder()
+        .code(format!("holder(hex:{h}); {code}").as_str())
+        .unwrap()
+        .build(&key)
+        .unwrap();
+    TokenBundle {
+        token: b.to_vec().unwrap(),
+        seal: None,
+        root_pq_key: None,
+    }
+}
+
+async fn node(name: &str, extra: &str) -> (RunningNode, PathBuf) {
+    node_seed(name, extra, 2).await
+}
+
+async fn node_seed(name: &str, extra: &str, seed: u8) -> (RunningNode, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("alligator-relay-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("node.seed"),
+        format!("{}\n", format!("{seed:02x}").repeat(32)),
+    )
+    .unwrap();
+    let mut root = vec![0xed, 0x01];
+    root.extend(SigningKey::from_bytes(&ROOT).verifying_key().as_bytes());
+    std::fs::write(
+        dir.join("node.json"),
+        format!(
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "local": false, "roots": ["{}"], "limits": {{"datalogTimeMs": 1000}}{extra}}}"#,
+            root_id_text(&root)
+        ),
+    )
+    .unwrap();
+    let echo = ServiceMethod {
+        name: "echo".into(),
+        id: 8,
+        describe: None,
+        handler: handler(
+            |c: Call| async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) },
+        ),
+    };
+    let n = run_node(
+        &dir.join("node.json"),
+        RunOptions {
+            methods: vec![echo],
+            ..RunOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    (n, dir)
+}
+
+async fn dial(n: &RunningNode, seed: &'static [u8; 32], code: &str) -> RpcConn {
+    let tokens = if code.is_empty() {
+        vec![]
+    } else {
+        vec![token(seed, code)]
+    };
+    let hello = Hello {
+        token_refs: token_refs_of(&tokens),
+        ..Hello::default()
+    };
+    let remote: &'static PeerId = Box::leak(Box::new(n.peer_id.clone()));
+    let hs = HandshakeConfig {
+        profile: Profile::Classic,
+        app_key: "test",
+        seed,
+        remote: Some(remote),
+        ephemeral: None,
+        keys: None,
+        kem_random: None,
+    };
+    let sc = connect_hello(n.addresses[0].as_str(), &hs, &hello)
+        .await
+        .unwrap();
+    serve_rpc(
+        sc,
+        None,
+        RpcConfig {
+            tokens,
+            ..RpcConfig::default()
+        },
+    )
+}
+
+static SA: [u8; 32] = [0x32; 32];
+static SB: [u8; 32] = [0x31; 32];
+static SC: [u8; 32] = [0x33; 32];
+
+fn hs(seed: &'static [u8; 32], remote: Option<&'static PeerId>) -> HandshakeConfig<'static> {
+    HandshakeConfig {
+        profile: Profile::Classic,
+        app_key: "test",
+        seed,
+        remote,
+        ephemeral: None,
+        keys: None,
+        kem_random: None,
+    }
+}
+
+/// The target B: a node without IP of its own that only serves `echo`.
+fn target() -> (NodeShared, Arc<Service>) {
+    let echo = ServiceMethod {
+        name: "echo".into(),
+        id: 8,
+        describe: None,
+        handler: handler(
+            |c: Call| async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) },
+        ),
+    };
+    let svc = create_service(vec![echo]).unwrap();
+    let node = start_node(
+        svc.clone(),
+        NodeConfig {
+            handshake: hs(&SB, None),
+            accept: AcceptOptions {
+                timeout: Duration::from_secs(10),
+                failure_delay: Duration::ZERO,
+            },
+            hello: Hello::default(),
+            limits: DEFAULT_LIMITS,
+            rpc: Arc::new(RpcConfig::default),
+            on_conn: None,
+        },
+    );
+    (node, svc)
+}
+
+fn leak(p: PeerId) -> &'static PeerId {
+    Box::leak(Box::new(p))
+}
+
+async fn wait_reserved(relay: &RpcConn, target: &PeerId) {
+    // the reservation is there as soon as connect no longer answers 503 at once
+    for _ in 0..100 {
+        let s = open_stream_name(
+            relay,
+            "node.relay.connect",
+            vec![Value::Bytes(target.0.clone())],
+        )
+        .await
+        .unwrap();
+        match tokio::time::timeout(Duration::from_millis(50), stream_recv(&s)).await {
+            Ok(Err(e)) if e.code == 503 => tokio::time::sleep(Duration::from_millis(20)).await,
+            _ => {
+                stream_cancel(&s);
+                return;
+            }
+        }
+    }
+    panic!("no reservation");
+}
+
+#[tokio::test]
+async fn call_through_the_relay() {
+    let (r, dir) = node("serve", r#", "relay": {"serve": true}"#).await;
+    let (b_node, b_svc) = target();
+    let b_rel = dial(
+        &r,
+        &SB,
+        r#"right("node.relay.reserve"); right("node.relay.accept");"#,
+    )
+    .await;
+    let listen = relay_listen(b_rel.clone(), b_node.clone());
+    let a_rel = dial(&r, &SA, r#"right("node.relay.connect");"#).await;
+    let b_id = leak(id(&SB));
+    wait_reserved(&a_rel, b_id).await;
+
+    let hello = Hello {
+        manifest_hash: b_svc.manifest_hash.clone(),
+        ..Hello::default()
+    };
+    let sc = relay_connect(&a_rel, &hs(&SA, Some(b_id)), &hello)
+        .await
+        .unwrap();
+    assert!(sc.remote_addr.is_none(), "no IP inside (R8)");
+    let inner = serve_rpc(sc, None, RpcConfig::default());
+    // 40 KB there and back (a call holds at most 64 KiB): several items of at most 16 KiB
+    let big = Value::Bytes((0..40_000u32).map(|i| i as u8).collect());
+    assert_eq!(
+        invoke_name(&inner, "echo", vec![big.clone()])
+            .await
+            .unwrap(),
+        big
+    );
+    // graceful close works over the relay (empty item = end of a direction, R7)
+    close_rpc_gracefully(&inner, Duration::from_secs(2)).await;
+
+    // errors (R2, R4, R5)
+    let c_id = id(&SC);
+    let s = open_stream_name(
+        &a_rel,
+        "node.relay.connect",
+        vec![Value::Bytes(c_id.0.clone())],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        stream_recv(&s).await.unwrap_err().code,
+        503,
+        "no reservation"
+    );
+    let s = open_stream_name(&a_rel, "node.relay.connect", vec![Value::Bytes(id(&SA).0)])
+        .await
+        .unwrap();
+    assert_eq!(
+        stream_recv(&s).await.unwrap_err().code,
+        400,
+        "not to oneself"
+    );
+    let s = open_stream_name(&b_rel, "node.relay.accept", vec![Value::Int(999)])
+        .await
+        .unwrap();
+    assert_eq!(
+        stream_recv(&s).await.unwrap_err().code,
+        404,
+        "unknown conn-id"
+    );
+    let c_rel = dial(&r, &SC, r#"right("admin.status");"#).await;
+    let s = open_stream_name(
+        &c_rel,
+        "node.relay.connect",
+        vec![Value::Bytes(b_id.0.clone())],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        stream_recv(&s).await.unwrap_err().code,
+        403,
+        "needs a right"
+    );
+
+    // a second reservation replaces the first, which ends normally (R3)
+    let again = relay_listen(b_rel.clone(), b_node.clone());
+    assert!(
+        tokio::time::timeout(Duration::from_secs(5), listen)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_ok()
+    );
+    again.abort();
+    for c in [&a_rel, &b_rel, &c_rel] {
+        close_rpc(c);
+    }
+    close_node(&r);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn without_serve_the_methods_are_missing() {
+    let (r, dir) = node("off", "").await;
+    let c = dial(&r, &SB, r#"right("node.relay.reserve");"#).await;
+    let s = open_stream_name(&c, "node.relay.reserve", vec![]).await;
+    let code = match s {
+        Err(e) => e.code,
+        Ok(s) => stream_recv(&s).await.unwrap_err().code,
+    };
+    assert_eq!(code, 404);
+    close_rpc(&c);
+    close_node(&r);
+    let _ = std::fs::remove_dir_all(dir);
+}

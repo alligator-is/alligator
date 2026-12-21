@@ -50,6 +50,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -138,6 +141,9 @@
         ],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -191,6 +197,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -241,6 +250,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -282,6 +294,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -328,6 +343,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -380,6 +398,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -592,6 +613,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -638,6 +662,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -1102,6 +1129,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -1148,6 +1178,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -1239,6 +1272,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -1285,6 +1321,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -1397,6 +1436,9 @@
         "pkarr": [],
         "load": true,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": {
           "cpu": {
             "cores": 8,
@@ -1464,6 +1506,9 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -1525,6 +1570,9 @@
         "pkarr": [],
         "load": false,
         "nat": false,
+        "relay": {
+          "serve": false
+        },
         "hw": null
       }
     },
@@ -1540,6 +1588,79 @@
         [
           "nat",
           "type"
+        ]
+      ]
+    },
+    {
+      "name": "relay serve (13.3)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "relay": {
+          "serve": true
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": true,
+        "relay": {
+          "serve": true
+        },
+        "hw": null
+      }
+    },
+    {
+      "name": "relay wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "relay": {
+          "serve": "ja",
+          "use": []
+        }
+      },
+      "issues": [
+        [
+          "relay.serve",
+          "type"
+        ],
+        [
+          "relay.use",
+          "unknown"
         ]
       ]
     },

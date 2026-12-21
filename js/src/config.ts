@@ -73,6 +73,8 @@ export type NodeConfigFile = {
 	load: boolean;
 	/** Offer `node.nat.observed` and `node.nat.dialback` (13.2); default `true`. */
 	nat: boolean;
+	/** Relay (13.3): `serve` offers `node.relay.*` to peers with the right; default off. */
+	relay: { serve: boolean };
 	/** Equipment for `node.load.*` (13.5); `null` = none given. */
 	hw: Hw | null;
 };
@@ -121,7 +123,7 @@ export function isRelayUrl(s: string): boolean {
 	return true;
 }
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "hw"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "relay", "hw"];
 
 /** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
@@ -320,6 +322,16 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		else adminRemote = raw.adminRemote;
 	}
 
+	const relay = { serve: false };
+	if (raw.relay !== undefined && raw.relay !== null) {
+		if (typeof raw.relay !== "object" || Array.isArray(raw.relay)) add("relay", "type", "\"relay\" must be an object");
+		else
+			for (const [k, x] of Object.entries(raw.relay as Record<string, unknown>)) {
+				if (k !== "serve") add(`relay.${k}`, "unknown", `unknown key "${k}"`);
+				else if (typeof x !== "boolean") add("relay.serve", "type", "\"relay.serve\" must be true or false");
+				else relay.serve = x;
+			}
+	}
 	let nat = true;
 	if (raw.nat !== undefined) {
 		if (typeof raw.nat !== "boolean") add("nat", "type", "\"nat\" must be true or false");
@@ -368,7 +380,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, nat, hw }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, nat, relay, hw }, issues };
 }
 
 // ---------------------------------------------------------------------------

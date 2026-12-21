@@ -1,0 +1,513 @@
+package alligator
+
+// Relay (SPEC 13.3, PLANUNG 67 step 4b.3, R1–R9): a node with "relay": {"serve": true}
+// connects two peers that cannot reach each other directly. The target holds
+// node.relay.reserve open; the caller calls node.relay.connect; the target takes the wish
+// with node.relay.accept. The relay passes the bstr items of both duplex calls on
+// unchanged; inside runs a complete Alligator connection, encrypted end to end.
+//
+// The byte stream over items (R7): chunks of at most 16 KiB, an empty bstr ends one
+// direction (like FIN in TCP).
+
+import (
+	"context"
+	"errors"
+	"io"
+	"iter"
+	"net"
+	"os"
+	"sync"
+	"time"
+)
+
+// RelayIDs are the default IDs (SPEC 7.1; 61 and 62 are for node.nat.punch and node.nat.sync).
+var RelayIDs = struct{ Reserve, Connect, Accept uint64 }{63, 64, 65}
+
+const (
+	// RelayMaxReservations and RelayMaxConnections are the limits of a relay (SPEC 9.2).
+	RelayMaxReservations = 128
+	RelayMaxConnections  = 256
+	// RelayRate: bytes per second and direction of a relayed connection (R6).
+	RelayRate = 1_000_000
+	// RelayReservation: a reservation ends after this long and is renewed (R3).
+	RelayReservation = time.Hour
+	// RelayAcceptTimeout: the target must accept within this time (R4).
+	RelayAcceptTimeout = 10 * time.Second
+	// RelayChunk is the largest item of the byte stream (R7).
+	RelayChunk = 16 * 1024
+)
+
+type relayWish struct {
+	id   uint64
+	from PeerID
+}
+
+// relayHandover: the accepting side hands its input and output over and waits for the end.
+type relayHandover struct {
+	next func() (any, error, bool)
+	out  func(any) error
+	done chan error
+}
+
+type relayPending struct {
+	target PeerID
+	ch     chan relayHandover
+}
+
+type relayReservation struct {
+	gen uint64
+	ch  chan relayWish
+}
+
+type relayState struct {
+	mu           sync.Mutex
+	reservations map[PeerID]relayReservation
+	pending      map[uint64]relayPending
+	next         uint64
+	connections  int
+}
+
+func relayErr(code uint64, m string) error { return NewCallError(code, m) }
+
+func (st *relayState) reserve(ctx context.Context, r Request, out func(any) error) (any, error) {
+	if len(r.Args) != 0 {
+		return nil, relayErr(CodeBadRequest, "no arguments")
+	}
+	ch := make(chan relayWish, 16)
+	st.mu.Lock()
+	old, had := st.reservations[r.Peer]
+	if !had && len(st.reservations) >= RelayMaxReservations {
+		st.mu.Unlock()
+		return nil, relayErr(CodeTooMany, "reservations")
+	}
+	st.next++
+	gen := st.next
+	st.reservations[r.Peer] = relayReservation{gen, ch}
+	if had {
+		close(old.ch) // a new reservation replaces the old one, which ends with DONE
+	}
+	st.mu.Unlock()
+	defer func() {
+		st.mu.Lock()
+		if cur, ok := st.reservations[r.Peer]; ok && cur.gen == gen {
+			delete(st.reservations, r.Peer)
+		}
+		st.mu.Unlock()
+	}()
+	end := time.NewTimer(RelayReservation)
+	defer end.Stop()
+	for {
+		select {
+		case w, ok := <-ch:
+			if !ok {
+				return nil, nil
+			}
+			if err := out([]any{w.id, []byte(w.from)}); err != nil {
+				return nil, err
+			}
+		case <-end.C:
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// relayPump passes the items of one direction on, at most RelayRate bytes per second (R6).
+func relayPump(next func() (any, error, bool), out func(any) error) error {
+	start := time.Now()
+	bytes := 0
+	for {
+		v, err, ok := next()
+		if !ok {
+			return nil
+		}
+		if err != nil {
+			return relayErr(CodeUnreachable, "relayed connection")
+		}
+		b, isBytes := v.([]byte)
+		if !isBytes {
+			return relayErr(CodeBadRequest, "items must be bstr")
+		}
+		bytes += len(b)
+		// one second of burst, then back pressure by reading slower
+		if due := start.Add(time.Duration((float64(bytes)/RelayRate - 1) * float64(time.Second))); time.Until(due) > 0 {
+			time.Sleep(time.Until(due))
+		}
+		if err := out(b); err != nil {
+			return relayErr(CodeUnreachable, "relayed connection")
+		}
+	}
+}
+
+func (st *relayState) connect(ctx context.Context, r Request, in iter.Seq2[any, error], out func(any) error) (any, error) {
+	if len(r.Args) != 1 {
+		return nil, relayErr(CodeBadRequest, "one peer ID")
+	}
+	t, ok := r.Args[0].([]byte)
+	if !ok {
+		return nil, relayErr(CodeBadRequest, "one peer ID")
+	}
+	target, err := ParsePeerID(t)
+	if err != nil {
+		return nil, relayErr(CodeBadRequest, "one peer ID")
+	}
+	if target == r.Peer {
+		return nil, relayErr(CodeBadRequest, "not to oneself")
+	}
+	ch := make(chan relayHandover, 1)
+	st.mu.Lock()
+	if st.connections >= RelayMaxConnections {
+		st.mu.Unlock()
+		return nil, relayErr(CodeTooMany, "relayed connections")
+	}
+	res, has := st.reservations[target]
+	if !has {
+		st.mu.Unlock()
+		return nil, relayErr(CodeUnreachable, "no reservation")
+	}
+	st.next++
+	id := st.next
+	select {
+	case res.ch <- relayWish{id, r.Peer}:
+	default:
+		st.mu.Unlock()
+		return nil, relayErr(CodeUnreachable, "no reservation")
+	}
+	st.pending[id] = relayPending{target, ch}
+	st.connections++
+	st.mu.Unlock()
+	defer func() {
+		st.mu.Lock()
+		st.connections--
+		delete(st.pending, id)
+		st.mu.Unlock()
+	}()
+	var h relayHandover
+	select {
+	case h = <-ch:
+	case <-time.After(RelayAcceptTimeout):
+		return nil, relayErr(CodeUnreachable, "not accepted")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	next, stop := iter.Pull2(in)
+	defer stop()
+	// the end of one side ends both (R6)
+	first := make(chan error, 2)
+	go func() { first <- relayPump(next, h.out) }()
+	go func() { first <- relayPump(h.next, out) }()
+	var res2 error
+	select {
+	case res2 = <-first:
+	case <-ctx.Done():
+		res2 = relayErr(CodeUnreachable, "relayed connection")
+	}
+	h.done <- res2
+	return nil, res2
+}
+
+func (st *relayState) accept(ctx context.Context, r Request, in iter.Seq2[any, error], out func(any) error) (any, error) {
+	if len(r.Args) != 1 {
+		return nil, relayErr(CodeBadRequest, "one conn-id")
+	}
+	id, ok := r.Args[0].(uint64)
+	if !ok {
+		return nil, relayErr(CodeBadRequest, "one conn-id")
+	}
+	st.mu.Lock()
+	p, found := st.pending[id]
+	if found && p.target == r.Peer {
+		delete(st.pending, id)
+	} else {
+		found = false
+	}
+	st.mu.Unlock()
+	if !found { // R5: not the own reservation, already taken or unknown
+		return nil, relayErr(CodeNotFound, "conn-id")
+	}
+	next, stop := iter.Pull2(in)
+	defer stop()
+	done := make(chan error, 1)
+	p.ch <- relayHandover{next, out, done}
+	select {
+	case err := <-done:
+		return nil, err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+var relayDescribe = map[string]map[string]any{
+	"node.relay.reserve": {"desc": "holds a reservation: every connection wish comes as an item [conn-id, from]; ends after 1 h (13.3)",
+		"args": map[string]any{"t": "tuple", "elems": []any{}},
+		"item": map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "uint"}, map[string]any{"t": "peer-id"}}}, "result": map[string]any{"t": "null"}},
+	"node.relay.connect": {"desc": "connects to a peer with a reservation; items are the bytes of the inner connection (13.3)",
+		"args":  map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "peer-id"}}},
+		"input": map[string]any{"t": "bytes", "max": uint64(RelayChunk)}, "item": map[string]any{"t": "bytes"}, "result": map[string]any{"t": "null"}},
+	"node.relay.accept": {"desc": "takes a connection wish of the own reservation (13.3)",
+		"args":  map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "uint"}}},
+		"input": map[string]any{"t": "bytes", "max": uint64(RelayChunk)}, "item": map[string]any{"t": "bytes"}, "result": map[string]any{"t": "null"}},
+}
+
+// RelayMethods: node.relay.reserve, node.relay.connect and node.relay.accept (R1) for a node
+// with "relay": {"serve": true}.
+func RelayMethods() []ServiceMethod {
+	st := &relayState{reservations: map[PeerID]relayReservation{}, pending: map[uint64]relayPending{}}
+	return []ServiceMethod{
+		{Name: "node.relay.reserve", ID: RelayIDs.Reserve, Kind: KindOutput, Describe: relayDescribe["node.relay.reserve"],
+			Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
+				return st.reserve(ctx, r, out)
+			}},
+		{Name: "node.relay.connect", ID: RelayIDs.Connect, Kind: KindDuplex, Describe: relayDescribe["node.relay.connect"], Stream: st.connect},
+		{Name: "node.relay.accept", ID: RelayIDs.Accept, Kind: KindDuplex, Describe: relayDescribe["node.relay.accept"], Stream: st.accept},
+	}
+}
+
+// relayAddr is the address of a relayed connection: it has no IP (R8).
+type relayAddr struct{}
+
+func (relayAddr) Network() string { return "relay" }
+func (relayAddr) String() string  { return "relay" }
+
+// relayConn is a byte stream over the items of an own duplex call (R7).
+type relayConn struct {
+	s      *Stream
+	recv   chan []byte
+	rest   []byte
+	mu     sync.Mutex
+	rdl    time.Time
+	wdl    time.Time
+	sent   bool // own end sent (empty item)
+	got    bool // end of the other side received
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newRelayConn(s *Stream) *relayConn {
+	c := &relayConn{s: s, recv: make(chan []byte, 8), closed: make(chan struct{})}
+	go func() {
+		defer close(c.recv)
+		for {
+			v, err := StreamRecv(context.Background(), s)
+			b, ok := v.([]byte)
+			if err != nil || !ok || len(b) == 0 {
+				if err == nil && ok {
+					c.mu.Lock()
+					c.got = true
+					c.mu.Unlock()
+					c.finish()
+				}
+				return
+			}
+			select {
+			case c.recv <- b:
+			case <-c.closed:
+				return
+			}
+		}
+	}()
+	return c
+}
+
+// finish closes the own input with DONE once both directions are at an end (R7).
+func (c *relayConn) finish() {
+	c.mu.Lock()
+	both := c.sent && c.got
+	c.mu.Unlock()
+	if both {
+		StreamCloseSend(c.s)
+	}
+}
+
+func deadlineCh(t time.Time) (<-chan time.Time, func()) {
+	if t.IsZero() {
+		return nil, func() {}
+	}
+	timer := time.NewTimer(time.Until(t))
+	return timer.C, func() { timer.Stop() }
+}
+
+func (c *relayConn) Read(p []byte) (int, error) {
+	if len(c.rest) == 0 {
+		c.mu.Lock()
+		dl := c.rdl
+		c.mu.Unlock()
+		ch, stop := deadlineCh(dl)
+		defer stop()
+		select {
+		case b, ok := <-c.recv:
+			if !ok {
+				return 0, io.EOF
+			}
+			c.rest = b
+		case <-ch:
+			return 0, os.ErrDeadlineExceeded
+		case <-c.closed:
+			return 0, net.ErrClosed
+		}
+	}
+	n := copy(p, c.rest)
+	c.rest = c.rest[n:]
+	return n, nil
+}
+
+func (c *relayConn) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	dl := c.wdl
+	c.mu.Unlock()
+	ctx := context.Background()
+	if !dl.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, dl)
+		defer cancel()
+	}
+	n := 0
+	for n < len(p) {
+		end := min(n+RelayChunk, len(p))
+		if err := StreamSend(ctx, c.s, append([]byte(nil), p[n:end]...)); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return n, os.ErrDeadlineExceeded
+			}
+			return n, err
+		}
+		n = end
+	}
+	return n, nil
+}
+
+// CloseWrite sends the own end (empty item) and keeps reading (R7, half-close).
+func (c *relayConn) CloseWrite() error {
+	c.mu.Lock()
+	if c.sent {
+		c.mu.Unlock()
+		return nil
+	}
+	c.sent = true
+	c.mu.Unlock()
+	err := StreamSend(context.Background(), c.s, []byte{})
+	c.finish()
+	return err
+}
+
+func (c *relayConn) Close() error {
+	c.once.Do(func() {
+		close(c.closed)
+		c.mu.Lock()
+		both := c.sent && c.got
+		c.mu.Unlock()
+		if !both {
+			StreamCancel(c.s) // hard end: the relay ends the other side too
+		}
+	})
+	return nil
+}
+
+func (c *relayConn) LocalAddr() net.Addr  { return relayAddr{} }
+func (c *relayConn) RemoteAddr() net.Addr { return relayAddr{} }
+func (c *relayConn) SetDeadline(t time.Time) error {
+	c.SetReadDeadline(t)
+	return c.SetWriteDeadline(t)
+}
+func (c *relayConn) SetReadDeadline(t time.Time) error {
+	c.mu.Lock()
+	c.rdl = t
+	c.mu.Unlock()
+	return nil
+}
+func (c *relayConn) SetWriteDeadline(t time.Time) error {
+	c.mu.Lock()
+	c.wdl = t
+	c.mu.Unlock()
+	return nil
+}
+
+// RelayConnect connects through a relay to cfg.Remote (which must hold a reservation there)
+// and returns the inner connection after the handshake with HELLOs (R8). Every attempt
+// (pq: fetching the static key) is a new relayed connection.
+func RelayConnect(ctx context.Context, relay *RPCConn, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
+	return dialHelloWith(ctx, func() (net.Conn, error) {
+		s, err := OpenStreamName(ctx, relay, "node.relay.connect", []any{[]byte(cfg.Remote)})
+		if err != nil {
+			return nil, err
+		}
+		return newRelayConn(s), nil
+	}, cfg, local)
+}
+
+// relayListener hands the accepted wishes of a reservation over as connections.
+type relayListener struct {
+	conns  chan net.Conn
+	done   chan struct{}
+	once   sync.Once
+	cancel context.CancelFunc
+	mu     sync.Mutex
+	err    error
+}
+
+// RelayListen holds a reservation at a relay; the returned listener yields every accepted
+// wish as a connection without IP (R8), e.g. for ServeListener (limits, admission,
+// rights). Accept fails once the reservation ends (after 1 h, replacement or error); 4b.4
+// renews it.
+func RelayListen(ctx context.Context, relay *RPCConn) (net.Listener, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	r, err := OpenStreamName(ctx, relay, "node.relay.reserve", nil)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	l := &relayListener{conns: make(chan net.Conn, 8), done: make(chan struct{}), cancel: cancel}
+	go func() {
+		defer l.Close()
+		for {
+			v, err := StreamRecv(ctx, r)
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					_, err = StreamResult(ctx, r)
+				}
+				if err == nil {
+					err = net.ErrClosed
+				}
+				l.mu.Lock()
+				l.err = err
+				l.mu.Unlock()
+				return
+			}
+			w, ok := v.([]any)
+			if !ok || len(w) < 1 {
+				continue
+			}
+			go func(id any) {
+				s, err := OpenStreamName(ctx, relay, "node.relay.accept", []any{id})
+				if err != nil {
+					return
+				}
+				select {
+				case l.conns <- newRelayConn(s):
+				case <-l.done:
+					StreamCancel(s)
+				}
+			}(w[0])
+		}
+	}()
+	return l, nil
+}
+
+func (l *relayListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *relayListener) Close() error {
+	l.once.Do(func() {
+		close(l.done)
+		l.cancel()
+	})
+	return nil
+}
+
+func (l *relayListener) Addr() net.Addr { return relayAddr{} }

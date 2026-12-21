@@ -92,6 +92,9 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	if c.Load { // load reports only on request of the node (13.5, 14.2)
 		methods = append(methods, LoadMethods(NewLoadMeter(c.Hw, uint64(c.Limits.InboundCalls), admin.OpenIncoming))...)
 	}
+	if c.Relay.Serve { // relay for others, only on request (13.3, 14.2)
+		methods = append(methods, RelayMethods()...)
+	}
 	if c.Nat { // reachability help for other nodes (13.2)
 		methods = append(methods, NatMethods(setup.Handshake)...)
 	}

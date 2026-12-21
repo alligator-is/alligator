@@ -156,6 +156,8 @@ function withTimeout<T>(p: Promise<T>, ms: number, socket: Socket, signal?: Abor
 
 /** Target of a connection: TCP or local (named pipe or Unix socket, SPEC 11.1). */
 export type Address = { host: string; port: number; family?: 4 | 6 } | { path: string };
+/** Any other byte stream (e.g. over a relay, 13.3): `open` is called once per attempt. */
+export type Opener = { open: () => Socket };
 
 /**
  * Keepalive of every TCP connection (SPEC 4, PLANUNG LB1): probes after 30 s of silence;
@@ -165,7 +167,17 @@ export type Address = { host: string; port: number; family?: 4 | 6 } | { path: s
 export const KEEPALIVE_IDLE_MS = 30_000;
 
 /** Opens a connection as initiator and returns the remote side's HELLO_R. `signal` aborts the setup. */
-export async function connect(address: Address, cfg: HandshakeConfig, hello: Uint8Array, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<{ conn: SecureConn; hello: Uint8Array }> {
+export async function connect(address: Address | Opener, cfg: HandshakeConfig, hello: Uint8Array, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<{ conn: SecureConn; hello: Uint8Array }> {
+	if ("open" in address) {
+		const socket = address.open();
+		const reader = createFrameReader(socket);
+		try {
+			return await withTimeout(initiate(socket, reader, Promise.resolve(), cfg, hello), timeoutMs, socket, signal);
+		} catch (e) {
+			socket.destroy();
+			throw e;
+		}
+	}
 	const socket = "path" in address ? netConnect({ path: address.path }) : netConnect({ host: address.host, port: address.port, noDelay: true, keepAlive: true, keepAliveInitialDelay: KEEPALIVE_IDLE_MS, ...(address.family ? { family: address.family } : {}) });
 	const reader = createFrameReader(socket);
 	const opened = new Promise<void>((resolve, reject) => {
@@ -254,7 +266,7 @@ export function close(conn: SecureConn): void {
  * profile pq the connection is rebuilt when a static key has to be exchanged first
  * (SPEC 4.1), at most twice. `signal` aborts the setup.
  */
-export async function connectHello(address: Address, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<SecureConn> {
+export async function connectHello(address: Address | Opener, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<SecureConn> {
 	let sendOwn = false;
 	for (let attempt = 0; ; attempt++) {
 		try {
@@ -271,7 +283,7 @@ export async function connectHello(address: Address, cfg: HandshakeConfig, local
  * A single setup without rebuild. In profile pq it can fail with `static-key-fetched` or
  * `static-key-wanted`; a new setup then succeeds.
  */
-export async function connectHelloOnce(address: Address, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, sendOwn = false, signal?: AbortSignal): Promise<SecureConn> {
+export async function connectHelloOnce(address: Address | Opener, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, sendOwn = false, signal?: AbortSignal): Promise<SecureConn> {
 	const id = createIdentity(cfg.seed, cfg.profile);
 	if (metadataLevel(local.features) > SUPPORTED_METADATA_LEVEL) throw alligatorError("hello", "metadata level not supported");
 	const h: Hello = { ...local, peerId: id.peerId };

@@ -349,3 +349,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Erreichbarkeit: Ein Knoten mit mindestens 3 Verbindungen lässt sich zurückrufen, die
   Mehrheit entscheidet (`public`, `private`, `unknown`); nur funktionierende Adressen
   kommen in den eigenen Record. Anzeige in `alligator node status` und in der App. SPEC 0.72.
+- Relay-Dienst: Mit `"relay": {"serve": true}` verbindet ein Knoten zwei Peers, die sich
+  nicht direkt erreichen (`node.relay.reserve/connect/accept`, Recht nötig). Darüber läuft
+  eine eigene, Ende-zu-Ende verschlüsselte Verbindung; das Relay sieht keinen Inhalt.
+  SPEC 0.73.

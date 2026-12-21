@@ -3085,3 +3085,18 @@ Erledigt 4b.2 (2026-12-21): Erreichbarkeit nach E1–E6 in TS, Go und Rust (`rea
 `admin.status`, Kachel „Erreichbarkeit“ in der App. Tests je 3 mehr in `nat.test.ts`,
 `nat_test.go`, `rust/tests/nat.rs`. In SPEC 0.72 übernommen (9.1, 9.2, 13.2, Anhang C, A.2, A.5).
 
+Festgelegt für 4b.3 (übernommen in SPEC 0.73):
+
+| Nr. | Frage | Festlegung |
+|---|---|---|
+| R1 | Einschalten | `"relay": {"serve": true}` in `node.json` (Standard aus, 14.2); nur dann stehen `node.relay.reserve` (ID 63), `node.relay.connect` (ID 64) und `node.relay.accept` (ID 65) im Manifest, sonst `404`. IDs 61 und 62 bleiben für `node.nat.punch` und `node.nat.sync` (4b.5). In 4b.4 kommt `"use"` dazu. |
+| R2 | Rechte | Normale Rechte (8.5) für jede der drei Methoden, empfohlen `right_prefix("node.relay.")`. Auch `accept` braucht ein Recht: wer reservieren darf, darf auch annehmen. |
+| R3 | `node.relay.reserve` | kind 2, `[]`. Eine Reservierung je Peer-ID; eine neue ersetzt die alte (die alte endet mit `DONE`, Ergebnis `null`). Nach 1 h endet sie ebenso, der Knoten erneuert sie (4b.4). Höchstens 128 Reservierungen, sonst `429`. Items `[conn-id: uint, von: peer-id]`. |
+| R4 | `node.relay.connect` | kind 3, `[ziel: peer-id]`. Ohne Reservierung des Ziels sofort `503`; nimmt das Ziel nicht innerhalb von 10 s an, `503`. Höchstens 256 weitergeleitete Verbindungen, sonst `429`. Ein Peer darf sich nicht selbst anwählen (`400`). |
+| R5 | `node.relay.accept` | kind 3, `[conn-id]`. Nur der Inhaber der Reservierung, an die der Wunsch ging, und nur einmal; sonst `404` (verrät nicht, ob es die Nummer gibt). |
+| R6 | Weiterleiten | Items MÜSSEN `bstr` sein, sonst endet die Verbindung mit `400`. Das Relay reicht sie unverändert weiter, je Richtung höchstens 1 MB/s (es liest langsamer, Gegendruck über Credits). Endet eine Seite (`DONE` ihrer Eingabe, Abbruch, Fehler, Verbindung weg), endet auch die andere: normal mit `DONE` und `null`, sonst mit `ERROR 503`. |
+| R7 | Byte-Stream über Items | Die Seiten schneiden ihre Bytes in Items von höchstens 16 KiB. **Ein leeres `bstr` heißt: diese Richtung ist zu Ende** (Halbschluss, wie FIN bei TCP); damit funktioniert sanftes Schließen (6.6) auch über das Relay. Hat eine Seite ihr Ende gesendet und das der Gegenseite empfangen, schließt sie ihre Eingabe mit `DONE`. Das Relay muss leere Items nicht verstehen, es reicht sie weiter. |
+| R8 | Innere Verbindung | Über den Byte-Stream läuft eine vollständige Alligator-Verbindung: A ist Initiator mit Ziel-Peer-ID, B nimmt an wie über TCP (Grenzen aus 9.2, Zulassung, Rechte, Audit), aber ohne IP-Adresse (wie beim lokalen Transport, also kein Vertrauen wie dort): `node.nat.observed` antwortet `null`, `node.nat.dialback` mit `403`; `admin.peers` zeigt wie dort `local` (eine eigene Kennzeichnung kommt mit 4b.4). Lebendigkeit (4) gilt innen wie außen; das äußere Keepalive reicht nur bis zum Relay, `$ping` innen bis zur Gegenseite. |
+| R9 | Datenschutz | Das Relay speichert keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs (14.3). Es sieht, wer mit wem verbunden ist, Größen und Zeitpunkte, aber keinen Inhalt. |
+
+Erledigt 4b.3 (2026-12-21, SPEC 0.73): Relay-Dienst `node.relay.reserve/connect/accept` in Rust, Go und TS, Byte-Stream über Duplex-Items (Rust `relay_stream`, Go `net.Conn`, TS Socket-artiger Duplex), `relay_connect`/`RelayConnect`/`relayConnect` und `relay_listen`/`RelayListen`/`relayListen` für Aufrufer und Ziel; je 2 Tests, Konfigurations-Vektoren mit `relay`. Nächster Schritt: 4b.4 (Relays benutzen).

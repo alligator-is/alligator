@@ -114,6 +114,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         );
         methods.extend(crate::load::load_methods(Arc::new(meter)));
     }
+    if c.relay_serve {
+        // relay for others, only on request (13.3, 14.2)
+        methods.extend(crate::relay::relay_methods());
+    }
     if c.nat {
         // reachability help for other nodes (13.2)
         methods.extend(crate::nat::nat_methods(setup.handshake));

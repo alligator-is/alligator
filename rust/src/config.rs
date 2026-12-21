@@ -72,6 +72,8 @@ pub struct NodeConfigFile {
     pub load: bool,
     /// Offer `node.nat.observed` and `node.nat.dialback` (13.2); default `true`.
     pub nat: bool,
+    /// Relay (13.3): `serve` offers `node.relay.*` to peers with the right; default off.
+    pub relay_serve: bool,
     /// Equipment for `node.load.*` (13.5); `None` = none given.
     pub hw: Option<crate::balance::Hw>,
 }
@@ -90,7 +92,7 @@ impl NodeConfigFile {
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr,
-            "load": self.load, "nat": self.nat,
+            "load": self.load, "nat": self.nat, "relay": {"serve": self.relay_serve},
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h)))})
     }
 }
@@ -135,7 +137,7 @@ const HW_CPU: [&str; 2] = ["cores", "score"];
 const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 const HW_NET: [&str; 2] = ["up", "down"];
 
-const TOP_KEYS: [&str; 18] = [
+const TOP_KEYS: [&str; 19] = [
     "v",
     "seed",
     "appKey",
@@ -153,6 +155,7 @@ const TOP_KEYS: [&str; 18] = [
     "adminRemote",
     "load",
     "nat",
+    "relay",
     "hw",
 ];
 
@@ -359,6 +362,34 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         Some(_) => {
             add("nat", "type", "\"nat\" must be true or false".into());
             true
+        }
+    };
+    let relay_serve = match obj.get("relay") {
+        None | Some(J::Null) => false,
+        Some(J::Object(r)) => {
+            for k in r.keys().filter(|k| k.as_str() != "serve") {
+                add(
+                    &format!("relay.{k}"),
+                    "unknown",
+                    format!("unknown key \"{k}\""),
+                );
+            }
+            match r.get("serve") {
+                None => false,
+                Some(J::Bool(b)) => *b,
+                Some(_) => {
+                    add(
+                        "relay.serve",
+                        "type",
+                        "\"relay.serve\" must be true or false".into(),
+                    );
+                    false
+                }
+            }
+        }
+        Some(_) => {
+            add("relay", "type", "\"relay\" must be an object".into());
+            false
         }
     };
     let hw = match obj.get("hw") {
@@ -589,6 +620,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         pkarr,
         load,
         nat,
+        relay_serve,
         hw,
     })
 }
@@ -686,6 +718,8 @@ pub fn node_config_schema() -> J {
         "adminRemote": {"type": "boolean", "default": false, "description": "admin.roots.* and admin.config.set also over the network"},
         "load": {"type": "boolean", "default": false, "description": "offer node.load.get and node.load.watch (free CPU, RAM and bandwidth) to peers that may call an application method"},
         "nat": {"type": "boolean", "default": true, "description": "offer node.nat.observed and node.nat.dialback, so that other nodes can check whether they are reachable (13.2)"},
+        "relay": {"type": ["object", "null"], "additionalProperties": false, "description": "relay for peers that cannot reach each other directly (13.3)",
+            "properties": {"serve": {"type": "boolean", "default": false, "description": "offer node.relay.reserve, node.relay.connect and node.relay.accept to peers with the right"}}},
         "hw": {"type": ["object", "null"], "additionalProperties": false, "description": "equipment for node.load.*; scores are 25 times a power of two, 100 = reference",
             "properties": {
                 "cpu": {"type": "object", "additionalProperties": false, "properties": {"cores": {"type": "integer", "minimum": 0}, "score": {"type": "integer", "minimum": 25}}},

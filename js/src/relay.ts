@@ -1,0 +1,286 @@
+/**
+ * Relay (SPEC 13.3, PLANUNG 67 step 4b.3, R1–R9): a node with `"relay": {"serve": true}`
+ * connects two peers that cannot reach each other directly. The target holds
+ * `node.relay.reserve` open; the caller calls `node.relay.connect`; the target takes the wish
+ * with `node.relay.accept`. The relay passes the `bstr` items of both duplex calls on
+ * unchanged; inside runs a complete Alligator connection, encrypted end to end.
+ *
+ * The byte stream over items (R7): chunks of at most 16 KiB, an empty `bstr` ends one
+ * direction (like FIN in TCP).
+ */
+import type { Server, Socket } from "node:net";
+import { Duplex } from "node:stream";
+import { CODE } from "./callstate.ts";
+import type { Value } from "./cbor.ts";
+import type { Hello } from "./hello.ts";
+import { parsePeerId, type PeerId } from "./identity.ts";
+import { KIND } from "./manifest.ts";
+import type { HandshakeConfig } from "./noise.ts";
+import { callError, openStreamName, streamCancel, streamCloseSend, streamRecv, streamResult, streamSend, type Call, type RpcConn, type ServiceMethod, type Stream } from "./rpc.ts";
+import { connectHello, type SecureConn } from "./transport.ts";
+
+/** Default IDs (SPEC 7.1; 61 and 62 are for `node.nat.punch` and `node.nat.sync`). */
+export const RELAY_IDS = { reserve: 63, connect: 64, accept: 65 } as const;
+/** Limits of a relay (SPEC 9.2). */
+export const RELAY_MAX_RESERVATIONS = 128;
+export const RELAY_MAX_CONNECTIONS = 256;
+/** Bytes per second and direction of a relayed connection (R6). */
+export const RELAY_RATE = 1_000_000;
+/** A reservation ends after this long and is renewed (R3). */
+export const RELAY_RESERVATION_MS = 3_600_000;
+/** The target must accept within this time (R4). */
+export const RELAY_ACCEPT_TIMEOUT_MS = 10_000;
+/** Largest item of the byte stream (R7). */
+export const RELAY_CHUNK = 16 * 1024;
+
+type Pipe = { input: AsyncIterator<Value>; output: (v: Value) => Promise<void> };
+/** The accepting side hands its input and output over and waits for the end. */
+type Handover = Pipe & { done: (err: unknown) => void };
+type Pending = { target: string; take: (h: Handover) => void };
+type Reservation = { gen: number; wish: (id: number, from: PeerId) => void; end: () => void };
+
+const hex = (p: Uint8Array): string => Buffer.from(p).toString("hex");
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** Passes the items of one direction on, at most `RELAY_RATE` bytes per second (R6). */
+async function pump(from: AsyncIterator<Value>, to: (v: Value) => Promise<void>): Promise<void> {
+	const start = Date.now();
+	let bytes = 0;
+	for (;;) {
+		let r: IteratorResult<Value>;
+		try {
+			r = await from.next();
+		} catch {
+			throw callError(CODE.unreachable, "relayed connection");
+		}
+		if (r.done) return;
+		if (!(r.value instanceof Uint8Array)) throw callError(CODE.badRequest, "items must be bstr");
+		bytes += r.value.length;
+		// one second of burst, then back pressure by reading slower
+		const wait = start + (bytes / RELAY_RATE - 1) * 1000 - Date.now();
+		if (wait > 0) await sleep(wait);
+		try {
+			await to(r.value);
+		} catch {
+			throw callError(CODE.unreachable, "relayed connection");
+		}
+	}
+}
+
+/** `node.relay.reserve`, `node.relay.connect` and `node.relay.accept` (R1) for a node with `"relay": {"serve": true}`. */
+export function relayMethods(): ServiceMethod[] {
+	const reservations = new Map<string, Reservation>();
+	const pending = new Map<number, Pending>();
+	let next = 0;
+	let connections = 0;
+	const reserve = async (c: Call, out: (v: Value) => Promise<void>, signal: AbortSignal): Promise<Value> => {
+		if (c.args.length !== 0) throw callError(CODE.badRequest, "no arguments");
+		if (!c.peer) throw callError(CODE.badRequest, "no peer");
+		const key = hex(c.peer);
+		if (!reservations.has(key) && reservations.size >= RELAY_MAX_RESERVATIONS) throw callError(CODE.tooMany, "reservations");
+		const queue: Value[] = [];
+		let wake = (): void => {};
+		let ended = false;
+		const gen = ++next;
+		// a new reservation replaces the old one, which ends with DONE
+		reservations.get(key)?.end();
+		reservations.set(key, {
+			gen,
+			wish: (id, from) => {
+				queue.push([id, from]);
+				wake();
+			},
+			end: () => {
+				ended = true;
+				wake();
+			},
+		});
+		const timer = setTimeout(() => reservations.get(key)?.gen === gen && reservations.get(key)!.end(), RELAY_RESERVATION_MS);
+		const onAbort = (): void => wake();
+		signal.addEventListener("abort", onAbort);
+		try {
+			for (;;) {
+				while (queue.length) await out(queue.shift()!);
+				if (ended) return null;
+				if (signal.aborted) throw callError(CODE.canceled);
+				await new Promise<void>((r) => (wake = r));
+			}
+		} finally {
+			clearTimeout(timer);
+			signal.removeEventListener("abort", onAbort);
+			if (reservations.get(key)?.gen === gen) reservations.delete(key);
+		}
+	};
+	const connect = async (c: Call, input: AsyncIterable<Value>, out: (v: Value) => Promise<void>, signal: AbortSignal): Promise<Value> => {
+		const [t] = c.args;
+		if (c.args.length !== 1 || !(t instanceof Uint8Array)) throw callError(CODE.badRequest, "one peer ID");
+		try {
+			parsePeerId(t);
+		} catch {
+			throw callError(CODE.badRequest, "one peer ID");
+		}
+		if (!c.peer) throw callError(CODE.badRequest, "no peer");
+		if (hex(t) === hex(c.peer)) throw callError(CODE.badRequest, "not to oneself");
+		if (connections >= RELAY_MAX_CONNECTIONS) throw callError(CODE.tooMany, "relayed connections");
+		const res = reservations.get(hex(t));
+		if (!res) throw callError(CODE.unreachable, "no reservation");
+		const id = ++next;
+		connections++;
+		let timer: NodeJS.Timeout | undefined;
+		try {
+			const h = await new Promise<Handover>((resolve, reject) => {
+				pending.set(id, { target: hex(t), take: resolve });
+				timer = setTimeout(() => reject(callError(CODE.unreachable, "not accepted")), RELAY_ACCEPT_TIMEOUT_MS);
+				signal.addEventListener("abort", () => reject(callError(CODE.canceled)), { once: true });
+				res.wish(id, c.peer!);
+			});
+			clearTimeout(timer);
+			// the end of one side ends both (R6)
+			const mine = input[Symbol.asyncIterator]();
+			let err: unknown = undefined;
+			try {
+				await Promise.race([pump(mine, h.output), pump(h.input, out)]);
+			} catch (e) {
+				err = e;
+			}
+			h.done(err);
+			if (err) throw err;
+			return null;
+		} finally {
+			clearTimeout(timer);
+			pending.delete(id);
+			connections--;
+		}
+	};
+	const accept = async (c: Call, input: AsyncIterable<Value>, out: (v: Value) => Promise<void>, signal: AbortSignal): Promise<Value> => {
+		const [id] = c.args;
+		const n = typeof id === "bigint" ? Number(id) : id;
+		if (c.args.length !== 1 || typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) throw callError(CODE.badRequest, "one conn-id");
+		const p = pending.get(n);
+		// R5: not the own reservation, already taken or unknown: 404 either way
+		if (!p || !c.peer || p.target !== hex(c.peer)) throw callError(CODE.notFound, "conn-id");
+		pending.delete(n);
+		const err = await new Promise<unknown>((resolve) => {
+			p.take({ input: input[Symbol.asyncIterator](), output: out, done: resolve });
+			signal.addEventListener("abort", () => resolve(callError(CODE.canceled)), { once: true });
+		});
+		if (err) throw err;
+		return null;
+	};
+	const bytes = { t: "bytes", max: RELAY_CHUNK };
+	return [
+		{
+			name: "node.relay.reserve",
+			id: RELAY_IDS.reserve,
+			kind: KIND.output,
+			describe: { desc: "holds a reservation: every connection wish comes as an item [conn-id, from]; ends after 1 h (13.3)", args: { t: "tuple", elems: [] }, item: { t: "tuple", elems: [{ t: "uint" }, { t: "peer-id" }] }, result: { t: "null" } },
+			stream: (c, _in, out, signal) => reserve(c, out, signal),
+		},
+		{
+			name: "node.relay.connect",
+			id: RELAY_IDS.connect,
+			kind: KIND.duplex,
+			describe: { desc: "connects to a peer with a reservation; items are the bytes of the inner connection (13.3)", args: { t: "tuple", elems: [{ t: "peer-id" }] }, input: bytes, item: { t: "bytes" }, result: { t: "null" } },
+			stream: connect,
+		},
+		{
+			name: "node.relay.accept",
+			id: RELAY_IDS.accept,
+			kind: KIND.duplex,
+			describe: { desc: "takes a connection wish of the own reservation (13.3)", args: { t: "tuple", elems: [{ t: "uint" }] }, input: bytes, item: { t: "bytes" }, result: { t: "null" } },
+			stream: accept,
+		},
+	];
+}
+
+/**
+ * A byte stream over the items of an own duplex call (R7), shaped like a socket without
+ * address (R8). `opened` is the call, still being opened.
+ */
+export function relaySocket(opened: Promise<Stream>): Socket {
+	let sent = false; // own end sent (empty item)
+	let got = false; // end of the other side received
+	let more: (() => void) | undefined;
+	const finish = async (): Promise<void> => {
+		if (sent && got) {
+			try {
+				streamCloseSend(await opened);
+			} catch {
+				// the call has ended already
+			}
+		}
+	};
+	const d = new Duplex({
+		allowHalfOpen: true,
+		read() {
+			more?.();
+			more = undefined;
+		},
+		write(chunk: Buffer, _enc, cb) {
+			(async () => {
+				const s = await opened;
+				for (let i = 0; i < chunk.length; i += RELAY_CHUNK) await streamSend(s, new Uint8Array(chunk.subarray(i, i + RELAY_CHUNK)));
+			})().then(() => cb(), cb);
+		},
+		final(cb) {
+			(async () => {
+				await streamSend(await opened, new Uint8Array(0));
+				sent = true;
+				await finish();
+			})().then(() => cb(), cb);
+		},
+		destroy(err, cb) {
+			// hard end: the relay ends the other side too
+			if (!(sent && got)) opened.then(streamCancel, () => {});
+			cb(err);
+		},
+	});
+	(async () => {
+		const s = await opened;
+		for (;;) {
+			const r = await streamRecv(s);
+			if (r.done || !(r.value instanceof Uint8Array)) break;
+			if (r.value.length === 0) {
+				got = true;
+				await finish();
+				break;
+			}
+			if (!d.push(Buffer.from(r.value))) await new Promise<void>((resolve) => (more = resolve));
+		}
+		d.push(null);
+	})().catch((e: unknown) => d.destroy(e instanceof Error ? e : new Error(String(e))));
+	// no TCP below: delay and keepalive settings mean nothing here
+	Object.assign(d, { setNoDelay: () => d, setKeepAlive: () => d });
+	return d as unknown as Socket;
+}
+
+/**
+ * Connects through a relay to `cfg.remote` (which must hold a reservation there) and returns
+ * the inner connection after the handshake with HELLOs (R8). Every attempt (pq: fetching the
+ * static key) is a new relayed connection.
+ */
+export function relayConnect(relay: RpcConn, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, signal?: AbortSignal): Promise<SecureConn> {
+	const target = cfg.remote;
+	if (!target) throw callError(CODE.badRequest, "no target");
+	return connectHello({ open: () => relaySocket(openStreamName(relay, "node.relay.connect", [target])) }, cfg, local, undefined, signal);
+}
+
+/**
+ * Holds a reservation at a relay and hands every accepted wish to `server` like an incoming
+ * connection without IP (limits, admission, rights; R8). The promise ends with the
+ * reservation (after 1 h, replacement or error); 4b.4 renews it.
+ */
+export async function relayListen(relay: RpcConn, server: Server, signal?: AbortSignal): Promise<void> {
+	const r = await openStreamName(relay, "node.relay.reserve", [], signal);
+	for (;;) {
+		const x = await streamRecv(r, signal);
+		if (x.done) break;
+		if (!Array.isArray(x.value) || x.value.length < 1) continue;
+		const s = openStreamName(relay, "node.relay.accept", [x.value[0]!]);
+		s.then(
+			() => server.emit("connection", relaySocket(s)),
+			() => {},
+		);
+	}
+	await streamResult(r, signal);
+}

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.72)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.73)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2080,6 +2080,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `local` | nein | `null` | Lokaler Transport (11.1): `null` = Standardadresse, Pfad (relativ zu `node.json`; unter Windows mit `\\.\pipe\` am Anfang) oder `false` = aus |
 | `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
 | `nat` | nein | `true` | `true` oder `false`: `node.nat.observed` und `node.nat.dialback` anbieten (13.2). In `admin.config.get`, nicht in `.set` |
+| `relay` | nein | `{"serve": false}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten (13.3). In `admin.config.get`, nicht in `.set`. `use` (Relays für den eigenen Knoten) folgt mit 4b.4 |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
 
 | Grenze | Standard | Bereich | | Grenze | Standard | Bereich |
@@ -2386,8 +2387,9 @@ Methoden aus 13.2–13.4 das Präfix `node.` (PLANUNG N1).
 
 ### 13.3 Relay
 
-Ein öffentlich erreichbarer Knoten KANN als Relay dienen, wenn das in seiner
-Konfiguration eingeschaltet ist.
+Ein öffentlich erreichbarer Knoten KANN als Relay dienen, wenn in `node.json`
+`"relay": {"serve": true}` steht (11.4); sonst fehlen die drei Methoden (`404`). Standard-IDs
+63, 64 und 65 (61 und 62 sind für `node.nat.punch` und `node.nat.sync`).
 
 | Methode | kind | Argumente | Items bzw. Ergebnis |
 |---|---|---|---|
@@ -2406,8 +2408,23 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
   Abschnitt 3. Darüber läuft eine **vollständige innere Alligator-v2-Verbindung** mit
   eigenem Handshake (A ist Initiator), PQ-Schutz und Padding. Das Relay sieht nur
   verschlüsselte Bytes, ihre Größen und Zeitpunkte und wer mit wem verbunden ist.
+- **Reservierung**: eine je Peer-ID; eine neue ersetzt die alte, die mit `DONE` (Ergebnis
+  `null`) endet, ebenso nach 1 h (9.2). Der Knoten erneuert sie.
 - Hat das Ziel keine Reservierung oder nimmt es nicht innerhalb von 10 s an, endet
-  `node.relay.connect` mit `ERROR 503`.
+  `node.relay.connect` mit `ERROR 503`; an sich selbst mit `ERROR 400`.
+- `node.relay.accept` nimmt nur einen Wunsch an die eigene Reservierung an, und nur einmal;
+  sonst `ERROR 404` (verrät nicht, ob es die Nummer gibt).
+- **Weiterleiten**: Items MÜSSEN `bstr` sein, sonst `ERROR 400`. Endet eine Seite (`DONE`
+  ihrer Eingabe, Abbruch, Fehler, Verbindung weg), endet auch die andere: normal mit
+  `DONE` und `null`, sonst mit `ERROR 503`.
+- **Byte-Stream**: Die Seiten schneiden ihre Bytes in Items von höchstens 16 KiB. Ein
+  **leeres `bstr` beendet eine Richtung** (Halbschluss wie FIN bei TCP), damit sanftes
+  Schließen (6.6) auch über das Relay geht. Wer sein Ende gesendet und das der Gegenseite
+  empfangen hat, schließt seine Eingabe mit `DONE`. Das Relay reicht leere Items weiter.
+- **Innere Verbindung**: Das Ziel nimmt sie an wie eine über TCP (Grenzen aus 9.2,
+  Zulassung, Rechte, Audit), aber ohne IP-Adresse und ohne das Vertrauen des lokalen
+  Transports: `node.nat.observed` antwortet `null`, `node.nat.dialback` `ERROR 403`.
+  Lebendigkeit (4) gilt innen wie außen.
 - `node.relay.*` braucht ein Recht beim Relay (z. B. `right_prefix("node.relay.")`), weil ein
   Relay Bandbreite kostet.
 - Ein Knoten verwendet nur Relays aus seiner konfigurierten Liste (14.2). Ein Relay
@@ -2847,7 +2864,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Unterbefehle. Danach die **Lebendigkeit in drei Ebenen** (✅ 0.70)
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
-   Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72; Port-Mapping mit der
+   Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73; Port-Mapping mit der
    Testumgebung in 4b.6): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
@@ -3206,6 +3223,15 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 4b, Schritt 4b.3, 0.73, 2026-12-21), in TS, Go und Rust je 2 Tests:
+- Ein Ziel ohne eigene Adresse hält eine Reservierung beim Relay; ein Aufrufer baut über
+  `node.relay.connect` eine innere Verbindung mit eigenem Handshake auf und ruft `echo`
+  mit 40 KB (mehrere Items) auf; die innere Verbindung hat keine IP; sanftes Schließen
+  geht über das Relay.
+- Ohne Reservierung `503`, an sich selbst `400`, fremde conn-id `404`, ohne Recht `403`;
+  eine zweite Reservierung beendet die erste normal; ohne `"serve": true` `404`.
+- `relay` in den Vektoren von `config.json` (an, falscher Typ, unbekannter Schlüssel).
 
 Im Code geprüft (Phase 4b, Schritt 4b.2, 0.72, 2026-12-21), in TS, Go und Rust je 3 Tests
 mehr:
@@ -3931,6 +3957,14 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.72 → 0.73 (Phase 4b, Schritt 4b.3)
+
+- **13.3**: Relay genau: Einschalten mit `"relay": {"serve": true}`, IDs 63–65,
+  Reservierung je Peer-ID, Fehlercodes, Weiterleiten, Byte-Stream mit leerem Item als
+  Ende einer Richtung, innere Verbindung ohne IP (PLANUNG R1–R9).
+- **11.4**: Schlüssel `relay`.
+- **A.2, A.5**: 4b.3 umgesetzt; Prüfung.
 
 ### 0.71 → 0.72 (Phase 4b, Schritt 4b.2)
 
