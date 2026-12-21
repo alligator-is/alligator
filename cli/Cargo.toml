@@ -1,0 +1,18 @@
+[package]
+name = "alligator-cli"
+version = "0.1.0"
+edition = "2024"
+description = "The command alligator: nodes, roots, tokens and tickets for Alligator v2"
+
+[[bin]]
+name = "alligator"
+path = "src/main.rs"
+
+[dependencies]
+alligator = { path = "../rust" }
+getrandom = "0.4.4"
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["rt", "rt-multi-thread", "time"] }
+
+[dev-dependencies]
+hex = "0.4.3"

@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alligator v2</title>
+<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.54: ein sicheres Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--mute:light-dark(#5d6170,#a3a6b8);--line:light-dark(#dfe1e8,#2a2c3d);--soft:light-dark(#f2f3f7,#161827);--acc:light-dark(#1d2bd8,#8d96ff);--acc2:light-dark(#e8eaff,#1f2350)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Spectral,Georgia,serif;font-weight:500;line-height:1.1;margin:0}
+h1{font-size:clamp(36px,5.4vw,52px);letter-spacing:-.01em}
+h2{font-size:clamp(26px,3.4vw,34px);margin-bottom:14px}
+h3{font-size:21px;margin:26px 0 8px}
+p{margin:0 0 12px}
+a{color:var(--acc)}
+code{font:14px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre{background:var(--soft);padding:14px 16px;border-radius:8px;font:13.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-x:auto;margin:10px 0 16px}
+pre code{background:none;padding:0}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+.col{max-width:720px}
+header.band{border-bottom:1px solid var(--line);padding-bottom:28px}
+.meta{color:var(--mute);font-size:14px;margin-bottom:14px}
+.lead{font-size:19px;line-height:1.55;max-width:760px;margin-top:16px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:4px;padding:6px max(5vw,16px);white-space:nowrap}
+nav a{text-decoration:none;color:var(--ink);font-size:14px;padding:10px 10px;border-radius:6px}
+nav a:hover,nav a:focus-visible{background:var(--soft);outline:none}
+@media(max-width:900px){nav{position:static}}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border-top:2px solid var(--ink);margin-top:28px}
+.figs div{padding:14px 16px 4px 0;border-right:1px solid var(--line);margin-right:16px}
+.figs div:last-child{border-right:0}
+.figs b{display:block;font:600 clamp(26px,3.2vw,36px)/1.1 Spectral,Georgia,serif;color:var(--acc)}
+.figs span{font-size:14px;color:var(--mute)}
+figure{margin:28px 0 6px}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px;max-width:760px}
+.dia{overflow-x:auto}
+.dia svg{display:block;width:100%;min-width:640px;height:auto;color:var(--ink)}
+.dia .acc{fill:var(--acc);stroke:var(--acc)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px)}
+@media(max-width:820px){.grid2{grid-template-columns:minmax(0,1fr)}}
+section.band+section.band{border-top:1px solid var(--line)}
+section.alt{background:var(--soft)}
+section.alt pre,section.alt code{background:var(--bg)}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:8px 0 18px}
+th,td{text-align:left;padding:8px 10px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;font-size:14px;color:var(--mute)}
+.scroll{overflow-x:auto}
+.idbar{display:flex;height:46px;border-radius:6px;overflow:hidden;font-size:13px;margin:8px 0 4px}
+.idbar div{display:flex;align-items:center;justify-content:center;padding:0 6px;color:#fff;text-align:center;line-height:1.15}
+.idlab{font-size:14px;color:var(--mute);margin:14px 0 0}
+.bars{margin:10px 0 18px}
+.bar{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr);gap:12px;align-items:center;padding:6px 0}
+.bar .t{font-size:14.5px}
+.bar .b{height:24px;background:var(--acc2);border-radius:4px;position:relative}
+.bar .b i{display:block;height:100%;background:var(--acc);border-radius:4px}
+.bar .b em{position:absolute;left:calc(var(--w) + 8px);top:2px;font-style:normal;font-size:14px;font-weight:600;white-space:nowrap}
+.bar.c .b i{background:var(--mute)}
+@media(max-width:600px){.bar{grid-template-columns:minmax(0,1fr)}.bar .b em{left:auto;right:6px;color:var(--ink)}}
+.steps{list-style:none;padding:0;margin:12px 0 18px;counter-reset:s}
+.steps li{position:relative;padding:10px 0 10px 44px;border-bottom:1px solid var(--line)}
+.steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:9px;width:30px;height:30px;border-radius:50%;background:var(--acc);color:#fff;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center}
+.levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:14px 0 18px}
+@media(max-width:820px){.levels{grid-template-columns:minmax(0,1fr)}}
+.levels div{border-top:3px solid var(--line);padding-top:12px}
+.levels div.on{border-top-color:var(--acc)}
+.levels h3{margin:0 0 6px;font-size:20px}
+.levels p{font-size:15px}
+.tag{display:inline-block;font-size:13px;font-weight:600;color:var(--acc);margin-left:6px;vertical-align:middle;font-family:Inter,sans-serif}
+.note{font-size:14.5px;color:var(--mute);border-left:2px solid var(--acc);padding-left:12px;margin:14px 0}
+ul{padding-left:20px;margin:6px 0 14px}li{margin:3px 0}
+footer{color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap">
+<p class="meta">Protokoll-Spezifikation · Entwurf 0.54 · Stand 21. Dezember 2026 · Zusammenfassung von SPEC.md</p>
+<h1>Alligator v2</h1>
+<p class="lead">Ein sicheres Peer-to-Peer-RPC-Protokoll: Knoten bieten APIs an, und Berechtigungen legen fest, wer sie aufrufen darf. Es ist der Nachfolger von Alligator 1.x, wird nativ in Rust, Go und JS/TS umgesetzt und spart Traffic, wo es geht. Gegen Quantencomputer ist es standardmäßig hybrid geschützt, und Metadaten werden standardmäßig verschleiert.</p>
+
+<figure>
+<div class="dia">
+<svg viewBox="0 0 760 380" role="img" aria-label="Verbindungsaufbau im Standardprofil: zwei Nachrichten mit zusammen 4720 Byte, danach kostet ein Aufruf 26 und 24 Byte, der Leerlauf 0 Byte.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+<marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="acc"/></marker>
+</defs>
+<g font-family="Inter,system-ui,sans-serif" fill="currentColor">
+<rect x="40" y="14" width="140" height="36" rx="6" fill="none" stroke="currentColor"/>
+<text x="110" y="37" text-anchor="middle" font-size="15" font-weight="600">Initiator</text>
+<rect x="580" y="14" width="140" height="36" rx="6" fill="none" stroke="currentColor"/>
+<text x="650" y="37" text-anchor="middle" font-size="15" font-weight="600">Responder</text>
+<line x1="110" y1="50" x2="110" y2="372" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="3 4"/>
+<line x1="650" y1="50" x2="650" y2="372" stroke="currentColor" stroke-opacity=".35" stroke-dasharray="3 4"/>
+
+<line x1="112" y1="92" x2="646" y2="92" class="acc" stroke-width="2.5" marker-end="url(#ara)"/>
+<text x="380" y="82" text-anchor="middle" font-size="15" font-weight="600" class="acc" stroke="none">Nachricht 1 · 2465 Byte</text>
+<text x="380" y="112" text-anchor="middle" font-size="12.5" opacity=".8">Noise e, es, s, ss · Peer-ID, Manifest-Hash, Token-Refs</text>
+<text x="380" y="128" text-anchor="middle" font-size="12.5" opacity=".8">ML-KEM: ephemerer Schlüssel + Kapsel an den Responder</text>
+
+<line x1="648" y1="172" x2="114" y2="172" class="acc" stroke-width="2.5" marker-end="url(#ara)"/>
+<text x="380" y="162" text-anchor="middle" font-size="15" font-weight="600" class="acc" stroke="none">Nachricht 2 · 2251 Byte</text>
+<text x="380" y="192" text-anchor="middle" font-size="12.5" opacity=".8">Noise e, ee, se · Manifest-Hash, Token-Refs</text>
+<text x="380" y="208" text-anchor="middle" font-size="12.5" opacity=".8">ML-KEM: Antwort-Kapsel + Kapsel an den Initiator</text>
+
+<rect x="180" y="224" width="400" height="30" rx="15" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+<text x="380" y="244" text-anchor="middle" font-size="12.5">Schlüssel = HKDF(h, k1 ‖ k2 ‖ ss-e ‖ ss-r ‖ ss-i)</text>
+
+<line x1="112" y1="282" x2="646" y2="282" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/>
+<text x="380" y="274" text-anchor="middle" font-size="13.5">CALL echo("hi") · 26 Byte</text>
+<line x1="648" y1="318" x2="114" y2="318" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/>
+<text x="380" y="310" text-anchor="middle" font-size="13.5">DONE "hi" · 24 Byte</text>
+<text x="380" y="360" text-anchor="middle" font-size="13.5" opacity=".7">Leerlauf · 0 Byte, kein Ping</text>
+<text x="30" y="132" font-size="12.5" opacity=".7" text-anchor="start">1 Round Trip</text>
+</g>
+</svg>
+</div>
+<figcaption>Verbindungsaufbau im Standardprofil <code>pq</code>, wenn beide Seiten die statischen Schlüssel des anderen schon kennen. Danach kostet ein Aufruf nur seine Frames plus 18 Byte pro Paket; mit dem Standard-Padding (Metadaten-Stufe 1) sind es 82 Byte pro Richtung.</figcaption>
+</figure>
+
+<div class="figs">
+<div><b>1 RTT</b><span>bis beide Seiten authentisiert sind</span></div>
+<div><b>4,7 KB</b><span>Handshake <code>pq</code>, hybrid gegen Quantencomputer</span></div>
+<div><b>222 B</b><span>Handshake <code>classic</code> (Option)</span></div>
+<div><b>26 / 24 B</b><span>ein Aufruf <code>echo("hi")</code> hin und zurück</span></div>
+<div><b>0 B</b><span>im Leerlauf</span></div>
+</div>
+</div>
+</header>
+
+<nav aria-label="Abschnitte"><div class="scroll">
+<a href="#bausteine">Bausteine</a><a href="#identitaet">Identität</a><a href="#discovery">Adressen</a><a href="#handshake">Handshake</a><a href="#aufrufe">Aufrufe</a><a href="#rechte">Berechtigungen</a><a href="#metadaten">Metadaten</a><a href="#sicherheit">Sicherheit</a><a href="#kosten">Byte-Kosten</a><a href="#verbindungen">Verbindungen</a><a href="#verwaltung">Verwaltung</a><a href="#stand">Stand</a><a href="#umsetzung">Umsetzung</a>
+</div></nav>
+
+<section class="band" id="bausteine"><div class="wrap">
+<h2>Bausteine: bewährte Standards, sparsam kombiniert</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Schicht</th><th>Wahl</th></tr></thead>
+<tbody>
+<tr><td>Identität</td><td>Ed25519; im Profil <code>pq</code> zusätzlich ein statischer ML-KEM-768-Schlüssel, beide aus einem 32-Byte-Seed</td></tr>
+<tr><td>Ort</td><td>Multiaddr, binär im Protokoll</td></tr>
+<tr><td>Verbreitung</td><td>signierte Adress-Records (COSE_Sign1) mit Sequenznummer</td></tr>
+<tr><td>Handshake</td><td>Noise IK (<code>Noise_IK_25519_ChaChaPoly_BLAKE2s</code>), im Profil <code>pq</code> plus ML-KEM-768</td></tr>
+<tr><td>Encoding</td><td>CBOR, Frames als CBOR-Sequenz</td></tr>
+<tr><td>Aufrufmodell</td><td>ein Grundelement (Argumente, optional Streams, Ergebnis) plus <code>notify</code></td></tr>
+<tr><td>Rechte</td><td>Biscuit-Tokens (Datalog v3.0), lokal geprüft, per Hash gecacht; hybride Roots mit ML-DSA-65-Siegel</td></tr>
+<tr><td>Metadaten</td><td>Padding als Standard, Deck-Traffic wählbar, verdeckte IDs in der Discovery</td></tr>
+<tr><td>Schema</td><td>CDDL; Argument-Schemas der Methoden in <code>$describe</code></td></tr>
+<tr><td>Verbindungen</td><td>automatischer Aufbau, Relay, Hole Punching, Lastverteilung; ohne libp2p</td></tr>
+<tr><td>Verwaltung</td><td>Admin-API in jedem Knoten, Befehl <code>alligator</code></td></tr>
+<tr><td>Datenschutz</td><td>datenschutzfreundliche Voreinstellungen, Speicherfristen, pseudonyme Logs, Auskunft und Löschung (DSGVO, Schweizer DSG)</td></tr>
+</tbody></table></div>
+<p class="note">Zwei Profile: <b><code>pq</code></b> ist Standard. <code>classic</code> (nur X25519/Ed25519) ist eine Übergangsoption für sehr knappe Leitungen. Ein Netz verwendet genau ein Profil; Profil und <code>appKey</code> stehen im Noise-Prologue, deshalb scheitern fremde Knoten schon an der ersten Nachricht.</p>
+</div></section>
+
+<section class="band alt" id="identitaet"><div class="wrap">
+<h2>Identität: ein Seed, eine Peer-ID</h2>
+<div class="grid2">
+<div>
+<p>Verbunden wird nach <b>Peer-ID</b>, nicht nach Adresse. Ein Knoten speichert nur einen 32-Byte-Seed. Daraus entstehen der Ed25519-Schlüssel, der X25519-Schlüssel für Noise und im Profil <code>pq</code> per HKDF ein statisches ML-KEM-768-Schlüsselpaar.</p>
+<ul>
+<li>Nicht kanonische Schlüssel und Punkte kleiner Ordnung werden abgelehnt.</li>
+<li>Peer-IDs werden immer über alle Bytes verglichen.</li>
+<li>Textform: Multibase <code>b</code> + base32, 56 Zeichen (<code>classic</code>) bzw. 110 Zeichen (<code>pq</code>).</li>
+<li>Pro Netz SOLL ein eigener Seed verwendet werden, sonst ist ein Knoten über Netze hinweg wiedererkennbar.</li>
+<li>Dauerhaftes Vertrauen hängt an den Roots der Tokens, nicht an Knoten-Schlüsseln. Diese sind austauschbar.</li>
+</ul>
+</div>
+<div>
+<p class="idlab">Profil <code>pq</code>, 68 Byte</p>
+<div class="idbar">
+<div style="width:12%;background:#5d6170">Präfix 4</div>
+<div style="width:44%;background:var(--acc)">Ed25519-Schlüssel 32</div>
+<div style="width:44%;background:#0f1890">Hash des ML-KEM-Schlüssels 32</div>
+</div>
+<p class="idlab">Profil <code>classic</code>, 34 Byte</p>
+<div class="idbar" style="width:50%">
+<div style="width:6%;background:#5d6170">2</div>
+<div style="width:94%;background:var(--acc)">Ed25519-Schlüssel 32</div>
+</div>
+<p style="font-size:14.5px;color:var(--mute);margin-top:12px">Der Hash bindet den ML-KEM-Schlüssel an die ID: Wer einen statischen Schlüssel erhält, prüft ihn dagegen. Die Präfixe <code>0x300001</code> (Peer) und <code>0x300002</code> (Root) sind vorläufige Multicodec-Codes aus dem Private-Use-Bereich.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="discovery"><div class="wrap">
+<h2>Adressen und Discovery: signiert, sparsam, verdeckt</h2>
+<div class="grid2">
+<div>
+<p>Adressen sind austauschbare Hinweise. Jeder Peer veröffentlicht sie als <b>Adress-Record</b>: COSE_Sign1 mit Ed25519, <code>seq</code> als Unix-Zeit in ms, höchstens 16 Adressen und 1 KB. Im Profil <code>pq</code> kann der Record den statischen ML-KEM-Schlüssel mitführen.</p>
+<ul>
+<li>Fremde Adressen auf Loopback, <code>0.0.0.0</code>/<code>::</code> oder Multicast werden nie gewählt.</li>
+<li>Über <code>$lookup</code> und pkarr verteilte Records enthalten keine LAN-Adressen.</li>
+<li><b>Ticket</b> zum Teilen: <code>"alg1" ‖ base32([peer-id, [multiaddr…], ? static-ek])</code>.</li>
+</ul>
+</div>
+<div>
+<h3 style="margin-top:0">Reihenfolge der Suche</h3>
+<ol class="steps">
+<li><b>Lokaler Cache</b> der Adress-Records</li>
+<li><b>mDNS im LAN</b> (<code>_alligator._tcp.local</code>) mit einer verdeckten ID, die täglich wechselt; nur wer den <code>appKey</code> kennt, kann sie zuordnen</li>
+<li><b>pkarr</b> (optional): TXT-Eintrag mit dem verschlüsselten Ticket; in Metadaten-Stufe 2 aus</li>
+<li><b><code>$lookup</code></b> bei bekannten Peers oder beim Relay</li>
+</ol>
+</div>
+</div>
+</div></section>
+
+<section class="band alt" id="handshake"><div class="wrap">
+<h2>Handshake: Noise IK plus drei ML-KEM-Austausche</h2>
+<div class="grid2">
+<div>
+<p>Der Initiator kennt die Peer-ID des Ziels, deshalb genügt <b>ein Round Trip</b>. In den verschlüsselten HELLO-Payloads laufen im Profil <code>pq</code> drei ML-KEM-768-Austausche:</p>
+<ul>
+<li><b>ephemer</b> (<code>ss-e</code>): Forward Secrecy, auch gegen Quantencomputer,</li>
+<li><b>an den statischen Schlüssel des Responders</b> (<code>ss-r</code>): nur der echte Responder kann mitlesen,</li>
+<li><b>an den statischen Schlüssel des Initiators</b> (<code>ss-i</code>): nur der echte Initiator kann antworten.</li>
+</ul>
+<p>Die Transport-Schlüssel werden aus Noise und allen drei Geheimnissen abgeleitet. Ein Angreifer muss X25519 <b>und</b> ML-KEM brechen.</p>
+<pre><code>(k1', k2') = HKDF(h, "alligator/2 pq"
+                  ‖ k1 ‖ k2 ‖ ss-e ‖ ss-r ‖ ss-i, 2)</code></pre>
+</div>
+<div>
+<h3 style="margin-top:0">Regeln, die Angriffe abfangen</h3>
+<ul>
+<li><b>Sendesperre</b>: Der Responder sendet keine eigenen Aufrufe, bis die erste Transport-Nachricht des Initiators gültig ist. Damit ist ein Replay von Nachricht 1 wertlos.</li>
+<li><b>Einheitliches Scheitern</b>: Bei jedem Fehler schließt der Responder ohne Antwort, nach 0–1 s Zufallsverzögerung. Niemand ohne <code>appKey</code> kann testen, welche Peer-ID hinter einer Adresse steckt.</li>
+<li>DH-Ergebnisse aus lauter Nullen und ungültige ML-KEM-Schlüssel führen zum Abbruch.</li>
+<li><code>features</code>-Bits 0–1 handeln die Metadaten-Stufe aus; es gilt das Maximum beider Seiten.</li>
+</ul>
+<h3>Beim ersten Kontakt</h3>
+<p>Statische Schlüssel werden nach Peer-ID gecacht. Fehlt einer, liefert die Gegenseite ihn mit, und die Verbindung wird ohne Aufrufe neu aufgebaut. Kommt der Schlüssel aus Record oder Ticket, entfällt dieser Schritt.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="aufrufe"><div class="wrap">
+<h2>Aufrufe: ein Grundelement statt vier Typen</h2>
+<p class="col">muxrpc kannte <code>async</code>, <code>source</code>, <code>sink</code> und <code>duplex</code> als getrennte Typen. Hier gibt es nur den <b>Aufruf</b>: Argumente, optional ein Eingabe- und ein Ausgabe-Stream, am Ende ein Ergebnis oder ein Fehler. Welche Teile es gibt, legt das Manifest fest.</p>
+<div class="grid2">
+<div>
+<h3>Frames (CBOR)</h3>
+<pre><code>NOTIFY = [0, method, args]
+CALL   = [1, id, method, args]
+ITEM   = [2, id, value]
+DONE   = [3, id, ? result]
+ERROR  = [4, id, code, ? message]
+CREDIT = [5, id, n]
+PAD    = [6, bytes]</code></pre>
+<ul>
+<li>Initiator vergibt ungerade, Responder gerade IDs. Eine ID ist erst frei, wenn der Aufrufer <code>DONE</code> oder <code>ERROR</code> erhalten hat.</li>
+<li>Abbruch: <code>ERROR 499</code>, der Aufgerufene bestätigt mit <code>ERROR 499</code>.</li>
+<li><b>Credits</b>: 16 pro Stream-Richtung, Nachschub nach 8 Items.</li>
+<li>Frames im selben Tick werden gebündelt: ein Paket kostet 18 Byte Rahmen.</li>
+<li>Höchstens 64 offene eingehende Aufrufe pro Verbindung (sonst <code>429</code>).</li>
+</ul>
+</div>
+<div>
+<h3>Arten (kind)</h3>
+<div class="scroll"><table>
+<thead><tr><th>kind</th><th>Ablauf</th><th>früher</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>Argumente → Ergebnis</td><td>async</td></tr>
+<tr><td>1</td><td>+ Eingabe-Stream</td><td>sink</td></tr>
+<tr><td>2</td><td>+ Ausgabe-Stream</td><td>source</td></tr>
+<tr><td>3</td><td>beide Streams</td><td>duplex</td></tr>
+<tr><td>4</td><td>notify, keine Antwort</td><td>–</td></tr>
+</tbody></table></div>
+<h3>Fehlercodes</h3>
+<p style="font-size:15px"><code>400</code> Protokoll/Argumente · <code>403</code> keine Berechtigung · <code>404</code> unbekannte Methode · <code>429</code> zu viele Aufrufe · <code>499</code> abgebrochen · <code>500</code> Handler-Fehler · <code>502</code> Verbindung verloren (nur lokal) · ab <code>1000</code> frei für Anwendungen</p>
+</div>
+</div>
+<h3>Manifest und Protokoll-Methoden</h3>
+<p class="col">Das Manifest <code>[* [name, id, kind]]</code> wird nur als 16-Byte-Hash übertragen und bei Bedarf einmal abgerufen. Beschreibungen gehören nicht hinein. IDs 0–7 sind reserviert, Anwendungen beginnen bei 8; IDs unter 24 kosten 1 Byte.</p>
+<div class="scroll"><table class="stack">
+<thead><tr><th>ID</th><th>Methode</th><th>Zweck</th><th>Wer darf</th></tr></thead>
+<tbody>
+<tr><td>0</td><td><code>$manifest</code></td><td>Manifest-Bytes</td><td>zugelassene Peers</td></tr>
+<tr><td>1</td><td><code>$token</code></td><td>Token zu einer Referenz, mit PQ-Siegel</td><td>immer</td></tr>
+<tr><td>2</td><td><code>$lookup</code></td><td>Adress-Records zu einer Peer-ID</td><td>mit Recht</td></tr>
+<tr><td>3</td><td><code>$revocations</code></td><td>neue Widerrufe eines Roots (Stream)</td><td>immer, begrenzt</td></tr>
+<tr><td>4</td><td><code>$describe</code></td><td>Beschreibungen und Argument-Schemas für Werkzeuge</td><td>zugelassene Peers</td></tr>
+<tr><td>5</td><td><code>$present</code></td><td>weitere Tokens nachreichen</td><td>immer</td></tr>
+</tbody></table></div>
+</div></section>
+
+<section class="band alt" id="rechte"><div class="wrap">
+<h2>Berechtigungen: Biscuit-Tokens, lokal geprüft</h2>
+<div class="grid2">
+<div>
+<p>Ein <b>Root</b> (z. B. der Admin eines Netzes) stellt einem Peer ein Token aus. Der aufgerufene Knoten prüft jeden Aufruf lokal, ohne Server. Im HELLO stehen nur 16-Byte-Referenzen; das Token selbst wird einmal mit <code>$token</code> geholt und gecacht.</p>
+<ul>
+<li><b>Holder-Bindung</b>: Das Token gilt nur für die Peer-ID, die im Handshake authentisiert wurde. Ein gestohlenes Token nützt ohne Schlüssel nichts.</li>
+<li><b>Rechte</b> pro Methode, pro Präfix oder über Gruppen. Welche Methoden eine Gruppe darf, legt jeder Knoten lokal fest.</li>
+<li><b>Attenuation</b>: Der Holder kann eine Kopie weiter einschränken (Ablauf, Methoden, Argumente).</li>
+<li><b>Nur Tokens</b>: Vollzugriff ohne Token gibt es nicht, außer über den lokalen Admin-Zugang.</li>
+<li><b>Geschlossener Modus</b> (Standard): Wer nicht zugelassen ist, bekommt weder Manifest noch Beschreibungen und wird nach 10 s getrennt.</li>
+<li><b>Widerruf</b> über eine nur wachsende, signierte Liste; Abfrage alle 15 min; Tokens höchstens 90 Tage gültig.</li>
+<li>Nur Datalog v3.0, damit Go, Rust und JS gleich entscheiden.</li>
+</ul>
+</div>
+<div>
+<h3 style="margin-top:0">Beispiel</h3>
+<pre><code>// Authority-Block, vom Root signiert
+holder(hex:…);           // Peer-ID von A
+group("admins");
+right("echo");
+check if time($t), $t &lt; 2027-06-30T00:00:00Z;
+
+// lokal auf Knoten N
+group_prefix("admins", "kontakte.");</code></pre>
+<p style="font-size:15px">A darf bei N <code>echo</code> und alles unter <code>kontakte.</code> aufrufen, bis Ende Juni 2027.</p>
+<h3>Hybride Roots gegen Quantencomputer</h3>
+<p style="font-size:15px">Im Profil <code>pq</code> hat ein Root zusätzlich einen ML-DSA-65-Schlüssel und versieht jedes Token mit einem <b>Siegel</b> (3309 Byte) über die Signatur des Authority-Blocks. Es wird einmal pro Token übertragen und kostet im Handshake 0 Byte. Ohne gültiges Siegel gewährt ein Token keine Rechte.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="metadaten"><div class="wrap">
+<h2>Metadaten: Größe und Takt verraten nichts mehr</h2>
+<p class="col">Auch verschlüsselt verrät eine Nachricht viel: <code>echo("hi")</code> ist ohne Schutz immer genau 26 Byte groß. Deshalb wählt jedes Netz eine Stufe.</p>
+<div class="levels">
+<div><h3>Stufe 0 · aus</h3><p>Kein Schutz, keine Kosten.</p></div>
+<div class="on"><h3>Stufe 1 · Padding <span class="tag">Standard</span></h3><p>Jede Nachricht wird nach Padmé auf eine Stufengröße aufgefüllt, mindestens 64 Byte. Kleine Aufrufe 26 → 82 Byte, ab ~100 Byte höchstens +11,6 %, meist 1–3 %. Das HELLO hat feste Größe, die Zahl der Tokens ist unsichtbar. Leerlauf weiter 0 Byte.</p></div>
+<div><h3>Stufe 2 · Konstant</h3><p>Jede Seite sendet im festen Takt Nachrichten fester Größe, auch ohne Daten. Verbirgt Zeitpunkte, Volumen und Aktivität. Bei 1024 Byte alle 100 ms: 10,2 KB/s, rund 900 MB pro Tag und Richtung.</p></div>
+</div>
+<p class="note">Dazu in jeder Stufe: verdeckte mDNS-ID, verschlüsselte pkarr-Einträge, keine LAN-Adressen in verteilten Records, einheitliches Scheitern des Handshakes, Logs höchstens 30 Tage. Tarnung als HTTPS über TLS + WebSocket auf Port 443 ist möglich. <b>Sichtbar bleibt</b>, wer mit wem auf IP-Ebene spricht; das verbergen nur Relays oder Tor.</p>
+</div></section>
+
+<section class="band alt" id="sicherheit"><div class="wrap">
+<h2>Sicherheit: jeder Angreifer hat eine Antwort</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Angreifer</th><th>Schutz</th></tr></thead>
+<tbody>
+<tr><td>Passiver Lauscher, auch mit späterer Entschlüsselung</td><td>Noise, Forward Secrecy, ephemeres ML-KEM</td></tr>
+<tr><td>Angreifer mit Quantencomputer</td><td>hybride Authentisierung (statische ML-KEM-Schlüssel), hybride Roots (ML-DSA-65-Siegel), Widerrufe mit zwei Signaturen</td></tr>
+<tr><td>Aktiver Angreifer im Netz</td><td>authentisierte Schlüssel, AEAD, Sendesperre des Responders</td></tr>
+<tr><td>Fremder ohne <code>appKey</code></td><td>scheitert an Nachricht 1; Grenzen für Verbindungen und Handshakes</td></tr>
+<tr><td>Teilnehmer ohne Rechte</td><td>geschlossener Modus, Trennung nach 10 s</td></tr>
+<tr><td>Berechtigter Peer, der zu viel will</td><td>Policies, Credits, 64 offene Aufrufe, 8 MB Puffer, Prüfung der Argumente</td></tr>
+<tr><td>Dieb eines Tokens</td><td>Holder-Bindung an die Peer-ID</td></tr>
+<tr><td>Dieb eines Schlüssels</td><td>Widerruf, kurze Laufzeiten, getrennte Roots pro Zuständigkeit</td></tr>
+<tr><td>Falsche Discovery-Daten</td><td>Signatur, <code>seq</code>, Größengrenzen, Regeln zum Wählen</td></tr>
+<tr><td>Beobachter von Metadaten</td><td>Padding, Deck-Traffic, verdeckte IDs</td></tr>
+</tbody></table></div>
+<h3>Datenschutz (DSGVO, Schweizer DSG)</h3>
+<p class="col" style="font-size:15px">Konform ist am Ende der Betrieb eines Netzes; das Protokoll gibt die Werkzeuge mit. Voreinstellungen: geschlossener Modus, Padding, pkarr aus, Relays nur aus einer Liste. Fristen: Audit-Log 30 Tage, IP-Adressen darin nach 7 Tagen gekürzt, Widerrufe bis zum Ablauf des Tokens, Relays ohne Verbindungsprotokolle. Peer-IDs stehen im Log nur als Hash mit wechselndem Schlüssel. Auskunft und Löschung pro Peer-ID im ganzen Netz mit <code>alligator privacy export</code> bzw. <code>delete</code>; dazu ein Verzeichnis der Verarbeitungen auf Knopfdruck. Tokens enthalten keine Klarnamen.</p>
+<p class="note">Restrisiken: Wer mit wem spricht, bleibt auf IP-Ebene sichtbar. JavaScript garantiert keine konstante Laufzeit. Ein kompromittierter Knoten mit gültigem Token wirkt bis Widerruf oder Ablauf. Eine eingeschränkte Token-Kopie ließe sich mit einem Quantencomputer entsperren, nützt aber ohne den Schlüssel des Holders nichts. Adress-Records bleiben bei Ed25519: Eine Fälschung lenkt nur auf eine falsche Adresse, wo die PQ-Authentisierung scheitert.</p>
+</div></section>
+
+<section class="band" id="kosten"><div class="wrap">
+<h2>Byte-Kosten: der Schutz kostet nur beim Verbindungsaufbau</h2>
+<div class="grid2">
+<div>
+<h3 style="margin-top:0">Verbindungsaufbau</h3>
+<div class="bars">
+<div class="bar c"><span class="t"><code>classic</code></span><div class="b" style="--w:2.3%"><i style="width:2.3%"></i><em>222 B</em></div></div>
+<div class="bar c"><span class="t"><code>classic</code>, Stufe 1</span><div class="b" style="--w:5.1%"><i style="width:5.1%"></i><em>498 B</em></div></div>
+<div class="bar"><span class="t"><code>pq</code>, Schlüssel bekannt</span><div class="b" style="--w:49%"><i style="width:49%"></i><em>4720 B</em></div></div>
+<div class="bar"><span class="t"><code>pq</code>, Stufe 1 (Standard)</span><div class="b" style="--w:51.8%"><i style="width:51.8%"></i><em>4994 B</em></div></div>
+<div class="bar"><span class="t">erster Kontakt, Schlüssel aus Record</span><div class="b" style="--w:61.3%"><i style="width:61.3%"></i><em>5906 B</em></div></div>
+<div class="bar"><span class="t">erster Kontakt mit Abruf</span><div class="b" style="--w:100%"><i style="width:100%"></i><em style="left:auto;right:8px;color:#fff">9632 B</em></div></div>
+</div>
+<p style="font-size:14.5px;color:var(--mute)">Ohne Tokens. Jede Token-Referenz kostet 17 Byte; in Stufe 1 ist Platz für 8 schon eingerechnet. Zum Vergleich: Signaturen mit ML-DSA-44 statt KEM hätten ~7,4 KB gekostet.</p>
+</div>
+<div>
+<h3 style="margin-top:0">Danach</h3>
+<div class="scroll"><table>
+<thead><tr><th>Was</th><th>Stufe 0</th><th>Stufe 1</th></tr></thead>
+<tbody>
+<tr><td><code>echo("hi")</code> hin</td><td>26 B</td><td>82 B</td></tr>
+<tr><td>Antwort zurück</td><td>24 B</td><td>82 B</td></tr>
+<tr><td>Rahmen pro Paket</td><td>18 B</td><td>18 B + Padding</td></tr>
+<tr><td>Rechte ab 2. Verbindung</td><td>17 B pro Token</td><td>fest</td></tr>
+<tr><td>Leerlauf</td><td>0 B</td><td>0 B</td></tr>
+</tbody></table></div>
+<h3>Gegenüber Alligator 1.x</h3>
+<ul style="font-size:15px">
+<li>Handshake: SHS mit 2 RTT plus ganzes Manifest → Noise IK mit 1 RTT, Manifest nur als Hash</li>
+<li>Methoden: String-Pfad pro Aufruf → 1-Byte-ID</li>
+<li>Pro Nachricht: 34 Byte Box-Stream → 18 Byte pro gebündeltem Paket</li>
+<li>Leerlauf: Ping alle 15 s → 0 Byte</li>
+<li>Rechte: replizierte Gruppen → Biscuit, lokal geprüft</li>
+</ul>
+</div>
+</div>
+</div></section>
+
+<section class="band alt" id="verbindungen"><div class="wrap">
+<h2>Verbindungen: nach Peer-ID, auch hinter NAT, auf den besten Anbieter</h2>
+<div class="grid2">
+<div>
+<h3 style="margin-top:0">So findet ein Aufruf sein Ziel</h3>
+<ol class="steps">
+<li><b>Bestehende Verbindung</b> zur Peer-ID</li>
+<li><b>LAN und direkte Adressen</b>, versetzt parallel; der erste Handshake gewinnt</li>
+<li><b>Relay</b>: innen eine vollständige, Ende-zu-Ende verschlüsselte Alligator-v2-Verbindung</li>
+<li><b>Hole Punching</b> über das Relay; gelingt es, laufen neue Aufrufe direkt</li>
+</ol>
+<ul style="font-size:15px">
+<li>Nach einem Abbruch baut der Verbindungsmanager neu auf, mit Wartezeit von 1 s bis 5 min. Dauerhafte Peers hält er offen.</li>
+<li>Aufrufe wiederholt er nur bei Methoden, die als <code>idempotent</code> markiert sind.</li>
+<li>Erreichbarkeit prüft jeder Knoten selbst: Portfreigabe am Router, <code>nat.observed</code>, Rückruf-Test mit <code>nat.dialback</code> bei drei Helfern.</li>
+<li>Hinter NAT kostet die Verbindung zum Relay etwa 80–160 KB pro Tag an Keepalives.</li>
+</ul>
+</div>
+<div>
+<h3 style="margin-top:0">Lastverteilung beim Aufrufer</h3>
+<p style="font-size:15px">Bieten mehrere Knoten dieselbe Methode an, ruft die Anwendung sie beim Namen auf. Das gilt für Methoden, Streams und <code>notify</code>; ein Stream bleibt beim gewählten Anbieter.</p>
+<ul style="font-size:15px">
+<li>Anbieter melden ihre <b>freie Leistung</b> (CPU, GPU, VRAM, Arbeitsspeicher, Bandbreite, offene Aufrufe) und ihre <b>Ausstattung</b> in groben Klassen ohne Modellnamen (<code>load.watch</code>, nur an berechtigte Peers).</li>
+<li>Jede Methode gibt ihren <b>Bedarf</b> an: <code>muss</code> (harte Grenze, z. B. GPU mit 8 GB VRAM), <code>soll</code> (bevorzugt) und <code>wichtig</code> (welche Ressource entscheidet). So landen Render- und KI-Aufrufe bei GPU-Peers, Rechenaufgaben bei schnellen CPUs, Caches bei viel Arbeitsspeicher und Uploads bei schneller Verbindung.</li>
+<li>Gewählt wird nach <b>erwarteter Wartezeit</b>; der Engpass der wichtigen Ressourcen zählt. Nach 5 Aufrufen ersetzt die <b>gemessene Dauer</b> die gemeldeten Werte. Zwei Kandidaten werden zufällig gezogen, damit nicht alle denselben „besten“ überrennen.</li>
+<li>Fällt ein Anbieter dreimal aus, wird er 30 s pausiert.</li>
+</ul>
+<pre><code>wert = RTT + 50 ms / f × (offen + 1)
+f    = Engpass der wichtigen Ressourcen (cpu, gpu, ram, netz)</code></pre>
+</div>
+</div>
+</div></section>
+
+<section class="band" id="verwaltung"><div class="wrap">
+<h2>Verwaltung: ein Werkzeug, eine Admin-API</h2>
+<div class="grid2">
+<div>
+<p><b><code>alligator</code></b> ist ein Programm in Rust mit Befehlszeile; <code>alligator run</code> startet einen Knoten in Rust, in Node.js mit eigenen TS-Modulen oder in Go (<code>--engine</code>). Die Oberfläche <code>alligator ui</code> wird eine Desktop-App mit Tauri und React, die die Rust-Bibliothek direkt nutzt. Die Schlüssel bleiben im Rust-Teil, nie in der Webansicht. Dieselbe Befehlszeile läuft auf einem Rechner ohne Netz, auf dem der Root signiert.</p>
+<ul>
+<li><b>Root</b>: Schlüssel erzeugen, als Datei mit Passphrase verschlüsselt (Argon2id, XChaCha20-Poly1305); der Ed25519-Teil optional auf einem YubiKey.</li>
+<li><b>Tokens</b>: ausstellen, einschränken, widerrufen; als Text <code>alt1…</code> weitergeben. Für eigene Geräte gibt <code>alligator trust &lt;peer-id&gt;</code> Vollzugriff als Token mit Ablauf.</li>
+<li><b>Knoten</b>: Root-Liste, Gruppen, Einstellungen, Verbindungen, Audit-Log.</li>
+<li><b>Methoden aufrufen</b> mit Formularen, die aus den Schemas in <code>$describe</code> entstehen.</li>
+</ul>
+<pre><code>alligator root init --pq
+alligator token issue &lt;peer-id&gt; --group admins --expires 90d
+alligator node groups set admins --prefix kontakte.
+alligator token revoke &lt;datei&gt;</code></pre>
+</div>
+<div>
+<h3 style="margin-top:0">Admin-API in jedem Knoten</h3>
+<p style="font-size:15px">Gewöhnliche Methoden mit Präfix <code>admin.</code>, gleich in JS, Go und Rust: <code>status</code>, <code>peers</code>, <code>log</code>, <code>roots.*</code>, <code>groups.*</code>, <code>tokens.*</code>, <code>revocations.put</code>, <code>config.*</code>.</p>
+<ul style="font-size:15px">
+<li><b>Lokaler Zugang</b> über Unix-Socket bzw. Named Pipe: Dort sind Aufrufe ohne Token erlaubt. So lässt sich ein frischer Knoten einrichten.</li>
+<li><b>Schutz vor Übernahme</b>: Root-Liste und Einstellungen sind standardmäßig nur lokal änderbar. Über das Netz nur, wenn eingeschaltet, und nur mit einem Token, das die Methode einzeln nennt.</li>
+<li>Offline signierte Widerrufe kommen mit <code>admin.revocations.put</code> ins Netz.</li>
+</ul>
+<h3>Workflows <span class="tag">noch offen</span></h3>
+<p style="font-size:15px">Als Entwurf vorhanden: Methoden aus dem Netz im Graph-Editor verbinden und als neue Methode <code>flow.&lt;name&gt;</code> auf einem Flow-Host anbieten, mit Ausdrücken in CEL. Ob ein Flow-System sinnvoll ist, ist noch nicht entschieden. Es ändert nichts am Wire-Format.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band alt" id="stand"><div class="wrap">
+<h2>Stand: Phase 1 und 1b fertig und gemessen</h2>
+<p class="col">Identität, Noise IK, HELLO, Frames, Manifest, Aufrufe, Bündelung und Padding laufen in TypeScript, Go und Rust. Jede Sprache ist als Client gegen jede als Server geprüft, die Bytes zählt ein Proxy zwischen beiden. Alle Abnahmekriterien von Phase 1 und 1b (Profil <code>pq</code>) sind erfüllt, und der Code folgt SPEC 0.12. Beide Profile laufen in allen 9 Kombinationen.</p>
+<div class="figs">
+<div><b>18 / 18</b><span>Kombinationen bestanden, beide Profile, je 4 Prüfungen</span></div>
+<div><b>222 B</b><span>Handshake ohne Tokens, gemessen</span></div>
+<div><b>26 / 24 B</b><span><code>echo("hi")</code> hin und zurück</span></div>
+<div><b>498 B</b><span>Handshake mit Padding (Stufe 1)</span></div>
+<div><b>4720 B</b><span>Handshake im Profil <code>pq</code>, gemessen</span></div>
+</div>
+<div class="grid2">
+<div>
+<h3>Interop-Matrix</h3>
+<div class="scroll"><table class="stack">
+<thead><tr><th>Prüfung</th><th>Inhalt</th><th>Ergebnis</th></tr></thead>
+<tbody>
+<tr><td>Aufrufe</td><td>echo mit Text, Map und 60 000 Byte; 404, 400, <code>$describe</code>; Rückruf vom Responder; 100 × echo; 50 gleichzeitig</td><td>ok in allen 9</td></tr>
+<tr><td>Bytes Stufe 0</td><td>Handshake · <code>echo("hi")</code> warm</td><td>222 · 26/24</td></tr>
+<tr><td>Bytes Stufe 1</td><td>dasselbe mit Padding</td><td>498 · 82/82</td></tr>
+<tr><td>Bytes <code>pq</code></td><td>erster Kontakt (Abruf und Aufbau) · zweiter Aufbau · <code>echo("hi")</code> warm; Stufe 1</td><td>9632 · 4720 · 26/24; 10180 · 4994 · 82/82</td></tr>
+<tr><td>Negativ</td><td>falscher appKey, falsche Peer-ID, Stufe 2, anderes Profil: scheitern; Server läuft weiter</td><td>ok in allen 18</td></tr>
+</tbody></table></div>
+<p style="font-size:15px">Bündelung bei 100 gleichzeitigen Aufrufen: TypeScript 1 Nachricht pro Richtung, Rust 1–2, Go 5–21. Im Profil <code>pq</code> prüfen 5 Testvektoren (<code>vectors/noise-ik-pq.json</code>) jede Sprache bytegleich, als Initiator und als Responder.</p>
+</div>
+<div>
+<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.54</span></h3>
+<ul style="font-size:15px">
+<li><b>Wertemodell</b> (5.4): JS kennt nur <code>number</code>. Deshalb wird 1.0 als Ganzzahl codiert, Frame-Felder gehen höchstens bis 2<sup>53</sup> − 1, und der Decoder lehnt jede nicht kanonische Form ab. Jede Sprache hat einen eigenen kleinen CBOR-Codec.</li>
+<li><b>HELLO</b>: Mit Padding sind es 498 statt 496 Byte, gemessen bestätigt.</li>
+<li><b>Bündelung trifft die Grenze von 64</b>: Ein gebündelter Burst kam auf einmal an und bekam 429. Jetzt hält jeder Aufrufer höchstens 64 eigene Aufrufe offen, weitere warten lokal.</li>
+<li><b>Padding</b>: Welche <code>PAD</code>-Frames gesendet werden, ist fest geregelt (einer, sonst ein leerer plus Rest), damit alle drei Sprachen bytegleich auffüllen.</li>
+<li><b>Manifest</b>: JS sortiert nach UTF-16 statt UTF-8, bei Emoji ergibt das einen anderen Hash. Namen und IDs sind jetzt eindeutig und streng geprüft.</li>
+<li><b>Stufe 2</b> ist noch nicht umgesetzt. Wer sie verlangt, lässt den Handshake scheitern, statt falsch aufzufüllen.</li>
+<li><b>Profil <code>pq</code></b> (0.12): Beim Abruf von <code>ek-r</code> schickt der Initiator seinen eigenen Schlüssel noch nicht mit, sonst wäre der erste Kontakt größer als 9632 Byte. Höchstens zwei Neuaufbauten pro Verbindungswunsch; ein Merker im Cache hält fest, ob die Gegenseite unseren Schlüssel kennt.</li>
+<li><b>Zustandsautomat</b> (0.13): Auch der Aufgerufene merkt sich, dass die Eingabe zu ist; ein <code>ITEM</code> danach bricht mit 400 ab. Credits bleiben bei 2<sup>53</sup> − 1 stehen, damit kein Peer einen Zähler überlaufen lassen kann. Jeder Abbruch des Aufrufers wird mit 499 bestätigt.</li>
+<li><b>Credits allein begrenzen den Speicher nicht</b> (0.14): 64 Aufrufe × 16 Items × knapp 64 KB wären 64 MB. Darum ist das Budget von 8 MB pro Verbindung Pflicht. Credits gibt es erst, wenn die Anwendung ein Item abgeholt hat.</li>
+<li><b>NOTIFY braucht eine Grenze</b> (0.15): Ein laufender NOTIFY-Handler zählt als offener Aufruf; sonst könnte ein Peer beliebig viele Handler starten. Ergebnis und Fehler werden nie gesendet.</li>
+<li><b>Gleiche API in allen Sprachen</b> (0.16): freie Funktionen <code>call</code>, <code>notify</code>, <code>source</code>, <code>sink</code>, <code>duplex</code>; Handler <code>(call, in, out)</code>; über den Namen wird das kind lokal geprüft. In Go heißt der eingehende Aufruf <code>Request</code>, weil die Funktion <code>Call</code> den Namen braucht (0.17).</li>
+<li><b>Kein Null-Hash</b> (0.18): Wer nichts anbietet, sendet im HELLO den Hash des leeren Manifests; 16 Nullbytes würden beim Laden des Manifests zum Abbruch führen.</li>
+<li><b>Doppelte Verbindungen sauber abbauen</b> (0.19): Die unterlegene Verbindung bedient ankommende Aufrufe weiter und schließt erst nach 2 s ohne Verkehr; sonst ginge ein Aufruf verloren, den die Gegenseite gerade noch schickt.</li>
+<li><b>Volles Byte-Budget hält die ganze Verbindung an</b> (0.19): Auch Antworten anderer Aufrufe kommen dann nicht an. Anwendungen holen Items deshalb ab, bevor sie auf andere Aufrufe warten.</li>
+<li><b>Fuzzing ohne Fund</b> (0.20): Sechs Ziele in allen drei Sprachen, in Go rund 19 Mio. Eingaben; alle drei entscheiden 833 Eingaben aus dem Go-Korpus gleich. Einzige Ausnahme von „gleiche Bytes zurück“: der Inhalt von <code>pad</code> im HELLO.</li>
+<li><b>Bündeln heißt auch Items eines Handlers</b> (0.21): TypeScript schickte jedes Item, das ein Handler mit <code>await</code> sendet, einzeln (100 × „hi“ = 100 Nachrichten, 2401 Byte). Jetzt leert <code>setImmediate</code> die Warteschlange: 6 Nachrichten, 709 Byte, wie Rust. Go bündelt je nach Zeitablauf 6–11 Nachrichten.</li>
+<li><b>Abnahme Phase 2 über alle Sprachen</b> (0.21): Langsamer Leser hält genau beim Credit-Fenster an, 100 abgebrochene Streams hinterlassen keinen Handler, nach einem Abbruch kommt genau ein <code>ERROR 499</code>, und die Grenzen für Verbindungen halten unter Last. <code>ERROR 429</code> gibt es nur mit Test-Schalter, weil der Aufrufer selbst ab 65 wartet.</li>
+<li><b>Biscuit über drei Sprachen</b> (0.22): Tokens aus Go, Rust und JS werden überall gleich entschieden, aber nur, wenn jeder Knoten die Blockversion selbst prüft: Rust und JS würden ein Token mit <code>!=</code> (Version 6) gelten lassen, Go nicht. Darum gibt es eine Vorprüfung vor der Bibliothek (Größe, Blöcke, Version). Ein Token hat rund 320 Byte; in JS dauert die erste Prüfung 20 ms, darum wärmt ein Knoten den Authorizer beim Start auf.</li>
+<li><b>Werkzeug für Roots</b> (0.23): <code>alligator-admin</code> stellt Tokens aus, schränkt sie ein und widerruft sie; Go und Rust entscheiden diese Tokens wie TypeScript. Namen in Tokens sind auf Buchstaben, Ziffern und <code>_ . : / -</code> beschränkt, weil die Platzhalter von <code>biscuit-wasm</code> bei Bytes abstürzen. Im Profil <code>pq</code> ist ein Token als Text knapp 9000 Zeichen lang, ohne den Root-Schlüssel, den der Empfänger meist schon hat, 5800. Für Widerrufe ist der COSE-Header festgelegt (ML-DSA-65: −49).</li>
+<li><b>Konfiguration</b> (0.24): Jeder Knoten liest <code>node.json</code> und <code>access.datalog</code> nach SPEC 11.4 und 8.4; TypeScript, Go und Rust entscheiden 38 gemeinsame Fälle gleich, auch die Fehler. Namen sind nur noch ASCII, weil „Buchstabe“ in Rust etwas anderes heißt als in JS und Go. Ein Knoten im Profil <code>pq</code> lehnt klassische Roots gleich beim Einrichten ab.</li>
+<li><b>Authorizer</b> (0.25): TypeScript, Go und Rust entscheiden 76 gemeinsame Schritte gleich. Dafür prüft die Vorprüfung jetzt jedes Protobuf-Feld gegen Datalog v3.0, weil die Rust-Bibliothek <code>[…]</code> als Array in Blöcke mit Version 3 schreibt; Mengen heißen darum <code>{…}</code>. Die zusätzliche Schrittgrenze von biscuit-auth ist aus, die Facts-Grenze zählt nur Facts aus Tokens, und eine Ablehnung wegen einer Laufgrenze kommt nie in den Cache. Go prüft das PQ-Siegel mit <code>crypto/mldsa</code> aus der Standardbibliothek.</li>
+<li><b>Tokens übertragen</b> (0.26): Die Tokens aus dem HELLO kommen aus dem Speicher <code>tokens/</code> oder einmal mit <code>$token</code>; ab der zweiten Verbindung kostet ein Recht nur noch 17 Byte. Ein Token zählt nur, wenn sein <code>holder</code> der Vorlegende ist, sonst könnte ein Peer mit fremden Tokens Plätze belegen und als zugelassen gelten. Zugelassen ist der Peer, nicht die Verbindung; zurückgestellte Aufrufe zählen gegen die Grenzen. Im Test: Token vom Admin, jede Sprache als Client und als Server (9/9).</li>
+<li><b>Widerruf</b> (0.27): Einträge werden streng geprüft (genaue Codierung, leere Header, Reihenfolge der Signaturen) und pro Root in <code>revocations/</code> gespeichert. Jeder Knoten fragt jeden Root höchstens einmal pro Intervall ab, nicht pro Verbindung; ein unbekannter Root ergibt <code>null</code>. Ein widerrufenes Token gibt sofort 403, die Verbindung bleibt offen. Dabei gefunden: Die Frist der Zulassung trennte in Rust auch schon zugelassene Peers. Im Test: jede Sprache als Client und als Server (9/9).</li>
+<li><b>Audit-Log</b> (0.28): Jeder Knoten protokolliert 403, ungültige Tokens, Verbindungsfehler und abgewiesene Verbindungen als kurze CBOR-Einträge in Tagesdateien. Peer-IDs stehen nur als Pseudonym darin (BLAKE2s mit einem Schlüssel, der alle 30 Tage wechselt), IP-Adressen nur bei Ereignissen der Verbindung; nach 7 Tagen gekürzt, nach 30 Tagen gelöscht, höchstens 100 Einträge pro Sekunde. Alle drei Sprachen schreiben dieselben Bytes; im Test liest TypeScript die Dateien jedes Servers (3/3). Dabei gefunden: Ein Interop-Test scheiterte an der Handshake-Rate, ein Eintrag <code>rejected rate</code> hätte es sofort gezeigt.</li>
+<li><b>Abnahme Phase 3</b> (0.29, Profil <code>classic</code>): Das Beispiel aus 8.9 läuft in allen 9 Kombinationen. Ein Token mit <code>!=</code> (Datalog v3.1) lehnt jeder Server gleich ab (<code>precheck:version</code>, auch im Audit-Log). Ein Peer ohne Rechte bekommt kein Manifest und wird nach 10 s getrennt (gemessen ab dem Ende des Handshakes). Eine warme Verbindung mit Token kostet 18 Byte mehr (240 statt 222) und keine weitere Nachricht. Seit 0.44 läuft die Abnahme auch im Profil <code>pq</code> in allen drei Sprachen.</li>
+<li><b>Knoten aus <code>node.json</code></b> (0.30): Ein Knoten startet vollständig aus der Datei: Roots und eigener Root, Modus, Gruppenrechte, alle Grenzen, die Speicher <code>tokens/</code>, <code>revocations/</code> und <code>audit/</code> daneben. Neu ist die Frist bis zur Zulassung als Grenze <code>admissionS</code> (1–60 s, Standard 10). Beim Start gilt eine feste Reihenfolge: erst die Roots, dann die gespeicherten Widerrufe, dann annehmen. Im Profil <code>pq</code> legt ein Knoten den ML-DSA-Schlüssel eines Roots unter <code>roots/</code> ab. Im Test startet jeder Server nur mit <code>--config</code> (9/9).</li>
+<li><b>Admin-API lesen</b> (0.31): <code>admin.status</code>, <code>admin.peers</code> und <code>admin.log</code> antworten in allen drei Sprachen gleich, mit festgelegter Form. Mit <code>live</code> folgen neue Verbindungen bzw. neue Log-Einträge ohne Lücke; liegt ein Stream mehr als 1024 Items zurück, endet er mit 429. <code>admin.log</code> liest auch die Tagesdateien. Neu in <code>node.json</code>: die Metadaten-Stufe (<code>metadata</code>, Standard 1). <code>admin.peers</code> zeigt IP-Adressen, also nur für Admins.</li>
+<li><b>Admin-API schreiben</b> (0.32): Roots, Gruppen, eigene Tokens, Widerrufe und Einstellungen lassen sich über die Admin-API ändern; das wirkt sofort und bleibt nach dem Neustart in <code>node.json</code>, <code>access.datalog</code> und <code>held/</code>. Übernahme-Schutz: <code>admin.roots.*</code> und <code>admin.config.set</code> gehen über das Netz nur mit <code>adminRemote: true</code> und einem Token, das die Methode mit <code>right("…")</code> einzeln nennt. Einstellungen wirken erst nach einem Neustart. Unter Last reichen 5 ms für Datalog nicht immer, darum einmal wiederholen.</li>
+<li><b>Lokaler Transport</b> (0.33): Über eine Named Pipe (Windows) bzw. einen Unix-Socket ist jeder Aufruf ohne Token erlaubt; so bekommt ein frischer Knoten seine ersten Roots. Es läuft derselbe Noise-Handshake wie über das Netz, damit der Client merkt, wenn ein fremder Prozess die Adresse belegt hat. Zugriff nur für den Benutzer des Knotens, ein zweiter Knoten auf derselben Adresse startet nicht. Lokale Verbindungen haben keine IP: <code>admin.peers</code> zeigt <code>lokal</code>.</li>
+<li><b>Schemas</b> (0.34): <code>$describe</code> liefert für jede Admin-Methode Schemas der Argumente und Ergebnisse. Der Knoten prüft die Argumente erst nach der Berechtigung (wer nichts darf, bekommt 403 und lernt nichts über das Schema) und meldet den ersten Verstoß mit Pfad, z. B. <code>args[0].limits.connections: type</code>, in allen Sprachen gleich. Die Reihenfolge der Prüfung ist festgelegt, Längen von Texten zählen in UTF-8-Bytes.</li>
+<li><b>Verwaltung von der Befehlszeile</b> (0.35): <code>alligator-admin node …</code> erreicht einen Knoten lokal nur mit <code>node.json</code> oder über das Netz mit eigener Identität und Token, in allen drei Sprachen mit gleichen Ausgaben. Lokale Verbindungen zählen nicht mehr für die Grenzen pro IP, denn viele Befehle hintereinander scheiterten sonst still.</li>
+<li><b>Auskunft und Löschung</b> (0.36): <code>admin.privacy.export</code> zeigt, was ein Knoten zu einer Peer-ID hält: Tokens, Einträge im Audit-Log (gefunden über das Pseudonym), Verbindungen, statischer Schlüssel. <code>admin.privacy.delete</code> löscht Tokens und Schlüssel; Log und Widerrufe bleiben bis zum Ende ihrer Frist. Löschen ist kein Widerruf: Wer das Token noch hat, legt es wieder vor.</li>
+<li><b>Abnahme Phase 3b</b> (0.37): Ein frischer Root und drei frische Knoten (JS, Go, Rust) lassen sich nur mit <code>alligator-admin</code> einrichten. Token ausstellen, Aufruf erlaubt, widerrufen, danach 403; die Übernahme-Schutz-Methoden sind über das Netz gesperrt; alle 17 Admin-Methoden geben in allen drei Sprachen dieselben Bytes. Dabei gefunden: <code>admin.roots.remove</code> mit kaputter Root-ID gab in JS 404 statt 400. Danach (0.38) umgesetzt: lokale Verbindungen zählen in allen drei Knoten nicht mehr für die Grenzen pro IP, und die Befehlszeile tritt lokal mit derselben Identität auf wie über das Netz.</li>
+<li><b>Multiaddr ohne Bibliothek</b> (0.39): Eine kleine Teilmenge (<code>ip4</code>, <code>ip6</code>, <code>dns*</code>, <code>tcp</code>, <code>unix</code>, <code>alg-relay</code>) ist in jeder Sprache rund 300 Zeilen, mit strengen Regeln und einer festen Textform (IPv6 nach RFC 5952). Mehrere Adressen werden mit 250 ms Versatz probiert (Happy Eyeballs); ein falscher Peer an einer Adresse zählt nicht als Treffer.</li>
+<li><b>Adress-Record</b> (0.40): Records entstehen in allen drei Sprachen byte-gleich und werden streng geprüft; <code>ttl</code> hat jetzt Grenzen (1 s bis 7 Tage), die Gültigkeit zählt in Millisekunden. Dabei gefunden: Die JS-Bibliothek prüft Ed25519 mit Cofactor, Go und Rust ohne. Damit alle gleich entscheiden, dürfen Schlüssel keinen Torsionsanteil haben, und JS prüft R zusätzlich; im Code umgesetzt in 0.41.</li>
+<li><b>Tickets und QR-Code</b> (0.42): <code>alg1…</code> wird streng gelesen wie der Record. In Großbuchstaben passt ein Ticket in den Alphanumerik-Modus des QR-Codes: ein klassisches Ticket mit zwei Adressen ist ein QR-Code der Version 5 (37×37). Mit dem statischen ML-KEM-Schlüssel wäre es Version 31, darum bleibt er im QR-Code weg. Der QR-Encoder im Admin ist selbst gebaut, ohne Bibliothek.</li>
+<li><b>Ein Rennen beim Zugang</b> (0.43): Ein Knoten bearbeitete Aufrufe manchmal, bevor er die Tokens aus dem HELLO geladen hatte, und antwortete dann 403. Jetzt warten Aufrufe darauf, höchstens bis zur Frist der Zulassung.</li>
+<li><b>ML-DSA-65 in Rust</b> (0.44): Rust prüft jetzt Siegel und Widerrufe im Profil <code>pq</code> (Crate <code>ml-dsa</code>). Das Siegel aus demselben Seed ist Byte für Byte gleich wie in TypeScript. Zugang, Widerruf und die Abnahmen von Phase 3 und 3b laufen damit auch im Profil <code>pq</code> über alle drei Sprachen. Dabei kamen drei Fehler heraus: Fehlte nach einem Neustart der ML-DSA-Schlüssel eines Roots, galten widerrufene Tokens wieder; jetzt liest der Knoten <code>roots/&lt;root-id&gt;.pq</code> zuerst, und ungeprüfte Widerrufe warten auf den Schlüssel. Beim ersten Kontakt standen die Token-Verweise unnötig auch in der Abruf-Verbindung (17 Byte pro Token). Und der Rust-Knoten blieb nach dem ersten Token hängen, weil er zwei Sperren in anderer Reihenfolge nahm als die Abfrage der Widerrufe.</li>
+<li><b>Aufräumen, Lücken, kaputte Schemas</b> (0.45): Das Audit-Log räumt jetzt auch auf, wenn ein Knoten tagelang nichts schreibt, und kürzt Tagesdateien mit kaputtem Ende. Widerrufe haben eine lückenlose Nummer pro Root: Kam Nummer 7 vor 6 an, holte ein Knoten die 6 nie, jetzt fragt er ab der letzten ohne Lücke. Ein Schema mit Tippfehler ließ bisher jeden Aufruf mit 400 scheitern; jetzt lässt sich so ein Dienst gar nicht erst anlegen, und die Items eines Eingabe-Streams werden geprüft. Der lokale Zugang lässt sich in <code>node.json</code> verlegen oder abschalten (<code>local</code>).</li>
+<li><b>Adressen finden</b> (0.46): Jeder Knoten erstellt seinen eigenen signierten Adress-Record, aus <code>announce</code> in <code>node.json</code> oder den öffentlichen Adressen aus <code>listen</code>, und erneuert ihn nach einer Dreiviertelstunde oder wenn sich Adressen ändern. <code>$lookup</code> antwortet aus dem Speicher oder fragt einen direkt verbundenen Knoten (ein Hop). Der Test „A findet C über B“ hing zuerst: B durfte auf der Verbindung, die C aufgebaut hatte, noch nicht senden. Jetzt fragt B nur über Verbindungen, auf denen er senden darf. Eine Tabelle legt fest, welche Adressen öffentlich, LAN oder lokal sind; fremde Loopback- und <code>unix</code>-Adressen werden nie gewählt.</li>
+<li><b>mDNS ohne Spuren</b> (0.47): Im LAN steht nirgends die Peer-ID, nur eine verdeckte ID, die täglich wechselt und die nur kennt, wer den <code>appKey</code> hat. Ein Knoten kündigt sich nicht an und antwortet nur, wenn ihn jemand gezielt sucht, und dann nur an den Fragenden. Gebaut ohne Bibliothek, damit alle drei Sprachen byte-gleich antworten. Unter Windows wird nur über Loopback getestet, echtes Multicast in einem Kubernetes-Pod.</li>
+<li><b>pkarr verschlüsselt</b> (0.48): Ein Knoten kann sein Ticket bei einem eigenen pkarr-Relay ablegen; die Mainline-DHT von BitTorrent wird nicht genutzt. Gefunden wird es nur mit der Peer-ID, lesen kann es nur, wer den <code>appKey</code> hat, und fälschen kann es niemand (Ed25519 wie BEP44). Standardmäßig aus, mit einer eigenen Liste erlaubter Relays; getestet nur mit einem eigenen Relay auf dem Testrechner.</li>
+<li><b>Alligator v2</b> (0.49): neuer Name ohne „Wire“, Ordner <code>core/</code>, Protokoll-Strings <code>alligator/2 …</code>. Aller Code und alle Protokoll-Attribute sind englisch; die Dokumente bleiben deutsch.</li>
+<li><b>Admin zweisprachig</b> (0.50): <code>alligator-admin</code> spricht Deutsch oder Englisch nach Systemsprache (<code>--lang de|en</code>), deutsche Argumente sind weg (<code>token revoke --until</code>), <code>node methods</code> listet Funktionen und Streams eines Knotens. Eingeplant: ein gemeinsamer Befehl <code>alligator</code> mit <code>run</code> und der Verwaltung.</li>
+<li><b>Ausgaben prüfen</b> (0.51): Ergebnis und Stream-Items werden vor dem Senden gegen ihr Schema aus <code>$describe</code> geprüft (Verstoß: <code>ERROR 500</code> ohne Text, Stelle nur im eigenen Log); der Aufrufer kann mit <code>validate</code> selbst prüfen. Lastverteilung gilt nur auf Wunsch, der direkte Aufruf an eine Peer-ID ist der Normalfall. Eingeplant: Lebendigkeit in drei Ebenen (Keepalive je Transport, Fristen pro Aufruf, <code>$ping</code> nur bei offenen Aufrufen).</li>
+<li><b>Ein Befehl <code>alligator</code></b> (0.52): <code>alligator run</code> startet einen Knoten aus <code>node.json</code> mit eigenen Modulen, <code>alligator root|token|ticket|node …</code> verwaltet; früher <code>alligator-admin</code>.</li>
+<li><b><code>alligator</code> in Rust</b> (0.53): ersetzt die TS-Fassung; Root-Dateien, Tokens, Siegel und Widerrufe sind zwischen Rust und TS austauschbar, der QR-Code ist Modul für Modul gleich. <code>alligator run --engine rust|node|go</code> startet den Knoten in der gewünschten Sprache, Go neu mit <code>RunNode</code> und dem Programm <code>alligator-node</code>.</li>
+<li><b>Fehler</b>: 502 wird nie gesendet, Texte haben höchstens 1024 Byte (an einer Zeichengrenze gekürzt), bei 500 geht kein interner Text hinaus.</li>
+</ul>
+</div>
+</div>
+<h3>Nächste Schritte</h3>
+<ol class="steps">
+<li><b>Phase 2</b> <span class="tag">fertig</span>: Streams mit Credits, <code>notify</code>, Abbruch laufender Streams. Umgesetzt: 2.1, der Zustandsautomat aus Anhang E besteht in allen drei Sprachen 35 gemeinsame Testfälle (<code>vectors/call-states.json</code>); 2.2, Streams mit Credits in der Verbindung: Ein Sender ohne Credit bleibt nach 16 Items stehen, Source und Sink mit 10 000 Items laufen; 2.3, NOTIFY ohne Antwort, falsch adressierte Aufrufe nach L11; 2.4 bis 2.5r, gleiche API in TypeScript, Go und Rust mit Beispielen; 2.6, ein Pool pro Peer-ID, doppelte Verbindungen nach 5.2 und das Byte-Budget von 8 MB; 2.7, Fuzzing von Decodern und Automat; 2.8, Interop-Matrix für Phase 2: alle 18 Kombinationen bestehen alle Abnahmekriterien.</li>
+<li><b>Phase 3</b> <span class="tag">abgenommen</span>: Rechte mit Biscuit. Fertig: 3.0, Spike mit allen drei Bibliotheken; <code>biscuit-wasm</code> läuft in Node 24 ohne Flag. 3.1, <code>alligator-admin</code> (TypeScript, unter <code>alligator/admin</code>) mit <code>root init</code> und <code>token issue/show/attenuate/revoke</code>, Schlüssel nur verschlüsselt im lokalen Node-Prozess; die Vorprüfung der Tokens in allen drei Sprachen mit gemeinsamen Vektoren. 3.2, Konfiguration der Knoten (<code>node.json</code>, <code>access.datalog</code>) in allen drei Sprachen, Peers starten mit <code>--config</code>, im Admin <code>node init</code> und <code>node check</code>. 3.3, der Authorizer in allen drei Sprachen. 3.4, Tokens im HELLO mit <code>$token</code>, <code>$present</code> und Speicher, geschlossener Modus mit 403 pro Methode. 3.5, Widerruf mit <code>$revocations</code>, Speicher pro Root und Abfrage pro Intervall. 3.6, Audit-Log mit pseudonymen Peer-IDs, kurzen Fristen und gleichem Format in allen drei Sprachen. Abgenommen in beiden Profilen (<code>pq</code> seit 0.44). Weiter mit Phase 3b.</li>
+<li><b>Phase 4</b>: Verbindungsmanager und Lastverteilung nach Ausstattung (CPU, GPU, Arbeitsspeicher, Netz; SPEC 0.10). Für Netztests mit Peers in Containern steht ein lokaler Kubernetes-Cluster in Docker Desktop bereit.</li>
+</ol>
+</div></section>
+
+<section class="band" id="umsetzung"><div class="wrap">
+<h2>Umsetzung: drei Sprachen in jeder Phase</h2>
+<p class="col">JS, Go und Rust werden parallel gebaut. Jede Phase endet mit Testvektoren in allen drei Sprachen und einem Interop-Test über alle 9 Kombinationen aus Client und Server.</p>
+<div class="grid2">
+<ol class="steps">
+<li><b>Phase 1</b> <span class="tag">fertig</span>: Noise IK, HELLO, Frames, Manifest, Aufrufe, Bündelung, Padding (Stufe 1) über TCP</li>
+<li><b>Phase 1b</b> <span class="tag">fertig</span>: Profil <code>pq</code> mit PQ-Authentisierung und Schlüssel-Cache</li>
+<li><b>Phase 2</b> <span class="tag">fertig</span>: Streams, Credits, <code>notify</code>, Abbruch</li>
+<li><b>Phase 2b</b>: Metadaten-Stufe 2 (Takt, Deck-Traffic)</li>
+<li><b>Phase 3</b> <span class="tag">abgenommen</span>: Biscuit, Widerruf, geschlossener Modus, hybride Roots; erste Admin-Befehle</li>
+<li><b>Phase 3b</b> <span class="tag">abgenommen</span>: Admin-API in allen drei Knoten. Fertig: 3b.0, Knoten starten vollständig aus <code>node.json</code>. 3b.1, lesende Admin-API (<code>admin.status</code>, <code>admin.peers</code>, <code>admin.log</code>). 3b.2, schreibende Admin-API mit Übernahme-Schutz (<code>adminRemote</code>). 3b.3, lokaler Transport (Named Pipe bzw. Unix-Socket) ohne Token. 3b.4, Schemas in <code>$describe</code> und Prüfung der Argumente. 3b.5, Befehle <code>alligator-admin node …</code> gegen Knoten in allen drei Sprachen. 3b.6, Auskunft und Löschung (<code>admin.privacy.*</code>). Abgenommen in beiden Profilen (<code>pq</code> seit 0.44).</li>
+<li><b>Phase 4</b> <span class="tag">läuft</span>: Adressen und Discovery. Fertig: 4.1, Textform der Peer-ID (schon aus Phase 1). 4.2, Multiaddr als eigene Teilmenge mit gemeinsamen Vektoren und Verbinden über eine Adressliste (Happy Eyeballs). 4.3, der signierte Adress-Record mit Speicher („höchste seq gewinnt“). 4.4, Tickets mit <code>alligator-admin ticket</code> und QR-Code. Als Nächstes 4.5, <code>$lookup</code>; danach <code>$lookup</code>, mDNS, pkarr; Verbindungsmanager und Lastverteilung.</li>
+</ol>
+<ol class="steps" start="8" style="counter-reset:s 7">
+<li><b>Phase 4b</b>: NAT: Portfreigabe, Erreichbarkeit, Relay, Hole Punching</li>
+<li><b>Phase 4c</b>: Einladungen: kleiner QR-Code mit Einmal-Code, das Token kommt über die Verbindung</li>
+<li><b>Phase 4d</b>: eigene DHT nur für das eigene Netz: verdeckte Schlüssel, verschlüsselte Einträge, standardmäßig aus</li>
+<li><b>Phase 5</b>: Oberfläche als Tauri-App mit React, flexibel mit Erweiterungen und Docks, mit Installer, Icons und Symbol im Infobereich; WebSocket nur für reine Browser-Apps, Tarnung auf Port 443</li>
+<li><b>Phase 6</b>: Messung des eigenen Traffics mit zählendem Proxy</li>
+<li><b>Phase 7</b>: später XX-Fallback, QUIC, WebTransport für Browser</li>
+</ol>
+</div>
+<h3>Noch offen</h3>
+<ul>
+<li>Entscheidungen: ob Workflows kommen (dann Phase 3c); später ein Repository auf GitHub. Entschieden sind TypeScript ohne Build-Schritt, Go und Rust (installiert) und das lokale Git-Repository.</li>
+<li>Zu prüfen: deterministische ML-KEM-Schlüssel in Rust, ML-DSA-65-Bibliothek für Go, <code>biscuit-wasm</code> in Node, Token-Größen. Geprüft: <code>flynn/noise</code> und <code>snow</code> geben Split-Schlüssel und Handshake-Hash heraus.</li>
+<li>Multicodec-Codes registrieren lassen.</li>
+</ul>
+</div></section>
+
+<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.54. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
+
+</body>
+</html>

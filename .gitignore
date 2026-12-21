@@ -1,6 +1,20 @@
-# Monorepo alligator: gilt für alle Unterordner (core/ hat zusätzlich eine eigene .gitignore)
+# Monorepo alligator
+# TypeScript / Node
 node_modules/
 *.tsbuildinfo
+dist-browser/
+
+# Rust (Workspace im Wurzelordner: target/ hier)
+target/
+
+# Go
+/go/bin/
+
+# Editor, System
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
 
 # Geheimnisse: Seeds und Root-Schlüsseldateien nie einchecken
 *.seed

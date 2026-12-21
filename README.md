@@ -1,0 +1,282 @@
+# Alligator v2
+
+Sicheres P2P-RPC: Knoten bieten APIs an, Rechte (Biscuit-Tokens) entscheiden, wer sie
+aufrufen darf. Ende-zu-Ende verschlüsselt, hybrid gegen Quantencomputer, mit wenig Traffic.
+Umsetzung in TypeScript, Go und Rust.
+
+- `spec/SPEC.md` – Spezifikation (Entwurf)
+- `spec/PLANUNG.md` – Umsetzungsplan, Entscheidungen, Vorschläge
+- `spec/uebersicht.html` – Zusammenfassung zum Lesen
+- `spec/vectors/` – Testvektoren, von allen drei Sprachen geprüft (erzeugt von `go/cmd/vectors`)
+- `js/` – Bibliothek `@alligator/core`, TypeScript ohne Build-Schritt (Node ≥ 24.12)
+- `go/` – Bibliothek in Go (Referenz für die Testvektoren), Programm `alligator-node`
+- `rust/` – Bibliothek (Crate `alligator`)
+- `cli/` – der Befehl `alligator` (Rust, nutzt `rust/`)
+- `interop/` – Tests über die Sprachen hinweg; `examples/` – Beispiele
+- später `ui/` – Oberfläche als Tauri-App mit React
+
+Rust ist ein Workspace im Wurzelordner (`Cargo.toml`, `Cargo.lock`, `target/`).
+
+Stil: einfache Daten, alle Logik in Funktionen, keine Klassen.
+
+## Tests
+
+```
+cd go   && go test ./...
+cd js   && npm install && npm test && npm run check
+cargo test                       # im Wurzelordner: Bibliothek und Befehl
+```
+
+Testvektoren neu erzeugen: `cd go && go run ./cmd/vectors ../spec/vectors`
+(Zustandsautomat: `python spec/vectors/call-states.py spec/vectors/call-states.json`, ein eigenes
+Modell außerhalb der drei Implementierungen)
+
+Interop (jede Sprache als Client gegen jede als Server, beide Profile):
+`node interop/run.ts` (nur ein Profil: `--classic` oder `--pq`)
+
+## Stand
+
+Phase 1:
+- 1.1 Identität: Peer-ID in beiden Profilen, Textform, Ed25519 → X25519, Schlüsselprüfung,
+  statischer ML-KEM-768-Schlüssel (`vectors/identity.json`).
+- 1.2 Noise IK: Handshake mit HELLO und Transport, bytegleich in allen drei Sprachen
+  (`vectors/noise-ik.json`), dazu der IK-Vektor aus cacophony (`vectors/cacophony-ik.json`).
+- 1.3 Transport über TCP: Längenpräfix, Handshake mit Zeitgrenze, stilles Scheitern,
+  Verbindungsfehler; Test-Peers und Interop über alle 9 Kombinationen.
+- 1.4 CBOR und Frames: eigener kanonischer Codec nach dem Wertemodell (PLANUNG.md,
+  Abschnitt 13), alle 7 Frame-Typen, strenge Prüfung nach Anhang C (`vectors/frames.json`).
+- 1.5 HELLO im Profil `classic`: feste Größe ab Metadaten-Stufe 1, Aushandlung der Stufe,
+  Prüfung Peer-ID ↔ statischer Schlüssel, Sendesperre des Responders (`vectors/hello.json`);
+  Interop mit echtem HELLO.
+- 1.6 Manifest: Codieren und strenges Lesen, `manifest-hash`, Prüfung des
+  `$manifest`-Ergebnisses, Cache nach (Peer-ID, Hash) mit LRU (`vectors/manifest.json`).
+- 1.7 Aufrufe mit kind 0 nach Anhang E: IDs nach Parität, Abbruch mit 499, Fehlercodes,
+  429, Sendesperre, `$manifest`, `$describe`, Aufruf über den Namen, Idle-Timeout; Grenzen
+  für Verbindungen nach 9.2. Interop mit echten Aufrufen in beide Richtungen.
+- 1.8 Bündelung: Frames aus einem Tick gehen in einer Noise-Nachricht hinaus (bis
+  65519 Byte), dazu das Padding der Datenphase nach Stufe 1 (Padmé, `vectors/padding.json`).
+- 1.9 Interop-Matrix: `node interop/run.ts` prüft alle 9 Kombinationen mit Aufrufen,
+  Byte-Zählung über einen Proxy (Handshake 222 Byte, `echo("hi")` 26/24 Byte in Stufe 0;
+  498 und 82/82 in Stufe 1) und Negativtests.
+
+Phase 1 ist abgeschlossen und an SPEC 0.11 angeglichen (höchstens 64 eigene offene
+Aufrufe, Stufe 2 abgelehnt, Fehlertexte an Zeichengrenzen gekürzt).
+
+Phase 1b (Profil `pq`, SPEC 4.1):
+- Drei ML-KEM-768-Austausche in den HELLO-Payloads (ephemer und an beide statischen
+  Schlüssel), neue Transport-Schlüssel per HKDF aus Noise-Split, `h` und den drei
+  Geheimnissen; Cache statischer Schlüssel (LRU, 10 000) mit Abruf und Neuaufbau.
+- `vectors/noise-ik-pq.json` mit 5 Fällen; jede Sprache spielt beide Seiten dagegen.
+- Interop in beiden Profilen (18 Kombinationen): pq erster Kontakt 9632 Byte, danach
+  4720 Byte (Stufe 1: 10180 und 4994), genau wie in der SPEC. Die Test-Peers verwenden
+  `pq` als Standard.
+
+Die Befunde aus Phase 1b (PLANUNG.md, Abschnitt 19) stehen in SPEC 0.12.
+
+Phase 2 (Streams, Credits, `notify`):
+- 2.1 Zustandsautomat eines Aufrufs nach Anhang E als reine Funktion, mit Credits
+  (`callstate`), geprüft gegen `vectors/call-states.json` (35 Fälle). Die Befunde
+  (PLANUNG.md, Abschnitt 21) stehen in SPEC 0.13.
+- 2.2 Credits in der Verbindung: Jeder Aufruf läuft über den Automaten; Streams mit
+  kind 1 bis 3 und vorläufigen Funktionen (`OpenStream`/`openStream`/`open_stream`,
+  Senden, Lesen, Ergebnis, Abbruch). Ohne Credit wartet der Sender, nach 8 abgeholten
+  Items geht `CREDIT 8` hinaus, zu viele Items → `ERROR 400`. Die Befunde
+  (PLANUNG.md, Abschnitt 22) stehen in SPEC 0.14.
+- 2.3 NOTIFY (kind 4): Senden (`Notify`/`notify`) und Handler in allen drei Sprachen;
+  falsch adressierte `NOTIFY`s werden still verworfen, ein `CALL` an kind 4 bekommt
+  `ERROR 400`; laufende NOTIFY-Handler zählen zur Grenze offener Aufrufe. Die Befunde
+  (PLANUNG.md, Abschnitt 23) stehen in SPEC 0.15.
+- 2.4 API in TypeScript (`js/src/api.ts`): `call`, `notify`, `source` (async iterable
+  mit `.result`), `sink` (Array oder async iterable), `duplex`; Abbruch über
+  `AbortSignal`, `cancel()` oder `break`. Beispiel: `node examples/streams.ts` (im Ordner
+  `js`). Die Befunde (PLANUNG.md, Abschnitt 24) stehen in SPEC 0.16.
+- 2.5 API in Go (`go/api.go`): `Call`, `Notify`, `Source`, `Sink`, `Duplex`, `Items`;
+  Handler für Streams `(ctx, req, in, out)`, in TS jetzt `(call, input, output, signal)`;
+  Hook `OnHandlerError`. Beispiel: `go run ./examples/streams` (im Ordner `go`).
+  Die Befunde (PLANUNG.md, Abschnitt 25) stehen in SPEC 0.17.
+- 2.5r API in Rust (`rust/src/api.rs`): `call`, `notify`, `source`, `sink`, `duplex`;
+  Handler für Streams `(call, input, output)` mit `input_next`/`output_send`; Abbruch
+  durch `drop`; Hook `on_handler_error`. Beispiel: `cargo run --example streams` (im
+  Ordner `rust`). Die Befunde (PLANUNG.md, Abschnitt 26) stehen in SPEC 0.18.
+- 2.6 Verbindungsverwaltung in allen drei Sprachen: ein Pool pro Peer-ID
+  (`pool.ts`, `pool.go`, `pool.rs`), doppelte Verbindungen nach SPEC 5.2 (die
+  unterlegene wird abgebaut, sobald keine Aufrufe mehr offen sind), Byte-Budget 8 MB
+  pro Verbindung, HELLO ohne Manifest-Hash = Hash des leeren Manifests. Die Befunde
+  stehen in SPEC 0.19 (PLANUNG.md, Abschnitt 27); der Transportpuffer in TS ist auf
+  256 KB gesenkt.
+- 2.7 Fuzzing von CBOR, Frames, HELLO, Manifest, Peer-ID und Automat in allen drei
+  Sprachen: Go mit `go test -fuzz` (`fuzz_test.go`), TS (`src/fuzz.test.ts`) und Rust
+  (`tests/fuzz.rs`) mit eigenem, geseedetem Mutator; Gegenprüfung über
+  `vectors/fuzz-corpus.json` (`go run ./cmd/fuzzcorpus`). Kein Fehler gefunden. Die
+  Befunde (PLANUNG.md, Abschnitt 28) stehen in SPEC 0.20.
+- 2.8 Interop für Phase 2: `node interop/run.ts` prüft in allen 18 Kombinationen
+  zusätzlich Source/Sink mit 10 000 Items, Duplex, NOTIFY, Abbruch und Abbruch-Sturm,
+  langsamen Leser, 65 gleichzeitige Aufrufe (429) und die Stream-Bytes (100 × `"hi"`:
+  6 Noise-Nachrichten, 709 Byte); pro Server mit rohen Frames Credit-Verletzung (400),
+  genau ein `ERROR 499` nach dem Abbruch und die Grenzen für Verbindungen (S1).
+  TS bündelt Items eines Handlers jetzt über `setImmediate`. Die Befunde (PLANUNG.md,
+  Abschnitt 29) stehen in SPEC 0.21.
+
+Phase 2 ist abgeschlossen: Alle Abnahmekriterien aus PLANUNG.md, Abschnitt 4.3, sind in
+allen 18 Kombinationen erfüllt. Als Nächstes steht Phase 2b (Metadaten-Stufe 2) bzw.
+Phase 3 (Biscuit) an.
+
+Phase 3 (Rechte mit Biscuit):
+- 3.0 Spike mit `biscuit-go` 2.2.3, `biscuit-auth` 7.0.0 und `biscuit-wasm` 0.7.0
+  (`go run ./cmd/biscuitspike`, `cargo run --example biscuit_spike`,
+  `node spike/biscuit.ts`): Tokens aus jeder Sprache werden in jeder gleich
+  entschieden, wenn Blöcke über Version 3 abgelehnt werden; ein Token hat 319–321 Byte.
+  `biscuit-wasm` lädt in Node 24 ohne Flag. Die Befunde (PLANUNG.md, Abschnitt 30)
+  stehen in SPEC 0.22.
+- 3.1 `alligator-admin` (im Monorepo unter `alligator/admin`, TypeScript ohne Build):
+  `root init/show`, `token issue/show/attenuate/revoke`; Schlüssel nur verschlüsselt
+  (Argon2id, XChaCha20-Poly1305) und nur im lokalen Node-Prozess. Vorprüfung der Tokens
+  (SPEC 8.2) in TS, Go und Rust mit gemeinsamen Vektoren; Tokens aus dem Werkzeug werden
+  in Go und Rust gleich entschieden. Die Befunde (PLANUNG.md, Abschnitt 31) stehen in
+  SPEC 0.23; die Textform eines Tokens darf im Profil `pq` jetzt ohne Root-Schlüssel
+  auskommen (11.2).
+- 3.2 Konfiguration der Knoten: `node.json` (Seed-Datei, `appKey`, Profil, Adressen,
+  Roots, Modus, Grenzen) und `access.datalog` (nur `group_right`/`group_prefix`) werden
+  in TS, Go und Rust gleich geprüft, mit 38 gemeinsamen Vektoren (`vectors/config.json`).
+  Die Peers starten mit `--config node.json` und prüfen mit `--check`; Beispiel in
+  `examples/node/`, im Admin `node init` und `node check`. Die Befunde (PLANUNG.md,
+  Abschnitt 32) stehen in SPEC 0.24, das Format als neuer Abschnitt 11.4.
+- 3.3 Authorizer: Tokens werden beim Vorlegen geprüft (Vorprüfung, Root, Widerruf, im
+  Profil `pq` das Siegel) und jeder Aufruf mit den Facts aus 8.3 gegen die Policies aus
+  8.5 entschieden, mit Cache (60 s, nicht bei `arg` und nicht nach einer Laufgrenze), in
+  TS, Go und Rust mit gemeinsamen Vektoren (`vectors/authorizer.json`). Die Vorprüfung
+  prüft jetzt jedes Protobuf-Feld gegen Datalog v3.0, weil biscuit-auth Arrays in
+  Blöcke mit Version 3 schreibt. Rust lehnt im Profil `pq` noch ab (ML-DSA fehlt, T9).
+  Die Befunde (PLANUNG.md, Abschnitt 33) stehen in SPEC 0.25: Schreibweise und
+  Positivliste für Datalog v3.0 (8.2), Abbildung der Argumente (8.3), Cache pro Peer
+  (8.5) und die Facts-Grenze ohne lokale Facts (9.2).
+- 3.4 Tokens übertragen: Die Aufrufschicht lädt die Tokens aus dem HELLO (aus dem
+  Speicher `tokens/<ref>` oder mit `$token`), beantwortet `$token` und `$present`,
+  stellt im geschlossenen Modus alles bis zur Zulassung zurück (Frist 10 s) und prüft
+  jede Anwendungsmethode (403). Ein Token zählt nur, wenn `holder` die Peer-ID des
+  Vorlegenden ist. Interop: Token vom Admin, jede Sprache als Client und als Server
+  (9/9). Die Befunde (PLANUNG.md, Abschnitt 34) stehen in SPEC 0.26: Fehlercodes von
+  `$token`/`$present` (7.1), Holder beim Vorlegen (8.7), Regeln für zurückgestellte
+  Aufrufe und Zulassung pro Peer (8.10), Format von `tokens/` (11.4).
+- 3.5 Widerruf: Einträge werden streng geprüft (classic und pq; Rust nur classic,
+  pq bis ML-DSA abgelehnt), pro Root gespeichert (`revocations/<root-id>`) und über
+  `$revocations` weitergegeben. Jeder Knoten fragt jeden Root höchstens einmal pro
+  Intervall bei der Gegenseite ab; ein widerrufenes Token wird danach sofort mit 403
+  abgelehnt. Vektoren in `vectors/revocation.json`. Interop: Widerruf 9/9. Die
+  Befunde (PLANUNG.md, Abschnitt 35) stehen in SPEC 0.27: strenge Prüfung und
+  Ergebnisse (8.8), Antwort `null` für unbekannte Roots (7.1), Abfrage pro Root,
+  Frist nur bis zur Zulassung (8.10), Format von `revocations/` (11.4).
+- 3.6 Audit-Log: Jeder Knoten protokolliert abgelehnte Aufrufe (403), ungültige Tokens,
+  Verbindungsfehler und abgewiesene Verbindungen, mit pseudonymer Peer-ID (wechselnder
+  log-key), IP-Adresse nur bei Ereignissen der Verbindung, Kürzung nach 7 und Löschen
+  nach 30 Tagen, Rate-Limit 100 pro Sekunde. Gleiches Format in allen drei Sprachen
+  (`vectors/audit.json`); Interop liest die Dateien jedes Servers. Befunde in
+  PLANUNG.md, Abschnitt 36, übernommen in SPEC 0.28.
+
+Phase 3 ist abgeschlossen (Profil `classic`): Alle Abnahmekriterien aus PLANUNG.md,
+Abschnitt 5.3, sind erfüllt. Das Beispiel aus SPEC 8.9 läuft in allen 9 Kombinationen. Ein
+Token mit `!=` wird überall mit `precheck:version` abgelehnt. Ein Peer ohne Rechte bekommt
+kein Manifest und wird nach 10 s getrennt. Eine warme Verbindung mit Token kostet 18 Byte
+mehr und keine weitere Nachricht. Im Profil `pq` fehlt noch ML-DSA in Rust. Befunde in
+PLANUNG.md, Abschnitt 37, übernommen in SPEC 0.29. Als Nächstes Phase 3b (Admin-API).
+
+Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
+- 3b.0 Knoten aus `node.json`: `nodeFromConfig` in allen drei Sprachen baut Zugang
+  (Roots, Modus, `access.datalog`), Grenzen und die Speicher `tokens/`, `revocations/`,
+  `audit/` neben der Datei; neue Grenze `admissionS`. Die Test-Peers starten mit
+  `--config` vollständig daraus (Interop 9/9). Befunde in PLANUNG.md, Abschnitt 38,
+  übernommen in SPEC 0.30.
+- 3b.1 Admin-API lesen: `admin.status`, `admin.peers` und `admin.log` (Dateien und
+  Speicher, `live`) in allen drei Sprachen; im Interop antworten alle 9 Kombinationen
+  gleich. Befunde in PLANUNG.md, Abschnitt 39, übernommen in SPEC 0.31.
+- 3b.2 Admin-API schreiben: `admin.roots.*`, `admin.groups.*`, `admin.tokens.*`,
+  `admin.revocations.put`, `admin.config.get/set` in allen drei Sprachen; wirkt sofort und
+  bleibt nach dem Neustart. Übernahme-Schutz: `admin.roots.*` und `admin.config.set` über
+  das Netz nur mit `adminRemote: true` und `right("…")`. Interop 9/9 gleich. Befunde in
+  PLANUNG.md, Abschnitt 40, übernommen in SPEC 0.32.
+- 3b.3 Lokaler Transport: Named Pipe (Windows, nur der eigene Benutzer) bzw. Unix-Socket
+  mit demselben Handshake; dort ist jeder Aufruf ohne Token erlaubt, so setzt man die
+  ersten Roots eines frischen Knotens. Die Test-Peers lauschen mit `--config` auch lokal
+  (`--local`). Interop 9/9 gleich. Befunde in PLANUNG.md, Abschnitt 41,
+  übernommen in SPEC 0.33.
+- 3b.4 Schemas: `$describe` liefert Schemas für alle `admin.*`; der Knoten prüft die
+  Argumente nach der Berechtigung und antwortet mit `ERROR 400` und dem Pfad des ersten
+  Verstoßes (`args[0].x: unknown`). Gemeinsame Vektoren `vectors/schema.json`, Interop
+  9/9 gleich. Befunde in PLANUNG.md, Abschnitt 42, übernommen in SPEC 0.34.
+- 3b.5 `alligator-admin node …`: `whoami`, `connect`, `status`, `peers`, `log`, `roots`,
+  `groups`, `tokens`, `revocations put`, `config`, `call`; Ziel lokal (`--node node.json`)
+  oder über das Netz (`--peer`, `--addr`, `--token`). Test im Admin gegen frische Knoten in
+  TS, Go und Rust, gleiche Ausgaben. Befunde in PLANUNG.md, Abschnitt 43, übernommen in
+  SPEC 0.35.
+- 3b.6 Auskunft und Löschung: `admin.privacy.export` und `.delete` (14.4) in allen drei
+  Sprachen; Tokens, Log-Einträge (über das Pseudonym), Verbindungen und statischer
+  Schlüssel. Löschen entfernt Tokens und Schlüssel, Log und Widerrufe bleiben bis zum Ende
+  ihrer Frist. `alligator-admin node privacy export|delete` mit gleichen Zeilen gegen TS,
+  Go und Rust. Befunde in PLANUNG.md, Abschnitt 44, übernommen in SPEC 0.36.
+- **Abnahme Phase 3b** (2026-12-21, Profil `classic`): `admin/src/abnahme.test.ts` richtet
+  mit einem frischen Root drei frische Knoten (JS, Go, Rust) nur mit `alligator-admin` ein:
+  Token ausstellen, Aufruf erlaubt, Widerruf, danach 403; Übernahme-Schutz über das Netz;
+  alle 17 `admin.*`-Methoden mit denselben CBOR-Bytes und 400 bei ungültigen Argumenten.
+  Befunde in PLANUNG.md, Abschnitt 45, übernommen in SPEC 0.37.
+- Offenes aus 3b.5 umgesetzt: lokale Verbindungen ohne Grenzen pro IP (`connectionsPerIp`,
+  `handshakeRate`) in allen drei Sprachen; die Befehlszeile nimmt lokal `admin.seed`.
+  SPEC 0.38 (A.5).
+- **Phase 4** (Adressen und Discovery) läuft. 4.1 (Textform der Peer-ID) war schon in 1.1
+  erledigt. 4.2: Multiaddr als eigene Teilmenge in allen drei Sprachen (`ip4`, `ip6`, `dns`,
+  `dns4`, `dns6`, `tcp`, `unix`, `alg-relay`) mit `vectors/multiaddr.json`; Verbinden über eine
+  Adressliste mit Happy Eyeballs (250 ms Versatz). Befunde in PLANUNG.md, Abschnitt 46,
+  übernommen in SPEC 0.39.
+- 4.3: Adress-Record (COSE_Sign1 mit Ed25519, `external_aad`, `seq` in ms) erzeugen, streng
+  prüfen und speichern („höchste seq gewinnt“) in allen drei Sprachen;
+  `vectors/address-record.json`. Befunde in PLANUNG.md, Abschnitt 47, übernommen in
+  SPEC 0.40.
+- Ed25519-Regel (SPEC 1) im Code: Peer-IDs und Root-IDs ohne Torsionsanteil in allen
+  drei Sprachen; JS prüft Records und Widerrufe mit `zip215: false` und R ohne
+  Torsionsanteil; Vektoren mit Torsionsanteil; SPEC 0.41 (A.5).
+- 4.4: Tickets `alg1…` erzeugen und streng lesen in allen drei Sprachen
+  (`vectors/ticket.json`); `alligator-admin ticket create/show [--qr]` mit eigenem
+  QR-Encoder. Befunde in PLANUNG.md, Abschnitt 48, übernommen in SPEC 0.42.
+- Offene Punkte, Teil 1: CALLs warten auf die Tokens aus dem HELLO, Datalog wird nach
+  Zeitablauf einmal wiederholt, Token-Text in Go streng, Widerrufs-Vektoren
+  reproduzierbar. PLANUNG.md, Abschnitt 49; SPEC 0.43.
+- ML-DSA-65 in Rust (`ml-dsa` 0.1.3): Siegel und pq-Widerrufe in allen drei Sprachen;
+  `roots/<root-id>.pq` wird beim Start gelesen und mit dem ersten Token gelernt;
+  Zugang, Widerruf und die Abnahmen 3 und 3b im Interop auch im Profil `pq`;
+  `metadata` in `node.json` und `admin.config.*`. PLANUNG.md, Abschnitt 50; SPEC 0.44.
+- Offene Punkte, Teil 2: Schlüssel `local` in `node.json`; Audit-Log räumt täglich auf
+  und kürzt kaputte Tagesdateien; Widerrufe mit lückenloser `seq` und Vergessen nach
+  `bis`; Schemas werden beim Anlegen geprüft, Items gegen `input`; JS bricht übrige
+  Verbindungsversuche ab. PLANUNG.md, Abschnitt 51; SPEC 0.45.
+- `$lookup` (4.5): Jeder Knoten erstellt seinen eigenen Adress-Record (`announce` in
+  `node.json`, sonst die öffentlichen Adressen aus `listen`) und beantwortet `$lookup` aus
+  dem Speicher oder mit einem Hop über eine direkte Verbindung. Adressbereiche nach
+  Tabelle; Interop „A findet C über B“ in 18 Kombinationen. Test-Peers und Admin nehmen
+  Multiaddrs. PLANUNG.md, Abschnitt 52; SPEC 0.46.
+- mDNS (4.6), selbst gebaut: Ein Knoten antwortet im LAN nur auf gezielte Fragen nach
+  seiner täglich wechselnden verdeckten ID, per Unicast mit Port und Adressen. Getestet
+  per Loopback unter Windows und mit echtem Multicast in Kubernetes
+  (`node interop/k8s-mdns.ts`). PLANUNG.md, Abschnitt 53; SPEC 0.47.
+- pkarr (4.7), selbst gebaut und standardmäßig aus: Ein Knoten legt sein Ticket
+  verschlüsselt und signiert bei einem pkarr-Relay ab (`pkarr` in `node.json`); wer den
+  `appKey` hat, findet ihn weltweit nur mit der Peer-ID. Getestet mit einem eigenen Relay
+  auf 127.0.0.1. PLANUNG.md, Abschnitt 54; SPEC 0.48.
+- Umbenennung (2026-12-21): **Alligator v2** im Ordner `core/` (Go-Modul und Rust-Crate
+  `alligator`, JS `@alligator/core`); Protokoll-Strings `alligator/2 …`; aller Code und die
+  Protokoll-Attribute englisch. pkarr nur mit eigenen Relays, keine Mainline-DHT.
+  PLANUNG.md, Abschnitt 55; SPEC 0.49.
+- Admin Deutsch und Englisch nach Systemsprache (`--lang de|en`), `token revoke --until`,
+  `node methods`; gemeinsamer Befehl `alligator` eingeplant. PLANUNG.md, Abschnitt 56;
+  SPEC 0.50.
+- Ausgaben prüfen: Ergebnis und Stream-Items gegen `result`/`item` aus `$describe`, beim
+  Aufgerufenen immer, beim Aufrufer mit `validate`; Lastverteilung nur auf Wunsch; `runNode`
+  startet einen Knoten aus `node.json`. PLANUNG.md, Abschnitt 57; SPEC 0.51.
+- Ein Befehl `alligator` statt `alligator-admin`, neu `alligator run [node.json]
+  [--module datei.ts]` startet einen Knoten. PLANUNG.md, Abschnitt 58; SPEC 0.52.
+- `alligator` in Rust (ersetzt die TS-Fassung, Ordner `admin/` entfernt):
+  `cargo build --bin alligator` in `rust/`. `alligator run [node.json] [--engine
+  rust|node|go]` startet einen Knoten im Prozess, in Node.js mit TS-Modulen oder in Go
+  (`go/cmd/alligator-node`); neu in der Bibliothek `run_node`, `issue` (Root-Datei,
+  Tokens, Widerrufe) und `qr`, in Go `RunNode`. Oberfläche später als Tauri-App mit React.
+  PLANUNG.md, Abschnitt 59; SPEC 0.53.
+- Ordner neu aufgeteilt (ohne `core/`): `spec/`, `js/`, `go/`, `rust/`, `cli/`, `interop/`,
+  `examples/`; Rust-Workspace im Wurzelordner. PLANUNG.md, Abschnitt 60; SPEC 0.54.
