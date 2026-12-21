@@ -165,12 +165,17 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         // relay for others, only on request (13.3, 14.2)
         methods.extend(crate::relay::relay_methods());
     }
-    let punch =
-        (c.nat && !setup.listen.is_empty()).then(|| Arc::new(crate::punch::PunchCtx::default()));
-    if c.nat {
-        // reachability help for other nodes (13.2)
-        methods.extend(crate::nat::nat_methods(setup.handshake));
-    }
+    let punch = (c.nat.punch && !setup.listen.is_empty())
+        .then(|| Arc::new(crate::punch::PunchCtx::default()));
+    // reachability help for other nodes, each part only if switched on (13.2, PLANUNG Y2)
+    methods.extend(
+        crate::nat::nat_methods(setup.handshake)
+            .into_iter()
+            .filter(|m| match m.name.as_str() {
+                "node.nat.observed" => c.nat.observe,
+                _ => c.nat.dialback,
+            }),
+    );
     if let Some(p) = &punch {
         // hole punching over a relay (13.4, PLANUNG P1)
         methods.extend(crate::punch::punch_methods(p.clone()));

@@ -345,7 +345,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Methode, danach `504`); Streams dürfen beliebig lange pausieren. SPEC 0.70.
 - Phase 4b begonnen: `node.nat.observed` (eigene Adresse, wie andere sie sehen) und
   `node.nat.dialback` (Rückruf, ob man direkt erreichbar ist) für jeden zugelassenen Peer;
-  aus mit `"nat": false`. SPEC 0.71.
+  aus mit `"nat": false`, einzeln mit `"nat": {"observe", "dialback", "punch"}` (seit
+  SPEC 0.78, z. B. `{"punch": false}` ohne Hole Punching). SPEC 0.71.
 - Erreichbarkeit: Ein Knoten mit mindestens 3 Verbindungen lässt sich zurückrufen, die
   Mehrheit entscheidet (`public`, `private`, `unknown`); nur funktionierende Adressen
   kommen in den eigenen Record. Anzeige in `alligator node status` und in der App. SPEC 0.72.

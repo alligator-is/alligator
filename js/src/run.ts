@@ -81,7 +81,8 @@ function listen(server: Server, host: string, port: number): Promise<string> {
 
 /**
  * Hole punching (13.4, PLANUNG 4b.6b): tries a direct connection to the peer of `relayed`
- * (a connection over a relay), at most 3 times; needs `"nat"` and a TCP listening address.
+ * (a connection over a relay), at most 3 times; needs `"nat": {"punch": true}` (the default)
+ * and a TCP listening address.
  * On success the direct connection serves the node's functions and the relayed one closes
  * gracefully; otherwise it fails and the relay stays.
  */
@@ -116,7 +117,9 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...adminPrivacyMethods(setup, admin),
 		...load,
 		...(c.relay.serve ? relayMethods() : []),
-		...(c.nat ? [...natMethods(setup.handshake), ...punchMethods(punch)] : []),
+		// reachability help and hole punching, each only if switched on (13.2, 13.4, Y2)
+		...natMethods(setup.handshake).filter((m) => (m.name === "node.nat.observed" ? c.nat.observe : c.nat.dialback)),
+		...(c.nat.punch ? punchMethods(punch) : []),
 	]);
 	const conns = new Set<RpcConn>();
 	const nodeCfg = {
@@ -150,7 +153,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			servers.push(server);
 			addresses.push(await listen(server, host, port));
 			const a = server.address() as AddressInfo;
-			if (c.nat) punch.listen.push({ host, port: a.port });
+			if (c.nat.punch) punch.listen.push({ host, port: a.port });
 		}
 		// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
 		const base = [...setup.lookup.announce];

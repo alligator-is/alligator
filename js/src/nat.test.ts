@@ -93,6 +93,15 @@ test("nat false removes the methods", async (t) => {
 	assert.equal(await code(invokeName(c, "node.nat.punch", [[]])), 404);
 });
 
+test("nat parts on their own: only observed (Y1, Y2)", async (t) => {
+	const n = await node(t, { nat: { dialback: false, punch: false } });
+	const c = await dial(t, n, 3, ["admin.status"]);
+	assert.ok((await invokeName(c, "node.nat.observed", [])) instanceof Uint8Array);
+	assert.equal(await code(invokeName(c, "node.nat.dialback", [])), 404);
+	assert.equal(await code(invokeName(c, "node.nat.punch", [[]])), 404);
+	await assert.rejects(n.holePunch(c), "hole punching off");
+});
+
 test("socketMultiaddr maps IPv4 in IPv6", () => {
 	assert.equal(multiaddrText(socketMultiaddr("::ffff:192.0.2.7", 4001)), "/ip4/192.0.2.7/tcp/4001");
 	assert.equal(multiaddrText(socketMultiaddr("2001:db8::1", 4001)), "/ip6/2001:db8::1/tcp/4001");

@@ -205,6 +205,20 @@ async fn nat_false_removes_the_methods() {
     let c = dial(&n, &S3, r#"right("admin.status");"#).await;
     assert_eq!(code(&c, "node.nat.observed", vec![]).await, 404);
     assert_eq!(code(&c, "node.nat.dialback", vec![]).await, 404);
+    assert_eq!(code(&c, "node.nat.punch", vec![]).await, 404);
+    close_rpc(&c);
+    close_node(&n);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn nat_parts_on_their_own() {
+    // only observed (PLANUNG Y1, Y2)
+    let (n, dir) = node("parts", r#", "nat": {"dialback": false, "punch": false}"#).await;
+    let c = dial(&n, &S3, r#"right("admin.status");"#).await;
+    assert_eq!(code(&c, "node.nat.observed", vec![]).await, 0);
+    assert_eq!(code(&c, "node.nat.dialback", vec![]).await, 404);
+    assert_eq!(code(&c, "node.nat.punch", vec![]).await, 404);
     close_rpc(&c);
     close_node(&n);
     let _ = std::fs::remove_dir_all(dir);

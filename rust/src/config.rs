@@ -42,6 +42,16 @@ pub fn default_node_limits() -> NodeLimits {
     LIMITS.map(|x| x.1)
 }
 
+/// `"nat"` (PLANUNG Y1–Y5): `observe` offers `node.nat.observed`, `dialback` offers
+/// `node.nat.dialback`, `punch` offers `node.nat.punch`/`node.nat.sync` and allows
+/// `node_hole_punch`. In `node.json` `true`, `false` or an object; missing entries are `true`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NatConfig {
+    pub observe: bool,
+    pub dialback: bool,
+    pub punch: bool,
+}
+
 /// Validated `node.json` with all default values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeConfigFile {
@@ -70,8 +80,8 @@ pub struct NodeConfigFile {
     pub pkarr: Vec<String>,
     /// Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`.
     pub load: bool,
-    /// Offer `node.nat.observed` and `node.nat.dialback` (13.2); default `true`.
-    pub nat: bool,
+    /// Reachability help and hole punching, each on its own (13.2, 13.4, PLANUNG Y1–Y5).
+    pub nat: NatConfig,
     /// Ask the router per UPnP-IGD for a forwarding of the own port (13.2, D7); default `false`.
     pub port_mapping: bool,
     /// Relay (13.3): `serve` offers `node.relay.*` to peers with the right; default off.
@@ -96,7 +106,7 @@ impl NodeConfigFile {
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr,
-            "load": self.load, "nat": self.nat, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "use": self.relay_use},
+            "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "use": self.relay_use},
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h)))})
     }
 }
@@ -363,14 +373,51 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             false
         }
     };
-    let nat = match obj.get("nat") {
-        None => true,
-        Some(J::Bool(b)) => *b,
-        Some(_) => {
-            add("nat", "type", "\"nat\" must be true or false".into());
-            true
-        }
+    let mut nat = NatConfig {
+        observe: true,
+        dialback: true,
+        punch: true,
     };
+    match obj.get("nat") {
+        None => {}
+        Some(J::Bool(b)) => {
+            nat = NatConfig {
+                observe: *b,
+                dialback: *b,
+                punch: *b,
+            }
+        }
+        Some(J::Object(m)) => {
+            for (k, v) in m {
+                let slot = match k.as_str() {
+                    "observe" => &mut nat.observe,
+                    "dialback" => &mut nat.dialback,
+                    "punch" => &mut nat.punch,
+                    _ => {
+                        add(
+                            &format!("nat.{k}"),
+                            "unknown",
+                            format!("unknown key \"{k}\""),
+                        );
+                        continue;
+                    }
+                };
+                match v {
+                    J::Bool(b) => *slot = *b,
+                    _ => add(
+                        &format!("nat.{k}"),
+                        "type",
+                        format!("\"nat.{k}\" must be true or false"),
+                    ),
+                }
+            }
+        }
+        Some(_) => add(
+            "nat",
+            "type",
+            "\"nat\" must be true, false or an object".into(),
+        ),
+    }
     let port_mapping = match obj.get("portMapping") {
         None => false,
         Some(J::Bool(b)) => *b,
@@ -785,7 +832,10 @@ pub fn node_config_schema() -> J {
         "limits": {"type": "object", "properties": limits, "additionalProperties": false},
         "adminRemote": {"type": "boolean", "default": false, "description": "admin.roots.* and admin.config.set also over the network"},
         "load": {"type": "boolean", "default": false, "description": "offer node.load.get and node.load.watch (free CPU, RAM and bandwidth) to peers that may call an application method"},
-        "nat": {"type": "boolean", "default": true, "description": "offer node.nat.observed and node.nat.dialback, so that other nodes can check whether they are reachable (13.2)"},
+        "nat": {"type": ["boolean", "object"], "default": true, "additionalProperties": false, "description": "reachability help and hole punching: true (all), false (none) or each part on its own (13.2, 13.4)",
+            "properties": {"observe": {"type": "boolean", "default": true, "description": "offer node.nat.observed: tell peers the address they come from"},
+                "dialback": {"type": "boolean", "default": true, "description": "offer node.nat.dialback: dial a peer back so that it can check whether it is reachable"},
+                "punch": {"type": "boolean", "default": true, "description": "hole punching over a relayed connection: offer node.nat.punch and node.nat.sync, allow node_hole_punch"}}},
         "portMapping": {"type": "boolean", "default": false, "description": "ask the router per UPnP-IGD for a forwarding of the own port; the external address is checked like any candidate (13.2)"},
         "relay": {"type": ["object", "null"], "additionalProperties": false, "description": "relay for peers that cannot reach each other directly (13.3)",
             "properties": {"serve": {"type": "boolean", "default": false, "description": "offer node.relay.reserve, node.relay.connect and node.relay.accept to peers with the right"},

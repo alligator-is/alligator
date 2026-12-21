@@ -99,11 +99,14 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	if c.Relay.Serve { // relay for others, only on request (13.3, 14.2)
 		methods = append(methods, RelayMethods()...)
 	}
-	if c.Nat { // reachability help for other nodes (13.2)
-		methods = append(methods, NatMethods(setup.Handshake)...)
+	// reachability help for other nodes, each part only if switched on (13.2, PLANUNG Y2)
+	for _, m := range NatMethods(setup.Handshake) {
+		if m.Name == "node.nat.observed" && c.Nat.Observe || m.Name == "node.nat.dialback" && c.Nat.Dialback {
+			methods = append(methods, m)
+		}
 	}
 	var punch *punchCtx
-	if c.Nat && len(setup.Listen) > 0 { // hole punching over a relay (13.4, P1)
+	if c.Nat.Punch && len(setup.Listen) > 0 { // hole punching over a relay (13.4, P1)
 		punch = &punchCtx{calls: map[PeerID][]time.Time{}, pending: map[PeerID]punchPending{}}
 		methods = append(methods, punchMethods(punch)...)
 	}

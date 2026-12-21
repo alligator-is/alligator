@@ -68,8 +68,8 @@ type NodeConfigFile struct {
 	Pkarr []string `json:"pkarr"`
 	// Load: offer node.load.get and node.load.watch (13.5, 14.2); default false.
 	Load bool `json:"load"`
-	// Nat: offer node.nat.observed and node.nat.dialback (13.2); default true.
-	Nat bool `json:"nat"`
+	// Nat: reachability help and hole punching, each on its own (13.2, 13.4, PLANUNG Y1–Y5).
+	Nat NatConfig `json:"nat"`
 	// PortMapping: ask the router per UPnP-IGD for a forwarding (13.2, D7); default false.
 	PortMapping bool `json:"portMapping"`
 	// Relay (13.3): Serve offers node.relay.* to peers with the right; default off.
@@ -311,14 +311,8 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 			add("load", "type", "\"load\" must be true or false")
 		}
 	}
-	nat := true
-	if v, present := obj["nat"]; present {
-		if b, ok := v.(bool); ok {
-			nat = b
-		} else {
-			add("nat", "type", "\"nat\" must be true or false")
-		}
-	}
+	natRaw, natPresent := obj["nat"]
+	nat := parseNat(natRaw, natPresent, add)
 	portMapping := false
 	if v, present := obj["portMapping"]; present {
 		if b, ok := v.(bool); ok {
@@ -737,6 +731,46 @@ func LoadNodeConfig(path string) (*LoadedNode, error) {
 }
 
 // RelayConfig is "relay" in node.json (13.3).
+// NatConfig: Observe offers node.nat.observed, Dialback node.nat.dialback, Punch
+// node.nat.punch and node.nat.sync and allows HolePunch (PLANUNG Y2). In node.json true,
+// false or an object; missing entries are true (Y1).
+type NatConfig struct {
+	Observe  bool `json:"observe"`
+	Dialback bool `json:"dialback"`
+	Punch    bool `json:"punch"`
+}
+
+// parseNat reads "nat" (Y1, Y4).
+func parseNat(v any, present bool, add func(path, code, msg string)) NatConfig {
+	nat := NatConfig{true, true, true}
+	if !present {
+		return nat
+	}
+	switch x := v.(type) {
+	case bool:
+		nat = NatConfig{x, x, x}
+	case map[string]any:
+		for k, y := range x {
+			b, ok := y.(bool)
+			switch {
+			case k != "observe" && k != "dialback" && k != "punch":
+				add("nat."+k, "unknown", "unknown key \""+k+"\"")
+			case !ok:
+				add("nat."+k, "type", "\"nat."+k+"\" must be true or false")
+			case k == "observe":
+				nat.Observe = b
+			case k == "dialback":
+				nat.Dialback = b
+			default:
+				nat.Punch = b
+			}
+		}
+	default:
+		add("nat", "type", "\"nat\" must be true, false or an object")
+	}
+	return nat
+}
+
 type RelayConfig struct {
 	Serve bool `json:"serve"`
 	// Use: relays to hold a reservation at, as written (PLANUNG U1).

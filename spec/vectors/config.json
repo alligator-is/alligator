@@ -49,7 +49,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -142,7 +146,11 @@
           "http://127.0.0.1:6881/"
         ],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -200,7 +208,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -255,7 +267,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -301,7 +317,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -352,7 +372,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -409,7 +433,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -626,7 +654,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -677,7 +709,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -1146,7 +1182,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -1197,7 +1237,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -1293,7 +1337,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -1344,7 +1392,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -1461,7 +1513,11 @@
         "mdns": true,
         "pkarr": [],
         "load": true,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -1533,7 +1589,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -1599,7 +1659,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": false,
+        "nat": {
+          "observe": false,
+          "dialback": false,
+          "punch": false
+        },
         "portMapping": false,
         "relay": {
           "serve": false,
@@ -1609,12 +1673,167 @@
       }
     },
     {
-      "name": "nat not a bool",
+      "name": "nat not a bool or object",
       "input": {
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
         "nat": 1
+      },
+      "issues": [
+        [
+          "nat",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "nat parts (Y1)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "nat": {
+          "punch": false
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": false
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null
+      }
+    },
+    {
+      "name": "nat all parts",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "nat": {
+          "observe": false,
+          "dialback": true,
+          "punch": false
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": false,
+          "dialback": true,
+          "punch": false
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null
+      }
+    },
+    {
+      "name": "nat parts wrong (Y4)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "nat": {
+          "punch": "nein",
+          "upnp": true
+        }
+      },
+      "issues": [
+        [
+          "nat.punch",
+          "type"
+        ],
+        [
+          "nat.upnp",
+          "unknown"
+        ]
+      ]
+    },
+    {
+      "name": "nat as list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "nat": [
+          true
+        ]
       },
       "issues": [
         [
@@ -1665,7 +1884,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": true,
         "relay": {
           "serve": false,
@@ -1733,7 +1956,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": true,
@@ -1808,7 +2035,11 @@
         "mdns": true,
         "pkarr": [],
         "load": false,
-        "nat": true,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
         "portMapping": false,
         "relay": {
           "serve": true,

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.77)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.78)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2087,7 +2087,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `adminRemote` | nein | `false` | `true` oder `false`: `admin.roots.*` und `admin.config.set` auch über das Netz (11.1) |
 | `local` | nein | `null` | Lokaler Transport (11.1): `null` = Standardadresse, Pfad (relativ zu `node.json`; unter Windows mit `\\.\pipe\` am Anfang) oder `false` = aus |
 | `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
-| `nat` | nein | `true` | `true` oder `false`: `node.nat.observed` und `node.nat.dialback` anbieten (13.2). In `admin.config.get`, nicht in `.set` |
+| `nat` | nein | `true` | NAT-Hilfe und Hole Punching (13.2, 13.4): `true` (alles), `false` (nichts) oder einzeln `{"observe", "dialback", "punch"}` mit je `true`/`false`, fehlende Einträge `true` (seit 0.78, PLANUNG Y1–Y5). `observe` bietet `node.nat.observed` an, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` und `node.nat.sync` und erlaubt Hole Punching. In der geprüften Konfiguration immer als Objekt. In `admin.config.get`, nicht in `.set` |
 | `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (13.2). In `admin.config.get`, nicht in `.set` |
 | `relay` | nein | `{"serve": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (13.3). In `admin.config.get`, nicht in `.set` |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
@@ -2396,8 +2396,10 @@ veröffentlichen, die funktionieren.
      wie konfiguriert. `admin.status` zeigt `reach` und `addresses` (Anhang C).
 
 Die Methoden `node.nat.*` darf jeder zugelassene Peer aufrufen (8.10), ohne eigenes Recht.
-Ein Knoten bietet sie an, solange in `node.json` nicht `"nat": false` steht (11.4); sonst
-fehlen sie im Manifest (`404`). Bis 0.70 hießen sie `node.nat.*` und `node.relay.*`; seit 0.64
+Ein Knoten bietet sie an, solange `"nat"` in `node.json` sie nicht ausschaltet (11.4: ganz mit
+`false` oder einzeln mit `observe`, `dialback`, `punch`); sonst fehlen sie im Manifest
+(`404`). Die Schalter regeln nur, was der Knoten anbietet und selbst tut; andere nach der
+eigenen Adresse fragen darf er immer. Bis 0.70 hießen sie `node.nat.*` und `node.relay.*`; seit 0.64
 gehören dem Knoten aber nur Namen mit `admin.` und `node.` (7.1), deshalb tragen alle
 Methoden aus 13.2–13.4 das Präfix `node.` (PLANUNG N1).
 
@@ -2493,8 +2495,9 @@ Verbindung versuchen sie dann eine direkte:
 
 Regeln (seit 0.75, PLANUNG P1–P9):
 - Beide Methoden ohne Recht wie die übrigen `node.nat.*` (13.2), aber nur über eine
-  Verbindung ohne IP-Adresse (Relay); über TCP `403`. Angeboten von Knoten mit `"nat"` und
-  mindestens einer TCP-Adresse zum Lauschen.
+  Verbindung ohne IP-Adresse (Relay); über TCP `403`. Angeboten von Knoten mit `"nat"` und `punch`
+  an (Standard) und mindestens einer TCP-Adresse zum Lauschen. Mit `"punch": false` versucht
+  der Knoten auch selbst kein Hole Punching (Fehler „nicht bereit“).
 - **Kandidaten**: höchstens 8 je Seite, nur `ip4`/`ip6` mit `tcp`: die eigenen Adressen
   zum Lauschen (bei `0.0.0.0`/`::` die der Schnittstellen) und jede beobachtete
   öffentliche IP (13.2) mit jedem eigenen Port. Ohne Multicast, Link-local, unspezifizierte
@@ -2520,7 +2523,7 @@ Regeln (seit 0.75, PLANUNG P1–P9):
 - Lauscht ein Knoten auf `0.0.0.0`, lauscht er nur über IPv4 (in Go `tcp4` statt `tcp`;
   `tcp` lauscht dort auf beiden und meldet `[::]`, dann fehlen die IPv4-Kandidaten).
 - Unter Windows erlaubt `SO_REUSEADDR` auf dem lauschenden Socket anderen lokalen
-  Programmen, denselben Port zu belegen. Der Knoten setzt es deshalb nur mit `"nat"`;
+  Programmen, denselben Port zu belegen. Der Knoten setzt es deshalb nur mit `punch` an;
   der Noise-Handshake schützt die Verbindungen ohnehin.
 
 **Reiner Wähl-Modus** (seit 0.77, PLANUNG X1–X7): Kann eine Implementierung einen Port
@@ -2958,7 +2961,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
    Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73, 4b.4 ✅ 0.74, 4b.5 ✅ 0.75, 4b.6 ✅ 0.76 mit
-   Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS; danach 4b.6d Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c IPv6 hinter Router-Firewall, ohne automatische Freigabe): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
+   Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar; danach 4b.6c IPv6 hinter Router-Firewall, ohne automatische Freigabe): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
    Danach **Phase 4c, Einladungen**: Einladungs-QR mit Ticket ohne `static-ek` und
@@ -3354,6 +3357,17 @@ Docker-Umgebung aus 4b.6 (11 Szenarien grün):
 - Gefunden und behoben: Eine späte Verbindung von B an As Port zum Lauschen hing nach dem
   Gewinn bis zur Handshake-Frist; A schließt solche Verbindungen jetzt bis zur Frist
   (13.4).
+
+Im Code geprüft (Phase 4b, Schritt 4b.6d, 0.78, 2026-12-21), in TS, Go und Rust je ein
+Test mehr und 68 Konfig-Vektoren (4 neue):
+- `"nat": {"dialback": false, "punch": false}`: `node.nat.observed` geht, `node.nat.dialback`
+  und `node.nat.punch` geben `404`; Hole Punching selbst ist nicht bereit (TS).
+- `"nat": false` entfernt jetzt auch `node.nat.punch`.
+- Vektoren: einzelne Einträge, unbekannter Eintrag (`nat.<name>` `unknown`), falscher Typ
+  (`nat.<name>` `type`), Liste statt Objekt (`nat` `type`); die geprüfte Konfiguration
+  zeigt `nat` immer als Objekt.
+- Gefunden (offen, 4b.7): In Go schließt die Relay-Verbindung nach erfolgreichem Hole
+  Punching erst nach der Frist von 5 s (sanftes Schließen nach 6.6), in TS sofort.
 
 Im Code geprüft (Phase 4b, Schritt 4b.5, 0.75, 2026-12-21), in Go und Rust je 2 Tests mehr,
 in TS eine Prüfung:
@@ -4110,6 +4124,13 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.77 → 0.78 (Phase 4b, Schritt 4b.6d)
+
+- **11.4, 13.2, 13.4**: `nat` auch einzeln: `{"observe", "dialback", "punch"}`, fehlende
+  Einträge `true`; `true`/`false` schalten alles (PLANUNG Y1–Y5). Ohne `punch` kein Hole
+  Punching und kein geteilter Port.
+- **A.2, A.5**: 4b.6d umgesetzt; 4 neue Konfig-Vektoren.
 
 ### 0.76 → 0.77 (Phase 4b, Schritt 4b.6b)
 

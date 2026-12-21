@@ -32,7 +32,7 @@ const (
 	PunchSyncWindow = 10 * time.Second
 )
 
-// ErrPunchNotReady: the node cannot punch (no TCP listener, "nat" off).
+// ErrPunchNotReady: the node cannot punch (no TCP listener, "nat" punch off).
 var ErrPunchNotReady = errors.New("alligator: hole punching not ready")
 
 // ErrPunchFailed: no direct connection after 3 attempts; the relay stays.

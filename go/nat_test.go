@@ -80,7 +80,20 @@ func TestNatObservedAndDialback(t *testing.T) {
 func TestNatFalseRemovesTheMethods(t *testing.T) {
 	_, dial := loadNode(t, `, "nat": false`)
 	c := dial(3, `right("admin.status");`)
-	for _, m := range []string{"node.nat.observed", "node.nat.dialback"} {
+	for _, m := range []string{"node.nat.observed", "node.nat.dialback", "node.nat.punch"} {
+		if code := callCode(c, m); code != CodeNotFound {
+			t.Fatal(m, code)
+		}
+	}
+}
+
+func TestNatPartsOnTheirOwn(t *testing.T) {
+	_, dial := loadNode(t, `, "nat": {"dialback": false, "punch": false}`)
+	c := dial(3, `right("admin.status");`)
+	if code := callCode(c, "node.nat.observed"); code == CodeNotFound {
+		t.Fatal("observed missing")
+	}
+	for _, m := range []string{"node.nat.dialback", "node.nat.punch"} {
 		if code := callCode(c, m); code != CodeNotFound {
 			t.Fatal(m, code)
 		}

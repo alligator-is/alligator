@@ -71,8 +71,13 @@ export type NodeConfigFile = {
 	pkarr: string[];
 	/** Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`. */
 	load: boolean;
-	/** Offer `node.nat.observed` and `node.nat.dialback` (13.2); default `true`. */
-	nat: boolean;
+	/**
+	 * Reachability help and hole punching (13.2, 13.4, PLANUNG Y1–Y5), each on its own:
+	 * `observe` offers `node.nat.observed`, `dialback` offers `node.nat.dialback`, `punch`
+	 * offers `node.nat.punch`/`node.nat.sync` and allows `nodeHolePunch`. In `node.json`
+	 * `true`, `false` or an object; missing entries are `true`.
+	 */
+	nat: NatConfig;
 	/** Ask the router per UPnP-IGD for a forwarding of the own port (13.2, D7); default `false`. */
 	portMapping: boolean;
 	/** Relay (13.3): `serve` offers `node.relay.*` to peers with the right; default off. */
@@ -335,11 +340,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 				else relay.serve = x;
 			}
 	}
-	let nat = true;
-	if (raw.nat !== undefined) {
-		if (typeof raw.nat !== "boolean") add("nat", "type", "\"nat\" must be true or false");
-		else nat = raw.nat;
-	}
+	const nat = natConfig(raw.nat, add);
 	let portMapping = false;
 	if (raw.portMapping !== undefined) {
 		if (typeof raw.portMapping !== "boolean") add("portMapping", "type", "\"portMapping\" must be true or false");
@@ -523,6 +524,28 @@ export async function loadNodeConfig(path: string): Promise<LoadedNode> {
 	}
 	if (more.length) throw configError(path, more);
 	return { path: abs, config, seed: seed!, roots: config.roots.map(parseRootIdText), access };
+}
+
+export type NatConfig = { observe: boolean; dialback: boolean; punch: boolean };
+
+/** The parts of `"nat"` (PLANUNG Y1). */
+export const NAT_KEYS = ["observe", "dialback", "punch"] as const;
+
+/** `"nat"`: `true`, `false` or an object with the parts; missing ones are `true` (Y1, Y4). */
+function natConfig(v: unknown, add: (path: string, code: IssueCode, message: string) => unknown): NatConfig {
+	const nat: NatConfig = { observe: true, dialback: true, punch: true };
+	if (v === undefined || v === true) return nat;
+	if (v === false) return { observe: false, dialback: false, punch: false };
+	if (typeof v !== "object" || v === null || Array.isArray(v)) {
+		add("nat", "type", "\"nat\" must be true, false or an object");
+		return nat;
+	}
+	for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+		if (!(NAT_KEYS as readonly string[]).includes(k)) add(`nat.${k}`, "unknown", `unknown key "${k}"`);
+		else if (typeof x !== "boolean") add(`nat.${k}`, "type", `"nat.${k}" must be true or false`);
+		else nat[k as keyof NatConfig] = x;
+	}
+	return nat;
 }
 
 /** At most this many relays in `"relay": {"use"}` (PLANUNG U1). */
