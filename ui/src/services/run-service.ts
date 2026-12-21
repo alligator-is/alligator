@@ -2,7 +2,8 @@ import { defineService, type IDisposable } from "../core/service-container.ts"
 import { createStore } from "../core/store.ts"
 import {
 	I18nServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, SettingsServiceIdentity,
-	type AppError, type II18nService, type INotificationService, type IRunService, type ISettingsService, type Invoke, type RunNode,
+	type AppError, type FoundUpdate, type II18nService, type INotificationService, type IRunService, type ISettingsService, type Invoke, type RunNode,
+	type StartInput,
 } from "../core/identities.ts"
 import { errorText } from "./network-service.ts"
 
@@ -22,6 +23,7 @@ export function createRunService(
 ): IRunService & IDisposable {
 	const nodes = createStore<RunNode[]>([])
 	const selected = createStore<number | undefined>(undefined)
+	const autostartNodes = createStore<StartInput[]>([])
 	const configPath = createStore<string>(settings?.get<string>("run.configPath", "") ?? "")
 	const unsubPath = configPath.subscribe(() => settings?.set("run.configPath", configPath.get()))
 	const run = async <T>(titleKey: string, command: string, args?: Record<string, unknown>, raw = false): Promise<T> => {
@@ -48,6 +50,7 @@ export function createRunService(
 		void invoke("set_tray_texts", { values }).catch(() => {})
 	}
 	trayTexts()
+	if (invoke) void invoke<string>("node_autostart_list").then((s) => { if (typeof s === "string" && s) autostartNodes.set(JSON.parse(s) as StartInput[]) }, () => {})
 	const unsubLang = i18n?.lang.subscribe(trayTexts)
 	return {
 		nodes,
@@ -77,6 +80,18 @@ export function createRunService(
 		checkConfig: (text) => run("run.checkFailed", "config_check", { text }),
 		writeConfig: (path, text) => run("run.writeFailed", "config_write", { path, text }),
 		configSchema: () => run("run.schemaFailed", "config_schema"),
+		autostartNodes,
+		async setNodeAutostart(input, on) {
+			autostartNodes.set(await run<StartInput[]>("run.autostartFailed", "node_autostart_set", { input, on }))
+		},
+		appAutostart: () => run("system.autostartFailed", "autostart_get"),
+		setAppAutostart: (on) => run("system.autostartFailed", "autostart_set", { on }),
+		updateInfo: () => run("system.updateFailed", "update_info"),
+		configureUpdates: (url, trust) => run("system.updateFailed", "update_configure", { url, trust: trust || null }),
+		async checkUpdate() {
+			return (await run<{ update: FoundUpdate | null }>("system.updateFailed", "update_check")).update
+		},
+		installUpdate: () => run("system.updateFailed", "update_install"),
 		dispose() {
 			if (timer) clearInterval(timer)
 			unsubLang?.()

@@ -5,15 +5,16 @@
  * icon shows the running nodes.
  */
 import { useEffect, useRef, useState } from "react"
-import { Badge, Button, Caption1, Field, Input, Radio, RadioGroup, Text, Tooltip, tokens } from "@fluentui/react-components"
+import { Badge, Button, Caption1, Field, Input, Radio, RadioGroup, Switch, Text, Tooltip, tokens } from "@fluentui/react-components"
 import {
-	AddRegular, BroomRegular, DocumentTextRegular, EditRegular, FolderAddRegular, PlayRegular, PlugConnectedRegular,
-	SaveRegular, ServerPlayRegular, StopRegular, TaskListLtrRegular, TextBulletListSquareRegular,
+	AddRegular, AppsRegular, ArrowDownloadRegular, ArrowSyncRegular, BroomRegular, DocumentTextRegular, EditRegular,
+	FolderAddRegular, PlayRegular, PlugConnectedRegular, SaveRegular, ServerPlayRegular, StopRegular, TaskListLtrRegular,
+	TextBulletListSquareRegular,
 } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
 	NetworkServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, ShellServiceIdentity,
-	type ConfigIssue, type IShellService, type RunNode,
+	type AppAutostart, type ConfigIssue, type FoundUpdate, type IShellService, type RunNode, type UpdateInfo,
 } from "../core/identities.ts"
 import { words } from "../services/admin-forms.ts"
 import { engineFields, nodeName, stateIntent } from "../services/run-forms.ts"
@@ -21,7 +22,7 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
 import { useAction } from "./access-panels.tsx"
-import { shortId, timeText, useViewStyles } from "./node-view.tsx"
+import { ConfirmButton, shortId, timeText, useViewStyles } from "./node-view.tsx"
 
 type Engine = "rust" | "node" | "go"
 
@@ -32,6 +33,7 @@ function RunItem({ n, selected }: { n: RunNode, selected: boolean }) {
 	const run = useService(RunServiceIdentity)
 	const network = useService(NetworkServiceIdentity)
 	const action = useAction()
+	const autostart = useStore(run.autostartNodes).some((a) => a.path === n.path)
 	const active = n.state === "running" || n.state === "starting"
 	return (
 		<div className={styles.item} style={{ cursor: "pointer", alignItems: "flex-start", outline: selected ? `1px solid ${tokens.colorBrandStroke1}` : undefined }}
@@ -66,6 +68,10 @@ function RunItem({ n, selected }: { n: RunNode, selected: boolean }) {
 					<Button size="small" appearance="subtle" icon={<EditRegular />} onClick={(e) => { e.stopPropagation(); run.configPath.set(n.path) }}>
 						{t("run.edit")}
 					</Button>
+				</div>
+				<div onClick={(e) => e.stopPropagation()}>
+					<Switch checked={autostart} label={t("run.autostart")}
+						onChange={(_, d) => void run.setNodeAutostart({ path: n.path, engine: n.engine, program: n.program ?? undefined, modules: n.modules }, d.checked).catch(() => {})} />
 				</div>
 			</div>
 		</div>
@@ -283,6 +289,83 @@ export function OutputPanel() {
 	)
 }
 
+/** Panel "App": start at login, and signed updates (SPEC 11.5). */
+export function AppPanel() {
+	const styles = useViewStyles()
+	const t = useText()
+	const run = useService(RunServiceIdentity)
+	const action = useAction()
+	const [autostart, setAutostart] = useState<AppAutostart | undefined>()
+	const [info, setInfo] = useState<UpdateInfo | undefined>()
+	const [url, setUrl] = useState("")
+	const [trust, setTrust] = useState("")
+	const [found, setFound] = useState<FoundUpdate | null | undefined>()
+	const reload = async () => {
+		const i = await run.updateInfo()
+		setInfo(i)
+		setUrl(i.url ?? "")
+	}
+	useEffect(() => {
+		void run.appAutostart().then(setAutostart, () => {})
+		void reload().catch(() => {})
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [run])
+	return (
+		<div className={styles.root}>
+			<div className={styles.section}>
+				<Text weight="semibold">{t("system.startTitle")}</Text>
+				<Switch checked={autostart?.on ?? false} disabled={autostart === undefined || action.busy} label={t("system.autostart")}
+					onChange={(_, d) => void action.run(d.checked ? "system.autostartOn" : "system.autostartOff", async () => {
+						await run.setAppAutostart(d.checked)
+						setAutostart(await run.appAutostart())
+					})} />
+				<Caption1 className={styles.hint}>{t("system.autostartHint")}</Caption1>
+			</div>
+			<div className={styles.section}>
+				<Text weight="semibold">{t("system.updatesTitle")}</Text>
+				{info ? <Caption1 className={styles.hint}>{t("system.version", { version: info.version, target: info.target })}</Caption1> : null}
+				{info?.root ? (
+					<Tooltip content={info.root} relationship="description">
+						<Caption1 className={styles.hint}>{t(`system.source.${info.source}`, { root: shortId(info.root, 10) })}</Caption1>
+					</Tooltip>
+				) : <Caption1 className={styles.hint}>{t("system.notConfigured")}</Caption1>}
+				<Field label={t("system.url")} hint={t("system.urlHint")}><Input value={url} placeholder="http://updates.example/alligator/update.cbor" onChange={(_, d) => setUrl(d.value)} /></Field>
+				<Field label={t("system.trust")} hint={t("system.trustHint")}><Input value={trust} placeholder={info?.root ? t("system.trustKeep") : "update-trust.json"} onChange={(_, d) => setTrust(d.value)} /></Field>
+				<div className={styles.row}>
+					<Button icon={<SaveRegular />} disabled={!url.trim() || action.busy || (!info?.root && !trust.trim())}
+						onClick={() => void action.run("system.configured", async () => {
+							await run.configureUpdates(url.trim(), trust.trim() || undefined)
+							setTrust("")
+							setFound(undefined)
+							await reload()
+						})}>
+						{t("system.configure")}
+					</Button>
+					<Button icon={<ArrowSyncRegular />} disabled={!info?.root || action.busy}
+						onClick={() => void action.run("system.checked", async () => setFound(await run.checkUpdate()))}>
+						{t("system.check")}
+					</Button>
+				</div>
+				{found === null ? <Caption1 className={styles.hint}>{t("system.upToDate")}</Caption1> : null}
+				{found ? (
+					<div className={styles.item} style={{ flexDirection: "column", alignItems: "stretch" }}>
+						<Text weight="semibold">{t("system.found", { version: found.version })}</Text>
+						<Caption1 className={styles.hint}>
+							{timeText(found.date * 1000)}{found.size ? ` · ${(found.size / 1048576).toFixed(1)} MB` : ""}
+						</Caption1>
+						{found.notes ? <Caption1 style={{ whiteSpace: "pre-wrap" }}>{found.notes}</Caption1> : null}
+						<ConfirmButton icon={<ArrowDownloadRegular />} disabled={action.busy}
+							onConfirm={() => void action.run("system.installing", () => run.installUpdate())}>
+							{t("system.install")}
+						</ConfirmButton>
+						<Caption1 className={styles.hint}>{t("system.installHint")}</Caption1>
+					</div>
+				) : null}
+			</div>
+		</div>
+	)
+}
+
 /** Registers the workspace "Run" and its panels. */
 export function addRun(shell: IShellService): IDisposable {
 	const parts = [
@@ -290,6 +373,7 @@ export function addRun(shell: IShellService): IDisposable {
 		shell.addPanel({ key: "started", title: "run.title", icon: ServerPlayRegular, content: RunPanel, defaultDock: "left", order: -10, workspaces: ["run"] }),
 		shell.addPanel({ key: "nodejson", title: "run.editorTitle", icon: DocumentTextRegular, content: NodeJsonPanel, defaultDock: "right", order: 0, workspaces: ["run"] }),
 		shell.addPanel({ key: "output", title: "run.outputTitle", icon: TextBulletListSquareRegular, content: OutputPanel, defaultDock: "bottom", order: 0, workspaces: ["run"] }),
+		shell.addPanel({ key: "app", title: "system.title", icon: AppsRegular, content: AppPanel, defaultDock: "right", order: 10, workspaces: ["run"] }),
 	]
 	return { dispose: () => parts.forEach((p) => p.dispose()) }
 }

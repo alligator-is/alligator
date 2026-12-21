@@ -87,8 +87,27 @@ pub fn verify_revocation(
     root_id: &[u8],
     root_pq_key: Option<&[u8]>,
 ) -> Option<Revocation> {
-    let (a, r) = revocation_parts(entry)?;
+    let (_, r) = revocation_parts(entry)?;
     if r.root_id != root_id {
+        return None;
+    }
+    verify_root_cose(entry, root_id, root_pq_key, REVOKE_AAD)?;
+    Some(r)
+}
+
+/// Checks a COSE structure signed by a root like a revocation (8.8) with the given
+/// `external_aad`; returns the payload. Profile `pq`: `COSE_Sign` with Ed25519 and ML-DSA-65,
+/// `root_pq_key` must match the hash in the root ID.
+pub fn verify_root_cose(
+    entry: &[u8],
+    root_id: &[u8],
+    root_pq_key: Option<&[u8]>,
+    aad: &[u8],
+) -> Option<Vec<u8>> {
+    let Ok(Value::Array(a)) = decode_value(entry) else {
+        return None;
+    };
+    if a.len() != 4 || !empty_map(&a[1]) {
         return None;
     }
     if root_id_profile(root_id) == "pq" {
@@ -108,7 +127,7 @@ pub fn verify_revocation(
                         Value::Text("Signature".into()),
                         Value::Bytes(body.clone()),
                         Value::Bytes(p.clone()),
-                        Value::Bytes(REVOKE_AAD.to_vec()),
+                        Value::Bytes(aad.to_vec()),
                         Value::Bytes(payload.clone()),
                     ]))
                     .ok()?;
@@ -120,7 +139,7 @@ pub fn verify_revocation(
         let (tbs_ed, sig_ed) = part(&sigs[0], &HDR_EDDSA)?;
         let (tbs_pq, sig_pq) = part(&sigs[1], &HDR_MLDSA65)?;
         verify_ed(&root_id[4..36], &tbs_ed, &sig_ed)?;
-        return mldsa_verify(pq_key, &tbs_pq, b"", &sig_pq).then_some(r);
+        return mldsa_verify(pq_key, &tbs_pq, b"", &sig_pq).then(|| payload.clone());
     }
     if root_id.len() != 34 {
         return None;
@@ -135,12 +154,12 @@ pub fn verify_revocation(
     let tbs = encode_value(&Value::Array(vec![
         Value::Text("Signature1".into()),
         Value::Bytes(prot.clone()),
-        Value::Bytes(REVOKE_AAD.to_vec()),
+        Value::Bytes(aad.to_vec()),
         Value::Bytes(payload.clone()),
     ]))
     .ok()?;
     verify_ed(&root_id[2..], &tbs, sig)?;
-    Some(r)
+    Some(payload.clone())
 }
 
 /// Takes over ML-DSA-65 keys the store does not know yet (profile `pq`), e.g. from

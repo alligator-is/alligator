@@ -16,6 +16,7 @@ pub mod config;
 pub mod engine;
 pub mod frames;
 pub mod hello;
+pub mod http;
 pub mod identity;
 pub mod issue;
 pub mod limits;
@@ -38,6 +39,7 @@ pub mod run;
 pub mod schema;
 pub mod ticket;
 pub mod transport;
+pub mod update;
 
 pub use access::*;
 pub use addrrecord::*;

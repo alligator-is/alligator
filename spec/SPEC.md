@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.58)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.59)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1732,10 +1732,11 @@ sie kann seit 0.57 auch signieren (Root-Datei, Tokens, Widerrufe, Tickets mit QR
 und seit 0.58 Knoten starten wie `alligator run` (dieselben Engines und dieselbe
 Start-Zeile), neue anlegen wie `alligator node init` und `node.json` bearbeiten. Von der
 App gestartete Knoten laufen weiter, wenn das Fenster zu ist (Symbol im Infobereich), und
-enden mit der App.
+enden mit der App. Seit 0.59 gibt es sie als Installer mit signierten Updates (11.5).
 Ein Ticket aus `node.json` nimmt ohne angegebene Adressen die Listen-Adressen außer
 `0.0.0.0`, `::` und Port 0 (den wählt erst das System beim Lauschen).
-`root`, `token` und `ticket` laufen offline mit dem Root-Schlüssel, `node …` spricht mit
+`root`, `token`, `ticket` und `release` (Updates signieren, 11.5) laufen offline mit dem
+Root-Schlüssel, `node …` spricht mit
 laufenden Knoten (bis 0.51 hieß das Werkzeug `alligator-admin`, bis 0.52 war es in
 TypeScript). Dieser Abschnitt legt fest, was jede
 Knoten-Implementierung dafür anbieten MUSS, damit ein Admin Knoten in JS, Go und Rust
@@ -2062,6 +2063,43 @@ bleibt die Prüfung nach diesem Abschnitt.
   lokalen Zugang abschneiden).
 - `admin.config.get` liefert diese Werte, `admin.config.set` prüft nach denselben Regeln
   (11.1).
+
+### 11.5 Updates und Start der App
+
+Die Desktop-App (`alligator ui`) holt Updates selbst; signiert werden sie wie Widerrufe
+(8.8) von einem **Release-Root**, einer gewöhnlichen Root-Datei (11.3). Es SOLL ein
+eigener Root sein, nicht der Root eines Netzes.
+
+- **Manifest**: `update-payload` (Anhang C) mit Root-ID, Version `MAJOR.MINOR.PATCH`,
+  Datum (Unix-Sekunden), Text und je Ziel (`windows-x86_64`, `macos-aarch64`,
+  `linux-x86_64`, …) Adresse, SHA-256 und Größe des Installers. Signiert wie ein
+  Widerruf: `classic` `COSE_Sign1` mit Ed25519, `pq` `COSE_Sign` mit Ed25519 und
+  ML-DSA-65; `external_aad = "alligator/2 update"`. Ein Widerruf ist darum kein Update
+  und umgekehrt. Höchstens 64 KB, Installer höchstens 256 MB.
+- **Vertrauensanker**: Root-ID und, im Profil `pq`, der ML-DSA-Schlüssel des Release-Roots
+  (der zur Root-ID passen MUSS). Beim Bauen eingebaut (`ALLIGATOR_UPDATE_URL`,
+  `ALLIGATOR_UPDATE_ROOT`, `ALLIGATOR_UPDATE_ROOT_PQ_KEY`) oder in der App eingestellt
+  aus der Datei von `alligator release trust` (`update.json` im Konfigurationsordner der
+  App; sie gilt vor dem eingebauten).
+- **Die App nimmt ein Update nur**, wenn die Signatur zum Vertrauensanker passt, die
+  Version echt größer ist als die eigene (kein Zurückstufen) und der geladene Installer
+  genau Größe und SHA-256 aus dem Manifest hat. Sonst installiert sie nichts. Weil die
+  Signatur den Inhalt sichert, genügt `http://` oder ein lokaler Pfad (Freigabe im
+  LAN); `https://` kommt mit TLS. Wer die Verbindung kontrolliert, kann Updates nur
+  zurückhalten, nicht fälschen.
+- **Installieren** (Windows): Die App stoppt die gestarteten Knoten, startet den
+  NSIS-Installer mit `/P /UPDATE /R` (passiv, als Update, danach neu starten) und
+  beendet sich. Anderswo öffnet sie den Installer für den Benutzer.
+- **Signieren**: `alligator release sign --version 1.2.3 --installer [ziel=]datei…
+  [--base-url http://…/]`, prüfen mit `release show`, Vertrauensanker mit `release trust`.
+- **Start beim Anmelden** ist abschaltbar und standardmäßig aus: Windows Wert `Alligator`
+  unter `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, macOS ein LaunchAgent,
+  Linux ein Eintrag in `~/.config/autostart`. So gestartet (`--autostart`) zeigt die App
+  nur das Symbol im Infobereich. Knoten mit „Mit der App starten“ (Liste
+  `autostart-nodes.json` im Konfigurationsordner) startet sie bei jedem Start.
+- **Kindprozesse**: Engines, die `alligator run` oder die App als eigene Prozesse startet
+  (`node`, `go`), enden mit ihnen, auch nach einem Absturz (Windows: Job-Objekt mit
+  `KILL_ON_JOB_CLOSE`; Linux und macOS folgen).
 
 ## 12. Workflows (optional, noch nicht entschieden)
 
@@ -2641,7 +2679,7 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp`, `github.com/jackpal/go-nat-pmp` | `igd-next` | `@achingbrain/nat-port-mapper` (eigenständig, nicht libp2p) |
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` (zu prüfen) |
 | Root-Datei, QR-Code, Passphrase (Befehl `alligator`) | – | `argon2`, `chacha20poly1305`; QR-Code eigene Umsetzung (`qr.rs`); verdeckte Eingabe über die Konsole des Systems, ohne weitere Kiste | – |
-| Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13, Feature `tray-icon` für das Symbol im Infobereich; `@tauri-apps/api`, `@tauri-apps/cli`) | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
+| Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13, Feature `tray-icon` für das Symbol im Infobereich; `@tauri-apps/api`, `@tauri-apps/cli`); Installer mit NSIS 3.13 über den Tauri-Bundler (lädt NSIS beim ersten Bauen); Updates, Autostart und Job-Objekt eigene Umsetzung ohne weitere Kisten | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
 | Bedienelemente der Oberfläche | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |
 | Editor (Datalog, `node.json`, Argumente) | – | – | Monaco (`monaco-editor` 0.58.0, ohne `@monaco-editor/react`), erst beim Öffnen geladen, nur Editor und JSON; im Installer lokal, ohne Netz. `dompurify` per `overrides` auf 3.5.2 (die mitgelieferte 3.4.17 hat GHSA-qm7q-q8h9-jg8q) |
 | Graph-Editor (Oberfläche) | – | – | React Flow (`@xyflow/react`), nur wenn Workflows beschlossen werden |
@@ -2939,6 +2977,29 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (Phase 5, Schritt 5.5, 0.59, 2026-12-21):
+- Installer: NSIS über den Tauri-Bundler (`npm run bundle` in `ui/`), für den aktuellen
+  Benutzer ohne Admin-Rechte, Deutsch und Englisch, mit `alligator` neben der App; rund
+  7 MB. Still installiert (`/S`), die installierte App gestartet, sauber deinstalliert
+  (kein Ordner, kein Eintrag unter „Apps“, kein Autostart-Wert, kein Startmenü bleibt).
+- Update echt durchgespielt: 0.1.1 mit einem Release-Root im Profil `pq` signiert
+  (`alligator release sign`, 3,7 KB), in der installierten 0.1.0 Adresse und
+  Vertrauensanker eingestellt, „Nach Updates suchen“ fand 0.1.1 mit Text und Größe;
+  „Installieren und neu starten“ lud, prüfte Größe und SHA-256, startete den Installer
+  mit `/P /UPDATE /R` – danach lief 0.1.1 mit denselben Einstellungen und fand keine
+  neuere Version.
+- Im Test abgewiesen: falscher Root, fehlender oder falscher pq-Schlüssel, ein gekipptes
+  Byte, ein Widerruf als Update und ein Update als Widerruf, Version nicht größer,
+  `1.2` und führende Nullen, fehlendes Ziel, falsche Größe, falscher Hash bei gleicher
+  Größe.
+- Autostart: Schalter setzt und entfernt den Wert unter `…\CurrentVersion\Run`; mit
+  `--autostart` gestartet bleibt das Fenster versteckt und der Knoten mit „Mit der App
+  starten“ läuft.
+- Job-Objekt: `alligator run` mit der Engine Node.js hart beendet – die Engine endet mit
+  (vorher lief sie weiter; der Test schlug ohne Job-Objekt fehl).
+- Tests: Rust 188, clippy ohne Befund; App-Dienste 25; Interop Admin 63 Prüfungen und
+  Abnahme 3b 81.
+
 Im Code geprüft (Phase 5, Schritt 5.4, 0.58, 2026-12-21):
 - Knoten aus der App: Rust im Prozess der App (`run_node`), Node.js und Go als
   Kindprozesse ohne Konsolenfenster mit derselben Start-Zeile wie `alligator run` (11);
@@ -2956,7 +3017,7 @@ Im Code geprüft (Phase 5, Schritt 5.4, 0.58, 2026-12-21):
   mit Code 4 endet, eine Engine, die ohne Start-Zeile mit Code 3 endet, und alle
   Fehlercodes der Eingaben.
 - Offen: Kindprozesse hängen unter Windows nicht an einem Job-Objekt; stürzt die App ab,
-  laufen sie weiter (Schritt 5.5).
+  laufen sie weiter (Schritt 5.5, dort erledigt).
 - Tests: Rust 180, clippy ohne Befund; App-Dienste 25; Interop Admin 63 Prüfungen und Abnahme 3b 81.
 
 Im Code geprüft (Phase 5, Schritt 5.3, 0.57, 2026-12-21):
@@ -3413,6 +3474,9 @@ cose-sign1 = [protected: bstr, unprotected: {}, payload: bstr, signature: bstr .
 
 address-record-payload = [peer-id, seq: 0..9007199254740991, [0*16 multiaddr],
                           ttl: 1..604800, ? static-ek: kem-ek]   ; ohne static-ek ≤ 1 KB, deterministisch (2)
+update-payload         = [root: root-id, version: tstr, date: uint, notes: tstr,
+                          files: {+ tstr => [url: tstr, sha256: bstr .size 32, size: uint]}]
+                          ; signiert wie ein Widerruf, external_aad "alligator/2 update" (11.5)
 revocation-payload     = [root: root-id, seq: uint, revocation-id: bstr .size 64,
                           until: uint]                     ; 0 = für immer (8.8)
 ; deterministisch codiert, seq und bis ≤ 2^53−1, unprotected Header leer (8.8)
@@ -3490,6 +3554,16 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.58 → 0.59 (Auslieferung, Schritt 5.5)
+
+- **11.5** neu: signierte Updates der App (Manifest wie ein Widerruf signiert,
+  `external_aad = "alligator/2 update"`), Start beim Anmelden, Knoten mit der App
+  starten, Kindprozesse enden mit `alligator run` und der App.
+- **11**: Befehl `alligator release sign|show|trust`.
+- **Anhang C**: `update-payload`.
+- **A.3**: NSIS über den Tauri-Bundler; Updater, Autostart und Job-Objekt ohne neue Pakete.
+- **A.5**: Schritt 5.5 geprüft.
 
 ### 0.57 → 0.58 (Oberfläche, Schritt 5.4: Knoten starten)
 

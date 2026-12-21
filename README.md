@@ -297,3 +297,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Knoten wie `alligator node init`, `node.json` im Editor mit Schema und Prüfung. Symbol im
   Infobereich; mit laufenden Knoten versteckt Schließen das Fenster nur. PLANUNG.md,
   Abschnitt 61; SPEC 0.58.
+- Auslieferung, Schritt 5.5: Installer (NSIS, `npm run bundle` in `ui/`), signierte Updates
+  aus der App (`alligator release sign|show|trust`, SPEC 11.5), Start beim Anmelden, Knoten
+  mit der App starten; Engines enden mit `alligator run` und der App (Job-Objekt).
+  PLANUNG.md, Abschnitt 61; SPEC 0.59.

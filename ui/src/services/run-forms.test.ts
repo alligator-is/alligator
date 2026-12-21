@@ -21,7 +21,7 @@ test("run service: start selects the node, tray texts follow the language", asyn
 	const calls: [string, unknown][] = []
 	let list: RunNode[] = []
 	const node = (id: number, state: RunNode["state"]): RunNode => ({
-		id, path: `C:\\n${id}\\node.json`, engine: "rust", state, peer: "p", addresses: [], local: null, discovery: [], methods: 0,
+		id, path: `C:\\n${id}\\node.json`, engine: "rust", program: null, modules: [], state, peer: "p", addresses: [], local: null, discovery: [], methods: 0,
 		exit: null, error: null, sinceMs: 0, lines: 0,
 	})
 	const invoke: Invoke = async <T>(cmd: string, args?: Record<string, unknown>) => {

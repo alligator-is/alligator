@@ -15,7 +15,9 @@ use std::time::Duration;
 use alligator::config::{
     NODE_FILES, NodeInit, check_node_config, load_node_config, node_config_schema, node_init_json,
 };
-use alligator::engine::{Started, no_console_window, parse_started, resolve_node_engine};
+use alligator::engine::{
+    Started, end_with_this_process, no_console_window, parse_started, resolve_node_engine,
+};
 use alligator::run::{RunOptions, RunningNode, close_node, run_node};
 use serde_json::{Value as J, json};
 
@@ -37,6 +39,9 @@ enum Handle {
 struct NodeRun {
     path: PathBuf,
     engine: String,
+    /// As given at the start (for "start with the app").
+    program: Option<String>,
+    modules: Vec<String>,
     /// starting, running, stopped (by the app), ended (by itself), failed
     state: &'static str,
     started: Option<Started>,
@@ -104,7 +109,7 @@ fn set_state(r: &Runner, id: u32, f: impl FnOnce(&mut NodeRun)) {
 }
 
 /// What the UI gives to start a node.
-#[derive(Clone, Debug, Default, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct StartInput {
     /// Path of `node.json`.
     pub path: String,
@@ -125,6 +130,8 @@ fn info(id: u32, n: &NodeRun) -> J {
         "id": id,
         "path": n.path.display().to_string(),
         "engine": n.engine,
+        "program": n.program,
+        "modules": n.modules,
         "state": n.state,
         "peer": n.started.as_ref().map(|_| s.peer.clone()),
         "addresses": s.addresses,
@@ -249,6 +256,8 @@ pub async fn node_start(r: &Runner, input: StartInput) -> Result<String, AppErro
             NodeRun {
                 path: path.clone(),
                 engine: engine.clone(),
+                program: program.map(str::to_string),
+                modules: modules.clone(),
                 state: "starting",
                 started: None,
                 exit: None,
@@ -357,6 +366,10 @@ fn start_child(
             &[("program", &prog), ("text", &e.to_string())],
         )
     })?;
+    // if the app crashes, the engine must not keep running unseen
+    if let Err(e) = end_with_this_process(&child) {
+        push_line(r, id, format!("note: job object: {e}"));
+    }
     let stdout = child.stdout.take().expect("stdout");
     let stderr = child.stderr.take().expect("stderr");
     let child = Arc::new(Mutex::new(child));

@@ -7,6 +7,7 @@ mod i18n;
 mod messages;
 mod node;
 mod passphrase;
+mod release;
 mod roots;
 mod run;
 mod ticket;

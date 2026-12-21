@@ -530,8 +530,15 @@ pub fn sign_revocation(
         Value::Bytes(revocation_id.to_vec()),
         Value::Int(until.into()),
     ]))?;
+    sign_root_cose(root, payload, REVOKE_AAD)
+}
+
+/// Signs `payload` with the root as a revocation is signed (8.8), with another
+/// `external_aad` (e.g. updates of the app, 11.5): `classic` `COSE_Sign1` with Ed25519, `pq`
+/// `COSE_Sign` with Ed25519, then ML-DSA-65 without context, hedged.
+pub fn sign_root_cose(root: &Root, payload: Vec<u8>, aad: &[u8]) -> Result<Vec<u8>, IssueError> {
     let ed = SigningKey::from_bytes(&root.seed);
-    let aad = Value::Bytes(REVOKE_AAD.to_vec());
+    let aad = Value::Bytes(aad.to_vec());
     let empty = || Value::Map(Vec::new());
     let Some(m) = &root.mldsa else {
         let prot = cose_header(ALG_EDDSA)?;

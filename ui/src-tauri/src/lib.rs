@@ -3,9 +3,11 @@
 //! the network itself.
 
 pub mod admin;
+pub mod autostart;
 pub mod runner;
 pub mod signing;
 pub mod tray;
+pub mod updater;
 
 use std::sync::Arc;
 
@@ -245,6 +247,78 @@ fn config_schema() -> String {
     runner::config_schema()
 }
 
+/// The app's config folder (update settings, nodes that start with the app).
+fn config_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, AppError> {
+    app.path()
+        .app_config_dir()
+        .map_err(|e| admin::app_error("configDir", &[("text", &e.to_string())]))
+}
+
+#[tauri::command]
+fn autostart_get() -> Result<String, AppError> {
+    autostart::app_autostart_get(autostart::ENTRY)
+}
+
+#[tauri::command]
+fn autostart_set(on: bool) -> Result<(), AppError> {
+    let exe = std::env::current_exe()
+        .map_err(|e| admin::app_error("autostart", &[("text", &e.to_string())]))?;
+    autostart::app_autostart_set(autostart::ENTRY, on, &exe)
+}
+
+#[tauri::command]
+fn node_autostart_list(app: tauri::AppHandle) -> Result<String, AppError> {
+    let list = autostart::nodes_read(&autostart::nodes_file(&config_dir(&app)?));
+    Ok(serde_json::to_string(&list).unwrap_or_default())
+}
+
+#[tauri::command]
+fn node_autostart_set(
+    app: tauri::AppHandle,
+    input: StartInput,
+    on: bool,
+) -> Result<String, AppError> {
+    autostart::nodes_set(&autostart::nodes_file(&config_dir(&app)?), input, on)
+}
+
+fn app_version(app: &tauri::AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
+fn update_info(app: tauri::AppHandle) -> Result<String, AppError> {
+    Ok(updater::update_info(&config_dir(&app)?, &app_version(&app)))
+}
+
+#[tauri::command]
+fn update_configure(
+    app: tauri::AppHandle,
+    url: String,
+    trust: Option<String>,
+) -> Result<(), AppError> {
+    updater::update_configure(&config_dir(&app)?, &url, trust.as_deref())
+}
+
+#[tauri::command]
+async fn update_check(app: tauri::AppHandle) -> Result<String, AppError> {
+    updater::update_check(&config_dir(&app)?, &app_version(&app)).await
+}
+
+/// Downloads and checks the update, stops the started nodes, starts the installer and ends the app.
+#[tauri::command]
+async fn update_install(app: tauri::AppHandle, runner: State<'_, Runner>) -> Result<(), AppError> {
+    let downloads = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| admin::app_error("configDir", &[("text", &e.to_string())]))?
+        .join("updates");
+    let file = updater::update_download(&config_dir(&app)?, &downloads, &app_version(&app)).await?;
+    runner::stop_all(&runner);
+    updater::launch_installer(&file)?;
+    app.exit(0);
+    Ok(())
+}
+
 /// Texts of the tray menu in the UI's language.
 #[tauri::command]
 fn set_tray_texts(
@@ -271,6 +345,25 @@ pub fn run() {
             app.manage(runner);
             app.manage(tray::default_texts());
             tray::create_tray(app.handle())?;
+            // started by the system at login: only the tray icon, no window
+            let hidden = std::env::args().any(|a| a == autostart::AUTOSTART_ARG);
+            if !hidden && let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+            }
+            // nodes the user marked start with the app
+            let marked = app
+                .path()
+                .app_config_dir()
+                .map(|d| autostart::nodes_read(&autostart::nodes_file(&d)))
+                .unwrap_or_default();
+            let runner = app.state::<Runner>().inner().clone();
+            tauri::async_runtime::spawn(async move {
+                for input in marked {
+                    if let Err(e) = runner::node_start(&runner, input.clone()).await {
+                        eprintln!("autostart {}: {} {:?}", input.path, e.code, e.params);
+                    }
+                }
+            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -311,7 +404,15 @@ pub fn run() {
             config_check,
             config_write,
             config_schema,
-            set_tray_texts
+            set_tray_texts,
+            autostart_get,
+            autostart_set,
+            node_autostart_list,
+            node_autostart_set,
+            update_info,
+            update_configure,
+            update_check,
+            update_install
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Alligator app")

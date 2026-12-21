@@ -290,7 +290,7 @@ export const SigningServiceIdentity = createIdentity<ISigningService>("SigningSe
 
 /** A node started by the app. */
 export type RunNode = {
-	id: number, path: string, engine: "rust" | "node" | "go",
+	id: number, path: string, engine: "rust" | "node" | "go", program: string | null, modules: string[],
 	state: "starting" | "running" | "stopped" | "ended" | "failed",
 	peer: string | null, addresses: string[], local: string | null, discovery: string[], methods: number,
 	exit: number | null, error: AppError | null, sinceMs: number,
@@ -303,6 +303,12 @@ export type StartInput = { path: string, engine: "rust" | "node" | "go", program
 export type RunOutput = { from: number, lines: string[], next: number }
 /** A finding in a `node.json` text; `json` findings carry line and column. */
 export type ConfigIssue = { path: string, code: string, message: string, line?: number, column?: number }
+/** Starting the app at login (`command`: what the system runs). */
+export type AppAutostart = { on: boolean, command: string | null }
+/** Own version and where updates come from (`source`: `file`, `built-in` or none). */
+export type UpdateInfo = { version: string, target: string, url: string | null, root: string | null, source: "file" | "built-in" | null }
+/** A newer version found by `checkUpdate`. */
+export type FoundUpdate = { version: string, date: number, notes: string, size: number | null }
 /** A new node like `alligator node init`. */
 export type InitInput = { dir: string, appKey: string, profile: "pq" | "classic", listen: string[], roots: string[], accessTemplate: string }
 
@@ -326,6 +332,18 @@ export interface IRunService {
 	writeConfig(path: string, text: string): Promise<void>
 	/** JSON Schema of `node.json` (from the Rust rules). */
 	configSchema(): Promise<unknown>
+	/** Nodes that start with the app (by path of `node.json`). */
+	readonly autostartNodes: ReadonlyStore<StartInput[]>
+	setNodeAutostart(input: StartInput, on: boolean): Promise<void>
+	appAutostart(): Promise<AppAutostart>
+	setAppAutostart(on: boolean): Promise<void>
+	updateInfo(): Promise<UpdateInfo>
+	/** Address of the update manifest; `trust`: file from `alligator release trust` (else the root stays). */
+	configureUpdates(url: string, trust?: string): Promise<void>
+	/** A newer, correctly signed version, or `null`. */
+	checkUpdate(): Promise<FoundUpdate | null>
+	/** Downloads and checks the update, stops the started nodes, starts the installer; the app ends. */
+	installUpdate(): Promise<void>
 }
 /** Identity of the {@link IRunService}. */
 export const RunServiceIdentity = createIdentity<IRunService>("RunService")

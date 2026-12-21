@@ -920,6 +920,30 @@ fn run_node_engine_with_a_module() {
     assert_eq!(wrong.code, 1, "argument against the schema of the module");
     assert!(wrong.err.contains("400"), "{}", wrong.err);
     drop(node);
+
+    // killed alligator: the engine ends with it (job object, Windows), no orphan
+    #[cfg(windows)]
+    {
+        let mut node = start(
+            dir,
+            &[
+                "run",
+                "n/node.json",
+                "--module",
+                "service.ts",
+                "--program",
+                program.to_str().unwrap(),
+            ],
+        );
+        node.started();
+        let _ = node.child.kill();
+        let _ = node.child.wait();
+        let gone = (0..20).any(|_| {
+            std::thread::sleep(Duration::from_millis(250));
+            cmd(dir, "en", &["node", "status", "--node", "n/node.json"]).code != 0
+        });
+        assert!(gone, "the Node.js engine outlived alligator");
+    }
 }
 
 #[test]
@@ -1008,4 +1032,104 @@ fn ui_command_names_the_missing_app() {
     );
     assert!(ok(dir, "en", &["--help"]).contains("ui [--program file]"));
     assert!(ok(dir, "de", &["ui", "--help"]).contains("ui [--program datei]"));
+}
+
+// ---------------------------------------------------------------- alligator release
+
+#[test]
+fn release_sign_show_trust() {
+    for profile in ["pq", "classic"] {
+        let d = temp_dir("alligator-release");
+        let dir = d.0.as_path();
+        ok(dir, "en", &["root", "init", &format!("--{profile}")]);
+        std::fs::write(
+            dir.join("Alligator_0.2.0_x64-setup.exe"),
+            b"installer bytes",
+        )
+        .unwrap();
+        let r = cmd(dir, "en", &["release", "trust"]);
+        assert_eq!(r.code, 0, "{}", r.err);
+        let trust: J =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("update-trust.json")).unwrap())
+                .unwrap();
+        assert_eq!(trust["rootPqKey"].is_string(), profile == "pq", "{trust}");
+
+        let r = cmd(
+            dir,
+            "en",
+            &[
+                "release",
+                "sign",
+                "--version",
+                "0.2.0",
+                "--installer",
+                "windows-x86_64=Alligator_0.2.0_x64-setup.exe",
+                "--base-url",
+                "http://127.0.0.1:8080/dl/",
+                "--notes",
+                "Fixes",
+            ],
+        );
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(
+            r.err.contains("update 0.2.0 signed (1 installers"),
+            "{}",
+            r.err
+        );
+        let shown = ok(
+            dir,
+            "en",
+            &[
+                "release",
+                "show",
+                "update.cbor",
+                "--trust",
+                "update-trust.json",
+            ],
+        );
+        assert!(shown.contains("version  0.2.0"), "{shown}");
+        assert!(shown.contains("notes    Fixes"), "{shown}");
+        assert!(
+            shown.contains("windows-x86_64  15 bytes  sha256 "),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("http://127.0.0.1:8080/dl/Alligator_0.2.0_x64-setup.exe"),
+            "{shown}"
+        );
+
+        // another root does not accept it, a changed byte neither
+        let other = temp_dir("alligator-release-other");
+        let other_id = ok(other.0.as_path(), "en", &["root", "init", "--classic"]);
+        let wrong = cmd(
+            dir,
+            "en",
+            &["release", "show", "update.cbor", "--root", &other_id],
+        );
+        assert_eq!(wrong.code, 1);
+        assert!(wrong.err.contains("not a valid update"), "{}", wrong.err);
+        let mut b = std::fs::read(dir.join("update.cbor")).unwrap();
+        let n = b.len();
+        b[n - 3] ^= 1;
+        std::fs::write(dir.join("bad.cbor"), b).unwrap();
+        let bad = cmd(
+            dir,
+            "en",
+            &[
+                "release",
+                "show",
+                "bad.cbor",
+                "--trust",
+                "update-trust.json",
+            ],
+        );
+        assert_eq!(bad.code, 1, "{}", bad.out);
+
+        let r = cmd(
+            dir,
+            "en",
+            &["release", "sign", "--version", "1.2", "--installer", "x"],
+        );
+        assert!(r.err.contains("MAJOR.MINOR.PATCH"), "{}", r.err);
+    }
 }

@@ -70,3 +70,116 @@ pub fn no_console_window(cmd: &mut Command) {
     #[cfg(not(windows))]
     let _ = cmd;
 }
+
+/// Ties a started engine to this process: on Windows the child joins a job object that ends
+/// all processes in it once its last handle closes, that is when this process ends, also
+/// after a crash or `TerminateProcess`. Processes the child starts belong to the job too.
+/// Elsewhere nothing happens yet (Linux: `PR_SET_PDEATHSIG`, macOS: kqueue, later).
+pub fn end_with_this_process(child: &std::process::Child) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        let job = job::kill_on_close_job()?;
+        job::assign(job, child.as_raw_handle())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child;
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+mod job {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct BasicLimits {
+        per_process_user_time: i64,
+        per_job_user_time: i64,
+        limit_flags: u32,
+        min_working_set: usize,
+        max_working_set: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct IoCounters {
+        values: [u64; 6],
+    }
+
+    /// `JOBOBJECT_EXTENDED_LIMIT_INFORMATION`.
+    #[repr(C)]
+    #[derive(Default)]
+    struct ExtendedLimits {
+        basic: BasicLimits,
+        io: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory: usize,
+        peak_job_memory: usize,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateJobObjectW(attributes: *mut c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(
+            job: *mut c_void,
+            class: u32,
+            info: *mut c_void,
+            len: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+    }
+
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: u32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+
+    /// One job per process, created on first use; its handle stays open until the
+    /// process ends (then Windows closes it and ends every process in the job).
+    pub(super) fn kill_on_close_job() -> std::io::Result<usize> {
+        static JOB: OnceLock<Result<usize, i32>> = OnceLock::new();
+        let r = JOB.get_or_init(|| {
+            // SAFETY: no attributes, no name; the limits struct is ours and has the size
+            // Windows expects for class 9 (checked in the test of `engine`).
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+                if job.is_null() {
+                    return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
+                }
+                let mut limits = ExtendedLimits::default();
+                limits.basic.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let ok = SetInformationJobObject(
+                    job,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                    (&mut limits as *mut ExtendedLimits).cast(),
+                    size_of::<ExtendedLimits>() as u32,
+                );
+                if ok == 0 {
+                    return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
+                }
+                Ok(job as usize)
+            }
+        });
+        r.map_err(std::io::Error::from_raw_os_error)
+    }
+
+    pub(super) fn assign(job: usize, process: *mut c_void) -> std::io::Result<()> {
+        // SAFETY: `job` is the open job handle from above, `process` the handle of a
+        // child that the caller still holds.
+        let ok = unsafe { AssignProcessToJobObject(job as *mut c_void, process) };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    const _: () = assert!(size_of::<ExtendedLimits>() == 144);
+}

@@ -86,6 +86,7 @@ fn command(group: &str, cmd: &str) -> Option<Command> {
         ("ticket", "create") => Some(ticket_create),
         ("ticket", "show") => Some(ticket_show),
         ("root" | "token", _) => root_command(group, cmd),
+        ("release", c) => crate::release::release_command(c),
         _ => None,
     }
 }

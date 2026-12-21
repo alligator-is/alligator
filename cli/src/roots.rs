@@ -23,7 +23,7 @@ pub const MAX_DAYS: i64 = MAX_TOKEN_DAYS;
 const DEFAULT_ROOT_FILE: &str = "root.root";
 
 /// Errors of the library keep their (English) text.
-fn iss(e: IssueError) -> Fail {
+pub(crate) fn iss(e: IssueError) -> Fail {
     text(e.message)
 }
 
@@ -31,7 +31,7 @@ fn root_path(a: &Args, io: &Io) -> R<std::path::PathBuf> {
     Ok(io.path(&one(a, "file")?.unwrap_or(DEFAULT_ROOT_FILE.into())))
 }
 
-fn open_root(a: &Args, io: &mut Io) -> R<(Root, std::path::PathBuf)> {
+pub(crate) fn open_root(a: &Args, io: &mut Io) -> R<(Root, std::path::PathBuf)> {
     let path = root_path(a, io)?;
     if !path.exists() {
         return Err(fail("rootFileMissing", p!("path" => path.display())));

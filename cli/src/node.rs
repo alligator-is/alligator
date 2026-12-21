@@ -533,7 +533,7 @@ fn log(a: &Args, io: &mut Io) -> R<()> {
 }
 
 /// Value directly or content of a file.
-fn read_arg(s: &str, io: &Io) -> String {
+pub(crate) fn read_arg(s: &str, io: &Io) -> String {
     let p = io.path(s);
     if p.is_file() {
         std::fs::read_to_string(p)

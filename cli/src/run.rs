@@ -14,7 +14,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use alligator::engine::{Started, parse_started, resolve_node_engine};
+use alligator::engine::{Started, end_with_this_process, parse_started, resolve_node_engine};
 use alligator::run::{RunOptions, run_node};
 
 use crate::Io;
@@ -126,6 +126,8 @@ fn run_child(program: &str, args: &[String], io: &mut Io) -> R<()> {
         .stderr(Stdio::inherit())
         .spawn()
         .map_err(|e| fail("engineStart", p!("program" => program, "text" => e)))?;
+    // ends with alligator, also when it is killed; failing that, it just runs as before
+    let _ = end_with_this_process(&child);
     let mut out = BufReader::new(child.stdout.take().expect("stdout"));
     let mut first = String::new();
     out.read_line(&mut first).map_err(text)?;
