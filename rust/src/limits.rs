@@ -210,7 +210,7 @@ pub async fn serve_listener(ln: TcpListener, service: Arc<Service>, cfg: NodeCon
             tokio::time::sleep(Duration::from_millis(10)).await;
             continue;
         };
-        stream.set_nodelay(true).ok();
+        crate::transport::tune_tcp(&stream);
         serve_conn(&node, Box::new(stream), Some(addr));
     }
 }

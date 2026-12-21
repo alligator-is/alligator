@@ -24,7 +24,7 @@ use crate::manifest::{
     create_manifest_cache, decode_manifest, encode_manifest, find_method, manifest_hash,
     verify_manifest,
 };
-use crate::manifest::{KIND_OUTPUT, METHOD_LOOKUP, METHOD_REVOCATIONS};
+use crate::manifest::{KIND_OUTPUT, METHOD_LOOKUP, METHOD_PING, METHOD_REVOCATIONS};
 use crate::noise::{Transport, decrypt, encrypt};
 use crate::revocations::{
     MAX_REVOCATIONS_PER_POLL, RevocationResult, RevocationStore, add_revocation,
@@ -53,6 +53,15 @@ pub const CODE_INTERNAL: u64 = 500;
 /// Local only, never sent.
 pub const CODE_CONNECTION_LOST: u64 = 502;
 pub const CODE_UNREACHABLE: u64 = 503;
+/// The handler ran longer than allowed, or waited that long for credits (SPEC 4, 6.4).
+pub const CODE_TIMEOUT: u64 = 504;
+/// No bytes for this long while calls are open: `$ping` (SPEC 4, PLANUNG LB2).
+pub const DEFAULT_PING_AFTER: Duration = Duration::from_secs(30);
+/// No answer to `$ping` for this long: the connection is lost.
+pub const DEFAULT_PING_TIMEOUT: Duration = Duration::from_secs(30);
+/// Maximum duration of a handler for calls and NOTIFY, and of a blocked send (SPEC 4,
+/// `limits.handlerTimeoutS`).
+pub const DEFAULT_HANDLER_TIMEOUT: Duration = Duration::from_secs(300);
 /// Local only, never sent (600–999, SPEC 6.4): an item or a result violates `item` or
 /// `result` from `$describe` (9.3). The message names the place, e.g. `result.total: type`.
 pub const CODE_SCHEMA: u64 = 600;
@@ -215,6 +224,8 @@ pub struct Service {
     pub items: HashMap<u64, Value>,
     /// Schema of the result per method (`result`, 7.2, 9.3).
     pub results: HashMap<u64, Value>,
+    /// `timeoutS` per method from the description (SPEC 4, 7.2): `None` = no limit.
+    pub timeouts: HashMap<u64, Option<Duration>>,
 }
 
 /// Checks the methods and builds manifest and hash (streams only with kind 1 to 3).
@@ -250,6 +261,7 @@ pub fn create_service(
     let mut inputs = HashMap::new();
     let mut items = HashMap::new();
     let mut results = HashMap::new();
+    let mut timeouts = HashMap::new();
     for m in methods {
         if let Some(Value::Map(d)) = &m.describe {
             for (k, s) in d {
@@ -258,6 +270,13 @@ pub fn create_service(
                     Value::Text(t) if t == "input" => _ = inputs.insert(m.id, s.clone()),
                     Value::Text(t) if t == "item" => _ = items.insert(m.id, s.clone()),
                     Value::Text(t) if t == "result" => _ = results.insert(m.id, s.clone()),
+                    Value::Text(t) if t == "timeoutS" => {
+                        let n = match s {
+                            Value::Int(n) => (*n).clamp(0, 86_400) as u64,
+                            _ => 0,
+                        };
+                        timeouts.insert(m.id, (n > 0).then(|| Duration::from_secs(n)));
+                    }
                     _ => {}
                 }
             }
@@ -277,6 +296,7 @@ pub fn create_service(
         inputs,
         items,
         results,
+        timeouts,
     }))
 }
 
@@ -317,6 +337,15 @@ pub struct RpcConfig {
     /// Own record and record store (SPEC 2, 7.1; lookup.rs): answers `$lookup`;
     /// every connection registers there for the one hop.
     pub lookup: Option<Arc<crate::lookup::Lookup>>,
+    /// Calls open and nothing received for this long: `$ping` (SPEC 4, PLANUNG LB2);
+    /// `None` = never.
+    pub ping_after: Option<Duration>,
+    /// No answer to `$ping` for this long: the connection is lost (`502` locally).
+    pub ping_timeout: Duration,
+    /// Maximum duration of handlers for calls and NOTIFY, and of a blocked send in a
+    /// stream (SPEC 4, PLANUNG LB3/LB4); `timeoutS` in `$describe` replaces it per method.
+    /// `None` = no limit.
+    pub handler_timeout: Option<Duration>,
 }
 
 impl Default for RpcConfig {
@@ -334,6 +363,9 @@ impl Default for RpcConfig {
             revocations: None,
             audit: None,
             lookup: None,
+            ping_after: Some(DEFAULT_PING_AFTER),
+            ping_timeout: DEFAULT_PING_TIMEOUT,
+            handler_timeout: Some(DEFAULT_HANDLER_TIMEOUT),
         }
     }
 }
@@ -362,6 +394,8 @@ struct EntryData {
     out_fault: Option<CallError>,
     /// caller: slot under `max_outbound`, freed together with the ID
     slot: Option<OwnedSemaphorePermit>,
+    /// callee: longest wait for credits when sending (PLANUNG LB4); `None` = no limit
+    send_timeout: Option<Duration>,
 }
 
 /// A call on one side. Always lock `State` first, then `data`.
@@ -387,6 +421,10 @@ struct State {
     /// being drained (SPEC 5.2)
     draining: bool,
     last: Instant,
+    /// last received message (for `$ping`, PLANUNG LB2)
+    last_recv: Instant,
+    /// a `$ping` is under way
+    pinging: bool,
     reader: Option<AbortHandle>,
     /// closed mode: peer admitted (8.10)
     admitted: bool,
@@ -433,6 +471,8 @@ pub struct RpcInner {
     /// own tokens by token-ref
     own: Mutex<HashMap<Vec<u8>, TokenBundle>>,
     lookup: Option<Arc<crate::lookup::Lookup>>,
+    ping_timeout: Duration,
+    handler_timeout: Option<Duration>,
 }
 
 /// A connection over which both sides send calls (cheap to clone).
@@ -477,6 +517,8 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             closed: false,
             draining: false,
             last: Instant::now(),
+            last_recv: Instant::now(),
+            pinging: false,
             reader: None,
             admitted,
             pending: Vec::new(),
@@ -491,6 +533,8 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         remote_addr,
         own: Mutex::new(own),
         lookup: cfg.lookup,
+        ping_timeout: cfg.ping_timeout,
+        handler_timeout: cfg.handler_timeout,
     });
     if let (Some(l), Some(p)) = (&c.lookup, &c.peer) {
         crate::lookup::lookup_conn_opened(l, p, Arc::downgrade(&c));
@@ -500,6 +544,9 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     c.state.lock().unwrap().reader = Some(reader.abort_handle());
     if let Some(t) = cfg.idle_timeout {
         tokio::spawn(idle_loop(c.clone(), t));
+    }
+    if let Some(t) = cfg.ping_after {
+        tokio::spawn(ping_loop(c.clone(), t));
     }
     start_access(&c);
     start_revocation_poll(&c);
@@ -755,7 +802,11 @@ async fn read_loop(c: RpcConn, mut read: ReadHalf<BoxStream>) {
             break;
         };
         c.live.send_replace(true); // lift the send block (B7)
-        c.state.lock().unwrap().last = Instant::now();
+        {
+            let mut st = c.state.lock().unwrap();
+            st.last = Instant::now();
+            st.last_recv = st.last;
+        }
         let Ok(frames) = decode_frames(&pt) else {
             audit_conn(&c, "conn", "protocol");
             break;
@@ -840,6 +891,7 @@ fn new_entry(
             result_schema: None,
             out_fault: None,
             slot,
+            send_timeout: None,
         }),
         changed: watch::Sender::new(0),
     })
@@ -857,6 +909,7 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
             && (!st.admitted || st.hello_load)
             && method != METHOD_TOKEN
             && method != METHOD_PRESENT
+            && method != METHOD_PING
         {
             st.pending.push((id, method, args));
             return true;
@@ -900,6 +953,11 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
         METHOD_PRESENT => Some((
             "$present".into(),
             handler(|call: Call| async move { present_answer(&call.conn, &call.args).await }),
+        )),
+        // always answered, also before admission, without rights (SPEC 4, PLANUNG LB2)
+        METHOD_PING => Some((
+            "$ping".into(),
+            handler(|_| std::future::ready(Ok(Value::Null))),
         )),
         _ => c.service.handlers.get(&method).cloned(),
     };
@@ -961,6 +1019,15 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
         d.item_schema = c.service.items.get(&method).cloned();
         d.result_schema = c.service.results.get(&method).cloned();
     }
+    // Maximum duration (PLANUNG LB3): `timeoutS` of the method, otherwise the default of
+    // the node for calls; streams may run long (watch, terminal). Blocked sending (LB4):
+    // only with `timeoutS` of the method, since a reader may pause (video, download).
+    let limit = c.service.timeouts.get(&method).copied();
+    let deadline = limit.unwrap_or(match h {
+        Handler::Stream(..) => None,
+        _ => c.handler_timeout,
+    });
+    e.data.lock().unwrap().send_timeout = limit.flatten();
     // The handler runs in its own task: cancellation via its AbortHandle, a crash
     // (panic) results in 500.
     let fut = match h {
@@ -984,7 +1051,18 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
     drop(st);
     let c2 = c.clone();
     tokio::spawn(async move {
-        let res = match inner.await {
+        let mut inner = inner;
+        let joined = match deadline {
+            None => (&mut inner).await,
+            Some(d) => match tokio::time::timeout(d, &mut inner).await {
+                Ok(j) => j,
+                Err(_) => {
+                    inner.abort(); // too long: cancelled, ERROR 504 (SPEC 4)
+                    Ok(Err(call_error(CODE_TIMEOUT, None)))
+                }
+            },
+        };
+        let res = match joined {
             Ok(r) => r,
             Err(j) if j.is_panic() => {
                 // text only to the hook; 500 goes out without details (SPEC 9.3)
@@ -1110,11 +1188,28 @@ fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
     let task = tokio::spawn(fut);
     st.notes.insert(n, task.abort_handle());
     drop(st);
+    let deadline = c
+        .service
+        .timeouts
+        .get(&method)
+        .copied()
+        .unwrap_or(c.handler_timeout);
     // The end of the handler (also crash or cancellation) frees the slot; errors and
     // crashes only go to the hook, never to the other side (SPEC 6.2).
     let c2 = c.clone();
     tokio::spawn(async move {
-        match task.await {
+        let mut task = task;
+        let joined = match deadline {
+            None => (&mut task).await,
+            Some(d) => match tokio::time::timeout(d, &mut task).await {
+                Ok(j) => j,
+                Err(_) => {
+                    task.abort(); // too long (SPEC 4): cancelled, only the hook hears of it
+                    Ok(Err(call_error(CODE_TIMEOUT, None)))
+                }
+            },
+        };
+        match joined {
             Ok(Err(err)) => report_handler_error(&c2, &name, &err),
             Err(j) if j.is_panic() => report_handler_error(&c2, &name, &panic_error(j)),
             _ => {}
@@ -1157,6 +1252,17 @@ async fn open_call(
     kind: u8,
     args: Vec<Value>,
 ) -> Result<EntryRef, CallError> {
+    open_call_with(c, method, kind, args, true).await
+}
+
+/// `slot = false` only for `$ping`.
+async fn open_call_with(
+    c: &RpcConn,
+    method: u64,
+    kind: u8,
+    args: Vec<Value>,
+    slot: bool,
+) -> Result<EntryRef, CallError> {
     let lost = || call_error(CODE_CONNECTION_LOST, None);
     wait_live(c).await?;
     let probe = Frame::Call {
@@ -1173,12 +1279,14 @@ async fn open_call(
     let Frame::Call { args, .. } = probe else {
         unreachable!()
     };
-    let slot = {
+    let slot = if slot {
         let mut done = c.done.subscribe();
-        tokio::select! {
+        Some(tokio::select! {
             p = c.slots.clone().acquire_owned() => p.map_err(|_| lost())?,
             _ = done.wait_for(|d| *d) => return Err(lost()),
-        }
+        })
+    } else {
+        None
     };
     let e = {
         let mut st = c.state.lock().unwrap();
@@ -1189,7 +1297,7 @@ async fn open_call(
         while st.out.contains_key(&id) {
             id += 2; // smallest free ID (SPEC 6.1)
         }
-        let e = new_entry(id, false, kind, Some(slot), None);
+        let e = new_entry(id, false, kind, slot, None);
         st.out.insert(id, e.clone());
         e
     };
@@ -1330,6 +1438,16 @@ pub async fn stream_send(s: &Stream, value: Value) -> Result<(), CallError> {
     let Frame::Item { value, .. } = item else {
         unreachable!()
     };
+    // callee: waiting for credits longer than the maximum duration ends the call (LB4)
+    let until = if s.e.callee {
+        s.e.data
+            .lock()
+            .unwrap()
+            .send_timeout
+            .map(|d| tokio::time::Instant::now() + d)
+    } else {
+        None
+    };
     loop {
         let mut rx = s.e.changed.subscribe();
         let r = step_entry(&s.c, &s.e, CallEvent::SendItem(value.clone()), None);
@@ -1338,9 +1456,15 @@ pub async fn stream_send(s: &Stream, value: Value) -> Result<(), CallError> {
             Some(LocalError::Invalid) => {
                 return Err(end_error(&s.e, &s.e.data.lock().unwrap()));
             }
-            Some(LocalError::Blocked) => {
-                let _ = rx.changed().await;
-            }
+            Some(LocalError::Blocked) => match until {
+                None => _ = rx.changed().await,
+                Some(t) => {
+                    if tokio::time::timeout_at(t, rx.changed()).await.is_err() {
+                        step_entry(&s.c, &s.e, CallEvent::Fail(CODE_TIMEOUT), None);
+                        return Err(call_error(CODE_TIMEOUT, None));
+                    }
+                }
+            },
         }
     }
 }
@@ -1635,6 +1759,58 @@ pub fn drain_rpc(c: &RpcConn, grace: Duration) {
 
 /// Closes the connection as soon as no calls are open and nothing came or went
 /// for `timeout` (idle timeout, draining per SPEC 5.2).
+/// Sign of life while calls are open (SPEC 4, PLANUNG LB2): open calls (own or incoming)
+/// and nothing received for `after` → `$ping`; no answer within `ping_timeout` → lost.
+/// Idle connections never ping (0 bytes).
+async fn ping_loop(c: RpcConn, after: Duration) {
+    let mut tick = tokio::time::interval((after / 4).max(Duration::from_millis(5)));
+    loop {
+        tick.tick().await;
+        let due = {
+            let mut st = c.state.lock().unwrap();
+            if st.closed {
+                return;
+            }
+            let due = !st.pinging
+                && (!st.inbound.is_empty() || !st.out.is_empty())
+                && st.last_recv.elapsed() >= after;
+            if due {
+                st.pinging = true;
+            }
+            due
+        };
+        if due {
+            let c2 = c.clone();
+            tokio::spawn(async move {
+                if ping(&c2).await {
+                    c2.state.lock().unwrap().pinging = false;
+                } else {
+                    close_rpc(&c2); // lost: open calls end with 502
+                }
+            });
+        }
+    }
+}
+
+/// `$ping` without a slot under `max_outbound` (64 quiet streams must not hold it up);
+/// any answer counts, also an ERROR. false: no answer in time.
+async fn ping(c: &RpcConn) -> bool {
+    let t = tokio::time::Instant::now() + c.ping_timeout;
+    let e =
+        match tokio::time::timeout_at(t, open_call_with(c, METHOD_PING, KIND_CALL, vec![], false))
+            .await
+        {
+            Ok(Ok(e)) => e,
+            _ => return false,
+        };
+    let guard = AbortGuard { c: c.clone(), e };
+    match tokio::time::timeout_at(t, result_of(&guard.e)).await {
+        Ok(Err(e)) if e.code == CODE_CONNECTION_LOST => false,
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
 async fn idle_loop(c: RpcConn, timeout: Duration) {
     let mut tick = tokio::time::interval((timeout / 4).max(Duration::from_millis(5)));
     loop {

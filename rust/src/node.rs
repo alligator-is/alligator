@@ -39,6 +39,8 @@ pub struct NodeSetup {
     pub max_inbound: usize,
     pub max_buffered_bytes: usize,
     pub idle_timeout: Option<Duration>,
+    /// Maximum duration of handlers and blocked sends (SPEC 4; `None` = never).
+    pub handler_timeout: Option<Duration>,
     /// Addresses from `listen` as `host:port`.
     pub listen: Vec<String>,
     /// Own record and record store for `$lookup` (SPEC 2, 7.1).
@@ -188,6 +190,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     );
     let held = load_held(&held_dir(&n.path)).map_err(|e| e.to_string())?;
     let idle = l("idleTimeoutS");
+    let handler = l("handlerTimeoutS");
     Ok(NodeSetup {
         identity,
         handshake: HandshakeConfig {
@@ -216,6 +219,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         max_inbound: l("inboundCalls") as usize,
         max_buffered_bytes: l("bufferedBytes") as usize,
         idle_timeout: (idle > 0).then(|| Duration::from_secs(idle as u64)),
+        handler_timeout: (handler > 0).then(|| Duration::from_secs(handler as u64)),
         listen: c
             .listen
             .iter()
@@ -255,6 +259,7 @@ pub fn node_rpc_config(n: &NodeSetup) -> RpcConfig {
         max_inbound: n.max_inbound,
         max_buffered_bytes: n.max_buffered_bytes,
         idle_timeout: n.idle_timeout,
+        handler_timeout: n.handler_timeout,
         tokens: n.admin.lock().unwrap().held.clone(),
         ..RpcConfig::default()
     }

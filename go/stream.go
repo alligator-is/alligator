@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"time"
 )
 
 // Stream is a running call with stream.
@@ -87,6 +88,12 @@ func StreamSend(ctx context.Context, s *Stream, v any) error {
 	if b, err := EncodeFrames(Frame{Type: FrameItem, ID: s.e.id, Value: v}); err != nil || len(b) > MaxPlaintext {
 		return ErrValue
 	}
+	var expired <-chan time.Time // callee: waiting for credits too long ends the call (LB4)
+	if s.e.callee && s.e.sendTimeout > 0 {
+		t := time.NewTimer(s.e.sendTimeout)
+		defer t.Stop()
+		expired = t.C
+	}
 	for {
 		if ctx.Err() != nil {
 			return abort(ctx, s) // check cancellation before every step (SPEC 6, 0.16)
@@ -109,6 +116,9 @@ func StreamSend(ctx context.Context, s *Stream, v any) error {
 		case <-wait:
 		case <-ctx.Done():
 			return abort(ctx, s)
+		case <-expired:
+			failEntry(s.c, s.e, CodeTimeout)
+			return NewCallError(CodeTimeout, "")
 		}
 	}
 }

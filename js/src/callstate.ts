@@ -8,7 +8,7 @@ import type { Frame } from "./frames.ts";
 import { KIND } from "./manifest.ts";
 
 /** Error codes (SPEC 6.4). */
-export const CODE = { badRequest: 400, forbidden: 403, notFound: 404, tooMany: 429, canceled: 499, internal: 500, connectionLost: 502, unreachable: 503 } as const;
+export const CODE = { badRequest: 400, forbidden: 403, notFound: 404, tooMany: 429, canceled: 499, internal: 500, connectionLost: 502, unreachable: 503, timeout: 504 } as const;
 export const FIRST_APP_ERROR_CODE = 1000;
 
 /** May the code be sent? 400–599 except 502, or from 1000. */

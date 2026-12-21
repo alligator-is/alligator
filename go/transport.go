@@ -99,9 +99,15 @@ type AcceptConfig struct {
 // An error makes the handshake fail silently.
 type Respond func(helloI, remoteStatic []byte) ([]byte, error)
 
-func setNoDelay(c net.Conn) {
+// KeepAlive of every TCP connection (SPEC 4, PLANUNG LB1): a dead other side is noticed
+// after about 60 s without a byte in the protocol.
+var KeepAlive = net.KeepAliveConfig{Enable: true, Idle: 30 * time.Second, Interval: 10 * time.Second, Count: 3}
+
+// tuneTCP: no delay (frames are bundled already, SPEC 5) and keepalive.
+func tuneTCP(c net.Conn) {
 	if t, ok := c.(*net.TCPConn); ok {
 		t.SetNoDelay(true)
+		t.SetKeepAliveConfig(KeepAlive)
 	}
 }
 
@@ -122,7 +128,7 @@ func Dial(ctx context.Context, network, addr string, cfg HandshakeConfig, hello 
 
 // Initiate performs the handshake as initiator on an existing connection.
 func Initiate(ctx context.Context, conn net.Conn, cfg HandshakeConfig, hello []byte) (*SecureConn, []byte, error) {
-	setNoDelay(conn)
+	tuneTCP(conn)
 	deadline := time.Now().Add(HandshakeTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
@@ -154,7 +160,7 @@ func Initiate(ctx context.Context, conn net.Conn, cfg HandshakeConfig, hello []b
 // Accept performs the handshake as responder. If it fails, the connection is closed
 // without an answer after a random waiting time (SPEC 4).
 func Accept(conn net.Conn, cfg AcceptConfig, respond Respond) (*SecureConn, error) {
-	setNoDelay(conn)
+	tuneTCP(conn)
 	timeout := cfg.Timeout
 	if timeout == 0 {
 		timeout = HandshakeTimeout

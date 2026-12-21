@@ -171,6 +171,10 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if idle == 0 {
 		idle = -1 // 0 in node.json means: never
 	}
+	handler := time.Duration(l.HandlerTimeoutS) * time.Second
+	if handler == 0 {
+		handler = -1
+	}
 	listen := make([]string, len(c.Listen))
 	var listenMa [][]byte
 	for i, m := range c.Listen {
@@ -202,6 +206,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 			MaxInbound:       int(l.InboundCalls),
 			MaxBufferedBytes: int(l.BufferedBytes),
 			IdleTimeout:      idle,
+			HandlerTimeout:   handler,
 			Tokens:           held,
 			Lookup:           lookup,
 		},

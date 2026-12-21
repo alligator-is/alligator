@@ -152,9 +152,25 @@ async fn dial_tcp<A: ToSocketAddrs>(
     let stream = TcpStream::connect(addr)
         .await
         .map_err(|_| TransportError::Handshake)?;
-    stream.set_nodelay(true).ok();
+    tune_tcp(&stream);
     let remote = stream.peer_addr().ok();
     Ok((Box::new(stream), remote))
+}
+
+/// Keepalive of a TCP connection (SPEC 4, PLANUNG LB1): a dead other side is noticed after
+/// about 60 s without a byte in the protocol: probes after 30 s of silence, every 10 s,
+/// 3 probes. Windows takes 10 probes (socket2 cannot set the number there), so every 3 s.
+pub const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
+
+/// No delay (frames are bundled already, SPEC 5) and keepalive.
+pub fn tune_tcp(s: &TcpStream) {
+    s.set_nodelay(true).ok();
+    let ka = socket2::TcpKeepalive::new().with_time(KEEPALIVE_IDLE);
+    #[cfg(windows)]
+    let ka = ka.with_interval(Duration::from_secs(3));
+    #[cfg(not(windows))]
+    let ka = ka.with_interval(Duration::from_secs(10)).with_retries(3);
+    socket2::SockRef::from(s).set_tcp_keepalive(&ka).ok();
 }
 
 /// Handshake as initiator on an existing connection.
@@ -163,7 +179,7 @@ pub async fn initiate(
     cfg: &HandshakeConfig<'_>,
     hello: &[u8],
 ) -> Result<(SecureConn, Vec<u8>), TransportError> {
-    stream.set_nodelay(true).ok();
+    tune_tcp(&stream);
     let remote = stream.peer_addr().ok();
     initiate_stream(Box::new(stream), remote, cfg, hello).await
 }

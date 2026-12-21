@@ -21,6 +21,8 @@ pub const METHOD_LOOKUP: u64 = 2;
 pub const METHOD_REVOCATIONS: u64 = 3;
 pub const METHOD_DESCRIBE: u64 = 4;
 pub const METHOD_PRESENT: u64 = 5;
+/// Sign of life while calls are open (SPEC 4, 7.1): `[]` → `null`.
+pub const METHOD_PING: u64 = 6;
 pub const FIRST_APP_METHOD_ID: u64 = 8;
 
 /// Upper bound of the manifest cache (PLANUNG S5).

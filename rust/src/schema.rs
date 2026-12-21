@@ -409,6 +409,12 @@ pub fn describe_fault(d: &Value) -> Option<String> {
     if !matches!(d, Value::Map(_)) {
         return Some("description: schema".into());
     }
+    // maximum duration of the handler in seconds (SPEC 4, 7.2), 0 = none
+    if let Some(t) = get(d, "timeoutS")
+        && !matches!(t, Value::Int(n) if (0..=86_400).contains(n))
+    {
+        return Some("timeoutS: range".into());
+    }
     for k in ["args", "item", "input", "result"] {
         let Some(s) = get(d, k) else { continue };
         if let Some(f) = schema_fault(s) {

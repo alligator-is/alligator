@@ -15,7 +15,7 @@ const min = { v: 1, seed: "node.seed", appKey: "mein-netz" };
 
 const nodeCases: Array<[string, unknown]> = [
 	["minimal", min],
-	["complete", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, datalogTimeMs: 10 }, metadata: 0, local: "admin.sock", adminRemote: true, mdns: false, pkarr: ["https://relay.example.org", "http://127.0.0.1:6881/"], announce: ["/dns4/knoten.example.org/tcp/443", "/ip6/2001:db8::1/tcp/4100"] }],
+	["complete", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, handlerTimeoutS: 0, datalogTimeMs: 10 }, metadata: 0, local: "admin.sock", adminRemote: true, mdns: false, pkarr: ["https://relay.example.org", "http://127.0.0.1:6881/"], announce: ["/dns4/knoten.example.org/tcp/443", "/ip6/2001:db8::1/tcp/4100"] }],
 	["classic with both kinds of roots", { ...min, profile: "classic", roots: [classic7, pq7] }],
 	["root in upper case becomes lower case", { ...min, roots: [pq7.toUpperCase()] }],
 	["1.0 and 1e3 are integers", '{"v": 1.0, "seed": "node.seed", "appKey": "mein-netz", "limits": {"connections": 1e3, "handshakes": 6.4e1}}'],
@@ -39,7 +39,7 @@ const nodeCases: Array<[string, unknown]> = [
 	["announce too many", { ...min, announce: Array.from({ length: 17 }, (_, i) => `/ip4/1.2.3.4/tcp/${i + 1}`) }],
 	["bad addresses", { ...min, listen: ["/ip4/1.2.3/tcp/1", "/ip4/01.2.3.4/tcp/1", "/ip4/1.2.3.4/tcp/65536", "/ip4/1.2.3.4/udp/1", "/ip6/fe80::1%eth0/tcp/1", "/ip6/1::2::3/tcp/1", "/dns/-x.example/tcp/1", "/ip4/1.2.3.4/tcp/01", "ip4/1.2.3.4/tcp/1", 4100] }],
 	["roots: broken, duplicate, classic in profile pq", { ...min, roots: ["bxyz", pq7, pq7, classic7, "b" + "a".repeat(55)] }],
-	["limits wrong", { ...min, limits: { tokenSize: 100, tokenBlocks: 2.5, datalogTimeMs: "5", unbekannt: 1, connections: true, idleTimeoutS: -1 } }],
+	["limits wrong", { ...min, limits: { tokenSize: 100, tokenBlocks: 2.5, datalogTimeMs: "5", unbekannt: 1, connections: true, idleTimeoutS: -1, handlerTimeoutS: 86_401 } }],
 	["limits not an object", { ...min, limits: [] }],
 	["access wrong type and empty", { ...min, access: 5 }],
 	["access empty", { ...min, access: "" }],

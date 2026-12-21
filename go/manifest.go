@@ -30,6 +30,7 @@ const (
 	MethodRevocations = 3
 	MethodDescribe    = 4
 	MethodPresent     = 5
+	MethodPing        = 6 // sign of life while calls are open (SPEC 4, 7.1): [] → null
 	FirstAppMethodID  = 8
 )
 

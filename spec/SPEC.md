@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.69)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.70)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -538,20 +538,33 @@ und braucht bei Peers keine PQ-Signaturen.
   Verbindungen SOLLEN nach einem Idle-Timeout geschlossen und bei Bedarf neu
   aufgebaut werden. Offen gehalten werden nur Verbindungen, die für NAT-Bindings
   nötig sind.
-- **Lebendigkeit in drei Ebenen** (eingeplant 2026-12-21, A.2; noch nicht umgesetzt):
+- **Lebendigkeit in drei Ebenen** (seit 0.70; PLANUNG 66):
   1. Jeder Transport MUSS eine tote Gegenstelle innerhalb von etwa 60 s erkennen, auf
-     seine Art und ohne Bytes im Protokoll: TCP mit Keepalive (z. B. nach 30 s, 3
-     Proben im Abstand von 10 s), QUIC mit seiner Leerlauf-Frist, WebSocket mit
-     Ping/Pong; der lokale Transport braucht nichts.
-  2. Fristen pro Aufruf beim Aufgerufenen, unabhängig vom Transport (9.2): eine
-     Höchstdauer für Handler (Standard pro Knoten, in `$describe` pro Methode änderbar,
-     danach `ERROR 504` und Abbruch des Handlers) und eine Frist für blockiertes Senden,
-     wenn der Leser keine Credits mehr gibt.
-  3. Lebenszeichen nur bei offenen Aufrufen: Kommt bei offenen Aufrufen 30 s lang nichts
-     an, ruft der Knoten `$ping` (ID 6) auf; ohne Antwort innerhalb der Frist gilt die
-     Verbindung als verloren (`502` lokal). Im Leerlauf bleibt es bei 0 Byte. Das deckt
-     Relays (13.3; das Keepalive reicht dort nur bis zum Relay) und hängende Programme
-     ab, deren Rechner noch Keepalives beantwortet.
+     seine Art und ohne Bytes im Protokoll: TCP mit Keepalive auf beiden Seiten (nach
+     30 s Ruhe, 3 Proben im Abstand von 10 s; wo sich die Zahl der Proben nicht setzen
+     lässt, kürzere Abstände, z. B. unter Windows 10 Proben alle 3 s), QUIC mit seiner
+     Leerlauf-Frist, WebSocket mit Ping/Pong; der lokale Transport braucht nichts.
+  2. Fristen pro Aufruf beim Aufgerufenen, unabhängig vom Transport (9.2):
+     - **Höchstdauer**: Aufrufe (kind 0) und NOTIFY-Handler enden nach
+       `limits.handlerTimeoutS` (Standard 300 s, 0 = nie). Der Knoten bricht den Handler
+       ab und sendet `ERROR 504` (bei NOTIFY nichts; nur der Hook erfährt es). Streams
+       (kind 1–3) haben keine Gesamtdauer, weil sie lange laufen dürfen (`node.load.watch`,
+       ein Terminal über Duplex). `"timeoutS"` in `$describe` (7.2) ersetzt den Standard
+       je Methode für jede Art (0 = nie).
+     - **Blockiertes Senden**: Wartet der Aufgerufene beim Senden eines Items länger als
+       `timeoutS` der Methode auf Credits, endet der Aufruf mit `ERROR 504`. Nur mit
+       `timeoutS`, nicht mit dem Standard: Ein Leser, der keine Credits gibt, macht Pause
+       (Video, Download), und das darf beliebig lange dauern.
+  3. Lebenszeichen nur bei offenen Aufrufen: Hat eine Seite offene Aufrufe (eigene oder
+     eingehende) und 30 s lang nichts empfangen, ruft sie `$ping` (ID 6) auf, höchstens
+     einen zugleich. Jede Antwort zählt, auch `ERROR` (z. B. `429`). Kommt 30 s lang keine,
+     gilt die Verbindung als verloren: Sie schließt, alle Aufrufe enden lokal mit `502`.
+     Der Ping belegt keinen Platz unter den eigenen offenen Aufrufen (6.5), sonst könnten
+     ruhige Streams ihn aufhalten. `$ping` wird immer beantwortet, auch vor der Zulassung
+     (8.10) und ohne Prüfung der Rechte. Im Leerlauf bleibt es bei 0 Byte. Das deckt
+     Relays (13.3; das Keepalive reicht dort nur bis zum Relay) und hängende Programme ab,
+     deren Rechner noch Keepalives beantwortet. Ein pausierter, aber lebender Leser
+     beantwortet den Ping; die Pause bleibt also erlaubt.
 
 ### 5.1 Verbindungsfehler
 
@@ -857,7 +870,7 @@ ERROR [4,5,499]          ──────────▶
 | 499  | vom Aufrufer abgebrochen                  |
 | 500  | Fehler im Handler                         |
 | 503  | Ziel nicht erreichbar (Relay, Abschnitt 13.3) |
-| 504  | Höchstdauer des Handlers überschritten (eingeplant, 4 und 9.2) |
+| 504  | Höchstdauer des Handlers überschritten oder zu lange ohne Credits (4, 9.2) |
 | 502  | Verbindung verloren – **nur lokal**, wird nie gesendet (Abschnitt 5.1) |
 
 Codes 400–599 sind für das Protokoll reserviert. Codes ab 1000 sind frei für
@@ -963,7 +976,7 @@ bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen.
 | 3  | `$revocations`| 2    | `[root-id, since: uint]` | Items: Einträge mit `seq > since`, aufsteigend; Ergebnis: höchste `seq`, `null` bei unbekanntem Root (8.8) | immer¹ (mit Rate-Limit) |
 | 4  | `$describe`   | 0    | `[]`                        | Map: Name → Beschreibung (7.2)   | immer¹       |
 | 5  | `$present`    | 0    | `[[* token-ref]]`           | `null` (nach der Prüfung)        | immer        |
-| 6  | `$ping`       | 0    | `[]`                        | `null` (eingeplant, 4)           | immer        |
+| 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | immer        |
 | 7  | –            | –    | –                           | –                                | reserviert   |
 
 ¹ Im geschlossenen Modus (Abschnitt 8.10) erst, wenn der Peer zugelassen ist.
@@ -1022,7 +1035,8 @@ description = {? "desc": tstr, ? "usage": tstr,
                 ? "input": schema,    ; Items des Eingabe-Streams (kind 1, 3)
                 ? "result": schema,
                 ? "idempotent": bool, ; mehrfach ausführen schadet nicht (13.1, 13.5)
-                ? "needs": needs}   ; must, should, important (13.5)
+                ? "needs": needs,   ; must, should, important (13.5)
+                ? "timeoutS": 0..86400} ; Höchstdauer in s, 0 = nie (4)
 ```
 
 Ein **Schema** ist eine kleine CBOR-Beschreibung, keine vollständige CDDL:
@@ -2074,7 +2088,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `handshakeRate` | 10 | 1–10 000 | | `datalogFacts` | 1000 | 1–100 000 |
 | `idleTimeoutS` | 300 | 0–86 400 (0 = nie) | | `datalogIterations` | 100 | 1–10 000 |
 | `inboundCalls` | 64 | 1–4096 | | `datalogTimeMs` | 5 | 1–1000 |
-| `admissionS` | 10 | 1–60 (Frist bis zur Zulassung, 8.10) | | | | |
+| `admissionS` | 10 | 1–60 (Frist bis zur Zulassung, 8.10) | | `handlerTimeoutS` | 300 | 0–86 400 (0 = nie; Höchstdauer, 4) |
 
 - **Streng**: Unbekannte Schlüssel, auch in `limits`, sind Fehler; so fallen Tippfehler
   auf. Fehlende Werte bekommen den Standard.
@@ -2799,9 +2813,9 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    `alligator run [node.json]` startet einen Knoten in Rust, Node.js oder Go (`--engine`),
    `alligator root|token|ticket|node …` verwaltet ihn (früher `alligator-admin`);
    Offline-Befehle mit Root-Schlüssel und Befehle an laufende Knoten bleiben getrennte
-   Unterbefehle. Danach die **Lebendigkeit in drei Ebenen**
+   Unterbefehle. Danach die **Lebendigkeit in drei Ebenen** (✅ 0.70)
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
-   offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung.
+   offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
    Danach **Phase 4b, NAT**: Port-Mapping, `nat.observed`, `nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
@@ -3160,6 +3174,20 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Lebendigkeit, 0.70, 2026-12-21), in TS, Go und Rust je 8 Tests:
+- `$ping` antwortet `null`, mit Argumenten `400`.
+- Gegenstelle verschwindet bei offenem Aufruf (TCP-Proxy, der alles verschluckt, ohne zu
+  schließen): Der Aufruf endet nach `pingAfter + pingTimeout` mit `502`, die Verbindung
+  ist zu. Ohne Ping hängt derselbe Aufruf (Gegenprobe in Rust).
+- Lebende Gegenstelle mit einem Aufruf, der 600 ms ruht: Pings gehen hinaus, werden
+  beantwortet, die Verbindung bleibt. Leerlauf: keine Nachricht.
+- Handler hängt: `504` nach der Höchstdauer, Handler abgebrochen, Platz wieder frei;
+  `timeoutS` aus `$describe` gilt vor dem Standard.
+- Leser gibt keine Credits: Stream ohne `timeoutS` übersteht 1,5 s Pause bei kurzem
+  Standard; mit `timeoutS: 1` endet er mit `504`.
+- Keepalive eingeschaltet (Rust liest es am Socket zurück); `limits.handlerTimeoutS` in
+  den Vektoren von `config.json`.
 
 Im Code geprüft (sanftes Schließen, 0.69, 2026-12-21):
 - In TS, Go und Rust: ein `NOTIFY` direkt vor dem sanften Schließen kommt an, über TCP und
@@ -3811,7 +3839,8 @@ describe-result = {* tstr => description}
 description    = {? "desc" => tstr, ? "usage" => tstr, ? "args" => schema,
                    ? "item" => schema, ? "input" => schema, ? "result" => schema,
                    ? "idempotent" => bool,
-                   ? "needs" => needs}
+                   ? "needs" => needs,
+                   ? "timeoutS" => 0..86400}
 needs       = {? "must" => requirement, ? "should" => requirement, ? "important" => [* resource]}
             / {? "cpu" => 0..100, ? "ram" => uint, ? "net" => uint}      ; Form aus 0.8 = "should"
 requirement = {? "cpu" => {? "cores" => uint, ? "score" => uint, ? "free" => 0..100},
@@ -3850,6 +3879,16 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.69 → 0.70 (Lebendigkeit)
+
+- **4**: Lebendigkeit normativ: Keepalive auf beiden Seiten, Höchstdauer für Aufrufe und
+  NOTIFY, Frist für blockiertes Senden nur mit `timeoutS` (Pause erlaubt), `$ping` bei
+  offenen Aufrufen ohne Platz unter den eigenen Aufrufen, auch vor der Zulassung.
+- **6.4, 7.1**: `504` und `$ping` nicht mehr „eingeplant“.
+- **7.2**: `timeoutS` in `$describe`.
+- **9.2, 11.4**: Grenze `handlerTimeoutS`.
+- **A.2, A.5**: Lebendigkeit umgesetzt; Prüfung.
 
 ### 0.68 → 0.69 (sanftes Schließen)
 

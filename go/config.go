@@ -27,14 +27,16 @@ type NodeLimits struct {
 	Handshakes         int64 `json:"handshakes"`
 	HandshakeRate      int64 `json:"handshakeRate"`
 	IdleTimeoutS       int64 `json:"idleTimeoutS"`
-	InboundCalls       int64 `json:"inboundCalls"`
-	BufferedBytes      int64 `json:"bufferedBytes"`
-	TokensPerPeer      int64 `json:"tokensPerPeer"`
-	TokenSize          int64 `json:"tokenSize"`
-	TokenBlocks        int64 `json:"tokenBlocks"`
-	DatalogFacts       int64 `json:"datalogFacts"`
-	DatalogIterations  int64 `json:"datalogIterations"`
-	DatalogTimeMs      int64 `json:"datalogTimeMs"`
+	// HandlerTimeoutS is the maximum duration of handlers and blocked sends (SPEC 4); 0 = never.
+	HandlerTimeoutS   int64 `json:"handlerTimeoutS"`
+	InboundCalls      int64 `json:"inboundCalls"`
+	BufferedBytes     int64 `json:"bufferedBytes"`
+	TokensPerPeer     int64 `json:"tokensPerPeer"`
+	TokenSize         int64 `json:"tokenSize"`
+	TokenBlocks       int64 `json:"tokenBlocks"`
+	DatalogFacts      int64 `json:"datalogFacts"`
+	DatalogIterations int64 `json:"datalogIterations"`
+	DatalogTimeMs     int64 `json:"datalogTimeMs"`
 	// AdmissionS is the deadline until admission in closed mode (8.10).
 	AdmissionS int64 `json:"admissionS"`
 }
@@ -94,6 +96,7 @@ var limitRanges = []limitRange{
 	{"handshakes", 64, 1, 65_536, func(l *NodeLimits) *int64 { return &l.Handshakes }},
 	{"handshakeRate", 10, 1, 10_000, func(l *NodeLimits) *int64 { return &l.HandshakeRate }},
 	{"idleTimeoutS", 300, 0, 86_400, func(l *NodeLimits) *int64 { return &l.IdleTimeoutS }},
+	{"handlerTimeoutS", 300, 0, 86_400, func(l *NodeLimits) *int64 { return &l.HandlerTimeoutS }},
 	{"inboundCalls", 64, 1, 4096, func(l *NodeLimits) *int64 { return &l.InboundCalls }},
 	{"bufferedBytes", 8 << 20, 65_536, 1 << 30, func(l *NodeLimits) *int64 { return &l.BufferedBytes }},
 	{"tokensPerPeer", 8, 1, 64, func(l *NodeLimits) *int64 { return &l.TokensPerPeer }},

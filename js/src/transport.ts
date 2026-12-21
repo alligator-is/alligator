@@ -157,9 +157,16 @@ function withTimeout<T>(p: Promise<T>, ms: number, socket: Socket, signal?: Abor
 /** Target of a connection: TCP or local (named pipe or Unix socket, SPEC 11.1). */
 export type Address = { host: string; port: number; family?: 4 | 6 } | { path: string };
 
+/**
+ * Keepalive of every TCP connection (SPEC 4, PLANUNG LB1): probes after 30 s of silence;
+ * interval and number are set by libuv (1 s, 10 probes), so a dead side is noticed after about
+ * 40 s without a byte in the protocol.
+ */
+export const KEEPALIVE_IDLE_MS = 30_000;
+
 /** Opens a connection as initiator and returns the remote side's HELLO_R. `signal` aborts the setup. */
 export async function connect(address: Address, cfg: HandshakeConfig, hello: Uint8Array, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<{ conn: SecureConn; hello: Uint8Array }> {
-	const socket = "path" in address ? netConnect({ path: address.path }) : netConnect({ host: address.host, port: address.port, noDelay: true, ...(address.family ? { family: address.family } : {}) });
+	const socket = "path" in address ? netConnect({ path: address.path }) : netConnect({ host: address.host, port: address.port, noDelay: true, keepAlive: true, keepAliveInitialDelay: KEEPALIVE_IDLE_MS, ...(address.family ? { family: address.family } : {}) });
 	const reader = createFrameReader(socket);
 	const opened = new Promise<void>((resolve, reject) => {
 		socket.once("connect", resolve);
@@ -187,6 +194,7 @@ async function initiate(socket: Socket, reader: FrameReader, opened: Promise<voi
 /** Handshake as responder. If it fails, the connection is closed silently after a random delay (SPEC 4). */
 export async function accept(socket: Socket, opts: AcceptOptions, respond: Respond): Promise<SecureConn> {
 	socket.setNoDelay(true);
+	socket.setKeepAlive(true, KEEPALIVE_IDLE_MS); // nothing for the local transport (pipe)
 	const reader = createFrameReader(socket);
 	try {
 		return await withTimeout(respondHandshake(socket, reader, opts.handshake, respond), opts.timeoutMs ?? HANDSHAKE_TIMEOUT_MS, socket);

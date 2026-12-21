@@ -32,6 +32,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -72,6 +73,7 @@
         "limits": {
           "tokenSize": 8192,
           "idleTimeoutS": 0,
+          "handlerTimeoutS": 0,
           "datalogTimeMs": 10
         },
         "metadata": 0,
@@ -114,6 +116,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 0,
+          "handlerTimeoutS": 0,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -168,6 +171,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -216,6 +220,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -255,6 +260,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -299,6 +305,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -349,6 +356,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -559,6 +567,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -603,6 +612,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -806,7 +816,8 @@
           "datalogTimeMs": "5",
           "unbekannt": 1,
           "connections": true,
-          "idleTimeoutS": -1
+          "idleTimeoutS": -1,
+          "handlerTimeoutS": 86401
         }
       },
       "issues": [
@@ -817,6 +828,10 @@
         [
           "limits.datalogTimeMs",
           "type"
+        ],
+        [
+          "limits.handlerTimeoutS",
+          "range"
         ],
         [
           "limits.idleTimeoutS",
@@ -1060,6 +1075,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -1104,6 +1120,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -1193,6 +1210,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -1237,6 +1255,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -1347,6 +1366,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,
@@ -1412,6 +1432,7 @@
           "handshakes": 64,
           "handshakeRate": 10,
           "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
           "inboundCalls": 64,
           "bufferedBytes": 8388608,
           "tokensPerPeer": 8,

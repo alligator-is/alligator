@@ -76,6 +76,15 @@ func w5Keys(keys []any) []any {
 	return out
 }
 
+// intValue: an integer of any Go type as int64 (false: no integer or too large).
+func intValue(v any) (int64, bool) {
+	if !schemaInt(v) {
+		return 0, false
+	}
+	n, acc := bigNum(v).Int64()
+	return n, acc == big.Exact
+}
+
 func schemaInt(v any) bool {
 	switch v.(type) {
 	case uint64, int64, int, uint, int32, uint32, int16, uint16, int8, uint8:
@@ -529,6 +538,12 @@ func schemaFaultAt(schema any, path []any) *SchemaError {
 func DescribeFault(d any) string {
 	if _, ok := schemaMap(d); !ok {
 		return "description: schema"
+	}
+	// maximum duration of the handler in seconds (SPEC 4, 7.2), 0 = none
+	if t, ok := schemaGet(d, "timeoutS"); ok {
+		if n, isInt := intValue(t); !isInt || n < 0 || n > 86_400 {
+			return "timeoutS: range"
+		}
 	}
 	for _, k := range []string{"args", "item", "input", "result"} {
 		s, ok := schemaGet(d, k)

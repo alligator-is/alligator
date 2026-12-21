@@ -3014,3 +3014,24 @@ Erledigt sanftes Schließen (2026-12-21): nach L22 in TS, Go und Rust, Tests üb
 lokalen Transport; der Befehl schließt sanft. L22 in SPEC 0.69 (6.6) übernommen. Geprüft:
 JS 180 Tests, Go alle Pakete grün, Rust 206 Tests, UI 55 Tests, clippy ohne Warnung.
 
+
+## 66. Lebendigkeit in drei Ebenen (SPEC 4, eingeplant in A.2)
+
+Wunsch: „Weiter mit Lebendigkeit“. Bisher erkennt keine Seite einen Peer, der bei offenen
+Aufrufen verschwindet: Plätze und Speicher bleiben belegt, ein hängender Handler hält einen
+der 64 Plätze, bis der Aufrufer abbricht. Entwurf (entschieden 2026-12-21):
+
+| Punkt | Entscheidung |
+|---|---|
+| LB1 Keepalive | Jede TCP-Verbindung, gewählt und angenommen: Keepalive nach 30 s Ruhe, Proben alle 10 s, 3 Proben (Linux/macOS), also tot nach etwa 60 s. Go `KeepAliveConfig{Idle 30 s, Interval 10 s, Count 3}` an `net.Dialer` und `net.ListenConfig`. Rust über `socket2::SockRef` (schon im Lockfile über `tokio`); unter Windows lässt `socket2` die Zahl der Proben nicht setzen (Windows nimmt 10), darum dort Abstand 3 s (30 + 10 × 3 = 60 s). Node `setKeepAlive(true, 30000)`; Abstand und Zahl setzt libuv selbst (1 s, 10 Proben). Der lokale Transport braucht nichts (der Knoten merkt das Ende des Prozesses sofort). 0 Byte im Protokoll. |
+| LB2 `$ping` | ID 6, kind 0, `[]` → `null`. Jede Verbindung mit offenen Aufrufen (eigenen oder eingehenden, ohne laufende NOTIFY-Handler), die seit `pingAfter` (30 s) nichts empfangen hat, ruft `$ping`; höchstens ein Ping zugleich. Jede Antwort zählt, auch `ERROR` (z. B. `429`). Kommt bis `pingTimeout` (30 s) nichts, gilt die Verbindung als verloren: Sie schließt, alle Aufrufe enden lokal mit `502`. Im Leerlauf (keine Aufrufe) wird nie gepingt, also weiter 0 Byte. Der Ping belegt keinen Platz unter den eigenen offenen Aufrufen (sonst könnten 64 ruhige Streams ihn aufhalten und eine lebende Verbindung fiele weg). Beantwortet wird `$ping` immer, auch vor der Zulassung (8.10) wie `$token`, und ohne Prüfung der Rechte. |
+| LB3 Höchstdauer | Für Aufrufe (kind 0) und NOTIFY-Handler: Standard des Knotens `limits.handlerTimeoutS` = 300 (0–86 400, 0 = nie). Danach bricht der Knoten den Handler ab und sendet `ERROR 504` (bei NOTIFY nichts, nur Abbruch und Meldung an den Hook). Streams (kind 1–3) haben keine Gesamtdauer, weil sie lange laufen dürfen (`node.load.watch`, Terminal über Duplex). `"timeoutS"` in `$describe` je Methode ersetzt den Standard für jede Art (0 = nie; so bekommt auch ein Stream eine Grenze). |
+| LB4 Blockiertes Senden | Wartet ein Handler (Seite des Aufgerufenen) beim Senden eines Items länger als `timeoutS` der Methode auf Credits, endet der Aufruf mit `ERROR 504`; der Handler bekommt den Fehler beim Senden. Gemessen ab dem ersten vergeblichen Versuch, jedes neue Credit setzt die Uhr zurück. **Nur mit `timeoutS` der Methode, nicht mit dem Standard des Knotens** (Befund aus der Frage „wäre bei Streams auch Pause möglich, z. B. bei Video oder Downloads?“): Pause heißt, der Leser gibt keine Credits mehr; das darf beliebig lange dauern. Zuerst galt hier der Standard von 300 s, damit hätte jede Pause über 5 Minuten den Stream mit `504` beendet. Eine tote Gegenseite fangen Keepalive und `$ping` ab (eine pausierte, lebende Seite beantwortet den Ping). Springen (Seek) und Fortsetzen nach Abbruch sind Sache der Anwendung (neuer Aufruf mit Startposition oder Steuerbefehle über Duplex). |
+| LB5 Einstellungen | `RpcConfig`: `pingAfter`/`pingTimeout` (Standard 30 s, 0 bzw. `None` = aus) und `handlerTimeout` (Standard 300 s). Der Knoten setzt `handlerTimeout` aus `limits.handlerTimeoutS`. Tests setzen kurze Zeiten. |
+| LB6 Tests | In allen drei Sprachen: Gegenseite antwortet nicht mehr bei offenem Aufruf (Frames werden verschluckt) → `502` nach `pingAfter + pingTimeout`; lebende Gegenseite mit ruhigem Stream bleibt verbunden (Ping beantwortet); Leerlauf sendet nichts (Zähler der gesendeten Nachrichten); Handler hängt → `504`, Handler abgebrochen; `timeoutS` aus `$describe` gilt; Leser ohne Credits → `504`; `$ping` vor der Zulassung beantwortet. |
+
+Erledigt Lebendigkeit (2026-12-21): LB1–LB6 in TS, Go und Rust (`transport`, `rpc`, `stream`,
+Grenze `handlerTimeoutS` in `config`, Vektoren in `config.json` neu erzeugt), Tests
+`liveness.test.ts`, `liveness_test.go`, `rust/tests/liveness.rs` (je 8). LB4 nach dem
+Befund zu Pausen geändert (Frist nur mit `timeoutS`). In SPEC 0.70 übernommen (4, 6.4,
+7.1, 7.2, 9.2, A.2, A.5).

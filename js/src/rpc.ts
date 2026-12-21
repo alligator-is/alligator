@@ -26,6 +26,12 @@ export { CODE, FIRST_APP_ERROR_CODE, receivedCode, sendableCode } from "./callst
 export const DEFAULT_MAX_INBOUND = 64;
 export const DEFAULT_MAX_OUTBOUND = 64;
 export const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60_000;
+/** Calls open and nothing received for this long → `$ping` (SPEC 4, PLANUNG LB2). */
+export const DEFAULT_PING_AFTER_MS = 30_000;
+/** No answer to `$ping` for this long → the connection is lost. */
+export const DEFAULT_PING_TIMEOUT_MS = 30_000;
+/** Maximum duration of handlers for calls and NOTIFY, and of a blocked send (SPEC 4). */
+export const DEFAULT_HANDLER_TIMEOUT_MS = 5 * 60_000;
 /** Byte budget per connection for ITEMs not yet taken (SPEC 6.5, 9.2). */
 export const DEFAULT_MAX_BUFFERED = 8 * 1024 * 1024;
 /** Wait time before a draining connection without open calls closes (SPEC 5.2). */
@@ -133,6 +139,15 @@ export type RpcConfig = {
 	 * record or the record store; every connection registers there for the single hop.
 	 */
 	lookup?: Lookup;
+	/** Calls open (own or incoming) and nothing received for this long → `$ping` (SPEC 4, PLANUNG LB2); default 30 s, 0 = never. */
+	pingAfterMs?: number;
+	/** No answer to `$ping` for this long → connection lost (502 locally); default 30 s. */
+	pingTimeoutMs?: number;
+	/**
+	 * Maximum duration of handlers for calls and NOTIFY, and of a blocked send in a stream
+	 * (PLANUNG LB3/LB4); `timeoutS` in `$describe` replaces it per method. Default 5 min, 0 = never.
+	 */
+	handlerTimeoutMs?: number;
 };
 
 /**
@@ -167,6 +182,8 @@ type CallEntry = {
 	waiters: Array<() => void>;
 	/** callee: cancel the handler */
 	ac?: AbortController;
+	/** callee: longest wait for credits when sending (LB4); 0 = none */
+	sendTimeoutMs?: number;
 };
 
 /** A running call with a stream, the same structure on both sides. */
@@ -202,6 +219,14 @@ export type RpcConn = {
 	done: Promise<void>;
 	setDone: () => void;
 	last: number;
+	/** last received message (for `$ping`, LB2) */
+	lastRecv: number;
+	/** ID of the `$ping` under way; it takes no slot under maxOutbound */
+	pingId?: number;
+	pingAfterMs: number;
+	pingTimeoutMs: number;
+	handlerTimeoutMs: number;
+	pingTimer?: ReturnType<typeof setInterval>;
 	idleTimer?: ReturnType<typeof setInterval>;
 	/** Is draining (SPEC 5.2): closes as soon as no calls are open anymore. */
 	draining: boolean;
@@ -256,6 +281,10 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		done: new Promise((r) => (setDone = r)),
 		setDone: () => setDone(),
 		last: Date.now(),
+		lastRecv: Date.now(),
+		pingAfterMs: cfg.pingAfterMs ?? DEFAULT_PING_AFTER_MS,
+		pingTimeoutMs: cfg.pingTimeoutMs || DEFAULT_PING_TIMEOUT_MS,
+		handlerTimeoutMs: cfg.handlerTimeoutMs ?? DEFAULT_HANDLER_TIMEOUT_MS,
 		draining: false,
 		queue: [],
 		flushQueued: false,
@@ -285,7 +314,40 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		}, Math.max(10, c.idleTimeoutMs / 4));
 		c.idleTimer.unref?.();
 	}
+	// Sign of life while calls are open (SPEC 4, LB2); idle connections never ping (0 bytes).
+	if (c.pingAfterMs > 0) {
+		c.pingTimer = setInterval(() => {
+			if (c.pingId === undefined && (c.in.size > 0 || c.out.size > 0) && Date.now() - c.lastRecv >= c.pingAfterMs) void ping(c);
+		}, Math.max(5, c.pingAfterMs / 4));
+		c.pingTimer.unref?.();
+	}
 	return c;
+}
+
+/**
+ * `$ping` without a slot under maxOutbound (64 quiet streams must not hold it up); any
+ * answer counts, also an ERROR. No answer within pingTimeoutMs → closed (502 locally).
+ */
+async function ping(c: RpcConn): Promise<void> {
+	let id = c.sc.initiator ? 1 : 0;
+	while (c.out.has(id)) id += 2;
+	const e: CallEntry = { id, callee: false, st: newCallState(false, KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [] };
+	c.pingId = id;
+	c.out.set(id, e);
+	sendFrame(c, { type: "call", id, method: METHOD.ping, args: [] });
+	const signal = AbortSignal.timeout(c.pingTimeoutMs);
+	try {
+		await finalOf(c, e, signal);
+	} catch (err) {
+		if (signal.aborted || isCallError(err, CODE.connectionLost)) return closeRpc(c); // lost: open calls end with 502
+	} finally {
+		if (c.pingId === id) c.pingId = undefined;
+	}
+}
+
+/** Own calls that take a slot under maxOutbound (not the `$ping`). */
+function slotsUsed(c: RpcConn): number {
+	return c.out.size - (c.pingId !== undefined && c.out.has(c.pingId) ? 1 : 0);
 }
 
 /**
@@ -314,6 +376,7 @@ export function closeRpc(c: RpcConn): void {
 	if (c.lookupConn) lookupConnClosed(c.lookup!, c.lookupConn);
 	c.pending.length = 0;
 	if (c.idleTimer) clearInterval(c.idleTimer);
+	if (c.pingTimer) clearInterval(c.pingTimer);
 	if (c.drainTimer) clearInterval(c.drainTimer);
 	c.sc.socket.destroy();
 	for (const e of [...c.out.values(), ...c.in.values()]) stepEntry(c, e, { type: "conn_lost" });
@@ -472,6 +535,7 @@ async function readLoop(c: RpcConn): Promise<void> {
 			const msg = await recv(c.sc);
 			c.setLive(); // lift the send lock (B7)
 			c.last = Date.now();
+			c.lastRecv = c.last;
 			for (const f of decodeFrames(msg))
 				if (!handleFrame(c, f)) {
 					auditConn(c, "conn", "protocol");
@@ -539,7 +603,8 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 	}
 	// Closed mode (8.10): until admission only $token and $present; in both modes
 	// CALLs wait until the tokens from the HELLO are loaded (8.7).
-	if ((!c.admitted || c.helloLoading) && method !== METHOD.token && method !== METHOD.present) {
+	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
+	if ((!c.admitted || c.helloLoading) && method !== METHOD.token && method !== METHOD.present && method !== METHOD.ping) {
 		c.pending.push({ id, method, args });
 		return true;
 	}
@@ -548,6 +613,7 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 	else if (method === METHOD.describe) m = { name: "$describe", id: method, handler: () => c.service.describe };
 	else if (method === METHOD.token) m = { name: "$token", id: method, handler: (call) => tokenAnswer(c, call.args) };
 	else if (method === METHOD.present) m = { name: "$present", id: method, handler: (call) => presentAnswer(c, call.args) };
+	else if (method === METHOD.ping) m = { name: "$ping", id: method, handler: () => null };
 	else if (method === METHOD.revocations && c.revocations) m = { name: "$revocations", id: method, kind: KIND.output, stream: (call, _in, out) => revocationsAnswer(c, call.args, out) };
 	else if (method === METHOD.lookup && c.lookup) m = { name: "$lookup", id: method, handler: (call) => lookupHandler(c, call.args) };
 	else m = c.service.handlers.get(method);
@@ -576,9 +642,29 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 		e.itemSchema = m.describe?.["item"];
 		e.resultSchema = m.describe?.["result"];
 	}
+	// Maximum duration (LB3): timeoutS of the method, otherwise the default of the node for
+	// calls; streams may run long (watch, terminal). Blocked sending (LB4): only with
+	// timeoutS of the method, since a reader may pause (video, download).
+	const own = timeoutOf(m);
+	const limit = own ?? c.handlerTimeoutMs;
+	e.sendTimeoutMs = own ?? 0;
 	c.in.set(id, e);
-	void runHandler(c, e, m, { peer: c.peer, method: m.name, args, conn: c });
+	if (limit > 0 && (own !== undefined || !m.stream)) {
+		const t = setTimeout(() => {
+			stepEntry(c, e, { type: "fail", code: CODE.timeout }); // too long: ERROR 504 (SPEC 4)
+			e.ac!.abort();
+		}, limit);
+		t.unref?.();
+		e.ac!.signal.addEventListener("abort", () => clearTimeout(t), { once: true });
+		void runHandler(c, e, m, { peer: c.peer, method: m.name, args, conn: c }).finally(() => clearTimeout(t));
+	} else void runHandler(c, e, m, { peer: c.peer, method: m.name, args, conn: c });
 	return true;
+}
+
+/** `timeoutS` from the description of a method in ms (SPEC 4, 7.2); 0 = none; undefined = not given. */
+function timeoutOf(m: ServiceMethod): number | undefined {
+	const t = m.describe?.["timeoutS"];
+	return typeof t === "number" || typeof t === "bigint" ? Number(t) * 1000 : undefined;
 }
 
 async function runHandler(c: RpcConn, e: CallEntry, m: ServiceMethod, call: Call): Promise<void> {
@@ -640,12 +726,24 @@ function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	if (schema !== undefined && checkSchema(schema, args)) return; // wrong arguments: silently discard (6.2, 9.3)
 	const ac = new AbortController();
 	c.notes.add(ac);
+	const limit = timeoutOf(m) ?? c.handlerTimeoutMs;
+	// too long (SPEC 4): cancelled, only the hook hears of it; the slot is free again
+	const t =
+		limit > 0
+			? setTimeout(() => {
+					reportHandlerError(c, m.name, callError(CODE.timeout));
+					ac.abort();
+					c.notes.delete(ac);
+				}, limit)
+			: undefined;
+	t?.unref?.();
 	void (async () => {
 		try {
 			await m.handler!({ peer: c.peer, method: m.name, args, conn: c }, ac.signal);
 		} catch (err) {
-			reportHandlerError(c, m.name, err); // never send (SPEC 6.2)
+			if (!ac.signal.aborted) reportHandlerError(c, m.name, err); // never send (SPEC 6.2)
 		} finally {
+			clearTimeout(t);
 			c.notes.delete(ac);
 		}
 	})();
@@ -718,7 +816,7 @@ async function openCall(c: RpcConn, method: number, kind: number, args: Value[],
 	const aborted = () => abortReason(signal);
 	await waitLive(c, signal);
 	if (encodeFrames([{ type: "call", id: Number.MAX_SAFE_INTEGER, method, args }]).length > MAX_PLAINTEXT) throw alligatorError("value", "call larger than 65519 bytes");
-	while (c.out.size >= c.maxOutbound && !c.closed) await waitSlot(c, signal, aborted);
+	while (slotsUsed(c) >= c.maxOutbound && !c.closed) await waitSlot(c, signal, aborted);
 	if (c.closed) throw callError(CODE.connectionLost);
 	let id = c.sc.initiator ? 1 : 0;
 	while (c.out.has(id)) id += 2; // smallest free ID (SPEC 6.1)
@@ -786,12 +884,24 @@ export async function streamSend(s: Stream, value: Value, signal?: AbortSignal):
 		if (bad) throw (e.outFault = alligatorError("schema", schemaMessage(bad, "item")));
 	}
 	if (encodeFrames([{ type: "item", id: s.entry.id, value }]).length > MAX_PLAINTEXT) throw alligatorError("value", "item larger than 65519 bytes");
+	// callee: waiting for credits longer than the maximum duration ends the call (LB4)
+	const until = e.callee && e.sendTimeoutMs ? Date.now() + e.sendTimeoutMs : undefined;
 	for (;;) {
 		if (signal?.aborted) throw abortStream(s, signal);
 		const r = stepEntry(s.conn, s.entry, { type: "send_item", value });
 		if (!r.local) return;
 		if (r.local === "invalid") throw endError(s.entry);
-		if (!(await changed(s.entry, signal))) throw abortStream(s, signal);
+		if (until === undefined) {
+			if (!(await changed(s.entry, signal))) throw abortStream(s, signal);
+			continue;
+		}
+		const expire = AbortSignal.timeout(Math.max(0, until - Date.now()));
+		const both = signal ? AbortSignal.any([signal, expire]) : expire;
+		if (!(await changed(s.entry, both))) {
+			if (signal?.aborted) throw abortStream(s, signal);
+			stepEntry(s.conn, e, { type: "fail", code: CODE.timeout });
+			throw callError(CODE.timeout);
+		}
 	}
 }
 

@@ -260,6 +260,12 @@ export function schemaFault(schema: Value, path: SchemaPath = []): SchemaFault |
  */
 export function describeFault(d: Value): string | undefined {
 	if (!isMap(d)) return "description: schema";
+	// maximum duration of the handler in seconds (SPEC 4, 7.2), 0 = none
+	const t = get(d, "timeoutS");
+	if (t !== undefined) {
+		const whole = (typeof t === "number" && Number.isInteger(t)) || typeof t === "bigint";
+		if (!whole || Number(t) < 0 || Number(t) > 86_400) return "timeoutS: range";
+	}
 	for (const k of ["args", "item", "input", "result"]) {
 		const s = get(d, k);
 		if (s === undefined) continue;

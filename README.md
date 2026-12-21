@@ -340,3 +340,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Sanftes Schließen (`closeRpcGracefully` und Gegenstücke): Was noch wartet, geht hinaus,
   dann schließt die Senderichtung; ein Notify kurz vor dem Ende geht nicht mehr verloren.
   SPEC 0.69.
+- Lebendigkeit: TCP-Keepalive, `$ping` nur bei offenen Aufrufen (verschwundene Gegenstelle →
+  `502` nach etwa 60 s), Höchstdauer für Aufrufe (`limits.handlerTimeoutS`, `timeoutS` je
+  Methode, danach `504`); Streams dürfen beliebig lange pausieren. SPEC 0.70.

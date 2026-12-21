@@ -127,6 +127,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 			maxInbound: l.inboundCalls,
 			maxBufferedBytes: l.bufferedBytes,
 			idleTimeoutMs: l.idleTimeoutS * 1000,
+			handlerTimeoutMs: l.handlerTimeoutS * 1000,
 			tokens: held,
 		},
 		listen: c.listen.map(listenHostPort),

@@ -26,10 +26,17 @@ const (
 	CodeInternal       = 500
 	CodeConnectionLost = 502 // local only, never sent
 	CodeUnreachable    = 503
+	CodeTimeout        = 504 // handler too long or blocked sending too long (SPEC 4, 6.4)
 	FirstAppErrorCode  = 1000
 	DefaultMaxInbound  = 64
 	DefaultMaxOutbound = 64
 	DefaultIdleTimeout = 5 * time.Minute
+	// DefaultPingAfter: calls open and nothing received for this long → $ping (SPEC 4).
+	DefaultPingAfter = 30 * time.Second
+	// DefaultPingTimeout: no answer to $ping for this long → connection lost.
+	DefaultPingTimeout = 30 * time.Second
+	// DefaultHandlerTimeout: maximum duration of handlers and blocked sends (SPEC 4).
+	DefaultHandlerTimeout = 5 * time.Minute
 	// DefaultMaxBuffered is the byte budget per connection for ITEMs not yet picked up
 	// (SPEC 6.5, 9.2).
 	DefaultMaxBuffered  = 8 << 20
@@ -181,6 +188,15 @@ type RPCConfig struct {
 	// expensive. With the check a violation goes out as ERROR 500 without text, the
 	// place (*SchemaError, e.g. result.total: type) only to OnHandlerError.
 	SkipOutputCheck bool
+	// PingAfter: calls open (own or incoming) and nothing received for this long →
+	// $ping (SPEC 4, PLANUNG LB2); 0 = 30 s, < 0 = never.
+	PingAfter time.Duration
+	// PingTimeout: no answer to $ping for this long → connection lost (502 locally); 0 = 30 s.
+	PingTimeout time.Duration
+	// HandlerTimeout is the maximum duration of handlers for calls and NOTIFY, and of a
+	// blocked send in a stream (PLANUNG LB3/LB4); timeoutS in $describe replaces it per
+	// method. 0 = 5 min, < 0 = never.
+	HandlerTimeout time.Duration
 }
 
 type callResult struct {
@@ -207,6 +223,9 @@ type callEntry struct {
 	// what it sends, the caller with WithValidate what it receives.
 	item, result any
 	outFault     error // first violation of item/result; the call ends with it
+
+	noSlot      bool          // caller: $ping, no slot under MaxOutbound
+	sendTimeout time.Duration // callee: longest wait for credits (LB4); 0 = none
 }
 
 // RPCConn is a connection over which both sides send calls.
@@ -230,6 +249,8 @@ type RPCConn struct {
 	closing    chan struct{} // graceful close asked: send what is queued, then end the write side
 	conce      sync.Once
 	last       time.Time
+	lastRecv   time.Time // last received message (for $ping, LB2)
+	pinging    bool      // a $ping is under way
 	once       sync.Once
 	lonce      sync.Once
 
@@ -270,6 +291,15 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	if cfg.IdleTimeout == 0 {
 		cfg.IdleTimeout = DefaultIdleTimeout
 	}
+	if cfg.PingAfter == 0 {
+		cfg.PingAfter = DefaultPingAfter
+	}
+	if cfg.PingTimeout <= 0 {
+		cfg.PingTimeout = DefaultPingTimeout
+	}
+	if cfg.HandlerTimeout == 0 {
+		cfg.HandlerTimeout = DefaultHandlerTimeout
+	}
 	if cfg.MaxBufferedBytes <= 0 {
 		cfg.MaxBufferedBytes = DefaultMaxBuffered
 	}
@@ -279,7 +309,7 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	c := &RPCConn{
 		SC: sc, Peer: sc.RemotePeerID, svc: svc, cfg: cfg,
 		out: map[uint64]*callEntry{}, in: map[uint64]*callEntry{},
-		live: make(chan struct{}), done: make(chan struct{}), closing: make(chan struct{}), last: time.Now(),
+		live: make(chan struct{}), done: make(chan struct{}), closing: make(chan struct{}), last: time.Now(), lastRecv: time.Now(),
 		queue: make(chan []byte, 256), slots: make(chan struct{}, cfg.MaxOutbound),
 	}
 	c.bufFree = sync.NewCond(&c.mu)
@@ -304,6 +334,9 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	go writeLoop(c)
 	if cfg.IdleTimeout > 0 {
 		go idleLoop(c)
+	}
+	if cfg.PingAfter > 0 {
+		go pingLoop(c)
 	}
 	return c
 }
@@ -403,7 +436,9 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 			}
 		} else if c.out[st.ID] == e {
 			delete(c.out, st.ID) // ID free
-			<-c.slots
+			if !e.noSlot {
+				<-c.slots
+			}
 		}
 	}
 	if r.Local == nil {
@@ -515,6 +550,7 @@ func readLoop(c *RPCConn) {
 		}
 		c.mu.Lock()
 		c.last = time.Now()
+		c.lastRecv = c.last
 		c.mu.Unlock()
 		for _, f := range frames {
 			if !handleFrame(c, f) {
@@ -606,7 +642,8 @@ func handleCall(c *RPCConn, f Frame) bool {
 	// CALLs wait until the tokens from the HELLO are loaded (8.7).
 	tokenMethod := f.Method == MethodToken || f.Method == MethodPresent
 	withArgs := tokenMethod || f.Method == MethodRevocations || f.Method == MethodLookup
-	if (!c.admitted || c.helloLoad) && !tokenMethod {
+	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
+	if (!c.admitted || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
 		c.pending = append(c.pending, f)
 		c.mu.Unlock()
 		return true
@@ -627,6 +664,8 @@ func handleCall(c *RPCConn, f Frame) bool {
 		m = ServiceMethod{Name: "$lookup", Handler: func(ctx context.Context, r Request) (any, error) { return lookupHandler(ctx, c, r.Args) }}
 	case f.Method == MethodPresent:
 		m = ServiceMethod{Name: "$present", Handler: func(ctx context.Context, r Request) (any, error) { return presentAnswer(ctx, c, r.Args) }}
+	case f.Method == MethodPing:
+		m = ServiceMethod{Name: "$ping", Handler: func(context.Context, Request) (any, error) { return nil, nil }}
 	default:
 		m = c.svc.handlers[f.Method]
 	}
@@ -659,10 +698,46 @@ func handleCall(c *RPCConn, f Frame) bool {
 	if !c.cfg.SkipOutputCheck {
 		e.item, e.result = m.Describe["item"], m.Describe["result"]
 	}
+	// Maximum duration (LB3): timeoutS of the method, otherwise the default of the node for
+	// calls; streams may run long (watch, terminal). Blocked sending (LB4): only with
+	// timeoutS of the method, since a reader may pause (video, download).
+	limit, own := timeoutOf(m)
+	if own && limit > 0 {
+		e.sendTimeout = limit
+	}
+	if !own {
+		limit = c.cfg.HandlerTimeout
+	}
 	c.in[f.ID] = e
 	c.mu.Unlock()
+	if limit > 0 && (own || m.Stream == nil) {
+		t := time.AfterFunc(limit, func() { failEntry(c, e, CodeTimeout) })
+		go func() { <-ctx.Done(); t.Stop() }()
+	}
 	go runHandler(c, e, ctx, m, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c})
 	return true
+}
+
+// timeoutOf: timeoutS from the description of a method (SPEC 4, 7.2); 0 = none (< 0 then).
+func timeoutOf(m ServiceMethod) (time.Duration, bool) {
+	n, ok := intValue(m.Describe["timeoutS"])
+	if !ok {
+		return 0, false
+	}
+	if n == 0 {
+		return -1, true
+	}
+	return time.Duration(n) * time.Second, true
+}
+
+// failEntry ends an incoming call with an error (e.g. 504) and cancels the handler; what
+// the handler still returns is discarded.
+func failEntry(c *RPCConn, e *callEntry, code uint64) {
+	c.mu.Lock()
+	r := stepEntry(c, e, CallEvent{Type: EvFail, N: code})
+	c.mu.Unlock()
+	sendAll(c, r.Send)
+	e.cancel()
 }
 
 func runHandler(c *RPCConn, e *callEntry, ctx context.Context, m ServiceMethod, call Request) {
@@ -750,6 +825,27 @@ func handleNotify(c *RPCConn, f Frame) {
 	c.notes++
 	c.mu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
+	limit, own := timeoutOf(m)
+	if !own {
+		limit = c.cfg.HandlerTimeout
+	}
+	// The slot is freed at the end of the handler or at the deadline, whichever comes first.
+	var free sync.Once
+	release := func() {
+		free.Do(func() {
+			c.mu.Lock()
+			c.notes--
+			c.mu.Unlock()
+		})
+	}
+	if limit > 0 {
+		t := time.AfterFunc(limit, func() {
+			reportHandlerError(c, m.Name, NewCallError(CodeTimeout, "")) // too long (SPEC 4)
+			cancel()
+			release()
+		})
+		go func() { <-ctx.Done(); t.Stop() }()
+	}
 	go func() {
 		go func() {
 			select {
@@ -763,9 +859,7 @@ func handleNotify(c *RPCConn, f Frame) {
 				reportHandlerError(c, m.Name, fmt.Errorf("handler crashed: %v", r))
 			}
 			cancel()
-			c.mu.Lock()
-			c.notes--
-			c.mu.Unlock()
+			release()
 		}()
 		if _, err := m.Handler(ctx, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c}); err != nil {
 			reportHandlerError(c, m.Name, err) // never send (SPEC 6.2)
@@ -814,23 +908,32 @@ func notifyID(ctx context.Context, c *RPCConn, method uint64, args []any) error 
 // openCall assigns an ID and sends CALL. The responder first waits until the
 // send block is lifted (B7); at most MaxOutbound own calls are open (6.5).
 func openCall(ctx context.Context, c *RPCConn, method uint64, kind uint8, args []any) (*callEntry, error) {
+	return openCallWith(ctx, c, method, kind, args, true)
+}
+
+// openCallWith: slot = false only for $ping.
+func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, args []any, slot bool) (*callEntry, error) {
 	if args == nil {
 		args = []any{}
 	}
 	if err := waitLive(ctx, c, Frame{Type: FrameCall, ID: MaxFrameUint, Method: method, Args: args}); err != nil {
 		return nil, err
 	}
-	select {
-	case c.slots <- struct{}{}:
-	case <-c.done:
-		return nil, NewCallError(CodeConnectionLost, "")
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	if slot {
+		select {
+		case c.slots <- struct{}{}:
+		case <-c.done:
+			return nil, NewCallError(CodeConnectionLost, "")
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	c.mu.Lock()
 	select {
 	case <-c.done:
-		<-c.slots
+		if slot {
+			<-c.slots
+		}
 		c.mu.Unlock()
 		return nil, NewCallError(CodeConnectionLost, "")
 	default:
@@ -842,7 +945,7 @@ func openCall(ctx context.Context, c *RPCConn, method uint64, kind uint8, args [
 	for c.out[id] != nil {
 		id += 2 // prefer the smallest free ID (SPEC 6.1)
 	}
-	e := &callEntry{id: id, st: NewCallState(false, kind, id), changed: make(chan struct{})}
+	e := &callEntry{id: id, st: NewCallState(false, kind, id), changed: make(chan struct{}), noSlot: !slot}
 	c.out[id] = e
 	c.mu.Unlock()
 	send(c, Frame{Type: FrameCall, ID: id, Method: method, Args: args})
@@ -865,6 +968,11 @@ func Invoke(ctx context.Context, c *RPCConn, method uint64, args []any) (any, er
 	if err != nil {
 		return nil, err
 	}
+	return resultOf(ctx, c, e)
+}
+
+// resultOf waits for the result of an own call; ctx ends cancels it (ERROR 499).
+func resultOf(ctx context.Context, c *RPCConn, e *callEntry) (any, error) {
 	for {
 		c.mu.Lock()
 		if e.final != nil {
@@ -952,6 +1060,55 @@ func remoteDescription(ctx context.Context, c *RPCConn, name string) (any, error
 	}
 	d, _ := schemaGet(all, name)
 	return d, nil
+}
+
+// pingLoop: sign of life while calls are open (SPEC 4, PLANUNG LB2). Open calls (own or
+// incoming) and nothing received for PingAfter → $ping; no answer within PingTimeout →
+// lost. Idle connections never ping (0 bytes).
+func pingLoop(c *RPCConn) {
+	tick := time.NewTicker(max(c.cfg.PingAfter/4, 5*time.Millisecond))
+	defer tick.Stop()
+	for {
+		select {
+		case <-c.done:
+			return
+		case <-tick.C:
+			c.mu.Lock()
+			due := !c.pinging && (len(c.in) > 0 || len(c.out) > 0) && time.Since(c.lastRecv) >= c.cfg.PingAfter
+			if due {
+				c.pinging = true
+			}
+			c.mu.Unlock()
+			if due {
+				go func() {
+					if ping(c) {
+						c.mu.Lock()
+						c.pinging = false
+						c.mu.Unlock()
+					} else {
+						shutdown(c) // lost: open calls end with 502
+					}
+				}()
+			}
+		}
+	}
+}
+
+// ping calls $ping without a slot under MaxOutbound (64 quiet streams must not hold it up);
+// any answer counts, also an ERROR. false: no answer in time.
+func ping(c *RPCConn) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.PingTimeout)
+	defer cancel()
+	e, err := openCallWith(ctx, c, MethodPing, KindCall, nil, false)
+	if err != nil {
+		return false
+	}
+	_, err = resultOf(ctx, c, e) // cancels the ping itself after the deadline
+	if errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var ce *CallError
+	return !(errors.As(err, &ce) && ce.Code == CodeConnectionLost)
 }
 
 func idleLoop(c *RPCConn) {

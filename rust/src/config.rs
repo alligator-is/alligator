@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 pub type NodeLimits = [i64; LIMITS.len()];
 
 /// Name, default, minimum, maximum of each limit (default = recommendation from SPEC 9.2).
-pub const LIMITS: [(&str, i64, i64, i64); 15] = [
+pub const LIMITS: [(&str, i64, i64, i64); 16] = [
     ("connections", 1024, 1, 1_000_000),
     ("connectionsPerPeer", 4, 1, 1024),
     ("connectionsPerIp", 16, 1, 65_536),
     ("handshakes", 64, 1, 65_536),
     ("handshakeRate", 10, 1, 10_000),
     ("idleTimeoutS", 300, 0, 86_400),
+    ("handlerTimeoutS", 300, 0, 86_400),
     ("inboundCalls", 64, 1, 4096),
     ("bufferedBytes", 8 << 20, 65_536, 1 << 30),
     ("tokensPerPeer", 8, 1, 64),

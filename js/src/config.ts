@@ -23,6 +23,8 @@ export type NodeLimits = {
 	handshakes: number;
 	handshakeRate: number;
 	idleTimeoutS: number;
+	/** Maximum duration of handlers and blocked sends (SPEC 4), seconds; 0 = never. */
+	handlerTimeoutS: number;
 	inboundCalls: number;
 	bufferedBytes: number;
 	tokensPerPeer: number;
@@ -81,6 +83,7 @@ export const LIMIT_RANGES: Record<keyof NodeLimits, [number, number, number]> = 
 	handshakes: [64, 1, 65_536],
 	handshakeRate: [10, 1, 10_000],
 	idleTimeoutS: [300, 0, 86_400],
+	handlerTimeoutS: [300, 0, 86_400],
 	inboundCalls: [64, 1, 4096],
 	bufferedBytes: [8 * 1024 * 1024, 65_536, 1 << 30],
 	tokensPerPeer: [8, 1, 64],
