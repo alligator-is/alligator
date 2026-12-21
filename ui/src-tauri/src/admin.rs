@@ -11,13 +11,17 @@ use alligator::admin_client::{
     AdminAddr, AdminTarget, ConnectError, connect_admin, describe_methods, json_text, local_target,
     parse_arg, parse_network_addr, profile_of_name, ticket_target,
 };
-use alligator::api::source;
+use alligator::api::{duplex, sink_open, source};
 use alligator::authorizer::TokenBundle;
 use alligator::cbor::Value;
 use alligator::identity::{Profile, create_identity, parse_peer_id_text, peer_id_text};
 use alligator::roots::{parse_root_id_text, parse_token_text, root_id_text, token_text};
-use alligator::rpc::{CallError, RpcConn, close_rpc, invoke_name, stream_recv, stream_result};
+use alligator::rpc::{
+    CallError, RpcConn, Stream, close_rpc, invoke_name, stream_close_send, stream_ended,
+    stream_recv, stream_result, stream_send,
+};
 use serde::{Deserialize, Serialize};
+use std::io::{Read, Write};
 use tokio::sync::Mutex;
 use tokio::task::AbortHandle;
 
@@ -308,37 +312,204 @@ fn error_event(e: &AppError) -> String {
     )
 }
 
-async fn read_stream(
-    conn: &RpcConn,
+/// A single value is at most a little under 64 KB (SPEC 5); files go as a stream in pieces of this size.
+pub const CHUNK_DEFAULT: usize = 32 * 1024;
+/// The largest piece: room for the frame around the bytes.
+pub const CHUNK_MAX: usize = 60 * 1024;
+
+/// What a stream sends and where its output goes (SPEC 7.1): kind 1 (input), 2 (output, the
+/// default) or 3 (both). The input is a file in pieces of `chunk` bytes, or items in the form of
+/// `parse_arg`. With `out_file`, byte items of the output are written to that file instead of
+/// being sent as events (`{"written": n}` instead).
+#[derive(Debug, Default, Deserialize)]
+pub struct StreamOptions {
+    #[serde(default)]
+    pub kind: Option<u8>,
+    #[serde(default, rename = "inFile")]
+    pub in_file: Option<String>,
+    #[serde(default)]
+    pub chunk: Option<usize>,
+    #[serde(default, rename = "inItems")]
+    pub in_items: Option<Vec<String>>,
+    #[serde(default, rename = "outFile")]
+    pub out_file: Option<String>,
+}
+
+fn file_error(path: &str, e: std::io::Error) -> AppError {
+    app_error("fileFailed", &[("path", path), ("text", &e.to_string())])
+}
+
+/// Sends the input: a file in pieces, or items; then closes the input. Progress as `{"sent": n}`
+/// (bytes of a file, else items).
+async fn send_input(
+    s: &Stream,
     method: &str,
-    args: Vec<Value>,
+    opts: &StreamOptions,
+    file: Option<std::fs::File>,
     sink: &(dyn Fn(String) + Sync),
-) -> String {
-    let s = match source(conn, method, args).await {
-        Ok(s) => s,
-        Err(e) => return error_event(&call_error(method, e)),
-    };
-    loop {
-        match stream_recv(&s).await {
-            Ok(Some(v)) => sink(format!("{{\"item\":{}}}", json_text(&v))),
-            Ok(None) => break,
-            Err(e) => return error_event(&call_error(method, e)),
+) -> Result<(), AppError> {
+    if let (Some(path), Some(mut f)) = (&opts.in_file, file) {
+        let chunk = opts.chunk.unwrap_or(CHUNK_DEFAULT).clamp(1, CHUNK_MAX);
+        let mut buf = vec![0u8; chunk];
+        let mut sent = 0u64;
+        loop {
+            let n = f.read(&mut buf).map_err(|e| file_error(path, e))?;
+            if n == 0 || stream_ended(s) {
+                break;
+            }
+            stream_send(s, Value::Bytes(buf[..n].to_vec()))
+                .await
+                .map_err(|e| call_error(method, e))?;
+            sent += n as u64;
+            sink(format!("{{\"sent\":{sent}}}"));
+        }
+    } else if let Some(items) = &opts.in_items {
+        for (i, item) in items.iter().enumerate() {
+            if stream_ended(s) {
+                break;
+            }
+            let v = parse_arg(item).map_err(|e| app_error("invalidArg", &[("text", &e)]))?;
+            stream_send(s, v).await.map_err(|e| call_error(method, e))?;
+            sink(format!("{{\"sent\":{}}}", i + 1));
         }
     }
-    match stream_result(&s).await {
-        Ok(v) => format!("{{\"end\":{}}}", json_text(&v)),
-        Err(e) => error_event(&call_error(method, e)),
+    if !stream_ended(s) {
+        stream_close_send(s).map_err(|e| call_error(method, e))?;
+    }
+    Ok(())
+}
+
+/// Reads the output: items as events, byte items into `out` if given.
+async fn read_output(
+    s: &Stream,
+    method: &str,
+    out: &mut Option<(String, std::fs::File)>,
+    sink: &(dyn Fn(String) + Sync),
+) -> Result<(), AppError> {
+    let mut written = 0u64;
+    loop {
+        match stream_recv(s).await {
+            Ok(Some(Value::Bytes(b))) if out.is_some() => {
+                let (path, f) = out.as_mut().expect("checked");
+                f.write_all(&b).map_err(|e| file_error(path, e))?;
+                written += b.len() as u64;
+                sink(format!("{{\"written\":{written}}}"));
+            }
+            Ok(Some(v)) => sink(format!("{{\"item\":{}}}", json_text(&v))),
+            Ok(None) => return Ok(()),
+            Err(e) => return Err(call_error(method, e)),
+        }
     }
 }
 
-/// Opens a stream (kind 2, e.g. `admin.peers` or `admin.log` with `live`) and hands its events
-/// to `sink` as JSON text: one `{"item":…}` per item, at the end `{"end":…}` with the result or
-/// `{"error":…}`. Returns the handle for [`close_stream`]. Items keep their key order.
+/// Runs a stream to its end; the last event (`end` or `error`).
+async fn run_stream(
+    conn: &RpcConn,
+    method: &str,
+    args: Vec<Value>,
+    opts: &StreamOptions,
+    sink: &(dyn Fn(String) + Sync),
+) -> String {
+    let kind = opts.kind.unwrap_or(2);
+    let mut out = match &opts.out_file {
+        Some(p) if kind != 1 => match std::fs::File::create(p) {
+            Ok(f) => Some((p.clone(), f)),
+            Err(e) => return error_event(&file_error(p, e)),
+        },
+        _ => None,
+    };
+    // the input file before the call: a missing file is no call at all
+    let file = match (&opts.in_file, kind) {
+        (Some(p), 1 | 3) => match std::fs::File::open(p) {
+            Ok(f) => Some(f),
+            Err(e) => return error_event(&file_error(p, e)),
+        },
+        _ => None,
+    };
+    let opened = match kind {
+        1 => sink_open(conn, method, args).await,
+        3 => duplex(conn, method, args).await,
+        _ => source(conn, method, args).await,
+    };
+    let s = match opened {
+        Ok(s) => s,
+        Err(e) => return error_event(&call_error(method, e)),
+    };
+    let done = match kind {
+        1 => send_input(&s, method, opts, file, sink).await,
+        3 => {
+            let (a, b) = tokio::join!(
+                send_input(&s, method, opts, file, sink),
+                read_output(&s, method, &mut out, sink)
+            );
+            a.and(b)
+        }
+        _ => read_output(&s, method, &mut out, sink).await,
+    };
+    if let Some((path, f)) = &mut out
+        && let Err(e) = f.flush()
+    {
+        return error_event(&file_error(path, e));
+    }
+    // failed on this side (file, item) while the call still runs: dropping the stream cancels it (499)
+    if let Err(e) = &done
+        && !stream_ended(&s)
+    {
+        return error_event(e);
+    }
+    // a failed send may still have a result from the callee (it ended early, SPEC 6.2)
+    match (stream_result(&s).await, done) {
+        (Ok(v), _) => format!("{{\"end\":{}}}", json_text(&v)),
+        (Err(_), Err(e)) => error_event(&e),
+        (Err(e), Ok(())) => error_event(&call_error(method, e)),
+    }
+}
+
+/// Writes bytes given as hex (with or without `hex:`) to a file, e.g. a result of a call.
+pub fn save_bytes(path: &str, hex: &str) -> Result<usize, AppError> {
+    let bytes = from_hex(hex.trim().trim_start_matches("hex:")).ok_or_else(|| invalid("hex"))?;
+    std::fs::write(path, &bytes).map_err(|e| file_error(path, e))?;
+    Ok(bytes.len())
+}
+
+/// Reads a file as hex (`hex:…`), for a bytes argument; at most `CHUNK_MAX` bytes, since a single
+/// value can't be larger (SPEC 5): bigger files go as a stream.
+pub fn load_bytes(path: &str) -> Result<String, AppError> {
+    let meta = std::fs::metadata(path).map_err(|e| file_error(path, e))?;
+    if meta.len() > CHUNK_MAX as u64 {
+        return Err(app_error(
+            "fileTooBig",
+            &[
+                ("path", path),
+                ("size", &meta.len().to_string()),
+                ("max", &CHUNK_MAX.to_string()),
+            ],
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|e| file_error(path, e))?;
+    Ok(format!(
+        "hex:{}",
+        bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    ))
+}
+
 pub async fn open_stream(
     c: &Connections,
     id: u32,
     method: &str,
     args: &[String],
+    sink: impl Fn(String) + Send + Sync + 'static,
+) -> Result<u32, AppError> {
+    open_stream_with(c, id, method, args, StreamOptions::default(), sink).await
+}
+
+/// `open_stream` with input and output (kinds 1, 2, 3).
+pub async fn open_stream_with(
+    c: &Connections,
+    id: u32,
+    method: &str,
+    args: &[String],
+    opts: StreamOptions,
     sink: impl Fn(String) + Send + Sync + 'static,
 ) -> Result<u32, AppError> {
     let conn = get(c, id).await?;
@@ -349,7 +520,7 @@ pub async fn open_stream(
     // Held until the handle is in the map, so a stream that ends at once still removes itself.
     let mut open = c.streams.lock().await;
     let task = tokio::spawn(async move {
-        let last = read_stream(&conn, &method, values, &sink).await;
+        let last = run_stream(&conn, &method, values, &opts, &sink).await;
         sink(last);
         streams.lock().await.remove(&sid);
     });

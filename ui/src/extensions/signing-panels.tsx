@@ -318,7 +318,7 @@ export function TicketPanel() {
 				<div style={{ display: "flex", flexDirection: "column", gap: 6, flex: "1 1 280px", minWidth: 0 }}>
 					<Text weight="semibold">{t("signing.ticketInfo", { profile: ticket.profile, addrs: ticket.addrs.length, chars: ticket.ticket.length })}</Text>
 					{ticket.warning ? <Caption1 className={styles.error}>{t(`signing.${ticket.warning}`)}</Caption1> : null}
-					<IdText id={ticket.peer} keep={20} />
+					<IdText id={ticket.peer} keep={20} peer />
 					{ticket.addrs.map((a) => <Caption1 key={a} className={styles.mono}>{a}</Caption1>)}
 					{ticket.staticEk ? <Caption1 className={styles.hint}>{t("signing.withStaticEk")}</Caption1> : null}
 					<LongText text={ticket.ticket} label={t("signing.ticket")} />

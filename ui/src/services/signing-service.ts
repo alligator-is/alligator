@@ -1,13 +1,17 @@
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import { createStore } from "../core/store.ts"
 import {
-	I18nServiceIdentity, NotificationServiceIdentity, SigningServiceIdentity,
-	type AppError, type II18nService, type INotificationService, type ISigningService, type Invoke, type RootInfo,
+	I18nServiceIdentity, NotificationServiceIdentity, SettingsServiceIdentity, SigningServiceIdentity,
+	type AppError, type II18nService, type INotificationService, type ISettingsService, type ISigningService, type Invoke,
+	type IssuedEntry, type IssuedToken, type Revoked, type RootInfo, type TokenInfo,
 } from "../core/identities.ts"
 import { errorText } from "./network-service.ts"
 
 /** How often the list of unlocked roots is reloaded (they lock themselves in the Rust part). */
 const REFRESH_MS = 30_000
+const ISSUED_KEY = "signing.issued"
+/** At most this many issued tokens stay in the list. */
+export const ISSUED_MAX = 500
 
 /**
  * Signing through the Rust part (PLANUNG 61, step 5.3): root file, tokens, revocations, tickets. The root
@@ -16,8 +20,15 @@ const REFRESH_MS = 30_000
  */
 export function createSigningService(
 	invoke: Invoke | undefined, notifications: INotificationService | undefined, i18n: II18nService | undefined,
+	settings?: ISettingsService, now: () => number = Date.now,
 ): ISigningService & IDisposable {
 	const roots = createStore<RootInfo[]>([])
+	const saved = settings?.get<IssuedEntry[]>(ISSUED_KEY, []) ?? []
+	const issued = createStore<IssuedEntry[]>(Array.isArray(saved) ? saved : [])
+	const keep = (next: IssuedEntry[]) => {
+		issued.set(next.slice(0, ISSUED_MAX))
+		settings?.set(ISSUED_KEY, issued.get())
+	}
 	const selected = createStore<string | undefined>(undefined)
 	const run = async <T>(titleKey: string, command: string, args?: Record<string, unknown>): Promise<T> => {
 		try {
@@ -52,12 +63,37 @@ export function createSigningService(
 			await refresh()
 		},
 		refresh,
-		issue: (input) => run("signing.issueFailed", "token_issue", { input }),
+		async issue(input) {
+			const token = await run<IssuedToken>("signing.issueFailed", "token_issue", { input })
+			const root = roots.get().find((r) => r.path === input.root)
+			// the revocation ID of the authority block, to mark the entry when the app revokes it (quietly: only a note)
+			let revocationId: string | undefined
+			if (invoke && root) {
+				try {
+					// checked against the root ID (the inspection takes an ID or an `.id` file, not the root file)
+					const info = JSON.parse(await invoke<string>("token_inspect", { token: token.token, root: root.rootId })) as TokenInfo
+					revocationId = info.blocks[0]?.revocationId
+				} catch { /* the list just lacks it */ }
+			}
+			keep([{
+				issuedMs: now(), expiresMs: token.expiresMs, rootId: root?.rootId ?? "", profile: root?.profile ?? "pq", holder: input.holder,
+				rights: input.rights, prefixes: input.prefixes, groups: input.groups, out: token.out, revocationId,
+			}, ...issued.get()])
+			return token
+		},
 		inspect: (token, root) => run("signing.inspectFailed", "token_inspect", { token, root }),
 		attenuate: (token, root, only, expiresMs, out) => run("signing.attenuateFailed", "token_attenuate", { token, root, only, expiresMs, out }),
-		revoke: (root, what, block, untilMs, out) => run("signing.revokeFailed", "token_revoke", { root, what, block, untilMs, out }),
+		async revoke(root, what, block, untilMs, out) {
+			const r = await run<Revoked>("signing.revokeFailed", "token_revoke", { root, what, block, untilMs, out })
+			if (issued.get().some((e) => e.revocationId === r.revocationId)) {
+				keep(issued.get().map((e) => e.revocationId === r.revocationId ? { ...e, revokedMs: now() } : e))
+			}
+			return r
+		},
 		createTicket: (node, addrs, staticEk) => run("signing.ticketFailed", "ticket_create", { node, addrs, staticEk }),
 		inspectTicket: (ticket) => run("signing.ticketFailed", "ticket_inspect", { ticket }),
+		issued,
+		forgetIssued: (filter) => keep(issued.get().filter((e) => !filter(e))),
 		dispose() {
 			if (timer) clearInterval(timer)
 		},
@@ -67,6 +103,6 @@ export function createSigningService(
 export const signingServiceDefinition = (invoke: Invoke | undefined) => defineService({
 	friendlyName: "Signing",
 	produces: [SigningServiceIdentity],
-	optional: [NotificationServiceIdentity, I18nServiceIdentity],
-	factory: (notifications, i18n) => createSigningService(invoke, notifications, i18n),
+	optional: [NotificationServiceIdentity, I18nServiceIdentity, SettingsServiceIdentity],
+	factory: (notifications, i18n, settings) => createSigningService(invoke, notifications, i18n, settings),
 })

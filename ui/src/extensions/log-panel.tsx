@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react"
-import { Button, Caption1, Input, Switch } from "@fluentui/react-components"
+import { Button, Caption1, Input, Select, Switch } from "@fluentui/react-components"
 import { DocumentTextRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import { ShellServiceIdentity } from "../core/identities.ts"
-import { filterLog, logReducer, type LogItem } from "../services/live.ts"
+import { filterLog, logKinds, logReducer, type LogItem } from "../services/live.ts"
 import { useText } from "../shell/Shell.tsx"
 import { NoNode, timeText, useLive, useSelectedNode, useViewStyles, IdText } from "./node-view.tsx"
 import { LiveBadge } from "./peers-panel.tsx"
@@ -19,16 +19,24 @@ export function LogPanel() {
 	const { id } = useSelectedNode()
 	const [on, setOn] = useState(true)
 	const [filter, setFilter] = useState("")
+	const [kind, setKind] = useState("")
 	const [since] = useState(() => Date.now() - 3600_000)
 	const [cleared, setCleared] = useState(0)
 	const live = useLive<LogItem>(id, "admin.log", [since, true], reduce, on)
-	const items = useMemo(() => filterLog((live?.items ?? []).filter((e) => e.time >= cleared), filter).slice().reverse(), [live, filter, cleared])
+	const shown = useMemo(() => (live?.items ?? []).filter((e) => e.time >= cleared), [live, cleared])
+	const kinds = useMemo(() => logKinds(shown), [shown])
+	const items = useMemo(() => filterLog(shown, filter, kind).slice().reverse(), [shown, filter, kind])
 	if (id === undefined) return <NoNode />
 	return (
 		<div className={styles.root}>
 			<div className={styles.row}>
 				<Switch checked={on} label={t("log.live")} onChange={(_, d) => setOn(d.checked)} />
 				{on ? <LiveBadge status={live?.status} /> : null}
+				<Select size="small" value={kind} onChange={(_, d) => setKind(d.value)} aria-label={t("log.kindFilter")}>
+					<option value="">{t("log.allKinds")}</option>
+					{kinds.map((k) => <option key={k.kind} value={k.kind}>{`${t("log.kind." + k.kind)} (${k.n})`}</option>)}
+					{kind && !kinds.some((k) => k.kind === kind) ? <option value={kind}>{t("log.kind." + kind)}</option> : null}
+				</Select>
 				<Input size="small" className={styles.grow} placeholder={t("log.filter")} value={filter} onChange={(_, d) => setFilter(d.value)} />
 				<Button size="small" onClick={() => setCleared(Date.now())}>{t("log.clear")}</Button>
 			</div>

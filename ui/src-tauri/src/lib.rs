@@ -71,12 +71,32 @@ async fn open_stream(
     id: u32,
     method: String,
     args: Vec<String>,
+    options: Option<admin::StreamOptions>,
     on_event: Channel<String>,
 ) -> Result<u32, AppError> {
-    admin::open_stream(&c, id, &method, &args, move |e| {
-        let _ = on_event.send(e);
-    })
+    admin::open_stream_with(
+        &c,
+        id,
+        &method,
+        &args,
+        options.unwrap_or_default(),
+        move |e| {
+            let _ = on_event.send(e);
+        },
+    )
     .await
+}
+
+/// Writes bytes (hex, e.g. a call's result) to a file; the number of bytes.
+#[tauri::command]
+fn save_bytes(path: String, hex: String) -> Result<usize, AppError> {
+    admin::save_bytes(&path, &hex)
+}
+
+/// A small file as `hex:…` for a bytes argument (bigger ones go as a stream).
+#[tauri::command]
+fn load_bytes(path: String) -> Result<String, AppError> {
+    admin::load_bytes(&path)
 }
 
 #[tauri::command]
@@ -386,6 +406,8 @@ pub fn run() {
             describe,
             open_stream,
             close_stream,
+            save_bytes,
+            load_bytes,
             admin,
             root_init,
             root_unlock,

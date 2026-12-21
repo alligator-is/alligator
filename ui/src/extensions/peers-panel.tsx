@@ -38,7 +38,7 @@ export function PeersPanel() {
 				<tbody>
 					{peers.map((p) => (
 						<tr key={`${p["peer-id"]} ${p.since} ${p.address}`}>
-							<td className={styles.td}><IdText id={p["peer-id"]} size={100} /></td>
+							<td className={styles.td}><IdText id={p["peer-id"]} size={100} peer /></td>
 							<td className={styles.td}>{t("peers.dir." + p.direction)}</td>
 							<td className={styles.tdWrap}>{p.address}</td>
 							<td className={styles.td}>{timeText(p.since)}</td>

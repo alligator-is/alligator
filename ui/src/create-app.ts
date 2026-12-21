@@ -17,6 +17,8 @@ import { signingServiceDefinition } from "./services/signing-service.ts"
 import { runServiceDefinition } from "./services/run-service.ts"
 import { shellServiceDefinition } from "./shell/shell-service.ts"
 import { networkCommandsDefinition } from "./services/network-commands.ts"
+import { nicknameServiceDefinition } from "./services/nickname-service.ts"
+import { metricsServiceDefinition } from "./services/metrics-service.ts"
 
 /** Options of the app. */
 export type AppOptions = {
@@ -40,6 +42,7 @@ export type AppOptions = {
 export function coreServiceDefinitions(options: AppOptions): AnyServiceDefinition[] {
 	return [
 		settingsServiceDefinition({ persist: options.persist ?? true }),
+		nicknameServiceDefinition,
 		notificationServiceDefinition,
 		commandServiceDefinition,
 		i18nServiceDefinition(options.lang),
@@ -48,6 +51,8 @@ export function coreServiceDefinitions(options: AppOptions): AnyServiceDefinitio
 		signingServiceDefinition(options.invoke),
 		runServiceDefinition(options.invoke),
 		networkServiceDefinition,
+		// without the Rust part (tests, browser preview) there is nothing to check
+		metricsServiceDefinition(options.invoke ? undefined : 0),
 		selectionServiceDefinition,
 		networkCommandsDefinition,
 		shellServiceDefinition(),

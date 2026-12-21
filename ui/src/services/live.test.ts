@@ -2,7 +2,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { INetworkService, StreamEvent } from "../core/identities.ts"
-import { filterLog, logItem, logReducer, openLive, peersReducer, type PeerItem } from "./live.ts"
+import { filterLog, logItem, logKinds, logReducer, openLive, peersReducer, type PeerItem } from "./live.ts"
 import { configArgs, flatten, groups, inputValue, words } from "./admin-forms.ts"
 
 /** A network whose stream is driven by the test. */
@@ -69,6 +69,10 @@ test("log entries: read, limited to the newest, filtered", () => {
 	assert.deepEqual(items.map((e) => e.time), [2, 3])
 	assert.deepEqual(filterLog(items, "D3").map((e) => e.time), [3])
 	assert.equal(filterLog(items, " ").length, 2)
+	const mixed = [...items, logItem([4, "forbidden", null, null, "d4"])]
+	assert.deepEqual(filterLog(mixed, "", "forbidden").map((e) => e.time), [4])
+	assert.deepEqual(filterLog(mixed, "d2", "conn").map((e) => e.time), [2])
+	assert.deepEqual(logKinds(mixed), [{ kind: "conn", n: 2 }, { kind: "forbidden", n: 1 }])
 })
 
 test("admin inputs like alligator node …", () => {

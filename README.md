@@ -305,3 +305,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   echten App durch (Root, Knoten in TS, Go und Rust, Token, über das Netz, Widerruf, 403), in
   beiden Profilen. IDs, Passphrasen und Tokens mit Auge und Kopieren. PLANUNG.md, Abschnitte
   61 und 62; SPEC 0.60.
+- Oberfläche, Schritt 5.7: Übersicht als Startseite mit Netz-Graph, Statuszeile, Befehlspalette
+  (Ctrl+K), Assistent „Erstes Netz“, Formulare aus `$describe`, Dateien und Binärdaten bei
+  Methoden (über Streams), Zeitleiste und Rechte-Matrix der ausgestellten Tokens. PLANUNG.md,
+  Abschnitt 63; SPEC 0.61.

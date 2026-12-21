@@ -44,11 +44,14 @@ export function createConnectionService(invoke: Invoke | undefined, channel?: Ma
 		async describe(id) {
 			return JSON.parse(await run<string>("describe", { id })) as MethodInfo[]
 		},
-		async openStream(id, method, args, onEvent) {
+		async openStream(id, method, args, onEvent, options) {
 			if (!channel) throw { code: "noTauri" } satisfies AppError
 			const onMessage = (text: string) => onEvent(JSON.parse(text) as StreamEvent)
-			return await run<number>("open_stream", { id, method, args: args.map(argText), onEvent: channel(onMessage) })
+			const opts = options ? { ...options, inItems: options.inItems?.map(argText) } : undefined
+			return await run<number>("open_stream", { id, method, args: args.map(argText), options: opts, onEvent: channel(onMessage) })
 		},
+		saveBytes: (path, hex) => run<number>("save_bytes", { path, hex }),
+		loadBytes: (path) => run<string>("load_bytes", { path }),
 		async closeStream(stream) {
 			await run("close_stream", { stream })
 		},

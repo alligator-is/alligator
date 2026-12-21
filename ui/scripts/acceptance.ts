@@ -69,9 +69,17 @@ function appRunning(): boolean {
 let app: ChildProcess | undefined
 process.on("exit", () => app?.kill())
 
+/** The app's web part keeps its own settings (layout, remembered paths, issued tokens) for the acceptance, not the user's. */
+const WEB_DATA = join(tmpdir(), "alligator-acceptance-webview")
+
 async function startApp(): Promise<void> {
+	rmSync(WEB_DATA, { recursive: true, force: true })
 	app = spawn(APP, [], {
-		env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --remote-allow-origins=http://127.0.0.1` },
+		env: {
+			...process.env,
+			WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --remote-allow-origins=http://127.0.0.1`,
+			WEBVIEW2_USER_DATA_FOLDER: WEB_DATA,
+		},
 		stdio: "ignore",
 	})
 	app.once("exit", (code) => { if (code !== null && code !== 0) console.error(`app ended with ${code}`) })
@@ -258,8 +266,47 @@ const MODULE = `export const methods = [
 		describe: { desc: "greets", args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },
 		handler: (c) => "hi " + c.args[0],
 	},
+	{
+		name: "upload",
+		id: 9,
+		kind: 1,
+		describe: { desc: "counts the bytes of a file", args: { t: "tuple", elems: [] }, input: { t: "bytes" }, result: { t: "uint" } },
+		stream: async (c, input) => {
+			let n = 0
+			for await (const b of input) n += b.length
+			return n
+		},
+	},
+	{
+		name: "download",
+		id: 10,
+		kind: 2,
+		describe: { desc: "n bytes in pieces", args: { t: "tuple", elems: [{ t: "uint", desc: "bytes" }] }, item: { t: "bytes" }, result: { t: "uint" } },
+		stream: async (c, input, out) => {
+			const n = Number(c.args[0])
+			for (let i = 0; i < n; i += 1000) await out(new Uint8Array(Math.min(1000, n - i)).fill(i % 251))
+			return n
+		},
+	},
 ]
 `
+
+/** Fills the argument form of the selected method (one field per element, `data-arg`). */
+async function formArgs(method: string, args: unknown[]): Promise<void> {
+	await page(`(async () => {
+		const form = await A.until(() => [...document.querySelectorAll("[data-form]")].find((f) => A.visible(f) && f.dataset.form === ${q(method)}), "form of ${method}")
+		const args = ${q(args)}
+		args.forEach((v, i) => {
+			const el = form.querySelector('[data-arg="' + i + '"] input, [data-arg="' + i + '"] textarea')
+			if (!el) throw new Error("no field " + i)
+			const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+			Object.getOwnPropertyDescriptor(proto, "value").set.call(el, typeof v === "string" ? v : JSON.stringify(v))
+			el.dispatchEvent(new Event("input", { bubbles: true }))
+		})
+		return true
+	})()`)
+	await sleep(150)
+}
 
 /** Clicks into the visible Monaco editor and presses keys (names like `ctrl+End`, `End`, `Up`). */
 async function editorKeys(...keys: string[]): Promise<void> {
@@ -383,6 +430,35 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		})
 	}
 
+	// 3b. files over streams (a value is at most ~64 KB): upload a file, download into a file
+	const ts = nodes.find((n) => n.lang === "ts")!
+	await step("Knoten ts lokal: Datei hochladen und herunterladen (Streams)", async () => {
+		const data = Buffer.alloc(100_000, 7)
+		const inFile = join(dir, "upload.bin"), outFile = join(dir, "download.bin")
+		writeFileSync(inFile, data)
+		await workspace("workspace.network")
+		await select(ts, "local")
+		await page(`A.panel(${q(t("methods.title"))})`)
+		await page(`(async () => { const o = await A.until(() => [...document.querySelectorAll("[role=listbox] > *")].find((x) => A.visible(x) && A.norm(x.innerText).split(" ")[0] === "upload"), "method upload"); o.click() })()`)
+		await page(`A.until(() => document.querySelector("[data-stream=upload]"), "stream form")`)
+		await page(`A.set(${q(t("stream.inFile"))}, ${q(inFile)})`)
+		let from = await page<number>("A.mark()")
+		await page(`A.click(${q(t("methods.start"))})`)
+		const up = await page<string>(`A.expect(${from}, [${q(t("methods.result"))}], [${q(t("methods.callFailed"))}])`)
+		assert.ok(up.includes("100000"), `upload result: ${up}`)
+		await page(`(async () => { const o = await A.until(() => [...document.querySelectorAll("[role=listbox] > *")].find((x) => A.visible(x) && A.norm(x.innerText).split(" ")[0] === "download"), "method download"); o.click() })()`)
+		await page(`A.until(() => document.querySelector("[data-stream=download]"), "stream form")`)
+		await formArgs("download", [5500])
+		await page(`A.set(${q(t("stream.outFile"))}, ${q(outFile)})`)
+		from = await page<number>("A.mark()")
+		await page(`A.click(${q(t("methods.start"))})`)
+		const down = await page<string>(`A.expect(${from}, [${q(t("methods.result"))}], [${q(t("methods.callFailed"))}])`)
+		assert.ok(down.includes("5500"), `download result: ${down}`)
+		const got = readFileSync(outFile)
+		assert.equal(got.length, 5500)
+		assert.equal(got[1000], 1000 % 251)
+	})
+
 	// 4. tickets and the token for this app
 	for (const n of nodes) {
 		n.ticket = await step(`Ticket für Knoten ${n.lang}`, async () => {
@@ -424,16 +500,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await page(`A.panel(${q(t("methods.title"))})`)
 		// the method in the list (name and kind badge), by its name
 		await page(`(async () => { const o = await A.until(() => [...document.querySelectorAll("[role=listbox] > *")].find((x) => A.visible(x) && A.norm(x.innerText).split(" ")[0] === ${q(method)}), "method ${method}"); o.click() })()`)
-		await sleep(600)
-		// select all and replace (arguments are short; a typed "[" gets its "]" from the editor); check what it shows
-		const shown = () => page<string>(`[...document.querySelectorAll(".monaco-editor .view-lines")].filter(A.visible).map((e) => e.innerText).join("").replace(/\\s+/g, "")`)
-		for (let i = 0; i < 3; i++) {
-			await editorKeys("ctrl+a", "Delete")
-			await typeText(args.replace(/\]$/, ""))
-			if ((await shown()) === args.replace(/\s+/g, "")) break
-			await sleep(500)
-		}
-		assert.equal(await shown(), args.replace(/\s+/g, ""), "arguments in the editor")
+		await formArgs(method, JSON.parse(args) as unknown[])
 		const from = await page<number>("A.mark()")
 		await page(`A.click(${q(t("methods.call"))})`)
 		const started = Date.now()
@@ -497,6 +564,24 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		})
 	}
 
+	// 6b. the overview with everything running
+	await step("Übersicht: Kennzahlen, Netz-Graph, Statuszeile, Ausgestellt", async () => {
+		await workspace("workspace.overview")
+		await page(`A.until(() => document.querySelector("[data-overview=full]"), "overview")`)
+		// six connections (local and over the network to three nodes): one point per node
+		const points = await page<number>(`A.until(() => { const n = document.querySelectorAll("[data-graph=node]").length; return n >= 3 && n }, "nodes in the graph")`)
+		assert.equal(points, 3, "one point per node")
+		const tile = await page<string>(`document.querySelector(${q(`[data-tile="${t("overview.tile.connected")}"]`)}).innerText`)
+		assert.ok(/\b6\b/.test(tile), `connected tile: ${tile}`)
+		const bar = await page<string>(`document.querySelector("[data-status=nodes]").innerText`)
+		assert.ok(bar.includes(t("statusbar.nodes", { n: 6, r: 3 })), `status bar: ${bar}`)
+		// the issued token, revoked, in the timeline (with expired and revoked ones)
+		await workspace("workspace.sign")
+		await page(`A.panel(${q(t("issued.title"))})`)
+		await page(`(() => { const s = [...document.querySelectorAll("input[role=switch]")].find((i) => A.visible(i) && i.closest("label, div")?.innerText.includes(${q(t("issued.all"))})); if (s && !s.checked) s.click(); return true })()`)
+		await page(`A.until(() => document.querySelector("[data-issued=timeline] [data-state=revoked]"), "revoked token in the timeline")`)
+	})
+
 	// 7. tidy up
 	await step("Alles trennen, Knoten stoppen, Root sperren", async () => {
 		await workspace("workspace.network")
@@ -527,7 +612,7 @@ try {
 	await sleep(500)
 	L = (await page<boolean>(`A.text().includes(${q(TEXTS.en["workspace.network"])}) && !A.text().includes(${q(TEXTS.de["workspace.network"])})`)) ? TEXTS.en : TEXTS.de
 	for (const p of profiles) await acceptance(p, base)
-	console.log(`\nAbnahme 5.6 bestanden (${profiles.join(", ")}, ${stepNo} Schritte)`)
+	console.log(`\nAbnahme der App bestanden (${profiles.join(", ")}, ${stepNo} Schritte)`)
 } catch (e) {
 	failed = true
 	console.error(`\n${(e as Error).message}`)

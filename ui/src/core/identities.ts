@@ -66,12 +66,20 @@ export type Notification = {
 	/** Optional details below the title. */
 	body?: string
 }
+/** A notification as kept in the history, with its time. */
+export type NotificationEntry = Notification & { time: number }
 /** Shows notifications; the UI subscribes to `notifications`, headless they are only emitted. */
 export interface INotificationService {
 	/** Emits every notification passed to `notify`. */
-	readonly notifications: Emitter<Notification>
+	readonly notifications: Emitter<NotificationEntry>
 	/** Shows a notification. */
 	notify(notification: Notification): void
+	/** The last notifications, newest first (the toasts go away, the history stays). */
+	readonly history: ReadonlyStore<NotificationEntry[]>
+	/** Notifications since the history was last read. */
+	readonly unread: ReadonlyStore<number>
+	markRead(): void
+	clearHistory(): void
 }
 /** Identity of the {@link INotificationService}. */
 export const NotificationServiceIdentity = createIdentity<INotificationService>("NotificationService")
@@ -99,6 +107,8 @@ export type CommandDescriptor = {
 	id: string
 	/** Shown in the command list. */
 	description: string
+	/** Text key: with a title the command is offered in the command palette (Ctrl+K), if it needs no arguments. */
+	title?: string
 	/** Accepted arguments. */
 	args?: CommandArg[]
 	/** Returns any JSON-serializable value. */
@@ -156,8 +166,21 @@ export type Invoke = <T>(command: string, args?: Record<string, unknown>) => Pro
  */
 export type MakeChannel = (onMessage: (text: string) => void) => unknown
 
-/** An event of a stream: an item, the end with the result, or an error (then nothing follows). */
-export type StreamEvent = { item: unknown } | { end: unknown } | { error: AppError }
+/**
+ * An event of a stream: an item, the end with the result, or an error (then nothing follows); with input,
+ * `sent` (bytes of the file, else items so far); with an output file, `written` (bytes so far) instead of
+ * byte items.
+ */
+export type StreamEvent = { item: unknown } | { end: unknown } | { error: AppError } | { sent: number } | { written: number }
+
+/**
+ * Input and output of a stream (SPEC 7.1): kind 1 (input), 2 (output, default) or 3 (both). Input: a file
+ * sent in pieces of `chunk` bytes (a single value is at most ~64 KB, SPEC 5), or items. `outFile`: byte
+ * items of the output go into that file. Files are read and written in the Rust part.
+ */
+export type StreamOptions = { kind?: 1 | 2 | 3, inFile?: string, chunk?: number, inItems?: unknown[], outFile?: string }
+/** The largest piece of a file and the largest bytes value the app sends (a value is at most ~64 KB). */
+export const CHUNK_MAX = 60 * 1024
 
 /**
  * Admin operations the Rust part does with more than JSON arguments: it reads files, root IDs, tokens
@@ -182,8 +205,12 @@ export interface IConnectionService {
 	call(id: number, method: string, args: unknown[]): Promise<unknown>
 	/** Methods of the node (`$manifest`, `$describe`): kind, description and schemas, sorted by name. */
 	describe(id: number): Promise<MethodInfo[]>
-	/** Opens a stream (kind 2); events go to `onEvent`. The result is the stream's handle. */
-	openStream(id: number, method: string, args: unknown[], onEvent: (e: StreamEvent) => void): Promise<number>
+	/** Opens a stream (kind 2, or 1 and 3 with `options`); events go to `onEvent`. The result is the stream's handle. */
+	openStream(id: number, method: string, args: unknown[], onEvent: (e: StreamEvent) => void, options?: StreamOptions): Promise<number>
+	/** Writes bytes (`hex:…`, e.g. a result) to a file; the number of bytes. */
+	saveBytes(path: string, hex: string): Promise<number>
+	/** A small file as `hex:…` (at most {@link CHUNK_MAX} bytes) for a bytes argument. */
+	loadBytes(path: string): Promise<string>
 	/** Ends a stream (the node gets a cancellation); no more events. */
 	closeStream(stream: number): Promise<void>
 	/** An admin operation with texts (root IDs, peer IDs, file paths); the result as JSON. */
@@ -213,6 +240,8 @@ export type MethodInfo = {
 export type NodeEntry = ConnectionInfo & {
 	/** Methods from `$manifest` and `$describe`, loaded after connecting. */
 	methods: MethodInfo[] | undefined
+	/** Why the last quiet status check failed (cleared by the next good one). */
+	problem?: unknown
 }
 
 /** Nodes, their status and methods. */
@@ -223,12 +252,12 @@ export interface INetworkService {
 	connect(target: TargetInput): Promise<NodeEntry>
 	/** Closes the connection to a node. */
 	disconnect(id: number): Promise<void>
-	/** Loads `admin.status` again. */
-	refresh(id: number): Promise<void>
+	/** Loads `admin.status` again; `quiet`: a failure is only noted in `problem` (regular checks). */
+	refresh(id: number, quiet?: boolean): Promise<void>
 	/** Calls a method on a node. */
 	call(id: number, method: string, args: unknown[]): Promise<unknown>
 	/** Follows a stream until the result is disposed; errors on opening are reported and rethrown. */
-	openStream(id: number, method: string, args: unknown[], onEvent: (e: StreamEvent) => void): Promise<IDisposable>
+	openStream(id: number, method: string, args: unknown[], onEvent: (e: StreamEvent) => void, options?: StreamOptions): Promise<IDisposable>
 	/** An admin operation; errors are reported and rethrown. */
 	/** `quiet`: errors only rethrown (a view shows them itself). */
 	admin(id: number, op: AdminOp, args: string[], quiet?: boolean): Promise<unknown>
@@ -250,6 +279,14 @@ export type IssueInput = {
 }
 /** An issued token in text form. */
 export type IssuedToken = { token: string, bytes: number, seal: boolean, expiresMs: number, out: string | null }
+/**
+ * A token this app issued, as noted in the app (no token text, no key): for the timeline and the rights
+ * overview. `revokedMs` once the app signed a revocation for it.
+ */
+export type IssuedEntry = {
+	issuedMs: number, expiresMs: number, rootId: string, profile: "pq" | "classic", holder: string,
+	rights: string[], prefixes: string[], groups: string[], out: string | null, revocationId?: string, revokedMs?: number,
+}
 
 /** A block of a token: the authority block first, then restrictions. */
 export type TokenBlockInfo = { kind: "authority" | "attenuation", version: number, revocationId: string, code: string }
@@ -282,6 +319,10 @@ export interface ISigningService {
 	revoke(root: string, what: string, block: number, untilMs?: number, out?: string): Promise<Revoked>
 	createTicket(node: string, addrs: string[], staticEk: boolean): Promise<TicketInfo>
 	inspectTicket(ticket: string): Promise<TicketInfo>
+	/** Tokens issued with this app, newest first (kept in the settings). */
+	readonly issued: ReadonlyStore<IssuedEntry[]>
+	/** Removes entries from the list (not the tokens themselves). */
+	forgetIssued(filter: (entry: IssuedEntry) => boolean): void
 }
 /** Identity of the {@link ISigningService}. */
 export const SigningServiceIdentity = createIdentity<ISigningService>("SigningService")
@@ -423,6 +464,12 @@ export type WorkspaceDefinition = {
 	description?: string
 }
 
+/** An item of the status bar at the bottom edge of the app. */
+export type StatusItemDefinition = ContentDefinition & {
+	/** "start": left, "end": right. */
+	side: "start" | "end"
+}
+
 /** A toolbar item of a dock, registered with {@link IShellService.addToolbarItem}. */
 export type ToolbarItemDefinition = {
 	/** Unique key. */
@@ -488,6 +535,8 @@ export interface IShellService {
 	readonly overlays: ReadonlyStore<ContentDefinition[]>
 	/** Layers above the whole app, docks included (e.g. dialogs). */
 	readonly fullscreen: ReadonlyStore<ContentDefinition[]>
+	/** Items of the status bar (shown when there is one). */
+	readonly statusItems: ReadonlyStore<StatusItemDefinition[]>
 	/** The dock layout of the current layout workspace. */
 	readonly layout: ReadonlyStore<LayoutState>
 	/** Headless: only the central content and overlays are rendered; all services keep running. */
@@ -509,6 +558,8 @@ export interface IShellService {
 	addOverlay(content: ContentDefinition): IDisposable
 	/** Content rendered above the whole app; it should render nothing while it isn't needed. */
 	addFullscreen(content: ContentDefinition): IDisposable
+	/** Adds an item to the status bar; disposing the result removes it. */
+	addStatusItem(item: StatusItemDefinition): IDisposable
 	/** Registers a workspace; disposing the result removes it. */
 	addWorkspace(workspace: WorkspaceDefinition): IDisposable
 	/** Switches to a workspace (ignored while it isn't available). */
@@ -531,3 +582,28 @@ export interface IShellService {
 }
 /** Identity of the {@link IShellService}. */
 export const ShellServiceIdentity = createIdentity<IShellService>("ShellService")
+
+// ---------------------------------------------------------------------------------------------------------
+// Nicknames of peers (only in this app, kept in the settings)
+// ---------------------------------------------------------------------------------------------------------
+
+/** Own names for peer IDs (nodes, apps, people), so lists show "Laptop" instead of `bqgamaa…`. */
+export interface INicknameService {
+	/** Peer ID → name. */
+	readonly names: ReadonlyStore<Record<string, string>>
+	/** Sets a name; an empty name removes it. */
+	set(peer: string, name: string): void
+}
+/** A sample of a node's numbers at one time. */
+export type MetricSample = { t: number, connections: number }
+/** Numbers of the connected nodes over the last minutes (regular `admin.status`), for live charts. */
+export interface IMetricsService {
+	/** Connection id → samples, oldest first. */
+	readonly samples: ReadonlyStore<Record<number, MetricSample[]>>
+	/** Checks all nodes now. */
+	sample(): Promise<void>
+}
+/** Identity of the {@link IMetricsService}. */
+export const MetricsServiceIdentity = createIdentity<IMetricsService>("MetricsService")
+/** Identity of the {@link INicknameService}. */
+export const NicknameServiceIdentity = createIdentity<INicknameService>("NicknameService")

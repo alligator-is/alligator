@@ -3,7 +3,7 @@ import { defineService, type IDisposable } from "../core/service-container.ts"
 import { createStore } from "../core/store.ts"
 import {
 	SettingsServiceIdentity, ShellServiceIdentity,
-	type ContentDefinition, type IShellService, type ISettingsService, type LayoutState, type PanelDefinition, type ToolbarItemDefinition,
+	type ContentDefinition, type IShellService, type ISettingsService, type LayoutState, type PanelDefinition, type StatusItemDefinition, type ToolbarItemDefinition,
 	type WorkspaceDefinition,
 } from "../core/identities.ts"
 import * as Layout from "./layout.ts"
@@ -40,6 +40,7 @@ export function createShellService(settings: ISettingsService | undefined, { hea
 	const centralRegistry = createRegistry<ContentDefinition>("central content")
 	const overlayRegistry = createRegistry<ContentDefinition>("overlay")
 	const fullscreenRegistry = createRegistry<ContentDefinition>("fullscreen content")
+	const statusRegistry = createRegistry<StatusItemDefinition>("status item")
 	const workspaceRegistry = createRegistry<WorkspaceDefinition>("workspace")
 	const headlessStore = createStore(headless)
 	const dragging = createStore<string | undefined>(undefined)
@@ -114,6 +115,7 @@ export function createShellService(settings: ISettingsService | undefined, { hea
 		centralContent: centralRegistry.items,
 		overlays: overlayRegistry.items,
 		fullscreen: fullscreenRegistry.items,
+		statusItems: statusRegistry.items,
 		headless: headlessStore,
 		workspaces: workspaceRegistry.items,
 		activeWorkspace,
@@ -134,6 +136,7 @@ export function createShellService(settings: ISettingsService | undefined, { hea
 		addCentralContent: centralRegistry.add,
 		addOverlay: overlayRegistry.add,
 		addFullscreen: fullscreenRegistry.add,
+		addStatusItem: statusRegistry.add,
 		addWorkspace(workspace) {
 			const registration = workspaceRegistry.add(workspace)
 			// an active workspace that becomes unavailable is left

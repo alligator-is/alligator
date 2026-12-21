@@ -68,6 +68,13 @@ const useStyles = makeStyles({
 		":hover": { opacity: 1 }, ":focus-visible": { opacity: 1 },
 	},
 	overlays: { position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" },
+	// the status bar at the bottom edge: short facts, each a small item of an extension
+	statusBar: {
+		display: "flex", alignItems: "center", gap: "12px", padding: "0 8px", height: "26px", flexShrink: 0, overflow: "hidden",
+		backgroundColor: tokens.colorNeutralBackground3, borderTop: `1px solid ${tokens.colorNeutralStroke2}`,
+		fontSize: tokens.fontSizeBase200, color: tokens.colorNeutralForeground2,
+	},
+	statusSpacer: { flexGrow: 1 },
 
 	dock: { display: "flex", minWidth: 0, minHeight: 0, overflow: "hidden", position: "relative", backgroundColor: tokens.colorNeutralBackground2 },
 	dockLeft: { gridArea: "left", flexDirection: "row", borderRight: `1px solid ${tokens.colorNeutralStroke2}` },
@@ -338,6 +345,7 @@ export default function Shell({ shell, className, style }: { shell: IShellServic
 	const central = useStore(shell.centralContent)
 	const overlays = useStore(shell.overlays)
 	const fullscreen = useStore(shell.fullscreen)
+	const statusItems = useStore(shell.statusItems)
 	const workspaces = useStore(shell.workspaces)
 	const activeWorkspace = useStore(shell.activeWorkspace)
 	// the bar only when there is something to switch to
@@ -367,6 +375,13 @@ export default function Shell({ shell, className, style }: { shell: IShellServic
 					</div>
 				</div>
 			</div>
+			{!headless && statusItems.length > 0 ? (
+				<div className={styles.statusBar} role="status" aria-label={t("shell.statusBar")}>
+					{statusItems.filter((i) => i.side === "start").map(({ key, component: Component }) => <Component key={key} />)}
+					<span className={styles.statusSpacer} />
+					{statusItems.filter((i) => i.side === "end").map(({ key, component: Component }) => <Component key={key} />)}
+				</div>
+			) : null}
 			{headless ? (
 				<Tooltip content={t("shell.showUi")} relationship="label" positioning="after">
 					<Button className={styles.restore} size="small" icon={<EyeRegular />} onClick={() => shell.headless.set(false)} />

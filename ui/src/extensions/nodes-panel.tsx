@@ -68,7 +68,7 @@ function NodeList({ network, selection }: { network: INetworkService, selection:
 					className={`${styles.item} ${node.id === selected ? styles.selected : ""}`}
 					onClick={() => selection.node.set(node.id)}>
 					<ServerRegular />
-					<span className={styles.peer}><IdText id={node.peer} keep={8} /></span>
+					<span className={styles.peer}><IdText id={node.peer} keep={6} peer /></span>
 					<Caption1>{t("nodes.kind." + node.kind)}</Caption1>
 					<Tooltip content={t("nodes.refresh")} relationship="label">
 						<Button size="small" appearance="subtle" icon={<ArrowSyncRegular />} onClick={(e) => { e.stopPropagation(); void network.refresh(node.id).catch(() => { }) }} />

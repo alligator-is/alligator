@@ -45,7 +45,7 @@ function RunItem({ n, selected }: { n: RunNode, selected: boolean }) {
 					<Badge size="small" appearance="tint" color={stateIntent(n.state)}>{t(`run.state.${n.state}`)}</Badge>
 					<Caption1 className={styles.hint}>{n.engine}</Caption1>
 				</div>
-				{n.peer ? <div><IdText id={n.peer} keep={12} /></div> : null}
+				{n.peer ? <div><IdText id={n.peer} keep={12} peer /></div> : null}
 				{n.addresses.map((a) => <Caption1 key={a} className={styles.mono} style={{ display: "block" }}>{a}</Caption1>)}
 				<Caption1 className={styles.hint} style={{ display: "block" }}>
 					{t("run.since", { time: timeText(n.sinceMs) })}{n.exit !== null ? ` · ${t("run.exit", { code: n.exit })}` : ""}
@@ -334,7 +334,7 @@ export function AppPanel() {
 					{([["pq", own.pq], ["classic", own.classic]] as const).map(([profile, peer]) => (
 						<div key={profile} className={styles.row} style={{ flexWrap: "nowrap" }}>
 							<Caption1 style={{ width: 52 }}>{profile}</Caption1>
-							<span className={styles.grow} data-peer={profile}><IdText id={peer} keep={16} /></span>
+							<span className={styles.grow} data-peer={profile}><IdText id={peer} keep={16} peer /></span>
 						</div>
 					))}
 				</div>

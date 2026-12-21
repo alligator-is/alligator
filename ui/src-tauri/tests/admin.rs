@@ -340,3 +340,230 @@ async fn streams_and_admin_ops() {
     close_node(&n);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Files over streams (SPEC 5: a value is at most ~64 KB, so files go in pieces): a file as input
+/// of kind 1 and 3, byte items of kind 2 and 3 into a file; small files as one bytes value.
+#[tokio::test]
+async fn files_over_streams() {
+    use alligator::cbor::Value;
+    use alligator::manifest::{KIND_DUPLEX, KIND_INPUT, KIND_OUTPUT};
+    use alligator::rpc::{
+        Call, Input, Output, ServiceMethod, input_next, output_send, stream_handler,
+    };
+
+    let dir = temp_dir("files");
+    std::fs::write(dir.join("node.seed"), "45".repeat(32)).unwrap();
+    std::fs::write(
+        dir.join("node.json"),
+        r#"{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "pq", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false}"#,
+    )
+    .unwrap();
+    let as_u64 = |v: &Value| match v {
+        Value::Int(i) => *i as u64,
+        _ => 0,
+    };
+    let methods = vec![
+        // counts the bytes it gets
+        ServiceMethod {
+            name: "upload".into(),
+            id: 8,
+            describe: None,
+            handler: stream_handler(
+                KIND_INPUT,
+                |_c: Call, input: Input, _o: Output| async move {
+                    let mut n = 0i128;
+                    while let Some(v) = input_next(&input).await? {
+                        if let Value::Bytes(b) = v {
+                            n += b.len() as i128;
+                        }
+                    }
+                    Ok(Value::Int(n))
+                },
+            ),
+        },
+        // sends every piece back
+        ServiceMethod {
+            name: "mirror".into(),
+            id: 9,
+            describe: None,
+            handler: stream_handler(
+                KIND_DUPLEX,
+                |_c: Call, input: Input, out: Output| async move {
+                    let mut items = 0i128;
+                    while let Some(v) = input_next(&input).await? {
+                        output_send(&out, v).await?;
+                        items += 1;
+                    }
+                    Ok(Value::Int(items))
+                },
+            ),
+        },
+        // n bytes in pieces of 1000
+        ServiceMethod {
+            name: "download".into(),
+            id: 10,
+            describe: None,
+            handler: stream_handler(
+                KIND_OUTPUT,
+                move |c: Call, _i: Input, out: Output| async move {
+                    let n = c.args.first().map(as_u64).unwrap_or(0) as usize;
+                    let all: Vec<u8> = (0..n).map(|i| (i % 251) as u8).collect();
+                    for piece in all.chunks(1000) {
+                        output_send(&out, Value::Bytes(piece.to_vec())).await?;
+                    }
+                    Ok(Value::Int(n as i128))
+                },
+            ),
+        },
+    ];
+    let n = run_node(
+        &dir.join("node.json"),
+        RunOptions {
+            methods,
+            ..RunOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    let c = create_connections([6u8; 32]);
+    let input: TargetInput = serde_json::from_value(serde_json::json!({
+        "kind": "local", "node": dir.join("node.json").to_string_lossy()
+    }))
+    .unwrap();
+    let info: serde_json::Value =
+        serde_json::from_str(&connect(&c, &input).await.unwrap()).unwrap();
+    let id = info["id"].as_u64().unwrap() as u32;
+    let data: Vec<u8> = (0..100_000u32).map(|i| (i * 7 % 256) as u8).collect();
+    let file = dir.join("in.bin");
+    std::fs::write(&file, &data).unwrap();
+    let opts = |v: serde_json::Value| serde_json::from_value::<StreamOptions>(v).unwrap();
+    let ended = |e: &[serde_json::Value]| {
+        e.last()
+            .is_some_and(|x| x.get("end").is_some() || x.get("error").is_some())
+    };
+
+    // kind 1: the file in pieces of 32 KB, progress in bytes, the node's result at the end
+    let (seen, sink) = collector();
+    open_stream_with(
+        &c,
+        id,
+        "upload",
+        &[],
+        opts(serde_json::json!({"kind": 1, "inFile": file.to_string_lossy()})),
+        sink,
+    )
+    .await
+    .unwrap();
+    wait_for(&seen, ended).await;
+    let events = seen.lock().unwrap().clone();
+    assert_eq!(events.last().unwrap()["end"], 100_000, "{events:?}");
+    assert_eq!(events.iter().filter(|e| e.get("sent").is_some()).count(), 4);
+
+    // kind 3: file in, pieces back into a file
+    let back = dir.join("back.bin");
+    let (seen, sink) = collector();
+    open_stream_with(
+        &c, id, "mirror", &[],
+        opts(serde_json::json!({"kind": 3, "inFile": file.to_string_lossy(), "chunk": 10000, "outFile": back.to_string_lossy()})),
+        sink,
+    )
+    .await
+    .unwrap();
+    wait_for(&seen, ended).await;
+    assert_eq!(seen.lock().unwrap().last().unwrap()["end"], 10);
+    assert_eq!(std::fs::read(&back).unwrap(), data);
+
+    // kind 3 with items instead of a file; output as events
+    let (seen, sink) = collector();
+    open_stream_with(
+        &c,
+        id,
+        "mirror",
+        &[],
+        opts(serde_json::json!({"kind": 3, "inItems": ["1", "\"a\"", "hex:00ff"]})),
+        sink,
+    )
+    .await
+    .unwrap();
+    wait_for(&seen, ended).await;
+    let items: Vec<serde_json::Value> = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| e.get("item").cloned())
+        .collect();
+    assert_eq!(
+        items,
+        vec![
+            serde_json::json!(1),
+            serde_json::json!("a"),
+            serde_json::json!("hex:00ff")
+        ]
+    );
+
+    // kind 2 into a file
+    let got = dir.join("got.bin");
+    let (seen, sink) = collector();
+    open_stream_with(
+        &c,
+        id,
+        "download",
+        &["5500".into()],
+        opts(serde_json::json!({"outFile": got.to_string_lossy()})),
+        sink,
+    )
+    .await
+    .unwrap();
+    wait_for(&seen, ended).await;
+    let last_written = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find_map(|e| e.get("written").cloned());
+    assert_eq!(last_written, Some(serde_json::json!(5500)));
+    assert_eq!(
+        std::fs::read(&got).unwrap(),
+        (0..5500).map(|i| (i % 251) as u8).collect::<Vec<u8>>()
+    );
+
+    // a missing input file is an error event naming it
+    let (seen, sink) = collector();
+    open_stream_with(
+        &c,
+        id,
+        "upload",
+        &[],
+        opts(serde_json::json!({"kind": 1, "inFile": dir.join("nope.bin").to_string_lossy()})),
+        sink,
+    )
+    .await
+    .unwrap();
+    wait_for(&seen, ended).await;
+    assert_eq!(
+        seen.lock().unwrap().last().unwrap()["error"]["code"],
+        "fileFailed"
+    );
+
+    // one bytes value: save and load; too big for a single value
+    let small = dir.join("small.bin");
+    assert_eq!(
+        save_bytes(&small.to_string_lossy(), "hex:00ff10").unwrap(),
+        3
+    );
+    assert_eq!(load_bytes(&small.to_string_lossy()).unwrap(), "hex:00ff10");
+    assert_eq!(
+        load_bytes(&file.to_string_lossy()).unwrap_err().code,
+        "fileTooBig"
+    );
+    assert_eq!(
+        save_bytes(&small.to_string_lossy(), "hex:0")
+            .unwrap_err()
+            .code,
+        "invalidArg"
+    );
+
+    close_all(&c).await;
+    close_node(&n);
+    let _ = std::fs::remove_dir_all(&dir);
+}

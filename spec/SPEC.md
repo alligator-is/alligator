@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.60)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.61)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1762,6 +1762,15 @@ node …`, informativ):
   Token abgelaufen oder widerrufen, Root dem Knoten unbekannt, Grenze des Knotens.
 - Die eigene Identität hat je Profil eine eigene Peer-ID (gleicher Seed). Ein Werkzeug
   SOLL beide zeigen; ein Token für das Werkzeug nennt die ID im Profil seines Roots.
+- Hat eine Methode ein Argument-Schema (`args` als Tupel, 7.2), SOLL ein grafisches
+  Werkzeug ein Formular daraus anbieten (ein Feld je Element nach Typ, `opt` am Ende
+  leer = weggelassen) und JSON nur auf Wunsch.
+- Dateien: Ein Wert ist auf knapp 64 KB begrenzt (5). Ein Werkzeug sendet eine Datei
+  darum an Methoden der Art 1 oder 3 als Folge von Bytes-Items (Stücke bis 60 KB) und
+  schreibt Bytes-Items von Art 2 oder 3 auf Wunsch aneinandergehängt in eine Datei.
+  Einzelne Bytes-Werte (Argument, Ergebnis) bis 60 KB DARF es aus einer Datei lesen
+  bzw. in eine speichern. Dateien liest und schreibt der Teil mit Dateizugriff, nicht
+  die Oberfläche.
 - Argumente auf der Befehlszeile sind JSON, Bytes `hex:…`; die Antwort zeigt Bytes als
   `hex:…` und Peer-IDs als Text. Fehler zeigt sie mit Code und der Meldung des Knotens,
   z. B. `400 args[0].seed: unknown` (9.3).
@@ -2983,6 +2992,19 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (Phase 5, Schritt 5.7 Oberfläche, 0.61, 2026-12-21):
+- App: Übersicht als Startseite (Kennzahlen, Warnungen, Knoten mit Live-Kurve, Netz-Graph),
+  Statuszeile, Befehlspalette (Ctrl+K), Verlauf der Meldungen, Assistent „Erstes Netz“,
+  Formulare aus `$describe`, Dateien über Streams (11), Panel „Ausgestellt“ (Zeitleiste,
+  Rechte-Matrix), Peer-Symbole und Spitznamen, Filter nach Art im Log.
+- Rust-Teil der App, Test `files_over_streams`: 100 000 Byte als Art 1 in vier Stücken
+  (Ergebnis 100 000), dieselbe Datei als Art 3 hin und zurück in eine Datei (gleich), Items
+  statt Datei, Art 2 mit 5 500 Byte in eine Datei, fehlende Eingabedatei als Fehler ohne
+  Aufruf; Bytes speichern und laden, über 60 KB `fileTooBig`.
+- Abnahme der App erweitert: Datei hoch- und herunterladen über einen Knoten in TS,
+  Übersicht (ein Punkt je Knoten, Verbindungen, Statuszeile) und der widerrufene Token in
+  der Zeitleiste, je Profil.
+
 Im Code geprüft (Phase 5, Schritt 5.6 Abnahme, 0.60, 2026-12-21):
 - Abnahme in der echten App (`npm run acceptance` in `ui/`: die App mit DevTools-Port auf
   127.0.0.1, Klicks und Eingaben wie ein Mensch), je Profil `pq` und `classic` in einem
@@ -3577,6 +3599,12 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.60 → 0.61 (Oberfläche, Schritt 5.7)
+
+- **11**: Werkzeuge bieten Formulare aus dem Argument-Schema an; Dateien gehen über
+  Streams in Stücken bis 60 KB, einzelne Bytes-Werte bis 60 KB auch aus bzw. in Dateien.
+- **A.5**: Prüfung 5.7.
 
 ### 0.59 → 0.60 (Abnahme Phase 5, Schritt 5.6)
 

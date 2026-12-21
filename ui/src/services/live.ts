@@ -28,7 +28,7 @@ export function openLive<T>(network: INetworkService, id: number, method: string
 	const onEvent = (e: StreamEvent) => {
 		if ("item" in e) state.set((s) => ({ ...s, status: "live", items: reduce(s.items, e.item) }))
 		else if ("end" in e) state.set((s) => ({ ...s, status: "ended" }))
-		else state.set((s) => ({ ...s, status: "error", error: e.error }))
+		else if ("error" in e) state.set((s) => ({ ...s, status: "error", error: e.error }))
 	}
 	network.openStream(id, method, args, onEvent).then((s) => {
 		if (disposed) s.dispose()
@@ -93,9 +93,16 @@ export const logReducer = (max: number): Reducer<LogItem> => (items, item) => {
 	return next.length > max ? next.slice(next.length - max) : next
 }
 
-/** Log entries whose kind, peer, IP or detail contain `filter` (case ignored). */
-export function filterLog(items: LogItem[], filter: string): LogItem[] {
+/** Log entries whose kind, peer, IP or detail contain `filter` (case ignored); with `kind` only that kind. */
+export function filterLog(items: LogItem[], filter: string, kind = ""): LogItem[] {
 	const f = filter.trim().toLowerCase()
-	if (!f) return items
-	return items.filter((e) => [e.kind, e.peer, e.ip, e.detail].some((x) => x?.toLowerCase().includes(f)))
+	if (!f && !kind) return items
+	return items.filter((e) => (!kind || e.kind === kind) && (!f || [e.kind, e.peer, e.ip, e.detail].some((x) => x?.toLowerCase().includes(f))))
+}
+
+/** The kinds that occur in the log, sorted, with how often. */
+export function logKinds(items: LogItem[]): { kind: string, n: number }[] {
+	const counts = new Map<string, number>()
+	for (const e of items) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1)
+	return [...counts].map(([kind, n]) => ({ kind, n })).sort((a, b) => a.kind.localeCompare(b.kind))
 }

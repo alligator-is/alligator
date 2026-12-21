@@ -53,14 +53,20 @@ export function createNetworkService(
 			nodes.set((list) => list.filter((node) => node.id !== id))
 			await guarded("network.disconnectFailed", () => connection.disconnect(id))
 		},
-		refresh: (id) => guarded("network.refreshFailed", async () => {
-			const status = await connection.call(id, "admin.status", []) as Record<string, unknown>
-			update(id, (node) => ({ ...node, status }))
-		}),
+		async refresh(id, quiet) {
+			try {
+				const status = await connection.call(id, "admin.status", []) as Record<string, unknown>
+				update(id, (node) => ({ ...node, status, problem: undefined }))
+			} catch (e) {
+				update(id, (node) => ({ ...node, problem: e }))
+				if (!quiet) report("network.refreshFailed", e)
+				throw e
+			}
+		},
 		call: (id, method, args) => connection.call(id, method, args),
-		openStream: (id, method, args, onEvent) => guarded("network.streamFailed", async () => {
+		openStream: (id, method, args, onEvent, options) => guarded("network.streamFailed", async () => {
 			let open = true
-			const stream = await connection.openStream(id, method, args, (e) => { if (open) onEvent(e) })
+			const stream = await connection.openStream(id, method, args, (e) => { if (open) onEvent(e) }, options)
 			return {
 				dispose() {
 					if (!open) return

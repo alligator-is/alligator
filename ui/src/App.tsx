@@ -18,7 +18,8 @@ function Notifications() {
 		// short for success, so that piled-up messages do not cover buttons for long
 		{ intent: n.intent, timeout: n.intent === "error" ? 8000 : n.intent === "warning" ? 5000 : 2500 },
 	)), [notifications, dispatchToast])
-	return <Toaster toasterId={toasterId} position="bottom-end" limit={3} />
+	// bottom centre above the status bar: not over the buttons at the bottom of the docks; the history keeps everything
+	return <Toaster toasterId={toasterId} position="bottom" offset={{ vertical: 34 }} limit={3} />
 }
 
 function Body() {

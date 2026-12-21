@@ -4,11 +4,15 @@
  * them and a button to copy them, and the common styles.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
-import { Button, Caption1, Field, Input, makeStyles, Text, tokens, Tooltip, type ButtonProps, type InputProps } from "@fluentui/react-components"
-import { CopyRegular, EyeOffRegular, EyeRegular } from "@fluentui/react-icons"
 import {
-	I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, type INetworkService, type NodeEntry,
+	Button, Caption1, Field, Input, makeStyles, Popover, PopoverSurface, PopoverTrigger, Text, tokens, Tooltip, type ButtonProps, type InputProps,
+} from "@fluentui/react-components"
+import { CopyRegular, EditRegular, EyeOffRegular, EyeRegular } from "@fluentui/react-icons"
+import {
+	I18nServiceIdentity, NetworkServiceIdentity, NicknameServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
+	type INetworkService, type NodeEntry,
 } from "../core/identities.ts"
+import { createStore } from "../core/store.ts"
 import { isAppError } from "../services/connection-service.ts"
 import { errorText } from "../services/network-service.ts"
 import { openLive, type LiveState, type Reducer } from "../services/live.ts"
@@ -48,11 +52,19 @@ export function useSelectedNode(): { id: number | undefined, node: NodeEntry | u
 	return { id: node?.id, node, network }
 }
 
-/** Shown when no node is selected. */
+/** Shown when no node is selected; with no connection at all, the way to the overview (and its wizard). */
 export function NoNode() {
 	const styles = useViewStyles()
 	const t = useText()
-	return <div className={styles.root}><Caption1 className={styles.hint}>{t("view.noNode")}</Caption1></div>
+	const network = useService(NetworkServiceIdentity)
+	const shell = useOptionalService(ShellServiceIdentity)
+	const nodes = useStore(network.nodes)
+	return (
+		<div className={styles.root} data-empty="node">
+			<Caption1 className={styles.hint}>{t(nodes.length ? "view.noNode" : "view.noConnection")}</Caption1>
+			{!nodes.length && shell ? <div><Button size="small" onClick={() => shell.selectWorkspace("overview")}>{t("view.toOverview")}</Button></div> : null}
+		</div>
+	)
 }
 
 /**
@@ -178,15 +190,98 @@ export function EyeButton({ open, onToggle, secret }: { open: boolean, onToggle:
 	)
 }
 
-/** An ID (peer, root, revocation, token ref): shortened; the eye shows it whole, the button copies it. */
-export function IdText({ id, keep = 10, size = 200 }: { id: string, keep?: number, size?: 100 | 200 | 300 }) {
+/** A small hash of a text (FNV-1a, 32 bit): the same ID gives the same symbol everywhere. */
+export function idHash(text: string): number {
+	let h = 0x811c9dc5
+	for (let i = 0; i < text.length; i++) {
+		h ^= text.charCodeAt(i)
+		h = Math.imul(h, 0x01000193) >>> 0
+	}
+	return h >>> 0
+}
+
+/** Cells (x, y) of the 5×5 symbol of an ID, mirrored at the middle column; and its hue (0–359). */
+export function symbolCells(id: string): { cells: [number, number][], hue: number } {
+	const h = idHash(id)
+	const cells: [number, number][] = []
+	for (let i = 0; i < 15; i++) {
+		if (!((h >>> i) & 1)) continue
+		const x = Math.floor(i / 5), y = i % 5
+		cells.push([x, y])
+		if (x < 2) cells.push([4 - x, y])
+	}
+	return { cells, hue: idHash(id + "/hue") % 360 }
+}
+
+/** A peer's symbol: a small mirrored pattern in a color from its ID, to tell peers apart at a glance. */
+export function PeerSymbol({ id, size = 16 }: { id: string, size?: number }) {
+	const { cells, hue } = symbolCells(id)
+	return (
+		<svg width={size} height={size} viewBox="0 0 5 5" aria-hidden="true" style={{ flexShrink: 0, borderRadius: 3, background: `hsl(${hue} 45% 88%)` }}>
+			{cells.map(([x, y]) => <rect key={`${x}.${y}`} x={x} y={y} width="1" height="1" fill={`hsl(${hue} 60% 38%)`} />)}
+		</svg>
+	)
+}
+
+const NO_NAMES = createStore<Record<string, string>>({})
+/** The own name of an ID, if the user gave one. */
+export function useNickname(id: string | undefined): string | undefined {
+	const nicknames = useOptionalService(NicknameServiceIdentity)
+	const names = useStore(nicknames?.names ?? NO_NAMES)
+	return id ? names[id] : undefined
+}
+
+/** The pencil: gives a peer an own name (only in this app). */
+export function NicknameButton({ id }: { id: string }) {
+	const t = useText()
+	const nicknames = useOptionalService(NicknameServiceIdentity)
+	const name = useNickname(id)
+	const [open, setOpen] = useState(false)
+	const [text, setText] = useState("")
+	if (!nicknames) return null
+	const save = () => {
+		nicknames.set(id, text)
+		setOpen(false)
+	}
+	return (
+		<Popover open={open} onOpenChange={(_, d) => { setOpen(d.open); if (d.open) setText(name ?? "") }} trapFocus>
+			<PopoverTrigger disableButtonEnhancement>
+				<Tooltip content={t("nickname.edit")} relationship="label">
+					<Button size="small" appearance="subtle" icon={<EditRegular />} onClick={(e) => e.stopPropagation()} />
+				</Tooltip>
+			</PopoverTrigger>
+			<PopoverSurface onClick={(e) => e.stopPropagation()}>
+				<Field label={t("nickname.label")} hint={t("nickname.hint")}>
+					<Input autoFocus value={text} onChange={(_, d) => setText(d.value)} onKeyDown={(e) => { if (e.key === "Enter") save() }} />
+				</Field>
+				<div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+					<Button size="small" appearance="primary" onClick={save}>{t("nickname.save")}</Button>
+					{name ? <Button size="small" onClick={() => { nicknames.set(id, ""); setOpen(false) }}>{t("nickname.remove")}</Button> : null}
+				</div>
+			</PopoverSurface>
+		</Popover>
+	)
+}
+
+/**
+ * An ID (peer, root, revocation, token ref): shortened; the eye shows it whole, the button copies it.
+ * `peer`: with the peer's symbol, its own name (if given) and the pencil to name it.
+ */
+export function IdText({ id, keep = 10, size = 200, peer }: { id: string, keep?: number, size?: 100 | 200 | 300, peer?: boolean }) {
 	const [all, setAll] = useState(false)
+	const name = useNickname(id)
 	const short = shortId(id, keep)
 	return (
 		<span data-id={id} style={{ display: "inline-flex", alignItems: "center", gap: 0, minWidth: 0, maxWidth: "100%", verticalAlign: "middle" }}>
-			<Text size={size} style={{ fontFamily: tokens.fontFamilyMonospace, wordBreak: "break-all", whiteSpace: all ? "normal" : "nowrap", minWidth: 0 }}>{all ? id : short}</Text>
-			{short !== id ? <EyeButton open={all} onToggle={setAll} /> : null}
+			{peer ? <span style={{ marginRight: 4, display: "inline-flex" }}><PeerSymbol id={id} size={size === 100 ? 14 : 16} /></span> : null}
+			{name ? <Text size={size} weight="semibold" style={{ marginRight: 6, whiteSpace: "nowrap" }}>{name}</Text> : null}
+			<Text size={size} style={{
+				fontFamily: tokens.fontFamilyMonospace, wordBreak: "break-all", whiteSpace: all ? "normal" : "nowrap", minWidth: 0,
+				color: name && !all ? tokens.colorNeutralForeground3 : undefined,
+			}}>{all ? id : name ? shortId(id, 4) : short}</Text>
+			{short !== id || name ? <EyeButton open={all} onToggle={setAll} /> : null}
 			<CopyButton text={id} />
+			{peer ? <NicknameButton id={id} /> : null}
 		</span>
 	)
 }
