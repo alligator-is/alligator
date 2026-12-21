@@ -19,6 +19,7 @@ import {
 import { createStore } from "../core/store.ts"
 import { firstNetworkPlan, joinPath, randomAppKey } from "../services/first-network.ts"
 import { LAST_ROOT_KEY } from "../services/signing-forms.ts"
+import { withLan } from "../services/lan.ts"
 import { errorText } from "../services/network-service.ts"
 import { I18nServiceIdentity } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
@@ -94,7 +95,7 @@ function Wizard() {
 	const [own, setOwn] = useState(false)
 	const [pass2, setPass2] = useState("")
 	const [advanced, setAdvanced] = useState(false)
-	const [mdns, setMdns] = useState(false)
+	const [lan, setLan] = useState(false)
 	const [steps, setSteps] = useState<Record<string, StepState>>({})
 	const [error, setError] = useState<string>()
 	const [result, setResult] = useState<{ rootId?: string, node: string, appKey?: string }>()
@@ -211,10 +212,9 @@ function Wizard() {
 			setPass2("")
 			const path = await step("node", async () => {
 				const p = await run.init({ dir: plan.node, appKey, profile, listen: plan.listen, roots: [root.rootId], accessTemplate: t("run.accessTemplate") })
-				// mDNS only when asked for: it answers in the whole local network
+				// only this computer unless asked for: the local network then reaches it, and mDNS answers there
 				const config = JSON.parse(await run.readConfig(p)) as Record<string, unknown>
-				config.mdns = mdns
-				await run.writeConfig(p, JSON.stringify(config, null, "\t") + "\n")
+				await run.writeConfig(p, JSON.stringify(withLan(config, lan), null, "\t") + "\n")
 				return p
 			})
 			await startAndConnect(path)
@@ -272,7 +272,8 @@ function Wizard() {
 							<Radio value="classic" label={t("wizard.profileClassic")} />
 						</RadioGroup>
 					</Field>
-					<Switch checked={mdns} label={t("wizard.mdns")} onChange={(_, d) => setMdns(d.checked)} />
+					<Switch checked={lan} label={t("lan.label")} onChange={(_, d) => setLan(d.checked)} />
+					<Caption1 className={styles.hint}>{t("lan.hint")}</Caption1>
 				</div>
 			) : null}
 			<Button className={styles.more} appearance="transparent" size="small" icon={<ArrowUndoRegular />} onClick={() => setMode("restore")}>{t("wizard.toRestore")}</Button>

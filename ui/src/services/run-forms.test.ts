@@ -90,3 +90,15 @@ test("next listen address: same host and transport, port after the highest in us
 	assert.equal(nextListen(["/dns4/x/tcp/1"]), "")
 	assert.equal(nextListen(["/ip4/127.0.0.1/tcp/65535"]), "")
 })
+
+test("LAN switch: listen hosts and mdns together", async () => {
+	const { lanOf, withLan } = await import("./lan.ts")
+	assert.equal(lanOf({ listen: ["/ip4/127.0.0.1/tcp/4100"] }), false)
+	assert.equal(lanOf({ listen: ["/ip4/127.0.0.1/tcp/4100", "/ip4/0.0.0.0/udp/4100/quic-v1"] }), true)
+	assert.equal(lanOf({}), true, "no listen: all interfaces")
+	assert.deepEqual(withLan({ appKey: "k", listen: ["/ip4/127.0.0.1/tcp/4101", "/ip6/::1/tcp/4101"], mdns: false }, true),
+		{ appKey: "k", listen: ["/ip4/0.0.0.0/tcp/4101", "/ip6/::/tcp/4101"], mdns: true })
+	assert.deepEqual(withLan({ listen: ["/ip4/192.168.1.5/tcp/4100", "/ip4/0.0.0.0/tcp/4100"] }, false), { listen: ["/ip4/127.0.0.1/tcp/4100"], mdns: false })
+	assert.deepEqual(withLan({}, false), { listen: ["/ip4/127.0.0.1/tcp/4100"], mdns: false })
+	assert.deepEqual(withLan({ listen: ["/dns4/x/tcp/1"] }, true), { listen: ["/dns4/x/tcp/1"], mdns: true })
+})

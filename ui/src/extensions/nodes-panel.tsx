@@ -5,6 +5,7 @@ import {
 import { AddRegular, BroomRegular, ChevronDownRegular, ChevronRightRegular, DismissRegular, PlayRegular, PlugConnectedRegular, ServerRegular, StopRegular } from "@fluentui/react-icons"
 import { createStore, subscribeAll } from "../core/store.ts"
 import { nodeRows, samePath, toConnect, toDisconnect, type NodeRow } from "../services/node-rows.ts"
+import { lanOf, withLan } from "../services/lan.ts"
 import { NewNode, StartForm } from "./run-panels.tsx"
 import { useAction } from "./access-panels.tsx"
 import { defineService, type IDisposable } from "../core/service-container.ts"
@@ -24,6 +25,7 @@ const useStyles = makeStyles({
 	grow: { flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column" },
 	dot: { width: "8px", height: "8px", borderRadius: "50%", flexShrink: 0, marginTop: "6px", alignSelf: "flex-start" },
 	actions: { display: "flex", flexWrap: "wrap", gap: "6px" },
+	switches: { display: "flex", flexDirection: "column", alignItems: "flex-start", paddingTop: "4px", marginLeft: "-8px" },
 	error: { color: tokens.colorPaletteRedForeground1 },
 	list: { display: "flex", flexDirection: "column", gap: "2px" },
 	item: {
@@ -90,9 +92,10 @@ function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean
 				{row.name && peer ? <Caption1 className={styles.peer}><IdText id={peer} keep={6} peer /></Caption1> : null}
 				{r?.error ? <Caption1 className={styles.error}>{t(`error.${r.error.code}`, r.error.params)}</Caption1> : null}
 				{selected && r ? (
-					<div className={styles.line} style={{ paddingTop: 4 }} onClick={(e) => e.stopPropagation()}>
+					<div className={styles.switches} onClick={(e) => e.stopPropagation()}>
 						<Switch checked={autostart} label={t("run.autostart")}
 							onChange={(_, d) => void run.setNodeAutostart({ path: r.path, engine: r.engine, program: r.program ?? undefined, modules: r.modules }, d.checked).catch(() => {})} />
+						<LanSwitch node={r} />
 					</div>
 				) : null}
 			</div>
@@ -112,6 +115,35 @@ function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean
 				</Tooltip>
 			)}
 		</div>
+	)
+}
+
+/**
+ * Switch "reachable for other devices in the local network": rewrites listen and `mdns` in the node's
+ * `node.json` and starts a running node again so it takes effect (the app reconnects it by itself).
+ */
+function LanSwitch({ node }: { node: RunNode }) {
+	const t = useText()
+	const run = useService(RunServiceIdentity)
+	const action = useAction()
+	const [on, setOn] = useState<boolean>()
+	useEffect(() => {
+		void run.readConfig(node.path, true).then((text) => setOn(lanOf(JSON.parse(text) as Record<string, unknown>)), () => setOn(undefined))
+	}, [run, node.path])
+	const change = (next: boolean) => void action.run(next ? "lan.on" : "lan.off", async () => {
+		const config = JSON.parse(await run.readConfig(node.path)) as Record<string, unknown>
+		await run.writeConfig(node.path, JSON.stringify(withLan(config, next), null, "\t") + "\n")
+		setOn(next)
+		if (node.state === "running" || node.state === "starting") {
+			await run.stop(node.id)
+			await run.start({ path: node.path, engine: node.engine, program: node.program ?? undefined, modules: node.modules })
+		}
+	})
+	if (on === undefined) return null
+	return (
+		<Tooltip content={t("lan.hint")} relationship="description">
+			<Switch checked={on} disabled={action.busy} label={t("lan.label")} onChange={(_, d) => change(d.checked)} />
+		</Tooltip>
 	)
 }
 
