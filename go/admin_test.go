@@ -93,7 +93,7 @@ func TestAdminReadAPI(t *testing.T) {
 		keys = append(keys, k.(string))
 	}
 	sort.Strings(keys)
-	if want := "connections metadata-level peer-id profile uptime-s version"; fmtKeys(keys) != want {
+	if want := "addresses connections metadata-level peer-id profile reach uptime-s version"; fmtKeys(keys) != want {
 		t.Fatal(keys)
 	}
 	if st["version"] != "alligator/2" || st["profile"] != "classic" || !bytes.Equal(st["peer-id"].([]byte), []byte(a.admin.PeerID)) || st["connections"] != uint64(1) {

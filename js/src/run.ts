@@ -20,7 +20,9 @@ import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "./pkarr.ts";
 import { createLoadMeter, loadMethods } from "./load.ts";
+import { setAnnounce } from "./lookup.ts";
 import { natMethods } from "./nat.ts";
+import { reachRecord, startReach } from "./reach.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
 import { closeRpc, createService, openCalls, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
@@ -107,6 +109,25 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			servers.push(server);
 			addresses.push(await listen(server, host, port));
 		}
+		// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
+		const base = [...setup.lookup.announce];
+		admin.reach = { state: "unknown", addrs: base };
+		stops.push(
+			startReach({
+				conns: () => [...admin.conns.keys()],
+				base,
+				ports: servers.flatMap((s) => {
+					const a = s.address();
+					return a && typeof a === "object" ? [a.port] : [];
+				}),
+				done: (r) => {
+					// with announce in node.json the record stays as configured (E4)
+					const addrs = c.announce ? base : reachRecord(base, r);
+					if (!c.announce) setAnnounce(setup.lookup, addrs);
+					admin.reach = { state: r.state, addrs };
+				},
+			}),
+		);
 		const discovery: string[] = [];
 		const first = servers.at(-1)?.address() as AddressInfo | undefined;
 		if (c.mdns && first) {

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.71)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.72)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1558,7 +1558,7 @@ Die Spezifikation soll gegen folgende Angreifer schützen:
 | Angreifer mit Quantencomputer | bricht X25519 und Ed25519, aktiv oder rückwirkend | Profil `pq`: hybride Vertraulichkeit und Authentisierung (4.1), hybride Roots (8.11) |
 | Beobachter von Metadaten | sieht Größen, Zeitpunkte, Discovery-Einträge | Metadaten-Stufen (5.3), verdeckte IDs (2), einheitliches Scheitern (4) |
 | Peer mit Admin-Rechten über das Netz | will einen Knoten übernehmen | Root-Liste und Einstellungen standardmäßig nur lokal (11.1); kein Vollzugriff ohne Token (8.1) |
-| Missbrauch von `node.nat.dialback` | will fremde Rechner anwählen lassen | nur die IP des Aufrufers, 1 Test pro Minute (13.2) |
+| Missbrauch von `node.nat.dialback` | will fremde Rechner anwählen lassen | nur die IP des Aufrufers, 4 Tests pro Minute, dieselbe Adresse 1 Mal (13.2) |
 | Nutzer eines Relays | will Bandbreite verbrauchen oder mitlesen | Recht nötig, Grenzen; innen Ende-zu-Ende verschlüsselt (13.3) |
 | Aufrufer eines Workflows | will über den Flow mehr erreichen, als er selbst darf | Flow-Token nur mit den Rechten des Flows, auf Zielknoten beschränkt; keine `admin.`-, `$`- oder `flow.`-Aufrufe aus Flows (12.2, 12.3) |
 | Aktiver Angreifer im Netz | ändert, wiederholt oder verwirft Pakete | Authentisierte Schlüssel, AEAD, Sendesperre des Responders (4) |
@@ -1611,7 +1611,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Abruf statischer Schlüssel (4.1) pro IP | 10 pro Minute | Verbindung ohne Antwort schließen |
 | Neuaufbau für statische Schlüssel (4.1) | 2 pro Verbindungswunsch | Verbindungsfehler |
 | gleichzeitige Verbindungsversuche (13.1) | 8 | warten |
-| `node.nat.dialback` pro Aufrufer | 1 pro Minute | `ERROR 429` |
+| `node.nat.dialback` pro Aufrufer | 4 pro Minute, dieselbe Adresse 1 Mal | `ERROR 429` |
 | `node.nat.dialback` gleichzeitig im Knoten | 4 | `ERROR 429` |
 | `node.load.watch` pro Verbindung | 1 | `ERROR 429` |
 | Relay: Reservierungen | 128 | `ERROR 429` |
@@ -2355,12 +2355,28 @@ veröffentlichen, die funktionieren.
    - Der Aufgerufene MUSS ablehnen (`ERROR 403`), wenn die IP der Adresse nicht die IP
      ist, von der der Aufruf kommt; über den lokalen Transport immer. Sonst ließe sich
      die Methode missbrauchen, um fremde Rechner anwählen zu lassen.
-   - Höchstens 1 Test pro Minute und Aufrufer, höchstens 4 zugleich im Knoten (9.2),
-     sonst `ERROR 429`. Gezählt wird erst nach den Prüfungen; `400` und `403`
+   - Höchstens 4 Tests pro Minute und Aufrufer, dieselbe Adresse höchstens 1 Mal, und
+     höchstens 4 zugleich im Knoten (9.2), sonst `ERROR 429` (0.72: ein Knoten mit IPv4
+     und IPv6 oder mehreren Ports braucht mehrere Tests je Helfer). Gezählt wird erst nach den Prüfungen; `400` und `403`
      verbrauchen nichts.
 4. Der Knoten fragt mindestens 3 verschiedene Peers. Die Mehrheit entscheidet:
    **öffentlich** (direkte Adressen veröffentlichen), **privat** (Relay reservieren,
-   Relay-Adresse veröffentlichen) oder **unbekannt** (beides).
+   Relay-Adresse veröffentlichen) oder **unbekannt** (beides). Genau (0.72, PLANUNG E1–E5):
+   - **Helfer** sind verbundene Peers, deren Manifest `node.nat.dialback` enthält, einer
+     je Peer-ID. Der Knoten prüft, sobald es zum ersten Mal 3 Helfer gibt, danach alle
+     30 min, nach dem Ergebnis `unknown` schon nach 5 min. Ohne Verbindungen fragt er
+     niemanden (0 Byte).
+   - **Kandidaten** (höchstens 8): die öffentlichen TCP-Adressen des eigenen Records und
+     jede öffentliche IP aus `node.nat.observed` mit jedem eigenen TCP-Port, auf dem der
+     Knoten lauscht (der beobachtete Port gehört zur ausgehenden Verbindung und zählt
+     nicht).
+   - Je Kandidat rufen 3 Helfer zugleich `node.nat.dialback` auf (Frist 10 s). 2 Mal
+     `true`: erreichbar; 2 Mal `false`: nicht erreichbar; sonst offen. Fehler zählen
+     nicht. Zustand: `public`, wenn ein Kandidat erreichbar ist; `private`, wenn alle
+     Kandidaten nicht erreichbar sind; sonst `unknown`.
+   - **Record**: ohne `announce` die bisherigen Adressen ohne die nicht erreichbaren,
+     dazu die erreichbaren Kandidaten (höchstens 16). Mit `announce` bleibt der Record,
+     wie konfiguriert. `admin.status` zeigt `reach` und `addresses` (Anhang C).
 
 Die Methoden `node.nat.*` darf jeder zugelassene Peer aufrufen (8.10), ohne eigenes Recht.
 Ein Knoten bietet sie an, solange in `node.json` nicht `"nat": false` steht (11.4); sonst
@@ -2831,7 +2847,8 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Unterbefehle. Danach die **Lebendigkeit in drei Ebenen** (✅ 0.70)
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
-   Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
+   Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72; Port-Mapping mit der
+   Testumgebung in 4b.6): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
    Danach **Phase 4c, Einladungen**: Einladungs-QR mit Ticket ohne `static-ek` und
@@ -3189,6 +3206,15 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 4b, Schritt 4b.2, 0.72, 2026-12-21), in TS, Go und Rust je 3 Tests
+mehr:
+- Drei Helfer prüfen zwei Kandidaten: der eine (dort lauscht die eigene Identität) ist
+  erreichbar, der andere (freier Port) nicht → `public`; nur ein freier Port →
+  `private`; dieselbe Adresse gleich noch einmal → `429` bei allen, also `unknown`;
+  nur 2 Helfer → `unknown` ohne Prüfung. Gleiche Peer-ID zählt als ein Helfer (Go, TS).
+- Loopback ist kein Kandidat; Kandidaten und neuer Record nach E2 und E4 mit festen
+  Adressen; `admin.status` zeigt `reach` und `addresses`.
 
 Im Code geprüft (Phase 4b, Schritt 4b.1, 0.71, 2026-12-21), in TS, Go und Rust je 3 Tests:
 - Ein zugelassener Peer ohne Recht für eine Anwendungsmethode ruft `node.nat.observed`
@@ -3840,7 +3866,9 @@ audit-entry = [time-ms: uint, kind: "forbidden" / "token" / "conn" / "rejected" 
 
 ; Admin-API, lesender Teil (11.1)
 admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 0..2,
-                "peer-id": bstr, "uptime-s": uint, "connections": uint}
+                "peer-id": bstr, "uptime-s": uint, "connections": uint,
+                ? "reach": "public" / "private" / "unknown",   ; 13.2, seit 0.72
+                ? "addresses": [* tstr]}       ; Adressen des eigenen Records in Textform
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
                 "open-calls": uint, ? "end": uint}     ; Zeiten in ms; "end" nur mit live
 
@@ -3903,6 +3931,14 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.71 → 0.72 (Phase 4b, Schritt 4b.2)
+
+- **13.2**: Erreichbarkeit genau: Helfer, Kandidaten, Mehrheit, Zustand, Record
+  (PLANUNG E1–E4). Rückruf: 4 pro Minute und Aufrufer, dieselbe Adresse 1 Mal (E6).
+- **9.1, 9.2**: Grenze für `node.nat.dialback` angepasst.
+- **Anhang C**: `admin-status` mit `reach` und `addresses`.
+- **A.2, A.5**: 4b.2 umgesetzt; Port-Mapping kommt mit der Testumgebung (4b.6, E7).
 
 ### 0.70 → 0.71 (Phase 4b, Schritt 4b.1)
 

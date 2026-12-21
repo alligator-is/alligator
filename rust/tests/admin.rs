@@ -185,10 +185,12 @@ async fn status_peers_and_log() {
     assert_eq!(
         keys,
         [
+            "addresses",
             "connections",
             "metadata-level",
             "peer-id",
             "profile",
+            "reach",
             "uptime-s",
             "version"
         ]

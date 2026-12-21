@@ -72,7 +72,7 @@ test("admin.status, admin.peers and admin.log with right_prefix(\"admin.\")", as
 	const s = await start(t);
 	const c = await dial(t, s, [await token(1, { prefixes: ["admin."] })], 1);
 	const st = await invokeName(c, "admin.status", []);
-	assert.deepEqual(Object.keys(st as object).sort(), ["connections", "metadata-level", "peer-id", "profile", "uptime-s", "version"]);
+	assert.deepEqual(Object.keys(st as object).sort(), ["addresses", "connections", "metadata-level", "peer-id", "profile", "reach", "uptime-s", "version"]);
 	assert.equal(get(st, "version"), "alligator/2");
 	assert.equal(get(st, "profile"), "classic");
 	assert.deepEqual(get(st, "peer-id"), s.peerId);

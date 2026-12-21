@@ -48,6 +48,8 @@ type AdminState struct {
 	Audit   *AuditLog
 
 	mu       sync.Mutex
+	reach    string        // reachability (13.2, E5); "" = unknown
+	addrs    [][]byte      // addresses of the own record
 	conns    []*PeerRecord // in the order in which they were added
 	watchers map[int]func(*PeerRecord, int64)
 	nextID   int
@@ -136,8 +138,20 @@ func profileText(p Profile) string {
 func AdminStatus(s *AdminState, now time.Time) map[string]any {
 	s.mu.Lock()
 	n := len(s.conns)
+	reach, addrs := s.reach, s.addrs
 	s.mu.Unlock()
+	if reach == "" {
+		reach = ReachUnknown
+	}
+	texts := []any{}
+	for _, a := range addrs {
+		if t, err := MultiaddrText(a); err == nil {
+			texts = append(texts, t)
+		}
+	}
 	return map[string]any{
+		"reach":          reach,
+		"addresses":      texts,
 		"version":        AdminVersion,
 		"profile":        profileText(s.Profile),
 		"metadata-level": uint64(s.Level),
@@ -304,4 +318,22 @@ func AdminMethods(s *AdminState, ids AdminMethodIDs) []ServiceMethod {
 			return follow(ctx, f, out)
 		}},
 	}
+}
+
+// SetReach records the reachability and the addresses of the own record (E5).
+func (s *AdminState) SetReach(state string, addrs [][]byte) {
+	s.mu.Lock()
+	s.reach, s.addrs = state, addrs
+	s.mu.Unlock()
+}
+
+// Conns returns the open connections in admin.peers.
+func (s *AdminState) Conns() []*RPCConn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]*RPCConn, len(s.conns))
+	for i, r := range s.conns {
+		out[i] = r.Conn
+	}
+	return out
 }

@@ -12,8 +12,10 @@ import { connectHello } from "./transport.ts";
 
 /** Default IDs (SPEC 7.1: the caller takes them from the manifest). */
 export const NAT_IDS = { observed: 59, dialback: 60 } as const;
-/** One dialback per caller and minute (SPEC 9.2). */
+/** Window for the dialbacks of a caller (SPEC 9.2, E6). */
 export const DIALBACK_GAP_MS = 60_000;
+/** At most this many per caller and minute, each address at most once (E6). */
+export const DIALBACK_PER_CALLER = 4;
 /** At most this many dialbacks at the same time in a node (N5). */
 export const DIALBACK_PARALLEL = 4;
 /** Deadline for the handshake of a dialback (N4). */
@@ -51,7 +53,7 @@ const describe = {
 
 /** `node.nat.observed` and `node.nat.dialback` with the own identity of the node (`hs.remote` is set per call). */
 export function natMethods(hs: HandshakeConfig): ServiceMethod[] {
-	const last = new Map<string, number>();
+	const last = new Map<string, { target: string; at: number }[]>();
 	let running = 0;
 	/** Checks a dialback (N4, N5) and returns the target. */
 	const admit = (call: Call): { host: string; port: number } => {
@@ -70,10 +72,16 @@ export function natMethods(hs: HandshakeConfig): ServiceMethod[] {
 		}
 		if (tcpRemote(call.conn)?.ip !== ip) throw callError(CODE.forbidden, "not the address of the caller");
 		const now = Date.now();
-		for (const [p, t] of last) if (now - t >= DIALBACK_GAP_MS) last.delete(p);
+		for (const [p, v] of last) {
+			const kept = v.filter((d) => now - d.at < DIALBACK_GAP_MS);
+			if (kept.length) last.set(p, kept);
+			else last.delete(p);
+		}
 		const peer = call.peer ? Buffer.from(call.peer).toString("hex") : "";
-		if (last.has(peer) || running >= DIALBACK_PARALLEL) throw callError(CODE.tooMany, "dialback");
-		last.set(peer, now);
+		const target = `${ip} ${port}`;
+		const mine = last.get(peer) ?? [];
+		if (mine.length >= DIALBACK_PER_CALLER || mine.some((d) => d.target === target) || running >= DIALBACK_PARALLEL) throw callError(CODE.tooMany, "dialback");
+		last.set(peer, [...mine, { target, at: now }]);
 		running++;
 		return { host: ip, port };
 	};

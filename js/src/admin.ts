@@ -21,6 +21,7 @@ import { addRevocation, addRevocationRoot, removeRevocationRoot } from "./revoca
 import { NAME_PATTERN, parseRootIdText, parseTokenText, rootIdText } from "./roots.ts";
 import type { Profile } from "./identity.ts";
 import { KIND } from "./manifest.ts";
+import { multiaddrText } from "./multiaddr.ts";
 import { callError, openCalls, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
 export const ADMIN_VERSION = "alligator/2";
@@ -42,11 +43,13 @@ export type AdminState = {
 	conns: Map<RpcConn, PeerRecord>;
 	/** live streams of admin.peers: new connection or end (`end`) */
 	watchers: Set<(r: PeerRecord, end?: number) => void>;
+	/** reachability (13.2, E5) and the addresses of the own record */
+	reach: { state: string; addrs: Uint8Array[] };
 };
 
 export function createAdmin(o: { peerId: Uint8Array; profile: Profile; level: number; audit?: AuditLog; now?: () => number }): AdminState {
 	const now = o.now ?? Date.now;
-	return { peerId: o.peerId, profile: o.profile, level: o.level, started: now(), now, audit: o.audit, conns: new Map(), watchers: new Set() };
+	return { peerId: o.peerId, profile: o.profile, level: o.level, started: now(), now, audit: o.audit, conns: new Map(), watchers: new Set(), reach: { state: "unknown", addrs: [] } };
 }
 
 /** Address `ip:port` (IPv6 in brackets), IP in the form from 9.3. */
@@ -80,6 +83,14 @@ export function adminStatus(s: AdminState): Value {
 		"peer-id": s.peerId,
 		"uptime-s": Math.floor((s.now() - s.started) / 1000),
 		connections: s.conns.size,
+		reach: s.reach.state,
+		addresses: s.reach.addrs.flatMap((a) => {
+			try {
+				return [multiaddrText(a)];
+			} catch {
+				return [];
+			}
+		}),
 	};
 }
 

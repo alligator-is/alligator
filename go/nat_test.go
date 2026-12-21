@@ -4,9 +4,11 @@ package alligator
 // every admitted peer without a right, only the own IP, once per minute.
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"net/netip"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -90,5 +92,76 @@ func TestSocketMultiaddr(t *testing.T) {
 		if got, _ := MultiaddrText(SocketMultiaddr(netip.MustParseAddrPort(in))); got != want {
 			t.Fatal(in, got)
 		}
+	}
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+func TestReachabilityByMajority(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	var conns []*RPCConn
+	for range 3 {
+		_, dial := loadNode(t, "")
+		conns = append(conns, dial(3, `right("admin.status");`))
+	}
+	// the three nodes share a seed: one helper per peer ID (E1)
+	if h := NatHelpers(ctx, conns); len(h) != 1 {
+		t.Fatal("helpers:", len(h))
+	}
+	observed := ObservedAddrs(ctx, conns)
+	if len(observed) != 3 || len(ReachCandidates(nil, observed, []uint16{4001})) != 0 {
+		t.Fatal("loopback is no candidate (E2)", len(observed))
+	}
+	own := natListener(t, 3)
+	a := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(own))
+	b := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(freePort(t)))
+	r := CheckReach(ctx, conns, [][]byte{a, b})
+	if r.State != ReachPublic || len(r.Reachable) != 1 || !bytes.Equal(r.Reachable[0], a) || len(r.Unreachable) != 1 || !bytes.Equal(r.Unreachable[0], b) {
+		t.Fatalf("%+v", r)
+	}
+	c := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(freePort(t)))
+	if r := CheckReach(ctx, conns, [][]byte{c}); r.State != ReachPrivate {
+		t.Fatalf("private: %+v", r)
+	}
+	// the same address again within a minute: 429 from every helper, so open (E6)
+	if r := CheckReach(ctx, conns, [][]byte{c}); r.State != ReachUnknown {
+		t.Fatalf("again: %+v", r)
+	}
+	if r := CheckReach(ctx, conns[:2], [][]byte{a}); r.State != ReachUnknown || len(r.Reachable)+len(r.Unreachable) != 0 {
+		t.Fatalf("two helpers: %+v", r)
+	}
+}
+
+func TestReachCandidatesAndRecord(t *testing.T) {
+	m := func(s string) []byte { return mustMa(t, s) }
+	record := [][]byte{m("/ip4/203.0.113.5/tcp/4001"), m("/ip4/192.168.1.9/tcp/4001")}
+	observed := [][]byte{m("/ip4/198.51.100.7/tcp/53311"), m("/ip4/198.51.100.7/tcp/53999"), m("/ip4/10.0.0.2/tcp/1234")}
+	want := [][]byte{m("/ip4/203.0.113.5/tcp/4001"), m("/ip4/198.51.100.7/tcp/4001"), m("/ip4/198.51.100.7/tcp/4002")}
+	if got := ReachCandidates(record, observed, []uint16{4001, 4002}); !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+	r := Reach{State: ReachPublic, Reachable: [][]byte{m("/ip4/198.51.100.7/tcp/4001")}, Unreachable: [][]byte{m("/ip4/203.0.113.5/tcp/4001")}}
+	if got := ReachRecord(record, r); !reflect.DeepEqual(got, [][]byte{m("/ip4/192.168.1.9/tcp/4001"), m("/ip4/198.51.100.7/tcp/4001")}) {
+		t.Fatal(got)
+	}
+}
+
+func TestAdminStatusShowsReach(t *testing.T) {
+	_, dial := loadNode(t, "")
+	v := must(t, dial(4, `right("admin.status");`), "admin.status")
+	if r, _ := mapGet(v, "reach"); r != ReachUnknown {
+		t.Fatal(r)
+	}
+	if a, _ := mapGet(v, "addresses"); a == nil {
+		t.Fatal("addresses missing")
 	}
 }

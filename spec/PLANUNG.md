@@ -3046,11 +3046,11 @@ zulassen, direkt.
 | Schritt | Inhalt |
 |---|---|
 | 4b.1 Beobachten und Rückruf | `node.nat.observed` und `node.nat.dialback` in TS, Go und Rust nach N1–N5. Tests: beobachtete Adresse, gelungener und gescheiterter Rückruf, fremde IP `403`, zweiter Rückruf in derselben Minute `429`, lokaler Transport. |
-| 4b.2 Erreichbarkeit | Mindestens 3 verbundene Peers fragen (13.2); die Mehrheit entscheidet `public`, `private` oder `unknown`; nur funktionierende direkte Adressen in den eigenen Record. Port-Mapping per UPnP-IGD und NAT-PMP mit den Bibliotheken aus A.3, nur mit `"portMapping": true` (Standard aus, weil es den Router ändert). Anzeige in `alligator node status` und in der App. |
+| 4b.2 Erreichbarkeit | Mindestens 3 verbundene Peers fragen (13.2); die Mehrheit entscheidet `public`, `private` oder `unknown`; nur funktionierende direkte Adressen in den eigenen Record. Anzeige in `alligator node status` und in der App. Festlegungen E1–E7. |
 | 4b.3 Relay-Dienst | `node.relay.reserve`, `node.relay.connect`, `node.relay.accept` nach 13.3 in allen drei Knoten, nur mit `"relay": {"serve": true}`; Recht `right_prefix("node.relay.")`; Grenzen aus 9.2 (Reservierungen, Verbindungen, 1 MB/s, 1 h). Byte-Stream über Duplex-Items als Transport für eine innere Verbindung (eigener Handshake, Ende-zu-Ende). |
 | 4b.4 Relay nutzen | Knoten mit `"relay": {"use": [Adressen der Relays]}` halten eine Reservierung (dauerhafter Peer, neu nach Abbruch und nach 1 h), veröffentlichen `…/alg-relay/<Relay>` und nehmen Verbindungswünsche an. Wählen über Relay-Adressen in `connect_addrs` (nach den direkten Adressen) und damit im Befehl, in der Lastverteilung und in der App. |
 | 4b.5 Hole Punching | `node.nat.punch` und `node.nat.sync` (13.4) über eine Relay-Verbindung, TCP Simultaneous Open vom Port, von dem der Knoten auch hinausgeht; danach neue Aufrufe direkt, Relay-Verbindung sanft schließen. In Go und Rust; in TS nur, wenn `node:net` den Port teilen kann (sonst nur Relay, 13.4 erlaubt das). |
-| 4b.6 NAT-Testumgebung | Docker Desktop statt WSL (in der WSL fehlen Go, Rust und Node): ein Container mit Network-Namespaces, zwei private Netze hinter je einem NAT (`iptables` MASQUERADE), dazwischen ein öffentliches Netz mit dem Relay. Beide NAT-Arten: endpunktunabhängig (Hole Punching muss klappen) und symmetrisch (`--random-fully`, muss sauber beim Relay bleiben). Knoten in allen drei Sprachen als Linux-Programme. |
+| 4b.6 NAT-Testumgebung | Port-Mapping per UPnP-IGD und NAT-PMP mit den Bibliotheken aus A.3, nur mit `"portMapping": true` (Standard aus, weil es den Router ändert), geprüft gegen `miniupnpd` im NAT der Testumgebung (E7). Docker Desktop statt WSL (in der WSL fehlen Go, Rust und Node): ein Container mit Network-Namespaces, zwei private Netze hinter je einem NAT (`iptables` MASQUERADE), dazwischen ein öffentliches Netz mit dem Relay. Beide NAT-Arten: endpunktunabhängig (Hole Punching muss klappen) und symmetrisch (`--random-fully`, muss sauber beim Relay bleiben). Knoten in allen drei Sprachen als Linux-Programme. |
 | 4b.7 Abnahme | Messung: Bytes und Zeit bis zur Relay-Verbindung und bis zur direkten; Ergebnis in SPEC A.5. |
 
 Festgelegt für 4b.1 (übernommen in SPEC 0.71):
@@ -3067,3 +3067,21 @@ Erledigt 4b.1 (2026-12-21): `node.nat.observed` und `node.nat.dialback` nach N1�
 Rust (`nat.ts`, `nat.go`, `nat.rs`), Schlüssel `nat` in `node.json` (Vektoren neu erzeugt),
 Tests `nat.test.ts`, `nat_test.go`, `rust/tests/nat.rs` (je 3). In SPEC 0.71 übernommen
 (7.1, 9.2, 11.4, 13.2–13.4, A.2, A.5).
+
+Festgelegt für 4b.2 (übernommen in SPEC 0.72):
+
+| Nr. | Frage | Festlegung |
+|---|---|---|
+| E1 | Wen fragt der Knoten? | **Helfer** sind verbundene Peers (ein- oder ausgehend), deren Manifest `node.nat.dialback` enthält, je Peer-ID einer. Geprüft wird, sobald es zum ersten Mal mindestens 3 Helfer gibt, danach alle 30 min; war das Ergebnis `unknown`, schon nach 5 min. Ohne Verbindungen fragt der Knoten niemanden: 0 Byte. Der Knoten schaut alle 30 s nach, ob eine Prüfung fällig ist (ohne Netzverkehr). |
+| E2 | Welche Adressen werden geprüft? | **Kandidaten**: die öffentlichen Adressen des Records (aus `announce` oder `listen`, 2) und für jede öffentliche IP, die Helfer über `node.nat.observed` melden, diese IP mit jedem TCP-Port, auf dem der Knoten lauscht. Der beobachtete Port selbst nicht: er gehört zur ausgehenden Verbindung. Höchstens 8 Kandidaten. |
+| E3 | Wann gilt eine Adresse? | Je Kandidat fragen 3 Helfer `node.nat.dialback` (zugleich, Frist 10 s). 2 Mal `true`: **erreichbar**; 2 Mal `false`: **nicht erreichbar**; sonst offen. Fehler (`403`, `429`, `502`, Frist) zählen nicht. Zustand des Knotens: `public`, wenn ein Kandidat erreichbar ist; `private`, wenn es Kandidaten gibt und alle nicht erreichbar sind; sonst `unknown`. |
+| E4 | Was kommt in den Record? | Ohne `announce`: die bisherigen öffentlichen Adressen ohne die nicht erreichbaren, dazu erreichbare Kandidaten aus `node.nat.observed`. Offene bleiben, ungeprüfte beobachtete kommen nicht hinein. Mit `announce` bleibt der Record, wie konfiguriert (die Anwenderin hat entschieden); nur der Zustand wird angezeigt. Bei `private` kommt in 4b.4 die Relay-Adresse dazu. |
+| E5 | Anzeige | `admin.status` bekommt `"reach": "public" / "private" / "unknown"` und `"addresses": [* tstr]` (die Adressen des eigenen Records in Textform, für Menschen). `alligator node status` zeigt beides; die App zeigt die Erreichbarkeit als Kachel in der Übersicht. |
+| E6 | Grenze für den Rückruf (**Befund**) | 1 Rückruf pro Minute und Aufrufer (N5) reicht nicht: ein Knoten mit IPv4 und IPv6 oder mit zwei Ports braucht je Helfer mehrere Prüfungen. Neu: höchstens 4 pro Minute und Aufrufer, dieselbe Adresse höchstens 1 Mal pro Minute; weiter höchstens 4 zugleich im Knoten. Ersetzt N5. |
+| E7 | Port-Mapping (**Befund**) | Ändert den Router und lässt sich nur mit einem Router prüfen. Deshalb nicht in 4b.2, sondern mit der Testumgebung in 4b.6, dort gegen `miniupnpd`. |
+
+Erledigt 4b.2 (2026-12-21): Erreichbarkeit nach E1–E6 in TS, Go und Rust (`reach.ts`, `reach.go`,
+`reach.rs`, Ablauf im Knoten alle 30 s ohne Netzverkehr), `reach` und `addresses` in
+`admin.status`, Kachel „Erreichbarkeit“ in der App. Tests je 3 mehr in `nat.test.ts`,
+`nat_test.go`, `rust/tests/nat.rs`. In SPEC 0.72 übernommen (9.1, 9.2, 13.2, Anhang C, A.2, A.5).
+

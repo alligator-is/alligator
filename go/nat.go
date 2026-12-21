@@ -17,8 +17,10 @@ import (
 var NatIDs = struct{ Observed, Dialback uint64 }{59, 60}
 
 const (
-	// DialbackGap: one dialback per caller and minute (SPEC 9.2).
+	// DialbackGap: window for the dialbacks of a caller (SPEC 9.2, E6).
 	DialbackGap = time.Minute
+	// DialbackPerCaller: at most this many per caller and minute, each address once (E6).
+	DialbackPerCaller = 4
 	// DialbackParallel: at most this many dialbacks at the same time in a node (N5).
 	DialbackParallel = 4
 	// DialbackTimeout: deadline for the handshake of a dialback (N4).
@@ -63,7 +65,11 @@ var natDescribe = map[string]map[string]any{
 // (hs.Remote is set per call).
 func NatMethods(hs HandshakeConfig) []ServiceMethod {
 	var mu sync.Mutex
-	last := map[PeerID]time.Time{}
+	type dialed struct {
+		address string
+		at      time.Time
+	}
+	last := map[PeerID][]dialed{}
 	running := 0
 	// admit checks a dialback (N4, N5) and returns the target.
 	admit := func(r Request) (string, error) {
@@ -84,15 +90,28 @@ func NatMethods(hs HandshakeConfig) []ServiceMethod {
 		mu.Lock()
 		defer mu.Unlock()
 		now := time.Now()
-		for p, t := range last {
-			if now.Sub(t) >= DialbackGap {
+		for p, v := range last {
+			kept := v[:0]
+			for _, d := range v {
+				if now.Sub(d.at) < DialbackGap {
+					kept = append(kept, d)
+				}
+			}
+			if len(kept) == 0 {
 				delete(last, p)
+			} else {
+				last[p] = kept
 			}
 		}
-		if _, seen := last[r.Peer]; seen || running >= DialbackParallel {
+		mine := last[r.Peer]
+		seen := false
+		for _, d := range mine {
+			seen = seen || d.address == address
+		}
+		if seen || len(mine) >= DialbackPerCaller || running >= DialbackParallel {
 			return "", NewCallError(CodeTooMany, "dialback")
 		}
-		last[r.Peer] = now
+		last[r.Peer] = append(mine, dialed{address, now})
 		running++
 		return address, nil
 	}

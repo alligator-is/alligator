@@ -75,6 +75,10 @@ function NetworkCenter() {
 					<Tile label={t("center.tile.calls")} value={String(calls.now ?? "–")} />
 					<Tile label={t("center.tile.methods")} value={node.methods?.length ?? 0} />
 					<Tile label={t("center.tile.profile")} value={String(status.profile ?? "–")} hint={t("nodes.kind." + node.kind)} />
+					{typeof status.reach === "string" ? (
+						<Tile label={t("center.tile.reach")} value={t("reach." + status.reach)}
+							hint={Array.isArray(status.addresses) ? t("center.tile.addresses", { n: status.addresses.length }) : undefined} />
+					) : null}
 				</Tiles>
 			</div>
 			{loads[node.id] ? <div className={`${styles.card} ${styles.wide}`}><NodeLoadView value={loads[node.id]} /></div> : null}

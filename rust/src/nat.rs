@@ -20,8 +20,10 @@ use std::time::{Duration, Instant};
 /// Default IDs (SPEC 7.1: the caller takes them from the manifest).
 pub const NAT_OBSERVED_ID: u64 = 59;
 pub const NAT_DIALBACK_ID: u64 = 60;
-/// One dialback per caller and minute (SPEC 9.2).
+/// Window for the dialbacks of a caller (SPEC 9.2, PLANUNG E6).
 pub const DIALBACK_GAP: Duration = Duration::from_secs(60);
+/// At most this many dialbacks per caller and minute, each address at most once (E6).
+pub const DIALBACK_PER_CALLER: usize = 4;
 /// At most this many dialbacks at the same time in a node (PLANUNG N5).
 pub const DIALBACK_PARALLEL: usize = 4;
 /// Deadline for the handshake of a dialback (PLANUNG N4).
@@ -42,7 +44,8 @@ pub fn socket_multiaddr(a: &SocketAddr) -> Vec<u8> {
 }
 
 struct Dialbacks {
-    last: HashMap<Vec<u8>, Instant>,
+    /// per caller: target and time of the dialbacks in the last minute
+    last: HashMap<Vec<u8>, Vec<(SocketAddr, Instant)>>,
     running: usize,
 }
 
@@ -93,11 +96,19 @@ fn admit(call: &Call, state: &Arc<Mutex<Dialbacks>>) -> Result<(SocketAddr, Runn
     let peer = call.peer.as_ref().map(|p| p.0.clone()).unwrap_or_default();
     let mut s = state.lock().unwrap();
     let now = Instant::now();
-    s.last.retain(|_, t| now.duration_since(*t) < DIALBACK_GAP);
-    if s.last.contains_key(&peer) || s.running >= DIALBACK_PARALLEL {
+    for v in s.last.values_mut() {
+        v.retain(|(_, t)| now.duration_since(*t) < DIALBACK_GAP);
+    }
+    s.last.retain(|_, v| !v.is_empty());
+    let target = SocketAddr::new(ip, port);
+    let mine = s.last.get(&peer).map_or(&[][..], |v| v.as_slice());
+    if mine.len() >= DIALBACK_PER_CALLER
+        || mine.iter().any(|(a, _)| *a == target)
+        || s.running >= DIALBACK_PARALLEL
+    {
         return Err(call_error(CODE_TOO_MANY, Some("dialback")));
     }
-    s.last.insert(peer, now);
+    s.last.entry(peer).or_default().push((target, now));
     s.running += 1;
     drop(s);
     Ok((SocketAddr::new(ip, port), Running(state.clone())))

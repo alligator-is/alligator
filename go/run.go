@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -170,6 +171,16 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		}
 		n.Addresses = append(n.Addresses, bound.String())
 	}
+	// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
+	var ports []uint16
+	for _, a := range n.Addresses {
+		if ap, err := netip.ParseAddrPort(a); err == nil {
+			ports = append(ports, ap.Port())
+		}
+	}
+	base := Announce(setup.Lookup)
+	n.Admin.SetReach(ReachUnknown, base)
+	go reachLoop(ctx, n.Admin, setup.Lookup, base, ports, c.Announce != nil)
 	if c.MDNS && first != nil {
 		host := first.IP.String()
 		r, err := ServeMDNS(MDNSServeOptions{KNet: NetKey(c.AppKey), Peer: id.PeerID, TCPPort: uint16(first.Port),

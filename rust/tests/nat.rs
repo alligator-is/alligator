@@ -32,10 +32,18 @@ fn token(holder: &[u8; 32], code: &str) -> TokenBundle {
 }
 
 async fn node(name: &str, extra: &str) -> (RunningNode, PathBuf) {
+    node_seed(name, extra, 2).await
+}
+
+async fn node_seed(name: &str, extra: &str, seed: u8) -> (RunningNode, PathBuf) {
     let dir = std::env::temp_dir().join(format!("alligator-nat-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("node.seed"), format!("{}\n", "02".repeat(32))).unwrap();
+    std::fs::write(
+        dir.join("node.seed"),
+        format!("{}\n", format!("{seed:02x}").repeat(32)),
+    )
+    .unwrap();
     let mut root = vec![0xed, 0x01];
     root.extend(SigningKey::from_bytes(&ROOT).verifying_key().as_bytes());
     std::fs::write(
@@ -214,4 +222,106 @@ fn socket_multiaddr_maps_ipv4_in_ipv6() {
         multiaddr_text(&socket_multiaddr(&b)).unwrap(),
         "/ip6/2001:db8::1/tcp/4001"
     );
+}
+
+async fn free_port() -> u16 {
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    l.local_addr().unwrap().port()
+}
+
+#[tokio::test]
+async fn reachability_by_majority() {
+    let mut nodes = Vec::new();
+    let mut conns = Vec::new();
+    for (i, seed) in [0x21u8, 0x22, 0x23].into_iter().enumerate() {
+        let (n, dir) = node_seed(&format!("helper{i}"), "", seed).await;
+        conns.push(dial(&n, &S3, r#"right("admin.status");"#).await);
+        nodes.push((n, dir));
+    }
+    let helpers = nat_helpers(&conns).await;
+    assert_eq!(helpers.len(), 3);
+    // loopback is no candidate (E2)
+    let observed = observed_addrs(&helpers).await;
+    assert_eq!(observed.len(), 3);
+    assert!(reach_candidates(&[], &observed, &[4001]).is_empty());
+
+    let own = listener(&S3).await;
+    let a = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", own.port())).unwrap();
+    let b = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", free_port().await)).unwrap();
+    let r = check_reach(&helpers, &[a.clone(), b.clone()]).await;
+    assert_eq!(r.state, REACH_PUBLIC);
+    assert_eq!(r.reachable, vec![a.clone()]);
+    assert_eq!(r.unreachable, vec![b.clone()]);
+
+    let c = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", free_port().await)).unwrap();
+    let r = check_reach(&helpers, std::slice::from_ref(&c)).await;
+    assert_eq!(r.state, REACH_PRIVATE);
+    // the same address again within a minute: 429 from every helper, so open (E6)
+    let r = check_reach(&helpers, std::slice::from_ref(&c)).await;
+    assert_eq!(r.state, REACH_UNKNOWN);
+    // fewer than three helpers: nothing is checked
+    let r = check_reach(&helpers[..2], &[a]).await;
+    assert_eq!(r.state, REACH_UNKNOWN);
+    assert!(r.reachable.is_empty() && r.unreachable.is_empty());
+
+    for c in &conns {
+        close_rpc(c);
+    }
+    for (n, dir) in nodes {
+        close_node(&n);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[test]
+fn candidates_and_record() {
+    let m = |s: &str| parse_multiaddr(s).unwrap();
+    let record = vec![
+        m("/ip4/203.0.113.5/tcp/4001"),
+        m("/ip4/192.168.1.9/tcp/4001"),
+    ];
+    let observed = vec![
+        m("/ip4/198.51.100.7/tcp/53311"),
+        m("/ip4/198.51.100.7/tcp/53999"),
+        m("/ip4/10.0.0.2/tcp/1234"),
+    ];
+    // public record addresses, then every observed public IP with every own port
+    assert_eq!(
+        reach_candidates(&record, &observed, &[4001, 4002]),
+        vec![
+            m("/ip4/203.0.113.5/tcp/4001"),
+            m("/ip4/198.51.100.7/tcp/4001"),
+            m("/ip4/198.51.100.7/tcp/4002"),
+        ]
+    );
+    let r = Reach {
+        state: REACH_PUBLIC,
+        reachable: vec![m("/ip4/198.51.100.7/tcp/4001")],
+        unreachable: vec![m("/ip4/203.0.113.5/tcp/4001")],
+    };
+    assert_eq!(
+        reach_record(&record, &r),
+        vec![
+            m("/ip4/192.168.1.9/tcp/4001"),
+            m("/ip4/198.51.100.7/tcp/4001")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn admin_status_shows_reach() {
+    let (n, dir) = node_seed("status", "", 0x24).await;
+    let c = dial(&n, &S4, r#"right("admin.status");"#).await;
+    let v = invoke_name(&c, "admin.status", vec![]).await.unwrap();
+    let Value::Map(m) = v else { panic!() };
+    let get = |k: &str| {
+        m.iter()
+            .find(|(x, _)| *x == Value::Text(k.into()))
+            .map(|(_, v)| v.clone())
+    };
+    assert_eq!(get("reach"), Some(Value::Text("unknown".into())));
+    assert!(matches!(get("addresses"), Some(Value::Array(_))));
+    close_rpc(&c);
+    close_node(&n);
+    let _ = std::fs::remove_dir_all(dir);
 }

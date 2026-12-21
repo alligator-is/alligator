@@ -67,6 +67,8 @@ pub struct AdminState {
     pub started: i64,
     pub audit: Option<Arc<Mutex<AuditLog>>>,
     pub conns: Mutex<AdminConns>,
+    /// Reachability (13.2, PLANUNG E5): state and the addresses of the own record.
+    pub reach: Mutex<(&'static str, Vec<Vec<u8>>)>,
 }
 
 pub fn create_admin(
@@ -86,6 +88,7 @@ pub fn create_admin(
             watchers: Vec::new(),
             next_id: 0,
         }),
+        reach: Mutex::new(("unknown", Vec::new())),
     })
 }
 
@@ -150,6 +153,7 @@ fn text(k: &str) -> Value {
 /// Result of admin.status.
 pub fn admin_status(s: &AdminState) -> Value {
     let n = s.conns.lock().unwrap().conns.len();
+    let reach = s.reach.lock().unwrap().clone();
     let profile = match s.profile {
         Profile::Classic => "classic",
         Profile::Pq => "pq",
@@ -164,6 +168,18 @@ pub fn admin_status(s: &AdminState) -> Value {
             Value::Int(((now_ms() - s.started) / 1000) as i128),
         ),
         (text("connections"), Value::Int(n as i128)),
+        (text("reach"), text(reach.0)),
+        (
+            text("addresses"),
+            Value::Array(
+                reach
+                    .1
+                    .iter()
+                    .filter_map(|a| crate::multiaddr::multiaddr_text(a).ok())
+                    .map(Value::Text)
+                    .collect(),
+            ),
+        ),
     ])
 }
 

@@ -180,6 +180,22 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             n.tasks
                 .push(tokio::spawn(serve_listener(ln, svc.clone(), node_cfg())));
         }
+        // reachability (13.2, PLANUNG E1–E5): only with connections, otherwise 0 bytes
+        let ports: Vec<u16> = n
+            .addresses
+            .iter()
+            .filter_map(|a| a.parse::<std::net::SocketAddr>().ok())
+            .map(|a| a.port())
+            .collect();
+        let base = announce(&setup.lookup);
+        *admin.reach.lock().unwrap() = (crate::reach::REACH_UNKNOWN, base.clone());
+        n.tasks.push(tokio::spawn(reach_loop(
+            admin.clone(),
+            setup.clone(),
+            base,
+            ports,
+            c.announce.is_some(),
+        )));
         if let (true, Some(bound)) = (c.mdns, first) {
             let ip = bound.ip().to_string();
             let r = serve_mdns(MdnsServeOptions {
@@ -245,5 +261,55 @@ pub fn close_node(n: &RunningNode) {
     }
     for c in n.conns.lock().unwrap().drain(..) {
         close_rpc(&c);
+    }
+}
+
+/// Checks the reachability when it is due (E1) and keeps the own record and
+/// `admin.status` up to date (E4, E5). With `announce` in node.json the record stays.
+async fn reach_loop(
+    admin: Arc<crate::admin::AdminState>,
+    setup: Arc<crate::NodeSetup>,
+    base: Vec<Vec<u8>>,
+    ports: Vec<u16>,
+    fixed: bool,
+) {
+    use crate::reach::*;
+    let mut last: Option<(std::time::Instant, &'static str)> = None;
+    loop {
+        tokio::time::sleep(REACH_TICK).await;
+        let due = last.is_none_or(|(t, s)| {
+            t.elapsed()
+                >= if s == REACH_UNKNOWN {
+                    REACH_RETRY
+                } else {
+                    REACH_EVERY
+                }
+        });
+        let conns: Vec<RpcConn> = admin
+            .conns
+            .lock()
+            .unwrap()
+            .conns
+            .iter()
+            .map(|r| r.conn.clone())
+            .collect();
+        if !due || conns.len() < REACH_HELPERS {
+            continue;
+        }
+        let helpers = nat_helpers(&conns).await;
+        if helpers.len() < REACH_HELPERS {
+            continue;
+        }
+        let observed = observed_addrs(&helpers[..REACH_HELPERS]).await;
+        let r = check_reach(&helpers, &reach_candidates(&base, &observed, &ports)).await;
+        let record = if fixed {
+            base.clone()
+        } else {
+            let rec = reach_record(&base, &r);
+            crate::lookup::set_announce(&setup.lookup, rec.clone());
+            rec
+        };
+        *admin.reach.lock().unwrap() = (r.state, record);
+        last = Some((std::time::Instant::now(), r.state));
     }
 }
