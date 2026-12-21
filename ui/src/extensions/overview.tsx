@@ -54,11 +54,19 @@ const useStyles = makeStyles({
 	line: { display: "flex", alignItems: "baseline", gap: "8px", padding: "3px 8px", minWidth: 0, borderRadius: tokens.borderRadiusMedium },
 	clip: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 },
 	mono: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200 },
+	// all tiles of a row equally high: label at the top, value below, hint at the bottom
 	tile: {
-		display: "flex", flexDirection: "column", gap: "2px", padding: "12px 14px", borderRadius: tokens.borderRadiusLarge,
-		backgroundColor: tokens.colorNeutralBackground2, border: `1px solid ${tokens.colorNeutralStroke2}`,
+		display: "flex", flexDirection: "column", gap: "2px", padding: "12px 14px", borderRadius: tokens.borderRadiusLarge, minWidth: 0,
+		boxSizing: "border-box", backgroundColor: tokens.colorNeutralBackground2, border: `1px solid ${tokens.colorNeutralStroke2}`,
 	},
-	tileValue: { fontSize: tokens.fontSizeHero700, lineHeight: tokens.lineHeightHero700, fontWeight: tokens.fontWeightSemibold },
+	tileLabel: { color: tokens.colorNeutralForeground3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+	tileValue: {
+		fontSize: tokens.fontSizeHero700, lineHeight: tokens.lineHeightHero700, fontWeight: tokens.fontWeightSemibold,
+		whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+	},
+	// words instead of a number ("noch unbekannt", "pq"): smaller, so they fit in one line like the numbers
+	tileWord: { fontSize: tokens.fontSizeBase500, lineHeight: tokens.lineHeightHero700 },
+	tileHint: { color: tokens.colorNeutralForeground3, marginTop: "auto", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
 	tileWarn: { ...shorthands.borderColor(tokens.colorPaletteYellowBorder2) },
 	tileError: { ...shorthands.borderColor(tokens.colorPaletteRedBorder2) },
 	grid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: "16px", alignItems: "start" },
@@ -268,14 +276,17 @@ export function Tiles({ children, min }: { children: React.ReactNode, min?: numb
 	return <div className={useStyles().tiles} style={min ? { gridTemplateColumns: `repeat(auto-fill, minmax(${min}px, 1fr))` } : undefined}>{children}</div>
 }
 
+/** A tile value that is a word rather than a number, a time or a count like "3/4". */
+export const isWord = (value: string | number) => typeof value === "string" && /\p{L}{3,}/u.test(value)
+
 /** A number with its label, as on the overview. */
 export function Tile({ label, value, hint, level }: { label: string, value: string | number, hint?: string, level?: "warning" | "error" }) {
 	const styles = useStyles()
 	return (
 		<div className={mergeClasses(styles.tile, level === "warning" && styles.tileWarn, level === "error" && styles.tileError)} data-tile={label}>
-			<Caption1 className={styles.hint}>{label}</Caption1>
-			<span className={styles.tileValue}>{value}</span>
-			{hint ? <Caption1 className={styles.hint}>{hint}</Caption1> : null}
+			<Caption1 className={styles.tileLabel} title={label}>{label}</Caption1>
+			<span className={mergeClasses(styles.tileValue, isWord(value) && styles.tileWord)} title={String(value)}>{value}</span>
+			{hint ? <Caption1 className={styles.tileHint} title={hint}>{hint}</Caption1> : null}
 		</div>
 	)
 }

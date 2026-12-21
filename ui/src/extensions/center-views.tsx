@@ -68,7 +68,7 @@ function NetworkCenter() {
 				<Caption1 className={styles.hint} style={{ wordBreak: "break-all", flexBasis: "100%" }}>{mask(node.to)}</Caption1>
 			</div>
 			<div className={styles.wide}>
-				<Tiles min={110}>
+				<Tiles min={140}>
 					<Tile label={t("center.tile.connections")} value={String(status.connections ?? "–")} />
 					<Tile label={t("center.tile.uptime")} value={typeof status["uptime-s"] === "number" ? clock(status["uptime-s"]) : "–"} />
 					<Tile label={t("center.tile.calls")} value={String(calls.now ?? "–")} />
