@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alligator v2</title>
-<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.52: ein sicheres Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
+<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.53: ein sicheres Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
@@ -85,7 +85,7 @@ footer{color:var(--mute);font-size:14px}
 
 <header class="band">
 <div class="wrap">
-<p class="meta">Protokoll-Spezifikation · Entwurf 0.52 · Stand 21. Dezember 2026 · Zusammenfassung von SPEC.md</p>
+<p class="meta">Protokoll-Spezifikation · Entwurf 0.53 · Stand 21. Dezember 2026 · Zusammenfassung von SPEC.md</p>
 <h1>Alligator v2</h1>
 <p class="lead">Ein sicheres Peer-to-Peer-RPC-Protokoll: Knoten bieten APIs an, und Berechtigungen legen fest, wer sie aufrufen darf. Es ist der Nachfolger von Alligator 1.x, wird nativ in Rust, Go und JS/TS umgesetzt und spart Traffic, wo es geht. Gegen Quantencomputer ist es standardmäßig hybrid geschützt, und Metadaten werden standardmäßig verschleiert.</p>
 
@@ -434,7 +434,7 @@ f    = Engpass der wichtigen Ressourcen (cpu, gpu, ram, netz)</code></pre>
 <h2>Verwaltung: ein Werkzeug, eine Admin-API</h2>
 <div class="grid2">
 <div>
-<p><b><code>alligator</code></b> ist ein Node-Programm mit Befehlszeile; <code>alligator run</code> startet einen Knoten. Mit <code>alligator ui</code> startet es eine Oberfläche im Browser auf <code>127.0.0.1</code>. Die Schlüssel bleiben im lokalen Prozess, nie im Browser. Dieselbe Befehlszeile läuft auf einem Rechner ohne Netz, auf dem der Root signiert.</p>
+<p><b><code>alligator</code></b> ist ein Programm in Rust mit Befehlszeile; <code>alligator run</code> startet einen Knoten in Rust, in Node.js mit eigenen TS-Modulen oder in Go (<code>--engine</code>). Die Oberfläche <code>alligator ui</code> wird eine Desktop-App mit Tauri und React, die die Rust-Bibliothek direkt nutzt. Die Schlüssel bleiben im Rust-Teil, nie in der Webansicht. Dieselbe Befehlszeile läuft auf einem Rechner ohne Netz, auf dem der Root signiert.</p>
 <ul>
 <li><b>Root</b>: Schlüssel erzeugen, als Datei mit Passphrase verschlüsselt (Argon2id, XChaCha20-Poly1305); der Ed25519-Teil optional auf einem YubiKey.</li>
 <li><b>Tokens</b>: ausstellen, einschränken, widerrufen; als Text <code>alt1…</code> weitergeben. Für eigene Geräte gibt <code>alligator trust &lt;peer-id&gt;</code> Vollzugriff als Token mit Ablauf.</li>
@@ -485,7 +485,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <p style="font-size:15px">Bündelung bei 100 gleichzeitigen Aufrufen: TypeScript 1 Nachricht pro Richtung, Rust 1–2, Go 5–21. Im Profil <code>pq</code> prüfen 5 Testvektoren (<code>vectors/noise-ik-pq.json</code>) jede Sprache bytegleich, als Initiator und als Responder.</p>
 </div>
 <div>
-<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.52</span></h3>
+<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.53</span></h3>
 <ul style="font-size:15px">
 <li><b>Wertemodell</b> (5.4): JS kennt nur <code>number</code>. Deshalb wird 1.0 als Ganzzahl codiert, Frame-Felder gehen höchstens bis 2<sup>53</sup> − 1, und der Decoder lehnt jede nicht kanonische Form ab. Jede Sprache hat einen eigenen kleinen CBOR-Codec.</li>
 <li><b>HELLO</b>: Mit Padding sind es 498 statt 496 Byte, gemessen bestätigt.</li>
@@ -533,6 +533,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <li><b>Admin zweisprachig</b> (0.50): <code>alligator-admin</code> spricht Deutsch oder Englisch nach Systemsprache (<code>--lang de|en</code>), deutsche Argumente sind weg (<code>token revoke --until</code>), <code>node methods</code> listet Funktionen und Streams eines Knotens. Eingeplant: ein gemeinsamer Befehl <code>alligator</code> mit <code>run</code> und der Verwaltung.</li>
 <li><b>Ausgaben prüfen</b> (0.51): Ergebnis und Stream-Items werden vor dem Senden gegen ihr Schema aus <code>$describe</code> geprüft (Verstoß: <code>ERROR 500</code> ohne Text, Stelle nur im eigenen Log); der Aufrufer kann mit <code>validate</code> selbst prüfen. Lastverteilung gilt nur auf Wunsch, der direkte Aufruf an eine Peer-ID ist der Normalfall. Eingeplant: Lebendigkeit in drei Ebenen (Keepalive je Transport, Fristen pro Aufruf, <code>$ping</code> nur bei offenen Aufrufen).</li>
 <li><b>Ein Befehl <code>alligator</code></b> (0.52): <code>alligator run</code> startet einen Knoten aus <code>node.json</code> mit eigenen Modulen, <code>alligator root|token|ticket|node …</code> verwaltet; früher <code>alligator-admin</code>.</li>
+<li><b><code>alligator</code> in Rust</b> (0.53): ersetzt die TS-Fassung; Root-Dateien, Tokens, Siegel und Widerrufe sind zwischen Rust und TS austauschbar, der QR-Code ist Modul für Modul gleich. <code>alligator run --engine rust|node|go</code> startet den Knoten in der gewünschten Sprache, Go neu mit <code>RunNode</code> und dem Programm <code>alligator-node</code>.</li>
 <li><b>Fehler</b>: 502 wird nie gesendet, Texte haben höchstens 1024 Byte (an einer Zeichengrenze gekürzt), bei 500 geht kein interner Text hinaus.</li>
 </ul>
 </div>
@@ -562,9 +563,9 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <li><b>Phase 4b</b>: NAT: Portfreigabe, Erreichbarkeit, Relay, Hole Punching</li>
 <li><b>Phase 4c</b>: Einladungen: kleiner QR-Code mit Einmal-Code, das Token kommt über die Verbindung</li>
 <li><b>Phase 4d</b>: eigene DHT nur für das eigene Netz: verdeckte Schlüssel, verschlüsselte Einträge, standardmäßig aus</li>
-<li><b>Phase 5</b>: WebSocket für Browser, Tarnung auf Port 443, Oberfläche des Admins</li>
+<li><b>Phase 5</b>: Oberfläche als Tauri-App mit React, flexibel mit Erweiterungen und Docks, mit Installer, Icons und Symbol im Infobereich; WebSocket nur für reine Browser-Apps, Tarnung auf Port 443</li>
 <li><b>Phase 6</b>: Messung des eigenen Traffics mit zählendem Proxy</li>
-<li><b>Phase 7</b>: später XX-Fallback, QUIC</li>
+<li><b>Phase 7</b>: später XX-Fallback, QUIC, WebTransport für Browser</li>
 </ol>
 </div>
 <h3>Noch offen</h3>
@@ -575,7 +576,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 </ul>
 </div></section>
 
-<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/core/SPEC.md</code>, Entwurf 0.52. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
+<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/core/SPEC.md</code>, Entwurf 0.53. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
 
 </body>
 </html>

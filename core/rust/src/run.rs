@@ -1,0 +1,213 @@
+//! Runs a node from `node.json` (SPEC 11.4; PLANUNG 10.7, command `alligator run`): own
+//! methods plus the admin API (11.1), listening on every `listen` address, local transport
+//! (11.1), mDNS (2) and pkarr (2) as configured. The counterpart of `runNode` in TS, for
+//! applications that embed the library and for the command line.
+//!
+//! ```ignore
+//! let n = run_node(Path::new("node.json"), RunOptions { methods: vec![echo], ..Default::default() }).await?;
+//! // …
+//! close_node(&n);
+//! ```
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+
+use crate::admin::{ADMIN_IDS, admin_methods, create_admin, track_conn};
+use crate::admin_write::{ADMIN_WRITE_IDS, admin_write_methods};
+use crate::config::load_node_config;
+use crate::hello::Hello;
+use crate::identity::{PeerId, peer_id_text};
+use crate::limits::{NodeConfig, serve_listener};
+use crate::local::{config_local_path, serve_local};
+use crate::lookup::announce;
+use crate::mdns::{MdnsResponder, MdnsServeOptions, close_mdns, local_ips, net_key, serve_mdns};
+use crate::node::{node_from_config, node_rpc_config};
+use crate::pkarr::{PKARR_REPUBLISH, create_pkarr, publish_pkarr};
+use crate::privacy::{ADMIN_PRIVACY_IDS, admin_privacy_methods};
+use crate::rpc::{
+    HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, close_rpc, create_service, rpc_closed,
+};
+use crate::transport::AcceptOptions;
+
+/// What `run_node` adds to the configuration.
+#[derive(Default)]
+pub struct RunOptions {
+    /// The node's own functions and streams (IDs from 8, SPEC 7.1).
+    pub methods: Vec<ServiceMethod>,
+    /// Reports errors of own handlers (SPEC 6.2, 9.3), e.g. to a log.
+    pub on_handler_error: Option<HandlerErrorHook>,
+    /// Do not check own results and items against `$describe` (SPEC 9.3; default: check).
+    pub skip_output_check: bool,
+}
+
+/// A running node; `close_node` stops it.
+pub struct RunningNode {
+    pub peer_id: PeerId,
+    /// Peer-ID in text form (11.2).
+    pub peer: String,
+    /// Bound TCP addresses as `host:port` (port 0 in `listen` becomes the real one).
+    pub addresses: Vec<String>,
+    /// Path of the local transport, if on (11.1).
+    pub local: Option<String>,
+    /// What runs besides TCP: `mdns`, `pkarr`.
+    pub discovery: Vec<String>,
+    tasks: Vec<JoinHandle<()>>,
+    mdns: Option<MdnsResponder>,
+    conns: Arc<Mutex<Vec<RpcConn>>>,
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// Starts the node described by `path` and returns when it listens everywhere.
+pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, String> {
+    let loaded = load_node_config(path).map_err(|e| e.to_string())?;
+    let c = loaded.config.clone();
+    let setup = Arc::new(node_from_config(&loaded, now_ms())?);
+    let id = &setup.identity;
+    let admin = create_admin(
+        id.peer_id.clone(),
+        setup.handshake.profile,
+        c.metadata,
+        Some(setup.audit.clone()),
+    );
+    let mut methods = opts.methods;
+    methods.extend(admin_methods(&admin, ADMIN_IDS));
+    methods.extend(admin_write_methods(&setup, ADMIN_WRITE_IDS));
+    methods.extend(admin_privacy_methods(&setup, &admin, ADMIN_PRIVACY_IDS));
+    let svc = create_service(methods).map_err(|e| e.to_string())?;
+
+    let conns: Arc<Mutex<Vec<RpcConn>>> = Arc::new(Mutex::new(Vec::new()));
+    let rpc = {
+        let (setup, hook, skip) = (setup.clone(), opts.on_handler_error, opts.skip_output_check);
+        Arc::new(move || RpcConfig {
+            on_handler_error: hook.clone(),
+            check_output: !skip,
+            ..node_rpc_config(&setup)
+        }) as Arc<dyn Fn() -> RpcConfig + Send + Sync>
+    };
+    let on_conn = {
+        let (admin, conns) = (admin.clone(), conns.clone());
+        Arc::new(move |conn: RpcConn| {
+            track_conn(&admin, &conn, "in");
+            let mut g = conns.lock().unwrap();
+            g.retain(|x| !rpc_closed(x));
+            g.push(conn);
+        }) as Arc<dyn Fn(RpcConn) + Send + Sync>
+    };
+    let node_cfg = || NodeConfig {
+        handshake: setup.handshake,
+        accept: AcceptOptions::default(),
+        hello: Hello {
+            features: c.metadata as u64,
+            ..Hello::default()
+        },
+        limits: setup.limits,
+        rpc: rpc.clone(),
+        on_conn: Some(on_conn.clone()),
+    };
+
+    let mut n = RunningNode {
+        peer_id: id.peer_id.clone(),
+        peer: peer_id_text(&id.peer_id),
+        addresses: Vec::new(),
+        local: None,
+        discovery: Vec::new(),
+        tasks: Vec::new(),
+        mdns: None,
+        conns,
+    };
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let started: Result<(), String> = async {
+        if let Some(p) = config_local_path(&c.local, &id.peer_id, dir)? {
+            n.tasks.push(
+                serve_local(&p, svc.clone(), node_cfg())
+                    .map_err(|e| format!("local transport {p}: {e}"))?,
+            );
+            n.local = Some(p);
+        }
+        let mut first = None;
+        for addr in &setup.listen {
+            let ln = TcpListener::bind(addr)
+                .await
+                .map_err(|e| format!("listen {addr}: {e}"))?;
+            let bound = ln.local_addr().map_err(|e| e.to_string())?;
+            first.get_or_insert(bound);
+            n.addresses.push(bound.to_string());
+            n.tasks
+                .push(tokio::spawn(serve_listener(ln, svc.clone(), node_cfg())));
+        }
+        if let (true, Some(bound)) = (c.mdns, first) {
+            let ip = bound.ip().to_string();
+            let r = serve_mdns(MdnsServeOptions {
+                k_net: net_key(&c.app_key),
+                peer: id.peer_id.clone(),
+                tcp_port: bound.port(),
+                ips: Arc::new(move || local_ips(&ip)),
+                bind: None,
+            })
+            .await
+            .map_err(|e| format!("mDNS: {e}"))?;
+            n.mdns = Some(r);
+            n.discovery.push("mdns".into());
+        }
+        if !c.pkarr.is_empty() {
+            let (setup, relays, k_net) = (setup.clone(), c.pkarr.clone(), net_key(&c.app_key));
+            let publish = move || {
+                let (setup, relays, k_net) = (setup.clone(), relays.clone(), k_net.clone());
+                async move {
+                    let mut nonce = [0u8; 12];
+                    getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
+                    let payload = create_pkarr(
+                        &setup.identity,
+                        &k_net,
+                        &announce(&setup.lookup),
+                        now_ms() as u64 * 1000,
+                        &nonce,
+                    )?;
+                    for r in &relays {
+                        publish_pkarr(r, &setup.identity.peer_id, &payload).await?;
+                    }
+                    Ok::<(), String>(())
+                }
+            };
+            publish().await.map_err(|e| format!("pkarr: {e}"))?;
+            n.tasks.push(tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(PKARR_REPUBLISH).await;
+                    let _ = publish().await;
+                }
+            }));
+            n.discovery.push("pkarr".into());
+        }
+        Ok(())
+    }
+    .await;
+    match started {
+        Ok(()) => Ok(n),
+        Err(e) => {
+            close_node(&n);
+            Err(e)
+        }
+    }
+}
+
+/// Stops listening and discovery and closes all open connections.
+pub fn close_node(n: &RunningNode) {
+    for t in &n.tasks {
+        t.abort();
+    }
+    if let Some(m) = &n.mdns {
+        close_mdns(m);
+    }
+    for c in n.conns.lock().unwrap().drain(..) {
+        close_rpc(&c);
+    }
+}

@@ -18,6 +18,14 @@ socket2 = "0.6.7"
 sha2 = "0.11.3"
 snow = { version = "0.10.3", features = ["risky-raw-split"] }
 tokio = { version = "1.54.2", features = ["net", "io-util", "time", "rt", "rt-multi-thread", "macros", "sync"] }
+argon2 = "0.6.0"
 
 [dev-dependencies]
 hex = "0.4.3"
+
+# Argon2id for root files is slow without optimization (also in tests)
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.52)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.53)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1718,13 +1718,18 @@ deshalb nur eine Übergangsoption.
 
 ## 11. Verwaltung
 
-Verwaltet wird ein Netz mit dem Befehl `alligator` (Befehlszeile und lokale
-Oberfläche, siehe `PLANUNG.md`; Ausgaben deutsch oder englisch nach Systemsprache,
-`--lang de|en`). Derselbe Befehl startet auch Knoten: `alligator run [node.json]
-[--module datei.ts]…` mit Admin-API und den Funktionen und Streams der Module (jedes
-exportiert `methods`). `root`, `token` und `ticket` laufen offline mit dem
-Root-Schlüssel, `node …` spricht mit laufenden Knoten (bis 0.51 hieß das Werkzeug
-`alligator-admin`). Dieser Abschnitt legt fest, was jede
+Verwaltet wird ein Netz mit dem Befehl `alligator` (ein Programm in Rust, seit 0.53;
+Befehlszeile und später die Desktop-Oberfläche, siehe `PLANUNG.md`; Ausgaben deutsch
+oder englisch nach Systemsprache, `--lang de|en`). Derselbe Befehl startet auch
+Knoten: `alligator run [node.json] [--engine rust|node|go] [--program datei]
+[--module datei.ts]…` mit Admin-API. `rust` (Standard) betreibt den Knoten im Prozess,
+`node` in Node.js mit den Funktionen und Streams der Module (jedes exportiert
+`methods`; `--module` wählt `node` von selbst), `go` mit dem Programm `alligator-node`
+oder einem eigenen Programm, das die Bibliothek nutzt. Jede Engine meldet sich mit
+einer JSON-Zeile auf stdout (`peer`, `addresses`, `local`, `discovery`, `methods`).
+`root`, `token` und `ticket` laufen offline mit dem Root-Schlüssel, `node …` spricht mit
+laufenden Knoten (bis 0.51 hieß das Werkzeug `alligator-admin`, bis 0.52 war es in
+TypeScript). Dieser Abschnitt legt fest, was jede
 Knoten-Implementierung dafür anbieten MUSS, damit ein Admin Knoten in JS, Go und Rust
 gleich verwalten kann.
 
@@ -2522,7 +2527,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 | JS-Variante | **entschieden (0.9):** TypeScript ohne Build-Schritt (Node ≥ 24.12 führt `.ts` direkt aus); für Browser werden die Typen beim Veröffentlichen entfernt, ohne Bundler |
 | PQ-Authentisierung, hybride Roots | **entschieden (0.5):** jetzt statt in v3 (4.1, 8.11) |
 | Metadaten-Stufe | **entschieden (0.5):** Stufe 1 als Standard (5.3) |
-| Verwaltung | **entschieden (0.6):** `alligator` als Befehlszeile mit lokaler Oberfläche (TypeScript); Admin-API (11) |
+| Verwaltung | **entschieden (0.6, 0.53):** `alligator` als Befehlszeile in Rust (vorher TypeScript); Oberfläche als Desktop-App mit Tauri und React, die die Rust-Bibliothek direkt nutzt; Admin-API (11) |
 | Workflows | **offen:** ob ein Flow-System sinnvoll ist; Entwurf in Abschnitt 12 |
 
 ### A.2 Phasen
@@ -2551,10 +2556,11 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 4. **Adressen**: Peer-ID-Textform, Multiaddr, Adress-Records (mit `static-ek`), Tickets,
    `$lookup`, mDNS mit verdeckter ID, verschlüsselte pkarr-Einträge;
    Verbindungsmanager (13.1) und Lastverteilung (13.5).
-   Davor der **gemeinsame Befehl `alligator`** (✅ 0.52): `alligator run [node.json]`
-   startet einen Knoten, `alligator root|token|ticket|node …` verwaltet ihn (früher
-   `alligator-admin`); Offline-Befehle mit Root-Schlüssel und Befehle an laufende
-   Knoten bleiben getrennte Unterbefehle. Danach die **Lebendigkeit in drei Ebenen**
+   Davor der **gemeinsame Befehl `alligator`** (✅ 0.52, in Rust ✅ 0.53):
+   `alligator run [node.json]` startet einen Knoten in Rust, Node.js oder Go (`--engine`),
+   `alligator root|token|ticket|node …` verwaltet ihn (früher `alligator-admin`);
+   Offline-Befehle mit Root-Schlüssel und Befehle an laufende Knoten bleiben getrennte
+   Unterbefehle. Danach die **Lebendigkeit in drei Ebenen**
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung.
    Danach **Phase 4b, NAT**: Port-Mapping, `nat.observed`, `nat.dialback`, Relay,
@@ -2565,12 +2571,25 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
    verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 20.3).
-5. **WebSocket-Transport** (Browser), auch als Tarnung über TLS auf Port 443.
-   Dazu die Oberfläche `alligator ui`: Netz, Peers und Tokens, Gruppen, Knoten,
-   Methoden aufrufen; Graph-Editor nur, wenn Workflows beschlossen werden.
+5. **Oberfläche `alligator ui`** als Desktop-App mit **Tauri** (Rust) und **React**: Netz,
+   Peers und Tokens, Gruppen, Knoten, Methoden aufrufen, Knoten starten. Die App bindet
+   die Rust-Bibliothek direkt ein (Root-Datei, Tokens, Widerrufe, Tickets, Admin-Client,
+   `run_node`); die Webansicht ruft nur Tauri-Befehle auf und hält nie Schlüssel. Sie
+   verbindet sich wie jeder Knoten per TCP (später QUIC), braucht also kein WebSocket.
+   Die App läuft auf dem Rechner des Admins und verwaltet Knoten auf Servern über die
+   Admin-API (11.1), wie `alligator node … --peer`; auf Servern läuft nur `alligator run`
+   ohne Oberfläche. Ausgeliefert als Installer aus dem Tauri-Bundler (Windows MSI/NSIS,
+   macOS `.app`/`.dmg`, Linux `.deb`/`.rpm`/AppImage) mit App-Icon, Eintrag im Startmenü
+   bzw. unter Programme, auf Wunsch Desktop-Symbol, Symbol im Infobereich (Status, Knoten
+   starten/stoppen) und signierten Updates.
+   Graph-Editor (React Flow) nur, wenn Workflows beschlossen werden.
+   Dazu der **WebSocket-Transport** für reine Browser-Apps ohne Tauri, auch als Tarnung
+   über TLS auf Port 443. Später, zusammen mit QUIC (Phase 7), **WebTransport** (HTTP/3)
+   als zweiter Browser-Transport; WebSocket bleibt, wo WebTransport fehlt oder UDP
+   gesperrt ist.
 6. **Messung** des eigenen Traffics (A.4), dazu Lasttests über Sprachen hinweg
    (Byte-Budget mit großen Items, viele Verbindungen).
-7. Später: XX-Fallback, QUIC.
+7. Später: XX-Fallback, QUIC, WebTransport für Browser.
 
 ### A.3 Bibliotheken
 
@@ -2604,7 +2623,9 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | Argon2id, XChaCha20 (Root-Datei) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
 | Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp`, `github.com/jackpal/go-nat-pmp` | `igd-next` | `@achingbrain/nat-port-mapper` (eigenständig, nicht libp2p) |
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` (zu prüfen) |
-| Graph-Editor (Admin) | – | – | Drawflow, Rete.js oder LiteGraph.js (zu wählen) |
+| Root-Datei, QR-Code, Passphrase (Befehl `alligator`) | – | `argon2`, `chacha20poly1305`; QR-Code eigene Umsetzung (`qr.rs`); verdeckte Eingabe über die Konsole des Systems, ohne weitere Kiste | – |
+| Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (Version beim Einrichten prüfen) | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
+| Graph-Editor (Oberfläche) | – | – | React Flow (`@xyflow/react`), nur wenn Workflows beschlossen werden |
 
 ### A.4 Messmethode
 
@@ -2898,6 +2919,26 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (`alligator` in Rust, 2026-12-21):
+- Das Programm `alligator` ist in Rust (`rust/src/bin/alligator/`) und ersetzt die
+  TS-Fassung; Texte (deutsch und englisch), Optionen und Dateiformate sind gleich.
+  Gegenproben: TS entschlüsselt Root-Dateien aus Rust und umgekehrt (gleiche Root-ID),
+  liest Tokens, Siegel und Einschränkungen aus Rust, prüft Widerrufe aus Rust und hängt
+  an deren Liste an; Datalog-Texte von Rechten und Einschränkungen sind Zeichen für
+  Zeichen gleich (`vectors/rootfile.json`). Der QR-Code ist Modul für Modul gleich wie in
+  TS, auch Maske und Terminal-Ausgabe (`vectors/qr.json`, 10 Fälle bis Version 40).
+- `alligator run --engine rust|node|go`: Rust im Prozess (`run_node`), Node.js mit
+  TS-Modulen über `@alligator/core/bin/node`, Go über `alligator-node` (`RunNode`);
+  alle drei getestet mit `node status`, `node methods`, `node call` (Schema-Fehler → 400).
+- Tests: Rust 168 (davon Befehl 11 und 12 Einheitentests), Go (mit `RunNode`), TS 165;
+  sprachübergreifend `interop/admin.ts`: `alligator node …` gegen Knoten in TS, Go und
+  Rust (63 Prüfungen, 14 gleiche Zeilen) und Abnahme 3b (81 Prüfungen, 37 gleiche Zeilen);
+  voller Interop grün.
+- Befunde: `parse_date_ms` nahm Zonen wie `+1:00` an (behoben); JSON-Objekte in der
+  Ausgabe behalten ihre Reihenfolge wie in TS (`node methods --schema`, `config get`);
+  ohne `"mdns": false` startet `node init`-Konfiguration mDNS per Multicast (Standard
+  laut 11.4), Tests setzen es deshalb ab.
 
 Im Code geprüft (Befehl `alligator`, 2026-12-21):
 - `alligator-admin` heißt jetzt `alligator` (Paket und Programm), mit dem neuen Befehl
@@ -3346,6 +3387,17 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.52 → 0.53 (Befehl `alligator` in Rust, Oberfläche mit Tauri)
+
+- **11, A.1, A.2**: `alligator` ist ein Rust-Programm und ersetzt die TS-Fassung;
+  `alligator run` mit `--engine rust|node|go` und `--program`; jede Engine meldet sich
+  mit einer JSON-Zeile.
+- **A.2, A.3**: Oberfläche als Tauri-App mit React (Phase 5), Graph-Editor React Flow;
+  WebSocket nur für reine Browser-Apps, WebTransport später mit QUIC.
+- **A.3**: Rust `argon2` für die Root-Datei; QR-Code und verdeckte Eingabe ohne weitere
+  Kiste.
+- **A.5**: Rust-Fassung gegen die TS-Fassung und alle drei Knoten geprüft.
 
 ### 0.51 → 0.52 (Befehl `alligator`)
 

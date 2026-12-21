@@ -267,3 +267,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   startet einen Knoten aus `node.json`. PLANUNG.md, Abschnitt 57; SPEC 0.51.
 - Ein Befehl `alligator` statt `alligator-admin`, neu `alligator run [node.json]
   [--module datei.ts]` startet einen Knoten. PLANUNG.md, Abschnitt 58; SPEC 0.52.
+- `alligator` in Rust (ersetzt die TS-Fassung, Ordner `admin/` entfernt):
+  `cargo build --bin alligator` in `rust/`. `alligator run [node.json] [--engine
+  rust|node|go]` startet einen Knoten im Prozess, in Node.js mit TS-Modulen oder in Go
+  (`go/cmd/alligator-node`); neu in der Bibliothek `run_node`, `issue` (Root-Datei,
+  Tokens, Widerrufe) und `qr`, in Go `RunNode`. Oberfläche später als Tauri-App mit React.
+  PLANUNG.md, Abschnitt 59; SPEC 0.53.

@@ -1,0 +1,129 @@
+//! `alligator`: one command for nodes, roots, tokens and tickets (SPEC 11, A.5). Keys stay
+//! in this process; the output for people is German or English (`i18n`).
+
+mod args;
+mod cli;
+mod i18n;
+mod messages;
+mod node;
+mod passphrase;
+mod roots;
+mod run;
+mod ticket;
+mod time;
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use i18n::{Lang, R, detect_lang, fail, system_locale, text};
+
+/// Input and output of a command.
+pub struct Io {
+    pub cwd: PathBuf,
+    pub lang: Lang,
+}
+
+impl Io {
+    pub fn out(&mut self, s: &str) {
+        let mut o = std::io::stdout().lock();
+        let _ = writeln!(o, "{s}");
+    }
+    pub fn err(&mut self, s: &str) {
+        let _ = writeln!(std::io::stderr().lock(), "{s}");
+    }
+    pub fn flush(&mut self) {
+        let _ = std::io::stdout().flush();
+    }
+    /// Path relative to the working directory.
+    pub fn path(&self, p: &str) -> PathBuf {
+        let mut out = PathBuf::new();
+        for c in self.cwd.join(p).components() {
+            match c {
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir if out.parent().is_some() => {
+                    out.pop();
+                }
+                c => out.push(c),
+            }
+        }
+        out
+    }
+    pub fn now_ms(&self) -> i64 {
+        time::now_ms()
+    }
+    pub fn random(&self, n: usize) -> Vec<u8> {
+        let mut b = vec![0u8; n];
+        getrandom::fill(&mut b).expect("system random");
+        b
+    }
+    /// The passphrase: `ALLIGATOR_PASSPHRASE` or read hidden from the terminal
+    /// (`confirm`: ask twice). It is never printed and never stored.
+    pub fn passphrase(&mut self, prompt: &str, confirm: bool) -> R<String> {
+        if let Ok(p) = std::env::var("ALLIGATOR_PASSPHRASE") {
+            return Ok(p);
+        }
+        let p = passphrase::prompt_hidden(prompt)?;
+        if confirm && passphrase::prompt_hidden(&i18n::msg(self.lang, "again", &p!()))? != p {
+            return Err(fail("passphraseMismatch", p!()));
+        }
+        Ok(p)
+    }
+}
+
+pub fn to_hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+pub fn from_hex(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) || !s.is_ascii() {
+        return None;
+    }
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
+        .collect()
+}
+
+/// Writes a new file; fails if it exists. `secret`: readable only by the owner (Unix).
+pub fn write_new(path: &Path, data: &[u8], secret: bool) -> R<()> {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    if secret {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let _ = secret;
+    let mut f = o.open(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            fail("exists", p!("path" => path.display()))
+        } else {
+            text(e)
+        }
+    })?;
+    f.write_all(data).map_err(text)
+}
+
+fn main() {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    // --lang also for the prompts; cli::run checks the value
+    let given = argv.iter().enumerate().find_map(|(i, x)| {
+        if x == "--lang" {
+            argv.get(i + 1).cloned()
+        } else {
+            x.strip_prefix("--lang=").map(str::to_string)
+        }
+    });
+    let lang = match given.as_deref() {
+        Some("de") => Lang::De,
+        Some("en") => Lang::En,
+        _ => detect_lang(&|k| std::env::var(k).ok(), &system_locale()),
+    };
+    let mut io = Io {
+        cwd: std::env::current_dir().unwrap_or_default(),
+        lang,
+    };
+    let code = cli::run(&argv, &mut io);
+    io.flush();
+    std::process::exit(code);
+}

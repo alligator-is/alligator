@@ -1,0 +1,121 @@
+{
+	"comment": "Root key files (SPEC 11.3) encrypted by js/src/roots.ts with fast KDF parameters (m=64 KiB, t=1, p=1), the Datalog text of grants (grantCode, 8.3) and restrictions (restrictionCode, 8.6), and one token issued and attenuated by TS with its block sources. Expiry times in seconds since 1970 (UTC). Generated once; the files are random (salt, nonce).",
+	"passphrase": "correct horse battery",
+	"kdf": {
+		"mKiB": 64,
+		"t": 1,
+		"p": 1
+	},
+	"roots": [
+		{
+			"profile": "classic",
+			"seed": "0707070707070707070707070707070707070707070707070707070707070707",
+			"rootId": "ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+			"file": "a46176016263745833cc893c7578b53bdeea017a0a65edb262c4111701378bca63e5b59addc2c8dac07d9ad36cabfdb1741e85cbbe1faf42b277eae4636b646685686172676f6e326964507987410af471983b0ed8730cf3ad6c1618400101656e6f6e636558188735ca8ad5225707591f84eb7e39e7370a9937b2482a856a"
+		},
+		{
+			"profile": "pq",
+			"seed": "0909090909090909090909090909090909090909090909090909090909090909",
+			"rootId": "8280c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618b8857695eaef53f589422cfdf517724e7049c603f2aafb9fc48b5f7e9ec67da2",
+			"file": "a461760162637458558f732bed1ef4659229a8a66f3cacf59b806b401a3f18a42acee56a05f9d4a83586ae682c5e9aa174ceffc0484ce4db14ad40ea701e0d1392b32befed0f9e13262b38f824de7f100ebe9017952d5d9dffacd79509a7636b646685686172676f6e32696450d2a90366878a651054391a48d5ff790318400101656e6f6e636558181e6c0fbfc15722df7e05ffac18c1a0c839979ae74fb6cc35"
+		}
+	],
+	"grants": [
+		{
+			"name": "one right",
+			"holder": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+			"rights": [
+				"echo"
+			],
+			"code": "holder(hex:ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c);\nright(\"echo\");"
+		},
+		{
+			"name": "rights, prefix, group, expiry",
+			"holder": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+			"rights": [
+				"echo",
+				"lb.addrs"
+			],
+			"prefixes": [
+				"kontakte."
+			],
+			"groups": [
+				"admins",
+				"a_b:c/d-e"
+			],
+			"expires": 1803859200,
+			"code": "holder(hex:ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c);\nright(\"echo\");\nright(\"lb.addrs\");\nright_prefix(\"kontakte.\");\ngroup(\"admins\");\ngroup(\"a_b:c/d-e\");\ncheck if time($t), $t < 2027-03-01T00:00:00Z;"
+		},
+		{
+			"name": "empty prefix (all methods)",
+			"holder": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+			"prefixes": [
+				""
+			],
+			"code": "holder(hex:ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c);\nright_prefix(\"\");"
+		},
+		{
+			"name": "pq holder, group only, expiry with seconds",
+			"holder": "8180c001ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1411ee1455561021ada16becfd5611695842a0479ae0b14fe80824565a71d6d26",
+			"groups": [
+				"ops"
+			],
+			"expires": 1814358896,
+			"code": "holder(hex:8180c001ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1411ee1455561021ada16becfd5611695842a0479ae0b14fe80824565a71d6d26);\ngroup(\"ops\");\ncheck if time($t), $t < 2027-06-30T12:34:56Z;"
+		}
+	],
+	"restrictions": [
+		{
+			"name": "one method",
+			"only": [
+				"echo"
+			],
+			"code": "check if method(\"echo\");"
+		},
+		{
+			"name": "methods and prefixes",
+			"only": [
+				"echo",
+				"kontakte.",
+				"lb.addrs"
+			],
+			"code": "check if method(\"echo\") or method($m), $m.starts_with(\"kontakte.\") or method(\"lb.addrs\");"
+		},
+		{
+			"name": "empty prefix",
+			"only": [
+				""
+			],
+			"code": "check if method($m), $m.starts_with(\"\");"
+		},
+		{
+			"name": "expiry only",
+			"expires": 1797811200,
+			"code": "check if time($t), $t < 2026-12-21T00:00:00Z;"
+		},
+		{
+			"name": "method and expiry",
+			"only": [
+				"a.b"
+			],
+			"expires": 1798859045,
+			"code": "check if method(\"a.b\");\ncheck if time($t), $t < 2027-01-02T03:04:05Z;"
+		}
+	],
+	"token": {
+		"root": "classic",
+		"token": "12c3020ad8010a06686f6c6465720a046563686f0a086c622e61646472730a0c72696768745f7072656669780a096b6f6e74616b74652e0a0661646d696e730a09615f623a632f642d650a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a070804120318810822090a0708041203188208220a0a08088308120318840822090a07080f120318850822090a07080f120318860832280a260a02081b1207080512030887081a170a050a030887080a080a062080ea92dc060a041a0208001224080012201a2e10020b6566422664d4f96c09aaac4e75fa9fa611dd3242bd69b4b61e84d91a40744feae8085f096792ff8a0ba8aa87221d095b00fa2319fb58fa1aa54eea3709780311d8fb42cd114dc98b2213a28845e0b36933a3c544b531995598a69031091ab5010a4b0a066d6574686f640a03612e62180332100a0e0a02081b1208088808120318890832280a260a02081b1207080512030887081a170a050a030887080a080a0620a5d2e1d9060a041a020800122408001220e27164939092ab14b63ceff83ad0cd444c711497ddd9904bb044064831268bdc1a40c9cf7ca159f9389e26a33b9793a014f8befc73f08e28ba5558ce4cae2541c849e73a6bf279cd2bc56d055f5ecbb4e0f1b19fdae46dddaf294d1b64f04b51ff0c22220a20ebb9398080259d68048f568d60a85c105459937c131ddabc06658513f5d22360",
+		"blocks": [
+			{
+				"version": 3,
+				"code": "holder(hex:ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c);\nright(\"echo\");\nright(\"lb.addrs\");\nright_prefix(\"kontakte.\");\ngroup(\"admins\");\ngroup(\"a_b:c/d-e\");\ncheck if time($t), $t < 2027-03-01T00:00:00Z;",
+				"revocationId": "744feae8085f096792ff8a0ba8aa87221d095b00fa2319fb58fa1aa54eea3709780311d8fb42cd114dc98b2213a28845e0b36933a3c544b531995598a6903109"
+			},
+			{
+				"version": 3,
+				"code": "check if method(\"a.b\");\ncheck if time($t), $t < 2027-01-02T03:04:05Z;",
+				"revocationId": "c9cf7ca159f9389e26a33b9793a014f8befc73f08e28ba5558ce4cae2541c849e73a6bf279cd2bc56d055f5ecbb4e0f1b19fdae46dddaf294d1b64f04b51ff0c"
+			}
+		]
+	}
+}

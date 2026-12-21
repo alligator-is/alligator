@@ -980,16 +980,18 @@ Workspaces, und jede Ansicht ist eine **Erweiterung** (Extension).
 Konfiguration und Argumente, eigene `createStore`/`useStore` statt Redux, kein Router.
 
 **Ausnahme vom Build-Schritt**: JSX und die Browser-Pakete brauchen einen Bundler. Die
-Oberfläche wird deshalb mit Vite gebaut; `alligator-admin ui` liefert
-das fertige Bündel aus. Befehlszeile, Schlüssel und Verbindung zum Netz (Node-Prozess)
-bleiben TypeScript ohne Build-Schritt.
+Oberfläche wird deshalb mit Vite gebaut. **Seit 0.53** (Abschnitt 59)
+läuft sie als Desktop-App mit **Tauri**: Der Rust-Teil der App bindet die
+Rust-Bibliothek ein (Schlüssel, Tokens, Tickets, Admin-Client, `run_node`), die
+React-Oberfläche ruft nur Tauri-Befehle auf und hält nie Schlüssel. Ursprünglich
+(bis 0.52) war ein Node-Prozess mit WebSocket zur Oberfläche geplant.
 
 **Aufbau**
 
 ```
-admin/
-  cli/              Befehlszeile und lokaler Server (Node, ohne Build)
-  ui/
+ui/                 Tauri-App (Stand 0.53; vorher admin/ mit cli/ und ui/)
+  src-tauri/        Rust: Tauri-Befehle über der Bibliothek `alligator`
+  src/
     core/           service-container, store, identities
     shell/          Docks, Panels, Toolbars, Workspaces
     services/       Verbindung, Netz, Auswahl, Befehle, Einstellungen, Meldungen
@@ -1001,7 +1003,7 @@ admin/
 | Dienst | Aufgabe |
 |---|---|
 | Shell, Commands, Settings, Notifications | allgemeine Dienste der Shell |
-| Connection | Verbindung zum lokalen Prozess (WebSocket); die Oberfläche spricht nie direkt mit dem Netz |
+| Connection | Tauri-Befehle an den Rust-Teil der App (seit 0.53; vorher WebSocket zum lokalen Node-Prozess); die Oberfläche spricht nie direkt mit dem Netz |
 | Network | Knoten, Peers, Status, Log über `admin.*`; Daten als `Store`s |
 | Selection | gewählter Knoten, Peer, Token |
 
@@ -1183,7 +1185,7 @@ Kästen stehen in einem eigenen Feld, das nicht zum Hash gehört.
   JS, Go und Rust.
 - **Phase 3c (offen)**: Flow-Engine (JS), Flow-Format, `admin.flows.*`, Flows als
   Datei mit der Befehlszeile bereitstellen (`alligator-admin flow deploy <datei>`).
-- **Phase 5** (nach WebSocket): Oberfläche `alligator-admin ui` nach dem Vorbild der
+- **Phase 5** (seit 0.53 als Tauri-App, Abschnitt 59): Oberfläche `alligator ui` nach dem Vorbild der
   Shell (9.3b) mit den eingebauten Erweiterungen; Flows mit Graph-Editor, Katalog,
   Testlauf und Beobachtung als eigene Erweiterung, falls Workflows kommen.
 
@@ -1441,6 +1443,10 @@ await callAny(node, 'customers.read', [id], { balance: { key: id } })
   laufen offline mit dem Root-Schlüssel, `node …` spricht mit einem laufenden Knoten.
   Go und Rust behalten ihre Bibliotheken zum Einbetten; ein eigenes `run` dort nur bei
   Bedarf.
+- **Neuer Schritt: `alligator` in Rust** (entschieden 2026-12-21, direkt nach dem Befehl;
+  ✅ umgesetzt in SPEC 0.53, Abschnitt 59): Das Programm wird in Rust neu geschrieben und
+  ersetzt die TS-Fassung; `alligator run` startet Knoten in Rust, Node.js oder Go
+  (`--engine`). Grundlage für die Oberfläche mit Tauri.
 - **Neue Phase 4b: NAT**: Port-Mapping, `nat.observed`, `nat.dialback`, Relay, Hole
   Punching. Braucht Duplex-Streams (Phase 2) und Rechte (Phase 3).
 - **Neue Phase 4c: Einladungen** (entschieden 2026-12-21, direkt nach Phase 4b): Der
@@ -2751,3 +2757,27 @@ erledigt?“ → `alligator-admin` geht in `alligator` auf; dazu `alligator run`
 Offen bleiben: `run` für Knoten in Go und Rust (dort bindet man die Bibliothek ein; ein
 eigenes `run` nur bei Bedarf); Umbenennen des Ordners `admin/`; Module in anderen Sprachen
 als TS.
+
+## 59. `alligator` in Rust, Oberfläche mit Tauri – ✅ übernommen in SPEC 0.53 (11, A.1, A.2, A.3, A.5)
+
+Entschieden 2026-12-21: „alligator in Rust umschreiben“ (TS-Fassung ersetzen), „man soll
+mit `alligator run` alles starten können, auch einen Node-Peer, oder einen Go-Peer“, „mit
+Tauri“, „und React“. Den Befehl nicht in jeder Sprache bauen: Root-Datei, Tokens,
+Widerrufe, QR, Sprachen und Admin-Client gäbe es sonst dreimal, ohne Nutzen für
+Anwender; jede Sprache hat dafür ihre Bibliothek mit `runNode`/`RunNode`/`run_node`.
+
+| # | Was | Umsetzung |
+|---|---|---|
+| R1 | Programm | `core/rust/src/bin/alligator/`: Argumente, Sprachen (Katalog `messages.rs`, aus der TS-Fassung übernommen, gleiche Texte), `root`, `token`, `ticket`, `node …`, `run`. Datumsangaben ohne Bibliothek (`time.rs`). |
+| R2 | Bibliothek | neu `issue.rs` (Root anlegen, Root-Datei mit Argon2id und XChaCha20-Poly1305 im TS-Format, Tokens ausstellen, einschränken, ansehen, Widerrufe signieren), `qr.rs` (QR-Code wie in TS, gleiche Matrizen), `run.rs` (`run_node`, `close_node`). Vektoren `rootfile.json` und `qr.json` aus der TS-Fassung. |
+| R3 | `alligator run --engine` | `rust` (Standard) im Prozess; `node` startet `@alligator/core/bin/node` (vom Arbeitsordner aus aufgelöst, sonst `--program`) mit den Modulen, `--module` wählt `node`; `go` startet `alligator-node` (`core/go/cmd/alligator-node`, über `RunNode`) oder ein eigenes Programm. Jede Engine schreibt eine JSON-Zeile `{peer, addresses, local, discovery, methods}`; `alligator` zeigt sie übersetzt an. |
+| R4 | Go | neu `RunNode`/`CloseNode` (`run.go`) und das Programm `alligator-node`; `Setup` und `Admin` sind für eigene Go-Programme zugänglich. |
+| R5 | Passphrase | `ALLIGATOR_PASSPHRASE` oder verdeckte Eingabe über die Konsole des Systems (Windows Konsolenmodus, sonst `stty`), ohne weitere Kiste. |
+| R6 | Strg+C | beendet den Prozess (keine Signal-Kiste für Rust, damit nichts Neues dazukommt); Kind-Engines bekommen Strg+C von der Konsole selbst und schließen sauber. |
+| R7 | Tests | `core/rust/tests/cli.rs` (Ablauf mit Root, Token, Einschränkung, Widerruf, Fehlerfälle, `node init|check`, Tickets mit QR, Sprachen, `run` mit allen drei Engines); sprachübergreifend `core/interop/admin.ts` (früher `node.test.ts` und Abnahme 3b). |
+| R8 | Oberfläche | `alligator ui` als Tauri-App mit React (Funktionskomponenten und Hooks), flexibel mit Erweiterungen (Aufbau in 9.3b): Service-Container, Shell mit Docks, Panels und Workspaces, jede Ansicht eine abschaltbare Erweiterung, eigene Erweiterungen über `services`; nur der Dienst Connection ruft Tauri-Befehle statt WebSocket auf; Graph-Editor React Flow, nur wenn Workflows kommen. Kein WebSocket nötig: Die App verbindet sich wie ein Knoten per TCP (später QUIC). Sie läuft auf dem Rechner des Admins und verwaltet Knoten auf Servern über die Admin-API; auf Servern läuft nur `alligator run`. Eine reine Web-Oberfläche bräuchte WebSocket und einen lokalen Prozess, der signiert (Schlüssel nie im Browser). |
+| R9 | Browser | WebSocket bleibt für reine Browser-Apps (Phase 5); WebTransport (HTTP/3) später mit QUIC (Phase 7) als zweiter Browser-Transport. |
+| R10 | Auslieferung | Installer aus dem Tauri-Bundler: Windows MSI oder NSIS, macOS `.app`/`.dmg`, Linux `.deb`, `.rpm`, AppImage. Dabei App-Icon (ein Alligator-Symbol in allen Größen, aus einer Vorlage erzeugt mit `tauri icon`), Startmenü bzw. Programme, Desktop-Symbol auf Wunsch, Symbol im Infobereich (verbunden/getrennt, Knoten starten und stoppen, Oberfläche öffnen), Autostart abschaltbar, Updates signiert über den Tauri-Updater. Code-Signierung (Windows, macOS) erst mit eigenem Zertifikat. |
+
+Gegenproben: TS liest Root-Dateien, Tokens, Siegel und Widerrufe aus Rust und
+umgekehrt. Der Ordner `admin/` (TS) ist entfernt.

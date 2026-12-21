@@ -1,0 +1,250 @@
+package alligator
+
+// Runs a node from node.json (SPEC 11.4; PLANUNG 10.7, command `alligator run`): own
+// methods plus the admin API (11.1), listening on every `listen` address, local transport
+// (11.1), mDNS (2) and pkarr (2) as configured. The counterpart of runNode in TS and
+// run_node in Rust, for applications that embed the library and for cmd/alligator-node.
+//
+//	n, err := alligator.RunNode("node.json", alligator.RunOptions{Methods: []alligator.ServiceMethod{echo}})
+//	…
+//	alligator.CloseNode(n)
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"net"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+// RunOptions is what RunNode adds to the configuration.
+type RunOptions struct {
+	// Methods are the node's own functions and streams (IDs from 8, SPEC 7.1).
+	Methods []ServiceMethod
+	// OnHandlerError reports errors of own handlers (SPEC 6.2, 9.3), e.g. to a log.
+	OnHandlerError func(method string, err error)
+	// SkipOutputCheck turns off the check of own results and items against `$describe`
+	// (SPEC 9.3; default: check).
+	SkipOutputCheck bool
+}
+
+// RunningNode is a running node; CloseNode stops it.
+type RunningNode struct {
+	PeerID PeerID
+	// Peer is the peer ID in text form (11.2).
+	Peer string
+	// Addresses are the bound TCP addresses as host:port (port 0 in `listen` becomes the
+	// real one).
+	Addresses []string
+	// Local is the path of the local transport (11.1); "" = off.
+	Local string
+	// Discovery is what runs besides TCP: "mdns", "pkarr".
+	Discovery []string
+	// Setup is the node built from node.json (stores, authorizer, lookup).
+	Setup *NodeSetup
+	// Admin is the state of the admin API (connections, audit log).
+	Admin *AdminState
+
+	cancel    context.CancelFunc
+	listeners []net.Listener
+	mdns      *MDNSResponder
+	serving   sync.WaitGroup
+	mu        sync.Mutex
+	closed    bool
+	conns     map[*RPCConn]struct{}
+}
+
+// serveFunc is ServeListener or ServeLocal.
+type serveFunc func(context.Context, net.Listener, *Service, NodeConfig) error
+
+// RunNode starts the node described by path and returns when it listens everywhere. On
+// an error everything started so far is stopped again.
+func RunNode(path string, opts RunOptions) (*RunningNode, error) {
+	loaded, err := LoadNodeConfig(path)
+	if err != nil {
+		return nil, err
+	}
+	c := loaded.Config
+	setup, err := NodeFromConfig(loaded, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	id := setup.Identity
+	admin := NewAdmin(id.PeerID, setup.Handshake.Profile, c.Metadata, setup.RPC.Audit, time.Now())
+	methods := append([]ServiceMethod{}, opts.Methods...)
+	methods = append(methods, AdminMethods(admin, AdminIDs)...)
+	methods = append(methods, AdminWriteMethods(setup, AdminWriteIDs)...)
+	methods = append(methods, AdminPrivacyMethods(setup, admin, DefaultAdminPrivacyIDs)...)
+	svc, err := NewService(methods)
+	if err != nil {
+		return nil, err
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	n := &RunningNode{
+		PeerID:    id.PeerID,
+		Peer:      PeerIDText(id.PeerID),
+		Addresses: []string{},
+		Discovery: []string{},
+		Setup:     setup,
+		Admin:     admin,
+		cancel:    cancel,
+		conns:     map[*RPCConn]struct{}{},
+	}
+	rpc := func() RPCConfig {
+		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
+		r.OnHandlerError = opts.OnHandlerError
+		r.SkipOutputCheck = opts.SkipOutputCheck
+		return r
+	}
+	nc := NodeConfig{
+		Accept:  AcceptConfig{Handshake: setup.Handshake},
+		Hello:   Hello{Features: uint64(c.Metadata)},
+		RPC:     rpc(),
+		RPCFunc: rpc,
+		Limits:  setup.Limits,
+		OnConn:  func(conn *RPCConn) { trackRunConn(n, conn) },
+	}
+	serve := func(ln net.Listener, f serveFunc) {
+		n.listeners = append(n.listeners, ln)
+		n.serving.Add(1)
+		go func() {
+			defer n.serving.Done()
+			f(ctx, ln, svc, nc)
+		}()
+	}
+	if err := startRunNode(ctx, n, loaded, serve); err != nil {
+		CloseNode(n)
+		return nil, err
+	}
+	return n, nil
+}
+
+// startRunNode opens the listeners and starts discovery; RunNode closes what was started if
+// it fails.
+func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve func(net.Listener, serveFunc)) error {
+	c := loaded.Config
+	setup := n.Setup
+	id := setup.Identity
+	local, err := ConfigLocalPath(c.Local, id.PeerID, filepath.Dir(loaded.Path))
+	if err != nil {
+		return err
+	}
+	if local != "" {
+		ln, err := ListenLocal(local)
+		if err != nil {
+			return fmt.Errorf("local transport %s: %w", local, err)
+		}
+		serve(ln, ServeLocal)
+		n.Local = local
+	}
+	var first *net.TCPAddr
+	for _, addr := range setup.Listen {
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			return fmt.Errorf("listen %s: %w", addr, err)
+		}
+		serve(ln, ServeListener)
+		bound := ln.Addr().(*net.TCPAddr)
+		if first == nil {
+			first = bound
+		}
+		n.Addresses = append(n.Addresses, bound.String())
+	}
+	if c.MDNS && first != nil {
+		host := first.IP.String()
+		r, err := ServeMDNS(MDNSServeOptions{KNet: NetKey(c.AppKey), Peer: id.PeerID, TCPPort: uint16(first.Port),
+			IPs: func() [][]byte { return LocalIPs(host) }})
+		if err != nil {
+			return fmt.Errorf("mDNS: %w", err)
+		}
+		n.mdns = r
+		n.Discovery = append(n.Discovery, "mdns")
+	}
+	if len(c.Pkarr) > 0 {
+		kNet, relays := NetKey(c.AppKey), c.Pkarr
+		publish := func() error {
+			nonce := make([]byte, 12)
+			rand.Read(nonce)
+			payload, err := CreatePkarr(&setup.Identity, kNet, Announce(setup.Lookup), uint64(time.Now().UnixMicro()), nonce)
+			if err != nil {
+				return err
+			}
+			for _, r := range relays {
+				pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				err := PublishPkarr(pctx, r, id.PeerID, payload)
+				cancel()
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if err := publish(); err != nil {
+			return fmt.Errorf("pkarr: %w", err)
+		}
+		go func() {
+			t := time.NewTicker(PkarrRepublish)
+			defer t.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+					publish()
+				}
+			}
+		}()
+		n.Discovery = append(n.Discovery, "pkarr")
+	}
+	return nil
+}
+
+// trackRunConn records an incoming connection for the admin API and for CloseNode; after
+// CloseNode it closes the connection right away.
+func trackRunConn(n *RunningNode, conn *RPCConn) {
+	TrackConn(n.Admin, conn, "in")
+	n.mu.Lock()
+	if n.closed {
+		n.mu.Unlock()
+		CloseRPC(conn)
+		return
+	}
+	n.conns[conn] = struct{}{}
+	n.mu.Unlock()
+	go func() {
+		<-RPCDone(conn)
+		n.mu.Lock()
+		delete(n.conns, conn)
+		n.mu.Unlock()
+	}()
+}
+
+// CloseNode stops listening and discovery and closes all open connections. Calling it
+// more than once does nothing.
+func CloseNode(n *RunningNode) {
+	n.mu.Lock()
+	if n.closed {
+		n.mu.Unlock()
+		return
+	}
+	n.closed = true
+	conns := make([]*RPCConn, 0, len(n.conns))
+	for c := range n.conns {
+		conns = append(conns, c)
+	}
+	n.mu.Unlock()
+	n.cancel() // ends the serve loops and the pkarr republish
+	for _, ln := range n.listeners {
+		ln.Close()
+	}
+	if n.mdns != nil {
+		CloseMDNS(n.mdns)
+	}
+	n.serving.Wait()
+	for _, c := range conns {
+		CloseRPC(c)
+	}
+}

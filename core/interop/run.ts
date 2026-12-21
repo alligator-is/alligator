@@ -57,11 +57,14 @@
  * after the restart, with the same line in all languages. The same line contains (3b.4) the
  * hash of `$describe` and the violation of the schema of `admin.config.set`.
  *
+ * At the end interop/admin.ts: the command `alligator` (Rust binary) against fresh nodes in
+ * all three languages and the Phase 3b acceptance.
+ *
  * Run from the project directory:
  *
  *   node interop/run.ts
  *
- * Needs `go` and `cargo` in the PATH; builds the peers first.
+ * Needs `go` and `cargo` in the PATH; builds the peers and the binary `alligator` first.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createServer, connect, type AddressInfo, type Socket } from "node:net";
@@ -93,7 +96,7 @@ const langs: Lang[] = ["ts", "go", "rust"];
 function build(): void {
 	const steps: Array<[string, string[], string]> = [
 		["go", ["build", "-o", `bin/peer${exe}`, "./cmd/peer"], "go"],
-		["cargo", ["build", "--quiet", "--bin", "peer"], "rust"],
+		["cargo", ["build", "--quiet", "--bin", "peer", "--bin", "alligator"], "rust"],
 	];
 	for (const [cmd, args, cwd] of steps) {
 		const r = spawnSync(cmd, args, { cwd: root + cwd, stdio: "inherit" });
@@ -793,4 +796,8 @@ const pkarrFailed = pkarrRows.filter((r) => !r.cell.ok).length;
 const pkarrPairs = pkarrRows.length - profiles.length * langs.length;
 console.log(pkarrFailed === 0 ? `pkarr: all ${pkarrRows.length} checks passed (${pkarrPairs} combinations, ${pkarrRows.length - pkarrPairs} without loopback and with wrong appKey)` : `pkarr: ${pkarrFailed} errors`);
 console.log(mdnsFailed === 0 ? `mDNS: all ${mdnsRows.length} checks passed (${mdnsPairs} combinations, ${mdnsRows.length - mdnsPairs} with wrong appKey)` : `mDNS: ${mdnsFailed} errors`);
-process.exit(failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);
+// alligator node … and Phase 3b acceptance (interop/admin.ts, peers and binary built above)
+console.log("");
+const adminRun = spawnSync(process.execPath, [root + "interop/admin.ts", "--no-build"], { cwd: root, stdio: "inherit" });
+const adminFailed = adminRun.status !== 0;
+process.exit(!adminFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);
