@@ -323,10 +323,12 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - App, Aufbau: drei Bereiche, Übersicht (große Knöpfe), Knoten (eine Liste der gestarteten
   und verbundenen Knoten; selbst gestartete verbindet die App von allein) und Zugang (Recht
   vergeben, die Passphrase fragt ein kleiner Dialog beim Unterschreiben). Sprache, Design,
-  Autostart, Updates und die Expertenansicht liegen hinter dem Zahnrad.
+  Autostart und Updates liegen hinter dem Zahnrad.
 - App, Zugang: „Wer darf was“ getrennt nach anderen Geräten und eigenen Knoten, mit Entziehen und Erneuern;
   „Jemanden einladen“ in drei Schritten (welches Gerät, was, wie lange) ergibt eine Einladung zum
   Kopieren; „Gerät verbinden“ hat dafür nur noch ein Feld „Einladung“.
+- App ohne Expertenansicht: Weiteres steht als aufklappbarer Abschnitt dort, wo es gebraucht wird
+  („Mehr zu diesem Knoten“, unten in „Zugang“); Methoden probiert man mit einem Formular aus.
 - Lastverteilung, Schritt 4e.1: Auswahl des Anbieters als reine Funktionen in TS, Go und
   Rust, gleich nach `vectors/balance.json` (Filtern nach `must`, Stufen, erwartete
   Wartezeit, zwei gewichtet ziehen, fest nach Schlüssel, reihum, Pausen nach Ausfällen,

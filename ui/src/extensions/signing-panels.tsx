@@ -7,11 +7,10 @@ import { useEffect, useState } from "react"
 import {
 	Button, Caption1, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Radio, RadioGroup, Switch, Text, Tooltip, tokens,
 } from "@fluentui/react-components"
-import { DocumentSearchRegular, KeyMultipleRegular, KeyRegular, LockClosedRegular, LockOpenRegular, QrCodeRegular, ShieldDismissRegular, SignatureRegular, TicketDiagonalRegular } from "@fluentui/react-icons"
-import { defineService, type IDisposable } from "../core/service-container.ts"
+import { DocumentSearchRegular, KeyMultipleRegular, KeyRegular, LockClosedRegular, LockOpenRegular, QrCodeRegular, ShieldDismissRegular, SignatureRegular } from "@fluentui/react-icons"
 import {
-	ConnectionServiceIdentity, SettingsServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
-	type IShellService, type IssuedToken, type RootInfo, type Revoked, type TicketInfo, type TokenInfo,
+	ConnectionServiceIdentity, SettingsServiceIdentity, SigningServiceIdentity,
+	type RootInfo, type Revoked, type TicketInfo, type TokenInfo,
 } from "../core/identities.ts"
 import { words } from "../services/admin-forms.ts"
 import { expiryFromDays, LAST_ROOT_KEY, locksIn, MAX_TOKEN_DAYS, rootFor, svgDataUrl } from "../services/signing-forms.ts"
@@ -177,93 +176,6 @@ export function PassphraseDialog({ open, path, onClose, onUnlocked }: { open: bo
 	)
 }
 
-/** Panel "Issue token": a token for a peer, signed with the selected unlocked root. */
-export function IssuePanel() {
-	const styles = useViewStyles()
-	const t = useText()
-	const signing = useService(SigningServiceIdentity)
-	const selected = useStore(signing.selected)
-	const roots = useStore(signing.roots)
-	const { id, node, network } = useSelectedNode()
-	const action = useAction()
-	const own = useOwnPeers()
-	const [holder, setHolder] = useState("")
-	const [rights, setRights] = useState("")
-	const [prefixes, setPrefixes] = useState("")
-	const [groups, setGroups] = useState("")
-	const [days, setDays] = useState("30")
-	const [out, setOut] = useState("")
-	const [issued, setIssued] = useState<{ token: IssuedToken, holder: string, info?: TokenInfo }>()
-	const settings = useOptionalService(SettingsServiceIdentity)
-	const [rootPath, setRootPath] = useState(() => settings?.get<string>(LAST_ROOT_KEY, "") ?? "")
-	const [asking, setAsking] = useState(false)
-	const root = roots.find((r) => r.path === selected)
-	const expires = expiryFromDays(days, Date.now())
-	const ready = (root !== undefined || rootPath.trim() !== "") && holder.trim() !== "" && expires !== undefined
-	const issueWith = (r: RootInfo) => action.run("signing.issued", async () => {
-		const token = await signing.issue({
-			root: r.path, holder: holder.trim(), rights: words(rights), prefixes: words(prefixes), groups: words(groups),
-			expiresMs: expiryFromDays(days, Date.now())!, out: out.trim() || undefined,
-		})
-		const info = await signing.inspect(token.token, r.rootId).catch(() => undefined)
-		setIssued({ token, holder: holder.trim(), info })
-	})
-	// without an unlocked root the passphrase is asked for right here, in a small dialog
-	const issue = () => root ? void issueWith(root) : setAsking(true)
-	return (
-		<div className={styles.root}>
-			{root ? (
-				<Caption1 className={styles.hint}>{t("signing.issueWith", { file: root.path.split(/[\\/]/).pop() ?? root.path, profile: root.profile })}</Caption1>
-			) : (
-				<Field label={t("signing.rootFile")} hint={t("signing.askedWhenSigning")}>
-					<PathInput kind="open" filter={["Root", ["root"]]} value={rootPath} placeholder={"C:\\…\\root-pq.root"}
-						onChange={(_, d) => setRootPath(d.value)} onPick={setRootPath} />
-				</Field>
-			)}
-			<PassphraseDialog open={asking} path={rootPath.trim()} onClose={() => setAsking(false)}
-				onUnlocked={(r) => { settings?.set(LAST_ROOT_KEY, r.path); setAsking(false); void issueWith(r) }} />
-			<Field label={t("signing.holder")} hint={t("signing.holderHint")}>
-				<div className={styles.row}>
-					<IdInput className={styles.grow} value={holder} onChange={(_, d) => setHolder(d.value)} />
-					{node ? <Button size="small" onClick={() => setHolder(node.peer)}>{t("signing.thisNode")}</Button> : null}
-					{own && root ? <Button size="small" onClick={() => setHolder(root.profile === "classic" ? own.classic : own.pq)}>{t("signing.thisApp")}</Button> : null}
-				</div>
-			</Field>
-			<Field label={t("signing.rights")} hint={t("signing.rightsHint")}><Input value={rights} placeholder="chat.send chat.read" onChange={(_, d) => setRights(d.value)} /></Field>
-			<Field label={t("signing.prefixes")} hint={t("signing.prefixesHint")}><Input value={prefixes} placeholder="chat." onChange={(_, d) => setPrefixes(d.value)} /></Field>
-			<Field label={t("signing.groups")} hint={t("signing.groupsHint")}><Input value={groups} placeholder="chat" onChange={(_, d) => setGroups(d.value)} /></Field>
-			<div className={styles.row}>
-				<Field label={t("signing.days")} validationMessage={expires === undefined ? t("signing.daysInvalid", { max: MAX_TOKEN_DAYS }) : undefined}>
-					<Input type="number" min={1} max={MAX_TOKEN_DAYS} value={days} style={{ width: 90 }} onChange={(_, d) => setDays(d.value)} />
-				</Field>
-				<Field label={t("signing.outFile")} className={styles.grow}><Input value={out} placeholder={t("signing.optional")} onChange={(_, d) => setOut(d.value)} /></Field>
-			</div>
-			<Button appearance="primary" icon={<SignatureRegular />} disabled={!ready || action.busy} onClick={issue}>{t("signing.issue")}</Button>
-			{issued ? (
-				<div className={styles.section}>
-					<Text weight="semibold">
-						{t("signing.issuedInfo", { bytes: issued.token.bytes, until: timeText(issued.token.expiresMs) })}
-						{issued.token.seal ? ` · ${t("signing.sealed")}` : ""}
-					</Text>
-					{issued.token.out ? <Caption1 className={styles.hint} style={{ wordBreak: "break-all" }}>{t("signing.writtenTo", { path: issued.token.out })}</Caption1> : null}
-					<LongText text={issued.token.token} label={t("signing.token")} />
-					{issued.info ? (
-						<Field label={t("signing.datalog")}>
-							<CodeEditor language="datalog" readOnly value={issued.info.blocks.map((b) => b.code).join("\n\n")} height={140} label={t("signing.datalog")} />
-						</Field>
-					) : null}
-					{id !== undefined && node?.peer === issued.holder ? (
-						<Button icon={<TicketDiagonalRegular />} disabled={action.busy}
-							onClick={() => void action.run("tokens.added", () => network.admin(id, "tokens.put", [issued.token.token]))}>
-							{t("signing.giveToNode")}
-						</Button>
-					) : null}
-				</div>
-			) : null}
-		</div>
-	)
-}
-
 /** Panel "Check token": shows a token's blocks as Datalog, restricts it, revokes it. */
 export function InspectPanel() {
 	const hideIds = useHideIds()
@@ -403,21 +315,3 @@ export function TicketPanel() {
 		</div>
 	)
 }
-
-/** Registers the signing panels in the area "Access". */
-export function addSigning(shell: IShellService): IDisposable {
-	const parts = [
-		shell.addPanel({ key: "keys", title: "signing.keys", icon: KeyMultipleRegular, content: KeysPanel, defaultDock: "left", order: 10, workspaces: ["access"], expert: true }),
-		shell.addPanel({ key: "issue", title: "signing.issueTitle", icon: SignatureRegular, content: IssuePanel, defaultDock: "bottom", order: 5, workspaces: ["access"], expert: true }),
-		shell.addPanel({ key: "ticket", title: "signing.ticketTitle", icon: QrCodeRegular, content: TicketPanel, defaultDock: "bottom", order: 10, workspaces: ["access"], expert: true }),
-		shell.addPanel({ key: "inspect", title: "signing.inspectTitle", icon: DocumentSearchRegular, content: InspectPanel, defaultDock: "bottom", order: 20, workspaces: ["access"], expert: true }),
-	]
-	return { dispose: () => parts.forEach((p) => p.dispose()) }
-}
-
-/** Extension "Signing": root file, tokens and tickets in the area "Access". */
-export const signingExtension = defineService({
-	friendlyName: "signing",
-	consumes: [ShellServiceIdentity],
-	factory: (shell) => addSigning(shell),
-})

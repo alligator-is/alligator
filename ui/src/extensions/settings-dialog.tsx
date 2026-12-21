@@ -1,10 +1,10 @@
 /**
  * The gear at the end of the workspace bar: one dialog for everything about the app itself (language,
- * light or dark, hidden IDs, expert view, start at login, updates) instead of switches in the docks.
+ * light or dark, hidden IDs, start at login, updates) instead of switches in the docks.
  */
 import { createStore } from "../core/store.ts"
 import {
-	Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Divider, Field, makeStyles, Radio, RadioGroup, Switch, Text, tokens, Tooltip,
+	Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Divider, Field, makeStyles, Radio, RadioGroup, Switch, tokens, Tooltip,
 } from "@fluentui/react-components"
 import { SettingsRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
@@ -37,11 +37,9 @@ function SettingsDialog() {
 	const shown = useStore(open)
 	const i18n = useService(I18nServiceIdentity)
 	const appearance = useService(AppearanceServiceIdentity)
-	const shell = useService(ShellServiceIdentity)
 	const lang = useStore(i18n.lang)
 	const dark = useStore(appearance.dark)
 	const hideIds = useStore(appearance.hideIds)
-	const expert = useStore(shell.expert)
 	return (
 		<Dialog open={shown} onOpenChange={(_, d) => open.set(d.open)}>
 			<DialogSurface className={styles.surface} aria-label={t("settings.title")}>
@@ -56,10 +54,6 @@ function SettingsDialog() {
 						</Field>
 						<Switch checked={dark} label={t("settings.dark")} onChange={(_, d) => appearance.dark.set(d.checked)} />
 						<Switch checked={hideIds} label={t("shell.hideIds")} onChange={(_, d) => appearance.hideIds.set(d.checked)} />
-						<div>
-							<Switch checked={expert} label={t("settings.expert")} onChange={(_, d) => shell.expert.set(d.checked)} />
-							<Text block size={200} className={styles.hint}>{t("settings.expertHint")}</Text>
-						</div>
 						<Divider />
 						<div className={styles.app}><AppPanel /></div>
 					</DialogContent>

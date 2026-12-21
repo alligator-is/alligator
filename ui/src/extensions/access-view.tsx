@@ -25,7 +25,8 @@ import { useAction } from "./access-panels.tsx"
 import { ConfirmButton, CopyButton, IdInput, idLabel, SecretInput, useHideIds } from "./node-view.tsx"
 import { PathInput } from "./path-input.tsx"
 import { RootBackupButton } from "./root-backup.tsx"
-import { useOwnPeers } from "./signing-panels.tsx"
+import { InspectPanel, KeysPanel, useOwnPeers } from "./signing-panels.tsx"
+import { Details } from "./details.tsx"
 
 const useStyles = makeStyles({
 	page: { padding: "20px 24px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "12px", maxWidth: "860px" },
@@ -409,6 +410,12 @@ function AccessItem({ entry, state, daysLeft, kind, onExtend, onRevoke }: {
 	)
 }
 
+/** More about access, folded: the master keys and checking a permission someone gave you. */
+const ACCESS_SECTIONS = [
+	{ key: "keys", title: "details.keys", content: KeysPanel },
+	{ key: "inspect", title: "details.inspect", content: InspectPanel },
+]
+
 /** The middle of "Access": who may do what, invite, the master key. */
 export function AccessView() {
 	const styles = useStyles()
@@ -466,6 +473,7 @@ export function AccessView() {
 			})}
 			<RootLine onGroups={() => setGroupsOpen(true)} />
 			<Caption1 className={styles.hint}><ArrowClockwiseRegular style={{ verticalAlign: "-2px" }} /> {t("access.listHint")}</Caption1>
+			<Details sections={ACCESS_SECTIONS} />
 			{/* mounted only while inviting: a closed Fluent dialog mounted with the view showed up in the preview */}
 			{inviting !== undefined ? <InviteDialog open prefill={inviting ?? undefined} onClose={() => setInviting(undefined)} /> : null}
 			<GroupsDialog open={groupsOpen} onClose={() => setGroupsOpen(false)} />

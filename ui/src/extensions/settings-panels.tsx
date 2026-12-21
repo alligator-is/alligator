@@ -1,13 +1,12 @@
 /**
- * Configuration and privacy of the selected node (PLANUNG 61, step 5.2), in the workspace "Access":
+ * Configuration and privacy of the selected node (PLANUNG 61, step 5.2), shown as fold-out sections in the node view:
  * `admin.config.get|set` with lines `key=value` like `alligator node config set`, and export or
  * deletion of what the node keeps about a peer (`admin.privacy.*`, SPEC 14.4).
  */
 import { useState } from "react"
-import { Button, Caption1, Field, Input, Textarea, tokens, Tooltip } from "@fluentui/react-components"
-import { ArrowClockwiseRegular, DeleteRegular, LockClosedRegular, SaveRegular, SettingsRegular } from "@fluentui/react-icons"
-import { defineService, type IDisposable } from "../core/service-container.ts"
-import { NotificationServiceIdentity, ShellServiceIdentity, type IShellService } from "../core/identities.ts"
+import { Button, Caption1, Field, Textarea, tokens, Tooltip } from "@fluentui/react-components"
+import { ArrowClockwiseRegular, DeleteRegular, SaveRegular } from "@fluentui/react-icons"
+import { NotificationServiceIdentity } from "../core/identities.ts"
 import { configArgs, flatten } from "../services/admin-forms.ts"
 import { useOptionalService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -105,19 +104,3 @@ export function PrivacyPanel() {
 		</div>
 	)
 }
-
-/** Registers the panels in the bottom dock of the workspace "Access". */
-export function addSettings(shell: IShellService): IDisposable {
-	const parts = [
-		shell.addPanel({ key: "config", title: "config.title", icon: SettingsRegular, content: ConfigPanel, defaultDock: "bottom", order: 30, workspaces: ["network"], expert: true }),
-		shell.addPanel({ key: "privacy", title: "privacy.title", icon: LockClosedRegular, content: PrivacyPanel, defaultDock: "bottom", order: 40, workspaces: ["network"], expert: true }),
-	]
-	return { dispose: () => parts.forEach((p) => p.dispose()) }
-}
-
-/** Extension "Settings": configuration and privacy of the node. */
-export const settingsExtension = defineService({
-	friendlyName: "settings",
-	consumes: [ShellServiceIdentity],
-	factory: (shell) => addSettings(shell),
-})

@@ -19,6 +19,20 @@ import { MethodDetail } from "./methods-panel.tsx"
 import { StatusTable } from "./status-view.tsx"
 import { LiveChart, nodeSeries, Tile, Tiles, useOpenCalls } from "./overview.tsx"
 import { NodeLoadView } from "./candidates.tsx"
+import { Details } from "./details.tsx"
+import { RevocationsPanel, RootsPanel, TokensPanel } from "./access-panels.tsx"
+import { ConfigPanel, PrivacyPanel } from "./settings-panels.tsx"
+import { TicketPanel } from "./signing-panels.tsx"
+
+/** What else there is about the selected node, each folded until needed. */
+const NODE_SECTIONS = [
+	{ key: "ticket", title: "details.ticket", content: TicketPanel },
+	{ key: "roots", title: "details.roots", content: RootsPanel },
+	{ key: "tokens", title: "details.tokens", content: TokensPanel },
+	{ key: "revocations", title: "details.revocations", content: RevocationsPanel },
+	{ key: "config", title: "details.config", content: ConfigPanel },
+	{ key: "privacy", title: "details.privacy", content: PrivacyPanel },
+]
 
 const useStyles = makeStyles({
 	// the area around scrolls; boxes count their padding into their width (no horizontal scrolling)
@@ -97,22 +111,12 @@ function NetworkCenter() {
 					? <MethodDetail key={`${node.id}:${method.name}`} id={node.id} method={method} />
 					: <Body1 className={styles.hint}>{t("center.chooseMethod")}</Body1>}
 			</div>
+			<div className={styles.wide}>
+				<Subtitle1 as="h3" style={{ display: "block", marginBottom: 4 }}>{t("details.nodeTitle")}</Subtitle1>
+				<Details sections={NODE_SECTIONS} />
+			</div>
 		</div>
 	)
-}
-
-/** A panel's content as the middle of a workspace, with a heading. */
-function centered(title: string, Content: () => React.ReactNode, key: string) {
-	return function Center() {
-		const styles = useStyles()
-		const t = useText()
-		return (
-			<div className={styles.fill} data-center={key}>
-				<Subtitle1 className={styles.title}>{t(title)}</Subtitle1>
-				<div style={{ flex: "1 1 auto", minHeight: 0, maxWidth: 980 }}><Content /></div>
-			</div>
-		)
-	}
 }
 
 /** Extension "Center views": the middle of Nodes. */

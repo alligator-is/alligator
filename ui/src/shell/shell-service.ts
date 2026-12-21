@@ -14,7 +14,6 @@ export const DEFAULT_WORKSPACE = "network"
 const WORKSPACE_KEY = "workspace"
 // "layout2": the arrangement since the app has three areas (older ones are left alone)
 const layoutKey = (workspace: string) => "layout2:" + workspace
-const EXPERT_KEY = "expert"
 
 const isTool = (workspace: WorkspaceDefinition | undefined) => workspace?.kind === "tool"
 
@@ -48,7 +47,6 @@ export function createShellService(settings: ISettingsService | undefined, { hea
 	const headlessStore = createStore(headless)
 	const dragging = createStore<string | undefined>(undefined)
 	const activeWorkspace = createStore(DEFAULT_WORKSPACE)
-	const expert = createStore<boolean>(settings?.get<boolean>(EXPERT_KEY, false) ?? false)
 	/** The layout workspace whose docks are shown (or hidden behind a tool). */
 	let layoutWorkspace = DEFAULT_WORKSPACE
 	/** What the active workspace's `activate` returned. */
@@ -65,7 +63,7 @@ export function createShellService(settings: ISettingsService | undefined, { hea
 	const workspaceOf = (key: string) => workspaceRegistry.items.get().find((workspace) => workspace.key === key)
 	const panelsFor = (key: string) => {
 		const workspace = workspaceOf(key)
-		return panelRegistry.items.get().filter((panel) => (!panel.expert || expert.get()) && (!panel.workspaces || panel.workspaces.includes(key))
+		return panelRegistry.items.get().filter((panel) => (!panel.workspaces || panel.workspaces.includes(key))
 			&& (!workspace?.panels || (typeof workspace.panels === "function" ? workspace.panels(panel) : workspace.panels.includes(panel.key))))
 	}
 	const panels = createStore<PanelDefinition[]>([])
@@ -123,7 +121,6 @@ export function createShellService(settings: ISettingsService | undefined, { hea
 		headless: headlessStore,
 		workspaces: workspaceRegistry.items,
 		activeWorkspace,
-		expert,
 		addPanel(panel) {
 			const registration = panelRegistry.add(panel)
 			refresh()
@@ -173,10 +170,6 @@ export function createShellService(settings: ISettingsService | undefined, { hea
 			store(layoutWorkspace, Layout.reconcileLayout(Layout.emptyLayout(), panels.get()))
 		},
 	}
-	expert.subscribe(() => {
-		settings?.set(EXPERT_KEY, expert.get())
-		refresh()
-	})
 	service.addWorkspace({ key: DEFAULT_WORKSPACE, title: "workspace.network", icon: ServerMultipleRegular, order: 0, description: "workspace.network.desc" })
 	return service
 }
