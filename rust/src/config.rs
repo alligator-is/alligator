@@ -70,6 +70,8 @@ pub struct NodeConfigFile {
     pub pkarr: Vec<String>,
     /// Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`.
     pub load: bool,
+    /// Offer `node.nat.observed` and `node.nat.dialback` (13.2); default `true`.
+    pub nat: bool,
     /// Equipment for `node.load.*` (13.5); `None` = none given.
     pub hw: Option<crate::balance::Hw>,
 }
@@ -88,7 +90,7 @@ impl NodeConfigFile {
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr,
-            "load": self.load,
+            "load": self.load, "nat": self.nat,
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h)))})
     }
 }
@@ -133,7 +135,7 @@ const HW_CPU: [&str; 2] = ["cores", "score"];
 const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 const HW_NET: [&str; 2] = ["up", "down"];
 
-const TOP_KEYS: [&str; 17] = [
+const TOP_KEYS: [&str; 18] = [
     "v",
     "seed",
     "appKey",
@@ -150,6 +152,7 @@ const TOP_KEYS: [&str; 17] = [
     "limits",
     "adminRemote",
     "load",
+    "nat",
     "hw",
 ];
 
@@ -348,6 +351,14 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         Some(_) => {
             add("load", "type", "\"load\" must be true or false".into());
             false
+        }
+    };
+    let nat = match obj.get("nat") {
+        None => true,
+        Some(J::Bool(b)) => *b,
+        Some(_) => {
+            add("nat", "type", "\"nat\" must be true or false".into());
+            true
         }
     };
     let hw = match obj.get("hw") {
@@ -577,6 +588,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         mdns,
         pkarr,
         load,
+        nat,
         hw,
     })
 }
@@ -673,6 +685,7 @@ pub fn node_config_schema() -> J {
         "limits": {"type": "object", "properties": limits, "additionalProperties": false},
         "adminRemote": {"type": "boolean", "default": false, "description": "admin.roots.* and admin.config.set also over the network"},
         "load": {"type": "boolean", "default": false, "description": "offer node.load.get and node.load.watch (free CPU, RAM and bandwidth) to peers that may call an application method"},
+        "nat": {"type": "boolean", "default": true, "description": "offer node.nat.observed and node.nat.dialback, so that other nodes can check whether they are reachable (13.2)"},
         "hw": {"type": ["object", "null"], "additionalProperties": false, "description": "equipment for node.load.*; scores are 25 times a power of two, 100 = reference",
             "properties": {
                 "cpu": {"type": "object", "additionalProperties": false, "properties": {"cores": {"type": "integer", "minimum": 0}, "score": {"type": "integer", "minimum": 25}}},

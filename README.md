@@ -343,3 +343,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Lebendigkeit: TCP-Keepalive, `$ping` nur bei offenen Aufrufen (verschwundene Gegenstelle →
   `502` nach etwa 60 s), Höchstdauer für Aufrufe (`limits.handlerTimeoutS`, `timeoutS` je
   Methode, danach `504`); Streams dürfen beliebig lange pausieren. SPEC 0.70.
+- Phase 4b begonnen: `node.nat.observed` (eigene Adresse, wie andere sie sehen) und
+  `node.nat.dialback` (Rückruf, ob man direkt erreichbar ist) für jeden zugelassenen Peer;
+  aus mit `"nat": false`. SPEC 0.71.

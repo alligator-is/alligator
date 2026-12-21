@@ -193,3 +193,15 @@ func loadAllowed(c *RPCConn, m ServiceMethod) bool {
 	}
 	return false
 }
+
+// permitted: the right rule of a method (8.5); load methods have their own (PLANUNG L10),
+// node.nat.* is open to every admitted peer (13.2).
+func permitted(c *RPCConn, m ServiceMethod, args []any) bool {
+	switch {
+	case IsLoadMethod(m.Name):
+		return loadAllowed(c, m)
+	case IsNatMethod(m.Name):
+		return true
+	}
+	return allowed(c, m, args)
+}

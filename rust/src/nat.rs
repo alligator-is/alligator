@@ -1,0 +1,164 @@
+//! Reachability help for other nodes (SPEC 13.2, PLANUNG 67 step 4b.1, N1–N5):
+//! `node.nat.observed` returns the address a caller comes from, `node.nat.dialback` dials
+//! the caller back and reports whether the handshake succeeds.
+
+use crate::Hello;
+use crate::Value;
+use crate::multiaddr::{DialTarget, dial_target, parse_multiaddr};
+use crate::noise::HandshakeConfig;
+use crate::rpc::{
+    CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_TOO_MANY, Call, CallError, ServiceMethod, call_error,
+    handler, remote_addr,
+};
+use crate::schema::json_value;
+use crate::transport::connect_hello;
+use std::collections::HashMap;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Default IDs (SPEC 7.1: the caller takes them from the manifest).
+pub const NAT_OBSERVED_ID: u64 = 59;
+pub const NAT_DIALBACK_ID: u64 = 60;
+/// One dialback per caller and minute (SPEC 9.2).
+pub const DIALBACK_GAP: Duration = Duration::from_secs(60);
+/// At most this many dialbacks at the same time in a node (PLANUNG N5).
+pub const DIALBACK_PARALLEL: usize = 4;
+/// Deadline for the handshake of a dialback (PLANUNG N4).
+pub const DIALBACK_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Is this one of the methods any admitted peer may call without a right (13.2)?
+pub fn is_nat_method(name: &str) -> bool {
+    name == "node.nat.observed" || name == "node.nat.dialback"
+}
+
+/// Multiaddr of a socket address (IPv4 in IPv6 as `ip4`).
+pub fn socket_multiaddr(a: &SocketAddr) -> Vec<u8> {
+    let text = match a.ip().to_canonical() {
+        IpAddr::V4(ip) => format!("/ip4/{ip}/tcp/{}", a.port()),
+        IpAddr::V6(ip) => format!("/ip6/{ip}/tcp/{}", a.port()),
+    };
+    parse_multiaddr(&text).expect("valid")
+}
+
+struct Dialbacks {
+    last: HashMap<Vec<u8>, Instant>,
+    running: usize,
+}
+
+/// Frees the place of a running dialback.
+struct Running(Arc<Mutex<Dialbacks>>);
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().running -= 1;
+    }
+}
+
+fn observed(call: &Call) -> Result<Value, CallError> {
+    if !call.args.is_empty() {
+        return Err(call_error(CODE_BAD_REQUEST, Some("no arguments")));
+    }
+    Ok(match remote_addr(&call.conn) {
+        Some(a) => Value::Bytes(socket_multiaddr(&a)),
+        None => Value::Null,
+    })
+}
+
+/// Checks a dialback (N4, N5) and returns the target and a place among the running ones.
+fn admit(call: &Call, state: &Arc<Mutex<Dialbacks>>) -> Result<(SocketAddr, Running), CallError> {
+    let [Value::Bytes(ma)] = call.args.as_slice() else {
+        return Err(call_error(CODE_BAD_REQUEST, Some("one multiaddr")));
+    };
+    let Ok(DialTarget::Tcp {
+        host,
+        port,
+        family: None,
+    }) = dial_target(ma)
+    else {
+        return Err(call_error(
+            CODE_BAD_REQUEST,
+            Some("only ip4 or ip6 with tcp"),
+        ));
+    };
+    let ip: IpAddr = host
+        .parse()
+        .map_err(|_| call_error(CODE_BAD_REQUEST, Some("only ip4 or ip6 with tcp")))?;
+    let from = remote_addr(&call.conn).map(|a| a.ip().to_canonical());
+    if from != Some(ip.to_canonical()) {
+        return Err(call_error(
+            CODE_FORBIDDEN,
+            Some("not the address of the caller"),
+        ));
+    }
+    let peer = call.peer.as_ref().map(|p| p.0.clone()).unwrap_or_default();
+    let mut s = state.lock().unwrap();
+    let now = Instant::now();
+    s.last.retain(|_, t| now.duration_since(*t) < DIALBACK_GAP);
+    if s.last.contains_key(&peer) || s.running >= DIALBACK_PARALLEL {
+        return Err(call_error(CODE_TOO_MANY, Some("dialback")));
+    }
+    s.last.insert(peer, now);
+    s.running += 1;
+    drop(s);
+    Ok((SocketAddr::new(ip, port), Running(state.clone())))
+}
+
+async fn dialback(
+    call: Call,
+    hs: HandshakeConfig<'static>,
+    state: Arc<Mutex<Dialbacks>>,
+) -> Result<Value, CallError> {
+    let (target, _running) = admit(&call, &state)?;
+    let Some(peer) = call.peer.clone() else {
+        return Ok(Value::Bool(false));
+    };
+    let cfg = HandshakeConfig {
+        remote: Some(&peer),
+        ..hs
+    };
+    // the probe calls nothing; dropping it closes the connection at once
+    let ok = tokio::time::timeout(
+        DIALBACK_TIMEOUT,
+        connect_hello(target, &cfg, &Hello::default()),
+    )
+    .await
+    .is_ok_and(|r| r.is_ok());
+    Ok(Value::Bool(ok))
+}
+
+fn describe(name: &str) -> Value {
+    json_value(&match name {
+        "node.nat.observed" => serde_json::json!({
+            "desc": "the address the caller comes from, as this node sees it (13.2)",
+            "args": {"t": "tuple", "elems": []},
+            "result": {"t": "any", "desc": "multiaddr, null over the local transport"}}),
+        _ => serde_json::json!({
+            "desc": "dials the caller back at this address of its own and reports whether the handshake succeeds (13.2)",
+            "args": {"t": "tuple", "elems": [{"t": "bytes", "max": 64}]},
+            "result": {"t": "bool"},
+            "timeoutS": 10}),
+    })
+}
+
+/// `node.nat.observed` and `node.nat.dialback` with the own identity of the node
+/// (`hs.remote` is set per call).
+pub fn nat_methods(hs: HandshakeConfig<'static>) -> Vec<ServiceMethod> {
+    let state = Arc::new(Mutex::new(Dialbacks {
+        last: HashMap::new(),
+        running: 0,
+    }));
+    vec![
+        ServiceMethod {
+            name: "node.nat.observed".into(),
+            id: NAT_OBSERVED_ID,
+            describe: Some(describe("node.nat.observed")),
+            handler: handler(|call: Call| std::future::ready(observed(&call))),
+        },
+        ServiceMethod {
+            name: "node.nat.dialback".into(),
+            id: NAT_DIALBACK_ID,
+            describe: Some(describe("node.nat.dialback")),
+            handler: handler(move |call: Call| dialback(call, hs, state.clone())),
+        },
+    ]
+}

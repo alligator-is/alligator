@@ -63,6 +63,8 @@ const nodeCases: Array<[string, unknown]> = [
 	["load and hw (13.5)", { ...min, load: true, hw: { cpu: { cores: 8, score: 200 }, ram: 32768, gpu: [{ vram: 12288, score: 400, api: ["cuda", "vulkan"] }], net: { up: 50000, down: 100000 } } }],
 	["load false, hw null", { ...min, load: false, hw: null }],
 	["load not a bool", { ...min, load: "ja" }],
+	["nat off (13.2)", { ...min, nat: false }],
+	["nat not a bool", { ...min, nat: 1 }],
 	["hw not an object", { ...min, hw: [1] }],
 	["hw with unknown keys", { ...min, hw: { cpu: { cores: 4, smt: true }, disk: 512, gpu: [{ vram: 1, score: 100, api: [], modell: "x" }], net: { up: 1, down: 2, mtu: 1500 } } }],
 	["hw score not 25 times a power of two", { ...min, hw: { cpu: { score: 150 } } }],

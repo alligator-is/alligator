@@ -20,6 +20,7 @@ import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "./pkarr.ts";
 import { createLoadMeter, loadMethods } from "./load.ts";
+import { natMethods } from "./nat.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
 import { closeRpc, createService, openCalls, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
@@ -75,7 +76,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const load = c.load
 		? loadMethods(createLoadMeter({ hw: c.hw ?? undefined, max: c.limits.inboundCalls, open: () => [...admin.conns.keys()].reduce((n, conn) => n + openCalls(conn), 0) }))
 		: [];
-	const service = createService([...(opts.methods ?? []), ...adminMethods(admin), ...adminWriteMethods(setup), ...adminPrivacyMethods(setup, admin), ...load]);
+	const service = createService([...(opts.methods ?? []), ...adminMethods(admin), ...adminWriteMethods(setup), ...adminPrivacyMethods(setup, admin), ...load, ...(c.nat ? natMethods(setup.handshake) : [])]);
 	const conns = new Set<RpcConn>();
 	const nodeCfg = {
 		accept: { handshake: setup.handshake },

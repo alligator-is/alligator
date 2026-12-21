@@ -71,6 +71,8 @@ export type NodeConfigFile = {
 	pkarr: string[];
 	/** Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`. */
 	load: boolean;
+	/** Offer `node.nat.observed` and `node.nat.dialback` (13.2); default `true`. */
+	nat: boolean;
 	/** Equipment for `node.load.*` (13.5); `null` = none given. */
 	hw: Hw | null;
 };
@@ -119,7 +121,7 @@ export function isRelayUrl(s: string): boolean {
 	return true;
 }
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "hw"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "hw"];
 
 /** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
@@ -318,6 +320,11 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		else adminRemote = raw.adminRemote;
 	}
 
+	let nat = true;
+	if (raw.nat !== undefined) {
+		if (typeof raw.nat !== "boolean") add("nat", "type", "\"nat\" must be true or false");
+		else nat = raw.nat;
+	}
 	let load = false;
 	if (raw.load !== undefined) {
 		if (typeof raw.load !== "boolean") add("load", "type", "\"load\" must be true or false");
@@ -361,7 +368,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, hw }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, nat, hw }, issues };
 }
 
 // ---------------------------------------------------------------------------

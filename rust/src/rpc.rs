@@ -978,6 +978,8 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
     let permitted = || {
         if crate::load::is_load_method(&name) {
             load_allowed(c, &name, handler_kind(&h))
+        } else if crate::nat::is_nat_method(&name) {
+            true // every admitted peer (13.2)
         } else {
             allowed(c, &name, handler_kind(&h), &args)
         }

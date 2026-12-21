@@ -1,0 +1,111 @@
+/**
+ * Reachability help for other nodes (SPEC 13.2, PLANUNG 67 step 4b.1, N1–N5):
+ * `node.nat.observed` returns the address a caller comes from, `node.nat.dialback` dials
+ * the caller back and reports whether the handshake succeeds.
+ */
+import { canonicalIp } from "./audit.ts";
+import { CODE } from "./callstate.ts";
+import { dialTarget, multiaddrComponents, parseMultiaddr } from "./multiaddr.ts";
+import type { HandshakeConfig } from "./noise.ts";
+import { callError, type Call, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { connectHello } from "./transport.ts";
+
+/** Default IDs (SPEC 7.1: the caller takes them from the manifest). */
+export const NAT_IDS = { observed: 59, dialback: 60 } as const;
+/** One dialback per caller and minute (SPEC 9.2). */
+export const DIALBACK_GAP_MS = 60_000;
+/** At most this many dialbacks at the same time in a node (N5). */
+export const DIALBACK_PARALLEL = 4;
+/** Deadline for the handshake of a dialback (N4). */
+export const DIALBACK_TIMEOUT_MS = 5_000;
+
+/** Methods any admitted peer may call without a right (13.2). */
+export const isNatMethod = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback";
+
+/** Multiaddr of an IP address and port (IPv4 in IPv6 as `ip4`). */
+export function socketMultiaddr(ip: string, port: number): Uint8Array {
+	const a = canonicalIp(ip) ?? ip;
+	return parseMultiaddr(`/${a.includes(":") ? "ip6" : "ip4"}/${a}/tcp/${port}`);
+}
+
+/** IP and port of the other side, undefined over the local transport. */
+function tcpRemote(c: RpcConn): { ip: string; port: number } | undefined {
+	const s = c.sc.socket;
+	if (s.remoteAddress === undefined || s.remotePort === undefined) return undefined;
+	return { ip: canonicalIp(s.remoteAddress) ?? s.remoteAddress, port: s.remotePort };
+}
+
+const describe = {
+	"node.nat.observed": {
+		desc: "the address the caller comes from, as this node sees it (13.2)",
+		args: { t: "tuple", elems: [] },
+		result: { t: "any", desc: "multiaddr, null over the local transport" },
+	},
+	"node.nat.dialback": {
+		desc: "dials the caller back at this address of its own and reports whether the handshake succeeds (13.2)",
+		args: { t: "tuple", elems: [{ t: "bytes", max: 64 }] },
+		result: { t: "bool" },
+		timeoutS: 10,
+	},
+};
+
+/** `node.nat.observed` and `node.nat.dialback` with the own identity of the node (`hs.remote` is set per call). */
+export function natMethods(hs: HandshakeConfig): ServiceMethod[] {
+	const last = new Map<string, number>();
+	let running = 0;
+	/** Checks a dialback (N4, N5) and returns the target. */
+	const admit = (call: Call): { host: string; port: number } => {
+		const [ma] = call.args;
+		if (call.args.length !== 1 || !(ma instanceof Uint8Array)) throw callError(CODE.badRequest, "one multiaddr");
+		let ip: string;
+		let port: number;
+		try {
+			const cs = multiaddrComponents(ma);
+			if (cs.length !== 2 || cs[1]!.name !== "tcp" || (cs[0]!.name !== "ip4" && cs[0]!.name !== "ip6")) throw new Error();
+			const t = dialTarget(ma).address as { host: string; port: number };
+			ip = canonicalIp(t.host) ?? t.host;
+			port = t.port;
+		} catch {
+			throw callError(CODE.badRequest, "only ip4 or ip6 with tcp");
+		}
+		if (tcpRemote(call.conn)?.ip !== ip) throw callError(CODE.forbidden, "not the address of the caller");
+		const now = Date.now();
+		for (const [p, t] of last) if (now - t >= DIALBACK_GAP_MS) last.delete(p);
+		const peer = call.peer ? Buffer.from(call.peer).toString("hex") : "";
+		if (last.has(peer) || running >= DIALBACK_PARALLEL) throw callError(CODE.tooMany, "dialback");
+		last.set(peer, now);
+		running++;
+		return { host: ip, port };
+	};
+	return [
+		{
+			name: "node.nat.observed",
+			id: NAT_IDS.observed,
+			describe: describe["node.nat.observed"],
+			handler: (call) => {
+				if (call.args.length !== 0) throw callError(CODE.badRequest, "no arguments");
+				const r = tcpRemote(call.conn);
+				return r ? socketMultiaddr(r.ip, r.port) : null;
+			},
+		},
+		{
+			name: "node.nat.dialback",
+			id: NAT_IDS.dialback,
+			describe: describe["node.nat.dialback"],
+			handler: async (call, signal) => {
+				const target = admit(call);
+				try {
+					if (!call.peer) return false;
+					// the probe calls nothing; it is closed at once
+					const sc = await connectHello(target, { ...hs, remote: call.peer }, { features: 0n, tokenRefs: [] }, DIALBACK_TIMEOUT_MS, signal);
+					sc.socket.destroy();
+					return true;
+				} catch {
+					return false;
+				} finally {
+					running--;
+				}
+			},
+		},
+	];
+}

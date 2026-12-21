@@ -625,7 +625,7 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 		sendFrame(c, { type: "error", id, code: CODE.badRequest }); // CALL to kind 4: 400 (SPEC 6.2)
 		return true;
 	}
-	if (method >= FIRST_APP_METHOD_ID && !(isLoadName(m.name) ? loadAllowed(c, m) : allowed(c, m, args))) {
+	if (method >= FIRST_APP_METHOD_ID && !(isLoadName(m.name) ? loadAllowed(c, m) : isNatName(m.name) || allowed(c, m, args))) {
 		auditConn(c, "forbidden", m.name);
 		sendFrame(c, { type: "error", id, code: CODE.forbidden }); // SPEC 8.5
 		return true;
@@ -1111,6 +1111,8 @@ function allowed(c: RpcConn, m: ServiceMethod, args: Value[]): boolean {
 }
 
 const isLoadName = (name: string) => name === "node.load.get" || name === "node.load.watch";
+/** node.nat.* is open to every admitted peer (13.2); same test as isNatMethod in nat.ts. */
+const isNatName = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback";
 
 /**
  * May the peer call `node.load.*` (13.5, PLANUNG L10)? With its own right, or when it may call at

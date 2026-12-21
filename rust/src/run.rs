@@ -114,6 +114,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         );
         methods.extend(crate::load::load_methods(Arc::new(meter)));
     }
+    if c.nat {
+        // reachability help for other nodes (13.2)
+        methods.extend(crate::nat::nat_methods(setup.handshake));
+    }
     let svc = create_service(methods).map_err(|e| e.to_string())?;
 
     let conns: Arc<Mutex<Vec<RpcConn>>> = Arc::new(Mutex::new(Vec::new()));

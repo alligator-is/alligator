@@ -3035,3 +3035,35 @@ Grenze `handlerTimeoutS` in `config`, Vektoren in `config.json` neu erzeugt), Te
 `liveness.test.ts`, `liveness_test.go`, `rust/tests/liveness.rs` (je 8). LB4 nach dem
 Befund zu Pausen geändert (Frist nur mit `timeoutS`). In SPEC 0.70 übernommen (4, 6.4,
 7.1, 7.2, 9.2, A.2, A.5).
+
+
+## 67. Phase 4b: NAT, Relay, Hole Punching (SPEC 13.2–13.4)
+
+Wunsch: „Weiter mit Phase 4b NAT“ (2026-12-21). Ziel nach der Abnahme in Abschnitt 4: Zwei
+Knoten hinter getrennten NATs verbinden sich über ein Relay und danach, wenn die NATs es
+zulassen, direkt.
+
+| Schritt | Inhalt |
+|---|---|
+| 4b.1 Beobachten und Rückruf | `node.nat.observed` und `node.nat.dialback` in TS, Go und Rust nach N1–N5. Tests: beobachtete Adresse, gelungener und gescheiterter Rückruf, fremde IP `403`, zweiter Rückruf in derselben Minute `429`, lokaler Transport. |
+| 4b.2 Erreichbarkeit | Mindestens 3 verbundene Peers fragen (13.2); die Mehrheit entscheidet `public`, `private` oder `unknown`; nur funktionierende direkte Adressen in den eigenen Record. Port-Mapping per UPnP-IGD und NAT-PMP mit den Bibliotheken aus A.3, nur mit `"portMapping": true` (Standard aus, weil es den Router ändert). Anzeige in `alligator node status` und in der App. |
+| 4b.3 Relay-Dienst | `node.relay.reserve`, `node.relay.connect`, `node.relay.accept` nach 13.3 in allen drei Knoten, nur mit `"relay": {"serve": true}`; Recht `right_prefix("node.relay.")`; Grenzen aus 9.2 (Reservierungen, Verbindungen, 1 MB/s, 1 h). Byte-Stream über Duplex-Items als Transport für eine innere Verbindung (eigener Handshake, Ende-zu-Ende). |
+| 4b.4 Relay nutzen | Knoten mit `"relay": {"use": [Adressen der Relays]}` halten eine Reservierung (dauerhafter Peer, neu nach Abbruch und nach 1 h), veröffentlichen `…/alg-relay/<Relay>` und nehmen Verbindungswünsche an. Wählen über Relay-Adressen in `connect_addrs` (nach den direkten Adressen) und damit im Befehl, in der Lastverteilung und in der App. |
+| 4b.5 Hole Punching | `node.nat.punch` und `node.nat.sync` (13.4) über eine Relay-Verbindung, TCP Simultaneous Open vom Port, von dem der Knoten auch hinausgeht; danach neue Aufrufe direkt, Relay-Verbindung sanft schließen. In Go und Rust; in TS nur, wenn `node:net` den Port teilen kann (sonst nur Relay, 13.4 erlaubt das). |
+| 4b.6 NAT-Testumgebung | Docker Desktop statt WSL (in der WSL fehlen Go, Rust und Node): ein Container mit Network-Namespaces, zwei private Netze hinter je einem NAT (`iptables` MASQUERADE), dazwischen ein öffentliches Netz mit dem Relay. Beide NAT-Arten: endpunktunabhängig (Hole Punching muss klappen) und symmetrisch (`--random-fully`, muss sauber beim Relay bleiben). Knoten in allen drei Sprachen als Linux-Programme. |
+| 4b.7 Abnahme | Messung: Bytes und Zeit bis zur Relay-Verbindung und bis zur direkten; Ergebnis in SPEC A.5. |
+
+Festgelegt für 4b.1 (übernommen in SPEC 0.71):
+
+| Nr. | Frage | Festlegung |
+|---|---|---|
+| N1 | Namen der Methoden | **Befund**: 13.2–13.4 nannten `nat.*` und `relay.*`. Seit 0.64 gehören dem Knoten aber nur `admin.*` und `node.*`; alle anderen Namen sind für Anwendungen frei (7.1). Eine Anwendung mit einer eigenen Methode `relay.connect` (z. B. ein Gateway) hätte sonst kollidiert. Deshalb `node.nat.observed`, `node.nat.dialback`, `node.nat.punch`, `node.nat.sync`, `node.relay.reserve`, `node.relay.connect`, `node.relay.accept`. |
+| N2 | Wer darf `node.nat.*` aufrufen? | Jeder zugelassene Peer (8.10) ohne eigenes Recht, wie in 13.2. Angeboten mit `"nat": true` in `node.json` (Standard an, weil Erreichbarkeit sonst nicht prüfbar ist); `"nat": false` entfernt die Methoden aus dem Manifest (`404`). |
+| N3 | `node.nat.observed` | `[]` → `multiaddr` der Gegenseite, wie der Knoten sie sieht: `/ip4/…/tcp/…` bzw. `/ip6/…/tcp/…` (IPv4 in IPv6 als `ip4`). Über den lokalen Transport `null`. Kostet keine Prüfung, weil der Aufrufer nur seine eigene Adresse erfährt. |
+| N4 | `node.nat.dialback` | `[multiaddr]` → `bool`. Nur `ip4`/`ip6` mit `tcp`, sonst `400` (kein DNS: der Name könnte woandershin zeigen). Die IP MUSS die des Aufrufers sein, sonst `403`; über den lokalen Transport immer `403`. Gewählt wird mit der eigenen Identität auf die Peer-ID des Aufrufers (im Profil pq mit Abruf des statischen Schlüssels, 4.1), Frist 5 s; `true`, wenn der Handshake gelingt; danach schließt der Knoten die Probe sofort. Die Probe ruft nichts auf. |
+| N5 | Grenzen für den Rückruf | 1 pro Minute je Peer-ID des Aufrufers (9.2), dazu höchstens 4 Rückrufe zugleich im Knoten; sonst `429`. Gezählt wird erst nach den Prüfungen aus N4, ein `400`/`403` verbraucht nichts. |
+
+Erledigt 4b.1 (2026-12-21): `node.nat.observed` und `node.nat.dialback` nach N1–N5 in TS, Go und
+Rust (`nat.ts`, `nat.go`, `nat.rs`), Schlüssel `nat` in `node.json` (Vektoren neu erzeugt),
+Tests `nat.test.ts`, `nat_test.go`, `rust/tests/nat.rs` (je 3). In SPEC 0.71 übernommen
+(7.1, 9.2, 11.4, 13.2–13.4, A.2, A.5).

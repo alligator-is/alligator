@@ -679,7 +679,7 @@ func handleCall(c *RPCConn, f Frame) bool {
 		sendError(c, f.ID, CodeBadRequest) // CALL to kind 4: 400 (SPEC 6.2)
 		return true
 	}
-	if f.Method >= FirstAppMethodID && !(IsLoadMethod(m.Name) && loadAllowed(c, m) || !IsLoadMethod(m.Name) && allowed(c, m, f.Args)) {
+	if f.Method >= FirstAppMethodID && !permitted(c, m, f.Args) {
 		c.mu.Unlock()
 		auditConn(c, "forbidden", m.Name)
 		sendError(c, f.ID, CodeForbidden) // SPEC 8.5

@@ -1,0 +1,94 @@
+package alligator
+
+// Reachability help (step 4b.1, PLANUNG N1–N5): node.nat.observed and node.nat.dialback for
+// every admitted peer without a right, only the own IP, once per minute.
+
+import (
+	"context"
+	"net"
+	"net/netip"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// natListener: a plain node with the identity of seed client that accepts handshakes.
+func natListener(t *testing.T, client byte) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	svc, _ := NewService(nil)
+	ac := AcceptConfig{Handshake: HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(client)}, FailureDelay: -1}
+	go ServeListener(ctx, ln, svc, NodeConfig{Accept: ac})
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func TestNatObservedAndDialback(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, dial := loadNode(t, "")
+	// admitted, but without a right for any application method
+	c := dial(3, `right("admin.status");`)
+	if code := callCode(c, "echo", "x"); code != CodeForbidden {
+		t.Fatal("echo:", code)
+	}
+	v, err := InvokeName(ctx, c, "node.nat.observed", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := v.([]byte)
+	if text, err := MultiaddrText(b); err != nil || !strings.HasPrefix(text, "/ip4/127.0.0.1/tcp/") {
+		t.Fatal("observed:", text, err)
+	}
+	if code := callCode(c, "node.nat.observed", nil); code != CodeBadRequest {
+		t.Fatal("observed with argument:", code)
+	}
+	// checks before dialing: they use up nothing
+	for _, x := range []struct {
+		args []any
+		code uint64
+	}{
+		{nil, CodeBadRequest},
+		{[]any{mustMa(t, "/dns/localhost/tcp/1")}, CodeBadRequest},
+		{[]any{mustMa(t, "/ip4/10.1.2.3/tcp/1")}, CodeForbidden},
+	} {
+		if code := callCode(c, "node.nat.dialback", x.args...); code != x.code {
+			t.Fatal(x.args, code)
+		}
+	}
+	port := natListener(t, 3)
+	target := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(port))
+	if v, err := InvokeName(ctx, c, "node.nat.dialback", []any{target}); err != nil || v != true {
+		t.Fatal("dialback:", v, err)
+	}
+	if code := callCode(c, "node.nat.dialback", target); code != CodeTooMany {
+		t.Fatal("second dialback:", code)
+	}
+	// another caller: there listens the identity of 3, not of 4 → false
+	if v, err := InvokeName(ctx, dial(4, `right("admin.status");`), "node.nat.dialback", []any{target}); err != nil || v != false {
+		t.Fatal("dialback to a foreign identity:", v, err)
+	}
+}
+
+func TestNatFalseRemovesTheMethods(t *testing.T) {
+	_, dial := loadNode(t, `, "nat": false`)
+	c := dial(3, `right("admin.status");`)
+	for _, m := range []string{"node.nat.observed", "node.nat.dialback"} {
+		if code := callCode(c, m); code != CodeNotFound {
+			t.Fatal(m, code)
+		}
+	}
+}
+
+func TestSocketMultiaddr(t *testing.T) {
+	for in, want := range map[string]string{"[::ffff:192.0.2.7]:4001": "/ip4/192.0.2.7/tcp/4001", "[2001:db8::1]:4001": "/ip6/2001:db8::1/tcp/4001"} {
+		if got, _ := MultiaddrText(SocketMultiaddr(netip.MustParseAddrPort(in))); got != want {
+			t.Fatal(in, got)
+		}
+	}
+}

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.70)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.71)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1004,7 +1004,8 @@ bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen.
   z. B. für eine CLI oder den Admin. Ein Knoten DARF eine leere Map liefern.
 - **Präfixe des Knotens** (0.64): Namen, die mit `admin.` oder `node.` beginnen,
   gehören dem Knoten selbst: `admin.` für die Verwaltung (11.1), `node.` für Funktionen
-  des Knotens, die berechtigte Peers nutzen (zuerst `node.load.*`, 13.5). Eigene Methoden einer
+  des Knotens, die berechtigte Peers nutzen (`node.load.*`, 13.5; `node.nat.*` und
+  `node.relay.*`, 13.2–13.4). Eigene Methoden einer
   Anwendung DÜRFEN nicht so beginnen; die Bibliotheken lehnen sie beim Start des Knotens
   ab. Alle anderen Namen, z. B. `load`, `load.datei` oder `nodes.liste`, sind frei.
   Ein **Gateway**, das Methoden anderer Knoten weiterreicht, gibt deren
@@ -1557,7 +1558,7 @@ Die Spezifikation soll gegen folgende Angreifer schützen:
 | Angreifer mit Quantencomputer | bricht X25519 und Ed25519, aktiv oder rückwirkend | Profil `pq`: hybride Vertraulichkeit und Authentisierung (4.1), hybride Roots (8.11) |
 | Beobachter von Metadaten | sieht Größen, Zeitpunkte, Discovery-Einträge | Metadaten-Stufen (5.3), verdeckte IDs (2), einheitliches Scheitern (4) |
 | Peer mit Admin-Rechten über das Netz | will einen Knoten übernehmen | Root-Liste und Einstellungen standardmäßig nur lokal (11.1); kein Vollzugriff ohne Token (8.1) |
-| Missbrauch von `nat.dialback` | will fremde Rechner anwählen lassen | nur die IP des Aufrufers, 1 Test pro Minute (13.2) |
+| Missbrauch von `node.nat.dialback` | will fremde Rechner anwählen lassen | nur die IP des Aufrufers, 1 Test pro Minute (13.2) |
 | Nutzer eines Relays | will Bandbreite verbrauchen oder mitlesen | Recht nötig, Grenzen; innen Ende-zu-Ende verschlüsselt (13.3) |
 | Aufrufer eines Workflows | will über den Flow mehr erreichen, als er selbst darf | Flow-Token nur mit den Rechten des Flows, auf Zielknoten beschränkt; keine `admin.`-, `$`- oder `flow.`-Aufrufe aus Flows (12.2, 12.3) |
 | Aktiver Angreifer im Netz | ändert, wiederholt oder verwirft Pakete | Authentisierte Schlüssel, AEAD, Sendesperre des Responders (4) |
@@ -1610,7 +1611,8 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Abruf statischer Schlüssel (4.1) pro IP | 10 pro Minute | Verbindung ohne Antwort schließen |
 | Neuaufbau für statische Schlüssel (4.1) | 2 pro Verbindungswunsch | Verbindungsfehler |
 | gleichzeitige Verbindungsversuche (13.1) | 8 | warten |
-| `nat.dialback` pro Aufrufer | 1 pro Minute | `ERROR 429` |
+| `node.nat.dialback` pro Aufrufer | 1 pro Minute | `ERROR 429` |
+| `node.nat.dialback` gleichzeitig im Knoten | 4 | `ERROR 429` |
 | `node.load.watch` pro Verbindung | 1 | `ERROR 429` |
 | Relay: Reservierungen | 128 | `ERROR 429` |
 | Audit-Log: Einträge | 100 pro Sekunde (festes Fenster ab dem ersten Eintrag) | verwerfen und zählen; Eintrag `dropped` (9.3) |
@@ -2077,6 +2079,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `adminRemote` | nein | `false` | `true` oder `false`: `admin.roots.*` und `admin.config.set` auch über das Netz (11.1) |
 | `local` | nein | `null` | Lokaler Transport (11.1): `null` = Standardadresse, Pfad (relativ zu `node.json`; unter Windows mit `\\.\pipe\` am Anfang) oder `false` = aus |
 | `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
+| `nat` | nein | `true` | `true` oder `false`: `node.nat.observed` und `node.nat.dialback` anbieten (13.2). In `admin.config.get`, nicht in `.set` |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
 
 | Grenze | Standard | Bereich | | Grenze | Standard | Bereich |
@@ -2338,20 +2341,32 @@ veröffentlichen, die funktionieren.
 
 1. **Port-Mapping**: Der Knoten KANN den Router per UPnP-IGD, NAT-PMP oder PCP um eine
    Portfreigabe bitten.
-2. **`nat.observed`** (kind 0, `[]` → `multiaddr`): liefert die Adresse, von der die
-   Verbindung des Aufrufers kommt.
-3. **`nat.dialback`** (kind 0, `[multiaddr]` → `bool`): Der Aufgerufene wählt die
-   Adresse an und versucht einen Handshake auf die Peer-ID des Aufrufers. `true`, wenn
-   er gelingt.
+2. **`node.nat.observed`** (ID 59, kind 0, `[]` → `multiaddr / null`): liefert die
+   Adresse, von der die Verbindung des Aufrufers kommt, so wie der Knoten sie sieht:
+   `/ip4/…/tcp/…` bzw. `/ip6/…/tcp/…` (IPv4 in IPv6 als `ip4`); über den lokalen
+   Transport `null`. Mit Argumenten `400`.
+3. **`node.nat.dialback`** (ID 60, kind 0, `[multiaddr]` → `bool`): Der Aufgerufene
+   wählt die Adresse mit seiner eigenen Identität an und versucht einen Handshake auf
+   die Peer-ID des Aufrufers (im Profil pq mit Abruf des statischen Schlüssels, 4.1),
+   Frist 5 s. `true`, wenn er gelingt; danach schließt er die Probe sofort, ohne etwas
+   aufzurufen.
+   - Erlaubt sind nur `ip4` oder `ip6` mit `tcp`, sonst `ERROR 400` (kein DNS: der Name
+     könnte woandershin zeigen).
    - Der Aufgerufene MUSS ablehnen (`ERROR 403`), wenn die IP der Adresse nicht die IP
-     ist, von der der Aufruf kommt. Sonst ließe sich die Methode missbrauchen, um
-     fremde Rechner anwählen zu lassen.
-   - Höchstens 1 Test pro Minute und Aufrufer (9.2).
+     ist, von der der Aufruf kommt; über den lokalen Transport immer. Sonst ließe sich
+     die Methode missbrauchen, um fremde Rechner anwählen zu lassen.
+   - Höchstens 1 Test pro Minute und Aufrufer, höchstens 4 zugleich im Knoten (9.2),
+     sonst `ERROR 429`. Gezählt wird erst nach den Prüfungen; `400` und `403`
+     verbrauchen nichts.
 4. Der Knoten fragt mindestens 3 verschiedene Peers. Die Mehrheit entscheidet:
    **öffentlich** (direkte Adressen veröffentlichen), **privat** (Relay reservieren,
    Relay-Adresse veröffentlichen) oder **unbekannt** (beides).
 
-Die Methoden `nat.*` darf jeder zugelassene Peer aufrufen (8.10), ohne eigenes Recht.
+Die Methoden `node.nat.*` darf jeder zugelassene Peer aufrufen (8.10), ohne eigenes Recht.
+Ein Knoten bietet sie an, solange in `node.json` nicht `"nat": false` steht (11.4); sonst
+fehlen sie im Manifest (`404`). Bis 0.70 hießen sie `node.nat.*` und `node.relay.*`; seit 0.64
+gehören dem Knoten aber nur Namen mit `admin.` und `node.` (7.1), deshalb tragen alle
+Methoden aus 13.2–13.4 das Präfix `node.` (PLANUNG N1).
 
 ### 13.3 Relay
 
@@ -2360,9 +2375,9 @@ Konfiguration eingeschaltet ist.
 
 | Methode | kind | Argumente | Items bzw. Ergebnis |
 |---|---|---|---|
-| `relay.reserve` | 2 | `[]` | Items: `[conn-id: uint, von: peer-id]` für jeden Verbindungswunsch; der Aufruf bleibt offen, solange die Reservierung gilt |
-| `relay.connect` | 3 | `[ziel: peer-id]` | Items in beide Richtungen: `bstr` mit den Bytes der inneren Verbindung |
-| `relay.accept` | 3 | `[conn-id]` | wie `relay.connect` |
+| `node.relay.reserve` | 2 | `[]` | Items: `[conn-id: uint, von: peer-id]` für jeden Verbindungswunsch; der Aufruf bleibt offen, solange die Reservierung gilt |
+| `node.relay.connect` | 3 | `[ziel: peer-id]` | Items in beide Richtungen: `bstr` mit den Bytes der inneren Verbindung |
+| `node.relay.accept` | 3 | `[conn-id]` | wie `node.relay.connect` |
 
 ```
 A ──relay.connect(B)──▶ Relay ──Item [conn-id, A]──▶ B   (B hält relay.reserve offen)
@@ -2376,8 +2391,8 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
   eigenem Handshake (A ist Initiator), PQ-Schutz und Padding. Das Relay sieht nur
   verschlüsselte Bytes, ihre Größen und Zeitpunkte und wer mit wem verbunden ist.
 - Hat das Ziel keine Reservierung oder nimmt es nicht innerhalb von 10 s an, endet
-  `relay.connect` mit `ERROR 503`.
-- `relay.*` braucht ein Recht beim Relay (z. B. `right_prefix("relay.")`), weil ein
+  `node.relay.connect` mit `ERROR 503`.
+- `node.relay.*` braucht ein Recht beim Relay (z. B. `right_prefix("node.relay.")`), weil ein
   Relay Bandbreite kostet.
 - Ein Knoten verwendet nur Relays aus seiner konfigurierten Liste (14.2). Ein Relay
   speichert keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs (14.3).
@@ -2394,10 +2409,10 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
 Sind beide Peers hinter NAT, verbinden sie sich zuerst über ein Relay. Über die innere
 Verbindung versuchen sie dann eine direkte:
 
-1. A ruft bei B `nat.punch` auf (kind 0, `[[* multiaddr]]` → `[[* multiaddr]]`): A
+1. A ruft bei B `node.nat.punch` auf (kind 0, `[[* multiaddr]]` → `[[* multiaddr]]`): A
    sendet seine beobachteten Adressen (13.2), B antwortet mit seinen. A misst dabei die
    Laufzeit `RTT`.
-2. A sendet `nat.sync` als `NOTIFY` (kind 4, `[]`). B wählt sofort, A wartet `RTT/2` und
+2. A sendet `node.nat.sync` als `NOTIFY` (kind 4, `[]`). B wählt sofort, A wartet `RTT/2` und
    wählt dann.
 3. Beide wählen vom Port aus, auf dem sie lauschen (TCP Simultaneous Open, mit
    `SO_REUSEADDR` bzw. `SO_REUSEPORT`).
@@ -2660,7 +2675,7 @@ technische Einordnung, keine Rechtsberatung.
 | Daten | Personenbezug | Wo |
 |---|---|---|
 | Peer-ID | pseudonym; personenbezogen, sobald ein Gerät einer Person zugeordnet ist | Handshake, Tokens, Logs, Records |
-| IP-Adressen | personenbezogen | Verbindungen, Adress-Records, Logs, `nat.observed`, `admin.peers` |
+| IP-Adressen | personenbezogen | Verbindungen, Adress-Records, Logs, `node.nat.observed`, `admin.peers` |
 | Tokens | Peer-ID mit Gruppen und Rechten | Token-Cache, `$token` |
 | Audit-Log | wer wann welche Methode aufgerufen hat | jeder Knoten (9.3) |
 | Widerrufe | indirekt einem Holder zuordenbar | alle Knoten (8.8) |
@@ -2816,7 +2831,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Unterbefehle. Danach die **Lebendigkeit in drei Ebenen** (✅ 0.70)
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
-   Danach **Phase 4b, NAT**: Port-Mapping, `nat.observed`, `nat.dialback`, Relay,
+   Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
    Danach **Phase 4c, Einladungen**: Einladungs-QR mit Ticket ohne `static-ek` und
@@ -3174,6 +3189,15 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 4b, Schritt 4b.1, 0.71, 2026-12-21), in TS, Go und Rust je 3 Tests:
+- Ein zugelassener Peer ohne Recht für eine Anwendungsmethode ruft `node.nat.observed`
+  auf und bekommt `/ip4/127.0.0.1/tcp/<Port>`; mit Argument `400`.
+- `node.nat.dialback`: ohne Argument und mit `/dns/…` `400`, mit fremder IP `403`;
+  zu einem Knoten mit der Identität des Aufrufers `true`, gleich danach `429`; ein
+  anderer Aufrufer an dieselbe Adresse (dort lauscht eine andere Identität) `false`.
+- `"nat": false` entfernt beide Methoden (`404`); IPv4 in IPv6 wird `ip4`.
+- `nat` in den Vektoren von `config.json` (an, aus, falscher Typ).
 
 Im Code geprüft (Lebendigkeit, 0.70, 2026-12-21), in TS, Go und Rust je 8 Tests:
 - `$ping` antwortet `null`, mit Argumenten `400`.
@@ -3743,8 +3767,8 @@ Noch offen:
 - Audit-Log (`vectors/audit.json`, erstellt): `log-key`, Pseudonyme zweier Peers, 23
   Adressen (15 gültig mit Schreibweise und Kürzung, 8 ungültig), 5 Einträge als CBOR
   und ein Ablauf von 16 Schritten (Rate 3: Verwerfen, `dropped`, Kürzen, Löschen).
-- Relay-Adresse als Multiaddr; Items von `relay.connect` als Byte-Stream mit innerem
-  Handshake; Ablauf `nat.punch`/`nat.sync`.
+- Relay-Adresse als Multiaddr; Items von `node.relay.connect` als Byte-Stream mit innerem
+  Handshake; Ablauf `node.nat.punch`/`node.nat.sync`.
 - Lastverteilung: Auswahl nach Rendezvous-Hashing für feste Schlüssel und Anbieterlisten
   (gleiche Wahl in allen drei Sprachen); Filter nach `must` und Wert `f` für Beispiele
   aus `load`, `hw` und `needs`.
@@ -3879,6 +3903,16 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.70 → 0.71 (Phase 4b, Schritt 4b.1)
+
+- **13.2–13.4**: Die Methoden heißen `node.nat.*` und `node.relay.*` (Präfix des Knotens,
+  7.1; PLANUNG N1). `node.nat.observed` (ID 59) und `node.nat.dialback` (ID 60) genau
+  festgelegt: Form der Adresse, `null` über den lokalen Transport, nur `ip4`/`ip6` mit
+  `tcp`, Frist 5 s, Prüfungen vor dem Zählen.
+- **9.2**: höchstens 4 Rückrufe zugleich.
+- **11.4**: Schlüssel `nat` (Standard `true`).
+- **A.2, A.5**: 4b.1 umgesetzt; Prüfung.
 
 ### 0.69 → 0.70 (Lebendigkeit)
 
