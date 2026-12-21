@@ -225,24 +225,17 @@ function Wizard() {
 		: s === "failed" ? <DismissCircleRegular style={{ color: tokens.colorPaletteRedForeground1 }} /> : <CircleRegular style={{ color: tokens.colorNeutralForeground3 }} />
 	const started = Object.keys(steps).length > 0
 	const failed = started && !!error
-	const chooseTo = async () => {
-		const p = await run.pickPath("folder", to).catch(() => undefined)
-		if (!p) return
-		setTo(p)
-		setToChosen(true)
-	}
 	const restoreForm = (
 		<div className={styles.form}>
 			<Body1>{t("wizard.restoreIntro")}</Body1>
 			<Field label={t("wizard.restoreFrom")} required>
 				<PathInput kind="folder" value={from} placeholder={"E:\\…\\mein-netz"} onChange={(_, d) => setFrom(d.value)} onPick={setFrom} />
 			</Field>
-			{to ? (
-				<div className={styles.done} data-restore-to="">
-					<Caption1 className={styles.hint} style={{ wordBreak: "break-all" }}>{t("wizard.restoreToLine", { dir: to })}</Caption1>
-					<Button size="small" appearance="transparent" onClick={() => void chooseTo()}>{t("wizard.change")}</Button>
-				</div>
-			) : null}
+			<Field label={t("wizard.restoreTo")} hint={toChosen ? undefined : t("wizard.restoreToHint")} required>
+				<PathInput kind="folder" value={to} placeholder={"C:\\…\\mein-netz"}
+					onChange={(_, d) => { setTo(d.value); setToChosen(d.value.trim() !== "") }}
+					onPick={(p) => { setTo(p); setToChosen(true) }} />
+			</Field>
 			<Button className={styles.more} appearance="transparent" size="small" onClick={() => setMode("new")}>{t("wizard.toNew")}</Button>
 		</div>
 	)
