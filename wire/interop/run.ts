@@ -106,7 +106,7 @@ function command(lang: Lang): [string, string[]] {
 	return [root + `rust/target/debug/peer${exe}`, []];
 }
 
-type Server = { child: ChildProcess; host: string; port: number; peerId: string; profile: Profile };
+type Server = { child: ChildProcess; host: string; port: number; peerId: string; profile: Profile; mdnsPort?: number };
 
 async function startServer(lang: Lang, profile: Profile, tokens: number, extra: string[] = [], seed = SERVER_SEED): Promise<Server> {
 	const [cmd, base] = command(lang);
@@ -115,9 +115,10 @@ async function startServer(lang: Lang, profile: Profile, tokens: number, extra: 
 		createInterface({ input: child.stdout! }).once("line", resolve);
 		child.once("exit", () => reject(new Error(`${lang}-Server beendet`)));
 	});
-	const [, addr, peerId] = line.split(" ");
+	const [, addr, peerId, ...rest] = line.split(" ");
 	const i = addr!.lastIndexOf(":");
-	return { child, host: addr!.slice(0, i), port: Number(addr!.slice(i + 1)), peerId: peerId!, profile };
+	const mdns = rest.find((x) => x.startsWith("mdns="));
+	return { child, host: addr!.slice(0, i), port: Number(addr!.slice(i + 1)), peerId: peerId!, profile, mdnsPort: mdns ? Number(mdns.slice(5)) : undefined };
 }
 
 type Run = { code: number | null; out: string };
@@ -495,7 +496,10 @@ for (const prof of profiles) {
 		const dir = mkdtempSync(join(tmpdir(), `alligator-config-${server}-`));
 		writeFileSync(join(dir, "node.seed"), SERVER_SEED + "\n");
 		writeFileSync(join(dir, "access.datalog"), 'group_prefix("admins", "kontakte.");\ngroup_right("admins", "lb.addrs");\n');
-		const json = { v: 1, seed: "node.seed", appKey: "interop", profile: prof, roots: [rootIdText(adminRoot.rootId)], access: "access.datalog", limits: { admissionS: 1 }, adminRemote: true };
+		// handshakeRate hoch: Die Clients kommen hier schnell hintereinander von 127.0.0.1, im
+		// Profil pq mit mehreren Handshakes pro Lauf; die Grenze von 10/s (9.2) gilt dem
+		// Schutz, nicht diesem Test (sonst schlägt er je nach Lage des Sekundenfensters fehl).
+		const json = { v: 1, seed: "node.seed", appKey: "interop", profile: prof, roots: [rootIdText(adminRoot.rootId)], access: "access.datalog", limits: { admissionS: 1, handshakeRate: 1000 }, adminRemote: true };
 		writeFileSync(join(dir, "node.json"), JSON.stringify(json, null, "\t"));
 		// eigene Adresse, damit ein anderer Knoten mit demselben Seed nicht stört
 		const localAt = process.platform === "win32" ? `\\\\.\\pipe\\alligator-wire-interop-${process.pid}-${prof}-${server}` : join(dir, "node.sock");
@@ -719,8 +723,37 @@ for (const prof of profiles) {
 		}
 	}
 }
+// mDNS (PLANUNG 4.6): unter Windows nur per Unicast auf Loopback (kein Multicast, keine
+// Firewall-Abfrage); Multicast prüft interop/k8s-mdns.ts in Kubernetes. Pro Server
+// einmal mit falschem appKey: keine Antwort.
+type MdnsRow = { profile: Profile; server: Lang; client: Lang; cell: Cell };
+const mdnsRows: MdnsRow[] = [];
+for (const prof of profiles) {
+	for (const server of langs) {
+		const s = await startServer(server, prof, 0, ["--mdns", "127.0.0.1:0"]);
+		try {
+			const at = `127.0.0.1:${s.mdnsPort}`;
+			for (const client of langs) {
+				const r = await runClient(client, s.port, ["--profile", prof, "--mdns-find", s.peerId, "--mdns-at", at]);
+				const ok = r.code === 0 && r.out === "ok mdns addrs=1";
+				mdnsRows.push({ profile: prof, server, client, cell: { ok, text: ok ? "ok" : "FEHLER", detail: r.out } });
+			}
+			const wrong = await runClient(server, s.port, ["--profile", prof, "--app-key", "anders", "--mdns-find", s.peerId, "--mdns-at", at]);
+			const ok = wrong.code === 0 && wrong.out === "ok mdns addrs=0";
+			mdnsRows.push({ profile: prof, server, client: server, cell: { ok, text: ok ? "ok" : "FEHLER", detail: `falscher appKey: ${wrong.out}` } });
+		} finally {
+			await stopChild(s.child);
+		}
+	}
+}
+
 console.log("\nAdressen finden (4.5, $lookup über B, ein Hop): Profil, B, C, A:");
 for (const r of lookupRows) console.log(`${r.profile.padEnd(9)}${r.b.padEnd(6)}${r.c.padEnd(6)}${r.a.padEnd(6)}${r.cell.ok ? "ok" : `FEHLER ✗  ${r.cell.detail}`}`);
 const lookupFailed = lookupRows.filter((r) => !r.cell.ok).length;
 console.log(lookupFailed === 0 ? `$lookup: alle ${lookupRows.length} Kombinationen bestanden` : `$lookup: ${lookupFailed} Fehler`);
-process.exit(failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 ? 0 : 1);
+console.log("\nmDNS (4.6, Unicast auf Loopback): Profil, Server, Client:");
+for (const r of mdnsRows) if (!r.cell.ok) console.log(`${r.profile.padEnd(9)}${r.server.padEnd(6)}${r.client.padEnd(6)}FEHLER ✗  ${r.cell.detail}`);
+const mdnsFailed = mdnsRows.filter((r) => !r.cell.ok).length;
+const mdnsPairs = mdnsRows.length - profiles.length * langs.length;
+console.log(mdnsFailed === 0 ? `mDNS: alle ${mdnsRows.length} Prüfungen bestanden (${mdnsPairs} Kombinationen, ${mdnsRows.length - mdnsPairs} mit falschem appKey)` : `mDNS: ${mdnsFailed} Fehler`);
+process.exit(failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 ? 0 : 1);

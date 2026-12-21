@@ -60,6 +60,8 @@ type NodeConfigFile struct {
 	Local any `json:"local"`
 	// AdminRemote: admin.roots.* und admin.config.set auch über das Netz (11.1).
 	AdminRemote bool `json:"adminRemote"`
+	// MDNS: im LAN auf Fragen nach der verdeckten ID antworten (SPEC 2), Standard true.
+	MDNS bool `json:"mdns"`
 }
 
 // ConfigIssue ist ein Befund der Prüfung. Code: missing, type, range, format, unknown,
@@ -106,7 +108,7 @@ func DefaultNodeLimits() NodeLimits {
 // MaxAnnounce ist die größte Zahl Adressen in announce (wie im Record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"}
 
 // namePattern: Namen nach SPEC 8.3, nur ASCII-Buchstaben, Ziffern und _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
@@ -249,6 +251,14 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	default:
 		add("local", "type", "„local“ muss ein Pfad, false oder null sein")
 	}
+	mdns := true
+	if v, present := obj["mdns"]; present {
+		if b, ok := v.(bool); ok {
+			mdns = b
+		} else {
+			add("mdns", "type", "„mdns“ muss true oder false sein")
+		}
+	}
 	adminRemote := false
 	if v, present := obj["adminRemote"]; present {
 		if b, ok := v.(bool); ok {
@@ -362,7 +372,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, MDNS: mdns}, nil
 }
 
 // AccessFact ist ein lokales Gruppenrecht (SPEC 8.4): group_right oder group_prefix.

@@ -1,4 +1,4 @@
-# Alligator Wire v2 – Protokoll-Spezifikation (Entwurf 0.46)
+# Alligator Wire v2 – Protokoll-Spezifikation (Entwurf 0.47)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -262,11 +262,36 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   "alligator-wire/2 net", UTF-8(appKey))`. Er schützt nur, solange der `appKey` geheim ist.
 - **Discovery**, in dieser Reihenfolge:
   1. lokaler Cache der Adress-Records,
-  2. mDNS im LAN: Dienst `_alligator._tcp.local`. Der TXT-Eintrag enthält nicht die
-     Peer-ID, sondern eine **verdeckte ID**, die täglich wechselt:
+  2. mDNS im LAN (Vektoren `vectors/mdns.json`). Statt der Peer-ID steht überall eine
+     **verdeckte ID**, die täglich wechselt:
      `bid = base32(BLAKE2s-128(key = k_net, "mdns" ‖ peer-id ‖ uint32be(Tag)))` mit
-     `Tag = floor(Unix-Zeit / 86400)`. Wer einen Peer sucht, berechnet dessen `bid` für
-     heute und die beiden Nachbartage. Fremde ohne `appKey` sehen nur Zufallswerte.
+     `Tag = floor(Unix-Zeit / 86400)` (26 Zeichen, klein). Fremde ohne `appKey` sehen nur
+     Zufallswerte.
+     - **Frage**: Wer `P` sucht, schickt von einem beliebigen UDP-Port an
+       `224.0.0.251:5353` eine Nachricht mit zufälliger ID und drei Fragen nach
+       `<bid>._alligator._tcp.local`, Typ SRV, Klasse IN mit QU-Bit: `bid` von heute,
+       gestern und morgen (in dieser Reihenfolge). Ohne Antwort wiederholt er sie nach 1 s
+       und gibt nach 3 s auf.
+     - **Antwort**: Ein Knoten antwortet nur auf eine Frage nach seinem `bid` von heute
+       (Typ SRV oder ANY, Klasse IN; nicht auf Antworten, Opcodes ≠ 0 oder `TC`), und zwar
+       per Unicast an Absender-IP und -Port (wie „legacy unicast“, RFC 6762 6.7): gleiche
+       ID, Flags `0x8400`, die Frage wiederholt, ein SRV-Eintrag mit dem TCP-Port und dem
+       Ziel `<bid>.local` sowie je ein A/AAAA-Eintrag dafür, TTL 10 s, ohne
+       Namenskompression. Es gibt keinen TXT-, PTR- oder Rechnernamen und keine
+       unaufgeforderten Ankündigungen: Wer den Knoten nicht schon sucht, sieht im LAN
+       nichts. Ein Knoten SOLL höchstens 20 Antworten pro Sekunde senden.
+     - **Adressen** in Antworten und beim Lesen: ohne unspezifizierte, Multicast und IPv6
+       Link-local (ohne Zone nicht wählbar); Loopback nur, wenn die Frage bzw. Antwort
+       über Loopback kam; ohne doppelte, höchstens 16. Bei `listen` auf `0.0.0.0` bzw.
+       `::` nennt der Knoten die Adressen seiner Schnittstellen.
+     - **Lesen**: Nachrichten bis 9000 Byte; Namenskompression nur mit Zeigern nach
+       vorn in der Nachricht; jeder Formfehler (abgeschnitten, Rest am Ende, A/AAAA/SRV
+       mit falscher Länge, Label-Typen 0x40/0x80) verwirft die ganze Nachricht. Passend
+       ist eine Antwort mit gleicher ID, QR, Opcode 0, RCODE 0 und einem SRV zu einem
+       der drei Namen; die Adressen kommen aus A/AAAA zum SRV-Ziel.
+     - Danach wählt der Sucher die Adressen mit der Peer-ID: Noise IK prüft den
+       Schlüssel, eine gefälschte Antwort kostet nur einen Versuch. Den Adress-Record
+       holt er bei Bedarf über die Verbindung (`$lookup`).
   3. DNS bzw. pkarr (optional, **standardmäßig aus**, 14.2): Unter pkarr wird ein Peer mit dem z-base32-codierten
      Ed25519-Public-Key aus seiner Peer-ID gefunden (52 Zeichen). Das signierte
      DNS-Paket enthält einen TXT-Eintrag `_alligator` mit dem **verschlüsselten**
@@ -1861,6 +1886,7 @@ Implementierungen dieselbe Datei `node.json` gleich. Testvektoren:
 | `profile` | nein | `pq` | `pq` oder `classic` |
 | `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>` |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
+| `mdns` | nein | `true` | `true` oder `false`: im LAN auf Fragen nach der verdeckten ID antworten (2). In `admin.config.get`, nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11), keine doppelt; im Profil `pq` keine aus `classic` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
 | `metadata` | nein | `1` | Metadaten-Stufe 0–2 (5.3); Bits 0–1 der Features im HELLO |
@@ -2486,7 +2512,7 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | Ed25519 → X25519 | `filippo.io/edwards25519` **≥ v1.1.1** (`BytesMontgomery`; ältere Versionen: CVE-2026-26958) | `ed25519-dalek` 2.x (`to_montgomery`, `is_weak`) | `@noble/curves` |
 | BLAKE2s | `golang.org/x/crypto/blake2s` | `blake2` | `@noble/hashes` |
 | Multiaddr | **eigene Teilmenge nach 2** (keine Bibliothek, entschieden 2026-12-21) | eigene Teilmenge nach 2 | eigene Teilmenge nach 2 |
-| mDNS | `github.com/hashicorp/mdns` o. ä. (zu wählen) | `mdns-sd` | `multicast-dns` |
+| mDNS | **eigene Umsetzung nach 2** (keine Bibliothek, entschieden 2026-12-21) | eigene Umsetzung; `socket2` für `SO_REUSEADDR` (schon über `tokio` im Lockfile) | eigene Umsetzung (`node:dgram`) |
 | pkarr (optional) | eigene Kodierung + HTTP-Relay-Client | `pkarr` 9.0.0 (offiziell) | `@synonymdev/pkarr` 9.0.0 |
 | Async | – | `tokio` | – |
 | Biscuit | `github.com/eclipse-biscuit/biscuit-go/v2` v2.2.3 (nur Datalog v3.0) | `biscuit-auth` 7.0.0 | `@biscuit-auth/biscuit-wasm` 0.7.0 (WASM) |
@@ -2791,6 +2817,23 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (mDNS, 2026-12-21):
+- Verdeckte ID, Frage, Antwort und Lesen in allen drei Sprachen mit `vectors/mdns.json`
+  (3 Netzschlüssel, 7 IDs, 13 Antworten, 8 Ergebnisse auch mit fremder, komprimierter
+  Antwort, 13 ungültige Nachrichten); Antworten byte-gleich.
+- Interop unter Windows per Unicast auf Loopback (kein Multicast, keine
+  Firewall-Abfrage): 18 Kombinationen, je Server einmal mit falschem `appKey` ohne
+  Antwort.
+- Echtes Multicast in Kubernetes (`interop/k8s-mdns.ts`): alle drei Peers in einem Pod
+  auf `224.0.0.251:5353` (gemeinsamer Port mit `SO_REUSEADDR`), jeder findet jeden über
+  die Pod-IP, beide Profile.
+- Uhr des Suchers einen Tag zurück: gefunden über die Nachbartage.
+- Schlüssel `mdns` in `node.json` (`vectors/config.json` jetzt 40 Fälle).
+- **Befund im Interop**: Der Test der Knoten aus `node.json` schlug im Profil `pq` je nach
+  Lage des Sekundenfensters fehl: Die Clients kamen schneller als `handshakeRate` (10 pro
+  Sekunde und IP, 9.2) erlaubt, Audit `rejected:rate`. Der Knoten verhielt sich richtig;
+  der Test setzt die Grenze jetzt hoch.
+
 Im Code geprüft (`$lookup`, 2026-12-21):
 - Eigener Record, `$lookup` und Adressbereiche in allen drei Sprachen mit
   `vectors/lookup.json` (34 Adressen, 6 Schritte des eigenen Records mit zurückgestellter
@@ -2933,6 +2976,11 @@ Im Code geprüft (nach der Abnahme Phase 3b, 2026-12-21):
 
 Noch offen:
 - QR-Code einmal mit einer Handy-Kamera lesen (kein QR-Leser auf dem Testrechner).
+- mDNS über IPv6 (`ff02::fb`): Antworten enthalten AAAA, gefragt wird nur über IPv4.
+- mDNS in Rust: bei `listen` auf `0.0.0.0` nur die Adresse der Standardroute (ohne
+  Bibliothek für Schnittstellen); JS und Go nennen alle.
+- mDNS in einem echten LAN mit mehreren Rechnern (bisher ein Pod; zwischen Pods gibt es in
+  Kubernetes kein Multicast).
 - Auskunft, Löschung und Widerrufe über alle Knoten eines Netzes (`alligator-admin
   privacy …`, 14.4; Widerrufe an Knoten ohne Verbindung untereinander) fehlen noch;
   bisher ein Knoten zur Zeit.
@@ -3135,6 +3183,16 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.46 → 0.47 (mDNS)
+
+- **2**: mDNS genau festgelegt: Frage nach `<bid>._alligator._tcp.local` (SRV, drei
+  Tage, QU), Antwort per Unicast mit SRV und A/AAAA für `<bid>.local`, TTL 10 s; kein
+  TXT-Eintrag mit der verdeckten ID mehr, keine Ankündigungen; Adressfilter; Regeln
+  zum Lesen.
+- **11.4**: Schlüssel `mdns` (Standard `true`).
+- **A.3**: mDNS selbst umgesetzt statt mit Bibliotheken.
+- **A.5**: Befunde dazu; offen IPv6 und ein echtes LAN.
 
 ### 0.45 → 0.46 (`$lookup` und eigener Record)
 

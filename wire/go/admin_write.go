@@ -113,7 +113,7 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 		}
 		announce = a
 	}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "mdns": c.MDNS}
 }
 
 // GroupsValue: Gruppen für admin.groups.ls, [name, [* methode], [* präfix]] nach Namen.

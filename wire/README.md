@@ -247,3 +247,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   dem Speicher oder mit einem Hop über eine direkte Verbindung. Adressbereiche nach
   Tabelle; Interop „A findet C über B“ in 18 Kombinationen. Test-Peers und Admin nehmen
   Multiaddrs. PLANUNG.md, Abschnitt 52; SPEC 0.46.
+- mDNS (4.6), selbst gebaut: Ein Knoten antwortet im LAN nur auf gezielte Fragen nach
+  seiner täglich wechselnden verdeckten ID, per Unicast mit Port und Adressen. Getestet
+  per Loopback unter Windows und mit echtem Multicast in Kubernetes
+  (`node interop/k8s-mdns.ts`). PLANUNG.md, Abschnitt 53; SPEC 0.47.

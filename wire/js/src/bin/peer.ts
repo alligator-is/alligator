@@ -77,6 +77,7 @@ import { phase2Client, phase2Methods } from "./phase2.ts";
 import { createAddressBook } from "../addrrecord.ts";
 import { createLookup, dialableForeignAddrs, setAnnounce, takeLookupResult } from "../lookup.ts";
 import { connectAddrs, parseMultiaddr } from "../multiaddr.ts";
+import { findMdns, localIps, netKey, serveMdns } from "../mdns.ts";
 import { lookupPeer } from "../rpc.ts";
 
 const { values: a } = parseArgs({
@@ -112,6 +113,9 @@ const { values: a } = parseArgs({
 		"join-remote": { type: "string" },
 		find: { type: "string" },
 		"dial-loopback": { type: "boolean", default: false },
+		mdns: { type: "string" },
+		"mdns-find": { type: "string" },
+		"mdns-at": { type: "string" },
 	},
 });
 
@@ -224,8 +228,18 @@ if (listenAt) {
 			const j = serveRpc(sc, service, rpc);
 			await lookupPeer(j, sc.remotePeerId!).catch((e: Error) => fail(`join: ${e.message}`));
 		}
-		console.log(`listening ${addr.address}:${addr.port} ${peerIdText(id.peerId)}`);
+		// mDNS (4.6): nur mit --mdns (Multicast mit „multicast“, sonst Unicast an host:port zum
+		// Testen); in node.json abschaltbar mit "mdns": false
+		let mdnsAt = "";
+		if (a.mdns && (node?.config.mdns ?? true)) {
+			const r = await serveMdns({ kNet: netKey(cfg.appKey), peer: id.peerId, tcpPort: addr.port, ips: () => localIps(addr.address), bind: a.mdns === "multicast" ? undefined : hostPort(a.mdns) }).catch((e: Error) => fail(`mDNS: ${e.message}`));
+			mdnsAt = ` mdns=${r.port}`;
+		}
+		console.log(`listening ${addr.address}:${addr.port} ${peerIdText(id.peerId)}${mdnsAt}`);
 	});
+} else if (a["mdns-find"]) {
+	console.log(await mdnsClient(parsePeerIdText(a["mdns-find"]), a["mdns-at"] ? hostPort(a["mdns-at"]) : undefined));
+	process.exit(0);
 } else if (a.local) {
 	const remote = parsePeerIdText(a.remote ?? "");
 	console.log(await localClient({ path: a.local }, { ...cfg, remote }, fromHex(a.root ?? "")));
@@ -328,6 +342,21 @@ if (listenAt) {
 	closeRpc(c);
 } else {
 	fail("--listen, --connect oder --local angeben");
+}
+
+/**
+ * mDNS (PLANUNG 4.6, gleich in Go und Rust): `target` im LAN suchen (bzw. per Unicast an
+ * `at`), die Adressen wählen und echo aufrufen. Ausgabe „ok mdns addrs=<n>“.
+ */
+async function mdnsClient(target: Uint8Array, at: { host: string; port: number } | undefined): Promise<string> {
+	const addrs = await findMdns({ kNet: netKey(cfg.appKey), peer: target, to: at }).catch((e: Error) => fail(`mDNS: ${e.message}`));
+	if (addrs.length > 0) {
+		const sc = await connectAddrs(addrs, { ...cfg, remote: target }, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] }).catch((e: Error) => fail(`wählen: ${e.message}`));
+		const c = serveRpc(sc, service, {});
+		if ((await invokeName(c, "echo", ["hi"])) !== "hi") fail("echo");
+		closeRpc(c);
+	}
+	return `ok mdns addrs=${addrs.length}`;
 }
 
 /**

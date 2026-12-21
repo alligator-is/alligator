@@ -61,6 +61,8 @@ export type NodeConfigFile = {
 	local: string | false | null;
 	/** Übernahme-Schutz (11.1): `admin.roots.*` und `admin.config.set` auch über das Netz. */
 	adminRemote: boolean;
+	/** mDNS im LAN (SPEC 2): auf Fragen nach der verdeckten ID antworten. Standard `true`. */
+	mdns: boolean;
 };
 
 /** Standard, Minimum und Maximum jeder Grenze (Standard = Empfehlung aus SPEC 9.2). */
@@ -90,7 +92,7 @@ export type ConfigIssue = { path: string; code: IssueCode; message: string };
 /** Höchstens so viele Adressen in `announce` (wie im Record, SPEC 2). */
 export const MAX_ANNOUNCE = 16;
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const utf8Length = (s: string) => new TextEncoder().encode(s).length;
@@ -260,6 +262,11 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		else local = raw.local;
 	}
 
+	let mdns = true;
+	if (raw.mdns !== undefined) {
+		if (typeof raw.mdns !== "boolean") add("mdns", "type", "„mdns“ muss true oder false sein");
+		else mdns = raw.mdns;
+	}
 	let adminRemote = false;
 	if (raw.adminRemote !== undefined) {
 		if (typeof raw.adminRemote !== "boolean") add("adminRemote", "type", "„adminRemote“ muss true oder false sein");
@@ -284,7 +291,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns }, issues };
 }
 
 // ---------------------------------------------------------------------------

@@ -27,5 +27,6 @@ export * from "./schema.ts";
 export * from "./admin.ts";
 export * from "./privacy.ts";
 export * from "./multiaddr.ts";
+export * from "./mdns.ts";
 export * from "./addrrecord.ts";
 export * from "./ticket.ts";

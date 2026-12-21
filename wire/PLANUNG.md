@@ -394,7 +394,7 @@ Rechteprüfung braucht und bis dahin über den lokalen Zugang getestet werden ka
 | 4.3 ✅ | Adress-Record: COSE_Sign1 mit `external_aad` (L7), `seq` als Zeit in ms (L6), Prüfung, Speicher mit „höchste `seq` gewinnt“ | `vectors/address-record.json`. **Erledigt 2026-12-21**: `addrrecord.go`, `addrrecord.ts`, `addrrecord.rs` (erzeugen, prüfen, Speicher); 6 gültige Records (byte-gleich erzeugt), 35 ungültige, 1 Grenzfall der Signatur, 3 Fälle für den Speicher; Befunde in Abschnitt 47 |
 | 4.4 ✅ | Ticket `alg1…`: erzeugen, parsen, CLI-Befehl zum Anzeigen bzw. als QR-Code | Vektor im selben Dokument. **Erledigt 2026-12-21**: `ticket.go`, `ticket.ts`, `ticket.rs`; `vectors/ticket.json` (7 gültige, 3 Aliase, 27 ungültige); `alligator-admin ticket create/show [--qr]` mit eigenem QR-Encoder (`admin/src/qr.ts`, ohne Bibliothek); Befunde in Abschnitt 48 |
 | 4.5 ✅ | `$lookup`: Antwort aus dem eigenen Record-Speicher; ein Knoten veröffentlicht seinen eigenen Record beim Start und bei Adressänderungen neu | Interop-Test: A findet C über B. **Erledigt 2026-12-21**: `lookup.go`, `lookup.ts`, `lookup.rs`; `vectors/lookup.json`; `announce` in `node.json`; Interop in 18 Kombinationen; Befunde in Abschnitt 52 |
-| 4.6 | mDNS: Dienst `_alligator._tcp.local`, TXT-Eintrag `id=<Textform>`, Port aus dem SRV-Eintrag; der Adress-Record selbst wird danach per Verbindung geholt | Test im LAN bzw. auf Loopback |
+| 4.6 ✅ | mDNS: Dienst `_alligator._tcp.local`, TXT-Eintrag `id=<Textform>`, Port aus dem SRV-Eintrag; der Adress-Record selbst wird danach per Verbindung geholt | Test im LAN bzw. auf Loopback. **Erledigt 2026-12-21**: eigene Umsetzung `mdns.go`, `mdns.ts`, `mdns.rs` mit verdeckter ID statt Peer-ID (M6); `vectors/mdns.json`; Interop auf Loopback, Multicast in Kubernetes; Befunde in Abschnitt 53 |
 | 4.7 | pkarr (L8), optional: siehe unten | Record per Relay veröffentlicht und von der anderen Sprache gefunden |
 
 **pkarr** (Stand der Recherche): Schlüssel ist z-base32 des rohen 32-Byte-Ed25519-Schlüssels
@@ -2560,3 +2560,24 @@ Interop „A findet C über B“: pro Profil alle 9 Paare B, C (A wechselt), A w
 Adressen hinter NAT kommen mit Phase 4b.
 
 Offen bleiben: Auskunft und Widerrufe über alle Knoten (14.4).
+
+## 53. mDNS – ✅ übernommen in SPEC 0.47 (2, 11.4, A.3, A.5)
+
+Schritt 4.6 in Go, TS und Rust mit gemeinsamen Vektoren (`vectors/mdns.json`). Keine neuen
+Pakete: Rust nutzt `socket2` direkt, das über `tokio` schon im Lockfile war.
+
+| Nr. | Befund | Umsetzung |
+|---|---|---|
+| N1 | 4.6 nannte noch `id=<Textform>` im TXT-Eintrag; seit M6 steht dort die verdeckte ID. Ein Instanzname, ein TXT- und ein PTR-Eintrag hätten die ID dreimal ins LAN getragen, Ankündigungen sogar ungefragt. | Die verdeckte ID ist der Instanzname `<bid>._alligator._tcp.local`, kein TXT, kein PTR, keine Ankündigungen. Geantwortet wird nur auf eine gezielte Frage; wer niemanden sucht, sieht nichts. |
+| N2 | Wer sucht, müsste sonst selbst auf 5353 lauschen (mit `SO_REUSEADDR` neben anderen mDNS-Diensten). | Frage von einem beliebigen Port; Antwort per Unicast an den Absender (wie „legacy unicast“, RFC 6762 6.7), TTL 10 s. So lernt auch niemand sonst im LAN, welche IP zu welcher ID gehört. |
+| N3 | Welche Adressen? Rechnername, Loopback und IPv6 Link-local verraten etwas oder sind nicht wählbar. | Ziel `<bid>.local` statt Rechnername; ohne unspezifizierte, Multicast und Link-local IPv6; Loopback nur über Loopback; höchstens 16. |
+| N4 | Bibliotheken (`hashicorp/mdns`, `mdns-sd`, `multicast-dns`) bringen Ankündigungen, Browsing und je eigene Regeln mit; byte-gleiche Vektoren wären so nicht möglich. | Eigene Umsetzung, etwa 350 Zeilen pro Sprache: DNS-Nachrichten ohne Kompression schreiben, mit Kompression lesen (Zeiger nur nach vorn), jeder Formfehler verwirft die Nachricht. 13 ungültige Nachrichten in den Vektoren. |
+| N5 | Eine Frage mit gefälschtem Absender lässt einen Knoten an Dritte senden. | Höchstens 20 Antworten pro Sekunde; eine Antwort ist etwa 1,5- bis 2-mal so groß wie die Frage. |
+| N6 | Die Uhren von Sucher und Knoten können um einen Tag auseinanderliegen. | Der Sucher fragt nach heute, gestern und morgen; der Knoten antwortet nur für heute. Test mit der Uhr des Suchers einen Tag zurück. |
+| N7 | Unter Windows löste ein Lauschen auf 0.0.0.0:5353 eine Firewall-Abfrage aus. | Tests unter Windows nur per Unicast auf Loopback (`--mdns 127.0.0.1:0`, `--mdns-at`); echtes Multicast in Kubernetes (`interop/k8s-mdns.ts`, ein Pod, alle drei Sprachen). Die Test-Peers starten mDNS nur mit `--mdns`. |
+| N8 | mDNS an- und abschalten. | `mdns` in `node.json`, Standard `true` (wie in Abschnitt 20 vorgeschlagen); in `admin.config.get`, nicht in `.set`. |
+| N9 | Der Interop-Test der Knoten aus `node.json` schlug im Profil `pq` plötzlich fehl, auch auf dem Stand von 4.5: Die Clients brauchen dort mehr Handshakes und kamen schneller als `handshakeRate` (10/s pro IP) erlaubt; ob es reichte, hing von der Lage des Sekundenfensters ab (Audit `rejected:rate`). | Der Knoten verhielt sich richtig. Der Test setzt `handshakeRate` auf 1000; er prüft die Verwaltung, nicht die Grenzen. |
+
+Offen bleiben: IPv6-Multicast (`ff02::fb`); in Rust bei `0.0.0.0` nur die Adresse der
+Standardroute; ein echtes LAN mit mehreren Rechnern; Auskunft und Widerrufe über alle
+Knoten (14.4).

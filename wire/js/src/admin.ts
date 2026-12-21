@@ -292,6 +292,7 @@ export function configValue(c: NodeConfigFile): Value {
 		metadata: c.metadata,
 		local: c.local,
 		adminRemote: c.adminRemote,
+		mdns: c.mdns,
 	};
 }
 

@@ -44,7 +44,8 @@
         },
         "metadata": 1,
         "local": null,
-        "adminRemote": false
+        "adminRemote": false,
+        "mdns": true
       }
     },
     {
@@ -73,6 +74,7 @@
         "metadata": 2,
         "local": "admin.sock",
         "adminRemote": true,
+        "mdns": false,
         "announce": [
           "/dns4/knoten.example.org/tcp/443",
           "/ip6/2001:db8::1/tcp/4100"
@@ -117,7 +119,8 @@
         },
         "metadata": 2,
         "local": "admin.sock",
-        "adminRemote": true
+        "adminRemote": true,
+        "mdns": false
       }
     },
     {
@@ -164,7 +167,8 @@
         },
         "metadata": 1,
         "local": null,
-        "adminRemote": false
+        "adminRemote": false,
+        "mdns": true
       }
     },
     {
@@ -208,7 +212,8 @@
         },
         "metadata": 1,
         "local": null,
-        "adminRemote": false
+        "adminRemote": false,
+        "mdns": true
       }
     },
     {
@@ -243,7 +248,8 @@
         },
         "metadata": 1,
         "local": null,
-        "adminRemote": false
+        "adminRemote": false,
+        "mdns": true
       }
     },
     {
@@ -283,7 +289,8 @@
         },
         "metadata": 1,
         "local": null,
-        "adminRemote": false
+        "adminRemote": false,
+        "mdns": true
       }
     },
     {
@@ -329,7 +336,8 @@
         },
         "metadata": 1,
         "local": null,
-        "adminRemote": false
+        "adminRemote": false,
+        "mdns": true
       }
     },
     {
@@ -535,7 +543,8 @@
         },
         "metadata": 1,
         "local": null,
-        "adminRemote": false
+        "adminRemote": false,
+        "mdns": true
       }
     },
     {
@@ -575,7 +584,8 @@
         },
         "metadata": 1,
         "local": null,
-        "adminRemote": false
+        "adminRemote": false,
+        "mdns": true
       }
     },
     {
@@ -853,6 +863,21 @@
       ]
     },
     {
+      "name": "mdns kein bool",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mdns": 1
+      },
+      "issues": [
+        [
+          "mdns",
+          "type"
+        ]
+      ]
+    },
+    {
       "name": "metadata 0",
       "input": {
         "v": 1,
@@ -889,7 +914,8 @@
         },
         "metadata": 0,
         "local": null,
-        "adminRemote": false
+        "adminRemote": false,
+        "mdns": true
       }
     },
     {
@@ -974,7 +1000,8 @@
         },
         "metadata": 1,
         "local": false,
-        "adminRemote": false
+        "adminRemote": false,
+        "mdns": true
       }
     },
     {
@@ -1014,7 +1041,8 @@
         },
         "metadata": 1,
         "local": null,
-        "adminRemote": false
+        "adminRemote": false,
+        "mdns": true
       }
     },
     {

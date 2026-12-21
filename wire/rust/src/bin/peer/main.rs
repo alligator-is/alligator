@@ -73,6 +73,8 @@ fn text(s: &str) -> Value {
 
 /// Methoden aus dem Beispiel in SPEC 8.9 anbieten (Server mit `--access`).
 static WITH_EXAMPLE: AtomicBool = AtomicBool::new(false);
+/// node.json mit "mdns": false (mDNS bleibt dann aus, auch mit --mdns).
+static MDNS_OFF: AtomicBool = AtomicBool::new(false);
 
 /// Admin-API anbieten (Server mit `--config`).
 static ADMIN: std::sync::OnceLock<Arc<AdminState>> = std::sync::OnceLock::new();
@@ -212,6 +214,10 @@ async fn main() {
         .map(|t| parse_access(&t).unwrap_or_else(|e| fail(&format!("{e:?}"))))
         .unwrap_or_default();
     let config_access = node.as_ref().is_some_and(|n| !n.access.is_empty());
+    MDNS_OFF.store(
+        node.as_ref().is_some_and(|n| !n.config.mdns),
+        Ordering::Relaxed,
+    );
     WITH_EXAMPLE.store(
         arg(&args, "--access").is_some() || config_access,
         Ordering::Relaxed,
@@ -292,6 +298,16 @@ async fn main() {
             set_announce(&lookup, addrs);
         }
         serve(&addr, cfg, hello, rpc, limits, local_at, lookup).await
+    } else if let Some(t) = arg(&args, "--mdns-find") {
+        let target = parse_peer_id_text(&t).unwrap_or_else(|_| fail("Peer-ID ungültig"));
+        let at = arg(&args, "--mdns-at").map(|a| {
+            use std::net::ToSocketAddrs;
+            a.to_socket_addrs()
+                .ok()
+                .and_then(|mut i| i.next())
+                .unwrap_or_else(|| fail("--mdns-at ungültig"))
+        });
+        println!("{}", mdns_client(cfg, target, at).await);
     } else if let Some(path) = arg(&args, "--local") {
         let remote = parse_peer_id_text(&arg(&args, "--remote").unwrap_or_default())
             .unwrap_or_else(|_| fail("Peer-ID ungültig"));
@@ -655,6 +671,44 @@ async fn token_measure(
     close_rpc(&c);
 }
 
+/// mDNS (PLANUNG 4.6, gleich wie in js/src/bin/peer.ts): `target` suchen, wählen, echo.
+async fn mdns_client(
+    mut cfg: HandshakeConfig<'static>,
+    target: PeerId,
+    at: Option<std::net::SocketAddr>,
+) -> String {
+    let addrs = find_mdns(MdnsFindOptions {
+        k_net: net_key(cfg.app_key),
+        peer: target.clone(),
+        to: at,
+        timeout: Duration::from_secs(3),
+        now_ms: None,
+    })
+    .await
+    .unwrap_or_else(|e| fail(&format!("mDNS: {e}")));
+    if !addrs.is_empty() {
+        let svc = service();
+        let hello = Hello {
+            manifest_hash: svc.manifest_hash.clone(),
+            ..Hello::default()
+        };
+        let target: &'static PeerId = Box::leak(Box::new(target));
+        cfg.remote = Some(target);
+        let sc = connect_addrs(&addrs, &cfg, &hello)
+            .await
+            .unwrap_or_else(|e| fail(&format!("wählen: {e:?}")));
+        let c = serve_rpc(sc, Some(svc), RpcConfig::default());
+        let v = invoke_name(&c, "echo", vec![text("hi")])
+            .await
+            .unwrap_or_else(|e| fail(&format!("echo: {e}")));
+        if v != text("hi") {
+            fail("echo");
+        }
+        close_rpc(&c);
+    }
+    format!("ok mdns addrs={}", addrs.len())
+}
+
 /// Adressen finden (PLANUNG 4.5, gleich wie in js/src/bin/peer.ts): den Knoten nach dem
 /// Record von `target` fragen, übernehmen, filtern, wählen und echo aufrufen.
 async fn find_client(
@@ -815,7 +869,31 @@ async fn serve(
             .unwrap_or_else(|e| fail(&format!("join: {e}")));
         _join = Some(j);
     }
-    println!("listening {} {}", bound, peer_id_text(&id.peer_id));
+    // mDNS (4.6): nur mit --mdns; in node.json abschaltbar mit "mdns": false
+    let mut mdns_at = String::new();
+    let mut _mdns = None;
+    if let Some(m) = arg(&args, "--mdns")
+        && !MDNS_OFF.load(Ordering::Relaxed)
+    {
+        let ip = bound.ip().to_string();
+        let r = serve_mdns(MdnsServeOptions {
+            k_net: net_key(cfg.app_key),
+            peer: id.peer_id.clone(),
+            tcp_port: bound.port(),
+            ips: Arc::new(move || local_ips(&ip)),
+            bind: (m != "multicast").then(|| m.parse().unwrap_or_else(|_| fail("--mdns ungültig"))),
+        })
+        .await
+        .unwrap_or_else(|e| fail(&format!("mDNS: {e}")));
+        mdns_at = format!(" mdns={}", r.addr.port());
+        _mdns = Some(r);
+    }
+    println!(
+        "listening {} {}{}",
+        bound,
+        peer_id_text(&id.peer_id),
+        mdns_at
+    );
     serve_listener(ln, svc, node()).await
 }
 

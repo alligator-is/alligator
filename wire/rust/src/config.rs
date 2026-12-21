@@ -63,6 +63,8 @@ pub struct NodeConfigFile {
     pub local: Option<Option<String>>,
     /// `admin.roots.*` und `admin.config.set` auch über das Netz (11.1).
     pub admin_remote: bool,
+    /// mDNS im LAN (SPEC 2): auf Fragen nach der verdeckten ID antworten, Standard `true`.
+    pub mdns: bool,
 }
 
 impl NodeConfigFile {
@@ -78,7 +80,7 @@ impl NodeConfigFile {
             "access": self.access, "limits": limits, "metadata": self.metadata,
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
-            "adminRemote": self.admin_remote})
+            "adminRemote": self.admin_remote, "mdns": self.mdns})
     }
 }
 
@@ -96,13 +98,14 @@ type AddIssue<'a> = dyn FnMut(&str, &'static str, String) + 'a;
 /// Höchstens so viele Adressen in `announce` (wie im Record, SPEC 2).
 pub const MAX_ANNOUNCE: usize = 16;
 
-const TOP_KEYS: [&str; 13] = [
+const TOP_KEYS: [&str; 14] = [
     "v",
     "seed",
     "appKey",
     "profile",
     "listen",
     "announce",
+    "mdns",
     "roots",
     "mode",
     "metadata",
@@ -293,6 +296,14 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             None
         }
     };
+    let mdns = match obj.get("mdns") {
+        None => true,
+        Some(J::Bool(b)) => *b,
+        Some(_) => {
+            add("mdns", "type", "„mdns“ muss true oder false sein".into());
+            true
+        }
+    };
     let admin_remote = match obj.get("adminRemote") {
         None => false,
         Some(J::Bool(b)) => *b,
@@ -449,6 +460,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         metadata,
         local,
         admin_remote,
+        mdns,
     })
 }
 

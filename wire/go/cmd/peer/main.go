@@ -95,6 +95,9 @@ func main() {
 	flag.StringVar(&joinRemote, "join-remote", "", "Server: Peer-ID des Knotens aus -join")
 	find := flag.String("find", "", "Client: Record dieser Peer-ID beim Knoten aus -connect suchen, wählen, echo")
 	dialLoopback := flag.Bool("dial-loopback", false, "Client mit -find: Loopback aus fremden Records wählen (nur für Tests)")
+	flag.StringVar(&mdnsFlag, "mdns", "", "Server: mDNS-Responder, „multicast“ oder host:port (Unicast, nur für Tests)")
+	mdnsFind := flag.String("mdns-find", "", "Client: diese Peer-ID per mDNS suchen, wählen, echo")
+	mdnsAt := flag.String("mdns-at", "", "Client mit -mdns-find: Frage per Unicast an host:port (nur für Tests)")
 	flag.Parse()
 	withExample = *accessText != ""
 	// -connect auch als Multiaddr /ip4|ip6|dns…/…/tcp/… (SPEC 2)
@@ -126,6 +129,7 @@ func main() {
 			*level = node.Config.Metadata
 		}
 		withExample = withExample || len(node.Access) > 0
+		mdnsOff = !node.Config.MDNS
 		if *listen == "" && len(node.Config.Listen) > 0 {
 			*listen = wire.ListenHostPort(node.Config.Listen[0])
 		}
@@ -198,6 +202,12 @@ func main() {
 			wire.SetAnnounce(rpc.Lookup, addrs)
 		}
 		serve(*listen, cfg, profile, local, rpc, limits)
+	case *mdnsFind != "":
+		target, err := wire.ParsePeerIDText(*mdnsFind)
+		if err != nil {
+			fail("Peer-ID ungültig")
+		}
+		fmt.Println(mdnsClient(cfg, target, *mdnsAt))
 	case *localFlag != "":
 		p, err := wire.ParsePeerIDText(*remote)
 		if err != nil {
@@ -369,7 +379,22 @@ func serve(addr string, cfg wire.HandshakeConfig, profile wire.Profile, local wi
 			fail("join: " + err.Error())
 		}
 	}
-	fmt.Printf("listening %s %s\n", ln.Addr(), wire.PeerIDText(id.PeerID))
+	// mDNS (4.6): nur mit -mdns; in node.json abschaltbar mit "mdns": false
+	mdnsAt := ""
+	if mdnsFlag != "" && !mdnsOff {
+		a := ln.Addr().(*net.TCPAddr)
+		o := wire.MDNSServeOptions{KNet: wire.NetKey(cfg.AppKey), Peer: id.PeerID, TCPPort: uint16(a.Port),
+			IPs: func() [][]byte { return wire.LocalIPs(a.IP.String()) }}
+		if mdnsFlag != "multicast" {
+			o.Bind = mdnsFlag
+		}
+		r, err := wire.ServeMDNS(o)
+		if err != nil {
+			fail("mDNS: " + err.Error())
+		}
+		mdnsAt = fmt.Sprintf(" mdns=%d", r.Addr().(*net.UDPAddr).Port)
+	}
+	fmt.Printf("listening %s %s%s\n", ln.Addr(), wire.PeerIDText(id.PeerID), mdnsAt)
 	err = wire.ServeListener(context.Background(), ln, svc, nc)
 	fail(fmt.Sprint(err))
 }
@@ -725,6 +750,34 @@ func newAccess(seed []byte, profile wire.Profile, rootHex string, local []wire.A
 
 // accessClient prüft den Zugang wie js/src/bin/peer.ts: zuerst ohne Token (Tokens gelten
 // pro Peer, solange eine Verbindung offen ist, 8.5), dann mit Token im HELLO, dann mit $present.
+var mdnsFlag string
+var mdnsOff bool
+
+// mdnsClient (PLANUNG 4.6, gleich wie in js/src/bin/peer.ts): target per mDNS suchen,
+// wählen und echo aufrufen.
+func mdnsClient(cfg wire.HandshakeConfig, target wire.PeerID, at string) string {
+	ctx := context.Background()
+	addrs, err := wire.FindMDNS(ctx, wire.MDNSFindOptions{KNet: wire.NetKey(cfg.AppKey), Peer: target, To: at})
+	if err != nil {
+		fail("mDNS: " + err.Error())
+	}
+	if len(addrs) > 0 {
+		svc := service()
+		tc := cfg
+		tc.Remote = target
+		sc, err := wire.DialAddrs(ctx, addrs, tc, wire.Hello{ManifestHash: svc.ManifestHash})
+		if err != nil {
+			fail("wählen: " + err.Error())
+		}
+		c := wire.ServeRPC(sc, svc, wire.RPCConfig{})
+		if v, err := wire.InvokeName(ctx, c, "echo", []any{"hi"}); err != nil || v != "hi" {
+			fail(fmt.Sprint("echo: ", v, err))
+		}
+		wire.CloseRPC(c)
+	}
+	return fmt.Sprintf("ok mdns addrs=%d", len(addrs))
+}
+
 // Adressen finden (PLANUNG 4.5, gleich wie in js/src/bin/peer.ts): den Knoten nach dem
 // Record von target fragen, übernehmen, filtern, wählen und echo aufrufen.
 var announceSelf bool
