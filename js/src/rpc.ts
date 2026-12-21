@@ -543,7 +543,7 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 		sendFrame(c, { type: "error", id, code: CODE.badRequest }); // CALL to kind 4: 400 (SPEC 6.2)
 		return true;
 	}
-	if (method >= FIRST_APP_METHOD_ID && !allowed(c, m, args)) {
+	if (method >= FIRST_APP_METHOD_ID && !(isLoadName(m.name) ? loadAllowed(c, m) : allowed(c, m, args))) {
 		auditConn(c, "forbidden", m.name);
 		sendFrame(c, { type: "error", id, code: CODE.forbidden }); // SPEC 8.5
 		return true;
@@ -982,6 +982,22 @@ function allowed(c: RpcConn, m: ServiceMethod, args: Value[]): boolean {
 	if (!c.access) return true;
 	if (!c.peer) return false;
 	return authorize(c.access.authorizer, { peer: c.peer, method: m.name, kind: m.kind ?? KIND.call, args, now: new Date() }).allow;
+}
+
+const isLoadName = (name: string) => name === "node.load.get" || name === "node.load.watch";
+
+/**
+ * May the peer call `node.load.*` (13.5, PLANUNG L10)? With its own right, or when it may call at
+ * least one application method of the node (not `admin.*`, not `node.*`), checked with empty
+ * arguments.
+ */
+function loadAllowed(c: RpcConn, m: ServiceMethod): boolean {
+	if (allowed(c, m, [])) return true;
+	for (const h of c.service.handlers.values()) {
+		if (h.id < FIRST_APP_METHOD_ID || h.name.startsWith("admin.") || h.name.startsWith("node.")) continue;
+		if (allowed(c, h, [])) return true;
+	}
+	return false;
 }
 
 /** Counts the peer, loads the tokens from the HELLO and starts the admission deadline. */

@@ -67,7 +67,18 @@ fn now_ms() -> i64 {
 }
 
 /// Starts the node described by `path` and returns when it listens everywhere.
+/// Name prefixes that belong to the node itself (SPEC 7.1): own methods must not use them.
+pub const NODE_PREFIXES: [&str; 2] = ["admin.", "node."];
+
 pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, String> {
+    for m in &opts.methods {
+        if let Some(p) = NODE_PREFIXES.iter().find(|p| m.name.starts_with(*p)) {
+            return Err(format!(
+                "method {}: the prefix {p} belongs to the node (SPEC 7.1)",
+                m.name
+            ));
+        }
+    }
     let loaded = load_node_config(path).map_err(|e| e.to_string())?;
     let c = loaded.config.clone();
     let setup = Arc::new(node_from_config(&loaded, now_ms())?);
@@ -82,6 +93,27 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     methods.extend(admin_methods(&admin, ADMIN_IDS));
     methods.extend(admin_write_methods(&setup, ADMIN_WRITE_IDS));
     methods.extend(admin_privacy_methods(&setup, &admin, ADMIN_PRIVACY_IDS));
+    if c.load {
+        // load reports only on request of the node (13.5, 14.2)
+        let a = admin.clone();
+        let open = move || {
+            let conns: Vec<RpcConn> = a
+                .conns
+                .lock()
+                .unwrap()
+                .conns
+                .iter()
+                .map(|r| r.conn.clone())
+                .collect();
+            conns.iter().map(|x| crate::rpc::open_calls(x) as u64).sum()
+        };
+        let meter = crate::load::LoadMeter::new(
+            c.hw.clone(),
+            crate::config::limit(&c.limits, "inboundCalls") as u64,
+            open,
+        );
+        methods.extend(crate::load::load_methods(Arc::new(meter)));
+    }
     let svc = create_service(methods).map_err(|e| e.to_string())?;
 
     let conns: Arc<Mutex<Vec<RpcConn>>> = Arc::new(Mutex::new(Vec::new()));

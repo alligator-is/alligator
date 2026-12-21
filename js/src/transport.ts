@@ -208,10 +208,19 @@ async function respondHandshake(socket: Socket, reader: FrameReader, cfg: Handsh
 	return { socket, reader, transport: w.transport!, remoteStatic: rs, initiator: false, live: false, level: 0 };
 }
 
+let sent = 0;
+
+/** Bytes this process has sent over all secure connections (for `node.load.*`, PLANUNG L12). */
+export function bytesSent(): number {
+	return sent;
+}
+
 /** Encrypts a plaintext (at most 65519 bytes) and sends it. */
 export function send(conn: SecureConn, plaintext: Uint8Array): void {
 	if (plaintext.length > MAX_PLAINTEXT) throw alligatorError("message-too-large", "plaintext larger than 65519 bytes");
-	conn.socket.write(encodeFrame(encryptWithAd(conn.transport.send, EMPTY, plaintext)));
+	const frame = encodeFrame(encryptWithAd(conn.transport.send, EMPTY, plaintext));
+	sent += frame.length;
+	conn.socket.write(frame);
 }
 
 /** Next message. MAC errors and invalid lengths close the connection silently (SPEC 5.1). */

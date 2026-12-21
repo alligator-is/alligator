@@ -130,6 +130,12 @@ const choice: Array<{ name: string; needs?: Value; providers: P[]; random?: [num
 		random: [[0.5, 0.5]],
 	},
 	{
+		name: "load without ram and net: power 0.5, need for free values met (0.64)",
+		needs: { should: { ram: 2048, net: { up: 1000 } }, important: ["ram", "net"] },
+		providers: [{ id: 1, rtt: 1, load: { cpu: 50, open: 0, max: 64 } }, { id: 2, rtt: 1, load: L(50, 1024, 5000, 0, 64) }],
+		random: [[0.5, 0.5]],
+	},
+	{
 		name: "draw: weights by f, the smaller cost of the two wins",
 		providers: [
 			{ id: 1, rtt: 1, load: L(100, 4096, 5000, 0, 64, { hw: { cpu: { score: 400 } } }) },
@@ -162,6 +168,7 @@ const choiceCases = choice.map((c) => {
 const parse: Array<[string, "load" | "hw" | "needs", Value]> = [
 	["load full", "load", L(70, 1024, 300, 2, 64, { gpu: 40, vram: 4096, hw: gpuHw })],
 	["load without cpu (0.63)", "load", L(undefined, 1024, 300, 2, 64)],
+	["load with only open and max (0.64)", "load", { open: 0, max: 64 }],
 	["load cpu over 100", "load", L(101, 1024, 300, 2, 64)],
 	["load ram missing", "load", { cpu: 50, net: 1, open: 0, max: 1 }],
 	["load negative open", "load", L(50, 1024, 300, -1, 64)],

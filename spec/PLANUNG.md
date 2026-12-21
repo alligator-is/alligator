@@ -1221,7 +1221,7 @@ liefert das erwartete Ergebnis; ohne Recht auf den Flow gibt es `403`.
 ## 10. Verbindungen: automatischer Aufbau, NAT-Traversal, Lastverteilung – ✅ übernommen in SPEC 0.8 (Abschnitt 13)
 
 In der SPEC zusätzlich: Lastverteilung auch für Streams und `notify` sowie Meldung der
-freien Leistung (CPU, Arbeitsspeicher, Bandbreite) mit `load.get`/`load.watch` und
+freien Leistung (CPU, Arbeitsspeicher, Bandbreite) mit `node.load.get`/`node.load.watch` und
 Auswahl nach erwarteter Wartezeit (SPEC 13.5).
 
 Entscheidung vom 2026-12-20: **kein libp2p.** Alles in diesem Abschnitt sind eigene
@@ -1534,7 +1534,7 @@ Personendaten sollte eine Fachperson für Datenschutz draufschauen.
 | Widerrufe | Revocation-IDs, indirekt einem Holder zuordenbar | `$revocations`, bei allen Knoten |
 | Adress-Records | Peer-ID, IP-Adressen, Zeitpunkte | Cache, `$lookup`, pkarr (weltweite DHT) |
 | Relay | wer mit wem wann verbunden ist | Relay-Knoten |
-| Lastmeldungen | Auslastung eines Geräts | `load.*` |
+| Lastmeldungen | Auslastung eines Geräts | `node.load.*` |
 | Workflow-Läufe | Aufrufer und Zeitpunkt | Flow-Host |
 | Inhalte der Aufrufe | beliebig, Sache der Anwendung | Ende-zu-Ende verschlüsselt unterwegs |
 
@@ -1701,7 +1701,7 @@ Ergänzt SPEC 13.5. Bisher kennt sie nur **freie** CPU, RAM und Bandbreite. Es f
 
 ### 18.1 Ausstattung melden (neu, selten geändert)
 
-`load.get` liefert zusätzlich einmal pro Verbindung die Ausstattung `hw`; `load.watch`
+`node.load.get` liefert zusätzlich einmal pro Verbindung die Ausstattung `hw`; `node.load.watch`
 schickt sie nur, wenn sie sich ändert.
 
 ```
@@ -1785,7 +1785,7 @@ Die Anwendung KANN den Bedarf beim Aufruf überschreiben, z. B.
   - Die gemessene Dauer zählt mehr als die Meldung (18.4, Punkt 4).
   - Der Vorteil aus einer Meldung ist begrenzt: `f` höchstens 8.
 - **Wiedererkennbarkeit:** `hw` gibt es nur in groben Klassen. Es geht nur an Peers mit
-  Recht auf `load.*` (wie bisher). Ein Knoten KANN `hw` ganz weglassen und wird dann wie
+  Recht auf `node.load.*` (wie bisher). Ein Knoten KANN `hw` ganz weglassen und wird dann wie
   ein Gerät mit 100 Punkten behandelt.
 - **Kosten:** `hw` etwa 40–80 Byte einmal pro Verbindung; `load` wächst um etwa 8 Byte.
   Im Leerlauf weiterhin 0 Byte.
@@ -2901,8 +2901,8 @@ Schatten, der den Klick schluckte).
 ## 64. Vorschlag: Kandidaten der Lastverteilung in der App (geplant)
 
 Wunsch: „könnte man auch Load-Balancing-Kandidaten, die besten, anzeigen, je nachdem was
-man machen will?“ Voraussetzung ist die Lastverteilung im Code (SPEC 13.5: `load.get`,
-`load.watch`, `needs`, Auswahl nach erwarteter Wartezeit); bisher steht sie nur in der
+man machen will?“ Voraussetzung ist die Lastverteilung im Code (SPEC 13.5: `node.load.get`,
+`node.load.watch`, `needs`, Auswahl nach erwarteter Wartezeit); bisher steht sie nur in der
 Spezifikation.
 
 | Nr. | Teil | Inhalt |
@@ -2912,7 +2912,7 @@ Spezifikation.
 | K3 | Werte und Gründe | Je Kandidat die freien Werte (`load`) und die Ausstattung (`hw`, grob gerundet), sein Rang und warum ein Knoten wegfällt (`must` nicht erfüllt, Werte unbekannt oder älter als 30 s, Grenze `max` erreicht). |
 | K4 | Aufrufen | „Verteilt aufrufen“ neben dem direkten Aufruf; das Ergebnis nennt den gewählten Anbieter. Direkt bleibt der Normalfall (13.5, „nur auf Wunsch“). |
 | K5 | „einfärben, welche ausgelastet sind und wie viel“ | Jeder Kandidat nach Auslastung eingefärbt (grün frei, gelb mittel, rot ausgelastet; der Engpass unter `important` entscheidet), dazu kleine Balken für belegte CPU, GPU, RAM, Netz und offene Aufrufe (`open`/`max`). Dieselben Farben und Balken auch auf den Knotenkarten der Übersicht und in der Mitte von Netz, sobald ein Knoten `load` meldet. |
-| K6 | „load.get/load.watch, darf man das (DSGVO)?“ | Auslastung eines Geräts einer Person ist über die Peer-ID personenbezogen. Übernommen in SPEC 0.62 (13.5, 14.2): Lastmeldungen standardmäßig aus, ein Knoten bietet sie nur mit `"load": true` an (Server, Rechenknoten); ohne das `404`. Der Aufrufer nutzt die Werte nur für die Auswahl (höchstens 30 s im Speicher, kein Log, keine Platte, keine Weitergabe). Die App zeigt sie live und führt keinen Verlauf. Keine Rechtsberatung: Wer ein Netz mit Geräten von Personen betreibt, prüft das selbst. |
+| K6 | „node.load.get/node.load.watch, darf man das (DSGVO)?“ | Auslastung eines Geräts einer Person ist über die Peer-ID personenbezogen. Übernommen in SPEC 0.62 (13.5, 14.2): Lastmeldungen standardmäßig aus, ein Knoten bietet sie nur mit `"load": true` an (Server, Rechenknoten); ohne das `404`. Der Aufrufer nutzt die Werte nur für die Auswahl (höchstens 30 s im Speicher, kein Log, keine Platte, keine Weitergabe). Die App zeigt sie live und führt keinen Verlauf. Keine Rechtsberatung: Wer ein Netz mit Geräten von Personen betreibt, prüft das selbst. |
 
 Datenschutz: `load` und `hw` sind Metadaten; die Ansicht zeigt nur, was die Knoten ohnehin
 melden, und IDs nach dem Schalter „IDs verdecken“.
@@ -2926,8 +2926,8 @@ einen Aufruf verlangt.
 | Schritt | Inhalt |
 |---|---|
 | 4e.1 Auswahl | Reine Funktionen in TS, Go und Rust, gleich nach Vektoren `vectors/balance.json`: `load`, `hw` und `needs` lesen und prüfen; Filtern nach `must`, Stufen nach `should`; `power`, `f`, `d` (gemessen ab 5 Aufrufen), `cost`; zwei gewichtet ziehen (mit vorgegebenen Zufallszahlen prüfbar); fest nach Schlüssel (Rendezvous); Pausen nach Fehlern und nach `429`; ob ein Aufruf wiederholt werden darf. |
-| 4e.2 Anbieter | `load.get` und `load.watch` in allen drei Knoten, nur mit `"load": true` in `node.json` (Standard aus, 14.2), sonst `404`. Messung von freier CPU und freiem Arbeitsspeicher des Systems (Windows, Linux; sonst unbekannt), freie Bandbreite aus `hw.net.up` minus gemessenem Durchsatz, `open` und `max` aus dem Knoten; `hw` aus `node.json`. Rechte wie 13.5 (zugelassener Peer mit Recht für eine Anwendungsmethode). |
-| 4e.3 Aufrufer | Verteilter Aufruf in den Bibliotheken: Anbieter aus den verbundenen Peers, deren Manifest die Methode hat, und einer Liste der Anwendung; `load.watch` je Anbieter, eigene offene Aufrufe, gemessene Dauer; `call`, `notify`, `source`, `sink`, `duplex` mit Option `balance` (Bedarf überschreibbar, Verfahren `cost`, `roundRobin`, `key`); Wiederholen nach den Regeln. |
+| 4e.2 Anbieter | `node.load.get` und `node.load.watch` in allen drei Knoten, nur mit `"load": true` in `node.json` (Standard aus, 14.2), sonst `404`. Messung von freier CPU und freiem Arbeitsspeicher des Systems (Windows, Linux; sonst unbekannt), freie Bandbreite aus `hw.net.up` minus gemessenem Durchsatz, `open` und `max` aus dem Knoten; `hw` aus `node.json`. Rechte wie 13.5 (zugelassener Peer mit Recht für eine Anwendungsmethode). |
+| 4e.3 Aufrufer | Verteilter Aufruf in den Bibliotheken: Anbieter aus den verbundenen Peers, deren Manifest die Methode hat, und einer Liste der Anwendung; `node.load.watch` je Anbieter, eigene offene Aufrufe, gemessene Dauer; `call`, `notify`, `source`, `sink`, `duplex` mit Option `balance` (Bedarf überschreibbar, Verfahren `cost`, `roundRobin`, `key`); Wiederholen nach den Regeln. |
 | 4e.4 Befehl und Interop | `alligator node call --balance …` über mehrere Knoten; Interop: ein Aufrufer in jeder Sprache verteilt über Anbieter in TS, Go und Rust, ein überlasteter Anbieter wird gemieden, ein ausgefallener pausiert. |
 | 4e.5 App | Kandidaten-Ansicht (Abschnitt 64, K1–K5) mit Einfärbung nach Auslastung. |
 | 4e.6 Gruppen und Zonen | Wünsche: „aus DSGVO-Gründen mehrere Zonen unterstützen“, „Zonen könnten vielleicht auch Gruppen sein“, „so, dass man mit `must` Gruppen angeben kann“, „auch später in anderen Versionen einbauen“. Im Bedarf `"groups": [* tstr]` unter `must` (nur Anbieter mit mindestens einer dieser Gruppen) oder `should` (bevorzugt), z. B. `{"must": {"groups": ["zone:ch", "zone:eu"]}}` oder `["rechenfarm"]`. Der Name der Gruppe ist frei; geprüft wird nur, ob der Anbieter eine der genannten Gruppen hat. `zone:` vor Zonen ist nur eine Empfehlung, damit man sie erkennt und die App sie getrennt zeigen kann; wichtig ist, dass Root und Methoden im ganzen Netz dieselben Namen verwenden. Ein Knoten kann in mehreren Gruppen und Zonen sein. Frage dazu: „ob die Gruppe zone heißt oder anders, ist egal?“ – ja. Die Gruppen eines Anbieters stehen in einem vom Root signierten Token, das der Anbieter selbst hält (Signatur, Ablauf, Widerruf wie in 8); es zählen nur Tokens eines Roots des Aufrufers, keine lokalen Gruppen aus `access.datalog` und keine selbst angegebenen. Anders als sonst prüft der **Aufrufer** das Token des **Anbieters** (vorgelegt beim Verbinden oder auf Anfrage). Dazu eine Vorgabe der Anwendung für alle verteilten Aufrufe (z. B. nur `zone:ch` und `zone:eu`), damit Personendaten nie außerhalb landen. Ohne geprüftes Token gilt `groups` als nicht erfüllt. Nachrüstbar ohne neue Protokollversion dank L8: ältere Aufrufer wählen bei unbekanntem `groups` unter `must` keinen Anbieter. |
@@ -2945,9 +2945,30 @@ Festgelegt für die Umsetzung (Lücken in 13.5, übernommen in SPEC 0.63):
 | L7 | Freie CPU ohne Messung | Ein Knoten, der die CPU nicht messen kann, meldet `cpu` nicht; `cpu` wird dafür in `load` optional und gilt dann als unbekannt (50). |
 | L8 | Erweiterungen in späteren Versionen (z. B. Zonen) | Unbekannte Schlüssel in einer Anforderung gelten unter `must` als nicht erfüllt (der Anbieter wird nicht gewählt, sicher für Datenschutz-Regeln) und werden unter `should` übersprungen; unbekannte Ressourcen in `important` werden übersprungen; unbekannte Felder in `load` und `hw` überlesen. Ein falscher Typ bei einem bekannten Schlüssel bleibt ein Fehler. |
 
+Festgelegt für 4e.2 (übernommen in SPEC 0.64):
+
+| Nr. | Frage | Festlegung |
+|---|---|---|
+| L9 | IDs von `node.load.*` | Vorgabe wie bei `admin.*`: `node.load.get` 57, `node.load.watch` 58; der Aufrufer nimmt die IDs wie immer aus dem Manifest. |
+| L10 | Recht „für mindestens eine Anwendungsmethode“ | Der Knoten prüft `node.load.*` nicht wie sonst über `right("node.load.get")` allein: erlaubt ist der Aufruf, wenn der Peer `node.load.get` bzw. `node.load.watch` ausdrücklich aufrufen darf oder mindestens eine Anwendungsmethode des Knotens (ID ab 8, nicht `admin.*`, nicht `node.*`), geprüft mit leeren Argumenten. Sonst `403`. Ohne `"load": true` fehlen die Methoden im Manifest, also `404`. |
+| L11 | Was der Knoten nicht messen kann | Er lässt es weg: neben `cpu` werden auch `ram` und `net` in `load` optional und gelten dann als unbekannt (Leistung 0,5, Bedarf an freien Werten erfüllt). |
+| L12 | Messung | CPU frei = Anteil der Leerlaufzeit aller Kerne seit der letzten Messung (Basis rückt höchstens jede Sekunde nach), abgerundet auf 10 %; RAM frei = verfügbarer Arbeitsspeicher des Systems, abgerundet auf 64 MB (Windows: `GlobalMemoryStatusEx`/`GetSystemTimes`, Linux: `/proc/meminfo` `MemAvailable` und `/proc/stat`, sonst weglassen; TS über `node:os`). `net` nur mit `hw.net`: `hw.net.up` minus dem, was der Prozess über alle Verbindungen gesendet hat (KB/s seit der letzten Messung), nicht unter 0, abgerundet auf 10 % von `hw.net.up`. GPU wird nicht gemessen (`gpu`, `vram` fehlen); `hw.gpu` aus `node.json` wird gemeldet. `open` = offene eingehende Aufrufe über alle Verbindungen, `max` = `limits.inboundCalls`. |
+| L13 | Wann `node.load.watch` ein Item sendet | Erstes Item sofort, mit `hw`. Danach prüft der Knoten jede Sekunde und sendet höchstens alle 5 s, wenn sich `cpu` um mindestens 10 Prozentpunkte, `ram` oder `net` um mindestens 10 % des letzten gesendeten Werts, `open` um mindestens 10 % von `max` (mindestens 1) oder `max` überhaupt geändert hat, oder ein Wert dazukommt oder wegfällt. Ein zweites `node.load.watch` auf derselben Verbindung: `429`. |
+| L14 | Schlüssel in `node.json` | `load`: `true` oder `false` (Standard `false`, sonst `type`). `hw`: Form aus 13.5 oder `null` (Standard); kein Objekt ist `type`, unbekannte Schlüssel darin sind `unknown` mit Pfad (z. B. `hw.cpu.smt`), jeder andere Fehler `format` an `hw`. Beide in `admin.config.get`, nicht in `.set`. |
+| L15 | Name der Lastmeldungen | Fragen: „ist load vielleicht der falsche Name, wenn eine Methode load heißt, kollidiert das dann?“ und „node.load.* ist glaub besser oder anderer Name, welcher nicht load heißt“. Die Methoden heißen `node.load.get` (57) und `node.load.watch` (58); die Präfixe `admin.` und `node.` gehören dem Knoten (SPEC 7.1), eigene Methoden mit diesem Anfang lehnen `runNode`/`RunNode`/`run_node` beim Start ab. `load`, `load.x` und alle anderen Namen sind frei. Der Schlüssel `load` in `node.json` bleibt (er ist keine Methode). Wunsch dazu: „node verwenden für node-spezifische Funktionen, admin für admin“: `node.` für Funktionen des Knotens, die berechtigte Peers nutzen, `admin.` für die Verwaltung. |
+| L16 | API-Gateways | Frage: „falls man API-Gateways machen will, könnten die kollidieren“. Nur bei `admin.*` und `node.*` eines Knotens dahinter: Unter dem bloßen Namen antwortet immer der Gateway selbst (seine Verwaltung, seine Last). Ein Gateway reicht Anwendungsmethoden unter demselben Namen weiter und die Methoden des Knotens dahinter nur mit eigenem Vorsatz, z. B. `lager-1/node.load.get` (`/` ist in Namen erlaubt, 8.3; der Start lehnt nur Namen ab, die mit `admin.` oder `node.` beginnen). Verteilt ein Gateway selbst auf mehrere Knoten, meldet sein `node.load.*` seine eigene Last; eine zusammengefasste Last der Knoten dahinter ist eine spätere Erweiterung. Frage dazu: „wenn eine API die gleichen Methoden hat?“: Auf einem Knoten ist jeder Name eindeutig (Manifest); auf verschiedenen Knoten sind gleiche Namen erwünscht (darauf baut die Lastverteilung). Tun gleichnamige Methoden zweier gebündelter APIs Verschiedenes, gibt der Gateway sie mit Vorsatz weiter (`lager-1/bild.rendern`, `lager-2/bild.rendern`), sonst unter einem Namen und verteilt. In SPEC 7.1 (0.64). |
+
 Erledigt 4e.1 (2026-12-21): Auswahl in `js/src/balance.ts`, `go/balance.go` und
 `rust/src/balance.rs`, Vektoren aus `js/examples/balance-vectors.ts` in
 `spec/vectors/balance.json` (15 Auswahl-Fälle, 19 Lese-Fälle, 5 Abläufe für Ausfälle,
 36 Antworten zum Wiederholen, Mittelwert). L1–L8 in SPEC 0.63 übernommen.
 Geprüft: JS 168 Tests, Go alle Pakete grün, Rust 192 Tests, clippy ohne Warnung.
+
+Erledigt 4e.2 (2026-12-21): `node.load.get` und `node.load.watch` in `js/src/load.ts`, `go/load.go`
+(Messung in `load_windows.go`, `load_linux.go`, sonst weggelassen) und `rust/src/load.rs`,
+eingehängt in `runNode`/`RunNode`/`run_node` nur mit `"load": true`; Rechte nach L10 in der
+Aufrufschicht; gesendete Bytes zählt die Transportschicht. `node.json` mit `load` und `hw`
+(8 neue Fälle in `vectors/config.json`), beide in `admin.config.get`. Eigene Methoden mit
+`admin.` oder `node.` am Anfang lehnt der Start ab (L15). L9–L16 in SPEC 0.64 übernommen.
+Geprüft: JS 173 Tests, Go alle Pakete grün, Rust 197 Tests (mit der App), clippy ohne Warnung.
 

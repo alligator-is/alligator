@@ -317,3 +317,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Wiederholen). Schlüssel späterer Versionen gelten unter `must` als nicht erfüllt, damit
   z. B. Gruppen als Bedarf ohne neue Protokollversion dazukommen. PLANUNG.md, Abschnitt
   65; SPEC 0.63.
+- Lastverteilung, Schritt 4e.2: Knoten melden mit `"load": true` in `node.json` ihre freie
+  CPU, ihren freien Arbeitsspeicher und ihre freie Bandbreite (`node.load.get`, `node.load.watch`)
+  samt Ausstattung aus `hw`; nur an Peers, die dort eine Anwendungsmethode aufrufen
+  dürfen. Die Präfixe `admin.` und `node.` gehören dem Knoten. SPEC 0.64.

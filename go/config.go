@@ -64,7 +64,14 @@ type NodeConfigFile struct {
 	MDNS bool `json:"mdns"`
 	// Pkarr: pkarr relays (SPEC 2); empty = off (default, 14.2).
 	Pkarr []string `json:"pkarr"`
+	// Load: offer node.load.get and node.load.watch (13.5, 14.2); default false.
+	Load bool `json:"load"`
+	// Hw: equipment for node.load.* (13.5); nil = none given.
+	Hw *Hw `json:"hw"`
 }
+
+// hwKeys are the known keys of hw (13.5); others are "unknown" in node.json.
+var hwKeys = map[string][]string{"": {"cpu", "ram", "gpu", "net"}, "cpu": {"cores", "score"}, "gpu": {"vram", "score", "api"}, "net": {"up", "down"}}
 
 // ConfigIssue is a finding of the check. Code: missing, type, range, format, unknown,
 // duplicate, profile, conflict.
@@ -136,7 +143,7 @@ func IsRelayURL(s string) bool {
 // MaxAnnounce is the largest number of addresses in announce (as in the record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "hw"}
 
 // namePattern: names according to SPEC 8.3, only ASCII letters, digits and _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
@@ -287,6 +294,47 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 			add("mdns", "type", "\"mdns\" must be true or false")
 		}
 	}
+	load := false
+	if v, present := obj["load"]; present {
+		if b, ok := v.(bool); ok {
+			load = b
+		} else {
+			add("load", "type", "\"load\" must be true or false")
+		}
+	}
+	var hw *Hw
+	if v, present := obj["hw"]; present && v != nil {
+		h, ok := v.(map[string]any)
+		if !ok {
+			add("hw", "type", "\"hw\" must be an object or null")
+		} else {
+			unknownIn := func(v any, allowed []string, path string) {
+				m, ok := v.(map[string]any)
+				if !ok {
+					return
+				}
+				for k := range m {
+					if !slices.Contains(allowed, k) {
+						add(path+"."+k, "unknown", fmt.Sprintf("unknown key %q", k))
+					}
+				}
+			}
+			unknownIn(h, hwKeys[""], "hw")
+			unknownIn(h["cpu"], hwKeys["cpu"], "hw.cpu")
+			unknownIn(h["net"], hwKeys["net"], "hw.net")
+			if list, ok := h["gpu"].([]any); ok {
+				for i, g := range list {
+					unknownIn(g, hwKeys["gpu"], fmt.Sprintf("hw.gpu[%d]", i))
+				}
+			}
+			parsed, err := ParseHw(h)
+			if err != nil {
+				add("hw", "format", err.Error())
+			} else {
+				hw = parsed
+			}
+		}
+	}
 	adminRemote := false
 	if v, present := obj["adminRemote"]; present {
 		if b, ok := v.(bool); ok {
@@ -421,7 +469,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, MDNS: mdns, Pkarr: pkarr}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, MDNS: mdns, Pkarr: pkarr, Load: load, Hw: hw}, nil
 }
 
 // AccessFact is a local group right (SPEC 8.4): group_right or group_prefix.

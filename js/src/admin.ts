@@ -9,6 +9,7 @@
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { hwValue } from "./balance.ts";
 import { canonicalIp, type AuditEntry, auditEntryValue, type AuditLog, watchAudit } from "./audit.ts";
 import { addRoot, checkToken, removeRoot, revoke, setAccess, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { equalBytes, toHex } from "./bytes.ts";
@@ -294,6 +295,8 @@ export function configValue(c: NodeConfigFile): Value {
 		adminRemote: c.adminRemote,
 		mdns: c.mdns,
 		pkarr: c.pkarr,
+		load: c.load,
+		hw: c.hw === null ? null : hwValue(c.hw),
 	};
 }
 

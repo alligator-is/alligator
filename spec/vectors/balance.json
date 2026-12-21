@@ -1143,6 +1143,73 @@
 			}
 		},
 		{
+			"name": "load without ram and net: power 0.5, need for free values met (0.64)",
+			"needs": {
+				"should": {
+					"ram": 2048,
+					"net": {
+						"up": 1000
+					}
+				},
+				"important": [
+					"ram",
+					"net"
+				]
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 50,
+						"open": 0,
+						"max": 64
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 50,
+						"ram": 1024,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 101
+					},
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"tier": 1,
+						"f": 0.5,
+						"d": 100,
+						"cost": 101
+					}
+				],
+				"excluded": [],
+				"picks": [
+					{
+						"u1": 0.5,
+						"u2": 0.5,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					}
+				],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
 			"name": "draw: weights by f, the smaller cost of the two wins",
 			"providers": [
 				{
@@ -1317,10 +1384,10 @@
 			"ok": true,
 			"result": {
 				"load": {
-					"ram": 1024,
-					"net": 300,
 					"open": 2,
 					"max": 64,
+					"ram": 1024,
+					"net": 300,
 					"cpu": 70,
 					"gpu": 40,
 					"vram": 4096
@@ -1360,9 +1427,24 @@
 			"ok": true,
 			"result": {
 				"load": {
-					"ram": 1024,
-					"net": 300,
 					"open": 2,
+					"max": 64,
+					"ram": 1024,
+					"net": 300
+				}
+			}
+		},
+		{
+			"name": "load with only open and max (0.64)",
+			"what": "load",
+			"value": {
+				"open": 0,
+				"max": 64
+			},
+			"ok": true,
+			"result": {
+				"load": {
+					"open": 0,
 					"max": 64
 				}
 			}
@@ -1388,7 +1470,15 @@
 				"open": 0,
 				"max": 1
 			},
-			"ok": false
+			"ok": true,
+			"result": {
+				"load": {
+					"open": 0,
+					"max": 1,
+					"net": 1,
+					"cpu": 50
+				}
+			}
 		},
 		{
 			"name": "load negative open",
@@ -1416,10 +1506,10 @@
 			"ok": true,
 			"result": {
 				"load": {
-					"ram": 1024,
-					"net": 300,
 					"open": 0,
 					"max": 64,
+					"ram": 1024,
+					"net": 300,
 					"cpu": 50
 				}
 			}

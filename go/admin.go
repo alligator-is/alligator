@@ -53,6 +53,21 @@ type AdminState struct {
 	nextID   int
 }
 
+// OpenIncoming sums the open calls over all connections in admin.peers (for node.load.*, 13.5).
+func (s *AdminState) OpenIncoming() uint64 {
+	s.mu.Lock()
+	conns := make([]*RPCConn, len(s.conns))
+	for i, r := range s.conns {
+		conns[i] = r.Conn
+	}
+	s.mu.Unlock()
+	n := 0
+	for _, c := range conns {
+		n += OpenCalls(c)
+	}
+	return uint64(n)
+}
+
 // NewAdmin creates the state; uptime counts from now.
 func NewAdmin(peerID PeerID, profile Profile, level int, audit *AuditLog, now time.Time) *AdminState {
 	return &AdminState{PeerID: peerID, Profile: profile, Level: level, Started: now, Audit: audit, watchers: map[int]func(*PeerRecord, int64){}}

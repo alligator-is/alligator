@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -61,7 +62,17 @@ type serveFunc func(context.Context, net.Listener, *Service, NodeConfig) error
 
 // RunNode starts the node described by path and returns when it listens everywhere. On
 // an error everything started so far is stopped again.
+// NodePrefixes are name prefixes that belong to the node itself (SPEC 7.1).
+var NodePrefixes = []string{"admin.", "node."}
+
 func RunNode(path string, opts RunOptions) (*RunningNode, error) {
+	for _, m := range opts.Methods {
+		for _, p := range NodePrefixes {
+			if strings.HasPrefix(m.Name, p) {
+				return nil, fmt.Errorf("alligator: method %s: the prefix %s belongs to the node (SPEC 7.1)", m.Name, p)
+			}
+		}
+	}
 	loaded, err := LoadNodeConfig(path)
 	if err != nil {
 		return nil, err
@@ -77,6 +88,9 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)
 	methods = append(methods, AdminWriteMethods(setup, AdminWriteIDs)...)
 	methods = append(methods, AdminPrivacyMethods(setup, admin, DefaultAdminPrivacyIDs)...)
+	if c.Load { // load reports only on request of the node (13.5, 14.2)
+		methods = append(methods, LoadMethods(NewLoadMeter(c.Hw, uint64(c.Limits.InboundCalls), admin.OpenIncoming))...)
+	}
 	svc, err := NewService(methods)
 	if err != nil {
 		return nil, err

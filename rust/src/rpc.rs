@@ -888,7 +888,14 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
         send_error(c, id, CODE_BAD_REQUEST); // CALL to kind 4: 400 (SPEC 6.2)
         return true;
     }
-    if method >= FIRST_APP_METHOD_ID && !allowed(c, &name, handler_kind(&h), &args) {
+    let permitted = || {
+        if crate::load::is_load_method(&name) {
+            load_allowed(c, &name, handler_kind(&h))
+        } else {
+            allowed(c, &name, handler_kind(&h), &args)
+        }
+    };
+    if method >= FIRST_APP_METHOD_ID && !permitted() {
         audit_conn(c, "forbidden", &name);
         send_error(c, id, CODE_FORBIDDEN); // SPEC 8.5
         return true;
@@ -1597,6 +1604,19 @@ fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// May the peer call `node.load.*` (13.5, PLANUNG L10)? With its own right, or when it may call at
+/// least one application method of the node (not `admin.*`, not `node.*`), checked with empty
+/// arguments.
+fn load_allowed(c: &RpcConn, name: &str, kind: u8) -> bool {
+    allowed(c, name, kind, &[])
+        || c.service.handlers.iter().any(|(id, (n, h))| {
+            *id >= FIRST_APP_METHOD_ID
+                && !n.starts_with("admin.")
+                && !n.starts_with("node.")
+                && allowed(c, n, handler_kind(h), &[])
+        })
 }
 
 /// May the peer call this application method? Without access: yes.

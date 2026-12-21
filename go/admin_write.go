@@ -117,7 +117,14 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 	for i, x := range c.Pkarr {
 		pkarr[i] = x
 	}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "mdns": c.MDNS, "pkarr": pkarr}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw)}
+}
+
+func hwOrNil(h *Hw) any {
+	if h == nil {
+		return nil
+	}
+	return HwValue(h)
 }
 
 // GroupsValue: groups for admin.groups.ls, [name, [* method], [* prefix]] by name.

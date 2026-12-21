@@ -68,12 +68,13 @@ pub struct Hw {
     pub net: Option<HwNet>,
 }
 
-/// Free resources of a provider; `cpu` is optional since 0.63 (PLANUNG L7).
+/// Free resources of a provider; what a node cannot measure it leaves out (`cpu` optional since
+/// 0.63, `ram` and `net` since 0.64; PLANUNG L7, L11).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Load {
     pub cpu: Option<u64>,
-    pub ram: u64,
-    pub net: u64,
+    pub ram: Option<u64>,
+    pub net: Option<u64>,
     pub open: u64,
     pub max: u64,
     pub gpu: Option<u64>,
@@ -273,8 +274,8 @@ pub fn parse_hw(v: &Value) -> R<Hw> {
 pub fn parse_load(v: &Value) -> R<(Load, Option<Hw>)> {
     let m = map(v, "load")?;
     let load = Load {
-        ram: uint(get(&m, "ram"), "load.ram", MAX_INT)?,
-        net: uint(get(&m, "net"), "load.net", MAX_INT)?,
+        ram: opt(&m, "ram", "load", MAX_INT)?,
+        net: opt(&m, "net", "load", MAX_INT)?,
         open: uint(get(&m, "open"), "load.open", MAX_INT)?,
         max: uint(get(&m, "max"), "load.max", MAX_INT)?,
         cpu: opt(&m, "cpu", "load", 100)?,
@@ -383,6 +384,98 @@ pub fn parse_needs(v: &Value) -> R<Needs> {
     Ok(out)
 }
 
+// ---------- writing ----------
+
+fn text(s: &str) -> Value {
+    Value::Text(s.to_string())
+}
+
+fn int(n: u64) -> Value {
+    Value::Int(n as i128)
+}
+
+/// `hw` as a value for `node.load.*` and `admin.config.get` (only the fields that are given).
+pub fn hw_value(h: &Hw) -> Value {
+    let mut m = Vec::new();
+    if let Some(c) = &h.cpu {
+        let mut x = Vec::new();
+        if let Some(n) = c.cores {
+            x.push((text("cores"), int(n)));
+        }
+        if let Some(n) = c.score {
+            x.push((text("score"), int(n)));
+        }
+        m.push((text("cpu"), Value::Map(x)));
+    }
+    if let Some(n) = h.ram {
+        m.push((text("ram"), int(n)));
+    }
+    if let Some(g) = &h.gpu {
+        let list = g
+            .iter()
+            .map(|g| {
+                Value::Map(vec![
+                    (text("vram"), int(g.vram)),
+                    (text("score"), int(g.score)),
+                    (
+                        text("api"),
+                        Value::Array(g.api.iter().map(|a| text(a)).collect()),
+                    ),
+                ])
+            })
+            .collect();
+        m.push((text("gpu"), Value::Array(list)));
+    }
+    if let Some(n) = &h.net {
+        m.push((
+            text("net"),
+            Value::Map(vec![(text("up"), int(n.up)), (text("down"), int(n.down))]),
+        ));
+    }
+    Value::Map(m)
+}
+
+/// `load` as a value, with `hw` if given (13.5).
+pub fn load_value(l: &Load, hw: Option<&Hw>) -> Value {
+    let mut m = Vec::new();
+    for (k, v) in [
+        ("cpu", l.cpu),
+        ("ram", l.ram),
+        ("net", l.net),
+        ("open", Some(l.open)),
+        ("max", Some(l.max)),
+        ("gpu", l.gpu),
+        ("vram", l.vram),
+    ] {
+        if let Some(v) = v {
+            m.push((text(k), int(v)));
+        }
+    }
+    if let Some(h) = hw {
+        m.push((text("hw"), hw_value(h)));
+    }
+    Value::Map(m)
+}
+
+/// A value as JSON (for `vectors/config.json`): only what `hw_value` produces.
+pub fn value_json(v: &Value) -> serde_json::Value {
+    match v {
+        Value::Int(n) => serde_json::json!(*n as i64),
+        Value::Text(s) => serde_json::json!(s),
+        Value::Array(a) => serde_json::Value::Array(a.iter().map(value_json).collect()),
+        Value::Map(m) => serde_json::Value::Object(
+            m.iter()
+                .filter_map(|(k, v)| match k {
+                    Value::Text(k) => Some((k.clone(), value_json(v))),
+                    _ => None,
+                })
+                .collect(),
+        ),
+        Value::Bool(b) => serde_json::json!(b),
+        _ => serde_json::Value::Null,
+    }
+}
+
 // ---------- choosing ----------
 
 fn fresh(c: &Candidate) -> Option<&Load> {
@@ -454,8 +547,8 @@ pub fn meets(c: &Candidate, req: Option<&Requirement>, strict: bool) -> bool {
             return false;
         }
     }
-    if let (Some(n), Some(l)) = (req.ram, load)
-        && l.ram < n
+    if let (Some(n), Some(free)) = (req.ram, load.and_then(|l| l.ram))
+        && free < n
     {
         return false;
     }
@@ -470,8 +563,8 @@ pub fn meets(c: &Candidate, req: Option<&Requirement>, strict: bool) -> bool {
         }
     }
     if let Some(net) = &req.net {
-        if let (Some(n), Some(l)) = (net.up, load)
-            && l.net < n
+        if let (Some(n), Some(free)) = (net.up, load.and_then(|l| l.net))
+            && free < n
         {
             return false;
         }
@@ -521,18 +614,18 @@ pub fn power(r: &str, c: &Candidate, needs: &Needs) -> f64 {
             };
             load.and_then(|l| l.gpu).unwrap_or(50) as f64 / 100.0 * (score as f64 / 100.0)
         }
-        "ram" => match load {
+        "ram" => match load.and_then(|l| l.ram) {
             None => 0.5,
-            Some(l) => match asked(needs, |q| q.ram) {
-                Some(want) => (l.ram as f64 / want).min(1.0),
-                None => l.ram as f64 / 8192.0,
+            Some(free) => match asked(needs, |q| q.ram) {
+                Some(want) => (free as f64 / want).min(1.0),
+                None => free as f64 / 8192.0,
             },
         },
-        "net" => match load {
+        "net" => match load.and_then(|l| l.net) {
             None => 0.5,
-            Some(l) => match asked(needs, |q| q.net.as_ref().and_then(|n| n.up)) {
-                Some(want) => (l.net as f64 / want).min(1.0),
-                None => l.net as f64 / 10240.0,
+            Some(free) => match asked(needs, |q| q.net.as_ref().and_then(|n| n.up)) {
+                Some(want) => (free as f64 / want).min(1.0),
+                None => free as f64 / 10240.0,
             },
         },
         _ => 0.0,

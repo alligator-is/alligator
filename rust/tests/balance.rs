@@ -49,8 +49,8 @@ fn hw_json(h: &Hw) -> J {
 fn load_json(l: &Load) -> J {
     let mut m = Map::new();
     put(&mut m, "cpu", l.cpu.map(|n| json!(n)));
-    m.insert("ram".into(), json!(l.ram));
-    m.insert("net".into(), json!(l.net));
+    put(&mut m, "ram", l.ram.map(|n| json!(n)));
+    put(&mut m, "net", l.net.map(|n| json!(n)));
     m.insert("open".into(), json!(l.open));
     m.insert("max".into(), json!(l.max));
     put(&mut m, "gpu", l.gpu.map(|n| json!(n)));

@@ -29,8 +29,9 @@ export const RESOURCES: readonly Resource[] = ["cpu", "gpu", "ram", "net"];
 
 export type Gpu = { vram: number; score: number; api: string[] };
 export type Hw = { cpu?: { cores?: number; score?: number }; ram?: number; gpu?: Gpu[]; net?: { up?: number; down?: number } };
-/** Free resources of a provider (`load.get`, items of `load.watch`); `cpu` optional since 0.63 (PLANUNG L7). */
-export type Load = { cpu?: number; ram: number; net: number; open: number; max: number; gpu?: number; vram?: number };
+/** Free resources of a provider (`node.load.get`, items of `node.load.watch`); `cpu` optional since 0.63 (PLANUNG L7). */
+/** Free resources; what a node cannot measure it leaves out (`cpu`, `ram`, `net` optional since 0.63/0.64, PLANUNG L7, L11). */
+export type Load = { cpu?: number; ram?: number; net?: number; open: number; max: number; gpu?: number; vram?: number };
 export type Requirement = {
 	cpu?: { cores?: number; score?: number; free?: number };
 	ram?: number;
@@ -146,10 +147,37 @@ function checkScore(n: number, what: string): number {
 	return n;
 }
 
+/** `hw` as a value for `node.load.*` and `admin.config.get` (only the fields that are given). */
+export function hwValue(h: Hw): Value {
+	const m: { [k: string]: Value } = {};
+	if (h.cpu) {
+		const c: { [k: string]: Value } = {};
+		if (h.cpu.cores !== undefined) c.cores = h.cpu.cores;
+		if (h.cpu.score !== undefined) c.score = h.cpu.score;
+		m.cpu = c;
+	}
+	if (h.ram !== undefined) m.ram = h.ram;
+	if (h.gpu) m.gpu = h.gpu.map((g) => ({ vram: g.vram, score: g.score, api: [...g.api] }));
+	if (h.net) m.net = { up: h.net.up ?? 0, down: h.net.down ?? 0 };
+	return m;
+}
+
+/** `load` as a value, with `hw` if given (13.5). */
+export function loadValue(l: Load, hw?: Hw): Value {
+	const m: { [k: string]: Value } = {};
+	for (const k of ["cpu", "ram", "net", "open", "max", "gpu", "vram"] as const) if (l[k] !== undefined) m[k] = l[k]!;
+	if (hw) m.hw = hwValue(hw);
+	return m;
+}
+
 /** Reads `load` with an optional `hw` (13.5); returns both. */
 export function parseLoad(v: Value): { load: Load; hw?: Hw } {
 	obj(v, "load");
-	const load: Load = { ram: uint(field(v, "ram"), "load.ram"), net: uint(field(v, "net"), "load.net"), open: uint(field(v, "open"), "load.open"), max: uint(field(v, "max"), "load.max") };
+	const load: Load = { open: uint(field(v, "open"), "load.open"), max: uint(field(v, "max"), "load.max") };
+	const ram = optUint(v, "ram", "load");
+	const net = optUint(v, "net", "load");
+	if (ram !== undefined) load.ram = ram;
+	if (net !== undefined) load.net = net;
 	const cpu = optUint(v, "cpu", "load", 100);
 	const gpu = optUint(v, "gpu", "load", 100);
 	const vram = optUint(v, "vram", "load");
@@ -270,13 +298,13 @@ export function meets(c: Candidate, req: Requirement | undefined, strict = true)
 		if (req.cpu.score !== undefined && !(c.hw?.cpu?.score !== undefined && c.hw.cpu.score >= req.cpu.score)) return false;
 		if (req.cpu.free !== undefined && load?.cpu !== undefined && load.cpu < req.cpu.free) return false;
 	}
-	if (req.ram !== undefined && load && load.ram < req.ram) return false;
+	if (req.ram !== undefined && load?.ram !== undefined && load.ram < req.ram) return false;
 	if (req.gpu) {
 		if (!hasGpu(c) || fittingGpus(c, req.gpu).length === 0) return false;
 		if (req.gpu.free !== undefined && load?.gpu !== undefined && load.gpu < req.gpu.free) return false;
 	}
 	if (req.net) {
-		if (req.net.up !== undefined && load && load.net < req.net.up) return false;
+		if (req.net.up !== undefined && load?.net !== undefined && load.net < req.net.up) return false;
 		if (req.net.down !== undefined && !(c.hw?.net?.down !== undefined && c.hw.net.down >= req.net.down)) return false;
 	}
 	return true;
@@ -302,12 +330,12 @@ export function power(r: Resource, c: Candidate, needs: Needs): number {
 			return ((load?.gpu ?? 50) / 100) * (score / 100);
 		}
 		case "ram": {
-			if (!load) return 0.5;
+			if (load?.ram === undefined) return 0.5;
 			const want = asked(needs, (q) => q.ram);
 			return want === undefined ? load.ram / 8192 : Math.min(1, load.ram / want);
 		}
 		case "net": {
-			if (!load) return 0.5;
+			if (load?.net === undefined) return 0.5;
 			const want = asked(needs, (q) => q.net?.up);
 			return want === undefined ? load.net / 10240 : Math.min(1, load.net / want);
 		}

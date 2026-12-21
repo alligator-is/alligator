@@ -38,7 +38,8 @@ func WriteFrame(w io.Writer, msg []byte) error {
 	b := make([]byte, 2+len(msg))
 	binary.BigEndian.PutUint16(b, uint16(len(msg)))
 	copy(b[2:], msg)
-	_, err := w.Write(b)
+	n, err := w.Write(b)
+	bytesSent.Add(uint64(n))
 	return err
 }
 

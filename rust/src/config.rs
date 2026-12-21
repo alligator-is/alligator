@@ -67,6 +67,10 @@ pub struct NodeConfigFile {
     pub mdns: bool,
     /// pkarr relays (SPEC 2); empty = off (default, 14.2).
     pub pkarr: Vec<String>,
+    /// Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`.
+    pub load: bool,
+    /// Equipment for `node.load.*` (13.5); `None` = none given.
+    pub hw: Option<crate::balance::Hw>,
 }
 
 impl NodeConfigFile {
@@ -82,7 +86,9 @@ impl NodeConfigFile {
             "access": self.access, "limits": limits, "metadata": self.metadata,
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
-            "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr})
+            "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr,
+            "load": self.load,
+            "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h)))})
     }
 }
 
@@ -120,7 +126,13 @@ pub fn is_relay_url(s: &str) -> bool {
             .all(|c| (0x21..=0x7e).contains(&c) && c != b'?' && c != b'#')
 }
 
-const TOP_KEYS: [&str; 15] = [
+/// Known keys of `hw` (13.5); others are `unknown` in node.json.
+const HW_TOP: [&str; 4] = ["cpu", "ram", "gpu", "net"];
+const HW_CPU: [&str; 2] = ["cores", "score"];
+const HW_GPU: [&str; 3] = ["vram", "score", "api"];
+const HW_NET: [&str; 2] = ["up", "down"];
+
+const TOP_KEYS: [&str; 17] = [
     "v",
     "seed",
     "appKey",
@@ -136,6 +148,8 @@ const TOP_KEYS: [&str; 15] = [
     "access",
     "limits",
     "adminRemote",
+    "load",
+    "hw",
 ];
 
 /// Name per SPEC 8.3: only ASCII letters, digits and `_ . : / -`, at most 128 bytes.
@@ -327,6 +341,52 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             true
         }
     };
+    let load = match obj.get("load") {
+        None => false,
+        Some(J::Bool(b)) => *b,
+        Some(_) => {
+            add("load", "type", "\"load\" must be true or false".into());
+            false
+        }
+    };
+    let hw = match obj.get("hw") {
+        None | Some(J::Null) => None,
+        Some(J::Object(h)) => {
+            let mut unknown_in = |v: Option<&J>, allowed: &[&str], path: &str| {
+                if let Some(J::Object(m)) = v {
+                    for k in m.keys() {
+                        if !allowed.contains(&k.as_str()) {
+                            add(
+                                &format!("{path}.{k}"),
+                                "unknown",
+                                format!("unknown key \"{k}\""),
+                            );
+                        }
+                    }
+                }
+            };
+            let whole = J::Object(h.clone());
+            unknown_in(Some(&whole), &HW_TOP, "hw");
+            unknown_in(h.get("cpu"), &HW_CPU, "hw.cpu");
+            unknown_in(h.get("net"), &HW_NET, "hw.net");
+            if let Some(J::Array(list)) = h.get("gpu") {
+                for (i, g) in list.iter().enumerate() {
+                    unknown_in(Some(g), &HW_GPU, &format!("hw.gpu[{i}]"));
+                }
+            }
+            match crate::balance::parse_hw(&crate::schema::json_value(&whole)) {
+                Ok(h) => Some(h),
+                Err(e) => {
+                    add("hw", "format", e.to_string());
+                    None
+                }
+            }
+        }
+        Some(_) => {
+            add("hw", "type", "\"hw\" must be an object or null".into());
+            None
+        }
+    };
     let admin_remote = match obj.get("adminRemote") {
         None => false,
         Some(J::Bool(b)) => *b,
@@ -515,6 +575,8 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         admin_remote,
         mdns,
         pkarr,
+        load,
+        hw,
     })
 }
 
@@ -609,6 +671,15 @@ pub fn node_config_schema() -> J {
         "access": {"type": ["string", "null"], "description": "path of access.datalog (groups)"},
         "limits": {"type": "object", "properties": limits, "additionalProperties": false},
         "adminRemote": {"type": "boolean", "default": false, "description": "admin.roots.* and admin.config.set also over the network"},
+        "load": {"type": "boolean", "default": false, "description": "offer node.load.get and node.load.watch (free CPU, RAM and bandwidth) to peers that may call an application method"},
+        "hw": {"type": ["object", "null"], "additionalProperties": false, "description": "equipment for node.load.*; scores are 25 times a power of two, 100 = reference",
+            "properties": {
+                "cpu": {"type": "object", "additionalProperties": false, "properties": {"cores": {"type": "integer", "minimum": 0}, "score": {"type": "integer", "minimum": 25}}},
+                "ram": {"type": "integer", "minimum": 0, "description": "total RAM in MB"},
+                "gpu": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["vram", "score", "api"],
+                    "properties": {"vram": {"type": "integer", "minimum": 0}, "score": {"type": "integer", "minimum": 25}, "api": {"type": "array", "items": {"type": "string"}}}}},
+                "net": {"type": "object", "additionalProperties": false, "required": ["up", "down"], "description": "connection in KB/s",
+                    "properties": {"up": {"type": "integer", "minimum": 0}, "down": {"type": "integer", "minimum": 0}}}}},
     });
     debug_assert_eq!(
         properties.as_object().map(|o| o.len()),

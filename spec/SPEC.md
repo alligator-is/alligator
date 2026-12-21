@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.63)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.64)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -965,6 +965,17 @@ bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen.
   zur gesuchten Peer-ID.
 - `$describe` liefert die Beschreibungen, die nicht ins Manifest gehören (Abschnitt 7),
   z. B. für eine CLI oder den Admin. Ein Knoten DARF eine leere Map liefern.
+- **Präfixe des Knotens** (0.64): Namen, die mit `admin.` oder `node.` beginnen,
+  gehören dem Knoten selbst: `admin.` für die Verwaltung (11.1), `node.` für Funktionen
+  des Knotens, die berechtigte Peers nutzen (zuerst `node.load.*`, 13.5). Eigene Methoden einer
+  Anwendung DÜRFEN nicht so beginnen; die Bibliotheken lehnen sie beim Start des Knotens
+  ab. Alle anderen Namen, z. B. `load`, `load.datei` oder `nodes.liste`, sind frei.
+  Ein **Gateway**, das Methoden anderer Knoten weiterreicht, gibt deren
+  Anwendungsmethoden unter demselben Namen weiter; `admin.*` und `node.*` eines anderen
+  Knotens nur unter einem eigenen Vorsatz wie `lager-1/node.load.get`, denn unter dem
+  bloßen Namen antwortet immer der Gateway selbst (z. B. mit seiner eigenen Last). Tun
+  gleichnamige Anwendungsmethoden zweier gebündelter Knoten Verschiedenes, gibt er sie
+  ebenfalls mit Vorsatz weiter; tun sie dasselbe, unter einem Namen und verteilt (13.5).
 - Mit `$present` reicht ein Peer während einer laufenden Verbindung weitere Tokens nach
   (Abschnitt 8.7). Die Referenzen gelten zusätzlich zu denen aus dem HELLO. Der Knoten
   antwortet erst, wenn er die Tokens geholt und geprüft hat (Ergebnis `null`). Gilt
@@ -1557,7 +1568,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Neuaufbau für statische Schlüssel (4.1) | 2 pro Verbindungswunsch | Verbindungsfehler |
 | gleichzeitige Verbindungsversuche (13.1) | 8 | warten |
 | `nat.dialback` pro Aufrufer | 1 pro Minute | `ERROR 429` |
-| `load.watch` pro Verbindung | 1 | `ERROR 429` |
+| `node.load.watch` pro Verbindung | 1 | `ERROR 429` |
 | Relay: Reservierungen | 128 | `ERROR 429` |
 | Audit-Log: Einträge | 100 pro Sekunde (festes Fenster ab dem ersten Eintrag) | verwerfen und zählen; Eintrag `dropped` (9.3) |
 | Rückstand eines Live-Streams der Admin-API (11.1) | 1024 Items | Stream mit `ERROR 429` beenden |
@@ -2010,6 +2021,8 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `limits` | nein | 9.2 | Objekt mit den Grenzen unten |
 | `adminRemote` | nein | `false` | `true` oder `false`: `admin.roots.*` und `admin.config.set` auch über das Netz (11.1) |
 | `local` | nein | `null` | Lokaler Transport (11.1): `null` = Standardadresse, Pfad (relativ zu `node.json`; unter Windows mit `\\.\pipe\` am Anfang) oder `false` = aus |
+| `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
+| `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
 
 | Grenze | Standard | Bereich | | Grenze | Standard | Bereich |
 |---|---|---|---|---|---|---|
@@ -2364,15 +2377,15 @@ keinen zentralen Load-Balancer.
 
   | Methode | kind | Ergebnis bzw. Items |
   |---|---|---|
-  | `load.get` | 0 | `load` mit `hw` |
-  | `load.watch` | 2 | Items: `load`, sobald sich ein Wert um mindestens 10 Prozentpunkte ändert, höchstens alle 5 s; `hw` nur im ersten Item und wenn sie sich ändert |
+  | `node.load.get` (ID 57) | 0 | `load` mit `hw` |
+  | `node.load.watch` (ID 58) | 2 | Items: `load`, sobald sich ein Wert merklich ändert (unten), höchstens alle 5 s; `hw` nur im ersten Item und wenn sie sich ändert |
 
   ```
   load = {? "cpu": 0..100,    ; freie CPU in % (über alle Kerne, 10-%-Schritte); ohne Messung weglassen (0.63)
-          "ram": uint,        ; freier Arbeitsspeicher in MB (auf 64 MB gerundet)
-          "net": uint,       ; freie Bandbreite nach außen in KB/s (geschätzt)
-          "open": uint,      ; offene eingehende Aufrufe
-          "max": uint,        ; Grenze für offene Aufrufe (6.5)
+          ? "ram": uint,      ; freier Arbeitsspeicher in MB (auf 64 MB abgerundet); ohne Messung weglassen (0.64)
+          ? "net": uint,      ; freie Bandbreite nach außen in KB/s (geschätzt); ohne hw.net weglassen (0.64)
+          "open": uint,       ; offene Aufrufe über alle Verbindungen
+          "max": uint,        ; Grenze für offene Aufrufe je Verbindung (6.5, limits.inboundCalls)
           ? "gpu": 0..100,    ; freie GPU in % (10-%-Schritte), nur mit GPU
           ? "vram": uint,     ; freier VRAM in MB (auf 256 MB gerundet), nur mit GPU
           ? "hw": hw}         ; Ausstattung, siehe unten
@@ -2385,23 +2398,39 @@ keinen zentralen Load-Balancer.
         ? "net": {"up": uint, "down": uint}}         ; Anschluss in KB/s
   ```
 
-  Die freie Bandbreite schätzt der Anbieter aus der konfigurierten Anschlussleistung
-  minus dem gemessenen Durchsatz. Werte werden grob gerundet, weil sie Metadaten sind.
+  Die IDs sind eine Vorgabe wie bei `admin.*`; der Aufrufer nimmt sie aus dem Manifest.
+  Das Präfix `node.` gehört dem Knoten (7.1).
+  **Messen** (0.64): Freie CPU ist der Anteil der Leerlaufzeit aller Kerne seit der letzten
+  Messung (die Basis rückt höchstens jede Sekunde nach), abgerundet auf 10 %; freier
+  Arbeitsspeicher ist der verfügbare des Systems (z. B. `MemAvailable` unter Linux),
+  abgerundet auf 64 MB. Die freie Bandbreite schätzt der Anbieter aus der konfigurierten
+  Anschlussleistung `hw.net.up` minus dem, was er seit der letzten Messung gesendet hat,
+  nicht unter 0, abgerundet auf 10 % von `hw.net.up`. Was ein Knoten nicht messen kann,
+  lässt er weg (`cpu`, `ram`; `net` ohne `hw.net`; `gpu` und `vram` misst die Referenz
+  nicht). Werte werden grob gerundet, weil sie Metadaten sind.
+  **Merklich** für `node.load.watch`: Das erste Item kommt sofort und mit `hw`; danach prüft der
+  Knoten jede Sekunde und sendet, wenn seit dem letzten Item 5 s vergangen sind und sich
+  `cpu` oder `gpu` um mindestens 10 Prozentpunkte, `ram`, `net` oder `vram` um mindestens
+  10 % des zuletzt gesendeten Werts, `open` um mindestens 10 % von `max` (mindestens 1)
+  oder `max` überhaupt geändert hat, oder wenn ein Wert dazukommt oder wegfällt.
   **Punkte** sind Leistungsklassen und MÜSSEN Zweierpotenzen mal 25 sein (25, 50, 100,
   200, 400, …). Sie stammen aus der Konfiguration des Knotens oder aus einem kurzen
   Messlauf beim Start. Modellnamen und Seriennummern werden nie gemeldet. Ein Knoten
   KANN `hw` ganz oder teilweise weglassen; fehlende Angaben gelten als 100 Punkte, ohne
   GPU. `hw` gilt, solange die Verbindung besteht; eine neue Meldung ersetzt sie ganz.
-  Felder, die ein Leser nicht kennt (aus einer späteren Version), überliest er. `load.*` darf nur ein zugelassener Peer aufrufen, der beim Anbieter das Recht für
+  Felder, die ein Leser nicht kennt (aus einer späteren Version), überliest er. `node.load.*` darf nur ein zugelassener Peer aufrufen, der beim Anbieter das Recht für
   mindestens eine Anwendungsmethode hat; der Anbieter KANN das weiter einschränken.
+  Genau (0.64): Der Knoten prüft `node.load.*` nicht allein über `right("node.load.get")`; erlaubt
+  ist der Aufruf, wenn der Peer die Methode selbst aufrufen darf oder mindestens eine
+  Anwendungsmethode des Knotens (ID ab 8, nicht `admin.*`, nicht `node.*`), geprüft mit
+  leeren Argumenten; sonst `403`. Höchstens ein `node.load.watch` je Verbindung (9.2).
   Kosten: `hw` etwa 40–80 Byte einmal pro Verbindung; im Leerlauf 0 Byte, sonst ein
   kleines Item höchstens alle 5 s.
 - **Datenschutz der Lastmeldungen** (0.62): Auslastung und Ausstattung eines Geräts,
   das einer Person gehört (z. B. ein Handy), sind über die Peer-ID personenbezogen
-  (14.1). Deshalb meldet ein Knoten `load.*` nur, wenn er es ausdrücklich anbietet
-  (Schlüssel `load` in `node.json`, Standard `false`; vorgesehen mit der Umsetzung der
-  Lastverteilung); sonst antworten `load.get` und `load.watch` mit `404` wie eine
-  fehlende Methode. Server und Rechenknoten, die verteilt aufgerufen werden sollen,
+  (14.1). Deshalb meldet ein Knoten `node.load.*` nur, wenn er es ausdrücklich anbietet
+  (Schlüssel `load` in `node.json`, Standard `false`, 11.4); sonst fehlen `node.load.get` und
+  `node.load.watch` im Manifest und antworten mit `404` wie jede fehlende Methode. Server und Rechenknoten, die verteilt aufgerufen werden sollen,
   schalten es ein. Der Aufrufer DARF die Werte nur für die Auswahl verwenden: im
   Speicher höchstens so lange, wie sie gelten (30 s), nicht ins Audit-Log, nicht auf
   Platte, nicht weitergeben. Werkzeuge zeigen sie live und führen keinen Verlauf.
@@ -2537,7 +2566,7 @@ technische Einordnung, keine Rechtsberatung.
 | Widerrufe | indirekt einem Holder zuordenbar | alle Knoten (8.8) |
 | Adress-Records | Peer-ID, IP-Adressen, Zeitpunkte | Cache, `$lookup`, pkarr |
 | Relay | wer mit wem wann verbunden ist | Relay (13.3) |
-| Lastmeldungen | Auslastung und Ausstattung eines Geräts (grobe Klassen, keine Modellnamen) | `load.*` (13.5) |
+| Lastmeldungen | Auslastung und Ausstattung eines Geräts (grobe Klassen, keine Modellnamen) | `node.load.*` (13.5) |
 | Workflow-Läufe | Aufrufer und Zeitpunkt | Flow-Host (12) |
 | Inhalte der Aufrufe | beliebig, Sache der Anwendung | unterwegs immer verschlüsselt |
 
@@ -3045,6 +3074,19 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 4e, Schritt 4e.2 Lastmeldungen, 0.64, 2026-12-21):
+- `node.load.get` und `node.load.watch` in TS, Go und Rust mit `alligator run` bzw. `runNode`, nur
+  mit `"load": true`: `max` aus `limits.inboundCalls`, `hw` aus `node.json`, `net` in
+  Schritten von 10 % von `hw.net.up`, keine GPU-Werte; nur Rechte für `admin.*` geben
+  `403`, ein eigenes Recht für `node.load.get` genügt dafür, aber nicht für `node.load.watch`;
+  zweites `node.load.watch` auf derselben Verbindung `429`; ohne `load` `404`. Messung der
+  Bandbreite mit festgelegter Uhr (700 KB/s frei nach 300 KB in 1 s bei 1000 KB/s) und die
+  Regel „merklich“ in allen drei Sprachen gleich. CPU und RAM unter Windows und Linux
+  gemessen, sonst weggelassen. Eigene Methoden mit `admin.` oder `node.` am Anfang werden
+  beim Start abgelehnt.
+- `node.json` mit `load` und `hw`: 8 neue Fälle in `vectors/config.json`; `load` ohne
+  `ram` und `net` in `vectors/balance.json`.
 
 Im Code geprüft (Phase 4e, Schritt 4e.1 Auswahl, 0.63, 2026-12-21):
 - Auswahl als reine Funktionen in TS, Go und Rust (`balance.ts`, `balance.go`,
@@ -3679,6 +3721,18 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.63 → 0.64 (Lastmeldungen, Schritt 4e.2)
+
+- **7.1**: Präfixe `admin.` und `node.` gehören dem Knoten; eigene Methoden dürfen nicht
+  so beginnen.
+- **13.5**: Die Lastmeldungen heißen `node.load.get` und `node.load.watch` (vorher
+  `load.get` und `load.watch`), damit `load` ein freier Name für Anwendungen bleibt.
+- **13.5**: IDs 57 und 58 als Vorgabe; `ram` und `net` in `load` optional; Messung,
+  Rundung und wann `node.load.watch` sendet, genau; Rechte für `node.load.*` genau; `open` über alle
+  Verbindungen, `max` = `limits.inboundCalls`.
+- **11.4**: Schlüssel `load` und `hw`; beide in `admin.config.get`.
+- **A.5**: Prüfung 4e.2.
 
 ### 0.62 → 0.63 (Lastverteilung, Schritt 4e.1)
 

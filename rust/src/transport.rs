@@ -110,7 +110,9 @@ pub async fn write_frame<W: AsyncWrite + Unpin>(
     let mut b = Vec::with_capacity(2 + msg.len());
     b.extend_from_slice(&(msg.len() as u16).to_be_bytes());
     b.extend_from_slice(msg);
-    w.write_all(&b).await.map_err(|_| TransportError::Closed)
+    w.write_all(&b).await.map_err(|_| TransportError::Closed)?;
+    crate::load::count_sent(b.len());
+    Ok(())
 }
 
 /// Reads a Noise message with a 2-byte length. Length 0 is a connection error.

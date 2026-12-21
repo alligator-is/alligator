@@ -46,7 +46,9 @@
         "local": null,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -129,7 +131,9 @@
         "pkarr": [
           "https://relay.example.org",
           "http://127.0.0.1:6881/"
-        ]
+        ],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -178,7 +182,9 @@
         "local": null,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -224,7 +230,9 @@
         "local": null,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -261,7 +269,9 @@
         "local": null,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -303,7 +313,9 @@
         "local": null,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -351,7 +363,9 @@
         "local": null,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -559,7 +573,9 @@
         "local": null,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -601,7 +617,9 @@
         "local": null,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -1056,7 +1074,9 @@
         "local": null,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -1098,7 +1118,9 @@
         "local": null,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -1185,7 +1207,9 @@
         "local": false,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -1227,7 +1251,9 @@
         "local": null,
         "adminRemote": false,
         "mdns": true,
-        "pkarr": []
+        "pkarr": [],
+        "load": false,
+        "hw": null
       }
     },
     {
@@ -1272,6 +1298,269 @@
         [
           "local",
           "type"
+        ]
+      ]
+    },
+    {
+      "name": "load and hw (13.5)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "load": true,
+        "hw": {
+          "cpu": {
+            "cores": 8,
+            "score": 200
+          },
+          "ram": 32768,
+          "gpu": [
+            {
+              "vram": 12288,
+              "score": 400,
+              "api": [
+                "cuda",
+                "vulkan"
+              ]
+            }
+          ],
+          "net": {
+            "up": 50000,
+            "down": 100000
+          }
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "mdns": true,
+        "pkarr": [],
+        "load": true,
+        "hw": {
+          "cpu": {
+            "cores": 8,
+            "score": 200
+          },
+          "ram": 32768,
+          "gpu": [
+            {
+              "vram": 12288,
+              "score": 400,
+              "api": [
+                "cuda",
+                "vulkan"
+              ]
+            }
+          ],
+          "net": {
+            "up": 50000,
+            "down": 100000
+          }
+        }
+      }
+    },
+    {
+      "name": "load false, hw null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "load": false,
+        "hw": null
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "hw": null
+      }
+    },
+    {
+      "name": "load not a bool",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "load": "ja"
+      },
+      "issues": [
+        [
+          "load",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "hw not an object",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "hw": [
+          1
+        ]
+      },
+      "issues": [
+        [
+          "hw",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "hw with unknown keys",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "hw": {
+          "cpu": {
+            "cores": 4,
+            "smt": true
+          },
+          "disk": 512,
+          "gpu": [
+            {
+              "vram": 1,
+              "score": 100,
+              "api": [],
+              "modell": "x"
+            }
+          ],
+          "net": {
+            "up": 1,
+            "down": 2,
+            "mtu": 1500
+          }
+        }
+      },
+      "issues": [
+        [
+          "hw.cpu.smt",
+          "unknown"
+        ],
+        [
+          "hw.disk",
+          "unknown"
+        ],
+        [
+          "hw.gpu[0].modell",
+          "unknown"
+        ],
+        [
+          "hw.net.mtu",
+          "unknown"
+        ]
+      ]
+    },
+    {
+      "name": "hw score not 25 times a power of two",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "hw": {
+          "cpu": {
+            "score": 150
+          }
+        }
+      },
+      "issues": [
+        [
+          "hw",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "hw net without down",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "hw": {
+          "net": {
+            "up": 1000
+          }
+        }
+      },
+      "issues": [
+        [
+          "hw",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "hw ram negative",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "hw": {
+          "ram": -1
+        }
+      },
+      "issues": [
+        [
+          "hw",
+          "format"
         ]
       ]
     }

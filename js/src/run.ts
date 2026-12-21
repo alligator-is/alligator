@@ -12,14 +12,16 @@ import type { AddressInfo, Server } from "node:net";
 import { dirname } from "node:path";
 import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { loadNodeConfig } from "./config.ts";
+import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { configLocalPath, serveLocal } from "./local.ts";
 import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "./pkarr.ts";
+import { createLoadMeter, loadMethods } from "./load.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
-import { closeRpc, createService, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { closeRpc, createService, openCalls, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
 export type RunOptions = {
 	/** The node's own functions and streams (IDs from 8, SPEC 7.1). */
@@ -56,13 +58,24 @@ function listen(server: Server, host: string, port: number): Promise<string> {
 }
 
 /** Starts the node described by `path` and returns when it listens everywhere. */
+/** Name prefixes that belong to the node itself (SPEC 7.1): own methods must not use them. */
+export const NODE_PREFIXES = ["admin.", "node."];
+
 export async function runNode(path: string, opts: RunOptions = {}): Promise<RunningNode> {
+	for (const m of opts.methods ?? []) {
+		const p = NODE_PREFIXES.find((x) => m.name.startsWith(x));
+		if (p) throw alligatorError("manifest", `method ${m.name}: the prefix ${p} belongs to the node (SPEC 7.1)`);
+	}
 	const loaded = await loadNodeConfig(path);
 	const c = loaded.config;
 	const setup = await nodeFromConfig(loaded);
 	const id = setup.identity;
 	const admin = createAdmin({ peerId: id.peerId, profile: c.profile, level: c.metadata, audit: setup.rpc.audit });
-	const service = createService([...(opts.methods ?? []), ...adminMethods(admin), ...adminWriteMethods(setup), ...adminPrivacyMethods(setup, admin)]);
+	// Load reports only on request of the node (13.5, 14.2)
+	const load = c.load
+		? loadMethods(createLoadMeter({ hw: c.hw ?? undefined, max: c.limits.inboundCalls, open: () => [...admin.conns.keys()].reduce((n, conn) => n + openCalls(conn), 0) }))
+		: [];
+	const service = createService([...(opts.methods ?? []), ...adminMethods(admin), ...adminWriteMethods(setup), ...adminPrivacyMethods(setup, admin), ...load]);
 	const conns = new Set<RpcConn>();
 	const nodeCfg = {
 		accept: { handshake: setup.handshake },

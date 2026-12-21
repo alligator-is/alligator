@@ -8,6 +8,8 @@
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { fromHex, toHex } from "./bytes.ts";
+import { parseHw, type Hw } from "./balance.ts";
+import type { Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { MAX_METADATA_LEVEL } from "./hello.ts";
 import type { Profile } from "./identity.ts";
@@ -65,6 +67,10 @@ export type NodeConfigFile = {
 	mdns: boolean;
 	/** pkarr relays (SPEC 2): publish the encrypted ticket there; `[]` = off (default, 14.2). */
 	pkarr: string[];
+	/** Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`. */
+	load: boolean;
+	/** Equipment for `node.load.*` (13.5); `null` = none given. */
+	hw: Hw | null;
 };
 
 /** Default, minimum and maximum of each limit (default = recommendation from SPEC 9.2). */
@@ -110,7 +116,10 @@ export function isRelayUrl(s: string): boolean {
 	return true;
 }
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "hw"];
+
+/** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
+const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const utf8Length = (s: string) => new TextEncoder().encode(s).length;
@@ -306,6 +315,31 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		else adminRemote = raw.adminRemote;
 	}
 
+	let load = false;
+	if (raw.load !== undefined) {
+		if (typeof raw.load !== "boolean") add("load", "type", "\"load\" must be true or false");
+		else load = raw.load;
+	}
+	let hw: Hw | null = null;
+	if (raw.hw !== undefined && raw.hw !== null) {
+		const h = raw.hw;
+		if (!isObject(h)) add("hw", "type", "\"hw\" must be an object or null");
+		else {
+			const unknownIn = (v: unknown, allowed: string[], path: string) => {
+				if (isObject(v)) for (const k of Object.keys(v)) if (!allowed.includes(k)) add(`${path}.${k}`, "unknown", `unknown key "${k}"`);
+			};
+			unknownIn(h, HW_KEYS.top, "hw");
+			unknownIn(h.cpu, HW_KEYS.cpu, "hw.cpu");
+			unknownIn(h.net, HW_KEYS.net, "hw.net");
+			if (Array.isArray(h.gpu)) h.gpu.forEach((g, i) => unknownIn(g, HW_KEYS.gpu, `hw.gpu[${i}]`));
+			try {
+				hw = parseHw(h as Value);
+			} catch (e) {
+				add("hw", "format", e instanceof Error ? e.message : String(e));
+			}
+		}
+	}
+
 	const limits: NodeLimits = { ...DEFAULT_NODE_LIMITS };
 	if (raw.limits !== undefined) {
 		if (!isObject(raw.limits)) add("limits", "type", "\"limits\" must be an object");
@@ -324,7 +358,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, hw }, issues };
 }
 
 // ---------------------------------------------------------------------------

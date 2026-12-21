@@ -9,6 +9,7 @@ package alligator
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -58,11 +59,12 @@ type Hw struct {
 	Net *HwNet  `json:"net,omitempty"`
 }
 
-// Load holds the free resources of a provider; CPU is optional since 0.63 (PLANUNG L7).
+// Load holds the free resources of a provider; what a node cannot measure it leaves out
+// (CPU optional since 0.63, RAM and net since 0.64; PLANUNG L7, L11).
 type Load struct {
 	CPU  *uint64 `json:"cpu,omitempty"`
-	RAM  uint64  `json:"ram"`
-	Net  uint64  `json:"net"`
+	RAM  *uint64 `json:"ram,omitempty"`
+	Net  *uint64 `json:"net,omitempty"`
 	Open uint64  `json:"open"`
 	Max  uint64  `json:"max"`
 	GPU  *uint64 `json:"gpu,omitempty"`
@@ -181,6 +183,13 @@ func balUnknown(m map[string]any, prefix string, allowed ...string) []string {
 
 func balUint(v any, what string, max uint64) (uint64, error) {
 	var n uint64
+	if j, ok := v.(json.Number); ok { // node.json is read with UseNumber
+		f, err := j.Float64()
+		if err != nil {
+			return 0, balBad("%s: whole number 0–%d expected", what, max)
+		}
+		v = f
+	}
 	switch x := v.(type) {
 	case uint64:
 		n = x
@@ -335,12 +344,18 @@ func ParseLoad(v any) (*Load, *Hw, error) {
 	for _, f := range []struct {
 		k string
 		p *uint64
-	}{{"ram", &l.RAM}, {"net", &l.Net}, {"open", &l.Open}, {"max", &l.Max}} {
+	}{{"open", &l.Open}, {"max", &l.Max}} {
 		n, err := balUint(m[f.k], "load."+f.k, balMaxInt)
 		if err != nil {
 			return nil, nil, err
 		}
 		*f.p = n
+	}
+	if l.RAM, err = balOpt(m, "ram", "load", balMaxInt); err != nil {
+		return nil, nil, err
+	}
+	if l.Net, err = balOpt(m, "net", "load", balMaxInt); err != nil {
+		return nil, nil, err
 	}
 	if l.CPU, err = balOpt(m, "cpu", "load", 100); err != nil {
 		return nil, nil, err
@@ -500,6 +515,55 @@ func ParseNeeds(v any) (*Needs, error) {
 	return out, nil
 }
 
+// ---------- writing ----------
+
+// HwValue is hw as a value for node.load.* and admin.config.get (only the fields that are given).
+func HwValue(h *Hw) map[string]any {
+	m := map[string]any{}
+	if h.CPU != nil {
+		c := map[string]any{}
+		if h.CPU.Cores != nil {
+			c["cores"] = *h.CPU.Cores
+		}
+		if h.CPU.Score != nil {
+			c["score"] = *h.CPU.Score
+		}
+		m["cpu"] = c
+	}
+	if h.RAM != nil {
+		m["ram"] = *h.RAM
+	}
+	if h.GPU != nil {
+		list := make([]any, len(h.GPU))
+		for i, g := range h.GPU {
+			api := make([]any, len(g.API))
+			for j, a := range g.API {
+				api[j] = a
+			}
+			list[i] = map[string]any{"vram": g.Vram, "score": g.Score, "api": api}
+		}
+		m["gpu"] = list
+	}
+	if h.Net != nil {
+		m["net"] = map[string]any{"up": h.Net.Up, "down": h.Net.Down}
+	}
+	return m
+}
+
+// LoadValue is load as a value, with hw if given (13.5).
+func LoadValue(l *Load, hw *Hw) map[string]any {
+	m := map[string]any{"open": l.Open, "max": l.Max}
+	for k, v := range map[string]*uint64{"cpu": l.CPU, "ram": l.RAM, "net": l.Net, "gpu": l.GPU, "vram": l.Vram} {
+		if v != nil {
+			m[k] = *v
+		}
+	}
+	if hw != nil {
+		m["hw"] = HwValue(hw)
+	}
+	return m
+}
+
 // ---------- choosing ----------
 
 func fresh(c *Candidate) *Load {
@@ -573,7 +637,7 @@ func Meets(c *Candidate, req *Requirement, strict bool) bool {
 			return false
 		}
 	}
-	if req.RAM != nil && l != nil && l.RAM < *req.RAM {
+	if req.RAM != nil && l != nil && l.RAM != nil && *l.RAM < *req.RAM {
 		return false
 	}
 	if req.GPU != nil {
@@ -585,7 +649,7 @@ func Meets(c *Candidate, req *Requirement, strict bool) bool {
 		}
 	}
 	if req.Net != nil {
-		if req.Net.Up != nil && l != nil && l.Net < *req.Net.Up {
+		if req.Net.Up != nil && l != nil && l.Net != nil && *l.Net < *req.Net.Up {
 			return false
 		}
 		if req.Net.Down != nil && !(c.Hw != nil && c.Hw.Net != nil && c.Hw.Net.Down >= *req.Net.Down) {
@@ -643,15 +707,15 @@ func Power(r string, c *Candidate, n *Needs) float64 {
 		}
 		return free / 100 * (score / 100)
 	case "ram":
-		if l == nil {
+		if l == nil || l.RAM == nil {
 			return 0.5
 		}
 		if want, ok := asked(n, func(q *Requirement) *uint64 { return q.RAM }); ok {
-			return math.Min(1, float64(l.RAM)/want)
+			return math.Min(1, float64(*l.RAM)/want)
 		}
-		return float64(l.RAM) / 8192
+		return float64(*l.RAM) / 8192
 	case "net":
-		if l == nil {
+		if l == nil || l.Net == nil {
 			return 0.5
 		}
 		if want, ok := asked(n, func(q *Requirement) *uint64 {
@@ -660,9 +724,9 @@ func Power(r string, c *Candidate, n *Needs) float64 {
 			}
 			return q.Net.Up
 		}); ok {
-			return math.Min(1, float64(l.Net)/want)
+			return math.Min(1, float64(*l.Net)/want)
 		}
-		return float64(l.Net) / 10240
+		return float64(*l.Net) / 10240
 	}
 	return 0
 }
