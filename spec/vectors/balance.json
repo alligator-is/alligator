@@ -1,0 +1,2115 @@
+{
+	"about": "SPEC 13.5, PLANUNG 65 (L1–L7): choice of a provider on the caller. Peer IDs as hex; f, d and cost rounded to 6 places (compare with tolerance 1e-6).",
+	"constants": {
+		"loadStaleMs": 30000,
+		"failsToPause": 3,
+		"pauseMs": 30000,
+		"avoid429Ms": 5000,
+		"measuredFrom": 5,
+		"ewmaWeight": 0.2,
+		"maxRetries": 2
+	},
+	"choice": [
+		{
+			"name": "without needs: free CPU and RTT decide",
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 10,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 80,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 2,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 20,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				},
+				{
+					"id": "0303030303030303030303030303030303030303030303030303030303030303",
+					"rttMs": 30,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 4096,
+						"net": 5000,
+						"open": 3,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 0.8,
+						"d": 62.5,
+						"cost": 72.5
+					},
+					{
+						"id": "0303030303030303030303030303030303030303030303030303030303030303",
+						"tier": 0,
+						"f": 1,
+						"d": 50,
+						"cost": 230
+					},
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"tier": 0,
+						"f": 0.2,
+						"d": 250,
+						"cost": 252
+					}
+				],
+				"excluded": [],
+				"picks": [
+					{
+						"u1": 0,
+						"u2": 0,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					},
+					{
+						"u1": 0.5,
+						"u2": 0.5,
+						"id": "0303030303030303030303030303030303030303030303030303030303030303"
+					},
+					{
+						"u1": 0.99,
+						"u2": 0.2,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					}
+				],
+				"keys": [
+					{
+						"key": "kunde-7",
+						"id": "0202020202020202020202020202020202020202020202020202020202020202"
+					},
+					{
+						"key": "kunde-8",
+						"id": "0303030303030303030303030303030303030303030303030303030303030303"
+					},
+					{
+						"key": "",
+						"id": "0303030303030303030303030303030303030303030303030303030303030303"
+					}
+				],
+				"turns": [
+					"0101010101010101010101010101010101010101010101010101010101010101",
+					"0202020202020202020202020202020202020202020202020202020202020202",
+					"0303030303030303030303030303030303030303030303030303030303030303",
+					"0101010101010101010101010101010101010101010101010101010101010101"
+				]
+			}
+		},
+		{
+			"name": "unknown and stale reports count as 50 %",
+			"providers": [
+				{
+					"id": "0404040404040404040404040404040404040404040404040404040404040404",
+					"rttMs": 5,
+					"ownOpen": 0
+				},
+				{
+					"id": "0505050505050505050505050505050505050505050505050505050505050505",
+					"rttMs": 5,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 90,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"loadAgeMs": 30001
+				},
+				{
+					"id": "0606060606060606060606060606060606060606060606060606060606060606",
+					"rttMs": 5,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 90,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"loadAgeMs": 30000
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0606060606060606060606060606060606060606060606060606060606060606",
+						"tier": 0,
+						"f": 0.9,
+						"d": 55.555556,
+						"cost": 60.555556
+					},
+					{
+						"id": "0404040404040404040404040404040404040404040404040404040404040404",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 105
+					},
+					{
+						"id": "0505050505050505050505050505050505050505050505050505050505050505",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 105
+					}
+				],
+				"excluded": [],
+				"picks": [
+					{
+						"u1": 0.1,
+						"u2": 0.9,
+						"id": "0606060606060606060606060606060606060606060606060606060606060606"
+					}
+				],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "own open calls count when larger than the report",
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 5,
+					"load": {
+						"cpu": 50,
+						"ram": 4096,
+						"net": 5000,
+						"open": 2,
+						"max": 64
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 50,
+						"ram": 4096,
+						"net": 5000,
+						"open": 4,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 501
+					},
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 601
+					}
+				],
+				"excluded": [],
+				"picks": [],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "measured duration replaces the estimate from 5 calls on",
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"measured": {
+						"ms": 400,
+						"count": 5
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 10,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"measured": {
+						"ms": 400,
+						"count": 4
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 1,
+						"d": 400,
+						"cost": 401
+					},
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"tier": 0,
+						"f": 0.1,
+						"d": 500,
+						"cost": 501
+					}
+				],
+				"excluded": [],
+				"picks": [],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "GPU required: must filters, important gpu ranks",
+			"needs": {
+				"must": {
+					"gpu": {
+						"vram": 8192,
+						"api": [
+							"cuda",
+							"vulkan"
+						]
+					}
+				},
+				"important": [
+					"gpu"
+				]
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 3,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 90,
+						"ram": 30000,
+						"net": 9000,
+						"open": 0,
+						"max": 64,
+						"gpu": 60,
+						"vram": 8000,
+						"hw": {
+							"cpu": {
+								"cores": 16,
+								"score": 200
+							},
+							"ram": 65536,
+							"gpu": [
+								{
+									"vram": 12288,
+									"score": 400,
+									"api": [
+										"cuda",
+										"vulkan"
+									]
+								}
+							],
+							"net": {
+								"up": 50000,
+								"down": 100000
+							}
+						}
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 3,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 90,
+						"ram": 30000,
+						"net": 9000,
+						"open": 0,
+						"max": 64,
+						"hw": {
+							"cpu": {
+								"cores": 4,
+								"score": 50
+							},
+							"ram": 8192,
+							"net": {
+								"up": 2000,
+								"down": 20000
+							}
+						}
+					}
+				},
+				{
+					"id": "0303030303030303030303030303030303030303030303030303030303030303",
+					"rttMs": 3,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 90,
+						"ram": 30000,
+						"net": 9000,
+						"open": 0,
+						"max": 64,
+						"gpu": 90
+					}
+				},
+				{
+					"id": "0404040404040404040404040404040404040404040404040404040404040404",
+					"rttMs": 3,
+					"ownOpen": 0,
+					"hw": {
+						"gpu": [
+							{
+								"vram": 16384,
+								"score": 200,
+								"api": [
+									"metal"
+								]
+							}
+						]
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 2.4,
+						"d": 20.833333,
+						"cost": 23.833333
+					}
+				],
+				"excluded": [
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"reason": "must"
+					},
+					{
+						"id": "0303030303030303030303030303030303030303030303030303030303030303",
+						"reason": "must"
+					},
+					{
+						"id": "0404040404040404040404040404040404040404040404040404040404040404",
+						"reason": "must"
+					}
+				],
+				"picks": [
+					{
+						"u1": 0.3,
+						"u2": 0.3,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					}
+				],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "should: providers that miss it come only after the others",
+			"needs": {
+				"should": {
+					"cpu": {
+						"cores": 8
+					}
+				},
+				"important": [
+					"cpu"
+				]
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64,
+						"hw": {
+							"cpu": {
+								"cores": 4,
+								"score": 50
+							},
+							"ram": 8192,
+							"net": {
+								"up": 2000,
+								"down": 20000
+							}
+						}
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 40,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 30,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64,
+						"hw": {
+							"cpu": {
+								"cores": 16,
+								"score": 200
+							},
+							"ram": 65536,
+							"gpu": [
+								{
+									"vram": 12288,
+									"score": 400,
+									"api": [
+										"cuda",
+										"vulkan"
+									]
+								}
+							],
+							"net": {
+								"up": 50000,
+								"down": 100000
+							}
+						}
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"tier": 0,
+						"f": 0.6,
+						"d": 83.333333,
+						"cost": 123.333333
+					},
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 1,
+						"f": 0.5,
+						"d": 100,
+						"cost": 101
+					}
+				],
+				"excluded": [],
+				"picks": [
+					{
+						"u1": 0.7,
+						"u2": 0.1,
+						"id": "0202020202020202020202020202020202020202020202020202020202020202"
+					}
+				],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "RAM: free value unknown counts as met, equipment unknown as not met",
+			"needs": {
+				"must": {
+					"ram": 16384,
+					"cpu": {
+						"cores": 4
+					}
+				},
+				"important": [
+					"ram",
+					"cpu"
+				]
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 2,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 60,
+						"ram": 32768,
+						"net": 5000,
+						"open": 0,
+						"max": 64,
+						"hw": {
+							"cpu": {
+								"cores": 4,
+								"score": 50
+							},
+							"ram": 8192,
+							"net": {
+								"up": 2000,
+								"down": 20000
+							}
+						}
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 2,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 60,
+						"ram": 8000,
+						"net": 5000,
+						"open": 0,
+						"max": 64,
+						"hw": {
+							"cpu": {
+								"cores": 16,
+								"score": 200
+							},
+							"ram": 65536,
+							"gpu": [
+								{
+									"vram": 12288,
+									"score": 400,
+									"api": [
+										"cuda",
+										"vulkan"
+									]
+								}
+							],
+							"net": {
+								"up": 50000,
+								"down": 100000
+							}
+						}
+					}
+				},
+				{
+					"id": "0303030303030303030303030303030303030303030303030303030303030303",
+					"rttMs": 2,
+					"ownOpen": 0,
+					"hw": {
+						"cpu": {
+							"cores": 16,
+							"score": 200
+						},
+						"ram": 65536,
+						"gpu": [
+							{
+								"vram": 12288,
+								"score": 400,
+								"api": [
+									"cuda",
+									"vulkan"
+								]
+							}
+						],
+						"net": {
+							"up": 50000,
+							"down": 100000
+						}
+					}
+				},
+				{
+					"id": "0404040404040404040404040404040404040404040404040404040404040404",
+					"rttMs": 2,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 60,
+						"ram": 32768,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0303030303030303030303030303030303030303030303030303030303030303",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 102
+					},
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 0.3,
+						"d": 166.666667,
+						"cost": 168.666667
+					}
+				],
+				"excluded": [
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"reason": "must"
+					},
+					{
+						"id": "0404040404040404040404040404040404040404040404040404040404040404",
+						"reason": "must"
+					}
+				],
+				"picks": [],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "net: up against free bandwidth, down against the connection",
+			"needs": {
+				"should": {
+					"net": {
+						"up": 10000,
+						"down": 50000
+					}
+				},
+				"important": [
+					"net"
+				]
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 2,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 60,
+						"ram": 4096,
+						"net": 20000,
+						"open": 0,
+						"max": 64,
+						"hw": {
+							"cpu": {
+								"cores": 16,
+								"score": 200
+							},
+							"ram": 65536,
+							"gpu": [
+								{
+									"vram": 12288,
+									"score": 400,
+									"api": [
+										"cuda",
+										"vulkan"
+									]
+								}
+							],
+							"net": {
+								"up": 50000,
+								"down": 100000
+							}
+						}
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 2,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 60,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64,
+						"hw": {
+							"cpu": {
+								"cores": 16,
+								"score": 200
+							},
+							"ram": 65536,
+							"gpu": [
+								{
+									"vram": 12288,
+									"score": 400,
+									"api": [
+										"cuda",
+										"vulkan"
+									]
+								}
+							],
+							"net": {
+								"up": 50000,
+								"down": 100000
+							}
+						}
+					}
+				},
+				{
+					"id": "0303030303030303030303030303030303030303030303030303030303030303",
+					"rttMs": 2,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 60,
+						"ram": 4096,
+						"net": 20000,
+						"open": 0,
+						"max": 64,
+						"hw": {
+							"cpu": {
+								"cores": 4,
+								"score": 50
+							},
+							"ram": 8192,
+							"net": {
+								"up": 2000,
+								"down": 20000
+							}
+						}
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 1,
+						"d": 50,
+						"cost": 52
+					},
+					{
+						"id": "0303030303030303030303030303030303030303030303030303030303030303",
+						"tier": 1,
+						"f": 1,
+						"d": 50,
+						"cost": 52
+					},
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"tier": 1,
+						"f": 0.5,
+						"d": 100,
+						"cost": 102
+					}
+				],
+				"excluded": [],
+				"picks": [],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "at the limit max: after all others",
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 4096,
+						"net": 5000,
+						"open": 64,
+						"max": 64
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 80,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 10,
+						"ram": 4096,
+						"net": 5000,
+						"open": 10,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"tier": 0,
+						"f": 0.1,
+						"d": 500,
+						"cost": 5580
+					},
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 2,
+						"f": 1,
+						"d": 50,
+						"cost": 3251
+					}
+				],
+				"excluded": [],
+				"picks": [
+					{
+						"u1": 0,
+						"u2": 0.5,
+						"id": "0202020202020202020202020202020202020202020202020202020202020202"
+					}
+				],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "paused and avoided are left out, a probe stays",
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"state": "paused"
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"state": "avoid"
+				},
+				{
+					"id": "0303030303030303030303030303030303030303030303030303030303030303",
+					"rttMs": 9,
+					"ownOpen": 0,
+					"state": "probe"
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0303030303030303030303030303030303030303030303030303030303030303",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 109
+					}
+				],
+				"excluded": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"reason": "paused"
+					},
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"reason": "avoid"
+					}
+				],
+				"picks": [
+					{
+						"u1": 0.4,
+						"u2": 0.4,
+						"id": "0303030303030303030303030303030303030303030303030303030303030303"
+					}
+				],
+				"keys": [
+					{
+						"key": "x",
+						"id": "0303030303030303030303030303030303030303030303030303030303030303"
+					}
+				],
+				"turns": [
+					"0303030303030303030303030303030303030303030303030303030303030303",
+					"0303030303030303030303030303030303030303030303030303030303030303"
+				]
+			}
+		},
+		{
+			"name": "form of 0.8 means should",
+			"needs": {
+				"cpu": 50,
+				"ram": 2048,
+				"net": 1000
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 40,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 5,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 60,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"tier": 0,
+						"f": 0.6,
+						"d": 83.333333,
+						"cost": 88.333333
+					},
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 1,
+						"f": 0.4,
+						"d": 125,
+						"cost": 126
+					}
+				],
+				"excluded": [],
+				"picks": [],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "nobody left: 503 on the caller",
+			"needs": {
+				"must": {
+					"gpu": {}
+				}
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [],
+				"excluded": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"reason": "must"
+					}
+				],
+				"picks": [
+					{
+						"u1": 0.5,
+						"u2": 0.5,
+						"id": null
+					}
+				],
+				"keys": [
+					{
+						"key": "a",
+						"id": null
+					}
+				],
+				"turns": [
+					null
+				]
+			}
+		},
+		{
+			"name": "key of a later version under must: nobody fits",
+			"needs": {
+				"must": {
+					"zone": [
+						"ch"
+					]
+				}
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [],
+				"excluded": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"reason": "must"
+					}
+				],
+				"picks": [
+					{
+						"u1": 0.5,
+						"u2": 0.5,
+						"id": null
+					}
+				],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "key of a later version under should is skipped",
+			"needs": {
+				"should": {
+					"zone": [
+						"ch"
+					],
+					"ram": 1024
+				},
+				"important": [
+					"zone",
+					"ram"
+				]
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 512,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 1,
+						"d": 50,
+						"cost": 51
+					},
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"tier": 1,
+						"f": 0.5,
+						"d": 100,
+						"cost": 101
+					}
+				],
+				"excluded": [],
+				"picks": [
+					{
+						"u1": 0.5,
+						"u2": 0.5,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					}
+				],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "draw: weights by f, the smaller cost of the two wins",
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64,
+						"hw": {
+							"cpu": {
+								"score": 400
+							}
+						}
+					}
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 10,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				},
+				{
+					"id": "0303030303030303030303030303030303030303030303030303030303030303",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 0,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				},
+				{
+					"id": "0404040404040404040404040404040404040404040404040404040404040404",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 50,
+						"ram": 4096,
+						"net": 5000,
+						"open": 1,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 4,
+						"d": 12.5,
+						"cost": 13.5
+					},
+					{
+						"id": "0404040404040404040404040404040404040404040404040404040404040404",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 201
+					},
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"tier": 0,
+						"f": 0.1,
+						"d": 500,
+						"cost": 501
+					},
+					{
+						"id": "0303030303030303030303030303030303030303030303030303030303030303",
+						"tier": 0,
+						"f": 0,
+						"d": 1000,
+						"cost": 1001
+					}
+				],
+				"excluded": [],
+				"picks": [
+					{
+						"u1": 0,
+						"u2": 0,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					},
+					{
+						"u1": 0.82,
+						"u2": 0.1,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					},
+					{
+						"u1": 0.999,
+						"u2": 0.999,
+						"id": "0404040404040404040404040404040404040404040404040404040404040404"
+					},
+					{
+						"u1": 0.84,
+						"u2": 0,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					},
+					{
+						"u1": 0.5,
+						"u2": 0.97,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					}
+				],
+				"keys": [
+					{
+						"key": "a",
+						"id": "0303030303030303030303030303030303030303030303030303030303030303"
+					},
+					{
+						"key": "b",
+						"id": "0404040404040404040404040404040404040404040404040404040404040404"
+					},
+					{
+						"key": "c",
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					},
+					{
+						"key": "d",
+						"id": "0202020202020202020202020202020202020202020202020202020202020202"
+					}
+				],
+				"turns": []
+			}
+		}
+	],
+	"parse": [
+		{
+			"name": "load full",
+			"what": "load",
+			"value": {
+				"cpu": 70,
+				"ram": 1024,
+				"net": 300,
+				"open": 2,
+				"max": 64,
+				"gpu": 40,
+				"vram": 4096,
+				"hw": {
+					"cpu": {
+						"cores": 16,
+						"score": 200
+					},
+					"ram": 65536,
+					"gpu": [
+						{
+							"vram": 12288,
+							"score": 400,
+							"api": [
+								"cuda",
+								"vulkan"
+							]
+						}
+					],
+					"net": {
+						"up": 50000,
+						"down": 100000
+					}
+				}
+			},
+			"ok": true,
+			"result": {
+				"load": {
+					"ram": 1024,
+					"net": 300,
+					"open": 2,
+					"max": 64,
+					"cpu": 70,
+					"gpu": 40,
+					"vram": 4096
+				},
+				"hw": {
+					"cpu": {
+						"cores": 16,
+						"score": 200
+					},
+					"ram": 65536,
+					"gpu": [
+						{
+							"vram": 12288,
+							"score": 400,
+							"api": [
+								"cuda",
+								"vulkan"
+							]
+						}
+					],
+					"net": {
+						"up": 50000,
+						"down": 100000
+					}
+				}
+			}
+		},
+		{
+			"name": "load without cpu (0.63)",
+			"what": "load",
+			"value": {
+				"ram": 1024,
+				"net": 300,
+				"open": 2,
+				"max": 64
+			},
+			"ok": true,
+			"result": {
+				"load": {
+					"ram": 1024,
+					"net": 300,
+					"open": 2,
+					"max": 64
+				}
+			}
+		},
+		{
+			"name": "load cpu over 100",
+			"what": "load",
+			"value": {
+				"cpu": 101,
+				"ram": 1024,
+				"net": 300,
+				"open": 2,
+				"max": 64
+			},
+			"ok": false
+		},
+		{
+			"name": "load ram missing",
+			"what": "load",
+			"value": {
+				"cpu": 50,
+				"net": 1,
+				"open": 0,
+				"max": 1
+			},
+			"ok": false
+		},
+		{
+			"name": "load negative open",
+			"what": "load",
+			"value": {
+				"cpu": 50,
+				"ram": 1024,
+				"net": 300,
+				"open": -1,
+				"max": 64
+			},
+			"ok": false
+		},
+		{
+			"name": "load key of a later version is read over",
+			"what": "load",
+			"value": {
+				"cpu": 50,
+				"ram": 1024,
+				"net": 300,
+				"open": 0,
+				"max": 64,
+				"temp": 60
+			},
+			"ok": true,
+			"result": {
+				"load": {
+					"ram": 1024,
+					"net": 300,
+					"open": 0,
+					"max": 64,
+					"cpu": 50
+				}
+			}
+		},
+		{
+			"name": "hw key of a later version is read over",
+			"what": "hw",
+			"value": {
+				"cpu": {
+					"cores": 2,
+					"score": 100,
+					"smt": true
+				},
+				"disk": 512
+			},
+			"ok": true,
+			"result": {
+				"cpu": {
+					"cores": 2,
+					"score": 100
+				}
+			}
+		},
+		{
+			"name": "load fraction",
+			"what": "load",
+			"value": {
+				"cpu": 50.5,
+				"ram": 1024,
+				"net": 300,
+				"open": 0,
+				"max": 64
+			},
+			"ok": false
+		},
+		{
+			"name": "hw score not power of two times 25",
+			"what": "hw",
+			"value": {
+				"cpu": {
+					"cores": 8,
+					"score": 150
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "hw score 25",
+			"what": "hw",
+			"value": {
+				"cpu": {
+					"cores": 1,
+					"score": 25
+				}
+			},
+			"ok": true,
+			"result": {
+				"cpu": {
+					"cores": 1,
+					"score": 25
+				}
+			}
+		},
+		{
+			"name": "hw gpu without api",
+			"what": "hw",
+			"value": {
+				"gpu": [
+					{
+						"vram": 1024,
+						"score": 100
+					}
+				]
+			},
+			"ok": false
+		},
+		{
+			"name": "hw net needs both",
+			"what": "hw",
+			"value": {
+				"net": {
+					"up": 10
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs full",
+			"what": "needs",
+			"value": {
+				"must": {
+					"cpu": {
+						"cores": 2,
+						"score": 100,
+						"free": 10
+					},
+					"ram": 512,
+					"gpu": {
+						"vram": 1,
+						"score": 50,
+						"api": [
+							"webgpu"
+						],
+						"free": 5
+					},
+					"net": {
+						"up": 1,
+						"down": 2
+					}
+				},
+				"should": {
+					"ram": 1024
+				},
+				"important": [
+					"gpu",
+					"ram"
+				]
+			},
+			"ok": true,
+			"result": {
+				"must": {
+					"cpu": {
+						"cores": 2,
+						"score": 100,
+						"free": 10
+					},
+					"ram": 512,
+					"gpu": {
+						"vram": 1,
+						"score": 50,
+						"free": 5,
+						"api": [
+							"webgpu"
+						]
+					},
+					"net": {
+						"up": 1,
+						"down": 2
+					}
+				},
+				"should": {
+					"ram": 1024
+				},
+				"important": [
+					"gpu",
+					"ram"
+				]
+			}
+		},
+		{
+			"name": "needs empty",
+			"what": "needs",
+			"value": {},
+			"ok": true,
+			"result": {}
+		},
+		{
+			"name": "needs resource of a later version is skipped",
+			"what": "needs",
+			"value": {
+				"important": [
+					"disk",
+					"gpu"
+				]
+			},
+			"ok": true,
+			"result": {
+				"important": [
+					"gpu"
+				]
+			}
+		},
+		{
+			"name": "needs key of a later version is noted",
+			"what": "needs",
+			"value": {
+				"must": {
+					"zone": [
+						"ch",
+						"eu"
+					],
+					"cpu": {
+						"cores": 2,
+						"avx": true
+					}
+				},
+				"should": {
+					"disk": 5
+				},
+				"later": 1
+			},
+			"ok": true,
+			"result": {
+				"must": {
+					"cpu": {
+						"cores": 2
+					},
+					"unknown": [
+						"cpu.avx",
+						"zone"
+					]
+				},
+				"should": {
+					"unknown": [
+						"disk"
+					]
+				}
+			}
+		},
+		{
+			"name": "needs known key with wrong type",
+			"what": "needs",
+			"value": {
+				"must": {
+					"ram": "viel"
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs form of 0.8",
+			"what": "needs",
+			"value": {
+				"cpu": 30,
+				"net": 500
+			},
+			"ok": true,
+			"result": {
+				"should": {
+					"cpu": {
+						"free": 30
+					},
+					"net": {
+						"up": 500
+					}
+				}
+			}
+		},
+		{
+			"name": "needs free over 100",
+			"what": "needs",
+			"value": {
+				"must": {
+					"cpu": {
+						"free": 101
+					}
+				}
+			},
+			"ok": false
+		}
+	],
+	"health": [
+		{
+			"name": "three failures pause for 30 s, then one test call",
+			"events": [
+				{
+					"t": 0,
+					"outcome": "conn"
+				},
+				{
+					"t": 10,
+					"outcome": "500"
+				},
+				{
+					"t": 20,
+					"query": "ok"
+				},
+				{
+					"t": 30,
+					"outcome": "timeout"
+				},
+				{
+					"t": 40,
+					"query": "paused"
+				},
+				{
+					"t": 30029,
+					"query": "paused"
+				},
+				{
+					"t": 30030,
+					"query": "probe"
+				},
+				{
+					"t": 30030,
+					"probe": true
+				},
+				{
+					"t": 30031,
+					"query": "paused"
+				},
+				{
+					"t": 30500,
+					"outcome": "ok"
+				},
+				{
+					"t": 30501,
+					"query": "ok"
+				}
+			]
+		},
+		{
+			"name": "a failed test call pauses again",
+			"events": [
+				{
+					"t": 0,
+					"outcome": "502"
+				},
+				{
+					"t": 1,
+					"outcome": "503"
+				},
+				{
+					"t": 2,
+					"outcome": "conn"
+				},
+				{
+					"t": 30002,
+					"query": "probe"
+				},
+				{
+					"t": 30002,
+					"probe": true
+				},
+				{
+					"t": 30100,
+					"outcome": "conn"
+				},
+				{
+					"t": 30101,
+					"query": "paused"
+				},
+				{
+					"t": 60100,
+					"query": "probe"
+				}
+			]
+		},
+		{
+			"name": "success in between resets the count",
+			"events": [
+				{
+					"t": 0,
+					"outcome": "conn"
+				},
+				{
+					"t": 1,
+					"outcome": "conn"
+				},
+				{
+					"t": 2,
+					"outcome": "ok"
+				},
+				{
+					"t": 3,
+					"outcome": "conn"
+				},
+				{
+					"t": 4,
+					"query": "ok"
+				},
+				{
+					"t": 5,
+					"outcome": "conn"
+				},
+				{
+					"t": 6,
+					"query": "ok"
+				}
+			]
+		},
+		{
+			"name": "429 avoids for 5 s and does not count",
+			"events": [
+				{
+					"t": 0,
+					"outcome": "429"
+				},
+				{
+					"t": 1,
+					"query": "avoid"
+				},
+				{
+					"t": 4999,
+					"query": "avoid"
+				},
+				{
+					"t": 5000,
+					"query": "ok"
+				},
+				{
+					"t": 5001,
+					"outcome": "429"
+				},
+				{
+					"t": 5002,
+					"outcome": "conn"
+				},
+				{
+					"t": 5003,
+					"outcome": "conn"
+				},
+				{
+					"t": 5004,
+					"query": "avoid"
+				}
+			]
+		},
+		{
+			"name": "other answers (403, 400) are no failure",
+			"events": [
+				{
+					"t": 0,
+					"outcome": "conn"
+				},
+				{
+					"t": 1,
+					"outcome": "conn"
+				},
+				{
+					"t": 2,
+					"outcome": "other"
+				},
+				{
+					"t": 3,
+					"outcome": "conn"
+				},
+				{
+					"t": 4,
+					"query": "ok"
+				},
+				{
+					"t": 5,
+					"outcome": "404"
+				},
+				{
+					"t": 6,
+					"query": "ok"
+				}
+			]
+		}
+	],
+	"retry": [
+		{
+			"outcome": "ok",
+			"idempotent": false,
+			"itemSeen": false,
+			"retry": false
+		},
+		{
+			"outcome": "ok",
+			"idempotent": false,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "ok",
+			"idempotent": true,
+			"itemSeen": false,
+			"retry": false
+		},
+		{
+			"outcome": "ok",
+			"idempotent": true,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "conn",
+			"idempotent": false,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "conn",
+			"idempotent": false,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "conn",
+			"idempotent": true,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "conn",
+			"idempotent": true,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "timeout",
+			"idempotent": false,
+			"itemSeen": false,
+			"retry": false
+		},
+		{
+			"outcome": "timeout",
+			"idempotent": false,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "timeout",
+			"idempotent": true,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "timeout",
+			"idempotent": true,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "429",
+			"idempotent": false,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "429",
+			"idempotent": false,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "429",
+			"idempotent": true,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "429",
+			"idempotent": true,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "404",
+			"idempotent": false,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "404",
+			"idempotent": false,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "404",
+			"idempotent": true,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "404",
+			"idempotent": true,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "500",
+			"idempotent": false,
+			"itemSeen": false,
+			"retry": false
+		},
+		{
+			"outcome": "500",
+			"idempotent": false,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "500",
+			"idempotent": true,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "500",
+			"idempotent": true,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "502",
+			"idempotent": false,
+			"itemSeen": false,
+			"retry": false
+		},
+		{
+			"outcome": "502",
+			"idempotent": false,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "502",
+			"idempotent": true,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "502",
+			"idempotent": true,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "503",
+			"idempotent": false,
+			"itemSeen": false,
+			"retry": false
+		},
+		{
+			"outcome": "503",
+			"idempotent": false,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "503",
+			"idempotent": true,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "503",
+			"idempotent": true,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "other",
+			"idempotent": false,
+			"itemSeen": false,
+			"retry": false
+		},
+		{
+			"outcome": "other",
+			"idempotent": false,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "other",
+			"idempotent": true,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "other",
+			"idempotent": true,
+			"itemSeen": true,
+			"retry": false
+		}
+	],
+	"durations": [
+		{
+			"ms": 100,
+			"mean": 100,
+			"count": 1
+		},
+		{
+			"ms": 200,
+			"mean": 120,
+			"count": 2
+		},
+		{
+			"ms": 50,
+			"mean": 106,
+			"count": 3
+		},
+		{
+			"ms": 400,
+			"mean": 164.8,
+			"count": 4
+		},
+		{
+			"ms": 100,
+			"mean": 151.84,
+			"count": 5
+		},
+		{
+			"ms": 100,
+			"mean": 141.472,
+			"count": 6
+		}
+	]
+}

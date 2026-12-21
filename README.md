@@ -311,3 +311,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Formulare mit Einträgen, optionalen Feldern und Formen (`union`), Formate bei Bytes
   (`media`), Geheimes und auf Wunsch IDs verdeckt, Mitte je Arbeitsbereich, Übersicht mit
   Karten je Knoten. PLANUNG.md, Abschnitte 63 und 64; SPEC 0.62.
+- Lastverteilung, Schritt 4e.1: Auswahl des Anbieters als reine Funktionen in TS, Go und
+  Rust, gleich nach `vectors/balance.json` (Filtern nach `must`, Stufen, erwartete
+  Wartezeit, zwei gewichtet ziehen, fest nach Schlüssel, reihum, Pausen nach Ausfällen,
+  Wiederholen). Schlüssel späterer Versionen gelten unter `must` als nicht erfüllt, damit
+  z. B. Gruppen als Bedarf ohne neue Protokollversion dazukommen. PLANUNG.md, Abschnitt
+  65; SPEC 0.63.

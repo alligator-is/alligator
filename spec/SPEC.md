@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.62)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.63)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2368,7 +2368,7 @@ keinen zentralen Load-Balancer.
   | `load.watch` | 2 | Items: `load`, sobald sich ein Wert um mindestens 10 Prozentpunkte ändert, höchstens alle 5 s; `hw` nur im ersten Item und wenn sie sich ändert |
 
   ```
-  load = {"cpu": 0..100,      ; freie CPU in % (über alle Kerne, 10-%-Schritte)
+  load = {? "cpu": 0..100,    ; freie CPU in % (über alle Kerne, 10-%-Schritte); ohne Messung weglassen (0.63)
           "ram": uint,        ; freier Arbeitsspeicher in MB (auf 64 MB gerundet)
           "net": uint,       ; freie Bandbreite nach außen in KB/s (geschätzt)
           "open": uint,      ; offene eingehende Aufrufe
@@ -2391,7 +2391,8 @@ keinen zentralen Load-Balancer.
   200, 400, …). Sie stammen aus der Konfiguration des Knotens oder aus einem kurzen
   Messlauf beim Start. Modellnamen und Seriennummern werden nie gemeldet. Ein Knoten
   KANN `hw` ganz oder teilweise weglassen; fehlende Angaben gelten als 100 Punkte, ohne
-  GPU. `load.*` darf nur ein zugelassener Peer aufrufen, der beim Anbieter das Recht für
+  GPU. `hw` gilt, solange die Verbindung besteht; eine neue Meldung ersetzt sie ganz.
+  Felder, die ein Leser nicht kennt (aus einer späteren Version), überliest er. `load.*` darf nur ein zugelassener Peer aufrufen, der beim Anbieter das Recht für
   mindestens eine Anwendungsmethode hat; der Anbieter KANN das weiter einschränken.
   Kosten: `hw` etwa 40–80 Byte einmal pro Verbindung; im Leerlauf 0 Byte, sonst ein
   kleines Item höchstens alle 5 s.
@@ -2420,8 +2421,16 @@ keinen zentralen Load-Balancer.
   Anbieter, die `must` nicht erfüllen, werden nie gewählt. Anbieter, die `should` nicht
   erfüllen, kommen nur dran, wenn kein anderer passt. Bei `"api"` genügt eine der
   genannten Schnittstellen. Ist ein Wert unbekannt (keine Meldung oder älter als 30 s),
-  gilt eine `must`-Anforderung an eine Ausstattung (`cores`, `score`, `vram` gesamt,
-  `api`) als nicht erfüllt, eine an freie Werte als erfüllt. Die Anwendung KANN den
+  gilt eine Anforderung an eine Ausstattung (`cores`, `score`, `vram`, `api`, `net.down`;
+  `net.down` wird mit dem Anschluss `hw.net.down` verglichen) als nicht erfüllt, eine an
+  freie Werte (`free`, `ram`, `net.up`) als erfüllt. Eine Anforderung an die GPU verlangt
+  einen Beleg, dass es eine gibt (`hw.gpu` nicht leer oder ein frisches `load.gpu`).
+  **Spätere Erweiterungen** (0.63): Schlüssel in einer Anforderung, die ein Leser nicht
+  kennt, gelten unter `must` als nicht erfüllt (der Anbieter wird nicht gewählt; sicher,
+  wenn der Schlüssel eine Datenschutz-Regel ist) und werden unter `should` übersprungen;
+  unbekannte Ressourcen in `important` werden übersprungen, unbekannte Schlüssel auf
+  oberster Ebene überlesen. Ein falscher Typ bei einem bekannten Schlüssel bleibt ein
+  Fehler. So lassen sich z. B. Gruppen als Bedarf ohne neue Protokollversion ergänzen. Die Anwendung KANN den
   Bedarf beim Aufruf überschreiben (z. B. `call("bild.rendern", args, {important: ["gpu"]})`).
   Die Form aus 0.8, `{? "cpu": 0..100, ? "ram": MB, ? "net": KB/s}`, bleibt gültig und
   bedeutet dasselbe wie `{"should": {"cpu": {"free": …}, "ram": …, "net": {"up": …}}}`.
@@ -2438,8 +2447,10 @@ keinen zentralen Load-Balancer.
   | Klein und schnell | `status` | kein `needs` |
 
 - **Auswahl (Standard)**:
-  1. **Filtern** nach `must`. Bleibt kein Anbieter übrig, endet der Aufruf lokal mit
-     `503`.
+  1. **Filtern** nach `must` und nach dem Zustand (pausiert oder nach `429` gemieden, siehe
+     Ausfälle). Bleibt kein Anbieter übrig, endet der Aufruf lokal mit `503`. Die übrigen
+     kommen in **Stufen**: 0 erfüllt `should`, 1 verfehlt `should`, 2 ist an seiner Grenze
+     (`open ≥ max` laut Meldung). Gewählt wird nur aus der besten belegten Stufe.
   2. **Bewerten** mit der **erwarteten Wartezeit**:
 
      ```
@@ -2453,6 +2464,8 @@ keinen zentralen Load-Balancer.
      ```
 
      Ohne `"important"` gilt `["cpu"]`; mit 100 Punkten ist das die Formel aus 0.8.
+     Ist `load` unbekannt, gilt `power("ram") = power("net") = 0,5`. Der Bedarf an RAM
+     bzw. `net.up` ist der größere aus `must` und `should`.
      `open` zählt der Aufrufer selbst mit (eigene offene Aufrufe beim Anbieter) und
      nimmt den größeren Wert aus eigener Zählung und Meldung, weil gemeldete Werte immer
      etwas veraltet sind. Meldungen, die älter als 30 s sind, gelten als unbekannt (dann
@@ -2460,24 +2473,36 @@ keinen zentralen Load-Balancer.
      der Aufrufer zusätzlich den Anbieter, mit dem er zuletzt den höchsten Durchsatz
      gemessen hat.
   3. **Messen statt glauben**: Der Aufrufer SOLL pro (Anbieter, Methode) die tatsächliche
-     Dauer bis `DONE` als gleitenden Mittelwert führen. Ab 5 Messungen ersetzt sie `d`.
+     Dauer bis `DONE` als gleitenden Mittelwert führen (der erste Wert ist der Start,
+     danach `neu = alt + 0,2 × (Messung − alt)`). Ab 5 Messungen ersetzt sie `d`.
      Ein Anbieter, der zu viel Leistung meldet, wird so nach wenigen Aufrufen richtig
      eingestuft; die Obergrenze 8 für `f` begrenzt den Vorteil bis dahin.
-  4. **Zwei zufällig ziehen**, gewichtet nach `f`, und den mit dem kleineren `wert`
-     nehmen. Der Zufall verhindert, dass alle Aufrufer gleichzeitig denselben „besten“
-     Anbieter überrennen.
+  4. **Zwei zufällig ziehen**, gewichtet nach `max(0,05; f)`, und den mit dem kleineren
+     `cost` nehmen. Der Zufall verhindert, dass alle Aufrufer gleichzeitig denselben
+     „besten“ Anbieter überrennen. Genau (damit Implementierungen sich mit Vektoren prüfen
+     lassen): die Anbieter der besten Stufe nach Peer-ID-Bytes sortieren; die erste
+     Zufallszahl u₁ ∈ [0, 1) zieht den ersten, u₂ unter den übrigen den zweiten (der
+     Anbieter, bei dem die laufende Summe der Gewichte u × Gesamtgewicht übersteigt); bei
+     gleichem `cost` gewinnt der erste. Ist nur einer da, wird er genommen.
 
   Die Formel ist eine Empfehlung; die Wahl findet nur beim Aufrufer statt und muss nicht
-  in allen Implementierungen gleich sein.
-- **Andere Verfahren** (wählbar): reihum, gewichtet nach Konfiguration, und **fest nach
-  Schlüssel** (Rendezvous-Hashing über einen Wert, den die Anwendung angibt; derselbe
-  Schlüssel landet beim selben Anbieter).
+  in allen Implementierungen gleich sein. Die Bibliotheken in TS, Go und Rust rechnen
+  gleich und werden mit `vectors/balance.json` geprüft (Auswahl, Lesen, Ausfälle,
+  Wiederholen, Mittelwert).
+- **Andere Verfahren** (wählbar): **reihum** über die beste Stufe, nach Peer-ID sortiert,
+  gewichtet nach Konfiguration, und **fest nach Schlüssel** (Rendezvous-Hashing über
+  einen Wert, den die Anwendung angibt: gewählt wird der Anbieter mit dem größten
+  BLAKE2s-256(Schlüssel als UTF-8 ‖ Peer-ID); derselbe Schlüssel landet beim selben
+  Anbieter, und fällt einer weg, wechseln nur seine Schlüssel).
 - **Ausfälle**: Nach 3 Fehlern hintereinander (Verbindungsfehler, `500`, `502`, `503`,
   Timeout) wird ein Anbieter 30 s pausiert und danach mit einem einzelnen Aufruf
-  getestet. Nach `429` wird er einige Sekunden gemieden.
+  getestet; scheitert dieser, wieder 30 s, gelingt er, zählt der Anbieter wieder normal.
+  Während des Testaufrufs gilt er weiter als pausiert. Nach `429` wird er 5 s gemieden.
+  Jeder andere Ausgang setzt die Zählung der Fehler zurück.
 - **Wiederholen bei einem anderen Anbieter**: wenn der Aufruf sicher nicht ausgeführt
   wurde (keine Verbindung, `429`, `404`), sonst nur bei `"idempotent": true`.
-  Höchstens 2 Wiederholungen innerhalb der Frist des Aufrufs.
+  Höchstens 2 Wiederholungen innerhalb der Frist des Aufrufs. Ein Stream wird nur
+  wiederholt, solange noch kein `ITEM` angekommen ist.
 - Der Aufrufer braucht ein Token, das bei allen Anbietern gilt.
 - **Gilt für alle Arten von Aufrufen** (kind 0–4):
   - **Methoden ohne Stream** (kind 0): Jeder Aufruf wird neu verteilt.
@@ -3020,6 +3045,15 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 4e, Schritt 4e.1 Auswahl, 0.63, 2026-12-21):
+- Auswahl als reine Funktionen in TS, Go und Rust (`balance.ts`, `balance.go`,
+  `balance.rs`), gleich nach `vectors/balance.json`: 15 Auswahl-Fälle (Filter nach
+  `must`, Stufen, `cost`, Ziehen mit festen Zufallszahlen, fest nach Schlüssel, reihum,
+  GPU ohne Ausstattung, veraltete Meldung, gemessene Dauer, Schlüssel späterer
+  Versionen), 19 Lese-Fälle (`load` ohne `cpu`, Punkte keine Zweierpotenz mal 25, Form
+  aus 0.8, unbekannte Felder), 5 Abläufe für Ausfälle (Pause, Testaufruf, `429`),
+  36 Antworten zum Wiederholen und der gleitende Mittelwert.
 
 Im Code geprüft (Schritt 5.7, Nachtrag 0.62, 2026-12-21):
 - `union` und `media` in TS, Go und Rust gleich; `vectors/schema.json` mit 6 neuen
@@ -3645,6 +3679,17 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.62 → 0.63 (Lastverteilung, Schritt 4e.1)
+
+- **13.5**: `cpu` in `load` optional (ohne Messung weglassen); `hw` gilt für die
+  Verbindung; unbekannte Werte genau festgelegt (Ausstattung samt `net.down` nicht
+  erfüllt, freie Werte erfüllt, RAM und Netz ohne Meldung 0,5); Stufen 0–2 mit eigener
+  Stufe für Anbieter an ihrer Grenze; Ziehen genau festgelegt; gleitender Mittelwert mit
+  Gewicht 0,2; reihum über die beste Stufe; fest nach Schlüssel mit BLAKE2s-256; Ablauf
+  nach Ausfällen und `429` (5 s); Schlüssel späterer Versionen (unter `must` nicht
+  erfüllt, unter `should` übersprungen). Neue Vektoren `vectors/balance.json`.
+- **A.5**: Prüfung 4e.1.
 
 ### 0.61 → 0.62 (Schemas für Formulare, Schritt 5.7)
 

@@ -2916,3 +2916,38 @@ Spezifikation.
 
 Datenschutz: `load` und `hw` sind Metadaten; die Ansicht zeigt nur, was die Knoten ohnehin
 melden, und IDs nach dem Schalter „IDs verdecken“.
+
+## 65. Phase 4e: Lastverteilung im Code (SPEC 13.5)
+
+Wunsch: „Lastverteilung umsetzen“ (2026-12-21). Bisher stand 13.5 nur in der
+Spezifikation. Direkt bleibt der Normalfall; verteilt wird nur, wenn der Aufrufer es für
+einen Aufruf verlangt.
+
+| Schritt | Inhalt |
+|---|---|
+| 4e.1 Auswahl | Reine Funktionen in TS, Go und Rust, gleich nach Vektoren `vectors/balance.json`: `load`, `hw` und `needs` lesen und prüfen; Filtern nach `must`, Stufen nach `should`; `power`, `f`, `d` (gemessen ab 5 Aufrufen), `cost`; zwei gewichtet ziehen (mit vorgegebenen Zufallszahlen prüfbar); fest nach Schlüssel (Rendezvous); Pausen nach Fehlern und nach `429`; ob ein Aufruf wiederholt werden darf. |
+| 4e.2 Anbieter | `load.get` und `load.watch` in allen drei Knoten, nur mit `"load": true` in `node.json` (Standard aus, 14.2), sonst `404`. Messung von freier CPU und freiem Arbeitsspeicher des Systems (Windows, Linux; sonst unbekannt), freie Bandbreite aus `hw.net.up` minus gemessenem Durchsatz, `open` und `max` aus dem Knoten; `hw` aus `node.json`. Rechte wie 13.5 (zugelassener Peer mit Recht für eine Anwendungsmethode). |
+| 4e.3 Aufrufer | Verteilter Aufruf in den Bibliotheken: Anbieter aus den verbundenen Peers, deren Manifest die Methode hat, und einer Liste der Anwendung; `load.watch` je Anbieter, eigene offene Aufrufe, gemessene Dauer; `call`, `notify`, `source`, `sink`, `duplex` mit Option `balance` (Bedarf überschreibbar, Verfahren `cost`, `roundRobin`, `key`); Wiederholen nach den Regeln. |
+| 4e.4 Befehl und Interop | `alligator node call --balance …` über mehrere Knoten; Interop: ein Aufrufer in jeder Sprache verteilt über Anbieter in TS, Go und Rust, ein überlasteter Anbieter wird gemieden, ein ausgefallener pausiert. |
+| 4e.5 App | Kandidaten-Ansicht (Abschnitt 64, K1–K5) mit Einfärbung nach Auslastung. |
+| 4e.6 Gruppen und Zonen | Wünsche: „aus DSGVO-Gründen mehrere Zonen unterstützen“, „Zonen könnten vielleicht auch Gruppen sein“, „so, dass man mit `must` Gruppen angeben kann“, „auch später in anderen Versionen einbauen“. Im Bedarf `"groups": [* tstr]` unter `must` (nur Anbieter mit mindestens einer dieser Gruppen) oder `should` (bevorzugt), z. B. `{"must": {"groups": ["zone:ch", "zone:eu"]}}` oder `["rechenfarm"]`. Der Name der Gruppe ist frei; geprüft wird nur, ob der Anbieter eine der genannten Gruppen hat. `zone:` vor Zonen ist nur eine Empfehlung, damit man sie erkennt und die App sie getrennt zeigen kann; wichtig ist, dass Root und Methoden im ganzen Netz dieselben Namen verwenden. Ein Knoten kann in mehreren Gruppen und Zonen sein. Frage dazu: „ob die Gruppe zone heißt oder anders, ist egal?“ – ja. Die Gruppen eines Anbieters stehen in einem vom Root signierten Token, das der Anbieter selbst hält (Signatur, Ablauf, Widerruf wie in 8); es zählen nur Tokens eines Roots des Aufrufers, keine lokalen Gruppen aus `access.datalog` und keine selbst angegebenen. Anders als sonst prüft der **Aufrufer** das Token des **Anbieters** (vorgelegt beim Verbinden oder auf Anfrage). Dazu eine Vorgabe der Anwendung für alle verteilten Aufrufe (z. B. nur `zone:ch` und `zone:eu`), damit Personendaten nie außerhalb landen. Ohne geprüftes Token gilt `groups` als nicht erfüllt. Nachrüstbar ohne neue Protokollversion dank L8: ältere Aufrufer wählen bei unbekanntem `groups` unter `must` keinen Anbieter. |
+
+Festgelegt für die Umsetzung (Lücken in 13.5, übernommen in SPEC 0.63):
+
+| Nr. | Frage | Festlegung |
+|---|---|---|
+| L1 | Wie lange gilt `hw`? | Solange die Verbindung besteht (kommt nur im ersten Item); die 30 s gelten nur für `load`. |
+| L2 | `power` bei unbekanntem `ram` oder `net` | 0,5 wie bei CPU und GPU (50 %). |
+| L3 | `net.down` im Bedarf | `load` hat keine freie Empfangsbandbreite; verglichen wird mit `hw.net.down` (Ausstattung). |
+| L4 | Anbieter an der Grenze `max` | Meldet ein Anbieter `open ≥ max`, kommt er nach allen anderen dran (eigene Stufe), weil er sonst mit `429` antwortet. |
+| L5 | Reihenfolge bei gleichen Kosten und Gewichte beim Ziehen | Kandidaten nach Peer-ID (Bytes) sortiert; Gewicht `max(0,05; f)`; die erste Zahl zieht den ersten, die zweite unter den übrigen; bei gleichem `cost` gewinnt der zuerst gezogene. |
+| L6 | Gleitender Mittelwert der Dauer | Exponentiell mit Gewicht 0,2 für den neuen Wert, Start mit dem ersten Wert; gilt ab der 5. Messung. |
+| L7 | Freie CPU ohne Messung | Ein Knoten, der die CPU nicht messen kann, meldet `cpu` nicht; `cpu` wird dafür in `load` optional und gilt dann als unbekannt (50). |
+| L8 | Erweiterungen in späteren Versionen (z. B. Zonen) | Unbekannte Schlüssel in einer Anforderung gelten unter `must` als nicht erfüllt (der Anbieter wird nicht gewählt, sicher für Datenschutz-Regeln) und werden unter `should` übersprungen; unbekannte Ressourcen in `important` werden übersprungen; unbekannte Felder in `load` und `hw` überlesen. Ein falscher Typ bei einem bekannten Schlüssel bleibt ein Fehler. |
+
+Erledigt 4e.1 (2026-12-21): Auswahl in `js/src/balance.ts`, `go/balance.go` und
+`rust/src/balance.rs`, Vektoren aus `js/examples/balance-vectors.ts` in
+`spec/vectors/balance.json` (15 Auswahl-Fälle, 19 Lese-Fälle, 5 Abläufe für Ausfälle,
+36 Antworten zum Wiederholen, Mittelwert). L1–L8 in SPEC 0.63 übernommen.
+Geprüft: JS 168 Tests, Go alle Pakete grün, Rust 192 Tests, clippy ohne Warnung.
+

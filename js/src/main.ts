@@ -24,6 +24,7 @@ export * from "./audit.ts";
 export * from "./node.ts";
 export * from "./local.ts";
 export * from "./schema.ts";
+export * from "./balance.ts";
 export * from "./admin.ts";
 export * from "./privacy.ts";
 export * from "./multiaddr.ts";
