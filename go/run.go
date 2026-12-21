@@ -54,6 +54,7 @@ type RunningNode struct {
 	nc        NodeConfig
 	listeners []net.Listener
 	mdns      *MDNSResponder
+	mapper    *portMapper // with "portMapping" (D7)
 	punch     *punchCtx
 	serving   sync.WaitGroup
 	mu        sync.Mutex
@@ -156,6 +157,23 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	return n, nil
 }
 
+// NodeDial: the node dials peer itself (13.1, PLANUNG D4), with its own identity and its own
+// tokens from held/, also over relay addresses. The connection serves the node's functions
+// and shows in admin.peers as out.
+func NodeDial(ctx context.Context, n *RunningNode, peer PeerID, addrs [][]byte) (*RPCConn, error) {
+	cfg := n.Setup.Handshake
+	cfg.Remote = peer
+	rpc := n.nc.RPCFunc()
+	hello := Hello{Features: n.nc.Hello.Features, ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
+	sc, err := DialAddrsWith(ctx, addrs, cfg, hello, DialOptions{Tokens: rpc.Tokens})
+	if err != nil {
+		return nil, err
+	}
+	conn := ServeRPC(sc, n.svc, rpc)
+	trackRunConnDir(n, conn, "out")
+	return conn, nil
+}
+
 // startRunNode opens the listeners and starts discovery; RunNode closes what was started if
 // it fails.
 func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve func(net.Listener, serveFunc)) error {
@@ -211,6 +229,11 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		if b, err := ParseMultiaddr(t); err == nil {
 			rec.relays = append(rec.relays, b)
 		}
+	}
+	if c.PortMapping { // forwarding at the router (13.2, D7), only on request
+		rec.mapper = &portMapper{done: make(chan struct{})}
+		n.mapper = rec.mapper
+		go portMapLoop(ctx, rec.mapper, ports)
 	}
 	go reachLoop(ctx, rec, ports)
 	// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
@@ -313,5 +336,11 @@ func CloseNode(n *RunningNode) {
 	n.serving.Wait()
 	for _, c := range conns {
 		CloseRPC(c)
+	}
+	if n.mapper != nil { // wait until the forwardings are deleted (D7)
+		select {
+		case <-n.mapper.done:
+		case <-time.After(2 * PortMapTimeout):
+		}
 	}
 }

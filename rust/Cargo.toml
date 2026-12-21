@@ -19,6 +19,7 @@ sha2 = "0.11.3"
 snow = { version = "0.10.3", features = ["risky-raw-split"] }
 tokio = { version = "1.54.2", features = ["net", "io-util", "time", "rt", "rt-multi-thread", "macros", "sync"] }
 argon2 = "0.6.0"
+igd-next = { version = "0.18.0", default-features = false, features = ["aio_tokio"] }
 
 [dev-dependencies]
 hex = "0.4.3"

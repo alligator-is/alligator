@@ -16,6 +16,7 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "@achingbrain/nat-port-mapper": "^4.0.5",
     "@biscuit-auth/biscuit-wasm": "0.7.0",
     "@noble/ciphers": "2.5.0",
     "@noble/curves": "2.5.1",

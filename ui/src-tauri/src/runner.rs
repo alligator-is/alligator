@@ -18,7 +18,7 @@ use alligator::config::{
 use alligator::engine::{
     Started, end_with_this_process, no_console_window, parse_started, resolve_node_engine,
 };
-use alligator::run::{RunOptions, RunningNode, close_node, run_node};
+use alligator::run::{RunOptions, RunningNode, close_node, run_node, stop_node};
 use serde_json::{Value as J, json};
 
 use crate::admin::{AppError, app_error, write_secret};
@@ -31,7 +31,7 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_CONFIG_BYTES: u64 = 1 << 20;
 
 enum Handle {
-    Rust(RunningNode),
+    Rust(Box<RunningNode>),
     Child(Arc<Mutex<Child>>),
     None,
 }
@@ -321,7 +321,7 @@ async fn start_rust(r: &Runner, id: u32, path: &Path) -> Result<(), AppError> {
     set_state(r, id, |x| {
         x.state = "running";
         x.started = Some(started);
-        x.handle = Handle::Rust(n);
+        x.handle = Handle::Rust(Box::new(n));
     });
     Ok(())
 }
@@ -477,7 +477,14 @@ pub fn node_stop(r: &Runner, id: u32) -> Result<(), AppError> {
         std::mem::replace(&mut n.handle, Handle::None)
     };
     match handle {
-        Handle::Rust(n) => close_node(&n),
+        // forwardings at the router are deleted in the background (D7)
+        Handle::Rust(n) => match tokio::runtime::Handle::try_current() {
+            Ok(rt) => {
+                close_node(&n);
+                rt.spawn(async move { stop_node(&n).await });
+            }
+            Err(_) => close_node(&n),
+        },
         Handle::Child(c) => {
             let mut c = c.lock().unwrap();
             let _ = c.kill();

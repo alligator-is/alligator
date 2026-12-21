@@ -8,10 +8,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -208,13 +210,12 @@ func TestHolePunchGivesADirectConnection(t *testing.T) {
 	b := heldNode(t, `, "relay": {"use": ["`+relayAddr+`"]}`, 31, `right("node.relay.reserve"); right("node.relay.accept");`)
 	code := `right("node.relay.connect"); right("echo");`
 	a := heldNode(t, "", 32, code)
-	tokens := []TokenBundle{nodeToken(t, seedOf(7), peerOf(32), code)}
-	hc := HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(32), Remote: b.PeerID}
+	// A dials as a node, with its own tokens from held/ (D4)
 	ra, _ := ParseMultiaddr(relayAddr)
-	var sc *SecureConn
+	var relayed *RPCConn
 	var err error
 	for range 100 {
-		if sc, err = DialAddrsWith(ctx, [][]byte{ra}, hc, Hello{TokenRefs: TokenRefsOf(tokens)}, DialOptions{Tokens: tokens}); err == nil {
+		if relayed, err = NodeDial(ctx, a, b.PeerID, [][]byte{ra}); err == nil {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -222,7 +223,35 @@ func TestHolePunchGivesADirectConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal("over the relay:", err)
 	}
-	relayed := ServeRPC(sc, nil, RPCConfig{Tokens: tokens})
+	// node.nat.sync without a right: B dials the candidate it got (finding in 4b.6)
+	probe, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	pa := mustMA(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(probe.Addr().(*net.TCPAddr).Port))
+	if _, err := InvokeName(ctx, relayed, "node.nat.punch", []any{[]any{pa}}); err != nil {
+		t.Fatal("punch:", err)
+	}
+	if err := Notify(ctx, relayed, "node.nat.sync"); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan error, 1)
+	go func() {
+		c, err := probe.Accept()
+		if err == nil {
+			c.Close()
+		}
+		got <- err
+	}()
+	select {
+	case err := <-got:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("B did not dial after node.nat.sync")
+	}
 	direct, err := HolePunch(ctx, a, relayed)
 	if err != nil {
 		t.Fatal("hole punch:", err)

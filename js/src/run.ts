@@ -20,13 +20,15 @@ import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "./pkarr.ts";
 import { createLoadMeter, loadMethods } from "./load.ts";
-import { parseMultiaddr } from "./multiaddr.ts";
+import { connectAddrsWith, parseMultiaddr } from "./multiaddr.ts";
+import { tokenRefsOf } from "./access.ts";
 import { natMethods } from "./nat.ts";
 import { relayMethods } from "./relay.ts";
+import { startPortMap } from "./portmap.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
-import { closeRpc, createService, openCalls, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { closeRpc, createService, openCalls, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
 export type RunOptions = {
 	/** The node's own functions and streams (IDs from 8, SPEC 7.1). */
@@ -49,7 +51,18 @@ export type RunningNode = {
 	discovery: string[];
 	/** Stops listening and discovery and closes all open connections. */
 	close(): Promise<void>;
+	/** The node dials itself; see `nodeDial`. */
+	dial(peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal): Promise<RpcConn>;
 };
+
+/**
+ * The node dials `peer` itself (13.1, PLANUNG D4): with its own identity and its own tokens
+ * from `held/`, also over relay addresses. The connection serves the node's functions and
+ * shows in `admin.peers` as `out`.
+ */
+export function nodeDial(n: RunningNode, peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal): Promise<RpcConn> {
+	return n.dial(peer, addrs, signal);
+}
 
 function listen(server: Server, host: string, port: number): Promise<string> {
 	return new Promise((resolve, reject) => {
@@ -94,13 +107,14 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		},
 	};
 	const servers: Server[] = [];
-	const stops: Array<() => void> = [];
+	const stops: Array<() => void | Promise<void>> = [];
 	const close = async () => {
-		for (const s of stops.splice(0)) s();
+		// the forwardings at the router are deleted before close resolves (D7)
+		const stopping = Promise.all(stops.splice(0).map((s) => s()));
 		// stop listening, then close the open connections (server.close waits for them)
 		const closing = Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))));
 		for (const conn of conns) closeRpc(conn);
-		await closing;
+		await Promise.all([closing, stopping]);
 	};
 	try {
 		const local = configLocalPath(c.local, id.peerId, dirname(path));
@@ -115,14 +129,19 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const base = [...setup.lookup.announce];
 		admin.reach = { state: "unknown", addrs: base };
 		const record: OwnRecord = { admin, lookup: setup.lookup, base, direct: base, fixed: !!c.announce, relays: c.relay.use.map(parseMultiaddr) };
+		const ports = servers.flatMap((s) => {
+			const a = s.address();
+			return a && typeof a === "object" ? [a.port] : [];
+		});
+		// port mapping (13.2, D7): only with "portMapping"
+		const mapper = c.portMapping ? startPortMap(ports) : undefined;
+		if (mapper) stops.push(mapper.stop);
 		stops.push(
 			startReach({
 				conns: () => [...admin.conns.keys()],
 				base,
-				ports: servers.flatMap((s) => {
-					const a = s.address();
-					return a && typeof a === "object" ? [a.port] : [];
-				}),
+				ports,
+				extra: mapper?.mapped,
 				done: (r) => {
 					// with announce in node.json the record stays as configured (E4, U6)
 					record.direct = reachRecord(base, r);
@@ -167,7 +186,17 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			stops.push(() => clearInterval(t));
 			discovery.push("pkarr");
 		}
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close };
+		const dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
+			const tokens = setup.held;
+			const hello = { features: BigInt(c.metadata), tokenRefs: tokenRefsOf(tokens), manifestHash: service.manifestHash };
+			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello, { tokens, ...(signal ? { signal } : {}) });
+			const conn = serveRpc(sc, service, nodeCfg.rpc);
+			trackConn(admin, conn, "out");
+			conns.add(conn);
+			void conn.done.then(() => conns.delete(conn));
+			return conn;
+		};
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial };
 	} catch (e) {
 		await close();
 		throw e;

@@ -73,6 +73,8 @@ export type NodeConfigFile = {
 	load: boolean;
 	/** Offer `node.nat.observed` and `node.nat.dialback` (13.2); default `true`. */
 	nat: boolean;
+	/** Ask the router per UPnP-IGD for a forwarding of the own port (13.2, D7); default `false`. */
+	portMapping: boolean;
 	/** Relay (13.3): `serve` offers `node.relay.*` to peers with the right; default off. */
 	relay: { serve: boolean; use: string[] };
 	/** Equipment for `node.load.*` (13.5); `null` = none given. */
@@ -123,7 +125,7 @@ export function isRelayUrl(s: string): boolean {
 	return true;
 }
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "relay", "hw"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "portMapping", "relay", "hw"];
 
 /** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
@@ -338,6 +340,11 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		if (typeof raw.nat !== "boolean") add("nat", "type", "\"nat\" must be true or false");
 		else nat = raw.nat;
 	}
+	let portMapping = false;
+	if (raw.portMapping !== undefined) {
+		if (typeof raw.portMapping !== "boolean") add("portMapping", "type", "\"portMapping\" must be true or false");
+		else portMapping = raw.portMapping;
+	}
 	let load = false;
 	if (raw.load !== undefined) {
 		if (typeof raw.load !== "boolean") add("load", "type", "\"load\" must be true or false");
@@ -381,7 +388,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, nat, relay, hw }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, nat, portMapping, relay, hw }, issues };
 }
 
 // ---------------------------------------------------------------------------

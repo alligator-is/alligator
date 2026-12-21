@@ -47,12 +47,12 @@ pub struct PunchCtx {
     pub listen: Mutex<Vec<SocketAddr>>,
     /// public IPs others saw (13.2), e.g. from the relay
     pub observed: Mutex<Vec<IpAddr>>,
-    pub node: OnceLock<PunchNode>,
+    pub node: OnceLock<Arc<NodeParts>>,
     state: Mutex<PunchState>,
 }
 
-/// The parts of a running node that the punching needs.
-pub struct PunchNode {
+/// The parts of a running node for dialing out (D4) and punching.
+pub struct NodeParts {
     pub setup: Arc<NodeSetup>,
     pub service: Arc<Service>,
     pub rpc: Arc<dyn Fn() -> RpcConfig + Send + Sync>,
@@ -261,6 +261,13 @@ async fn punch(ctx: Arc<PunchCtx>, call: Call) -> Result<Value, CallError> {
         st.pending
             .insert(peer, (targets, now, conn_key(&call.conn)));
     }
+    // B also needs its public IP (D5): ask briefly if none is known yet
+    if ctx.observed.lock().unwrap().is_empty()
+        && let Some(node) = ctx.node.get()
+    {
+        let conns = admin_conns(&node.admin);
+        let _ = tokio::time::timeout(Duration::from_secs(2), refresh_observed(&ctx, &conns)).await;
+    }
     let observed = ctx.observed.lock().unwrap().clone();
     Ok(addrs_value(&punch_candidates(&listen, &observed)))
 }
@@ -390,8 +397,7 @@ pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, Pu
     }
     let peer = relayed.peer.clone().ok_or(PunchError::NotReady)?;
     if ctx.observed.lock().unwrap().is_empty() {
-        let conns: Vec<RpcConn> = node.conns.lock().unwrap().clone();
-        refresh_observed(ctx, &conns).await;
+        refresh_observed(ctx, &admin_conns(&node.admin)).await;
     }
     for _ in 0..PUNCH_ATTEMPTS {
         let own = punch_candidates(&listen, &ctx.observed.lock().unwrap().clone());
@@ -475,7 +481,19 @@ pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, Pu
     Err(PunchError::Failed)
 }
 
-fn own_hello(node: &PunchNode) -> Hello {
+/// All connections the node tracks (in `admin.peers`).
+fn admin_conns(a: &AdminState) -> Vec<RpcConn> {
+    a.conns
+        .lock()
+        .unwrap()
+        .conns
+        .iter()
+        .map(|r| r.conn.clone())
+        .collect()
+}
+
+/// The own HELLO with the tokens from `held/` (U4, D4).
+pub(crate) fn own_hello(node: &NodeParts) -> Hello {
     let held = node.setup.admin.lock().unwrap().held.clone();
     Hello {
         features: node.features,

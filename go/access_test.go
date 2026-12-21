@@ -165,6 +165,41 @@ func TestAccessClosedWithoutValidToken(t *testing.T) {
 	}
 }
 
+// The node dialed itself (e.g. to its relay): after the deadline it does not close,
+// CALLs of the peer without a token get 403 (8.10, finding in 4b.6).
+func TestAccessOwnConnectionStaysOpen(t *testing.T) {
+	ctx := context.Background()
+	svc := accessService(t)
+	n := startNode(t, svc, RPCConfig{Access: newAccess(t, true, "", 0)}, Limits{})
+	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
+	az, err := NewAuthorizer(AuthorizerOptions{Profile: ProfileClassic, Node: clientID(t), Roots: [][]byte{rootID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, _ := NewTokenStore("", 0)
+	hc, _ := cfgs(t)
+	sc, err := DialHello(ctx, "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := ServeRPC(sc, svc, RPCConfig{Access: &Access{Authorizer: az, Store: store, Admission: 200 * time.Millisecond}})
+	t.Cleanup(func() { CloseRPC(own) })
+	back := <-n.conns
+	if _, err := Describe(ctx, own); err != nil { // lifts the responder's send block (B7)
+		t.Fatal(err)
+	}
+	if _, err := InvokeName(ctx, back, "echo", []any{"x"}); code(err) != CodeForbidden {
+		t.Fatal("held back, then 403:", err)
+	}
+	if _, err := InvokeName(ctx, back, "echo", []any{"y"}); code(err) != CodeForbidden {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if _, err := Describe(ctx, own); err != nil {
+		t.Fatal("the own connection stays open:", err)
+	}
+}
+
 func TestAccessOpenMode(t *testing.T) {
 	ctx := context.Background()
 	svc := accessService(t)

@@ -22,7 +22,7 @@ export const DIALBACK_PARALLEL = 4;
 export const DIALBACK_TIMEOUT_MS = 5_000;
 
 /** Methods any admitted peer may call without a right (13.2). */
-export const isNatMethod = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback";
+export const isNatMethod = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback" || name === "node.nat.punch" || name === "node.nat.sync";
 
 /** Multiaddr of an IP address and port (IPv4 in IPv6 as `ip4`). */
 export function socketMultiaddr(ip: string, port: number): Uint8Array {

@@ -14,7 +14,7 @@ import { heldDir, saveHeld } from "./node.ts";
 import { relayConnect, relayListen } from "./relay.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { closeRpc, closeRpcGracefully, createService, invokeName, isCallError, openStreamName, serveRpc, streamRecv, type RpcConn } from "./rpc.ts";
-import { runNode } from "./run.ts";
+import { nodeDial, runNode } from "./run.ts";
 import { connectHello, type SecureConn } from "./transport.ts";
 
 type T = { after: (f: () => void | Promise<void>) => void };
@@ -154,4 +154,13 @@ test("relay addresses (U1, U7)", () => {
 	assert.equal(multiaddrText(rb.base), "/dns4/relay.example.org/tcp/443");
 	assert.deepEqual(rb.relay, relay);
 	assert.equal(relayBase(parseMultiaddr(`/ip4/1.2.3.4/alg-relay/${peerIdText(relay)}`)), undefined);
+});
+
+test("a node dials itself with its own tokens (D4)", async (t) => {
+	const b = await node(t, {}, 2);
+	const a = await node(t, {}, 3, [await token(3, ["echo"])]);
+	const [host, port] = b.addresses[0]!.split(":");
+	const c = await nodeDial(a, b.peerId, [parseMultiaddr(`/ip4/${host}/tcp/${port}`)]);
+	t.after(() => closeRpc(c));
+	assert.equal(await invokeName(c, "echo", ["hi"]), "hi");
 });

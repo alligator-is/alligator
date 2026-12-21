@@ -50,6 +50,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -142,6 +143,7 @@
         ],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -199,6 +201,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -253,6 +256,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -298,6 +302,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -348,6 +353,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -404,6 +410,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -620,6 +627,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -670,6 +678,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -1138,6 +1147,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -1188,6 +1198,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -1283,6 +1294,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -1333,6 +1345,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -1449,6 +1462,7 @@
         "pkarr": [],
         "load": true,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -1520,6 +1534,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -1585,6 +1600,7 @@
         "pkarr": [],
         "load": false,
         "nat": false,
+        "portMapping": false,
         "relay": {
           "serve": false,
           "use": []
@@ -1603,6 +1619,72 @@
       "issues": [
         [
           "nat",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "portMapping on (13.2, D7)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "portMapping": true
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": true,
+        "portMapping": true,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null
+      }
+    },
+    {
+      "name": "portMapping not a bool",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "portMapping": "yes"
+      },
+      "issues": [
+        [
+          "portMapping",
           "type"
         ]
       ]
@@ -1652,6 +1734,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": true,
           "use": []
@@ -1726,6 +1809,7 @@
         "pkarr": [],
         "load": false,
         "nat": true,
+        "portMapping": false,
         "relay": {
           "serve": true,
           "use": [

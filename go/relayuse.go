@@ -31,7 +31,8 @@ type ownRecord struct {
 	base   [][]byte
 	direct [][]byte
 	fixed  bool
-	relays [][]byte // from "relay": {"use"}, binary
+	relays [][]byte    // from "relay": {"use"}, binary
+	mapper *portMapper // with "portMapping" (D7)
 }
 
 // setDirect takes the result of a reachability check.

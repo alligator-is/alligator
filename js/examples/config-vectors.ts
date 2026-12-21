@@ -68,6 +68,8 @@ const nodeCases: Array<[string, unknown]> = [
 	["load not a bool", { ...min, load: "ja" }],
 	["nat off (13.2)", { ...min, nat: false }],
 	["nat not a bool", { ...min, nat: 1 }],
+	["portMapping on (13.2, D7)", { ...min, portMapping: true }],
+	["portMapping not a bool", { ...min, portMapping: "yes" }],
 	["relay serve (13.3)", { ...min, relay: { serve: true } }],
 	["relay wrong", { ...min, relay: { serve: "ja", use: [] } }],
 	["relay use (4b.4)", { ...min, relay: { serve: true, use: [relayA, relayB] } }],

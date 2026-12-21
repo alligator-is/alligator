@@ -106,8 +106,9 @@ fn run_rust(path: &std::path::Path, io: &mut Io) -> R<()> {
             },
         );
         io.flush();
-        // until Ctrl+C or the end of the process
-        std::future::pending::<()>().await;
+        // until Ctrl+C; then stop cleanly (forwardings at the router are deleted, D7)
+        let _ = tokio::signal::ctrl_c().await;
+        alligator::run::stop_node(&n).await;
         Ok(())
     })
 }

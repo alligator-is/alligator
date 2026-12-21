@@ -360,3 +360,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Hole Punching: Zwei Knoten hinter NAT, die sich über ein Relay erreichen, versuchen eine
   direkte Verbindung (TCP Simultaneous Open); gelingt sie, endet die über das Relay. In Go
   und Rust; TS bleibt beim Relay. SPEC 0.75.
+- Port-Mapping und NAT-Test: Mit `"portMapping": true` bittet ein Knoten den Router per
+  UPnP-IGD um eine Weiterleitung seines Ports und löscht sie beim Beenden.
+  `node interop/docker-nat.ts` prüft Relay, Hole Punching und Port-Mapping mit echtem NAT
+  in Docker (Linux-Network-Namespaces, `miniupnpd`). SPEC 0.76.

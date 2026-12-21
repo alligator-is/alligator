@@ -428,6 +428,8 @@ struct State {
     reader: Option<AbortHandle>,
     /// closed mode: peer admitted (8.10)
     admitted: bool,
+    /// own outgoing connection after the deadline without admission: CALLs get 403 (8.10)
+    refused: bool,
     /// CALLs held back before admission or during `hello_load`
     pending: Vec<(u64, u64, Vec<Value>)>,
     /// tokens from the HELLO are still being loaded (8.7); CALLs wait, at most until the deadline
@@ -521,6 +523,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             pinging: false,
             reader: None,
             admitted,
+            refused: false,
             pending: Vec::new(),
             hello_load: false,
         }),
@@ -904,6 +907,13 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
             return false; // wrong parity or ID active (SPEC 5.1)
         }
         let full = st.inbound.len() + st.notes.len() + st.pending.len() >= c.max_inbound;
+        let open_method =
+            method == METHOD_TOKEN || method == METHOD_PRESENT || method == METHOD_PING;
+        if !full && st.refused && !st.admitted && !open_method {
+            drop(st);
+            send_error(c, id, CODE_FORBIDDEN);
+            return true;
+        }
         // Closed mode (8.10): until admission only $token and $present.
         if !full
             && (!st.admitted || st.hello_load)
@@ -1167,7 +1177,8 @@ fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
     if !c.state.lock().unwrap().admitted {
         return; // before admission: drop silently (8.10)
     }
-    if !allowed(c, &name, KIND_NOTIFY, &args) {
+    // node.nat.* without a right also as NOTIFY (13.2, 13.4; finding in 4b.6)
+    if !crate::nat::is_nat_method(&name) && !allowed(c, &name, KIND_NOTIFY, &args) {
         audit_conn(c, "forbidden", &name); // drop silently, but log (8.5, 9.3)
         return;
     }
@@ -1929,6 +1940,8 @@ fn start_access(c: &RpcConn) {
                     }
                     if has_tokens(&c2) {
                         admit(&c2)
+                    } else if c2.initiator {
+                        refuse(&c2) // own connection: stays open, CALLs get 403
                     } else {
                         audit_conn(&c2, "rejected", "admission");
                         close_rpc(&c2)
@@ -1947,6 +1960,22 @@ fn start_access(c: &RpcConn) {
         }
         flush_pending(&c2);
     });
+}
+
+/// Own outgoing connection after the deadline without admission (8.10): it stays open,
+/// held-back and later CALLs of the peer get 403 until it presents a token.
+fn refuse(c: &RpcConn) {
+    let pending = {
+        let mut st = c.state.lock().unwrap();
+        if st.admitted || st.closed {
+            return;
+        }
+        st.refused = true;
+        std::mem::take(&mut st.pending)
+    };
+    for (id, _, _) in pending {
+        send_error(c, id, CODE_FORBIDDEN);
+    }
 }
 
 /// Admit: process the held-back CALLs now.

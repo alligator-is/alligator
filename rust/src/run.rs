@@ -58,6 +58,40 @@ pub struct RunningNode {
     mdns: Option<MdnsResponder>,
     conns: Arc<Mutex<Vec<RpcConn>>>,
     punch: Option<Arc<crate::punch::PunchCtx>>,
+    parts: Option<Arc<crate::punch::NodeParts>>,
+    mapper: Option<Arc<crate::portmap::PortMapper>>,
+}
+
+/// The node dials `peer` itself (13.1, PLANUNG D4): with its own identity and its own tokens
+/// from `held/`, also over relay addresses. The connection serves the node's functions and
+/// shows in `admin.peers` as `out`.
+pub async fn node_dial(
+    n: &RunningNode,
+    peer: &PeerId,
+    addrs: &[Vec<u8>],
+) -> Result<RpcConn, crate::multiaddr::DialError> {
+    let p = n
+        .parts
+        .as_ref()
+        .ok_or(crate::multiaddr::DialError::Transport(
+            crate::transport::TransportError::Connection,
+        ))?;
+    let hello = crate::punch::own_hello(p);
+    let cfg = crate::HandshakeConfig {
+        remote: Some(peer),
+        ..p.setup.handshake
+    };
+    let opts = crate::multiaddr::DialOptions {
+        tokens: p.setup.admin.lock().unwrap().held.clone(),
+        ..Default::default()
+    };
+    let sc = crate::multiaddr::connect_addrs_with(addrs, &cfg, &hello, &opts).await?;
+    let conn = crate::rpc::serve_rpc(sc, Some(p.service.clone()), (p.rpc)());
+    track_conn(&p.admin, &conn, "out");
+    let mut g = p.conns.lock().unwrap();
+    g.retain(|x| !rpc_closed(x));
+    g.push(conn.clone());
+    Ok(conn)
 }
 
 /// Tries a direct connection to the peer of a connection over a relay (13.4, PLANUNG P8);
@@ -183,6 +217,8 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         mdns: None,
         conns,
         punch: punch.clone(),
+        parts: None,
+        mapper: None,
     };
     let dir = path.parent().unwrap_or(Path::new("."));
     let started: Result<(), String> = async {
@@ -209,17 +245,19 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             n.tasks
                 .push(tokio::spawn(serve_listener_shared(ln, tcp.clone())));
         }
+        let parts = Arc::new(crate::punch::NodeParts {
+            setup: setup.clone(),
+            service: svc.clone(),
+            rpc: rpc.clone(),
+            admin: admin.clone(),
+            conns: n.conns.clone(),
+            shared: tcp.clone(),
+            features: c.metadata as u64,
+        });
         if let Some(p) = &punch {
-            let _ = p.node.set(crate::punch::PunchNode {
-                setup: setup.clone(),
-                service: svc.clone(),
-                rpc: rpc.clone(),
-                admin: admin.clone(),
-                conns: n.conns.clone(),
-                shared: tcp.clone(),
-                features: c.metadata as u64,
-            });
+            let _ = p.node.set(parts.clone());
         }
+        n.parts = Some(parts);
         // reachability (13.2, PLANUNG E1–E5): only with connections, otherwise 0 bytes
         let ports: Vec<u16> = n
             .addresses
@@ -240,7 +278,15 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 .iter()
                 .filter_map(|t| crate::multiaddr::parse_multiaddr(t).ok())
                 .collect(),
+            mapper: c.port_mapping.then(Default::default),
         });
+        if let Some(m) = &record.mapper {
+            n.mapper = Some(m.clone());
+            n.tasks.push(tokio::spawn(crate::portmap::port_map_loop(
+                m.clone(),
+                ports.clone(),
+            )));
+        }
         n.tasks
             .push(tokio::spawn(reach_loop(record.clone(), base, ports)));
         // relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
@@ -340,6 +386,14 @@ pub fn close_node(n: &RunningNode) {
     }
 }
 
+/// Like `close_node`, then deletes the forwardings of `"portMapping"` at the router (D7).
+pub async fn stop_node(n: &RunningNode) {
+    close_node(n);
+    if let Some(m) = &n.mapper {
+        crate::portmap::port_map_release(m).await;
+    }
+}
+
 /// What goes into the own record (E4, U6): the direct addresses after the last check, then
 /// the relays with a reservation. With `announce` in node.json the record stays.
 struct Record {
@@ -350,6 +404,8 @@ struct Record {
     fixed: bool,
     /// the relay addresses from `"relay": {"use"}`, binary
     relays: Vec<Vec<u8>>,
+    /// with `"portMapping"` (D7)
+    mapper: Option<Arc<crate::portmap::PortMapper>>,
 }
 
 /// Sets the own record and `admin.status` anew.
@@ -485,7 +541,12 @@ async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, ports: Vec<u16>) {
             continue;
         }
         let observed = observed_addrs(&helpers[..REACH_HELPERS]).await;
-        let x = check_reach(&helpers, &reach_candidates(&base, &observed, &ports)).await;
+        // forwarded addresses are candidates too (D7)
+        let mut cands = base.clone();
+        if let Some(m) = &r.mapper {
+            cands.extend(m.mapped());
+        }
+        let x = check_reach(&helpers, &reach_candidates(&cands, &observed, &ports)).await;
         *r.direct.lock().unwrap() = reach_record(&base, &x);
         admin.reach.lock().unwrap().0 = x.state;
         publish_record(&r);

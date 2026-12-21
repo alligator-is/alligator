@@ -92,9 +92,20 @@ func unmapped(a netip.AddrPort) netip.AddrPort {
 }
 
 // listenShared listens so that a socket can dial from the same port (P5).
+// The family follows the host: on 0.0.0.0 Go would otherwise listen dual-stack and report
+// [::], and the IPv4 candidates would be lost (finding in 4b.6).
 func listenShared(ctx context.Context, addr string) (net.Listener, error) {
 	lc := net.ListenConfig{Control: reuseControl}
-	return lc.Listen(ctx, "tcp", addr)
+	network := "tcp"
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		if ip, err := netip.ParseAddr(host); err == nil {
+			network = "tcp6"
+			if ip.Is4() {
+				network = "tcp4"
+			}
+		}
+	}
+	return lc.Listen(ctx, network, addr)
 }
 
 // dialFrom dials target from the own listening address local (P5).
@@ -235,6 +246,14 @@ func punchMethods(p *punchCtx) []ServiceMethod {
 			}
 			if !ok {
 				return nil, NewCallError(CodeBadRequest, "a list of 1 to 8 ip4/ip6 tcp multiaddrs")
+			}
+			if len(observed) == 0 && p.n != nil { // B also needs its public IP (D5)
+				octx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				p.refreshObserved(octx)
+				cancel()
+				p.mu.Lock()
+				observed = p.observed
+				p.mu.Unlock()
 			}
 			p.mu.Lock()
 			defer p.mu.Unlock()

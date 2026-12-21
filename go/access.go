@@ -272,6 +272,8 @@ func startAccess(c *RPCConn) {
 			}
 			if PeerTokenCount(a.Authorizer, peer) > 0 {
 				admit(c)
+			} else if c.SC.Initiator {
+				refuse(c) // own connection: stays open, CALLs get 403
 			} else {
 				auditConn(c, "rejected", "admission")
 				shutdown(c)
@@ -296,6 +298,23 @@ func startAccess(c *RPCConn) {
 		}
 		flushPending(c)
 	}()
+}
+
+// refuse: own outgoing connection after the deadline without admission (8.10). It stays
+// open; deferred and later CALLs of the peer get 403 until it presents a token.
+func refuse(c *RPCConn) {
+	c.mu.Lock()
+	if c.admitted || Closed(c) {
+		c.mu.Unlock()
+		return
+	}
+	c.refused = true
+	pending := c.pending
+	c.pending = nil
+	c.mu.Unlock()
+	for _, f := range pending {
+		sendError(c, f.ID, CodeForbidden)
+	}
 }
 
 // admit admits the peer and processes the deferred CALLs.

@@ -1,0 +1,228 @@
+//! nattest: driver for the NAT test environment (PLANUNG 67 step 4b.6, D3).
+//!
+//!   nattest init <dir>
+//!       writes the node folders of the test environment (fixed seeds and root, tokens in
+//!       held/) and prints the peer IDs and the relay address as JSON
+//!   nattest run <node.json> [connect <peer> <multiaddr>]... [dial <peer> <multiaddr> [punch]]
+//!       runs the node, prints {"peer": …}; connects to helpers, dials the target (also over
+//!       a relay address), calls echo, tries hole punching and prints one JSON line
+
+use alligator::issue::{Grant, create_root, issue_token};
+use alligator::run::{RunOptions, close_node, node_dial, node_hole_punch, run_node};
+use alligator::*;
+use std::path::Path;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Fixed seeds of the test environment (only for the test).
+const ROOT_SEED: u8 = 0x07;
+const NODES: [(&str, u8); 6] = [
+    ("r", 0x10),
+    ("h1", 0x11),
+    ("h2", 0x12),
+    ("a", 0x20),
+    ("b", 0x21),
+    ("b-pm", 0x22),
+];
+const RELAY: &str = "/ip4/203.0.113.10/tcp/4100";
+
+fn peer_of(seed: u8) -> PeerId {
+    create_identity(&[seed; 32], Profile::Classic)
+        .unwrap()
+        .peer_id
+}
+
+fn init(dir: &Path) {
+    let root = create_root(&[ROOT_SEED; 32], Profile::Classic).unwrap();
+    let expires = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
+        + 30 * 24 * 3600;
+    let relay = format!("{RELAY}/alg-relay/{}", peer_id_text(&peer_of(0x10)));
+    let mut peers = serde_json::Map::new();
+    for (name, seed) in NODES {
+        let d = dir.join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(
+            d.join("node.seed"),
+            format!("{}\n", format!("{seed:02x}").repeat(32)),
+        )
+        .unwrap();
+        let extra = match name {
+            "r" => r#", "relay": {"serve": true}"#.to_string(),
+            "a" | "b" => format!(r#", "relay": {{"use": ["{relay}"]}}"#),
+            "b-pm" => r#", "portMapping": true"#.to_string(),
+            _ => String::new(),
+        };
+        std::fs::write(
+            d.join("node.json"),
+            format!(
+                r#"{{"v": 1, "seed": "node.seed", "appKey": "nattest", "profile": "classic", "listen": ["/ip4/0.0.0.0/tcp/4100"], "mdns": false, "local": false, "roots": ["{}"]{extra}}}"#,
+                root_id_text(&root.root_id)
+            ),
+        )
+        .unwrap();
+        let grant = Grant {
+            holder: peer_of(seed).0,
+            rights: vec!["echo".into()],
+            prefixes: vec!["node.relay.".into()],
+            groups: vec![],
+            expires: Some(expires),
+        };
+        save_held(
+            &held_dir(&d.join("node.json")),
+            &issue_token(&root, &grant).unwrap(),
+        )
+        .unwrap();
+        peers.insert(name.into(), peer_id_text(&peer_of(seed)).into());
+    }
+    println!("{}", serde_json::json!({"peers": peers, "relay": relay}));
+}
+
+fn ms(t: Instant) -> u64 {
+    t.elapsed().as_millis() as u64
+}
+
+async fn run(args: &[String]) -> i32 {
+    let echo = ServiceMethod {
+        name: "echo".into(),
+        id: 8,
+        describe: None,
+        handler: handler(
+            |c: Call| async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) },
+        ),
+    };
+    let n = match run_node(
+        Path::new(&args[0]),
+        RunOptions {
+            methods: vec![echo],
+            ..RunOptions::default()
+        },
+    )
+    .await
+    {
+        Ok(n) => n,
+        Err(e) => {
+            eprintln!("nattest: {e}");
+            return 2;
+        }
+    };
+    println!("{}", serde_json::json!({"peer": n.peer}));
+    let target = |i: usize| {
+        (
+            parse_peer_id_text(&args[i]).expect("peer"),
+            parse_multiaddr(&args[i + 1]).expect("multiaddr"),
+        )
+    };
+    let mut i = 1;
+    let mut code = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "connect" => {
+                let (peer, ma) = target(i + 1);
+                for _ in 0..100 {
+                    if node_dial(&n, &peer, std::slice::from_ref(&ma))
+                        .await
+                        .is_ok()
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+                i += 3;
+            }
+            "dial" => {
+                let (peer, ma) = target(i + 1);
+                let punch = args.get(i + 3).is_some_and(|x| x == "punch");
+                code = dial(&n, &peer, ma, punch).await;
+                i += if punch { 4 } else { 3 };
+            }
+            x => {
+                eprintln!("nattest: unknown {x}");
+                return 2;
+            }
+        }
+    }
+    if args.iter().any(|x| x == "dial") {
+        close_node(&n);
+        return code;
+    }
+    // serve until stdin ends, then stop cleanly (port mapping is deleted, D7)
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        let _ = tx.send(());
+    });
+    let _ = rx.await;
+    alligator::run::stop_node(&n).await;
+    0
+}
+
+async fn dial(n: &alligator::run::RunningNode, peer: &PeerId, ma: Vec<u8>, punch: bool) -> i32 {
+    let t0 = Instant::now();
+    let mut conn = None;
+    for _ in 0..150 {
+        // until the target's reservation holds
+        if let Ok(c) = node_dial(n, peer, std::slice::from_ref(&ma)).await {
+            conn = Some(c);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let Some(conn) = conn else {
+        println!("{}", serde_json::json!({"connected": false}));
+        return 1;
+    };
+    let connect_ms = ms(t0);
+    let echo = invoke_name(&conn, "echo", vec![Value::Text("x".into())])
+        .await
+        .is_ok();
+    let mut out = serde_json::json!({
+        "connected": true, "connectMs": connect_ms, "echo": echo,
+        "relayed": remote_addr(&conn).is_none(),
+    });
+    if punch {
+        let t1 = Instant::now();
+        match node_hole_punch(n, &conn).await {
+            Ok(d) => {
+                out["direct"] = true.into();
+                out["punchMs"] = ms(t1).into();
+                out["directEcho"] = invoke_name(&d, "echo", vec![Value::Text("y".into())])
+                    .await
+                    .is_ok()
+                    .into();
+            }
+            Err(e) => {
+                out["direct"] = false.into();
+                out["punchMs"] = ms(t1).into();
+                out["punchError"] = format!("{e:?}").into();
+                // the relayed connection still works
+                out["relayEcho"] = invoke_name(&conn, "echo", vec![Value::Text("z".into())])
+                    .await
+                    .is_ok()
+                    .into();
+            }
+        }
+    }
+    println!("{out}");
+    if echo { 0 } else { 1 }
+}
+
+#[tokio::main]
+async fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let code = match args.first().map(String::as_str) {
+        Some("init") if args.len() == 2 => {
+            init(Path::new(&args[1]));
+            0
+        }
+        Some("run") if args.len() >= 2 => run(&args[1..]).await,
+        _ => {
+            eprintln!(
+                "usage: nattest init <dir> | nattest run <node.json> [connect <peer> <ma>]… [dial <peer> <ma> [punch]]"
+            );
+            2
+        }
+    };
+    std::process::exit(code);
+}

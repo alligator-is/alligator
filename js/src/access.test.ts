@@ -95,6 +95,30 @@ test("access: without a valid token the node closes after the deadline", async (
 	await assert.rejects(invokeName(c, "echo", ["x"]), (e) => codeOf(e) === CODE.connectionLost);
 });
 
+test("access: the own outgoing connection stays open after the deadline, calls get 403 (8.10)", async (t) => {
+	// The node dialed itself (e.g. to its relay); finding in 4b.6.
+	const conns: RpcConn[] = [];
+	const node = serveNode(service, { accept: acceptOpts, rpc: { access: await access({ mode: "open" }) }, onConn: (c) => conns.push(c) });
+	await new Promise<void>((r) => node.listen(0, "127.0.0.1", r));
+	t.after(() => {
+		for (const c of conns) closeRpc(c);
+		node.close();
+	});
+	const port = (node.address() as AddressInfo).port;
+	const az = await createAuthorizer({ profile: "classic", node: client, roots: [root.rootId] });
+	const own = await createAccess(az, { store: createTokenStore(), admissionMs: 200 });
+	const sc = await connectHello({ host: "127.0.0.1", port }, clientCfg, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] });
+	const c = serveRpc(sc, service, { access: own });
+	t.after(() => closeRpc(c));
+	while (conns.length === 0) await new Promise((r) => setTimeout(r, 5));
+	const back = conns[0]!;
+	assert.ok(await describe(c)); // lifts the responder's send block (B7)
+	await assert.rejects(invokeName(back, "echo", ["x"]), (e) => codeOf(e) === CODE.forbidden);
+	await assert.rejects(invokeName(back, "echo", ["y"]), (e) => codeOf(e) === CODE.forbidden);
+	await new Promise((r) => setTimeout(r, 100));
+	assert.ok(await describe(c), "the own connection stays open");
+});
+
 test("access: open mode answers $describe without token but checks methods", async (t) => {
 	const port = await start(t, await access({ mode: "open" }));
 	const c = await dial(t, port, []);

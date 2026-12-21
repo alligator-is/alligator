@@ -248,6 +248,8 @@ export type RpcConn = {
 	/** CALLs deferred before admission or during helloLoading */
 	pending: Array<{ id: number; method: number; args: Value[] }>;
 	admitTimer?: ReturnType<typeof setTimeout>;
+	/** own outgoing connection after the deadline without admission: CALLs get 403 (8.10) */
+	refused?: boolean;
 	revocations?: RevocationStore;
 	pollTimer?: ReturnType<typeof setInterval>;
 	audit?: AuditLog;
@@ -604,6 +606,10 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 	// Closed mode (8.10): until admission only $token and $present; in both modes
 	// CALLs wait until the tokens from the HELLO are loaded (8.7).
 	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
+	if (c.refused && !c.admitted && method !== METHOD.token && method !== METHOD.present && method !== METHOD.ping) {
+		sendFrame(c, { type: "error", id, code: CODE.forbidden });
+		return true;
+	}
 	if ((!c.admitted || c.helloLoading) && method !== METHOD.token && method !== METHOD.present && method !== METHOD.ping) {
 		c.pending.push({ id, method, args });
 		return true;
@@ -718,7 +724,8 @@ function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	const m = c.service.handlers.get(method);
 	if (!m?.handler || m.kind !== KIND.notify || c.in.size + c.notes.size >= c.maxInbound) return;
 	if (!c.admitted) return; // before admission: silently discard (8.10)
-	if (!allowed(c, m, args)) {
+	// node.nat.* without a right also as NOTIFY (13.2, 13.4; finding in 4b.6)
+	if (!isNatName(m.name) && !allowed(c, m, args)) {
 		auditConn(c, "forbidden", m.name); // silently discard, but log (8.5, 9.3)
 		return;
 	}
@@ -1112,7 +1119,7 @@ function allowed(c: RpcConn, m: ServiceMethod, args: Value[]): boolean {
 
 const isLoadName = (name: string) => name === "node.load.get" || name === "node.load.watch";
 /** node.nat.* is open to every admitted peer (13.2); same test as isNatMethod in nat.ts. */
-const isNatName = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback";
+const isNatName = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback" || name === "node.nat.punch" || name === "node.nat.sync";
 
 /**
  * May the peer call `node.load.*` (13.5, PLANUNG L10)? With its own right, or when it may call at
@@ -1144,6 +1151,7 @@ function startAccess(c: RpcConn): void {
 		c.admitTimer = setTimeout(() => {
 			c.helloLoading = false;
 			if (peerTokenCount(a.authorizer, c.peer!) > 0) return admit(c);
+			if (c.sc.initiator) return refuse(c); // own connection: stays open, CALLs get 403
 			auditConn(c, "rejected", "admission");
 			closeRpc(c);
 		}, a.admissionMs);
@@ -1164,6 +1172,18 @@ function startAccess(c: RpcConn): void {
 			flushPending(c);
 		}
 	});
+}
+
+/**
+ * Own outgoing connection after the deadline without admission (8.10): it stays open,
+ * deferred and later CALLs of the peer get 403 until it presents a token.
+ */
+function refuse(c: RpcConn): void {
+	if (c.admitted || c.closed) return;
+	c.refused = true;
+	const pending = c.pending;
+	c.pending = [];
+	for (const p of pending) sendFrame(c, { type: "error", id: p.id, code: CODE.forbidden });
 }
 
 /** Admit: process deferred CALLs now. */

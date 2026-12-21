@@ -72,6 +72,8 @@ pub struct NodeConfigFile {
     pub load: bool,
     /// Offer `node.nat.observed` and `node.nat.dialback` (13.2); default `true`.
     pub nat: bool,
+    /// Ask the router per UPnP-IGD for a forwarding of the own port (13.2, D7); default `false`.
+    pub port_mapping: bool,
     /// Relay (13.3): `serve` offers `node.relay.*` to peers with the right; default off.
     pub relay_serve: bool,
     /// Relays this node holds a reservation at (13.3, PLANUNG U1), as written.
@@ -94,7 +96,7 @@ impl NodeConfigFile {
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr,
-            "load": self.load, "nat": self.nat, "relay": {"serve": self.relay_serve, "use": self.relay_use},
+            "load": self.load, "nat": self.nat, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "use": self.relay_use},
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h)))})
     }
 }
@@ -141,7 +143,7 @@ const HW_CPU: [&str; 2] = ["cores", "score"];
 const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 const HW_NET: [&str; 2] = ["up", "down"];
 
-const TOP_KEYS: [&str; 19] = [
+const TOP_KEYS: [&str; 20] = [
     "v",
     "seed",
     "appKey",
@@ -159,6 +161,7 @@ const TOP_KEYS: [&str; 19] = [
     "adminRemote",
     "load",
     "nat",
+    "portMapping",
     "relay",
     "hw",
 ];
@@ -366,6 +369,18 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         Some(_) => {
             add("nat", "type", "\"nat\" must be true or false".into());
             true
+        }
+    };
+    let port_mapping = match obj.get("portMapping") {
+        None => false,
+        Some(J::Bool(b)) => *b,
+        Some(_) => {
+            add(
+                "portMapping",
+                "type",
+                "\"portMapping\" must be true or false".into(),
+            );
+            false
         }
     };
     let mut relay_use = Vec::new();
@@ -671,6 +686,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         pkarr,
         load,
         nat,
+        port_mapping,
         relay_serve,
         relay_use,
         hw,
@@ -770,6 +786,7 @@ pub fn node_config_schema() -> J {
         "adminRemote": {"type": "boolean", "default": false, "description": "admin.roots.* and admin.config.set also over the network"},
         "load": {"type": "boolean", "default": false, "description": "offer node.load.get and node.load.watch (free CPU, RAM and bandwidth) to peers that may call an application method"},
         "nat": {"type": "boolean", "default": true, "description": "offer node.nat.observed and node.nat.dialback, so that other nodes can check whether they are reachable (13.2)"},
+        "portMapping": {"type": "boolean", "default": false, "description": "ask the router per UPnP-IGD for a forwarding of the own port; the external address is checked like any candidate (13.2)"},
         "relay": {"type": ["object", "null"], "additionalProperties": false, "description": "relay for peers that cannot reach each other directly (13.3)",
             "properties": {"serve": {"type": "boolean", "default": false, "description": "offer node.relay.reserve, node.relay.connect and node.relay.accept to peers with the right"},
                 "use": {"type": "array", "items": {"type": "string", "pattern": "/alg-relay/"}, "maxItems": MAX_RELAY_USE, "default": [], "description": "relays to hold a reservation at while not directly reachable: …/tcp/<port>/alg-relay/<peer-id>"}}},

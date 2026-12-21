@@ -57,9 +57,18 @@ fn service() -> Arc<Service> {
 }
 
 fn access(open: bool, dir: Option<std::path::PathBuf>, admission: Duration) -> Arc<Access> {
+    access_for(&id(&S2), open, dir, admission)
+}
+
+fn access_for(
+    own: &PeerId,
+    open: bool,
+    dir: Option<std::path::PathBuf>,
+    admission: Duration,
+) -> Arc<Access> {
     let mut az = new_authorizer(
         Profile::Classic,
-        &id(&S2).0,
+        &own.0,
         &[],
         &[],
         DEFAULT_AUTHORIZER_LIMITS,
@@ -76,9 +85,16 @@ fn access(open: bool, dir: Option<std::path::PathBuf>, admission: Duration) -> A
 }
 
 async fn start(a: Arc<Access>, svc: Arc<Service>) -> String {
+    start_with(a, svc).await.0
+}
+
+async fn start_with(
+    a: Arc<Access>,
+    svc: Arc<Service>,
+) -> (String, mpsc::UnboundedReceiver<RpcConn>) {
     let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = ln.local_addr().unwrap().to_string();
-    let (tx, _rx) = mpsc::unbounded_channel::<RpcConn>();
+    let (tx, rx) = mpsc::unbounded_channel::<RpcConn>();
     let cfg = NodeConfig {
         handshake: HandshakeConfig {
             profile: Profile::Classic,
@@ -104,7 +120,7 @@ async fn start(a: Arc<Access>, svc: Arc<Service>) -> String {
         })),
     };
     tokio::spawn(serve_listener(ln, svc, cfg));
-    addr
+    (addr, rx)
 }
 
 async fn dial(
@@ -217,6 +233,58 @@ async fn without_valid_token_node_closes() {
     assert_eq!(
         code(invoke_name(&c, "echo", vec![Value::Text("x".into())]).await),
         CODE_CONNECTION_LOST
+    );
+}
+
+#[tokio::test]
+async fn own_connection_stays_open_and_answers_403() {
+    // The node dialed itself (e.g. to its relay): after the deadline it does not close,
+    // CALLs of the peer without a token get 403 (8.10, finding in 4b.6).
+    let svc = service();
+    let (addr, mut rx) = start_with(access(true, None, DEFAULT_ADMISSION), svc.clone()).await;
+    let sid = id(&S2);
+    let cfg = HandshakeConfig {
+        profile: Profile::Classic,
+        app_key: "test",
+        seed: &S1,
+        remote: Some(&sid),
+        ephemeral: None,
+        keys: None,
+        kem_random: None,
+    };
+    let hello = Hello {
+        manifest_hash: svc.manifest_hash.clone(),
+        ..Hello::default()
+    };
+    let sc = connect_hello(&addr, &cfg, &hello).await.unwrap();
+    let own = serve_rpc(
+        sc,
+        Some(svc.clone()),
+        RpcConfig {
+            access: Some(access_for(
+                &id(&S1),
+                false,
+                None,
+                Duration::from_millis(200),
+            )),
+            ..RpcConfig::default()
+        },
+    );
+    let back = rx.recv().await.unwrap();
+    assert!(describe(&own).await.is_ok()); // lifts the responder's send block (B7)
+    let early = tokio::spawn({
+        let back = back.clone();
+        async move { code(invoke_name(&back, "echo", vec![Value::Text("x".into())]).await) }
+    });
+    assert_eq!(early.await.unwrap(), CODE_FORBIDDEN, "held back, then 403");
+    assert_eq!(
+        code(invoke_name(&back, "echo", vec![Value::Text("y".into())]).await),
+        CODE_FORBIDDEN
+    );
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        describe(&own).await.is_ok(),
+        "the own connection stays open"
     );
 }
 

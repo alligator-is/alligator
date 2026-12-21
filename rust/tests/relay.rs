@@ -447,34 +447,18 @@ async fn hole_punch_gives_a_direct_connection() {
     .await;
     // A is a running node itself (seed 0x32 = SA); its tokens: relay and echo at B
     let a_tok = token(&SA, r#"right("node.relay.connect"); right("echo");"#);
-    let (a, adir) = node_held("punch-a", "", 0x32, std::slice::from_ref(&a_tok)).await;
-    let tokens = vec![a_tok];
-    let hello = Hello {
-        token_refs: token_refs_of(&tokens),
-        ..Hello::default()
-    };
-    let b_id = leak(b.peer_id.clone());
-    let opts = DialOptions {
-        tokens: tokens.clone(),
-        ..DialOptions::default()
-    };
+    let (a, adir) = node_held("punch-a", "", 0x32, &[a_tok]).await;
+    // A dials as a node, with its own tokens from held/ (D4)
     let addrs = vec![parse_multiaddr(&relay_addr).unwrap()];
-    let mut sc = None;
+    let mut relayed = None;
     for _ in 0..100 {
-        if let Ok(x) = connect_addrs_with(&addrs, &hs(&SA, Some(b_id)), &hello, &opts).await {
-            sc = Some(x);
+        if let Ok(x) = alligator::run::node_dial(&a, &b.peer_id, &addrs).await {
+            relayed = Some(x);
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    let relayed = serve_rpc(
-        sc.expect("over the relay"),
-        None,
-        RpcConfig {
-            tokens,
-            ..RpcConfig::default()
-        },
-    );
+    let relayed = relayed.expect("over the relay");
     assert_eq!(remote_addr(&relayed), None);
     assert_eq!(
         invoke_name(&relayed, "echo", vec![Value::Text("relayed".into())])
@@ -482,6 +466,23 @@ async fn hole_punch_gives_a_direct_connection() {
             .unwrap(),
         Value::Text("relayed".into())
     );
+    // node.nat.sync without a right: B dials the candidate it got (finding in 4b.6)
+    let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let probe_addr = format!("/ip4/127.0.0.1/tcp/{}", probe.local_addr().unwrap().port());
+    invoke_name(
+        &relayed,
+        "node.nat.punch",
+        vec![Value::Array(vec![Value::Bytes(
+            parse_multiaddr(&probe_addr).unwrap(),
+        )])],
+    )
+    .await
+    .unwrap();
+    notify(&relayed, "node.nat.sync", vec![]).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), probe.accept())
+        .await
+        .expect("B dials after node.nat.sync")
+        .unwrap();
     let direct = alligator::run::node_hole_punch(&a, &relayed)
         .await
         .expect("direct connection");

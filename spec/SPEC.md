@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.75)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.76)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1488,6 +1488,13 @@ Beschreibungen ausspähen kann.
   zugelassen. Nach der Frist schließt der Knoten die Verbindung; seine zurückgestellten
   Aufrufe enden beim Peer mit dem lokalen Code 502 (Verbindung verloren, 6.4), nicht mit `403`.
   So erfährt er nicht, ob der Knoten sein Token kennt.
+- **Eigene Verbindungen** (seit 0.76): Hat der Knoten die Verbindung selbst aufgebaut
+  (Noise-Initiator, z. B. zu seinem Relay, einem Helfer der Erreichbarkeit oder einem
+  Dienst, den er aufruft), schließt er sie nach der Frist nicht. Der nicht zugelassene
+  Peer bekommt auf zurückgestellte und spätere Aufrufe `ERROR 403`, bis er mit `$present`
+  ein Token vorlegt; `$token`, `$present` und `$ping` gehen weiter. Rechte kommen dadurch
+  keine dazu. Gefunden in 4b.6: Sonst trennt ein Knoten im geschlossenen Modus nach 10 s
+  seine Reservierung bei einem Relay, das kein Token bei ihm hat.
 - Zurückgestellte Aufrufe zählen gegen die offenen eingehenden Aufrufe (6.5, sonst
   `ERROR 429`) und gegen die Regel, dass eine ID nicht doppelt aktiv sein darf (5.1).
   Nach der Zulassung bearbeitet der Knoten sie in der Reihenfolge des Eingangs. Ein
@@ -2081,6 +2088,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `local` | nein | `null` | Lokaler Transport (11.1): `null` = Standardadresse, Pfad (relativ zu `node.json`; unter Windows mit `\\.\pipe\` am Anfang) oder `false` = aus |
 | `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
 | `nat` | nein | `true` | `true` oder `false`: `node.nat.observed` und `node.nat.dialback` anbieten (13.2). In `admin.config.get`, nicht in `.set` |
+| `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (13.2). In `admin.config.get`, nicht in `.set` |
 | `relay` | nein | `{"serve": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (13.3). In `admin.config.get`, nicht in `.set` |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
 
@@ -2342,7 +2350,14 @@ Ein Knoten SOLL wissen, ob andere ihn direkt erreichen, und nur Adressen
 veröffentlichen, die funktionieren.
 
 1. **Port-Mapping**: Der Knoten KANN den Router per UPnP-IGD, NAT-PMP oder PCP um eine
-   Portfreigabe bitten.
+   Portfreigabe bitten. Seit 0.76 (PLANUNG D7) nur mit `"portMapping": true` (Standard
+   aus, weil es den Router ändert) und nur per UPnP-IGD: externer Port = eigener Port zum
+   Lauschen, Dauer 1 h, nach 30 min erneuert, nach einem Fehler nach 5 min neu gesucht,
+   Frist 5 s je Anfrage. Die externe Adresse ist ein Kandidat der Prüfung (E2) und kommt
+   erst nach den Rückrufen in den Record. Beim Beenden löscht der Knoten die
+   Weiterleitungen (`stop_node` in Rust, `CloseNode` in Go, `close` in TS; `alligator run`
+   bei Strg+C). NAT-PMP und PCP später: In A.3 fehlt dafür eine Rust-Bibliothek, und die
+   Adresse des Routers liefern die Standardbibliotheken nicht.
 2. **`node.nat.observed`** (ID 59, kind 0, `[]` → `multiaddr / null`): liefert die
    Adresse, von der die Verbindung des Aufrufers kommt, so wie der Knoten sie sieht:
    `/ip4/…/tcp/…` bzw. `/ip6/…/tcp/…` (IPv4 in IPv6 als `ip4`); über den lokalen
@@ -2492,14 +2507,29 @@ Regeln (seit 0.75, PLANUNG P1–P9):
   verworfen.
 - Auslösen: bis zum Verbindungsmanager (13.1) die Anwendung, mit `node_hole_punch` (Rust)
   bzw. `HolePunch` (Go) für eine Verbindung über ein Relay. Die direkte Verbindung zeigt
-  `admin.peers` als `out`.
+  `admin.peers` als `out`. Die Verbindung über das Relay baut ein laufender Knoten mit
+  seiner eigenen Identität und seinen eigenen Tokens auf (`node_dial`, `NodeDial`,
+  `nodeDial`, seit 0.76); auch sie zeigt `admin.peers` als `out`.
+- **B kennt seine öffentliche IP** (seit 0.76, PLANUNG D5): Hat B noch keine beobachtete
+  Adresse, fragt er vor der Antwort auf `node.nat.punch` seine Verbindungen mit
+  `node.nat.observed` (Frist 2 s). Sonst fehlte B hinter NAT der Kandidat, über den A ihn
+  erreicht.
+- `node.nat.sync` ist ein `NOTIFY` und braucht wie alle `node.nat.*` kein Recht; das gilt
+  auch für `NOTIFY` (8.5). Gefunden in 4b.6: Vorher verwarf B das `sync` still, weil der
+  Authorizer es ablehnte, und wählte nie.
+- Lauscht ein Knoten auf `0.0.0.0`, lauscht er nur über IPv4 (in Go `tcp4` statt `tcp`;
+  `tcp` lauscht dort auf beiden und meldet `[::]`, dann fehlen die IPv4-Kandidaten).
 - Unter Windows erlaubt `SO_REUSEADDR` auf dem lauschenden Socket anderen lokalen
   Programmen, denselben Port zu belegen. Der Knoten setzt es deshalb nur mit `"nat"`;
   der Noise-Handshake schützt die Verbindungen ohnehin.
 
 Bei symmetrischen NATs (z. B. vielen Mobilfunknetzen) gelingt Hole Punching meist nicht.
 Implementierungen, die es nicht können, verwenden nur das Relay; TS gehört dazu, weil
-`node:net` einen Port nicht zwischen Lauschen und Wählen teilen kann (`404`).
+`node:net` einen Port nicht zwischen Lauschen und Wählen teilen kann (`404`; mit Node 24
+unter Windows geprüft: `EADDRINUSE`, `reusePort` gibt es nur beim Lauschen und unter
+Windows nicht). Geplant ist für TS ein reiner Wähl-Modus von einem eigenen Port ohne
+Listener (PLANUNG 4b.6b). Mit Port-Mapping (13.2) ist ein TS-Knoten hinter einem passenden
+Router auch ohne Hole Punching direkt erreichbar.
 
 ### 13.5 Lastverteilung
 
@@ -2909,8 +2939,8 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Unterbefehle. Danach die **Lebendigkeit in drei Ebenen** (✅ 0.70)
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
-   Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73, 4b.4 ✅ 0.74, 4b.5 ✅ 0.75; Port-Mapping mit der
-   Testumgebung in 4b.6): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
+   Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73, 4b.4 ✅ 0.74, 4b.5 ✅ 0.75, 4b.6 ✅ 0.76 mit
+   Port-Mapping und Testumgebung in Docker; danach 4b.6b Hole Punching in TS und 4b.6c IPv6 hinter Router-Firewall, ohne automatische Freigabe): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
    Danach **Phase 4c, Einladungen**: Einladungs-QR mit Ticket ohne `static-ek` und
@@ -2968,7 +2998,7 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | ML-DSA-65 (Roots) | `crypto/mldsa` (Standardbibliothek) | `ml-dsa` 0.1.3 (RustCrypto, ohne Standard-Features, mit `alloc`; `ExpandedSigningKey::from_seed(ξ)`, `sign_deterministic`, `verify_with_context`) | `@noble/post-quantum` (`ml_dsa65`; Kontext und deterministisches Signieren geprüft) |
 | CEL (Workflows) | `github.com/google/cel-go` | `cel-interpreter` | `cel-js` o. ä. (zu wählen) |
 | Argon2id, XChaCha20 (Root-Datei) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
-| Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp`, `github.com/jackpal/go-nat-pmp` | `igd-next` | `@achingbrain/nat-port-mapper` (eigenständig, nicht libp2p) |
+| Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp` (seit 0.76), `github.com/jackpal/go-nat-pmp` (später) | `igd-next` (seit 0.76) | `@achingbrain/nat-port-mapper` (eigenständig, nicht libp2p; seit 0.76) |
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` (zu prüfen) |
 | Root-Datei, QR-Code, Passphrase (Befehl `alligator`) | – | `argon2`, `chacha20poly1305`; QR-Code eigene Umsetzung (`qr.rs`); verdeckte Eingabe über die Konsole des Systems, ohne weitere Kiste | – |
 | Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13, Feature `tray-icon` für das Symbol im Infobereich; `@tauri-apps/api`, `@tauri-apps/cli`); Installer mit NSIS 3.13 über den Tauri-Bundler (lädt NSIS beim ersten Bauen); Updates, Autostart und Job-Objekt eigene Umsetzung ohne weitere Kisten | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
@@ -3268,6 +3298,25 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 4b, Schritt 4b.6, 0.76, 2026-12-21), in einer Docker-Testumgebung
+mit echtem NAT (`node interop/docker-nat.ts`: ein Container mit Network-Namespaces,
+öffentliches Netz mit Relay R in Go und Helfern H1 in Rust und H2 in TS, zwei private
+Netze hinter `iptables` MASQUERADE, `miniupnpd` in NAT2), dazu in TS, Go und Rust je ein
+Test mehr für 8.10 und in Go und Rust je eine Prüfung mehr für `node.nat.sync`:
+- Endpunktunabhängiges NAT: A Go → B Rust und A Rust → B Go verbinden sich über R und
+  dann direkt (Hole Punching in 8 bis 14 ms nach dem Relay); `echo` geht direkt.
+- Symmetrisches NAT (`--random-fully`): A Go → B Rust bleibt nach 3 Versuchen beim Relay,
+  `echo` geht weiter darüber.
+- A TS → B Go und A Go → B TS: über das Relay; TS punktet nicht (`404`).
+- Port-Mapping: B in Rust, Go und TS mit `"portMapping": true` hinter NAT2 bekommt die
+  Weiterleitung von `miniupnpd`, A wählt B direkt über die öffentliche Adresse an, beim
+  Beenden ist die Weiterleitung wieder weg.
+- Gefunden und behoben: B verwarf `node.nat.sync` (Authorizer bei `NOTIFY`, 13.4); B kannte
+  hinter NAT seine öffentliche IP nicht (13.4, D5); Go lauschte auf `0.0.0.0` über beide
+  Protokolle und verlor die IPv4-Kandidaten (13.4); ein Knoten im geschlossenen Modus
+  trennte nach 10 s seine eigene Verbindung zum Relay (8.10); `alligator run` löschte bei
+  Strg+C die Weiterleitung nicht (13.2).
 
 Im Code geprüft (Phase 4b, Schritt 4b.5, 0.75, 2026-12-21), in Go und Rust je 2 Tests mehr,
 in TS eine Prüfung:
@@ -3828,10 +3877,8 @@ Noch offen:
 - CEL: Bibliotheken in allen drei Sprachen vergleichen (gleiche Ergebnisse, Kostengrenze,
   Umgang mit Bytes und CBOR-Werten). Für die Engine in JS zuerst.
 - Graph-Editor: Drawflow, Rete.js, LiteGraph.js ohne Build-Schritt ausprobieren.
-- Hole Punching: ob Node.js mit `net.connect({ localPort })` vom Port eines laufenden
-  Servers aus wählen kann; Verhalten von `SO_REUSEADDR` unter Windows; Erfolgsquote mit
-  TCP im eigenen Test.
-- Port-Mapping-Bibliotheken in allen drei Sprachen.
+- Hole Punching: Erfolgsquote mit TCP außerhalb der Testumgebung (echte Router,
+  Mobilfunk); in TS der reine Wähl-Modus (4b.6b).
 - Multiaddr-Code `0x300003` (`alg-relay`) registrieren.
 - YubiKey: ob sich Biscuit-Blöcke mit einem Ed25519-Schlüssel auf dem YubiKey
   signieren lassen.
@@ -4026,6 +4073,17 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.75 → 0.76 (Phase 4b, Schritt 4b.6)
+
+- **8.10**: Eigene ausgehende Verbindungen werden nach der Frist nicht geschlossen; der
+  nicht zugelassene Peer bekommt `403`.
+- **11.4**: `portMapping`.
+- **13.2**: Port-Mapping per UPnP-IGD mit Dauer, Erneuern und Löschen (PLANUNG D7).
+- **13.4**: B fragt vor der Antwort seine öffentliche IP (D5); `node.nat.sync` ohne Recht
+  auch als `NOTIFY`; Lauschen auf `0.0.0.0` nur über IPv4; Wählen mit eigener Identität
+  (`node_dial`, `NodeDial`, `nodeDial`); TS später mit reinem Wähl-Modus (4b.6b).
+- **A.2, A.3, A.5**: 4b.6 umgesetzt; Bibliotheken; Prüfung in Docker mit echtem NAT.
 
 ### 0.74 → 0.75 (Phase 4b, Schritt 4b.5)
 

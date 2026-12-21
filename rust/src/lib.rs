@@ -33,6 +33,7 @@ pub mod node;
 pub mod noise;
 pub mod pkarr;
 pub mod pool;
+pub mod portmap;
 pub mod pq;
 pub mod privacy;
 pub mod punch;

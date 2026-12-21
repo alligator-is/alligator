@@ -262,6 +262,7 @@ type RPCConn struct {
 	counted    bool                   // peer counted at Access
 	own        map[string]TokenBundle // own tokens by token-ref; under mu
 	admitted   bool                   // closed mode: peer admitted (8.10); under mu
+	refused    bool                   // own connection after the deadline, not admitted: CALLs get 403; under mu
 	pending    []Frame                // CALLs deferred before admission or during helloLoad; under mu
 	helloLoad  bool                   // tokens from the HELLO are still being loaded (8.7); under mu
 	admitTimer *time.Timer
@@ -643,6 +644,11 @@ func handleCall(c *RPCConn, f Frame) bool {
 	tokenMethod := f.Method == MethodToken || f.Method == MethodPresent
 	withArgs := tokenMethod || f.Method == MethodRevocations || f.Method == MethodLookup
 	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
+	if c.refused && !c.admitted && !tokenMethod && f.Method != MethodPing {
+		c.mu.Unlock()
+		sendError(c, f.ID, CodeForbidden)
+		return true
+	}
 	if (!c.admitted || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
 		c.pending = append(c.pending, f)
 		c.mu.Unlock()
@@ -813,7 +819,8 @@ func handleNotify(c *RPCConn, f Frame) {
 		c.mu.Unlock()
 		return
 	}
-	if !allowed(c, m, f.Args) { // discard silently, but log (8.5, 9.3)
+	// node.nat.* without a right also as NOTIFY (13.2, 13.4; finding in 4b.6)
+	if !IsNatMethod(m.Name) && !allowed(c, m, f.Args) { // discard silently, but log (8.5, 9.3)
 		c.mu.Unlock()
 		auditConn(c, "forbidden", m.Name)
 		return

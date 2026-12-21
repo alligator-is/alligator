@@ -113,7 +113,7 @@ export async function checkReach(helpers: RpcConn[], candidates: Uint8Array[]): 
  * Checks the reachability when it is due (E1) and reports the result (E4, E5): `conns`
  * gives the open connections, `done` gets the result. Returns a function that stops it.
  */
-export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; ports: number[]; done: (r: Reach) => void }): () => void {
+export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; ports: number[]; extra?: () => Uint8Array[]; done: (r: Reach) => void }): () => void {
 	let last = 0;
 	let state: ReachState | undefined;
 	let busy = false;
@@ -126,7 +126,8 @@ export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; port
 			const helpers = await natHelpers(conns);
 			if (helpers.length < REACH_HELPERS) return;
 			const observed = await observedAddrs(helpers.slice(0, REACH_HELPERS));
-			const r = await checkReach(helpers, reachCandidates(o.base, observed, o.ports));
+			// forwarded addresses are candidates too (D7)
+			const r = await checkReach(helpers, reachCandidates([...o.base, ...(o.extra?.() ?? [])], observed, o.ports));
 			o.done(r);
 			last = Date.now();
 			state = r.state;

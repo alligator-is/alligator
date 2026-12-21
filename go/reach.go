@@ -203,7 +203,11 @@ func reachLoop(ctx context.Context, rec *ownRecord, ports []uint16) {
 			continue
 		}
 		observed := ObservedAddrs(ctx, helpers[:ReachHelpers])
-		r := CheckReach(ctx, helpers, ReachCandidates(base, observed, ports))
+		cands := base
+		if rec.mapper != nil { // forwarded addresses are candidates too (D7)
+			cands = append(slices.Clone(base), rec.mapper.mapped()...)
+		}
+		r := CheckReach(ctx, helpers, ReachCandidates(cands, observed, ports))
 		rec.setDirect(r.State, ReachRecord(base, r))
 		last, state = time.Now(), r.State
 	}
