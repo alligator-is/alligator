@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react"
 import {
-	Badge, Body1, Button, Caption1, Field, Input, makeStyles, Select, Switch, Tab, TabList, Text, Textarea, tokens,
+	Badge, Body1, Button, Caption1, Field, Input, makeStyles, Switch, Text, tokens,
 } from "@fluentui/react-components"
-import { BracesRegular, PlayRegular } from "@fluentui/react-icons"
+import { BracesRegular, ChevronDownRegular, ChevronRightRegular, PlayRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import {
 	I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
@@ -28,7 +28,9 @@ const useStyles = makeStyles({
 		":hover": { backgroundColor: tokens.colorNeutralBackground1Hover },
 	},
 	selected: { backgroundColor: tokens.colorNeutralBackground1Selected },
-	name: { flexGrow: 1, fontFamily: tokens.fontFamilyMonospace, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+	name: { fontFamily: tokens.fontFamilyMonospace, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+	text: { display: "flex", flexDirection: "column", flexGrow: 1, minWidth: 0 },
+	desc: { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
 	detail: { display: "flex", flexDirection: "column", gap: "10px", maxWidth: "820px" },
 	pre: {
 		margin: 0, padding: "8px", fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, whiteSpace: "pre-wrap",
@@ -44,6 +46,11 @@ export function filterMethods(methods: MethodInfo[], filter: string): MethodInfo
 	return methods
 		.filter((m) => !f || m.name.toLowerCase().includes(f) || (m.desc ?? "").toLowerCase().includes(f))
 		.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/** Methods the node brings itself (`$…`, `admin.*`, `node.*`), listed apart from the network's own. */
+export function isBuiltIn(name: string): boolean {
+	return name.startsWith("$") || name.startsWith("admin.") || name.startsWith("node.")
 }
 
 /** The argument text as a list; `undefined` if it is not a JSON list. Empty text = no arguments. */
@@ -73,6 +80,7 @@ export function MethodDetail({ id, method }: { id: number, method: MethodInfo })
 	const fields = argSchema
 	// with an argument schema the form first; JSON on request (and the way back keeps the values)
 	const [mode, setMode] = useState<"form" | "json">(fields ? "form" : "json")
+	const [details, setDetails] = useState(false)
 	const [draft, setDraft] = useState<Draft>(() => argSchema ? draftOf(argSchema) : { k: "tuple", elems: [] })
 	const [touched, setTouched] = useState(false)
 	// the schema on request: the form shows what it says
@@ -116,21 +124,7 @@ export function MethodDetail({ id, method }: { id: number, method: MethodInfo })
 			<Text weight="semibold" font="monospace">{method.name}</Text>
 			{method.desc ? <Body1>{method.desc}</Body1> : null}
 			{method.usage ? <Caption1 className={styles.hint}>{method.usage}</Caption1> : null}
-			{Object.keys(schema).length > 0 ? (
-				<div>
-					<Button size="small" appearance="subtle" icon={<BracesRegular />} aria-expanded={showSchema} onClick={() => setShowSchema(!showSchema)}>
-						{t(showSchema ? "methods.hideSchema" : "methods.showSchema")}
-					</Button>
-					{showSchema ? <pre className={styles.pre}>{JSON.stringify(schema, null, 2)}</pre> : null}
-				</div>
-			) : null}
 			{<>
-				{fields ? (
-					<TabList size="small" selectedValue={mode} onTabSelect={(_, d) => switchMode(d.value as "form" | "json")} aria-label={t("methods.args")}>
-						<Tab value="form">{t("form.form")}</Tab>
-						<Tab value="json">JSON</Tab>
-					</TabList>
-				) : null}
 				{mode === "form" && fields ? (
 					<div className={styles.form} data-form={method.name}>
 						{fields.elems!.length === 0 ? <Caption1 className={styles.hint}>{t("form.noArgs")}</Caption1> : null}
@@ -149,10 +143,29 @@ export function MethodDetail({ id, method }: { id: number, method: MethodInfo })
 				{method.kind === 1 || method.kind === 2 || method.kind === 3
 					? <StreamRunner id={id} method={method} args={parsed} onTry={() => setTouched(true)} />
 					: <>
-						<Button appearance="primary" icon={<PlayRegular />} disabled={(!parsed && !formMode) || busy} onClick={() => void call()}>{t("methods.call")}</Button>
+						<div><Button appearance="primary" icon={<PlayRegular />} disabled={(!parsed && !formMode) || busy} onClick={() => void call()}>{t("methods.call")}</Button></div>
 						{result !== undefined ? <ResultView value={result.value} /> : null}
 					</>}
 				<CandidatesSection method={method} args={parsed} onTry={() => setTouched(true)} />
+				<div>
+					<Button size="small" appearance="subtle" icon={details ? <ChevronDownRegular /> : <ChevronRightRegular />} aria-expanded={details} onClick={() => setDetails(!details)}>
+						{t("methods.details")}
+					</Button>
+				</div>
+				{details ? (
+					<div className={styles.form}>
+						<Caption1 className={styles.hint}>{t("methods.detailsHint", { name: method.name, kind: t("methods.kind." + method.kind) })}</Caption1>
+						{fields ? (
+							<Switch checked={mode === "json"} label={t("methods.asJson")} onChange={(_, d) => switchMode(d.checked ? "json" : "form")} />
+						) : null}
+						{Object.keys(schema).length > 0 ? <>
+							<Button size="small" appearance="subtle" icon={<BracesRegular />} style={{ alignSelf: "flex-start" }} aria-expanded={showSchema} onClick={() => setShowSchema(!showSchema)}>
+								{t(showSchema ? "methods.hideSchema" : "methods.showSchema")}
+							</Button>
+							{showSchema ? <pre className={styles.pre}>{JSON.stringify(schema, null, 2)}</pre> : null}
+						</> : null}
+					</div>
+				) : null}
 			</>}
 		</div>
 	)
@@ -170,19 +183,32 @@ export function MethodsPanel() {
 	const [filter, setFilter] = useState("")
 	const node = nodes.find((n) => n.id === id)
 	const methods = useMemo(() => filterMethods(node?.methods ?? [], filter), [node, filter])
+	const [builtIn, setBuiltIn] = useState(false)
 	if (!node) return <div className={styles.root}><Caption1 className={styles.hint}>{t("methods.none")}</Caption1></div>
+	const own = methods.filter((m) => !isBuiltIn(m.name))
+	const base = methods.filter((m) => isBuiltIn(m.name))
+	const row = (m: MethodInfo) => (
+		<div key={m.name} role="option" aria-selected={m.name === selected}
+			className={`${styles.item} ${m.name === selected ? styles.selected : ""}`} onClick={() => selection.method.set(m.name)}>
+			<div className={styles.text}>
+				<Text className={styles.name}>{m.name}</Text>
+				{m.desc ? <Caption1 className={`${styles.hint} ${styles.desc}`}>{m.desc}</Caption1> : null}
+			</div>
+			<Badge size="small" appearance="tint" color={m.kind === 0 ? "subtle" : "informative"}>{t("methods.kind." + m.kind)}</Badge>
+		</div>
+	)
+	const showBase = builtIn || (filter.trim() !== "" && own.length === 0)
 	return (
 		<div className={styles.root}>
 			<Input size="small" placeholder={t("methods.filter")} value={filter} onChange={(_, d) => setFilter(d.value)} />
-			<Caption1 className={styles.hint}>{t("methods.count", { n: methods.length })}</Caption1>
 			<div className={styles.list} role="listbox" aria-label={t("methods.title")}>
-				{methods.map((m) => (
-					<div key={m.name} role="option" aria-selected={m.name === selected}
-						className={`${styles.item} ${m.name === selected ? styles.selected : ""}`} onClick={() => selection.method.set(m.name)}>
-						<Text className={styles.name}>{m.name}</Text>
-						<Badge size="small" appearance="tint" color={m.kind === 0 ? "subtle" : "informative"}>{t("methods.kind." + m.kind)}</Badge>
-					</div>
-				))}
+				<Caption1 className={styles.hint}>{own.length ? t("methods.ownHint") : t("methods.noOwn")}</Caption1>
+				{own.map(row)}
+				{base.length > 0 ? (
+					<Button size="small" appearance="subtle" style={{ alignSelf: "flex-start", marginTop: 8 }} icon={showBase ? <ChevronDownRegular /> : <ChevronRightRegular />}
+						aria-expanded={showBase} onClick={() => setBuiltIn(!builtIn)}>{t("methods.builtIn", { n: base.length })}</Button>
+				) : null}
+				{showBase ? base.map(row) : null}
 			</div>
 		</div>
 	)
