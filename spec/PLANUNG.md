@@ -3184,3 +3184,228 @@ Erledigt in der App, Sicherung (2026-12-21, Wunsch des Nutzers): Assistent „Er
 Idee für später (2026-12-21, ohne Zeitplan, erst ansehen, wenn gewünscht): `alligator update [--check]` aktualisiert den Befehl selbst über dieselben signierten Updates wie die App (11.5, `release sign` mit einem Ziel für die CLI, Vertrauensanker eingebettet); unter Windows die laufende Datei erst umbenennen; nie ungefragt im Hintergrund; bei Installation über `cargo install` nur Hinweis. Dazu passend `alligator install <teil>@<version>` (sich selbst, App, Go-Knoten-Datei für `--engine go`, jede Datei gegen den Release-Root geprüft); für `--engine node` die Node.js-Version prüfen (ab 24) und auf fnm/nvm/Volta verweisen oder Node.js von nodejs.org laden, geprüft mit den signierten Prüfsummen des Node-Teams. Go- und Rust-Knoten werden als fertige, signierte Programmdateien je Plattform ausgeliefert, ohne Toolchain beim Nutzer; der Rust-Knoten steckt in `alligator` selbst, separat kommt nur die Go-Datei `alligator-node`; `alligator run` prüft die Node.js-Version und nennt bei einer zu alten den Befehl zum Aktualisieren. Ebenso liest `alligator run --engine go` die Version von `alligator-node` und meldet, wenn sie zu alt ist oder nicht zum Befehl passt; `alligator install go@<version>` lädt dann die passende signierte Datei.
 
 Entschieden für die Veröffentlichung (2026-12-21, ohne Zeitplan): **eine Rust-CLI, viele Installationswege**: `cargo install`, npm-Paket mit fertigen Programmdateien je Plattform (`npx`/`npm i -g`), winget, Homebrew, GitHub-Releases mit signierten Dateien. Keine CLI je Sprache; die Sprachen bleiben über `alligator run --engine rust|node|go` erreichbar.
+
+## Phase 4d: Eigene DHT (SPEC 2, 13.1; Skizze in 20.3)
+
+Wunsch (2026-12-21): Eine eigene Kademlia-ähnliche DHT **nur für das eigene Netz** (gleicher
+`appKey`), zusätzlich zu mDNS. Nie die Mainline-DHT von BitTorrent; pkarr bleibt nur mit
+eigenen Relays. Ziel: Ein Knoten findet jeden anderen Knoten seines Netzes **nur mit der
+Peer-ID**, auch wenn beide hinter NAT sitzen, ohne zentralen Server und ohne dass jemand
+ohne `appKey` mitlesen oder mitmachen kann.
+
+### Ziele und Abgrenzung
+
+- Die DHT speichert genau eine Art von Wert: den **Adress-Record** eines Peers (2), signiert,
+  verschlüsselt und unter einem täglich wechselnden, verdeckten Schlüssel. Kein allgemeiner
+  Schlüssel-Wert-Speicher, keine Anbieter-Einträge („wer bietet Methode X an“, siehe DQ6),
+  kein Finden von Relays (Relays nur aus der konfigurierten Liste, 14.2).
+- Sie ergänzt Cache, mDNS, pkarr und `$lookup` (2) und ersetzt keines davon. mDNS bleibt für
+  das LAN, `$lookup` für bekannte Peers.
+- Knoten hinter NAT nehmen als **Client** teil: Sie suchen und veröffentlichen ihren Record
+  (mit Relay-Adressen aus 4b.4), werden aber nicht in fremde Routing-Tabellen aufgenommen.
+  Gefunden werden sie über ihren Record, verbunden über Relay und Hole Punching (13.3, 13.4).
+- Standardmäßig **aus** (wie pkarr, 14.2). Eingeschaltet ist sie ohne weitere Konfiguration
+  benutzbar, wenn mindestens ein Knoten des Netzes erreichbar ist.
+- Eigene Umsetzung in TS, Go und Rust ohne Bibliothek (wie mDNS und pkarr), gemeinsame
+  Vektoren, kein libp2p.
+
+### Warum nach Phase 4b, und warum der Schutz gegen Sybil und Eclipse standardmäßig aus ist
+
+- **Kademlia lebt von erreichbaren Knoten.** In eine Routing-Tabelle gehört nur, wer
+  unaufgeforderte Pakete annimmt. Ohne die Erreichbarkeit aus 13.2 weiß ein Knoten nicht,
+  ob er Server sein kann; Knoten hinter NAT würden die Tabellen mit toten Kontakten füllen.
+  Und der Record eines Knotens hinter NAT nützt erst etwas, seit er Relay-Adressen enthält
+  (4b.4) und Hole Punching danach direkt verbindet (4b.5). Deshalb 4d nach 4b.
+- **Der starke Schutz braucht Verbindungen zu jedem Kontakt.** Gegen Sybil hilft nur, dass
+  ein Kontakt etwas vorweist, das man nicht beliebig oft erzeugen kann: hier ein Token eines
+  Roots des Netzes. Das prüft der Knoten über eine normale Alligator-Verbindung (Noise,
+  HELLO, Authorizer). Dafür muss jeder Kontakt per TCP erreichbar sein, also wieder 4b.
+- **Standardmäßig aus**, weil
+  1. nur Teilnehmer mit `appKey` überhaupt Pakete der DHT erzeugen können (DH4). Fremde
+     scheitern wie beim Handshake (9.1). Sybil und Eclipse sind also Angriffe von innen (A4);
+  2. der Schaden auch ohne Schutz auf **Verweigerung** begrenzt ist: Records sind doppelt
+     signiert (DH8), ein Angreifer kann einen Peer höchstens unauffindbar machen, nie auf
+     falsche Adressen lenken. Dann helfen weiter `$lookup`, pkarr und der Cache;
+  3. der Schutz kostet: je Kontakt ein Handshake (im Profil `pq` 4,7 KB warm, 9,6 KB kalt),
+     und jeder Server-Knoten braucht ein Token mit `node.dht.join`, also Arbeit für den Admin;
+  4. die meisten Netze klein sind (unter 100 Knoten), mit wenigen, bekannten Teilnehmern.
+- **Immer an** ist der Grundschutz, weil er fast nichts kostet: Verschlüsselung mit `k_dht`,
+  signierte Kontakte, Aufnahme nur nach eigener Probe, höchstens 2 Kontakte pro /24 bzw. /48
+  und Bucket, alte Kontakte werden nicht verdrängt, Grenzen pro IP, verdeckte Schlüssel.
+- **Als Option** (DH14) für große Netze oder Netze, deren `appKey` weit verteilt ist (z. B. in
+  einer App): `"verify": true` nimmt nur Kontakte mit Token auf, `"paths": 3` sucht über
+  getrennte Pfade (S/Kademlia).
+
+### Bedrohungen
+
+| Angreifer | Ziel | Grundschutz (immer) | Option |
+|---|---|---|---|
+| Fremder ohne `appKey` | mitmachen, suchen, mitlesen | jedes Paket mit `k_dht` verschlüsselt (DH4); falsche Pakete werden still verworfen, es gibt keine Antwort | – |
+| Lauscher auf dem Weg, ohne `appKey` | Pakete wiederholen, Opfer per gefälschter Absender-IP fluten | Zeitfenster ± 60 s und Speicher der Nonces (DH5); Antwort höchstens 3× so groß wie die Anfrage (DH5) | – |
+| Teilnehmer mit `appKey` | falsche Adressen unterschieben | Eintrag mit verdecktem Schlüssel signiert (DH8), Record darin mit dem Schlüssel des Peers (2); danach prüft Noise den Schlüssel | – |
+| Teilnehmer mit `appKey` | alten Record wieder einspielen, fremde Einträge überschreiben | Speicher nimmt nur höhere `seq` unter gültiger Signatur (DH9) | – |
+| Teilnehmer mit `appKey` | Speicher füllen | Grenzen pro IP und insgesamt (DH16), nur Knoten nahe am Schlüssel speichern (DH9) | – |
+| Teilnehmer mit `appKey` (Sybil) | viele Knoten, Tabellen übernehmen | Kontakt nur nach signierter Antwort auf eigene Probe (DH11), 2 pro /24 bzw. /48 und Bucket, alte Kontakte bleiben (DH12) | nur Kontakte mit Token (`verify`) |
+| Teilnehmer mit `appKey` (Eclipse) | einen Peer unauffindbar machen (Knoten-IDs nahe an seinem Schlüssel erzeugen) | Schlüssel wechselt täglich (DH7), die Lage muss jeden Tag neu erzeugt und eingeschleust werden; Rückfall auf `$lookup`, pkarr, Cache | `verify` (ohne Token kein Platz in Tabellen), `paths` 3 |
+| Teilnehmer mit `appKey` | falsche Kontakte in Antworten | Kontakte aus Antworten sind nur Hinweise; aufgenommen wird erst nach eigener Probe (DH11) | `verify` |
+| Teilnehmer mit `appKey` | CPU-Last durch Signaturen | erst `k_dht` prüfen (billig), dann Grenzen pro IP, Signaturen nur bei Antworten auf eigene Anfragen (DH16) | – |
+| Teilnehmer mit `appKey` | mitlesen, wer wen sucht und wo jemand ist | Client-Anfragen ohne Peer-ID (DH6), Record nur mit der Peer-ID lesbar (DH8), verdeckter Schlüssel (DH7) | – |
+| Angreifer mit Quantencomputer | Signaturen fälschen | `k_dht` ist symmetrisch, Fremde lesen auch dann nichts; Signaturen sind Ed25519 wie beim Record (2), Fälschen führt nur zu einem gescheiterten Handshake im Profil `pq` | – |
+
+### Festlegungen
+
+| Nr. | Thema | Festlegung | SPEC |
+|---|---|---|---|
+| DH1 | Einschalten | Schlüssel `dht` in `node.json`: `false` (Standard), `true` (alle Standardwerte) oder ein Objekt `{"mode", "port", "bootstrap", "scope", "verify", "paths", "perSubnet"}`; fehlende Einträge haben ihren Standard. In der geprüften Konfiguration (Vektoren, `admin.config.get`) steht `dht` immer als Objekt mit `"on"` und allen Einträgen (wie Y5). Fehler wie in Y4: `dht` `type`, `dht.<name>` `unknown`, `type`, `range`, `format`, `duplicate`. Mit `metadata: 2` ein Fehler `conflict` (wie pkarr, P6). In `admin.config.get`, nicht in `.set`. | 11.4, 14.2 |
+| DH2 | Rolle | `"mode"`: `"auto"` (Standard), `"server"` oder `"client"`. Bei `auto` ist der Knoten Server, solange die Erreichbarkeit (13.2) `public` ist, bei `"scope": "lan"` immer; sonst Client. Ein Server beantwortet Anfragen, speichert Einträge und bietet sich als Kontakt an (DH6). Ein Client fragt nur und veröffentlicht seinen Record; Anfragen an ihn werden nicht beantwortet. | 2 |
+| DH3 | Transport | **UDP ohne Handshake**, eine Anfrage, eine Antwort. `"port"`: `null` (Standard) = dieselbe Portnummer wie die erste TCP-Adresse aus `listen`, sonst 1–65 535; gelauscht wird auf denselben IPs wie bei `listen`. Ein Client nimmt einen zufälligen Port. Frist je Anfrage 2 s, keine Wiederholung derselben Anfrage (die Suche fragt stattdessen den nächsten Kontakt). Jedes Paket hat höchstens 1232 Byte (IPv6-Mindest-MTU 1280 minus Kopf), wird also nie fragmentiert. | 2, 3 |
+| DH4 | Netzschlüssel | `k_dht = BLAKE2s-256(key = k_net, "dht")` (`k_net` aus 2). Jedes Paket: `nonce (12) ‖ ChaCha20-Poly1305(k_dht, nonce, klartext, aad = "alligator/2 dht")`, Nonce zufällig. Wer den `appKey` nicht kennt, kann kein gültiges Paket bauen und keines lesen; ein Paket, das nicht entschlüsselt, wird still verworfen. | 2 |
+| DH5 | Größen, Wiederholung, Verstärkung | Klartext `= uint16be(n) ‖ Nachricht (n Byte CBOR) ‖ Null-Bytes` bis zur **Größenklasse** des ganzen Pakets: S = 256 Byte (`ping`, `pong`, Antwort auf `store`), M = 416 Byte (`find_node`, `find_value`), L = 1232 Byte (ihre Antworten, `store`). So ist jede Antwort höchstens 3× so groß wie ihre Anfrage, und Treffer und Fehlschlag einer Suche sind gleich groß. Jede Anfrage trägt `t` (Unix-Zeit in s); der Empfänger verwirft sie bei mehr als 60 s Abweichung und merkt sich die Nonces der letzten 120 s (höchstens 100 000; ist der Speicher voll, verwirft er neue Anfragen). Antworten passen nur zur eigenen offenen `txid` (8 Byte zufällig). | 2, 9.2 |
+| DH6 | Absender | Anfragen eines **Servers** nennen `[peer-id, tcp-port / null]`, damit der Empfänger ihn als Kontakt prüfen kann (DH11). Anfragen eines **Clients** nennen nichts: Der Server sieht nur IP und Port. Jede **Antwort** ist signiert: `[typ, txid, body, peer-id, sig]` mit `sig = Ed25519(Schlüssel von peer-id, "alligator/2 dht msg" ‖ CBOR [typ, txid, body])` (Regel für Ed25519 aus 1). Die `txid` des Fragenden macht die Signatur frisch. | 2 |
+| DH7 | Knoten-ID und verdeckter Schlüssel | Knoten-ID `= BLAKE2s-256(key = k_net, "dht node" ‖ peer-id)`, fest; Abstand XOR, 256 Bit. Ein Record liegt unter einem **verdeckten Schlüssel**, der täglich wechselt (`Tag = floor(Unix-Zeit / 86400)` wie bei mDNS): `h = clamp(BLAKE2s-256(key = k_net, "dht blind" ‖ peer-id ‖ uint32be(Tag)))`, `blind-key = [h]·A` (A der Ed25519-Schlüssel aus der Peer-ID, Blinding wie Tor v3, rend-spec Anhang A.2), Ziel in der DHT `target = BLAKE2s-256("alligator/2 dht key" ‖ blind-key)`. Den privaten Schlüssel dazu kann nur der Peer bilden (`a' = h·a mod L`, eigener Präfix für die Nonce). Wer Peer-ID und `appKey` kennt, kann `blind-key` berechnen; alle anderen sehen tägliche Zufallswerte und können verschiedene Tage nicht verknüpfen. | 2 |
+| DH8 | Eintrag | `dht-entry = [blind-key: bstr 32, seq: uint, exp: uint, ct: bstr, sig: bstr 64]` mit `ct = nonce (12) ‖ ChaCha20-Poly1305(k_rec, nonce, address-record)` und `k_rec = BLAKE2s-256(key = k_net, "dht rec" ‖ peer-id ‖ uint32be(Tag))`, `sig` = Ed25519 mit dem geblindeten Schlüssel über `"alligator/2 dht entry" ‖ CBOR [blind-key, seq, exp, ct]`. Der Record darin ist ein normaler Adress-Record (2) **ohne** `static-ek`, höchstens 768 Byte (passen nicht alle Adressen, lässt der Knoten hintere weg), seine `seq` gleich der `seq` des Eintrags. `exp` (Unix-Zeit in ms) ist höchstens das Ende des Records und höchstens 1 h nach dem Ende des Tages. Der Suchende prüft: Signatur des Eintrags, `blind-key` passt zur gesuchten Peer-ID und zum Tag, Entschlüsseln, Record nach 2 (Signatur, strenge Form, Zeit, Peer-ID), gleiche `seq`. Danach Adressen filtern wie fremde (2). | 2, Anhang C |
+| DH9 | Speichern | Ein Server speichert je Ziel einen Eintrag: den mit gültiger Signatur und der höchsten `seq` (Ergebnisse wie beim Record: `ok`, `known`, `old`, `expired`, `future`, `invalid`, dazu `far` und `full`). `exp` vorbei, `seq` mehr als 5 min in der Zukunft oder `exp` mehr als 26 h in der Zukunft: verworfen. **Nur nahe Knoten**: Ein Server nimmt einen Eintrag nur, wenn höchstens 7 Kontakte seiner Tabelle dem Ziel näher sind als er selbst (sonst `far`; so lässt sich nicht jeder Server als Ablage missbrauchen). Abgelaufene Einträge fallen beim Lesen und einmal pro Minute weg. Ein Server gibt Einträge nicht selbst weiter; das tut der Besitzer beim Neuveröffentlichen (DH13). | 2 |
+| DH10 | Nachrichten | `typ` 0 `ping`: `[]` → `pong` `[beobachtet: [ip: bstr 4/16, port], tcp-port / null]` (wie `node.nat.observed`, aber für UDP). `typ` 1 `find_node`: `[target]` → `[[* contact]]`, die bis zu 8 nächsten Kontakte. `typ` 2 `find_value`: `[target]` → `[1, dht-entry]` oder `[0, [* contact]]`. `typ` 3 `store`: `[dht-entry]` → `[ergebnis: uint]`. `contact = [peer-id, ip: bstr 4/16, port]`. Antworten tragen `typ + 128`. Unbekannter `typ`, falsche Form oder Rest nach der Nachricht: verworfen ohne Antwort. Deterministisches CBOR, neu codiert byte-gleich (wie überall). | 2, Anhang C |
+| DH11 | Kontakte aufnehmen | Ein Kontakt kommt in die Tabelle, wenn er auf eine **eigene** Anfrage signiert geantwortet hat (`pong` oder Antwort auf `find_*`) und sich als Server meldet (DH6 bzw. Antwort an sich). Wer in einer Anfrage als Server auftritt oder in einer Antwort genannt wird, ist nur ein Kandidat: Der Knoten schickt ihm ein `ping` und nimmt ihn erst nach dem `pong`. Adressen: nie `unspecified`, `multicast`; `loopback` nur, wenn der Knoten selbst nur auf Loopback lauscht (Tests, wie P3); `lan` nur mit `"scope": "lan"`. | 2 |
+| DH12 | Routing-Tabelle | 256 Buckets nach gemeinsamen Präfixbits, je höchstens **k = 20** Kontakte, dazu je 4 Ersatzkandidaten. **Vielfalt**: höchstens `perSubnet` (Standard 2, 0 = aus) Kontakte pro /24 (IPv4) bzw. /48 (IPv6) und Bucket, gezählt nur im Bereich `public`. Ist ein Bucket voll, fragt der Knoten den am längsten nicht gesehenen Kontakt mit `ping`; antwortet er, bleibt er (alte Kontakte werden nicht verdrängt, Kademlia-LRU), sonst nimmt der Kandidat seinen Platz. Ein Kontakt, der 3 Anfragen hintereinander nicht beantwortet, fällt heraus. | 2 |
+| DH13 | Veröffentlichen | Jeder Teilnehmer (auch Clients) veröffentlicht seinen Record: nach dem Start, wenn sich seine Adressen ändern, nach ¾ der `ttl` (wie beim eigenen Record, 2) und ab 23:00 UTC zusätzlich unter dem Schlüssel des nächsten Tages. Dafür sucht er die 8 nächsten Server zum Ziel (`find_node`) und schickt jedem `store`. Adressen wie beim eigenen Record für `$lookup` (nur `public`, auch Relay-Adressen; mit `"scope": "lan"` auch `lan`). Ein Knoten, der die DHT ausschaltet, veröffentlicht nichts mehr; seine Einträge laufen spätestens nach 26 h ab. | 2 |
+| DH14 | Schutz (Option) | `"verify": false` (Standard). Mit `true` nimmt ein Knoten nur Kontakte auf, die er **geprüft** hat: Er verbindet sich per TCP (IP des Kontakts, Port aus `pong`, Peer-ID aus `contact`; eigene Identität und Tokens aus `held/` wie D4) und ruft `node.dht.join` auf. Der Aufgerufene prüft den Aufrufer mit seinem Authorizer (normales Recht, empfohlen `right_prefix("node.dht.")`), ruft vor seiner Antwort auf derselben Verbindung seinerseits `node.dht.join` auf und antwortet dann `null`. Wessen Aufruf erlaubt war, gilt beim anderen als geprüft, bis zum frühesten Ablauf der benutzten Tokens, höchstens 24 h, und bis zu einem Widerruf (8.8). Antworten ungeprüfter Kontakte zählen bei der Suche nicht. Einträge (`store`) nimmt ein Server weiter von jedem an, weil sie signiert sind. `"paths"`: 1 (Standard) bis 4 getrennte Pfade bei jeder Suche (S/Kademlia: die ersten Kontakte werden auf die Pfade verteilt, kein Knoten wird von zwei Pfaden gefragt). | 2, 8.3, 9.1 |
+| DH15 | Discovery | Die DHT wird neuer Schritt nach pkarr und vor `$lookup` (2). Liefern Cache und mDNS nichts, startet der Verbindungsmanager pkarr, DHT und `$lookup` zugleich; der erste gültige Record genügt zum Wählen (Noise prüft den Schlüssel), ein später eintreffender mit höherer `seq` ersetzt ihn im Speicher. | 2, 13.1 |
+| DH16 | Grenzen (9.2) | Pakete pro IP: 50 pro Sekunde (darüber still verwerfen). `store` pro IP: 30 pro Minute. Gespeicherte Einträge: 10 000 insgesamt, 256 pro Quell-IP (IPv4) bzw. /64 (`full`). `ping` an Kandidaten: 20 pro Sekunde im Knoten. Eigene Suchen gleichzeitig: 8 (danach warten), je Suche α = 3 offene Anfragen, Frist der ganzen Suche 10 s. Prüfungen nach DH14: 4 gleichzeitig, je Kontakt höchstens 1 pro Stunde. Namen in `limits` (11.4) beim Umsetzen festlegen. | 9.2, 11.4 |
+| DH17 | Bootstrap | Startkontakte, in dieser Reihenfolge, alle als Kandidaten (DH11): (1) der Kontakt-Speicher `dht.cache` im Knoten-Ordner (bis 64 Kontakte, die in den letzten 24 h geantwortet haben; alle 10 min und beim Beenden geschrieben; Einträge älter als 7 Tage fallen weg, D2); (2) `"bootstrap"`: höchstens 16 Multiaddrs `/<ip4\|ip6\|dns\|dns4\|dns6>/<host>/udp/<port>[/alg-dht/<peer-id>]`; ohne Peer-ID gilt die erste signierte Antwort von dort (für einen Kubernetes-Headless-Service, der mehrere IPs liefert); (3) **verbundene Peers**, deren Manifest `node.dht.info` enthält: IP der Verbindung und Port aus der Antwort (so reichen ein Relay oder der einladende Knoten aus 4c als Einstieg). Danach sucht der Knoten seine eigene Knoten-ID (`find_node`) und frischt die Buckets auf. Ohne Kontakt versucht er es nach 1 min erneut, dann doppelt so lang bis 10 min, und sofort bei einer neuen Verbindung zu einem Peer mit `node.dht.info`. | 2, 11.4 |
+| DH18 | Multiaddr | Für `bootstrap` kommen zwei Codes in die Teilmenge (2): `udp` (`0x0111`, 2 Byte Big Endian, Text wie `tcp`) und `alg-dht` (`0x300004`, Länge + Peer-ID, Text Textform der Peer-ID, nur als letzter Teil nach `udp`). Beide sind nicht wählbar (2), nur in `bootstrap` erlaubt; Records enthalten sie nicht. | 2 |
+| DH19 | Anzeige | `admin.status` bekommt mit eingeschalteter DHT `? "dht": {"mode": "server" / "client", "state": "starting" / "ready" / "alone", "contacts": uint, "verified": uint / null, "stored": uint, "published": uint}` (`published`: wie viele `store` beim letzten Veröffentlichen `ok` oder `known` ergaben). `alligator node status` zeigt es, `alligator node dht lookup <peer-id>` sucht über `admin.dht.lookup`; die App bekommt eine Kachel „DHT“ (Rolle, Kontakte, zuletzt veröffentlicht). | 11, 11.1, Anhang C |
+| DH20 | Datenschutz | Neue Zeilen in 14.1 (Kontakte der DHT: Peer-ID und IP der Server; gespeicherte Einträge: ohne Peer-ID nicht zuordenbar) und 14.3 (`dht.cache` höchstens 7 Tage, Einträge höchstens 26 h, keine Protokolle über Anfragen); 14.5: im Verzeichnis aufführen, Server sehen die IPs der Fragenden. `admin.privacy.delete` löscht Kontakte zu einer Peer-ID aus Tabelle und `dht.cache`. | 14 |
+
+### Datenmodell (was gespeichert wird)
+
+| Wo | Was | Wie lange | Grenze |
+|---|---|---|---|
+| Routing-Tabelle (Speicher) | `contact` = Peer-ID, IP, UDP-Port, TCP-Port, zuletzt gesehen, Fehlversuche, bei `verify` geprüft bis | bis zum Herausfallen (DH12) | 256 × (20 + 4) |
+| Einträge (Speicher, nur Server) | `dht-entry` je Ziel (DH8) mit Quell-IP für die Grenzen | bis `exp`, höchstens 26 h | 10 000, je 1 KB |
+| `dht.cache` (Datei im Knoten-Ordner) | bis 64 Kontakte als CBOR `[* contact]` | 7 Tage | 64 |
+| Nonce-Speicher | Nonces der letzten 120 s | 120 s | 100 000 |
+| Gefundene Records | wie jeder Record im Speicher aus 2 | bis zum Ablauf | wie in 2 |
+
+Der Besitzer eines Records speichert nichts Zusätzliches: Er berechnet `blind-key`, `target`
+und `k_rec` aus Seed, `appKey` und Tag neu.
+
+### Methoden-IDs (Vorgabe wie bei `admin.*` und `node.*`; der Aufrufer nimmt sie aus dem Manifest)
+
+| ID | Name | kind | Argumente → Ergebnis | Recht | Nur wenn |
+|---|---|---|---|---|---|
+| 66 | `node.dht.info` | 0 | `[]` → `[port: uint, server: bool]` | keins (zugelassene Peers, wie `node.nat.*`, N2) | `dht` an |
+| 67 | `node.dht.join` | 0 | `[]` → `null` (DH14) | normales Recht, empfohlen `right_prefix("node.dht.")`; über den lokalen Transport und über Relay-Verbindungen `403` | `dht.verify` an |
+| 68 | `admin.dht.lookup` | 0 | `[peer-id]` → `address-record / null` (nur DHT, ohne Cache; Frist 10 s) | Admin wie 11.1 | `dht` an |
+
+Ohne die Bedingung fehlen die Methoden im Manifest (`404`). Belegt sind bisher 0–7 und
+40–65 (65 = `node.relay.accept`). Planen andere Sitzungen (4c, WebSocket, Verbindungsmanager)
+ebenfalls IDs ab 66, vergibt die Hauptsitzung beim Zusammenführen neu (DQ1).
+
+### Ablauf
+
+**Start und Bootstrap** (DH17): Socket öffnen, Kandidaten aus `dht.cache`, `bootstrap` und
+verbundenen Peers sammeln, jedem ein `ping`. Mit dem ersten Kontakt `find_node` nach der
+eigenen Knoten-ID (füllt die nahen Buckets), dann jeden Bucket weiter weg einmal auffrischen.
+Zustand `ready`, sobald mindestens ein Kontakt in der Tabelle ist, sonst `alone`. Danach
+veröffentlichen (DH13).
+
+**Suche** nach Peer P (`find_value`):
+1. Ziele berechnen: `target` von heute; in der ersten Stunde des Tages zusätzlich das von
+   gestern (der Besitzer hat vielleicht noch nicht neu veröffentlicht). Beide Suchen laufen
+   zugleich.
+2. Die nächsten Kontakte aus der eigenen Tabelle nehmen, nach Abstand sortiert, auf `paths`
+   Pfade verteilt. Je Pfad höchstens α = 3 offene Anfragen; jede Antwort liefert näher
+   liegende Kontakte (nur Hinweise), die als nächste gefragt werden. Ein Kontakt wird je
+   Suche nur einmal gefragt.
+3. Ende, sobald ein Eintrag alle Prüfungen aus DH8 besteht (Ergebnis: Record), oder wenn die
+   8 nächsten bekannten Kontakte geantwortet haben, ohne einen gültigen Eintrag (Ergebnis:
+   keiner), oder nach 10 s. Ungültige Einträge zählen wie keine Antwort, der Kontakt bekommt
+   einen Fehlversuch.
+4. Der Record geht in den Speicher (2) und an den Verbindungsmanager (DH15).
+
+**Veröffentlichen** (DH13): `find_node` nach dem eigenen `target` wie oben (ohne Wert), dann
+`store` an die 8 nächsten Server, die geantwortet haben. Ergebnis in `admin.status`
+(`published`).
+
+**Auffrischen**: Ein Bucket, durch den eine Stunde keine Suche lief, wird aufgefrischt: ein
+`find_node` mit einem zufälligen Ziel im Bereich des Buckets an einen seiner Kontakte (keine
+ganze Suche, das spart Grundverkehr). Neue Kontakte aus der Antwort werden Kandidaten
+(DH11). Einträge im Speicher fallen nach `exp` weg. `dht.cache` alle 10 min schreiben.
+
+**Rollenwechsel**: Wird die Erreichbarkeit `private` (13.2), hört ein Knoten mit `"mode":
+"auto"` auf, sich als Server zu melden, beantwortet keine Anfragen mehr und vergisst seine
+Einträge; die anderen entfernen ihn nach 3 Fehlversuchen. Wird sie `public`, meldet er sich
+mit seinen nächsten Anfragen als Server. Neue eigene Adresse (13.1): neu veröffentlichen.
+
+**Prüfung (nur `verify`)**: Ein Kandidat nach dem `pong` wird geprüft (DH14), bevor er in die
+Tabelle kommt; bis dahin bleibt er Kandidat. Läuft die Prüfung ab, prüft der Knoten den
+Kontakt neu, sobald er ihn das nächste Mal braucht.
+
+### Kosten (Schätzung, Messung in 4d.7)
+
+- Je Anfrage und Antwort 416 + 1232 = 1648 Byte (`find_*`), 256 + 256 (`ping`), 1232 + 256
+  (`store`).
+- **Suche**: bei 20 Knoten 3–6 Anfragen ≈ 5–10 KB; bei 10 000 Knoten etwa 10–15 ≈ 16–25 KB.
+  Das ist mehr als die 13 KB der Skizze (20.3), weil die Anfragen auf M aufgefüllt werden
+  (Verstärkungsschutz und gleiche Größen). Mit `paths` 3 etwa das Dreifache.
+- **Grundverkehr** pro Knoten (10 000 Knoten): Veröffentlichen ≈ 1,3 × (Suche 20 KB + 8 ×
+  1,5 KB) ≈ 40 KB/h, Auffrischen ≈ 10 Buckets × 1,6 KB ≈ 16 KB/h, Antworten an andere etwa
+  ebenso viel wie eigene Anfragen: zusammen etwa **100–150 KB/h** für einen Server, etwa
+  40 KB/h für einen Client. Bei 20 Knoten unter 30 KB/h.
+- Mit `verify`: einmal je Kontakt ein Handshake (`pq` 4,7–9,6 KB) plus zwei Aufrufe, alle
+  24 h; bei etwa 180 Kontakten (10 000 Knoten) ≈ 1,7 MB pro Tag ≈ 70 KB/h.
+- CPU: je Antwort eine Signatur (Server), je Suche 5–15 Prüfungen, je Eintrag ein Blinding
+  (eine Skalarmultiplikation) beim Besitzer und beim Suchenden.
+
+### Metadaten-Schutz
+
+- **Fremde ohne `appKey`** sehen nur UDP-Pakete fester Größen (256, 416, 1232 Byte) zwischen
+  IPs. Sie erkennen daran, dass hier vermutlich diese DHT läuft, aber weder Peer-IDs noch
+  Ziele noch Records. Fragen können sie nicht (DH4).
+- **Teilnehmer mit `appKey`** sehen von **Servern** Peer-ID und IP (sie sind Kontakte), von
+  **Clients** nur die IP, und das nur die wenigen Server, die sie fragen. Ein Server, der
+  einen Eintrag speichert, erfährt nicht, wem er gehört, und kann ihn nicht lesen, solange er
+  die Peer-ID nicht kennt (DH7, DH8). Wer eine Peer-ID kennt, kann deren Record finden und
+  lesen: das ist der Zweck der DHT.
+- **Verknüpfen über Tage**: `blind-key`, `target` und `k_rec` wechseln täglich; ohne die
+  Peer-ID lassen sich die Einträge verschiedener Tage nicht verbinden. Die Knoten-ID eines
+  Servers bleibt fest (sonst müssten sich die Tabellen täglich neu ordnen).
+- **Keine internen Adressen**: Records in der DHT enthalten nur `public`-Adressen (M8), außer
+  bei `"scope": "lan"` für Netze, die ganz privat sind (Kubernetes, Firmennetz).
+- **Metadaten-Stufe 2**: DHT aus (`conflict`), wie pkarr. Suchen, Veröffentlichen und die
+  Rolle als Server verraten Aktivität und IP an alle Teilnehmer.
+- **Wer Server sein will**, macht seine IP allen Teilnehmern bekannt. `"mode": "client"` für
+  Knoten, die das nicht wollen; sie finden und werden gefunden, solange es Server gibt.
+
+### Schritte
+
+| Schritt | Inhalt | Prüfung |
+|---|---|---|
+| 4d.0 Spike Blinding | Ed25519-Blinding (DH7) in Go (`filippo.io/edwards25519`, schon da), Rust (`curve25519-dalek`, `ed25519-dalek` mit `hazmat` für Signieren mit erweitertem Schlüssel) und TS (`@noble/curves`): `blind-key`, privater Schlüssel, Signieren, Prüfen mit der normalen Prüfung aus 1 (ohne Cofactor, Torsionsregel). Genaue Ableitung von `h` und Präfix festlegen, Clamping und Torsion prüfen. Dazu UDP unter Windows (Firewall-Abfrage beim Lauschen auf 0.0.0.0 wie N7; Tests nur auf 127.0.0.1). | Gemeinsame Vektoren `vectors/dht-blind.json` (byte-gleiche `blind-key` und Signaturen in allen drei Sprachen; Signatur einer Sprache prüft in den anderen). Gelingt das nicht in allen drei Sprachen, Rückfall nach DQ2. |
+| 4d.1 Formate | `k_dht`, Knoten-ID, `target`, `k_rec`, `dht-entry` bauen und prüfen (DH8), Paket ver- und entschlüsseln mit Größenklassen (DH4, DH5), Nachrichten lesen und schreiben (DH10), Multiaddr `udp` und `alg-dht` (DH18), Schlüssel `dht` in `node.json` (DH1). CDDL in Anhang C. | `vectors/dht.json` (Ableitungen, Einträge gültig und ungültig: falsche Signatur, falscher Tag, `seq` ungleich, zu groß, abgelaufen, Zukunft; Pakete jeder Art und Klasse, kaputte Pakete), `vectors/multiaddr.json` und `vectors/config.json` erweitert; alle drei Sprachen byte-gleich; Fuzz-Ziele für Paket und Eintrag (wie 2.7). |
+| 4d.2 Tabelle und Speicher | Reine Funktionen ohne Netz: Buckets, Vielfalt pro /24 bzw. /48, LRU mit Ersatzkandidaten, nächste k, Speicher nach DH9 (nur nahe, höchste `seq`, Grenzen DH16). | `vectors/dht-table.json`: Folgen von Ereignissen (Kandidat, `pong`, Zeitablauf, Fehlversuch, `store`) → erwarteter Zustand, wie `vectors/call-states.json`; je Sprache ein Test, der alle Fälle abspielt. |
+| 4d.3 UDP-Dienst | Socket, Anfragen beantworten (signiert), Zeitfenster und Nonces, Grenzen pro IP, Rolle Server/Client (DH2, DH3, DH5, DH6, DH11). | Loopback: je Sprache 3 Knoten; Interop auf Loopback: jede Sprache fragt jede andere (`ping`, `find_node`, `find_value`, `store`; 9 Kombinationen); Paket mit falschem `appKey` bekommt keine Antwort; Wiederholung wird verworfen; Antwort nie größer als 3× die Anfrage (gemessen). |
+| 4d.4 Suche, Veröffentlichen, Bootstrap | Iterative Suche (α, Ende, gestern/heute), Veröffentlichen mit Tageswechsel, Auffrischen, `dht.cache`, Bootstrap DH17 mit `node.dht.info` (66), Rollenwechsel nach 13.2, Discovery-Schritt DH15 im Verbindungsmanager, `admin.status` und `admin.dht.lookup` (68), Befehl `alligator node dht lookup`, App-Kachel (DH19). | Loopback mit 12 Knoten gemischt (je 4 TS, Go, Rust): jeder findet jeden nur mit der Peer-ID; Neustart eines Knotens nur mit `dht.cache`; Tageswechsel mit verstellter Uhr (Test-Uhr); `metadata: 2` gibt `conflict`. |
+| 4d.5 Schutz (Option) | `verify` mit `node.dht.join` (67) nach DH14, Widerruf entfernt die Prüfung, `paths` 1–4. | Loopback: Knoten ohne Token kommen in keine Tabelle (auch nicht über Antworten anderer); Widerruf wirkt; Suche mit `paths` 3 findet den Record, obwohl ein Pfad nur Angreifer trifft (Test-Angreifer antwortet mit falschen Kontakten). |
+| 4d.6 Docker-Netz | `interop/dht-net.ts` nach dem Vorbild von `interop/nat-net.ts` (ein Container, Network-Namespaces): drei öffentliche Netze (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) mit je 7 Servern (TS, Go, Rust gemischt), ein Relay, zwei Clients hinter NAT (`eim` und `sym`), ein Angreifer. Szenarien: (1) jeder Server findet jeden; (2) Client A findet Client B nur mit der Peer-ID über die DHT, verbindet über das Relay und bei `eim` per Hole Punching direkt, bei `sym` bleibt es beim Relay; (3) Knoten mit falschem `appKey`: keine Antworten, keine Suche; (4) Eclipse-Versuch: Angreifer mit `appKey` und 30 Knoten aus einer /24 mit Knoten-IDs nahe am Ziel von heute: mit Grundschutz bleibt der Record auffindbar (Vielfalt, LRU), mit `verify` kommt er in keine Tabelle; (5) Neustart nur mit `dht.cache`. | Tabelle der Szenarien wie in 4b.6, alle grün; Bytes pro Suche und Grundverkehr pro Knoten je Rolle gemessen. |
+| 4d.7 Kubernetes und Abnahme | Mindestens 20 Pods (alle drei Sprachen) mit `"scope": "lan"`, Bootstrap über einen Headless-Service (`/dns/<service>/udp/<port>`, DH17), ohne Multicast. Abnahme aus Abschnitt 10: jeder findet jeden nur mit der Peer-ID; ohne `appKey` keine Suche; Bytes pro Suche und Grundverkehr pro Knoten über eine Stunde. | Ergebnisse in SPEC A.5; Vergleich mit der Schätzung oben. |
+
+Jeder Schritt endet wie bisher mit Befunden, die in SPEC übernommen werden. Änderungen in
+SPEC, die 4d bringt (für die Übernahme, jetzt nicht geändert): 2 (DHT als Discovery-Schritt,
+Formate DH4–DH13, Multiaddr DH18), 7.1 (`node.dht.*`), 9.1 (Bedrohungen), 9.2 (DH16), 11.1
+(`admin.dht.lookup`, `admin.status`), 11.4 (`dht`, Grenzen, `dht.cache`), 13.1 (DH15), 14
+(DH20), A.2, A.3 (eigene Umsetzung, keine Bibliothek), Anhang B (Vektoren), Anhang C (CDDL).
+
+### Offene Fragen
+
+| Nr. | Frage | Vorschlag |
+|---|---|---|
+| DQ1 | Methoden-IDs 66–68 kollidieren vielleicht mit IDs, die andere Planungen (4c Einladungen, WebSocket, Verbindungsmanager) gleichzeitig vorsehen. | Beim Zusammenführen in der Reihenfolge der Phasen vergeben (4c vor 4d); die IDs sind nur Vorgaben, Aufrufer nehmen sie aus dem Manifest. |
+| DQ2 | Blinding (DH7) ist eigene Kryptografie in drei Sprachen. Rückfall, wenn 4d.0 scheitert? | Rückfall wie in der Skizze 20.3: Eintrag mit dem echten Schlüssel signiert, aber Peer-ID nur verschlüsselt; Server prüfen dann nur Größe und Ablauf und halten bis zu 4 Einträge je Ziel, der Suchende prüft. Schwächer: Wer die Peer-ID kennt, kann Einträge verdrängen. Empfehlung: Blinding, weil es Speichern prüfbar macht und Server nichts über den Besitzer lernen. |
+| DQ3 | Soll `"mode": "auto"` einen öffentlichen Knoten wirklich zum Server machen (seine IP wird allen Teilnehmern bekannt)? | Ja, weil die DHT ohne Server nicht funktioniert und ein öffentlicher Knoten seine IP ohnehin im Record zeigt. Wer das nicht will, setzt `client`. |
+| DQ4 | UDP-Erreichbarkeit wird nicht eigens geprüft (13.2 prüft TCP). Ein Server hinter einer Firewall, die UDP sperrt, wird von anderen nie aufgenommen, hält sich aber für Server. | So lassen (die Aufnahme erst nach eigener Probe, DH11, heilt das von selbst); in `admin.status` zusätzlich zählen, wie viele unaufgeforderte Anfragen kamen, damit man es sieht. |
+| DQ5 | Reichen 8 Kontakte pro Antwort und 8 Speicherorte bei `k = 20`? | Ja für den Anfang (BEP 5 nimmt 8, libp2p 20); 4d.6 und 4d.7 messen, ob Suchen scheitern. |
+| DQ6 | Anbieter-Einträge („wer bietet Methode X an“) für die Lastverteilung (13.5)? | Nicht in 4d. Später möglich mit demselben Format (Ziel aus `k_net` und Methodenname), aber das verrät allen Teilnehmern, welche Methoden es gibt. Erst bei Bedarf. |
+| DQ7 | QUIC (Phase 7) braucht ohnehin UDP. Soll die DHT später denselben Port teilen? | Ja, dann über ein Unterscheidungsbyte vor dem Paket (QUIC setzt das oberste Bit des ersten Bytes, die DHT nicht). Jetzt nur den Port nicht anders belegen als nötig (`"port": null`). |
+| DQ8 | Soll ein Knoten im Profil `pq` die DHT-Signaturen hybrid machen (ML-DSA)? | Nein: Die Peer-ID enthält keinen ML-DSA-Schlüssel, und Fälschen führt nur zu einem gescheiterten Handshake (Noise `pq` prüft). Wie beim Adress-Record (2). |
