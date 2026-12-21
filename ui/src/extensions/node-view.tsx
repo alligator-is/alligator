@@ -182,7 +182,7 @@ export function shortId(id: string, keep = 10): string {
 }
 
 /** Copies a text (ID, token, ticket, passphrase) to the clipboard; the click goes no further (list rows). */
-export function CopyButton({ text, disabled }: { text: string, disabled?: boolean }) {
+export function CopyButton({ text, disabled, onCopied }: { text: string, disabled?: boolean, onCopied?: () => void }) {
 	const t = useText()
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	return (
@@ -190,7 +190,7 @@ export function CopyButton({ text, disabled }: { text: string, disabled?: boolea
 			<Button size="small" appearance="subtle" icon={<CopyRegular />} disabled={disabled} onClick={(e) => {
 				e.stopPropagation()
 				void navigator.clipboard.writeText(text).then(
-					() => notifications?.notify({ intent: "success", title: t("signing.copied") }),
+					() => { notifications?.notify({ intent: "success", title: t("signing.copied") }); onCopied?.() },
 					() => notifications?.notify({ intent: "error", title: t("signing.copyFailed") }),
 				)
 			}} />
@@ -325,14 +325,14 @@ export function LongText({ text, label }: { text: string, label: string }) {
 }
 
 /** A short secret (app key) as text: dots until the eye shows it; the button copies it. */
-export function SecretText({ text }: { text: string }) {
+export function SecretText({ text, onCopied }: { text: string, onCopied?: () => void }) {
 	const styles = useViewStyles()
 	const [open, setOpen] = useState(false)
 	return (
 		<span style={{ display: "inline-flex", alignItems: "center", minWidth: 0, maxWidth: "100%" }}>
 			<Text className={styles.mono} data-secret={open ? undefined : ""}>{open ? text : maskSecret(text)}</Text>
 			<EyeButton open={open} onToggle={setOpen} secret />
-			<CopyButton text={text} />
+			<CopyButton text={text} onCopied={onCopied} />
 		</span>
 	)
 }

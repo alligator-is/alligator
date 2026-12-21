@@ -3,9 +3,9 @@
  * node in its own folder that trusts the root, started in the app and connected over the local transport.
  * The passphrase goes to the Rust part once, like in the panel "Keys".
  */
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import {
-	Body1, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field,
+	Body1, Button, Caption1, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field,
 	makeStyles, Radio, RadioGroup, Spinner, Switch, Text, tokens,
 } from "@fluentui/react-components"
 import { ArrowUndoRegular, CheckmarkCircleFilled, CheckmarkCircleRegular, ChevronDownRegular, ChevronRightRegular, CircleRegular, DismissCircleRegular, PrintRegular, SaveRegular } from "@fluentui/react-icons"
@@ -78,14 +78,16 @@ function Wizard() {
 	const [dir, setDir] = useState("")
 	const [from, setFrom] = useState("")
 	// the passphrase stays until the dialog closes, only for the emergency sheet; never stored
-	const sheetPass = useRef("")
+	const [donePass, setDonePass] = useState("")
+	// copied or printed on the done page; until then leaving asks once more
+	const [secured, setSecured] = useState(false)
+	const [warnLeave, setWarnLeave] = useState<() => void>()
 	const [backedUp, setBackedUp] = useState<string>()
 	const [profile, setProfile] = useState<"pq" | "classic">("pq")
 	// a generated passphrase needs no repetition: it is shown and copied; an own one is typed twice
 	const [pass, setPass] = useState("")
 	const [own, setOwn] = useState(false)
 	const [pass2, setPass2] = useState("")
-	const [kept, setKept] = useState(false)
 	const [advanced, setAdvanced] = useState(false)
 	const [mdns, setMdns] = useState(false)
 	const [steps, setSteps] = useState<Record<string, StepState>>({})
@@ -107,17 +109,18 @@ function Wizard() {
 		setResult(undefined)
 		setPass("")
 		setPass2("")
-		setKept(false)
 		setBackedUp(undefined)
+		setDonePass("")
+		setSecured(false)
+		setWarnLeave(undefined)
 		setMode("new")
 		setFrom("")
-		sheetPass.current = ""
 	}
 	const short = pass !== "" && [...pass].length < PASSPHRASE_MIN
 	const mismatch = own && pass2 !== "" && pass2 !== pass
 	const ready = mode === "restore"
 		? from.trim() !== "" && dir.trim() !== ""
-		: dir.trim() !== "" && [...pass].length >= PASSPHRASE_MIN && (!own || pass === pass2) && kept
+		: dir.trim() !== "" && [...pass].length >= PASSPHRASE_MIN && (!own || pass === pass2)
 	const step = async <T,>(name: string, f: () => Promise<T>): Promise<T> => {
 		setSteps((s) => ({ ...s, [name]: "busy" }))
 		try {
@@ -164,11 +167,16 @@ function Wizard() {
 		setBackedUp(done.dir)
 		notifications?.notify({ intent: "success", title: t("backup.done", { count: done.files.length, dir: done.dir }), body: t("backup.nextNetwork") })
 	}
+	// leaving a new network before the passphrase was copied or printed asks once more
+	const leave = (f: () => void) => {
+		if (!result || mode === "restore" || secured || warnLeave) return f()
+		setWarnLeave(() => f)
+	}
 	const sheet = () => printSheet({
 		title: t("sheet.title"),
 		date: new Date().toLocaleString(i18n?.lang.get()),
 		rows: [
-			[t("signing.passphrase"), sheetPass.current],
+			[t("signing.passphrase"), donePass],
 			[t("wizard.rootId"), result?.rootId ?? ""],
 			[t("wizard.appKey"), result?.appKey ?? ""],
 			[t("sheet.folder"), dir],
@@ -182,7 +190,7 @@ function Wizard() {
 		setError(undefined)
 		try {
 			const root = await step("root", () => signing.createRoot(plan.root, profile, pass))
-			sheetPass.current = pass
+			setDonePass(pass)
 			setPass("")
 			setPass2("")
 			const path = await step("node", async () => {
@@ -226,16 +234,14 @@ function Wizard() {
 				hint={own ? t("wizard.passOwnHint") : t("wizard.passHint")}
 				validationMessage={short ? t("error.passphraseShort") : undefined}>
 				<SecretInput key={own ? "own" : "generated"} revealed={!own} value={pass}
-					onChange={(_, d) => { setPass(d.value); setOwn(true); setKept(false) }}
-					onGenerate={() => { setPass(generatePassphrase()); setOwn(false); setPass2(""); setKept(false) }} />
+					onChange={(_, d) => { setPass(d.value); setOwn(true) }}
+					onGenerate={() => { setPass(generatePassphrase()); setOwn(false); setPass2("") }} />
 			</Field>
 			{own ? (
 				<Field label={t("signing.passphraseRepeat")} required validationMessage={mismatch ? t("signing.passphraseMismatch") : undefined}>
 					<SecretInput value={pass2} onChange={(_, d) => setPass2(d.value)} />
 				</Field>
 			) : null}
-			<Checkbox checked={kept} onChange={(_, d) => setKept(!!d.checked)}
-				label={t(own ? "wizard.keptOwn" : "wizard.kept")} />
 			<Button className={styles.more} appearance="transparent" size="small"
 				icon={advanced ? <ChevronDownRegular /> : <ChevronRightRegular />} onClick={() => setAdvanced(!advanced)}>
 				{t("wizard.advanced")}
@@ -268,22 +274,33 @@ function Wizard() {
 			</div>
 			{result.rootId ? <Field label={t("wizard.rootId")}><IdText id={result.rootId} keep={14} /></Field> : null}
 			{result.appKey ? <Field label={t("wizard.appKey")} hint={t("wizard.appKeyHint")}><SecretText text={result.appKey} /></Field> : null}
-			{mode === "new" ? (
+			{mode === "new" ? <>
+				<div className={styles.card} data-card="passphrase">
+					<div className={styles.done}>
+						{secured ? <CheckmarkCircleFilled style={{ color: tokens.colorPaletteGreenForeground1 }} /> : null}
+						<Text weight="semibold">{t("wizard.passTitle")}</Text>
+					</div>
+					<Caption1 className={styles.hint}>{t("wizard.passSave")}</Caption1>
+					<div className={styles.done}>
+						<SecretText text={donePass} onCopied={() => setSecured(true)} />
+						<Button icon={<PrintRegular />} onClick={() => { sheet(); setSecured(true) }}>{t("sheet.print")}</Button>
+					</div>
+				</div>
 				<div className={styles.card}>
 					<Text weight="semibold">{t("wizard.backupTitle")}</Text>
 					<Caption1 className={styles.hint}>{t("wizard.backupHint")}</Caption1>
-					<div className={styles.done}>
-						<Button icon={<SaveRegular />} onClick={() => void backup()}>{t("backup.create")}</Button>
-						<Button icon={<PrintRegular />} onClick={sheet}>{t("sheet.print")}</Button>
-					</div>
+					<div><Button icon={<SaveRegular />} onClick={() => void backup()}>{t("backup.create")}</Button></div>
 					{backedUp ? <Caption1 className={styles.hint}>{t("wizard.backedUp", { dir: backedUp })}</Caption1> : null}
 				</div>
-			) : <Caption1 className={styles.hint}>{t("wizard.restoredHint")}</Caption1>}
+				{warnLeave ? (
+					<Caption1 role="alert" className={styles.error}>{t("wizard.passNotSaved")}</Caption1>
+				) : null}
+			</> : <Caption1 className={styles.hint}>{t("wizard.restoredHint")}</Caption1>}
 			{mode === "new" ? <Caption1 className={styles.hint}>{t("wizard.next")}</Caption1> : null}
 		</div>
 	) : null
 	return (
-		<Dialog open={shown} onOpenChange={(_, d) => { if (!d.open) close() }} modalType={busy ? "alert" : "modal"}>
+		<Dialog open={shown} onOpenChange={(_, d) => { if (!d.open) leave(close) }} modalType={busy ? "alert" : "modal"}>
 			<DialogSurface className={styles.surface} aria-label={t("wizard.title")}>
 				<DialogBody>
 					<DialogTitle>{t(mode === "restore" ? "wizard.toRestore" : "wizard.title")}</DialogTitle>
@@ -291,11 +308,14 @@ function Wizard() {
 						{result ? done : started ? progress : form}
 					</DialogContent>
 					<DialogActions>
-						{result ? <>
-							<Button appearance="primary" onClick={() => { close(); shell.selectWorkspace("overview") }}>{t("wizard.toOverview")}</Button>
-							<Button onClick={() => { close(); shell.selectWorkspace("sign") }}>{t("wizard.toSign")}</Button>
+						{result && warnLeave ? <>
+							<Button appearance="primary" onClick={() => setWarnLeave(undefined)}>{t("wizard.stay")}</Button>
+							<Button onClick={() => warnLeave()}>{t("wizard.leaveAnyway")}</Button>
+						</> : result ? <>
+							<Button appearance="primary" onClick={() => leave(() => { close(); shell.selectWorkspace("overview") })}>{t("wizard.toOverview")}</Button>
+							<Button onClick={() => leave(() => { close(); shell.selectWorkspace("sign") })}>{t("wizard.toSign")}</Button>
 						</> : failed ? <>
-							<Button appearance="primary" onClick={() => { setSteps({}); setError(undefined); setKept(false); if (mode === "new") { setPass(generatePassphrase()); setOwn(false) } }}>{t("wizard.back")}</Button>
+							<Button appearance="primary" onClick={() => { setSteps({}); setError(undefined); if (mode === "new") { setPass(generatePassphrase()); setOwn(false) } }}>{t("wizard.back")}</Button>
 							<Button onClick={close}>{t("wizard.cancel")}</Button>
 						</> : <>
 							<Button appearance="primary" disabled={!ready || started} onClick={() => void (mode === "restore" ? restore() : go())}>{t(mode === "restore" ? "wizard.restore" : "wizard.create")}</Button>
