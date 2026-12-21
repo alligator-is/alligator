@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"net"
 	"path/filepath"
 	"reflect"
@@ -13,10 +14,11 @@ import (
 )
 
 type localNode struct {
-	tcp  *testNode
-	path string
-	svc  *Service
-	cfg  NodeConfig
+	tcp   *testNode
+	path  string
+	svc   *Service
+	cfg   NodeConfig
+	notes chan any // arguments of the NOTIFY note
 }
 
 // testLocalPath: own address per test so that parallel runs do not interfere.
@@ -42,7 +44,14 @@ func startLocalNode(t *testing.T) *localNode {
 		t.Fatal(err)
 	}
 	admin := NewAdmin(n.Identity.PeerID, ProfileClassic, 0, n.RPC.Audit, time.Now())
-	methods := []ServiceMethod{{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }}}
+	notes := make(chan any, 8)
+	methods := []ServiceMethod{
+		{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }},
+		{Name: "note", ID: 9, Kind: KindNotify, Handler: func(_ context.Context, c Request) (any, error) {
+			notes <- c.Args[0]
+			return nil, nil
+		}},
+	}
 	methods = append(append(methods, AdminMethods(admin, AdminIDs)...), AdminWriteMethods(n, AdminWriteIDs)...)
 	svc, err := NewService(methods)
 	if err != nil {
@@ -63,7 +72,7 @@ func startLocalNode(t *testing.T) *localNode {
 		t.Fatal(err)
 	}
 	go ServeLocal(ctx, lln, svc, cfg)
-	return &localNode{tcp: &testNode{addr: ln.Addr().String(), stop: cancel}, path: path, svc: svc, cfg: cfg}
+	return &localNode{tcp: &testNode{addr: ln.Addr().String(), stop: cancel}, path: path, svc: svc, cfg: cfg, notes: notes}
 }
 
 func dialLocal(t *testing.T, ln *localNode, seed []byte, remote PeerID) (*RPCConn, error) {
@@ -194,6 +203,35 @@ func TestConfigLocalPath(t *testing.T) {
 
 // TestLocalNoPerIPLimits: 20 local connections at once, above handshakeRate (10/s) and
 // connectionsPerIp (16); for the local transport these limits do not apply (9.2, 11.1).
+// Graceful close over the local transport: the queued NOTIFY arrives, and closing does not
+// wait for the deadline (a named pipe cannot close only its write side, SPEC 6.6).
+func TestLocalGracefulClose(t *testing.T) {
+	ln := startLocalNode(t)
+	for i := range 3 {
+		c, err := dialLocal(t, ln, seedOf(byte(10+i)), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf("n%d", i)
+		if err := Notify(context.Background(), c, "note", want); err != nil {
+			t.Fatal(err)
+		}
+		t0 := time.Now()
+		CloseRPCGracefully(c, 5*time.Second)
+		if d := time.Since(t0); d > time.Second {
+			t.Fatalf("closing took %v", d)
+		}
+		select {
+		case v := <-ln.notes:
+			if v != want {
+				t.Fatalf("argument: %v", v)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("NOTIFY %d did not arrive", i)
+		}
+	}
+}
+
 func TestLocalNoPerIPLimits(t *testing.T) {
 	ln := startLocalNode(t)
 	errs := make(chan error, 20)

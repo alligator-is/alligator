@@ -8,7 +8,7 @@ import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { KIND, METHOD } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
-import { closeRpc, CODE, createService, invoke, isCallError, notifyId, notifyName, serveRpc, type RpcConfig, type RpcConn, type Service } from "./rpc.ts";
+import { closeRpc, closeRpcGracefully, CODE, createService, invoke, isCallError, notifyId, notifyName, serveRpc, type RpcConfig, type RpcConn, type Service } from "./rpc.ts";
 import { connectHello, recv, send, type AcceptOptions, type SecureConn } from "./transport.ts";
 
 const seed = (b: number) => new Uint8Array(32).fill(b);
@@ -99,6 +99,21 @@ test("NOTIFY: handler runs, no response, CALL to kind 4 → 400", async (t) => {
 	closeRpc(c);
 	await waitFor("handler aborted", () => p.ended.length === 1);
 	assert.deepEqual(p.ended, ["aborted"]);
+});
+
+test("graceful close: a queued NOTIFY still goes out (SPEC 6.6)", async (t) => {
+	const p = probe();
+	const service = notifyService(p);
+	const port = await startNode(t, service);
+	for (let round = 0; round < 5; round++) {
+		const sc = await connectHello({ host: "127.0.0.1", port }, clientCfg, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] });
+		const c = serveRpc(sc, service);
+		await notifyName(c, "event", [round]);
+		await closeRpcGracefully(c);
+		assert.equal(c.closed, true);
+		await waitFor(`NOTIFY ${round} arrived`, () => p.seen.length === round + 1);
+		assert.equal(p.seen[round], round);
+	}
 });
 
 test("NOTIFY direct: misaddressed discarded, limit of open calls", async (t) => {

@@ -337,3 +337,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Ströme im Befehl: `alligator node call` richtet sich nach der Art der Methode. Source
   zeigt Items als Zeilen (`--out datei` für Bytes), Sink und Duplex senden `--in datei`
   oder Zeilen der Eingabe, Notify zeigt nichts; auch mit `--balance`. SPEC 0.68.
+- Sanftes Schließen (`closeRpcGracefully` und Gegenstücke): Was noch wartet, geht hinaus,
+  dann schließt die Senderichtung; ein Notify kurz vor dem Ende geht nicht mehr verloren.
+  SPEC 0.69.

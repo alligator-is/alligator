@@ -193,6 +193,22 @@ async fn notify_without_reply() {
 }
 
 #[tokio::test]
+async fn graceful_close_delivers_queued_notify() {
+    let (p, mut seen, _ended) = probe();
+    let svc = notify_service(p);
+    let addr = start(svc.clone(), 64).await;
+    for round in 0..5 {
+        let sc = dial_sc(&addr, svc.manifest_hash.clone()).await;
+        let c = serve_rpc(sc, Some(svc.clone()), RpcConfig::default());
+        // queued, then closed at once: the frame still goes out (SPEC 6.6)
+        notify(&c, "event", vec![Value::Int(round)]).await.unwrap();
+        close_rpc_gracefully(&c, Duration::from_secs(2)).await;
+        assert!(rpc_closed(&c));
+        assert_eq!(next(&mut seen).await, Value::Int(round));
+    }
+}
+
+#[tokio::test]
 async fn notify_frames_direct() {
     let (p, mut seen, mut ended) = probe();
     let svc = notify_service(p.clone());

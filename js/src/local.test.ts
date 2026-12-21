@@ -15,7 +15,8 @@ import { serveNode } from "./limits.ts";
 import { configLocalPath, LOCAL_PIPE_PREFIX, localPath, serveLocal } from "./local.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createRoot, issueToken, type Grant } from "./roots.ts";
-import { closeRpc, CODE, createService, invokeName, isCallError, openStreamName, serveRpc, streamRecv, type RpcConn } from "./rpc.ts";
+import { KIND } from "./manifest.ts";
+import { closeRpc, closeRpcGracefully, CODE, createService, invokeName, isCallError, notifyName, openStreamName, serveRpc, streamRecv, type RpcConn } from "./rpc.ts";
 import { connectHello, type Address } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -46,7 +47,13 @@ function testPath(dir: string): string {
 async function start(t: T, dir: string) {
 	const n = await nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
 	const admin = createAdmin({ peerId: n.identity.peerId, profile: "classic", level: 0, audit: n.rpc.audit });
-	const service = createService([{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }, ...adminMethods(admin), ...adminWriteMethods(n)]);
+	const notes: Value[] = [];
+	const service = createService([
+		{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null },
+		{ name: "note", id: 9, kind: KIND.notify, handler: (c) => (notes.push(c.args[0]!), null) },
+		...adminMethods(admin),
+		...adminWriteMethods(n),
+	]);
 	const conns: RpcConn[] = [];
 	const cfg = {
 		accept: { handshake: n.handshake, failureDelayMs: 0 },
@@ -66,7 +73,7 @@ async function start(t: T, dir: string) {
 		for (const c of conns) closeRpc(c);
 		for (const s of servers) s.close();
 	});
-	return { port: (tcp.address() as AddressInfo).port, path, peerId: n.identity.peerId, service, cfg };
+	return { port: (tcp.address() as AddressInfo).port, path, peerId: n.identity.peerId, service, cfg, notes };
 }
 
 async function dial(t: T, s: Awaited<ReturnType<typeof start>>, address: Address, clientSeed: number, tokens: TokenBundle[] = [], remote = s.peerId): Promise<RpcConn> {
@@ -122,6 +129,20 @@ test("local: no per-IP limits (20 connections at once, above handshakeRate and c
 	const conns = await Promise.all(Array.from({ length: 20 }, (_, i) => dial(t, s, { path: s.path }, 10 + i)));
 	const echoes = await Promise.all(conns.map((c, i) => invokeName(c, "echo", [i])));
 	assert.deepEqual(echoes, Array.from({ length: 20 }, (_, i) => i));
+});
+
+test("local: graceful close sends a queued NOTIFY and does not wait for the deadline (SPEC 6.6)", async (t) => {
+	const s = await start(t, nodeDir(t));
+	for (let i = 0; i < 3; i++) {
+		const c = await dial(t, s, { path: s.path }, 10 + i);
+		await notifyName(c, "note", [i]);
+		const t0 = Date.now();
+		await closeRpcGracefully(c, 5000);
+		assert.ok(Date.now() - t0 < 1000, `closing took ${Date.now() - t0} ms`);
+		const end = Date.now() + 3000;
+		while (s.notes.length < i + 1 && Date.now() < end) await new Promise((r) => setTimeout(r, 5));
+		assert.equal(s.notes[i], i);
+	}
 });
 
 test("default address of the local transport", () => {

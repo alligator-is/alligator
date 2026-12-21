@@ -288,6 +288,22 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 	return c;
 }
 
+/**
+ * Ends the connection gracefully (SPEC 6.6): frames already queued still go out, then the
+ * write side closes (the other side sees the end and closes too); waits at most `timeoutMs`
+ * for that, then ends it like {@link closeRpc}. Open calls end with 502.
+ */
+export async function closeRpcGracefully(c: RpcConn, timeoutMs = 2000): Promise<void> {
+	if (c.closed) return;
+	flush(c);
+	if (c.closed) return;
+	c.sc.socket.end(); // Node also ends the write side of a named pipe (local transport, 11.1)
+	let timer: NodeJS.Timeout | undefined;
+	await Promise.race([c.done, new Promise<void>((r) => (timer = setTimeout(r, timeoutMs)))]);
+	clearTimeout(timer);
+	closeRpc(c);
+}
+
 /** Ends the connection; open calls end locally with 502. */
 export function closeRpc(c: RpcConn): void {
 	if (c.closed) return;

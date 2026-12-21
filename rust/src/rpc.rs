@@ -423,6 +423,8 @@ pub struct RpcInner {
     state: Mutex<State>,
     live: watch::Sender<bool>,
     done: watch::Sender<bool>,
+    /// Graceful close asked: the write task sends what is queued, then ends the write side.
+    closing: watch::Sender<bool>,
     access: Option<Arc<Access>>,
     revocations: Option<Arc<Mutex<RevocationStore>>>,
     audit: Option<Arc<Mutex<AuditLog>>>,
@@ -482,6 +484,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         }),
         live: watch::Sender::new(conn.live),
         done: watch::Sender::new(false),
+        closing: watch::Sender::new(false),
         access: cfg.access,
         revocations: cfg.revocations,
         audit: cfg.audit,
@@ -516,6 +519,18 @@ pub fn remote_addr(c: &RpcConn) -> Option<std::net::SocketAddr> {
 
 pub fn rpc_closed(c: &RpcConn) -> bool {
     c.state.lock().unwrap().closed
+}
+
+/// Ends the connection gracefully (SPEC 6.6): frames already queued still go out, then the
+/// write side closes (the other side sees the end and closes too); waits at most `timeout`
+/// for that, then ends it like [`close_rpc`]. Open calls end with 502.
+pub async fn close_rpc_gracefully(c: &RpcConn, timeout: Duration) {
+    if rpc_closed(c) {
+        return;
+    }
+    c.closing.send_replace(true);
+    let _ = tokio::time::timeout(timeout, rpc_done(c)).await;
+    close_rpc(c);
 }
 
 /// Ends the connection; open calls end locally with 502.
@@ -637,6 +652,7 @@ async fn write_loop(
     mut w: WriteHalf<BoxStream>,
 ) {
     let mut done = c.done.subscribe();
+    let mut closing = c.closing.subscribe();
     let mut carry: Option<Vec<u8>> = None;
     loop {
         let mut msg = match carry.take() {
@@ -645,6 +661,8 @@ async fn write_loop(
                 let m = tokio::select! {
                     m = rx.recv() => m,
                     _ = done.wait_for(|d| *d) => None,
+                    // graceful close: what is still queued, then the end of the write side
+                    _ = closing.wait_for(|d| *d) => rx.try_recv().ok(),
                 };
                 let Some(m) = m else { break };
                 tokio::task::yield_now().await;
@@ -675,6 +693,17 @@ async fn write_loop(
         }
     }
     w.shutdown().await.ok();
+    // A named pipe cannot close only its write side; what is written still arrives, so on a
+    // graceful close it ends whole once the queue is out (SPEC 6.6).
+    if *c.closing.borrow() && !half_close(&c) {
+        close_rpc(&c);
+    }
+}
+
+/// Can the connection close only its write side? Not the local transport on Windows (named
+/// pipe; `remote_addr` is `None` there, 11.1).
+fn half_close(c: &RpcConn) -> bool {
+    !(cfg!(windows) && c.remote_addr.is_none())
 }
 
 /// Queues a frame for the write task.

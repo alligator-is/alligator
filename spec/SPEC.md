@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.68)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.69)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -894,6 +894,30 @@ Texte an einer Zeichengrenze.
   blockiert sich selbst. Items also abholen (oder den Stream abbrechen), bevor man
   auf andere Aufrufe wartet. Ein Stream hält höchstens 16 Items (knapp 1 MB); das
   Budget erreichen erst mehr als 8 volle, nicht abgeholte Streams.
+
+### 6.6 Schließen
+
+Frames gehen gebündelt über eine Warteschlange hinaus (5). Ein hartes Schließen
+(`closeRpc`) verwirft, was dort noch liegt; ein `NOTIFY` kurz davor geht so verloren, denn
+es hat keine Antwort, auf die man warten könnte (Befund L21). Jede Implementierung MUSS
+darum auch sanft schließen können (`closeRpcGracefully` / `CloseRPCGracefully` /
+`close_rpc_gracefully`, mit Frist, Vorgabe 2 s):
+
+1. Was in der Warteschlange liegt, geht noch hinaus.
+2. Dann schließt die Seite nur ihre Senderichtung (TCP: FIN). Die Gegenseite liest das
+   Ende und schließt wie bei jedem Verbindungsende; erst dann schließt auch diese Seite.
+   So geht nichts verloren, was die Gegenseite noch schickt, und kein Reset verwirft
+   Daten, die unterwegs sind.
+3. Kommt das Ende nicht bis zur Frist, schließt sie hart.
+
+- Ein Transport ohne halbes Schließen (Named Pipe des lokalen Transports unter Windows,
+  11.1) schließt nach Schritt 1 ganz; was geschrieben ist, kommt trotzdem an (der Knoten
+  leert seinen Pipe vor dem Trennen).
+- Offene Aufrufe enden wie bei jedem Verbindungsende lokal mit `502` (6.2). Wer ihre
+  Ergebnisse braucht, wartet vorher auf sie.
+- Sanft schließen heißt: Die Frames sind hinaus, nicht, dass der Handler lief. Wer das
+  wissen muss, nimmt einen Aufruf (kind 0) statt `NOTIFY`.
+- Werkzeuge (z. B. der Befehl `alligator`) SOLLEN am Ende sanft schließen.
 
 ## 7. Manifest
 
@@ -1801,10 +1825,9 @@ node …`, informativ):
   einem Stream folgt das Ergebnis als letzte Zeile, außer es ist `null` (bei Sink immer).
   `--in` passt nur zu Sink und Duplex, `--out` nur zu Source und Duplex. Mit `--balance`
   (13.5) gilt dasselbe; ein verteilter Sink nimmt seine Eingabe vorab als Liste, weil er
-  woanders neu beginnen kann. Nach einem Notify wartet der Befehl auf eine Antwort von
-  `$describe` auf derselben Verbindung, bevor er sie schließt: Frames kommen der Reihe
-  nach an, so ist die Mitteilung sicher beim Knoten (Schließen verwirft Frames, die noch
-  in der Warteschlange liegen).
+  woanders neu beginnen kann. Am Ende schließt der Befehl seine Verbindungen sanft (6.6),
+  so geht auch ein Notify sicher hinaus (seit 0.69; vorher wartete er dafür auf eine
+  Antwort von `$describe`).
 - Hat eine Methode ein Argument-Schema (`args` als Tupel, 7.2), SOLL ein grafisches
   Werkzeug ein Formular daraus anbieten (ein Feld je Element nach Typ, `opt` am Ende
   leer = weggelassen) und JSON nur auf Wunsch. Listen und Maps als Einträge zum
@@ -3138,6 +3161,12 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (sanftes Schließen, 0.69, 2026-12-21):
+- In TS, Go und Rust: ein `NOTIFY` direkt vor dem sanften Schließen kommt an, über TCP und
+  über den lokalen Transport (Named Pipe); mit hartem Schließen scheitert derselbe Test.
+  Über den Pipe dauert das Schließen keine Sekunde (nicht bis zur Frist).
+- `alligator node call` mit Notify ohne Umweg über `$describe`.
+
 Im Code geprüft (Ströme in `node call`, 0.68, 2026-12-21):
 - `alligator node call` gegen zwei laufende Knoten (Node-Engine mit Modul aller Arten):
   Source als Zeilen und Bytes in eine Datei, Sink aus der Standardeingabe und aus einer
@@ -3821,6 +3850,13 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.68 → 0.69 (sanftes Schließen)
+
+- **6.6** neu: sanftes Schließen (Warteschlange leeren, Senderichtung schließen, auf das
+  Ende der Gegenseite warten, Frist); Named Pipe schließt nach dem Leeren ganz.
+- **11**: `node call` schließt sanft statt `$describe` nach einem Notify.
+- **A.5**: Prüfung.
 
 ### 0.67 → 0.68 (Ströme im Befehl)
 

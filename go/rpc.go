@@ -227,6 +227,8 @@ type RPCConn struct {
 	bufFree    *sync.Cond            // wakes the read loop when the budget becomes free
 	live       chan struct{}
 	done       chan struct{}
+	closing    chan struct{} // graceful close asked: send what is queued, then end the write side
+	conce      sync.Once
 	last       time.Time
 	once       sync.Once
 	lonce      sync.Once
@@ -277,7 +279,7 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	c := &RPCConn{
 		SC: sc, Peer: sc.RemotePeerID, svc: svc, cfg: cfg,
 		out: map[uint64]*callEntry{}, in: map[uint64]*callEntry{},
-		live: make(chan struct{}), done: make(chan struct{}), last: time.Now(),
+		live: make(chan struct{}), done: make(chan struct{}), closing: make(chan struct{}), last: time.Now(),
 		queue: make(chan []byte, 256), slots: make(chan struct{}, cfg.MaxOutbound),
 	}
 	c.bufFree = sync.NewCond(&c.mu)
@@ -321,6 +323,29 @@ func RPCDone(c *RPCConn) <-chan struct{} { return c.done }
 
 // CloseRPC ends the connection; open calls end locally with 502.
 func CloseRPC(c *RPCConn) { shutdown(c) }
+
+// CloseRPCGracefully ends the connection gracefully (SPEC 6.6): frames already queued still
+// go out, then the write side closes (the other side sees the end and closes too); waits at
+// most timeout for that, then ends it like CloseRPC. Open calls end with 502.
+func CloseRPCGracefully(c *RPCConn, timeout time.Duration) {
+	if isClosed(c) {
+		return
+	}
+	c.conce.Do(func() { close(c.closing) })
+	select {
+	case <-c.done:
+	case <-time.After(timeout):
+	}
+	shutdown(c)
+}
+
+// closeWrite ends the write side of the connection (FIN) if it can, otherwise all of it.
+func closeWrite(c *RPCConn) {
+	if w, ok := c.SC.Conn.(interface{ CloseWrite() error }); ok && w.CloseWrite() == nil {
+		return
+	}
+	shutdown(c)
+}
 
 func shutdown(c *RPCConn) {
 	c.once.Do(func() {
@@ -426,6 +451,14 @@ func writeLoop(c *RPCConn) {
 			case msg = <-c.queue:
 			case <-c.done:
 				return
+			case <-c.closing:
+				// graceful close: what is still queued, then the end of the write side
+				select {
+				case msg = <-c.queue:
+				default:
+					closeWrite(c)
+					return
+				}
 			}
 			runtime.Gosched()
 		}

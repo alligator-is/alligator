@@ -19,7 +19,7 @@ use alligator::local::config_local_path;
 use alligator::multiaddr::parse_multiaddr;
 use alligator::roots::{parse_root_id_text, parse_token_text, root_id_text, token_text};
 use alligator::rpc::{
-    CallError, RpcConn, close_rpc, describe, invoke_name, remote_manifest, stream_recv,
+    CallError, RpcConn, close_rpc_gracefully, describe, invoke_name, remote_manifest, stream_recv,
     stream_result,
 };
 use serde_json::Value as J;
@@ -344,7 +344,10 @@ fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
         .block_on(f)
 }
 
-/// Opens the target, runs `f` and closes the connection.
+/// How long closing waits for frames still queued to go out (SPEC 6.6).
+const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Opens the target, runs `f` and closes the connection gracefully.
 fn with_node<F>(a: &Args, io: &mut Io, f: F) -> R<()>
 where
     F: AsyncFnOnce(&RpcConn, &Target, &mut Io) -> R<()>,
@@ -353,7 +356,7 @@ where
         let t = target(a, io)?;
         let c = open(&t, a, io).await?;
         let r = f(&c, &t, io).await;
-        close_rpc(&c);
+        close_rpc_gracefully(&c, CLOSE_WAIT).await;
         r
     })
 }
@@ -426,7 +429,7 @@ fn connect(a: &Args, io: &mut Io) -> R<()> {
             Ok(())
         }
         .await;
-        close_rpc(&c);
+        close_rpc_gracefully(&c, CLOSE_WAIT).await;
         r
     })
 }
@@ -847,11 +850,9 @@ enum Input {
 /// How a method is reached: over one connection or distributed (SPEC 13.5).
 enum Via<'a> {
     Conn(&'a RpcConn),
-    /// The balancer, its options and the connections it chooses from.
     Balance(
         &'a alligator::distribute::Balancer,
         &'a alligator::distribute::BalanceOptions,
-        &'a [RpcConn],
     ),
 }
 
@@ -924,7 +925,7 @@ async fn run_method(
         KIND_CALL => {
             let v = match via {
                 Via::Conn(c) => invoke(c, m, args).await?,
-                Via::Balance(b, o, _) => alligator::distribute::balanced_call(b, m, args, o)
+                Via::Balance(b, o) => alligator::distribute::balanced_call(b, m, args, o)
                     .await
                     .map_err(|e| call_failed(m, e))?,
             };
@@ -932,31 +933,17 @@ async fn run_method(
             return Ok(());
         }
         KIND_NOTIFY => {
-            let conns = match via {
-                Via::Conn(c) => {
-                    alligator::api::notify(c, m, args)
-                        .await
-                        .map_err(|e| call_failed(m, e))?;
-                    std::slice::from_ref(c)
-                }
-                Via::Balance(b, o, conns) => {
-                    alligator::distribute::balanced_notify(b, m, args, o)
-                        .await
-                        .map_err(|e| call_failed(m, e))?;
-                    conns
-                }
-            };
-            // A notify has no answer, and closing drops frames still queued: one round trip
-            // per connection makes sure it went out (frames arrive in order, SPEC 6).
-            for c in conns {
-                let _ = alligator::rpc::describe(c).await;
+            // no answer: closing gracefully at the end sends it out (SPEC 6.6)
+            return match via {
+                Via::Conn(c) => alligator::api::notify(c, m, args).await,
+                Via::Balance(b, o) => alligator::distribute::balanced_notify(b, m, args, o).await,
             }
-            return Ok(());
+            .map_err(|e| call_failed(m, e));
         }
         _ => {}
     }
     // a sink over the balancer takes its input as items up front (it may start again elsewhere)
-    if let (KIND_INPUT, Via::Balance(b, o, _)) = (kind, &via) {
+    if let (KIND_INPUT, Via::Balance(b, o)) = (kind, &via) {
         let items = input_items(input.expect("sink input"), file).await?;
         let v = alligator::distribute::balanced_sink(b, m, args, items, o)
             .await
@@ -968,10 +955,10 @@ async fn run_method(
         (KIND_INPUT, Via::Conn(c)) => alligator::api::sink_open(c, m, args).await,
         (KIND_OUTPUT, Via::Conn(c)) => source(c, m, args).await,
         (KIND_DUPLEX, Via::Conn(c)) => alligator::api::duplex(c, m, args).await,
-        (KIND_OUTPUT, Via::Balance(b, o, _)) => {
+        (KIND_OUTPUT, Via::Balance(b, o)) => {
             alligator::distribute::balanced_source(b, m, args, o).await
         }
-        (_, Via::Balance(b, o, _)) => alligator::distribute::balanced_duplex(b, m, args, o).await,
+        (_, Via::Balance(b, o)) => alligator::distribute::balanced_duplex(b, m, args, o).await,
         _ => unreachable!("kinds 0 and 4 above"),
     }
     .map_err(|e| call_failed(m, e))?;
@@ -1252,7 +1239,7 @@ fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
                 }
                 return run_method(
                     io,
-                    Via::Balance(&b, &opts, &conns),
+                    Via::Balance(&b, &opts),
                     m,
                     kind,
                     args.clone(),
@@ -1272,7 +1259,7 @@ fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
         .await;
         close_balancer(&b);
         for c in &conns {
-            close_rpc(c);
+            close_rpc_gracefully(c, CLOSE_WAIT).await;
         }
         r
     })

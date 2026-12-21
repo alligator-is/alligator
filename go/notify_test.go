@@ -2,6 +2,7 @@ package alligator
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -96,6 +97,32 @@ func TestNotify(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("handler keeps running")
+	}
+}
+
+func TestGracefulCloseDeliversQueuedNotify(t *testing.T) {
+	got, release, ended := make(chan any, 8), make(chan struct{}), make(chan error, 8)
+	svc := notifyService(t, got, release, ended)
+	n := startNode(t, svc, RPCConfig{}, Limits{})
+	for round := range 5 {
+		c := dialNode(t, n, svc, RPCConfig{})
+		want := fmt.Sprintf("r%d", round)
+		// queued, then closed at once: the frame still goes out (SPEC 6.6)
+		if err := Notify(context.Background(), c, "event", want); err != nil {
+			t.Fatal(err)
+		}
+		CloseRPCGracefully(c, 2*time.Second)
+		if !isClosed(c) {
+			t.Fatal("not closed")
+		}
+		select {
+		case v := <-got:
+			if v != want {
+				t.Fatalf("argument: %v", v)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("NOTIFY %d did not arrive", round)
+		}
 	}
 }
 
