@@ -50,6 +50,7 @@ type AdminState struct {
 	mu       sync.Mutex
 	reach    string        // reachability (13.2, E5); "" = unknown
 	addrs    [][]byte      // addresses of the own record
+	relays   []relayEntry  // relays from "relay": {"use"} (PLANUNG U8)
 	conns    []*PeerRecord // in the order in which they were added
 	watchers map[int]func(*PeerRecord, int64)
 	nextID   int
@@ -77,6 +78,9 @@ func NewAdmin(peerID PeerID, profile Profile, level int, audit *AuditLog, now ti
 
 // AddressText: "ip:port" (IPv6 in brackets), IP in the form from 9.3.
 func AddressText(a net.Addr) string {
+	if a != nil && a.Network() == "relay" {
+		return "relay" // relayed connection (13.3, PLANUNG U5): no IP address
+	}
 	if isLocalAddr(a) {
 		return "local" // named pipe or Unix socket: no IP address
 	}
@@ -139,6 +143,10 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 	s.mu.Lock()
 	n := len(s.conns)
 	reach, addrs := s.reach, s.addrs
+	var relays []any
+	for _, r := range s.relays {
+		relays = append(relays, map[string]any{"address": r.address, "reserved": r.reserved})
+	}
 	s.mu.Unlock()
 	if reach == "" {
 		reach = ReachUnknown
@@ -149,7 +157,7 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 			texts = append(texts, t)
 		}
 	}
-	return map[string]any{
+	st := map[string]any{
 		"reach":          reach,
 		"addresses":      texts,
 		"version":        AdminVersion,
@@ -159,6 +167,10 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 		"uptime-s":       uint64(now.Sub(s.Started) / time.Second),
 		"connections":    uint64(n),
 	}
+	if len(relays) > 0 {
+		st["relays"] = relays
+	}
+	return st
 }
 
 // PeerValue is an item of admin.peers; end > 0 only in the live stream when the
@@ -318,6 +330,48 @@ func AdminMethods(s *AdminState, ids AdminMethodIDs) []ServiceMethod {
 			return follow(ctx, f, out)
 		}},
 	}
+}
+
+type relayEntry struct {
+	address  string
+	reserved bool
+}
+
+// SetRelays lists the relays from "relay": {"use"}, none reserved yet (U8).
+func (s *AdminState) SetRelays(texts []string) {
+	s.mu.Lock()
+	s.relays = nil
+	for _, t := range texts {
+		s.relays = append(s.relays, relayEntry{address: t})
+	}
+	s.mu.Unlock()
+}
+
+// SetReserved records whether the reservation at relay i holds; reports a change.
+func (s *AdminState) SetReserved(i int, on bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := s.relays[i].reserved != on
+	s.relays[i].reserved = on
+	return changed
+}
+
+// Reserved reports for each relay whether its reservation holds.
+func (s *AdminState) Reserved() []bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]bool, len(s.relays))
+	for i, r := range s.relays {
+		out[i] = r.reserved
+	}
+	return out
+}
+
+// Reach returns the reachability state (E5).
+func (s *AdminState) Reach() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reach
 }
 
 // SetReach records the reachability and the addresses of the own record (E5).

@@ -68,6 +68,7 @@ export function loadHeld(dir: string): TokenBundle[] {
 }
 
 export function saveHeld(dir: string, b: TokenBundle): void {
+	mkdirSync(dir, { recursive: true }); // like Rust and Go: the folder may not exist yet
 	const file = join(dir, toHex(tokenRef(b.token)));
 	writeFileSync(file + ".tmp", encodeValue(bundleValue(b)), { mode: 0o600 });
 	renameSync(file + ".tmp", file);

@@ -35,9 +35,22 @@ async fn node(name: &str, extra: &str) -> (RunningNode, PathBuf) {
 }
 
 async fn node_seed(name: &str, extra: &str, seed: u8) -> (RunningNode, PathBuf) {
+    node_held(name, extra, seed, &[]).await
+}
+
+/// A node with own tokens in `held/` (for the relay, PLANUNG U4).
+async fn node_held(
+    name: &str,
+    extra: &str,
+    seed: u8,
+    held: &[TokenBundle],
+) -> (RunningNode, PathBuf) {
     let dir = std::env::temp_dir().join(format!("alligator-relay-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    for b in held {
+        save_held(&held_dir(&dir.join("node.json")), b).unwrap();
+    }
     std::fs::write(
         dir.join("node.seed"),
         format!("{}\n", format!("{seed:02x}").repeat(32)),
@@ -185,7 +198,7 @@ async fn call_through_the_relay() {
         r#"right("node.relay.reserve"); right("node.relay.accept");"#,
     )
     .await;
-    let listen = relay_listen(b_rel.clone(), b_node.clone());
+    let listen = relay_listen(b_rel.clone(), b_node.clone(), None);
     let a_rel = dial(&r, &SA, r#"right("node.relay.connect");"#).await;
     let b_id = leak(id(&SB));
     wait_reserved(&a_rel, b_id).await;
@@ -255,7 +268,7 @@ async fn call_through_the_relay() {
     );
 
     // a second reservation replaces the first, which ends normally (R3)
-    let again = relay_listen(b_rel.clone(), b_node.clone());
+    let again = relay_listen(b_rel.clone(), b_node.clone(), None);
     assert!(
         tokio::time::timeout(Duration::from_secs(5), listen)
             .await
@@ -284,4 +297,132 @@ async fn without_serve_the_methods_are_missing() {
     close_rpc(&c);
     close_node(&r);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+fn map_get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
+    match v {
+        Value::Map(m) => m
+            .iter()
+            .find(|(x, _)| *x == Value::Text(k.into()))
+            .map(|(_, v)| v),
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn node_reachable_only_through_its_relay() {
+    let (r, rdir) = node("use-r", r#", "relay": {"serve": true}"#).await;
+    let port = r.addresses[0].rsplit(':').next().unwrap();
+    let relay_addr = format!("/ip4/127.0.0.1/tcp/{port}/alg-relay/{}", r.peer);
+    // B (seed 0x31) holds a reservation; its token for the relay lies in held/ (U4)
+    let held = token(
+        &SB,
+        r#"right("node.relay.reserve"); right("node.relay.accept");"#,
+    );
+    let (b, bdir) = node_held(
+        "use-b",
+        &format!(r#", "relay": {{"use": ["{relay_addr}"]}}"#),
+        0x31,
+        &[held],
+    )
+    .await;
+    // A dials only the relay address; its token is good at the relay and at B
+    let tokens = vec![token(
+        &SA,
+        r#"right("node.relay.connect"); right("echo"); right("admin.status"); right("admin.peers");"#,
+    )];
+    let hello = Hello {
+        token_refs: token_refs_of(&tokens),
+        ..Hello::default()
+    };
+    let b_id = leak(b.peer_id.clone());
+    let opts = DialOptions {
+        tokens: tokens.clone(),
+        ..DialOptions::default()
+    };
+    let addrs = vec![parse_multiaddr(&relay_addr).unwrap()];
+    let mut sc = None;
+    for _ in 0..100 {
+        // until the reservation holds
+        if let Ok(x) = connect_addrs_with(&addrs, &hs(&SA, Some(b_id)), &hello, &opts).await {
+            sc = Some(x);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let inner = serve_rpc(
+        sc.expect("over the relay"),
+        None,
+        RpcConfig {
+            tokens,
+            ..RpcConfig::default()
+        },
+    );
+    assert_eq!(
+        invoke_name(&inner, "echo", vec![Value::Text("hi".into())])
+            .await
+            .unwrap(),
+        Value::Text("hi".into())
+    );
+    // admin.status: the relay is reserved, its address is in the record (U6, U8)
+    let st = invoke_name(&inner, "admin.status", vec![]).await.unwrap();
+    let relays = map_get(&st, "relays").unwrap();
+    let Value::Array(relays) = relays else {
+        panic!("relays")
+    };
+    assert_eq!(
+        map_get(&relays[0], "address"),
+        Some(&Value::Text(relay_addr.clone()))
+    );
+    assert_eq!(map_get(&relays[0], "reserved"), Some(&Value::Bool(true)));
+    let Some(Value::Array(addresses)) = map_get(&st, "addresses") else {
+        panic!("addresses")
+    };
+    assert!(addresses.contains(&Value::Text(relay_addr.clone())));
+    // admin.peers: A came in over the relay (U5), B's own connection to the relay goes out
+    let peers = open_stream_name(&inner, "admin.peers", vec![Value::Bool(false)])
+        .await
+        .unwrap();
+    let mut seen = Vec::new();
+    while let Some(p) = tokio::time::timeout(Duration::from_secs(5), stream_recv(&peers))
+        .await
+        .unwrap()
+        .unwrap()
+    {
+        seen.push((
+            map_get(&p, "direction").cloned().unwrap(),
+            map_get(&p, "address").cloned().unwrap(),
+        ));
+    }
+    assert!(seen.contains(&(Value::Text("in".into()), Value::Text("relay".into()))));
+    assert!(seen.iter().any(|(d, _)| *d == Value::Text("out".into())));
+    close_rpc_gracefully(&inner, Duration::from_secs(2)).await;
+    close_node(&b);
+    close_node(&r);
+    let _ = std::fs::remove_dir_all(bdir);
+    let _ = std::fs::remove_dir_all(rdir);
+}
+
+#[test]
+fn relay_addresses_are_dialed_last() {
+    let relay = id(&SB);
+    let ra = parse_multiaddr(&format!(
+        "/dns4/relay.example.org/tcp/443/alg-relay/{}",
+        peer_id_text(&relay)
+    ))
+    .unwrap();
+    let Ok(DialTarget::Relay { via, relay: r }) = dial_target(&ra) else {
+        panic!("relay address")
+    };
+    assert_eq!(r, relay);
+    assert!(matches!(*via, DialTarget::Tcp { port: 443, .. }));
+    let (base, r2) = relay_base(&ra).unwrap();
+    assert_eq!(
+        multiaddr_text(&base).unwrap(),
+        "/dns4/relay.example.org/tcp/443"
+    );
+    assert_eq!(r2, relay);
+    // a relay address without tcp is not dialable
+    let bad = parse_multiaddr(&format!("/ip4/1.2.3.4/alg-relay/{}", peer_id_text(&relay))).unwrap();
+    assert!(dial_target(&bad).is_err());
 }

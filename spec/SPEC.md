@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.73)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.74)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -158,12 +158,13 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     `::ffff:a.b.c.d`, sonst ohne eingebettetes IPv4 (`::1.2.3.4` wird `::102:304`).
     Gelesen werden auch Großbuchstaben, ausgeschriebene Nullen und eingebettetes IPv4
     (ohne führende Nullen). Signiert und verglichen wird immer die Binärform.
-  - **Wählbar** sind `<ip4|ip6|dns|dns4|dns6>/tcp/<port>` und `/unix/<pfad>`
-    (lokaler Transport, 11.1). `dns4` und `dns6` lösen nur IPv4 bzw. IPv6 auf. Andere
-    Formen, auch Relay-Adressen (Abschnitt 10), sind lesbar, werden aber beim Wählen
-    übersprungen, bis ihr Transport spezifiziert ist.
+  - **Wählbar** sind `<ip4|ip6|dns|dns4|dns6>/tcp/<port>`, `/unix/<pfad>`
+    (lokaler Transport, 11.1) und Relay-Adressen `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/alg-relay/<peer-id>`
+    (13.3, seit 0.74). `dns4` und `dns6` lösen nur IPv4 bzw. IPv6 auf. Andere Formen sind
+    lesbar, werden aber beim Wählen übersprungen.
   - **Mehrere Adressen** (Happy Eyeballs, wie RFC 8305): Ein Initiator probiert die
-    wählbaren Adressen in ihrer Reihenfolge. Versuch i beginnt 250 ms nach Versuch
+    wählbaren Adressen in ihrer Reihenfolge, Relay-Adressen erst nach allen direkten.
+    Versuch i beginnt 250 ms nach Versuch
     i−1, oder sofort, wenn alle laufenden Versuche gescheitert sind. Es gewinnt der
     erste vollständige Handshake mit HELLO. Eine Adresse, an der ein anderer Peer
     antwortet, ist ein Fehlschlag (Noise IK prüft den statischen Schlüssel). Die übrigen
@@ -2080,7 +2081,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `local` | nein | `null` | Lokaler Transport (11.1): `null` = Standardadresse, Pfad (relativ zu `node.json`; unter Windows mit `\\.\pipe\` am Anfang) oder `false` = aus |
 | `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
 | `nat` | nein | `true` | `true` oder `false`: `node.nat.observed` und `node.nat.dialback` anbieten (13.2). In `admin.config.get`, nicht in `.set` |
-| `relay` | nein | `{"serve": false}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten (13.3). In `admin.config.get`, nicht in `.set`. `use` (Relays für den eigenen Knoten) folgt mit 4b.4 |
+| `relay` | nein | `{"serve": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (13.3). In `admin.config.get`, nicht in `.set` |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
 
 | Grenze | Standard | Bereich | | Grenze | Standard | Bereich |
@@ -2409,7 +2410,9 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
   eigenem Handshake (A ist Initiator), PQ-Schutz und Padding. Das Relay sieht nur
   verschlüsselte Bytes, ihre Größen und Zeitpunkte und wer mit wem verbunden ist.
 - **Reservierung**: eine je Peer-ID; eine neue ersetzt die alte, die mit `DONE` (Ergebnis
-  `null`) endet, ebenso nach 1 h (9.2). Der Knoten erneuert sie.
+  `null`) endet, ebenso nach 1 h (9.2). Der Knoten erneuert sie. Das **erste Item**
+  `[0, Peer-ID des Inhabers]` bestätigt die Reservierung (seit 0.74); die conn-id 0 kommt
+  sonst nie vor.
 - Hat das Ziel keine Reservierung oder nimmt es nicht innerhalb von 10 s an, endet
   `node.relay.connect` mit `ERROR 503`; an sich selbst mit `ERROR 400`.
 - `node.relay.accept` nimmt nur einen Wunsch an die eigene Reservierung an, und nur einmal;
@@ -2436,6 +2439,23 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
   Relays>`, mit dem Multiaddr-Protokollcode `0x300003` (Private-Use, Registrierung zu
   beantragen). Das Ziel ist die Peer-ID des Records.
 - Mehraufwand pro innerem Paket: etwa 25 Byte (Item-Kopf und äußerer Rahmen).
+
+**Relays benutzen** (seit 0.74, PLANUNG U1–U8):
+- In `node.json` stehen unter `"relay": {"use": [...]}` höchstens 4 Relay-Adressen (11.4).
+  Der Knoten hält bei jedem eine Reservierung, solange er nicht als **öffentlich** gilt
+  (13.2: im Zustand `private` und `unknown`); wird er öffentlich, beendet er sie.
+- Dafür baut er je Relay eine eigene ausgehende Verbindung auf (Peer-ID aus der
+  Adresse, eigene Tokens aus `held/` mit `node.relay.reserve` und `node.relay.accept`).
+  Endet die Reservierung nach 1 h oder durch Ersatz, reserviert er sofort neu; nach
+  Fehlern (auch `403`) nach 10 s, dann doppelt so lang bis 5 min.
+- Angenommene Verbindungen behandelt er wie eingehende über TCP; `admin.peers` zeigt als
+  Adresse `relay`.
+- **Record**: Ohne `announce` stehen hinter den direkten Adressen (13.2) die Adressen der
+  Relays mit gehaltener Reservierung, zusammen höchstens 16. Mit `announce` bleibt der
+  Record, wie konfiguriert.
+- **Wählen** über eine Relay-Adresse: Verbindung zum Relay, `node.relay.connect` mit der
+  Peer-ID des Ziels, darin die innere Verbindung. Endet sie, wird auch die Verbindung zum
+  Relay geschlossen. Für das Relay gibt der Wählende eigene Tokens mit.
 
 ### 13.4 Hole Punching
 
@@ -2864,7 +2884,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Unterbefehle. Danach die **Lebendigkeit in drei Ebenen** (✅ 0.70)
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
-   Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73; Port-Mapping mit der
+   Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73, 4b.4 ✅ 0.74; Port-Mapping mit der
    Testumgebung in 4b.6): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
@@ -3223,6 +3243,18 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   `400 args[0]: …`. Gefunden: `admin.roots.remove` mit ungültiger Root-ID gab in JS 404
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
+
+Im Code geprüft (Phase 4b, Schritt 4b.4, 0.74, 2026-12-21), in TS, Go und Rust je 2 Tests
+mehr:
+- Ein Knoten mit `"relay": {"use": [...]}` und einem Token in `held/` hält eine
+  Reservierung; ein Aufrufer wählt nur die Relay-Adresse (mit eigenem Token für das
+  Relay) und ruft `echo`; `admin.status` zeigt das Relay als reserviert und seine Adresse
+  im Record; `admin.peers` zeigt die angenommene Verbindung mit Adresse `relay` und die
+  eigene zum Relay als `out`.
+- Relay-Adressen zerlegen; ohne `tcp` nicht wählbar.
+- `relay.use` in den Vektoren von `config.json` (gültig, doppelt, falsche Form, zu viele,
+  keine Liste). Gefunden: `saveHeld` legte in JS den Ordner `held/` nicht an (Rust und Go
+  schon); angeglichen.
 
 Im Code geprüft (Phase 4b, Schritt 4b.3, 0.73, 2026-12-21), in TS, Go und Rust je 2 Tests:
 - Ein Ziel ohne eigene Adresse hält eine Reservierung beim Relay; ein Aufrufer baut über
@@ -3894,7 +3926,8 @@ audit-entry = [time-ms: uint, kind: "forbidden" / "token" / "conn" / "rejected" 
 admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 0..2,
                 "peer-id": bstr, "uptime-s": uint, "connections": uint,
                 ? "reach": "public" / "private" / "unknown",   ; 13.2, seit 0.72
-                ? "addresses": [* tstr]}       ; Adressen des eigenen Records in Textform
+                ? "addresses": [* tstr],       ; Adressen des eigenen Records in Textform
+                ? "relays": [* {"address": tstr, "reserved": bool}]}  ; 13.3, nur mit "use", seit 0.74
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
                 "open-calls": uint, ? "end": uint}     ; Zeiten in ms; "end" nur mit live
 
@@ -3957,6 +3990,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.73 → 0.74 (Phase 4b, Schritt 4b.4)
+
+- **2**: Relay-Adressen sind wählbar, nach allen direkten.
+- **13.3**: Bestätigung als erstes Item von `node.relay.reserve`; „Relays benutzen“:
+  wann reservieren, erneuern, Record, Wählen (PLANUNG U1–U8).
+- **11.4**: `relay.use`.
+- **Anhang C**: `admin-status` mit `relays`.
+- **A.2, A.5**: 4b.4 umgesetzt; Prüfung.
 
 ### 0.72 → 0.73 (Phase 4b, Schritt 4b.3)
 

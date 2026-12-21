@@ -13,7 +13,7 @@ import type { Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { MAX_METADATA_LEVEL } from "./hello.ts";
 import type { Profile } from "./identity.ts";
-import { dialTarget, parseMultiaddr } from "./multiaddr.ts";
+import { dialTarget, parseMultiaddr, relayBase } from "./multiaddr.ts";
 import { NAME_PATTERN, parseRootIdText, rootIdProfile, rootIdText } from "./roots.ts";
 
 export type NodeLimits = {
@@ -74,7 +74,7 @@ export type NodeConfigFile = {
 	/** Offer `node.nat.observed` and `node.nat.dialback` (13.2); default `true`. */
 	nat: boolean;
 	/** Relay (13.3): `serve` offers `node.relay.*` to peers with the right; default off. */
-	relay: { serve: boolean };
+	relay: { serve: boolean; use: string[] };
 	/** Equipment for `node.load.*` (13.5); `null` = none given. */
 	hw: Hw | null;
 };
@@ -322,12 +322,13 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		else adminRemote = raw.adminRemote;
 	}
 
-	const relay = { serve: false };
+	const relay = { serve: false, use: [] as string[] };
 	if (raw.relay !== undefined && raw.relay !== null) {
 		if (typeof raw.relay !== "object" || Array.isArray(raw.relay)) add("relay", "type", "\"relay\" must be an object");
 		else
 			for (const [k, x] of Object.entries(raw.relay as Record<string, unknown>)) {
-				if (k !== "serve") add(`relay.${k}`, "unknown", `unknown key "${k}"`);
+				if (k === "use") relay.use = relayUse(x, add);
+				else if (k !== "serve") add(`relay.${k}`, "unknown", `unknown key "${k}"`);
 				else if (typeof x !== "boolean") add("relay.serve", "type", "\"relay.serve\" must be true or false");
 				else relay.serve = x;
 			}
@@ -515,4 +516,34 @@ export async function loadNodeConfig(path: string): Promise<LoadedNode> {
 	}
 	if (more.length) throw configError(path, more);
 	return { path: abs, config, seed: seed!, roots: config.roots.map(parseRootIdText), access };
+}
+
+/** At most this many relays in `"relay": {"use"}` (PLANUNG U1). */
+export const MAX_RELAY_USE = 4;
+
+function relayUse(x: unknown, add: (path: string, code: IssueCode, message: string) => void): string[] {
+	const out: string[] = [];
+	if (x === null) return out;
+	if (!Array.isArray(x)) {
+		add("relay.use", "type", "\"relay.use\" must be a list");
+		return out;
+	}
+	const seen = new Set<string>();
+	x.forEach((v, i) => {
+		const path = `relay.use[${i}]`;
+		if (typeof v !== "string") return add(path, "type", "entry must be a string");
+		let b: Uint8Array | undefined;
+		try {
+			b = parseMultiaddr(v);
+		} catch {
+			b = undefined;
+		}
+		if (!b || !relayBase(b)) return add(path, "format", `not a relay address: ${v} (…/tcp/<port>/alg-relay/<peer-id>)`);
+		const key = Buffer.from(b).toString("hex");
+		if (seen.has(key)) return add(path, "duplicate", "relay appears twice in the list");
+		seen.add(key);
+		out.push(v);
+	});
+	if (x.length > MAX_RELAY_USE) add("relay.use", "range", `at most ${MAX_RELAY_USE} relays`);
+	return out;
 }

@@ -353,3 +353,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   nicht direkt erreichen (`node.relay.reserve/connect/accept`, Recht nötig). Darüber läuft
   eine eigene, Ende-zu-Ende verschlüsselte Verbindung; das Relay sieht keinen Inhalt.
   SPEC 0.73.
+- Relays benutzen: Mit `"relay": {"use": [...]}` hält ein Knoten hinter NAT eine
+  Reservierung, veröffentlicht die Relay-Adresse und ist darüber erreichbar; wer wählt,
+  probiert Relay-Adressen nach den direkten (auch `alligator call`). Anzeige in der App.
+  SPEC 0.74.

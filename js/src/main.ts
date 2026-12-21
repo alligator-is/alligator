@@ -29,6 +29,7 @@ export * from "./load.ts";
 export * from "./distribute.ts";
 export * from "./admin.ts";
 export * from "./relay.ts";
+export * from "./relayuse.ts";
 export * from "./privacy.ts";
 export * from "./multiaddr.ts";
 export * from "./mdns.ts";

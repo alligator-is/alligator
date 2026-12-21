@@ -94,6 +94,10 @@ func (st *relayState) reserve(ctx context.Context, r Request, out func(any) erro
 		}
 		st.mu.Unlock()
 	}()
+	// the first item confirms the reservation (PLANUNG U2); conn-id 0 is never a wish
+	if err := out([]any{uint64(0), []byte(r.Peer)}); err != nil {
+		return nil, err
+	}
 	end := time.NewTimer(RelayReservation)
 	defer end.Stop()
 	for {
@@ -282,11 +286,15 @@ type relayConn struct {
 	got    bool // end of the other side received
 	closed chan struct{}
 	once   sync.Once
+	// onEnd runs once the connection is closed and nothing comes in anymore
+	onEnd    func()
+	recvDone chan struct{}
 }
 
 func newRelayConn(s *Stream) *relayConn {
-	c := &relayConn{s: s, recv: make(chan []byte, 8), closed: make(chan struct{})}
+	c := &relayConn{s: s, recv: make(chan []byte, 8), closed: make(chan struct{}), recvDone: make(chan struct{})}
 	go func() {
+		defer close(c.recvDone)
 		defer close(c.recv)
 		for {
 			v, err := StreamRecv(context.Background(), s)
@@ -399,6 +407,12 @@ func (c *relayConn) Close() error {
 		if !both {
 			StreamCancel(c.s) // hard end: the relay ends the other side too
 		}
+		if c.onEnd != nil {
+			go func() {
+				<-c.recvDone
+				c.onEnd()
+			}()
+		}
 	})
 	return nil
 }
@@ -426,13 +440,45 @@ func (c *relayConn) SetWriteDeadline(t time.Time) error {
 // and returns the inner connection after the handshake with HELLOs (R8). Every attempt
 // (pq: fetching the static key) is a new relayed connection.
 func RelayConnect(ctx context.Context, relay *RPCConn, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
-	return dialHelloWith(ctx, func() (net.Conn, error) {
+	return relayConnect(ctx, relay, cfg, local, false)
+}
+
+// RelayConnectOwned is RelayConnect over an own connection to the relay, which is closed
+// with the inner connection or on failure (PLANUNG U7).
+func RelayConnectOwned(ctx context.Context, relay *RPCConn, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
+	return relayConnect(ctx, relay, cfg, local, true)
+}
+
+func relayConnect(ctx context.Context, relay *RPCConn, cfg HandshakeConfig, local Hello, owned bool) (*SecureConn, error) {
+	var mu sync.Mutex
+	active, finished := 0, false
+	release := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		active--
+		if owned && finished && active == 0 {
+			CloseRPC(relay)
+		}
+	}
+	sc, err := dialHelloWith(ctx, func() (net.Conn, error) {
 		s, err := OpenStreamName(ctx, relay, "node.relay.connect", []any{[]byte(cfg.Remote)})
 		if err != nil {
 			return nil, err
 		}
-		return newRelayConn(s), nil
+		c := newRelayConn(s)
+		mu.Lock()
+		active++
+		mu.Unlock()
+		c.onEnd = release
+		return c, nil
 	}, cfg, local)
+	mu.Lock()
+	finished = true
+	if owned && (err != nil || active == 0) {
+		CloseRPC(relay)
+	}
+	mu.Unlock()
+	return sc, err
 }
 
 // relayListener hands the accepted wishes of a reservation over as connections.
@@ -447,9 +493,10 @@ type relayListener struct {
 
 // RelayListen holds a reservation at a relay; the returned listener yields every accepted
 // wish as a connection without IP (R8), e.g. for ServeListener (limits, admission,
-// rights). Accept fails once the reservation ends (after 1 h, replacement or error); 4b.4
-// renews it.
-func RelayListen(ctx context.Context, relay *RPCConn) (net.Listener, error) {
+// rights). onReserved (may be nil) runs once the relay confirms the reservation (U2).
+// Accept fails once the reservation ends (after 1 h, replacement or error); the node
+// renews it (U4).
+func RelayListen(ctx context.Context, relay *RPCConn, onReserved func()) (net.Listener, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	r, err := OpenStreamName(ctx, relay, "node.relay.reserve", nil)
 	if err != nil {
@@ -475,6 +522,12 @@ func RelayListen(ctx context.Context, relay *RPCConn) (net.Listener, error) {
 			}
 			w, ok := v.([]any)
 			if !ok || len(w) < 1 {
+				continue
+			}
+			if id, isUint := w[0].(uint64); isUint && id == 0 {
+				if onReserved != nil {
+					onReserved()
+				}
 				continue
 			}
 			go func(id any) {

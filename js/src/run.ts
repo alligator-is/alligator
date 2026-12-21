@@ -20,10 +20,11 @@ import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "./pkarr.ts";
 import { createLoadMeter, loadMethods } from "./load.ts";
-import { setAnnounce } from "./lookup.ts";
+import { parseMultiaddr } from "./multiaddr.ts";
 import { natMethods } from "./nat.ts";
 import { relayMethods } from "./relay.ts";
 import { reachRecord, startReach } from "./reach.ts";
+import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
 import { closeRpc, createService, openCalls, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
@@ -113,6 +114,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
 		const base = [...setup.lookup.announce];
 		admin.reach = { state: "unknown", addrs: base };
+		const record: OwnRecord = { admin, lookup: setup.lookup, base, direct: base, fixed: !!c.announce, relays: c.relay.use.map(parseMultiaddr) };
 		stops.push(
 			startReach({
 				conns: () => [...admin.conns.keys()],
@@ -122,13 +124,31 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 					return a && typeof a === "object" ? [a.port] : [];
 				}),
 				done: (r) => {
-					// with announce in node.json the record stays as configured (E4)
-					const addrs = c.announce ? base : reachRecord(base, r);
-					if (!c.announce) setAnnounce(setup.lookup, addrs);
-					admin.reach = { state: r.state, addrs };
+					// with announce in node.json the record stays as configured (E4, U6)
+					record.direct = reachRecord(base, r);
+					admin.reach = { state: r.state, addrs: admin.reach.addrs };
+					publishRecord(record);
 				},
 			}),
 		);
+		// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
+		admin.relays = c.relay.use.map((address) => ({ address, reserved: false }));
+		if (record.relays.length)
+			stops.push(
+				startRelays({
+					record,
+					service,
+					server: serveNode(service, nodeCfg),
+					handshake: setup.handshake,
+					features: BigInt(c.metadata),
+					tokens: () => setup.held,
+					rpc: () => nodeCfg.rpc,
+					track: (conn) => {
+						conns.add(conn);
+						void conn.done.then(() => conns.delete(conn));
+					},
+				}),
+			);
 		const discovery: string[] = [];
 		const first = servers.at(-1)?.address() as AddressInfo | undefined;
 		if (c.mdns && first) {

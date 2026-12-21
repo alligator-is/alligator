@@ -50,6 +50,8 @@ type RunningNode struct {
 	Admin *AdminState
 
 	cancel    context.CancelFunc
+	svc       *Service
+	nc        NodeConfig
 	listeners []net.Listener
 	mdns      *MDNSResponder
 	serving   sync.WaitGroup
@@ -128,6 +130,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		Limits:  setup.Limits,
 		OnConn:  func(conn *RPCConn) { trackRunConn(n, conn) },
 	}
+	n.svc, n.nc = svc, nc
 	serve := func(ln net.Listener, f serveFunc) {
 		n.listeners = append(n.listeners, ln)
 		n.serving.Add(1)
@@ -183,7 +186,18 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 	}
 	base := Announce(setup.Lookup)
 	n.Admin.SetReach(ReachUnknown, base)
-	go reachLoop(ctx, n.Admin, setup.Lookup, base, ports, c.Announce != nil)
+	rec := &ownRecord{admin: n.Admin, lookup: setup.Lookup, base: base, direct: base, fixed: c.Announce != nil}
+	for _, t := range c.Relay.Use {
+		if b, err := ParseMultiaddr(t); err == nil {
+			rec.relays = append(rec.relays, b)
+		}
+	}
+	go reachLoop(ctx, rec, ports)
+	// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
+	n.Admin.SetRelays(c.Relay.Use)
+	for i := range rec.relays {
+		go relayLoop(ctx, n, rec, i)
+	}
 	if c.MDNS && first != nil {
 		host := first.IP.String()
 		r, err := ServeMDNS(MDNSServeOptions{KNet: NetKey(c.AppKey), Peer: id.PeerID, TCPPort: uint16(first.Port),
@@ -235,8 +249,10 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 
 // trackRunConn records an incoming connection for the admin API and for CloseNode; after
 // CloseNode it closes the connection right away.
-func trackRunConn(n *RunningNode, conn *RPCConn) {
-	TrackConn(n.Admin, conn, "in")
+func trackRunConn(n *RunningNode, conn *RPCConn) { trackRunConnDir(n, conn, "in") }
+
+func trackRunConnDir(n *RunningNode, conn *RPCConn, direction string) {
+	TrackConn(n.Admin, conn, direction)
 	n.mu.Lock()
 	if n.closed {
 		n.mu.Unlock()

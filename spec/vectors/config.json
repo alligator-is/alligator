@@ -51,7 +51,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -142,7 +143,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -198,7 +200,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -251,7 +254,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -295,7 +299,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -344,7 +349,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -399,7 +405,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -614,7 +621,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -663,7 +671,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -1130,7 +1139,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -1179,7 +1189,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -1273,7 +1284,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -1322,7 +1334,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -1437,7 +1450,8 @@
         "load": true,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": {
           "cpu": {
@@ -1507,7 +1521,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -1571,7 +1586,8 @@
         "load": false,
         "nat": false,
         "relay": {
-          "serve": false
+          "serve": false,
+          "use": []
         },
         "hw": null
       }
@@ -1637,7 +1653,8 @@
         "load": false,
         "nat": true,
         "relay": {
-          "serve": true
+          "serve": true,
+          "use": []
         },
         "hw": null
       }
@@ -1657,10 +1674,144 @@
         [
           "relay.serve",
           "type"
-        ],
+        ]
+      ]
+    },
+    {
+      "name": "relay use (4b.4)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "relay": {
+          "serve": true,
+          "use": [
+            "/dns4/relay.example.org/tcp/443/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/ip4/192.0.2.7/tcp/4100/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
+          ]
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": true,
+        "relay": {
+          "serve": true,
+          "use": [
+            "/dns4/relay.example.org/tcp/443/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/ip4/192.0.2.7/tcp/4100/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
+          ]
+        },
+        "hw": null
+      }
+    },
+    {
+      "name": "relay use wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "relay": {
+          "use": [
+            "/dns4/relay.example.org/tcp/443/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/dns4/relay.example.org/tcp/443/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/ip4/192.0.2.7/tcp/4100",
+            "/unix/x/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            7
+          ]
+        }
+      },
+      "issues": [
         [
           "relay.use",
-          "unknown"
+          "range"
+        ],
+        [
+          "relay.use[1]",
+          "duplicate"
+        ],
+        [
+          "relay.use[2]",
+          "format"
+        ],
+        [
+          "relay.use[3]",
+          "format"
+        ],
+        [
+          "relay.use[4]",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "relay use too many",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "relay": {
+          "use": [
+            "/dns4/relay.example.org/tcp/443/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/ip4/192.0.2.7/tcp/4100/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/dns4/relay.example.org/tcp/444/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/dns4/relay.example.org/tcp/445/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/dns4/relay.example.org/tcp/446/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "relay.use",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "relay use not a list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "relay": {
+          "use": "/dns4/relay.example.org/tcp/443/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
+        }
+      },
+      "issues": [
+        [
+          "relay.use",
+          "type"
         ]
       ]
     },

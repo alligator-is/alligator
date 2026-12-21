@@ -6,12 +6,15 @@
  *   node examples/config-vectors.ts ../spec/vectors/config.json
  */
 import { writeFileSync } from "node:fs";
-import { accessCode, checkNodeConfig, createRoot, parseAccess, rootIdText } from "../src/main.ts";
+import { accessCode, checkNodeConfig, createIdentity, createRoot, parseAccess, peerIdText, rootIdText } from "../src/main.ts";
 
 const pq7 = rootIdText(createRoot(new Uint8Array(32).fill(7), "pq").rootId);
 const pq9 = rootIdText(createRoot(new Uint8Array(32).fill(9), "pq").rootId);
 const classic7 = rootIdText(createRoot(new Uint8Array(32).fill(7), "classic").rootId);
 const min = { v: 1, seed: "node.seed", appKey: "mein-netz" };
+const relayId = peerIdText(createIdentity(new Uint8Array(32).fill(5), "classic").peerId);
+const relayA = `/dns4/relay.example.org/tcp/443/alg-relay/${relayId}`;
+const relayB = `/ip4/192.0.2.7/tcp/4100/alg-relay/${relayId}`;
 
 const nodeCases: Array<[string, unknown]> = [
 	["minimal", min],
@@ -67,6 +70,10 @@ const nodeCases: Array<[string, unknown]> = [
 	["nat not a bool", { ...min, nat: 1 }],
 	["relay serve (13.3)", { ...min, relay: { serve: true } }],
 	["relay wrong", { ...min, relay: { serve: "ja", use: [] } }],
+	["relay use (4b.4)", { ...min, relay: { serve: true, use: [relayA, relayB] } }],
+	["relay use wrong", { ...min, relay: { use: [relayA, relayA, "/ip4/192.0.2.7/tcp/4100", `/unix/x/alg-relay/${relayId}`, 7] } }],
+	["relay use too many", { ...min, relay: { use: [relayA, relayB, relayA.replace("443", "444"), relayA.replace("443", "445"), relayA.replace("443", "446")] } }],
+	["relay use not a list", { ...min, relay: { use: relayA } }],
 	["hw not an object", { ...min, hw: [1] }],
 	["hw with unknown keys", { ...min, hw: { cpu: { cores: 4, smt: true }, disk: 512, gpu: [{ vram: 1, score: 100, api: [], modell: "x" }], net: { up: 1, down: 2, mtu: 1500 } } }],
 	["hw score not 25 times a power of two", { ...min, hw: { cpu: { score: 150 } } }],

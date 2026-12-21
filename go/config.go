@@ -317,18 +317,23 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 			add("nat", "type", "\"nat\" must be true or false")
 		}
 	}
-	var relay RelayConfig
+	relay := RelayConfig{Use: []string{}}
 	if v, present := obj["relay"]; present && v != nil {
 		if r, ok := v.(map[string]any); !ok {
 			add("relay", "type", "\"relay\" must be an object")
 		} else {
 			for k, x := range r {
-				if k != "serve" {
+				switch k {
+				case "serve":
+					if b, ok := x.(bool); ok {
+						relay.Serve = b
+					} else {
+						add("relay.serve", "type", "\"relay.serve\" must be true or false")
+					}
+				case "use":
+					relay.Use = parseRelayUse(x, add)
+				default:
 					add("relay."+k, "unknown", "unknown key \""+k+"\"")
-				} else if b, ok := x.(bool); ok {
-					relay.Serve = b
-				} else {
-					add("relay.serve", "type", "\"relay.serve\" must be true or false")
 				}
 			}
 		}
@@ -724,4 +729,50 @@ func LoadNodeConfig(path string) (*LoadedNode, error) {
 // RelayConfig is "relay" in node.json (13.3).
 type RelayConfig struct {
 	Serve bool `json:"serve"`
+	// Use: relays to hold a reservation at, as written (PLANUNG U1).
+	Use []string `json:"use"`
+}
+
+// MaxRelayUse is the largest number of relays in "relay": {"use"} (PLANUNG U1).
+const MaxRelayUse = 4
+
+func parseRelayUse(x any, add func(path, code, msg string)) []string {
+	out := []string{}
+	if x == nil {
+		return out
+	}
+	list, ok := x.([]any)
+	if !ok {
+		add("relay.use", "type", "\"relay.use\" must be a list")
+		return out
+	}
+	var seen [][]byte
+	for i, v := range list {
+		path := fmt.Sprintf("relay.use[%d]", i)
+		t, ok := v.(string)
+		if !ok {
+			add(path, "type", "entry must be a string")
+			continue
+		}
+		b, err := ParseMultiaddr(t)
+		if err == nil {
+			if _, _, isRelay := RelayBase(b); !isRelay {
+				err = ErrMultiaddr
+			}
+		}
+		if err != nil {
+			add(path, "format", "not a relay address: "+t+" (…/tcp/<port>/alg-relay/<peer-id>)")
+			continue
+		}
+		if slices.ContainsFunc(seen, func(s []byte) bool { return bytes.Equal(s, b) }) {
+			add(path, "duplicate", "relay appears twice in the list")
+			continue
+		}
+		seen = append(seen, b)
+		out = append(out, t)
+	}
+	if len(list) > MaxRelayUse {
+		add("relay.use", "range", fmt.Sprintf("at most %d relays", MaxRelayUse))
+	}
+	return out
 }

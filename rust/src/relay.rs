@@ -40,6 +40,11 @@ pub const RELAY_RATE: f64 = 1_000_000.0;
 pub const RELAY_RESERVATION: Duration = Duration::from_secs(3600);
 /// The target must accept within this time (R4).
 pub const RELAY_ACCEPT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Waiting time after a failed reservation, doubling up to the maximum (PLANUNG U4).
+pub const RELAY_RETRY_MIN: Duration = Duration::from_secs(10);
+pub const RELAY_RETRY_MAX: Duration = Duration::from_secs(300);
+/// The most addresses of the own record (SPEC 2).
+pub const RECORD_MAX_ADDRS: usize = 16;
 /// Largest item of the byte stream (R7).
 pub const RELAY_CHUNK: usize = 16 * 1024;
 
@@ -110,7 +115,9 @@ async fn reserve(state: Shared, call: Call, o: Output) -> Result<Value, CallErro
         s.reservations.insert(peer.clone(), (g, tx));
         g
     };
-    let _guard = ReservationGuard(state, peer, generation);
+    let _guard = ReservationGuard(state, peer.clone(), generation);
+    // the first item confirms the reservation (PLANUNG U2); conn-id 0 is never a wish
+    output_send(&o, Value::Array(vec![Value::Int(0), Value::Bytes(peer.0)])).await?;
     let end = tokio::time::sleep(RELAY_RESERVATION);
     tokio::pin!(end);
     loop {
@@ -343,28 +350,71 @@ pub async fn relay_connect(
     cfg: &HandshakeConfig<'_>,
     hello: &Hello,
 ) -> Result<SecureConn, TransportError> {
+    relay_connect_inner(relay, cfg, hello, false).await
+}
+
+/// `relay_connect` over an own connection to the relay, which is closed with the inner
+/// connection or on failure (PLANUNG U7).
+pub async fn relay_connect_owned(
+    relay: RpcConn,
+    cfg: &HandshakeConfig<'_>,
+    hello: &Hello,
+) -> Result<SecureConn, TransportError> {
+    relay_connect_inner(&relay, cfg, hello, true).await
+}
+
+type EndFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, CallError>> + Send>>;
+
+async fn relay_connect_inner(
+    relay: &RpcConn,
+    cfg: &HandshakeConfig<'_>,
+    hello: &Hello,
+    owned: bool,
+) -> Result<SecureConn, TransportError> {
     let target = cfg.remote.ok_or(TransportError::Handshake)?.clone();
-    connect_hello_with(
+    let last: Arc<Mutex<Option<EndFuture>>> = Arc::default();
+    let r = connect_hello_with(
         || {
-            let (relay, target) = (relay.clone(), target.clone());
+            let (relay, target, last) = (relay.clone(), target.clone(), last.clone());
             async move {
                 // every attempt (pq: fetching the static key) is a new relayed connection
                 let s = open_stream_name(&relay, "node.relay.connect", vec![peer_bytes(&target)])
                     .await
                     .map_err(|_| TransportError::Connection)?;
+                *last.lock().unwrap() = Some(Box::pin(crate::rpc::stream_end(&s)));
                 Ok((relay_stream(s), None))
             }
         },
         cfg,
         hello,
     )
-    .await
+    .await;
+    if owned {
+        let end = last.lock().unwrap().take();
+        match (&r, end) {
+            (Ok(_), Some(end)) => {
+                let relay = relay.clone();
+                tokio::spawn(async move {
+                    let _ = end.await;
+                    crate::rpc::close_rpc(&relay);
+                });
+            }
+            _ => crate::rpc::close_rpc(relay),
+        }
+    }
+    r
 }
 
 /// Holds a reservation at a relay and serves every accepted wish like an incoming
-/// connection of `node` (limits, admission, rights; without IP, R8). The task ends with the
-/// reservation (after 1 h, replacement or error); 4b.4 renews it.
-pub fn relay_listen(relay: RpcConn, node: NodeShared) -> JoinHandle<Result<(), CallError>> {
+/// connection of `node` (limits, admission, rights; without IP, R8). `on_reserved` runs once
+/// the relay confirms the reservation (U2). The task ends with the reservation (after 1 h,
+/// replacement or error); the node renews it (U4).
+pub fn relay_listen(
+    relay: RpcConn,
+    node: NodeShared,
+    on_reserved: Option<Box<dyn Fn() + Send + Sync>>,
+) -> JoinHandle<Result<(), CallError>> {
     tokio::spawn(async move {
         let r = open_stream_name(&relay, "node.relay.reserve", vec![]).await?;
         while let Some(item) = stream_recv(&r).await? {
@@ -372,6 +422,12 @@ pub fn relay_listen(relay: RpcConn, node: NodeShared) -> JoinHandle<Result<(), C
             let Some(id) = a.first().cloned() else {
                 continue;
             };
+            if id == Value::Int(0) {
+                if let Some(f) = &on_reserved {
+                    f();
+                }
+                continue;
+            }
             let (relay, node) = (relay.clone(), node.clone());
             tokio::spawn(async move {
                 if let Ok(s) = open_stream_name(&relay, "node.relay.accept", vec![id]).await {

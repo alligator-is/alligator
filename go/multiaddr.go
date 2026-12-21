@@ -330,19 +330,91 @@ func DialTarget(b []byte) (network, address string, err error) {
 // HappyEyeballsDelay is the offset between two connection attempts (SPEC 2).
 const HappyEyeballsDelay = 250 * time.Millisecond
 
+// RelayBase splits a relay address (13.3) into the address of the relay and its peer ID;
+// ok is false for any other multiaddr or a relay that is not reached over tcp.
+func RelayBase(b []byte) (base []byte, relay PeerID, ok bool) {
+	cs, err := MultiaddrComponents(b)
+	if err != nil || len(cs) != 3 || cs[2].Code != MaAlgRelay {
+		return nil, "", false
+	}
+	for _, c := range cs[:2] {
+		base = append(base, componentBytes(c)...)
+	}
+	if n, _, err := DialTarget(base); err != nil || n == "unix" {
+		return nil, "", false
+	}
+	id, err := ParsePeerID(cs[2].Value)
+	if err != nil {
+		return nil, "", false
+	}
+	return base, id, true
+}
+
+func componentBytes(c MaComponent) []byte {
+	out := binary.AppendUvarint(nil, c.Code)
+	if p := maByCode(c.Code); p != nil && p.size < 0 {
+		out = binary.AppendUvarint(out, uint64(len(c.Value)))
+	}
+	return append(out, c.Value...)
+}
+
+// DialOptions are settings for DialAddrsWith.
+type DialOptions struct {
+	// Delay between two attempts (Happy Eyeballs); 0 means HappyEyeballsDelay.
+	Delay time.Duration
+	// Tokens presented to a relay (node.relay.connect, 13.3); without them the token refs
+	// of the HELLO.
+	Tokens []TokenBundle
+}
+
 // DialAddrs connects to cfg.Remote over a list of multiaddrs: attempt i starts
 // 250 ms after attempt i−1, or immediately if all earlier ones have failed.
 // The first complete handshake (with HELLO) wins, the others are closed.
-// Non-dialable addresses are skipped.
+// Non-dialable addresses are skipped; addresses over a relay come after the direct ones
+// (PLANUNG U7).
 func DialAddrs(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
-	return dialAddrs(ctx, addrs, cfg, local, HappyEyeballsDelay)
+	return DialAddrsWith(ctx, addrs, cfg, local, DialOptions{})
 }
 
 func dialAddrs(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local Hello, delay time.Duration) (*SecureConn, error) {
-	type target struct{ network, address string }
-	var ts []target
+	return DialAddrsWith(ctx, addrs, cfg, local, DialOptions{Delay: delay})
+}
+
+// dialRelay connects over a relay: own connection to it with the tokens for it, then
+// node.relay.connect and the inner handshake.
+func dialRelay(ctx context.Context, base []byte, relay PeerID, cfg HandshakeConfig, local Hello, tokens []TokenBundle) (*SecureConn, error) {
+	network, address, _ := DialTarget(base)
+	toRelay := cfg
+	toRelay.Remote = relay
+	hello := Hello{Features: local.Features, TokenRefs: local.TokenRefs}
+	if len(tokens) > 0 {
+		hello.TokenRefs = TokenRefsOf(tokens)
+	}
+	sc, err := DialHello(ctx, network, address, toRelay, hello)
+	if err != nil {
+		return nil, err
+	}
+	return RelayConnectOwned(ctx, ServeRPC(sc, nil, RPCConfig{Tokens: tokens}), cfg, local)
+}
+
+// DialAddrsWith is DialAddrs with settings, e.g. the tokens for relays.
+func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local Hello, opts DialOptions) (*SecureConn, error) {
+	delay := opts.Delay
+	if delay == 0 {
+		delay = HappyEyeballsDelay
+	}
+	type target struct {
+		network, address string
+		base             []byte
+		relay            PeerID
+	}
+	var ts, relayed []target
 	var firstErr error
 	for _, a := range addrs {
+		if base, relay, ok := RelayBase(a); ok {
+			relayed = append(relayed, target{network: "relay", base: base, relay: relay})
+			continue
+		}
 		n, ad, err := DialTarget(a)
 		if err != nil {
 			if firstErr == nil {
@@ -350,8 +422,9 @@ func dialAddrs(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local H
 			}
 			continue
 		}
-		ts = append(ts, target{n, ad})
+		ts = append(ts, target{network: n, address: ad})
 	}
+	ts = append(ts, relayed...) // direct addresses first
 	if len(ts) == 0 {
 		if firstErr == nil {
 			firstErr = maErr("no address")
@@ -369,7 +442,9 @@ func dialAddrs(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local H
 		go func() {
 			var sc *SecureConn
 			var err error
-			if t.network == "unix" {
+			if t.network == "relay" {
+				sc, err = dialRelay(ctx, t.base, t.relay, cfg, local, opts.Tokens)
+			} else if t.network == "unix" {
 				sc, err = DialHelloLocal(ctx, t.address, cfg, local)
 			} else {
 				sc, err = DialHello(ctx, t.network, t.address, cfg, local)

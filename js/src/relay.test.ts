@@ -7,8 +7,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { tokenRefsOf } from "./access.ts";
 import type { TokenBundle } from "./authorizer.ts";
-import { createIdentity } from "./identity.ts";
+import { createIdentity, peerIdText } from "./identity.ts";
 import { serveNode } from "./limits.ts";
+import { connectAddrsWith, multiaddrText, parseMultiaddr, relayBase } from "./multiaddr.ts";
+import { heldDir, saveHeld } from "./node.ts";
 import { relayConnect, relayListen } from "./relay.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { closeRpc, closeRpcGracefully, createService, invokeName, isCallError, openStreamName, serveRpc, streamRecv, type RpcConn } from "./rpc.ts";
@@ -20,9 +22,10 @@ const seed = (b: number) => new Uint8Array(32).fill(b);
 const root = createRoot(seed(7), "classic");
 const EXP = new Date(Date.now() + 30 * 86_400_000);
 
-async function node(t: T, json: Record<string, unknown>) {
+async function node(t: T, json: Record<string, unknown>, own = 2, held: TokenBundle[] = []) {
 	const dir = mkdtempSync(join(tmpdir(), "alligator-relay-"));
-	writeFileSync(join(dir, "node.seed"), "02".repeat(32) + "\n");
+	writeFileSync(join(dir, "node.seed"), own.toString(16).padStart(2, "0").repeat(32) + "\n");
+	for (const b of held) saveHeld(heldDir(join(dir, "node.json")), b);
 	writeFileSync(join(dir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, roots: [rootIdText(root.rootId)], limits: { datalogTimeMs: 1000 }, ...json }));
 	const n = await runNode(join(dir, "node.json"), { methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }] });
 	t.after(async () => {
@@ -100,4 +103,55 @@ test("without serve the relay methods are missing (R1)", async (t) => {
 	const r = await node(t, {});
 	const c = await dial(t, r, 31, ["node.relay.reserve"]);
 	assert.equal(await streamCode(c, "node.relay.reserve", []), 404);
+});
+
+const token = async (client: number, rights: string[]): Promise<TokenBundle> => (await issueToken(root, { holder: createIdentity(seed(client), "classic").peerId, rights, expires: EXP })) as TokenBundle;
+const get = (v: unknown, k: string): unknown => (v instanceof Map ? v.get(k) : (v as Record<string, unknown>)[k]);
+
+test("a node reachable only through its relay (U1–U8)", async (t) => {
+	const r = await node(t, { relay: { serve: true } });
+	const relayAddr = `/ip4/127.0.0.1/tcp/${r.addresses[0]!.split(":")[1]}/alg-relay/${r.peer}`;
+	// B (seed 31) holds a reservation; its token for the relay lies in held/ (U4)
+	const b = await node(t, { relay: { use: [relayAddr] } }, 31, [await token(31, ["node.relay.reserve", "node.relay.accept"])]);
+	// A dials only the relay address; its token is good at the relay and at B
+	const tokens = [await token(32, ["node.relay.connect", "echo", "admin.status", "admin.peers"])];
+	let sc: SecureConn | undefined;
+	for (let i = 0; i < 100 && !sc; i++) {
+		// until the reservation holds
+		sc = await connectAddrsWith([parseMultiaddr(relayAddr)], { profile: "classic", appKey: "test", seed: seed(32), remote: b.peerId }, { features: 0n, tokenRefs: tokenRefsOf(tokens) }, { tokens }).catch(async () => {
+			await new Promise((res) => setTimeout(res, 50));
+			return undefined;
+		});
+	}
+	assert.ok(sc, "over the relay");
+	const inner = serveRpc(sc, undefined, { tokens });
+	assert.equal(await invokeName(inner, "echo", ["hi"]), "hi");
+	// admin.status: the relay is reserved, its address is in the record (U6, U8)
+	const st = await invokeName(inner, "admin.status", []);
+	const relays = get(st, "relays") as unknown[];
+	assert.equal(relays.length, 1);
+	assert.equal(get(relays[0], "address"), relayAddr);
+	assert.equal(get(relays[0], "reserved"), true);
+	assert.ok((get(st, "addresses") as string[]).includes(relayAddr));
+	// admin.peers: A came in over the relay (U5), B's own connection to the relay goes out
+	const s = await openStreamName(inner, "admin.peers", [false]);
+	let into = false;
+	let out = false;
+	for (;;) {
+		const x = await streamRecv(s);
+		if (x.done) break;
+		into ||= get(x.value, "direction") === "in" && get(x.value, "address") === "relay";
+		out ||= get(x.value, "direction") === "out";
+	}
+	assert.ok(into && out, "in over the relay, out to the relay");
+	await closeRpcGracefully(inner, 2000);
+});
+
+test("relay addresses (U1, U7)", () => {
+	const relay = createIdentity(seed(31), "classic").peerId;
+	const ra = parseMultiaddr(`/dns4/relay.example.org/tcp/443/alg-relay/${peerIdText(relay)}`);
+	const rb = relayBase(ra)!;
+	assert.equal(multiaddrText(rb.base), "/dns4/relay.example.org/tcp/443");
+	assert.deepEqual(rb.relay, relay);
+	assert.equal(relayBase(parseMultiaddr(`/ip4/1.2.3.4/alg-relay/${peerIdText(relay)}`)), undefined);
 });

@@ -193,13 +193,49 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             .collect();
         let base = announce(&setup.lookup);
         *admin.reach.lock().unwrap() = (crate::reach::REACH_UNKNOWN, base.clone());
-        n.tasks.push(tokio::spawn(reach_loop(
-            admin.clone(),
-            setup.clone(),
-            base,
-            ports,
-            c.announce.is_some(),
-        )));
+        let record = Arc::new(Record {
+            admin: admin.clone(),
+            setup: setup.clone(),
+            base: base.clone(),
+            direct: Mutex::new(base.clone()),
+            fixed: c.announce.is_some(),
+            relays: c
+                .relay_use
+                .iter()
+                .filter_map(|t| crate::multiaddr::parse_multiaddr(t).ok())
+                .collect(),
+        });
+        n.tasks
+            .push(tokio::spawn(reach_loop(record.clone(), base, ports)));
+        // relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
+        *admin.relays.lock().unwrap() = c.relay_use.iter().map(|t| (t.clone(), false)).collect();
+        if !record.relays.is_empty() {
+            let mut cfg = node_cfg();
+            let (admin2, conns2) = (admin.clone(), n.conns.clone());
+            cfg.on_conn = Some(Arc::new(move |conn: RpcConn| {
+                crate::admin::track_conn_as(&admin2, &conn, "in", Some("relay"));
+                let mut g = conns2.lock().unwrap();
+                g.retain(|x| !rpc_closed(x));
+                g.push(conn);
+            }));
+            let relayed = crate::limits::start_node(svc.clone(), cfg);
+            let hello = Hello {
+                features: c.metadata as u64,
+                manifest_hash: svc.manifest_hash.clone(),
+                ..Hello::default()
+            };
+            for i in 0..record.relays.len() {
+                n.tasks.push(tokio::spawn(relay_loop(
+                    record.clone(),
+                    i,
+                    svc.clone(),
+                    rpc.clone(),
+                    relayed.clone(),
+                    hello.clone(),
+                    n.conns.clone(),
+                )));
+            }
+        }
         if let (true, Some(bound)) = (c.mdns, first) {
             let ip = bound.ip().to_string();
             let r = serve_mdns(MdnsServeOptions {
@@ -268,16 +304,124 @@ pub fn close_node(n: &RunningNode) {
     }
 }
 
-/// Checks the reachability when it is due (E1) and keeps the own record and
-/// `admin.status` up to date (E4, E5). With `announce` in node.json the record stays.
-async fn reach_loop(
+/// What goes into the own record (E4, U6): the direct addresses after the last check, then
+/// the relays with a reservation. With `announce` in node.json the record stays.
+struct Record {
     admin: Arc<crate::admin::AdminState>,
     setup: Arc<crate::NodeSetup>,
     base: Vec<Vec<u8>>,
-    ports: Vec<u16>,
+    direct: Mutex<Vec<Vec<u8>>>,
     fixed: bool,
+    /// the relay addresses from `"relay": {"use"}`, binary
+    relays: Vec<Vec<u8>>,
+}
+
+/// Sets the own record and `admin.status` anew.
+fn publish_record(r: &Record) {
+    let rec = if r.fixed {
+        r.base.clone()
+    } else {
+        let mut rec = r.direct.lock().unwrap().clone();
+        let reserved: Vec<bool> = r.admin.relays.lock().unwrap().iter().map(|x| x.1).collect();
+        for (a, on) in r.relays.iter().zip(reserved) {
+            if on && !rec.contains(a) && rec.len() < crate::relay::RECORD_MAX_ADDRS {
+                rec.push(a.clone());
+            }
+        }
+        crate::lookup::set_announce(&r.setup.lookup, rec.clone());
+        rec
+    };
+    r.admin.reach.lock().unwrap().1 = rec;
+}
+
+fn set_reserved(r: &Record, i: usize, on: bool) {
+    let changed = {
+        let mut g = r.admin.relays.lock().unwrap();
+        let changed = g[i].1 != on;
+        g[i].1 = on;
+        changed
+    };
+    if changed {
+        publish_record(r);
+    }
+}
+
+fn is_public(r: &Record) -> bool {
+    r.admin.reach.lock().unwrap().0 == crate::reach::REACH_PUBLIC
+}
+
+/// Holds a reservation at relay `i` while the node is not directly reachable (U3, U4) and
+/// serves the accepted wishes through `relayed` (U5).
+async fn relay_loop(
+    r: Arc<Record>,
+    i: usize,
+    svc: Arc<crate::rpc::Service>,
+    rpc: Arc<dyn Fn() -> RpcConfig + Send + Sync>,
+    relayed: crate::limits::NodeShared,
+    hello: Hello,
+    conns: Arc<Mutex<Vec<RpcConn>>>,
 ) {
+    use crate::relay::{RELAY_RETRY_MAX, RELAY_RETRY_MIN, relay_listen};
+    let Some((base, relay)) = crate::multiaddr::relay_base(&r.relays[i]) else {
+        return;
+    };
+    let relay: &'static crate::PeerId = Box::leak(Box::new(relay));
+    let mut wait = RELAY_RETRY_MIN;
+    loop {
+        while is_public(&r) {
+            tokio::time::sleep(crate::reach::REACH_TICK).await;
+        }
+        let cfg = crate::HandshakeConfig {
+            remote: Some(relay),
+            ..r.setup.handshake
+        };
+        let held = r.setup.admin.lock().unwrap().held.clone();
+        let hello = Hello {
+            token_refs: crate::access::token_refs_of(&held),
+            ..hello.clone()
+        };
+        let mut renew = false;
+        if let Ok(sc) =
+            crate::multiaddr::connect_addrs(std::slice::from_ref(&base), &cfg, &hello).await
+        {
+            let conn = crate::rpc::serve_rpc(sc, Some(svc.clone()), rpc());
+            crate::admin::track_conn(&r.admin, &conn, "out");
+            conns.lock().unwrap().push(conn.clone());
+            let r2 = r.clone();
+            let mut listen = relay_listen(
+                conn.clone(),
+                relayed.clone(),
+                Some(Box::new(move || set_reserved(&r2, i, true))),
+            );
+            let ended = loop {
+                tokio::select! {
+                    x = &mut listen => break Some(x),
+                    _ = tokio::time::sleep(crate::reach::REACH_TICK) => {
+                        if is_public(&r) {
+                            listen.abort();
+                            break None;
+                        }
+                    }
+                }
+            };
+            renew = r.admin.relays.lock().unwrap()[i].1 && matches!(ended, Some(Ok(Ok(()))));
+            set_reserved(&r, i, false);
+            close_rpc(&conn);
+        }
+        if renew {
+            wait = RELAY_RETRY_MIN;
+            continue;
+        }
+        tokio::time::sleep(wait).await;
+        wait = (wait * 2).min(RELAY_RETRY_MAX);
+    }
+}
+
+/// Checks the reachability when it is due (E1) and keeps the own record and
+/// `admin.status` up to date (E4, E5).
+async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, ports: Vec<u16>) {
     use crate::reach::*;
+    let admin = r.admin.clone();
     let mut last: Option<(std::time::Instant, &'static str)> = None;
     loop {
         tokio::time::sleep(REACH_TICK).await;
@@ -305,15 +449,10 @@ async fn reach_loop(
             continue;
         }
         let observed = observed_addrs(&helpers[..REACH_HELPERS]).await;
-        let r = check_reach(&helpers, &reach_candidates(&base, &observed, &ports)).await;
-        let record = if fixed {
-            base.clone()
-        } else {
-            let rec = reach_record(&base, &r);
-            crate::lookup::set_announce(&setup.lookup, rec.clone());
-            rec
-        };
-        *admin.reach.lock().unwrap() = (r.state, record);
-        last = Some((std::time::Instant::now(), r.state));
+        let x = check_reach(&helpers, &reach_candidates(&base, &observed, &ports)).await;
+        *r.direct.lock().unwrap() = reach_record(&base, &x);
+        admin.reach.lock().unwrap().0 = x.state;
+        publish_record(&r);
+        last = Some((std::time::Instant::now(), x.state));
     }
 }

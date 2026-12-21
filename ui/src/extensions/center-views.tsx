@@ -79,6 +79,11 @@ function NetworkCenter() {
 						<Tile label={t("center.tile.reach")} value={t("reach." + status.reach)}
 							hint={Array.isArray(status.addresses) ? t("center.tile.addresses", { n: status.addresses.length }) : undefined} />
 					) : null}
+					{Array.isArray(status.relays) && status.relays.length > 0 ? (
+						<Tile label={t("center.tile.relays")}
+							value={t("center.tile.relaysValue", { n: status.relays.filter((r) => (r as { reserved?: unknown }).reserved === true).length, m: status.relays.length })}
+							hint={t("center.tile.relaysHint")} />
+					) : null}
 				</Tiles>
 			</div>
 			{loads[node.id] ? <div className={`${styles.card} ${styles.wide}`}><NodeLoadView value={loads[node.id]} /></div> : null}

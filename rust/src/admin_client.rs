@@ -17,7 +17,7 @@ use crate::identity::{
     Profile, create_identity, parse_peer_id, parse_peer_id_text, peer_id_profile, peer_id_text,
 };
 use crate::local::{config_local_path, connect_hello_local};
-use crate::multiaddr::{connect_addrs, parse_multiaddr};
+use crate::multiaddr::{DialOptions, connect_addrs_with, parse_multiaddr};
 use crate::noise::HandshakeConfig;
 use crate::rpc::{RpcConfig, RpcConn, Service, create_service, serve_rpc};
 use crate::ticket::parse_ticket;
@@ -165,9 +165,18 @@ pub async fn connect_admin(
             AdminAddr::Local(path) => connect_hello_local(path, &cfg, &hello)
                 .await
                 .map_err(|e| e.to_string()),
-            AdminAddr::Multiaddrs(mas) => connect_addrs(mas, &cfg, &hello)
-                .await
-                .map_err(|e| format!("{e:?}")),
+            // the own tokens also go to a relay on the way (13.3, PLANUNG U7)
+            AdminAddr::Multiaddrs(mas) => connect_addrs_with(
+                mas,
+                &cfg,
+                &hello,
+                &DialOptions {
+                    tokens: tokens.clone(),
+                    ..DialOptions::default()
+                },
+            )
+            .await
+            .map_err(|e| format!("{e:?}")),
             AdminAddr::HostPort(h, p) => connect_hello((h.as_str(), *p), &cfg, &hello)
                 .await
                 .map_err(|e| {

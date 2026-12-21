@@ -16,7 +16,7 @@ import type { Hello } from "./hello.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { KIND } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
-import { callError, openStreamName, streamCancel, streamCloseSend, streamRecv, streamResult, streamSend, type Call, type RpcConn, type ServiceMethod, type Stream } from "./rpc.ts";
+import { callError, closeRpc, openStreamName, streamCancel, streamCloseSend, streamRecv, streamResult, streamSend, type Call, type RpcConn, type ServiceMethod, type Stream } from "./rpc.ts";
 import { connectHello, type SecureConn } from "./transport.ts";
 
 /** Default IDs (SPEC 7.1; 61 and 62 are for `node.nat.punch` and `node.nat.sync`). */
@@ -98,6 +98,8 @@ export function relayMethods(): ServiceMethod[] {
 		const timer = setTimeout(() => reservations.get(key)?.gen === gen && reservations.get(key)!.end(), RELAY_RESERVATION_MS);
 		const onAbort = (): void => wake();
 		signal.addEventListener("abort", onAbort);
+		// the first item confirms the reservation (PLANUNG U2); conn-id 0 is never a wish
+		queue.push([0, c.peer]);
 		try {
 			for (;;) {
 				while (queue.length) await out(queue.shift()!);
@@ -197,7 +199,7 @@ export function relayMethods(): ServiceMethod[] {
  * A byte stream over the items of an own duplex call (R7), shaped like a socket without
  * address (R8). `opened` is the call, still being opened.
  */
-export function relaySocket(opened: Promise<Stream>): Socket {
+export function relaySocket(opened: Promise<Stream>, onEnd?: () => void): Socket {
 	let sent = false; // own end sent (empty item)
 	let got = false; // end of the other side received
 	let more: (() => void) | undefined;
@@ -232,6 +234,7 @@ export function relaySocket(opened: Promise<Stream>): Socket {
 		destroy(err, cb) {
 			// hard end: the relay ends the other side too
 			if (!(sent && got)) opened.then(streamCancel, () => {});
+			onEnd?.();
 			cb(err);
 		},
 	});
@@ -249,8 +252,8 @@ export function relaySocket(opened: Promise<Stream>): Socket {
 		}
 		d.push(null);
 	})().catch((e: unknown) => d.destroy(e instanceof Error ? e : new Error(String(e))));
-	// no TCP below: delay and keepalive settings mean nothing here
-	Object.assign(d, { setNoDelay: () => d, setKeepAlive: () => d });
+	// no TCP below: delay and keepalive settings mean nothing here; `relayed` marks it (U5)
+	Object.assign(d, { setNoDelay: () => d, setKeepAlive: () => d, relayed: true });
 	return d as unknown as Socket;
 }
 
@@ -266,16 +269,64 @@ export function relayConnect(relay: RpcConn, cfg: HandshakeConfig, local: Omit<H
 }
 
 /**
+ * `relayConnect` over an own connection to the relay, which is closed with the inner
+ * connection or on failure (PLANUNG U7).
+ */
+export async function relayConnectOwned(relay: RpcConn, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, signal?: AbortSignal): Promise<SecureConn> {
+	const target = cfg.remote;
+	if (!target) throw callError(CODE.badRequest, "no target");
+	let active = 0;
+	let finished = false;
+	const release = (): void => {
+		active--;
+		if (finished && active === 0) closeRpc(relay);
+	};
+	try {
+		const sc = await connectHello(
+			{
+				open: () => {
+					active++;
+					let ended = false;
+					return relaySocket(openStreamName(relay, "node.relay.connect", [target]), () => {
+						if (!ended) (ended = true), release();
+					});
+				},
+			},
+			cfg,
+			local,
+			undefined,
+			signal,
+		);
+		finished = true;
+		if (active === 0) closeRpc(relay);
+		return sc;
+	} catch (e) {
+		closeRpc(relay);
+		throw e;
+	}
+}
+
+/** Whether a socket is a relayed connection (U5). */
+export function isRelayed(socket: Socket): boolean {
+	return (socket as Socket & { relayed?: boolean }).relayed === true;
+}
+
+/**
  * Holds a reservation at a relay and hands every accepted wish to `server` like an incoming
  * connection without IP (limits, admission, rights; R8). The promise ends with the
  * reservation (after 1 h, replacement or error); 4b.4 renews it.
  */
-export async function relayListen(relay: RpcConn, server: Server, signal?: AbortSignal): Promise<void> {
+export async function relayListen(relay: RpcConn, server: Server, signal?: AbortSignal, onReserved?: () => void): Promise<void> {
 	const r = await openStreamName(relay, "node.relay.reserve", [], signal);
 	for (;;) {
 		const x = await streamRecv(r, signal);
 		if (x.done) break;
 		if (!Array.isArray(x.value) || x.value.length < 1) continue;
+		const id = x.value[0];
+		if (id === 0 || id === 0n) {
+			onReserved?.();
+			continue;
+		}
 		const s = openStreamName(relay, "node.relay.accept", [x.value[0]!]);
 		s.then(
 			() => server.emit("connection", relaySocket(s)),

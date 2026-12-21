@@ -6,6 +6,10 @@ package alligator
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -29,7 +33,7 @@ func TestCallThroughTheRelay(t *testing.T) {
 	_, dial := loadNode(t, `, "relay": {"serve": true}`)
 	// the target B (seed 31): a node without IP of its own that only serves echo
 	bRel := dial(31, `right("node.relay.reserve"); right("node.relay.accept");`)
-	ln, err := RelayListen(ctx, bRel)
+	ln, err := RelayListen(ctx, bRel, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +83,7 @@ func TestCallThroughTheRelay(t *testing.T) {
 		t.Fatal("without a right:", code)
 	}
 	// a second reservation replaces the first, whose listener ends (R3)
-	again, err := RelayListen(ctx, bRel)
+	again, err := RelayListen(ctx, bRel, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,4 +106,90 @@ func TestRelayOffByDefault(t *testing.T) {
 	if code := streamCode(t, c, "node.relay.reserve"); code != CodeNotFound {
 		t.Fatal(code)
 	}
+}
+
+func TestNodeReachableOnlyThroughItsRelay(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	r, _ := loadNode(t, `, "relay": {"serve": true}`)
+	relayAddr := "/ip4/127.0.0.1/tcp/" + r.Addresses[0][strings.LastIndex(r.Addresses[0], ":")+1:] + "/alg-relay/" + r.Peer
+	// B (seed 31) holds a reservation; its token for the relay lies in held/ (U4)
+	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
+	dir := nodeDir(t, `, "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "local": false, "roots": ["`+RootIDText(rootID)+`"], "limits": {"datalogTimeMs": 1000}, "relay": {"use": ["`+relayAddr+`"]}`, "")
+	os.WriteFile(filepath.Join(dir, "node.seed"), []byte(strings.Repeat("1f", 32)+"\n"), 0o600)
+	if err := saveHeld(HeldDir(filepath.Join(dir, "node.json")), nodeToken(t, seedOf(7), peerOf(31), `right("node.relay.reserve"); right("node.relay.accept");`)); err != nil {
+		t.Fatal(err)
+	}
+	b, err := RunNode(filepath.Join(dir, "node.json"), RunOptions{Methods: []ServiceMethod{
+		{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { CloseNode(b) })
+	// A dials only the relay address; its token is good at the relay and at B
+	tokens := []TokenBundle{nodeToken(t, seedOf(7), peerOf(32), `right("node.relay.connect"); right("echo"); right("admin.status"); right("admin.peers");`)}
+	hc := HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(32), Remote: b.PeerID}
+	ra, _ := ParseMultiaddr(relayAddr)
+	var sc *SecureConn
+	for range 100 { // until the reservation holds
+		if sc, err = DialAddrsWith(ctx, [][]byte{ra}, hc, Hello{TokenRefs: TokenRefsOf(tokens)}, DialOptions{Tokens: tokens}); err == nil {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal("over the relay:", err)
+	}
+	inner := ServeRPC(sc, nil, RPCConfig{Tokens: tokens})
+	if v, err := InvokeName(ctx, inner, "echo", []any{"hi"}); err != nil || v != "hi" {
+		t.Fatal("echo:", v, err)
+	}
+	// admin.status: the relay is reserved, its address is in the record (U6, U8)
+	st, err := InvokeName(ctx, inner, "admin.status", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relays, _ := get1(st, "relays").([]any)
+	if len(relays) != 1 || get1(relays[0], "address") != relayAddr || get1(relays[0], "reserved") != true {
+		t.Fatal("relays:", relays)
+	}
+	if addrs, _ := get1(st, "addresses").([]any); !slices.Contains(addrs, any(relayAddr)) {
+		t.Fatal("addresses:", addrs)
+	}
+	// admin.peers: A came in over the relay (U5), B's own connection to the relay goes out
+	s, err := OpenStreamName(ctx, inner, "admin.peers", []any{false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, out := false, false
+	for {
+		p, err := StreamRecv(ctx, s)
+		if err != nil {
+			break
+		}
+		in = in || get1(p, "direction") == "in" && get1(p, "address") == "relay"
+		out = out || get1(p, "direction") == "out"
+	}
+	if !in || !out {
+		t.Fatal("peers: in over relay", in, "out", out)
+	}
+	CloseRPCGracefully(inner, 2*time.Second)
+}
+
+func TestRelayAddresses(t *testing.T) {
+	relay := PeerIDText(PeerID(peerOf(31)))
+	ra := mustMa(t, "/dns4/relay.example.org/tcp/443/alg-relay/"+relay)
+	base, id, ok := RelayBase(ra)
+	if text, _ := MultiaddrText(base); !ok || text != "/dns4/relay.example.org/tcp/443" || PeerIDText(id) != relay {
+		t.Fatal(text, ok)
+	}
+	if _, _, ok := RelayBase(mustMa(t, "/ip4/1.2.3.4/alg-relay/"+relay)); ok {
+		t.Fatal("a relay address without tcp")
+	}
+}
+
+func get1(v any, k string) any {
+	x, _ := mapGet(v, k)
+	return x
 }

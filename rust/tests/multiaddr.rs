@@ -30,7 +30,8 @@ fn dial_text(b: &[u8]) -> String {
                 format!("{net} {host}:{port}")
             }
         }
-        Err(_) => String::new(),
+        // over a relay (13.3) is not a direct target; empty as in Go and TS
+        Ok(DialTarget::Relay { .. }) | Err(_) => String::new(),
     }
 }
 

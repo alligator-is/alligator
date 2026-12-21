@@ -69,6 +69,9 @@ pub struct AdminState {
     pub conns: Mutex<AdminConns>,
     /// Reachability (13.2, PLANUNG E5): state and the addresses of the own record.
     pub reach: Mutex<(&'static str, Vec<Vec<u8>>)>,
+    /// Relays from `"relay": {"use"}` (PLANUNG U8): address in text form and whether the
+    /// reservation holds.
+    pub relays: Mutex<Vec<(String, bool)>>,
 }
 
 pub fn create_admin(
@@ -89,6 +92,7 @@ pub fn create_admin(
             next_id: 0,
         }),
         reach: Mutex::new(("unknown", Vec::new())),
+        relays: Mutex::new(Vec::new()),
     })
 }
 
@@ -104,6 +108,16 @@ pub fn address_text(a: &SocketAddr) -> String {
 
 /// Adds an established connection to admin.peers; it drops out when closed.
 pub fn track_conn(s: &Arc<AdminState>, c: &RpcConn, direction: &'static str) {
+    track_conn_as(s, c, direction, None);
+}
+
+/// `track_conn` with a fixed address text, e.g. `relay` for a relayed connection (U5).
+pub fn track_conn_as(
+    s: &Arc<AdminState>,
+    c: &RpcConn,
+    direction: &'static str,
+    address: Option<&str>,
+) {
     let Some(peer) = c.peer.clone() else {
         return;
     };
@@ -116,7 +130,10 @@ pub fn track_conn(s: &Arc<AdminState>, c: &RpcConn, direction: &'static str) {
             conn: c.clone(),
             peer: peer.0,
             // Local transport (named pipe, Unix socket) has no IP address
-            address: remote_addr(c).map_or_else(|| "local".into(), |a| address_text(&a)),
+            address: match address {
+                Some(a) => a.into(),
+                None => remote_addr(c).map_or_else(|| "local".into(), |a| address_text(&a)),
+            },
             since: now_ms(),
             direction,
         };
@@ -154,33 +171,54 @@ fn text(k: &str) -> Value {
 pub fn admin_status(s: &AdminState) -> Value {
     let n = s.conns.lock().unwrap().conns.len();
     let reach = s.reach.lock().unwrap().clone();
+    let relays = s.relays.lock().unwrap().clone();
     let profile = match s.profile {
         Profile::Classic => "classic",
         Profile::Pq => "pq",
     };
-    Value::Map(vec![
-        (text("version"), text(ADMIN_VERSION)),
-        (text("profile"), text(profile)),
-        (text("metadata-level"), Value::Int(s.level as i128)),
-        (text("peer-id"), Value::Bytes(s.peer_id.0.clone())),
-        (
-            text("uptime-s"),
-            Value::Int(((now_ms() - s.started) / 1000) as i128),
-        ),
-        (text("connections"), Value::Int(n as i128)),
-        (text("reach"), text(reach.0)),
-        (
-            text("addresses"),
-            Value::Array(
-                reach
-                    .1
-                    .iter()
-                    .filter_map(|a| crate::multiaddr::multiaddr_text(a).ok())
-                    .map(Value::Text)
-                    .collect(),
+    Value::Map(
+        vec![
+            (text("version"), text(ADMIN_VERSION)),
+            (text("profile"), text(profile)),
+            (text("metadata-level"), Value::Int(s.level as i128)),
+            (text("peer-id"), Value::Bytes(s.peer_id.0.clone())),
+            (
+                text("uptime-s"),
+                Value::Int(((now_ms() - s.started) / 1000) as i128),
             ),
-        ),
-    ])
+            (text("connections"), Value::Int(n as i128)),
+            (text("reach"), text(reach.0)),
+            (
+                text("addresses"),
+                Value::Array(
+                    reach
+                        .1
+                        .iter()
+                        .filter_map(|a| crate::multiaddr::multiaddr_text(a).ok())
+                        .map(Value::Text)
+                        .collect(),
+                ),
+            ),
+        ]
+        .into_iter()
+        .chain((!relays.is_empty()).then(|| {
+            (
+                text("relays"),
+                Value::Array(
+                    relays
+                        .into_iter()
+                        .map(|(a, r)| {
+                            Value::Map(vec![
+                                (text("address"), Value::Text(a)),
+                                (text("reserved"), Value::Bool(r)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            )
+        }))
+        .collect(),
+    )
 }
 
 /// Item of admin.peers; `end` only in the live stream, when the connection is closed.

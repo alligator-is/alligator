@@ -7,6 +7,10 @@ import { parsePeerId, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { connectHello, close, type Address, type SecureConn } from "./transport.ts";
 import type { Hello } from "./hello.ts";
+import { tokenRefsOf } from "./access.ts";
+import type { TokenBundle } from "./authorizer.ts";
+import { relayConnectOwned } from "./relay.ts";
+import { serveRpc } from "./rpc.ts";
 
 export const MA = { ip4: 0x04, tcp: 0x06, ip6: 0x29, dns: 0x35, dns4: 0x36, dns6: 0x37, unix: 0x0190, "alg-relay": 0x300003 } as const;
 export type MaName = keyof typeof MA;
@@ -306,22 +310,72 @@ export function dialTarget(b: Uint8Array): DialTarget {
 }
 
 /**
+ * A relay address (13.3) split into the address of the relay and its peer ID; `undefined`
+ * for any other multiaddr or a relay that is not reached over tcp.
+ */
+export function relayBase(b: Uint8Array): { base: Uint8Array; relay: Uint8Array } | undefined {
+	try {
+		const cs = multiaddrComponents(b);
+		if (cs.length !== 3 || cs[2]!.name !== "alg-relay") return undefined;
+		const text = multiaddrText(b);
+		const base = parseMultiaddr(text.slice(0, text.lastIndexOf("/alg-relay/")));
+		if (dialTarget(base).network === "unix") return undefined;
+		return { base, relay: cs[2]!.value };
+	} catch {
+		return undefined;
+	}
+}
+
+/** Settings for `connectAddrsWith`. */
+export type DialOptions = {
+	/** Offset between two attempts (Happy Eyeballs). */
+	delayMs?: number;
+	/** Aborts all attempts. */
+	signal?: AbortSignal;
+	/** Tokens presented to a relay (`node.relay.connect`, 13.3); without them the token refs of the HELLO. */
+	tokens?: TokenBundle[];
+};
+
+/**
  * Connects to `cfg.remote` over a list of multiaddrs (Happy Eyeballs): attempt i
  * starts 250 ms after attempt i−1 or immediately when all running ones have failed. The
  * first complete handshake wins; the remaining attempts are aborted immediately,
- * later winners closed. Non-dialable addresses are skipped. `signal` aborts
- * all attempts.
+ * later winners closed. Non-dialable addresses are skipped; addresses over a relay come
+ * after the direct ones (PLANUNG U7). `signal` aborts all attempts.
  */
 export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: Omit<Hello, "peerId">, delayMs = HAPPY_EYEBALLS_MS, signal?: AbortSignal): Promise<SecureConn> {
-	const targets: Address[] = [];
+	return connectAddrsWith(addrs, cfg, local, { delayMs, ...(signal ? { signal } : {}) });
+}
+
+/** Over a relay: own connection to it with the tokens for it, then `node.relay.connect` and the inner handshake. */
+async function dialRelay(base: Uint8Array, relay: Uint8Array, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, tokens: TokenBundle[], signal: AbortSignal): Promise<SecureConn> {
+	const hello = { features: local.features, tokenRefs: tokens.length ? tokenRefsOf(tokens) : local.tokenRefs };
+	const sc = await connectHello(dialTarget(base).address, { ...cfg, remote: relay }, hello, undefined, signal);
+	return relayConnectOwned(serveRpc(sc, undefined, { tokens }), cfg, local, signal);
+}
+
+/** `connectAddrs` with settings, e.g. the tokens for relays. */
+export function connectAddrsWith(addrs: Uint8Array[], cfg: HandshakeConfig, local: Omit<Hello, "peerId">, opts: DialOptions = {}): Promise<SecureConn> {
+	const delayMs = opts.delayMs ?? HAPPY_EYEBALLS_MS;
+	const signal = opts.signal;
+	type Dial = (s: AbortSignal) => Promise<SecureConn>;
+	const targets: Dial[] = [];
+	const relayed: Dial[] = [];
 	let firstErr: unknown;
 	for (const a of addrs) {
+		const r = relayBase(a);
+		if (r) {
+			relayed.push((s) => dialRelay(r.base, r.relay, cfg, local, opts.tokens ?? [], s));
+			continue;
+		}
 		try {
-			targets.push(dialTarget(a).address);
+			const t = dialTarget(a).address;
+			targets.push((s) => connectHello(t, cfg, local, undefined, s));
 		} catch (e) {
 			firstErr ??= e;
 		}
 	}
+	targets.push(...relayed); // direct addresses first
 	if (targets.length === 0) return Promise.reject(firstErr ?? maError("no address"));
 	// One controller for all attempts: win, failure of all, or abort from outside
 	const ac = new AbortController();
@@ -339,7 +393,7 @@ export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: O
 			if (done || next >= targets.length) return;
 			const t = targets[next++]!;
 			running++;
-			connectHello(t, cfg, local, undefined, ac.signal).then(
+			t(ac.signal).then(
 				(sc) => {
 					running--;
 					if (done) return close(sc);

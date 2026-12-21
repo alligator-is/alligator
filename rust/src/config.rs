@@ -74,6 +74,8 @@ pub struct NodeConfigFile {
     pub nat: bool,
     /// Relay (13.3): `serve` offers `node.relay.*` to peers with the right; default off.
     pub relay_serve: bool,
+    /// Relays this node holds a reservation at (13.3, PLANUNG U1), as written.
+    pub relay_use: Vec<String>,
     /// Equipment for `node.load.*` (13.5); `None` = none given.
     pub hw: Option<crate::balance::Hw>,
 }
@@ -92,7 +94,7 @@ impl NodeConfigFile {
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr,
-            "load": self.load, "nat": self.nat, "relay": {"serve": self.relay_serve},
+            "load": self.load, "nat": self.nat, "relay": {"serve": self.relay_serve, "use": self.relay_use},
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h)))})
     }
 }
@@ -112,6 +114,8 @@ type AddIssue<'a> = dyn FnMut(&str, &'static str, String) + 'a;
 /// At most this many addresses in `announce` (as in the record, SPEC 2).
 pub const MAX_ANNOUNCE: usize = 16;
 
+/// At most this many relays in `"relay": {"use"}` (PLANUNG U1).
+pub const MAX_RELAY_USE: usize = 4;
 /// At most this many pkarr relays.
 pub const MAX_PKARR_RELAYS: usize = 8;
 
@@ -364,10 +368,57 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             true
         }
     };
+    let mut relay_use = Vec::new();
     let relay_serve = match obj.get("relay") {
         None | Some(J::Null) => false,
         Some(J::Object(r)) => {
-            for k in r.keys().filter(|k| k.as_str() != "serve") {
+            match r.get("use") {
+                None | Some(J::Null) => {}
+                Some(J::Array(list)) => {
+                    let mut seen: Vec<Vec<u8>> = Vec::new();
+                    for (i, v) in list.iter().enumerate() {
+                        let path = format!("relay.use[{i}]");
+                        let Some(t) = v.as_str() else {
+                            add(&path, "type", "entry must be a string".into());
+                            continue;
+                        };
+                        let b = crate::multiaddr::parse_multiaddr(t).ok().filter(|b| {
+                            matches!(
+                                crate::multiaddr::dial_target(b),
+                                Ok(crate::multiaddr::DialTarget::Relay { .. })
+                            )
+                        });
+                        let Some(b) = b else {
+                            add(
+                                &path,
+                                "format",
+                                format!(
+                                    "not a relay address: {t} (…/tcp/<port>/alg-relay/<peer-id>)"
+                                ),
+                            );
+                            continue;
+                        };
+                        if seen.contains(&b) {
+                            add(&path, "duplicate", "relay appears twice in the list".into());
+                            continue;
+                        }
+                        seen.push(b);
+                        relay_use.push(t.to_string());
+                    }
+                    if list.len() > MAX_RELAY_USE {
+                        add(
+                            "relay.use",
+                            "range",
+                            format!("at most {MAX_RELAY_USE} relays"),
+                        );
+                    }
+                }
+                Some(_) => add("relay.use", "type", "\"relay.use\" must be a list".into()),
+            }
+            for k in r
+                .keys()
+                .filter(|k| k.as_str() != "serve" && k.as_str() != "use")
+            {
                 add(
                     &format!("relay.{k}"),
                     "unknown",
@@ -621,6 +672,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         load,
         nat,
         relay_serve,
+        relay_use,
         hw,
     })
 }
@@ -719,7 +771,8 @@ pub fn node_config_schema() -> J {
         "load": {"type": "boolean", "default": false, "description": "offer node.load.get and node.load.watch (free CPU, RAM and bandwidth) to peers that may call an application method"},
         "nat": {"type": "boolean", "default": true, "description": "offer node.nat.observed and node.nat.dialback, so that other nodes can check whether they are reachable (13.2)"},
         "relay": {"type": ["object", "null"], "additionalProperties": false, "description": "relay for peers that cannot reach each other directly (13.3)",
-            "properties": {"serve": {"type": "boolean", "default": false, "description": "offer node.relay.reserve, node.relay.connect and node.relay.accept to peers with the right"}}},
+            "properties": {"serve": {"type": "boolean", "default": false, "description": "offer node.relay.reserve, node.relay.connect and node.relay.accept to peers with the right"},
+                "use": {"type": "array", "items": {"type": "string", "pattern": "/alg-relay/"}, "maxItems": MAX_RELAY_USE, "default": [], "description": "relays to hold a reservation at while not directly reachable: …/tcp/<port>/alg-relay/<peer-id>"}}},
         "hw": {"type": ["object", "null"], "additionalProperties": false, "description": "equipment for node.load.*; scores are 25 times a power of two, 100 = reference",
             "properties": {
                 "cpu": {"type": "object", "additionalProperties": false, "properties": {"cores": {"type": "integer", "minimum": 0}, "score": {"type": "integer", "minimum": 25}}},

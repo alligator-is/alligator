@@ -178,7 +178,8 @@ func CheckReach(ctx context.Context, helpers []*RPCConn, candidates [][]byte) Re
 
 // reachLoop checks the reachability when it is due (E1) and keeps the own record and
 // admin.status up to date (E4, E5). With announce in node.json the record stays.
-func reachLoop(ctx context.Context, admin *AdminState, l *Lookup, base [][]byte, ports []uint16, fixed bool) {
+func reachLoop(ctx context.Context, rec *ownRecord, ports []uint16) {
+	admin, base := rec.admin, rec.base
 	var last time.Time
 	state := ""
 	t := time.NewTicker(ReachTick)
@@ -203,12 +204,7 @@ func reachLoop(ctx context.Context, admin *AdminState, l *Lookup, base [][]byte,
 		}
 		observed := ObservedAddrs(ctx, helpers[:ReachHelpers])
 		r := CheckReach(ctx, helpers, ReachCandidates(base, observed, ports))
-		record := base
-		if !fixed {
-			record = ReachRecord(base, r)
-			SetAnnounce(l, record)
-		}
-		admin.SetReach(r.State, record)
+		rec.setDirect(r.State, ReachRecord(base, r))
 		last, state = time.Now(), r.State
 	}
 }

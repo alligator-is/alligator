@@ -7,6 +7,7 @@
  *   const service = createService([...methods, ...adminMethods(admin)]);
  *   serveNode(service, { …, onConn: (c) => trackConn(admin, c, "in") });
  */
+import { isRelayed } from "./relay.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hwValue } from "./balance.ts";
@@ -45,11 +46,13 @@ export type AdminState = {
 	watchers: Set<(r: PeerRecord, end?: number) => void>;
 	/** reachability (13.2, E5) and the addresses of the own record */
 	reach: { state: string; addrs: Uint8Array[] };
+	/** relays from `"relay": {"use"}` and whether the reservation holds (PLANUNG U8) */
+	relays: { address: string; reserved: boolean }[];
 };
 
 export function createAdmin(o: { peerId: Uint8Array; profile: Profile; level: number; audit?: AuditLog; now?: () => number }): AdminState {
 	const now = o.now ?? Date.now;
-	return { peerId: o.peerId, profile: o.profile, level: o.level, started: now(), now, audit: o.audit, conns: new Map(), watchers: new Set(), reach: { state: "unknown", addrs: [] } };
+	return { peerId: o.peerId, profile: o.profile, level: o.level, started: now(), now, audit: o.audit, conns: new Map(), watchers: new Set(), reach: { state: "unknown", addrs: [] }, relays: [] };
 }
 
 /** Address `ip:port` (IPv6 in brackets), IP in the form from 9.3. */
@@ -62,8 +65,8 @@ export function addressText(ip: string, port: number): string {
 export function trackConn(s: AdminState, c: RpcConn, direction: "in" | "out"): void {
 	if (!c.peer || c.closed) return;
 	const socket = c.sc.socket;
-	// Local transport (named pipe, Unix socket) has no IP address
-	const address = socket.remoteAddress === undefined ? "local" : addressText(socket.remoteAddress, socket.remotePort ?? 0);
+	// Local transport (named pipe, Unix socket) and relayed connections (U5) have no IP address
+	const address = isRelayed(socket) ? "relay" : socket.remoteAddress === undefined ? "local" : addressText(socket.remoteAddress, socket.remotePort ?? 0);
 	const r: PeerRecord = { conn: c, peer: c.peer, address, since: s.now(), direction };
 	s.conns.set(c, r);
 	for (const f of s.watchers) f(r);
@@ -76,7 +79,9 @@ export function trackConn(s: AdminState, c: RpcConn, direction: "in" | "out"): v
 
 /** Result of admin.status. */
 export function adminStatus(s: AdminState): Value {
+	const relays: { [key: string]: Value } = s.relays.length ? { relays: s.relays.map((r) => ({ address: r.address, reserved: r.reserved })) } : {};
 	return {
+		...relays,
 		version: ADMIN_VERSION,
 		profile: s.profile,
 		"metadata-level": s.level,
