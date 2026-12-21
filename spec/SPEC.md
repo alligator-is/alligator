@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.67)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.68)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1792,6 +1792,19 @@ node …`, informativ):
   Token abgelaufen oder widerrufen, Root dem Knoten unbekannt, Grenze des Knotens.
 - Die eigene Identität hat je Profil eine eigene Peer-ID (gleicher Seed). Ein Werkzeug
   SOLL beide zeigen; ein Token für das Werkzeug nennt die ID im Profil seines Roots.
+- **`node call` nach Art** (0.68): Die Art steht im Manifest (7.1). Ein Aufruf zeigt das
+  Ergebnis, Notify nichts. Eine Source zeigt ihre Items je als Zeile (JSON, Bytes als
+  `hex:…`); mit `--out datei` gehen Bytes-Items in die Datei, ein anderes Item ist ein
+  Fehler. Sink und Duplex senden `--in datei` in Stücken zu 32 KiB als Bytes, sonst je
+  Zeile der Standardeingabe ein Item (JSON, `hex:…` oder Text; leere Zeilen zählen nicht,
+  Ende mit Strg+Z bzw. Strg+D); ein Duplex zeigt die Antworten, während er sendet. Nach
+  einem Stream folgt das Ergebnis als letzte Zeile, außer es ist `null` (bei Sink immer).
+  `--in` passt nur zu Sink und Duplex, `--out` nur zu Source und Duplex. Mit `--balance`
+  (13.5) gilt dasselbe; ein verteilter Sink nimmt seine Eingabe vorab als Liste, weil er
+  woanders neu beginnen kann. Nach einem Notify wartet der Befehl auf eine Antwort von
+  `$describe` auf derselben Verbindung, bevor er sie schließt: Frames kommen der Reihe
+  nach an, so ist die Mitteilung sicher beim Knoten (Schließen verwirft Frames, die noch
+  in der Warteschlange liegen).
 - Hat eine Methode ein Argument-Schema (`args` als Tupel, 7.2), SOLL ein grafisches
   Werkzeug ein Formular daraus anbieten (ein Feld je Element nach Typ, `opt` am Ende
   leer = weggelassen) und JSON nur auf Wunsch. Listen und Maps als Einträge zum
@@ -3125,6 +3138,12 @@ Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
   statt 400 (behoben, 11.1).
 - Volles Interop in beiden Profilen danach unverändert grün (18/18).
 
+Im Code geprüft (Ströme in `node call`, 0.68, 2026-12-21):
+- `alligator node call` gegen zwei laufende Knoten (Node-Engine mit Modul aller Arten):
+  Source als Zeilen und Bytes in eine Datei, Sink aus der Standardeingabe und aus einer
+  Datei in Stücken, Duplex mit Antworten und Ergebnis, Notify kommt an; falsche
+  Kombinationen von `--in`/`--out`, fehlende Datei; dasselbe verteilt mit `--balance`.
+
 Im Code geprüft (Phase 4e, Schritt 4e.5 App, 0.67, 2026-12-21):
 - Rust-Teil der App gegen zwei Knoten mit `"load": true`: Rangfolge mit Last und Handle,
   ein Bedarf, den keiner erfüllt (beide `must`), falsches JSON, reihum mit dem
@@ -3802,6 +3821,12 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.67 → 0.68 (Ströme im Befehl)
+
+- **11**: `alligator node call` nach Art: Notify, Source, Sink und Duplex mit `--in` und
+  `--out`, auch mit `--balance`.
+- **A.5**: Prüfung.
 
 ### 0.66 → 0.67 (App, Schritt 4e.5)
 

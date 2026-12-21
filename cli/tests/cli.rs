@@ -1084,6 +1084,259 @@ fn node_call_balance_over_two_nodes() {
     );
 }
 
+/// Like `cmd`, with `input` on standard input.
+fn cmd_stdin(cwd: &Path, args: &[&str], input: &str) -> Out {
+    use std::io::Write;
+    let mut c = command(cwd, "en", PASS, args);
+    c.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = c.spawn().expect("start alligator");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let o = child.wait_with_output().unwrap();
+    Out {
+        code: o.status.code().unwrap_or(-1),
+        out: String::from_utf8_lossy(&o.stdout).replace("\r\n", "\n"),
+        err: String::from_utf8_lossy(&o.stderr).replace("\r\n", "\n"),
+    }
+}
+
+/// All kinds: a source of numbers and one of bytes, a sink that adds up, a duplex in capitals,
+/// a notify that writes a file next to the module.
+fn stream_module(name: &str) -> String {
+    format!(
+        r#"import {{ appendFileSync }} from "node:fs";
+export const methods = [
+	{{ name: "count", id: 8, kind: 2, stream: async (c, _in, out) => {{ for (let i = 1; i <= Number(c.args[0]); i++) await out(i); return null; }} }},
+	{{ name: "blob", id: 9, kind: 2, stream: async (c, _in, out) => {{ for (let i = 0; i < Number(c.args[0]); i += 1000) await out(new Uint8Array(Math.min(1000, Number(c.args[0]) - i)).fill(7)); return null; }} }},
+	{{ name: "sum", id: 10, kind: 1, stream: async (c, input) => {{ let n = 0; for await (const x of input) n += typeof x === "number" ? x : x.length; return n; }} }},
+	{{ name: "upper", id: 11, kind: 3, stream: async (c, input, out) => {{ let n = 0; for await (const x of input) {{ await out(String(x).toUpperCase() + "-{name}"); n++; }} return n; }} }},
+	{{ name: "note", id: 12, kind: 4, handler: (c) => {{ appendFileSync(new URL("notes-{name}.txt", import.meta.url), String(c.args[0]) + "\n"); return null; }} }},
+];
+"#
+    )
+}
+
+#[test]
+fn node_call_streams_direct_and_distributed() {
+    if !node_available() {
+        eprintln!("note: node is not on PATH; skipping streams in node call");
+        return;
+    }
+    let d = temp_dir("alligator-streams");
+    let dir = d.0.as_path();
+    let program = repo_dir()
+        .join("js")
+        .join("src")
+        .join("bin")
+        .join("node.ts");
+    let mut running = Vec::new();
+    for name in ["a", "b"] {
+        balance_node(dir, name);
+        std::fs::write(dir.join(format!("{name}.ts")), stream_module(name)).unwrap();
+        let n = start(
+            dir,
+            &[
+                "run",
+                &format!("{name}/node.json"),
+                "--module",
+                &format!("{name}.ts"),
+                "--program",
+                program.to_str().unwrap(),
+            ],
+        );
+        n.started();
+        running.push(n);
+    }
+    let a = ["--node", "a/node.json"];
+    // source: items as lines, a null result is not shown
+    assert_eq!(
+        ok(
+            dir,
+            "en",
+            &[&["node", "call", "count", "3"][..], &a].concat()
+        ),
+        "1\n2\n3"
+    );
+    // source of bytes into a file
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            &["node", "call", "blob", "2500", "--out", "blob.bin"][..],
+            &a,
+        ]
+        .concat(),
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert_eq!(
+        std::fs::read(dir.join("blob.bin")).unwrap(),
+        vec![7u8; 2500]
+    );
+    assert!(
+        r.err.contains("2500 bytes written to blob.bin"),
+        "{}",
+        r.err
+    );
+    // sink from standard input (one item per line) and from a file in pieces
+    let r = cmd_stdin(
+        dir,
+        &[&["node", "call", "sum"][..], &a].concat(),
+        "1\n2\r\n\n3\n",
+    );
+    assert_eq!((r.code, r.out.trim()), (0, "6"), "{}", r.err);
+    std::fs::write(dir.join("in.bin"), vec![1u8; 70_000]).unwrap();
+    assert_eq!(
+        ok(
+            dir,
+            "en",
+            &[&["node", "call", "sum", "--in", "in.bin"][..], &a].concat()
+        ),
+        "70000"
+    );
+    // duplex: answers while sending, then the result
+    let r = cmd_stdin(
+        dir,
+        &[&["node", "call", "upper"][..], &a].concat(),
+        "x\ny\n",
+    );
+    assert_eq!(
+        (r.code, r.out.as_str()),
+        (0, "\"X-a\"\n\"Y-a\"\n2\n"),
+        "{}",
+        r.err
+    );
+    // notify: nothing on the output, the node got it
+    assert_eq!(
+        ok(
+            dir,
+            "en",
+            &[&["node", "call", "note", "hello"][..], &a].concat()
+        ),
+        ""
+    );
+    let notes = dir.join("notes-a.txt");
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while !std::fs::read_to_string(&notes).is_ok_and(|t| t == "hello\n") {
+        assert!(std::time::Instant::now() < until, "notify did not arrive");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // options that do not fit the kind
+    let bad = cmd(
+        dir,
+        "en",
+        &[&["node", "call", "count", "1", "--in", "in.bin"][..], &a].concat(),
+    );
+    assert_eq!(
+        bad.last_err(),
+        "error: --in is only for sink and duplex (input stream)",
+        "{}",
+        bad.err
+    );
+    let bad = cmd(
+        dir,
+        "en",
+        &[
+            &["node", "call", "sum", "--in", "in.bin", "--out", "x.bin"][..],
+            &a,
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        bad.last_err(),
+        "error: --out is only for source and duplex in node call (output stream)",
+        "{}",
+        bad.err
+    );
+    let bad = cmd(
+        dir,
+        "en",
+        &[&["node", "call", "count", "2", "--out", "x.bin"][..], &a].concat(),
+    );
+    assert_eq!(bad.code, 1);
+    assert!(
+        bad.err.contains("an item is not a bytes value"),
+        "{}",
+        bad.err
+    );
+    let bad = cmd(
+        dir,
+        "en",
+        &[&["node", "call", "sum", "--in", "missing.bin"][..], &a].concat(),
+    );
+    assert_eq!(bad.code, 1);
+    assert!(bad.err.contains("missing.bin: "), "{}", bad.err);
+    // distributed over both nodes
+    let both = [
+        "--balance",
+        "--node",
+        "a/node.json",
+        "--node",
+        "b/node.json",
+    ];
+    assert_eq!(
+        ok(
+            dir,
+            "en",
+            &[&["node", "call", "count", "2"][..], &both].concat()
+        ),
+        "1\n2"
+    );
+    let r = cmd_stdin(
+        dir,
+        &[&["node", "call", "sum"][..], &both].concat(),
+        "4\n5\n",
+    );
+    assert_eq!((r.code, r.out.trim()), (0, "9"), "{}", r.err);
+    assert_eq!(
+        ok(
+            dir,
+            "en",
+            &[&["node", "call", "sum", "--in", "in.bin"][..], &both].concat()
+        ),
+        "70000"
+    );
+    let r = cmd_stdin(
+        dir,
+        &[
+            &["node", "call", "upper", "--mode", "roundRobin"][..],
+            &both,
+        ]
+        .concat(),
+        "q\n",
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        r.out == "\"Q-a\"\n1\n" || r.out == "\"Q-b\"\n1\n",
+        "{}",
+        r.out
+    );
+    assert_eq!(
+        ok(
+            dir,
+            "en",
+            &[&["node", "call", "note", "hi"][..], &both].concat()
+        ),
+        ""
+    );
+    let bad = cmd(
+        dir,
+        "en",
+        &[&["node", "call", "count", "1", "--repeat", "2"][..], &both].concat(),
+    );
+    assert_eq!(
+        bad.last_err(),
+        "error: --repeat is only for calls, not for streams and notify",
+        "{}",
+        bad.err
+    );
+}
+
 #[test]
 fn run_go_engine() {
     let exe = if cfg!(windows) {

@@ -334,3 +334,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Lastverteilung, Schritt 4e.5: In der App zeigt jede Methode (ab zwei verbundenen Knoten)
   „Lastverteilung: Kandidaten“ mit Rangfolge, Auslastung als farbige Balken und „Verteilt
   aufrufen“; Knotenkarten zeigen die Auslastung, sobald ein Knoten sie meldet. SPEC 0.67.
+- Ströme im Befehl: `alligator node call` richtet sich nach der Art der Methode. Source
+  zeigt Items als Zeilen (`--out datei` für Bytes), Sink und Duplex senden `--in datei`
+  oder Zeilen der Eingabe, Notify zeigt nichts; auch mit `--balance`. SPEC 0.68.
