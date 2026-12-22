@@ -12,7 +12,7 @@ import { nodesPane } from "./nodes-panel.tsx"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
 	CommandServiceIdentity, MetricsServiceIdentity, NetworkServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
-	SigningServiceIdentity, type IShellService, type MetricSample, type NodeEntry, type NodeLoad, type RootInfo, type RunNode, type IssuedEntry,
+	SigningServiceIdentity, type Candidate, type IShellService, type MetricSample, type NodeEntry, type NodeLoad, type RootInfo, type RunNode, type IssuedEntry,
 } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
 import { logReducer, peersReducer, type LogItem, type PeerItem } from "../services/live.ts"
@@ -25,7 +25,7 @@ import { IdText, PeerSymbol, shortId, symbolCells, timeText, useHideIds, useIdMa
 import { MASK } from "../services/privacy.ts"
 import { ticketDialog, useOwnPeers } from "./signing-panels.tsx"
 import { LEVEL_COLOR } from "./candidates.tsx"
-import { levelOf, usageOf } from "../services/load.ts"
+import { levelOf, usageOf, usedParts, type Part } from "../services/load.ts"
 
 /** Key of the workspace; the app starts in it. */
 export const OVERVIEW = "overview"
@@ -101,6 +101,9 @@ const useStyles = makeStyles({
 	nodeRow: { display: "grid", gridTemplateColumns: "10px minmax(0, 1fr) auto 64px 90px 40px", alignItems: "center", gap: "8px", padding: "5px 8px", borderRadius: tokens.borderRadiusMedium, cursor: "pointer", ":hover": { backgroundColor: tokens.colorNeutralBackground2Hover } },
 	track: { height: "6px", borderRadius: "3px", backgroundColor: tokens.colorNeutralBackground5, overflow: "hidden" },
 	chip: { flexShrink: 0 },
+	loadTable: { display: "grid", gap: "6px 10px", alignItems: "center" },
+	loadCell: { display: "flex", flexDirection: "column", gap: "2px", alignItems: "stretch", textAlign: "center", minWidth: 0 },
+	loadName: { display: "flex", alignItems: "center", gap: "6px", minWidth: 0, cursor: "pointer" },
 	legend: { display: "flex", gap: "16px", flexWrap: "wrap", color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200 },
 })
 
@@ -385,12 +388,15 @@ function EventsCard({ nodes }: { nodes: NodeEntry[] }) {
 	const onItems = useMemo(() => (id: number, items: LogItem[]) => setByNode((b) => (b[id] === items ? b : { ...b, [id]: items })), [])
 	const shown = nodes.filter((n) => n.problem === undefined)
 	const ids = new Set(shown.map((n) => n.id))
-	const events = latestEvents(Object.fromEntries(Object.entries(byNode).filter(([id]) => ids.has(Number(id)))), 8)
+	const events = latestEvents(Object.fromEntries(Object.entries(byNode).filter(([id]) => ids.has(Number(id)))), 20)
 	const peerOf = (id: number) => nodes.find((n) => n.id === id)?.peer
 	return (
-		<section className={styles.card} aria-label={t("overview.events")} data-overview-events="">
+		<section className={mergeClasses(styles.card, events.length > 0 && styles.wide)} aria-label={t("overview.events")} data-overview-events="">
 			{shown.map((n) => <LogOf key={n.id} id={n.id} onItems={onItems} />)}
-			<Subtitle2>{t("overview.events")}</Subtitle2>
+			<div className={styles.head}>
+				<Subtitle2 className={styles.grow}>{t("overview.events")}</Subtitle2>
+				{events.length > 0 ? <Button size="small" appearance="subtle" icon={<ArrowRightRegular />} onClick={() => open.workspace("network")}>{t("overview.allLog")}</Button> : null}
+			</div>
 			{events.length === 0 ? <Caption1 className={styles.hint}>{t("overview.eventsNone")}</Caption1> : null}
 			{events.map((e, i) => {
 				const peer = peerOf(e.node)
@@ -543,6 +549,103 @@ function NextCard({ list }: { list: Warning[] }) {
 	)
 }
 
+/** Parts of the load in the order of the table; a column only when some node reports it. */
+const LOAD_COLUMNS: Part[] = ["cpu", "gpu", "vram", "ram", "net", "open"]
+
+/** One cell: a small bar in the color of its level and the used share. */
+function LoadCell({ used, title }: { used: number | undefined, title: string }) {
+	const styles = useStyles()
+	if (used === undefined) return <Caption1 className={styles.hint} style={{ textAlign: "center" }}>–</Caption1>
+	return (
+		<div className={styles.loadCell} title={title} role="meter" aria-label={title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used * 100)}>
+			<div className={styles.track}><div style={{ width: `${Math.max(3, used * 100)}%`, height: "100%", backgroundColor: LEVEL_COLOR[levelOf(used)] }} /></div>
+			<Caption1 className={styles.hint}>{Math.round(used * 100)} %</Caption1>
+		</div>
+	)
+}
+
+/**
+ * Who serves a method best right now (the same ranking a distributed call uses, SPEC 13.5): for the own
+ * methods that several connected nodes offer, refreshed every few seconds.
+ */
+function BestFor({ nodes }: { nodes: NodeEntry[] }) {
+	const styles = useStyles()
+	const t = useText()
+	const network = useService(NetworkServiceIdentity)
+	const offered = new Map<string, { kind: number, n: number }>()
+	for (const n of nodes) for (const m of n.methods ?? []) {
+		if (m.name.startsWith("$") || m.name.startsWith("admin.") || m.name.startsWith("node.")) continue
+		const o = offered.get(m.name)
+		offered.set(m.name, { kind: m.kind, n: (o?.n ?? 0) + 1 })
+	}
+	const shared = [...offered].filter(([, o]) => o.n > 1).slice(0, 6)
+	const key = shared.map(([m]) => m).join(" ")
+	const [best, setBest] = useState<Record<string, Candidate | null>>({})
+	useEffect(() => {
+		if (!key) return
+		let gone = false
+		const load = () => void Promise.all(shared.map(([m, o]) => network.candidates(m, o.kind).then((c) => [m, c.ranked[0] ?? null] as const, () => [m, null] as const)))
+			.then((list) => { if (!gone) setBest(Object.fromEntries(list)) })
+		load()
+		const timer = setInterval(load, 5000)
+		return () => { gone = true; clearInterval(timer) }
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [key, network])
+	return (
+		<div className={styles.chartPlain} data-overview-best="">
+			<Text weight="semibold">{t("overview.bestFor")}</Text>
+			{shared.length === 0 ? <Caption1 className={styles.hint}>{t("overview.bestForNone")}</Caption1> : null}
+			{shared.map(([m, o]) => {
+				const c = best[m]
+				const used = c?.load ? usageOf(c.load, c.hw) : undefined
+				return (
+					<div key={m} className={styles.line} data-best={m}>
+						<Text className={styles.mono} style={{ flexShrink: 0 }}>{m}</Text>
+						<ArrowRightRegular style={{ flexShrink: 0, color: tokens.colorNeutralForeground3 }} />
+						{c ? <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}><PeerSymbol id={c.peer} size={14} /><NodeName peer={c.peer} /></span> : <Caption1 className={styles.hint}>…</Caption1>}
+						<span className={styles.grow} />
+						{used?.level ? <Badge size="small" appearance="tint" color={used.level === "free" ? "success" : used.level === "medium" ? "warning" : "danger"}>{t("load.level." + used.level)}</Badge> : null}
+						<Caption1 className={styles.hint} style={{ flexShrink: 0 }}>{t("overview.bestOf", { n: o.n })}</Caption1>
+					</div>
+				)
+			})}
+		</div>
+	)
+}
+
+/** Load balancing at a glance: what is busy on each node (colored), and who serves a method best now. */
+function LoadCard({ nodes, loads }: { nodes: NodeEntry[], loads: Record<number, NodeLoad> }) {
+	const styles = useStyles()
+	const t = useText()
+	const open = useOpen()
+	const rows = nodes.map((n) => ({ n, used: loads[n.id] ? usedParts(loads[n.id]!.load, loads[n.id]!.hw) : undefined }))
+	const columns = LOAD_COLUMNS.filter((p) => rows.some((r) => r.used?.[p] !== undefined))
+	return (
+		<section className={mergeClasses(styles.card, styles.wide)} aria-label={t("overview.load")} data-overview-load="">
+			<div className={styles.head}><Subtitle2 className={styles.grow}>{t("overview.load")}</Subtitle2><Caption1 className={styles.hint}>{t("overview.loadHint")}</Caption1></div>
+			<div className={styles.grid}>
+				<div className={styles.chartPlain}>
+					{columns.length === 0 ? <Caption1 className={styles.hint}>{t("overview.loadNone")}</Caption1> : (
+						<div className={styles.loadTable} style={{ gridTemplateColumns: `minmax(0, 1.3fr) repeat(${columns.length}, minmax(0, 1fr))` }}>
+							<span />
+							{columns.map((p) => <Caption1 key={p} className={styles.hint} style={{ textAlign: "center" }}>{t("load.part." + p)}</Caption1>)}
+							{rows.map(({ n, used }) => (
+								<div key={n.id} style={{ display: "contents" }} data-load-row={n.id}>
+									<span className={styles.loadName} role="button" tabIndex={0} onClick={() => open.node(n.id)} onKeyDown={(e) => { if (e.key === "Enter") open.node(n.id) }}>
+										<PeerSymbol id={n.peer} size={14} /><NodeName peer={n.peer} />
+									</span>
+									{columns.map((p) => <LoadCell key={p} used={used?.[p]} title={t("load.part." + p)} />)}
+								</div>
+							))}
+						</div>
+					)}
+				</div>
+				<BestFor nodes={nodes} />
+			</div>
+		</section>
+	)
+}
+
 /** The overview: state, numbers, graph and chart, nodes, what to do next, events, permissions, keys. */
 export function OverviewView() {
 	const styles = useStyles()
@@ -609,6 +712,7 @@ export function OverviewView() {
 				<NodesList nodes={nodes} started={started} loads={loads} />
 				<NextCard list={list} />
 			</div>
+			{nodes.length > 0 ? <LoadCard nodes={nodes} loads={loads} /> : null}
 			<div className={styles.grid3}>
 				{nodes.length > 0 ? <EventsCard nodes={nodes} /> : null}
 				<TokensCard issued={issued} now={now} />
