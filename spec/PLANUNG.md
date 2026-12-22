@@ -3296,20 +3296,25 @@ mit Maske (Client → Server), bei 65535 Byte 10 bzw. 14 Byte. Gemessen wird in 
 
 ### Bibliotheken
 
-Keine der Kandidaten steht in SPEC Anhang A.3. Gebraucht wird nur eine kleine Teilmenge von
+Keine der Kandidaten stand in SPEC Anhang A.3. Gebraucht wird nur eine kleine Teilmenge von
 RFC 6455 (ein Opcode für Daten, keine Erweiterungen, kein Subprotokoll); das passt zur Linie
-des Projekts (Multiaddr, mDNS, pkarr und CBOR selbst umgesetzt). **Empfehlung: eigene
-Umsetzung der Teilmenge in allen drei Sprachen** (je Sprache etwa 300–400 Zeilen für
-Upgrade, Rahmen, Maske, Ping und Close), Bibliotheken nur als Rückfall.
+des Projekts (Multiaddr, mDNS, pkarr und CBOR selbst umgesetzt). **Entschieden (F1,
+2026-12-22): eigene Umsetzung der Teilmenge in allen drei Sprachen** (je Sprache etwa
+300–400 Zeilen für Upgrade, Rahmen, Maske, Ping und Close); in Go und TS kein neues Paket,
+in Rust freigegeben `sha1` (WS.5) und `rustls` samt Zubehör (WS.7). Die übrigen
+WebSocket-Bibliotheken bleiben nur als Rückfall genannt.
 
 | Zweck | Go | Rust | TS (Node) | Browser |
 |---|---|---|---|---|
 | WebSocket | **eigen** über `net/http` (Server: `Hijack`; Client: eigene Anfrage auf `net.Conn`). Kandidaten, *Vorschlag, nicht in A.3*: `github.com/coder/websocket` (früher `nhooyr.io/websocket`), `github.com/gorilla/websocket`. `golang.org/x/net/websocket` nicht (eingeschränkt, die eigene Doku verweist auf andere Pakete). | **eigen** auf `tokio` (Upgrade über den vorhandenen HTTP-Code in `http.rs` erweitern). Kandidaten, *Vorschlag, nicht in A.3*: `tokio-tungstenite`/`tungstenite` (zieht `http`, `httparse`, `sha1`, `rand`, …), `fastwebsockets`. | **eigen** über `node:http` (Server: Ereignis `upgrade`, Client: `http.request` mit `Upgrade`, beide liefern den rohen Socket) und `node:net`. Der eingebaute `WebSocket` (Node ≥ 22, undici) kann nicht lauschen und hat beim Lesen keinen Gegendruck (WS14). Kandidat, *Vorschlag, nicht in A.3*: `ws`. | eingebautes `WebSocket` (`binaryType = "arraybuffer"`), keine Bibliothek |
-| SHA-1 und Base64 (nur `Sec-WebSocket-Accept`) | `crypto/sha1`, `encoding/base64` (Standardbibliothek) | *Vorschlag, nicht in A.3*: `sha1` (RustCrypto, dieselbe Familie wie `sha2` 0.11); Base64 eigen (wenige Zeilen) | `node:crypto` | – (macht der Browser) |
-| TLS (Wählen und optional Lauschen) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | *Vorschlag, nicht in A.3*: `rustls` mit `tokio-rustls`, Anbieter `ring` (nicht `aws-lc-rs`, das unter Windows CMake und NASM braucht), Zertifikatsspeicher des Systems über `rustls-platform-verifier` (nicht `webpki-roots`, das Firmen-CAs nicht kennt, WS16); `rustls-pki-types` für PEM. Nützt zugleich pkarr über `https://` (A.3: „bis TLS in Phase 5“). | `node:tls` | – (macht der Browser) |
+| SHA-1 und Base64 (nur `Sec-WebSocket-Accept`) | `crypto/sha1`, `encoding/base64` (Standardbibliothek) | **`sha1`** (freigegeben 2026-12-22; RustCrypto, dieselbe Familie wie `sha2` 0.11, teilt `digest` und `block-buffer`, fast nichts Neues im Lockfile; eigenes SHA-1 lohnt nicht); Base64 eigen (wenige Zeilen) | `node:crypto` | – (macht der Browser) |
+| TLS (Wählen und optional Lauschen) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | **`rustls`** mit **`tokio-rustls`** (freigegeben 2026-12-22, erst ab WS.7), Anbieter `ring` (nicht `aws-lc-rs`, das unter Windows CMake und NASM braucht), Zertifikatsspeicher des Systems über `rustls-platform-verifier` (nicht `webpki-roots`, das Firmen-CAs nicht kennt, WS16); `rustls-pki-types` für PEM. Nützt zugleich pkarr über `https://` (A.3: „bis TLS in Phase 5“). | `node:tls` | – (macht der Browser) |
 
-Die Entscheidung „eigen oder Bibliothek“ fällt je Sprache am Anfang von WS.3–WS.5 nach einem
-kurzen Versuch; jede neue Abhängigkeit geht vorher als Vorschlag an den Nutzer (A.3).
+Nicht gewählt: `native-tls` (zöge unter Linux OpenSSL nach sich) und eine eigene TLS-Umsetzung.
+WS.1–WS.6 laufen ganz ohne TLS und damit in Rust nur mit `sha1` als neuem Paket; bis WS.7
+steht ein Rust-Knoten für `/tls/ws` hinter einem Reverse Proxy und kann `/tls/ws` nicht
+wählen. Versionen werden beim Einbau festgelegt und mit WS.0 bzw. WS.7 in SPEC A.3
+eingetragen. Jede weitere Abhängigkeit geht vorher als Vorschlag an den Nutzer (A.3).
 
 ### Schritte
 
@@ -3320,9 +3325,9 @@ kurzen Versuch; jede neue Abhängigkeit geht vorher als Vorschlag an den Nutzer 
 | WS.2 Multiaddr | Codes `tls`, `ws`, `http-path` in TS, Go, Rust; Lesen von `/wss`; `dialTarget` liefert zusätzlich `{ws, tls, host, port, path}`; `relayBase` erlaubt WS-Basen; URL nach WS5; `listen`/`announce` in der Konfiguration. | Vektoren aus WS.0 in allen drei grün; Fuzz-Korpus erweitert; alte Vektoren unverändert |
 | WS.3 TS (Node) | Server und Client nach WS6–WS15 auf `node:http`/`node:net`, `/tls/ws` beim Wählen über `node:tls`, beim Lauschen optional (WS17); `run.ts` lauscht auf WS-Einträgen; `connectAddrs` wählt WS. | Tests: Echo über `/ws`; 65535 Byte gehen, 65536 und leere Nachricht schließen; Textnachricht schließt; geteilte Nachricht (Fortsetzungs-Frames, dazwischen Ping) kommt an; unmaskiert zum Server schließt; Upgrade-Fehler `400`/`403`/`404`; Kopf > 8 KB schließt; Upgrade, das nicht in 10 s fertig wird, schließt; Origin-Regeln (ohne, erlaubt, abgelehnt, `*`); `trustedProxies` mit und ohne Kopf; Ping nach 30 s und Abbruch nach 60 s (mit verkürzten Zeiten im Test); sanftes Schließen mit Close-Frames; Gegendruck: Server liest nicht weiter, solange die Anwendung nicht abholt; Grenzen pro IP zählen WS mit |
 | WS.4 Go | wie WS.3 (`net/http`, `crypto/tls`). | dieselben Tests wie WS.3 in Go |
-| WS.5 Rust | wie WS.3 auf `tokio`; Entscheidung zu `sha1` und `rustls` (Vorschlag an den Nutzer vor dem Einbau). | dieselben Tests wie WS.3 in Rust; clippy ohne Befund |
+| WS.5 Rust | wie WS.3 auf `tokio`, mit `sha1` (F1); ohne TLS. | dieselben Tests wie WS.3 in Rust; clippy ohne Befund |
 | WS.6 Interop | `interop/run.ts` mit WebSocket: jede Sprache als Client gegen jede als Server über `/ws` (9 Kombinationen), Relay über `/ws` (`…/ws/alg-relay/<peer>`), sanftes Schließen und Ping über Sprachgrenzen. | 9/9 Echo, Admin-Aufrufe und Relay über WS; Testlauf mit kurzen Zeiten für Ping/Tod |
-| WS.7 TLS und Proxy | `/tls/ws` in allen drei Sprachen beim Wählen; Lauschen mit `ws.tls`; in der Docker-Umgebung aus 4b.6 ein Caddy oder nginx als Reverse Proxy (TLS mit eigener Test-CA, die der Testlauf in den Zertifikatsspeicher des Containers legt) vor Knoten aller drei Sprachen; ein Netz, das nur Port 443 nach außen erlaubt. | Verbindung über Proxy mit Pfad in allen drei Sprachen; falsches Zertifikat wird abgelehnt; Adresse des Clients aus `Forwarded` in `admin.peers` und im Audit-Log; Ping hält die Verbindung über die Leerlauf-Frist des Proxys offen; Neuladen des Zertifikats ohne Neustart |
+| WS.7 TLS und Proxy | `/tls/ws` in allen drei Sprachen beim Wählen (Rust mit `rustls`, `tokio-rustls`, `ring`, `rustls-platform-verifier`, `rustls-pki-types`; F1); Lauschen mit `ws.tls`; in der Docker-Umgebung aus 4b.6 ein Caddy oder nginx als Reverse Proxy (TLS mit eigener Test-CA, die der Testlauf in den Zertifikatsspeicher des Containers legt) vor Knoten aller drei Sprachen; ein Netz, das nur Port 443 nach außen erlaubt. | Verbindung über Proxy mit Pfad in allen drei Sprachen; falsches Zertifikat wird abgelehnt; Adresse des Clients aus `Forwarded` in `admin.peers` und im Audit-Log; Ping hält die Verbindung über die Leerlauf-Frist des Proxys offen; Neuladen des Zertifikats ohne Neustart |
 | WS.8 Browser | `js/src/browser.ts` (WS21); Erzeugen der `.js`-Dateien beim Veröffentlichen; Beispiel `examples/browser/` (statische Seite, die sich mit Ticket und Token an einen Knoten verbindet und `$describe` sowie einen Stream aufruft); Wegwerf- oder gespeicherte Identität nach WS19. | Test ohne Browser: Importgraph ohne `node:` und ohne `biscuit-wasm`. Im Browser (Chromium und Firefox, eine Seite über `http://localhost` und eine über `https://` hinter dem Proxy aus WS.7): Profil `classic` und `pq`, Aufruf, Stream mit Credits, Abbruch 499, Origin abgelehnt, `/ws` von `https://` wird übersprungen, Relay über `/tls/ws` zu einem Knoten hinter NAT. Automatisiert, wenn ohne neues Paket möglich (Chromium headless über das DevTools-Protokoll mit dem eingebauten `WebSocket` von Node), sonst einmal von Hand beim Abnehmen. |
 | WS.9 Abnahme | Messung nach A.4: Bytes des Upgrades, Zusatz je Nachricht, Zeit bis HELLO über `/ws` und `/tls/ws` im Vergleich zu TCP; Ergebnis in SPEC A.5. App (`alligator ui`): WS-Adressen in Ticket, `node.json`-Editor (Schema), Anzeige des Transports in den Peers. | Messwerte in A.5; App zeigt und wählt WS-Adressen |
 
@@ -3333,7 +3338,7 @@ WS.7, WS.8, WS.9. WS.8 braucht nur WS.3 und den Proxy aus WS.7 für den Teil üb
 
 | Nr | Frage | Vorschlag |
 |---|---|---|
-| F1 | Eigene Umsetzung oder Bibliothek je Sprache? | eigene Teilmenge in allen drei (siehe Bibliotheken); `sha1` und `rustls` in Rust als Vorschlag an den Nutzer |
+| F1 ✅ | Eigene Umsetzung oder Bibliothek je Sprache? | **Entschieden 2026-12-22** („machen“): eigene Teilmenge in allen drei; Go und TS ohne neues Paket; Rust mit `sha1` (WS.5) und `rustls`, `tokio-rustls`, `ring`, `rustls-platform-verifier`, `rustls-pki-types` (WS.7) |
 | F2 | Sollen native Clients bei `/tls/ws` die Zertifikatsprüfung abschalten dürfen (Noise authentisiert ohnehin), etwa für selbst signierte Zertifikate im LAN? | zunächst nein: Wer kein echtes Zertifikat hat, nimmt `/ws`. Später denkbar mit `certhash` (`0x01d2`) wie bei libp2p, das den Hash des Zertifikats in die Adresse schreibt |
 | F3 | `sni` (`0x01c1`) für `/ip4/…/tls/sni/<name>/ws` (IP bekannt, Name fürs Zertifikat)? | erst, wenn jemand es braucht; bis dahin `dns*` |
 | F4 | TCP und WebSocket auf **einem** Port (Erkennen an `GET ` gegen 2-Byte-Länge)? | nein (WS18): ein Port je Transport ist einfacher und klarer für Firewalls |
