@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.99, git blob 341403183603135d3dc0d4b589199bd40d39a505. The German original applies. To see what changed in it since: git diff 341403183603135d3dc0d4b589199bd40d39a505 HEAD:spec/SPEC.md -->
-# Alligator v2 – Specifica del protocollo (bozza 0.99)
+<!-- Translation of spec/SPEC.md, draft 0.101, git blob f87eddf6194bdb2dea5498a105566fc498511311. The German original applies. To see what changed in it since: git diff f87eddf6194bdb2dea5498a105566fc498511311 HEAD:spec/SPEC.md -->
+# Alligator v2 – Specifica del protocollo (bozza 0.101)
 
 Obiettivo: RPC peer-to-peer sicuro con **traffico minimo**, implementabile nativamente in
 Rust, Go e JS/TS senza FFI. Successore di Alligator 1.x (secret-handshake +
@@ -453,7 +453,7 @@ La compatibilità con le chiavi e gli indirizzi di Alligator precedenti **non** 
   "alligator/2 net", UTF-8(appKey))`. Protegge solo finché l'`appKey` è segreto.
 - **Discovery**, in quest'ordine:
   1. cache locale dei record di indirizzi,
-  2. mDNS nella LAN (vettori `vectors/mdns.json`). Al posto del peer ID compare ovunque un
+  2. mDNS nella LAN (solo con `mdns`, disattivato per impostazione predefinita, 11.4; vettori `vectors/mdns.json`). Al posto del peer ID compare ovunque un
      **ID oscurato** che cambia ogni giorno:
      `bid = base32(BLAKE2s-128(key = k_net, "mdns" ‖ peer-id ‖ uint32be(Tag)))` con
      `Tag = floor(Unix-Zeit / 86400)` (26 caratteri, minuscoli). Gli estranei senza `appKey`
@@ -1315,7 +1315,8 @@ all'avvio di un servizio, e una chiamata a un tale ID senza un metodo definito d
 - A `$lookup` con qualcosa di diverso da esattamente un peer ID valido (1) si risponde con
   `ERROR 400`. Il **proprio** record lo ottiene ogni peer che può chiamare il nodo
   (in modalità chiusa solo dopo l'ammissione); i record altrui solo con il diritto
-  `$lookup` (8.3, altrimenti `ERROR 403` e una voce `forbidden` nel log di audit). Il
+  `$lookup` (`right("$lookup")` o un `right_prefix` corrispondente, 8.3; altrimenti `ERROR 403`
+  e una voce `forbidden` nel log di audit). Il
   nodo risponde con il record memorizzato (2). Se non ne ha e il peer cercato è
   direttamente connesso con lui, chiede a quest'ultimo il suo proprio record, lo acquisisce
   e lo inoltra (**un solo hop**, mai oltre). A tal fine si considerano soltanto le
@@ -1571,7 +1572,9 @@ quello vuoto) non produce alcun fact: la chiamata allora non è consentita.
 
 **Nomi nei token**: le stringhe in `right`, `right_prefix`, `group` e nelle
 restrizioni (8.6) sono composte solo da lettere ASCII, cifre e `_ . : / -` e
-sono lunghe al massimo 128 byte (`right_prefix("")` è consentito). «Lettera» significa qui
+sono lunghe al massimo 128 byte (`right_prefix("")` è consentito). Unica eccezione è il nome
+`$lookup` (7.1, dalla 0.100): può comparire in `right` e nelle restrizioni, e una chiamata di
+`$lookup` produce i fact con `method("$lookup")`. «Lettera» significa qui
 espressamente ASCII: le classi Unicode dei linguaggi differiscono (Rust, con
 `is_alphabetic`, include caratteri diversi da `\p{L}` in JS e Go), e ogni runtime porta con sé
 una versione di Unicode diversa. Chi emette token DEVE
@@ -2068,8 +2071,8 @@ e possono essere configurati (nomi e intervalli ammessi in 11.4).
 
 | Limite | Raccomandazione | In caso di superamento |
 |---|---|---|
-| Connessioni complessive | 1024 | chiudere subito la nuova connessione |
-| Connessioni per peer ID | 4 | chiudere la nuova connessione |
+| Connessioni complessive (comprese le proprie, dalla 0.101) | 1024 | chiudere subito la nuova connessione; il nodo allora non ne apre nessuna propria (errore `limit`) |
+| Connessioni per peer ID (comprese le proprie, dalla 0.101) | 4 | chiudere la nuova connessione; il nodo allora non ne apre nessuna propria (errore `limit`) |
 | Connessioni per indirizzo IPv4 o per /64 IPv6 (IPv4 in IPv6, `::ffff:a.b.c.d`, conta come IPv4; le connessioni sul trasporto locale non contano, 11.1; dietro un proxy di `ws.trustedProxies` conta l'IP inoltrato, 3.1) | 16 | chiudere la nuova connessione |
 | handshake in corso contemporaneamente | 64 | chiudere la nuova connessione |
 | nuovi handshake per IP (escluso il trasporto locale, 11.1) | 10 al secondo | chiudere la nuova connessione |
@@ -2087,9 +2090,9 @@ e possono essere configurati (nomi e intervalli ammessi in 11.4).
 | Cache dei manifest | 1 000 voci | rimuovere quelle usate meno di recente |
 | Record di indirizzi | 16 indirizzi, 1 KB (senza `static-ek`) | scartare il record |
 | Cache delle chiavi ML-KEM statiche | 10 000 voci | rimuovere quelle usate meno di recente |
-| Recupero di chiavi statiche (4.1) per IP | 10 al minuto | chiudere la connessione senza risposta |
+| Recupero di chiavi statiche (4.1) per IP (escluso il trasporto locale) | 10 al minuto | chiudere la connessione senza risposta; voce `rejected` con `keyFetch` (9.3) |
 | Ricostruzione per chiavi statiche (4.1) | 2 per richiesta di connessione | errore di connessione |
-| tentativi di connessione contemporanei (13.1) | 8 | attendere |
+| tentativi di connessione contemporanei (13.1; tramite un relay solo uno) | 8 | attendere, nell'ordine in cui sono partiti |
 | `node.nat.dialback` per chiamante | 4 al minuto, lo stesso indirizzo 1 volta | `ERROR 429` |
 | `node.nat.dialback` contemporanei nel nodo | 4 | `ERROR 429` |
 | `node.load.watch` per connessione | 1 | `ERROR 429` |
@@ -2105,7 +2108,7 @@ e possono essere configurati (nomi e intervalli ammessi in 11.4).
 | Esecuzione di un workflow | 100 passi, 60 s, 16 sottochiamate parallele, 8 MB, 10 000 unità di costo CEL | `ERROR 500` (12.4) |
 | Workflow per flow host | 1000 | rifiutare `admin.flows.put` con `ERROR 429` |
 | esecuzioni di workflow contemporanee per host | 256 | `ERROR 429` |
-| Tentativi di connessione per IP di destinazione | 10 al minuto | saltare il tentativo |
+| Tentativi di connessione per IP di destinazione (IPv6 per /64, compresi i suggerimenti dell'applicazione) | 10 al minuto | saltare il tentativo |
 
 Sulla valutazione Datalog: per il limite dei fatti le librerie contano tutti i fatti della
 valutazione, anche quelli locali (8.4, fino a 10 000) e quelli della chiamata, ma li
@@ -2181,6 +2184,7 @@ connessione.
     | `conn` | CBOR o frame non validi, regola di 5.1 violata | `protocol` | sì | sì |
     | `rejected` | limite prima dell'handshake (9.2) | `total`, `handshakes`, `ip`, `rate` | no | sì |
     | `rejected` | limite per peer dopo l'HELLO (9.2) | `peer` | sì | sì |
+    | `rejected` | recupero di chiavi statiche per IP (9.2, dalla 0.101) | `keyFetch` | sì | sì |
     | `rejected` | scadenza dell'ammissione superata (8.10) | `admission` | sì | sì |
     | `invite` | riscatto di un invito con `$invite` (2, dalla 0.83; scritto dalla 0.84) | motivo `ok`, `unknown`, `expired`, `used`, `declined`, `rate`, per un invito noto ` <id>`; mai il codice | sì | no |
     | `dropped` | prima voce dopo quelle scartate (rate limit) | numero come testo | no | no |
@@ -2587,7 +2591,8 @@ il controllo secondo questa sezione.
 | `profile` | no | `pq` | `pq` o `classic` |
 | `listen` | no | `[]` | testo multiaddr `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` o `/dns6/…`, seguito da `/tcp/<port>`; dalla 0.87 poi facoltativamente `/ws` o `/tls/ws` e quindi facoltativamente `/http-path/<pfad>` (3.1). Una voce con `/tls/ws` (scritta anche come `/wss`) richiede `ws.tls` (altrimenti `conflict` su questa voce). `/ip4/0.0.0.0/…` ascolta solo su IPv4, `/ip6/::/…` solo su IPv6 (dalla 0.79, PLANUNG J1); per entrambe le famiglie due voci, volentieri con la stessa porta |
 | `announce` | no | `null` | indirizzi del proprio record (2): lista di testi multiaddr (sottoinsieme di 2), al massimo 16, nessuno doppio; `null` = quelli pubblici di `listen`. In `admin.config.get`, non in `.set` |
-| `mdns` | no | `true` | `true` o `false`: rispondere nella LAN alle richieste dell'ID oscurato (2). In `admin.config.get`, non in `.set` |
+| `mdns` | no | disattivato | mDNS nella LAN (2, dalla 0.100): `true` = `{"answer": true, "ask": true}`, `false` o assente = entrambi disattivati, oppure un oggetto con `answer` (rispondere alle richieste dell'ID oscurato) e `ask` (chiedere da sé quando serve una connessione; dopo una ricerca senza risposta, nessun'altra per lo stesso peer per 10 min); parti mancanti `false`. Errori `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` con `metadata: 2` è un errore `conflict` su `mdns`. `admin.config.get` mostra sempre l'oggetto; non in `.set` |
+| `connect` | no | attivato | Come il nodo cerca gli indirizzi di un peer quando gli serve una connessione (2, dalla 0.100): `true` o assente = `{"pkarr": true, "lookup": true}`, `false` = entrambi disattivati, oppure un oggetto con `pkarr` (consultare i relay sotto `pkarr`, mai al livello di metadati 2) e `lookup` (`$lookup` presso al massimo tre peer connessi, prima i relay); parti mancanti `true`. Errori come per `nat`. `admin.config.get` mostra sempre l'oggetto; non in `.set` |
 | `pkarr` | no | `[]` | Al massimo 8 URL di relay pkarr (`http://` o `https://`, poi un host; al massimo 256 caratteri, ASCII visibile senza `?` e `#`); vuoto = pkarr disattivato (2, 14.2). Con `metadata: 2` è un errore (`conflict`). In `admin.config.get`, non in `.set` |
 | `roots` | no | `[]` | root ID in forma testuale (8.11) o oggetti `{"id", "scope"}` con ambito (8.12, dalla 0.96; la forma `{"id", "groups"}` della 0.82 è un errore `unknown`), nessun ID doppio, neppure nelle due forme; nel profilo `pq` nessuno di `classic`. Errori con percorso: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; chiave sconosciuta `roots[i].x` o `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` o `…groups[j]` `format`/`duplicate`, più di 32 `range` |
 | `mode` | no | `closed` | `closed` o `open` (8.10) |
@@ -2616,6 +2621,8 @@ il controllo secondo questa sezione.
 | `idleTimeoutS` | 300 | 0–86 400 (0 = mai) | | `datalogIterations` | 100 | 1–10 000 |
 | `inboundCalls` | 64 | 1–4096 | | `datalogTimeMs` | 5 | 1–1000 |
 | `admissionS` | 10 | 1–60 (scadenza fino all'ammissione, 8.10) | | `handlerTimeoutS` | 300 | 0–86 400 (0 = mai; durata massima, 4) |
+| `dials` | 8 | 1–256 (tentativi di connessione contemporanei, 13.1; dalla 0.101) | | `dialsPerIp` | 10 | 1–1000 (tentativi al minuto per IP di destinazione; dalla 0.101) |
+| `keyFetchesPerIp` | 10 | 1–10 000 (recuperi di chiavi statiche al minuto per IP, 4.1; dalla 0.101) | | | | |
 
 - **Rigoroso**: le chiavi sconosciute, anche in `limits`, sono errori; così emergono gli
   errori di battitura. I valori mancanti ricevono il valore predefinito.
@@ -2867,7 +2874,11 @@ la connessione, la mantiene e la ristabilisce.
   punching (13.4).
 - **Riconnessione**: il tempo di attesa tra i tentativi verso lo stesso peer cresce in modo
   esponenziale (1 s, 2 s, 4 s … al massimo 5 min) con ±20 % di casualità. Dopo un successo
-  ricomincia da 1 s.
+  ricomincia da 1 s. Inizia dopo un tentativo di connessione fallito, non dopo la fine di una
+  connessione. Finché è in corso, il gestore non contatta questo peer: chi ne ha bisogno
+  riceve subito l'errore `backoff` con il tempo residuo, senza traffico di rete. Nuovi
+  suggerimenti lo annullano (dalla 0.101): un indirizzo dell'applicazione che non c'era
+  nell'ultimo tentativo, o un record del peer con `seq` più alto.
 - **Nessuna ripetizione automatica**: le chiamate aperte di una connessione interrotta
   terminano localmente con `502` (5.1). Il gestore PUÒ ripetere autonomamente una chiamata
   soltanto se il metodo è contrassegnato in `$describe` come `"idempotent": true` (7.2), o
@@ -3503,6 +3514,8 @@ esplicitamente:
 
 - modalità chiusa (8.10), livello di metadati 1 (5.3), profilo `pq`;
 - **pkarr disattivato**: pkarr pubblica in una DHT mondiale (2);
+- **mDNS disattivato** (dalla 0.100): né rispondere né chiedere finché `mdns` non lo attiva
+  (11.4); nella LAN una domanda rivela chi si sta cercando, una risposta che il nodo c'è;
 - **relay solo da un elenco configurato** (13.3), nessun relay trovato automaticamente;
 - rapporti di carico disattivati; se attivati, solo verso peer autorizzati (13.5);
 - i gruppi dei fornitori (13.5) solo dal vivo: nessun log, nessuna scrittura su disco, non
@@ -5202,6 +5215,36 @@ present-args    = [[* token-ref]]
 ```
 
 ## Appendice D: Modifiche
+
+### 0.100 → 0.101 (tempo di attesa e limiti del gestore delle connessioni, PLANUNG 4f.4)
+
+- **13.1**: Durante il tempo di attesa dopo un tentativo di connessione fallito arriva subito
+  l'errore `backoff` con il tempo residuo, senza traffico di rete. Nuovi suggerimenti lo
+  annullano: un nuovo indirizzo dell'applicazione o un record con `seq` più alto.
+- **9.2, 11.4**: Nuovi limiti `limits.dials` (8, 1–256), `limits.dialsPerIp` (10,
+  1–1000) e `limits.keyFetchesPerIp` (10, 1–10 000); `vectors/config.json` ora ha 141
+  casi. Le connessioni proprie contano per `connections` e `connectionsPerPeer`; quando uno
+  dei due è raggiunto, il nodo non apre connessioni (errore `limit`). Il limite al recupero di
+  chiavi statiche per IP (10 al minuto) è ora implementato (PLANUNG Q9).
+- **9.3**: Voce `rejected` con `keyFetch` quando un recupero di chiavi statiche supera il
+  limite per IP.
+
+### 0.99 → 0.100 (trovare indirizzi, PLANUNG 4f.3)
+
+- **11.4, 14.2**: `mdns` è un oggetto `{"answer", "ask"}` (sempre anche `true`/`false`) ed è
+  **disattivato per impostazione predefinita** (prima `true`; decisione dell'utente su VM22,
+  in 14.2 tra le impostazioni predefinite). `ask` con il livello di metadati 2 è un errore
+  `conflict`. Nuova chiave `connect` con `pkarr` e `lookup` (entrambi attivi per
+  impostazione predefinita). `admin.config.get` li mostra entrambi come oggetto;
+  `vectors/config.json` ora ha 138 casi.
+- **8.3, 7.1**: Contraddizione risolta: 7.1 richiede il diritto `$lookup` per i record
+  altrui, ma 8.3 non ammetteva `$` nei nomi, e i nomi di metodo con `$` non producevano alcun
+  fact (8.5). Così nessuno otteneva mai record altrui attraverso la rete. Ora `$lookup` è
+  l'unico nome con `$` ammesso in `right` e nelle restrizioni.
+- Nella scelta delle connessioni: le connessioni sul trasporto locale (11.1) restano fuori
+  dalla regola di 5.2. Il nodo non ne chiude nessuna perché si aggiunge una connessione di
+  rete della stessa identità, e preferisce una connessione di rete finché ce n'è una
+  (PLANUNG 4f.3, riscontro 4 da 4c.8). Il testo in 5.2 segue con 4f.9.
 
 ### 0.98 → 0.99 (ricaricamento dei certificati in base al contenuto, PLANUNG ZBB6; nome della crate del comando, PUB1)
 
