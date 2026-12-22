@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+# copies of spec/SPEC.md and the app's help texts, made by scripts/sync.ts
+.generated/
+next-env.d.ts
+*.tsbuildinfo
+.env*.local
+npm-debug.log*

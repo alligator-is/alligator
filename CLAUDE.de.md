@@ -18,6 +18,7 @@ Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 | `ui/` | Desktop-App: React in `ui/src/`, Rust-Teil in `ui/src-tauri/` (Crate `alligator-ui`) |
 | `interop/` | Prüfungen über alle drei Sprachen |
 | `examples/` | Beispiele (Knoten, Browser) |
+| `website/` | Website alligator.is: statischer Export mit Next.js, liest beim Bauen `spec/SPEC.md` und die Hilfetexte der App |
 
 Cargo-Workspace und `target/` liegen im Wurzelordner.
 
@@ -31,6 +32,7 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 | App prüfen | `cd ui && npm run check && npm test` |
 | App bauen | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | Abnahme der App | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); die App darf dabei nicht laufen |
+| Website | `cd website && npm ci && npm run build` → `website/out/`; Vorschau `npm run serve` |
 | Interop | `node interop/run.ts` (baut die Treiber selbst); Teile einzeln, z. B. `node interop/websocket.ts` |
 
 - In einem neuen Worktree fehlen die npm-Pakete: zuerst `npm ci` in `js/` und `ui/`.

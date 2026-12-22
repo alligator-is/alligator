@@ -1,0 +1,86 @@
+/* Running text: the specification, examples and help. */
+.prose {
+	min-width: 0;
+	overflow-wrap: break-word;
+}
+
+.prose p,
+.prose ul,
+.prose ol {
+	margin: 0.7em 0;
+}
+
+.prose li {
+	margin: 0.25em 0;
+}
+
+.prose li > p {
+	margin: 0.3em 0;
+}
+
+.prose :not(pre) > code {
+	background: rgba(0, 0, 0, 0.09);
+	padding: 0.05em 0.25em;
+}
+
+.prose blockquote {
+	margin: 1em 0;
+	padding: 0 0 0 1em;
+	border-left: 4px solid var(--black);
+}
+
+.prose hr {
+	border: 0;
+	border-top: 1px solid var(--black);
+	margin: 2em 0;
+}
+
+.scroll {
+	overflow-x: auto;
+	margin: 1em 0;
+}
+
+.prose table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.833em;
+}
+
+.prose th {
+	background: var(--black);
+	color: var(--white);
+	text-align: left;
+	padding: 0.25em 0.5em;
+	vertical-align: bottom;
+}
+
+.prose td {
+	padding: 0.3em 0.5em;
+	vertical-align: top;
+}
+
+.prose tbody tr:nth-child(even) {
+	background: var(--stripe);
+}
+
+.prose tbody tr:hover {
+	background: var(--hover);
+}
+
+.prose .anchor {
+	margin-left: 0.4em;
+	text-decoration: none;
+	font-weight: 400;
+	opacity: 0;
+}
+
+.prose :is(h2, h3, h4):hover .anchor,
+.prose .anchor:focus-visible {
+	opacity: 1;
+}
+
+@media (hover: none) {
+	.prose .anchor {
+		opacity: 1;
+	}
+}

@@ -14,7 +14,7 @@ Umsetzung in TypeScript, Go und Rust.
 - `go/` – Bibliothek in Go (Referenz für die Testvektoren), Programm `alligator-node`
 - `rust/` – Bibliothek (Crate `alligator`)
 - `cli/` – der Befehl `alligator` (Rust, nutzt `rust/`)
-- `interop/` – Tests über die Sprachen hinweg; `examples/` – Beispiele
+- `interop/` – Tests über die Sprachen hinweg; `examples/` – Beispiele; `website/` – die Website alligator.is
 - `ui/` – Desktop-App mit Tauri und React (Befehl `alligator ui`)
 
 Rust ist ein Workspace im Wurzelordner (`Cargo.toml`, `Cargo.lock`, `target/`).
@@ -38,13 +38,13 @@ Interop (jede Sprache als Client gegen jede als Server, beide Profile):
 
 ## Lizenz
 
-- Code (`js/`, `go/`, `rust/`, `cli/`, `ui/` mit `ui/src-tauri/`, `interop/`, `examples/`):
-  nach Wahl unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE), kurz
+- Code (`js/`, `go/`, `rust/`, `cli/`, `ui/` mit `ui/src-tauri/`, `interop/`, `examples/`,
+  `website/`): nach Wahl unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE), kurz
   `MIT OR Apache-2.0`. Auch kommerzielle Nutzung ist erlaubt; Apache-2.0 enthält zusätzlich
   eine Patentlizenz.
-- Spezifikation und Dokumentation (`spec/`, die README-Dateien): [CC BY 4.0](spec/LICENSE),
-  Weitergabe und Bearbeitung mit Namensnennung. Codebeispiele darin dürfen auch unter
-  `MIT OR Apache-2.0` verwendet werden.
+- Spezifikation und Dokumentation (`spec/`, die README-Dateien, die Texte der Website):
+  [CC BY 4.0](spec/LICENSE), Weitergabe und Bearbeitung mit Namensnennung. Codebeispiele darin
+  dürfen auch unter `MIT OR Apache-2.0` verwendet werden.
 - Testvektoren (`spec/vectors/*.json`): [CC0 1.0](spec/vectors/LICENSE), ohne Bedingungen,
   damit andere Implementierungen sie in ihre Tests übernehmen können.
 - Beiträge: Was jemand zur Aufnahme beiträgt, steht ohne weitere Bedingungen unter denselben

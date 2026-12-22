@@ -62,6 +62,7 @@ The protocol is a draft (SPEC 0.97). Nothing is published as a package yet.
 | `ui/` | desktop app with Tauri and React (command `alligator ui`) |
 | `interop/` | tests across the languages |
 | `examples/` | examples |
+| `website/` | the website alligator.is (Next.js, static export for GitHub Pages) |
 
 Rust is a workspace in the root folder (`Cargo.toml`, `Cargo.lock`, `target/`).
 
@@ -88,12 +89,12 @@ Acceptance of the app (it clicks through the real app): `cd ui && npm run accept
 
 ## License
 
-- **Code** (`js/`, `go/`, `rust/`, `cli/`, `ui/` with `ui/src-tauri/`, `interop/`, `examples/`):
-  at your option [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), short `MIT OR Apache-2.0`.
-  Commercial use is allowed. Apache-2.0 also includes a patent license.
-- **Specification and documentation** (`spec/`, the README files): [CC BY 4.0](spec/LICENSE).
-  You may share and adapt them with attribution. Code examples in them may also be used under
-  `MIT OR Apache-2.0`.
+- **Code** (`js/`, `go/`, `rust/`, `cli/`, `ui/` with `ui/src-tauri/`, `interop/`, `examples/`,
+  `website/`): at your option [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), short
+  `MIT OR Apache-2.0`. Commercial use is allowed. Apache-2.0 also includes a patent license.
+- **Specification and documentation** (`spec/`, the README files, the texts of the website):
+  [CC BY 4.0](spec/LICENSE). You may share and adapt them with attribution. Code examples in them
+  may also be used under `MIT OR Apache-2.0`.
 - **Test vectors** (`spec/vectors/*.json`): [CC0 1.0](spec/vectors/LICENSE), without
   conditions, so other implementations can take them into their tests.
 - **Contributions:** anything submitted for inclusion is under the same licenses (code under

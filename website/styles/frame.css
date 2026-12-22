@@ -1,0 +1,111 @@
+/* The card with header and footer: centred, thin black border and the shadow of the old `.Login`. */
+.card {
+	box-sizing: border-box;
+	max-width: 1000px;
+	margin: 2em auto 0;
+	padding: 2em 1em 1em;
+	border: 1px solid var(--black);
+	box-shadow: var(--shadow);
+	background: var(--white);
+}
+
+.card:has(.wide) {
+	max-width: 1500px;
+}
+
+@media (max-width: 40em) {
+	.card {
+		margin-top: 0.5em;
+		padding: 1em 0.75em 0.75em;
+	}
+}
+
+.site-header {
+	text-align: center;
+	border-bottom: 1px solid var(--black);
+	padding-bottom: 1em;
+}
+
+.site-header .logo {
+	display: inline-block;
+	line-height: 0;
+}
+
+.site-header .logo:hover {
+	background: none;
+}
+
+.site-header .logo img {
+	display: block;
+	width: 380px;
+	max-width: 100%;
+	height: auto;
+}
+
+.nav {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 0.5em;
+	list-style: none;
+	margin: 1em 0 0;
+	padding: 0;
+}
+
+.nav a {
+	display: block;
+	background: var(--black);
+	color: var(--white);
+	font-weight: 700;
+	padding: 0.3em 1.2em;
+	text-decoration: none;
+}
+
+.nav a:hover,
+.nav a:focus-visible {
+	background: var(--hover);
+	color: var(--black);
+}
+
+.nav a[aria-current="page"] {
+	background: var(--white);
+	color: var(--black);
+	box-shadow: inset 0 0 0 2px var(--black);
+}
+
+.nav a[aria-current="page"]:hover {
+	background: var(--hover);
+}
+
+@media (max-width: 40em) {
+	.nav {
+		display: grid;
+		grid-template-columns: 1fr 1fr;
+	}
+
+	.nav a {
+		padding: 0.4em 0.5em;
+		text-align: center;
+	}
+}
+
+main {
+	display: block;
+	min-height: 40vh;
+}
+
+.site-footer {
+	border-top: 1px solid var(--black);
+	margin-top: 3em;
+	padding-top: 1em;
+	font-size: 0.833em;
+}
+
+.site-footer p {
+	margin: 0.3em 0;
+}
+
+.site-footer ul {
+	margin: 0.3em 0;
+	padding-left: 1.2em;
+}

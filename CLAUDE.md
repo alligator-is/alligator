@@ -18,6 +18,7 @@ who may call what. There are three native implementations (TypeScript, Go, Rust)
 | `ui/` | desktop app: React in `ui/src/`, Rust part in `ui/src-tauri/` (crate `alligator-ui`) |
 | `interop/` | checks across all three languages |
 | `examples/` | examples (node, browser) |
+| `website/` | website alligator.is: Next.js static export, reads `spec/SPEC.md` and the app's help texts when built |
 
 The Cargo workspace and `target/` are in the root folder.
 
@@ -31,6 +32,7 @@ The Cargo workspace and `target/` are in the root folder.
 | Check the app | `cd ui && npm run check && npm test` |
 | Build the app | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | App acceptance | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); the app must not be running |
+| Website | `cd website && npm ci && npm run build` → `website/out/`; preview `npm run serve` |
 | Interop | `node interop/run.ts` (builds the drivers itself); single parts, e.g. `node interop/websocket.ts` |
 
 - A new worktree has no npm packages: run `npm ci` in `js/` and `ui/` first.

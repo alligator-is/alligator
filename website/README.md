@@ -1,0 +1,89 @@
+# Website alligator.is
+
+The website of Alligator v2: a short overview, the specification, the help of the desktop app,
+examples and downloads. Next.js (App Router) with React, Fluent UI v9 and Lucide icons, built as a
+static export for GitHub Pages under the custom domain `alligator.is`.
+
+## Build
+
+Node.js 22.18 or newer (the scripts in `scripts/` are TypeScript run by Node directly).
+
+```
+cd website
+npm ci
+npm run build      # sync the sources, then next build → out/
+npm run serve      # serve out/ like GitHub Pages at http://127.0.0.1:3211/
+npm run dev        # development server at http://127.0.0.1:3210/
+npm run check      # type check
+```
+
+`out/` is the whole site: plain HTML, CSS, JS and pictures, no server needed.
+
+## Sources
+
+The site has no copy of its texts. `npm run build`, `dev` and `check` first run `npm run sync`
+(`scripts/sync.ts`), which reads from the repository and writes `.generated/` (not checked in):
+
+| Read | Written | Used by |
+|---|---|---|
+| `spec/SPEC.md` | `.generated/spec/SPEC.md` | `/spec/`, rendered with `marked` at build time |
+| `ui/src/services/help.ts` (`GUIDES`, `TERMS`), `ui/src/texts/<lang>.ts` (`help.*`, `workspace.*`) | `.generated/help.json` | `/help/`, `/<lang>/help/…` |
+
+The repository is found through `ALLIGATOR_REPO`, relative to `website/`; the default is `..`.
+To build from another checkout, set it in the environment or in `website/.env.local`
+(not checked in), e.g. `ALLIGATOR_REPO=../../other-checkout`. The script only reads there.
+
+The help has one route per language whose texts file exists (`de`, `en`, later `fr`, `it`, `es`);
+a text missing in a language falls back to English, as in the app.
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `app/` | routes: `/`, `/spec/`, `/help/`, `/[lang]/help/`, `/[lang]/help/[guide]/`, `/examples/`, `/examples/[slug]/`, `/downloads/`, `/go/` |
+| `components/` | header, footer, code block, search, contents, Fluent provider |
+| `lib/` | loading the sources (`spec.ts`, `help.ts`), data of the pages (`examples.ts`, `install.ts`, `site.ts`), the look (`look.ts`, `theme.ts`) |
+| `styles/` | plain CSS: base, frame (card, header, footer), blocks, prose, specification |
+| `scripts/` | `sync.ts` (sources), `serve.ts` (serve `out/` locally) |
+| `public/` | `logo.png`, `favicon.png`, `CNAME` |
+
+## Look
+
+The look of the old alligator.is: Source Code Pro (self-hosted with `@fontsource`, no Google
+Fonts), black on white, 22px text, light 57.2px headings, a centred card with a thin black border
+and shadow, inputs and buttons as black blocks with white bold text and square corners,
+greenyellow (`#adff2f`) on hover and keyboard focus.
+
+- `lib/look.ts`: the colours and sizes;
+- `lib/theme.ts`: the Fluent theme (monospace, black and white, no rounded corners);
+- `components/fluent-hooks.ts`: restyles Fluent buttons, inputs and labels
+  (`customStyleHooks_unstable`);
+- `components/providers.tsx`: renders the Fluent styles at build time into the page
+  (`RendererProvider`, `SSRProvider`, `renderToStyleElements` via `useServerInsertedHTML`), so a
+  page never shows unstyled first.
+
+## Screenshots
+
+The help pages leave room for a screenshot of the app per guide (`components/screenshot.tsx`).
+The acceptance of the app can make them (`ui/public/help/`, not checked in); they are not
+published yet.
+
+## Go vanity import
+
+`/` and `/go/` carry
+`<meta name="go-import" content="alligator.is git https://github.com/alligator-is/alligator">`,
+so `go get alligator.is/go` finds the module in the folder `go/` of the repository once it is
+public.
+
+## Publishing
+
+`.github/workflows/pages.yml` (in the root of the repository) builds `website/` and publishes
+`website/out/` with GitHub Pages (`configure-pages`, `upload-pages-artifact`, `deploy-pages`).
+It runs on pushes to `master` that change the site or its sources. In the repository settings,
+Pages needs "GitHub Actions" as source and `alligator.is` as custom domain; the site itself is
+public even if the repository is private.
+
+## License
+
+Code `MIT OR Apache-2.0`, texts CC BY 4.0, like the rest of the repository. The name “Alligator”
+is not licensed.
