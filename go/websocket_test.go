@@ -672,16 +672,29 @@ func TestWSTLS(t *testing.T) {
 	if _, err := dialWSAddr(t, n.port, "/ws"); err == nil {
 		t.Fatal("/ws against TLS")
 	}
-	// new files are loaded without restart
+	// new files are loaded without restart, also with the old modification time: a copy can
+	// keep it and its steps are coarse (PLANUNG ZBB6)
+	oldCert, _ := os.Stat(certFile)
+	oldKey, _ := os.Stat(keyFile)
 	pool2 := writeTestCert(t, certFile, keyFile)
-	later := time.Now().Add(time.Minute)
-	os.Chtimes(certFile, later, later)
-	os.Chtimes(keyFile, later, later)
+	os.Chtimes(certFile, oldCert.ModTime(), oldCert.ModTime())
+	os.Chtimes(keyFile, oldKey.ModTime(), oldKey.ModTime())
 	if err := dialWSS(t, n.port, pool2); err != nil {
 		t.Fatalf("new certificate: %v", err)
 	}
 	if err := dialWSS(t, n.port, pool); err == nil {
 		t.Fatal("old certificate still served")
+	}
+	// half written (only the certificate is new): the old pair stays (PLANUNG WSB11)
+	key3 := filepath.Join(dir, "key3.pem")
+	pool3 := writeTestCert(t, certFile, key3)
+	if err := dialWSS(t, n.port, pool2); err != nil {
+		t.Fatalf("half written pair taken: %v", err)
+	}
+	k3, _ := os.ReadFile(key3)
+	os.WriteFile(keyFile, k3, 0o600)
+	if err := dialWSS(t, n.port, pool3); err != nil {
+		t.Fatalf("complete pair not taken: %v", err)
 	}
 }
 

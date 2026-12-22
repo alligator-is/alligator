@@ -15,9 +15,9 @@ use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use sha1::{Digest, Sha1};
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Shutdown, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use tokio::io::{
     AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, ReadHalf, WriteHalf,
 };
@@ -709,15 +709,25 @@ fn provider() -> Arc<CryptoProvider> {
         .clone()
 }
 
-/// Certificate and key from PEM files; the key must fit the certificate.
-fn load_certified(cert: &PathBuf, key: &PathBuf) -> Result<Arc<CertifiedKey>, String> {
-    let certs = CertificateDer::pem_file_iter(cert)
-        .and_then(|i| i.collect::<Result<Vec<_>, _>>())
+/// Certificate and key file (PEM) as read.
+type PemPair = (Vec<u8>, Vec<u8>);
+
+/// Certificate and key file as they are now; an error names the file.
+fn read_pair(cert: &Path, key: &Path) -> Result<PemPair, String> {
+    let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
+    Ok((read(cert)?, read(key)?))
+}
+
+/// Certificate and key from the PEM read from `cert` and `key`; the key must fit the
+/// certificate.
+fn load_certified(pem: &PemPair, cert: &Path, key: &Path) -> Result<Arc<CertifiedKey>, String> {
+    let certs = CertificateDer::pem_slice_iter(&pem.0)
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("{}: {e}", cert.display()))?;
     if certs.is_empty() {
         return Err(format!("{}: no certificate", cert.display()));
     }
-    let k = PrivateKeyDer::from_pem_file(key).map_err(|e| format!("{}: {e}", key.display()))?;
+    let k = PrivateKeyDer::from_pem_slice(&pem.1).map_err(|e| format!("{}: {e}", key.display()))?;
     let signer = provider()
         .key_provider
         .load_private_key(k)
@@ -730,30 +740,31 @@ fn load_certified(cert: &PathBuf, key: &PathBuf) -> Result<Arc<CertifiedKey>, St
 
 /// Serves the certificate and loads it again when one of the files changed (checked at every
 /// TLS handshake, WS17); a pair that does not load (yet) keeps the old one (PLANUNG WSB11).
+/// A change is a change of the content, not of the modification time: a copy keeps the time
+/// of its source (Windows, `cp -p`) and the time has coarse steps, so a new pair could look
+/// unchanged (PLANUNG ZBB6).
 #[derive(Debug)]
 struct CertReloader {
     cert: PathBuf,
     key: PathBuf,
-    now: Mutex<(Option<SystemTime>, Option<SystemTime>, Arc<CertifiedKey>)>,
-}
-
-impl CertReloader {
-    fn stamps(&self) -> (Option<SystemTime>, Option<SystemTime>) {
-        let m = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
-        (m(&self.cert), m(&self.key))
-    }
+    /// The files as last read, and the pair in use.
+    now: Mutex<(PemPair, Arc<CertifiedKey>)>,
 }
 
 impl ResolvesServerCert for CertReloader {
     fn resolve(&self, _: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
         let mut now = self.now.lock().unwrap();
-        let s = self.stamps();
-        if (now.0, now.1) != s
-            && let Ok(ck) = load_certified(&self.cert, &self.key)
+        // a file missing for a moment (replaced by renaming) keeps the old pair too
+        if let Ok(pem) = read_pair(&self.cert, &self.key)
+            && pem != now.0
         {
-            *now = (s.0, s.1, ck);
+            if let Ok(ck) = load_certified(&pem, &self.cert, &self.key) {
+                now.1 = ck;
+            }
+            // a half written pair is tried again only when the files change again
+            now.0 = pem;
         }
-        Some(now.2.clone())
+        Some(now.1.clone())
     }
 }
 
@@ -769,16 +780,13 @@ impl std::fmt::Debug for WsTlsServer {
 
 /// TLS for a listener from certificate and key (PEM); fails if they do not load now.
 pub fn ws_tls_server(cert: PathBuf, key: PathBuf) -> Result<WsTlsServer, String> {
+    let pem = read_pair(&cert, &key)?;
+    let ck = load_certified(&pem, &cert, &key)?;
     let r = CertReloader {
-        now: Mutex::new((None, None, load_certified(&cert, &key)?)),
+        now: Mutex::new((pem, ck)),
         cert,
         key,
     };
-    let s = r.stamps();
-    {
-        let mut now = r.now.lock().unwrap();
-        (now.0, now.1) = s;
-    }
     let mut cfg = rustls::ServerConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?

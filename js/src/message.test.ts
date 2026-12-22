@@ -52,6 +52,16 @@ function linkPair(): { a: (ev: MessageEvents) => MessageLink; b: (ev: MessageEve
 	return { a: make(ends[0], ends[1]), b: make(ends[1], ends[0]), ends };
 }
 
+/**
+ * Waits at most `max` turns of the event loop until `ok` holds; counts turns, not time. The
+ * transport above delivers in `setImmediate`, but a timer can fire first: it starts counting
+ * at once, while the rest of the current phase may still run long under load (PLANUNG OF1).
+ */
+async function turns(ok: () => boolean, max = 100): Promise<boolean> {
+	for (let i = 0; i < max && !ok(); i++) await new Promise((r) => setImmediate(r));
+	return ok();
+}
+
 function configs(): { client: HandshakeConfig; server: AcceptOptions } {
 	return {
 		client: { profile: "pq", appKey: "test", seed: seed(1), remote: createIdentity(seed(2), "pq").peerId },
@@ -125,14 +135,15 @@ test("backpressure: the transport is paused while nobody reads", async () => {
 	const sb: Socket = messageSocket(p.b);
 	sb.pause();
 	for (let i = 0; i < 64; i++) sa.write(Uint8Array.of(0xff, 0xff, ...new Uint8Array(65535)));
-	// under the load of the whole suite 50 ms were not always enough
-	for (let i = 0; i < 100 && p.ends[1].pauses === 0; i++) await new Promise((r) => setTimeout(r, 20));
-	assert.ok(p.ends[1].pauses > 0, "paused");
+	// in turns of the event loop, not in ms: this test may start in the check phase (the
+	// previous one ends through the transport's setImmediate), then its deliveries come only in
+	// the next one, and a timer set here could fire before them once the 63 queued writes run long
+	assert.ok(await turns(() => p.ends[1].pauses > 0), "paused");
 	assert.ok(p.ends[1].queue.length > 0, "messages wait in the transport");
 	let got = 0;
 	sb.on("data", (b: Buffer) => (got += b.length));
 	sb.resume();
-	await new Promise((r) => setTimeout(r, 100));
+	await turns(() => got >= 64 * 65537);
 	assert.equal(got, 64 * 65537);
 	sa.destroy();
 	sb.destroy();

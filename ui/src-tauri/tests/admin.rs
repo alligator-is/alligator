@@ -12,6 +12,20 @@ fn temp_dir(name: &str) -> PathBuf {
     d
 }
 
+/// `, "local": …` for node.json: on Windows a pipe of this test process. The default
+/// `\\.\pipe\alligator-<peer-id>` follows from the fixed seed and is the same in every process,
+/// so a second run of these tests at the same time (another checkout, another session) holds
+/// the name and `run_node` fails at once (PLANUNG OF1). Elsewhere `node.sock` next to node.json,
+/// as by default.
+fn local(name: &str) -> String {
+    if cfg!(windows) {
+        let pipe = format!(r"\\.\pipe\alligator-ui-test-{name}-{}", std::process::id());
+        format!(r#", "local": {}"#, serde_json::Value::from(pipe))
+    } else {
+        String::new()
+    }
+}
+
 fn network(
     ticket: Option<&str>,
     peer: Option<&str>,
@@ -83,7 +97,10 @@ async fn connect_call_describe() {
     std::fs::write(dir.join("node.seed"), "22".repeat(32)).unwrap();
     std::fs::write(
         dir.join("node.json"),
-        r#"{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "pq", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false}"#,
+        format!(
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "pq", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false{}}}"#,
+            local("connect")
+        ),
     )
     .unwrap();
     let n = run_node(&dir.join("node.json"), RunOptions::default())
@@ -154,7 +171,10 @@ async fn load_node(seed: u8, name: &'static str) -> (alligator::run::RunningNode
     std::fs::write(dir.join("node.seed"), format!("{seed:02x}").repeat(32)).unwrap();
     std::fs::write(
         dir.join("node.json"),
-        r#"{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "load": true}"#,
+        format!(
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "load": true{}}}"#,
+            local(&format!("balance-{name}"))
+        ),
     )
     .unwrap();
     let methods = vec![ServiceMethod {
@@ -271,8 +291,9 @@ async fn zone_node(
     std::fs::write(
         dir.join("node.json"),
         format!(
-            r#"{{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "roots": ["{}"]}}"#,
-            alligator::roots::root_id_text(&root.root_id)
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "roots": ["{}"]{}}}"#,
+            alligator::roots::root_id_text(&root.root_id),
+            local(&format!("zone-{name}"))
         ),
     )
     .unwrap();
@@ -409,7 +430,10 @@ async fn streams_and_admin_ops() {
     std::fs::write(dir.join("node.seed"), "44".repeat(32)).unwrap();
     std::fs::write(
         dir.join("node.json"),
-        r#"{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "pq", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false}"#,
+        format!(
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "pq", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false{}}}"#,
+            local("streams")
+        ),
     )
     .unwrap();
     let n = run_node(&dir.join("node.json"), RunOptions::default())
@@ -624,7 +648,10 @@ async fn files_over_streams() {
     std::fs::write(dir.join("node.seed"), "45".repeat(32)).unwrap();
     std::fs::write(
         dir.join("node.json"),
-        r#"{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "pq", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false}"#,
+        format!(
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "pq", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false{}}}"#,
+            local("files")
+        ),
     )
     .unwrap();
     let as_u64 = |v: &Value| match v {
