@@ -49,7 +49,8 @@ const (
 	// KeyFetchesPerIP: default of limits.keyFetchesPerIp, fetches of the static key (4.1)
 	// per IP and KeyFetchWindow (9.2, PLANUNG Q9).
 	KeyFetchesPerIP = 10
-	KeyFetchWindow  = time.Minute
+	// KeyFetchWindow is the window of KeyFetchesPerIP: one minute.
+	KeyFetchWindow = time.Minute
 )
 
 // Admission is an admitted connection; ReleaseConn frees it.

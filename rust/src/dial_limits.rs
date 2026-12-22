@@ -56,6 +56,7 @@ pub struct DialLimits {
     pub state: Mutex<DialState>,
 }
 
+/// Counters of [`DialLimits`]: running attempts, waiting ones and the starts per target IP.
 #[derive(Default)]
 pub struct DialState {
     pub running: usize,
@@ -67,6 +68,8 @@ pub struct DialState {
     pub per_ip: HashMap<Vec<u8>, Vec<u64>>,
 }
 
+/// Creates the counters for `limits.dials` concurrent attempts and `limits.dialsPerIp`
+/// attempts per target IP and minute.
 pub fn create_dial_limits(dials: usize, dials_per_ip: usize, now: Clock) -> Arc<DialLimits> {
     Arc::new(DialLimits {
         dials,

@@ -41,6 +41,7 @@ type BackoffError struct {
 	RetryIn time.Duration
 }
 
+// Error names ErrBackoff and the seconds until the next attempt.
 func (e *BackoffError) Error() string {
 	return fmt.Sprintf("%v: the last setup failed; next attempt in %d s", ErrBackoff, int64(math.Ceil(e.RetryIn.Seconds())))
 }

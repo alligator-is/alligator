@@ -32,6 +32,7 @@ export function backoffDelay(failures: number, random: () => number): number {
 /** The error `backoff` with the time left until the next attempt. */
 export type BackoffError = AlligatorError & { retryInMs: number };
 
+/** Creates the error `backoff` for a peer that waits `retryInMs` before the next attempt. */
 export function backoffError(retryInMs: number): BackoffError {
 	return Object.assign(alligatorError("backoff", `the last setup failed; next attempt in ${Math.ceil(retryInMs / 1000)} s`), { retryInMs });
 }
@@ -48,6 +49,7 @@ export type DialLimits = {
 	now: () => number;
 };
 
+/** Creates the counters for `limits.dials` concurrent attempts and `limits.dialsPerIp` attempts per target IP and minute. */
 export function createDialLimits(dials: number, dialsPerIp: number, now: () => number = Date.now): DialLimits {
 	return { dials, dialsPerIp, running: 0, waiting: [], perIp: new Map(), now };
 }
