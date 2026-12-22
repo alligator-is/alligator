@@ -50,7 +50,9 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
   Protokoll kommt in TS, Go und Rust zugleich, mit Tests in allen drei.
 - Kleine Dateien; neue Dateien möglichst unter 800 Zeilen.
 - Code, Bezeichner, Kommentare und Commit-Nachrichten auf Englisch. `SPEC.md`, `PLANUNG.md`,
-  `README.de.md` und `uebersicht.html` bleiben deutsch; `README.md` ist englisch.
+  `README.de.md` und `uebersicht.html` bleiben deutsch; `README.md` ist englisch. `README.fr.md`,
+  `README.it.md`, `README.es.md` sind kurze Zusammenfassungen, die auf die Website verweisen; sie
+  ändern sich nur, wenn sich Links, Ordner oder Lizenz ändern.
   `SPEC.<lang>.md` (en, fr, it, es) sind Übersetzungen von `SPEC.md`, das gilt: sie werden nicht
   bei jedem Schritt nachgezogen. Die erste Zeile jeder Übersetzung nennt den Stand von `SPEC.md`, aus dem sie entstand; hat sich
   `SPEC.md` seither geändert, sagt die Website das über der Übersetzung. Zum Nachziehen

@@ -1,6 +1,6 @@
 # Alligator v2
 
-English: [README.md](README.md)
+English: [README.md](README.md) · Français: [README.fr.md](README.fr.md) · Italiano: [README.it.md](README.it.md) · Español: [README.es.md](README.es.md)
 
 Sicheres P2P-RPC: Knoten bieten APIs an, Rechte (Biscuit-Tokens) entscheiden, wer sie
 aufrufen darf. Ende-zu-Ende verschlüsselt, hybrid gegen Quantencomputer, mit wenig Traffic.
