@@ -3405,8 +3405,9 @@ Beispiele:
 
 ### Entschiedene Fragen
 
-Beantwortet am 2026-12-22 (Wunsch: „Offene Fragen jetzt beantworten“), jeweils nach dem
-Vorschlag; die Festlegungen oben sind angepasst.
+Beantwortet am 2026-12-22 (Wunsch: „Offene Fragen jetzt beantworten“), nach dem Vorschlag;
+VM-F6 und VM-F8 nach Rückfrage des Nutzers neu entschieden. Die Festlegungen oben sind
+angepasst.
 
 | Nr. | Frage | Entscheidung |
 |---|---|---|
