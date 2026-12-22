@@ -1347,6 +1347,134 @@
         "t": "map"
       }
     },
+    "admin.invites.ls": {
+      "desc": "invitations with redemptions, never the code",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "array",
+        "items": {
+          "t": "map"
+        }
+      }
+    },
+    "admin.invites.create": {
+      "desc": "create an invitation; the code is only in the text",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "groups": {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "min": 1,
+                "max": 4
+              },
+              "uses": {
+                "t": "uint",
+                "min": 1,
+                "max": 100,
+                "opt": true
+              },
+              "expiresS": {
+                "t": "uint",
+                "min": 60,
+                "max": 2592000,
+                "opt": true
+              },
+              "validS": {
+                "t": "uint",
+                "min": 3600,
+                "max": 7776000,
+                "opt": true
+              },
+              "confirm": {
+                "t": "bool",
+                "opt": true
+              },
+              "mutual": {
+                "t": "bool",
+                "opt": true
+              },
+              "device": {
+                "t": "bool",
+                "opt": true
+              },
+              "net": {
+                "t": "bool",
+                "opt": true
+              },
+              "anywhere": {
+                "t": "bool",
+                "opt": true
+              },
+              "label": {
+                "t": "str",
+                "max": 64,
+                "opt": true
+              }
+            },
+            "desc": "invitation"
+          }
+        ]
+      },
+      "result": {
+        "t": "struct",
+        "fields": {
+          "id": {
+            "t": "str"
+          },
+          "text": {
+            "t": "str"
+          },
+          "expires": {
+            "t": "uint"
+          }
+        }
+      }
+    },
+    "admin.invites.remove": {
+      "desc": "remove an open invitation",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "id"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
+    "admin.invites.root": {
+      "desc": "invitation root for other nodes",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "bytes",
+            "opt": true,
+            "desc": "root-pq-key"
+          }
+        ]
+      }
+    },
     "admin.config.set": {
       "desc": "change settings; takes effect after restart",
       "args": {

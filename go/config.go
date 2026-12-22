@@ -154,6 +154,16 @@ type NodeConfigFile struct {
 	Relay RelayConfig `json:"relay"`
 	// Hw: equipment for node.load.* (13.5); nil = none given.
 	Hw *Hw `json:"hw"`
+	// Invite: invitations (PLANUNG 68, EL4); nil = off (default, 14.2).
+	Invite *InviteConfig `json:"invite"`
+}
+
+// InviteConfig is "invite" in node.json (PLANUNG 68, EL4): the groups invitations may
+// grant (scope of the own invitation root, EL3) and whether every redemption needs a
+// confirmation (EL14).
+type InviteConfig struct {
+	Groups  []string `json:"groups"`
+	Confirm bool     `json:"confirm"`
 }
 
 // hwKeys are the known keys of hw (13.5); others are "unknown" in node.json.
@@ -230,7 +240,7 @@ func IsRelayURL(s string) bool {
 // MaxAnnounce is the largest number of addresses in announce (as in the record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "portMapping", "relay", "hw"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "portMapping", "relay", "hw", "invite"}
 
 // namePattern: names according to SPEC 8.3, only ASCII letters, digits and _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
@@ -417,6 +427,32 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 				default:
 					add("relay."+k, "unknown", "unknown key \""+k+"\"")
 				}
+			}
+		}
+	}
+	var invite *InviteConfig
+	if v, present := obj["invite"]; present && v != nil {
+		if m, ok := v.(map[string]any); !ok {
+			add("invite", "type", "\"invite\" must be an object or null")
+		} else {
+			ic := InviteConfig{}
+			ok := true
+			for k := range m {
+				if k != "groups" && k != "confirm" {
+					add("invite."+k, "unknown", "unknown key \""+k+"\"")
+				}
+			}
+			g, present := m["groups"]
+			ic.Groups, ok = checkRootGroups(g, present, "invite.groups", add)
+			if c, present := m["confirm"]; present {
+				if b, isBool := c.(bool); isBool {
+					ic.Confirm = b
+				} else {
+					add("invite.confirm", "type", "\"invite.confirm\" must be true or false")
+				}
+			}
+			if ok {
+				invite = &ic
 			}
 		}
 	}
@@ -624,7 +660,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, MDNS: mdns, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, MDNS: mdns, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite}, nil
 }
 
 // AccessFact is a local group right (SPEC 8.4): group_right or group_prefix.

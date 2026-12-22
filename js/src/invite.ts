@@ -25,6 +25,14 @@ export const INVITE_CONFIRM = 1;
 export const INVITE_MUTUAL = 2;
 export const INVITE_DEVICE = 4;
 const MAX_INVITE_NET = 256;
+/** Groups of one invitation, its redemptions and the bytes of its local note (EL5, EL19). */
+export const MAX_INVITE_GROUPS = 4;
+export const MAX_INVITE_USES = 100;
+export const MAX_INVITE_LABEL = 64;
+/** Default, minimum and maximum time until an invitation expires, in seconds (EL5). */
+export const INVITE_EXPIRES_S = { default: 86_400, min: 60, max: 30 * 86_400 };
+/** Default, minimum and maximum validity of the tokens of a redemption, in seconds (EL5). */
+export const INVITE_VALID_S = { default: 90 * 86_400, min: 3_600, max: 90 * 86_400 };
 const encoder = new TextEncoder();
 
 export type Invite = {

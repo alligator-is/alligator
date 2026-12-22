@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.82)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.83)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -292,6 +292,37 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     ‖ peer-id-A ‖ peer-id-B)[0..4]) mod 1 000 000` mit A dem Einladenden und B dem
     Einlösenden, gezeigt als sechs Ziffern in zwei Gruppen (`012 345`).
   - Vektoren: `vectors/invite.json`.
+- **Einladungen beim Einladenden** (seit 0.83, PLANUNG 68, EL2, EL4, EL5, EL13, EL18):
+  - Nur mit `invite` in `node.json` (11.4). Dann hat der Knoten einen eigenen
+    **Einladungs-Root**: Seed in `invites/root.seed` neben `node.json` (64 Hex-Zeichen,
+    `0600`, beim ersten Start mit `invite` angelegt, nie überschrieben), daraus der Root
+    wie in 8.1. Er ist nicht der eigene Schlüssel. Der Knoten vertraut ihm implizit, aber
+    nur als Root mit Bereich `invite.groups` (8.5); er steht nicht in `roots` und nicht in
+    `admin.roots.ls`, seine Widerrufe nimmt der Knoten an wie die jedes Roots (8.8).
+    Andere Knoten tragen ihn mit `admin.invites.root` und `admin.roots.add` ein. Ohne
+    `invite` lädt der Knoten die Datei nicht, sie bleibt aber liegen.
+  - **Erstellen** (`admin.invites.create`, 11.1): Der Knoten prüft die Eingaben, zieht
+    den Code, legt den Datensatz an und gibt den Text zurück; danach ist der Code nicht
+    mehr abrufbar. Adressen: bei Erreichbarkeit `private` oder `unknown` (13.2) zuerst die
+    Relays mit gehaltener Reservierung (13.3), dann die Adressen des eigenen Records, so
+    viele wie in 300 Zeichen passen. `device` setzt auch `mutual`; mit `net` oder `device`
+    steht der `appKey` darin.
+  - **Datensatz** `invites/<id>` (`invite-record`, Anhang C): `code-hash`, Gruppen,
+    übrige Nutzungen, `expires`, `valid-s`, `flags`, `anywhere`, Zeit der Erstellung,
+    Notiz und `net` (je `null`, wenn leer) und die Einlösungen; **nie der Code**.
+    Deterministisches CBOR, geschrieben über eine temporäre Datei und Umbenennen. Beim
+    Lesen gilt die strenge Form (neu codiert byte-gleich, Typen und Längen wie in
+    Anhang C) und der Name MUSS die `id` des `code-hash` sein; ein anderer Datensatz wird
+    übergangen. Ist die Einladung abgelaufen oder aufgebraucht und kein Token einer
+    Einlösung mehr gültig, löscht der Knoten den Datensatz (spätestens bei
+    `admin.invites.ls`).
+  - **Token** einer Einlösung (vom Einladungs-Root): Authority-Block in dieser
+    Reihenfolge `holder(hex:B);`, je Gruppe `group("g");`,
+    `check if time($t), $t < jetzt + valid-s;` und ohne `anywhere`
+    `check if node(hex:A);` mit der Peer-ID des Einladenden. Nach dem Ausstellen die
+    Vorprüfung (8.2), im Profil `pq` das Siegel (8.11). Widerrufe signiert der Knoten mit
+    dem Einladungs-Root selbst (8.8, im Profil `pq` beide Signaturen).
+  - Vektoren: `records` und `invalid_records` in `vectors/invite.json`.
 - **Netzschlüssel** für verdeckte Discovery: `k_net = BLAKE2s-256(key =
   "alligator/2 net", UTF-8(appKey))`. Er schützt nur, solange der `appKey` geheim ist.
 - **Discovery**, in dieser Reihenfolge:
@@ -1759,6 +1790,7 @@ Verbindung belegen.
     | `rejected` | Grenze vor dem Handshake (9.2) | `total`, `handshakes`, `ip`, `rate` | nein | ja |
     | `rejected` | Grenze pro Peer nach dem HELLO (9.2) | `peer` | ja | ja |
     | `rejected` | Frist der Zulassung abgelaufen (8.10) | `admission` | ja | ja |
+    | `invite` | Einlösen einer Einladung (2, seit 0.83; geschrieben ab dem Einlösen) | Grund `ok`, `unknown`, `expired`, `used`, `declined`, `rate`, bei bekannter Einladung ` <id>`; nie der Code | ja | nein |
     | `dropped` | erster Eintrag nach verworfenen (Rate-Limit) | Zahl als Text | nein | nein |
 
   - **Sparsam** (14): Die IP-Adresse steht nur bei Ereignissen der Verbindung (`conn`,
@@ -1956,6 +1988,10 @@ in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben
 | `admin.tokens.remove` | 0 | `[token-ref]` | `null`; `ERROR 404`, wenn unbekannt |
 | `admin.revocations.put` | 0 | `[eintrag]` | `null`, wenn neu oder schon bekannt; sonst `ERROR 400` mit Grund (ungültig, unbekannter Root, abgelaufen) |
 | `admin.privacy.export` / `.delete` | 0 | `[peer-id]` | `privacy-export` bzw. `privacy-delete` (Anhang C); Auskunft bzw. Löschung (14.4); eine ungültige Peer-ID gibt `ERROR 400` |
+| `admin.invites.ls` | 0 | `[]` | `[* invite-info]` (Anhang C) nach `id` sortiert, nie der Code; ohne `invite` `[]` (2, seit 0.83) |
+| `admin.invites.create` | 0 | `[invite-create]` (Anhang C) | `{"id", "text", "expires"}`; Fehler `ERROR 400` mit Pfad, z. B. `args[0].groups[1]: scope` für eine Gruppe außerhalb von `invite.groups`; ohne `invite` `ERROR 400` (2, seit 0.83) |
+| `admin.invites.remove` | 0 | `[id]` | `null`; löscht eine offene Einladung; `id` nicht 16 kleine Hex-Zeichen `ERROR 400`, unbekannt `ERROR 404`, mit noch gültigen Tokens einer Einlösung `ERROR 400` (dann Widerruf) |
+| `admin.invites.root` | 0 | `[]` | `[root-id, ? root-pq-key]` des Einladungs-Roots zum Eintragen bei anderen Knoten; ohne `invite` `ERROR 400` |
 | `admin.config.get` | 0 | `[]` | `node-config` (Anhang C): die Werte aus `node.json` mit allen Standardwerten |
 | `admin.config.set` | 0 | `[{* tstr => any}]` | `null` |
 | `admin.flows.ls` / `.put` / `.remove` | 0 | `[]` / `[flow]` / `[name]` | Workflows (Abschnitt 12), nur auf Flow-Hosts |
@@ -2147,6 +2183,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (13.2), nur für die IPv4-Adressen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `relay` | nein | `{"serve": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (13.3). In `admin.config.get`, nicht in `.set` |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
+| `invite` | nein | `null` | Einladungen (2, seit 0.83): `null` = aus, sonst `{"groups": [1*16 name], "confirm": false}`: die Gruppen, die Einladungen vergeben dürfen (Bereich des Einladungs-Roots), und ob jede Einlösung bestätigt werden muss. Fehler wie bei Roots mit Bereich mit den Pfaden `invite.groups` und `invite.groups[i]`; `confirm` kein Bool `type`; anderer Schlüssel `unknown`; kein Objekt `type` an `invite`. In `admin.config.get`, nicht in `.set` |
 
 | Grenze | Standard | Bereich | | Grenze | Standard | Bereich |
 |---|---|---|---|---|---|---|
@@ -2208,6 +2245,11 @@ bleibt die Prüfung nach diesem Abschnitt.
 - **Eigene Tokens** (SOLL, 11.1): Tokens, die der Knoten als Holder vorlegt, liegen im
   Unterordner `held/` neben `node.json`, Name und Inhalt wie in `tokens/`. Beim Start
   lädt er sie und prüft den Hash wie dort.
+- **Einladungen** (seit 0.83, 2): Unterordner `invites/` neben `node.json` mit
+  `root.seed` (Seed des Einladungs-Roots) und je Einladung einer Datei `<id>`
+  (`invite-record`, Anhang C). Andere Namen darin sind keine Datensätze. Beim Start mit
+  `invite` lädt der Knoten den Einladungs-Root nach dem eigenen Root und vor
+  `revocations/`, damit dessen Widerrufe geladen werden.
 - **Schreiben durch den Knoten** (11.1): `node.json` wird über eine temporäre Datei und
   Umbenennen geschrieben, eingerückt mit Tabulatoren; Reihenfolge der Schlüssel und
   Leerraum DÜRFEN sich dabei ändern. `access.datalog` wird ganz neu geschrieben,
@@ -3057,7 +3099,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe, 4b.7 ✅ 0.80 Messung, Phase 4b abgenommen): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
-   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots): Einladungs-QR mit Ticket ohne `static-ek` und
+   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden): Einladungs-QR mit Ticket ohne `static-ek` und
    Einmal-Code, Einlösen über die Verbindung (`invite.redeem`), Token vom
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
@@ -3539,6 +3581,31 @@ A und B halten ihre Reservierung bei R schon; Profil `classic`; je Szenario ein 
   neue Probe von X); 0,9 bis 2,1 kB SYNs zu B, die nicht ankommen; Rest 0,5 bis 1,3 kB.
 - Die Werte schwanken zwischen Läufen um einige Dutzend ms: Ein Probelauf vor dem Go-Fix
   ergab 23 bis 74 ms bis zum Relay und Bytes innerhalb von etwa 10 % dieser Tabelle.
+
+Im Code geprüft (Phase 4c, Schritt 4c.3, 0.83, 2026-12-22), in TS, Go und Rust gegen
+dieselben Vektoren:
+- `vectors/invite.json` hat `records` (2 Datensätze, einer mit allen Feldern und zwei
+  Einlösungen) und `invalid_records` (13: falsche Länge, `code-hash` mit 31 Byte, keine
+  oder 5 Gruppen, ungültige Gruppennamen, negative Zahl, falsche Typen, Einlösung mit 4
+  Elementen oder ungültiger Peer-ID, Token mit 3 Elementen, nicht deterministisch).
+- `vectors/config.json` hat 7 Fälle mehr (jetzt 81): `invite` mit und ohne `confirm`,
+  `null`, alle Fehler in einem Objekt, ohne `groups`, 17 Gruppen, kein Objekt.
+- `vectors/schema.json`: Beschreibungen von `admin.invites.ls`, `.create`, `.remove` und
+  `.root` (jetzt 21); `vectors/audit.json`: ein Eintrag `invite`.
+- Token des Einladungs-Roots in beiden Profilen: Vorprüfung, Holder, Gruppen, Ablauf und
+  `node`-Check im Text des Authority-Blocks, ohne `node` mit `anywhere`, Siegel im Profil
+  `pq`; ungültiger Holder, keine Gruppe, ungültiger Name und zu lange Frist werden
+  abgelehnt. Widerrufseintrag des Einladungs-Roots gültig nach 8.8 (im Profil `pq` mit
+  beiden Signaturen).
+- Admin-API in allen drei Sprachen über das Netz: `admin.invites.root`, `root.seed` mit
+  64 Hex-Zeichen, Einladungs-Root nicht in `admin.roots.ls`; zehn ungültige Eingaben von
+  `.create` geben `400`; die Einladung hat Peer-ID, Flags, eine Adresse und passende
+  `id`, der Datensatz enthält den `code-hash`, aber nicht den Code; `device` setzt
+  `mutual` und `net`; `.ls` ohne Code; nach dem Neustart dieselben Einladungen und
+  derselbe Root; `.remove` mit `404` und `400`; ein Token des Einladungs-Roots erlaubt
+  die Gruppe im Bereich, nicht die außerhalb, mit fremdem `node` nichts; nach
+  `admin.revocations.put` mit seinem Widerruf `403`. Ohne `invite`: `.create` und
+  `.root` `400`, `.ls` leer, kein Ordner `invites/`.
 
 Im Code geprüft (Phase 4c, Schritt 4c.2, 0.82, 2026-12-22), in TS, Go und Rust gegen
 dieselben Vektoren:
@@ -4149,7 +4216,8 @@ Noch offen:
 - CBOR-Werte nach 5.4 (gültig und ungültig, auch nicht kanonische Codierungen).
 - Adress-Record (mit `external_aad`), Widerrufseintrag und Ticket für einen Beispiel-Peer.
 - Einladung (`vectors/invite.json`, erstellt): gültige, zu lange, Auswahl der Adressen,
-  Aliase mit Links, ungültige, `code-hash`, `id` und Vergleichszahl (2, seit 0.81).
+  Aliase mit Links, ungültige, `code-hash`, `id` und Vergleichszahl (2, seit 0.81);
+  seit 0.83 Datensätze in `invites/` (2 gültige, 13 ungültige).
 - Zustandsautomat (`vectors/call-states.json`, erstellt): 35 Folgen von Ereignissen für
   Aufrufer und Aufgerufenen in kind 0 bis 3 mit Frames, Meldung an die Anwendung,
   Zustand und Credits nach jedem Schritt. Die Erwartungen berechnet ein eigenes Modell
@@ -4182,13 +4250,13 @@ Noch offen:
 - Konfiguration (`vectors/config.json`, erstellt): 24 Fälle für `node.json` mit
   vollständigem Ergebnis bzw. allen Fehlern (Pfad, Code), 14 Texte für `access.datalog`
   mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4). Seit 0.82 auch Roots
-  mit Bereich (74 Fälle für `node.json`).
+  mit Bereich, seit 0.83 `invite` (81 Fälle für `node.json`).
 - Schemas (`vectors/schema.json`, erstellt): 60 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
-  17 Admin-Methoden (7.2, 9.3, 11.1).
+  21 Admin-Methoden (7.2, 9.3, 11.1).
 - Datenschutz: Widerrufseintrag mit `until`.
 - Audit-Log (`vectors/audit.json`, erstellt): `log-key`, Pseudonyme zweier Peers, 23
-  Adressen (15 gültig mit Schreibweise und Kürzung, 8 ungültig), 5 Einträge als CBOR
+  Adressen (15 gültig mit Schreibweise und Kürzung, 8 ungültig), 6 Einträge als CBOR
   und ein Ablauf von 16 Schritten (Rate 3: Verwerfen, `dropped`, Kürzen, Löschen).
 - Relay-Adresse als Multiaddr; Items von `node.relay.connect` als Byte-Stream mit innerem
   Handshake; Ablauf `node.nat.punch`/`node.nat.sync`.
@@ -4260,7 +4328,7 @@ invite-payload = [[peer-id, [0*16 multiaddr]], code: bstr .size 16, expires: uin
 token-result = [token: bstr, ? seal: bstr .size 3309, ? root-pq-key: bstr .size 1952]   ; $token
 
 ; Audit-Log (9.3, 14.3); Dateien in audit/ als CBOR-Folge (11.4)
-audit-entry = [time-ms: uint, kind: "forbidden" / "token" / "conn" / "rejected" / "dropped",
+audit-entry = [time-ms: uint, kind: "forbidden" / "token" / "conn" / "rejected" / "invite" / "dropped",
                peer: bstr .size 16 / null, ip: tstr / null, detail: tstr]
 
 ; Admin-API, lesender Teil (11.1)
@@ -4278,7 +4346,24 @@ root-scope  = {"id": root-id, "groups": [1*16 tstr]}   ; Root mit Bereich (8.5, 
 node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen": [* tstr],
                "roots": [* tstr / {"id": tstr, "groups": [* tstr]}],
                "access": tstr / null, "limits": {* tstr => uint},
-               "metadata": 0..2, "adminRemote": bool}     ; Werte wie in 11.4
+               "metadata": 0..2, "adminRemote": bool,
+               "invite": {"groups": [1*16 tstr], "confirm": bool} / null}     ; Werte wie in 11.4
+
+; Einladungen beim Einladenden (2, 11.1, 11.4), seit 0.83
+invite-record = [code-hash: bstr .size 32, groups: [1*4 tstr], uses: uint, expires: uint,
+                 valid-s: uint, flags: uint, anywhere: bool, created: uint,
+                 label: tstr / null, net: tstr / null, [* invite-redemption]]
+                ; Datei invites/<id>, deterministisch; Zeiten in Unix-Sekunden
+invite-redemption = [peer: peer-id, time: uint, sas: uint, until: uint,
+                     [* [token-bytes: bstr, ? seal: bstr]]]   ; gefüllt ab dem Einlösen
+invite-create = {"groups": [1*4 tstr], ? "uses": 1..100, ? "expiresS": 60..2592000,
+                 ? "validS": 3600..7776000, ? "confirm": bool, ? "mutual": bool,
+                 ? "device": bool, ? "net": bool, ? "anywhere": bool,
+                 ? "label": tstr .size (0..64)}
+invite-info = {"id": tstr, "groups": [* tstr], "uses": uint, "expires": uint,
+               "valid-s": uint, "flags": uint, "anywhere": bool, "label": tstr / null,
+               "created": uint, "redeemed": [* {"peer": peer-id, "time": uint,
+               "until": uint, "sas": tstr}]}
 
 ; Auskunft und Löschung (14.4)
 privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-entry],
@@ -4333,6 +4418,20 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.82 → 0.83 (Phase 4c, Schritt 4c.3)
+
+- **2**: Einladungen beim Einladenden: Einladungs-Root in `invites/root.seed` mit Bereich
+  `invite.groups`, Erstellen, Datensatz ohne Code, Inhalt des Tokens, Widerruf durch den
+  Einladungs-Root (PLANUNG EL2, EL4, EL5, EL13, EL18, IA1–IA9).
+- **9.3**: Audit-Art `invite`.
+- **11.1**: `admin.invites.ls`, `.create`, `.remove`, `.root` (IDs 67, 68, 69, 74).
+- **11.4**: Schlüssel `invite`; Ordner `invites/`; Start lädt den Einladungs-Root vor
+  `revocations/`.
+- **Anhang B, C**: `invite.json` (`records`, `invalid_records`), `config.json`,
+  `schema.json`, `audit.json` erweitert; `invite-record`, `invite-redemption`,
+  `invite-create`, `invite-info`, `node-config` mit `invite`, `audit-entry` mit `invite`.
+- **A.2, A.5**: 4c.3 umgesetzt.
 
 ### 0.81 → 0.82 (Phase 4c, Schritt 4c.2)
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base32"
 	"errors"
 	"fmt"
@@ -46,6 +47,41 @@ type ivSAS struct {
 	Text  string `json:"text"`
 }
 
+type ivToken struct {
+	Token string `json:"token"`
+	Seal  string `json:"seal,omitempty"`
+}
+
+type ivRedemption struct {
+	Peer   string    `json:"peer"`
+	Time   uint64    `json:"time"`
+	SAS    uint64    `json:"sas"`
+	Until  uint64    `json:"until"`
+	Tokens []ivToken `json:"tokens"`
+}
+
+type ivRecord struct {
+	Name     string         `json:"name"`
+	ID       string         `json:"id"`
+	CodeHash string         `json:"code_hash"`
+	Groups   []string       `json:"groups"`
+	Uses     uint64         `json:"uses"`
+	Expires  uint64         `json:"expires"`
+	ValidS   uint64         `json:"valid_s"`
+	Flags    uint64         `json:"flags"`
+	Anywhere bool           `json:"anywhere"`
+	Created  uint64         `json:"created"`
+	Label    *string        `json:"label"`
+	Net      *string        `json:"net"`
+	Redeemed []ivRedemption `json:"redeemed"`
+	Record   string         `json:"record"`
+}
+
+type ivBadRecord struct {
+	Name   string `json:"name"`
+	Record string `json:"record"`
+}
+
 type inviteFile struct {
 	Comment []string    `json:"comment"`
 	Valid   []ivValid   `json:"valid"`
@@ -54,6 +90,9 @@ type inviteFile struct {
 	Aliases []tkAlias   `json:"aliases"`
 	Invalid []tkInvalid `json:"invalid"`
 	SAS     []ivSAS     `json:"sas"`
+	// Records in invites/<id> at the inviting node (PLANUNG IA2, step 4c.3).
+	Records        []ivRecord    `json:"records"`
+	InvalidRecords []ivBadRecord `json:"invalid_records"`
 }
 
 func inviteVectors() inviteFile {
@@ -65,6 +104,8 @@ func inviteVectors() inviteFile {
 		"aliases: text (also a link) MUST be accepted and yield the same invite as is.",
 		"invalid MUST be rejected; name is only a hint.",
 		"sas: comparison number of code, inviting peer A and redeeming peer B; text with six digits in two groups.",
+		"records: record of an invitation in invites/<id> (PLANUNG IA2): the fields yield exactly record (CBOR hex) and reading record returns the fields; id = first 8 bytes of code_hash in hex (the file name). Tokens in records are not checked when reading.",
+		"invalid_records MUST be rejected when reading; name is only a hint.",
 	}}
 	b32 := base32.StdEncoding.WithPadding(base32.NoPadding)
 	txt := func(raw []byte) string { return "ali1" + strings.ToLower(b32.EncodeToString(raw)) }
@@ -279,5 +320,76 @@ func inviteVectors() inviteFile {
 	other[15] ^= 1
 	n := alligator.InviteSAS(other, c1.PeerID, c9.PeerID)
 	f.SAS = append(f.SAS, ivSAS{"classic, other code", h(other), h([]byte(c1.PeerID)), h([]byte(c9.PeerID)), n, alligator.InviteSASText(n)})
+
+	// Records (step 4c.3)
+	str := func(s string) *string { return &s }
+	record := func(name string, r alligator.InviteRecord) {
+		b, err := alligator.EncodeInviteRecord(r)
+		must(err)
+		back, err := alligator.DecodeInviteRecord(b)
+		must(err)
+		again, err := alligator.EncodeInviteRecord(back)
+		must(err)
+		if !bytes.Equal(again, b) {
+			panic("record does not round-trip: " + name)
+		}
+		v := ivRecord{Name: name, ID: r.ID(), CodeHash: h(r.CodeHash), Groups: r.Groups, Uses: r.Uses, Expires: r.Expires, ValidS: r.ValidS,
+			Flags: r.Flags, Anywhere: r.Anywhere, Created: r.Created, Label: r.Label, Net: r.Net, Redeemed: []ivRedemption{}, Record: h(b)}
+		for _, x := range r.Redeemed {
+			rd := ivRedemption{Peer: h(x.Peer), Time: x.Time, SAS: x.SAS, Until: x.Until, Tokens: []ivToken{}}
+			for _, t := range x.Tokens {
+				rd.Tokens = append(rd.Tokens, ivToken{Token: h(t.Token), Seal: h(t.Seal)})
+			}
+			v.Redeemed = append(v.Redeemed, rd)
+		}
+		f.Records = append(f.Records, v)
+	}
+	hash := alligator.InviteCodeHash(code)
+	open := alligator.InviteRecord{CodeHash: hash, Groups: []string{"chat"}, Uses: 1, Expires: 1_800_086_400, ValidS: 7_776_000,
+		Created: 1_800_000_000}
+	record("open, one use", open)
+	full := open
+	full.Groups = []string{"chat", "files.read", "a/b:c-d_e", "x"}
+	full.Uses, full.Flags, full.Anywhere = 98, alligator.InviteConfirm|alligator.InviteMutual|alligator.InviteDevice|8, true
+	full.Label, full.Net = str("Anna, Handy 📱"), str("mein-netz")
+	full.Redeemed = []alligator.InviteRedemption{
+		{Peer: []byte(c9.PeerID), Time: 1_800_000_100, SAS: 12_345, Until: 1_807_776_100, Tokens: []alligator.TokenBundle{{Token: []byte{1, 2, 3}}}},
+		{Peer: []byte(q9.PeerID), Time: 1_800_000_200, SAS: 999_999, Until: 1_807_776_200, Tokens: []alligator.TokenBundle{{Token: []byte{4, 5}, Seal: []byte{6}}, {Token: []byte{7}}}},
+	}
+	record("all fields, two redemptions", full)
+
+	bad := func(name string, v any) {
+		b := enc(v)
+		if _, err := alligator.DecodeInviteRecord(b); err == nil {
+			panic("record accepted: " + name)
+		}
+		f.InvalidRecords = append(f.InvalidRecords, ivBadRecord{name, h(b)})
+	}
+	base := func() []any {
+		return []any{hash, []any{"chat"}, uint64(1), uint64(1_800_086_400), uint64(7_776_000), uint64(0), false, uint64(1_800_000_000), nil, nil, []any{}}
+	}
+	with := func(i int, x any) []any { a := base(); a[i] = x; return a }
+	bad("10 elements", base()[:10])
+	bad("code hash with 31 bytes", with(0, hash[:31]))
+	bad("no groups", with(1, []any{}))
+	bad("5 groups", with(1, []any{"a", "b", "c", "d", "e"}))
+	bad("empty group name", with(1, []any{""}))
+	bad("group name with a space", with(1, []any{"a b"}))
+	bad("uses negative", with(2, int64(-1)))
+	bad("anywhere not a bool", with(6, uint64(0)))
+	bad("label not a string", with(8, uint64(1)))
+	bad("redemption with 4 elements", with(10, []any{[]any{[]byte(c9.PeerID), uint64(1), uint64(2), uint64(3)}}))
+	bad("redemption with invalid peer ID", with(10, []any{[]any{[]byte{1, 2}, uint64(1), uint64(2), uint64(3), []any{}}}))
+	bad("token with three elements", with(10, []any{[]any{[]byte(c9.PeerID), uint64(1), uint64(2), uint64(3), []any{[]any{[]byte{1}, []byte{2}, []byte{3}}}}}))
+	// uses = 1 as 0x18 0x01 instead of 0x01: after array head, code hash (34) and groups (6)
+	ok := enc(base())
+	if ok[41] != 0x01 {
+		panic("unexpected layout of the record")
+	}
+	nonDet := append(append(append([]byte{}, ok[:41]...), 0x18, 0x01), ok[42:]...)
+	if _, err := alligator.DecodeInviteRecord(nonDet); err == nil {
+		panic("non-deterministic record accepted")
+	}
+	f.InvalidRecords = append(f.InvalidRecords, ivBadRecord{"not deterministic (uses in two bytes)", h(nonDet)})
 	return f
 }

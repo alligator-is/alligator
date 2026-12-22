@@ -14,10 +14,11 @@ import (
 )
 
 type writeNode struct {
-	tn   *testNode
-	svc  *Service
-	n    *NodeSetup
-	stop context.CancelFunc
+	tn    *testNode
+	svc   *Service
+	n     *NodeSetup
+	admin *AdminState
+	stop  context.CancelFunc
 }
 
 // writeDir: node.json with root 7; time limit high because 5 ms are not always enough under load.
@@ -42,6 +43,7 @@ func startWriteNode(t *testing.T, dir string) *writeNode {
 		{Name: "kontakte.put", ID: 9, Handler: func(context.Context, Request) (any, error) { return nil, nil }},
 	}
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)
+	methods = append(methods, AdminInviteMethods(n, admin, AdminInviteIDs)...)
 	svc, err := NewService(append(methods, AdminWriteMethods(n, AdminWriteIDs)...))
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +57,7 @@ func startWriteNode(t *testing.T, dir string) *writeNode {
 	go ServeListener(ctx, ln, svc, NodeConfig{Accept: AcceptConfig{Handshake: n.Handshake, FailureDelay: -1}, Limits: n.Limits,
 		RPCFunc: func() RPCConfig { return NodeRPC(n) }, OnConn: func(c *RPCConn) { TrackConn(admin, c, "in") }})
 	t.Cleanup(cancel)
-	return &writeNode{tn: tn, svc: svc, n: n, stop: cancel}
+	return &writeNode{tn: tn, svc: svc, n: n, admin: admin, stop: cancel}
 }
 
 func callCode(c *RPCConn, m string, args ...any) uint64 {

@@ -30,6 +30,7 @@ import { startPortMap } from "./portmap.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
+import { adminInviteMethods } from "./invites.ts";
 import { closeRpc, createService, openCalls, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
 export type RunOptions = {
@@ -118,6 +119,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...adminMethods(admin),
 		...adminWriteMethods(setup),
 		...adminPrivacyMethods(setup, admin),
+		...adminInviteMethods(setup, admin),
 		...load,
 		...(c.relay.serve ? relayMethods() : []),
 		// reachability help and hole punching, each only if switched on (13.2, 13.4, Y2)

@@ -514,6 +514,31 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             json!({"desc": "deletion: what was deleted and what is retained until the end of the period",
             "args": tuple(vec![bytes("peer-id")]), "result": {"t": "map"}})
         }
+        // Invitations at the inviting node (PLANUNG 68, EL21)
+        "admin.invites.ls" => json!({"desc": "invitations with redemptions, never the code",
+            "args": tuple(vec![]), "result": {"t": "array", "items": {"t": "map"}}}),
+        "admin.invites.create" => {
+            use crate::invites::*;
+            json!({"desc": "create an invitation; the code is only in the text",
+            "args": tuple(vec![json!({"t": "struct", "fields": {
+                "groups": {"t": "array", "items": {"t": "str"}, "min": 1, "max": MAX_INVITE_GROUPS},
+                "uses": {"t": "uint", "min": 1, "max": MAX_INVITE_USES, "opt": true},
+                "expiresS": {"t": "uint", "min": INVITE_EXPIRES_S.1, "max": INVITE_EXPIRES_S.2, "opt": true},
+                "validS": {"t": "uint", "min": INVITE_VALID_S.1, "max": INVITE_VALID_S.2, "opt": true},
+                "confirm": {"t": "bool", "opt": true},
+                "mutual": {"t": "bool", "opt": true},
+                "device": {"t": "bool", "opt": true},
+                "net": {"t": "bool", "opt": true},
+                "anywhere": {"t": "bool", "opt": true},
+                "label": {"t": "str", "max": MAX_INVITE_LABEL, "opt": true}}, "desc": "invitation"})]),
+            "result": {"t": "struct", "fields": {"id": {"t": "str"}, "text": {"t": "str"}, "expires": {"t": "uint"}}}})
+        }
+        "admin.invites.remove" => json!({"desc": "remove an open invitation",
+            "args": tuple(vec![str_("id")]), "result": nul}),
+        "admin.invites.root" => {
+            json!({"desc": "invitation root for other nodes", "args": tuple(vec![]),
+            "result": tuple(vec![bytes("root-id"), json!({"t": "bytes", "opt": true, "desc": "root-pq-key"})])})
+        }
         "admin.config.get" => json!({"desc": "settings from node.json with defaults",
             "args": tuple(vec![]), "result": {"t": "map"}}),
         "admin.config.set" => json!({"desc": "change settings; takes effect after restart",

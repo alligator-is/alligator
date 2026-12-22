@@ -6,7 +6,9 @@
     "fit: of the candidates in their order, the invite takes those that keep it within 300 characters (addrs) and yields text.",
     "aliases: text (also a link) MUST be accepted and yield the same invite as is.",
     "invalid MUST be rejected; name is only a hint.",
-    "sas: comparison number of code, inviting peer A and redeeming peer B; text with six digits in two groups."
+    "sas: comparison number of code, inviting peer A and redeeming peer B; text with six digits in two groups.",
+    "records: record of an invitation in invites/\u003cid\u003e (PLANUNG IA2): the fields yield exactly record (CBOR hex) and reading record returns the fields; id = first 8 bytes of code_hash in hex (the file name). Tokens in records are not checked when reading.",
+    "invalid_records MUST be rejected when reading; name is only a hint."
   ],
   "valid": [
     {
@@ -431,6 +433,128 @@
       "peer_b": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
       "sas": 339552,
       "text": "339 552"
+    }
+  ],
+  "records": [
+    {
+      "name": "open, one use",
+      "id": "18f9dc5688748178",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "groups": [
+        "chat"
+      ],
+      "uses": 1,
+      "expires": 1800086400,
+      "valid_s": 7776000,
+      "flags": 0,
+      "anywhere": false,
+      "created": 1800000000,
+      "label": null,
+      "net": null,
+      "redeemed": [],
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f680"
+    },
+    {
+      "name": "all fields, two redemptions",
+      "id": "18f9dc5688748178",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "groups": [
+        "chat",
+        "files.read",
+        "a/b:c-d_e",
+        "x"
+      ],
+      "uses": 98,
+      "expires": 1800086400,
+      "valid_s": 7776000,
+      "flags": 15,
+      "anywhere": true,
+      "created": 1800000000,
+      "label": "Anna, Handy 📱",
+      "net": "mein-netz",
+      "redeemed": [
+        {
+          "peer": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+          "time": 1800000100,
+          "sas": 12345,
+          "until": 1807776100,
+          "tokens": [
+            {
+              "token": "010203"
+            }
+          ]
+        },
+        {
+          "peer": "8180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d4",
+          "time": 1800000200,
+          "sas": 999999,
+          "until": 1807776200,
+          "tokens": [
+            {
+              "token": "0405",
+              "seal": "06"
+            },
+            {
+              "token": "07"
+            }
+          ]
+        }
+      ],
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a88464636861746a66696c65732e7265616469612f623a632d645f65617818621a6b4b23801a0076a7000ff51a6b49d20070416e6e612c2048616e647920f09f93b1696d65696e2d6e65747a82855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6181a6b49d2641930391a6bc079648181430102038558448180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d41a6b49d2c81a000f423f1a6bc079c882824204054106814107"
+    }
+  ],
+  "invalid_records": [
+    {
+      "name": "10 elements",
+      "record": "8a582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f6"
+    },
+    {
+      "name": "code hash with 31 bytes",
+      "record": "8b581f18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4816463686174011a6b4b23801a0076a70000f41a6b49d200f6f680"
+    },
+    {
+      "name": "no groups",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a880011a6b4b23801a0076a70000f41a6b49d200f6f680"
+    },
+    {
+      "name": "5 groups",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a88561616162616361646165011a6b4b23801a0076a70000f41a6b49d200f6f680"
+    },
+    {
+      "name": "empty group name",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a88160011a6b4b23801a0076a70000f41a6b49d200f6f680"
+    },
+    {
+      "name": "group name with a space",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a88163612062011a6b4b23801a0076a70000f41a6b49d200f6f680"
+    },
+    {
+      "name": "uses negative",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174201a6b4b23801a0076a70000f41a6b49d200f6f680"
+    },
+    {
+      "name": "anywhere not a bool",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000001a6b49d200f6f680"
+    },
+    {
+      "name": "label not a string",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d20001f680"
+    },
+    {
+      "name": "redemption with 4 elements",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f681845822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618010203"
+    },
+    {
+      "name": "redemption with invalid peer ID",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f6818542010201020380"
+    },
+    {
+      "name": "token with three elements",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f681855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6180102038183410141024103"
+    },
+    {
+      "name": "not deterministic (uses in two bytes)",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a881646368617418011a6b4b23801a0076a70000f41a6b49d200f6f680"
     }
   ]
 }

@@ -87,7 +87,15 @@ export type NodeConfigFile = {
 	relay: { serve: boolean; use: string[] };
 	/** Equipment for `node.load.*` (13.5); `null` = none given. */
 	hw: Hw | null;
+	/** Invitations (PLANUNG 68, EL4); `null` = off (default, 14.2). */
+	invite: InviteConfig | null;
 };
+
+/**
+ * `"invite"` in node.json (PLANUNG 68, EL4): the groups invitations may grant (scope of
+ * the own invitation root, EL3) and whether every redemption needs a confirmation (EL14).
+ */
+export type InviteConfig = { groups: string[]; confirm: boolean };
 
 /** Default, minimum and maximum of each limit (default = recommendation from SPEC 9.2). */
 export const LIMIT_RANGES: Record<keyof NodeLimits, [number, number, number]> = {
@@ -133,7 +141,7 @@ export function isRelayUrl(s: string): boolean {
 	return true;
 }
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "portMapping", "relay", "hw"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "portMapping", "relay", "hw", "invite"];
 
 /** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
@@ -413,6 +421,21 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 				else relay.serve = x;
 			}
 	}
+	let invite: InviteConfig | null = null;
+	if (raw.invite !== undefined && raw.invite !== null) {
+		if (typeof raw.invite !== "object" || Array.isArray(raw.invite)) add("invite", "type", "\"invite\" must be an object or null");
+		else {
+			const m = raw.invite as Record<string, unknown>;
+			for (const k of Object.keys(m)) if (k !== "groups" && k !== "confirm") add(`invite.${k}`, "unknown", `unknown key "${k}"`);
+			const groups = checkRootGroups(m.groups, "invite.groups", add);
+			let confirm = false;
+			if (m.confirm !== undefined) {
+				if (typeof m.confirm !== "boolean") add("invite.confirm", "type", "\"invite.confirm\" must be true or false");
+				else confirm = m.confirm;
+			}
+			if (groups) invite = { groups, confirm };
+		}
+	}
 	const nat = natConfig(raw.nat, add);
 	let portMapping = false;
 	if (raw.portMapping !== undefined) {
@@ -462,7 +485,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, nat, portMapping, relay, hw }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, nat, portMapping, relay, hw, invite }, issues };
 }
 
 // ---------------------------------------------------------------------------

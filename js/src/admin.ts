@@ -20,6 +20,7 @@ import { type AccessFact, accessCode, checkNodeConfig, MAX_ROOT_GROUPS, type Nod
 import { heldDir, type NodeSetup, removeHeld, saveHeld } from "./node.ts";
 import { addRevocation, addRevocationRoot, removeRevocationRoot } from "./revocations.ts";
 import { NAME_PATTERN, parseRootIdText, parseTokenText, rootIdText } from "./roots.ts";
+import { INVITE_EXPIRES_S, INVITE_VALID_S, MAX_INVITE_GROUPS, MAX_INVITE_LABEL, MAX_INVITE_USES } from "./invite.ts";
 import type { Profile } from "./identity.ts";
 import { KIND } from "./manifest.ts";
 import { multiaddrText } from "./multiaddr.ts";
@@ -148,6 +149,24 @@ const NULL: Value = { t: "null" };
 /** A root with a scope in admin.roots.ls (PLANUNG 68, EL3). */
 const ROOT_SCOPE: Value = { t: "struct", fields: { id: { t: "bytes" }, groups: { t: "array", items: { t: "str" } } } };
 
+/** Arguments of admin.invites.create (PLANUNG 68, EL5). */
+const INVITE_CREATE: Value = {
+	t: "struct",
+	fields: {
+		groups: { t: "array", items: { t: "str" }, min: 1, max: MAX_INVITE_GROUPS },
+		uses: { t: "uint", min: 1, max: MAX_INVITE_USES, opt: true },
+		expiresS: { t: "uint", min: INVITE_EXPIRES_S.min, max: INVITE_EXPIRES_S.max, opt: true },
+		validS: { t: "uint", min: INVITE_VALID_S.min, max: INVITE_VALID_S.max, opt: true },
+		confirm: { t: "bool", opt: true },
+		mutual: { t: "bool", opt: true },
+		device: { t: "bool", opt: true },
+		net: { t: "bool", opt: true },
+		anywhere: { t: "bool", opt: true },
+		label: { t: "str", max: MAX_INVITE_LABEL, opt: true },
+	},
+	desc: "invitation",
+};
+
 /**
  * Descriptions and schemas of the admin API for `$describe` (SPEC 7.2, 11.1, PLANUNG 3b.4);
  * same in Go and Rust (vectors/schema.json). The node checks `args` before the handler.
@@ -173,6 +192,14 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.privacy.export": { desc: "export: everything the node stores about this peer ID", args: tuple(bytesS("peer-id")), result: { t: "map" } },
 	"admin.privacy.delete": { desc: "deletion: what was deleted and what is retained until the end of the period", args: tuple(bytesS("peer-id")), result: { t: "map" } },
 	"admin.config.get": { desc: "settings from node.json with defaults", args: tuple(), result: { t: "map" } },
+	"admin.invites.ls": { desc: "invitations with redemptions, never the code", args: tuple(), result: { t: "array", items: { t: "map" } } },
+	"admin.invites.create": {
+		desc: "create an invitation; the code is only in the text",
+		args: tuple(INVITE_CREATE),
+		result: { t: "struct", fields: { id: { t: "str" }, text: { t: "str" }, expires: { t: "uint" } } },
+	},
+	"admin.invites.remove": { desc: "remove an open invitation", args: tuple(strS("id")), result: NULL },
+	"admin.invites.root": { desc: "invitation root for other nodes", args: tuple(), result: tuple(bytesS("root-id"), bytesS("root-pq-key", true)) },
 	"admin.config.set": {
 		desc: "change settings; takes effect after restart",
 		args: tuple({
@@ -337,6 +364,7 @@ export function configValue(c: NodeConfigFile): Value {
 		pkarr: c.pkarr,
 		load: c.load,
 		hw: c.hw === null ? null : hwValue(c.hw),
+		invite: c.invite === null ? null : { groups: c.invite.groups, confirm: c.invite.confirm },
 	};
 }
 

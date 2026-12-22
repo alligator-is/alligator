@@ -59,7 +59,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -156,7 +157,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -218,7 +220,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -277,7 +280,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -327,7 +331,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -382,7 +387,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -443,7 +449,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -664,7 +671,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -719,7 +727,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -964,7 +973,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -1063,7 +1073,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -1278,6 +1289,304 @@
       "issues": [
         [
           "roots",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "invitations (EL4)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": {
+          "groups": [
+            "chat",
+            "team.a/b:c-d_e"
+          ],
+          "confirm": true
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": {
+          "groups": [
+            "chat",
+            "team.a/b:c-d_e"
+          ],
+          "confirm": true
+        }
+      }
+    },
+    {
+      "name": "invitations without confirm",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": {
+          "groups": [
+            "chat"
+          ]
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": {
+          "groups": [
+            "chat"
+          ],
+          "confirm": false
+        }
+      }
+    },
+    {
+      "name": "invite null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": null
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null
+      }
+    },
+    {
+      "name": "invite: errors",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": {
+          "groups": [
+            "a",
+            "a",
+            "",
+            3
+          ],
+          "confirm": "yes",
+          "extra": 1
+        }
+      },
+      "issues": [
+        [
+          "invite.confirm",
+          "type"
+        ],
+        [
+          "invite.extra",
+          "unknown"
+        ],
+        [
+          "invite.groups[1]",
+          "duplicate"
+        ],
+        [
+          "invite.groups[2]",
+          "format"
+        ],
+        [
+          "invite.groups[3]",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "invite: no groups",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": {
+          "confirm": false
+        }
+      },
+      "issues": [
+        [
+          "invite.groups",
+          "missing"
+        ]
+      ]
+    },
+    {
+      "name": "invite: 17 groups",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": {
+          "groups": [
+            "g0",
+            "g1",
+            "g2",
+            "g3",
+            "g4",
+            "g5",
+            "g6",
+            "g7",
+            "g8",
+            "g9",
+            "g10",
+            "g11",
+            "g12",
+            "g13",
+            "g14",
+            "g15",
+            "g16"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "invite.groups",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "invite not an object",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": [
+          "chat"
+        ]
+      },
+      "issues": [
+        [
+          "invite",
           "type"
         ]
       ]
@@ -1580,7 +1889,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -1635,7 +1945,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -1735,7 +2046,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -1790,7 +2102,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -1931,7 +2244,8 @@
             "up": 50000,
             "down": 100000
           }
-        }
+        },
+        "invite": null
       }
     },
     {
@@ -1987,7 +2301,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -2057,7 +2372,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -2129,7 +2445,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -2188,7 +2505,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -2282,7 +2600,8 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -2354,7 +2673,8 @@
           "serve": true,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {
@@ -2436,7 +2756,8 @@
             "/ip4/192.0.2.7/tcp/4100/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
           ]
         },
-        "hw": null
+        "hw": null,
+        "invite": null
       }
     },
     {

@@ -140,6 +140,11 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     methods.extend(admin_methods(&admin, ADMIN_IDS));
     methods.extend(admin_write_methods(&setup, ADMIN_WRITE_IDS));
     methods.extend(admin_privacy_methods(&setup, &admin, ADMIN_PRIVACY_IDS));
+    methods.extend(crate::invites::admin_invite_methods(
+        &setup,
+        &admin,
+        crate::invites::ADMIN_INVITE_IDS,
+    ));
     if c.load {
         // load reports only on request of the node (13.5, 14.2)
         let a = admin.clone();

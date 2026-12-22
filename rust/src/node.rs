@@ -9,7 +9,7 @@ use crate::access::{
 };
 use crate::audit::{AuditLog, AuditOptions, create_audit_log, start_audit_timer};
 use crate::authorizer::{
-    AuthorizerLimits, TokenBundle, add_own_root, new_authorizer, revoke, root_pq_key,
+    AuthorizerLimits, TokenBundle, add_own_root, add_root, new_authorizer, revoke, root_pq_key,
     set_admin_remote, set_root_groups, set_root_pq_key, token_ref,
 };
 use crate::cbor::{decode_value, encode_value};
@@ -51,6 +51,9 @@ pub struct NodeSetup {
     pub path: PathBuf,
     /// What the admin API changes at runtime.
     pub admin: Arc<Mutex<NodeAdmin>>,
+    /// `invite` from node.json and the invitation root (EL2, EL4); both `None` without invite.
+    pub invite: Option<crate::config::InviteConfig>,
+    pub invite_root: Option<crate::issue::Root>,
 }
 
 /// Local group rights and own tokens as holder (`held/`); the tokens go via
@@ -153,6 +156,24 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     }
     let mut roots = n.roots.clone();
     roots.extend(add_own_root(&mut az, seed));
+    // Invitation root (EL2): implicitly trusted, but only in the scope of invite.groups (EL3).
+    let invite_root = match &c.invite {
+        None => None,
+        Some(ic) => {
+            let r = crate::invites::load_invite_root(&dir, profile)?;
+            if !add_root(&mut az, &r.root_id)
+                || !r
+                    .mldsa
+                    .as_ref()
+                    .is_none_or(|m| set_root_pq_key(&mut az, &r.root_id, &m.public_key))
+                || !set_root_groups(&mut az, &r.root_id, &ic.groups)
+            {
+                return Err("invitation root does not match the profile".into());
+            }
+            roots.push(r.root_id.clone());
+            Some(r)
+        }
+    };
     // ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the revocations:
     // otherwise stored pq revocations would be dropped at startup.
     let keys_dir = dir.join("roots");
@@ -196,6 +217,8 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     let idle = l("idleTimeoutS");
     let handler = l("handlerTimeoutS");
     Ok(NodeSetup {
+        invite: c.invite.clone(),
+        invite_root,
         identity,
         handshake: HandshakeConfig {
             profile,

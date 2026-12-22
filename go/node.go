@@ -31,6 +31,9 @@ type NodeSetup struct {
 	// For the admin API (11.1): path of node.json, authorizer, local group rights.
 	Path       string
 	Authorizer *Authorizer
+	// Invite from node.json and the invitation root (EL2, EL4); both nil without invite.
+	Invite     *InviteConfig
+	InviteRoot *RootKey
 
 	mu     sync.Mutex
 	access []AccessFact
@@ -135,6 +138,17 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		return nil, err
 	}
 	roots := append(append([][]byte{}, n.Roots...), own)
+	// Invitation root (EL2): implicitly trusted, but only in the scope of invite.groups (EL3).
+	var inviteRoot *RootKey
+	if c.Invite != nil {
+		if inviteRoot, err = LoadInviteRoot(dir, profile); err != nil {
+			return nil, &ConfigError{Path: n.Path, Issues: []ConfigIssue{{Path: "invite", Code: "format", Message: err.Error()}}}
+		}
+		if !AddRoot(az, inviteRoot.ID, inviteRoot.PQKey, c.Invite.Groups) {
+			return nil, fmt.Errorf("invitation root does not match the profile")
+		}
+		roots = append(roots, inviteRoot.ID)
+	}
 	// ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the
 	// revocations: otherwise stored pq revocations would be dropped at startup.
 	keysDir := filepath.Join(dir, "roots")
@@ -195,8 +209,10 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	}
 	lookup := NewLookup(id, NewAddressBook(0), announce, 0)
 	return &NodeSetup{
-		Identity:  id,
-		Handshake: HandshakeConfig{Profile: profile, AppKey: c.AppKey, Seed: n.Seed},
+		Invite:     c.Invite,
+		InviteRoot: inviteRoot,
+		Identity:   id,
+		Handshake:  HandshakeConfig{Profile: profile, AppKey: c.AppKey, Seed: n.Seed},
 		Limits: Limits{Total: int(l.Connections), PerPeer: int(l.ConnectionsPerPeer), PerIP: int(l.ConnectionsPerIP),
 			Handshakes: int(l.Handshakes), HandshakeRate: int(l.HandshakeRate)},
 		RPC: RPCConfig{

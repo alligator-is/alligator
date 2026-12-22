@@ -401,3 +401,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   sein. Tokens dieses Roots gewähren nur Gruppen aus dem Bereich, nie `right` oder
   `right_prefix` und nie `admin.*`. `admin.roots.add` nimmt die Gruppen als drittes
   Argument, `alligator node roots add <root-id> --group g`. SPEC 0.82.
+- Einladungen beim Einladenden (Phase 4c): Mit `"invite": {"groups": […]}` in
+  `node.json` hat der Knoten einen eigenen Einladungs-Root (`invites/root.seed`), der nur
+  diese Gruppen vergeben kann. `admin.invites.create` erstellt eine Einladung `ali1…`
+  und speichert nur den Hash des Codes, `admin.invites.ls`, `.remove` und `.root`
+  verwalten sie. Das Einlösen folgt in 4c.4. SPEC 0.83.

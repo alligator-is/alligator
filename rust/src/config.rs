@@ -153,6 +153,23 @@ pub struct NodeConfigFile {
     pub relay_use: Vec<String>,
     /// Equipment for `node.load.*` (13.5); `None` = none given.
     pub hw: Option<crate::balance::Hw>,
+    /// Invitations (PLANUNG 68, EL4); `None` = off (default, 14.2).
+    pub invite: Option<InviteConfig>,
+}
+
+/// `"invite"` in node.json (PLANUNG 68, EL4): the groups invitations may grant (scope of the
+/// own invitation root, EL3) and whether every redemption needs a confirmation (EL14).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteConfig {
+    pub groups: Vec<String>,
+    pub confirm: bool,
+}
+
+impl InviteConfig {
+    /// As JSON, as in node.json and `admin.config.get`.
+    pub fn to_json(&self) -> J {
+        json!({"groups": self.groups, "confirm": self.confirm})
+    }
 }
 
 impl NodeConfigFile {
@@ -170,7 +187,8 @@ impl NodeConfigFile {
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr,
             "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "use": self.relay_use},
-            "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h)))})
+            "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h))),
+            "invite": self.invite.as_ref().map_or(J::Null, InviteConfig::to_json)})
     }
 }
 
@@ -216,7 +234,7 @@ const HW_CPU: [&str; 2] = ["cores", "score"];
 const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 const HW_NET: [&str; 2] = ["up", "down"];
 
-const TOP_KEYS: [&str; 20] = [
+const TOP_KEYS: [&str; 21] = [
     "v",
     "seed",
     "appKey",
@@ -237,6 +255,7 @@ const TOP_KEYS: [&str; 20] = [
     "portMapping",
     "relay",
     "hw",
+    "invite",
 ];
 
 /// Name per SPEC 8.3: only ASCII letters, digits and `_ . : / -`, at most 128 bytes.
@@ -606,6 +625,42 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             None
         }
     };
+    let invite = match obj.get("invite") {
+        None | Some(J::Null) => None,
+        Some(J::Object(m)) => {
+            for k in m.keys() {
+                if k != "groups" && k != "confirm" {
+                    add(
+                        &format!("invite.{k}"),
+                        "unknown",
+                        format!("unknown key \"{k}\""),
+                    );
+                }
+            }
+            let groups = check_root_groups(m.get("groups"), "invite.groups", &mut add);
+            let confirm = match m.get("confirm") {
+                None => false,
+                Some(J::Bool(b)) => *b,
+                Some(_) => {
+                    add(
+                        "invite.confirm",
+                        "type",
+                        "\"invite.confirm\" must be true or false".into(),
+                    );
+                    false
+                }
+            };
+            groups.map(|groups| InviteConfig { groups, confirm })
+        }
+        Some(_) => {
+            add(
+                "invite",
+                "type",
+                "\"invite\" must be an object or null".into(),
+            );
+            None
+        }
+    };
     let admin_remote = match obj.get("adminRemote") {
         None => false,
         Some(J::Bool(b)) => *b,
@@ -843,6 +898,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         relay_serve,
         relay_use,
         hw,
+        invite,
     })
 }
 
@@ -930,7 +986,9 @@ pub fn node_config_schema() -> J {
         "announce": {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": MAX_ANNOUNCE, "description": "addresses of the own record; null = the public ones from listen"},
         "mdns": {"type": "boolean", "default": true, "description": "answer mDNS queries in the LAN"},
         "pkarr": {"type": "array", "items": {"type": "string", "pattern": "^https?://"}, "maxItems": MAX_PKARR_RELAYS, "description": "own pkarr relays (never the Mainline DHT); empty = off"},
-        "roots": strings("root IDs whose tokens the node accepts"),
+        "roots": {"type": "array", "description": "root IDs whose tokens the node accepts; {id, groups}: only for these groups (EL3)",
+            "items": {"oneOf": [{"type": "string"}, {"type": "object", "additionalProperties": false, "required": ["id", "groups"],
+                "properties": {"id": {"type": "string"}, "groups": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_ROOT_GROUPS}}}]}},
         "mode": {"enum": ["closed", "open"], "default": "closed", "description": "closed: only peers with a valid token are admitted"},
         "metadata": {"type": "integer", "minimum": 0, "maximum": crate::hello::MAX_METADATA_LEVEL, "default": 1, "description": "metadata protection level 0 to 2"},
         "local": {"type": ["string", "boolean", "null"], "description": "local transport for the admin API: path, false (off) or null (default)"},
@@ -954,6 +1012,9 @@ pub fn node_config_schema() -> J {
                     "properties": {"vram": {"type": "integer", "minimum": 0}, "score": {"type": "integer", "minimum": 25}, "api": {"type": "array", "items": {"type": "string"}}}}},
                 "net": {"type": "object", "additionalProperties": false, "required": ["up", "down"], "description": "connection in KB/s",
                     "properties": {"up": {"type": "integer", "minimum": 0}, "down": {"type": "integer", "minimum": 0}}}}},
+        "invite": {"type": ["object", "null"], "additionalProperties": false, "required": ["groups"], "description": "invitations: the groups they may grant; null = off",
+            "properties": {"groups": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_ROOT_GROUPS},
+                "confirm": {"type": "boolean", "default": false, "description": "every redemption needs a confirmation at this node"}}},
     });
     debug_assert_eq!(
         properties.as_object().map(|o| o.len()),

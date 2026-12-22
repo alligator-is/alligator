@@ -10,10 +10,12 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue, createAccess, createTokenStore } from "./access.ts";
 import { createAuditLog, startAuditTimer } from "./audit.ts";
-import { addOwnRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
-import { type AccessFact, listenHostPort, type LoadedNode } from "./config.ts";
+import { type AccessFact, type InviteConfig, listenHostPort, type LoadedNode } from "./config.ts";
+import { loadInviteRoot } from "./invites.ts";
+import type { Root } from "./roots.ts";
 import { createIdentity, type Identity } from "./identity.ts";
 import type { Limits } from "./limits.ts";
 import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
@@ -44,6 +46,9 @@ export type NodeSetup = {
 	held: TokenBundle[];
 	/** Own record and record store for `$lookup` (SPEC 2, 7.1); the same as `rpc.lookup`. */
 	lookup: Lookup;
+	/** `invite` from node.json and the invitation root (EL2, EL4); both null without invite. */
+	invite: InviteConfig | null;
+	inviteRoot: Root | null;
 };
 
 /** Folder of the own tokens next to node.json. */
@@ -99,6 +104,13 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	});
 	const own = addOwnRoot(authorizer, n.seed);
 	const roots = [...n.roots, own];
+	// Invitation root (EL2): implicitly trusted, but only in the scope of invite.groups (EL3).
+	let inviteRoot: Root | null = null;
+	if (c.invite) {
+		inviteRoot = loadInviteRoot(dir, c.profile);
+		if (!addRoot(authorizer, inviteRoot.rootId, inviteRoot.mldsa?.publicKey, c.invite.groups)) throw new Error("invitation root does not match the profile");
+		roots.push(inviteRoot.rootId);
+	}
 	// ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the revocations:
 	// otherwise stored pq revocations would be dropped at startup.
 	const keysDir = join(dir, "roots");
@@ -139,5 +151,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 		access: [...n.access],
 		held,
 		lookup,
+		invite: c.invite,
+		inviteRoot,
 	};
 }

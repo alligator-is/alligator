@@ -124,7 +124,7 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 	for i, x := range c.Pkarr {
 		pkarr[i] = x
 	}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw)}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite)}
 }
 
 func hwOrNil(h *Hw) any {
@@ -250,6 +250,18 @@ func rootArg(v any) ([]byte, error) {
 		return nil, badRequest("not a valid root ID")
 	}
 	return id, nil
+}
+
+// inviteValue is "invite" in admin.config.get (EL4): null or {"groups", "confirm"}.
+func inviteValue(c *InviteConfig) any {
+	if c == nil {
+		return nil
+	}
+	groups := make([]any, len(c.Groups))
+	for i, g := range c.Groups {
+		groups[i] = g
+	}
+	return map[string]any{"groups": groups, "confirm": c.Confirm}
 }
 
 // rootEntryText is the root ID of an entry of roots in node.json as written there

@@ -192,6 +192,18 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
             text("hw"),
             c.hw.as_ref().map_or(Value::Null, crate::balance::hw_value),
         ),
+        (
+            text("invite"),
+            c.invite.as_ref().map_or(Value::Null, |i| {
+                Value::Map(vec![
+                    (
+                        text("groups"),
+                        Value::Array(i.groups.iter().map(|g| text(g)).collect()),
+                    ),
+                    (text("confirm"), Value::Bool(i.confirm)),
+                ])
+            }),
+        ),
     ])
 }
 
