@@ -3411,6 +3411,18 @@ Jeder Schritt endet wie in Phase 4b mit „Festgelegt für 4c.n“ (falls Neues 
 Zulassung, 9.2 Grenzen, 9.3 Audit, 11.1 Admin-API, 11.2 `admin.tokens.put`, 11.4 `invite`
 und `roots`, 2 bzw. neuer Abschnitt für das Format, Anhang B und C).
 
+Festgelegt für 4c.1 (übernommen in SPEC 0.81):
+
+| Nr. | Frage | Festlegung |
+|---|---|---|
+| IV1 | Ticket in der Einladung | EL6 schreibt `[ticket-payload ohne static-ek, code, …]`: Das Ticket steht als **eigenes Array** `[peer-id, [* multiaddr]]` an erster Stelle (ein Byte mehr als flach), genau zwei Elemente. So bleibt die Grenze zwischen Ticket und Einladung sichtbar, und die Prüfung der Adressen ist dieselbe wie beim Ticket. |
+| IV2 | Zahlen | `expires` und `flags` sind ganze Zahlen bis 2^53 − 1 (in JS genau); größere oder negative machen die Einladung ungültig. Unbekannte Bits in `flags` bleiben beim Lesen erhalten, damit Neu-Codieren byte-gleich bleibt. |
+| IV3 | Link lesen | Enthält der Text `://`, gilt der Teil nach dem ersten `#`, sonst der nach dem letzten `/`. Eine `http`- oder `https`-URL ohne `#` ist ungültig, weil das Geheimnis dann im Pfad oder in der Abfrage stünde (EL8). Das Schema ist beim Lesen egal (auch groß geschrieben aus einem QR-Code). |
+| IV4 | 300 Zeichen | Die Grenze gilt für den Text `ali1…` ohne Link-Präfix. Erzeugen über 300 Zeichen ist ein eigener Fehler (`inviteTooLong`), Lesen nimmt bis 1024 Byte CBOR. Die Auswahl der Adressen (`FitInvite`/`fit_invite`/`fitInvite`) nimmt die Kandidaten in ihrer Reihenfolge und überspringt eine, die nicht mehr passt; die Reihenfolge selbst (Relay zuerst bei `private`/`unknown`, EL7) bestimmt der Knoten in 4c.3. |
+| IV5 | Vergleichszahl | Immer sechs Ziffern mit führenden Nullen in zwei Dreiergruppen (`012 345`). |
+
+Erledigt 4c.1 (2026-12-22, SPEC 0.81): Einladung `ali1…` in TS (`js/src/invite.ts`), Go (`go/invite.go`) und Rust (`rust/src/invite.rs`): lesen und schreiben nach EL6, auch aus Links (EL8), Auswahl der Adressen bis 300 Zeichen (EL7), `code-hash` und `id` (EL5), Vergleichszahl (EL14); Vektoren `spec/vectors/invite.json` aus `go/cmd/vectors` (8 gültige, 2 zu lange, 3 Auswahl, 7 Aliase, 34 ungültige, 4 Vergleichszahlen), in allen drei gleich; in Rust jede erzeugte Einladung als QR Version ≤ 10 (M). Größen wie geplant: `pq` mit Relay 291 Zeichen, `classic` mit Relay 182. Befunde: das Format ließ offen, ob das Ticket verschachtelt oder flach steht (IV1), wie große Zahlen und Links gelesen werden (IV2, IV3) und was bei 300 Zeichen mit einer zu langen Adresse geschieht (IV4). Nächste Schritte: 4c.2 (Bereich der Roots).
+
 ### 68.8 Offene Fragen
 
 1. **Neuer Einladungs-Root** (nach Verlust oder regelmäßig): Bisher nur durch Löschen der

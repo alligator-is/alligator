@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.80)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.81)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -259,6 +259,39 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     Version 5 bzw. 7 (Fehlerkorrektur M); mit `static-ek` wäre es Version 31. Den
     Schlüssel holt der Empfänger beim ersten Kontakt (5).
   - Ist ein Peer über Discovery auffindbar, genügt die Peer-ID allein.
+- **Einladung** (seit 0.81, PLANUNG 68, EL5–EL8, EL14): ein Ticket ohne `static-ek` plus
+  Einmal-Code, Frist und Flags, zum Weitergeben als QR-Code oder Link:
+  `"ali1" ‖ base32(CBOR [[peer-id, [0*16 multiaddr-bytes]], code, expires, flags, ? net])`.
+  - base32, Groß- und Kleinschreibung und Leerraum wie beim Ticket. Das Präfix `ali1`
+    zeigt, dass ein Geheimnis darin steht; ein Ticket-Leser lehnt `ali1` ab, ein
+    Einladungs-Leser `alg1`.
+  - **Strenge Form** (MUSS): deterministisches CBOR, Array mit 4 oder 5 Elementen; das
+    erste ist das Ticket als Array aus genau `peer-id` und höchstens 16 Adressen (nach den
+    Regeln des Tickets, ohne `static-ek`: die Peer-ID bindet den Schlüssel schon, 4.1);
+    `code` genau 16 Byte; `expires` (Unix-Zeit in Sekunden) und `flags` ganze Zahlen bis
+    2^53 − 1; `net` (der `appKey`) 1 bis 256 Byte UTF-8; höchstens 1024 Byte CBOR. Das
+    Profil folgt aus der Länge der Peer-ID. Die Frist prüft erst, wer die Einladung
+    einlöst.
+  - `flags`: Bit 0 `confirm`, Bit 1 `mutual`, Bit 2 `device`; unbekannte Bits werden
+    ignoriert und bleiben beim Neu-Codieren erhalten.
+  - **Größe**: Werkzeuge und Bibliotheken MÜSSEN Einladungen mit höchstens 300 Zeichen
+    erzeugen (QR Version 10, Fehlerkorrektur M, Alphanumerik-Modus). Adressen kommen in
+    der Reihenfolge der Kandidaten hinein, solange es passt; eine zu lange wird
+    übersprungen. Passt die Einladung schon ohne Adressen nicht (z. B. wegen `net`), ist
+    das ein Fehler, keine Kürzung. Seed 1: `classic` nur Peer-ID 104 Zeichen, mit Relay
+    182; `pq` nur Peer-ID 158, mit IPv4 172, mit Relay (Relay im Profil `pq`) 291.
+  - **Link**: Eine Anwendung setzt ein eigenes Präfix davor (`meinchat://invite/ali1…`);
+    Befehl und App nutzen `alligator://invite/ali1…`. In einer `http(s)`-URL steht die
+    Einladung nur im Fragment nach `#`, nie im Pfad oder in der Abfrage (die gingen an
+    den Server). Beim Lesen: enthält der Text `://`, gilt der Teil nach `#`, sonst nach
+    dem letzten `/`; eine `http(s)`-URL ohne `#` ist ungültig. Der bloße Text geht immer.
+  - **Code**: 16 Byte aus dem CSPRNG. Der Einladende speichert nur
+    `code-hash = BLAKE2s-256(key = code, "alligator/2 invite")`; `id` = die ersten 8 Byte
+    davon als 16 Hex-Zeichen (Listen, Audit-Log).
+  - **Vergleichszahl**: `sas = uint32be(BLAKE2s-256(key = code, "alligator/2 invite sas"
+    ‖ peer-id-A ‖ peer-id-B)[0..4]) mod 1 000 000` mit A dem Einladenden und B dem
+    Einlösenden, gezeigt als sechs Ziffern in zwei Gruppen (`012 345`).
+  - Vektoren: `vectors/invite.json`.
 - **Netzschlüssel** für verdeckte Discovery: `k_net = BLAKE2s-256(key =
   "alligator/2 net", UTF-8(appKey))`. Er schützt nur, solange der `appKey` geheim ist.
 - **Discovery**, in dieser Reihenfolge:
@@ -2993,7 +3026,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe, 4b.7 ✅ 0.80 Messung, Phase 4b abgenommen): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
-   Danach **Phase 4c, Einladungen**: Einladungs-QR mit Ticket ohne `static-ek` und
+   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format): Einladungs-QR mit Ticket ohne `static-ek` und
    Einmal-Code, Einlösen über die Verbindung (`invite.redeem`), Token vom
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
@@ -3475,6 +3508,18 @@ A und B halten ihre Reservierung bei R schon; Profil `classic`; je Szenario ein 
   neue Probe von X); 0,9 bis 2,1 kB SYNs zu B, die nicht ankommen; Rest 0,5 bis 1,3 kB.
 - Die Werte schwanken zwischen Läufen um einige Dutzend ms: Ein Probelauf vor dem Go-Fix
   ergab 23 bis 74 ms bis zum Relay und Bytes innerhalb von etwa 10 % dieser Tabelle.
+
+Im Code geprüft (Phase 4c, Schritt 4c.1, 0.81, 2026-12-22), in TS, Go und Rust gegen
+`vectors/invite.json` (aus Go): 8 gültige Einladungen (beide Profile, nur Peer-ID, IPv4,
+Relay, eigenes Gerät mit `net`, unbekannte Flag-Bits) werden byte-gleich erzeugt und
+gelesen, mit `code-hash` und `id`; 2 lesbare, aber zu lange (16 Adressen, `net` mit 200
+Byte) lehnt das Erzeugen ab; 3 Fälle zur Auswahl der Adressen; 7 Aliase (Groß- und
+Kleinschreibung, Leerraum außen, Links mit `alligator://`, eigenem Schema und
+`https://…#`); 34 ungültige (u. a. Leerraum innen, `static-ek`, Code mit 15 und 17 Byte,
+nicht deterministisch, Ticket `alg1`, größer als 1 KB, `net` leer und 257 Byte, Frist und
+Flags 2^53, `https`-Link mit der Einladung im Pfad oder in der Abfrage); 4 Vergleichszahlen.
+In Rust passt jede erzeugte Einladung groß geschrieben in einen QR-Code der Version 10
+(Fehlerkorrektur M); die längste (`pq` mit Relay) hat 291 Zeichen.
 
 Im Code geprüft (Phase 4b, Schritt 4b.5, 0.75, 2026-12-21), in Go und Rust je 2 Tests mehr,
 in TS eine Prüfung:
@@ -4053,6 +4098,8 @@ Noch offen:
   UTF-8 von der nach UTF-16 abweicht.
 - CBOR-Werte nach 5.4 (gültig und ungültig, auch nicht kanonische Codierungen).
 - Adress-Record (mit `external_aad`), Widerrufseintrag und Ticket für einen Beispiel-Peer.
+- Einladung (`vectors/invite.json`, erstellt): gültige, zu lange, Auswahl der Adressen,
+  Aliase mit Links, ungültige, `code-hash`, `id` und Vergleichszahl (2, seit 0.81).
 - Zustandsautomat (`vectors/call-states.json`, erstellt): 35 Folgen von Ereignissen für
   Aufrufer und Aufgerufenen in kind 0 bis 3 mit Frames, Meldung an die Anwendung,
   Zustand und Credits nach jedem Schritt. Die Erwartungen berechnet ein eigenes Modell
@@ -4156,6 +4203,8 @@ revocation-payload     = [root: root-id, seq: uint, revocation-id: bstr .size 64
 ; pq: Widerruf als COSE_Sign mit zwei Signaturen (Ed25519, ML-DSA-65)
 
 ticket-payload = [peer-id, [0*16 multiaddr], ? static-ek: kem-ek]   ; Text: "alg1" ‖ base32(cbor), deterministisch, ohne static-ek ≤ 1 KB (2)
+invite-payload = [[peer-id, [0*16 multiaddr]], code: bstr .size 16, expires: uint, flags: uint, ? net: tstr .size (1..256)]
+                 ; Text: "ali1" ‖ base32(cbor), deterministisch, ≤ 1 KB, erzeugt ≤ 300 Zeichen; expires, flags ≤ 2^53−1 (2)
 
 token-result = [token: bstr, ? seal: bstr .size 3309, ? root-pq-key: bstr .size 1952]   ; $token
 
@@ -4231,6 +4280,14 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.80 → 0.81 (Phase 4c, Schritt 4c.1)
+
+- **2**: Einladung `ali1…`: Format, strenge Form, höchstens 300 Zeichen beim Erzeugen,
+  Auswahl der Adressen, Link, `code-hash`, `id` und Vergleichszahl (PLANUNG EL5–EL8,
+  EL14, IV1–IV5).
+- **Anhang B, C**: `vectors/invite.json`, `invite-payload`.
+- **A.2, A.5**: 4c.1 umgesetzt.
 
 ### 0.79 → 0.80 (Phase 4b, Schritt 4b.7)
 

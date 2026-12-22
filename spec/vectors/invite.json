@@ -1,0 +1,436 @@
+{
+  "comment": [
+    "Alligator v2, invite (PLANUNG 68, EL5-EL8, EL14). Generated with go/cmd/vectors.",
+    "valid: peer_id (from seed and profile), addrs (multiaddr text), code (hex), expires, flags and net yield exactly text; reading text returns the same fields; code_hash = BLAKE2s-256(key = code, \"alligator/2 invite\"), id = its first 8 bytes in hex.",
+    "too_long: reading text returns the fields, but creating it MUST fail: more than 300 characters.",
+    "fit: of the candidates in their order, the invite takes those that keep it within 300 characters (addrs) and yields text.",
+    "aliases: text (also a link) MUST be accepted and yield the same invite as is.",
+    "invalid MUST be rejected; name is only a hint.",
+    "sas: comparison number of code, inviting peer A and redeeming peer B; text with six digits in two groups."
+  ],
+  "valid": [
+    {
+      "name": "classic, peer ID only",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "addrs": [],
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 0,
+      "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "id": "18f9dc5688748178"
+    },
+    {
+      "name": "classic, IPv4 address, confirm",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "addrs": [
+        "/ip4/203.0.113.7/tcp/4100"
+      ],
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 1,
+      "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaae",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "id": "18f9dc5688748178"
+    },
+    {
+      "name": "classic, relay address, mutual",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "addrs": [
+        "/ip4/192.0.2.1/tcp/4100/alg-relay/b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga"
+      ],
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 2,
+      "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakyf4cmaaacaedbabedqdaacixnah6rojbylkqmow3e7n4m2ybpuhmzd7pl65vrhrmo24bovsbv5h3bquaaaebagbafaydqqcikbmga2dqpdjvtn3eaai",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "id": "18f9dc5688748178"
+    },
+    {
+      "name": "classic, own device with net",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "addrs": [
+        "/ip4/192.0.2.1/tcp/4100/alg-relay/b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga"
+      ],
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 6,
+      "net": "chat-app",
+      "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "text": "ali1qwbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakyf4cmaaacaedbabedqdaacixnah6rojbylkqmow3e7n4m2ybpuhmzd7pl65vrhrmo24bovsbv5h3bquaaaebagbafaydqqcikbmga2dqpdjvtn3eaazugg2dboqwwc4dq",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "id": "18f9dc5688748178"
+    },
+    {
+      "name": "classic, unknown flag bits",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "addrs": [
+        "/ip4/203.0.113.7/tcp/4100"
+      ],
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 497,
+      "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eadea7c",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "id": "18f9dc5688748178"
+    },
+    {
+      "name": "pq, peer ID only",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "addrs": [],
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 0,
+      "peer_id": "8180c0018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c79b7b08544e04635abbe9b4e6d84b6e88c446107d7347e9da4433c0576c250b4",
+      "text": "ali1qsbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2iauaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "id": "18f9dc5688748178"
+    },
+    {
+      "name": "pq, IPv4 address",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "addrs": [
+        "/ip4/203.0.113.7/tcp/4100"
+      ],
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 0,
+      "peer_id": "8180c0018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c79b7b08544e04635abbe9b4e6d84b6e88c446107d7347e9da4433c0576c250b4",
+      "text": "ali1qsbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2icsaezmahcbygcacfaaabaibqibiga4eascqlbqgq4dy2nm3ozaaa",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "id": "18f9dc5688748178"
+    },
+    {
+      "name": "pq, relay address",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "addrs": [
+        "/ip4/192.0.2.1/tcp/4100/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i"
+      ],
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 1,
+      "peer_id": "8180c0018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c79b7b08544e04635abbe9b4e6d84b6e88c446107d7347e9da4433c0576c250b4",
+      "text": "ali1qsbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2icwcrataaaaqbayiaja4ayaaujamayaa72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mgbopicbged5afqqx2ltbit5il5glo3f65dgxos5svlzqdduz7uh2riaaaicamcakbqhbaequcymbuha6gtlg3wiaai",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "id": "18f9dc5688748178"
+    }
+  ],
+  "too_long": [
+    {
+      "name": "pq, 16 addresses",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "addrs": [
+        "/ip6/2001:db8::1/tcp/4100",
+        "/ip6/2001:db8::2/tcp/4101",
+        "/ip6/2001:db8::3/tcp/4102",
+        "/ip6/2001:db8::4/tcp/4103",
+        "/ip6/2001:db8::5/tcp/4104",
+        "/ip6/2001:db8::6/tcp/4105",
+        "/ip6/2001:db8::7/tcp/4106",
+        "/ip6/2001:db8::8/tcp/4107",
+        "/ip6/2001:db8::9/tcp/4108",
+        "/ip6/2001:db8::a/tcp/4109",
+        "/ip6/2001:db8::b/tcp/4110",
+        "/ip6/2001:db8::c/tcp/4111",
+        "/ip6/2001:db8::d/tcp/4112",
+        "/ip6/2001:db8::e/tcp/4113",
+        "/ip6/2001:db8::f/tcp/4114",
+        "/ip6/2001:db8::10/tcp/4115"
+      ],
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 0,
+      "peer_id": "8180c0018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c79b7b08544e04635abbe9b4e6d84b6e88c446107d7347e9da4433c0576c250b4",
+      "text": "ali1qsbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2javbjeaaq3oaaaaaaaaaaaaaaaaaaaedbabcufeqacdnyaaaaaaaaaaaaaaaaaabameafkqusaainxaaaaaaaaaaaaaaaaaaagbqqazkcsiabbw4aaaaaaaaaaaaaaaaaabagcadvikjaaeg3qaaaaaaaaaaaaaaaaaafayiaqvbjeaaq3oaaaaaaaaaaaaaaaaaaaydbackufeqacdnyaaaaaaaaaaaaaaaaaadqmeakkqusaainxaaaaaaaaaaaaaaaaaaaqbqqbnkcsiabbw4aaaaaaaaaaaaaaaaaacigcagfikjaaeg3qaaaaaaaaaaaaaaaaaakayia2vbjeaaq3oaaaaaaaaaaaaaaaaaabmdbadsufeqacdnyaaaaaaaaaaaaaaaaaagameapkqusaainxaaaaaaaaaaaaaaaaaaa2bqqcbkcsiabbw4aaaaaaaaaaaaaaaaaadqgcaivikjaaeg3qaaaaaaaaaaaaaaaaaapayibevbjeaaq3oaaaaaaaaaaaaaaaaaacadbae2qaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "classic, net of 200 bytes",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "addrs": [],
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 0,
+      "net": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "text": "ali1qwbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaahrsdonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43q"
+    }
+  ],
+  "fit": [
+    {
+      "name": "pq: relay, then direct ones while they fit",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 0,
+      "candidates": [
+        "/ip4/192.0.2.1/tcp/4100/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i",
+        "/ip4/203.0.113.7/tcp/4100",
+        "/ip6/2001:db8::7/tcp/4100"
+      ],
+      "addrs": [
+        "/ip4/192.0.2.1/tcp/4100/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i"
+      ],
+      "text": "ali1qsbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2icwcrataaaaqbayiaja4ayaaujamayaa72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mgbopicbged5afqqx2ltbit5il5glo3f65dgxos5svlzqdduz7uh2riaaaicamcakbqhbaequcymbuha6gtlg3wiaaa"
+    },
+    {
+      "name": "classic: all fit",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "classic",
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 0,
+      "candidates": [
+        "/ip4/192.0.2.1/tcp/4100/alg-relay/b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga",
+        "/ip4/203.0.113.7/tcp/4100",
+        "/ip6/2001:db8::7/tcp/4100"
+      ],
+      "addrs": [
+        "/ip4/192.0.2.1/tcp/4100/alg-relay/b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga",
+        "/ip4/203.0.113.7/tcp/4100",
+        "/ip6/2001:db8::7/tcp/4100"
+      ],
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvza2yf4cmaaacaedbabedqdaacixnah6rojbylkqmow3e7n4m2ybpuhmzd7pl65vrhrmo24bovsbv5h3bqsaezmahcbygcacfikjaaeg3qaaaaaaaaaaaaaaaaaahayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa"
+    },
+    {
+      "name": "pq with net: a long address is skipped, a later short one fits",
+      "seed": "0101010101010101010101010101010101010101010101010101010101010101",
+      "profile": "pq",
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "expires": 1798761600,
+      "flags": 6,
+      "net": "chat-app",
+      "candidates": [
+        "/ip4/192.0.2.1/tcp/4100/alg-relay/bqgamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdaxhubatcb6qcyil5fzquj6uf6tfxns7ortlxjozkv4ybr2m72d5i",
+        "/ip4/203.0.113.7/tcp/4100"
+      ],
+      "addrs": [
+        "/ip4/203.0.113.7/tcp/4100"
+      ],
+      "text": "ali1qwbfqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2icsaezmahcbygcacfaaabaibqibiga4eascqlbqgq4dy2nm3ozaagnbrwqylufvqxa4a"
+    }
+  ],
+  "aliases": [
+    {
+      "name": "upper case (for QR in alphanumeric mode)",
+      "text": "ALI1QSBFQIXNAGFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVZACQAAAQEAYEAUDAOCAJBIFQYDIOB4NGWNXMQAAA",
+      "is": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "mixed",
+      "text": "ALI1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa",
+      "is": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "outer whitespace",
+      "text": "  ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa\r\n",
+      "is": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "link of the command and the app",
+      "text": "alligator://invite/ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa",
+      "is": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "link in upper case (QR)",
+      "text": "ALLIGATOR://INVITE/ALI1QSBFQIXNAGFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVZACQAAAQEAYEAUDAOCAJBIFQYDIOB4NGWNXMQAAA",
+      "is": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "link with an own scheme",
+      "text": "meinchat://invite/ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa",
+      "is": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "https link with the invite in the fragment",
+      "text": "https://chat.example/i#ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa",
+      "is": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "empty",
+      "text": ""
+    },
+    {
+      "name": "prefix only",
+      "text": "ali1"
+    },
+    {
+      "name": "ticket (alg1)",
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcaca"
+    },
+    {
+      "name": "payload with the ticket prefix",
+      "text": "alg1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa"
+    },
+    {
+      "name": "prefix of a token",
+      "text": "alt1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa"
+    },
+    {
+      "name": "without prefix",
+      "text": "qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa"
+    },
+    {
+      "name": "with padding",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa======"
+    },
+    {
+      "name": "padding bits not zero",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaab"
+    },
+    {
+      "name": "space inside",
+      "text": "ali1qsbfqixnagfiry65 oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa"
+    },
+    {
+      "name": "line break inside",
+      "text": "ali1qsbfqixnagfiry65\noqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa"
+    },
+    {
+      "name": "CBOR non-canonical",
+      "text": "ali1taciewbc5uayvchd3v2at4mv7vjnwlj4xjoxfsthbg7r3fasdpzxjcabwqhw6xebjacmwadra4dbabcqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "bytes after the CBOR",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaaaa"
+    },
+    {
+      "name": "ticket with static-ek",
+      "text": "ali1qsbvqrebqdaadcui4poxicprsx6vfwznhs5f24wkm4e36hmucin7g5eiag2a6324pg33bbke4bddlk56tnhg3bfw5cgeiyih242h5hneim6ak5wckc2icsaezmahcbygcacfsbfarkmaerexw36xibvg4ybeamlcywnqba3jae63eralm666d7bxy4mljm2jx6dsk6ejpbgccfi6dg3coiseksbswlnyw4zop5vo4xi2o4vizwened66fq6rib2sowr35jdqeukicq5uojwbvvswbaoigeftgu4pibzr4fzeac4zyqvzdzoxxqyhiz4njjzapyfz6u3bvwxgcbgyxhpfjnb6l7dtwojusdlidfdqnsykzbk5rjnurjrmev3ddgfbhrcaeke4jcdk4clxyht3ubuchornkjzaaf3cqviq7g4meoeew73jfgmydkrnlfwldmjqnk5xqj25pcqzfc4vi5fmd4v2p2hzoloqwksnl4tak66aw26swikchcxsli2iuqa6b5z3mhm2v75upkaxoqka4q6gde4fl2ymbqirwm3pnc36dmdkjuki2jahuenyvg4ahj3q4oriu73kmcwmv2k3ijbwwkoxcn2llbqm65lgk7hbtnbite2tab4nre4duqvzisiijceixrz7663zv7kicoxkmqjwqzr7eoswvca262zbyaw4ducjg77ucaugtevgymummz2ynurxaonhjcftdpch7aqhdavymcp2qlgm4mvjkcceble32rcxxzvnw44oe47k2ovpcibiwu7wnesakxsxmy6obnjaewag5r72hqyjmn44fg47uurkiaj2rk7mbwqppocbsmz4x5dfvcoet6bxn6rehag3equa3u6nbdjdmpnkfuciq3wylq4kjtdzbk5rkstysjetlgsf5eqspjlzzr2ci4syleonwrobwpg2u5i5ncly37rcphffab66y4val523lmyf53f3paz2w5w7kraecasei75zu3atwbi2ktcfphecdhdqmyejjdzrjxr6uwfwifwk6q3y5zjdn6hkoj5mesumlkij4qki7eoksfk3wsdvdigdpbquk4du4p4vsixaditfmvgfaa43tk5ditla3zyio4srbmw32jafie3a4ajyk3jqvjstjdxyq4ievr4wuzukhuxgd7g6fjr4ekrh3gybsrlerdqhgc6jarg3waa6rfjbi24fmdtts67xhrto4nr7vovmpttrzqnbac3cmlnxm54it4a52p2xmkkystfdqcyv6yk6uw6pexkszloflcplna3ccfh7asjpr74svevuy6leqgjpeaq262zplxtu6dilzbvgwcwzlq65keusj6kdquu3n52oaju4awpa5iqjdpd2pthde6tkofey6rgqgjehanmwvsmvelctgx57e5gykifaoabcnrgrb2rlzg5feij6jkehyt3jmdskypagkr7sqspvgzmgbmuwpbbqt2jeu2owxjz3ewllqsykf65dvi3zxpi5vchdl2qgevqctoc2i6ndw2a6yig3k6qhb5jl7okwafhxsutru4mnhekil6yzizlia3pai7o6ub5qp2uwcprhxqwbkm5jm7ztebfbveepmtfegwrzvvi5xhc5w42jk6cpwsevbvslsxkju3bvwcwp4qlspaytkczjlq6yfhcdw2cldafrvxeznvljkrmby437kfrshdbd2dvdbv4ec4r7pas2zowzjwfu3h5uqzcyqlvflappwspfmmyeagedwvuukv2xmbwa3c6qkfj7kajfkxi3dtcasvy6gs34gtehexqua23rtojyy5n6bm7qiatztmshgqxxv7uduza266a3vv33fsta275gle62tgysts2hkaltg4cbfz2grtesu3sepn7gws5bmgddlidubb53askaadbpi4m77eez7jvffspmjf4d2gyxkocztf2zbdybkkj6ql2eiuox73quolpz22iepfbhmj7sum45ol6phrmu2nwmnmaoy6xlu3pvuh2qaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "ticket not nested",
+      "text": "ali1qvmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oicsaezmahcbygcacfaaabaibqibiga4eascqlbqgq4dy2nm3ozaaa"
+    },
+    {
+      "name": "ticket with one element",
+      "text": "ali1qsavqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvyuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa"
+    },
+    {
+      "name": "peer ID invalid",
+      "text": "ali1qsbfqixnakfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaaa"
+    },
+    {
+      "name": "address invalid",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakeaqaqea2qaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "17 addresses",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzekufeqacdnyaaaaaaaaaaaaaaaaaaaqmeaekqusaainxaaaaaaaaaaaaaaaaaaaebqqavkcsiabbw4aaaaaaaaaaaaaaaaaaaygcadfikjaaeg3qaaaaaaaaaaaaaaaaaaeayiaovbjeaaq3oaaaaaaaaaaaaaaaaaaaudbaccufeqacdnyaaaaaaaaaaaaaaaaaadameajkqusaainxaaaaaaaaaaaaaaaaaaaobqqbjkcsiabbw4aaaaaaaaaaaaaaaaaacagcafvikjaaeg3qaaaaaaaaaaaaaaaaaajayiayvbjeaaq3oaaaaaaaaaaaaaaaaaabidbadkufeqacdnyaaaaaaaaaaaaaaaaaafqmeaokqusaainxaaaaaaaaaaaaaaaaaaaybqqb5kcsiabbw4aaaaaaaaaaaaaaaaaadigcaifikjaaeg3qaaaaaaaaaaaaaaaaaaoayibcvbjeaaq3oaaaaaaaaaaaaaaaaaab4dbaesufeqacdnyaaaaaaaaaaaaaaaaaaiameatjacacaqdaqdaaakqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "code of 15 bytes",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaityaaebagbafaydqqcikbmga2dq2nm3ozaaa"
+    },
+    {
+      "name": "code of 17 bytes",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuiaaebagbafaydqqcikbmga2dqpcangwnxmqaaa"
+    },
+    {
+      "name": "code as text",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiai4bqgezdgnbvgy3tqolbmjrwizlgdjvtn3eaaa"
+    },
+    {
+      "name": "expires negative",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpeaaa"
+    },
+    {
+      "name": "expires 2^53",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdmacaaaaaaaaaaaa"
+    },
+    {
+      "name": "flags 2^53",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eadmacaaaaaaaaaaa"
+    },
+    {
+      "name": "flags as text",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eam5rw63tgnfzg2"
+    },
+    {
+      "name": "net empty",
+      "text": "ali1qwbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaabqa"
+    },
+    {
+      "name": "net of 257 bytes",
+      "text": "ali1qwbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaab4qcalonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tonzxg43tony"
+    },
+    {
+      "name": "net as bytes",
+      "text": "ali1qwbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaabegg2dboqwwc4dq"
+    },
+    {
+      "name": "three elements",
+      "text": "ali1qobfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3ea"
+    },
+    {
+      "name": "six elements",
+      "text": "ali1q2bfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eaabugg2dboqwwc4dqaa"
+    },
+    {
+      "name": "map instead of array",
+      "text": "ali1ueafqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvy"
+    },
+    {
+      "name": "larger than 1 KB",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzecyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeydaltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeydcltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeydeltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeydgltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeydiltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeydkltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeydmltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeydoltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeydqltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeydsltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeytaltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeytcltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeyteltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeytgltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeytiltfpbqw24dmmudbabcyje2uiylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmfqwcylbmeytkltfpbqw24dmmudbabcqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "https link with the invite in the path",
+      "text": "https://chat.example/i/ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "https link with the invite in the query",
+      "text": "https://chat.example/i?ali1=qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    }
+  ],
+  "sas": [
+    {
+      "name": "classic",
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "peer_a": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "peer_b": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+      "sas": 361208,
+      "text": "361 208"
+    },
+    {
+      "name": "classic, roles swapped",
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "peer_a": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+      "peer_b": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "sas": 705645,
+      "text": "705 645"
+    },
+    {
+      "name": "pq",
+      "code": "000102030405060708090a0b0c0d0e0f",
+      "peer_a": "8180c0018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c79b7b08544e04635abbe9b4e6d84b6e88c446107d7347e9da4433c0576c250b4",
+      "peer_b": "8180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d4",
+      "sas": 897745,
+      "text": "897 745"
+    },
+    {
+      "name": "classic, other code",
+      "code": "000102030405060708090a0b0c0d0e0e",
+      "peer_a": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+      "peer_b": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+      "sas": 339552,
+      "text": "339 552"
+    }
+  ]
+}

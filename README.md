@@ -393,3 +393,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   und rund 4 kB, die direkte danach zusammen nach 38 bis 272 ms und 7 bis 10 kB; scheitert
   das Hole Punching, bleibt sie nach 15 s beim Relay. Werte je Szenario in SPEC A.5.
   SPEC 0.80.
+- Einladungen (Phase 4c, Format): `ali1…` ist ein Ticket mit Einmal-Code, Frist und
+  Flags, höchstens 300 Zeichen (passt in einen QR-Code der Version 10), auch als Link
+  `alligator://invite/ali1…`. Lesen, Schreiben und die Vergleichszahl in TS, Go und Rust
+  mit gemeinsamen Testvektoren. SPEC 0.81.

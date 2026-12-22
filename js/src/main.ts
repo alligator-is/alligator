@@ -36,4 +36,5 @@ export * from "./mdns.ts";
 export * from "./pkarr.ts";
 export * from "./addrrecord.ts";
 export * from "./ticket.ts";
+export * from "./invite.ts";
 export * from "./run.ts";
