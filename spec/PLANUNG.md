@@ -1816,7 +1816,7 @@ Punkte sind in der SPEC offen oder nur implizit und sollten normativ werden:
 | Q6 | **Leeres bstr ist nicht null**: Die drei ML-KEM-Felder sind bstr fester Länge oder null; ein leeres bstr ist ungültig. | In Anhang C die Längen der Felder angeben (1184, 1088, 1184 bzw. 1088, 1088, 1184). | Anhang C |
 | Q7 | **Rust `ml-kem`**: Deterministisches Kapseln gibt es als `encapsulate_deterministic` (ohne Feature `hazmat` nur versteckt dokumentiert). Mit Systemzufall ist das genau Encaps nach FIPS 203 (zufälliges `m`, dann Encaps_internal). | A.5: Punkt „Deterministisches Kapseln in `ml-kem`“ als geklärt eintragen. | A.5 |
 | Q8 | **Vektoren**: `vectors/noise-ik-pq.json` hat 5 Fälle statt der 3 aus Anhang B (dazu „Responder kennt `ek-i` nicht“ und Stufe 1), mit `ss-e`, `ss-r`, `ss-i`, `k1`, `k2` zur Fehlersuche. Reihenfolge des ML-KEM-Zufalls: Initiator 64 Byte KeyGen, dann 32 Byte Encaps an `ek-r`; Responder 32 Byte Encaps an `kem-ek`, dann 32 Byte an `ek-i`. | Anhang B ergänzen. | Anhang B |
-| Q9 | **Noch nicht umgesetzt**: die Grenze „Abruf statischer Schlüssel pro IP: 10 pro Minute“ (9.2). Sie gehört zu den Grenzen pro IP in `limits` und kommt mit Phase 4 (Verbindungsmanager). | – | 9.2 |
+| Q9 | **Umgesetzt in 4f.4** (2026-12-22, SPEC 0.101): die Grenze „Abruf statischer Schlüssel pro IP: 10 pro Minute“ (9.2) beim Annehmen in TS, Go und Rust; darüber schließt der Knoten ohne Antwort, Audit `rejected` mit `keyFetch`. Fest, nicht in `limits`. | – | 9.2 |
 
 ## 20. Discovery: mDNS, DHT (Kademlia) oder beides? – Vorschlag, offen
 
@@ -4312,6 +4312,47 @@ gibt es keine zweite Familie und keine öffentliche Adresse. Ende-zu-Ende folgt 
 steht, und die äußere Verbindung bleibt dann eine Weile „wird abgebaut“. Der Test zählt jetzt nur
 Verbindungen, die nicht abgebaut werden (danach 4 von 4). Die Tests in TS und Go könnten dieselbe
 Schwäche haben; aufgefallen ist sie dort nicht.
+
+
+Erledigt 4f.4 (2026-12-22, SPEC 0.101): Wartezeit und Grenzen in TS, Go und Rust
+(`dial-limits.ts`, `dial_limits.go`, `dial_limits.rs`, Manager und Knoten). Nach einem
+gescheiterten Aufbau wartet der Manager je Peer 1, 2, 4 … 300 s mit ±20 % Zufall (VM8). Bis
+dahin bekommt ein Bedarf sofort den Fehler `backoff` mit der Restzeit (`retryInMs` / `RetryIn` /
+`retry_in`), ohne Netzverkehr; `onPeer` meldet `backoff` und nach Ablauf wieder `idle`. Neue
+Hinweise heben die Wartezeit auf und setzen sie auf 1 s zurück: eine Adresse der Anwendung, die
+beim letzten Versuch nicht dabei war, oder ein Record des Peers mit höherer `seq`. Jede neue
+Verbindung zum Peer, eigene oder angenommene, löscht sie. Kein Fehlschlag sind ein Abbruch durch
+den Aufrufer, das Schließen des Knotens und der Fehler `limit`. Reservierungen bei Relays warten
+jetzt ebenfalls mit ±20 %. Uhr und Zufall sind einsetzbar (`now`, neu `random`, VM20). Neue
+Grenzen `limits.dials` (8, gleichzeitige Versuche, in der Reihenfolge ihres Starts; über ein
+Relay einer) und `limits.dialsPerIp` (10 pro Minute und Ziel-IP bzw. IPv6-/64 oder DNS-Name,
+darüber wird die Adresse ausgelassen; Hinweise der Anwendung zählen mit; Relay-Adressen zählen
+über das Wählen des Relays). Eigene Verbindungen zählen jetzt für `connections` und
+`connectionsPerPeer`; ist eine erreicht, wählt der Manager nicht (Fehler `limit`). Q9: höchstens
+10 Abrufe statischer Schlüssel pro IP und Minute beim Annehmen, darüber ohne Antwort zu, Audit
+`rejected` mit `keyFetch`. Neu `nodeAddRecord` / `NodeAddRecord` / `node_add_record`: ein
+signierter Record von außen ins Adressbuch. Konfig-Vektoren jetzt 141 Fälle.
+Neue Tests: TS 7 (`dial-limits.test.ts`), Go 7 (`dial_limits_test.go`), Rust 7 (`tests/dial_limits.rs`), je einer pro
+Prüfkriterium: Folge der Wartezeiten und Grenzen des Zufalls; `backoff` ohne Netzverkehr
+(gezählte Verbindungen), Verdoppeln mit eingesetzter Uhr, neue Adresse hebt auf; neuer Record
+hebt auf; der neunte gleichzeitige Versuch wartet; der elfte an dieselbe IP in einer Minute wird
+ausgelassen; eigene Verbindungen zählen für `connections`; der elfte Schlüsselabruf pro IP
+bekommt keinen Schlüssel.
+
+Befunde: (1) Ein Record kam bisher nur über die Suche ins Adressbuch, und die blockiert die
+Wartezeit. „Ein Record mit höherer `seq` hebt sie auf“ greift darum nur, wenn ein Record
+anders ankommt: über `nodeAddRecord` (etwa von der Anwendung aus einem Ticket) oder wenn der
+Knoten selbst `$lookup` für andere beantwortet und dabei nachfragt. (2) Eine mDNS-Antwort und
+der Netzwechsel als Hinweise (VM8) bleiben offen: mDNS fragt nur während eines Aufbaus, und
+den Netzwechsel bringt erst VM14 (4f.7). (3) `nodeDial` wählt weiter ohne Manager und ohne die
+neuen Grenzen; nur `nodeConnect`, `nodeCall` und das Wählen über Relays laufen über sie.
+(4) Die Grenze pro IP zählt Hinweise der Anwendung mit, wie VM17 es will. Eine Anwendung, die
+viele Peers hinter einer IP anwählt (z. B. Tests auf Loopback), braucht dafür einen höheren
+Wert in `dialsPerIp`. (5) Go: `Initiate` beachtete den Abbruch über `ctx` nicht und lief bis
+zur Handshake-Frist weiter; mit 4f.4 hielt ein abgebrochener Aufbau so auch seinen Platz unter
+`limits.dials` (der Test zum neunten Versuch schlug fehl). Jetzt beendet der Abbruch den
+Handshake sofort; verlierende Versuche im Rennen enden ebenfalls früher. (6) Rust: `run.rs` war
+auf etwa 900 Zeilen gewachsen; Record und Erreichbarkeit stehen jetzt in `run_reach.rs`.
 
 ### Entschiedene Fragen
 

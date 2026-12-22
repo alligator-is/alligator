@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.100)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.101)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2036,8 +2036,8 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 
 | Grenze | Empfehlung | Bei Überschreitung |
 |---|---|---|
-| Verbindungen insgesamt | 1024 | neue Verbindung sofort schließen |
-| Verbindungen pro Peer-ID | 4 | neue Verbindung schließen |
+| Verbindungen insgesamt (eigene mitgezählt, seit 0.101) | 1024 | neue Verbindung sofort schließen; eine eigene wählt der Knoten dann nicht (Fehler `limit`) |
+| Verbindungen pro Peer-ID (eigene mitgezählt, seit 0.101) | 4 | neue Verbindung schließen; eine eigene wählt der Knoten dann nicht (Fehler `limit`) |
 | Verbindungen pro IPv4-Adresse bzw. IPv6-/64 (IPv4 in IPv6, `::ffff:a.b.c.d`, zählt als IPv4; Verbindungen über den lokalen Transport zählen nicht, 11.1; hinter einem Proxy aus `ws.trustedProxies` zählt die weitergereichte IP, 3.1) | 16 | neue Verbindung schließen |
 | gleichzeitig laufende Handshakes | 64 | neue Verbindung schließen |
 | neue Handshakes pro IP (ohne den lokalen Transport, 11.1) | 10 pro Sekunde | neue Verbindung schließen |
@@ -2055,9 +2055,9 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Manifest-Cache | 1 000 Einträge | am längsten nicht benutzten verdrängen |
 | Adress-Record | 16 Adressen, 1 KB (ohne `static-ek`) | Record verwerfen |
 | Cache statischer ML-KEM-Schlüssel | 10 000 Einträge | am längsten nicht benutzten verdrängen |
-| Abruf statischer Schlüssel (4.1) pro IP | 10 pro Minute | Verbindung ohne Antwort schließen |
+| Abruf statischer Schlüssel (4.1) pro IP (ohne den lokalen Transport) | 10 pro Minute | Verbindung ohne Antwort schließen; Eintrag `rejected` mit `keyFetch` (9.3) |
 | Neuaufbau für statische Schlüssel (4.1) | 2 pro Verbindungswunsch | Verbindungsfehler |
-| gleichzeitige Verbindungsversuche (13.1) | 8 | warten |
+| gleichzeitige Verbindungsversuche (13.1; über ein Relay einer) | 8 | warten, in der Reihenfolge ihres Starts |
 | `node.nat.dialback` pro Aufrufer | 4 pro Minute, dieselbe Adresse 1 Mal | `ERROR 429` |
 | `node.nat.dialback` gleichzeitig im Knoten | 4 | `ERROR 429` |
 | `node.load.watch` pro Verbindung | 1 | `ERROR 429` |
@@ -2073,7 +2073,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Workflow-Lauf | 100 Schritte, 60 s, 16 parallele Teilaufrufe, 8 MB, 10 000 CEL-Kosteneinheiten | `ERROR 500` (12.4) |
 | Workflows pro Flow-Host | 1000 | `admin.flows.put` mit `ERROR 429` ablehnen |
 | gleichzeitige Workflow-Läufe pro Host | 256 | `ERROR 429` |
-| Verbindungsversuche pro Ziel-IP | 10 pro Minute | Versuch auslassen |
+| Verbindungsversuche pro Ziel-IP (IPv6 je /64, Hinweise der Anwendung mitgezählt) | 10 pro Minute | Versuch auslassen |
 
 Zur Datalog-Auswertung: Die Bibliotheken zählen für die Facts-Grenze alle Facts der
 Auswertung, auch die lokalen (8.4, bis 10 000) und die des Aufrufs, prüfen sie aber nur,
@@ -2146,6 +2146,7 @@ Verbindung belegen.
     | `conn` | CBOR oder Frames ungültig, Regel aus 5.1 verletzt | `protocol` | ja | ja |
     | `rejected` | Grenze vor dem Handshake (9.2) | `total`, `handshakes`, `ip`, `rate` | nein | ja |
     | `rejected` | Grenze pro Peer nach dem HELLO (9.2) | `peer` | ja | ja |
+    | `rejected` | Abruf statischer Schlüssel pro IP (9.2, seit 0.101) | `keyFetch` | ja | ja |
     | `rejected` | Frist der Zulassung abgelaufen (8.10) | `admission` | ja | ja |
     | `invite` | Einlösen einer Einladung mit `$invite` (2, seit 0.83; geschrieben seit 0.84) | Grund `ok`, `unknown`, `expired`, `used`, `declined`, `rate`, bei bekannter Einladung ` <id>`; nie der Code | ja | nein |
     | `dropped` | erster Eintrag nach verworfenen (Rate-Limit) | Zahl als Text | nein | nein |
@@ -2580,6 +2581,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `idleTimeoutS` | 300 | 0–86 400 (0 = nie) | | `datalogIterations` | 100 | 1–10 000 |
 | `inboundCalls` | 64 | 1–4096 | | `datalogTimeMs` | 5 | 1–1000 |
 | `admissionS` | 10 | 1–60 (Frist bis zur Zulassung, 8.10) | | `handlerTimeoutS` | 300 | 0–86 400 (0 = nie; Höchstdauer, 4) |
+| `dials` | 8 | 1–256 (gleichzeitige Verbindungsversuche, 13.1; seit 0.101) | | `dialsPerIp` | 10 | 1–1000 (Versuche pro Minute und Ziel-IP; seit 0.101) |
 
 - **Streng**: Unbekannte Schlüssel, auch in `limits`, sind Fehler; so fallen Tippfehler
   auf. Fehlende Werte bekommen den Standard.
@@ -2830,7 +2832,11 @@ Verbindung auf, hält sie und baut sie neu auf.
   Versuch mit Hole Punching (13.4).
 - **Neu verbinden**: Die Wartezeit zwischen Versuchen zum selben Peer wächst
   exponentiell (1 s, 2 s, 4 s … höchstens 5 min) mit ±20 % Zufall. Nach einem Erfolg
-  beginnt sie wieder bei 1 s.
+  beginnt sie wieder bei 1 s. Sie beginnt nach einem gescheiterten Aufbau, nicht nach dem
+  Ende einer Verbindung. Solange sie läuft, wählt der Manager diesen Peer nicht: Ein
+  Bedarf bekommt sofort den Fehler `backoff` mit der Restzeit, ohne Netzverkehr. Neue
+  Hinweise heben sie auf (seit 0.101): eine Adresse der Anwendung, die beim letzten
+  Versuch nicht dabei war, oder ein Record des Peers mit höherer `seq`.
 - **Keine automatische Wiederholung**: Offene Aufrufe einer abgebrochenen Verbindung
   enden lokal mit `502` (5.1). Der Manager DARF einen Aufruf nur dann selbst
   wiederholen, wenn die Methode in `$describe` als `"idempotent": true` markiert ist
@@ -5114,6 +5120,19 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.100 → 0.101 (Wartezeit und Grenzen des Verbindungsmanagers, PLANUNG 4f.4)
+
+- **13.1**: Während der Wartezeit nach einem gescheiterten Aufbau kommt sofort der Fehler
+  `backoff` mit der Restzeit, ohne Netzverkehr. Neue Hinweise heben sie auf: eine neue
+  Adresse der Anwendung oder ein Record mit höherer `seq`.
+- **9.2, 11.4**: Neue Grenzen `limits.dials` (8, 1–256) und `limits.dialsPerIp` (10,
+  1–1000); `vectors/config.json` jetzt 141 Fälle. Eigene Verbindungen zählen für
+  `connections` und `connectionsPerPeer`; ist eine erreicht, wählt der Knoten nicht
+  (Fehler `limit`). Der Abruf statischer Schlüssel pro IP (10 pro Minute) ist jetzt
+  umgesetzt (PLANUNG Q9).
+- **9.3**: Eintrag `rejected` mit `keyFetch`, wenn ein Abruf statischer Schlüssel die
+  Grenze pro IP überschreitet.
 
 ### 0.99 → 0.100 (Adressen finden, PLANUNG 4f.3)
 
