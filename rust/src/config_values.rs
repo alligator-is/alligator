@@ -27,6 +27,12 @@ pub fn is_name(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"_.:/-".contains(&c))
 }
 
+/// Names a right can grant: those of `is_name` and the built-in method `$lookup`, whose
+/// foreign records need the right `$lookup` (SPEC 7.1; finding of 4f.3).
+pub fn is_right_name(s: &str) -> bool {
+    s == "$lookup" || is_name(s)
+}
+
 /// Multiaddr text to listen on: `/ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>`, optionally
 /// followed by `/ws` or `/tls/ws` and `/http-path/<p>` (the same rules as
 /// `parse_multiaddr`, SPEC 2, 3.1).

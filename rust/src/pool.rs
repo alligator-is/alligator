@@ -2,7 +2,9 @@
 //!
 //! A pool holds all connections of a node, own and accepted ones. Per peer exactly
 //! one counts as preferred: a direct one before one over a relay (PLANUNG VM6b), then the
-//! one whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating. New calls
+//! one whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating.
+//! Connections over the local transport (11.1) stand outside this rule: they are never drained
+//! and preferred only when there is no other (PLANUNG 4f.3, finding of 4c.8). New calls
 //! go over the preferred one; every other one is drained (`drain_rpc`) and closes as soon
 //! as it has no open calls left. Concurrent `pool_get` to the same peer dial
 //! only once.
@@ -24,7 +26,7 @@ use tokio::sync::watch;
 use crate::identity::PeerId;
 use crate::rpc::{
     DEFAULT_DRAIN_GRACE, GOAWAY_DIRECT, GOAWAY_DUPLICATE, RpcConn, close_rpc, goaway_rpc,
-    rpc_closed, rpc_done, rpc_draining, rpc_relayed,
+    remote_addr, rpc_closed, rpc_done, rpc_draining, rpc_relayed,
 };
 
 /// Errors of the pool; `Dial` is the error of the dial function, the same for all waiters.
@@ -114,15 +116,28 @@ fn smaller_initiated(p: &Pool, c: &RpcConn) -> bool {
     }
 }
 
-/// The preferred one among the open, non-draining connections: a direct one before one over
-/// a relay (VM6b), then per SPEC 5.2; if there are several with the same initiator
-/// (reconnect), the newest.
+/// Does the connection run over the local transport (named pipe, Unix socket; 11.1)? Such a
+/// one is an admin channel of the same machine, e.g. of the app next to a network
+/// connection of the same identity.
+pub fn local_conn(c: &RpcConn) -> bool {
+    !rpc_relayed(c) && remote_addr(c).is_none()
+}
+
+/// The preferred one among the open, non-draining connections: a network one before one
+/// over the local transport, a direct one before one over a relay (VM6b), then per SPEC 5.2;
+/// if there are several with the same initiator (reconnect), the newest.
 pub(crate) fn preferred(p: &Pool, list: &[RpcConn]) -> Option<RpcConn> {
+    let open: Vec<&RpcConn> = list
+        .iter()
+        .filter(|c| !rpc_closed(c) && !rpc_draining(c))
+        .collect();
+    let net: Vec<&RpcConn> = open.iter().copied().filter(|c| !local_conn(c)).collect();
+    preferred_of(p, if net.is_empty() { &open } else { &net })
+}
+
+fn preferred_of(p: &Pool, list: &[&RpcConn]) -> Option<RpcConn> {
     let mut best: Option<&RpcConn> = None;
-    for c in list {
-        if rpc_closed(c) || rpc_draining(c) {
-            continue;
-        }
+    for &c in list {
         if let Some(b) = best
             && rpc_relayed(c) != rpc_relayed(b)
         {
@@ -152,9 +167,14 @@ fn settle(p: &Pool, st: &mut PoolState, key: &PeerId) {
         st.conns.remove(key);
         return;
     }
-    if let Some(best) = preferred(p, &list) {
-        for c in &list {
-            if Arc::ptr_eq(c, &best) || rpc_draining(c) {
+    // only network connections compete; local ones stay (finding of 4c.8)
+    let net: Vec<&RpcConn> = list
+        .iter()
+        .filter(|c| !local_conn(c) && !rpc_draining(c))
+        .collect();
+    if let Some(best) = preferred_of(p, &net) {
+        for c in net {
+            if Arc::ptr_eq(c, &best) {
                 continue;
             }
             // over a relay against a direct one: reason 4 (VM11), otherwise 2

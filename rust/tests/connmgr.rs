@@ -359,8 +359,12 @@ async fn two_dials_over_one_relay_connection() {
             Value::Int(i as i128)
         );
     }
-    assert_eq!(node_conns(&r.n, &a.n.peer_id).len(), 1);
-    assert_eq!(node_conns(&a.n, &r.n.peer_id).len(), 1);
+    // one connection to the relay for both; a dial before the reservation held may leave
+    // one being drained
+    let live =
+        |n: &RunningNode, p: &PeerId| node_conns(n, p).iter().filter(|c| !rpc_draining(c)).count();
+    assert_eq!(live(&r.n, &a.n.peer_id), 1);
+    assert_eq!(live(&a.n, &r.n.peer_id), 1);
     // the inner ones end: the connection to the relay, opened for them, closes too
     close_rpc(&c1);
     close_rpc(&c2);

@@ -2,9 +2,9 @@
 //! 4f.2): all connections of the node go into one pool (5.2, a direct one before one over a
 //! relay); `node_connect` returns the preferred connection to a peer or dials it once, also
 //! when several ask at the same time; `node_call` calls over it and tries once more on 421.
-//! Over a relay it reuses an open connection to the relay (VM6c). Finding addresses (4f.3),
-//! waiting times (4f.4) and kept peers (4f.5) follow in later steps; for now the addresses
-//! are the hints of the application.
+//! Over a relay it reuses an open connection to the relay (VM6c). Without an open connection
+//! it collects addresses from all sources and dials them in the race with supply (4f.3,
+//! `discover.rs`). Waiting times (4f.4) and kept peers (4f.5) follow in later steps.
 //!
 //! Same in TS (connmgr.ts) and Go (connmgr.go).
 
@@ -77,8 +77,10 @@ pub type OnPeer = Arc<dyn Fn(&PeerId, &str) + Send + Sync>;
 
 pub(crate) type ManagerDialFuture =
     Pin<Box<dyn Future<Output = Result<RpcConn, ConnectError>> + Send>>;
-/// Dials the peer at the addresses and adds the connection to the manager.
-pub(crate) type ManagerDial = Arc<dyn Fn(PeerId, Vec<Vec<u8>>) -> ManagerDialFuture + Send + Sync>;
+/// Dials the hints and, with `search`, the addresses of all sources (VM4), and adds the
+/// connection to the manager: `(peer, hints, search)`.
+pub(crate) type ManagerDial =
+    Arc<dyn Fn(PeerId, Vec<Vec<u8>>, bool) -> ManagerDialFuture + Send + Sync>;
 
 struct Outer {
     conn: RpcConn,
@@ -160,17 +162,27 @@ pub(crate) fn manager_add(m: &Arc<Manager>, c: &RpcConn) {
         return;
     };
     {
-        // may come while the pool is locked (5.2 drains): report from a task
+        // may come while the pool is locked (5.2 drains): report from a task; without a
+        // runtime (the node is closed outside one, finding of 4c.8) the pool is not locked
         let (m, peer) = (Arc::downgrade(m), peer.clone());
         set_on_going_away(
             c,
             Arc::new(move || {
                 let (m, peer) = (m.clone(), peer.clone());
-                tokio::spawn(async move {
-                    if let Some(m) = m.upgrade() {
-                        report(&m, &peer);
+                match tokio::runtime::Handle::try_current() {
+                    Ok(rt) => {
+                        rt.spawn(async move {
+                            if let Some(m) = m.upgrade() {
+                                report(&m, &peer);
+                            }
+                        });
                     }
-                });
+                    Err(_) => {
+                        if let Some(m) = m.upgrade() {
+                            report(&m, &peer);
+                        }
+                    }
+                }
             }),
         );
     }
@@ -196,11 +208,21 @@ impl Drop for Dialing<'_> {
 }
 
 /// The preferred connection to `peer`: an open one at once, otherwise it waits for a setup
-/// already running or dials the hints once (VM3).
+/// already running or collects addresses and dials once (VM3). Fails with `NoAddress` when
+/// no source knows an address.
 pub(crate) async fn manager_connect(
     m: &Manager,
     peer: &PeerId,
     o: &ConnectOptions,
+) -> Result<RpcConn, ConnectError> {
+    connect_with(m, peer, o, true).await
+}
+
+async fn connect_with(
+    m: &Manager,
+    peer: &PeerId,
+    o: &ConnectOptions,
+    search: bool,
 ) -> Result<RpcConn, ConnectError> {
     loop {
         let (mut rx, dial_here) = {
@@ -217,9 +239,6 @@ pub(crate) async fn manager_connect(
             match st.dialing.get(peer) {
                 Some(rx) => (rx.clone(), None),
                 None => {
-                    if o.addrs.is_empty() {
-                        return Err(ConnectError::NoAddress);
-                    }
                     let (tx, rx) = watch::channel(None);
                     st.dialing.insert(peer.clone(), rx.clone());
                     (rx, Some(tx))
@@ -232,7 +251,7 @@ pub(crate) async fn manager_connect(
             let dial = m.dial.get().cloned().ok_or(ConnectError::NoAddress)?;
             let r = tokio::time::timeout(
                 o.timeout.unwrap_or(CONNECT_TIMEOUT),
-                dial(peer.clone(), o.addrs.clone()),
+                dial(peer.clone(), o.addrs.clone(), search),
             )
             .await
             .unwrap_or(Err(ConnectError::Timeout));
@@ -294,7 +313,8 @@ pub(crate) async fn manager_relay(
         addrs: vec![base],
         timeout: None,
     };
-    let conn = manager_connect(m, &relay, &o)
+    // the relay at its address, without searching (VM6c)
+    let conn = connect_with(m, &relay, &o, false)
         .await
         .map_err(|_| TransportError::Connection)?;
     let key = Arc::as_ptr(&conn) as usize;
@@ -347,12 +367,18 @@ pub(crate) async fn manager_relay(
 }
 
 /// Closes all connections gently: `$goaway` (0), at most `CLOSE_NODE_WAIT` for open calls
-/// (VM12). Without waiting; `manager_close_wait` waits until they are closed.
+/// (VM12). Without waiting; `manager_close_wait` waits until they are closed. Without a Tokio
+/// runtime (e.g. a node closed from a thread without one) it closes them at once.
 pub(crate) fn manager_close(m: &Manager) -> Vec<RpcConn> {
     m.pool.state.lock().unwrap().closed = true;
     let all = pool_all(&m.pool);
+    let in_runtime = tokio::runtime::Handle::try_current().is_ok();
     for c in &all {
-        goaway_rpc(c, GOAWAY_END, DEFAULT_DRAIN_GRACE, Some(CLOSE_NODE_WAIT));
+        if in_runtime {
+            goaway_rpc(c, GOAWAY_END, DEFAULT_DRAIN_GRACE, Some(CLOSE_NODE_WAIT));
+        } else {
+            close_rpc(c);
+        }
     }
     all
 }

@@ -1,0 +1,590 @@
+//! Finding and dialing the addresses of a peer for the connection manager (SPEC 2, 13.1,
+//! PLANUNG VM3–VM5, VM15, VM22; step 4f.3).
+//!
+//! Sources start at once and do not wait for each other: hints of the application, the
+//! address book, mDNS (only with `"mdns": {"ask": true}`, quiet for 10 min after a search
+//! without answer), pkarr (relays in `pkarr`, 5 s), `$lookup` at up to 3 connected peers
+//! (relays first, then the oldest connections; 5 s). Each source is a function
+//! `peer → future of addresses`; what it returns joins the running race at once.
+//!
+//! The race ("race with supply"): addresses not yet started wait in classes, (0) hints of the
+//! application in their order, (1) LAN (also loopback and local paths), (2) other direct
+//! ones, (3) over a relay with an open connection to it, (4) over other relays. Within a class
+//! IPv6 first, then IPv4 and IPv6 in turn (RFC 8305). Attempt i starts 250 ms after attempt
+//! i−1, or at once when none is running; an attempt over a relay starts at the earliest 500 ms
+//! after the first direct one. The first complete handshake wins; dropping the race aborts
+//! all attempts and sources.
+//!
+//! Same in TS (`discover.ts`) and Go (`discover.go`).
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::Future;
+use std::net::SocketAddr;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::Poll;
+use std::time::Duration;
+
+use tokio::time::Instant;
+
+use crate::addrrecord::get_address_record;
+use crate::cbor::Value;
+use crate::connmgr::ConnectError;
+use crate::identity::PeerId;
+use crate::lookup::{
+    Lookup, SCOPE_LOCAL, SCOPE_MULTICAST, SCOPE_PUBLIC, SCOPE_UNSPECIFIED, addr_scope,
+    dialable_foreign_addrs, lookup_peer, take_lookup_result,
+};
+use crate::mdns::{MdnsFindOptions, find_mdns};
+use crate::multiaddr::{
+    DialError, DialOptions, HAPPY_EYEBALLS_DELAY, MA_DNS6, MA_IP6, RelayFn, dial_attempt,
+    multiaddr_components, relay_base,
+};
+use crate::pkarr::{fetch_pkarr, open_pkarr};
+use crate::pool::{local_conn, pool_peek};
+use crate::punch::NodeParts;
+use crate::rpc::RpcConn;
+use crate::transport::SecureConn;
+
+/// What a source returns: addresses, empty on errors; dropping it aborts the source.
+pub type SourceFuture = Pin<Box<dyn Future<Output = Vec<Vec<u8>>> + Send>>;
+/// A source of addresses (VM4).
+pub type AddrSource = Box<dyn Fn(&PeerId) -> SourceFuture + Send + Sync>;
+/// Tells whether a connection to the relay is open (class 3 instead of 4).
+pub type OpenRelay = Arc<dyn Fn(&PeerId) -> bool + Send + Sync>;
+/// Reports a started address (tests).
+pub type OnStart = Box<dyn Fn(&[u8]) + Send + Sync>;
+/// Clock in milliseconds since 1970 (PLANUNG VM20).
+pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+/// Filter for addresses from foreign records (SPEC 2).
+pub type ForeignFilter = Arc<dyn Fn(&[Vec<u8>]) -> Vec<Vec<u8>> + Send + Sync>;
+
+/// Classes of the race (VM5); a smaller one starts first.
+pub const DIAL_CLASS_HINT: usize = 0;
+pub const DIAL_CLASS_LAN: usize = 1;
+pub const DIAL_CLASS_DIRECT: usize = 2;
+pub const DIAL_CLASS_OPEN_RELAY: usize = 3;
+pub const DIAL_CLASS_RELAY: usize = 4;
+/// An attempt over a relay starts at the earliest this long after the first direct one (VM5).
+pub const RELAY_AFTER_DIRECT: Duration = Duration::from_millis(500);
+/// Deadline of pkarr and `$lookup` per question (VM4).
+pub const SOURCE_TIMEOUT: Duration = Duration::from_secs(5);
+/// After an mDNS search without answer, no further one for the same peer this long (VM22).
+pub const MDNS_QUIET: Duration = Duration::from_secs(10 * 60);
+/// `$lookup` at most at this many connected peers (VM4).
+pub const LOOKUP_PEERS: usize = 3;
+/// How long an mDNS question waits for an answer by default.
+pub const MDNS_ASK_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Class of an address (VM5); `open_relay` tells whether a connection to the relay is open.
+pub fn dial_class(a: &[u8], hint: bool, open_relay: &dyn Fn(&PeerId) -> bool) -> usize {
+    if let Some((_, relay)) = relay_base(a) {
+        return if open_relay(&relay) {
+            DIAL_CLASS_OPEN_RELAY
+        } else {
+            DIAL_CLASS_RELAY
+        };
+    }
+    if hint {
+        DIAL_CLASS_HINT
+    } else if addr_scope(a) == SCOPE_PUBLIC {
+        DIAL_CLASS_DIRECT
+    } else {
+        DIAL_CLASS_LAN
+    }
+}
+
+/// Is the address an IPv6 one (`ip6` or `dns6` first)?
+pub fn addr_is_ip6(a: &[u8]) -> bool {
+    multiaddr_components(a)
+        .ok()
+        .and_then(|c| c.first().map(|f| f.code == MA_IP6 || f.code == MA_DNS6))
+        .unwrap_or(false)
+}
+
+/// Addresses of one class not yet started.
+pub struct QueueClass {
+    pub v6: VecDeque<Vec<u8>>,
+    pub v4: VecDeque<Vec<u8>>,
+    pub next6: bool,
+}
+
+/// Addresses not yet started, by class (VM5).
+pub struct DialQueue {
+    pub classes: [QueueClass; 5],
+    pub seen: HashSet<Vec<u8>>,
+    pub open_relay: Option<OpenRelay>,
+}
+
+pub fn create_dial_queue(open_relay: Option<OpenRelay>) -> DialQueue {
+    DialQueue {
+        classes: std::array::from_fn(|_| QueueClass {
+            v6: VecDeque::new(),
+            v4: VecDeque::new(),
+            next6: true,
+        }),
+        seen: HashSet::new(),
+        open_relay,
+    }
+}
+
+/// Adds addresses (hints in their order); duplicates fall away. Returns how many were new.
+pub fn queue_add(q: &mut DialQueue, addrs: &[Vec<u8>], hint: bool) -> usize {
+    let mut n = 0;
+    for a in addrs {
+        if !q.seen.insert(a.clone()) {
+            continue;
+        }
+        let cls = match &q.open_relay {
+            Some(f) => dial_class(a, hint, f.as_ref()),
+            None => dial_class(a, hint, &|_| false),
+        };
+        let c = &mut q.classes[cls];
+        // hints keep their order: one list
+        if cls != DIAL_CLASS_HINT && addr_is_ip6(a) {
+            c.v6.push_back(a.clone());
+        } else {
+            c.v4.push_back(a.clone());
+        }
+        n += 1;
+    }
+    n
+}
+
+/// The class and list (IPv6 or not) of the address that starts next.
+fn pick(q: &DialQueue) -> Option<(usize, bool)> {
+    q.classes.iter().enumerate().find_map(|(i, c)| {
+        if c.v6.is_empty() && c.v4.is_empty() {
+            return None;
+        }
+        Some((i, !c.v6.is_empty() && (c.next6 || c.v4.is_empty())))
+    })
+}
+
+/// The address that starts next, without taking it.
+pub fn queue_peek(q: &DialQueue) -> Option<&[u8]> {
+    let (i, six) = pick(q)?;
+    let c = &q.classes[i];
+    (if six { &c.v6 } else { &c.v4 }).front().map(Vec::as_slice)
+}
+
+/// Takes the address that starts next.
+pub fn queue_take(q: &mut DialQueue) -> Option<Vec<u8>> {
+    let (i, six) = pick(q)?;
+    let c = &mut q.classes[i];
+    c.next6 = !six;
+    if six {
+        c.v6.pop_front()
+    } else {
+        c.v4.pop_front()
+    }
+}
+
+/// Settings of `race_found`; `attempt` dials one address up to the complete handshake.
+pub struct FindOptions<A> {
+    /// Hints of the application, not filtered.
+    pub hints: Vec<Vec<u8>>,
+    /// Further sources, their addresses already filtered.
+    pub sources: Vec<AddrSource>,
+    pub attempt: A,
+    pub open_relay: Option<OpenRelay>,
+    /// `None`: `HAPPY_EYEBALLS_DELAY`.
+    pub delay: Option<Duration>,
+    /// `None`: `RELAY_AFTER_DIRECT`.
+    pub relay_delay: Option<Duration>,
+    /// Reports each started address (tests).
+    pub on_start: Option<OnStart>,
+}
+
+/// Collects addresses from all sources and dials them in the race with supply (VM3–VM5).
+/// Fails with `NoAddress` when nothing was found, otherwise with the last error, once all
+/// sources have answered and no attempt runs. Dropping the future aborts everything.
+pub async fn race_found<T, F, A>(peer: &PeerId, o: FindOptions<A>) -> Result<T, ConnectError>
+where
+    A: Fn(Vec<u8>) -> F,
+    F: Future<Output = Result<T, DialError>>,
+{
+    let delay = o.delay.unwrap_or(HAPPY_EYEBALLS_DELAY);
+    let relay_delay = o.relay_delay.unwrap_or(RELAY_AFTER_DIRECT);
+    let mut q = create_dial_queue(o.open_relay.clone());
+    let mut found = queue_add(&mut q, &o.hints, true) > 0;
+    let mut sources: Vec<SourceFuture> = o.sources.iter().map(|s| s(peer)).collect();
+    let mut running: Vec<Pin<Box<F>>> = Vec::new();
+    let mut last_start: Option<Instant> = None;
+    let mut first_direct: Option<Instant> = None;
+    let mut last_err: Option<DialError> = None;
+    let mut timer = Box::pin(tokio::time::sleep(Duration::ZERO));
+    std::future::poll_fn(|cx| {
+        loop {
+            let mut i = 0;
+            while i < sources.len() {
+                match sources[i].as_mut().poll(cx) {
+                    Poll::Ready(addrs) => {
+                        drop(sources.swap_remove(i));
+                        if queue_add(&mut q, &addrs, false) > 0 {
+                            found = true;
+                        }
+                    }
+                    Poll::Pending => i += 1,
+                }
+            }
+            let mut i = 0;
+            while i < running.len() {
+                match running[i].as_mut().poll(cx) {
+                    // the others are dropped: aborted, a finished one closed (SPEC 2)
+                    Poll::Ready(Ok(c)) => return Poll::Ready(Ok(c)),
+                    Poll::Ready(Err(e)) => {
+                        last_err = Some(e);
+                        drop(running.swap_remove(i));
+                    }
+                    Poll::Pending => i += 1,
+                }
+            }
+            let Some(a) = queue_peek(&q) else {
+                if running.is_empty() && sources.is_empty() {
+                    return Poll::Ready(Err(match last_err.take() {
+                        Some(e) if found => ConnectError::Dial(Arc::new(e)),
+                        _ => ConnectError::NoAddress,
+                    }));
+                }
+                return Poll::Pending;
+            };
+            let now = Instant::now();
+            let relay = relay_base(a).is_some();
+            let mut at = match last_start {
+                Some(t) if !running.is_empty() => t + delay,
+                _ => now,
+            };
+            if relay && let Some(f) = first_direct {
+                at = at.max(f + relay_delay);
+            }
+            if at > now {
+                timer.as_mut().reset(at);
+                if timer.as_mut().poll(cx).is_pending() {
+                    return Poll::Pending;
+                }
+                continue;
+            }
+            let a = queue_take(&mut q).expect("peeked");
+            last_start = Some(now);
+            if !relay {
+                first_direct.get_or_insert(now);
+            }
+            if let Some(f) = &o.on_start {
+                f(&a);
+            }
+            running.push(Box::pin((o.attempt)(a)));
+        }
+    })
+    .await
+}
+
+/// mDNS questions (VM22); `quiet`: peer → no question until (ms of the clock).
+pub struct MdnsAsk {
+    pub k_net: Vec<u8>,
+    pub quiet: Arc<Mutex<HashMap<PeerId, u64>>>,
+    /// unicast instead of the group (tests)
+    pub to: Option<SocketAddr>,
+    /// `None`: `MDNS_ASK_TIMEOUT`.
+    pub timeout: Option<Duration>,
+}
+
+/// pkarr relays with the network key.
+pub struct PkarrAsk {
+    pub relays: Vec<String>,
+    pub k_net: Vec<u8>,
+}
+
+/// What the sources of a node need (VM4).
+pub struct SourceDeps {
+    /// The node's address book (`Lookup::book`).
+    pub book: Arc<Lookup>,
+    pub now: Clock,
+    pub foreign: ForeignFilter,
+    /// Only with `mdns.ask`.
+    pub mdns: Option<MdnsAsk>,
+    /// Only with `connect.pkarr` and relays in `pkarr`.
+    pub pkarr: Option<PkarrAsk>,
+    /// Connections for `$lookup`, in their order (relays, then the oldest); only with
+    /// `connect.lookup`.
+    pub lookup: Vec<RpcConn>,
+}
+
+/// The sources after the hints (VM4): address book, mDNS, pkarr per relay, `$lookup` per peer.
+pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
+    let mut sources: Vec<AddrSource> = Vec::new();
+    {
+        let (book, now, foreign) = (d.book.clone(), d.now.clone(), d.foreign.clone());
+        sources.push(Box::new(move |peer| {
+            let addrs = get_address_record(&mut book.book.lock().unwrap(), peer, now())
+                .map(|(_, r)| r.addrs)
+                .unwrap_or_default();
+            let r = foreign(&addrs);
+            Box::pin(async move { r })
+        }));
+    }
+    if let Some(m) = d.mdns {
+        let (m, now) = (Arc::new(m), d.now.clone());
+        sources.push(Box::new(move |peer| {
+            let (m, now, peer) = (m.clone(), now.clone(), peer.clone());
+            Box::pin(async move {
+                let t = now();
+                if t < m.quiet.lock().unwrap().get(&peer).copied().unwrap_or(0) {
+                    return vec![]; // asked without answer not long ago
+                }
+                let o = MdnsFindOptions {
+                    k_net: m.k_net.clone(),
+                    peer: peer.clone(),
+                    to: m.to,
+                    timeout: m.timeout.unwrap_or(MDNS_ASK_TIMEOUT),
+                    now_ms: Some(t),
+                };
+                let Ok(r) = find_mdns(o).await else {
+                    return vec![];
+                };
+                let mut quiet = m.quiet.lock().unwrap();
+                if r.is_empty() {
+                    quiet.insert(peer, now() + MDNS_QUIET.as_millis() as u64);
+                } else {
+                    quiet.remove(&peer);
+                }
+                r
+            })
+        }));
+    }
+    for relay in d
+        .pkarr
+        .as_ref()
+        .map(|p| p.relays.clone())
+        .unwrap_or_default()
+    {
+        let k_net = d
+            .pkarr
+            .as_ref()
+            .map(|p| p.k_net.clone())
+            .unwrap_or_default();
+        let (now, foreign) = (d.now.clone(), d.foreign.clone());
+        sources.push(Box::new(move |peer| {
+            let (relay, k_net, now, foreign, peer) = (
+                relay.clone(),
+                k_net.clone(),
+                now.clone(),
+                foreign.clone(),
+                peer.clone(),
+            );
+            Box::pin(async move {
+                let Ok(Ok(Some(payload))) =
+                    tokio::time::timeout(SOURCE_TIMEOUT, fetch_pkarr(&relay, &peer)).await
+                else {
+                    return vec![];
+                };
+                match open_pkarr(&payload, &peer, &k_net, now() * 1000) {
+                    Ok((addrs, _)) => foreign(&addrs),
+                    Err(_) => vec![],
+                }
+            })
+        }));
+    }
+    for c in d.lookup.into_iter().take(LOOKUP_PEERS) {
+        let (book, now, foreign) = (d.book.clone(), d.now.clone(), d.foreign.clone());
+        sources.push(Box::new(move |peer| {
+            let (c, book, now, foreign, peer) = (
+                c.clone(),
+                book.clone(),
+                now.clone(),
+                foreign.clone(),
+                peer.clone(),
+            );
+            Box::pin(async move {
+                let Ok(Ok(recs)) =
+                    tokio::time::timeout(SOURCE_TIMEOUT, lookup_peer(&c, &peer)).await
+                else {
+                    return vec![];
+                };
+                let recs = Value::Array(recs.into_iter().map(Value::Bytes).collect());
+                // also into the address book
+                let r = take_lookup_result(&mut book.book.lock().unwrap(), &peer, &recs, now());
+                r.map(|r| foreign(&r.addrs)).unwrap_or_default()
+            })
+        }));
+    }
+    sources
+}
+
+/// What a running node needs to find a peer (from node.json and `RunOptions`).
+pub(crate) struct NodeFind {
+    pub(crate) now: Clock,
+    pub(crate) k_net: Vec<u8>,
+    pub(crate) quiet: Arc<Mutex<HashMap<PeerId, u64>>>,
+    /// `mdns.ask`
+    pub(crate) mdns: bool,
+    pub(crate) mdns_to: Option<SocketAddr>,
+    pub(crate) mdns_timeout: Option<Duration>,
+    /// the relays in `pkarr` with `connect.pkarr`, not in metadata level 2
+    pub(crate) pkarr: Vec<String>,
+    /// `connect.lookup`
+    pub(crate) lookup: bool,
+    /// the relays of `"relay": {"use"}`, asked first
+    pub(crate) relay_peers: Vec<PeerId>,
+    /// tests: also loopback addresses from foreign records
+    pub(crate) dial_loopback: bool,
+}
+
+/// Where the node looks for a peer's addresses (4f.3, PLANUNG VM4, VM22), from node.json.
+pub(crate) fn node_find_settings(
+    c: &crate::config::NodeConfigFile,
+    opts: &crate::run::RunOptions,
+) -> crate::discover::NodeFind {
+    let now = opts.now.clone().unwrap_or_else(|| {
+        Arc::new(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64)
+        })
+    });
+    let test = opts.mdns_test.clone().unwrap_or_default();
+    crate::discover::NodeFind {
+        now,
+        k_net: crate::mdns::net_key(&c.app_key),
+        quiet: Arc::default(),
+        mdns: c.mdns.ask,
+        mdns_to: test.to,
+        mdns_timeout: test.timeout_ms.map(std::time::Duration::from_millis),
+        pkarr: if c.connect.pkarr && c.metadata != 2 {
+            c.pkarr.clone()
+        } else {
+            Vec::new()
+        },
+        lookup: c.connect.lookup,
+        relay_peers: c
+            .relay_use
+            .iter()
+            .filter_map(|t| crate::multiaddr::parse_multiaddr(t).ok())
+            .filter_map(|a| crate::multiaddr::relay_base(&a).map(|(_, r)| r))
+            .collect(),
+        dial_loopback: opts.dial_loopback,
+    }
+}
+
+/// The node's settings for its own dials: tokens for relays, proxy, relays over an open
+/// connection (8.7, 3.1, VM6c).
+pub(crate) fn node_dial_options(p: &NodeParts) -> DialOptions {
+    let mgr = p.mgr.clone();
+    let relay: RelayFn = Arc::new(move |base, relay| {
+        let mgr = mgr.clone();
+        Box::pin(async move { crate::connmgr::manager_relay(&mgr, base, relay).await })
+    });
+    DialOptions {
+        tokens_for: Some(crate::invites::held_for_fn(&p.setup)),
+        proxy: p.setup.proxy.clone(),
+        relay: Some(relay),
+        ..Default::default()
+    }
+}
+
+/// Connections for `$lookup`: per connected peer the preferred one, not over the local
+/// transport; relays first, then by age of the connection (VM4).
+fn lookup_conns(p: &NodeParts, peer: &PeerId, relays: &[PeerId]) -> Vec<RpcConn> {
+    let records: Vec<RpcConn> = p
+        .admin
+        .conns
+        .lock()
+        .unwrap()
+        .conns
+        .iter()
+        .map(|r| r.conn.clone())
+        .collect();
+    let mut seen = HashSet::from([peer.clone()]);
+    let mut peers = Vec::new();
+    for c in records {
+        let Some(k) = c.peer.clone() else { continue };
+        if seen.contains(&k) {
+            continue;
+        }
+        let Some(best) = pool_peek(&p.mgr.pool, &k) else {
+            continue;
+        };
+        if local_conn(&best) {
+            continue;
+        }
+        seen.insert(k);
+        peers.push(best);
+    }
+    let is_relay = |c: &RpcConn| c.peer.as_ref().is_some_and(|k| relays.contains(k));
+    let (mut out, others): (Vec<RpcConn>, Vec<RpcConn>) = peers.into_iter().partition(is_relay);
+    out.extend(others);
+    out
+}
+
+/// Finds `peer` for the connection manager (VM3–VM5): the hints and, with `search`, the
+/// sources of node.json, dialed in the race with supply.
+pub(crate) async fn node_find(
+    p: &NodeParts,
+    f: &NodeFind,
+    peer: PeerId,
+    hints: Vec<Vec<u8>>,
+    search: bool,
+) -> Result<SecureConn, ConnectError> {
+    let foreign: ForeignFilter = if f.dial_loopback {
+        Arc::new(|a: &[Vec<u8>]| {
+            a.iter()
+                .filter(|x| {
+                    ![SCOPE_UNSPECIFIED, SCOPE_MULTICAST, SCOPE_LOCAL].contains(&addr_scope(x))
+                })
+                .cloned()
+                .collect()
+        })
+    } else {
+        Arc::new(|a: &[Vec<u8>]| dialable_foreign_addrs(a))
+    };
+    let sources = if search {
+        addr_sources(SourceDeps {
+            book: p.setup.lookup.clone(),
+            now: f.now.clone(),
+            foreign,
+            mdns: f.mdns.then(|| MdnsAsk {
+                k_net: f.k_net.clone(),
+                quiet: f.quiet.clone(),
+                to: f.mdns_to,
+                timeout: f.mdns_timeout,
+            }),
+            pkarr: (!f.pkarr.is_empty()).then(|| PkarrAsk {
+                relays: f.pkarr.clone(),
+                k_net: f.k_net.clone(),
+            }),
+            lookup: if f.lookup {
+                lookup_conns(p, &peer, &f.relay_peers)
+            } else {
+                Vec::new()
+            },
+        })
+    } else {
+        Vec::new()
+    };
+    let cfg = crate::HandshakeConfig {
+        remote: Some(&peer),
+        ..p.setup.handshake
+    };
+    let hello = crate::punch::own_hello(p, &peer);
+    let opts = node_dial_options(p);
+    let pool = p.mgr.pool.clone();
+    let attempt = |a: Vec<u8>| {
+        let t = dial_attempt(&a, &cfg, &hello, &opts);
+        async move {
+            match t {
+                Ok(t) => t.await.map_err(DialError::Transport),
+                Err(e) => Err(DialError::Multiaddr(e)),
+            }
+        }
+    };
+    let o = FindOptions {
+        hints,
+        sources,
+        attempt,
+        open_relay: Some(Arc::new(move |r: &PeerId| pool_peek(&pool, r).is_some())),
+        delay: None,
+        relay_delay: None,
+        on_start: None,
+    };
+    race_found(&peer, o).await
+}

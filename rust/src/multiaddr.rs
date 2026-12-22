@@ -633,7 +633,26 @@ pub async fn dial_direct(
     }
 }
 
-type Attempt<'a> = Pin<Box<dyn Future<Output = Result<SecureConn, TransportError>> + Send + 'a>>;
+/// One attempt for an address, up to the complete handshake.
+pub type Attempt<'a> =
+    Pin<Box<dyn Future<Output = Result<SecureConn, TransportError>> + Send + 'a>>;
+
+/// One attempt for an address: direct up to the handshake with HELLO, or over a relay (with
+/// `opts.relay` over a connection the node gives). Fails for an address that cannot be
+/// dialed. Nothing happens until the attempt is polled.
+pub fn dial_attempt<'a>(
+    a: &[u8],
+    cfg: &'a HandshakeConfig<'a>,
+    local: &'a Hello,
+    opts: &'a DialOptions,
+) -> Result<Attempt<'a>, MultiaddrError> {
+    let t = dial_target(a)?;
+    // with the address of the relay itself, for `opts.relay` (VM6c)
+    let get = opts.relay.as_ref().zip(relay_base(a).map(|(b, _)| b));
+    Ok(Box::pin(async move {
+        dial_one(&t, cfg, local, opts, get).await
+    }))
+}
 
 /// Settings for `connect_addrs_with`.
 #[derive(Clone)]
@@ -714,39 +733,34 @@ pub async fn connect_addrs_with(
     opts: &DialOptions,
 ) -> Result<SecureConn, DialError> {
     let delay = opts.delay;
-    let relay = opts.relay.as_ref();
     let mut first_err = None;
-    let mut targets = Vec::new();
+    let mut targets: Vec<(bool, Attempt<'_>)> = Vec::new();
     for a in addrs {
-        match dial_target(a) {
-            // with the address of the relay itself, for `opts.relay` (VM6c)
-            Ok(t) => targets.push((t, relay_base(a).map(|(b, _)| b))),
+        match dial_attempt(a, cfg, local, opts) {
+            Ok(t) => targets.push((relay_base(a).is_some(), t)),
             Err(e) => {
                 first_err.get_or_insert(e);
             }
         }
     }
     // direct addresses first, then those over relays (stable)
-    targets.sort_by_key(|t| matches!(t.0, DialTarget::Relay { .. }));
+    targets.sort_by_key(|t| t.0);
     if targets.is_empty() {
         return Err(DialError::Multiaddr(
             first_err.unwrap_or_else(|| MultiaddrError("no address".into())),
         ));
     }
-    let targets = &targets;
+    let mut targets = targets.into_iter().map(|t| t.1);
     let mut running: Vec<Attempt<'_>> = Vec::new();
-    let mut next = 0;
+    let mut next = targets.next();
     let mut last_err = TransportError::Handshake;
     let mut sleep = Box::pin(tokio::time::sleep(Duration::ZERO));
     std::future::poll_fn(|cx| {
         loop {
             // start a new attempt: at the beginning, after the offset, or when none is running anymore
-            while next < targets.len() && (running.is_empty() || sleep.as_mut().poll(cx).is_ready())
-            {
-                let (t, base) = &targets[next];
-                let get = relay.zip(base.clone());
-                running.push(Box::pin(dial_one(t, cfg, local, opts, get)));
-                next += 1;
+            while next.is_some() && (running.is_empty() || sleep.as_mut().poll(cx).is_ready()) {
+                running.extend(next.take());
+                next = targets.next();
                 sleep.as_mut().reset(tokio::time::Instant::now() + delay);
             }
             let mut i = 0;
@@ -763,7 +777,7 @@ pub async fn connect_addrs_with(
             if !running.is_empty() {
                 return Poll::Pending;
             }
-            if next >= targets.len() {
+            if next.is_none() {
                 return Poll::Ready(Err(DialError::Transport(last_err)));
             }
         }

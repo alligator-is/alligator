@@ -84,7 +84,7 @@ fn text(s: &str) -> Value {
 
 /// Offer the methods from the example in SPEC 8.9 (server with `--access`).
 static WITH_EXAMPLE: AtomicBool = AtomicBool::new(false);
-/// node.json with "mdns": false (mDNS then stays off, even with --mdns).
+/// node.json without `mdns.answer` (mDNS then stays off, even with --mdns).
 static MDNS_OFF: AtomicBool = AtomicBool::new(false);
 /// pkarr relays from node.json ("pkarr"); `--pkarr` takes precedence.
 static PKARR_RELAYS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -265,7 +265,7 @@ async fn main() {
         .unwrap_or_default();
     let config_access = node.as_ref().is_some_and(|n| !n.access.is_empty());
     MDNS_OFF.store(
-        node.as_ref().is_some_and(|n| !n.config.mdns),
+        node.as_ref().is_some_and(|n| !n.config.mdns.answer),
         Ordering::Relaxed,
     );
     let _ = PKARR_RELAYS.set(
