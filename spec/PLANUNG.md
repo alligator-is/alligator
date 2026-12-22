@@ -4822,3 +4822,14 @@ Heute braucht ein dauerhaftes, änderbares Einzelrecht eine „persönliche Grup
 - Vektoren: `vectors/authorizer.json` (Recht greift nur mit gültigem Token, nicht nach
   Widerruf, nicht für fremde Peer-ID, nie für den Übernahme-Schutz), `config.json`
   (Parser von `access.datalog`).
+
+### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
+
+| Nr. | Punkt | Vorschlag |
+|---|---|---|
+| OF1 | **Wackelige Tests** unter voller Last: `ui/src-tauri/tests/admin.rs` `connect_call_describe` (Start des Knotens) und TS `message.test.ts` „backpressure: the transport is paused while nobody reads“; einzeln grün. | Ursache suchen (Zeitgrenzen, Ports, Reihenfolge), nicht nur Fristen erhöhen. Zusammen mit ZBB6. |
+| OF2 | **Fehlermeldungen beim Verbinden** in der App (Toasts) zeigen Teile von Adressen bzw. IDs, auch wenn die IDs ausgeblendet sind. | Text wie die übrige App maskieren; ganzer Text nur im Detailbereich. |
+| OF3 | **Rechte in der App zu technisch**: Roots, Tokens, Bereiche und Gruppen stehen gleichrangig. | Hauptansicht „Personen, Gruppen, Einladungen“, je Person Gruppen und Einzelrechte (GR1, `peer_right`); Roots, Tokens und Bereiche unter „Erweitert“. |
+| OF4 | **`appKey` wechseln** geht nur von Hand auf jedem Knoten. | Ablauf planen: neuer `appKey` als zweiter Wert für eine Übergangszeit (beide im Prologue probieren), Verteilung an eigene Geräte und Eingeladene über bestehende Verbindungen, dann alten entfernen. |
+| OF5 | **Von Hand ausgestellte Tokens werden nicht erneuert** (z. B. Vollzugriff für ein eigenes Gerät, `right_prefix("")`): Sie laufen nach höchstens 90 Tagen ab. Nur Einladungs-Tokens erneuern sich. | Eigene Geräte über Einladungen mit `device` verbinden (erneuern sich); für übrige Tokens in der App vor Ablauf warnen und „Verlängern“ anbieten (neues Token, altes widerrufen). |
+
