@@ -31,6 +31,7 @@ const (
 	MethodDescribe    = 4
 	MethodPresent     = 5
 	MethodPing        = 6 // sign of life while calls are open (SPEC 4, 7.1): [] → null
+	MethodGoaway      = 7 // NOTIFY [reason]: the sender closes, later CALLs get 421 (PLANUNG VM11)
 	FirstAppMethodID  = 8
 )
 

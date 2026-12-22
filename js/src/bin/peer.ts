@@ -648,6 +648,6 @@ async function balanceClient(list: string, calls: number): Promise<string> {
 		ok++;
 	}
 	const states = providers.map((p) => `${peerIdText(p.peer)}:${providerState(b, p.peer)}`).sort();
-	closeBalancer(b);
+	await closeBalancer(b);
 	return `balance ok=${ok} answered=${[...names].sort().join(",")} states=${states.join(",")}`;
 }

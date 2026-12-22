@@ -1,0 +1,128 @@
+package alligator
+
+// Clean close with $goaway (PLANUNG VM11–VM13, step 4f.1): the sender starts no new calls
+// and answers every CALL that arrives after its $goaway with ERROR 421 (not run, may go
+// elsewhere). The receiver starts no new calls either; both close gracefully (6.6) as soon
+// as nothing is open. A peer that does not know $goaway discards the NOTIFY (6.2).
+
+import (
+	"time"
+)
+
+// Reasons of $goaway; unknown ones count like GoawayEnd.
+const (
+	GoawayEnd       = 0 // the node or the connection ends
+	GoawayIdle      = 1 // idle timeout (9.2)
+	GoawayDuplicate = 2 // the other connection is preferred (5.2)
+	GoawayLimit     = 3 // a limit forces the close
+	GoawayDirect    = 4 // switch from a relay to a direct connection
+)
+
+// SendGoaway sends $goaway once (NOTIFY to ID 7). From now on CALLs of the other side get
+// 421 and no new own calls start. The responder sends it only once the initiator is live (B7).
+func SendGoaway(c *RPCConn, reason uint64) {
+	c.mu.Lock()
+	if c.goawaySent || Closed(c) {
+		c.mu.Unlock()
+		return
+	}
+	c.goawaySent = true
+	c.mu.Unlock()
+	f := Frame{Type: FrameNotify, Method: MethodGoaway, Args: []any{reason}}
+	if MayInitiate(c.SC) {
+		send(c, f)
+		return
+	}
+	go func() {
+		select {
+		case <-c.live:
+			send(c, f)
+		case <-c.done:
+		}
+	}()
+}
+
+// GoawayRPC ends a connection cleanly (VM11, VM12): $goaway, running calls finish; once
+// nothing is open and the other side has sent its $goaway too, or nothing came or went for
+// grace (a peer without $goaway), the graceful close. maxWait > 0 closes after that time at
+// the latest. Returns at once; RPCDone tells the end. grace <= 0: DefaultDrainGrace.
+func GoawayRPC(c *RPCConn, reason uint64, grace, maxWait time.Duration) {
+	SendGoaway(c, reason)
+	startClosing(c, grace, maxWait)
+}
+
+// GoingAway says whether one side has sent $goaway: then no new own calls.
+func GoingAway(c *RPCConn) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.goawaySent || c.goawayRecv
+}
+
+// GoawayReceived returns the reason of the other side's $goaway, if it came.
+func GoawayReceived(c *RPCConn) (uint64, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.recvReason, c.goawayRecv
+}
+
+// onGoaway: the other side goes away; close once nothing is open.
+func onGoaway(c *RPCConn, args []any) {
+	reason := uint64(GoawayEnd)
+	if len(args) > 0 {
+		switch r := args[0].(type) {
+		case uint64:
+			reason = r
+		case int64:
+			if r >= 0 {
+				reason = uint64(r)
+			}
+		}
+	}
+	c.mu.Lock()
+	if c.goawayRecv {
+		c.mu.Unlock()
+		return
+	}
+	c.goawayRecv, c.recvReason = true, reason
+	c.mu.Unlock()
+	startClosing(c, 0, 0)
+}
+
+// startClosing watches a connection that goes away and closes it gracefully as soon as
+// nothing is open (see GoawayRPC). A watch with maxWait is added to one without.
+func startClosing(c *RPCConn, grace, maxWait time.Duration) {
+	if grace <= 0 {
+		grace = DefaultDrainGrace
+	}
+	c.mu.Lock()
+	if Closed(c) || (c.watching && maxWait <= 0) {
+		c.mu.Unlock()
+		return
+	}
+	c.drain, c.watching = true, true
+	start := time.Now()
+	c.last = start
+	c.mu.Unlock()
+	step := grace / 4
+	if maxWait > 0 {
+		step = min(step, maxWait/4)
+	}
+	go func() {
+		tick := time.NewTicker(max(step, 5*time.Millisecond))
+		defer tick.Stop()
+		for {
+			select {
+			case <-c.done:
+				return
+			case <-tick.C:
+				c.mu.Lock()
+				quiet := len(c.in) == 0 && len(c.out) == 0 && c.notes == 0 && (c.goawayRecv || time.Since(c.last) >= grace)
+				c.mu.Unlock()
+				if quiet || (maxWait > 0 && time.Since(start) >= maxWait) {
+					CloseRPCGracefully(c, DefaultDrainGrace)
+					return
+				}
+			}
+		}
+	}()
+}

@@ -24,7 +24,7 @@ use crate::manifest::{
     create_manifest_cache, decode_manifest, encode_manifest, find_method, manifest_hash,
     verify_manifest,
 };
-use crate::manifest::{KIND_OUTPUT, METHOD_LOOKUP, METHOD_PING, METHOD_REVOCATIONS};
+use crate::manifest::{KIND_OUTPUT, METHOD_GOAWAY, METHOD_LOOKUP, METHOD_PING, METHOD_REVOCATIONS};
 use crate::noise::{Transport, decrypt, encrypt};
 use crate::revocations::{
     MAX_REVOCATIONS_PER_POLL, RevocationResult, RevocationStore, add_revocation,
@@ -48,6 +48,8 @@ pub const CODE_BAD_REQUEST: u64 = 400;
 pub const CODE_FORBIDDEN: u64 = 403;
 pub const CODE_NOT_FOUND: u64 = 404;
 pub const CODE_TOO_MANY: u64 = 429;
+/// Not run, the connection goes away (`$goaway`, PLANUNG VM11).
+pub const CODE_GOING_AWAY: u64 = 421;
 pub const CODE_CANCELED: u64 = 499;
 pub const CODE_INTERNAL: u64 = 500;
 /// Local only, never sent.
@@ -418,8 +420,14 @@ struct State {
     notes: HashMap<u64, AbortHandle>,
     next_note: u64,
     closed: bool,
-    /// being drained (SPEC 5.2)
+    /// being drained (SPEC 5.2) or going away: no new own calls
     draining: bool,
+    /// own `$goaway` sent: later CALLs get 421 (VM11)
+    goaway_sent: bool,
+    /// reason of the other side's `$goaway`, once received: no new own calls here
+    goaway_recv: Option<u64>,
+    /// a watch closes the connection once nothing is open
+    watching: bool,
     last: Instant,
     /// last received message (for `$ping`, PLANUNG LB2)
     last_recv: Instant,
@@ -518,6 +526,9 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             next_note: 0,
             closed: false,
             draining: false,
+            goaway_sent: false,
+            goaway_recv: None,
+            watching: false,
             last: Instant::now(),
             last_recv: Instant::now(),
             pinging: false,
@@ -578,6 +589,7 @@ pub async fn close_rpc_gracefully(c: &RpcConn, timeout: Duration) {
     if rpc_closed(c) {
         return;
     }
+    send_goaway(c, GOAWAY_END); // the other side learns that later CALLs were not run (VM12)
     c.closing.send_replace(true);
     let _ = tokio::time::timeout(timeout, rpc_done(c)).await;
     close_rpc(c);
@@ -767,8 +779,8 @@ fn send_frame(c: &RpcConn, f: &Frame) {
     };
     if sent {
         c.state.lock().unwrap().last = Instant::now();
-    } else {
-        close_rpc(c);
+    } else if !*c.closing.borrow() {
+        close_rpc(c); // after a graceful close nothing more goes out
     }
 }
 
@@ -905,6 +917,11 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
         let mut st = c.state.lock().unwrap();
         if own_id(c, id) || st.inbound.contains_key(&id) || st.pending.iter().any(|p| p.0 == id) {
             return false; // wrong parity or ID active (SPEC 5.1)
+        }
+        if st.goaway_sent {
+            drop(st);
+            send_error(c, id, CODE_GOING_AWAY); // not run: may go elsewhere (VM11)
+            return true;
         }
         let full = st.inbound.len() + st.notes.len() + st.pending.len() >= c.max_inbound;
         let open_method =
@@ -1171,11 +1188,17 @@ fn check_args(
 }
 
 fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
+    if method == METHOD_GOAWAY {
+        return on_goaway(c, &args); // protocol: always, also before admission
+    }
     let Some((name, Handler::Notify(f))) = c.service.handlers.get(&method).cloned() else {
         return;
     };
-    if !c.state.lock().unwrap().admitted {
-        return; // before admission: drop silently (8.10)
+    {
+        let st = c.state.lock().unwrap();
+        if !st.admitted || st.goaway_sent {
+            return; // before admission or after the own $goaway: drop silently (8.10, VM11)
+        }
     }
     // node.nat.* without a right also as NOTIFY (13.2, 13.4; finding in 4b.6)
     if !crate::nat::is_nat_method(&name) && !allowed(c, &name, KIND_NOTIFY, &args) {
@@ -1253,6 +1276,9 @@ pub async fn notify_id(c: &RpcConn, method: u64, args: Vec<Value>) -> Result<(),
     if rpc_closed(c) {
         return Err(call_error(CODE_CONNECTION_LOST, None));
     }
+    if going_away(c) {
+        return Err(call_error(CODE_GOING_AWAY, Some("connection going away")));
+    }
     send_frame(c, &f);
     Ok(())
 }
@@ -1305,6 +1331,10 @@ async fn open_call_with(
         let mut st = c.state.lock().unwrap();
         if st.closed {
             return Err(lost());
+        }
+        if slot.is_some() && (st.goaway_sent || st.goaway_recv.is_some()) {
+            // not sent (VM11); the $ping still goes
+            return Err(call_error(CODE_GOING_AWAY, Some("connection going away")));
         }
         let mut id = if c.initiator { 1 } else { 0 };
         while st.out.contains_key(&id) {
@@ -1760,14 +1790,123 @@ pub fn rpc_draining(c: &RpcConn) -> bool {
 /// calls that the peer still sends before it has switched over itself.
 pub fn drain_rpc(c: &RpcConn, grace: Duration) {
     {
-        let mut st = c.state.lock().unwrap();
+        let st = c.state.lock().unwrap();
         if st.closed || st.draining {
             return;
         }
-        st.draining = true;
-        st.last = Instant::now();
     }
-    tokio::spawn(idle_loop(c.clone(), grace));
+    goaway_rpc(c, GOAWAY_DUPLICATE, grace, None);
+}
+
+/// Reasons of `$goaway` (PLANUNG VM11); unknown ones count like [`GOAWAY_END`].
+pub const GOAWAY_END: u64 = 0;
+/// Idle timeout (9.2).
+pub const GOAWAY_IDLE: u64 = 1;
+/// The other connection is preferred (5.2).
+pub const GOAWAY_DUPLICATE: u64 = 2;
+/// A limit forces the close.
+pub const GOAWAY_LIMIT: u64 = 3;
+/// Switch from a relay to a direct connection.
+pub const GOAWAY_DIRECT: u64 = 4;
+
+/// Sends `$goaway` once (NOTIFY to ID 7): from now on CALLs of the other side get 421 and no
+/// new own calls start. The responder sends it only once the initiator is live (B7).
+pub fn send_goaway(c: &RpcConn, reason: u64) {
+    {
+        let mut st = c.state.lock().unwrap();
+        if st.closed || st.goaway_sent {
+            return;
+        }
+        st.goaway_sent = true;
+    }
+    let f = Frame::Notify {
+        method: METHOD_GOAWAY,
+        args: vec![Value::Int(reason as i128)],
+    };
+    if *c.live.borrow() {
+        send_frame(c, &f);
+        return;
+    }
+    let c = c.clone();
+    tokio::spawn(async move {
+        if wait_live(&c).await.is_ok() {
+            send_frame(&c, &f);
+        }
+    });
+}
+
+/// Ends a connection cleanly (VM11, VM12): `$goaway`, running calls finish; once nothing is
+/// open and the other side has sent its `$goaway` too, or nothing came or went for `grace`
+/// (a peer without `$goaway`), the graceful close. With `max_wait` it closes after that time
+/// at the latest. Returns at once; [`rpc_done`] tells the end.
+pub fn goaway_rpc(c: &RpcConn, reason: u64, grace: Duration, max_wait: Option<Duration>) {
+    send_goaway(c, reason);
+    start_closing(c, grace, max_wait);
+}
+
+/// Has one side sent `$goaway`? Then no new own calls.
+pub fn going_away(c: &RpcConn) -> bool {
+    let st = c.state.lock().unwrap();
+    st.goaway_sent || st.goaway_recv.is_some()
+}
+
+/// Reason of the other side's `$goaway`, if it came.
+pub fn goaway_received(c: &RpcConn) -> Option<u64> {
+    c.state.lock().unwrap().goaway_recv
+}
+
+/// The other side goes away: close once nothing is open.
+fn on_goaway(c: &RpcConn, args: &[Value]) {
+    let reason = match args.first() {
+        Some(Value::Int(r)) if *r >= 0 && *r <= u64::MAX as i128 => *r as u64,
+        _ => GOAWAY_END,
+    };
+    {
+        let mut st = c.state.lock().unwrap();
+        if st.goaway_recv.is_some() {
+            return;
+        }
+        st.goaway_recv = Some(reason);
+    }
+    start_closing(c, DEFAULT_DRAIN_GRACE, None);
+}
+
+/// Watches a connection that goes away and closes it gracefully as soon as nothing is open
+/// (see [`goaway_rpc`]). A watch with `max_wait` is added to one without.
+fn start_closing(c: &RpcConn, grace: Duration, max_wait: Option<Duration>) {
+    let start = Instant::now();
+    {
+        let mut st = c.state.lock().unwrap();
+        if st.closed || (st.watching && max_wait.is_none()) {
+            return;
+        }
+        st.draining = true;
+        st.watching = true;
+        st.last = start;
+    }
+    let step = max_wait.map_or(grace, |m| grace.min(m)) / 4;
+    let c = c.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(step.max(Duration::from_millis(5)));
+        loop {
+            tick.tick().await;
+            let close = {
+                let st = c.state.lock().unwrap();
+                if st.closed {
+                    return;
+                }
+                let quiet = st.inbound.is_empty()
+                    && st.out.is_empty()
+                    && st.notes.is_empty()
+                    && (st.goaway_recv.is_some() || st.last.elapsed() >= grace);
+                quiet || max_wait.is_some_and(|m| start.elapsed() >= m)
+            };
+            if close {
+                close_rpc_gracefully(&c, DEFAULT_DRAIN_GRACE).await;
+                return;
+            }
+        }
+    });
 }
 
 /// Closes the connection as soon as no calls are open and nothing came or went
@@ -1839,7 +1978,7 @@ async fn idle_loop(c: RpcConn, timeout: Duration) {
                 && st.last.elapsed() >= timeout
         };
         if idle {
-            close_rpc(&c);
+            goaway_rpc(&c, GOAWAY_IDLE, DEFAULT_DRAIN_GRACE, None);
             return;
         }
     }

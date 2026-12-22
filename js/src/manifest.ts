@@ -9,7 +9,7 @@ import type { PeerId } from "./identity.ts";
 /** Kinds of a call (SPEC 6). */
 export const KIND = { call: 0, input: 1, output: 2, duplex: 3, notify: 4 } as const;
 /** IDs of the protocol methods (SPEC 7.1); 0–7 are reserved. */
-export const METHOD = { manifest: 0, token: 1, lookup: 2, revocations: 3, describe: 4, present: 5, ping: 6 } as const;
+export const METHOD = { manifest: 0, token: 1, lookup: 2, revocations: 3, describe: 4, present: 5, ping: 6, goaway: 7 } as const;
 export const FIRST_APP_METHOD_ID = 8;
 /** Upper bound of the manifest cache (PLANUNG S5). */
 export const DEFAULT_MANIFEST_CACHE_SIZE = 1000;

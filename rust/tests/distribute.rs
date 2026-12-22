@@ -291,7 +291,7 @@ async fn round_robin_load_must_and_key() {
     for _ in 0..4 {
         assert_eq!(balanced_call(&b, "work", vec![], &key).await.unwrap(), k1);
     }
-    close_balancer(&b);
+    close_balancer(&b).await;
 }
 
 #[tokio::test]
@@ -361,7 +361,7 @@ async fn retry_after_429_and_pause_after_3_failures() {
             "y"
         );
     }
-    close_balancer(&b);
+    close_balancer(&b).await;
 }
 
 #[tokio::test]
@@ -395,7 +395,7 @@ async fn only_configured_providers_dialed_once() {
         );
     }
     assert_eq!(dialed.load(Ordering::SeqCst), 1);
-    close_balancer(&b);
+    close_balancer(&b).await;
 }
 
 #[tokio::test]
@@ -454,7 +454,7 @@ async fn streams_and_notify() {
         x.seen.load(Ordering::SeqCst) + y.seen.load(Ordering::SeqCst),
         1
     );
-    close_balancer(&b);
+    close_balancer(&b).await;
 }
 
 #[test]

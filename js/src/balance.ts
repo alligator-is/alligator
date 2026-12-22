@@ -426,7 +426,7 @@ export function roundRobin(ranked: Ranked[], turn: number): Ranked | undefined {
 // ---------- failures ----------
 
 /** How a call at a provider ended, as far as the choice is concerned. */
-export type Outcome = "ok" | "conn" | "timeout" | "429" | "404" | "500" | "502" | "503" | "other";
+export type Outcome = "ok" | "conn" | "timeout" | "421" | "429" | "404" | "500" | "502" | "503" | "other";
 export type HealthState = "ok" | "paused" | "probe" | "avoid";
 type HealthEntry = { fails: number; pausedUntil?: number; probing?: boolean; avoidUntil?: number };
 export type Health = Map<string, HealthEntry>;
@@ -440,6 +440,7 @@ export function createHealth(): Health {
 
 /** Notes the end of a call: 3 failures in a row pause for 30 s, a failed test call again; `429` avoids for 5 s. */
 export function noteOutcome(h: Health, id: Uint8Array, outcome: Outcome, nowMs: number): void {
+	if (outcome === "421") return; // not executed, the connection closes: says nothing about the provider ($goaway, PLANUNG VM11)
 	const e = h.get(hex(id)) ?? { fails: 0 };
 	if (outcome === "429") {
 		e.avoidUntil = nowMs + AVOID_429_MS;
@@ -474,11 +475,11 @@ export function startProbe(h: Health, id: Uint8Array): void {
 
 /**
  * May a call that ended like this be repeated at another provider (13.5)? Surely not executed
- * (no connection, `429`, `404`): yes; otherwise only when idempotent. Streams only before the first `ITEM`.
+ * (no connection, `421`, `429`, `404`): yes; otherwise only when idempotent. Streams only before the first `ITEM`.
  */
 export function mayRetry(outcome: Outcome, idempotent: boolean, itemSeen = false): boolean {
 	if (outcome === "ok" || itemSeen) return false;
-	if (outcome === "conn" || outcome === "429" || outcome === "404") return true;
+	if (outcome === "conn" || outcome === "421" || outcome === "429" || outcome === "404") return true;
 	return idempotent;
 }
 

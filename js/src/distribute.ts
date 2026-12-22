@@ -52,6 +52,8 @@ import {
 	CODE,
 	closeRpc,
 	describe,
+	GOAWAY,
+	goawayRpc,
 	invoke,
 	isCallError,
 	notifyId,
@@ -149,11 +151,19 @@ export function createBalancer(opts: BalancerOptions = {}): Balancer {
 	};
 }
 
-/** Closes the connections the balancer dialed itself; the others stay with the application. */
-export function closeBalancer(b: Balancer): void {
+/** How long `closeBalancer` waits for open calls on its own connections (PLANUNG VM13). */
+export const CLOSE_BALANCER_WAIT_MS = 2000;
+
+/**
+ * Closes the connections the balancer dialed itself, gently (PLANUNG VM13): `$goaway`, at
+ * most 2 s for the open calls, then the graceful close (6.6). The others stay with the
+ * application. Resolves when all are closed.
+ */
+export async function closeBalancer(b: Balancer): Promise<void> {
 	b.closed = true;
-	for (const c of b.dialed.values()) closeRpc(c);
+	const own = [...b.dialed.values()];
 	b.dialed.clear();
+	await Promise.all(own.map((c) => goawayRpc(c, GOAWAY.end, { maxWaitMs: CLOSE_BALANCER_WAIT_MS })));
 }
 
 /** State of a provider in this balancer: `ok`, `paused`, `probe` or `avoid` (e.g. for tools). */
@@ -165,6 +175,8 @@ export function providerState(b: Balancer, peer: PeerId): HealthState {
 export function outcomeOf(e: unknown): Outcome {
 	if (isCallError(e)) {
 		switch (e.callCode) {
+			case 421:
+				return "421";
 			case 429:
 				return "429";
 			case 404:

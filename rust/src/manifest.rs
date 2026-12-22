@@ -23,6 +23,8 @@ pub const METHOD_DESCRIBE: u64 = 4;
 pub const METHOD_PRESENT: u64 = 5;
 /// Sign of life while calls are open (SPEC 4, 7.1): `[]` → `null`.
 pub const METHOD_PING: u64 = 6;
+/// NOTIFY `[reason]`: the sender closes, later CALLs get 421 (PLANUNG VM11).
+pub const METHOD_GOAWAY: u64 = 7;
 pub const FIRST_APP_METHOD_ID: u64 = 8;
 
 /// Upper bound of the manifest cache (PLANUNG S5).

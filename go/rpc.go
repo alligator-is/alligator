@@ -22,6 +22,7 @@ const (
 	CodeForbidden      = 403
 	CodeNotFound       = 404
 	CodeTooMany        = 429
+	CodeGoingAway      = 421 // not run, the connection goes away (PLANUNG VM11)
 	CodeCanceled       = 499
 	CodeInternal       = 500
 	CodeConnectionLost = 502 // local only, never sent
@@ -241,7 +242,11 @@ type RPCConn struct {
 	out        map[uint64]*callEntry // own calls, until the ID is free
 	in         map[uint64]*callEntry // incoming calls, until DONE/ERROR is sent
 	notes      int                   // running handlers for NOTIFY; count like open calls (6.5)
-	drain      bool                  // is being drained (SPEC 5.2)
+	drain      bool                  // is being drained (SPEC 5.2) or goes away: no new own calls
+	goawaySent bool                  // own $goaway sent: later CALLs get 421 (VM11)
+	goawayRecv bool                  // $goaway of the other side received: no new own calls here
+	recvReason uint64                // its reason
+	watching   bool                  // a watch closes the connection once nothing is open
 	buffered   int                   // bytes of ITEMs not picked up (SPEC 6.5)
 	bufFree    *sync.Cond            // wakes the read loop when the budget becomes free
 	live       chan struct{}
@@ -365,6 +370,7 @@ func CloseRPCGracefully(c *RPCConn, timeout time.Duration) {
 	if isClosed(c) {
 		return
 	}
+	SendGoaway(c, GoawayEnd) // the other side learns that later CALLs were not run (VM12)
 	c.conce.Do(func() { close(c.closing) })
 	select {
 	case <-c.done:
@@ -634,6 +640,11 @@ func handleCall(c *RPCConn, f Frame) bool {
 		c.mu.Unlock()
 		return false // ID still active (SPEC 5.1)
 	}
+	if c.goawaySent {
+		c.mu.Unlock()
+		sendError(c, f.ID, CodeGoingAway) // not run: may go elsewhere (VM11)
+		return true
+	}
 	if len(c.in)+c.notes+len(c.pending) >= c.cfg.MaxInbound {
 		c.mu.Unlock()
 		sendError(c, f.ID, CodeTooMany)
@@ -810,12 +821,16 @@ func runHandler(c *RPCConn, e *callEntry, ctx context.Context, m ServiceMethod, 
 // handleNotify starts the handler of a method with kind 4. Everything else is silently
 // discarded: unknown method, kind ≠ 4, above the limit of open calls (SPEC 6.2, 6.5).
 func handleNotify(c *RPCConn, f Frame) {
+	if f.Method == MethodGoaway {
+		onGoaway(c, f.Args) // protocol: always, also before admission
+		return
+	}
 	m, ok := c.svc.handlers[f.Method]
 	if !ok || m.Kind != KindNotify {
 		return
 	}
 	c.mu.Lock()
-	if len(c.in)+c.notes >= c.cfg.MaxInbound || !c.admitted { // before admission: discard silently (8.10)
+	if len(c.in)+c.notes >= c.cfg.MaxInbound || !c.admitted || c.goawaySent { // before admission or after the own $goaway: discard silently (8.10, VM11)
 		c.mu.Unlock()
 		return
 	}
@@ -908,6 +923,9 @@ func notifyID(ctx context.Context, c *RPCConn, method uint64, args []any) error 
 	if err := waitLive(ctx, c, f); err != nil {
 		return err
 	}
+	if GoingAway(c) {
+		return NewCallError(CodeGoingAway, "connection going away")
+	}
 	send(c, f)
 	return nil
 }
@@ -944,6 +962,11 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 		c.mu.Unlock()
 		return nil, NewCallError(CodeConnectionLost, "")
 	default:
+	}
+	if slot && (c.goawaySent || c.goawayRecv) { // not sent (VM11); the $ping still goes
+		<-c.slots
+		c.mu.Unlock()
+		return nil, NewCallError(CodeGoingAway, "connection going away")
 	}
 	id := uint64(0)
 	if c.SC.Initiator {
@@ -1130,7 +1153,7 @@ func idleLoop(c *RPCConn) {
 			idle := len(c.in) == 0 && len(c.out) == 0 && c.notes == 0 && time.Since(c.last) >= c.cfg.IdleTimeout
 			c.mu.Unlock()
 			if idle {
-				shutdown(c)
+				GoawayRPC(c, GoawayIdle, 0, 0)
 				return
 			}
 		}
@@ -1237,27 +1260,8 @@ func DrainRPC(c *RPCConn, grace time.Duration) {
 		c.mu.Unlock()
 		return
 	}
-	c.drain = true
-	c.last = time.Now()
 	c.mu.Unlock()
-	go func() {
-		tick := time.NewTicker(max(grace/4, 5*time.Millisecond))
-		defer tick.Stop()
-		for {
-			select {
-			case <-c.done:
-				return
-			case <-tick.C:
-				c.mu.Lock()
-				idle := len(c.in) == 0 && len(c.out) == 0 && c.notes == 0 && time.Since(c.last) >= grace
-				c.mu.Unlock()
-				if idle {
-					shutdown(c)
-					return
-				}
-			}
-		}
-	}()
+	GoawayRPC(c, GoawayDuplicate, grace, 0)
 }
 
 // truncateUTF8 shortens s to at most max bytes, at a character boundary (SPEC 6.4).

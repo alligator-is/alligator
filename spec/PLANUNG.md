@@ -3403,6 +3403,27 @@ Beispiele:
 | 4f.8 Abnahme in Docker | Neue Szenarien in `interop/nat-net.ts` (Testumgebung aus 4b.6, Treiber `nattest` mit `-find <peer-id>` statt `-dial`): (1) A kennt nur die Peer-ID von B, findet B per `$lookup` beim Relay, verbindet über das Relay, endet ohne Zutun direkt (eim), für alle Sprachpaare; (2) `sym`: bleibt `relayed`, `echo` geht weiter, nach 3 Versuchen kein weiterer während des Szenarios; (3) `keep`: Relay R und Helfer neu starten, A und B sind nach der Wartezeit wieder verbunden und reserviert; (4) zwei Knoten im selben privaten Netz mit `"mdns": true` finden sich per mDNS und verbinden sich über LAN, nicht über das Relay; ohne den Schlüssel sendet keiner eine mDNS-Nachricht (Mitschnitt im Namespace); (5) Netzwechsel: neue IP von A im Namespace, dauerhafte Peers wieder da; (6) Bytes im Leerlauf mit `keep` über 10 min (nur TCP-Keepalive, keine Protokollnachricht). | Tabelle wie in 4b.6 alle grün; Zeiten bis `relayed` und bis `direct` in A.5 (zusammen mit 4b.7, falls diese noch offen ist). |
 | 4f.9 Übernahme in die SPEC | Hauptsitzung: 2 (späte direkte Verbindung, VM6a), 5.2 (direkt vor Relay; Schließen nach beidseitigem `$goaway`), 6.4 (`421`), 6.6 und 7.1 (`$goaway`), 9.2 (`dials`, `dialsPerIp`, `holds`; Hold ohne `$ping`), 11.4 (`connect`), 13.1 (Ablauf, Quellen, Zustände, API), 13.4 (Auslösen durch den Manager), 13.5 (`closeBalancer`, `421`), 11.4 und 14.2 (`mdns` als Objekt, Standard aus; Konfig-Vektoren neu), 2 (sparsames Fragen), Anhang C (`admin.status`, `admin.peers`), A.2, A.5; Konfig-Vektoren. | SPEC, Vektoren und Code stimmen überein; Anhang D mit einem Eintrag. |
 
+Erledigt 4f.1 (2026-12-22, SPEC unverändert, Übernahme in 4f.9): `$goaway` (ID 7, NOTIFY
+`[Grund]`, Gründe 0 Ende, 1 Leerlauf, 2 doppelt, 3 Grenze, 4 direkt) und `421` in TS, Go und Rust
+(`rpc.ts`, `rpc.go` mit `goaway.go`, `rpc.rs`). Wer `$goaway` gesendet hat, beantwortet jeden
+späteren `CALL` mit `421`, ohne den Handler zu starten, und verwirft spätere `NOTIFY`. Wer es
+empfängt, startet keine eigenen Aufrufe mehr (lokal `421`, `$ping` geht weiter). Beide schließen
+sanft (6.6), sobald nichts mehr offen ist, nach beidseitigem `$goaway` sofort, sonst nach 2 s
+Ruhe (Peer ohne `$goaway`). Der Antwortende sendet `$goaway` erst, wenn der Wählende lebt (B7).
+Sanftes Schließen sendet Grund 0, der Idle-Timeout Grund 1, der Abbau nach 5.2 (`drainRpc`)
+Grund 2. `closeBalancer` ist sanft: `$goaway`, höchstens 2 s für laufende Aufrufe, dann
+sanftes Schließen; in Go und Rust wartet es jetzt auf das Ende (Rust `async`, Aufrufer im Befehl
+`alligator`, in der App und im Test-Peer angepasst). In der Lastverteilung zählt `421` nicht als
+Fehler des Anbieters und darf immer woanders wiederholt werden, wie `429` und `404`. Neue Tests:
+TS 5 (`goaway.test.ts`), Go 4 (`goaway_test.go`), Rust 4 (`tests/goaway.rs`): ein `CALL`, der
+das `$goaway` kreuzt (rohe Frames), bekommt `421`, und der Handler lief nicht; laufende Aufrufe
+enden nach empfangenem `$goaway`, neue bekommen `421`; Idle-Timeout und sanftes Schließen senden
+den richtigen Grund; `closeBalancer` wartet auf einen laufenden Aufruf; in TS zusätzlich ein
+Peer, der `$goaway` übergeht (geschlossen nach der Ruhezeit). Offen aus den Prüfkriterien:
+der Regressionstest „Relay nach Hole Punching unter 1 s zu“ (braucht die Docker-Umgebung aus
+4b.6) und ein Interop-Test eigens für `$goaway`; die bestehende Interop-Suite läuft mit
+`$goaway` zwischen allen drei Sprachen.
+
 ### Entschiedene Fragen
 
 Beantwortet am 2026-12-22 (Wunsch: „Offene Fragen jetzt beantworten“), nach dem Vorschlag;

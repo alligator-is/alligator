@@ -890,6 +890,9 @@ func countsAsFailure(o string) bool {
 
 // NoteOutcome: 3 failures in a row pause for 30 s, a failed test call again; 429 avoids for 5 s.
 func (h *Health) NoteOutcome(id []byte, outcome string, nowMs float64) {
+	if outcome == "421" {
+		return // not run, the connection goes away: says nothing about the provider (VM11)
+	}
 	e := h.entry(id)
 	switch {
 	case outcome == "429":
@@ -939,7 +942,7 @@ func MayRetry(outcome string, idempotent, itemSeen bool) bool {
 	if outcome == "ok" || itemSeen {
 		return false
 	}
-	if outcome == "conn" || outcome == "429" || outcome == "404" {
+	if outcome == "conn" || outcome == "421" || outcome == "429" || outcome == "404" {
 		return true
 	}
 	return idempotent
