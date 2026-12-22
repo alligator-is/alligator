@@ -114,16 +114,16 @@ export function peerValue(r: PeerRecord, end?: number): Value {
 }
 
 /** Queue of a live stream: the producer appends, the handler sends with credit. */
-type Feed = { items: Value[]; over: boolean; wake?: () => void };
+export type Feed = { items: Value[]; over: boolean; wake?: () => void };
 
-function push(f: Feed, v: Value): void {
+export function push(f: Feed, v: Value): void {
 	if (f.items.length >= ADMIN_LIVE_BACKLOG) f.over = true;
 	else f.items.push(v);
 	f.wake?.();
 }
 
 /** Sends whatever comes until the call is canceled or the receiver is too slow. */
-async function follow(f: Feed, out: (v: Value) => Promise<void>, signal: AbortSignal): Promise<never> {
+export async function follow(f: Feed, out: (v: Value) => Promise<void>, signal: AbortSignal): Promise<never> {
 	for (;;) {
 		while (f.items.length > 0) await out(f.items.shift()!);
 		if (f.over) throw callError(CODE.tooMany, "live stream consumed too slowly");
@@ -203,8 +203,15 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.invites.accept": {
 		desc: "redeem an invitation of another node; the token goes to held/",
 		args: tuple(strS("invite-text"), { t: "array", items: { t: "str" }, max: MAX_INVITE_GROUPS, opt: true, desc: "back-groups" }),
-		result: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, ref: { t: "bytes" } } },
+		result: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, ref: { t: "bytes" }, sas: { t: "str" }, back: { t: "bool" } } },
 	},
+	"admin.invites.pending": {
+		desc: "redemptions waiting for confirmation; with live, new and ended ones follow",
+		args: tuple({ t: "bool", desc: "live" }),
+		item: { t: "map" },
+		result: { t: "uint" },
+	},
+	"admin.invites.confirm": { desc: "confirm or decline a waiting redemption", args: tuple(strS("id"), bytesS("peer-id"), { t: "bool", desc: "ok" }), result: NULL },
 	"admin.invites.root": { desc: "invitation root for other nodes", args: tuple(), result: tuple(bytesS("root-id"), bytesS("root-pq-key", true)) },
 	"admin.config.set": {
 		desc: "change settings; takes effect after restart",

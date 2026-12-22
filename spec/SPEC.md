@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.84)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.85)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -327,9 +327,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     `$invite [code]` (7.1) auf, auch vor der Zulassung. A prüft in dieser Reihenfolge:
     Argumente (`400`), Bremsen (9.2, `429`), `code-hash` nachschlagen und in konstanter
     Zeit vergleichen, Frist, Nutzungen, Bestätigung. Jede Ablehnung ist `ERROR 403` mit dem
-    Text `invite`; den Grund nennt nur das Audit-Log (9.3). Eine Einladung mit `confirm`
-    lehnt A ab, bis die Bestätigung umgesetzt ist (PLANUNG 4c.5). Sonst stellt A das Token
-    aus, zählt eine Nutzung ab, trägt die Einlösung (Peer-ID, Zeit, Vergleichszahl,
+    Text `invite`; den Grund nennt nur das Audit-Log (9.3). Bei einer Einladung mit
+    `confirm` wartet A auf die Bestätigung (siehe unten). Dann stellt A das Token aus, zählt eine Nutzung ab, trägt die Einlösung (Peer-ID, Zeit, Vergleichszahl,
     `until`, Token) in den Datensatz ein und antwortet `[root-id, token-result]`. Zwei
     gleichzeitige Einlösungen derselben Einladung schließen sich aus. Ruft dieselbe
     Peer-ID erneut auf, solange ihre Einlösung im Datensatz steht und nicht abgelaufen ist,
@@ -344,6 +343,27 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     `root-pq-key` gegen den Hash in der Root-ID und das Siegel, `holder` = eigene Peer-ID.
     B legt es in `held/` mit der Begleitdatei `held/<token-ref>.root` (11.4). Der
     Authorizer von B lernt den Einladungs-Root nicht: Das Token erlaubt bei B nichts.
+    Das Ergebnis nennt die Vergleichszahl und ob A ein Gegen-Token bekam (seit 0.85).
+  - **Bestätigung** (seit 0.85, PLANUNG EL14, IC2–IC5): Mit dem Bit `confirm` wartet A nach
+    der Prüfung von Frist, Nutzungen und `back` auf einen Menschen, höchstens 110 s (also
+    innerhalb der ruhenden Frist, 8.10). Die wartende Einlösung zeigen
+    `admin.invites.pending` und der Hook der Bibliothek (`onInvite` / `OnInvite` /
+    `on_invite`) mit Notiz, Peer-ID von B, Gruppen und Vergleichszahl; B zeigt dieselbe
+    Zahl. Die erste Entscheidung (Hook oder `admin.invites.confirm`) gilt. Nein, keine
+    Antwort oder ein Ende der Verbindung: `ERROR 403` `invite`, Audit `declined <id>`,
+    keine Nutzung verbraucht. Nach dem Ja liest A den Datensatz neu und prüft Frist und
+    Nutzungen noch einmal. Dieselbe Peer-ID erneut braucht keine Bestätigung.
+  - **Gegeneinladung** (seit 0.85, PLANUNG EL15, IC1, IC6, IC7): Hat die Einladung das Bit
+    `mutual` und gibt B `back-groups` an (1 bis 4 Gruppen aus dem eigenen
+    `invite.groups`), stellt B mit seinem Einladungs-Root ein Token für A aus (diese
+    Gruppen, `node` = B, 90 Tage), legt es in einen eigenen Datensatz in `invites/` (Bit
+    `mutual`, keine Nutzungen, Code nie gezeigt) und schickt es als
+    `back = [root-id, token-result]` mit. A prüft es wie `admin.tokens.put` mit Root-ID
+    (Holder = A; Fehler `ERROR 400` `back rejected: <grund>`, ohne Nutzung) und legt es nach
+    dem Ausstellen in `held/` mit `.root`. Ohne das Bit übergeht A `back`, und B schickt
+    keines. Scheitert das Einlösen, widerruft B ein neu ausgestelltes Gegen-Token sofort;
+    nach Erfolg nimmt B es für A in Authorizer und Speicher auf, A ist auf der Verbindung
+    sofort zugelassen und darf die Gruppen bei B aufrufen.
   - **Widerruf** einer Einlösung (seit 0.84, `admin.invites.revoke`, PLANUNG EL18, IE10):
     je Token ein Eintrag mit dem Einladungs-Root (`seq` nach dem höchsten bekannten,
     `until` der Einlösung), sofort in Speicher und Authorizer, auch für offene
@@ -1073,7 +1093,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 | 4  | `$describe`   | 0    | `[]`                        | Map: Name → Beschreibung (7.2)   | immer¹       |
 | 5  | `$present`    | 0    | `[[* token-ref]]`           | `null` (nach der Prüfung)        | immer        |
 | 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | immer        |
-| 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: token-result]` | `[root-id, token-result]` (2, seit 0.84) | immer², nur über das Netz und nur mit `invite` (11.4) |
+| 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: [root-id, token-result]]` (`back` seit 0.85) | `[root-id, token-result]` (2, seit 0.84) | immer², nur über das Netz und nur mit `invite` (11.4) |
 
 ¹ Im geschlossenen Modus (Abschnitt 8.10) erst, wenn der Peer zugelassen ist.
 ² Auch vor der Zulassung, mit eigenen Bremsen (9.2).
@@ -1101,9 +1121,10 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   und nur über TCP oder ein Relay; sonst und über den lokalen Transport `ERROR 404`.
   Meldungen (gleich in allen Implementierungen): `400` `[code, ? back]`, `arguments too
   large` (CBOR der Argumentliste über 32 Byte, mit `back` über 12 288 Byte; geprüft vor den
-  Typen), `code must be 16 bytes`, `back must be a token-result`; jede Ablehnung `403`
-  `invite`; die Bremsen `429` `too many invite attempts`. `back` (Gegeneinladung, PLANUNG
-  EL15) wird bis zu ihrer Umsetzung nur geprüft. `token-result` wie bei `$token` (8.11).
+  Typen), `code must be 16 bytes`, `back must be [root-id, token-result]` (seit 0.85; vorher
+  `back must be a token-result`), `back rejected: <grund>`; jede Ablehnung `403` `invite`;
+  die Bremsen `429` `too many invite attempts`. `back` ist das Gegen-Token (2, PLANUNG
+  EL15, IC1); ohne Bit `mutual` übergeht A es. `token-result` wie bei `$token` (8.11).
 - `$describe` liefert die Beschreibungen, die nicht ins Manifest gehören (Abschnitt 7),
   z. B. für eine CLI oder den Admin. Ein Knoten DARF eine leere Map liefern.
 - **Präfixe des Knotens** (0.64): Namen, die mit `admin.` oder `node.` beginnen,
@@ -2038,7 +2059,9 @@ in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben
 | `admin.invites.create` | 0 | `[invite-create]` (Anhang C) | `{"id", "text", "expires"}`; Fehler `ERROR 400` mit Pfad, z. B. `args[0].groups[1]: scope` für eine Gruppe außerhalb von `invite.groups`; ohne `invite` `ERROR 400` (2, seit 0.83) |
 | `admin.invites.remove` | 0 | `[id]` | `null`; löscht eine offene Einladung; `id` nicht 16 kleine Hex-Zeichen `ERROR 400`, unbekannt `ERROR 404`, mit noch gültigen Tokens einer Einlösung `ERROR 400` (dann Widerruf) |
 | `admin.invites.revoke` | 0 | `[id, ? peer-id]` | `uint`: Zahl der Widerrufseinträge; widerruft die Tokens aller bzw. einer Einlösung und entfernt sie aus dem Datensatz (2, seit 0.84); unbekannt `ERROR 404` `unknown invitation`, Peer ohne Einlösung `ERROR 404` `peer did not redeem this invitation`, ungültige Peer-ID `ERROR 400` |
-| `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name]]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); `back-groups` erst mit der Gegeneinladung. Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable` bzw. `node cannot dial`, `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert |
+| `admin.invites.pending` | 2 | `[live: bool]` | Strom von `invite-pending` (Anhang C), die wartenden Einlösungen (älteste zuerst); mit `live` folgen neue und beendete (mit `end`); Ergebnis die Anzahl (2, seit 0.85) |
+| `admin.invites.confirm` | 0 | `[id, peer-id, ok: bool]` | `null`; bestätigt bzw. lehnt eine wartende Einlösung ab; keine passende `ERROR 404` `no waiting redemption`, sonst `ERROR 400` mit Pfad (2, seit 0.85) |
+| `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name]]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); mit `back-groups` und dem Bit `mutual` mit Gegen-Token (seit 0.85; Gruppen außerhalb von `invite.groups` `ERROR 400` `back-groups[i]: scope`). Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable` bzw. `node cannot dial`, `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert |
 | `admin.invites.root` | 0 | `[]` | `[root-id, ? root-pq-key]` des Einladungs-Roots zum Eintragen bei anderen Knoten; ohne `invite` `ERROR 400` |
 | `admin.config.get` | 0 | `[]` | `node-config` (Anhang C): die Werte aus `node.json` mit allen Standardwerten |
 | `admin.config.set` | 0 | `[{* tstr => any}]` | `null` |
@@ -3157,7 +3180,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe, 4b.7 ✅ 0.80 Messung, Phase 4b abgenommen): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
-   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden, 4c.4 ✅ 0.84 Einlösen): Einladungs-QR mit Ticket ohne `static-ek` und
+   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden, 4c.4 ✅ 0.84 Einlösen, 4c.5 ✅ 0.85 Bestätigung und Gegeneinladung): Einladungs-QR mit Ticket ohne `static-ek` und
    Einmal-Code, Einlösen über die Verbindung (`$invite`), Token vom
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
@@ -3639,6 +3662,36 @@ A und B halten ihre Reservierung bei R schon; Profil `classic`; je Szenario ein 
   neue Probe von X); 0,9 bis 2,1 kB SYNs zu B, die nicht ankommen; Rest 0,5 bis 1,3 kB.
 - Die Werte schwanken zwischen Läufen um einige Dutzend ms: Ein Probelauf vor dem Go-Fix
   ergab 23 bis 74 ms bis zum Relay und Bytes innerhalb von etwa 10 % dieser Tabelle.
+
+Im Code geprüft (Phase 4c, Schritt 4c.5, 0.85, 2026-12-22), in TS, Go und Rust je mit
+eigenen Tests (`invite-confirm.test.ts`, `invite_confirm_test.go`,
+`rust/tests/invite_redeem.rs`) und über Kreuz:
+- Hook der Bibliothek: Er sieht B mit derselben Vergleichszahl, die B im Ergebnis hat
+  (und die `inviteSas(code, A, B)` gibt); nach dem Ja ruft B sofort die Gruppe auf. B
+  erneut: keine zweite Frage. Nein gibt B `403` `invite`, die Nutzung bleibt.
+- Admin-API mit kurzer Wartezeit (0,4 s bzw. 1,5 s): ohne Antwort `403` und Audit genau
+  `declined <id>`; `admin.invites.pending` zeigt die wartende Einlösung mit Peer und
+  Zahl, `.confirm` mit fremder Peer-ID gibt `404` `no waiting redemption`, mit kaputter ID
+  `400`, mit der richtigen lässt es durch; danach ist `pending` leer.
+- Gegeneinladung in beiden Profilen: B hat einen Datensatz mit Bit `mutual` und einer
+  Einlösung für A, A hat das Token in `held/` mit `.root` und ruft damit über eine eigene
+  Verbindung echo bei B auf (eine andere Methode `403`); erneutes Annehmen nutzt denselben
+  Datensatz; ohne Bit `back: false`; `back-groups` außerhalb von `invite.groups` `400`
+  `back-groups[0]: scope`; scheitert das Einlösen (Einladung aufgebraucht), ist das neue
+  Gegen-Token widerrufen und sein Datensatz weg.
+- `back` bei A: falscher Holder `400` `back rejected: holder`, falsche Root-ID
+  `back rejected: root`, falsche Form `back must be [root-id, token-result]`, alle ohne
+  Nutzung; richtig `ok` und in `held/`.
+- `vectors/schema.json`: `admin.invites.pending`, `.confirm` und `.accept` mit `sas` und
+  `back` (jetzt 25 Beschreibungen).
+- Interop (`interop/invite.ts`), alle 9 Paare in beiden Profilen, 162 Prüfungen: zusätzlich
+  `back-groups` ohne Bit übergangen, `confirm` mit `mutual` über `pending` und `confirm`
+  mit derselben Zahl bei A und B, A ruft mit dem Gegen-Token `node.load.get` bei B auf
+  (`admin.status` `403`), Ablehnen gibt B `403` `invite`, `back` mit falschem Holder `400`.
+- Befund (PLANUNG IC1): Ein Token trägt seinen Root-Schlüssel nicht; `back` braucht die
+  Root-ID. Befund (IC8): Jedes Annehmen lässt eine Verbindung offen; mehrmaliges Annehmen
+  kann die 4 Verbindungen je Peer (9.2) belegen. Befund (IC9): Ein Root mit Bereich gibt
+  nie `admin.*` frei (8.5), auch nicht mit dem Gegen-Token.
 
 Im Code geprüft (Phase 4c, Schritt 4c.4, 0.84, 2026-12-22), in TS, Go und Rust je mit
 eigenen Tests (`invite-redeem.test.ts`, `invite_redeem_test.go`,
@@ -4423,7 +4476,7 @@ invite-payload = [[peer-id, [0*16 multiaddr]], code: bstr .size 16, expires: uin
                  ; Text: "ali1" ‖ base32(cbor), deterministisch, ≤ 1 KB, erzeugt ≤ 300 Zeichen; expires, flags ≤ 2^53−1 (2)
 
 token-result = [token: bstr, ? seal: bstr .size 3309, ? root-pq-key: bstr .size 1952]   ; $token
-invite-args   = [code: bstr .size 16, ? back: token-result]   ; $invite (7.1), seit 0.84
+invite-args   = [code: bstr .size 16, ? back: [root-id, token-result]]   ; $invite (7.1), seit 0.84; back seit 0.85
 invite-result = [root-id, token-result]                       ; $invite
 
 ; Audit-Log (9.3, 14.3); Dateien in audit/ als CBOR-Folge (11.4)
@@ -4463,7 +4516,10 @@ invite-info = {"id": tstr, "groups": [* tstr], "uses": uint, "expires": uint,
                "valid-s": uint, "flags": uint, "anywhere": bool, "label": tstr / null,
                "created": uint, "redeemed": [* {"peer": peer-id, "time": uint,
                "until": uint, "sas": tstr}]}
-invites-accept-result = {"peer": peer-id, "root": root-id, "ref": bstr .size 16}   ; seit 0.84
+invites-accept-result = {"peer": peer-id, "root": root-id, "ref": bstr .size 16,   ; seit 0.84
+                         "sas": tstr, "back": bool}                                  ; seit 0.85
+invite-pending = {"id": tstr, "peer": peer-id, "label": tstr / null, "groups": [* tstr],
+                  "sas": tstr, "since": uint, ? "end": uint}   ; seit 0.85; ms; "end" nur mit live
 
 ; Auskunft und Löschung (14.4)
 privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-entry],
@@ -4520,6 +4576,17 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.84 → 0.85 (Phase 4c, Schritt 4c.5)
+
+- **2**: Bestätigung durch einen Menschen mit Vergleichszahl auf beiden Seiten und
+  Gegeneinladung mit `back` (PLANUNG EL14, EL15, IC1–IC7).
+- **7.1**: `back` ist `[root-id, token-result]`; neue Meldungen (IC1, IC7).
+- **11.1**: `admin.invites.pending` (71) und `.confirm` (72); `.accept` mit `back-groups`,
+  Ergebnis mit `sas` und `back` (EL21, IC3, IC5, IC6).
+- **Anhang B, C**: `schema.json` erweitert; `invite-args`, `invites-accept-result`,
+  `invite-pending`.
+- **A.2, A.5**: 4c.5 umgesetzt.
 
 ### 0.83 → 0.84 (Phase 4c, Schritt 4c.4)
 

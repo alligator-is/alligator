@@ -30,7 +30,7 @@ import { startPortMap } from "./portmap.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
-import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, type InviteAccepted } from "./invites.ts";
+import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { closeRpc, createService, openCalls, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
 export type RunOptions = {
@@ -38,6 +38,12 @@ export type RunOptions = {
 	methods?: ServiceMethod[];
 	/** Reports errors of own handlers (SPEC 6.2, 9.3), e.g. to a log. */
 	onHandlerError?: (method: string, error: unknown) => void;
+	/**
+	 * Decides a redemption of an invitation with `confirm` (PLANUNG EL14): show label, peer
+	 * and comparison number to a human; `true` confirms. `admin.invites.confirm` may decide
+	 * as well, the first decision counts; without one it is declined after 110 s.
+	 */
+	onInvite?: (p: InvitePending) => boolean | Promise<boolean>;
 	/** Check own results and items against `$describe` (SPEC 9.3); default on. */
 	checkOutput?: boolean;
 };
@@ -61,16 +67,19 @@ export type RunningNode = {
 	/** Reachability (13.2, E5): `public`, `private` or `unknown`. */
 	reach(): string;
 	/** Accepts an invitation; see `acceptInvite`. */
-	acceptInvite(text: string, signal?: AbortSignal): Promise<InviteAccepted>;
+	acceptInvite(text: string, opts?: InviteAcceptOptions): Promise<InviteAccepted>;
 };
 
 /**
- * Accepts an invitation (PLANUNG EL9, EL16): the node dials the inviting node like `nodeDial`,
- * redeems the code with `$invite`, checks the token and keeps it in `held/` with
- * `held/<token-ref>.root`. The returned connection is admitted at once (EL12).
+ * Accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting node like
+ * `nodeDial`, redeems the code with `$invite` (with the bit mutual and `backGroups` with a
+ * counter-token for A), checks the token and keeps it in `held/` with
+ * `held/<token-ref>.root`. The returned connection is admitted at once (EL12); `sas` is the
+ * comparison number to show while waiting and afterwards (compute it before with
+ * `inviteSas`).
  */
-export function acceptInvite(n: RunningNode, text: string, signal?: AbortSignal): Promise<InviteAccepted> {
-	return n.acceptInvite(text, signal);
+export function acceptInvite(n: RunningNode, text: string, opts?: InviteAcceptOptions): Promise<InviteAccepted> {
+	return n.acceptInvite(text, opts);
 }
 
 /**
@@ -118,6 +127,19 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const c = loaded.config;
 	const setup = await nodeFromConfig(loaded);
 	const id = setup.identity;
+	const onInvite = opts.onInvite;
+	if (onInvite) {
+		// the hook decides each new waiting redemption; an error is a refusal
+		setup.inviteWaiting.watchers.add((p, end) => {
+			if (end !== undefined) return;
+			void Promise.resolve()
+				.then(() => onInvite(p))
+				.then(
+					(ok) => confirmInvite(setup.inviteWaiting, p.id, p.peer, ok === true),
+					() => confirmInvite(setup.inviteWaiting, p.id, p.peer, false),
+				);
+		});
+	}
 	const admin = createAdmin({ peerId: id.peerId, profile: c.profile, level: c.metadata, audit: setup.rpc.audit });
 	// Load reports only on request of the node (13.5, 14.2)
 	const load = c.load
@@ -253,7 +275,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		punch.adopt = adopt;
 		const holePunch = (relayed: RpcConn, signal?: AbortSignal) => punchConn(punch, relayed, signal);
 		const reach = () => admin.reach.state;
-		const acceptInvite = (text: string, signal?: AbortSignal) => acceptInviteWith({ dial, setup }, text, signal);
+		const acceptInvite = (text: string, o?: InviteAcceptOptions) => acceptInviteWith({ dial, setup }, text, o);
 		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial, holePunch, reach, acceptInvite };
 	} catch (e) {
 		await close();

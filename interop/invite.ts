@@ -1,11 +1,15 @@
 /**
- * Redeeming invitations across languages (PLANUNG step 4c.4, EL9–EL12, EL16): A is the peer
+ * Redeeming invitations across languages (PLANUNG steps 4c.4 and 4c.5, EL9–EL16): A is the peer
  * of one language with `--config` (group gaeste may call echo, `invite` on), B is a real
  * node of another language (TS `js/src/bin/node.ts`, Go `go/bin/alligator-node`, Rust
  * `alligator run`). Over the local transport A creates the invitation
  * (`admin.invites.create`) and B accepts it (`admin.invites.accept`); then TypeScript takes
  * B's seed and the token from `held/` and checks at A: echo works, callback gives 403.
  * B accepting again gets the same token; another peer with the code gets 403 `invite`.
+ * Then with `confirm` and `mutual`: A's `admin.invites.pending` shows B with the same
+ * comparison number as B's accept result, `admin.invites.confirm` lets it through, B's
+ * counter-token lands in A's `held/` and A may call the group at B; declining gives B 403,
+ * `back` without the bit is ignored and `back` with a wrong holder gives 400.
  * All 3×3 pairs in both profiles.
  *
  *   node interop/invite.ts               (builds the peers and the binaries first)
@@ -27,6 +31,8 @@ import {
 	isCallError,
 	LOCAL_PIPE_PREFIX,
 	METHOD,
+	openStreamName,
+	streamRecv,
 	inviteText,
 	parseInvite,
 	parseMultiaddr,
@@ -38,6 +44,8 @@ import {
 	tokenRefsOf,
 	type Value,
 } from "../js/src/main.ts";
+import { bundleValue } from "../js/src/access.ts";
+import { issueInviteToken, loadInviteRoot } from "../js/src/invites.ts";
 import { loadHeld } from "../js/src/node.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -74,17 +82,22 @@ process.on("exit", () => {
 	for (const c of running) c.kill();
 });
 
-/** Starts a program and waits for its first line on stdout. */
-async function start(bin: string, args: string[], name: string): Promise<{ child: ChildProcess; line: string }> {
+/** Starts a program and waits for its first `count` lines on stdout. */
+async function start(bin: string, args: string[], name: string, count = 1): Promise<{ child: ChildProcess; line: string; lines: string[] }> {
 	const child = spawn(bin, args, { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, MSYS_NO_PATHCONV: "1" } });
 	running.add(child);
 	child.once("exit", () => running.delete(child));
-	const line = await new Promise<string>((res, rej) => {
-		createInterface({ input: child.stdout! }).once("line", res);
+	const lines = await new Promise<string[]>((res, rej) => {
+		const got: string[] = [];
+		const rl = createInterface({ input: child.stdout! });
+		rl.on("line", (l) => {
+			got.push(l);
+			if (got.length === count) res(got);
+		});
 		child.once("exit", () => rej(new Error(`${name} exited`)));
 		child.once("error", rej);
 	});
-	return { child, line };
+	return { child, line: lines[0]!, lines };
 }
 
 function stop(child: ChildProcess): Promise<void> {
@@ -135,7 +148,8 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 	try {
 		// A: the peer with node.json
 		const aDir = join(dir, "a");
-		nodeDir(aDir, profile, { invite: { groups: ["gaeste"] } });
+		// every accept of B dials anew and leaves its connection open (IE11): more than 4 per peer
+		const aSeed = nodeDir(aDir, profile, { invite: { groups: ["gaeste"] }, limits: { connectionsPerPeer: 8 } });
 		const aLocal = localPath(aDir, `inv-a-${a}`);
 		const [peerBin, peerBase] = PEERS[a];
 		const pa = await start(peerBin, [...peerBase, "--config", join(aDir, "node.json"), "--local", aLocal, "--listen", "127.0.0.1:0", "--tokens", "0", "--level", "0"], `peer ${a}`);
@@ -145,11 +159,15 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		// B: the node with node.json (listens too, dials A itself)
 		const bDir = join(dir, "b");
 		const bLocal = localPath(bDir, `inv-b-${b}`);
-		const bSeed = nodeDir(bDir, profile, { listen: ["/ip4/127.0.0.1/tcp/0"], local: bLocal });
+		const bSeed = nodeDir(bDir, profile, { listen: ["/ip4/127.0.0.1/tcp/0"], local: bLocal, invite: { groups: ["gaeste"] }, load: true });
+		// group gaeste may call node.load.get at B (for A with B's counter-token; a root with a
+		// scope never grants admin.*, EL3)
+		writeFileSync(join(bDir, "access.datalog"), 'group_right("gaeste", "echo");\ngroup_right("gaeste", "node.load.get");\n');
 		const [nodeBin, nodeBase] = NODES[b];
-		const nb = await start(nodeBin, [...nodeBase, join(bDir, "node.json"), ...(b === "rust" ? ["--lang", "en"] : [])], `node ${b}`);
+		const nb = await start(nodeBin, [...nodeBase, join(bDir, "node.json"), ...(b === "rust" ? ["--lang", "en"] : [])], `node ${b}`, b === "rust" ? 2 : 1);
 		children.push(nb.child);
 		const bPeer = b === "rust" ? /node running: (\S+)/.exec(nb.line)![1]! : (JSON.parse(nb.line) as { peer: string }).peer;
+		const bAddr = b === "rust" ? /listening\s+(\S+)/.exec(nb.lines[1]!)![1]! : (JSON.parse(nb.line) as { addresses: string[] }).addresses[0]!;
 
 		// A creates the invitation (the text carries A's TCP address from the peer's listener)
 		const adminA = await client({ path: aLocal }, profile, aPeer!);
@@ -183,9 +201,63 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		assert.equal(await codeOf(invokeName(asB, "callback", ["x"])), "403");
 		checks++;
 
-		// B again: the same token
-		const again = await invokeName(adminB, "admin.invites.accept", [text]);
+		// B again: the same token; back-groups without the bit mutual: nothing goes back
+		const again = await invokeName(adminB, "admin.invites.accept", [text, ["gaeste"]]);
 		assert.equal(toHex(get(again, "ref") as Uint8Array), ref);
+		assert.equal(get(again, "back"), false, `${a}→${b}: back without mutual`);
+		checks++;
+
+		const withAddr = (t: string) => inviteText({ ...parseInvite(t), addrs: [parseMultiaddr(`/ip4/${host}/tcp/${port}`)] });
+		const create = async (o: Record<string, Value>) => withAddr(get(await invokeName(adminA, "admin.invites.create", [{ groups: ["gaeste"], ...o }]), "text") as string);
+		const waiting = async () => {
+			for (let i = 0; i < 200; i++) {
+				const st = await openStreamName(adminA, "admin.invites.pending", [false]);
+				const items: Value[] = [];
+				for (let r = await streamRecv(st); !r.done; r = await streamRecv(st)) items.push(r.value);
+				if (items.length > 0) return items;
+				await new Promise((res) => setTimeout(res, 25));
+			}
+			throw new Error("nothing waits");
+		};
+
+		// confirm and mutual: A sees B with the same number, confirms; B's counter-token goes back
+		const text2 = await create({ confirm: true, mutual: true, label: "interop" });
+		const accepting = invokeName(adminB, "admin.invites.accept", [text2, ["gaeste"]]);
+		const [p] = await waiting();
+		assert.equal(toHex(get(p!, "peer") as Uint8Array), toHex(parsePeerIdText(bPeer)), `${a}→${b}: pending peer`);
+		assert.equal(get(p!, "label"), "interop");
+		assert.equal(await invokeName(adminA, "admin.invites.confirm", [get(p!, "id"), get(p!, "peer"), true]), null);
+		const acc2 = await accepting;
+		assert.equal(get(acc2, "sas"), get(p!, "sas"), `${a}→${b}: the same comparison number`);
+		assert.match(get(acc2, "sas") as string, /^\d{3} \d{3}$/);
+		assert.equal(get(acc2, "back"), true);
+		checks++;
+
+		// A with its counter-token from held/ calls the group at B; more gives 403
+		const heldA = loadHeld(join(aDir, "held"));
+		assert.equal(heldA.length, 1, `${a}→${b}: A keeps B's token`);
+		const asA = await client(bAddr, profile, bPeer, aSeed, heldA);
+		conns.push(asA);
+		assert.equal(await codeOf(invokeName(asA, "node.load.get", [])), "ok", `${a}→${b}: A calls the group at B`);
+		assert.equal(await codeOf(invokeName(asA, "admin.status", [])), "403");
+		checks++;
+
+		// declining: B gets 403 invite
+		const text3 = await create({ confirm: true });
+		const refusing = codeOf(invokeName(adminB, "admin.invites.accept", [text3]));
+		const [q] = await Promise.race([waiting(), refusing.then((r) => { throw new Error(`accept ended early: ${r}`); })]);
+		assert.equal(await invokeName(adminA, "admin.invites.confirm", [get(q!, "id"), get(q!, "peer"), false]), null);
+		assert.equal(await refusing, "403 invite", `${a}→${b}: declined`);
+		checks++;
+
+		// back with a wrong holder (B's own peer ID instead of A's): 400, nothing used
+		const text4 = parseInvite(await create({ mutual: true }));
+		const rootB = loadInviteRoot(bDir, profile);
+		const wrong = await issueInviteToken(rootB, { holder: parsePeerIdText(bPeer), groups: ["gaeste"], node: parsePeerIdText(bPeer), validS: 3600 }, Math.floor(Date.now() / 1000));
+		const bundle = { token: wrong.token, ...(wrong.seal ? { seal: wrong.seal, rootPqKey: rootB.mldsa!.publicKey } : {}) };
+		const d = await client(aAddr!, profile, aPeer!);
+		conns.push(d);
+		assert.equal(await codeOf(invoke(d, METHOD.invite, [text4.code, [rootB.rootId, bundleValue(bundle)]])), "400 back rejected: holder", `${a}→${b}: wrong holder`);
 		checks++;
 
 		// C with the code: 403 invite

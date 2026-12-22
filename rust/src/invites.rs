@@ -3,10 +3,12 @@
 //! root (EL13) and `admin.invites.ls/create/remove/root` (EL21). Same formats as
 //! `js/src/invites.ts` and `go/invites.go` (`vectors/invite.json`).
 
-use crate::access::{Access, bundle_from_value, bundle_value};
-use crate::admin::AdminState;
+use crate::access::{Access, bundle_from_value, bundle_value, store_put};
+use crate::admin::{AdminState, Feed, Unwatch, follow, push as feed_push};
 use crate::audit::{AuditLog, audit, now_ms};
-use crate::authorizer::{AddResult, TokenBundle, check_foreign_token, datalog_time, revoke};
+use crate::authorizer::{
+    AddResult, TokenBundle, add_token, check_foreign_token, datalog_time, revoke,
+};
 use crate::biscuit::token_revocation_ids;
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::config::{InviteConfig, is_name, parse_seed_file};
@@ -17,7 +19,7 @@ use crate::invite::{
     fit_invite, invite_code_hash, invite_sas, invite_sas_text, parse_invite,
 };
 use crate::issue::{IssueError, Root, create_root, issue_code, sign_revocation};
-use crate::manifest::METHOD_INVITE;
+use crate::manifest::{KIND_OUTPUT, METHOD_INVITE};
 use crate::multiaddr::parse_multiaddr;
 use crate::node::{NodeAdmin, keep_foreign_token};
 use crate::node::{NodeSetup, write_atomic};
@@ -27,7 +29,8 @@ use crate::rpc::{
     handler,
 };
 use crate::rpc::{
-    CODE_FORBIDDEN, CODE_TOO_MANY, CODE_UNREACHABLE, InviteHook, InviteQuery, RpcConn, invoke,
+    CODE_FORBIDDEN, CODE_TOO_MANY, CODE_UNREACHABLE, Input, InviteHook, InviteQuery, Output,
+    RpcConn, admit_if_tokens, invoke, output_send, stream_handler,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -554,6 +557,8 @@ pub struct AdminInviteIds {
     pub create: u64,
     pub remove: u64,
     pub revoke: u64,
+    pub pending: u64,
+    pub confirm: u64,
     pub accept: u64,
     pub root: u64,
 }
@@ -564,6 +569,8 @@ pub const ADMIN_INVITE_IDS: AdminInviteIds = AdminInviteIds {
     create: 68,
     remove: 69,
     revoke: 70,
+    pending: 71,
+    confirm: 72,
     accept: 73,
     root: 74,
 };
@@ -779,6 +786,8 @@ pub fn admin_invite_methods(
         method("admin.invites.create", ids.create, invites_create),
         method("admin.invites.remove", ids.remove, invites_remove),
         method("admin.invites.revoke", ids.revoke, invites_revoke),
+        pending_method(x.shared.waiting.clone(), ids.pending),
+        confirm_method(x.shared.waiting.clone(), ids.confirm),
         accept_method(n.clone(), ids.accept, dial),
         method("admin.invites.root", ids.root, invites_root),
     ]
@@ -799,21 +808,33 @@ fn accept_method(n: Arc<NodeSetup>, id: u64, dial: Option<InviteDial>) -> Servic
                 let Value::Text(text) = &c.args[0] else {
                     return Err(bad("invite-text must be tstr"));
                 };
-                // back-groups is for the counter-invitation (EL15, step 4c.5): checked, not used yet
-                if let Some(b) = c.args.get(1) {
-                    let ok = matches!(b, Value::Array(a) if a.iter().all(|g| matches!(g, Value::Text(s) if group_name(s))));
-                    if !ok {
-                        return Err(bad("back-groups must be a list of group names"));
+                let back = match c.args.get(1) {
+                    None => None,
+                    Some(Value::Array(a)) => {
+                        let names: Vec<String> = a
+                            .iter()
+                            .filter_map(|g| match g {
+                                Value::Text(s) if group_name(s) => Some(s.clone()),
+                                _ => None,
+                            })
+                            .collect();
+                        if names.len() != a.len() {
+                            return Err(bad("back-groups must be a list of group names"));
+                        }
+                        Some(names)
                     }
-                }
+                    Some(_) => return Err(bad("back-groups must be a list of group names")),
+                };
                 let Some(dial) = dial else {
                     return Err(call_error(CODE_UNREACHABLE, Some("node cannot dial")));
                 };
-                let r = accept_invite_with(&n, &dial, text).await?;
+                let r = accept_invite_with(&n, &dial, text, back).await?;
                 Ok(Value::Map(vec![
                     (t("peer"), Value::Bytes(r.peer.0)),
                     (t("root"), Value::Bytes(r.root_id)),
                     (t("ref"), Value::Bytes(r.token_ref)),
+                    (t("sas"), t(&invite_sas_text(r.sas))),
+                    (t("back"), Value::Bool(r.back)),
                 ]))
             }
         }),
@@ -842,9 +863,17 @@ pub const INVITE_REFUSED: &str = "invite";
 /// Text of 429 (EL11).
 pub const INVITE_TOO_MANY: &str = "too many invite attempts";
 
-/// Checks the arguments of `$invite` (EL10, EL11): `[code: bstr .size 16, ? back:
-/// token-result]`. The same messages in TS, Go and Rust (11.1).
-pub fn invite_args(args: &[Value]) -> Result<(Vec<u8>, Option<TokenBundle>), CallError> {
+/// The counter-token of `back` (EL15, PLANUNG IC1): root ID of B's invitation root and
+/// token.
+#[derive(Clone, Debug)]
+pub struct InviteBack {
+    pub root_id: Vec<u8>,
+    pub bundle: TokenBundle,
+}
+
+/// Checks the arguments of `$invite` (EL10, EL11, IC1): `[code: bstr .size 16, ? back:
+/// [root-id, token-result]]`. The same messages in TS, Go and Rust (11.1).
+pub fn invite_args(args: &[Value]) -> Result<(Vec<u8>, Option<InviteBack>), CallError> {
     if args.is_empty() || args.len() > 2 {
         return Err(bad("[code, ? back]"));
     }
@@ -862,9 +891,243 @@ pub fn invite_args(args: &[Value]) -> Result<(Vec<u8>, Option<TokenBundle>), Cal
     };
     let back = match args.get(1) {
         None => None,
-        Some(v) => Some(bundle_from_value(v).ok_or_else(|| bad("back must be a token-result"))?),
+        Some(Value::Array(x)) if x.len() == 2 => match (&x[0], bundle_from_value(&x[1])) {
+            (Value::Bytes(root_id), Some(bundle)) => Some(InviteBack {
+                root_id: root_id.clone(),
+                bundle,
+            }),
+            _ => return Err(bad("back must be [root-id, token-result]")),
+        },
+        Some(_) => return Err(bad("back must be [root-id, token-result]")),
     };
     Ok((code, back))
+}
+
+// ---------------------------------------------------------------------------
+// Confirmation (EL14, step 4c.5)
+
+/// How long `$invite` waits for a human (PLANUNG IC2): it ends before the rest of 120 s.
+pub const INVITE_CONFIRM_WAIT: std::time::Duration = std::time::Duration::from_secs(110);
+
+/// A redemption waiting for confirmation (`admin.invites.pending`, `on_invite`).
+#[derive(Clone, Debug)]
+pub struct InvitePending {
+    pub id: String,
+    pub peer: PeerId,
+    pub label: Option<String>,
+    pub groups: Vec<String>,
+    pub sas: u32,
+    /// Time in ms.
+    pub since: i64,
+}
+
+/// Item of `admin.invites.pending`; `end` (ms) only in the live stream, when it is decided
+/// or over.
+pub fn invite_pending_value(p: &InvitePending, end: Option<i64>) -> Value {
+    let mut m = vec![
+        (t("id"), t(&p.id)),
+        (t("peer"), Value::Bytes(p.peer.0.clone())),
+        (t("label"), text_or_null(&p.label)),
+        (
+            t("groups"),
+            Value::Array(p.groups.iter().map(|g| t(g)).collect()),
+        ),
+        (t("sas"), t(&invite_sas_text(p.sas))),
+        (t("since"), Value::Int(i128::from(p.since))),
+    ];
+    if let Some(e) = end {
+        m.push((t("end"), Value::Int(i128::from(e))));
+    }
+    Value::Map(m)
+}
+
+type PendingWatcher = Arc<dyn Fn(&InvitePending, Option<i64>) + Send + Sync>;
+
+#[derive(Default)]
+struct WaitingInner {
+    waiting: HashMap<String, (u64, InvitePending, tokio::sync::oneshot::Sender<bool>)>,
+    watchers: Vec<(u64, PendingWatcher)>,
+    next: u64,
+}
+
+/// The waiting redemptions of a node and who watches them (hook, live streams, `on_invite`).
+#[derive(Default)]
+pub struct InviteWaiting {
+    inner: Mutex<WaitingInner>,
+}
+
+fn pending_key(id: &str, peer: &[u8]) -> String {
+    format!("{id}/{}", hex(peer))
+}
+
+impl InviteWaiting {
+    fn notify(&self, p: &InvitePending, end: Option<i64>) {
+        let fs: Vec<PendingWatcher> = self
+            .inner
+            .lock()
+            .unwrap()
+            .watchers
+            .iter()
+            .map(|w| w.1.clone())
+            .collect();
+        for f in fs {
+            f(p, end);
+        }
+    }
+
+    /// Ends a wait; with `token` only that one. False if none waits.
+    fn decide(&self, key: &str, token: Option<u64>, ok: bool) -> bool {
+        let e = {
+            let mut g = self.inner.lock().unwrap();
+            match g.waiting.get(key) {
+                Some(e) if token.is_none_or(|k| k == e.0) => g.waiting.remove(key),
+                _ => None,
+            }
+        };
+        let Some((_, p, tx)) = e else { return false };
+        let _ = tx.send(ok);
+        self.notify(&p, Some(now_ms()));
+        true
+    }
+
+    /// Waits for a decision on `p`, at most `d`; without one it is a refusal.
+    async fn wait(&self, p: InvitePending, d: std::time::Duration) -> bool {
+        struct Gone<'a>(&'a InviteWaiting, String, u64);
+        impl Drop for Gone<'_> {
+            fn drop(&mut self) {
+                self.0.decide(&self.1, Some(self.2), false);
+            }
+        }
+        let key = pending_key(&p.id, &p.peer.0);
+        // a second redemption of the same peer replaces the first
+        self.decide(&key, None, false);
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        let token = {
+            let mut g = self.inner.lock().unwrap();
+            let k = g.next;
+            g.next += 1;
+            g.waiting.insert(key.clone(), (k, p.clone(), tx));
+            k
+        };
+        let _gone = Gone(self, key.clone(), token);
+        self.notify(&p, None);
+        match tokio::time::timeout(d, &mut rx).await {
+            Ok(r) => r.unwrap_or(false),
+            Err(_) => {
+                self.decide(&key, Some(token), false);
+                rx.await.unwrap_or(false)
+            }
+        }
+    }
+
+    /// The waiting redemptions, oldest first.
+    pub fn list(&self) -> Vec<InvitePending> {
+        let mut out: Vec<InvitePending> = self
+            .inner
+            .lock()
+            .unwrap()
+            .waiting
+            .values()
+            .map(|e| e.1.clone())
+            .collect();
+        out.sort_by_key(|p| p.since);
+        out
+    }
+
+    /// Calls `f` for every redemption that starts waiting (`None`) and when it is decided or
+    /// over (time in ms); returns the waiting ones and the ID for `unwatch`.
+    pub fn watch(&self, f: PendingWatcher) -> (Vec<InvitePending>, u64) {
+        let list = self.list();
+        let mut g = self.inner.lock().unwrap();
+        let id = g.next;
+        g.next += 1;
+        g.watchers.push((id, f));
+        (list, id)
+    }
+
+    pub fn unwatch(&self, id: u64) {
+        self.inner.lock().unwrap().watchers.retain(|w| w.0 != id);
+    }
+}
+
+/// Decides a waiting redemption (`admin.invites.confirm`, `on_invite`); false if none waits.
+pub fn confirm_invite(w: &InviteWaiting, id: &str, peer: &[u8], ok: bool) -> bool {
+    w.decide(&pending_key(id, peer), None, ok)
+}
+
+/// `admin.invites.pending [live]` (EL21): waiting redemptions; with live, new and ended ones
+/// follow.
+fn pending_method(w: Arc<InviteWaiting>, id: u64) -> ServiceMethod {
+    ServiceMethod {
+        name: "admin.invites.pending".into(),
+        id,
+        handler: stream_handler(KIND_OUTPUT, move |c: Call, _i: Input, o: Output| {
+            let w = w.clone();
+            async move {
+                if c.args.len() != 1 {
+                    return Err(bad("[live]"));
+                }
+                let Value::Bool(live) = c.args[0] else {
+                    return Err(bad("live must be bool"));
+                };
+                let f = Arc::new(Feed::default());
+                let (now, wid) = if live {
+                    let f = f.clone();
+                    let (now, wid) = w.watch(Arc::new(move |p, end| {
+                        feed_push(&f, invite_pending_value(p, end))
+                    }));
+                    (now, Some(wid))
+                } else {
+                    (w.list(), None)
+                };
+                let w2 = w.clone();
+                let _guard = Unwatch(move || {
+                    if let Some(id) = wid {
+                        w2.unwatch(id);
+                    }
+                });
+                for p in &now {
+                    output_send(&o, invite_pending_value(p, None)).await?;
+                }
+                if !live {
+                    return Ok(Value::Int(now.len() as i128));
+                }
+                follow(&f, &o).await
+            }
+        }),
+        describe: crate::schema::admin_describe("admin.invites.pending"),
+    }
+}
+
+/// `admin.invites.confirm [id, peer-id, ok]` (EL21).
+fn confirm_method(w: Arc<InviteWaiting>, id: u64) -> ServiceMethod {
+    ServiceMethod {
+        name: "admin.invites.confirm".into(),
+        id,
+        handler: handler(move |c: Call| {
+            let w = w.clone();
+            async move {
+                if c.args.len() != 3 {
+                    return Err(bad("[id, peer-id, ok]"));
+                }
+                let id = match &c.args[0] {
+                    Value::Text(s) if is_invite_id(s) => s.clone(),
+                    _ => return Err(bad("id must be 16 lowercase hex characters")),
+                };
+                let Value::Bytes(peer) = &c.args[1] else {
+                    return Err(bad("peer-id must be bstr"));
+                };
+                let Value::Bool(ok) = c.args[2] else {
+                    return Err(bad("ok must be bool"));
+                };
+                if !confirm_invite(&w, &id, peer, ok) {
+                    return Err(call_error(CODE_NOT_FOUND, Some("no waiting redemption")));
+                }
+                Ok(Value::Null)
+            }
+        }),
+        describe: crate::schema::admin_describe("admin.invites.confirm"),
+    }
 }
 
 /// What the invitation functions need of the node (shared handles).
@@ -880,6 +1143,7 @@ pub struct InviteShared {
     node: Arc<Mutex<NodeAdmin>>,
     lock: Arc<Mutex<()>>,
     app_key: String,
+    waiting: Arc<InviteWaiting>,
 }
 
 /// The handles of a node for redeeming, revoking and privacy (EL18, EL19).
@@ -895,6 +1159,7 @@ pub fn invite_shared(n: &NodeSetup) -> InviteShared {
         node: n.admin.clone(),
         lock: n.invite_lock.clone(),
         app_key: n.handshake.app_key.to_string(),
+        waiting: n.invite_waiting.clone(),
     }
 }
 
@@ -910,25 +1175,46 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-/// The handler of `$invite` for a node with `invite` (EL9–EL11, EL13, EL19): order
-/// arguments, brake, code hash, expiry, uses, confirmation, issue. The same peer gets its
-/// token again without a new use while the record exists. Records change under the
-/// node's invitation lock, so of two redemptions with `uses: 1` exactly one wins.
+/// The handler of `$invite` for a node with `invite` (EL9–EL11, EL13–EL15, EL19): order
+/// arguments, brake, code hash, expiry, uses, `back`, confirmation, issue. The same peer
+/// gets its token again without a new use while the record exists. Records change under the
+/// node's invitation lock, so of two redemptions with `uses: 1` exactly one wins; the wait
+/// for a human runs outside, and after it the record is checked again.
 pub fn create_invite_hook(n: &NodeSetup) -> InviteHook {
+    create_invite_hook_with(n, INVITE_CONFIRM_WAIT)
+}
+
+/// Like `create_invite_hook` with another wait for the confirmation (tests).
+pub fn create_invite_hook_with(n: &NodeSetup, wait: std::time::Duration) -> InviteHook {
     let x = invite_shared(n);
     let brake = Arc::new(Mutex::new(Brake::default()));
     Arc::new(move |q: InviteQuery| {
         let (x, brake) = (x.clone(), brake.clone());
-        Box::pin(async move { redeem(&x, &brake, &q) })
+        Box::pin(async move { redeem(&x, &brake, &q, wait).await })
     })
 }
 
-fn redeem(
+/// Ends a running redemption in the brake, also when the call is aborted.
+struct Running<'a>(&'a Mutex<Brake>);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().running -= 1;
+    }
+}
+
+enum Step {
+    Done((Value, TokenBundle)),
+    Wait(InvitePending),
+}
+
+async fn redeem(
     x: &InviteShared,
     brake: &Mutex<Brake>,
     q: &InviteQuery,
+    wait: std::time::Duration,
 ) -> Result<(Value, TokenBundle), CallError> {
-    let (code, _) = invite_args(&q.args)?;
+    let (code, back) = invite_args(&q.args)?;
     let log = |d: &str| {
         audit(
             &mut x.audit.lock().unwrap(),
@@ -966,6 +1252,7 @@ fn redeem(
         b.count += 1;
         b.running += 1;
     }
+    let _running = Running(brake);
     let refuse = |reason: String| {
         let mut b = brake.lock().unwrap();
         b.fails.entry(q.from.clone()).or_insert((t, 0)).1 += 1;
@@ -973,18 +1260,52 @@ fn redeem(
         log(&reason);
         call_error(CODE_FORBIDDEN, Some(INVITE_REFUSED))
     };
-    let r = redeem_record(x, q, &code, &log, &refuse);
-    brake.lock().unwrap().running -= 1;
-    r
+    let declined = || refuse(format!("declined {}", hex(&invite_code_hash(&code)[..8])));
+    let first = redeem_record(x, q, &code, back.as_ref(), false, &log, &refuse)?;
+    let p = match first {
+        Step::Done(v) => return Ok(v),
+        Step::Wait(p) => p,
+    };
+    if !x.waiting.wait(p, wait).await {
+        return Err(declined());
+    }
+    match redeem_record(x, q, &code, back.as_ref(), true, &log, &refuse)? {
+        Step::Done(v) => Ok(v),
+        Step::Wait(_) => Err(declined()),
+    }
+}
+
+/// Checks `back` like `admin.tokens.put` with a root ID (EL15, EL16): holder = A.
+fn check_back(x: &InviteShared, b: &InviteBack) -> Result<(), CallError> {
+    let r = check_foreign_token(
+        &x.access.authorizer.lock().unwrap(),
+        &b.root_id,
+        &x.peer_id.0,
+        &b.bundle,
+    );
+    if r != AddResult::Ok {
+        return Err(bad(&format!("back rejected: {}", r.code())));
+    }
+    Ok(())
+}
+
+/// Keeps the checked counter-token in `held/` with `.root` (EL15).
+fn keep_back(x: &InviteShared, b: &InviteBack) -> Result<(), CallError> {
+    check_back(x, b)?;
+    keep_foreign_token(&x.path, &mut x.node.lock().unwrap(), &b.root_id, &b.bundle)
+        .map(|_| ())
+        .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))
 }
 
 fn redeem_record(
     x: &InviteShared,
     q: &InviteQuery,
     code: &[u8],
+    back: Option<&InviteBack>,
+    confirmed: bool,
     log: &dyn Fn(&str),
     refuse: &dyn Fn(String) -> CallError,
-) -> Result<(Value, TokenBundle), CallError> {
+) -> Result<Step, CallError> {
     let hash = invite_code_hash(code);
     let id = hex(&hash[..8]);
     let _g = x.lock.lock().unwrap();
@@ -1008,16 +1329,21 @@ fn redeem_record(
                 .and(root.mldsa.as_ref())
                 .map(|m| m.public_key.clone()),
         };
-        (
+        Step::Done((
             Value::Array(vec![Value::Bytes(root.root_id.clone()), bundle_value(&b)]),
             b,
-        )
+        ))
     };
+    // without the bit mutual, back is ignored (EL15)
+    let back = back.filter(|_| r.flags & INVITE_MUTUAL != 0);
     if let Some(d) = r
         .redeemed
         .iter()
         .find(|d| d.peer == q.peer.0 && d.until > now && !d.tokens.is_empty())
     {
+        if let Some(b) = back {
+            keep_back(x, b)?;
+        }
         log(&format!("ok {id}"));
         let (tk, sl) = d.tokens.last().unwrap();
         return Ok(result(tk, sl));
@@ -1028,9 +1354,18 @@ fn redeem_record(
     if r.uses == 0 {
         return Err(refuse(format!("used {id}")));
     }
-    if r.flags & INVITE_CONFIRM != 0 {
-        // confirmation by a human comes with step 4c.5; until then nobody confirms
-        return Err(refuse(format!("declined {id}")));
+    if let Some(b) = back {
+        check_back(x, b)?;
+    }
+    if r.flags & INVITE_CONFIRM != 0 && !confirmed {
+        return Ok(Step::Wait(InvitePending {
+            id,
+            peer: q.peer.clone(),
+            label: r.label.clone(),
+            groups: r.groups.clone(),
+            sas: invite_sas(code, &x.peer_id, &q.peer),
+            since: now_ms(),
+        }));
     }
     let g = InviteGrant {
         holder: q.peer.0.clone(),
@@ -1049,6 +1384,9 @@ fn redeem_record(
         tokens: vec![(b.token.clone(), b.seal.clone())],
     });
     save_invite_record(&x.dir, &r).map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+    if let Some(bk) = back {
+        keep_back(x, bk)?;
+    }
     log(&format!("ok {id}"));
     Ok(result(&b.token, &b.seal))
 }
@@ -1145,12 +1483,15 @@ pub fn forget_invite_redemptions(x: &InviteShared, peer: &[u8]) -> Result<u64, C
 // Accepting at B (EL16, step 4c.4)
 
 /// What `accept_invite` gives back; `conn` is the connection to A, where B is admitted.
+/// `sas` is the comparison number (EL14), `back` whether A got a counter-token (EL15).
 pub struct InviteAccepted {
     pub conn: RpcConn,
     pub peer: PeerId,
     pub root_id: Vec<u8>,
     pub token_ref: Vec<u8>,
     pub bundle: TokenBundle,
+    pub sas: u32,
+    pub back: bool,
 }
 
 /// Dials a peer with the node's identity and tokens (D4).
@@ -1164,24 +1505,159 @@ pub type InviteDial = Arc<
         + Sync,
 >;
 
-/// Accepts an invitation (EL9, EL16): dials A, calls `$invite` with the code, checks the
-/// token (precheck, signature with the key from the root ID, seal in profile `pq`, holder =
-/// own peer ID) and keeps it in `held/` with `held/<token-ref>.root`. Errors of A come back
-/// unchanged (`403 invite`, `429`, `404`).
+/// Checks the groups of the counter-token: names from the own `invite.groups` (EL15).
+fn back_groups_arg(n: &NodeSetup, groups: &[String]) -> Result<(), CallError> {
+    let (Some(cfg), Some(_)) = (&n.invite, &n.invite_root) else {
+        return Err(bad("invitations are off (no invite in node.json)"));
+    };
+    if groups.is_empty() || groups.len() > MAX_INVITE_GROUPS {
+        return Err(bad(&format!(
+            "back-groups: 1 to {MAX_INVITE_GROUPS} groups"
+        )));
+    }
+    for (i, g) in groups.iter().enumerate() {
+        if groups.iter().position(|x| x == g) != Some(i) {
+            return Err(bad(&format!("back-groups[{i}]: duplicate")));
+        }
+        if !cfg.groups.contains(g) {
+            return Err(bad(&format!("back-groups[{i}]: scope")));
+        }
+    }
+    Ok(())
+}
+
+/// The counter-token for A (EL15, PLANUNG IC4): issued with the own invitation root, kept
+/// in a record of its own in `invites/` (bit mutual, no uses, the code never shown), so that
+/// `admin.invites.ls`, `.revoke` and privacy see it. A still valid one with the same groups
+/// is used again. Under the invitation lock; returns the record and whether it is new.
+fn back_token(
+    x: &InviteShared,
+    a: &PeerId,
+    groups: &[String],
+    sas: u32,
+) -> Result<(InviteRecord, bool), CallError> {
+    let internal = |e: String| call_error(CODE_INTERNAL, Some(&e));
+    let now = now_s();
+    for r in load_invite_records(&x.dir) {
+        if r.flags == INVITE_MUTUAL
+            && r.uses == 0
+            && r.groups == groups
+            && r.redeemed
+                .iter()
+                .any(|d| d.peer == a.0 && d.until > now && !d.tokens.is_empty())
+        {
+            return Ok((r, false));
+        }
+    }
+    let root = x
+        .root
+        .as_ref()
+        .ok_or_else(|| internal("no invitation root".into()))?;
+    let mut code = [0u8; INVITE_CODE_LEN];
+    getrandom::fill(&mut code).map_err(|e| internal(e.to_string()))?;
+    let valid_s = INVITE_VALID_S.0;
+    let g = InviteGrant {
+        holder: a.0.clone(),
+        groups: groups.to_vec(),
+        node: Some(x.peer_id.0.clone()),
+        valid_s,
+    };
+    let b = issue_invite_token(root, &g, now).map_err(|e| internal(e.to_string()))?;
+    let r = InviteRecord {
+        code_hash: invite_code_hash(&code).to_vec(),
+        groups: groups.to_vec(),
+        uses: 0,
+        expires: now,
+        valid_s,
+        flags: INVITE_MUTUAL,
+        anywhere: false,
+        created: now,
+        label: None,
+        net: None,
+        redeemed: vec![InviteRedemption {
+            peer: a.0.clone(),
+            time: now,
+            sas: u64::from(sas),
+            until: now + valid_s,
+            tokens: vec![(b.token, b.seal)],
+        }],
+    };
+    save_invite_record(&x.dir, &r).map_err(|e| internal(e.to_string()))?;
+    Ok((r, true))
+}
+
+/// The counter-token of the record for A, with the root-pq-key in profile `pq`.
+fn back_bundle(x: &InviteShared, r: &InviteRecord, a: &PeerId) -> TokenBundle {
+    let (token, seal) = r
+        .redeemed
+        .iter()
+        .find(|d| d.peer == a.0)
+        .and_then(|d| d.tokens.last().cloned())
+        .unwrap_or_default();
+    let root_pq_key = seal
+        .as_ref()
+        .and(x.root.as_ref().and_then(|r| r.mldsa.as_ref()))
+        .map(|m| m.public_key.clone());
+    TokenBundle {
+        token,
+        seal,
+        root_pq_key,
+    }
+}
+
+/// Accepts an invitation (EL9, EL14–EL16): dials A, calls `$invite` with the code (with the
+/// bit mutual and `back_groups` also with a counter-token), checks the token (precheck,
+/// signature with the key from the root ID, seal in profile `pq`, holder = own peer ID) and
+/// keeps it in `held/` with `held/<token-ref>.root`. Errors of A come back unchanged (`403
+/// invite`, `429`, `404`); then a new counter-token is revoked again.
 pub async fn accept_invite_with(
     n: &NodeSetup,
     dial: &InviteDial,
     text: &str,
+    back_groups: Option<Vec<String>>,
 ) -> Result<InviteAccepted, CallError> {
     let x = invite_shared(n);
     let inv = parse_invite(text).map_err(|e| bad(&e.to_string()))?;
     if inv.net.as_ref().is_some_and(|k| *k != x.app_key) {
         return Err(bad("invitation for another network"));
     }
+    if let Some(g) = &back_groups {
+        back_groups_arg(n, g)?;
+    }
+    let sas = invite_sas(&inv.code, &inv.peer_id, &x.peer_id);
     let conn = dial(inv.peer_id.clone(), inv.addrs.clone())
         .await
         .map_err(|_| call_error(CODE_UNREACHABLE, Some("inviting node unreachable")))?;
-    let v = invoke(&conn, METHOD_INVITE, vec![Value::Bytes(inv.code.clone())]).await?;
+    let mut args = vec![Value::Bytes(inv.code.clone())];
+    let mut back = None;
+    if let Some(g) = back_groups.filter(|_| inv.flags & INVITE_MUTUAL != 0) {
+        let (r, fresh) = {
+            let _g = x.lock.lock().unwrap();
+            back_token(&x, &inv.peer_id, &g, sas)?
+        };
+        let root_id = x
+            .root
+            .as_ref()
+            .map(|r| r.root_id.clone())
+            .unwrap_or_default();
+        args.push(Value::Array(vec![
+            Value::Bytes(root_id),
+            bundle_value(&back_bundle(&x, &r, &inv.peer_id)),
+        ]));
+        back = Some((r, fresh));
+    }
+    let v = match invoke(&conn, METHOD_INVITE, args).await {
+        Ok(v) => v,
+        Err(e) => {
+            if let Some((mut r, true)) = back {
+                let _g = x.lock.lock().unwrap();
+                if revoke_redemptions(&x, &mut r, &|_| true).is_ok() {
+                    let _ = store_invite_record(&x.dir, &r);
+                }
+            }
+            return Err(e);
+        }
+    };
     let bad_answer = || call_error(CODE_INTERNAL, Some("invalid answer to $invite"));
     let Value::Array(a) = v else {
         return Err(bad_answer());
@@ -1210,11 +1686,26 @@ pub async fn accept_invite_with(
     }
     let token_ref = keep_foreign_token(&x.path, &mut x.node.lock().unwrap(), root_id, &b)
         .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+    if let Some((r, _)) = &back {
+        // A may call at once: the counter-token counts as presented by A (EL15, IC4)
+        let bb = back_bundle(&x, r, &inv.peer_id);
+        let added = add_token(
+            &mut x.access.authorizer.lock().unwrap(),
+            &inv.peer_id.0,
+            &bb,
+        );
+        if added == AddResult::Ok {
+            let _ = store_put(&mut x.access.store.lock().unwrap(), &bb);
+        }
+        admit_if_tokens(&conn);
+    }
     Ok(InviteAccepted {
         conn,
         peer: inv.peer_id,
         root_id: root_id.clone(),
         token_ref,
         bundle: b,
+        sas,
+        back: back.is_some(),
     })
 }

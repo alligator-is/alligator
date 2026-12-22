@@ -1510,8 +1510,55 @@
           },
           "ref": {
             "t": "bytes"
+          },
+          "sas": {
+            "t": "str"
+          },
+          "back": {
+            "t": "bool"
           }
         }
+      }
+    },
+    "admin.invites.pending": {
+      "desc": "redemptions waiting for confirmation; with live, new and ended ones follow",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bool",
+            "desc": "live"
+          }
+        ]
+      },
+      "item": {
+        "t": "map"
+      },
+      "result": {
+        "t": "uint"
+      }
+    },
+    "admin.invites.confirm": {
+      "desc": "confirm or decline a waiting redemption",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "id"
+          },
+          {
+            "t": "bytes",
+            "desc": "peer-id"
+          },
+          {
+            "t": "bool",
+            "desc": "ok"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
       }
     },
     "admin.invites.root": {

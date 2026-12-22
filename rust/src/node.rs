@@ -58,6 +58,8 @@ pub struct NodeSetup {
     pub invite_hook: Option<crate::rpc::InviteHook>,
     /// Records in `invites/` change under this lock (redeeming, revoking, deleting).
     pub invite_lock: Arc<Mutex<()>>,
+    /// Redemptions waiting for confirmation (EL14); the hook and the admin API share them.
+    pub invite_waiting: Arc<crate::invites::InviteWaiting>,
 }
 
 /// Local group rights and own tokens as holder (`held/`); the tokens go via
@@ -242,6 +244,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     let mut setup = NodeSetup {
         invite_hook: None,
         invite_lock: Arc::new(Mutex::new(())),
+        invite_waiting: Arc::default(),
         invite: c.invite.clone(),
         invite_root,
         identity,

@@ -321,6 +321,14 @@ func refuse(c *RPCConn) {
 	}
 }
 
+// admitIfTokens admits the peer of c if the authorizer has a token of it, e.g. one the node
+// added itself (counter-token of an invitation, PLANUNG IC4); otherwise nothing changes.
+func admitIfTokens(c *RPCConn) {
+	if a := c.cfg.Access; a != nil && PeerTokenCount(a.Authorizer, []byte(c.Peer)) > 0 {
+		admit(c)
+	}
+}
+
 // admit admits the peer and processes the deferred CALLs.
 func admit(c *RPCConn) {
 	c.mu.Lock()

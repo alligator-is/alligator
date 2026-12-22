@@ -544,8 +544,14 @@ pub fn admin_describe(name: &str) -> Option<Value> {
         "admin.invites.accept" => {
             json!({"desc": "redeem an invitation of another node; the token goes to held/",
             "args": tuple(vec![str_("invite-text"), json!({"t": "array", "items": {"t": "str"}, "max": crate::invites::MAX_INVITE_GROUPS, "opt": true, "desc": "back-groups"})]),
-            "result": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "ref": {"t": "bytes"}}}})
+            "result": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "ref": {"t": "bytes"}, "sas": {"t": "str"}, "back": {"t": "bool"}}}})
         }
+        "admin.invites.pending" => {
+            json!({"desc": "redemptions waiting for confirmation; with live, new and ended ones follow",
+            "args": tuple(vec![json!({"t": "bool", "desc": "live"})]), "item": {"t": "map"}, "result": {"t": "uint"}})
+        }
+        "admin.invites.confirm" => json!({"desc": "confirm or decline a waiting redemption",
+            "args": tuple(vec![str_("id"), bytes("peer-id"), json!({"t": "bool", "desc": "ok"})]), "result": nul}),
         "admin.invites.root" => {
             json!({"desc": "invitation root for other nodes", "args": tuple(vec![]),
             "result": tuple(vec![bytes("root-id"), json!({"t": "bytes", "opt": true, "desc": "root-pq-key"})])})

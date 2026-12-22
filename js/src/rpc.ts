@@ -160,7 +160,7 @@ export type RpcConfig = {
  * the brake (EL11: IPv4 address, IPv6 /64 or `relay:<peer-id hex>`), `args` the arguments.
  * Returns the result and the token the caller now holds; it counts as presented (EL12).
  */
-export type InviteHook = (q: { peer: PeerId; from: string; args: Value[] }) => Promise<{ value: Value; bundle: TokenBundle }>;
+export type InviteHook = (q: { peer: PeerId; from: string; args: Value[]; signal?: AbortSignal }) => Promise<{ value: Value; bundle: TokenBundle }>;
 
 /** Key of the brake for `$invite` (EL11); undefined over the local transport. */
 function inviteFrom(c: RpcConn): string | undefined {
@@ -661,7 +661,7 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 	else if (method === METHOD.ping) m = { name: "$ping", id: method, handler: () => null };
 	else if (method === METHOD.revocations && c.revocations) m = { name: "$revocations", id: method, kind: KIND.output, stream: (call, _in, out) => revocationsAnswer(c, call.args, out) };
 	else if (method === METHOD.lookup && c.lookup) m = { name: "$lookup", id: method, handler: (call) => lookupHandler(c, call.args) };
-	else if (method === METHOD.invite && c.invite && c.peer && inviteFrom(c) !== undefined) m = { name: "$invite", id: method, handler: (call) => inviteAnswer(c, call.args) };
+	else if (method === METHOD.invite && c.invite && c.peer && inviteFrom(c) !== undefined) m = { name: "$invite", id: method, handler: (call, signal) => inviteAnswer(c, call.args, signal) };
 	else m = c.service.handlers.get(method);
 	if (!m) {
 		sendFrame(c, { type: "error", id, code: CODE.notFound });
@@ -1237,6 +1237,14 @@ function admit(c: RpcConn): void {
 	flushPending(c);
 }
 
+/**
+ * Admits the peer of `c` if the authorizer has a token of it, e.g. one the node added
+ * itself (counter-token of an invitation, PLANUNG IC4); otherwise nothing changes.
+ */
+export function admitIfTokens(c: RpcConn): void {
+	if (c.access && c.peer && peerTokenCount(c.access.authorizer, c.peer) > 0) admit(c);
+}
+
 /** Longest rest of the admission deadline during `$invite` (EL12, confirmation by a human). */
 export const INVITE_REST_MS = 120_000;
 
@@ -1262,10 +1270,10 @@ function resumeAdmission(c: RpcConn): void {
 }
 
 /** `$invite` (ID 7, PLANUNG EL9–EL12): redeem; the token counts as presented. */
-async function inviteAnswer(c: RpcConn, args: Value[]): Promise<Value> {
+async function inviteAnswer(c: RpcConn, args: Value[], signal?: AbortSignal): Promise<Value> {
 	restAdmission(c);
 	try {
-		const r = await c.invite!({ peer: c.peer!, from: inviteFrom(c)!, args });
+		const r = await c.invite!({ peer: c.peer!, from: inviteFrom(c)!, args, signal });
 		const a = c.access;
 		if (a && !c.closed) {
 			const res = addToken(a.authorizer, c.peer!, r.bundle);

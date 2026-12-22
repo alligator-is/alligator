@@ -14,7 +14,7 @@ import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqK
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, type InviteConfig, listenHostPort, type LoadedNode } from "./config.ts";
-import { createInviteHook, loadInviteRoot } from "./invites.ts";
+import { createInviteHook, createInviteWaiting, type InviteWaiting, loadInviteRoot } from "./invites.ts";
 import { type Root, rootIdText } from "./roots.ts";
 import { createIdentity, type Identity } from "./identity.ts";
 import type { Limits } from "./limits.ts";
@@ -49,6 +49,8 @@ export type NodeSetup = {
 	/** `invite` from node.json and the invitation root (EL2, EL4); both null without invite. */
 	invite: InviteConfig | null;
 	inviteRoot: Root | null;
+	/** Redemptions waiting for confirmation (EL14); the hook and the admin API share them. */
+	inviteWaiting: InviteWaiting;
 };
 
 /** Folder of the own tokens next to node.json. */
@@ -165,6 +167,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 		lookup,
 		invite: c.invite,
 		inviteRoot,
+		inviteWaiting: createInviteWaiting(),
 	};
 	// $invite only on nodes with invite (PLANUNG EL9)
 	if (c.invite && inviteRoot) setup.rpc.invite = createInviteHook(setup);

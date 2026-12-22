@@ -41,7 +41,20 @@ pub struct RunOptions {
     pub on_handler_error: Option<HandlerErrorHook>,
     /// Do not check own results and items against `$describe` (SPEC 9.3; default: check).
     pub skip_output_check: bool,
+    /// Decides a redemption of an invitation with `confirm` (PLANUNG EL14): show label,
+    /// peer and comparison number to a human; `true` confirms. `admin.invites.confirm` may
+    /// decide as well, the first decision counts; without one it is declined after 110 s.
+    pub on_invite: Option<InviteDecider>,
 }
+
+/// Decides a waiting redemption (`RunOptions::on_invite`).
+pub type InviteDecider = Arc<
+    dyn Fn(
+            crate::invites::InvitePending,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>>
+        + Send
+        + Sync,
+>;
 
 /// A running node; `close_node` stops it.
 pub struct RunningNode {
@@ -79,12 +92,15 @@ pub async fn node_dial(
     parts_dial(p, peer, addrs).await
 }
 
-/// Accepts an invitation (PLANUNG EL9, EL16): the node dials the inviting node like
-/// `node_dial`, redeems the code with `$invite`, checks the token and keeps it in `held/`
-/// with `held/<token-ref>.root`. The returned connection is admitted at once (EL12).
+/// Accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting node like
+/// `node_dial`, redeems the code with `$invite` (with the bit mutual and `back_groups` with a
+/// counter-token for A), checks the token and keeps it in `held/` with
+/// `held/<token-ref>.root`. The returned connection is admitted at once (EL12); `sas` is the
+/// comparison number to show (compute it before with `invite_sas`).
 pub async fn accept_invite(
     n: &RunningNode,
     text: &str,
+    back_groups: Option<Vec<String>>,
 ) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
     let Some(p) = n.parts.clone() else {
         return Err(crate::rpc::call_error(
@@ -92,7 +108,7 @@ pub async fn accept_invite(
             Some("node cannot dial"),
         ));
     };
-    crate::invites::accept_invite_with(&p.setup.clone(), &parts_dialer(p), text).await
+    crate::invites::accept_invite_with(&p.setup.clone(), &parts_dialer(p), text, back_groups).await
 }
 
 /// `node_dial` as the dialing of `admin.invites.accept`.
@@ -166,6 +182,22 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     let c = loaded.config.clone();
     let setup = Arc::new(node_from_config(&loaded, now_ms())?);
     let id = &setup.identity;
+    if let Some(on) = opts.on_invite.clone() {
+        // the hook decides each new waiting redemption; without an answer it is declined
+        let w = setup.invite_waiting.clone();
+        let w2 = w.clone();
+        w.watch(Arc::new(move |p, end| {
+            if end.is_some() {
+                return;
+            }
+            let (on, w, p) = (on.clone(), w2.clone(), p.clone());
+            tokio::spawn(async move {
+                let (id, peer) = (p.id.clone(), p.peer.0.clone());
+                let ok = on(p).await;
+                crate::invites::confirm_invite(&w, &id, &peer, ok);
+            });
+        }));
+    }
     let admin = create_admin(
         id.peer_id.clone(),
         setup.handshake.profile,

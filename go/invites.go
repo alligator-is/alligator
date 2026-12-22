@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -567,10 +568,10 @@ func (s *AdminState) InviteCandidates() [][]byte {
 // Admin API (EL21)
 
 // AdminInviteMethodIDs are the IDs of admin.invites.* (EL21).
-type AdminInviteMethodIDs struct{ Ls, Create, Remove, Revoke, Accept, Root uint64 }
+type AdminInviteMethodIDs struct{ Ls, Create, Remove, Revoke, Pending, Confirm, Accept, Root uint64 }
 
 // AdminInviteIDs: the IDs from PLANUNG EL21.
-var AdminInviteIDs = AdminInviteMethodIDs{Ls: 67, Create: 68, Remove: 69, Revoke: 70, Accept: 73, Root: 74}
+var AdminInviteIDs = AdminInviteMethodIDs{Ls: 67, Create: 68, Remove: 69, Revoke: 70, Pending: 71, Confirm: 72, Accept: 73, Root: 74}
 
 func inviteCreateArg(m map[any]any) (InviteCreate, error) {
 	c := InviteCreate{}
@@ -740,13 +741,16 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 			if !ok {
 				return nil, badRequest("invite-text must be tstr")
 			}
-			// back-groups is for the counter-invitation (EL15, step 4c.5): checked, not used yet
+			var back []string
 			if len(r.Args) > 1 {
 				list, ok := r.Args[1].([]any)
+				back = []string{}
 				for _, g := range list {
-					if x, isText := g.(string); !isText || x == "" || !namePattern.MatchString(x) {
+					x, isText := g.(string)
+					if !isText || x == "" || !namePattern.MatchString(x) {
 						ok = false
 					}
+					back = append(back, x)
 				}
 				if !ok {
 					return nil, badRequest("back-groups must be a list of group names")
@@ -756,11 +760,59 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 				return nil, NewCallError(CodeUnreachable, "node cannot dial")
 			}
 			// without n.mu: dialing reads the own tokens under it
-			acc, err := acceptInviteWith(ctx, dial, n, text)
+			acc, err := acceptInviteWith(ctx, dial, n, text, back)
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"peer": []byte(acc.Peer), "root": acc.RootID, "ref": acc.Ref}, nil
+			return map[string]any{"peer": []byte(acc.Peer), "root": acc.RootID, "ref": acc.Ref, "sas": InviteSASText(acc.SAS), "back": acc.Back}, nil
+		}},
+		{Name: "admin.invites.pending", ID: ids.Pending, Kind: KindOutput, Describe: AdminDescribe["admin.invites.pending"], Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
+			if len(r.Args) != 1 {
+				return nil, badRequest("[live]")
+			}
+			live, isBool := r.Args[0].(bool)
+			if !isBool {
+				return nil, badRequest("live must be bool")
+			}
+			var now []InvitePending
+			f := newFeed()
+			if live {
+				var stop func()
+				now, stop = n.waiting.watch(func(p InvitePending, end int64) { f.push(InvitePendingValue(p, end)) })
+				defer stop()
+			} else {
+				now = n.waiting.list()
+			}
+			for _, p := range now {
+				if err := out(InvitePendingValue(p, 0)); err != nil {
+					return nil, err
+				}
+			}
+			if !live {
+				return uint64(len(now)), nil
+			}
+			return follow(ctx, f, out)
+		}},
+		{Name: "admin.invites.confirm", ID: ids.Confirm, Describe: AdminDescribe["admin.invites.confirm"], Handler: func(_ context.Context, r Request) (any, error) {
+			if len(r.Args) != 3 {
+				return nil, badRequest("[id, peer-id, ok]")
+			}
+			id, isText := r.Args[0].(string)
+			if !isText || !inviteIDPattern.MatchString(id) {
+				return nil, badRequest("id must be 16 lowercase hex characters")
+			}
+			peer, isBytes := r.Args[1].([]byte)
+			if !isBytes {
+				return nil, badRequest("peer-id must be bstr")
+			}
+			ok, isBool := r.Args[2].(bool)
+			if !isBool {
+				return nil, badRequest("ok must be bool")
+			}
+			if !ConfirmInvite(n, id, peer, ok) {
+				return nil, NewCallError(CodeNotFound, "no waiting redemption")
+			}
+			return nil, nil
 		}},
 		call("admin.invites.root", ids.Root, 0, "[]", func([]any) (any, error) {
 			if n.InviteRoot == nil {
@@ -792,9 +844,16 @@ const (
 	InviteTooMany = "too many invite attempts"
 )
 
-// InviteArgs checks the arguments of $invite (EL10, EL11): [code: bstr .size 16, ? back:
-// token-result]. The same messages in TS, Go and Rust (11.1).
-func InviteArgs(args []any) (code []byte, back *TokenBundle, err error) {
+// InviteBack is the counter-token of back (EL15, PLANUNG IC1): root ID of B's invitation
+// root and the token.
+type InviteBack struct {
+	RootID []byte
+	Bundle TokenBundle
+}
+
+// InviteArgs checks the arguments of $invite (EL10, EL11, IC1): [code: bstr .size 16, ? back:
+// [root-id, token-result]]. The same messages in TS, Go and Rust (11.1).
+func InviteArgs(args []any) (code []byte, back *InviteBack, err error) {
 	if len(args) < 1 || len(args) > 2 {
 		return nil, nil, badRequest("[code, ? back]")
 	}
@@ -812,11 +871,161 @@ func InviteArgs(args []any) (code []byte, back *TokenBundle, err error) {
 	if len(args) == 1 {
 		return code, nil, nil
 	}
-	b, ok := BundleFromValue(args[1])
-	if !ok {
-		return nil, nil, badRequest("back must be a token-result")
+	if x, isList := args[1].([]any); isList && len(x) == 2 {
+		if root, isBytes := x[0].([]byte); isBytes {
+			if bundle, ok := BundleFromValue(x[1]); ok {
+				return code, &InviteBack{RootID: root, Bundle: bundle}, nil
+			}
+		}
 	}
-	return code, &b, nil
+	return nil, nil, badRequest("back must be [root-id, token-result]")
+}
+
+// ---------------------------------------------------------------------------
+// Confirmation (EL14, step 4c.5)
+
+// InviteConfirmWait is how long $invite waits for a human (PLANUNG IC2): it ends before the
+// rest of 120 s.
+const InviteConfirmWait = 110 * time.Second
+
+// InvitePending is a redemption waiting for confirmation (admin.invites.pending, OnInvite).
+type InvitePending struct {
+	ID     string
+	Peer   PeerID
+	Label  *string
+	Groups []string
+	SAS    uint32
+	Since  time.Time
+}
+
+// InvitePendingValue is the item of admin.invites.pending; end (ms) only in the live stream,
+// when it is decided or over.
+func InvitePendingValue(p InvitePending, end int64) map[string]any {
+	groups := make([]any, len(p.Groups))
+	for i, g := range p.Groups {
+		groups[i] = g
+	}
+	m := map[string]any{"id": p.ID, "peer": []byte(p.Peer), "label": textOrNil(p.Label), "groups": groups, "sas": InviteSASText(p.SAS), "since": uint64(p.Since.UnixMilli())}
+	if end > 0 {
+		m["end"] = uint64(end)
+	}
+	return m
+}
+
+type inviteWait struct {
+	p  InvitePending
+	ch chan bool // exactly one decision
+}
+
+// inviteWaiting holds the waiting redemptions of a node and who watches them.
+type inviteWaiting struct {
+	mu       sync.Mutex
+	waiting  map[string]*inviteWait
+	watchers map[uint64]func(InvitePending, int64)
+	next     uint64
+}
+
+func newInviteWaiting() *inviteWaiting {
+	return &inviteWaiting{waiting: map[string]*inviteWait{}, watchers: map[uint64]func(InvitePending, int64){}}
+}
+
+func pendingKey(id string, peer []byte) string { return id + "/" + hex.EncodeToString(peer) }
+
+func (w *inviteWaiting) watch(f func(InvitePending, int64)) (now []InvitePending, stop func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	id := w.next
+	w.next++
+	w.watchers[id] = f
+	return w.listLocked(), func() {
+		w.mu.Lock()
+		delete(w.watchers, id)
+		w.mu.Unlock()
+	}
+}
+
+func (w *inviteWaiting) list() []InvitePending {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.listLocked()
+}
+
+func (w *inviteWaiting) listLocked() []InvitePending {
+	out := make([]InvitePending, 0, len(w.waiting))
+	for _, e := range w.waiting {
+		out = append(out, e.p)
+	}
+	slices.SortFunc(out, func(a, b InvitePending) int { return a.Since.Compare(b.Since) })
+	return out
+}
+
+func (w *inviteWaiting) notify(p InvitePending, end int64) {
+	w.mu.Lock()
+	fs := make([]func(InvitePending, int64), 0, len(w.watchers))
+	for _, f := range w.watchers {
+		fs = append(fs, f)
+	}
+	w.mu.Unlock()
+	for _, f := range fs {
+		f(p, end)
+	}
+}
+
+// decide ends the wait of e, if it still waits.
+func (w *inviteWaiting) decide(key string, e *inviteWait, ok bool) bool {
+	w.mu.Lock()
+	if w.waiting[key] != e {
+		w.mu.Unlock()
+		return false
+	}
+	delete(w.waiting, key)
+	w.mu.Unlock()
+	e.ch <- ok
+	w.notify(e.p, time.Now().UnixMilli())
+	return true
+}
+
+// wait waits for a decision on p, at most d; without one it is a refusal.
+func (w *inviteWaiting) wait(ctx context.Context, p InvitePending, d time.Duration) bool {
+	key := pendingKey(p.ID, []byte(p.Peer))
+	e := &inviteWait{p: p, ch: make(chan bool, 1)}
+	w.mu.Lock()
+	old := w.waiting[key]
+	w.mu.Unlock()
+	if old != nil { // a second redemption of the same peer replaces the first
+		w.decide(key, old, false)
+	}
+	w.mu.Lock()
+	w.waiting[key] = e
+	w.mu.Unlock()
+	w.notify(p, 0)
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case ok := <-e.ch:
+		return ok
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	w.decide(key, e, false)
+	return <-e.ch
+}
+
+// ConfirmInvite decides a waiting redemption (admin.invites.confirm, OnInvite); false if none
+// waits.
+func ConfirmInvite(n *NodeSetup, id string, peer []byte, ok bool) bool {
+	key := pendingKey(id, peer)
+	n.waiting.mu.Lock()
+	e := n.waiting.waiting[key]
+	n.waiting.mu.Unlock()
+	return e != nil && n.waiting.decide(key, e, ok)
+}
+
+// WatchInvites calls f for every redemption that starts waiting (end 0) and when it is
+// decided or over (end = time in ms); stop ends it.
+func WatchInvites(n *NodeSetup, f func(p InvitePending, end int64)) (stop func()) {
+	_, stop = n.waiting.watch(f)
+	return stop
 }
 
 type inviteBrake struct {
@@ -832,11 +1041,16 @@ type inviteFails struct {
 	n     int
 }
 
-// NewInviteHook is the handler of $invite for a node with invite (EL9–EL11, EL13, EL19): order
-// arguments, brake, code hash, expiry, uses, confirmation, issue. The same peer gets its
-// token again without a new use while the record exists. Record and tokens change under
-// n.mu, so of two redemptions with uses 1 exactly one wins.
+// NewInviteHook is the handler of $invite for a node with invite (EL9–EL11, EL13–EL15, EL19):
+// order arguments, brake, code hash, expiry, uses, back, confirmation, issue. The same peer
+// gets its token again without a new use while the record exists. Record and tokens change
+// under n.mu, so of two redemptions with uses 1 exactly one wins; the wait for a human runs
+// outside, and after it the record is checked again.
 func NewInviteHook(n *NodeSetup, now func() time.Time) InviteHook {
+	return newInviteHook(n, now, InviteConfirmWait)
+}
+
+func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration) InviteHook {
 	dir := filepath.Dir(n.Path)
 	br := &inviteBrake{fails: map[string]*inviteFails{}}
 	log := func(peer PeerID, detail string) {
@@ -844,8 +1058,8 @@ func NewInviteHook(n *NodeSetup, now func() time.Time) InviteHook {
 			Audit(n.RPC.Audit, "invite", []byte(peer), "", detail, now())
 		}
 	}
-	return func(_ context.Context, q InviteQuery) (any, TokenBundle, error) {
-		code, _, err := InviteArgs(q.Args)
+	return func(ctx context.Context, q InviteQuery) (any, TokenBundle, error) {
+		code, back, err := InviteArgs(q.Args)
 		if err != nil {
 			return nil, TokenBundle{}, err
 		}
@@ -884,17 +1098,6 @@ func NewInviteHook(n *NodeSetup, now func() time.Time) InviteHook {
 		}
 		hash := InviteCodeHash(code)
 		id := hex.EncodeToString(hash[:8])
-		n.mu.Lock()
-		defer n.mu.Unlock()
-		raw, err := os.ReadFile(filepath.Join(dir, InviteDir, id))
-		if err != nil {
-			return refuse("unknown")
-		}
-		r, err := DecodeInviteRecord(raw)
-		if err != nil || subtle.ConstantTimeCompare(r.CodeHash, hash) != 1 {
-			return refuse("unknown")
-		}
-		nowS := uint64(now().Unix())
 		root := n.InviteRoot
 		result := func(b TokenBundle) (any, TokenBundle, error) {
 			if b.Seal != nil {
@@ -902,38 +1105,108 @@ func NewInviteHook(n *NodeSetup, now func() time.Time) InviteHook {
 			}
 			return []any{root.ID, BundleValue(b)}, b, nil
 		}
-		for _, x := range r.Redeemed {
-			if bytes.Equal(x.Peer, []byte(q.Peer)) && x.Until > nowS && len(x.Tokens) > 0 {
-				log(q.Peer, "ok "+id)
-				return result(x.Tokens[len(x.Tokens)-1])
+		// step checks under n.mu; wait is set when a human has to confirm first
+		step := func(confirmed bool) (v any, tok TokenBundle, wait *InviteRecord, err error) {
+			n.mu.Lock()
+			defer n.mu.Unlock()
+			raw, err := os.ReadFile(filepath.Join(dir, InviteDir, id))
+			if err != nil {
+				v, tok, err = refuse("unknown")
+				return
 			}
+			r, err := DecodeInviteRecord(raw)
+			if err != nil || subtle.ConstantTimeCompare(r.CodeHash, hash) != 1 {
+				v, tok, err = refuse("unknown")
+				return
+			}
+			nowS := uint64(now().Unix())
+			// without the bit mutual, back is ignored (EL15)
+			b := back
+			if r.Flags&InviteMutual == 0 {
+				b = nil
+			}
+			for _, x := range r.Redeemed {
+				if bytes.Equal(x.Peer, []byte(q.Peer)) && x.Until > nowS && len(x.Tokens) > 0 {
+					if b != nil {
+						if err = keepBack(n, b); err != nil {
+							return
+						}
+					}
+					log(q.Peer, "ok "+id)
+					v, tok, err = result(x.Tokens[len(x.Tokens)-1])
+					return
+				}
+			}
+			switch {
+			case r.Expires <= nowS:
+				v, tok, err = refuse("expired " + id)
+				return
+			case r.Uses == 0:
+				v, tok, err = refuse("used " + id)
+				return
+			}
+			if b != nil {
+				if err = checkBack(n, b); err != nil {
+					return
+				}
+			}
+			if r.Flags&InviteConfirm != 0 && !confirmed {
+				return nil, TokenBundle{}, &r, nil
+			}
+			g := InviteGrant{Holder: []byte(q.Peer), Groups: r.Groups, ValidS: r.ValidS}
+			if !r.Anywhere {
+				g.Node = []byte(n.Identity.PeerID)
+			}
+			issued, err := IssueInviteToken(root, g, time.Unix(int64(nowS), 0))
+			if err != nil {
+				return
+			}
+			tk := TokenBundle{Token: issued.Token, Seal: issued.Seal}
+			r.Uses--
+			r.Redeemed = append(r.Redeemed, InviteRedemption{Peer: []byte(q.Peer), Time: nowS, SAS: uint64(InviteSAS(code, n.Identity.PeerID, q.Peer)), Until: nowS + r.ValidS, Tokens: []TokenBundle{tk}})
+			if err = SaveInviteRecord(dir, r); err != nil {
+				return
+			}
+			if b != nil {
+				if err = keepBack(n, b); err != nil {
+					return
+				}
+			}
+			log(q.Peer, "ok "+id)
+			v, tok, err = result(tk)
+			return
 		}
-		switch {
-		case r.Expires <= nowS:
-			return refuse("expired " + id)
-		case r.Uses == 0:
-			return refuse("used " + id)
-		case r.Flags&InviteConfirm != 0:
-			// confirmation by a human comes with step 4c.5; until then nobody confirms
+		v, tok, r, err := step(false)
+		if r == nil {
+			return v, tok, err
+		}
+		p := InvitePending{ID: id, Peer: q.Peer, Label: r.Label, Groups: r.Groups, SAS: InviteSAS(code, n.Identity.PeerID, q.Peer), Since: now()}
+		if !n.waiting.wait(ctx, p, confirmWait) {
 			return refuse("declined " + id)
 		}
-		g := InviteGrant{Holder: []byte(q.Peer), Groups: r.Groups, ValidS: r.ValidS}
-		if !r.Anywhere {
-			g.Node = []byte(n.Identity.PeerID)
+		v, tok, r, err = step(true)
+		if r != nil {
+			return refuse("declined " + id)
 		}
-		b, err := IssueInviteToken(root, g, time.Unix(int64(nowS), 0))
-		if err != nil {
-			return nil, TokenBundle{}, err
-		}
-		tok := TokenBundle{Token: b.Token, Seal: b.Seal}
-		r.Uses--
-		r.Redeemed = append(r.Redeemed, InviteRedemption{Peer: []byte(q.Peer), Time: nowS, SAS: uint64(InviteSAS(code, n.Identity.PeerID, q.Peer)), Until: nowS + r.ValidS, Tokens: []TokenBundle{tok}})
-		if err := SaveInviteRecord(dir, r); err != nil {
-			return nil, TokenBundle{}, err
-		}
-		log(q.Peer, "ok "+id)
-		return result(tok)
+		return v, tok, err
 	}
+}
+
+// checkBack checks back like admin.tokens.put with a root ID (EL15, EL16): holder = A.
+func checkBack(n *NodeSetup, b *InviteBack) error {
+	if r := CheckForeignToken(n.Authorizer, b.RootID, []byte(n.Identity.PeerID), b.Bundle); r != "ok" {
+		return badRequest("back rejected: %s", r)
+	}
+	return nil
+}
+
+// keepBack keeps the checked counter-token in held/ with .root (EL15). Under n.mu.
+func keepBack(n *NodeSetup, b *InviteBack) error {
+	if err := checkBack(n, b); err != nil {
+		return err
+	}
+	_, err := keepForeignToken(n, b.RootID, b.Bundle)
+	return err
 }
 
 // revokeRedemptions revokes the tokens of the redemptions `which` of a record with the
@@ -1031,23 +1304,91 @@ func forgetInviteRedemptions(n *NodeSetup, peer []byte) (int, error) {
 // Accepting at B (EL16, step 4c.4)
 
 // InviteAccepted is what AcceptInvite gives back; Conn is the connection to A, where B is
-// admitted.
+// admitted. SAS is the comparison number (EL14), Back whether A got a counter-token (EL15).
 type InviteAccepted struct {
 	Conn   *RPCConn
 	Peer   PeerID
 	RootID []byte
 	Ref    []byte
 	Bundle TokenBundle
+	SAS    uint32
+	Back   bool
 }
 
 // InviteDial dials a peer with the node's identity and tokens (D4).
 type InviteDial func(ctx context.Context, peer PeerID, addrs [][]byte) (*RPCConn, error)
 
-// acceptInviteWith accepts an invitation (EL9, EL16): dials A, calls $invite with the code,
-// checks the token (precheck, signature with the key from the root ID, seal in profile pq,
-// holder = own peer ID) and keeps it in held/ with held/<token-ref>.root. Errors of A come
-// back unchanged (403 invite, 429, 404).
-func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text string) (InviteAccepted, error) {
+// backGroupsArg checks the groups of the counter-token: names from the own invite.groups
+// (EL15).
+func backGroupsArg(n *NodeSetup, groups []string) error {
+	if n.Invite == nil || n.InviteRoot == nil {
+		return badRequest("invitations are off (no invite in node.json)")
+	}
+	if len(groups) == 0 || len(groups) > MaxInviteGroups {
+		return badRequest("back-groups: 1 to %d groups", MaxInviteGroups)
+	}
+	for i, g := range groups {
+		if slices.Index(groups, g) != i {
+			return badRequest("back-groups[%d]: duplicate", i)
+		}
+		if !slices.Contains(n.Invite.Groups, g) {
+			return badRequest("back-groups[%d]: scope", i)
+		}
+	}
+	return nil
+}
+
+// backToken is the counter-token for A (EL15, PLANUNG IC4): issued with the own invitation
+// root, kept in a record of its own in invites/ (bit mutual, no uses, the code never shown),
+// so that admin.invites.ls, .revoke and privacy see it. A still valid one with the same
+// groups is used again. Under n.mu.
+func backToken(n *NodeSetup, a PeerID, groups []string, sas uint32, now time.Time) (r InviteRecord, fresh bool, err error) {
+	dir := filepath.Dir(n.Path)
+	nowS := uint64(now.Unix())
+	for _, r := range LoadInviteRecords(dir) {
+		if r.Flags != InviteMutual || r.Uses != 0 || !slices.Equal(r.Groups, groups) {
+			continue
+		}
+		for _, x := range r.Redeemed {
+			if bytes.Equal(x.Peer, []byte(a)) && x.Until > nowS && len(x.Tokens) > 0 {
+				return r, false, nil
+			}
+		}
+	}
+	code := make([]byte, InviteCodeLen)
+	if _, err := rand.Read(code); err != nil {
+		return r, false, err
+	}
+	issued, err := IssueInviteToken(n.InviteRoot, InviteGrant{Holder: []byte(a), Groups: groups, Node: []byte(n.Identity.PeerID), ValidS: DefaultInviteValidS}, time.Unix(int64(nowS), 0))
+	if err != nil {
+		return r, false, err
+	}
+	r = InviteRecord{CodeHash: InviteCodeHash(code), Groups: groups, Expires: nowS, ValidS: DefaultInviteValidS, Flags: InviteMutual, Created: nowS,
+		Redeemed: []InviteRedemption{{Peer: []byte(a), Time: nowS, SAS: uint64(sas), Until: nowS + DefaultInviteValidS, Tokens: []TokenBundle{{Token: issued.Token, Seal: issued.Seal}}}}}
+	return r, true, SaveInviteRecord(dir, r)
+}
+
+// backBundle is the counter-token of the record for A, with the root-pq-key in profile pq.
+func backBundle(n *NodeSetup, r InviteRecord, a PeerID) TokenBundle {
+	for _, x := range r.Redeemed {
+		if bytes.Equal(x.Peer, []byte(a)) && len(x.Tokens) > 0 {
+			t := x.Tokens[len(x.Tokens)-1]
+			b := TokenBundle{Token: t.Token, Seal: t.Seal}
+			if t.Seal != nil {
+				b.RootPQKey = bytes.Clone(n.InviteRoot.PQKey)
+			}
+			return b
+		}
+	}
+	return TokenBundle{}
+}
+
+// acceptInviteWith accepts an invitation (EL9, EL14–EL16): dials A, calls $invite with the
+// code (with the bit mutual and backGroups also with a counter-token), checks the token
+// (precheck, signature with the key from the root ID, seal in profile pq, holder = own peer
+// ID) and keeps it in held/ with held/<token-ref>.root. Errors of A come back unchanged (403
+// invite, 429, 404); then a new counter-token is revoked again.
+func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text string, backGroups []string) (InviteAccepted, error) {
 	inv, err := ParseInvite(text)
 	if err != nil {
 		return InviteAccepted{}, badRequest("%s", strings.TrimPrefix(err.Error(), "alligator: "))
@@ -1055,12 +1396,38 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	if inv.Net != "" && inv.Net != n.Handshake.AppKey {
 		return InviteAccepted{}, badRequest("invitation for another network")
 	}
+	if backGroups != nil {
+		if err := backGroupsArg(n, backGroups); err != nil {
+			return InviteAccepted{}, err
+		}
+	}
+	sas := InviteSAS(inv.Code, inv.PeerID, n.Identity.PeerID)
 	conn, err := dial(ctx, inv.PeerID, inv.Addrs)
 	if err != nil {
 		return InviteAccepted{}, NewCallError(CodeUnreachable, "inviting node unreachable")
 	}
-	v, err := Invoke(ctx, conn, MethodInvite, []any{inv.Code})
+	args := []any{inv.Code}
+	var back *InviteRecord
+	fresh := false
+	if backGroups != nil && inv.Flags&InviteMutual != 0 {
+		n.mu.Lock()
+		r, isNew, err := backToken(n, inv.PeerID, backGroups, sas, time.Now())
+		n.mu.Unlock()
+		if err != nil {
+			return InviteAccepted{}, err
+		}
+		back, fresh = &r, isNew
+		args = append(args, []any{n.InviteRoot.ID, BundleValue(backBundle(n, r, inv.PeerID))})
+	}
+	v, err := Invoke(ctx, conn, MethodInvite, args)
 	if err != nil {
+		if fresh {
+			n.mu.Lock()
+			if _, e := revokeRedemptions(n, back, func(InviteRedemption) bool { return true }); e == nil {
+				_ = storeInviteRecord(filepath.Dir(n.Path), *back, time.Now())
+			}
+			n.mu.Unlock()
+		}
 		return InviteAccepted{}, err
 	}
 	bad := NewCallError(CodeInternal, "invalid answer to $invite")
@@ -1088,12 +1455,22 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	if err != nil {
 		return InviteAccepted{}, err
 	}
-	return InviteAccepted{Conn: conn, Peer: inv.PeerID, RootID: rootID, Ref: ref, Bundle: b}, nil
+	if back != nil {
+		// A may call at once: the counter-token counts as presented by A (EL15, IC4)
+		bb := backBundle(n, *back, inv.PeerID)
+		if AddToken(n.Authorizer, []byte(inv.PeerID), bb) == "ok" && n.RPC.Access != nil && n.RPC.Access.Store != nil {
+			_ = StorePut(n.RPC.Access.Store, bb)
+		}
+		admitIfTokens(conn)
+	}
+	return InviteAccepted{Conn: conn, Peer: inv.PeerID, RootID: rootID, Ref: ref, Bundle: b, SAS: sas, Back: back != nil}, nil
 }
 
-// AcceptInvite accepts an invitation (PLANUNG EL9, EL16): the node dials the inviting node
-// like NodeDial, redeems the code with $invite, checks the token and keeps it in held/ with
-// held/<token-ref>.root. The returned connection is admitted at once (EL12).
-func AcceptInvite(ctx context.Context, n *RunningNode, text string) (InviteAccepted, error) {
-	return acceptInviteWith(ctx, func(ctx context.Context, p PeerID, a [][]byte) (*RPCConn, error) { return NodeDial(ctx, n, p, a) }, n.Setup, text)
+// AcceptInvite accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting
+// node like NodeDial, redeems the code with $invite (with the bit mutual and backGroups with
+// a counter-token for A), checks the token and keeps it in held/ with
+// held/<token-ref>.root. The returned connection is admitted at once (EL12); SAS is the
+// comparison number to show (compute it before with InviteSAS).
+func AcceptInvite(ctx context.Context, n *RunningNode, text string, backGroups []string) (InviteAccepted, error) {
+	return acceptInviteWith(ctx, func(ctx context.Context, p PeerID, a [][]byte) (*RPCConn, error) { return NodeDial(ctx, n, p, a) }, n.Setup, text, backGroups)
 }

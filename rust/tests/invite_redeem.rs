@@ -1,8 +1,8 @@
-//! Redeeming invitations (PLANUNG step 4c.4, EL9–EL12, EL16, EL18, EL19) like
+//! Redeeming invitations (PLANUNG steps 4c.4 and 4c.5, EL9–EL16, EL18, EL19) like
 //! go/invite_redeem_test.go: `$invite` at A, `accept_invite` at B, admission, brakes, HELLO
-//! without code, revoke and privacy.
+//! without code, revoke and privacy; confirmation and counter-token (`back`).
 
-use alligator::run::{RunOptions, RunningNode, accept_invite, close_node, run_node};
+use alligator::run::{RunOptions, RunningNode, accept_invite, close_node, node_dial, run_node};
 use alligator::*;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -167,7 +167,7 @@ async fn redeem_classic_and_pq() {
 
         // B accepts: in profile pq the first contact fetches the static key (no static-ek
         // in the invite)
-        let acc = accept_invite(&b, &text).await.unwrap();
+        let acc = accept_invite(&b, &text, None).await.unwrap();
         assert_eq!(acc.peer, a.peer_id, "{name}");
         assert_eq!(
             invoke_name(&acc.conn, "echo", vec![t("hi")]).await,
@@ -189,7 +189,7 @@ async fn redeem_classic_and_pq() {
         assert_eq!(recs[0].redeemed[0].peer, b.peer_id.0);
 
         // B again: the same token, no new use
-        let again = accept_invite(&b, &text).await.unwrap();
+        let again = accept_invite(&b, &text, None).await.unwrap();
         assert_eq!(again.token_ref, acc.token_ref);
         assert_eq!(load_invite_records(&a_dir)[0].redeemed.len(), 1);
 
@@ -557,4 +557,281 @@ async fn tokens_put_foreign_root() {
         !b_dir.join("held").join(format!("{r}.root")).exists(),
         ".root kept"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Confirmation and counter-invitation (PLANUNG step 4c.5, EL14, EL15, IC1–IC8)
+
+fn held_roots(dir: &Path) -> usize {
+    std::fs::read_dir(dir.join("held")).map_or(0, |r| {
+        r.filter(|e| {
+            e.as_ref()
+                .is_ok_and(|e| e.file_name().to_string_lossy().ends_with(".root"))
+        })
+        .count()
+    })
+}
+
+fn confirm_create(label: &str) -> InviteCreate {
+    InviteCreate {
+        confirm: Some(true),
+        label: label.into(),
+        ..InviteCreate::default()
+    }
+}
+
+#[tokio::test]
+async fn confirm_hook_same_number() {
+    let a_dir = node_dir("ca", 1, "classic", INVITE);
+    let b_dir = node_dir("cb", 2, "classic", INVITE);
+    let seen: Arc<Mutex<Vec<InvitePending>>> = Arc::default();
+    let s2 = seen.clone();
+    let a = run_node(
+        &a_dir.join("node.json"),
+        RunOptions {
+            methods: methods(),
+            on_invite: Some(Arc::new(move |p: InvitePending| {
+                s2.lock().unwrap().push(p.clone());
+                Box::pin(async move { p.label.as_deref() == Some("ja") })
+            })),
+            ..RunOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    let b = run(&b_dir, vec![]).await;
+    let addr = a.addresses[0].clone();
+    let inv = new_invite(&a_dir, &a.peer_id, &addr, confirm_create("ja"), now_s());
+    let text = invite_text(&inv).unwrap();
+    let acc = accept_invite(&b, &text, None).await.unwrap();
+    {
+        let s = seen.lock().unwrap();
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].sas, acc.sas, "the same comparison number at A and B");
+        assert_eq!(acc.sas, invite_sas(&inv.code, &a.peer_id, &b.peer_id));
+        assert_eq!(s[0].peer, b.peer_id);
+    }
+    assert_eq!(
+        invoke_name(&acc.conn, "echo", vec![t("hi")]).await,
+        Ok(t("hi"))
+    );
+    // B again: no second question
+    accept_invite(&b, &text, None).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    let no = new_invite(&a_dir, &a.peer_id, &addr, confirm_create("nein"), now_s());
+    let r = accept_invite(&b, &invite_text(&no).unwrap(), None).await;
+    assert_eq!(text_of(r.map(|_| Value::Null)), refused());
+    let rec = load_invite_records(&a_dir)
+        .into_iter()
+        .find(|r| r.label.as_deref() == Some("nein"))
+        .unwrap();
+    assert_eq!(rec.uses, 1, "a refusal uses nothing");
+    close_node(&a);
+    close_node(&b);
+}
+
+#[tokio::test]
+async fn confirm_admin_pending_timeout() {
+    let dir = node_dir("cp", 1, "classic", INVITE);
+    let s = serve_a("cp", &dir, |n| {
+        n.invite_hook = Some(create_invite_hook_with(n, Duration::from_millis(1500)))
+    })
+    .await;
+    let me = s.n.identity.peer_id.clone();
+    let adm = local_client(&s, 9).await;
+    let pending = || async {
+        let st = open_stream_name(&adm, "admin.invites.pending", vec![Value::Bool(false)])
+            .await
+            .unwrap();
+        let mut out = Vec::new();
+        while let Some(v) = stream_recv(&st).await.unwrap() {
+            out.push(v);
+        }
+        out
+    };
+
+    // no answer: 403 after the wait, audit declined
+    let slow = new_invite(&dir, &me, &s.addr, confirm_create(""), now_s());
+    let c = raw_client(&s.addr, Profile::Classic, &me, 3).await;
+    assert_eq!(
+        redeem(&c, vec![Value::Bytes(slow.code.clone())]).await,
+        refused()
+    );
+    let details: Vec<String> = read_audit(&s.n.audit.lock().unwrap(), 0)
+        .into_iter()
+        .filter(|e| e.kind == "invite")
+        .map(|e| e.detail)
+        .collect();
+    assert_eq!(details, [format!("declined {}", invite_id(&slow.code))]);
+
+    // pending shows it while it waits; confirm lets it through
+    let ok = new_invite(&dir, &me, &s.addr, confirm_create(""), now_s());
+    let d = raw_client(&s.addr, Profile::Classic, &me, 4).await;
+    let (d2, code) = (d.clone(), ok.code.clone());
+    let running = tokio::spawn(async move { redeem(&d2, vec![Value::Bytes(code)]).await });
+    let mut items = Vec::new();
+    for _ in 0..100 {
+        items = pending().await;
+        if !items.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(items.len(), 1);
+    let peer_d = create_identity(seed(4), Profile::Classic).unwrap().peer_id;
+    let id = invite_id(&ok.code);
+    assert_eq!(get(&items[0], "id"), &t(&id));
+    assert_eq!(get(&items[0], "peer"), &Value::Bytes(peer_d.0.clone()));
+    assert_eq!(
+        get(&items[0], "sas"),
+        &t(&invite_sas_text(invite_sas(&ok.code, &me, &peer_d)))
+    );
+    let confirm = |id: &str, peer: &PeerId| {
+        let args = vec![t(id), Value::Bytes(peer.0.clone()), Value::Bool(true)];
+        let adm = adm.clone();
+        async move { text_of(invoke_name(&adm, "admin.invites.confirm", args).await) }
+    };
+    let other = create_identity(seed(5), Profile::Classic).unwrap().peer_id;
+    assert_eq!(
+        confirm(&id, &other).await,
+        format!("{CODE_NOT_FOUND} no waiting redemption")
+    );
+    assert_eq!(
+        confirm("zz", &peer_d).await,
+        format!("{CODE_BAD_REQUEST} id must be 16 lowercase hex characters")
+    );
+    assert_eq!(confirm(&id, &peer_d).await, "ok");
+    assert_eq!(running.await.unwrap(), "ok");
+    assert_eq!(invoke_name(&d, "echo", vec![t("x")]).await, Ok(t("x")));
+    assert!(pending().await.is_empty());
+}
+
+#[tokio::test]
+async fn mutual_back_token() {
+    for name in ["classic", "pq"] {
+        let a_dir = node_dir("ma", 1, name, INVITE);
+        let b_dir = node_dir("mb", 2, name, INVITE);
+        let a = run(&a_dir, methods()).await;
+        let b = run(&b_dir, methods()).await;
+        let addr = a.addresses[0].clone();
+        let mutual = InviteCreate {
+            mutual: true,
+            ..InviteCreate::default()
+        };
+        let text = invite_text(&new_invite(
+            &a_dir,
+            &a.peer_id,
+            &addr,
+            mutual.clone(),
+            now_s(),
+        ))
+        .unwrap();
+        let gaeste = || Some(vec!["gaeste".to_string()]);
+        let acc = accept_invite(&b, &text, gaeste()).await.unwrap();
+        assert!(acc.back, "{name}");
+        let recs = load_invite_records(&b_dir);
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].flags, INVITE_MUTUAL);
+        assert_eq!(recs[0].redeemed[0].peer, a.peer_id.0);
+        assert_eq!(held_roots(&a_dir), 1, "{name}: A keeps the counter-token");
+        // A calls B: the group, not more
+        let port = b.addresses[0].rsplit(':').next().unwrap();
+        let ma = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap();
+        let conn = node_dial(&a, &b.peer_id, &[ma]).await.unwrap();
+        assert_eq!(
+            invoke_name(&conn, "echo", vec![t("zurück")]).await,
+            Ok(t("zurück")),
+            "{name}"
+        );
+        assert_eq!(
+            code_of(invoke_name(&conn, "geheim", vec![]).await),
+            CODE_FORBIDDEN
+        );
+        // accepting again uses the same counter-token
+        accept_invite(&b, &text, gaeste()).await.unwrap();
+        assert_eq!(load_invite_records(&b_dir).len(), 1);
+        // without the bit mutual: nothing goes back
+        let plain = invite_text(&new_invite(
+            &a_dir,
+            &a.peer_id,
+            &addr,
+            InviteCreate::default(),
+            now_s(),
+        ))
+        .unwrap();
+        let q = accept_invite(&b, &plain, gaeste()).await.unwrap();
+        assert!(!q.back);
+        assert_eq!(load_invite_records(&b_dir).len(), 1);
+        let r = accept_invite(&b, &plain, Some(vec!["admins".into()])).await;
+        assert_eq!(
+            text_of(r.map(|_| Value::Null)),
+            format!("{CODE_BAD_REQUEST} back-groups[0]: scope")
+        );
+        // a refused redemption revokes a new counter-token
+        let used = invite_text(&new_invite(&a_dir, &a.peer_id, &addr, mutual, now_s())).unwrap();
+        let c = run(&node_dir("mc", 3, name, INVITE), vec![]).await;
+        accept_invite(&c, &used, None).await.unwrap();
+        let _ = std::fs::remove_dir_all(b_dir.join(INVITE_DIR));
+        let r = accept_invite(&b, &used, gaeste()).await;
+        assert_eq!(text_of(r.map(|_| Value::Null)), refused());
+        assert!(
+            load_invite_records(&b_dir).is_empty(),
+            "{name}: record stays"
+        );
+        close_node(&a);
+        close_node(&b);
+        close_node(&c);
+    }
+}
+
+#[tokio::test]
+async fn back_with_wrong_holder() {
+    let a_dir = node_dir("ha", 1, "classic", INVITE);
+    let b_dir = node_dir("hb", 2, "classic", INVITE);
+    let a = run(&a_dir, methods()).await;
+    let nb = node_from_config(
+        &load_node_config(&b_dir.join("node.json")).unwrap(),
+        now_ms(),
+    )
+    .unwrap();
+    let root = nb.invite_root.clone().unwrap();
+    let addr = a.addresses[0].clone();
+    let mutual = InviteCreate {
+        mutual: true,
+        ..InviteCreate::default()
+    };
+    let inv = new_invite(&a_dir, &a.peer_id, &addr, mutual, now_s());
+    let c = raw_client(&addr, Profile::Classic, &a.peer_id, 2).await;
+    let issue = |holder: &PeerId| {
+        let g = InviteGrant {
+            holder: holder.0.clone(),
+            groups: vec!["gaeste".into()],
+            node: Some(nb.identity.peer_id.0.clone()),
+            valid_s: 3600,
+        };
+        bundle_value(&issue_invite_token(&root, &g, now_s()).unwrap())
+    };
+    let code = || Value::Bytes(inv.code.clone());
+    let rid = || Value::Bytes(root.root_id.clone());
+    for (back, want) in [
+        (
+            Value::Array(vec![rid(), issue(&nb.identity.peer_id)]),
+            format!("{CODE_BAD_REQUEST} back rejected: holder"),
+        ),
+        (
+            Value::Array(vec![Value::Bytes(vec![1, 2, 3]), issue(&a.peer_id)]),
+            format!("{CODE_BAD_REQUEST} back rejected: root"),
+        ),
+        (
+            Value::Array(vec![t("x")]),
+            format!("{CODE_BAD_REQUEST} back must be [root-id, token-result]"),
+        ),
+    ] {
+        assert_eq!(redeem(&c, vec![code(), back]).await, want);
+    }
+    assert_eq!(load_invite_records(&a_dir)[0].uses, 1);
+    let good = Value::Array(vec![rid(), issue(&a.peer_id)]);
+    assert_eq!(redeem(&c, vec![code(), good]).await, "ok");
+    assert_eq!(held_roots(&a_dir), 1);
+    close_node(&a);
 }

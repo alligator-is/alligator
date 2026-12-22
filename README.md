@@ -412,3 +412,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   selbst und legt es mit `held/<ref>.root` ab (`acceptInvite` bzw. `admin.invites.accept`).
   `admin.invites.revoke` widerruft Einlösungen; Auskunft und Löschung zeigen bzw.
   entfernen sie. Getestet in allen 9 Sprachpaaren und beiden Profilen. SPEC 0.84.
+- Bestätigung und Gegeneinladung (Phase 4c): Eine Einladung mit `confirm` wartet bei A
+  bis zu 110 s auf ein Ja; beide Seiten zeigen dieselbe Vergleichszahl
+  (`admin.invites.pending` und `.confirm` oder der Hook `onInvite` / `OnInvite` /
+  `on_invite`), ein Nein oder keine Antwort gibt B `403`. Mit `mutual` schickt B ein
+  eigenes Token für A mit (`back`), A prüft und behält es und darf danach die Gruppen
+  bei B aufrufen. Getestet in allen 9 Sprachpaaren und beiden Profilen. SPEC 0.85.

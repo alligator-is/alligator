@@ -31,6 +31,10 @@ type RunOptions struct {
 	// SkipOutputCheck turns off the check of own results and items against `$describe`
 	// (SPEC 9.3; default: check).
 	SkipOutputCheck bool
+	// OnInvite decides a redemption of an invitation with confirm (PLANUNG EL14): show
+	// label, peer and comparison number to a human; true confirms. admin.invites.confirm may
+	// decide as well, the first decision counts; without one it is declined after 110 s.
+	OnInvite func(p InvitePending) bool
 }
 
 // RunningNode is a running node; CloseNode stops it.
@@ -89,6 +93,22 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		return nil, err
 	}
 	id := setup.Identity
+	if on := opts.OnInvite; on != nil {
+		// the hook decides each new waiting redemption; a panic is a refusal
+		WatchInvites(setup, func(p InvitePending, end int64) {
+			if end > 0 {
+				return
+			}
+			go func() {
+				ok := false
+				defer func() {
+					recover()
+					ConfirmInvite(setup, p.ID, []byte(p.Peer), ok)
+				}()
+				ok = on(p)
+			}()
+		})
+	}
 	admin := NewAdmin(id.PeerID, setup.Handshake.Profile, c.Metadata, setup.RPC.Audit, time.Now())
 	methods := append([]ServiceMethod{}, opts.Methods...)
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)

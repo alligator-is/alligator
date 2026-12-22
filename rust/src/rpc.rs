@@ -2111,6 +2111,14 @@ fn refuse(c: &RpcConn) {
 }
 
 /// Admit: process the held-back CALLs now.
+/// Admits the peer of `c` if the authorizer has a token of it, e.g. one the node added
+/// itself (counter-token of an invitation, PLANUNG IC4); otherwise nothing changes.
+pub fn admit_if_tokens(c: &RpcConn) {
+    if has_tokens(c) {
+        admit(c);
+    }
+}
+
 fn admit(c: &RpcConn) {
     {
         let mut st = c.state.lock().unwrap();

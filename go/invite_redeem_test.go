@@ -120,7 +120,7 @@ func TestInviteRedeem(t *testing.T) {
 			text, _ := InviteText(inv)
 
 			// B accepts: in profile pq the first contact fetches the static key (no static-ek in the invite)
-			acc, err := AcceptInvite(ctx, b, text)
+			acc, err := AcceptInvite(ctx, b, text, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -147,7 +147,7 @@ func TestInviteRedeem(t *testing.T) {
 			}
 
 			// B again: the same token, no new use
-			again, err := AcceptInvite(ctx, b, text)
+			again, err := AcceptInvite(ctx, b, text, nil)
 			if err != nil || !bytes.Equal(again.Ref, acc.Ref) || len(LoadInviteRecords(aDir)[0].Redeemed) != 1 {
 				t.Fatal(err)
 			}

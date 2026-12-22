@@ -35,6 +35,8 @@ type NodeSetup struct {
 	// Invite from node.json and the invitation root (EL2, EL4); both nil without invite.
 	Invite     *InviteConfig
 	InviteRoot *RootKey
+	// waiting: redemptions waiting for confirmation (EL14); hook and admin API share them.
+	waiting *inviteWaiting
 
 	mu     sync.Mutex
 	access []AccessFact
@@ -227,6 +229,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	}
 	lookup := NewLookup(id, NewAddressBook(0), announce, 0)
 	setup := &NodeSetup{
+		waiting:    newInviteWaiting(),
 		Invite:     c.Invite,
 		InviteRoot: inviteRoot,
 		Identity:   id,
