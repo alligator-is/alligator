@@ -1,19 +1,21 @@
 /* The specification: search and table of contents beside the text, above it on small screens. */
 .spec {
 	display: grid;
-	grid-template-columns: minmax(15em, 19em) minmax(0, 1fr);
-	gap: 2em;
+	grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr);
+	gap: 3rem;
 	align-items: start;
 }
 
 .spec-side {
 	position: sticky;
-	top: 0;
-	max-height: 100vh;
+	top: var(--header);
+	max-height: calc(100vh - var(--header));
 	overflow: auto;
 	box-sizing: border-box;
-	padding: 1em 0.2em 1em 0;
-	font-size: 0.75em;
+	padding: 0.5rem 0.5rem 1.5rem 0;
+	font-size: 0.875rem;
+	scrollbar-width: thin;
+	scrollbar-color: var(--border-strong) transparent;
 }
 
 @media (max-width: 64em) {
@@ -26,32 +28,42 @@
 		position: static;
 		max-height: none;
 		overflow: visible;
-		font-size: 0.833em;
-		border-bottom: 1px solid var(--black);
+		padding: 0 0 1.25rem;
+		margin-bottom: 1.5rem;
+		border-bottom: 1px solid var(--border);
 	}
 }
 
 .toc {
-	margin-top: 1em;
+	margin-top: 1.25rem;
 }
 
 .toc summary {
 	cursor: pointer;
-	font-weight: 700;
-	background: var(--black);
-	color: var(--white);
-	padding: 0.3em 0.8em;
+	font-weight: 600;
+	color: var(--strong);
+	background: var(--raised);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	padding: 0.45em 0.9em;
 }
 
 .toc summary:hover {
-	background: var(--hover);
-	color: var(--black);
+	background: var(--raised-hover);
+}
+
+.toc[open] summary {
+	margin-bottom: 0.6em;
 }
 
 .toc-title {
 	display: none;
+	font-size: 0.75rem;
 	font-weight: 700;
-	margin: 0 0 0.4em;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--muted);
+	margin: 0 0 0.5em;
 }
 
 /* Wide screens: the contents are always open, without the summary. */
@@ -79,63 +91,79 @@
 }
 
 .toc ol ol {
-	padding-left: 1.2em;
+	padding-left: 0.9em;
+	margin-left: 0.35em;
+	border-left: 1px solid var(--border);
 }
 
 .toc li {
-	margin: 0.15em 0;
+	margin: 0.1em 0;
 }
 
 .toc a {
 	display: block;
+	color: var(--muted);
 	text-decoration: none;
-	padding: 0.05em 0.3em;
+	line-height: 1.4;
+	padding: 0.2em 0.5em;
+	border-radius: 6px;
 }
 
 .toc a:hover {
-	text-decoration: underline;
+	color: var(--strong);
+	background: var(--raised-hover);
 }
 
 .toc .toc-h2 > a {
-	font-weight: 700;
-	margin-top: 0.4em;
+	color: var(--text);
+	font-weight: 600;
+	margin-top: 0.35em;
 }
 
 .search-hits {
 	list-style: none;
-	margin: 0.6em 0 0;
+	margin: 0.75em 0 0;
 	padding: 0;
 	max-height: 50vh;
 	overflow: auto;
 }
 
 .search-hits li {
-	margin: 0 0 0.4em;
+	margin: 0 0 0.35em;
 }
 
 .search-hits a {
 	display: block;
+	color: var(--text);
 	text-decoration: none;
-	padding: 0.2em 0.3em;
-	border-left: 3px solid var(--black);
+	padding: 0.35em 0.6em;
+	border-left: 2px solid var(--accent);
+	border-radius: 0 6px 6px 0;
+}
+
+.search-hits a:hover {
+	background: var(--raised-hover);
 }
 
 .search-hits .hit-title {
 	display: block;
-	font-weight: 700;
+	font-weight: 600;
+	color: var(--strong);
 }
 
 .search-hits .hit-text {
 	display: block;
 	font-size: 0.9em;
+	color: var(--muted);
 }
 
 .search-status {
-	margin: 0.5em 0 0;
-	font-weight: 700;
+	margin: 0.6em 0 0;
+	font-weight: 600;
+	color: var(--muted);
 }
 
 ::highlight(spec-search) {
-	background-color: var(--hover);
-	color: var(--black);
+	background-color: var(--accent);
+	color: var(--on-accent);
 }

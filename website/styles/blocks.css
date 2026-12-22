@@ -1,61 +1,173 @@
-/* Black blocks: link tiles, code, notes; like the inputs and buttons of the old site. */
+/* Building blocks: hero, buttons, cards, code, notes, steps, tags, language switch. */
 .lead {
-	font-size: 1.1em;
+	font-size: 1.15rem;
+	color: var(--muted);
 	margin-top: 0;
+	max-width: 46em;
 }
 
 .kicker {
-	font-size: 0.833em;
-	font-weight: 700;
-	margin: 1.5em 0 0;
+	font-size: 0.875rem;
+	font-weight: 600;
+	color: var(--accent);
+	margin: 0 0 0.5rem;
 }
 
 .kicker a {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.3em;
+	text-decoration: none;
+}
+
+.kicker a:hover {
+	text-decoration: underline;
+}
+
+/* Start page: text on the left, the app icon on the right on wide screens. */
+.hero {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 2rem;
+	align-items: center;
+	padding: 2rem 0 1rem;
+}
+
+.hero h1 {
+	font-size: clamp(2.2rem, 6vw, 3.4rem);
+}
+
+.hero-icon {
+	width: 220px;
+	height: 220px;
+}
+
+@media (max-width: 48em) {
+	.hero {
+		grid-template-columns: minmax(0, 1fr);
+		padding-top: 0.5rem;
+	}
+
+	.hero-icon {
+		display: none;
+	}
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+	margin: 1.5rem 0;
+}
+
+.button {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45em;
+	font-weight: 650;
+	padding: 0.55em 1.2em;
+	border-radius: var(--radius);
+	border: 1px solid var(--border-strong);
+	color: var(--strong);
+	text-decoration: none;
+}
+
+.button:hover {
+	color: var(--strong);
+	background: var(--raised-hover);
+	border-color: var(--muted);
+}
+
+.button.primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--on-accent);
+}
+
+.button.primary:hover {
+	background: var(--accent-hover);
+	border-color: var(--accent-hover);
+	color: var(--on-accent);
+}
+
+.tiles,
+.features {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+	gap: 1rem;
+	list-style: none;
+	margin: 1.25rem 0;
+	padding: 0;
 }
 
 .tiles {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(14em, 1fr));
-	gap: 0.75em;
-	list-style: none;
-	margin: 1em 0;
-	padding: 0;
+	grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
 }
 
 .tiles a {
 	display: flex;
 	flex-direction: column;
-	gap: 0.3em;
+	gap: 0.35em;
 	height: 100%;
 	box-sizing: border-box;
-	background: var(--black);
-	color: var(--white);
-	padding: 0.8em 1em;
+	background: var(--raised);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	color: var(--text);
+	padding: 1rem 1.15rem;
 	text-decoration: none;
+	transition: border-color 0.15s, background-color 0.15s;
 }
 
-.tiles a:hover,
-.tiles a:focus-visible {
-	background: var(--hover);
-	color: var(--black);
+.tiles a:hover {
+	background: var(--raised-hover);
+	border-color: var(--accent);
+	color: var(--text);
 }
 
 .tiles .tile-title {
 	display: flex;
 	align-items: center;
 	gap: 0.5em;
-	font-weight: 700;
+	font-weight: 650;
+	color: var(--strong);
+}
+
+.tiles .tile-title svg {
+	color: var(--accent);
+	flex: none;
 }
 
 .tiles .tile-text {
-	font-size: 0.833em;
+	font-size: 0.9rem;
+	color: var(--muted);
+}
+
+.features > div {
+	background: var(--raised);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	padding: 1rem 1.15rem;
+}
+
+.features dt {
+	font-weight: 650;
+	color: var(--strong);
+	margin-bottom: 0.25em;
+}
+
+.features dd {
+	margin: 0;
+	font-size: 0.925rem;
+	color: var(--muted);
 }
 
 .code {
-	margin: 1em 0;
+	margin: 1rem 0;
+	background: var(--raised);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	overflow: hidden;
 }
 
 .code-head {
@@ -63,22 +175,35 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 1em;
-	font-size: 0.833em;
-	font-weight: 700;
-	margin-bottom: 0.2em;
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: var(--muted);
+	padding: 0.35rem 0.5rem 0.35rem 1rem;
+	border-bottom: 1px solid var(--border);
 }
 
 .code pre {
 	margin: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+}
+
+/* The frame clips the outside, so the focus ring of the code goes inside. */
+.code pre:focus-visible {
+	outline-offset: -2px;
+	border-radius: 0 0 var(--radius) var(--radius);
 }
 
 pre {
-	background: var(--black);
-	color: var(--white);
-	padding: 1em;
+	background: var(--raised);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	color: #d9e9dc;
+	padding: 0.9rem 1rem;
 	overflow-x: auto;
-	font-size: 0.833em;
-	line-height: 1.45;
+	font-size: 0.85rem;
+	line-height: 1.55;
 	tab-size: 2;
 }
 
@@ -89,14 +214,12 @@ pre code {
 	color: inherit;
 }
 
-code {
-	font-family: var(--font);
-}
-
 .note {
-	border: 2px solid var(--black);
-	padding: 0.6em 1em;
-	margin: 1em 0;
+	background: var(--raised);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius);
+	padding: 0.8rem 1.1rem;
+	margin: 1.25rem 0;
 }
 
 .note > :first-child {
@@ -111,26 +234,37 @@ code {
 	display: flex;
 	align-items: center;
 	gap: 0.5em;
-	font-weight: 700;
+	font-weight: 650;
+	color: var(--strong);
+}
+
+.note-title svg {
+	color: var(--accent);
+	flex: none;
 }
 
 .install {
 	list-style: none;
 	padding: 0;
-	margin: 1em 0;
+	margin: 1rem 0;
 }
 
 .install li {
-	margin: 0 0 1.2em;
+	margin: 0 0 1.4rem;
 }
 
 .install .install-note {
-	font-size: 0.833em;
-	margin: 0.3em 0 0;
+	font-size: 0.875rem;
+	color: var(--muted);
+	margin: 0.4em 0 0;
+}
+
+.install .code {
+	margin-bottom: 0;
 }
 
 .shot {
-	margin: 1.2em 0;
+	margin: 1.5rem 0;
 }
 
 .shot-frame {
@@ -142,28 +276,63 @@ code {
 	box-sizing: border-box;
 	width: 100%;
 	aspect-ratio: 16 / 9;
-	max-height: 18em;
-	border: 1px dashed var(--black);
-	background: repeating-linear-gradient(45deg, #f4f4f4 0 12px, #fff 12px 24px);
-	font-size: 0.833em;
-	font-weight: 700;
+	max-height: 20rem;
+	border: 1px dashed var(--border-strong);
+	border-radius: var(--radius-lg);
+	background: repeating-linear-gradient(45deg, var(--raised) 0 12px, var(--bg) 12px 24px);
+	color: var(--muted);
+	font-size: 0.9rem;
+	font-weight: 600;
 }
 
 .shot img {
 	display: block;
-	border: 1px solid var(--black);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+}
+
+.steps {
+	list-style: none;
+	counter-reset: step;
+	padding: 0;
+	margin: 1.25rem 0;
+}
+
+.steps > li {
+	counter-increment: step;
+	position: relative;
+	padding: 0.1em 0 0 2.6em;
+	margin: 0 0 1em;
+	min-height: 1.9em;
+}
+
+.steps > li::before {
+	content: counter(step);
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 1.8em;
+	height: 1.8em;
+	display: grid;
+	place-items: center;
+	border-radius: 50%;
+	border: 1px solid var(--accent);
+	color: var(--accent);
+	font-size: 0.85em;
+	font-weight: 700;
 }
 
 .tag {
 	display: inline-flex;
 	align-items: center;
 	gap: 0.3em;
-	background: var(--black);
-	color: var(--white);
-	font-size: 0.75em;
-	font-weight: 700;
-	padding: 0 0.5em;
+	background: var(--accent-soft);
+	color: var(--accent);
+	font-size: 0.78em;
+	font-weight: 600;
+	padding: 0.05em 0.6em;
 	margin-left: 0.3em;
+	border-radius: 999px;
 	vertical-align: 0.1em;
 	white-space: nowrap;
 }
@@ -175,58 +344,42 @@ code {
 	gap: 0.4em;
 	list-style: none;
 	padding: 0;
-	margin: 0.5em 0 1em;
-	font-size: 0.833em;
+	margin: 0 0 1rem;
+	font-size: 0.85rem;
 }
 
 .langs a,
 .langs span[aria-current] {
 	display: inline-block;
-	padding: 0.1em 0.6em;
+	padding: 0.2em 0.8em;
+	border-radius: 999px;
 	text-decoration: none;
-	font-weight: 700;
+	font-weight: 600;
 }
 
 .langs a {
-	background: var(--black);
-	color: var(--white);
+	color: var(--muted);
+	border: 1px solid var(--border-strong);
 }
 
-.langs a:hover,
-.langs a:focus-visible {
-	background: var(--hover);
-	color: var(--black);
+.langs a:hover {
+	color: var(--strong);
+	border-color: var(--muted);
 }
 
 .langs span[aria-current] {
-	box-shadow: inset 0 0 0 2px var(--black);
+	background: var(--accent);
+	color: var(--on-accent);
+	border: 1px solid var(--accent);
 }
 
-.features {
-	margin: 1em 0;
-}
-
-.features > div {
-	border-left: 4px solid var(--black);
-	padding: 0.1em 0 0.1em 0.8em;
-	margin: 0 0 0.8em;
-}
-
-.features dt {
-	font-weight: 700;
-}
-
-.features dd {
-	margin: 0;
-}
-
-/* The clear button of search fields in the text colour instead of the browser's blue. */
+/* The clear button of search fields in the muted text colour instead of the browser's blue. */
 input[type="search"]::-webkit-search-cancel-button {
 	-webkit-appearance: none;
 	appearance: none;
 	width: 0.7em;
 	height: 0.7em;
-	background: currentColor;
+	background: var(--muted);
 	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 1l8 8M9 1L1 9' stroke='black' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
 	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 1l8 8M9 1L1 9' stroke='black' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
 	cursor: pointer;

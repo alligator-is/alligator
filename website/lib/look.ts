@@ -1,18 +1,25 @@
 /**
- * The look of alligator.is, measured on the site of 2019: Source Code Pro, black on white,
- * 22px text, light 57.2px headings, black blocks with white bold text, square corners,
- * greenyellow on hover and focus.
+ * The look of the site: dark green like the app icon, light text, lime as the one accent.
+ * The same values are CSS variables in `styles/base.css`; keep both in step.
  */
 export const LOOK = {
-	font: '"Source Code Pro", ui-monospace, Menlo, Consolas, monospace',
-	black: "#000000",
-	white: "#ffffff",
-	/** Hover and focus of black blocks (old site: `#adff2f`). */
-	hover: "#adff2f",
-	/** Even table rows (old site: `lightgray`). */
-	stripe: "#d3d3d3",
-	/** Secondary text on white, 12.6:1. */
-	muted: "#333333",
-	/** Shadow of the card (old site `.Login`). */
-	shadow: "0 1px 3px 2px rgba(0, 0, 0, 0.57)",
+	font: '"Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif',
+	mono: '"Source Code Pro", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace',
+	/** Page background. */
+	bg: "#0d1812",
+	/** Cards, code, inputs. */
+	raised: "#13221a",
+	/** Hover of raised surfaces. */
+	raisedHover: "#192c21",
+	border: "#24392d",
+	borderStrong: "#35523f",
+	text: "#e4eee6",
+	strong: "#f3f8f4",
+	/** Secondary text, 8:1 on the page. */
+	muted: "#9fb5a6",
+	/** Links, buttons, focus; 11:1 on the page. */
+	accent: "#a3e05a",
+	accentHover: "#bcec80",
+	/** Text on the accent. */
+	onAccent: "#10230c",
 } as const

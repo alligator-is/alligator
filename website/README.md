@@ -51,14 +51,13 @@ a text missing in a language falls back to English, as in the app.
 
 ## Look
 
-The logo is the icon of the desktop app. The rest is the look of the old alligator.is:
-Source Code Pro (self-hosted with `@fontsource`, no Google Fonts), black on white, 22px text,
-light 57.2px headings, a centred card with a thin black border and shadow, inputs and buttons as
-black blocks with white bold text and square corners, greenyellow (`#adff2f`) on hover and
-keyboard focus.
+Dark, in the colours of the app icon (the logo): a dark green page (`#0d1812`), light text,
+lime (`#a3e05a`) as the one accent for links, the main button and the keyboard focus. Text in
+the system's sans-serif font, code in Source Code Pro (self-hosted with `@fontsource`, no Google
+Fonts). A sticky bar with icon and navigation, cards and code blocks with rounded corners.
 
-- `lib/look.ts`: the colours and sizes;
-- `lib/theme.ts`: the Fluent theme (monospace, black and white, no rounded corners);
+- `lib/look.ts` and the variables in `styles/base.css`: the colours (keep both in step);
+- `lib/theme.ts`: the Fluent theme (dark, lime brand colour, system font);
 - `components/fluent-hooks.ts`: restyles Fluent buttons, inputs and labels
   (`customStyleHooks_unstable`);
 - `components/providers.tsx`: renders the Fluent styles at build time into the page

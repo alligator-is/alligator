@@ -1,38 +1,40 @@
 import { makeStyles, mergeClasses, shorthands, type FluentProviderCustomStyleHooks } from "@fluentui/react-components"
 import { LOOK } from "@/lib/look"
 
-/** Keyboard focus like the rest of the site: a 3px black ring with a gap, greenyellow inside. */
+/** Keyboard focus like the rest of the site: a lime ring with a small gap. */
 const focusRing = {
-	outlineWidth: "3px",
+	outlineWidth: "2px",
 	outlineStyle: "solid",
-	outlineColor: LOOK.black,
+	outlineColor: LOOK.accent,
 	outlineOffset: "2px",
 	boxShadow: "none",
-	backgroundColor: LOOK.hover,
-	color: LOOK.black,
 } as const
 
-/** Buttons of the old site: black, white bold text, square, greenyellow on hover. */
+/** Buttons: quiet outline on the dark page, brighter on hover. */
 const useButton = makeStyles({
 	root: {
-		backgroundColor: LOOK.black,
-		color: LOOK.white,
+		backgroundColor: "transparent",
+		color: LOOK.text,
 		fontFamily: "inherit",
 		fontSize: "inherit",
 		lineHeight: "inherit",
-		fontWeight: 700,
+		fontWeight: 600,
 		minWidth: "auto",
-		...shorthands.borderWidth("0"),
-		...shorthands.borderRadius("0"),
-		...shorthands.padding("0.3em", "2em"),
-		":hover": { backgroundColor: LOOK.hover, color: LOOK.black },
-		":hover:active": { backgroundColor: LOOK.hover, color: LOOK.black },
+		...shorthands.border("1px", "solid", LOOK.borderStrong),
+		...shorthands.borderRadius("8px"),
+		...shorthands.padding("0.35em", "1.2em"),
+		":hover": { backgroundColor: LOOK.raisedHover, color: LOOK.strong, ...shorthands.borderColor(LOOK.muted) },
+		":hover:active": { backgroundColor: LOOK.raisedHover, color: LOOK.strong, ...shorthands.borderColor(LOOK.muted) },
 		":focus-visible": focusRing,
 		"&[data-fui-focus-visible]": focusRing,
 	},
 	small: {
-		...shorthands.padding("0.1em", "0.6em"),
-		gap: "0.3em",
+		fontSize: "0.8rem",
+		fontWeight: 500,
+		color: LOOK.muted,
+		...shorthands.borderRadius("6px"),
+		...shorthands.padding("0.15em", "0.6em"),
+		gap: "0.35em",
 	},
 	icon: {
 		color: "inherit",
@@ -42,51 +44,49 @@ const useButton = makeStyles({
 	},
 })
 
-/** Inputs of the old site: black with white bold text; greenyellow with black text while focused. */
+/** Inputs: a raised field with a lime frame while focused. */
 const useInput = makeStyles({
 	root: {
-		backgroundColor: LOOK.black,
-		color: LOOK.white,
+		backgroundColor: LOOK.raised,
+		color: LOOK.text,
 		fontFamily: "inherit",
 		fontSize: "inherit",
 		lineHeight: "inherit",
-		fontWeight: 700,
-		minHeight: "2.2em",
-		...shorthands.borderWidth("0"),
-		...shorthands.borderRadius("0"),
-		...shorthands.padding("0", "0.5em"),
+		minHeight: "2.5em",
+		...shorthands.border("1px", "solid", LOOK.borderStrong),
+		...shorthands.borderRadius("8px"),
+		...shorthands.padding("0", "0.7em"),
 		"::after": { display: "none" },
+		":hover": { ...shorthands.borderColor(LOOK.muted) },
 		":focus-within": {
-			backgroundColor: LOOK.hover,
-			color: LOOK.black,
-			outlineWidth: "3px",
+			...shorthands.borderColor(LOOK.accent),
+			outlineWidth: "2px",
 			outlineStyle: "solid",
-			outlineColor: LOOK.black,
-			outlineOffset: "2px",
+			outlineColor: LOOK.accent,
+			outlineOffset: "1px",
 		},
 	},
 	input: {
 		color: "inherit",
 		fontFamily: "inherit",
 		fontSize: "inherit",
-		fontWeight: 700,
 		backgroundColor: "transparent",
-		"::placeholder": { color: "inherit", opacity: 0.75 },
+		"::placeholder": { color: LOOK.muted, opacity: 1 },
 	},
 	contentBefore: {
-		color: "inherit",
+		color: LOOK.muted,
 		display: "flex",
 	},
 })
 
-/** Labels bold, like the old site. */
+/** Labels in the strong text colour. */
 const useLabel = makeStyles({
 	root: {
 		fontFamily: "inherit",
-		fontSize: "inherit",
+		fontSize: "0.9em",
 		lineHeight: "inherit",
-		fontWeight: 700,
-		color: "inherit",
+		fontWeight: 600,
+		color: LOOK.strong,
 	},
 })
 

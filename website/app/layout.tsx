@@ -1,6 +1,5 @@
-import "@fontsource/source-code-pro/300.css"
 import "@fontsource/source-code-pro/400.css"
-import "@fontsource/source-code-pro/700.css"
+import "@fontsource/source-code-pro/600.css"
 import "@/styles/base.css"
 import "@/styles/frame.css"
 import "@/styles/blocks.css"
@@ -27,7 +26,7 @@ export const metadata: Metadata = {
 	},
 }
 
-export const viewport: Viewport = { themeColor: "#000000" }
+export const viewport: Viewport = { themeColor: "#0d1812", colorScheme: "dark" }
 
 export default function RootLayout({ children }: { children: ReactNode }) {
 	return (
@@ -37,13 +36,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 					<a className="skip" href="#main">
 						Skip to content
 					</a>
-					<div className="card">
-						<SiteHeader />
-						<main id="main" tabIndex={-1}>
-							{children}
-						</main>
-						<SiteFooter />
-					</div>
+					<SiteHeader />
+					<main id="main" className="page" tabIndex={-1}>
+						{children}
+					</main>
+					<SiteFooter />
 				</Providers>
 			</body>
 		</html>

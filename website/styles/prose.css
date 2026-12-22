@@ -2,76 +2,99 @@
 .prose {
 	min-width: 0;
 	overflow-wrap: break-word;
+	max-width: 52rem;
+}
+
+.wide .prose {
+	max-width: 60rem;
 }
 
 .prose p,
 .prose ul,
 .prose ol {
-	margin: 0.7em 0;
+	margin: 0.8em 0;
 }
 
 .prose li {
-	margin: 0.25em 0;
+	margin: 0.3em 0;
 }
 
 .prose li > p {
 	margin: 0.3em 0;
 }
 
-.prose :not(pre) > code {
-	background: rgba(0, 0, 0, 0.09);
-	padding: 0.05em 0.25em;
+.prose :not(pre) > code,
+.lead code,
+.features code,
+.note code,
+.install-note code {
+	background: var(--accent-soft);
+	color: #cfe9b0;
+	font-size: 0.88em;
+	padding: 0.08em 0.35em;
+	border-radius: 4px;
 }
 
 .prose blockquote {
-	margin: 1em 0;
-	padding: 0 0 0 1em;
-	border-left: 4px solid var(--black);
+	margin: 1.2em 0;
+	padding: 0.1em 0 0.1em 1em;
+	border-left: 3px solid var(--border-strong);
+	color: var(--muted);
 }
 
 .prose hr {
 	border: 0;
-	border-top: 1px solid var(--black);
-	margin: 2em 0;
+	border-top: 1px solid var(--border);
+	margin: 2.5em 0;
 }
 
 .scroll {
 	overflow-x: auto;
-	margin: 1em 0;
+	margin: 1.2em 0;
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
 }
 
 .prose table {
 	width: 100%;
 	border-collapse: collapse;
-	font-size: 0.833em;
+	font-size: 0.875rem;
 }
 
 .prose th {
-	background: var(--black);
-	color: var(--white);
+	background: var(--raised-hover);
+	color: var(--strong);
+	font-weight: 650;
 	text-align: left;
-	padding: 0.25em 0.5em;
+	padding: 0.5em 0.75em;
 	vertical-align: bottom;
+	border-bottom: 1px solid var(--border-strong);
 }
 
 .prose td {
-	padding: 0.3em 0.5em;
+	padding: 0.45em 0.75em;
 	vertical-align: top;
+	border-top: 1px solid var(--border);
 }
 
 .prose tbody tr:nth-child(even) {
-	background: var(--stripe);
+	background: rgba(255, 255, 255, 0.02);
 }
 
 .prose tbody tr:hover {
-	background: var(--hover);
+	background: var(--accent-soft);
 }
 
 .prose .anchor {
 	margin-left: 0.4em;
+	color: var(--muted);
 	text-decoration: none;
 	font-weight: 400;
 	opacity: 0;
+}
+
+.prose .anchor:hover {
+	color: var(--accent);
 }
 
 .prose :is(h2, h3, h4):hover .anchor,

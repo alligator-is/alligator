@@ -1,4 +1,4 @@
-import { BookOpen, Code, Download, LifeBuoy } from "lucide-react"
+import { ArrowRight, BookOpen, Code, Download, LifeBuoy } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { InstallList } from "@/components/install-list"
@@ -29,12 +29,27 @@ export default function Home() {
 	const { version } = loadSpec()
 	return (
 		<>
-			<h1>Alligator</h1>
-			<p className="lead">
-				<strong>Secure peer-to-peer RPC.</strong> Nodes offer methods, and Biscuit tokens decide who may call what. Connections
-				are encrypted with Noise and, by default, also with the post-quantum ML-KEM. Native in TypeScript, Go and Rust, without
-				FFI, with the command <code>alligator</code> and a desktop app.
-			</p>
+			<section className="hero">
+				<div>
+					<p className="kicker">Alligator v2 · draft {version}</p>
+					<h1>Secure peer-to-peer RPC</h1>
+					<p className="lead">
+						Nodes offer methods, and Biscuit tokens decide who may call what. Connections are encrypted with Noise and, by
+						default, also with the post-quantum ML-KEM. Native in TypeScript, Go and Rust, without FFI, with the command{" "}
+						<code>alligator</code> and a desktop app.
+					</p>
+					<div className="actions">
+						<Link className="button primary" href="/examples/first-node/">
+							Get started
+							<ArrowRight size="1em" aria-hidden />
+						</Link>
+						<Link className="button" href="/spec/">
+							Read the specification
+						</Link>
+					</div>
+				</div>
+				<img className="hero-icon" src="/brand/logo.png" width={220} height={220} alt="" />
+			</section>
 
 			<ul className="tiles" aria-label="Pages">
 				{PAGES.map(({ href, title, text, Icon }) => (

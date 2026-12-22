@@ -1,14 +1,17 @@
 import Link from "next/link"
 import { NavLinks } from "./nav-links"
 
-/** The logo of the app on top, then the main navigation as black blocks. */
+/** The sticky bar: app icon and name on the left, the main navigation on the right. */
 export function SiteHeader() {
 	return (
 		<header className="site-header">
-			<Link href="/" className="logo" aria-label="Alligator – home">
-				<img src="/brand/logo.png" width={256} height={256} alt="" />
-			</Link>
-			<NavLinks />
+			<div className="bar">
+				<Link href="/" className="logo">
+					<img src="/brand/icon-64.png" width={32} height={32} alt="" />
+					<span>Alligator</span>
+				</Link>
+				<NavLinks />
+			</div>
 		</header>
 	)
 }
