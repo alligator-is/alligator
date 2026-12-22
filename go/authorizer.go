@@ -84,36 +84,62 @@ type azRoot struct {
 	id    []byte
 	key   ed25519.PublicKey
 	pqKey []byte
-	// scope of a restricted root (PLANUNG BR1–BR5), nil = unrestricted; local: local facts with
-	// ScopePolicies(scope), parsed when the scope or access.datalog changes.
-	scope *RootScope
-	local biscuit.ParsedAuthorizer
+	// scope of a restricted root (PLANUNG BR1–BR5, ZB1), nil = unrestricted; scoped: local facts
+	// with the policies of the scope (direct, groups, both), parsed when the scope or
+	// access.datalog changes.
+	scope  *RootScope
+	scoped [3]biscuit.ParsedAuthorizer
 }
 
-// ScopePolicies returns the policies for tokens of a root with a scope (PLANUNG BR5): rules over
-// groups only for the groups in the scope, as constants in the policy, one rule each, so that no
-// fact in a token can widen them. Without groups both group rules are left out. Method prefixes
-// are checked in code before (BR4).
-func ScopePolicies(scope RootScope) string {
-	lines := []string{
-		"allow if peer($p), holder($p), method($m), right($m);",
-		"allow if peer($p), holder($p), method($m), right_prefix($x), $m.starts_with($x);",
-	}
-	for _, g := range scope.Groups {
+// ScopePolicies returns the policies for tokens of a root with a scope (PLANUNG BR5, ZB1):
+// with direct the rules for right and right_prefix, with groups the rules over groups only for
+// the groups in the scope, as constants in the policy, one rule each, so that no fact in a token
+// can widen them (no allowed_group facts: a token could bring them itself). Which of them apply
+// to a call is decided in code before (ScopeRules).
+func ScopePolicies(scope RootScope, direct, groups bool) string {
+	lines := []string{}
+	if direct {
 		lines = append(lines,
-			fmt.Sprintf(`allow if peer($p), holder($p), method($m), group("%s"), group_right("%s", $m);`, g, g),
-			fmt.Sprintf(`allow if peer($p), holder($p), method($m), group("%s"), group_prefix("%s", $x), $m.starts_with($x);`, g, g))
+			"allow if peer($p), holder($p), method($m), right($m);",
+			"allow if peer($p), holder($p), method($m), right_prefix($x), $m.starts_with($x);")
+	}
+	if groups {
+		for _, g := range scope.Groups {
+			lines = append(lines,
+				fmt.Sprintf(`allow if peer($p), holder($p), method($m), group("%s"), group_right("%s", $m);`, g, g),
+				fmt.Sprintf(`allow if peer($p), holder($p), method($m), group("%s"), group_prefix("%s", $x), $m.starts_with($x);`, g, g))
+		}
 	}
 	lines = append(lines, "deny if true;")
 	return strings.Join(lines, "\n")
 }
 
-// InScope reports whether a method lies in the scope of a root (PLANUNG BR4, BR6).
-func InScope(scope RootScope, method string) bool {
+// ScopeRules reports which rules of a restricted root apply to a method (PLANUNG ZB1, SPEC
+// 8.12): direct rights only under a prefix of the scope (for admin.* only a prefix that itself
+// begins with "admin."), group rights for every method except admin.*, never the takeover
+// methods.
+func ScopeRules(scope RootScope, method string) (direct, groups bool) {
 	if IsTakeoverMethod(method) {
-		return false
+		return false, false
 	}
-	return slices.ContainsFunc(scope.Prefixes, func(p string) bool { return strings.HasPrefix(method, p) })
+	admin := strings.HasPrefix(method, "admin.")
+	direct = slices.ContainsFunc(scope.Prefixes, func(p string) bool {
+		return strings.HasPrefix(method, p) && (!admin || strings.HasPrefix(p, "admin."))
+	})
+	return direct, !admin && len(scope.Groups) > 0
+}
+
+// parseScope parses the three policy sets of a root's scope with the local facts.
+func (az *Authorizer) parseScope(s RootScope) ([3]biscuit.ParsedAuthorizer, error) {
+	var out [3]biscuit.ParsedAuthorizer
+	for i, dg := range [3][2]bool{{true, false}, {false, true}, {true, true}} {
+		a, err := parser.FromStringAuthorizer(az.accessCode + "\n" + ScopePolicies(s, dg[0], dg[1]))
+		if err != nil {
+			return out, err
+		}
+		out[i] = a
+	}
+	return out, nil
 }
 
 type storedToken struct {
@@ -171,9 +197,9 @@ type AuthorizerOptions struct {
 	Profile Profile
 	Node    []byte
 	Roots   [][]byte
-	Access  []AccessFact
-	Limits  *AuthorizerLimits
-	Revoked [][]byte
+	Access     []AccessFact
+	Limits     *AuthorizerLimits
+	Revoked    [][]byte
 	// AdminRemote: admin.roots.* and admin.config.set also over the network (11.1).
 	AdminRemote bool
 }
@@ -257,8 +283,9 @@ func RootPQKeyMatches(id, key []byte) bool {
 	return bytes.Equal(h[:], id[36:])
 }
 
-// AddRoot adds a root (admin.roots.add); false if the ID is invalid or
-// does not match the profile.
+// AddRoot adds a root (admin.roots.add); false if the ID is invalid or does not match the
+// profile. A new root has no scope; SetRootScope gives it one (PLANUNG BR1). A known root
+// stays as it is.
 func AddRoot(az *Authorizer, id, pqKey []byte) bool {
 	if _, err := ParseRootID(id); err != nil {
 		return false
@@ -305,7 +332,7 @@ func SetAccess(az *Authorizer, facts []AccessFact) error {
 	az.local, az.strict, az.localFacts, az.accessCode = local, strict, len(facts), AccessCode(facts)
 	for _, r := range az.roots {
 		if r.scope != nil {
-			if r.local, err = parser.FromStringAuthorizer(az.accessCode + "\n" + ScopePolicies(*r.scope)); err != nil {
+			if r.scoped, err = az.parseScope(*r.scope); err != nil {
 				return err
 			}
 		}
@@ -324,14 +351,14 @@ func SetRootScope(az *Authorizer, id []byte, scope *RootScope) bool {
 			continue
 		}
 		if scope == nil {
-			r.scope, r.local = nil, biscuit.ParsedAuthorizer{}
+			r.scope, r.scoped = nil, [3]biscuit.ParsedAuthorizer{}
 		} else {
 			s := RootScope{Prefixes: slices.Clone(scope.Prefixes), Groups: slices.Clone(scope.Groups)}
-			local, err := parser.FromStringAuthorizer(az.accessCode + "\n" + ScopePolicies(s))
+			scoped, err := az.parseScope(s)
 			if err != nil {
 				return false
 			}
-			r.scope, r.local = &s, local
+			r.scope, r.scoped = &s, scoped
 		}
 		az.clearCaches()
 		return true
@@ -449,6 +476,45 @@ func CheckToken(az *Authorizer, peer []byte, t TokenBundle) string {
 	defer az.mu.Unlock()
 	if st, r := az.verifyToken(peer, t, nil); st == nil {
 		return r
+	}
+	return "ok"
+}
+
+// CheckForeignToken checks an own token of a root this node does not trust (PLANUNG EL16):
+// precheck, Ed25519 signature with the key from rootID, in profile pq the root's ML-DSA key
+// from the bundle against the hash in the root ID and the seal, holder = peer. The authorizer
+// learns no root.
+func CheckForeignToken(az *Authorizer, rootID, peer []byte, t TokenBundle) string {
+	if _, err := TokenPrecheck(t.Token, TokenLimits{MaxSize: az.limits.TokenSize, MaxBlocks: az.limits.TokenBlocks}); err != nil {
+		for code, e := range map[string]error{"size": ErrTokenSize, "blocks": ErrTokenBlocks, "version": ErrTokenVersion} {
+			if errors.Is(err, e) {
+				return "precheck:" + code
+			}
+		}
+		return "precheck:format"
+	}
+	if _, err := ParseRootID(rootID); err != nil || (az.profile == ProfilePQ && RootIDProfile(rootID) != "pq") {
+		return "root"
+	}
+	tok, err := biscuit.Unmarshal(t.Token)
+	if err != nil {
+		return "root"
+	}
+	if _, err := tok.Authorizer(newAzRoot(rootID, nil).key); err != nil {
+		return "root"
+	}
+	if az.profile == ProfilePQ {
+		ids := tok.RevocationIds()
+		if t.Seal == nil || t.RootPQKey == nil || len(ids) == 0 || !VerifySeal(rootID, t.RootPQKey, ids[0], t.Seal) {
+			return "seal"
+		}
+	}
+	holders, err := TokenHolders(t.Token)
+	if err != nil {
+		return "precheck:format"
+	}
+	if !slices.ContainsFunc(holders, func(h []byte) bool { return bytes.Equal(h, peer) }) {
+		return "holder"
 	}
 	return "ok"
 }
@@ -579,6 +645,19 @@ func Revoke(az *Authorizer, ids [][]byte) {
 	az.clearCaches()
 }
 
+// PeerTokenRoot is the root of a stored token of the peer by its ref (own devices, EL24).
+func PeerTokenRoot(az *Authorizer, peer, ref []byte) ([]byte, bool) {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	r := hex.EncodeToString(ref)
+	for _, x := range az.peers[hex.EncodeToString(peer)] {
+		if x.ref == r {
+			return bytes.Clone(x.root.id), true
+		}
+	}
+	return nil, false
+}
+
 // PeerTokenCount is the number of tokens a peer has presented.
 func PeerTokenCount(az *Authorizer, peer []byte) int {
 	az.mu.Lock()
@@ -656,21 +735,22 @@ const callFactsMax = 5 + MaxArgFacts
 // run returns allow, deny or limit. limit (a run limit reached) is never
 // cached: whether facts, iterations or time take effect first depends on library and load.
 // If the evaluation ends because of time, it is repeated once (9.2: wall-clock time under load).
-func (az *Authorizer) run(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer) string {
-	o := az.runOnce(t, facts, local)
+// extra: local facts besides access.datalog.
+func (az *Authorizer) run(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int) string {
+	o := az.runOnce(t, facts, local, extra)
 	if o != "time" {
 		return o
 	}
-	if o = az.runOnce(t, facts, local); o == "time" {
+	if o = az.runOnce(t, facts, local, extra); o == "time" {
 		return "limit"
 	}
 	return o
 }
 
-func (az *Authorizer) runOnce(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer) string {
+func (az *Authorizer) runOnce(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int) string {
 	// MaxFacts counts all facts of the world; but the limit applies to those from the token (9.2).
 	a, err := t.biscuit.Authorizer(t.root.key, biscuit.WithWorldOptions(
-		datalog.WithMaxFacts(az.limits.Facts+az.localFacts+callFactsMax),
+		datalog.WithMaxFacts(az.limits.Facts+az.localFacts+extra+callFactsMax),
 		datalog.WithMaxIterations(az.limits.Iterations),
 		datalog.WithMaxDuration(time.Duration(az.limits.TimeMs)*time.Millisecond)))
 	if err != nil {
@@ -708,15 +788,23 @@ func Authorize(az *Authorizer, c CallFacts) Decision {
 	if text, ok := CallFactsText(az, c); ok && (!takeover || az.adminRemote) {
 		if facts, err := parser.FromStringBlock(text); err == nil {
 			for _, t := range list {
-				// PLANUNG BR4–BR6: a restricted root only within its prefixes, never takeover methods.
+				// PLANUNG ZB1: a restricted root grants direct rights only within its prefixes and
+				// group rights only outside admin.*; never the takeover methods.
 				l := local
-				if t.root.scope != nil {
-					if !InScope(*t.root.scope, c.Method) {
+				if s := t.root.scope; s != nil {
+					direct, groups := ScopeRules(*s, c.Method)
+					switch {
+					case direct && groups:
+						l = t.root.scoped[2]
+					case groups:
+						l = t.root.scoped[1]
+					case direct:
+						l = t.root.scoped[0]
+					default:
 						continue
 					}
-					l = t.root.local
 				}
-				o := az.run(t, facts, l)
+				o := az.run(t, facts, l, 0)
 				if o == "allow" {
 					allow = true
 					break
@@ -763,7 +851,7 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 				if len(groups) == 0 {
 					continue
 				}
-				switch az.run(t, facts, groupPolicy) {
+				switch az.run(t, facts, groupPolicy, 0) {
 				case "allow":
 					entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: groups})
 				case "limit":
@@ -815,7 +903,7 @@ func HeldGroups(az *Authorizer, peer []byte, bundles []TokenBundle, now time.Tim
 		if len(groups) == 0 {
 			continue
 		}
-		if az.run(st, facts, groupPolicy) == "allow" {
+		if az.run(st, facts, groupPolicy, 0) == "allow" {
 			for _, g := range groups {
 				if !slices.Contains(out, g) {
 					out = append(out, g)

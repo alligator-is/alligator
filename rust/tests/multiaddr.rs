@@ -30,8 +30,8 @@ fn dial_text(b: &[u8]) -> String {
                 format!("{net} {host}:{port}")
             }
         }
-        // over a relay (13.3) is not a direct target; empty as in Go and TS
-        Ok(DialTarget::Relay { .. }) | Err(_) => String::new(),
+        // over a relay (13.3) or WebSocket (3.1, own field) is not a TCP target; empty as in Go and TS
+        Ok(DialTarget::Relay { .. } | DialTarget::Ws(_)) | Err(_) => String::new(),
     }
 }
 
@@ -44,6 +44,15 @@ fn vector_cases() {
         assert_eq!(hex::encode(&b), x["hex"].as_str().unwrap(), "{t}");
         assert_eq!(multiaddr_text(&b).unwrap(), t);
         assert_eq!(dial_text(&b), x["dial"].as_str().unwrap(), "{t}");
+        let ws = web_socket_target(&b).ok().map(|w| {
+            let net = match w.family {
+                Some(4) => "tcp4",
+                Some(6) => "tcp6",
+                _ => "tcp",
+            };
+            format!("{net} {}", w.url)
+        });
+        assert_eq!(ws.as_deref(), x["ws"].as_str(), "{t}");
     }
     for x in v["aliases"].as_array().unwrap() {
         let t = x["text"].as_str().unwrap();

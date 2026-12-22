@@ -257,24 +257,24 @@ async fn reachability_by_majority() {
     // loopback is no candidate (E2)
     let observed = observed_addrs(&helpers).await;
     assert_eq!(observed.len(), 3);
-    assert!(reach_candidates(&[], &observed, &[4001]).is_empty());
+    assert!(reach_candidates(&[], &observed, &["0.0.0.0:4001".parse().unwrap()]).is_empty());
 
     let own = listener(&S3).await;
     let a = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", own.port())).unwrap();
     let b = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", free_port().await)).unwrap();
-    let r = check_reach(&helpers, &[a.clone(), b.clone()]).await;
+    let r = check_reach(&helpers, &observed, &[a.clone(), b.clone()]).await;
     assert_eq!(r.state, REACH_PUBLIC);
     assert_eq!(r.reachable, vec![a.clone()]);
     assert_eq!(r.unreachable, vec![b.clone()]);
 
     let c = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", free_port().await)).unwrap();
-    let r = check_reach(&helpers, std::slice::from_ref(&c)).await;
+    let r = check_reach(&helpers, &observed, std::slice::from_ref(&c)).await;
     assert_eq!(r.state, REACH_PRIVATE);
     // the same address again within a minute: 429 from every helper, so open (E6)
-    let r = check_reach(&helpers, std::slice::from_ref(&c)).await;
+    let r = check_reach(&helpers, &observed, std::slice::from_ref(&c)).await;
     assert_eq!(r.state, REACH_UNKNOWN);
     // fewer than three helpers: nothing is checked
-    let r = check_reach(&helpers[..2], &[a]).await;
+    let r = check_reach(&helpers[..2], &observed, &[a]).await;
     assert_eq!(r.state, REACH_UNKNOWN);
     assert!(r.reachable.is_empty() && r.unreachable.is_empty());
 
@@ -295,13 +295,26 @@ fn candidates_and_record() {
         m("/ip4/192.168.1.9/tcp/4001"),
     ];
     let observed = vec![
-        m("/ip4/198.51.100.7/tcp/53311"),
-        m("/ip4/198.51.100.7/tcp/53999"),
-        m("/ip4/10.0.0.2/tcp/1234"),
+        Some(m("/ip4/198.51.100.7/tcp/53311")),
+        Some(m("/ip4/198.51.100.7/tcp/53999")),
+        Some(m("/ip4/10.0.0.2/tcp/1234")),
     ];
+    let listen: Vec<std::net::SocketAddr> = ["0.0.0.0:4001", "0.0.0.0:4002", "[::]:4003"]
+        .iter()
+        .map(|a| a.parse().unwrap())
+        .collect();
+    // IPv6 only with the IPv6 ports (PLANUNG J6)
+    assert_eq!(
+        reach_candidates(
+            &[],
+            &[Some(m("/ip6/2001:db8:2::10/tcp/50000")), None],
+            &listen
+        ),
+        vec![m("/ip6/2001:db8:2::10/tcp/4003")]
+    );
     // public record addresses, then every observed public IP with every own port
     assert_eq!(
-        reach_candidates(&record, &observed, &[4001, 4002]),
+        reach_candidates(&record, &observed, &listen),
         vec![
             m("/ip4/203.0.113.5/tcp/4001"),
             m("/ip4/198.51.100.7/tcp/4001"),
@@ -338,4 +351,28 @@ async fn admin_status_shows_reach() {
     close_rpc(&c);
     close_node(&n);
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A candidate is checked only by helpers that see the node from its IP, at most 3; the
+/// others would answer 403 (PLANUNG J5).
+#[test]
+fn helpers_by_observed_ip() {
+    let m = |s: &str| Some(parse_multiaddr(s).unwrap());
+    let observed = vec![
+        m("/ip4/198.51.100.7/tcp/1"),
+        m("/ip6/2001:db8:2::10/tcp/2"),
+        None,
+        m("/ip6/2001:db8:2::10/tcp/3"),
+        m("/ip4/198.51.100.7/tcp/4"),
+    ];
+    let c = |s: &str| parse_multiaddr(s).unwrap();
+    assert_eq!(
+        helpers_for(&observed, &c("/ip6/2001:db8:2::10/tcp/4100")),
+        vec![1, 3]
+    );
+    assert_eq!(
+        helpers_for(&observed, &c("/ip4/198.51.100.7/tcp/4100")),
+        vec![0, 4]
+    );
+    assert!(helpers_for(&observed, &c("/ip4/203.0.113.9/tcp/4100")).is_empty());
 }

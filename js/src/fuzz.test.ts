@@ -19,6 +19,7 @@ import { decodeFrames, encodeFrames } from "./frames.ts";
 import { decodeHello, encodeHello } from "./hello.ts";
 import { parsePeerId, parsePeerIdText, peerIdText } from "./identity.ts";
 import { decodeManifest, encodeManifest } from "./manifest.ts";
+import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 
 const ITERS = Number(process.env.FUZZ_ITERS ?? 20_000);
 const SEED = Number(process.env.FUZZ_SEED ?? 1);
@@ -169,13 +170,18 @@ test(`Fuzz state machine (${ITERS} sequences, seed ${SEED})`, () => {
  * re-encoded bytes match Go.
  */
 test("fuzz corpus from Go: same decision and same bytes", () => {
-	type Entry = { hex: string; initiator?: boolean; profile?: "classic" | "pq"; ok: boolean; re?: string };
+	type Entry = { hex: string; initiator?: boolean; profile?: "classic" | "pq"; ok: boolean; re?: string; text?: string };
 	const doc = JSON.parse(readFileSync(new URL("../../spec/vectors/fuzz-corpus.json", import.meta.url), "utf8")) as Record<string, Entry[]>;
 	const run: Record<string, (b: Uint8Array, e: Entry) => Uint8Array> = {
 		value: (b) => encodeValue(decodeValue(b)),
 		frames: (b) => encodeFrames(decodeFrames(b)),
 		manifest: (b) => encodeManifest(decodeManifest(b)),
 		hello: (b, e) => encodeHello(decodeHello(b, e.initiator!, e.profile!), e.initiator!),
+		multiaddr: (b, e) => {
+			const s = multiaddrText(b);
+			assert.equal(s, e.text, `multiaddr ${e.hex}: other text than Go`);
+			return parseMultiaddr(s);
+		},
 	};
 	let n = 0;
 	for (const [target, f] of Object.entries(run)) {

@@ -19,6 +19,9 @@
  *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --scopes
  *
  * adds (or replaces) the tokens `s_*` and the scenarios on scopes of roots (PLANUNG BR4–BR9).
+ *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --extend-scope
+ *
+ * adds the scenarios for roots with a scope (PLANUNG 68, EL3) the same way.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import {
@@ -129,7 +132,8 @@ if (process.argv.includes("--scopes")) {
 		s_all: (await issueToken(rootB, { holder: P1, rights: ["admin.roots.add"], prefixes: [""], groups: ["admins", "org:x"], expires: EXP })).token,
 		s_group: (await issueToken(rootB, { holder: P2, groups: ["org:x", "admins"], expires: EXP })).token,
 		// Own facts that look like a scope have no effect (BR5).
-		s_fake: custom(rootB, `holder(${h(P3)}); group("admins"); scope_group("admins"); scope_prefix(""); prefixes("");`),
+		// also allowed_group from the earlier form of scopes (PLANUNG ZB1): a token cannot bring it.
+		s_fake: custom(rootB, `holder(${h(P3)}); group("admins"); scope_group("admins"); allowed_group("admins"); allowed_group($g) <- group($g); scope_prefix(""); prefixes("");`),
 	};
 	const access = `${ACCESS}\ngroup_right("org:x", "rechnen.start");\ngroup_right("org:x", "echo");`;
 	const narrow: RootScope = { prefixes: ["rechnen.", "admin."], groups: ["org:x"] };
@@ -140,7 +144,7 @@ if (process.argv.includes("--scopes")) {
 			steps: [
 				add("P1", "s_all"), call("P1", "rechnen.start"), call("P1", "echo"), call("P1", "status"), call("P1", "admin.status"), call("P1", "admin.roots.add"), call("P1", "admin.config.set"),
 				add("P2", "s_group"), call("P2", "rechnen.start"), call("P2", "admin.status"), call("P2", "echo"), { peer: "P2", time: T1 },
-				add("P3", "s_fake"), call("P3", "admin.status"),
+				add("P3", "s_fake"), call("P3", "admin.status"), call("P3", "status"),
 				add("P1", "basis"), call("P1", "echo", later(61)), call("P1", "status", later(61)),
 				{ scope: null }, call("P2", "admin.status"), call("P1", "admin.roots.add"), { peer: "P2", time: T1 },
 				{ scope: { prefixes: [], groups: [] } }, call("P2", "rechnen.start"), call("P3", "admin.status"), { peer: "P2", time: T1 },
@@ -259,6 +263,61 @@ if (process.argv.includes("--groups")) {
 	if (!comment.includes(note)) comment.splice(comment.length - 1, 0, note);
 	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
 	console.log(`authorizer.json: ${scen.length} group scenarios, ${Object.keys(g).length} tokens`);
+	process.exit(0);
+}
+
+type Old = { tokens: Record<string, { token: string; seal?: string; root_pq_key?: string }>; scenarios: Array<{ name: string } & Record<string, unknown>> } & Record<string, unknown>;
+
+if (process.argv.includes("--extend-scope")) {
+	const file = process.argv[2]!;
+	const old = JSON.parse(readFileSync(file, "utf8")) as Old;
+	const rootS = createRoot(new Uint8Array(32).fill(10), "classic");
+	const access = `${ACCESS}\ngroup_right("chat", "chat.send");\ngroup_prefix("chat", "chat.");\ngroup_right("chat", "admin.status");\ngroup_right("other", "other.x");`;
+	const until = "check if time($t), $t < 2027-03-01T00:00:00Z;";
+	const extra: Record<string, TokenBundle> = {
+		// Groups chat and other, right and right_prefix(""), only at this node (EL13).
+		scope_chat: { token: custom(rootS, `holder(hex:${toHex(P1)}); group("chat"); group("other"); right("echo"); right_prefix(""); check if node(hex:${toHex(NODE)}); ${until}`) },
+		scope_prefix: { token: custom(rootS, `holder(hex:${toHex(P2)}); right_prefix(""); right("chat.send"); ${until}`) },
+		scope_other_node: { token: custom(rootS, `holder(hex:${toHex(P3)}); group("chat"); check if node(hex:${toHex(P2)}); ${until}`) },
+	};
+	// Roots with a scope in the unified form (PLANUNG ZB1): only rights over groups, no direct ones.
+	const chatOnly: RootScope = { prefixes: [], groups: ["chat"] };
+	const plans: Array<{ name: string; roots: string[]; scopes: Array<{ root: string; scope: RootScope }>; steps: Array<[string, string] | [string, string, "call"]> }> = [
+		{
+			name: "Root with a scope (EL3)",
+			roots: [toHex(rootA.rootId), toHex(rootS.rootId)],
+			scopes: [{ root: toHex(rootS.rootId), scope: chatOnly }],
+			steps: [
+				["P1", "scope_chat"], ["P2", "scope_prefix"], ["P3", "scope_other_node"],
+				["P1", "chat.send", "call"], ["P1", "chat.read", "call"], ["P1", "admin.status", "call"], ["P1", "admin.roots.add", "call"], ["P1", "other.x", "call"], ["P1", "echo", "call"], ["P1", "status", "call"],
+				["P2", "chat.send", "call"], ["P2", "echo", "call"], ["P3", "chat.send", "call"],
+			],
+		},
+		{
+			name: "The same tokens, root without a scope",
+			roots: [toHex(rootS.rootId)],
+			scopes: [],
+			steps: [["P1", "scope_chat"], ["P2", "scope_prefix"], ["P3", "scope_other_node"], ["P1", "chat.send", "call"], ["P1", "admin.status", "call"], ["P1", "other.x", "call"], ["P1", "echo", "call"], ["P2", "echo", "call"], ["P3", "chat.send", "call"]],
+		},
+	];
+	const made = [];
+	for (const plan of plans) {
+		const az = await createAuthorizer({ profile: "classic", node: NODE, roots: plan.roots.map(fromHex), access: parseAccess(access), limits: { timeMs: 1000, tokensPerPeer: 8 } });
+		for (const x of plan.scopes) setRootScope(az, fromHex(x.root), x.scope);
+		const steps: Step[] = [];
+		for (const s of plan.steps) {
+			if (s.length === 2) steps.push({ add: { peer: s[0], token: s[1] }, expect: addToken(az, hexPeer[s[0]]!, extra[s[1]]!) });
+			else {
+				const d = authorize(az, { peer: hexPeer[s[0]]!, method: s[1], kind: 0, args: [], now: new Date(T1) });
+				steps.push({ call: { peer: s[0], method: s[1], kind: 0, args: toHex(encodeValue([])), time: T1 }, expect: d });
+			}
+		}
+		made.push({ name: plan.name, profile: "classic", roots: plan.roots, ...(plan.scopes.length ? { scopes: plan.scopes } : {}), tokensPerPeer: 8, access, steps });
+	}
+	old.scenarios = [...old.scenarios.filter((x) => !plans.some((p) => p.name === x.name)), ...made];
+	for (const [k, t] of Object.entries(extra)) old.tokens[k] = { token: toHex(t.token) };
+	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
+	console.log(`authorizer.json extended: ${made.map((m) => m.steps.map((x) => ("call" in x ? (x.expect as { allow: boolean }).allow : "expect" in x ? x.expect : "")).join(" ")).join(" | ")}`);
 	process.exit(0);
 }
 

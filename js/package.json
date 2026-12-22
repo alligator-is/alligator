@@ -13,7 +13,8 @@
   },
   "scripts": {
     "test": "node --test \"src/**/*.test.ts\"",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "build:browser": "node --no-warnings src/bin/build-browser.ts"
   },
   "dependencies": {
     "@achingbrain/nat-port-mapper": "^4.0.5",

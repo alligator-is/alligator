@@ -310,7 +310,7 @@ fn fuzz_corpus_from_go() {
     );
     let doc: J = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
     let mut n = 0;
-    for target in ["value", "frames", "manifest", "hello"] {
+    for target in ["value", "frames", "manifest", "hello", "multiaddr"] {
         for e in doc[target].as_array().unwrap() {
             let b = hex::decode(e["hex"].as_str().unwrap()).unwrap();
             let re: Option<Vec<u8>> = match target {
@@ -319,6 +319,10 @@ fn fuzz_corpus_from_go() {
                 "manifest" => decode_manifest(&b)
                     .ok()
                     .map(|m| encode_manifest(&m).unwrap()),
+                "multiaddr" => multiaddr_text(&b).ok().map(|s| {
+                    assert_eq!(s, e["text"].as_str().unwrap(), "multiaddr {}", e["hex"]);
+                    parse_multiaddr(&s).unwrap()
+                }),
                 _ => {
                     let initiator = e["initiator"].as_bool().unwrap();
                     let profile = if e["profile"] == "pq" {

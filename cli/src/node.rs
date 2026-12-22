@@ -668,6 +668,14 @@ fn roots(a: &Args, io: &mut Io) -> R<()> {
                         args.push(s);
                     }
                 }
+                // --group g…: root with a scope (EL3), its tokens grant only these groups
+                let groups = many(a, "group");
+                if !groups.is_empty() {
+                    if args.len() == 1 {
+                        args.push(Value::Null);
+                    }
+                    args.push(Value::Array(groups.into_iter().map(Value::Text).collect()));
+                }
                 invoke(c, "admin.roots.add", args).await?;
                 io.err(&msg(io.lang, "rootAdded", &p!()));
             }

@@ -3,25 +3,39 @@
 //!   nattest init <dir>
 //!       writes the node folders of the test environment (fixed seeds and root, tokens in
 //!       held/) and prints the peer IDs and the relay address as JSON
-//!   nattest run <node.json> [connect <peer> <multiaddr>]... [dial <peer> <multiaddr> [punch]]
-//!       runs the node, prints {"peer": …}; connects to helpers, dials the target (also over
-//!       a relay address), calls echo, tries hole punching and prints one JSON line
+//!   nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure]]
+//!       runs the node, prints {"peer": …}; connects to helpers, waits with reach until the
+//!       reachability is known (13.2) and prints {"reach": …}, dials the target (also over a
+//!       relay address), calls echo, tries hole punching and prints one JSON line; with
+//!       measure it prints {"phase": "ready"} before dialing and {"phase": "relay"} before
+//!       hole punching and each time waits for a line on stdin, so the environment can read
+//!       its byte counters (step 4b.7)
+//!
+//! WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
+//! `ALLIGATOR_WS_IDLE_MS` shortens ping and dead time of the listeners; after the echo the dial
+//! calls `admin.status`, with `ALLIGATOR_WS_QUIET_MS` stays quiet that long and calls echo
+//! again, then closes gently and reports how long that took (`closeMs`). `seenAs` is the own
+//! address in the target's `admin.peers` (behind a proxy from `Forwarded`, WS.7);
+//! `ALLIGATOR_DIAL_TRIES` limits the dial attempts (default 150, 200 ms apart).
 
 use alligator::issue::{Grant, create_root, issue_token};
-use alligator::run::{RunOptions, close_node, node_dial, node_hole_punch, run_node};
+use alligator::run::{RunOptions, close_node, node_dial, node_hole_punch, node_reach, run_node};
 use alligator::*;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Fixed seeds of the test environment (only for the test).
 const ROOT_SEED: u8 = 0x07;
-const NODES: [(&str, u8); 6] = [
+/// a6 and b6 are A and B (same seeds) listening on IPv4 and IPv6 (PLANUNG J8).
+const NODES: [(&str, u8); 8] = [
     ("r", 0x10),
     ("h1", 0x11),
     ("h2", 0x12),
     ("a", 0x20),
     ("b", 0x21),
     ("b-pm", 0x22),
+    ("a6", 0x20),
+    ("b6", 0x21),
 ];
 const RELAY: &str = "/ip4/203.0.113.10/tcp/4100";
 
@@ -50,14 +64,19 @@ fn init(dir: &Path) {
         .unwrap();
         let extra = match name {
             "r" => r#", "relay": {"serve": true}"#.to_string(),
-            "a" | "b" => format!(r#", "relay": {{"use": ["{relay}"]}}"#),
+            "a" | "b" | "a6" | "b6" => format!(r#", "relay": {{"use": ["{relay}"]}}"#),
             "b-pm" => r#", "portMapping": true"#.to_string(),
             _ => String::new(),
+        };
+        // the public side and a6/b6 on both families (J1, J8)
+        let listen = match name {
+            "r" | "h1" | "h2" | "a6" | "b6" => r#""/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100""#,
+            _ => r#""/ip4/0.0.0.0/tcp/4100""#,
         };
         std::fs::write(
             d.join("node.json"),
             format!(
-                r#"{{"v": 1, "seed": "node.seed", "appKey": "nattest", "profile": "classic", "listen": ["/ip4/0.0.0.0/tcp/4100"], "mdns": false, "local": false, "roots": ["{}"]{extra}}}"#,
+                r#"{{"v": 1, "seed": "node.seed", "appKey": "nattest", "profile": "classic", "listen": [{listen}], "mdns": false, "local": false, "roots": ["{}"]{extra}}}"#,
                 root_id_text(&root.root_id)
             ),
         )
@@ -65,10 +84,12 @@ fn init(dir: &Path) {
         let grant = Grant {
             holder: peer_of(seed).0,
             rights: vec!["echo".into()],
-            prefixes: vec!["node.relay.".into()],
+            prefixes: vec!["node.relay.".into(), "admin.".into()],
             groups: vec![],
             expires: Some(expires),
         };
+        // tokens of an earlier init go (a repeated init in --debug would pile them up in HELLO)
+        let _ = std::fs::remove_dir_all(held_dir(&d.join("node.json")));
         save_held(
             &held_dir(&d.join("node.json")),
             &issue_token(&root, &grant).unwrap(),
@@ -77,6 +98,14 @@ fn init(dir: &Path) {
         peers.insert(name.into(), peer_id_text(&peer_of(seed)).into());
     }
     println!("{}", serde_json::json!({"peers": peers, "relay": relay}));
+}
+
+/// Milliseconds from the environment (WebSocket checks, WS.6); 0 if not set.
+fn env_ms(name: &str) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
 }
 
 fn ms(t: Instant) -> u64 {
@@ -96,6 +125,10 @@ async fn run(args: &[String]) -> i32 {
         Path::new(&args[0]),
         RunOptions {
             methods: vec![echo],
+            ws_timers: WsTimers {
+                idle: Duration::from_millis(env_ms("ALLIGATOR_WS_IDLE_MS")),
+                dead: Duration::from_millis(env_ms("ALLIGATOR_WS_IDLE_MS")),
+            },
             ..RunOptions::default()
         },
     )
@@ -107,7 +140,10 @@ async fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
-    println!("{}", serde_json::json!({"peer": n.peer}));
+    println!(
+        "{}",
+        serde_json::json!({"peer": n.peer, "webSockets": n.web_sockets})
+    );
     let target = |i: usize| {
         (
             parse_peer_id_text(&args[i]).expect("peer"),
@@ -120,22 +156,38 @@ async fn run(args: &[String]) -> i32 {
         match args[i].as_str() {
             "connect" => {
                 let (peer, ma) = target(i + 1);
+                let mut ok = false;
                 for _ in 0..100 {
-                    if node_dial(&n, &peer, std::slice::from_ref(&ma))
-                        .await
-                        .is_ok()
-                    {
+                    if let Ok(c) = node_dial(&n, &peer, std::slice::from_ref(&ma)).await {
+                        // use it at once: a closed responder fetches our token only after
+                        // our first message (B7) and drops a silent connection after 10 s
+                        ok = remote_manifest(&c).await.is_ok();
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(200)).await;
                 }
+                if !ok {
+                    eprintln!("nattest: connect {} failed", args[i + 2]);
+                }
                 i += 3;
+            }
+            "reach" => {
+                // until the first check is done (E1: every 30 s), at most 90 s
+                let t0 = Instant::now();
+                while node_reach(&n) == "unknown" && t0.elapsed() < Duration::from_secs(90) {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+                println!("{}", serde_json::json!({"reach": node_reach(&n)}));
+                i += 1;
             }
             "dial" => {
                 let (peer, ma) = target(i + 1);
-                let punch = args.get(i + 3).is_some_and(|x| x == "punch");
-                code = dial(&n, &peer, ma, punch).await;
-                i += if punch { 4 } else { 3 };
+                i += 3;
+                let punch = args.get(i).is_some_and(|x| x == "punch");
+                i += usize::from(punch);
+                let measure = args.get(i).is_some_and(|x| x == "measure");
+                i += usize::from(measure);
+                code = dial(&n, &peer, ma, punch, measure).await;
             }
             x => {
                 eprintln!("nattest: unknown {x}");
@@ -158,19 +210,45 @@ async fn run(args: &[String]) -> i32 {
     0
 }
 
-async fn dial(n: &alligator::run::RunningNode, peer: &PeerId, ma: Vec<u8>, punch: bool) -> i32 {
+/// Prints the phase and waits for a line on stdin (measure, step 4b.7).
+async fn pause(phase: &str) {
+    println!("{}", serde_json::json!({ "phase": phase }));
+    let _ = tokio::task::spawn_blocking(|| std::io::stdin().read_line(&mut String::new())).await;
+}
+
+async fn dial(
+    n: &alligator::run::RunningNode,
+    peer: &PeerId,
+    ma: Vec<u8>,
+    punch: bool,
+    measure: bool,
+) -> i32 {
+    if measure {
+        pause("ready").await;
+    }
     let t0 = Instant::now();
     let mut conn = None;
-    for _ in 0..150 {
+    let mut last = String::new();
+    let tries = match env_ms("ALLIGATOR_DIAL_TRIES") {
+        0 => 150,
+        t => t,
+    };
+    for _ in 0..tries {
         // until the target's reservation holds
-        if let Ok(c) = node_dial(n, peer, std::slice::from_ref(&ma)).await {
-            conn = Some(c);
-            break;
+        match node_dial(n, peer, std::slice::from_ref(&ma)).await {
+            Ok(c) => {
+                conn = Some(c);
+                break;
+            }
+            Err(e) => last = e.to_string(),
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     let Some(conn) = conn else {
-        println!("{}", serde_json::json!({"connected": false}));
+        println!(
+            "{}",
+            serde_json::json!({"connected": false, "error": last, "failMs": ms(t0)})
+        );
         return 1;
     };
     let connect_ms = ms(t0);
@@ -180,8 +258,38 @@ async fn dial(n: &alligator::run::RunningNode, peer: &PeerId, ma: Vec<u8>, punch
     let mut out = serde_json::json!({
         "connected": true, "connectMs": connect_ms, "echo": echo,
         "relayed": remote_addr(&conn).is_none(),
+        "addr": remote_addr(&conn).map(|a| a.to_string()),
     });
+    out["admin"] = invoke_name(&conn, "admin.status", vec![])
+        .await
+        .is_ok()
+        .into();
+    if let Ok(s) = source(&conn, "admin.peers", vec![Value::Bool(false)]).await {
+        while let Ok(Some(Value::Map(m))) = stream_recv(&s).await {
+            let get = |k: &str| {
+                m.iter()
+                    .find(|(x, _)| *x == Value::Text(k.into()))
+                    .map(|(_, v)| v.clone())
+            };
+            if get("peer-id") == Some(Value::Bytes(n.peer_id.0.clone()))
+                && let Some(Value::Text(a)) = get("address")
+            {
+                out["seenAs"] = a.into();
+            }
+        }
+    }
+    let quiet = env_ms("ALLIGATOR_WS_QUIET_MS");
+    if quiet > 0 {
+        tokio::time::sleep(Duration::from_millis(quiet)).await;
+        out["quietEcho"] = invoke_name(&conn, "echo", vec![Value::Text("q".into())])
+            .await
+            .is_ok()
+            .into();
+    }
     if punch {
+        if measure {
+            pause("relay").await;
+        }
         let t1 = Instant::now();
         match node_hole_punch(n, &conn).await {
             Ok(d) => {
@@ -191,6 +299,7 @@ async fn dial(n: &alligator::run::RunningNode, peer: &PeerId, ma: Vec<u8>, punch
                     .await
                     .is_ok()
                     .into();
+                out["directAddr"] = remote_addr(&d).map(|a| a.to_string()).into();
             }
             Err(e) => {
                 out["direct"] = false.into();
@@ -204,6 +313,9 @@ async fn dial(n: &alligator::run::RunningNode, peer: &PeerId, ma: Vec<u8>, punch
             }
         }
     }
+    let t2 = Instant::now();
+    close_rpc_gracefully(&conn, Duration::from_secs(2)).await;
+    out["closeMs"] = ms(t2).into();
     println!("{out}");
     if echo { 0 } else { 1 }
 }
@@ -219,7 +331,7 @@ async fn main() {
         Some("run") if args.len() >= 2 => run(&args[1..]).await,
         _ => {
             eprintln!(
-                "usage: nattest init <dir> | nattest run <node.json> [connect <peer> <ma>]… [dial <peer> <ma> [punch]]"
+                "usage: nattest init <dir> | nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure]]"
             );
             2
         }

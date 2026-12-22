@@ -9,7 +9,6 @@ import (
 	"context"
 	"net/netip"
 	"slices"
-	"strconv"
 	"time"
 )
 
@@ -64,9 +63,10 @@ func containsAddr(list [][]byte, a []byte) bool {
 	return slices.ContainsFunc(list, func(x []byte) bool { return bytes.Equal(x, a) })
 }
 
-// ReachCandidates (E2): the public addresses of the record and every public IP the
-// helpers observed, with every own TCP port; at most 8, without duplicates.
-func ReachCandidates(record, observed [][]byte, ports []uint16) [][]byte {
+// ReachCandidates (E2, PLANUNG J6): the public addresses of the record and every public IP
+// the helpers observed, with every own listening port of the same family; at most 8, without
+// duplicates. Entries of observed may be nil (no answer).
+func ReachCandidates(record, observed [][]byte, listen []netip.AddrPort) [][]byte {
 	var out [][]byte
 	add := func(a []byte) {
 		if !containsAddr(out, a) && len(out) < ReachMaxCandidates {
@@ -80,22 +80,27 @@ func ReachCandidates(record, observed [][]byte, ports []uint16) [][]byte {
 		}
 	}
 	for _, o := range observed {
-		cs, err := MultiaddrComponents(o)
-		if err != nil || AddrScope(o) != ScopePublic || cs[0].Code != MaIP4 && cs[0].Code != MaIP6 {
+		ip, ok := maIP(o)
+		if !ok || AddrScope(o) != ScopePublic {
 			continue
 		}
-		ip, _ := netip.AddrFromSlice(cs[0].Value)
-		proto := "ip4"
-		if cs[0].Code == MaIP6 {
-			proto = "ip6"
-		}
-		for _, p := range ports {
-			if a, err := ParseMultiaddr("/" + proto + "/" + ip.String() + "/tcp/" + strconv.Itoa(int(p))); err == nil {
-				add(a)
+		for _, l := range listen {
+			if l.Addr().Unmap().Is4() == ip.Is4() {
+				add(SocketMultiaddr(netip.AddrPortFrom(ip, l.Port())))
 			}
 		}
 	}
 	return out
+}
+
+// maIP is the IP of an ip4/ip6 multiaddr.
+func maIP(ma []byte) (netip.Addr, bool) {
+	cs, err := MultiaddrComponents(ma)
+	if err != nil || len(cs) == 0 || cs[0].Code != MaIP4 && cs[0].Code != MaIP6 {
+		return netip.Addr{}, false
+	}
+	ip, ok := netip.AddrFromSlice(cs[0].Value)
+	return ip.Unmap(), ok
 }
 
 // ReachRecord: the addresses of the own record after a check (E4): without the unreachable
@@ -118,30 +123,55 @@ func ReachRecord(record [][]byte, r Reach) [][]byte {
 	return out
 }
 
-// ObservedAddrs asks the helpers for the addresses they see (node.nat.observed).
+// ObservedAddrs asks the helpers for the addresses they see (node.nat.observed); one entry
+// per helper, nil without an answer.
 func ObservedAddrs(ctx context.Context, helpers []*RPCConn) [][]byte {
-	var out [][]byte
-	for _, h := range helpers {
+	out := make([][]byte, len(helpers))
+	for i, h := range helpers {
 		cctx, cancel := context.WithTimeout(ctx, ReachCallTimeout)
 		v, err := InvokeName(cctx, h, "node.nat.observed", nil)
 		cancel()
 		if b, ok := v.([]byte); err == nil && ok {
-			out = append(out, b)
+			out[i] = b
 		}
 	}
 	return out
 }
 
-// CheckReach checks the candidates with three helpers each (E3). With fewer than three
-// helpers nothing is checked and the state is unknown.
-func CheckReach(ctx context.Context, helpers []*RPCConn, candidates [][]byte) Reach {
+// helpersFor (PLANUNG J5): the helpers that see the node from the IP of the candidate, at
+// most 3; node.nat.dialback only tests that IP (13.2), the others would answer 403.
+func helpersFor(helpers []*RPCConn, observed [][]byte, ma []byte) []*RPCConn {
+	ip, ok := maIP(ma)
+	var out []*RPCConn
+	for i, h := range helpers {
+		if i >= len(observed) || len(out) >= ReachHelpers || !ok {
+			break
+		}
+		if o, ok := maIP(observed[i]); ok && o == ip {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// CheckReach checks the candidates (E3, PLANUNG J5): each with up to three helpers that see
+// the node from its IP (observed[i] belongs to helpers[i]); with fewer than two such helpers
+// the candidate is not checked. With fewer than three helpers nothing is checked and the
+// state is unknown.
+func CheckReach(ctx context.Context, helpers []*RPCConn, observed, candidates [][]byte) Reach {
 	r := Reach{State: ReachUnknown}
 	if len(helpers) < ReachHelpers {
 		return r
 	}
+	checked := 0
 	for _, ma := range candidates {
-		answers := make(chan any, ReachHelpers)
-		for _, h := range helpers[:ReachHelpers] {
+		ask := helpersFor(helpers, observed, ma)
+		if len(ask) < 2 {
+			continue
+		}
+		checked++
+		answers := make(chan any, len(ask))
+		for _, h := range ask {
 			go func() {
 				cctx, cancel := context.WithTimeout(ctx, ReachCallTimeout)
 				defer cancel()
@@ -153,7 +183,7 @@ func CheckReach(ctx context.Context, helpers []*RPCConn, candidates [][]byte) Re
 			}()
 		}
 		yes, no := 0, 0
-		for range ReachHelpers {
+		for range ask {
 			switch <-answers {
 			case true:
 				yes++
@@ -170,7 +200,7 @@ func CheckReach(ctx context.Context, helpers []*RPCConn, candidates [][]byte) Re
 	switch {
 	case len(r.Reachable) > 0:
 		r.State = ReachPublic
-	case len(candidates) > 0 && len(r.Unreachable) == len(candidates):
+	case checked > 0 && len(r.Unreachable) == checked:
 		r.State = ReachPrivate
 	}
 	return r
@@ -178,7 +208,7 @@ func CheckReach(ctx context.Context, helpers []*RPCConn, candidates [][]byte) Re
 
 // reachLoop checks the reachability when it is due (E1) and keeps the own record and
 // admin.status up to date (E4, E5). With announce in node.json the record stays.
-func reachLoop(ctx context.Context, rec *ownRecord, ports []uint16) {
+func reachLoop(ctx context.Context, rec *ownRecord, listen []netip.AddrPort) {
 	admin, base := rec.admin, rec.base
 	var last time.Time
 	state := ""
@@ -202,12 +232,14 @@ func reachLoop(ctx context.Context, rec *ownRecord, ports []uint16) {
 		if len(helpers) < ReachHelpers {
 			continue
 		}
-		observed := ObservedAddrs(ctx, helpers[:ReachHelpers])
+		// every helper, so that each candidate finds those that see its IP (J5)
+		helpers = helpers[:min(len(helpers), ReachMaxCandidates)]
+		observed := ObservedAddrs(ctx, helpers)
 		cands := base
 		if rec.mapper != nil { // forwarded addresses are candidates too (D7)
 			cands = append(slices.Clone(base), rec.mapper.mapped()...)
 		}
-		r := CheckReach(ctx, helpers, ReachCandidates(cands, observed, ports))
+		r := CheckReach(ctx, helpers, observed, ReachCandidates(cands, observed, listen))
 		rec.setDirect(r.State, ReachRecord(base, r))
 		last, state = time.Now(), r.State
 	}

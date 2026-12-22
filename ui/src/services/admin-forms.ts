@@ -92,3 +92,77 @@ export function scopeLine(s: RootScope): [string, string] {
 	const list = (xs: string[]) => (xs.length ? xs.join(" ") : "-")
 	return [list(s.prefixes.map((p) => p + "*")), list(s.groups)]
 }
+/** One right of a group as the editor shows it: a method, or a prefix (all methods starting with it). */
+export type Right = { kind: "method" | "prefix", value: string }
+
+/** What was typed: `chat.*` or `chat.` is the prefix `chat.`, anything else a method; `undefined` if empty or invalid. */
+export function parseRight(text: string): Right | undefined {
+	const v = text.trim()
+	if (!v || /\s/.test(v)) return undefined
+	if (v.endsWith(".*")) return v.length > 2 ? { kind: "prefix", value: v.slice(0, -1) } : undefined
+	if (v.endsWith(".")) return v.length > 1 ? { kind: "prefix", value: v } : undefined
+	if (v.includes("*")) return undefined
+	return { kind: "method", value: v }
+}
+
+/** The text of a right in the editor: `chat.*` for a prefix. */
+export const rightText = (r: Right) => r.kind === "prefix" ? `${r.value}*` : r.value
+
+/**
+ * Suggestions for the rights field while typing: the known methods and their prefixes (`chat.*` for
+ * `chat.send`, also `admin.*`), matching the text anywhere, those starting with it first, without the
+ * ones already chosen; what was typed itself comes last if it is valid and not known.
+ */
+export function rightSuggestions(methods: string[], query: string, chosen: Right[], max = 12): Right[] {
+	const known: Right[] = []
+	const seen = new Set<string>()
+	const add = (r: Right) => { const k = rightText(r); if (!seen.has(k)) { seen.add(k); known.push(r) } }
+	for (const m of [...new Set(methods)].filter((m) => !m.startsWith("$")).sort()) {
+		const parts = m.split(".")
+		for (let i = 1; i < parts.length; i++) add({ kind: "prefix", value: parts.slice(0, i).join(".") + "." })
+		add({ kind: "method", value: m })
+	}
+	const taken = new Set(chosen.map(rightText))
+	const q = query.trim().toLowerCase()
+	const open = known.filter((r) => !taken.has(rightText(r)) && rightText(r).toLowerCase().includes(q))
+	const first = open.filter((r) => rightText(r).toLowerCase().startsWith(q))
+	const list = [...first, ...open.filter((r) => !first.includes(r))]
+	const typed = parseRight(query)
+	if (!typed || seen.has(rightText(typed)) || taken.has(rightText(typed))) return list.slice(0, max)
+	return [...list.slice(0, max - 1), typed]
+}
+
+/** The rights of a group as `admin.groups.set` takes them: methods and prefixes apart. */
+export function splitRights(rights: Right[]): { rights: string[], prefixes: string[] } {
+	return { rights: rights.filter((r) => r.kind === "method").map((r) => r.value), prefixes: rights.filter((r) => r.kind === "prefix").map((r) => r.value) }
+}
+
+/** A group name: letters, digits, `-`, `_`, `.`, `:`; no spaces. */
+export const validGroupName = (name: string) => /^[\p{L}\p{N}_.:-]+$/u.test(name.trim())
+
+/** A group as the network has it: the version most nodes keep, where it is, where it is missing or different. */
+export type NetGroup = Group & { on: number[], missing: number[], differs: number[] }
+
+const groupKey = (g: Group) => JSON.stringify([[...g.rights].sort(), [...g.prefixes].sort()])
+
+/**
+ * The groups of several nodes (connection id → its groups) as one list by name: a permission carries only
+ * the name, so the same name should mean the same on every node. The version most nodes keep is shown.
+ */
+export function mergeGroups(byNode: Record<number, Group[]>): NetGroup[] {
+	const ids = Object.keys(byNode).map(Number)
+	const names = [...new Set(ids.flatMap((id) => byNode[id]!.map((g) => g.name)))].sort((a, b) => a.localeCompare(b))
+	return names.map((name) => {
+		const having = ids.map((id) => ({ id, g: byNode[id]!.find((x) => x.name === name) })).filter((x): x is { id: number, g: Group } => !!x.g)
+		const counts = new Map<string, { g: Group, n: number }>()
+		for (const { g } of having) { const k = groupKey(g); const c = counts.get(k); counts.set(k, { g: c?.g ?? g, n: (c?.n ?? 0) + 1 }) }
+		const main = [...counts.values()].sort((a, b) => b.n - a.n)[0]!.g
+		const key = groupKey(main)
+		return {
+			name, rights: main.rights, prefixes: main.prefixes,
+			on: having.map((x) => x.id),
+			missing: ids.filter((id) => !having.some((x) => x.id === id)),
+			differs: having.filter((x) => groupKey(x.g) !== key).map((x) => x.id),
+		}
+	})
+}

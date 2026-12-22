@@ -93,29 +93,37 @@ pub fn punch_take(port: u16, remote: SocketAddr, s: TcpStream) -> Option<TcpStre
     }
 }
 
-/// Listens on `addr` so that a socket can dial from the same port (P5): under Unix with
-/// `SO_REUSEPORT` (and `SO_REUSEADDR`, as the standard library does).
-pub fn listen_tcp(addr: SocketAddr) -> std::io::Result<TcpListener> {
-    let s = if addr.is_ipv4() {
-        TcpSocket::new_v4()?
-    } else {
-        TcpSocket::new_v6()?
-    };
+/// Listens on `addr`, an IPv6 address only over IPv6 (PLANUNG J1). With `shared` so that a
+/// socket can dial from the same port (P5): under Unix with `SO_REUSEPORT`; `SO_REUSEADDR`
+/// under Unix always, as the standard library does.
+pub fn listen_tcp(addr: SocketAddr, shared: bool) -> std::io::Result<TcpListener> {
+    let s = tcp_socket(addr)?;
     // Windows lets the dialing socket share the port only if the listener allows it too
-    s.set_reuseaddr(true)?;
+    if shared || cfg!(unix) {
+        s.set_reuseaddr(true)?;
+    }
     #[cfg(unix)]
-    s.set_reuseport(true)?;
+    if shared {
+        s.set_reuseport(true)?;
+    }
     s.bind(addr)?;
     s.listen(1024)
 }
 
+/// A TCP socket of the family of `addr`; IPv6 only over IPv6 (`IPV6_V6ONLY`, J1), so that
+/// `0.0.0.0` and `::` with the same port do not collide.
+fn tcp_socket(addr: SocketAddr) -> std::io::Result<TcpSocket> {
+    if addr.is_ipv4() {
+        return TcpSocket::new_v4();
+    }
+    let s = TcpSocket::new_v6()?;
+    socket2::SockRef::from(&s).set_only_v6(true)?;
+    Ok(s)
+}
+
 /// Dials `target` from the own listening address `local` (P5).
 async fn dial_from(local: SocketAddr, target: SocketAddr) -> std::io::Result<TcpStream> {
-    let s = if target.is_ipv4() {
-        TcpSocket::new_v4()?
-    } else {
-        TcpSocket::new_v6()?
-    };
+    let s = tcp_socket(target)?;
     s.set_reuseaddr(true)?;
     #[cfg(unix)]
     s.set_reuseport(true)?;

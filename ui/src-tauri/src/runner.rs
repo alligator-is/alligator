@@ -134,7 +134,8 @@ fn info(id: u32, n: &NodeRun) -> J {
         "modules": n.modules,
         "state": n.state,
         "peer": n.started.as_ref().map(|_| s.peer.clone()),
-        "addresses": s.addresses,
+        // TCP and WebSocket listeners in one list (WS.6)
+        "addresses": s.addresses.iter().chain(&s.web_sockets).collect::<Vec<_>>(),
         "local": s.local,
         "discovery": s.discovery,
         "methods": s.methods,
@@ -314,6 +315,7 @@ async fn start_rust(r: &Runner, id: u32, path: &Path) -> Result<(), AppError> {
     let started = Started {
         peer: n.peer.clone(),
         addresses: n.addresses.clone(),
+        web_sockets: n.web_sockets.clone(),
         local: n.local.clone(),
         discovery: n.discovery.clone(),
         methods: 0,

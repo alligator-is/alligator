@@ -63,3 +63,12 @@ test("groups and zones in the needs (4e.6)", () => {
 	assert.deepEqual(zonesOf(["org:x", "zone:ch", "zone:eu"]), ["ch", "eu"])
 	assert.deepEqual(zonesOf(undefined), [])
 })
+
+test("load: GPU memory as its own part, counted where the GPU counts", () => {
+	const hw = { cores: 8, score: 100, ram: 16384, gpus: 1, vram: 8192, up: 2048 }
+	const l = load({ gpu: 60, vram: 1024 })
+	assert.equal(usedParts(l, hw).vram, 0.88)
+	assert.equal(freeText("vram", l), "1.0 GB")
+	assert.equal(usageOf(l, hw, ["gpu"]).worst, "vram")
+	assert.equal(usageOf(l, hw, ["cpu"]).worst, "open")
+})

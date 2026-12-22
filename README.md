@@ -318,8 +318,17 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - App, Sicherung: Der Assistent „Erstes Netz einrichten“ schlägt Ordner und Passphrase vor
   (Rest unter „Erweitert“), sichert am Ende den ganzen Netz-Ordner und druckt ein
   Notfallblatt mit Passphrase, Root-ID und App-Key; „Aus Sicherung wiederherstellen“
-  kopiert ihn zurück, startet den Knoten und verbindet die App. Unter „Signieren“ sichert
+  kopiert ihn zurück, startet den Knoten und verbindet die App. Unter „Zugang“ sichert
   „Sicherung erstellen“ eine Root-Datei mit `.id` und `.revocations`.
+- App, Aufbau: drei Bereiche, Übersicht (große Knöpfe), Knoten (eine Liste der gestarteten
+  und verbundenen Knoten; selbst gestartete verbindet die App von allein) und Zugang (Recht
+  vergeben, die Passphrase fragt ein kleiner Dialog beim Unterschreiben). Sprache, Design,
+  Autostart und Updates liegen hinter dem Zahnrad.
+- App, Zugang: „Wer darf was“ getrennt nach anderen Geräten und eigenen Knoten, mit Entziehen und Erneuern;
+  „Gerät einladen“ in drei Schritten (welches Gerät, was, wie lange) ergibt eine Einladung zum
+  Kopieren; „Gerät verbinden“ hat dafür nur noch ein Feld „Einladung“.
+- App ohne Expertenansicht: Weiteres steht als aufklappbarer Abschnitt dort, wo es gebraucht wird
+  („Mehr zu diesem Knoten“, unten in „Zugang“); Methoden probiert man mit einem Formular aus.
 - Lastverteilung, Schritt 4e.1: Auswahl des Anbieters als reine Funktionen in TS, Go und
   Rust, gleich nach `vectors/balance.json` (Filtern nach `must`, Stufen, erwartete
   Wartezeit, zwei gewichtet ziehen, fest nach Schlüssel, reihum, Pausen nach Ausfällen,
@@ -375,3 +384,63 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   UPnP-IGD um eine Weiterleitung seines Ports und löscht sie beim Beenden.
   `node interop/docker-nat.ts` prüft Relay, Hole Punching und Port-Mapping mit echtem NAT
   in Docker (Linux-Network-Namespaces, `miniupnpd`). SPEC 0.76.
+- IPv6: `listen` mit `/ip4/0.0.0.0/…` und `/ip6/::/…` lauscht auf beiden Familien getrennt
+  (auch mit demselben Port). Hinter einer IPv6-Firewall ohne NAT gelingt Hole Punching
+  direkt über IPv6; die Erreichbarkeit fragt je Adresse nur Helfer, die den Knoten von
+  dieser Adresse aus sehen. Keine automatische Freigabe im Router; wer dauerhaft
+  erreichbar sein muss, gibt den Port von Hand frei. Geprüft in Docker. SPEC 0.79.
+- Messung (Abnahme NAT): In Docker steht eine Verbindung über das Relay nach 17 bis 145 ms
+  und rund 4 kB, die direkte danach zusammen nach 38 bis 272 ms und 7 bis 10 kB; scheitert
+  das Hole Punching, bleibt sie nach 15 s beim Relay. Werte je Szenario in SPEC A.5.
+  SPEC 0.80.
+- Einladungen (Phase 4c, Format): `ali1…` ist ein Ticket mit Einmal-Code, Frist und
+  Flags, höchstens 300 Zeichen (passt in einen QR-Code der Version 10), auch als Link
+  `alligator://invite/ali1…`. Lesen, Schreiben und die Vergleichszahl in TS, Go und Rust
+  mit gemeinsamen Testvektoren. SPEC 0.81.
+- Roots mit Bereich (Phase 4c): Ein Eintrag in `roots` darf `{"id": …, "groups": […]}`
+  sein. Tokens dieses Roots gewähren nur Gruppen aus dem Bereich, nie `right` oder
+  `right_prefix` und nie `admin.*`. `admin.roots.add` nimmt die Gruppen als drittes
+  Argument, `alligator node roots add <root-id> --group g`. SPEC 0.82; ersetzt durch den
+  Bereich je Root (SPEC 0.96).
+- Einladungen beim Einladenden (Phase 4c): Mit `"invite": {"groups": […]}` in
+  `node.json` hat der Knoten einen eigenen Einladungs-Root (`invites/root.seed`), der nur
+  diese Gruppen vergeben kann. `admin.invites.create` erstellt eine Einladung `ali1…`
+  und speichert nur den Hash des Codes, `admin.invites.ls`, `.remove` und `.root`
+  verwalten sie. SPEC 0.83.
+- Einladungen einlösen (Phase 4c): B ruft bei A die Protokoll-Methode `$invite` (ID 7)
+  mit dem Code auf, auch vor der Zulassung, und ist danach sofort zugelassen. Jede
+  Ablehnung heißt nur `403 invite`, falsche Codes bremst A pro IP. B prüft das Token
+  selbst und legt es mit `held/<ref>.root` ab (`acceptInvite` bzw. `admin.invites.accept`).
+  `admin.invites.revoke` widerruft Einlösungen; Auskunft und Löschung zeigen bzw.
+  entfernen sie. Getestet in allen 9 Sprachpaaren und beiden Profilen. SPEC 0.84.
+- Bestätigung und Gegeneinladung (Phase 4c): Eine Einladung mit `confirm` wartet bei A
+  bis zu 110 s auf ein Ja; beide Seiten zeigen dieselbe Vergleichszahl
+  (`admin.invites.pending` und `.confirm` oder der Hook `onInvite` / `OnInvite` /
+  `on_invite`), ein Nein oder keine Antwort gibt B `403`. Mit `mutual` schickt B ein
+  eigenes Token für A mit (`back`), A prüft und behält es und darf danach die Gruppen
+  bei B aufrufen. Getestet in allen 9 Sprachpaaren und beiden Profilen. SPEC 0.85.
+- Erneuern (Phase 4c): `node.invite.renew` gibt B im letzten Drittel der Frist ein neues
+  Token mit denselben Gruppen; ein Widerruf trifft altes und neues. B merkt sich in
+  `held/<ref>.from`, bei wem es das Token bekam, und erneuert alle 10 Minuten von selbst,
+  wenn eine Verbindung dorthin offen ist (`renewInvites` / `RenewInvites` /
+  `renew_invites` von Hand). Getestet in allen 9 Sprachpaaren und beiden Profilen.
+  SPEC 0.86.
+- Eigene Geräte (Phase 4c): Eine Einladung mit `device` tauscht die Einladungs-Roots
+  zweier eigener Geräte; jedes behält seinen eigenen Root. Eingeladene erfahren die
+  übrigen Geräte (`devices`), rufen auch dort auf und erneuern dort, wenn das einladende
+  Gerät fehlt. Ein Widerruf auf einem Gerät gilt auf allen; „Gerät verloren“
+  (`admin.invites.lost`) entfernt dessen Root, widerruft und meldet es den übrigen
+  Geräten und den Kontakten, die ihr Gegen-Token zurückziehen. `admin.invites.devices`
+  zeigt die Geräte. Getestet mit drei Knoten in drei Sprachkombinationen und beiden
+  Profilen. SPEC 0.87.
+- Gruppen und Zonen (Phase 4e): Ein verteilter Aufruf wählt mit `groups` im Bedarf nur
+  Anbieter, deren eigene Tokens die Gruppen nachweisen, etwa `zone:ch`; gültig ist nur,
+  was ein Root des Aufrufers bestätigt (`trustGroupsFrom` schränkt ein). Beide Seiten
+  legen ihre Tokens schon im HELLO vor. `alligator node call --balance --group zone:ch`,
+  Zonen in der App. SPEC 0.95.
+- Bereich je Root: Ein Eintrag in `roots` darf `{"id": …, "scope": {"prefixes": […],
+  "groups": […]}}` sein. `prefixes` begrenzen die direkten Rechte, die Gruppen geben ihre
+  Rechte aus `access.datalog` für alle Methoden außer `admin.*`; die Verwaltung der Roots
+  erreicht so ein Root nie. Einladungs-Root und eigene Geräte stehen mit
+  `{"prefixes": [], "groups": invite.groups}`. `admin.roots.info` und `.scope`,
+  `alligator node roots add|scope <id> --prefix p --group g`. SPEC 0.96.

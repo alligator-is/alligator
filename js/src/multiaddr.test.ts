@@ -6,13 +6,14 @@ import { fromHex, toHex } from "./bytes.ts";
 import { isAlligatorError } from "./errors.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
-import { connectAddrs, dialTarget, HAPPY_EYEBALLS_MS, multiaddrText, parseMultiaddr } from "./multiaddr.ts";
+import { dialTarget, HAPPY_EYEBALLS_MS, multiaddrText, parseMultiaddr, webSocketTarget } from "./multiaddr.ts";
+import { connectAddrs } from "./dial.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { closeRpc, createService, type RpcConn } from "./rpc.ts";
 import { close } from "./transport.ts";
 
 type Vectors = {
-	valid: Array<{ text: string; hex: string; dial: string }>;
+	valid: Array<{ text: string; hex: string; dial: string; ws?: string }>;
 	aliases: Array<{ text: string; canonical: string }>;
 	invalid_texts: Array<{ text: string; reason: string }>;
 	invalid_bytes: Array<{ hex: string; reason: string }>;
@@ -37,6 +38,14 @@ test("multiaddr: vectors", () => {
 		assert.equal(toHex(b), x.hex, x.text);
 		assert.equal(multiaddrText(b), x.text);
 		assert.equal(dialText(b), x.dial, x.text);
+		let ws: string | undefined;
+		try {
+			const t = webSocketTarget(b);
+			ws = `${t.network} ${t.url}`;
+		} catch {
+			ws = undefined;
+		}
+		assert.equal(ws, x.ws, x.text);
 	}
 	for (const x of v.aliases) assert.equal(multiaddrText(parseMultiaddr(x.text)), x.canonical, x.text);
 	for (const x of v.invalid_texts) assert.throws(() => parseMultiaddr(x.text), (e) => isAlligatorError(e, "multiaddr"), `${JSON.stringify(x.text)}: ${x.reason}`);

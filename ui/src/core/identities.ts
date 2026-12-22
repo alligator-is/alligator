@@ -77,6 +77,8 @@ export interface INotificationService {
 	readonly notifications: Emitter<NotificationEntry>
 	/** Shows a notification. */
 	notify(notification: Notification): void
+	/** Only notes it in the history (the app's log), without a toast and without counting as unread. */
+	record(notification: Notification): void
 	/** The last notifications, newest first (the toasts go away, the history stays). */
 	readonly history: ReadonlyStore<NotificationEntry[]>
 	/** Notifications since the history was last read. */
@@ -153,8 +155,10 @@ export type ConnectionInfo = {
 	kind: "local" | "network"
 	/** Where it is connected to (path, multiaddrs or host:port). */
 	to: string
-	/** `admin.status` right after connecting. */
+	/** `admin.status` right after connecting (empty if the token does not allow it). */
 	status: Record<string, unknown>
+	/** The token does not allow `admin.status` (403): connected, but without status. */
+	forbidden?: boolean
 }
 
 /** Error of a Tauri command: a code for the text catalog and the parameters. */
@@ -271,8 +275,8 @@ export type NodeEntry = ConnectionInfo & {
 export interface INetworkService {
 	/** The connected nodes. */
 	readonly nodes: ReadonlyStore<NodeEntry[]>
-	/** Connects and loads the methods; errors are reported and rethrown. */
-	connect(target: TargetInput): Promise<NodeEntry>
+	/** Connects and loads the methods; errors are reported (unless `quiet`) and rethrown. */
+	connect(target: TargetInput, quiet?: boolean): Promise<NodeEntry>
 	/** Closes the connection to a node. */
 	disconnect(id: number): Promise<void>
 	/** Loads `admin.status` again; `quiet`: a failure is only noted in `problem` (regular checks). */
@@ -351,11 +355,14 @@ export interface ISigningService {
 	backup(path: string, dir: string): Promise<RootBackup>
 	refresh(): Promise<void>
 	issue(input: IssueInput): Promise<IssuedToken>
-	inspect(token: string, root: string): Promise<TokenInfo>
+	/** `quiet`: a failure is only rethrown (trying several roots). */
+	inspect(token: string, root: string, quiet?: boolean): Promise<TokenInfo>
 	attenuate(token: string, root: string, only: string[], expiresMs?: number, out?: string): Promise<{ token: string, out: string | null }>
 	revoke(root: string, what: string, block: number, untilMs?: number, out?: string): Promise<Revoked>
 	createTicket(node: string, addrs: string[], staticEk: boolean): Promise<TicketInfo>
 	inspectTicket(ticket: string): Promise<TicketInfo>
+	/** QR code of a text such as an invitation (upper case, alphanumeric mode); null when too long. */
+	qr(text: string): Promise<TicketInfo["qr"]>
 	/** Tokens issued with this app, newest first (kept in the settings). */
 	readonly issued: ReadonlyStore<IssuedEntry[]>
 	/** Removes entries from the list (not the tokens themselves). */
@@ -517,8 +524,8 @@ export type WorkspaceDefinition = {
 
 /** An item of the status bar at the bottom edge of the app. */
 export type StatusItemDefinition = ContentDefinition & {
-	/** "start": left, "end": right. */
-	side: "start" | "end"
+	/** "start": left, "end": right; "bar": at the end of the workspace bar at the top. */
+	side: "start" | "end" | "bar"
 }
 
 /** A toolbar item of a dock, registered with {@link IShellService.addToolbarItem}. */

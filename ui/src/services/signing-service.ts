@@ -100,7 +100,11 @@ export function createSigningService(
 			}, ...issued.get()])
 			return token
 		},
-		inspect: (token, root) => run("signing.inspectFailed", "token_inspect", { token, root }),
+		inspect: async (token, root, quiet) => {
+			if (!quiet) return run("signing.inspectFailed", "token_inspect", { token, root })
+			if (!invoke) throw { code: "noTauri" } satisfies AppError
+			return JSON.parse(await invoke<string>("token_inspect", { token, root })) as TokenInfo
+		},
 		attenuate: (token, root, only, expiresMs, out) => run("signing.attenuateFailed", "token_attenuate", { token, root, only, expiresMs, out }),
 		async revoke(root, what, block, untilMs, out) {
 			const r = await run<Revoked>("signing.revokeFailed", "token_revoke", { root, what, block, untilMs, out })
@@ -111,6 +115,7 @@ export function createSigningService(
 		},
 		createTicket: (node, addrs, staticEk) => run("signing.ticketFailed", "ticket_create", { node, addrs, staticEk }),
 		inspectTicket: (ticket) => run("signing.ticketFailed", "ticket_inspect", { ticket }),
+		qr: (text) => run("signing.ticketFailed", "qr_text", { text }),
 		issued,
 		forgetIssued: (filter) => keep(issued.get().filter((e) => !filter(e))),
 		dispose() {

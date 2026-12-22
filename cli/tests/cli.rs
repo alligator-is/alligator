@@ -814,6 +814,46 @@ fn run_rust_engine_starts_answers_and_stops() {
             .unwrap();
     assert_eq!(saved["mode"], "open");
     assert_eq!(saved["mdns"], false);
+    // root with only group rights (PLANUNG ZB1): --group, shown with its scope in ls
+    let root9 = alligator::roots::root_id_text(&alligator::roots::root_id_from_seed(
+        &[9; 32],
+        alligator::Profile::Classic,
+    ));
+    let node_arg = ["--node", "n/node.json"];
+    ok(
+        dir,
+        "en",
+        &[
+            &["node", "roots", "add"][..],
+            &node_arg,
+            &[&root9, "--group", "chat", "--group", "ops"],
+        ]
+        .concat(),
+    );
+    ok(
+        dir,
+        "en",
+        &[&["node", "roots", "add"][..], &node_arg, &[&root9]].concat(),
+    );
+    let ls = ok(
+        dir,
+        "en",
+        &[&["node", "roots", "ls"][..], &node_arg].concat(),
+    );
+    assert_eq!(ls, format!("{root9}  prefixes=- groups=chat,ops"));
+    ok(
+        dir,
+        "en",
+        &[&["node", "roots", "remove"][..], &node_arg, &[&root9]].concat(),
+    );
+    assert_eq!(
+        ok(
+            dir,
+            "en",
+            &[&["node", "roots", "ls"][..], &node_arg].concat()
+        ),
+        ""
+    );
     drop(node);
 }
 

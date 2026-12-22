@@ -125,41 +125,57 @@ export type NodeConfig = {
 	onConn?: (c: RpcConn) => void;
 	/** Takes an accepted connection before the handshake, e.g. for a running hole punch (13.4, P6); true if taken. */
 	take?: (socket: Socket) => boolean;
+	/** Shared counters of all listeners of a node (TCP and WebSocket, 9.2); default one per server. */
+	gate?: Gate;
 };
+
+/**
+ * After admission: handshake with HELLO, limit per peer, then the call layer; releases the
+ * admission when the connection ends. `address` is the IP for the audit log.
+ */
+export function serveAdmitted(service: Service, cfg: NodeConfig, g: Gate, socket: Socket, a: Admission, address: string, timeoutMs?: number): void {
+	const local = { features: 0n, tokenRefs: [], ...cfg.hello, manifestHash: service.manifestHash };
+	const log = cfg.rpc?.audit;
+	const accept = timeoutMs === undefined ? cfg.accept : { ...cfg.accept, timeoutMs };
+	// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put).
+	const own = local.tokenRefs.length > 0 ? local : { ...local, tokenRefs: tokenRefsOf(cfg.rpc?.tokens ?? []) };
+	acceptHello(socket, accept, own, (h) => {
+		if (!admitPeer(g, a, h.peerId!)) {
+			if (log) audit(log, "rejected", { peer: h.peerId!, ip: address, detail: "peer" });
+			throw alligatorError("limit", "too many connections from this peer");
+		}
+	}).then(
+		(sc) => {
+			handshakeDone(g, a);
+			const c = serveRpc(sc, service, cfg.rpc);
+			void c.done.then(() => releaseConn(g, a));
+			cfg.onConn?.(c);
+		},
+		() => releaseConn(g, a),
+	);
+}
+
+/** Admission before the handshake (9.2); undefined = rejected, logged and closed. */
+export function admitOrClose(cfg: NodeConfig, g: Gate, socket: Socket, address: string): Admission | undefined {
+	const a = admitConn(g, address);
+	if (!a) {
+		const log = cfg.rpc?.audit;
+		if (log) audit(log, "rejected", { ip: address, detail: rejectReason(g, address) });
+		socket.destroy();
+	}
+	return a;
+}
 
 /**
  * Listens, applies the limits from 9.2, exchanges HELLOs and starts the call layer.
  * `server.close()` only stops listening; existing connections are closed by `closeRpc`.
  */
 export function serveNode(service: Service, cfg: NodeConfig): Server {
-	const g = createGate(cfg.limits ?? DEFAULT_LIMITS);
-	const local = { features: 0n, tokenRefs: [], ...cfg.hello, manifestHash: service.manifestHash };
-	const server = createServer((socket: Socket) => {
+	const g = cfg.gate ?? createGate(cfg.limits ?? DEFAULT_LIMITS);
+	return createServer((socket: Socket) => {
 		if (cfg.take?.(socket)) return;
 		const address = socket.remoteAddress ?? "";
-		const a = admitConn(g, address);
-		const log = cfg.rpc?.audit;
-		if (!a) {
-			if (log) audit(log, "rejected", { ip: address, detail: rejectReason(g, address) });
-			socket.destroy();
-			return;
-		}
-		// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put).
-		const own = local.tokenRefs.length > 0 ? local : { ...local, tokenRefs: tokenRefsOf(cfg.rpc?.tokens ?? []) };
-		acceptHello(socket, cfg.accept, own, (h) => {
-			if (!admitPeer(g, a, h.peerId!)) {
-				if (log) audit(log, "rejected", { peer: h.peerId!, ip: address, detail: "peer" });
-				throw alligatorError("limit", "too many connections from this peer");
-			}
-		}).then(
-			(sc) => {
-				handshakeDone(g, a);
-				const c = serveRpc(sc, service, cfg.rpc);
-				void c.done.then(() => releaseConn(g, a));
-				cfg.onConn?.(c);
-			},
-			() => releaseConn(g, a),
-		);
+		const a = admitOrClose(cfg, g, socket, address);
+		if (a) serveAdmitted(service, cfg, g, socket, a, address);
 	});
-	return server;
 }

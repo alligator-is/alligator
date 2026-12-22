@@ -10,20 +10,22 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue, createAccess, createTokenStore } from "./access.ts";
 import { createAuditLog, startAuditTimer } from "./audit.ts";
-import { addOwnRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
-import { fromHex, toHex } from "./bytes.ts";
+import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
-import { type AccessFact, listenHostPort, type LoadedNode } from "./config.ts";
-import { createIdentity, type Identity } from "./identity.ts";
+import { type AccessFact, type InviteConfig, isWsListen, listenHostPort, type LoadedNode } from "./config.ts";
+import { createInviteHook, createInviteWaiting, type InviteWaiting, loadInviteRoot, refreshKnownPeers } from "./invites.ts";
+import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
+import { createIdentity, type Identity, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { Limits } from "./limits.ts";
 import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRevocationStore, loadRootPqKeys, revokedIds } from "./revocations.ts";
-import { parseRootIdText } from "./roots.ts";
 import type { RpcConfig } from "./rpc.ts";
 import { createAddressBook } from "./addrrecord.ts";
 import { createLookup, publishableAddrs, type Lookup } from "./lookup.ts";
-import { parseMultiaddr } from "./multiaddr.ts";
+import { parseMultiaddr, webSocketTarget, type WsTarget } from "./multiaddr.ts";
+import type { ProxySetting } from "./proxy.ts";
 
 /** Everything `serveNode` and `listen` need for a node from `node.json`. */
 export type NodeSetup = {
@@ -33,8 +35,12 @@ export type NodeSetup = {
 	limits: Limits;
 	/** Call layer: access, revocations, audit log and per-connection limits. */
 	rpc: RpcConfig;
-	/** Addresses from `listen` as host and port. */
+	/** TCP addresses from `listen` as host and port. */
 	listen: Array<{ host: string; port: number }>;
+	/** WebSocket addresses from `listen` (3.1). */
+	wsListen: WsTarget[];
+	/** `proxy` from node.json for the node's own dials (3.1). */
+	proxy: ProxySetting;
 	/** Root IDs: those from `roots` and the own root (8.1). */
 	roots: Uint8Array[];
 	/** For the admin API (11.1): path of node.json, authorizer, local group rights. */
@@ -45,6 +51,11 @@ export type NodeSetup = {
 	held: TokenBundle[];
 	/** Own record and record store for `$lookup` (SPEC 2, 7.1); the same as `rpc.lookup`. */
 	lookup: Lookup;
+	/** `invite` from node.json and the invitation root (EL2, EL4); both null without invite. */
+	invite: InviteConfig | null;
+	inviteRoot: Root | null;
+	/** Redemptions waiting for confirmation (EL14); the hook and the admin API share them. */
+	inviteWaiting: InviteWaiting;
 };
 
 /** Folder of the own tokens next to node.json. */
@@ -77,6 +88,67 @@ export function saveHeld(dir: string, b: TokenBundle): void {
 
 export function removeHeld(dir: string, ref: Uint8Array): void {
 	rmSync(join(dir, toHex(ref)), { force: true });
+	rmSync(join(dir, `${toHex(ref)}.root`), { force: true });
+	rmSync(join(dir, `${toHex(ref)}.from`), { force: true });
+}
+
+/** Root ID from `held/<token-ref>.root`, if there is one and it is valid. */
+export function loadHeldRoot(dir: string, ref: Uint8Array): Uint8Array | undefined {
+	try {
+		return parseRootIdText(readFileSync(join(dir, `${toHex(ref)}.root`), "utf8").trim());
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Content of `held/<token-ref>.from` (PLANUNG IR5, IG9): the node that issued the token
+ * through an invitation, when it came, the other own devices of that node (EL23) and those of
+ * them reported lost (EL25).
+ */
+export type HeldFrom = { peer: Uint8Array; at: number; devices?: Uint8Array[]; lost?: Uint8Array[] };
+
+/**
+ * Companion file `held/<token-ref>.from`: a line `<peer-id> <unix-s>`, then optionally
+ * `devices <peer-id>…` and `lost <peer-id>…`, each with a line end; B renews the token there
+ * (EL17, EL24).
+ */
+export function saveHeldFrom(dir: string, ref: Uint8Array, from: HeldFrom): void {
+	mkdirSync(dir, { recursive: true });
+	const file = join(dir, `${toHex(ref)}.from`);
+	let text = `${peerIdText(from.peer)} ${from.at}\n`;
+	if (from.devices?.length) text += `devices ${from.devices.map(peerIdText).join(" ")}\n`;
+	if (from.lost?.length) text += `lost ${from.lost.map(peerIdText).join(" ")}\n`;
+	writeFileSync(file + ".tmp", text, { mode: 0o600 });
+	renameSync(file + ".tmp", file);
+}
+
+export function loadHeldFrom(dir: string, ref: Uint8Array): HeldFrom | undefined {
+	try {
+		const lines = readFileSync(join(dir, `${toHex(ref)}.from`), "utf8").split("\n").filter((l) => l !== "");
+		const m = /^(\S+) (\d+)$/.exec(lines[0] ?? "");
+		if (!m) return undefined;
+		const from: HeldFrom = { peer: parsePeerIdText(m[1]!), at: Number(m[2]) };
+		for (const l of lines.slice(1)) {
+			const [k, ...ps] = l.split(" ");
+			if (k === "devices") from.devices = ps.map(parsePeerIdText);
+			else if (k === "lost") from.lost = ps.map(parsePeerIdText);
+		}
+		return from;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Companion file `held/<token-ref>.root` with the root ID in text form (11.2): the token
+ * belongs to a root this node does not trust, e.g. the invitation root of another node (EL16).
+ */
+export function saveHeldRoot(dir: string, ref: Uint8Array, rootId: Uint8Array): void {
+	mkdirSync(dir, { recursive: true });
+	const file = join(dir, `${toHex(ref)}.root`);
+	writeFileSync(file + ".tmp", rootIdText(rootId) + "\n", { mode: 0o600 });
+	renameSync(file + ".tmp", file);
 }
 
 /**
@@ -101,6 +173,15 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	const roots = [...n.roots, own];
 	// Scopes of restricted roots (PLANUNG BR1); the own key stays unrestricted (BR7).
 	for (const x of n.scopes) if (toHex(x.id) !== toHex(own)) setRootScope(authorizer, x.id, x.scope);
+	// Invitation root (EL2): implicitly trusted, but only with rights over the groups of
+	// invite.groups, no direct rights (PLANUNG ZB1, SPEC 8.12).
+	let inviteRoot: Root | null = null;
+	if (c.invite) {
+		inviteRoot = loadInviteRoot(dir, c.profile);
+		if (!addRoot(authorizer, inviteRoot.rootId, inviteRoot.mldsa?.publicKey)) throw new Error("invitation root does not match the profile");
+		setRootScope(authorizer, inviteRoot.rootId, { prefixes: [], groups: c.invite.groups });
+		roots.push(inviteRoot.rootId);
+	}
 	// ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the revocations:
 	// otherwise stored pq revocations would be dropped at startup.
 	const keysDir = join(dir, "roots");
@@ -119,7 +200,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)
 	const announce = c.announce ? c.announce.map(parseMultiaddr) : publishableAddrs(c.listen.map(parseMultiaddr));
 	const lookup = createLookup(identity, createAddressBook(), announce);
-	return {
+	const setup: NodeSetup = {
 		identity,
 		handshake: { profile: c.profile, appKey: c.appKey, seed: n.seed },
 		limits: { total: l.connections, perPeer: l.connectionsPerPeer, perIp: l.connectionsPerIp, handshakes: l.handshakes, handshakeRate: l.handshakeRate },
@@ -134,12 +215,37 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 			handlerTimeoutMs: l.handlerTimeoutS * 1000,
 			tokens: held,
 		},
-		listen: c.listen.map(listenHostPort),
+		listen: c.listen.filter((x) => !isWsListen(x)).map(listenHostPort),
+		wsListen: c.listen.filter(isWsListen).map((x) => webSocketTarget(parseMultiaddr(x))),
+		proxy: c.proxy,
 		roots,
 		path: n.path,
 		authorizer,
 		access: [...n.access],
 		held,
 		lookup,
+		invite: c.invite,
+		inviteRoot,
+		inviteWaiting: createInviteWaiting(),
 	};
+	// $invite only on nodes with invite (PLANUNG EL9)
+	if (c.invite && inviteRoot) setup.rpc.invite = createInviteHook(setup);
+	refreshKnownPeers(setup);
+	return setup;
+}
+
+/**
+ * Keeps an own token of a foreign root in `held/` with `.root` (EL16), with `from` also
+ * `.from` (IR5); returns its ref.
+ */
+export function keepForeignToken(n: NodeSetup, rootId: Uint8Array, b: TokenBundle, from?: HeldFrom): Uint8Array {
+	const ref = tokenRef(b.token);
+	const dir = heldDir(n.path);
+	if (!n.held.some((x) => equalBytes(tokenRef(x.token), ref))) {
+		saveHeld(dir, b);
+		n.held.push(b);
+	}
+	saveHeldRoot(dir, ref, rootId);
+	if (from) saveHeldFrom(dir, ref, from);
+	return ref;
 }

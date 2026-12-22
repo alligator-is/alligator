@@ -598,7 +598,9 @@ func adminMethods() []alligator.ServiceMethod {
 		return nil
 	}
 	m := append(alligator.AdminMethods(admin, alligator.AdminIDs), alligator.AdminWriteMethods(node, alligator.AdminWriteIDs)...)
-	return append(m, alligator.AdminPrivacyMethods(node, admin, alligator.DefaultAdminPrivacyIDs)...)
+	m = append(m, alligator.AdminPrivacyMethods(node, admin, alligator.DefaultAdminPrivacyIDs)...)
+	// invitations without .accept (the peer does not dial as a node)
+	return append(m, alligator.AdminInviteMethods(node, admin, alligator.AdminInviteIDs, nil)...)
 }
 
 // adminWriteClient: fixed flow of the writing admin API (as in js/src/bin/peer.ts); an

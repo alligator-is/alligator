@@ -349,11 +349,11 @@ export function IdInput(props: Omit<InputProps, "contentAfter"> & { value: strin
 }
 
 /** A field for secrets over several lines (tokens): dots until the eye shows them. */
-export function SecretArea({ value, onChange, label }: { value: string, onChange: (v: string) => void, label?: string }) {
+export function SecretArea({ value, onChange, label, placeholder, rows }: { value: string, onChange: (v: string) => void, label?: string, placeholder?: string, rows?: number }) {
 	const [open, setOpen] = useState(false)
 	return (
 		<div style={{ display: "flex", gap: 4, alignItems: "flex-start" }}>
-			<Textarea value={value} resize="vertical" aria-label={label} spellCheck={false} style={{ flexGrow: 1 }}
+			<Textarea value={value} resize="vertical" aria-label={label} placeholder={placeholder} rows={rows} spellCheck={false} style={{ flexGrow: 1 }}
 				textarea={{ style: open ? undefined : { WebkitTextSecurity: "disc" } as React.CSSProperties }} onChange={(_, d) => onChange(d.value)} />
 			<EyeButton open={open} onToggle={setOpen} secret />
 		</div>
@@ -361,10 +361,12 @@ export function SecretArea({ value, onChange, label }: { value: string, onChange
 }
 
 /** A passphrase field: hidden; the eye shows it in clear text, the button copies it. */
-export function SecretInput({ onGenerate, revealed, ...props }: Omit<InputProps, "type" | "contentAfter"> & {
+export function SecretInput({ onGenerate, generateLabel, revealed, ...props }: Omit<InputProps, "type" | "contentAfter"> & {
 	value: string
 	/** Shows a button that fills in a generated value (the field then shows it in clear text). */
 	onGenerate?: () => void
+	/** Tooltip of the generate button; default "Generate passphrase". */
+	generateLabel?: string
 	/** Shown in clear text from the start. */
 	revealed?: boolean
 }) {
@@ -375,7 +377,7 @@ export function SecretInput({ onGenerate, revealed, ...props }: Omit<InputProps,
 			input={{ style: open ? { fontFamily: tokens.fontFamilyMonospace } : undefined }}
 			contentAfter={<>
 				{onGenerate ? (
-					<Tooltip content={t("passphrase.generate")} relationship="label">
+					<Tooltip content={generateLabel ?? t("passphrase.generate")} relationship="label">
 						<Button size="small" appearance="transparent" icon={<SparkleRegular />} disabled={props.disabled} data-generate=""
 							onClick={() => { onGenerate(); setOpen(true) }} />
 					</Tooltip>

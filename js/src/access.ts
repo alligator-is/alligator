@@ -10,7 +10,7 @@
  */
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Authorizer, removePeer, type TokenBundle, tokenRef } from "./authorizer.ts";
+import { addToken, authorize, type Authorizer, forgetRevoked, peerTokenCount, removePeer, revoke, rootPqKeyOf, type TokenBundle, tokenRef } from "./authorizer.ts";
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
 
@@ -26,20 +26,9 @@ export type TokenStore = {
 	entries: Map<string, Uint8Array | null>;
 };
 
-/** `[token-bytes, ? seal, ? root-pq-key]` as with `$token` (7.1, 8.11). */
-export function bundleValue(b: TokenBundle): Value {
-	const v: Value[] = [b.token];
-	if (b.seal) v.push(b.seal);
-	if (b.seal && b.rootPqKey) v.push(b.rootPqKey);
-	return v;
-}
-
-/** Reads the response of `$token`; `undefined` if it does not fit. */
-export function bundleFromValue(v: Value): TokenBundle | undefined {
-	if (!Array.isArray(v) || v.length < 1 || v.length > 3 || !v.every((x) => x instanceof Uint8Array)) return undefined;
-	const [token, seal, rootPqKey] = v as Uint8Array[];
-	return { token: token!, ...(seal ? { seal } : {}), ...(rootPqKey ? { rootPqKey } : {}) };
-}
+import { bundleFromValue, bundleValue } from "./token.ts";
+import { installRpcParts } from "./rpc.ts";
+export { bundleFromValue, bundleValue, tokenRefsOf } from "./token.ts";
 
 /** Creates a store; with `dir`, existing files are read in by age. */
 export function createTokenStore(dir?: string, max = DEFAULT_TOKEN_STORE_SIZE): TokenStore {
@@ -140,6 +129,8 @@ export type Access = {
 	 * peers; `null` = all trusted roots, empty list = none.
 	 */
 	trustGroupsFrom: Uint8Array[] | null;
+	/** Peers admitted without a token (hex, PLANUNG IG9): inviting nodes and their devices. */
+	known?: Set<string>;
 };
 
 export function createAccess(authorizer: Authorizer, o: { mode?: AccessMode; store?: TokenStore; admissionMs?: number; trustGroupsFrom?: Uint8Array[] | null } = {}): Access {
@@ -163,7 +154,5 @@ export function accessClosed(a: Access, peer: Uint8Array): void {
 	}
 }
 
-/** `token-ref`s for the HELLO from own tokens. */
-export function tokenRefsOf(bundles: TokenBundle[]): Uint8Array[] {
-	return bundles.map((b) => tokenRef(b.token));
-}
+// the call layer reaches access and authorizer only through here (WS21)
+installRpcParts({ access: { accessOpened, accessClosed, storeGet, storePut, authorize, peerTokenCount, addToken, revoke, forgetRevoked, rootPqKeyOf } });

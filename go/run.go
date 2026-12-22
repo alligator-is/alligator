@@ -12,10 +12,13 @@ package alligator
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/netip"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +33,12 @@ type RunOptions struct {
 	// SkipOutputCheck turns off the check of own results and items against `$describe`
 	// (SPEC 9.3; default: check).
 	SkipOutputCheck bool
+	// OnInvite decides a redemption of an invitation with confirm (PLANUNG EL14): show
+	// label, peer and comparison number to a human; true confirms. admin.invites.confirm may
+	// decide as well, the first decision counts; without one it is declined after 110 s.
+	OnInvite func(p InvitePending) bool
+	// WSTimers shorten ping and dead times of the WebSocket listeners (tests, SPEC 3.1).
+	WSTimers WSTimers
 }
 
 // RunningNode is a running node; CloseNode stops it.
@@ -40,6 +49,8 @@ type RunningNode struct {
 	// Addresses are the bound TCP addresses as host:port (port 0 in `listen` becomes the
 	// real one).
 	Addresses []string
+	// WebSockets are the URLs of the WebSocket listeners (ws://host:port/path, SPEC 3.1).
+	WebSockets []string
 	// Local is the path of the local transport (11.1); "" = off.
 	Local string
 	// Discovery is what runs besides TCP: "mdns", "pkarr".
@@ -56,10 +67,14 @@ type RunningNode struct {
 	mdns      *MDNSResponder
 	mapper    *portMapper // with "portMapping" (D7)
 	punch     *punchCtx
+	wsTimers  WSTimers
 	serving   sync.WaitGroup
 	mu        sync.Mutex
 	closed    bool
 	conns     map[*RPCConn]struct{}
+	// renewing of invitation tokens (EL17): one run at a time, last attempt per token
+	renewMu       sync.Mutex
+	renewAttempts map[string]time.Time
 }
 
 // serveFunc is ServeListener or ServeLocal.
@@ -88,6 +103,22 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		return nil, err
 	}
 	id := setup.Identity
+	if on := opts.OnInvite; on != nil {
+		// the hook decides each new waiting redemption; a panic is a refusal
+		WatchInvites(setup, func(p InvitePending, end int64) {
+			if end > 0 {
+				return
+			}
+			go func() {
+				ok := false
+				defer func() {
+					recover()
+					ConfirmInvite(setup, p.ID, []byte(p.Peer), ok)
+				}()
+				ok = on(p)
+			}()
+		})
+	}
 	admin := NewAdmin(id.PeerID, setup.Handshake.Profile, c.Metadata, setup.RPC.Audit, time.Now())
 	admin.Groups = func() []string {
 		return HeldGroups(setup.Authorizer, []byte(id.PeerID), NodeRPC(setup).Tokens, time.Now())
@@ -97,6 +128,10 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)
 	methods = append(methods, AdminWriteMethods(setup, AdminWriteIDs)...)
 	methods = append(methods, AdminPrivacyMethods(setup, admin, DefaultAdminPrivacyIDs)...)
+	var self *RunningNode // set below; .accept dials with it (D4)
+	methods = append(methods, AdminInviteMethods(setup, admin, AdminInviteIDs, func(ctx context.Context, p PeerID, a [][]byte) (*RPCConn, error) {
+		return NodeDial(ctx, self, p, a)
+	})...)
 	if c.Load { // load reports only on request of the node (13.5, 14.2)
 		methods = append(methods, LoadMethods(NewLoadMeter(c.Hw, uint64(c.Limits.InboundCalls), admin.OpenIncoming))...)
 	}
@@ -121,16 +156,19 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	n := &RunningNode{
-		PeerID:    id.PeerID,
-		Peer:      PeerIDText(id.PeerID),
-		Addresses: []string{},
-		Discovery: []string{},
-		Setup:     setup,
-		Admin:     admin,
-		cancel:    cancel,
-		conns:     map[*RPCConn]struct{}{},
-		punch:     punch,
+		PeerID:     id.PeerID,
+		Peer:       PeerIDText(id.PeerID),
+		Addresses:  []string{},
+		WebSockets: []string{},
+		Discovery:  []string{},
+		Setup:      setup,
+		Admin:      admin,
+		cancel:     cancel,
+		conns:      map[*RPCConn]struct{}{},
+		punch:      punch,
+		wsTimers:   opts.WSTimers,
 	}
+	self = n
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
 		r.OnHandlerError = opts.OnHandlerError
@@ -144,6 +182,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		RPCFunc: rpc,
 		Limits:  setup.Limits,
 		OnConn:  func(conn *RPCConn) { trackRunConn(n, conn) },
+		Gate:    NewGate(setup.Limits), // one counter for TCP, WebSocket and relays (WSB6)
 	}
 	n.svc, n.nc = svc, nc
 	if punch != nil {
@@ -161,6 +200,19 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		CloseNode(n)
 		return nil, err
 	}
+	go func() { // renew tokens of invitations (EL17)
+		t := time.NewTicker(InviteRenewCheck)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				RenewInvites(ctx, n, time.Now())
+				SyncInvites(ctx, setup, admin.Conns())
+			}
+		}
+	}()
 	return n, nil
 }
 
@@ -172,7 +224,7 @@ func NodeDial(ctx context.Context, n *RunningNode, peer PeerID, addrs [][]byte) 
 	cfg.Remote = peer
 	rpc := n.nc.RPCFunc()
 	hello := Hello{Features: n.nc.Hello.Features, ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
-	sc, err := DialAddrsWith(ctx, addrs, cfg, hello, DialOptions{Tokens: rpc.Tokens})
+	sc, err := DialAddrsWith(ctx, addrs, cfg, hello, DialOptions{Tokens: rpc.Tokens, Proxy: n.Setup.Proxy})
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +257,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		if n.punch != nil { // so that the hole punching can dial from this port (P5)
 			ln, err = listenShared(ctx, addr)
 		} else {
-			ln, err = net.Listen("tcp", addr)
+			ln, err = net.Listen(listenNetwork(addr), addr)
 		}
 		if err != nil {
 			return fmt.Errorf("listen %s: %w", addr, err)
@@ -222,11 +274,18 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		}
 		n.Addresses = append(n.Addresses, bound.String())
 	}
+	if err := listenWS(ctx, n, loaded, serve); err != nil {
+		return err
+	}
 	// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
-	var ports []uint16
+	var bound []netip.AddrPort
+	var ports []uint16 // port mapping only for IPv4 (PLANUNG J4)
 	for _, a := range n.Addresses {
 		if ap, err := netip.ParseAddrPort(a); err == nil {
-			ports = append(ports, ap.Port())
+			bound = append(bound, unmapped(ap))
+			if ap.Addr().Unmap().Is4() && !slices.Contains(ports, ap.Port()) {
+				ports = append(ports, ap.Port())
+			}
 		}
 	}
 	base := Announce(setup.Lookup)
@@ -242,7 +301,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		n.mapper = rec.mapper
 		go portMapLoop(ctx, rec.mapper, ports)
 	}
-	go reachLoop(ctx, rec, ports)
+	go reachLoop(ctx, rec, bound)
 	// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
 	n.Admin.SetRelays(c.Relay.Use)
 	for i := range rec.relays {
@@ -311,6 +370,8 @@ func trackRunConnDir(n *RunningNode, conn *RPCConn, direction string) {
 	}
 	n.conns[conn] = struct{}{}
 	n.mu.Unlock()
+	// waiting messages of own devices go out at the next contact (PLANUNG IG10)
+	go SyncInvites(context.Background(), n.Setup, n.Admin.Conns())
 	go func() {
 		<-RPCDone(conn)
 		n.mu.Lock()
@@ -350,4 +411,57 @@ func CloseNode(n *RunningNode) {
 		case <-time.After(2 * PortMapTimeout):
 		}
 	}
+}
+
+// listenWS opens the WebSocket listeners from listen (SPEC 3.1, 11.4).
+func listenWS(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve func(net.Listener, serveFunc)) error {
+	c := loaded.Config
+	if len(n.Setup.WSListen) == 0 {
+		return nil
+	}
+	proxies, err := ParseTrustedProxies(c.WS.TrustedProxies)
+	if err != nil {
+		return fmt.Errorf("ws.trustedProxies: %w", err)
+	}
+	for _, t := range n.Setup.WSListen {
+		o := WSServeOptions{Origins: c.WS.Origins, TrustedProxies: proxies, Timers: n.wsTimers}
+		if t.Path != "/" {
+			o.Path = t.Path
+		}
+		if t.TLS {
+			if c.WS.TLS == nil {
+				return fmt.Errorf("listen %s: ws.tls is missing", t.URL)
+			}
+			dir := filepath.Dir(loaded.Path)
+			o.TLS = &WSTLSFiles{Cert: resolvePath(dir, c.WS.TLS.Cert), Key: resolvePath(dir, c.WS.TLS.Key)}
+		}
+		ln, err := net.Listen("tcp", t.Address)
+		if err != nil {
+			return fmt.Errorf("listen %s: %w", t.URL, err)
+		}
+		bound := ln.Addr().(*net.TCPAddr)
+		if o.TLS != nil { // load the certificate now, so that a wrong file stops the start
+			if _, err := tls.LoadX509KeyPair(o.TLS.Cert, o.TLS.Key); err != nil {
+				ln.Close()
+				return fmt.Errorf("ws.tls: %w", err)
+			}
+		}
+		serve(ln, func(ctx context.Context, ln net.Listener, svc *Service, nc NodeConfig) error {
+			return ServeWS(ctx, ln, svc, nc, o)
+		})
+		scheme := "ws"
+		if t.TLS {
+			scheme = "wss"
+		}
+		n.WebSockets = append(n.WebSockets, scheme+"://"+net.JoinHostPort(t.Host, strconv.Itoa(bound.Port))+t.Path)
+	}
+	return nil
+}
+
+// resolvePath: p relative to dir, unless absolute.
+func resolvePath(dir, p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(dir, p)
 }

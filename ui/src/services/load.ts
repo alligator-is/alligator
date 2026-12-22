@@ -12,9 +12,9 @@ export type LoadInfo = {
 export type HwInfo = {
 	cores: number | null, score: number | null, ram: number | null, gpus: number, vram: number | null, up: number | null,
 }
-/** What can be busy; `open` are the open calls against `max`. */
-export type Part = "cpu" | "gpu" | "ram" | "net" | "open"
-export const PARTS: Part[] = ["cpu", "gpu", "ram", "net", "open"]
+/** What can be busy; `vram` is the memory of the GPUs; `open` are the open calls against `max`. */
+export type Part = "cpu" | "gpu" | "vram" | "ram" | "net" | "open"
+export const PARTS: Part[] = ["cpu", "gpu", "vram", "ram", "net", "open"]
 /** Free (green), medium (yellow) or busy (red). */
 export type Level = "free" | "medium" | "busy"
 
@@ -29,11 +29,12 @@ export type Usage = {
 // in percent steps: the values are rounded anyway (10 % steps, 64 MB)
 const share = (free: number, total: number) => Math.min(1, Math.max(0, Math.round((1 - free / total) * 100) / 100))
 
-/** Used share per part: CPU and GPU from the free percent, RAM and bandwidth against `hw`, calls against `max`. */
+/** Used share per part: CPU and GPU from the free percent, VRAM, RAM and bandwidth against `hw`, calls against `max`. */
 export function usedParts(load: LoadInfo, hw?: HwInfo | null): Partial<Record<Part, number>> {
 	const used: Partial<Record<Part, number>> = {}
 	if (load.cpu !== null) used.cpu = share(load.cpu, 100)
 	if (load.gpu !== null) used.gpu = share(load.gpu, 100)
+	if (load.vram !== null && hw?.vram) used.vram = share(load.vram, hw.vram)
 	if (load.ram !== null && hw?.ram) used.ram = share(load.ram, hw.ram)
 	if (load.net !== null && hw?.up) used.net = share(load.net, hw.up)
 	if (load.max > 0) used.open = Math.min(1, load.open / load.max)
@@ -51,7 +52,8 @@ export function levelOf(used: number): Level {
  */
 export function usageOf(load: LoadInfo, hw?: HwInfo | null, important?: string[]): Usage {
 	const used = usedParts(load, hw)
-	const counts = (p: Part) => p === "open" || !important?.length || important.includes(p)
+	// the memory of the GPU counts where the GPU does
+	const counts = (p: Part) => p === "open" || !important?.length || important.includes(p) || (p === "vram" && important.includes("gpu"))
 	let worst: Part | undefined
 	for (const p of PARTS) if (used[p] !== undefined && counts(p) && (worst === undefined || used[p]! > used[worst]!)) worst = p
 	return worst === undefined ? { used } : { used, worst, level: levelOf(used[worst]!) }
@@ -62,6 +64,7 @@ export function freeText(part: Part, load: LoadInfo): string {
 	switch (part) {
 		case "cpu": return load.cpu === null ? "–" : `${load.cpu} %`
 		case "gpu": return load.gpu === null ? "–" : `${load.gpu} %`
+		case "vram": return load.vram === null ? "–" : load.vram >= 1024 ? `${(load.vram / 1024).toFixed(1)} GB` : `${load.vram} MB`
 		case "ram": return load.ram === null ? "–" : load.ram >= 1024 ? `${(load.ram / 1024).toFixed(1)} GB` : `${load.ram} MB`
 		case "net": return load.net === null ? "–" : load.net >= 1024 ? `${(load.net / 1024).toFixed(1)} MB/s` : `${load.net} KB/s`
 		case "open": return `${load.open}/${load.max}`

@@ -14,6 +14,9 @@ import {
 } from "../core/identities.ts"
 import { words } from "../services/admin-forms.ts"
 import { engineFields, nodeName, stateIntent } from "../services/run-forms.ts"
+import { nextListen } from "../services/node-rows.ts"
+import { randomAppKey } from "../services/first-network.ts"
+import { lanOf, withLan } from "../services/lan.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
@@ -25,60 +28,8 @@ import { NODE_JSON, PathInput } from "./path-input.tsx"
 
 type Engine = "rust" | "node" | "go"
 
-/** One started node in the list. */
-function RunItem({ n, selected }: { n: RunNode, selected: boolean }) {
-	const styles = useViewStyles()
-	const t = useText()
-	const run = useService(RunServiceIdentity)
-	const network = useService(NetworkServiceIdentity)
-	const action = useAction()
-	const autostart = useStore(run.autostartNodes).some((a) => a.path === n.path)
-	const active = n.state === "running" || n.state === "starting"
-	return (
-		<div className={styles.item} style={{ cursor: "pointer", alignItems: "flex-start", outline: selected ? `1px solid ${tokens.colorBrandStroke1}` : undefined }}
-			onClick={() => run.selected.set(n.id)}>
-			<div className={styles.grow}>
-				<div className={styles.row}>
-					<Text weight="semibold" truncate wrap={false}>{nodeName(n.path)}</Text>
-					<Badge size="small" appearance="tint" color={stateIntent(n.state)}>{t(`run.state.${n.state}`)}</Badge>
-					<Caption1 className={styles.hint}>{n.engine}</Caption1>
-				</div>
-				{n.peer ? <div><IdText id={n.peer} keep={12} peer /></div> : null}
-				{n.addresses.map((a) => <Caption1 key={a} className={styles.mono} style={{ display: "block" }}>{a}</Caption1>)}
-				<Caption1 className={styles.hint} style={{ display: "block" }}>
-					{t("run.since", { time: timeText(n.sinceMs) })}{n.exit !== null ? ` · ${t("run.exit", { code: n.exit })}` : ""}
-				</Caption1>
-				{n.error ? <Caption1 className={styles.error} style={{ display: "block" }}>{t(`error.${n.error.code}`, n.error.params)}</Caption1> : null}
-				<div className={styles.row} style={{ paddingTop: 4 }}>
-					{active ? (
-						<Button size="small" icon={<StopRegular />} disabled={action.busy}
-							onClick={(e) => { e.stopPropagation(); void action.run("run.stopped", () => run.stop(n.id)) }}>
-							{t("run.stop")}
-						</Button>
-					) : null}
-					{n.state === "running" ? (
-						<Tooltip content={n.local ? t("run.connectHint") : t("run.noLocal")} relationship="description">
-							<Button size="small" icon={<PlugConnectedRegular />} disabled={!n.local || action.busy}
-								onClick={(e) => { e.stopPropagation(); void action.run("run.connected", () => network.connect({ kind: "local", node: n.path })) }}>
-								{t("run.connect")}
-							</Button>
-						</Tooltip>
-					) : null}
-					<Button size="small" appearance="subtle" icon={<EditRegular />} onClick={(e) => { e.stopPropagation(); run.configPath.set(n.path) }}>
-						{t("run.edit")}
-					</Button>
-				</div>
-				<div onClick={(e) => e.stopPropagation()}>
-					<Switch checked={autostart} label={t("run.autostart")}
-						onChange={(_, d) => void run.setNodeAutostart({ path: n.path, engine: n.engine, program: n.program ?? undefined, modules: n.modules }, d.checked).catch(() => {})} />
-				</div>
-			</div>
-		</div>
-	)
-}
-
 /** Form for a new node (`alligator node init`). */
-function NewNode({ onCreated }: { onCreated: (path: string) => void }) {
+export function NewNode({ onCreated }: { onCreated: (path: string, node?: RunNode) => void }) {
 	const styles = useViewStyles()
 	const t = useText()
 	const run = useService(RunServiceIdentity)
@@ -86,85 +37,100 @@ function NewNode({ onCreated }: { onCreated: (path: string) => void }) {
 	const [dir, setDir] = useState("")
 	const [appKey, setAppKey] = useState("")
 	const [profile, setProfile] = useState<"pq" | "classic">("pq")
+	const profileChosen = useRef(false)
 	const [listen, setListen] = useState("")
 	const [roots, setRoots] = useState("")
+	const [from, setFrom] = useState<string>()
+	// a second node of the same network: folder suggested, app key, profile and roots from a node started here
+	useEffect(() => {
+		void run.suggestDir(t("run.dirName")).then((d) => { if (d) setDir((cur) => cur || d) })
+		const started = run.nodes.get()
+		const source = started.find((n) => n.state === "running") ?? started[0]
+		if (!source) return
+		// a free port: after the highest any node here listens on (configs and running addresses)
+		void Promise.all(started.map((n) => run.readConfig(n.path, true).then((text) => {
+			const l = (JSON.parse(text) as { listen?: unknown }).listen
+			return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : []
+		}, () => [] as string[]))).then((lists) => {
+			const own = lists[started.indexOf(source)] ?? []
+			const next = nextListen([...own, ...lists.flat(), ...started.flatMap((n) => n.addresses)])
+			if (next) setListen((cur) => cur || next)
+		})
+		void run.readConfig(source.path, true).then((text) => {
+			const c = JSON.parse(text) as { appKey?: string, profile?: string, roots?: unknown[] }
+			if (typeof c.appKey === "string") setAppKey((cur) => cur || c.appKey!)
+			// the profile only while not chosen by hand (the config arrives later than a quick click)
+			if ((c.profile === "classic" || c.profile === "pq") && !profileChosen.current) setProfile(c.profile)
+			const ids = (c.roots ?? []).map((r) => typeof r === "string" ? r : (r as { id?: string })?.id).filter((x): x is string => !!x)
+			if (ids.length) setRoots((cur) => cur || ids.join(" "))
+			setFrom(nodeName(source.path))
+		}, () => {})
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [run])
 	return (
-		<div className={styles.section}>
-			<Text weight="semibold">{t("run.newTitle")}</Text>
+		<div className={styles.section} style={{ borderTop: "none", paddingTop: 0 }}>
+			{from ? <Caption1 className={styles.hint}>{t("run.newFrom", { name: from })}</Caption1> : null}
 			<Field label={t("run.dir")} hint={t("run.dirHint")}><PathInput kind="folder" value={dir} placeholder={"C:\\…\\mein-knoten"} onChange={(_, d) => setDir(d.value)} onPick={setDir} /></Field>
-			<Field label={t("run.appKey")} hint={t("run.appKeyHint")}><SecretInput value={appKey} onChange={(_, d) => setAppKey(d.value)} /></Field>
-			<RadioGroup layout="horizontal" value={profile} onChange={(_, d) => setProfile(d.value as "pq" | "classic")}>
+			<Field label={t("run.appKey")} hint={t("run.appKeyHint")}><SecretInput value={appKey} onChange={(_, d) => setAppKey(d.value)} onGenerate={() => setAppKey(randomAppKey())} generateLabel={t("run.appKeyGenerate")} /></Field>
+			<RadioGroup layout="horizontal" value={profile} onChange={(_, d) => { profileChosen.current = true; setProfile(d.value as "pq" | "classic") }}>
 				<Radio value="pq" label="pq" />
 				<Radio value="classic" label="classic" />
 			</RadioGroup>
 			<Field label={t("run.listen")} hint={t("run.listenHint")}><Input value={listen} placeholder="/ip4/0.0.0.0/tcp/4100" onChange={(_, d) => setListen(d.value)} /></Field>
 			<Field label={t("run.roots")} hint={t("run.rootsHint")}><Input value={roots} onChange={(_, d) => setRoots(d.value)} /></Field>
-			<Button icon={<FolderAddRegular />} disabled={!dir.trim() || !appKey.trim() || action.busy}
+			<Button appearance="primary" icon={<FolderAddRegular />} disabled={!dir.trim() || !appKey.trim() || action.busy}
 				onClick={() => void action.run("run.created", async () => {
 					const path = await run.init({ dir, appKey, profile, listen: words(listen), roots: words(roots), accessTemplate: t("run.accessTemplate") })
-					onCreated(path)
+					// only on this computer (loopback listen): not announced in the local network either (like the LAN switch)
+					const config = JSON.parse(await run.readConfig(path)) as Record<string, unknown>
+					if (!lanOf(config) && config.mdns !== false) await run.writeConfig(path, JSON.stringify(withLan(config, false), null, "\t") + "\n")
+					// started right away; the app connects it by itself once it runs
+					const node = await run.start({ path, engine: "rust" }).catch(() => undefined)
+					onCreated(path, node)
 				})}>
-				{t("run.create")}
+				{t("run.createStart")}
 			</Button>
 		</div>
 	)
 }
 
-/** Panel "Started nodes": start form, the list and a new node. */
-export function RunPanel() {
+/** Starts an existing node from its `node.json` with an engine. */
+export function StartForm({ onStarted }: { onStarted: () => void }) {
 	const styles = useViewStyles()
 	const t = useText()
 	const run = useService(RunServiceIdentity)
-	const nodes = useStore(run.nodes)
-	const selected = useStore(run.selected)
-	const configPath = useStore(run.configPath)
 	const action = useAction()
-	const [path, setPath] = useState(configPath)
+	const [path, setPath] = useState("")
 	const [engine, setEngine] = useState<Engine>("rust")
 	const [program, setProgram] = useState("")
 	const [modules, setModules] = useState("")
-	const [showNew, setShowNew] = useState(false)
 	const fields = engineFields(engine)
-	useEffect(() => void run.refresh().catch(() => {}), [run])
 	return (
-		<div className={styles.root}>
-			<Caption1 className={styles.hint}>{t("run.hint")}</Caption1>
+		<div className={styles.section} style={{ borderTop: "none", paddingTop: 0 }}>
 			<Field label={t("run.path")}><PathInput kind="open" filter={NODE_JSON} value={path} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setPath(d.value)} onPick={setPath} /></Field>
-			<RadioGroup layout="horizontal" value={engine} onChange={(_, d) => setEngine(d.value as Engine)}>
-				<Radio value="rust" label="Rust" />
-				<Radio value="node" label="Node.js" />
-				<Radio value="go" label="Go" />
-			</RadioGroup>
-			<Caption1 className={styles.hint}>{t(`run.engine.${engine}`)}</Caption1>
+			<Field label={t("run.engineLabel")} hint={t(`run.engine.${engine}`)}>
+				<RadioGroup layout="horizontal" value={engine} onChange={(_, d) => setEngine(d.value as Engine)}>
+					<Radio value="rust" label="Rust" />
+					<Radio value="node" label="Node.js" />
+					<Radio value="go" label="Go" />
+				</RadioGroup>
+			</Field>
 			{fields.program ? (
 				<Field label={t("run.program")} hint={t(`run.programHint.${engine}`)}><PathInput kind="open" value={program} placeholder={t("signing.optional")} onChange={(_, d) => setProgram(d.value)} onPick={setProgram} /></Field>
 			) : null}
 			{fields.modules ? (
 				<Field label={t("run.modules")} hint={t("run.modulesHint")}><Input value={modules} placeholder="chat.ts" onChange={(_, d) => setModules(d.value)} /></Field>
 			) : null}
-			<Button appearance="primary" icon={<PlayRegular />} disabled={!path.trim() || action.busy}
-				onClick={() => void action.run("run.started", () => run.start({
-					path: path.trim(), engine,
-					program: fields.program && program.trim() ? program.trim() : undefined,
-					modules: fields.modules ? words(modules) : [],
-				}))}>
-				{t("run.start")}
-			</Button>
-			<div className={styles.section}>
-				<div className={styles.row}>
-					<Text weight="semibold" className={styles.grow}>{t("run.listTitle")}</Text>
-					{nodes.some((n) => n.state !== "running" && n.state !== "starting") ? (
-						<Tooltip content={t("run.forget")} relationship="label">
-							<Button size="small" appearance="subtle" icon={<BroomRegular />} onClick={() => void run.forget()} />
-						</Tooltip>
-					) : null}
-				</div>
-				{nodes.length === 0 ? <Caption1 className={styles.hint}>{t("run.none")}</Caption1> : null}
-				{nodes.map((n) => <RunItem key={n.id} n={n} selected={n.id === selected} />)}
+			<div>
+				<Button appearance="primary" icon={<PlayRegular />} disabled={!path.trim() || action.busy}
+					onClick={() => void action.run("run.started", () => run.start({
+						path: path.trim(), engine,
+						program: fields.program && program.trim() ? program.trim() : undefined,
+						modules: fields.modules ? words(modules) : [],
+					}), onStarted)}>
+					{t("run.start")}
+				</Button>
 			</div>
-			{showNew
-				? <NewNode onCreated={(p) => { setPath(p); run.configPath.set(p); setShowNew(false) }} />
-				: <Button appearance="subtle" icon={<AddRegular />} onClick={() => setShowNew(true)}>{t("run.newTitle")}</Button>}
 		</div>
 	)
 }
@@ -385,18 +351,16 @@ export function AppPanel() {
 	)
 }
 
-/** Registers the workspace "Run" and its panels. */
+/** Registers the panels of started nodes in the area "Nodes": output and `node.json`. */
 export function addRun(shell: IShellService): IDisposable {
 	const parts = [
-		shell.addWorkspace({ key: "run", title: "workspace.run", icon: ServerPlayRegular, order: 5, description: "workspace.run.desc" }),
-		shell.addPanel({ key: "started", title: "run.title", icon: ServerPlayRegular, content: RunPanel, defaultDock: "left", order: -10, workspaces: ["run"] }),
-		shell.addPanel({ key: "output", title: "run.outputTitle", icon: TextBulletListSquareRegular, content: OutputPanel, defaultDock: "bottom", order: 0, workspaces: ["run"] }),
-		shell.addPanel({ key: "app", title: "system.title", icon: AppsRegular, content: AppPanel, defaultDock: "right", order: 10, workspaces: ["run"] }),
+		shell.addPanel({ key: "output", title: "run.outputTitle", icon: TextBulletListSquareRegular, content: OutputPanel, defaultDock: "bottom", order: 0, workspaces: ["network"] }),
+		shell.addPanel({ key: "nodeJson", title: "run.editorTitle", icon: DocumentTextRegular, content: NodeJsonPanel, defaultDock: "right", order: 10, workspaces: ["network"] }),
 	]
 	return { dispose: () => parts.forEach((p) => p.dispose()) }
 }
 
-/** Extension "Run": start nodes, their output and node.json in their own workspace. */
+/** Extension "Run": output and node.json of started nodes. */
 export const runExtension = defineService({
 	friendlyName: "run",
 	consumes: [ShellServiceIdentity],

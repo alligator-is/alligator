@@ -121,8 +121,13 @@
           "kind": 0
         },
         {
+          "name": "w",
+          "id": 1048575,
+          "kind": 0
+        },
+        {
           "name": "z",
-          "id": 1048576,
+          "id": 2097152,
           "kind": 0
         },
         {
@@ -133,12 +138,13 @@
       ],
       "sorted_names": [
         "max",
+        "w",
         "x",
         "y",
         "z"
       ],
-      "hex": "8483636d61781b001fffffffffffff00836178170083617918180083617a1a0010000000",
-      "manifest_hash": "378d3e9df0c1ec3a489d8d31c4de0220"
+      "hex": "8583636d61781b001fffffffffffff008361771a000fffff00836178170083617918180083617a1a0020000000",
+      "manifest_hash": "95f53a442d643aa923b8ee4c68b9fcae"
     },
     {
       "name": "UTF-8 instead of UTF-16",
@@ -234,6 +240,14 @@
       "reason": "ID 2^53"
     },
     {
+      "hex": "818361611a0010000000",
+      "reason": "ID 2^20 (protocol, EL22)"
+    },
+    {
+      "hex": "818361611a001fffff00",
+      "reason": "ID 2^21 - 1 (protocol, EL22)"
+    },
+    {
       "hex": "828364f09f988008008363efbda10900",
       "reason": "sorted by UTF-16 instead of UTF-8"
     },
@@ -286,6 +300,26 @@
         }
       ],
       "reason": "ID 0 is $manifest"
+    },
+    {
+      "methods": [
+        {
+          "name": "a",
+          "id": 7,
+          "kind": 0
+        }
+      ],
+      "reason": "ID 7 is $invite"
+    },
+    {
+      "methods": [
+        {
+          "name": "a",
+          "id": 1048576,
+          "kind": 0
+        }
+      ],
+      "reason": "ID 2^20 (protocol, EL22)"
     },
     {
       "methods": [

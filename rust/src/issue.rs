@@ -221,10 +221,14 @@ pub fn restriction_code(r: &Restriction) -> Result<String, IssueError> {
 /// Issues a token (8.3) with the root's Ed25519 key; in profile `pq` with seal over
 /// revocation ID 0 and the root's ML-DSA key (8.11). Checks the result with the precheck (8.2).
 pub fn issue_token(root: &Root, g: &Grant) -> Result<TokenBundle, IssueError> {
-    let code = grant_code(g)?;
+    issue_code(root, &grant_code(g)?)
+}
+
+/// Issues a token with the given authority block code, like [`issue_token`] (8.2, 8.3, 8.11).
+pub fn issue_code(root: &Root, code: &str) -> Result<TokenBundle, IssueError> {
     let key = PrivateKey::from_bytes(&root.seed, Algorithm::Ed25519).map_err(token_err)?;
     let t = Biscuit::builder()
-        .code(code.as_str())
+        .code(code)
         .and_then(|b| b.build(&key))
         .map_err(token_err)?;
     let token = t.to_vec().map_err(token_err)?;

@@ -23,10 +23,12 @@ func isLocalAddr(a net.Addr) bool {
 // allowed (11.1). Who may access it is governed by the operating system.
 func ServeLocal(ctx context.Context, ln net.Listener, svc *Service, cfg NodeConfig) error {
 	cfg.RPC.Access = nil
+	cfg.RPC.Invite = nil // no $invite over the local transport (PLANUNG EL11)
 	if f := cfg.RPCFunc; f != nil {
 		cfg.RPCFunc = func() RPCConfig {
 			r := f()
 			r.Access = nil
+			r.Invite = nil
 			return r
 		}
 	}

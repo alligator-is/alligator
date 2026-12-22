@@ -5,26 +5,28 @@
  * read only where a person would copy a value (root ID file, token file, revocation file).
  *
  * Per profile (pq, then classic), in a fresh temp folder:
- * 1. Signing: a new root file.
- * 2. Run: three new nodes with this root (TS with a module `hello`, Go, Rust); in the editor of
- *    `node.json` `"mdns": false` (no multicast in the test), saved; started; connected locally.
- * 3. Managing over the local transport: roots of the node, a config change.
- * 4. Signing: tickets of the nodes, a token for this app (`admin.` and `hello`).
- * 5. Network: without token no connection; with the token connected, `admin.status` and `hello`
- *    allowed, `admin.roots.*` 403 (takeover protection, SPEC 11.1).
- * 6. Signing: the token revoked; the revocation given to each node (locally); then every call over
- *    the open connections 403 (SPEC 8.10).
- * 7. Everything closed, nodes stopped, root locked.
+ * 1. Access → Manage master keys: a new root file.
+ * 2. Nodes → New: three nodes with this root on 127.0.0.1 (the app writes `"mdns": false` for them);
+ *    TS (module `hello`) and Go stopped and started again with their engine; each connects by itself.
+ * 3. Managing over the local transport (details in the middle): roots, a config change; streams with
+ *    files on TS; the QR ticket.
+ * 4. Access: per node a group "verwalten" (prefix `admin.`) and an invitation for this app with it
+ *    (and `hello` on TS), copied from the dialog.
+ * 5. Connect a device: without permission refused; with the invitation connected, `admin.status`
+ *    and `hello` allowed, `admin.roots.*` 403 (takeover protection, SPEC 11.1).
+ * 6. Access → Revoke: the three permissions; then every call over the open connections 403 (SPEC 8.10).
+ * 7. The overview; everything closed, nodes stopped, root locked.
  *
  *   npm run acceptance                              (builds app, command and Go engine first)
  *   npm run acceptance -- --no-build --profile pq
+ *   ACCEPTANCE_HELP_SHOTS=1 npm run acceptance   (pictures for the help guides into ui/public/help, then build again)
  *
  * The app must not be running (WebView2 would reuse its browser process without the DevTools port).
  * Nodes listen only on 127.0.0.1.
  */
 import assert from "node:assert/strict"
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -123,7 +125,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Runs `code` (an expression, may await) in the page; exceptions come back as errors. */
 async function page<T = unknown>(code: string): Promise<T> {
-	const r = await send("Runtime.evaluate", { expression: `(async () => { if (!window.__acc) { ${HELPERS} } const A = window.__acc; return (${code}) })()`, awaitPromise: true, returnByValue: true })
+	const r = await send("Runtime.evaluate", { expression: `(async () => { while (!document.body) await new Promise((r) => setTimeout(r, 50)); if (!window.__acc) { ${HELPERS} } const A = window.__acc; return (${code}) })()`, awaitPromise: true, returnByValue: true })
 	const ex = r.result?.exceptionDetails
 	if (ex) throw new Error(ex.exception?.description?.split("\n")[0] ?? ex.text)
 	return r.result?.result?.value as T
@@ -136,7 +138,8 @@ const HELPERS = String.raw`window.__acc = (() => {
 	const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 	const seen = []
 	new MutationObserver((list) => {
-		for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1 && n.textContent) seen.push(norm(n.textContent))
+		// the log view repeats the messages of the app: not counted as new ones
+		for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1 && n.textContent && !n.closest("[data-log-view]")) seen.push(norm(n.textContent))
 	}).observe(document.body, { childList: true, subtree: true })
 	async function until(f, what, ms = 20000) {
 		const end = Date.now() + ms
@@ -165,12 +168,17 @@ const HELPERS = String.raw`window.__acc = (() => {
 		el.dispatchEvent(new Event("input", { bubbles: true }))
 	}
 	const enabled = (b) => !b.disabled && b.getAttribute("aria-disabled") !== "true"
-	const buttons = (text, root = document) => [...root.querySelectorAll("button,[role=tab],[role=option]")]
+	const buttons = (text, root = document) => [...root.querySelectorAll("button,[role=tab],[role=option],[role=menuitem]")]
 		// Fluent tabs hold their text twice (the second reserves the width of bold text)
 		.filter((b) => visible(b) && [norm(b.innerText), norm(b.textContent), b.getAttribute("aria-label")]
 			.some((x) => x === text || x === text + text || x === text + " " + text))
 	async function click(text, root) {
 		const b = await until(() => buttons(text, root).find(enabled), "button " + text)
+		b.click()
+	}
+	/** Clicks the last button with this text (the one in a form below a button of the same name). */
+	async function clickLast(text) {
+		const b = await until(() => buttons(text).filter(enabled).at(-1), "button " + text)
 		b.click()
 	}
 	async function radio(text) {
@@ -185,6 +193,18 @@ const HELPERS = String.raw`window.__acc = (() => {
 		if (tab.getAttribute("aria-selected") !== "true") tab.click()
 		await until(() => tab.getAttribute("aria-selected") === "true", "panel open " + title, 3000)
 		await sleep(150)
+	}
+	/** Opens a fold-out section ("Details") by its title, if it is closed. */
+	async function details(title) {
+		const b = await until(() => [...document.querySelectorAll("[data-details] > button[aria-expanded]")].find((b) => visible(b) && norm(b.innerText) === title), "section " + title)
+		if (b.getAttribute("aria-expanded") !== "true") b.click()
+		await sleep(200)
+	}
+	/** Ticks a checkbox by its label text, if it is not ticked. */
+	async function check(text) {
+		const l = await until(() => [...document.querySelectorAll("label")].find((l) => visible(l) && norm(l.textContent) === text), "checkbox " + text)
+		const box = document.getElementById(l.htmlFor)
+		if (!box.checked) box.click()
 	}
 	/** The smallest visible element whose text contains all parts. */
 	function box(...parts) {
@@ -204,7 +224,7 @@ const HELPERS = String.raw`window.__acc = (() => {
 			.catch((e) => { throw e })
 	}
 	const text = () => document.body.innerText
-	return { norm, visible, sleep, until, field, set, click, radio, panel, box, mark, expect, text, seen }
+	return { norm, visible, sleep, until, field, set, click, clickLast, radio, panel, details, check, box, mark, expect, text, seen }
 })(); true`
 
 // ---------------------------------------------------------------------------------------------
@@ -236,6 +256,30 @@ async function act(code: string, success: string | string[], failures = FAILED):
 	return page<string>(`A.expect(${from}, ${q([success].flat())}, ${q(failures)})`)
 }
 
+/**
+ * ACCEPTANCE_HELP_SHOTS=1: pictures for the guides of the help workspace (pq only), into ui/public/help
+ * (not checked in; the next build takes them). `selector`: a part of the page, else the whole window.
+ */
+const HELP_DIR = process.env.ACCEPTANCE_HELP_SHOTS ? join(ui, "public", "help") : ""
+async function helpShot(profile: string, id: string, selector?: string): Promise<void> {
+	if (!HELP_DIR || profile !== "pq") return
+	await sleep(400)
+	const clip = selector ? await page<{ x: number, y: number, width: number, height: number }>(`(async () => {
+		const e = ${selector}
+		e.scrollIntoView({ block: "nearest" })
+		await A.sleep(300)
+		const r = e.getBoundingClientRect()
+		return { x: Math.max(0, r.x - 8), y: Math.max(0, r.y - 8), width: Math.min(innerWidth, r.width + 16), height: Math.min(innerHeight, r.height + 16) }
+	})()`) : undefined
+	// messages of earlier steps would cover the picture: hidden while it is taken
+	await page(`(() => { const s = document.createElement("style"); s.id = "__noToasts"; s.textContent = ".fui-Toast, .fui-Toaster, [data-toaster] { visibility: hidden !important }"; document.head.append(s); return 1 })()`)
+	await sleep(150)
+	const r = await send("Page.captureScreenshot", { format: "png", ...(clip ? { clip: { ...clip, scale: 1 } } : {}) })
+	await page(`(document.getElementById("__noToasts")?.remove(), 1)`)
+	mkdirSync(HELP_DIR, { recursive: true })
+	writeFileSync(join(HELP_DIR, `${id}.png`), Buffer.from(r.result.data, "base64"))
+}
+
 let stepNo = 0
 async function step<T>(name: string, f: () => Promise<T>): Promise<T> {
 	stepNo++
@@ -243,6 +287,7 @@ async function step<T>(name: string, f: () => Promise<T>): Promise<T> {
 	try {
 		const r = await f()
 		console.log(`  ✔ ${stepNo}. ${name} (${Date.now() - started} ms)`)
+		if (process.env.ACCEPTANCE_TRACE) console.log(`    tab: ${await page<string>(`[...document.querySelectorAll("[role=tab][aria-selected=true]")].map((t) => t.innerText.trim()).join("|")`)}`)
 		return r
 	} catch (e) {
 		console.log(`  ✖ ${stepNo}. ${name}`)
@@ -308,41 +353,29 @@ async function formArgs(method: string, args: unknown[]): Promise<void> {
 	await sleep(150)
 }
 
-/** Clicks into the visible Monaco editor and presses keys (names like `ctrl+End`, `End`, `Up`). */
-/** Clicks into the visible editor (its middle: not on the shadow at the top when it is scrolled), then presses the keys. */
-async function editorKeys(...keys: string[]): Promise<void> {
-	const rect = await page<{ x: number, y: number }>(`(async () => { const e = [...document.querySelectorAll(".monaco-editor")].find(A.visible); e.scrollIntoView({ block: "center" }); await A.sleep(200); const r = e.getBoundingClientRect(); return { x: r.x + 80, y: r.y + r.height / 2 } })()`)
-	for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x: rect.x, y: rect.y, button: "left", clickCount: 1 })
-	const codes: Record<string, [string, number]> = { Home: ["Home", 36], End: ["End", 35], Up: ["ArrowUp", 38], Down: ["ArrowDown", 40], a: ["KeyA", 65], Delete: ["Delete", 46], Backspace: ["Backspace", 8] }
-	const mod = process.platform === "darwin" ? 4 : 2
-	for (const k of keys) {
-		const ctrl = k.startsWith("ctrl+")
-		const name = ctrl ? k.slice(5) : k
-		const [code, vk] = codes[name]
-		const p = { key: name.length === 1 ? name : code.replace("Arrow", "Arrow"), code, windowsVirtualKeyCode: vk, modifiers: ctrl ? mod : 0 }
-		await send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...p })
-		await send("Input.dispatchKeyEvent", { type: "keyUp", ...p })
-	}
+/** Free TCP ports on 127.0.0.1 (the nodes get fixed ports: the tickets of the invitations need them). */
+async function freePorts(n: number): Promise<number[]> {
+	const { createServer } = await import("node:net")
+	const servers = await Promise.all(Array.from({ length: n }, () => new Promise<import("node:net").Server>((res) => { const s = createServer(); s.listen(0, "127.0.0.1", () => res(s)) })))
+	const ports = servers.map((s) => (s.address() as { port: number }).port)
+	await Promise.all(servers.map((s) => new Promise((r) => s.close(r))))
+	return ports
 }
 
-/** Types text into the focused editor (Monaco handles it like typing: indentation, closing brackets). */
-async function typeText(text: string): Promise<void> {
-	await send("Input.insertText", { text })
-	await sleep(300)
-}
+const ENGINE_LABEL: Record<Lang, string> = { ts: "Node.js", go: "Go", rust: "Rust" }
 
 async function acceptance(profile: "pq" | "classic", base: string): Promise<void> {
 	console.log(`\nProfil ${profile}`)
 	const dir = join(base, profile)
 	mkdirSync(dir, { recursive: true })
 	const rootFile = join(dir, "netz.root")
-	const tokenFile = join(dir, "app.token")
 	writeFileSync(join(dir, "hello.ts"), MODULE)
+	const ports = await freePorts(LANGS.length)
 
-	// 1. a fresh root
-	const rootId = await step("Root-Datei neu erstellen (Signieren)", async () => {
-		await workspace("workspace.sign")
-		await page(`A.panel(${q(t("signing.keys"))})`)
+	// 1. a fresh root, in "Access" → "Manage master keys"
+	const rootId = await step("Hauptschlüssel neu erstellen (Zugang → Hauptschlüssel verwalten)", async () => {
+		await workspace("workspace.access")
+		await page(`A.details(${q(t("details.keys"))})`)
 		await page(`A.radio(${q(t("signing.modeCreate"))})`)
 		await page(`A.set(${q(t("signing.rootFile"))}, ${q(rootFile)})`)
 		await page(`A.radio(${q(t(profile === "pq" ? "signing.profilePq" : "signing.profileClassic"))})`)
@@ -350,88 +383,79 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await page(`A.set(${q(t("signing.passphraseRepeat"))}, ${q(PASSPHRASE)})`)
 		await act(`A.click(${q(t("signing.create"))})`, t("signing.rootCreated"))
 		const id = readFileSync(rootFile + ".id", "utf8").trim()
-		await page(`A.until(() => A.text().includes(${q(id.slice(0, 14))}), "root in the list")`)
+		await page(`A.until(() => document.querySelector(${q(`[data-id="${id}"]`)}), "root in the list")`)
 		return id
 	})
 
-	// 2. three nodes
+	/** The row of a node in the panel "Nodes": on this computer (`here`, by folder) or over the network (by peer). */
+	const row = (n: { lang: Lang, peer?: string }, where: "here" | "network") => where === "here"
+		? `A.until(() => [...document.querySelectorAll("[role=option][data-node]")].find((o) => A.visible(o) && o.innerText.includes(${q(`knoten-${n.lang}`)}) && o.innerText.includes(${q(t("run.state.running"))})), "row knoten-${n.lang}", 60000)`
+		// the node is one row; its connection over the network is the button "over the network" in it
+		: `A.until(() => [...document.querySelectorAll("[role=option][data-node]")].filter((o) => A.visible(o) && o.querySelector(${q(`[data-id="${n.peer}"]`)})).map((o) => o.querySelector("[data-way-kind=network]")).find(Boolean), "network way of ${n.lang}", 30000)`
+	/** Selects a node in "Nodes" (and waits until the middle shows it). */
+	const select = async (n: { lang: Lang, peer?: string }, where: "here" | "network") => {
+		await workspace("workspace.network")
+		await page(`A.panel(${q(t("nodes.title"))})`)
+		await page(`(async () => { const o = await ${row(n, where)}; o.click() })()`)
+		if (n.peer) await page(`A.until(() => document.querySelector(${q(`[data-center=network] [data-id="${n.peer}"]`)}), "node in the middle")`)
+		await sleep(200)
+	}
+	/** Opens one of the forms below the list of nodes, if it is not open (the field tells). */
+	const pane = async (button: string, field: string) => {
+		const open = await page<boolean>(`(() => { try { return !!A.field(${q(field)}) } catch { return false } })()`)
+		if (!open) await page(`A.click(${q(button)})`)
+		await page(`A.until(() => { try { return !!A.field(${q(field)}) } catch { return false } }, "form with ${field}")`)
+	}
+
+	// 2. three nodes: created (they start with Rust), TS and Go then started again with their engine
 	const nodes: NodeInfo[] = []
-	for (const lang of LANGS) {
+	for (const [i, lang] of LANGS.entries()) {
 		const nodeDir = join(dir, `knoten-${lang}`)
 		const json = join(nodeDir, "node.json")
-		await step(`Knoten ${lang}: neu erstellen, mdns im Editor aus, speichern`, async () => {
-			await workspace("workspace.run")
-			await page(`A.panel(${q(t("run.title"))})`)
-			const open = await page<boolean>(`(() => { try { return !!A.field(${q(t("run.dir"))}) } catch { return false } })()`)
-			if (!open) await page(`A.click(${q(t("run.newTitle"))})`)
+		const addr = `/ip4/127.0.0.1/tcp/${ports[i]}`
+		await step(`Knoten ${lang}: neu anlegen und starten (nur 127.0.0.1, dann ohne mDNS)`, async () => {
+			await workspace("workspace.network")
+			await page(`A.panel(${q(t("nodes.title"))})`)
+			await pane(t("nodes.newOne"), t("run.dir"))
 			await page(`A.set(${q(t("run.dir"))}, ${q(nodeDir)})`)
 			await page(`A.set(${q(t("run.appKey"))}, ${q(APP_KEY)})`)
 			await page(`A.radio(${q(profile)})`)
-			await page(`A.set(${q(t("run.listen"))}, "/ip4/127.0.0.1/tcp/0")`)
+			await page(`A.set(${q(t("run.listen"))}, ${q(addr)})`)
 			await page(`A.set(${q(t("run.roots"))}, ${q(rootId)})`)
-			await act(`A.click(${q(t("run.create"))})`, t("run.created"))
-			// the new node.json is in the editor
-			// in the middle of the workspace (no dock tab): nothing to open
-			await sleep(150)
-			// the editor loads the new file (the path field shows it), then the text
-			await page(`A.until(() => [...document.querySelectorAll("input")].some((i) => A.visible(i) && i.value === ${q(json)})
-				&& [...document.querySelectorAll(".monaco-editor")].some((e) => A.visible(e) && e.innerText.includes(${q(profile)})), "editor with the new node.json")`)
-			await sleep(400)
-			// after the last value (the line before the closing brace) like a person would type it
-			const before = readFileSync(json, "utf8")
-			assert.match(before, /"access": "access\.datalog"\n}\n?$/, "node.json does not end with access")
-			// the editor stays open in the middle: if the new file arrives only after typing, it replaces the text; type again
-			for (let attempt = 0; attempt < 3; attempt++) {
-				await editorKeys("ctrl+End", ...(before.endsWith("\n") ? ["Up", "Up"] : ["Up"]), "End")
-				await typeText(`,\n"mdns": false`)
-				await sleep(600)
-				const typed = await page<boolean>(`[...document.querySelectorAll(".monaco-editor")].some((e) => A.visible(e) && /"mdns":\\s*false/.test(e.innerText.replace(/\\u00a0/g, " ")))`)
-				if (typed) break
-			}
-			await act(`A.click(${q(t("run.save"))})`, t("run.saved"))
+			await act(`A.click(${q(t("run.createStart"))})`, t("run.created"))
 			const saved = JSON.parse(readFileSync(json, "utf8"))
-			assert.equal(saved.mdns, false, "mdns not saved as false")
+			assert.equal(saved.mdns, false, "a node only on 127.0.0.1 must not announce itself (mdns false)")
 			assert.deepEqual(saved.roots, [rootId])
+			await page(row({ lang }, "here"))
 		})
-		const info = await step(`Knoten ${lang}: starten (Engine ${lang === "ts" ? "Node.js mit Modul" : lang === "go" ? "Go" : "Rust"}) und lokal verbinden`, async () => {
-			await page(`A.panel(${q(t("run.title"))})`)
-			await page(`A.set(${q(t("run.path"))}, ${q(json)})`)
-			await page(`A.radio(${q(lang === "ts" ? "Node.js" : lang === "go" ? "Go" : "Rust")})`)
-			if (lang === "ts") {
-				await page(`A.set(${q(t("run.program"))}, ${q(TS_ENGINE)})`)
-				await page(`A.set(${q(t("run.modules"))}, ${q(join(dir, "hello.ts"))})`)
-			}
-			if (lang === "go") await page(`A.set(${q(t("run.program"))}, ${q(GO_ENGINE)})`)
-			await act(`A.click(${q(t("run.start"))})`, t("run.started"))
-			const name = `knoten-${lang}`
-			const [shown, peer] = await page<[string, string]>(`A.until(() => { const b = A.box(${q(name)}, ${q(t("run.state.running"))}, "127.0.0.1", ${q(t("run.connect"))}); return [b.innerText, b.querySelector("[data-id]")?.dataset.id] }, "${name} running", 60000)`)
-			const addr = shown.match(/(?:\/ip4\/)?127\.0\.0\.1(?::|\/tcp\/)(\d+)/)
-			assert.ok(addr && peer, `no address or peer in: ${shown}`)
-			await act(`(async () => { const b = A.box(${q(name)}, ${q(t("run.state.running"))}, ${q(t("run.connect"))}); await A.click(${q(t("run.connect"))}, b) })()`, t("run.connected"))
-			return { lang, dir: nodeDir, json, peer, addr: `/ip4/127.0.0.1/tcp/${addr[1]}`, ticket: "" }
+		if (lang !== "rust") {
+			await step(`Knoten ${lang}: stoppen und mit ${ENGINE_LABEL[lang]} starten`, async () => {
+				await act(`(async () => { const o = await ${row({ lang }, "here")}; await A.click(${q(t("run.stop"))}, o) })()`, t("run.stopped"))
+				await pane(t("nodes.startOne"), t("run.path"))
+				await page(`A.set(${q(t("run.path"))}, ${q(json)})`)
+				await page(`A.radio(${q(ENGINE_LABEL[lang])})`)
+				await page(`A.set(${q(t("run.program"))}, ${q(lang === "ts" ? TS_ENGINE : GO_ENGINE)})`)
+				if (lang === "ts") await page(`A.set(${q(t("run.modules"))}, ${q(join(dir, "hello.ts"))})`)
+				await act(`A.clickLast(${q(t("run.start"))})`, t("run.started"))
+				// the stopped run is gone from the list
+				await page(`(async () => { const b = [...document.querySelectorAll("button[aria-label]")].find((b) => A.visible(b) && b.getAttribute("aria-label") === ${q(t("run.forget"))}); b?.click(); return true })()`)
+			})
+		}
+		const peer = await step(`Knoten ${lang}: läuft und ist von selbst verbunden`, async () => {
+			const id = await page<string>(`(async () => { const o = await ${row({ lang }, "here")}; return A.until(() => o.querySelector("[data-id]")?.dataset.id, "peer of knoten-${lang}") })()`)
+			await select({ lang, peer: id }, "here")
+			return id
 		})
-		nodes.push(info)
+		nodes.push({ lang, dir: nodeDir, json, peer, addr, ticket: "" })
 	}
 
-	/** Selects a connected node in the list "Nodes" (local or over the network). */
-	const select = async (n: NodeInfo, kind: "local" | "network") => {
-		await page(`A.panel(${q(t("nodes.title"))})`)
-		await page(`(async () => {
-			const o = await A.until(() => [...document.querySelectorAll("[role=option]")].find((o) => A.visible(o)
-				&& o.querySelector(${q(`[data-id="${n.peer}"]`)}) && o.innerText.includes(${q(t("nodes.kind." + kind))})), "node ${n.lang} ${kind}")
-			o.click()
-		})()`)
-		await sleep(300)
-	}
-
-	// 3. managing locally
+	// 3. managing locally: the node's details in the middle
 	for (const n of nodes) {
-		await step(`Knoten ${n.lang} lokal verwalten: Roots, Konfiguration ändern`, async () => {
-			await workspace("workspace.access")
-			await select(n, "local")
-			await page(`A.panel(${q(t("roots.title"))})`)
-			await page(`A.until(() => A.text().includes(${q(rootId.slice(0, 10))}), "root of the node")`)
-			await page(`A.panel(${q(t("config.title"))})`)
+		await step(`Knoten ${n.lang} lokal verwalten: Hauptschlüssel sichtbar, Einstellung ändern`, async () => {
+			await select(n, "here")
+			await page(`A.details(${q(t("details.roots"))})`)
+			await page(`A.until(() => document.querySelector(${q(`[data-details=roots] [data-id="${rootId}"]`)}) || [...document.querySelectorAll("[data-details=roots]")].some((d) => d.innerText.includes(${q(rootId.slice(0, 10))})), "root of the node")`)
+			await page(`A.details(${q(t("details.config"))})`)
 			await page(`A.set(${q(t("config.changes"))}, "limits.admissionS=7")`)
 			await act(`A.click(${q(t("config.save"))})`, t("config.saved"))
 			await page(`A.until(() => /limits\\.admissionS\\s*7/.test(A.text()), "new value in the table")`)
@@ -444,22 +468,20 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		const data = Buffer.alloc(100_000, 7)
 		const inFile = join(dir, "upload.bin"), outFile = join(dir, "download.bin")
 		writeFileSync(inFile, data)
-		await workspace("workspace.network")
-		await select(ts, "local")
-		await page(`A.panel(${q(t("methods.title"))})`)
-		await page(`(async () => { const o = await A.until(() => [...document.querySelectorAll("[role=listbox] > *")].find((x) => A.visible(x) && A.norm(x.innerText).split(" ")[0] === "upload"), "method upload"); o.click() })()`)
+		await select(ts, "here")
+		await chooseMethod("upload")
 		await page(`A.until(() => document.querySelector("[data-stream=upload]"), "stream form")`)
 		await page(`A.set(${q(t("stream.inFile"))}, ${q(inFile)})`)
 		let from = await page<number>("A.mark()")
-		await page(`A.click(${q(t("methods.start"))})`)
+		await page(`A.click(${q(t("methods.start"))}, document.querySelector("[data-stream=upload]"))`)
 		const up = await page<string>(`A.expect(${from}, [${q(t("methods.result"))}], [${q(t("methods.callFailed"))}])`)
 		assert.ok(up.includes("100000"), `upload result: ${up}`)
-		await page(`(async () => { const o = await A.until(() => [...document.querySelectorAll("[role=listbox] > *")].find((x) => A.visible(x) && A.norm(x.innerText).split(" ")[0] === "download"), "method download"); o.click() })()`)
+		await chooseMethod("download")
 		await page(`A.until(() => document.querySelector("[data-stream=download]"), "stream form")`)
 		await formArgs("download", [5500])
 		await page(`A.set(${q(t("stream.outFile"))}, ${q(outFile)})`)
 		from = await page<number>("A.mark()")
-		await page(`A.click(${q(t("methods.start"))})`)
+		await page(`A.click(${q(t("methods.start"))}, document.querySelector("[data-stream=download]"))`)
 		const down = await page<string>(`A.expect(${from}, [${q(t("methods.result"))}], [${q(t("methods.callFailed"))}])`)
 		assert.ok(down.includes("5500"), `download result: ${down}`)
 		const got = readFileSync(outFile)
@@ -467,59 +489,111 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		assert.equal(got[1000], 1000 % 251)
 	})
 
-	// 4. tickets and the token for this app
-	for (const n of nodes) {
-		n.ticket = await step(`Ticket für Knoten ${n.lang}`, async () => {
-			await workspace("workspace.sign")
-			await page(`A.panel(${q(t("signing.ticketTitle"))})`)
-			await page(`A.set(${q(t("signing.nodeJson"))}, ${q(n.json)})`)
-			await page(`A.set(${q(t("signing.addrs"))}, ${q(n.addr)})`)
-			await act(`A.click(${q(t("signing.ticketCreate"))})`, t("signing.ticketCreated"))
-			// shown shortened; the whole ticket is what the copy button copies
-			return page<string>(`A.until(() => [...document.querySelectorAll("[data-long^=alg1]")].find(A.visible)?.dataset.long, "ticket text")`)
-		})
-	}
-	const token = await step("Token für diese App ausstellen (admin. und hello)", async () => {
-		// in the middle of the workspace (no dock tab)
-		await sleep(150)
-		await page(`A.click(${q(t("signing.thisApp"))})`)
-		const holder = await page<string>(`A.field(${q(t("signing.holder"))}).value`)
-		assert.match(holder, /^[a-z2-7]{20,}$/, "holder is no peer ID")
-		await page(`A.set(${q(t("signing.rights"))}, "hello")`)
-		await page(`A.set(${q(t("signing.prefixes"))}, "admin.")`)
-		await page(`A.set(${q(t("signing.outFile"))}, ${q(tokenFile)})`)
-		await act(`A.click(${q(t("signing.issue"))})`, head("signing.issuedInfo"))
-		return readFileSync(tokenFile, "utf8").trim()
+	// 3c. the QR ticket of the selected node
+	await step("QR-Ticket des Knotens ts (Knopf in der Knoten-Ansicht)", async () => {
+		await select(ts, "here")
+		await page(`A.click(${q(t("center.qrTicket"))})`)
+		const ticket = await page<string>(`A.until(() => [...document.querySelectorAll("[data-long^=alg1]")].find(A.visible)?.dataset.long, "ticket in the dialog")`)
+		assert.match(ticket, /^alg1[a-z2-7]+$/)
+		await page(`A.until(() => [...document.querySelectorAll("[role=dialog] img")].some(A.visible), "QR code")`)
+		await helpShot(profile, "address", `[...document.querySelectorAll("[role=dialog]")].find(A.visible)`)
+		await page(`A.click(${q(t("settings.close"))})`)
 	})
 
-	// 5. over the network
-	const connectNet = async (n: NodeInfo, tokens: string) => {
+	// 4. per node a group "verwalten" (prefix admin.) and an invitation for this app (that group, hello on TS)
+	for (const n of nodes) {
+		n.ticket = await step(`Knoten ${n.lang}: Gruppe „verwalten“ (admin.) und Einladung für diese App`, async () => {
+			await select(n, "here")
+			await workspace("workspace.access")
+			await page(`A.until(() => document.querySelector("[data-access-section=groups]"), "groups section")`)
+			// groups belong to the network: the first node's step saves it on all connected nodes
+			if (n !== nodes[0]) {
+				await page(`A.until(() => document.querySelector('[data-access-section=groups] [data-group="verwalten"]')?.innerText.includes("admin.*"), "group from the first node")`)
+			} else {
+				await page(`A.click(${q(t("groups.new"))}, document.querySelector("[data-access-section=groups]"))`)
+				await page(`A.set(${q(t("groups.name"))}, "verwalten")`)
+				// the rights field: type an area, take the suggestion
+				await page(`(() => {
+					const el = document.querySelector("[data-rights-input]")
+					el.focus()
+					Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "admin.")
+					el.dispatchEvent(new Event("input", { bubbles: true }))
+				})()`)
+				await page(`A.until(() => [...document.querySelectorAll('[data-right="admin.*"]')].find(A.visible), "suggestion admin.*").then((o) => o.click())`)
+				await page(`A.until(() => document.querySelector("[data-rights-picker]")?.innerText.includes("admin.*"), "chip admin.*")`)
+				await act(`A.click(${q(t("groups.save"))})`, t("groups.saved"))
+				await page(`A.until(() => document.querySelector("[data-access-section=groups]")?.innerText.includes("verwalten"), "group in the list")`)
+				// saved on all connected nodes: no "missing on …"
+				await sleep(500)
+				assert.equal(await page<number>(`document.querySelectorAll("[data-group-uneven]").length`), 0, "group the same on all nodes")
+				await helpShot(profile, "groups", `document.querySelector("[data-access-section=groups]")`)
+			}
+			await sleep(300)
+			await page(`A.click(${q(t("overview.action.invite"))})`)
+			// the entry node and its address are shown; loopback nodes get the warning
+			await page(`A.until(() => document.querySelector("[data-invite-entry]")?.innerText.includes("127.0.0.1"), "entry node with its address")`)
+			assert.ok((await page<string>(`document.querySelector("[data-invite-entry]").innerText`)).includes(t("access.entryOnlyHere").slice(0, 30)), "loopback warning")
+			await page(`A.click(${q(t("access.myDevices"))})`)
+			await page(`A.click(${q(t("access.thisApp"))})`)
+			await page(`A.check("verwalten")`)
+			if (n.lang === "ts") await page(`A.check("hello")`)
+			if (n === nodes[0]) await helpShot(profile, "invite", `[...document.querySelectorAll("[role=dialog]")].find(A.visible)`)
+			await act(`A.click(${q(t("signing.sign"))})`, head("access.invited"))
+			// copied like a person would (the text on screen is masked while IDs are hidden)
+			await page(`(() => { window.__copied = ""; navigator.clipboard.writeText = async (x) => { window.__copied = x }; return true })()`)
+			await page(`A.click(${q(t("signing.copy"))}, [...document.querySelectorAll("[role=dialog]")].find(A.visible))`)
+			const text = await page<string>(`A.until(() => window.__copied, "copied invitation")`)
+			await page(`A.click(${q(t("settings.close"))})`)
+			const [ticket, token, key] = text.split(" ")
+			assert.match(ticket, /^alg1/, `invitation: ${text.slice(0, 40)}`)
+			assert.match(token, /^alt1/)
+			assert.match(key, /^key:/)
+			return text
+		})
+	}
+
+	await step("Berechtigung prüfen: Einladung einfügen, gültig, für diese App, Gruppe „verwalten“", async () => {
+		const token = nodes[0]!.ticket.split(" ")[1]!
+		await workspace("workspace.access")
+		await page(`A.details(${q(t("details.inspect"))})`)
+		await page(`(() => {
+			const el = document.querySelector("[data-token-check] input")
+			Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${q(token)})
+			el.dispatchEvent(new Event("input", { bubbles: true }))
+		})()`)
+		// checked by itself, with the own master key
+		const state = await page<string>(`A.until(() => document.querySelector("[data-token-result] [data-token-state]")?.dataset.tokenState, "result of the check", 30000)`)
+		assert.equal(state, "valid")
+		const result = await page<string>(`document.querySelector("[data-token-result]").innerText`)
+		assert.ok(result.includes(t("access.thisApp")), "holder is this app")
+		assert.ok(result.includes("verwalten"), "group in the result")
+		assert.ok(result.includes(t("tokenCheck.ownRoot")), "own master key")
+		await helpShot(profile, "check", `document.querySelector("[data-token-check]")`)
+		// ACCEPTANCE_SHOTS=<folder>: a picture of the result for the docs
+		if (process.env.ACCEPTANCE_SHOTS) {
+			await page(`(document.querySelector("[data-token-check]").scrollIntoView(), 1)`)
+			await sleep(300)
+			const r = await send("Page.captureScreenshot", { format: "png" })
+			writeFileSync(join(process.env.ACCEPTANCE_SHOTS, `token-check-${profile}.png`), Buffer.from(r.result.data, "base64"))
+		}
+	})
+
+	/** Opens "Connect a device" below the list of nodes. */
+	const connectForm = async () => {
 		await workspace("workspace.network")
 		await page(`A.panel(${q(t("nodes.title"))})`)
-		await page(`A.click(${q(t("nodes.network"))})`)
-		await page(`A.set(${q(t("nodes.ticket"))}, ${q(n.ticket)})`)
-		await page(`A.set(${q(t("nodes.peer"))}, "")`)
-		await page(`A.set(${q(t("nodes.addr"))}, "")`)
-		await page(`A.radio(${q(profile)})`)
-		await page(`A.set(${q(t("nodes.appKey"))}, ${q(APP_KEY)})`)
-		await page(`A.set(${q(t("nodes.tokens"))}, ${q(tokens)})`)
-	}
-	/** Calls a method on the selected node in the panel "Methods"; the result text, or the error. */
-	const callMethod = async (method: string, args: string): Promise<{ ok: boolean, text: string }> => {
-		await page(`A.panel(${q(t("methods.title"))})`)
-		// the method in the list (name and kind badge), by its name
-		await page(`(async () => { const o = await A.until(() => [...document.querySelectorAll("[role=listbox] > *")].find((x) => A.visible(x) && A.norm(x.innerText).split(" ")[0] === ${q(method)}), "method ${method}"); o.click() })()`)
-		await formArgs(method, JSON.parse(args) as unknown[])
-		const from = await page<number>("A.mark()")
-		await page(`A.click(${q(t("methods.call"))})`)
-		const started = Date.now()
-		const got = await page<string>(`A.expect(${from}, [${q(t("methods.result"))}, ${q(t("methods.callFailed"))}], [])`)
-		if (process.env.ACCEPTANCE_TIMES) console.log(`    ${method}: ${Date.now() - started} ms – ${got.slice(0, 120)}`)
-		return { ok: !got.includes(t("methods.callFailed")), text: got }
+		await pane(t("nodes.connectDevice"), t("nodes.invitation"))
 	}
 	for (const n of nodes) {
-		await step(`Knoten ${n.lang} über das Netz ohne Token: keine Verbindung`, async () => {
-			await connectNet(n, "")
+		await step(`Knoten ${n.lang} über das Netz ohne Berechtigung: abgewiesen`, async () => {
+			await connectForm()
+			await page(`A.set(${q(t("nodes.invitation"))}, "")`)
+			const advanced = await page<boolean>(`(() => { try { return !!A.field(${q(t("nodes.ticket"))}) } catch { return false } })()`)
+			if (!advanced) await page(`A.click(${q(t("wizard.advanced"))})`)
+			await page(`A.set(${q(t("nodes.ticket"))}, ${q(n.ticket.split(" ")[0])})`)
+			await page(`A.set(${q(t("nodes.appKey"))}, ${q(APP_KEY)})`)
+			await page(`A.set(${q(t("nodes.tokens"))}, "")`)
+			await page(`A.radio(${q(t(profile === "pq" ? "wizard.profilePq" : "wizard.profileClassic"))})`)
 			const from = await page<number>("A.mark()")
 			await page(`A.click(${q(t("nodes.connect"))})`)
 			const started = Date.now()
@@ -528,8 +602,11 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			const cause = t("error.notAdmitted", { to: "X" }).split(": ")[1].slice(0, 30)
 			assert.ok(got.includes(cause), `no clear reason: ${got}`)
 		})
-		await step(`Knoten ${n.lang} über das Netz mit Token: admin.status ja, admin.roots.* 403${n.lang === "ts" ? ", hello ja" : ""}`, async () => {
-			await connectNet(n, tokenFile)
+		await step(`Knoten ${n.lang} mit der Einladung verbinden: admin.status ja, admin.roots.* 403${n.lang === "ts" ? ", hello ja" : ""}`, async () => {
+			await connectForm()
+			await page(`A.set(${q(t("nodes.invitation"))}, ${q(n.ticket)})`)
+			await page(`A.until(() => A.text().includes(${q(head("nodes.found"))}), "invitation recognized")`)
+			if (n === nodes[0]) await helpShot(profile, "connect")
 			await act(`A.click(${q(t("nodes.connect"))})`, head("nodes.connected"))
 			await select(n, "network")
 			const status = await callMethod("admin.status", "[]")
@@ -539,30 +616,28 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			if (n.lang === "ts") {
 				const hello = await callMethod("hello", `["Alligator"]`)
 				assert.ok(hello.ok && hello.text.includes("hi Alligator"), `hello: ${hello.text}`)
+				await helpShot(profile, "try")
 			}
 		})
 	}
 
-	// 6. revoke
-	const revocation = await step("Token widerrufen (Signieren)", async () => {
-		await workspace("workspace.sign")
-		await page(`A.panel(${q(t("signing.inspectTitle"))})`)
-		await page(`A.set(${q(t("signing.token"))}, ${q(token)})`)
-		await act(`A.click(${q(t("signing.check"))})`, t("signing.checked"))
-		await page(`A.click(${q(t("signing.revoke"))})`)
-		await act(`A.click(${q(t("view.sure"))})`, head("signing.revokedInfo"))
-		const rev = readdirSync(dir).filter((f) => f.endsWith(".rev"))
-		assert.equal(rev.length, 1, `revocation files: ${rev.join(", ")}`)
-		return join(dir, rev[0])
+	// 5. revoke: "Entziehen" in Access signs the revocation and hands it to every connected node
+	await step("Die drei Rechte dieser App entziehen (Zugang → Entziehen)", async () => {
+		await workspace("workspace.access")
+		await page(`A.until(() => document.querySelector("[data-access-section=device]"), "who may do what")`)
+		await helpShot(profile, "revoke")
+		for (let i = 0; i < nodes.length; i++) {
+			await act(`A.click(${q(t("access.revoke"))}, document.querySelector("[data-access-section=device]"))`, t("access.revokedDone"))
+			await sleep(300)
+		}
+		const left = await page<number>(`[...document.querySelectorAll("[data-access-section=device] button")].filter((b) => A.visible(b) && b.innerText.includes(${q(t("access.revoke"))})).length`)
+		assert.equal(left, 0, "still something to revoke")
+		// the revoked ones on request
+		await page(`(() => { const s = [...document.querySelectorAll("input[role=switch]")].find((i) => A.visible(i) && i.closest("label, div")?.innerText.includes(${q(head("access.showOld"))})); if (s && !s.checked) s.click(); return true })()`)
+		await page(`A.until(() => document.querySelector("[data-access-section=device]")?.innerText.includes(${q(t("access.revoked"))}), "revoked in the list")`)
 	})
 	for (const n of nodes) {
-		await step(`Widerruf an Knoten ${n.lang} (lokal), danach über das Netz 403`, async () => {
-			await workspace("workspace.access")
-			await select(n, "local")
-			await page(`A.panel(${q(t("revocations.title"))})`)
-			await page(`A.set(${q(t("revocations.file"))}, ${q(revocation)})`)
-			await act(`A.click(${q(t("revocations.put"))})`, t("revocations.added"))
-			await workspace("workspace.network")
+		await step(`Knoten ${n.lang} nach dem Entziehen über das Netz: 403`, async () => {
 			await select(n, "network")
 			const status = await callMethod("admin.status", "[]")
 			assert.ok(!status.ok && status.text.includes("403"), `admin.status after revocation: ${status.text}`)
@@ -573,8 +648,8 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		})
 	}
 
-	// 6b. the overview with everything running
-	await step("Übersicht: Kennzahlen, Netz-Graph, Statuszeile, Ausgestellt", async () => {
+	// 6. the overview with everything running
+	await step("Übersicht: Kennzahlen, Netz-Graph, Knotenliste, Statuszeile", async () => {
 		await workspace("workspace.overview")
 		await page(`A.until(() => document.querySelector("[data-overview=full]"), "overview")`)
 		// six connections (local and over the network to three nodes): one point per node
@@ -582,27 +657,89 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		assert.equal(points, 3, "one point per node")
 		const tile = await page<string>(`document.querySelector(${q(`[data-tile="${t("overview.tile.connected")}"]`)}).innerText`)
 		assert.ok(/\b6\b/.test(tile), `connected tile: ${tile}`)
+		const rows = await page<number>(`document.querySelectorAll("[data-node-row]").length`)
+		assert.equal(rows, 6, "one line per connection")
 		const bar = await page<string>(`document.querySelector("[data-status=nodes]").innerText`)
 		assert.ok(bar.includes(t("statusbar.nodes", { n: 6, r: 3 })), `status bar: ${bar}`)
-		// the issued token, revoked, in the timeline (with expired and revoked ones)
-		await workspace("workspace.sign")
-		await page(`A.panel(${q(t("issued.title"))})`)
-		await page(`(() => { const s = [...document.querySelectorAll("input[role=switch]")].find((i) => A.visible(i) && i.closest("label, div")?.innerText.includes(${q(t("issued.all"))})); if (s && !s.checked) s.click(); return true })()`)
-		await page(`A.until(() => document.querySelector("[data-issued=timeline] [data-state=revoked]"), "revoked token in the timeline")`)
+		await helpShot(profile, "start")
+	})
+
+	await step("Protokoll: App und Knoten zusammen, Filter nach Warnungen", async () => {
+		await workspace("workspace.log")
+		await page(`A.until(() => document.querySelector("[data-log-view]"), "log view")`)
+		const connected = t("network.connected", { to: "" })
+		await page(`A.until(() => [...document.querySelectorAll("[data-log-row=app]")].some((r) => r.innerText.includes(${q(connected)})), "app entry for a connect")`)
+		await page(`A.until(() => document.querySelector("[data-log-row=node]"), "node entries")`)
+		// the refused admin.roots.ls calls are in the nodes' logs as warnings
+		await page(`document.querySelector("[data-log-view] [data-level=warning]").click()`)
+		await page(`A.until(() => document.querySelector("[data-log-row=node]")?.innerText.includes(${q(t("log.kind.forbidden"))}), "refused call as a warning")`)
+		await helpShot(profile, "log")
+		const quiet = await page<number>(`[...document.querySelectorAll("[data-log-row]")].filter((r) => r.innerText.includes(${q(connected)})).length`)
+		assert.equal(quiet, 0, "infos hidden with the warnings filter")
+	})
+
+	await step("Lastverteilung: Auslastung melden einschalten (Neustart), dann farbige Werte", async () => {
+		await workspace("workspace.overview")
+		await page(`A.until(() => document.querySelector("[data-load-switch]"), "nodes without load")`)
+		await act(`A.click(${q(t("overview.loadOn"))}, document.querySelector("[data-load-switch]"))`, t("overview.loadOnRestarted"))
+		await page(`A.until(() => document.querySelector("[data-overview-load] [data-load-row] [role=meter]"), "load of the restarted node", 60000)`)
+		await helpShot(profile, "load", `document.querySelector("[data-overview-load]")`)
 	})
 
 	// 7. tidy up
-	await step("Alles trennen, Knoten stoppen, Root sperren", async () => {
+	await step("Hilfe: „?“ bei Gruppen öffnet die Anleitung, Suche, „Hingehen“; Meine Knoten ohne doppelte Zeilen", async () => {
+		// every node is one row, even when the app reaches it here and over the network
+		await workspace("workspace.network")
+		await page(`A.panel(${q(t("nodes.title"))})`)
+		const peers = await page<string[]>(`[...document.querySelectorAll("[role=option][data-node]")].filter(A.visible).map((o) => o.querySelector("[data-id]")?.getAttribute("data-id") ?? "")`)
+		assert.equal(new Set(peers.filter(Boolean)).size, peers.filter(Boolean).length, "no node twice in My nodes")
+		await workspace("workspace.access")
+		await page(`A.until(() => document.querySelector("[data-help=groups]"), "? at groups").then((b) => b.click())`)
+		await page(`A.until(() => document.querySelector("[data-help-guide=groups]"), "guide on groups")`)
+		await page(`(() => { const el = document.querySelector("[data-help-view] nav input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "einladung"); el.dispatchEvent(new Event("input", { bubbles: true })) })()`)
+		await page(`A.until(() => document.querySelector("[data-help-item=invite]") && !document.querySelector("[data-help-item=load]"), "search finds the invite guide only among related")`)
+		await page(`document.querySelector("[data-help-item=invite]").click()`)
+		await page(`A.until(() => document.querySelector("[data-help-guide=invite]"), "guide on inviting")`)
+		await page(`A.click(${q(t("help.go"))}, document.querySelector("[data-help-guide=invite]"))`)
+		await page(`A.until(() => document.querySelector("[data-access-section=groups]"), "went to Access")`)
+	})
+
+	await step("Alles trennen, Knoten stoppen, Hauptschlüssel sperren", async () => {
 		await workspace("workspace.network")
 		await page(`A.panel(${q(t("nodes.title"))})`)
 		await page(`(async () => { for (let i = 0; i < 20; i++) { const b = [...document.querySelectorAll("button[aria-label]")].find((b) => A.visible(b) && b.getAttribute("aria-label") === ${q(t("nodes.disconnect"))}); if (!b) break; b.click(); await A.sleep(300) } })()`)
-		await workspace("workspace.run")
-		await page(`A.panel(${q(t("run.title"))})`)
-		for (const n of nodes) await act(`(async () => { const b = A.box(${q(`knoten-${n.lang}`)}, ${q(t("run.state.running"))}, ${q(t("run.stop"))}); await A.click(${q(t("run.stop"))}, b) })()`, t("run.stopped"))
-		await workspace("workspace.sign")
-		await page(`A.panel(${q(t("signing.keys"))})`)
+		for (const n of nodes) await act(`(async () => { const o = await ${row(n, "here")}; await A.click(${q(t("run.stop"))}, o) })()`, t("run.stopped"))
+		await workspace("workspace.access")
+		await page(`A.details(${q(t("details.keys"))})`)
 		await act(`A.click(${q(t("signing.lock"))})`, t("signing.locked"))
 	})
+}
+
+/** Selects a method in the panel "Methods"; the built-in ones are folded until opened. */
+async function chooseMethod(method: string): Promise<void> {
+	await page(`A.panel(${q(t("methods.title"))})`)
+	await page(`(async () => {
+		const find = () => [...document.querySelectorAll("[role=listbox] [role=option]")].find((x) => A.visible(x) && A.norm(x.innerText).split(" ")[0] === ${q(method)})
+		if (!find()) {
+			const fold = await A.until(() => [...document.querySelectorAll("button[aria-expanded]")].find((b) => A.visible(b) && A.norm(b.innerText).startsWith(${q(head("methods.builtIn"))})), "built-in methods")
+			if (fold.getAttribute("aria-expanded") !== "true") fold.click()
+		}
+		const o = await A.until(find, "method ${method}")
+		o.click()
+	})()`)
+	await sleep(150)
+}
+
+/** Calls a method on the selected node in the panel "Methods"; the result text, or the error. */
+async function callMethod(method: string, args: string): Promise<{ ok: boolean, text: string }> {
+	await chooseMethod(method)
+	await formArgs(method, JSON.parse(args) as unknown[])
+	const from = await page<number>("A.mark()")
+	await page(`A.click(${q(t("methods.call"))})`)
+	const started = Date.now()
+	const got = await page<string>(`A.expect(${from}, [${q(t("methods.result"))}, ${q(t("methods.callFailed"))}], [])`)
+	if (process.env.ACCEPTANCE_TIMES) console.log(`    ${method}: ${Date.now() - started} ms – ${got.slice(0, 120)}`)
+	return { ok: !got.includes(t("methods.callFailed")), text: got }
 }
 
 // ---------------------------------------------------------------------------------------------

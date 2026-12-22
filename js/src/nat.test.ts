@@ -12,7 +12,7 @@ import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 import { socketMultiaddr } from "./nat.ts";
-import { checkReach, natHelpers, observedAddrs, reachCandidates, reachRecord } from "./reach.ts";
+import { checkReach, helpersFor, natHelpers, observedAddrs, reachCandidates, reachRecord } from "./reach.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { closeRpc, createService, invokeName, isCallError, serveRpc, type RpcConn } from "./rpc.ts";
 import { runNode } from "./run.ts";
@@ -123,25 +123,40 @@ test("reachability by majority (E1–E6)", async (t) => {
 	assert.equal((await natHelpers(conns)).length, 1);
 	const observed = await observedAddrs(conns);
 	assert.equal(observed.length, 3);
-	assert.deepEqual(reachCandidates([], observed, [4001]), [], "loopback is no candidate (E2)");
+	assert.deepEqual(reachCandidates([], observed, [{ host: "0.0.0.0", port: 4001 }]), [], "loopback is no candidate (E2)");
 
 	const a = parseMultiaddr(`/ip4/127.0.0.1/tcp/${await listener(t, 3)}`);
 	const b = parseMultiaddr(`/ip4/127.0.0.1/tcp/${await freePort()}`);
-	assert.deepEqual(await checkReach(conns, [a, b]), { state: "public", reachable: [a], unreachable: [b] });
+	assert.deepEqual(await checkReach(conns, observed, [a, b]), { state: "public", reachable: [a], unreachable: [b] });
 	const c = parseMultiaddr(`/ip4/127.0.0.1/tcp/${await freePort()}`);
-	assert.equal((await checkReach(conns, [c])).state, "private");
+	assert.equal((await checkReach(conns, observed, [c])).state, "private");
 	// the same address again within a minute: 429 from every helper, so open (E6)
-	assert.equal((await checkReach(conns, [c])).state, "unknown");
-	assert.deepEqual(await checkReach(conns.slice(0, 2), [a]), { state: "unknown", reachable: [], unreachable: [] });
+	assert.equal((await checkReach(conns, observed, [c])).state, "unknown");
+	assert.deepEqual(await checkReach(conns.slice(0, 2), observed, [a]), { state: "unknown", reachable: [], unreachable: [] });
 });
 
 test("candidates and record (E2, E4)", () => {
 	const m = parseMultiaddr;
 	const record = [m("/ip4/203.0.113.5/tcp/4001"), m("/ip4/192.168.1.9/tcp/4001")];
 	const observed = [m("/ip4/198.51.100.7/tcp/53311"), m("/ip4/198.51.100.7/tcp/53999"), m("/ip4/10.0.0.2/tcp/1234")];
-	assert.deepEqual(reachCandidates(record, observed, [4001, 4002]), [m("/ip4/203.0.113.5/tcp/4001"), m("/ip4/198.51.100.7/tcp/4001"), m("/ip4/198.51.100.7/tcp/4002")]);
+	const listen = [
+		{ host: "0.0.0.0", port: 4001 },
+		{ host: "0.0.0.0", port: 4002 },
+		{ host: "::", port: 4003 },
+	];
+	assert.deepEqual(reachCandidates(record, observed, listen), [m("/ip4/203.0.113.5/tcp/4001"), m("/ip4/198.51.100.7/tcp/4001"), m("/ip4/198.51.100.7/tcp/4002")]);
+	// IPv6 only with the IPv6 ports (PLANUNG J6)
+	assert.deepEqual(reachCandidates([], [m("/ip6/2001:db8:2::10/tcp/50000"), undefined], listen), [m("/ip6/2001:db8:2::10/tcp/4003")]);
 	const r = { state: "public" as const, reachable: [m("/ip4/198.51.100.7/tcp/4001")], unreachable: [m("/ip4/203.0.113.5/tcp/4001")] };
 	assert.deepEqual(reachRecord(record, r), [m("/ip4/192.168.1.9/tcp/4001"), m("/ip4/198.51.100.7/tcp/4001")]);
+});
+
+test("helpers by observed IP (PLANUNG J5)", () => {
+	const m = parseMultiaddr;
+	const observed = [m("/ip4/198.51.100.7/tcp/1"), m("/ip6/2001:db8:2::10/tcp/2"), undefined, m("/ip6/2001:db8:2::10/tcp/3"), m("/ip4/198.51.100.7/tcp/4")];
+	assert.deepEqual(helpersFor(observed, m("/ip6/2001:db8:2::10/tcp/4100")), [1, 3]);
+	assert.deepEqual(helpersFor(observed, m("/ip4/198.51.100.7/tcp/4100")), [0, 4]);
+	assert.deepEqual(helpersFor(observed, m("/ip4/203.0.113.9/tcp/4100")), []);
 });
 
 test("admin.status shows reach and addresses (E5)", async (t) => {

@@ -102,10 +102,13 @@ pub fn create_admin(
     })
 }
 
-/// `ip:port` (IPv6 in brackets), IP in the form from 9.3.
+/// `ip:port` (IPv6 in brackets), IP in the form from 9.3; port 0 (unknown behind a WebSocket
+/// proxy, SPEC 3.1) gives only the IP, as in Go and TS.
 pub fn address_text(a: &SocketAddr) -> String {
     let ip = canonical_ip(&a.ip().to_string()).unwrap_or_else(|| a.ip().to_string());
-    if ip.contains(':') {
+    if a.port() == 0 {
+        ip
+    } else if ip.contains(':') {
         format!("[{ip}]:{}", a.port())
     } else {
         format!("{ip}:{}", a.port())
@@ -257,12 +260,12 @@ pub fn peer_value(r: &PeerRecord, end: Option<i64>) -> Value {
 /// Queue of a live stream: the producer appends without blocking, the handler
 /// sends with credit.
 #[derive(Default)]
-struct Feed {
+pub(crate) struct Feed {
     items: Mutex<(Vec<Value>, bool)>,
     wake: Notify,
 }
 
-fn push(f: &Feed, v: Value) {
+pub(crate) fn push(f: &Feed, v: Value) {
     {
         let mut g = f.items.lock().unwrap();
         if g.0.len() >= ADMIN_LIVE_BACKLOG {
@@ -276,7 +279,7 @@ fn push(f: &Feed, v: Value) {
 
 /// Sends whatever comes until the call is cancelled (then the runtime aborts the task)
 /// or the receiver is too slow.
-async fn follow(f: &Feed, o: &Output) -> Result<Value, CallError> {
+pub(crate) async fn follow(f: &Feed, o: &Output) -> Result<Value, CallError> {
     loop {
         let (items, over) = {
             let mut g = f.items.lock().unwrap();
@@ -299,7 +302,7 @@ async fn follow(f: &Feed, o: &Output) -> Result<Value, CallError> {
 }
 
 /// Unregisters when the handler ends, even if it is aborted.
-struct Unwatch<F: FnMut()>(F);
+pub(crate) struct Unwatch<F: FnMut()>(pub(crate) F);
 
 impl<F: FnMut()> Drop for Unwatch<F> {
     fn drop(&mut self) {

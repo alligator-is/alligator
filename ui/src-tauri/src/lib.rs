@@ -293,6 +293,11 @@ async fn ticket_inspect(keys: State<'_, Arc<Keys>>, ticket: String) -> Result<St
 }
 
 #[tauri::command]
+fn qr_text(text: String) -> String {
+    signing::qr_text(&text)
+}
+
+#[tauri::command]
 async fn node_start(runner: State<'_, Runner>, input: StartInput) -> Result<String, AppError> {
     runner::node_start(&runner, input).await
 }
@@ -553,6 +558,7 @@ pub fn run() {
             token_revoke,
             ticket_create,
             ticket_inspect,
+            qr_text,
             node_start,
             node_stop,
             node_list,

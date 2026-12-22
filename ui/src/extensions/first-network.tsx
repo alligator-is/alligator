@@ -13,11 +13,13 @@ import { generatePassphrase, PASSPHRASE_MIN } from "../services/passphrase.ts"
 import { printSheet } from "../services/emergency-sheet.ts"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
-	CommandServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
+	CommandServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, SettingsServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
 	type ICommandService, type IShellService,
 } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
 import { firstNetworkPlan, joinPath, randomAppKey } from "../services/first-network.ts"
+import { LAST_ROOT_KEY } from "../services/signing-forms.ts"
+import { withLan } from "../services/lan.ts"
 import { errorText } from "../services/network-service.ts"
 import { I18nServiceIdentity } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
@@ -69,6 +71,7 @@ function Wizard() {
 	const t = useText()
 	const shown = useStore(open)
 	const signing = useService(SigningServiceIdentity)
+	const settings = useOptionalService(SettingsServiceIdentity)
 	const run = useService(RunServiceIdentity)
 	const network = useService(NetworkServiceIdentity)
 	const shell = useService(ShellServiceIdentity)
@@ -77,6 +80,9 @@ function Wizard() {
 	const [mode, setMode] = useState<"new" | "restore">("new")
 	const [dir, setDir] = useState("")
 	const [from, setFrom] = useState("")
+	// where a backup is restored to: suggested from its name until the user chooses another place
+	const [to, setTo] = useState("")
+	const [toChosen, setToChosen] = useState(false)
 	// the passphrase stays until the dialog closes, only for the emergency sheet; never stored
 	const [donePass, setDonePass] = useState("")
 	// copied or printed on the done page; until then leaving asks once more
@@ -89,7 +95,7 @@ function Wizard() {
 	const [own, setOwn] = useState(false)
 	const [pass2, setPass2] = useState("")
 	const [advanced, setAdvanced] = useState(false)
-	const [mdns, setMdns] = useState(false)
+	const [lan, setLan] = useState(false)
 	const [steps, setSteps] = useState<Record<string, StepState>>({})
 	const [error, setError] = useState<string>()
 	const [result, setResult] = useState<{ rootId?: string, node: string, appKey?: string }>()
@@ -115,11 +121,21 @@ function Wizard() {
 		setWarnLeave(undefined)
 		setMode("new")
 		setFrom("")
+		setTo("")
+		setToChosen(false)
 	}
 	const short = pass !== "" && [...pass].length < PASSPHRASE_MIN
 	const mismatch = own && pass2 !== "" && pass2 !== pass
+	// the target follows the backup's name: Documents/Alligator/<name> (or -2 …)
+	useEffect(() => {
+		if (mode !== "restore" || toChosen) return
+		const name = baseName(from)
+		if (!name) { setTo(""); return }
+		const timer = setTimeout(() => void run.suggestDir(name).then((d) => setTo(d ?? "")), 250)
+		return () => clearTimeout(timer)
+	}, [from, mode, toChosen])
 	const ready = mode === "restore"
-		? from.trim() !== "" && dir.trim() !== ""
+		? from.trim() !== "" && to.trim() !== ""
 		: dir.trim() !== "" && [...pass].length >= PASSPHRASE_MIN && (!own || pass === pass2)
 	const step = async <T,>(name: string, f: () => Promise<T>): Promise<T> => {
 		setSteps((s) => ({ ...s, [name]: "busy" }))
@@ -148,7 +164,7 @@ function Wizard() {
 		setError(undefined)
 		try {
 			const copied = await step("copy", async () => {
-				const c = await run.copyFolder(from, dir)
+				const c = await run.copyFolder(from, to)
 				const node = c.files.find((f) => f.endsWith("node.json"))
 				if (!node) throw { code: "noNodeInBackup" }
 				return joinPath(c.dir, node.replaceAll("/", c.dir.includes("\\") ? "\\" : "/"))
@@ -190,15 +206,15 @@ function Wizard() {
 		setError(undefined)
 		try {
 			const root = await step("root", () => signing.createRoot(plan.root, profile, pass))
+			settings?.set(LAST_ROOT_KEY, root.path)
 			setDonePass(pass)
 			setPass("")
 			setPass2("")
 			const path = await step("node", async () => {
 				const p = await run.init({ dir: plan.node, appKey, profile, listen: plan.listen, roots: [root.rootId], accessTemplate: t("run.accessTemplate") })
-				// mDNS only when asked for: it answers in the whole local network
+				// only this computer unless asked for: the local network then reaches it, and mDNS answers there
 				const config = JSON.parse(await run.readConfig(p)) as Record<string, unknown>
-				config.mdns = mdns
-				await run.writeConfig(p, JSON.stringify(config, null, "\t") + "\n")
+				await run.writeConfig(p, JSON.stringify(withLan(config, lan), null, "\t") + "\n")
 				return p
 			})
 			await startAndConnect(path)
@@ -218,8 +234,10 @@ function Wizard() {
 			<Field label={t("wizard.restoreFrom")} required>
 				<PathInput kind="folder" value={from} placeholder={"E:\\…\\mein-netz"} onChange={(_, d) => setFrom(d.value)} onPick={setFrom} />
 			</Field>
-			<Field label={t("wizard.restoreTo")} hint={t("wizard.restoreToHint")} required>
-				<PathInput kind="folder" value={dir} placeholder={"C:\\…\\mein-netz"} onChange={(_, d) => setDir(d.value)} onPick={setDir} />
+			<Field label={t("wizard.restoreTo")} hint={toChosen ? undefined : t("wizard.restoreToHint")} required>
+				<PathInput kind="folder" value={to} placeholder={"C:\\…\\mein-netz"}
+					onChange={(_, d) => { setTo(d.value); setToChosen(d.value.trim() !== "") }}
+					onPick={(p) => { setTo(p); setToChosen(true) }} />
 			</Field>
 			<Button className={styles.more} appearance="transparent" size="small" onClick={() => setMode("new")}>{t("wizard.toNew")}</Button>
 		</div>
@@ -254,7 +272,8 @@ function Wizard() {
 							<Radio value="classic" label={t("wizard.profileClassic")} />
 						</RadioGroup>
 					</Field>
-					<Switch checked={mdns} label={t("wizard.mdns")} onChange={(_, d) => setMdns(d.checked)} />
+					<Switch checked={lan} label={t("lan.label")} onChange={(_, d) => setLan(d.checked)} />
+					<Caption1 className={styles.hint}>{t("lan.hint")}</Caption1>
 				</div>
 			) : null}
 			<Button className={styles.more} appearance="transparent" size="small" icon={<ArrowUndoRegular />} onClick={() => setMode("restore")}>{t("wizard.toRestore")}</Button>
@@ -313,7 +332,7 @@ function Wizard() {
 							<Button onClick={() => warnLeave()}>{t("wizard.leaveAnyway")}</Button>
 						</> : result ? <>
 							<Button appearance="primary" onClick={() => leave(() => { close(); shell.selectWorkspace("overview") })}>{t("wizard.toOverview")}</Button>
-							<Button onClick={() => leave(() => { close(); shell.selectWorkspace("sign") })}>{t("wizard.toSign")}</Button>
+							<Button onClick={() => leave(() => { close(); shell.selectWorkspace("access") })}>{t("wizard.toSign")}</Button>
 						</> : failed ? <>
 							<Button appearance="primary" onClick={() => { setSteps({}); setError(undefined); if (mode === "new") { setPass(generatePassphrase()); setOwn(false) } }}>{t("wizard.back")}</Button>
 							<Button onClick={close}>{t("wizard.cancel")}</Button>

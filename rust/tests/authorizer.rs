@@ -75,11 +75,12 @@ fn scenarios_from_the_vectors() {
         } else {
             Profile::Classic
         };
+        let root_id = |r: &J| unhex(r.as_str().unwrap());
         let roots: Vec<Vec<u8>> = sc["roots"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|r| unhex(r.as_str().unwrap()))
+            .map(root_id)
             .collect();
         let l = sc.get("limits").unwrap_or(l);
         let limits = AuthorizerLimits {

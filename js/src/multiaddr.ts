@@ -1,28 +1,24 @@
 /**
  * Multiaddr (SPEC 2): binary a sequence of (varint code, value), as text `/name/value/…`.
- * Only the subset from Phase 4 and the relay address (SPEC 10); without a third-party library.
+ * Only the subset from Phase 4, the relay address (SPEC 13.3) and WebSocket (SPEC 3.1); without a
+ * third-party library.
  */
 import { alligatorError } from "./errors.ts";
 import { parsePeerId, parsePeerIdText, peerIdText } from "./identity.ts";
-import type { HandshakeConfig } from "./noise.ts";
-import { connectHello, close, type Address, type SecureConn } from "./transport.ts";
-import type { Hello } from "./hello.ts";
-import { tokenRefsOf } from "./access.ts";
-import type { TokenBundle } from "./authorizer.ts";
-import { relayConnectOwned } from "./relay.ts";
-import { serveRpc } from "./rpc.ts";
+import type { Address } from "./transport.ts";
 
-export const MA = { ip4: 0x04, tcp: 0x06, ip6: 0x29, dns: 0x35, dns4: 0x36, dns6: 0x37, unix: 0x0190, "alg-relay": 0x300003 } as const;
+export const MA = { ip4: 0x04, tcp: 0x06, ip6: 0x29, dns: 0x35, dns4: 0x36, dns6: 0x37, unix: 0x0190, "alg-relay": 0x300003, tls: 0x01c0, ws: 0x01dd, "http-path": 0x01e1 } as const;
 export type MaName = keyof typeof MA;
 
 /** Largest allowed binary multiaddr in bytes. */
 export const MAX_MULTIADDR_LEN = 512;
 const MAX_DNS_LEN = 253;
+const MAX_HTTP_PATH_LEN = 256;
 /** Delay between two connection attempts (Happy Eyeballs, SPEC 2). */
 export const HAPPY_EYEBALLS_MS = 250;
 
 /** Fixed length of the value in bytes, -1 = with length prefix. */
-const SIZE: Record<MaName, number> = { ip4: 4, tcp: 2, ip6: 16, dns: -1, dns4: -1, dns6: -1, unix: -1, "alg-relay": -1 };
+const SIZE: Record<MaName, number> = { ip4: 4, tcp: 2, ip6: 16, dns: -1, dns4: -1, dns6: -1, unix: -1, "alg-relay": -1, tls: 0, ws: 0, "http-path": -1 };
 const BY_CODE = new Map<number, MaName>(Object.entries(MA).map(([n, c]) => [c, n as MaName]));
 
 const maError = (m: string) => alligatorError("multiaddr", `invalid multiaddr: ${m}`);
@@ -73,9 +69,28 @@ export function multiaddrComponents(b: Uint8Array): MaComponent[] {
 		i += size;
 		checkValue(name, value);
 		if (out.at(-1)?.name === "unix") throw maError("unix must be last");
+		checkOrder(out, name);
 		out.push({ name, value });
 	}
+	if (out.at(-1)!.name === "tls") throw maError("tls only directly before ws");
 	return out;
+}
+
+/** tls only directly after tcp and before ws, ws only directly after tcp or tls, http-path only directly after ws, each at most once (SPEC 2). */
+function checkOrder(before: MaComponent[], name: MaName): void {
+	const prev = before.at(-1)?.name;
+	if (prev === "tls" && name !== "ws") throw maError("tls only directly before ws");
+	if ((name === "tls" || name === "ws" || name === "http-path") && before.some((c) => c.name === name)) throw maError(`${name} twice`);
+	if (name === "tls" && prev !== "tcp") throw maError("tls only directly after tcp");
+	if (name === "ws" && prev !== "tcp" && prev !== "tls") throw maError("ws only directly after tcp or tls");
+	if (name === "http-path" && prev !== "ws") throw maError("http-path only directly after ws");
+}
+
+/** 1 to 256 bytes of `A–Z a–z 0–9 - . _ ~ /`, no `/` at the start or end, no `//`, no segments `.` and `..` (SPEC 2). */
+function isHttpPath(v: Uint8Array): boolean {
+	if (v.length === 0 || v.length > MAX_HTTP_PATH_LEN) return false;
+	const s = latin(v);
+	return /^[A-Za-z0-9._~/-]+$/.test(s) && s.split("/").every((seg) => seg !== "" && seg !== "." && seg !== "..");
 }
 
 function checkValue(name: MaName, v: Uint8Array): void {
@@ -101,6 +116,9 @@ function checkValue(name: MaName, v: Uint8Array): void {
 			} catch (e) {
 				throw maError(`alg-relay: ${(e as Error).message}`);
 			}
+			break;
+		case "http-path":
+			if (!isHttpPath(v)) throw maError("http-path: invalid path");
 	}
 }
 
@@ -135,6 +153,12 @@ export function multiaddrText(b: Uint8Array): string {
 			case "alg-relay":
 				s += "/" + peerIdText(c.value);
 				break;
+			case "tls":
+			case "ws":
+				break; // no value
+			case "http-path":
+				s += "/" + latin(c.value).replaceAll("/", "%2F");
+				break;
 			default:
 				s += "/" + latin(c.value);
 		}
@@ -149,10 +173,16 @@ export function parseMultiaddr(s: string): Uint8Array {
 	const out: number[] = [];
 	for (let i = 0; i < parts.length; i++) {
 		const name = parts[i]!;
+		if (name === "wss") {
+			// short form of /tls/ws (SPEC 2)
+			out.push(...uvarint(MA.tls), ...uvarint(MA.ws));
+			continue;
+		}
 		if (!Object.hasOwn(MA, name)) throw maError(`unknown protocol ${JSON.stringify(name)}`);
 		const n = name as MaName;
 		let v: Uint8Array;
-		if (n === "unix") {
+		if (SIZE[n] === 0) v = new Uint8Array(0);
+		else if (n === "unix") {
 			v = new TextEncoder().encode("/" + parts.slice(i + 1).join("/"));
 			i = parts.length;
 		} else {
@@ -273,6 +303,12 @@ function textValue(n: MaName, s: string): Uint8Array {
 			} catch (e) {
 				throw maError(`alg-relay: ${(e as Error).message}`);
 			}
+		case "http-path": {
+			// "/" is written as %2F (also %2f); no other escape
+			const v = s.replaceAll("%2F", "/").replaceAll("%2f", "/");
+			if (v.includes("%")) throw maError("http-path: only %2F is allowed as escape");
+			return new TextEncoder().encode(v);
+		}
 		default:
 			return new TextEncoder().encode(s);
 	}
@@ -309,120 +345,66 @@ export function dialTarget(b: Uint8Array): DialTarget {
 	throw maError("not dialable");
 }
 
+/** A WebSocket address (SPEC 3.1): where the TCP connection goes and the URL for the upgrade. */
+export type WsTarget = {
+	/** tcp4/tcp6 for dns4/dns6, which resolve one family only. */
+	network: "tcp" | "tcp4" | "tcp6";
+	address: { host: string; port: number; family?: 4 | 6 };
+	/** `/tls/ws` (wss), otherwise `/ws`. */
+	tls: boolean;
+	/** Starts with "/". */
+	path: string;
+	/** ws://… or wss://…, port always written out. */
+	url: string;
+};
+
+/** How a WebSocket address `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/[tls/]ws[/http-path/<p>]` is dialed (SPEC 2, 3.1); throws for any other multiaddr. */
+export function webSocketTarget(b: Uint8Array): WsTarget {
+	const cs = multiaddrComponents(b);
+	const names = cs.map((c) => c.name);
+	let i = 2;
+	const tls = names[i] === "tls";
+	if (tls) i++;
+	if (names[1] !== "tcp" || names[i] !== "ws") throw maError("not a WebSocket address");
+	i++;
+	let path = "/";
+	if (names[i] === "http-path") path += latin(cs[i++]!.value);
+	if (i !== cs.length) throw maError("not a WebSocket address");
+	const base = new Uint8Array([...b.subarray(0, componentsLength(cs.slice(0, 2)))]);
+	const t = dialTarget(base);
+	if (t.network === "unix") throw maError("not a WebSocket address");
+	const a = t.address as { host: string; port: number; family?: 4 | 6 };
+	const host = a.host.includes(":") ? `[${a.host}]` : a.host;
+	return { network: t.network, address: a, tls, path, url: `${tls ? "wss" : "ws"}://${host}:${a.port}${path}` };
+}
+
+/** Length in bytes of the first components of a binary multiaddr. */
+function componentsLength(cs: MaComponent[]): number {
+	return cs.reduce((n, c) => n + uvarint(MA[c.name]).length + (SIZE[c.name] < 0 ? uvarint(c.value.length).length : 0) + c.value.length, 0);
+}
+
 /**
  * A relay address (13.3) split into the address of the relay and its peer ID; `undefined`
- * for any other multiaddr or a relay that is not reached over tcp.
+ * for any other multiaddr or a relay that is not reached over tcp or WebSocket.
  */
 export function relayBase(b: Uint8Array): { base: Uint8Array; relay: Uint8Array } | undefined {
 	try {
 		const cs = multiaddrComponents(b);
-		if (cs.length !== 3 || cs[2]!.name !== "alg-relay") return undefined;
-		const text = multiaddrText(b);
-		const base = parseMultiaddr(text.slice(0, text.lastIndexOf("/alg-relay/")));
-		if (dialTarget(base).network === "unix") return undefined;
-		return { base, relay: cs[2]!.value };
+		if (cs.length < 3 || cs.at(-1)!.name !== "alg-relay") return undefined;
+		const base = b.slice(0, componentsLength(cs.slice(0, -1)));
+		if (!isWebSocket(base) && dialTarget(base).network === "unix") return undefined;
+		return { base, relay: cs.at(-1)!.value };
 	} catch {
 		return undefined;
 	}
 }
 
-/** Settings for `connectAddrsWith`. */
-export type DialOptions = {
-	/** Offset between two attempts (Happy Eyeballs). */
-	delayMs?: number;
-	/** Aborts all attempts. */
-	signal?: AbortSignal;
-	/** Tokens presented to a relay (`node.relay.connect`, 13.3); without them the token refs of the HELLO. */
-	tokens?: TokenBundle[];
-};
-
-/**
- * Connects to `cfg.remote` over a list of multiaddrs (Happy Eyeballs): attempt i
- * starts 250 ms after attempt i−1 or immediately when all running ones have failed. The
- * first complete handshake wins; the remaining attempts are aborted immediately,
- * later winners closed. Non-dialable addresses are skipped; addresses over a relay come
- * after the direct ones (PLANUNG U7). `signal` aborts all attempts.
- */
-export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: Omit<Hello, "peerId">, delayMs = HAPPY_EYEBALLS_MS, signal?: AbortSignal): Promise<SecureConn> {
-	return connectAddrsWith(addrs, cfg, local, { delayMs, ...(signal ? { signal } : {}) });
-}
-
-/** Over a relay: own connection to it with the tokens for it, then `node.relay.connect` and the inner handshake. */
-async function dialRelay(base: Uint8Array, relay: Uint8Array, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, tokens: TokenBundle[], signal: AbortSignal): Promise<SecureConn> {
-	const hello = { features: local.features, tokenRefs: tokens.length ? tokenRefsOf(tokens) : local.tokenRefs };
-	const at = dialTarget(base).address;
-	const sc = await connectHello(at, { ...cfg, remote: relay }, hello, undefined, signal);
-	const via = "host" in at ? { host: at.host, port: at.port, relay } : undefined;
-	return relayConnectOwned(serveRpc(sc, undefined, { tokens }), cfg, local, signal, via);
-}
-
-/** `connectAddrs` with settings, e.g. the tokens for relays. */
-export function connectAddrsWith(addrs: Uint8Array[], cfg: HandshakeConfig, local: Omit<Hello, "peerId">, opts: DialOptions = {}): Promise<SecureConn> {
-	const delayMs = opts.delayMs ?? HAPPY_EYEBALLS_MS;
-	const signal = opts.signal;
-	type Dial = (s: AbortSignal) => Promise<SecureConn>;
-	const targets: Dial[] = [];
-	const relayed: Dial[] = [];
-	let firstErr: unknown;
-	for (const a of addrs) {
-		const r = relayBase(a);
-		if (r) {
-			relayed.push((s) => dialRelay(r.base, r.relay, cfg, local, opts.tokens ?? [], s));
-			continue;
-		}
-		try {
-			const t = dialTarget(a).address;
-			targets.push((s) => connectHello(t, cfg, local, undefined, s));
-		} catch (e) {
-			firstErr ??= e;
-		}
+/** Whether a multiaddr is a WebSocket address (SPEC 3.1). */
+export function isWebSocket(b: Uint8Array): boolean {
+	try {
+		webSocketTarget(b);
+		return true;
+	} catch {
+		return false;
 	}
-	targets.push(...relayed); // direct addresses first
-	if (targets.length === 0) return Promise.reject(firstErr ?? maError("no address"));
-	// One controller for all attempts: win, failure of all, or abort from outside
-	const ac = new AbortController();
-	const onAbort = () => ac.abort();
-	if (signal?.aborted) ac.abort();
-	signal?.addEventListener("abort", onAbort, { once: true });
-	return new Promise<SecureConn>((resolve, reject) => {
-		let next = 0;
-		let running = 0;
-		let done = false;
-		let lastErr: unknown;
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const start = () => {
-			clearTimeout(timer);
-			if (done || next >= targets.length) return;
-			const t = targets[next++]!;
-			running++;
-			t(ac.signal).then(
-				(sc) => {
-					running--;
-					if (done) return close(sc);
-					done = true;
-					clearTimeout(timer);
-					ac.abort(); // abort remaining attempts immediately
-					resolve(sc);
-				},
-				(e: unknown) => {
-					running--;
-					lastErr = e;
-					if (done) return;
-					if (next < targets.length) start();
-					else if (running === 0) {
-						done = true;
-						reject(lastErr);
-					}
-				},
-			);
-			if (next < targets.length) timer = setTimeout(start, delayMs);
-		};
-		ac.signal.addEventListener("abort", () => {
-			if (done) return;
-			done = true;
-			clearTimeout(timer);
-			reject(alligatorError("handshake", "connection setup aborted"));
-		});
-		start();
-	}).finally(() => signal?.removeEventListener("abort", onAbort));
 }

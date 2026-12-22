@@ -12,6 +12,8 @@ use serde_json::Value as J;
 pub struct Started {
     pub peer: String,
     pub addresses: Vec<String>,
+    /// URLs of the WebSocket listeners (3.1); empty for engines that do not report them.
+    pub web_sockets: Vec<String>,
     pub local: Option<String>,
     pub discovery: Vec<String>,
     pub methods: usize,
@@ -34,6 +36,7 @@ pub fn parse_started(line: &str) -> Option<Started> {
     Some(Started {
         peer,
         addresses: list("addresses"),
+        web_sockets: list("webSockets"),
         local: j.get("local").and_then(J::as_str).map(str::to_string),
         discovery: list("discovery"),
         methods: j.get("methods").and_then(J::as_u64).unwrap_or(0) as usize,

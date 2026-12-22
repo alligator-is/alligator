@@ -1,6 +1,7 @@
 package alligator
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -21,8 +23,13 @@ type NodeSetup struct {
 	Limits Limits
 	// RPC is the call layer: access, revocations, audit log and limits per connection.
 	RPC RPCConfig
-	// Listen are the addresses from listen as host:port.
+	// Listen are the TCP addresses from listen as host:port.
 	Listen []string
+	// WSListen are the WebSocket addresses from listen (SPEC 3.1).
+	WSListen []WSTarget
+	// Proxy is `proxy` from node.json for the node's own dials (3.1): nil = from the
+	// environment, false = none, a string = that URL.
+	Proxy any
 	// Roots are the root IDs from roots and the own root (8.1).
 	Roots [][]byte
 	// Lookup: own record and record store for $lookup (SPEC 2, 7.1); the same as
@@ -34,6 +41,11 @@ type NodeSetup struct {
 	// Conns: open connections of a running node; a new own token is presented on them with
 	// $present (PLANUNG 4e.6). nil = none.
 	Conns func() []*RPCConn
+	// Invite from node.json and the invitation root (EL2, EL4); both nil without invite.
+	Invite     *InviteConfig
+	InviteRoot *RootKey
+	// waiting: redemptions waiting for confirmation (EL14); hook and admin API share them.
+	waiting *inviteWaiting
 
 	mu     sync.Mutex
 	access []AccessFact
@@ -97,6 +109,117 @@ func saveHeld(dir string, b TokenBundle) error {
 	return writeAtomic(filepath.Join(dir, hex.EncodeToString(TokenRef(b.Token))), raw)
 }
 
+// keepForeignToken keeps an own token of a foreign root in held/ with the companion file
+// held/<token-ref>.root (root ID in text form, PLANUNG EL16); returns its ref. Under n.mu.
+func keepForeignToken(n *NodeSetup, rootID []byte, b TokenBundle) ([]byte, error) {
+	ref := TokenRef(b.Token)
+	dir := HeldDir(n.Path)
+	if !slices.ContainsFunc(n.held, func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) }) {
+		if err := saveHeld(dir, b); err != nil {
+			return nil, err
+		}
+		n.held = append(n.held, b)
+	}
+	if err := writeAtomic(filepath.Join(dir, hex.EncodeToString(ref)+".root"), []byte(RootIDText(rootID)+"\n")); err != nil {
+		return nil, err
+	}
+	return ref, nil
+}
+
+// heldFrom is held/<ref>.from (PLANUNG IR5, IG3): the node that issued the token through an
+// invitation, when it came, its other own devices and those of them reported lost.
+type heldFrom struct {
+	Peer    PeerID
+	At      uint64
+	Devices []PeerID
+	Lost    []PeerID
+}
+
+// keepInviteToken keeps a token of an invitation like keepForeignToken and writes
+// held/<ref>.from. Under n.mu.
+func keepInviteToken(n *NodeSetup, rootID []byte, b TokenBundle, from heldFrom) ([]byte, error) {
+	ref, err := keepForeignToken(n, rootID, b)
+	if err != nil {
+		return nil, err
+	}
+	return ref, saveHeldFrom(HeldDir(n.Path), ref, from)
+}
+
+// saveHeldFrom writes held/<ref>.from: `<peer-id> <unix-s>`, then `devices …` and `lost …`.
+func saveHeldFrom(dir string, ref []byte, f heldFrom) error {
+	text := fmt.Sprintf("%s %d\n", PeerIDText(f.Peer), f.At)
+	line := func(k string, ps []PeerID) {
+		if len(ps) == 0 {
+			return
+		}
+		parts := make([]string, len(ps))
+		for i, p := range ps {
+			parts[i] = PeerIDText(p)
+		}
+		text += k + " " + strings.Join(parts, " ") + "\n"
+	}
+	line("devices", f.Devices)
+	line("lost", f.Lost)
+	return writeAtomic(filepath.Join(dir, hex.EncodeToString(ref)+".from"), []byte(text))
+}
+
+// loadHeldFrom reads held/<ref>.from (EL17, EL23).
+func loadHeldFrom(dir string, ref []byte) (heldFrom, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, hex.EncodeToString(ref)+".from"))
+	if err != nil {
+		return heldFrom{}, false
+	}
+	lines := strings.FieldsFunc(string(raw), func(r rune) bool { return r == '\n' })
+	if len(lines) == 0 {
+		return heldFrom{}, false
+	}
+	var text string
+	var f heldFrom
+	if _, err := fmt.Sscanf(lines[0], "%s %d", &text, &f.At); err != nil {
+		return heldFrom{}, false
+	}
+	if f.Peer, err = ParsePeerIDText(text); err != nil {
+		return heldFrom{}, false
+	}
+	for _, l := range lines[1:] {
+		parts := strings.Split(l, " ")
+		var ps []PeerID
+		for _, t := range parts[1:] {
+			p, err := ParsePeerIDText(t)
+			if err != nil {
+				return heldFrom{}, false
+			}
+			ps = append(ps, p)
+		}
+		switch parts[0] {
+		case "devices":
+			f.Devices = ps
+		case "lost":
+			f.Lost = ps
+		}
+	}
+	return f, true
+}
+
+// loadHeldRoot reads the root ID from held/<ref>.root.
+func loadHeldRoot(dir string, ref []byte) ([]byte, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, hex.EncodeToString(ref)+".root"))
+	if err != nil {
+		return nil, false
+	}
+	id, err := ParseRootIDText(strings.TrimSpace(string(raw)))
+	return id, err == nil
+}
+
+// removeHeld removes an own token with .root and .from. Under n.mu.
+func removeHeld(n *NodeSetup, ref []byte) {
+	n.held = slices.DeleteFunc(slices.Clone(n.held), func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) })
+	dir := HeldDir(n.Path)
+	for _, ext := range []string{"", ".root", ".from"} {
+		os.Remove(filepath.Join(dir, hex.EncodeToString(ref)+ext))
+	}
+}
+
 // writeAtomic writes via a temporary file and rename.
 func writeAtomic(file string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
@@ -144,6 +267,19 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 			SetRootScope(az, []byte(id), &s)
 		}
 	}
+	// Invitation root (EL2): implicitly trusted, but only with rights over the groups of
+	// invite.groups, no direct rights (PLANUNG ZB1, SPEC 8.12).
+	var inviteRoot *RootKey
+	if c.Invite != nil {
+		if inviteRoot, err = LoadInviteRoot(dir, profile); err != nil {
+			return nil, &ConfigError{Path: n.Path, Issues: []ConfigIssue{{Path: "invite", Code: "format", Message: err.Error()}}}
+		}
+		if !AddRoot(az, inviteRoot.ID, inviteRoot.PQKey) {
+			return nil, fmt.Errorf("invitation root does not match the profile")
+		}
+		SetRootScope(az, inviteRoot.ID, &RootScope{Prefixes: []string{}, Groups: append([]string(nil), c.Invite.Groups...)})
+		roots = append(roots, inviteRoot.ID)
+	}
 	// ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the
 	// revocations: otherwise stored pq revocations would be dropped at startup.
 	keysDir := filepath.Join(dir, "roots")
@@ -184,13 +320,22 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if handler == 0 {
 		handler = -1
 	}
-	listen := make([]string, len(c.Listen))
+	listen := []string{}
+	var wsListen []WSTarget
 	var listenMa [][]byte
-	for i, m := range c.Listen {
-		listen[i] = ListenHostPort(m)
-		if b, err := ParseMultiaddr(m); err == nil {
-			listenMa = append(listenMa, b)
+	for _, m := range c.Listen {
+		b, err := ParseMultiaddr(m)
+		if err != nil {
+			continue
 		}
+		listenMa = append(listenMa, b)
+		if IsWSListen(m) {
+			if t, err := WebSocketTarget(b); err == nil {
+				wsListen = append(wsListen, t)
+			}
+			continue
+		}
+		listen = append(listen, ListenHostPort(m))
 	}
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)
 	announce := PublishableAddrs(listenMa)
@@ -203,9 +348,12 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		}
 	}
 	lookup := NewLookup(id, NewAddressBook(0), announce, 0)
-	return &NodeSetup{
-		Identity:  id,
-		Handshake: HandshakeConfig{Profile: profile, AppKey: c.AppKey, Seed: n.Seed},
+	setup := &NodeSetup{
+		waiting:    newInviteWaiting(),
+		Invite:     c.Invite,
+		InviteRoot: inviteRoot,
+		Identity:   id,
+		Handshake:  HandshakeConfig{Profile: profile, AppKey: c.AppKey, Seed: n.Seed},
 		Limits: Limits{Total: int(l.Connections), PerPeer: int(l.ConnectionsPerPeer), PerIP: int(l.ConnectionsPerIP),
 			Handshakes: int(l.Handshakes), HandshakeRate: int(l.HandshakeRate)},
 		RPC: RPCConfig{
@@ -221,12 +369,20 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		},
 		Lookup:     lookup,
 		Listen:     listen,
+		WSListen:   wsListen,
+		Proxy:      c.Proxy,
 		Roots:      roots,
 		Path:       n.Path,
 		Authorizer: az,
 		access:     slices.Clone(n.Access),
 		held:       held,
-	}, nil
+	}
+	// $invite only on nodes with invite (PLANUNG EL9)
+	if c.Invite != nil && inviteRoot != nil {
+		setup.RPC.Invite = NewInviteHook(setup, time.Now)
+	}
+	refreshKnownPeers(setup)
+	return setup, nil
 }
 
 // rootIDsOf turns checked root IDs in text form into bytes; nil stays nil (trustGroupsFrom: all roots).

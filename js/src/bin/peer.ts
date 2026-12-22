@@ -76,12 +76,14 @@ import { addRevocation, createRevocationStore } from "../revocations.ts";
 import { createAuditLog } from "../audit.ts";
 import { nodeFromConfig } from "../node.ts";
 import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "../admin.ts";
+import { ADMIN_INVITE_IDS, adminInviteMethods } from "../invites.ts";
 import { adminPrivacyMethods } from "../privacy.ts";
 import { source } from "../api.ts";
 import { phase2Client, phase2Methods } from "./phase2.ts";
 import { createAddressBook } from "../addrrecord.ts";
 import { createLookup, dialableForeignAddrs, setAnnounce, takeLookupResult } from "../lookup.ts";
-import { connectAddrs, parseMultiaddr } from "../multiaddr.ts";
+import { parseMultiaddr } from "../multiaddr.ts";
+import { connectAddrs } from "../dial.ts";
 import { findMdns, localIps, netKey, serveMdns } from "../mdns.ts";
 import { createPkarr, fetchPkarr, openPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "../pkarr.ts";
 import { lookupPeer } from "../rpc.ts";
@@ -231,6 +233,8 @@ const service = createService([
 	...(admin ? adminMethods(admin) : []),
 	...(fromConfig ? adminWriteMethods(fromConfig) : []),
 	...(fromConfig && admin ? adminPrivacyMethods(fromConfig, admin) : []),
+	// invitations without .accept (the peer does not dial as a node)
+	...(fromConfig && admin ? adminInviteMethods(fromConfig, admin, ADMIN_INVITE_IDS) : []),
 ]);
 
 if (listenAt) {

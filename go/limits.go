@@ -62,6 +62,8 @@ func ipKey(addr net.Addr) string {
 	switch a := addr.(type) {
 	case *net.TCPAddr:
 		ip = a.IP
+	case WSForwardedAddr: // client behind a trusted proxy (3.1)
+		ip = a.IP.AsSlice()
 	case *net.UDPAddr:
 		ip = a.IP
 	default:
@@ -194,6 +196,9 @@ type NodeConfig struct {
 	// RPCFunc, if set, returns the settings of every new connection instead of RPC
 	// (e.g. NodeRPC: own tokens that change at runtime).
 	RPCFunc func() RPCConfig
+	// Gate, if set, is the counter for the limits shared with other listeners (TCP and
+	// WebSocket count together, PLANUNG WSB6); otherwise every listener has its own.
+	Gate *Gate
 }
 
 // ServeListener accepts connections, applies the limits from 9.2, exchanges HELLOs
@@ -216,7 +221,11 @@ func newTCPServer(svc *Service, cfg NodeConfig) *tcpServer {
 	}
 	local := cfg.Hello
 	local.ManifestHash = svc.ManifestHash
-	return &tcpServer{g: NewGate(cfg.Limits), cfg: cfg, svc: svc, local: local}
+	g := cfg.Gate
+	if g == nil {
+		g = NewGate(cfg.Limits)
+	}
+	return &tcpServer{g: g, cfg: cfg, svc: svc, local: local}
 }
 
 // serveListenerWith accepts for s; a connection that a running hole punch waits for goes
@@ -247,45 +256,63 @@ func serveListenerWith(ctx context.Context, ln net.Listener, s *tcpServer) error
 
 // serveConn admits a connection as the responder (9.2) and serves it.
 func (s *tcpServer) serveConn(conn net.Conn) {
-	cfg, g := s.cfg, s.g
-	a, ok := AdmitConn(g, conn.RemoteAddr())
-	rpc := cfg.RPC
-	if cfg.RPCFunc != nil {
-		rpc = cfg.RPCFunc()
-	}
-	log := rpc.Audit
+	a, ok := s.admit(conn, conn.RemoteAddr())
 	if !ok {
-		if log != nil {
-			Audit(log, "rejected", nil, hostOf(conn.RemoteAddr()), RejectReason(g, conn.RemoteAddr()), time.Now())
-		}
-		conn.Close()
 		return
 	}
+	go s.serveAdmitted(conn, a, s.cfg.Accept)
+}
+
+// admit counts a new connection from remote (9.2); if a limit is reached it logs the
+// rejection, closes conn and returns false.
+func (s *tcpServer) admit(conn net.Conn, remote net.Addr) (*Admission, bool) {
+	a, ok := AdmitConn(s.g, remote)
+	if ok {
+		return a, true
+	}
+	if log := s.rpc().Audit; log != nil {
+		Audit(log, "rejected", nil, hostOf(remote), RejectReason(s.g, remote), time.Now())
+	}
+	conn.Close()
+	return nil, false
+}
+
+func (s *tcpServer) rpc() RPCConfig {
+	if s.cfg.RPCFunc != nil {
+		return s.cfg.RPCFunc()
+	}
+	return s.cfg.RPC
+}
+
+// serveAdmitted exchanges the HELLOs on an admitted connection, serves it and releases
+// it at the end.
+func (s *tcpServer) serveAdmitted(conn net.Conn, a *Admission, accept AcceptConfig) {
+	g := s.g
+	rpc := s.rpc()
+	log := rpc.Audit
 	// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put).
 	local := s.local
 	if len(local.TokenRefs) == 0 {
 		local.TokenRefs = TokenRefsOf(rpc.Tokens)
 	}
-	go func() {
-		sc, err := AcceptHello(conn, cfg.Accept, local, func(h Hello) error {
-			if !AdmitPeer(g, a, h.PeerID) {
-				if log != nil {
-					Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "peer", time.Now())
-				}
-				return ErrHello
+	sc, err := AcceptHello(conn, accept, local, func(h Hello) error {
+		if !AdmitPeer(g, a, h.PeerID) {
+			if log != nil {
+				Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "peer", time.Now())
 			}
-			return nil
-		})
-		HandshakeDone(g, a)
-		if err != nil {
-			ReleaseConn(g, a)
-			return
+			return ErrHello
 		}
-		c := ServeRPC(sc, s.svc, rpc)
-		if cfg.OnConn != nil {
-			cfg.OnConn(c)
-		}
-		<-RPCDone(c)
+		return nil
+	})
+	HandshakeDone(g, a)
+	if err != nil {
 		ReleaseConn(g, a)
-	}()
+		return
+	}
+	c := ServeRPC(sc, s.svc, rpc)
+	if s.cfg.OnConn != nil {
+		s.cfg.OnConn(c)
+	}
+	<-RPCDone(c)
+	ReleaseConn(g, a)
 }

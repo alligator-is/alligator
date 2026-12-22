@@ -10,19 +10,21 @@
  */
 import type { AddressInfo, Server, Socket } from "node:net";
 import type { SecureConn } from "./transport.ts";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { ADMIN_WRITE_IDS, adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { heldGroups } from "./authorizer.ts";
 import { loadNodeConfig } from "./config.ts";
 import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
-import { serveNode } from "./limits.ts";
+import { createGate, serveNode } from "./limits.ts";
+import { serveWs, type WsTimers } from "./websocket.ts";
 import { configLocalPath, serveLocal } from "./local.ts";
 import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "./pkarr.ts";
 import { createLoadMeter, loadMethods } from "./load.ts";
-import { connectAddrsWith, parseMultiaddr } from "./multiaddr.ts";
+import { parseMultiaddr } from "./multiaddr.ts";
+import { connectAddrsWith } from "./dial.ts";
 import { tokenRefsOf } from "./access.ts";
 import { natMethods } from "./nat.ts";
 import { createPunch, punchConn, punchMethods, punchTake } from "./punch.ts";
@@ -31,6 +33,7 @@ import { startPortMap } from "./portmap.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
+import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, INVITE_RENEW_CHECK_MS, renewHeldInvites, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { closeRpc, createService, openCalls, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
 export type RunOptions = {
@@ -38,8 +41,16 @@ export type RunOptions = {
 	methods?: ServiceMethod[];
 	/** Reports errors of own handlers (SPEC 6.2, 9.3), e.g. to a log. */
 	onHandlerError?: (method: string, error: unknown) => void;
+	/**
+	 * Decides a redemption of an invitation with `confirm` (PLANUNG EL14): show label, peer
+	 * and comparison number to a human; `true` confirms. `admin.invites.confirm` may decide
+	 * as well, the first decision counts; without one it is declined after 110 s.
+	 */
+	onInvite?: (p: InvitePending) => boolean | Promise<boolean>;
 	/** Check own results and items against `$describe` (SPEC 9.3); default on. */
 	checkOutput?: boolean;
+	/** Shorter ping and dead times of the WebSocket listeners (tests, SPEC 3.1). */
+	wsTimers?: WsTimers;
 };
 
 export type RunningNode = {
@@ -48,6 +59,8 @@ export type RunningNode = {
 	peer: string;
 	/** Bound TCP addresses as `host:port` (port 0 in `listen` becomes the real one). */
 	addresses: string[];
+	/** Bound WebSocket listeners as URL, e.g. `ws://127.0.0.1:4101/` (3.1). */
+	webSockets: string[];
 	/** Path of the local transport, if on (11.1). */
 	local?: string;
 	/** What is running besides TCP: `mdns`, `pkarr`. */
@@ -58,7 +71,40 @@ export type RunningNode = {
 	dial(peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal): Promise<RpcConn>;
 	/** Hole punching over a relayed connection; see `nodeHolePunch`. */
 	holePunch(relayed: RpcConn, signal?: AbortSignal): Promise<RpcConn>;
+	/** Reachability (13.2, E5): `public`, `private` or `unknown`. */
+	reach(): string;
+	/** Accepts an invitation; see `acceptInvite`. */
+	acceptInvite(text: string, opts?: InviteAcceptOptions): Promise<InviteAccepted>;
+	/** Renews due tokens of invitations now; see `renewInvites`. */
+	renewInvites(nowMs?: number): Promise<number>;
+	/**
+	 * Delivers waiting messages of the own devices now (PLANUNG IG10); the node does it by
+	 * itself at every new connection and every 10 minutes. Returns how many went out.
+	 */
+	syncInvites(): Promise<number>;
 };
+
+/**
+ * Renews own tokens of invitations (PLANUNG EL17, IR5, IR6): a running node does it by itself
+ * every 10 minutes for every token in its last third whose inviting node is connected, at
+ * most once per hour per token. `nowMs` moves the clock (tests). Returns how many were
+ * renewed.
+ */
+export function renewInvites(n: RunningNode, nowMs?: number): Promise<number> {
+	return n.renewInvites(nowMs);
+}
+
+/**
+ * Accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting node like
+ * `nodeDial`, redeems the code with `$invite` (with the bit mutual and `backGroups` with a
+ * counter-token for A), checks the token and keeps it in `held/` with
+ * `held/<token-ref>.root`. The returned connection is admitted at once (EL12); `sas` is the
+ * comparison number to show while waiting and afterwards (compute it before with
+ * `inviteSas`).
+ */
+export function acceptInvite(n: RunningNode, text: string, opts?: InviteAcceptOptions): Promise<InviteAccepted> {
+	return n.acceptInvite(text, opts);
+}
 
 /**
  * The node dials `peer` itself (13.1, PLANUNG D4): with its own identity and its own tokens
@@ -69,10 +115,11 @@ export function nodeDial(n: RunningNode, peer: PeerId, addrs: Uint8Array[], sign
 	return n.dial(peer, addrs, signal);
 }
 
+/** Listens on `host:port`; `::` only over IPv6, `0.0.0.0` only over IPv4 (PLANUNG J1). */
 function listen(server: Server, host: string, port: number): Promise<string> {
 	return new Promise((resolve, reject) => {
 		server.once("error", reject);
-		server.listen(port, host, () => {
+		server.listen({ port, host, ipv6Only: host.includes(":") }, () => {
 			server.off("error", reject);
 			const a = server.address() as AddressInfo;
 			resolve(`${a.family === "IPv6" ? `[${a.address}]` : a.address}:${a.port}`);
@@ -104,6 +151,19 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const c = loaded.config;
 	const setup = await nodeFromConfig(loaded);
 	const id = setup.identity;
+	const onInvite = opts.onInvite;
+	if (onInvite) {
+		// the hook decides each new waiting redemption; an error is a refusal
+		setup.inviteWaiting.watchers.add((p, end) => {
+			if (end !== undefined) return;
+			void Promise.resolve()
+				.then(() => onInvite(p))
+				.then(
+					(ok) => confirmInvite(setup.inviteWaiting, p.id, p.peer, ok === true),
+					() => confirmInvite(setup.inviteWaiting, p.id, p.peer, false),
+				);
+		});
+	}
 	const admin = createAdmin({ peerId: id.peerId, profile: c.profile, level: c.metadata, audit: setup.rpc.audit });
 	admin.groups = () => heldGroups(setup.authorizer, id.peerId, setup.held, new Date());
 	// Load reports only on request of the node (13.5, 14.2)
@@ -117,6 +177,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...adminMethods(admin),
 		...adminWriteMethods(setup, ADMIN_WRITE_IDS, { conns: () => [...admin.conns.keys()] }),
 		...adminPrivacyMethods(setup, admin),
+		...adminInviteMethods(setup, admin, ADMIN_INVITE_IDS, (p, a, s) => dial(p, a, s)),
 		...load,
 		...(c.relay.serve ? relayMethods() : []),
 		// reachability help and hole punching, each only if switched on (13.2, 13.4, Y2)
@@ -124,15 +185,21 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...(c.nat.punch ? punchMethods(punch) : []),
 	]);
 	const conns = new Set<RpcConn>();
+	let dial: RunningNode["dial"] = () => Promise.reject(new Error("node not started"));
+	// waiting messages of own devices go out at the next contact (PLANUNG IG10)
+	const syncSoon = () => void syncInvites(setup, admin.conns.keys()).catch(() => {});
 	const nodeCfg = {
 		accept: { handshake: setup.handshake },
 		hello: { features: BigInt(c.metadata), tokenRefs: [] },
 		rpc: { ...setup.rpc, onHandlerError: opts.onHandlerError, checkOutput: opts.checkOutput },
 		limits: setup.limits,
+		// one gate for all listeners: limits per IP count TCP and WebSocket together (9.2)
+		gate: createGate(setup.limits),
 		onConn: (conn: RpcConn) => {
 			trackConn(admin, conn, "in");
 			conns.add(conn);
 			void conn.done.then(() => conns.delete(conn));
+			syncSoon();
 		},
 		take: (socket: Socket) => punchTake(punch, socket),
 	};
@@ -150,21 +217,39 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const local = configLocalPath(c.local, id.peerId, dirname(path));
 		if (local) servers.push(await serveLocal(service, nodeCfg, local));
 		const addresses: string[] = [];
+		let first: AddressInfo | undefined; // last TCP listener, for mDNS
 		for (const { host, port } of setup.listen) {
 			const server = serveNode(service, nodeCfg);
 			servers.push(server);
 			addresses.push(await listen(server, host, port));
-			const a = server.address() as AddressInfo;
-			if (c.nat.punch) punch.listen.push({ host, port: a.port });
+			first = server.address() as AddressInfo;
+			if (c.nat.punch) punch.listen.push({ host, port: first.port });
+		}
+		// WebSocket (3.1): without http-path every path; TLS files relative to node.json
+		const webSockets: string[] = [];
+		const tlsFiles = c.ws.tls && { cert: resolve(dirname(path), c.ws.tls.cert), key: resolve(dirname(path), c.ws.tls.key) };
+		for (const t of setup.wsListen) {
+			const server = serveWs(service, nodeCfg, {
+				...(t.path === "/" ? {} : { path: t.path }),
+				origins: c.ws.origins,
+				trustedProxies: c.ws.trustedProxies,
+				...(t.tls && tlsFiles ? { tls: tlsFiles } : {}),
+				...(opts.wsTimers ? { timers: opts.wsTimers } : {}),
+			});
+			servers.push(server);
+			webSockets.push(`${t.tls ? "wss" : "ws"}://${await listen(server, t.address.host, t.address.port)}${t.path}`);
 		}
 		// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
 		const base = [...setup.lookup.announce];
 		admin.reach = { state: "unknown", addrs: base };
 		const record: OwnRecord = { admin, lookup: setup.lookup, base, direct: base, fixed: !!c.announce, relays: c.relay.use.map(parseMultiaddr) };
-		const ports = servers.flatMap((s) => {
+		// only the TCP listeners: WebSocket listeners come last and are not mapped (WS.2)
+		const bound = servers.slice(0, servers.length - webSockets.length).flatMap((s) => {
 			const a = s.address();
-			return a && typeof a === "object" ? [a.port] : [];
+			return a && typeof a === "object" ? [{ host: a.address, port: a.port }] : [];
 		});
+		// port mapping only for IPv4 (PLANUNG J4)
+		const ports = [...new Set(bound.filter((a) => !a.host.includes(":")).map((a) => a.port))];
 		// port mapping (13.2, D7): only with "portMapping"
 		const mapper = c.portMapping ? startPortMap(ports) : undefined;
 		if (mapper) stops.push(mapper.stop);
@@ -172,7 +257,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			startReach({
 				conns: () => [...admin.conns.keys()],
 				base,
-				ports,
+				listen: bound,
 				extra: mapper?.mapped,
 				done: (r) => {
 					// with announce in node.json the record stays as configured (E4, U6)
@@ -193,6 +278,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 					handshake: setup.handshake,
 					features: BigInt(c.metadata),
 					tokens: () => setup.held,
+					proxy: setup.proxy,
 					rpc: () => nodeCfg.rpc,
 					track: (conn) => {
 						conns.add(conn);
@@ -201,7 +287,6 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 				}),
 			);
 		const discovery: string[] = [];
-		const first = servers.at(-1)?.address() as AddressInfo | undefined;
 		if (c.mdns && first) {
 			const m = await serveMdns({ kNet: netKey(c.appKey), peer: id.peerId, tcpPort: first.port, ips: () => localIps(first.address) });
 			stops.push(() => m.close());
@@ -223,11 +308,12 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			trackConn(admin, conn, "out");
 			conns.add(conn);
 			void conn.done.then(() => conns.delete(conn));
+			syncSoon();
 			return conn;
 		};
-		const dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
+		dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
 			const tokens = setup.held;
-			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(), { tokens, ...(signal ? { signal } : {}) });
+			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(), { tokens, proxy: setup.proxy, ...(signal ? { signal } : {}) });
 			return adopt(sc);
 		};
 		// hole punching (13.4, X5): B serves its new connections like incoming ones
@@ -235,7 +321,18 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		punch.serve = (s) => punchServer.emit("connection", s);
 		punch.adopt = adopt;
 		const holePunch = (relayed: RpcConn, signal?: AbortSignal) => punchConn(punch, relayed, signal);
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial, holePunch };
+		const reach = () => admin.reach.state;
+		const acceptInvite = (text: string, o?: InviteAcceptOptions) => acceptInviteWith({ dial, setup }, text, o);
+		const attempts = new Map<string, number>();
+		const renewInvites = (nowMs?: number) => renewHeldInvites(setup, admin.conns.keys(), attempts, nowMs);
+		const renewTimer = setInterval(() => {
+			void renewInvites().catch(() => {});
+			syncSoon();
+		}, INVITE_RENEW_CHECK_MS);
+		renewTimer.unref();
+		stops.push(() => clearInterval(renewTimer));
+		const syncNow = () => syncInvites(setup, admin.conns.keys());
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow };
 	} catch (e) {
 		await close();
 		throw e;

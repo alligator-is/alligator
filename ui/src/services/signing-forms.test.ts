@@ -87,3 +87,52 @@ test("signing service: roots the app created or unlocked check zones (4e.6)", as
 		s.dispose()
 	}
 })
+
+test("access rows, grantable methods and the invitation text", async () => {
+	const { accessRows, grantable, invitationText, parseInvitation } = await import("./invite.ts")
+	const e = (holder: string, issuedMs: number, expiresMs: number, revokedMs?: number) =>
+		({ issuedMs, expiresMs, rootId: "r", profile: "pq" as const, holder, rights: [], prefixes: [], groups: [], out: null, revokedMs })
+	const day = 86_400_000
+	const rows = accessRows([e("old", 1, 2), e("b", 5, 10 * day), e("a", 6, 3 * day), e("gone", 7, 50 * day, 8)], day)
+	assert.deepEqual(rows.map((r) => [r.entry.holder, r.state, r.daysLeft]), [["a", "valid", 2], ["b", "valid", 9], ["gone", "revoked", 49], ["old", "expired", 0]])
+	assert.deepEqual(grantable([{ name: "chat.send", kind: 0 }, { name: "admin.status", kind: 0 }, { name: "$describe", kind: 0 }, { name: "node.load.get", kind: 0 }, { name: "chat.read", kind: 2 }, { name: "chat.send", kind: 0 }]), ["chat.read", "chat.send"])
+	const text = invitationText({ ticket: "alg1abc", token: "alt1def", appKey: "mein netz ü" })
+	assert.equal(text.split(" ").length, 3)
+	assert.deepEqual(parseInvitation(text), { ticket: "alg1abc", tokens: ["alt1def"], appKey: "mein netz ü" })
+	assert.deepEqual(parseInvitation("  alg1x\nalt1y alt1z "), { ticket: "alg1x", tokens: ["alt1y", "alt1z"] })
+	// upper case (a scanned QR code) and the base32 of RFC 4648
+	assert.deepEqual(parseInvitation(text.toUpperCase()), { ticket: "alg1abc", tokens: ["alt1def"], appKey: "mein netz ü" })
+	const { base32 } = await import("./invite.ts")
+	assert.deepEqual(["", "f", "fo", "foo", "foob", "fooba", "foobar"].map(base32), ["", "my", "mzxq", "mzxw6", "mzxw6yq", "mzxw6ytb", "mzxw6ytboi"])
+})
+
+test("holder kind: a node when it is one known here, else another device", async () => {
+	const { holderKind } = await import("./invite.ts")
+	assert.equal(holderKind("b", ["a", "b"]), "node")
+	assert.equal(holderKind("c", ["a"]), "device")
+})
+
+test("remembered connections: kept once per peer and kind, forgotten on closing, missing ones", async () => {
+	const { remember, forget, missing } = await import("./remembered.ts")
+	const local = { kind: "local" as const, node: "C:/a/node.json" }
+	const net = { kind: "network" as const, ticket: "alg1x", appKey: "k", tokens: ["alt1y"] }
+	let list = remember([], local, "p1")
+	list = remember(list, net, "p1")
+	list = remember(list, { ...local, node: "C:/b/node.json" }, "p1")
+	assert.equal(list.length, 2)
+	assert.deepEqual(missing(list, [{ peer: "p1", kind: "network" }]).map((r) => r.target.kind), ["local"])
+	assert.deepEqual(forget(list, { peer: "p1", kind: "network" }).map((r) => r.target.kind), ["local"])
+})
+
+test("overview: connections of all nodes added up, aligned at the newest sample", async () => {
+	const { totalSeries } = await import("./overview.ts")
+	const s = (...c: number[]) => c.map((connections, t) => ({ t, connections }))
+	assert.deepEqual(totalSeries({ 1: s(1, 2, 3), 2: s(5, 6) }, [1, 2]), [1, 7, 9])
+	assert.deepEqual(totalSeries({ 1: s(1) }, [2]), [])
+})
+
+test("invitation: addresses of a started node become multiaddrs for the ticket", async () => {
+	const { ticketAddrs } = await import("./invite.ts")
+	assert.deepEqual(ticketAddrs(["127.0.0.1:4101", "[::1]:4101", "0.0.0.0:4101", "[::]:9", "/ip4/10.0.0.2/tcp/7", "host.local:80", "127.0.0.1:4101"]),
+		["/ip4/127.0.0.1/tcp/4101", "/ip6/::1/tcp/4101", "/ip4/10.0.0.2/tcp/7", "/dns/host.local/tcp/80"])
+})

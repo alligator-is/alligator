@@ -211,6 +211,9 @@ pub struct Access {
     /// `trustGroupsFrom` of node.json (PLANUNG GZ6): roots whose tokens may confirm groups of
     /// peers; `None` = all trusted roots, empty = none.
     trust_groups_from: Mutex<Option<Vec<Vec<u8>>>>,
+    /// Peers admitted without a token: own devices and inviting nodes (PLANUNG IG9). They get
+    /// no rights by this.
+    pub known: Mutex<std::collections::HashSet<Vec<u8>>>,
 }
 
 /// Sets `trustGroupsFrom` (node.json, admin.config.set; PLANUNG GZ6); `None` = all roots.
@@ -239,6 +242,7 @@ pub fn create_access(
         admission,
         conns: Mutex::new(HashMap::new()),
         trust_groups_from: Mutex::new(None),
+        known: Mutex::default(),
     })
 }
 

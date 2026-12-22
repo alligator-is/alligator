@@ -1,0 +1,277 @@
+//! Invites against vectors/invite.json (PLANUNG 68, EL5–EL8, EL14).
+use alligator::qr::{Ecc, qr_data};
+use alligator::*;
+use serde_json::Value as J;
+
+fn s<'a>(x: &'a J, k: &str) -> &'a str {
+    x[k].as_str().unwrap()
+}
+
+fn addrs(x: &J, k: &str) -> Vec<Vec<u8>> {
+    x[k].as_array()
+        .unwrap()
+        .iter()
+        .map(|a| parse_multiaddr(a.as_str().unwrap()).unwrap())
+        .collect()
+}
+
+fn invite(x: &J) -> Invite {
+    let profile = if s(x, "profile") == "pq" {
+        Profile::Pq
+    } else {
+        Profile::Classic
+    };
+    let id = create_identity(&hex::decode(s(x, "seed")).unwrap(), profile).unwrap();
+    Invite {
+        peer_id: id.peer_id,
+        addrs: if x.get("addrs").is_some() {
+            addrs(x, "addrs")
+        } else {
+            vec![]
+        },
+        code: hex::decode(s(x, "code")).unwrap(),
+        expires: x["expires"].as_u64().unwrap(),
+        flags: x["flags"].as_u64().unwrap(),
+        net: x.get("net").map(|n| n.as_str().unwrap().to_string()),
+    }
+}
+
+fn vectors() -> J {
+    let raw = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../spec/vectors/invite.json"
+    ))
+    .unwrap();
+    serde_json::from_str(&raw).unwrap()
+}
+
+#[test]
+fn invite_vectors() {
+    let v = vectors();
+    for x in v["valid"].as_array().unwrap() {
+        let inv = invite(x);
+        let text = invite_text(&inv).unwrap();
+        assert_eq!(text, s(x, "text"), "{}", s(x, "name"));
+        assert_eq!(parse_invite(&text).unwrap(), inv, "{}", s(x, "name"));
+        assert_eq!(hex::encode(invite_code_hash(&inv.code)), s(x, "code_hash"));
+        assert_eq!(invite_id(&inv.code), s(x, "id"));
+    }
+    for x in v["too_long"].as_array().unwrap() {
+        let inv = invite(x);
+        assert_eq!(
+            invite_text(&inv),
+            Err(InviteError::TooLong),
+            "{}",
+            s(x, "name")
+        );
+        assert_eq!(parse_invite(s(x, "text")).unwrap(), inv, "{}", s(x, "name"));
+    }
+    for x in v["fit"].as_array().unwrap() {
+        let inv = invite(x);
+        let (text, taken) = fit_invite(&inv, &addrs(x, "candidates")).unwrap();
+        assert_eq!(text, s(x, "text"), "{}", s(x, "name"));
+        assert_eq!(taken, addrs(x, "addrs"), "{}", s(x, "name"));
+    }
+    for x in v["aliases"].as_array().unwrap() {
+        let inv = parse_invite(s(x, "text")).unwrap();
+        assert_eq!(invite_text(&inv).unwrap(), s(x, "is"), "{}", s(x, "name"));
+    }
+    for x in v["invalid"].as_array().unwrap() {
+        assert_eq!(
+            parse_invite(s(x, "text")),
+            Err(InviteError::Invalid),
+            "accepted: {}",
+            s(x, "name")
+        );
+    }
+    for x in v["sas"].as_array().unwrap() {
+        let n = invite_sas(
+            &hex::decode(s(x, "code")).unwrap(),
+            &PeerId(hex::decode(s(x, "peer_a")).unwrap()),
+            &PeerId(hex::decode(s(x, "peer_b")).unwrap()),
+        );
+        assert_eq!(u64::from(n), x["sas"].as_u64().unwrap(), "{}", s(x, "name"));
+        assert_eq!(invite_sas_text(n), s(x, "text"));
+    }
+    assert_eq!(invite_sas_text(7), "000 007");
+}
+
+/// Every created invite fits a QR code of version 10 with error correction M in
+/// alphanumeric mode (EL7), the link of the app too if the prefix goes as a byte segment.
+#[test]
+fn invite_qr_version() {
+    let v = vectors();
+    for x in v["valid"].as_array().unwrap() {
+        let up = s(x, "text").to_ascii_uppercase();
+        let ver = qr_data(&up, Ecc::M).unwrap().version;
+        assert!(ver <= 10, "{}: version {ver}", s(x, "name"));
+    }
+    let pq_relay = v["valid"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| s(x, "name") == "pq, relay address")
+        .unwrap();
+    assert_eq!(s(pq_relay, "profile"), "pq");
+    assert!(s(pq_relay, "text").len() <= MAX_INVITE_CHARS);
+}
+
+// ---------------------------------------------------------------------------
+// At the inviting node (step 4c.3): records, tokens of the invitation root, revocations
+
+fn unhex(s: &str) -> Vec<u8> {
+    hex::decode(s).unwrap()
+}
+
+#[test]
+fn record_vectors() {
+    let v = vectors();
+    let records = v["records"].as_array().unwrap();
+    let invalid = v["invalid_records"].as_array().unwrap();
+    assert!(!records.is_empty() && !invalid.is_empty());
+    for x in records {
+        let name = s(x, "name");
+        let opt = |k: &str| x[k].as_str().map(String::from);
+        let r = InviteRecord {
+            code_hash: unhex(s(x, "code_hash")),
+            groups: x["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|g| g.as_str().unwrap().to_string())
+                .collect(),
+            uses: x["uses"].as_u64().unwrap(),
+            expires: x["expires"].as_u64().unwrap(),
+            valid_s: x["valid_s"].as_u64().unwrap(),
+            flags: x["flags"].as_u64().unwrap(),
+            anywhere: x["anywhere"].as_bool().unwrap(),
+            created: x["created"].as_u64().unwrap(),
+            label: opt("label"),
+            net: opt("net"),
+            redeemed: x["redeemed"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| InviteRedemption {
+                    peer: unhex(s(d, "peer")),
+                    time: d["time"].as_u64().unwrap(),
+                    sas: d["sas"].as_u64().unwrap(),
+                    until: d["until"].as_u64().unwrap(),
+                    tokens: d["tokens"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|t| (unhex(s(t, "token")), t["seal"].as_str().map(unhex)))
+                        .collect(),
+                })
+                .collect(),
+        };
+        let b = encode_invite_record(&r);
+        assert_eq!(hex::encode(&b), s(x, "record"), "{name}");
+        assert_eq!(r.id(), s(x, "id"), "{name}");
+        assert_eq!(decode_invite_record(&b).as_ref(), Some(&r), "{name}");
+    }
+    for x in invalid {
+        assert!(
+            decode_invite_record(&unhex(s(x, "record"))).is_none(),
+            "{}",
+            s(x, "name")
+        );
+    }
+}
+
+/// Precheck, holder, groups, expiry, node check, seal in pq; revocation by the root (EL13, EL18).
+#[test]
+fn token_of_the_invitation_root() {
+    let now = 1_800_000_000;
+    let node_a = create_identity(&[2; 32], Profile::Classic)
+        .unwrap()
+        .peer_id
+        .0;
+    let holder = create_identity(&[4; 32], Profile::Classic)
+        .unwrap()
+        .peer_id
+        .0;
+    for p in [Profile::Classic, Profile::Pq] {
+        let r = alligator::issue::create_root(&[11; 32], p).unwrap();
+        let g = InviteGrant {
+            holder: holder.clone(),
+            groups: vec!["chat".into(), "files.read".into()],
+            node: Some(node_a.clone()),
+            valid_s: 3600,
+        };
+        let tb = issue_invite_token(&r, &g, now).unwrap();
+        token_precheck(&tb.token, DEFAULT_TOKEN_LIMITS).unwrap();
+        let pk = biscuit_auth::PublicKey::from_bytes(
+            &r.ed25519_public,
+            biscuit_auth::Algorithm::Ed25519,
+        )
+        .unwrap();
+        let tok = biscuit_auth::Biscuit::from(&tb.token, pk).unwrap();
+        let code = tok.print_block_source(0).unwrap();
+        for want in [
+            format!("holder(hex:{})", hex::encode(&holder)),
+            "group(\"chat\")".into(),
+            "group(\"files.read\")".into(),
+            "check if time($t), $t < 2027-01-15T09:00:00Z".into(),
+            format!("check if node(hex:{})", hex::encode(&node_a)),
+        ] {
+            assert!(code.contains(&want), "{p:?}: {want} missing in {code}");
+        }
+        let rev0 = tok.revocation_identifiers()[0].clone();
+        match &r.mldsa {
+            Some(m) => {
+                assert_eq!(tb.root_pq_key.as_deref(), Some(m.public_key.as_slice()));
+                assert!(verify_seal(
+                    &r.root_id,
+                    &m.public_key,
+                    &rev0,
+                    tb.seal.as_deref().unwrap()
+                ));
+            }
+            None => assert!(tb.seal.is_none()),
+        }
+        let anywhere = issue_invite_token(
+            &r,
+            &InviteGrant {
+                node: None,
+                ..g.clone()
+            },
+            now,
+        )
+        .unwrap();
+        let tok2 = biscuit_auth::Biscuit::from(&anywhere.token, pk).unwrap();
+        assert!(!tok2.print_block_source(0).unwrap().contains("node("));
+        for bad in [
+            InviteGrant {
+                holder: vec![1, 2, 3],
+                ..g.clone()
+            },
+            InviteGrant {
+                groups: vec![],
+                ..g.clone()
+            },
+            InviteGrant {
+                groups: vec!["a b".into()],
+                ..g.clone()
+            },
+            InviteGrant {
+                valid_s: INVITE_VALID_S.2 + 1,
+                ..g.clone()
+            },
+        ] {
+            assert!(issue_invite_token(&r, &bad, now).is_err(), "{bad:?}");
+        }
+        let entry = alligator::issue::sign_revocation(&r, 3, &rev0, now + 3600).unwrap();
+        let pq = r.mldsa.as_ref().map(|m| m.public_key.as_slice());
+        let got = verify_revocation(&entry, &r.root_id, pq).unwrap();
+        assert_eq!((got.seq, got.until), (3, now + 3600));
+        assert_eq!(got.revocation_id, rev0);
+        if p == Profile::Pq {
+            let Value::Array(a) = decode_value(&entry).unwrap() else {
+                panic!()
+            };
+            assert!(matches!(&a[3], Value::Array(s) if s.len() == 2));
+        }
+    }
+}

@@ -14,10 +14,11 @@ import (
 )
 
 type writeNode struct {
-	tn   *testNode
-	svc  *Service
-	n    *NodeSetup
-	stop context.CancelFunc
+	tn    *testNode
+	svc   *Service
+	n     *NodeSetup
+	admin *AdminState
+	stop  context.CancelFunc
 }
 
 // writeDir: node.json with root 7; time limit high because 5 ms are not always enough under load.
@@ -42,6 +43,7 @@ func startWriteNode(t *testing.T, dir string) *writeNode {
 		{Name: "kontakte.put", ID: 9, Handler: func(context.Context, Request) (any, error) { return nil, nil }},
 	}
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)
+	methods = append(methods, AdminInviteMethods(n, admin, AdminInviteIDs, nil)...)
 	svc, err := NewService(append(methods, AdminWriteMethods(n, AdminWriteIDs)...))
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +57,7 @@ func startWriteNode(t *testing.T, dir string) *writeNode {
 	go ServeListener(ctx, ln, svc, NodeConfig{Accept: AcceptConfig{Handshake: n.Handshake, FailureDelay: -1}, Limits: n.Limits,
 		RPCFunc: func() RPCConfig { return NodeRPC(n) }, OnConn: func(c *RPCConn) { TrackConn(admin, c, "in") }})
 	t.Cleanup(cancel)
-	return &writeNode{tn: tn, svc: svc, n: n, stop: cancel}
+	return &writeNode{tn: tn, svc: svc, n: n, admin: admin, stop: cancel}
 }
 
 func callCode(c *RPCConn, m string, args ...any) uint64 {
@@ -336,5 +338,94 @@ func TestRootScopes(t *testing.T) {
 	c9 := dialSeed(t, again.tn, again.svc, seedOf(4), []TokenBundle{nodeToken(t, seedOf(9), peerOf(4), `right("echo");`)})
 	if c := callCode(c9, "echo", "y"); c != CodeForbidden {
 		t.Fatal("no prefixes: no rights", c)
+	}
+}
+
+// TestRootOnlyGroups: roots with only group rights (PLANUNG ZB1), like js/src/admin-write.test.ts:
+// group rights for every method except admin.*, no direct rights.
+func TestRootOnlyGroups(t *testing.T) {
+	dir := writeDir(t, `, "adminRemote": true`)
+	w := startWriteNode(t, dir)
+	root7, _, _ := OwnRootID(seedOf(7), ProfileClassic)
+	root9, _, _ := OwnRootID(seedOf(9), ProfileClassic)
+	admin := dialSeed(t, w.tn, w.svc, seedOf(1), []TokenBundle{nodeToken(t, seedOf(7), peerOf(1),
+		`right_prefix("admin."); right("admin.roots.add"); right("admin.roots.info"); right("admin.roots.scope"); right("admin.roots.remove");`)})
+	must(t, admin, "admin.groups.set", "ops", []any{"echo"}, []any{"kontakte."})
+	must(t, admin, "admin.groups.set", "adm", []any{}, []any{"admin."})
+	must(t, admin, "admin.groups.set", "other", []any{"echo"}, []any{})
+
+	for _, g := range []any{[]any{"ops", "ops"}, []any{"o ps"}, "ops"} {
+		if c := callCode(admin, "admin.roots.add", root9, nil, map[any]any{"groups": g}); c != CodeBadRequest {
+			t.Fatal(g, c)
+		}
+	}
+	must(t, admin, "admin.roots.add", root9, nil, map[any]any{"groups": []any{"ops", "adm"}})
+	must(t, admin, "admin.roots.add", root9) // without a scope the scope stays
+	scopeOf := func(c *RPCConn) any {
+		t.Helper()
+		for _, x := range must(t, c, "admin.roots.info").([]any) {
+			m := x.(map[any]any)
+			if bytes.Equal(m["id"].([]byte), root9) {
+				return m["scope"]
+			}
+		}
+		t.Fatal("root9 missing")
+		return nil
+	}
+	if got := scopeOf(admin); !sameCBOR(got, map[string]any{"prefixes": []any{}, "groups": []any{"ops", "adm"}}) {
+		t.Fatalf("%v", got)
+	}
+
+	// ops grants echo and kontakte.*; adm maps to admin., which group rights never reach
+	member := dialSeed(t, w.tn, w.svc, seedOf(4), []TokenBundle{nodeToken(t, seedOf(9), peerOf(4),
+		`group("ops"); group("adm"); group("other"); right_prefix(""); right("echo");`)})
+	for m, want := range map[string]uint64{"echo": 0, "kontakte.put": 0, "admin.status": CodeForbidden, "admin.roots.info": CodeForbidden} {
+		if c := callCode(member, m, "x"); c != want {
+			t.Fatal(m, c)
+		}
+	}
+	// right and right_prefix grant nothing without prefixes in the scope
+	direct := dialSeed(t, w.tn, w.svc, seedOf(6), []TokenBundle{nodeToken(t, seedOf(9), peerOf(6), `right_prefix(""); right("echo");`)})
+	if c := callCode(direct, "echo", "y"); c != CodeForbidden {
+		t.Fatal(c)
+	}
+
+	// A new scope replaces the old one at once
+	must(t, admin, "admin.roots.scope", root9, map[any]any{"groups": []any{"other"}})
+	if c := callCode(member, "kontakte.put"); c != CodeForbidden {
+		t.Fatal(c)
+	}
+	if c := callCode(member, "echo", "z"); c != 0 {
+		t.Fatal(c)
+	}
+	ln, err := LoadNodeConfig(filepath.Join(dir, "node.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []RootEntry{{ID: RootIDText(root7)}, {ID: RootIDText(root9), Scope: &RootScope{Prefixes: []string{}, Groups: []string{"other"}}}}
+	if !reflect.DeepEqual(ln.Config.Roots, want) {
+		t.Fatal(ln.Config.Roots)
+	}
+
+	// Restart: the scope is still there
+	w.stop()
+	again := startWriteNode(t, dir)
+	a2 := dialSeed(t, again.tn, again.svc, seedOf(1), []TokenBundle{nodeToken(t, seedOf(7), peerOf(1), `right("admin.roots.info"); right("admin.roots.ls"); right("admin.roots.remove");`)})
+	if got := scopeOf(a2); !sameCBOR(got, map[string]any{"prefixes": []any{}, "groups": []any{"other"}}) {
+		t.Fatalf("%v", got)
+	}
+	m2 := dialSeed(t, again.tn, again.svc, seedOf(4), []TokenBundle{nodeToken(t, seedOf(9), peerOf(4), `group("ops"); group("other");`)})
+	if c := callCode(m2, "kontakte.put"); c != CodeForbidden {
+		t.Fatal(c)
+	}
+	if c := callCode(m2, "echo", "w"); c != 0 {
+		t.Fatal(c)
+	}
+	must(t, a2, "admin.roots.remove", root9)
+	if got := must(t, a2, "admin.roots.ls"); !sameCBOR(got, []any{root7}) {
+		t.Fatalf("%v", got)
+	}
+	if c := callCode(m2, "echo", "v"); c != CodeForbidden {
+		t.Fatal("token of the removed root", c)
 	}
 }

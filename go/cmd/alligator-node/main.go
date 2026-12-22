@@ -4,7 +4,7 @@
 //	alligator-node [node.json]
 //
 // runs a node from its configuration (default node.json) with the admin API. The first line
-// on stdout is JSON for the caller: {"peer", "addresses", "local", "discovery", "methods"};
+// on stdout is JSON for the caller: {"peer", "addresses", "webSockets", "local", "discovery", "methods"};
 // errors in handlers go to stderr as "handler <method>: <text>". SIGINT/SIGTERM close
 // connections and listeners and exit with 0; start errors exit with 2.
 //
@@ -63,12 +63,13 @@ func main() {
 	enc := json.NewEncoder(&line) // one line with "\n", without HTML escaping (as JSON.stringify)
 	enc.SetEscapeHTML(false)
 	err = enc.Encode(struct {
-		Peer      string   `json:"peer"`
-		Addresses []string `json:"addresses"`
-		Local     any      `json:"local"`
-		Discovery []string `json:"discovery"`
-		Methods   int      `json:"methods"`
-	}{n.Peer, n.Addresses, local, n.Discovery, 0})
+		Peer       string   `json:"peer"`
+		Addresses  []string `json:"addresses"`
+		WebSockets []string `json:"webSockets"`
+		Local      any      `json:"local"`
+		Discovery  []string `json:"discovery"`
+		Methods    int      `json:"methods"`
+	}{n.Peer, n.Addresses, n.WebSockets, local, n.Discovery, 0})
 	if err != nil {
 		fail(err.Error())
 	}

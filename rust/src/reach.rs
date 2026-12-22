@@ -7,7 +7,7 @@ use crate::lookup::{SCOPE_PUBLIC, addr_scope};
 use crate::manifest::find_method;
 use crate::multiaddr::{MA_IP4, MA_IP6, MA_TCP, multiaddr_components, parse_multiaddr};
 use crate::rpc::{RpcConn, invoke_name, remote_manifest};
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 /// Helpers that answer per candidate; two equal answers decide (E3).
@@ -62,14 +62,19 @@ fn ip_of(ma: &[u8]) -> Option<IpAddr> {
     let h = cs.first()?;
     match h.code {
         MA_IP4 => Some(IpAddr::from(<[u8; 4]>::try_from(h.value).ok()?)),
-        MA_IP6 => Some(IpAddr::from(<[u8; 16]>::try_from(h.value).ok()?)),
+        MA_IP6 => Some(IpAddr::from(<[u8; 16]>::try_from(h.value).ok()?).to_canonical()),
         _ => None,
     }
 }
 
-/// Candidates (E2): the public addresses of the record and every public IP the helpers
-/// observed, with every own TCP port; at most 8, without duplicates.
-pub fn reach_candidates(record: &[Vec<u8>], observed: &[Vec<u8>], ports: &[u16]) -> Vec<Vec<u8>> {
+/// Candidates (E2, PLANUNG J6): the public addresses of the record and every public IP the
+/// helpers observed, with every own listening port of the same family; at most 8, without
+/// duplicates. Entries of `observed` may be `None` (no answer).
+pub fn reach_candidates(
+    record: &[Vec<u8>],
+    observed: &[Option<Vec<u8>>],
+    listen: &[SocketAddr],
+) -> Vec<Vec<u8>> {
     let mut out: Vec<Vec<u8>> = Vec::new();
     let mut add = |a: Vec<u8>| {
         if !out.contains(&a) && out.len() < REACH_MAX_CANDIDATES {
@@ -83,12 +88,16 @@ pub fn reach_candidates(record: &[Vec<u8>], observed: &[Vec<u8>], ports: &[u16])
             add(a.clone());
         }
     }
-    for o in observed {
+    for o in observed.iter().flatten() {
         if addr_scope(o) != SCOPE_PUBLIC {
             continue;
         }
         let Some(ip) = ip_of(o) else { continue };
-        for p in ports {
+        for l in listen {
+            if l.ip().to_canonical().is_ipv4() != ip.is_ipv4() {
+                continue;
+            }
+            let p = l.port();
             let text = match ip {
                 IpAddr::V4(v) => format!("/ip4/{v}/tcp/{p}"),
                 IpAddr::V6(v) => format!("/ip6/{v}/tcp/{p}"),
@@ -130,25 +139,50 @@ async fn dialback(h: &RpcConn, ma: &[u8]) -> Option<bool> {
     }
 }
 
-/// Asks the helpers for the addresses they see (`node.nat.observed`).
-pub async fn observed_addrs(helpers: &[RpcConn]) -> Vec<Vec<u8>> {
+/// Asks the helpers for the addresses they see (`node.nat.observed`); one entry per helper,
+/// `None` without an answer.
+pub async fn observed_addrs(helpers: &[RpcConn]) -> Vec<Option<Vec<u8>>> {
     let mut out = Vec::new();
     for h in helpers {
-        if let Ok(Ok(Value::Bytes(b))) = tokio::time::timeout(
-            REACH_CALL_TIMEOUT,
-            invoke_name(h, "node.nat.observed", vec![]),
-        )
-        .await
-        {
-            out.push(b);
-        }
+        out.push(
+            match tokio::time::timeout(
+                REACH_CALL_TIMEOUT,
+                invoke_name(h, "node.nat.observed", vec![]),
+            )
+            .await
+            {
+                Ok(Ok(Value::Bytes(b))) => Some(b),
+                _ => None,
+            },
+        );
     }
     out
 }
 
-/// Checks the candidates with up to three helpers each (E3). With fewer than three helpers
-/// nothing is checked and the state is `unknown`.
-pub async fn check_reach(helpers: &[RpcConn], candidates: &[Vec<u8>]) -> Reach {
+/// The helpers (by index) that see the node from the IP of the candidate `ma`, at most 3
+/// (PLANUNG J5): `node.nat.dialback` only tests that IP (13.2), the others would answer 403.
+pub fn helpers_for(observed: &[Option<Vec<u8>>], ma: &[u8]) -> Vec<usize> {
+    let Some(ip) = ip_of(ma) else {
+        return Vec::new();
+    };
+    observed
+        .iter()
+        .enumerate()
+        .filter(|(_, o)| o.as_deref().and_then(ip_of) == Some(ip))
+        .map(|(i, _)| i)
+        .take(REACH_HELPERS)
+        .collect()
+}
+
+/// Checks the candidates (E3, PLANUNG J5): each with up to three helpers that see the node
+/// from its IP (`observed[i]` belongs to `helpers[i]`); with fewer than two such helpers the
+/// candidate is not checked. With fewer than three helpers nothing is checked and the state
+/// is `unknown`.
+pub async fn check_reach(
+    helpers: &[RpcConn],
+    observed: &[Option<Vec<u8>>],
+    candidates: &[Vec<u8>],
+) -> Reach {
     let mut r = Reach {
         state: REACH_UNKNOWN,
         reachable: Vec::new(),
@@ -157,13 +191,21 @@ pub async fn check_reach(helpers: &[RpcConn], candidates: &[Vec<u8>]) -> Reach {
     if helpers.len() < REACH_HELPERS {
         return r;
     }
-    let ask = &helpers[..REACH_HELPERS];
+    let mut checked = 0;
     for ma in candidates {
+        let ask: Vec<&RpcConn> = helpers_for(observed, ma)
+            .into_iter()
+            .filter_map(|i| helpers.get(i))
+            .collect();
+        if ask.len() < 2 {
+            continue;
+        }
+        checked += 1;
         // the three at the same time, so that a check takes at most 10 s per candidate
         let tasks: Vec<_> = ask
             .iter()
             .map(|h| {
-                let (h, ma) = (h.clone(), ma.clone());
+                let (h, ma) = ((*h).clone(), ma.clone());
                 tokio::spawn(async move { dialback(&h, &ma).await })
             })
             .collect();
@@ -181,7 +223,7 @@ pub async fn check_reach(helpers: &[RpcConn], candidates: &[Vec<u8>]) -> Reach {
     }
     r.state = if !r.reachable.is_empty() {
         REACH_PUBLIC
-    } else if !candidates.is_empty() && r.unreachable.len() == candidates.len() {
+    } else if checked > 0 && r.unreachable.len() == checked {
         REACH_PRIVATE
     } else {
         REACH_UNKNOWN

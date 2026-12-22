@@ -9,6 +9,9 @@ import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin
 import { tokenRef, type TokenBundle } from "./authorizer.ts";
 import type { Value } from "./cbor.ts";
 import { loadNodeConfig } from "./config.ts";
+import { INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, inviteCodeHash, inviteId, parseInvite } from "./invite.ts";
+import { adminInviteMethods, INVITE_DIR, INVITE_ROOT_FILE, issueInviteToken } from "./invites.ts";
+import { parseMultiaddr } from "./multiaddr.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { nodeFromConfig } from "./node.ts";
@@ -45,6 +48,7 @@ async function start(t: T, dir: string) {
 		{ name: "kontakte.put", id: 9, handler: () => null },
 		...adminMethods(admin),
 		...adminWriteMethods(n),
+		...adminInviteMethods(n, admin),
 	]);
 	const conns: RpcConn[] = [];
 	const server = serveNode(service, {
@@ -62,7 +66,7 @@ async function start(t: T, dir: string) {
 		server.close();
 	};
 	t.after(stop);
-	return { port: (server.address() as AddressInfo).port, peerId: n.identity.peerId, service, n, stop };
+	return { port: (server.address() as AddressInfo).port, peerId: n.identity.peerId, service, n, admin, stop };
 }
 
 async function dial(t: T, s: Awaited<ReturnType<typeof start>>, tokens: TokenBundle[], clientSeed: number): Promise<RpcConn> {
@@ -217,4 +221,148 @@ test("scopes of roots (PLANUNG BR10): set, remove, 404, 400, add keeps an existi
 	s.stop();
 	const again = await start(t, dir);
 	assert.equal(await code(await dial(t, again, [await token(4, { rights: ["echo"] }, root9)], 4), "echo", ["y"]), CODE.forbidden, "no prefixes: no rights");
+});
+
+/** admin.roots.info with CBOR maps as plain objects and IDs in text form. */
+const plainInfo = (v: Value): unknown[] => JSON.parse(JSON.stringify((v as Array<{ id: Uint8Array }>).map((x) => ({ ...x, id: rootIdText(x.id) }))));
+
+test("roots with only group rights (PLANUNG ZB1): groups for every method except admin.*, no direct rights", async (t) => {
+	const dir = nodeDir(t, { adminRemote: true });
+	const s = await start(t, dir);
+	const admin = await dial(t, s, [await token(1, { prefixes: ["admin."], rights: ["admin.roots.add", "admin.roots.info", "admin.roots.scope", "admin.roots.remove"] })], 1);
+	assert.equal(await invokeName(admin, "admin.groups.set", ["ops", ["echo"], ["kontakte."]]), null);
+	assert.equal(await invokeName(admin, "admin.groups.set", ["adm", [], ["admin."]]), null);
+	assert.equal(await invokeName(admin, "admin.groups.set", ["other", ["echo"], []]), null);
+	const id9 = rootIdText(root9.rootId);
+
+	assert.equal(await code(admin, "admin.roots.add", [root9.rootId, null, { groups: ["ops", "ops"] }]), CODE.badRequest);
+	assert.equal(await code(admin, "admin.roots.add", [root9.rootId, null, { groups: ["o ps"] }]), CODE.badRequest);
+	assert.equal(await code(admin, "admin.roots.add", [root9.rootId, null, { groups: "ops" }]), CODE.badRequest);
+	assert.equal(await invokeName(admin, "admin.roots.add", [root9.rootId, null, { groups: ["ops", "adm"] }]), null);
+	assert.equal(await invokeName(admin, "admin.roots.add", [root9.rootId]), null, "without a scope the scope stays");
+	const scoped = (groups: string[]) => [rootIdText(root.rootId), id9].sort().map((id) => (id === id9 ? { id, scope: { prefixes: [], groups } } : { id }));
+	assert.deepEqual(plainInfo(await invokeName(admin, "admin.roots.info", [])), scoped(["ops", "adm"]));
+
+	// ops grants echo and kontakte.*; adm maps to admin., which group rights never reach
+	const member = await dial(t, s, [await token(4, { groups: ["ops", "adm", "other"], prefixes: [""], rights: ["echo"] }, root9)], 4);
+	assert.equal(await code(member, "echo", ["x"]), 0);
+	assert.equal(await code(member, "kontakte.put", []), 0);
+	assert.equal(await code(member, "admin.status", []), CODE.forbidden);
+	assert.equal(await code(member, "admin.roots.info", []), CODE.forbidden);
+	// right and right_prefix grant nothing without prefixes in the scope
+	const direct = await dial(t, s, [await token(6, { prefixes: [""], rights: ["echo"] }, root9)], 6);
+	assert.equal(await code(direct, "echo", ["y"]), CODE.forbidden);
+
+	// A new scope replaces the old one at once: other alone is outside, so echo only via other
+	assert.equal(await invokeName(admin, "admin.roots.scope", [root9.rootId, { groups: ["other"] }]), null);
+	assert.equal(await code(member, "kontakte.put", []), CODE.forbidden);
+	assert.equal(await code(member, "echo", ["z"]), 0);
+	const cfg = JSON.parse(readFileSync(join(dir, "node.json"), "utf8")) as { roots: unknown[] };
+	assert.deepEqual(cfg.roots, [rootIdText(root.rootId), { id: id9, scope: { prefixes: [], groups: ["other"] } }]);
+
+	// Restart: the scope is still there
+	s.stop();
+	const again = await start(t, dir);
+	const a2 = await dial(t, again, [await token(1, { prefixes: ["admin."], rights: ["admin.roots.info", "admin.roots.ls", "admin.roots.remove"] })], 1);
+	assert.deepEqual(plainInfo(await invokeName(a2, "admin.roots.info", [])), scoped(["other"]));
+	const m2 = await dial(t, again, [await token(4, { groups: ["ops", "other"] }, root9)], 4);
+	assert.equal(await code(m2, "kontakte.put", []), CODE.forbidden);
+	assert.equal(await code(m2, "echo", ["w"]), 0);
+	assert.equal(await invokeName(a2, "admin.roots.remove", [root9.rootId]), null);
+	assert.deepEqual(await invokeName(a2, "admin.roots.ls", []), [root.rootId]);
+	assert.equal(await code(m2, "echo", ["v"]), CODE.forbidden, "token of the removed root");
+});
+
+const has = (hay: Uint8Array, needle: Uint8Array) => Buffer.from(hay).includes(Buffer.from(needle));
+
+test("invitations at A: root, create, ls without code, remove, restart, scope and revocation (EL2, EL5, EL13, EL18, EL21)", async (t) => {
+	const dir = nodeDir(t, { adminRemote: true, invite: { groups: ["chat", "files"], confirm: true } });
+	const s = await start(t, dir);
+	s.admin.reach = { state: "public", addrs: [parseMultiaddr("/ip4/203.0.113.5/tcp/4001")] };
+	const admin = await dial(t, s, [await token(1, { prefixes: ["admin."], rights: ["admin.roots.ls"] })], 1);
+
+	const root = (await invokeName(admin, "admin.invites.root", [])) as Value[];
+	assert.equal(root.length, 1);
+	assert.deepEqual(root[0], s.n.inviteRoot!.rootId);
+	assert.equal(readFileSync(join(dir, INVITE_DIR, INVITE_ROOT_FILE), "utf8").length, 65);
+	assert.equal(((await invokeName(admin, "admin.roots.ls", [])) as Value[]).length, 1, "the invitation root is not in admin.roots.ls");
+
+	const bads: Array<{ [k: string]: Value }> = [
+		{},
+		{ groups: [] },
+		{ groups: ["other"] },
+		{ groups: ["chat", "chat"] },
+		{ groups: ["chat"], uses: 101 },
+		{ groups: ["chat"], expiresS: 59 },
+		{ groups: ["chat"], validS: 100 },
+		{ groups: ["chat"], label: "x".repeat(65) },
+		{ groups: ["chat"], x: true },
+		{ groups: ["a", "b", "c", "d", "e"] },
+	];
+	for (const bad of bads) {
+		assert.equal(await code(admin, "admin.invites.create", [bad]), CODE.badRequest, JSON.stringify(bad));
+	}
+	const res = (await invokeName(admin, "admin.invites.create", [{ groups: ["chat"], uses: 3, label: "Anna" }])) as { id: string; text: string; expires: number };
+	const inv = parseInvite(res.text);
+	assert.deepEqual(inv.peerId, s.peerId);
+	assert.equal(inv.flags, INVITE_CONFIRM);
+	assert.equal(inv.net, undefined);
+	assert.equal(inv.addrs.length, 1);
+	assert.equal(inviteId(inv.code), res.id);
+	assert.equal(res.expires, inv.expires);
+	assert.ok(res.expires >= Math.floor(Date.now() / 1000) + 86_400 - 5);
+	// The record contains no code, only its hash
+	const rec = new Uint8Array(readFileSync(join(dir, INVITE_DIR, res.id)));
+	assert.ok(!has(rec, inv.code) && has(rec, inviteCodeHash(inv.code)));
+	const dev = (await invokeName(admin, "admin.invites.create", [{ groups: ["files", "chat"], device: true, confirm: false, anywhere: true }])) as { id: string; text: string };
+	const dinv = parseInvite(dev.text);
+	assert.equal(dinv.flags, INVITE_MUTUAL | INVITE_DEVICE);
+	assert.equal(dinv.net, "test");
+
+	const ls = (await invokeName(admin, "admin.invites.ls", [])) as Array<Record<string, Value>>;
+	assert.equal(ls.length, 2);
+	assert.ok(ls.every((e) => !("code" in e)));
+	assert.deepEqual(ls.map((e) => e.id), [res.id, dev.id].sort());
+	const anna = ls.find((e) => e.id === res.id)!;
+	assert.equal(anna.uses, 3);
+	assert.equal(anna.label, "Anna");
+	assert.equal(anna.anywhere, false);
+	assert.equal(anna["valid-s"], 90 * 86_400);
+
+	// Restart: invitations and root stay
+	s.stop();
+	const again = await start(t, dir);
+	assert.deepEqual(again.n.inviteRoot!.rootId, s.n.inviteRoot!.rootId);
+	const a2 = await dial(t, again, [await token(1, { prefixes: ["admin."] })], 1);
+	assert.equal(((await invokeName(a2, "admin.invites.ls", [])) as Value[]).length, 2);
+	assert.equal(await code(a2, "admin.invites.remove", ["0000000000000000"]), CODE.notFound);
+	assert.equal(await code(a2, "admin.invites.remove", ["XYZ"]), CODE.badRequest);
+	await invokeName(a2, "admin.invites.remove", [res.id]);
+	assert.equal(((await invokeName(a2, "admin.invites.ls", [])) as Value[]).length, 1);
+
+	// Tokens of the invitation root are valid in the scope of invite.groups only (EL3)
+	await invokeName(a2, "admin.groups.set", ["chat", ["echo"], []]);
+	await invokeName(a2, "admin.groups.set", ["other", [], ["kontakte."]]);
+	const nowS = Math.floor(Date.now() / 1000);
+	const tb = await issueInviteToken(again.n.inviteRoot!, { holder: peerOf(4), groups: ["chat", "other"], node: again.peerId, validS: 3600 }, nowS);
+	const b = await dial(t, again, [tb], 4);
+	assert.equal(await code(b, "echo", ["x"]), 0);
+	assert.equal(await code(b, "kontakte.put", []), CODE.forbidden);
+	// Node check: a token for another node grants nothing here
+	const other = await issueInviteToken(again.n.inviteRoot!, { holder: peerOf(5), groups: ["chat"], node: peerOf(9), validS: 3600 }, nowS);
+	assert.equal(await code(await dial(t, again, [other], 5), "echo", ["y"]), CODE.forbidden);
+	// A revocation of the invitation root is accepted by the node
+	const rev0 = (await inspectToken(tb.token, again.n.inviteRoot!.rootId)).blocks[0]!.revocationId;
+	await invokeName(a2, "admin.revocations.put", [signRevocation(again.n.inviteRoot!, 1, rev0, 0)]);
+	assert.equal(await code(b, "echo", ["z"]), CODE.forbidden);
+});
+
+test("invitations off: create and root give 400, ls is empty, no invites/", async (t) => {
+	const dir = nodeDir(t, {});
+	const s = await start(t, dir);
+	const admin = await dial(t, s, [await token(1, { prefixes: ["admin."] })], 1);
+	assert.equal(await code(admin, "admin.invites.create", [{ groups: ["chat"] }]), CODE.badRequest);
+	assert.equal(await code(admin, "admin.invites.root", []), CODE.badRequest);
+	assert.deepEqual(await invokeName(admin, "admin.invites.ls", []), []);
+	assert.ok(!existsSync(join(dir, INVITE_DIR)));
 });

@@ -1,5 +1,5 @@
 // Shell pattern of the app (PLANUNG 9.3b).
-import { GlobeRegular } from "@fluentui/react-icons"
+import { ServerMultipleRegular } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import { createStore } from "../core/store.ts"
 import {
@@ -12,7 +12,8 @@ import * as Layout from "./layout.ts"
 /** The default layout workspace: what the app shows without other workspaces. */
 export const DEFAULT_WORKSPACE = "network"
 const WORKSPACE_KEY = "workspace"
-const layoutKey = (workspace: string) => "layout:" + workspace
+// "layout2": the arrangement since the app has three areas (older ones are left alone)
+const layoutKey = (workspace: string) => "layout2:" + workspace
 
 const isTool = (workspace: WorkspaceDefinition | undefined) => workspace?.kind === "tool"
 
@@ -169,7 +170,7 @@ export function createShellService(settings: ISettingsService | undefined, { hea
 			store(layoutWorkspace, Layout.reconcileLayout(Layout.emptyLayout(), panels.get()))
 		},
 	}
-	service.addWorkspace({ key: DEFAULT_WORKSPACE, title: "workspace.network", icon: GlobeRegular, order: 0, description: "workspace.network.desc" })
+	service.addWorkspace({ key: DEFAULT_WORKSPACE, title: "workspace.network", icon: ServerMultipleRegular, order: 0, description: "workspace.network.desc" })
 	return service
 }
 

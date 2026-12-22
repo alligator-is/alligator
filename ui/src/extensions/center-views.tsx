@@ -1,11 +1,11 @@
 /**
- * What each workspace shows in the middle (step 5.7, wish of the user: not the status everywhere):
- * Network the selected node with tiles and a live chart, below it the selected method with its form;
- * Run the editor of `node.json`; Sign issuing a token. Access keeps the status table (status-view.tsx).
+ * What each area shows in the middle (step 5.7, wish of the user: not the status everywhere):
+ * Nodes the selected node with tiles and a live chart, below it the selected method with its form
+ * (Access has its own middle, access-view.tsx).
  */
-import { useState } from "react"
-import { Body1, Button, Caption1, makeStyles, Subtitle1, tokens } from "@fluentui/react-components"
-import { ChevronDownRegular, ChevronRightRegular } from "@fluentui/react-icons"
+import { useEffect, useRef, useState } from "react"
+import { Badge, Body1, Button, Caption1, makeStyles, Subtitle1, tokens } from "@fluentui/react-components"
+import { ChevronDownRegular, ChevronRightRegular, DismissRegular, QrCodeRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import {
 	MetricsServiceIdentity, NetworkServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity, type MetricSample, type NodeLoad,
@@ -18,20 +18,34 @@ import { IdText, useIdMask } from "./node-view.tsx"
 import { MethodDetail } from "./methods-panel.tsx"
 import { StatusTable } from "./status-view.tsx"
 import { LiveChart, nodeSeries, Tile, Tiles, useOpenCalls } from "./overview.tsx"
-import { NodeJsonPanel } from "./run-panels.tsx"
 import { NodeLoadView } from "./candidates.tsx"
-import { IssuePanel } from "./signing-panels.tsx"
+import { Details } from "./details.tsx"
+import { RevocationsPanel, RootsPanel, TokensPanel } from "./access-panels.tsx"
+import { ConfigPanel, PrivacyPanel } from "./settings-panels.tsx"
+import { SelectedTicket, TicketDialog, ticketDialog } from "./signing-panels.tsx"
+
+/** What else there is about the selected node, each folded until needed. */
+const NODE_SECTIONS = [
+	{ key: "ticket", title: "details.ticket", content: SelectedTicket },
+	{ key: "roots", title: "details.roots", content: RootsPanel },
+	{ key: "tokens", title: "details.tokens", content: TokensPanel },
+	{ key: "revocations", title: "details.revocations", content: RevocationsPanel },
+	{ key: "config", title: "details.config", content: ConfigPanel },
+	{ key: "privacy", title: "details.privacy", content: PrivacyPanel },
+]
 
 const useStyles = makeStyles({
 	// the area around scrolls; boxes count their padding into their width (no horizontal scrolling)
-	page: { padding: "20px 24px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "16px", minWidth: 0 },
-	wide: { maxWidth: "980px", width: "100%", boxSizing: "border-box", minWidth: 0 },
+	page: { padding: "12px 16px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "10px", minWidth: 0 },
+	wide: { maxWidth: "1200px", width: "100%", boxSizing: "border-box", minWidth: 0 },
 	head: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" },
 	hint: { color: tokens.colorNeutralForeground3 },
 	card: {
-		padding: "12px 14px", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorNeutralBackground1,
+		padding: "10px 12px", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorNeutralBackground1,
 		border: `1px solid ${tokens.colorNeutralStroke2}`, display: "flex", flexDirection: "column", gap: "6px",
 	},
+	// live chart and load side by side, one below the other when narrow
+	pair: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "10px", alignItems: "stretch" },
 	fill: { height: "100%", display: "flex", flexDirection: "column", minHeight: 0 },
 	title: { padding: "14px 20px 0" },
 })
@@ -57,6 +71,9 @@ function NetworkCenter() {
 	const node = nodes.find((n) => n.id === id)
 	const list = (node && samples[node.id]) || NONE
 	const calls = useOpenCalls(node?.id ?? -1, list, node !== undefined && node.problem === undefined)
+	// a method chosen on the right comes into view at once, right under the node's head
+	const methodRef = useRef<HTMLDivElement>(null)
+	useEffect(() => { if (selected) methodRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }) }, [selected, id])
 	if (!node) return <div className={styles.page}><Body1 className={styles.hint}>{t("status.none")}</Body1></div>
 	const method = node.methods?.find((m) => m.name === selected)
 	const status = node.status as Record<string, unknown>
@@ -66,10 +83,23 @@ function NetworkCenter() {
 			<div className={`${styles.head} ${styles.wide}`}>
 				<Subtitle1>{t("center.node")}</Subtitle1>
 				<IdText id={node.peer} keep={12} peer />
+				<Badge appearance="tint" color={node.problem === undefined ? "success" : "danger"}>{t(node.problem === undefined ? "overview.state.ok" : "overview.state.noAnswer")}</Badge>
+				<span style={{ flexGrow: 1 }} />
+				<Button size="small" icon={<QrCodeRegular />} onClick={() => ticketDialog.set(true)}>{t("center.qrTicket")}</Button>
 				<Caption1 className={styles.hint} style={{ wordBreak: "break-all", flexBasis: "100%" }}>{mask(node.to)}</Caption1>
 			</div>
+			{method ? (
+				<div ref={methodRef} className={`${styles.card} ${styles.wide}`} data-center-method={method.name} style={{ scrollMarginTop: 12 }}>
+					<div className={styles.head}>
+						<span style={{ flexGrow: 1 }} />
+						<Button size="small" appearance="subtle" icon={<DismissRegular />} aria-label={t("center.closeMethod")} title={t("center.closeMethod")}
+							onClick={() => selection.method.set(undefined)} />
+					</div>
+					<MethodDetail key={`${node.id}:${method.name}`} id={node.id} method={method} />
+				</div>
+			) : null}
 			<div className={styles.wide}>
-				<Tiles min={110}>
+				<Tiles min={130}>
 					<Tile label={t("center.tile.connections")} value={String(status.connections ?? "–")} />
 					<Tile label={t("center.tile.uptime")} value={typeof status["uptime-s"] === "number" ? clock(status["uptime-s"]) : "–"} />
 					<Tile label={t("center.tile.calls")} value={String(calls.now ?? "–")} />
@@ -86,46 +116,37 @@ function NetworkCenter() {
 					) : null}
 				</Tiles>
 			</div>
-			{loads[node.id] ? <div className={`${styles.card} ${styles.wide}`}><NodeLoadView value={loads[node.id]} /></div> : null}
-			<div className={styles.wide}><LiveChart title={t("center.live")} series={series} spanS={spanS} height={110} /></div>
+			<div className={`${styles.pair} ${styles.wide}`}>
+				<LiveChart title={t("center.live")} series={series} spanS={spanS} height={110} />
+				{loads[node.id]
+					? <div className={styles.card}><NodeLoadView value={loads[node.id]} /></div>
+					: <div className={styles.card}><Caption1 className={styles.hint}>{t("center.noLoad")}</Caption1></div>}
+			</div>
 			<div className={styles.wide}>
 				<Button appearance="subtle" size="small" icon={table ? <ChevronDownRegular /> : <ChevronRightRegular />} aria-expanded={table} onClick={() => setTable(!table)}>
 					{t("center.allStatus")}
 				</Button>
 				{table ? <StatusTable status={status} /> : null}
 			</div>
-			<div className={`${styles.card} ${styles.wide}`} data-center-method={method?.name ?? ""}>
-				{method
-					? <MethodDetail key={`${node.id}:${method.name}`} id={node.id} method={method} />
-					: <Body1 className={styles.hint}>{t("center.chooseMethod")}</Body1>}
+			<div className={`${styles.card} ${styles.wide}`} data-center-method="" hidden={!!method}>
+				<Body1 className={styles.hint}>{t(node.methods === undefined ? "center.methodsLoading" : node.methods.length === 0 ? "center.noMethods" : "center.chooseMethod")}</Body1>
+			</div>
+			<div className={styles.wide}>
+				<Subtitle1 as="h3" style={{ display: "block", marginBottom: 4 }}>{t("details.nodeTitle")}</Subtitle1>
+				<Details sections={NODE_SECTIONS} />
 			</div>
 		</div>
 	)
 }
 
-/** A panel's content as the middle of a workspace, with a heading. */
-function centered(title: string, Content: () => React.ReactNode, key: string) {
-	return function Center() {
-		const styles = useStyles()
-		const t = useText()
-		return (
-			<div className={styles.fill} data-center={key}>
-				<Subtitle1 className={styles.title}>{t(title)}</Subtitle1>
-				<div style={{ flex: "1 1 auto", minHeight: 0, maxWidth: 980 }}><Content /></div>
-			</div>
-		)
-	}
-}
-
-/** Extension "Center views": the middle of Network, Run and Sign. */
+/** Extension "Center views": the middle of Nodes. */
 export const centerViewsExtension = defineService({
 	friendlyName: "center views",
 	consumes: [ShellServiceIdentity],
 	factory: (shell) => {
 		const list = [
 			shell.addCentralContent({ key: "network-center", component: NetworkCenter, workspaces: ["network"] }),
-			shell.addCentralContent({ key: "run-center", component: centered("run.editorTitle", NodeJsonPanel, "run"), workspaces: ["run"] }),
-			shell.addCentralContent({ key: "sign-center", component: centered("signing.issueTitle", IssuePanel, "sign"), workspaces: ["sign"] }),
+			shell.addFullscreen({ key: "ticket", component: TicketDialog }),
 		]
 		return { dispose: () => list.forEach((d) => d.dispose()) }
 	},

@@ -486,6 +486,7 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             "args": tuple(vec![json!({"t": "uint", "desc": "since"}), json!({"t": "bool", "desc": "live"})]),
             "item": {"t": "array"}, "result": {"t": "uint"}})
         }
+        // A root with a scope (PLANUNG 68, EL3) is a struct {id, groups}.
         "admin.roots.ls" => json!({"desc": "roots from node.json", "args": tuple(vec![]),
             "result": {"t": "array", "items": {"t": "bytes"}}}),
         "admin.roots.add" => json!({"desc": "add a root; a scope only for a new root",
@@ -514,8 +515,10 @@ pub fn admin_describe(name: &str) -> Option<Value> {
         }
         "admin.tokens.ls" => json!({"desc": "own tokens (token-refs)", "args": tuple(vec![]),
             "result": {"t": "array", "items": {"t": "bytes"}}}),
-        "admin.tokens.put" => json!({"desc": "add an own token in text form",
-            "args": tuple(vec![str_("token-text")]), "result": {"t": "bytes"}}),
+        "admin.tokens.put" => {
+            json!({"desc": "add an own token in text form; with root-id also of a root this node does not trust",
+            "args": tuple(vec![str_("token-text"), json!({"t": "bytes", "opt": true, "desc": "root-id"})]), "result": {"t": "bytes"}})
+        }
         "admin.tokens.remove" => json!({"desc": "remove an own token",
             "args": tuple(vec![bytes("token-ref")]), "result": nul}),
         "admin.revocations.put" => json!({"desc": "add a revocation",
@@ -528,6 +531,53 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             json!({"desc": "deletion: what was deleted and what is retained until the end of the period",
             "args": tuple(vec![bytes("peer-id")]), "result": {"t": "map"}})
         }
+        // Invitations at the inviting node (PLANUNG 68, EL21)
+        "admin.invites.ls" => json!({"desc": "invitations with redemptions, never the code",
+            "args": tuple(vec![]), "result": {"t": "array", "items": {"t": "map"}}}),
+        "admin.invites.create" => {
+            use crate::invites::*;
+            json!({"desc": "create an invitation; the code is only in the text",
+            "args": tuple(vec![json!({"t": "struct", "fields": {
+                "groups": {"t": "array", "items": {"t": "str"}, "min": 1, "max": MAX_INVITE_GROUPS},
+                "uses": {"t": "uint", "min": 1, "max": MAX_INVITE_USES, "opt": true},
+                "expiresS": {"t": "uint", "min": INVITE_EXPIRES_S.1, "max": INVITE_EXPIRES_S.2, "opt": true},
+                "validS": {"t": "uint", "min": INVITE_VALID_S.1, "max": INVITE_VALID_S.2, "opt": true},
+                "confirm": {"t": "bool", "opt": true},
+                "mutual": {"t": "bool", "opt": true},
+                "device": {"t": "bool", "opt": true},
+                "net": {"t": "bool", "opt": true},
+                "anywhere": {"t": "bool", "opt": true},
+                "label": {"t": "str", "max": MAX_INVITE_LABEL, "opt": true}}, "desc": "invitation"})]),
+            "result": {"t": "struct", "fields": {"id": {"t": "str"}, "text": {"t": "str"}, "expires": {"t": "uint"}}}})
+        }
+        "admin.invites.remove" => json!({"desc": "remove an open invitation",
+            "args": tuple(vec![str_("id")]), "result": nul}),
+        "admin.invites.revoke" => {
+            json!({"desc": "revoke the tokens of an invitation, of all or one peer",
+            "args": tuple(vec![str_("id"), json!({"t": "bytes", "opt": true, "desc": "peer-id"})]), "result": {"t": "uint"}})
+        }
+        "admin.invites.accept" => {
+            json!({"desc": "redeem an invitation of another node; the token goes to held/",
+            "args": tuple(vec![str_("invite-text"), json!({"t": "array", "items": {"t": "str"}, "max": crate::invites::MAX_INVITE_GROUPS, "opt": true, "desc": "back-groups"})]),
+            "result": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "ref": {"t": "bytes"}, "sas": {"t": "str"}, "back": {"t": "bool"}, "device": {"t": "bool"}}}})
+        }
+        "admin.invites.pending" => {
+            json!({"desc": "redemptions waiting for confirmation; with live, new and ended ones follow",
+            "args": tuple(vec![json!({"t": "bool", "desc": "live"})]), "item": {"t": "map"}, "result": {"t": "uint"}})
+        }
+        "admin.invites.confirm" => json!({"desc": "confirm or decline a waiting redemption",
+            "args": tuple(vec![str_("id"), bytes("peer-id"), json!({"t": "bool", "desc": "ok"})]), "result": nul}),
+        "admin.invites.root" => {
+            json!({"desc": "invitation root for other nodes", "args": tuple(vec![]),
+            "result": tuple(vec![bytes("root-id"), json!({"t": "bytes", "opt": true, "desc": "root-pq-key"})])})
+        }
+        "admin.invites.lost" => {
+            json!({"desc": "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told",
+            "args": tuple(vec![bytes("peer-id")]),
+            "result": {"t": "struct", "fields": {"revoked": {"t": "uint"}, "waiting": {"t": "uint"}}}})
+        }
+        "admin.invites.devices" => json!({"desc": "own devices", "args": tuple(vec![]),
+            "result": {"t": "array", "items": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "lost": {"t": "bool"}, "waiting": {"t": "uint"}}}}}),
         "admin.config.get" => json!({"desc": "settings from node.json with defaults",
             "args": tuple(vec![]), "result": {"t": "map"}}),
         "admin.config.set" => json!({"desc": "change settings; takes effect after restart",

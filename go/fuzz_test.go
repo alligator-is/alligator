@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -134,6 +135,32 @@ func FuzzManifest(f *testing.F) {
 		}
 		if !bytes.Equal(re, b) {
 			t.Fatalf("encoded differently: %x → %x", b, re)
+		}
+	})
+}
+
+// FuzzMultiaddr: what MultiaddrText accepts comes back from ParseMultiaddr as the same
+// bytes; DialTarget, WebSocketTarget and RelayBase never crash (SPEC 2, 3.1).
+func FuzzMultiaddr(f *testing.F) {
+	for _, b := range vectorHex(f, "multiaddr.json", "hex", "valid", "invalid_bytes") {
+		f.Add(b)
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		DialTarget(b)
+		RelayBase(b)
+		if w, err := WebSocketTarget(b); err == nil && !strings.HasPrefix(w.URL, "ws://") && !strings.HasPrefix(w.URL, "wss://") {
+			t.Fatalf("URL %q", w.URL)
+		}
+		s, err := MultiaddrText(b)
+		if err != nil {
+			return
+		}
+		re, err := ParseMultiaddr(s)
+		if err != nil {
+			t.Fatalf("text not readable: %q: %v", s, err)
+		}
+		if !bytes.Equal(re, b) {
+			t.Fatalf("text does not come back: %x → %q → %x", b, s, re)
 		}
 	})
 }

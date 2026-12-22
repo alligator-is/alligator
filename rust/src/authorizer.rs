@@ -78,37 +78,51 @@ struct AzRoot {
     key: PublicKey,
     /// ML-DSA-65 key (profile `pq`), remembered from the first valid token (8.11).
     pq_key: Option<Vec<u8>>,
-    /// Scope of a restricted root with its policies (PLANUNG BR1–BR5); `None` = unrestricted.
-    scope: Option<(RootScope, String)>,
+    /// Scope of a restricted root with its policies (PLANUNG BR1–BR5, ZB1): direct, groups,
+    /// both; `None` = unrestricted.
+    scope: Option<(RootScope, [String; 3])>,
 }
 
-/// Policies for tokens of a root with a scope (PLANUNG BR5): rules over groups only for the
-/// groups in the scope, as constants in the policy, one rule each, so that no fact in a token can
-/// widen them. Without groups both group rules are left out. Method prefixes are checked in code
-/// before (BR4).
-pub fn scope_policies(scope: &RootScope) -> String {
-    let mut lines = vec![
-        "allow if peer($p), holder($p), method($m), right($m);".to_string(),
-        "allow if peer($p), holder($p), method($m), right_prefix($x), $m.starts_with($x);"
-            .to_string(),
-    ];
-    for g in &scope.groups {
-        lines.push(format!(
-            "allow if peer($p), holder($p), method($m), group(\"{g}\"), group_right(\"{g}\", $m);"
-        ));
-        lines.push(format!("allow if peer($p), holder($p), method($m), group(\"{g}\"), group_prefix(\"{g}\", $x), $m.starts_with($x);"));
+/// Policies for tokens of a root with a scope (PLANUNG BR5, ZB1): with `direct` the rules for
+/// `right` and `right_prefix`, with `groups` the rules over groups only for the groups in the
+/// scope, as constants in the policy, one rule each, so that no fact in a token can widen them
+/// (no `allowed_group` facts: a token could bring them itself). Which of them apply to a call is
+/// decided in code before (`scope_rules`).
+pub fn scope_policies(scope: &RootScope, direct: bool, groups: bool) -> String {
+    let mut lines = Vec::new();
+    if direct {
+        lines.push("allow if peer($p), holder($p), method($m), right($m);".to_string());
+        lines.push(
+            "allow if peer($p), holder($p), method($m), right_prefix($x), $m.starts_with($x);"
+                .to_string(),
+        );
+    }
+    if groups {
+        for g in &scope.groups {
+            lines.push(format!(
+                "allow if peer($p), holder($p), method($m), group(\"{g}\"), group_right(\"{g}\", $m);"
+            ));
+            lines.push(format!("allow if peer($p), holder($p), method($m), group(\"{g}\"), group_prefix(\"{g}\", $x), $m.starts_with($x);"));
+        }
     }
     lines.push("deny if true;".to_string());
     lines.join("\n")
 }
 
-/// Whether a method lies in the scope of a root (PLANUNG BR4, BR6).
-pub fn in_scope(scope: &RootScope, method: &str) -> bool {
-    !is_takeover_method(method)
-        && scope
-            .prefixes
-            .iter()
-            .any(|p| method.starts_with(p.as_str()))
+/// Which rules of a restricted root apply to a method (PLANUNG ZB1, SPEC 8.12): `(direct,
+/// groups)`. Direct rights only under a prefix of the scope (for `admin.*` only a prefix that
+/// itself begins with `admin.`), group rights for every method except `admin.*`, never the
+/// takeover methods.
+pub fn scope_rules(scope: &RootScope, method: &str) -> (bool, bool) {
+    if is_takeover_method(method) {
+        return (false, false);
+    }
+    let admin = method.starts_with("admin.");
+    let direct = scope
+        .prefixes
+        .iter()
+        .any(|p| method.starts_with(p.as_str()) && (!admin || p.starts_with("admin.")));
+    (direct, !admin && !scope.groups.is_empty())
 }
 
 struct StoredToken {
@@ -205,7 +219,16 @@ pub fn set_root_scope(az: &mut Authorizer, id: &[u8], scope: Option<&RootScope>)
     let Some(r) = az.roots.iter_mut().find(|r| r.id == id) else {
         return false;
     };
-    r.scope = scope.map(|s| (s.clone(), scope_policies(s)));
+    r.scope = scope.map(|s| {
+        (
+            s.clone(),
+            [
+                scope_policies(s, true, false),
+                scope_policies(s, false, true),
+                scope_policies(s, true, true),
+            ],
+        )
+    });
     clear_caches(az);
     true
 }
@@ -378,6 +401,48 @@ pub fn check_token(az: &Authorizer, peer: &[u8], t: &TokenBundle) -> AddResult {
     }
 }
 
+/// Checks an own token of a root this node does not trust (PLANUNG EL16): precheck, Ed25519
+/// signature with the key from `root_id`, in profile `pq` the root's ML-DSA key from the
+/// bundle against the hash in the root ID and the seal, holder = `peer`. The authorizer
+/// learns no root.
+pub fn check_foreign_token(
+    az: &Authorizer,
+    root_id: &[u8],
+    peer: &[u8],
+    t: &TokenBundle,
+) -> AddResult {
+    let limits = TokenLimits {
+        max_size: az.limits.token_size,
+        max_blocks: az.limits.token_blocks,
+    };
+    if let Err(e) = token_precheck(&t.token, limits) {
+        return AddResult::Precheck(e);
+    }
+    let Some(root) = az_root(root_id) else {
+        return AddResult::Root;
+    };
+    if az.profile == Profile::Pq && root_id_profile(&root.id) != "pq" {
+        return AddResult::Root;
+    }
+    let Ok(biscuit) = Biscuit::from(&t.token, root.key) else {
+        return AddResult::Root;
+    };
+    if az.profile == Profile::Pq {
+        let ids = biscuit.revocation_identifiers();
+        let (Some(seal), Some(key), Some(id0)) = (&t.seal, &t.root_pq_key, ids.first()) else {
+            return AddResult::Seal;
+        };
+        if !verify_seal(&root.id, key, id0, seal) {
+            return AddResult::Seal;
+        }
+    }
+    match token_holders(&t.token) {
+        Ok(h) if h.iter().any(|h| h == peer) => AddResult::Ok,
+        Ok(_) => AddResult::Holder,
+        Err(_) => AddResult::Precheck(TokenError::Format),
+    }
+}
+
 fn verify_token(
     az: &Authorizer,
     peer: &[u8],
@@ -487,6 +552,15 @@ pub fn tokens_per_peer(az: &Authorizer) -> usize {
     az.limits.tokens_per_peer
 }
 
+/// Root of a stored token of the peer by its ref (own devices, EL24).
+pub fn peer_token_root(az: &Authorizer, peer: &[u8], r: &[u8]) -> Option<Vec<u8>> {
+    az.peers
+        .get(peer)?
+        .iter()
+        .find(|t| t.token_ref == r)
+        .map(|t| t.root.clone())
+}
+
 /// Number of tokens a peer has presented.
 pub fn peer_token_count(az: &Authorizer, peer: &[u8]) -> usize {
     az.peers.get(peer).map_or(0, Vec::len)
@@ -585,18 +659,19 @@ enum Outcome {
 
 /// If the evaluation ends because of time, it is retried once (9.2: wall-clock time under
 /// load).
-fn run(az: &Authorizer, t: &StoredToken, code: &str) -> Outcome {
-    match run_once(az, t, code) {
+/// `extra`: local facts besides access.datalog.
+fn run(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Outcome {
+    match run_once(az, t, code, extra) {
         Some(o) => o,
-        None => run_once(az, t, code).unwrap_or(Outcome::Limit),
+        None => run_once(az, t, code, extra).unwrap_or(Outcome::Limit),
     }
 }
 
 /// `None`: time limit reached.
-fn run_once(az: &Authorizer, t: &StoredToken, code: &str) -> Option<Outcome> {
+fn run_once(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Option<Outcome> {
     let limits = BLimits {
         // max_facts counts all facts of the world; but the limit applies to those from the token (9.2).
-        max_facts: az.limits.facts + az.local_facts + 5 + MAX_ARG_FACTS as u64,
+        max_facts: az.limits.facts + az.local_facts + extra + 5 + MAX_ARG_FACTS as u64,
         max_iterations: az.limits.iterations,
         max_time: Duration::from_millis(az.limits.time_ms),
         // Unlimited: biscuit-go does not know this limit, and just 300 facts in the token or 2000
@@ -634,16 +709,24 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
     if let Some(facts) = call_facts(az, c).filter(|_| !takeover || az.admin_remote) {
         let code = format!("{facts}\n{}\n{policies}", az.local);
         for t in list {
-            // PLANUNG BR4–BR6: a restricted root only within its prefixes, never takeover methods.
+            // PLANUNG ZB1: a restricted root grants direct rights only within its prefixes and
+            // group rights only outside admin.*; never the takeover methods.
             let scope = az
                 .roots
                 .iter()
                 .find(|r| r.id == t.root)
                 .and_then(|r| r.scope.as_ref());
             let outcome = match scope {
-                Some((s, _)) if !in_scope(s, c.method) => continue,
-                Some((_, p)) => run(az, t, &format!("{facts}\n{}\n{p}", az.local)),
-                None => run(az, t, &code),
+                Some((s, p)) => {
+                    let policies = match scope_rules(s, c.method) {
+                        (true, true) => &p[2],
+                        (false, true) => &p[1],
+                        (true, false) => &p[0],
+                        (false, false) => continue,
+                    };
+                    run(az, t, &format!("{facts}\n{}\n{policies}", az.local), 0)
+                }
+                None => run(az, t, &code, 0),
             };
             match outcome {
                 Outcome::Allow => {
@@ -702,7 +785,7 @@ pub fn peer_groups(
                 if groups.is_empty() {
                     continue;
                 }
-                match run(az, t, &code) {
+                match run(az, t, &code, 0) {
                     Outcome::Allow => entries.push((t.root.clone(), groups)),
                     Outcome::Limit => limited = true,
                     Outcome::Deny => {}
@@ -746,7 +829,7 @@ pub fn held_groups(az: &Authorizer, peer: &[u8], bundles: &[TokenBundle], now: i
             continue;
         };
         let groups = scoped_groups(az, &t);
-        if !groups.is_empty() && run(az, &t, &code) == Outcome::Allow {
+        if !groups.is_empty() && run(az, &t, &code, 0) == Outcome::Allow {
             out.extend(groups);
         }
     }

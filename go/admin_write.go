@@ -28,7 +28,7 @@ type AdminWriteMethodIDs struct {
 }
 
 // AdminWriteIDs are the IDs when the caller chooses no others (as in TS and Rust).
-var AdminWriteIDs = AdminWriteMethodIDs{43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 66, 67}
+var AdminWriteIDs = AdminWriteMethodIDs{43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 83, 84}
 
 // ConfigSetKeys: keys that admin.config.set may change.
 var ConfigSetKeys = []string{"mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom"}
@@ -131,7 +131,23 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 		}
 		trust = t
 	}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw)}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
+}
+
+func wsValue(w WSConfig) map[string]any {
+	origins := make([]any, len(w.Origins))
+	for i, x := range w.Origins {
+		origins[i] = x
+	}
+	proxies := make([]any, len(w.TrustedProxies))
+	for i, x := range w.TrustedProxies {
+		proxies[i] = x
+	}
+	var tls any
+	if w.TLS != nil {
+		tls = map[string]any{"cert": w.TLS.Cert, "key": w.TLS.Key}
+	}
+	return map[string]any{"origins": origins, "trustedProxies": proxies, "tls": tls}
 }
 
 func hwOrNil(h *Hw) any {
@@ -299,6 +315,81 @@ func rootArg(v any) ([]byte, error) {
 	return id, nil
 }
 
+// inviteValue is "invite" in admin.config.get (EL4): null or {"groups", "confirm"}.
+func inviteValue(c *InviteConfig) any {
+	if c == nil {
+		return nil
+	}
+	groups := make([]any, len(c.Groups))
+	for i, g := range c.Groups {
+		groups[i] = g
+	}
+	return map[string]any{"groups": groups, "confirm": c.Confirm}
+}
+
+// addNodeRoot trusts a root at run time and in node.json (admin.roots.add, own devices
+// EL23): authorizer, roots/<id>.pq, revocations. A scope (PLANUNG BR1, ZB1) only for a new
+// root; a known root stays as it is (BR10). false if the ID does not match the profile.
+func addNodeRoot(n *NodeSetup, id, pqKey []byte, scope *RootScope) (bool, error) {
+	cfg, err := readConfig(n.Path)
+	if err != nil {
+		return false, err
+	}
+	text := RootIDText(id)
+	known := slices.Contains(RootIDs(cfg.Roots), text)
+	if !AddRoot(n.Authorizer, id, pqKey) {
+		return false, nil
+	}
+	if !known {
+		if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
+			roots, _ := raw["roots"].([]any)
+			if scope == nil {
+				roots = append(roots, text)
+			} else {
+				roots = append(roots, map[string]any{"id": text, "scope": scopeValue(*scope)})
+			}
+			raw["roots"] = roots
+			return nil
+		}); err != nil {
+			return false, err
+		}
+		if scope != nil {
+			SetRootScope(n.Authorizer, id, scope)
+		}
+	}
+	if pqKey != nil {
+		if err := writeAtomic(filepath.Join(filepath.Dir(n.Path), "roots", fmt.Sprintf("%x.pq", id)), pqKey); err != nil {
+			return false, err
+		}
+	}
+	if store := n.RPC.Revocations; store != nil {
+		Revoke(n.Authorizer, AddRevocationRoot(store, RevocationRootConfig{RootID: id, RootPQKey: pqKey}, time.Now()))
+	}
+	if !slices.ContainsFunc(n.Roots, func(r []byte) bool { return bytes.Equal(r, id) }) {
+		n.Roots = append(n.Roots, bytes.Clone(id))
+	}
+	return true, nil
+}
+
+// removeNodeRoot stops trusting a root (admin.roots.remove, lost device EL25): its tokens go
+// at once.
+func removeNodeRoot(n *NodeSetup, id []byte) error {
+	text := RootIDText(id)
+	if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
+		roots, _ := raw["roots"].([]any)
+		raw["roots"] = slices.DeleteFunc(roots, func(r any) bool { return rawRootID(r) == text })
+		return nil
+	}); err != nil {
+		return err
+	}
+	RemoveRoot(n.Authorizer, id)
+	if store := n.RPC.Revocations; store != nil {
+		RemoveRevocationRoot(store, id)
+	}
+	n.Roots = slices.DeleteFunc(n.Roots, func(r []byte) bool { return bytes.Equal(r, id) })
+	return nil
+}
+
 // AdminWriteMethods are the writing methods of the admin API for a node from
 // node.json.
 func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
@@ -410,43 +501,13 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 					return nil, err
 				}
 			}
-			cfg, err := readConfig(n.Path)
+			// PLANUNG BR10: a scope only for a new root; an existing one stays as it is.
+			ok, err := addNodeRoot(n, id, pqKey, scope)
 			if err != nil {
 				return nil, err
 			}
-			text := RootIDText(id)
-			// PLANUNG BR10: a scope only for a new root; an existing one stays as it is.
-			known := slices.Contains(RootIDs(cfg.Roots), text)
-			if !AddRoot(az, id, pqKey) {
+			if !ok {
 				return nil, badRequest("root does not match the profile")
-			}
-			if !known {
-				if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
-					roots, _ := raw["roots"].([]any)
-					if scope == nil {
-						roots = append(roots, text)
-					} else {
-						roots = append(roots, map[string]any{"id": text, "scope": scopeValue(*scope)})
-					}
-					raw["roots"] = roots
-					return nil
-				}); err != nil {
-					return nil, err
-				}
-				if scope != nil {
-					SetRootScope(az, id, scope)
-				}
-			}
-			if pqKey != nil {
-				if err := writeAtomic(filepath.Join(filepath.Dir(n.Path), "roots", fmt.Sprintf("%x.pq", id)), pqKey); err != nil {
-					return nil, err
-				}
-			}
-			if store != nil {
-				Revoke(az, AddRevocationRoot(store, RevocationRootConfig{RootID: id, RootPQKey: pqKey}, time.Now()))
-			}
-			if !slices.ContainsFunc(n.Roots, func(r []byte) bool { return bytes.Equal(r, id) }) {
-				n.Roots = append(n.Roots, bytes.Clone(id))
 			}
 			return nil, nil
 		}),
@@ -460,21 +521,12 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 				return nil, err
 			}
 			text := RootIDText(id)
-			if !slices.Contains(RootIDs(cfg.Roots), text) {
+			if !slices.ContainsFunc(cfg.Roots, func(e RootEntry) bool { return e.ID == text }) {
 				return nil, NewCallError(CodeNotFound, "root not in node.json")
 			}
-			if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
-				roots, _ := raw["roots"].([]any)
-				raw["roots"] = slices.DeleteFunc(roots, func(r any) bool { return rawRootID(r) == text })
-				return nil
-			}); err != nil {
+			if err := removeNodeRoot(n, id); err != nil {
 				return nil, err
 			}
-			RemoveRoot(az, id)
-			if store != nil {
-				RemoveRevocationRoot(store, id)
-			}
-			n.Roots = slices.DeleteFunc(n.Roots, func(r []byte) bool { return bytes.Equal(r, id) })
 			return nil, nil
 		}),
 		call("admin.groups.ls", ids.GroupsLs, 0, "[]", func([]any) (any, error) {
@@ -525,7 +577,10 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			}
 			return out, nil
 		}),
-		call("admin.tokens.put", ids.TokensPut, 1, "[token-text]", func(a []any) (any, error) {
+		call("admin.tokens.put", ids.TokensPut, -1, "[token-text, ? root-id]", func(a []any) (any, error) {
+			if len(a) < 1 || len(a) > 2 {
+				return nil, badRequest("[token-text, ? root-id]")
+			}
 			text, ok := a[0].(string)
 			if !ok {
 				return nil, badRequest("token-text must be tstr")
@@ -533,6 +588,17 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			b, err := ParseTokenText(text)
 			if err != nil {
 				return nil, badRequest("text form of the token invalid")
+			}
+			if len(a) == 2 {
+				// a token of a root this node does not trust (PLANUNG EL16)
+				rootID, err := rootArg(a[1])
+				if err != nil {
+					return nil, err
+				}
+				if r := CheckForeignToken(az, rootID, []byte(n.Identity.PeerID), b); r != "ok" {
+					return nil, badRequest("token rejected: %s", r)
+				}
+				return keepForeignToken(n, rootID, b)
 			}
 			if r := CheckToken(az, []byte(n.Identity.PeerID), b); r != "ok" {
 				return nil, badRequest("token rejected: %s", r)
@@ -565,8 +631,7 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			if i < 0 {
 				return nil, NewCallError(CodeNotFound, "token unknown")
 			}
-			n.held = slices.Delete(slices.Clone(n.held), i, i+1)
-			os.Remove(filepath.Join(HeldDir(n.Path), fmt.Sprintf("%x", ref)))
+			removeHeld(n, ref)
 			return nil, nil
 		}),
 		call("admin.revocations.put", ids.RevocationsPut, 1, "[entry]", func(a []any) (any, error) {

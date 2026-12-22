@@ -1763,13 +1763,18 @@
       }
     },
     "admin.tokens.put": {
-      "desc": "add an own token in text form",
+      "desc": "add an own token in text form; with root-id also of a root this node does not trust",
       "args": {
         "t": "tuple",
         "elems": [
           {
             "t": "str",
             "desc": "token-text"
+          },
+          {
+            "t": "bytes",
+            "opt": true,
+            "desc": "root-id"
           }
         ]
       },
@@ -1845,6 +1850,289 @@
       },
       "result": {
         "t": "map"
+      }
+    },
+    "admin.invites.ls": {
+      "desc": "invitations with redemptions, never the code",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "array",
+        "items": {
+          "t": "map"
+        }
+      }
+    },
+    "admin.invites.create": {
+      "desc": "create an invitation; the code is only in the text",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "groups": {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "min": 1,
+                "max": 4
+              },
+              "uses": {
+                "t": "uint",
+                "min": 1,
+                "max": 100,
+                "opt": true
+              },
+              "expiresS": {
+                "t": "uint",
+                "min": 60,
+                "max": 2592000,
+                "opt": true
+              },
+              "validS": {
+                "t": "uint",
+                "min": 3600,
+                "max": 7776000,
+                "opt": true
+              },
+              "confirm": {
+                "t": "bool",
+                "opt": true
+              },
+              "mutual": {
+                "t": "bool",
+                "opt": true
+              },
+              "device": {
+                "t": "bool",
+                "opt": true
+              },
+              "net": {
+                "t": "bool",
+                "opt": true
+              },
+              "anywhere": {
+                "t": "bool",
+                "opt": true
+              },
+              "label": {
+                "t": "str",
+                "max": 64,
+                "opt": true
+              }
+            },
+            "desc": "invitation"
+          }
+        ]
+      },
+      "result": {
+        "t": "struct",
+        "fields": {
+          "id": {
+            "t": "str"
+          },
+          "text": {
+            "t": "str"
+          },
+          "expires": {
+            "t": "uint"
+          }
+        }
+      }
+    },
+    "admin.invites.remove": {
+      "desc": "remove an open invitation",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "id"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
+    "admin.invites.revoke": {
+      "desc": "revoke the tokens of an invitation, of all or one peer",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "id"
+          },
+          {
+            "t": "bytes",
+            "opt": true,
+            "desc": "peer-id"
+          }
+        ]
+      },
+      "result": {
+        "t": "uint"
+      }
+    },
+    "admin.invites.accept": {
+      "desc": "redeem an invitation of another node; the token goes to held/",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "invite-text"
+          },
+          {
+            "t": "array",
+            "items": {
+              "t": "str"
+            },
+            "max": 4,
+            "opt": true,
+            "desc": "back-groups"
+          }
+        ]
+      },
+      "result": {
+        "t": "struct",
+        "fields": {
+          "peer": {
+            "t": "bytes"
+          },
+          "root": {
+            "t": "bytes"
+          },
+          "ref": {
+            "t": "bytes"
+          },
+          "sas": {
+            "t": "str"
+          },
+          "back": {
+            "t": "bool"
+          },
+          "device": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "admin.invites.pending": {
+      "desc": "redemptions waiting for confirmation; with live, new and ended ones follow",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bool",
+            "desc": "live"
+          }
+        ]
+      },
+      "item": {
+        "t": "map"
+      },
+      "result": {
+        "t": "uint"
+      }
+    },
+    "admin.invites.confirm": {
+      "desc": "confirm or decline a waiting redemption",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "id"
+          },
+          {
+            "t": "bytes",
+            "desc": "peer-id"
+          },
+          {
+            "t": "bool",
+            "desc": "ok"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
+    "admin.invites.root": {
+      "desc": "invitation root for other nodes",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "bytes",
+            "opt": true,
+            "desc": "root-pq-key"
+          }
+        ]
+      }
+    },
+    "admin.invites.lost": {
+      "desc": "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "peer-id"
+          }
+        ]
+      },
+      "result": {
+        "t": "struct",
+        "fields": {
+          "revoked": {
+            "t": "uint"
+          },
+          "waiting": {
+            "t": "uint"
+          }
+        }
+      }
+    },
+    "admin.invites.devices": {
+      "desc": "own devices",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "array",
+        "items": {
+          "t": "struct",
+          "fields": {
+            "peer": {
+              "t": "bytes"
+            },
+            "root": {
+              "t": "bytes"
+            },
+            "lost": {
+              "t": "bool"
+            },
+            "waiting": {
+              "t": "uint"
+            }
+          }
+        }
       }
     },
     "admin.config.set": {

@@ -17,11 +17,11 @@ use crate::identity::{
     Profile, create_identity, parse_peer_id, parse_peer_id_text, peer_id_profile, peer_id_text,
 };
 use crate::local::{config_local_path, connect_hello_local};
-use crate::multiaddr::{DialOptions, connect_addrs_with, parse_multiaddr};
+use crate::multiaddr::{DialOptions, DialTarget, connect_addrs_with, dial_direct, parse_multiaddr};
 use crate::noise::HandshakeConfig;
 use crate::rpc::{RpcConfig, RpcConn, Service, create_service, serve_rpc};
 use crate::ticket::parse_ticket;
-use crate::transport::{TransportError, connect_hello};
+use crate::transport::TransportError;
 
 /// Where the node is reached.
 #[derive(Clone, Debug, PartialEq)]
@@ -187,16 +187,26 @@ pub async fn connect_admin_with(
                 },
             )
             .await
-            .map_err(|e| format!("{e:?}")),
-            AdminAddr::HostPort(h, p) => connect_hello((h.as_str(), *p), &cfg, &hello)
-                .await
-                .map_err(|e| {
-                    if e == TransportError::Handshake {
-                        "Handshake".into()
-                    } else {
-                        e.to_string()
-                    }
-                }),
+            .map_err(|e| e.to_string()),
+            // host:port also through an HTTP proxy from the environment (3.1)
+            AdminAddr::HostPort(h, p) => dial_direct(
+                &DialTarget::Tcp {
+                    host: h.clone(),
+                    port: *p,
+                    family: None,
+                },
+                &cfg,
+                &hello,
+                &None,
+            )
+            .await
+            .map_err(|e| {
+                if e == TransportError::Handshake {
+                    "Handshake".into()
+                } else {
+                    e.to_string()
+                }
+            }),
         };
         match r {
             Ok(sc) => {

@@ -32,13 +32,14 @@ type entry struct {
 	Profile   string `json:"profile,omitempty"`
 	OK        bool   `json:"ok"`
 	Re        string `json:"re,omitempty"`
+	Text      string `json:"text,omitempty"`
 }
 
-// readCorpus reads the files in the format "go test fuzz v1".
+// readCorpus reads the files in the format "go test fuzz v1"; nil if there are none.
 func readCorpus(dir string) [][]any {
 	files, err := os.ReadDir(dir)
 	if err != nil {
-		log.Fatalf("%s: %v (run `go test -fuzz` first)", dir, err)
+		return nil
 	}
 	var out [][]any
 	for _, f := range files {
@@ -102,6 +103,12 @@ func reEncode(target string, b []byte, mode byte) entry {
 		if ms, err = alligator.DecodeManifest(b); err == nil {
 			re, err = alligator.EncodeManifest(ms)
 		}
+	case "multiaddr":
+		var s string
+		if s, err = alligator.MultiaddrText(b); err == nil {
+			e.Text = s
+			re, err = alligator.ParseMultiaddr(s)
+		}
 	case "hello":
 		initiator, profile, name := mode&1 != 0, alligator.ProfileClassic, "classic"
 		if mode&2 != 0 {
@@ -128,14 +135,34 @@ func main() {
 	doc := map[string]any{
 		"comment": []string{
 			"Alligator v2, inputs from the Go fuzz corpus (phase 2, step 2.7). Generated with go/cmd/fuzzcorpus.",
-			"Each language decodes hex: ok says whether it is accepted; re are the bytes the encoder makes of it.",
+			"Each language decodes hex: ok says whether it is accepted; re are the bytes the encoder makes from it.",
 			"value, frames, manifest: re = hex (canonical, SPEC 5.4). hello: re is the stable encoding (SPEC 4 ignores content and length of pad).",
+			"multiaddr: text is the canonical text form (SPEC 2), re = hex of the text read again.",
 		},
 	}
+	// Targets without a local corpus keep their entries from the existing file.
+	path := filepath.Join("..", "spec", "vectors", "fuzz-corpus.json")
+	old := map[string]json.RawMessage{}
+	if raw, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(raw, &old); err != nil {
+			log.Fatal(err)
+		}
+	}
 	total := 0
-	for _, t := range []struct{ name, dir string }{{"value", "FuzzValue"}, {"frames", "FuzzFrames"}, {"hello", "FuzzHello"}, {"manifest", "FuzzManifest"}} {
+	for _, t := range []struct{ name, dir string }{{"value", "FuzzValue"}, {"frames", "FuzzFrames"}, {"hello", "FuzzHello"}, {"manifest", "FuzzManifest"}, {"multiaddr", "FuzzMultiaddr"}} {
+		corpus := readCorpus(filepath.Join(base, t.dir))
+		if corpus == nil {
+			var kept []entry
+			if err := json.Unmarshal(old[t.name], &kept); err != nil || len(kept) == 0 {
+				log.Fatalf("%s: no corpus (run `go test -fuzz '^%s$'` first)", t.name, t.dir)
+			}
+			fmt.Printf("%s: kept %d inputs\n", t.name, len(kept))
+			doc[t.name] = kept
+			total += len(kept)
+			continue
+		}
 		var list []entry
-		for _, args := range readCorpus(filepath.Join(base, t.dir)) {
+		for _, args := range corpus {
 			mode := byte(0)
 			if len(args) > 1 {
 				mode = args[1].(byte)
@@ -149,7 +176,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join("..", "spec", "vectors", "fuzz-corpus.json"), append(b, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(path, append(b, '\n'), 0o644); err != nil {
 		log.Fatal(err)
 	}
 	fmt.Printf("%d inputs to vectors/fuzz-corpus.json\n", total)

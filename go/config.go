@@ -140,6 +140,65 @@ func CheckRootScope(v any, path string, add func(path, code, msg string)) (scope
 	return &RootScope{Prefixes: prefixes, Groups: groups}, true
 }
 
+// UnmarshalJSON reads both forms (without checks; those are in CheckNodeConfig).
+func (e *RootEntry) UnmarshalJSON(b []byte) error {
+	var id string
+	if err := json.Unmarshal(b, &id); err == nil {
+		*e = RootEntry{ID: id}
+		return nil
+	}
+	var o struct {
+		ID    string     `json:"id"`
+		Scope *RootScope `json:"scope"`
+	}
+	if err := json.Unmarshal(b, &o); err != nil {
+		return err
+	}
+	*e = RootEntry{ID: o.ID, Scope: o.Scope}
+	return nil
+}
+
+// MaxRootGroups: most groups in invite.groups (PLANUNG 68, EL3).
+const MaxRootGroups = 16
+
+// checkRootGroups checks the groups of invite.groups: 1 to 16 distinct names (8.3).
+func checkRootGroups(v any, present bool, path string, add func(path, code, msg string)) ([]string, bool) {
+	if !present {
+		add(path, "missing", "groups of the scope missing")
+		return nil, false
+	}
+	arr, ok := v.([]any)
+	if !ok {
+		add(path, "type", "groups must be a list")
+		return nil, false
+	}
+	ok = true
+	if len(arr) == 0 || len(arr) > MaxRootGroups {
+		add(path, "range", fmt.Sprintf("1 to %d groups", MaxRootGroups))
+		ok = false
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(arr))
+	for j, g := range arr {
+		p := fmt.Sprintf("%s[%d]", path, j)
+		switch s, isStr := g.(string); {
+		case !isStr:
+			add(p, "type", "group must be a string")
+			ok = false
+		case s == "" || !namePattern.MatchString(s):
+			add(p, "format", "not a valid group name (SPEC 8.3)")
+			ok = false
+		case seen[s]:
+			add(p, "duplicate", "group appears twice in the list")
+			ok = false
+		default:
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out, ok
+}
+
 // NodeConfigFile is a checked node.json with all default values.
 type NodeConfigFile struct {
 	V       int      `json:"v"`
@@ -180,7 +239,44 @@ type NodeConfigFile struct {
 	Relay RelayConfig `json:"relay"`
 	// Hw: equipment for node.load.* (13.5); nil = none given.
 	Hw *Hw `json:"hw"`
+	// WS: allowed browser origins, trusted proxies and TLS when listening (3.1).
+	WS WSConfig `json:"ws"`
+	// Proxy: HTTP proxy for outgoing connections (3.1): nil = from the environment,
+	// false = none, otherwise "http://host:port".
+	Proxy any `json:"proxy"`
+	// Invite: invitations (PLANUNG 68, EL4); nil = off (default, 14.2).
+	Invite *InviteConfig `json:"invite"`
 }
+
+// InviteConfig is "invite" in node.json (PLANUNG 68, EL4): the groups invitations may
+// grant (scope of the own invitation root, EL3) and whether every redemption needs a
+// confirmation (EL14).
+type InviteConfig struct {
+	Groups  []string `json:"groups"`
+	Confirm bool     `json:"confirm"`
+}
+
+// WSConfig is "ws" in node.json (SPEC 3.1, 11.4).
+type WSConfig struct {
+	// Origins allowed for browsers; ["*"] = all; empty = no browser.
+	Origins []string `json:"origins"`
+	// TrustedProxies: IP addresses or prefixes whose Forwarded/X-Forwarded-For is believed.
+	TrustedProxies []string `json:"trustedProxies"`
+	// TLS: certificate and key (PEM, paths relative to node.json) for /tls/ws when listening.
+	TLS *WSTLS `json:"tls"`
+}
+
+// WSTLS are the files for TLS when listening (3.1).
+type WSTLS struct {
+	Cert string `json:"cert"`
+	Key  string `json:"key"`
+}
+
+// MaxWSOrigins is the largest number of entries in ws.origins.
+const MaxWSOrigins = 64
+
+// MaxTrustedProxies is the largest number of entries in ws.trustedProxies.
+const MaxTrustedProxies = 16
 
 // hwKeys are the known keys of hw (13.5); others are "unknown" in node.json.
 var hwKeys = map[string][]string{"": {"cpu", "ram", "gpu", "net"}, "cpu": {"cores", "score"}, "gpu": {"vram", "score", "api"}, "net": {"up", "down"}}
@@ -256,20 +352,144 @@ func IsRelayURL(s string) bool {
 // MaxAnnounce is the largest number of addresses in announce (as in the record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
 
 // namePattern: names according to SPEC 8.3, only ASCII letters, digits and _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
 
-// IsListenAddr checks multiaddr text for listening: /ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>
-// (the same rules as ParseMultiaddr, SPEC 2).
+// IsListenAddr checks multiaddr text for listening: /ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>,
+// optionally followed by /ws or /tls/ws and /http-path/<p> (the same rules as
+// ParseMultiaddr, SPEC 2, 3.1).
 func IsListenAddr(s string) bool {
 	b, err := ParseMultiaddr(s)
 	if err != nil {
 		return false
 	}
+	if _, err := WebSocketTarget(b); err == nil {
+		return true
+	}
 	n, _, err := DialTarget(b)
 	return err == nil && n != "unix"
+}
+
+// IsWSListen says whether an address from listen is a WebSocket address (3.1).
+func IsWSListen(s string) bool {
+	_, ok := wsListen(s)
+	return ok
+}
+
+func wsListen(s string) (WSTarget, bool) {
+	b, err := ParseMultiaddr(s)
+	if err != nil {
+		return WSTarget{}, false
+	}
+	t, err := WebSocketTarget(b)
+	return t, err == nil
+}
+
+// parsesMa says whether multiaddr text parses (host checks with the rules of SPEC 2).
+func parsesMa(s string) bool {
+	_, err := ParseMultiaddr(s)
+	return err == nil
+}
+
+// isURLHost: DNS name, IPv4 or [IPv6] (rules of SPEC 2).
+func isURLHost(h string) bool {
+	if strings.HasPrefix(h, "[") && strings.HasSuffix(h, "]") {
+		return parsesMa("/ip6/" + h[1:len(h)-1])
+	}
+	if strings.ContainsAny(h, "/:") {
+		return false
+	}
+	if strings.Trim(h, "0123456789.") == "" {
+		return parsesMa("/ip4/" + h)
+	}
+	return parsesMa("/dns/" + h)
+}
+
+// isURLPort: 1 to 65535, decimal without leading zeros.
+func isURLPort(p string) bool {
+	n, ok := decimal(p, 65535)
+	return ok && n > 0
+}
+
+// splitHostPort splits host[:port] (IPv6 in brackets); ok is false if malformed.
+func splitHostPort(s string) (host, port string, hasPort, ok bool) {
+	if strings.HasPrefix(s, "[") {
+		i := strings.IndexByte(s, ']')
+		if i < 0 {
+			return "", "", false, false
+		}
+		host, s = s[:i+1], s[i+1:]
+		if s == "" {
+			return host, "", false, true
+		}
+		if s[0] != ':' || strings.ContainsAny(s[1:], ":") {
+			return "", "", false, false
+		}
+		return host, s[1:], true, true
+	}
+	if strings.ContainsAny(s, "[]") {
+		return "", "", false, false
+	}
+	switch strings.Count(s, ":") {
+	case 0:
+		return s, "", false, true
+	case 1:
+		i := strings.IndexByte(s, ':')
+		return s[:i], s[i+1:], true, true
+	}
+	return "", "", false, false
+}
+
+// IsOrigin: origin for ws.origins, http:// or https://, a host, optional port, no path (3.1).
+func IsOrigin(s string) bool {
+	var rest string
+	switch {
+	case strings.HasPrefix(s, "https://"):
+		rest = s[8:]
+	case strings.HasPrefix(s, "http://"):
+		rest = s[7:]
+	default:
+		return false
+	}
+	host, port, hasPort, ok := splitHostPort(rest)
+	return ok && isURLHost(host) && (!hasPort || isURLPort(port))
+}
+
+// IsTrustedProxy: entry of ws.trustedProxies, IP address or prefix a.b.c.d/n, ip6/n.
+func IsTrustedProxy(s string) bool {
+	parts := strings.Split(s, "/")
+	if len(parts) > 2 {
+		return false
+	}
+	v6 := strings.Contains(parts[0], ":")
+	if v6 && !parsesMa("/ip6/"+parts[0]) || !v6 && !parsesMa("/ip4/"+parts[0]) {
+		return false
+	}
+	if len(parts) == 1 {
+		return true
+	}
+	max := 32
+	if v6 {
+		max = 128
+	}
+	_, ok := decimal(parts[1], max)
+	return ok
+}
+
+// IsProxyURL: proxy, http://host:port, visible ASCII, at most 256 characters (3.1).
+func IsProxyURL(s string) bool {
+	if !strings.HasPrefix(s, "http://") || len(s) > 256 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x21 || s[i] > 0x7e {
+			return false
+		}
+	}
+	host, port, hasPort, ok := splitHostPort(s[7:])
+	return ok && hasPort && isURLHost(host) && isURLPort(port)
 }
 
 // ListenHostPort turns an address from listen into "host:port" (IPv6 in brackets).
@@ -417,6 +637,26 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	}
 	natRaw, natPresent := obj["nat"]
 	nat := parseNat(natRaw, natPresent, add)
+	ws := parseWS(obj["ws"], add)
+	var proxy any
+	if v, present := obj["proxy"]; present && v != nil {
+		switch x := v.(type) {
+		case bool:
+			if x {
+				add("proxy", "type", "\"proxy\" must be null, false or a URL")
+			} else {
+				proxy = false
+			}
+		case string:
+			if IsProxyURL(x) {
+				proxy = x
+			} else {
+				add("proxy", "format", "not a proxy URL: "+x+" (http://host:port)")
+			}
+		default:
+			add("proxy", "type", "\"proxy\" must be null, false or a URL")
+		}
+	}
 	portMapping := false
 	if v, present := obj["portMapping"]; present {
 		if b, ok := v.(bool); ok {
@@ -443,6 +683,32 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 				default:
 					add("relay."+k, "unknown", "unknown key \""+k+"\"")
 				}
+			}
+		}
+	}
+	var invite *InviteConfig
+	if v, present := obj["invite"]; present && v != nil {
+		if m, ok := v.(map[string]any); !ok {
+			add("invite", "type", "\"invite\" must be an object or null")
+		} else {
+			ic := InviteConfig{}
+			ok := true
+			for k := range m {
+				if k != "groups" && k != "confirm" {
+					add("invite."+k, "unknown", "unknown key \""+k+"\"")
+				}
+			}
+			g, present := m["groups"]
+			ic.Groups, ok = checkRootGroups(g, present, "invite.groups", add)
+			if c, present := m["confirm"]; present {
+				if b, isBool := c.(bool); isBool {
+					ic.Confirm = b
+				} else {
+					add("invite.confirm", "type", "\"invite.confirm\" must be true or false")
+				}
+			}
+			if ok {
+				invite = &ic
 			}
 		}
 	}
@@ -522,11 +788,14 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 		return out
 	}
 	listen := list("listen", func(s, path string) (string, bool) {
-		if IsListenAddr(s) {
-			return s, true
+		if !IsListenAddr(s) {
+			add(path, "format", "not an address to listen on: "+s+" (e.g. /ip4/0.0.0.0/tcp/4100)")
+			return "", false
 		}
-		add(path, "format", "not an address to listen on: "+s+" (e.g. /ip4/0.0.0.0/tcp/4100)")
-		return "", false
+		if t, ok := wsListen(s); ok && t.TLS && ws.TLS == nil {
+			add(path, "conflict", s+" needs \"ws.tls\" (certificate and key)")
+		}
+		return s, true
 	})
 	var announce []string
 	if v, present := obj["announce"]; present && v != nil {
@@ -661,7 +930,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
 }
 
 // AccessFact is a local group right (SPEC 8.4): group_right or group_prefix.
@@ -933,6 +1202,97 @@ type RelayConfig struct {
 	Serve bool `json:"serve"`
 	// Use: relays to hold a reservation at, as written (PLANUNG U1).
 	Use []string `json:"use"`
+}
+
+// parseWS reads "ws": an object with origins, trustedProxies and tls; missing entries get
+// the default (3.1, 11.4).
+func parseWS(v any, add func(path, code, msg string)) WSConfig {
+	ws := WSConfig{Origins: []string{}, TrustedProxies: []string{}}
+	if v == nil {
+		return ws
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		add("ws", "type", "\"ws\" must be an object")
+		return ws
+	}
+	for k := range m {
+		if k != "origins" && k != "trustedProxies" && k != "tls" {
+			add("ws."+k, "unknown", "unknown key \""+k+"\"")
+		}
+	}
+	strs := func(key string, max int, ok func(string) bool, what string) []string {
+		out := []string{}
+		x, present := m[key]
+		if !present {
+			return out
+		}
+		arr, isArr := x.([]any)
+		if !isArr {
+			add("ws."+key, "type", "\"ws."+key+"\" must be a list")
+			return out
+		}
+		for i, e := range arr {
+			path := fmt.Sprintf("ws.%s[%d]", key, i)
+			s, isStr := e.(string)
+			switch {
+			case !isStr:
+				add(path, "type", "entry must be a string")
+				continue
+			case key == "origins" && s == "*":
+				if len(arr) != 1 {
+					add(path, "format", "\"*\" only alone")
+					continue
+				}
+			case !ok(s):
+				add(path, "format", "not "+what+": "+s)
+				continue
+			}
+			if slices.Contains(out, s) {
+				add(path, "duplicate", "entry appears twice in the list")
+				continue
+			}
+			out = append(out, s)
+		}
+		if len(arr) > max {
+			add("ws."+key, "range", fmt.Sprintf("at most %d entries", max))
+		}
+		return out
+	}
+	ws.Origins = strs("origins", MaxWSOrigins, IsOrigin, "an origin (http:// or https://, host, optional port)")
+	ws.TrustedProxies = strs("trustedProxies", MaxTrustedProxies, IsTrustedProxy, "an IP address or prefix")
+	if t, present := m["tls"]; present && t != nil {
+		tm, ok := t.(map[string]any)
+		if !ok {
+			add("ws.tls", "type", "\"ws.tls\" must be null or an object")
+			return ws
+		}
+		// Also with errors in it: then there is no configuration, and listen gets no conflict.
+		tls := &WSTLS{}
+		for k := range tm {
+			if k != "cert" && k != "key" {
+				add("ws.tls."+k, "unknown", "unknown key \""+k+"\"")
+			}
+		}
+		for _, k := range []string{"cert", "key"} {
+			x, present := tm[k]
+			s, isStr := x.(string)
+			switch {
+			case !present:
+				add("ws.tls."+k, "missing", "\"ws.tls."+k+"\" is missing")
+			case !isStr:
+				add("ws.tls."+k, "type", "\"ws.tls."+k+"\" must be a string")
+			case s == "":
+				add("ws.tls."+k, "format", "path is empty")
+			case k == "cert":
+				tls.Cert = s
+			default:
+				tls.Key = s
+			}
+		}
+		ws.TLS = tls
+	}
+	return ws
 }
 
 // MaxRelayUse is the largest number of relays in "relay": {"use"} (PLANUNG U1).

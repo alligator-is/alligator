@@ -33,23 +33,42 @@ export function createNetworkService(
 			throw e
 		}
 	}
+	// quiet attempts (on start, retries) are not shown, only noted in the app's log
+	const noted = async <T>(titleKey: string, f: () => Promise<T>): Promise<T> => {
+		try {
+			return await f()
+		} catch (e) {
+			notifications?.record({ intent: "warning", title: i18n?.t(titleKey) ?? titleKey, body: errorText(e, i18n) })
+			throw e
+		}
+	}
 	return {
 		nodes,
-		connect: (target) => guarded("network.connectFailed", async () => {
+		connect: (target, quiet) => (quiet ? <T>(_: string, f: () => Promise<T>) => noted("network.connectFailed", f) : guarded)("network.connectFailed", async () => {
 			const info = await connection.connect(target)
-			const entry: NodeEntry = { ...info, methods: undefined }
+			notifications?.record({ intent: "info", title: i18n?.t("network.connected", { to: info.peer }) ?? "connected" })
+			// without admin rights: shown as "no admin rights" like after a refused status check
+			const entry: NodeEntry = { ...info, methods: undefined, ...(info.forbidden ? { problem: { code: "callFailed", params: { method: "admin.status", code: "403" } } } : {}) }
 			nodes.set((list) => [...list.filter((node) => node.id !== info.id), entry])
 			try {
 				const methods = await connection.describe(info.id)
 				update(info.id, (node) => ({ ...node, methods }))
 				return { ...entry, methods }
 			} catch (e) {
+				// a quiet attempt (on start, a node just started) counts as failed: closed, so it is tried again
+				if (quiet) {
+					nodes.set((list) => list.filter((node) => node.id !== info.id))
+					await connection.disconnect(info.id).catch(() => {})
+					throw e
+				}
 				report("network.describeFailed", e)
 				update(info.id, (node) => ({ ...node, methods: [] }))
 				return { ...entry, methods: [] }
 			}
 		}),
 		async disconnect(id) {
+			const peer = nodes.get().find((node) => node.id === id)?.peer
+			if (peer) notifications?.record({ intent: "info", title: i18n?.t("network.disconnected", { to: peer }) ?? "disconnected" })
 			nodes.set((list) => list.filter((node) => node.id !== id))
 			await guarded("network.disconnectFailed", () => connection.disconnect(id))
 		},

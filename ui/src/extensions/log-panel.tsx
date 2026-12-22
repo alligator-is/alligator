@@ -71,6 +71,6 @@ export const logExtension = defineService({
 	friendlyName: "log",
 	consumes: [ShellServiceIdentity],
 	factory: (shell) => shell.addPanel({
-		key: "log", title: "log.title", icon: DocumentTextRegular, content: LogPanel, defaultDock: "bottom", order: 10, workspaces: ["network"],
+		key: "log", title: "log.title", icon: DocumentTextRegular, content: LogPanel, defaultDock: "bottom", order: 20, workspaces: ["network"],
 	}),
 })

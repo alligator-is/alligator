@@ -77,9 +77,10 @@ test("own key as root (8.1, K8)", async () => {
 
 test("revocation forgotten after until (8.8)", async () => {
 	const sc = v.scenarios[0]!;
-	const az = await createAuthorizer({ profile: sc.profile, node: fromHex(v.node), roots: sc.roots.map(fromHex), access: parseAccess(v.access), limits: { ...v.limits, tokensPerPeer: 8 } });
+	const root0 = sc.roots[0] as string;
+	const az = await createAuthorizer({ profile: sc.profile, node: fromHex(v.node), roots: [fromHex(root0)], access: parseAccess(v.access), limits: { ...v.limits, tokensPerPeer: 8 } });
 	const p1 = fromHex(v.peers.P1!);
-	const ids = (await inspectToken(bundle("basis").token, fromHex(sc.roots[0]!))).blocks.map((b) => b.revocationId);
+	const ids = (await inspectToken(bundle("basis").token, fromHex(root0))).blocks.map((b) => b.revocationId);
 	revoke(az, ids);
 	assert.notEqual(addToken(az, p1, bundle("basis")), "ok");
 	forgetRevoked(az, ids);

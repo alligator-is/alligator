@@ -20,8 +20,8 @@ type authorizerVectors struct {
 		RootPQKey string `json:"root_pq_key"`
 	} `json:"tokens"`
 	Scenarios []struct {
-		Name          string   `json:"name"`
-		Profile       string   `json:"profile"`
+		Name          string      `json:"name"`
+		Profile       string      `json:"profile"`
 		Roots         []string `json:"roots"`
 		TokensPerPeer int      `json:"tokensPerPeer"`
 		Limits        *struct {

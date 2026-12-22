@@ -124,6 +124,8 @@ fn service() -> Arc<Service> {
     }
     if let (Some(n), Some(a)) = (NODE.get(), ADMIN.get()) {
         methods.extend(admin_privacy_methods(n, a, ADMIN_PRIVACY_IDS));
+        // invitations without .accept (the peer does not dial as a node)
+        methods.extend(admin_invite_methods(n, a, ADMIN_INVITE_IDS, None));
     }
     if let Some((name, code)) = WORK.get() {
         let (name, code) = (name.clone(), *code);

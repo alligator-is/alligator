@@ -7,7 +7,7 @@
 //! - `go`: the program `alligator-node` (or `--program`), e.g. an own Go program with
 //!   `RunNode`.
 //!
-//! Every engine prints one JSON line `{"peer","addresses","local","discovery","methods"}`
+//! Every engine prints one JSON line `{"peer","addresses","webSockets","local","discovery","methods"}`
 //! on stdout; `alligator` shows it in the user's language and runs until the engine ends.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -24,7 +24,7 @@ use crate::p;
 
 fn report(io: &mut Io, s: &Started) {
     io.out(&msg(io.lang, "running", &p!("peer" => s.peer)));
-    for a in &s.addresses {
+    for a in s.addresses.iter().chain(&s.web_sockets) {
         io.out(&msg(io.lang, "runListen", &p!("addr" => a)));
     }
     if let Some(l) = &s.local {
@@ -100,6 +100,7 @@ fn run_rust(path: &std::path::Path, io: &mut Io) -> R<()> {
             &Started {
                 peer: n.peer.clone(),
                 addresses: n.addresses.clone(),
+                web_sockets: n.web_sockets.clone(),
                 local: n.local.clone(),
                 discovery: n.discovery.clone(),
                 methods: 0,

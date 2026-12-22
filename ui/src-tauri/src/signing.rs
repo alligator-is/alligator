@@ -474,6 +474,11 @@ fn qr_of(ticket: &str) -> J {
     }
 }
 
+/// QR code of an invitation (or any text of base32 words) as SVG, `null` when too long.
+pub fn qr_text(text: &str) -> String {
+    qr_of(text.trim()).to_string()
+}
+
 fn ticket_json(t: &Ticket, warning: Option<&str>) -> Result<String, AppError> {
     let text = ticket_text(t).map_err(|_| app_error("ticketInvalid", &[]))?;
     let addrs: Vec<String> = t

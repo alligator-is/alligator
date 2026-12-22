@@ -2,7 +2,7 @@
   "comment": [
     "Configuration of a node (PLANUNG 3.2).",
     "node: input is the content of node.json (or json: the text of the file); expected is either config (complete, with defaults)",
-    "or issues: [path, code], sorted by path. Codes: missing, type, range, format, unknown, duplicate, profile.",
+    "or issues: [path, code], sorted by path. Codes: missing, type, range, format, unknown, duplicate, profile, conflict.",
     "access: input is the text of access.datalog; expected is facts [kind, group, value] and code (canonical)",
     "or error_line (line of the first error, from 1).",
     "Generated with node examples/config-vectors.ts."
@@ -60,7 +60,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -158,7 +165,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -221,7 +235,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -281,7 +302,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -332,7 +360,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -388,7 +423,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -450,7 +492,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -672,7 +721,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -728,7 +784,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -900,6 +963,369 @@
         [
           "roots[4]",
           "format"
+        ]
+      ]
+    },
+    {
+      "name": "roots: earlier form {id, groups} (ZB1)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          {
+            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
+            "groups": [
+              "chat"
+            ]
+          }
+        ]
+      },
+      "issues": [
+        [
+          "roots[0].groups",
+          "unknown"
+        ]
+      ]
+    },
+    {
+      "name": "roots not a list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": {
+          "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          "scope": {
+            "groups": [
+              "a"
+            ]
+          }
+        }
+      },
+      "issues": [
+        [
+          "roots",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "invitations (EL4)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": {
+          "groups": [
+            "chat",
+            "team.a/b:c-d_e"
+          ],
+          "confirm": true
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": {
+          "groups": [
+            "chat",
+            "team.a/b:c-d_e"
+          ],
+          "confirm": true
+        },
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "invitations without confirm",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": {
+          "groups": [
+            "chat"
+          ]
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": {
+          "groups": [
+            "chat"
+          ],
+          "confirm": false
+        },
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "invite null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": null
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "invite: errors",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": {
+          "groups": [
+            "a",
+            "a",
+            "",
+            3
+          ],
+          "confirm": "yes",
+          "extra": 1
+        }
+      },
+      "issues": [
+        [
+          "invite.confirm",
+          "type"
+        ],
+        [
+          "invite.extra",
+          "unknown"
+        ],
+        [
+          "invite.groups[1]",
+          "duplicate"
+        ],
+        [
+          "invite.groups[2]",
+          "format"
+        ],
+        [
+          "invite.groups[3]",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "invite: no groups",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": {
+          "confirm": false
+        }
+      },
+      "issues": [
+        [
+          "invite.groups",
+          "missing"
+        ]
+      ]
+    },
+    {
+      "name": "invite: 17 groups",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": {
+          "groups": [
+            "g0",
+            "g1",
+            "g2",
+            "g3",
+            "g4",
+            "g5",
+            "g6",
+            "g7",
+            "g8",
+            "g9",
+            "g10",
+            "g11",
+            "g12",
+            "g13",
+            "g14",
+            "g15",
+            "g16"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "invite.groups",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "invite not an object",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "invite": [
+          "chat"
+        ]
+      },
+      "issues": [
+        [
+          "invite",
+          "type"
         ]
       ]
     },
@@ -1093,7 +1519,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -1160,7 +1593,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -1235,7 +1675,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -1307,7 +1754,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -1382,7 +1836,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -1693,7 +2154,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -1749,7 +2217,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -1805,7 +2280,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -1870,7 +2352,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2113,7 +2602,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2169,7 +2665,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2270,7 +2773,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2326,7 +2836,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2468,7 +2985,14 @@
             "up": 50000,
             "down": 100000
           }
-        }
+        },
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2525,7 +3049,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2596,7 +3127,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2669,7 +3207,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2729,7 +3274,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2824,7 +3376,14 @@
           "serve": false,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2897,7 +3456,14 @@
           "serve": true,
           "use": []
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -2980,7 +3546,14 @@
             "/ip4/192.0.2.7/tcp/4100/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
           ]
         },
-        "hw": null
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
       }
     },
     {
@@ -3179,6 +3752,1225 @@
           "format"
         ]
       ]
+    },
+    {
+      "name": "listen with WebSocket (3.1)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "listen": [
+          "/ip4/0.0.0.0/tcp/4100",
+          "/ip4/0.0.0.0/tcp/4101/ws",
+          "/ip6/::/tcp/443/tls/ws/http-path/alligator",
+          "/dns/knoten.example.org/tcp/8443/wss"
+        ],
+        "ws": {
+          "tls": {
+            "cert": "tls/cert.pem",
+            "key": "tls/key.pem"
+          }
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [
+          "/ip4/0.0.0.0/tcp/4100",
+          "/ip4/0.0.0.0/tcp/4101/ws",
+          "/ip6/::/tcp/443/tls/ws/http-path/alligator",
+          "/dns/knoten.example.org/tcp/8443/wss"
+        ],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": {
+            "cert": "tls/cert.pem",
+            "key": "tls/key.pem"
+          }
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "listen /tls/ws without ws.tls",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "listen": [
+          "/ip4/0.0.0.0/tcp/80/ws",
+          "/ip4/0.0.0.0/tcp/443/tls/ws",
+          "/ip4/0.0.0.0/tcp/444/wss/http-path/a"
+        ]
+      },
+      "issues": [
+        [
+          "listen[1]",
+          "conflict"
+        ],
+        [
+          "listen[2]",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "name": "listen WebSocket wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "listen": [
+          "/ip4/0.0.0.0/tcp/1/tls",
+          "/ip4/0.0.0.0/ws",
+          "/ip4/0.0.0.0/tcp/1/ws/http-path/%2Fa",
+          "/ip4/0.0.0.0/tcp/1/ws/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+          "/unix/tmp/x/ws"
+        ]
+      },
+      "issues": [
+        [
+          "listen[0]",
+          "format"
+        ],
+        [
+          "listen[1]",
+          "format"
+        ],
+        [
+          "listen[2]",
+          "format"
+        ],
+        [
+          "listen[3]",
+          "format"
+        ],
+        [
+          "listen[4]",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "ws complete",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "origins": [
+            "https://app.example.org",
+            "http://localhost:5173",
+            "http://127.0.0.1:8080",
+            "https://[::1]:8443"
+          ],
+          "trustedProxies": [
+            "127.0.0.1",
+            "10.0.0.0/8",
+            "::1",
+            "fd00::/8"
+          ],
+          "tls": {
+            "cert": "cert.pem",
+            "key": "key.pem"
+          }
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [
+            "https://app.example.org",
+            "http://localhost:5173",
+            "http://127.0.0.1:8080",
+            "https://[::1]:8443"
+          ],
+          "trustedProxies": [
+            "127.0.0.1",
+            "10.0.0.0/8",
+            "::1",
+            "fd00::/8"
+          ],
+          "tls": {
+            "cert": "cert.pem",
+            "key": "key.pem"
+          }
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "ws all origins",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "origins": [
+            "*"
+          ]
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [
+            "*"
+          ],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "ws null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": null
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "ws empty object",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {}
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "ws not an object",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": [
+          "*"
+        ]
+      },
+      "issues": [
+        [
+          "ws",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "ws unknown key",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "origin": []
+        }
+      },
+      "issues": [
+        [
+          "ws.origin",
+          "unknown"
+        ]
+      ]
+    },
+    {
+      "name": "ws origins wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "origins": [
+            "https://app.example.org/",
+            "ftp://a.example.org",
+            "app.example.org",
+            "https://a.example.org:0",
+            "https://a.example.org:080",
+            "https://a b",
+            "https://-a.example",
+            "https://a.example.org?x",
+            "https://",
+            "*",
+            7,
+            "https://app.example.org:443/x"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "ws.origins[0]",
+          "format"
+        ],
+        [
+          "ws.origins[10]",
+          "type"
+        ],
+        [
+          "ws.origins[11]",
+          "format"
+        ],
+        [
+          "ws.origins[1]",
+          "format"
+        ],
+        [
+          "ws.origins[2]",
+          "format"
+        ],
+        [
+          "ws.origins[3]",
+          "format"
+        ],
+        [
+          "ws.origins[4]",
+          "format"
+        ],
+        [
+          "ws.origins[5]",
+          "format"
+        ],
+        [
+          "ws.origins[6]",
+          "format"
+        ],
+        [
+          "ws.origins[7]",
+          "format"
+        ],
+        [
+          "ws.origins[8]",
+          "format"
+        ],
+        [
+          "ws.origins[9]",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "ws origins duplicate",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "origins": [
+            "https://app.example.org",
+            "https://app.example.org"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "ws.origins[1]",
+          "duplicate"
+        ]
+      ]
+    },
+    {
+      "name": "ws origins too many",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "origins": [
+            "https://a0.example.org",
+            "https://a1.example.org",
+            "https://a2.example.org",
+            "https://a3.example.org",
+            "https://a4.example.org",
+            "https://a5.example.org",
+            "https://a6.example.org",
+            "https://a7.example.org",
+            "https://a8.example.org",
+            "https://a9.example.org",
+            "https://a10.example.org",
+            "https://a11.example.org",
+            "https://a12.example.org",
+            "https://a13.example.org",
+            "https://a14.example.org",
+            "https://a15.example.org",
+            "https://a16.example.org",
+            "https://a17.example.org",
+            "https://a18.example.org",
+            "https://a19.example.org",
+            "https://a20.example.org",
+            "https://a21.example.org",
+            "https://a22.example.org",
+            "https://a23.example.org",
+            "https://a24.example.org",
+            "https://a25.example.org",
+            "https://a26.example.org",
+            "https://a27.example.org",
+            "https://a28.example.org",
+            "https://a29.example.org",
+            "https://a30.example.org",
+            "https://a31.example.org",
+            "https://a32.example.org",
+            "https://a33.example.org",
+            "https://a34.example.org",
+            "https://a35.example.org",
+            "https://a36.example.org",
+            "https://a37.example.org",
+            "https://a38.example.org",
+            "https://a39.example.org",
+            "https://a40.example.org",
+            "https://a41.example.org",
+            "https://a42.example.org",
+            "https://a43.example.org",
+            "https://a44.example.org",
+            "https://a45.example.org",
+            "https://a46.example.org",
+            "https://a47.example.org",
+            "https://a48.example.org",
+            "https://a49.example.org",
+            "https://a50.example.org",
+            "https://a51.example.org",
+            "https://a52.example.org",
+            "https://a53.example.org",
+            "https://a54.example.org",
+            "https://a55.example.org",
+            "https://a56.example.org",
+            "https://a57.example.org",
+            "https://a58.example.org",
+            "https://a59.example.org",
+            "https://a60.example.org",
+            "https://a61.example.org",
+            "https://a62.example.org",
+            "https://a63.example.org",
+            "https://a64.example.org"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "ws.origins",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "ws origins not a list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "origins": "*"
+        }
+      },
+      "issues": [
+        [
+          "ws.origins",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "ws trustedProxies wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "trustedProxies": [
+            "10.0.0.0/33",
+            "::/129",
+            "10.0.0.0/08",
+            "10.0.0",
+            "proxy.example.org",
+            "fe80::1%eth0",
+            "10.0.0.0/8/8",
+            "",
+            1
+          ]
+        }
+      },
+      "issues": [
+        [
+          "ws.trustedProxies[0]",
+          "format"
+        ],
+        [
+          "ws.trustedProxies[1]",
+          "format"
+        ],
+        [
+          "ws.trustedProxies[2]",
+          "format"
+        ],
+        [
+          "ws.trustedProxies[3]",
+          "format"
+        ],
+        [
+          "ws.trustedProxies[4]",
+          "format"
+        ],
+        [
+          "ws.trustedProxies[5]",
+          "format"
+        ],
+        [
+          "ws.trustedProxies[6]",
+          "format"
+        ],
+        [
+          "ws.trustedProxies[7]",
+          "format"
+        ],
+        [
+          "ws.trustedProxies[8]",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "ws trustedProxies duplicate and too many",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "trustedProxies": [
+            "10.0.0.0",
+            "10.0.0.1",
+            "10.0.0.2",
+            "10.0.0.3",
+            "10.0.0.4",
+            "10.0.0.5",
+            "10.0.0.6",
+            "10.0.0.7",
+            "10.0.0.8",
+            "10.0.0.9",
+            "10.0.0.10",
+            "10.0.0.11",
+            "10.0.0.12",
+            "10.0.0.13",
+            "10.0.0.14",
+            "10.0.0.15",
+            "10.0.0.0"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "ws.trustedProxies",
+          "range"
+        ],
+        [
+          "ws.trustedProxies[16]",
+          "duplicate"
+        ]
+      ]
+    },
+    {
+      "name": "ws tls wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "tls": {
+            "cert": "",
+            "chain": "x"
+          }
+        }
+      },
+      "issues": [
+        [
+          "ws.tls.cert",
+          "format"
+        ],
+        [
+          "ws.tls.chain",
+          "unknown"
+        ],
+        [
+          "ws.tls.key",
+          "missing"
+        ]
+      ]
+    },
+    {
+      "name": "ws tls not an object",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "tls": "cert.pem"
+        }
+      },
+      "issues": [
+        [
+          "ws.tls",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "ws tls key not a string",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "ws": {
+          "tls": {
+            "cert": "c.pem",
+            "key": 1
+          }
+        }
+      },
+      "issues": [
+        [
+          "ws.tls.key",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "proxy (3.1)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "proxy": "http://proxy.example.org:3128"
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": "http://proxy.example.org:3128"
+      }
+    },
+    {
+      "name": "proxy IP",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "proxy": "http://[2001:db8::1]:8080"
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": "http://[2001:db8::1]:8080"
+      }
+    },
+    {
+      "name": "proxy false",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "proxy": false
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": false
+      }
+    },
+    {
+      "name": "proxy null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "proxy": null
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "proxy true",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "proxy": true
+      },
+      "issues": [
+        [
+          "proxy",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "proxy https",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "proxy": "https://proxy.example.org:3128"
+      },
+      "issues": [
+        [
+          "proxy",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "proxy without port",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "proxy": "http://proxy.example.org"
+      },
+      "issues": [
+        [
+          "proxy",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "proxy with path",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "proxy": "http://proxy.example.org:3128/"
+      },
+      "issues": [
+        [
+          "proxy",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "proxy with user",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "proxy": "http://user:pw@proxy.example.org:3128"
+      },
+      "issues": [
+        [
+          "proxy",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "relay use over WebSocket",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "relay": {
+          "use": [
+            "/dns/relay.example.org/tcp/443/tls/ws/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/ip4/192.0.2.7/tcp/80/ws/http-path/relay/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
+          ]
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": [
+            "/dns/relay.example.org/tcp/443/tls/ws/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/ip4/192.0.2.7/tcp/80/ws/http-path/relay/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
+          ]
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
     }
   ],
   "access": [
