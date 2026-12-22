@@ -341,7 +341,12 @@ async fn main() {
                         tokens: held.clone(),
                         ..RpcConfig::default()
                     }),
-                    DEFAULT_LIMITS,
+                    // without node.json: the interop clients fetch the static key many times
+                    // in a row from 127.0.0.1 (Q9)
+                    Limits {
+                        key_fetches_per_ip: 1_000_000,
+                        ..DEFAULT_LIMITS
+                    },
                 )
             }
         };

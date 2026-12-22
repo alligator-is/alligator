@@ -43,7 +43,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -154,7 +155,8 @@
           "datalogTimeMs": 10,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 0,
         "local": "admin.sock",
@@ -236,7 +238,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -312,7 +315,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -379,7 +383,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -451,7 +456,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -529,7 +535,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -767,7 +774,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -839,7 +847,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1133,7 +1142,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1215,7 +1225,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1292,7 +1303,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1507,7 +1519,8 @@
         "appKey": "mein-netz",
         "limits": {
           "dials": 1,
-          "dialsPerIp": 1000
+          "dialsPerIp": 1000,
+          "keyFetchesPerIp": 10000
         }
       },
       "config": {
@@ -1538,7 +1551,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 1,
-          "dialsPerIp": 1000
+          "dialsPerIp": 1000,
+          "keyFetchesPerIp": 10000
         },
         "metadata": 1,
         "local": null,
@@ -1582,7 +1596,8 @@
         "appKey": "mein-netz",
         "limits": {
           "dials": 0,
-          "dialsPerIp": 1001
+          "dialsPerIp": 1001,
+          "keyFetchesPerIp": 0
         }
       },
       "issues": [
@@ -1592,6 +1607,10 @@
         ],
         [
           "limits.dialsPerIp",
+          "range"
+        ],
+        [
+          "limits.keyFetchesPerIp",
           "range"
         ]
       ]
@@ -1604,7 +1623,8 @@
         "appKey": "mein-netz",
         "limits": {
           "dials": 257,
-          "dialsPerIp": "10"
+          "dialsPerIp": "10",
+          "keyFetchesPerIp": 10001
         }
       },
       "issues": [
@@ -1615,6 +1635,10 @@
         [
           "limits.dialsPerIp",
           "type"
+        ],
+        [
+          "limits.keyFetchesPerIp",
+          "range"
         ]
       ]
     },
@@ -1729,7 +1753,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1812,7 +1837,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1903,7 +1929,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1991,7 +2018,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2082,7 +2110,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2407,7 +2436,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2481,7 +2511,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2553,7 +2584,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2632,7 +2664,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2769,7 +2802,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2841,7 +2875,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2915,7 +2950,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2989,7 +3025,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3064,7 +3101,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3212,7 +3250,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 2,
         "local": null,
@@ -3284,7 +3323,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3356,7 +3396,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3430,7 +3471,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3505,7 +3547,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3738,7 +3781,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 2,
         "local": null,
@@ -3810,7 +3854,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 0,
         "local": null,
@@ -3927,7 +3972,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": false,
@@ -3999,7 +4045,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4137,7 +4184,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4230,7 +4278,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4317,7 +4366,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4406,7 +4456,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4482,7 +4533,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4593,7 +4645,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4682,7 +4735,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4778,7 +4832,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5066,7 +5121,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5218,7 +5274,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5307,7 +5364,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5381,7 +5439,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5453,7 +5512,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5916,7 +5976,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5988,7 +6049,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -6060,7 +6122,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -6132,7 +6195,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -6284,7 +6348,8 @@
           "datalogTimeMs": 5,
           "admissionS": 10,
           "dials": 8,
-          "dialsPerIp": 10
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,

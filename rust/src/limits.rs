@@ -24,6 +24,8 @@ pub struct Limits {
     pub handshakes: usize,
     /// new handshakes per IP and second
     pub handshake_rate: usize,
+    /// fetches of the static key per IP and minute (Q9)
+    pub key_fetches_per_ip: usize,
 }
 
 /// Recommendations from SPEC 9.2.
@@ -33,6 +35,7 @@ pub const DEFAULT_LIMITS: Limits = Limits {
     per_ip: 16,
     handshakes: 64,
     handshake_rate: 10,
+    key_fetches_per_ip: KEY_FETCHES_PER_IP,
 };
 
 pub struct GateState {
@@ -45,7 +48,8 @@ pub struct GateState {
     key_fetches: HashMap<Vec<u8>, Vec<Instant>>,
 }
 
-/// Fetches of the static key (4.1) per IP and minute (9.2, PLANUNG Q9).
+/// Default of `limits.keyFetchesPerIp`: fetches of the static key (4.1) per IP and minute
+/// (9.2, PLANUNG Q9).
 pub const KEY_FETCHES_PER_IP: usize = 10;
 pub const KEY_FETCH_WINDOW: Duration = Duration::from_secs(60);
 
@@ -165,7 +169,7 @@ pub fn admit_peer(g: &Gate, a: &mut Admission, peer: &PeerId) -> bool {
 }
 
 /// A fetch of the static key (4.1, HELLO_I without `kem-ct-r`) from the IP key `ip`: at
-/// most `KEY_FETCHES_PER_IP` per IP and minute, then the connection closes without an answer
+/// most `limits.keyFetchesPerIp` per IP and minute, then the connection closes without an answer
 /// (9.2, Q9). The local transport (empty key) does not count.
 pub fn admit_key_fetch(g: &Gate, ip: &[u8], now: Instant) -> bool {
     if ip.is_empty() {
@@ -175,7 +179,7 @@ pub fn admit_key_fetch(g: &Gate, ip: &[u8], now: Instant) -> bool {
     let mut st = g.state.lock().unwrap();
     let recent = st.key_fetches.entry(ip.to_vec()).or_default();
     recent.retain(fresh);
-    let ok = recent.len() < KEY_FETCHES_PER_IP;
+    let ok = recent.len() < g.limits.key_fetches_per_ip;
     if ok {
         recent.push(now);
     }

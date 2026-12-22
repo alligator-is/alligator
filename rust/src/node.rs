@@ -358,6 +358,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
             per_ip: l("connectionsPerIp") as usize,
             handshakes: l("handshakes") as usize,
             handshake_rate: l("handshakeRate") as usize,
+            key_fetches_per_ip: l("keyFetchesPerIp") as usize,
         },
         access,
         revocations: Arc::new(Mutex::new(revs)),

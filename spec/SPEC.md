@@ -2582,6 +2582,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `inboundCalls` | 64 | 1–4096 | | `datalogTimeMs` | 5 | 1–1000 |
 | `admissionS` | 10 | 1–60 (Frist bis zur Zulassung, 8.10) | | `handlerTimeoutS` | 300 | 0–86 400 (0 = nie; Höchstdauer, 4) |
 | `dials` | 8 | 1–256 (gleichzeitige Verbindungsversuche, 13.1; seit 0.101) | | `dialsPerIp` | 10 | 1–1000 (Versuche pro Minute und Ziel-IP; seit 0.101) |
+| `keyFetchesPerIp` | 10 | 1–10 000 (Abrufe statischer Schlüssel pro Minute und IP, 4.1; seit 0.101) | | | | |
 
 - **Streng**: Unbekannte Schlüssel, auch in `limits`, sind Fehler; so fallen Tippfehler
   auf. Fehlende Werte bekommen den Standard.
@@ -5126,11 +5127,11 @@ present-args    = [[* token-ref]]
 - **13.1**: Während der Wartezeit nach einem gescheiterten Aufbau kommt sofort der Fehler
   `backoff` mit der Restzeit, ohne Netzverkehr. Neue Hinweise heben sie auf: eine neue
   Adresse der Anwendung oder ein Record mit höherer `seq`.
-- **9.2, 11.4**: Neue Grenzen `limits.dials` (8, 1–256) und `limits.dialsPerIp` (10,
-  1–1000); `vectors/config.json` jetzt 141 Fälle. Eigene Verbindungen zählen für
-  `connections` und `connectionsPerPeer`; ist eine erreicht, wählt der Knoten nicht
-  (Fehler `limit`). Der Abruf statischer Schlüssel pro IP (10 pro Minute) ist jetzt
-  umgesetzt (PLANUNG Q9).
+- **9.2, 11.4**: Neue Grenzen `limits.dials` (8, 1–256), `limits.dialsPerIp` (10,
+  1–1000) und `limits.keyFetchesPerIp` (10, 1–10 000); `vectors/config.json` jetzt 141
+  Fälle. Eigene Verbindungen zählen für `connections` und `connectionsPerPeer`; ist eine
+  erreicht, wählt der Knoten nicht (Fehler `limit`). Der Abruf statischer Schlüssel pro IP
+  (10 pro Minute) ist jetzt umgesetzt (PLANUNG Q9).
 - **9.3**: Eintrag `rejected` mit `keyFetch`, wenn ein Abruf statischer Schlüssel die
   Grenze pro IP überschreitet.
 

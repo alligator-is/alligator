@@ -37,6 +37,8 @@ export type NodeLimits = {
 	dials: number;
 	/** Own connection attempts per target IP (IPv6 /64) and minute (VM17). */
 	dialsPerIp: number;
+	/** Fetches of the static key (4.1) per IP (IPv6 /64) and minute when accepting (9.2, Q9). */
+	keyFetchesPerIp: number;
 };
 
 export type NodeConfigFile = {
@@ -153,6 +155,7 @@ export const LIMIT_RANGES: Record<keyof NodeLimits, [number, number, number]> = 
 	admissionS: [10, 1, 60],
 	dials: [8, 1, 256],
 	dialsPerIp: [10, 1, 1000],
+	keyFetchesPerIp: [10, 1, 10_000],
 };
 
 export const DEFAULT_NODE_LIMITS = Object.fromEntries(Object.entries(LIMIT_RANGES).map(([k, [d]]) => [k, d])) as NodeLimits;

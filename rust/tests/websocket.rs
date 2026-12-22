@@ -20,6 +20,7 @@ const TEST_LIMITS: Limits = Limits {
     per_ip: 64,
     handshakes: 64,
     handshake_rate: 1000,
+    key_fetches_per_ip: 10,
 };
 
 fn service() -> Arc<Service> {
@@ -618,6 +619,7 @@ async fn limits_count_tcp_and_ws_together() {
         per_ip: 1,
         handshakes: 10,
         handshake_rate: 100,
+        key_fetches_per_ip: 10,
     };
     let (tx, _rx) = mpsc::unbounded_channel();
     let node = start_node(service(), node_cfg(limits, Duration::from_secs(10), tx));

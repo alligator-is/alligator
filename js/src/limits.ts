@@ -14,10 +14,11 @@ export type Limits = {
 	/** connections per IPv4 address or IPv6 /64 */ perIp: number;
 	/** concurrently running handshakes */ handshakes: number;
 	/** new handshakes per IP and second */ handshakeRate: number;
+	/** fetches of the static key per IP and minute (Q9) */ keyFetchesPerIp: number;
 };
 
 /** Recommendations from SPEC 9.2. */
-export const DEFAULT_LIMITS: Limits = { total: 1024, perPeer: 4, perIp: 16, handshakes: 64, handshakeRate: 10 };
+export const DEFAULT_LIMITS: Limits = { total: 1024, perPeer: 4, perIp: 16, handshakes: 64, handshakeRate: 10, keyFetchesPerIp: 10 };
 
 export type Gate = {
 	limits: Limits;
@@ -31,8 +32,7 @@ export type Gate = {
 	now: () => number;
 };
 
-/** Fetches of the static key (4.1) per IP and minute (9.2, PLANUNG Q9). */
-export const KEY_FETCHES_PER_IP = 10;
+/** Window of `limits.keyFetchesPerIp`: fetches of the static key (4.1) per IP and minute (9.2, PLANUNG Q9). */
 export const KEY_FETCH_WINDOW_MS = 60_000;
 
 export type Admission = { ip: string; peer?: string; handshake: boolean; released: boolean };
@@ -108,14 +108,15 @@ export function admitPeer(g: Gate, a: Admission, peer: Uint8Array): boolean {
 }
 
 /**
- * A fetch of the static key (4.1, HELLO_I without `kem-ct-r`): at most 10 per IP and minute,
- * then the connection closes without an answer (9.2, Q9). The local transport does not count.
+ * A fetch of the static key (4.1, HELLO_I without `kem-ct-r`): at most `limits.keyFetchesPerIp`
+ * (10) per IP and minute, then the connection closes without an answer (9.2, Q9). The local
+ * transport does not count.
  */
 export function admitKeyFetch(g: Gate, ip: string): boolean {
 	if (ip === "") return true;
 	const now = g.now();
 	const recent = (g.keyFetches.get(ip) ?? []).filter((t) => now - t < KEY_FETCH_WINDOW_MS);
-	const ok = recent.length < KEY_FETCHES_PER_IP;
+	const ok = recent.length < g.limits.keyFetchesPerIp;
 	if (ok) recent.push(now);
 	g.keyFetches.set(ip, recent);
 	if (g.keyFetches.size > 10_000) for (const [k, ts] of g.keyFetches) if (ts.every((t) => now - t >= KEY_FETCH_WINDOW_MS)) g.keyFetches.delete(k);

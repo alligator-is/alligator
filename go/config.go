@@ -33,6 +33,9 @@ type NodeLimits struct {
 	Dials int64 `json:"dials"`
 	// DialsPerIP: own connection attempts per target IP (IPv6 /64) and minute (VM17).
 	DialsPerIP int64 `json:"dialsPerIp"`
+	// KeyFetchesPerIP: fetches of the static key (4.1) per IP (IPv6 /64) and minute when
+	// accepting (9.2, PLANUNG Q9).
+	KeyFetchesPerIP int64 `json:"keyFetchesPerIp"`
 }
 
 // RootScope is what tokens of a root may do on this node (PLANUNG BR2): method prefixes and
@@ -314,6 +317,7 @@ var limitRanges = []limitRange{
 	{"admissionS", 10, 1, 60, func(l *NodeLimits) *int64 { return &l.AdmissionS }},
 	{"dials", 8, 1, 256, func(l *NodeLimits) *int64 { return &l.Dials }},
 	{"dialsPerIp", 10, 1, 1000, func(l *NodeLimits) *int64 { return &l.DialsPerIP }},
+	{"keyFetchesPerIp", 10, 1, 10_000, func(l *NodeLimits) *int64 { return &l.KeyFetchesPerIP }},
 }
 
 // DefaultNodeLimits are the recommendations from SPEC 9.2.

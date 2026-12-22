@@ -356,7 +356,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		Identity:   id,
 		Handshake:  HandshakeConfig{Profile: profile, AppKey: c.AppKey, Seed: n.Seed},
 		Limits: Limits{Total: int(l.Connections), PerPeer: int(l.ConnectionsPerPeer), PerIP: int(l.ConnectionsPerIP),
-			Handshakes: int(l.Handshakes), HandshakeRate: int(l.HandshakeRate)},
+			Handshakes: int(l.Handshakes), HandshakeRate: int(l.HandshakeRate), KeyFetchesPerIP: int(l.KeyFetchesPerIP)},
 		RPC: RPCConfig{
 			Access:           &Access{Authorizer: az, Open: c.Mode == "open", Store: store, Admission: time.Duration(l.AdmissionS) * time.Second, TrustGroupsFrom: rootIDsOf(c.TrustGroupsFrom)},
 			Revocations:      revs,

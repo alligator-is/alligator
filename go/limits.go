@@ -17,11 +17,13 @@ type Limits struct {
 	PerIP         int // connections per IPv4 address or IPv6 /64
 	Handshakes    int // concurrently running handshakes
 	HandshakeRate int // new handshakes per IP and second
+	// KeyFetchesPerIP: fetches of the static key per IP and minute (Q9); 0 = KeyFetchesPerIP
+	KeyFetchesPerIP int
 }
 
 // DefaultLimits are the recommendations from SPEC 9.2.
 func DefaultLimits() Limits {
-	return Limits{Total: 1024, PerPeer: 4, PerIP: 16, Handshakes: 64, HandshakeRate: 10}
+	return Limits{Total: 1024, PerPeer: 4, PerIP: 16, Handshakes: 64, HandshakeRate: 10, KeyFetchesPerIP: KeyFetchesPerIP}
 }
 
 type rateWindow struct {
@@ -44,8 +46,8 @@ type Gate struct {
 }
 
 const (
-	// KeyFetchesPerIP: fetches of the static key (4.1) per IP and KeyFetchWindow (9.2,
-	// PLANUNG Q9).
+	// KeyFetchesPerIP: default of limits.keyFetchesPerIp, fetches of the static key (4.1)
+	// per IP and KeyFetchWindow (9.2, PLANUNG Q9).
 	KeyFetchesPerIP = 10
 	KeyFetchWindow  = time.Minute
 )
@@ -159,7 +161,7 @@ func AdmitPeer(g *Gate, a *Admission, peer PeerID) bool {
 }
 
 // AdmitKeyFetch counts a fetch of the static key (4.1, HELLO_I without kem-ct-r): at most
-// KeyFetchesPerIP per IP and minute, then the handshake fails silently (9.2, Q9). The local
+// limits.keyFetchesPerIp per IP and minute, then the handshake fails silently (9.2, Q9). The local
 // transport (ip "") does not count.
 func AdmitKeyFetch(g *Gate, a *Admission) bool {
 	if a.ip == "" {
@@ -169,7 +171,11 @@ func AdmitKeyFetch(g *Gate, a *Admission) bool {
 	defer g.mu.Unlock()
 	now := g.now()
 	recent := slices.DeleteFunc(g.keyFetches[a.ip], func(t time.Time) bool { return now.Sub(t) >= KeyFetchWindow })
-	ok := len(recent) < KeyFetchesPerIP
+	max := g.limits.KeyFetchesPerIP
+	if max <= 0 {
+		max = KeyFetchesPerIP
+	}
+	ok := len(recent) < max
 	if ok {
 		recent = append(recent, now)
 	}

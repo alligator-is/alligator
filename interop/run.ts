@@ -516,7 +516,8 @@ for (const prof of profiles) {
 		// handshakeRate high: the clients come here in quick succession from 127.0.0.1, in
 		// profile pq with several handshakes per run; the limit of 10/s (9.2) is meant for
 		// protection, not for this test (otherwise it fails depending on the position of the second window).
-		const json = { v: 1, seed: "node.seed", appKey: "interop", profile: prof, roots: [rootIdText(adminRoot.rootId)], access: "access.datalog", limits: { admissionS: 1, handshakeRate: 1000 }, adminRemote: true };
+		// Likewise keyFetchesPerIp: every pq client fetches the static key anew (10 per minute, Q9).
+		const json = { v: 1, seed: "node.seed", appKey: "interop", profile: prof, roots: [rootIdText(adminRoot.rootId)], access: "access.datalog", limits: { admissionS: 1, handshakeRate: 1000, keyFetchesPerIp: 10_000 }, adminRemote: true };
 		writeFileSync(join(dir, "node.json"), JSON.stringify(json, null, "\t"));
 		// own address, so that another node with the same seed does not interfere
 		const localAt = process.platform === "win32" ? `\\\\.\\pipe\\alligator-interop-${process.pid}-${prof}-${server}` : join(dir, "node.sock");
@@ -600,7 +601,7 @@ const scopeLines: string[] = [];
 		const parts: string[][] = langs.map(() => []);
 		try {
 			for (const [name, scope] of variants) {
-				const json = { v: 1, seed: "node.seed", appKey: "interop", profile: "classic", roots: [{ id: rootIdText(partner.rootId), scope }], access: "access.datalog", limits: { admissionS: 1, handshakeRate: 1000 } };
+				const json = { v: 1, seed: "node.seed", appKey: "interop", profile: "classic", roots: [{ id: rootIdText(partner.rootId), scope }], access: "access.datalog", limits: { admissionS: 1, handshakeRate: 1000, keyFetchesPerIp: 10_000 } };
 				writeFileSync(join(dir, "node.json"), JSON.stringify(json, null, "\t"));
 				const s = await startServer(server, "classic", 0, ["--config", join(dir, "node.json")]);
 				try {

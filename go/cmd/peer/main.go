@@ -184,7 +184,9 @@ func main() {
 		if *heldText != "" {
 			rpc.Tokens = []alligator.TokenBundle{tokenArg(*heldText)}
 		}
-		var limits alligator.Limits
+		// without node.json: the interop clients fetch the static key many times in a row from 127.0.0.1 (Q9)
+		limits := alligator.DefaultLimits()
+		limits.KeyFetchesPerIP = 1_000_000
 		if loaded != nil {
 			n, err := alligator.NodeFromConfig(loaded, time.Now())
 			if err != nil {

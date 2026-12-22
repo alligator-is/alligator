@@ -203,7 +203,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	const setup: NodeSetup = {
 		identity,
 		handshake: { profile: c.profile, appKey: c.appKey, seed: n.seed },
-		limits: { total: l.connections, perPeer: l.connectionsPerPeer, perIp: l.connectionsPerIp, handshakes: l.handshakes, handshakeRate: l.handshakeRate },
+		limits: { total: l.connections, perPeer: l.connectionsPerPeer, perIp: l.connectionsPerIp, handshakes: l.handshakes, handshakeRate: l.handshakeRate, keyFetchesPerIp: l.keyFetchesPerIp },
 		rpc: {
 			access,
 			revocations: store,

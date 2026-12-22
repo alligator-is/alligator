@@ -1816,7 +1816,7 @@ Punkte sind in der SPEC offen oder nur implizit und sollten normativ werden:
 | Q6 | **Leeres bstr ist nicht null**: Die drei ML-KEM-Felder sind bstr fester Länge oder null; ein leeres bstr ist ungültig. | In Anhang C die Längen der Felder angeben (1184, 1088, 1184 bzw. 1088, 1088, 1184). | Anhang C |
 | Q7 | **Rust `ml-kem`**: Deterministisches Kapseln gibt es als `encapsulate_deterministic` (ohne Feature `hazmat` nur versteckt dokumentiert). Mit Systemzufall ist das genau Encaps nach FIPS 203 (zufälliges `m`, dann Encaps_internal). | A.5: Punkt „Deterministisches Kapseln in `ml-kem`“ als geklärt eintragen. | A.5 |
 | Q8 | **Vektoren**: `vectors/noise-ik-pq.json` hat 5 Fälle statt der 3 aus Anhang B (dazu „Responder kennt `ek-i` nicht“ und Stufe 1), mit `ss-e`, `ss-r`, `ss-i`, `k1`, `k2` zur Fehlersuche. Reihenfolge des ML-KEM-Zufalls: Initiator 64 Byte KeyGen, dann 32 Byte Encaps an `ek-r`; Responder 32 Byte Encaps an `kem-ek`, dann 32 Byte an `ek-i`. | Anhang B ergänzen. | Anhang B |
-| Q9 | **Umgesetzt in 4f.4** (2026-12-22, SPEC 0.101): die Grenze „Abruf statischer Schlüssel pro IP: 10 pro Minute“ (9.2) beim Annehmen in TS, Go und Rust; darüber schließt der Knoten ohne Antwort, Audit `rejected` mit `keyFetch`. Fest, nicht in `limits`. | – | 9.2 |
+| Q9 | **Umgesetzt in 4f.4** (2026-12-22, SPEC 0.101): die Grenze „Abruf statischer Schlüssel pro IP: 10 pro Minute“ (9.2) beim Annehmen in TS, Go und Rust; darüber schließt der Knoten ohne Antwort, Audit `rejected` mit `keyFetch`. Einstellbar als `limits.keyFetchesPerIp` (10, 1–10 000). | – | 9.2 |
 
 ## 20. Discovery: mDNS, DHT (Kademlia) oder beides? – Vorschlag, offen
 
@@ -4330,7 +4330,7 @@ darüber wird die Adresse ausgelassen; Hinweise der Anwendung zählen mit; Relay
 über das Wählen des Relays). Eigene Verbindungen zählen jetzt für `connections` und
 `connectionsPerPeer`; ist eine erreicht, wählt der Manager nicht (Fehler `limit`). Q9: höchstens
 10 Abrufe statischer Schlüssel pro IP und Minute beim Annehmen, darüber ohne Antwort zu, Audit
-`rejected` mit `keyFetch`. Neu `nodeAddRecord` / `NodeAddRecord` / `node_add_record`: ein
+`rejected` mit `keyFetch`; einstellbar als `limits.keyFetchesPerIp` (10, 1–10 000). Neu `nodeAddRecord` / `NodeAddRecord` / `node_add_record`: ein
 signierter Record von außen ins Adressbuch. Konfig-Vektoren jetzt 141 Fälle.
 Neue Tests: TS 7 (`dial-limits.test.ts`), Go 7 (`dial_limits_test.go`), Rust 7 (`tests/dial_limits.rs`), je einer pro
 Prüfkriterium: Folge der Wartezeiten und Grenzen des Zufalls; `backoff` ohne Netzverkehr
@@ -4353,6 +4353,13 @@ zur Handshake-Frist weiter; mit 4f.4 hielt ein abgebrochener Aufbau so auch sein
 `limits.dials` (der Test zum neunten Versuch schlug fehl). Jetzt beendet der Abbruch den
 Handshake sofort; verlierende Versuche im Rennen enden ebenfalls früher. (6) Rust: `run.rs` war
 auf etwa 900 Zeilen gewachsen; Record und Erreichbarkeit stehen jetzt in `run_reach.rs`.
+(7) Interop fiel im Profil `pq` mit der Grenze aus Q9: Jeder Client ist ein neuer Prozess
+ohne Schlüsselspeicher und holt den statischen Schlüssel neu, alle von 127.0.0.1, so kam der
+elfte in einer Minute nicht mehr durch. Darum ist die Grenze jetzt wie die übrigen in
+`limits` einstellbar (`keyFetchesPerIp`, wie Q9 es ursprünglich vorsah). Die Testtreiber ohne
+`node.json` setzen sie hoch, die Konfigurationen in `interop/run.ts` ebenso wie
+`handshakeRate`. Für Betreiber heißt das: Viele Clients hinter einer IP (NAT im Büro), die den
+Knoten zum ersten Mal sehen, brauchen einen höheren Wert.
 
 ### Entschiedene Fragen
 

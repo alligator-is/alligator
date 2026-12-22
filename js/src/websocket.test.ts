@@ -376,7 +376,7 @@ test("WebSocket: trusted proxies pass the client address on, others are ignored"
 });
 
 test("WebSocket: limits per IP count TCP and WebSocket together", async (t) => {
-	const gate = createGate({ total: 100, perPeer: 10, perIp: 1, handshakes: 10, handshakeRate: 100 });
+	const gate = createGate({ total: 100, perPeer: 10, perIp: 1, handshakes: 10, handshakeRate: 100, keyFetchesPerIp: 10 });
 	const conns: RpcConn[] = [];
 	const cfg: NodeConfig = { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(2) }, failureDelayMs: 0 }, gate, onConn: (c) => conns.push(c) };
 	const tcpPort = await listen(t, serveNode(service, cfg));
