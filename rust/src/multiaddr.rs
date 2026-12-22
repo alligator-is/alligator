@@ -8,7 +8,7 @@ use crate::identity::{PeerId, parse_peer_id, parse_peer_id_text, peer_id_text};
 use crate::local::connect_hello_local;
 use crate::noise::HandshakeConfig;
 use crate::relay::relay_connect_owned;
-use crate::rpc::{RpcConfig, serve_rpc};
+use crate::rpc::{RpcConfig, RpcConn, serve_rpc};
 use crate::transport::{SecureConn, TransportError, connect_hello};
 use std::future::Future;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -377,15 +377,32 @@ pub enum DialError {
     Transport(TransportError),
 }
 
+impl std::fmt::Display for DialError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DialError::Multiaddr(e) => write!(f, "{e}"),
+            DialError::Transport(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for DialError {}
+
 async fn dial_one(
     t: &DialTarget,
     cfg: &HandshakeConfig<'_>,
     local: &Hello,
     tokens: &[TokenBundle],
+    get: Option<(&RelayFn, Vec<u8>)>,
 ) -> Result<SecureConn, TransportError> {
     let DialTarget::Relay { via, relay } = t else {
         return dial_direct(t, cfg, local).await;
     };
+    if let Some((get, base)) = get {
+        // over a connection the node gives (VM6c); it stays when the inner one ends
+        let (conn, release) = get(base, relay.clone()).await?;
+        return crate::relay::relay_connect_then(&conn, cfg, local, Some(release)).await;
+    }
     // to the relay with the own identity and the tokens for it (PLANUNG U7)
     let to_relay = HandshakeConfig {
         remote: Some(relay),
@@ -453,13 +470,32 @@ pub struct DialOptions {
     /// Tokens presented to a relay (`node.relay.connect`, 13.3); without them the token
     /// refs of the HELLO.
     pub tokens: Vec<TokenBundle>,
+    /// Gives a connection to a relay for an address over it (PLANUNG VM6c), e.g. an open one
+    /// of the node, and what to run when the inner connection ends or the attempt fails.
+    /// Without it every attempt opens its own connection to the relay.
+    pub relay: Option<RelayFn>,
 }
+
+/// Connection to a relay for dialing over it: `(base address, relay) → (connection, release)`.
+pub type RelayFn = std::sync::Arc<
+    dyn Fn(
+            Vec<u8>,
+            PeerId,
+        ) -> Pin<
+            Box<
+                dyn Future<Output = Result<(RpcConn, Box<dyn FnOnce() + Send>), TransportError>>
+                    + Send,
+            >,
+        > + Send
+        + Sync,
+>;
 
 impl Default for DialOptions {
     fn default() -> Self {
         DialOptions {
             delay: HAPPY_EYEBALLS_DELAY,
             tokens: Vec::new(),
+            relay: None,
         }
     }
 }
@@ -499,18 +535,20 @@ pub async fn connect_addrs_with(
 ) -> Result<SecureConn, DialError> {
     let delay = opts.delay;
     let tokens = opts.tokens.as_slice();
+    let relay = opts.relay.as_ref();
     let mut first_err = None;
     let mut targets = Vec::new();
     for a in addrs {
         match dial_target(a) {
-            Ok(t) => targets.push(t),
+            // with the address of the relay itself, for `opts.relay` (VM6c)
+            Ok(t) => targets.push((t, relay_base(a).map(|(b, _)| b))),
             Err(e) => {
                 first_err.get_or_insert(e);
             }
         }
     }
     // direct addresses first, then those over relays (stable)
-    targets.sort_by_key(|t| matches!(t, DialTarget::Relay { .. }));
+    targets.sort_by_key(|t| matches!(t.0, DialTarget::Relay { .. }));
     if targets.is_empty() {
         return Err(DialError::Multiaddr(
             first_err.unwrap_or_else(|| MultiaddrError("no address".into())),
@@ -526,7 +564,9 @@ pub async fn connect_addrs_with(
             // start a new attempt: at the beginning, after the offset, or when none is running anymore
             while next < targets.len() && (running.is_empty() || sleep.as_mut().poll(cx).is_ready())
             {
-                running.push(Box::pin(dial_one(&targets[next], cfg, local, tokens)));
+                let (t, base) = &targets[next];
+                let get = relay.zip(base.clone());
+                running.push(Box::pin(dial_one(t, cfg, local, tokens, get)));
                 next += 1;
                 sleep.as_mut().reset(tokio::time::Instant::now() + delay);
             }

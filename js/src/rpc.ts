@@ -631,7 +631,9 @@ async function readLoop(c: RpcConn): Promise<void> {
 		// End of connection or connection error (SPEC 5.1). Only protocol errors go into the
 		// audit log: length 0 or decryption (transport), frames (protocol).
 		if (isAlligatorError(e, "connection")) auditConn(c, "conn", "transport");
-		else if (isAlligatorError(e) && e.code !== "closed") auditConn(c, "conn", "protocol");
+		// Socket errors of the system (EPIPE, ECONNRESET, also with a string code) are the end of the
+		// connection, not a protocol error (as in Go and Rust)
+		else if (isAlligatorError(e) && e.code !== "closed" && !("syscall" in e)) auditConn(c, "conn", "protocol");
 	} finally {
 		closeRpc(c);
 	}

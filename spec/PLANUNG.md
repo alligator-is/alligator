@@ -3424,6 +3424,49 @@ der Regressionstest „Relay nach Hole Punching unter 1 s zu“ (braucht die Doc
 4b.6) und ein Interop-Test eigens für `$goaway`; die bestehende Interop-Suite läuft mit
 `$goaway` zwischen allen drei Sprachen.
 
+Erledigt 4f.2 (2026-12-22, SPEC unverändert, Übernahme in 4f.9): Verbindungsmanager im Knoten
+in TS, Go und Rust (`connmgr.ts`, `connmgr.go`, `connmgr.rs`). Alle Verbindungen des Knotens
+gehen in einen Pool: angenommene, eigene, über ein Relay angenommene, die Reservierung und die
+nach Hole Punching. `nodeConnect(peer, {addrs})` gibt die bevorzugte offene Verbindung zurück
+oder wählt die Hinweise einmal, auch bei gleichzeitigen Anfragen (Frist 15 s). Ohne offene
+Verbindung und ohne Adresse kommt sofort „keine Adresse bekannt“; Adressquellen folgen in 4f.3.
+`nodeCall` ruft darüber auf und wiederholt einmal bei `421`. `onPeer` meldet die Zustände
+`connecting`, `direct`, `relayed`, `closing`, `idle` (ohne Lochen und Backoff, die folgen in
+4f.4 und 4f.6). Die Rangfolge nach 5.2 stellt eine direkte Verbindung vor eine über ein Relay.
+Die unterlegene Relay-Verbindung baut mit `$goaway` Grund 4 ab, eine doppelte mit Grund 2. Beide
+Seiten erkennen „über Relay“ ohne Absprache: in Rust neu als Merkmal der Verbindung, weil dort
+der lokale Transport ebenfalls keine IP-Adresse hat. Wählen über ein Relay nimmt eine offene
+Verbindung zum Relay aus dem Pool (VM6c). Eine eigens dafür geöffnete schließt sanft (Grund 0),
+sobald die letzte innere Verbindung endet; eine schon vorhandene bleibt. `nodeDial` legt die
+Verbindung in den Pool und fragt gleich nach dem Handshake `$manifest` ab (VM21). Die
+Relay-Schleife der Reservierung schließt mit `$goaway` statt hart, ebenso das Schließen des
+Knotens (höchstens 2 s für laufende Aufrufe; Rust: `close_node` wartet nicht, `stop_node`
+wartet). `admin.peers` hat `via` (`direct`/`relay`) und `keep` (vorerst immer `false`, 4f.5).
+Neue Tests: TS 6 (`connmgr.test.ts`), Go 5 (`connmgr_test.go`), Rust 5 (`tests/connmgr.rs`), je
+einer pro Prüfkriterium, in TS zusätzlich die `onPeer`-Folge bis `idle`.
+
+Befunde: (1) Der VM21-Test trennt in keiner Sprache. Der Wählende sendet ohnehin gleich nach dem
+Handshake: die erste Abfrage der Sperrlisten (`$revocations`), dazu `node.nat.observed` bei
+eingeschalteter Erreichbarkeitsprüfung und `$token`, wenn die Gegenseite Tokens hat. Ohne die
+`$manifest`-Abfrage blieb die Verbindung im Test ebenfalls offen. Der Test bleibt als
+Regressionstest; VM21 sichert den Fall, dass diese Abfragen später wegfallen oder seltener
+werden. Statt „länger als 10 s“ prüfen die Tests mit `admissionS` 1 über 2,5 s. (2) Ein Knoten
+baut jetzt doppelte Verbindungen desselben Peers mit `$goaway` Grund 2 ab; neue Aufrufe darauf
+bekommen `421`. Das betrifft Clients, die mit demselben Schlüssel zwei Verbindungen
+gleichzeitig öffnen (App und Befehl mit derselben Identität). `nodeCall` wiederholt das, rohe
+Aufrufe nicht. In 4f.9 in SPEC 5.2 zusammen mit VM12 beschreiben. Auch die Verbindung der
+Reservierung zum Relay kann so abgebaut werden, wenn das Relay den Knoten seinerseits anwählt.
+Dann scheitern neue `node.relay.accept` darüber, bis die Reservierung endet. Das ist selten,
+weil Wählen über das Relay die Verbindung der Reservierung mitbenutzt; ungetestet. In 4f.5
+prüfen: eine Verbindung mit laufender Reservierung nicht abbauen. (3) Eine Verbindung zum Relay, die nur für innere
+Verbindungen geöffnet wurde, endet mit der letzten inneren. Das entspricht U7, gilt jetzt aber
+pro Verbindung zum Relay statt pro Wählvorgang. (4) Die Interop-Abnahme 3b deckte einen alten
+Fehler in TS auf: Socket-Fehler von Node (`EPIPE`, `ECONNRESET`) kamen als „protocol“ ins
+Audit-Log, weil sie einen `code` als Text haben. Sichtbar wurde er, weil der Knoten jetzt eine
+ältere Verbindung desselben Clients (aufeinanderfolgende Befehle) mit `$goaway` abbaut, deren
+Gegenseite schon weg ist. Behoben: Socket-Fehler sind wie in Go und Rust das Ende der
+Verbindung, kein Protokollfehler. Alle Tests grün in TS (215), Go, Rust und `interop/run.ts`.
+
 ### Entschiedene Fragen
 
 Beantwortet am 2026-12-22 (Wunsch: „Offene Fragen jetzt beantworten“), nach dem Vorschlag;

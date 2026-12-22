@@ -132,6 +132,7 @@ pub fn track_conn_as(
             // Local transport (named pipe, Unix socket) has no IP address
             address: match address {
                 Some(a) => a.into(),
+                None if crate::rpc::rpc_relayed(c) => "relay".into(),
                 None => remote_addr(c).map_or_else(|| "local".into(), |a| address_text(&a)),
             },
             since: now_ms(),
@@ -234,6 +235,16 @@ pub fn peer_value(r: &PeerRecord, end: Option<i64>) -> Value {
         (text("since"), Value::Int(r.since as i128)),
         (text("direction"), text(r.direction)),
         (text("open-calls"), Value::Int(open as i128)),
+        // over a relay or direct (VM6b); kept peers follow in 4f.5
+        (
+            text("via"),
+            text(if r.address == "relay" {
+                "relay"
+            } else {
+                "direct"
+            }),
+        ),
+        (text("keep"), Value::Bool(false)),
     ];
     if let Some(e) = end {
         m.push((text("end"), Value::Int(e as i128)));

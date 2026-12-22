@@ -446,6 +446,10 @@ struct State {
 
 pub struct RpcInner {
     pub peer: Option<PeerId>,
+    /// runs over a relay (13.3, PLANUNG VM6b)
+    relayed: std::sync::atomic::AtomicBool,
+    /// called once when one side says `$goaway` (connection manager)
+    on_going_away: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     pub initiator: bool,
     pub remote_hello: Option<Hello>,
     pub level: u8,
@@ -492,6 +496,7 @@ pub type RpcConn = Arc<RpcInner>;
 /// own methods.
 pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig) -> RpcConn {
     let remote_addr = conn.remote_addr;
+    let relayed = conn.relayed;
     let (read, write) = tokio::io::split(conn.stream);
     let (queue, rx) = mpsc::unbounded_channel();
     let admitted = cfg.access.as_ref().is_none_or(|a| a.open);
@@ -502,6 +507,8 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         .collect();
     let c = Arc::new(RpcInner {
         peer: conn.remote_peer_id,
+        relayed: std::sync::atomic::AtomicBool::new(relayed),
+        on_going_away: Mutex::new(None),
         initiator: conn.initiator,
         remote_hello: conn.remote_hello,
         level: conn.level,
@@ -1818,6 +1825,10 @@ pub fn send_goaway(c: &RpcConn, reason: u64) {
             return;
         }
         st.goaway_sent = true;
+        if st.goaway_recv.is_none() {
+            drop(st);
+            going_away_hook(c);
+        }
     }
     let f = Frame::Notify {
         method: METHOD_GOAWAY,
@@ -1867,8 +1878,36 @@ fn on_goaway(c: &RpcConn, args: &[Value]) {
             return;
         }
         st.goaway_recv = Some(reason);
+        if !st.goaway_sent {
+            drop(st);
+            going_away_hook(c);
+        }
     }
     start_closing(c, DEFAULT_DRAIN_GRACE, None);
+}
+
+/// Calls the hook of the connection manager once one side has said `$goaway`.
+fn going_away_hook(c: &RpcConn) {
+    let f = c.on_going_away.lock().unwrap().clone();
+    if let Some(f) = f {
+        f();
+    }
+}
+
+/// Sets the hook called once when one side says `$goaway` (for the connection manager); it
+/// may run while other locks are held, so it should not block.
+pub fn set_on_going_away(c: &RpcConn, f: Arc<dyn Fn() + Send + Sync>) {
+    *c.on_going_away.lock().unwrap() = Some(f);
+}
+
+/// Does the connection run over a relay? Both sides know it, without an IP address (VM6b).
+pub fn rpc_relayed(c: &RpcConn) -> bool {
+    c.relayed.load(Ordering::SeqCst)
+}
+
+/// Marks an accepted connection as one over a relay (the listener of a reservation, U5).
+pub fn mark_relayed(c: &RpcConn) {
+    c.relayed.store(true, Ordering::SeqCst);
 }
 
 /// Watches a connection that goes away and closes it gracefully as soon as nothing is open
@@ -1877,7 +1916,21 @@ fn start_closing(c: &RpcConn, grace: Duration, max_wait: Option<Duration>) {
     let start = Instant::now();
     {
         let mut st = c.state.lock().unwrap();
-        if st.closed || (st.watching && max_wait.is_none()) {
+        if st.closed {
+            return;
+        }
+        if st.watching && max_wait.is_none() {
+            // already watched: after $goaway on both sides with nothing open, at once
+            let now = st.goaway_sent
+                && st.goaway_recv.is_some()
+                && st.inbound.is_empty()
+                && st.out.is_empty()
+                && st.notes.is_empty();
+            drop(st);
+            if now {
+                let c = c.clone();
+                tokio::spawn(async move { close_rpc_gracefully(&c, DEFAULT_DRAIN_GRACE).await });
+            }
             return;
         }
         st.draining = true;
