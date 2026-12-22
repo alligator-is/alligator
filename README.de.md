@@ -6,7 +6,7 @@ Sicheres P2P-RPC: Knoten bieten APIs an, Rechte (Biscuit-Tokens) entscheiden, we
 aufrufen darf. Ende-zu-Ende verschlüsselt, hybrid gegen Quantencomputer, mit wenig Traffic.
 Umsetzung in TypeScript, Go und Rust.
 
-- `spec/SPEC.md` – Spezifikation (Entwurf); `spec/SPEC.en.md` ist eine englische Übersetzung
+- `spec/SPEC.md` – Spezifikation (Entwurf); `spec/SPEC.en.md`, `.fr.md`, `.it.md`, `.es.md` sind Übersetzungen
 - `spec/PLANUNG.md` – Umsetzungsplan, Entscheidungen, Vorschläge
 - `spec/uebersicht.html` – Zusammenfassung zum Lesen
 - `spec/vectors/` – Testvektoren, von allen drei Sprachen geprüft (erzeugt von `go/cmd/vectors`)
