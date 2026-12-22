@@ -4635,3 +4635,29 @@ nächsten `node.invite.renew` (auch wenn noch nicht fällig, weil sein Token wid
 ist) ein Token mit den neuen Gruppen; bis dahin ist er ohne diese Rechte. Optional
 meldet A dem Peer über eine offene Verbindung, dass er erneuern soll. Für Tokens ohne
 Einladung bleibt es beim Widerrufen und neu Ausstellen.
+
+**Ergänzung GR1: Einzelrechte je Peer am Knoten (`peer_right`, Vorschlag 2026-12-22).**
+Heute braucht ein dauerhaftes, änderbares Einzelrecht eine „persönliche Gruppe“
+(`group("person-anna")` im Token, Rechte in `access.datalog`). Das funktioniert ohne
+Änderung, ist aber ein Kunstgriff (Gruppe mit einem Mitglied). Vorschlag:
+
+- `access.datalog` erlaubt zusätzlich `peer_right(hex:<peer-id>, "m");` und
+  `peer_prefix(hex:<peer-id>, "p");` (Grammatik 8.4 um `hex:`-Wert erweitern; Peer-ID
+  34 bzw. 68 Byte).
+- Neue Policies in 8.5, nach den Gruppen:
+  `allow if peer($p), holder($p), method($m), peer_right($p, $m);` und
+  `allow if peer($p), holder($p), method($m), peer_prefix($p, $x), $m.starts_with($x);`
+  Sie greifen nur zusammen mit einem gültigen Token des Peers (`holder($p)` aus dem
+  Authority-Block): Ablauf, Widerruf und PQ-Siegel bleiben die Grundlage, die Regel
+  „Rechte nur über Tokens“ (8.1) gilt weiter. Es ist keine Liste von Freunden: Ohne Token
+  bewirkt ein Eintrag nichts.
+- Nie für `admin.roots.*` und `admin.config.set` (Übernahme-Schutz, 11.1), wie Gruppen.
+  Für Roots mit Bereich (ZB1) zählen `peer_*` wie Gruppenrechte nicht für `admin.*`.
+- Admin-API: `admin.peers.rights [peer-id]`, `admin.peers.grant [peer-id, [* methode],
+  [* präfix]]` (ersetzt die Einträge des Peers ganz), `admin.peers.revoke [peer-id]`;
+  IDs nach dem Zusammenführen vergeben. Die App zeigt sie als „Einzelrechte“ bei der
+  Person, nicht als Gruppe.
+- Grenzen: zählt mit den Gruppen-Facts gegen die 10 000 Facts von `access.datalog`.
+- Vektoren: `vectors/authorizer.json` (Recht greift nur mit gültigem Token, nicht nach
+  Widerruf, nicht für fremde Peer-ID, nie für den Übernahme-Schutz), `config.json`
+  (Parser von `access.datalog`).
