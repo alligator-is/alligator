@@ -14,7 +14,7 @@ export const en = {
 		readSpec: "Read the specification",
 		pagesLabel: "Pages",
 		pages: {
-			spec: "The protocol in full, with contents and search (in German).",
+			spec: "The protocol in full, with contents and search.",
 			api: "Every function and type of TypeScript, Go and Rust, from the code.",
 			help: "Step-by-step guides for the desktop app.",
 			examples: "First node, methods in TS, Go and Rust, streams, invitations.",
@@ -53,13 +53,15 @@ export const en = {
 	},
 	spec: {
 		title: "Specification",
-		description: "The Alligator v2 protocol specification (in German): identity, handshake, calls, rights, management, NAT traversal, privacy.",
-		kicker: "Specification · draft {version} · written in German",
+		description: "The Alligator v2 protocol specification: identity, handshake, calls, rights, management, NAT traversal, privacy.",
+		kicker: "Specification · draft {version}",
 		license:
 			"“{title}”, Alligator contributors, licensed under {cc}. Shown here unchanged, converted from Markdown to HTML. Code examples in it may also be used under MIT OR Apache-2.0; the name “Alligator” is not licensed.",
+		licenseTranslated:
+			"“{title}”, translated from the German original by the Alligator contributors, licensed under {cc}. Converted from Markdown to HTML. Code examples in it may also be used under MIT OR Apache-2.0; the name “Alligator” is not licensed.",
 		side: "Search and contents",
 		search: "Search the specification",
-		searchHint: "e.g. Widerruf",
+		searchHint: "e.g. {word}",
 		none: "Nothing found.",
 		one: "1 section found.",
 		many: "{n} sections found.",
@@ -70,6 +72,15 @@ export const en = {
 		onlyGerman: "Only in German so far",
 		onlyGermanText:
 			"There is no English version of the specification yet: the text below is the German original. Search and contents work with its German words; your browser can translate the text for you.",
+		original: "German original",
+		translated: "Translation",
+		translatedText:
+			"This is a translation of the {original}. Where the two differ, the German text applies.",
+		/** Only languages without a translation of their own show the English one with this note. */
+		fallback: "",
+		fallbackText: "",
+		behind:
+			"The {original} has changed since this translation of draft {from}; the newest changes are only in German so far.",
 	},
 	api: {
 		title: "API reference",

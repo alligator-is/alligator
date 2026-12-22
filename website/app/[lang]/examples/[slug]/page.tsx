@@ -61,7 +61,7 @@ export default async function ExamplePage({ params }: Props) {
 			<ul>
 				{e.spec.map((n) => (
 					<li key={n} lang="de">
-						<Link href={`/${lang}/spec/${specAnchor(n)}`}>{findSpecSection(n)?.title}</Link>
+						<Link href={`/${lang}/spec/${specAnchor(n, lang)}`}>{findSpecSection(n, lang)?.title}</Link>
 					</li>
 				))}
 				{e.files.map((f) => (

@@ -58,9 +58,12 @@ export const de: Dict = {
 		kicker: "Spezifikation · Entwurf {version}",
 		license:
 			"„{title}“, Alligator-Mitwirkende, lizenziert unter {cc}. Hier unverändert gezeigt, von Markdown in HTML umgewandelt. Codebeispiele darin dürfen auch unter MIT OR Apache-2.0 verwendet werden; der Name „Alligator“ ist nicht lizenziert.",
+		/** German shows the original, never a translation. */
+		licenseTranslated:
+			"",
 		side: "Suche und Inhalt",
 		search: "Spezifikation durchsuchen",
-		searchHint: "z. B. Widerruf",
+		searchHint: "z. B. {word}",
 		none: "Nichts gefunden.",
 		one: "1 Abschnitt gefunden.",
 		many: "{n} Abschnitte gefunden.",
@@ -71,6 +74,13 @@ export const de: Dict = {
 		/** Only the other languages say that the text is German. */
 		onlyGerman: "",
 		onlyGermanText: "",
+		/** German shows the original: no note about translations. */
+		original: "",
+		translated: "",
+		translatedText: "",
+		fallback: "",
+		fallbackText: "",
+		behind: "",
 	},
 	api: {
 		title: "API-Referenz",

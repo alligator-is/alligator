@@ -15,7 +15,7 @@ export const es: Dict = {
 		readSpec: "Leer la especificación",
 		pagesLabel: "Páginas",
 		pages: {
-			spec: "El protocolo completo, con índice y búsqueda (en alemán).",
+			spec: "El protocolo completo, con índice y búsqueda .",
 			api: "Cada función y cada tipo de TypeScript, Go y Rust, a partir del código.",
 			help: "Guías paso a paso para la aplicación de escritorio.",
 			examples: "Primer nodo, métodos en TS, Go y Rust, streams, invitaciones.",
@@ -55,13 +55,15 @@ export const es: Dict = {
 	spec: {
 		title: "Especificación",
 		description:
-			"La especificación del protocolo Alligator v2 (en alemán): identidad, handshake, llamadas, derechos, gestión, NAT traversal, protección de datos.",
-		kicker: "Especificación · borrador {version} · escrita en alemán",
+			"La especificación del protocolo Alligator v2: identidad, handshake, llamadas, derechos, gestión, NAT traversal, protección de datos.",
+		kicker: "Especificación · borrador {version}",
 		license:
 			"«{title}», colaboradores de Alligator, con licencia {cc}. Se muestra sin cambios, convertida de Markdown a HTML. Los ejemplos de código que contiene también pueden usarse bajo MIT OR Apache-2.0; el nombre «Alligator» no está licenciado.",
+		licenseTranslated:
+			"«{title}», traducida del original en alemán por los colaboradores de Alligator, con licencia {cc}. Convertida de Markdown a HTML. Los ejemplos de código que contiene también pueden usarse bajo MIT OR Apache-2.0; el nombre «Alligator» no está licenciado.",
 		side: "Búsqueda e índice",
 		search: "Buscar en la especificación",
-		searchHint: "p. ej. Widerruf",
+		searchHint: "p. ej. {word}",
 		none: "No se encontró nada.",
 		one: "1 sección encontrada.",
 		many: "{n} secciones encontradas.",
@@ -72,6 +74,15 @@ export const es: Dict = {
 		onlyGerman: "Por ahora solo en alemán",
 		onlyGermanText:
 			"Todavía no existe una versión en español de la especificación: el texto de abajo es el original en alemán. La búsqueda y el índice usan sus palabras en alemán; tu navegador puede traducir el texto.",
+		original: "original en alemán",
+		translated: "Traducción",
+		translatedText:
+			"Esta es una traducción del {original}. Si difieren, vale el texto alemán.",
+		fallback: "Todavía no en español",
+		fallbackText:
+			"Todavía no existe una versión en español de la especificación: abajo está la traducción al inglés del {original}. Si difieren, vale el texto alemán; tu navegador puede traducir la página.",
+		behind:
+			"El {original} ha cambiado desde esta traducción del borrador {from}; los últimos cambios por ahora solo están en alemán.",
 	},
 	api: {
 		title: "Referencia de la API",

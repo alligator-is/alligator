@@ -28,6 +28,7 @@ The site has no copy of its texts. `npm run build`, `dev` and `check` first run 
 | Read | Written | Used by |
 |---|---|---|
 | `spec/SPEC.md` | `.generated/spec/SPEC.md` | `/<lang>/spec/`, rendered with `marked` at build time |
+| `spec/SPEC.<lang>.md` (translations; now `en`) | `.generated/spec/SPEC.<lang>.md`, `translations.json` | `/<lang>/spec/` in that language; languages without one get the English text |
 | `ui/src/services/help.ts` (`GUIDES`, `TERMS`), `ui/src/texts/<lang>.ts` (`help.*`, `workspace.*`) | `.generated/help.json` | `/<lang>/help/…` |
 | `js/src/` (from `main.ts`), `go/*.go`, `rust/src/` (the `pub mod`s of `lib.rs`) | `.generated/api.json` | `/<lang>/api/…`: every public declaration with its comment |
 | `ui/src-tauri/icons/` (the app icon) | `public/brand/` | logo in the header, favicons |
@@ -46,8 +47,10 @@ languages that the site has, otherwise to English; nothing is stored in the brow
 - The texts of the site are in `lib/i18n/<lang>.ts`, with the keys of `en.ts` (type `Dict`).
 - The help comes from the app's texts; a text missing in a language falls back to English, as in
   the app. `lib/langs.ts` has the few help texts the app does not have.
-- The specification exists only in German: `/<lang>/spec/` shows it unchanged, with search,
-  contents and notes in the reader's language.
+- The specification is written in German (`spec/SPEC.md`, which applies). A translation
+  `spec/SPEC.<lang>.md` (so far `en`) is shown in its language; languages without one get the
+  English text with a note. The first line of a translation names the original it was made from
+  (draft and git blob); once `SPEC.md` has changed, the page says so above the translation.
 - Impressum and privacy page are German only (`/impressum/`, `/datenschutz/`).
 - The API reference keeps the comments of the code, which are English; headings, search and
   navigation follow the reader's language.

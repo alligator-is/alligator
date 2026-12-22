@@ -85,7 +85,7 @@ function linkSpec(markdown: string, lang: string): string {
 					i % 2 === 1
 						? part
 						: part.replace(/\bSPEC (\d+(?:\.\d+)*)\b/g, (whole, n: string) =>
-								findSpecSection(n) ? `[${whole}](/${lang}/spec/${specAnchor(n)})` : whole,
+								findSpecSection(n, lang) ? `[${whole}](/${lang}/spec/${specAnchor(n, lang)})` : whole,
 							),
 				)
 				.join("`")

@@ -15,7 +15,7 @@ export const fr: Dict = {
 		readSpec: "Lire la spécification",
 		pagesLabel: "Pages",
 		pages: {
-			spec: "Le protocole complet, avec sommaire et recherche (en allemand).",
+			spec: "Le protocole complet, avec sommaire et recherche .",
 			api: "Chaque fonction et chaque type de TypeScript, Go et Rust, tirés du code.",
 			help: "Guides pas à pas pour l’application de bureau.",
 			examples: "Premier nœud, méthodes en TS, Go et Rust, flux, invitations.",
@@ -55,13 +55,15 @@ export const fr: Dict = {
 	spec: {
 		title: "Spécification",
 		description:
-			"La spécification du protocole Alligator v2 (en allemand) : identité, poignée de main, appels, droits, gestion, traversée NAT, protection des données.",
-		kicker: "Spécification · version préliminaire {version} · rédigée en allemand",
+			"La spécification du protocole Alligator v2 : identité, poignée de main, appels, droits, gestion, traversée NAT, protection des données.",
+		kicker: "Spécification · version préliminaire {version}",
 		license:
 			"« {title} », contributeurs d’Alligator, sous licence {cc}. Présentée ici sans modification, convertie de Markdown en HTML. Les exemples de code qu’elle contient peuvent aussi être utilisés sous MIT OR Apache-2.0 ; le nom « Alligator » n’est pas sous licence.",
+		licenseTranslated:
+			"« {title} », traduite de l’original allemand par les contributeurs d’Alligator, sous licence {cc}. Convertie de Markdown en HTML. Les exemples de code qu’elle contient peuvent aussi être utilisés sous MIT OR Apache-2.0 ; le nom « Alligator » n’est pas sous licence.",
 		side: "Recherche et sommaire",
 		search: "Rechercher dans la spécification",
-		searchHint: "p. ex. Widerruf",
+		searchHint: "p. ex. {word}",
 		none: "Aucun résultat.",
 		one: "1 section trouvée.",
 		many: "{n} sections trouvées.",
@@ -72,6 +74,15 @@ export const fr: Dict = {
 		onlyGerman: "Pour l’instant uniquement en allemand",
 		onlyGermanText:
 			"Il n’existe pas encore de version française de la spécification : le texte ci-dessous est l’original allemand. La recherche et le sommaire utilisent ses mots allemands ; votre navigateur peut traduire le texte pour vous.",
+		original: "original allemand",
+		translated: "Traduction",
+		translatedText:
+			"Ceci est une traduction de l’{original}. En cas de divergence, le texte allemand fait foi.",
+		fallback: "Pas encore en français",
+		fallbackText:
+			"Il n’existe pas encore de version française de la spécification : voici la traduction anglaise de l’{original}. En cas de divergence, le texte allemand fait foi ; votre navigateur peut traduire la page pour vous.",
+		behind:
+			"L’{original} a changé depuis cette traduction de la version préliminaire {from} ; les dernières modifications n’existent pour l’instant qu’en allemand.",
 	},
 	api: {
 		title: "Référence de l’API",

@@ -10,7 +10,7 @@ Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 
 | Ordner | Inhalt |
 |---|---|
-| `spec/` | `SPEC.md` (Spezifikation), `PLANUNG.md` (Plan, Befunde, Entscheide), `uebersicht.html`, `vectors/` (Testvektoren) |
+| `spec/` | `SPEC.md` (Spezifikation), `SPEC.en.md` (ihre englische Übersetzung), `PLANUNG.md` (Plan, Befunde, Entscheide), `uebersicht.html`, `vectors/` (Testvektoren) |
 | `js/` | TypeScript-Bibliothek, npm-Paket `alligator`, Tests als `*.test.ts` neben dem Code |
 | `go/` | Go-Modul `alligator.is/go` (Paket `alligator`), Programme in `go/cmd/` (u. a. `alligator-node`) |
 | `rust/` | Rust-Bibliothek, Crate `alligator-is` (im Code `alligator`), Tests in `rust/tests/` |
@@ -50,7 +50,12 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
   Protokoll kommt in TS, Go und Rust zugleich, mit Tests in allen drei.
 - Kleine Dateien; neue Dateien möglichst unter 800 Zeilen.
 - Code, Bezeichner, Kommentare und Commit-Nachrichten auf Englisch. `SPEC.md`, `PLANUNG.md`,
-  `README.de.md` und `uebersicht.html` bleiben deutsch; `README.md` ist englisch. Meldungen an
+  `README.de.md` und `uebersicht.html` bleiben deutsch; `README.md` ist englisch.
+  `SPEC.en.md` ist eine Übersetzung von `SPEC.md`, das gilt: sie wird nicht bei jedem Schritt
+  nachgezogen. Ihre erste Zeile nennt den Stand von `SPEC.md`, aus dem sie entstand; hat sich
+  `SPEC.md` seither geändert, sagt die Website das über der Übersetzung. Zum Nachziehen
+  `git diff <Blob aus ihrer ersten Zeile> HEAD:spec/SPEC.md` übernehmen und den neuen Blob in
+  diese Zeile setzen (`git rev-parse HEAD:spec/SPEC.md`). Meldungen an
   den Nutzer auf Deutsch.
 - Protokollschlüssel immer englisch. Die Präfixe `admin.` und `node.` bleiben, auch in der Anzeige.
 - Die App hat sechs Sprachen (`ui/src/texts/de.ts`, `en.ts`, `fr.ts`, `it.ts`, `es.ts`; `de-CH` wird aus dem Deutschen abgeleitet). Neue Texte kommen immer in alle fünf Dateien, in derselben Reihenfolge wie `en.ts`.

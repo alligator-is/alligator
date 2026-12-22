@@ -10,7 +10,7 @@ who may call what. There are three native implementations (TypeScript, Go, Rust)
 
 | Folder | Content |
 |---|---|
-| `spec/` | `SPEC.md` (specification), `PLANUNG.md` (plan, findings, decisions), `uebersicht.html`, `vectors/` (test vectors) |
+| `spec/` | `SPEC.md` (specification), `SPEC.en.md` (its English translation), `PLANUNG.md` (plan, findings, decisions), `uebersicht.html`, `vectors/` (test vectors) |
 | `js/` | TypeScript library, npm package `alligator`, tests as `*.test.ts` next to the code |
 | `go/` | Go module `alligator.is/go` (package `alligator`), programs in `go/cmd/` (e.g. `alligator-node`) |
 | `rust/` | Rust library, crate `alligator-is` (in code `alligator`), tests in `rust/tests/` |
@@ -50,7 +50,12 @@ The Cargo workspace and `target/` are in the root folder.
   into TS, Go and Rust together, with tests in all three.
 - Small files; new files preferably under 800 lines.
 - Code, identifiers, comments and commit messages in English. `SPEC.md`, `PLANUNG.md`,
-  `README.de.md` and `uebersicht.html` stay German; `README.md` is English. Messages to the
+  `README.de.md` and `uebersicht.html` stay German; `README.md` is English.
+  `SPEC.en.md` is a translation of `SPEC.md`, which applies: it is not updated with every step.
+  Its first line names the version of `SPEC.md` it was made from; once `SPEC.md` has changed
+  the website says so above the translation. To update it, carry over
+  `git diff <blob from its first line> HEAD:spec/SPEC.md` and put the new blob in that line
+  (`git rev-parse HEAD:spec/SPEC.md`). Messages to the
   user in German.
 - Protocol keys always English. The prefixes `admin.` and `node.` stay, also in what is shown.
 - The app has six languages (`ui/src/texts/de.ts`, `en.ts`, `fr.ts`, `it.ts`, `es.ts`; `de-CH` is derived from German). New texts always go into all five files, same key order as `en.ts`.

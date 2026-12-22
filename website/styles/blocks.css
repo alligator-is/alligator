@@ -244,7 +244,7 @@ pre code {
 }
 
 /* On the specification in other languages: the text below is German, so this must not be missed. */
-.note.only-german {
+.note.lang-note {
 	border-color: var(--accent);
 	background: var(--accent-soft);
 }

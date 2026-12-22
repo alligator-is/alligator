@@ -19,7 +19,7 @@ export default async function Home({ params }: Props) {
 	const { lang } = await params
 	const all = dict(lang)
 	const t = all.home
-	const { version } = loadSpec()
+	const { version } = loadSpec("de")
 	return (
 		<>
 			<section className="hero">
