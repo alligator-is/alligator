@@ -4959,6 +4959,36 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
   - `"private": true` entfernen;
   - npm-Konto und crates.io-Konto des Nutzers;
   - Zwei-Faktor-Anmeldung (App oder Sicherheitsschlüssel) im npm-Konto: Ohne sie lehnt npm Änderungen an Paketen ab, die sie verlangen (`403`), so am 2026-12-22 beim Markieren als veraltet.
+  - Abläufe für Prüfen und Veröffentlichen über GitHub Actions (CI1); mit Trusted Publishing braucht es für npm und crates.io kein Token auf dem Rechner.
+
+### CI1 GitHub Actions: prüfen und veröffentlichen (geplant 2026-12-22)
+
+Auftrag: Prüfen und Veröffentlichen laufen über GitHub Actions (Vorschlag vom 2026-12-22 zu PUB1, „alles an einem Ort“: ein Tag, und alles Weitere läuft von selbst). Nur Planung; die Abläufe laufen erst nach dem ersten Push. Die Dateien lassen sich vorher lokal schreiben. Heute gibt es nur `.github/workflows/pages.yml` (Website).
+
+**Registries (Entscheid 2026-12-22):** npm-Paket auf npmjs.com, Crates auf crates.io, Go ohne Registry (Tag im Repository, `alligator.is/go` über die eigene Domain), App-Installer und Updates als GitHub Release. Nicht GitHub Packages: Installieren bräuchte dort auch bei öffentlichen Paketen ein Token, der Name hieße `@alligator-is/alligator`, und Cargo gibt es dort nicht. Keine Registry „für alles“: Jedes Werkzeug fragt seine eigene öffentliche Registry, und eine Crate auf crates.io darf nur von Crates auf crates.io abhängen.
+
+| Nr. | Ablauf | Wann | Inhalt |
+|---|---|---|---|
+| CI1.1 | `ci.yml` | jeder Push und Pull Request | Linux, Windows, macOS: Go (`gofmt -l .` leer, `go vet`, `go test ./...`), TS (`npm ci`, `check`, `test`), Rust (`cargo fmt --check`, `clippy --workspace --all-targets` ohne Warnung, `cargo test --workspace`), App (`check`, `test`). Nur unter Linux: `go test -race` (C5), Unix-Socket wirklich (LT8), `node interop/run.ts` (I7). Abhängigkeiten prüfen (S9): `npm audit`, `govulncheck`, `cargo audit` bzw. `cargo deny` (neue Werkzeuge, vor dem Einbau fragen). |
+| CI1.2 | `nightly.yml` | täglich | Fuzzing 10 min pro Ziel und Sprache (F5), `cargo-fuzz` unter Linux mit nightly (F3); NAT-Umgebung aus 4b.6 (`interop/nat-net.ts`), später die Abnahmen 4c.9, 4d.6, 4f.8. Funde als Issue, die Eingabe in den Korpus. |
+| CI1.3 | `release.yml` | Tag `v2.x.y` (npm, Crates, App) bzw. `go/v0.x.y` (Go) | Zuerst die ganze Prüfung aus CI1.1. **npm:** Trusted Publishing (OIDC, `id-token: write`, npm ab 11.5) mit Herkunftsnachweis; Vorabversionen mit `--tag next`. **crates.io:** Trusted Publishing, zuerst `alligator-is`, dann `alligator-is-cli`; die erste Version jeder Crate wohl von Hand mit Token (Trusted Publishing nur für bestehende Crates, zu prüfen). **Go:** nur der Tag; `proxy.golang.org` holt das Modul beim ersten Abruf, dafür muss die Seite `alligator.is/go` mit `go-import` stehen (PUB1). **App:** Installer für Windows (NSIS/MSI), macOS (dmg), Linux (deb, rpm, AppImage) und `alligator` als Archiv je System, mit Lizenzdatei (LZ2), SHA-256, Update-Manifest; GitHub Release als Entwurf. |
+| CI1.4 | `pages.yml` | Push auf `main` | gibt es schon (Website). |
+
+**Sicherheit:**
+- **Rechte:** Jeder Ablauf bekommt nur die nötigen `permissions`.
+- **Aktionen:** Fremde Aktionen sind auf eine Commit-Nummer festgelegt (S9).
+- **Pull Requests aus Forks:** Sie sehen keine Secrets.
+- **Veröffentlichen:** Es läuft nur in einer GitHub-Umgebung `release`, die der Nutzer jedes Mal freigibt.
+- **Tokens:** Bei npm und crates.io bleibt kein Token liegen (OIDC).
+- **Update-Manifest:** Der Release-Root (5.5, `alligator release sign`) bleibt offline beim Nutzer. Die Aktion baut die Installer und ein unsigniertes Manifest. Der Nutzer signiert es lokal und lädt die Signatur hoch, dann gibt er das Release frei. Die Alternative, den Root als Secret mit Passphrase in GitHub zu speichern, ist bequemer, aber wer das Repository übernimmt, könnte Updates signieren.
+
+**Offen (Entscheid des Nutzers):**
+- **Codesignatur Windows:** Zertifikat oder Azure Trusted Signing (kostet); ohne sie warnt SmartScreen.
+- **macOS:** Notarisierung mit Apple-Entwicklerkonto (99 USD im Jahr); ohne sie startet die App nur mit Umweg.
+- **Prüfwerkzeuge:** `cargo deny` bzw. `cargo audit` und `govulncheck`.
+- **Systeme:** ob jeder Push auf allen drei Systemen prüft oder macOS nur nachts (öffentliche Repositories haben die Standard-Runner frei).
+
+**Schritte:** CI1.1 schreiben (lokal; prüfen erst nach dem ersten Push), CI1.2, CI1.3 mit den Punkten aus PUB1 „Vor der ersten Veröffentlichung“, dann eine erste Vorabversion `2.0.0-alpha.1` über den ganzen Weg.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 
