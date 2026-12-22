@@ -478,19 +478,25 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			await select(n, "here")
 			await workspace("workspace.access")
 			await page(`A.until(() => document.querySelector("[data-access-section=groups]"), "groups section")`)
-			await page(`A.click(${q(t("groups.new"))}, document.querySelector("[data-access-section=groups]"))`)
-			await page(`A.set(${q(t("groups.name"))}, "verwalten")`)
-			// the rights field: type an area, take the suggestion
-			await page(`(() => {
-				const el = document.querySelector("[data-rights-input]")
-				el.focus()
-				Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "admin.")
-				el.dispatchEvent(new Event("input", { bubbles: true }))
-			})()`)
-			await page(`A.until(() => [...document.querySelectorAll('[data-right="admin.*"]')].find(A.visible), "suggestion admin.*").then((o) => o.click())`)
-			await page(`A.until(() => document.querySelector("[data-rights-picker]")?.innerText.includes("admin.*"), "chip admin.*")`)
-			await act(`A.click(${q(t("groups.save"))})`, t("groups.saved"))
-			await page(`A.until(() => document.querySelector("[data-access-section=groups]")?.innerText.includes("verwalten"), "group in the list")`)
+			// the first node saves the group on all connected nodes ("also on the other nodes" is ticked)
+			if (n !== nodes[0]) {
+				await page(`A.until(() => document.querySelector('[data-access-section=groups] [data-group="verwalten"]')?.innerText.includes("admin.*"), "group from the first node")`)
+			} else {
+				await page(`A.click(${q(t("groups.new"))}, document.querySelector("[data-access-section=groups]"))`)
+				await page(`A.set(${q(t("groups.name"))}, "verwalten")`)
+				// the rights field: type an area, take the suggestion
+				await page(`(() => {
+					const el = document.querySelector("[data-rights-input]")
+					el.focus()
+					Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "admin.")
+					el.dispatchEvent(new Event("input", { bubbles: true }))
+				})()`)
+				await page(`A.until(() => [...document.querySelectorAll('[data-right="admin.*"]')].find(A.visible), "suggestion admin.*").then((o) => o.click())`)
+				await page(`A.until(() => document.querySelector("[data-rights-picker]")?.innerText.includes("admin.*"), "chip admin.*")`)
+				await page(`A.until(() => document.querySelector("input[data-groups-everywhere], [data-groups-everywhere] input")?.checked, "save on all nodes ticked")`)
+				await act(`A.click(${q(t("groups.save"))})`, t("groups.saved"))
+				await page(`A.until(() => document.querySelector("[data-access-section=groups]")?.innerText.includes("verwalten"), "group in the list")`)
+			}
 			await sleep(300)
 			await page(`A.click(${q(t("overview.action.invite"))})`)
 			await page(`A.click(${q(t("access.myDevices"))})`)
@@ -510,6 +516,31 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			return text
 		})
 	}
+
+	await step("Berechtigung prüfen: Einladung einfügen, gültig, für diese App, Gruppe „verwalten“", async () => {
+		const token = nodes[0]!.ticket.split(" ")[1]!
+		await workspace("workspace.access")
+		await page(`A.details(${q(t("details.inspect"))})`)
+		await page(`(() => {
+			const el = document.querySelector("[data-token-check] input")
+			Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${q(token)})
+			el.dispatchEvent(new Event("input", { bubbles: true }))
+		})()`)
+		// checked by itself, with the own master key
+		const state = await page<string>(`A.until(() => document.querySelector("[data-token-result] [data-token-state]")?.dataset.tokenState, "result of the check", 30000)`)
+		assert.equal(state, "valid")
+		const result = await page<string>(`document.querySelector("[data-token-result]").innerText`)
+		assert.ok(result.includes(t("access.thisApp")), "holder is this app")
+		assert.ok(result.includes("verwalten"), "group in the result")
+		assert.ok(result.includes(t("tokenCheck.ownRoot")), "own master key")
+		// ACCEPTANCE_SHOTS=<folder>: a picture of the result for the docs
+		if (process.env.ACCEPTANCE_SHOTS) {
+			await page(`(document.querySelector("[data-token-check]").scrollIntoView(), 1)`)
+			await sleep(300)
+			const r = await send("Page.captureScreenshot", { format: "png" })
+			writeFileSync(join(process.env.ACCEPTANCE_SHOTS, `token-check-${profile}.png`), Buffer.from(r.result.data, "base64"))
+		}
+	})
 
 	/** Opens "Connect a device" below the list of nodes. */
 	const connectForm = async () => {

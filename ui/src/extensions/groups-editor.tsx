@@ -5,10 +5,10 @@
  */
 import { useEffect, useMemo, useState } from "react"
 import {
-	Badge, Button, Caption1, Field, Input, makeStyles, mergeClasses, Tag, TagPicker, TagPickerControl, TagPickerGroup, TagPickerInput,
+	Badge, Button, Caption1, Checkbox, Field, Input, makeStyles, mergeClasses, Tag, TagPicker, TagPickerControl, TagPickerGroup, TagPickerInput,
 	TagPickerList, TagPickerOption, Text, tokens,
 } from "@fluentui/react-components"
-import { AddRegular, DeleteRegular, EditRegular, PeopleTeamRegular } from "@fluentui/react-icons"
+import { AddRegular, CopyArrowRightRegular, DeleteRegular, EditRegular, PeopleTeamRegular } from "@fluentui/react-icons"
 import { NetworkServiceIdentity, type NodeEntry } from "../core/identities.ts"
 import { groups as readGroups, parseRight, rightSuggestions, rightText, splitRights, validGroupName, type Right } from "../services/admin-forms.ts"
 import { useService } from "../shell/use-store.ts"
@@ -60,7 +60,7 @@ function RightTag({ right }: { right: Right }) {
 }
 
 /** The field "Rights": chips, typing with suggestions; Enter takes the first one. */
-function RightsPicker({ methods, value, onChange }: { methods: string[], value: Right[], onChange: (v: Right[]) => void }) {
+export function RightsPicker({ methods, value, onChange }: { methods: string[], value: Right[], onChange: (v: Right[]) => void }) {
 	const t = useText()
 	const styles = useStyles()
 	const [query, setQuery] = useState("")
@@ -103,13 +103,16 @@ function RightsPicker({ methods, value, onChange }: { methods: string[], value: 
 }
 
 /** The groups of `node`, to create, change and delete; `methods` are all methods known in the network. */
-export function GroupsEditor({ node, methods }: { node: NodeEntry | undefined, methods: string[] }) {
+export function GroupsEditor({ node, methods, others = [] }: { node: NodeEntry | undefined, methods: string[], others?: NodeEntry[] }) {
 	const styles = useStyles()
 	const t = useText()
 	const network = useService(NetworkServiceIdentity)
 	const action = useAction()
 	const [list, setList] = useState<Group[]>()
 	const [form, setForm] = useState<Form>()
+	// also on the other connected nodes: a permission carries only the group's name, each node defines it
+	const [everywhere, setEverywhere] = useState(true)
+	const rest = others.filter((n) => n.id !== node?.id && n.problem === undefined)
 	const load = async () => {
 		if (!node) return
 		try { setList(readGroups(await network.call(node.id, "admin.groups.ls", []))) } catch { setList([]) }
@@ -126,7 +129,12 @@ export function GroupsEditor({ node, methods }: { node: NodeEntry | undefined, m
 		.sort((a, b) => Number(own(b)) - Number(own(a)) || Number(a.kind === "prefix") - Number(b.kind === "prefix"))
 		.slice(0, 8) : []
 	const save = () => form && void action.run("groups.saved",
-		() => { const { rights, prefixes } = splitRights(form.rights); return network.call(node.id, "admin.groups.set", [form.name.trim(), rights, prefixes]) },
+		async () => {
+			const { rights, prefixes } = splitRights(form.rights)
+			const args = [form.name.trim(), rights, prefixes]
+			await network.call(node.id, "admin.groups.set", args)
+			if (everywhere) await Promise.all(rest.map((n) => network.call(n.id, "admin.groups.set", args)))
+		},
 		() => { setForm(undefined); return load() })
 	const editor = form ? (
 		<div className={styles.editor} data-group-editor="">
@@ -149,6 +157,9 @@ export function GroupsEditor({ node, methods }: { node: NodeEntry | undefined, m
 			<Caption1 className={styles.hint}>
 				{form.rights.length === 0 ? t("groups.coversNone") : t("groups.covers", { n: covered(known, form.rights), all: known.length })}
 			</Caption1>
+			{rest.length > 0 ? (
+				<Checkbox checked={everywhere} onChange={(_, d) => setEverywhere(!!d.checked)} label={t("groups.everywhere", { n: rest.length })} data-groups-everywhere="" />
+			) : null}
 			<div className={styles.actions}>
 				<Button onClick={() => setForm(undefined)}>{t("signing.cancel")}</Button>
 				<Button appearance="primary" disabled={!form.name.trim() || !!nameError || form.rights.length === 0 || action.busy} onClick={save}>{t("groups.save")}</Button>
@@ -165,6 +176,10 @@ export function GroupsEditor({ node, methods }: { node: NodeEntry | undefined, m
 						<div className={styles.cardHead}>
 							<PeopleTeamRegular />
 							<Text weight="semibold" className={styles.grow} truncate wrap={false}>{g.name}</Text>
+							{rest.length > 0 ? (
+								<Button size="small" appearance="subtle" icon={<CopyArrowRightRegular />} aria-label={t("groups.copyAll", { n: rest.length })} title={t("groups.copyAll", { n: rest.length })} disabled={action.busy}
+									onClick={() => void action.run("groups.copied", () => Promise.all(rest.map((n) => network.call(n.id, "admin.groups.set", [g.name, g.rights, g.prefixes]))))} />
+							) : null}
 							<Button size="small" appearance="subtle" icon={<EditRegular />} aria-label={t("groups.edit")} title={t("groups.edit")}
 								onClick={() => setForm({ name: g.name, rights: rightsOf(g), isNew: false })} />
 							<ConfirmButton size="small" appearance="subtle" icon={<DeleteRegular />} disabled={action.busy}

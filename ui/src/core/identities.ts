@@ -348,7 +348,8 @@ export interface ISigningService {
 	backup(path: string, dir: string): Promise<RootBackup>
 	refresh(): Promise<void>
 	issue(input: IssueInput): Promise<IssuedToken>
-	inspect(token: string, root: string): Promise<TokenInfo>
+	/** `quiet`: a failure is only rethrown (trying several roots). */
+	inspect(token: string, root: string, quiet?: boolean): Promise<TokenInfo>
 	attenuate(token: string, root: string, only: string[], expiresMs?: number, out?: string): Promise<{ token: string, out: string | null }>
 	revoke(root: string, what: string, block: number, untilMs?: number, out?: string): Promise<Revoked>
 	createTicket(node: string, addrs: string[], staticEk: boolean): Promise<TicketInfo>

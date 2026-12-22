@@ -28,7 +28,8 @@ import { GroupsEditor } from "./groups-editor.tsx"
 import { ConfirmButton, CopyButton, IdInput, idLabel, SecretInput, useHideIds } from "./node-view.tsx"
 import { PathInput } from "./path-input.tsx"
 import { RootBackupButton } from "./root-backup.tsx"
-import { InspectPanel, KeysPanel, useOwnPeers } from "./signing-panels.tsx"
+import { KeysPanel, useOwnPeers } from "./signing-panels.tsx"
+import { TokenCheck } from "./token-check.tsx"
 import { Details } from "./details.tsx"
 
 const useStyles = makeStyles({
@@ -298,7 +299,7 @@ function GroupsSection() {
 					</Dropdown>
 				) : node ? <Caption1 className={styles.hint}>{`${t("groups.onNode")} ${label(node)}`}</Caption1> : null}
 			</div>
-			<GroupsEditor node={node} methods={answering.flatMap((n) => (n.methods ?? []).map((m) => m.name))} />
+			<GroupsEditor node={node} others={answering} methods={answering.flatMap((n) => (n.methods ?? []).map((m) => m.name))} />
 		</div>
 	)
 }
@@ -357,7 +358,7 @@ function AccessItem({ entry, state, daysLeft, kind, onExtend, onRevoke }: {
 /** More about access, folded: the master keys and checking a permission someone gave you. */
 const ACCESS_SECTIONS = [
 	{ key: "keys", title: "details.keys", content: KeysPanel },
-	{ key: "inspect", title: "details.inspect", content: InspectPanel },
+	{ key: "inspect", title: "details.inspect", content: TokenCheck },
 ]
 
 /** The middle of "Access": who may do what, invite, the master key. */
