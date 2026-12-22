@@ -29,6 +29,7 @@ type ConfigError struct {
 	Issues []ConfigIssue
 }
 
+// Error lists all findings, one per line with its path ("(file)" for the file as a whole).
 func (e *ConfigError) Error() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s is invalid:", e.Path)

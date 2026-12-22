@@ -24,7 +24,8 @@ const (
 	// MaxMetadataLevel is the highest metadata level (SPEC 5.3).
 	MaxMetadataLevel = 2
 	// KEMKeySize and KEMCiphertextSize are the lengths of ek and ct with ML-KEM-768.
-	KEMKeySize        = mlkem.EncapsulationKeySize768
+	KEMKeySize = mlkem.EncapsulationKeySize768
+	// KEMCiphertextSize is the length of an ML-KEM-768 ciphertext ct in bytes.
 	KEMCiphertextSize = mlkem.CiphertextSize768
 	// SupportedMetadataLevel is the highest level this implementation supports.
 	// Level 2 is still missing; if it is requested, the handshake fails (SPEC 4).

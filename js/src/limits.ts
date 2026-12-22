@@ -8,6 +8,7 @@ import type { Hello } from "./hello.ts";
 import { serveRpc, type RpcConfig, type RpcConn, type Service } from "./rpc.ts";
 import { acceptHello, type AcceptOptions } from "./transport.ts";
 
+/** Connection limits of a node (SPEC 9.2); the values are recommendations and configurable. */
 export type Limits = {
 	/** connections in total */ total: number;
 	/** connections per peer ID */ perPeer: number;
@@ -20,6 +21,10 @@ export type Limits = {
 /** Recommendations from SPEC 9.2. */
 export const DEFAULT_LIMITS: Limits = { total: 1024, perPeer: 4, perIp: 16, handshakes: 64, handshakeRate: 10, keyFetchesPerIp: 10 };
 
+/**
+ * Counts connections and running handshakes against the limits: in total, per IP, per peer
+ * ID and the handshake rate per IP.
+ */
 export type Gate = {
 	limits: Limits;
 	total: number;
@@ -35,8 +40,13 @@ export type Gate = {
 /** Window of `limits.keyFetchesPerIp`: fetches of the static key (4.1) per IP and minute (9.2, PLANUNG Q9). */
 export const KEY_FETCH_WINDOW_MS = 60_000;
 
+/**
+ * An admitted connection: its IP key, the peer ID (hex) once known, whether its handshake is
+ * still counted, and whether it was released; `releaseConn` frees it.
+ */
 export type Admission = { ip: string; peer?: string; handshake: boolean; released: boolean };
 
+/** Creates the counters for the limits (default `DEFAULT_LIMITS`). */
 export function createGate(limits: Limits = DEFAULT_LIMITS): Gate {
 	return { limits, total: 0, handshakes: 0, perIp: new Map(), perPeer: new Map(), rate: new Map(), keyFetches: new Map(), now: Date.now };
 }
@@ -145,6 +155,7 @@ export function countOwnConn(g: Gate, peer: Uint8Array): () => void {
 	};
 }
 
+/** Ends counting the connection as a running handshake; calling it again does nothing. */
 export function handshakeDone(g: Gate, a: Admission): void {
 	if (!a.handshake) return;
 	a.handshake = false;
@@ -161,6 +172,11 @@ export function releaseConn(g: Gate, a: Admission): void {
 	if (a.peer) dec(g.perPeer, a.peer);
 }
 
+/**
+ * Configuration of a listening node: handshake options, the own HELLO, the call layer,
+ * limits, a callback for each established connection, a hook that takes sockets before the
+ * handshake, and shared counters.
+ */
 export type NodeConfig = {
 	accept: AcceptOptions;
 	hello?: Omit<Hello, "peerId" | "manifestHash">;

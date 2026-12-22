@@ -337,7 +337,6 @@ const MaxAnnounce = 16
 
 var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "connect", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
 
-// RelayConfig is "relay" in node.json (13.3).
 // NatConfig: Observe offers node.nat.observed, Dialback node.nat.dialback, Punch
 // node.nat.punch and node.nat.sync and allows HolePunch (PLANUNG Y2). In node.json true,
 // false or an object; missing entries are true (Y1).

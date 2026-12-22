@@ -22,12 +22,16 @@ export const MAX_INVITE_CHARS = 300;
 export const INVITE_CODE_LEN = 16;
 /** Flag bits (EL6); unknown bits are kept but ignored. */
 export const INVITE_CONFIRM = 1;
+/** Flag bit `mutual`: the redeeming node may send a counter-token back (`back`, SPEC 2). */
 export const INVITE_MUTUAL = 2;
+/** Flag bit `device`: the redeeming node becomes an own device of the inviting node; implies `mutual`. */
 export const INVITE_DEVICE = 4;
 const MAX_INVITE_NET = 256;
 /** Groups of one invitation, its redemptions and the bytes of its local note (EL5, EL19). */
 export const MAX_INVITE_GROUPS = 4;
+/** Most redemptions of one invitation. */
 export const MAX_INVITE_USES = 100;
+/** Longest local note of an invitation, in bytes UTF-8. */
 export const MAX_INVITE_LABEL = 64;
 /** Default, minimum and maximum time until an invitation expires, in seconds (EL5). */
 export const INVITE_EXPIRES_S = { default: 86_400, min: 60, max: 30 * 86_400 };
@@ -35,6 +39,10 @@ export const INVITE_EXPIRES_S = { default: 86_400, min: 60, max: 30 * 86_400 };
 export const INVITE_VALID_S = { default: 90 * 86_400, min: 3_600, max: 90 * 86_400 };
 const encoder = new TextEncoder();
 
+/**
+ * Content of an invite: the inviting node's peer ID and addresses, the one-time code, the
+ * expiry, the flag bits and optionally the appKey (`net`).
+ */
 export type Invite = {
 	peerId: PeerId;
 	addrs: Uint8Array[];

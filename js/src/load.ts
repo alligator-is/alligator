@@ -33,6 +33,11 @@ export function isLoadMethod(name: string): boolean {
 
 type Snap = { at: number; idle: number; total: number; sent: number };
 
+/**
+ * Measures the free resources of the own node for `node.load.*` (13.5): equipment, the limit
+ * and count of open calls, and the last CPU and bandwidth sample as the base for the next
+ * measurement.
+ */
 export type LoadMeter = {
 	hw?: Hw;
 	/** `limits.inboundCalls` (6.5). */
@@ -57,6 +62,10 @@ function snap(now: number): Snap {
 	return { at: now, idle, total, sent: bytesSent() };
 }
 
+/**
+ * Creates a meter and takes the first sample as the base. `max` is `limits.inboundCalls`,
+ * `open` counts the open incoming calls.
+ */
 export function createLoadMeter(o: { hw?: Hw; max: number; open: () => number; now?: () => number }): LoadMeter {
 	const now = o.now ?? Date.now;
 	return { hw: o.hw, max: o.max, open: o.open, now, base: snap(now()), watching: new WeakSet() };

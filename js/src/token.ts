@@ -50,6 +50,10 @@ export function tokenText(t: TokenBundle, opts: { withKey?: boolean } = {}): str
 	return TOKEN_TEXT_PREFIX + base32Encode(encodeValue(arr));
 }
 
+/**
+ * Reads the text form of a token (`alt1…`, case-insensitive, surrounding whitespace
+ * allowed) into token, seal and ML-DSA key. Only the structure is checked, not the token.
+ */
 export function parseTokenText(s: string): TokenBundle {
 	const l = s.trim().toLowerCase();
 	const raw = l.startsWith(TOKEN_TEXT_PREFIX) ? base32Decode(l.slice(TOKEN_TEXT_PREFIX.length)) : undefined;

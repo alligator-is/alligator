@@ -26,6 +26,7 @@ const REVOKE_AAD = text("alligator/2 revoke");
 export const PREFIX_ROOT_PQ = Uint8Array.of(0x82, 0x80, 0xc0, 0x01);
 /** Length of an ML-DSA-65 seal or public key. */
 export const SEAL_SIZE = 3309;
+/** Length of an ML-DSA-65 public key in bytes. */
 export const MLDSA_PUBLIC_SIZE = 1952;
 
 /** A root. `mldsa` only in profile `pq`. */
@@ -69,6 +70,7 @@ export function rootIdText(id: Uint8Array): string {
 	return "b" + base32Encode(id);
 }
 
+/** Reads a root ID in text form (`b` + base32, case-insensitive) and checks it. */
 export function parseRootIdText(s: string): Uint8Array {
 	const l = s.toLowerCase();
 	const b = l.length >= 2 && l[0] === "b" ? base32Decode(l.slice(1)) : undefined;
@@ -76,6 +78,7 @@ export function parseRootIdText(s: string): Uint8Array {
 	return parseRootId(b);
 }
 
+/** Profile of a root ID, by its prefix. */
 export function rootIdProfile(id: Uint8Array): Profile {
 	return startsWith(id, PREFIX_ROOT_PQ) ? "pq" : "classic";
 }
@@ -201,6 +204,10 @@ export async function attenuateToken(token: Uint8Array, rootId: Uint8Array, r: R
 /** Content of a token after precheck and signature check. */
 export type TokenInfo = { blocks: Array<{ version: number; code: string; revocationId: Uint8Array }> };
 
+/**
+ * Checks a token (precheck and the signature against the root) and returns its blocks with
+ * version, Datalog code and revocation ID. Loads `biscuit-wasm` if needed.
+ */
 export async function inspectToken(token: Uint8Array, rootId: Uint8Array): Promise<TokenInfo> {
 	const versions = tokenPrecheck(token);
 	const b = await loadBiscuit();
@@ -239,6 +246,7 @@ export { parseTokenText, tokenText } from "./token.ts";
 // ---------------------------------------------------------------------------
 // Key file (SPEC 11.3)
 
+/** Argon2id parameters of the key file: memory in KiB, passes and parallelism. */
 export type KdfParams = { mKiB: number; t: number; p: number };
 /** Default: 64 MiB, 3 passes, parallelism 1. */
 export const DEFAULT_KDF: KdfParams = { mKiB: 65536, t: 3, p: 1 };
@@ -259,6 +267,11 @@ export function encryptRootFile(root: Root, passphrase: string, kdf: KdfParams =
 /** Maximum values when reading, so that a foreign file cannot demand unlimited memory. */
 const MAX_KDF: KdfParams = { mKiB: 4 * 1024 * 1024, t: 16, p: 8 };
 
+/**
+ * Opens a key file with the passphrase and derives the root from it; profile `pq` if the
+ * file contains `ξ`. Throws on a wrong passphrase, a modified file or KDF parameters above
+ * the limits.
+ */
 export function decryptRootFile(file: Uint8Array, passphrase: string): Root {
 	const bad = (why: string) => alligatorError("root-file", `invalid key file: ${why}`);
 	const v = decodeValue(file);
@@ -287,6 +300,10 @@ export function decryptRootFile(file: Uint8Array, passphrase: string): Root {
 // ---------------------------------------------------------------------------
 // Revocation (SPEC 8.8)
 
+/**
+ * Content of a revocation entry (SPEC 8.8): root ID, `seq`, the revocation ID (64 bytes) and
+ * `until` (Unix time in seconds, 0 = no end).
+ */
 export type Revocation = { rootId: Uint8Array; seq: number; revocationId: Uint8Array; until: number };
 
 /** COSE algorithms: EdDSA and ML-DSA-65 (draft-ietf-cose-dilithium). */

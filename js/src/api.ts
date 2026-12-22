@@ -41,6 +41,7 @@ import {
 
 /** Method by its name (from the remote side's manifest) or its ID. */
 export type MethodRef = string | number;
+/** Options of a call: `signal` cancels it (`ERROR 499`), `validate` checks items and result. */
 export type CallOptions = {
 	signal?: AbortSignal;
 	/**

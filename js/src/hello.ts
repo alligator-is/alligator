@@ -16,6 +16,7 @@ export const MAX_METADATA_LEVEL = 2;
 export const SUPPORTED_METADATA_LEVEL = 1;
 /** Lengths of ek and ct for ML-KEM-768. */
 export const KEM_KEY_SIZE = 1184;
+/** Length of an ML-KEM-768 ciphertext (ct) in bytes. */
 export const KEM_CIPHERTEXT_SIZE = 1088;
 
 /** Content of a HELLO. `peerId` exists only in HELLO_I. */

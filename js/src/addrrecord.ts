@@ -27,6 +27,10 @@ const HDR_EDDSA = new Uint8Array([0xa1, 0x01, 0x27]); // {1: -8}
 /** static-ek as CBOR bstr: head 0x59 + 2 bytes length + 1184 bytes. */
 export const STATIC_EK_OVERHEAD = 3 + 1184;
 
+/**
+ * Verified payload of an address record: peer ID, seq (Unix time in ms at signing),
+ * multiaddrs, validity in seconds and, in profile pq optionally, the static ML-KEM key.
+ */
 export type AddressRecord = { peerId: PeerId; seq: number; addrs: Uint8Array[]; ttl: number; staticEk?: Uint8Array };
 
 const bad = () => alligatorError("address-record", "address record invalid");
@@ -111,9 +115,16 @@ export function parseAddressRecord(rec: Uint8Array): AddressRecord {
 /** The record is valid up to and including seq + ttl·1000 (Unix time in ms). */
 export const recordExpired = (r: AddressRecord, nowMs: number) => nowMs > r.seq + r.ttl * 1000;
 
+/**
+ * Result of `putAddressRecord`: `ok` accepted, `known` exactly this record is already
+ * stored, `old` seq not greater than the stored one's, `expired`, `future` seq more than
+ * `MAX_RECORD_FUTURE_MS` ahead, `invalid` the record failed verification.
+ */
 export type PutResult = "ok" | "known" | "old" | "expired" | "future" | "invalid";
+/** Store of address records: per peer ID (hex) the record with the highest seq, at most `max` entries. */
 export type AddressBook = { max: number; entries: Map<string, { rec: Uint8Array; r: AddressRecord }> };
 
+/** Creates an empty store; `max` ≤ 0 means `DEFAULT_ADDRESS_BOOK_SIZE`. */
 export function createAddressBook(max = DEFAULT_ADDRESS_BOOK_SIZE): AddressBook {
 	return { max: max > 0 ? max : DEFAULT_ADDRESS_BOOK_SIZE, entries: new Map() };
 }

@@ -93,6 +93,10 @@ export type AuthorizerLimits = {
 	tokensPerPeer: number;
 };
 
+/**
+ * Recommended limits from SPEC 9.2: 1000 facts, 100 iterations, 5 ms, 4096 bytes and 8
+ * blocks per token, 8 tokens per peer.
+ */
 export const DEFAULT_AUTHORIZER_LIMITS: AuthorizerLimits = { facts: 1000, iterations: 100, timeMs: 5, tokenSize: 4096, tokenBlocks: 8, tokensPerPeer: 8 };
 
 /** Duration for which a decision is valid (SPEC 8.5). */
@@ -124,6 +128,10 @@ type StoredToken = {
 /** Groups of a peer per token that passed evaluation, with its root (PLANUNG GZ5). */
 type GroupEntry = { root: string; groups: string[] };
 
+/**
+ * Authorizer of a node (SPEC 8.5): trusted roots, local facts from `access`, limits,
+ * revoked IDs, the tokens presented per peer and the cached decisions and groups.
+ */
 export type Authorizer = {
 	b: BiscuitLib;
 	profile: Profile;
@@ -142,6 +150,11 @@ export type Authorizer = {
 	adminRemote: boolean;
 };
 
+/**
+ * Options of `createAuthorizer`: profile, own peer ID, trusted roots, local access facts,
+ * limits (missing ones from `DEFAULT_AUTHORIZER_LIMITS`), known revocations and
+ * `adminRemote`.
+ */
 export type AuthorizerOptions = {
 	profile: Profile;
 	/** Own peer ID (fact `node`). */
@@ -378,7 +391,6 @@ export function removePeer(az: Authorizer, peer: Uint8Array): void {
 	clearPeerCache(az, p);
 }
 
-/** Adds revocations: affected tokens are dropped, the cache is cleared (8.5, 8.8). */
 /**
  * Forgets revoked IDs whose entry was deleted after `until` (8.8): the token has
  * expired anyway by then, and the list does not grow forever.
@@ -388,6 +400,7 @@ export function forgetRevoked(az: Authorizer, ids: Uint8Array[]): void {
 	if (ids.length) clearCaches(az);
 }
 
+/** Adds revocations: affected tokens are dropped, the cache is cleared (8.5, 8.8). */
 export function revoke(az: Authorizer, ids: Uint8Array[]): void {
 	for (const id of ids) az.revoked.add(toHex(id));
 	for (const [p, list] of az.peers) {
@@ -422,6 +435,7 @@ export function peerTokenCount(az: Authorizer, peer: Uint8Array): number {
 /** A call from the authorizer's point of view (8.3). */
 export type CallFacts = { peer: Uint8Array; method: string; kind: number; args?: Value[]; now: Date };
 
+/** Result of `authorize`: whether the call is allowed and whether the decision came from the cache. */
 export type Decision = { allow: boolean; cached: boolean };
 
 const utf8 = new TextEncoder();

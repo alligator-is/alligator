@@ -24,10 +24,14 @@ const BlockVersion = 3
 
 // Errors of the precheck; distinguishable with errors.Is.
 var (
-	ErrTokenSize    = errors.New("token-size")
-	ErrTokenBlocks  = errors.New("token-blocks")
+	ErrTokenSize = errors.New("token-size")
+	// ErrTokenBlocks: more blocks than TokenLimits.MaxBlocks (SPEC 8.2).
+	ErrTokenBlocks = errors.New("token-blocks")
+	// ErrTokenVersion: a block version other than BlockVersion, or content outside Datalog v3.0.
 	ErrTokenVersion = errors.New("token-version")
-	ErrTokenFormat  = errors.New("token-format")
+	// ErrTokenFormat: not a well-formed token (broken protobuf, not exactly one authority block, a
+	// field of the wrong type).
+	ErrTokenFormat = errors.New("token-format")
 )
 
 type protoField struct {

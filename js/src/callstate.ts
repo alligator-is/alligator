@@ -9,6 +9,7 @@ import { KIND } from "./manifest.ts";
 
 /** Error codes (SPEC 6.4). */
 export const CODE = { badRequest: 400, forbidden: 403, notFound: 404, tooMany: 429, goingAway: 421, canceled: 499, internal: 500, connectionLost: 502, unreachable: 503, timeout: 504 } as const;
+/** Error codes from this one on are free for applications; 400–599 belong to the protocol (SPEC 6.4). */
 export const FIRST_APP_ERROR_CODE = 1000;
 
 /** May the code be sent? 400–599 except 502, or from 1000. */
@@ -29,6 +30,7 @@ export const STREAM_REFILL = 8;
 /** States per Appendix E; `aborting` exists only at the caller, where `closed` means: ID free. */
 export type CallPhase = "open" | "input_closed" | "aborting" | "closed";
 
+/** State of a call on one side: role, kind, ID, phase and the credits in both directions. */
 export type CallState = {
 	readonly callee: boolean;
 	/** Bit field from SPEC 6: 1 = input, 2 = output. */
@@ -43,6 +45,12 @@ export type CallState = {
 	readonly used: number;
 };
 
+/**
+ * Events of a call: the application sends an item or closes the input, frames are received
+ * (`ITEM`, `CREDIT`, `DONE`, `ERROR`), the caller cancels, the application has processed a
+ * received item (`consumed`), the connection ends, or the handler returns a result
+ * (`finish`) or fails (`fail`).
+ */
 export type CallEvent =
 	| { type: "send_item"; value: Value }
 	| { type: "send_done" }
@@ -64,6 +72,10 @@ export type AppEvent =
 	| { type: "cancel" }
 	| { type: "input_done" };
 
+/**
+ * Result of a step: the frames to send, an optional notification to the application and
+ * a local refusal.
+ */
 export type CallStep = {
 	send: Frame[];
 	app?: AppEvent;

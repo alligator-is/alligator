@@ -75,6 +75,10 @@ import type { DuplexCall, SourceCall } from "./api.ts";
 /** How long the first call waits for the first report of a new provider (PLANUNG L18). */
 export const FIRST_REPORT_WAIT_MS = 1000;
 
+/**
+ * Options of `createBalancer`: where the providers come from, the application's default
+ * requirement and the roots trusted for groups.
+ */
 export type BalancerOptions = {
 	/** The open connections to consider (e.g. those of the node or a pool). */
 	conns?: () => RpcConn[];
@@ -101,7 +105,15 @@ export type BalancerOptions = {
 	random?: () => number;
 };
 
+/**
+ * How a provider is chosen: `cost` (two weighted draws, the default), `roundRobin` over the
+ * best tier, or `key` (always the same provider for the same key, rendezvous).
+ */
 export type BalanceMode = "cost" | "roundRobin" | "key";
+/**
+ * Options of one distributed call: cancellation, needs, mode, key, idempotence and a callback
+ * for each chosen provider.
+ */
 export type BalanceOptions = {
 	signal?: AbortSignal;
 	/** Overrides the method's `needs` from `$describe` key by key (`must`, `should`, `important`). */
@@ -127,6 +139,10 @@ type ProviderInfo = {
 	ready: Promise<void>;
 };
 
+/**
+ * A balancer: distributes calls to a method over its providers and keeps per provider the
+ * pauses after failures, the measured durations and the connections it dialed itself.
+ */
 export type Balancer = {
 	conns: () => RpcConn[];
 	providers: PeerId[];
@@ -149,6 +165,10 @@ export type Balancer = {
 
 const infos = new WeakMap<RpcConn, ProviderInfo>();
 
+/**
+ * Creates a balancer. Defaults: no connections and no configured providers, `watch` on,
+ * `only` off.
+ */
 export function createBalancer(opts: BalancerOptions = {}): Balancer {
 	return {
 		conns: opts.conns ?? (() => []),

@@ -27,12 +27,19 @@ const MaxLookupRecords = 16
 
 // Kind of an address (SPEC 2): who may publish it and who may dial it.
 const (
-	ScopePublic      = "public"
-	ScopeLAN         = "lan"
-	ScopeLoopback    = "loopback"
+	ScopePublic = "public"
+	// ScopeLAN: private and link-local networks (10/8, 172.16/12, 192.168/16, 169.254/16, fc00::/7,
+	// fe80::/10) and *.local; announced only via mDNS.
+	ScopeLAN = "lan"
+	// ScopeLoopback: 127.0.0.0/8, ::1, localhost and *.localhost; not dialed from foreign records.
+	ScopeLoopback = "loopback"
+	// ScopeUnspecified: 0.0.0.0/8 and ::; not dialed from foreign records.
 	ScopeUnspecified = "unspecified"
-	ScopeMulticast   = "multicast"
-	ScopeLocal       = "local"
+	// ScopeMulticast: 224.0.0.0 and above (multicast, reserved, broadcast) and ff00::/8; not dialed
+	// from foreign records.
+	ScopeMulticast = "multicast"
+	// ScopeLocal: unix, the local transport on the own machine; not dialed from foreign records.
+	ScopeLocal = "local"
 )
 
 func ip4Scope(a []byte) string {

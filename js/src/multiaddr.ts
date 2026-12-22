@@ -7,7 +7,12 @@ import { alligatorError } from "./errors.ts";
 import { parsePeerId, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { Address } from "./transport.ts";
 
+/**
+ * Codes of the multiaddr protocols this library knows, from the multicodec table
+ * (`alg-relay` from the range for private use, SPEC 2).
+ */
 export const MA = { ip4: 0x04, tcp: 0x06, ip6: 0x29, dns: 0x35, dns4: 0x36, dns6: 0x37, unix: 0x0190, "alg-relay": 0x300003, tls: 0x01c0, ws: 0x01dd, "http-path": 0x01e1 } as const;
+/** Name of a known multiaddr protocol, e.g. `ip4` or `tcp`. */
 export type MaName = keyof typeof MA;
 
 /** Largest allowed binary multiaddr in bytes. */
@@ -23,6 +28,7 @@ const BY_CODE = new Map<number, MaName>(Object.entries(MA).map(([n, c]) => [c, n
 
 const maError = (m: string) => alligatorError("multiaddr", `invalid multiaddr: ${m}`);
 
+/** A component of a multiaddr: protocol name and the binary value. */
 export type MaComponent = { name: MaName; value: Uint8Array };
 
 function readUvarint(b: Uint8Array, at: number): [number, number] {
@@ -314,6 +320,10 @@ function textValue(n: MaName, s: string): Uint8Array {
 	}
 }
 
+/**
+ * Where a dialable multiaddr leads: TCP (`tcp4`/`tcp6` for `dns4`/`dns6`, which resolve one
+ * family only) with host and port, or `unix` with a path for the local transport.
+ */
 export type DialTarget = { network: "tcp" | "tcp4" | "tcp6" | "unix"; address: Address };
 
 /**

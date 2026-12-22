@@ -24,19 +24,31 @@ import (
 )
 
 const (
-	MDNSGroup       = "224.0.0.251"
-	MDNSPort        = 5353
-	MDNSService     = "_alligator._tcp.local"
-	MDNSTTL         = 10
-	MDNSMaxMessage  = 9000
-	MDNSMaxAddrs    = 16
+	// MDNSGroup is the IPv4 multicast address that mDNS questions go to.
+	MDNSGroup = "224.0.0.251"
+	// MDNSPort is the UDP port of mDNS.
+	MDNSPort = 5353
+	// MDNSService is the service under which a node answers: <bid>._alligator._tcp.local.
+	MDNSService = "_alligator._tcp.local"
+	// MDNSTTL is the TTL of the answers in seconds (legacy unicast: at most 10).
+	MDNSTTL = 10
+	// MDNSMaxMessage is the largest message that is read, in bytes (RFC 6762 17).
+	MDNSMaxMessage = 9000
+	// MDNSMaxAddrs is the most addresses in an answer (as in the address record, SPEC 2).
+	MDNSMaxAddrs = 16
+	// MDNSRepliesPerS is the most answers a responder sends per second.
 	MDNSRepliesPerS = 20
 
-	DNSTypeA    = 1
-	DNSTypeTXT  = 16
+	// DNSTypeA is the record type A: an IPv4 address.
+	DNSTypeA = 1
+	// DNSTypeTXT is the record type TXT: text, as used by pkarr.
+	DNSTypeTXT = 16
+	// DNSTypeAAAA is the record type AAAA: an IPv6 address.
 	DNSTypeAAAA = 28
-	DNSTypeSRV  = 33
-	DNSTypeANY  = 255
+	// DNSTypeSRV is the record type SRV: port and target host of a service.
+	DNSTypeSRV = 33
+	// DNSTypeANY is the question type ANY: all records of a name.
+	DNSTypeANY = 255
 
 	dnsClassIN = 1
 	dnsQU      = 0x8000
@@ -64,8 +76,11 @@ func BlindedID(kNet []byte, peer PeerID, day uint32) string {
 	return strings.ToLower(b32.EncodeToString(h.Sum(nil)))
 }
 
+// MDNSInstance is the SRV name of a blinded ID: <bid>._alligator._tcp.local.
 func MDNSInstance(bid string) string { return bid + "." + MDNSService }
-func MDNSHost(bid string) string     { return bid + ".local" }
+
+// MDNSHost is the host name of a blinded ID, the target of its SRV record: <bid>.local.
+func MDNSHost(bid string) string { return bid + ".local" }
 
 // DNSQuestion, DNSRecord and DNSMessage: only what mDNS needs here (RFC 1035).
 type DNSQuestion struct {
@@ -73,11 +88,14 @@ type DNSQuestion struct {
 	Type, Cls uint16
 }
 
+// DNSSrv is the content of an SRV record: priority, weight, port and target host.
 type DNSSrv struct {
 	Priority, Weight, Port uint16
 	Target                 string
 }
 
+// DNSRecord is a resource record. Data holds the raw RDATA; for SRV, Srv holds the decoded content
+// and is written instead of Data.
 type DNSRecord struct {
 	Name      string
 	Type, Cls uint16
@@ -86,6 +104,7 @@ type DNSRecord struct {
 	Srv       *DNSSrv
 }
 
+// DNSMessage is a DNS message: ID and flags of the header and the four sections.
 type DNSMessage struct {
 	ID, Flags                         uint16
 	Questions                         []DNSQuestion

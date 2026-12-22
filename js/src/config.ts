@@ -14,6 +14,10 @@ export { checkNodeConfig, NAT_KEYS, MAX_RELAY_USE } from "./config-check.ts";
 export { type AccessFact, MAX_ACCESS_FACTS, parseAccess, accessCode } from "./config-access.ts";
 export { type LoadedNode, type ConfigError, parseSeedFile, loadNodeConfig } from "./config-load.ts";
 
+/**
+ * Configurable limits of a node (`limits` in node.json, SPEC 9.2, 11.4); each has a default,
+ * minimum and maximum in `LIMIT_RANGES`.
+ */
 export type NodeLimits = {
 	connections: number;
 	connectionsPerPeer: number;
@@ -41,6 +45,7 @@ export type NodeLimits = {
 	keyFetchesPerIp: number;
 };
 
+/** A checked `node.json` (SPEC 11.4) with all default values filled in. */
 export type NodeConfigFile = {
 	v: 1;
 	/** Path of the seed file, relative to the configuration. */
@@ -158,9 +163,19 @@ export const LIMIT_RANGES: Record<keyof NodeLimits, [number, number, number]> = 
 	keyFetchesPerIp: [10, 1, 10_000],
 };
 
+/** Default limits: the recommendations from SPEC 9.2. */
 export const DEFAULT_NODE_LIMITS = Object.fromEntries(Object.entries(LIMIT_RANGES).map(([k, [d]]) => [k, d])) as NodeLimits;
 
+/**
+ * Kind of a finding: `missing` key, wrong `type`, value out of `range`, wrong `format`,
+ * `unknown` key, `duplicate` entry, value not allowed in the `profile`, or a `conflict`
+ * between settings.
+ */
 export type IssueCode = "missing" | "type" | "range" | "format" | "unknown" | "duplicate" | "profile" | "conflict";
+/**
+ * A finding of the check: path of the value (e.g. `limits.connections`, empty for the whole
+ * file), its kind and a message.
+ */
 export type ConfigIssue = { path: string; code: IssueCode; message: string };
 
 /** At most this many addresses in `announce` (as in the record, SPEC 2). */
@@ -242,6 +257,11 @@ export function checkRootScope(v: unknown, path: string, add: (path: string, cod
 	return ok ? { prefixes, groups } : undefined;
 }
 
+/**
+ * Reachability help and hole punching (13.2, 13.4): `observe` offers `node.nat.observed`,
+ * `dialback` offers `node.nat.dialback`, `punch` offers `node.nat.punch`/`node.nat.sync` and
+ * allows hole punching.
+ */
 export type NatConfig = { observe: boolean; dialback: boolean; punch: boolean };
 
 /** `"mdns"` (PLANUNG VM22): answer queries, ask for peers. */

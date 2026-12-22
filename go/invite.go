@@ -35,8 +35,10 @@ const (
 // Flag bits of an invite (EL6); unknown bits are kept but ignored.
 const (
 	InviteConfirm uint64 = 1 << 0
-	InviteMutual  uint64 = 1 << 1
-	InviteDevice  uint64 = 1 << 2
+	// InviteMutual: the redeeming node may send back a token for the inviting node.
+	InviteMutual uint64 = 1 << 1
+	// InviteDevice: the redeeming node becomes an own device of the inviter; set with InviteMutual.
+	InviteDevice uint64 = 1 << 2
 )
 
 // ErrInvite reports an invalid invite.

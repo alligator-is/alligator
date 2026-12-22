@@ -25,6 +25,7 @@ export type InviteWaiting = {
 	locks: Map<string, Promise<unknown>>;
 };
 
+/** Creates the empty state: no waiting redemptions, watchers or locks. */
 export function createInviteWaiting(): InviteWaiting {
 	return { waiting: new Map(), watchers: new Set(), locks: new Map() };
 }

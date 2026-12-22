@@ -19,16 +19,27 @@ import (
 
 // Protocol codes (multicodec table; alg-relay from the range for private use).
 const (
-	MaIP4      = 0x04
-	MaTCP      = 0x06
-	MaIP6      = 0x29
-	MaDNS      = 0x35
-	MaDNS4     = 0x36
-	MaDNS6     = 0x37
-	MaUnix     = 0x0190
+	MaIP4 = 0x04
+	// MaTCP is tcp: a 2-byte port, big endian.
+	MaTCP = 0x06
+	// MaIP6 is ip6: a 16-byte IPv6 address without zone.
+	MaIP6 = 0x29
+	// MaDNS is dns: a host name for IPv4 or IPv6.
+	MaDNS = 0x35
+	// MaDNS4 is dns4: a host name for IPv4 only.
+	MaDNS4 = 0x36
+	// MaDNS6 is dns6: a host name for IPv6 only.
+	MaDNS6 = 0x37
+	// MaUnix is unix: the path of the local transport, a Unix socket or a named pipe; only as the
+	// last part.
+	MaUnix = 0x0190
+	// MaAlgRelay is alg-relay: the peer ID of a relay reached at the address before it (SPEC 13.3).
 	MaAlgRelay = 0x300003
-	MaTLS      = 0x01c0
-	MaWS       = 0x01dd
+	// MaTLS is tls, without a value; only directly before ws.
+	MaTLS = 0x01c0
+	// MaWS is ws, WebSocket without a value (SPEC 3.1).
+	MaWS = 0x01dd
+	// MaHTTPPath is http-path: the path of the WebSocket URL; only directly after ws.
 	MaHTTPPath = 0x01e1
 )
 
@@ -41,6 +52,8 @@ const MaxMultiaddrLen = 512
 // maxDNSLen is the largest length of a name in dns, dns4 and dns6.
 const maxDNSLen = 253
 
+// ErrMultiaddr: a multiaddr that breaks the rules of SPEC 2, in binary or text form; the wrapped
+// message names the reason.
 var ErrMultiaddr = errors.New("alligator: invalid multiaddr")
 
 func maErr(format string, a ...any) error {

@@ -10,7 +10,9 @@
 import { concatBytes } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 
+/** Key of a `Map`: text or integer. */
 export type MapKey = string | number | bigint;
+/** A value of the value model (SPEC 5.4) as it is encoded in canonical CBOR. */
 export type Value = null | boolean | number | bigint | Uint8Array | string | Value[] | Map<MapKey, Value> | { [key: string]: Value };
 
 /** Maximum nesting depth of a frame (the frame array counts as 1). */

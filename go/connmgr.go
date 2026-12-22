@@ -22,12 +22,18 @@ import (
 
 // States of a peer as OnPeer reports them (PLANUNG, states of the connection manager).
 const (
-	PeerIdle       = "idle"
+	PeerIdle = "idle"
+	// PeerConnecting: no usable connection yet, a dial to the peer is running.
 	PeerConnecting = "connecting"
-	PeerDirect     = "direct"
-	PeerRelayed    = "relayed"
-	PeerBackoff    = "backoff"
-	PeerClosing    = "closing"
+	// PeerDirect: the preferred connection to the peer is direct.
+	PeerDirect = "direct"
+	// PeerRelayed: the preferred connection to the peer goes over a relay (13.3).
+	PeerRelayed = "relayed"
+	// PeerBackoff: no usable connection; a dial to the peer failed, and the next one waits
+	// until its waiting time is over (13.1).
+	PeerBackoff = "backoff"
+	// PeerClosing: no usable connection left; the remaining ones are still closing.
+	PeerClosing = "closing"
 )
 
 const (

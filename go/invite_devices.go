@@ -25,11 +25,14 @@ const (
 	InviteDevicesFile = "devices"
 	// DeviceOpRevoke and DeviceOpLost: waiting messages to an own device (IG10).
 	DeviceOpRevoke = 0
-	DeviceOpLost   = 1
+	// DeviceOpLost: tell an own device that another own device is lost.
+	DeviceOpLost = 1
 	// IDs of the methods between own devices and to contacts (EL21).
 	MethodDevicesRevoke = 75
-	MethodDevicesLost   = 76
-	MethodInviteGone    = 77
+	// MethodDevicesLost is the ID of node.devices.lost: another own device was lost (SPEC 2).
+	MethodDevicesLost = 76
+	// MethodInviteGone is the ID of node.invite.gone: tells a contact that a device was lost.
+	MethodInviteGone = 77
 )
 
 // DeviceOp is a message still to deliver to an own device.

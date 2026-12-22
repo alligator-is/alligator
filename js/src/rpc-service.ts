@@ -12,10 +12,15 @@ import type { RpcConn } from "./rpc.ts";
 /** Result of a call that ends with ERROR. Handlers throw it for a specific code. */
 export type CallError = AlligatorError & { callCode: number; callMessage?: string };
 
+/**
+ * Creates a `CallError` with the code and an optional message; a handler throws it to end
+ * the call with `ERROR <code>`.
+ */
 export function callError(callCode: number, callMessage?: string): CallError {
 	return Object.assign(alligatorError("call", callMessage ? `call ended with ${callCode}: ${callMessage}` : `call ended with ${callCode}`), { callCode, callMessage });
 }
 
+/** Is `e` a `CallError` (with `callCode`, if given)? */
 export function isCallError(e: unknown, callCode?: number): e is CallError {
 	return e instanceof Error && typeof (e as CallError).callCode === "number" && (callCode === undefined || (e as CallError).callCode === callCode);
 }
@@ -30,6 +35,10 @@ export type Handler = (call: Call, signal: AbortSignal) => Value | Promise<Value
  * the return value is the result.
  */
 export type StreamHandler = (call: Call, input: AsyncIterable<Value>, output: (value: Value) => Promise<void>, signal: AbortSignal) => Value | Promise<Value>;
+/**
+ * A method a node offers: name, ID, kind (default 0), `handler` for kind 0 and 4 or `stream`
+ * for kind 1 to 3, and optionally its description for `$describe` (7.2).
+ */
 export type ServiceMethod = { name: string; id: number; kind?: number; handler?: Handler; stream?: StreamHandler; describe?: { [key: string]: Value } };
 
 /** What a node offers: manifest, handlers and descriptions. */

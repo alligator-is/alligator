@@ -14,6 +14,10 @@ import { type AccessFact, parseAccess } from "./config-access.ts";
 // ---------------------------------------------------------------------------
 // Loading from the file system
 
+/**
+ * A loaded and checked node: absolute path of node.json, the configuration, the seed, the
+ * trusted roots (binary), the scopes of restricted roots and the local access facts.
+ */
 export type LoadedNode = {
 	path: string;
 	config: NodeConfigFile;

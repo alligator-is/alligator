@@ -11,6 +11,7 @@ import { alligatorError } from "./errors.ts";
 import { noiseHkdf, peerIdX25519, x25519Private, type PeerId, type Profile } from "./identity.ts";
 import type { KeyCache } from "./pq.ts";
 
+/** Noise protocol name (SPEC 4); the handshake hash starts from it (Noise 5.2). */
 export const NOISE_PROTOCOL = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 const MAX_NONCE = 0xffffffffffffffffn;
 const EMPTY = new Uint8Array(0);
@@ -21,6 +22,7 @@ export type CipherState = { k: Uint8Array | undefined; n: bigint };
 /** SymmetricState (Noise 5.2). */
 export type SymmetricState = { cs: CipherState; ck: Uint8Array; h: Uint8Array };
 
+/** An X25519 key pair. */
 export type KeyPair = { secretKey: Uint8Array; publicKey: Uint8Array };
 
 /** HandshakeState for IK (Noise 5.3). */
@@ -40,6 +42,10 @@ export type HandshakeState = {
 /** Keys after the handshake. */
 export type Transport = { send: CipherState; recv: CipherState; handshakeHash: Uint8Array };
 
+/**
+ * Settings of a handshake: profile and appKey (both go into the prologue), the own seed, and
+ * for the initiator the target's peer ID.
+ */
 export type HandshakeConfig = {
 	profile: Profile;
 	appKey: string;
@@ -77,10 +83,15 @@ function nonceBytes(n: bigint): Uint8Array {
 	return b;
 }
 
+/** A CipherState with key `k` (without one, encryption passes data through) and nonce 0 (Noise 5.1). */
 export function createCipherState(k?: Uint8Array): CipherState {
 	return { k, n: 0n };
 }
 
+/**
+ * `EncryptWithAd` (Noise 5.1): ChaCha20-Poly1305 with the next nonce; without a key the
+ * plaintext is returned unchanged. Throws when the nonces are used up.
+ */
 export function encryptWithAd(cs: CipherState, ad: Uint8Array, plaintext: Uint8Array): Uint8Array {
 	if (!cs.k) return plaintext.slice();
 	if (cs.n >= MAX_NONCE) throw alligatorError("nonce", "nonce exhausted");
@@ -89,6 +100,10 @@ export function encryptWithAd(cs: CipherState, ad: Uint8Array, plaintext: Uint8A
 	return out;
 }
 
+/**
+ * `DecryptWithAd` (Noise 5.1): ChaCha20-Poly1305 with the next nonce; without a key the
+ * ciphertext is returned unchanged. Throws on a wrong tag or when the nonces are used up.
+ */
 export function decryptWithAd(cs: CipherState, ad: Uint8Array, ciphertext: Uint8Array): Uint8Array {
 	if (!cs.k) return ciphertext.slice();
 	if (cs.n >= MAX_NONCE) throw alligatorError("nonce", "nonce exhausted");
@@ -160,6 +175,10 @@ export type RawHandshakeConfig = {
 	ephemeral?: Uint8Array;
 };
 
+/**
+ * Starts a handshake from raw keys: prologue, own static X25519 secret and, for the
+ * initiator, the target's static key (32 bytes).
+ */
 export function createHandshakeRaw(r: RawHandshakeConfig): HandshakeState {
 	const ss = initializeSymmetric(NOISE_PROTOCOL);
 	mixHash(ss, r.prologue);
@@ -181,6 +200,7 @@ export function createInitiator(c: HandshakeConfig): HandshakeState {
 	return createHandshake(c, true, peerIdX25519(c.remote));
 }
 
+/** Starts a handshake as responder; the initiator's identity comes with message 1. */
 export function createResponder(c: HandshakeConfig): HandshakeState {
 	return createHandshake(c, false, undefined);
 }

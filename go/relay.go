@@ -26,7 +26,8 @@ var RelayIDs = struct{ Reserve, Connect, Accept uint64 }{63, 64, 65}
 const (
 	// RelayMaxReservations and RelayMaxConnections are the limits of a relay (SPEC 9.2).
 	RelayMaxReservations = 128
-	RelayMaxConnections  = 256
+	// RelayMaxConnections: at most this many relayed connections at once (SPEC 9.2).
+	RelayMaxConnections = 256
 	// RelayRate: bytes per second and direction of a relayed connection (R6).
 	RelayRate = 1_000_000
 	// RelayReservation: a reservation ends after this long and is renewed (R3).

@@ -29,11 +29,15 @@ type AddrSource func(ctx context.Context, peer PeerID) [][]byte
 
 // Classes of the race (VM5); a smaller one starts first.
 const (
-	DialClassHint      = 0
-	DialClassLAN       = 1
-	DialClassDirect    = 2
+	DialClassHint = 0
+	// DialClassLAN: a direct address that is not public (LAN, loopback and the like).
+	DialClassLAN = 1
+	// DialClassDirect: a public direct address.
+	DialClassDirect = 2
+	// DialClassOpenRelay: a relay address whose relay is already connected.
 	DialClassOpenRelay = 3
-	DialClassRelay     = 4
+	// DialClassRelay: a relay address whose relay must be dialed first.
+	DialClassRelay = 4
 )
 
 const (

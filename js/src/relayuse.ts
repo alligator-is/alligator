@@ -20,6 +20,7 @@ import { connectHello } from "./transport.ts";
 
 /** Waiting after a failed reservation, doubling up to the maximum (U4). */
 export const RELAY_RETRY_MIN_MS = 10_000;
+/** Longest wait between two reservation attempts at a relay (5 min). */
 export const RELAY_RETRY_MAX_MS = 300_000;
 /** The most addresses of the own record (SPEC 2). */
 export const RECORD_MAX_ADDRS = 16;

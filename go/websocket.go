@@ -371,8 +371,11 @@ func (l *wsLink) SetWriteDeadline(t time.Time) error { return l.conn.SetWriteDea
 // the port is unknown (node.nat.observed answers null).
 type WSForwardedAddr struct{ IP netip.Addr }
 
+// Network returns "tcp", like the address of a direct TCP connection.
 func (a WSForwardedAddr) Network() string { return "tcp" }
-func (a WSForwardedAddr) String() string  { return a.IP.String() }
+
+// String returns the IP alone, without a port.
+func (a WSForwardedAddr) String() string { return a.IP.String() }
 
 // wsHead is a parsed HTTP head.
 type wsHead struct {

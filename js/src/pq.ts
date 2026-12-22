@@ -21,6 +21,7 @@ export type KeyCache = {
 	keys: Map<string, { ek: Uint8Array; used: number; knowsUs: boolean }>;
 };
 
+/** Creates an empty cache of static keys; `max` ≤ 0 means `DEFAULT_KEY_CACHE_SIZE`. */
 export function createKeyCache(max = DEFAULT_KEY_CACHE_SIZE): KeyCache {
 	return { max: max > 0 ? max : DEFAULT_KEY_CACHE_SIZE, tick: 0, keys: new Map() };
 }
@@ -82,6 +83,10 @@ function knowsUs(c: KeyCache, p: PeerId): boolean {
 /** Randomness for ML-KEM: from `cfg.kemRandom` (test vectors only, in order) or from the system. */
 export type KemRandom = { take(n: number): Uint8Array };
 
+/**
+ * Source of randomness for the ML-KEM steps of a handshake: from the system, or for test
+ * vectors from `cfg.kemRandom` in order (throws when it runs out).
+ */
 export function kemRandom(cfg: HandshakeConfig): KemRandom {
 	let off = 0;
 	return {
@@ -105,6 +110,10 @@ export const STATIC_KEY_FETCHED = "static-key-fetched";
 /** The responder does not know the initiator's static key; reconnect with static-ek-i. */
 export const STATIC_KEY_WANTED = "static-key-wanted";
 
+/**
+ * State of the initiator between HELLO_I and HELLO_R: the ephemeral ML-KEM decapsulation key
+ * and `ss-r` if it encapsulated to the responder's static key (SPEC 4.1).
+ */
 export type PqInitiator = { dk: Uint8Array; ssR?: Uint8Array };
 
 /** Sets the ML-KEM fields in HELLO_I. `sendOwn` forces static-ek-i. */

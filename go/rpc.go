@@ -14,19 +14,30 @@ import (
 
 // Error codes (SPEC 6.4).
 const (
-	CodeBadRequest     = 400
-	CodeForbidden      = 403
-	CodeNotFound       = 404
-	CodeTooMany        = 429
-	CodeGoingAway      = 421 // not run, the connection goes away (PLANUNG VM11)
-	CodeCanceled       = 499
+	CodeBadRequest = 400
+	// CodeForbidden: no permission for the call.
+	CodeForbidden = 403
+	// CodeNotFound: unknown method.
+	CodeNotFound = 404
+	// CodeTooMany: too many open calls (SPEC 6.5) or another limit reached.
+	CodeTooMany   = 429
+	CodeGoingAway = 421 // not run, the connection goes away (PLANUNG VM11)
+	// CodeCanceled: the caller aborted the call.
+	CodeCanceled = 499
+	// CodeInternal: the handler failed; received codes that must not be sent count as this.
 	CodeInternal       = 500
 	CodeConnectionLost = 502 // local only, never sent
-	CodeUnreachable    = 503
-	CodeTimeout        = 504 // handler too long or blocked sending too long (SPEC 4, 6.4)
-	FirstAppErrorCode  = 1000
-	DefaultMaxInbound  = 64
+	// CodeUnreachable: the target cannot be reached, e.g. no reservation at a relay (SPEC 13.3) or
+	// no provider for a balanced call (SPEC 13.5).
+	CodeUnreachable = 503
+	CodeTimeout     = 504 // handler too long or blocked sending too long (SPEC 4, 6.4)
+	// FirstAppErrorCode is the first code free for applications; 400–599 are reserved (SPEC 6.4).
+	FirstAppErrorCode = 1000
+	// DefaultMaxInbound is the default limit of open incoming calls per connection (SPEC 6.5).
+	DefaultMaxInbound = 64
+	// DefaultMaxOutbound is the default limit of own open calls per connection (SPEC 6.5).
 	DefaultMaxOutbound = 64
+	// DefaultIdleTimeout: a connection without open calls closes after this long (SPEC 9.2).
 	DefaultIdleTimeout = 5 * time.Minute
 	// DefaultPingAfter: calls open and nothing received for this long → $ping (SPEC 4).
 	DefaultPingAfter = 30 * time.Second

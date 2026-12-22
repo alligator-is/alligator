@@ -19,6 +19,10 @@ import type { PeerId } from "./identity.ts";
 import { isRelayed } from "./relay.ts";
 import { closeRpc, DEFAULT_DRAIN_GRACE_MS, drainRpc, GOAWAY, type RpcConn } from "./rpc.ts";
 
+/**
+ * Connections of a node grouped by peer ID, with the dial function for missing ones and the
+ * dials in progress.
+ */
 export type Pool = {
 	self: PeerId;
 	dial: (peer: PeerId) => Promise<RpcConn>;
@@ -30,8 +34,16 @@ export type Pool = {
 	closed: boolean;
 };
 
+/**
+ * Options of a pool: `drainGraceMs`, how long a drained connection without open calls waits
+ * before it closes (default `DEFAULT_DRAIN_GRACE_MS`).
+ */
 export type PoolOptions = { drainGraceMs?: number };
 
+/**
+ * Creates an empty pool for the node `self`; `dial` opens a connection to a peer when
+ * `poolGet` finds none.
+ */
 export function createPool(self: PeerId, dial: (peer: PeerId) => Promise<RpcConn>, opts: PoolOptions = {}): Pool {
 	return { self, dial, drainGraceMs: opts.drainGraceMs ?? DEFAULT_DRAIN_GRACE_MS, conns: new Map(), dialing: new Map(), closed: false };
 }

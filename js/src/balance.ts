@@ -14,6 +14,7 @@ import { alligatorError } from "./errors.ts";
 export const LOAD_STALE_MS = 30_000;
 /** Failures in a row that pause a provider, and how long (13.5). */
 export const FAILS_TO_PAUSE = 3;
+/** How long a provider stays paused after `FAILS_TO_PAUSE` failures in a row (ms, 13.5). */
 export const PAUSE_MS = 30_000;
 /** How long a provider is avoided after `429`. */
 export const AVOID_429_MS = 5_000;
@@ -24,14 +25,29 @@ export const EWMA_WEIGHT = 0.2;
 /** Retries at another provider per call (13.5). */
 export const MAX_RETRIES = 2;
 
+/** A resource that can decide the choice (`important` in `needs`). */
 export type Resource = "cpu" | "gpu" | "ram" | "net";
+/** All resources this version knows; others in `important` are skipped. */
 export const RESOURCES: readonly Resource[] = ["cpu", "gpu", "ram", "net"];
 
+/**
+ * A GPU in `hw`: VRAM in MB (rounded to 1024 MB), score (100 = reference) and the APIs it
+ * supports (e.g. `cuda`, `vulkan`, `webgpu`).
+ */
 export type Gpu = { vram: number; score: number; api: string[] };
+/**
+ * Equipment of a provider (`hw` in `node.load.*`, SPEC 13.5): CPU cores and score per core
+ * (100 = reference), total RAM in MB, GPUs and the connection's bandwidth `up`/`down` in KB/s.
+ */
 export type Hw = { cpu?: { cores?: number; score?: number }; ram?: number; gpu?: Gpu[]; net?: { up?: number; down?: number } };
 /** Free resources of a provider (`node.load.get`, items of `node.load.watch`); `cpu` optional since 0.63 (PLANUNG L7). */
 /** Free resources; what a node cannot measure it leaves out (`cpu`, `ram`, `net` optional since 0.63/0.64, PLANUNG L7, L11). */
 export type Load = { cpu?: number; ram?: number; net?: number; open: number; max: number; gpu?: number; vram?: number };
+/**
+ * A requirement under `must` or `should` (13.5): CPU (cores, score, free %), free RAM in MB,
+ * GPU (VRAM in MB, score, APIs, free %), bandwidth in KB/s (`up` free, `down` of the
+ * connection) and groups.
+ */
 export type Requirement = {
 	cpu?: { cores?: number; score?: number; free?: number };
 	ram?: number;
@@ -45,6 +61,10 @@ export type Requirement = {
 	/** Keys this version does not know (e.g. from a later version): under `must` never met, under `should` skipped (PLANUNG L8). */
 	unknown?: string[];
 };
+/**
+ * Needs of a method (`needs` in `$describe`, 13.5): `must` is a hard limit, `should` a soft
+ * one, `important` names the resources that decide the choice (default `["cpu"]`).
+ */
 export type Needs = { must?: Requirement; should?: Requirement; important?: Resource[] };
 
 /** What the caller knows about a provider. `load` with its age; `hw` holds while the connection does (PLANUNG L1). */
@@ -123,6 +143,7 @@ function strings(v: Value | undefined, what: string): string[] {
 export const GROUP_NAME = /^[A-Za-z0-9_.:\/-]{1,128}$/;
 /** Limits of `groups` in a requirement (PLANUNG GZ7). */
 export const MAX_GROUPS = 16;
+/** At most this many inner lists in `groups` (the AND form). */
 export const MAX_GROUP_LISTS = 8;
 
 function groupList(v: Value, what: string): string[] {
@@ -491,13 +512,19 @@ export function roundRobin(ranked: Ranked[], turn: number): Ranked | undefined {
 
 /** How a call at a provider ended, as far as the choice is concerned. */
 export type Outcome = "ok" | "conn" | "timeout" | "421" | "429" | "404" | "500" | "502" | "503" | "other";
+/**
+ * State of a provider: `ok`, `paused` after failures, `probe` (a single test call after the
+ * pause) or `avoid` after `429`.
+ */
 export type HealthState = "ok" | "paused" | "probe" | "avoid";
 type HealthEntry = { fails: number; pausedUntil?: number; probing?: boolean; avoidUntil?: number };
+/** Outcomes of the calls per provider (key: ID in hex), for the pauses after failures. */
 export type Health = Map<string, HealthEntry>;
 
 const COUNTS_AS_FAILURE: ReadonlySet<Outcome> = new Set(["conn", "timeout", "500", "502", "503"]);
 const hex = (id: Uint8Array) => Array.from(id, (b) => b.toString(16).padStart(2, "0")).join("");
 
+/** Creates an empty record of outcomes. */
 export function createHealth(): Health {
 	return new Map();
 }

@@ -16,6 +16,10 @@ import { connectHelloOnceVia, connectHelloVia, connectOpener, createFrameReader,
 
 export * from "./secure.ts";
 
+/**
+ * Options of the responder: handshake settings, the longest duration of the handshake
+ * (default `HANDSHAKE_TIMEOUT_MS`) and the random delay before closing silently.
+ */
 export type AcceptOptions = {
 	handshake: HandshakeConfig;
 	timeoutMs?: number;

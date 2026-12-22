@@ -26,14 +26,24 @@ import { KIND } from "./manifest.ts";
 import { multiaddrText } from "./multiaddr.ts";
 import { callError, openCalls, presentTokens, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
+/** Protocol version that `admin.status` reports. */
 export const ADMIN_VERSION = "alligator/2";
 /** IDs of the three methods if the caller chooses no others. */
 export const ADMIN_IDS = { status: 40, peers: 41, log: 42 } as const;
 /** A live stream may lag behind by at most this many items, otherwise it ends with 429. */
 export const ADMIN_LIVE_BACKLOG = 1024;
 
+/**
+ * A connection in `admin.peers`: the connection, the peer ID, its address (`ip:port`,
+ * `local` or `relay`), since when it is open (Unix time in ms) and the direction.
+ */
 export type PeerRecord = { conn: RpcConn; peer: Uint8Array; address: string; since: number; direction: "in" | "out" };
 
+/**
+ * What the admin API knows about the node: peer ID, profile, metadata level (SPEC 5.3),
+ * start time, audit log, open connections, live streams of `admin.peers`, reachability,
+ * relays and groups.
+ */
 export type AdminState = {
 	peerId: Uint8Array;
 	profile: Profile;
@@ -53,6 +63,11 @@ export type AdminState = {
 	groups?: () => string[];
 };
 
+/**
+ * Creates the admin state for the node with its peer ID, profile, metadata level (5.3)
+ * and optional audit log; uptime counts from now. Reachability starts as `unknown`,
+ * without connections or relays.
+ */
 export function createAdmin(o: { peerId: Uint8Array; profile: Profile; level: number; audit?: AuditLog; now?: () => number }): AdminState {
 	const now = o.now ?? Date.now;
 	return { peerId: o.peerId, profile: o.profile, level: o.level, started: now(), now, audit: o.audit, conns: new Map(), watchers: new Set(), reach: { state: "unknown", addrs: [] }, relays: [] };
@@ -124,6 +139,11 @@ export function peerValue(r: PeerRecord, end?: number): Value {
 /** Queue of a live stream: the producer appends, the handler sends with credit. */
 export type Feed = { items: Value[]; over: boolean; wake?: () => void };
 
+/**
+ * Appends an item to a live stream and wakes the sender. If `ADMIN_LIVE_BACKLOG` items
+ * are already waiting, the item is dropped and the stream is marked as overrun; it then
+ * ends with 429.
+ */
 export function push(f: Feed, v: Value): void {
 	if (f.items.length >= ADMIN_LIVE_BACKLOG) f.over = true;
 	else f.items.push(v);

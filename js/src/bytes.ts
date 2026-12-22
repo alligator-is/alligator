@@ -44,10 +44,12 @@ export function startsWith(a: Uint8Array, prefix: Uint8Array): boolean {
 	return a.length >= prefix.length && equalBytes(a.subarray(0, prefix.length), prefix);
 }
 
+/** Bytes as lowercase hex text. */
 export function toHex(b: Uint8Array): string {
 	return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+/** Bytes from hex text (upper or lower case); throws on an odd length or other characters. */
 export function fromHex(s: string): Uint8Array {
 	if (s.length % 2 !== 0 || /[^0-9a-f]/i.test(s)) throw new Error("invalid hex");
 	const out = new Uint8Array(s.length / 2);

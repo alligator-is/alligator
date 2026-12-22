@@ -33,12 +33,19 @@ import { inviteRenewDue } from "./invite-renew.ts";
 export const INVITE_DEVICES_FILE = "devices";
 /** Waiting messages to an own device (IG10): revoke a contact, report a lost device. */
 export const DEVICE_OP_REVOKE = 0;
+/** Waiting message: report a lost device (`node.devices.lost`). */
 export const DEVICE_OP_LOST = 1;
 /** IDs of the methods between own devices and to contacts (EL21). */
 export const METHOD_DEVICES_REVOKE = 75;
+/** `node.devices.lost [peer-id]`: an own device reports another own device as lost. */
 export const METHOD_DEVICES_LOST = 76;
+/** `node.invite.gone [peer-id]`: a contact learns that a device of its inviting node is lost. */
 export const METHOD_INVITE_GONE = 77;
 
+/**
+ * An own device in `invites/devices`: its peer ID, its invitation root, whether it is lost,
+ * and the messages still to deliver to it (`op` with the peer concerned).
+ */
 export type InviteDevice = { peer: PeerId; rootId: Uint8Array; lost: boolean; todo: Array<{ op: number; peer: PeerId }> };
 /** Own devices and the reports to contacts still to deliver (`gone`). */
 export type InviteDevices = { devices: InviteDevice[]; gone: Array<{ contact: PeerId; lost: PeerId }> };
@@ -48,6 +55,7 @@ export function encodeInviteDevices(d: InviteDevices): Uint8Array {
 	return encodeValue([d.devices.map((x) => [x.peer, x.rootId, x.lost, x.todo.map((t) => [t.op, t.peer])]), d.gone.map((g) => [g.contact, g.lost])]);
 }
 
+/** Reads the content of `invites/devices`; throws on an invalid file. */
 export function decodeInviteDevices(b: Uint8Array): InviteDevices {
 	const v = decodeValue(b);
 	const fail = () => new Error("invalid devices file");
@@ -91,6 +99,7 @@ export function loadInviteDevices(dir: string): InviteDevices {
 	}
 }
 
+/** Writes `invites/devices` atomically (via a temporary file), creating the directory if needed. */
 export function saveInviteDevices(dir: string, d: InviteDevices): void {
 	mkdirSync(join(dir, INVITE_DIR), { recursive: true, mode: 0o700 });
 	const file = join(dir, INVITE_DIR, INVITE_DEVICES_FILE);

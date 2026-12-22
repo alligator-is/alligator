@@ -27,7 +27,8 @@ const (
 	PunchAttempts = 3
 	// PunchPerCaller per minute and PunchParallel in the node (P4).
 	PunchPerCaller = 3
-	PunchParallel  = 4
+	// PunchParallel: at most this many hole punching attempts at once in the node (SPEC 13.4).
+	PunchParallel = 4
 	// PunchSyncWindow: node.nat.sync counts only this long after node.nat.punch (P4).
 	PunchSyncWindow = 10 * time.Second
 )

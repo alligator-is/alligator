@@ -24,6 +24,10 @@ import { ownDevices, fromGroup, refreshKnownPeers, devicesArg, renewForDevice } 
 
 /** Name and description of `node.invite.renew` (ID 66, PLANUNG EL17, IR1). */
 export const INVITE_RENEW = "node.invite.renew";
+/**
+ * Description of `node.invite.renew` for `$describe` (7.2): argument `[? token-ref]`,
+ * result `[root-id, token-result, ? devices]`.
+ */
 export const INVITE_RENEW_DESCRIBE: { [key: string]: Value } = {
 	desc: "renews the caller's token of an invitation in the last third of its validity (EL17)",
 	args: { t: "tuple", elems: [{ t: "bytes", opt: true, desc: "token-ref" }] },

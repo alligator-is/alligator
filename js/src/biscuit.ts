@@ -9,6 +9,7 @@ import { alligatorError } from "./errors.ts";
 
 /** Limits of the precheck (SPEC 9.2). */
 export type TokenLimits = { maxSize: number; maxBlocks: number };
+/** Recommended limits from SPEC 9.2: a token has at most 4096 bytes and 8 blocks. */
 export const DEFAULT_TOKEN_LIMITS: TokenLimits = { maxSize: 4096, maxBlocks: 8 };
 
 /** The only allowed block version (Datalog v3.0, SPEC 8.2). */

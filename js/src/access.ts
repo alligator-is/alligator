@@ -19,6 +19,10 @@ export const DEFAULT_TOKEN_STORE_SIZE = 10_000;
 /** Time until admission in closed mode (SPEC 8.10, 9.2). */
 export const DEFAULT_ADMISSION_MS = 10_000;
 
+/**
+ * Store of verified tokens under their token-ref: files in `dir`, or in memory without a
+ * directory; at most `max` entries, the least recently used are dropped.
+ */
 export type TokenStore = {
 	dir?: string;
 	max: number;
@@ -115,8 +119,17 @@ export function storeRemove(s: TokenStore, ref: Uint8Array): boolean {
 	return true;
 }
 
+/**
+ * Access mode of a node (SPEC 8.10): `closed` (the default) answers only admitted peers,
+ * `open` lets every peer call `$manifest` and `$describe`. The authorizer checks
+ * application methods the same way in both modes.
+ */
 export type AccessMode = "closed" | "open";
 
+/**
+ * Access state of a node, the same for all its connections: authorizer, mode, token
+ * store, the time allowed until admission and the open connections per peer.
+ */
 export type Access = {
 	authorizer: Authorizer;
 	mode: AccessMode;
@@ -133,6 +146,10 @@ export type Access = {
 	known?: Set<string>;
 };
 
+/**
+ * Creates the access state of a node. Defaults: mode `closed`, a token store in memory,
+ * `DEFAULT_ADMISSION_MS` until admission and `trustGroupsFrom` = all trusted roots.
+ */
 export function createAccess(authorizer: Authorizer, o: { mode?: AccessMode; store?: TokenStore; admissionMs?: number; trustGroupsFrom?: Uint8Array[] | null } = {}): Access {
 	return { authorizer, mode: o.mode ?? "closed", store: o.store ?? createTokenStore(), admissionMs: o.admissionMs ?? DEFAULT_ADMISSION_MS, conns: new Map(), trustGroupsFrom: o.trustGroupsFrom ?? null };
 }

@@ -27,8 +27,16 @@ import { installRpcParts } from "./rpc.ts";
 /** Poll interval per root (SPEC 8.8: at least every 15 min). */
 export const REVOCATION_POLL_MS = 15 * 60_000;
 
+/**
+ * Result of storing an entry: `ok`, `known` (this `seq` is already present), `expired`,
+ * `root` (root not configured) or `invalid`.
+ */
 export type RevocationResult = "ok" | "known" | "expired" | "root" | "invalid";
 
+/**
+ * Revocation state of one root: its ID and ML-DSA key, the highest `seq` seen, the gapless
+ * `seq` for the next poll, the stored entries and the polling state.
+ */
 export type RevocationRoot = {
 	rootId: Uint8Array;
 	rootPqKey?: Uint8Array;
@@ -49,6 +57,10 @@ export type RevocationRoot = {
 	pending?: { entries: Uint8Array[]; maxSeq: number; gapless: number };
 };
 
+/**
+ * Store of revocations per root (key: root ID hex), optionally with a directory for the
+ * files, and the poll interval in ms.
+ */
 export type RevocationStore = {
 	dir?: string;
 	pollMs: number;
@@ -80,6 +92,10 @@ export function loadRootPqKeys(dir: string, roots: Uint8Array[]): Map<string, Ui
 	return out;
 }
 
+/**
+ * A root whose revocations the store keeps: its root ID and, for a pq root, the ML-DSA-65 key
+ * if already known.
+ */
 export type RevocationRootConfig = { rootId: Uint8Array; rootPqKey?: Uint8Array };
 
 const nowSecs = (now: Date) => Math.floor(now.getTime() / 1000);

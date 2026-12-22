@@ -16,6 +16,7 @@ type CallError struct {
 	Message string
 }
 
+// Error returns "alligator: call ended with <code>", followed by the message if there is one.
 func (e *CallError) Error() string {
 	if e.Message == "" {
 		return fmt.Sprintf("alligator: call ended with %d", e.Code)

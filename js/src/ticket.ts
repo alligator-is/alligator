@@ -13,6 +13,10 @@ import { multiaddrComponents } from "./multiaddr.ts";
 /** Precedes every ticket (case-insensitive when reading). */
 export const TICKET_PREFIX = "alg1";
 
+/**
+ * Content of a ticket: peer ID, addresses (multiaddr bytes) and, in profile pq optionally,
+ * the static ML-KEM key.
+ */
 export type Ticket = { peerId: PeerId; addrs: Uint8Array[]; staticEk?: Uint8Array };
 
 const bad = () => alligatorError("ticket", "invalid ticket");

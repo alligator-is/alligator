@@ -24,6 +24,7 @@ type ProxyError struct {
 	Status int
 }
 
+// Error names the proxy and the status it refused CONNECT with, or says it gave no valid answer.
 func (e *ProxyError) Error() string {
 	if e.Status == 0 {
 		return fmt.Sprintf("alligator: proxy %s: no valid answer to CONNECT", e.Proxy)

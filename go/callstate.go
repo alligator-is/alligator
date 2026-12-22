@@ -62,6 +62,7 @@ type CallEvent struct {
 type AppEventType uint8
 
 const (
+	// AppNone: nothing for the application (the zero value).
 	AppNone      AppEventType = iota
 	AppItem                   // an ITEM (Value)
 	AppResult                 // result (Value)

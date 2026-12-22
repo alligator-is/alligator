@@ -15,7 +15,9 @@ import { compareBytes } from "./bytes.ts";
 import { encodeValue, type Value } from "./cbor.ts";
 import { parsePeerId } from "./identity.ts";
 
+/** Position in a value: field names and array or tuple indexes from the outside in. */
 export type SchemaPath = Array<string | number>;
+/** First violation of a schema: where it is and why (`type`, `enum`, `min`, `max`, `missing`, `unknown`). */
 export type SchemaError = { path: SchemaPath; reason: "type" | "enum" | "min" | "max" | "missing" | "unknown" };
 
 type Obj = { [key: string]: Value };
@@ -184,6 +186,7 @@ const CHILD_FOR: { [k: string]: string } = { items: "array", values: "map", fiel
  */
 export type SchemaFault = { path: SchemaPath; reason: "schema" | "t" | "key" | "value" | "missing" | "opt" };
 
+/** Checks a schema itself (7.2) and returns its first error, or `undefined` if it is valid. */
 export function schemaFault(schema: Value, path: SchemaPath = []): SchemaFault | undefined {
 	if (!isMap(schema)) return { path, reason: "schema" };
 	const t = get(schema, "t");

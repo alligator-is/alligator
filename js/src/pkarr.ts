@@ -109,7 +109,12 @@ export function createPkarr(id: Identity, kNet: Uint8Array, addrs: Uint8Array[],
 	return concatBytes(ed25519.sign(pkarrSignable(timestampUs, packet), id.seed), u64be(timestampUs), packet);
 }
 
+/**
+ * Why `openPkarr` rejects a payload, by the check that failed: size, signature, timestamp in
+ * the `future`, DNS packet, TXT record, decryption or ticket.
+ */
 export type PkarrError = "size" | "signature" | "future" | "dns" | "txt" | "decrypt" | "ticket";
+/** Result of `openPkarr`: the addresses with the timestamp (µs), or the reason for rejection. */
 export type PkarrResult = { addrs: Uint8Array[]; timestampUs: number } | { error: PkarrError };
 
 /** Checks size and signature of the payload (the relay does this too); returns timestamp and packet. */

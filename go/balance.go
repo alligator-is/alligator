@@ -21,13 +21,21 @@ import (
 
 // Constants of 13.5 and PLANUNG L6.
 const (
-	LoadStaleMs  = 30_000
+	// LoadStaleMs: a load report older than this (in ms) counts as unknown (13.5).
+	LoadStaleMs = 30_000
+	// FailsToPause: this many failures in a row pause a provider (13.5).
 	FailsToPause = 3
-	PauseMs      = 30_000
-	Avoid429Ms   = 5_000
+	// PauseMs is how long a provider stays paused, in ms; then one test call decides (13.5).
+	PauseMs = 30_000
+	// Avoid429Ms is how long a provider is avoided after 429, in ms (13.5).
+	Avoid429Ms = 5_000
+	// MeasuredFrom: from this many calls on, the measured duration replaces the estimate (13.5).
 	MeasuredFrom = 5
-	EwmaWeight   = 0.2
-	MaxRetries   = 2
+	// EwmaWeight is the weight of a new duration in the moving average (13.5):
+	// new = old + 0.2 × (measured − old).
+	EwmaWeight = 0.2
+	// MaxRetries: at most this many retries at another provider, within the call's deadline (13.5).
+	MaxRetries = 2
 )
 
 // ErrBalanceFormat: load, hw or needs do not have the form of 13.5.
@@ -36,17 +44,21 @@ var ErrBalanceFormat = errors.New("alligator: balance-format")
 // Resources that can decide the choice.
 var Resources = []string{"cpu", "gpu", "ram", "net"}
 
+// Gpu is one graphics card in Hw: VRAM in MB, score (100 = reference) and the APIs it supports,
+// such as "cuda" or "vulkan".
 type Gpu struct {
 	Vram  uint64   `json:"vram"`
 	Score uint64   `json:"score"`
 	API   []string `json:"api"`
 }
 
+// HwCPU is the processor in Hw: number of cores and score per core (100 = reference).
 type HwCPU struct {
 	Cores *uint64 `json:"cores,omitempty"`
 	Score *uint64 `json:"score,omitempty"`
 }
 
+// HwNet is the network link in Hw: upload and download in KB/s.
 type HwNet struct {
 	Up   uint64 `json:"up"`
 	Down uint64 `json:"down"`
@@ -72,12 +84,16 @@ type Load struct {
 	Vram *uint64 `json:"vram,omitempty"`
 }
 
+// ReqCPU is the CPU part of a Requirement: at least Cores cores, Score points per core and Free
+// percent free CPU; nil fields are not required.
 type ReqCPU struct {
 	Cores *uint64 `json:"cores,omitempty"`
 	Score *uint64 `json:"score,omitempty"`
 	Free  *uint64 `json:"free,omitempty"`
 }
 
+// ReqGPU is the GPU part of a Requirement: at least Vram MB, Score points, one of the APIs in API
+// and Free percent free GPU; nil or empty fields are not required.
 type ReqGPU struct {
 	Vram  *uint64  `json:"vram,omitempty"`
 	Score *uint64  `json:"score,omitempty"`
@@ -85,6 +101,8 @@ type ReqGPU struct {
 	Free  *uint64  `json:"free,omitempty"`
 }
 
+// ReqNet is the network part of a Requirement in KB/s: Up is compared with the free bandwidth of
+// the load report, Down with the link (Hw.Net.Down).
 type ReqNet struct {
 	Up   *uint64 `json:"up,omitempty"`
 	Down *uint64 `json:"down,omitempty"`
@@ -260,7 +278,8 @@ var GroupName = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{1,128}$`)
 
 // Limits of groups in a requirement (PLANUNG GZ7).
 const (
-	MaxGroups     = 16
+	MaxGroups = 16
+	// MaxGroupLists: at most this many inner lists in groups; MaxGroups bounds all names (13.5).
 	MaxGroupLists = 8
 )
 
@@ -1000,6 +1019,7 @@ type healthEntry struct {
 // Health notes per provider how its calls ended (outcomes: ok, conn, timeout, 429, 404, 500, 502, 503, other).
 type Health struct{ m map[string]*healthEntry }
 
+// NewHealth returns an empty Health: no provider has failures yet.
 func NewHealth() *Health { return &Health{m: map[string]*healthEntry{}} }
 
 func (h *Health) entry(id []byte) *healthEntry {

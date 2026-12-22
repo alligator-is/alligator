@@ -3,6 +3,7 @@ import { concatBytes } from "./bytes.ts";
 import { decodeSequence, encodeValue, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 
+/** A frame of the data phase (SPEC 6.1), one variant per frame type. */
 export type Frame =
 	| { type: "notify"; method: number; args: Value[] }
 	| { type: "call"; id: number; method: number; args: Value[] }

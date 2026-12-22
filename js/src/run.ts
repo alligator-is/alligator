@@ -44,6 +44,10 @@ import type { Value } from "./cbor.ts";
 import { localConn, poolConns, poolPeek } from "./pool.ts";
 import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerRelay, type ConnectOptions, type PeerState } from "./connmgr.ts";
 
+/**
+ * What `runNode` adds to the configuration in node.json: the node's own methods, hooks for
+ * handler errors, invitations and peer states, and settings for tests.
+ */
 export type RunOptions = {
 	/** The node's own functions and streams (IDs from 8, SPEC 7.1). */
 	methods?: ServiceMethod[];
@@ -74,6 +78,7 @@ export type RunOptions = {
 	mdnsTest?: { bind?: { host: string; port: number }; to?: { host: string; port: number }; timeoutMs?: number };
 };
 
+/** A running node: its identity, where it listens, and functions to dial, call and close it. */
 export type RunningNode = {
 	peerId: PeerId;
 	/** Peer-ID in text form (11.2). */
@@ -198,10 +203,13 @@ export function nodeHolePunch(n: RunningNode, relayed: RpcConn, signal?: AbortSi
 	return n.holePunch(relayed, signal);
 }
 
-/** Starts the node described by `path` and returns when it listens everywhere. */
 /** Name prefixes that belong to the node itself (SPEC 7.1): own methods must not use them. */
 export const NODE_PREFIXES = ["admin.", "node."];
 
+/**
+ * Starts the node described by `path` and returns when it listens everywhere. On an error
+ * everything started so far is stopped again.
+ */
 export async function runNode(path: string, opts: RunOptions = {}): Promise<RunningNode> {
 	for (const m of opts.methods ?? []) {
 		const p = NODE_PREFIXES.find((x) => m.name.startsWith(x));

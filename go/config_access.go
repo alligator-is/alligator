@@ -21,6 +21,7 @@ type AccessError struct {
 	Msg  string
 }
 
+// Error returns "access.datalog, line N: <reason>".
 func (e *AccessError) Error() string {
 	return fmt.Sprintf("access.datalog, line %d: %s", e.Line, e.Msg)
 }

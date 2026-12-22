@@ -21,12 +21,16 @@ const (
 	ReachMaxCandidates = 8
 	// ReachEvery: a new check after this long, after unknown already after ReachRetry (E1).
 	ReachEvery = 30 * time.Minute
+	// ReachRetry: after the result unknown, the next check comes after this long (SPEC 13.2).
 	ReachRetry = 5 * time.Minute
 	// ReachTick: how often the node looks whether a check is due (no traffic, E1).
 	ReachTick = 30 * time.Second
 
-	ReachPublic  = "public"
+	// ReachPublic: a candidate is reachable; the node publishes direct addresses (SPEC 13.2).
+	ReachPublic = "public"
+	// ReachPrivate: all checked candidates are unreachable; the node publishes relay addresses.
 	ReachPrivate = "private"
+	// ReachUnknown: nothing decided; the node publishes direct and relay addresses.
 	ReachUnknown = "unknown"
 )
 

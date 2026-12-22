@@ -37,8 +37,14 @@ export type Identity = {
 	peerId: PeerId;
 };
 
+/** Prefix of a peer ID in profile classic: multicodec ed25519-pub (SPEC 1). */
 export const PREFIX_CLASSIC = Uint8Array.of(0xed, 0x01);
+/** Prefix of a peer ID in profile pq: multicodec `0x300001` as varint (SPEC 1). */
 export const PREFIX_PQ = Uint8Array.of(0x81, 0x80, 0xc0, 0x01);
+/**
+ * Length of a peer ID in bytes per profile: prefix and Ed25519 key, in pq also the
+ * BLAKE2s-256 hash of the static ML-KEM key (SPEC 1).
+ */
 export const PEER_ID_LENGTH = { classic: 34, pq: 68 } as const;
 const MLKEM_LABEL = new TextEncoder().encode("alligator/2 mlkem");
 
@@ -159,10 +165,12 @@ export function peerIdText(p: PeerId): string {
 	return "b" + base32Encode(p);
 }
 
+/** Profile of a valid peer ID, by its length. */
 export function peerIdProfile(p: PeerId): Profile {
 	return p.length === PEER_ID_LENGTH.classic ? "classic" : "pq";
 }
 
+/** The Ed25519 public key (32 bytes) contained in a valid peer ID. */
 export function peerIdEd25519(p: PeerId): Uint8Array {
 	return peerIdProfile(p) === "classic" ? p.subarray(2) : p.subarray(4, 36);
 }

@@ -23,6 +23,7 @@ import { connectHello, type SecureConn } from "./transport.ts";
 export const RELAY_IDS = { reserve: 63, connect: 64, accept: 65 } as const;
 /** Limits of a relay (SPEC 9.2). */
 export const RELAY_MAX_RESERVATIONS = 128;
+/** Most connections a relay forwards at the same time; above it `ERROR 429`. */
 export const RELAY_MAX_CONNECTIONS = 256;
 /** Bytes per second and direction of a relayed connection (R6). */
 export const RELAY_RATE = 1_000_000;

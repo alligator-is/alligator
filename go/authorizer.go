@@ -611,7 +611,6 @@ func RemovePeer(az *Authorizer, peer []byte) {
 	az.clearPeerCache(p)
 }
 
-// Revoke takes in revocations: affected tokens are dropped, the cache is cleared (8.5, 8.8).
 // ForgetRevoked forgets revoked IDs whose entry was deleted after until (8.8): the
 // token has expired anyway then, and the list does not grow forever.
 func ForgetRevoked(az *Authorizer, ids [][]byte) {
@@ -626,6 +625,7 @@ func ForgetRevoked(az *Authorizer, ids [][]byte) {
 	az.clearCaches()
 }
 
+// Revoke takes in revocations: affected tokens are dropped, the cache is cleared (8.5, 8.8).
 func Revoke(az *Authorizer, ids [][]byte) {
 	az.mu.Lock()
 	defer az.mu.Unlock()

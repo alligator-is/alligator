@@ -30,22 +30,35 @@ var (
 )
 
 const (
+	// PeerIDLenClassic is the length of a peer ID in profile classic: prefix and Ed25519 key.
 	PeerIDLenClassic = 34
-	PeerIDLenPQ      = 68
-	mlkemLabel       = "alligator/2 mlkem"
+	// PeerIDLenPQ is the length of a peer ID in profile pq: prefix, Ed25519 key and BLAKE2s-256 of
+	// the ML-KEM key (SPEC 1).
+	PeerIDLenPQ = 68
+	mlkemLabel  = "alligator/2 mlkem"
 )
 
 var (
-	ErrPeerIDLength     = errors.New("alligator: peer ID has wrong length")
-	ErrPeerIDPrefix     = errors.New("alligator: peer ID has unknown prefix")
-	ErrPeerIDText       = errors.New("alligator: text form of the peer ID invalid")
-	ErrKeyInvalidPoint  = errors.New("alligator: Ed25519 key is not a curve point")
-	ErrKeyNonCanonical  = errors.New("alligator: Ed25519 key not canonically encoded")
-	ErrKeySmallOrder    = errors.New("alligator: Ed25519 key has small order")
-	ErrKeyTorsion       = errors.New("alligator: Ed25519 key has a torsion component")
-	ErrStaticKeyHash    = errors.New("alligator: static ML-KEM key does not match the peer ID")
+	// ErrPeerIDLength: a binary peer ID whose length does not fit its prefix (34 or 68 bytes).
+	ErrPeerIDLength = errors.New("alligator: peer ID has wrong length")
+	// ErrPeerIDPrefix: a binary peer ID with a prefix of neither profile.
+	ErrPeerIDPrefix = errors.New("alligator: peer ID has unknown prefix")
+	// ErrPeerIDText: the text form is not "b" + canonical base32 of a peer ID.
+	ErrPeerIDText = errors.New("alligator: text form of the peer ID invalid")
+	// ErrKeyInvalidPoint: the Ed25519 public key does not decode to a curve point.
+	ErrKeyInvalidPoint = errors.New("alligator: Ed25519 key is not a curve point")
+	// ErrKeyNonCanonical: the Ed25519 public key is not canonically encoded (y ≥ p).
+	ErrKeyNonCanonical = errors.New("alligator: Ed25519 key not canonically encoded")
+	// ErrKeySmallOrder: the Ed25519 public key is a point of small order (SPEC 1).
+	ErrKeySmallOrder = errors.New("alligator: Ed25519 key has small order")
+	// ErrKeyTorsion: the Ed25519 public key has a torsion component, [L]A ≠ O (SPEC 1).
+	ErrKeyTorsion = errors.New("alligator: Ed25519 key has a torsion component")
+	// ErrStaticKeyHash: a static ML-KEM key that does not match the hash in the peer ID.
+	ErrStaticKeyHash = errors.New("alligator: static ML-KEM key does not match the peer ID")
+	// ErrStaticKeyProfile: a static ML-KEM key for a peer ID of profile classic, which has none.
 	ErrStaticKeyProfile = errors.New("alligator: peer ID in profile classic has no ML-KEM key")
-	ErrSeedLength       = errors.New("alligator: seed must be 32 bytes long")
+	// ErrSeedLength: a seed that is not 32 bytes long.
+	ErrSeedLength = errors.New("alligator: seed must be 32 bytes long")
 )
 
 var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)

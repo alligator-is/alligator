@@ -35,11 +35,16 @@ const (
 	MaxInviteLabel = 64
 	// Defaults and ranges of an invitation and its tokens in seconds (EL5).
 	DefaultInviteExpiresS = 86_400
-	MinInviteExpiresS     = 60
-	MaxInviteExpiresS     = 30 * 86_400
-	DefaultInviteValidS   = 90 * 86_400
-	MinInviteValidS       = 3_600
-	MaxInviteValidS       = 90 * 86_400
+	// MinInviteExpiresS is the shortest time in seconds until an invitation expires (1 minute).
+	MinInviteExpiresS = 60
+	// MaxInviteExpiresS is the longest time in seconds until an invitation expires (30 days).
+	MaxInviteExpiresS = 30 * 86_400
+	// DefaultInviteValidS is the default validity in seconds of a redemption's tokens (90 days).
+	DefaultInviteValidS = 90 * 86_400
+	// MinInviteValidS is the shortest validity in seconds of a redemption's tokens (1 hour).
+	MinInviteValidS = 3_600
+	// MaxInviteValidS is the longest validity in seconds of a redemption's tokens (90 days).
+	MaxInviteValidS = 90 * 86_400
 )
 
 // RootKey is a root with its private keys, as the node holds its invitation root (EL2):

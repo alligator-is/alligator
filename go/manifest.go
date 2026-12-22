@@ -24,19 +24,26 @@ const (
 
 // IDs of the protocol methods (SPEC 7.1). 0–7 are reserved, applications start at 8.
 const (
-	MethodManifest    = 0
-	MethodToken       = 1
-	MethodLookup      = 2
+	MethodManifest = 0
+	// MethodToken is $token: fetches a token by its ref (SPEC 8.7).
+	MethodToken = 1
+	// MethodLookup is $lookup: the address record of a peer (SPEC 2).
+	MethodLookup = 2
+	// MethodRevocations is $revocations: revocation entries of a root after a seq (SPEC 8.8).
 	MethodRevocations = 3
-	MethodDescribe    = 4
-	MethodPresent     = 5
-	MethodPing        = 6       // sign of life while calls are open (SPEC 4, 7.1): [] → null
-	MethodInvite      = 7       // redeem an invitation (PLANUNG EL9)
-	MethodGoaway      = 1 << 20 // NOTIFY [reason]: the sender closes, later CALLs get 421 (PLANUNG VM11)
-	FirstAppMethodID  = 8
+	// MethodDescribe is $describe: descriptions and argument schemas of the methods (SPEC 7.2).
+	MethodDescribe = 4
+	// MethodPresent is $present: hands in further tokens during a connection (SPEC 8.7).
+	MethodPresent = 5
+	MethodPing    = 6       // sign of life while calls are open (SPEC 4, 7.1): [] → null
+	MethodInvite  = 7       // redeem an invitation (PLANUNG EL9)
+	MethodGoaway  = 1 << 20 // NOTIFY [reason]: the sender closes, later CALLs get 421 (PLANUNG VM11)
+	// FirstAppMethodID is the first ID for application methods.
+	FirstAppMethodID = 8
 	// ProtocolIDsFirst to ProtocolIDsLast also belong to the protocol (PLANUNG EL22).
 	ProtocolIDsFirst = 1 << 20
-	ProtocolIDsLast  = 1<<21 - 1
+	// ProtocolIDsLast is the last ID of the upper protocol range, 2^21 − 1.
+	ProtocolIDsLast = 1<<21 - 1
 )
 
 // IsProtocolID: 0–7 or 2^20 to 2^21 − 1, never in a manifest (SPEC 7, PLANUNG EL22).

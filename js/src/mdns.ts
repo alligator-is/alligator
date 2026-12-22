@@ -18,8 +18,11 @@ import { base32Encode, concatBytes } from "./bytes.ts";
 import { ip6Bytes } from "./multiaddr.ts";
 import type { PeerId } from "./identity.ts";
 
+/** IPv4 multicast group of mDNS (RFC 6762). */
 export const MDNS_GROUP = "224.0.0.251";
+/** UDP port of mDNS. */
 export const MDNS_PORT = 5353;
+/** Service name of Alligator in mDNS; the instance is `<bid>._alligator._tcp.local`. */
 export const MDNS_SERVICE = "_alligator._tcp.local";
 /** TTL of the answers in seconds (legacy unicast: at most 10). */
 export const MDNS_TTL = 10;
@@ -30,6 +33,7 @@ export const MDNS_MAX_ADDRS = 16;
 /** At most this many answers per second and responder. */
 export const MDNS_REPLIES_PER_S = 20;
 
+/** DNS record types used here (RFC 1035, 2782, 3596): A, TXT, AAAA, SRV and ANY. */
 export const DNS_TYPE = { a: 1, txt: 16, aaaa: 28, srv: 33, any: 255 } as const;
 const CLASS_IN = 1;
 const QU = 0x8000;
@@ -51,14 +55,23 @@ export function blindedId(kNet: Uint8Array, peer: PeerId, day: number): string {
 	return base32Encode(blake2s(concatBytes(enc.encode("mdns"), peer, d), { key: kNet, dkLen: 16 }));
 }
 
+/** Instance name for a blinded ID: `<bid>._alligator._tcp.local`, the name of the SRV record. */
 export const mdnsInstance = (bid: string) => `${bid}.${MDNS_SERVICE}`;
+/** Host name for a blinded ID: `<bid>.local`, the target of the SRV record and the name of A/AAAA. */
 export const mdnsHost = (bid: string) => `${bid}.local`;
 
 // ---------- DNS messages (RFC 1035), only what mDNS needs here ----------
 
+/** A question of a DNS message: name, type and class (the top bit of `cls` is the QU bit of mDNS). */
 export type DnsQuestion = { name: string; type: number; cls: number };
+/** Data of an SRV record (RFC 2782): priority, weight, port and target host. */
 export type DnsSrv = { priority: number; weight: number; port: number; target: string };
+/**
+ * A resource record: name, type, class, TTL in seconds and the raw data; for SRV also the
+ * parsed fields in `srv`, which are encoded instead of `data`.
+ */
 export type DnsRecord = { name: string; type: number; cls: number; ttl: number; data: Uint8Array; srv?: DnsSrv };
+/** A DNS message (RFC 1035 4.1): ID, flags and the four sections. */
 export type DnsMessage = { id: number; flags: number; questions: DnsQuestion[]; answers: DnsRecord[]; authorities: DnsRecord[]; additionals: DnsRecord[] };
 
 /** Compare names: ASCII case-insensitive (RFC 1035 2.3.3). */
@@ -268,8 +281,10 @@ export function localIps(listenHost: string): Uint8Array[] {
 	return out.filter((x) => x);
 }
 
+/** A running mDNS responder: the UDP port it listens on and `close` to stop it. */
 export type MdnsResponder = { port: number; close: () => void };
 
+/** Options of `serveMdns`: network key, own peer ID, TCP port and the own IPs to announce. */
 export type MdnsServeOptions = {
 	kNet: Uint8Array;
 	peer: PeerId;
@@ -311,6 +326,7 @@ export function serveMdns(o: MdnsServeOptions): Promise<MdnsResponder> {
 	});
 }
 
+/** Options of `findMdns`: network key, the peer searched for, timeout (default 3 s) and cancellation. */
 export type MdnsFindOptions = {
 	kNet: Uint8Array;
 	peer: PeerId;

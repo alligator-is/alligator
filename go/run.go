@@ -107,11 +107,11 @@ type RunningNode struct {
 // serveFunc is ServeListener or ServeLocal.
 type serveFunc func(context.Context, net.Listener, *Service, NodeConfig) error
 
-// RunNode starts the node described by path and returns when it listens everywhere. On
-// an error everything started so far is stopped again.
 // NodePrefixes are name prefixes that belong to the node itself (SPEC 7.1).
 var NodePrefixes = []string{"admin.", "node."}
 
+// RunNode starts the node described by path and returns when it listens everywhere. On an error
+// everything started so far is stopped again.
 func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	for _, m := range opts.Methods {
 		for _, p := range NodePrefixes {

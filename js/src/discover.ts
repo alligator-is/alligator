@@ -65,6 +65,10 @@ type QueueClass = { v6: Uint8Array[]; v4: Uint8Array[]; next6: boolean };
 /** Addresses not yet started, by class (VM5). */
 export type DialQueue = { classes: QueueClass[]; seen: Set<string>; openRelay: (relay: PeerId) => boolean };
 
+/**
+ * Creates an empty queue. `openRelay` tells whether a connection to a relay is already open
+ * (its addresses then come before other relayed ones); by default none is.
+ */
 export function createDialQueue(openRelay: (relay: PeerId) => boolean = () => false): DialQueue {
 	return { classes: Array.from({ length: 5 }, () => ({ v6: [], v4: [], next6: true })), seen: new Set(), openRelay };
 }

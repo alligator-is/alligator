@@ -11,6 +11,7 @@ import (
 
 var prefixRootPQ = []byte{0x82, 0x80, 0xc0, 0x01}
 
+// ErrRootID: a root ID with unknown prefix, wrong length or invalid key, or invalid text form.
 var ErrRootID = errors.New("alligator: invalid root ID")
 
 // ParseRootID checks a binary root ID and returns a copy.

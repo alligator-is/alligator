@@ -25,9 +25,14 @@ const (
 )
 
 var (
-	ErrFrameLength     = errors.New("alligator: invalid length in length prefix")
+	// ErrFrameLength: a Noise message of length 0 or above MaxNoiseMessage, in the length prefix or
+	// when sending (SPEC 3).
+	ErrFrameLength = errors.New("alligator: invalid length in length prefix")
+	// ErrMessageTooLarge: a plaintext above MaxPlaintext (65519 bytes) does not fit one message.
 	ErrMessageTooLarge = errors.New("alligator: plaintext larger than 65519 bytes")
-	ErrConnection      = errors.New("alligator: connection error")
+	// ErrConnection: the connection failed (MAC error, invalid length, broken transport) and is
+	// closed (SPEC 5.1).
+	ErrConnection = errors.New("alligator: connection error")
 )
 
 // WriteFrame writes a Noise message with 2-byte length (big endian) (SPEC 3).

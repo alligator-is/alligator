@@ -105,6 +105,9 @@ func recordArg(dir string, v any) (InviteRecord, bool, error) {
 	return r, err == nil, nil
 }
 
+// AdminInviteMethods returns admin.invites.* of a node from node.json with the IDs in ids, plus
+// node.invite.renew and node.devices.* on a node with invite, and node.invite.gone. dial is the
+// node's own dialing for admin.invites.accept; with nil, .accept answers 503.
 func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, dial InviteDial) []ServiceMethod {
 	dir := filepath.Dir(n.Path)
 	call := func(name string, id uint64, argc int, usage string, f func(args []any) (any, error)) ServiceMethod {

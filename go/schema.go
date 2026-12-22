@@ -28,6 +28,7 @@ type SchemaError struct {
 	Root   string
 }
 
+// Error returns the message of SchemaMessage, e.g. "args[0].x: unknown".
 func (e *SchemaError) Error() string { return SchemaMessage(e) }
 
 // schemaGet reads a key of a schema (Go literal or decoded).

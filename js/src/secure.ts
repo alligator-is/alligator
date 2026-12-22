@@ -14,10 +14,13 @@ import { createIdentity, type PeerId } from "./identity.ts";
 import { kemRandom, pqFinishInitiator, pqHelloI, STATIC_KEY_FETCHED, STATIC_KEY_WANTED, type PqInitiator } from "./pq.ts";
 import { createInitiator, decryptWithAd, encryptWithAd, readHandshake, remoteStatic, writeHandshake, type HandshakeConfig, type Transport } from "./noise.ts";
 
+/** Largest Noise message in bytes, the limit of the 2-byte length prefix (SPEC 3). */
 export const MAX_NOISE_MESSAGE = 65535;
 /** Largest plaintext of a transport message (SPEC 5). */
 export const MAX_PLAINTEXT = MAX_NOISE_MESSAGE - 16;
+/** Longest duration of a handshake including the HELLOs (SPEC 9.2). */
 export const HANDSHAKE_TIMEOUT_MS = 10_000;
+/** Longest random wait of the responder before it closes silently after a failed handshake (SPEC 4). */
 export const MAX_FAILURE_DELAY_MS = 1_000;
 /**
  * Not yet decrypted bytes above which the socket is no longer read. Small
@@ -66,6 +69,7 @@ export function mayInitiate(conn: SecureConn): boolean {
 /** Opens the byte stream of one attempt and runs the handshake as initiator; returns HELLO_R. */
 export type Dial = (cfg: HandshakeConfig, hello: Uint8Array, timeoutMs: number, signal?: AbortSignal) => Promise<{ conn: SecureConn; hello: Uint8Array }>;
 
+/** The error of a failed connection (MAC error, invalid length, broken transport, SPEC 5.1). */
 export function connectionError() {
 	return alligatorError("connection", "connection error");
 }
@@ -80,6 +84,10 @@ export function encodeFrame(msg: Uint8Array): Uint8Array {
 	return out;
 }
 
+/**
+ * Starts reading length-prefixed Noise messages from the socket. A length of 0 destroys the
+ * socket; above `MAX_BUFFERED` unread bytes the socket is paused.
+ */
 export function createFrameReader(socket: Socket): FrameReader {
 	const r: FrameReader = { socket, pending: EMPTY, messages: [], buffered: 0, waiters: [], error: undefined };
 	socket.on("data", (chunk: Uint8Array) => onData(r, chunk));
@@ -130,6 +138,10 @@ export function readFrame(r: FrameReader): Promise<Uint8Array> {
 	return new Promise((resolve, reject) => r.waiters.push({ resolve, reject }));
 }
 
+/**
+ * Waits for `p` at most `ms` and until `signal` aborts; otherwise destroys the socket and
+ * throws `handshake`.
+ */
 export function withTimeout<T>(p: Promise<T>, ms: number, socket: Socket, signal?: AbortSignal): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let onAbort: (() => void) | undefined;
@@ -165,6 +177,10 @@ export async function connectOpener(o: Opener, cfg: HandshakeConfig, hello: Uint
 	}
 }
 
+/**
+ * Runs the Noise handshake as initiator once `opened` resolves: sends message 1 with
+ * `hello`, reads message 2. Returns the connection and the responder's HELLO payload.
+ */
 export async function initiate(socket: Socket, reader: FrameReader, opened: Promise<void>, cfg: HandshakeConfig, hello: Uint8Array) {
 	await opened;
 	const hs = createInitiator(cfg);
@@ -205,6 +221,7 @@ export async function recv(conn: SecureConn): Promise<Uint8Array> {
 	}
 }
 
+/** Ends the connection (closes the sending side of the socket). */
 export function close(conn: SecureConn): void {
 	conn.socket.end();
 }

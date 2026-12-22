@@ -15,6 +15,7 @@ import { blake2s } from "@noble/hashes/blake2.js";
 import { decodeSequencePrefix, decodeValue, encodeValue, type Value } from "./cbor.ts";
 import { installRpcParts } from "./rpc.ts";
 
+/** One day in milliseconds. */
 export const DAY_MS = 86_400_000;
 /** Retention period for entries and rotation of the log-key (14.3). */
 export const AUDIT_KEEP_MS = 30 * DAY_MS;
@@ -28,8 +29,18 @@ export const AUDIT_MEMORY = 10_000;
 /** forbidden: 403; token: invalid token; conn: connection error; rejected: rejected; invite: redemption of an invitation (EL19); dropped: rate limit. */
 export type AuditKind = "forbidden" | "token" | "conn" | "rejected" | "invite" | "dropped";
 
+/**
+ * An entry of the audit log: time (Unix time in ms), kind, the peer's pseudonym
+ * (16 bytes) or `null`, the canonical IP address (truncated after 7 days) or `null`, and
+ * a detail text.
+ */
 export type AuditEntry = { time: number; kind: AuditKind; peer: Uint8Array | null; ip: string | null; detail: string };
 
+/**
+ * Audit log of a node: daily files in `dir` (or memory only), rate limit per second,
+ * log-keys for the pseudonyms, the latest `AUDIT_MEMORY` entries and the listeners of
+ * `admin.log`.
+ */
 export type AuditLog = {
 	dir?: string;
 	rate: number;
@@ -117,12 +128,14 @@ export function truncateIp(ip: string): string {
 	return `${formatIpv6([g[0]!, g[1]!, g[2]!, 0, 0, 0, 0, 0])}/48`;
 }
 
+/** Entry as CBOR value `[time-ms, kind, peer / null, ip / null, detail]`, as stored in the daily files. */
 export function auditEntryValue(e: AuditEntry): Value {
 	return [e.time, e.kind, e.peer, e.ip, e.detail];
 }
 
 const KINDS = new Set(["forbidden", "token", "conn", "rejected", "invite", "dropped"]);
 
+/** Reads an entry from its CBOR value; `undefined` if the value is not a valid entry. */
 export function auditEntryFromValue(v: Value): AuditEntry | undefined {
 	if (!Array.isArray(v) || v.length !== 5) return undefined;
 	const [time, kind, peer, ip, detail] = v;

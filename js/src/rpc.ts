@@ -29,8 +29,11 @@ export { type RpcParts, installRpcParts, admitIfTokens, INVITE_REST_MS, lookupPe
 
 export { CODE, FIRST_APP_ERROR_CODE, receivedCode, sendableCode } from "./callstate.ts";
 
+/** Default limit of open incoming calls per connection (SPEC 6.5). */
 export const DEFAULT_MAX_INBOUND = 64;
+/** Default limit of own open calls per connection; further ones wait (SPEC 6.5). */
 export const DEFAULT_MAX_OUTBOUND = 64;
+/** A connection without open calls closes after this long (SPEC 9.2). */
 export const DEFAULT_IDLE_TIMEOUT_MS = 5 * 60_000;
 /** Calls open and nothing received for this long → `$ping` (SPEC 4, PLANUNG LB2). */
 export const DEFAULT_PING_AFTER_MS = 30_000;
@@ -41,6 +44,10 @@ export const DEFAULT_HANDLER_TIMEOUT_MS = 5 * 60_000;
 /** Byte budget per connection for ITEMs not yet taken (SPEC 6.5, 9.2). */
 export const DEFAULT_MAX_BUFFERED = 8 * 1024 * 1024;
 
+/**
+ * Configuration of the call layer on a connection: limits, timeouts, manifest cache, error
+ * hook, output check, access and own tokens. Missing values get the defaults above.
+ */
 export type RpcConfig = {
 	/** Open incoming calls (SPEC 6.5); default 64. */
 	maxInbound?: number;
@@ -205,12 +212,12 @@ export type RpcConn = {
 	restTimer?: ReturnType<typeof setTimeout>;
 };
 
-/** Starts the call layer on a connection after the HELLO. */
 /** The own tokens for a connection to `peer`: `tokensFor` if set, otherwise `tokens` (8.7). */
 export function ownTokens(cfg: Pick<RpcConfig, "tokens" | "tokensFor">, peer: PeerId | undefined): TokenBundle[] {
 	return cfg.tokensFor && peer ? cfg.tokensFor(peer) : (cfg.tokens ?? []);
 }
 
+/** Starts the call layer on a connection after the HELLO. */
 export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcConfig = {}): RpcConn {
 	let setLive!: () => void;
 	let setDone!: () => void;

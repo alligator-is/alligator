@@ -10,6 +10,7 @@ import type { PeerId } from "./identity.ts";
 export const KIND = { call: 0, input: 1, output: 2, duplex: 3, notify: 4 } as const;
 /** IDs of the protocol methods (SPEC 7.1); 0–7 are reserved. */
 export const METHOD = { manifest: 0, token: 1, lookup: 2, revocations: 3, describe: 4, present: 5, ping: 6, invite: 7, goaway: 0x100000 } as const;
+/** Lowest ID of an application method; 0–7 belong to the protocol (SPEC 7.1). */
 export const FIRST_APP_METHOD_ID = 8;
 /** IDs 2^20 to 2^21 − 1 also belong to the protocol (PLANUNG EL22): never in a manifest. */
 export const PROTOCOL_IDS_HIGH = { first: 2 ** 20, last: 2 ** 21 - 1 } as const;
@@ -20,6 +21,7 @@ export function isProtocolId(id: number): boolean {
 /** Upper bound of the manifest cache (PLANUNG S5). */
 export const DEFAULT_MANIFEST_CACHE_SIZE = 1000;
 
+/** An entry of the manifest: method name, ID and kind (`KIND`). */
 export type Method = { name: string; id: number; kind: number };
 
 const utf8 = new TextEncoder();
@@ -110,12 +112,14 @@ export function findMethod(methods: Method[], name: string): Method | undefined 
 /** Cache of checked manifests by (peer ID, manifest-hash) with upper bound and LRU (PLANUNG S5). */
 export type ManifestCache = { max: number; entries: Map<string, Method[]> };
 
+/** Creates an empty cache; `max` ≤ 0 means `DEFAULT_MANIFEST_CACHE_SIZE`. */
 export function createManifestCache(max = DEFAULT_MANIFEST_CACHE_SIZE): ManifestCache {
 	return { max: max > 0 ? max : DEFAULT_MANIFEST_CACHE_SIZE, entries: new Map() };
 }
 
 const cacheKey = (peer: PeerId, hash: Uint8Array) => toHex(peer) + ":" + toHex(hash);
 
+/** The cached manifest of the peer with this hash, or `undefined`; marks it as most recently used. */
 export function cacheGet(c: ManifestCache, peer: PeerId, hash: Uint8Array): Method[] | undefined {
 	const k = cacheKey(peer, hash);
 	const m = c.entries.get(k);
@@ -126,6 +130,7 @@ export function cacheGet(c: ManifestCache, peer: PeerId, hash: Uint8Array): Meth
 	return m;
 }
 
+/** Stores a checked manifest; above `max` the least recently used entries are dropped. */
 export function cachePut(c: ManifestCache, peer: PeerId, hash: Uint8Array, methods: Method[]): void {
 	const k = cacheKey(peer, hash);
 	c.entries.delete(k);

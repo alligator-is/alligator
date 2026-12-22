@@ -79,6 +79,7 @@ export function loadHeld(dir: string): TokenBundle[] {
 	return out;
 }
 
+/** Stores an own token in `held/<token-ref>` (atomically via a temporary file). */
 export function saveHeld(dir: string, b: TokenBundle): void {
 	mkdirSync(dir, { recursive: true }); // like Rust and Go: the folder may not exist yet
 	const file = join(dir, toHex(tokenRef(b.token)));
@@ -86,6 +87,7 @@ export function saveHeld(dir: string, b: TokenBundle): void {
 	renameSync(file + ".tmp", file);
 }
 
+/** Removes an own token from `held/` together with its companion files `.root` and `.from`. */
 export function removeHeld(dir: string, ref: Uint8Array): void {
 	rmSync(join(dir, toHex(ref)), { force: true });
 	rmSync(join(dir, `${toHex(ref)}.root`), { force: true });
@@ -123,6 +125,7 @@ export function saveHeldFrom(dir: string, ref: Uint8Array, from: HeldFrom): void
 	renameSync(file + ".tmp", file);
 }
 
+/** Reads `held/<token-ref>.from`; `undefined` if it is missing or broken. */
 export function loadHeldFrom(dir: string, ref: Uint8Array): HeldFrom | undefined {
 	try {
 		const lines = readFileSync(join(dir, `${toHex(ref)}.from`), "utf8").split("\n").filter((l) => l !== "");

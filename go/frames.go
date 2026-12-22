@@ -8,12 +8,19 @@ const MaxFrameUint = 1<<53 - 1
 type FrameType uint8
 
 const (
+	// FrameNotify is NOTIFY [0, method, args]: a call without a response.
 	FrameNotify FrameType = iota
+	// FrameCall is CALL [1, id, method, args]: starts a call.
 	FrameCall
+	// FrameItem is ITEM [2, id, value]: one element of a stream; it uses one credit (6.3).
 	FrameItem
+	// FrameDone is DONE [3, id, ? result]: ends a call with its result, or an input stream.
 	FrameDone
+	// FrameError is ERROR [4, id, code, ? message]: ends or aborts a call with a code (6.4).
 	FrameError
+	// FrameCredit is CREDIT [5, id, n]: allows n more items in a stream (6.3).
 	FrameCredit
+	// FramePad is PAD [6, bytes]: padding that the receiver ignores (5.3).
 	FramePad
 )
 
