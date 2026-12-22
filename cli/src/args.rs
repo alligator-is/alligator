@@ -67,6 +67,7 @@ const OPTIONS: &[&str] = &[
     "needs",
     "repeat",
     "in",
+    "trust-groups-from",
 ];
 
 pub fn parse_args(argv: &[String]) -> R<Args> {

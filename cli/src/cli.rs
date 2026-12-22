@@ -73,6 +73,27 @@ fn node_check(a: &Args, io: &mut Io) -> R<()> {
     let path = io.path(a.positional.first().map_or("node.json", |s| s));
     let loaded = load_node_config(&path).map_err(text)?;
     io.out(&config_summary(&loaded));
+    // trustGroupsFrom (4e.6, PLANUNG GZ6): entries outside roots count nothing (typo?);
+    // several roots without it all confirm groups.
+    let c = &loaded.config;
+    let roots: Vec<Vec<u8>> = c
+        .roots
+        .iter()
+        .filter_map(|r| alligator::roots::parse_root_id_text(r))
+        .collect();
+    match &c.trust_groups_from {
+        Some(t) => {
+            for r in t {
+                if alligator::roots::parse_root_id_text(r).is_some_and(|id| !roots.contains(&id)) {
+                    io.err(&msg(io.lang, "trustUnknownRoot", &p!("root" => r)));
+                }
+            }
+        }
+        None if roots.len() > 1 => {
+            io.err(&msg(io.lang, "trustAllRoots", &p!("n" => roots.len())));
+        }
+        None => {}
+    }
     Ok(())
 }
 
