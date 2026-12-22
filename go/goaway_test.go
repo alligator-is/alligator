@@ -1,0 +1,210 @@
+package alligator
+
+// Clean close with $goaway and ERROR 421 (PLANUNG VM11–VM13, step 4f.1).
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+// goawayService: seen (31) reports its argument, wait (32) runs until release.
+func goawayService(t *testing.T, got chan any, release chan struct{}) *Service {
+	t.Helper()
+	svc, err := NewService([]ServiceMethod{
+		{Name: "seen", ID: 31, Handler: func(_ context.Context, c Request) (any, error) {
+			got <- c.Args[0]
+			return nil, nil
+		}},
+		{Name: "wait", ID: 32, Handler: func(ctx context.Context, _ Request) (any, error) {
+			select {
+			case <-release:
+				return "done", nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc
+}
+
+func waitUntil(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	end := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(end) {
+			t.Fatal(what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func waitDone(t *testing.T, what string, c *RPCConn) {
+	t.Helper()
+	select {
+	case <-RPCDone(c):
+	case <-time.After(5 * time.Second):
+		t.Fatal(what)
+	}
+}
+
+func TestGoawayCrossingCallGets421(t *testing.T) {
+	got := make(chan any, 8)
+	svc := goawayService(t, got, make(chan struct{}))
+	n := startNode(t, svc, RPCConfig{}, Limits{})
+	hc, _ := cfgs(t)
+	sc, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sc.Conn.Close() })
+	sendRaw := func(f Frame) {
+		b, err := EncodeFrames(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Send(sc, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recvRaw := func() Frame {
+		msg, err := Recv(sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs, err := DecodeFrames(msg)
+		if err != nil || len(fs) != 1 {
+			t.Fatalf("frames %v %v", fs, err)
+		}
+		return fs[0]
+	}
+	sendRaw(Frame{Type: FrameCall, ID: 1, Method: 31, Args: []any{"a"}})
+	if f := recvRaw(); f.Type != FrameDone || f.ID != 1 {
+		t.Fatalf("answer: %+v", f)
+	}
+	<-got
+	s := <-n.conns
+	SendGoaway(s, GoawayEnd)
+	if f := recvRaw(); f.Type != FrameNotify || f.Method != MethodGoaway || len(f.Args) != 1 {
+		t.Fatalf("$goaway: %+v", f)
+	}
+	// the other side has not seen the $goaway yet: its CALL crosses it
+	sendRaw(Frame{Type: FrameCall, ID: 3, Method: 31, Args: []any{"b"}})
+	if f := recvRaw(); f.Type != FrameError || f.ID != 3 || f.Code != CodeGoingAway {
+		t.Fatalf("crossing CALL: %+v", f)
+	}
+	expectNothing(t, got)
+}
+
+func TestGoawayReceivedRunningCallsFinish(t *testing.T) {
+	got, release := make(chan any, 8), make(chan struct{})
+	svc := goawayService(t, got, release)
+	n := startNode(t, svc, RPCConfig{}, Limits{})
+	c := dialNode(t, n, svc, RPCConfig{})
+	ctx := context.Background()
+	res := make(chan any, 1)
+	go func() {
+		v, err := Invoke(ctx, c, 32, nil)
+		if err != nil {
+			v = err
+		}
+		res <- v
+	}()
+	s := <-n.conns
+	waitUntil(t, "call arrived", func() bool { return OpenCalls(s) == 1 })
+	GoawayRPC(s, GoawayIdle, 0, 0)
+	waitUntil(t, "$goaway arrived", func() bool { r, ok := GoawayReceived(c); return ok && r == GoawayIdle })
+	if _, err := Invoke(ctx, c, 31, []any{"late"}); code(err) != CodeGoingAway {
+		t.Fatalf("new call: %v", err)
+	}
+	if Closed(c) {
+		t.Fatal("closed with a running call")
+	}
+	close(release)
+	if v := <-res; v != "done" {
+		t.Fatalf("running call: %v", v)
+	}
+	waitDone(t, "client not closed", c)
+	waitDone(t, "server not closed", s)
+	expectNothing(t, got)
+}
+
+func TestGoawayIdleAndGracefulClose(t *testing.T) {
+	got := make(chan any, 8)
+	svc := goawayService(t, got, make(chan struct{}))
+	n := startNode(t, svc, RPCConfig{IdleTimeout: 150 * time.Millisecond}, Limits{})
+	ctx := context.Background()
+	c := dialNode(t, n, svc, RPCConfig{IdleTimeout: -1})
+	if _, err := Invoke(ctx, c, 31, []any{1}); err != nil {
+		t.Fatal(err)
+	}
+	<-got
+	waitDone(t, "not closed after idle", c)
+	if r, ok := GoawayReceived(c); !ok || r != GoawayIdle {
+		t.Fatalf("reason %d %v", r, ok)
+	}
+	<-n.conns
+
+	d := dialNode(t, n, svc, RPCConfig{})
+	if _, err := Invoke(ctx, d, 31, []any{2}); err != nil {
+		t.Fatal(err)
+	}
+	<-got
+	s := <-n.conns
+	CloseRPCGracefully(d, 2*time.Second)
+	waitDone(t, "server side not closed", s)
+	if r, ok := GoawayReceived(s); !ok || r != GoawayEnd {
+		t.Fatalf("reason %d %v", r, ok)
+	}
+}
+
+func TestCloseBalancerWaitsForRunningCall(t *testing.T) {
+	got, release := make(chan any, 8), make(chan struct{})
+	svc := goawayService(t, got, release)
+	n := startNode(t, svc, RPCConfig{}, Limits{})
+	hc, _ := cfgs(t)
+	var own *RPCConn
+	b := NewBalancer(BalancerOptions{Providers: []PeerID{hc.Remote}, Only: true, NoWatch: true, Dial: func(ctx context.Context, peer PeerID) (*RPCConn, error) {
+		sc, err := DialHello(ctx, "tcp", n.addr, hc, Hello{})
+		if err != nil {
+			return nil, err
+		}
+		own = ServeRPC(sc, nil, RPCConfig{})
+		return own, nil
+	}})
+	res := make(chan any, 1)
+	go func() {
+		v, err := BalancedCall(context.Background(), b, "wait", nil, BalanceOptions{})
+		if err != nil {
+			v = err
+		}
+		res <- v
+	}()
+	s := <-n.conns
+	waitUntil(t, "call arrived", func() bool { return OpenCalls(s) == 1 })
+	closed := make(chan struct{})
+	go func() { CloseBalancer(b); close(closed) }()
+	time.Sleep(50 * time.Millisecond)
+	if Closed(own) {
+		t.Fatal("closed with a running call")
+	}
+	close(release)
+	if v := <-res; v != "done" {
+		t.Fatalf("running call: %v", v)
+	}
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("CloseBalancer does not return")
+	}
+	if !Closed(own) {
+		t.Fatal("own connection still open")
+	}
+	waitDone(t, "server side not closed", s)
+	if r, ok := GoawayReceived(s); !ok || r != GoawayEnd {
+		t.Fatalf("reason %d %v", r, ok)
+	}
+}

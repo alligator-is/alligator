@@ -1,0 +1,268 @@
+package alligator
+
+// Connection manager in the node (step 4f.2, PLANUNG VM1, VM2, VM6b, VM6c, VM21).
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// connNode runs a node with seed byte seed; code (may be "") gives it an own token in held/.
+func connNode(t *testing.T, extra string, seed byte, code string, onPeer func(PeerID, string)) *RunningNode {
+	t.Helper()
+	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
+	dir := nodeDir(t, `, "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "local": false, "roots": ["`+RootIDText(rootID)+`"], "limits": {"datalogTimeMs": 1000}`+extra, "")
+	os.WriteFile(filepath.Join(dir, "node.seed"), []byte(strings.Repeat(fmt.Sprintf("%02x", seed), 32)+"\n"), 0o600)
+	if code != "" {
+		if err := saveHeld(HeldDir(filepath.Join(dir, "node.json")), nodeToken(t, seedOf(7), peerOf(seed), code)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := RunNode(filepath.Join(dir, "node.json"), RunOptions{OnPeer: onPeer, Methods: []ServiceMethod{
+		{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { CloseNode(n) })
+	return n
+}
+
+func addrOfNode(t *testing.T, n *RunningNode) []byte {
+	return mustMA(t, "/ip4/127.0.0.1/tcp/"+n.Addresses[0][strings.LastIndex(n.Addresses[0], ":")+1:])
+}
+
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !cond(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal(what)
+		}
+	}
+}
+
+// countingProxy forwards TCP to n and counts the connections (one dial = one connection).
+func countingProxy(t *testing.T, n *RunningNode) ([]byte, *atomic.Int32) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	var count atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			count.Add(1)
+			up, err := net.Dial("tcp4", n.Addresses[0])
+			if err != nil {
+				c.Close()
+				continue
+			}
+			go func() { io.Copy(up, c); up.Close() }()
+			go func() { io.Copy(c, up); c.Close() }()
+		}
+	}()
+	return mustMA(t, "/ip4/127.0.0.1/tcp/"+fmt.Sprint(ln.Addr().(*net.TCPAddr).Port)), &count
+}
+
+func TestConcurrentNodeConnectDialsOnce(t *testing.T) {
+	ctx := context.Background()
+	b := connNode(t, "", 2, `right("echo");`, nil)
+	var mu sync.Mutex
+	var states []string
+	a := connNode(t, "", 3, `right("echo");`, func(_ PeerID, s string) {
+		mu.Lock()
+		states = append(states, s)
+		mu.Unlock()
+	})
+	proxy, count := countingProxy(t, b)
+	conns := make([]*RPCConn, 5)
+	var wg sync.WaitGroup
+	for i := range conns {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c, err := NodeConnect(ctx, a, b.PeerID, ConnectOptions{Addrs: [][]byte{proxy}})
+			if err != nil {
+				t.Error(err)
+			}
+			conns[i] = c
+		}()
+	}
+	wg.Wait()
+	for _, c := range conns {
+		if c != conns[0] {
+			t.Fatal("not the same connection")
+		}
+	}
+	if count.Load() != 1 {
+		t.Fatal("dials:", count.Load())
+	}
+	if c, err := NodeConnect(ctx, a, b.PeerID, ConnectOptions{}); err != nil || c != conns[0] {
+		t.Fatal("later:", c, err)
+	}
+	if v, err := NodeCall(ctx, a, b.PeerID, "echo", []any{"hi"}, ConnectOptions{}); err != nil || v != "hi" {
+		t.Fatal("call:", v, err)
+	}
+	if count.Load() != 1 {
+		t.Fatal("dials:", count.Load())
+	}
+	mu.Lock()
+	if !slices.Equal(states, []string{PeerConnecting, PeerDirect}) {
+		t.Fatal("states:", states)
+	}
+	mu.Unlock()
+	if _, err := NodeConnect(ctx, a, PeerID(peerOf(9)), ConnectOptions{}); !errors.Is(err, ErrNoAddress) {
+		t.Fatal("without an address:", err)
+	}
+}
+
+func TestBothSidesDialAndKeepTheSame(t *testing.T) {
+	ctx := context.Background()
+	a := connNode(t, "", 2, `right("echo");`, nil)
+	b := connNode(t, "", 3, `right("echo");`, nil)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); NodeDial(ctx, a, b.PeerID, [][]byte{addrOfNode(t, b)}) }()
+	go func() { defer wg.Done(); NodeDial(ctx, b, a.PeerID, [][]byte{addrOfNode(t, a)}) }()
+	wg.Wait()
+	eventually(t, "one connection left on both sides", func() bool {
+		return len(NodeConns(a, b.PeerID)) == 1 && len(NodeConns(b, a.PeerID)) == 1
+	})
+	x, y := NodeConns(a, b.PeerID)[0], NodeConns(b, a.PeerID)[0]
+	if x.SC.Conn.LocalAddr().String() != y.SC.Conn.RemoteAddr().String() {
+		t.Fatal("not the same connection:", x.SC.Conn.LocalAddr(), y.SC.Conn.RemoteAddr())
+	}
+	smaller := x
+	if bytes.Compare([]byte(b.PeerID), []byte(a.PeerID)) < 0 {
+		smaller = y
+	}
+	if !smaller.SC.Initiator {
+		t.Fatal("the smaller peer ID did not dial the one kept (5.2)")
+	}
+	if v, err := NodeCall(ctx, a, b.PeerID, "echo", []any{"x"}, ConnectOptions{}); err != nil || v != "x" {
+		t.Fatal("call:", v, err)
+	}
+}
+
+// relayedSetup: relay R and targets with a reservation at R; returns R, the targets and the
+// relay address.
+func relayedSetup(t *testing.T, targets ...byte) (*RunningNode, []*RunningNode, []byte) {
+	r := connNode(t, `, "relay": {"serve": true}`, 20, "", nil)
+	relayAddr := "/ip4/127.0.0.1/tcp/" + r.Addresses[0][strings.LastIndex(r.Addresses[0], ":")+1:] + "/alg-relay/" + r.Peer
+	var ts []*RunningNode
+	for _, s := range targets {
+		ts = append(ts, connNode(t, `, "relay": {"use": ["`+relayAddr+`"]}`, s, `right("node.relay.reserve"); right("node.relay.accept"); right("echo");`, nil))
+	}
+	return r, ts, mustMA(t, relayAddr)
+}
+
+func dialOverRelay(t *testing.T, a, b *RunningNode, ra []byte) *RPCConn {
+	t.Helper()
+	var c *RPCConn
+	var err error
+	for range 100 { // until the reservation holds
+		if c, err = NodeDial(context.Background(), a, b.PeerID, [][]byte{ra}); err == nil {
+			return c
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatal("over the relay:", err)
+	return nil
+}
+
+func TestDirectWinsOverRelayed(t *testing.T) {
+	ctx := context.Background()
+	_, ts, ra := relayedSetup(t, 31)
+	b := ts[0]
+	a := connNode(t, "", 32, `right("node.relay.connect"); right("echo");`, nil)
+	viaRelay := dialOverRelay(t, a, b, ra)
+	if !RelayedConn(viaRelay) {
+		t.Fatal("not relayed")
+	}
+	if v, err := NodeCall(ctx, a, b.PeerID, "echo", []any{"r"}, ConnectOptions{}); err != nil || v != "r" {
+		t.Fatal("call:", v, err)
+	}
+	eventually(t, "B sees it over the relay", func() bool { return slices.ContainsFunc(NodeConns(b, a.PeerID), RelayedConn) })
+	direct, err := NodeDial(ctx, a, b.PeerID, [][]byte{addrOfNode(t, b)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := NodeConnect(ctx, a, b.PeerID, ConnectOptions{}); c != direct {
+		t.Fatal("A does not prefer the direct one")
+	}
+	select {
+	case <-RPCDone(viaRelay):
+	case <-time.After(5 * time.Second):
+		t.Fatal("the relayed one stays open")
+	}
+	viaRelay.mu.Lock()
+	reason := viaRelay.recvReason
+	viaRelay.mu.Unlock()
+	if !viaRelay.goawaySent || reason != GoawayEnd && reason != GoawayDirect {
+		t.Fatal("goaway:", viaRelay.goawaySent, reason)
+	}
+	eventually(t, "B keeps only the direct one", func() bool {
+		cs := NodeConns(b, a.PeerID)
+		return len(cs) == 1 && !RelayedConn(cs[0])
+	})
+	if v, err := NodeCall(ctx, a, b.PeerID, "echo", []any{"d"}, ConnectOptions{}); err != nil || v != "d" {
+		t.Fatal("call:", v, err)
+	}
+}
+
+func TestTwoDialsOverOneRelayConnection(t *testing.T) {
+	ctx := context.Background()
+	r, ts, ra := relayedSetup(t, 31, 33)
+	a := connNode(t, "", 32, `right("node.relay.connect"); right("echo");`, nil)
+	c1 := dialOverRelay(t, a, ts[0], ra)
+	c2 := dialOverRelay(t, a, ts[1], ra)
+	for i, x := range ts {
+		if v, err := NodeCall(ctx, a, x.PeerID, "echo", []any{i}, ConnectOptions{}); err != nil || v != any(int64(i)) && v != any(uint64(i)) {
+			t.Fatal("call:", v, err)
+		}
+	}
+	if n := len(NodeConns(r, a.PeerID)); n != 1 {
+		t.Fatal("connections from A at the relay:", n)
+	}
+	if n := len(NodeConns(a, r.PeerID)); n != 1 {
+		t.Fatal("connections of A to the relay:", n)
+	}
+	// the inner ones end: the connection to the relay, opened for them, closes too
+	CloseRPC(c1)
+	CloseRPC(c2)
+	eventually(t, "the connection to the relay closes", func() bool { return len(NodeConns(a, r.PeerID)) == 0 })
+}
+
+func TestDialedConnectionStaysOpenInClosedMode(t *testing.T) {
+	// B holds no tokens: A has nothing to fetch from it; without NAT help A sends nothing
+	b := connNode(t, `, "limits": {"datalogTimeMs": 1000, "admissionS": 1}`, 2, "", nil)
+	a := connNode(t, `, "nat": false`, 3, `right("echo");`, nil)
+	// A also polls the revocations at once, so the check holds also without VM21 here
+	c, err := NodeDial(context.Background(), a, b.PeerID, [][]byte{addrOfNode(t, b)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if Closed(c) {
+		t.Fatal("closed after the admission deadline of 1 s")
+	}
+	if v, err := NodeCall(context.Background(), a, b.PeerID, "echo", []any{"late"}, ConnectOptions{}); err != nil || v != "late" {
+		t.Fatal("call:", v, err)
+	}
+}

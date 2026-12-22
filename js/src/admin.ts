@@ -110,6 +110,9 @@ export function peerValue(r: PeerRecord, end?: number): Value {
 		since: r.since,
 		direction: r.direction,
 		"open-calls": end === undefined ? openCalls(r.conn) : 0,
+		// over a relay or direct (local transport counts as direct); kept peers follow in 4f.5 (VM18)
+		via: r.address === "relay" ? "relay" : "direct",
+		keep: false,
 	};
 	if (end !== undefined) m.end = end;
 	return m;

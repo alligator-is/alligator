@@ -2,7 +2,7 @@
 //! go/invite_redeem_test.go: `$invite` at A, `accept_invite` at B, admission, brakes, HELLO
 //! without code, revoke and privacy; confirmation and counter-token (`back`).
 
-use alligator::run::{RunOptions, RunningNode, accept_invite, close_node, node_dial, run_node};
+use alligator::run::{RunOptions, RunningNode, accept_invite, close_node, run_node};
 use alligator::*;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -737,7 +737,15 @@ async fn mutual_back_token() {
         // A calls B: the group, not more
         let port = b.addresses[0].rsplit(':').next().unwrap();
         let ma = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap();
-        let conn = node_dial(&a, &b.peer_id, &[ma]).await.unwrap();
+        // the preferred connection: B is connected to A since the redemption, a second one
+        // would go away as a duplicate (5.2)
+        let o = alligator::connmgr::ConnectOptions {
+            addrs: vec![ma],
+            ..Default::default()
+        };
+        let conn = alligator::run::node_connect(&a, &b.peer_id, &o)
+            .await
+            .unwrap();
         assert_eq!(
             invoke_name(&conn, "echo", vec![t("zurück")]).await,
             Ok(t("zurück")),

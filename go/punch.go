@@ -325,12 +325,7 @@ func punchMethods(p *punchCtx) []ServiceMethod {
 // refreshObserved asks up to 3 peers connected over TCP how they see this node (13.2)
 // and keeps the public IPs.
 func (p *punchCtx) refreshObserved(ctx context.Context) {
-	p.n.mu.Lock()
-	conns := make([]*RPCConn, 0, len(p.n.conns))
-	for c := range p.n.conns {
-		conns = append(conns, c)
-	}
-	p.n.mu.Unlock()
+	conns := PoolAll(p.n.mgr.pool)
 	var ips []netip.Addr
 	asked := 0
 	for _, c := range conns {

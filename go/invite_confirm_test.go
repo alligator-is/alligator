@@ -188,8 +188,9 @@ func TestInviteMutual(t *testing.T) {
 			if heldRoots(t, aDir) != 1 {
 				t.Fatal("A has no counter-token in held/")
 			}
-			// A calls B: the group, not more
-			conn, err := NodeDial(ctx, a, b.PeerID, [][]byte{mustMa(t, "/ip4/127.0.0.1/tcp/"+b.Addresses[0][strings.LastIndex(b.Addresses[0], ":")+1:])})
+			// A calls B: the group, not more; over the preferred connection (B is connected to A
+			// since the redemption, a second one would go away as a duplicate, 5.2)
+			conn, err := NodeConnect(ctx, a, b.PeerID, ConnectOptions{Addrs: [][]byte{mustMa(t, "/ip4/127.0.0.1/tcp/"+b.Addresses[0][strings.LastIndex(b.Addresses[0], ":")+1:])}})
 			if err != nil {
 				t.Fatal(err)
 			}

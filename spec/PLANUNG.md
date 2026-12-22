@@ -4034,15 +4034,15 @@ Sonst sind die drei gleich gebaut, darum planen die Schritte unten alle drei zug
 | Nr. | Thema | Festlegung |
 |---|---|---|
 | VM1 | Ort | Der Manager gehört zum **laufenden Knoten** (`runNode`/`RunNode`/`run_node`). Alle Verbindungen des Knotens gehen in **einen Pool** (2.6): eingehende über TCP und den lokalen Transport, über ein Relay angenommene, eigene (`nodeDial`, `nodeConnect`, Relays, Punch). `admin.peers` und das Beenden lesen aus dem Pool; die Menge `conns` entfällt. Die Bibliotheksteile ohne Knoten (`connectAddrs…`, `createPool`) bleiben, wie sie sind. |
-| VM2 | API | `nodeConnect(n, peer, {addrs?, signal?})` / `NodeConnect(ctx, n, peer, ConnectOptions)` / `node_connect(n, peer, opts)` gibt die bevorzugte Verbindung zurück und baut sie bei Bedarf auf. `nodeCall(n, peer, name, args, opts?)` (Go `NodeCall`, Rust `node_call`) = `nodeConnect` + `invokeName`, mit der Wiederholung aus VM16; Streams über die Verbindung wie bisher. `addrs` sind Hinweise der Anwendung (z. B. aus einem Ticket), keine ausschließliche Liste. Option `onPeer(peer, state)` in `RunOptions` (Go `OnPeer`, Rust `on_peer`) meldet die Zustände aus VM13. `nodeDial` bleibt, geht aber auch in den Pool. |
-| VM3 | Ablauf bei Bedarf | (1) Bevorzugte offene Verbindung im Pool, auch über ein Relay: sofort. (2) Läuft schon ein Aufbau zu diesem Peer: auf ihn warten (ein Aufbau je Peer). (3) Läuft eine Wartezeit (VM8) und gibt es keine neuen Hinweise: sofort Fehler `backoff` mit Restzeit, ohne Netzverkehr. (4) Adressen sammeln (VM4) und zugleich wählen (VM5). (5) Gewinnt ein Relay-Weg: Hole Punching im Hintergrund (VM7). Frist für den ganzen Aufbau 15 s (`signal` kann früher abbrechen). |
-| VM4 | Quellen | In dieser Reihenfolge gestartet, ohne aufeinander zu warten: Hinweise der Anwendung (`addrs`), Adressbuch (gültige Records, 2), mDNS (Frage nach 2, gibt nach 3 s auf), pkarr (nur mit Relays in `pkarr`, je Relay ein `GET`, Frist 5 s), `$lookup` bei höchstens 3 verbundenen Peers (zuerst Relays aus `relay.use`, dann dauerhafte Peers, dann die übrigen nach Alter der Verbindung; ein Hop wie 7.1; Frist 5 s). Später die DHT (VM15) als letzte Quelle. Jede Quelle ist eine Funktion `(peer, signal) → Adressen`; was sie liefert, kommt sofort in das laufende Wählen. Records aus `$lookup` und pkarr gehen auch ins Adressbuch. Fremde Adressen werden nach 2 gefiltert (kein `loopback`, `unspecified`, `multicast`, `local`); Hinweise der Anwendung nicht. Doppelte fallen weg. |
-| VM5 | Wählen | **Rennen mit Nachschub**: Die noch nicht gestarteten Adressen bilden eine Warteschlange in Klassen: (0) Hinweise der Anwendung in ihrer Reihenfolge, (1) `lan`, (2) übrige direkte (`public`, DNS), (3) Relay-Adressen, dabei Relays mit schon offener Verbindung zuerst. Neue Adressen reihen sich in ihre Klasse ein. Versuch i startet 250 ms nach Versuch i−1 oder sofort, wenn alle laufenden gescheitert sind (wie 2). Ein Relay-Versuch startet frühestens 500 ms nach dem ersten direkten, damit ein schneller direkter Weg gewinnt. Es gewinnt der erste vollständige Handshake. Innerhalb einer Klasse die Familien abwechselnd (offen: Reihenfolge mit 4b.6c, VM-F4). |
+| VM2 | API | `nodeConnect(n, peer, {addrs?, signal?, timeoutMs?})` / `NodeConnect(ctx, n, peer, ConnectOptions)` / `node_connect(n, peer, opts)` gibt die bevorzugte Verbindung zurück und baut sie bei Bedarf auf. `nodeCall(n, peer, name, args, opts?)` (Go `NodeCall`, Rust `node_call`; in TS auch `n.connect`/`n.call`, VM-F7) = `nodeConnect` + `invokeName`, mit der Wiederholung aus VM16; Streams über die Verbindung wie bisher. `addrs` sind Hinweise der Anwendung (z. B. aus einem Ticket), keine ausschließliche Liste. Option `onPeer(peer, state)` in `RunOptions` (Go `OnPeer`, Rust `on_peer`) meldet die Zustände aus VM13. `nodeDial` bleibt, geht aber auch in den Pool. |
+| VM3 | Ablauf bei Bedarf | (1) Bevorzugte offene Verbindung im Pool, auch über ein Relay: sofort. (2) Läuft schon ein Aufbau zu diesem Peer: auf ihn warten (ein Aufbau je Peer). (3) Läuft eine Wartezeit (VM8) und gibt es keine neuen Hinweise: sofort Fehler `backoff` mit Restzeit, ohne Netzverkehr. (4) Adressen sammeln (VM4) und zugleich wählen (VM5). (5) Gewinnt ein Relay-Weg: Hole Punching im Hintergrund (VM7). Frist für den ganzen Aufbau 15 s, mit `timeoutMs` je Aufruf änderbar (VM-F9). |
+| VM4 | Quellen | In dieser Reihenfolge gestartet, ohne aufeinander zu warten: Hinweise der Anwendung (`addrs`), Adressbuch (gültige Records, 2), mDNS (nur mit `ask`, VM22; Frage nach 2, gibt nach 3 s auf), pkarr (nur mit Relays in `pkarr`, je Relay ein `GET`, Frist 5 s), `$lookup` bei höchstens 3 verbundenen Peers (zuerst Relays aus `relay.use`, dann dauerhafte Peers, dann die übrigen nach Alter der Verbindung; ein Hop wie 7.1; Frist 5 s). Später die DHT (VM15) als letzte Quelle. Jede Quelle ist eine Funktion `(peer, signal) → Adressen`; was sie liefert, kommt sofort in das laufende Wählen. Records aus `$lookup` und pkarr gehen auch ins Adressbuch. Fremde Adressen werden nach 2 gefiltert (kein `loopback`, `unspecified`, `multicast`, `local`); Hinweise der Anwendung nicht. Doppelte fallen weg. |
+| VM5 | Wählen | **Rennen mit Nachschub**: Die noch nicht gestarteten Adressen bilden eine Warteschlange in Klassen: (0) Hinweise der Anwendung in ihrer Reihenfolge, (1) `lan`, (2) übrige direkte (`public`, DNS), (3) Relay-Adressen, dabei Relays mit schon offener Verbindung zuerst. Neue Adressen reihen sich in ihre Klasse ein. Versuch i startet 250 ms nach Versuch i−1 oder sofort, wenn alle laufenden gescheitert sind (wie 2). Ein Relay-Versuch startet frühestens 500 ms nach dem ersten direkten, damit ein schneller direkter Weg gewinnt. Es gewinnt der erste vollständige Handshake. Innerhalb einer Klasse IPv6 zuerst, dann abwechselnd IPv4 und IPv6 (RFC 8305, VM-F4). |
 | VM6 | Direkt vor Relay | (a) **Späte direkte Verbindung**: Gewinnt ein Relay-Weg, laufen die schon gestarteten direkten Versuche bis zu ihrer Handshake-Frist weiter. Gelingt einer, wird er bevorzugt (b). Das weicht von 2 ab („übrige abbrechen, späte schließen“) und braucht dort einen Satz. (b) **5.2 erweitert**: Unter mehreren Verbindungen zu einem Peer geht eine direkte vor einer über ein Relay; erst unter gleichen gilt die Regel mit dem Initiator. Beide Seiten wissen, ob eine Verbindung über ein Relay läuft (ohne IP-Adresse), sie entscheiden also gleich. Die unterlegene wird abgebaut (VM11, Grund 4). (c) **Relay-Verbindung wiederverwenden**: Besteht schon eine Verbindung zum Relay (Reservierung oder eigene), läuft `node.relay.connect` über sie statt über eine neue. Endet die innere Verbindung, bleibt die äußere, wenn sie vorher schon da war. |
-| VM7 | Hole Punching automatisch | Ist die bevorzugte Verbindung zu einem Peer eine über ein Relay **und** ist der Knoten auf ihr Initiator (A, 13.4) **und** steht `"nat": {"punch": true}` und `"connect": {"punch": true}` **und** hat das Manifest der Gegenseite `node.nat.punch`, startet der Manager sofort nach dem Aufbau `nodeHolePunch` (3 Versuche, P7). Nur A löst aus, damit nicht beide zugleich punchen. Gelingt es: neue Aufrufe direkt, die Relay-Verbindung wird abgebaut (VM11, Grund 4). Scheitert es: für diesen Peer frühestens nach 30 min wieder; bei dauerhaften Peers, die über das Relay verbunden bleiben, dann von selbst; nach einem Netzwechsel (VM14) sofort. |
-| VM8 | Wartezeit | Je Peer nach einem **gescheiterten Aufbau**: 1 s, 2 s, 4 s … höchstens 5 min, jeweils ±20 % gleichverteilter Zufall (13.1). Nach einem gelungenen Handshake wieder 1 s. Ein Verbindungsende ist kein Fehlschlag: Wer nach Leerlauf, `GOAWAY` oder Verlust neu braucht, wählt sofort. Neue Hinweise heben eine laufende Wartezeit auf: neue Adressen der Anwendung, ein Record mit höherer `seq`, eine mDNS-Antwort, ein Netzwechsel. Reservierungen bei Relays behalten ihre Werte aus U4 (10 s bis 5 min), bekommen aber auch ±20 % Zufall. Die Werte sind Konstanten, nicht in `node.json` (VM-F5). |
+| VM7 | Hole Punching automatisch | Ist die bevorzugte Verbindung zu einem Peer eine über ein Relay **und** ist der Knoten auf ihr Initiator (A, 13.4) **und** steht `"nat": {"punch": true}` und `"connect": {"punch": true}` **und** hat das Manifest der Gegenseite `node.nat.punch`, startet der Manager sofort nach dem Aufbau `nodeHolePunch` (3 Versuche, P7). Nur A löst aus, damit nicht beide zugleich punchen. Gelingt es: neue Aufrufe direkt, die Relay-Verbindung wird abgebaut (VM11, Grund 4). Scheitert es (3 Versuche): **Wartezeit je Peer** 30 min, nach jedem weiteren Fehlschlag doppelt so lang bis höchstens 24 h (VM-F6); zurück auf 30 min nach einem Netzwechsel (VM14, dann sofort ein neuer Versuch) und nachdem es mit diesem Peer einmal gelungen ist. Bei dauerhaften Peers, die über das Relay verbunden bleiben, nach Ablauf von selbst, sonst bei der nächsten Relay-Verbindung zu diesem Peer. Keine Erkennung der NAT-Art: Hinter symmetrischem NAT versucht ein Knoten es so nach einem Tag nur noch etwa einmal täglich je Peer, ohne Fehlalarme und ohne IPv6 abzuschalten. |
+| VM8 | Wartezeit | Je Peer nach einem **gescheiterten Aufbau**: 1 s, 2 s, 4 s … höchstens 5 min, jeweils ±20 % gleichverteilter Zufall (13.1). Nach einem gelungenen Handshake wieder 1 s. Ein Verbindungsende ist kein Fehlschlag: Wer nach Leerlauf, `GOAWAY` oder Verlust neu braucht, wählt sofort. Neue Hinweise heben eine laufende Wartezeit auf: neue Adressen der Anwendung, ein Record mit höherer `seq`, eine mDNS-Antwort, ein Netzwechsel. Reservierungen bei Relays behalten ihre Werte aus U4 (10 s bis 5 min), bekommen aber auch ±20 % Zufall. Die Werte sind Konstanten, nicht in `node.json` (VM-F5, entschieden). |
 | VM9 | Dauerhafte Peers | `"connect": {"keep": [...]}` in `node.json`: höchstens 16 Einträge, jeder eine Peer-ID in Textform (11.2) oder ein Ticket `alg1…` (2; seine Adressen sind Hinweise wie `addrs`), keine Peer-ID doppelt, nicht die eigene. Der Manager baut sie beim Start auf, hält sie (VM10) und baut sie nach einem Verlust nach VM8 neu auf, ohne dass jemand fragt. Relays aus `relay.use` sind dauerhaft, solange der Knoten reserviert (U3); sie stehen nicht noch einmal in `keep`. In Metadaten-Stufe 2 sind die Peers aus `keep` die „konfigurierten Peers“ aus 9.2 (kein Idle-Timeout). |
-| VM10 | Halten ohne Bytes | Damit die Gegenseite eine gehaltene Verbindung nicht nach ihrem Idle-Timeout schließt, öffnet der Halter einen Aufruf **`node.conn.hold`** (kind 2, `[]`, keine Items, endet mit `DONE` und `null`, wenn eine Seite ihn beendet; ID 80, VM-F2). Ein offener Aufruf zählt nach 9.2 als nicht leer, also schließt keine Seite. Er braucht kein Recht (wie `node.nat.*`), im geschlossenen Modus erst nach der Zulassung; höchstens 1 je Verbindung und `limits.holds` (Standard 256) im Knoten, sonst `429`. Bei `429` hält der Manager ohne ihn und baut nach dem Leerlauf neu auf. **Der Hold-Aufruf löst kein `$ping` aus** (wie der Ping selbst keinen Platz belegt, 5): Im Leerlauf bleibt es bei 0 Byte; tote Gegenstellen erkennt das TCP-Keepalive, über ein Relay endet die innere Verbindung mit der äußeren (13.3). Ein hängendes Programm bemerkt erst der nächste echte Aufruf (VM-F3). |
+| VM10 | Halten ohne Bytes | Damit die Gegenseite eine gehaltene Verbindung nicht nach ihrem Idle-Timeout schließt, öffnet der Halter einen Aufruf **`node.conn.hold`** (kind 2, `[]`, keine Items, endet mit `DONE` und `null`, wenn eine Seite ihn beendet; ID 82, VM-F2). Ein offener Aufruf zählt nach 9.2 als nicht leer, also schließt keine Seite. Er braucht kein Recht (wie `node.nat.*`), im geschlossenen Modus erst nach der Zulassung; höchstens 1 je Verbindung und `limits.holds` (Standard 256) im Knoten, sonst `429`. Bei `429` hält der Manager ohne ihn und baut nach dem Leerlauf neu auf. **Der Hold-Aufruf löst kein `$ping` aus** (wie der Ping selbst keinen Platz belegt, 5): Im Leerlauf bleibt es bei 0 Byte; tote Gegenstellen erkennt das TCP-Keepalive, über ein Relay endet die innere Verbindung mit der äußeren (13.3). Ein hängendes Programm bemerkt erst der nächste echte Aufruf (VM-F3). |
 | VM11 | Sauber schließen (`GOAWAY`) | Neue Protokoll-Methode **`$goaway`** (ID 2^20 = 1 048 576, die erste aus dem Bereich für spätere Protokoll-Methoden nach 4c EL22, denn ID 7 bekommt `$invite`; als `NOTIFY`, kind 4, `[grund: uint]`; Gründe 0 Ende des Knotens, 1 Leerlauf, 2 doppelte Verbindung (5.2), 3 Grenze, 4 Wechsel auf einen direkten Weg; unbekannte Gründe wie 0). Wer sie sendet, beginnt auf dieser Verbindung keine neuen Aufrufe mehr. Jeden `CALL`, der nach dem eigenen `$goaway` ankommt, beantwortet er mit **`ERROR 421`** (neu: „nicht angenommen, die Verbindung schließt“; der Handler lief nicht). Aufrufe, die vorher ankamen, laufen zu Ende. Wer `$goaway` empfängt, beginnt dort keine neuen Aufrufe mehr, nimmt für neue eine andere Verbindung (Manager) und schließt, sobald auf beiden Seiten nichts mehr offen ist, selbst sanft (6.6). So endet die Relay-Verbindung nach dem Hole Punching sofort (Befund 4b.6d). Ein Knoten, der `$goaway` nicht kennt, verwirft das `NOTIFY` still (6.2: ein `NOTIFY` hat nie eine Antwort); es bleibt beim heutigen Verhalten. |
 | VM12 | Wo `$goaway` gesendet wird | Vor jedem sanften Schließen (`closeRpcGracefully`, Grund 0), vor dem Schließen nach dem Idle-Timeout (Grund 1, eine kleine Nachricht am Ende des Leerlaufs, nicht im Leerlauf), beim Abbau der unterlegenen Verbindung nach 5.2 (Grund 2; sie schließt dann, sobald beide Seiten `$goaway` gesendet haben und nichts offen ist, statt erst nach 2 s ohne Verkehr), wenn eine Grenze den Knoten zum Schließen zwingt (Grund 3), und beim Wechsel vom Relay auf direkt (Grund 4). Beim Verbindungsfehler (5.1) nie: Dort schließt der Knoten weiter ohne Nachricht. |
 | VM13 | `closeBalancer` | Ein Verteiler aus einem Knoten (`nodeBalancer(n, opts)`, Go `NodeBalancer`, Rust `node_balancer`) wählt über `nodeConnect`; die Verbindungen gehören dem Manager, `closeBalancer` gibt sie nur frei (sie schließen nach dem Idle-Timeout oder bleiben, wenn andere sie nutzen). Ein Verteiler ohne Knoten mit eigenem `dial` schließt seine selbst gewählten Verbindungen jetzt **sanft**: `$goaway` (Grund 0), höchstens 2 s auf eigene offene Aufrufe warten, dann `closeRpcGracefully`. Die Lastverteilung zählt `421` wie `429` und `404`: nicht ausgeführt, woanders wiederholen, auch wenn die Methode nicht idempotent ist. |
@@ -4053,6 +4053,8 @@ Sonst sind die drei gleich gebaut, darum planen die Schritte unten alle drei zug
 | VM18 | Anzeige | `admin.peers` bekommt je Verbindung `"via": "direct" / "relay"` und `"keep": bool`. `admin.status` bekommt `? "keep": [* {"peer": tstr, "state": tstr, ? "retryInS": uint}]`, nur mit `keep` (wie `relays`, U8). `alligator node status` und die App (Kachel „Dauerhafte Peers“, n von m verbunden) zeigen es. Keine Verlaufsdaten (14.2). |
 | VM19 | Ausschalten | Mit `"connect": false` baut der Manager nichts selbst auf: `nodeConnect` nimmt eine bestehende Verbindung oder wählt nur die Hinweise der Anwendung; keine Suche, kein automatisches Hole Punching, `keep` muss leer sein. Wartezeiten, Grenzen (VM17) und `$goaway` gelten trotzdem. Relays aus `relay.use` hält der Knoten weiter (eigener Schalter). |
 | VM20 | Prüfung mit Zeit und Zufall | Uhr und Zufall sind im Manager einsetzbar (wie `now`/`random` im Verteiler), damit Tests Wartezeiten und Zufall ohne Warten prüfen. |
+| VM21 | Erste Nachricht | Direkt nach jedem eigenen Handshake ruft der Manager `$manifest` auf (gebraucht für VM7 und die Lastverteilung). So sendet der Wählende sofort, und ein Annehmender im geschlossenen Modus kann `$token` holen, statt ihn nach 10 s zu trennen (Befund 4b.6c). |
+| VM22 | mDNS | **Standard aus** (Wunsch 2026-12-22): Ein Knoten ist im LAN still, bis `mdns` es erlaubt (Form im Abschnitt Konfiguration). `answer` antwortet auf Fragen nach der eigenen verdeckten ID (2), `ask` sucht Peers (VM4). Grund: Eine Frage geht per Multicast an alle im LAN und zeigt dort im Klartext `_alligator._tcp.local`, also dass das Gerät Alligator benutzt, dazu wann und wie oft es sucht; wer den `appKey` kennt, sieht über die verdeckte ID (einen Tag gültig) auch, wen es sucht. In einem fremden WLAN ist das unnötig. **Sparsam fragen**, wenn `ask` an ist: nicht, wenn schon eine Verbindung zum Peer besteht; nach einer Suche ohne Antwort 10 min lang nicht erneut nach demselben Peer (nach einem Netzwechsel, VM14, wieder sofort); mit `metadata: 2` nie. Ohne mDNS finden sich Knoten hinter demselben Router trotzdem direkt, wenn sie ein Relay teilen: Hole Punching schickt die Adressen der Schnittstellen als Kandidaten (13.4). |
 
 ### Zustände und Übergänge
 
@@ -4078,7 +4080,7 @@ weg. Namen im Code englisch, wie sie `onPeer` und `admin.status` melden:
 | `connecting` | alles gescheitert oder Frist 15 s | `backoff` | Fehler an alle Wartenden; Wartezeit verdoppeln (VM8) |
 | `relayed` | Bedingungen aus VM7 erfüllt | `punching` | `nodeHolePunch` |
 | `relayed`, `punching` | späte direkte Verbindung oder Hole Punching gelungen | `direct` | Relay-Verbindung: `$goaway` (Grund 4), sanft schließen |
-| `punching` | 3 Fehlschläge | `relayed` | nächster Versuch frühestens nach 30 min |
+| `punching` | 3 Fehlschläge | `relayed` | nächster Versuch nach der Wartezeit aus VM7 (30 min, verdoppelt bis 24 h) |
 | `direct`, `relayed` | `$goaway` empfangen oder gesendet (Leerlauf, Ende, 5.2) | `closing` | keine neuen Aufrufe darüber; neue gehen über eine andere bzw. neue Verbindung |
 | `closing` | nichts mehr offen | `idle`; mit `keep` `connecting` | sanft schließen; dauerhafte Peers sofort neu (kein Fehlschlag) |
 | `direct`, `relayed` | Verbindung verloren (`502`) | `idle`; mit `keep` `connecting` | dauerhafte Peers nach 1 s ±20 % neu (13.1) |
@@ -4109,11 +4111,26 @@ als Objekt mit allen Einträgen. In `admin.config.get`, nicht in `.set` (wie `na
 
 | Eintrag | Standard | Regel |
 |---|---|---|
-| `mdns` | `true` | Peers im LAN per mDNS suchen (VM4). Unabhängig vom Schlüssel `mdns` oben, der nur das Antworten regelt. |
 | `pkarr` | `true` | Peers bei den Relays aus `pkarr` suchen; ohne Relays dort wirkungslos (kein Fehler). Mit `metadata: 2` immer aus. |
 | `lookup` | `true` | `$lookup` bei verbundenen Peers (VM4). |
 | `punch` | `true` | Hole Punching selbst auslösen (VM7); wirkt nur mit `"nat": {"punch": true}`. |
 | `keep` | `[]` | dauerhafte Peers (VM9): höchstens 16, Peer-ID oder Ticket, keine Peer-ID doppelt, nicht die eigene. |
+
+Geänderter Schlüssel `"mdns"` (VM22, Wunsch 2026-12-22: Standard aus):
+
+| Form | Bedeutung |
+|---|---|
+| fehlt oder `false` | **Standard**: still im LAN, weder antworten noch fragen |
+| `true` | antworten und fragen |
+| `{"answer": bool, "ask": bool}` | einzeln; fehlende Einträge `false` (anders als bei `nat`, weil der Standard hier aus ist: `{"ask": true}` heißt nur fragen) |
+
+In der geprüften Konfiguration steht `mdns` immer als Objekt mit beiden Einträgen (wie Y5).
+Fehler: andere Form `mdns` `type`; unbekannter Eintrag `mdns.<name>` `unknown`; Eintrag kein
+Wahrheitswert `mdns.<name>` `type`. Mit `metadata: 2` und `ask` ein Fehler (`conflict`), wie
+bei `pkarr`. Bisher war `"mdns": true` (nur antworten) der Standard; wer sich darauf verlässt,
+schreibt es jetzt hin. Die App setzt `mdns` im Assistenten „Erstes Netz“ schon ausdrücklich
+(Standard aus, unter „Erweitert“); dort wird der Schalter zu „Im LAN finden und gefunden
+werden“.
 
 Neue Grenzen in `limits` (9.2, 11.4):
 
@@ -4135,6 +4152,7 @@ Beispiele:
 "connect": true
 "connect": {"punch": false}
 "connect": {"keep": ["alg1…", "bqkam…"], "pkarr": false}
+"mdns": {"answer": true, "ask": false}
 "connect": false
 ```
 
@@ -4142,41 +4160,112 @@ Beispiele:
 
 | Schritt | Inhalt | Prüfkriterien |
 |---|---|---|
-| 4f.1 `$goaway` und `421` | VM11, VM12, VM13 in TS, Go und Rust: `$goaway` senden und auswerten, `421` nach dem eigenen `$goaway`, sanftes Schließen und Idle-Timeout mit `$goaway`, Abbau nach 5.2 mit Grund 2, `closeBalancer` sanft, `421` in der Lastverteilung wie `429`. | Je Sprache: Ein `CALL`, der das `$goaway` kreuzt, bekommt `421` und der Handler lief nicht (Zähler 0); ein `NOTIFY` kurz vor dem Schließen kommt an; nach Hole Punching ist die Relay-Verbindung in Go nach weniger als 1 s zu (Befund 4b.6d; der Test wartet wieder höchstens 5 s); `closeBalancer` wartet auf einen laufenden Aufruf. Interop TS ↔ Go ↔ Rust mit `$goaway`; ein Peer ohne `$goaway` (alter Stand, simuliert durch Verwerfen) verhält sich wie heute. |
-| 4f.2 Pool im Knoten | VM1, VM2, VM6b, VM6c: alle Verbindungen in den Pool, `nodeConnect` mit bestehender Verbindung und Hinweisen, `nodeCall`, `onPeer`, `nodeDial` in den Pool, 5.2 mit „direkt vor Relay“, Relay-Verbindung wiederverwenden. `admin.peers` mit `via` und `keep`. | Gleichzeitige `nodeConnect` zum selben Peer wählen einmal; beide Seiten wählen sich gleichzeitig an und behalten dieselbe; Relay- und direkte Verbindung zum selben Peer: beide Seiten bevorzugen die direkte, die Relay-Verbindung schließt; zwei Wählvorgänge über dasselbe Relay öffnen nur eine äußere Verbindung. |
-| 4f.3 Adressen finden | VM3–VM5, VM15 (Schnittstelle der Quellen): Adressbuch, mDNS, pkarr, `$lookup`, Rennen mit Nachschub, Klassen, Filter fremder Adressen, Frist 15 s. Schalter `connect.mdns`, `.pkarr`, `.lookup`. | Ein Peer nur über mDNS gefunden (Loopback), nur über `$lookup` bei einem verbundenen Peer, nur über pkarr (Test-Relay auf Loopback wie in 4.7); eine fremde Loopback-Adresse aus `$lookup` wird nicht gewählt; LAN-Adresse vor öffentlicher; ein Relay-Weg verliert gegen einen direkten, der 300 ms braucht. |
+| 4f.1 `$goaway` und `421` | VM11, VM12, VM13 in TS, Go und Rust: `$goaway` senden und auswerten, `421` nach dem eigenen `$goaway`, sanftes Schließen und Idle-Timeout mit `$goaway`, Abbau nach 5.2 mit Grund 2, `closeBalancer` sanft, `421` in der Lastverteilung wie `429`. | Je Sprache: Ein `CALL`, der das `$goaway` kreuzt, bekommt `421` und der Handler lief nicht (Zähler 0); ein `NOTIFY` kurz vor dem Schließen kommt an; nach Hole Punching ist die Relay-Verbindung in allen drei Sprachen nach weniger als 1 s zu (Regressionstest zu 4b.6d); `closeBalancer` wartet auf einen laufenden Aufruf. Interop TS ↔ Go ↔ Rust mit `$goaway`; ein Peer ohne `$goaway` (alter Stand, simuliert durch Verwerfen) verhält sich wie heute. |
+| 4f.2 Pool im Knoten | VM1, VM2, VM6b, VM6c, VM21: alle Verbindungen in den Pool, `nodeConnect` mit bestehender Verbindung und Hinweisen, `nodeCall`, `onPeer`, `nodeDial` in den Pool, 5.2 mit „direkt vor Relay“, Relay-Verbindung wiederverwenden. `admin.peers` mit `via` und `keep`. | Gleichzeitige `nodeConnect` zum selben Peer wählen einmal; beide Seiten wählen sich gleichzeitig an und behalten dieselbe; Relay- und direkte Verbindung zum selben Peer: beide Seiten bevorzugen die direkte, die Relay-Verbindung schließt; zwei Wählvorgänge über dasselbe Relay öffnen nur eine äußere Verbindung; im geschlossenen Modus bleibt eine gewählte Verbindung ohne weiteren Aufruf länger als 10 s offen (VM21). |
+| 4f.3 Adressen finden | VM3–VM5, VM15 (Schnittstelle der Quellen): Adressbuch, mDNS, pkarr, `$lookup`, Rennen mit Nachschub, Klassen, Filter fremder Adressen, Frist 15 s. Schalter `mdns` (Objekt, VM22), `connect.pkarr`, `connect.lookup`. | Konfig-Vektoren für `mdns` (fehlt, `true`, `false`, Objekt, Fehler, `conflict` mit Stufe 2); ohne `mdns` antwortet und fragt kein Knoten; mit `ask` nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer (eingesetzte Uhr); ein Peer nur über mDNS gefunden (Loopback, `"mdns": true`), nur über `$lookup` bei einem verbundenen Peer, nur über pkarr (Test-Relay auf Loopback wie in 4.7); eine fremde Loopback-Adresse aus `$lookup` wird nicht gewählt; LAN-Adresse vor öffentlicher; ein Relay-Weg verliert gegen einen direkten, der 300 ms braucht; bei IPv4 und IPv6 in einer Klasse startet IPv6 zuerst. |
 | 4f.4 Wartezeit und Grenzen | VM8, VM17, VM20, Q9: Wartezeit je Peer mit Zufall, Aufheben durch neue Hinweise, `limits.dials`, `limits.dialsPerIp`, Grenzen für ausgehende Verbindungen, Abruf statischer Schlüssel pro IP. | Mit eingesetzter Uhr: 1, 2, 4 … 300 s, Zufall innerhalb ±20 %; Fehler `backoff` ohne Netzverkehr (gezählte Verbindungsversuche); ein neuer Record mit höherer `seq` hebt die Wartezeit auf; der neunte gleichzeitige Versuch wartet; der elfte Versuch an dieselbe IP in einer Minute wird ausgelassen. |
 | 4f.5 Dauerhafte Peers | VM9, VM10, VM18, VM19: `connect` in `node.json` mit Vektoren, `keep` mit Peer-ID oder Ticket, `node.conn.hold`, `limits.holds`, Neuaufbau nach Verlust, `admin.status` mit `keep`, `alligator node status`, App-Kachel; Reservierungen der Relays über den Manager, mit Zufall. | Konfig-Vektoren für alle Fehler aus dem Abschnitt Konfiguration (TS, Go, Rust gleich); die Gegenseite mit `idleTimeoutS` 1 schließt eine gehaltene Verbindung nicht; nach Beenden und Neustart der Gegenseite ist die Verbindung nach der Wartezeit wieder da; im Leerlauf mit `keep` sendet keine Seite Bytes im Protokoll (gezählte Nachrichten über 2 min: 0). |
-| 4f.6 Direkt statt Relay | VM6a, VM7: späte direkte Verbindung annehmen, Hole Punching automatisch, Sperre 30 min, bei dauerhaften Peers von selbst. | Loopback-Test: Ziel nur mit Relay-Adresse im Record und erreichbarem Port zum Lauschen: der Manager endet nach Hole Punching `direct` ohne Zutun der Anwendung; mit `"connect": {"punch": false}` bleibt es `relayed`; nur der Initiator löst aus (Zähler der `node.nat.punch` beim Ziel 1). |
+| 4f.6 Direkt statt Relay | VM6a, VM7: späte direkte Verbindung annehmen, Hole Punching automatisch, Wartezeit 30 min bis 24 h, bei dauerhaften Peers von selbst. | Loopback-Test: Ziel nur mit Relay-Adresse im Record und erreichbarem Port zum Lauschen: der Manager endet nach Hole Punching `direct` ohne Zutun der Anwendung; mit `"connect": {"punch": false}` bleibt es `relayed`; nur der Initiator löst aus (Zähler der `node.nat.punch` beim Ziel 1); mit eingesetzter Uhr und gesperrtem direktem Weg: Wartezeiten 30 min, 1 h, 2 h … 24 h, nach einem Netzwechsel sofort ein neuer Versuch und wieder 30 min. |
 | 4f.7 Netzwechsel | VM14: Schnittstellen alle 30 s lesen, neuer Record, Erreichbarkeit, pkarr, mDNS, dauerhafte Peers und Reservierungen neu. | Mit eingesetzter Liste der Schnittstellen: Wechsel löst neuen Record (höhere `seq`), Prüfung der Erreichbarkeit und Neuaufbau der dauerhaften Peers aus; ohne Wechsel kein Netzverkehr. |
-| 4f.8 Abnahme in Docker | Neue Szenarien in `interop/nat-net.ts` (Testumgebung aus 4b.6, Treiber `nattest` mit `-find <peer-id>` statt `-dial`): (1) A kennt nur die Peer-ID von B, findet B per `$lookup` beim Relay, verbindet über das Relay, endet ohne Zutun direkt (eim), für alle Sprachpaare; (2) `sym`: bleibt `relayed`, `echo` geht weiter, höchstens 3 Versuche je 30 min; (3) `keep`: Relay R und Helfer neu starten, A und B sind nach der Wartezeit wieder verbunden und reserviert; (4) zwei Knoten im selben privaten Netz finden sich per mDNS und verbinden sich über LAN, nicht über das Relay; (5) Netzwechsel: neue IP von A im Namespace, dauerhafte Peers wieder da; (6) Bytes im Leerlauf mit `keep` über 10 min (nur TCP-Keepalive, keine Protokollnachricht). | Tabelle wie in 4b.6 alle grün; Zeiten bis `relayed` und bis `direct` in A.5 (zusammen mit 4b.7, falls diese noch offen ist). |
-| 4f.9 Übernahme in die SPEC | Hauptsitzung: 2 (späte direkte Verbindung, VM6a), 5.2 (direkt vor Relay; Schließen nach beidseitigem `$goaway`), 6.4 (`421`), 6.6 und 7.1 (`$goaway`), 9.2 (`dials`, `dialsPerIp`, `holds`; Hold ohne `$ping`), 11.4 (`connect`), 13.1 (Ablauf, Quellen, Zustände, API), 13.4 (Auslösen durch den Manager), 13.5 (`closeBalancer`, `421`), Anhang C (`admin.status`, `admin.peers`), A.2, A.5; Konfig-Vektoren. | SPEC, Vektoren und Code stimmen überein; Anhang D mit einem Eintrag. |
+| 4f.8 Abnahme in Docker | Neue Szenarien in `interop/nat-net.ts` (Testumgebung aus 4b.6, Treiber `nattest` mit `-find <peer-id>` statt `-dial`): (1) A kennt nur die Peer-ID von B, findet B per `$lookup` beim Relay, verbindet über das Relay, endet ohne Zutun direkt (eim), für alle Sprachpaare; (2) `sym`: bleibt `relayed`, `echo` geht weiter, nach 3 Versuchen kein weiterer während des Szenarios; (3) `keep`: Relay R und Helfer neu starten, A und B sind nach der Wartezeit wieder verbunden und reserviert; (4) zwei Knoten im selben privaten Netz mit `"mdns": true` finden sich per mDNS und verbinden sich über LAN, nicht über das Relay; ohne den Schlüssel sendet keiner eine mDNS-Nachricht (Mitschnitt im Namespace); (5) Netzwechsel: neue IP von A im Namespace, dauerhafte Peers wieder da; (6) Bytes im Leerlauf mit `keep` über 10 min (nur TCP-Keepalive, keine Protokollnachricht). | Tabelle wie in 4b.6 alle grün; Zeiten bis `relayed` und bis `direct` in A.5 (zusammen mit 4b.7, falls diese noch offen ist). |
+| 4f.9 Übernahme in die SPEC | Hauptsitzung: 2 (späte direkte Verbindung, VM6a), 5.2 (direkt vor Relay; Schließen nach beidseitigem `$goaway`), 6.4 (`421`), 6.6 und 7.1 (`$goaway`), 9.2 (`dials`, `dialsPerIp`, `holds`; Hold ohne `$ping`), 11.4 (`connect`), 13.1 (Ablauf, Quellen, Zustände, API), 13.4 (Auslösen durch den Manager), 13.5 (`closeBalancer`, `421`), 11.4 und 14.2 (`mdns` als Objekt, Standard aus; Konfig-Vektoren neu), 2 (sparsames Fragen), Anhang C (`admin.status`, `admin.peers`), A.2, A.5; Konfig-Vektoren. | SPEC, Vektoren und Code stimmen überein; Anhang D mit einem Eintrag. |
 
-### Offene Fragen
+Erledigt 4f.1 (2026-12-22, SPEC unverändert, Übernahme in 4f.9): `$goaway` (beim Zusammenführen ID 2^20 statt 7, NOTIFY
+`[Grund]`, Gründe 0 Ende, 1 Leerlauf, 2 doppelt, 3 Grenze, 4 direkt) und `421` in TS, Go und Rust
+(`rpc.ts`, `rpc.go` mit `goaway.go`, `rpc.rs`). Wer `$goaway` gesendet hat, beantwortet jeden
+späteren `CALL` mit `421`, ohne den Handler zu starten, und verwirft spätere `NOTIFY`. Wer es
+empfängt, startet keine eigenen Aufrufe mehr (lokal `421`, `$ping` geht weiter). Beide schließen
+sanft (6.6), sobald nichts mehr offen ist, nach beidseitigem `$goaway` sofort, sonst nach 2 s
+Ruhe (Peer ohne `$goaway`). Der Antwortende sendet `$goaway` erst, wenn der Wählende lebt (B7).
+Sanftes Schließen sendet Grund 0, der Idle-Timeout Grund 1, der Abbau nach 5.2 (`drainRpc`)
+Grund 2. `closeBalancer` ist sanft: `$goaway`, höchstens 2 s für laufende Aufrufe, dann
+sanftes Schließen; in Go und Rust wartet es jetzt auf das Ende (Rust `async`, Aufrufer im Befehl
+`alligator`, in der App und im Test-Peer angepasst). In der Lastverteilung zählt `421` nicht als
+Fehler des Anbieters und darf immer woanders wiederholt werden, wie `429` und `404`. Neue Tests:
+TS 5 (`goaway.test.ts`), Go 4 (`goaway_test.go`), Rust 4 (`tests/goaway.rs`): ein `CALL`, der
+das `$goaway` kreuzt (rohe Frames), bekommt `421`, und der Handler lief nicht; laufende Aufrufe
+enden nach empfangenem `$goaway`, neue bekommen `421`; Idle-Timeout und sanftes Schließen senden
+den richtigen Grund; `closeBalancer` wartet auf einen laufenden Aufruf; in TS zusätzlich ein
+Peer, der `$goaway` übergeht (geschlossen nach der Ruhezeit). Offen aus den Prüfkriterien:
+der Regressionstest „Relay nach Hole Punching unter 1 s zu“ (braucht die Docker-Umgebung aus
+4b.6) und ein Interop-Test eigens für `$goaway`; die bestehende Interop-Suite läuft mit
+`$goaway` zwischen allen drei Sprachen.
 
-- **VM-F1** (erledigt beim Zusammenführen 2026-12-22: `$goaway` bekommt 2^20, weil 4c die ID 7 für `$invite` nimmt und 2^20 bis 2^21 − 1 dem Protokoll zuschlägt; offen bleibt nur die Nummer `421`) `$goaway` auf ID 7: Das ist die letzte freie Protokoll-ID (0–7). Sie lohnt sich hier,
-  weil `$goaway` auch Bibliotheken ohne Knoten verstehen müssen (Pool, `alligator`, Verteiler).
-  Alternative: `node.conn.goaway` mit einer ID ≥ 66; dann gilt es nur zwischen Knoten. Und:
-  Code `421` (wie „Misdirected Request“ in HTTP) oder eine andere Nummer?
-- **VM-F2** (erledigt 2026-12-22: ID 80) IDs für `node.conn.hold` (vorläufig 66): Auch 4c (Einladungen) und 4d (DHT) planen
-  gerade neue Methoden; die Hauptsitzung vergibt die IDs beim Zusammenführen.
-- **VM-F3** Hold ohne `$ping` (VM10): Ein hängendes Programm, dessen Rechner noch Keepalives
-  beantwortet, bleibt bei dauerhaften Peers unbemerkt, bis ein echter Aufruf kommt. Reicht das,
-  oder ein `$ping` alle 5 min nur für `keep` (etwa 30 KB pro Tag und Peer)?
-- **VM-F4** Reihenfolge der Familien innerhalb einer Klasse (VM5): IPv6 zuerst und abwechselnd
-  wie RFC 8305, oder in der Reihenfolge der Quelle? Mit der Sitzung zu 4b.6c (IPv6) abstimmen.
-- **VM-F5** Wartezeiten (1 s bis 5 min, Relay 10 s bis 5 min) als Konstanten (Vorschlag) oder in
-  `limits`?
-- **VM-F6** Symmetrisches NAT erkennen (beobachtete Ports verschiedener Helfer weichen ab) und
-  dann gar kein Hole Punching versuchen? Spart 3 Versuche je 30 min; später, mit 4b.7.
-- **VM-F7** Namen der API: `nodeConnect`/`nodeCall` passend zu `nodeDial` (Vorschlag), oder
-  kürzer `n.connect`/`n.call` als Methoden des laufenden Knotens wie `n.dial`?
-- **VM-F8** mDNS-Suche ist Standard an (`connect.mdns`), auch wenn der Knoten selbst nicht
-  antwortet (`mdns: false`). Eine Frage zeigt im LAN die verdeckte ID des Gesuchten (täglich
-  neu). Ist das für die Voreinstellungen in 14.2 in Ordnung?
-- **VM-F9** Frist für den ganzen Aufbau 15 s (VM3): Genügt sie für pq über ein Relay mit Abruf
-  des statischen Schlüssels (4.1) bei langsamen Netzen, oder je Aufruf einstellbar (`signal`
-  reicht für kürzer, nicht für länger)?
+Erledigt 4f.2 (2026-12-22, SPEC unverändert, Übernahme in 4f.9): Verbindungsmanager im Knoten
+in TS, Go und Rust (`connmgr.ts`, `connmgr.go`, `connmgr.rs`). Alle Verbindungen des Knotens
+gehen in einen Pool: angenommene, eigene, über ein Relay angenommene, die Reservierung und die
+nach Hole Punching. `nodeConnect(peer, {addrs})` gibt die bevorzugte offene Verbindung zurück
+oder wählt die Hinweise einmal, auch bei gleichzeitigen Anfragen (Frist 15 s). Ohne offene
+Verbindung und ohne Adresse kommt sofort „keine Adresse bekannt“; Adressquellen folgen in 4f.3.
+`nodeCall` ruft darüber auf und wiederholt einmal bei `421`. `onPeer` meldet die Zustände
+`connecting`, `direct`, `relayed`, `closing`, `idle` (ohne Lochen und Backoff, die folgen in
+4f.4 und 4f.6). Die Rangfolge nach 5.2 stellt eine direkte Verbindung vor eine über ein Relay.
+Die unterlegene Relay-Verbindung baut mit `$goaway` Grund 4 ab, eine doppelte mit Grund 2. Beide
+Seiten erkennen „über Relay“ ohne Absprache: in Rust neu als Merkmal der Verbindung, weil dort
+der lokale Transport ebenfalls keine IP-Adresse hat. Wählen über ein Relay nimmt eine offene
+Verbindung zum Relay aus dem Pool (VM6c). Eine eigens dafür geöffnete schließt sanft (Grund 0),
+sobald die letzte innere Verbindung endet; eine schon vorhandene bleibt. `nodeDial` legt die
+Verbindung in den Pool und fragt gleich nach dem Handshake `$manifest` ab (VM21). Die
+Relay-Schleife der Reservierung schließt mit `$goaway` statt hart, ebenso das Schließen des
+Knotens (höchstens 2 s für laufende Aufrufe; Rust: `close_node` wartet nicht, `stop_node`
+wartet). `admin.peers` hat `via` (`direct`/`relay`) und `keep` (vorerst immer `false`, 4f.5).
+Neue Tests: TS 6 (`connmgr.test.ts`), Go 5 (`connmgr_test.go`), Rust 5 (`tests/connmgr.rs`), je
+einer pro Prüfkriterium, in TS zusätzlich die `onPeer`-Folge bis `idle`.
+
+Befunde: (1) Der VM21-Test trennt in keiner Sprache. Der Wählende sendet ohnehin gleich nach dem
+Handshake: die erste Abfrage der Sperrlisten (`$revocations`), dazu `node.nat.observed` bei
+eingeschalteter Erreichbarkeitsprüfung und `$token`, wenn die Gegenseite Tokens hat. Ohne die
+`$manifest`-Abfrage blieb die Verbindung im Test ebenfalls offen. Der Test bleibt als
+Regressionstest; VM21 sichert den Fall, dass diese Abfragen später wegfallen oder seltener
+werden. Statt „länger als 10 s“ prüfen die Tests mit `admissionS` 1 über 2,5 s. (2) Ein Knoten
+baut jetzt doppelte Verbindungen desselben Peers mit `$goaway` Grund 2 ab; neue Aufrufe darauf
+bekommen `421`. Das betrifft Clients, die mit demselben Schlüssel zwei Verbindungen
+gleichzeitig öffnen (App und Befehl mit derselben Identität). `nodeCall` wiederholt das, rohe
+Aufrufe nicht. In 4f.9 in SPEC 5.2 zusammen mit VM12 beschreiben. Auch die Verbindung der
+Reservierung zum Relay kann so abgebaut werden, wenn das Relay den Knoten seinerseits anwählt.
+Dann scheitern neue `node.relay.accept` darüber, bis die Reservierung endet. Das ist selten,
+weil Wählen über das Relay die Verbindung der Reservierung mitbenutzt; ungetestet. In 4f.5
+prüfen: eine Verbindung mit laufender Reservierung nicht abbauen. (3) Eine Verbindung zum Relay, die nur für innere
+Verbindungen geöffnet wurde, endet mit der letzten inneren. Das entspricht U7, gilt jetzt aber
+pro Verbindung zum Relay statt pro Wählvorgang. (4) Die Interop-Abnahme 3b deckte einen alten
+Fehler in TS auf: Socket-Fehler von Node (`EPIPE`, `ECONNRESET`) kamen als „protocol“ ins
+Audit-Log, weil sie einen `code` als Text haben. Sichtbar wurde er, weil der Knoten jetzt eine
+ältere Verbindung desselben Clients (aufeinanderfolgende Befehle) mit `$goaway` abbaut, deren
+Gegenseite schon weg ist. Behoben: Socket-Fehler sind wie in Go und Rust das Ende der
+Verbindung, kein Protokollfehler. Alle Tests grün in TS (215), Go, Rust und `interop/run.ts`.
+
+### Entschiedene Fragen
+
+Beantwortet am 2026-12-22 (Wunsch: „Offene Fragen jetzt beantworten“), nach dem Vorschlag;
+VM-F6 und VM-F8 nach Rückfrage des Nutzers neu entschieden. Die Festlegungen oben sind
+angepasst.
+
+| Nr. | Frage | Entscheidung |
+|---|---|---|
+| VM-F1 | `$goaway` auf ID 7, Code `421`? | **Ja, beides; beim Zusammenführen ID 2^20 statt 7** (7 ist `$invite`, 2^20 bis 2^21 − 1 gehören seit 4c dem Protokoll, PLANUNG 73). `$goaway` muss auch ohne Knoten wirken (Pool, Befehl `alligator`, Verteiler), darum eine Protokoll-Methode mit fester ID und nicht `node.conn.goaway`. ID 7 ist damit die letzte reservierte; weitere Protokoll-Methoden bräuchten später einen eigenen Bereich (offen bis zum Bedarf). `421` nach dem Vorbild von HTTP („Misdirected Request“, nicht ausgeführt, woanders wiederholen). |
+| VM-F2 | ID für `node.conn.hold` | **82** beim Zusammenführen (PLANUNG 73; 66–81 haben die Einladungen); vorher vorgeschlagen 66, weil 4f in der Reihenfolge der Phasen vor 4c und 4d kommt. Die Planung der DHT schlägt ebenfalls 66–68 vor (ihr DQ1) und vergibt in der Reihenfolge der Phasen neu, also ab 67. Die Hauptsitzung bestätigt beim Zusammenführen. |
+| VM-F3 | Hold ohne `$ping`? | **Ja, ohne `$ping`.** 0 Byte im Leerlauf ist ein Grundsatz (5). Ein toter Rechner fällt über das TCP-Keepalive binnen etwa 60 s auf, ein totes Relay über die äußere Verbindung. Ein hängendes Programm bemerkt der nächste echte Aufruf, weil dann `$ping` nach 5 (Ebene 3) greift. Wer mehr braucht, ruft selbst etwas auf. |
+| VM-F4 | Reihenfolge der Familien | **Wie RFC 8305**: innerhalb einer Klasse IPv6 zuerst, dann abwechselnd IPv4 und IPv6. Passt zu 4b.6c: Dort ist IPv6 oft ohne NAT, nur hinter einer Firewall; es gewinnt ohnehin der erste vollständige Handshake, gleich welche Familie (J7). |
+| VM-F5 | Wartezeiten einstellbar? | **Nein, Konstanten** (1 s bis 5 min; Relay 10 s bis 5 min; je ±20 %). Sie schützen das Netz, nicht den einzelnen Knoten; Tests setzen Uhr und Zufall ein (VM20). |
+| VM-F6 | Symmetrisches NAT erkennen? | **Nein** (2026-12-22). Der Nutzen ist klein (ein gescheiterter Versuch kostet wenige KB im Hintergrund, das Relay läuft weiter), ein Fehlalarm teuer (der Knoten bliebe für immer beim Relay), Hole Punching über IPv6 gelingt oft trotz symmetrischem NAT bei IPv4 (J8), ob es klappt, hängt von beiden Seiten ab, und Messen bräuchte eigene Proben vom selben Port. Stattdessen lernt der Manager aus den Fehlschlägen: Wartezeit je Peer 30 min, verdoppelt bis 24 h, zurück nach Netzwechsel oder Erfolg (VM7). |
+| VM-F7 | Namen der API | **Beides wie beim Wählen**: freie Funktionen `nodeConnect`/`nodeCall` (Go `NodeConnect`/`NodeCall`, Rust `node_connect`/`node_call`) und in TS zusätzlich `n.connect`/`n.call` am laufenden Knoten, wie `nodeDial` und `n.dial`. |
+| VM-F8 | mDNS-Suche als Standard? | **Nein, mDNS ganz aus als Standard** (Wunsch 2026-12-22, ersetzt die erste Antwort „Ja“): weder antworten noch fragen, bis `mdns` es einschaltet; ein Schalter für beides wie bei `nat`, sparsames Fragen und aus in Metadaten-Stufe 2 (VM22). 14.2 bekommt „mDNS aus“ in die Liste der Voreinstellungen. |
+| VM-F9 | Frist für den Aufbau | **15 s Standard, je Aufruf änderbar**: `nodeConnect` und `nodeCall` bekommen die Option `timeoutMs` (Go `Timeout`, Rust `timeout`), auch länger; nicht in `node.json`. |
+
+Dazu aus den anderen Sitzungen übernommen:
+- **Befund 4b.6d ist schon behoben** (Zweig `go-relay-close`): In Go blockierten die
+  Handler des Relays beim Halbschluss; die Relay-Verbindung endet nach dem Hole Punching jetzt
+  sofort. `$goaway` (VM11) bleibt trotzdem sinnvoll; die Prüfung in 4f.1 dient als
+  Regressionstest.
+- **Befund 4b.6c (offen)**: Ein Wählender, der nach dem Handshake 10 s nichts sendet, wird im
+  geschlossenen Modus getrennt, weil der Annehmende `$token` erst nach der ersten Nachricht
+  holen darf. Neu **VM21**: Der Manager ruft direkt nach jedem eigenen Handshake `$manifest`
+  auf (er braucht das Manifest ohnehin für VM7 und die Lastverteilung); so sendet er sofort.
+  Die allgemeine Lösung im Protokoll (leere Nachricht nach dem Handshake) entscheidet die
+  Hauptsitzung.
+- **Gruppen und Zonen (4e.6, GZ12)**: Neue Verbindungen sollen Tokens und Rechte mitbringen.
+  Der Manager wählt wie `nodeDial` mit den eigenen Tokens aus `held/` (VM1); mehr braucht er
+  nicht.
 
 ## 72. WebSocket-Transport
 

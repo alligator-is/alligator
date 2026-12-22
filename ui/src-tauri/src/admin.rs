@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use alligator::admin_client::{
-    AdminTarget, ConnectError, connect_admin, describe_methods, json_text, local_target,
-    parse_arg, parse_network_addr, profile_of_name, ticket_target,
+    AdminTarget, ConnectError, connect_admin, describe_methods, json_text, local_target, parse_arg,
+    parse_network_addr, profile_of_name, ticket_target,
 };
 use alligator::api::{duplex, sink_open, source};
 use alligator::authorizer::TokenBundle;
@@ -134,13 +134,21 @@ pub fn resolve(input: &TargetInput) -> Result<Resolved, AppError> {
                     given.to_string()
                 } else {
                     std::fs::read_to_string(given).map_err(|e| {
-                        let shown = if given.chars().count() > 80 { format!("{}…", given.chars().take(80).collect::<String>()) } else { given.to_string() };
+                        let shown = if given.chars().count() > 80 {
+                            format!("{}…", given.chars().take(80).collect::<String>())
+                        } else {
+                            given.to_string()
+                        };
                         app_error("tokenFile", &[("path", &shown), ("text", &e.to_string())])
                     })?
                 };
                 bundles.push(parse_token_text(&text).ok_or_else(|| {
                     // never the whole permission in a message: it is a secret
-                    let shown = if given.chars().count() > 24 { format!("{}…", given.chars().take(24).collect::<String>()) } else { given.to_string() };
+                    let shown = if given.chars().count() > 24 {
+                        format!("{}…", given.chars().take(24).collect::<String>())
+                    } else {
+                        given.to_string()
+                    };
                     app_error("tokenFile", &[("path", &shown), ("text", "invalid token")])
                 })?);
             }
@@ -700,7 +708,7 @@ pub async fn close_all(c: &Connections) {
     for (_, (_, task)) in c.streams.lock().await.drain() {
         task.abort();
     }
-    close_balancer(&c.balancer);
+    close_balancer(&c.balancer).await;
     let all: Vec<RpcConn> = c
         .open
         .lock()

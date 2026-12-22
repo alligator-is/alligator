@@ -33,7 +33,10 @@ import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
 import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, INVITE_RENEW_CHECK_MS, renewHeldInvites, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
-import { closeRpc, createService, openCalls, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { createService, openCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import type { Value } from "./cbor.ts";
+import { poolConns } from "./pool.ts";
+import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerRelay, type ConnectOptions, type PeerState } from "./connmgr.ts";
 
 export type RunOptions = {
 	/** The node's own functions and streams (IDs from 8, SPEC 7.1). */
@@ -50,6 +53,8 @@ export type RunOptions = {
 	checkOutput?: boolean;
 	/** Shorter ping and dead times of the WebSocket listeners (tests, SPEC 3.1). */
 	wsTimers?: WsTimers;
+	/** Reports changes of a peer's state (PLANUNG VM2): connecting, direct, relayed, closing, idle. */
+	onPeer?: (peer: PeerId, state: PeerState) => void;
 };
 
 export type RunningNode = {
@@ -81,7 +86,32 @@ export type RunningNode = {
 	 * itself at every new connection and every 10 minutes. Returns how many went out.
 	 */
 	syncInvites(): Promise<number>;
+	/** The preferred connection to the peer; see `nodeConnect`. */
+	connect(peer: PeerId, opts?: ConnectOptions): Promise<RpcConn>;
+	/** A call at the peer; see `nodeCall`. */
+	call(peer: PeerId, name: string, args?: Value[], opts?: ConnectOptions): Promise<Value>;
+	/** The open connections to the peer, also those being closed; see `nodeConns`. */
+	conns(peer: PeerId): RpcConn[];
 };
+
+/** All open connections of the node to `peer` (for tools and tests; 5.2 leaves one). */
+export function nodeConns(n: RunningNode, peer: PeerId): RpcConn[] {
+	return n.conns(peer);
+}
+
+/**
+ * The preferred connection of the node to `peer` (13.1, PLANUNG VM2): an open one, also one
+ * the peer dialed or one over a relay, otherwise it dials the hints in `addrs` once, also
+ * when several ask at the same time.
+ */
+export function nodeConnect(n: RunningNode, peer: PeerId, opts?: ConnectOptions): Promise<RpcConn> {
+	return n.connect(peer, opts);
+}
+
+/** `nodeConnect` and a call by name; once more on `421` (the handler did not run, VM16). */
+export function nodeCall(n: RunningNode, peer: PeerId, name: string, args: Value[] = [], opts?: ConnectOptions): Promise<Value> {
+	return n.call(peer, name, args, opts);
+}
 
 /**
  * Renews own tokens of invitations (PLANUNG EL17, IR5, IR6): a running node does it by itself
@@ -107,8 +137,9 @@ export function acceptInvite(n: RunningNode, text: string, opts?: InviteAcceptOp
 
 /**
  * The node dials `peer` itself (13.1, PLANUNG D4): with its own identity and its own tokens
- * from `held/`, also over relay addresses. The connection serves the node's functions and
- * shows in `admin.peers` as `out`.
+ * from `held/`, also over relay addresses (over an open connection to the relay, VM6c). The
+ * connection serves the node's functions, goes into the node's pool and shows in
+ * `admin.peers` as `out`.
  */
 export function nodeDial(n: RunningNode, peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal): Promise<RpcConn> {
 	return n.dial(peer, addrs, signal);
@@ -182,8 +213,9 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...natMethods(setup.handshake).filter((m) => (m.name === "node.nat.observed" ? c.nat.observe : c.nat.dialback)),
 		...(c.nat.punch ? punchMethods(punch) : []),
 	]);
-	const conns = new Set<RpcConn>();
-	let dial: RunningNode["dial"] = () => Promise.reject(new Error("node not started"));
+	// all connections of the node in one pool (VM1); dial is set below
+	let dial = (_peer: PeerId, _addrs: Uint8Array[], _signal?: AbortSignal): Promise<RpcConn> => Promise.reject(new Error("not started"));
+	const mgr = createManager(id.peerId, (peer, addrs, signal) => dial(peer, addrs, signal), opts.onPeer);
 	// waiting messages of own devices go out at the next contact (PLANUNG IG10)
 	const syncSoon = () => void syncInvites(setup, admin.conns.keys()).catch(() => {});
 	const nodeCfg = {
@@ -195,8 +227,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		gate: createGate(setup.limits),
 		onConn: (conn: RpcConn) => {
 			trackConn(admin, conn, "in");
-			conns.add(conn);
-			void conn.done.then(() => conns.delete(conn));
+			managerAdd(mgr, conn);
 			syncSoon();
 		},
 		take: (socket: Socket) => punchTake(punch, socket),
@@ -208,8 +239,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const stopping = Promise.all(stops.splice(0).map((s) => s()));
 		// stop listening, then close the open connections (server.close waits for them)
 		const closing = Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))));
-		for (const conn of conns) closeRpc(conn);
-		await Promise.all([closing, stopping]);
+		await Promise.all([closing, stopping, managerClose(mgr)]);
 	};
 	try {
 		const local = configLocalPath(c.local, id.peerId, dirname(path));
@@ -278,10 +308,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 					tokens: () => setup.held,
 					proxy: setup.proxy,
 					rpc: () => nodeCfg.rpc,
-					track: (conn) => {
-						conns.add(conn);
-						void conn.done.then(() => conns.delete(conn));
-					},
+					track: (conn) => managerAdd(mgr, conn),
 				}),
 			);
 		const discovery: string[] = [];
@@ -304,14 +331,16 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const adopt = (sc: SecureConn) => {
 			const conn = serveRpc(sc, service, nodeCfg.rpc);
 			trackConn(admin, conn, "out");
-			conns.add(conn);
-			void conn.done.then(() => conns.delete(conn));
+			managerAdd(mgr, conn);
+			// the first message at once (VM21): the other side may fetch $token, the manifest is needed anyway
+			remoteManifest(conn).catch(() => {});
 			syncSoon();
 			return conn;
 		};
 		dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
 			const tokens = setup.held;
-			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(), { tokens, proxy: setup.proxy, ...(signal ? { signal } : {}) });
+			const relay = (base: Uint8Array, r: PeerId, s: AbortSignal) => managerRelay(mgr, base, r, s);
+			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(), { tokens, relay, proxy: setup.proxy, ...(signal ? { signal } : {}) });
 			return adopt(sc);
 		};
 		// hole punching (13.4, X5): B serves its new connections like incoming ones
@@ -330,7 +359,10 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		renewTimer.unref();
 		stops.push(() => clearInterval(renewTimer));
 		const syncNow = () => syncInvites(setup, admin.conns.keys());
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow };
+		const connect = (peer: PeerId, o?: ConnectOptions) => managerConnect(mgr, peer, o);
+		const call = (peer: PeerId, name: string, args: Value[] = [], o?: ConnectOptions) => managerCall(mgr, peer, name, args, o);
+		const conns = (peer: PeerId) => poolConns(mgr.pool, peer);
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect, call, conns };
 	} catch (e) {
 		await close();
 		throw e;

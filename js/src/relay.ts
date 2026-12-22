@@ -262,10 +262,16 @@ export function relaySocket(opened: Promise<Stream>, onEnd?: () => void, via?: R
  * the inner connection after the handshake with HELLOs (R8). Every attempt (pq: fetching the
  * static key) is a new relayed connection.
  */
-export function relayConnect(relay: RpcConn, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, signal?: AbortSignal): Promise<SecureConn> {
+export function relayConnect(relay: RpcConn, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, signal?: AbortSignal, via?: RelayVia): Promise<SecureConn> {
 	const target = cfg.remote;
 	if (!target) throw callError(CODE.badRequest, "no target");
-	return connectHello({ open: () => relaySocket(openStreamName(relay, "node.relay.connect", [target])) }, cfg, local, undefined, signal);
+	return connectHello({ open: () => relaySocket(openStreamName(relay, "node.relay.connect", [target]), undefined, via ?? relayViaOf(relay)) }, cfg, local, undefined, signal);
+}
+
+/** The relay of an own connection to it: TCP address and peer ID (X2), if it has them. */
+export function relayViaOf(relay: RpcConn): RelayVia | undefined {
+	const sock = relay.sc.socket;
+	return relay.peer && sock.remoteAddress && sock.remotePort ? { host: sock.remoteAddress, port: sock.remotePort, relay: relay.peer } : undefined;
 }
 
 /**
@@ -340,8 +346,7 @@ export async function relayListen(relay: RpcConn, server: Server, signal?: Abort
 			continue;
 		}
 		const s = openStreamName(relay, "node.relay.accept", [x.value[0]!]);
-		const sock = relay.sc.socket;
-		const via = relay.peer && sock.remoteAddress && sock.remotePort ? { host: sock.remoteAddress, port: sock.remotePort, relay: relay.peer } : undefined;
+		const via = relayViaOf(relay);
 		s.then(
 			() => server.emit("connection", relaySocket(s, undefined, via)),
 			() => {},

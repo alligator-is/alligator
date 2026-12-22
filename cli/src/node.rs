@@ -1290,7 +1290,7 @@ fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
             Ok(())
         }
         .await;
-        close_balancer(&b);
+        close_balancer(&b).await;
         for c in &conns {
             close_rpc_gracefully(c, CLOSE_WAIT).await;
         }

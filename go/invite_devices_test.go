@@ -37,17 +37,6 @@ func tokenClient(t *testing.T, addr string, profile Profile, remote PeerID, seed
 	return c
 }
 
-func eventually(t *testing.T, what string, f func() bool) {
-	t.Helper()
-	for range 200 {
-		if f() {
-			return
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	t.Fatal(what)
-}
-
 func TestInviteDevices(t *testing.T) {
 	for _, profile := range []string{"classic", "pq"} {
 		t.Run(profile, func(t *testing.T) {
@@ -61,7 +50,9 @@ func TestInviteDevices(t *testing.T) {
 			l := runOrFail(t, lDir, RunOptions{Methods: redeemMethods})
 			b := runOrFail(t, bDir, RunOptions{Methods: redeemMethods})
 			admin := func(n *RunningNode) []ServiceMethod { return AdminInviteMethods(n.Setup, n.Admin, AdminInviteIDs, nil) }
-			call := func(n *RunningNode, name string, args ...any) (any, error) { return adminInvoke(t, admin(n), name, args...) }
+			call := func(n *RunningNode, name string, args ...any) (any, error) {
+				return adminInvoke(t, admin(n), name, args...)
+			}
 			maOf := func(n *RunningNode) []byte {
 				_, port, _ := net.SplitHostPort(n.Addresses[0])
 				return mustMa(t, "/ip4/127.0.0.1/tcp/"+port)

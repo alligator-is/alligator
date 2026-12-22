@@ -15,8 +15,8 @@ use crate::manifest::{KIND_DUPLEX, KIND_OUTPUT};
 use crate::noise::HandshakeConfig;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_NOT_FOUND, CODE_TOO_MANY, CODE_UNREACHABLE, Call, CallError, Input,
-    Output, RpcConn, ServiceMethod, Stream, call_error, input_next, open_stream_name, output_send,
-    stream_close_send, stream_handler, stream_recv, stream_send,
+    Output, RpcConn, ServiceMethod, Stream, call_error, close_rpc, input_next, open_stream_name,
+    output_send, stream_close_send, stream_handler, stream_recv, stream_send,
 };
 use crate::schema::json_value;
 use crate::transport::{BoxStream, SecureConn, TransportError, connect_hello_with};
@@ -350,7 +350,7 @@ pub async fn relay_connect(
     cfg: &HandshakeConfig<'_>,
     hello: &Hello,
 ) -> Result<SecureConn, TransportError> {
-    relay_connect_inner(relay, cfg, hello, false).await
+    relay_connect_then(relay, cfg, hello, None).await
 }
 
 /// `relay_connect` over an own connection to the relay, which is closed with the inner
@@ -360,17 +360,20 @@ pub async fn relay_connect_owned(
     cfg: &HandshakeConfig<'_>,
     hello: &Hello,
 ) -> Result<SecureConn, TransportError> {
-    relay_connect_inner(&relay, cfg, hello, true).await
+    let r2 = relay.clone();
+    relay_connect_then(&relay, cfg, hello, Some(Box::new(move || close_rpc(&r2)))).await
 }
 
 type EndFuture =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, CallError>> + Send>>;
 
-async fn relay_connect_inner(
+/// `relay_connect`; `after` runs once when the attempt failed or its inner connection has
+/// ended (PLANUNG U7, VM6c).
+pub async fn relay_connect_then(
     relay: &RpcConn,
     cfg: &HandshakeConfig<'_>,
     hello: &Hello,
-    owned: bool,
+    after: Option<Box<dyn FnOnce() + Send>>,
 ) -> Result<SecureConn, TransportError> {
     let target = cfg.remote.ok_or(TransportError::Handshake)?.clone();
     let last: Arc<Mutex<Option<EndFuture>>> = Arc::default();
@@ -390,20 +393,22 @@ async fn relay_connect_inner(
         hello,
     )
     .await;
-    if owned {
+    if let Some(after) = after {
         let end = last.lock().unwrap().take();
         match (&r, end) {
             (Ok(_), Some(end)) => {
-                let relay = relay.clone();
                 tokio::spawn(async move {
                     let _ = end.await;
-                    crate::rpc::close_rpc(&relay);
+                    after();
                 });
             }
-            _ => crate::rpc::close_rpc(relay),
+            _ => after(),
         }
     }
-    r
+    r.map(|mut sc| {
+        sc.relayed = true;
+        sc
+    })
 }
 
 /// Holds a reservation at a relay and serves every accepted wish like an incoming

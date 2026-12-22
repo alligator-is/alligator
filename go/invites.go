@@ -1819,11 +1819,5 @@ func RenewInvites(ctx context.Context, n *RunningNode, now time.Time) int {
 	if n.renewAttempts == nil {
 		n.renewAttempts = map[string]time.Time{}
 	}
-	n.mu.Lock()
-	conns := make([]*RPCConn, 0, len(n.conns))
-	for c := range n.conns {
-		conns = append(conns, c)
-	}
-	n.mu.Unlock()
-	return RenewHeldInvites(ctx, n.Setup, conns, n.renewAttempts, now)
+	return RenewHeldInvites(ctx, n.Setup, n.Admin.Conns(), n.renewAttempts, now)
 }

@@ -1392,7 +1392,7 @@ async fn balance_client(
         .map(|(_, p)| format!("{}:{}", peer_id_text(p), provider_state(&b, p)))
         .collect();
     states.sort();
-    close_balancer(&b);
+    close_balancer(&b).await;
     format!(
         "balance ok={ok} answered={} states={}",
         names.into_iter().collect::<Vec<_>>().join(","),

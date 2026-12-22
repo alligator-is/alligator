@@ -30,8 +30,9 @@ const (
 	MethodRevocations = 3
 	MethodDescribe    = 4
 	MethodPresent     = 5
-	MethodPing        = 6 // sign of life while calls are open (SPEC 4, 7.1): [] → null
-	MethodInvite      = 7 // redeem an invitation (PLANUNG EL9)
+	MethodPing        = 6       // sign of life while calls are open (SPEC 4, 7.1): [] → null
+	MethodInvite      = 7       // redeem an invitation (PLANUNG EL9)
+	MethodGoaway      = 1 << 20 // NOTIFY [reason]: the sender closes, later CALLs get 421 (PLANUNG VM11)
 	FirstAppMethodID  = 8
 	// ProtocolIDsFirst to ProtocolIDsLast also belong to the protocol (PLANUNG EL22).
 	ProtocolIDsFirst = 1 << 20
