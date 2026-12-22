@@ -349,6 +349,22 @@ async fn main() {
         let access = root_arg
             .clone()
             .map(|root| new_access(&cfg, root, &[], Duration::from_secs(10), true));
+        // --scoped-root <hex>=<g1,g2>: another root that only confirms these groups (PLANUNG BR9)
+        if let (Some(a), Some(s)) = (&access, arg(&args, "--scoped-root")) {
+            let (h, g) = s.split_once('=').unwrap_or((&s, ""));
+            let id = hex_decode(h).unwrap_or_else(|| fail("--scoped-root invalid"));
+            let scope = RootScope {
+                prefixes: vec![],
+                groups: g
+                    .split(',')
+                    .filter(|x| !x.is_empty())
+                    .map(String::from)
+                    .collect(),
+            };
+            let mut az = a.authorizer.lock().unwrap();
+            add_root(&mut az, &id);
+            set_root_scope(&mut az, &id, Some(&scope));
+        }
         let group = arg(&args, "--group");
         println!(
             "{}",

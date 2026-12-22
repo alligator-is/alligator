@@ -12,6 +12,9 @@
  *   (`--held`, its ref goes into HELLO_R): ts and go `zone:ch` from the trusted root, rust
  *   `zone:us`, a fourth (go) `zone:ch` from a root the caller does not trust. Every caller
  *   (`--group zone:ch --root <hex>`) must get its answers only from ts and go.
+ * - Scope per root (PLANUNG BR9): the caller also trusts the foreign root, but with a scope
+ *   (`--scoped-root <hex>=zone:us`): its zone:ch does not count, answers only from ts and go;
+ *   with the scope `zone:ch` the fourth provider answers too.
  *
  *   node interop/balance.ts               (builds the peers first)
  *   node interop/balance.ts --no-build    (from interop/run.ts, which built them)
@@ -151,6 +154,21 @@ try {
 	}
 	console.log(zfailed === 0 ? `Zones: all ${langs.length} callers passed (zone:ch from ts and go, not zone:us, not from a foreign root)` : `Zones: ${zfailed} errors`);
 	failed += zfailed;
+
+	// Scope per root (BR9): a foreign root counts only for the groups in its scope
+	let sfailed = 0;
+	const swide = `balance ok=9 answered=go-32,go-34,ts-31 states=${zp.map((p) => `${p.peer}:ok`).sort().join(",")}`;
+	console.log("\nScope per root (BR9): caller, scope of the foreign root, result");
+	for (const lang of langs) {
+		for (const [scope, want] of [["zone:us", zwant], ["zone:ch", swide]] as const) {
+			const r = await runCaller(lang, zlist, ["--group", "zone:ch", "--root", toHex(trusted.rootId), "--scoped-root", `${toHex(foreign.rootId)}=${scope}`]);
+			const ok = r.code === 0 && r.out === want;
+			if (!ok) sfailed++;
+			console.log(`${lang.padEnd(6)}${scope.padEnd(9)}${ok ? "ok" : `ERROR ✗  ${r.out}`}`);
+		}
+	}
+	console.log(sfailed === 0 ? `Scope per root: all ${langs.length} callers passed (foreign zone:ch only with zone:ch in its scope)` : `Scope per root: ${sfailed} errors`);
+	failed += sfailed;
 } finally {
 	await Promise.all(providers.map((p) => stop(p.child)));
 }

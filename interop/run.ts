@@ -57,6 +57,12 @@
  * after the restart, with the same line in all languages. The same line contains (3b.4) the
  * hash of `$describe` and the violation of the schema of `admin.config.set`.
  *
+ * Scope per root (PLANUNG BR1–BR9, profile classic): every server starts from a node.json whose
+ * only root is a partner root with a scope; every client presents the example token of 8.9 from
+ * this root. With all needed prefixes and the group "admins" the example passes; without "echo"
+ * among the prefixes echo fails (403), without the group in the scope the group right for
+ * kontakte.put does not count. The same line in all languages.
+ *
  * At the end interop/admin.ts: the command `alligator` (Rust binary) against fresh nodes in
  * all three languages and the Phase 3b acceptance.
  * Then interop/balance.ts: a caller in each language distributes calls over providers in all
@@ -571,6 +577,45 @@ for (const prof of profiles) {
 	}
 }
 
+// Scope per root (PLANUNG BR1–BR9): a partner root restricted to prefixes and groups.
+const SCOPE_LINE = "wide=ok noEcho=echo noGroup=kontakte.put";
+const scopeLines: string[] = [];
+{
+	const partner = createRoot(fromHex("0a".repeat(32)), "classic");
+	const holder = createIdentity(fromHex(CLIENT_SEED), "classic").peerId;
+	const example = await issueToken(partner, { holder, groups: ["admins"], rights: ["echo"], expires: new Date(Date.now() + 30 * 86_400_000) });
+	const variants: Array<[string, { prefixes: string[]; groups: string[] }]> = [
+		["wide", { prefixes: ["kontakte.", "lb.", "echo"], groups: ["admins"] }],
+		["noEcho", { prefixes: ["kontakte.", "lb."], groups: ["admins"] }],
+		["noGroup", { prefixes: ["kontakte.", "lb.", "echo"], groups: [] }],
+	];
+	for (const server of langs) {
+		const dir = mkdtempSync(join(tmpdir(), `alligator-scope-${server}-`));
+		writeFileSync(join(dir, "node.seed"), SERVER_SEED + "\n");
+		writeFileSync(join(dir, "access.datalog"), 'group_prefix("admins", "kontakte.");\ngroup_right("admins", "lb.addrs");\n');
+		const parts: string[][] = langs.map(() => []);
+		try {
+			for (const [name, scope] of variants) {
+				const json = { v: 1, seed: "node.seed", appKey: "interop", profile: "classic", roots: [{ id: rootIdText(partner.rootId), scope }], access: "access.datalog", limits: { admissionS: 1, handshakeRate: 1000 } };
+				writeFileSync(join(dir, "node.json"), JSON.stringify(json, null, "\t"));
+				const s = await startServer(server, "classic", 0, ["--config", join(dir, "node.json")]);
+				try {
+					for (const [i, client] of langs.entries()) {
+						const r = await runClient(client, s.port, ["--remote", s.peerId, "--profile", "classic", "--token", tokArg(example), "--example"]);
+						// the first failing method, the same in all languages ("echo: …", "kontakte.put: …")
+						parts[i]!.push(`${name}=${r.out === "ok example" ? "ok" : (/^([a-z.]+)/.exec(r.out)?.[1] ?? r.out)}`);
+					}
+				} finally {
+					await stopChild(s.child);
+				}
+			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+		for (const [i, client] of langs.entries()) scopeLines.push(`${server}<-${client}: ${parts[i]!.join(" ")}`);
+	}
+}
+
 /** Stops a server and waits until it is gone (files are written by then). */
 function stopChild(child: ChildProcess): Promise<void> {
 	return new Promise((resolve) => {
@@ -700,6 +745,9 @@ if (writeLines[0]) console.log(`Admin API write (3b.2, adminRemote): prefix toke
 for (const [prof, l] of Object.entries(localLines)) if (l[0]) console.log(`Local transport ${prof} (3b.3, without token) and schemas (3b.4): "${l[0]}" in all languages`);
 const configFailed = configRows.filter((r) => r.cells.some((c) => !c.ok)).length;
 console.log(configFailed === 0 ? `all ${configRows.length} servers start correctly from node.json` : `${configFailed} server(s) with errors from node.json`);
+const scopeFailed = scopeLines.filter((l) => !l.endsWith(": " + SCOPE_LINE)).length;
+for (const l of scopeLines) if (!l.endsWith(": " + SCOPE_LINE)) console.log(`scope ${l}`);
+console.log(scopeFailed === 0 ? `Scope per root (BR1–BR9): "${SCOPE_LINE}" in all ${scopeLines.length} combinations` : `${scopeFailed} combination(s) failed the scope check`);
 // Finding addresses (PLANUNG 4.5): C registers with B (--join) and publishes its
 // bound address (loopback, only in the test). A asks B for C: B fetches C's own record
 // over C's connection (one hop). With --dial-loopback A dials the address and calls
@@ -807,4 +855,4 @@ const adminFailed = adminRun.status !== 0;
 console.log("");
 const balanceRun = spawnSync(process.execPath, [root + "interop/balance.ts", "--no-build"], { cwd: root, stdio: "inherit" });
 const balanceFailed = balanceRun.status !== 0;
-process.exit(!adminFailed && !balanceFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);
+process.exit(!adminFailed && !balanceFailed && scopeFailed === 0 && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);

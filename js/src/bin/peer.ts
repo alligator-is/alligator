@@ -69,7 +69,7 @@ import { callError, closeRpc, CODE, createService, describe, invoke, invokeName,
 import { connectHello, type Address } from "../transport.ts";
 import { configLocalPath, serveLocal } from "../local.ts";
 import { createAccess, tokenRefsOf } from "../access.ts";
-import { createAuthorizer, type TokenBundle } from "../authorizer.ts";
+import { addRoot, createAuthorizer, setRootScope, type TokenBundle } from "../authorizer.ts";
 import { parseTokenText } from "../roots.ts";
 import { presentTokens } from "../rpc.ts";
 import { addRevocation, createRevocationStore } from "../revocations.ts";
@@ -135,6 +135,7 @@ const { values: a } = parseArgs({
 		calls: { type: "string", default: "9" },
 		held: { type: "string" },
 		group: { type: "string" },
+		"scoped-root": { type: "string" },
 	},
 });
 
@@ -640,6 +641,12 @@ async function balanceClient(list: string, calls: number): Promise<string> {
 	});
 	const own = createIdentity(seed, profile).peerId;
 	const access = a.root ? createAccess(await createAuthorizer({ profile, node: own, roots: [fromHex(a.root)] }), { mode: "open" }) : undefined;
+	// --scoped-root <hex>=<g1,g2>: another root that only confirms these groups (PLANUNG BR9)
+	if (access && a["scoped-root"]) {
+		const [h, g] = a["scoped-root"].split("=");
+		addRoot(access.authorizer, fromHex(h!));
+		setRootScope(access.authorizer, fromHex(h!), { prefixes: [], groups: g ? g.split(",") : [] });
+	}
 	const needs = a.group ? { must: { groups: [a.group.split(",")] } } : undefined;
 	const b = createBalancer({
 		providers: providers.map((p) => p.peer),

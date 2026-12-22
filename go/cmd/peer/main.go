@@ -109,6 +109,7 @@ func main() {
 	balance := flag.String("balance", "", "client: host:port=peer,… distribute -calls calls of lb.work over them")
 	calls := flag.Int("calls", 9, "client with -balance: number of calls")
 	heldText := flag.String("held", "", "server: own token (hex or text form alt1…), its ref goes into HELLO_R (PLANUNG 4e.6)")
+	scopedRoot := flag.String("scoped-root", "", "client with -balance: another root <hex>=<g1,g2> that only confirms these groups (PLANUNG BR9)")
 	groupFlag := flag.String("group", "", "client with -balance: must prove one of these groups (comma-separated) with a token of -root")
 	flag.Parse()
 	withExample = *accessText != ""
@@ -223,6 +224,18 @@ func main() {
 		if *rootHex != "" {
 			access = newAccess(seed, profile, *rootHex, nil, 0)
 			access.Open = true
+			if h, g, ok := strings.Cut(*scopedRoot, "="); ok {
+				id, err := hex.DecodeString(h)
+				if err != nil {
+					fail("invalid -scoped-root")
+				}
+				groups := []string{}
+				if g != "" {
+					groups = strings.Split(g, ",")
+				}
+				alligator.AddRoot(access.Authorizer, id, nil)
+				alligator.SetRootScope(access.Authorizer, id, &alligator.RootScope{Prefixes: []string{}, Groups: groups})
+			}
 		}
 		fmt.Println(balanceClient(cfg, local, *balance, *calls, access, *groupFlag))
 	case *pkarrFind != "":
