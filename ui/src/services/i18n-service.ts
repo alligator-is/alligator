@@ -5,9 +5,39 @@ import { TEXTS } from "../texts.ts"
 
 const LANG_KEY = "lang"
 
-/** `de` for German system languages, otherwise `en` (like `detect_lang` of the command `alligator`). */
+/** The languages of the app, in the order of the settings. */
+export const LANGS: readonly Lang[] = ["de", "de-CH", "en"]
+
+/** Each language under its own name, so it is found whatever language is shown. */
+export const LANG_NAMES: Record<Lang, string> = { "de": "Deutsch", "de-CH": "Deutsch (Schweiz)", "en": "English" }
+
+/**
+ * Languages that use the texts of another one with their own spelling. Swiss Standard German writes
+ * "ss" for "ß" and quotes with «…» and ‹…› instead of „…“ and ‚…‘.
+ */
+const VARIANTS: Partial<Record<Lang, { base: Lang, spell: (text: string) => string }>> = {
+	"de-CH": { base: "de", spell: swissSpelling },
+}
+
+/** Where a language has no text for a key, the English one is shown. */
+const FALLBACK: Lang = "en"
+
+/** German text in Swiss spelling. */
+export function swissSpelling(text: string): string {
+	return text
+		.replace(/ß/g, "ss").replace(/ẞ/g, "SS")
+		.replace(/„([^“„]*)“/g, "«$1»").replace(/‚([^‘‚]*)‘/g, "‹$1›")
+}
+
+/**
+ * The app's language for a system locale: Swiss and Liechtenstein German → `de-CH`, other German → `de`,
+ * another language of the app by its primary subtag, otherwise English (like `detect_lang` of the command).
+ */
 export function langOf(locale: string | undefined): Lang {
-	return locale?.toLowerCase().startsWith("de") ? "de" : "en"
+	const l = (locale ?? "").toLowerCase()
+	const primary = l.split("-")[0]
+	if (primary === "de") return /^de-(ch|li)(-|$)/.test(l) ? "de-CH" : "de"
+	return LANGS.find((x) => x === primary) ?? "en"
 }
 
 /** Replaces `{name}` in `text` with `params.name`. */
@@ -17,13 +47,14 @@ export function fill(text: string, params: Record<string, string | number> = {})
 
 /** The stored choice; anything else (nothing stored, an old or broken value) means `system`. */
 export function choiceOf(stored: unknown): LangChoice {
-	return stored === "de" || stored === "en" ? stored : "system"
+	return typeof stored === "string" && (LANGS as readonly string[]).includes(stored) ? stored as Lang : "system"
 }
 
 /**
- * Texts in German and English. The user chooses German, English or `system` (the default); `system`
- * is the language of `system` at the start (the WebView's, i.e. the Windows display language).
- * Setting `lang` directly (e.g. the palette's toggle) counts as choosing that language.
+ * Texts of the app. The user chooses a language or `system` (the default); `system` is the language of
+ * `system` at the start (the WebView's, i.e. the Windows display language). Setting `lang` directly
+ * (e.g. the palette's toggle) counts as choosing that language. A missing text comes from the base of a
+ * variant (in its spelling), then in English, then the key itself.
  */
 export function createI18nService(settings: ISettingsService | undefined, system: Lang): II18nService {
 	const choice = createStore<LangChoice>(choiceOf(settings?.get<unknown>(LANG_KEY, undefined)))
@@ -39,17 +70,27 @@ export function createI18nService(settings: ISettingsService | undefined, system
 	})
 	lang.subscribe(() => { if (!following) choice.set(lang.get()) })
 	const layers: Partial<Record<Lang, Record<string, string>>>[] = [TEXTS]
+	const find = (l: Lang, key: string): string | undefined => {
+		for (let i = layers.length - 1; i >= 0; i--) {
+			const text = layers[i]?.[l]?.[key]
+			if (text !== undefined) return text
+		}
+		return undefined
+	}
+	const lookup = (l: Lang, key: string): string | undefined => {
+		const own = find(l, key)
+		if (own !== undefined) return own
+		const variant = VARIANTS[l]
+		const base = variant ? find(variant.base, key) : undefined
+		return variant && base !== undefined ? variant.spell(base) : undefined
+	}
 	return {
 		lang,
 		choice,
 		system,
 		t(key, params) {
-			const l = lang.get()
-			for (let i = layers.length - 1; i >= 0; i--) {
-				const text = layers[i]?.[l]?.[key] ?? undefined
-				if (text !== undefined) return fill(text, params)
-			}
-			return key
+			const text = lookup(lang.get(), key) ?? find(FALLBACK, key)
+			return text === undefined ? key : fill(text, params)
 		},
 		addTexts(texts): IDisposable {
 			layers.push(texts)

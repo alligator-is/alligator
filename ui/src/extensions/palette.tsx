@@ -138,7 +138,7 @@ function shellCommands(commands: ICommandService, shell: IShellService, appearan
 			id: "ui.toggleDark", title: "palette.toggleDark", description: "switch between light and dark", execute: () => appearance.dark.set(!appearance.dark.get()),
 		})] : []),
 		...(i18n ? [commands.addCommand({
-			id: "ui.toggleLanguage", title: "palette.toggleLanguage", description: "switch between German and English", execute: () => i18n.lang.set(i18n.lang.get() === "de" ? "en" : "de"),
+			id: "ui.toggleLanguage", title: "palette.toggleLanguage", description: "switch between German and English", execute: () => i18n.lang.set(i18n.lang.get() !== "en" ? "en" : i18n.system !== "en" ? i18n.system : "de"),
 		})] : []),
 	]
 }

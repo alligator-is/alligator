@@ -11,7 +11,7 @@ import {
 } from "../core/identities.ts"
 import { coreServiceDefinitions, createAppContainer } from "../create-app.ts"
 import { argText, createConnectionService, isAppError } from "./connection-service.ts"
-import { choiceOf, createI18nService, fill, langOf } from "./i18n-service.ts"
+import { choiceOf, createI18nService, fill, langOf, swissSpelling } from "./i18n-service.ts"
 import { errorText } from "./network-service.ts"
 import { createSettingsService } from "./settings-service.ts"
 import { createAppearanceService } from "./appearance-service.ts"
@@ -48,7 +48,7 @@ const app = (invoke: Invoke | undefined) =>
 	createAppContainer({ invoke, lang: "de", persist: false })
 
 test("texts: languages, placeholders, both catalogs have the same keys", () => {
-	assert.equal(langOf("de-CH"), "de")
+	assert.equal(langOf("de-DE"), "de")
 	assert.equal(langOf("en-US"), "en")
 	assert.equal(langOf(undefined), "en")
 	assert.equal(fill("{a} und {b} {c}", { a: 1, b: "x" }), "1 und x {c}")
@@ -98,8 +98,31 @@ test("language: by default and with 'system' the app follows the system language
 	// the palette's toggle sets the language directly: that is a choice too
 	i18n.lang.set("de")
 	assert.equal(i18n.choice.get(), "de")
-	assert.equal(choiceOf("fr"), "system")
+	assert.equal(choiceOf("xx"), "system")
 	assert.equal(choiceOf(undefined), "system")
+	assert.equal(choiceOf("de-CH"), "de-CH")
+})
+
+test("language: Swiss Standard German and the fallback to English", () => {
+	assert.equal(langOf("de-CH"), "de-CH")
+	assert.equal(langOf("de-LI"), "de-CH")
+	assert.equal(langOf("de-ch-u-ca-gregory"), "de-CH")
+	assert.equal(langOf("de-AT"), "de")
+	assert.equal(langOf("de"), "de")
+	assert.equal(langOf("rm-CH"), "en")
+	assert.equal(langOf(undefined), "en")
+	assert.equal(swissSpelling("Schließen „Größe“ und ‚Maß‘ STRAẞE"), "Schliessen «Grösse» und ‹Mass› STRASSE")
+	const i18n = createI18nService(createSettingsService({ persist: false }), "de-CH")
+	assert.equal(i18n.lang.get(), "de-CH")
+	assert.equal(i18n.t("nodes.connect"), "Verbinden")
+	i18n.addTexts({ de: { "t.swiss": "Größe von {x}" }, en: { "t.swiss": "Size of {x}", "t.onlyEn": "only English" } })
+	// the German text in Swiss spelling; what is filled in stays as it is
+	assert.equal(i18n.t("t.swiss", { x: "Straße" }), "Grösse von Straße")
+	// a text missing in a language comes in English
+	assert.equal(i18n.t("t.onlyEn"), "only English")
+	// a Swiss text of its own wins over the German one
+	i18n.addTexts({ "de-CH": { "t.swiss": "Grösse ({x})" } })
+	assert.equal(i18n.t("t.swiss", { x: 1 }), "Grösse (1)")
 })
 
 test("arguments for the Rust part: hex stays, everything else as JSON", () => {

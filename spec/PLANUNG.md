@@ -4855,3 +4855,16 @@ Entscheid des Nutzers, ersetzt für die README die Festlegung aus Abschnitt 55 (
 - `CLAUDE.md` ist englisch, weil jede Sitzung sie lädt; `CLAUDE.de.md` ist dieselbe Anleitung deutsch zum Lesen.
 - SPEC, PLANUNG und `uebersicht.html` bleiben vorerst deutsch. Vor einer Veröffentlichung werden sie einmal ganz ins Englische übersetzt (offen).
 - `.gitattributes` hält alle Dateien im Ordner auf LF, auch mit `core.autocrlf=true`.
+
+### SP2 Sprachen der App (2026-12-22)
+
+Entscheid des Nutzers: Die App bekommt neben Deutsch und Englisch auch Schweizer Hochdeutsch, Französisch, Italienisch und Spanisch.
+
+- **Erledigt:**
+  - Die Sprachwahl in den Einstellungen ist eine Liste. Vorgewählt ist „Wie System“: Die App nimmt bei jedem Start die Windows-Sprache.
+  - `de-CH`/`de-LI` ergibt Schweizer Hochdeutsch. Das ist kein eigener Katalog, sondern die deutschen Texte mit „ss“ statt „ß“ und «…»/‹…› statt „…“/‚…‘. Eingesetzte Werte bleiben unverändert.
+  - Fehlt einer Sprache ein Text, erscheint er auf Englisch.
+- **Offen:**
+  - Französisch, Italienisch und Spanisch als eigene Kataloge. Sie folgen erst, wenn der Zweig von 4c.8 in master ist, denn er ändert rund 380 Textzeilen.
+  - Vorher teilt man `texts.ts` in eine Datei pro Sprache auf.
+  - Der Befehl `alligator` (`cli/src/messages.rs`) kann nur Deutsch und Englisch; ob er dieselben Sprachen bekommt, ist offen.
