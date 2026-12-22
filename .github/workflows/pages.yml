@@ -13,9 +13,13 @@ on:
     branches: [master]
     paths:
       - "website/**"
-      - "spec/SPEC.md"
+      - "spec/SPEC*.md"
       - "ui/src/texts/**"
       - "ui/src/services/help.ts"
+      - "ui/src-tauri/icons/**"
+      - "js/src/**"
+      - "go/*.go"
+      - "rust/src/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
