@@ -1,8 +1,9 @@
 node_modules/
 .next/
 out/
-# copies of spec/SPEC.md and the app's help texts, made by scripts/sync.ts
+# copies of spec/SPEC.md, the app's help texts and its icon, made by scripts/sync.ts
 .generated/
+/public/brand/
 next-env.d.ts
 *.tsbuildinfo
 .env*.local

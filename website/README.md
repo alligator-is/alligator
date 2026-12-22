@@ -22,12 +22,14 @@ npm run check      # type check
 ## Sources
 
 The site has no copy of its texts. `npm run build`, `dev` and `check` first run `npm run sync`
-(`scripts/sync.ts`), which reads from the repository and writes `.generated/` (not checked in):
+(`scripts/sync.ts`), which reads from the repository and writes `.generated/` and `public/brand/`
+(not checked in):
 
 | Read | Written | Used by |
 |---|---|---|
 | `spec/SPEC.md` | `.generated/spec/SPEC.md` | `/spec/`, rendered with `marked` at build time |
 | `ui/src/services/help.ts` (`GUIDES`, `TERMS`), `ui/src/texts/<lang>.ts` (`help.*`, `workspace.*`) | `.generated/help.json` | `/help/`, `/<lang>/help/…` |
+| `ui/src-tauri/icons/` (the app icon) | `public/brand/` | logo in the header, favicons |
 
 The repository is found through `ALLIGATOR_REPO`, relative to `website/`; the default is `..`.
 To build from another checkout, set it in the environment or in `website/.env.local`
@@ -44,15 +46,16 @@ a text missing in a language falls back to English, as in the app.
 | `components/` | header, footer, code block, search, contents, Fluent provider |
 | `lib/` | loading the sources (`spec.ts`, `help.ts`), data of the pages (`examples.ts`, `install.ts`, `site.ts`), the look (`look.ts`, `theme.ts`) |
 | `styles/` | plain CSS: base, frame (card, header, footer), blocks, prose, specification |
-| `scripts/` | `sync.ts` (sources), `serve.ts` (serve `out/` locally) |
-| `public/` | `logo.png`, `favicon.png`, `CNAME` |
+| `scripts/` | `sync.ts` with `sync-*.ts` (sources), `flatten-segments.ts` (fixes a Windows export), `serve.ts` (serve `out/` locally) |
+| `public/` | `CNAME`; `brand/` (logo and favicons, copied by `npm run sync`) |
 
 ## Look
 
-The look of the old alligator.is: Source Code Pro (self-hosted with `@fontsource`, no Google
-Fonts), black on white, 22px text, light 57.2px headings, a centred card with a thin black border
-and shadow, inputs and buttons as black blocks with white bold text and square corners,
-greenyellow (`#adff2f`) on hover and keyboard focus.
+The logo is the icon of the desktop app. The rest is the look of the old alligator.is:
+Source Code Pro (self-hosted with `@fontsource`, no Google Fonts), black on white, 22px text,
+light 57.2px headings, a centred card with a thin black border and shadow, inputs and buttons as
+black blocks with white bold text and square corners, greenyellow (`#adff2f`) on hover and
+keyboard focus.
 
 - `lib/look.ts`: the colours and sizes;
 - `lib/theme.ts`: the Fluent theme (monospace, black and white, no rounded corners);

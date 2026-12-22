@@ -37,9 +37,15 @@
 
 .site-header .logo img {
 	display: block;
-	width: 380px;
-	max-width: 100%;
-	height: auto;
+	width: 128px;
+	height: 128px;
+}
+
+@media (max-width: 40em) {
+	.site-header .logo img {
+		width: 96px;
+		height: 96px;
+	}
 }
 
 .nav {

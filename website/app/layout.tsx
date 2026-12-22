@@ -18,7 +18,13 @@ export const metadata: Metadata = {
 	title: { default: "Alligator – secure peer-to-peer RPC", template: "%s – Alligator" },
 	description:
 		"Alligator v2: secure peer-to-peer RPC. Nodes offer methods, Biscuit tokens decide who may call what; Noise and ML-KEM; native in TypeScript, Go and Rust.",
-	icons: { icon: "/favicon.png" },
+	icons: {
+		icon: [
+			{ url: "/brand/icon-32.png", sizes: "32x32", type: "image/png" },
+			{ url: "/brand/icon-64.png", sizes: "64x64", type: "image/png" },
+		],
+		apple: { url: "/brand/apple-touch-icon.png", sizes: "256x256" },
+	},
 }
 
 export const viewport: Viewport = { themeColor: "#000000" }
