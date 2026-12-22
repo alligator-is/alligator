@@ -18,7 +18,6 @@ func tupleS(elems ...any) sm {
 
 var nullS = sm{"t": "null"}
 
-
 // AdminDescribe: description of each admin method by name.
 var AdminDescribe = map[string]map[string]any{
 	"admin.status": {"desc": "node state", "args": tupleS(), "result": sm{"t": "map"}},
@@ -26,7 +25,7 @@ var AdminDescribe = map[string]map[string]any{
 		"item": sm{"t": "map"}, "result": sm{"t": "uint"}},
 	"admin.log": {"desc": "audit log from since (time in ms); with live, new entries follow",
 		"args": tupleS(sm{"t": "uint", "desc": "since"}, sm{"t": "bool", "desc": "live"}), "item": sm{"t": "array"}, "result": sm{"t": "uint"}},
-	"admin.roots.ls":     {"desc": "roots from node.json", "args": tupleS(), "result": sm{"t": "array", "items": sm{"t": "bytes"}}},
+	"admin.roots.ls": {"desc": "roots from node.json", "args": tupleS(), "result": sm{"t": "array", "items": sm{"t": "bytes"}}},
 	"admin.roots.add": {"desc": "add a root; a scope only for a new root", "args": tupleS(bytesS("root-id"),
 		sm{"t": "union", "elems": []any{sm{"t": "bytes"}, sm{"t": "null"}}, "opt": true, "desc": "root-pq-key"}, scopeOrNull(true)), "result": nullS},
 	"admin.roots.info":   {"desc": "roots from node.json with their scopes", "args": tupleS(), "result": sm{"t": "array", "items": sm{"t": "map"}}},

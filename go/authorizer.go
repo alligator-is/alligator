@@ -197,9 +197,9 @@ type AuthorizerOptions struct {
 	Profile Profile
 	Node    []byte
 	Roots   [][]byte
-	Access     []AccessFact
-	Limits     *AuthorizerLimits
-	Revoked    [][]byte
+	Access  []AccessFact
+	Limits  *AuthorizerLimits
+	Revoked [][]byte
 	// AdminRemote: admin.roots.* and admin.config.set also over the network (11.1).
 	AdminRemote bool
 }

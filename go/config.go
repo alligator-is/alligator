@@ -208,12 +208,12 @@ type NodeConfigFile struct {
 	Listen  []string `json:"listen"`
 	// Announce: addresses of the own record (SPEC 2, 11.4), at most 16; nil = the
 	// public addresses from listen.
-	Announce []string   `json:"announce"`
+	Announce []string `json:"announce"`
 	// Roots: trusted roots (11.4), unrestricted as text, with a scope as object (PLANUNG BR1).
-	Roots    []RootEntry `json:"roots"`
-	Mode     string     `json:"mode"`
-	Access   *string    `json:"access"`
-	Limits   NodeLimits `json:"limits"`
+	Roots  []RootEntry `json:"roots"`
+	Mode   string      `json:"mode"`
+	Access *string     `json:"access"`
+	Limits NodeLimits  `json:"limits"`
 	// Metadata: metadata level 0–2 (5.3), bits 0–1 of the features in the HELLO; default 1.
 	Metadata int `json:"metadata"`
 	// Local: local transport (11.4); nil = default address, false = disabled, otherwise

@@ -10,7 +10,7 @@ import (
 type maValid struct {
 	Text string `json:"text"`
 	Hex  string `json:"hex"`
-	Dial string `json:"dial"` // network + " " + address, empty = not dialable
+	Dial string `json:"dial"`         // network + " " + address, empty = not dialable
 	WS   string `json:"ws,omitempty"` // WebSocket: network + " " + URL (SPEC 3.1)
 }
 
