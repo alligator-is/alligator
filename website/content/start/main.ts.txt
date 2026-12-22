@@ -1,0 +1,28 @@
+import { KIND, runNode } from "alligator"
+
+// Starts the node from node.json (or the file named on the command line)
+// with two methods of its own:
+// hello is a call, count a stream of items (source). IDs from 8 are yours.
+const node = await runNode(process.argv[2] ?? "node.json", {
+	methods: [
+		{
+			name: "hello",
+			id: 8,
+			describe: { desc: "greets", args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },
+			handler: (c) => `Hello, ${c.args[0]}!`,
+		},
+		{
+			name: "count",
+			id: 9,
+			kind: KIND.output,
+			describe: { desc: "counts from 1 to n", args: { t: "tuple", elems: [{ t: "uint" }] }, item: { t: "uint" }, result: { t: "str" } },
+			stream: async (c, _input, output) => {
+				const n = Number(c.args[0])
+				for (let i = 1; i <= n; i++) await output(i)
+				return `${n} counted`
+			},
+		},
+	],
+})
+console.log(`Node ${node.peer} is running. Stop it with Ctrl+C.`)
+process.once("SIGINT", () => void node.close().then(() => process.exit(0)))

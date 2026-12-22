@@ -93,12 +93,14 @@ indented lines in it become code, and "SPEC 6.2" links to that section.
 
 ## Get started
 
-`/<lang>/start/` is for developers: the install commands, a first project per library (a method
-`hello` and a stream `count`, two nodes in one program), the call kinds, and a node run by the
-command. The project files are `content/start/hello.ts.txt`, `main.go.txt` and `main.rs.txt`
-(`lib/start.ts`): the stream examples of the repository cut down. Before changing them, run
-them against the code: TS as a file in `js/examples/` with `../src/main.ts` as import, Go as
-`go/examples/<name>/main.go`, Rust as `rust/examples/<name>.rs` (`cargo run --example`).
+`/<lang>/start/` is for developers, in five steps: install the command `alligator`, create a
+root and a node with it, a project per library that starts the node from `node.json`
+(`runNode`) with a method `hello` and a stream `count`, trying it with `alligator node call` or
+the app, and a second node with `--balance`. The project files are `content/start/main.ts.txt`,
+`main.go.txt` and `main.rs.txt`; commands and outputs are in `lib/start.ts`, the app's labels in
+the texts come from `ui/src/texts/<lang>.ts`. Before changing them, run the whole flow against
+the code: a project in a scratch folder that takes the library from the repository (npm with a
+path, Go with `replace`, Cargo with `--path`), and `alligator` built from `cli/`.
 
 ## Desktop app
 

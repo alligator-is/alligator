@@ -1,26 +1,20 @@
+use alligator::run::{RunOptions, run_node, stop_node};
 use alligator::*;
-use std::sync::Arc;
-use std::time::Duration;
-use tokio::net::TcpListener;
+use serde_json::json;
+use std::path::Path;
 
-// Fixed test keys: a real node creates its seed once and keeps it secret.
-static CALLER: [u8; 32] = [1; 32];
-static PROVIDER: [u8; 32] = [2; 32];
-
-fn handshake<'a>(seed: &'a [u8; 32], remote: Option<&'a PeerId>) -> HandshakeConfig<'a> {
-    HandshakeConfig {
-        profile: Profile::Pq,
-        app_key: "hello",
-        seed,
-        remote,
-        ephemeral: None,
-        keys: None,
-        kem_random: None,
+fn method(name: &str, id: u64, describe: serde_json::Value, handler: Handler) -> ServiceMethod {
+    ServiceMethod {
+        name: name.into(),
+        id,
+        handler,
+        describe: Some(json_value(&describe)),
     }
 }
 
-/// The provider offers two methods: a call and a stream of items (source).
-fn service() -> Arc<Service> {
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // hello is a call, count a stream of items (source). IDs from 8 are yours.
     let hello = handler(|c: Call| async move {
         let Value::Text(name) = &c.args[0] else {
             return Err(call_error(1000, Some("text only")));
@@ -36,47 +30,36 @@ fn service() -> Arc<Service> {
         }
         Ok(Value::Text(format!("{n} counted")))
     });
-    let m = |name: &str, id: u64, handler: Handler| ServiceMethod {
-        name: name.into(),
-        id,
-        handler,
-        describe: None,
+    let one = |t: &str| json!({"t": "tuple", "elems": [{"t": t}]});
+    let methods = vec![
+        method(
+            "hello",
+            8,
+            json!({"desc": "greets", "args": one("str"), "result": {"t": "str"}}),
+            hello,
+        ),
+        method(
+            "count",
+            9,
+            json!({
+                "desc": "counts from 1 to n",
+                "args": one("uint"),
+                "item": {"t": "uint"},
+                "result": {"t": "str"}
+            }),
+            count,
+        ),
+    ];
+
+    // Starts the node from node.json (or the file named on the command line).
+    let path = std::env::args().nth(1).unwrap_or("node.json".into());
+    let options = RunOptions {
+        methods,
+        ..RunOptions::default()
     };
-    create_service(vec![m("hello", 8, hello), m("count", 9, count)]).expect("service")
-}
-
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let ln = TcpListener::bind("127.0.0.1:0").await?;
-    let addr = ln.local_addr()?.to_string();
-    let cfg = NodeConfig {
-        handshake: handshake(&PROVIDER, None),
-        accept: AcceptOptions {
-            timeout: Duration::from_secs(10),
-            failure_delay: Duration::ZERO,
-        },
-        hello: Hello::default(),
-        limits: DEFAULT_LIMITS,
-        rpc: Arc::new(RpcConfig::default),
-        on_conn: None,
-    };
-    tokio::spawn(serve_listener(ln, service(), cfg));
-
-    // The caller knows the provider's peer ID and connects to it.
-    let remote = create_identity(&PROVIDER, Profile::Pq)?.peer_id;
-    let sc = connect_hello(&addr, &handshake(&CALLER, Some(&remote)), &Hello::default()).await?;
-    let conn = serve_rpc(sc, None, RpcConfig::default());
-
-    println!(
-        "{:?}",
-        call(&conn, "hello", vec![Value::Text("world".into())]).await?
-    );
-
-    let counted = source(&conn, "count", vec![Value::Int(3)]).await?;
-    while let Some(v) = stream_recv(&counted).await? {
-        println!("{v:?}");
-    }
-    println!("{:?}", stream_result(&counted).await?);
-    close_rpc(&conn);
+    let node = run_node(Path::new(&path), options).await?;
+    println!("Node {} is running. Stop it with Ctrl+C.", node.peer);
+    tokio::signal::ctrl_c().await?;
+    stop_node(&node).await;
     Ok(())
 }
