@@ -1,0 +1,467 @@
+//! Redeeming at A: `$invite` (EL9–EL12, step 4c.4), with the brake, the shared handles
+//! of the node and the hook that waits for the confirmation (EL14).
+
+use crate::access::{Access, bundle_from_value, bundle_value};
+use crate::audit::{AuditLog, audit, now_ms};
+use crate::authorizer::{AddResult, TokenBundle, check_foreign_token, revoke};
+use crate::biscuit::token_revocation_ids;
+use crate::cbor::{Value, encode_value};
+use crate::identity::PeerId;
+use crate::invite::{
+    INVITE_CODE_LEN, INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, invite_code_hash, invite_sas,
+    invite_sas_text,
+};
+use crate::invite_admin::now_s;
+use crate::invite_confirm::{INVITE_CONFIRM_WAIT, InvitePending, InviteWaiting};
+use crate::invite_create::t;
+use crate::invite_devices::{add_device, own_devices};
+use crate::invite_records::{
+    InviteRecord, InviteRedemption, decode_invite_record, int, invite_record_done,
+    load_invite_records, save_invite_record, text_or_null,
+};
+use crate::invites::{INVITE_DIR, InviteGrant, bad, hex, issue_invite_token};
+use crate::issue::{Root, sign_revocation};
+use crate::node::NodeSetup;
+use crate::node::{NodeAdmin, keep_foreign_token};
+use crate::revocations::{RevocationResult, RevocationStore, add_revocation, revocations_since};
+use crate::rpc::{CODE_FORBIDDEN, CODE_TOO_MANY, InviteHook, InviteQuery};
+use crate::rpc::{CODE_INTERNAL, CallError, call_error};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Instant;
+
+// ---------------------------------------------------------------------------
+// Redeeming at A: $invite (EL9–EL12, step 4c.4)
+
+/// Failed attempts per IPv4 address, IPv6 /64 or relay peer … (EL11, SPEC 9.2; fixed, not in
+/// `limits`)
+pub const INVITE_FAILURES: u32 = 5;
+/// … within this window, then 429 until it ends.
+pub const INVITE_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
+/// Redemptions at the same time in the node.
+pub const INVITE_CONCURRENT: usize = 4;
+/// Attempts per minute in the node.
+pub const INVITE_PER_MINUTE: u32 = 60;
+/// CBOR size of the arguments without `back`, and with it (token, seal and root-pq-key in
+/// profile `pq`).
+pub const INVITE_ARGS_MAX: usize = 32;
+pub const INVITE_ARGS_BACK: usize = 12_288;
+/// The one text of every refusal (EL10): no oracle, the reason is only in the audit log.
+pub const INVITE_REFUSED: &str = "invite";
+/// Text of 429 (EL11).
+pub const INVITE_TOO_MANY: &str = "too many invite attempts";
+
+/// The counter-token of `back` (EL15, PLANUNG IC1): root ID of B's invitation root and
+/// token.
+#[derive(Clone, Debug)]
+pub struct InviteBack {
+    pub root_id: Vec<u8>,
+    pub bundle: TokenBundle,
+}
+
+/// Checks the arguments of `$invite` (EL10, EL11, IC1): `[code: bstr .size 16, ? back:
+/// [root-id, token-result]]`. The same messages in TS, Go and Rust (11.1).
+pub fn invite_args(args: &[Value]) -> Result<(Vec<u8>, Option<InviteBack>), CallError> {
+    if args.is_empty() || args.len() > 2 {
+        return Err(bad("[code, ? back]"));
+    }
+    let limit = if args.len() > 1 {
+        INVITE_ARGS_BACK
+    } else {
+        INVITE_ARGS_MAX
+    };
+    if encode_value(&Value::Array(args.to_vec())).map_or(true, |b| b.len() > limit) {
+        return Err(bad("arguments too large"));
+    }
+    let code = match &args[0] {
+        Value::Bytes(b) if b.len() == INVITE_CODE_LEN => b.clone(),
+        _ => return Err(bad(&format!("code must be {INVITE_CODE_LEN} bytes"))),
+    };
+    let back = match args.get(1) {
+        None => None,
+        Some(Value::Array(x)) if x.len() == 2 => match (&x[0], bundle_from_value(&x[1])) {
+            (Value::Bytes(root_id), Some(bundle)) => Some(InviteBack {
+                root_id: root_id.clone(),
+                bundle,
+            }),
+            _ => return Err(bad("back must be [root-id, token-result]")),
+        },
+        Some(_) => return Err(bad("back must be [root-id, token-result]")),
+    };
+    Ok((code, back))
+}
+
+/// What the invitation functions need of the node (shared handles).
+#[derive(Clone)]
+pub struct InviteShared {
+    pub(crate) dir: PathBuf,
+    pub(crate) path: PathBuf,
+    pub(crate) root: Option<Root>,
+    pub(crate) peer_id: PeerId,
+    pub(crate) access: Arc<Access>,
+    pub(crate) revocations: Arc<Mutex<RevocationStore>>,
+    pub(crate) audit: Arc<Mutex<AuditLog>>,
+    pub(crate) node: Arc<Mutex<NodeAdmin>>,
+    pub(crate) lock: Arc<Mutex<()>>,
+    pub(crate) app_key: String,
+    pub(crate) waiting: Arc<InviteWaiting>,
+    /// `invite.groups` (empty without `invite`)
+    pub(crate) groups: Vec<String>,
+}
+
+/// The handles of a node for redeeming, revoking and privacy (EL18, EL19).
+pub fn invite_shared(n: &NodeSetup) -> InviteShared {
+    InviteShared {
+        dir: n.path.parent().map(Path::to_path_buf).unwrap_or_default(),
+        path: n.path.clone(),
+        root: n.invite_root.clone(),
+        peer_id: n.identity.peer_id.clone(),
+        access: n.access.clone(),
+        revocations: n.revocations.clone(),
+        audit: n.audit.clone(),
+        node: n.admin.clone(),
+        lock: n.invite_lock.clone(),
+        app_key: n.handshake.app_key.to_string(),
+        waiting: n.invite_waiting.clone(),
+        groups: n
+            .invite
+            .as_ref()
+            .map(|c| c.groups.clone())
+            .unwrap_or_default(),
+    }
+}
+
+#[derive(Default)]
+struct Brake {
+    fails: HashMap<String, (Instant, u32)>,
+    running: usize,
+    minute: Option<Instant>,
+    count: u32,
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+/// The handler of `$invite` for a node with `invite` (EL9–EL11, EL13–EL15, EL19): order
+/// arguments, brake, code hash, expiry, uses, `back`, confirmation, issue. The same peer
+/// gets its token again without a new use while the record exists. Records change under the
+/// node's invitation lock, so of two redemptions with `uses: 1` exactly one wins; the wait
+/// for a human runs outside, and after it the record is checked again.
+pub fn create_invite_hook(n: &NodeSetup) -> InviteHook {
+    create_invite_hook_with(n, INVITE_CONFIRM_WAIT)
+}
+
+/// Like `create_invite_hook` with another wait for the confirmation (tests).
+pub fn create_invite_hook_with(n: &NodeSetup, wait: std::time::Duration) -> InviteHook {
+    let x = invite_shared(n);
+    let brake = Arc::new(Mutex::new(Brake::default()));
+    Arc::new(move |q: InviteQuery| {
+        let (x, brake) = (x.clone(), brake.clone());
+        Box::pin(async move { redeem(&x, &brake, &q, wait).await })
+    })
+}
+
+/// Ends a running redemption in the brake, also when the call is aborted.
+struct Running<'a>(&'a Mutex<Brake>);
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().running -= 1;
+    }
+}
+
+enum Step {
+    Done((Value, TokenBundle)),
+    Wait(InvitePending),
+}
+
+async fn redeem(
+    x: &InviteShared,
+    brake: &Mutex<Brake>,
+    q: &InviteQuery,
+    wait: std::time::Duration,
+) -> Result<(Value, TokenBundle), CallError> {
+    let (code, back) = invite_args(&q.args)?;
+    let log = |d: &str| {
+        audit(
+            &mut x.audit.lock().unwrap(),
+            "invite",
+            Some(&q.peer.0),
+            None,
+            d,
+            now_ms(),
+        );
+    };
+    let t = Instant::now();
+    {
+        let mut b = brake.lock().unwrap();
+        if b.fails
+            .get(&q.from)
+            .is_some_and(|f| t.duration_since(f.0) >= INVITE_WINDOW)
+        {
+            b.fails.remove(&q.from);
+        }
+        if b.minute
+            .is_none_or(|m| t.duration_since(m) >= std::time::Duration::from_secs(60))
+        {
+            b.minute = Some(t);
+            b.count = 0;
+        }
+        let failed = b.fails.get(&q.from).map_or(0, |f| f.1);
+        if failed >= INVITE_FAILURES
+            || b.running >= INVITE_CONCURRENT
+            || b.count >= INVITE_PER_MINUTE
+        {
+            drop(b);
+            log("rate");
+            return Err(call_error(CODE_TOO_MANY, Some(INVITE_TOO_MANY)));
+        }
+        b.count += 1;
+        b.running += 1;
+    }
+    let _running = Running(brake);
+    let refuse = |reason: String| {
+        let mut b = brake.lock().unwrap();
+        b.fails.entry(q.from.clone()).or_insert((t, 0)).1 += 1;
+        drop(b);
+        log(&reason);
+        call_error(CODE_FORBIDDEN, Some(INVITE_REFUSED))
+    };
+    let declined = || refuse(format!("declined {}", hex(&invite_code_hash(&code)[..8])));
+    let first = redeem_record(x, q, &code, back.as_ref(), false, &log, &refuse)?;
+    let p = match first {
+        Step::Done(v) => return Ok(v),
+        Step::Wait(p) => p,
+    };
+    if !x.waiting.wait(p, wait).await {
+        return Err(declined());
+    }
+    match redeem_record(x, q, &code, back.as_ref(), true, &log, &refuse)? {
+        Step::Done(v) => Ok(v),
+        Step::Wait(_) => Err(declined()),
+    }
+}
+
+/// Checks `back` like `admin.tokens.put` with a root ID (EL15, EL16): holder = A.
+fn check_back(x: &InviteShared, b: &InviteBack) -> Result<(), CallError> {
+    let r = check_foreign_token(
+        &x.access.authorizer.lock().unwrap(),
+        &b.root_id,
+        &x.peer_id.0,
+        &b.bundle,
+    );
+    if r != AddResult::Ok {
+        return Err(bad(&format!("back rejected: {}", r.code())));
+    }
+    Ok(())
+}
+
+/// Keeps the checked counter-token in `held/` with `.root` (EL15).
+fn keep_back(x: &InviteShared, b: &InviteBack) -> Result<(), CallError> {
+    check_back(x, b)?;
+    keep_foreign_token(&x.path, &mut x.node.lock().unwrap(), &b.root_id, &b.bundle)
+        .map(|_| ())
+        .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))
+}
+
+fn redeem_record(
+    x: &InviteShared,
+    q: &InviteQuery,
+    code: &[u8],
+    back: Option<&InviteBack>,
+    confirmed: bool,
+    log: &dyn Fn(&str),
+    refuse: &dyn Fn(String) -> CallError,
+) -> Result<Step, CallError> {
+    let hash = invite_code_hash(code);
+    let id = hex(&hash[..8]);
+    let _g = x.lock.lock().unwrap();
+    let rec = std::fs::read(x.dir.join(INVITE_DIR).join(&id))
+        .ok()
+        .and_then(|b| decode_invite_record(&b))
+        .filter(|r| ct_eq(&r.code_hash, &hash));
+    let Some(mut r) = rec else {
+        return Err(refuse("unknown".into()));
+    };
+    let Some(root) = &x.root else {
+        return Err(refuse("unknown".into()));
+    };
+    let now = now_s();
+    let result = |token: &[u8], seal: &Option<Vec<u8>>| {
+        let b = TokenBundle {
+            token: token.to_vec(),
+            seal: seal.clone(),
+            root_pq_key: seal
+                .as_ref()
+                .and(root.mldsa.as_ref())
+                .map(|m| m.public_key.clone()),
+        };
+        // the other own devices, so that B reaches them and takes their reports (EL23)
+        let mut v = vec![Value::Bytes(root.root_id.clone()), bundle_value(&b)];
+        let devices = own_devices(&x.dir, Some(&q.peer.0));
+        if !devices.is_empty() {
+            v.push(Value::Array(
+                devices.into_iter().map(Value::Bytes).collect(),
+            ));
+        }
+        Step::Done((Value::Array(v), b))
+    };
+    // without the bit mutual, back is ignored (EL15)
+    let back = back.filter(|_| r.flags & INVITE_MUTUAL != 0);
+    // an own device: the roots are swapped (EL23)
+    let device = r.flags & INVITE_DEVICE != 0;
+    let keep = |b: &InviteBack| {
+        keep_back(x, b)?;
+        if device {
+            add_device(x, &q.peer.0, &b.root_id, b.bundle.root_pq_key.clone())?;
+        }
+        Ok::<(), CallError>(())
+    };
+    if let Some(d) = r
+        .redeemed
+        .iter()
+        .find(|d| d.peer == q.peer.0 && d.until > now && !d.tokens.is_empty())
+    {
+        if let Some(b) = back {
+            keep(b)?;
+        }
+        log(&format!("ok {id}"));
+        let (tk, sl) = d.tokens.last().unwrap();
+        return Ok(result(tk, sl));
+    }
+    if r.expires <= now {
+        return Err(refuse(format!("expired {id}")));
+    }
+    if r.uses == 0 {
+        return Err(refuse(format!("used {id}")));
+    }
+    if let Some(b) = back {
+        check_back(x, b)?;
+    }
+    if device && back.is_none() {
+        return Err(bad("device needs back"));
+    }
+    if r.flags & INVITE_CONFIRM != 0 && !confirmed {
+        return Ok(Step::Wait(InvitePending {
+            id,
+            peer: q.peer.clone(),
+            label: r.label.clone(),
+            groups: r.groups.clone(),
+            sas: invite_sas(code, &x.peer_id, &q.peer),
+            since: now_ms(),
+        }));
+    }
+    let g = InviteGrant {
+        holder: q.peer.0.clone(),
+        groups: r.groups.clone(),
+        node: (!r.anywhere).then(|| x.peer_id.0.clone()),
+        valid_s: r.valid_s,
+    };
+    let b = issue_invite_token(root, &g, now)
+        .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+    r.uses -= 1;
+    r.redeemed.push(InviteRedemption {
+        peer: q.peer.0.clone(),
+        time: now,
+        sas: u64::from(invite_sas(code, &x.peer_id, &q.peer)),
+        until: now + r.valid_s,
+        tokens: vec![(b.token.clone(), b.seal.clone())],
+    });
+    save_invite_record(&x.dir, &r).map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+    if let Some(bk) = back {
+        keep(bk)?;
+    }
+    log(&format!("ok {id}"));
+    Ok(result(&b.token, &b.seal))
+}
+
+/// Revokes the tokens of the redemptions `which` of a record with the invitation root
+/// (EL18): one entry per token (`seq` after the highest of the root, `until` = expiry of
+/// the redemption), taken over at once, then the redemptions leave the record. Returns the
+/// number of entries. Under the invitation lock.
+pub(crate) fn revoke_redemptions(
+    x: &InviteShared,
+    r: &mut InviteRecord,
+    which: &dyn Fn(&InviteRedemption) -> bool,
+) -> Result<u64, CallError> {
+    let Some(root) = &x.root else { return Ok(0) };
+    // the store and the authorizer are never locked together
+    let mut seq =
+        revocations_since(&x.revocations.lock().unwrap(), &root.root_id, 0).map_or(0, |(_, m)| m);
+    let mut count = 0;
+    for d in r.redeemed.iter().filter(|d| which(d)) {
+        for (token, _) in &d.tokens {
+            let Some(id0) = token_revocation_ids(token)
+                .ok()
+                .and_then(|ids| ids.into_iter().next())
+            else {
+                continue;
+            };
+            seq += 1;
+            let entry = sign_revocation(root, seq, &id0, d.until)
+                .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+            let added = add_revocation(&mut x.revocations.lock().unwrap(), &entry, now_s() as i64);
+            if let (RevocationResult::Ok, Some(rev)) = added {
+                revoke(
+                    &mut x.access.authorizer.lock().unwrap(),
+                    &[rev.revocation_id],
+                );
+            }
+            count += 1;
+        }
+    }
+    r.redeemed.retain(|d| !which(d));
+    Ok(count)
+}
+
+/// Writes the record back, or deletes it when it is done (EL19).
+pub(crate) fn store_invite_record(dir: &Path, r: &InviteRecord) -> Result<(), CallError> {
+    let res = if invite_record_done(r, now_s()) {
+        match std::fs::remove_file(dir.join(INVITE_DIR).join(r.id())) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            x => x,
+        }
+    } else {
+        save_invite_record(dir, r)
+    };
+    res.map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))
+}
+
+/// The peer's redemptions for `admin.privacy.export` (EL19): `{id, label, time, until, sas}`.
+pub fn invite_redemptions_of(x: &InviteShared, peer: &[u8]) -> Value {
+    let _g = x.lock.lock().unwrap();
+    let mut out = Vec::new();
+    for r in load_invite_records(&x.dir) {
+        for d in r.redeemed.iter().filter(|d| d.peer == peer) {
+            out.push(Value::Map(vec![
+                (t("id"), t(&r.id())),
+                (t("label"), text_or_null(&r.label)),
+                (t("time"), int(d.time)),
+                (t("until"), int(d.until)),
+                (t("sas"), t(&invite_sas_text(d.sas as u32))),
+            ]));
+        }
+    }
+    Value::Array(out)
+}
+
+/// Deletion for `admin.privacy.delete` (EL19): the peer's redemptions leave the records,
+/// their tokens are revoked first. Returns the number of redemptions.
+pub fn forget_invite_redemptions(x: &InviteShared, peer: &[u8]) -> Result<u64, CallError> {
+    let _g = x.lock.lock().unwrap();
+    let mut found = 0;
+    let of = |d: &InviteRedemption| d.peer == peer;
+    for mut r in load_invite_records(&x.dir) {
+        let k = r.redeemed.iter().filter(|d| of(d)).count() as u64;
+        if k == 0 {
+            continue;
+        }
+        found += k;
+        revoke_redemptions(x, &mut r, &of)?;
+        store_invite_record(&x.dir, &r)?;
+    }
+    Ok(found)
+}

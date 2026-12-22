@@ -1,0 +1,138 @@
+/**
+ * Records of invitations at the inviting node A in invites/<id> (EL5, EL18): format, reading
+ * and writing, and the argument checks the invitation files share.
+ */
+
+import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { equalBytes, toHex } from "./bytes.ts";
+import { CODE } from "./callstate.ts";
+import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { parsePeerId, type PeerId } from "./identity.ts";
+import { MAX_INVITE_GROUPS } from "./invite.ts";
+import { NAME_PATTERN } from "./roots.ts";
+import { callError } from "./rpc.ts";
+import { INVITE_DIR } from "./invites.ts";
+
+// ---------------------------------------------------------------------------
+// Records (EL5, EL18)
+
+export const bad = (msg: string) => callError(CODE.badRequest, msg);
+export const isName = (g: unknown): g is string => typeof g === "string" && g !== "" && NAME_PATTERN.test(g);
+export const isUint = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+/** One redemption (filled from step 4c.4): peer ID of B, time and expiry of its tokens, comparison number, tokens. */
+export type InviteRedemption = { peer: PeerId; time: number; sas: number; until: number; tokens: Array<{ token: Uint8Array; seal?: Uint8Array }> };
+
+/** Record of an invitation in invites/<id> (PLANUNG IA2). Never the code, only its hash (EL5). */
+export type InviteRecord = {
+	codeHash: Uint8Array;
+	groups: string[];
+	/** redemptions left */
+	uses: number;
+	/** Unix time in seconds */
+	expires: number;
+	validS: number;
+	flags: number;
+	anywhere: boolean;
+	created: number;
+	label: string | null;
+	net: string | null;
+	redeemed: InviteRedemption[];
+};
+
+/** ID of a record: the first 8 bytes of the code hash as 16 hex characters (EL5). */
+export function inviteRecordId(r: InviteRecord): string {
+	return toHex(r.codeHash.subarray(0, 8));
+}
+
+/** CBOR [code-hash, groups, uses, expires, valid-s, flags, anywhere, created, label / null, net / null, [* [peer, time, sas, until, [* [token, ? seal]]]]]. */
+export function encodeInviteRecord(r: InviteRecord): Uint8Array {
+	const red: Value[] = r.redeemed.map((x) => [x.peer, x.time, x.sas, x.until, x.tokens.map((t) => (t.seal ? [t.token, t.seal] : [t.token]))]);
+	return encodeValue([r.codeHash, r.groups, r.uses, r.expires, r.validS, r.flags, r.anywhere, r.created, r.label, r.net, red]);
+}
+
+const badRecord = () => new Error("invalid invite record");
+
+/** Reads a record strictly: deterministic CBOR, types and lengths as in encodeInviteRecord. */
+export function decodeInviteRecord(b: Uint8Array): InviteRecord {
+	let v: Value;
+	try {
+		v = decodeValue(b);
+	} catch {
+		throw badRecord();
+	}
+	let again: Uint8Array;
+	try {
+		again = encodeValue(v);
+	} catch {
+		throw badRecord();
+	}
+	if (!equalBytes(again, b) || !Array.isArray(v) || v.length !== 11) throw badRecord();
+	const [codeHash, groups, uses, expires, validS, flags, anywhere, created, label, net, red] = v;
+	if (!(codeHash instanceof Uint8Array) || codeHash.length !== 32) throw badRecord();
+	if (!Array.isArray(groups) || groups.length === 0 || groups.length > MAX_INVITE_GROUPS || !groups.every(isName)) throw badRecord();
+	if (!isUint(uses) || !isUint(expires) || !isUint(validS) || !isUint(flags) || typeof anywhere !== "boolean" || !isUint(created)) throw badRecord();
+	if ((label !== null && typeof label !== "string") || (net !== null && typeof net !== "string") || !Array.isArray(red)) throw badRecord();
+	const redeemed = red.map((e): InviteRedemption => {
+		if (!Array.isArray(e) || e.length !== 5) throw badRecord();
+		const [peer, time, sas, until, toks] = e;
+		if (!(peer instanceof Uint8Array) || !isUint(time) || !isUint(sas) || !isUint(until) || !Array.isArray(toks)) throw badRecord();
+		try {
+			parsePeerId(peer);
+		} catch {
+			throw badRecord();
+		}
+		const tokens = toks.map((t) => {
+			if (!Array.isArray(t) || t.length < 1 || t.length > 2 || !(t[0] instanceof Uint8Array)) throw badRecord();
+			if (t.length === 1) return { token: t[0] };
+			if (!(t[1] instanceof Uint8Array)) throw badRecord();
+			return { token: t[0], seal: t[1] };
+		});
+		return { peer, time, sas, until, tokens };
+	});
+	return { codeHash, groups: groups as string[], uses, expires, validS, flags, anywhere, created, label: label as string | null, net: net as string | null, redeemed };
+}
+
+export const INVITE_ID = /^[0-9a-f]{16}$/;
+
+/** Writes invites/<id> via a temporary file and renaming (11.4). */
+export function saveInviteRecord(dir: string, r: InviteRecord): void {
+	const d = join(dir, INVITE_DIR);
+	mkdirSync(d, { recursive: true, mode: 0o700 });
+	const file = join(d, inviteRecordId(r));
+	writeFileSync(file + ".tmp", encodeInviteRecord(r), { mode: 0o600 });
+	renameSync(file + ".tmp", file);
+}
+
+/**
+ * Reads all records in invites/ (sorted by ID). Files with another name are no records;
+ * an unreadable or invalid record, or one whose name does not match its code hash, is skipped.
+ */
+export function loadInviteRecords(dir: string): InviteRecord[] {
+	const d = join(dir, INVITE_DIR);
+	let names: string[];
+	try {
+		names = readdirSync(d).sort();
+	} catch {
+		return [];
+	}
+	const out: InviteRecord[] = [];
+	for (const name of names) {
+		if (!INVITE_ID.test(name)) continue;
+		try {
+			if (!statSync(join(d, name)).isFile()) continue;
+			const r = decodeInviteRecord(new Uint8Array(readFileSync(join(d, name))));
+			if (inviteRecordId(r) === name) out.push(r);
+		} catch {
+			// skipped
+		}
+	}
+	return out;
+}
+
+/** The invitation can no longer be redeemed and none of its tokens is valid any more; then the record is deleted (EL19). */
+export function inviteRecordDone(r: InviteRecord, nowS: number): boolean {
+	if (r.expires > nowS && r.uses > 0) return false;
+	return !r.redeemed.some((x) => x.until > nowS);
+}

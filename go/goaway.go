@@ -158,3 +158,97 @@ func startClosing(c *RPCConn, grace, maxWait time.Duration) {
 		}
 	}()
 }
+
+// ValueSize estimates the encoded size of a value in bytes; for the byte budget
+// (SPEC 6.5) the order of magnitude is enough.
+func ValueSize(v any) int {
+	switch x := v.(type) {
+	case []byte:
+		return len(x) + 3
+	case string:
+		return len(x) + 3
+	case []any:
+		n := 3
+		for _, y := range x {
+			n += ValueSize(y)
+		}
+		return n
+	case map[any]any:
+		n := 3
+		for k, y := range x {
+			n += ValueSize(k) + ValueSize(y)
+		}
+		return n
+	case map[string]any:
+		n := 3
+		for k, y := range x {
+			n += len(k) + 3 + ValueSize(y)
+		}
+		return n
+	default:
+		return 9
+	}
+}
+
+// releaseBytes frees bytes of a call in the budget (c.mu is locked) and wakes
+// the read loop.
+func releaseBytes(c *RPCConn, e *callEntry, n int) {
+	d := min(n, e.held)
+	if d <= 0 {
+		return
+	}
+	e.held -= d
+	c.buffered -= d
+	if c.buffered <= c.cfg.MaxBufferedBytes {
+		c.bufFree.Signal()
+	}
+}
+
+// BufferedBytes counts the bytes of ITEMs not picked up on the connection (SPEC 6.5).
+func BufferedBytes(c *RPCConn) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buffered
+}
+
+// DefaultDrainGrace is the waiting time before a draining connection without open
+// calls closes (SPEC 5.2).
+const DefaultDrainGrace = 2 * time.Second
+
+// OpenCalls counts open calls in both directions, NOTIFY handlers included.
+func OpenCalls(c *RPCConn) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.in) + len(c.out) + c.notes
+}
+
+// Draining says whether the connection is being drained.
+func Draining(c *RPCConn) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.drain
+}
+
+// OpenOutgoing: own calls on the connection that are still open (for the choice of a provider, 13.5).
+func OpenOutgoing(c *RPCConn) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.out)
+}
+
+// DrainRPC drains a connection (SPEC 5.2): it stays open until no calls are
+// open anymore and nothing came or went for grace; then it closes. The waiting time catches
+// calls the counterpart still sends before it has switched over itself.
+// grace <= 0: DefaultDrainGrace.
+func DrainRPC(c *RPCConn, grace time.Duration) {
+	if grace <= 0 {
+		grace = DefaultDrainGrace
+	}
+	c.mu.Lock()
+	if c.drain || Closed(c) {
+		c.mu.Unlock()
+		return
+	}
+	c.mu.Unlock()
+	GoawayRPC(c, GoawayDuplicate, grace, 0)
+}

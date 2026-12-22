@@ -1,0 +1,168 @@
+/**
+ * Renewing invitation tokens (EL17, step 4c.6): node.invite.renew and the renewal of held
+ * tokens.
+ */
+
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { bundleFromValue, bundleValue, storePut } from "./access.ts";
+import { audit } from "./audit.ts";
+import { addToken, checkForeignToken, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { equalBytes, toHex } from "./bytes.ts";
+import { CODE } from "./callstate.ts";
+import type { Value } from "./cbor.ts";
+import { heldDir, keepForeignToken, loadHeldFrom, loadHeldRoot, type NodeSetup, removeHeld } from "./node.ts";
+import { inspectToken, tokenExpiry } from "./roots.ts";
+import { callError, invoke, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { INVITE_DIR, issueInviteToken } from "./invites.ts";
+import { bad, type InviteRecord, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
+import { inviteLocked } from "./invite-confirm.ts";
+import { ownDevices, fromGroup, refreshKnownPeers, devicesArg, renewForDevice } from "./invite-devices.ts";
+
+// ---------------------------------------------------------------------------
+// Renewing (EL17, step 4c.6)
+
+/** Name and description of `node.invite.renew` (ID 66, PLANUNG EL17, IR1). */
+export const INVITE_RENEW = "node.invite.renew";
+export const INVITE_RENEW_DESCRIBE: { [key: string]: Value } = {
+	desc: "renews the caller's token of an invitation in the last third of its validity (EL17)",
+	args: { t: "tuple", elems: [{ t: "bytes", opt: true, desc: "token-ref" }] },
+	result: { t: "tuple", elems: [{ t: "bytes", desc: "root-id" }, { t: "array", desc: "token-result" }, { t: "array", items: { t: "bytes" }, opt: true, desc: "devices" }] },
+};
+
+/** Is `until − now` at most a third of `validS` (EL17)? */
+export const inviteRenewDue = (until: number, validS: number, nowS: number) => (until - nowS) * 3 <= validS;
+
+/** Options of `node.invite.renew`; tests move the clock. */
+export type InviteRenewOptions = { now?: () => number };
+
+/**
+ * `node.invite.renew [? token-ref]` (EL17, PLANUNG IR1–IR4): for every admitted peer without
+ * a right, only on nodes with `invite`. The caller needs a redemption in a record that is
+ * not over, with the given token (or, without `token-ref`, the due one that ends first),
+ * and at most a third of `valid-s` left; otherwise `403` (`no redemption`, `not due`). The
+ * new token has the same groups and checks and a new expiry; the redemption keeps it and
+ * the one before (older ones are over), so a revocation hits both. Like `$invite`, the new
+ * token counts as presented.
+ */
+export function inviteRenewMethod(n: NodeSetup, id: number, o: InviteRenewOptions = {}): ServiceMethod {
+	const now = o.now ?? Date.now;
+	const dir = dirname(n.path);
+	return {
+		name: INVITE_RENEW,
+		id,
+		describe: INVITE_RENEW_DESCRIBE,
+		handler: async (c) => {
+			const [ref] = c.args;
+			if (c.args.length > 1 || (ref !== undefined && !(ref instanceof Uint8Array && ref.length === 16))) throw bad("[? token-ref]");
+			const peer = c.peer;
+			const root = n.inviteRoot;
+			if (!peer || !root) throw callError(CODE.forbidden, "no redemption");
+			const nowS = () => Math.floor(now() / 1000);
+			const mine = (r: InviteRecord) =>
+				r.redeemed.find((d) => equalBytes(d.peer, peer) && d.until > nowS() && d.tokens.length > 0 && (!ref || d.tokens.some((t) => equalBytes(tokenRef(t.token), ref))));
+			// without token-ref: the due redemption that ends first, else any (then 403 not due)
+			const found = loadInviteRecords(dir)
+				.map((r) => ({ r, d: mine(r) }))
+				.filter((x) => x.d)
+				.sort((a, b) => Number(inviteRenewDue(b.d!.until, b.r.validS, nowS())) - Number(inviteRenewDue(a.d!.until, a.r.validS, nowS())) || a.d!.until - b.d!.until)[0];
+			const devices = ownDevices(dir, peer);
+			const answer = (bundle: TokenBundle): Value => {
+				if (addToken(n.authorizer, peer, bundle) === "ok" && n.rpc.access) storePut(n.rpc.access.store, bundle);
+				return devices.length ? [root.rootId, bundleValue(bundle), devices] : [root.rootId, bundleValue(bundle)];
+			};
+			if (!found) {
+				// a token of another own device (EL24)
+				if (ref instanceof Uint8Array) return answer(await renewForDevice(n, peer, ref, nowS()));
+				throw callError(CODE.forbidden, "no redemption");
+			}
+			const rid = inviteRecordId(found.r);
+			const bundle = await inviteLocked(n.inviteWaiting, rid, async () => {
+				let r: InviteRecord;
+				try {
+					r = decodeInviteRecord(new Uint8Array(readFileSync(join(dir, INVITE_DIR, rid))));
+				} catch {
+					throw callError(CODE.forbidden, "no redemption");
+				}
+				const d = mine(r);
+				if (!d) throw callError(CODE.forbidden, "no redemption");
+				const t = nowS();
+				if (!inviteRenewDue(d.until, r.validS, t)) throw callError(CODE.forbidden, "not due");
+				const issued = await issueInviteToken(root, { holder: peer, groups: r.groups, ...(r.anywhere ? {} : { node: n.identity.peerId }), validS: r.validS }, t);
+				const tok = { token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) };
+				d.tokens = [d.tokens.at(-1)!, tok];
+				d.until = t + r.validS;
+				saveInviteRecord(dir, r);
+				if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: `renew ${rid}` });
+				return { token: tok.token, ...(tok.seal ? { seal: tok.seal, rootPqKey: root.mldsa!.publicKey } : {}) } as TokenBundle;
+			});
+			return answer(bundle);
+		},
+	};
+}
+
+/**
+ * Renews own tokens of invitations at B (EL17, PLANUNG IR5, IR6): every token in `held/`
+ * with `held/<ref>.from` (the inviting node and when the token came) whose remaining time
+ * is at most a third of the time it had, if a connection to that node is open; at most once
+ * per hour per token. The new token replaces the old one in `held/`. Returns how many were
+ * renewed.
+ */
+export async function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, attempts: Map<string, number>, nowMs = Date.now()): Promise<number> {
+	const dir = heldDir(n.path);
+	const nowS = Math.floor(nowMs / 1000);
+	let renewed = 0;
+	for (const b of [...n.held]) {
+		const ref = tokenRef(b.token);
+		const key = toHex(ref);
+		const from = loadHeldFrom(dir, ref);
+		const rootId = loadHeldRoot(dir, ref);
+		if (!from || !rootId) continue;
+		let expiry: number | undefined;
+		try {
+			expiry = tokenExpiry(await inspectToken(b.token, rootId))?.getTime();
+		} catch {
+			continue;
+		}
+		if (expiry === undefined) continue;
+		const e = Math.floor(expiry / 1000);
+		if (e <= nowS || !inviteRenewDue(e, e - from.at, nowS)) continue;
+		if (nowMs - (attempts.get(key) ?? -Infinity) < INVITE_RENEW_RETRY_MS) continue;
+		// first the inviting node, then its other own devices (EL24)
+		const open = [...conns].filter((c) => !c.closed && c.peer);
+		const candidates = fromGroup(from).flatMap((p) => open.filter((c) => equalBytes(c.peer!, p)));
+		if (candidates.length === 0) continue;
+		attempts.set(key, nowMs);
+		for (const conn of candidates) {
+			try {
+				const v = await invoke(conn, METHOD_INVITE_RENEW, [ref], AbortSignal.timeout(10_000));
+				const a = Array.isArray(v) && (v.length === 2 || v.length === 3) && v[0] instanceof Uint8Array ? v : undefined;
+				const nb = a ? bundleFromValue(a[1]!) : undefined;
+				if (!a || !nb) continue;
+				// another device issues with its own root
+				const newRoot = a[0] as Uint8Array;
+				if (equalBytes(conn.peer!, from.peer) && !equalBytes(newRoot, rootId)) continue;
+				if (checkForeignToken(n.authorizer, newRoot, n.identity.peerId, nb) !== "ok") continue;
+				const devices = devicesArg(a[2]);
+				keepForeignToken(n, newRoot, nb, { peer: conn.peer!.slice(), at: nowS, devices, ...(from.lost ? { lost: from.lost } : {}) });
+				removeHeld(dir, ref);
+				const i = n.held.findIndex((x) => equalBytes(tokenRef(x.token), ref));
+				if (i >= 0) n.held.splice(i, 1);
+				attempts.delete(key);
+				refreshKnownPeers(n);
+				renewed++;
+				break;
+			} catch {
+				// refused or gone: the next one, otherwise again in an hour at the earliest
+			}
+		}
+	}
+	return renewed;
+}
+
+/** At most one attempt per token and hour (EL17). */
+export const INVITE_RENEW_RETRY_MS = 3_600_000;
+/** How often a running node looks for due tokens. */
+export const INVITE_RENEW_CHECK_MS = 600_000;
+/** ID of `node.invite.renew` (EL21). */
+export const METHOD_INVITE_RENEW = 66;

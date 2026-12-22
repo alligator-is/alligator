@@ -1,0 +1,609 @@
+//! Access on a connection (SPEC 8.5, 8.7, 8.10): admission, tokens, `$invite`, `$lookup`,
+//! and the revocation poll (8.8).
+
+use crate::access::{access_opened, bundle_from_value, bundle_value, store_get, store_put};
+use crate::audit::{audit, now_ms};
+use crate::authorizer::{
+    CallFacts, TokenBundle, add_token, authorize, peer_token_count, root_pq_key, token_ref,
+    tokens_per_peer,
+};
+use crate::cbor::Value;
+use crate::manifest::{FIRST_APP_METHOD_ID, KIND_CALL, METHOD_PRESENT, METHOD_TOKEN};
+use crate::manifest::{KIND_OUTPUT, METHOD_REVOCATIONS};
+use crate::revocations::{
+    MAX_REVOCATIONS_PER_POLL, RevocationResult, RevocationStore, add_revocation,
+    learn_root_pq_keys, prune_revocations, revocations_since, revoked_ids,
+};
+use crate::rpc::{
+    CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_NOT_FOUND, INVITE_REST_MAX, InviteQuery, RpcConn,
+    close_rpc, rpc_closed, send_error,
+};
+use crate::rpc_inbound::handle_call;
+use crate::rpc_outbound::invoke;
+use crate::rpc_service::{CallError, Output, call_error, handler_kind, output_send};
+use crate::stream::{open_stream, stream_cancel, stream_recv, stream_result};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+// ---- Access (SPEC 8.5, 8.7, 8.10) ----
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// May the peer call `node.load.*` (13.5, PLANUNG L10)? With its own right, or when it may call at
+/// least one application method of the node (not `admin.*`, not `node.*`), checked with empty
+/// arguments.
+pub(crate) fn load_allowed(c: &RpcConn, name: &str, kind: u8) -> bool {
+    allowed(c, name, kind, &[])
+        || c.service.handlers.iter().any(|(id, (n, h))| {
+            *id >= FIRST_APP_METHOD_ID
+                && !n.starts_with("admin.")
+                && !n.starts_with("node.")
+                && allowed(c, n, handler_kind(h), &[])
+        })
+}
+
+/// May the peer call this application method? Without access: yes.
+pub(crate) fn allowed(c: &RpcConn, method: &str, kind: u8, args: &[Value]) -> bool {
+    let Some(a) = &c.access else { return true };
+    let Some(peer) = &c.peer else { return false };
+    let facts = CallFacts {
+        peer: &peer.0,
+        method,
+        kind: kind as i64,
+        args,
+        now: now_secs(),
+    };
+    authorize(&mut a.authorizer.lock().unwrap(), &facts).allow
+}
+
+/// The peer has a token, or is known (8.10, PLANUNG IG9).
+fn has_tokens(c: &RpcConn) -> bool {
+    match (&c.access, &c.peer) {
+        (Some(a), Some(p)) => {
+            peer_token_count(&a.authorizer.lock().unwrap(), &p.0) > 0
+                || a.known.lock().unwrap().contains(&p.0)
+        }
+        _ => false,
+    }
+}
+
+/// Counts the peer, loads the tokens from the HELLO and starts the admission deadline.
+/// Waits until the tokens from the remote HELLO are loaded or failed (8.7); without access at
+/// once. E.g. for the groups of a provider (PLANUNG 4e.6).
+pub async fn hello_tokens_loaded(c: &RpcConn) {
+    let mut rx = c.hello_tokens.subscribe();
+    let _ = rx.wait_for(|d| *d).await;
+}
+
+pub(crate) fn start_access(c: &RpcConn) {
+    let Some(a) = &c.access else { return };
+    let Some(peer) = &c.peer else {
+        c.hello_tokens.send_replace(true);
+        close_rpc(c);
+        return;
+    };
+    access_opened(a, &peer.0);
+    let refs = c
+        .remote_hello
+        .as_ref()
+        .map(|h| h.token_refs.clone())
+        .unwrap_or_default();
+    let admitted_now = {
+        let mut st = c.state.lock().unwrap();
+        st.hello_load = !refs.is_empty();
+        st.admitted
+    };
+    if admitted_now && !refs.is_empty() {
+        // open mode: do not wait for the tokens longer than the deadline
+        let c2 = c.clone();
+        let d = a.admission;
+        tokio::spawn(async move {
+            let mut done = c2.done.subscribe();
+            tokio::select! {
+                _ = tokio::time::sleep(d) => {
+                    c2.state.lock().unwrap().hello_load = false;
+                    flush_pending(&c2);
+                }
+                _ = done.wait_for(|d| *d) => {}
+            }
+        });
+    }
+    if !admitted_now {
+        let c2 = c.clone();
+        c.state.lock().unwrap().admit_deadline = Some(Instant::now() + a.admission);
+        tokio::spawn(async move {
+            let mut done = c2.done.subscribe();
+            // the deadline may rest during $invite and run on later (EL12)
+            loop {
+                let (at, resting) = {
+                    let st = c2.state.lock().unwrap();
+                    match st.resting {
+                        Some((_, end)) => (end, true),
+                        None => (st.admit_deadline.unwrap_or_else(Instant::now), false),
+                    }
+                };
+                tokio::select! {
+                    _ = tokio::time::sleep_until(tokio::time::Instant::from_std(at)) => {
+                        if resting {
+                            resume_admission(&c2); // rested too long
+                            continue;
+                        }
+                        let st = c2.state.lock().unwrap();
+                        if st.resting.is_some() || st.admit_deadline.is_some_and(|d| d > Instant::now()) {
+                            continue;
+                        }
+                    }
+                    _ = c2.admit_wake.notified() => continue,
+                    _ = done.wait_for(|d| *d) => return,
+                }
+                break;
+            }
+            {
+                {
+                    let admitted = {
+                        let mut st = c2.state.lock().unwrap();
+                        st.hello_load = false;
+                        st.admitted
+                    };
+                    // already admitted: only process what was held back (a token
+                    // revoked later gives 403, 8.10)
+                    if admitted {
+                        flush_pending(&c2);
+                        return;
+                    }
+                    if has_tokens(&c2) {
+                        admit(&c2)
+                    } else if c2.initiator {
+                        refuse(&c2) // own connection: stays open, CALLs get 403
+                    } else {
+                        audit_conn(&c2, "rejected", "admission");
+                        close_rpc(&c2)
+                    }
+                }
+            }
+        });
+    }
+    let c2 = c.clone();
+    tokio::spawn(async move {
+        load_tokens(&c2, refs).await;
+        c2.state.lock().unwrap().hello_load = false;
+        c2.hello_tokens.send_replace(true);
+        if has_tokens(&c2) {
+            admit(&c2);
+        }
+        flush_pending(&c2);
+    });
+}
+
+/// The admission deadline rests while `$invite` runs (EL12), at most `INVITE_REST_MAX`.
+fn rest_admission(c: &RpcConn) {
+    let mut st = c.state.lock().unwrap();
+    st.invites += 1;
+    if st.invites > 1 || st.admitted || st.resting.is_some() {
+        return;
+    }
+    let Some(d) = st.admit_deadline else { return };
+    let now = Instant::now();
+    st.resting = Some((d.saturating_duration_since(now), now + INVITE_REST_MAX));
+    drop(st);
+    c.admit_wake.notify_one();
+}
+
+/// The deadline runs on with what was left.
+fn resume_admission(c: &RpcConn) {
+    let mut st = c.state.lock().unwrap();
+    let Some((left, _)) = st.resting.take() else {
+        return;
+    };
+    st.admit_deadline = Some(Instant::now() + left);
+    drop(st);
+    c.admit_wake.notify_one();
+}
+
+/// `$invite` (ID 7, PLANUNG EL9–EL12): redeem; the token counts as presented.
+pub(crate) async fn invite_answer(c: &RpcConn, args: Vec<Value>) -> Result<Value, CallError> {
+    rest_admission(c);
+    let (Some(hook), Some(from), Some(peer)) = (&c.invite, &c.invite_from, &c.peer) else {
+        return Err(call_error(CODE_NOT_FOUND, None));
+    };
+    let r = hook(InviteQuery {
+        peer: peer.clone(),
+        from: from.clone(),
+        args,
+    })
+    .await;
+    // admit first, then let the deadline run on: otherwise it could end in between
+    if let (Ok((_, b)), Some(a)) = (&r, &c.access)
+        && !rpc_closed(c)
+    {
+        if add_token(&mut a.authorizer.lock().unwrap(), &peer.0, b).code() == "ok" {
+            let _ = store_put(&mut a.store.lock().unwrap(), b);
+        }
+        if has_tokens(c) {
+            admit(c);
+        }
+    }
+    let last = {
+        let mut st = c.state.lock().unwrap();
+        st.invites -= 1;
+        st.invites == 0
+    };
+    if last {
+        resume_admission(c);
+    }
+    r.map(|(v, _)| v)
+}
+
+/// Own outgoing connection after the deadline without admission (8.10): it stays open,
+/// held-back and later CALLs of the peer get 403 until it presents a token.
+fn refuse(c: &RpcConn) {
+    let pending = {
+        let mut st = c.state.lock().unwrap();
+        if st.admitted || st.closed {
+            return;
+        }
+        st.refused = true;
+        std::mem::take(&mut st.pending)
+    };
+    for (id, _, _) in pending {
+        send_error(c, id, CODE_FORBIDDEN);
+    }
+}
+
+/// Admit: process the held-back CALLs now.
+/// Admits the peer of `c` if the authorizer has a token of it, e.g. one the node added
+/// itself (counter-token of an invitation, PLANUNG IC4); otherwise nothing changes.
+pub fn admit_if_tokens(c: &RpcConn) {
+    if has_tokens(c) {
+        admit(c);
+    }
+}
+
+fn admit(c: &RpcConn) {
+    {
+        let mut st = c.state.lock().unwrap();
+        if st.admitted || st.closed {
+            return;
+        }
+        st.admitted = true;
+    }
+    flush_pending(c);
+}
+
+/// Process held-back CALLs as soon as the peer is admitted and the tokens from the
+/// HELLO are loaded.
+fn flush_pending(c: &RpcConn) {
+    let pending = {
+        let mut st = c.state.lock().unwrap();
+        if !st.admitted || st.hello_load || st.closed {
+            return;
+        }
+        std::mem::take(&mut st.pending)
+    };
+    for (id, method, args) in pending {
+        if !handle_call(c, id, method, args) {
+            close_rpc(c);
+            return;
+        }
+    }
+}
+
+/// Loads tokens for the refs: from the store or with `$token` from the peer (hash checked,
+/// 8.7), then `add_token`. At most `tokens_per_peer` refs; errors of single tokens do not count.
+async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
+    let (Some(a), Some(peer)) = (&c.access, &c.peer) else {
+        return;
+    };
+    refs.truncate(tokens_per_peer(&a.authorizer.lock().unwrap()));
+    let mut set = tokio::task::JoinSet::new();
+    for r in refs.into_iter().filter(|r| r.len() == 16) {
+        let (c, a, peer) = (c.clone(), a.clone(), peer.0.clone());
+        set.spawn(async move {
+            let stored = store_get(&mut a.store.lock().unwrap(), &r);
+            let fetched = stored.is_none();
+            let b = match stored {
+                Some(b) => b,
+                None => {
+                    let Ok(v) = invoke(&c, METHOD_TOKEN, vec![Value::Bytes(r.clone())]).await
+                    else {
+                        return;
+                    };
+                    let Some(b) = bundle_from_value(&v) else {
+                        return;
+                    };
+                    b
+                }
+            };
+            if rpc_closed(&c) {
+                return;
+            }
+            if token_ref(&b.token) != r {
+                audit_conn(&c, "token", "hash");
+                return;
+            }
+            let res = add_token(&mut a.authorizer.lock().unwrap(), &peer, &b);
+            let code = res.code();
+            if code == "ok" && fetched {
+                let _ = store_put(&mut a.store.lock().unwrap(), &b);
+            } else if code != "ok" && code != "duplicate" {
+                audit_conn(&c, "token", code);
+            }
+            if code == "ok" && b.root_pq_key.is_some() {
+                learn_pq_keys(&c);
+            }
+        });
+    }
+    while set.join_next().await.is_some() {}
+}
+
+/// When the authorizer knows a new ML-DSA key, the revocation store uses it to check
+/// its waiting entries (11.4). A token that was already revoked there thus drops out
+/// again immediately, before admission.
+fn learn_pq_keys(c: &RpcConn) {
+    let (Some(s), Some(a)) = (&c.revocations, &c.access) else {
+        return;
+    };
+    // Order as in poll_revocations: first the store, then the authorizer
+    let ids = {
+        let mut st = s.lock().unwrap();
+        let az = a.authorizer.lock().unwrap();
+        learn_root_pq_keys(&mut st, |id| root_pq_key(&az, id))
+    };
+    if !ids.is_empty() {
+        crate::authorizer::revoke(&mut a.authorizer.lock().unwrap(), &ids);
+    }
+}
+
+fn one_ref(args: &[Value]) -> Option<Vec<u8>> {
+    match args {
+        [Value::Bytes(r)] if r.len() == 16 => Some(r.clone()),
+        _ => None,
+    }
+}
+
+/// `$token(token-ref)`: deliver an own token (7.1).
+/// May this side already send on the connection (open, send block over, SPEC 4)?
+pub fn rpc_may_send(c: &RpcConn) -> bool {
+    !rpc_closed(c) && (c.initiator || *c.live.borrow())
+}
+
+/// `$lookup([peer-id])` (SPEC 7.1): every admitted peer gets the own record;
+/// other records only with the right `$lookup`, otherwise 403 (like application methods, 8.5).
+pub(crate) async fn lookup_handler(c: &RpcConn, args: &[Value]) -> Result<Value, CallError> {
+    let l = c.lookup.clone().expect("lookup");
+    let peer = crate::lookup::lookup_args(args)
+        .ok_or_else(|| call_error(CODE_BAD_REQUEST, Some("args[0]: peer ID expected")))?;
+    if peer != l.identity.peer_id && !allowed(c, "$lookup", KIND_CALL, args) {
+        audit_conn(c, "forbidden", "$lookup");
+        return Err(call_error(CODE_FORBIDDEN, None));
+    }
+    Ok(Value::Array(
+        crate::lookup::lookup_answer(&l, &peer, true).await,
+    ))
+}
+
+pub(crate) fn token_answer(c: &RpcConn, args: &[Value]) -> Result<Value, CallError> {
+    let r =
+        one_ref(args).ok_or_else(|| call_error(CODE_BAD_REQUEST, Some("token-ref expected")))?;
+    let own = c.own.lock().unwrap();
+    let b = own
+        .get(&r)
+        .ok_or_else(|| call_error(CODE_NOT_FOUND, None))?;
+    Ok(bundle_value(b))
+}
+
+/// `$present([* token-ref])`: hand in tokens later; answers once they are loaded (7.1).
+pub(crate) async fn present_answer(c: &RpcConn, args: &[Value]) -> Result<Value, CallError> {
+    let bad = || call_error(CODE_BAD_REQUEST, Some("list of token-refs expected"));
+    let [Value::Array(list)] = args else {
+        return Err(bad());
+    };
+    let refs = list
+        .iter()
+        .map(|x| one_ref(std::slice::from_ref(x)))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(bad)?;
+    if c.access.is_none() {
+        return Ok(Value::Null);
+    }
+    load_tokens(c, refs).await;
+    if has_tokens(c) {
+        admit(c);
+    }
+    Ok(Value::Null)
+}
+
+/// Hands in own tokens later (`$present`); the other side fetches them with `$token`.
+pub async fn present_tokens(c: &RpcConn, bundles: &[TokenBundle]) -> Result<(), CallError> {
+    let mut refs = Vec::new();
+    {
+        let mut own = c.own.lock().unwrap();
+        for b in bundles {
+            let r = token_ref(&b.token);
+            own.insert(r.clone(), b.clone());
+            refs.push(Value::Bytes(r));
+        }
+    }
+    invoke(c, METHOD_PRESENT, vec![Value::Array(refs)]).await?;
+    Ok(())
+}
+
+// ---- Revocation (SPEC 8.8) ----
+
+/// `$revocations(root-id, since)`: entries with `seq > since` as items, the result is the
+/// highest `seq` (`null`: root unknown).
+pub(crate) async fn revocations_answer(
+    c: &RpcConn,
+    args: &[Value],
+    o: &Output,
+) -> Result<Value, CallError> {
+    let [Value::Bytes(root), Value::Int(since)] = args else {
+        return Err(call_error(
+            CODE_BAD_REQUEST,
+            Some("[root-id, since] expected"),
+        ));
+    };
+    if *since < 0 || *since > i64::MAX as i128 {
+        return Err(call_error(
+            CODE_BAD_REQUEST,
+            Some("[root-id, since] expected"),
+        ));
+    }
+    let store = c.revocations.as_ref().expect("only offered with a store");
+    let Some((entries, max_seq)) = revocations_since(&store.lock().unwrap(), root, *since as u64)
+    else {
+        return Ok(Value::Null);
+    };
+    for e in entries {
+        output_send(o, Value::Bytes(e)).await?;
+    }
+    Ok(Value::Int(max_seq as i128))
+}
+
+/// Polls at startup and then regularly (each root waits at most about one
+/// interval, across all connections).
+pub(crate) fn start_revocation_poll(c: &RpcConn) {
+    let Some(s) = &c.revocations else { return };
+    let tick =
+        (s.lock().unwrap().poll / 4).clamp(Duration::from_millis(50), Duration::from_secs(60));
+    let c = c.clone();
+    tokio::spawn(async move {
+        let mut t = tokio::time::interval(tick);
+        loop {
+            t.tick().await; // the first tick comes immediately
+            if rpc_closed(&c) {
+                return;
+            }
+            poll_revocations(&c, false).await;
+        }
+    });
+}
+
+/// Asks the other side for new revocations, for each root whose last poll (across
+/// all connections) is at least one interval ago, or immediately with `force`. New
+/// entries go into the store and into the authorizer. Returns their number.
+pub async fn poll_revocations(c: &RpcConn, force: bool) -> usize {
+    let Some(s) = c.revocations.clone() else {
+        return 0;
+    };
+    if rpc_closed(c) {
+        return 0;
+    }
+    let mut added = Vec::new();
+    let ids: Vec<Vec<u8>> = {
+        let mut st = s.lock().unwrap();
+        // Forget deleted entries (past `until`) in the authorizer as well (8.8)
+        let before: std::collections::HashSet<Vec<u8>> = revoked_ids(&st).into_iter().collect();
+        prune_revocations(&mut st, now_secs());
+        let after: std::collections::HashSet<Vec<u8>> = revoked_ids(&st).into_iter().collect();
+        let gone: Vec<Vec<u8>> = before.difference(&after).cloned().collect();
+        if let (Some(a), false) = (&c.access, gone.is_empty()) {
+            crate::authorizer::forget_revoked(&mut a.authorizer.lock().unwrap(), &gone);
+        }
+        if let Some(a) = &c.access {
+            let az = a.authorizer.lock().unwrap();
+            added = learn_root_pq_keys(&mut st, |id| root_pq_key(&az, id));
+        }
+        st.roots.keys().cloned().collect()
+    };
+    for id in ids {
+        let (since, prev) = {
+            let mut st = s.lock().unwrap();
+            let poll = st.poll;
+            let Some(root) = st.roots.get_mut(&id) else {
+                continue;
+            };
+            let due = root.last_poll.is_none_or(|t| t.elapsed() >= poll);
+            if root.polling || (!force && !due) {
+                continue;
+            }
+            root.polling = true;
+            let prev = root.last_poll.replace(Instant::now());
+            // from the highest gapless seq: this way a gap gets filled (8.8)
+            (root.gapless, prev)
+        };
+        let again = poll_root(c, &s, &id, since, &mut added).await;
+        let mut st = s.lock().unwrap();
+        if let Some(root) = st.roots.get_mut(&id) {
+            if again {
+                root.last_poll = prev; // another connection may try right away
+            }
+            root.polling = false;
+        }
+    }
+    if let (false, Some(a)) = (added.is_empty(), &c.access) {
+        crate::authorizer::revoke(&mut a.authorizer.lock().unwrap(), &added);
+    }
+    added.len()
+}
+
+/// Reads a stream; `true` if the poll does not count (error, root unknown).
+/// 404 means "does not offer `$revocations`" and counts.
+async fn poll_root(
+    c: &RpcConn,
+    s: &Arc<Mutex<RevocationStore>>,
+    id: &[u8],
+    since: u64,
+    added: &mut Vec<Vec<u8>>,
+) -> bool {
+    let again = |e: CallError| e.code != CODE_NOT_FOUND;
+    let st = match open_stream(
+        c,
+        METHOD_REVOCATIONS,
+        KIND_OUTPUT,
+        vec![Value::Bytes(id.to_vec()), Value::Int(since as i128)],
+    )
+    .await
+    {
+        Ok(st) => st,
+        Err(e) => return again(e),
+    };
+    let mut n = 0;
+    loop {
+        match stream_recv(&st).await {
+            Ok(Some(v)) => {
+                n += 1;
+                if n > MAX_REVOCATIONS_PER_POLL {
+                    stream_cancel(&st);
+                    return false;
+                }
+                if let Value::Bytes(b) = v {
+                    let (res, r) = add_revocation(&mut s.lock().unwrap(), &b, now_secs());
+                    if let (RevocationResult::Ok, Some(r)) = (res, r) {
+                        added.push(r.revocation_id);
+                    }
+                }
+            }
+            Ok(None) => break,
+            Err(e) => return again(e),
+        }
+    }
+    match stream_result(&st).await {
+        Ok(Value::Null) => true,
+        Ok(_) => false,
+        Err(e) => again(e),
+    }
+}
+
+/// Entry in the audit log (9.3) with the peer ID of this connection. The IP address only for
+/// connection events (`conn`, `rejected`), not for calls and tokens.
+pub(crate) fn audit_conn(c: &RpcConn, kind: &str, detail: &str) {
+    let Some(l) = &c.audit else { return };
+    let ip = match kind {
+        "conn" | "rejected" => c.remote_addr.map(|a| a.ip().to_string()),
+        _ => None,
+    };
+    let peer = c.peer.as_ref().map(|p| p.0.as_slice());
+    audit(
+        &mut l.lock().unwrap(),
+        kind,
+        peer,
+        ip.as_deref(),
+        detail,
+        now_ms(),
+    );
+}

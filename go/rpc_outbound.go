@@ -1,0 +1,202 @@
+package alligator
+
+// Own calls (SPEC 6, 7.2): NOTIFY, opening and cancelling calls, Invoke, $manifest and
+// $describe. Part of rpc.go.
+
+import (
+	"context"
+)
+
+// waitLive waits until the responder may send (B7) and checks the size of the frame.
+func waitLive(ctx context.Context, c *RPCConn, f Frame) error {
+	select {
+	case <-c.live:
+	case <-c.done:
+		return NewCallError(CodeConnectionLost, "")
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if b, err := EncodeFrames(f); err != nil || len(b) > MaxPlaintext {
+		return ErrValue
+	}
+	return nil
+}
+
+// notifyID sends a NOTIFY to a method with kind 4: no response, no ID (SPEC 6).
+// The sender does not learn whether it arrives. For applications: Notify in api.go.
+func notifyID(ctx context.Context, c *RPCConn, method uint64, args []any) error {
+	if args == nil {
+		args = []any{}
+	}
+	f := Frame{Type: FrameNotify, Method: method, Args: args}
+	if err := waitLive(ctx, c, f); err != nil {
+		return err
+	}
+	if GoingAway(c) {
+		return NewCallError(CodeGoingAway, "connection going away")
+	}
+	send(c, f)
+	return nil
+}
+
+// openCall assigns an ID and sends CALL. The responder first waits until the
+// send block is lifted (B7); at most MaxOutbound own calls are open (6.5).
+func openCall(ctx context.Context, c *RPCConn, method uint64, kind uint8, args []any) (*callEntry, error) {
+	return openCallWith(ctx, c, method, kind, args, true)
+}
+
+// openCallWith: slot = false only for $ping.
+func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, args []any, slot bool) (*callEntry, error) {
+	if args == nil {
+		args = []any{}
+	}
+	if err := waitLive(ctx, c, Frame{Type: FrameCall, ID: MaxFrameUint, Method: method, Args: args}); err != nil {
+		return nil, err
+	}
+	if slot {
+		select {
+		case c.slots <- struct{}{}:
+		case <-c.done:
+			return nil, NewCallError(CodeConnectionLost, "")
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	c.mu.Lock()
+	select {
+	case <-c.done:
+		if slot {
+			<-c.slots
+		}
+		c.mu.Unlock()
+		return nil, NewCallError(CodeConnectionLost, "")
+	default:
+	}
+	if slot && (c.goawaySent || c.goawayRecv) { // not sent (VM11); the $ping still goes
+		<-c.slots
+		c.mu.Unlock()
+		return nil, NewCallError(CodeGoingAway, "connection going away")
+	}
+	id := uint64(0)
+	if c.SC.Initiator {
+		id = 1
+	}
+	for c.out[id] != nil {
+		id += 2 // prefer the smallest free ID (SPEC 6.1)
+	}
+	e := &callEntry{id: id, st: NewCallState(false, kind, id), changed: make(chan struct{}), noSlot: !slot}
+	c.out[id] = e
+	c.mu.Unlock()
+	send(c, Frame{Type: FrameCall, ID: id, Method: method, Args: args})
+	return e, nil
+}
+
+// cancelEntry cancels an own call (ERROR 499); the ID stays taken until the
+// other side sends DONE or ERROR (SPEC 6.1).
+func cancelEntry(c *RPCConn, e *callEntry) {
+	c.mu.Lock()
+	r := stepEntry(c, e, CallEvent{Type: EvCancel})
+	c.mu.Unlock()
+	sendAll(c, r.Send)
+}
+
+// Invoke calls a method with kind 0 by its ID. On cancellation via ctx,
+// ERROR 499 is sent.
+func Invoke(ctx context.Context, c *RPCConn, method uint64, args []any) (any, error) {
+	e, err := openCall(ctx, c, method, KindCall, args)
+	if err != nil {
+		return nil, err
+	}
+	return resultOf(ctx, c, e)
+}
+
+// resultOf waits for the result of an own call; ctx ends cancels it (ERROR 499).
+func resultOf(ctx context.Context, c *RPCConn, e *callEntry) (any, error) {
+	for {
+		c.mu.Lock()
+		if e.final != nil {
+			r := *e.final
+			c.mu.Unlock()
+			return r.value, r.err
+		}
+		if !CallActive(e.st) { // cancelled, e.g. after ITEM without output bit
+			c.mu.Unlock()
+			return nil, NewCallError(CodeBadRequest, "")
+		}
+		wait := e.changed
+		c.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			cancelEntry(c, e)
+			c.mu.Lock()
+			r := e.final // answer arrived at the same time
+			c.mu.Unlock()
+			if r != nil {
+				return r.value, r.err
+			}
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// RemoteManifest returns the manifest of the other side: from the cache or via $manifest,
+// checked against the manifest-hash from the HELLO (SPEC 7).
+func RemoteManifest(ctx context.Context, c *RPCConn) ([]Method, error) {
+	hash := c.SC.RemoteHello.ManifestHash
+	if ms, ok := CacheGet(c.cfg.Cache, c.Peer, hash); ok {
+		return ms, nil
+	}
+	res, err := Invoke(ctx, c, MethodManifest, nil)
+	if err != nil {
+		return nil, err
+	}
+	ms, err := VerifyManifest(res, hash)
+	if err != nil {
+		CloseRPC(c) // wrong manifest: the other side misbehaves
+		return nil, err
+	}
+	CachePut(c.cfg.Cache, c.Peer, hash, ms)
+	return ms, nil
+}
+
+// InvokeName calls a method by its name (loading the manifest if needed).
+func InvokeName(ctx context.Context, c *RPCConn, name string, args []any) (any, error) {
+	ms, err := RemoteManifest(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	m, ok := FindMethod(ms, name)
+	if !ok {
+		return nil, NewCallError(CodeNotFound, name)
+	}
+	if m.Kind != KindCall {
+		return nil, NewCallError(CodeBadRequest, "method is not a simple call")
+	}
+	return Invoke(ctx, c, m.ID, args)
+}
+
+// Describe calls $describe of the other side.
+func Describe(ctx context.Context, c *RPCConn) (any, error) {
+	return Invoke(ctx, c, MethodDescribe, nil)
+}
+
+// remoteDescription is the description of one method of the other side, from $describe
+// once per connection (the other service does not change while it is connected; after an
+// error it asks again next time). nil without one.
+func remoteDescription(ctx context.Context, c *RPCConn, name string) (any, error) {
+	c.mu.Lock()
+	all := c.described
+	c.mu.Unlock()
+	if all == nil {
+		var err error
+		if all, err = Describe(ctx, c); err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		c.described = all
+		c.mu.Unlock()
+	}
+	d, _ := schemaGet(all, name)
+	return d, nil
+}

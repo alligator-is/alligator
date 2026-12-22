@@ -1,0 +1,61 @@
+/**
+ * What a node offers (SPEC 6, 7.2): call errors, handlers for calls and streams, and the
+ * service with manifest, hash and descriptions.
+ */
+import { describeFault } from "./schema.ts";
+import type { Value } from "./cbor.ts";
+import { alligatorError, type AlligatorError } from "./errors.ts";
+import type { PeerId } from "./identity.ts";
+import { decodeManifest, encodeManifest, KIND, manifestHash, type Method } from "./manifest.ts";
+import type { RpcConn } from "./rpc.ts";
+
+/** Result of a call that ends with ERROR. Handlers throw it for a specific code. */
+export type CallError = AlligatorError & { callCode: number; callMessage?: string };
+
+export function callError(callCode: number, callMessage?: string): CallError {
+	return Object.assign(alligatorError("call", callMessage ? `call ended with ${callCode}: ${callMessage}` : `call ended with ${callCode}`), { callCode, callMessage });
+}
+
+export function isCallError(e: unknown, callCode?: number): e is CallError {
+	return e instanceof Error && typeof (e as CallError).callCode === "number" && (callCode === undefined || (e as CallError).callCode === callCode);
+}
+
+/** An incoming call for the handler. */
+export type Call = { peer: PeerId | undefined; method: string; args: Value[]; conn: RpcConn };
+/** Handler for kind 0; `signal` fires on cancellation or end of the connection. */
+export type Handler = (call: Call, signal: AbortSignal) => Value | Promise<Value>;
+/**
+ * Handler for kind 1 to 3 (SPEC 6): `input` yields the input up to its DONE (empty for
+ * kind 2), `output` sends an item and waits while there is no credit (error for kind 1);
+ * the return value is the result.
+ */
+export type StreamHandler = (call: Call, input: AsyncIterable<Value>, output: (value: Value) => Promise<void>, signal: AbortSignal) => Value | Promise<Value>;
+export type ServiceMethod = { name: string; id: number; kind?: number; handler?: Handler; stream?: StreamHandler; describe?: { [key: string]: Value } };
+
+/** What a node offers: manifest, handlers and descriptions. */
+export type Service = {
+	manifest: Method[];
+	manifestBytes: Uint8Array;
+	manifestHash: Uint8Array;
+	handlers: Map<number, ServiceMethod>;
+	describe: { [name: string]: Value };
+};
+
+/**
+ * Checks the methods and builds manifest and hash. kind 0 and 4 (NOTIFY) need `handler`,
+ * kind 1 to 3 `stream`. For NOTIFY the handler's result is discarded.
+ */
+export function createService(methods: ServiceMethod[]): Service {
+	for (const m of methods) {
+		const kind = m.kind ?? KIND.call;
+		const ok = kind === KIND.call || kind === KIND.notify ? !!m.handler && !m.stream : kind >= KIND.input && kind <= KIND.duplex && !!m.stream && !m.handler;
+		if (!ok) throw alligatorError("manifest", `method ${m.name}: handler does not match kind ${kind}`);
+		// Check schemas already on creation (7.2): a broken schema would make every call fail
+		const bad = m.describe === undefined ? undefined : describeFault(m.describe);
+		if (bad) throw alligatorError("manifest", `method ${m.name}: schema ${bad}`);
+	}
+	const manifestBytes = encodeManifest(methods.map((m) => ({ name: m.name, id: m.id, kind: m.kind ?? KIND.call })));
+	const describe: { [name: string]: Value } = {};
+	for (const m of methods) if (m.describe) describe[m.name] = m.describe;
+	return { manifest: decodeManifest(manifestBytes), manifestBytes, manifestHash: manifestHash(manifestBytes), handlers: new Map(methods.map((m) => [m.id, m])), describe };
+}
