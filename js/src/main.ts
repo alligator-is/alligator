@@ -35,6 +35,7 @@ export * from "./multiaddr.ts";
 export * from "./dial.ts";
 export * from "./mdns.ts";
 export * from "./discover.ts";
+export * from "./dial-limits.ts";
 export * from "./pkarr.ts";
 export * from "./addrrecord.ts";
 export * from "./ticket.ts";

@@ -26,13 +26,19 @@ export type Gate = {
 	perIp: Map<string, number>;
 	perPeer: Map<string, number>;
 	rate: Map<string, { start: number; n: number }>;
+	/** fetches of the static key per IP within the last minute (9.2, Q9) */
+	keyFetches: Map<string, number[]>;
 	now: () => number;
 };
+
+/** Fetches of the static key (4.1) per IP and minute (9.2, PLANUNG Q9). */
+export const KEY_FETCHES_PER_IP = 10;
+export const KEY_FETCH_WINDOW_MS = 60_000;
 
 export type Admission = { ip: string; peer?: string; handshake: boolean; released: boolean };
 
 export function createGate(limits: Limits = DEFAULT_LIMITS): Gate {
-	return { limits, total: 0, handshakes: 0, perIp: new Map(), perPeer: new Map(), rate: new Map(), now: Date.now };
+	return { limits, total: 0, handshakes: 0, perIp: new Map(), perPeer: new Map(), rate: new Map(), keyFetches: new Map(), now: Date.now };
 }
 
 /** IPv4 address or /64 prefix of an IPv6 address. */
@@ -101,6 +107,43 @@ export function admitPeer(g: Gate, a: Admission, peer: Uint8Array): boolean {
 	return true;
 }
 
+/**
+ * A fetch of the static key (4.1, HELLO_I without `kem-ct-r`): at most 10 per IP and minute,
+ * then the connection closes without an answer (9.2, Q9). The local transport does not count.
+ */
+export function admitKeyFetch(g: Gate, ip: string): boolean {
+	if (ip === "") return true;
+	const now = g.now();
+	const recent = (g.keyFetches.get(ip) ?? []).filter((t) => now - t < KEY_FETCH_WINDOW_MS);
+	const ok = recent.length < KEY_FETCHES_PER_IP;
+	if (ok) recent.push(now);
+	g.keyFetches.set(ip, recent);
+	if (g.keyFetches.size > 10_000) for (const [k, ts] of g.keyFetches) if (ts.every((t) => now - t >= KEY_FETCH_WINDOW_MS)) g.keyFetches.delete(k);
+	return ok;
+}
+
+/**
+ * May the node open a connection of its own to `peer`? Own connections count for
+ * `connections` and `connectionsPerPeer` like accepted ones (9.2, PLANUNG VM17).
+ */
+export function ownConnAllowed(g: Gate, peer: Uint8Array): boolean {
+	return g.total < g.limits.total && (g.perPeer.get(toHex(peer)) ?? 0) < g.limits.perPeer;
+}
+
+/** Counts an own connection; the returned function releases it when it ends. */
+export function countOwnConn(g: Gate, peer: Uint8Array): () => void {
+	const k = toHex(peer);
+	g.total++;
+	inc(g.perPeer, k);
+	let done = false;
+	return () => {
+		if (done) return;
+		done = true;
+		g.total--;
+		dec(g.perPeer, k);
+	};
+}
+
 export function handshakeDone(g: Gate, a: Admission): void {
 	if (!a.handshake) return;
 	a.handshake = false;
@@ -142,6 +185,10 @@ export function serveAdmitted(service: Service, cfg: NodeConfig, g: Gate, socket
 	const own = local.tokenRefs.length > 0 ? local : { ...local, tokenRefs: tokenRefsOf(cfg.rpc?.tokens ?? []) };
 	const tokensFor = local.tokenRefs.length > 0 ? undefined : cfg.rpc?.tokensFor;
 	acceptHello(socket, accept, own, (h) => {
+		if (h.kem && !h.kemStatic && !admitKeyFetch(g, a.ip)) {
+			if (log) audit(log, "rejected", { peer: h.peerId!, ip: address, detail: "keyFetch" });
+			throw alligatorError("limit", "too many fetches of the static key from this IP");
+		}
 		if (!admitPeer(g, a, h.peerId!)) {
 			if (log) audit(log, "rejected", { peer: h.peerId!, ip: address, detail: "peer" });
 			throw alligatorError("limit", "too many connections from this peer");

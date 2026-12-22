@@ -5,20 +5,23 @@
  * when several ask at the same time; `nodeCall` calls over it and tries once more on `421`.
  * Over a relay it reuses an open connection to the relay (VM6c). Without an open connection
  * it collects addresses from all sources and dials them in the race with supply (4f.3,
- * `discover.ts`). Waiting times (4f.4) and kept peers (4f.5) follow in later steps.
+ * `discover.ts`). After a failed setup it waits per peer, 1 s doubled up to 5 min ±20 %,
+ * and answers `backoff` without network traffic until then, unless there are new hints
+ * (4f.4, VM8). Kept peers (4f.5) follow in a later step.
  *
  * Same in Go (`connmgr.go`) and Rust (`connmgr.rs`).
  */
 import { toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
-import { alligatorError } from "./errors.ts";
+import { backoffDelay, backoffError } from "./dial-limits.ts";
+import { alligatorError, isAlligatorError } from "./errors.ts";
 import type { PeerId } from "./identity.ts";
 import { createPool, poolAdd, poolAll, poolConns, poolPeek, relayedConn, type Pool } from "./pool.ts";
 import { GOAWAY, goawayRpc, invokeName, isCallError, type RpcConn } from "./rpc.ts";
 
 /** State of a peer as `onPeer` reports it (PLANUNG, states of the connection manager). */
-export type PeerState = "idle" | "connecting" | "direct" | "relayed" | "closing";
+export type PeerState = "idle" | "connecting" | "direct" | "relayed" | "backoff" | "closing";
 
 /** Options of `nodeConnect` and `nodeCall`. */
 export type ConnectOptions = {
@@ -46,11 +49,57 @@ export type Manager = {
 	states: Map<string, PeerState>;
 	/** connections to relays used for relaying, with the number of inner ones (VM6c) */
 	outer: Map<RpcConn, { inner: number; own: boolean }>;
+	/** waiting time per peer (hex) after a failed setup (VM8) */
+	backoff: Map<string, Backoff>;
+	/** clock and random of the waiting times (VM20) */
+	now: () => number;
+	random: () => number;
+	/** `seq` of the peer's record in the address book, if any (a newer one lifts the waiting time) */
+	seqOf: (peer: PeerId) => number | undefined;
 };
 
-export function createManager(self: PeerId, dial: Manager["dial"], onPeer?: Manager["onPeer"]): Manager {
+/** Waiting time of a peer (VM8): failures in a row, until when, and what was known then. */
+export type Backoff = { failures: number; until: number; hints: Set<string>; seq?: number; timer?: ReturnType<typeof setTimeout> };
+
+export type ManagerOptions = { onPeer?: Manager["onPeer"]; now?: () => number; random?: () => number; seqOf?: Manager["seqOf"] };
+
+export function createManager(self: PeerId, dial: Manager["dial"], o: ManagerOptions = {}): Manager {
 	const pool = createPool(self, () => Promise.reject(alligatorError("unreachable", "no address")));
-	return { pool, dial, onPeer, states: new Map(), outer: new Map() };
+	return { pool, dial, onPeer: o.onPeer, states: new Map(), outer: new Map(), backoff: new Map(), now: o.now ?? Date.now, random: o.random ?? Math.random, seqOf: o.seqOf ?? (() => undefined) };
+}
+
+/** The running waiting time of a peer, if any. */
+function waiting(m: Manager, key: string): Backoff | undefined {
+	const b = m.backoff.get(key);
+	return b && m.now() < b.until ? b : undefined;
+}
+
+/** After a failed setup: wait twice as long as last time (VM8). */
+function failed(m: Manager, peer: PeerId, hints: Uint8Array[]): void {
+	const key = toHex(peer);
+	const old = m.backoff.get(key);
+	clearTimeout(old?.timer);
+	const failures = (old?.failures ?? 0) + 1;
+	const delay = backoffDelay(failures, m.random);
+	const seq = m.seqOf(peer);
+	const b: Backoff = { failures, until: m.now() + delay, hints: new Set([...(old?.hints ?? []), ...hints.map(toHex)]), ...(seq !== undefined ? { seq } : {}) };
+	// report idle once the waiting time is over (without kept peers nothing else happens)
+	b.timer = setTimeout(() => report(m, peer), delay + 1);
+	b.timer.unref?.();
+	m.backoff.set(key, b);
+}
+
+/** A connection to the peer came about: the next failure waits 1 s again (VM8). */
+function succeeded(m: Manager, key: string): void {
+	clearTimeout(m.backoff.get(key)?.timer);
+	m.backoff.delete(key);
+}
+
+/** New hints lift a running waiting time: an address not known before or a newer record (VM8). */
+function newHints(m: Manager, peer: PeerId, b: Backoff, hints: Uint8Array[]): boolean {
+	if (hints.some((a) => !b.hints.has(toHex(a)))) return true;
+	const seq = m.seqOf(peer);
+	return seq !== undefined && (b.seq === undefined || seq > b.seq);
 }
 
 /** The state of a peer from the pool. */
@@ -58,7 +107,8 @@ export function peerState(m: Manager, peer: PeerId): PeerState {
 	const best = poolPeek(m.pool, peer);
 	if (best) return relayedConn(best) ? "relayed" : "direct";
 	if (m.pool.dialing.has(toHex(peer))) return "connecting";
-	return poolConns(m.pool, peer).length ? "closing" : "idle";
+	if (poolConns(m.pool, peer).length) return "closing";
+	return waiting(m, toHex(peer)) ? "backoff" : "idle";
 }
 
 /** Reports a changed state to `onPeer`. */
@@ -76,6 +126,7 @@ export function managerAdd(m: Manager, c: RpcConn): void {
 	const peer = c.peer;
 	if (!peer) return;
 	c.onGoingAway = () => queueMicrotask(() => report(m, peer));
+	succeeded(m, toHex(peer));
 	poolAdd(m.pool, c);
 	report(m, peer);
 	void c.done.then(() => report(m, peer));
@@ -97,8 +148,20 @@ async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, search: 
 	const key = toHex(peer);
 	let p = m.pool.dialing.get(key);
 	if (!p) {
+		const hints = o.addrs ?? [];
+		const b = waiting(m, key);
+		// during a waiting time: an error at once, without network traffic (VM3, VM8)
+		if (b && !newHints(m, peer, b, hints)) throw backoffError(b.until - m.now());
+		if (b) succeeded(m, key); // new hints: back to 1 s
 		const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? CONNECT_TIMEOUT_MS), ...(o.signal ? [o.signal] : [])]);
-		p = m.dial(peer, o.addrs ?? [], signal, search).finally(() => {
+		p = m.dial(peer, hints, signal, search).then(
+			(c) => c,
+			(e: unknown) => {
+				// aborted by the caller: no failure of the peer
+				if (!o.signal?.aborted && !m.pool.closed && !isAlligatorError(e, "limit")) failed(m, peer, hints);
+				throw e;
+			},
+		).finally(() => {
 			m.pool.dialing.delete(key);
 			report(m, peer);
 		});
@@ -158,5 +221,6 @@ export async function managerRelay(m: Manager, base: Uint8Array, relay: PeerId, 
 /** Closes all connections gently: `$goaway` (0), at most 2 s for open calls (VM12). */
 export async function managerClose(m: Manager): Promise<void> {
 	m.pool.closed = true;
+	for (const b of m.backoff.values()) clearTimeout(b.timer);
 	await Promise.all(poolAll(m.pool).map((c) => goawayRpc(c, GOAWAY.end, { maxWaitMs: CLOSE_NODE_WAIT_MS })));
 }

@@ -33,6 +33,10 @@ export type NodeLimits = {
 	datalogTimeMs: number;
 	/** Deadline for admission in closed mode (8.10), seconds. */
 	admissionS: number;
+	/** Concurrent own connection attempts (13.1, PLANUNG VM17). */
+	dials: number;
+	/** Own connection attempts per target IP (IPv6 /64) and minute (VM17). */
+	dialsPerIp: number;
 };
 
 export type NodeConfigFile = {
@@ -147,6 +151,8 @@ export const LIMIT_RANGES: Record<keyof NodeLimits, [number, number, number]> = 
 	datalogIterations: [100, 1, 10_000],
 	datalogTimeMs: [5, 1, 1000],
 	admissionS: [10, 1, 60],
+	dials: [8, 1, 256],
+	dialsPerIp: [10, 1, 1000],
 };
 
 export const DEFAULT_NODE_LIMITS = Object.fromEntries(Object.entries(LIMIT_RANGES).map(([k, [d]]) => [k, d])) as NodeLimits;
