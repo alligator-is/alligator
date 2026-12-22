@@ -326,7 +326,7 @@ function useFirstNetwork(): (() => void) | undefined {
 	return () => void commands.execute("ui.firstNetwork").catch(() => {})
 }
 
-/** The three big things to do: add a node, connect a device, invite someone. */
+/** The three big things to do: add a node, connect a device, invite a device. */
 function Actions() {
 	const styles = useStyles()
 	const t = useText()

@@ -325,7 +325,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   vergeben, die Passphrase fragt ein kleiner Dialog beim Unterschreiben). Sprache, Design,
   Autostart und Updates liegen hinter dem Zahnrad.
 - App, Zugang: „Wer darf was“ getrennt nach anderen Geräten und eigenen Knoten, mit Entziehen und Erneuern;
-  „Jemanden einladen“ in drei Schritten (welches Gerät, was, wie lange) ergibt eine Einladung zum
+  „Gerät einladen“ in drei Schritten (welches Gerät, was, wie lange) ergibt eine Einladung zum
   Kopieren; „Gerät verbinden“ hat dafür nur noch ein Feld „Einladung“.
 - App ohne Expertenansicht: Weiteres steht als aufklappbarer Abschnitt dort, wo es gebraucht wird
   („Mehr zu diesem Knoten“, unten in „Zugang“); Methoden probiert man mit einem Formular aus.

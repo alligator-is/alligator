@@ -137,7 +137,7 @@ function useInviteNode(): NodeEntry | undefined {
 
 type Prefill = { holder: string, name: string, rights: string[], groups: string[] }
 
-/** Dialog "Invite someone": for whom, what, how long; then the invitation to copy. */
+/** Dialog "Invite a device": for whom, what, how long; then the invitation to copy. */
 function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Prefill, onClose: () => void }) {
 	const styles = useStyles()
 	const t = useText()
