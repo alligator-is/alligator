@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.99, git blob aa878613ef47e99a26dd044e22b599c4a705c665. The German original applies. To see what changed in it since: git diff aa878613ef47e99a26dd044e22b599c4a705c665 HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.99, git blob 341403183603135d3dc0d4b589199bd40d39a505. The German original applies. To see what changed in it since: git diff 341403183603135d3dc0d4b589199bd40d39a505 HEAD:spec/SPEC.md -->
 # Alligator v2 – Specifica del protocollo (bozza 0.99)
 
 Obiettivo: RPC peer-to-peer sicuro con **traffico minimo**, implementabile nativamente in
@@ -1770,7 +1770,7 @@ versione successiva.
   il token è comunque non valido, e ogni nodo DOVREBBE eliminare la voce (14.3). Così
   l'elenco non cresce per sempre. Il root DEVE impostare `until` almeno alla scadenza del
   token, altrimenti dopo l'eliminazione tornerebbe valido. Per un token senza
-  scadenza imposta `bis = 0`; tali voci non vengono mai eliminate. Gli strumenti DOVREBBERO
+  scadenza imposta `until = 0`; tali voci non vengono mai eliminate. Gli strumenti DOVREBBERO
   ricavare `until` dalla scadenza nel blocco authority (le restrizioni possono solo
   accorciarla) e impostare `0` se non conoscono il token, ma soltanto
   l'ID di revoca.
@@ -3896,7 +3896,7 @@ Verificato nel codice (fase 3, passo 3.5, 2026-12-20):
   a `$revocations` e interrogazione per root. Interoperabilità nel profilo `classic`: voce
   presso il client, il server interroga ogni 300 ms, poi `ERROR 403`, ogni linguaggio come
   client e come server (9/9).
-- Una voce classic ha 183 byte (payload 109; con `bis = 0` 179), una voce pq
+- Una voce classic ha 183 byte (payload 109; con `until = 0` 179), una voce pq
   3540 byte (payload 143). Un'interrogazione senza novità costa un CALL e un DONE.
 - Trovato: in Rust la scadenza dell'ammissione disconnetteva anche un peer già ammesso,
   se il suo unico token veniva revocato prima che la scadenza trascorresse (connessione

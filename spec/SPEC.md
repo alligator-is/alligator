@@ -1743,7 +1743,7 @@ spätere Version geplant.
   ist das Token ohnehin ungültig, und jeder Knoten SOLL den Eintrag löschen (14.3). So
   wächst die Liste nicht für immer. Der Root MUSS `until` mindestens auf den Ablauf des
   Tokens setzen, sonst würde es nach dem Löschen wieder gültig. Für ein Token ohne
-  Ablauf setzt er `bis = 0`; solche Einträge werden nie gelöscht. Werkzeuge SOLLEN
+  Ablauf setzt er `until = 0`; solche Einträge werden nie gelöscht. Werkzeuge SOLLEN
   `until` aus dem Ablauf im Authority-Block nehmen (Einschränkungen können ihn nur
   verkürzen) und `0` setzen, wenn sie das Token nicht kennen, sondern nur die
   Revocation-ID.
@@ -3828,7 +3828,7 @@ Im Code geprüft (Phase 3, Schritt 3.5, 2026-12-20):
   auf `$revocations` und Abfrage pro Root. Interop im Profil `classic`: Eintrag beim
   Client, der Server fragt alle 300 ms ab, danach `ERROR 403`, jede Sprache als
   Client und als Server (9/9).
-- Ein classic-Eintrag hat 183 Byte (Payload 109; mit `bis = 0` 179), ein pq-Eintrag
+- Ein classic-Eintrag hat 183 Byte (Payload 109; mit `until = 0` 179), ein pq-Eintrag
   3540 Byte (Payload 143). Eine Abfrage ohne Neues kostet einen CALL und ein DONE.
 - Gefunden: In Rust trennte die Frist der Zulassung auch einen schon zugelassenen
   Peer, wenn sein einziges Token vor Ablauf der Frist widerrufen wurde (Verbindung zu

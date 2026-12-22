@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.99, git blob aa878613ef47e99a26dd044e22b599c4a705c665. The German original applies. To see what changed in it since: git diff aa878613ef47e99a26dd044e22b599c4a705c665 HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.99, git blob 341403183603135d3dc0d4b589199bd40d39a505. The German original applies. To see what changed in it since: git diff 341403183603135d3dc0d4b589199bd40d39a505 HEAD:spec/SPEC.md -->
 # Alligator v2 – Protocol Specification (Draft 0.99)
 
 Goal: secure peer-to-peer RPC with **minimal traffic**, natively implementable in
@@ -1743,7 +1743,7 @@ later version.
   the token is invalid anyway, and every node SHOULD delete the entry (14.3). This way the
   list does not grow forever. The root MUST set `until` at least to the expiry of the
   token, otherwise it would become valid again after deletion. For a token without
-  expiry it sets `bis = 0`; such entries are never deleted. Tools SHOULD take
+  expiry it sets `until = 0`; such entries are never deleted. Tools SHOULD take
   `until` from the expiry in the authority block (attenuations can only
   shorten it) and set `0` if they do not know the token, but only the
   revocation ID.
@@ -3818,7 +3818,7 @@ Verified in code (phase 3, step 3.5, 2026-12-20):
   to `$revocations` and query per root. Interop in profile `classic`: entry at the
   client, the server queries every 300 ms, afterwards `ERROR 403`, each language as
   client and as server (9/9).
-- A classic entry has 183 bytes (payload 109; with `bis = 0` 179), a pq entry
+- A classic entry has 183 bytes (payload 109; with `until = 0` 179), a pq entry
   3540 bytes (payload 143). A query with nothing new costs one CALL and one DONE.
 - Found: in Rust the admission deadline also disconnected an already admitted
   peer if its only token was revoked before the deadline expired (connection closed

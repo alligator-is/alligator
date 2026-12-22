@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.99, git blob aa878613ef47e99a26dd044e22b599c4a705c665. The German original applies. To see what changed in it since: git diff aa878613ef47e99a26dd044e22b599c4a705c665 HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.99, git blob 341403183603135d3dc0d4b589199bd40d39a505. The German original applies. To see what changed in it since: git diff 341403183603135d3dc0d4b589199bd40d39a505 HEAD:spec/SPEC.md -->
 # Alligator v2 – Especificación del protocolo (borrador 0.99)
 
 Objetivo: RPC seguro entre pares (peer-to-peer) con **tráfico mínimo**, implementable de forma
@@ -1772,7 +1772,7 @@ versión posterior.
   el token deja de ser válido de todos modos, y cada nodo DEBERÍA borrar la entrada (14.3).
   Así la lista no crece para siempre. El Root DEBE fijar `until` al menos en la caducidad del
   token; de lo contrario, este volvería a ser válido tras el borrado. Para un token sin
-  caducidad fija `bis = 0`; esas entradas no se borran nunca. Las herramientas DEBERÍAN tomar
+  caducidad fija `until = 0`; esas entradas no se borran nunca. Las herramientas DEBERÍAN tomar
   `until` de la caducidad del bloque authority (las restricciones solo pueden
   acortarla) y poner `0` si no conocen el token, sino únicamente el
   ID de revocación.
@@ -3909,7 +3909,7 @@ Verificado en el código (fase 3, paso 3.5, 2026-12-20):
   a `$revocations` y consulta por root. Interoperabilidad en el perfil `classic`: entrada en el
   cliente, el servidor consulta cada 300 ms, después `ERROR 403`, cada lenguaje como
   cliente y como servidor (9/9).
-- Una entrada classic tiene 183 bytes (payload 109; con `bis = 0` 179), una entrada pq
+- Una entrada classic tiene 183 bytes (payload 109; con `until = 0` 179), una entrada pq
   3540 bytes (payload 143). Una consulta sin novedades cuesta un CALL y un DONE.
 - Encontrado: en Rust el plazo de admisión desconectaba también a un par ya admitido
   cuando su único token se revocaba antes de que venciera el plazo (conexión cerrada en

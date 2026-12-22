@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.99, git blob aa878613ef47e99a26dd044e22b599c4a705c665. The German original applies. To see what changed in it since: git diff aa878613ef47e99a26dd044e22b599c4a705c665 HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.99, git blob 341403183603135d3dc0d4b589199bd40d39a505. The German original applies. To see what changed in it since: git diff 341403183603135d3dc0d4b589199bd40d39a505 HEAD:spec/SPEC.md -->
 # Alligator v2 – Spécification du protocole (version préliminaire 0.99)
 
 Objectif : un RPC pair à pair sûr avec un **trafic minimal**, implémentable nativement en
@@ -1774,7 +1774,7 @@ version ultérieure.
   le token est de toute façon invalide, et chaque nœud DEVRAIT supprimer l’entrée (14.3). Ainsi
   la liste ne croît pas indéfiniment. Le root DOIT fixer `until` au moins à l’expiration du
   token, sinon celui-ci redeviendrait valide après la suppression. Pour un token sans
-  expiration, il fixe `bis = 0` ; de telles entrées ne sont jamais supprimées. Les outils
+  expiration, il fixe `until = 0` ; de telles entrées ne sont jamais supprimées. Les outils
   DEVRAIENT tirer `until` de l’expiration du bloc authority (les restrictions ne peuvent que
   la raccourcir) et mettre `0` s’ils ne connaissent pas le token, mais seulement
   l’ID de révocation.
@@ -3932,7 +3932,7 @@ Vérifié dans le code (phase 3, étape 3.5, 2026-12-20) :
   à `$revocations` et interrogation par root. Interopérabilité dans le profil `classic` : entrée
   chez le client, le serveur interroge toutes les 300 ms, ensuite `ERROR 403`, chaque langage comme
   client et comme serveur (9/9).
-- Une entrée classic fait 183 octets (payload 109 ; avec `bis = 0` 179), une entrée pq
+- Une entrée classic fait 183 octets (payload 109 ; avec `until = 0` 179), une entrée pq
   3540 octets (payload 143). Une interrogation sans nouveauté coûte un CALL et un DONE.
 - Constaté : en Rust, l’échéance d’admission coupait aussi un pair déjà admis lorsque son unique
   token était révoqué avant l’expiration de l’échéance (connexion fermée au lieu d’un 403) ; en
