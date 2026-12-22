@@ -9,7 +9,7 @@
  * unless a token uses `arg`.
  */
 import { blake2s } from "@noble/hashes/blake2.js";
-import { type BiscuitLib, loadBiscuit, tokenHolders, tokenPrecheck, tokenSymbols } from "./biscuit.ts";
+import { type BiscuitLib, loadBiscuit, tokenGroups, tokenHolders, tokenPrecheck, tokenSymbols } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import type { AccessFact } from "./config.ts";
@@ -31,6 +31,12 @@ deny if true;`;
  */
 export const STRICT_POLICIES = `allow if peer($p), holder($p), method($m), right($m);
 deny if true;`;
+
+/**
+ * Policy for groups (PLANUNG GZ4): a token proves its groups when it belongs to the peer and its
+ * checks hold with the facts `peer`, `node` and `time` alone; no method, no access.datalog.
+ */
+export const GROUP_POLICY = "allow if peer($p), holder($p);";
 
 /** Methods under takeover protection (11.1). */
 export function isTakeoverMethod(method: string): boolean {
@@ -69,7 +75,12 @@ type StoredToken = {
 	biscuit: unknown;
 	revocationIds: string[];
 	usesArg: boolean;
+	/** Group facts of the authority block (PLANUNG GZ3); valid only after evaluation. */
+	groups: string[];
 };
+
+/** Groups of a peer per token that passed evaluation, with its root (PLANUNG GZ5). */
+type GroupEntry = { root: string; groups: string[] };
 
 export type Authorizer = {
 	b: BiscuitLib;
@@ -83,6 +94,8 @@ export type Authorizer = {
 	revoked: Set<string>;
 	peers: Map<string, StoredToken[]>;
 	cache: Map<string, { allow: boolean; until: number }>;
+	/** Groups per peer, 60 s like decisions (PLANUNG GZ5). */
+	groupCache: Map<string, { entries: GroupEntry[]; until: number }>;
 	/** `adminRemote` from node.json: methods under takeover protection over the network (11.1). */
 	adminRemote: boolean;
 };
@@ -121,6 +134,7 @@ export async function createAuthorizer(o: AuthorizerOptions): Promise<Authorizer
 		revoked: new Set((o.revoked ?? []).map(toHex)),
 		peers: new Map(),
 		cache: new Map(),
+		groupCache: new Map(),
 		adminRemote: o.adminRemote ?? false,
 	};
 	warmUp(az);
@@ -176,7 +190,7 @@ export function addRoot(az: Authorizer, id: Uint8Array, pqKey?: Uint8Array): boo
 		return false;
 	}
 	az.roots.push({ id: id.slice(), key, ...(pqKey ? { pqKey: pqKey.slice() } : {}) });
-	az.cache.clear();
+	clearCaches(az);
 	return true;
 }
 
@@ -188,14 +202,14 @@ export function removeRoot(az: Authorizer, id: Uint8Array): void {
 		if (keep.length) az.peers.set(p, keep);
 		else az.peers.delete(p);
 	}
-	az.cache.clear();
+	clearCaches(az);
 }
 
 /** Replaces the local group rights (admin.groups.*). */
 export function setAccess(az: Authorizer, facts: AccessFact[]): void {
 	az.local = accessCode(facts);
 	az.localFacts = facts.length;
-	az.cache.clear();
+	clearCaches(az);
 }
 
 /** `token-ref = BLAKE2s-256(token-bytes)[0..16]` (8.7). */
@@ -252,7 +266,7 @@ function verifyToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, list: Sto
 	}
 	// Only tokens of this peer take a slot and admit it (8.10).
 	if (!tokenHolders(t.token).some((h) => equalBytes(h, peer))) return "holder";
-	return { ref, root: found.root.id, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg") };
+	return { ref, root: found.root.id, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg"), groups: tokenGroups(t.token) };
 }
 
 /** Removes all tokens of a peer (connection closed). */
@@ -269,7 +283,7 @@ export function removePeer(az: Authorizer, peer: Uint8Array): void {
  */
 export function forgetRevoked(az: Authorizer, ids: Uint8Array[]): void {
 	for (const id of ids) az.revoked.delete(toHex(id));
-	if (ids.length) az.cache.clear();
+	if (ids.length) clearCaches(az);
 }
 
 export function revoke(az: Authorizer, ids: Uint8Array[]): void {
@@ -279,11 +293,17 @@ export function revoke(az: Authorizer, ids: Uint8Array[]): void {
 		if (keep.length) az.peers.set(p, keep);
 		else az.peers.delete(p);
 	}
-	az.cache.clear();
+	clearCaches(az);
 }
 
 function clearPeerCache(az: Authorizer, p: string): void {
 	for (const k of az.cache.keys()) if (k.startsWith(p + "/")) az.cache.delete(k);
+	az.groupCache.delete(p);
+}
+
+function clearCaches(az: Authorizer): void {
+	az.cache.clear();
+	az.groupCache.clear();
 }
 
 /** Number of tokens a peer has presented. */
@@ -392,4 +412,44 @@ export function authorize(az: Authorizer, c: CallFacts): Decision {
 		az.cache.set(key, { allow, until: now + DECISION_CACHE_MS });
 	}
 	return { allow, cached: false };
+}
+
+/** Groups a peer proves (PLANUNG GZ3–GZ5), and whether they came from the cache. */
+export type PeerGroups = { groups: string[]; cached: boolean };
+
+/**
+ * Groups a peer proves with its tokens (PLANUNG GZ3–GZ6): only `group` facts of the authority
+ * block, only from tokens that belong to the peer and whose checks hold with `peer`, `node` and
+ * `time`. `roots` narrows down to tokens of these roots (`trustGroupsFrom`); missing = all
+ * trusted roots. Cached for 60 s per peer; a token that reaches a run limit gives no groups,
+ * and then nothing is cached.
+ */
+export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: Uint8Array[]): PeerGroups {
+	const p = toHex(peer);
+	const t = now.getTime();
+	const hit = az.groupCache.get(p);
+	let entries: GroupEntry[];
+	let cached = false;
+	if (hit && t < hit.until) {
+		entries = hit.entries;
+		cached = true;
+	} else {
+		entries = [];
+		let limited = false;
+		const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+		for (const st of az.peers.get(p) ?? []) {
+			if (!st.groups.length) continue;
+			const o = run(az, st.biscuit, code);
+			if (o === "allow") entries.push({ root: toHex(st.root), groups: st.groups });
+			if (o === "limit") limited = true;
+		}
+		if (!limited) {
+			if (az.groupCache.size >= MAX_CACHE) az.groupCache.clear();
+			az.groupCache.set(p, { entries, until: t + DECISION_CACHE_MS });
+		}
+	}
+	const allowed = roots && new Set(roots.map(toHex));
+	const out = new Set<string>();
+	for (const e of entries) if (!allowed || allowed.has(e.root)) for (const g of e.groups) out.add(g);
+	return { groups: [...out].sort(), cached };
 }

@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { addOwnRoot, addToken, authorize, callFacts, createAuthorizer, forgetRevoked, type TokenBundle, revoke } from "./authorizer.ts";
+import { addOwnRoot, addToken, authorize, callFacts, createAuthorizer, forgetRevoked, peerGroups, type TokenBundle, revoke } from "./authorizer.ts";
+import { tokenGroups } from "./biscuit.ts";
 import { inspectToken } from "./roots.ts";
 import { fromHex, toHex } from "./bytes.ts";
 import { decodeValue, type Value } from "./cbor.ts";
 import { parseAccess } from "./config.ts";
 import type { Profile } from "./identity.ts";
 
-type Step = { add?: { peer: string; token: string }; call?: { peer: string; method: string; kind: number; args: string; time: string }; revoke?: string[]; expect?: unknown };
+type Step = { add?: { peer: string; token: string }; call?: { peer: string; method: string; kind: number; args: string; time: string }; groups?: { peer: string; time: string; roots?: string[] }; revoke?: string[]; expect?: unknown };
 type Vectors = {
 	node: string;
 	peers: Record<string, string>;
@@ -17,6 +18,7 @@ type Vectors = {
 	tokens: Record<string, { token: string; seal?: string; root_pq_key?: string }>;
 	scenarios: Array<{ name: string; profile: Profile; roots: string[]; tokensPerPeer: number; limits?: { facts: number; iterations: number; timeMs: number }; access?: string; steps: Step[] }>;
 	facts: Array<{ name: string; peer: string; method: string; kind: number; args: string; time: string; facts: string | null }>;
+	tokenGroups: Array<{ token: string; groups: string[] }>;
 };
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/authorizer.json", import.meta.url), "utf8")) as Vectors;
 
@@ -36,10 +38,18 @@ for (const sc of v.scenarios) {
 				const c = s.call;
 				const d = authorize(az, { peer: fromHex(v.peers[c.peer]!), method: c.method, kind: c.kind, args: decodeValue(fromHex(c.args)) as Value[], now: new Date(c.time) });
 				assert.deepEqual(d, s.expect, `${where}: ${c.method} ${c.time}`);
+			} else if (s.groups) {
+				const g = s.groups;
+				assert.deepEqual(peerGroups(az, fromHex(v.peers[g.peer]!), new Date(g.time), g.roots?.map(fromHex)), s.expect, `${where}: groups ${g.peer} ${g.time}`);
 			}
 		});
 	});
 }
+
+test("group facts of the authority block (4e.6, GZ3)", () => {
+	assert.ok(v.tokenGroups.length >= 10);
+	for (const t of v.tokenGroups) assert.deepEqual(tokenGroups(fromHex(v.tokens[t.token]!.token)), t.groups, t.token);
+});
 
 test("facts of a call (8.3)", async () => {
 	const az = await createAuthorizer({ profile: "classic", node: fromHex(v.node), roots: [] });

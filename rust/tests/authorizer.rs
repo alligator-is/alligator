@@ -125,8 +125,52 @@ fn scenarios_from_the_vectors() {
                     cached: s["expect"]["cached"].as_bool().unwrap(),
                 };
                 assert_eq!(d, want, "{at}: {} {}", c["method"], c["time"]);
+            } else if let Some(g) = s.get("groups") {
+                let roots: Option<Vec<Vec<u8>>> = g.get("roots").map(|r| {
+                    r.as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|x| unhex(x.as_str().unwrap()))
+                        .collect()
+                });
+                let got = peer_groups(
+                    &mut az,
+                    &peer(&g["peer"]),
+                    unix(g["time"].as_str().unwrap()),
+                    roots.as_deref(),
+                );
+                let want: Vec<String> = s["expect"]["groups"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_str().unwrap().to_string())
+                    .collect();
+                assert_eq!(got.groups, want, "{at}: groups {} {}", g["peer"], g["time"]);
+                assert_eq!(
+                    got.cached,
+                    s["expect"]["cached"].as_bool().unwrap(),
+                    "{at}: cached"
+                );
             }
         }
+    }
+}
+
+#[test]
+fn group_facts_of_the_authority_block() {
+    let v = vectors();
+    let cases = v["tokenGroups"].as_array().unwrap();
+    assert!(cases.len() >= 10);
+    for c in cases {
+        let name = c["token"].as_str().unwrap();
+        let got = token_groups(&unhex(v["tokens"][name]["token"].as_str().unwrap())).unwrap();
+        let want: Vec<String> = c["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(got, want, "{name}");
     }
 }
 

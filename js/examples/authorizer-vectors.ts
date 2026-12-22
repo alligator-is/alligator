@@ -10,6 +10,11 @@
  *
  * extends an existing file with the cases from `EXTRA` (built from its bytes, with
  * expectations from this authorizer) and leaves everything else as it is.
+ *
+ *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --groups
+ *
+ * adds (or replaces) the tokens `g_*`, the scenarios on groups (4e.6, PLANUNG GZ3–GZ6) and
+ * `tokenGroups`, and leaves everything else as it is.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import {
@@ -27,9 +32,11 @@ import {
 	issueToken,
 	loadBiscuit,
 	parseAccess,
+	peerGroups,
 	type Profile,
 	revoke,
 	type TokenBundle,
+	tokenGroups,
 	toHex,
 	type Value,
 } from "../src/main.ts";
@@ -106,6 +113,92 @@ const hexPeer: Record<string, Uint8Array> = { P1, P2, P3 };
 const add = (p: string, t: string): [string, string] => [p, t];
 const call = (p: string, method: string, time = T1, args: Value[] = [], kind = 0) => ({ p, method, time, args, kind });
 const rev0 = async (name: string) => toHex((await inspectToken(tokens[name]!.token, rootA.rootId)).blocks[0]!.revocationId);
+
+if (process.argv.includes("--groups")) {
+	const file = process.argv[2]!;
+	const old = JSON.parse(readFileSync(file, "utf8")) as { tokens: Record<string, { token: string }>; scenarios: Array<{ name: string } & Record<string, unknown>>; tokenGroups?: unknown } & Record<string, unknown>;
+	const h = (p: Uint8Array) => `hex:${toHex(p)}`;
+	const issue = async (root: typeof rootA, holder: Uint8Array, groups: string[], expires = EXP, rights?: string[]) => (await issueToken(root, { holder, groups, expires, ...(rights ? { rights } : {}) })).token;
+	const g: Record<string, Uint8Array> = {
+		g_ch: await issue(rootA, P1, ["zone:ch"]),
+		// "admin" and "node" are fixed symbols of Biscuit (no entry in the block's symbol table).
+		g_multi: await issue(rootA, P1, ["zone:eu", "org:klinik-nord", "admin", "node"], EXP, ["echo"]),
+		g_p2: await issue(rootA, P2, ["zone:de"]),
+		g_expired: await issue(rootA, P1, ["zone:us"], new Date("2026-06-01T00:00:00Z")),
+		g_root_b: await issue(rootB, P1, ["zone:at"]),
+		g_without: await issue(rootA, P1, [], EXP, ["echo"]),
+		// A check on the method never holds without the fact `method`: no groups (GZ4).
+		g_only_echo: await attenuateToken(await issue(rootA, P1, ["zone:it"]), rootA.rootId, { only: ["echo"] }),
+		g_until: custom(rootA, `holder(${h(P1)}); group("zone:fr");`, ["check if time($t), $t < 2027-01-15T00:00:00Z;"]),
+		g_node: custom(rootA, `holder(${h(P1)}); group("zone:nl"); check if node(${h(NODE)});`),
+		g_other_node: custom(rootA, `holder(${h(P1)}); group("zone:be"); check if node(${h(P3)});`),
+		// Groups from an attenuation block or from a rule do not count (GZ3).
+		g_block: custom(rootA, `holder(${h(P1)}); right("echo");`, ['group("zone:ch");']),
+		g_rule: custom(rootA, `holder(${h(P1)}); right("zone:li"); group($x) <- right($x);`),
+		g_terms: custom(rootA, `holder(${h(P1)}); right("echo"); group(1); group("zone:a", "zone:b"); group(hex:00);`),
+		g_bomb: custom(rootA, `holder(${h(P1)}); group("zone:pl");\n${Array.from({ length: 40 }, (_, i) => `a(${i});`).join("\n")}\np($x, $y, $z) <- a($x), a($y), a($z);`),
+	};
+	const later = (s: number) => new Date(Date.parse(T1) + s * 1000).toISOString().replace(/\.000Z$/, "Z");
+	type GStep = [string, string] | { peer: string; time: string; roots?: typeof rootA[] } | { revoke: string[] };
+	const gplans: Array<{ name: string; roots: typeof rootA[]; limits?: { facts: number; iterations: number; timeMs: number }; steps: GStep[] }> = [
+		{
+			name: "Groups of a peer (4e.6)",
+			roots: [rootA, rootB],
+			steps: [
+				{ peer: "P1", time: T1 },
+				add("P1", "g_without"), { peer: "P1", time: T1 },
+				add("P1", "g_ch"), { peer: "P1", time: T1 }, { peer: "P1", time: later(30) }, { peer: "P2", time: T1 },
+				add("P1", "g_multi"), add("P1", "g_expired"), { peer: "P1", time: later(30) }, { peer: "P1", time: later(61) },
+				add("P1", "g_p2"), add("P2", "g_p2"), { peer: "P2", time: T1 },
+				add("P1", "g_root_b"), { peer: "P1", time: T1 }, { peer: "P1", time: T1, roots: [rootA] }, { peer: "P1", time: T1, roots: [rootB] }, { peer: "P1", time: T1, roots: [] },
+				{ revoke: [toHex((await inspectToken(g.g_ch!, rootA.rootId)).blocks[0]!.revocationId)] }, { peer: "P1", time: T1 },
+			],
+		},
+		{
+			name: "Groups: checks, attenuation and other facts (4e.6)",
+			roots: [rootA],
+			steps: [
+				add("P1", "g_only_echo"), add("P1", "g_until"), add("P1", "g_node"), add("P1", "g_other_node"), add("P1", "g_block"), add("P1", "g_rule"), add("P1", "g_terms"),
+				{ peer: "P1", time: T1 }, { peer: "P1", time: "2027-01-16T00:00:00Z" },
+			],
+		},
+		{
+			// A token at a run limit gives no groups, and nothing is cached.
+			name: "Groups: time limit exceeded (4e.6)",
+			roots: [rootA],
+			limits: { facts: 1_000_000, iterations: 1_000_000, timeMs: 0 },
+			steps: [add("P1", "g_bomb"), { peer: "P1", time: T1 }, { peer: "P1", time: T1 }],
+		},
+	];
+	const tok = (name: string): TokenBundle => (g[name] ? { token: g[name]! } : { token: fromHex(old.tokens[name]!.token) });
+	const scen: Array<Record<string, unknown>> = [];
+	for (const plan of gplans) {
+		const az = await createAuthorizer({ profile: "classic", node: NODE, roots: plan.roots.map((r) => r.rootId), access: parseAccess(ACCESS), limits: { timeMs: 1000, ...plan.limits, tokensPerPeer: 8 } });
+		const steps: unknown[] = [];
+		for (const st of plan.steps) {
+			if (Array.isArray(st)) steps.push({ add: { peer: st[0], token: st[1] }, expect: addToken(az, hexPeer[st[0]]!, tok(st[1])) });
+			else if ("revoke" in st) {
+				revoke(az, st.revoke.map(fromHex));
+				steps.push({ revoke: st.revoke });
+			} else {
+				const r = st.roots?.map((x) => x.rootId);
+				steps.push({ groups: { peer: st.peer, time: st.time, ...(r ? { roots: r.map(toHex) } : {}) }, expect: peerGroups(az, hexPeer[st.peer]!, new Date(st.time), r) });
+			}
+		}
+		scen.push({ name: plan.name, profile: "classic", roots: plan.roots.map((r) => toHex(r.rootId)), tokensPerPeer: 8, ...(plan.limits ? { limits: plan.limits } : {}), steps });
+	}
+	const names = new Set(scen.map((x) => x.name));
+	old.scenarios = [...old.scenarios.filter((x) => !names.has(x.name)), ...(scen as typeof old.scenarios)];
+	for (const k of Object.keys(old.tokens)) if (k.startsWith("g_")) delete old.tokens[k];
+	for (const [k, t] of Object.entries(g)) old.tokens[k] = { token: toHex(t) };
+	old.tokenGroups = Object.entries(g).map(([name, t]) => ({ token: name, groups: tokenGroups(t) }));
+	const comment = old.comment as string[];
+	const note = "groups: groups of a peer (4e.6, PLANUNG GZ3–GZ6) at time, roots narrows down (trustGroupsFrom); expects groups (sorted) and cached (60 s, not after a run limit). tokenGroups: group facts of the authority block, read from the protobuf without evaluation.";
+	if (!comment.includes(note)) comment.splice(comment.length - 1, 0, note);
+	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
+	console.log(`authorizer.json: ${scen.length} group scenarios, ${Object.keys(g).length} tokens`);
+	process.exit(0);
+}
 
 if (process.argv.includes("--extend")) {
 	const file = process.argv[2]!;

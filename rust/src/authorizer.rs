@@ -3,7 +3,9 @@
 //! go/authorizer.go (vectors/authorizer.json).
 //! In profile `pq` every token needs a valid seal (ML-DSA-65, 8.11).
 
-use crate::biscuit::{TokenError, TokenLimits, token_holders, token_precheck, token_symbols};
+use crate::biscuit::{
+    TokenError, TokenLimits, token_groups, token_holders, token_precheck, token_symbols,
+};
 use crate::cbor::Value;
 use crate::config::{AccessFact, access_code, is_name};
 use crate::identity::Profile;
@@ -24,6 +26,10 @@ deny if true;";
 /// only a token that names the method individually with `right("…")` suffices.
 pub const STRICT_POLICIES: &str = "allow if peer($p), holder($p), method($m), right($m);
 deny if true;";
+
+/// Policy for groups (PLANUNG GZ4): a token proves its groups when it belongs to the peer and its
+/// checks hold with the facts `peer`, `node` and `time` alone; no method, no access.datalog.
+pub const GROUP_POLICY: &str = "allow if peer($p), holder($p);";
 
 /// Methods under takeover protection (11.1).
 pub fn is_takeover_method(method: &str) -> bool {
@@ -80,7 +86,12 @@ struct StoredToken {
     biscuit: Biscuit,
     revocation_ids: Vec<Vec<u8>>,
     uses_arg: bool,
+    /// Group facts of the authority block (PLANUNG GZ3); valid only after evaluation.
+    groups: Vec<String>,
 }
+
+/// Groups of a token that passed evaluation, with its root (PLANUNG GZ5).
+type GroupEntry = (Vec<u8>, Vec<String>);
 
 /// Roots, local facts, tokens per peer, revocations and cache. Not thread-safe: the
 /// caller puts it in a mutex if needed.
@@ -99,6 +110,8 @@ pub struct Authorizer {
     revoked: HashSet<Vec<u8>>,
     peers: HashMap<Vec<u8>, Vec<StoredToken>>,
     cache: HashMap<(Vec<u8>, String), (bool, i64)>,
+    /// Groups per peer, 60 s like decisions (PLANUNG GZ5).
+    group_cache: HashMap<Vec<u8>, (Vec<GroupEntry>, i64)>,
 }
 
 /// Error on creation: a root ID is invalid.
@@ -139,6 +152,7 @@ pub fn new_authorizer(
         revoked: revoked.iter().cloned().collect(),
         peers: HashMap::new(),
         cache: HashMap::new(),
+        group_cache: HashMap::new(),
     })
 }
 
@@ -156,7 +170,7 @@ fn az_root(id: &[u8]) -> Option<AzRoot> {
 /// Sets `adminRemote` from node.json (11.1).
 pub fn set_admin_remote(az: &mut Authorizer, on: bool) {
     az.admin_remote = on;
-    az.cache.clear();
+    clear_caches(az);
 }
 
 /// Adds a root (`admin.roots.add`); `false` if the ID is invalid or does not
@@ -170,7 +184,7 @@ pub fn add_root(az: &mut Authorizer, id: &[u8]) -> bool {
     }
     if !az.roots.iter().any(|x| x.id == id) {
         az.roots.push(r);
-        az.cache.clear();
+        clear_caches(az);
     }
     true
 }
@@ -182,14 +196,14 @@ pub fn remove_root(az: &mut Authorizer, id: &[u8]) {
         list.retain(|t| t.root != id);
     }
     az.peers.retain(|_, list| !list.is_empty());
-    az.cache.clear();
+    clear_caches(az);
 }
 
 /// Replaces the local group rights (`admin.groups.*`).
 pub fn set_access(az: &mut Authorizer, facts: &[AccessFact]) {
     az.local = access_code(facts);
     az.local_facts = facts.len() as u64;
-    az.cache.clear();
+    clear_caches(az);
 }
 
 /// Adds the own key as a root (8.1, PLANUNG K8) and returns the root ID;
@@ -348,17 +362,27 @@ fn verify_token(
     let Ok(symbols) = token_symbols(&t.token) else {
         return Err(AddResult::Precheck(TokenError::Format));
     };
+    let Ok(groups) = token_groups(&t.token) else {
+        return Err(AddResult::Precheck(TokenError::Format));
+    };
     Ok(StoredToken {
         token_ref: r,
         root,
         biscuit,
         revocation_ids: ids,
         uses_arg: symbols.iter().any(|s| s == "arg"),
+        groups,
     })
 }
 
 fn clear_peer_cache(az: &mut Authorizer, peer: &[u8]) {
     az.cache.retain(|(p, _), _| p != peer);
+    az.group_cache.remove(peer);
+}
+
+fn clear_caches(az: &mut Authorizer) {
+    az.cache.clear();
+    az.group_cache.clear();
 }
 
 /// Removes all tokens of a peer (connection closed).
@@ -375,7 +399,7 @@ pub fn forget_revoked(az: &mut Authorizer, ids: &[Vec<u8>]) {
         az.revoked.remove(id);
     }
     if !ids.is_empty() {
-        az.cache.clear();
+        clear_caches(az);
     }
 }
 
@@ -386,7 +410,7 @@ pub fn revoke(az: &mut Authorizer, ids: &[Vec<u8>]) {
         list.retain(|t| !t.revocation_ids.iter().any(|id| revoked.contains(id)));
     }
     az.peers.retain(|_, list| !list.is_empty());
-    az.cache.clear();
+    clear_caches(az);
 }
 
 /// At most this many tokens per peer (9.2).
@@ -561,5 +585,66 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
     Decision {
         allow,
         cached: false,
+    }
+}
+
+/// Groups a peer proves, and whether they came from the cache (PLANUNG GZ3–GZ5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerGroups {
+    pub groups: Vec<String>,
+    pub cached: bool,
+}
+
+/// Groups a peer proves with its tokens (PLANUNG GZ3–GZ6): only `group` facts of the authority
+/// block, only from tokens that belong to the peer and whose checks hold with `peer`, `node` and
+/// `time` (seconds). `roots` narrows down to tokens of these roots (`trustGroupsFrom`); `None` =
+/// all trusted roots. Cached for 60 s per peer; a token that reaches a run limit gives no
+/// groups, and then nothing is cached.
+pub fn peer_groups(
+    az: &mut Authorizer,
+    peer: &[u8],
+    now: i64,
+    roots: Option<&[Vec<u8>]>,
+) -> PeerGroups {
+    let (entries, cached) = match az.group_cache.get(peer) {
+        Some((entries, until)) if now < *until => (entries.clone(), true),
+        _ => {
+            let code = format!(
+                "peer(hex:{});\nnode(hex:{});\ntime({});\n{GROUP_POLICY}",
+                hex(peer),
+                hex(&az.node),
+                datalog_time(now)
+            );
+            let mut entries = Vec::new();
+            let mut limited = false;
+            for t in az.peers.get(peer).map(Vec::as_slice).unwrap_or(&[]) {
+                if t.groups.is_empty() {
+                    continue;
+                }
+                match run(az, t, &code) {
+                    Outcome::Allow => entries.push((t.root.clone(), t.groups.clone())),
+                    Outcome::Limit => limited = true,
+                    Outcome::Deny => {}
+                }
+            }
+            if !limited {
+                if az.group_cache.len() >= MAX_DECISION_CACHE {
+                    az.group_cache.clear();
+                }
+                az.group_cache
+                    .insert(peer.to_vec(), (entries.clone(), now + DECISION_CACHE_SECS));
+            }
+            (entries, false)
+        }
+    };
+    let mut out = std::collections::BTreeSet::new();
+    for (root, groups) in &entries {
+        if roots.is_none_or(|r| r.contains(root)) {
+            out.extend(groups.iter().cloned());
+        }
+    }
+    PeerGroups {
+        groups: out.into_iter().collect(),
+        cached,
     }
 }

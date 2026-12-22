@@ -36,6 +36,18 @@ deny if true;`
 const StrictPolicies = `allow if peer($p), holder($p), method($m), right($m);
 deny if true;`
 
+// GroupPolicy (PLANUNG GZ4): a token proves its groups when it belongs to the peer and its
+// checks hold with the facts peer, node and time alone; no method, no access.datalog.
+const GroupPolicy = "allow if peer($p), holder($p);"
+
+var groupPolicy = func() biscuit.ParsedAuthorizer {
+	p, err := parser.FromStringAuthorizer(GroupPolicy)
+	if err != nil {
+		panic(err)
+	}
+	return p
+}()
+
 // IsTakeoverMethod: methods under takeover protection (11.1).
 func IsTakeoverMethod(method string) bool {
 	return strings.HasPrefix(method, "admin.roots.") || method == "admin.config.set"
@@ -80,6 +92,19 @@ type storedToken struct {
 	biscuit       *biscuit.Biscuit
 	revocationIDs []string
 	usesArg       bool
+	// groups: group facts of the authority block (PLANUNG GZ3); valid only after evaluation.
+	groups []string
+}
+
+// groupEntry: groups of a token that passed evaluation, with its root (PLANUNG GZ5).
+type groupEntry struct {
+	root   string
+	groups []string
+}
+
+type groupCacheEntry struct {
+	entries []groupEntry
+	until   time.Time
 }
 
 type decisionEntry struct {
@@ -104,6 +129,8 @@ type Authorizer struct {
 	revoked    map[string]bool
 	peers      map[string][]*storedToken
 	cache      map[string]decisionEntry
+	// groupCache: groups per peer, 60 s like decisions (PLANUNG GZ5).
+	groupCache map[string]groupCacheEntry
 }
 
 // AuthorizerOptions: profile, own peer ID, trusted roots (the own one is
@@ -135,7 +162,7 @@ func NewAuthorizer(o AuthorizerOptions) (*Authorizer, error) {
 		return nil, err
 	}
 	az := &Authorizer{profile: o.Profile, node: bytes.Clone(o.Node), local: local, strict: strict, adminRemote: o.AdminRemote, localFacts: len(o.Access), limits: DefaultAuthorizerLimits,
-		revoked: map[string]bool{}, peers: map[string][]*storedToken{}, cache: map[string]decisionEntry{}}
+		revoked: map[string]bool{}, peers: map[string][]*storedToken{}, cache: map[string]decisionEntry{}, groupCache: map[string]groupCacheEntry{}}
 	if o.Limits != nil {
 		az.limits = *o.Limits
 	}
@@ -215,7 +242,7 @@ func AddRoot(az *Authorizer, id, pqKey []byte) bool {
 		}
 	}
 	az.roots = append(az.roots, newAzRoot(id, pqKey))
-	clear(az.cache)
+	az.clearCaches()
 	return true
 }
 
@@ -232,7 +259,7 @@ func RemoveRoot(az *Authorizer, id []byte) {
 			az.peers[p] = keep
 		}
 	}
-	clear(az.cache)
+	az.clearCaches()
 }
 
 // SetAccess replaces the local group rights (admin.groups.*).
@@ -244,7 +271,7 @@ func SetAccess(az *Authorizer, facts []AccessFact) error {
 	az.mu.Lock()
 	defer az.mu.Unlock()
 	az.local, az.strict, az.localFacts = local, strict, len(facts)
-	clear(az.cache)
+	az.clearCaches()
 	return nil
 }
 
@@ -397,7 +424,11 @@ func (az *Authorizer) verifyToken(peer []byte, t TokenBundle, list []*storedToke
 	if err != nil {
 		return nil, "precheck:format"
 	}
-	return &storedToken{ref: ref, root: root, biscuit: tok, revocationIDs: ids, usesArg: slices.Contains(syms, "arg")}, "ok"
+	groups, err := TokenGroups(t.Token)
+	if err != nil {
+		return nil, "precheck:format"
+	}
+	return &storedToken{ref: ref, root: root, biscuit: tok, revocationIDs: ids, usesArg: slices.Contains(syms, "arg"), groups: groups}, "ok"
 }
 
 func (az *Authorizer) clearPeerCache(p string) {
@@ -406,6 +437,12 @@ func (az *Authorizer) clearPeerCache(p string) {
 			delete(az.cache, k)
 		}
 	}
+	delete(az.groupCache, p)
+}
+
+func (az *Authorizer) clearCaches() {
+	clear(az.cache)
+	clear(az.groupCache)
 }
 
 // RemovePeer removes all tokens of a peer (connection closed).
@@ -429,7 +466,7 @@ func ForgetRevoked(az *Authorizer, ids [][]byte) {
 	for _, id := range ids {
 		delete(az.revoked, hex.EncodeToString(id))
 	}
-	clear(az.cache)
+	az.clearCaches()
 }
 
 func Revoke(az *Authorizer, ids [][]byte) {
@@ -448,7 +485,7 @@ func Revoke(az *Authorizer, ids [][]byte) {
 			az.peers[p] = keep
 		}
 	}
-	clear(az.cache)
+	az.clearCaches()
 }
 
 // PeerTokenCount is the number of tokens a peer has presented.
@@ -597,4 +634,61 @@ func Authorize(az *Authorizer, c CallFacts) Decision {
 		az.cache[key] = decisionEntry{allow, c.Now.Add(DecisionCache)}
 	}
 	return Decision{Allow: allow}
+}
+
+// PeerGroupsResult: groups a peer proves, and whether they came from the cache (PLANUNG GZ3–GZ5).
+type PeerGroupsResult struct {
+	Groups []string `json:"groups"`
+	Cached bool     `json:"cached"`
+}
+
+// PeerGroups returns the groups a peer proves with its tokens (PLANUNG GZ3–GZ6): only group
+// facts of the authority block, only from tokens that belong to the peer and whose checks hold
+// with peer, node and time. roots narrows down to tokens of these roots (trustGroupsFrom); nil
+// = all trusted roots. Cached for 60 s per peer; a token that reaches a run limit gives no
+// groups, and then nothing is cached.
+func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) PeerGroupsResult {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	p := hex.EncodeToString(peer)
+	var entries []groupEntry
+	cached := false
+	if e, ok := az.groupCache[p]; ok && now.Before(e.until) {
+		entries, cached = e.entries, true
+	} else {
+		limited := false
+		text := fmt.Sprintf("peer(hex:%s);\nnode(hex:%x);\ntime(%s);", p, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339))
+		if facts, err := parser.FromStringBlock(text); err == nil {
+			for _, t := range az.peers[p] {
+				if len(t.groups) == 0 {
+					continue
+				}
+				switch az.run(t, facts, groupPolicy) {
+				case "allow":
+					entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: t.groups})
+				case "limit":
+					limited = true
+				}
+			}
+		}
+		if !limited {
+			if len(az.groupCache) >= MaxDecisionCache {
+				clear(az.groupCache)
+			}
+			az.groupCache[p] = groupCacheEntry{entries, now.Add(DecisionCache)}
+		}
+	}
+	out := []string{}
+	for _, e := range entries {
+		if roots != nil && !slices.ContainsFunc(roots, func(r []byte) bool { return hex.EncodeToString(r) == e.root }) {
+			continue
+		}
+		for _, g := range e.groups {
+			if !slices.Contains(out, g) {
+				out = append(out, g)
+			}
+		}
+	}
+	slices.Sort(out)
+	return PeerGroupsResult{Groups: out, Cached: cached}
 }

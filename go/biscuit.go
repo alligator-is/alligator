@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -366,5 +367,84 @@ func TokenHolders(token []byte) ([][]byte, error) {
 			out = append(out, bytes.Clone(v))
 		}
 	}
+	return out, nil
+}
+
+// defaultSymbols: the fixed symbols 0–27 of Biscuit v3; they are not in the symbol table of the block.
+var defaultSymbols = []string{"read", "write", "resource", "operation", "right", "time", "role", "owner", "tenant", "namespace", "user", "team", "service", "admin", "email", "group", "member", "ip_address", "client", "client_ip", "domain", "path", "version", "cluster", "node", "hostname", "nonce", "query"}
+
+// TokenGroups returns the group names from the facts group("…") of the authority block
+// (SPEC 8.3, PLANUNG GZ3), directly from the protobuf, sorted and without duplicates. Rules,
+// other blocks and facts with other terms do not count. Expects a prechecked token.
+func TokenGroups(token []byte) ([]string, error) {
+	top, err := protoFields(token)
+	if err != nil {
+		return nil, err
+	}
+	signed, err := protoFields(firstBytes(top, 2))
+	if err != nil {
+		return nil, err
+	}
+	fields, err := protoFields(firstBytes(signed, 1))
+	if err != nil {
+		return nil, err
+	}
+	var own []string
+	for _, f := range fields {
+		if f.no == 1 && f.isLen {
+			own = append(own, string(f.bytes))
+		}
+	}
+	symbol := func(n uint64) (string, bool) {
+		if n < symbolOffset {
+			if n < uint64(len(defaultSymbols)) {
+				return defaultSymbols[n], true
+			}
+			return "", false
+		}
+		if n-symbolOffset < uint64(len(own)) {
+			return own[n-symbolOffset], true
+		}
+		return "", false
+	}
+	out := []string{}
+	for _, f := range fields {
+		if f.no != 4 || !f.isLen {
+			continue
+		}
+		fact, err := protoFields(f.bytes)
+		if err != nil {
+			return nil, err
+		}
+		pred, err := protoFields(firstBytes(fact, 1))
+		if err != nil {
+			return nil, err
+		}
+		var name uint64
+		hasName := false
+		var terms [][]byte
+		for _, x := range pred {
+			if x.no == 1 && !x.isLen {
+				name, hasName = x.varint, true
+			} else if x.no == 2 && x.isLen {
+				terms = append(terms, x.bytes)
+			}
+		}
+		if s, ok := symbol(name); !hasName || !ok || s != "group" || len(terms) != 1 {
+			continue
+		}
+		term, err := protoFields(terms[0])
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range term {
+			if x.no == 3 && !x.isLen {
+				if s, ok := symbol(x.varint); ok && !slices.Contains(out, s) {
+					out = append(out, s)
+				}
+			}
+		}
+	}
+	slices.Sort(out)
 	return out, nil
 }

@@ -2,6 +2,7 @@ package alligator
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -39,6 +40,11 @@ type authorizerVectors struct {
 				Args   string `json:"args"`
 				Time   string `json:"time"`
 			} `json:"call"`
+			Groups *struct {
+				Peer  string   `json:"peer"`
+				Time  string   `json:"time"`
+				Roots []string `json:"roots"`
+			} `json:"groups"`
 			Revoke []string `json:"revoke"`
 			Expect any      `json:"expect"`
 		} `json:"steps"`
@@ -52,6 +58,10 @@ type authorizerVectors struct {
 		Time   string  `json:"time"`
 		Facts  *string `json:"facts"`
 	} `json:"facts"`
+	TokenGroups []struct {
+		Token  string   `json:"token"`
+		Groups []string `json:"groups"`
+	} `json:"tokenGroups"`
 }
 
 func unhexOrNil(t *testing.T, s string) []byte {
@@ -125,6 +135,22 @@ func TestAuthorizerVectors(t *testing.T) {
 					if d.Allow != want["allow"] || d.Cached != want["cached"] {
 						t.Errorf("step %d: %s %s = %+v, expected %v", i+1, c.Method, c.Time, d, want)
 					}
+				case s.Groups != nil:
+					g := s.Groups
+					now, _ := time.Parse(time.RFC3339, g.Time)
+					var roots [][]byte
+					if g.Roots != nil {
+						roots = [][]byte{}
+						for _, r := range g.Roots {
+							roots = append(roots, unhexT(t, r))
+						}
+					}
+					res := PeerGroups(az, unhexT(t, v.Peers[g.Peer]), now, roots)
+					got, _ := json.Marshal(map[string]any{"groups": res.Groups, "cached": res.Cached})
+					want, _ := json.Marshal(s.Expect)
+					if string(got) != string(want) {
+						t.Errorf("step %d: groups %s %s = %s, expected %s", i+1, g.Peer, g.Time, got, want)
+					}
 				}
 			}
 		})
@@ -135,6 +161,22 @@ func TestAuthorizerVectors(t *testing.T) {
 		got, ok := CallFactsText(az, CallFacts{Peer: unhexT(t, f.Peer), Method: f.Method, Kind: f.Kind, Args: decodeArgs(t, f.Args), Now: now})
 		if (f.Facts == nil) != !ok || (ok && got != *f.Facts) {
 			t.Errorf("facts %s:\n%s\nexpected\n%v", f.Name, got, f.Facts)
+		}
+	}
+}
+
+func TestTokenGroupsVectors(t *testing.T) {
+	var v authorizerVectors
+	readJSON(t, "../spec/vectors/authorizer.json", &v)
+	if len(v.TokenGroups) < 10 {
+		t.Fatal("tokenGroups missing")
+	}
+	for _, c := range v.TokenGroups {
+		got, err := TokenGroups(unhexT(t, v.Tokens[c.Token].Token))
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(c.Groups)
+		if err != nil || string(g) != string(w) {
+			t.Errorf("%s: %s %v, expected %s", c.Token, g, err, w)
 		}
 	}
 }
