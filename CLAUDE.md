@@ -18,7 +18,7 @@ who may call what. There are three native implementations (TypeScript, Go, Rust)
 | `ui/` | desktop app: React in `ui/src/`, Rust part in `ui/src-tauri/` (crate `alligator-ui`) |
 | `interop/` | checks across all three languages |
 | `examples/` | examples (node, browser) |
-| `website/` | website alligator.is: Next.js static export, reads `spec/SPEC.md`, the app's help texts and its icon when built |
+| `website/` | website alligator.is: Next.js static export, reads `spec/SPEC.md`, the app's help texts and its icon, and the API reference from the comments in `js/src`, `go`, `rust/src` when built |
 
 The Cargo workspace and `target/` are in the root folder.
 

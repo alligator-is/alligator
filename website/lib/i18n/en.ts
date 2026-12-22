@@ -1,6 +1,6 @@
 /** English texts of the site; the other languages have the same keys (type `Dict`). */
 export const en = {
-	nav: { spec: "Specification", help: "Help", examples: "Examples", downloads: "Downloads", main: "Main", language: "Language" },
+	nav: { spec: "Specification", api: "API", help: "Help", examples: "Examples", downloads: "Downloads", main: "Main", language: "Language" },
 	skip: "Skip to content",
 	code: { copy: "Copy", copied: "Copied" },
 	home: {
@@ -15,6 +15,7 @@ export const en = {
 		pagesLabel: "Pages",
 		pages: {
 			spec: "The protocol in full, with contents and search (in German).",
+			api: "Every function and type of TypeScript, Go and Rust, from the code.",
 			help: "Step-by-step guides for the desktop app.",
 			examples: "First node, methods in TS, Go and Rust, streams, invitations.",
 			downloads: "App and command: coming with the first release.",
@@ -69,6 +70,30 @@ export const en = {
 		onlyGerman: "Only in German so far",
 		onlyGermanText:
 			"There is no English version of the specification yet: the text below is the German original. Search and contents work with its German words; your browser can translate the text for you.",
+	},
+	api: {
+		title: "API reference",
+		description: "Reference of the Alligator libraries for TypeScript, Go and Rust, generated from their code.",
+		lead: "Every public function, type and constant of the three libraries, read from the code and its comments each time this site is built.",
+		english: "",
+		englishText: "",
+		library: "{name} API",
+		count: "{n} entries in {m} {unit}",
+		modules: "modules",
+		files: "files",
+		moduleList: "Modules",
+		fileList: "Files",
+		install: "Install",
+		use: "In code",
+		search: "Search the {name} API",
+		searchHint: "e.g. call",
+		none: "Nothing found.",
+		one: "1 entry found.",
+		many: "{n} entries found.",
+		more: "{n} entries found, first {shown} shown.",
+		source: "Source",
+		sourceOf: "Source of {name} on GitHub",
+		contents: "Contents",
 	},
 	examples: {
 		title: "Examples",

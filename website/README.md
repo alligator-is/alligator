@@ -1,7 +1,7 @@
 # Website alligator.is
 
-The website of Alligator v2: a short overview, the specification, the help of the desktop app,
-examples and downloads. Next.js (App Router) with React, Fluent UI v9 and Lucide icons, built as a
+The website of Alligator v2: a short overview, the specification, the API reference of the
+libraries, the help of the desktop app, examples and downloads. Next.js (App Router) with React, Fluent UI v9 and Lucide icons, built as a
 static export for GitHub Pages under the custom domain `alligator.is`.
 
 ## Build
@@ -29,6 +29,7 @@ The site has no copy of its texts. `npm run build`, `dev` and `check` first run 
 |---|---|---|
 | `spec/SPEC.md` | `.generated/spec/SPEC.md` | `/<lang>/spec/`, rendered with `marked` at build time |
 | `ui/src/services/help.ts` (`GUIDES`, `TERMS`), `ui/src/texts/<lang>.ts` (`help.*`, `workspace.*`) | `.generated/help.json` | `/<lang>/help/…` |
+| `js/src/` (from `main.ts`), `go/*.go`, `rust/src/` (the `pub mod`s of `lib.rs`) | `.generated/api.json` | `/<lang>/api/…`: every public declaration with its comment |
 | `ui/src-tauri/icons/` (the app icon) | `public/brand/` | logo in the header, favicons |
 
 The repository is found through `ALLIGATOR_REPO`, relative to `website/`; the default is `..`.
@@ -48,16 +49,28 @@ languages that the site has, otherwise to English; nothing is stored in the brow
 - The specification exists only in German: `/<lang>/spec/` shows it unchanged, with search,
   contents and notes in the reader's language.
 - Impressum and privacy page are German only (`/impressum/`, `/datenschutz/`).
+- The API reference keeps the comments of the code, which are English; headings, search and
+  navigation follow the reader's language.
+
+## API reference
+
+`scripts/sync-api.ts` reads the declarations and their comments from the sources; nothing is
+compiled and no Go or Rust toolchain is needed. TypeScript: the names `js/src/main.ts`
+exports, followed through `export *` and `export { … } from`, one module per declaring file.
+Go: the exported names of package `alligator` without tests, one module per file. Rust: the
+`pub` items of each `pub mod`, the `pub fn`s of its `impl` blocks and what it re-exports from
+private modules. A comment is the `/** */`, `//` or `///` block right above a declaration;
+indented lines in it become code, and "SPEC 6.2" links to that section.
 
 ## Layout
 
 | Path | Content |
 |---|---|
-| `app/` | routes: `[lang]/` (start page, `spec/`, `help/`, `help/[guide]/`, `examples/`, `examples/[slug]/`, `downloads/`), `(root)/` (`/`, `/go/`), `(legal)/` (Impressum, privacy), `global-not-found.tsx` (404); each group has its own root layout |
+| `app/` | routes: `[lang]/` (start page, `spec/`, `api/[code]/[module]/`, `help/`, `help/[guide]/`, `examples/`, `examples/[slug]/`, `downloads/`), `(root)/` (`/`, `/go/`), `(legal)/` (Impressum, privacy), `global-not-found.tsx` (404); each group has its own root layout |
 | `components/` | frame (`site-frame.tsx`), header with language menu, footer, code block, search, contents, Fluent provider |
 | `lib/` | texts per language (`i18n/`), loading the sources (`spec.ts`, `help.ts`), data of the pages (`examples.ts`, `install.ts`, `site.ts`, `legal.ts` for the Impressum), the look (`look.ts`, `theme.ts`) |
 | `styles/` | plain CSS: base, frame (header, language menu, footer), blocks, prose, specification |
-| `scripts/` | `sync.ts` with `sync-*.ts` (sources), `flatten-segments.ts` (fixes a Windows export), `serve.ts` (serve `out/` locally) |
+| `scripts/` | `sync.ts` with `sync-*.ts` (sources) and `api-*.ts` (reading the API), `flatten-segments.ts` (fixes a Windows export), `serve.ts` (serve `out/` locally) |
 | `public/` | `CNAME`; `brand/` (logo and favicons, copied by `npm run sync`) |
 
 ## Impressum

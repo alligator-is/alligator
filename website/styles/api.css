@@ -1,0 +1,122 @@
+/* The API reference: entries with their declaration as code and their comment below. */
+.api {
+	max-width: 60rem;
+}
+
+.api h1 code,
+.api .tile-title code {
+	background: none;
+	padding: 0;
+	color: inherit;
+	font-size: 0.9em;
+}
+
+.api-file {
+	color: var(--muted);
+	margin-top: -0.5em;
+}
+
+.api-get {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+	gap: 0 1rem;
+}
+
+.api-search {
+	margin: 1.5rem 0;
+}
+
+.api-search .search-hits {
+	max-height: 60vh;
+}
+
+.api-index ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.35rem;
+	list-style: none;
+	padding: 0;
+	margin: 0.5rem 0 1.5rem;
+}
+
+.api-index a {
+	display: inline-block;
+	padding: 0.15em 0.6em;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius);
+	text-decoration: none;
+}
+
+.api-index a:hover {
+	background: var(--raised-hover);
+}
+
+.api-index code {
+	background: none;
+	padding: 0;
+	font-size: 0.85rem;
+}
+
+.api-item {
+	border-top: 1px solid var(--border);
+	padding-top: 0.75rem;
+	margin-top: 1.75rem;
+}
+
+.api-item h2 {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.5em;
+	font-size: 1.15rem;
+	margin: 0 0 0.5rem;
+}
+
+.api-item h2 code {
+	background: none;
+	padding: 0;
+	color: var(--strong);
+	font-size: 1em;
+	overflow-wrap: anywhere;
+}
+
+.api-kind {
+	font-family: var(--mono);
+	font-size: 0.75rem;
+	font-weight: 600;
+	color: var(--accent);
+	background: var(--accent-soft);
+	padding: 0.05em 0.55em;
+	border-radius: 999px;
+}
+
+.api-in {
+	font-weight: 400;
+	font-size: 0.85em;
+	color: var(--muted);
+}
+
+.api-source {
+	margin-left: auto;
+	font-size: 0.8rem;
+	font-weight: 500;
+}
+
+.api-sig {
+	margin: 0 0 0.6rem;
+	tab-size: 4;
+	font-size: 0.85rem;
+}
+
+.api-sig:focus-visible {
+	outline-offset: -2px;
+}
+
+.api-doc {
+	max-width: none;
+}
+
+.api-doc pre {
+	tab-size: 4;
+	font-size: 0.85rem;
+}

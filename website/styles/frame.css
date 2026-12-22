@@ -91,16 +91,16 @@
 }
 
 @media (max-width: 40em) {
+	/* One row where it fits; on very narrow screens the last items wrap instead of sticking out. */
 	.nav {
-		flex-wrap: nowrap;
 		justify-content: space-between;
 		gap: 0;
 	}
 
 	/* Scales with the screen, so the longest words (French) still fit on one row. */
 	.nav a {
-		padding: 0.3em 0.4em;
-		font-size: min(0.9rem, 3.5vw);
+		padding: 0.3em 0.25em;
+		font-size: min(0.9rem, 3.4vw);
 	}
 }
 

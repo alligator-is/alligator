@@ -1,7 +1,8 @@
 /**
- * Copies the sources of the site (not checked in here): the specification (`spec/SPEC.md`)
- * and the help of the desktop app (`ui/src/texts/*.ts`, `ui/src/services/help.ts`) into
- * `.generated/`, and the app icon (`ui/src-tauri/icons/`) as logo into `public/brand/`.
+ * Copies the sources of the site (not checked in here): the specification (`spec/SPEC.md`),
+ * the help of the desktop app (`ui/src/texts/*.ts`, `ui/src/services/help.ts`) and the public
+ * API of the libraries (`js/src`, `go`, `rust/src`) into `.generated/`, and the app icon
+ * (`ui/src-tauri/icons/`) as logo into `public/brand/`.
  * `npm run build` and `npm run dev` run it first.
  *
  *   node scripts/sync.ts
@@ -12,6 +13,7 @@
  */
 import { existsSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { syncApi } from "./sync-api.ts"
 import { syncBrand } from "./sync-brand.ts"
 import { syncHelp } from "./sync-help.ts"
 import { syncSpec } from "./sync-spec.ts"
@@ -21,13 +23,14 @@ const PUBLIC = "public"
 const setting = process.env.ALLIGATOR_REPO || ".."
 const repo = resolve(setting)
 
-const needed = [["spec", "SPEC.md"], ["ui", "src", "texts"], ["ui", "src-tauri", "icons"]]
+const needed = [["spec", "SPEC.md"], ["ui", "src", "texts"], ["ui", "src-tauri", "icons"], ["js", "src", "main.ts"], ["go"], ["rust", "src", "lib.rs"]]
 if (!needed.every((parts) => existsSync(join(repo, ...parts)))) {
-	console.error(`sync: no alligator repository at ALLIGATOR_REPO=${setting} (needs spec/SPEC.md, ui/src/texts/, ui/src-tauri/icons/)`)
+	console.error(`sync: no alligator repository at ALLIGATOR_REPO=${setting} (needs spec/SPEC.md, ui/src/texts/, ui/src-tauri/icons/, js/src/main.ts, go/, rust/src/lib.rs)`)
 	process.exit(1)
 }
 
 const spec = syncSpec(repo, OUT)
 const help = await syncHelp(repo, OUT)
+const api = syncApi(repo, OUT)
 const brand = syncBrand(repo, PUBLIC)
-console.log(`sync: ${spec}; ${help}; ${brand}`)
+console.log(`sync: ${spec}; ${help}; ${api}; ${brand}`)

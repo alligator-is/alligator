@@ -1,7 +1,7 @@
 import type { Dict } from "./en"
 
 export const de: Dict = {
-	nav: { spec: "Spezifikation", help: "Hilfe", examples: "Beispiele", downloads: "Downloads", main: "Hauptmenü", language: "Sprache" },
+	nav: { spec: "Spezifikation", api: "API", help: "Hilfe", examples: "Beispiele", downloads: "Downloads", main: "Hauptmenü", language: "Sprache" },
 	skip: "Zum Inhalt springen",
 	code: { copy: "Kopieren", copied: "Kopiert" },
 	home: {
@@ -16,6 +16,7 @@ export const de: Dict = {
 		pagesLabel: "Seiten",
 		pages: {
 			spec: "Das ganze Protokoll, mit Inhaltsverzeichnis und Suche.",
+			api: "Jede Funktion und jeder Typ von TypeScript, Go und Rust, aus dem Code.",
 			help: "Schritt-für-Schritt-Anleitungen für die Desktop-App.",
 			examples: "Erster Knoten, Methoden in TS, Go und Rust, Streams, Einladungen.",
 			downloads: "App und Befehl: kommen mit der ersten Veröffentlichung.",
@@ -70,6 +71,30 @@ export const de: Dict = {
 		/** Only the other languages say that the text is German. */
 		onlyGerman: "",
 		onlyGermanText: "",
+	},
+	api: {
+		title: "API-Referenz",
+		description: "Referenz der Alligator-Bibliotheken für TypeScript, Go und Rust, aus ihrem Code erzeugt.",
+		lead: "Jede öffentliche Funktion, jeder Typ und jede Konstante der drei Bibliotheken, bei jedem Bau dieser Website aus dem Code und seinen Kommentaren gelesen.",
+		english: "Aus dem Code, auf Englisch",
+		englishText: "Die Beschreibungen sind die Kommentare im Code, und die sind auf Englisch geschrieben. Überschriften, Suche und Navigation dieser Seiten sind auf Deutsch.",
+		library: "{name}-API",
+		count: "{n} Einträge in {m} {unit}",
+		modules: "Modulen",
+		files: "Dateien",
+		moduleList: "Module",
+		fileList: "Dateien",
+		install: "Installieren",
+		use: "Im Code",
+		search: "{name}-API durchsuchen",
+		searchHint: "z. B. call",
+		none: "Nichts gefunden.",
+		one: "1 Eintrag gefunden.",
+		many: "{n} Einträge gefunden.",
+		more: "{n} Einträge gefunden, die ersten {shown} angezeigt.",
+		source: "Quelle",
+		sourceOf: "Quelle von {name} auf GitHub",
+		contents: "Inhalt",
 	},
 	examples: {
 		title: "Beispiele",

@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Code, Download, LifeBuoy } from "lucide-react"
+import { ArrowRight, BookOpen, Braces, Code, Download, LifeBuoy } from "lucide-react"
 import Link from "next/link"
 import { Fill } from "@/components/fill"
 import { InstallList } from "@/components/install-list"
@@ -9,6 +9,7 @@ type Props = { params: Promise<{ lang: string }> }
 
 const PAGES = [
 	{ id: "spec", Icon: BookOpen },
+	{ id: "api", Icon: Braces },
 	{ id: "help", Icon: LifeBuoy },
 	{ id: "examples", Icon: Code },
 	{ id: "downloads", Icon: Download },

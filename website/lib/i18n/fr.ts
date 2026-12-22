@@ -1,7 +1,7 @@
 import type { Dict } from "./en"
 
 export const fr: Dict = {
-	nav: { spec: "Spécification", help: "Aide", examples: "Exemples", downloads: "Téléchargements", main: "Menu principal", language: "Langue" },
+	nav: { spec: "Spécification", api: "API", help: "Aide", examples: "Exemples", downloads: "Téléchargements", main: "Menu principal", language: "Langue" },
 	skip: "Aller au contenu",
 	code: { copy: "Copier", copied: "Copié" },
 	home: {
@@ -16,6 +16,7 @@ export const fr: Dict = {
 		pagesLabel: "Pages",
 		pages: {
 			spec: "Le protocole complet, avec sommaire et recherche (en allemand).",
+			api: "Chaque fonction et chaque type de TypeScript, Go et Rust, tirés du code.",
 			help: "Guides pas à pas pour l’application de bureau.",
 			examples: "Premier nœud, méthodes en TS, Go et Rust, flux, invitations.",
 			downloads: "Application et commande : avec la première version publiée.",
@@ -71,6 +72,30 @@ export const fr: Dict = {
 		onlyGerman: "Pour l’instant uniquement en allemand",
 		onlyGermanText:
 			"Il n’existe pas encore de version française de la spécification : le texte ci-dessous est l’original allemand. La recherche et le sommaire utilisent ses mots allemands ; votre navigateur peut traduire le texte pour vous.",
+	},
+	api: {
+		title: "Référence de l’API",
+		description: "Référence des bibliothèques Alligator pour TypeScript, Go et Rust, générée à partir de leur code.",
+		lead: "Chaque fonction, type et constante publics des trois bibliothèques, lus dans le code et ses commentaires à chaque construction de ce site.",
+		english: "Tiré du code, en anglais",
+		englishText: "Les descriptions sont les commentaires du code, et ceux-ci sont rédigés en anglais. Les titres, la recherche et la navigation de ces pages sont en français.",
+		library: "API {name}",
+		count: "{n} entrées dans {m} {unit}",
+		modules: "modules",
+		files: "fichiers",
+		moduleList: "Modules",
+		fileList: "Fichiers",
+		install: "Installer",
+		use: "Dans le code",
+		search: "Rechercher dans l’API {name}",
+		searchHint: "p. ex. call",
+		none: "Aucun résultat.",
+		one: "1 entrée trouvée.",
+		many: "{n} entrées trouvées.",
+		more: "{n} entrées trouvées, les {shown} premières affichées.",
+		source: "Source",
+		sourceOf: "Source de {name} sur GitHub",
+		contents: "Sommaire",
 	},
 	examples: {
 		title: "Exemples",

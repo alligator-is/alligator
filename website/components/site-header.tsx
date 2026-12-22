@@ -7,7 +7,7 @@ import { NavLinks } from "./nav-links"
 /** The sticky bar: app icon and name on the left, then the main navigation and the language. */
 export function SiteHeader({ lang, langLinks }: { lang: string; langLinks?: "page" | "home" }) {
 	const t = dict(lang).nav
-	const items = (["spec", "help", "examples", "downloads"] as const).map((id) => ({ id, label: t[id] }))
+	const items = (["spec", "api", "help", "examples", "downloads"] as const).map((id) => ({ id, label: t[id] }))
 	const langs = LANGS.map((l) => ({ code: l, name: LANG_NAMES[l] ?? l }))
 	return (
 		<header className="site-header">

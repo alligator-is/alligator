@@ -1,7 +1,7 @@
 import type { Dict } from "./en"
 
 export const it: Dict = {
-	nav: { spec: "Specifica", help: "Guida", examples: "Esempi", downloads: "Download", main: "Menu principale", language: "Lingua" },
+	nav: { spec: "Specifica", api: "API", help: "Guida", examples: "Esempi", downloads: "Download", main: "Menu principale", language: "Lingua" },
 	skip: "Vai al contenuto",
 	code: { copy: "Copia", copied: "Copiato" },
 	home: {
@@ -16,6 +16,7 @@ export const it: Dict = {
 		pagesLabel: "Pagine",
 		pages: {
 			spec: "Il protocollo completo, con indice e ricerca (in tedesco).",
+			api: "Ogni funzione e ogni tipo di TypeScript, Go e Rust, dal codice.",
 			help: "Guide passo per passo per l’app desktop.",
 			examples: "Primo nodo, metodi in TS, Go e Rust, stream, inviti.",
 			downloads: "App e comando: con la prima versione pubblicata.",
@@ -71,6 +72,30 @@ export const it: Dict = {
 		onlyGerman: "Per ora solo in tedesco",
 		onlyGermanText:
 			"Non esiste ancora una versione italiana della specifica: il testo qui sotto è l’originale tedesco. La ricerca e l’indice usano le sue parole tedesche; il tuo browser può tradurre il testo per te.",
+	},
+	api: {
+		title: "Riferimento API",
+		description: "Riferimento delle librerie Alligator per TypeScript, Go e Rust, generato dal loro codice.",
+		lead: "Ogni funzione, tipo e costante pubblici delle tre librerie, letti dal codice e dai suoi commenti a ogni build di questo sito.",
+		english: "Dal codice, in inglese",
+		englishText: "Le descrizioni sono i commenti nel codice, e sono scritti in inglese. Titoli, ricerca e navigazione di queste pagine sono in italiano.",
+		library: "API {name}",
+		count: "{n} voci in {m} {unit}",
+		modules: "moduli",
+		files: "file",
+		moduleList: "Moduli",
+		fileList: "File",
+		install: "Installare",
+		use: "Nel codice",
+		search: "Cerca nell’API {name}",
+		searchHint: "ad es. call",
+		none: "Nessun risultato.",
+		one: "1 voce trovata.",
+		many: "{n} voci trovate.",
+		more: "{n} voci trovate, mostrate le prime {shown}.",
+		source: "Sorgente",
+		sourceOf: "Sorgente di {name} su GitHub",
+		contents: "Indice",
 	},
 	examples: {
 		title: "Esempi",

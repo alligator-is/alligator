@@ -1,7 +1,7 @@
 import type { Dict } from "./en"
 
 export const es: Dict = {
-	nav: { spec: "Especificación", help: "Ayuda", examples: "Ejemplos", downloads: "Descargas", main: "Menú principal", language: "Idioma" },
+	nav: { spec: "Especificación", api: "API", help: "Ayuda", examples: "Ejemplos", downloads: "Descargas", main: "Menú principal", language: "Idioma" },
 	skip: "Ir al contenido",
 	code: { copy: "Copiar", copied: "Copiado" },
 	home: {
@@ -16,6 +16,7 @@ export const es: Dict = {
 		pagesLabel: "Páginas",
 		pages: {
 			spec: "El protocolo completo, con índice y búsqueda (en alemán).",
+			api: "Cada función y cada tipo de TypeScript, Go y Rust, a partir del código.",
 			help: "Guías paso a paso para la aplicación de escritorio.",
 			examples: "Primer nodo, métodos en TS, Go y Rust, streams, invitaciones.",
 			downloads: "Aplicación y comando: con la primera versión publicada.",
@@ -71,6 +72,30 @@ export const es: Dict = {
 		onlyGerman: "Por ahora solo en alemán",
 		onlyGermanText:
 			"Todavía no existe una versión en español de la especificación: el texto de abajo es el original en alemán. La búsqueda y el índice usan sus palabras en alemán; tu navegador puede traducir el texto.",
+	},
+	api: {
+		title: "Referencia de la API",
+		description: "Referencia de las bibliotecas de Alligator para TypeScript, Go y Rust, generada a partir de su código.",
+		lead: "Cada función, tipo y constante públicos de las tres bibliotecas, leídos del código y sus comentarios cada vez que se construye este sitio.",
+		english: "Del código, en inglés",
+		englishText: "Las descripciones son los comentarios del código, y están escritos en inglés. Los títulos, la búsqueda y la navegación de estas páginas están en español.",
+		library: "API de {name}",
+		count: "{n} entradas en {m} {unit}",
+		modules: "módulos",
+		files: "archivos",
+		moduleList: "Módulos",
+		fileList: "Archivos",
+		install: "Instalar",
+		use: "En el código",
+		search: "Buscar en la API de {name}",
+		searchHint: "p. ej. call",
+		none: "No se encontró nada.",
+		one: "1 entrada encontrada.",
+		many: "{n} entradas encontradas.",
+		more: "{n} entradas encontradas, se muestran las primeras {shown}.",
+		source: "Código fuente",
+		sourceOf: "Código fuente de {name} en GitHub",
+		contents: "Índice",
 	},
 	examples: {
 		title: "Ejemplos",
