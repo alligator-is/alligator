@@ -585,7 +585,8 @@ wählen, Browser wählen nur.
   `http/1.1`; Zertifikat und Schlüssel werden nach einer Änderung der Dateien ohne
   Neustart neu geladen, geprüft vor jedem TLS-Handshake; ein Paar, das sich (noch) nicht
   laden lässt, etwa weil erst eine der beiden Dateien geschrieben ist, lässt das alte
-  gelten (seit 0.91).
+  gelten (seit 0.91). Eine Änderung ist ein geänderter Inhalt, nicht eine geänderte
+  Änderungszeit: Kopien behalten die Zeit ihrer Quelle, und die Zeit hat grobe Schritte.
 - **Proxy beim Wählen** (KANN): Native Clients wählen über einen HTTP-Proxy mit
   `CONNECT host:port`, für alle TCP- und WebSocket-Formen; welcher Proxy, sagt `proxy`
   (11.4). Genauer (seit 0.92):

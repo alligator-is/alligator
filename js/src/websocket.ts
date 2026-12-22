@@ -9,7 +9,7 @@
  * certificate against the system store).
  */
 import { createHash, randomBytes, randomFillSync } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { BlockList, connect as netConnect, createServer, isIP, isIPv4, type Server, type Socket } from "node:net";
 import { connect as tlsConnect, createServer as createTlsServer, getCACertificates } from "node:tls";
 import { alligatorError } from "./errors.ts";
@@ -442,22 +442,28 @@ export function serveWs(service: Service, cfg: NodeConfig, o: WsServeOptions = {
 		});
 	};
 	if (!o.tls) return createServer(handle);
-	const { cert, key } = o.tls;
-	const load = () => ({ cert: readFileSync(cert), key: readFileSync(key) });
-	const stamps = () => [cert, key].map((f) => statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0).join(",");
-	let stamp = stamps();
-	const server = createTlsServer({ ...load(), ALPNProtocols: ["http/1.1"], minVersion: "TLSv1.2" }, handle);
+	const files = o.tls;
+	const read = () => ({ cert: readFileSync(files.cert), key: readFileSync(files.key) });
+	let seen = read();
+	const server = createTlsServer({ ...seen, ALPNProtocols: ["http/1.1"], minVersion: "TLSv1.2" }, handle);
 	// new certificate (e.g. renewed) without restart (WS17): checked at every connection before
 	// its TLS handshake, as in Go and Rust; a pair that does not load (yet) keeps the old one
-	// (PLANUNG WSB11)
+	// (PLANUNG WSB11). A change is a change of the content, not of the modification time: a copy
+	// keeps the time of its source (Windows, `cp -p`) and the time has coarse steps (PLANUNG ZBB6).
 	server.prependListener("connection", () => {
-		const now = stamps();
-		if (now === stamp) return;
+		let now: typeof seen;
 		try {
-			server.setSecureContext(load());
-			stamp = now;
+			now = read();
 		} catch {
-			// keep the old context, try again at the next connection
+			return; // a file missing for a moment (replaced by renaming): keep the old pair
+		}
+		if (now.cert.equals(seen.cert) && now.key.equals(seen.key)) return;
+		// a half written pair is tried again only when the files change again
+		seen = now;
+		try {
+			server.setSecureContext({ ...now, minVersion: "TLSv1.2" });
+		} catch {
+			// keep the old context
 		}
 	});
 	return server;

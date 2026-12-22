@@ -577,36 +577,37 @@ type WSServeOptions struct {
 	Timers WSTimers
 }
 
-// certReloader serves the certificate and loads it again when one of the files changed.
+// certReloader serves the certificate and loads it again when one of the files changed
+// (checked at every TLS handshake, WS17); a pair that does not load (yet) keeps the old one
+// (PLANUNG WSB11). A change is a change of the content, not of the modification time: a copy
+// keeps the time of its source (Windows, `cp -p`) and the time has coarse steps, so a new
+// pair could look unchanged (PLANUNG ZBB6).
 type certReloader struct {
 	files WSTLSFiles
 	mu    sync.Mutex
 	cert  *tls.Certificate
-	stamp [2]time.Time
-}
-
-func (r *certReloader) stamps() [2]time.Time {
-	var s [2]time.Time
-	for i, f := range []string{r.files.Cert, r.files.Key} {
-		if st, err := os.Stat(f); err == nil {
-			s[i] = st.ModTime()
-		}
-	}
-	return s
+	seen  [2][]byte // certificate and key file as last read
 }
 
 func (r *certReloader) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if s := r.stamps(); s != r.stamp || r.cert == nil {
-		cert, err := tls.LoadX509KeyPair(r.files.Cert, r.files.Key)
-		if err != nil {
-			if r.cert != nil {
-				return r.cert, nil // keep the old one while the new files are half written
-			}
-			return nil, err
+	c, err := os.ReadFile(r.files.Cert)
+	var k []byte
+	if err == nil {
+		k, err = os.ReadFile(r.files.Key)
+	}
+	// a file missing for a moment (replaced by renaming) keeps the old pair too
+	if err == nil && (r.cert == nil || !bytes.Equal(c, r.seen[0]) || !bytes.Equal(k, r.seen[1])) {
+		var cert tls.Certificate
+		if cert, err = tls.X509KeyPair(c, k); err == nil {
+			r.cert = &cert
 		}
-		r.cert, r.stamp = &cert, s
+		// a half written pair is tried again only when the files change again
+		r.seen = [2][]byte{c, k}
+	}
+	if r.cert == nil {
+		return nil, err
 	}
 	return r.cert, nil
 }
