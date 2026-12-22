@@ -160,103 +160,319 @@ export const es: Dict = {
 	},
 	examples: {
 		title: "Ejemplos",
-		description: "Tutoriales de Alligator: primer nodo, métodos en TypeScript, Go y Rust, streams, invitaciones, balanceo de carga, navegador.",
-		lead: "Tutoriales desde un primer nodo hasta llamadas desde el navegador. Por ahora son esquemas; los textos completos llegarán con la primera versión.",
+		description: "Tutoriales paso a paso de Alligator: primer nodo, métodos en TypeScript, Go y Rust, streams, invitaciones, balanceo de carga, navegador.",
+		lead: "Tutoriales paso a paso: qué instalar, qué archivos escribir, cómo arrancarlo y cómo comprobar que funciona. Cada paso se ejecutó con el código actual; en tu equipo los ID de par, tickets y tokens serán otros.",
 		all: "Todos los ejemplos",
-		outline: "Esquema",
-		outlineText: "El tutorial completo llegará con la primera versión. Hasta entonces, esta página muestra lo que tratará.",
-		what: "Lo que harás",
-		firstLook: "Un primer vistazo",
-		readOn: "Para seguir leyendo",
+		need: "Qué necesitas",
+		needs: {
+			cli: "El comando `alligator`. Antes de la primera versión lo compilas desde el repositorio (necesita Rust; tarda varios minutos):",
+			ts: "Node.js 24.12 o más reciente y la biblioteca de TypeScript. Antes de la primera versión clonas el repositorio una vez; en tu proyecto, `npm install /path/to/alligator/js` la enlaza (`/path/to/alligator` es la carpeta del clon):",
+			go: "Go 1.27 o más reciente. `go get alligator.is/go` ya funciona: toma el módulo del repositorio.",
+			rust: "Rust 1.85 o más reciente. Antes de la primera versión, `cargo add` toma el crate del repositorio.",
+		},
+		terminals: "Los comandos se ejecutan en un terminal; la etiqueta de cada bloque dice en cuál (el terminal 1 ejecuta el nodo, el terminal 2 habla con él). En Windows usa PowerShell; en Git Bash ejecuta antes `export MSYS_NO_PATHCONV=1`, si no convierte direcciones como `/ip4/…` en rutas de archivo. `root init` pide una frase de contraseña que cifra la clave del root; los scripts pueden ponerla en `ALLIGATOR_PASSPHRASE`. El comando habla alemán en sistemas alemanes e inglés en todos los demás; las salidas que se muestran aquí están en inglés.",
+		steps: "Paso a paso",
+		test: "Pruébalo",
+		stop: "Detener y limpiar",
+		stopText: "Pulsa Ctrl+C en cada terminal que ejecuta un nodo. Las carpetas contienen secretos: `node.seed`, `*.root`, `admin.seed` y los archivos de tokens, y junto a cada node.json las carpetas que crea el nodo (`audit/`, `held/`, `revocations/`, `roots/`, `tokens/`). Nunca los subas al repositorio; un `.gitignore` para el proyecto:",
+		output: "Salida",
+		terminal: "Terminal {n}",
+		readOn: "Para saber más",
 		inRepo: "En el repositorio:",
 		items: {
 			"first-node": {
 				title: "Tu primer nodo",
-				summary: "Crear un root, configurar un nodo e iniciarlo con el comando alligator.",
-				intro: "Un nodo ofrece métodos a sus peers. El root es tu clave maestra: los nodos confían en él, y los tokens que firma deciden quién puede llamar a qué. El comando alligator configura ambos e inicia el nodo con el motor que elijas (rust, node o go).",
-				outline: [
-					"Instalar el comando alligator.",
-					"Crear un root y guardar su frase de contraseña en un lugar seguro.",
-					"Configurar un nodo: clave de la aplicación, direcciones de escucha, root de confianza.",
-					"Iniciar el nodo y ver sus métodos con $describe.",
-					"Emitir un token y un ticket para que un segundo dispositivo pueda conectarse.",
+				summary: "Crear un root y un nodo, arrancarlo y dejar que un segundo dispositivo lo llame.",
+				intro: "Un nodo ofrece métodos a sus pares. El root es tu clave maestra: los nodos confían en él, y los tokens que firma deciden quién puede llamar a qué. Aquí creas ambos con el comando alligator, arrancas el nodo, lo examinas y dejas entrar a un segundo dispositivo.",
+				needs: ["El comando `alligator`, nada más: este nodo solo tiene sus métodos incorporados."],
+				steps: [
+					{
+						title: "Crear un root",
+						text: "`root init` pide una frase de contraseña y guarda la clave del root cifrada en `my-net.root`; al lado, `my-net.root.id` contiene el ID público del root (`bq…`). Guarda la frase: la necesitas para emitir tokens.",
+					},
+					{
+						title: "Crear el nodo",
+						text: "`node init` escribe `node.seed` (la clave secreta del nodo), `node.json` (su configuración) y `access.datalog` (los derechos de los grupos). La app key separa tu red de las demás: solo los nodos con la misma app key pueden hablar entre sí.",
+					},
+					{
+						title: "Ver node.json y comprobarlo",
+						text: "`mode: closed` solo deja entrar a pares con un token válido de uno de los `roots`. `listen` contiene las direcciones como multiaddr; 127.0.0.1 mantiene el nodo en este equipo. `node check` informa de todos los errores a la vez.",
+					},
+					{
+						title: "Arrancar el nodo",
+						text: "El nodo se ejecuta hasta que lo detienes. Además de su dirección de red escucha en una tubería local (en Linux y macOS un archivo socket): los comandos en el mismo equipo lo alcanzan ahí sin token.",
+					},
+					{
+						title: "Examinar el nodo en marcha",
+						text: "Abre un segundo terminal en la carpeta superior a `first-node`. Un nodo sin métodos propios solo ofrece sus métodos incorporados `admin.` y `node.`; los tutoriales de métodos añaden los tuyos.",
+					},
+					{
+						title: "Un segundo dispositivo: su ID de par",
+						text: "El segundo dispositivo es un tercer terminal en la misma carpeta superior; en un segundo equipo real funciona igual. `node whoami` crea su identidad (`admin.seed`) y muestra su ID de par.",
+					},
+					{
+						title: "Un token para el segundo dispositivo",
+						text: "De vuelta en el terminal 2: el root firma un token que permite solo a este par llamar a `admin.status` durante siete días. Sin `--file` el comando busca `root.root`.",
+					},
+					{
+						title: "El ticket del nodo",
+						text: "Un ticket (`alg1…`) contiene el ID de par y las direcciones del nodo, para compartirlo como texto o código QR (`--qr`). El segundo dispositivo lo lee con `ticket show`.",
+					},
+				],
+				test: [
+					{
+						title: "Llamar al nodo desde el segundo dispositivo",
+						text: "Por la red, con el ID de par y la dirección del ticket, el token y la app key:",
+					},
+					{
+						title: "Un método sin derecho se rechaza",
+						text: "El token solo permite `admin.status`, así que el nodo responde `403`. Su registro de auditoría anota el rechazo.",
+					},
 				],
 			},
 			"methods-typescript": {
 				title: "Métodos en TypeScript",
-				summary: "Ofrecer tus propios métodos desde un módulo que carga el nodo.",
-				intro: "Los métodos son funciones sencillas con un nombre, un número y una descripción de sus argumentos. Un nodo iniciado con --module los carga desde un archivo TypeScript; no hace falta compilar.",
-				outline: [
-					"Escribir un módulo que exporte una lista methods.",
-					"Describir argumentos y resultados para que quien llama pueda comprobarlos ($describe).",
-					"Iniciar el nodo con alligator run node.json --module methods.ts.",
-					"Llamar al método desde otro nodo y conceder el derecho correspondiente.",
+				summary: "Escribir métodos y un stream en TypeScript, hacer que un nodo los ofrezca, llamarlos y probarlos.",
+				intro: "Los métodos son funciones sencillas con un nombre, un número y una descripción de sus argumentos. Un nodo arrancado con `--module` los carga de un archivo TypeScript; no hace falta ningún paso de compilación.",
+				needs: ["El comando `alligator`.", "Node.js 24.12 o más reciente y la biblioteca de TypeScript."],
+				steps: [
+					{
+						title: "Crear un proyecto",
+						text: "El nodo carga tu módulo con la biblioteca de esta carpeta, así que necesita un `package.json` con `type: module`.",
+					},
+					{ title: "Crear un root y un nodo", text: "Como en el primer nodo: un root y un nodo que confía en él." },
+					{
+						title: "Escribir los métodos",
+						text: "`echo` es una llamada: una respuesta por llamada. `count` es una source: envía elementos y luego un resultado. Los ID del 0 al 7 pertenecen al protocolo. `describe` indica a quien llama los argumentos y el resultado; el nodo comprueba cada llamada antes de que se ejecute tu handler.",
+					},
+					{ title: "Arrancar el nodo con el módulo", text: "El nodo ofrece ahora dos métodos propios." },
+					{ title: "Ver los métodos", text: "En un segundo terminal en la misma carpeta. `--schema` muestra también argumentos y resultados." },
+					{
+						title: "Llamarlos",
+						text: "Los argumentos son JSON cuando se puede, si no texto. Una source imprime sus elementos uno por línea y luego su resultado. Otros pares llaman igual por la red con un token: mira el primer nodo.",
+					},
+				],
+				test: [
+					{
+						title: "Los argumentos erróneos se rechazan",
+						text: "`42` es un número, no un texto, y `count` permite como mucho 100: el nodo responde `400` antes de que se ejecute el handler.",
+					},
+					{
+						title: "Una prueba automática",
+						text: "La prueba arranca un nodo con tus métodos y alguien que llama en un solo proceso, con claves de prueba fijas, y los llama por 127.0.0.1.",
+					},
 				],
 			},
 			"methods-go": {
 				title: "Métodos en Go",
-				summary: "Un servicio con métodos en Go, servido por tu propio programa.",
-				intro: "En Go, un servicio es una lista de métodos con handlers que reciben un contexto y la petición. Tu programa lo sirve en un listener con la configuración del nodo.",
-				outline: [
-					"Añadir el módulo alligator.is/go.",
-					"Crear un servicio con alligator.NewService.",
-					"Servirlo en un listener TCP con la configuración del nodo.",
-					"Llamarlo desde TypeScript o Rust: los tres lenguajes se entienden entre sí.",
+				summary: "Un nodo en Go con métodos y códigos de error propios, llamado con el comando y probado con go test.",
+				intro: "En Go tu programa es el nodo: carga node.json y ofrece una lista de métodos, cada uno un handler que recibe un contexto y la petición.",
+				needs: ["El comando `alligator`.", "Go 1.27 o más reciente."],
+				steps: [
+					{ title: "Crear un proyecto", text: "`go get alligator.is/go` añade la biblioteca (paquete `alligator`)." },
+					{ title: "Crear un root y un nodo", text: "Como en el primer nodo: un root y un nodo que confía en él." },
+					{
+						title: "Escribir el programa",
+						text: "`add` y `div` toman dos enteros sin signo; gracias al esquema en `Describe`, el nodo rechaza todo lo demás antes de que se ejecute el handler. `div` devuelve un error propio con código 1000. `RunNode` arranca el nodo desde node.json con tus métodos.",
+					},
+					{ title: "Ejecutarlo", text: "El programa muestra su ID de par y sus direcciones y se ejecuta hasta Ctrl+C." },
+					{ title: "Llamar a los métodos", text: "En un segundo terminal en la misma carpeta, por la tubería o el socket local." },
+					{
+						title: "Errores y sus códigos",
+						text: "Desde 1000 son tus propios códigos. 400 viene del esquema, 404 significa que ese método no existe.",
+					},
+				],
+				test: [
+					{
+						title: "Una prueba automática",
+						text: "Dos nodos en una prueba, con claves de prueba fijas y sin node.json: un proveedor con tus métodos y alguien que llama.",
+					},
 				],
 			},
 			"methods-rust": {
 				title: "Métodos en Rust",
-				summary: "Un servicio con handlers asíncronos en Rust sobre Tokio.",
-				intro: "En Rust, la crate alligator-is (alligator en el código) construye un servicio a partir de métodos con handlers asíncronos y lo sirve en un listener de Tokio.",
-				outline: [
-					"Añadir la crate alligator-is.",
-					"Crear un servicio con create_service y handlers asíncronos.",
-					"Servirlo en un TcpListener.",
-					"Devolver errores con códigos que quien llama entienda.",
+				summary: "Un nodo en Rust sobre Tokio con métodos y códigos de error propios, llamado con el comando y probado con cargo test.",
+				intro: "En Rust tu programa es el nodo: el crate alligator-is (en el código `alligator`) carga node.json y ofrece tus métodos con handlers asíncronos.",
+				needs: ["El comando `alligator`.", "Rust 1.85 o más reciente."],
+				steps: [
+					{
+						title: "Crear un proyecto",
+						text: "Además de la biblioteca: Tokio para el código asíncrono y Ctrl+C, y `serde_json` para escribir el esquema en JSON.",
+					},
+					{ title: "Crear un root y un nodo", text: "Como en el primer nodo: un root y un nodo que confía en él." },
+					{
+						title: "Escribir el programa",
+						text: "`add` y `div` toman dos enteros sin signo; gracias al esquema en `describe`, el nodo rechaza todo lo demás antes de que se ejecute el handler. `div` devuelve un error propio con código 1000. `run_node` arranca el nodo desde node.json con tus métodos.",
+					},
+					{ title: "Ejecutarlo", text: "La primera compilación tarda unos minutos. El programa muestra su ID de par y sus direcciones y se ejecuta hasta Ctrl+C." },
+					{ title: "Llamar a los métodos", text: "En un segundo terminal en la misma carpeta, por la tubería o el socket local." },
+					{
+						title: "Errores y sus códigos",
+						text: "Desde 1000 son tus propios códigos. 400 viene del esquema, 404 significa que ese método no existe.",
+					},
+				],
+				test: [
+					{
+						title: "Una prueba automática",
+						text: "Dos nodos en una prueba, con claves de prueba fijas y sin node.json: un proveedor con tus métodos y alguien que llama. `main.rs` ya declara el módulo `tests`.",
+					},
 				],
 			},
 			streams: {
 				title: "Streams",
-				summary: "Una sola primitiva para llamada, notificación y streams source, sink y dúplex.",
-				intro: "Cada llamada tiene argumentos, un resultado y, opcionalmente, un stream de entrada, de salida o ambos. Los créditos evitan que un emisor rápido desborde a un receptor lento; una llamada se puede cancelar y tiene un tiempo límite.",
-				outline: [
-					"Una llamada sencilla y una notificación sin respuesta.",
-					"Un source: el proveedor envía elementos y quien llama los lee con créditos.",
-					"Un sink: quien llama envía elementos y el proveedor devuelve un resultado.",
-					"Un stream dúplex, y cómo lo terminan la cancelación y los tiempos límite.",
+				summary: "Llamada, notify, source, sink y duplex: un método de cada tipo, llamado desde la línea de comandos, con cancelación, tiempo límite y créditos.",
+				intro: "Cada llamada tiene argumentos y un resultado y, si hace falta, un flujo de elementos de entrada, de salida o en ambos sentidos. Los créditos evitan que un emisor rápido inunde a un receptor lento; una llamada se puede cancelar y tiene un tiempo límite.",
+				needs: ["El comando `alligator`.", "Node.js 24.12 o más reciente y la biblioteca de TypeScript."],
+				steps: [
+					{
+						title: "Ejecutar el ejemplo del repositorio",
+						text: "Un programa con un proveedor y alguien que llama, que usa los cinco tipos. El mismo ejemplo existe en Go (`go run ./examples/streams` en `go`) y en Rust (`cargo run --example streams`).",
+					},
+					{ title: "Crear un proyecto, un root y un nodo", text: "Como en los métodos en TypeScript." },
+					{
+						title: "Escribir un método de cada tipo",
+						text: "`kind` dice qué fluye: una llamada (por defecto), notify (sin respuesta), source (el nodo envía elementos), sink (quien llama envía elementos) o duplex (ambos). `slow` tiene un plazo: `timeoutS: 2`. El módulo escribe con `console.error`, que aparece en el terminal del nodo.",
+					},
+					{ title: "Arrancar el nodo", text: "" },
+					{
+						title: "Llamada y notify",
+						text: "Un notify no recibe respuesta; su línea aparece en el terminal 1: `log: hello without reply`.",
+					},
+					{ title: "Source", text: "El nodo envía los elementos; el comando imprime cada uno en una línea y luego el resultado." },
+					{
+						title: "Sink",
+						text: "El comando envía cada línea de su entrada como elemento, aquí los números del 1 al 100, e imprime el resultado.",
+					},
+					{ title: "Duplex", text: "Ambos envían: cada texto entra, vuelve en mayúsculas, y el resultado los cuenta." },
+					{
+						title: "Cancelar",
+						text: "Arranca una source lenta (500 ms entre elementos) y pulsa Ctrl+C en el terminal 2. El nodo detiene el handler; el terminal 1 muestra `count: cancelled by the caller`.",
+					},
+					{
+						title: "Tiempo límite",
+						text: "`slow` puede tardar como mucho 2 segundos. Después, el nodo termina la llamada con `504`.",
+					},
+					{
+						title: "Créditos",
+						text: "Cada sentido de un stream empieza con 16 créditos; quien lee concede más a medida que procesa los elementos. Este programa lee un elemento cada 100 ms y muestra que el emisor rápido espera.",
+					},
+				],
+				test: [
+					{
+						title: "Casos de error",
+						text: "Un argumento erróneo, un argumento que falta y un método desconocido:",
+					},
 				],
 			},
 			invitations: {
 				title: "Invitaciones",
-				summary: "Dar derechos a otro dispositivo con un enlace o código QR en lugar de copiar tokens.",
-				intro: "Una invitación (ali1…, también como código QR o enlace alligator://invite/…) contiene un código de un solo uso. El dispositivo que la canjea recibe los derechos de los grupos elegidos; ambas partes pueden confirmar con un número que se muestra en cada una.",
-				outline: [
-					"Activar las invitaciones en el nodo y elegir los grupos que pueden conceder.",
-					"Crear una invitación y compartirla.",
-					"Aceptarla en el otro dispositivo y comparar los números.",
-					"Vincular tus propios dispositivos y revocar una invitación.",
+				summary: "Dar derechos a otro dispositivo con una invitación en vez de copiar tokens, confirmarla con un número y revocarla.",
+				intro: "Una invitación (`ali1…`, también como código QR o enlace `alligator://invite/…`) contiene un código de un solo uso. El dispositivo que la canjea recibe los derechos de los grupos elegidos; con `--confirm` ambos lados muestran un número para comparar.",
+				needs: ["El comando `alligator`.", "Node.js 24.12 o más reciente y la biblioteca de TypeScript: el grupo necesita un método al que llamar."],
+				steps: [
+					{
+						title: "Crear el nodo A",
+						text: "El nodo A no necesita un root tuyo: crea su propio root de invitaciones para los tokens que da.",
+					},
+					{
+						title: "Activar las invitaciones",
+						text: "Edita `node-a/node.json`: `invite.groups` enumera los grupos que una invitación puede dar. `announce` indica la dirección que va en la invitación; en una LAN la dirección LAN, en 127.0.0.1 esta.",
+					},
+					{
+						title: "Un método y el derecho del grupo",
+						text: "Los grupos reciben sus derechos en `access.datalog`: los miembros de `friends` pueden llamar a `echo`.",
+					},
+					{ title: "Arrancar el nodo A", text: "" },
+					{
+						title: "Crear una invitación",
+						text: "En un segundo terminal, dentro de `node-a`. `--confirm` te deja revisar cada canje, `--net` pone la app key en la invitación. Se puede canjear una vez en 24 horas; el código solo está en este texto.",
+					},
+					{ title: "Esperar el canje", text: "`invite confirm` muestra cada canje que espera tu respuesta." },
+					{
+						title: "Aceptarla en el otro dispositivo",
+						text: "En un tercer terminal: `node init --invite` crea el nodo B con la app key de la invitación y la canjea. Muestra un número de comparación.",
+					},
+					{
+						title: "Comparar los números",
+						text: "El terminal 2 muestra el mismo número. Si coincide, responde `y`. El nodo B tiene ahora en `node-b/held/` un token para el grupo `friends`; los programas del nodo B lo usan cuando llaman al nodo A.",
+					},
+					{
+						title: "Tus propios dispositivos",
+						text: "`--device` invita a un dispositivo tuyo: ambos nodos intercambian sus roots de invitaciones y pueden llamar a los grupos del otro.",
+					},
+				],
+				test: [
+					{ title: "Listar las invitaciones", text: "Pulsa Ctrl+C en el terminal 2 para terminar `invite confirm`. La lista muestra quién canjeó la invitación." },
+					{ title: "Revocarla", text: "El token del nodo B deja de funcionar enseguida." },
 				],
 			},
 			"load-balancing": {
 				title: "Balanceo de carga",
-				summary: "Repartir las llamadas entre los nodos que ofrecen el mismo método.",
-				intro: "Los nodos pueden informar de su carga (CPU, GPU, memoria, ancho de banda). Una llamada distribuida elige un proveedor según la carga y lo que necesita la llamada (obligatorio, deseable, importante), y puede limitarse a grupos y zonas como zone:ch.",
-				outline: [
-					'Activar los informes de carga con "load": true en node.json.',
-					"Ofrecer el mismo método en varios nodos.",
-					"Llamarlo de forma distribuida indicando lo que necesita la llamada.",
-					"Limitar la elección a un grupo o una zona.",
+				summary: "Tres nodos ofrecen el mismo método; las llamadas van al que tiene más espacio, a un grupo o a una zona.",
+				intro: "Los nodos pueden informar de su carga. Una llamada distribuida elige un proveedor según la carga y según lo que la llamada necesita (must, should, important), y se puede limitar a grupos y zonas como `zone:ch`.",
+				needs: ["El comando `alligator`.", "Node.js 24.12 o más reciente y la biblioteca de TypeScript."],
+				steps: [
+					{ title: "Crear un proyecto y un root", text: "" },
+					{ title: "Crear tres nodos", text: "Mismo root, misma app key, una carpeta y un puerto cada uno." },
+					{
+						title: "Activar los informes de carga",
+						text: "Añade `\"load\": true` en `a/node.json`, `b/node.json` y `c/node.json`. Sin eso, un nodo no informa de nada.",
+					},
+					{ title: "Escribir el método", text: "El mismo método en cada nodo; responde con el nombre de la carpeta de su nodo." },
+					{ title: "Arrancar los tres nodos", text: "Un terminal cada uno, todos en la carpeta `lb`." },
+					{
+						title: "Ver la clasificación",
+						text: "En un cuarto terminal. `--candidates` muestra en qué orden se elegirían los nodos, y por qué: coste, parte libre, llamadas abiertas, CPU, RAM, ancho de banda, grupos.",
+					},
+					{
+						title: "Repartir las llamadas",
+						text: "`cost` (por defecto) elige según la carga, `roundRobin` por turnos, `key` envía la misma clave al mismo nodo.",
+					},
+					{
+						title: "Decir qué necesita la llamada",
+						text: "`must` descarta nodos, `should` los ordena, `important` pondera lo que importa. Aquí ningún nodo tiene GPU, así que la llamada se rechaza.",
+					},
+					{
+						title: "Limitar la elección a una zona",
+						text: "Una zona es un grupo que el nodo demuestra con un token del root. Toma el ID de par de cada nodo de `node status`, emite los tokens y ponlos en los nodos; después `--group` limita la elección.",
+					},
+				],
+				test: [
+					{
+						title: "Un nodo cae",
+						text: "Pulsa Ctrl+C en el terminal 1 (nodo a): las llamadas van a b y c.",
+					},
 				],
 			},
 			browser: {
-				title: "En el navegador mediante WebSocket",
+				title: "En el navegador por WebSocket",
 				summary: "Una página web estática se conecta a un nodo y llama a sus métodos, streams incluidos.",
-				intro: "La biblioteca TypeScript también funciona en el navegador. Una página se conecta mediante WebSocket con un ticket y un token; no tiene ninguna clave root. Un nodo detrás de https necesita /tls/ws o un proxy inverso con TLS.",
-				outline: [
-					"Hacer que el nodo escuche en /ws y permitir el origen de la página (ws.origins).",
-					"Compilar la biblioteca para el navegador y servir la página.",
-					"Emitir un ticket y un token para el ID de peer de la página.",
-					"Conectarse, llamar a echo y leer el stream count.",
+				intro: "La biblioteca de TypeScript también funciona en navegadores. Una página se conecta por WebSocket con un ticket y un token; no guarda ninguna clave de root. Un nodo detrás de https necesita `/tls/ws` o un proxy inverso con TLS.",
+				needs: ["El comando `alligator`.", "Node.js 24.12 o más reciente, git, Python (u otro servidor web estático) y un navegador."],
+				steps: [
+					{
+						title: "Construir la biblioteca y la página",
+						text: "La biblioteca se convierte en JavaScript sencillo sin bundler; la página es el ejemplo del repositorio.",
+					},
+					{
+						title: "Crear el nodo",
+						text: "En su propia carpeta, para que el servidor web nunca sirva `node.seed` ni el root. `/ws` es la dirección WebSocket.",
+					},
+					{
+						title: "Permitir el origen de la página",
+						text: "Añade `ws.origins` en `node/node.json`; sin eso, el nodo rechaza todo navegador.",
+					},
+					{ title: "Arrancar el nodo", text: "" },
+					{ title: "Servir la página", text: "En un segundo terminal. Solo en 127.0.0.1." },
+					{ title: "Crear un ticket", text: "En un tercer terminal, solo con la dirección WebSocket." },
+					{
+						title: "Un token para la página",
+						text: "Abre exactamente `http://localhost:8080/` (`127.0.0.1` sería otro origen). Pega el ticket; la página muestra su propio ID de par. Emite un token para él, pégalo (`alt1…`) y pulsa Connect. No recargues la página: su identidad desechable cambiaría y el token ya no valdría.",
+					},
+				],
+				test: [
+					{ title: "Llamar a echo", text: "La página lista los métodos del nodo. Elige `echo`, escribe `[\"hello\"]` y pulsa Call." },
+					{ title: "Leer un stream y cancelarlo", text: "Elige `count`, escribe `[20]`, pulsa Call y luego Cancel." },
 				],
 			},
 		},

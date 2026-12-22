@@ -16,11 +16,18 @@ ist `js/src/browser.ts`; sie wird ohne Bundler nur durch Entfernen der Typen zu 
    `lib/vendor/` und `lib/importmap.json` an. Die Import-Map steht in `index.html` schon
    inline (Browser laden sie nicht aus einer Datei); `lib/` wird nicht eingecheckt.
 
-2. Knoten anlegen und WebSocket einschalten:
+2. Knoten in einem eigenen Ordner anlegen, nicht im Ordner der Seite (sonst liefert der
+   Webserver `node.seed` und den Root mit aus). Der Ordner braucht die Bibliothek, damit
+   `--module` läuft:
 
    ```
-   alligator root init --file root.root
-   alligator node init --app-key beispiel-netz --listen /ip4/127.0.0.1/tcp/4100 --listen /ip4/127.0.0.1/tcp/4101/ws --root root.root.id
+   mkdir node && cd node
+   npm init -y
+   npm pkg set type=module
+   npm install ../../../js
+   cp ../methods.ts .
+   alligator root init --file my-net.root
+   alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --listen /ip4/127.0.0.1/tcp/4101/ws --root my-net.root.id
    ```
 
    In `node.json` den Origin der Seite erlauben, sonst lehnt der Knoten jeden Browser ab
@@ -36,18 +43,20 @@ ist `js/src/browser.ts`; sie wird ohne Bundler nur durch Entfernen der Typen zu 
    alligator run node.json --module methods.ts
    ```
 
-3. Seite ausliefern, z. B. `python -m http.server 8080` in diesem Ordner, und
-   `http://localhost:8080/` öffnen. Die Seite zeigt ihre Peer-ID.
+3. Seite ausliefern, z. B. `python -m http.server 8080 --bind 127.0.0.1` in diesem Ordner, und
+   genau `http://localhost:8080/` öffnen (`http://127.0.0.1:8080/` ist ein anderer Origin und
+   wird abgelehnt). Die Seite zeigt ihre Peer-ID.
 
-4. Ticket und Token erzeugen und in die Seite kopieren:
+4. Ticket und Token erzeugen (im Ordner `node`) und in die Seite kopieren:
 
    ```
    alligator ticket create node.json --addr /ip4/127.0.0.1/tcp/4101/ws
-   alligator token issue <peer-id der Seite> --right echo --right count --expires 1d
+   alligator token issue <peer-id der Seite> --right echo --right count --expires 1d --file my-net.root
    ```
 
-   Danach „Verbinden“, Methode wählen, Argumente als JSON-Liste (z. B. `[20]` für `count`),
-   „Aufrufen“; „Abbrechen“ beendet einen laufenden Stream (der Knoten antwortet mit 499).
+   Danach „Connect“, Methode wählen, Argumente als JSON-Liste (z. B. `[20]` für `count`),
+   „Call“; „Cancel“ beendet einen laufenden Stream (der Knoten antwortet mit 499). Nicht neu
+   laden: Die Wegwerf-Identität ändert sich dann, und das Token passt nicht mehr.
 
 ## Identität (WS20)
 
@@ -80,8 +89,8 @@ Knoten auf `127.0.0.1` ohne Nachfrage wählen.
 
 ```js
 import { connectBrowser, invokeName, throwawayIdentity } from "./lib/alligator/browser.js";
-const conn = await connectBrowser({ appKey: "beispiel-netz", ticket: "alg1…", tokens: ["alt1…"], identity: throwawayIdentity() });
-console.log(await invokeName(conn, "echo", ["hallo"]));
+const conn = await connectBrowser({ appKey: "my-net", ticket: "alg1…", tokens: ["alt1…"], identity: throwawayIdentity() });
+console.log(await invokeName(conn, "echo", ["hello"]));
 ```
 
 Über ein Relay geht es, wenn das Ticket eine Adresse wie

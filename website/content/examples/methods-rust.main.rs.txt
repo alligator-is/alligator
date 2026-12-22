@@ -1,0 +1,86 @@
+//! adder is a node with two own methods, add and div. Its keys, addresses and
+//! trusted roots come from node.json.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use alligator::admin_client::json_to_value;
+use alligator::run::{RunOptions, run_node, stop_node};
+use alligator::{Call, ServiceMethod, Value, call_error, handler};
+use serde_json::json;
+
+/// Description of add and div: exactly two unsigned integers in, one out.
+/// The node checks every call against "args" before the handler runs.
+fn describe(desc: &str) -> Option<Value> {
+    Some(json_to_value(&json!({
+        "desc": desc,
+        "args": {"t": "tuple", "elems": [{"t": "uint"}, {"t": "uint"}]},
+        "result": {"t": "uint"},
+    })))
+}
+
+/// The two arguments; after the check both are unsigned integers.
+fn two(c: &Call) -> (i128, i128) {
+    match (&c.args[0], &c.args[1]) {
+        (Value::Int(a), Value::Int(b)) => (*a, *b),
+        _ => unreachable!("checked by the schema"),
+    }
+}
+
+/// The node's own methods. IDs start at 8; lower ones belong to the protocol.
+fn methods() -> Vec<ServiceMethod> {
+    vec![
+        ServiceMethod {
+            name: "add".into(),
+            id: 8,
+            describe: describe("adds two numbers"),
+            handler: handler(|c: Call| async move {
+                let (a, b) = two(&c);
+                Ok(Value::Int(a + b))
+            }),
+        },
+        ServiceMethod {
+            name: "div".into(),
+            id: 9,
+            describe: describe("divides a by b"),
+            handler: handler(|c: Call| async move {
+                let (a, b) = two(&c);
+                if b == 0 {
+                    // Own error codes start at 1000; the caller gets code and text.
+                    return Err(call_error(1000, Some("division by zero")));
+                }
+                Ok(Value::Int(a / b))
+            }),
+        },
+    ]
+}
+
+#[tokio::main]
+async fn main() {
+    let config = std::env::args().nth(1).unwrap_or("node.json".into());
+    let options = RunOptions {
+        methods: methods(),
+        on_handler_error: Some(Arc::new(|method: &str, e| {
+            eprintln!("handler {method}: {e}");
+        })),
+        ..RunOptions::default()
+    };
+    let node = match run_node(Path::new(&config), options).await {
+        Ok(node) => node,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    };
+    println!("peer {}", node.peer);
+    for a in &node.addresses {
+        println!("listening on {a}");
+    }
+
+    // Run until Ctrl+C, then close connections and listeners.
+    let _ = tokio::signal::ctrl_c().await;
+    stop_node(&node).await;
+}
+
+#[cfg(test)]
+mod tests;

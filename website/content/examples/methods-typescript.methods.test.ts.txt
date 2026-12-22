@@ -1,0 +1,47 @@
+// Tests for methods.ts: node --test
+// A provider with these methods and a caller run in this process and talk over 127.0.0.1.
+import assert from "node:assert/strict"
+import type { AddressInfo } from "node:net"
+import { after, before, test } from "node:test"
+import { call, closeRpc, connectHello, createIdentity, createService, serveNode, serveRpc, source, type RpcConn } from "alligator"
+import { methods } from "./methods.ts"
+
+// Fixed test keys, only for this test.
+const seed = (b: number) => new Uint8Array(32).fill(b)
+const appKey = "test"
+const server = serveNode(createService(methods), {
+	accept: { handshake: { profile: "pq", appKey, seed: seed(2) } },
+	onConn: (c) => conns.push(c),
+})
+const conns: RpcConn[] = []
+let conn: RpcConn
+
+before(async () => {
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+	const { port } = server.address() as AddressInfo
+	const remote = createIdentity(seed(2), "pq").peerId
+	const sc = await connectHello({ host: "127.0.0.1", port }, { profile: "pq", appKey, seed: seed(1), remote }, { features: 0n, tokenRefs: [] })
+	conn = serveRpc(sc, undefined)
+})
+
+after(() => {
+	closeRpc(conn)
+	for (const c of conns) closeRpc(c)
+	server.close()
+})
+
+test("echo returns its argument", async () => {
+	assert.equal(await call(conn, "echo", ["hello"]), "hello")
+})
+
+test("count sends 1 to n, then its result", async () => {
+	const s = source(conn, "count", [3])
+	const items = []
+	for await (const v of s) items.push(v)
+	assert.deepEqual(items, [1, 2, 3])
+	assert.equal(await s.result, "3 counted")
+})
+
+test("the schema refuses a number for echo", async () => {
+	await assert.rejects(call(conn, "echo", [42]), (e: { callCode?: number }) => e.callCode === 400)
+})

@@ -1,0 +1,82 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net"
+	"testing"
+
+	alligator "alligator.is/go"
+)
+
+// connect starts a provider with methods() on a free port and returns a connection
+// to it. Two nodes in one test, with fixed test keys and without node.json.
+func connect(t *testing.T) *alligator.RPCConn {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	svc, err := alligator.NewService(methods())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	providerSeed := bytes.Repeat([]byte{2}, 32)
+	server := alligator.HandshakeConfig{Profile: alligator.ProfilePQ, AppKey: "test", Seed: providerSeed}
+	go alligator.ServeListener(ctx, ln, svc, alligator.NodeConfig{Accept: alligator.AcceptConfig{Handshake: server}})
+
+	provider, err := alligator.NewIdentity(providerSeed, alligator.ProfilePQ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := alligator.HandshakeConfig{Profile: alligator.ProfilePQ, AppKey: "test", Seed: bytes.Repeat([]byte{1}, 32), Remote: provider.PeerID}
+	sc, err := alligator.DialHello(ctx, "tcp", ln.Addr().String(), cfg, alligator.Hello{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := alligator.ServeRPC(sc, nil, alligator.RPCConfig{})
+	t.Cleanup(func() { alligator.CloseRPC(conn) })
+	return conn
+}
+
+// code returns the error code of a failed call, or 0.
+func code(err error) uint64 {
+	var ce *alligator.CallError
+	if errors.As(err, &ce) {
+		return ce.Code
+	}
+	return 0
+}
+
+func TestAdd(t *testing.T) {
+	conn := connect(t)
+	r, err := alligator.Call(context.Background(), conn, "add", 2, 3)
+	if err != nil || r != uint64(5) {
+		t.Fatalf("add(2, 3) = %v, %v", r, err)
+	}
+}
+
+func TestErrors(t *testing.T) {
+	conn := connect(t)
+	ctx := context.Background()
+	cases := []struct {
+		method string
+		args   []any
+		code   uint64
+	}{
+		{"div", []any{1, 0}, 1000},  // own error of the handler
+		{"add", []any{2, "x"}, 400}, // the schema rejects the text
+		{"add", []any{2}, 400},      // an argument is missing
+		{"mul", []any{2, 3}, 404},   // no such method
+	}
+	for _, c := range cases {
+		_, err := alligator.Call(ctx, conn, c.method, c.args...)
+		t.Logf("%s%v: %v", c.method, c.args, err)
+		if code(err) != c.code {
+			t.Errorf("%s%v: got %v, want code %d", c.method, c.args, err, c.code)
+		}
+	}
+}

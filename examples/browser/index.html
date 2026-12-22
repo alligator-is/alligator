@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Alligator im Browser</title>
+<title>Alligator in the browser</title>
 <!-- bare @noble/… names of the library; must stand inline before the first module -->
 <script type="importmap">
 {
@@ -30,37 +30,37 @@
 </style>
 </head>
 <body>
-<h1>Alligator im Browser</h1>
-<p class="muted">Verbindet sich über WebSocket (<code>/ws</code>, <code>/tls/ws</code>, auch über ein Relay) mit einem Knoten.
-Schlüssel und Tokens bleiben in dieser Seite.</p>
+<h1>Alligator in the browser</h1>
+<p class="muted">Connects to a node over WebSocket (<code>/ws</code>, <code>/tls/ws</code>, also through a relay).
+Keys and tokens stay in this page.</p>
 
-<label for="appKey">appKey des Netzes</label>
-<input id="appKey" type="text" value="beispiel-netz">
+<label for="appKey">App key of the network</label>
+<input id="appKey" type="text" value="my-net">
 
-<label for="ticket">Ticket des Knotens (<code>alg1…</code>)</label>
+<label for="ticket">Ticket of the node (<code>alg1…</code>)</label>
 <input id="ticket" type="text" placeholder="alligator ticket create node.json --addr /ip4/127.0.0.1/tcp/4101/ws">
 
-<label for="tokens">Tokens (<code>alt1…</code>, einer pro Zeile)</label>
+<label for="tokens">Tokens (<code>alt1…</code>, one per line)</label>
 <textarea id="tokens" placeholder="alligator token issue &lt;peer-id&gt; --right … --expires 1d"></textarea>
 
-<label>Identität</label>
+<label>Identity</label>
 <div class="row">
-  <label class="muted" style="font-weight:400;margin:0"><input id="keep" type="checkbox"> wiederkehrend (IndexedDB, verschlüsselt)</label>
-  <button id="forget" type="button" style="margin:0">vergessen</button>
+  <label class="muted" style="font-weight:400;margin:0"><input id="keep" type="checkbox"> keep (IndexedDB, encrypted)</label>
+  <button id="forget" type="button" style="margin:0">Forget</button>
 </div>
-<p>Eigene Peer-ID: <code id="peer">–</code></p>
+<p>Peer ID of this page: <code id="peer">–</code></p>
 
-<button id="connect" type="button">Verbinden</button>
-<button id="close" type="button" disabled>Trennen</button>
+<button id="connect" type="button">Connect</button>
+<button id="close" type="button" disabled>Disconnect</button>
 
-<label for="method">Methode</label>
+<label for="method">Method</label>
 <select id="method" disabled></select>
-<label for="args">Argumente (JSON-Liste); bei Sink und Duplex: Items (JSON, einer pro Zeile)</label>
+<label for="args">Arguments (JSON list); for sink and duplex: items (JSON, one per line)</label>
 <textarea id="args">[]</textarea>
-<button id="call" type="button" disabled>Aufrufen</button>
-<button id="cancel" type="button" disabled>Abbrechen</button>
+<button id="call" type="button" disabled>Call</button>
+<button id="cancel" type="button" disabled>Cancel</button>
 
-<label>Ausgabe</label>
+<label>Output</label>
 <pre id="out"></pre>
 
 <script type="module" src="./app.js"></script>

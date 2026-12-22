@@ -5115,7 +5115,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 **Offen**
 
-- **Go über die eigene Domain:** `alligator.is` braucht dafür eine Seite mit `<meta name="go-import" content="alligator.is git <Adresse des Repositorys>">`, und zwar unter `/` und unter `/go/`. Das Modul liegt dann im Unterordner `go/`, seine Versionen sind Tags der Form `go/v0.1.0`.
+- **Go über die eigene Domain: erledigt 2026-12-23.** Die Website hat `<meta name="go-import" content="alligator.is git https://github.com/alligator-is/alligator">` unter `/` und unter `/go/`. Das Modul liegt im Unterordner `go/`, seine Versionen sind Tags der Form `go/v0.1.0`. Geprüft mit `GOPRIVATE=alligator.is` (ohne Proxy und Prüfsummen-Datenbank): `go get alligator.is/go` holt ohne Tag eine Pseudo-Version, `go install alligator.is/go/cmd/alligator-node@master` geht auch, obwohl `/go/cmd/…` 404 liefert.
 - **Versionen (Entscheid des Nutzers 2026-12-22: npm ab 2.0.0):**
   - Auf npm hat `alligator` schon Versionen 1.x des Vorgängers, zuletzt 1.2.2. v2 beginnt deshalb mit 2.0.0. Bis dahin steht in `js/` `2.0.0-alpha.0`.
   - Vorabversionen erscheinen mit `--tag next`, damit `latest` erst mit 2.0.0 wechselt.
@@ -5127,6 +5127,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 - **GitHub: erledigt 2026-12-22.** Der Vorgänger ist umbenannt und archiviert, der Repository-Name ist frei für v2.
 - **Vor der ersten Veröffentlichung:**
   - LZ2 (Lizenzhinweise der Abhängigkeiten in Binärdateien);
+  - BA1: Das npm-Paket muss JavaScript ausliefern, nicht `.ts`;
   - Feld `repository` in den Paketdateien;
   - `"private": true` entfernen;
   - npm-Konto und crates.io-Konto des Nutzers;
@@ -5194,3 +5195,24 @@ Die größten Dateien sind in Themendateien geteilt, mit denselben Namen in alle
 | Knotenprogramm (`peer`) | `serve`, `admin`, `discovery`, `access`; im Befehl `node.rs` zusätzlich `node_target`, `node_access`, `node_stream`, `node_balance` |
 
 Die alten Module exportieren weiter dieselben Namen (TS `export … from`, Rust `pub use`), Aufrufer bleiben gleich. Tests wie vorher grün: Go, TS 285, Rust 308 (ganzer Workspace), App 94.
+
+### BA Befunde aus den Anleitungen der Website (2026-12-23)
+
+**Erledigt:** Die Beispielseiten der Website sind jetzt Anleitungen Schritt für Schritt statt Gliederungen: erster Knoten, Methoden in TypeScript, Go und Rust, Streams, Einladungen, Lastverteilung, Browser. Jede nennt, was man braucht (vor der ersten Veröffentlichung aus dem Repository), jeden Befehl mit Terminal, jede Datei, die echte Ausgabe, wie man es ausprobiert und was nie eingecheckt werden darf; Texte in fünf Sprachen. Jeder Schritt wurde in einem leeren Ordner gegen den aktuellen Code ausgeführt, die Dateien der Anleitungen liegen geprüft in `website/content/examples/`. Das Browser-Beispiel (`examples/browser/`) hat eine englische Oberfläche und legt den Knoten in einen eigenen Ordner, damit der Webserver nie `node.seed` oder den Root ausliefert; im eingebauten Browser geprüft: verbinden, `echo`, `count` lesen und abbrechen. `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli` geht direkt von GitHub (hier 8,5 Minuten), die TypeScript-Bibliothek aus einem frischen Klon auch.
+
+Dabei gefunden:
+
+| Nr. | Befund | Vorschlag |
+|---|---|---|
+| BA1 | **npm-Paket liefert `.ts` aus (blockiert die Veröffentlichung):** `js/package.json` exportiert TypeScript-Dateien. Aus einem Ordner installiert ist das Paket ein Symlink, und Node.js entfernt die Typen; aus der Registry bzw. als Kopie unter `node_modules` scheitert es mit `ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`. Ein Feld `files` fehlt. | Beim Veröffentlichen nach JavaScript mit `.d.ts` übersetzen (`exports` auf die übersetzten Dateien, `files` mit genau diesen und den Lizenzen); in CI1 ein Test, der das gepackte Paket (`npm pack`) in einen leeren Ordner installiert und importiert. |
+| BA2 | **Befehl: Ziel und Version.** `alligator --version` ist ein Fehler. `node connect <ziel>` übergeht sein Argument; ein Ticket geht nicht als Ziel, `--peer alg1…` meldet nur „PeerIdText“. `node status` braucht `--node`, obwohl andere Befehle `node.json` im Ordner nehmen. | `--version`; ein Ticket überall annehmen, wo Peer-ID und Adresse verlangt sind; ein Standardziel für alle Befehle. |
+| BA3 | **Befehl: Meldungen.** Läuft der Knoten nicht, meldet der Befehl einen Handshake-Fehler (`rust/src/local.rs:251/290`, `admin_client.rs:203`) statt „kein Knoten an `<pipe>`“. Fehler erscheinen als nackte Codes (403, 404, 502, 504). `token issue` ohne `--file` sucht `root.root` mit irreführender Meldung, und `--file` fehlt in der Hilfe zu `token issue`. Strg+C bei `run` und `node call` gibt nichts aus. Git Bash macht aus `/ip4/…` einen Dateipfad (`C:/Program Files/Git/ip4/…`); die Anleitungen nennen `MSYS_NO_PATHCONV=1`. | Klartext zu jedem Code; Hinweis auf `--file`; eine Adresse, die mit einem Laufwerk beginnt und `/ip4/` enthält, mit Hinweis auf Git Bash ablehnen. |
+| BA4 | **Befehl: Ausgabe.** `$describe` lässt sich mit `node call` nicht über den Namen aufrufen. Beschreibungen eingebauter Methoden enthalten Nummern aus PLANUNG (z. B. VM10, EL25). Rohwerte: `node.nat.observed` als hex, `since` in ms, leere `addresses []`. `node methods` kann nicht nur die eigenen Methoden zeigen. Die Tabelle von `--candidates` ist mit vollen Peer-IDs nicht ausgerichtet. | Nummern aus den Beschreibungen entfernen; Zeiten und Adressen lesbar; `node methods --own`; gekürzte IDs in Tabellen. |
+| BA5 | **`console.log` in Modulen geht verloren:** `alligator run --module` liest die Standardausgabe des Node-Prozesses mit `read_to_end` (`cli/src/run.rs:145-148`) und zeigt sie nicht; `console.error` erscheint. Die Anleitungen nehmen deshalb `console.error`. | Nach der JSON-Startzeile jede weitere Zeile der Standardausgabe weitergeben. |
+| BA6 | **Abbruch:** Strg+C bei `node call` sendet kein CANCEL (499); der Knoten bricht den Handler erst ab, wenn die Verbindung endet. | Beim ersten Strg+C CANCEL senden und auf das Ende warten, beim zweiten sofort beenden. |
+| BA7 | **Lastverteilung:** Im Modus `cost` gewinnen Knoten ohne Lastmeldung, weil die offenen Aufrufe die eigene Beobachtung mitzählen. | Eigene Beobachtung nicht als offenen Aufruf zählen; Knoten ohne Meldung hinter gemeldete mit Platz. |
+| BA8 | **Einladungen im Befehl:** Ein Knoten auf 127.0.0.1 oder im LAN legt ohne `announce` keine Adresse in die Einladung. Einladungen lassen sich mit `node config set` nicht einschalten (nur in `node.json`). `invite confirm` verliert Einlösungen, die vor seinem Start ankamen. Als eingeladener Knoten kann man vom Befehl aus nicht aufrufen: Das gehaltene Token liegt als CBOR in `held/`, `--identity` ist nicht beschrieben (P15). | Adressen aus `listen` nehmen, wenn sie nicht 0.0.0.0 sind; `invite.groups` per `config set`; `invite confirm` zeigt auch Wartende; `node call --as <node.json>` mit den gehaltenen Tokens. |
+| BA9 | **`run --engine go --program`** wartet ohne Meldung, wenn das Programm die JSON-Startzeile nicht schreibt; der Text „Funktionen und Streams aus Modulen“ steht auch bei Go. | Frist mit Meldung; Text je Engine. |
+| BA10 | **Bibliotheken:** Rust: `json_to_value` gibt es nur in `admin_client`, `run` ist nicht im Wurzelmodul, `run_node` liefert `Result<_, String>`, ein Zugriff `as_u64` fehlt, Tests brauchen viel Aufbau. Go: kein einfacher Client „mit Seed und Token verbinden“. | In allen drei Sprachen eine kleine Funktion zum Verbinden (`connect` / `Connect` / `connect`) und eine für Tests; Rust mit eigenem Fehlertyp. |
+| BA11 | **Dateien des Knotens:** Neben `node.json` legt der Knoten `audit/`, `held/`, `revocations/`, `roots/` und `tokens/` an, ohne es zu sagen. | `node init` schreibt eine `.gitignore` mit Schlüsseln, Tokens und diesen Ordnern. |
+| BA12 | **`examples/node/README.md`** ist deutsch und veraltet (`peer.ts --check`, `beispiel-netz`, `leser`). | Englisch neu schreiben und auf die Anleitungen der Website verweisen. |

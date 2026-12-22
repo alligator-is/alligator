@@ -160,103 +160,319 @@ export const fr: Dict = {
 	},
 	examples: {
 		title: "Exemples",
-		description: "Tutoriels pour Alligator : premier nœud, méthodes en TypeScript, Go et Rust, flux, invitations, répartition de charge, navigateur.",
-		lead: "Des tutoriels, du premier nœud jusqu’aux appels depuis un navigateur. Pour l’instant ce sont des plans ; les textes complets suivront avec la première version.",
+		description: "Tutoriels pas à pas pour Alligator : premier nœud, méthodes en TypeScript, Go et Rust, flux, invitations, répartition de charge, navigateur.",
+		lead: "Des tutoriels pas à pas : ce qu’il faut installer, quels fichiers écrire, comment démarrer et comment vérifier que tout fonctionne. Chaque étape a été exécutée avec le code actuel ; sur votre ordinateur, les ID de pair, tickets et jetons seront différents.",
 		all: "Tous les exemples",
-		outline: "Plan",
-		outlineText: "Le tutoriel complet suivra avec la première version. D’ici là, cette page montre ce qu’il couvrira.",
-		what: "Ce que vous allez faire",
-		firstLook: "Un premier aperçu",
+		need: "Ce qu’il vous faut",
+		needs: {
+			cli: "La commande `alligator`. Avant la première version, compilez-la depuis le dépôt (il faut Rust ; cela prend plusieurs minutes) :",
+			ts: "Node.js 24.12 ou plus récent et la bibliothèque TypeScript. Avant la première version, clonez le dépôt une fois ; dans votre projet, `npm install /path/to/alligator/js` la relie ensuite (`/path/to/alligator` est le dossier du clone) :",
+			go: "Go 1.27 ou plus récent. `go get alligator.is/go` fonctionne déjà : il prend le module dans le dépôt.",
+			rust: "Rust 1.85 ou plus récent. Avant la première version, `cargo add` prend la crate dans le dépôt.",
+		},
+		terminals: "Les commandes s’exécutent dans un terminal ; l’étiquette de chaque bloc dit lequel (le terminal 1 exécute le nœud, le terminal 2 lui parle). Sous Windows, utilisez PowerShell ; dans Git Bash, lancez d’abord `export MSYS_NO_PATHCONV=1`, sinon il transforme les adresses comme `/ip4/…` en chemins de fichiers. `root init` demande une phrase secrète qui chiffre la clé du root ; les scripts peuvent la mettre dans `ALLIGATOR_PASSPHRASE`. La commande parle allemand sur les systèmes allemands et anglais partout ailleurs ; les sorties montrées ici sont en anglais.",
+		steps: "Pas à pas",
+		test: "Essayer",
+		stop: "Arrêter et nettoyer",
+		stopText: "Appuyez sur Ctrl+C dans chaque terminal qui exécute un nœud. Les dossiers contiennent des secrets : `node.seed`, `*.root`, `admin.seed` et les fichiers de jetons, ainsi que, à côté de chaque node.json, les dossiers que le nœud crée (`audit/`, `held/`, `revocations/`, `roots/`, `tokens/`). Ne les versionnez jamais ; un `.gitignore` pour le projet :",
+		output: "Sortie",
+		terminal: "Terminal {n}",
 		readOn: "Pour aller plus loin",
 		inRepo: "Dans le dépôt :",
 		items: {
 			"first-node": {
 				title: "Votre premier nœud",
-				summary: "Créer une racine, configurer un nœud et le démarrer avec la commande alligator.",
-				intro: "Un nœud offre des méthodes à ses pairs. La racine est votre clé maîtresse : les nœuds lui font confiance, et les jetons qu’elle signe décident qui peut appeler quoi. La commande alligator configure les deux et démarre le nœud avec le moteur de votre choix (rust, node ou go).",
-				outline: [
-					"Installer la commande alligator.",
-					"Créer une racine et conserver sa phrase secrète en lieu sûr.",
-					"Configurer un nœud : clé d’application, adresses d’écoute, racine de confiance.",
-					"Démarrer le nœud et consulter ses méthodes avec $describe.",
-					"Émettre un jeton et un ticket pour qu’un deuxième appareil puisse se connecter.",
+				summary: "Créer un root et un nœud, le démarrer et laisser un deuxième appareil l’appeler.",
+				intro: "Un nœud offre des méthodes à ses pairs. Le root est votre clé maîtresse : les nœuds lui font confiance, et les jetons qu’il signe décident qui peut appeler quoi. Ici, vous créez les deux avec la commande alligator, démarrez le nœud, l’examinez et laissez entrer un deuxième appareil.",
+				needs: ["La commande `alligator`, rien d’autre : ce nœud n’a que ses méthodes intégrées."],
+				steps: [
+					{
+						title: "Créer un root",
+						text: "`root init` demande une phrase secrète et enregistre la clé du root chiffrée dans `my-net.root` ; à côté, `my-net.root.id` contient l’ID public du root (`bq…`). Gardez la phrase secrète : il la faut pour émettre des jetons.",
+					},
+					{
+						title: "Créer le nœud",
+						text: "`node init` écrit `node.seed` (la clé secrète du nœud), `node.json` (ses réglages) et `access.datalog` (les droits des groupes). La clé d’application sépare votre réseau des autres : seuls les nœuds avec la même clé d’application peuvent se parler.",
+					},
+					{
+						title: "Regarder node.json et le vérifier",
+						text: "`mode: closed` ne laisse entrer que les pairs qui ont un jeton valide d’un des `roots`. `listen` contient les adresses sous forme de multiaddr ; 127.0.0.1 garde le nœud sur cet ordinateur. `node check` signale toutes les erreurs d’un coup.",
+					},
+					{
+						title: "Démarrer le nœud",
+						text: "Le nœud tourne jusqu’à ce que vous l’arrêtiez. En plus de son adresse réseau, il écoute sur un pipe local (sous Linux et macOS, un fichier socket) : les commandes sur le même ordinateur l’y atteignent sans jeton.",
+					},
+					{
+						title: "Examiner le nœud en marche",
+						text: "Ouvrez un deuxième terminal dans le dossier au-dessus de `first-node`. Un nœud sans méthodes propres n’offre que ses méthodes intégrées `admin.` et `node.` ; les tutoriels sur les méthodes ajoutent les vôtres.",
+					},
+					{
+						title: "Un deuxième appareil : son ID de pair",
+						text: "Le deuxième appareil est un troisième terminal dans le même dossier parent ; sur un vrai deuxième ordinateur, c’est pareil. `node whoami` crée son identité (`admin.seed`) et affiche son ID de pair.",
+					},
+					{
+						title: "Un jeton pour le deuxième appareil",
+						text: "De retour dans le terminal 2 : le root signe un jeton qui permet à ce seul pair d’appeler `admin.status` pendant sept jours. Sans `--file`, la commande cherche `root.root`.",
+					},
+					{
+						title: "Le ticket du nœud",
+						text: "Un ticket (`alg1…`) contient l’ID de pair et les adresses du nœud, pour le partager en texte ou en QR code (`--qr`). Le deuxième appareil le lit avec `ticket show`.",
+					},
+				],
+				test: [
+					{
+						title: "Appeler le nœud depuis le deuxième appareil",
+						text: "Par le réseau, avec l’ID de pair et l’adresse du ticket, le jeton et la clé d’application :",
+					},
+					{
+						title: "Une méthode sans droit est refusée",
+						text: "Le jeton n’autorise que `admin.status`, donc le nœud répond `403`. Son journal d’audit enregistre le refus.",
+					},
 				],
 			},
 			"methods-typescript": {
 				title: "Méthodes en TypeScript",
-				summary: "Offrir vos propres méthodes depuis un module que le nœud charge.",
-				intro: "Les méthodes sont de simples fonctions avec un nom, un numéro et une description de leurs arguments. Un nœud démarré avec --module les charge depuis un fichier TypeScript ; aucune étape de compilation n’est nécessaire.",
-				outline: [
-					"Écrire un module qui exporte une liste methods.",
-					"Décrire arguments et résultats pour que les appelants puissent les vérifier ($describe).",
-					"Démarrer le nœud avec alligator run node.json --module methods.ts.",
-					"Appeler la méthode depuis un autre nœud et accorder le droit correspondant.",
+				summary: "Écrire des méthodes et un flux en TypeScript, les faire offrir par un nœud, les appeler et les tester.",
+				intro: "Les méthodes sont de simples fonctions avec un nom, un numéro et une description de leurs arguments. Un nœud démarré avec `--module` les charge depuis un fichier TypeScript ; aucune étape de build n’est nécessaire.",
+				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent et la bibliothèque TypeScript."],
+				steps: [
+					{
+						title: "Créer un projet",
+						text: "Le nœud charge votre module avec la bibliothèque de ce dossier ; il lui faut donc un `package.json` avec `type: module`.",
+					},
+					{ title: "Créer un root et un nœud", text: "Comme pour le premier nœud : un root et un nœud qui lui fait confiance." },
+					{
+						title: "Écrire les méthodes",
+						text: "`echo` est un appel : une réponse par appel. `count` est une source : elle envoie des éléments, puis un résultat. Les ID 0 à 7 appartiennent au protocole. `describe` indique aux appelants les arguments et le résultat ; le nœud vérifie chaque appel avant que votre handler ne s’exécute.",
+					},
+					{ title: "Démarrer le nœud avec le module", text: "Le nœud offre maintenant deux méthodes à lui." },
+					{ title: "Regarder les méthodes", text: "Dans un deuxième terminal, dans le même dossier. `--schema` montre aussi arguments et résultats." },
+					{
+						title: "Les appeler",
+						text: "Les arguments sont du JSON quand c’est possible, sinon du texte. Une source affiche ses éléments ligne par ligne, puis son résultat. Les autres pairs appellent de la même façon par le réseau avec un jeton : voir le premier nœud.",
+					},
+				],
+				test: [
+					{
+						title: "Les mauvais arguments sont refusés",
+						text: "`42` est un nombre, pas un texte, et `count` accepte au plus 100 : le nœud répond `400` avant que le handler ne s’exécute.",
+					},
+					{
+						title: "Un test automatique",
+						text: "Le test démarre un nœud avec vos méthodes et un appelant dans un seul processus, avec des clés de test fixes, et les appelle par 127.0.0.1.",
+					},
 				],
 			},
 			"methods-go": {
 				title: "Méthodes en Go",
-				summary: "Un service avec des méthodes en Go, servi par votre propre programme.",
-				intro: "En Go, un service est une liste de méthodes avec des handlers qui reçoivent un contexte et la requête. Votre programme le sert sur un listener avec la configuration du nœud.",
-				outline: [
-					"Ajouter le module alligator.is/go.",
-					"Créer un service avec alligator.NewService.",
-					"Le servir sur un listener TCP avec la configuration du nœud.",
-					"L’appeler depuis TypeScript ou Rust : les trois langages se parlent.",
+				summary: "Un nœud en Go avec vos propres méthodes et codes d’erreur, appelé par la commande et testé avec go test.",
+				intro: "En Go, votre programme est le nœud : il charge node.json et offre une liste de méthodes, chacune un handler qui reçoit un contexte et la requête.",
+				needs: ["La commande `alligator`.", "Go 1.27 ou plus récent."],
+				steps: [
+					{ title: "Créer un projet", text: "`go get alligator.is/go` ajoute la bibliothèque (paquet `alligator`)." },
+					{ title: "Créer un root et un nœud", text: "Comme pour le premier nœud : un root et un nœud qui lui fait confiance." },
+					{
+						title: "Écrire le programme",
+						text: "`add` et `div` prennent deux entiers non signés ; grâce au schéma dans `Describe`, le nœud refuse tout le reste avant que le handler ne s’exécute. `div` renvoie sa propre erreur avec le code 1000. `RunNode` démarre le nœud depuis node.json avec vos méthodes.",
+					},
+					{ title: "Le lancer", text: "Le programme affiche son ID de pair et ses adresses, et tourne jusqu’à Ctrl+C." },
+					{ title: "Appeler les méthodes", text: "Dans un deuxième terminal, dans le même dossier, par le pipe ou le socket local." },
+					{
+						title: "Les erreurs et leurs codes",
+						text: "À partir de 1000, ce sont vos propres codes. 400 vient du schéma, 404 signifie que cette méthode n’existe pas.",
+					},
+				],
+				test: [
+					{
+						title: "Un test automatique",
+						text: "Deux nœuds dans un test, avec des clés de test fixes et sans node.json : un fournisseur avec vos méthodes et un appelant.",
+					},
 				],
 			},
 			"methods-rust": {
 				title: "Méthodes en Rust",
-				summary: "Un service avec des handlers asynchrones en Rust sur Tokio.",
-				intro: "En Rust, la crate alligator-is (alligator dans le code) construit un service à partir de méthodes avec des handlers asynchrones et le sert sur un listener Tokio.",
-				outline: [
-					"Ajouter la crate alligator-is.",
-					"Créer un service avec create_service et des handlers asynchrones.",
-					"Le servir sur un TcpListener.",
-					"Renvoyer des erreurs avec des codes que l’appelant comprend.",
+				summary: "Un nœud en Rust sur Tokio avec vos propres méthodes et codes d’erreur, appelé par la commande et testé avec cargo test.",
+				intro: "En Rust, votre programme est le nœud : la crate alligator-is (`alligator` dans le code) charge node.json et offre vos méthodes avec des handlers asynchrones.",
+				needs: ["La commande `alligator`.", "Rust 1.85 ou plus récent."],
+				steps: [
+					{
+						title: "Créer un projet",
+						text: "En plus de la bibliothèque : Tokio pour le code asynchrone et Ctrl+C, et `serde_json` pour écrire le schéma en JSON.",
+					},
+					{ title: "Créer un root et un nœud", text: "Comme pour le premier nœud : un root et un nœud qui lui fait confiance." },
+					{
+						title: "Écrire le programme",
+						text: "`add` et `div` prennent deux entiers non signés ; grâce au schéma dans `describe`, le nœud refuse tout le reste avant que le handler ne s’exécute. `div` renvoie sa propre erreur avec le code 1000. `run_node` démarre le nœud depuis node.json avec vos méthodes.",
+					},
+					{ title: "Le lancer", text: "La première compilation prend quelques minutes. Le programme affiche son ID de pair et ses adresses, et tourne jusqu’à Ctrl+C." },
+					{ title: "Appeler les méthodes", text: "Dans un deuxième terminal, dans le même dossier, par le pipe ou le socket local." },
+					{
+						title: "Les erreurs et leurs codes",
+						text: "À partir de 1000, ce sont vos propres codes. 400 vient du schéma, 404 signifie que cette méthode n’existe pas.",
+					},
+				],
+				test: [
+					{
+						title: "Un test automatique",
+						text: "Deux nœuds dans un test, avec des clés de test fixes et sans node.json : un fournisseur avec vos méthodes et un appelant. `main.rs` déclare déjà le module `tests`.",
+					},
 				],
 			},
 			streams: {
 				title: "Flux",
-				summary: "Une seule primitive pour l’appel, la notification et les flux source, sink et duplex.",
-				intro: "Chaque appel a des arguments, un résultat et, au choix, un flux entrant, sortant ou les deux. Les crédits empêchent un émetteur rapide de submerger un récepteur lent ; un appel peut être annulé et a un délai.",
-				outline: [
-					"Un appel simple et une notification sans réponse.",
-					"Une source : le fournisseur envoie des éléments, l’appelant les lit avec des crédits.",
-					"Un sink : l’appelant envoie des éléments, le fournisseur renvoie un résultat.",
-					"Un flux duplex, et comment l’annulation et les délais y mettent fin.",
+				summary: "Appel, notify, source, sink et duplex : une méthode de chaque sorte, appelée depuis la ligne de commande, avec annulation, délai et crédits.",
+				intro: "Chaque appel a des arguments et un résultat, et éventuellement un flux d’éléments entrant, sortant, ou les deux. Les crédits empêchent un émetteur rapide de submerger un récepteur lent ; un appel peut être annulé et a un délai.",
+				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent et la bibliothèque TypeScript."],
+				steps: [
+					{
+						title: "Lancer l’exemple du dépôt",
+						text: "Un programme avec un fournisseur et un appelant qui utilise les cinq sortes. Le même exemple existe en Go (`go run ./examples/streams` dans `go`) et en Rust (`cargo run --example streams`).",
+					},
+					{ title: "Créer un projet, un root et un nœud", text: "Comme pour les méthodes en TypeScript." },
+					{
+						title: "Écrire une méthode de chaque sorte",
+						text: "`kind` dit ce qui circule : un appel (par défaut), notify (pas de réponse), source (le nœud envoie des éléments), sink (l’appelant envoie des éléments) ou duplex (les deux). `slow` a un délai : `timeoutS: 2`. Le module écrit avec `console.error`, qui s’affiche dans le terminal du nœud.",
+					},
+					{ title: "Démarrer le nœud", text: "" },
+					{
+						title: "Appel et notify",
+						text: "Un notify ne reçoit pas de réponse ; sa ligne apparaît dans le terminal 1 : `log: hello without reply`.",
+					},
+					{ title: "Source", text: "Le nœud envoie les éléments ; la commande affiche chacun sur une ligne, puis le résultat." },
+					{
+						title: "Sink",
+						text: "La commande envoie chaque ligne de son entrée comme élément, ici les nombres de 1 à 100, et affiche le résultat.",
+					},
+					{ title: "Duplex", text: "Les deux envoient : chaque texte entre, revient en majuscules, et le résultat les compte." },
+					{
+						title: "Annuler",
+						text: "Lancez une source lente (500 ms entre les éléments) et appuyez sur Ctrl+C dans le terminal 2. Le nœud arrête le handler ; le terminal 1 affiche `count: cancelled by the caller`.",
+					},
+					{
+						title: "Délai",
+						text: "`slow` peut prendre au plus 2 secondes. Ensuite, le nœud termine l’appel avec `504`.",
+					},
+					{
+						title: "Crédits",
+						text: "Chaque sens d’un flux commence avec 16 crédits ; le lecteur en accorde d’autres à mesure qu’il traite les éléments. Ce programme lit un élément toutes les 100 ms et montre que l’émetteur rapide attend.",
+					},
+				],
+				test: [
+					{
+						title: "Cas d’erreur",
+						text: "Un argument faux, un argument manquant et une méthode inconnue :",
+					},
 				],
 			},
 			invitations: {
 				title: "Invitations",
-				summary: "Donner des droits à un autre appareil par lien ou code QR au lieu de copier des jetons.",
-				intro: "Une invitation (ali1…, aussi en code QR ou en lien alligator://invite/…) contient un code à usage unique. L’appareil qui l’utilise reçoit les droits des groupes choisis ; les deux côtés peuvent confirmer avec un nombre affiché sur chacun.",
-				outline: [
-					"Activer les invitations sur le nœud et choisir les groupes qu’elles peuvent donner.",
-					"Créer une invitation et la transmettre.",
-					"L’accepter sur l’autre appareil et comparer les nombres.",
-					"Lier vos propres appareils, et révoquer une invitation.",
+				summary: "Donner des droits à un autre appareil par une invitation au lieu de copier des jetons, la confirmer par un nombre et la révoquer.",
+				intro: "Une invitation (`ali1…`, aussi en QR code ou en lien `alligator://invite/…`) contient un code à usage unique. L’appareil qui l’utilise reçoit les droits des groupes choisis ; avec `--confirm`, les deux côtés affichent un nombre à comparer.",
+				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent et la bibliothèque TypeScript : le groupe a besoin d’une méthode à appeler."],
+				steps: [
+					{
+						title: "Créer le nœud A",
+						text: "Le nœud A n’a pas besoin de votre root : il crée son propre root d’invitation pour les jetons qu’il donne.",
+					},
+					{
+						title: "Activer les invitations",
+						text: "Modifiez `node-a/node.json` : `invite.groups` liste les groupes qu’une invitation peut donner. `announce` indique l’adresse qui entre dans l’invitation ; sur un réseau local, l’adresse locale, sur 127.0.0.1 celle-ci.",
+					},
+					{
+						title: "Une méthode et le droit du groupe",
+						text: "Les groupes reçoivent leurs droits dans `access.datalog` : les membres de `friends` peuvent appeler `echo`.",
+					},
+					{ title: "Démarrer le nœud A", text: "" },
+					{
+						title: "Créer une invitation",
+						text: "Dans un deuxième terminal, dans `node-a`. `--confirm` vous laisse vérifier chaque utilisation, `--net` met la clé d’application dans l’invitation. Elle peut être utilisée une fois dans les 24 heures ; le code n’existe que dans ce texte.",
+					},
+					{ title: "Attendre l’utilisation", text: "`invite confirm` affiche chaque utilisation qui attend votre réponse." },
+					{
+						title: "L’accepter sur l’autre appareil",
+						text: "Dans un troisième terminal : `node init --invite` crée le nœud B avec la clé d’application de l’invitation et l’utilise. Il affiche un nombre de comparaison.",
+					},
+					{
+						title: "Comparer les nombres",
+						text: "Le terminal 2 affiche le même nombre. S’il correspond, répondez `y`. Le nœud B détient maintenant un jeton pour le groupe `friends` dans `node-b/held/` ; les programmes du nœud B l’utilisent quand ils appellent le nœud A.",
+					},
+					{
+						title: "Vos propres appareils",
+						text: "`--device` invite un de vos appareils : les deux nœuds échangent leurs roots d’invitation et peuvent appeler les groupes l’un de l’autre.",
+					},
+				],
+				test: [
+					{ title: "Lister les invitations", text: "Appuyez sur Ctrl+C dans le terminal 2 pour terminer `invite confirm`. La liste montre qui a utilisé l’invitation." },
+					{ title: "La révoquer", text: "Le jeton du nœud B cesse de fonctionner immédiatement." },
 				],
 			},
 			"load-balancing": {
 				title: "Répartition de charge",
-				summary: "Répartir les appels entre les nœuds qui offrent la même méthode.",
-				intro: "Les nœuds peuvent annoncer leur charge (CPU, GPU, mémoire, bande passante). Un appel réparti choisit un fournisseur selon la charge et les besoins de l’appel (obligatoire, souhaitable, important), et peut être limité à des groupes et des zones comme zone:ch.",
-				outline: [
-					'Activer les rapports de charge avec "load": true dans node.json.',
-					"Offrir la même méthode sur plusieurs nœuds.",
-					"L’appeler de façon répartie en indiquant les besoins de l’appel.",
-					"Limiter le choix à un groupe ou à une zone.",
+				summary: "Trois nœuds offrent la même méthode ; les appels vont à celui qui a le plus de place, à un groupe ou à une zone.",
+				intro: "Les nœuds peuvent annoncer leur charge. Un appel réparti choisit un fournisseur selon la charge et selon ce dont l’appel a besoin (must, should, important), et peut être limité à des groupes et à des zones comme `zone:ch`.",
+				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent et la bibliothèque TypeScript."],
+				steps: [
+					{ title: "Créer un projet et un root", text: "" },
+					{ title: "Créer trois nœuds", text: "Même root, même clé d’application, un dossier et un port chacun." },
+					{
+						title: "Activer les rapports de charge",
+						text: "Ajoutez `\"load\": true` dans `a/node.json`, `b/node.json` et `c/node.json`. Sans cela, un nœud n’annonce rien.",
+					},
+					{ title: "Écrire la méthode", text: "La même méthode sur chaque nœud ; elle répond avec le nom du dossier de son nœud." },
+					{ title: "Démarrer les trois nœuds", text: "Un terminal chacun, tous dans le dossier `lb`." },
+					{
+						title: "Voir le classement",
+						text: "Dans un quatrième terminal. `--candidates` montre dans quel ordre les nœuds seraient choisis, et pourquoi : coût, part libre, appels ouverts, CPU, RAM, bande passante, groupes.",
+					},
+					{
+						title: "Répartir les appels",
+						text: "`cost` (par défaut) choisit selon la charge, `roundRobin` à tour de rôle, `key` envoie la même clé au même nœud.",
+					},
+					{
+						title: "Dire ce dont l’appel a besoin",
+						text: "`must` écarte des nœuds, `should` les classe, `important` pondère ce qui compte. Ici aucun nœud n’a de GPU, donc l’appel est refusé.",
+					},
+					{
+						title: "Limiter le choix à une zone",
+						text: "Une zone est un groupe que le nœud prouve avec un jeton du root. Prenez l’ID de pair de chaque nœud dans `node status`, émettez les jetons et déposez-les dans les nœuds ; ensuite `--group` limite le choix.",
+					},
+				],
+				test: [
+					{
+						title: "Un nœud tombe",
+						text: "Appuyez sur Ctrl+C dans le terminal 1 (nœud a) : les appels vont à b et c.",
+					},
 				],
 			},
 			browser: {
 				title: "Dans le navigateur via WebSocket",
 				summary: "Une page web statique se connecte à un nœud et appelle ses méthodes, flux compris.",
-				intro: "La bibliothèque TypeScript fonctionne aussi dans le navigateur. Une page se connecte via WebSocket avec un ticket et un jeton ; elle ne détient aucune clé racine. Un nœud derrière https a besoin de /tls/ws ou d’un proxy inverse avec TLS.",
-				outline: [
-					"Faire écouter le nœud sur /ws et autoriser l’origine de la page (ws.origins).",
-					"Construire la bibliothèque pour le navigateur et servir la page.",
-					"Émettre un ticket et un jeton pour l’ID de pair de la page.",
-					"Se connecter, appeler echo et lire le flux count.",
+				intro: "La bibliothèque TypeScript fonctionne aussi dans les navigateurs. Une page se connecte via WebSocket avec un ticket et un jeton ; elle ne détient aucune clé de root. Un nœud derrière https a besoin de `/tls/ws` ou d’un reverse proxy avec TLS.",
+				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent, git, Python (ou un autre serveur web statique) et un navigateur."],
+				steps: [
+					{
+						title: "Construire la bibliothèque et la page",
+						text: "La bibliothèque devient du JavaScript simple sans bundler ; la page est l’exemple du dépôt.",
+					},
+					{
+						title: "Créer le nœud",
+						text: "Dans son propre dossier, pour que le serveur web ne serve jamais `node.seed` ni le root. `/ws` est l’adresse WebSocket.",
+					},
+					{
+						title: "Autoriser l’origine de la page",
+						text: "Ajoutez `ws.origins` dans `node/node.json` ; sans cela, le nœud refuse tout navigateur.",
+					},
+					{ title: "Démarrer le nœud", text: "" },
+					{ title: "Servir la page", text: "Dans un deuxième terminal. Seulement sur 127.0.0.1." },
+					{ title: "Créer un ticket", text: "Dans un troisième terminal, avec l’adresse WebSocket seulement." },
+					{
+						title: "Un jeton pour la page",
+						text: "Ouvrez exactement `http://localhost:8080/` (`127.0.0.1` serait une autre origine). Collez le ticket ; la page affiche son propre ID de pair. Émettez un jeton pour lui, collez-le (`alt1…`) et appuyez sur Connect. Ne rechargez pas la page : son identité jetable changerait et le jeton ne conviendrait plus.",
+					},
+				],
+				test: [
+					{ title: "Appeler echo", text: "La page liste les méthodes du nœud. Choisissez `echo`, saisissez `[\"hello\"]` et appuyez sur Call." },
+					{ title: "Lire un flux et l’annuler", text: "Choisissez `count`, saisissez `[20]`, appuyez sur Call, puis sur Cancel." },
 				],
 			},
 		},

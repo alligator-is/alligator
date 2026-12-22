@@ -328,6 +328,12 @@ pre code {
 	font-weight: 700;
 }
 
+/* A tutorial step starts with its heading, level with the step's number. */
+.steps > li > section > h3:first-child {
+	margin-top: 0;
+	line-height: 1.8;
+}
+
 .tag {
 	display: inline-flex;
 	align-items: center;

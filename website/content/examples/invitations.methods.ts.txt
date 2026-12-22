@@ -1,0 +1,9 @@
+// Methods this node offers (alligator run node.json --module methods.ts).
+export const methods = [
+	{
+		name: "echo",
+		id: 8,
+		describe: { desc: "returns the argument", args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },
+		handler: (c: { args: unknown[] }) => c.args[0],
+	},
+];

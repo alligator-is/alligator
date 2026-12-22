@@ -1,0 +1,73 @@
+// adder is a node with two own methods, add and div. Its keys, addresses and
+// trusted roots come from node.json.
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+
+	alligator "alligator.is/go"
+)
+
+// uint2 describes the arguments of add and div: exactly two unsigned integers.
+// The node checks every call against it before the handler runs.
+var uint2 = map[string]any{"t": "tuple", "elems": []any{
+	map[string]any{"t": "uint"},
+	map[string]any{"t": "uint"},
+}}
+
+// methods are the node's own methods. IDs start at 8; lower ones belong to the protocol.
+func methods() []alligator.ServiceMethod {
+	return []alligator.ServiceMethod{
+		{
+			Name:     "add",
+			ID:       8,
+			Describe: map[string]any{"desc": "adds two numbers", "args": uint2, "result": map[string]any{"t": "uint"}},
+			Handler: func(_ context.Context, r alligator.Request) (any, error) {
+				return r.Args[0].(uint64) + r.Args[1].(uint64), nil
+			},
+		},
+		{
+			Name:     "div",
+			ID:       9,
+			Describe: map[string]any{"desc": "divides a by b", "args": uint2, "result": map[string]any{"t": "uint"}},
+			Handler: func(_ context.Context, r alligator.Request) (any, error) {
+				a, b := r.Args[0].(uint64), r.Args[1].(uint64)
+				if b == 0 {
+					// Own error codes start at 1000; the caller gets code and text.
+					return nil, alligator.NewCallError(1000, "division by zero")
+				}
+				return a / b, nil
+			},
+		},
+	}
+}
+
+func main() {
+	config := "node.json"
+	if len(os.Args) > 1 {
+		config = os.Args[1]
+	}
+	n, err := alligator.RunNode(config, alligator.RunOptions{
+		Methods: methods(),
+		OnHandlerError: func(method string, err error) {
+			log.Printf("handler %s: %v", method, err)
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("peer", n.Peer)
+	for _, a := range n.Addresses {
+		fmt.Println("listening on", a)
+	}
+
+	// Run until Ctrl+C, then close connections and listeners.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	<-ctx.Done()
+	alligator.CloseNode(n)
+}

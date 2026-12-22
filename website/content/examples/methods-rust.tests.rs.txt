@@ -1,0 +1,79 @@
+//! Two nodes in one test: a provider with methods() and a caller, with fixed
+//! test keys and without node.json.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use alligator::*;
+use tokio::net::TcpListener;
+
+use super::methods;
+
+static CALLER: [u8; 32] = [1; 32];
+static PROVIDER: [u8; 32] = [2; 32];
+
+fn handshake<'a>(seed: &'a [u8; 32], remote: Option<&'a PeerId>) -> HandshakeConfig<'a> {
+    HandshakeConfig {
+        profile: Profile::Pq,
+        app_key: "test",
+        seed,
+        remote,
+        ephemeral: None,
+        keys: None,
+        kem_random: None,
+    }
+}
+
+/// Starts a provider on a free port and returns a connection to it.
+async fn connect() -> RpcConn {
+    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = ln.local_addr().unwrap().to_string();
+    let cfg = NodeConfig {
+        handshake: handshake(&PROVIDER, None),
+        accept: AcceptOptions {
+            timeout: Duration::from_secs(10),
+            failure_delay: Duration::ZERO,
+        },
+        hello: Hello::default(),
+        limits: DEFAULT_LIMITS,
+        rpc: Arc::new(RpcConfig::default),
+        on_conn: None,
+    };
+    let service = create_service(methods()).unwrap();
+    tokio::spawn(serve_listener(ln, service, cfg));
+
+    let remote = create_identity(&PROVIDER, Profile::Pq).unwrap().peer_id;
+    let sc = connect_hello(&addr, &handshake(&CALLER, Some(&remote)), &Hello::default())
+        .await
+        .unwrap();
+    serve_rpc(sc, None, RpcConfig::default())
+}
+
+fn int(n: i128) -> Value {
+    Value::Int(n)
+}
+
+#[tokio::test]
+async fn add() {
+    let conn = connect().await;
+    let r = call(&conn, "add", vec![int(2), int(3)]).await.unwrap();
+    assert_eq!(r, int(5));
+    close_rpc(&conn);
+}
+
+#[tokio::test]
+async fn errors() {
+    let conn = connect().await;
+    let cases = [
+        ("div", vec![int(1), int(0)], 1000), // own error of the handler
+        ("add", vec![int(2), Value::Text("x".into())], 400), // the schema rejects the text
+        ("add", vec![int(2)], 400),          // an argument is missing
+        ("mul", vec![int(2), int(3)], 404),  // no such method
+    ];
+    for (method, args, code) in cases {
+        let err = call(&conn, method, args).await.unwrap_err();
+        println!("{method}: {err}");
+        assert_eq!(err.code, code, "{method}");
+    }
+    close_rpc(&conn);
+}

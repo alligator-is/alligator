@@ -1,0 +1,36 @@
+// The methods of this node: alligator run node.json --module methods.ts
+import { KIND, type ServiceMethod } from "alligator"
+
+export const methods: ServiceMethod[] = [
+	{
+		// A call: one answer per call.
+		name: "echo",
+		id: 8, // 0–7 belong to the protocol; your own methods start at 8
+		describe: {
+			desc: "returns the text it gets",
+			args: { t: "tuple", elems: [{ t: "str" }] },
+			result: { t: "str" },
+		},
+		handler: (c) => c.args[0],
+	},
+	{
+		// A source stream: many items, then one result.
+		name: "count",
+		id: 9,
+		kind: KIND.output,
+		describe: {
+			desc: "counts from 1 to n, one item every 200 ms",
+			args: { t: "tuple", elems: [{ t: "uint", max: 100 }] },
+			item: { t: "uint" },
+			result: { t: "str" },
+		},
+		stream: async (c, _input, output, signal) => {
+			const n = Number(c.args[0])
+			for (let i = 1; i <= n && !signal.aborted; i++) {
+				await output(i)
+				await new Promise((r) => setTimeout(r, 200))
+			}
+			return `${n} counted`
+		},
+	},
+]

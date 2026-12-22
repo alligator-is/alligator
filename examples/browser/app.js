@@ -21,7 +21,7 @@ import {
 	throwawayIdentity,
 } from "./lib/alligator/browser.js";
 
-const KIND = ["Aufruf", "Sink", "Source", "Duplex", "Notify"];
+const KIND = ["call", "sink", "source", "duplex", "notify"];
 const $ = (id) => document.getElementById(id);
 const out = $("out");
 let identity = throwawayIdentity();
@@ -61,7 +61,7 @@ $("forget").addEventListener("click", async () => {
 	await forgetIdentity();
 	identity = $("keep").checked ? await storedIdentity() : throwawayIdentity();
 	await showPeer();
-	log("Identität vergessen, neue Peer-ID");
+	log("identity forgotten, new peer ID");
 });
 $("ticket").addEventListener("input", showPeer);
 
@@ -70,13 +70,13 @@ $("connect").addEventListener("click", async () => {
 		$("connect").disabled = true;
 		const tokens = $("tokens").value.split(/\s+/).filter(Boolean);
 		conn = await connectBrowser({ appKey: $("appKey").value.trim(), ticket: $("ticket").value.trim(), tokens, identity });
-		log(`verbunden mit ${peerIdText(conn.sc.remotePeerId)}`);
+		log(`connected to ${peerIdText(conn.sc.remotePeerId)}`);
 		log(show(await describe(conn)));
 		methods = await remoteManifest(conn);
 		$("method").replaceChildren(...methods.map((m) => new Option(`${m.name} (${KIND[m.kind] ?? m.kind})`, m.name)));
 		for (const id of ["method", "call", "close"]) $(id).disabled = false;
 	} catch (e) {
-		log(`Fehler: ${e.message}`, "error");
+		log(`error: ${e.message}`, "error");
 		$("connect").disabled = false;
 	}
 });
@@ -86,7 +86,7 @@ $("close").addEventListener("click", () => {
 	conn = undefined;
 	for (const id of ["method", "call", "close", "cancel"]) $(id).disabled = true;
 	$("connect").disabled = false;
-	log("getrennt");
+	log("disconnected");
 });
 
 $("call").addEventListener("click", async () => {
@@ -116,7 +116,7 @@ $("call").addEventListener("click", async () => {
 			log(`${m.name} → ${show(await streamResult(s, running.signal))}`);
 		}
 	} catch (e) {
-		log(`${m.name}: ${e.name === "AbortError" ? "abgebrochen" : e.message}`, "error");
+		log(`${m.name}: ${e.name === "AbortError" ? "cancelled" : e.message}`, "error");
 	} finally {
 		$("cancel").disabled = true;
 	}

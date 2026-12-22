@@ -1,0 +1,87 @@
+// One method of each call kind, loaded by: alligator run node.json --module streams.ts
+import { callError, KIND, type ServiceMethod } from "alligator"
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const int = { t: "int" }
+const str = { t: "str" }
+
+export const methods: ServiceMethod[] = [
+	// kind 0, call: arguments → result
+	{
+		name: "add",
+		id: 8,
+		describe: { desc: "adds two numbers", args: { t: "tuple", elems: [int, int] }, result: int },
+		handler: (c) => (c.args[0] as number) + (c.args[1] as number),
+	},
+	// kind 4, notify: arguments, no answer
+	{
+		name: "log",
+		id: 9,
+		kind: KIND.notify,
+		describe: { desc: "writes a line on the node", args: { t: "tuple", elems: [str] } },
+		handler: (c) => {
+			console.error(`log: ${c.args[0]}`)
+			return null
+		},
+	},
+	// kind 2, source: the node sends items, then a result
+	{
+		name: "count",
+		id: 10,
+		kind: KIND.output,
+		describe: {
+			desc: "counts from 1 to n, waiting ms between items",
+			args: { t: "tuple", elems: [int, { t: "int", opt: true }] },
+			item: int,
+			result: str,
+		},
+		stream: async (c, _input, output, signal) => {
+			const n = c.args[0] as number
+			const ms = (c.args[1] as number | undefined) ?? 0
+			signal.addEventListener("abort", () => console.error(`count: cancelled by the caller`))
+			for (let i = 1; i <= n; i++) {
+				await output(i)
+				if (ms > 0) await sleep(ms)
+			}
+			return `${n} counted`
+		},
+	},
+	// kind 1, sink: the caller sends items, the node returns a result
+	{
+		name: "sum",
+		id: 11,
+		kind: KIND.input,
+		describe: { desc: "adds up the numbers sent", args: { t: "tuple", elems: [] }, input: int, result: int },
+		stream: async (_c, input) => {
+			let sum = 0
+			for await (const v of input) sum += v as number
+			return sum
+		},
+	},
+	// kind 3, duplex: both send
+	{
+		name: "upper",
+		id: 12,
+		kind: KIND.duplex,
+		describe: { desc: "sends each text back in capitals; result: how many", args: { t: "tuple", elems: [] }, result: int },
+		stream: async (_c, input, output) => {
+			let n = 0
+			for await (const v of input) {
+				if (typeof v !== "string") throw callError(1000, "text only")
+				await output(v.toUpperCase())
+				n++
+			}
+			return n
+		},
+	},
+	// kind 0 with a deadline: ends with ERROR 504 after 2 s
+	{
+		name: "slow",
+		id: 13,
+		describe: { desc: "waits ms, then answers; at most 2 s", args: { t: "tuple", elems: [int] }, result: str, timeoutS: 2 },
+		handler: async (c) => {
+			await sleep(c.args[0] as number)
+			return "done"
+		},
+	},
+]

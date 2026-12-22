@@ -1,0 +1,26 @@
+// The same method on every node: answers with the name of the node's folder (a, b, c).
+// Loaded by: alligator run a/node.json --module work.ts
+import { basename, dirname, resolve } from "node:path"
+import type { ServiceMethod } from "alligator"
+
+// The engine is started as: node <engine> <path of node.json> --module work.ts
+const name = basename(dirname(resolve(process.argv[2] ?? "node.json")))
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+export const methods: ServiceMethod[] = [
+	{
+		name: "work",
+		id: 8,
+		describe: {
+			desc: "does 100 ms of work and says which node did it",
+			args: { t: "tuple", elems: [] },
+			result: { t: "str" },
+			idempotent: true,
+		},
+		handler: async () => {
+			await sleep(100)
+			console.error(`work done on ${name}`)
+			return `answered by ${name}`
+		},
+	},
+]

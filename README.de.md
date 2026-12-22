@@ -511,3 +511,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `"connect": false` schaltet die Suche ab. Neue Grenze `limits.holds`. `admin.status` und
   `alligator node status` zeigen die dauerhaften Peers, die App eine Kachel dafür.
   Reservierungen bei Relays laufen über den Verbindungsmanager. SPEC 0.102.
+- Anleitungen auf der Website: Die Beispiele zeigen jetzt Schritt für Schritt, was man
+  braucht, jeden Befehl mit Terminal, jede Datei, die echte Ausgabe, wie man es ausprobiert und
+  was nie eingecheckt werden darf, in fünf Sprachen. Jeder Schritt lief gegen den aktuellen Code;
+  das Browser-Beispiel ist englisch und im Browser geprüft. Die Befunde dabei stehen in
+  PLANUNG unter BA (u. a. BA1: das npm-Paket muss JavaScript statt `.ts` ausliefern).

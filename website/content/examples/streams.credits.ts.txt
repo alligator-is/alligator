@@ -1,0 +1,43 @@
+// Credits: a fast source and a slow reader in one process. Run: node credits.ts
+import { randomBytes } from "node:crypto"
+import type { AddressInfo } from "node:net"
+import { closeRpc, connectHello, createIdentity, createService, KIND, serveNode, serveRpc, source, type RpcConn } from "alligator"
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+let sent = 0
+
+// Provider: sends 40 items as fast as the credits allow.
+const service = createService([
+	{
+		name: "count",
+		id: 8,
+		kind: KIND.output,
+		stream: async (_c, _input, output) => {
+			for (let i = 1; i <= 40; i++) {
+				await output(i) // waits while the reader has granted no credit
+				sent = i
+			}
+			return "40 counted"
+		},
+	},
+])
+const providerSeed = randomBytes(32)
+const conns: RpcConn[] = []
+const server = serveNode(service, { accept: { handshake: { profile: "pq", appKey: "my-net", seed: providerSeed } }, onConn: (c) => conns.push(c) })
+await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+const port = (server.address() as AddressInfo).port
+
+// Caller: reads one item every 100 ms.
+const remote = createIdentity(providerSeed, "pq").peerId
+const sc = await connectHello({ host: "127.0.0.1", port }, { profile: "pq", appKey: "my-net", seed: randomBytes(32), remote }, { features: 0n, tokenRefs: [] })
+const conn = serveRpc(sc, undefined)
+const s = source(conn, "count", [])
+for await (const v of s) {
+	console.log(`read ${v}, provider has sent ${sent}`)
+	await sleep(100)
+}
+console.log(await s.result)
+
+closeRpc(conn)
+for (const c of conns) closeRpc(c)
+server.close()
