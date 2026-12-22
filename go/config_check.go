@@ -95,14 +95,13 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	default:
 		add("local", "type", "\"local\" must be a path, false or null")
 	}
-	mdns := true
-	if v, present := obj["mdns"]; present {
-		if b, ok := v.(bool); ok {
-			mdns = b
-		} else {
-			add("mdns", "type", "\"mdns\" must be true or false")
-		}
+	mdnsRaw, mdnsPresent := obj["mdns"]
+	mdns := parseMDNS(mdnsRaw, mdnsPresent, add)
+	if metadata == 2 && mdns.Ask {
+		add("mdns", "conflict", "in metadata level 2 the node does not ask via mDNS (SPEC 5.3)")
 	}
+	connectRaw, connectPresent := obj["connect"]
+	connect := parseConnect(connectRaw, connectPresent, add)
 	load := false
 	if v, present := obj["load"]; present {
 		if b, ok := v.(bool); ok {
@@ -406,7 +405,67 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Connect: connect, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
+}
+
+// parseMDNS reads "mdns": true (both), false or an object; missing entries and the
+// default are false (PLANUNG VM22).
+func parseMDNS(v any, present bool, add func(path, code, msg string)) MDNSConfig {
+	var m MDNSConfig
+	if !present {
+		return m
+	}
+	switch x := v.(type) {
+	case bool:
+		m = MDNSConfig{x, x}
+	case map[string]any:
+		for k, y := range x {
+			b, ok := y.(bool)
+			switch {
+			case k != "answer" && k != "ask":
+				add("mdns."+k, "unknown", "unknown key \""+k+"\"")
+			case !ok:
+				add("mdns."+k, "type", "\"mdns."+k+"\" must be true or false")
+			case k == "answer":
+				m.Answer = b
+			default:
+				m.Ask = b
+			}
+		}
+	default:
+		add("mdns", "type", "\"mdns\" must be true, false or an object")
+	}
+	return m
+}
+
+// parseConnect reads "connect" (PLANUNG 71; punch and keep follow in 4f.5, 4f.6): true,
+// false or an object; missing entries are true (like nat).
+func parseConnect(v any, present bool, add func(path, code, msg string)) ConnectConfig {
+	c := ConnectConfig{true, true}
+	if !present {
+		return c
+	}
+	switch x := v.(type) {
+	case bool:
+		c = ConnectConfig{x, x}
+	case map[string]any:
+		for k, y := range x {
+			b, ok := y.(bool)
+			switch {
+			case k != "pkarr" && k != "lookup":
+				add("connect."+k, "unknown", "unknown key \""+k+"\"")
+			case !ok:
+				add("connect."+k, "type", "\"connect."+k+"\" must be true or false")
+			case k == "pkarr":
+				c.Pkarr = b
+			default:
+				c.Lookup = b
+			}
+		}
+	default:
+		add("connect", "type", "\"connect\" must be true, false or an object")
+	}
+	return c
 }
 
 // parseNat reads "nat" (Y1, Y4).

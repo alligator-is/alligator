@@ -135,7 +135,7 @@ func main() {
 			*level = node.Config.Metadata
 		}
 		withExample = withExample || len(node.Access) > 0
-		mdnsOff = !node.Config.MDNS
+		mdnsOff = !node.Config.MDNS.Answer
 		pkarrRelays = node.Config.Pkarr
 		if *listen == "" && len(node.Config.Listen) > 0 {
 			*listen = alligator.ListenHostPort(node.Config.Listen[0])

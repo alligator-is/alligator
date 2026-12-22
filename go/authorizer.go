@@ -708,7 +708,7 @@ func ArgLiteral(v any) (string, bool) {
 // CallFactsText are the facts of a call as Datalog text (8.3); false if the
 // method name is not allowed.
 func CallFactsText(az *Authorizer, c CallFacts) (string, bool) {
-	if c.Method == "" || !namePattern.MatchString(c.Method) {
+	if c.Method == "" || !isRightName(c.Method) {
 		return "", false
 	}
 	lines := []string{

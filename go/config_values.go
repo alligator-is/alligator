@@ -38,6 +38,12 @@ func IsRelayURL(s string) bool {
 // namePattern: names according to SPEC 8.3, only ASCII letters, digits and _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
 
+// isRightName: names a right can grant, those of namePattern and the built-in method
+// $lookup, whose foreign records need the right "$lookup" (SPEC 7.1; finding of 4f.3).
+func isRightName(s string) bool {
+	return s == "$lookup" || namePattern.MatchString(s)
+}
+
 // IsListenAddr checks multiaddr text for listening: /ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>,
 // optionally followed by /ws or /tls/ws and /http-path/<p> (the same rules as
 // ParseMultiaddr, SPEC 2, 3.1).
