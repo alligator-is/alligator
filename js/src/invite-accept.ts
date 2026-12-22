@@ -1,0 +1,166 @@
+/**
+ * Accepting an invitation at B (EL16, step 4c.4): redeeming it with `$invite`, with the
+ * counter-token for mutual invitations.
+ */
+
+import { randomBytes } from "node:crypto";
+import { dirname } from "node:path";
+import { bundleFromValue, bundleValue, storePut } from "./access.ts";
+import { addToken, checkForeignToken, type TokenBundle } from "./authorizer.ts";
+import { equalBytes } from "./bytes.ts";
+import { CODE } from "./callstate.ts";
+import type { Value } from "./cbor.ts";
+import type { PeerId } from "./identity.ts";
+import { INVITE_CODE_LEN, INVITE_DEVICE, INVITE_MUTUAL, INVITE_VALID_S, inviteCodeHash, inviteSas, parseInvite, type Invite, MAX_INVITE_GROUPS } from "./invite.ts";
+import { METHOD } from "./manifest.ts";
+import { keepForeignToken, type NodeSetup } from "./node.ts";
+import { parseRootIdText, rootIdText } from "./roots.ts";
+import { admitIfTokens, callError, invoke, isCallError, type RpcConn } from "./rpc.ts";
+import { issueInviteToken } from "./invites.ts";
+import { bad, type InviteRecord, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
+import { revokeRedemptions, storeInviteRecord } from "./invite-redeem.ts";
+import { refreshKnownPeers, addDevice, devicesArg } from "./invite-devices.ts";
+
+// ---------------------------------------------------------------------------
+// Accepting at B (EL16, step 4c.4)
+
+/**
+ * What acceptInvite gives back; `conn` is the connection to A, B is admitted there. In a
+ * running node it is the node's preferred connection (connection manager): do not close it.
+ * `sas` is the comparison number (EL14); `back` whether A got a counter-token (EL15).
+ */
+export type InviteAccepted = { conn: RpcConn; peer: PeerId; rootId: Uint8Array; ref: Uint8Array; bundle: TokenBundle; sas: number; back: boolean; device: boolean; devices: PeerId[] };
+
+/** What accepting needs of the running node. */
+export type InviteAcceptor = {
+	dial: (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => Promise<RpcConn>;
+	setup: NodeSetup;
+};
+
+/** Options of accepting: groups of the counter-token for A (EL15, only with the bit mutual). */
+export type InviteAcceptOptions = { backGroups?: string[]; signal?: AbortSignal };
+
+/**
+ * The counter-token for A (EL15, PLANUNG IC4): issued with the own invitation root, kept in
+ * a record of its own in `invites/` (bit mutual, no uses, the code never shown), so that
+ * `admin.invites.ls`, `.revoke` and privacy see it. A still valid one with the same groups
+ * is used again. Returns the record and whether it is new.
+ */
+async function backToken(n: NodeSetup, a: PeerId, groups: string[], sas: number, nowS: number, device: boolean): Promise<{ r: InviteRecord; fresh: boolean }> {
+	const dir = dirname(n.path);
+	// for an own device the token holds on all own devices (EL23)
+	const flags = device ? INVITE_MUTUAL | INVITE_DEVICE : INVITE_MUTUAL;
+	for (const r of loadInviteRecords(dir)) {
+		const x = r.redeemed.find((x) => equalBytes(x.peer, a) && x.until > nowS && x.tokens.length > 0);
+		if (r.flags === flags && r.uses === 0 && x && r.groups.join(",") === groups.join(",")) return { r, fresh: false };
+	}
+	const code = new Uint8Array(randomBytes(INVITE_CODE_LEN));
+	const validS = INVITE_VALID_S.default;
+	const issued = await issueInviteToken(n.inviteRoot!, { holder: a, groups, ...(device ? {} : { node: n.identity.peerId }), validS }, nowS);
+	const r: InviteRecord = {
+		codeHash: inviteCodeHash(code),
+		groups,
+		uses: 0,
+		expires: nowS,
+		validS,
+		flags,
+		anywhere: device,
+		created: nowS,
+		label: null,
+		net: null,
+		redeemed: [{ peer: a.slice(), time: nowS, sas, until: nowS + validS, tokens: [{ token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) }] }],
+	};
+	saveInviteRecord(dir, r);
+	return { r, fresh: true };
+}
+
+/** Groups of the counter-token: names from the own `invite.groups` (EL15). */
+function backGroupsArg(n: NodeSetup, groups: string[]): string[] {
+	if (!n.invite || !n.inviteRoot) throw bad("invitations are off (no invite in node.json)");
+	if (groups.length === 0 || groups.length > MAX_INVITE_GROUPS) throw bad(`back-groups: 1 to ${MAX_INVITE_GROUPS} groups`);
+	groups.forEach((g, i) => {
+		if (groups.indexOf(g) !== i) throw bad(`back-groups[${i}]: duplicate`);
+		if (!n.invite!.groups.includes(g)) throw bad(`back-groups[${i}]: scope`);
+	});
+	return groups;
+}
+
+/**
+ * Accepts an invitation (EL9, EL14–EL16): dials A with the own identity and tokens (D4),
+ * calls `$invite` with the code (with the bit mutual and `backGroups` also with a
+ * counter-token), checks the token (precheck, signature with the key from the root ID, seal
+ * in profile pq, holder = own peer ID) and keeps it in `held/` with `held/<token-ref>.root`.
+ * Errors of A come back unchanged (`403 invite`, `429`, `404`); then a new counter-token is
+ * revoked again.
+ */
+export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: InviteAcceptOptions = {}): Promise<InviteAccepted> {
+	const { signal } = opts;
+	let inv: Invite;
+	try {
+		inv = parseInvite(text);
+	} catch (e) {
+		throw bad(e instanceof Error ? e.message : "invalid invite");
+	}
+	const n = o.setup;
+	if (inv.net !== undefined && inv.net !== n.handshake.appKey) throw bad("invitation for another network");
+	// an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)
+	const device = (inv.flags & INVITE_DEVICE) !== 0;
+	if (device && (!n.invite || !n.inviteRoot)) throw bad("invitations are off (no invite in node.json)");
+	const groups = device ? [...n.invite!.groups] : opts.backGroups !== undefined ? backGroupsArg(n, opts.backGroups) : undefined;
+	const sas = inviteSas(inv.code, inv.peerId, n.identity.peerId);
+	let conn: RpcConn;
+	try {
+		conn = await o.dial(inv.peerId, inv.addrs, signal);
+	} catch {
+		throw callError(CODE.unreachable, "inviting node unreachable");
+	}
+	const nowS = Math.floor(Date.now() / 1000);
+	const back = groups && inv.flags & INVITE_MUTUAL ? await backToken(n, inv.peerId, groups, sas, nowS, device) : undefined;
+	const backBundle = (r: InviteRecord): TokenBundle => {
+		const t = r.redeemed.find((x) => equalBytes(x.peer, inv.peerId))!.tokens.at(-1)!;
+		return { token: t.token, ...(t.seal ? { seal: t.seal, rootPqKey: n.inviteRoot!.mldsa!.publicKey } : {}) };
+	};
+	const args: Value[] = [inv.code];
+	if (back) args.push([n.inviteRoot!.rootId, bundleValue(backBundle(back.r))]);
+	let v: Value;
+	try {
+		try {
+			v = await invoke(conn, METHOD.invite, args, signal);
+		} catch (e) {
+			// the connection was being closed ($goaway, e.g. a duplicate after SPEC 5.2): the
+			// handler did not run (421); once more over the preferred one (PLANUNG ZBB5)
+			if (!isCallError(e, CODE.goingAway)) throw e;
+			conn = await o.dial(inv.peerId, inv.addrs, signal);
+			v = await invoke(conn, METHOD.invite, args, signal);
+		}
+	} catch (e) {
+		if (back?.fresh) {
+			revokeRedemptions(n, back.r, () => true);
+			storeInviteRecord(dirname(n.path), back.r, nowS);
+		}
+		throw e;
+	}
+	const answer = Array.isArray(v) && (v.length === 2 || v.length === 3) && v[0] instanceof Uint8Array ? v : undefined;
+	const rootId = answer?.[0] as Uint8Array | undefined;
+	const bundle = answer ? bundleFromValue(answer[1]!) : undefined;
+	let rootOk = false;
+	try {
+		if (rootId) rootOk = equalBytes(parseRootIdText(rootIdText(rootId)), rootId);
+	} catch {
+		rootOk = false;
+	}
+	if (!rootId || !bundle || !rootOk) throw callError(CODE.internal, "invalid answer to $invite");
+	const res = checkForeignToken(n.authorizer, rootId, n.identity.peerId, bundle);
+	if (res !== "ok") throw callError(CODE.internal, `token of the invitation rejected: ${res}`);
+	const devices = devicesArg(answer![2]);
+	const ref = keepForeignToken(n, rootId, bundle, { peer: inv.peerId, at: Math.floor(Date.now() / 1000), devices });
+	if (device) await addDevice(n, inv.peerId, rootId, bundle.rootPqKey);
+	refreshKnownPeers(n);
+	if (back) {
+		// A may call at once: the counter-token counts as presented by A (EL15, IC4)
+		const b = backBundle(back.r);
+		if (addToken(n.authorizer, inv.peerId, b) === "ok" && n.rpc.access) storePut(n.rpc.access.store, b);
+		admitIfTokens(conn);
+	}
+	return { conn, peer: inv.peerId, rootId, ref, bundle, sas, back: back !== undefined, device, devices };
+}

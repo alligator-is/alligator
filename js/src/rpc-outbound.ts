@@ -1,0 +1,181 @@
+/**
+ * Own calls (SPEC 6, 7.1): NOTIFY, CALL and its result, slots under maxOutbound, and the
+ * manifest and descriptions of the remote side.
+ */
+import { encodeFrames } from "./frames.ts";
+import { encodeValue, type Value } from "./cbor.ts";
+import { alligatorError } from "./errors.ts";
+import { EMPTY_MANIFEST_HASH } from "./hello.ts";
+import { cacheGet, cachePut, findMethod, KIND, METHOD, verifyManifest, type Method } from "./manifest.ts";
+import { MAX_PLAINTEXT, mayInitiate } from "./secure.ts";
+import { callActive, CODE, newCallState } from "./callstate.ts";
+import { type RpcConn, closeRpc } from "./rpc.ts";
+import { callError } from "./rpc-service.ts";
+import { type CallEntry, stepEntry, sendFrame } from "./rpc-calls.ts";
+import { isDescription } from "./stream.ts";
+import { slotsUsed, goingAway } from "./goaway.ts";
+
+/** Waits until the responder may send (B7). */
+async function waitLive(c: RpcConn, signal?: AbortSignal): Promise<void> {
+	if (signal?.aborted) throw abortReason(signal);
+	if (mayInitiate(c.sc) || c.closed) return;
+	let onAbort: (() => void) | undefined;
+	const stopped = new Promise<void>((resolve) => {
+		onAbort = resolve;
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+	await Promise.race([c.live, c.done, stopped]);
+	if (onAbort) signal?.removeEventListener("abort", onAbort);
+	if (signal?.aborted) throw abortReason(signal);
+}
+
+/** Sends a NOTIFY to a method with kind 4: no answer, no ID (SPEC 6). */
+export async function notifyId(c: RpcConn, method: number, args: Value[] = [], signal?: AbortSignal): Promise<void> {
+	if (encodeFrames([{ type: "notify", method, args }]).length > MAX_PLAINTEXT) throw alligatorError("value", "NOTIFY larger than 65519 bytes");
+	await waitLive(c, signal);
+	if (c.closed) throw callError(CODE.connectionLost);
+	if (goingAway(c)) throw callError(CODE.goingAway, "connection going away");
+	sendFrame(c, { type: "notify", method, args });
+}
+
+/** Sends a NOTIFY by the method's name. */
+export async function notifyName(c: RpcConn, name: string, args: Value[] = [], signal?: AbortSignal): Promise<void> {
+	const m = findMethod(await remoteManifest(c, signal), name);
+	if (!m) throw callError(CODE.notFound, name);
+	if (m.kind !== KIND.notify) throw callError(CODE.badRequest, "method is not a notify");
+	return notifyId(c, m.id, args, signal);
+}
+
+/** Waits for the next change of a call or the cancellation via `signal`. */
+export function changed(e: CallEntry, signal: AbortSignal | undefined): Promise<boolean> {
+	return new Promise((resolve) => {
+		const onAbort = () => {
+			const i = e.waiters.indexOf(wake);
+			if (i >= 0) e.waiters.splice(i, 1);
+			resolve(false);
+		};
+		const wake = () => {
+			signal?.removeEventListener("abort", onAbort);
+			resolve(true);
+		};
+		if (signal?.aborted) return resolve(false);
+		e.waiters.push(wake);
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+}
+
+export const abortReason = (signal?: AbortSignal) => signal?.reason ?? alligatorError("aborted", "aborted");
+
+/**
+ * Assigns an ID and sends CALL. The responder first waits until the send lock is
+ * lifted (B7); at most maxOutbound own calls are open (SPEC 6.5).
+ */
+export async function openCall(c: RpcConn, method: number, kind: number, args: Value[], signal?: AbortSignal): Promise<CallEntry> {
+	const aborted = () => abortReason(signal);
+	await waitLive(c, signal);
+	if (encodeFrames([{ type: "call", id: Number.MAX_SAFE_INTEGER, method, args }]).length > MAX_PLAINTEXT) throw alligatorError("value", "call larger than 65519 bytes");
+	while (slotsUsed(c) >= c.maxOutbound && !c.closed && !goingAway(c)) await waitSlot(c, signal, aborted);
+	if (c.closed) throw callError(CODE.connectionLost);
+	if (goingAway(c)) throw callError(CODE.goingAway, "connection going away"); // not sent (VM11)
+	let id = c.sc.initiator ? 1 : 0;
+	while (c.out.has(id)) id += 2; // smallest free ID (SPEC 6.1)
+	const e: CallEntry = { id, callee: false, st: newCallState(false, kind, id), items: [], sizes: [], held: 0, inDone: false, waiters: [] };
+	c.out.set(id, e);
+	sendFrame(c, { type: "call", id, method, args });
+	return e;
+}
+
+/** Result of an own call; on cancellation via `signal`, ERROR 499 goes out. */
+export async function finalOf(c: RpcConn, e: CallEntry, signal?: AbortSignal): Promise<Value> {
+	for (;;) {
+		if (e.final) {
+			if (e.final.error) throw e.final.error;
+			return e.final.value ?? null;
+		}
+		if (!callActive(e.st)) throw abortReason(signal);
+		if (!(await changed(e, signal))) {
+			stepEntry(c, e, { type: "cancel" });
+			if (!e.final) throw abortReason(signal);
+		}
+	}
+}
+
+/**
+ * Calls a method with kind 0 by its ID. The responder first waits until the
+ * send lock is lifted (B7). On cancellation via `signal`, ERROR 499 is sent.
+ */
+export async function invoke(c: RpcConn, method: number, args: Value[] = [], signal?: AbortSignal): Promise<Value> {
+	return finalOf(c, await openCall(c, method, KIND.call, args, signal), signal);
+}
+
+/** Manifest of the remote side: from the cache or via `$manifest`, checked against the hash from the HELLO. */
+export async function remoteManifest(c: RpcConn, signal?: AbortSignal): Promise<Method[]> {
+	const hash = c.sc.remoteHello!.manifestHash ?? EMPTY_MANIFEST_HASH;
+	const peer = c.peer ?? new Uint8Array(0);
+	const cached = cacheGet(c.cache, peer, hash);
+	if (cached) return cached;
+	const res = await invoke(c, METHOD.manifest, [], signal);
+	let ms: Method[];
+	try {
+		ms = verifyManifest(res, hash);
+	} catch (e) {
+		closeRpc(c); // wrong manifest: the remote side misbehaves
+		throw e;
+	}
+	cachePut(c.cache, peer, hash, ms);
+	return ms;
+}
+
+/** Calls a method by its name (loads the manifest if needed). */
+export async function invokeName(c: RpcConn, name: string, args: Value[] = [], signal?: AbortSignal): Promise<Value> {
+	const m = findMethod(await remoteManifest(c, signal), name);
+	if (!m) throw callError(CODE.notFound, name);
+	if (m.kind !== KIND.call) throw callError(CODE.badRequest, "method is not a simple call");
+	return invoke(c, m.id, args, signal);
+}
+
+/** Calls `$describe` of the remote side. */
+export function describe(c: RpcConn, signal?: AbortSignal): Promise<Value> {
+	return invoke(c, METHOD.describe, [], signal);
+}
+
+const described = new WeakMap<RpcConn, Promise<Value>>();
+
+/**
+ * Description of one method of the remote side, from `$describe` once per connection
+ * (the remote service does not change while it is connected). `undefined` without one.
+ */
+export async function remoteDescription(c: RpcConn, name: string, signal?: AbortSignal): Promise<Value | undefined> {
+	let p = described.get(c);
+	if (!p) {
+		p = describe(c, signal);
+		described.set(c, p);
+		p.catch(() => described.delete(c)); // try again next time
+	}
+	const all = await p;
+	return isDescription(all) ? all[name] : undefined;
+}
+
+/** Same canonical encoding? Helper function for tests. */
+export function sameValue(a: Value, b: Value): boolean {
+	const x = encodeValue(a);
+	const y = encodeValue(b);
+	return x.length === y.length && x.every((v, i) => v === y[i]);
+}
+
+function waitSlot(c: RpcConn, signal: AbortSignal | undefined, aborted: () => unknown): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const onAbort = () => {
+			const i = c.waiters.indexOf(wake);
+			if (i >= 0) c.waiters.splice(i, 1);
+			reject(aborted());
+		};
+		const wake = () => {
+			signal?.removeEventListener("abort", onAbort);
+			resolve();
+		};
+		if (signal?.aborted) return reject(aborted()); // already cancelled before
+		c.waiters.push(wake);
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+}
