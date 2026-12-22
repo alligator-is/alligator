@@ -3,6 +3,7 @@ package alligator
 import (
 	"context"
 	"net"
+	"slices"
 	"sync"
 	"time"
 )
@@ -37,8 +38,17 @@ type Gate struct {
 	perIP      map[string]int
 	perPeer    map[PeerID]int
 	rate       map[string]*rateWindow
+	// fetches of the static key per IP within the last minute (9.2, Q9)
+	keyFetches map[string][]time.Time
 	now        func() time.Time
 }
+
+const (
+	// KeyFetchesPerIP: fetches of the static key (4.1) per IP and KeyFetchWindow (9.2,
+	// PLANUNG Q9).
+	KeyFetchesPerIP = 10
+	KeyFetchWindow  = time.Minute
+)
 
 // Admission is an admitted connection; ReleaseConn frees it.
 type Admission struct {
@@ -50,7 +60,7 @@ type Admission struct {
 
 // NewGate creates a counter for the limits.
 func NewGate(l Limits) *Gate {
-	return &Gate{limits: l, perIP: map[string]int{}, perPeer: map[PeerID]int{}, rate: map[string]*rateWindow{}, now: time.Now}
+	return &Gate{limits: l, perIP: map[string]int{}, perPeer: map[PeerID]int{}, rate: map[string]*rateWindow{}, keyFetches: map[string][]time.Time{}, now: time.Now}
 }
 
 // ipKey: IPv4 address or the /64 prefix of an IPv6 address.
@@ -73,11 +83,8 @@ func ipKey(addr net.Addr) string {
 		}
 		ip = net.ParseIP(host)
 	}
-	if v4 := ip.To4(); v4 != nil {
-		return string(v4)
-	}
-	if len(ip) == net.IPv6len {
-		return string(ip[:8])
+	if k, ok := ipKeyOf(ip); ok {
+		return k
 	}
 	return addr.String()
 }
@@ -149,6 +156,59 @@ func AdmitPeer(g *Gate, a *Admission, peer PeerID) bool {
 	g.perPeer[peer]++
 	a.peer = peer
 	return true
+}
+
+// AdmitKeyFetch counts a fetch of the static key (4.1, HELLO_I without kem-ct-r): at most
+// KeyFetchesPerIP per IP and minute, then the handshake fails silently (9.2, Q9). The local
+// transport (ip "") does not count.
+func AdmitKeyFetch(g *Gate, a *Admission) bool {
+	if a.ip == "" {
+		return true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := g.now()
+	recent := slices.DeleteFunc(g.keyFetches[a.ip], func(t time.Time) bool { return now.Sub(t) >= KeyFetchWindow })
+	ok := len(recent) < KeyFetchesPerIP
+	if ok {
+		recent = append(recent, now)
+	}
+	g.keyFetches[a.ip] = recent
+	if len(g.keyFetches) > 10_000 {
+		for k, ts := range g.keyFetches {
+			if !slices.ContainsFunc(ts, func(t time.Time) bool { return now.Sub(t) < KeyFetchWindow }) {
+				delete(g.keyFetches, k)
+			}
+		}
+	}
+	return ok
+}
+
+// OwnConnAllowed: may the node open a connection of its own to peer? Own connections count
+// for connections and connectionsPerPeer like accepted ones (9.2, PLANUNG VM17).
+func OwnConnAllowed(g *Gate, peer PeerID) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.total < g.limits.Total && g.perPeer[peer] < g.limits.PerPeer
+}
+
+// CountOwnConn counts an own connection; the returned function releases it when it ends.
+func CountOwnConn(g *Gate, peer PeerID) func() {
+	g.mu.Lock()
+	g.total++
+	g.perPeer[peer]++
+	g.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			g.total--
+			if g.perPeer[peer]--; g.perPeer[peer] <= 0 {
+				delete(g.perPeer, peer)
+			}
+		})
+	}
 }
 
 // HandshakeDone ends counting as a running handshake.
@@ -303,6 +363,12 @@ func (s *tcpServer) serveAdmitted(conn net.Conn, a *Admission, accept AcceptConf
 		local.TokenRefs = TokenRefsOf(rpc.Tokens)
 	}
 	sc, err := AcceptHelloFor(conn, accept, local, func(h Hello) error {
+		if h.KEM != nil && h.KEMStatic == nil && !AdmitKeyFetch(g, a) {
+			if log != nil {
+				Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "keyFetch", time.Now())
+			}
+			return ErrHello
+		}
 		if !AdmitPeer(g, a, h.PeerID) {
 			if log != nil {
 				Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "peer", time.Now())

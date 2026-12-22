@@ -42,9 +42,12 @@ type RunOptions struct {
 	// OnPeer reports changes of a peer's state (PLANUNG VM2): PeerConnecting, PeerDirect,
 	// PeerRelayed, PeerClosing, PeerIdle. Calls come one at a time.
 	OnPeer func(peer PeerID, state string)
-	// Now is the clock of the connection manager (PLANUNG VM20), e.g. for the quiet time of
-	// mDNS; nil = time.Now.
+	// Now is the clock of the connection manager (PLANUNG VM20): waiting times, limits per
+	// IP, quiet time of mDNS; nil = time.Now.
 	Now func() time.Time
+	// Random returns random numbers in [0, 1) for the connection manager (VM20), e.g. for the
+	// ±20 % of the waiting times; nil = math/rand.
+	Random func() float64
 	// DialLoopback: tests only, also dial loopback addresses from foreign records (SPEC 2
 	// forbids it).
 	DialLoopback bool
@@ -94,6 +97,8 @@ type RunningNode struct {
 	closed    bool
 	mgr       *manager // all connections of the node in one pool (VM1)
 	find      nodeFinder
+	// own dialing: concurrent attempts and attempts per target IP (VM17)
+	dialLimits *DialLimits
 	// renewing of invitation tokens (EL17): one run at a time, last attempt per token
 	renewMu       sync.Mutex
 	renewAttempts map[string]time.Time
@@ -191,9 +196,14 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		find:       newNodeFinder(c, opts),
 	}
 	self = n
+	now := n.find.now
 	n.mgr = newManager(id.PeerID, func(ctx context.Context, peer PeerID, hints [][]byte, search bool) (*RPCConn, error) {
 		return nodeFind(ctx, n, peer, hints, search)
-	}, opts.OnPeer)
+	}, managerOptions{onPeer: opts.OnPeer, now: now, random: opts.Random, seqOf: func(peer PeerID) (uint64, bool) {
+		_, r, ok := GetAddressRecord(setup.Lookup.Book, peer, uint64(now().UnixMilli()))
+		return r.Seq, ok
+	}})
+	n.dialLimits = NewDialLimits(int(c.Limits.Dials), int(c.Limits.DialsPerIP), now)
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
 		r.OnHandlerError = opts.OnHandlerError
@@ -207,7 +217,9 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		RPCFunc: rpc,
 		Limits:  setup.Limits,
 		OnConn:  func(conn *RPCConn) { trackRunConn(n, conn) },
-		Gate:    NewGate(setup.Limits), // one counter for TCP, WebSocket and relays (WSB6)
+		// one counter for TCP, WebSocket and relays (WSB6); own connections count for
+		// connections and connectionsPerPeer (VM17)
+		Gate: NewGate(setup.Limits),
 	}
 	n.svc, n.nc = svc, nc
 	if punch != nil {
@@ -277,9 +289,25 @@ func nodeDialSetup(n *RunningNode, peer PeerID) nodeDialing {
 // adoptConn serves an own connection with the node's functions and puts it into the pool.
 func adoptConn(n *RunningNode, sc *SecureConn, rpc RPCConfig) *RPCConn {
 	conn := ServeRPC(sc, n.svc, rpc)
+	if conn.Peer != "" {
+		release := CountOwnConn(n.nc.Gate, conn.Peer)
+		go func() {
+			<-RPCDone(conn)
+			release()
+		}()
+	}
 	trackRunConnDir(n, conn, "out")
 	firstMessage(conn)
 	return conn
+}
+
+// NodeAddRecord takes a signed address record (2), e.g. one the application got from
+// another node, into the address book of the node. A newer one (seq) lifts a running
+// waiting time of its peer (PLANUNG VM8). Returns the result of storing: RecordOK,
+// RecordKnown, RecordOld or the reason.
+func NodeAddRecord(n *RunningNode, rec []byte) string {
+	_, result := PutAddressRecord(n.Setup.Lookup.Book, rec, uint64(n.find.now().UnixMilli()))
+	return result
 }
 
 // firstMessage: right after the own handshake $manifest (VM21), so that the node sends at

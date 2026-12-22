@@ -6,6 +6,7 @@ package alligator
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -105,11 +106,28 @@ func nodeFind(ctx context.Context, n *RunningNode, peer PeerID, hints [][]byte, 
 		}
 		sources = AddrSources(d)
 	}
+	// own connections count for connections and connectionsPerPeer: none dialed beyond (VM17)
+	if !OwnConnAllowed(n.nc.Gate, peer) {
+		return nil, fmt.Errorf("%w: connection limit reached", ErrLimit)
+	}
 	dl := nodeDialSetup(n, peer)
 	sc, err := RaceFound(ctx, peer, FindOptions{
 		Hints:   hints,
 		Sources: sources,
 		Attempt: func(ctx context.Context, a []byte) (*SecureConn, error) {
+			_, _, viaRelay := RelayBase(a)
+			// a relay attempt counts once (its dial to the relay comes without search)
+			if search {
+				release, err := AcquireDial(ctx, n.dialLimits)
+				if err != nil {
+					return nil, err
+				}
+				defer release()
+			}
+			// over a relay the dial to the relay itself counts its IP
+			if !viaRelay && !TakeDialIP(n.dialLimits, a) {
+				return nil, fmt.Errorf("%w: too many attempts to this IP in the last minute", ErrLimit)
+			}
 			at, err := dialAttempt(a, dl.cfg, dl.hello, dl.opts)
 			if err != nil {
 				return nil, err

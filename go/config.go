@@ -29,6 +29,10 @@ type NodeLimits struct {
 	DatalogTimeMs     int64 `json:"datalogTimeMs"`
 	// AdmissionS is the deadline until admission in closed mode (8.10).
 	AdmissionS int64 `json:"admissionS"`
+	// Dials: concurrent own connection attempts (13.1, PLANUNG VM17).
+	Dials int64 `json:"dials"`
+	// DialsPerIP: own connection attempts per target IP (IPv6 /64) and minute (VM17).
+	DialsPerIP int64 `json:"dialsPerIp"`
 }
 
 // RootScope is what tokens of a root may do on this node (PLANUNG BR2): method prefixes and
@@ -308,6 +312,8 @@ var limitRanges = []limitRange{
 	{"datalogIterations", 100, 1, 10_000, func(l *NodeLimits) *int64 { return &l.DatalogIterations }},
 	{"datalogTimeMs", 5, 1, 1000, func(l *NodeLimits) *int64 { return &l.DatalogTimeMs }},
 	{"admissionS", 10, 1, 60, func(l *NodeLimits) *int64 { return &l.AdmissionS }},
+	{"dials", 8, 1, 256, func(l *NodeLimits) *int64 { return &l.Dials }},
+	{"dialsPerIp", 10, 1, 1000, func(l *NodeLimits) *int64 { return &l.DialsPerIP }},
 }
 
 // DefaultNodeLimits are the recommendations from SPEC 9.2.
