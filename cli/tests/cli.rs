@@ -39,11 +39,14 @@ impl Drop for Dir {
     }
 }
 
+/// Short names: on macOS the temp folder is long (/private/var/folders/…), and a Unix socket
+/// path may have at most 103 bytes.
 fn temp_dir(prefix: &str) -> Dir {
-    let mut b = [0u8; 8];
+    let mut b = [0u8; 4];
     getrandom::fill(&mut b).expect("random");
     let name: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    let p = std::env::temp_dir().join(format!("{prefix}-{name}"));
+    let short = prefix.strip_prefix("alligator-").unwrap_or(prefix);
+    let p = std::env::temp_dir().join(format!("al-{short}-{name}"));
     std::fs::create_dir_all(&p).expect("temp dir");
     Dir(p)
 }

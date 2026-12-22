@@ -118,7 +118,13 @@ func TestBundling100Calls(t *testing.T) {
 		t.Fatalf("Frames: %d", f1-f0)
 	}
 	t.Logf("client: 100 CALL in %d messages; server: %d DONE in %d messages", m1-m0, sf1-sf0, sm1-sm0)
-	if m1-m0 > 50 || sm1-sm0 > 50 {
+	// The race detector slows every goroutine down, so fewer calls meet in one message;
+	// still clearly fewer than 100.
+	limit := uint64(50)
+	if raceOn {
+		limit = 80
+	}
+	if m1-m0 > limit || sm1-sm0 > limit {
 		t.Fatalf("bundled too little: %d and %d messages", m1-m0, sm1-sm0)
 	}
 }

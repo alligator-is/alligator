@@ -486,7 +486,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Windows und macOS, nachts Fuzzing und NAT-Umgebung, Veröffentlichen per Tag über Trusted
   Publishing, ohne gespeichertes Token. Der erste Lauf auf GitHub fand vier Fehler, alle
   behoben: ein Datenwettlauf in Go-Tests, ein zu langer Socket-Pfad unter macOS, mDNS in Rust
-  unter macOS (Port 5353 nicht geteilt) und ein Interop-Lauf, der die App mitbaute.
+  unter macOS (Port 5353 nicht geteilt) und ein Interop-Lauf, der die App mitbaute. Der zweite
+  Lauf fand noch einen Zeittest unter dem Race-Detektor und zu lange Socket-Pfade in den
+  CLI-Tests unter macOS.
 - App in sechs Sprachen: Deutsch, Schweizer Hochdeutsch (aus den deutschen Texten), Englisch,
   Französisch, Italienisch, Spanisch; vorgewählt „Wie System“, fehlende Texte auf Englisch.
 - Verbindungsmanager, Schritt 4f.3 (Adressen finden): Braucht der Knoten eine Verbindung,
