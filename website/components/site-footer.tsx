@@ -1,4 +1,6 @@
-/** Licenses and, once given, legal notice and contact. */
+import { REPO } from "@/lib/site"
+
+/** Licenses and the contact: the project on GitHub. */
 export function SiteFooter() {
 	return (
 		<footer className="site-footer">
@@ -17,7 +19,8 @@ export function SiteFooter() {
 				<li>The name “Alligator” is not licensed.</li>
 			</ul>
 			<p>
-				<strong>Legal notice and contact:</strong> to follow.
+				<strong>Contact:</strong> <a href={REPO}>alligator-is/alligator on GitHub</a>, for questions and
+				errors the <a href={`${REPO}/issues`}>issues</a>.
 			</p>
 		</footer>
 	)
