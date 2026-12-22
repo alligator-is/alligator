@@ -537,17 +537,44 @@ func dialAddrs(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local H
 	return DialAddrsWith(ctx, addrs, cfg, local, DialOptions{Delay: delay})
 }
 
+// addrDialer says how a direct multiaddr is opened: TCP, the local transport or
+// WebSocket (SPEC 2, 3.1); an error if it is not dialable.
+func addrDialer(ctx context.Context, b []byte) (func() (net.Conn, error), error) {
+	if t, err := WebSocketTarget(b); err == nil {
+		return func() (net.Conn, error) { return DialWS(ctx, t, WSDialOptions{}) }, nil
+	}
+	network, address, err := DialTarget(b)
+	if err != nil {
+		return nil, err
+	}
+	if network == "unix" {
+		return func() (net.Conn, error) { return DialLocal(ctx, address) }, nil
+	}
+	return func() (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, address)
+	}, nil
+}
+
+// DialHelloAddr is DialHello to a direct multiaddr: TCP, local transport or WebSocket.
+func DialHelloAddr(ctx context.Context, b []byte, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
+	dial, err := addrDialer(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	return dialHelloWith(ctx, dial, cfg, local)
+}
+
 // dialRelay connects over a relay: own connection to it with the tokens for it, then
 // node.relay.connect and the inner handshake.
 func dialRelay(ctx context.Context, base []byte, relay PeerID, cfg HandshakeConfig, local Hello, tokens []TokenBundle) (*SecureConn, error) {
-	network, address, _ := DialTarget(base)
 	toRelay := cfg
 	toRelay.Remote = relay
 	hello := Hello{Features: local.Features, TokenRefs: local.TokenRefs}
 	if len(tokens) > 0 {
 		hello.TokenRefs = TokenRefsOf(tokens)
 	}
-	sc, err := DialHello(ctx, network, address, toRelay, hello)
+	sc, err := DialHelloAddr(ctx, base, toRelay, hello)
 	if err != nil {
 		return nil, err
 	}
@@ -561,25 +588,24 @@ func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, loc
 		delay = HappyEyeballsDelay
 	}
 	type target struct {
-		network, address string
-		base             []byte
-		relay            PeerID
+		addr  []byte // direct address
+		base  []byte // relay address
+		relay PeerID
 	}
 	var ts, relayed []target
 	var firstErr error
 	for _, a := range addrs {
 		if base, relay, ok := RelayBase(a); ok {
-			relayed = append(relayed, target{network: "relay", base: base, relay: relay})
+			relayed = append(relayed, target{base: base, relay: relay})
 			continue
 		}
-		n, ad, err := DialTarget(a)
-		if err != nil {
+		if _, err := addrDialer(ctx, a); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
-		ts = append(ts, target{network: n, address: ad})
+		ts = append(ts, target{addr: a})
 	}
 	ts = append(ts, relayed...) // direct addresses first
 	if len(ts) == 0 {
@@ -599,12 +625,10 @@ func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, loc
 		go func() {
 			var sc *SecureConn
 			var err error
-			if t.network == "relay" {
+			if t.base != nil {
 				sc, err = dialRelay(ctx, t.base, t.relay, cfg, local, opts.Tokens)
-			} else if t.network == "unix" {
-				sc, err = DialHelloLocal(ctx, t.address, cfg, local)
 			} else {
-				sc, err = DialHello(ctx, t.network, t.address, cfg, local)
+				sc, err = DialHelloAddr(ctx, t.addr, cfg, local)
 			}
 			results <- result{sc, err}
 		}()

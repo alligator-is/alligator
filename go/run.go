@@ -12,10 +12,12 @@ package alligator
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"fmt"
 	"net"
 	"net/netip"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +42,8 @@ type RunningNode struct {
 	// Addresses are the bound TCP addresses as host:port (port 0 in `listen` becomes the
 	// real one).
 	Addresses []string
+	// WebSockets are the URLs of the WebSocket listeners (ws://host:port/path, SPEC 3.1).
+	WebSockets []string
 	// Local is the path of the local transport (11.1); "" = off.
 	Local string
 	// Discovery is what runs besides TCP: "mdns", "pkarr".
@@ -117,15 +121,16 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	n := &RunningNode{
-		PeerID:    id.PeerID,
-		Peer:      PeerIDText(id.PeerID),
-		Addresses: []string{},
-		Discovery: []string{},
-		Setup:     setup,
-		Admin:     admin,
-		cancel:    cancel,
-		conns:     map[*RPCConn]struct{}{},
-		punch:     punch,
+		PeerID:     id.PeerID,
+		Peer:       PeerIDText(id.PeerID),
+		Addresses:  []string{},
+		WebSockets: []string{},
+		Discovery:  []string{},
+		Setup:      setup,
+		Admin:      admin,
+		cancel:     cancel,
+		conns:      map[*RPCConn]struct{}{},
+		punch:      punch,
 	}
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
@@ -140,6 +145,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		RPCFunc: rpc,
 		Limits:  setup.Limits,
 		OnConn:  func(conn *RPCConn) { trackRunConn(n, conn) },
+		Gate:    NewGate(setup.Limits), // one counter for TCP, WebSocket and relays (WSB6)
 	}
 	n.svc, n.nc = svc, nc
 	if punch != nil {
@@ -217,6 +223,9 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 			first = bound
 		}
 		n.Addresses = append(n.Addresses, bound.String())
+	}
+	if err := listenWS(ctx, n, loaded, serve); err != nil {
+		return err
 	}
 	// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
 	var ports []uint16
@@ -346,4 +355,57 @@ func CloseNode(n *RunningNode) {
 		case <-time.After(2 * PortMapTimeout):
 		}
 	}
+}
+
+// listenWS opens the WebSocket listeners from listen (SPEC 3.1, 11.4).
+func listenWS(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve func(net.Listener, serveFunc)) error {
+	c := loaded.Config
+	if len(n.Setup.WSListen) == 0 {
+		return nil
+	}
+	proxies, err := ParseTrustedProxies(c.WS.TrustedProxies)
+	if err != nil {
+		return fmt.Errorf("ws.trustedProxies: %w", err)
+	}
+	for _, t := range n.Setup.WSListen {
+		o := WSServeOptions{Origins: c.WS.Origins, TrustedProxies: proxies}
+		if t.Path != "/" {
+			o.Path = t.Path
+		}
+		if t.TLS {
+			if c.WS.TLS == nil {
+				return fmt.Errorf("listen %s: ws.tls is missing", t.URL)
+			}
+			dir := filepath.Dir(loaded.Path)
+			o.TLS = &WSTLSFiles{Cert: resolvePath(dir, c.WS.TLS.Cert), Key: resolvePath(dir, c.WS.TLS.Key)}
+		}
+		ln, err := net.Listen("tcp", t.Address)
+		if err != nil {
+			return fmt.Errorf("listen %s: %w", t.URL, err)
+		}
+		bound := ln.Addr().(*net.TCPAddr)
+		if o.TLS != nil { // load the certificate now, so that a wrong file stops the start
+			if _, err := tls.LoadX509KeyPair(o.TLS.Cert, o.TLS.Key); err != nil {
+				ln.Close()
+				return fmt.Errorf("ws.tls: %w", err)
+			}
+		}
+		serve(ln, func(ctx context.Context, ln net.Listener, svc *Service, nc NodeConfig) error {
+			return ServeWS(ctx, ln, svc, nc, o)
+		})
+		scheme := "ws"
+		if t.TLS {
+			scheme = "wss"
+		}
+		n.WebSockets = append(n.WebSockets, scheme+"://"+net.JoinHostPort(t.Host, strconv.Itoa(bound.Port))+t.Path)
+	}
+	return nil
+}
+
+// resolvePath: p relative to dir, unless absolute.
+func resolvePath(dir, p string) string {
+	if filepath.IsAbs(p) {
+		return p
+	}
+	return filepath.Join(dir, p)
 }
