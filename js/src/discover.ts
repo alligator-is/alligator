@@ -1,0 +1,260 @@
+/**
+ * Finding and dialing the addresses of a peer for the connection manager (SPEC 2, 13.1,
+ * PLANUNG VM3–VM5, VM15, VM22; step 4f.3).
+ *
+ * Sources start at once and do not wait for each other: hints of the application, the
+ * address book, mDNS (only with `"mdns": {"ask": true}`, quiet for 10 min after a search
+ * without answer), pkarr (relays in `pkarr`, 5 s), `$lookup` at up to 3 connected peers
+ * (relays first, then the oldest connections; 5 s). Each source is a function
+ * `(peer, signal) → addresses`; what it returns joins the running race at once.
+ *
+ * The race ("race with supply"): addresses not yet started wait in classes, (0) hints of the
+ * application in their order, (1) LAN (also loopback and local paths), (2) other direct
+ * ones, (3) over a relay with an open connection to it, (4) over other relays. Within a class
+ * IPv6 first, then IPv4 and IPv6 in turn (RFC 8305). Attempt i starts 250 ms after attempt
+ * i−1, or at once when none is running; an attempt over a relay starts at the earliest 500 ms
+ * after the first direct one. The first complete handshake wins.
+ *
+ * Same in Go (`discover.go`) and Rust (`discover.rs`).
+ */
+import { getAddressRecord, type AddressBook } from "./addrrecord.ts";
+import { toHex } from "./bytes.ts";
+import { alligatorError } from "./errors.ts";
+import type { PeerId } from "./identity.ts";
+import { addrScope, takeLookupResult } from "./lookup.ts";
+import { findMdns } from "./mdns.ts";
+import { HAPPY_EYEBALLS_MS, multiaddrComponents, relayBase } from "./multiaddr.ts";
+import { fetchPkarr, openPkarr } from "./pkarr.ts";
+import { lookupPeer, type RpcConn } from "./rpc.ts";
+import { close, type SecureConn } from "./secure.ts";
+
+/** A source of addresses (VM4). */
+export type AddrSource = (peer: PeerId, signal: AbortSignal) => Promise<Uint8Array[]>;
+
+/** Classes of the race (VM5); a smaller one starts first. */
+export const DIAL_CLASS = { hint: 0, lan: 1, direct: 2, openRelay: 3, relay: 4 } as const;
+/** An attempt over a relay starts at the earliest this long after the first direct one (VM5). */
+export const RELAY_AFTER_DIRECT_MS = 500;
+/** Deadline of pkarr and `$lookup` per question (VM4). */
+export const SOURCE_TIMEOUT_MS = 5_000;
+/** After an mDNS search without answer, no further one for the same peer this long (VM22). */
+export const MDNS_QUIET_MS = 10 * 60_000;
+/** `$lookup` at most at this many connected peers (VM4). */
+export const LOOKUP_PEERS = 3;
+
+/** Class of an address (VM5); `openRelay` tells whether a connection to the relay is open. */
+export function dialClass(a: Uint8Array, hint: boolean, openRelay: (relay: PeerId) => boolean): number {
+	const r = relayBase(a);
+	if (r) return openRelay(r.relay) ? DIAL_CLASS.openRelay : DIAL_CLASS.relay;
+	if (hint) return DIAL_CLASS.hint;
+	return addrScope(a) === "public" ? DIAL_CLASS.direct : DIAL_CLASS.lan;
+}
+
+/** Is the address an IPv6 one (`ip6` or `dns6` first)? */
+export function addrIsIp6(a: Uint8Array): boolean {
+	try {
+		const n = multiaddrComponents(a)[0]?.name;
+		return n === "ip6" || n === "dns6";
+	} catch {
+		return false;
+	}
+}
+
+type QueueClass = { v6: Uint8Array[]; v4: Uint8Array[]; next6: boolean };
+
+/** Addresses not yet started, by class (VM5). */
+export type DialQueue = { classes: QueueClass[]; seen: Set<string>; openRelay: (relay: PeerId) => boolean };
+
+export function createDialQueue(openRelay: (relay: PeerId) => boolean = () => false): DialQueue {
+	return { classes: Array.from({ length: 5 }, () => ({ v6: [], v4: [], next6: true })), seen: new Set(), openRelay };
+}
+
+/** Adds addresses (hints in their order); duplicates fall away. Returns how many were new. */
+export function queueAdd(q: DialQueue, addrs: Uint8Array[], hint: boolean): number {
+	let n = 0;
+	for (const a of addrs) {
+		const k = toHex(a);
+		if (q.seen.has(k)) continue;
+		q.seen.add(k);
+		const cls = dialClass(a, hint, q.openRelay);
+		const c = q.classes[cls]!;
+		// hints keep their order: one list
+		if (cls !== DIAL_CLASS.hint && addrIsIp6(a)) c.v6.push(a);
+		else c.v4.push(a);
+		n++;
+	}
+	return n;
+}
+
+function pick(q: DialQueue, take: boolean): Uint8Array | undefined {
+	for (const c of q.classes) {
+		if (c.v6.length === 0 && c.v4.length === 0) continue;
+		const six = c.v6.length > 0 && (c.next6 || c.v4.length === 0);
+		const list = six ? c.v6 : c.v4;
+		if (!take) return list[0];
+		c.next6 = !six;
+		return list.shift();
+	}
+	return undefined;
+}
+
+/** The address that starts next, without taking it. */
+export function queuePeek(q: DialQueue): Uint8Array | undefined {
+	return pick(q, false);
+}
+
+/** Takes the address that starts next. */
+export function queueTake(q: DialQueue): Uint8Array | undefined {
+	return pick(q, true);
+}
+
+/** Settings of `raceFound`. */
+export type FindOptions = {
+	/** Hints of the application, not filtered. */
+	hints: Uint8Array[];
+	/** Further sources, their addresses already filtered. */
+	sources: AddrSource[];
+	/** One attempt: dialing an address up to the complete handshake. */
+	attempt: (addr: Uint8Array, signal: AbortSignal) => Promise<SecureConn>;
+	openRelay?: (relay: PeerId) => boolean;
+	delayMs?: number;
+	relayDelayMs?: number;
+	signal?: AbortSignal;
+	/** Reports each started address (tests). */
+	onStart?: (addr: Uint8Array) => void;
+};
+
+/**
+ * Collects addresses from all sources and dials them in the race with supply (VM3–VM5).
+ * Fails with `unreachable` when nothing was found, otherwise with the last error, once all
+ * sources have answered and no attempt runs; `signal` aborts.
+ */
+export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
+	const delay = o.delayMs ?? HAPPY_EYEBALLS_MS;
+	const relayDelay = o.relayDelayMs ?? RELAY_AFTER_DIRECT_MS;
+	const ac = new AbortController();
+	const onAbort = () => ac.abort();
+	if (o.signal?.aborted) ac.abort();
+	o.signal?.addEventListener("abort", onAbort, { once: true });
+	const q = createDialQueue(o.openRelay);
+	return new Promise<SecureConn>((resolve, reject) => {
+		let running = 0;
+		let pending = o.sources.length;
+		let lastStart = 0;
+		let firstDirect: number | undefined;
+		let found = false;
+		let done = false;
+		let lastErr: unknown;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const finish = () => {
+			done = true;
+			clearTimeout(timer);
+			ac.abort(); // aborts running attempts and sources
+		};
+		const add = (addrs: Uint8Array[], hint: boolean) => {
+			if (queueAdd(q, addrs, hint) > 0) found = true;
+		};
+		const pump = (): void => {
+			if (done) return;
+			clearTimeout(timer);
+			timer = undefined;
+			const a = queuePeek(q);
+			if (!a) {
+				if (running === 0 && pending === 0) {
+					finish();
+					reject(found ? lastErr : alligatorError("unreachable", "no address known for the peer"));
+				}
+				return;
+			}
+			const now = Date.now();
+			const relay = relayBase(a) !== undefined;
+			let at = running > 0 ? lastStart + delay : now;
+			if (relay && firstDirect !== undefined) at = Math.max(at, firstDirect + relayDelay);
+			if (at > now) {
+				timer = setTimeout(pump, at - now);
+				return;
+			}
+			queueTake(q);
+			running++;
+			lastStart = now;
+			if (!relay) firstDirect ??= now;
+			o.onStart?.(a);
+			o.attempt(a, ac.signal).then(
+				(sc) => {
+					running--;
+					if (done) return close(sc); // a later winner is closed (SPEC 2)
+					finish();
+					resolve(sc);
+				},
+				(e: unknown) => {
+					running--;
+					lastErr = e;
+					pump();
+				},
+			);
+			pump(); // schedules the next one
+		};
+		ac.signal.addEventListener("abort", () => {
+			if (done) return;
+			finish();
+			reject(alligatorError("handshake", "connection setup aborted"));
+		});
+		add(o.hints, true);
+		for (const s of o.sources)
+			s(peer, ac.signal)
+				.then((addrs) => !done && add(addrs, false))
+				.catch(() => {})
+				.finally(() => {
+					pending--;
+					pump();
+				});
+		pump();
+	}).finally(() => o.signal?.removeEventListener("abort", onAbort));
+}
+
+/** What the sources of a node need (VM4). */
+export type SourceDeps = {
+	book: AddressBook;
+	now: () => number;
+	/** Filter for addresses from foreign records (SPEC 2). */
+	foreign: (addrs: Uint8Array[]) => Uint8Array[];
+	/** mDNS questions, only with `ask` (VM22); `quiet`: peer (hex) → no question until. */
+	mdns?: { kNet: Uint8Array; quiet: Map<string, number>; to?: { host: string; port: number }; timeoutMs?: number };
+	/** pkarr relays with the network key, only with `connect.pkarr` and relays in `pkarr`. */
+	pkarr?: { relays: string[]; kNet: Uint8Array };
+	/** Connections for `$lookup`, in their order (relays, then the oldest); only with `connect.lookup`. */
+	lookup?: RpcConn[];
+};
+
+const within = (signal: AbortSignal, ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
+
+/** The sources after the hints (VM4): address book, mDNS, pkarr per relay, `$lookup` per peer. */
+export function addrSources(d: SourceDeps): AddrSource[] {
+	const sources: AddrSource[] = [async (peer) => d.foreign(getAddressRecord(d.book, peer, d.now())?.record.addrs ?? [])];
+	const m = d.mdns;
+	if (m)
+		sources.push(async (peer, signal) => {
+			const k = toHex(peer);
+			if (d.now() < (m.quiet.get(k) ?? 0)) return []; // asked without answer not long ago
+			const r = await findMdns({ kNet: m.kNet, peer, now: d.now, signal, ...(m.to ? { to: m.to } : {}), ...(m.timeoutMs ? { timeoutMs: m.timeoutMs } : {}) });
+			if (r.length > 0) m.quiet.delete(k);
+			else if (!signal.aborted) m.quiet.set(k, d.now() + MDNS_QUIET_MS);
+			return r;
+		});
+	for (const relay of d.pkarr?.relays ?? []) {
+		const kNet = d.pkarr!.kNet;
+		sources.push(async (peer, signal) => {
+			const payload = await fetchPkarr(relay, peer, within(signal, SOURCE_TIMEOUT_MS));
+			if (!payload) return [];
+			const r = openPkarr(payload, peer, kNet, d.now() * 1000);
+			return "addrs" in r ? d.foreign(r.addrs) : [];
+		});
+	}
+	for (const c of (d.lookup ?? []).slice(0, LOOKUP_PEERS))
+		sources.push(async (peer, signal) => {
+			const recs = await lookupPeer(c, peer, within(signal, SOURCE_TIMEOUT_MS));
+			const r = takeLookupResult(d.book, peer, recs, d.now()); // also into the address book
+			return r ? d.foreign(r.addrs) : [];
+		});
+	return sources;
+}

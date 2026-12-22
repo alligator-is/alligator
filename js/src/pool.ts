@@ -3,7 +3,9 @@
  *
  * A pool holds all connections of a node, own and accepted ones. Per peer exactly
  * one is preferred: a direct one before one over a relay (PLANUNG VM6b), then the one
- * whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating. New calls
+ * whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating.
+ * Connections over the local transport (11.1) stand outside this rule: they are never drained
+ * and preferred only when there is no other (PLANUNG 4f.3, finding of 4c.8). New calls
  * go over the preferred one; every other one is drained (`drainRpc`) and closes as soon
  * as it has no open calls left. Concurrent `poolGet` to the same peer dial
  * only once.
@@ -53,14 +55,29 @@ export function relayedConn(c: RpcConn): boolean {
 }
 
 /**
- * The preferred connection among the open ones that are not being drained: a direct one
- * before one over a relay (PLANUNG VM6b), then the one per SPEC 5.2; if there are several
- * with the same initiator (reconnect), the newest.
+ * Does the connection run over the local transport (named pipe, Unix socket; 11.1)? Such a
+ * one is an admin channel of the same machine, e.g. of the app next to a network
+ * connection of the same identity.
+ */
+export function localConn(c: RpcConn): boolean {
+	return !isRelayed(c.sc.socket) && c.sc.socket.remoteAddress === undefined;
+}
+
+/**
+ * The preferred connection among the open ones that are not being drained: a network one
+ * before one over the local transport, a direct one before one over a relay (PLANUNG
+ * VM6b), then the one per SPEC 5.2; if there are several with the same initiator
+ * (reconnect), the newest.
  */
 function preferred(list: RpcConn[], pool: Pool): RpcConn | undefined {
+	const open = list.filter((c) => !c.closed && !c.draining);
+	const net = open.filter((c) => !localConn(c));
+	return preferredOf(net.length ? net : open, pool);
+}
+
+function preferredOf(list: RpcConn[], pool: Pool): RpcConn | undefined {
 	let best: RpcConn | undefined;
 	for (const c of list) {
-		if (c.closed || c.draining) continue;
 		if (best && relayedConn(c) !== relayedConn(best)) {
 			if (!relayedConn(c)) best = c;
 			continue;
@@ -78,9 +95,11 @@ function settle(pool: Pool, key: string): void {
 		return;
 	}
 	pool.conns.set(key, list);
-	const best = preferred(list, pool);
+	// only network connections compete; local ones stay (finding of 4c.8)
+	const net = list.filter((c) => !localConn(c));
+	const best = preferredOf(net.filter((c) => !c.draining), pool);
 	// over a relay against a direct one: reason 4 (VM11), otherwise 2
-	if (best) for (const c of list) if (c !== best) drainRpc(c, pool.drainGraceMs, relayedConn(c) && !relayedConn(best) ? GOAWAY.direct : GOAWAY.duplicate);
+	if (best) for (const c of net) if (c !== best && !c.draining) drainRpc(c, pool.drainGraceMs, relayedConn(c) && !relayedConn(best) ? GOAWAY.direct : GOAWAY.duplicate);
 }
 
 /** Adds a connection (own or accepted); required: the peer ID is known. */

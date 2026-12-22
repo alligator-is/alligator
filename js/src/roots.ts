@@ -110,10 +110,17 @@ export type IssuedToken = { token: Uint8Array; seal?: Uint8Array; rootPqKey?: Ui
  * there are no quotes, backslashes or control characters.
  */
 export const NAME_PATTERN = /^[A-Za-z0-9_.:/-]{0,128}$/;
-const NAME = NAME_PATTERN;
+
+/**
+ * Names a right can grant: those of NAME_PATTERN and the built-in method `$lookup`, whose
+ * foreign records need the right `$lookup` (SPEC 7.1; finding of 4f.3).
+ */
+export function isRightName(s: string): boolean {
+	return s === "$lookup" || NAME_PATTERN.test(s);
+}
 
 function datalogString(s: string): string {
-	if (!NAME.test(s)) throw alligatorError("token-name", `name not allowed: ${JSON.stringify(s)}`);
+	if (!isRightName(s)) throw alligatorError("token-name", `name not allowed: ${JSON.stringify(s)}`);
 	return `"${s}"`;
 }
 

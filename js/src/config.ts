@@ -71,8 +71,18 @@ export type NodeConfigFile = {
 	 * trusted roots (default), `[]` = none. Entries that are not among the roots count nothing.
 	 */
 	trustGroupsFrom: string[] | null;
-	/** mDNS in the LAN (SPEC 2): answer queries for the blinded ID. Default `true`. */
-	mdns: boolean;
+	/**
+	 * mDNS in the LAN (SPEC 2, PLANUNG VM22): `answer` answers queries for the own blinded ID,
+	 * `ask` searches peers with it. In `node.json` `true` (both), `false` or an object; missing
+	 * entries are `false`, the default is off.
+	 */
+	mdns: MdnsConfig;
+	/**
+	 * Where the connection manager looks for a peer's addresses (PLANUNG VM4): `pkarr` at the
+	 * relays in `pkarr`, `lookup` with `$lookup` at connected peers. In `node.json` `true`,
+	 * `false` or an object; missing entries are `true`.
+	 */
+	connect: ConnectConfig;
 	/** pkarr relays (SPEC 2): publish the encrypted ticket there; `[]` = off (default, 14.2). */
 	pkarr: string[];
 	/** Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`. */
@@ -224,3 +234,9 @@ export function checkRootScope(v: unknown, path: string, add: (path: string, cod
 }
 
 export type NatConfig = { observe: boolean; dialback: boolean; punch: boolean };
+
+/** `"mdns"` (PLANUNG VM22): answer queries, ask for peers. */
+export type MdnsConfig = { answer: boolean; ask: boolean };
+
+/** `"connect"` (PLANUNG 71, configuration): sources of the connection manager. */
+export type ConnectConfig = { pkarr: boolean; lookup: boolean };

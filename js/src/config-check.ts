@@ -25,11 +25,13 @@ import {
 	MAX_ROOT_GROUPS,
 	type RootEntry,
 	checkRootScope,
+	type ConnectConfig,
+	type MdnsConfig,
 	type NatConfig,
 } from "./config.ts";
 import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isObject, isListenAddr, isWsListen, checkInt } from "./config-values.ts";
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "connect", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
 
 /** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
@@ -237,11 +239,9 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		else local = raw.local;
 	}
 
-	let mdns = true;
-	if (raw.mdns !== undefined) {
-		if (typeof raw.mdns !== "boolean") add("mdns", "type", "\"mdns\" must be true or false");
-		else mdns = raw.mdns;
-	}
+	const mdns = mdnsConfig(raw.mdns, add);
+	if (metadata === 2 && mdns.ask) add("mdns", "conflict", "in metadata level 2 the node does not ask via mDNS (SPEC 5.3)");
+	const connect = connectConfig(raw.connect, add);
 	const seenRelay = new Set<string>();
 	const pkarr = list("pkarr", (s, path) => {
 		if (!isRelayUrl(s)) {
@@ -350,7 +350,47 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, pkarr, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, connect, pkarr, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
+}
+
+/** The parts of `"mdns"` (PLANUNG VM22). */
+export const MDNS_KEYS = ["answer", "ask"] as const;
+
+/** `"mdns"`: `true` (both), `false` or an object; missing entries and the default are `false` (VM22). */
+function mdnsConfig(v: unknown, add: (path: string, code: IssueCode, message: string) => unknown): MdnsConfig {
+	const off: MdnsConfig = { answer: false, ask: false };
+	if (v === undefined || v === false) return off;
+	if (v === true) return { answer: true, ask: true };
+	if (typeof v !== "object" || v === null || Array.isArray(v)) {
+		add("mdns", "type", "\"mdns\" must be true, false or an object");
+		return off;
+	}
+	for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+		if (!(MDNS_KEYS as readonly string[]).includes(k)) add(`mdns.${k}`, "unknown", `unknown key "${k}"`);
+		else if (typeof x !== "boolean") add(`mdns.${k}`, "type", `"mdns.${k}" must be true or false`);
+		else off[k as keyof MdnsConfig] = x;
+	}
+	return off;
+}
+
+/** The parts of `"connect"` handled so far (PLANUNG 71; `punch` and `keep` follow in 4f.5, 4f.6). */
+export const CONNECT_KEYS = ["pkarr", "lookup"] as const;
+
+/** `"connect"`: `true`, `false` or an object; missing entries are `true` (like `nat`). */
+function connectConfig(v: unknown, add: (path: string, code: IssueCode, message: string) => unknown): ConnectConfig {
+	const on: ConnectConfig = { pkarr: true, lookup: true };
+	if (v === undefined || v === true) return on;
+	if (v === false) return { pkarr: false, lookup: false };
+	if (typeof v !== "object" || v === null || Array.isArray(v)) {
+		add("connect", "type", "\"connect\" must be true, false or an object");
+		return on;
+	}
+	for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+		if (!(CONNECT_KEYS as readonly string[]).includes(k)) add(`connect.${k}`, "unknown", `unknown key "${k}"`);
+		else if (typeof x !== "boolean") add(`connect.${k}`, "type", `"connect.${k}" must be true or false`);
+		else on[k as keyof ConnectConfig] = x;
+	}
+	return on;
 }
 
 /** The parts of `"nat"` (PLANUNG Y1). */
