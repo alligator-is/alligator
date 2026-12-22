@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.101, git blob f87eddf6194bdb2dea5498a105566fc498511311. The German original applies. To see what changed in it since: git diff f87eddf6194bdb2dea5498a105566fc498511311 HEAD:spec/SPEC.md -->
-# Alligator v2 – Spécification du protocole (version préliminaire 0.101)
+<!-- Translation of spec/SPEC.md, draft 0.102, git blob 77e6b1edd1f94b769fcc471929fb22a5cdd279cb. The German original applies. To see what changed in it since: git diff 77e6b1edd1f94b769fcc471929fb22a5cdd279cb HEAD:spec/SPEC.md -->
+# Alligator v2 – Spécification du protocole (version préliminaire 0.102)
 
 Objectif : un RPC pair à pair sûr avec un **trafic minimal**, implémentable nativement en
 Rust, Go et JS/TS sans FFI. Successeur d’Alligator 1.x (secret-handshake +
@@ -885,7 +885,9 @@ et n’exige pas de signatures PQ chez les pairs.
      une réponse, même avant l’admission (8.10) et sans vérification des droits. Au repos, on
      reste à 0 octet. Cela couvre les relays (13.3 ; le keepalive n’y va que jusqu’au relay) et
      les programmes bloqués dont la machine répond encore aux keepalives. Un lecteur en pause
-     mais vivant répond au ping ; la pause reste donc permise.
+     mais vivant répond au ping ; la pause reste donc permise. Un `node.conn.hold` ouvert
+     (13.1) ne compte pas ici : il ne déclenche pas de `$ping`, afin qu’une connexion maintenue
+     reste à 0 octet au repos (depuis 0.102).
 
 ### 5.1 Erreurs de connexion
 
@@ -2117,6 +2119,7 @@ Chaque nœud DOIT limiter les ressources suivantes. Les valeurs sont des recomma
 | Workflows par hôte de flows | 1000 | refuser `admin.flows.put` avec `ERROR 429` |
 | exécutions de workflows simultanées par hôte | 256 | `ERROR 429` |
 | Tentatives de connexion par IP cible (IPv6 par /64, indications de l’application comprises) | 10 par minute | omettre la tentative |
+| `node.conn.hold` ouverts (13.1) | 1 par connexion, 256 dans le nœud | `ERROR 429` |
 
 À propos de l’évaluation Datalog : pour la limite de facts, les bibliothèques comptent tous
 les facts de l’évaluation, y compris les facts locaux (8.4, jusqu’à 10 000) et ceux de
@@ -2615,7 +2618,7 @@ informatif, la vérification selon cette section fait foi.
 | `listen` | non | `[]` | texte multiaddr `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` ou `/dns6/…`, suivi de `/tcp/<port>` ; depuis 0.87, ensuite en option `/ws` ou `/tls/ws` puis en option `/http-path/<pfad>` (3.1). Une entrée avec `/tls/ws` (aussi écrit `/wss`) exige `ws.tls` (sinon `conflict` sur cette entrée). `/ip4/0.0.0.0/…` n’écoute qu’en IPv4, `/ip6/::/…` qu’en IPv6 (depuis 0.79, PLANUNG J1) ; pour les deux familles, deux entrées, volontiers avec le même port |
 | `announce` | non | `null` | adresses du record propre (2) : liste de textes multiaddr (sous-ensemble de 2), au plus 16, aucune en double ; `null` = les adresses publiques de `listen`. Dans `admin.config.get`, pas dans `.set` |
 | `mdns` | non | désactivé | mDNS sur le LAN (2, depuis 0.100) : `true` = `{"answer": true, "ask": true}`, `false` ou absent = les deux désactivés, ou un objet avec `answer` (répondre aux requêtes portant sur l’identifiant masqué) et `ask` (demander soi-même quand une connexion est nécessaire ; après une recherche sans réponse, aucune autre pour le même pair pendant 10 min) ; parties absentes `false`. Erreurs `mdns` `type`, `mdns.<k>` `unknown`/`type` ; `ask` avec `metadata: 2` est une erreur `conflict` sur `mdns`. `admin.config.get` montre toujours l’objet ; pas dans `.set` |
-| `connect` | non | activé | Comment le nœud cherche les adresses d’un pair quand il a besoin d’une connexion (2, depuis 0.100) : `true` ou absent = `{"pkarr": true, "lookup": true}`, `false` = les deux désactivés, ou un objet avec `pkarr` (consulter les relais sous `pkarr`, jamais au niveau de métadonnées 2) et `lookup` (`$lookup` auprès d’au plus trois pairs connectés, les relais d’abord) ; parties absentes `true`. Erreurs comme pour `nat`. `admin.config.get` montre toujours l’objet ; pas dans `.set` |
+| `connect` | non | activé | Gestionnaire de connexions (13.1, depuis 0.100) : `true` ou absent = `{"pkarr": true, "lookup": true, "keep": []}`, `false` = le gestionnaire ne cherche rien et ne contacte que les indications de l’application (depuis 0.102), ou un objet avec `pkarr` (consulter les relais sous `pkarr`, jamais au niveau de métadonnées 2), `lookup` (`$lookup` auprès d’au plus trois pairs connectés, les relais d’abord) et `keep` (pairs permanents, depuis 0.102 : au plus 16, chacun un peer-ID sous forme texte ou un ticket `alg1…`, aucun peer-ID en double, pas le sien) ; parties absentes comme avec `true`. Erreurs comme pour `nat` ; `keep` pas une liste ou une entrée pas du texte `type`, invalide `format`, en double `duplicate`, plus de 16 `range`, son propre peer-ID au démarrage. `admin.config.get` montre l’objet ou `false` ; pas dans `.set` |
 | `pkarr` | non | `[]` | Au plus 8 URL de relays pkarr (`http://` ou `https://`, puis un hôte ; au plus 256 caractères, ASCII visible sans `?` ni `#`) ; vide = pkarr désactivé (2, 14.2). Avec `metadata: 2`, une erreur (`conflict`). Dans `admin.config.get`, pas dans `.set` |
 | `roots` | non | `[]` | identifiants de root sous forme textuelle (8.11) ou objets `{"id", "scope"}` avec une portée (8.12, depuis 0.96 ; la forme `{"id", "groups"}` de 0.82 est une erreur `unknown`), aucun identifiant en double, même pas sous les deux formes ; dans le profil `pq`, aucun issu de `classic`. Erreurs avec chemin : `roots[i]` `type` ; `roots[i].id` `missing`/`format`/`profile`/`duplicate` ; `roots[i].scope` `type` ; clé inconnue `roots[i].x` ou `roots[i].scope.x` `unknown` ; `roots[i].scope.prefixes[j]` ou `…groups[j]` `format`/`duplicate`, plus de 32 `range` |
 | `mode` | non | `closed` | `closed` ou `open` (8.10) |
@@ -2645,7 +2648,7 @@ informatif, la vérification selon cette section fait foi.
 | `inboundCalls` | 64 | 1–4096 | | `datalogTimeMs` | 5 | 1–1000 |
 | `admissionS` | 10 | 1–60 (échéance jusqu’à l’admission, 8.10) | | `handlerTimeoutS` | 300 | 0–86 400 (0 = jamais ; durée maximale, 4) |
 | `dials` | 8 | 1–256 (tentatives de connexion simultanées, 13.1 ; depuis 0.101) | | `dialsPerIp` | 10 | 1–1000 (tentatives par minute et par IP cible ; depuis 0.101) |
-| `keyFetchesPerIp` | 10 | 1–10 000 (récupérations de clés statiques par minute et par IP, 4.1 ; depuis 0.101) | | | | |
+| `keyFetchesPerIp` | 10 | 1–10 000 (récupérations de clés statiques par minute et par IP, 4.1 ; depuis 0.101) | | `holds` | 256 | 0–65 536 (`node.conn.hold` ouverts dans le nœud, 13.1 ; 0 = aucun ; depuis 0.102) |
 
 - **Strict** : les clés inconnues, également dans `limits`, sont des erreurs ; les fautes de
   frappe se remarquent ainsi. Les valeurs manquantes reçoivent la valeur par défaut.
@@ -2918,10 +2921,30 @@ seulement un peer-ID (ou un nom de méthode, 13.5) ; le gestionnaire trouve les 
   se terminent localement par `502` (5.1). Le gestionnaire ne PEUT répéter lui-même un appel
   que si la méthode est marquée `"idempotent": true` dans `$describe`
   (7.2), ou s’il est certain que le `CALL` n’a jamais été envoyé.
-- **Pairs permanents** : Le gestionnaire maintient connectés les pairs marqués comme
-  permanents dans la configuration (p. ex. relay, admin) et les reconnecte immédiatement
-  après une coupure (avec temps d’attente). Toutes les autres connexions sont créées à la
-  demande et se ferment après l’idle timeout (9.2).
+- **Pairs permanents** (depuis 0.102) : Le gestionnaire établit au démarrage les pairs de
+  `connect.keep` (11.4, peer-ID ou ticket dont les adresses sont des indications) et les
+  maintient. Si la connexion se termine sans `$goaway` ou après l’inactivité (motif 1), il la
+  rétablit après 1 s ±20 %, après un `$goaway` pour un autre motif immédiatement. Un `$goaway`
+  dû à une limite (motif 3) compte comme un établissement échoué ; ensuite il la rétablit dès
+  que le temps d’attente est écoulé. Personne n’a besoin de le demander. Les relais de
+  `relay.use` sont maintenus par le nœud tant qu’il y détient une réservation (13.3) ; la
+  connexion de la réservation vient du gestionnaire, et si elle disparaît (`$goaway`, par
+  exemple comme connexion en double selon 5.2), il réserve aussitôt à nouveau via la
+  connexion préférée. Toutes les autres connexions sont créées à la demande et se ferment
+  après l’idle timeout (9.2).
+- **Maintien sans octets** (depuis 0.102) : Pour que l’autre côté ne ferme pas une connexion
+  maintenue après son idle timeout, celui qui la maintient appelle **`node.conn.hold`**
+  (ID 82, kind 2, `[]`, aucun item, résultat `null`). L’appel reste ouvert jusqu’à ce qu’un
+  côté y mette fin ou dise `$goaway` ; selon 9.2, un appel ouvert signifie que la connexion
+  n’est pas inactive. Il ne déclenche pas de `$ping` (5) : au repos rien ne passe sur la
+  connexion ; un pair mort est détecté par le keepalive du transport, un programme bloqué
+  seulement par le prochain véritable appel. `node.conn.hold` ne nécessite aucun droit
+  (comme `node.nat.*`), en mode fermé seulement après l’admission (8.10). Au plus un par
+  connexion et `limits.holds` (256 par défaut) dans le nœud, sinon `ERROR 429` ; le
+  gestionnaire maintient alors sans lui et rétablit la connexion après l’inactivité.
+- **Désactivation** (depuis 0.102) : Avec `"connect": false`, le gestionnaire ne cherche pas
+  d’adresses : il prend une connexion existante ou ne contacte que les indications de
+  l’application. Temps d’attente, limites et `$goaway` restent valables.
 - **Nouvelle adresse propre** (autre réseau, nouvelle IP) : Le nœud publie un nouvel
   enregistrement d’adresses, revérifie sa joignabilité (13.2) et reconnecte les pairs
   permanents.
@@ -5176,9 +5199,11 @@ admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 
                 ? "reach": "public" / "private" / "unknown",   ; 13.2, depuis 0.72
                 ? "addresses": [* tstr],       ; adresses de son propre record sous forme textuelle
                 ? "relays": [* {"address": tstr, "reserved": bool}],  ; 13.3, seulement avec "use", depuis 0.74
-                ? "groups": [* tstr]}          ; groupes de ses propres tokens (11.1), depuis 0.95
+                ? "groups": [* tstr],          ; groupes de ses propres tokens (11.1), depuis 0.95
+                ? "keep": [* {"peer": tstr, "state": tstr, ? "retryInS": uint}]}  ; 13.1, seulement avec connect.keep, depuis 0.102
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
-                "open-calls": uint, ? "end": uint}     ; temps en ms ; "end" seulement avec live
+                "open-calls": uint, ? "end": uint,     ; temps en ms ; "end" seulement avec live
+                "via": "direct" / "relay", "keep": bool}  ; 13.1, ici depuis 0.102
 
 ; API d'administration, partie en écriture (11.1)
 group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
@@ -5271,6 +5296,22 @@ present-args    = [[* token-ref]]
 ```
 
 ## Annexe D : Modifications
+
+### 0.101 → 0.102 (pairs permanents, PLANUNG 4f.5)
+
+- **13.1** : Le gestionnaire établit au démarrage les pairs permanents de `connect.keep`, les
+  maintient et les rétablit de lui-même après une perte (1 s ±20 %, après un `$goaway`
+  immédiatement, après un échec ou un `$goaway` dû à une limite après le temps d’attente).
+  Nouvelle méthode `node.conn.hold` (ID 82, kind 2, sans droit) : maintient la connexion
+  ouverte sans octets, se termine par `$goaway`. `"connect": false` désactive la recherche.
+  Les réservations auprès des relais prennent leur connexion dans le gestionnaire.
+- **5** : Un `node.conn.hold` ouvert ne déclenche pas de `$ping`.
+- **9.2, 11.4** : Nouvelle limite `limits.holds` (256, 0–65 536). `connect` a `keep`
+  (au plus 16 peer-ID ou tickets, aucun peer-ID en double, pas le sien) ;
+  `"connect": false` reste `false` dans la configuration vérifiée (auparavant l’objet avec
+  les deux parties désactivées). `vectors/config.json` compte désormais 150 cas.
+- **11.1, annexe C** : `admin.status` avec `keep` (pair, état, `retryInS`), seulement avec
+  `connect.keep` ; `peer-info` avec `via` et `keep`.
 
 ### 0.100 → 0.101 (temps d’attente et limites du gestionnaire de connexions, PLANUNG 4f.4)
 

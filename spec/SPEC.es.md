@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.101, git blob f87eddf6194bdb2dea5498a105566fc498511311. The German original applies. To see what changed in it since: git diff f87eddf6194bdb2dea5498a105566fc498511311 HEAD:spec/SPEC.md -->
-# Alligator v2 – Especificación del protocolo (borrador 0.101)
+<!-- Translation of spec/SPEC.md, draft 0.102, git blob 77e6b1edd1f94b769fcc471929fb22a5cdd279cb. The German original applies. To see what changed in it since: git diff 77e6b1edd1f94b769fcc471929fb22a5cdd279cb HEAD:spec/SPEC.md -->
+# Alligator v2 – Especificación del protocolo (borrador 0.102)
 
 Objetivo: RPC seguro entre pares (peer-to-peer) con **tráfico mínimo**, implementable de forma
 nativa en Rust, Go y JS/TS sin FFI. Sucesor de Alligator 1.x (secret-handshake +
@@ -877,6 +877,8 @@ y no requiere firmas PQ en los pares.
      reposo sigue siendo 0 bytes. Esto cubre los relays (13.3; allí el keepalive solo llega
      hasta el relay) y los programas colgados cuya máquina aún responde a los keepalives. Un
      lector en pausa pero vivo responde al ping; por tanto, la pausa sigue estando permitida.
+     Un `node.conn.hold` abierto (13.1) no cuenta aquí: no provoca ningún `$ping`, para que una
+     conexión mantenida siga en 0 bytes en reposo (desde 0.102).
 
 ### 5.1 Errores de conexión
 
@@ -2108,6 +2110,7 @@ Todo nodo DEBE limitar los siguientes recursos. Los valores son recomendaciones
 | Workflows por flow host | 1000 | rechazar `admin.flows.put` con `ERROR 429` |
 | ejecuciones de workflow simultáneas por host | 256 | `ERROR 429` |
 | Intentos de conexión por IP de destino (IPv6 por /64, contando las indicaciones de la aplicación) | 10 por minuto | omitir el intento |
+| `node.conn.hold` abiertos (13.1) | 1 por conexión, 256 en el nodo | `ERROR 429` |
 
 Sobre la evaluación de Datalog: para el límite de facts, las bibliotecas cuentan todos los facts
 de la evaluación, también los locales (8.4, hasta 10 000) y los de la llamada, pero solo lo
@@ -2593,7 +2596,7 @@ comprobación según esta sección sigue siendo la que prevalece.
 | `listen` | no | `[]` | texto Multiaddr `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` o `/dns6/…`, seguido de `/tcp/<port>`; desde 0.87, después opcionalmente `/ws` o `/tls/ws` y luego opcionalmente `/http-path/<pfad>` (3.1). Una entrada con `/tls/ws` (también escrita como `/wss`) necesita `ws.tls` (si no, `conflict` en esta entrada). `/ip4/0.0.0.0/…` escucha solo por IPv4, `/ip6/::/…` solo por IPv6 (desde 0.79, PLANUNG J1); para ambas familias, dos entradas, sin problema con el mismo puerto |
 | `announce` | no | `null` | direcciones del record propio (2): lista de textos Multiaddr (subconjunto de 2), como máximo 16, ninguna repetida; `null` = las públicas de `listen`. En `admin.config.get`, no en `.set` |
 | `mdns` | no | desactivado | mDNS en la LAN (2, desde 0.100): `true` = `{"answer": true, "ask": true}`, `false` o ausente = ambos desactivados, o un objeto con `answer` (responder a las preguntas por el ID oculto) y `ask` (preguntar por sí mismo cuando hace falta una conexión; tras una búsqueda sin respuesta, ninguna otra por el mismo par durante 10 min); partes ausentes `false`. Errores `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` con `metadata: 2` es un error `conflict` en `mdns`. `admin.config.get` muestra siempre el objeto; no en `.set` |
-| `connect` | no | activado | Cómo busca el nodo las direcciones de un par cuando necesita una conexión (2, desde 0.100): `true` o ausente = `{"pkarr": true, "lookup": true}`, `false` = ambos desactivados, o un objeto con `pkarr` (consultar los relays de `pkarr`, nunca con el nivel de metadatos 2) y `lookup` (`$lookup` en hasta tres pares conectados, primero los relays); partes ausentes `true`. Errores como en `nat`. `admin.config.get` muestra siempre el objeto; no en `.set` |
+| `connect` | no | activado | Gestor de conexiones (13.1, desde 0.100): `true` o ausente = `{"pkarr": true, "lookup": true, "keep": []}`, `false` = el gestor no busca nada y solo intenta conectar con las indicaciones de la aplicación (desde 0.102), o un objeto con `pkarr` (consultar los relays de `pkarr`, nunca con el nivel de metadatos 2), `lookup` (`$lookup` en hasta tres pares conectados, primero los relays) y `keep` (pares permanentes, desde 0.102: como máximo 16, cada uno un ID de par en forma de texto o un ticket `alg1…`, ningún ID de par repetido, no el propio); partes ausentes como con `true`. Errores como en `nat`; `keep` no es una lista o una entrada no es texto `type`, no válido `format`, repetido `duplicate`, más de 16 `range`, el propio ID de par al iniciar. `admin.config.get` muestra el objeto o `false`; no en `.set` |
 | `pkarr` | no | `[]` | Como máximo 8 URL de relays pkarr (`http://` o `https://`, después un host; como máximo 256 caracteres, ASCII visible sin `?` ni `#`); vacío = pkarr desactivado (2, 14.2). Con `metadata: 2` es un error (`conflict`). En `admin.config.get`, no en `.set` |
 | `roots` | no | `[]` | ID de Root en forma de texto (8.11) u objetos `{"id", "scope"}` con ámbito (8.12, desde 0.96; la forma `{"id", "groups"}` de 0.82 es un error `unknown`), ningún ID repetido, tampoco en ambas formas; en el perfil `pq`, ninguno de `classic`. Errores con ruta: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; clave desconocida `roots[i].x` o `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` o `…groups[j]` `format`/`duplicate`, más de 32 `range` |
 | `mode` | no | `closed` | `closed` u `open` (8.10) |
@@ -2623,7 +2626,7 @@ comprobación según esta sección sigue siendo la que prevalece.
 | `inboundCalls` | 64 | 1–4096 | | `datalogTimeMs` | 5 | 1–1000 |
 | `admissionS` | 10 | 1–60 (plazo hasta la admisión, 8.10) | | `handlerTimeoutS` | 300 | 0–86 400 (0 = nunca; duración máxima, 4) |
 | `dials` | 8 | 1–256 (intentos de conexión simultáneos, 13.1; desde 0.101) | | `dialsPerIp` | 10 | 1–1000 (intentos por minuto y por IP de destino; desde 0.101) |
-| `keyFetchesPerIp` | 10 | 1–10 000 (obtenciones de claves estáticas por minuto y por IP, 4.1; desde 0.101) | | | | |
+| `keyFetchesPerIp` | 10 | 1–10 000 (obtenciones de claves estáticas por minuto y por IP, 4.1; desde 0.101) | | `holds` | 256 | 0–65 536 (`node.conn.hold` abiertos en el nodo, 13.1; 0 = ninguno; desde 0.102) |
 
 - **Estricto**: las claves desconocidas, también en `limits`, son errores; así se detectan las
   erratas. Los valores ausentes reciben el valor por defecto.
@@ -2885,10 +2888,29 @@ establece la conexión, la mantiene y la vuelve a establecer.
   terminan localmente con `502` (5.1). El gestor PUEDE reintentar una llamada por sí
   mismo únicamente si el método está marcado en `$describe` como `"idempotent": true`
   (7.2), o si es seguro que el `CALL` nunca se envió.
-- **Pares permanentes**: A los pares marcados como permanentes en la configuración
-  (p. ej. relay, admin), el gestor los mantiene conectados y los reconecta de inmediato
-  tras una interrupción (con tiempo de espera). Todas las demás conexiones se crean bajo
-  demanda y se cierran tras el tiempo de espera por inactividad (9.2).
+- **Pares permanentes** (desde 0.102): El gestor establece al iniciar los pares de
+  `connect.keep` (11.4, ID de par o ticket cuyas direcciones son indicaciones) y los
+  mantiene. Si la conexión termina sin `$goaway` o tras la inactividad (motivo 1), la
+  restablece tras 1 s ±20 %, tras un `$goaway` por otro motivo de inmediato. Un `$goaway` por
+  un límite (motivo 3) cuenta como un intento de conexión fallido; después la restablece en
+  cuanto termina el tiempo de espera. Nadie tiene que pedirlo. Los relays de `relay.use` los
+  mantiene el nodo mientras tenga una reserva en ellos (13.3); la conexión de la reserva
+  viene del gestor, y si desaparece (`$goaway`, p. ej. como conexión repetida según 5.2),
+  el nodo vuelve a reservar de inmediato a través de la preferida. Todas las demás
+  conexiones se crean bajo demanda y se cierran tras el tiempo de espera por inactividad (9.2).
+- **Mantener sin bytes** (desde 0.102): Para que el otro lado no cierre una conexión
+  mantenida tras su tiempo de espera por inactividad, quien la mantiene llama a
+  **`node.conn.hold`** (ID 82, kind 2, `[]`, sin items, resultado `null`). La llamada sigue
+  abierta hasta que un lado la termina o dice `$goaway`; según 9.2, una llamada abierta
+  significa que la conexión no está inactiva. No provoca ningún `$ping` (5): en reposo no pasa
+  nada por la conexión; un par muerto lo detecta el keepalive del transporte, un programa
+  colgado solo la siguiente llamada real. `node.conn.hold` no necesita ningún derecho (como
+  `node.nat.*`), en modo cerrado solo tras la admisión (8.10). Como máximo uno por conexión y
+  `limits.holds` (256 por defecto) en el nodo; si no, `ERROR 429`, y entonces el gestor
+  mantiene la conexión sin él y la restablece tras la inactividad.
+- **Desactivar** (desde 0.102): Con `"connect": false` el gestor no busca direcciones: usa
+  una conexión existente o solo intenta conectar con las indicaciones de la aplicación.
+  Los tiempos de espera, los límites y `$goaway` siguen vigentes.
 - **Nueva dirección propia** (otra red, nueva IP): El nodo publica un nuevo registro de
   direcciones, vuelve a comprobar su alcanzabilidad (13.2) y reconecta los pares
   permanentes.
@@ -5135,9 +5157,11 @@ admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 
                 ? "reach": "public" / "private" / "unknown",   ; 13.2, desde 0.72
                 ? "addresses": [* tstr],       ; direcciones del registro propio en forma de texto
                 ? "relays": [* {"address": tstr, "reserved": bool}],  ; 13.3, solo con "use", desde 0.74
-                ? "groups": [* tstr]}          ; grupos de los tokens propios (11.1), desde 0.95
+                ? "groups": [* tstr],          ; grupos de los tokens propios (11.1), desde 0.95
+                ? "keep": [* {"peer": tstr, "state": tstr, ? "retryInS": uint}]}  ; 13.1, solo con connect.keep, desde 0.102
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
-                "open-calls": uint, ? "end": uint}     ; tiempos en ms; "end" solo con live
+                "open-calls": uint, ? "end": uint,     ; tiempos en ms; "end" solo con live
+                "via": "direct" / "relay", "keep": bool}  ; 13.1, aquí desde 0.102
 
 ; API de administración, parte de escritura (11.1)
 group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
@@ -5230,6 +5254,22 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anexo D: Cambios
+
+### 0.101 → 0.102 (Pares permanentes, PLANUNG 4f.5)
+
+- **13.1**: El gestor establece al iniciar los pares permanentes de `connect.keep`, los
+  mantiene y los restablece por sí mismo tras una pérdida (1 s ±20 %, tras un `$goaway` de
+  inmediato, tras un fallo o un `$goaway` por un límite después del tiempo de espera). Nuevo
+  método `node.conn.hold` (ID 82, kind 2, sin derecho): mantiene la conexión abierta sin
+  bytes y termina con `$goaway`. `"connect": false` desactiva la búsqueda. Las reservas en
+  los relays toman su conexión del gestor.
+- **5**: Un `node.conn.hold` abierto no provoca ningún `$ping`.
+- **9.2, 11.4**: Nuevo límite `limits.holds` (256, 0–65 536). `connect` tiene `keep`
+  (como máximo 16 ID de par o tickets, ningún ID de par repetido, no el propio);
+  `"connect": false` sigue siendo `false` en la configuración comprobada (antes el objeto con
+  ambas partes desactivadas). `vectors/config.json` tiene ahora 150 casos.
+- **11.1, Anexo C**: `admin.status` con `keep` (par, estado, `retryInS`), solo con
+  `connect.keep`; `peer-info` con `via` y `keep`.
 
 ### 0.100 → 0.101 (Tiempo de espera y límites del gestor de conexiones, PLANUNG 4f.4)
 
