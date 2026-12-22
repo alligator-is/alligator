@@ -62,6 +62,10 @@ type NodeConfigFile struct {
 	Local any `json:"local"`
 	// AdminRemote: admin.roots.* and admin.config.set also over the network (11.1).
 	AdminRemote bool `json:"adminRemote"`
+	// TrustGroupsFrom: roots whose tokens may confirm groups of peers (PLANUNG GZ6), in text
+	// form; nil = all trusted roots (default), empty = none. Entries that are not among the
+	// roots count nothing.
+	TrustGroupsFrom []string `json:"trustGroupsFrom"`
 	// MDNS: answer questions for the hidden ID in the LAN (SPEC 2), default true.
 	MDNS bool `json:"mdns"`
 	// Pkarr: pkarr relays (SPEC 2); empty = off (default, 14.2).
@@ -152,7 +156,7 @@ func IsRelayURL(s string) bool {
 // MaxAnnounce is the largest number of addresses in announce (as in the record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "portMapping", "relay", "hw"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw"}
 
 // namePattern: names according to SPEC 8.3, only ASCII letters, digits and _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
@@ -465,25 +469,33 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 			add("pkarr", "conflict", "in metadata level 2 pkarr is off (SPEC 5.3)")
 		}
 	}
-	seen := map[string]bool{}
-	roots := list("roots", func(s, path string) (string, bool) {
-		id, err := ParseRootIDText(s)
-		if err != nil {
-			add(path, "format", "not a valid root ID")
-			return "", false
-		}
-		text := RootIDText(id)
-		if seen[text] {
-			add(path, "duplicate", "root appears twice in the list")
-			return "", false
-		}
-		seen[text] = true
-		if profile == "pq" && RootIDProfile(id) == "classic" {
-			add(path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)")
-			return "", false
-		}
-		return text, true
-	})
+	rootList := func(key string) []string {
+		seen := map[string]bool{}
+		return list(key, func(s, path string) (string, bool) {
+			id, err := ParseRootIDText(s)
+			if err != nil {
+				add(path, "format", "not a valid root ID")
+				return "", false
+			}
+			text := RootIDText(id)
+			if seen[text] {
+				add(path, "duplicate", "root appears twice in the list")
+				return "", false
+			}
+			seen[text] = true
+			if profile == "pq" && RootIDProfile(id) == "classic" {
+				add(path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)")
+				return "", false
+			}
+			return text, true
+		})
+	}
+	roots := rootList("roots")
+	// PLANUNG GZ6: nil = all roots; same rules as for roots.
+	var trustGroupsFrom []string
+	if v, present := obj["trustGroupsFrom"]; present && v != nil {
+		trustGroupsFrom = rootList("trustGroupsFrom")
+	}
 	limits := DefaultNodeLimits()
 	if v, present := obj["limits"]; present {
 		m, ok := v.(map[string]any)
@@ -509,7 +521,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, MDNS: mdns, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw}, nil
 }
 
 // AccessFact is a local group right (SPEC 8.4): group_right or group_prefix.

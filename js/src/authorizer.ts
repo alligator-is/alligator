@@ -453,3 +453,24 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
 	for (const e of entries) if (!allowed || allowed.has(e.root)) for (const g of e.groups) out.add(g);
 	return { groups: [...out].sort(), cached };
 }
+
+/**
+ * Groups of the own tokens (`held/`) for `admin.status` (PLANUNG 4e.6): each token must be valid
+ * for `peer` against the roots of this authorizer and pass the group policy with `node` = own
+ * node. Only a hint for the operator: whether a caller accepts them depends on its roots.
+ */
+export function heldGroups(az: Authorizer, peer: Uint8Array, bundles: TokenBundle[], now: Date): string[] {
+	const code = `peer(hex:${toHex(peer)});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+	const out = new Set<string>();
+	for (const b of bundles) {
+		const st = verifyToken(az, peer, b, []);
+		if (typeof st === "string" || !st.groups.length) continue;
+		if (run(az, st.biscuit, code) === "allow") for (const g of st.groups) out.add(g);
+	}
+	return [...out].sort();
+}
+
+/** Sets `trustGroupsFrom` of node.json anew (admin.config.set, PLANUNG GZ6): clears the group cache. */
+export function clearGroupCache(az: Authorizer): void {
+	az.groupCache.clear();
+}

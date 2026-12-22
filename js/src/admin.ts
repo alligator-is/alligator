@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hwValue } from "./balance.ts";
 import { canonicalIp, type AuditEntry, auditEntryValue, type AuditLog, watchAudit } from "./audit.ts";
-import { addRoot, checkToken, removeRoot, revoke, setAccess, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { addRoot, checkToken, clearGroupCache, removeRoot, revoke, setAccess, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
@@ -23,7 +23,7 @@ import { NAME_PATTERN, parseRootIdText, parseTokenText, rootIdText } from "./roo
 import type { Profile } from "./identity.ts";
 import { KIND } from "./manifest.ts";
 import { multiaddrText } from "./multiaddr.ts";
-import { callError, openCalls, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { callError, openCalls, presentTokens, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
 export const ADMIN_VERSION = "alligator/2";
 /** IDs of the three methods if the caller chooses no others. */
@@ -48,6 +48,8 @@ export type AdminState = {
 	reach: { state: string; addrs: Uint8Array[] };
 	/** relays from `"relay": {"use"}` and whether the reservation holds (PLANUNG U8) */
 	relays: { address: string; reserved: boolean }[];
+	/** Groups of the own tokens, valid against the own roots (PLANUNG 4e.6); in admin.status. */
+	groups?: () => string[];
 };
 
 export function createAdmin(o: { peerId: Uint8Array; profile: Profile; level: number; audit?: AuditLog; now?: () => number }): AdminState {
@@ -96,6 +98,7 @@ export function adminStatus(s: AdminState): Value {
 				return [];
 			}
 		}),
+		...(s.groups ? { groups: s.groups() } : {}),
 	};
 }
 
@@ -177,6 +180,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 				limits: { t: "map", values: { t: "uint" }, opt: true },
 				metadata: { t: "uint", opt: true },
 				adminRemote: { t: "bool", opt: true },
+				trustGroupsFrom: { t: "union", elems: [{ t: "array", items: { t: "str" } }, { t: "null" }], opt: true },
 			},
 		}),
 		result: NULL,
@@ -267,7 +271,7 @@ export const ADMIN_WRITE_IDS = {
 } as const;
 
 /** Keys that `admin.config.set` may change; roots and groups have their own methods. */
-export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "metadata", "adminRemote"];
+export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom"];
 
 const bad = (msg: string) => callError(CODE.badRequest, msg);
 
@@ -309,6 +313,7 @@ export function configValue(c: NodeConfigFile): Value {
 		metadata: c.metadata,
 		local: c.local,
 		adminRemote: c.adminRemote,
+		trustGroupsFrom: c.trustGroupsFrom,
 		mdns: c.mdns,
 		pkarr: c.pkarr,
 		load: c.load,
@@ -345,8 +350,11 @@ function saveAccess(n: NodeSetup): void {
 	if (cfg.access === null) updateNodeJson(n.path, (raw) => (raw.access = name));
 }
 
-/** The writing methods of the admin API for a node from node.json. */
-export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_WRITE_IDS, number> = ADMIN_WRITE_IDS): ServiceMethod[] {
+/**
+ * The writing methods of the admin API for a node from node.json. `conns`: the open connections
+ * of a running node; a new own token is presented on them with `$present` (PLANUNG 4e.6).
+ */
+export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_WRITE_IDS, number> = ADMIN_WRITE_IDS, opts: { conns?: () => RpcConn[] } = {}): ServiceMethod[] {
 	const az = n.authorizer;
 	const store = n.rpc.revocations;
 	const args = (c: { args: Value[] }, k: number, usage: string) => {
@@ -484,6 +492,8 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				if (!n.held.some((x) => equalBytes(tokenRef(x.token), ref))) {
 					saveHeld(heldDir(n.path), b);
 					n.held.push(b);
+					// Present at once on the open connections, not only on the next one (PLANUNG 4e.6).
+					for (const conn of opts.conns?.() ?? []) if (!conn.closed && conn.peer) void presentTokens(conn, [b]).catch(() => {});
 				}
 				return ref;
 			},
@@ -532,7 +542,7 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				if (m === null || typeof m !== "object" || Array.isArray(m) || m instanceof Uint8Array || m instanceof Map) throw bad("argument must be a map");
 				const set = m as { [key: string]: Value };
 				for (const k of Object.keys(set)) if (!CONFIG_SET_KEYS.includes(k)) throw bad(`"${k}" cannot be changed here`);
-				updateNodeJson(n.path, (raw) => {
+				const cfg = updateNodeJson(n.path, (raw) => {
 					for (const [k, v] of Object.entries(set)) {
 						if (k === "limits" && v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array)) {
 							const old = raw.limits !== null && typeof raw.limits === "object" ? (raw.limits as Record<string, unknown>) : {};
@@ -540,6 +550,11 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 						} else raw[k] = jsonOf(v);
 					}
 				});
+				// trustGroupsFrom takes effect at once (PLANUNG GZ6), the other keys after a restart.
+				if ("trustGroupsFrom" in set && n.rpc.access) {
+					n.rpc.access.trustGroupsFrom = cfg.trustGroupsFrom?.map(parseRootIdText) ?? null;
+					clearGroupCache(az);
+				}
 				return null;
 			},
 		},

@@ -258,7 +258,17 @@ pub fn serve_conn(node: &NodeShared, stream: BoxStream, addr: Option<SocketAddr>
     } = node.clone();
     let ip = addr.map_or(LOCAL_IP, |a| a.ip());
     let ip_text = addr.map(|a| a.ip().to_string());
-    let log = (cfg.rpc)().audit;
+    let rpc = (cfg.rpc)();
+    let log = rpc.audit.clone();
+    // HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put).
+    let local = if local.token_refs.is_empty() && !rpc.tokens.is_empty() {
+        Arc::new(Hello {
+            token_refs: crate::access::token_refs_of(&rpc.tokens),
+            ..(*local).clone()
+        })
+    } else {
+        local
+    };
     let Some(mut a) = admit_conn(&g, ip, Instant::now()) else {
         if let Some(l) = &log {
             audit(
@@ -315,7 +325,7 @@ pub fn serve_conn(node: &NodeShared, stream: BoxStream, addr: Option<SocketAddr>
             release_conn(&g, &mut a);
             return;
         };
-        let c = serve_rpc(sc, Some(service), (cfg.rpc)());
+        let c = serve_rpc(sc, Some(service), rpc);
         if let Some(f) = &cfg.on_conn {
             f(c.clone());
         }

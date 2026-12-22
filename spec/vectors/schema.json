@@ -796,6 +796,21 @@
               "adminRemote": {
                 "t": "bool",
                 "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
+                "opt": true
               }
             }
           }
@@ -841,6 +856,21 @@
               "adminRemote": {
                 "t": "bool",
                 "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
+                "opt": true
               }
             }
           }
@@ -854,6 +884,193 @@
         ],
         "reason": "enum",
         "message": "args[0].mode: enum"
+      }
+    },
+    {
+      "name": "admin.config.set trustGroupsFrom null (4e.6)",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "mode": {
+                "t": "enum",
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "opt": true
+              },
+              "listen": {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "opt": true
+              },
+              "limits": {
+                "t": "map",
+                "values": {
+                  "t": "uint"
+                },
+                "opt": true
+              },
+              "metadata": {
+                "t": "uint",
+                "opt": true
+              },
+              "adminRemote": {
+                "t": "bool",
+                "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
+                "opt": true
+              }
+            }
+          }
+        ]
+      },
+      "value": "81a16f747275737447726f75707346726f6df6",
+      "error": null
+    },
+    {
+      "name": "admin.config.set trustGroupsFrom list (4e.6)",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "mode": {
+                "t": "enum",
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "opt": true
+              },
+              "listen": {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "opt": true
+              },
+              "limits": {
+                "t": "map",
+                "values": {
+                  "t": "uint"
+                },
+                "opt": true
+              },
+              "metadata": {
+                "t": "uint",
+                "opt": true
+              },
+              "adminRemote": {
+                "t": "bool",
+                "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
+                "opt": true
+              }
+            }
+          }
+        ]
+      },
+      "value": "81a16f747275737447726f75707346726f6d816462327161",
+      "error": null
+    },
+    {
+      "name": "admin.config.set trustGroupsFrom wrong type (4e.6)",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "mode": {
+                "t": "enum",
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "opt": true
+              },
+              "listen": {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "opt": true
+              },
+              "limits": {
+                "t": "map",
+                "values": {
+                  "t": "uint"
+                },
+                "opt": true
+              },
+              "metadata": {
+                "t": "uint",
+                "opt": true
+              },
+              "adminRemote": {
+                "t": "bool",
+                "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
+                "opt": true
+              }
+            }
+          }
+        ]
+      },
+      "value": "81a16f747275737447726f75707346726f6df5",
+      "error": {
+        "path": [
+          0,
+          "trustGroupsFrom"
+        ],
+        "reason": "type",
+        "message": "args[0].trustGroupsFrom: type"
       }
     },
     {
@@ -1328,6 +1545,21 @@
               },
               "adminRemote": {
                 "t": "bool",
+                "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
                 "opt": true
               }
             }

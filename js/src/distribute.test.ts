@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { tokenRefsOf } from "./access.ts";
-import type { TokenBundle } from "./authorizer.ts";
+import { createAccess, tokenRefsOf } from "./access.ts";
+import { createAuthorizer, heldGroups, type TokenBundle } from "./authorizer.ts";
 import { toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import {
@@ -21,8 +21,9 @@ import {
 } from "./distribute.ts";
 import { createIdentity } from "./identity.ts";
 import { KIND } from "./manifest.ts";
-import { createRoot, issueToken, rootIdText } from "./roots.ts";
-import { callError, closeRpc, isCallError, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { createRoot, issueToken, rootIdText, tokenText } from "./roots.ts";
+import { heldDir, saveHeld } from "./node.ts";
+import { callError, closeRpc, invokeName, isCallError, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { runNode } from "./run.ts";
 import { connectHello } from "./transport.ts";
 
@@ -33,9 +34,10 @@ const EXP = new Date(Date.now() + 30 * 86_400_000);
 const RIGHTS = ["work", "count", "sum", "pipe", "ping"];
 
 /** A provider named `name`: `work` answers its name, or what `fail` says. */
-async function provider(t: T, s: number, name: string, opts: { fail?: () => number | undefined; load?: boolean; hw?: unknown; idempotent?: boolean } = {}) {
+async function provider(t: T, s: number, name: string, opts: { fail?: () => number | undefined; load?: boolean; hw?: unknown; idempotent?: boolean; held?: TokenBundle[] } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "alligator-dist-"));
 	writeFileSync(join(dir, "node.seed"), toHex(seed(s)) + "\n");
+	for (const b of opts.held ?? []) saveHeld(heldDir(join(dir, "node.json")), b);
 	writeFileSync(
 		join(dir, "node.json"),
 		JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, roots: [rootIdText(root.rootId)], limits: { datalogTimeMs: 1000 }, load: opts.load ?? true, hw: opts.hw ?? null }),
@@ -94,11 +96,11 @@ async function provider(t: T, s: number, name: string, opts: { fail?: () => numb
 
 type P = Awaited<ReturnType<typeof provider>>;
 
-async function connect(t: T, p: P, client = 5): Promise<RpcConn> {
-	const tokens = [(await issueToken(root, { holder: createIdentity(seed(client), "classic").peerId, rights: RIGHTS, expires: EXP })) as TokenBundle];
+async function connect(t: T, p: P, client = 5, access?: ReturnType<typeof createAccess>, grant: { rights?: string[]; prefixes?: string[] } = { rights: RIGHTS }): Promise<RpcConn> {
+	const tokens = [(await issueToken(root, { holder: createIdentity(seed(client), "classic").peerId, ...grant, expires: EXP })) as TokenBundle];
 	const [host, port] = p.n.addresses[0]!.split(":");
 	const sc = await connectHello({ host: host!, port: Number(port) }, { profile: "classic", appKey: "test", seed: seed(client), remote: p.n.peerId }, { features: 0n, tokenRefs: tokenRefsOf(tokens) });
-	const c = serveRpc(sc, undefined, { tokens });
+	const c = serveRpc(sc, undefined, { tokens, ...(access ? { access } : {}) });
 	t.after(() => closeRpc(c));
 	return c;
 }
@@ -214,6 +216,80 @@ test("streams: source retried before the first item, sink, duplex and notify", a
 	await balancedNotify(b, "ping", ["n1"]);
 	for (let i = 0; i < 50 && x.seen.length + y.seen.length === 0; i++) await new Promise((r) => setTimeout(r, 20));
 	assert.equal(x.seen.length + y.seen.length, 1);
+});
+
+/** Token of a provider (seed `s`) with groups (4e.6, PLANUNG GZ3). */
+const zoneToken = async (s: number, groups: string[], r = root) => (await issueToken(r, { holder: createIdentity(seed(s), "classic").peerId, groups, expires: EXP })) as TokenBundle;
+
+test("groups and zones (4e.6): only proven groups count, default and trustGroupsFrom", async (t) => {
+	const other = createRoot(seed(8), "classic");
+	const ps = await Promise.all([
+		provider(t, 31, "ch", { held: [await zoneToken(31, ["zone:ch"])] }),
+		provider(t, 32, "eu", { held: [await zoneToken(32, ["zone:eu", "org:klinik-nord"])] }),
+		provider(t, 33, "none"),
+		provider(t, 34, "foreign", { held: [await zoneToken(34, ["zone:ch"], other)] }),
+	]);
+	const client = createIdentity(seed(5), "classic").peerId;
+	const az = await createAuthorizer({ profile: "classic", node: client, roots: [root.rootId, other.rootId], limits: { timeMs: 1000 } });
+	const access = createAccess(az, { mode: "open", trustGroupsFrom: [root.rootId] });
+	const conns = await Promise.all(ps.map((p) => connect(t, p, 5, access)));
+	const b = createBalancer({ conns: () => conns, watch: false });
+	t.after(() => closeBalancer(b));
+	// The tokens come with the HELLO; the first call waits for them.
+	for (let i = 0; i < 4; i++) assert.equal(await balancedCall(b, "work", [], { needs: { must: { groups: [["zone:ch"]] } } }), "ch");
+	const c = await balancerCandidates(b, "work", KIND.call, { needs: { must: { groups: [["zone:ch", "zone:eu"]] } } });
+	assert.deepEqual(c.ranked.map((r) => r.candidate.groups).sort(), [["org:klinik-nord", "zone:eu"], ["zone:ch"]]);
+	assert.deepEqual(c.excluded.map((x) => x.reason), ["groups", "groups"], "no proof and a root not in trustGroupsFrom");
+	// should prefers, the AND form needs both
+	assert.equal(await balancedCall(b, "work", [], { needs: { should: { groups: [["zone:eu"]] } } }), "eu");
+	assert.equal(await balancedCall(b, "work", [], { needs: { must: { groups: [["org:klinik-nord"], ["zone:eu", "zone:de"]] } } }), "eu");
+	// default of the application holds in addition to must (GZ10); nobody: 503 names the groups (GZ9)
+	const strict = createBalancer({ conns: () => conns, watch: false, must: { groups: [["zone:eu"]] } });
+	t.after(() => closeBalancer(strict));
+	assert.equal(await balancedCall(strict, "work"), "eu");
+	await assert.rejects(balancedCall(strict, "work", [], { needs: { must: { groups: [["zone:ch"]] } } }), (e: unknown) => isCallError(e) && e.callCode === 503 && /proves the groups zone:ch and zone:eu/.test(e.message));
+	// trustGroupsFrom of the balancer narrows down: no root, no groups
+	const none = createBalancer({ conns: () => conns, watch: false, trustGroupsFrom: [] });
+	t.after(() => closeBalancer(none));
+	assert.equal(await code(balancedCall(none, "work", [], { needs: { must: { groups: [["zone:ch"]] } } })), 503);
+	// the node's trustGroupsFrom changes at once
+	access.trustGroupsFrom = [other.rootId];
+	assert.equal(await balancedCall(b, "work", [], { needs: { must: { groups: [["zone:ch"]] } } }), "foreign");
+	access.trustGroupsFrom = null;
+	assert.match(String(await balancedCall(b, "work", [], { needs: { must: { groups: [["zone:ch"]] } } })), /^(ch|foreign)$/);
+	// without access on the connection groups cannot be checked (GZ12)
+	const plain = await Promise.all(ps.slice(0, 2).map((p) => connect(t, p, 6)));
+	const blind = createBalancer({ conns: () => plain, watch: false });
+	t.after(() => closeBalancer(blind));
+	assert.equal(await code(balancedCall(blind, "work", [], { needs: { must: { groups: [["zone:ch"]] } } })), 503);
+	assert.match(String(await balancedCall(blind, "work")), /^(ch|eu)$/, "without groups in the needs still a choice");
+});
+
+test("groups (4e.6): a token put with admin.tokens.put counts on open connections ($present)", async (t) => {
+	const p = await provider(t, 35, "late");
+	const az = await createAuthorizer({ profile: "classic", node: createIdentity(seed(5), "classic").peerId, roots: [root.rootId], limits: { timeMs: 1000 } });
+	const conn = await connect(t, p, 5, createAccess(az, { mode: "open" }));
+	const b = createBalancer({ conns: () => [conn], watch: false });
+	t.after(() => closeBalancer(b));
+	const must = { needs: { must: { groups: [["zone:late"]] } } };
+	assert.equal(await code(balancedCall(b, "work", [], must)), 503);
+	const admin = await connect(t, p, 6, undefined, { prefixes: ["admin."], rights: ["admin.tokens.put", "admin.status"] });
+	await invokeName(admin, "admin.tokens.put", [tokenText(await zoneToken(35, ["zone:late"]))]);
+	assert.deepEqual(((await invokeName(admin, "admin.status", [])) as { groups?: Value }).groups, ["zone:late"]);
+	let got: unknown = 0;
+	for (let i = 0; i < 50 && got !== "late"; i++) {
+		got = await balancedCall(b, "work", [], must).catch(() => 0);
+		if (got !== "late") await new Promise((r) => setTimeout(r, 20));
+	}
+	assert.equal(got, "late");
+});
+
+test("groups of the own tokens for admin.status (4e.6)", async () => {
+	const peer = createIdentity(seed(41), "classic").peerId;
+	const az = await createAuthorizer({ profile: "classic", node: peer, roots: [root.rootId] });
+	const other = createRoot(seed(9), "classic");
+	const held = [await zoneToken(41, ["zone:ch", "org:x"]), await zoneToken(41, ["zone:de"], other), await zoneToken(42, ["zone:it"])];
+	assert.deepEqual(heldGroups(az, peer, held, new Date()), ["org:x", "zone:ch"]);
 });
 
 test("outcomeOf and needsFor", () => {

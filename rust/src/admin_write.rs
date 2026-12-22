@@ -3,7 +3,7 @@
 //! `admin.config.set` are under takeover protection (authorizer: `adminRemote`, only
 //! `right("…")`). Same as `adminWriteMethods` in js/src/admin.ts and Go.
 
-use crate::access::Access;
+use crate::access::{Access, set_trust_groups_from};
 use crate::authorizer::{
     AddResult, add_root, check_token, remove_root, revoke, set_access, token_ref,
 };
@@ -57,7 +57,14 @@ pub const ADMIN_WRITE_IDS: AdminWriteIds = AdminWriteIds {
 };
 
 /// Keys that `admin.config.set` may change.
-pub const CONFIG_SET_KEYS: [&str; 5] = ["mode", "listen", "limits", "metadata", "adminRemote"];
+pub const CONFIG_SET_KEYS: [&str; 6] = [
+    "mode",
+    "listen",
+    "limits",
+    "metadata",
+    "adminRemote",
+    "trustGroupsFrom",
+];
 
 struct Ctx {
     path: PathBuf,
@@ -166,6 +173,12 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
             },
         ),
         (text("adminRemote"), Value::Bool(c.admin_remote)),
+        (
+            text("trustGroupsFrom"),
+            c.trust_groups_from.as_ref().map_or(Value::Null, |t| {
+                Value::Array(t.iter().map(|x| text(x)).collect())
+            }),
+        ),
         (text("mdns"), Value::Bool(c.mdns)),
         (
             text("pkarr"),
@@ -434,7 +447,20 @@ fn tokens_put(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     let tref = token_ref(&b.token);
     if !n.held.iter().any(|h| token_ref(&h.token) == tref) {
         save_held(&held_dir(&x.path), &b).map_err(|e| internal(&e.to_string()))?;
-        n.held.push(b);
+        n.held.push(b.clone());
+        // Present at once on the open connections, not only on the next one (PLANUNG 4e.6).
+        if let (Some(conns), Ok(rt)) = (&n.conns, tokio::runtime::Handle::try_current()) {
+            for conn in conns() {
+                let b = b.clone();
+                rt.spawn(async move {
+                    let _ = tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        crate::rpc::present_tokens(&conn, &[b]),
+                    )
+                    .await;
+                });
+            }
+        }
     }
     Ok(Value::Bytes(tref))
 }
@@ -491,7 +517,8 @@ fn config_set(x: &Ctx, _: &mut NodeAdmin, c: &Call) -> R {
             _ => return Err(bad(&format!("\"{k:?}\" cannot be changed here"))),
         }
     }
-    update_node_json(&x.path, |raw| {
+    let trust = set.iter().any(|(k, _)| k == "trustGroupsFrom");
+    let cfg = update_node_json(&x.path, |raw| {
         for (k, v) in set {
             match (k.as_str(), v) {
                 ("limits", J::Object(lm)) => {
@@ -509,6 +536,15 @@ fn config_set(x: &Ctx, _: &mut NodeAdmin, c: &Call) -> R {
             }
         }
     })?;
+    // trustGroupsFrom takes effect at once (PLANUNG GZ6), the other keys after a restart.
+    if trust {
+        set_trust_groups_from(
+            &x.access,
+            cfg.trust_groups_from
+                .as_ref()
+                .map(|t| t.iter().filter_map(|r| parse_root_id_text(r)).collect()),
+        );
+    }
     Ok(Value::Null)
 }
 

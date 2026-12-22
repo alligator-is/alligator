@@ -31,6 +31,9 @@ type NodeSetup struct {
 	// For the admin API (11.1): path of node.json, authorizer, local group rights.
 	Path       string
 	Authorizer *Authorizer
+	// Conns: open connections of a running node; a new own token is presented on them with
+	// $present (PLANUNG 4e.6). nil = none.
+	Conns func() []*RPCConn
 
 	mu     sync.Mutex
 	access []AccessFact
@@ -200,7 +203,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		Limits: Limits{Total: int(l.Connections), PerPeer: int(l.ConnectionsPerPeer), PerIP: int(l.ConnectionsPerIP),
 			Handshakes: int(l.Handshakes), HandshakeRate: int(l.HandshakeRate)},
 		RPC: RPCConfig{
-			Access:           &Access{Authorizer: az, Open: c.Mode == "open", Store: store, Admission: time.Duration(l.AdmissionS) * time.Second},
+			Access:           &Access{Authorizer: az, Open: c.Mode == "open", Store: store, Admission: time.Duration(l.AdmissionS) * time.Second, TrustGroupsFrom: rootIDsOf(c.TrustGroupsFrom)},
 			Revocations:      revs,
 			Audit:            log,
 			MaxInbound:       int(l.InboundCalls),
@@ -218,4 +221,18 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		access:     slices.Clone(n.Access),
 		held:       held,
 	}, nil
+}
+
+// rootIDsOf turns checked root IDs in text form into bytes; nil stays nil (trustGroupsFrom: all roots).
+func rootIDsOf(texts []string) [][]byte {
+	if texts == nil {
+		return nil
+	}
+	out := [][]byte{}
+	for _, t := range texts {
+		if id, err := ParseRootIDText(t); err == nil {
+			out = append(out, id)
+		}
+	}
+	return out
 }

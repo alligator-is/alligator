@@ -692,3 +692,40 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 	slices.Sort(out)
 	return PeerGroupsResult{Groups: out, Cached: cached}
 }
+
+// HeldGroups returns the groups of the own tokens (held/) for admin.status (PLANUNG 4e.6): each
+// token must be valid for peer against the roots of this authorizer and pass the group policy
+// with node = own node. Only a hint for the operator: whether a caller accepts them depends on
+// its roots.
+func HeldGroups(az *Authorizer, peer []byte, bundles []TokenBundle, now time.Time) []string {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	out := []string{}
+	text := fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339))
+	facts, err := parser.FromStringBlock(text)
+	if err != nil {
+		return out
+	}
+	for _, b := range bundles {
+		st, r := az.verifyToken(peer, b, nil)
+		if r != "ok" || len(st.groups) == 0 {
+			continue
+		}
+		if az.run(st, facts, groupPolicy) == "allow" {
+			for _, g := range st.groups {
+				if !slices.Contains(out, g) {
+					out = append(out, g)
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// ClearGroupCache clears the groups cached per peer (trustGroupsFrom changed, PLANUNG GZ6).
+func ClearGroupCache(az *Authorizer) {
+	az.mu.Lock()
+	clear(az.groupCache)
+	az.mu.Unlock()
+}

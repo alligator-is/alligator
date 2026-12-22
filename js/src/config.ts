@@ -65,6 +65,11 @@ export type NodeConfigFile = {
 	local: string | false | null;
 	/** Takeover protection (11.1): `admin.roots.*` and `admin.config.set` also over the network. */
 	adminRemote: boolean;
+	/**
+	 * Roots whose tokens may confirm groups of peers (PLANUNG GZ6), in text form; `null` = all
+	 * trusted roots (default), `[]` = none. Entries that are not among the roots count nothing.
+	 */
+	trustGroupsFrom: string[] | null;
 	/** mDNS in the LAN (SPEC 2): answer queries for the blinded ID. Default `true`. */
 	mdns: boolean;
 	/** pkarr relays (SPEC 2): publish the encrypted ticket there; `[]` = off (default, 14.2). */
@@ -130,7 +135,7 @@ export function isRelayUrl(s: string): boolean {
 	return true;
 }
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "portMapping", "relay", "hw"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw"];
 
 /** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
@@ -266,27 +271,32 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		if (Array.isArray(raw.announce) && raw.announce.length > MAX_ANNOUNCE) add("announce", "range", `at most ${MAX_ANNOUNCE} addresses (SPEC 2)`);
 	}
 
-	const seen = new Set<string>();
-	const roots = list("roots", (s, path) => {
-		let id: Uint8Array;
-		try {
-			id = parseRootIdText(s);
-		} catch {
-			add(path, "format", "not a valid root ID");
-			return undefined;
-		}
-		const text = rootIdText(id);
-		if (seen.has(text)) {
-			add(path, "duplicate", "root appears twice in the list");
-			return undefined;
-		}
-		seen.add(text);
-		if (profile === "pq" && rootIdProfile(id) === "classic") {
-			add(path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)");
-			return undefined;
-		}
-		return text;
-	});
+	const rootList = (key: string) => {
+		const seen = new Set<string>();
+		return list(key, (s, path) => {
+			let id: Uint8Array;
+			try {
+				id = parseRootIdText(s);
+			} catch {
+				add(path, "format", "not a valid root ID");
+				return undefined;
+			}
+			const text = rootIdText(id);
+			if (seen.has(text)) {
+				add(path, "duplicate", "root appears twice in the list");
+				return undefined;
+			}
+			seen.add(text);
+			if (profile === "pq" && rootIdProfile(id) === "classic") {
+				add(path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)");
+				return undefined;
+			}
+			return text;
+		});
+	};
+	const roots = rootList("roots");
+	// PLANUNG GZ6: null = all roots; same rules as for roots.
+	const trustGroupsFrom = raw.trustGroupsFrom === undefined || raw.trustGroupsFrom === null ? null : rootList("trustGroupsFrom");
 
 	let metadata = 1;
 	if (raw.metadata !== undefined) {
@@ -389,7 +399,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, nat, portMapping, relay, hw }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, pkarr, load, nat, portMapping, relay, hw }, issues };
 }
 
 // ---------------------------------------------------------------------------

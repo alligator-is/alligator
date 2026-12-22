@@ -1,5 +1,6 @@
 /** Limits for connections (SPEC 9.2) and a listening node. */
 import { createServer, isIPv4, isIPv6, type Server, type Socket } from "node:net";
+import { tokenRefsOf } from "./access.ts";
 import { toHex } from "./bytes.ts";
 import { audit } from "./audit.ts";
 import { alligatorError } from "./errors.ts";
@@ -143,7 +144,9 @@ export function serveNode(service: Service, cfg: NodeConfig): Server {
 			socket.destroy();
 			return;
 		}
-		acceptHello(socket, cfg.accept, local, (h) => {
+		// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put).
+		const own = local.tokenRefs.length > 0 ? local : { ...local, tokenRefs: tokenRefsOf(cfg.rpc?.tokens ?? []) };
+		acceptHello(socket, cfg.accept, own, (h) => {
 			if (!admitPeer(g, a, h.peerId!)) {
 				if (log) audit(log, "rejected", { peer: h.peerId!, ip: address, detail: "peer" });
 				throw alligatorError("limit", "too many connections from this peer");

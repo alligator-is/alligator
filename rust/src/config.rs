@@ -74,6 +74,9 @@ pub struct NodeConfigFile {
     pub local: Option<Option<String>>,
     /// `admin.roots.*` and `admin.config.set` also over the network (11.1).
     pub admin_remote: bool,
+    /// Roots whose tokens may confirm groups of peers (PLANUNG GZ6), in text form; `None` = all
+    /// trusted roots (default), empty = none. Entries that are not among the roots count nothing.
+    pub trust_groups_from: Option<Vec<String>>,
     /// mDNS in the LAN (SPEC 2): answer queries for the blinded ID, default `true`.
     pub mdns: bool,
     /// pkarr relays (SPEC 2); empty = off (default, 14.2).
@@ -105,7 +108,7 @@ impl NodeConfigFile {
             "access": self.access, "limits": limits, "metadata": self.metadata,
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
-            "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr,
+            "adminRemote": self.admin_remote, "trustGroupsFrom": self.trust_groups_from, "mdns": self.mdns, "pkarr": self.pkarr,
             "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "use": self.relay_use},
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h)))})
     }
@@ -153,7 +156,7 @@ const HW_CPU: [&str; 2] = ["cores", "score"];
 const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 const HW_NET: [&str; 2] = ["up", "down"];
 
-const TOP_KEYS: [&str; 20] = [
+const TOP_KEYS: [&str; 21] = [
     "v",
     "seed",
     "appKey",
@@ -169,6 +172,7 @@ const TOP_KEYS: [&str; 20] = [
     "access",
     "limits",
     "adminRemote",
+    "trustGroupsFrom",
     "load",
     "nat",
     "portMapping",
@@ -636,9 +640,12 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             Some(out)
         }
     };
-    let mut seen = std::collections::HashSet::new();
     let profile_now = profile.clone();
-    let roots = list("roots", &mut add, &mut |s, path, add| {
+    let root_check = |seen: &mut std::collections::HashSet<String>,
+                      s: &str,
+                      path: &str,
+                      add: &mut AddIssue|
+     -> Option<String> {
         let Some(id) = parse_root_id_text(s) else {
             add(path, "format", "not a valid root ID".into());
             return None;
@@ -653,7 +660,21 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             return None;
         }
         Some(text)
+    };
+    let mut seen = std::collections::HashSet::new();
+    let roots = list("roots", &mut add, &mut |s, path, add| {
+        root_check(&mut seen, s, path, add)
     });
+    // PLANUNG GZ6: None = all roots; same rules as for roots.
+    let trust_groups_from = match obj.get("trustGroupsFrom") {
+        None | Some(J::Null) => None,
+        Some(_) => {
+            let mut seen = std::collections::HashSet::new();
+            Some(list("trustGroupsFrom", &mut add, &mut |s, path, add| {
+                root_check(&mut seen, s, path, add)
+            }))
+        }
+    };
     let mut seen_relay = std::collections::HashSet::new();
     let pkarr = list("pkarr", &mut add, &mut |s, path, add| {
         if !is_relay_url(s) {
@@ -729,6 +750,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         metadata,
         local,
         admin_remote,
+        trust_groups_from,
         mdns,
         pkarr,
         load,
@@ -815,7 +837,7 @@ pub fn node_config_schema() -> J {
             )
         })
         .collect();
-    let properties = json!({
+    let mut properties = json!({
         "v": {"const": 1, "description": "file version"},
         "seed": {"type": "string", "minLength": 1, "description": "path of the seed file (32 bytes hex), relative to node.json; never check it in"},
         "appKey": {"type": "string", "minLength": 1, "maxLength": 256, "description": "key of the application; only nodes with the same appKey talk to each other"},
@@ -849,6 +871,9 @@ pub fn node_config_schema() -> J {
                 "net": {"type": "object", "additionalProperties": false, "required": ["up", "down"], "description": "connection in KB/s",
                     "properties": {"up": {"type": "integer", "minimum": 0}, "down": {"type": "integer", "minimum": 0}}}}},
     });
+    // Outside the macro above: it would reach the recursion limit of json!.
+    properties["trustGroupsFrom"] = json!({"type": ["array", "null"], "items": {"type": "string"}, "default": null,
+        "description": "root IDs whose tokens may confirm groups of peers for load balancing; null = all roots, [] = none"});
     debug_assert_eq!(
         properties.as_object().map(|o| o.len()),
         Some(TOP_KEYS.len())

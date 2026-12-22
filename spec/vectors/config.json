@@ -46,6 +46,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -140,6 +141,7 @@
         "metadata": 0,
         "local": "admin.sock",
         "adminRemote": true,
+        "trustGroupsFrom": null,
         "mdns": false,
         "pkarr": [
           "https://relay.example.org",
@@ -205,6 +207,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -264,6 +267,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -314,6 +318,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -369,6 +374,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -430,6 +436,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -651,6 +658,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -706,6 +714,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1002,6 +1011,298 @@
       ]
     },
     {
+      "name": "trustGroupsFrom (4e.6, GZ6)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
+        ],
+        "trustGroupsFrom": [
+          "BQKAMAAP5C4SDQWVAY5NWJ63YZVQC7IOZSH66X53LCPCY5VYC5LEDL2PWDC4IK5UV5LXVH5MJIIWP35IXOJHHASOGAPZKV647YSFV67U6YZ62E"
+        ]
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
+        ],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": [
+          "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
+        ],
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null
+      }
+    },
+    {
+      "name": "trustGroupsFrom empty: no root confirms groups",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "trustGroupsFrom": []
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": [],
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null
+      }
+    },
+    {
+      "name": "trustGroupsFrom null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "trustGroupsFrom": null
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null
+      }
+    },
+    {
+      "name": "trustGroupsFrom with a root that is not trusted",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
+        ],
+        "trustGroupsFrom": [
+          "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
+        ]
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
+        ],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": [
+          "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
+        ],
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null
+      }
+    },
+    {
+      "name": "trustGroupsFrom not a list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "trustGroupsFrom": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
+      },
+      "issues": [
+        [
+          "trustGroupsFrom",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "trustGroupsFrom broken, duplicate, classic in profile pq",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "trustGroupsFrom": [
+          "bxyz",
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          "b5ua6ustmmprjyuqkx32va6ytf3c7tfkho2xl5pt3sjbb52tjcrdnela",
+          5
+        ]
+      },
+      "issues": [
+        [
+          "trustGroupsFrom[0]",
+          "format"
+        ],
+        [
+          "trustGroupsFrom[2]",
+          "duplicate"
+        ],
+        [
+          "trustGroupsFrom[3]",
+          "profile"
+        ],
+        [
+          "trustGroupsFrom[4]",
+          "type"
+        ]
+      ]
+    },
+    {
       "name": "mdns not a bool",
       "input": {
         "v": 1,
@@ -1179,6 +1480,7 @@
         "metadata": 2,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1234,6 +1536,7 @@
         "metadata": 0,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1334,6 +1637,7 @@
         "metadata": 1,
         "local": false,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1389,6 +1693,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1510,6 +1815,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": true,
@@ -1586,6 +1892,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1656,6 +1963,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1728,6 +2036,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1787,6 +2096,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1881,6 +2191,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1953,6 +2264,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -2032,6 +2344,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,

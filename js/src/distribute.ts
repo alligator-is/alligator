@@ -36,6 +36,7 @@ import {
 	pickTwo,
 	rank,
 	type Ranked,
+	type Requirement,
 	byKey,
 	roundRobin,
 	startProbe,
@@ -43,6 +44,7 @@ import {
 } from "./balance.ts";
 import { toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
+import { peerGroups } from "./authorizer.ts";
 import { alligatorError } from "./errors.ts";
 import type { PeerId } from "./identity.ts";
 import { findMethod, KIND } from "./manifest.ts";
@@ -81,6 +83,17 @@ export type BalancerOptions = {
 	only?: boolean;
 	/** Follow `node.load.watch` of the providers; default on. */
 	watch?: boolean;
+	/**
+	 * Default of the application (PLANUNG GZ10), e.g. `{ groups: [["zone:ch", "zone:eu"]] }`:
+	 * holds in addition to `must` of each call and cannot be replaced by `needs`.
+	 */
+	must?: Requirement;
+	/**
+	 * Roots whose tokens may confirm groups of providers (PLANUNG GZ6); can only narrow down
+	 * `trustGroupsFrom` of the node (intersection). Missing = all roots the node allows; empty
+	 * list = no root confirms groups.
+	 */
+	trustGroupsFrom?: Uint8Array[];
 	/** For tests: clock in ms and random numbers in [0, 1). */
 	now?: () => number;
 	random?: () => number;
@@ -118,6 +131,8 @@ export type Balancer = {
 	dial?: (peer: PeerId) => Promise<RpcConn>;
 	only: boolean;
 	watch: boolean;
+	must?: Requirement;
+	trustGroupsFrom?: Uint8Array[];
 	now: () => number;
 	random: () => number;
 	health: Health;
@@ -139,6 +154,8 @@ export function createBalancer(opts: BalancerOptions = {}): Balancer {
 		dial: opts.dial,
 		only: opts.only ?? false,
 		watch: opts.watch ?? true,
+		...(opts.must ? { must: opts.must } : {}),
+		...(opts.trustGroupsFrom ? { trustGroupsFrom: opts.trustGroupsFrom.map((r) => r.slice()) } : {}),
 		now: opts.now ?? (() => performance.now()),
 		random: opts.random ?? Math.random,
 		health: createHealth(),
@@ -206,7 +223,9 @@ function info(b: Balancer, c: RpcConn, hasWatch: boolean): ProviderInfo {
 			void follow(c, fresh, b.now, resolve);
 		});
 	}
-	fresh.ready = Promise.all([described, first]).then(() => {});
+	// The groups of the provider come from the tokens of its HELLO (PLANUNG GZ3): wait for them too.
+	const tokens = (c.helloTokens ?? Promise.resolve()).catch(() => {});
+	fresh.ready = Promise.all([described, first, tokens]).then(() => {});
 	infos.set(c, fresh);
 	return fresh;
 }
@@ -353,7 +372,23 @@ function candidateOf(b: Balancer, p: Provider, name: string, now: number): Candi
 	if (i.hw) c.hw = i.hw;
 	const m = b.measured.get(`${toHex(peer)}/${name}`);
 	if (m) c.measured = m;
+	// Groups only from tokens of trusted roots (PLANUNG GZ3, GZ6); without access unknown (GZ12).
+	const access = p.conn.access;
+	if (access) c.groups = peerGroups(access.authorizer, peer, new Date(), groupRoots(access.trustGroupsFrom, b.trustGroupsFrom)).groups;
 	return c;
+}
+
+/** Roots that confirm groups: those of the node, narrowed by the balancer (PLANUNG GZ6). */
+export function groupRoots(node: Uint8Array[] | null | undefined, balancer: Uint8Array[] | undefined): Uint8Array[] | undefined {
+	if (!node) return balancer;
+	if (!balancer) return node;
+	const allowed = new Set(balancer.map(toHex));
+	return node.filter((r) => allowed.has(toHex(r)));
+}
+
+/** The groups as text for a message: inner lists with "or", between them "and". */
+function groupsText(groups: string[][]): string {
+	return groups.map((one) => one.join(" or ")).join(" and ");
 }
 
 /** Ranked providers of a method, e.g. for a tool that shows the candidates (4e.4, 4e.5). */
@@ -367,7 +402,7 @@ export async function balancerCandidates(
 	const now = b.now();
 	const described = ps.map((p) => descOf(p, name)?.needs).find((n) => n !== undefined);
 	const needs = needsFor(described, opts.needs);
-	return { ...rank(ps.map((p) => candidateOf(b, p, name, now)), needs), needs };
+	return { ...rank(ps.map((p) => candidateOf(b, p, name, now)), needs, b.must), needs };
 }
 
 type Choice = { p: Provider; idempotent: boolean };
@@ -379,7 +414,7 @@ async function choose(b: Balancer, name: string, kind: number, opts: BalanceOpti
 	const now = b.now();
 	const descs = ps.map((p) => descOf(p, name));
 	const needs = needsFor(descs.map((d) => d?.needs).find((n) => n !== undefined), opts.needs);
-	const { ranked } = rank(ps.map((p) => candidateOf(b, p, name, now)), needs);
+	const { ranked, excluded } = rank(ps.map((p) => candidateOf(b, p, name, now)), needs, b.must);
 	let r: Ranked | undefined;
 	if (opts.mode === "key") {
 		if (opts.key === undefined) throw alligatorError("invalid", "mode key needs a key");
@@ -391,7 +426,12 @@ async function choose(b: Balancer, name: string, kind: number, opts: BalanceOpti
 	} else {
 		r = pickTwo(ranked, b.random(), b.random());
 	}
-	if (!r) throw callError(CODE.unreachable, `no provider for ${name} fits`);
+	if (!r) {
+		// 503 names the groups when they left the providers out (PLANUNG GZ9).
+		const groups = [...(needs.must?.groups ?? []), ...(b.must?.groups ?? [])];
+		if (ranked.length === 0 && groups.length && excluded.some((x) => x.reason === "groups")) throw callError(CODE.unreachable, `no provider for ${name} proves the groups ${groupsText(groups)}`);
+		throw callError(CODE.unreachable, `no provider for ${name} fits`);
+	}
 	const p = ps.find((x) => compareBytes(x.conn.peer!, r!.candidate.id) === 0)!;
 	if (r.candidate.state === "probe") startProbe(b.health, p.conn.peer!);
 	opts.onChoose?.(p.conn.peer!);

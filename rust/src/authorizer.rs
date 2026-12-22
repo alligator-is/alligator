@@ -648,3 +648,30 @@ pub fn peer_groups(
         cached,
     }
 }
+
+/// Groups of the own tokens (`held/`) for `admin.status` (PLANUNG 4e.6): each token must be valid
+/// for `peer` against the roots of this authorizer and pass the group policy with `node` = own
+/// node. Only a hint for the operator: whether a caller accepts them depends on its roots.
+pub fn held_groups(az: &Authorizer, peer: &[u8], bundles: &[TokenBundle], now: i64) -> Vec<String> {
+    let code = format!(
+        "peer(hex:{});\nnode(hex:{});\ntime({});\n{GROUP_POLICY}",
+        hex(peer),
+        hex(&az.node),
+        datalog_time(now)
+    );
+    let mut out = std::collections::BTreeSet::new();
+    for b in bundles {
+        let Ok(t) = verify_token(az, peer, b, false) else {
+            continue;
+        };
+        if !t.groups.is_empty() && run(az, &t, &code) == Outcome::Allow {
+            out.extend(t.groups.iter().cloned());
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// Clears the groups cached per peer (`trustGroupsFrom` changed, PLANUNG GZ6).
+pub fn clear_group_cache(az: &mut Authorizer) {
+    az.group_cache.clear();
+}

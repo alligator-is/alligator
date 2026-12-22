@@ -89,6 +89,10 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	}
 	id := setup.Identity
 	admin := NewAdmin(id.PeerID, setup.Handshake.Profile, c.Metadata, setup.RPC.Audit, time.Now())
+	admin.Groups = func() []string {
+		return HeldGroups(setup.Authorizer, []byte(id.PeerID), NodeRPC(setup).Tokens, time.Now())
+	}
+	setup.Conns = admin.Conns
 	methods := append([]ServiceMethod{}, opts.Methods...)
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)
 	methods = append(methods, AdminWriteMethods(setup, AdminWriteIDs)...)

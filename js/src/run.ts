@@ -11,7 +11,8 @@
 import type { AddressInfo, Server, Socket } from "node:net";
 import type { SecureConn } from "./transport.ts";
 import { dirname } from "node:path";
-import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
+import { ADMIN_WRITE_IDS, adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
+import { heldGroups } from "./authorizer.ts";
 import { loadNodeConfig } from "./config.ts";
 import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
@@ -104,6 +105,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const setup = await nodeFromConfig(loaded);
 	const id = setup.identity;
 	const admin = createAdmin({ peerId: id.peerId, profile: c.profile, level: c.metadata, audit: setup.rpc.audit });
+	admin.groups = () => heldGroups(setup.authorizer, id.peerId, setup.held, new Date());
 	// Load reports only on request of the node (13.5, 14.2)
 	const load = c.load
 		? loadMethods(createLoadMeter({ hw: c.hw ?? undefined, max: c.limits.inboundCalls, open: () => [...admin.conns.keys()].reduce((n, conn) => n + openCalls(conn), 0) }))
@@ -113,7 +115,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const service = createService([
 		...(opts.methods ?? []),
 		...adminMethods(admin),
-		...adminWriteMethods(setup),
+		...adminWriteMethods(setup, ADMIN_WRITE_IDS, { conns: () => [...admin.conns.keys()] }),
 		...adminPrivacyMethods(setup, admin),
 		...load,
 		...(c.relay.serve ? relayMethods() : []),

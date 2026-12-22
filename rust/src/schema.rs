@@ -518,7 +518,8 @@ pub fn admin_describe(name: &str) -> Option<Value> {
                 "listen": {"t": "array", "items": {"t": "str"}, "opt": true},
                 "limits": {"t": "map", "values": {"t": "uint"}, "opt": true},
                 "metadata": {"t": "uint", "opt": true},
-                "adminRemote": {"t": "bool", "opt": true}}})]),
+                "adminRemote": {"t": "bool", "opt": true},
+                "trustGroupsFrom": {"t": "union", "elems": [{"t": "array", "items": {"t": "str"}}, {"t": "null"}], "opt": true}}})]),
             "result": nul}),
         _ => return None,
     };

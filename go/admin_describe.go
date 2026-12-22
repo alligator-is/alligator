@@ -40,10 +40,11 @@ var AdminDescribe = map[string]map[string]any{
 	"admin.privacy.delete":  {"desc": "deletion: what was deleted and what is retained until the end of the period", "args": tupleS(bytesS("peer-id")), "result": sm{"t": "map"}},
 	"admin.config.get":      {"desc": "settings from node.json with defaults", "args": tupleS(), "result": sm{"t": "map"}},
 	"admin.config.set": {"desc": "change settings; takes effect after restart", "args": tupleS(sm{"t": "struct", "fields": sm{
-		"mode":        sm{"t": "enum", "enum": []any{"open", "closed"}, "opt": true},
-		"listen":      sm{"t": "array", "items": sm{"t": "str"}, "opt": true},
-		"limits":      sm{"t": "map", "values": sm{"t": "uint"}, "opt": true},
-		"metadata":    sm{"t": "uint", "opt": true},
-		"adminRemote": sm{"t": "bool", "opt": true},
+		"mode":            sm{"t": "enum", "enum": []any{"open", "closed"}, "opt": true},
+		"listen":          sm{"t": "array", "items": sm{"t": "str"}, "opt": true},
+		"limits":          sm{"t": "map", "values": sm{"t": "uint"}, "opt": true},
+		"metadata":        sm{"t": "uint", "opt": true},
+		"adminRemote":     sm{"t": "bool", "opt": true},
+		"trustGroupsFrom": sm{"t": "union", "elems": []any{sm{"t": "array", "items": sm{"t": "str"}}, sm{"t": "null"}}, "opt": true},
 	}}), "result": nullS},
 }

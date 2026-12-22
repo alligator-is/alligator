@@ -14,9 +14,12 @@
 //! Load values stay in memory only while they hold (30 s) and are never logged (14.2).
 //! Same in TS (`distribute.ts`) and Go (`distribute.go`).
 
+use crate::access::trust_groups_from_of;
+use crate::authorizer::peer_groups;
 use crate::balance::{
     Candidate, Excluded, Health, Hw, LOAD_STALE_MS, Load, MAX_RETRIES, Measured, Needs, Ranked,
-    by_key, may_retry, note_duration, parse_load, parse_needs, pick_two, rank, round_robin,
+    Requirement, by_key, may_retry, note_duration, parse_load, parse_needs, pick_two,
+    rank_baseline, round_robin,
 };
 use crate::cbor::Value;
 use crate::identity::PeerId;
@@ -24,9 +27,9 @@ use crate::manifest::{KIND_CALL, KIND_DUPLEX, KIND_INPUT, KIND_NOTIFY, KIND_OUTP
 use crate::pool::DialFn;
 use crate::rpc::{
     CODE_CANCELED, CODE_UNREACHABLE, CallError, RpcConn, RpcInner, Stream, call_error, close_rpc,
-    describe, invoke, notify_id, open_stream, outbound_len, remote_manifest, rpc_closed,
-    rpc_draining, stream_close_send, stream_end, stream_ended, stream_recv, stream_result,
-    stream_send, stream_wait_first,
+    conn_access, describe, hello_tokens_loaded, invoke, notify_id, open_stream, outbound_len,
+    remote_manifest, rpc_closed, rpc_draining, stream_close_send, stream_end, stream_ended,
+    stream_recv, stream_result, stream_send, stream_wait_first,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
@@ -50,6 +53,13 @@ pub struct BalancerOptions {
     pub only: bool,
     /// Do not follow `node.load.watch` of the providers.
     pub no_watch: bool,
+    /// Default of the application (PLANUNG GZ10), e.g. `groups` `[["zone:ch", "zone:eu"]]`:
+    /// holds in addition to `must` of each call and cannot be replaced by `needs`.
+    pub must: Option<Requirement>,
+    /// Roots whose tokens may confirm groups of providers (PLANUNG GZ6); can only narrow down
+    /// `trustGroupsFrom` of the node (intersection). `None` = all roots the node allows; empty =
+    /// no root confirms groups.
+    pub trust_groups_from: Option<Vec<Vec<u8>>>,
     /// For tests: clock in ms and random numbers in [0, 1).
     pub now: Option<ClockFn>,
     pub random: Option<ClockFn>,
@@ -203,6 +213,8 @@ fn info_of(b: &Balancer, c: &RpcConn, has_watch: bool) -> Arc<ProviderInfo> {
         if watching {
             wait_first.await;
         }
+        // The groups of the provider come from the tokens of its HELLO (PLANUNG GZ3).
+        hello_tokens_loaded(&c2).await;
         let _ = i2.ready.send(true);
     });
     i
@@ -415,7 +427,13 @@ fn described(ps: &[Provider], name: &str, over: Option<&Needs>) -> (Needs, bool)
     (needs_for(needs.as_ref(), over), idem.unwrap_or(false))
 }
 
-fn candidate_of(st: &BalState, p: &Provider, name: &str, now: f64) -> Candidate {
+fn candidate_of(
+    o: &BalancerOptions,
+    st: &BalState,
+    p: &Provider,
+    name: &str,
+    now: f64,
+) -> Candidate {
     let peer = peer_of(&p.conn);
     let mut i = p.info.st.lock().unwrap();
     let open = outbound_len(&p.conn).saturating_sub(usize::from(i.watching)) as u64;
@@ -437,7 +455,44 @@ fn candidate_of(st: &BalState, p: &Provider, name: &str, now: f64) -> Candidate 
             i.load = None; // older than 30 s: not kept (14.2)
         }
     }
+    drop(i);
+    // Groups only from tokens of trusted roots (PLANUNG GZ3, GZ6); without access unknown (GZ12).
+    if let Some(a) = conn_access(&p.conn) {
+        let roots = group_roots(trust_groups_from_of(&a), o.trust_groups_from.clone());
+        let now_s = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let g = peer_groups(
+            &mut a.authorizer.lock().unwrap(),
+            &c.id,
+            now_s,
+            roots.as_deref(),
+        );
+        c.groups = Some(g.groups);
+    }
     c
+}
+
+/// Roots that confirm groups: those of the node, narrowed by the balancer (PLANUNG GZ6);
+/// `None` = all.
+pub fn group_roots(
+    node: Option<Vec<Vec<u8>>>,
+    balancer: Option<Vec<Vec<u8>>>,
+) -> Option<Vec<Vec<u8>>> {
+    match (node, balancer) {
+        (None, b) => b,
+        (n, None) => n,
+        (Some(n), Some(b)) => Some(n.into_iter().filter(|r| b.contains(r)).collect()),
+    }
+}
+
+/// The groups as text for a message: inner lists with "or", between them "and".
+fn groups_text(groups: &[Vec<String>]) -> String {
+    groups
+        .iter()
+        .map(|one| one.join(" or "))
+        .collect::<Vec<_>>()
+        .join(" and ")
 }
 
 /// Ranked providers of a method, e.g. for a tool that shows the candidates (4e.4, 4e.5).
@@ -452,9 +507,11 @@ pub async fn balancer_candidates(
     let now = (b.now)();
     let cs: Vec<Candidate> = {
         let st = b.st.lock().unwrap();
-        ps.iter().map(|p| candidate_of(&st, p, name, now)).collect()
+        ps.iter()
+            .map(|p| candidate_of(&b.o, &st, p, name, now))
+            .collect()
     };
-    let (ranked, excluded) = rank(&cs, &needs);
+    let (ranked, excluded) = rank_baseline(&cs, &needs, b.o.must.as_ref());
     Ok((ranked, excluded, needs))
 }
 
@@ -481,8 +538,11 @@ async fn choose(
     let idem = o.idempotent.unwrap_or(idem);
     let mut st = b.st.lock().unwrap();
     let now = (b.now)();
-    let cs: Vec<Candidate> = ps.iter().map(|p| candidate_of(&st, p, name, now)).collect();
-    let (ranked, _) = rank(&cs, &needs);
+    let cs: Vec<Candidate> = ps
+        .iter()
+        .map(|p| candidate_of(&b.o, &st, p, name, now))
+        .collect();
+    let (ranked, excluded) = rank_baseline(&cs, &needs, b.o.must.as_ref());
     let r = match o.mode.as_deref() {
         Some("key") => {
             let key = o
@@ -501,6 +561,22 @@ async fn choose(
         Some(m) => return Err(call_error(400, Some(&format!("unknown mode {m}")))),
     };
     let Some(r) = r else {
+        // 503 names the groups when they left the providers out (PLANUNG GZ9).
+        let groups: Vec<Vec<String>> = [needs.must.as_ref(), b.o.must.as_ref()]
+            .into_iter()
+            .flatten()
+            .flat_map(|m| m.groups.clone().unwrap_or_default())
+            .collect();
+        if ranked.is_empty() && !groups.is_empty() && excluded.iter().any(|x| x.reason == "groups")
+        {
+            return Err(call_error(
+                CODE_UNREACHABLE,
+                Some(&format!(
+                    "no provider for {name} proves the groups {}",
+                    groups_text(&groups)
+                )),
+            ));
+        }
         return Err(call_error(
             CODE_UNREACHABLE,
             Some(&format!("no provider for {name} fits")),

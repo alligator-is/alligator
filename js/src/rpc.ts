@@ -245,6 +245,8 @@ export type RpcConn = {
 	admitted: boolean;
 	/** tokens from the HELLO are still loading: CALLs wait (8.7), at most until the deadline */
 	helloLoading: boolean;
+	/** Settles once the tokens from the remote HELLO are loaded (or failed); e.g. groups (4e.6). */
+	helloTokens?: Promise<void>;
 	/** CALLs deferred before admission or during helloLoading */
 	pending: Array<{ id: number; method: number; args: Value[] }>;
 	admitTimer?: ReturnType<typeof setTimeout>;
@@ -1164,7 +1166,7 @@ function startAccess(c: RpcConn): void {
 		}, a.admissionMs);
 		c.admitTimer.unref?.();
 	}
-	void loadTokens(c, refs).then(() => {
+	c.helloTokens = loadTokens(c, refs).then(() => {
 		c.helloLoading = false;
 		if (peerTokenCount(a.authorizer, c.peer!) > 0) admit(c);
 		if (c.admitted) {

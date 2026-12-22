@@ -261,8 +261,13 @@ func (s *tcpServer) serveConn(conn net.Conn) {
 		conn.Close()
 		return
 	}
+	// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put).
+	local := s.local
+	if len(local.TokenRefs) == 0 {
+		local.TokenRefs = TokenRefsOf(rpc.Tokens)
+	}
 	go func() {
-		sc, err := AcceptHello(conn, cfg.Accept, s.local, func(h Hello) error {
+		sc, err := AcceptHello(conn, cfg.Accept, local, func(h Hello) error {
 			if !AdmitPeer(g, a, h.PeerID) {
 				if log != nil {
 					Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "peer", time.Now())

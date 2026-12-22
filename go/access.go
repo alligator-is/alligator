@@ -185,9 +185,28 @@ type Access struct {
 	Store *TokenStore
 	// Admission: deadline until admission; 0 = DefaultAdmission.
 	Admission time.Duration
+	// TrustGroupsFrom: trustGroupsFrom of node.json (PLANUNG GZ6), roots whose tokens may
+	// confirm groups of peers; nil = all trusted roots, empty = none. Change it with
+	// SetTrustGroupsFrom while connections are open.
+	TrustGroupsFrom [][]byte
 
 	mu    sync.Mutex
 	conns map[string]int
+}
+
+// SetTrustGroupsFrom sets trustGroupsFrom anew (admin.config.set, PLANUNG GZ6); nil = all roots.
+func SetTrustGroupsFrom(a *Access, roots [][]byte) {
+	a.mu.Lock()
+	a.TrustGroupsFrom = roots
+	a.mu.Unlock()
+	ClearGroupCache(a.Authorizer)
+}
+
+// TrustGroupsFromOf returns trustGroupsFrom (nil = all roots).
+func TrustGroupsFromOf(a *Access) [][]byte {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.TrustGroupsFrom
 }
 
 // accessOpened counts an open connection of the peer.
@@ -239,6 +258,7 @@ func allowed(c *RPCConn, m ServiceMethod, args []any) bool {
 func startAccess(c *RPCConn) {
 	a := c.cfg.Access
 	if a == nil {
+		close(c.helloToks)
 		return
 	}
 	if a.Store == nil {
@@ -293,6 +313,7 @@ func startAccess(c *RPCConn) {
 		c.mu.Lock()
 		c.helloLoad = false
 		c.mu.Unlock()
+		close(c.helloToks)
 		if PeerTokenCount(a.Authorizer, peer) > 0 {
 			admit(c)
 		}

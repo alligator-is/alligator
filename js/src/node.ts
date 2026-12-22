@@ -19,6 +19,7 @@ import type { Limits } from "./limits.ts";
 import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRevocationStore, loadRootPqKeys, revokedIds } from "./revocations.ts";
+import { parseRootIdText } from "./roots.ts";
 import type { RpcConfig } from "./rpc.ts";
 import { createAddressBook } from "./addrrecord.ts";
 import { createLookup, publishableAddrs, type Lookup } from "./lookup.ts";
@@ -110,7 +111,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	store.keysDir = keysDir;
 	revoke(authorizer, revokedIds(store));
 	const held = loadHeld(heldDir(n.path));
-	const access = createAccess(authorizer, { mode: c.mode, store: createTokenStore(join(dir, "tokens")), admissionMs: l.admissionS * 1000 });
+	const access = createAccess(authorizer, { mode: c.mode, store: createTokenStore(join(dir, "tokens")), admissionMs: l.admissionS * 1000, trustGroupsFrom: c.trustGroupsFrom?.map(parseRootIdText) ?? null });
 	const audit = createAuditLog({ dir: join(dir, "audit") });
 	startAuditTimer(audit); // retention daily even without new entries (14.3)
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)

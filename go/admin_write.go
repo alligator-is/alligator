@@ -29,7 +29,7 @@ type AdminWriteMethodIDs struct {
 var AdminWriteIDs = AdminWriteMethodIDs{43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54}
 
 // ConfigSetKeys: keys that admin.config.set may change.
-var ConfigSetKeys = []string{"mode", "listen", "limits", "metadata", "adminRemote"}
+var ConfigSetKeys = []string{"mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom"}
 
 func badRequest(format string, a ...any) error {
 	return NewCallError(CodeBadRequest, fmt.Sprintf(format, a...))
@@ -117,7 +117,15 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 	for i, x := range c.Pkarr {
 		pkarr[i] = x
 	}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw)}
+	var trust any
+	if c.TrustGroupsFrom != nil {
+		t := make([]any, len(c.TrustGroupsFrom))
+		for i, x := range c.TrustGroupsFrom {
+			t[i] = x
+		}
+		trust = t
+	}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw)}
 }
 
 func hwOrNil(h *Hw) any {
@@ -416,6 +424,16 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 					return nil, err
 				}
 				n.held = append(n.held, b)
+				// Present at once on the open connections, not only on the next one (PLANUNG 4e.6).
+				if n.Conns != nil {
+					for _, c := range n.Conns() {
+						go func() {
+							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+							defer cancel()
+							_ = PresentTokens(ctx, c, []TokenBundle{b})
+						}()
+					}
+				}
 			}
 			return ref, nil
 		}),
@@ -473,7 +491,7 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 				}
 				set[ks] = j
 			}
-			_, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
+			cfg, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
 				for k, v := range set {
 					if lm, ok := v.(map[string]any); ok && k == "limits" {
 						old, _ := raw["limits"].(map[string]any)
@@ -491,6 +509,10 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 				}
 				return nil
 			})
+			// trustGroupsFrom takes effect at once (PLANUNG GZ6), the other keys after a restart.
+			if _, ok := set["trustGroupsFrom"]; ok && err == nil && n.RPC.Access != nil {
+				SetTrustGroupsFrom(n.RPC.Access, rootIDsOf(cfg.TrustGroupsFrom))
+			}
 			return nil, err
 		}),
 	}

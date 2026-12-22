@@ -59,7 +59,13 @@ pub struct NodeAdmin {
     pub access: Vec<AccessFact>,
     pub held: Vec<TokenBundle>,
     pub roots: Vec<Vec<u8>>,
+    /// Open connections of a running node: a new own token is presented on them with
+    /// `$present` (PLANUNG 4e.6). `None` = none.
+    pub conns: Option<ConnsOf>,
 }
+
+/// The open connections of a running node.
+pub type ConnsOf = Arc<dyn Fn() -> Vec<crate::rpc::RpcConn> + Send + Sync>;
 
 /// Directory of own tokens next to `node.json`.
 pub fn held_dir(path: &Path) -> PathBuf {
@@ -188,6 +194,15 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         store,
         Duration::from_secs(l("admissionS") as u64),
     );
+    // PLANUNG GZ6: roots whose tokens may confirm groups (None = all).
+    crate::access::set_trust_groups_from(
+        &access,
+        c.trust_groups_from.as_ref().map(|t| {
+            t.iter()
+                .filter_map(|x| crate::roots::parse_root_id_text(x))
+                .collect()
+        }),
+    );
     let held = load_held(&held_dir(&n.path)).map_err(|e| e.to_string())?;
     let idle = l("idleTimeoutS");
     let handler = l("handlerTimeoutS");
@@ -245,6 +260,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
             access: n.access.clone(),
             held,
             roots,
+            conns: None,
         })),
     })
 }
