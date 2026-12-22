@@ -18,6 +18,9 @@ func tupleS(elems ...any) sm {
 
 var nullS = sm{"t": "null"}
 
+// rootScopeS: a root with a scope in admin.roots.ls (PLANUNG 68, EL3).
+var rootScopeS = sm{"t": "struct", "fields": sm{"id": sm{"t": "bytes"}, "groups": sm{"t": "array", "items": sm{"t": "str"}}}}
+
 // AdminDescribe: description of each admin method by name.
 var AdminDescribe = map[string]map[string]any{
 	"admin.status": {"desc": "node state", "args": tupleS(), "result": sm{"t": "map"}},
@@ -25,8 +28,12 @@ var AdminDescribe = map[string]map[string]any{
 		"item": sm{"t": "map"}, "result": sm{"t": "uint"}},
 	"admin.log": {"desc": "audit log from since (time in ms); with live, new entries follow",
 		"args": tupleS(sm{"t": "uint", "desc": "since"}, sm{"t": "bool", "desc": "live"}), "item": sm{"t": "array"}, "result": sm{"t": "uint"}},
-	"admin.roots.ls":     {"desc": "roots from node.json", "args": tupleS(), "result": sm{"t": "array", "items": sm{"t": "bytes"}}},
-	"admin.roots.add":    {"desc": "add a root", "args": tupleS(bytesS("root-id"), sm{"t": "bytes", "opt": true, "desc": "root-pq-key"}), "result": nullS},
+	"admin.roots.ls": {"desc": "roots from node.json", "args": tupleS(),
+		"result": sm{"t": "array", "items": sm{"t": "union", "elems": []any{sm{"t": "bytes"}, rootScopeS}}}},
+	"admin.roots.add": {"desc": "add a root; with groups only for these groups",
+		"args": tupleS(bytesS("root-id"), sm{"t": "union", "elems": []any{sm{"t": "bytes"}, nullS}, "opt": true, "desc": "root-pq-key"},
+			sm{"t": "array", "items": sm{"t": "str"}, "min": 1, "max": MaxRootGroups, "opt": true, "desc": "groups"}),
+		"result": nullS},
 	"admin.roots.remove": {"desc": "remove a root", "args": tupleS(bytesS("root-id")), "result": nullS},
 	"admin.groups.ls": {"desc": "groups with methods and prefixes", "args": tupleS(),
 		"result": sm{"t": "array", "items": tupleS(sm{"t": "str"}, sm{"t": "array", "items": sm{"t": "str"}}, sm{"t": "array", "items": sm{"t": "str"}})}},

@@ -41,6 +41,83 @@ type NodeLimits struct {
 	AdmissionS int64 `json:"admissionS"`
 }
 
+// MaxRootGroups: most groups in the scope of a root (PLANUNG 68, EL3).
+const MaxRootGroups = 16
+
+// RootEntry is an entry of roots in node.json: a root ID in text form, or with Groups a
+// root with a scope, whose tokens grant only these groups and never admin.* (EL3).
+// In JSON a string or {"id", "groups"}.
+type RootEntry struct {
+	ID     string
+	Groups []string
+}
+
+type rootEntryJSON struct {
+	ID     string   `json:"id"`
+	Groups []string `json:"groups"`
+}
+
+// MarshalJSON writes a root without a scope as a string, one with a scope as an object.
+func (e RootEntry) MarshalJSON() ([]byte, error) {
+	if e.Groups == nil {
+		return json.Marshal(e.ID)
+	}
+	return json.Marshal(rootEntryJSON(e))
+}
+
+// UnmarshalJSON reads both forms (without checks; those are in CheckNodeConfig).
+func (e *RootEntry) UnmarshalJSON(b []byte) error {
+	var id string
+	if err := json.Unmarshal(b, &id); err == nil {
+		*e = RootEntry{ID: id}
+		return nil
+	}
+	var o rootEntryJSON
+	if err := json.Unmarshal(b, &o); err != nil {
+		return err
+	}
+	*e = RootEntry(o)
+	return nil
+}
+
+// checkRootGroups checks the groups of a root's scope: 1 to 16 distinct names (8.3).
+func checkRootGroups(v any, present bool, path string, add func(path, code, msg string)) ([]string, bool) {
+	if !present {
+		add(path, "missing", "groups of the scope missing")
+		return nil, false
+	}
+	arr, ok := v.([]any)
+	if !ok {
+		add(path, "type", "groups must be a list")
+		return nil, false
+	}
+	ok = true
+	if len(arr) == 0 || len(arr) > MaxRootGroups {
+		add(path, "range", fmt.Sprintf("1 to %d groups", MaxRootGroups))
+		ok = false
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(arr))
+	for j, g := range arr {
+		p := fmt.Sprintf("%s[%d]", path, j)
+		switch s, isStr := g.(string); {
+		case !isStr:
+			add(p, "type", "group must be a string")
+			ok = false
+		case s == "" || !namePattern.MatchString(s):
+			add(p, "format", "not a valid group name (SPEC 8.3)")
+			ok = false
+		case seen[s]:
+			add(p, "duplicate", "group appears twice in the list")
+			ok = false
+		default:
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out, ok
+}
+
 // NodeConfigFile is a checked node.json with all default values.
 type NodeConfigFile struct {
 	V       int      `json:"v"`
@@ -50,11 +127,12 @@ type NodeConfigFile struct {
 	Listen  []string `json:"listen"`
 	// Announce: addresses of the own record (SPEC 2, 11.4), at most 16; nil = the
 	// public addresses from listen.
-	Announce []string   `json:"announce"`
-	Roots    []string   `json:"roots"`
-	Mode     string     `json:"mode"`
-	Access   *string    `json:"access"`
-	Limits   NodeLimits `json:"limits"`
+	Announce []string `json:"announce"`
+	// Roots: root IDs in text form (lowercase); a root with a scope (EL3) has Groups.
+	Roots  []RootEntry `json:"roots"`
+	Mode   string      `json:"mode"`
+	Access *string     `json:"access"`
+	Limits NodeLimits  `json:"limits"`
 	// Metadata: metadata level 0–2 (5.3), bits 0–1 of the features in the HELLO; default 1.
 	Metadata int `json:"metadata"`
 	// Local: local transport (11.4); nil = default address, false = disabled, otherwise
@@ -466,24 +544,61 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 		}
 	}
 	seen := map[string]bool{}
-	roots := list("roots", func(s, path string) (string, bool) {
-		id, err := ParseRootIDText(s)
+	roots := []RootEntry{}
+	rootsRaw, isList := obj["roots"].([]any)
+	if _, present := obj["roots"]; present && !isList {
+		add("roots", "type", "\"roots\" must be a list")
+	}
+	for i, x := range rootsRaw {
+		path := fmt.Sprintf("roots[%d]", i)
+		idValue, idPath := x, path
+		var groups []string
+		groupsOk := true
+		m, isObj := x.(map[string]any)
+		if isObj {
+			for k := range m {
+				if k != "id" && k != "groups" {
+					add(path+"."+k, "unknown", fmt.Sprintf("unknown key \"%s\"", k))
+				}
+			}
+			g, present := m["groups"]
+			groups, groupsOk = checkRootGroups(g, present, path+".groups", add)
+			var idPresent bool
+			idValue, idPresent = m["id"]
+			idPath = path + ".id"
+			if !idPresent {
+				add(idPath, "missing", "root ID missing")
+				continue
+			}
+		}
+		str, ok := idValue.(string)
+		if !ok {
+			if isObj {
+				add(idPath, "type", "root ID must be a string")
+			} else {
+				add(idPath, "type", "entry must be a root ID or an object with id and groups")
+			}
+			continue
+		}
+		id, err := ParseRootIDText(str)
 		if err != nil {
-			add(path, "format", "not a valid root ID")
-			return "", false
+			add(idPath, "format", "not a valid root ID")
+			continue
 		}
 		text := RootIDText(id)
 		if seen[text] {
 			add(path, "duplicate", "root appears twice in the list")
-			return "", false
+			continue
 		}
 		seen[text] = true
 		if profile == "pq" && RootIDProfile(id) == "classic" {
 			add(path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)")
-			return "", false
+			continue
 		}
-		return text, true
-	})
+		if groupsOk {
+			roots = append(roots, RootEntry{ID: text, Groups: groups})
+		}
+	}
 	limits := DefaultNodeLimits()
 	if v, present := obj["limits"]; present {
 		m, ok := v.(map[string]any)
@@ -643,7 +758,9 @@ type LoadedNode struct {
 	Config NodeConfigFile
 	Seed   []byte
 	Roots  [][]byte
-	Access []AccessFact
+	// RootGroups: scope of the roots that have one, by root ID in hex (EL3).
+	RootGroups map[string][]string
+	Access     []AccessFact
 }
 
 // ConfigError contains all findings when loading.
@@ -724,10 +841,14 @@ func LoadNodeConfig(path string) (*LoadedNode, error) {
 		return nil, &ConfigError{path, more}
 	}
 	roots := make([][]byte, len(cfg.Roots))
+	rootGroups := map[string][]string{}
 	for i, r := range cfg.Roots {
-		roots[i], _ = ParseRootIDText(r)
+		roots[i], _ = ParseRootIDText(r.ID)
+		if r.Groups != nil {
+			rootGroups[hex.EncodeToString(roots[i])] = r.Groups
+		}
 	}
-	return &LoadedNode{Path: abs, Config: *cfg, Seed: seed, Roots: roots, Access: access}, nil
+	return &LoadedNode{Path: abs, Config: *cfg, Seed: seed, Roots: roots, RootGroups: rootGroups, Access: access}, nil
 }
 
 // RelayConfig is "relay" in node.json (13.3).

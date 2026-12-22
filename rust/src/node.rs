@@ -10,7 +10,7 @@ use crate::access::{
 use crate::audit::{AuditLog, AuditOptions, create_audit_log, start_audit_timer};
 use crate::authorizer::{
     AuthorizerLimits, TokenBundle, add_own_root, new_authorizer, revoke, root_pq_key,
-    set_admin_remote, set_root_pq_key, token_ref,
+    set_admin_remote, set_root_groups, set_root_pq_key, token_ref,
 };
 use crate::cbor::{decode_value, encode_value};
 use crate::config::{AccessFact, LoadedNode, limit, listen_host_port};
@@ -147,6 +147,10 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     )
     .map_err(|e| e.0)?;
     set_admin_remote(&mut az, c.admin_remote);
+    // Roots with a scope (EL3): the names were checked with node.json.
+    for (id, groups) in &n.root_groups {
+        set_root_groups(&mut az, id, groups);
+    }
     let mut roots = n.roots.clone();
     roots.extend(add_own_root(&mut az, seed));
     // ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the revocations:

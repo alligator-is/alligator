@@ -123,7 +123,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if err != nil {
 		return nil, err
 	}
-	az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: []byte(id.PeerID), Roots: n.Roots, Access: n.Access,
+	az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: []byte(id.PeerID), Roots: n.Roots, RootGroups: n.RootGroups, Access: n.Access,
 		Limits: &AuthorizerLimits{Facts: int(l.DatalogFacts), Iterations: int(l.DatalogIterations), TimeMs: int(l.DatalogTimeMs),
 			TokenSize: int(l.TokenSize), TokenBlocks: int(l.TokenBlocks), TokensPerPeer: int(l.TokensPerPeer)},
 		AdminRemote: c.AdminRemote})

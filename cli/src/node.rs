@@ -574,8 +574,33 @@ fn roots(a: &Args, io: &mut Io) -> R<()> {
             "ls" => {
                 if let Value::Array(rs) = invoke(c, "admin.roots.ls", vec![]).await? {
                     for r in rs {
-                        if let Value::Bytes(b) = r {
-                            io.out(&root_id_text(&b));
+                        match r {
+                            Value::Bytes(b) => io.out(&root_id_text(&b)),
+                            // A root with a scope (EL3): ID and its groups.
+                            Value::Map(m) => {
+                                let field = |k: &str| {
+                                    m.iter()
+                                        .find(|(x, _)| *x == Value::Text(k.into()))
+                                        .map(|(_, v)| v)
+                                };
+                                if let Some(Value::Bytes(b)) = field("id") {
+                                    let groups: Vec<&str> = match field("groups") {
+                                        Some(Value::Array(g)) => g
+                                            .iter()
+                                            .filter_map(|x| {
+                                                if let Value::Text(t) = x {
+                                                    Some(t.as_str())
+                                                } else {
+                                                    None
+                                                }
+                                            })
+                                            .collect(),
+                                        _ => vec![],
+                                    };
+                                    io.out(&format!("{} {}", root_id_text(b), groups.join(",")));
+                                }
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -585,6 +610,14 @@ fn roots(a: &Args, io: &mut Io) -> R<()> {
                 if let Some(pq) = one(a, "pq-key")? {
                     let key = from_hex(&read_arg(&pq, io)).ok_or_else(|| text("invalid hex"))?;
                     args.push(Value::Bytes(key));
+                }
+                // --group g…: root with a scope (EL3), its tokens grant only these groups
+                let groups = many(a, "group");
+                if !groups.is_empty() {
+                    if args.len() == 1 {
+                        args.push(Value::Null);
+                    }
+                    args.push(Value::Array(groups.into_iter().map(Value::Text).collect()));
                 }
                 invoke(c, "admin.roots.add", args).await?;
                 io.err(&msg(io.lang, "rootAdded", &p!()));

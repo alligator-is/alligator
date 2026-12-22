@@ -31,6 +31,14 @@ allow if peer($p), holder($p), method($m), group($g), group_right($g, $m);
 allow if peer($p), holder($p), method($m), group($g), group_prefix($g, $x), $m.starts_with($x);
 deny if true;`
 
+// ScopedPolicies apply to tokens of a root with a scope (PLANUNG 68, EL3): only the two
+// group policies, each with allowed_group($g); the authorizer adds one fact per group of the
+// scope. right and right_prefix grant nothing, methods beginning with admin. never (checked
+// before the evaluation).
+const ScopedPolicies = `allow if peer($p), holder($p), method($m), group($g), allowed_group($g), group_right($g, $m);
+allow if peer($p), holder($p), method($m), group($g), allowed_group($g), group_prefix($g, $x), $m.starts_with($x);
+deny if true;`
+
 // StrictPolicies: takeover protection (11.1). For admin.roots.* and admin.config.set, over
 // the network only a token that names the method individually with right("…") suffices.
 const StrictPolicies = `allow if peer($p), holder($p), method($m), right($m);
@@ -72,6 +80,10 @@ type azRoot struct {
 	id    []byte
 	key   ed25519.PublicKey
 	pqKey []byte
+	// groups: scope of the root (EL3); nil = all rights. scoped: local facts,
+	// allowed_group facts and ScopedPolicies.
+	groups []string
+	scoped biscuit.ParsedAuthorizer
 }
 
 type storedToken struct {
@@ -100,6 +112,8 @@ type Authorizer struct {
 	adminRemote bool
 	// localFacts do not count against limits.Facts (9.2).
 	localFacts int
+	// accessCode: access.datalog as Datalog text, for the scoped roots (EL3)
+	accessCode string
 	limits     AuthorizerLimits
 	revoked    map[string]bool
 	peers      map[string][]*storedToken
@@ -112,9 +126,11 @@ type AuthorizerOptions struct {
 	Profile Profile
 	Node    []byte
 	Roots   [][]byte
-	Access  []AccessFact
-	Limits  *AuthorizerLimits
-	Revoked [][]byte
+	// RootGroups: scope of roots that have one, by root ID in hex (EL3).
+	RootGroups map[string][]string
+	Access     []AccessFact
+	Limits     *AuthorizerLimits
+	Revoked    [][]byte
 	// AdminRemote: admin.roots.* and admin.config.set also over the network (11.1).
 	AdminRemote bool
 }
@@ -134,7 +150,7 @@ func NewAuthorizer(o AuthorizerOptions) (*Authorizer, error) {
 	if err != nil {
 		return nil, err
 	}
-	az := &Authorizer{profile: o.Profile, node: bytes.Clone(o.Node), local: local, strict: strict, adminRemote: o.AdminRemote, localFacts: len(o.Access), limits: DefaultAuthorizerLimits,
+	az := &Authorizer{profile: o.Profile, node: bytes.Clone(o.Node), local: local, strict: strict, adminRemote: o.AdminRemote, localFacts: len(o.Access), accessCode: AccessCode(o.Access), limits: DefaultAuthorizerLimits,
 		revoked: map[string]bool{}, peers: map[string][]*storedToken{}, cache: map[string]decisionEntry{}}
 	if o.Limits != nil {
 		az.limits = *o.Limits
@@ -143,7 +159,13 @@ func NewAuthorizer(o AuthorizerOptions) (*Authorizer, error) {
 		if _, err := ParseRootID(id); err != nil {
 			return nil, err
 		}
-		az.roots = append(az.roots, newAzRoot(id, nil))
+		r := newAzRoot(id, nil)
+		if g, ok := o.RootGroups[hex.EncodeToString(id)]; ok {
+			if err := az.setScope(r, g); err != nil {
+				return nil, err
+			}
+		}
+		az.roots = append(az.roots, r)
 	}
 	for _, r := range o.Revoked {
 		az.revoked[hex.EncodeToString(r)] = true
@@ -157,6 +179,35 @@ func newAzRoot(id, pqKey []byte) *azRoot {
 		off = 4
 	}
 	return &azRoot{id: bytes.Clone(id), key: ed25519.PublicKey(bytes.Clone(id[off : off+32])), pqKey: bytes.Clone(pqKey)}
+}
+
+// setScope gives a root the scope groups (EL3) and parses its policies.
+func (az *Authorizer) setScope(r *azRoot, groups []string) error {
+	code := az.accessCode + "\n"
+	for _, g := range groups {
+		if g == "" || !namePattern.MatchString(g) {
+			return fmt.Errorf("not a valid group name: %q", g)
+		}
+		code += "allowed_group(\"" + g + "\");\n"
+	}
+	scoped, err := parser.FromStringAuthorizer(code + ScopedPolicies)
+	if err != nil {
+		return err
+	}
+	r.groups, r.scoped = slices.Clone(groups), scoped
+	return nil
+}
+
+// RootGroupsOf returns the scope of a root (EL3); nil for a root with all rights or an unknown one.
+func RootGroupsOf(az *Authorizer, id []byte) []string {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	for _, r := range az.roots {
+		if bytes.Equal(r.id, id) {
+			return slices.Clone(r.groups)
+		}
+	}
+	return nil
 }
 
 // RootPQKeyOf returns the ML-DSA-65 key of a root, if known (own root,
@@ -199,8 +250,9 @@ func RootPQKeyMatches(id, key []byte) bool {
 }
 
 // AddRoot adds a root (admin.roots.add); false if the ID is invalid or
-// does not match the profile.
-func AddRoot(az *Authorizer, id, pqKey []byte) bool {
+// does not match the profile. With groups the root gets this scope (EL3), also if it
+// is already there; without, a known root keeps its scope and a new one has all rights.
+func AddRoot(az *Authorizer, id, pqKey []byte, groups []string) bool {
 	if _, err := ParseRootID(id); err != nil {
 		return false
 	}
@@ -211,10 +263,18 @@ func AddRoot(az *Authorizer, id, pqKey []byte) bool {
 	}
 	for _, r := range az.roots {
 		if bytes.Equal(r.id, id) {
-			return true
+			if groups == nil {
+				return true
+			}
+			clear(az.cache)
+			return az.setScope(r, groups) == nil
 		}
 	}
-	az.roots = append(az.roots, newAzRoot(id, pqKey))
+	r := newAzRoot(id, pqKey)
+	if groups != nil && az.setScope(r, groups) != nil {
+		return false
+	}
+	az.roots = append(az.roots, r)
 	clear(az.cache)
 	return true
 }
@@ -243,7 +303,14 @@ func SetAccess(az *Authorizer, facts []AccessFact) error {
 	}
 	az.mu.Lock()
 	defer az.mu.Unlock()
-	az.local, az.strict, az.localFacts = local, strict, len(facts)
+	az.local, az.strict, az.localFacts, az.accessCode = local, strict, len(facts), AccessCode(facts)
+	for _, r := range az.roots {
+		if r.groups != nil {
+			if err := az.setScope(r, r.groups); err != nil {
+				return err
+			}
+		}
+	}
 	clear(az.cache)
 	return nil
 }
@@ -528,21 +595,22 @@ const callFactsMax = 5 + MaxArgFacts
 // run returns allow, deny or limit. limit (a run limit reached) is never
 // cached: whether facts, iterations or time take effect first depends on library and load.
 // If the evaluation ends because of time, it is repeated once (9.2: wall-clock time under load).
-func (az *Authorizer) run(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer) string {
-	o := az.runOnce(t, facts, local)
+// extra: local facts besides access.datalog (allowed_group, EL3).
+func (az *Authorizer) run(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int) string {
+	o := az.runOnce(t, facts, local, extra)
 	if o != "time" {
 		return o
 	}
-	if o = az.runOnce(t, facts, local); o == "time" {
+	if o = az.runOnce(t, facts, local, extra); o == "time" {
 		return "limit"
 	}
 	return o
 }
 
-func (az *Authorizer) runOnce(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer) string {
+func (az *Authorizer) runOnce(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int) string {
 	// MaxFacts counts all facts of the world; but the limit applies to those from the token (9.2).
 	a, err := t.biscuit.Authorizer(t.root.key, biscuit.WithWorldOptions(
-		datalog.WithMaxFacts(az.limits.Facts+az.localFacts+callFactsMax),
+		datalog.WithMaxFacts(az.limits.Facts+az.localFacts+extra+callFactsMax),
 		datalog.WithMaxIterations(az.limits.Iterations),
 		datalog.WithMaxDuration(time.Duration(az.limits.TimeMs)*time.Millisecond)))
 	if err != nil {
@@ -580,7 +648,16 @@ func Authorize(az *Authorizer, c CallFacts) Decision {
 	if text, ok := CallFactsText(az, c); ok && (!takeover || az.adminRemote) {
 		if facts, err := parser.FromStringBlock(text); err == nil {
 			for _, t := range list {
-				o := az.run(t, facts, local)
+				var o string
+				switch {
+				// A root with a scope never grants admin.* (EL3), so not the takeover methods either.
+				case t.root.groups != nil && strings.HasPrefix(c.Method, "admin."):
+					continue
+				case t.root.groups != nil:
+					o = az.run(t, facts, t.root.scoped, len(t.root.groups))
+				default:
+					o = az.run(t, facts, local, 0)
+				}
 				if o == "allow" {
 					allow = true
 					break

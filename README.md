@@ -397,3 +397,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Flags, höchstens 300 Zeichen (passt in einen QR-Code der Version 10), auch als Link
   `alligator://invite/ali1…`. Lesen, Schreiben und die Vergleichszahl in TS, Go und Rust
   mit gemeinsamen Testvektoren. SPEC 0.81.
+- Roots mit Bereich (Phase 4c): Ein Eintrag in `roots` darf `{"id": …, "groups": […]}`
+  sein. Tokens dieses Roots gewähren nur Gruppen aus dem Bereich, nie `right` oder
+  `right_prefix` und nie `admin.*`. `admin.roots.add` nimmt die Gruppen als drittes
+  Argument, `alligator node roots add <root-id> --group g`. SPEC 0.82.

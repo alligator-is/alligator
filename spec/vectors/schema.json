@@ -866,9 +866,27 @@
             "desc": "root-id"
           },
           {
-            "t": "bytes",
+            "t": "union",
+            "elems": [
+              {
+                "t": "bytes"
+              },
+              {
+                "t": "null"
+              }
+            ],
             "opt": true,
             "desc": "root-pq-key"
+          },
+          {
+            "t": "array",
+            "items": {
+              "t": "str"
+            },
+            "min": 1,
+            "max": 16,
+            "opt": true,
+            "desc": "groups"
           }
         ]
       },
@@ -1081,12 +1099,31 @@
       "result": {
         "t": "array",
         "items": {
-          "t": "bytes"
+          "t": "union",
+          "elems": [
+            {
+              "t": "bytes"
+            },
+            {
+              "t": "struct",
+              "fields": {
+                "id": {
+                  "t": "bytes"
+                },
+                "groups": {
+                  "t": "array",
+                  "items": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          ]
         }
       }
     },
     "admin.roots.add": {
-      "desc": "add a root",
+      "desc": "add a root; with groups only for these groups",
       "args": {
         "t": "tuple",
         "elems": [
@@ -1095,9 +1132,27 @@
             "desc": "root-id"
           },
           {
-            "t": "bytes",
+            "t": "union",
+            "elems": [
+              {
+                "t": "bytes"
+              },
+              {
+                "t": "null"
+              }
+            ],
             "opt": true,
             "desc": "root-pq-key"
+          },
+          {
+            "t": "array",
+            "items": {
+              "t": "str"
+            },
+            "min": 1,
+            "max": 16,
+            "opt": true,
+            "desc": "groups"
           }
         ]
       },

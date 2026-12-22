@@ -20,6 +20,14 @@ allow if peer($p), holder($p), method($m), group($g), group_right($g, $m);
 allow if peer($p), holder($p), method($m), group($g), group_prefix($g, $x), $m.starts_with($x);
 deny if true;";
 
+/// Policies for tokens of a root with a scope (PLANUNG 68, EL3): only the two group
+/// policies, each with `allowed_group($g)`; the authorizer adds one fact per group of the
+/// scope. `right` and `right_prefix` grant nothing, methods beginning with `admin.` never
+/// (checked before the evaluation).
+pub const SCOPED_POLICIES: &str = "allow if peer($p), holder($p), method($m), group($g), allowed_group($g), group_right($g, $m);
+allow if peer($p), holder($p), method($m), group($g), allowed_group($g), group_prefix($g, $x), $m.starts_with($x);
+deny if true;";
+
 /// Takeover protection (11.1): for `admin.roots.*` and `admin.config.set` over the network,
 /// only a token that names the method individually with `right("…")` suffices.
 pub const STRICT_POLICIES: &str = "allow if peer($p), holder($p), method($m), right($m);
@@ -72,6 +80,8 @@ struct AzRoot {
     key: PublicKey,
     /// ML-DSA-65 key (profile `pq`), remembered from the first valid token (8.11).
     pq_key: Option<Vec<u8>>,
+    /// Scope of the root (EL3); `None` = all rights.
+    groups: Option<Vec<String>>,
 }
 
 struct StoredToken {
@@ -150,7 +160,27 @@ fn az_root(id: &[u8]) -> Option<AzRoot> {
         id,
         key,
         pq_key: None,
+        groups: None,
     })
+}
+
+/// Gives a known root the scope `groups` (EL3: its tokens grant only these groups, never
+/// `admin.*`); `false` if the root is unknown or a name is invalid (8.3).
+pub fn set_root_groups(az: &mut Authorizer, id: &[u8], groups: &[String]) -> bool {
+    if groups.iter().any(|g| g.is_empty() || !is_name(g)) {
+        return false;
+    }
+    let Some(r) = az.roots.iter_mut().find(|r| r.id == id) else {
+        return false;
+    };
+    r.groups = Some(groups.to_vec());
+    az.cache.clear();
+    true
+}
+
+/// Scope of a root (EL3); `None` for a root with all rights or an unknown one.
+pub fn root_groups_of(az: &Authorizer, id: &[u8]) -> Option<Vec<String>> {
+    az.roots.iter().find(|r| r.id == id)?.groups.clone()
 }
 
 /// Sets `adminRemote` from node.json (11.1).
@@ -492,18 +522,19 @@ enum Outcome {
 
 /// If the evaluation ends because of time, it is retried once (9.2: wall-clock time under
 /// load).
-fn run(az: &Authorizer, t: &StoredToken, code: &str) -> Outcome {
-    match run_once(az, t, code) {
+/// `extra`: local facts besides access.datalog (`allowed_group`, EL3).
+fn run(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Outcome {
+    match run_once(az, t, code, extra) {
         Some(o) => o,
-        None => run_once(az, t, code).unwrap_or(Outcome::Limit),
+        None => run_once(az, t, code, extra).unwrap_or(Outcome::Limit),
     }
 }
 
 /// `None`: time limit reached.
-fn run_once(az: &Authorizer, t: &StoredToken, code: &str) -> Option<Outcome> {
+fn run_once(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Option<Outcome> {
     let limits = BLimits {
         // max_facts counts all facts of the world; but the limit applies to those from the token (9.2).
-        max_facts: az.limits.facts + az.local_facts + 5 + MAX_ARG_FACTS as u64,
+        max_facts: az.limits.facts + az.local_facts + extra + 5 + MAX_ARG_FACTS as u64,
         max_iterations: az.limits.iterations,
         max_time: Duration::from_millis(az.limits.time_ms),
         // Unlimited: biscuit-go does not know this limit, and just 300 facts in the token or 2000
@@ -541,7 +572,25 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
     if let Some(facts) = call_facts(az, c).filter(|_| !takeover || az.admin_remote) {
         let code = format!("{facts}\n{}\n{policies}", az.local);
         for t in list {
-            match run(az, t, &code) {
+            let groups = az
+                .roots
+                .iter()
+                .find(|r| r.id == t.root)
+                .and_then(|r| r.groups.as_ref());
+            let outcome = match groups {
+                // A root with a scope never grants admin.* (EL3), so not the takeover methods either.
+                Some(_) if c.method.starts_with("admin.") => continue,
+                Some(g) => {
+                    let allowed: String = g
+                        .iter()
+                        .map(|x| format!("allowed_group(\"{x}\");\n"))
+                        .collect();
+                    let scoped = format!("{facts}\n{}\n{allowed}{SCOPED_POLICIES}", az.local);
+                    run(az, t, &scoped, g.len() as u64)
+                }
+                None => run(az, t, &code, 0),
+            };
+            match outcome {
                 Outcome::Allow => {
                     allow = true;
                     break;

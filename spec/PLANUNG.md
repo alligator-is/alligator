@@ -3423,6 +3423,18 @@ Festgelegt für 4c.1 (übernommen in SPEC 0.81):
 
 Erledigt 4c.1 (2026-12-22, SPEC 0.81): Einladung `ali1…` in TS (`js/src/invite.ts`), Go (`go/invite.go`) und Rust (`rust/src/invite.rs`): lesen und schreiben nach EL6, auch aus Links (EL8), Auswahl der Adressen bis 300 Zeichen (EL7), `code-hash` und `id` (EL5), Vergleichszahl (EL14); Vektoren `spec/vectors/invite.json` aus `go/cmd/vectors` (8 gültige, 2 zu lange, 3 Auswahl, 7 Aliase, 34 ungültige, 4 Vergleichszahlen), in allen drei gleich; in Rust jede erzeugte Einladung als QR Version ≤ 10 (M). Größen wie geplant: `pq` mit Relay 291 Zeichen, `classic` mit Relay 182. Befunde: das Format ließ offen, ob das Ticket verschachtelt oder flach steht (IV1), wie große Zahlen und Links gelesen werden (IV2, IV3) und was bei 300 Zeichen mit einer zu langen Adresse geschieht (IV4). Nächste Schritte: 4c.2 (Bereich der Roots).
 
+Festgelegt für 4c.2 (übernommen in SPEC 0.82):
+
+| Nr. | Frage | Festlegung |
+|---|---|---|
+| RB1 | Prüfung eines Eintrags in `roots` | `id` und `groups` werden unabhängig geprüft, alle Fehler auf einmal: `roots[i].id` (`missing`, `type`, `format`), `roots[i].groups` (`missing`, `type`, `range` für 0 oder mehr als 16), `roots[i].groups[j]` (`type`, `format`, `duplicate`), `roots[i].<schlüssel>` (`unknown`), `roots[i]` (`duplicate`, `profile`, `type` für weder String noch Objekt). Auch ein Eintrag mit fehlerhaften `groups` zählt für `duplicate`, damit das Ergebnis nicht von der Reihenfolge der Prüfungen abhängt. `roots` selbst kein Array: `type`. |
+| RB2 | `admin.roots.add` ohne PQ-Schlüssel, aber mit Bereich | Optionale Argumente stehen in einem Tupel an fester Stelle. Darum darf `root-pq-key` `null` sein (`[root-id, null, groups]`). `groups` ersetzt den Bereich auch bei einem schon bekannten Root, sofort im Authorizer und in `node.json`; ohne `groups` bleibt ein bekannter Root, wie er ist. Den Bereich entfernen geht nur mit `.remove` und erneutem `.add`, damit ein Aufruf ohne drittes Argument nie still Rechte erweitert. |
+| RB3 | Grenzen | Die `allowed_group`-Facts zählen wie die aus `access.datalog` nicht gegen `datalogFacts` (9.2). Die Gruppennamen sind nach 8.3 geprüft und brauchen darum im Datalog-Text keine Escapes. |
+| RB4 | Wo `admin.*` abgewiesen wird | Vor der Auswertung, nicht in den Policies: Ein Token eines Roots mit Bereich wird für Methoden mit `admin.` gar nicht ausgewertet. Damit erfüllt so ein Token auch den Übernahme-Schutz nie. Über den lokalen Transport ist das ohne Belang, dort entscheidet kein Token. |
+| RB5 | Befehl `alligator` | `node roots add <root-id> --group g …` setzt den Bereich (wie `--group` bei `token issue`); `node roots ls` zeigt einen Root mit Bereich als `<root-id> g1,g2`. |
+
+Erledigt 4c.2 (2026-12-22, SPEC 0.82): Roots mit Bereich in TS, Go und Rust: `roots` in `node.json` mit Objekten `{"id", "groups"}` (RB1), Authorizer mit eigenen Policies je Root mit Bereich (`allowed_group`, kein `right`/`right_prefix`, nie `admin.*`; EL3, RB3, RB4), `admin.roots.add` mit `groups` und `admin.roots.ls` mit Objekten (RB2), `$describe` dazu; `alligator node roots add --group` (RB5). Vektoren: `authorizer.json` 2 Abläufe mehr (Erzeuger `js/examples/authorizer-vectors.ts --extend-scope`, die alten Abläufe und Tokens unverändert), `config.json` 6 Fälle mehr, `schema.json` neue Beschreibungen; Tests der Admin-API über das Netz in allen drei Sprachen. Offen für die App (nicht Teil dieses Schritts): Sie zeigt in `roots.ls` nur Root-IDs und lässt Roots mit Bereich weg (`ui/src-tauri/src/admin.rs`). Nächste Schritte: 4c.3.
+
 ### 68.8 Offene Fragen
 
 1. **Neuer Einladungs-Root** (nach Verlust oder regelmäßig): Bisher nur durch Löschen der

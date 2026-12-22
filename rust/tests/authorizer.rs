@@ -60,11 +60,13 @@ fn scenarios_from_the_vectors() {
         } else {
             Profile::Classic
         };
+        // A root with a scope (PLANUNG 68, EL3) is an object {id, groups}.
+        let root_id = |r: &J| unhex(r.get("id").unwrap_or(r).as_str().unwrap());
         let roots: Vec<Vec<u8>> = sc["roots"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|r| unhex(r.as_str().unwrap()))
+            .map(root_id)
             .collect();
         let l = sc.get("limits").unwrap_or(l);
         let limits = AuthorizerLimits {
@@ -88,6 +90,12 @@ fn scenarios_from_the_vectors() {
             &[],
         )
         .unwrap();
+        for r in sc["roots"].as_array().unwrap() {
+            if let Some(g) = r.get("groups") {
+                let g: Vec<String> = serde_json::from_value(g.clone()).unwrap();
+                assert!(set_root_groups(&mut az, &root_id(r), &g), "{name}");
+            }
+        }
         for (i, s) in sc["steps"].as_array().unwrap().iter().enumerate() {
             let at = format!("{name}, step {}", i + 1);
             if let Some(a) = s.get("add") {

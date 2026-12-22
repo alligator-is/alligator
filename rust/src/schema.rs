@@ -476,10 +476,14 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             "args": tuple(vec![json!({"t": "uint", "desc": "since"}), json!({"t": "bool", "desc": "live"})]),
             "item": {"t": "array"}, "result": {"t": "uint"}})
         }
+        // A root with a scope (PLANUNG 68, EL3) is a struct {id, groups}.
         "admin.roots.ls" => json!({"desc": "roots from node.json", "args": tuple(vec![]),
-            "result": {"t": "array", "items": {"t": "bytes"}}}),
-        "admin.roots.add" => json!({"desc": "add a root",
-            "args": tuple(vec![bytes("root-id"), json!({"t": "bytes", "opt": true, "desc": "root-pq-key"})]),
+            "result": {"t": "array", "items": {"t": "union", "elems": [{"t": "bytes"},
+                {"t": "struct", "fields": {"id": {"t": "bytes"}, "groups": {"t": "array", "items": {"t": "str"}}}}]}}}),
+        "admin.roots.add" => json!({"desc": "add a root; with groups only for these groups",
+            "args": tuple(vec![bytes("root-id"),
+                json!({"t": "union", "elems": [{"t": "bytes"}, {"t": "null"}], "opt": true, "desc": "root-pq-key"}),
+                json!({"t": "array", "items": {"t": "str"}, "min": 1, "max": crate::config::MAX_ROOT_GROUPS, "opt": true, "desc": "groups"})]),
             "result": nul}),
         "admin.roots.remove" => {
             json!({"desc": "remove a root", "args": tuple(vec![bytes("root-id")]), "result": nul})

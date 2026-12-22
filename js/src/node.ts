@@ -92,6 +92,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 		profile: c.profile,
 		node: identity.peerId,
 		roots: n.roots,
+		rootGroups: n.rootGroups,
 		access: n.access,
 		adminRemote: c.adminRemote,
 		limits: { facts: l.datalogFacts, iterations: l.datalogIterations, timeMs: l.datalogTimeMs, tokenSize: l.tokenSize, tokenBlocks: l.tokenBlocks, tokensPerPeer: l.tokensPerPeer },

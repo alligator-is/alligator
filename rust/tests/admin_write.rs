@@ -456,3 +456,140 @@ async fn changes_take_effect_immediately_and_persist() {
     must(&a2, "admin.groups.remove", vec![t("ops")]).await;
     assert_eq!(std::fs::read(d.0.join("access.datalog")).unwrap(), b"");
 }
+
+/// Roots with a scope (PLANUNG 68, EL3), like js/src/admin-write.test.ts.
+#[tokio::test]
+async fn root_scope() {
+    let d = node_dir("scope", r#", "adminRemote": true"#, None);
+    let n = start(&d.0).await;
+    let admin = dial(
+        &n,
+        &S1,
+        vec![token(
+            &S1,
+            r#"right_prefix("admin."); right("admin.roots.add"); right("admin.roots.ls"); right("admin.roots.remove");"#,
+        )],
+    )
+    .await;
+    for (name, methods, prefixes) in [
+        ("ops", vec![t("echo")], vec![t("kontakte.")]),
+        ("adm", vec![], vec![t("admin.")]),
+        ("other", vec![t("echo")], vec![]),
+    ] {
+        must(
+            &admin,
+            "admin.groups.set",
+            vec![t(name), arr(methods), arr(prefixes)],
+        )
+        .await;
+    }
+    let r9 = || b(root_id(&ROOT9));
+    for g in [vec![], vec![t("ops"), t("ops")], vec![t("o ps")]] {
+        assert_eq!(
+            code(&admin, "admin.roots.add", vec![r9(), Value::Null, arr(g)]).await,
+            CODE_BAD_REQUEST
+        );
+    }
+    must(
+        &admin,
+        "admin.roots.add",
+        vec![r9(), Value::Null, arr(vec![t("ops"), t("adm")])],
+    )
+    .await;
+    must(&admin, "admin.roots.add", vec![r9()]).await; // without groups the scope stays
+    let scoped = |g: Vec<&str>| {
+        Value::Map(vec![
+            (t("id"), r9()),
+            (t("groups"), arr(g.into_iter().map(t).collect())),
+        ])
+    };
+    assert_eq!(
+        must(&admin, "admin.roots.ls", vec![]).await,
+        arr(vec![b(root_id(&ROOT)), scoped(vec!["ops", "adm"])])
+    );
+
+    // In the scope: ops grants echo and kontakte.*; adm maps to admin., which a scoped
+    // root never grants
+    let member = dial(
+        &n,
+        &S4,
+        vec![token_for(
+            &ROOT9,
+            &id(&S4).0,
+            r#"group("ops"); group("adm"); group("other"); right_prefix(""); right("echo");"#,
+        )],
+    )
+    .await;
+    assert_eq!(code(&member, "echo", vec![t("x")]).await, 0);
+    assert_eq!(code(&member, "kontakte.put", vec![]).await, 0);
+    assert_eq!(
+        code(&member, "admin.groups.ls", vec![]).await,
+        CODE_FORBIDDEN
+    );
+    assert_eq!(
+        code(&member, "admin.roots.ls", vec![]).await,
+        CODE_FORBIDDEN
+    );
+    // right and right_prefix of a scoped root grant nothing
+    let direct = dial(
+        &n,
+        &S5,
+        vec![token_for(
+            &ROOT9,
+            &id(&S5).0,
+            r#"right_prefix(""); right("echo");"#,
+        )],
+    )
+    .await;
+    assert_eq!(code(&direct, "echo", vec![t("y")]).await, CODE_FORBIDDEN);
+
+    // A new scope replaces the old one at once
+    must(
+        &admin,
+        "admin.roots.add",
+        vec![r9(), Value::Null, arr(vec![t("other")])],
+    )
+    .await;
+    assert_eq!(code(&member, "kontakte.put", vec![]).await, CODE_FORBIDDEN);
+    assert_eq!(code(&member, "echo", vec![t("z")]).await, 0);
+    let raw = std::fs::read_to_string(d.0.join("node.json")).unwrap();
+    assert!(
+        raw.contains(r#""groups""#) && raw.contains(r#""other""#),
+        "{raw}"
+    );
+
+    // Restart: the scope is still there
+    n.task.abort();
+    let again = start(&d.0).await;
+    let a2 = dial(
+        &again,
+        &S1,
+        vec![token(
+            &S1,
+            r#"right("admin.roots.ls"); right("admin.roots.remove");"#,
+        )],
+    )
+    .await;
+    assert_eq!(
+        must(&a2, "admin.roots.ls", vec![]).await,
+        arr(vec![b(root_id(&ROOT)), scoped(vec!["other"])])
+    );
+    let m2 = dial(
+        &again,
+        &S4,
+        vec![token_for(
+            &ROOT9,
+            &id(&S4).0,
+            r#"group("ops"); group("other");"#,
+        )],
+    )
+    .await;
+    assert_eq!(code(&m2, "kontakte.put", vec![]).await, CODE_FORBIDDEN);
+    assert_eq!(code(&m2, "echo", vec![t("w")]).await, 0);
+    must(&a2, "admin.roots.remove", vec![r9()]).await;
+    assert_eq!(
+        must(&a2, "admin.roots.ls", vec![]).await,
+        arr(vec![b(root_id(&ROOT))])
+    );
+    assert_eq!(code(&m2, "echo", vec![t("v")]).await, CODE_FORBIDDEN);
+}

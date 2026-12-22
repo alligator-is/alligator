@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.81)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.82)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1347,6 +1347,27 @@ deny if true;
   Erreicht die Auswertung eines Tokens eine Grenze, gewährt es für diesen Aufruf keine
   Rechte.
 
+**Roots mit Bereich** (seit 0.82, PLANUNG 68 EL3): Steht ein Root in `roots` mit
+`groups` (11.4), gelten für seine Tokens statt der Policies oben nur diese:
+
+```
+allow if peer($p), holder($p), method($m), group($g), allowed_group($g), group_right($g, $m);
+allow if peer($p), holder($p), method($m), group($g), allowed_group($g), group_prefix($g, $x), $m.starts_with($x);
+deny if true;
+```
+
+- Der Authorizer setzt je Gruppe des Bereichs ein lokales Fact `allowed_group("g");`.
+  Diese Facts zählen wie die aus `access.datalog` nicht gegen die Grenze für Facts (9.2).
+- `right` und `right_prefix` aus solchen Tokens gewähren nichts, auch nicht
+  `right_prefix("")`.
+- Methoden, die mit `admin.` beginnen, erlaubt so ein Token **nie**, auch wenn
+  `access.datalog` eine Gruppe aus dem Bereich dorthin abbildet. Der Authorizer wertet
+  das Token für sie gar nicht erst aus; damit kann es auch den Übernahme-Schutz (11.1)
+  nie erfüllen.
+- Die Zulassung (8.10) prüft wie bei jedem Token nur, ob es gültig ist; ein Token eines
+  Roots mit Bereich lässt den Peer zu, auch wenn es keine Methode erlaubt.
+- Ein neuer Bereich (`admin.roots.add` mit `groups`) leert den Cache.
+
 ### 8.6 Einschränkung durch den Holder (Attenuation)
 
 Ein Holder kann sein Token offline weiter einschränken, z. B. für einen Prozess, der
@@ -1924,8 +1945,8 @@ in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben
 | `admin.status` | 0 | `[]` | `admin-status` (Anhang C) |
 | `admin.peers` | 2 | `[live: bool]` | Items: `peer-info` (Anhang C); Ergebnis: Zahl der Items |
 | `admin.log` | 2 | `[since: uint, live: bool]` | Items: Einträge des Audit-Logs (9.3, `audit-entry`) ab `since` (Zeit in ms); Ergebnis: Zahl der Items |
-| `admin.roots.ls` | 0 | `[]` | `[* root-id]`: die Roots aus `node.json`, ohne den eigenen (8.1) |
-| `admin.roots.add` | 0 | `[root-id, ? root-pq-key]` | `null`, auch wenn der Root schon da ist; `root-pq-key` im Profil `pq` (11.4); passt der Root nicht zum Profil, `ERROR 400` |
+| `admin.roots.ls` | 0 | `[]` | `[* root-id / root-scope]`: die Roots aus `node.json`, ohne den eigenen (8.1); ein Root mit Bereich als `root-scope` (Anhang C, seit 0.82) |
+| `admin.roots.add` | 0 | `[root-id, ? root-pq-key / null, ? groups: [1*16 name]]` | `null`, auch wenn der Root schon da ist; `root-pq-key` im Profil `pq` (11.4); passt der Root nicht zum Profil, `ERROR 400`. Mit `groups` bekommt der Root diesen Bereich (8.5), auch ein schon bekannter (seit 0.82); ohne behält ein bekannter Root seinen Bereich. Ungültige Namen, doppelte oder mehr als 16 geben `ERROR 400` |
 | `admin.roots.remove` | 0 | `[root-id]` | `null`; eine ungültige Root-ID gibt `ERROR 400` (vor 404), `ERROR 404`, wenn er nicht in `node.json` steht |
 | `admin.groups.ls` | 0 | `[]` | `[* group]` nach Namen sortiert (`group` in Anhang C, 8.4) |
 | `admin.groups.set` | 0 | `[name, [* methode], [* präfix]]` | `null`; ersetzt die Gruppe ganz; ohne Methoden und Präfixe `ERROR 400` |
@@ -1958,7 +1979,9 @@ in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben
   `admin.config.set`) und gehen atomar in die Dateien aus 11.4. Ein Knoten führt
   höchstens eine Änderung zur Zeit aus, damit zwei Admins `node.json` nicht gegenseitig
   überschreiben.
-- **Roots**: `admin.roots.add` und `.remove` ändern `roots` in `node.json`. Ein
+- **Roots**: `admin.roots.add` und `.remove` ändern `roots` in `node.json`; ein Root mit
+  Bereich steht dort als Objekt (11.4). Den Bereich wieder entfernen geht nur mit
+  `.remove` und erneutem `.add` ohne `groups`. Ein
   entfernter Root nimmt seine Tokens sofort aus dem Authorizer; seine Datei in
   `revocations/` bleibt liegen (11.4) und gilt wieder, wenn er zurückkommt. Den eigenen
   Root (8.1) zeigt `admin.roots.ls` nicht, und `.remove` kann ihn nicht entfernen.
@@ -2112,7 +2135,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | `true` | `true` oder `false`: im LAN auf Fragen nach der verdeckten ID antworten (2). In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
-| `roots` | nein | `[]` | Root-IDs in Textform (8.11), keine doppelt; im Profil `pq` keine aus `classic` |
+| `roots` | nein | `[]` | Root-IDs in Textform (8.11), keine doppelt; im Profil `pq` keine aus `classic`. Ein Eintrag ist entweder die Root-ID oder ein Root mit Bereich `{"id": root-id, "groups": [1*16 name]}` (8.5, seit 0.82); Fehler darin mit den Pfaden `roots[i].id`, `roots[i].groups` und `roots[i].groups[j]` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
 | `metadata` | nein | `1` | Metadaten-Stufe 0–2 (5.3); Bits 0–1 der Features im HELLO |
 | `access` | nein | `null` | Pfad von `access.datalog` (8.4); `null` = keine lokalen Gruppenrechte |
@@ -2152,6 +2175,14 @@ bleibt die Prüfung nach diesem Abschnitt.
   `range`, `format`, `unknown`, `duplicate`, `profile`, `conflict`), sortiert nach Pfad. Mit einem
   Fehler startet er nicht.
 - Der eigene Schlüssel gehört implizit zu den Roots (8.1) und steht nicht in `roots`.
+- **Roots mit Bereich** (seit 0.82): `groups` hat 1 bis 16 Gruppennamen (8.3, nicht
+  leer), keiner doppelt. Fehler: fehlt `id` oder `groups`, `missing`; kein String bzw.
+  keine Liste, `type`; leere oder zu lange Liste, `range`; ungültiger Name, `format`;
+  doppelter Name, `duplicate`; anderer Schlüssel im Objekt, `unknown`; ein Eintrag, der
+  weder String noch Objekt ist, `type` an `roots[i]`. `id` und `groups` werden
+  unabhängig geprüft: Auch ein Eintrag mit fehlerhaften `groups` zählt für `duplicate`
+  und `profile` (an `roots[i]`). Die geprüfte Konfiguration enthält die Root-ID in
+  Kleinbuchstaben und `groups` unverändert.
 - **Token-Speicher** (SOLL, 8.7): Vorgelegte Tokens liegen im Unterordner `tokens/`
   neben `node.json`, eine Datei pro Token. Name: `token-ref` als 32 kleine
   Hex-Zeichen. Inhalt: das CBOR der Antwort von `$token`
@@ -3026,7 +3057,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe, 4b.7 ✅ 0.80 Messung, Phase 4b abgenommen): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
-   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format): Einladungs-QR mit Ticket ohne `static-ek` und
+   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots): Einladungs-QR mit Ticket ohne `static-ek` und
    Einmal-Code, Einlösen über die Verbindung (`invite.redeem`), Token vom
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
@@ -3508,6 +3539,25 @@ A und B halten ihre Reservierung bei R schon; Profil `classic`; je Szenario ein 
   neue Probe von X); 0,9 bis 2,1 kB SYNs zu B, die nicht ankommen; Rest 0,5 bis 1,3 kB.
 - Die Werte schwanken zwischen Läufen um einige Dutzend ms: Ein Probelauf vor dem Go-Fix
   ergab 23 bis 74 ms bis zum Relay und Bytes innerhalb von etwa 10 % dieser Tabelle.
+
+Im Code geprüft (Phase 4c, Schritt 4c.2, 0.82, 2026-12-22), in TS, Go und Rust gegen
+dieselben Vektoren:
+- `vectors/authorizer.json` hat 2 Abläufe mehr (jetzt 11 mit 102 Schritten), mit einem
+  Root mit Bereich `["chat"]` und denselben Tokens an einem Root ohne Bereich: Gruppe im
+  Bereich erlaubt (`group_right` und `group_prefix`), Gruppe außerhalb `403`, `right` und
+  `right_prefix("")` eines Roots mit Bereich erlauben nichts, eine Gruppe aus dem Bereich,
+  die `access.datalog` auf `admin.status` abbildet, bleibt `403`, ebenso
+  `admin.roots.add`; `check if node(…)` mit fremder Peer-ID `403`. Ohne Bereich erlauben
+  dieselben Tokens alles bis auf den fremden `node`.
+- `vectors/config.json` hat 6 Fälle mehr (jetzt 74): Roots mit Bereich, 16 Gruppen, 17
+  Gruppen, alle Fehler in einem Objekt, doppelt und `classic` im Profil `pq` mit
+  Bereich, `roots` kein Array.
+- `vectors/schema.json`: neue Beschreibungen von `admin.roots.ls` und `.add`.
+- Admin-API in allen drei Sprachen über das Netz: `admin.roots.add` mit `groups` (leer,
+  doppelt, ungültig `400`), ohne `groups` bleibt der Bereich, `admin.roots.ls` mit
+  Objekt, ein neuer Bereich wirkt sofort, nach dem Neustart gilt er weiter, nach
+  `.remove` gilt das Token nicht mehr. `alligator node roots add … --group g` und `ls`
+  im Test des Befehls.
 
 Im Code geprüft (Phase 4c, Schritt 4c.1, 0.81, 2026-12-22), in TS, Go und Rust gegen
 `vectors/invite.json` (aus Go): 8 gültige Einladungen (beide Profile, nur Peer-ID, IPv4,
@@ -4131,7 +4181,8 @@ Noch offen:
   nach `until`).
 - Konfiguration (`vectors/config.json`, erstellt): 24 Fälle für `node.json` mit
   vollständigem Ergebnis bzw. allen Fehlern (Pfad, Code), 14 Texte für `access.datalog`
-  mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4).
+  mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4). Seit 0.82 auch Roots
+  mit Bereich (74 Fälle für `node.json`).
 - Schemas (`vectors/schema.json`, erstellt): 60 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
   17 Admin-Methoden (7.2, 9.3, 11.1).
@@ -4223,8 +4274,10 @@ peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "i
 
 ; Admin-API, schreibender Teil (11.1)
 group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
+root-scope  = {"id": root-id, "groups": [1*16 tstr]}   ; Root mit Bereich (8.5, 11.4), seit 0.82
 node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen": [* tstr],
-               "roots": [* tstr], "access": tstr / null, "limits": {* tstr => uint},
+               "roots": [* tstr / {"id": tstr, "groups": [* tstr]}],
+               "access": tstr / null, "limits": {* tstr => uint},
                "metadata": 0..2, "adminRemote": bool}     ; Werte wie in 11.4
 
 ; Auskunft und Löschung (14.4)
@@ -4280,6 +4333,17 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.81 → 0.82 (Phase 4c, Schritt 4c.2)
+
+- **8.5**: Roots mit Bereich: für ihre Tokens nur die Gruppen-Policies mit
+  `allowed_group`, kein `right`/`right_prefix`, nie `admin.*` (PLANUNG EL3, RB1–RB4).
+- **11.1**: `admin.roots.add` mit drittem Argument `groups`, `root-pq-key` darf `null`
+  sein; `admin.roots.ls` liefert `root-scope` für Roots mit Bereich.
+- **11.4**: Einträge in `roots` dürfen Objekte `{"id", "groups"}` sein, mit Fehlerpfaden.
+- **Anhang B, C**: `authorizer.json`, `config.json`, `schema.json` erweitert; `root-scope`,
+  `node-config` mit Objekten in `roots`.
+- **A.2, A.5**: 4c.2 umgesetzt.
 
 ### 0.80 → 0.81 (Phase 4c, Schritt 4c.1)
 

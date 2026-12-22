@@ -16,7 +16,7 @@ import { addRoot, checkToken, removeRoot, revoke, setAccess, tokenRef, type Toke
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
-import { type AccessFact, accessCode, checkNodeConfig, type NodeConfigFile } from "./config.ts";
+import { type AccessFact, accessCode, checkNodeConfig, MAX_ROOT_GROUPS, type NodeConfigFile, rootEntryGroups, rootEntryId } from "./config.ts";
 import { heldDir, type NodeSetup, removeHeld, saveHeld } from "./node.ts";
 import { addRevocation, addRevocationRoot, removeRevocationRoot } from "./revocations.ts";
 import { NAME_PATTERN, parseRootIdText, parseTokenText, rootIdText } from "./roots.ts";
@@ -145,6 +145,8 @@ const strS = (desc: string): Value => ({ t: "str", desc });
 const strs = (desc: string): Value => ({ t: "array", items: { t: "str" }, desc });
 const tuple = (...elems: Value[]): Value => ({ t: "tuple", elems });
 const NULL: Value = { t: "null" };
+/** A root with a scope in admin.roots.ls (PLANUNG 68, EL3). */
+const ROOT_SCOPE: Value = { t: "struct", fields: { id: { t: "bytes" }, groups: { t: "array", items: { t: "str" } } } };
 
 /**
  * Descriptions and schemas of the admin API for `$describe` (SPEC 7.2, 11.1, PLANUNG 3b.4);
@@ -154,8 +156,12 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.status": { desc: "node state", args: tuple(), result: { t: "map" } },
 	"admin.peers": { desc: "connections; with live, new and ended ones follow", args: tuple({ t: "bool", desc: "live" }), item: { t: "map" }, result: { t: "uint" } },
 	"admin.log": { desc: "audit log from since (time in ms); with live, new entries follow", args: tuple({ t: "uint", desc: "since" }, { t: "bool", desc: "live" }), item: { t: "array" }, result: { t: "uint" } },
-	"admin.roots.ls": { desc: "roots from node.json", args: tuple(), result: { t: "array", items: { t: "bytes" } } },
-	"admin.roots.add": { desc: "add a root", args: tuple(bytesS("root-id"), bytesS("root-pq-key", true)), result: NULL },
+	"admin.roots.ls": { desc: "roots from node.json", args: tuple(), result: { t: "array", items: { t: "union", elems: [{ t: "bytes" }, ROOT_SCOPE] } } },
+	"admin.roots.add": {
+		desc: "add a root; with groups only for these groups",
+		args: tuple(bytesS("root-id"), { t: "union", elems: [{ t: "bytes" }, NULL], opt: true, desc: "root-pq-key" }, { t: "array", items: { t: "str" }, min: 1, max: MAX_ROOT_GROUPS, opt: true, desc: "groups" }),
+		result: NULL,
+	},
 	"admin.roots.remove": { desc: "remove a root", args: tuple(bytesS("root-id")), result: NULL },
 	"admin.groups.ls": { desc: "groups with methods and prefixes", args: tuple(), result: { t: "array", items: tuple({ t: "str" }, { t: "array", items: { t: "str" } }, { t: "array", items: { t: "str" } }) } },
 	"admin.groups.set": { desc: "set a group (replaces it completely)", args: tuple(strS("name"), strs("methods"), strs("prefixes")), result: NULL },
@@ -271,6 +277,24 @@ export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "metadata", "adminRe
 
 const bad = (msg: string) => callError(CODE.badRequest, msg);
 
+/** Root ID of an entry of `roots` in node.json as written there (lowercase), or `undefined`. */
+function entryText(r: unknown): string | undefined {
+	const v = typeof r === "object" && r !== null && !Array.isArray(r) ? (r as { id?: unknown }).id : r;
+	return typeof v === "string" ? v.toLowerCase() : undefined;
+}
+
+/** Groups of a root's scope from admin.roots.add (EL3): 1 to 16 distinct group names (8.3). */
+function rootGroupsArg(v: Value): string[] {
+	if (!Array.isArray(v) || v.length === 0 || v.length > MAX_ROOT_GROUPS) throw bad(`args[2]: 1 to ${MAX_ROOT_GROUPS} groups`);
+	const seen = new Set<string>();
+	return v.map((g, j) => {
+		if (typeof g !== "string" || g === "" || !NAME_PATTERN.test(g)) throw bad(`args[2][${j}]: not a valid group name`);
+		if (seen.has(g)) throw bad(`args[2][${j}]: group appears twice`);
+		seen.add(g);
+		return g;
+	});
+}
+
 function writeAtomic(file: string, data: string | Uint8Array): void {
 	mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 	writeFileSync(file + ".tmp", data, { mode: 0o600 });
@@ -360,7 +384,11 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 			id: ids.rootsLs,
 			handler: (c) => {
 				args(c, 0, "[]");
-				return readConfig(n.path).roots.map(parseRootIdText);
+				return readConfig(n.path).roots.map((e): Value => {
+					const id = parseRootIdText(rootEntryId(e));
+					const groups = rootEntryGroups(e);
+					return groups ? { id, groups } : id;
+				});
 			},
 		},
 		{
@@ -368,9 +396,10 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 			describe: ADMIN_DESCRIBE["admin.roots.add"]!,
 			id: ids.rootsAdd,
 			handler: (c) => {
-				if (c.args.length < 1 || c.args.length > 2) throw bad("[root-id, ? root-pq-key]");
+				if (c.args.length < 1 || c.args.length > 3) throw bad("[root-id, ? root-pq-key, ? groups]");
 				const id = bytesArg(c.args[0], "root-id");
-				const pqKey = c.args[1] === undefined ? undefined : bytesArg(c.args[1], "root-pq-key");
+				const pqKey = c.args[1] === undefined || c.args[1] === null ? undefined : bytesArg(c.args[1], "root-pq-key");
+				const groups = c.args[2] === undefined ? undefined : rootGroupsArg(c.args[2]);
 				let text: string;
 				try {
 					text = rootIdText(id);
@@ -378,10 +407,12 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				} catch {
 					throw bad("not a valid root ID");
 				}
-				if (!addRoot(az, id, pqKey)) throw bad("root does not match the profile");
+				if (!addRoot(az, id, pqKey, groups)) throw bad("root does not match the profile");
 				updateNodeJson(n.path, (raw) => {
-					const roots = Array.isArray(raw.roots) ? (raw.roots as string[]) : [];
-					if (!roots.some((r) => typeof r === "string" && r.toLowerCase() === text)) roots.push(text);
+					const roots = Array.isArray(raw.roots) ? (raw.roots as unknown[]) : [];
+					const i = roots.findIndex((r) => entryText(r) === text);
+					if (i < 0) roots.push(groups ? { id: text, groups } : text);
+					else if (groups) roots[i] = { id: text, groups };
 					raw.roots = roots;
 				});
 				if (pqKey) writeAtomic(join(dirname(n.path), "roots", `${toHex(id)}.pq`), pqKey);
@@ -404,8 +435,8 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				} catch {
 					throw bad("not a valid root ID");
 				}
-				if (!cfg.roots.includes(text)) throw callError(CODE.notFound, "root not in node.json");
-				updateNodeJson(n.path, (raw) => (raw.roots = (raw.roots as string[]).filter((r) => r.toLowerCase() !== text)));
+				if (!cfg.roots.some((e) => rootEntryId(e) === text)) throw callError(CODE.notFound, "root not in node.json");
+				updateNodeJson(n.path, (raw) => (raw.roots = (raw.roots as unknown[]).filter((r) => entryText(r) !== text)));
 				removeRoot(az, id);
 				if (store) removeRevocationRoot(store, id);
 				n.roots = n.roots.filter((r) => !equalBytes(r, id));
