@@ -36,6 +36,8 @@ test("run service: start selects the node, tray texts follow the language", asyn
 			return undefined as T
 		}
 		if (cmd === "config_read") return "{\n}" as T
+		if (cmd === "pick_path") return (args?.kind === "folder" ? "C:\\Users\\x\\mein-netz" : null) as T
+		if (cmd === "copy_folder") return JSON.stringify({ dir: args?.to, files: ["a.root"] }) as T
 		return undefined as T
 	}
 	const i18n = createI18nService(undefined, "de")
@@ -53,7 +55,50 @@ test("run service: start selects the node, tray texts follow the language", asyn
 		await s.stop(2)
 		assert.equal(s.nodes.get()[0]?.state, "stopped")
 		assert.equal(await s.readConfig("x"), "{\n}", "read as text, not parsed")
+		assert.equal(await s.pickPath("folder"), "C:\\Users\\x\\mein-netz", "a plain path, not parsed")
+		assert.equal(await s.pickPath("open", "C:\\a", ["JSON", ["json"]]), undefined, "cancelled")
+		assert.deepEqual(calls.findLast(([c]) => c === "pick_path")?.[1], { kind: "open", start: "C:\\a", filter: ["JSON", ["json"]] })
+		assert.deepEqual(await s.copyFolder("C:\\a", "E:\\b"), { dir: "E:\\b", files: ["a.root"] })
 	} finally {
 		s.dispose()
 	}
+})
+
+test("node rows: started nodes joined with their local connection, others after; auto connect and disconnect", async () => {
+	const { nodeRows, toConnect, toDisconnect } = await import("./node-rows.ts")
+	const r = (id: number, path: string, state: RunNode["state"], local: string | null = "pipe"): RunNode => ({
+		id, path, engine: "rust", program: null, modules: [], state, peer: null, addresses: [], local, discovery: [], methods: 0, exit: null, error: null, sinceMs: 0, lines: 0,
+	})
+	const c = (id: number, kind: "local" | "network", to: string) => ({ id, peer: `p${id}`, kind, to, status: {}, methods: undefined })
+	const run = [r(2, "C:\\a\\node.json", "running"), r(1, "C:\\b\\node.json", "stopped")]
+	const conns = [c(7, "network", "/ip4/1.2.3.4/tcp/4100"), c(8, "local", "c:/A/node.json")]
+	const rows = nodeRows(run, conns)
+	assert.deepEqual(rows.map((x) => [x.key, x.name, x.here, x.conn?.id]), [["run:2", "a", true, 8], ["run:1", "b", true, undefined], ["conn:7", "", false, 7]])
+	assert.deepEqual(toConnect(run, [], new Set()).map((x) => x.id), [2])
+	assert.deepEqual(toConnect(run, conns, new Set()), [], "already connected")
+	assert.deepEqual(toConnect(run, [], new Set([2])), [], "tried before")
+	assert.deepEqual(toConnect([r(3, "C:\\d\\node.json", "running", null)], [], new Set()), [], "no local transport")
+	assert.deepEqual(toDisconnect([r(2, "C:\\a\\node.json", "stopped")], conns).map((x) => x.id), [8])
+	assert.deepEqual(toDisconnect(run, conns), [], "still running")
+})
+
+test("next listen address: same host and transport, port after the highest in use", async () => {
+	const { nextListen } = await import("./node-rows.ts")
+	assert.equal(nextListen(["/ip4/127.0.0.1/tcp/4100", "/ip4/127.0.0.1/tcp/4102", "/ip4/0.0.0.0/udp/4101/quic-v1"]), "/ip4/127.0.0.1/tcp/4103")
+	assert.equal(nextListen(["/ip4/0.0.0.0/udp/4100/quic-v1"]), "/ip4/0.0.0.0/udp/4101/quic-v1")
+	assert.equal(nextListen([]), "")
+	assert.equal(nextListen(["/dns4/x/tcp/1"]), "")
+	assert.equal(nextListen(["/ip4/127.0.0.1/tcp/65535"]), "")
+})
+
+test("LAN switch: listen hosts and mdns together", async () => {
+	const { lanOf, withLan } = await import("./lan.ts")
+	assert.equal(lanOf({ listen: ["/ip4/127.0.0.1/tcp/4100"] }), false)
+	assert.equal(lanOf({ listen: ["/ip4/127.0.0.1/tcp/4100", "/ip4/0.0.0.0/udp/4100/quic-v1"] }), true)
+	assert.equal(lanOf({}), true, "no listen: all interfaces")
+	assert.deepEqual(withLan({ appKey: "k", listen: ["/ip4/127.0.0.1/tcp/4101", "/ip6/::1/tcp/4101"], mdns: false }, true),
+		{ appKey: "k", listen: ["/ip4/0.0.0.0/tcp/4101", "/ip6/::/tcp/4101"], mdns: true })
+	assert.deepEqual(withLan({ listen: ["/ip4/192.168.1.5/tcp/4100", "/ip4/0.0.0.0/tcp/4100"] }, false), { listen: ["/ip4/127.0.0.1/tcp/4100"], mdns: false })
+	assert.deepEqual(withLan({}, false), { listen: ["/ip4/127.0.0.1/tcp/4100"], mdns: false })
+	assert.deepEqual(withLan({ listen: ["/dns4/x/tcp/1"] }, true), { listen: ["/dns4/x/tcp/1"], mdns: true })
 })

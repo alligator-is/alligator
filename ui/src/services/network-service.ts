@@ -35,9 +35,10 @@ export function createNetworkService(
 	}
 	return {
 		nodes,
-		connect: (target) => guarded("network.connectFailed", async () => {
+		connect: (target, quiet) => (quiet ? <T>(_: string, f: () => Promise<T>) => f() : guarded)("network.connectFailed", async () => {
 			const info = await connection.connect(target)
-			const entry: NodeEntry = { ...info, methods: undefined }
+			// without admin rights: shown as "no admin rights" like after a refused status check
+			const entry: NodeEntry = { ...info, methods: undefined, ...(info.forbidden ? { problem: { code: "callFailed", params: { method: "admin.status", code: "403" } } } : {}) }
 			nodes.set((list) => [...list.filter((node) => node.id !== info.id), entry])
 			try {
 				const methods = await connection.describe(info.id)

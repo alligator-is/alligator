@@ -3,7 +3,7 @@ import { createStore } from "../core/store.ts"
 import {
 	I18nServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, SettingsServiceIdentity,
 	type AppError, type FoundUpdate, type II18nService, type INotificationService, type IRunService, type ISettingsService, type Invoke, type RunNode,
-	type StartInput,
+	type StartInput, type RootBackup,
 } from "../core/identities.ts"
 import { errorText } from "./network-service.ts"
 
@@ -80,9 +80,15 @@ export function createRunService(
 		checkConfig: (text) => run("run.checkFailed", "config_check", { text }),
 		writeConfig: (path, text) => run("run.writeFailed", "config_write", { path, text }),
 		configSchema: () => run("run.schemaFailed", "config_schema"),
+		copyFolder: (from, to) => run<RootBackup>("backup.failed", "copy_folder", { from, to }),
+		async suggestDir(name) {
+			if (!invoke) return undefined
+			return (await invoke<string | null>("suggest_dir", { name }).catch(() => null)) ?? undefined
+		},
 		async pickPath(kind, start, filter) {
 			if (!invoke) return undefined
-			const p = await run<string | null>("run.pickFailed", "pick_path", { kind, start: start || null, filter: filter ?? null })
+			// a plain path, not JSON
+			const p = await run<string | null>("run.pickFailed", "pick_path", { kind, start: start || null, filter: filter ?? null }, true)
 			return p ?? undefined
 		},
 		autostartNodes,

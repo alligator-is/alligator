@@ -359,6 +359,8 @@ export default function Shell({ shell, className, style }: { shell: IShellServic
 			{!headless && showWorkspaceBar ? (
 				<div className={styles.workspaces} role="tablist" aria-label={t("shell.workspaces")}>
 					{workspaces.map((workspace) => <WorkspaceTab key={workspace.key} shell={shell} workspace={workspace} active={workspace.key === activeWorkspace} styles={styles} />)}
+					<span className={styles.statusSpacer} />
+					{statusItems.filter((i) => i.side === "bar").map(({ key, component: Component }) => <Component key={key} />)}
 				</div>
 			) : null}
 			<div className={styles.root}>
@@ -375,7 +377,7 @@ export default function Shell({ shell, className, style }: { shell: IShellServic
 					</div>
 				</div>
 			</div>
-			{!headless && statusItems.length > 0 ? (
+			{!headless && statusItems.some((i) => i.side !== "bar") ? (
 				<div className={styles.statusBar} role="status" aria-label={t("shell.statusBar")}>
 					{statusItems.filter((i) => i.side === "start").map(({ key, component: Component }) => <Component key={key} />)}
 					<span className={styles.statusSpacer} />

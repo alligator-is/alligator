@@ -4,15 +4,17 @@
  * here right after; an unlocked root locks itself after 15 minutes without use.
  */
 import { useEffect, useState } from "react"
-import { Button, Caption1, Field, Input, Radio, RadioGroup, Switch, Text, Tooltip, tokens } from "@fluentui/react-components"
-import { DocumentSearchRegular, KeyMultipleRegular, KeyRegular, LockClosedRegular, LockOpenRegular, QrCodeRegular, ShieldDismissRegular, SignatureRegular, TicketDiagonalRegular } from "@fluentui/react-icons"
-import { defineService, type IDisposable } from "../core/service-container.ts"
+import { createStore } from "../core/store.ts"
 import {
-	ConnectionServiceIdentity, ShellServiceIdentity, SigningServiceIdentity,
-	type IShellService, type IssuedToken, type Revoked, type TicketInfo, type TokenInfo,
+	Button, Caption1, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input, Radio, RadioGroup, Switch, Text, Tooltip, tokens,
+} from "@fluentui/react-components"
+import { DocumentSearchRegular, KeyMultipleRegular, KeyRegular, LockClosedRegular, LockOpenRegular, QrCodeRegular, ShieldDismissRegular, SignatureRegular } from "@fluentui/react-icons"
+import {
+	ConnectionServiceIdentity, NetworkServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, SettingsServiceIdentity, SigningServiceIdentity,
+	type RootInfo, type Revoked, type RunNode, type TicketInfo, type TokenInfo,
 } from "../core/identities.ts"
 import { words } from "../services/admin-forms.ts"
-import { expiryFromDays, locksIn, MAX_TOKEN_DAYS, rootFor, svgDataUrl } from "../services/signing-forms.ts"
+import { expiryFromDays, LAST_ROOT_KEY, locksIn, MAX_TOKEN_DAYS, rootFor, svgDataUrl } from "../services/signing-forms.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
@@ -21,6 +23,7 @@ import { ConfirmButton, IdInput, IdText, LongText, SecretInput, shortId, timeTex
 import { MASK } from "../services/privacy.ts"
 import { NODE_JSON, PathInput } from "./path-input.tsx"
 import { generatePassphrase, PASSPHRASE_MIN } from "../services/passphrase.ts"
+import { RootBackupButton } from "./root-backup.tsx"
 
 /** Own peer IDs of the app (`pq`, `classic`), or undefined (browser preview). */
 export function useOwnPeers(): { pq: string, classic: string } | undefined {
@@ -42,7 +45,8 @@ export function KeysPanel() {
 	const selected = useStore(signing.selected)
 	const { id, network } = useSelectedNode()
 	const action = useAction()
-	const [path, setPath] = useState("")
+	const settings = useOptionalService(SettingsServiceIdentity)
+	const [path, setPath] = useState(() => settings?.get<string>(LAST_ROOT_KEY, "") ?? "")
 	const [passphrase, setPassphrase] = useState("")
 	const [repeat, setRepeat] = useState("")
 	const [profile, setProfile] = useState<"pq" | "classic">("pq")
@@ -50,6 +54,8 @@ export function KeysPanel() {
 	const creating = mode === "create"
 	const mismatch = creating && repeat !== "" && repeat !== passphrase
 	const [generated, setGenerated] = useState(false)
+	const [checking, setChecking] = useState(false)
+	const checkCopy = (_: unknown, copy: string) => { setMode("unlock"); setPath(copy); setPassphrase(""); setRepeat(""); setChecking(true) }
 	const short = creating && passphrase !== "" && [...passphrase].length < PASSPHRASE_MIN
 	const ready = path.trim() !== "" && passphrase !== "" && (!creating || (repeat === passphrase && !short))
 	const submit = () => {
@@ -57,7 +63,7 @@ export function KeysPanel() {
 		setPassphrase("")
 		setRepeat("")
 		void action.run(creating ? "signing.rootCreated" : "signing.unlocked",
-			() => creating ? signing.createRoot(path, profile, pass) : signing.unlock(path, pass))
+			async () => settings?.set(LAST_ROOT_KEY, (await (creating ? signing.createRoot(path, profile, pass) : signing.unlock(path, pass))).path))
 	}
 	return (
 		<div className={styles.root}>
@@ -82,6 +88,7 @@ export function KeysPanel() {
 							</Button>
 						) : null}
 					</div>
+					<RootBackupButton size="small" appearance="subtle" iconOnly root={r.path} onDone={checkCopy} />
 					<Tooltip content={t("signing.lock")} relationship="label">
 						<Button size="small" appearance="subtle" icon={<LockClosedRegular />} onClick={(e) => {
 							e.stopPropagation()
@@ -96,7 +103,7 @@ export function KeysPanel() {
 					<Radio value="create" label={t("signing.modeCreate")} />
 				</RadioGroup>
 				<Field label={t("signing.rootFile")} hint={creating ? t("signing.rootFileNewHint") : t("signing.rootFileHint")}>
-					<PathInput kind={creating ? "save" : "open"} filter={["Root", ["root"]]} value={path} placeholder={"C:\\…\\root.root"} onChange={(_, d) => setPath(d.value)} onPick={setPath} />
+					<PathInput kind={creating ? "save" : "open"} filter={["Root", ["root"]]} value={path} placeholder={"C:\\…\\root.root"} onChange={(_, d) => { setPath(d.value); setChecking(false) }} onPick={(p) => { setPath(p); setChecking(false) }} />
 				</Field>
 				{creating ? (
 					<RadioGroup layout="horizontal" value={profile} onChange={(_, d) => setProfile(d.value as "pq" | "classic")}>
@@ -105,101 +112,68 @@ export function KeysPanel() {
 					</RadioGroup>
 				) : null}
 				<Field label={t("signing.passphrase")} validationMessage={short ? t("error.passphraseShort") : undefined}>
-					<SecretInput value={passphrase} onChange={(_, d) => { setPassphrase(d.value); setGenerated(false) }}
+					<SecretInput key={generated ? "generated" : "typed"} revealed={generated} value={passphrase} onChange={(_, d) => { setPassphrase(d.value); setGenerated(false) }}
+						onGenerate={creating ? () => { const p = generatePassphrase(); setPassphrase(p); setRepeat(p); setGenerated(true) } : undefined}
 						onKeyDown={(e) => { if (e.key === "Enter" && ready && !creating) submit() }} />
 				</Field>
-				{creating ? (
+				{creating && !generated ? (
 					<Field label={t("signing.passphraseRepeat")} validationMessage={mismatch ? t("signing.passphraseMismatch") : undefined}>
 						<SecretInput value={repeat} onChange={(_, d) => { setRepeat(d.value); setGenerated(false) }} />
 					</Field>
 				) : null}
-				{creating ? (
-					<div>
-						<Button size="small" icon={<KeyMultipleRegular />} onClick={() => { const p = generatePassphrase(); setPassphrase(p); setRepeat(p); setGenerated(true) }}>{t("passphrase.generate")}</Button>
-					</div>
-				) : null}
 				{creating && generated ? <Caption1 className={styles.hint}>{t("passphrase.generated")}</Caption1> : null}
-				<Button appearance="primary" icon={creating ? <KeyMultipleRegular /> : <LockOpenRegular />} disabled={!ready || action.busy} onClick={submit}>
-					{creating ? t("signing.create") : t("signing.unlock")}
-				</Button>
+				{checking && !creating ? <Caption1 className={styles.hint}>{t("backup.checkHint")}</Caption1> : null}
+				<div className={styles.row}>
+					<Button appearance="primary" icon={creating ? <KeyMultipleRegular /> : <LockOpenRegular />} disabled={!ready || action.busy} onClick={() => { setChecking(false); submit() }}>
+						{creating ? t("signing.create") : t("signing.unlock")}
+					</Button>
+					{!creating ? <RootBackupButton root={path} disabled={action.busy} onDone={checkCopy} /> : null}
+				</div>
 				<Caption1 className={styles.hint}>{t("signing.passphraseNote")}</Caption1>
 			</div>
 		</div>
 	)
 }
 
-/** Panel "Issue token": a token for a peer, signed with the selected unlocked root. */
-export function IssuePanel() {
-	const styles = useViewStyles()
+/** Small dialog: the passphrase of a root file, sent once to the Rust part to unlock it, then cleared. */
+export function PassphraseDialog({ open, path, onClose, onUnlocked }: { open: boolean, path: string, onClose: () => void, onUnlocked: (root: RootInfo) => void }) {
 	const t = useText()
 	const signing = useService(SigningServiceIdentity)
-	const selected = useStore(signing.selected)
-	const roots = useStore(signing.roots)
-	const { id, node, network } = useSelectedNode()
-	const action = useAction()
-	const own = useOwnPeers()
-	const [holder, setHolder] = useState("")
-	const [rights, setRights] = useState("")
-	const [prefixes, setPrefixes] = useState("")
-	const [groups, setGroups] = useState("")
-	const [days, setDays] = useState("30")
-	const [out, setOut] = useState("")
-	const [issued, setIssued] = useState<{ token: IssuedToken, holder: string, info?: TokenInfo }>()
-	const root = roots.find((r) => r.path === selected)
-	const expires = expiryFromDays(days, Date.now())
-	const ready = root !== undefined && holder.trim() !== "" && expires !== undefined
-	const issue = () => void action.run("signing.issued", async () => {
-		const token = await signing.issue({
-			root: root!.path, holder: holder.trim(), rights: words(rights), prefixes: words(prefixes), groups: words(groups),
-			expiresMs: expiryFromDays(days, Date.now())!, out: out.trim() || undefined,
-		})
-		const info = await signing.inspect(token.token, root!.rootId).catch(() => undefined)
-		setIssued({ token, holder: holder.trim(), info })
-	})
+	const [pass, setPass] = useState("")
+	const [busy, setBusy] = useState(false)
+	const [failed, setFailed] = useState(false)
+	const unlock = async () => {
+		const p = pass
+		setPass("")
+		setBusy(true)
+		setFailed(false)
+		try {
+			onUnlocked(await signing.unlock(path, p))
+		} catch {
+			setFailed(true)
+		} finally {
+			setBusy(false)
+		}
+	}
+	const close = () => { setPass(""); setFailed(false); onClose() }
 	return (
-		<div className={styles.root}>
-			<Caption1 className={styles.hint}>
-				{root ? t("signing.issueWith", { file: root.path.split(/[\\/]/).pop() ?? root.path, profile: root.profile }) : t("signing.unlockFirst")}
-			</Caption1>
-			<Field label={t("signing.holder")} hint={t("signing.holderHint")}>
-				<div className={styles.row}>
-					<IdInput className={styles.grow} value={holder} onChange={(_, d) => setHolder(d.value)} />
-					{node ? <Button size="small" onClick={() => setHolder(node.peer)}>{t("signing.thisNode")}</Button> : null}
-					{own && root ? <Button size="small" onClick={() => setHolder(root.profile === "classic" ? own.classic : own.pq)}>{t("signing.thisApp")}</Button> : null}
-				</div>
-			</Field>
-			<Field label={t("signing.rights")} hint={t("signing.rightsHint")}><Input value={rights} placeholder="chat.send chat.read" onChange={(_, d) => setRights(d.value)} /></Field>
-			<Field label={t("signing.prefixes")} hint={t("signing.prefixesHint")}><Input value={prefixes} placeholder="chat." onChange={(_, d) => setPrefixes(d.value)} /></Field>
-			<Field label={t("signing.groups")} hint={t("signing.groupsHint")}><Input value={groups} placeholder="chat" onChange={(_, d) => setGroups(d.value)} /></Field>
-			<div className={styles.row}>
-				<Field label={t("signing.days")} validationMessage={expires === undefined ? t("signing.daysInvalid", { max: MAX_TOKEN_DAYS }) : undefined}>
-					<Input type="number" min={1} max={MAX_TOKEN_DAYS} value={days} style={{ width: 90 }} onChange={(_, d) => setDays(d.value)} />
-				</Field>
-				<Field label={t("signing.outFile")} className={styles.grow}><Input value={out} placeholder={t("signing.optional")} onChange={(_, d) => setOut(d.value)} /></Field>
-			</div>
-			<Button appearance="primary" icon={<SignatureRegular />} disabled={!ready || action.busy} onClick={issue}>{t("signing.issue")}</Button>
-			{issued ? (
-				<div className={styles.section}>
-					<Text weight="semibold">
-						{t("signing.issuedInfo", { bytes: issued.token.bytes, until: timeText(issued.token.expiresMs) })}
-						{issued.token.seal ? ` · ${t("signing.sealed")}` : ""}
-					</Text>
-					{issued.token.out ? <Caption1 className={styles.hint} style={{ wordBreak: "break-all" }}>{t("signing.writtenTo", { path: issued.token.out })}</Caption1> : null}
-					<LongText text={issued.token.token} label={t("signing.token")} />
-					{issued.info ? (
-						<Field label={t("signing.datalog")}>
-							<CodeEditor language="datalog" readOnly value={issued.info.blocks.map((b) => b.code).join("\n\n")} height={140} label={t("signing.datalog")} />
+		<Dialog open={open} onOpenChange={(_, d) => { if (!d.open) close() }}>
+			<DialogSurface style={{ maxWidth: 420 }}>
+				<DialogBody>
+					<DialogTitle>{t("signing.passTitle")}</DialogTitle>
+					<DialogContent style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+						<Caption1>{t("signing.passFor", { file: path.split(/[\\/]/).pop() ?? path })}</Caption1>
+						<Field label={t("signing.passphrase")} validationMessage={failed ? t("signing.passWrong") : undefined}>
+							<SecretInput autoFocus value={pass} onChange={(_, d) => setPass(d.value)} onKeyDown={(e) => { if (e.key === "Enter" && pass && !busy) void unlock() }} />
 						</Field>
-					) : null}
-					{id !== undefined && node?.peer === issued.holder ? (
-						<Button icon={<TicketDiagonalRegular />} disabled={action.busy}
-							onClick={() => void action.run("tokens.added", () => network.admin(id, "tokens.put", [issued.token.token]))}>
-							{t("signing.giveToNode")}
-						</Button>
-					) : null}
-				</div>
-			) : null}
-		</div>
+					</DialogContent>
+					<DialogActions>
+						<Button onClick={close}>{t("signing.cancel")}</Button>
+						<Button appearance="primary" icon={<SignatureRegular />} disabled={!pass || busy} onClick={() => void unlock()}>{t("signing.sign")}</Button>
+					</DialogActions>
+				</DialogBody>
+			</DialogSurface>
+		</Dialog>
 	)
 }
 
@@ -292,16 +266,20 @@ export function InspectPanel() {
 }
 
 /** Panel "Ticket": a node's ticket from its `node.json`, or a ticket read back – with QR code. */
-export function TicketPanel() {
+export function TicketPanel({ node: given }: { node?: string } = {}) {
 	const styles = useViewStyles()
 	const t = useText()
 	const signing = useService(SigningServiceIdentity)
 	const action = useAction()
-	const [node, setNode] = useState("")
+	const [node, setNode] = useState(given ?? "")
 	const [addrs, setAddrs] = useState("")
 	const [staticEk, setStaticEk] = useState(false)
 	const [read, setRead] = useState("")
 	const [ticket, setTicket] = useState<TicketInfo>()
+	// with a node given: its ticket (and QR code) right away
+	useEffect(() => {
+		if (given) void signing.createTicket(given, [], false).then(setTicket, () => {})
+	}, [given, signing])
 	return (
 		<div className={styles.root} style={{ flexDirection: "row", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
 			<div style={{ display: "flex", flexDirection: "column", gap: 8, flex: "1 1 280px", minWidth: 0 }}>
@@ -343,20 +321,43 @@ export function TicketPanel() {
 	)
 }
 
-/** Registers the workspace "Signing" and its panels. */
-export function addSigning(shell: IShellService): IDisposable {
-	const parts = [
-		shell.addWorkspace({ key: "sign", title: "workspace.sign", icon: SignatureRegular, order: 20, description: "workspace.sign.desc" }),
-		shell.addPanel({ key: "keys", title: "signing.keys", icon: KeyMultipleRegular, content: KeysPanel, defaultDock: "left", order: 10, workspaces: ["sign"] }),
-		shell.addPanel({ key: "inspect", title: "signing.inspectTitle", icon: DocumentSearchRegular, content: InspectPanel, defaultDock: "right", order: 10, workspaces: ["sign"] }),
-		shell.addPanel({ key: "ticket", title: "signing.ticketTitle", icon: QrCodeRegular, content: TicketPanel, defaultDock: "right", order: 20, workspaces: ["sign"] }),
-	]
-	return { dispose: () => parts.forEach((p) => p.dispose()) }
+/** The `node.json` of the selected node, else of the first node on this computer (local connection or started here). */
+export function useNodeJson(): string | undefined {
+	const network = useService(NetworkServiceIdentity)
+	const selection = useService(SelectionServiceIdentity)
+	const run = useOptionalService(RunServiceIdentity)
+	const nodes = useStore(network.nodes)
+	const id = useStore(selection.node)
+	const started = useStore(run?.nodes ?? NO_RUN_NODES)
+	const pathOf = (n: { kind: string, to: string, peer: string } | undefined) =>
+		n ? (n.kind === "local" ? n.to : started.find((r) => r.peer === n.peer)?.path) : undefined
+	return pathOf(nodes.find((n) => n.id === id)) ?? pathOf(nodes.find((n) => n.kind === "local")) ?? started[0]?.path
+}
+const NO_RUN_NODES = createStore<RunNode[]>([])
+
+/** Ticket of the node {@link useNodeJson} finds, made at once. */
+export function SelectedTicket() {
+	const path = useNodeJson()
+	return <TicketPanel key={path ?? ""} node={path} />
 }
 
-/** Extension "Signing": root file, tokens and tickets in their own workspace. */
-export const signingExtension = defineService({
-	friendlyName: "signing",
-	consumes: [ShellServiceIdentity],
-	factory: (shell) => addSigning(shell),
-})
+/** Open state of the ticket dialog (overview, node view). */
+export const ticketDialog = createStore(false)
+
+/** The ticket with its QR code in a dialog, for the node in use. */
+export function TicketDialog() {
+	const t = useText()
+	const open = useStore(ticketDialog)
+	if (!open) return null
+	return (
+		<Dialog open onOpenChange={(_, d) => { if (!d.open) ticketDialog.set(false) }}>
+			<DialogSurface style={{ maxWidth: 760 }} aria-label={t("signing.ticketTitle")}>
+				<DialogBody>
+					<DialogTitle>{t("signing.ticketTitle")}</DialogTitle>
+					<DialogContent><SelectedTicket /></DialogContent>
+					<DialogActions><Button appearance="primary" onClick={() => ticketDialog.set(false)}>{t("settings.close")}</Button></DialogActions>
+				</DialogBody>
+			</DialogSurface>
+		</Dialog>
+	)
+}

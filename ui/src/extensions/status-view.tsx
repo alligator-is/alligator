@@ -1,8 +1,4 @@
-import { Body1, Caption1, makeStyles, Subtitle1, tokens } from "@fluentui/react-components"
-import { defineService } from "../core/service-container.ts"
-import { NetworkServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity } from "../core/identities.ts"
-import { useService, useStore } from "../shell/use-store.ts"
-import { useText } from "../shell/Shell.tsx"
+import { makeStyles, tokens } from "@fluentui/react-components"
 import { IdText, useIdMask } from "./node-view.tsx"
 import { isId } from "../services/privacy.ts"
 
@@ -34,30 +30,3 @@ export function StatusTable({ status }: { status: Record<string, unknown> }) {
 		</table>
 	)
 }
-
-/** Central view of Access: `admin.status` of the selected node. */
-export function StatusView() {
-	const styles = useStyles()
-	const t = useText()
-	const network = useService(NetworkServiceIdentity)
-	const selection = useService(SelectionServiceIdentity)
-	const nodes = useStore(network.nodes)
-	const id = useStore(selection.node)
-	const node = nodes.find((n) => n.id === id)
-	const mask = useIdMask()
-	if (!node) return <div className={styles.root}><Body1 className={styles.hint}>{t("status.none")}</Body1></div>
-	return (
-		<div className={styles.root}>
-			<Subtitle1>{t("status.title")}</Subtitle1>
-			<Caption1 className={styles.hint} block><IdText id={node.peer} keep={12} size={200} peer /> · {mask(node.to)}</Caption1>
-			<StatusTable status={node.status as Record<string, unknown>} />
-		</div>
-	)
-}
-
-/** Extension "Status": the central content. */
-export const statusExtension = defineService({
-	friendlyName: "status",
-	consumes: [ShellServiceIdentity],
-	factory: (shell) => shell.addCentralContent({ key: "status", component: StatusView, workspaces: ["access"] }),
-})

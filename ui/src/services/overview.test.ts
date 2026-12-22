@@ -118,6 +118,15 @@ test("passphrase: 5 groups of 5 without look-alikes, unbiased, long enough", asy
 	assert.equal(generatePassphrase((b) => b.fill(calls++ === 0 ? 255 : 0)), "aaaaa-aaaaa-aaaaa-aaaaa-aaaaa")
 })
 
+test("emergency sheet: values escaped, rows and notes in order", async () => {
+	const { emergencySheetHtml } = await import("./emergency-sheet.ts")
+	const html = emergencySheetHtml({ title: "Notfall", date: "21.12.2026", rows: [["Passphrase", "a<b&c"], ["Root-ID", "r1"]], notes: ["\"x\""] })
+	assert.ok(html.includes("<td>a&lt;b&amp;c</td>"))
+	assert.ok(html.indexOf("Passphrase") < html.indexOf("Root-ID"))
+	assert.ok(html.includes("<li>&quot;x&quot;</li>"))
+	assert.ok(!html.includes("<script"))
+})
+
 test("palette: every word must occur, word starts first, accents ignored", async () => {
 	const { findEntries, score } = await import("./palette.ts")
 	assert.equal(score("Gehe zu: Übersicht", "ubers"), 1)

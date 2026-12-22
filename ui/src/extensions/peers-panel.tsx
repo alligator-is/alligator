@@ -56,6 +56,6 @@ export const peersExtension = defineService({
 	friendlyName: "peers",
 	consumes: [ShellServiceIdentity],
 	factory: (shell) => shell.addPanel({
-		key: "peers", title: "peers.title", icon: PeopleRegular, content: PeersPanel, defaultDock: "bottom", order: 0, workspaces: ["network"],
+		key: "peers", title: "peers.title", icon: PeopleRegular, content: PeersPanel, defaultDock: "bottom", order: 10, workspaces: ["network"],
 	}),
 })

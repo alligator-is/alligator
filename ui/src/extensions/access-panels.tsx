@@ -4,11 +4,10 @@
  * (`admin` command); the UI only passes texts and paths.
  */
 import { useState } from "react"
-import { Button, Caption1, Field, Input, Text, Tooltip } from "@fluentui/react-components"
-import { AddRegular, ArrowClockwiseRegular, DeleteRegular, KeyRegular, PeopleTeamRegular, ShieldDismissRegular, ShieldKeyholeRegular, TicketDiagonalRegular } from "@fluentui/react-icons"
+import { Button, Caption1, Field, Input, Tooltip } from "@fluentui/react-components"
+import { AddRegular, ArrowClockwiseRegular, DeleteRegular, ShieldDismissRegular, ShieldKeyholeRegular } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import { NotificationServiceIdentity, ShellServiceIdentity, type IShellService } from "../core/identities.ts"
-import { groups as readGroups, words } from "../services/admin-forms.ts"
 import { useOptionalService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { ConfirmButton, NoNode, useNodeData, useSelectedNode, useViewStyles, IdText, LoadError } from "./node-view.tsx"
@@ -91,55 +90,6 @@ export function RootsPanel() {
 	)
 }
 
-/** Panel "Groups": named sets of rights and prefixes for `group(...)` in tokens (`admin.groups.*`). */
-export function GroupsPanel() {
-	const styles = useViewStyles()
-	const t = useText()
-	const { id, network } = useSelectedNode()
-	const list = useNodeData(id, async (n) => readGroups(await network.call(n, "admin.groups.ls", [])))
-	const action = useAction()
-	const [name, setName] = useState("")
-	const [rights, setRights] = useState("")
-	const [prefixes, setPrefixes] = useState("")
-	if (id === undefined) return <NoNode />
-	const edit = (g: { name: string, rights: string[], prefixes: string[] }) => {
-		setName(g.name)
-		setRights(g.rights.join(" "))
-		setPrefixes(g.prefixes.join(" "))
-	}
-	return (
-		<div className={styles.root}>
-			<div className={styles.row}>
-				<Caption1 className={`${styles.hint} ${styles.grow}`}>{t("groups.hint")}</Caption1>
-				<Reload busy={list.busy} onClick={() => void list.reload()} />
-			</div>
-			<LoadError error={list.error} />
-			{list.data?.length === 0 ? <Caption1 className={styles.hint}>{t("groups.none")}</Caption1> : null}
-			{(list.data ?? []).map((g) => (
-				<div key={g.name} className={styles.item} style={{ cursor: "pointer" }} onClick={() => edit(g)}>
-					<div className={styles.grow}>
-						<Text weight="semibold">{g.name}</Text>
-						<div className={styles.mono}>{[...g.rights, ...g.prefixes.map((p) => p + "*")].join(" ")}</div>
-					</div>
-					<ConfirmButton size="small" appearance="subtle" icon={<DeleteRegular />} disabled={action.busy}
-						onConfirm={() => void action.run("groups.removed", () => network.call(id, "admin.groups.remove", [g.name]), list.reload)}>
-						{t("view.remove")}
-					</ConfirmButton>
-				</div>
-			))}
-			<div className={styles.section}>
-				<Field label={t("groups.name")}><Input value={name} onChange={(_, d) => setName(d.value)} /></Field>
-				<Field label={t("groups.rights")} hint={t("groups.rightsHint")}><Input value={rights} onChange={(_, d) => setRights(d.value)} /></Field>
-				<Field label={t("groups.prefixes")} hint={t("groups.prefixesHint")}><Input value={prefixes} onChange={(_, d) => setPrefixes(d.value)} /></Field>
-				<Button appearance="primary" disabled={!name.trim() || action.busy}
-					onClick={() => void action.run("groups.saved", () => network.call(id, "admin.groups.set", [name.trim(), words(rights), words(prefixes)]), list.reload)}>
-					{t("groups.save")}
-				</Button>
-			</div>
-		</div>
-	)
-}
-
 /** Panel "Tokens": tokens the node itself presents to other nodes (`admin.tokens.*`). */
 export function TokensPanel() {
 	const styles = useViewStyles()
@@ -202,19 +152,15 @@ export function RevocationsPanel() {
 	)
 }
 
-/** Registers the workspace "Access" and its panels (right dock); the nodes panel is in every workspace. */
+/** Registers the workspace "Access"; its middle is access-view.tsx, the node panels below sit in the node view. */
 export function addAccess(shell: IShellService): IDisposable {
 	const parts = [
-		shell.addWorkspace({ key: "access", title: "workspace.access", icon: ShieldKeyholeRegular, order: 10, description: "workspace.access.desc" }),
-		shell.addPanel({ key: "roots", title: "roots.title", icon: KeyRegular, content: RootsPanel, defaultDock: "right", order: 0, workspaces: ["access"] }),
-		shell.addPanel({ key: "groups", title: "groups.title", icon: PeopleTeamRegular, content: GroupsPanel, defaultDock: "right", order: 10, workspaces: ["access"] }),
-		shell.addPanel({ key: "tokens", title: "tokens.title", icon: TicketDiagonalRegular, content: TokensPanel, defaultDock: "right", order: 20, workspaces: ["access"] }),
-		shell.addPanel({ key: "revocations", title: "revocations.title", icon: ShieldDismissRegular, content: RevocationsPanel, defaultDock: "right", order: 30, workspaces: ["access"] }),
+		shell.addWorkspace({ key: "access", title: "workspace.access", icon: ShieldKeyholeRegular, order: 20, description: "workspace.access.desc" }),
 	]
 	return { dispose: () => parts.forEach((p) => p.dispose()) }
 }
 
-/** Extension "Access": roots, groups, tokens and revocations in their own workspace. */
+/** Extension "Access": the workspace. */
 export const accessExtension = defineService({
 	friendlyName: "access",
 	consumes: [ShellServiceIdentity],

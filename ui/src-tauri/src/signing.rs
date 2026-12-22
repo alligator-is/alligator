@@ -189,6 +189,64 @@ pub fn root_unlock(keys: &Keys, path: &str, passphrase: &str) -> Result<String, 
     Ok(info.to_string())
 }
 
+/// Files next to a root file that belong to it: `<file>.id` and `<file>.revocations`.
+const ROOT_EXTRA: [&str; 2] = [".id", ".revocations"];
+
+/// Copies a root file with its `.id` and `.revocations` into `dir` (created if missing) without a
+/// passphrase: the file stays encrypted. Refuses to overwrite; reads every copy back and compares
+/// it. Returns the folder and the names of the copied files.
+pub fn root_backup(path: &str, dir: &str) -> Result<String, AppError> {
+    let src = PathBuf::from(path.trim());
+    let dir = PathBuf::from(dir.trim());
+    if src.as_os_str().is_empty() || dir.as_os_str().is_empty() {
+        return Err(app_error("pathMissing", &[]));
+    }
+    if !src.is_file() {
+        return Err(app_error(
+            "rootFileMissing",
+            &[("path", &src.display().to_string())],
+        ));
+    }
+    let name = src
+        .file_name()
+        .ok_or_else(|| app_error("pathMissing", &[]))?
+        .to_owned();
+    let mut pairs = vec![(src.clone(), dir.join(&name))];
+    for extra in ROOT_EXTRA {
+        let mut from = src.as_os_str().to_owned();
+        from.push(extra);
+        let from = PathBuf::from(from);
+        if from.is_file() {
+            let mut to = name.clone();
+            to.push(extra);
+            pairs.push((from, dir.join(to)));
+        }
+    }
+    if let Some((_, to)) = pairs.iter().find(|(_, to)| to.exists()) {
+        return Err(app_error("exists", &[("path", &to.display().to_string())]));
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| io_error(&dir, e))?;
+    let mut files = Vec::new();
+    for (from, to) in &pairs {
+        let data = std::fs::read(from).map_err(|e| io_error(from, e))?;
+        crate::admin::write_secret(to, &data).map_err(|e| io_error(to, e))?;
+        let back = std::fs::read(to).map_err(|e| io_error(to, e))?;
+        if back != data {
+            return Err(app_error(
+                "backupDiffers",
+                &[("path", &to.display().to_string())],
+            ));
+        }
+        files.push(
+            to.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        );
+    }
+    Ok(json!({ "dir": dir.display().to_string(), "files": files }).to_string())
+}
+
 /// Locks a root (unknown paths are fine).
 pub fn root_lock(keys: &Keys, path: &str) {
     keys.unlocked.lock().unwrap().remove(Path::new(path.trim()));
@@ -416,6 +474,11 @@ fn qr_of(ticket: &str) -> J {
     }
 }
 
+/// QR code of an invitation (or any text of base32 words) as SVG, `null` when too long.
+pub fn qr_text(text: &str) -> String {
+    qr_of(text.trim()).to_string()
+}
+
 fn ticket_json(t: &Ticket, warning: Option<&str>) -> Result<String, AppError> {
     let text = ticket_text(t).map_err(|_| app_error("ticketInvalid", &[]))?;
     let addrs: Vec<String> = t
@@ -496,4 +559,43 @@ pub fn ticket_create(node: &str, addrs: &[String], static_ek: bool) -> Result<St
 pub fn ticket_inspect(ticket: &str) -> Result<String, AppError> {
     let t = parse_ticket(&text_or_file(ticket)?).map_err(|_| app_error("ticketInvalid", &[]))?;
     ticket_json(&t, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("alligator-backup-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn backup_copies_root_with_its_files_and_refuses_to_overwrite() {
+        let src = temp("src");
+        let root = src.join("r.root");
+        std::fs::write(&root, b"encrypted").unwrap();
+        std::fs::write(src.join("r.root.id"), b"id\n").unwrap();
+        let to = src
+            .parent()
+            .unwrap()
+            .join(format!("alligator-backup-to-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&to);
+        let out: J = serde_json::from_str(
+            &root_backup(root.to_str().unwrap(), to.to_str().unwrap()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(out["files"], json!(["r.root", "r.root.id"]));
+        assert_eq!(std::fs::read(to.join("r.root")).unwrap(), b"encrypted");
+        let again = root_backup(root.to_str().unwrap(), to.to_str().unwrap()).unwrap_err();
+        assert_eq!(again.code, "exists");
+        let missing =
+            root_backup(src.join("x.root").to_str().unwrap(), to.to_str().unwrap()).unwrap_err();
+        assert_eq!(missing.code, "rootFileMissing");
+        std::fs::remove_dir_all(&src).unwrap();
+        std::fs::remove_dir_all(&to).unwrap();
+    }
 }

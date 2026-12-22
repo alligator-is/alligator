@@ -153,8 +153,10 @@ export type ConnectionInfo = {
 	kind: "local" | "network"
 	/** Where it is connected to (path, multiaddrs or host:port). */
 	to: string
-	/** `admin.status` right after connecting. */
+	/** `admin.status` right after connecting (empty if the token does not allow it). */
 	status: Record<string, unknown>
+	/** The token does not allow `admin.status` (403): connected, but without status. */
+	forbidden?: boolean
 }
 
 /** Error of a Tauri command: a code for the text catalog and the parameters. */
@@ -269,8 +271,8 @@ export type NodeEntry = ConnectionInfo & {
 export interface INetworkService {
 	/** The connected nodes. */
 	readonly nodes: ReadonlyStore<NodeEntry[]>
-	/** Connects and loads the methods; errors are reported and rethrown. */
-	connect(target: TargetInput): Promise<NodeEntry>
+	/** Connects and loads the methods; errors are reported (unless `quiet`) and rethrown. */
+	connect(target: TargetInput, quiet?: boolean): Promise<NodeEntry>
 	/** Closes the connection to a node. */
 	disconnect(id: number): Promise<void>
 	/** Loads `admin.status` again; `quiet`: a failure is only noted in `problem` (regular checks). */
@@ -328,6 +330,9 @@ export type TicketInfo = {
 	qr: { svg: string, version: number, size: number, large: boolean } | null, warning: string | null,
 }
 
+/** Result of a root backup: the folder and the names of the copied files (root file first). */
+export type RootBackup = { dir: string, files: string[] }
+
 /** Signing in the Rust part; the UI passes the passphrase once to unlock and never keeps it. */
 export interface ISigningService {
 	/** The unlocked roots (refreshed regularly: they lock themselves after 15 minutes without use). */
@@ -337,6 +342,8 @@ export interface ISigningService {
 	createRoot(path: string, profile: "pq" | "classic", passphrase: string): Promise<RootInfo>
 	unlock(path: string, passphrase: string): Promise<RootInfo>
 	lock(path: string): Promise<void>
+	/** Copies a root file with its `.id` and `.revocations` into `dir`; no passphrase needed. */
+	backup(path: string, dir: string): Promise<RootBackup>
 	refresh(): Promise<void>
 	issue(input: IssueInput): Promise<IssuedToken>
 	inspect(token: string, root: string): Promise<TokenInfo>
@@ -344,6 +351,8 @@ export interface ISigningService {
 	revoke(root: string, what: string, block: number, untilMs?: number, out?: string): Promise<Revoked>
 	createTicket(node: string, addrs: string[], staticEk: boolean): Promise<TicketInfo>
 	inspectTicket(ticket: string): Promise<TicketInfo>
+	/** QR code of a text such as an invitation (upper case, alphanumeric mode); null when too long. */
+	qr(text: string): Promise<TicketInfo["qr"]>
 	/** Tokens issued with this app, newest first (kept in the settings). */
 	readonly issued: ReadonlyStore<IssuedEntry[]>
 	/** Removes entries from the list (not the tokens themselves). */
@@ -411,6 +420,10 @@ export interface IRunService {
 	 * when cancelled or without the Rust part. `start` is where it opens, `filter` the file types.
 	 */
 	pickPath(kind: PickKind, start?: string, filter?: PathFilter): Promise<string | undefined>
+	/** A free folder `Documents/Alligator/<name>` (or `<name>-2` …); undefined without the Rust part. */
+	suggestDir(name: string): Promise<string | undefined>
+	/** Copies every file of folder `from` into `to` (missing or empty) and compares the copies. */
+	copyFolder(from: string, to: string): Promise<RootBackup>
 	/** Nodes that start with the app (by path of `node.json`). */
 	readonly autostartNodes: ReadonlyStore<StartInput[]>
 	setNodeAutostart(input: StartInput, on: boolean): Promise<void>
@@ -501,8 +514,8 @@ export type WorkspaceDefinition = {
 
 /** An item of the status bar at the bottom edge of the app. */
 export type StatusItemDefinition = ContentDefinition & {
-	/** "start": left, "end": right. */
-	side: "start" | "end"
+	/** "start": left, "end": right; "bar": at the end of the workspace bar at the top. */
+	side: "start" | "end" | "bar"
 }
 
 /** A toolbar item of a dock, registered with {@link IShellService.addToolbarItem}. */

@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import {
 	Button, Caption1, Field, Input, makeStyles, Popover, PopoverSurface, PopoverTrigger, Text, Textarea, tokens, Tooltip, type ButtonProps, type InputProps,
 } from "@fluentui/react-components"
-import { CopyRegular, EditRegular, EyeOffRegular, EyeRegular } from "@fluentui/react-icons"
+import { CopyRegular, EditRegular, EyeOffRegular, EyeRegular, SparkleRegular } from "@fluentui/react-icons"
 import {
 	AppearanceServiceIdentity, I18nServiceIdentity, NetworkServiceIdentity, NicknameServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
 	type INetworkService, type NodeEntry,
@@ -182,7 +182,7 @@ export function shortId(id: string, keep = 10): string {
 }
 
 /** Copies a text (ID, token, ticket, passphrase) to the clipboard; the click goes no further (list rows). */
-export function CopyButton({ text, disabled }: { text: string, disabled?: boolean }) {
+export function CopyButton({ text, disabled, onCopied }: { text: string, disabled?: boolean, onCopied?: () => void }) {
 	const t = useText()
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	return (
@@ -190,7 +190,7 @@ export function CopyButton({ text, disabled }: { text: string, disabled?: boolea
 			<Button size="small" appearance="subtle" icon={<CopyRegular />} disabled={disabled} onClick={(e) => {
 				e.stopPropagation()
 				void navigator.clipboard.writeText(text).then(
-					() => notifications?.notify({ intent: "success", title: t("signing.copied") }),
+					() => { notifications?.notify({ intent: "success", title: t("signing.copied") }); onCopied?.() },
 					() => notifications?.notify({ intent: "error", title: t("signing.copyFailed") }),
 				)
 			}} />
@@ -325,14 +325,14 @@ export function LongText({ text, label }: { text: string, label: string }) {
 }
 
 /** A short secret (app key) as text: dots until the eye shows it; the button copies it. */
-export function SecretText({ text }: { text: string }) {
+export function SecretText({ text, onCopied }: { text: string, onCopied?: () => void }) {
 	const styles = useViewStyles()
 	const [open, setOpen] = useState(false)
 	return (
 		<span style={{ display: "inline-flex", alignItems: "center", minWidth: 0, maxWidth: "100%" }}>
 			<Text className={styles.mono} data-secret={open ? undefined : ""}>{open ? text : maskSecret(text)}</Text>
 			<EyeButton open={open} onToggle={setOpen} secret />
-			<CopyButton text={text} />
+			<CopyButton text={text} onCopied={onCopied} />
 		</span>
 	)
 }
@@ -349,11 +349,11 @@ export function IdInput(props: Omit<InputProps, "contentAfter"> & { value: strin
 }
 
 /** A field for secrets over several lines (tokens): dots until the eye shows them. */
-export function SecretArea({ value, onChange, label }: { value: string, onChange: (v: string) => void, label?: string }) {
+export function SecretArea({ value, onChange, label, placeholder, rows }: { value: string, onChange: (v: string) => void, label?: string, placeholder?: string, rows?: number }) {
 	const [open, setOpen] = useState(false)
 	return (
 		<div style={{ display: "flex", gap: 4, alignItems: "flex-start" }}>
-			<Textarea value={value} resize="vertical" aria-label={label} spellCheck={false} style={{ flexGrow: 1 }}
+			<Textarea value={value} resize="vertical" aria-label={label} placeholder={placeholder} rows={rows} spellCheck={false} style={{ flexGrow: 1 }}
 				textarea={{ style: open ? undefined : { WebkitTextSecurity: "disc" } as React.CSSProperties }} onChange={(_, d) => onChange(d.value)} />
 			<EyeButton open={open} onToggle={setOpen} secret />
 		</div>
@@ -361,11 +361,27 @@ export function SecretArea({ value, onChange, label }: { value: string, onChange
 }
 
 /** A passphrase field: hidden; the eye shows it in clear text, the button copies it. */
-export function SecretInput(props: Omit<InputProps, "type" | "contentAfter"> & { value: string }) {
-	const [open, setOpen] = useState(false)
+export function SecretInput({ onGenerate, generateLabel, revealed, ...props }: Omit<InputProps, "type" | "contentAfter"> & {
+	value: string
+	/** Shows a button that fills in a generated value (the field then shows it in clear text). */
+	onGenerate?: () => void
+	/** Tooltip of the generate button; default "Generate passphrase". */
+	generateLabel?: string
+	/** Shown in clear text from the start. */
+	revealed?: boolean
+}) {
+	const t = useText()
+	const [open, setOpen] = useState(!!revealed)
 	return (
 		<Input {...props} type={open ? "text" : "password"} autoComplete="off" spellCheck={false}
+			input={{ style: open ? { fontFamily: tokens.fontFamilyMonospace } : undefined }}
 			contentAfter={<>
+				{onGenerate ? (
+					<Tooltip content={generateLabel ?? t("passphrase.generate")} relationship="label">
+						<Button size="small" appearance="transparent" icon={<SparkleRegular />} disabled={props.disabled} data-generate=""
+							onClick={() => { onGenerate(); setOpen(true) }} />
+					</Tooltip>
+				) : null}
 				<EyeButton open={open} onToggle={setOpen} secret />
 				<CopyButton text={props.value} disabled={!props.value} />
 			</>} />

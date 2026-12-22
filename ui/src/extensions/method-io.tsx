@@ -5,7 +5,7 @@
  * Rust part reads and writes them, so they never pass through the UI.
  */
 import { useEffect, useRef, useState } from "react"
-import { Button, Caption1, Field, Input, makeStyles, Radio, RadioGroup, Text, Textarea, tokens } from "@fluentui/react-components"
+import { Button, Caption1, Field, Input, makeStyles, Radio, RadioGroup, Switch, Text, Textarea, tokens } from "@fluentui/react-components"
 import { ArrowDownloadRegular, DocumentArrowUpRegular, PlayRegular, SaveRegular, StopRegular } from "@fluentui/react-icons"
 import {
 	CHUNK_MAX, ConnectionServiceIdentity, I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity,
@@ -25,6 +25,14 @@ import { LiveBadge } from "./peers-panel.tsx"
 import { PathInput } from "./path-input.tsx"
 
 const useStyles = makeStyles({
+	readable: { padding: "8px", backgroundColor: tokens.colorNeutralBackground3, borderRadius: tokens.borderRadiusMedium, maxHeight: "360px", overflow: "auto" },
+	table: {
+		borderCollapse: "collapse", fontSize: tokens.fontSizeBase300,
+		"& th, & td": { textAlign: "left", verticalAlign: "top", padding: "3px 10px 3px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
+		"& th": { fontWeight: tokens.fontWeightSemibold, color: tokens.colorNeutralForeground2, whiteSpace: "nowrap" },
+	},
+	ul: { margin: 0, paddingLeft: "18px" },
+	code: { fontFamily: tokens.fontFamilyMonospace, fontSize: tokens.fontSizeBase200, wordBreak: "break-all" },
 	box: { display: "flex", flexDirection: "column", gap: "6px" },
 	row: { display: "flex", gap: "6px", alignItems: "flex-end", flexWrap: "wrap" },
 	grow: { flexGrow: 1, minWidth: "140px" },
@@ -99,14 +107,51 @@ export function ResultView({ value }: { value: unknown }) {
 	const t = useText()
 	const bytes = bytesIn(value)
 	const hidden = useHideIds()
+	const [json, setJson] = useState(false)
 	const shown = (v: unknown) => hidden ? maskIdsIn(shortenBytes(v)) : shortenBytes(v)
 	return (
 		<Field label={t("methods.result")}>
 			<div className={styles.box}>
-				{bytes.length === 0 || !isBytes(value) ? <pre className={styles.pre} data-result="json">{JSON.stringify(shown(value), null, 2)}</pre> : null}
+				{bytes.length === 0 || !isBytes(value)
+					? json ? <pre className={styles.pre} data-result="json">{JSON.stringify(shown(value), null, 2)}</pre>
+						: <div className={styles.readable} data-result="readable"><Readable value={shown(value)} depth={0} /></div>
+					: null}
 				{bytes.map((b) => <BytesValue key={b.key} label={b.key} hex={b.hex} />)}
+				{bytes.length === 0 || !isBytes(value) ? <Switch checked={json} label={t("methods.asJsonResult")} onChange={(_, d) => setJson(d.checked)} /> : null}
 			</div>
 		</Field>
+	)
+}
+
+/** A value for people: text and numbers as they are, yes/no, lists as lists, records as a table. */
+function Readable({ value, depth }: { value: unknown, depth: number }) {
+	const styles = useStyles()
+	const t = useText()
+	if (value === null || value === undefined) return <Caption1 className={styles.hint}>{t("methods.nothing")}</Caption1>
+	if (typeof value === "boolean") return <Text>{t(value ? "methods.yes" : "methods.no")}</Text>
+	if (typeof value !== "object") return <Text style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{String(value)}</Text>
+	if (depth > 3) return <code className={styles.code}>{JSON.stringify(value)}</code>
+	if (Array.isArray(value)) {
+		if (value.length === 0) return <Caption1 className={styles.hint}>{t("methods.emptyList")}</Caption1>
+		const rows = value.slice(0, 200)
+		const records = rows.every((r) => r !== null && typeof r === "object" && !Array.isArray(r))
+		if (records) {
+			const keys = [...new Set(rows.flatMap((r) => Object.keys(r as object)))].slice(0, 8)
+			return (
+				<table className={styles.table}>
+					<thead><tr>{keys.map((k) => <th key={k}>{k}</th>)}</tr></thead>
+					<tbody>{rows.map((r, i) => <tr key={i}>{keys.map((k) => <td key={k}><Readable value={(r as Record<string, unknown>)[k]} depth={depth + 1} /></td>)}</tr>)}</tbody>
+				</table>
+			)
+		}
+		return <ul className={styles.ul}>{rows.map((r, i) => <li key={i}><Readable value={r} depth={depth + 1} /></li>)}</ul>
+	}
+	const entries = Object.entries(value as Record<string, unknown>)
+	if (entries.length === 0) return <Caption1 className={styles.hint}>{t("methods.nothing")}</Caption1>
+	return (
+		<table className={styles.table}>
+			<tbody>{entries.map(([k, v]) => <tr key={k}><th>{k}</th><td><Readable value={v} depth={depth + 1} /></td></tr>)}</tbody>
+		</table>
 	)
 }
 
