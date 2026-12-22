@@ -61,9 +61,7 @@ pub fn invite_inspect(text: &str, own: Option<&str>) -> Result<String, AppError>
 /// 68.6 "Einem Netz beitreten") and the profile; only used in the Rust part.
 pub fn invite_net(text: &str) -> Result<(String, &'static str), AppError> {
     let inv = parse_invite(text).map_err(|_| app_error("inviteInvalid", &[]))?;
-    let net = inv
-        .net
-        .ok_or_else(|| app_error("inviteNoNet", &[]))?;
+    let net = inv.net.ok_or_else(|| app_error("inviteNoNet", &[]))?;
     let profile = if peer_id_profile(&inv.peer_id) == Profile::Classic {
         "classic"
     } else {

@@ -43,8 +43,10 @@ pub fn forward(dir: &Path, link: &str) -> bool {
         return false;
     };
     let mut parts = text.split_whitespace();
-    let (Some(port), Some(secret)) = (parts.next().and_then(|p| p.parse::<u16>().ok()), parts.next())
-    else {
+    let (Some(port), Some(secret)) = (
+        parts.next().and_then(|p| p.parse::<u16>().ok()),
+        parts.next(),
+    ) else {
         return false;
     };
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
@@ -53,8 +55,7 @@ pub fn forward(dir: &Path, link: &str) -> bool {
     };
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
-    if s
-        .write_all(format!("{secret}\n{}\n", link.trim()).as_bytes())
+    if s.write_all(format!("{secret}\n{}\n", link.trim()).as_bytes())
         .is_err()
     {
         return false;
@@ -192,7 +193,11 @@ mod sys {
         let k = key(scheme);
         set(&k, None, "URL:Alligator")?;
         set(&k, Some("URL Protocol"), "")?;
-        set(&format!(r"{k}\DefaultIcon"), None, &format!("\"{}\",0", exe.display()))?;
+        set(
+            &format!(r"{k}\DefaultIcon"),
+            None,
+            &format!("\"{}\",0", exe.display()),
+        )?;
         set(
             &format!(r"{k}\shell\open\command"),
             None,
