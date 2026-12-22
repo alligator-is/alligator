@@ -416,6 +416,41 @@ async fn peer_found_only_via_lookup_loopback_only_with_dial_loopback() {
     assert_eq!(r, text("via lookup"));
 }
 
+#[tokio::test]
+async fn connect_false_searches_nothing_only_the_hints() {
+    // "connect": false: the manager searches nothing, only the application's hints (VM19)
+    let b = announced("off-b", 2, json!({}), &["echo"], RunOptions::default()).await;
+    let c = node("off-c", 4, json!({}), &["echo"], RunOptions::default()).await;
+    let loopback = RunOptions {
+        dial_loopback: true,
+        ..Default::default()
+    };
+    let off = node(
+        "off-o",
+        6,
+        json!({"connect": false}),
+        &["echo", "$lookup"],
+        loopback,
+    )
+    .await;
+    node_dial(&c.n, &b.n.peer_id, &[addr_of(&b.n)])
+        .await
+        .unwrap(); // C knows B
+    node_dial(&off.n, &c.n.peer_id, &[addr_of(&c.n)])
+        .await
+        .unwrap();
+    let r = node_connect(&off.n, &b.n.peer_id, &ConnectOptions::default()).await;
+    no_address(r);
+    let hint = ConnectOptions {
+        addrs: vec![addr_of(&b.n)],
+        timeout: None,
+    };
+    let r = node_call(&off.n, &b.n.peer_id, "echo", vec![text("hint")], &hint)
+        .await
+        .unwrap();
+    assert_eq!(r, text("hint"));
+}
+
 /// Small pkarr relay on loopback: stores what comes with PUT, gives it with GET.
 async fn pkarr_relay() -> String {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

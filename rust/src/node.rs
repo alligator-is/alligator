@@ -235,6 +235,15 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     };
     let seed: &'static [u8; 32] = Box::leak(Box::new(n.seed));
     let identity = create_identity(seed, profile).map_err(|e| e.to_string())?;
+    // not the own peer ID in connect.keep (PLANUNG VM9); the checker alone does not know it
+    if let Some(k) = &c.connect
+        && let Some(i) = k
+            .keep
+            .iter()
+            .position(|x| crate::config::keep_peer(x).as_ref() == Some(&identity.peer_id))
+    {
+        return Err(format!("connect.keep[{i}]: the own peer ID (format)"));
+    }
     let limits = AuthorizerLimits {
         facts: l("datalogFacts") as u64,
         iterations: l("datalogIterations") as u64,

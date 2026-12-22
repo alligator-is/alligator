@@ -10,7 +10,7 @@ use crate::manifest::{
 };
 use crate::rpc::{CODE_CONNECTION_LOST, CODE_INTERNAL, CODE_SCHEMA, FIRST_APP_ERROR_CODE, RpcConn};
 use crate::stream::{Stream, stream_recv, stream_send};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -173,7 +173,13 @@ pub struct Service {
     pub results: HashMap<u64, Value>,
     /// `timeoutS` per method from the description (SPEC 4, 7.2): `None` = no limit.
     pub timeouts: HashMap<u64, Option<Duration>>,
+    /// Methods whose open calls trigger no `$ping` (`node.conn.hold`, PLANUNG VM10).
+    pub quiet: HashSet<u64>,
 }
+
+/// Methods whose open calls hold the connection without being a sign of life: no `$ping`
+/// for them (PLANUNG VM10).
+pub const QUIET_METHODS: [&str; 1] = [crate::hold::HOLD_NAME];
 
 /// Checks the methods and builds manifest and hash (streams only with kind 1 to 3).
 pub fn create_service(
@@ -209,7 +215,11 @@ pub fn create_service(
     let mut items = HashMap::new();
     let mut results = HashMap::new();
     let mut timeouts = HashMap::new();
+    let mut quiet = HashSet::new();
     for m in methods {
+        if QUIET_METHODS.contains(&m.name.as_str()) {
+            quiet.insert(m.id);
+        }
         if let Some(Value::Map(d)) = &m.describe {
             for (k, s) in d {
                 match k {
@@ -244,5 +254,6 @@ pub fn create_service(
         items,
         results,
         timeouts,
+        quiet,
     }))
 }

@@ -48,6 +48,8 @@ pub struct PeerRecord {
     pub address: String,
     pub since: i64,
     pub direction: &'static str,
+    /// the peer is in `connect.keep` (PLANUNG VM18)
+    pub keep: bool,
 }
 
 type Watcher = Box<dyn Fn(&PeerRecord, Option<i64>) + Send>;
@@ -74,10 +76,18 @@ pub struct AdminState {
     pub relays: Mutex<Vec<(String, bool)>>,
     /// Groups of the own tokens, valid against the own roots (PLANUNG 4e.6); in admin.status.
     pub groups: Mutex<Option<GroupsFn>>,
+    /// Is the peer in `connect.keep` (PLANUNG VM18, `keep` in admin.peers)?
+    pub kept: Mutex<Option<KeptFn>>,
+    /// The kept peers and their state, only with `connect.keep` (VM18, in admin.status).
+    pub keep: Mutex<Option<KeepFn>>,
 }
 
 /// Returns the groups of the own tokens (for admin.status).
 pub type GroupsFn = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
+/// Tells whether a peer is kept (for admin.peers).
+pub type KeptFn = Arc<dyn Fn(&PeerId) -> bool + Send + Sync>;
+/// Returns the kept peers and their state (for admin.status).
+pub type KeepFn = Arc<dyn Fn() -> Vec<crate::connmgr::KeptStatus> + Send + Sync>;
 
 pub fn create_admin(
     peer_id: PeerId,
@@ -99,6 +109,8 @@ pub fn create_admin(
         reach: Mutex::new(("unknown", Vec::new())),
         relays: Mutex::new(Vec::new()),
         groups: Mutex::new(None),
+        kept: Mutex::new(None),
+        keep: Mutex::new(None),
     })
 }
 
@@ -130,6 +142,8 @@ pub fn track_conn_as(
     let Some(peer) = c.peer.clone() else {
         return;
     };
+    let kept = s.kept.lock().unwrap().clone();
+    let keep = kept.is_some_and(|f| f(&peer));
     let id = {
         let mut g = s.conns.lock().unwrap();
         let id = g.next_id;
@@ -146,6 +160,7 @@ pub fn track_conn_as(
             },
             since: now_ms(),
             direction,
+            keep,
         };
         for (_, f) in &g.watchers {
             f(&r, None);
@@ -183,6 +198,7 @@ pub fn admin_status(s: &AdminState) -> Value {
     let reach = s.reach.lock().unwrap().clone();
     let relays = s.relays.lock().unwrap().clone();
     let groups = s.groups.lock().unwrap().clone().map(|f| f());
+    let keep = s.keep.lock().unwrap().clone().map(|f| f());
     let profile = match s.profile {
         Profile::Classic => "classic",
         Profile::Pq => "pq",
@@ -234,8 +250,29 @@ pub fn admin_status(s: &AdminState) -> Value {
                 Value::Array(g.into_iter().map(Value::Text).collect()),
             )
         }))
+        .chain(keep.map(|k| {
+            (
+                text("keep"),
+                Value::Array(k.iter().map(kept_value).collect()),
+            )
+        }))
         .collect(),
     )
+}
+
+/// A kept peer in admin.status (VM18): peer ID in text form, state, `retryInS` while waiting.
+fn kept_value(k: &crate::connmgr::KeptStatus) -> Value {
+    let mut m = vec![
+        (
+            text("peer"),
+            Value::Text(crate::identity::peer_id_text(&k.peer)),
+        ),
+        (text("state"), text(k.state)),
+    ];
+    if let Some(s) = k.retry_in_s {
+        m.push((text("retryInS"), Value::Int(s as i128)));
+    }
+    Value::Map(m)
 }
 
 /// Item of admin.peers; `end` only in the live stream, when the connection is closed.
@@ -251,7 +288,7 @@ pub fn peer_value(r: &PeerRecord, end: Option<i64>) -> Value {
         (text("since"), Value::Int(r.since as i128)),
         (text("direction"), text(r.direction)),
         (text("open-calls"), Value::Int(open as i128)),
-        // over a relay or direct (VM6b); kept peers follow in 4f.5
+        // over a relay or direct (VM6b); kept peer (VM18)
         (
             text("via"),
             text(if r.address == "relay" {
@@ -260,7 +297,7 @@ pub fn peer_value(r: &PeerRecord, end: Option<i64>) -> Value {
                 "direct"
             }),
         ),
-        (text("keep"), Value::Bool(false)),
+        (text("keep"), Value::Bool(r.keep)),
     ];
     if let Some(e) = end {
         m.push((text("end"), Value::Int(e as i128)));

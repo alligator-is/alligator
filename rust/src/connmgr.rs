@@ -6,27 +6,30 @@
 //! it collects addresses from all sources and dials them in the race with supply (4f.3,
 //! `discover.rs`). After a failed setup it waits per peer, 1 s doubled up to 5 min ±20 %,
 //! and answers `Backoff` without network traffic until then, unless there are new hints
-//! (4f.4, VM8). Kept peers (4f.5) follow in a later step.
+//! (4f.4, VM8). Kept peers (4f.5, VM9, VM10) are set up at once, held with `node.conn.hold`
+//! and set up again after a loss: after 1 s ±20 %, after `$goaway` at once, after a failure
+//! when the waiting time is over.
 //!
 //! Same in TS (connmgr.ts) and Go (connmgr.go).
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use tokio::sync::watch;
 
 use crate::cbor::Value;
-use crate::dial_limits::{Random, backoff_delay, system_random};
+use crate::dial_limits::{BACKOFF_MIN, Random, backoff_delay, system_random, with_jitter};
 use crate::discover::Clock;
+use crate::hold::{Hold, hold_end, open_hold};
 use crate::identity::PeerId;
 use crate::pool::{Pool, PoolError, dial_fn, new_pool, pool_all, pool_conns, pool_peek, preferred};
 use crate::rpc::{
-    CODE_GOING_AWAY, CODE_UNREACHABLE, CallError, DEFAULT_DRAIN_GRACE, GOAWAY_END, RpcConn,
-    call_error, close_rpc, goaway_rpc, invoke_name, rpc_closed, rpc_done, rpc_relayed,
-    set_on_going_away,
+    CODE_GOING_AWAY, CODE_UNREACHABLE, CallError, DEFAULT_DRAIN_GRACE, GOAWAY_END, GOAWAY_IDLE,
+    GOAWAY_LIMIT, RpcConn, call_error, close_rpc, goaway_reason, goaway_rpc, going_away,
+    invoke_name, rpc_closed, rpc_done, rpc_relayed, set_on_going_away,
 };
 use crate::transport::TransportError;
 
@@ -119,6 +122,37 @@ pub(crate) struct ManagerOptions {
     pub(crate) now: Option<Clock>,
     pub(crate) random: Option<Random>,
     pub(crate) seq_of: Option<SeqOf>,
+    /// Search addresses (VM4); `Some(false)` with `"connect": false`: only the application's
+    /// hints (VM19). Default on.
+    pub(crate) search: Option<bool>,
+}
+
+/// A kept peer (VM9): its hints (from a ticket), the hold on its preferred connection (VM10)
+/// and a pending new setup after a loss.
+pub struct Kept {
+    pub peer: PeerId,
+    pub hints: Vec<Vec<u8>>,
+    state: Mutex<KeptState>,
+}
+
+#[derive(Default)]
+struct KeptState {
+    hold: Option<Hold>,
+    /// the next setup after a loss (1 s ±20 %)
+    retry: Option<tokio::task::AbortHandle>,
+    /// lost without `$goaway`, or a failure without waiting time: wait 1 s first
+    lost: bool,
+    /// an own setup for the kept peer runs
+    connecting: bool,
+}
+
+/// State of a kept peer for `admin.status` (VM18): one of the `PEER_*` and, while waiting
+/// after a failure, the seconds until the next try.
+#[derive(Clone, Debug)]
+pub struct KeptStatus {
+    pub peer: PeerId,
+    pub state: &'static str,
+    pub retry_in_s: Option<u64>,
 }
 
 struct Outer {
@@ -136,6 +170,8 @@ struct ManagerState {
 
 /// The pool of a node and what it dials.
 pub struct Manager {
+    /// itself, for the tasks of kept peers
+    me: Weak<Manager>,
     pub(crate) pool: Pool,
     dial: OnceLock<ManagerDial>,
     on_peer: Option<OnPeer>,
@@ -145,11 +181,16 @@ pub struct Manager {
     now: Clock,
     random: Random,
     seq_of: SeqOf,
+    /// search addresses (VM4); off with `"connect": false` (VM19)
+    search: bool,
+    /// kept peers in the order of `connect.keep` (VM9)
+    keep: Mutex<Vec<Arc<Kept>>>,
 }
 
 pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
     let no_dial = dial_fn(|_| async { Err::<RpcConn, _>(ConnectError::NoAddress) });
-    Arc::new(Manager {
+    Arc::new_cyclic(|me| Manager {
+        me: me.clone(),
         pool: new_pool(self_id, no_dial, None),
         dial: OnceLock::new(),
         on_peer: o.on_peer,
@@ -164,6 +205,8 @@ pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
         }),
         random: o.random.unwrap_or_else(|| Arc::new(system_random)),
         seq_of: o.seq_of.unwrap_or_else(|| Arc::new(|_| None)),
+        search: o.search.unwrap_or(true),
+        keep: Mutex::default(),
     })
 }
 
@@ -254,8 +297,20 @@ fn peer_state(m: &Manager, peer: &PeerId) -> &'static str {
     PEER_IDLE
 }
 
-/// Tells `on_peer` a changed state; one at a time.
+/// Tells `on_peer` a changed state; one at a time. A kept peer looks whether it must act.
 fn report(m: &Manager, peer: &PeerId) {
+    let kept = m
+        .keep
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|k| &k.peer == peer)
+        .cloned();
+    if let (Some(k), Some(me), Ok(rt)) =
+        (kept, m.me.upgrade(), tokio::runtime::Handle::try_current())
+    {
+        rt.spawn(async move { keep_tick(&me, &k) });
+    }
     let mut g = m.state.lock().unwrap();
     let s = peer_state(m, peer);
     let last = g.states.get(peer).copied().unwrap_or(PEER_IDLE);
@@ -332,7 +387,157 @@ pub(crate) async fn manager_connect(
     peer: &PeerId,
     o: &ConnectOptions,
 ) -> Result<RpcConn, ConnectError> {
-    connect_with(m, peer, o, true).await
+    connect_with(m, peer, o, m.search).await
+}
+
+/// Keeps `peer` connected (VM9): sets it up now and holds it; after a loss again, without
+/// anyone asking. `hints` are dialed first (addresses of a ticket). Needs a Tokio runtime.
+pub(crate) fn manager_keep(m: &Arc<Manager>, peer: PeerId, hints: Vec<Vec<u8>>) {
+    let k = {
+        let mut g = m.keep.lock().unwrap();
+        if g.iter().any(|k| k.peer == peer) {
+            return;
+        }
+        let k = Arc::new(Kept {
+            peer,
+            hints,
+            state: Mutex::default(),
+        });
+        g.push(k.clone());
+        k
+    };
+    keep_tick(m, &k);
+}
+
+/// Keeps the peers of `connect.keep` (VM9), each a peer ID or a ticket whose addresses are
+/// hints.
+pub(crate) fn manager_keep_all(m: &Arc<Manager>, keep: &[String]) {
+    for k in keep {
+        if let Some(peer) = crate::config::keep_peer(k) {
+            manager_keep(m, peer, crate::config::keep_hints(k));
+        }
+    }
+}
+
+/// Shows the kept peers in the admin API (VM18): `keep` in admin.peers, with `status` also
+/// their state in admin.status.
+pub(crate) fn keep_admin(admin: &crate::admin::AdminState, m: &Arc<Manager>, status: bool) {
+    let w = Arc::downgrade(m);
+    *admin.kept.lock().unwrap() = Some(Arc::new(move |peer: &PeerId| {
+        w.upgrade().is_some_and(|m| manager_kept(&m, peer))
+    }));
+    if status {
+        let w = Arc::downgrade(m);
+        *admin.keep.lock().unwrap() = Some(Arc::new(move || {
+            w.upgrade()
+                .map(|m| manager_keep_status(&m))
+                .unwrap_or_default()
+        }));
+    }
+}
+
+/// Is `peer` a kept peer (VM18, `keep` in `admin.peers`)?
+pub(crate) fn manager_kept(m: &Manager, peer: &PeerId) -> bool {
+    m.keep.lock().unwrap().iter().any(|k| &k.peer == peer)
+}
+
+/// State of the kept peers for `admin.status` (VM18): peer, state, seconds until the next try.
+pub(crate) fn manager_keep_status(m: &Manager) -> Vec<KeptStatus> {
+    let list = m.keep.lock().unwrap().clone();
+    list.iter()
+        .map(|k| {
+            let state = peer_state(m, &k.peer);
+            let retry_in_s = (state == PEER_BACKOFF)
+                .then(|| waiting(m, &k.peer))
+                .flatten()
+                .map(|d| d.as_millis().div_ceil(1000) as u64);
+            KeptStatus {
+                peer: k.peer.clone(),
+                state,
+                retry_in_s,
+            }
+        })
+        .collect()
+}
+
+/// What a kept peer needs now: a hold on its preferred connection, or a new setup. After a
+/// loss without `$goaway` or an idle close it waits 1 s ±20 % (state table), after a failure
+/// or a `$goaway` for a limit until the waiting time is over (the timer of `failed` reports
+/// then).
+fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
+    if m.pool.state.lock().unwrap().closed
+        || !m.keep.lock().unwrap().iter().any(|x| Arc::ptr_eq(x, k))
+    {
+        return;
+    }
+    let best = pool_peek(&m.pool, &k.peer);
+    let mut g = k.state.lock().unwrap();
+    if let Some(best) = best {
+        if g.hold.as_ref().is_none_or(|h| !Arc::ptr_eq(&h.conn, &best)) {
+            if let Some(h) = g.hold.take() {
+                hold_end(&h);
+            }
+            g.hold = Some(open_hold(&best));
+        }
+        return;
+    }
+    // The held connection ended. Lost without $goaway, or closed as idle (a refused hold):
+    // again after 1 s ±20 %. A limit of the other side counts as a failure with a waiting
+    // time, else a peer that closes at once would be dialed without pause. Other reasons
+    // (end, duplicate, direct): at once.
+    let ended = g
+        .hold
+        .as_ref()
+        .filter(|h| rpc_closed(&h.conn) || going_away(&h.conn))
+        .map(|h| goaway_reason(&h.conn));
+    if let Some(reason) = ended {
+        if reason == Some(GOAWAY_LIMIT) {
+            failed(m, &k.peer, &k.hints);
+        } else {
+            g.lost = reason.is_none_or(|r| r == GOAWAY_IDLE);
+        }
+        if let Some(h) = g.hold.take() {
+            hold_end(&h);
+        }
+    }
+    let dialing = m.pool.state.lock().unwrap().dialing.contains_key(&k.peer);
+    if dialing || g.retry.is_some() || g.connecting || waiting(m, &k.peer).is_some() {
+        return;
+    }
+    if g.lost {
+        g.lost = false;
+        let delay = with_jitter(BACKOFF_MIN, m.random.as_ref());
+        let (w, k2) = (Arc::downgrade(m), k.clone());
+        g.retry = Some(
+            tokio::spawn(async move {
+                tokio::time::sleep(delay).await;
+                k2.state.lock().unwrap().retry = None;
+                if let Some(m) = w.upgrade() {
+                    keep_tick(&m, &k2);
+                }
+            })
+            .abort_handle(),
+        );
+        return;
+    }
+    g.connecting = true;
+    let (m, k) = (m.clone(), k.clone());
+    tokio::spawn(async move {
+        let o = ConnectOptions {
+            addrs: k.hints.clone(),
+            timeout: None,
+        };
+        let r = connect_with(&m, &k.peer, &o, m.search).await;
+        {
+            let mut g = k.state.lock().unwrap();
+            g.connecting = false;
+            // no waiting time from this failure (e.g. Limit): again in 1 s ±20 %
+            if r.is_err() && waiting(&m, &k.peer).is_none() {
+                g.lost = true;
+            }
+        }
+        keep_tick(&m, &k);
+    });
 }
 
 async fn connect_with(
@@ -516,6 +721,15 @@ pub(crate) fn manager_close(m: &Manager) -> Vec<RpcConn> {
     for b in m.backoff.lock().unwrap().values() {
         if let Some(t) = &b.timer {
             t.abort();
+        }
+    }
+    for k in m.keep.lock().unwrap().iter() {
+        let mut g = k.state.lock().unwrap();
+        if let Some(t) = g.retry.take() {
+            t.abort();
+        }
+        if let Some(h) = g.hold.take() {
+            hold_end(&h);
         }
     }
     let all = pool_all(&m.pool);

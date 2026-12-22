@@ -19,8 +19,8 @@ use crate::admin::{ADMIN_IDS, admin_methods, create_admin, track_conn};
 use crate::admin_write::{ADMIN_WRITE_IDS, admin_write_methods};
 use crate::config::load_node_config;
 use crate::connmgr::{
-    ConnectError, ConnectOptions, Manager, ManagerOptions, manager_add, manager_close,
-    manager_close_wait, manager_set_dial, new_manager,
+    ConnectError, ConnectOptions, Manager, ManagerOptions, keep_admin, manager_add, manager_close,
+    manager_close_wait, manager_keep_all, manager_set_dial, new_manager,
 };
 use crate::hello::Hello;
 use crate::identity::{PeerId, peer_id_text};
@@ -59,6 +59,9 @@ pub struct RunOptions {
     pub random: Option<crate::dial_limits::Random>,
     /// Tests only: also dial loopback addresses from foreign records (SPEC 2 forbids it).
     pub dial_loopback: bool,
+    /// Tests only: `$ping` after this long without a message while calls are open (default
+    /// 30 s, SPEC 4).
+    pub ping_after: Option<std::time::Duration>,
     /// Tests only: mDNS by unicast instead of multicast.
     pub mdns_test: Option<MdnsTest>,
 }
@@ -435,6 +438,9 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         // hole punching over a relay (13.4, PLANUNG P1)
         methods.extend(crate::punch::punch_methods(p.clone()));
     }
+    // holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
+    let holds = crate::hold::create_holds(crate::config::limit(&c.limits, "holds") as usize);
+    methods.extend(crate::hold::hold_methods(&holds, crate::hold::HOLD_ID));
     let svc = create_service(methods).map_err(|e| e.to_string())?;
 
     let random = opts
@@ -454,8 +460,13 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                     crate::addrrecord::get_address_record(&mut book, peer, now()).map(|r| r.1.seq)
                 })
             }),
+            // "connect": false: no search, only the application's hints (VM19)
+            search: Some(c.connect.is_some()),
         },
     );
+    // kept peers (VM18): `keep` in admin.peers, their state in admin.status
+    let keep = c.connect.as_ref().map(|k| k.keep.clone());
+    keep_admin(&admin, &mgr, keep.as_ref().is_some_and(|k| !k.is_empty()));
     // own dialing: concurrent attempts and attempts per target IP (VM17)
     let dial_limits = crate::dial_limits::create_dial_limits(
         crate::config::limit(&c.limits, "dials") as usize,
@@ -464,10 +475,15 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     );
     let rpc = {
         let (setup, hook, skip) = (setup.clone(), opts.on_handler_error, opts.skip_output_check);
-        Arc::new(move || RpcConfig {
-            on_handler_error: hook.clone(),
-            check_output: !skip,
-            ..node_rpc_config(&setup)
+        let ping_after = opts.ping_after;
+        Arc::new(move || {
+            let base = node_rpc_config(&setup);
+            RpcConfig {
+                on_handler_error: hook.clone(),
+                check_output: !skip,
+                ping_after: ping_after.or(base.ping_after),
+                ..base
+            }
         }) as Arc<dyn Fn() -> RpcConfig + Send + Sync>
     };
     let on_conn = {
@@ -599,6 +615,8 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }
         let _ = parts_cell.set(parts.clone());
         n.parts = Some(parts.clone());
+        // kept peers (VM9): set up now and held; a ticket's addresses are hints
+        manager_keep_all(&mgr, keep.as_deref().unwrap_or_default());
         // renew tokens of invitations (EL17)
         let attempts = n.renew_attempts.clone();
         n.tasks.push(tokio::spawn(async move {
@@ -655,6 +673,8 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         )));
         // relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
         *admin.relays.lock().unwrap() = c.relay_use.iter().map(|t| (t.clone(), false)).collect();
+        // the connection to the relay from the manager (4f.5), like dialing over it (VM6c);
+        // started once the manager can dial
         if !record.relays.is_empty() {
             let mut cfg = node_cfg();
             let (admin2, mgr2) = (admin.clone(), mgr.clone());
@@ -664,19 +684,11 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 manager_add(&mgr2, &conn);
             }));
             let relayed = crate::limits::start_node(svc.clone(), cfg);
-            let hello = Hello {
-                features: c.metadata as u64,
-                manifest_hash: svc.manifest_hash.clone(),
-                ..Hello::default()
-            };
             for i in 0..record.relays.len() {
                 n.tasks.push(tokio::spawn(crate::run_reach::relay_loop(
                     record.clone(),
                     i,
-                    svc.clone(),
-                    rpc.clone(),
                     relayed.clone(),
-                    hello.clone(),
                     mgr.clone(),
                 )));
             }

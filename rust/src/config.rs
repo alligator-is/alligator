@@ -6,6 +6,7 @@ use serde_json::{Map, Value as J, json};
 
 pub use crate::config_access::*;
 pub use crate::config_check::*;
+pub use crate::config_connect::*;
 pub use crate::config_init::*;
 pub use crate::config_load::*;
 pub use crate::config_values::*;
@@ -14,7 +15,7 @@ pub use crate::config_values::*;
 pub type NodeLimits = [i64; LIMITS.len()];
 
 /// Name, default, minimum, maximum of each limit (default = recommendation from SPEC 9.2).
-pub const LIMITS: [(&str, i64, i64, i64); 19] = [
+pub const LIMITS: [(&str, i64, i64, i64); 20] = [
     ("connections", 1024, 1, 1_000_000),
     ("connectionsPerPeer", 4, 1, 1024),
     ("connectionsPerIp", 16, 1, 65_536),
@@ -37,6 +38,8 @@ pub const LIMITS: [(&str, i64, i64, i64); 19] = [
     ("dialsPerIp", 10, 1, 1000),
     // fetches of the static key (4.1) per IP (IPv6 /64) and minute when accepting (9.2, Q9)
     ("keyFetchesPerIp", 10, 1, 10_000),
+    // open `node.conn.hold` in the node (PLANUNG VM10); 0 = none
+    ("holds", 256, 0, 65_536),
 ];
 
 /// Value of a limit by name.
@@ -71,13 +74,23 @@ pub struct MdnsConfig {
     pub ask: bool,
 }
 
-/// `"connect"` (PLANUNG 71, VM4): where the connection manager looks for a peer's addresses,
-/// `pkarr` at the relays in `pkarr`, `lookup` with `$lookup` at connected peers. In
-/// `node.json` `true`, `false` or an object; missing entries are `true`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// `"connect"` (PLANUNG 71, VM4, VM9): where the connection manager looks for a peer's
+/// addresses, `pkarr` at the relays in `pkarr`, `lookup` with `$lookup` at connected peers,
+/// and the peers it keeps connected all the time, each a peer ID in text form (11.2) or a
+/// ticket `alg1…` (2). In `node.json` `true`, `false` or an object; missing entries have
+/// their default.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectConfig {
     pub pkarr: bool,
     pub lookup: bool,
+    pub keep: Vec<String>,
+}
+
+impl ConnectConfig {
+    /// As JSON, as in `vectors/config.json`.
+    pub fn to_json(&self) -> J {
+        json!({"pkarr": self.pkarr, "lookup": self.lookup, "keep": self.keep})
+    }
 }
 
 /// What tokens of a root may do on this node (PLANUNG BR2): method prefixes and groups.
@@ -265,8 +278,10 @@ pub struct NodeConfigFile {
     pub trust_groups_from: Option<Vec<String>>,
     /// mDNS in the LAN (SPEC 2, PLANUNG VM22): answer and ask; default off.
     pub mdns: MdnsConfig,
-    /// Sources of the connection manager (PLANUNG VM4); default all on.
-    pub connect: ConnectConfig,
+    /// The connection manager (PLANUNG VM4, VM9, VM19): sources and kept peers; default all
+    /// sources on, no kept peers. `None` (`"connect": false`): it searches nothing and dials
+    /// only the application's hints.
+    pub connect: Option<ConnectConfig>,
     /// pkarr relays (SPEC 2); empty = off (default, 14.2).
     pub pkarr: Vec<String>,
     /// Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`.
@@ -350,7 +365,7 @@ impl NodeConfigFile {
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "trustGroupsFrom": self.trust_groups_from, "mdns": {"answer": self.mdns.answer, "ask": self.mdns.ask},
-            "connect": {"pkarr": self.connect.pkarr, "lookup": self.connect.lookup}, "pkarr": self.pkarr,
+            "connect": self.connect.as_ref().map_or(J::Bool(false), ConnectConfig::to_json), "pkarr": self.pkarr,
             "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "use": self.relay_use},
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h))),
             "invite": self.invite.as_ref().map_or(J::Null, InviteConfig::to_json),

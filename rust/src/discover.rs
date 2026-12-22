@@ -452,12 +452,12 @@ pub(crate) fn node_find_settings(
         mdns: c.mdns.ask,
         mdns_to: test.to,
         mdns_timeout: test.timeout_ms.map(std::time::Duration::from_millis),
-        pkarr: if c.connect.pkarr && c.metadata != 2 {
+        pkarr: if c.connect.as_ref().is_some_and(|k| k.pkarr) && c.metadata != 2 {
             c.pkarr.clone()
         } else {
             Vec::new()
         },
-        lookup: c.connect.lookup,
+        lookup: c.connect.as_ref().is_some_and(|k| k.lookup),
         relay_peers: c
             .relay_use
             .iter()

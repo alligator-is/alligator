@@ -142,6 +142,7 @@ pub(crate) fn new_entry(
             out_fault: None,
             slot,
             send_timeout: None,
+            quiet: false,
         }),
         changed: watch::Sender::new(0),
     })
@@ -296,7 +297,12 @@ pub(crate) fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -
         Handler::Stream(..) => None,
         _ => c.handler_timeout,
     });
-    e.data.lock().unwrap().send_timeout = limit.flatten();
+    {
+        let mut d = e.data.lock().unwrap();
+        d.send_timeout = limit.flatten();
+        // an open hold triggers no $ping (PLANUNG VM10)
+        d.quiet = c.service.quiet.contains(&method);
+    }
     // The handler runs in its own task: cancellation via its AbortHandle, a crash
     // (panic) results in 500.
     let fut = match h {
