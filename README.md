@@ -112,8 +112,10 @@ Acceptance of the app (it clicks through the real app): `cd ui && npm run accept
 | 3, 3b | Biscuit rights, revocation, audit log; admin API, local transport, schemas, privacy | done |
 | 4 | multiaddrs, address records, tickets, `$lookup`, mDNS, pkarr | done |
 | 4b | NAT: observed address, reachability, relays, hole punching, port mapping, IPv6, WebSocket | done |
-| 4c | invitations: format, create, redeem, confirm, mutual, renew, own devices | protocol done; command and app in progress |
+| 4c | invitations: format, create, redeem, confirm, mutual, renew, own devices | protocol, command and app done; acceptance open |
+| 4d | own DHT | planned |
 | 4e | load balancing, load reports, groups and zones | done |
+| 4f | connection manager: `$goaway`, node pool, finding addresses, lasting peers | `$goaway` and node pool done; rest open |
 | 5 | desktop app, installer, signed updates, acceptance in the real app | done |
 
 The detailed progress log is in German, in [README.de.md](README.de.md#stand).
