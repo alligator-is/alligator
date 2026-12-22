@@ -83,6 +83,12 @@ async fn balanced_call(
     admin::balanced_call(&c, &method, &args, needs.as_deref(), mode, key).await
 }
 
+/// Roots whose tokens confirm the groups and zones of nodes (PLANUNG 4e.6); the number taken.
+#[tauri::command]
+fn group_roots(c: State<'_, Connections>, roots: Vec<String>) -> usize {
+    admin::set_group_roots(&c, &roots)
+}
+
 #[tauri::command]
 async fn describe(c: State<'_, Connections>, id: u32) -> Result<String, AppError> {
     admin::describe(&c, id).await
@@ -532,6 +538,7 @@ pub fn run() {
             describe,
             candidates,
             balanced_call,
+            group_roots,
             open_stream,
             close_stream,
             save_bytes,

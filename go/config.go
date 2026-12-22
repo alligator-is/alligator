@@ -41,28 +41,103 @@ type NodeLimits struct {
 	AdmissionS int64 `json:"admissionS"`
 }
 
-// MaxRootGroups: most groups in the scope of a root (PLANUNG 68, EL3).
-const MaxRootGroups = 16
+// RootScope is what tokens of a root may do on this node (PLANUNG BR2): method prefixes and
+// groups.
+type RootScope struct {
+	Prefixes []string `json:"prefixes"`
+	Groups   []string `json:"groups"`
+}
 
-// RootEntry is an entry of roots in node.json: a root ID in text form, or with Groups a
-// root with a scope, whose tokens grant only these groups and never admin.* (EL3).
-// In JSON a string or {"id", "groups"}.
+// RootEntry is a root in "roots": its ID in text form, with a scope only if restricted
+// (PLANUNG BR1). In JSON an unrestricted root is text, a restricted one an object.
 type RootEntry struct {
-	ID     string
-	Groups []string
+	ID    string
+	Scope *RootScope
 }
 
-type rootEntryJSON struct {
-	ID     string   `json:"id"`
-	Groups []string `json:"groups"`
-}
-
-// MarshalJSON writes a root without a scope as a string, one with a scope as an object.
+// MarshalJSON writes the checked form of BR1.
 func (e RootEntry) MarshalJSON() ([]byte, error) {
-	if e.Groups == nil {
+	if e.Scope == nil {
 		return json.Marshal(e.ID)
 	}
-	return json.Marshal(rootEntryJSON(e))
+	return json.Marshal(map[string]any{"id": e.ID, "scope": e.Scope})
+}
+
+// MaxScopeEntries: at most this many prefixes and groups in a scope (PLANUNG BR3).
+const MaxScopeEntries = 32
+
+// RootIDs returns the IDs of the root entries in text form.
+func RootIDs(roots []RootEntry) []string {
+	out := make([]string, len(roots))
+	for i, r := range roots {
+		out[i] = r.ID
+	}
+	return out
+}
+
+// CheckRootScope checks a scope (PLANUNG BR3); nil = unrestricted. Findings go to add with
+// paths below path; ok is false on an error.
+func CheckRootScope(v any, path string, add func(path, code, msg string)) (scope *RootScope, ok bool) {
+	if v == nil {
+		return nil, true
+	}
+	m, isMap := v.(map[string]any)
+	if !isMap {
+		add(path, "type", "scope must be an object")
+		return nil, false
+	}
+	ok = true
+	for k := range m {
+		if k != "prefixes" && k != "groups" {
+			add(path+"."+k, "unknown", fmt.Sprintf("unknown key \"%s\"", k))
+			ok = false
+		}
+	}
+	names := func(key string, valid func(string) bool) []string {
+		out := []string{}
+		l, present := m[key]
+		p := path + "." + key
+		if !present {
+			return out
+		}
+		arr, isArr := l.([]any)
+		if !isArr {
+			add(p, "type", fmt.Sprintf("\"%s\" must be a list", key))
+			ok = false
+			return out
+		}
+		if len(arr) > MaxScopeEntries {
+			add(p, "range", fmt.Sprintf("at most %d entries", MaxScopeEntries))
+			ok = false
+		}
+		seen := map[string]bool{}
+		for j, x := range arr {
+			s, isStr := x.(string)
+			jp := fmt.Sprintf("%s[%d]", p, j)
+			switch {
+			case !isStr || !valid(s):
+				if key == "prefixes" {
+					add(jp, "format", "not a method prefix (SPEC 8.3)")
+				} else {
+					add(jp, "format", "not a group name (SPEC 8.3, not empty)")
+				}
+				ok = false
+			case seen[s]:
+				add(jp, "duplicate", "appears twice in the list")
+				ok = false
+			default:
+				seen[s] = true
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	prefixes := names("prefixes", namePattern.MatchString)
+	groups := names("groups", GroupName.MatchString)
+	if !ok {
+		return nil, false
+	}
+	return &RootScope{Prefixes: prefixes, Groups: groups}, true
 }
 
 // UnmarshalJSON reads both forms (without checks; those are in CheckNodeConfig).
@@ -72,15 +147,21 @@ func (e *RootEntry) UnmarshalJSON(b []byte) error {
 		*e = RootEntry{ID: id}
 		return nil
 	}
-	var o rootEntryJSON
+	var o struct {
+		ID    string     `json:"id"`
+		Scope *RootScope `json:"scope"`
+	}
 	if err := json.Unmarshal(b, &o); err != nil {
 		return err
 	}
-	*e = RootEntry(o)
+	*e = RootEntry{ID: o.ID, Scope: o.Scope}
 	return nil
 }
 
-// checkRootGroups checks the groups of a root's scope: 1 to 16 distinct names (8.3).
+// MaxRootGroups: most groups in invite.groups (PLANUNG 68, EL3).
+const MaxRootGroups = 16
+
+// checkRootGroups checks the groups of invite.groups: 1 to 16 distinct names (8.3).
 func checkRootGroups(v any, present bool, path string, add func(path, code, msg string)) ([]string, bool) {
 	if !present {
 		add(path, "missing", "groups of the scope missing")
@@ -127,12 +208,12 @@ type NodeConfigFile struct {
 	Listen  []string `json:"listen"`
 	// Announce: addresses of the own record (SPEC 2, 11.4), at most 16; nil = the
 	// public addresses from listen.
-	Announce []string `json:"announce"`
-	// Roots: root IDs in text form (lowercase); a root with a scope (EL3) has Groups.
-	Roots  []RootEntry `json:"roots"`
-	Mode   string      `json:"mode"`
-	Access *string     `json:"access"`
-	Limits NodeLimits  `json:"limits"`
+	Announce []string   `json:"announce"`
+	// Roots: trusted roots (11.4), unrestricted as text, with a scope as object (PLANUNG BR1).
+	Roots    []RootEntry `json:"roots"`
+	Mode     string     `json:"mode"`
+	Access   *string    `json:"access"`
+	Limits   NodeLimits `json:"limits"`
 	// Metadata: metadata level 0–2 (5.3), bits 0–1 of the features in the HELLO; default 1.
 	Metadata int `json:"metadata"`
 	// Local: local transport (11.4); nil = default address, false = disabled, otherwise
@@ -140,6 +221,10 @@ type NodeConfigFile struct {
 	Local any `json:"local"`
 	// AdminRemote: admin.roots.* and admin.config.set also over the network (11.1).
 	AdminRemote bool `json:"adminRemote"`
+	// TrustGroupsFrom: roots whose tokens may confirm groups of peers (PLANUNG GZ6), in text
+	// form; nil = all trusted roots (default), empty = none. Entries that are not among the
+	// roots count nothing.
+	TrustGroupsFrom []string `json:"trustGroupsFrom"`
 	// MDNS: answer questions for the hidden ID in the LAN (SPEC 2), default true.
 	MDNS bool `json:"mdns"`
 	// Pkarr: pkarr relays (SPEC 2); empty = off (default, 14.2).
@@ -267,7 +352,7 @@ func IsRelayURL(s string) bool {
 // MaxAnnounce is the largest number of addresses in announce (as in the record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
 
 // namePattern: names according to SPEC 8.3, only ASCII letters, digits and _ . : / -.
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{0,128}$`)
@@ -753,61 +838,72 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 			add("pkarr", "conflict", "in metadata level 2 pkarr is off (SPEC 5.3)")
 		}
 	}
-	seen := map[string]bool{}
-	roots := []RootEntry{}
-	rootsRaw, isList := obj["roots"].([]any)
-	if _, present := obj["roots"]; present && !isList {
-		add("roots", "type", "\"roots\" must be a list")
-	}
-	for i, x := range rootsRaw {
-		path := fmt.Sprintf("roots[%d]", i)
-		idValue, idPath := x, path
-		var groups []string
-		groupsOk := true
-		m, isObj := x.(map[string]any)
-		if isObj {
-			for k := range m {
-				if k != "id" && k != "groups" {
-					add(path+"."+k, "unknown", fmt.Sprintf("unknown key \"%s\"", k))
-				}
-			}
-			g, present := m["groups"]
-			groups, groupsOk = checkRootGroups(g, present, path+".groups", add)
-			var idPresent bool
-			idValue, idPresent = m["id"]
-			idPath = path + ".id"
-			if !idPresent {
-				add(idPath, "missing", "root ID missing")
-				continue
-			}
-		}
-		str, ok := idValue.(string)
-		if !ok {
-			if isObj {
-				add(idPath, "type", "root ID must be a string")
-			} else {
-				add(idPath, "type", "entry must be a root ID or an object with id and groups")
-			}
-			continue
-		}
-		id, err := ParseRootIDText(str)
+	rootID := func(s, path string, seen map[string]bool) (string, bool) {
+		id, err := ParseRootIDText(s)
 		if err != nil {
-			add(idPath, "format", "not a valid root ID")
-			continue
+			add(path, "format", "not a valid root ID")
+			return "", false
 		}
 		text := RootIDText(id)
 		if seen[text] {
 			add(path, "duplicate", "root appears twice in the list")
-			continue
+			return "", false
 		}
 		seen[text] = true
 		if profile == "pq" && RootIDProfile(id) == "classic" {
 			add(path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)")
-			continue
+			return "", false
 		}
-		if groupsOk {
-			roots = append(roots, RootEntry{ID: text, Groups: groups})
+		return text, true
+	}
+	rootList := func(key string) []string {
+		seen := map[string]bool{}
+		return list(key, func(s, path string) (string, bool) { return rootID(s, path, seen) })
+	}
+	// PLANUNG BR1: a root ID or {id, scope}; unrestricted roots always as text.
+	roots := []RootEntry{}
+	if v, present := obj["roots"]; present {
+		arr, isArr := v.([]any)
+		if !isArr {
+			add("roots", "type", "\"roots\" must be a list")
 		}
+		seen := map[string]bool{}
+		for i, x := range arr {
+			path := fmt.Sprintf("roots[%d]", i)
+			if s, isStr := x.(string); isStr {
+				if id, ok := rootID(s, path, seen); ok {
+					roots = append(roots, RootEntry{ID: id})
+				}
+				continue
+			}
+			m, isMap := x.(map[string]any)
+			if !isMap {
+				add(path, "type", "entry must be a root ID or an object with id and scope")
+				continue
+			}
+			for k := range m {
+				if k != "id" && k != "scope" {
+					add(path+"."+k, "unknown", fmt.Sprintf("unknown key \"%s\"", k))
+				}
+			}
+			id, idOK := "", false
+			if raw, present := m["id"]; !present {
+				add(path+".id", "missing", "\"id\" is missing")
+			} else if s, isStr := raw.(string); !isStr {
+				add(path+".id", "type", "\"id\" must be a string")
+			} else {
+				id, idOK = rootID(s, path+".id", seen)
+			}
+			scope, scopeOK := CheckRootScope(m["scope"], path+".scope", add)
+			if idOK && scopeOK {
+				roots = append(roots, RootEntry{ID: id, Scope: scope})
+			}
+		}
+	}
+	// PLANUNG GZ6: nil = all roots; same rules as for roots.
+	var trustGroupsFrom []string
+	if v, present := obj["trustGroupsFrom"]; present && v != nil {
+		trustGroupsFrom = rootList("trustGroupsFrom")
 	}
 	limits := DefaultNodeLimits()
 	if v, present := obj["limits"]; present {
@@ -834,7 +930,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, MDNS: mdns, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
 }
 
 // AccessFact is a local group right (SPEC 8.4): group_right or group_prefix.
@@ -968,9 +1064,9 @@ type LoadedNode struct {
 	Config NodeConfigFile
 	Seed   []byte
 	Roots  [][]byte
-	// RootGroups: scope of the roots that have one, by root ID in hex (EL3).
-	RootGroups map[string][]string
-	Access     []AccessFact
+	// Scopes of restricted roots (PLANUNG BR1), keyed by the binary root ID.
+	Scopes map[string]RootScope
+	Access []AccessFact
 }
 
 // ConfigError contains all findings when loading.
@@ -1051,14 +1147,14 @@ func LoadNodeConfig(path string) (*LoadedNode, error) {
 		return nil, &ConfigError{path, more}
 	}
 	roots := make([][]byte, len(cfg.Roots))
-	rootGroups := map[string][]string{}
+	scopes := map[string]RootScope{}
 	for i, r := range cfg.Roots {
 		roots[i], _ = ParseRootIDText(r.ID)
-		if r.Groups != nil {
-			rootGroups[hex.EncodeToString(roots[i])] = r.Groups
+		if r.Scope != nil {
+			scopes[string(roots[i])] = *r.Scope
 		}
 	}
-	return &LoadedNode{Path: abs, Config: *cfg, Seed: seed, Roots: roots, RootGroups: rootGroups, Access: access}, nil
+	return &LoadedNode{Path: abs, Config: *cfg, Seed: seed, Roots: roots, Scopes: scopes, Access: access}, nil
 }
 
 // RelayConfig is "relay" in node.json (13.3).

@@ -100,8 +100,8 @@ for (const profile of ["classic", "pq"] as const) {
 		assert.deepEqual(loadInviteDevices(hd.dir).devices.map((x) => [toHex(x.peer), toHex(x.rootId), x.lost]), [[toHex(l.n.peerId), toHex(lRoot), false]]);
 		assert.deepEqual(loadInviteDevices(ld.dir).devices.map((x) => [toHex(x.peer), toHex(x.rootId)]), [[toHex(h.n.peerId), toHex(hRoot)]]);
 		const roots = (x: Node) => JSON.stringify(JSON.parse(readFileSync(join(x.dir, "node.json"), "utf8")).roots);
-		assert.equal(roots(h), JSON.stringify([{ id: rootIdText(lRoot), groups: ["gaeste"] }]));
-		assert.equal(roots(l), JSON.stringify([{ id: rootIdText(hRoot), groups: ["gaeste"] }]));
+		assert.equal(roots(h), JSON.stringify([{ id: rootIdText(lRoot), scope: { prefixes: [], groups: ["gaeste"] } }]));
+		assert.equal(roots(l), JSON.stringify([{ id: rootIdText(hRoot), scope: { prefixes: [], groups: ["gaeste"] } }]));
 		const devs = (await invokeName(adminL, "admin.invites.devices", [])) as Value[];
 		assert.equal(devs.length, 1);
 		assert.equal(get(devs[0]!, "lost"), false);

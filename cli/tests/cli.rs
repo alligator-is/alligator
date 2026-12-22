@@ -814,7 +814,7 @@ fn run_rust_engine_starts_answers_and_stops() {
             .unwrap();
     assert_eq!(saved["mode"], "open");
     assert_eq!(saved["mdns"], false);
-    // root with a scope (EL3): --group, shown with its groups in ls
+    // root with only group rights (PLANUNG ZB1): --group, shown with its scope in ls
     let root9 = alligator::roots::root_id_text(&alligator::roots::root_id_from_seed(
         &[9; 32],
         alligator::Profile::Classic,
@@ -840,7 +840,7 @@ fn run_rust_engine_starts_answers_and_stops() {
         "en",
         &[&["node", "roots", "ls"][..], &node_arg].concat(),
     );
-    assert_eq!(ls, format!("{root9} chat,ops"));
+    assert_eq!(ls, format!("{root9}  prefixes=- groups=chat,ops"));
     ok(
         dir,
         "en",
@@ -1122,6 +1122,286 @@ fn node_call_balance_over_two_nodes() {
         "{}",
         rest.err
     );
+}
+
+/// A value of `node status` for the node `<dir>/<name>`.
+fn status_of(dir: &Path, name: &str, key: &str) -> String {
+    let s = ok(
+        dir,
+        "en",
+        &["node", "status", "--node", &format!("{name}/node.json")],
+    );
+    s.lines()
+        .find_map(|l| {
+            let (k, v) = l.split_once("  ")?;
+            (k.trim() == key).then(|| v.trim().to_string())
+        })
+        .unwrap_or_else(|| panic!("no {key} in status:\n{s}"))
+}
+
+#[test]
+fn node_call_balance_with_groups() {
+    if !node_available() {
+        eprintln!("note: node is not on PATH; skipping node call --balance --group");
+        return;
+    }
+    let d = temp_dir("alligator-zones");
+    let dir = d.0.as_path();
+    let program = repo_dir()
+        .join("js")
+        .join("src")
+        .join("bin")
+        .join("node.ts");
+    let root_id = ok(dir, "en", &["root", "init", "--classic"]);
+    let mut running = Vec::new();
+    for (name, zone) in [("ch", "zone:ch"), ("us", "zone:us")] {
+        balance_node(dir, name);
+        let path = dir.join(name).join("node.json");
+        let mut j: J = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        j["roots"] = J::Array(vec![J::String(root_id.clone())]);
+        std::fs::write(&path, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+        let n = start(
+            dir,
+            &[
+                "run",
+                &format!("{name}/node.json"),
+                "--module",
+                &format!("{name}.ts"),
+                "--program",
+                program.to_str().unwrap(),
+            ],
+        );
+        n.started();
+        running.push(n);
+        // the root confirms the zone with a token for the node, put into its held/
+        let peer = status_of(dir, name, "peer-id");
+        let tok = format!("{name}.tok");
+        ok(
+            dir,
+            "en",
+            &["token", "issue", &peer, "--group", zone, "--out", &tok],
+        );
+        ok(
+            dir,
+            "en",
+            &[
+                "node",
+                "tokens",
+                "put",
+                &tok,
+                "--node",
+                &format!("{name}/node.json"),
+            ],
+        );
+        assert_eq!(status_of(dir, name, "groups"), format!("[\"{zone}\"]"));
+    }
+    let both = ["--node", "ch/node.json", "--node", "us/node.json"];
+    // the roots of the --node files check the groups: only ch
+    let out = ok(
+        dir,
+        "en",
+        &[
+            &["node", "call", "who", "--balance"][..],
+            &both,
+            &["--group", "zone:ch,zone:li", "--repeat", "4"],
+        ]
+        .concat(),
+    );
+    assert_eq!(out.lines().collect::<Vec<_>>(), ["\"ch\""; 4], "{out}");
+    let cands = ok(
+        dir,
+        "en",
+        &[
+            &["node", "call", "who", "--candidates"][..],
+            &both,
+            &["--group", "zone:ch"],
+        ]
+        .concat(),
+    );
+    let rows: Vec<&str> = cands.lines().collect();
+    assert_eq!(rows.len(), 3, "{cands}");
+    assert!(rows[0].ends_with("  groups"), "{cands}");
+    assert!(rows[1].ends_with("  zone:ch"), "{cands}");
+    assert!(rows[2].ends_with("  –  groups"), "{cands}");
+    // nobody proves both groups: 503 names them
+    let none = cmd(
+        dir,
+        "en",
+        &[
+            &["node", "call", "who", "--balance"][..],
+            &both,
+            &["--group", "zone:ch", "--group", "zone:us"],
+        ]
+        .concat(),
+    );
+    assert_eq!(none.code, 1);
+    assert!(
+        none.err.contains("proves the groups zone:ch and zone:us"),
+        "{}",
+        none.err
+    );
+    // a root that confirms nothing: --trust-groups-from with another root
+    let other = ok(
+        dir,
+        "en",
+        &["root", "init", "--classic", "--file", "other.root"],
+    );
+    let narrowed = cmd(
+        dir,
+        "en",
+        &[
+            &["node", "call", "who", "--balance"][..],
+            &both,
+            &["--group", "zone:ch", "--trust-groups-from", "other.root.id"],
+        ]
+        .concat(),
+    );
+    assert_eq!(narrowed.code, 1, "{}", narrowed.out);
+    // two roots, no trustGroupsFrom: a hint naming them
+    let many = cmd(
+        dir,
+        "en",
+        &[
+            &["node", "call", "who", "--candidates"][..],
+            &both,
+            &["--root", "other.root.id"],
+        ]
+        .concat(),
+    );
+    assert_eq!(many.code, 0, "{}", many.err);
+    assert!(
+        many.err.contains("groups are accepted from several roots") && many.err.contains(&other),
+        "{}",
+        many.err
+    );
+    // a node file without roots: groups cannot be checked, a hint
+    let bare = dir.join("ch").join("bare.json");
+    let mut j: J =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("ch").join("node.json")).unwrap())
+            .unwrap();
+    j["roots"] = J::Array(vec![]);
+    std::fs::write(&bare, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+    let blind = cmd(
+        dir,
+        "en",
+        &[
+            "node",
+            "call",
+            "who",
+            "--balance",
+            "--node",
+            "ch/bare.json",
+            "--group",
+            "zone:ch",
+        ],
+    );
+    assert_eq!(blind.code, 1);
+    assert!(
+        blind
+            .err
+            .contains("groups cannot be checked: no root (--root)"),
+        "{}",
+        blind.err
+    );
+    // ... unless --root names it
+    let with_root = ok(
+        dir,
+        "en",
+        &[
+            "node",
+            "call",
+            "who",
+            "--balance",
+            "--node",
+            "ch/bare.json",
+            "--group",
+            "zone:ch",
+            "--root",
+            "root.root.id",
+        ],
+    );
+    assert_eq!(with_root, "\"ch\"");
+    // node check: trustGroupsFrom with a root outside roots, several roots without it
+    j["roots"] = J::Array(vec![J::String(root_id.clone())]);
+    j["trustGroupsFrom"] = J::Array(vec![J::String(other.clone())]);
+    std::fs::write(&bare, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+    let check = cmd(dir, "en", &["node", "check", "ch/bare.json"]);
+    assert_eq!(check.code, 0, "{}", check.err);
+    assert!(
+        check.err.contains("trustGroupsFrom names") && check.err.contains(&other),
+        "{}",
+        check.err
+    );
+    j["roots"] = J::Array(vec![J::String(root_id.clone()), J::String(other.clone())]);
+    j["trustGroupsFrom"] = J::Null;
+    std::fs::write(&bare, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+    let check = cmd(dir, "en", &["node", "check", "ch/bare.json"]);
+    assert!(
+        check
+            .err
+            .contains("2 roots without scope and no trustGroupsFrom"),
+        "{}",
+        check.err
+    );
+    // a root with a scope does not count for the hint; prefix "" gives a warning (PLANUNG BR3, BR9)
+    j["roots"] = serde_json::json!([root_id, {"id": other, "scope": {"prefixes": [""], "groups": ["zone:ch"]}}]);
+    std::fs::write(&bare, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+    let check = cmd(dir, "en", &["node", "check", "ch/bare.json"]);
+    assert_eq!(check.code, 0, "{}", check.err);
+    assert!(!check.err.contains("without scope"), "{}", check.err);
+    assert!(
+        check.err.contains("contains the prefix \"\""),
+        "{}",
+        check.err
+    );
+    // node roots (PLANUNG BR11): add with a scope, change it, show it
+    let ch = ["--node", "ch/node.json"];
+    ok(
+        dir,
+        "en",
+        &[
+            &["node", "roots", "add", &other, "--group", "zone:ch"][..],
+            &ch,
+        ]
+        .concat(),
+    );
+    let ls = ok(dir, "en", &[&["node", "roots", "ls"][..], &ch].concat());
+    assert!(
+        ls.lines().any(|l| l == root_id)
+            && ls
+                .lines()
+                .any(|l| l == format!("{other}  prefixes=- groups=zone:ch")),
+        "{ls}"
+    );
+    ok(
+        dir,
+        "en",
+        &[
+            &["node", "roots", "scope", &other, "--prefix", "rechnen."][..],
+            &ch,
+        ]
+        .concat(),
+    );
+    let ls = ok(dir, "en", &[&["node", "roots", "ls"][..], &ch].concat());
+    assert!(
+        ls.lines()
+            .any(|l| l == format!("{other}  prefixes=rechnen. groups=-")),
+        "{ls}"
+    );
+    ok(
+        dir,
+        "en",
+        &[&["node", "roots", "scope", &other, "--all"][..], &ch].concat(),
+    );
+    let ls = ok(dir, "en", &[&["node", "roots", "ls"][..], &ch].concat());
+    assert!(ls.lines().any(|l| l == other), "{ls}");
+    let usage = cmd(
+        dir,
+        "en",
+        &[&["node", "roots", "scope", &other][..], &ch].concat(),
+    );
+    assert_eq!(usage.code, 1, "{}", usage.err);
+    drop(running);
 }
 
 /// Like `cmd`, with `input` on standard input.

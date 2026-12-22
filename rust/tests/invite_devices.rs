@@ -235,14 +235,14 @@ async fn own_devices_h_l_contact_b() {
         assert_eq!(
             roots(&hd.dir),
             format!(
-                r#"[{{"groups":["gaeste"],"id":"{}"}}]"#,
+                r#"[{{"id":"{}","scope":{{"groups":["gaeste"],"prefixes":[]}}}}]"#,
                 root_id_text(&l_root)
             )
         );
         assert_eq!(
             roots(&ld.dir),
             format!(
-                r#"[{{"groups":["gaeste"],"id":"{}"}}]"#,
+                r#"[{{"id":"{}","scope":{{"groups":["gaeste"],"prefixes":[]}}}}]"#,
                 root_id_text(&h_root)
             )
         );

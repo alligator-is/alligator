@@ -274,6 +274,7 @@ type RPCConn struct {
 	refused    bool                   // own connection after the deadline, not admitted: CALLs get 403; under mu
 	pending    []Frame                // CALLs deferred before admission or during helloLoad; under mu
 	helloLoad  bool                   // tokens from the HELLO are still being loaded (8.7); under mu
+	helloToks  chan struct{}          // closed once the tokens from the HELLO are loaded (or failed)
 	admitTimer *time.Timer
 	// admission deadline and its rest during $invite (EL12); under mu
 	admitDeadline time.Time
@@ -283,6 +284,10 @@ type RPCConn struct {
 	restTimer     *time.Timer
 	described     any // answer of the other side's $describe (for WithValidate); nil = not yet; under mu
 }
+
+// HelloTokens is closed once the tokens from the remote HELLO are loaded or failed (8.7);
+// without access at once. E.g. for the groups of a provider (PLANUNG 4e.6).
+func HelloTokens(c *RPCConn) <-chan struct{} { return c.helloToks }
 
 // SentStats returns how many Noise messages and frames were sent.
 func SentStats(c *RPCConn) (messages, frames uint64) {
@@ -327,6 +332,7 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 		out: map[uint64]*callEntry{}, in: map[uint64]*callEntry{},
 		live: make(chan struct{}), done: make(chan struct{}), closing: make(chan struct{}), last: time.Now(), lastRecv: time.Now(),
 		queue: make(chan []byte, 256), slots: make(chan struct{}, cfg.MaxOutbound),
+		helloToks: make(chan struct{}),
 	}
 	c.bufFree = sync.NewCond(&c.mu)
 	c.own = map[string]TokenBundle{}

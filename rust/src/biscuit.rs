@@ -361,3 +361,91 @@ pub fn token_holders(token: &[u8]) -> Result<Vec<Vec<u8>>, TokenError> {
     }
     Ok(out)
 }
+
+/// Fixed symbols 0–27 of Biscuit v3: they are not in the symbol table of the block.
+const DEFAULT_SYMBOLS: [&str; 28] = [
+    "read",
+    "write",
+    "resource",
+    "operation",
+    "right",
+    "time",
+    "role",
+    "owner",
+    "tenant",
+    "namespace",
+    "user",
+    "team",
+    "service",
+    "admin",
+    "email",
+    "group",
+    "member",
+    "ip_address",
+    "client",
+    "client_ip",
+    "domain",
+    "path",
+    "version",
+    "cluster",
+    "node",
+    "hostname",
+    "nonce",
+    "query",
+];
+
+/// Group names from the facts `group("…")` of the authority block (SPEC 8.3, PLANUNG GZ3),
+/// directly from the protobuf, sorted and without duplicates. Rules, other blocks and facts
+/// with other terms do not count. Expects a prechecked token.
+pub fn token_groups(token: &[u8]) -> Result<Vec<String>, TokenError> {
+    let top = proto_fields(token)?;
+    let signed = proto_fields(first_bytes(&top, 2).ok_or(TokenError::Format)?)?;
+    let fields = proto_fields(first_bytes(&signed, 1).ok_or(TokenError::Format)?)?;
+    let own: Vec<String> = fields
+        .iter()
+        .filter_map(|f| match f {
+            Field::Bytes(1, b) => Some(String::from_utf8_lossy(b).into_owned()),
+            _ => None,
+        })
+        .collect();
+    let symbol = |n: u64| -> Option<String> {
+        if n < SYMBOL_OFFSET {
+            DEFAULT_SYMBOLS.get(n as usize).map(|s| s.to_string())
+        } else {
+            own.get((n - SYMBOL_OFFSET) as usize).cloned()
+        }
+    };
+    let mut out = std::collections::BTreeSet::new();
+    for f in &fields {
+        let Field::Bytes(4, fact) = f else {
+            continue;
+        };
+        let fact = proto_fields(fact)?;
+        let Some(pred) = first_bytes(&fact, 1) else {
+            continue;
+        };
+        let pred = proto_fields(pred)?;
+        let name = pred.iter().find_map(|x| match x {
+            Field::Varint(1, v) => Some(*v),
+            _ => None,
+        });
+        let terms: Vec<&[u8]> = pred
+            .iter()
+            .filter_map(|x| match x {
+                Field::Bytes(2, b) => Some(*b),
+                _ => None,
+            })
+            .collect();
+        if name.and_then(symbol).as_deref() != Some("group") || terms.len() != 1 {
+            continue;
+        }
+        let value = proto_fields(terms[0])?.iter().find_map(|x| match x {
+            Field::Varint(3, v) => Some(*v),
+            _ => None,
+        });
+        if let Some(s) = value.and_then(symbol) {
+            out.insert(s);
+        }
+    }
+    Ok(out.into_iter().collect())
+}

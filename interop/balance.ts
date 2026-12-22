@@ -8,6 +8,13 @@
  * - Every caller (`--balance host:port=peer,… --calls 9`, round robin, exactly these providers)
  *   must get 9 answers from ts, go and rust, avoid the busy one after its 429 and pause the
  *   unreachable one after 3 failed dials. The line must be the same in all languages.
+ * - Zones (step 4e.6): providers in all three languages hold a token with `group("zone:…")`
+ *   (`--held`, its ref goes into HELLO_R): ts and go `zone:ch` from the trusted root, rust
+ *   `zone:us`, a fourth (go) `zone:ch` from a root the caller does not trust. Every caller
+ *   (`--group zone:ch --root <hex>`) must get its answers only from ts and go.
+ * - Scope per root (PLANUNG BR9): the caller also trusts the foreign root, but with a scope
+ *   (`--scoped-root <hex>=zone:us`): its zone:ch does not count, answers only from ts and go;
+ *   with the scope `zone:ch` the fourth provider answers too.
  *
  *   node interop/balance.ts               (builds the peers first)
  *   node interop/balance.ts --no-build    (from interop/run.ts, which built them)
@@ -20,6 +27,8 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { fromHex } from "../js/src/bytes.ts";
 import { createIdentity, peerIdText } from "../js/src/identity.ts";
+import { createRoot, issueToken } from "../js/src/roots.ts";
+import { toHex } from "../js/src/bytes.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -67,9 +76,9 @@ async function deadPort(): Promise<number> {
 	return port;
 }
 
-function runCaller(lang: Lang, list: string): Promise<{ code: number | null; out: string }> {
+function runCaller(lang: Lang, list: string, extra: string[] = []): Promise<{ code: number | null; out: string }> {
 	const [cmd, base] = PEERS[lang];
-	const child = spawn(cmd, [...base, "--balance", list, "--calls", "9", "--seed", seedOf(1), ...COMMON]);
+	const child = spawn(cmd, [...base, "--balance", list, "--calls", "9", "--seed", seedOf(1), ...COMMON, ...extra]);
 	let out = "";
 	child.stdout.on("data", (d) => (out += d));
 	child.stderr.on("data", (d) => (out += d));
@@ -115,6 +124,51 @@ try {
 		console.log(`${lang.padEnd(6)}${ok ? "ok" : `ERROR ✗  ${r.out}`}`);
 	}
 	console.log(failed === 0 ? `Load balancing: all ${langs.length} callers passed (providers ts, go, rust; busy avoided, unreachable paused)` : `Load balancing: ${failed} errors`);
+
+	// Zones (4e.6): only groups proven with a token of the caller's root count
+	const trusted = createRoot(fromHex(seedOf(7)), "classic");
+	const foreign = createRoot(fromHex(seedOf(8)), "classic");
+	const EXP = new Date(Date.now() + 86_400_000);
+	const zoneToken = async (root: typeof trusted, seed: number, zone: string) => toHex((await issueToken(root, { holder: createIdentity(fromHex(seedOf(seed)), "classic").peerId, groups: [zone], expires: EXP })).token);
+	const zoned: Array<[Lang, number, typeof trusted, string]> = [
+		["ts", 0x31, trusted, "zone:ch"],
+		["go", 0x32, trusted, "zone:ch"],
+		["rust", 0x33, trusted, "zone:us"],
+		["go", 0x34, foreign, "zone:ch"],
+	];
+	const zp: Provider[] = [];
+	for (const [lang, seed, root, zone] of zoned) {
+		const p = await startProvider(lang, seed, ["--work", `${lang}-${seed.toString(16)}`, "--held", await zoneToken(root, seed, zone)]);
+		providers.push(p);
+		zp.push(p);
+	}
+	const zlist = zp.map((p) => `${p.addr}=${p.peer}`).join(",");
+	const zwant = `balance ok=9 answered=go-32,ts-31 states=${zp.map((p) => `${p.peer}:ok`).sort().join(",")}`;
+	let zfailed = 0;
+	console.log("\nZones (4e.6): caller, result");
+	for (const lang of langs) {
+		const r = await runCaller(lang, zlist, ["--group", "zone:ch", "--root", toHex(trusted.rootId)]);
+		const ok = r.code === 0 && r.out === zwant;
+		if (!ok) zfailed++;
+		console.log(`${lang.padEnd(6)}${ok ? "ok" : `ERROR ✗  ${r.out}`}`);
+	}
+	console.log(zfailed === 0 ? `Zones: all ${langs.length} callers passed (zone:ch from ts and go, not zone:us, not from a foreign root)` : `Zones: ${zfailed} errors`);
+	failed += zfailed;
+
+	// Scope per root (BR9): a foreign root counts only for the groups in its scope
+	let sfailed = 0;
+	const swide = `balance ok=9 answered=go-32,go-34,ts-31 states=${zp.map((p) => `${p.peer}:ok`).sort().join(",")}`;
+	console.log("\nScope per root (BR9): caller, scope of the foreign root, result");
+	for (const lang of langs) {
+		for (const [scope, want] of [["zone:us", zwant], ["zone:ch", swide]] as const) {
+			const r = await runCaller(lang, zlist, ["--group", "zone:ch", "--root", toHex(trusted.rootId), "--scoped-root", `${toHex(foreign.rootId)}=${scope}`]);
+			const ok = r.code === 0 && r.out === want;
+			if (!ok) sfailed++;
+			console.log(`${lang.padEnd(6)}${scope.padEnd(9)}${ok ? "ok" : `ERROR ✗  ${r.out}`}`);
+		}
+	}
+	console.log(sfailed === 0 ? `Scope per root: all ${langs.length} callers passed (foreign zone:ch only with zone:ch in its scope)` : `Scope per root: ${sfailed} errors`);
+	failed += sfailed;
 } finally {
 	await Promise.all(providers.map((p) => stop(p.child)));
 }

@@ -69,7 +69,7 @@ import { callError, closeRpc, CODE, createService, describe, invoke, invokeName,
 import { connectHello, type Address } from "../transport.ts";
 import { configLocalPath, serveLocal } from "../local.ts";
 import { createAccess, tokenRefsOf } from "../access.ts";
-import { createAuthorizer, type TokenBundle } from "../authorizer.ts";
+import { addRoot, createAuthorizer, setRootScope, type TokenBundle } from "../authorizer.ts";
 import { parseTokenText } from "../roots.ts";
 import { presentTokens } from "../rpc.ts";
 import { addRevocation, createRevocationStore } from "../revocations.ts";
@@ -135,6 +135,9 @@ const { values: a } = parseArgs({
 		load: { type: "boolean", default: false },
 		balance: { type: "string" },
 		calls: { type: "string", default: "9" },
+		held: { type: "string" },
+		group: { type: "string" },
+		"scoped-root": { type: "string" },
 	},
 });
 
@@ -241,7 +244,9 @@ if (listenAt) {
 	const revocations = a.root ? createRevocationStore([{ rootId: fromHex(a.root) }], { pollMs: Number(a["poll-ms"]) }) : undefined;
 	const lookup = fromConfig?.lookup ?? createLookup(id, createAddressBook(), []);
 	if (a.announce !== undefined) setAnnounce(lookup, a.announce.split(",").filter((x) => x).map(parseMultiaddr));
-	const rpc = fromConfig?.rpc ?? { access, revocations, audit: a.audit ? createAuditLog({ dir: a.audit }) : undefined, lookup };
+	// --held: an own token (e.g. a zone, PLANUNG 4e.6); its ref goes into HELLO_R
+	const held = a.held ? { tokens: [tokenArg(a.held)] } : {};
+	const rpc = fromConfig?.rpc ?? { access, revocations, audit: a.audit ? createAuditLog({ dir: a.audit }) : undefined, lookup, ...held };
 	const onConn = admin ? (c: RpcConn) => trackConn(admin, c, "in") : undefined;
 	const nodeCfg = { accept: { handshake: cfg }, hello, rpc, limits: fromConfig?.limits, onConn };
 	if (fromConfig) {
@@ -631,24 +636,34 @@ async function revocationClient(addr: { host: string; port: number }, hc: typeof
  * Load balancing (PLANUNG 4e.4): `--balance host:port=peer,…` distributes `--calls` calls of
  * `lb.work` round robin over exactly these providers (dialed when needed) and prints the
  * answers and the state of each provider, e.g. a busy one `avoid` and an unreachable one `paused`.
+ * With `--group a,b` only providers that prove one of the groups with a token of `--root` (4e.6).
  */
 async function balanceClient(list: string, calls: number): Promise<string> {
 	const providers = list.split(",").map((x) => {
 		const [addr, peer] = x.split("=");
 		return { addr: hostPort(addr!), peer: parsePeerIdText(peer!) };
 	});
+	const own = createIdentity(seed, profile).peerId;
+	const access = a.root ? createAccess(await createAuthorizer({ profile, node: own, roots: [fromHex(a.root)] }), { mode: "open" }) : undefined;
+	// --scoped-root <hex>=<g1,g2>: another root that only confirms these groups (PLANUNG BR9)
+	if (access && a["scoped-root"]) {
+		const [h, g] = a["scoped-root"].split("=");
+		addRoot(access.authorizer, fromHex(h!));
+		setRootScope(access.authorizer, fromHex(h!), { prefixes: [], groups: g ? g.split(",") : [] });
+	}
+	const needs = a.group ? { must: { groups: [a.group.split(",")] } } : undefined;
 	const b = createBalancer({
 		providers: providers.map((p) => p.peer),
 		only: true,
 		dial: async (peer) => {
 			const p = providers.find((x) => toHex(x.peer) === toHex(peer))!;
-			return serveRpc(await connectHello(p.addr, { ...cfg, remote: peer }, hello), undefined, {});
+			return serveRpc(await connectHello(p.addr, { ...cfg, remote: peer }, hello), undefined, access ? { access } : {});
 		},
 	});
 	const names = new Set<string>();
 	let ok = 0;
 	for (let i = 0; i < calls; i++) {
-		names.add(String(await balancedCall(b, "lb.work", [], { mode: "roundRobin" }).catch((e: Error) => fail(`lb.work: ${e.message}`))));
+		names.add(String(await balancedCall(b, "lb.work", [], { mode: "roundRobin", ...(needs ? { needs } : {}) }).catch((e: Error) => fail(`lb.work: ${e.message}`))));
 		ok++;
 	}
 	const states = providers.map((p) => `${peerIdText(p.peer)}:${providerState(b, p.peer)}`).sort();

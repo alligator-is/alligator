@@ -23,13 +23,15 @@ import (
 type AdminWriteMethodIDs struct {
 	RootsLs, RootsAdd, RootsRemove, GroupsLs, GroupsSet, GroupsRemove       uint64
 	TokensLs, TokensPut, TokensRemove, RevocationsPut, ConfigGet, ConfigSet uint64
+	// RootsInfo and RootsScope: scopes of roots (PLANUNG BR10).
+	RootsInfo, RootsScope uint64
 }
 
 // AdminWriteIDs are the IDs when the caller chooses no others (as in TS and Rust).
-var AdminWriteIDs = AdminWriteMethodIDs{43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54}
+var AdminWriteIDs = AdminWriteMethodIDs{43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 83, 84}
 
 // ConfigSetKeys: keys that admin.config.set may change.
-var ConfigSetKeys = []string{"mode", "listen", "limits", "metadata", "adminRemote"}
+var ConfigSetKeys = []string{"mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom"}
 
 func badRequest(format string, a ...any) error {
 	return NewCallError(CodeBadRequest, fmt.Sprintf(format, a...))
@@ -103,13 +105,10 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 	}
 	roots := make([]any, len(c.Roots))
 	for i, x := range c.Roots {
-		roots[i] = x.ID
-		if x.Groups != nil {
-			groups := make([]any, len(x.Groups))
-			for j, g := range x.Groups {
-				groups[j] = g
-			}
-			roots[i] = map[string]any{"id": x.ID, "groups": groups}
+		if x.Scope == nil {
+			roots[i] = x.ID
+		} else {
+			roots[i] = map[string]any{"id": x.ID, "scope": scopeValue(*x.Scope)}
 		}
 	}
 	var announce any
@@ -124,7 +123,15 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 	for i, x := range c.Pkarr {
 		pkarr[i] = x
 	}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
+	var trust any
+	if c.TrustGroupsFrom != nil {
+		t := make([]any, len(c.TrustGroupsFrom))
+		for i, x := range c.TrustGroupsFrom {
+			t[i] = x
+		}
+		trust = t
+	}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
 }
 
 func wsValue(w WSConfig) map[string]any {
@@ -257,6 +264,46 @@ func jsonOf(v any) (any, error) {
 	}
 }
 
+// scopeValue: a scope as CBOR value (PLANUNG BR10).
+func scopeValue(s RootScope) map[string]any {
+	list := func(l []string) []any {
+		out := make([]any, len(l))
+		for i, x := range l {
+			out[i] = x
+		}
+		return out
+	}
+	return map[string]any{"prefixes": list(s.Prefixes), "groups": list(s.Groups)}
+}
+
+// scopeArg reads a scope from the admin API (PLANUNG BR10), checked like in node.json; nil =
+// unrestricted.
+func scopeArg(v any) (*RootScope, error) {
+	if v == nil {
+		return nil, nil
+	}
+	j, err := jsonOf(v)
+	if err != nil {
+		return nil, err
+	}
+	var msgs []string
+	scope, ok := CheckRootScope(j, "scope", func(path, _, msg string) { msgs = append(msgs, path+": "+msg) })
+	if !ok {
+		sort.Strings(msgs)
+		return nil, badRequest("%s", strings.Join(msgs, "; "))
+	}
+	return scope, nil
+}
+
+// rawRootID: a root entry of raw node.json as text, also inside an object.
+func rawRootID(e any) string {
+	if m, ok := e.(map[string]any); ok {
+		e = m["id"]
+	}
+	s, _ := e.(string)
+	return strings.ToLower(s)
+}
+
 func rootArg(v any) ([]byte, error) {
 	id, ok := v.([]byte)
 	if !ok {
@@ -280,65 +327,35 @@ func inviteValue(c *InviteConfig) any {
 	return map[string]any{"groups": groups, "confirm": c.Confirm}
 }
 
-// rootEntryText is the root ID of an entry of roots in node.json as written there
-// (lowercase), or "".
-func rootEntryText(r any) string {
-	if m, ok := r.(map[string]any); ok {
-		r = m["id"]
-	}
-	s, _ := r.(string)
-	return strings.ToLower(s)
-}
-
-// rootGroupsArg checks the groups of a root's scope from admin.roots.add (EL3): 1 to 16
-// distinct group names (8.3).
-func rootGroupsArg(v any) ([]string, error) {
-	arr, ok := v.([]any)
-	if !ok || len(arr) == 0 || len(arr) > MaxRootGroups {
-		return nil, badRequest("args[2]: 1 to %d groups", MaxRootGroups)
-	}
-	out := make([]string, 0, len(arr))
-	for j, g := range arr {
-		s, ok := g.(string)
-		if !ok || s == "" || !namePattern.MatchString(s) {
-			return nil, badRequest("args[2][%d]: not a valid group name", j)
-		}
-		if slices.Contains(out, s) {
-			return nil, badRequest("args[2][%d]: group appears twice", j)
-		}
-		out = append(out, s)
-	}
-	return out, nil
-}
-
-// AdminWriteMethods are the writing methods of the admin API for a node from
-// node.json.
 // addNodeRoot trusts a root at run time and in node.json (admin.roots.add, own devices
-// EL23): authorizer, roots/<id>.pq, revocations. false if the ID does not match the profile.
-func addNodeRoot(n *NodeSetup, id, pqKey []byte, groups []string) (bool, error) {
-	if !AddRoot(n.Authorizer, id, pqKey, groups) {
-		return false, nil
+// EL23): authorizer, roots/<id>.pq, revocations. A scope (PLANUNG BR1, ZB1) only for a new
+// root; a known root stays as it is (BR10). false if the ID does not match the profile.
+func addNodeRoot(n *NodeSetup, id, pqKey []byte, scope *RootScope) (bool, error) {
+	cfg, err := readConfig(n.Path)
+	if err != nil {
+		return false, err
 	}
 	text := RootIDText(id)
-	if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
-		roots, _ := raw["roots"].([]any)
-		var entry any = text
-		if groups != nil {
-			g := make([]any, len(groups))
-			for i, x := range groups {
-				g[i] = x
+	known := slices.Contains(RootIDs(cfg.Roots), text)
+	if !AddRoot(n.Authorizer, id, pqKey) {
+		return false, nil
+	}
+	if !known {
+		if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
+			roots, _ := raw["roots"].([]any)
+			if scope == nil {
+				roots = append(roots, text)
+			} else {
+				roots = append(roots, map[string]any{"id": text, "scope": scopeValue(*scope)})
 			}
-			entry = map[string]any{"id": text, "groups": g}
+			raw["roots"] = roots
+			return nil
+		}); err != nil {
+			return false, err
 		}
-		if i := slices.IndexFunc(roots, func(r any) bool { return rootEntryText(r) == text }); i < 0 {
-			roots = append(roots, entry)
-		} else if groups != nil {
-			roots[i] = entry
+		if scope != nil {
+			SetRootScope(n.Authorizer, id, scope)
 		}
-		raw["roots"] = roots
-		return nil
-	}); err != nil {
-		return false, err
 	}
 	if pqKey != nil {
 		if err := writeAtomic(filepath.Join(filepath.Dir(n.Path), "roots", fmt.Sprintf("%x.pq", id)), pqKey); err != nil {
@@ -360,7 +377,7 @@ func removeNodeRoot(n *NodeSetup, id []byte) error {
 	text := RootIDText(id)
 	if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
 		roots, _ := raw["roots"].([]any)
-		raw["roots"] = slices.DeleteFunc(roots, func(r any) bool { return rootEntryText(r) == text })
+		raw["roots"] = slices.DeleteFunc(roots, func(r any) bool { return rawRootID(r) == text })
 		return nil
 	}); err != nil {
 		return err
@@ -373,6 +390,8 @@ func removeNodeRoot(n *NodeSetup, id []byte) error {
 	return nil
 }
 
+// AdminWriteMethods are the writing methods of the admin API for a node from
+// node.json.
 func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 	az := n.Authorizer
 	store := n.RPC.Revocations
@@ -404,21 +423,67 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			out := []any{}
 			for _, t := range cfg.Roots {
 				id, _ := ParseRootIDText(t.ID)
-				if t.Groups == nil {
-					out = append(out, id)
-					continue
-				}
-				groups := make([]any, len(t.Groups))
-				for i, g := range t.Groups {
-					groups[i] = g
-				}
-				out = append(out, map[string]any{"id": id, "groups": groups})
+				out = append(out, id)
 			}
 			return out, nil
 		}),
-		call("admin.roots.add", ids.RootsAdd, -1, "[root-id, ? root-pq-key, ? groups]", func(a []any) (any, error) {
+		call("admin.roots.info", ids.RootsInfo, 0, "[]", func([]any) (any, error) {
+			cfg, err := readConfig(n.Path)
+			if err != nil {
+				return nil, err
+			}
+			roots := slices.Clone(cfg.Roots)
+			slices.SortFunc(roots, func(a, b RootEntry) int { return strings.Compare(a.ID, b.ID) })
+			out := []any{}
+			for _, r := range roots {
+				id, _ := ParseRootIDText(r.ID)
+				info := map[string]any{"id": id}
+				if r.Scope != nil {
+					info["scope"] = scopeValue(*r.Scope)
+				}
+				out = append(out, info)
+			}
+			return out, nil
+		}),
+		call("admin.roots.scope", ids.RootsScope, 2, "[root-id, scope / null]", func(a []any) (any, error) {
+			id, err := rootArg(a[0])
+			if err != nil {
+				return nil, err
+			}
+			scope, err := scopeArg(a[1])
+			if err != nil {
+				return nil, err
+			}
+			cfg, err := readConfig(n.Path)
+			if err != nil {
+				return nil, err
+			}
+			text := RootIDText(id)
+			if !slices.Contains(RootIDs(cfg.Roots), text) {
+				return nil, NewCallError(CodeNotFound, "root not in node.json")
+			}
+			if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
+				roots, _ := raw["roots"].([]any)
+				for i, r := range roots {
+					if rawRootID(r) == text {
+						if scope == nil {
+							roots[i] = text
+						} else {
+							roots[i] = map[string]any{"id": text, "scope": scopeValue(*scope)}
+						}
+					}
+				}
+				raw["roots"] = roots
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+			SetRootScope(az, id, scope)
+			return nil, nil
+		}),
+		call("admin.roots.add", ids.RootsAdd, -1, "[root-id, ? root-pq-key, ? scope]", func(a []any) (any, error) {
 			if len(a) < 1 || len(a) > 3 {
-				return nil, badRequest("[root-id, ? root-pq-key, ? groups]")
+				return nil, badRequest("[root-id, ? root-pq-key, ? scope]")
 			}
 			id, err := rootArg(a[0])
 			if err != nil {
@@ -430,13 +495,14 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 					return nil, badRequest("root-pq-key must be bstr")
 				}
 			}
-			var groups []string
+			var scope *RootScope
 			if len(a) == 3 {
-				if groups, err = rootGroupsArg(a[2]); err != nil {
+				if scope, err = scopeArg(a[2]); err != nil {
 					return nil, err
 				}
 			}
-			ok, err := addNodeRoot(n, id, pqKey, groups)
+			// PLANUNG BR10: a scope only for a new root; an existing one stays as it is.
+			ok, err := addNodeRoot(n, id, pqKey, scope)
 			if err != nil {
 				return nil, err
 			}
@@ -543,6 +609,16 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 					return nil, err
 				}
 				n.held = append(n.held, b)
+				// Present at once on the open connections, not only on the next one (PLANUNG 4e.6).
+				if n.Conns != nil {
+					for _, c := range n.Conns() {
+						go func() {
+							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+							defer cancel()
+							_ = PresentTokens(ctx, c, []TokenBundle{b})
+						}()
+					}
+				}
 			}
 			return ref, nil
 		}),
@@ -599,7 +675,7 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 				}
 				set[ks] = j
 			}
-			_, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
+			cfg, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
 				for k, v := range set {
 					if lm, ok := v.(map[string]any); ok && k == "limits" {
 						old, _ := raw["limits"].(map[string]any)
@@ -617,6 +693,10 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 				}
 				return nil
 			})
+			// trustGroupsFrom takes effect at once (PLANUNG GZ6), the other keys after a restart.
+			if _, ok := set["trustGroupsFrom"]; ok && err == nil && n.RPC.Access != nil {
+				SetTrustGroupsFrom(n.RPC.Access, rootIDsOf(cfg.TrustGroupsFrom))
+			}
 			return nil, err
 		}),
 	}

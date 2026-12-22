@@ -72,7 +72,12 @@ pub struct AdminState {
     /// Relays from `"relay": {"use"}` (PLANUNG U8): address in text form and whether the
     /// reservation holds.
     pub relays: Mutex<Vec<(String, bool)>>,
+    /// Groups of the own tokens, valid against the own roots (PLANUNG 4e.6); in admin.status.
+    pub groups: Mutex<Option<GroupsFn>>,
 }
+
+/// Returns the groups of the own tokens (for admin.status).
+pub type GroupsFn = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 pub fn create_admin(
     peer_id: PeerId,
@@ -93,6 +98,7 @@ pub fn create_admin(
         }),
         reach: Mutex::new(("unknown", Vec::new())),
         relays: Mutex::new(Vec::new()),
+        groups: Mutex::new(None),
     })
 }
 
@@ -176,6 +182,7 @@ pub fn admin_status(s: &AdminState) -> Value {
     let n = s.conns.lock().unwrap().conns.len();
     let reach = s.reach.lock().unwrap().clone();
     let relays = s.relays.lock().unwrap().clone();
+    let groups = s.groups.lock().unwrap().clone().map(|f| f());
     let profile = match s.profile {
         Profile::Classic => "classic",
         Profile::Pq => "pq",
@@ -219,6 +226,12 @@ pub fn admin_status(s: &AdminState) -> Value {
                         })
                         .collect(),
                 ),
+            )
+        }))
+        .chain(groups.map(|g| {
+            (
+                text("groups"),
+                Value::Array(g.into_iter().map(Value::Text).collect()),
             )
         }))
         .collect(),

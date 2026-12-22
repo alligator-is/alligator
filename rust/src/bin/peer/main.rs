@@ -270,7 +270,7 @@ async fn main() {
         let ms: u64 = arg(&args, "--admission-ms")
             .map(|m| m.parse().unwrap_or_else(|_| fail("--admission-ms invalid")))
             .unwrap_or(10_000);
-        new_access(&cfg, root, &local, Duration::from_millis(ms))
+        new_access(&cfg, root, &local, Duration::from_millis(ms), false)
     });
     let poll_ms: u64 = arg(&args, "--poll-ms")
         .map(|m| m.parse().unwrap_or_else(|_| fail("--poll-ms invalid")))
@@ -317,12 +317,17 @@ async fn main() {
                     create_identity(cfg.seed, cfg.profile).unwrap_or_else(|e| fail(&e.to_string()));
                 let l = create_lookup(id, create_address_book(0), vec![], 0);
                 lookup = Some(l.clone());
+                // --held: an own token (e.g. a zone, PLANUNG 4e.6); its ref goes into HELLO_R
+                let held: Vec<TokenBundle> = arg(&args, "--held")
+                    .map(|t| vec![token_arg(&t)])
+                    .unwrap_or_default();
                 (
                     Arc::new(move || RpcConfig {
                         access: access.clone(),
                         revocations: revs.clone(),
                         audit: audit.clone(),
                         lookup: Some(l.clone()),
+                        tokens: held.clone(),
                         ..RpcConfig::default()
                     }),
                     DEFAULT_LIMITS,
@@ -342,7 +347,31 @@ async fn main() {
     } else if let Some(list) = arg(&args, "--balance") {
         let calls: usize = arg(&args, "--calls")
             .map_or(9, |n| n.parse().unwrap_or_else(|_| fail("--calls invalid")));
-        println!("{}", balance_client(cfg, hello, &list, calls).await);
+        // with --group only providers that prove one of the groups with a token of --root (4e.6)
+        let access = root_arg
+            .clone()
+            .map(|root| new_access(&cfg, root, &[], Duration::from_secs(10), true));
+        // --scoped-root <hex>=<g1,g2>: another root that only confirms these groups (PLANUNG BR9)
+        if let (Some(a), Some(s)) = (&access, arg(&args, "--scoped-root")) {
+            let (h, g) = s.split_once('=').unwrap_or((&s, ""));
+            let id = hex_decode(h).unwrap_or_else(|| fail("--scoped-root invalid"));
+            let scope = RootScope {
+                prefixes: vec![],
+                groups: g
+                    .split(',')
+                    .filter(|x| !x.is_empty())
+                    .map(String::from)
+                    .collect(),
+            };
+            let mut az = a.authorizer.lock().unwrap();
+            add_root(&mut az, &id);
+            set_root_scope(&mut az, &id, Some(&scope));
+        }
+        let group = arg(&args, "--group");
+        println!(
+            "{}",
+            balance_client(cfg, hello, &list, calls, access, group).await
+        );
     } else if let Some(t) = arg(&args, "--pkarr-find") {
         let target = parse_peer_id_text(&t).unwrap_or_else(|_| fail("peer ID invalid"));
         let relay = arg(&args, "--pkarr-relay").unwrap_or_else(|| fail("--pkarr-relay missing"));
@@ -895,6 +924,7 @@ fn new_access(
     root: Vec<u8>,
     local: &[AccessFact],
     admission: Duration,
+    open: bool,
 ) -> Arc<Access> {
     let id = create_identity(cfg.seed, cfg.profile).unwrap_or_else(|e| fail(&e.to_string()));
     let az = new_authorizer(
@@ -908,7 +938,20 @@ fn new_access(
     .unwrap_or_else(|e| fail(&e.0));
     let store =
         create_token_store(None, DEFAULT_TOKEN_STORE_SIZE).unwrap_or_else(|e| fail(&e.to_string()));
-    create_access(az, false, store, admission)
+    create_access(az, open, store, admission)
+}
+
+/// `--held`/`--token`: hex (only the token) or the text form `alt1…` with seal and key (11.2).
+fn token_arg(t: &str) -> TokenBundle {
+    if t.trim().to_ascii_lowercase().starts_with("alt1") {
+        parse_token_text(t).unwrap_or_else(|| fail("token invalid"))
+    } else {
+        TokenBundle {
+            token: hex_decode(t).unwrap_or_else(|| fail("token invalid")),
+            seal: None,
+            root_pq_key: None,
+        }
+    }
 }
 
 /// Creates the settings of each connection (like `NodeConfig::rpc`).
@@ -1332,6 +1375,8 @@ async fn balance_client(
     hello: Hello,
     list: &str,
     calls: usize,
+    access: Option<Arc<Access>>,
+    group: Option<String>,
 ) -> String {
     let provs: Vec<(String, PeerId)> = list
         .split(',')
@@ -1347,7 +1392,7 @@ async fn balance_client(
         .collect();
     let table = Arc::new(provs.clone());
     let dial: DialFn = Arc::new(move |peer: PeerId| {
-        let (table, hello) = (table.clone(), hello.clone());
+        let (table, hello, access) = (table.clone(), hello.clone(), access.clone());
         Box::pin(async move {
             let addr = table
                 .iter()
@@ -1362,7 +1407,14 @@ async fn balance_client(
             let sc = connect_hello(addr.as_str(), &hs, &hello)
                 .await
                 .map_err(|e| PoolError::Dial(Arc::new(e)))?;
-            Ok(serve_rpc(sc, None, RpcConfig::default()))
+            Ok(serve_rpc(
+                sc,
+                None,
+                RpcConfig {
+                    access,
+                    ..RpcConfig::default()
+                },
+            ))
         })
     });
     let b = create_balancer(BalancerOptions {
@@ -1373,6 +1425,13 @@ async fn balance_client(
     });
     let rr = BalanceOptions {
         mode: Some("roundRobin".into()),
+        needs: group.map(|g| Needs {
+            must: Some(Requirement {
+                groups: Some(vec![g.split(',').map(String::from).collect()]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
         ..Default::default()
     };
     let mut names = std::collections::BTreeSet::new();

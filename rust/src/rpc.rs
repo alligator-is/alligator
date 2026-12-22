@@ -513,6 +513,8 @@ pub struct RpcInner {
     done: watch::Sender<bool>,
     /// Graceful close asked: the write task sends what is queued, then ends the write side.
     closing: watch::Sender<bool>,
+    /// true once the tokens from the remote HELLO are loaded or failed (8.7)
+    hello_tokens: watch::Sender<bool>,
     access: Option<Arc<Access>>,
     revocations: Option<Arc<Mutex<RevocationStore>>>,
     audit: Option<Arc<Mutex<AuditLog>>>,
@@ -591,6 +593,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         live: watch::Sender::new(conn.live),
         done: watch::Sender::new(false),
         closing: watch::Sender::new(false),
+        hello_tokens: watch::Sender::new(cfg.access.is_none()),
         access: cfg.access,
         revocations: cfg.revocations,
         audit: cfg.audit,
@@ -1789,6 +1792,11 @@ pub async fn describe(c: &RpcConn) -> Result<Value, CallError> {
     invoke(c, METHOD_DESCRIBE, vec![]).await
 }
 
+/// Access of the connection (node or tool with roots), if any (e.g. for groups, PLANUNG GZ12).
+pub fn conn_access(c: &RpcConn) -> Option<Arc<Access>> {
+    c.access.clone()
+}
+
 /// Number of own open calls (including cancelled ones whose ID is still taken).
 pub fn outbound_len(c: &RpcConn) -> usize {
     c.state.lock().unwrap().out.len()
@@ -2135,9 +2143,17 @@ fn has_tokens(c: &RpcConn) -> bool {
 }
 
 /// Counts the peer, loads the tokens from the HELLO and starts the admission deadline.
+/// Waits until the tokens from the remote HELLO are loaded or failed (8.7); without access at
+/// once. E.g. for the groups of a provider (PLANUNG 4e.6).
+pub async fn hello_tokens_loaded(c: &RpcConn) {
+    let mut rx = c.hello_tokens.subscribe();
+    let _ = rx.wait_for(|d| *d).await;
+}
+
 fn start_access(c: &RpcConn) {
     let Some(a) = &c.access else { return };
     let Some(peer) = &c.peer else {
+        c.hello_tokens.send_replace(true);
         close_rpc(c);
         return;
     };
@@ -2226,6 +2242,7 @@ fn start_access(c: &RpcConn) {
     tokio::spawn(async move {
         load_tokens(&c2, refs).await;
         c2.state.lock().unwrap().hello_load = false;
+        c2.hello_tokens.send_replace(true);
         if has_tokens(&c2) {
             admit(&c2);
         }

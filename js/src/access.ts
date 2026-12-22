@@ -124,12 +124,17 @@ export type Access = {
 	admissionMs: number;
 	/** open connections per peer (hex) */
 	conns: Map<string, number>;
+	/**
+	 * `trustGroupsFrom` of node.json (PLANUNG GZ6): roots whose tokens may confirm groups of
+	 * peers; `null` = all trusted roots, empty list = none.
+	 */
+	trustGroupsFrom: Uint8Array[] | null;
 	/** Peers admitted without a token (hex, PLANUNG IG9): inviting nodes and their devices. */
 	known?: Set<string>;
 };
 
-export function createAccess(authorizer: Authorizer, o: { mode?: AccessMode; store?: TokenStore; admissionMs?: number } = {}): Access {
-	return { authorizer, mode: o.mode ?? "closed", store: o.store ?? createTokenStore(), admissionMs: o.admissionMs ?? DEFAULT_ADMISSION_MS, conns: new Map() };
+export function createAccess(authorizer: Authorizer, o: { mode?: AccessMode; store?: TokenStore; admissionMs?: number; trustGroupsFrom?: Uint8Array[] | null } = {}): Access {
+	return { authorizer, mode: o.mode ?? "closed", store: o.store ?? createTokenStore(), admissionMs: o.admissionMs ?? DEFAULT_ADMISSION_MS, conns: new Map(), trustGroupsFrom: o.trustGroupsFrom ?? null };
 }
 
 /** A connection of the peer is open. */

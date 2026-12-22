@@ -2,6 +2,7 @@ package alligator
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -21,13 +22,18 @@ type authorizerVectors struct {
 	Scenarios []struct {
 		Name          string      `json:"name"`
 		Profile       string      `json:"profile"`
-		Roots         []RootEntry `json:"roots"` // a root with a scope as {id, groups} (EL3)
-		TokensPerPeer int         `json:"tokensPerPeer"`
+		Roots         []string `json:"roots"`
+		TokensPerPeer int      `json:"tokensPerPeer"`
 		Limits        *struct {
 			Facts, Iterations, TimeMs int
 		} `json:"limits"`
-		Access string `json:"access"`
-		Steps  []struct {
+		Access      string `json:"access"`
+		AdminRemote bool   `json:"adminRemote"`
+		Scopes      []struct {
+			Root  string    `json:"root"`
+			Scope RootScope `json:"scope"`
+		} `json:"scopes"`
+		Steps []struct {
 			Add *struct {
 				Peer  string `json:"peer"`
 				Token string `json:"token"`
@@ -39,6 +45,15 @@ type authorizerVectors struct {
 				Args   string `json:"args"`
 				Time   string `json:"time"`
 			} `json:"call"`
+			Groups *struct {
+				Peer  string   `json:"peer"`
+				Time  string   `json:"time"`
+				Roots []string `json:"roots"`
+			} `json:"groups"`
+			Scope *struct {
+				Root  string     `json:"root"`
+				Scope *RootScope `json:"scope"`
+			} `json:"scope"`
 			Revoke []string `json:"revoke"`
 			Expect any      `json:"expect"`
 		} `json:"steps"`
@@ -52,6 +67,10 @@ type authorizerVectors struct {
 		Time   string  `json:"time"`
 		Facts  *string `json:"facts"`
 	} `json:"facts"`
+	TokenGroups []struct {
+		Token  string   `json:"token"`
+		Groups []string `json:"groups"`
+	} `json:"tokenGroups"`
 }
 
 func unhexOrNil(t *testing.T, s string) []byte {
@@ -79,12 +98,8 @@ func TestAuthorizerVectors(t *testing.T) {
 	for _, sc := range v.Scenarios {
 		t.Run(sc.Name, func(t *testing.T) {
 			var roots [][]byte
-			rootGroups := map[string][]string{}
 			for _, r := range sc.Roots {
-				roots = append(roots, unhexT(t, r.ID))
-				if r.Groups != nil {
-					rootGroups[r.ID] = r.Groups
-				}
+				roots = append(roots, unhexT(t, r))
 			}
 			facts, iters, ms := v.Limits.Facts, v.Limits.Iterations, v.Limits.TimeMs
 			if sc.Limits != nil {
@@ -101,14 +116,23 @@ func TestAuthorizerVectors(t *testing.T) {
 			if sc.Profile == "pq" {
 				profile = ProfilePQ
 			}
-			az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: unhexT(t, v.Node), Roots: roots, RootGroups: rootGroups, Access: acc,
+			az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: unhexT(t, v.Node), Roots: roots, Access: acc,
 				Limits: &AuthorizerLimits{Facts: facts, Iterations: iters, TimeMs: ms,
-					TokenSize: v.Limits.TokenSize, TokenBlocks: v.Limits.TokenBlocks, TokensPerPeer: sc.TokensPerPeer}})
+					TokenSize: v.Limits.TokenSize, TokenBlocks: v.Limits.TokenBlocks, TokensPerPeer: sc.TokensPerPeer}, AdminRemote: sc.AdminRemote})
 			if err != nil {
 				t.Fatal(err)
 			}
+			for _, x := range sc.Scopes {
+				if !SetRootScope(az, unhexT(t, x.Root), &x.Scope) {
+					t.Fatal("scope")
+				}
+			}
 			for i, s := range sc.Steps {
 				switch {
+				case s.Scope != nil:
+					if !SetRootScope(az, unhexT(t, s.Scope.Root), s.Scope.Scope) {
+						t.Fatalf("step %d: scope", i+1)
+					}
 				case s.Add != nil:
 					tk := v.Tokens[s.Add.Token]
 					got := AddToken(az, unhexT(t, v.Peers[s.Add.Peer]), TokenBundle{unhexT(t, tk.Token), unhexOrNil(t, tk.Seal), unhexOrNil(t, tk.RootPQKey)})
@@ -129,6 +153,22 @@ func TestAuthorizerVectors(t *testing.T) {
 					if d.Allow != want["allow"] || d.Cached != want["cached"] {
 						t.Errorf("step %d: %s %s = %+v, expected %v", i+1, c.Method, c.Time, d, want)
 					}
+				case s.Groups != nil:
+					g := s.Groups
+					now, _ := time.Parse(time.RFC3339, g.Time)
+					var roots [][]byte
+					if g.Roots != nil {
+						roots = [][]byte{}
+						for _, r := range g.Roots {
+							roots = append(roots, unhexT(t, r))
+						}
+					}
+					res := PeerGroups(az, unhexT(t, v.Peers[g.Peer]), now, roots)
+					got, _ := json.Marshal(map[string]any{"groups": res.Groups, "cached": res.Cached})
+					want, _ := json.Marshal(s.Expect)
+					if string(got) != string(want) {
+						t.Errorf("step %d: groups %s %s = %s, expected %s", i+1, g.Peer, g.Time, got, want)
+					}
 				}
 			}
 		})
@@ -139,6 +179,22 @@ func TestAuthorizerVectors(t *testing.T) {
 		got, ok := CallFactsText(az, CallFacts{Peer: unhexT(t, f.Peer), Method: f.Method, Kind: f.Kind, Args: decodeArgs(t, f.Args), Now: now})
 		if (f.Facts == nil) != !ok || (ok && got != *f.Facts) {
 			t.Errorf("facts %s:\n%s\nexpected\n%v", f.Name, got, f.Facts)
+		}
+	}
+}
+
+func TestTokenGroupsVectors(t *testing.T) {
+	var v authorizerVectors
+	readJSON(t, "../spec/vectors/authorizer.json", &v)
+	if len(v.TokenGroups) < 10 {
+		t.Fatal("tokenGroups missing")
+	}
+	for _, c := range v.TokenGroups {
+		got, err := TokenGroups(unhexT(t, v.Tokens[c.Token].Token))
+		g, _ := json.Marshal(got)
+		w, _ := json.Marshal(c.Groups)
+		if err != nil || string(g) != string(w) {
+			t.Errorf("%s: %s %v, expected %s", c.Token, g, err, w)
 		}
 	}
 }
@@ -160,7 +216,7 @@ func TestOwnRoot(t *testing.T) {
 		t.Fatal(got)
 	}
 	id, err := AddOwnRoot(classic, seed)
-	if err != nil || hex.EncodeToString(id) != v.Scenarios[0].Roots[0].ID {
+	if err != nil || hex.EncodeToString(id) != v.Scenarios[0].Roots[0] {
 		t.Fatal(hex.EncodeToString(id), err)
 	}
 	if got := AddToken(classic, p1, tok("basis")); got != "ok" {
@@ -172,7 +228,7 @@ func TestOwnRoot(t *testing.T) {
 	want := ""
 	for _, sc := range v.Scenarios {
 		if sc.Profile == "pq" {
-			want = sc.Roots[0].ID
+			want = sc.Roots[0]
 		}
 	}
 	if err != nil || hex.EncodeToString(id) != want {

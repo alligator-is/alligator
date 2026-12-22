@@ -10,6 +10,7 @@ import { errorText } from "./network-service.ts"
 /** How often the list of unlocked roots is reloaded (they lock themselves in the Rust part). */
 const REFRESH_MS = 30_000
 const ISSUED_KEY = "signing.issued"
+const KNOWN_ROOTS_KEY = "signing.knownRoots"
 /** At most this many issued tokens stay in the list. */
 export const ISSUED_MAX = 500
 
@@ -30,6 +31,20 @@ export function createSigningService(
 		settings?.set(ISSUED_KEY, issued.get())
 	}
 	const selected = createStore<string | undefined>(undefined)
+	// root IDs the app created or unlocked: they check the zones of nodes (4e.6)
+	const savedRoots = settings?.get<string[]>(KNOWN_ROOTS_KEY, []) ?? []
+	const knownRoots = createStore<string[]>(Array.isArray(savedRoots) ? savedRoots.filter((r) => typeof r === "string") : [])
+	const sendRoots = () => {
+		if (invoke) void Promise.resolve(invoke("group_roots", { roots: knownRoots.get() })).catch(() => {})
+	}
+	const remember = (ids: string[]) => {
+		const next = [...new Set([...knownRoots.get(), ...ids.filter((x) => x)])].sort()
+		if (next.length === knownRoots.get().length) return
+		knownRoots.set(next)
+		settings?.set(KNOWN_ROOTS_KEY, next)
+		sendRoots()
+	}
+	sendRoots()
 	const run = async <T>(titleKey: string, command: string, args?: Record<string, unknown>): Promise<T> => {
 		try {
 			if (!invoke) throw { code: "noTauri" } satisfies AppError
@@ -44,10 +59,12 @@ export function createSigningService(
 		if (!invoke) return
 		const list = JSON.parse(await invoke<string>("root_list")) as RootInfo[]
 		roots.set(list)
+		remember(list.map((r) => r.rootId))
 		const s = selected.get()
 		if (s === undefined || !list.some((r) => r.path === s)) selected.set(list[0]?.path)
 	}
 	const opened = async (info: RootInfo) => {
+		remember([info.rootId])
 		await refresh().catch(() => {})
 		selected.set(info.path)
 		return info
@@ -55,6 +72,7 @@ export function createSigningService(
 	const timer = invoke ? setInterval(() => void refresh().catch(() => {}), REFRESH_MS) : undefined
 	return {
 		roots,
+		knownRoots,
 		selected,
 		createRoot: async (path, profile, passphrase) => opened(await run("signing.rootFailed", "root_init", { path, profile, passphrase })),
 		unlock: async (path, passphrase) => opened(await run("signing.unlockFailed", "root_unlock", { path, passphrase })),

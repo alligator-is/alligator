@@ -796,6 +796,21 @@
               "adminRemote": {
                 "t": "bool",
                 "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
+                "opt": true
               }
             }
           }
@@ -841,6 +856,21 @@
               "adminRemote": {
                 "t": "bool",
                 "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
+                "opt": true
               }
             }
           }
@@ -854,6 +884,193 @@
         ],
         "reason": "enum",
         "message": "args[0].mode: enum"
+      }
+    },
+    {
+      "name": "admin.config.set trustGroupsFrom null (4e.6)",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "mode": {
+                "t": "enum",
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "opt": true
+              },
+              "listen": {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "opt": true
+              },
+              "limits": {
+                "t": "map",
+                "values": {
+                  "t": "uint"
+                },
+                "opt": true
+              },
+              "metadata": {
+                "t": "uint",
+                "opt": true
+              },
+              "adminRemote": {
+                "t": "bool",
+                "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
+                "opt": true
+              }
+            }
+          }
+        ]
+      },
+      "value": "81a16f747275737447726f75707346726f6df6",
+      "error": null
+    },
+    {
+      "name": "admin.config.set trustGroupsFrom list (4e.6)",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "mode": {
+                "t": "enum",
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "opt": true
+              },
+              "listen": {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "opt": true
+              },
+              "limits": {
+                "t": "map",
+                "values": {
+                  "t": "uint"
+                },
+                "opt": true
+              },
+              "metadata": {
+                "t": "uint",
+                "opt": true
+              },
+              "adminRemote": {
+                "t": "bool",
+                "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
+                "opt": true
+              }
+            }
+          }
+        ]
+      },
+      "value": "81a16f747275737447726f75707346726f6d816462327161",
+      "error": null
+    },
+    {
+      "name": "admin.config.set trustGroupsFrom wrong type (4e.6)",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "mode": {
+                "t": "enum",
+                "enum": [
+                  "open",
+                  "closed"
+                ],
+                "opt": true
+              },
+              "listen": {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "opt": true
+              },
+              "limits": {
+                "t": "map",
+                "values": {
+                  "t": "uint"
+                },
+                "opt": true
+              },
+              "metadata": {
+                "t": "uint",
+                "opt": true
+              },
+              "adminRemote": {
+                "t": "bool",
+                "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
+                "opt": true
+              }
+            }
+          }
+        ]
+      },
+      "value": "81a16f747275737447726f75707346726f6df5",
+      "error": {
+        "path": [
+          0,
+          "trustGroupsFrom"
+        ],
+        "reason": "type",
+        "message": "args[0].trustGroupsFrom: type"
       }
     },
     {
@@ -879,19 +1096,246 @@
             "desc": "root-pq-key"
           },
           {
-            "t": "array",
-            "items": {
-              "t": "str"
-            },
-            "min": 1,
-            "max": 16,
-            "opt": true,
-            "desc": "groups"
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope",
+            "opt": true
           }
         ]
       },
       "value": "815822abababababababababababababababababababababababababababababababababab",
       "error": null
+    },
+    {
+      "name": "admin.roots.add with scope (BR10)",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "bytes"
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "opt": true,
+            "desc": "root-pq-key"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope",
+            "opt": true
+          }
+        ]
+      },
+      "value": "835822ababababababababababababababababababababababababababababababababababf6a26667726f757073806870726566697865738168726563686e656e2e",
+      "error": null
+    },
+    {
+      "name": "admin.roots.add with wrong scope",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "bytes"
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "opt": true,
+            "desc": "root-pq-key"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope",
+            "opt": true
+          }
+        ]
+      },
+      "value": "835822ababababababababababababababababababababababababababababababababababf6a168707265666978657362612e",
+      "error": {
+        "path": [
+          2
+        ],
+        "reason": "type",
+        "message": "args[2]: type"
+      }
+    },
+    {
+      "name": "admin.roots.scope null",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope"
+          }
+        ]
+      },
+      "value": "825822ababababababababababababababababababababababababababababababababababf6",
+      "error": null
+    },
+    {
+      "name": "admin.roots.scope with unknown key",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope"
+          }
+        ]
+      },
+      "value": "825822ababababababababababababababababababababababababababababababababababa2676d6178446179730768707265666978657380",
+      "error": {
+        "path": [
+          1
+        ],
+        "reason": "type",
+        "message": "args[1]: type"
+      }
     },
     {
       "name": "admin.peers without live",
@@ -1099,31 +1543,12 @@
       "result": {
         "t": "array",
         "items": {
-          "t": "union",
-          "elems": [
-            {
-              "t": "bytes"
-            },
-            {
-              "t": "struct",
-              "fields": {
-                "id": {
-                  "t": "bytes"
-                },
-                "groups": {
-                  "t": "array",
-                  "items": {
-                    "t": "str"
-                  }
-                }
-              }
-            }
-          ]
+          "t": "bytes"
         }
       }
     },
     "admin.roots.add": {
-      "desc": "add a root; with groups only for these groups",
+      "desc": "add a root; a scope only for a new root",
       "args": {
         "t": "tuple",
         "elems": [
@@ -1145,14 +1570,89 @@
             "desc": "root-pq-key"
           },
           {
-            "t": "array",
-            "items": {
-              "t": "str"
-            },
-            "min": 1,
-            "max": 16,
-            "opt": true,
-            "desc": "groups"
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope",
+            "opt": true
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
+    "admin.roots.info": {
+      "desc": "roots from node.json with their scopes",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "array",
+        "items": {
+          "t": "map"
+        }
+      }
+    },
+    "admin.roots.scope": {
+      "desc": "set the scope of a root; null = unrestricted",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope"
           }
         ]
       },
@@ -1671,6 +2171,21 @@
               },
               "adminRemote": {
                 "t": "bool",
+                "opt": true
+              },
+              "trustGroupsFrom": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    }
+                  },
+                  {
+                    "t": "null"
+                  }
+                ],
                 "opt": true
               }
             }

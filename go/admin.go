@@ -46,6 +46,8 @@ type AdminState struct {
 	Level   int
 	Started time.Time
 	Audit   *AuditLog
+	// Groups of the own tokens, valid against the own roots (PLANUNG 4e.6); in admin.status.
+	Groups func() []string
 
 	mu       sync.Mutex
 	reach    string        // reachability (13.2, E5); "" = unknown
@@ -169,6 +171,13 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 	}
 	if len(relays) > 0 {
 		st["relays"] = relays
+	}
+	if s.Groups != nil {
+		gs := []any{}
+		for _, g := range s.Groups() {
+			gs = append(gs, g)
+		}
+		st["groups"] = gs
 	}
 	return st
 }

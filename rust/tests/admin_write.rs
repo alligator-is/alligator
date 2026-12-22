@@ -15,6 +15,7 @@ static S4: [u8; 32] = [4; 32];
 static S5: [u8; 32] = [5; 32];
 static ROOT: [u8; 32] = [7; 32];
 static ROOT9: [u8; 32] = [9; 32];
+static S6: [u8; 32] = [6; 32];
 
 fn id(seed: &[u8; 32]) -> PeerId {
     create_identity(seed, Profile::Classic).unwrap().peer_id
@@ -226,10 +227,12 @@ async fn must(c: &RpcConn, m: &str, args: Vec<Value>) -> Value {
         .unwrap_or_else(|e| panic!("{m}: {e:?}"))
 }
 
-const PROTECTED: [&str; 4] = [
+const PROTECTED: [&str; 6] = [
     "admin.roots.ls",
     "admin.roots.add",
     "admin.roots.remove",
+    "admin.roots.info",
+    "admin.roots.scope",
     "admin.config.set",
 ];
 
@@ -461,17 +464,167 @@ async fn changes_take_effect_immediately_and_persist() {
     assert_eq!(std::fs::read(d.0.join("access.datalog")).unwrap(), b"");
 }
 
-/// Roots with a scope (PLANUNG 68, EL3), like js/src/admin-write.test.ts.
+fn scope(prefixes: &[&str], groups: &[&str]) -> Value {
+    Value::Map(vec![
+        (t("prefixes"), arr(prefixes.iter().map(|x| t(x)).collect())),
+        (t("groups"), arr(groups.iter().map(|x| t(x)).collect())),
+    ])
+}
+
+/// Scopes of roots over the admin API (PLANUNG BR10).
 #[tokio::test]
-async fn root_scope() {
-    let d = node_dir("scope", r#", "adminRemote": true"#, None);
+async fn root_scopes() {
+    let d = node_dir("scopes", r#", "adminRemote": true"#, None);
     let n = start(&d.0).await;
     let admin = dial(
         &n,
         &S1,
         vec![token(
             &S1,
-            r#"right_prefix("admin."); right("admin.roots.add"); right("admin.roots.ls"); right("admin.roots.remove");"#,
+            r#"right_prefix("admin."); right("admin.roots.add"); right("admin.roots.info"); right("admin.roots.scope");"#,
+        )],
+    )
+    .await;
+    let r9 = root_id(&ROOT9);
+    must(
+        &admin,
+        "admin.roots.add",
+        vec![b(r9.clone()), Value::Null, scope(&["echo"], &["ops"])],
+    )
+    .await;
+    let Value::Array(info) = must(&admin, "admin.roots.info", vec![]).await else {
+        panic!("not a list");
+    };
+    assert_eq!(info.len(), 2);
+    for x in &info {
+        let has = matches!(x, Value::Map(m) if m.iter().any(|(k, _)| *k == t("scope")));
+        assert_eq!(*get(x, "id") == b(r9.clone()), has, "{info:?}");
+    }
+    let nine = dial(
+        &n,
+        &S4,
+        vec![token_for(
+            &ROOT9,
+            &id(&S4).0,
+            r#"right("echo"); right("kontakte.put");"#,
+        )],
+    )
+    .await;
+    assert_eq!(code(&nine, "echo", vec![t("x")]).await, 0);
+    assert_eq!(
+        code(&nine, "kontakte.put", vec![]).await,
+        403,
+        "outside the scope"
+    );
+    // a restricted root never reaches takeover methods (BR6)
+    must(
+        &admin,
+        "admin.roots.scope",
+        vec![b(r9.clone()), scope(&["admin.", "echo"], &[])],
+    )
+    .await;
+    let boss = dial(
+        &n,
+        &S6,
+        vec![token_for(
+            &ROOT9,
+            &id(&S6).0,
+            r#"right("admin.roots.scope"); right("admin.groups.ls");"#,
+        )],
+    )
+    .await;
+    assert_eq!(code(&boss, "admin.groups.ls", vec![]).await, 0);
+    assert_eq!(
+        code(&boss, "admin.roots.scope", vec![b(r9.clone()), Value::Null]).await,
+        403
+    );
+    must(
+        &admin,
+        "admin.roots.scope",
+        vec![b(r9.clone()), Value::Null],
+    )
+    .await;
+    assert_eq!(code(&nine, "kontakte.put", vec![]).await, 0);
+    must(
+        &admin,
+        "admin.roots.add",
+        vec![b(r9.clone()), Value::Null, scope(&[], &[])],
+    )
+    .await;
+    assert_eq!(
+        code(&nine, "kontakte.put", vec![]).await,
+        0,
+        "add keeps an existing root"
+    );
+    assert_eq!(
+        code(
+            &admin,
+            "admin.roots.scope",
+            vec![b(root_id(&[11; 32])), Value::Null]
+        )
+        .await,
+        404
+    );
+    let wrong = Value::Map(vec![(t("prefixes"), arr(vec![t("a b")]))]);
+    assert_eq!(
+        code(&admin, "admin.roots.scope", vec![b(r9.clone()), wrong]).await,
+        400
+    );
+    let unknown = Value::Map(vec![
+        (t("prefixes"), arr(vec![])),
+        (t("maxDays"), Value::Int(7)),
+    ]);
+    assert_eq!(
+        code(&admin, "admin.roots.scope", vec![b(r9.clone()), unknown]).await,
+        400
+    );
+    must(
+        &admin,
+        "admin.roots.scope",
+        vec![
+            b(r9.clone()),
+            Value::Map(vec![(t("groups"), arr(vec![t("ops")]))]),
+        ],
+    )
+    .await;
+    let cfg = load_node_config(&d.0.join("node.json")).unwrap();
+    assert_eq!(
+        cfg.config.roots[1],
+        alligator::config::RootEntry {
+            id: root_id_text(&r9),
+            scope: Some(alligator::config::RootScope {
+                prefixes: vec![],
+                groups: vec!["ops".into()]
+            }),
+        }
+    );
+    n.task.abort();
+    let again = start(&d.0).await;
+    let c9 = dial(
+        &again,
+        &S4,
+        vec![token_for(&ROOT9, &id(&S4).0, r#"right("echo");"#)],
+    )
+    .await;
+    assert_eq!(
+        code(&c9, "echo", vec![t("y")]).await,
+        403,
+        "no prefixes: no rights"
+    );
+}
+
+/// Roots with only group rights (PLANUNG ZB1), like js/src/admin-write.test.ts: group rights for
+/// every method except admin.*, no direct rights.
+#[tokio::test]
+async fn root_only_groups() {
+    let d = node_dir("only-groups", r#", "adminRemote": true"#, None);
+    let n = start(&d.0).await;
+    let admin = dial(
+        &n,
+        &S1,
+        vec![token(
+            &S1,
+            r#"right_prefix("admin."); right("admin.roots.add"); right("admin.roots.info"); right("admin.roots.scope"); right("admin.roots.remove");"#,
         )],
     )
     .await;
@@ -488,32 +641,46 @@ async fn root_scope() {
         .await;
     }
     let r9 = || b(root_id(&ROOT9));
-    for g in [vec![], vec![t("ops"), t("ops")], vec![t("o ps")]] {
+    let groups = |g: Vec<Value>| Value::Map(vec![(t("groups"), arr(g))]);
+    for g in [
+        groups(vec![t("ops"), t("ops")]),
+        groups(vec![t("o ps")]),
+        Value::Map(vec![(t("groups"), t("ops"))]),
+    ] {
         assert_eq!(
-            code(&admin, "admin.roots.add", vec![r9(), Value::Null, arr(g)]).await,
+            code(&admin, "admin.roots.add", vec![r9(), Value::Null, g]).await,
             CODE_BAD_REQUEST
         );
     }
     must(
         &admin,
         "admin.roots.add",
-        vec![r9(), Value::Null, arr(vec![t("ops"), t("adm")])],
+        vec![r9(), Value::Null, groups(vec![t("ops"), t("adm")])],
     )
     .await;
-    must(&admin, "admin.roots.add", vec![r9()]).await; // without groups the scope stays
-    let scoped = |g: Vec<&str>| {
+    must(&admin, "admin.roots.add", vec![r9()]).await; // without a scope the scope stays
+    let scope_of_9 = |info: Value| {
+        let Value::Array(info) = info else {
+            panic!("not a list")
+        };
+        info.into_iter()
+            .find(|x| *get(x, "id") == r9())
+            .map(|x| get(&x, "scope").clone())
+            .unwrap()
+    };
+    // as decoded: canonical CBOR puts "groups" before "prefixes"
+    let decoded = |g: &[&str]| {
         Value::Map(vec![
-            (t("id"), r9()),
-            (t("groups"), arr(g.into_iter().map(t).collect())),
+            (t("groups"), arr(g.iter().map(|x| t(x)).collect())),
+            (t("prefixes"), arr(vec![])),
         ])
     };
     assert_eq!(
-        must(&admin, "admin.roots.ls", vec![]).await,
-        arr(vec![b(root_id(&ROOT)), scoped(vec!["ops", "adm"])])
+        scope_of_9(must(&admin, "admin.roots.info", vec![]).await),
+        decoded(&["ops", "adm"])
     );
 
-    // In the scope: ops grants echo and kontakte.*; adm maps to admin., which a scoped
-    // root never grants
+    // ops grants echo and kontakte.*; adm maps to admin., which group rights never reach
     let member = dial(
         &n,
         &S4,
@@ -531,10 +698,10 @@ async fn root_scope() {
         CODE_FORBIDDEN
     );
     assert_eq!(
-        code(&member, "admin.roots.ls", vec![]).await,
+        code(&member, "admin.roots.info", vec![]).await,
         CODE_FORBIDDEN
     );
-    // right and right_prefix of a scoped root grant nothing
+    // right and right_prefix grant nothing without prefixes in the scope
     let direct = dial(
         &n,
         &S5,
@@ -550,16 +717,22 @@ async fn root_scope() {
     // A new scope replaces the old one at once
     must(
         &admin,
-        "admin.roots.add",
-        vec![r9(), Value::Null, arr(vec![t("other")])],
+        "admin.roots.scope",
+        vec![r9(), groups(vec![t("other")])],
     )
     .await;
     assert_eq!(code(&member, "kontakte.put", vec![]).await, CODE_FORBIDDEN);
     assert_eq!(code(&member, "echo", vec![t("z")]).await, 0);
-    let raw = std::fs::read_to_string(d.0.join("node.json")).unwrap();
-    assert!(
-        raw.contains(r#""groups""#) && raw.contains(r#""other""#),
-        "{raw}"
+    let cfg = load_node_config(&d.0.join("node.json")).unwrap();
+    assert_eq!(
+        cfg.config.roots[1],
+        alligator::config::RootEntry {
+            id: root_id_text(&root_id(&ROOT9)),
+            scope: Some(alligator::config::RootScope {
+                prefixes: vec![],
+                groups: vec!["other".into()]
+            }),
+        }
     );
 
     // Restart: the scope is still there
@@ -570,13 +743,13 @@ async fn root_scope() {
         &S1,
         vec![token(
             &S1,
-            r#"right("admin.roots.ls"); right("admin.roots.remove");"#,
+            r#"right("admin.roots.info"); right("admin.roots.ls"); right("admin.roots.remove");"#,
         )],
     )
     .await;
     assert_eq!(
-        must(&a2, "admin.roots.ls", vec![]).await,
-        arr(vec![b(root_id(&ROOT)), scoped(vec!["other"])])
+        scope_of_9(must(&a2, "admin.roots.info", vec![]).await),
+        decoded(&["other"])
     );
     let m2 = dial(
         &again,

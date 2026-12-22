@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use alligator::admin_client::{
-    AdminTarget, ConnectError, connect_admin, describe_methods, json_text, local_target, parse_arg,
-    parse_network_addr, profile_of_name, ticket_target,
+    AdminTarget, ConnectError, connect_admin_with, describe_methods, json_text, local_target,
+    parse_arg, parse_network_addr, profile_of_name, ticket_target,
 };
 use alligator::api::{duplex, sink_open, source};
 use alligator::authorizer::TokenBundle;
@@ -222,6 +222,55 @@ pub struct Connections {
     open: Open,
     streams: Streams,
     balancer: Balancer,
+    /// Access with the roots the app signs with, per profile (classic, pq): checks the tokens a
+    /// node presents, e.g. for its zones (PLANUNG 4e.6, GZ12). Not the roots of the node itself.
+    access: [Arc<alligator::access::Access>; 2],
+    group_roots: std::sync::Mutex<Vec<Vec<u8>>>,
+}
+
+fn new_group_access(seed: &[u8; 32], profile: Profile) -> Arc<alligator::access::Access> {
+    use alligator::access::{create_access, create_token_store};
+    use alligator::authorizer::{DEFAULT_AUTHORIZER_LIMITS, new_authorizer};
+    let node = create_identity(seed, profile)
+        .map(|i| i.peer_id.0)
+        .unwrap_or_default();
+    let az = new_authorizer(profile, &node, &[], &[], DEFAULT_AUTHORIZER_LIMITS, &[])
+        .expect("authorizer without roots");
+    let store = create_token_store(None, 0).expect("token store in memory");
+    create_access(az, true, store, std::time::Duration::from_secs(10))
+}
+
+fn access_for(c: &Connections, profile: Profile) -> Arc<alligator::access::Access> {
+    c.access[usize::from(profile == Profile::Pq)].clone()
+}
+
+/// Sets the roots whose tokens confirm groups and zones of nodes (PLANUNG 4e.6): the root IDs
+/// (text form) the app created or signs with. Unreadable IDs are left out; the number taken.
+/// Applies to connections opened afterwards; tokens of a removed root no longer count.
+pub fn set_group_roots(c: &Connections, roots: &[String]) -> usize {
+    use alligator::authorizer::{add_root, remove_root};
+    use alligator::roots::root_id_profile;
+    let mut next: Vec<Vec<u8>> = roots
+        .iter()
+        .filter_map(|r| parse_root_id_text(r.trim()))
+        .collect();
+    next.sort();
+    next.dedup();
+    let mut cur = c.group_roots.lock().unwrap();
+    for (i, a) in c.access.iter().enumerate() {
+        let mut az = a.authorizer.lock().unwrap();
+        for r in cur.iter().filter(|r| !next.contains(r)) {
+            remove_root(&mut az, r);
+        }
+        for r in next.iter().filter(|r| !cur.contains(r)) {
+            if (root_id_profile(r) == "pq") == (i == 1) {
+                add_root(&mut az, r);
+            }
+        }
+        alligator::authorizer::clear_group_cache(&mut az);
+    }
+    *cur = next;
+    cur.len()
 }
 
 /// Connections with the own identity `seed`.
@@ -240,6 +289,11 @@ pub fn create_connections(seed: [u8; 32]) -> Connections {
         open,
         streams: Arc::new(Mutex::new(HashMap::new())),
         balancer,
+        access: [
+            new_group_access(&seed, Profile::Classic),
+            new_group_access(&seed, Profile::Pq),
+        ],
+        group_roots: std::sync::Mutex::new(Vec::new()),
     }
 }
 
@@ -266,7 +320,8 @@ async fn get(c: &Connections, id: u32) -> Result<RpcConn, AppError> {
 /// Connects and returns `{id, peer, kind, to, status}` as JSON text (status keys in their order).
 pub async fn connect(c: &Connections, input: &TargetInput) -> Result<String, AppError> {
     let r = resolve(input)?;
-    let conn = connect_admin(&r.target, &c.seed, r.tokens)
+    let access = access_for(c, r.target.profile);
+    let conn = connect_admin_with(&r.target, &c.seed, r.tokens, Some(access))
         .await
         .map_err(|e| match e {
             ConnectError::Address(x) => app_error("address", &[("text", &x)]),
@@ -626,6 +681,52 @@ fn invalid(text: &str) -> AppError {
     app_error("invalidArg", &[("text", text)])
 }
 
+/// A scope from the UI as JSON text (`null` = unrestricted) as CBOR value (PLANUNG BR10); the
+/// node checks it.
+fn scope_value(s: &str) -> Result<Value, AppError> {
+    let j: serde_json::Value = serde_json::from_str(s).map_err(|_| invalid("scope"))?;
+    Ok(alligator::schema::json_value(&j))
+}
+
+/// `admin.roots.info` with the IDs in text form; an older node without it: from `roots.ls`.
+async fn roots_info(conn: &RpcConn) -> Result<String, AppError> {
+    let text_id = |v: &Value| match v {
+        Value::Bytes(b) => Some(root_id_text(b)),
+        _ => None,
+    };
+    let out: Vec<serde_json::Value> = match invoke_name(conn, "admin.roots.info", vec![]).await {
+        Ok(Value::Array(rs)) => rs
+            .iter()
+            .filter_map(|r| {
+                let Value::Map(m) = r else { return None };
+                let get = |k: &str| {
+                    m.iter()
+                        .find(|(x, _)| *x == Value::Text(k.into()))
+                        .map(|(_, v)| v)
+                };
+                let mut o = serde_json::json!({"id": text_id(get("id")?)?});
+                if let Some(s) = get("scope") {
+                    o["scope"] = alligator::balance::value_json(s);
+                }
+                Some(o)
+            })
+            .collect(),
+        Err(e) if e.code == 404 => match invoke_name(conn, "admin.roots.ls", vec![])
+            .await
+            .map_err(|e| call_error("admin.roots.ls", e))?
+        {
+            Value::Array(rs) => rs
+                .iter()
+                .filter_map(|r| text_id(r).map(|id| serde_json::json!({"id": id})))
+                .collect(),
+            _ => vec![],
+        },
+        Err(e) => return Err(call_error("admin.roots.info", e)),
+        Ok(_) => vec![],
+    };
+    Ok(serde_json::Value::Array(out).to_string())
+}
+
 fn root_arg(args: &[String]) -> Result<Vec<u8>, AppError> {
     let s = args.first().map(|s| value_or_file(s)).unwrap_or_default();
     parse_root_id_text(&s).ok_or_else(|| invalid("root ID"))
@@ -635,7 +736,9 @@ fn root_arg(args: &[String]) -> Result<Vec<u8>, AppError> {
 /// the UI (like `alligator node …`, SPEC 11.1):
 ///
 /// - `roots.ls` → root IDs in text form; `roots.add` [root ID or `….id` file, PQ key hex or file
-///   (optional)]; `roots.remove` [root ID]
+///   (optional), scope as JSON (optional, PLANUNG BR10)]; `roots.remove` [root ID]
+/// - `roots.info` → `[{id, scope?}]` with IDs in text form (older nodes: from `roots.ls`);
+///   `roots.scope` [root ID, scope as JSON or `null`]
 /// - `tokens.put` [token text or file] → token-ref as `hex:…`
 /// - `revocations.put` [file `….rev`]
 /// - `privacy.export` / `privacy.delete` [peer ID]
@@ -651,14 +754,29 @@ pub async fn admin_op(
     let method = format!("admin.{op}");
     let values = match op {
         "roots.ls" => vec![],
+        "roots.info" => return roots_info(&conn).await,
         "roots.add" => {
             let mut v = vec![Value::Bytes(root_arg(args)?)];
-            if let Some(k) = args.get(1).filter(|k| !k.trim().is_empty()) {
-                let key = from_hex(&value_or_file(k)).ok_or_else(|| invalid("PQ key (hex)"))?;
-                v.push(Value::Bytes(key));
+            let key = match args.get(1).filter(|k| !k.trim().is_empty()) {
+                Some(k) => Some(Value::Bytes(
+                    from_hex(&value_or_file(k)).ok_or_else(|| invalid("PQ key (hex)"))?,
+                )),
+                None => None,
+            };
+            match (key, args.get(2).filter(|s| !s.trim().is_empty())) {
+                (None, None) => {}
+                (Some(k), None) => v.push(k),
+                (k, Some(s)) => {
+                    v.push(k.unwrap_or(Value::Null));
+                    v.push(scope_value(s)?);
+                }
             }
             v
         }
+        "roots.scope" => vec![
+            Value::Bytes(root_arg(args)?),
+            scope_value(args.get(1).map_or("null", String::as_str))?,
+        ],
         "roots.remove" => vec![Value::Bytes(root_arg(args)?)],
         "tokens.put" => {
             let s = args.first().map(|s| value_or_file(s)).unwrap_or_default();
@@ -782,6 +900,8 @@ fn ranked_json(c: &Connections, r: &Ranked) -> serde_json::Value {
         "hw": k.hw.as_ref().map(hw_json),
         "measuredMs": k.measured.map(|m| m.ms),
         "state": if k.state.is_empty() { "ok" } else { &k.state },
+        // groups and zones proven with a token of a root of the app (4e.6); null = unknown
+        "groups": k.groups,
     })
 }
 

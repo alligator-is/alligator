@@ -2,15 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-	byKey, createHealth, healthState, mayRetry, noteDuration, noteOutcome, parseHw, parseLoad, parseNeeds, pickTwo, rank, roundRobin, startProbe,
+	byKey, createHealth, healthState, mayRetry, noteDuration, noteOutcome, parseHw, parseLoad, parseNeeds, parseRequirement, pickTwo, rank, roundRobin, startProbe,
 	type Candidate, type Outcome,
 } from "./balance.ts";
 import { isAlligatorError } from "./errors.ts";
 import type { Value } from "./cbor.ts";
 
-type Wire = { id: string; rttMs: number; ownOpen: number; load?: Value; loadAgeMs?: number; hw?: Value; measured?: { ms: number; count: number }; state?: Candidate["state"] };
+type Wire = { id: string; rttMs: number; ownOpen: number; load?: Value; loadAgeMs?: number; hw?: Value; measured?: { ms: number; count: number }; state?: Candidate["state"]; groups?: string[] };
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/balance.json", import.meta.url), "utf8")) as {
-	choice: Array<{ name: string; needs?: Value; providers: Wire[]; expect: {
+	choice: Array<{ name: string; needs?: Value; baseline?: Value; providers: Wire[]; expect: {
 		ranked: Array<{ id: string; tier: number; f: number; d: number; cost: number }>; excluded: Array<{ id: string; reason: string }>;
 		picks: Array<{ u1: number; u2: number; id: string | null }>; keys: Array<{ key: string; id: string | null }>; turns: Array<string | null>;
 	} }>;
@@ -35,13 +35,15 @@ function candidate(w: Wire): Candidate {
 	if (w.hw !== undefined) c.hw = parseHw(w.hw);
 	if (w.measured) c.measured = w.measured;
 	if (w.state) c.state = w.state;
+	if (w.groups) c.groups = w.groups;
 	return c;
 }
 
 test("balance vectors: choice", () => {
 	assert.ok(v.choice.length >= 10);
 	for (const c of v.choice) {
-		const { ranked, excluded } = rank(c.providers.map(candidate), c.needs === undefined ? {} : parseNeeds(c.needs));
+		const baseline = c.baseline === undefined ? undefined : parseRequirement(c.baseline, "baseline");
+		const { ranked, excluded } = rank(c.providers.map(candidate), c.needs === undefined ? {} : parseNeeds(c.needs), baseline);
 		assert.deepEqual(ranked.map((r) => hex(r.candidate.id)), c.expect.ranked.map((r) => r.id), c.name);
 		ranked.forEach((r, i) => {
 			const e = c.expect.ranked[i]!;

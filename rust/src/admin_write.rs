@@ -3,13 +3,14 @@
 //! `admin.config.set` are under takeover protection (authorizer: `adminRemote`, only
 //! `right("…")`). Same as `adminWriteMethods` in js/src/admin.ts and Go.
 
-use crate::access::Access;
+use crate::access::{Access, set_trust_groups_from};
 use crate::authorizer::{
-    AddResult, add_root, check_token, remove_root, revoke, set_access, set_root_groups, token_ref,
+    AddResult, add_root, check_token, remove_root, revoke, set_access, set_root_scope, token_ref,
 };
 use crate::cbor::Value;
 use crate::config::{
-    AccessFact, LIMITS, MAX_ROOT_GROUPS, NodeConfigFile, access_code, check_node_config, is_name,
+    AccessFact, LIMITS, NodeConfigFile, RootEntry, RootScope, access_code, check_node_config,
+    check_root_scope, is_name, root_ids,
 };
 use crate::node::{NodeAdmin, NodeSetup, held_dir, save_held, write_atomic};
 use crate::revocations::{
@@ -40,6 +41,9 @@ pub struct AdminWriteIds {
     pub revocations_put: u64,
     pub config_get: u64,
     pub config_set: u64,
+    /// Scopes of roots (PLANUNG BR10).
+    pub roots_info: u64,
+    pub roots_scope: u64,
 }
 
 /// The IDs when the caller does not choose others (as in TS and Go).
@@ -56,10 +60,19 @@ pub const ADMIN_WRITE_IDS: AdminWriteIds = AdminWriteIds {
     revocations_put: 52,
     config_get: 53,
     config_set: 54,
+    roots_info: 83,
+    roots_scope: 84,
 };
 
 /// Keys that `admin.config.set` may change.
-pub const CONFIG_SET_KEYS: [&str; 5] = ["mode", "listen", "limits", "metadata", "adminRemote"];
+pub const CONFIG_SET_KEYS: [&str; 6] = [
+    "mode",
+    "listen",
+    "limits",
+    "metadata",
+    "adminRemote",
+    "trustGroupsFrom",
+];
 
 struct Ctx {
     path: PathBuf,
@@ -151,21 +164,7 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
         ),
         (
             text("roots"),
-            Value::Array(
-                c.roots
-                    .iter()
-                    .map(|x| match &x.groups {
-                        None => text(&x.id),
-                        Some(g) => Value::Map(vec![
-                            (text("id"), text(&x.id)),
-                            (
-                                text("groups"),
-                                Value::Array(g.iter().map(|y| text(y)).collect()),
-                            ),
-                        ]),
-                    })
-                    .collect(),
-            ),
+            Value::Array(c.roots.iter().map(root_entry_value).collect()),
         ),
         (
             text("access"),
@@ -182,6 +181,12 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
             },
         ),
         (text("adminRemote"), Value::Bool(c.admin_remote)),
+        (
+            text("trustGroupsFrom"),
+            c.trust_groups_from.as_ref().map_or(Value::Null, |t| {
+                Value::Array(t.iter().map(|x| text(x)).collect())
+            }),
+        ),
         (text("mdns"), Value::Bool(c.mdns)),
         (
             text("pkarr"),
@@ -331,6 +336,56 @@ fn json_of(v: &Value) -> Result<J, CallError> {
     })
 }
 
+/// A scope as CBOR value (PLANUNG BR10).
+fn scope_value(s: &RootScope) -> Value {
+    let list = |l: &[String]| Value::Array(l.iter().map(|x| text(x)).collect());
+    Value::Map(vec![
+        (text("prefixes"), list(&s.prefixes)),
+        (text("groups"), list(&s.groups)),
+    ])
+}
+
+/// A root entry for `admin.config.get`: text, or `{id, scope}` when restricted (PLANUNG BR1).
+fn root_entry_value(e: &RootEntry) -> Value {
+    match &e.scope {
+        None => text(&e.id),
+        Some(s) => Value::Map(vec![
+            (text("id"), text(&e.id)),
+            (text("scope"), scope_value(s)),
+        ]),
+    }
+}
+
+/// A scope in raw `node.json`.
+fn scope_json(s: &RootScope) -> J {
+    serde_json::json!({"prefixes": s.prefixes, "groups": s.groups})
+}
+
+/// A scope from the admin API (PLANUNG BR10), checked like in `node.json`; `None` = unrestricted.
+fn scope_arg(v: Option<&Value>) -> Result<Option<RootScope>, CallError> {
+    let j = match v {
+        None | Some(Value::Null) => return Ok(None),
+        Some(v) => json_of(v)?,
+    };
+    let mut msgs: Vec<String> = Vec::new();
+    match check_root_scope(Some(&j), "scope", &mut |p, _, m| {
+        msgs.push(format!("{p}: {m}"))
+    }) {
+        Ok(s) => Ok(s),
+        Err(()) => {
+            msgs.sort();
+            Err(bad(&msgs.join("; ")))
+        }
+    }
+}
+
+/// A root entry of raw `node.json` as text, also inside an object.
+fn raw_root_id(e: &J) -> Option<String> {
+    e.as_str()
+        .or_else(|| e.get("id").and_then(J::as_str))
+        .map(str::to_ascii_lowercase)
+}
+
 fn root_arg(v: Option<&Value>) -> Result<Vec<u8>, CallError> {
     match v {
         Some(Value::Bytes(b)) => parse_root_id(b).ok_or_else(|| bad("not a valid root ID")),
@@ -352,57 +407,65 @@ fn roots_ls(x: &Ctx, _: &NodeAdmin, c: &Call) -> R {
     Ok(Value::Array(
         cfg.roots
             .iter()
-            .filter_map(|t| {
-                let id = Value::Bytes(parse_root_id_text(&t.id)?);
-                Some(match &t.groups {
-                    None => id,
-                    Some(g) => Value::Map(vec![
-                        (text("id"), id),
-                        (
-                            text("groups"),
-                            Value::Array(g.iter().map(|y| text(y)).collect()),
-                        ),
-                    ]),
-                })
+            .filter_map(|t| parse_root_id_text(&t.id).map(Value::Bytes))
+            .collect(),
+    ))
+}
+
+fn roots_info(x: &Ctx, _: &NodeAdmin, c: &Call) -> R {
+    args(c, 0, "[]")?;
+    let mut roots = read_config(&x.path)?.roots;
+    roots.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(Value::Array(
+        roots
+            .iter()
+            .filter_map(|r| {
+                let id = parse_root_id_text(&r.id)?;
+                let mut m = vec![(text("id"), Value::Bytes(id))];
+                if let Some(s) = &r.scope {
+                    m.push((text("scope"), scope_value(s)));
+                }
+                Some(Value::Map(m))
             })
             .collect(),
     ))
 }
 
-/// Root ID of an entry of `roots` in node.json as written there (lowercase).
-fn root_entry_text(r: &J) -> Option<String> {
-    r.get("id")
-        .unwrap_or(r)
-        .as_str()
-        .map(str::to_ascii_lowercase)
-}
-
-/// Groups of a root's scope from `admin.roots.add` (EL3): 1 to 16 distinct group names (8.3).
-fn root_groups_arg(v: &Value) -> Result<Vec<String>, CallError> {
-    let Value::Array(a) = v else {
-        return Err(bad(&format!("args[2]: 1 to {MAX_ROOT_GROUPS} groups")));
-    };
-    if a.is_empty() || a.len() > MAX_ROOT_GROUPS {
-        return Err(bad(&format!("args[2]: 1 to {MAX_ROOT_GROUPS} groups")));
+fn roots_scope(x: &Ctx, _: &mut NodeAdmin, c: &Call) -> R {
+    args(c, 2, "[root-id, scope / null]")?;
+    let id = root_arg(c.args.first())?;
+    let scope = scope_arg(c.args.get(1))?;
+    let t = root_id_text(&id);
+    if !root_ids(&read_config(&x.path)?.roots).contains(&t) {
+        return Err(call_error(CODE_NOT_FOUND, Some("root not in node.json")));
     }
-    let mut out: Vec<String> = Vec::new();
-    for (j, g) in a.iter().enumerate() {
-        match g {
-            Value::Text(s) if !s.is_empty() && is_name(s) && !out.contains(s) => {
-                out.push(s.clone())
+    update_node_json(&x.path, |raw| {
+        let mut roots = raw
+            .get("roots")
+            .and_then(J::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for r in roots.iter_mut() {
+            if raw_root_id(r).as_deref() == Some(t.as_str()) {
+                *r = match &scope {
+                    None => J::String(t.clone()),
+                    Some(s) => serde_json::json!({"id": t, "scope": scope_json(s)}),
+                };
             }
-            Value::Text(s) if out.contains(s) => {
-                return Err(bad(&format!("args[2][{j}]: group appears twice")));
-            }
-            _ => return Err(bad(&format!("args[2][{j}]: not a valid group name"))),
         }
-    }
-    Ok(out)
+        raw.insert("roots".into(), J::Array(roots));
+    })?;
+    set_root_scope(
+        &mut x.access.authorizer.lock().unwrap(),
+        &id,
+        scope.as_ref(),
+    );
+    Ok(Value::Null)
 }
 
 fn roots_add(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     if c.args.is_empty() || c.args.len() > 3 {
-        return Err(bad("[root-id, ? root-pq-key, ? groups]"));
+        return Err(bad("[root-id, ? root-pq-key, ? scope]"));
     }
     let id = root_arg(c.args.first())?;
     let pq_key = match c.args.get(1) {
@@ -410,15 +473,17 @@ fn roots_add(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
         Some(Value::Bytes(b)) => Some(b.clone()),
         Some(_) => return Err(bad("root-pq-key must be bstr")),
     };
-    let groups = c.args.get(2).map(root_groups_arg).transpose()?;
-    if !add_node_root(&x.path, &x.access, &x.revocations, n, &id, pq_key, groups)? {
+    let scope = scope_arg(c.args.get(2))?;
+    // PLANUNG BR10: a scope only for a new root; an existing one stays as it is.
+    if !add_node_root(&x.path, &x.access, &x.revocations, n, &id, pq_key, scope)? {
         return Err(bad("root does not match the profile"));
     }
     Ok(Value::Null)
 }
 
 /// Trusts a root at run time and in node.json (`admin.roots.add`, own devices EL23):
-/// authorizer, `roots/<id>.pq`, revocations. `false` if the ID does not match the profile.
+/// authorizer, `roots/<id>.pq`, revocations. A scope (PLANUNG BR1, ZB1) only for a new root; a
+/// known root stays as it is (BR10). `false` if the ID does not match the profile.
 pub fn add_node_root(
     path: &Path,
     access: &Access,
@@ -426,38 +491,30 @@ pub fn add_node_root(
     n: &mut NodeAdmin,
     id: &[u8],
     pq_key: Option<Vec<u8>>,
-    groups: Option<Vec<String>>,
+    scope: Option<RootScope>,
 ) -> Result<bool, CallError> {
-    {
-        let mut az = access.authorizer.lock().unwrap();
-        if !add_root(&mut az, id) {
-            return Ok(false);
-        }
-        if let Some(g) = &groups {
-            set_root_groups(&mut az, id, g);
+    let t = root_id_text(id);
+    let known = root_ids(&read_config(path)?.roots).contains(&t);
+    if !add_root(&mut access.authorizer.lock().unwrap(), id) {
+        return Ok(false);
+    }
+    if !known {
+        update_node_json(path, |raw| {
+            let mut roots = raw
+                .get("roots")
+                .and_then(J::as_array)
+                .cloned()
+                .unwrap_or_default();
+            roots.push(match &scope {
+                None => J::String(t.clone()),
+                Some(s) => serde_json::json!({"id": t, "scope": scope_json(s)}),
+            });
+            raw.insert("roots".into(), J::Array(roots));
+        })?;
+        if let Some(s) = &scope {
+            set_root_scope(&mut access.authorizer.lock().unwrap(), id, Some(s));
         }
     }
-    let t = root_id_text(id);
-    update_node_json(path, |raw| {
-        let mut roots = raw
-            .get("roots")
-            .and_then(J::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let entry = match &groups {
-            None => J::String(t.clone()),
-            Some(g) => serde_json::json!({"id": t, "groups": g}),
-        };
-        match roots
-            .iter()
-            .position(|r| root_entry_text(r) == Some(t.clone()))
-        {
-            None => roots.push(entry),
-            Some(i) if groups.is_some() => roots[i] = entry,
-            Some(_) => {}
-        }
-        raw.insert("roots".into(), J::Array(roots));
-    })?;
     if let Some(k) = &pq_key {
         let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();
         let file = path
@@ -486,7 +543,7 @@ fn roots_remove(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     args(c, 1, "[root-id]")?;
     let id = root_arg(c.args.first())?;
     let t = root_id_text(&id);
-    if !read_config(&x.path)?.roots.iter().any(|e| e.id == t) {
+    if !root_ids(&read_config(&x.path)?.roots).contains(&t) {
         return Err(call_error(CODE_NOT_FOUND, Some("root not in node.json")));
     }
     remove_node_root(&x.path, &x.access, &x.revocations, n, &id)?;
@@ -508,7 +565,7 @@ pub fn remove_node_root(
             .and_then(J::as_array)
             .cloned()
             .unwrap_or_default();
-        roots.retain(|r| root_entry_text(r) != Some(t.clone()));
+        roots.retain(|r| raw_root_id(r).as_deref() != Some(t.as_str()));
         raw.insert("roots".into(), J::Array(roots));
     })?;
     remove_root(&mut access.authorizer.lock().unwrap(), id);
@@ -595,7 +652,20 @@ fn tokens_put(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     let tref = token_ref(&b.token);
     if !n.held.iter().any(|h| token_ref(&h.token) == tref) {
         save_held(&held_dir(&x.path), &b).map_err(|e| internal(&e.to_string()))?;
-        n.held.push(b);
+        n.held.push(b.clone());
+        // Present at once on the open connections, not only on the next one (PLANUNG 4e.6).
+        if let (Some(conns), Ok(rt)) = (&n.conns, tokio::runtime::Handle::try_current()) {
+            for conn in conns() {
+                let b = b.clone();
+                rt.spawn(async move {
+                    let _ = tokio::time::timeout(
+                        std::time::Duration::from_secs(10),
+                        crate::rpc::present_tokens(&conn, &[b]),
+                    )
+                    .await;
+                });
+            }
+        }
     }
     Ok(Value::Bytes(tref))
 }
@@ -650,7 +720,8 @@ fn config_set(x: &Ctx, _: &mut NodeAdmin, c: &Call) -> R {
             _ => return Err(bad(&format!("\"{k:?}\" cannot be changed here"))),
         }
     }
-    update_node_json(&x.path, |raw| {
+    let trust = set.iter().any(|(k, _)| k == "trustGroupsFrom");
+    let cfg = update_node_json(&x.path, |raw| {
         for (k, v) in set {
             match (k.as_str(), v) {
                 ("limits", J::Object(lm)) => {
@@ -668,6 +739,15 @@ fn config_set(x: &Ctx, _: &mut NodeAdmin, c: &Call) -> R {
             }
         }
     })?;
+    // trustGroupsFrom takes effect at once (PLANUNG GZ6), the other keys after a restart.
+    if trust {
+        set_trust_groups_from(
+            &x.access,
+            cfg.trust_groups_from
+                .as_ref()
+                .map(|t| t.iter().filter_map(|r| parse_root_id_text(r)).collect()),
+        );
+    }
     Ok(Value::Null)
 }
 
@@ -709,6 +789,13 @@ pub fn admin_write_methods(n: &NodeSetup, ids: AdminWriteIds) -> Vec<ServiceMeth
     vec![
         method("admin.roots.ls", ids.roots_ls, &x, Op::Read(roots_ls)),
         method("admin.roots.add", ids.roots_add, &x, Op::Write(roots_add)),
+        method("admin.roots.info", ids.roots_info, &x, Op::Read(roots_info)),
+        method(
+            "admin.roots.scope",
+            ids.roots_scope,
+            &x,
+            Op::Write(roots_scope),
+        ),
         method(
             "admin.roots.remove",
             ids.roots_remove,

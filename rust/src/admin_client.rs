@@ -142,6 +142,17 @@ pub async fn connect_admin(
     seed: &[u8; 32],
     tokens: Vec<TokenBundle>,
 ) -> Result<RpcConn, ConnectError> {
+    connect_admin_with(t, seed, tokens, None).await
+}
+
+/// Like [`connect_admin`], with `access` for the connection: then the tokens the node
+/// presents are checked against its roots, e.g. for the groups of a provider (PLANUNG GZ12).
+pub async fn connect_admin_with(
+    t: &AdminTarget,
+    seed: &[u8; 32],
+    tokens: Vec<TokenBundle>,
+    access: Option<Arc<crate::access::Access>>,
+) -> Result<RpcConn, ConnectError> {
     let remote = parse_peer_id_text(&t.peer).map_err(|e| ConnectError::Address(e.to_string()))?;
     let cfg = HandshakeConfig {
         profile: t.profile,
@@ -204,6 +215,7 @@ pub async fn connect_admin(
                     Some(svc),
                     RpcConfig {
                         tokens,
+                        access,
                         ..RpcConfig::default()
                     },
                 ));

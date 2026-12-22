@@ -335,7 +335,17 @@ pub fn serve_admitted(
         service,
     } = node.clone();
     let ip_text = addr.map(|a| a.ip().to_string());
-    let log = (cfg.rpc)().audit;
+    let mut rpc = (cfg.rpc)();
+    let log = rpc.audit.clone();
+    // HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put).
+    let local = if local.token_refs.is_empty() && !rpc.tokens.is_empty() {
+        Arc::new(Hello {
+            token_refs: crate::access::token_refs_of(&rpc.tokens),
+            ..(*local).clone()
+        })
+    } else {
+        local
+    };
     tokio::spawn(async move {
         let opts = AcceptOptions {
             timeout: timeout.unwrap_or(cfg.accept.timeout),
@@ -375,9 +385,8 @@ pub fn serve_admitted(
             release_conn(&g, &mut a);
             return;
         };
-        let mut rc = (cfg.rpc)();
-        rc.invite_from = invite_from;
-        let c = serve_rpc(sc, Some(service), rc);
+        rpc.invite_from = invite_from;
+        let c = serve_rpc(sc, Some(service), rpc);
         if let Some(f) = &cfg.on_conn {
             f(c.clone());
         }

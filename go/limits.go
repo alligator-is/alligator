@@ -290,7 +290,12 @@ func (s *tcpServer) serveAdmitted(conn net.Conn, a *Admission, accept AcceptConf
 	g := s.g
 	rpc := s.rpc()
 	log := rpc.Audit
-	sc, err := AcceptHello(conn, accept, s.local, func(h Hello) error {
+	// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put).
+	local := s.local
+	if len(local.TokenRefs) == 0 {
+		local.TokenRefs = TokenRefsOf(rpc.Tokens)
+	}
+	sc, err := AcceptHello(conn, accept, local, func(h Hello) error {
 		if !AdmitPeer(g, a, h.PeerID) {
 			if log != nil {
 				Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "peer", time.Now())

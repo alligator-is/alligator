@@ -295,6 +295,30 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         c.metadata,
         Some(setup.audit.clone()),
     );
+    {
+        // Groups of the own tokens for admin.status (PLANUNG 4e.6).
+        let (s, peer) = (setup.clone(), id.peer_id.0.clone());
+        *admin.groups.lock().unwrap() = Some(Arc::new(move || {
+            let held = s.admin.lock().unwrap().held.clone();
+            crate::authorizer::held_groups(
+                &s.access.authorizer.lock().unwrap(),
+                &peer,
+                &held,
+                now_ms() / 1000,
+            )
+        }));
+        // A new own token is presented on the open connections at once (PLANUNG 4e.6).
+        let a = admin.clone();
+        setup.admin.lock().unwrap().conns = Some(Arc::new(move || {
+            a.conns
+                .lock()
+                .unwrap()
+                .conns
+                .iter()
+                .map(|r| r.conn.clone())
+                .collect()
+        }));
+    }
     let opts_ws_timers = opts.ws_timers;
     let mut methods = opts.methods;
     methods.extend(admin_methods(&admin, ADMIN_IDS));

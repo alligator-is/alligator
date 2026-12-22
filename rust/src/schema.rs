@@ -457,6 +457,16 @@ pub fn json_value(j: &serde_json::Value) -> Value {
 
 /// Descriptions and schemas of the admin API for `$describe` (SPEC 7.2, 11.1); same as
 /// `ADMIN_DESCRIBE` in js/src/admin.ts (vectors/schema.json).
+/// Schema of a scope of a root (PLANUNG BR1, BR10) or `null` = unrestricted.
+fn scope_or_null(opt: bool) -> serde_json::Value {
+    let names = serde_json::json!({"t": "array", "items": {"t": "str"}, "opt": true});
+    let mut s = serde_json::json!({"t": "union", "elems": [{"t": "struct", "fields": {"prefixes": names, "groups": names}}, {"t": "null"}], "desc": "scope"});
+    if opt {
+        s["opt"] = serde_json::json!(true);
+    }
+    s
+}
+
 pub fn admin_describe(name: &str) -> Option<Value> {
     use serde_json::json;
     let bytes = |d: &str| json!({"t": "bytes", "desc": d});
@@ -476,15 +486,19 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             "args": tuple(vec![json!({"t": "uint", "desc": "since"}), json!({"t": "bool", "desc": "live"})]),
             "item": {"t": "array"}, "result": {"t": "uint"}})
         }
-        // A root with a scope (PLANUNG 68, EL3) is a struct {id, groups}.
         "admin.roots.ls" => json!({"desc": "roots from node.json", "args": tuple(vec![]),
-            "result": {"t": "array", "items": {"t": "union", "elems": [{"t": "bytes"},
-                {"t": "struct", "fields": {"id": {"t": "bytes"}, "groups": {"t": "array", "items": {"t": "str"}}}}]}}}),
-        "admin.roots.add" => json!({"desc": "add a root; with groups only for these groups",
+            "result": {"t": "array", "items": {"t": "bytes"}}}),
+        "admin.roots.add" => json!({"desc": "add a root; a scope only for a new root",
             "args": tuple(vec![bytes("root-id"),
                 json!({"t": "union", "elems": [{"t": "bytes"}, {"t": "null"}], "opt": true, "desc": "root-pq-key"}),
-                json!({"t": "array", "items": {"t": "str"}, "min": 1, "max": crate::config::MAX_ROOT_GROUPS, "opt": true, "desc": "groups"})]),
+                scope_or_null(true)]),
             "result": nul}),
+        "admin.roots.info" => {
+            json!({"desc": "roots from node.json with their scopes", "args": tuple(vec![]),
+            "result": {"t": "array", "items": {"t": "map"}}})
+        }
+        "admin.roots.scope" => json!({"desc": "set the scope of a root; null = unrestricted",
+            "args": tuple(vec![bytes("root-id"), scope_or_null(false)]), "result": nul}),
         "admin.roots.remove" => {
             json!({"desc": "remove a root", "args": tuple(vec![bytes("root-id")]), "result": nul})
         }
@@ -571,7 +585,8 @@ pub fn admin_describe(name: &str) -> Option<Value> {
                 "listen": {"t": "array", "items": {"t": "str"}, "opt": true},
                 "limits": {"t": "map", "values": {"t": "uint"}, "opt": true},
                 "metadata": {"t": "uint", "opt": true},
-                "adminRemote": {"t": "bool", "opt": true}}})]),
+                "adminRemote": {"t": "bool", "opt": true},
+                "trustGroupsFrom": {"t": "union", "elems": [{"t": "array", "items": {"t": "str"}}, {"t": "null"}], "opt": true}}})]),
             "result": nul}),
         _ => return None,
     };

@@ -208,9 +208,24 @@ pub struct Access {
     /// Deadline until admission.
     pub admission: Duration,
     conns: Mutex<HashMap<Vec<u8>, usize>>,
+    /// `trustGroupsFrom` of node.json (PLANUNG GZ6): roots whose tokens may confirm groups of
+    /// peers; `None` = all trusted roots, empty = none.
+    trust_groups_from: Mutex<Option<Vec<Vec<u8>>>>,
     /// Peers admitted without a token: own devices and inviting nodes (PLANUNG IG9). They get
     /// no rights by this.
     pub known: Mutex<std::collections::HashSet<Vec<u8>>>,
+}
+
+/// Sets `trustGroupsFrom` (node.json, admin.config.set; PLANUNG GZ6); `None` = all roots.
+/// Clears the groups cached per peer.
+pub fn set_trust_groups_from(a: &Access, roots: Option<Vec<Vec<u8>>>) {
+    *a.trust_groups_from.lock().unwrap() = roots;
+    crate::authorizer::clear_group_cache(&mut a.authorizer.lock().unwrap());
+}
+
+/// `trustGroupsFrom` of the access (`None` = all roots).
+pub fn trust_groups_from_of(a: &Access) -> Option<Vec<Vec<u8>>> {
+    a.trust_groups_from.lock().unwrap().clone()
 }
 
 /// Access in closed mode with store and deadline; `open` switches on open mode.
@@ -226,6 +241,7 @@ pub fn create_access(
         store: Mutex::new(store),
         admission,
         conns: Mutex::new(HashMap::new()),
+        trust_groups_from: Mutex::new(None),
         known: Mutex::default(),
     })
 }

@@ -15,6 +15,7 @@ package alligator
 // Same in TS (distribute.ts) and Rust (distribute.rs).
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"iter"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -40,6 +42,13 @@ type BalancerOptions struct {
 	Only bool
 	// NoWatch: do not follow node.load.watch of the providers.
 	NoWatch bool
+	// Must: default of the application (PLANUNG GZ10), e.g. Groups [["zone:ch", "zone:eu"]];
+	// holds in addition to must of each call and cannot be replaced by Needs.
+	Must *Requirement
+	// TrustGroupsFrom: roots whose tokens may confirm groups of providers (PLANUNG GZ6); can
+	// only narrow down trustGroupsFrom of the node (intersection). nil = all roots the node
+	// allows; empty = no root confirms groups.
+	TrustGroupsFrom [][]byte
 	// For tests: clock in ms and random numbers in [0, 1).
 	Now    func() float64
 	Random func() float64
@@ -182,6 +191,8 @@ func infoOf(b *Balancer, c *RPCConn, hasWatch bool) *providerInfo {
 		}
 		i.mu.Unlock()
 		<-first
+		// The groups of the provider come from the tokens of its HELLO (PLANUNG GZ3).
+		<-HelloTokens(c)
 		close(i.ready)
 	}()
 	return i
@@ -422,7 +433,38 @@ func candidateOf(b *Balancer, p provider, name string, now float64) *Candidate {
 	if m := b.measured[peerHex(p.conn.Peer)+"/"+name]; m != nil {
 		c.Measured = m
 	}
+	// Groups only from tokens of trusted roots (PLANUNG GZ3, GZ6); without access unknown (GZ12).
+	if a := p.conn.cfg.Access; a != nil {
+		c.Groups = PeerGroups(a.Authorizer, []byte(p.conn.Peer), time.Now(), GroupRoots(TrustGroupsFromOf(a), b.o.TrustGroupsFrom)).Groups
+	}
 	return c
+}
+
+// GroupRoots: roots that confirm groups, those of the node narrowed by the balancer (PLANUNG
+// GZ6); nil = all.
+func GroupRoots(node, balancer [][]byte) [][]byte {
+	if node == nil {
+		return balancer
+	}
+	if balancer == nil {
+		return node
+	}
+	out := [][]byte{}
+	for _, r := range node {
+		if slices.ContainsFunc(balancer, func(x []byte) bool { return bytes.Equal(x, r) }) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// groupsText: the groups as text for a message, inner lists with "or", between them "and".
+func groupsText(groups [][]string) string {
+	parts := make([]string, len(groups))
+	for i, one := range groups {
+		parts[i] = strings.Join(one, " or ")
+	}
+	return strings.Join(parts, " and ")
 }
 
 func neededOf(ps []provider, name string, override *Needs) (*Needs, bool) {
@@ -458,7 +500,7 @@ func BalancerCandidates(ctx context.Context, b *Balancer, name string, kind uint
 		cs[n] = candidateOf(b, p, name, now)
 	}
 	b.mu.Unlock()
-	ranked, excluded := Rank(cs, needs)
+	ranked, excluded := RankBaseline(cs, needs, b.o.Must)
 	return ranked, excluded, needs, nil
 }
 
@@ -488,7 +530,7 @@ func choose(ctx context.Context, b *Balancer, name string, kind uint8, o Balance
 	for n, p := range ps {
 		cs[n] = candidateOf(b, p, name, now)
 	}
-	ranked, _ := Rank(cs, needs)
+	ranked, excluded := RankBaseline(cs, needs, b.o.Must)
 	var r *Ranked
 	switch o.Mode {
 	case "key":
@@ -503,6 +545,17 @@ func choose(ctx context.Context, b *Balancer, name string, kind uint8, o Balance
 		return provider{}, false, fmt.Errorf("%w: mode %q", ErrInvalid, o.Mode)
 	}
 	if r == nil {
+		// 503 names the groups when they left the providers out (PLANUNG GZ9).
+		var groups [][]string
+		if needs.Must != nil {
+			groups = append(groups, needs.Must.Groups...)
+		}
+		if b.o.Must != nil {
+			groups = append(groups, b.o.Must.Groups...)
+		}
+		if len(ranked) == 0 && len(groups) > 0 && slices.ContainsFunc(excluded, func(x Excluded) bool { return x.Reason == "groups" }) {
+			return provider{}, false, NewCallError(CodeUnreachable, "no provider for "+name+" proves the groups "+groupsText(groups))
+		}
 		return provider{}, false, NewCallError(CodeUnreachable, "no provider for "+name+" fits")
 	}
 	for _, p := range ps {

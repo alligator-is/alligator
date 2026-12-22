@@ -38,6 +38,9 @@ type NodeSetup struct {
 	// For the admin API (11.1): path of node.json, authorizer, local group rights.
 	Path       string
 	Authorizer *Authorizer
+	// Conns: open connections of a running node; a new own token is presented on them with
+	// $present (PLANUNG 4e.6). nil = none.
+	Conns func() []*RPCConn
 	// Invite from node.json and the invitation root (EL2, EL4); both nil without invite.
 	Invite     *InviteConfig
 	InviteRoot *RootKey
@@ -246,7 +249,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if err != nil {
 		return nil, err
 	}
-	az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: []byte(id.PeerID), Roots: n.Roots, RootGroups: n.RootGroups, Access: n.Access,
+	az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: []byte(id.PeerID), Roots: n.Roots, Access: n.Access,
 		Limits: &AuthorizerLimits{Facts: int(l.DatalogFacts), Iterations: int(l.DatalogIterations), TimeMs: int(l.DatalogTimeMs),
 			TokenSize: int(l.TokenSize), TokenBlocks: int(l.TokenBlocks), TokensPerPeer: int(l.TokensPerPeer)},
 		AdminRemote: c.AdminRemote})
@@ -258,15 +261,23 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		return nil, err
 	}
 	roots := append(append([][]byte{}, n.Roots...), own)
-	// Invitation root (EL2): implicitly trusted, but only in the scope of invite.groups (EL3).
+	// Scopes of restricted roots (PLANUNG BR1); the own key stays unrestricted (BR7).
+	for id, s := range n.Scopes {
+		if id != string(own) {
+			SetRootScope(az, []byte(id), &s)
+		}
+	}
+	// Invitation root (EL2): implicitly trusted, but only with rights over the groups of
+	// invite.groups, no direct rights (PLANUNG ZB1, SPEC 8.12).
 	var inviteRoot *RootKey
 	if c.Invite != nil {
 		if inviteRoot, err = LoadInviteRoot(dir, profile); err != nil {
 			return nil, &ConfigError{Path: n.Path, Issues: []ConfigIssue{{Path: "invite", Code: "format", Message: err.Error()}}}
 		}
-		if !AddRoot(az, inviteRoot.ID, inviteRoot.PQKey, c.Invite.Groups) {
+		if !AddRoot(az, inviteRoot.ID, inviteRoot.PQKey) {
 			return nil, fmt.Errorf("invitation root does not match the profile")
 		}
+		SetRootScope(az, inviteRoot.ID, &RootScope{Prefixes: []string{}, Groups: append([]string(nil), c.Invite.Groups...)})
 		roots = append(roots, inviteRoot.ID)
 	}
 	// ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the
@@ -346,7 +357,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		Limits: Limits{Total: int(l.Connections), PerPeer: int(l.ConnectionsPerPeer), PerIP: int(l.ConnectionsPerIP),
 			Handshakes: int(l.Handshakes), HandshakeRate: int(l.HandshakeRate)},
 		RPC: RPCConfig{
-			Access:           &Access{Authorizer: az, Open: c.Mode == "open", Store: store, Admission: time.Duration(l.AdmissionS) * time.Second},
+			Access:           &Access{Authorizer: az, Open: c.Mode == "open", Store: store, Admission: time.Duration(l.AdmissionS) * time.Second, TrustGroupsFrom: rootIDsOf(c.TrustGroupsFrom)},
 			Revocations:      revs,
 			Audit:            log,
 			MaxInbound:       int(l.InboundCalls),
@@ -372,4 +383,18 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	}
 	refreshKnownPeers(setup)
 	return setup, nil
+}
+
+// rootIDsOf turns checked root IDs in text form into bytes; nil stays nil (trustGroupsFrom: all roots).
+func rootIDsOf(texts []string) [][]byte {
+	if texts == nil {
+		return nil
+	}
+	out := [][]byte{}
+	for _, t := range texts {
+		if id, err := ParseRootIDText(t); err == nil {
+			out = append(out, id)
+		}
+	}
+	return out
 }

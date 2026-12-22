@@ -12,11 +12,11 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hwValue } from "./balance.ts";
 import { canonicalIp, type AuditEntry, auditEntryValue, type AuditLog, watchAudit } from "./audit.ts";
-import { addRoot, checkForeignToken, checkToken, removeRoot, revoke, setAccess, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { addRoot, checkForeignToken, checkToken, clearGroupCache, removeRoot, revoke, setAccess, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
-import { type AccessFact, accessCode, checkNodeConfig, MAX_ROOT_GROUPS, type NodeConfigFile, rootEntryGroups, rootEntryId } from "./config.ts";
+import { type AccessFact, accessCode, checkNodeConfig, checkRootScope, type ConfigIssue, type NodeConfigFile, rootEntryId, rootEntryScope, type RootScope } from "./config.ts";
 import { heldDir, keepForeignToken, type NodeSetup, removeHeld, saveHeld } from "./node.ts";
 import { addRevocation, addRevocationRoot, removeRevocationRoot } from "./revocations.ts";
 import { NAME_PATTERN, parseRootIdText, parseTokenText, rootIdText } from "./roots.ts";
@@ -24,7 +24,7 @@ import { INVITE_EXPIRES_S, INVITE_VALID_S, MAX_INVITE_GROUPS, MAX_INVITE_LABEL, 
 import type { Profile } from "./identity.ts";
 import { KIND } from "./manifest.ts";
 import { multiaddrText } from "./multiaddr.ts";
-import { callError, openCalls, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { callError, openCalls, presentTokens, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
 export const ADMIN_VERSION = "alligator/2";
 /** IDs of the three methods if the caller chooses no others. */
@@ -49,6 +49,8 @@ export type AdminState = {
 	reach: { state: string; addrs: Uint8Array[] };
 	/** relays from `"relay": {"use"}` and whether the reservation holds (PLANUNG U8) */
 	relays: { address: string; reserved: boolean }[];
+	/** Groups of the own tokens, valid against the own roots (PLANUNG 4e.6); in admin.status. */
+	groups?: () => string[];
 };
 
 export function createAdmin(o: { peerId: Uint8Array; profile: Profile; level: number; audit?: AuditLog; now?: () => number }): AdminState {
@@ -99,6 +101,7 @@ export function adminStatus(s: AdminState): Value {
 				return [];
 			}
 		}),
+		...(s.groups ? { groups: s.groups() } : {}),
 	};
 }
 
@@ -149,11 +152,14 @@ function boolArg(v: Value | undefined): boolean {
 const bytesS = (desc: string, opt?: boolean): Value => (opt ? { t: "bytes", opt: true, desc } : { t: "bytes", desc });
 const strS = (desc: string): Value => ({ t: "str", desc });
 const strs = (desc: string): Value => ({ t: "array", items: { t: "str" }, desc });
+/** Scope of a root (PLANUNG BR1, BR10) or `null` = unrestricted. */
+const SCOPE_OR_NULL: { [key: string]: Value } = {
+	t: "union",
+	elems: [{ t: "struct", fields: { prefixes: { t: "array", items: { t: "str" }, opt: true }, groups: { t: "array", items: { t: "str" }, opt: true } } }, { t: "null" }],
+	desc: "scope",
+};
 const tuple = (...elems: Value[]): Value => ({ t: "tuple", elems });
 const NULL: Value = { t: "null" };
-/** A root with a scope in admin.roots.ls (PLANUNG 68, EL3). */
-const ROOT_SCOPE: Value = { t: "struct", fields: { id: { t: "bytes" }, groups: { t: "array", items: { t: "str" } } } };
-
 /** Arguments of admin.invites.create (PLANUNG 68, EL5). */
 const INVITE_CREATE: Value = {
 	t: "struct",
@@ -180,12 +186,14 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.status": { desc: "node state", args: tuple(), result: { t: "map" } },
 	"admin.peers": { desc: "connections; with live, new and ended ones follow", args: tuple({ t: "bool", desc: "live" }), item: { t: "map" }, result: { t: "uint" } },
 	"admin.log": { desc: "audit log from since (time in ms); with live, new entries follow", args: tuple({ t: "uint", desc: "since" }, { t: "bool", desc: "live" }), item: { t: "array" }, result: { t: "uint" } },
-	"admin.roots.ls": { desc: "roots from node.json", args: tuple(), result: { t: "array", items: { t: "union", elems: [{ t: "bytes" }, ROOT_SCOPE] } } },
+	"admin.roots.ls": { desc: "roots from node.json", args: tuple(), result: { t: "array", items: { t: "bytes" } } },
 	"admin.roots.add": {
-		desc: "add a root; with groups only for these groups",
-		args: tuple(bytesS("root-id"), { t: "union", elems: [{ t: "bytes" }, NULL], opt: true, desc: "root-pq-key" }, { t: "array", items: { t: "str" }, min: 1, max: MAX_ROOT_GROUPS, opt: true, desc: "groups" }),
+		desc: "add a root; a scope only for a new root",
+		args: tuple(bytesS("root-id"), { t: "union", elems: [{ t: "bytes" }, { t: "null" }], opt: true, desc: "root-pq-key" }, { ...SCOPE_OR_NULL, opt: true }),
 		result: NULL,
 	},
+	"admin.roots.info": { desc: "roots from node.json with their scopes", args: tuple(), result: { t: "array", items: { t: "map" } } },
+	"admin.roots.scope": { desc: "set the scope of a root; null = unrestricted", args: tuple(bytesS("root-id"), SCOPE_OR_NULL), result: NULL },
 	"admin.roots.remove": { desc: "remove a root", args: tuple(bytesS("root-id")), result: NULL },
 	"admin.groups.ls": { desc: "groups with methods and prefixes", args: tuple(), result: { t: "array", items: tuple({ t: "str" }, { t: "array", items: { t: "str" } }, { t: "array", items: { t: "str" } }) } },
 	"admin.groups.set": { desc: "set a group (replaces it completely)", args: tuple(strS("name"), strs("methods"), strs("prefixes")), result: NULL },
@@ -238,6 +246,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 				limits: { t: "map", values: { t: "uint" }, opt: true },
 				metadata: { t: "uint", opt: true },
 				adminRemote: { t: "bool", opt: true },
+				trustGroupsFrom: { t: "union", elems: [{ t: "array", items: { t: "str" } }, { t: "null" }], opt: true },
 			},
 		}),
 		result: NULL,
@@ -325,30 +334,14 @@ export const ADMIN_WRITE_IDS = {
 	revocationsPut: 52,
 	configGet: 53,
 	configSet: 54,
+	rootsInfo: 83,
+	rootsScope: 84,
 } as const;
 
 /** Keys that `admin.config.set` may change; roots and groups have their own methods. */
-export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "metadata", "adminRemote"];
+export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom"];
 
 const bad = (msg: string) => callError(CODE.badRequest, msg);
-
-/** Root ID of an entry of `roots` in node.json as written there (lowercase), or `undefined`. */
-function entryText(r: unknown): string | undefined {
-	const v = typeof r === "object" && r !== null && !Array.isArray(r) ? (r as { id?: unknown }).id : r;
-	return typeof v === "string" ? v.toLowerCase() : undefined;
-}
-
-/** Groups of a root's scope from admin.roots.add (EL3): 1 to 16 distinct group names (8.3). */
-function rootGroupsArg(v: Value): string[] {
-	if (!Array.isArray(v) || v.length === 0 || v.length > MAX_ROOT_GROUPS) throw bad(`args[2]: 1 to ${MAX_ROOT_GROUPS} groups`);
-	const seen = new Set<string>();
-	return v.map((g, j) => {
-		if (typeof g !== "string" || g === "" || !NAME_PATTERN.test(g)) throw bad(`args[2][${j}]: not a valid group name`);
-		if (seen.has(g)) throw bad(`args[2][${j}]: group appears twice`);
-		seen.add(g);
-		return g;
-	});
-}
 
 function writeAtomic(file: string, data: string | Uint8Array): void {
 	mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
@@ -388,6 +381,7 @@ export function configValue(c: NodeConfigFile): Value {
 		metadata: c.metadata,
 		local: c.local,
 		adminRemote: c.adminRemote,
+		trustGroupsFrom: c.trustGroupsFrom,
 		mdns: c.mdns,
 		pkarr: c.pkarr,
 		load: c.load,
@@ -396,6 +390,26 @@ export function configValue(c: NodeConfigFile): Value {
 		ws: { origins: c.ws.origins, trustedProxies: c.ws.trustedProxies, tls: c.ws.tls === null ? null : { ...c.ws.tls } },
 		proxy: c.proxy,
 	};
+}
+
+/** A scope from the admin API (PLANUNG BR10): checked like in node.json; `null` = unrestricted. */
+function scopeArg(v: Value | undefined): RootScope | null {
+	if (v === undefined || v === null) return null;
+	const issues: ConfigIssue[] = [];
+	const scope = checkRootScope(jsonOf(v), "scope", (path, code, message) => issues.push({ path, code, message }));
+	if (scope === undefined) throw bad(issues.map((i) => `${i.path}: ${i.message}`).join("; "));
+	return scope;
+}
+
+/** `root-info` for admin.roots.info (PLANUNG BR10). */
+function rootInfoValue(id: string, scope: RootScope | null): Value {
+	return scope ? { id: parseRootIdText(id), scope: { prefixes: scope.prefixes, groups: scope.groups } } : { id: parseRootIdText(id) };
+}
+
+/** A root entry in raw node.json as text, also inside an object; `undefined` if neither. */
+function rawRootId(e: unknown): string | undefined {
+	const s = typeof e === "string" ? e : e !== null && typeof e === "object" && typeof (e as { id?: unknown }).id === "string" ? (e as { id: string }).id : undefined;
+	return s?.toLowerCase();
 }
 
 function bytesArg(v: Value | undefined, what: string): Uint8Array {
@@ -429,18 +443,21 @@ function saveAccess(n: NodeSetup): void {
 
 /**
  * Trusts a root at run time and in node.json (admin.roots.add, own devices EL23): authorizer,
- * `roots/<id>.pq`, revocations. `false` if the ID does not match the profile.
+ * `roots/<id>.pq`, revocations. A `scope` (PLANUNG BR1, ZB1) only for a new root; a known root
+ * stays as it is (BR10). `false` if the ID does not match the profile.
  */
-export function addNodeRoot(n: NodeSetup, id: Uint8Array, pqKey?: Uint8Array, groups?: string[]): boolean {
+export function addNodeRoot(n: NodeSetup, id: Uint8Array, pqKey?: Uint8Array, scope?: RootScope | null): boolean {
 	const text = rootIdText(id);
-	if (!addRoot(n.authorizer, id, pqKey, groups)) return false;
-	updateNodeJson(n.path, (raw) => {
-		const roots = Array.isArray(raw.roots) ? (raw.roots as unknown[]) : [];
-		const i = roots.findIndex((r) => entryText(r) === text);
-		if (i < 0) roots.push(groups ? { id: text, groups } : text);
-		else if (groups) roots[i] = { id: text, groups };
-		raw.roots = roots;
-	});
+	const known = readConfig(n.path).roots.some((e) => rootEntryId(e) === text);
+	if (!addRoot(n.authorizer, id, pqKey)) return false;
+	if (!known) {
+		updateNodeJson(n.path, (raw) => {
+			const roots = Array.isArray(raw.roots) ? (raw.roots as unknown[]) : [];
+			roots.push(scope ? { id: text, scope } : text);
+			raw.roots = roots;
+		});
+		if (scope) setRootScope(n.authorizer, id, scope);
+	}
 	if (pqKey) writeAtomic(join(dirname(n.path), "roots", `${toHex(id)}.pq`), pqKey);
 	const store = n.rpc.revocations;
 	if (store) revoke(n.authorizer, addRevocationRoot(store, { rootId: id, rootPqKey: pqKey }));
@@ -451,14 +468,17 @@ export function addNodeRoot(n: NodeSetup, id: Uint8Array, pqKey?: Uint8Array, gr
 /** Stops trusting a root (admin.roots.remove, lost device EL25): its tokens go at once. */
 export function removeNodeRoot(n: NodeSetup, id: Uint8Array): void {
 	const text = rootIdText(id);
-	updateNodeJson(n.path, (raw) => (raw.roots = (Array.isArray(raw.roots) ? (raw.roots as unknown[]) : []).filter((r) => entryText(r) !== text)));
+	updateNodeJson(n.path, (raw) => (raw.roots = (Array.isArray(raw.roots) ? (raw.roots as unknown[]) : []).filter((r) => rawRootId(r) !== text)));
 	removeRoot(n.authorizer, id);
 	if (n.rpc.revocations) removeRevocationRoot(n.rpc.revocations, id);
 	n.roots = n.roots.filter((r) => !equalBytes(r, id));
 }
 
-/** The writing methods of the admin API for a node from node.json. */
-export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_WRITE_IDS, number> = ADMIN_WRITE_IDS): ServiceMethod[] {
+/**
+ * The writing methods of the admin API for a node from node.json. `conns`: the open connections
+ * of a running node; a new own token is presented on them with `$present` (PLANUNG 4e.6).
+ */
+export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_WRITE_IDS, number> = ADMIN_WRITE_IDS, opts: { conns?: () => RpcConn[] } = {}): ServiceMethod[] {
 	const az = n.authorizer;
 	const store = n.rpc.revocations;
 	const args = (c: { args: Value[] }, k: number, usage: string) => {
@@ -472,11 +492,40 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 			id: ids.rootsLs,
 			handler: (c) => {
 				args(c, 0, "[]");
-				return readConfig(n.path).roots.map((e): Value => {
-					const id = parseRootIdText(rootEntryId(e));
-					const groups = rootEntryGroups(e);
-					return groups ? { id, groups } : id;
+				return readConfig(n.path).roots.map((e) => parseRootIdText(rootEntryId(e)));
+			},
+		},
+		{
+			name: "admin.roots.info",
+			describe: ADMIN_DESCRIBE["admin.roots.info"]!,
+			id: ids.rootsInfo,
+			handler: (c) => {
+				args(c, 0, "[]");
+				const roots = [...readConfig(n.path).roots].sort((a, b) => (rootEntryId(a) < rootEntryId(b) ? -1 : rootEntryId(a) > rootEntryId(b) ? 1 : 0));
+				return roots.map((e) => rootInfoValue(rootEntryId(e), rootEntryScope(e)));
+			},
+		},
+		{
+			name: "admin.roots.scope",
+			describe: ADMIN_DESCRIBE["admin.roots.scope"]!,
+			id: ids.rootsScope,
+			handler: (c) => {
+				const [idArg, scopeV] = args(c, 2, "[root-id, scope / null]");
+				const id = bytesArg(idArg, "root-id");
+				let text: string;
+				try {
+					text = rootIdText(id);
+					parseRootIdText(text);
+				} catch {
+					throw bad("not a valid root ID");
+				}
+				const scope = scopeArg(scopeV);
+				if (!readConfig(n.path).roots.some((e) => rootEntryId(e) === text)) throw callError(CODE.notFound, "root not in node.json");
+				updateNodeJson(n.path, (raw) => {
+					raw.roots = (raw.roots as unknown[]).map((e) => (rawRootId(e) === text ? (scope ? { id: text, scope } : text) : e));
 				});
+				setRootScope(az, id, scope);
+				return null;
 			},
 		},
 		{
@@ -484,16 +533,17 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 			describe: ADMIN_DESCRIBE["admin.roots.add"]!,
 			id: ids.rootsAdd,
 			handler: (c) => {
-				if (c.args.length < 1 || c.args.length > 3) throw bad("[root-id, ? root-pq-key, ? groups]");
+				if (c.args.length < 1 || c.args.length > 3) throw bad("[root-id, ? root-pq-key, ? scope]");
 				const id = bytesArg(c.args[0], "root-id");
 				const pqKey = c.args[1] === undefined || c.args[1] === null ? undefined : bytesArg(c.args[1], "root-pq-key");
-				const groups = c.args[2] === undefined ? undefined : rootGroupsArg(c.args[2]);
+				const scope = scopeArg(c.args[2]);
 				try {
 					parseRootIdText(rootIdText(id));
 				} catch {
 					throw bad("not a valid root ID");
 				}
-				if (!addNodeRoot(n, id, pqKey, groups)) throw bad("root does not match the profile");
+				// PLANUNG BR10: a scope only for a new root; an existing one stays as it is.
+				if (!addNodeRoot(n, id, pqKey, scope)) throw bad("root does not match the profile");
 				return null;
 			},
 		},
@@ -601,6 +651,8 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				if (!n.held.some((x) => equalBytes(tokenRef(x.token), ref))) {
 					saveHeld(heldDir(n.path), b);
 					n.held.push(b);
+					// Present at once on the open connections, not only on the next one (PLANUNG 4e.6).
+					for (const conn of opts.conns?.() ?? []) if (!conn.closed && conn.peer) void presentTokens(conn, [b]).catch(() => {});
 				}
 				return ref;
 			},
@@ -649,7 +701,7 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				if (m === null || typeof m !== "object" || Array.isArray(m) || m instanceof Uint8Array || m instanceof Map) throw bad("argument must be a map");
 				const set = m as { [key: string]: Value };
 				for (const k of Object.keys(set)) if (!CONFIG_SET_KEYS.includes(k)) throw bad(`"${k}" cannot be changed here`);
-				updateNodeJson(n.path, (raw) => {
+				const cfg = updateNodeJson(n.path, (raw) => {
 					for (const [k, v] of Object.entries(set)) {
 						if (k === "limits" && v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array)) {
 							const old = raw.limits !== null && typeof raw.limits === "object" ? (raw.limits as Record<string, unknown>) : {};
@@ -657,6 +709,11 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 						} else raw[k] = jsonOf(v);
 					}
 				});
+				// trustGroupsFrom takes effect at once (PLANUNG GZ6), the other keys after a restart.
+				if ("trustGroupsFrom" in set && n.rpc.access) {
+					n.rpc.access.trustGroupsFrom = cfg.trustGroupsFrom?.map(parseRootIdText) ?? null;
+					clearGroupCache(az);
+				}
 				return null;
 			},
 		},

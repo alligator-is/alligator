@@ -9,10 +9,10 @@
  * unless a token uses `arg`.
  */
 import { blake2s } from "@noble/hashes/blake2.js";
-import { type BiscuitLib, loadBiscuit, tokenHolders, tokenPrecheck, tokenSymbols } from "./biscuit.ts";
+import { type BiscuitLib, loadBiscuit, tokenGroups, tokenHolders, tokenPrecheck, tokenSymbols } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
-import type { AccessFact } from "./config.ts";
+import type { AccessFact, RootScope } from "./config.ts";
 import { accessCode } from "./config.ts";
 import { isAlligatorError } from "./errors.ts";
 import type { Profile } from "./identity.ts";
@@ -26,21 +26,57 @@ allow if peer($p), holder($p), method($m), group($g), group_prefix($g, $x), $m.s
 deny if true;`;
 
 /**
- * Policies for tokens of a root with a scope (PLANUNG 68, EL3): only the two group policies,
- * each with `allowed_group($g)`; the authorizer adds one fact per group of the scope.
- * `right` and `right_prefix` grant nothing, methods beginning with `admin.` never (checked
- * before the evaluation).
- */
-export const SCOPED_POLICIES = `allow if peer($p), holder($p), method($m), group($g), allowed_group($g), group_right($g, $m);
-allow if peer($p), holder($p), method($m), group($g), allowed_group($g), group_prefix($g, $x), $m.starts_with($x);
-deny if true;`;
-
-/**
  * Takeover protection (11.1): for `admin.roots.*` and `admin.config.set` over the network only
  * a token that names the method individually with `right("…")` suffices.
  */
 export const STRICT_POLICIES = `allow if peer($p), holder($p), method($m), right($m);
 deny if true;`;
+
+/**
+ * Policy for groups (PLANUNG GZ4): a token proves its groups when it belongs to the peer and its
+ * checks hold with the facts `peer`, `node` and `time` alone; no method, no access.datalog.
+ */
+export const GROUP_POLICY = "allow if peer($p), holder($p);";
+
+/**
+ * Policies for tokens of a root with a scope (PLANUNG BR5, ZB1): `direct` with the rules for
+ * `right` and `right_prefix`, `groups` with the rules over groups only for the groups in the
+ * scope, as constants in the policy, one rule each, so that no fact in a token can widen them
+ * (no `allowed_group` facts: a token could bring them itself). Which of them apply to a call is
+ * decided in code before (`scopeRules`).
+ */
+export function scopePolicies(scope: RootScope, direct: boolean, groups: boolean): string {
+	const lines: string[] = [];
+	if (direct) {
+		lines.push("allow if peer($p), holder($p), method($m), right($m);");
+		lines.push("allow if peer($p), holder($p), method($m), right_prefix($x), $m.starts_with($x);");
+	}
+	if (groups) {
+		for (const g of scope.groups) {
+			lines.push(`allow if peer($p), holder($p), method($m), group("${g}"), group_right("${g}", $m);`);
+			lines.push(`allow if peer($p), holder($p), method($m), group("${g}"), group_prefix("${g}", $x), $m.starts_with($x);`);
+		}
+	}
+	lines.push("deny if true;");
+	return lines.join("\n");
+}
+
+/** The three policy sets of a restricted root, built once per scope. */
+type ScopedPolicies = { direct: string; groups: string; both: string };
+
+/**
+ * Which rules of a restricted root apply to a method (PLANUNG ZB1, SPEC 8.12): direct rights
+ * only under a prefix of the scope (for `admin.*` only a prefix that itself begins with
+ * `admin.`), group rights for every method except `admin.*`, never the takeover methods.
+ */
+export function scopeRules(scope: RootScope, method: string): { direct: boolean; groups: boolean } {
+	if (isTakeoverMethod(method)) return { direct: false, groups: false };
+	const admin = method.startsWith("admin.");
+	return {
+		direct: scope.prefixes.some((p) => method.startsWith(p) && (!admin || p.startsWith("admin."))),
+		groups: !admin && scope.groups.length > 0,
+	};
+}
 
 /** Methods under takeover protection (11.1). */
 export function isTakeoverMethod(method: string): boolean {
@@ -72,8 +108,8 @@ import { tokenRef, type TokenBundle } from "./token.ts";
 export type { TokenBundle } from "./token.ts";
 export { tokenRef } from "./token.ts";
 
-/** `groups`: scope of the root (EL3); without it the root has all rights. */
-type Root = { id: Uint8Array; key: unknown; pqKey?: Uint8Array; groups?: string[] };
+/** A trusted root; `scope` and its `policies` only for a restricted root (PLANUNG BR1–BR5, ZB1). */
+type Root = { id: Uint8Array; key: unknown; pqKey?: Uint8Array; scope?: RootScope; policies?: ScopedPolicies };
 
 type StoredToken = {
 	ref: string;
@@ -81,7 +117,12 @@ type StoredToken = {
 	biscuit: unknown;
 	revocationIds: string[];
 	usesArg: boolean;
+	/** Group facts of the authority block (PLANUNG GZ3); valid only after evaluation. */
+	groups: string[];
 };
+
+/** Groups of a peer per token that passed evaluation, with its root (PLANUNG GZ5). */
+type GroupEntry = { root: string; groups: string[] };
 
 export type Authorizer = {
 	b: BiscuitLib;
@@ -95,6 +136,8 @@ export type Authorizer = {
 	revoked: Set<string>;
 	peers: Map<string, StoredToken[]>;
 	cache: Map<string, { allow: boolean; until: number }>;
+	/** Groups per peer, 60 s like decisions (PLANUNG GZ5). */
+	groupCache: Map<string, { entries: GroupEntry[]; until: number }>;
 	/** `adminRemote` from node.json: methods under takeover protection over the network (11.1). */
 	adminRemote: boolean;
 };
@@ -105,8 +148,6 @@ export type AuthorizerOptions = {
 	node: Uint8Array;
 	/** Trusted roots (binary); the own root belongs to them (8.1): `createRoot(seed, profile).rootId`. */
 	roots: Uint8Array[];
-	/** Scope of roots that have one, by root ID in hex (EL3). */
-	rootGroups?: Map<string, string[]>;
 	access?: AccessFact[];
 	limits?: Partial<AuthorizerLimits>;
 	/** Known revocations (revocation IDs). */
@@ -123,10 +164,7 @@ export type AddResult = "ok" | "duplicate" | "precheck:size" | "precheck:blocks"
  */
 export async function createAuthorizer(o: AuthorizerOptions): Promise<Authorizer> {
 	const b = await loadBiscuit();
-	const roots: Root[] = o.roots.map((id) => {
-		const groups = o.rootGroups?.get(toHex(id));
-		return { id: id.slice(), key: b.PublicKey.fromBytes(rootIdEd25519(id), b.SignatureAlgorithm.Ed25519), ...(groups ? { groups: [...groups] } : {}) };
-	});
+	const roots: Root[] = o.roots.map((id) => ({ id: id.slice(), key: b.PublicKey.fromBytes(rootIdEd25519(id), b.SignatureAlgorithm.Ed25519) }));
 	const az: Authorizer = {
 		b,
 		profile: o.profile,
@@ -138,6 +176,7 @@ export async function createAuthorizer(o: AuthorizerOptions): Promise<Authorizer
 		revoked: new Set((o.revoked ?? []).map(toHex)),
 		peers: new Map(),
 		cache: new Map(),
+		groupCache: new Map(),
 		adminRemote: o.adminRemote ?? false,
 	};
 	warmUp(az);
@@ -183,35 +222,56 @@ export function setRootPqKey(az: Authorizer, id: Uint8Array, key: Uint8Array): b
 }
 
 /**
- * Adds a root (admin.roots.add); `false` if the ID does not match the profile. With `groups`
- * the root gets this scope (EL3), also if it is already there; without, a known root keeps its
- * scope and a new one has all rights.
+ * Adds a root (admin.roots.add); `false` if the ID does not match the profile. A new root has
+ * no scope; `setRootScope` gives it one (PLANUNG BR1). A known root stays as it is.
  */
-export function addRoot(az: Authorizer, id: Uint8Array, pqKey?: Uint8Array, groups?: string[]): boolean {
+export function addRoot(az: Authorizer, id: Uint8Array, pqKey?: Uint8Array): boolean {
 	if (az.profile === "pq" && rootIdProfile(id) !== "pq") return false;
-	const known = az.roots.find((r) => equalBytes(r.id, id));
-	if (known) {
-		if (groups) {
-			known.groups = [...groups];
-			az.cache.clear();
-		}
-		return true;
-	}
+	if (az.roots.some((r) => equalBytes(r.id, id))) return true;
 	let key: unknown;
 	try {
 		key = az.b.PublicKey.fromBytes(rootIdEd25519(id), az.b.SignatureAlgorithm.Ed25519);
 	} catch {
 		return false;
 	}
-	az.roots.push({ id: id.slice(), key, ...(pqKey ? { pqKey: pqKey.slice() } : {}), ...(groups ? { groups: [...groups] } : {}) });
-	az.cache.clear();
+	az.roots.push({ id: id.slice(), key, ...(pqKey ? { pqKey: pqKey.slice() } : {}) });
+	clearCaches(az);
 	return true;
 }
 
-/** Scope of a root (EL3), or `undefined` for a root with all rights or an unknown one. */
-export function rootGroupsOf(az: Authorizer, id: Uint8Array): string[] | undefined {
-	const g = az.roots.find((r) => equalBytes(r.id, id))?.groups;
-	return g ? [...g] : undefined;
+/**
+ * Sets the scope of a known root (PLANUNG BR1–BR8); `null` = unrestricted. Clears the decision
+ * and group caches; loaded tokens stay. `false` if the root is unknown.
+ */
+export function setRootScope(az: Authorizer, id: Uint8Array, scope: RootScope | null): boolean {
+	const r = az.roots.find((x) => equalBytes(x.id, id));
+	if (!r) return false;
+	if (scope) {
+		r.scope = { prefixes: [...scope.prefixes], groups: [...scope.groups] };
+		r.policies = { direct: scopePolicies(r.scope, true, false), groups: scopePolicies(r.scope, false, true), both: scopePolicies(r.scope, true, true) };
+	} else {
+		delete r.scope;
+		delete r.policies;
+	}
+	clearCaches(az);
+	return true;
+}
+
+/** Scope of a root; `null` = unrestricted or unknown. */
+export function rootScopeOf(az: Authorizer, id: Uint8Array): RootScope | null {
+	const s = az.roots.find((x) => equalBytes(x.id, id))?.scope;
+	return s ? { prefixes: [...s.prefixes], groups: [...s.groups] } : null;
+}
+
+/** The root that signed a stored token. */
+function rootOf(az: Authorizer, id: Uint8Array): Root | undefined {
+	return az.roots.find((x) => equalBytes(x.id, id));
+}
+
+/** Groups of a token that count (PLANUNG BR9): with a restricted root only those in its scope. */
+function scopedGroups(az: Authorizer, st: StoredToken): string[] {
+	const scope = rootOf(az, st.root)?.scope;
+	return scope ? st.groups.filter((g) => scope.groups.includes(g)) : st.groups;
 }
 
 /** Removes a root together with the tokens it signed (admin.roots.remove). */
@@ -222,14 +282,14 @@ export function removeRoot(az: Authorizer, id: Uint8Array): void {
 		if (keep.length) az.peers.set(p, keep);
 		else az.peers.delete(p);
 	}
-	az.cache.clear();
+	clearCaches(az);
 }
 
 /** Replaces the local group rights (admin.groups.*). */
 export function setAccess(az: Authorizer, facts: AccessFact[]): void {
 	az.local = accessCode(facts);
 	az.localFacts = facts.length;
-	az.cache.clear();
+	clearCaches(az);
 }
 
 /** Checks a presented token and stores it for the peer (8.2, 8.7, 8.8, 8.11). */
@@ -281,7 +341,7 @@ function verifyToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, list: Sto
 	}
 	// Only tokens of this peer take a slot and admit it (8.10).
 	if (!tokenHolders(t.token).some((h) => equalBytes(h, peer))) return "holder";
-	return { ref, root: found.root.id, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg") };
+	return { ref, root: found.root.id, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg"), groups: tokenGroups(t.token) };
 }
 
 /**
@@ -325,7 +385,7 @@ export function removePeer(az: Authorizer, peer: Uint8Array): void {
  */
 export function forgetRevoked(az: Authorizer, ids: Uint8Array[]): void {
 	for (const id of ids) az.revoked.delete(toHex(id));
-	if (ids.length) az.cache.clear();
+	if (ids.length) clearCaches(az);
 }
 
 export function revoke(az: Authorizer, ids: Uint8Array[]): void {
@@ -335,11 +395,17 @@ export function revoke(az: Authorizer, ids: Uint8Array[]): void {
 		if (keep.length) az.peers.set(p, keep);
 		else az.peers.delete(p);
 	}
-	az.cache.clear();
+	clearCaches(az);
 }
 
 function clearPeerCache(az: Authorizer, p: string): void {
 	for (const k of az.cache.keys()) if (k.startsWith(p + "/")) az.cache.delete(k);
+	az.groupCache.delete(p);
+}
+
+function clearCaches(az: Authorizer): void {
+	az.cache.clear();
+	az.groupCache.clear();
 }
 
 /** Root ID of a valid token the peer has presented, by its ref (EL24). */
@@ -401,7 +467,7 @@ const CALL_FACTS = 5 + MAX_ARG_FACTS;
 
 /**
  * Like runOnce; if evaluation ends due to time, retry once (9.2: wall-clock time under load).
- * `extra`: local facts besides access.datalog (`allowed_group`, EL3).
+ * `extra`: local facts besides access.datalog.
  */
 function run(az: Authorizer, biscuit: unknown, code: string, extra = 0, timeMicro = az.limits.timeMs * 1000): Outcome {
 	const o = runOnce(az, biscuit, code, extra, timeMicro);
@@ -443,12 +509,16 @@ export function authorize(az: Authorizer, c: CallFacts): Decision {
 	if (facts !== undefined && (!takeover || az.adminRemote)) {
 		const code = `${facts}\n${az.local}\n${takeover ? STRICT_POLICIES : POLICIES}`;
 		for (const t of list) {
-			const groups = az.roots.find((r) => equalBytes(r.id, t.root))?.groups;
-			// A root with a scope never grants admin.* (EL3), so not the takeover methods either.
-			if (groups && c.method.startsWith("admin.")) continue;
-			const o = groups
-				? run(az, t.biscuit, `${facts}\n${az.local}\n${groups.map((g) => `allowed_group("${g}");`).join("\n")}\n${SCOPED_POLICIES}`, groups.length)
-				: run(az, t.biscuit, code);
+			// PLANUNG ZB1: a restricted root grants direct rights only within its prefixes and group
+			// rights only outside admin.*; never the takeover methods.
+			const root = rootOf(az, t.root);
+			let policies = code;
+			if (root?.scope) {
+				const r = scopeRules(root.scope, c.method);
+				if (!r.direct && !r.groups) continue;
+				policies = `${facts}\n${az.local}\n${r.direct && r.groups ? root.policies!.both : r.direct ? root.policies!.direct : root.policies!.groups}`;
+			}
+			const o = run(az, t.biscuit, policies);
 			if (o === "allow") {
 				allow = true;
 				break;
@@ -462,4 +532,67 @@ export function authorize(az: Authorizer, c: CallFacts): Decision {
 		az.cache.set(key, { allow, until: now + DECISION_CACHE_MS });
 	}
 	return { allow, cached: false };
+}
+
+/** Groups a peer proves (PLANUNG GZ3–GZ5), and whether they came from the cache. */
+export type PeerGroups = { groups: string[]; cached: boolean };
+
+/**
+ * Groups a peer proves with its tokens (PLANUNG GZ3–GZ6): only `group` facts of the authority
+ * block, only from tokens that belong to the peer and whose checks hold with `peer`, `node` and
+ * `time`. `roots` narrows down to tokens of these roots (`trustGroupsFrom`); missing = all
+ * trusted roots. Cached for 60 s per peer; a token that reaches a run limit gives no groups,
+ * and then nothing is cached.
+ */
+export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: Uint8Array[]): PeerGroups {
+	const p = toHex(peer);
+	const t = now.getTime();
+	const hit = az.groupCache.get(p);
+	let entries: GroupEntry[];
+	let cached = false;
+	if (hit && t < hit.until) {
+		entries = hit.entries;
+		cached = true;
+	} else {
+		entries = [];
+		let limited = false;
+		const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+		for (const st of az.peers.get(p) ?? []) {
+			const groups = scopedGroups(az, st);
+			if (!groups.length) continue;
+			const o = run(az, st.biscuit, code);
+			if (o === "allow") entries.push({ root: toHex(st.root), groups });
+			if (o === "limit") limited = true;
+		}
+		if (!limited) {
+			if (az.groupCache.size >= MAX_CACHE) az.groupCache.clear();
+			az.groupCache.set(p, { entries, until: t + DECISION_CACHE_MS });
+		}
+	}
+	const allowed = roots && new Set(roots.map(toHex));
+	const out = new Set<string>();
+	for (const e of entries) if (!allowed || allowed.has(e.root)) for (const g of e.groups) out.add(g);
+	return { groups: [...out].sort(), cached };
+}
+
+/**
+ * Groups of the own tokens (`held/`) for `admin.status` (PLANUNG 4e.6): each token must be valid
+ * for `peer` against the roots of this authorizer and pass the group policy with `node` = own
+ * node. Only a hint for the operator: whether a caller accepts them depends on its roots.
+ */
+export function heldGroups(az: Authorizer, peer: Uint8Array, bundles: TokenBundle[], now: Date): string[] {
+	const code = `peer(hex:${toHex(peer)});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+	const out = new Set<string>();
+	for (const b of bundles) {
+		const st = verifyToken(az, peer, b, []);
+		if (typeof st === "string") continue;
+		const groups = scopedGroups(az, st);
+		if (groups.length && run(az, st.biscuit, code) === "allow") for (const g of groups) out.add(g);
+	}
+	return [...out].sort();
+}
+
+/** Sets `trustGroupsFrom` of node.json anew (admin.config.set, PLANUNG GZ6): clears the group cache. */
+export function clearGroupCache(az: Authorizer): void {
+	az.groupCache.clear();
 }

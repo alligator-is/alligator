@@ -51,8 +51,8 @@ export type NodeConfigFile = {
 	 */
 	announce: string[] | null;
 	/**
-	 * Root IDs in text form (lowercase); a root with a scope as `{id, groups}`: its tokens grant
-	 * only these groups, never `admin.*` (PLANUNG 68, EL3).
+	 * Trusted roots (11.4): a root ID in text form (lowercase, unrestricted) or, with a scope
+	 * (PLANUNG BR1), `{id, scope: {prefixes, groups}}` with both lists.
 	 */
 	roots: RootEntry[];
 	mode: "closed" | "open";
@@ -68,6 +68,11 @@ export type NodeConfigFile = {
 	local: string | false | null;
 	/** Takeover protection (11.1): `admin.roots.*` and `admin.config.set` also over the network. */
 	adminRemote: boolean;
+	/**
+	 * Roots whose tokens may confirm groups of peers (PLANUNG GZ6), in text form; `null` = all
+	 * trusted roots (default), `[]` = none. Entries that are not among the roots count nothing.
+	 */
+	trustGroupsFrom: string[] | null;
 	/** mDNS in the LAN (SPEC 2): answer queries for the blinded ID. Default `true`. */
 	mdns: boolean;
 	/** pkarr relays (SPEC 2): publish the encrypted ticket there; `[]` = off (default, 14.2). */
@@ -160,7 +165,7 @@ export function isRelayUrl(s: string): boolean {
 	return true;
 }
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
 
 /** Whether a multiaddr parses (helper for host checks with the rules from SPEC 2). */
 function parses(ma: string): boolean {
@@ -254,23 +259,10 @@ export function listenHostPort(ma: string): { host: string; port: number } {
 	return { host, port: Number(port) };
 }
 
-/** An entry of `roots`: a root ID in text form, or a root with a scope (PLANUNG 68, EL3). */
-export type RootEntry = string | { id: string; groups: string[] };
-
-/** Most groups in the scope of a root (EL3). */
+/** Most groups in `invite.groups` (EL3). */
 export const MAX_ROOT_GROUPS = 16;
 
-/** Root ID (text) of an entry of `roots`. */
-export function rootEntryId(e: RootEntry): string {
-	return typeof e === "string" ? e : e.id;
-}
-
-/** Groups of the scope of an entry of `roots`, or `undefined` for a root with all rights. */
-export function rootEntryGroups(e: RootEntry): string[] | undefined {
-	return typeof e === "string" ? undefined : e.groups;
-}
-
-/** Checks the groups of a root's scope: 1 to 16 distinct names (8.3); `undefined` on an error. */
+/** Checks the groups of `invite.groups`: 1 to 16 distinct names (8.3); `undefined` on an error. */
 function checkRootGroups(v: unknown, path: string, add: (path: string, code: IssueCode, message: string) => void): string[] | undefined {
 	if (v === undefined) {
 		add(path, "missing", "groups of the scope missing");
@@ -306,6 +298,77 @@ function checkRootGroups(v: unknown, path: string, add: (path: string, code: Iss
 export function configSummary(n: LoadedNode): string {
 	const c = n.config;
 	return `config ok: profile=${c.profile} mode=${c.mode} roots=${c.roots.length} facts=${n.access.length} listen=${c.listen.join(",") || "-"}`;
+}
+
+/** What tokens of a root may do on this node (PLANUNG BR2): method prefixes and groups. */
+export type RootScope = { prefixes: string[]; groups: string[] };
+
+/** A root in `roots`: its ID (unrestricted) or ID with scope (PLANUNG BR1). */
+export type RootEntry = string | { id: string; scope: RootScope };
+
+/** At most this many prefixes and groups in a scope (PLANUNG BR3). */
+export const MAX_SCOPE_ENTRIES = 32;
+
+/** ID of a root entry in text form. */
+export function rootEntryId(e: RootEntry): string {
+	return typeof e === "string" ? e : e.id;
+}
+
+/** Scope of a root entry; `null` = unrestricted. */
+export function rootEntryScope(e: RootEntry): RootScope | null {
+	return typeof e === "string" ? null : e.scope;
+}
+
+/** Group name (PLANUNG GZ1): name as in 8.3, not empty. */
+function isGroupName(s: string): boolean {
+	return s !== "" && NAME_PATTERN.test(s);
+}
+
+/**
+ * Checks a scope (PLANUNG BR3); `null`/missing = unrestricted. Findings go to `add` with paths
+ * below `path`; the result is the scope with both lists, or `undefined` on an error.
+ */
+export function checkRootScope(v: unknown, path: string, add: (path: string, code: IssueCode, message: string) => void): RootScope | null | undefined {
+	if (v === undefined || v === null) return null;
+	if (!isObject(v)) {
+		add(path, "type", "scope must be an object");
+		return undefined;
+	}
+	let ok = true;
+	for (const k of Object.keys(v)) {
+		if (k !== "prefixes" && k !== "groups") {
+			add(`${path}.${k}`, "unknown", `unknown key "${k}"`);
+			ok = false;
+		}
+	}
+	const names = (key: "prefixes" | "groups", valid: (s: string) => boolean): string[] => {
+		const l = v[key];
+		const p = `${path}.${key}`;
+		if (l === undefined) return [];
+		if (!Array.isArray(l)) {
+			add(p, "type", `"${key}" must be a list`);
+			ok = false;
+			return [];
+		}
+		if (l.length > MAX_SCOPE_ENTRIES) {
+			add(p, "range", `at most ${MAX_SCOPE_ENTRIES} entries`);
+			ok = false;
+		}
+		const seen = new Set<string>();
+		l.forEach((x, j) => {
+			if (typeof x !== "string" || !valid(x)) {
+				add(`${p}[${j}]`, "format", key === "prefixes" ? "not a method prefix (SPEC 8.3)" : "not a group name (SPEC 8.3, not empty)");
+				ok = false;
+			} else if (seen.has(x)) {
+				add(`${p}[${j}]`, "duplicate", "appears twice in the list");
+				ok = false;
+			} else seen.add(x);
+		});
+		return [...seen];
+	};
+	const prefixes = names("prefixes", (s) => NAME_PATTERN.test(s));
+	const groups = names("groups", isGroupName);
+	return ok ? { prefixes, groups } : undefined;
 }
 
 /** Integer in range; `1.0` and `1e3` count as integers (same in all three languages). */
@@ -414,35 +477,12 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		if (Array.isArray(raw.announce) && raw.announce.length > MAX_ANNOUNCE) add("announce", "range", `at most ${MAX_ANNOUNCE} addresses (SPEC 2)`);
 	}
 
-	const seen = new Set<string>();
-	const roots: RootEntry[] = [];
-	if (raw.roots !== undefined && !Array.isArray(raw.roots)) add("roots", "type", '"roots" must be a list');
-	(Array.isArray(raw.roots) ? raw.roots : []).forEach((x: unknown, i: number) => {
-		const path = `roots[${i}]`;
-		let idValue: unknown = x;
-		let idPath = path;
-		let groups: string[] | undefined;
-		let groupsOk = true;
-		if (isObject(x)) {
-			for (const k of Object.keys(x)) if (k !== "id" && k !== "groups") add(`${path}.${k}`, "unknown", `unknown key "${k}"`);
-			idValue = x.id;
-			idPath = `${path}.id`;
-			groups = checkRootGroups(x.groups, `${path}.groups`, add);
-			groupsOk = groups !== undefined;
-			if (idValue === undefined) {
-				add(idPath, "missing", "root ID missing");
-				return;
-			}
-		}
-		if (typeof idValue !== "string") {
-			add(idPath, "type", isObject(x) ? "root ID must be a string" : "entry must be a root ID or an object with id and groups");
-			return;
-		}
+	const rootId = (s: string, path: string, seen: Set<string>): string | undefined => {
 		let id: Uint8Array;
 		try {
-			id = parseRootIdText(idValue);
+			id = parseRootIdText(s);
 		} catch {
-			add(idPath, "format", "not a valid root ID");
+			add(path, "format", "not a valid root ID");
 			return;
 		}
 		const text = rootIdText(id);
@@ -455,8 +495,41 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 			add(path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)");
 			return;
 		}
-		if (groupsOk) roots.push(groups ? { id: text, groups } : text);
-	});
+		return text;
+	};
+	const rootList = (key: string) => {
+		const seen = new Set<string>();
+		return list(key, (s, path) => rootId(s, path, seen));
+	};
+	// PLANUNG BR1: a root ID or {id, scope}; unrestricted roots always as text.
+	const roots: RootEntry[] = [];
+	if (raw.roots !== undefined) {
+		if (!Array.isArray(raw.roots)) add("roots", "type", "\"roots\" must be a list");
+		else {
+			const seen = new Set<string>();
+			raw.roots.forEach((x: unknown, i: number) => {
+				const path = `roots[${i}]`;
+				if (typeof x === "string") {
+					const id = rootId(x, path, seen);
+					if (id !== undefined) roots.push(id);
+					return;
+				}
+				if (!isObject(x)) {
+					add(path, "type", "entry must be a root ID or an object with id and scope");
+					return;
+				}
+				for (const k of Object.keys(x)) if (k !== "id" && k !== "scope") add(`${path}.${k}`, "unknown", `unknown key "${k}"`);
+				let id: string | undefined;
+				if (x.id === undefined) add(`${path}.id`, "missing", "\"id\" is missing");
+				else if (typeof x.id !== "string") add(`${path}.id`, "type", "\"id\" must be a string");
+				else id = rootId(x.id, `${path}.id`, seen);
+				const scope = checkRootScope(x.scope, `${path}.scope`, add);
+				if (id !== undefined && scope !== undefined) roots.push(scope === null ? id : { id, scope });
+			});
+		}
+	}
+	// PLANUNG GZ6: null = all roots; same rules as for roots.
+	const trustGroupsFrom = raw.trustGroupsFrom === undefined || raw.trustGroupsFrom === null ? null : rootList("trustGroupsFrom");
 
 	let metadata = 1;
 	if (raw.metadata !== undefined) {
@@ -586,7 +659,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, pkarr, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
 }
 
 // ---------------------------------------------------------------------------
@@ -672,18 +745,15 @@ export function accessCode(facts: AccessFact[]): string {
 // ---------------------------------------------------------------------------
 // Loading from the file system
 
-/** `rootGroups`: scope of the roots that have one, by root ID in hex (EL3). */
-export type LoadedNode = { path: string; config: NodeConfigFile; seed: Uint8Array; roots: Uint8Array[]; rootGroups: Map<string, string[]>; access: AccessFact[] };
-
-/** Scopes of the entries of `roots` by root ID in hex (EL3). */
-export function scopesOfRoots(roots: RootEntry[]): Map<string, string[]> {
-	const m = new Map<string, string[]>();
-	for (const e of roots) {
-		const g = rootEntryGroups(e);
-		if (g) m.set(toHex(parseRootIdText(rootEntryId(e))), g);
-	}
-	return m;
-}
+export type LoadedNode = {
+	path: string;
+	config: NodeConfigFile;
+	seed: Uint8Array;
+	roots: Uint8Array[];
+	/** Scopes of restricted roots (PLANUNG BR1), in the order of `roots`. */
+	scopes: Array<{ id: Uint8Array; scope: RootScope }>;
+	access: AccessFact[];
+};
 
 /** Error while loading; `issues` contains all findings. */
 export type ConfigError = Error & { code: "config"; issues: ConfigIssue[] };
@@ -731,7 +801,9 @@ export async function loadNodeConfig(path: string): Promise<LoadedNode> {
 		}
 	}
 	if (more.length) throw configError(path, more);
-	return { path: abs, config, seed: seed!, roots: config.roots.map((e) => parseRootIdText(rootEntryId(e))), rootGroups: scopesOfRoots(config.roots), access };
+	const roots = config.roots.map((e) => parseRootIdText(rootEntryId(e)));
+	const scopes = config.roots.flatMap((e, i) => (typeof e === "string" ? [] : [{ id: roots[i]!, scope: e.scope }]));
+	return { path: abs, config, seed: seed!, roots, scopes, access };
 }
 
 export type NatConfig = { observe: boolean; dialback: boolean; punch: boolean };

@@ -209,13 +209,14 @@ func refreshKnownPeers(n *NodeSetup) {
 }
 
 // addDevice takes another node as an own device (EL23, IG2): its invitation root goes into
-// roots with the own invite.groups as scope, the device into invites/devices. Under n.mu.
+// roots with a scope of the own invite.groups and no direct rights (PLANUNG ZB1), the device
+// into invites/devices. Under n.mu.
 func addDevice(n *NodeSetup, peer PeerID, rootID, pqKey []byte) error {
-	var groups []string
+	var scope *RootScope
 	if n.Invite != nil {
-		groups = n.Invite.Groups
+		scope = &RootScope{Prefixes: []string{}, Groups: slices.Clone(n.Invite.Groups)}
 	}
-	ok, err := addNodeRoot(n, rootID, pqKey, groups)
+	ok, err := addNodeRoot(n, rootID, pqKey, scope)
 	if err != nil {
 		return err
 	}

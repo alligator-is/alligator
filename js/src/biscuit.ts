@@ -174,6 +174,38 @@ export function tokenHolders(token: Uint8Array): Uint8Array[] {
 	return out;
 }
 
+/** Fixed symbols 0–27 of Biscuit v3: they are not in the symbol table of the block. */
+const DEFAULT_SYMBOLS = ["read", "write", "resource", "operation", "right", "time", "role", "owner", "tenant", "namespace", "user", "team", "service", "admin", "email", "group", "member", "ip_address", "client", "client_ip", "domain", "path", "version", "cluster", "node", "hostname", "nonce", "query"];
+
+/**
+ * Group names from the facts `group("…")` of the authority block (SPEC 8.3, PLANUNG GZ3),
+ * directly from the protobuf, sorted and without duplicates. Rules, other blocks and facts with
+ * other terms do not count. Expects a prechecked token.
+ */
+export function tokenGroups(token: Uint8Array): string[] {
+	const authority = protoFields(token).find((f) => f.no === 2)?.bytes;
+	const block = authority && protoFields(authority).find((f) => f.no === 1)?.bytes;
+	if (!block) throw alligatorError("token-format", "token without authority block");
+	const fields = protoFields(block);
+	const dec = new TextDecoder();
+	const own = fields.filter((f) => f.no === 1).map((f) => dec.decode(f.bytes!));
+	const symbol = (n: number): string | undefined => (n < SYMBOL_OFFSET ? DEFAULT_SYMBOLS[n] : own[n - SYMBOL_OFFSET]);
+	const out = new Set<string>();
+	for (const f of fields) {
+		if (f.no !== 4 || !f.bytes) continue;
+		const pred = protoFields(f.bytes).find((x) => x.no === 1)?.bytes;
+		if (!pred) continue;
+		const pf = protoFields(pred);
+		const name = pf.find((x) => x.no === 1)?.varint;
+		const terms = pf.filter((x) => x.no === 2);
+		if (name === undefined || symbol(name) !== "group" || terms.length !== 1) continue;
+		const str = protoFields(terms[0]!.bytes!).find((x) => x.no === 3)?.varint;
+		const value = str === undefined ? undefined : symbol(str);
+		if (value !== undefined) out.add(value);
+	}
+	return [...out].sort();
+}
+
 /**
  * Revocation IDs (8.8) directly from the protobuf: the signature of each block, authority
  * first. Without checking the signatures; for data access and erasure (14.4).

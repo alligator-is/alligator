@@ -9,11 +9,11 @@ import {
 } from "@fluentui/react-components"
 import { ArrowSyncRegular, ChevronDownRegular, ChevronRightRegular, FlowRegular } from "@fluentui/react-icons"
 import {
-	I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity,
+	I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, SigningServiceIdentity,
 	type BalancedResult, type CandidateList, type MethodInfo, type NodeLoad,
 } from "../core/identities.ts"
 import { errorText } from "../services/network-service.ts"
-import { freeText, levelOf, needsText, PARTS, usageOf, type HwInfo, type Level, type LoadInfo, type Part } from "../services/load.ts"
+import { freeText, levelOf, needsText, PARTS, usageOf, zonesOf, type HwInfo, type Level, type LoadInfo, type Part } from "../services/load.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { IdText } from "./node-view.tsx"
@@ -105,6 +105,10 @@ export function CandidatesSection({ method, args, onTry }: { method: MethodInfo,
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	const i18n = useOptionalService(I18nServiceIdentity)
 	const nodes = useStore(network.nodes)
+	const signing = useOptionalService(SigningServiceIdentity)
+	const knownRoots = useStore(signing?.knownRoots ?? EMPTY_ROOTS)
+	const [mustGroups, setMustGroups] = useState("")
+	const [shouldGroups, setShouldGroups] = useState("")
 	const [open, setOpen] = useState(false)
 	const [important, setImportant] = useState<string[]>([])
 	const [custom, setCustom] = useState("")
@@ -113,7 +117,7 @@ export function CandidatesSection({ method, args, onTry }: { method: MethodInfo,
 	const [problem, setProblem] = useState<string | undefined>()
 	const [result, setResult] = useState<BalancedResult | undefined>()
 	const [busy, setBusy] = useState(false)
-	const needs = useMemo(() => needsText(custom, important), [custom, important])
+	const needs = useMemo(() => needsText(custom, important, mustGroups, shouldGroups), [custom, important, mustGroups, shouldGroups])
 	const load = useCallback(async () => {
 		if (needs === null) return
 		try {
@@ -167,6 +171,15 @@ export function CandidatesSection({ method, args, onTry }: { method: MethodInfo,
 					<Field label={t("candidates.needs")} validationMessage={needs === null ? t("candidates.needsInvalid") : undefined} hint={t("candidates.needsHint")}>
 						<Input size="small" value={custom} placeholder='{"must": {"gpu": {"vram": 8192}}}' onChange={(_, d) => setCustom(d.value)} style={{ fontFamily: tokens.fontFamilyMonospace }} />
 					</Field>
+					<div className={styles.row}>
+						<Field label={t("candidates.groupsMust")} hint={t("candidates.groupsHint")} style={{ flex: 1, minWidth: 160 }}>
+							<Input size="small" value={mustGroups} placeholder="zone:ch, zone:li" onChange={(_, d) => setMustGroups(d.value)} data-groups-must="" />
+						</Field>
+						<Field label={t("candidates.groupsShould")} style={{ flex: 1, minWidth: 160 }}>
+							<Input size="small" value={shouldGroups} placeholder="zone:ch" onChange={(_, d) => setShouldGroups(d.value)} data-groups-should="" />
+						</Field>
+					</div>
+					{knownRoots.length === 0 && (mustGroups.trim() || shouldGroups.trim()) ? <Caption1 className={styles.hint} data-groups-unchecked="">{t("candidates.groupsNoRoot")}</Caption1> : null}
 					{problem ? <Caption1 role="alert" style={{ color: tokens.colorPaletteRedForeground1 }}>{problem}</Caption1> : null}
 					{list ? (
 						<table className={styles.table} aria-label={t("candidates.title")}>
@@ -180,6 +193,7 @@ export function CandidatesSection({ method, args, onTry }: { method: MethodInfo,
 												<Badge size="small" appearance="outline" color={c.tier === 0 ? "success" : c.tier === 1 ? "warning" : "danger"}>{tierText(c.tier)}</Badge>
 												{c.load ? <LoadBadge load={c.load} hw={c.hw} important={important} /> : <Badge size="small" appearance="tint" color="subtle">{t("candidates.noLoad")}</Badge>}
 												{c.state !== "ok" ? <Badge size="small" appearance="tint" color="warning">{t("candidates.state." + c.state)}</Badge> : null}
+												<GroupBadges groups={c.groups} />
 											</div>
 											{c.hw ? <Caption1 className={styles.hint} block>{hwText(t, c.hw)}</Caption1> : null}
 										</td>
@@ -196,7 +210,7 @@ export function CandidatesSection({ method, args, onTry }: { method: MethodInfo,
 										<td className={styles.cell} colSpan={3}>
 											<div className={styles.row}>
 												<IdText id={e.peer} keep={8} peer />
-												<Badge size="small" appearance="tint" color="danger">{t("candidates.reason." + e.reason)}</Badge>
+												<Badge size="small" appearance="tint" color="danger">{t("candidates.reason." + (e.reason === "groups" && knownRoots.length === 0 ? "groupsUnchecked" : e.reason))}</Badge>
 											</div>
 										</td>
 									</tr>
@@ -223,6 +237,23 @@ export function CandidatesSection({ method, args, onTry }: { method: MethodInfo,
 				</>
 			) : null}
 		</div>
+	)
+}
+
+const NO_ROOTS: string[] = []
+const EMPTY_ROOTS = { get: () => NO_ROOTS, subscribe: () => () => {} }
+
+/** Zones (`zone:…`) and other groups a node proves (4e.6); nothing when unknown or none. */
+export function GroupBadges({ groups }: { groups: string[] | null | undefined }) {
+	const t = useText()
+	if (!groups || groups.length === 0) return null
+	const zones = zonesOf(groups)
+	const other = groups.filter((g) => !g.startsWith("zone:"))
+	return (
+		<>
+			{zones.map((z) => <Badge key={"z" + z} size="small" appearance="outline" color="informative" title={t("candidates.zone")} data-zone={z}>{z}</Badge>)}
+			{other.map((g) => <Badge key={"g" + g} size="small" appearance="outline" color="subtle" title={t("candidates.group")} data-group={g}>{g}</Badge>)}
+		</>
 	)
 }
 

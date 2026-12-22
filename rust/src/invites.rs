@@ -2240,7 +2240,10 @@ fn add_device(
         &mut x.node.lock().unwrap(),
         root_id,
         pq_key,
-        Some(x.groups.clone()),
+        Some(crate::config::RootScope {
+            prefixes: vec![],
+            groups: x.groups.clone(),
+        }),
     )?;
     if !ok {
         return Err(call_error(

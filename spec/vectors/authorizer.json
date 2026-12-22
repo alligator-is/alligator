@@ -7,6 +7,8 @@
     "revoke: revocation IDs, which count as revoked afterwards.",
     "limits of a scenario replace facts, iterations and timeMs of the file, access replaces access.",
     "facts: facts of a call as Datalog text (8.3) or null if the method name is not allowed.",
+    "groups: groups of a peer (4e.6, PLANUNG GZ3–GZ6) at time, roots narrows down (trustGroupsFrom); expects groups (sorted) and cached (60 s, not after a run limit). tokenGroups: group facts of the authority block, read from the protobuf without evaluation.",
+    "scopes (PLANUNG BR1–BR9): scope of a restricted root at the start; step scope sets it anew (null = unrestricted) and clears the caches. adminRemote: takeover methods over the network (11.1).",
     "Generated with node examples/authorizer-vectors.ts; Biscuit signatures are random."
   ],
   "node": "ed016e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
@@ -94,13 +96,64 @@
       "root_pq_key": "032acfd0a54098b0c2344bc7047e618c334152c9b439594634ad963bc60bafa2d8346bbe5ce7db76b639c364cc15d5100318a6e3d9dd75abaa608010d2a319ae868282135970cd778d065b04a15ed5bc8e658da6238e618440e067967b7becc0d6d1ee87eecbaca47e1e8b00c79c971dee512dd640c527068cb94e6c023147fb498f683d564eb46bd36833ec09a480f1b0ef26d19acd79dba28715ed58f9ef48353815f4851fbd83b7396e4b191cb2ae0a7f5b2614a22b401bf0d207e4811771a191f1967002db23100e705509d3e8bcc955742a4b10b937427f47462b6035ce39368785bca67d2f4e93dfda10a372227b3d877329b208850b5f199357d2ff1633b78ca7afd3953fe460d5a4a8e04fd81b53045b83957640bacb1c8f88f894571fda81660e8fc831970e01f29210f09b810f2e32e36f9d7f882c4f8ef502d44cb3d653cbed91cea680f31d8ac36aa0c871e0e0734aba27d105d28ffddf3be5460193932489b391b2ebd6bf7517a35be5fcadf92066b2a2731fefd753f1e871e9a0a16f1f573a5d52552198732affbd0c072257f0410e81fa20fe6bf147abcec3840d88915213ddbef3f9cf86677af70be78de48190ad55410cd329bdbc58b103d07ed62fd957d71855ac41268221dc88884a2f300e35f0ee2b64f8bda5e5ad29d40a25f224196dd9a3480a7d7dce4277e2b889852d9c3e7e2cf1020bc649d620b0c6d9457dbfd97d8bd0a3b576920d1fe6ecbe61b1ad00f71bf9ec3edc88634bb8230047ab2ac2f22409c9207302e926d01d81532da60847afe567b3d8aa3cdb69128c1d2bc0254bfcdfe94cdff6d504bbf014ec9c84395befae6c452b41d2e619f1801dbdd34e74638112690a6b8c26b96fff0986073e52fbe111e0e41c671e43f99a0cd32fcfaaad9733f501d03649bd316dd9521685f58143b7f37e62162d893a644df2f73c6bc462389d39becf657657ec109524d31dedc39893bac2cb15d159c9a2c7d1e094d9ed08171ce34a8ddc0d92bbc74284cdde6598ca15523736af113059463c7eed27c92e980d4a3cb294225d7ec74a99c95ce83b0ae15219d9f7688048b9ca3b26dd4143e79e5afa59fbad5b71417c0c422c397a8a55547657424f40df978b5cd0248d11ee4e9d520701374a11e9a3fb99ba9ad7e5e50770458664561f490ddcabe17b959e406c81faf01bff85b15b858edf97e2604df72c9493d46dc8fff66c03908fd6d9bb5392923cf7c848194608fe03d0cc9e5b2dd6df8fd24b1c42fdd801cd55fc7dc0d7f9469ddf3d56690578bb5462fd1f64e11bfa7abe157a2290fb71ee895e6fa75832b1560521aafb92d375c7b7657a6b4fa08977572aae75adb0eeb6d25a35b3f037b02f1b6a066dc25cea9d3cf3a30d414e55a1b09d8828a55bd3b09a3e73ea8b17076c68327802982e7385855adcc3572d06450a8cf0d75154845872fda965ea4b36e99ab553e5d9a5e67139cacf9f20acc847dd13b7e413ff91069299f419aec11b1be1d9116ef126847db866f238f84dcf0af596b4c96391b5bd3727ec0c821de88e24ecc25edc3a6f2eb597288f8146ebaaed2f0fcbe59671d1a3d78bf19cba7db2bb2877a4b02bcd456e518a42c6582359524c78d31683ac8b60ff9d6f2011a75c3e26ab85368d918b3d45e0cabf056e88f357b09255da6de6bddced4f14d4f037d256aa14bfdb2b38139e135b15cf14955978c2abbd653d692e9b1424239a2eeca1c8cf4522c9ac110a516b4435a280058f30d09f9b7dba008d86d7aac926cbeffc2a1ffd7cdbeba990313caa52fd0847f2de430fb0bec09ceff70a2b3a0a88f1a1e5390d3e0ec2bd0062d67d44878bc935b0241fb370a61e405effb6427a03586b1bd28cef4519f0c01919acdda3928c1e04e3d5f45cbcbbd19cab3d3127410ea8eaacc889da31a20d10f8d06b8294027d850ca78c60db07d326d09e6a913966c717df403fffd101ec9781865eb3af0e60f00698bbd428471e1ee474adb21758822090c8c2d08801d9495318a9a3eb4c409d733681a81246647eaeb0ebb9f80be6799af454fb0449798ae6149862d6769a8147c0904f3f59a42b2c35e2606b13c109e3c71057a5e51d691b6e00243c3732cb312f63f10e344c83608a32e79b8c29a324815bbeade00fbbaf91c71f997a80d185b20cd6b1f426a67fe858a1789c6854906f1a4ab2363288d916ede0e702946c43816198ad68a1506aad447b2cff38d62618ec26b7f9927166f6674d48c1455fa2c4feb662f2733b96ef7b28301344ab0f2a04daf47cb6c7d1855699c645dc370c0b1f2b20d0733d7a26167016d0adb84f5f29629f9f5f8e772ede56d3a57a5acc75ef1c85a713d71f9abda52af5477183395ff2dab884e2e062d5d2e9e23d3e2c78956c2c46404aaa0e2c9884a082f6f518f3edc54c592dd33f61854ccbfae0be9678552d9798df216e725c42025c160a42f730f10917066497d97e0244fb8e176c84467cc32eaa5d8da53d92c623ae5500adc006d71f0df99b783df295299a5fba58d531c21fa4f563069473929b1931996a2a32f4067fa55deabfa4414ffb7d8a77e8a61c4a26dcb4ea5b78e51065f8e9ecbec45769c3b17ae945e05fa64e759fc0384dfc7039e1a661f0ba64c4938a48cf00725e9e319ed8f0998e0babe1b7245fdb1dd9066e3a005389f46aaa3fc8f0bd60330759cb3484425f45a70c0ab9eb3e33da5f957e552fb498acd8d0c2748cae5c11c61475d33327e15f"
     },
     "scope_chat": {
-      "token": "12d1020ae6010a06686f6c6465720a04636861740a056f746865720a046563686f0a0c72696768745f7072656669780a000a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810822090a07080f120318820822090a0708041203188308220a0a08088408120318850832300a2e0a02081b1228081812242a22ed016e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf132280a260a02081b1207080512030886081a170a050a030886080a080a062080ea92dc060a041a0208001224080012204a1ce24089da921aeeedf3f944adfba851ad61f17b64da52e506a015fdb2de331a40fc1a54d3c5de991ddb2b1d3f0eb3636a5b6acbd8d035a6415f70e5b4162323f6f6d013bcda1e1eb00c46ea96b9936635b7e7c82fe5517f2b5778fe5984a65c0022220a207cdd05cdc7f017a3c32df5b4ed81b642aca7d69f7833e8b5076fd6d179bb619d"
+      "token": "12d1020ae6010a06686f6c6465720a04636861740a056f746865720a046563686f0a0c72696768745f7072656669780a000a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810822090a07080f120318820822090a0708041203188308220a0a08088408120318850832300a2e0a02081b1228081812242a22ed016e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf132280a260a02081b1207080512030886081a170a050a030886080a080a062080ea92dc060a041a020800122408001220680a2aa04d182d42ef4521e21cb11703d569e2baad24010df2317a184afa68a71a4061dd8bd90abb80eb5872dce8904863b5440049f4260a013bfd061695319d5f74f90d333cb7dc1ac7a6fdd334295120df89fad369234a0c4ed89aacbf49313f0f22220a20560c4a7393d329e1e77ce64bc29956f58253e9e97f5edb0a58386415612551cf"
     },
     "scope_prefix": {
-      "token": "1281020a96010a06686f6c6465720a0c72696768745f7072656669780a000a09636861742e73656e640a01741803222b0a2908800812242a22ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394220a0a08088108120318820822090a070804120318830832280a260a02081b1207080512030884081a170a050a030884080a080a062080ea92dc060a041a0208001224080012203a753a84917e94a715375695dabf804a5bc32e4717d8b2f3d267cd45105f965b1a40b68fc7654434181ed3fe33dc466bbdd2c15c602844b480c7ae188b8a030b08b168c3b6c8fe436f4913a45bd020a16181cfb34513fdbd9545a7140edfd106480a22220a209e8ca57b1081c9f92465ecb545479fec9ffccfe1c3f48b854595dbd2a6e8ceba"
+      "token": "1281020a96010a06686f6c6465720a0c72696768745f7072656669780a000a09636861742e73656e640a01741803222b0a2908800812242a22ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394220a0a08088108120318820822090a070804120318830832280a260a02081b1207080512030884081a170a050a030884080a080a062080ea92dc060a041a020800122408001220e5f92b46593ca7585a75ef55295f49a644583caff1257eb62e0f20f1c4c3d77b1a409ca16c6a3d51a327878c608b0385376e0542605c3b2fa2490643f6163d74b57cb27081e642e709226d1be63d3788a4cefdac03d7ed0afb82550192bb40d8d10b22220a20516d0c9dbd18a378aacefa8c3dcb50ae889d8c799161ba2be08d0b3be1179b81"
     },
     "scope_other_node": {
-      "token": "1292020aa7010a06686f6c6465720a04636861740a01741803222b0a2908800812242a22ed01ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d122090a07080f120318810832300a2e0a02081b1228081812242a22ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b39432280a260a02081b1207080512030882081a170a050a030882080a080a062080ea92dc060a041a0208001224080012201b9de7f1eb5260130c73e73e7f962e680d3691aaf65dd809d44205ab5e8053f61a400c8c89dd0e73862d5b40651b2afd99d274aca558ea3b1549966668ef379be66b2eb57b50e9138dbd6b3d6d82874c50041b3f38e82163a213bfa9a6190d2b100d22220a207dc48b7543d3ce7161d73ebd4687c55bf3d189c83e3d042e2be49cc46e0c5191"
+      "token": "1292020aa7010a06686f6c6465720a04636861740a01741803222b0a2908800812242a22ed01ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d122090a07080f120318810832300a2e0a02081b1228081812242a22ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b39432280a260a02081b1207080512030882081a170a050a030882080a080a062080ea92dc060a041a0208001224080012206e8dfc2cc6d6b50ea2981b525a0600f97f565b1f2f71d303d917a275c06c9c761a40389d2b56d41e4c93c75aceb3c9583009b7db1566534432354c612d8fc1f06837b216721ed0d8840e7d6249369bdae9500b667c8052277bbd05ab1b439e779b0a22220a20946d6538eeb026637fd55d1992beb2661f82d83ee9b079e588da70ae46648d02"
+    },
+    "g_ch": {
+      "token": "12e2010a780a06686f6c6465720a077a6f6e653a63680a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810832280a260a02081b1207080512030882081a170a050a030882080a080a062080ea92dc060a041a020800122408001220408f47405cfb4c266cee83200fb5c3be84fa64e8cd69c535642995054ecc44931a40ca97d7b7bc84edcb2300baa46c1d5f6aa8ca0835b3e6184856951c3ac11cf41b9580b0a2ef43898ac9d5d35dbfb98c09ecf7e69ffcf70c98a2fe8312bc51d00f22220a20e125590ed04b4373fa4c93dc7dd39536426648c3ce080a1be0e8a7568a00ef87"
+    },
+    "g_multi": {
+      "token": "12a4020ab9010a06686f6c6465720a046563686f0a077a6f6e653a65750a0f6f72673a6b6c696e696b2d6e6f72640a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a070804120318810822090a07080f120318820822090a07080f120318830822080a06080f1202180d22080a06080f1202181832280a260a02081b1207080512030884081a170a050a030884080a080a062080ea92dc060a041a020800122408001220a8e26fc29d79b359d4e39e48397c49d648446c53c2db07ab807a37926724f67b1a409a31c791829475112121b923157bc3cf0d26d06844dff0515e3ab997451b58c449f4716fa1813a1f006b320c3948ad06494f923e123b7df06825f1c47716c90a22220a20249a69b0982662f618d186857d92106b729fe3652f4ccc47fbd321f0446803e6"
+    },
+    "g_p2": {
+      "token": "12e2010a780a06686f6c6465720a077a6f6e653a64650a01741803222b0a2908800812242a22ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b39422090a07080f120318810832280a260a02081b1207080512030882081a170a050a030882080a080a062080ea92dc060a041a0208001224080012204bdd3ff8e71db39a90196872012b43306613da4368c0c2b10051a1b3762fb0b41a40c1b76977ae621e28ed388513de16455f4a3542d10631f7436ca12826a796e0bf347b5a13aef1158f3bbb2c53fc5f772330f6730baeaaadf29b9187d601c6060b22220a201bbebcd8d6f7ba79c797d3c22fd3ec92dc5c05958632b23741240ed08dcd9311"
+    },
+    "g_expired": {
+      "token": "12e2010a780a06686f6c6465720a077a6f6e653a75730a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810832280a260a02081b1207080512030882081a170a050a030882080a080a06208097f3d0060a041a020800122408001220acd19d68e6c1dd33e9eac38982744ec30cce9e780772ef665c42ea8a9ff1152f1a4067566ff9890254082ea8748f8d707d0f3c0fb2dc0c33ce5adf96fe45f16276d7cbff18775c0a697b925517b77cbef92b28f567f6138d229e0dd8b9d32d8a470c22220a202eda1668c0473e847ffc54ab9742f1b1482568ffa8a5299f5e034239f839a0b1"
+    },
+    "g_root_b": {
+      "token": "12e2010a780a06686f6c6465720a077a6f6e653a61740a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810832280a260a02081b1207080512030882081a170a050a030882080a080a062080ea92dc060a041a02080012240800122031c7b152f8818fe1d49794696bc06221cc257e25e583e0d74d4970c7443b89151a402d17bcc5e7b11c82bd00a3a7c710b3aa8d50ae5fdfbbdfc2be90b8f533c16f46d91b4760b579747b5911192498bbe932af8242b54f6ea2f50ff6c8ea00f1180522220a20d41c5d4d1a4e5a40463ac7cdf4a4a1f09281b4323d5009e15da442a94f2b3411"
+    },
+    "g_without": {
+      "token": "12df010a750a06686f6c6465720a046563686f0a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a070804120318810832280a260a02081b1207080512030882081a170a050a030882080a080a062080ea92dc060a041a0208001224080012200348b8d684f935df3703f2580233b468bb2ce82653384cbedb2d74119c64e31e1a40319e8540f98ac4cac66fae01f63a650d05d06297eb44ead6c5bb5a9f65e1b393b02cd2ed52b60f86d542eb21e82d3a3b73c24a1fa7093d4ddab12d89d4f3210222220a207362f9a5f5eb89c4bedf1abb22dce14ccc553ff5d797bf8e22a60d64cd61bc3e"
+    },
+    "g_only_echo": {
+      "token": "12e2010a780a06686f6c6465720a077a6f6e653a69740a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810832280a260a02081b1207080512030882081a170a050a030882080a080a062080ea92dc060a041a0208001224080012206f2a693ea298d7655c17616df814dddd212c0f2ea28dc82acd42e584a7facb581a40414786b0d93bc2269a69e15e80c844a0ddc1777e3185023f8392afe9f2bc3026847cd85e5af0071fcc24d99dd30c72b683b40b61e5dade9d4e679c488a8a75081a8c010a220a066d6574686f640a046563686f180332100a0e0a02081b12080883081203188408122408001220c85d2a3782ee10a3b13ec50167d5b4097969c5063d14caae01145ba6b32667ce1a40f29e83fc621abfc0aeb8f3414211400c42a2cdde085b3d7fccb286070cd5b8073108a18d894164eb94bd9a8470b4378180f5e97789ed6429fa143ff9f3b7f50b22220a206e3e55fd1fb91c8eb21517d6f62b7d1436fb448eec4625c9564fc99b6e1079a1"
+    },
+    "g_until": {
+      "token": "12b5010a4b0a06686f6c6465720a077a6f6e653a66721803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f1203188108122408001220623b8364a4ab38cec5c695d05b3a94e23aa81aae231fa19527679c35f5164dc31a406b77f3f4e2515778be1455f7695462bcc01d5d2ec3b2f1ec1d5349e9b145f820e50b0201e4ce54b67df8d392c59ccdd3acb3f2a0edfd68c004e837aa85dd20031a99010a2f0a0174180332280a260a02081b1207080512030882081a170a050a030882080a080a062080c3a5da060a041a020800122408001220e3dbadc18a51b4b177bef32bd3ae547d5e23106696c2f687c3141288ba074fef1a4008b346d32996f7ff9235ef195ebc74fa808b1aa1e993e4772fcd4a2f9e4526b8857a73212e35a1128f349b2125a4d47112d3a6b75d7405c92daab50c4d3e9c0b22220a20e7c4e55b2172cdddd69c32f49e88ae383c859234cadf38c2373740b01680b707"
+    },
+    "g_node": {
+      "token": "12e7010a7d0a06686f6c6465720a077a6f6e653a6e6c1803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810832300a2e0a02081b1228081812242a22ed016e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1122408001220f4458f25e10d9c43fe370fb209dd26b1b37141dff2abcf64299223c79609764b1a4037a9e87549df64eb75ae09c446f1ce61891991d4df9ca5eb231d1dca2c9c197ed5e5feccabe8518a7062f7af58d94641559a19e84eb460a81cbe40f1bfc8900522220a20659de43a967193eb3235c74fb861d805e9bd2fd53da6b5e233a44f12a4bd2027"
+    },
+    "g_other_node": {
+      "token": "12e7010a7d0a06686f6c6465720a077a6f6e653a62651803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810832300a2e0a02081b1228081812242a22ed01ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d1122408001220c01f72ab924b90bc914c6137e154287f93202dd8294b6c1c493da8c5a2699afc1a40a25c35d4636c4ba75e9cc264286050af9414b4ac5671734f3ca9ce5eeef70ddeb9247b12421788a79c57769a9be5684cf8ab565fb6e0521530c5c472d919920f22220a201d2953d87ebc787a1c31e53db72c588a0a27dff69c344093758638aaf7dc5384"
+    },
+    "g_block": {
+      "token": "12b2010a480a06686f6c6465720a046563686f1803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a0708041203188108122408001220f0ec49639f8bec24da4c945d685791d71fa84b991dee916c7e119610d8ddb3fe1a40533ae2d0408052027c93cf47baab8fd0592d53db99b9cef6f5dc6fe5abcf78e3d57262cdf6ee21f2e1342b65cbe99ce96b08aa75b0cc258ddb54c7aaeae5450d1a80010a160a077a6f6e653a6368180322090a07080f12031882081224080012206d6909a5db54f043059e1b13567bab925b572f220f2ed229d83bdd700c7502731a406bbdff02f202dc58a59279ba3abea8647f5770522e7a1132abffac701a4c6706399595e739c735f52e8edea8e475a9f255a964fe2c3a40794f0b3dd036573e0322220a2032b9d143dfbf891eafb161d62b3290b8b930b361e09e315db514e6f2a7d71ec5"
+    },
+    "g_rule": {
+      "token": "12cc010a620a06686f6c6465720a077a6f6e653a6c690a01781803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080412031881082a120a07080f120308820812070804120308820812240800122038106d99c8dcba807fd6ac2f465badd6d89852cbe287a0f62d7a5af9893446501a40d133851f2324e24b0cbaa51b8507da069cdf0ef65fa8c3ad6b09489088d290083fc706d11273f1e48702190039492f7dda8b6dc0a40209d49f8dae4f6080c60d22220a2066a14671df0368e4e12f72a6ad414a34f2a5003aaa73bbd5ef224e08e07da80e"
+    },
+    "g_terms": {
+      "token": "12e7010a7d0a06686f6c6465720a046563686f0a067a6f6e653a610a067a6f6e653a621803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a070804120318810822080a06080f12021001220e0a0c080f1203188208120318830822090a07080f12032a01001224080012203ede97a8ec1e5cd79fc9a84ed5d7752bd1c0233ccc39a344c9f8b4d884c600e11a40d9bf6f01e6978bbf2832b491dfea28ec125b3ae4f7f781f5b577718fe9e25ad10c6551a81cf41ff5bfe33f6ac579a6a8ab25fed07a0eb4ea2f9a021ac28caf0f22220a202d9211dca7ac92c77c22c414125b5061a20c950fc717677c2684ee71ab0de1b6"
+    },
+    "g_bomb": {
+      "token": "12b1050ac6040a06686f6c6465720a077a6f6e653a706c0a01610a01700a01780a01790a017a1803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810822090a070882081202100022090a070882081202100122090a070882081202100222090a070882081202100322090a070882081202100422090a070882081202100522090a070882081202100622090a070882081202100722090a070882081202100822090a070882081202100922090a070882081202100a22090a070882081202100b22090a070882081202100c22090a070882081202100d22090a070882081202100e22090a070882081202100f22090a070882081202101022090a070882081202101122090a070882081202101222090a070882081202101322090a070882081202101422090a070882081202101522090a070882081202101622090a070882081202101722090a070882081202101822090a070882081202101922090a070882081202101a22090a070882081202101b22090a070882081202101c22090a070882081202101d22090a070882081202101e22090a070882081202101f22090a070882081202102022090a070882081202102122090a070882081202102222090a070882081202102322090a070882081202102422090a070882081202102522090a070882081202102622090a07088208120210272a320a12088308120308840812030885081203088608120808820812030884081208088208120308850812080882081203088608122408001220a76255d0fd76e907c3098d27424ca82606b33f4a6dad6396c45ffcc399738e981a404f8b79ba36865bd71a6c0677841e0fbadb5ea2d838d7be93f9e796b5ff3a43765619847142c687dc5399733aa89ba8d1d4b31b387864e15e993359c78838c80822220a20a89b5b35e9c31063b15525be136ff43a20ffd095765be0340e54908db9b47daf"
+    },
+    "s_all": {
+      "token": "12ac020ac1010a06686f6c6465720a0f61646d696e2e726f6f74732e6164640a0c72696768745f7072656669780a000a0661646d696e730a056f72673a780a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a0708041203188108220a0a08088208120318830822090a07080f120318840822090a07080f120318850832280a260a02081b1207080512030886081a170a050a030886080a080a062080ea92dc060a041a020800122408001220d6fe79e7a8f152d2fb268681a403f97547e4e75d08fd9fefd8e458468941eace1a40e7e7c4d9b63816f82e9a659d4939c02553306ebd72ba33cfa2c4a9d07d128622de1fc23aeff8fd07e2fc5f711b0347a9d5746ff4bb47474993a21fa0a3be150e22220a20432861e9971172828e2e0511e9847f9f61eb1f1df9fe53671428263a0562a1a3"
+    },
+    "s_group": {
+      "token": "12f4010a89010a06686f6c6465720a056f72673a780a0661646d696e730a01741803222b0a2908800812242a22ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b39422090a07080f120318810822090a07080f120318820832280a260a02081b1207080512030883081a170a050a030883080a080a062080ea92dc060a041a020800122408001220b64e29553794ac1154149f1a0ca40ad1f55edc2f7a4d73b8f5f017be162bee6a1a4017f622a4b8b26fcf3a16f3216c03abbf558072829b83c6bc46afeceb3401e34fb4d3c45915497b13b0fa72ef6258703fbe60179c040cdfb1cca138a7f3fb390122220a205f8d642d25264b1ef9c26f927aff6e6b9b15d6d312daaaffaac678d41094ea95"
+    },
+    "s_fake": {
+      "token": "12b3020ac8010a06686f6c6465720a0661646d696e730a0b73636f70655f67726f75700a0d616c6c6f7765645f67726f75700a0c73636f70655f7072656669780a000a0870726566697865730a01671803222b0a2908800812242a22ed01ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d122090a07080f1203188108220a0a080882081203188108220a0a080883081203188108220a0a080884081203188508220a0a0808860812031885082a130a0808830812030887081207080f1203088708122408001220d65256173ca4efc2cef93d1c27d075d66cb94dfdc7aa91de6948a35cd2491aad1a40dd01a459c7ed0609e180f02aaf49c127dd0983a462368f10e892376d492c7c0eb8900b9e55b77f2d0a7945d776f237086290251d2053ef5feec3f2e134a17c0322220a204899ccb9dcc9f5b4377a9d51855cf6ea92d34b9e6ff31a5051b3ac361c4d9bcd"
     }
   },
   "scenarios": [
@@ -1035,15 +1088,778 @@
       ]
     },
     {
+      "name": "Groups of a peer (4e.6)",
+      "profile": "classic",
+      "roots": [
+        "ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca"
+      ],
+      "tokensPerPeer": 8,
+      "steps": [
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [],
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_without"
+          },
+          "expect": "ok"
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [],
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_ch"
+          },
+          "expect": "ok"
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "zone:ch"
+            ],
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:30Z"
+          },
+          "expect": {
+            "groups": [
+              "zone:ch"
+            ],
+            "cached": true
+          }
+        },
+        {
+          "groups": {
+            "peer": "P2",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [],
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_multi"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_expired"
+          },
+          "expect": "ok"
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:30Z"
+          },
+          "expect": {
+            "groups": [
+              "admin",
+              "node",
+              "org:klinik-nord",
+              "zone:ch",
+              "zone:eu"
+            ],
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:01:01Z"
+          },
+          "expect": {
+            "groups": [
+              "admin",
+              "node",
+              "org:klinik-nord",
+              "zone:ch",
+              "zone:eu"
+            ],
+            "cached": true
+          }
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_p2"
+          },
+          "expect": "holder"
+        },
+        {
+          "add": {
+            "peer": "P2",
+            "token": "g_p2"
+          },
+          "expect": "ok"
+        },
+        {
+          "groups": {
+            "peer": "P2",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "zone:de"
+            ],
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_root_b"
+          },
+          "expect": "ok"
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "admin",
+              "node",
+              "org:klinik-nord",
+              "zone:at",
+              "zone:ch",
+              "zone:eu"
+            ],
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z",
+            "roots": [
+              "ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+            ]
+          },
+          "expect": {
+            "groups": [
+              "admin",
+              "node",
+              "org:klinik-nord",
+              "zone:ch",
+              "zone:eu"
+            ],
+            "cached": true
+          }
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z",
+            "roots": [
+              "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca"
+            ]
+          },
+          "expect": {
+            "groups": [
+              "zone:at"
+            ],
+            "cached": true
+          }
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z",
+            "roots": []
+          },
+          "expect": {
+            "groups": [],
+            "cached": true
+          }
+        },
+        {
+          "revoke": [
+            "ca97d7b7bc84edcb2300baa46c1d5f6aa8ca0835b3e6184856951c3ac11cf41b9580b0a2ef43898ac9d5d35dbfb98c09ecf7e69ffcf70c98a2fe8312bc51d00f"
+          ]
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "admin",
+              "node",
+              "org:klinik-nord",
+              "zone:at",
+              "zone:eu"
+            ],
+            "cached": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "Groups: checks, attenuation and other facts (4e.6)",
+      "profile": "classic",
+      "roots": [
+        "ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+      ],
+      "tokensPerPeer": 8,
+      "steps": [
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_only_echo"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_until"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_node"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_other_node"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_block"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_rule"
+          },
+          "expect": "ok"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_terms"
+          },
+          "expect": "ok"
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "zone:fr",
+              "zone:nl"
+            ],
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-16T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "zone:nl"
+            ],
+            "cached": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "Groups: time limit exceeded (4e.6)",
+      "profile": "classic",
+      "roots": [
+        "ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+      ],
+      "tokensPerPeer": 8,
+      "limits": {
+        "facts": 1000000,
+        "iterations": 1000000,
+        "timeMs": 0
+      },
+      "steps": [
+        {
+          "add": {
+            "peer": "P1",
+            "token": "g_bomb"
+          },
+          "expect": "ok"
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [],
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [],
+            "cached": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "Scope of a root (BR4–BR9)",
+      "profile": "classic",
+      "roots": [
+        "ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca"
+      ],
+      "scopes": [
+        {
+          "root": "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+          "scope": {
+            "prefixes": [
+              "rechnen.",
+              "admin."
+            ],
+            "groups": [
+              "org:x"
+            ]
+          }
+        }
+      ],
+      "adminRemote": true,
+      "tokensPerPeer": 8,
+      "access": "group_right(\"admins\", \"status\");\ngroup_prefix(\"admins\", \"admin.\");\ngroup_right(\"org:x\", \"rechnen.start\");\ngroup_right(\"org:x\", \"echo\");",
+      "steps": [
+        {
+          "add": {
+            "peer": "P1",
+            "token": "s_all"
+          },
+          "expect": "ok"
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "rechnen.start",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "echo",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "admin.roots.add",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "admin.config.set",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P2",
+            "token": "s_group"
+          },
+          "expect": "ok"
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "rechnen.start",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "echo",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P2",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "org:x"
+            ],
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P3",
+            "token": "s_fake"
+          },
+          "expect": "ok"
+        },
+        {
+          "call": {
+            "peer": "P3",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P3",
+            "method": "status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "basis"
+          },
+          "expect": "ok"
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "echo",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:01:01Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:01:01Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "scope": {
+            "root": "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+            "scope": null
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "admin.roots.add",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P2",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "admins",
+              "org:x"
+            ],
+            "cached": false
+          }
+        },
+        {
+          "scope": {
+            "root": "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+            "scope": {
+              "prefixes": [],
+              "groups": []
+            }
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "rechnen.start",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P3",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P2",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [],
+            "cached": false
+          }
+        },
+        {
+          "scope": {
+            "root": "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+            "scope": {
+              "prefixes": [
+                ""
+              ],
+              "groups": [
+                "admins"
+              ]
+            }
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "rechnen.start",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "admin.roots.add",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P2",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "admins"
+            ],
+            "cached": false
+          }
+        }
+      ]
+    },
+    {
       "name": "Root with a scope (EL3)",
       "profile": "classic",
       "roots": [
         "ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "ed0143a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3c"
+      ],
+      "scopes": [
         {
-          "id": "ed0143a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3c",
-          "groups": [
-            "chat"
-          ]
+          "root": "ed0143a72e714401762df66b68c26dfbdf2682aaec9f2474eca4613e424a0fbafd3c",
+          "scope": {
+            "prefixes": [],
+            "groups": [
+              "chat"
+            ]
+          }
         }
       ],
       "tokensPerPeer": 8,
@@ -1367,6 +2183,87 @@
       "args": "82790400787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787904017979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979797979",
       "time": "2027-01-01T00:00:00Z",
       "facts": "peer(hex:ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c);\nnode(hex:ed016e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1);\nmethod(\"echo\");\nkind(0);\ntime(2027-01-01T00:00:00Z);\narg(0, \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\");"
+    }
+  ],
+  "tokenGroups": [
+    {
+      "token": "g_ch",
+      "groups": [
+        "zone:ch"
+      ]
+    },
+    {
+      "token": "g_multi",
+      "groups": [
+        "admin",
+        "node",
+        "org:klinik-nord",
+        "zone:eu"
+      ]
+    },
+    {
+      "token": "g_p2",
+      "groups": [
+        "zone:de"
+      ]
+    },
+    {
+      "token": "g_expired",
+      "groups": [
+        "zone:us"
+      ]
+    },
+    {
+      "token": "g_root_b",
+      "groups": [
+        "zone:at"
+      ]
+    },
+    {
+      "token": "g_without",
+      "groups": []
+    },
+    {
+      "token": "g_only_echo",
+      "groups": [
+        "zone:it"
+      ]
+    },
+    {
+      "token": "g_until",
+      "groups": [
+        "zone:fr"
+      ]
+    },
+    {
+      "token": "g_node",
+      "groups": [
+        "zone:nl"
+      ]
+    },
+    {
+      "token": "g_other_node",
+      "groups": [
+        "zone:be"
+      ]
+    },
+    {
+      "token": "g_block",
+      "groups": []
+    },
+    {
+      "token": "g_rule",
+      "groups": []
+    },
+    {
+      "token": "g_terms",
+      "groups": []
+    },
+    {
+      "token": "g_bomb",
+      "groups": [
+        "zone:pl"
+      ]
     }
   ]
 }

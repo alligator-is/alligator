@@ -8,7 +8,7 @@
  */
 import { writeFileSync } from "node:fs";
 import {
-	byKey, createHealth, healthState, mayRetry, noteDuration, noteOutcome, parseHw, parseLoad, parseNeeds, pickTwo, rank, roundRobin, startProbe,
+	byKey, createHealth, healthState, mayRetry, noteDuration, noteOutcome, parseHw, parseLoad, parseNeeds, parseRequirement, pickTwo, rank, roundRobin, startProbe,
 	type Candidate, type Outcome,
 } from "../src/balance.ts";
 import { isAlligatorError } from "../src/errors.ts";
@@ -18,7 +18,7 @@ const id = (n: number) => new Uint8Array(32).fill(n);
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 
 /** A provider in the vectors: `load` and `hw` as on the wire. */
-type P = { id: number; rtt: number; own?: number; load?: Value; age?: number; hw?: Value; measured?: [number, number]; state?: Candidate["state"] };
+type P = { id: number; rtt: number; own?: number; load?: Value; age?: number; hw?: Value; measured?: [number, number]; state?: Candidate["state"]; groups?: string[] };
 
 const cand = (p: P): Candidate => {
 	const c: Candidate = { id: id(p.id), rttMs: p.rtt, ownOpen: p.own ?? 0 };
@@ -31,13 +31,14 @@ const cand = (p: P): Candidate => {
 	if (p.hw !== undefined) c.hw = parseHw(p.hw);
 	if (p.measured) c.measured = { ms: p.measured[0], count: p.measured[1] };
 	if (p.state) c.state = p.state;
+	if (p.groups) c.groups = [...p.groups].sort();
 	return c;
 };
 const wire = (p: P) => ({
 	id: hex(id(p.id)), rttMs: p.rtt, ownOpen: p.own ?? 0,
 	...(p.load !== undefined ? { load: p.load } : {}), ...(p.age !== undefined ? { loadAgeMs: p.age } : {}),
 	...(p.hw !== undefined ? { hw: p.hw } : {}), ...(p.measured ? { measured: { ms: p.measured[0], count: p.measured[1] } } : {}),
-	...(p.state ? { state: p.state } : {}),
+	...(p.state ? { state: p.state } : {}), ...(p.groups ? { groups: [...p.groups].sort() } : {}),
 });
 const round = (x: number) => Math.round(x * 1e6) / 1e6;
 
@@ -45,7 +46,7 @@ const L = (cpu: number | undefined, ram: number, net: number, open: number, max:
 const gpuHw = { cpu: { cores: 16, score: 200 }, ram: 65536, gpu: [{ vram: 12288, score: 400, api: ["cuda", "vulkan"] }], net: { up: 50000, down: 100000 } };
 const smallHw = { cpu: { cores: 4, score: 50 }, ram: 8192, net: { up: 2000, down: 20000 } };
 
-const choice: Array<{ name: string; needs?: Value; providers: P[]; random?: [number, number][]; keys?: string[]; turns?: number }> = [
+const choice: Array<{ name: string; needs?: Value; baseline?: Value; providers: P[]; random?: [number, number][]; keys?: string[]; turns?: number }> = [
 	{
 		name: "without needs: free CPU and RTT decide",
 		providers: [{ id: 1, rtt: 10, load: L(80, 4096, 5000, 0, 64) }, { id: 2, rtt: 2, load: L(20, 4096, 5000, 0, 64) }, { id: 3, rtt: 30, load: L(100, 4096, 5000, 3, 64) }],
@@ -145,14 +146,87 @@ const choice: Array<{ name: string; needs?: Value; providers: P[]; random?: [num
 		],
 		random: [[0, 0], [0.82, 0.1], [0.999, 0.999], [0.84, 0.0], [0.5, 0.97]], keys: ["a", "b", "c", "d"],
 	},
+	// groups and zones (4e.6, PLANUNG GZ7–GZ10)
+	{
+		name: "groups under must: one of the groups proven",
+		needs: { must: { groups: ["zone:ch", "zone:eu"] } },
+		providers: [
+			{ id: 1, rtt: 1, load: L(50, 4096, 5000, 0, 64), groups: ["zone:ch"] },
+			{ id: 2, rtt: 1, load: L(90, 4096, 5000, 0, 64), groups: ["zone:us"] },
+			{ id: 3, rtt: 1, load: L(90, 4096, 5000, 0, 64) },
+			{ id: 4, rtt: 1, load: L(90, 4096, 5000, 0, 64), groups: [] },
+			{ id: 5, rtt: 3, load: L(70, 4096, 5000, 0, 64), groups: ["zone:eu", "org:x"] },
+		],
+		random: [[0.2, 0.7]], keys: ["kunde-1"], turns: 2,
+	},
+	{
+		name: "AND form: organisation and country",
+		needs: { must: { groups: [["org:klinik-nord", "org:klinik-sued"], ["zone:de"]] } },
+		providers: [
+			{ id: 1, rtt: 1, groups: ["org:klinik-nord", "zone:de"] },
+			{ id: 2, rtt: 1, groups: ["org:klinik-nord"] },
+			{ id: 3, rtt: 1, groups: ["zone:de"] },
+			{ id: 4, rtt: 2, groups: ["org:klinik-sued", "zone:at", "zone:de"] },
+		],
+		random: [[0.6, 0.1]],
+	},
+	{
+		name: "should groups: preferred zone first, the others only after it",
+		needs: { must: { groups: ["zone:ch", "zone:eu"] }, should: { groups: ["zone:ch"] } },
+		providers: [
+			{ id: 1, rtt: 1, load: L(100, 4096, 5000, 0, 64), groups: ["zone:eu"] },
+			{ id: 2, rtt: 50, load: L(20, 4096, 5000, 0, 64), groups: ["zone:ch"] },
+			{ id: 3, rtt: 1, load: L(100, 4096, 5000, 0, 64), groups: ["zone:us"] },
+		],
+		random: [[0.9, 0.9]], turns: 1,
+	},
+	{
+		name: "should groups without proof: tier 1, but chosen when alone",
+		needs: { should: { groups: ["rechenfarm"] } },
+		providers: [{ id: 1, rtt: 1, load: L(100, 4096, 5000, 0, 64) }],
+		random: [[0.5, 0.5]],
+	},
+	{
+		name: "default of the balancer holds in addition to must",
+		baseline: { groups: ["zone:ch", "zone:eu"] },
+		needs: { must: { groups: ["gpu-pool"] } },
+		providers: [
+			{ id: 1, rtt: 1, groups: ["gpu-pool", "zone:ch"] },
+			{ id: 2, rtt: 1, groups: ["gpu-pool", "zone:us"] },
+			{ id: 3, rtt: 1, groups: ["zone:ch"] },
+		],
+		random: [[0.5, 0.5]],
+	},
+	{
+		name: "default with groups and RAM: groups before must",
+		baseline: { groups: ["zone:ch"], ram: 16384 },
+		providers: [
+			{ id: 1, rtt: 1, load: L(50, 32768, 5000, 0, 64), groups: ["zone:ch"] },
+			{ id: 2, rtt: 1, load: L(50, 8000, 5000, 0, 64), groups: ["zone:ch"] },
+			{ id: 3, rtt: 1, load: L(50, 32768, 5000, 0, 64) },
+		],
+	},
+	{
+		name: "nobody proves the group: all left out, 503",
+		needs: { must: { groups: ["zone:ch"] } },
+		providers: [{ id: 1, rtt: 1, groups: ["zone:eu"] }, { id: 2, rtt: 1 }],
+		random: [[0.5, 0.5]], keys: ["a"], turns: 1,
+	},
+	{
+		name: "groups met, but a key of a later version under must",
+		needs: { must: { groups: ["zone:ch"], region: "x" } },
+		providers: [{ id: 1, rtt: 1, groups: ["zone:ch"] }, { id: 2, rtt: 1 }],
+	},
 ];
 
 const choiceCases = choice.map((c) => {
 	const needs = c.needs === undefined ? {} : parseNeeds(c.needs);
-	const { ranked, excluded } = rank(c.providers.map(cand), needs);
+	const baseline = c.baseline === undefined ? undefined : parseRequirement(c.baseline, "baseline");
+	const { ranked, excluded } = rank(c.providers.map(cand), needs, baseline);
 	return {
 		name: c.name,
 		...(c.needs !== undefined ? { needs: c.needs } : {}),
+		...(c.baseline !== undefined ? { baseline: c.baseline } : {}),
 		providers: c.providers.map(wire),
 		expect: {
 			ranked: ranked.map((r) => ({ id: hex(r.candidate.id), tier: r.tier, f: round(r.f), d: round(r.d), cost: round(r.cost) })),
@@ -186,6 +260,21 @@ const parse: Array<[string, "load" | "hw" | "needs", Value]> = [
 	["needs known key with wrong type", "needs", { must: { ram: "viel" } }],
 	["needs form of 0.8", "needs", { cpu: 30, net: 500 }],
 	["needs free over 100", "needs", { must: { cpu: { free: 101 } } }],
+	["needs groups, duplicates dropped", "needs", { must: { groups: ["zone:ch", "zone:eu", "zone:ch"] } }],
+	["needs groups AND form and should", "needs", { must: { groups: [["org:klinik-nord", "org:klinik-sued"], ["zone:de"]] }, should: { groups: ["zone:ch"] } }],
+	["needs groups name of 128 bytes", "needs", { must: { groups: ["g".repeat(128)] } }],
+	["needs groups not a list", "needs", { must: { groups: "zone:ch" } }],
+	["needs groups empty", "needs", { must: { groups: [] } }],
+	["needs groups empty inner list", "needs", { must: { groups: [["zone:ch"], []] } }],
+	["needs groups names and lists mixed", "needs", { must: { groups: ["zone:ch", ["zone:eu"]] } }],
+	["needs groups nested three deep", "needs", { must: { groups: [[["zone:ch"]]] } }],
+	["needs groups 9 inner lists", "needs", { must: { groups: Array.from({ length: 9 }, (_, i) => [`g${i}`]) } }],
+	["needs groups 17 names", "needs", { must: { groups: Array.from({ length: 17 }, (_, i) => `g${i}`) } }],
+	["needs groups 17 names in all", "needs", { must: { groups: [Array.from({ length: 8 }, (_, i) => `a${i}`), Array.from({ length: 9 }, (_, i) => `b${i}`)] } }],
+	["needs groups not text", "needs", { should: { groups: [1] } }],
+	["needs groups name with space", "needs", { must: { groups: ["zone ch"] } }],
+	["needs groups name of 129 bytes", "needs", { must: { groups: ["g".repeat(129)] } }],
+	["needs groups name not ASCII", "needs", { must: { groups: ["org:klinik-süd"] } }],
 ];
 const parseCases = parse.map(([name, what, value]) => {
 	try {
@@ -232,7 +321,7 @@ const durations = [100, 200, 50, 400, 100, 100].map((ms) => {
 });
 
 const json = JSON.stringify({
-	about: "SPEC 13.5, PLANUNG 65 (L1–L7): choice of a provider on the caller. Peer IDs as hex; f, d and cost rounded to 6 places (compare with tolerance 1e-6).",
+	about: "SPEC 13.5, PLANUNG 65 (L1–L7) and step 4e.6 (GZ7–GZ10): choice of a provider on the caller. Peer IDs as hex; groups of a provider are the proven ones, sorted; baseline is the default of the balancer; f, d and cost rounded to 6 places (compare with tolerance 1e-6).",
 	constants: { loadStaleMs: 30000, failsToPause: 3, pauseMs: 30000, avoid429Ms: 5000, measuredFrom: 5, ewmaWeight: 0.2, maxRetries: 2 },
 	choice: choiceCases, parse: parseCases, health: healthCases, retry, durations,
 }, null, "\t");

@@ -52,29 +52,120 @@ pub struct NatConfig {
     pub punch: bool,
 }
 
-/// Most groups in the scope of a root (PLANUNG 68, EL3).
-pub const MAX_ROOT_GROUPS: usize = 16;
+/// What tokens of a root may do on this node (PLANUNG BR2): method prefixes and groups.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RootScope {
+    pub prefixes: Vec<String>,
+    pub groups: Vec<String>,
+}
 
-/// An entry of `roots`: a root ID in text form (lowercase), with `groups` a root with a
-/// scope, whose tokens grant only these groups and never `admin.*` (EL3). In JSON a string
-/// or `{"id", "groups"}`.
+/// A root in `roots`: its ID in text form, with a scope only if restricted (PLANUNG BR1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RootEntry {
     pub id: String,
-    pub groups: Option<Vec<String>>,
+    pub scope: Option<RootScope>,
 }
 
 impl RootEntry {
-    /// As JSON, as in `node.json`.
+    /// The checked form of BR1: unrestricted as text, restricted as object with both lists.
     pub fn to_json(&self) -> J {
-        match &self.groups {
-            None => json!(self.id),
-            Some(g) => json!({"id": self.id, "groups": g}),
+        match &self.scope {
+            None => J::String(self.id.clone()),
+            Some(s) => {
+                json!({"id": self.id, "scope": {"prefixes": s.prefixes, "groups": s.groups}})
+            }
         }
     }
 }
 
-/// Checks the groups of a root's scope: 1 to 16 distinct names (8.3).
+/// IDs of root entries in text form.
+pub fn root_ids(roots: &[RootEntry]) -> Vec<String> {
+    roots.iter().map(|r| r.id.clone()).collect()
+}
+
+/// At most this many prefixes and groups in a scope (PLANUNG BR3).
+pub const MAX_SCOPE_ENTRIES: usize = 32;
+
+/// Checks a scope (PLANUNG BR3); `null`/missing = unrestricted (`Ok(None)`). Findings go to
+/// `add` with paths below `path`; `Err(())` on an error (the findings say what).
+#[allow(clippy::result_unit_err)]
+pub fn check_root_scope(
+    v: Option<&J>,
+    path: &str,
+    add: &mut dyn FnMut(&str, &'static str, String),
+) -> Result<Option<RootScope>, ()> {
+    let m = match v {
+        None | Some(J::Null) => return Ok(None),
+        Some(J::Object(m)) => m,
+        Some(_) => {
+            add(path, "type", "scope must be an object".into());
+            return Err(());
+        }
+    };
+    let mut ok = true;
+    for k in m.keys() {
+        if k != "prefixes" && k != "groups" {
+            add(
+                &format!("{path}.{k}"),
+                "unknown",
+                format!("unknown key \"{k}\""),
+            );
+            ok = false;
+        }
+    }
+    let mut names = |key: &str, valid: &dyn Fn(&str) -> bool, ok: &mut bool| -> Vec<String> {
+        let p = format!("{path}.{key}");
+        let mut out: Vec<String> = Vec::new();
+        match m.get(key) {
+            None => {}
+            Some(J::Array(arr)) => {
+                if arr.len() > MAX_SCOPE_ENTRIES {
+                    add(&p, "range", format!("at most {MAX_SCOPE_ENTRIES} entries"));
+                    *ok = false;
+                }
+                for (j, x) in arr.iter().enumerate() {
+                    let jp = format!("{p}[{j}]");
+                    match x.as_str() {
+                        Some(s) if valid(s) => {
+                            if out.iter().any(|o| o == s) {
+                                add(&jp, "duplicate", "appears twice in the list".into());
+                                *ok = false;
+                            } else {
+                                out.push(s.to_string());
+                            }
+                        }
+                        _ => {
+                            let msg = if key == "prefixes" {
+                                "not a method prefix (SPEC 8.3)"
+                            } else {
+                                "not a group name (SPEC 8.3, not empty)"
+                            };
+                            add(&jp, "format", msg.into());
+                            *ok = false;
+                        }
+                    }
+                }
+            }
+            Some(_) => {
+                add(&p, "type", format!("\"{key}\" must be a list"));
+                *ok = false;
+            }
+        }
+        out
+    };
+    let prefixes = names("prefixes", &is_name, &mut ok);
+    let groups = names("groups", &crate::balance::is_group_name, &mut ok);
+    if ok {
+        Ok(Some(RootScope { prefixes, groups }))
+    } else {
+        Err(())
+    }
+}
+
+/// Most groups in `invite.groups` (PLANUNG 68, EL3).
+pub const MAX_ROOT_GROUPS: usize = 16;
+
+/// Checks the groups of `invite.groups`: 1 to 16 distinct names (8.3).
 fn check_root_groups(v: Option<&J>, path: &str, add: &mut AddIssue) -> Option<Vec<String>> {
     let arr = match v {
         None => {
@@ -124,7 +215,7 @@ pub struct NodeConfigFile {
     /// Addresses of the own record (SPEC 2, 11.4), at most 16; `None` = the
     /// public addresses from `listen`.
     pub announce: Option<Vec<String>>,
-    /// Root IDs in text form; a root with a scope has `groups` (EL3).
+    /// Trusted roots (11.4); with a scope only if restricted (PLANUNG BR1).
     pub roots: Vec<RootEntry>,
     pub mode: String,
     pub access: Option<String>,
@@ -137,6 +228,9 @@ pub struct NodeConfigFile {
     pub local: Option<Option<String>>,
     /// `admin.roots.*` and `admin.config.set` also over the network (11.1).
     pub admin_remote: bool,
+    /// Roots whose tokens may confirm groups of peers (PLANUNG GZ6), in text form; `None` = all
+    /// trusted roots (default), empty = none. Entries that are not among the roots count nothing.
+    pub trust_groups_from: Option<Vec<String>>,
     /// mDNS in the LAN (SPEC 2): answer queries for the blinded ID, default `true`.
     pub mdns: bool,
     /// pkarr relays (SPEC 2); empty = off (default, 14.2).
@@ -221,7 +315,7 @@ impl NodeConfigFile {
             "access": self.access, "limits": limits, "metadata": self.metadata,
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
-            "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr,
+            "adminRemote": self.admin_remote, "trustGroupsFrom": self.trust_groups_from, "mdns": self.mdns, "pkarr": self.pkarr,
             "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "use": self.relay_use},
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h))),
             "invite": self.invite.as_ref().map_or(J::Null, InviteConfig::to_json),
@@ -272,7 +366,7 @@ const HW_CPU: [&str; 2] = ["cores", "score"];
 const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 const HW_NET: [&str; 2] = ["up", "down"];
 
-const TOP_KEYS: [&str; 23] = [
+const TOP_KEYS: [&str; 24] = [
     "v",
     "seed",
     "appKey",
@@ -288,6 +382,7 @@ const TOP_KEYS: [&str; 23] = [
     "access",
     "limits",
     "adminRemote",
+    "trustGroupsFrom",
     "load",
     "nat",
     "portMapping",
@@ -1046,67 +1141,89 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             Some(out)
         }
     };
-    let mut seen = std::collections::HashSet::new();
-    let mut roots: Vec<RootEntry> = Vec::new();
-    let roots_raw: &[J] = match obj.get("roots") {
-        None => &[],
-        Some(J::Array(a)) => a,
-        Some(_) => {
-            add("roots", "type", "\"roots\" must be a list".into());
-            &[]
-        }
-    };
-    for (i, x) in roots_raw.iter().enumerate() {
-        let path = format!("roots[{i}]");
-        let (mut id_value, mut id_path) = (Some(x), path.clone());
-        let mut groups = None;
-        let mut groups_ok = true;
-        let is_obj = x.is_object();
-        if let J::Object(m) = x {
-            for k in m.keys() {
-                if k != "id" && k != "groups" {
-                    add(
-                        &format!("{path}.{k}"),
-                        "unknown",
-                        format!("unknown key \"{k}\""),
-                    );
-                }
-            }
-            groups = check_root_groups(m.get("groups"), &format!("{path}.groups"), &mut add);
-            groups_ok = groups.is_some();
-            id_value = m.get("id");
-            id_path = format!("{path}.id");
-            if id_value.is_none() {
-                add(&id_path, "missing", "root ID missing".into());
-                continue;
-            }
-        }
-        let Some(J::String(s)) = id_value else {
-            let msg = if is_obj {
-                "root ID must be a string"
-            } else {
-                "entry must be a root ID or an object with id and groups"
-            };
-            add(&id_path, "type", msg.into());
-            continue;
-        };
+    let profile_now = profile.clone();
+    let root_check = |seen: &mut std::collections::HashSet<String>,
+                      s: &str,
+                      path: &str,
+                      add: &mut AddIssue|
+     -> Option<String> {
         let Some(id) = parse_root_id_text(s) else {
-            add(&id_path, "format", "not a valid root ID".into());
-            continue;
+            add(path, "format", "not a valid root ID".into());
+            return None;
         };
         let text = root_id_text(&id);
         if !seen.insert(text.clone()) {
-            add(&path, "duplicate", "root appears twice in the list".into());
-            continue;
+            add(path, "duplicate", "root appears twice in the list".into());
+            return None;
         }
-        if profile == "pq" && root_id_profile(&id) == "classic" {
-            add(&path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)".into());
-            continue;
+        if profile_now == "pq" && root_id_profile(&id) == "classic" {
+            add(path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)".into());
+            return None;
         }
-        if groups_ok {
-            roots.push(RootEntry { id: text, groups });
+        Some(text)
+    };
+    // PLANUNG BR1: a root ID or {id, scope}; unrestricted roots always as text.
+    let mut roots: Vec<RootEntry> = Vec::new();
+    match obj.get("roots") {
+        None => {}
+        Some(J::Array(arr)) => {
+            let mut seen = std::collections::HashSet::new();
+            for (i, x) in arr.iter().enumerate() {
+                let path = format!("roots[{i}]");
+                match x {
+                    J::String(s) => {
+                        if let Some(id) = root_check(&mut seen, s, &path, &mut add) {
+                            roots.push(RootEntry { id, scope: None });
+                        }
+                    }
+                    J::Object(m) => {
+                        for k in m.keys() {
+                            if k != "id" && k != "scope" {
+                                add(
+                                    &format!("{path}.{k}"),
+                                    "unknown",
+                                    format!("unknown key \"{k}\""),
+                                );
+                            }
+                        }
+                        let id_path = format!("{path}.id");
+                        let id = match m.get("id") {
+                            None => {
+                                add(&id_path, "missing", "\"id\" is missing".into());
+                                None
+                            }
+                            Some(J::String(s)) => root_check(&mut seen, s, &id_path, &mut add),
+                            Some(_) => {
+                                add(&id_path, "type", "\"id\" must be a string".into());
+                                None
+                            }
+                        };
+                        let scope =
+                            check_root_scope(m.get("scope"), &format!("{path}.scope"), &mut add);
+                        if let (Some(id), Ok(scope)) = (id, scope) {
+                            roots.push(RootEntry { id, scope });
+                        }
+                    }
+                    _ => add(
+                        &path,
+                        "type",
+                        "entry must be a root ID or an object with id and scope".into(),
+                    ),
+                }
+            }
         }
+        Some(_) => add("roots", "type", "\"roots\" must be a list".into()),
     }
+    // PLANUNG GZ6: None = all roots; same rules as for roots.
+    let trust_groups_from = match obj.get("trustGroupsFrom") {
+        None | Some(J::Null) => None,
+        Some(_) => {
+            let mut seen = std::collections::HashSet::new();
+            Some(list("trustGroupsFrom", &mut add, &mut |s, path, add| {
+                root_check(&mut seen, s, path, add)
+            }))
+        }
+    };
     let mut seen_relay = std::collections::HashSet::new();
     let pkarr = list("pkarr", &mut add, &mut |s, path, add| {
         if !is_relay_url(s) {
@@ -1182,6 +1299,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         metadata,
         local,
         admin_remote,
+        trust_groups_from,
         mdns,
         pkarr,
         load,
@@ -1286,9 +1404,12 @@ pub fn node_config_schema() -> J {
         "announce": {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": MAX_ANNOUNCE, "description": "addresses of the own record; null = the public ones from listen"},
         "mdns": {"type": "boolean", "default": true, "description": "answer mDNS queries in the LAN"},
         "pkarr": {"type": "array", "items": {"type": "string", "pattern": "^https?://"}, "maxItems": MAX_PKARR_RELAYS, "description": "own pkarr relays (never the Mainline DHT); empty = off"},
-        "roots": {"type": "array", "description": "root IDs whose tokens the node accepts; {id, groups}: only for these groups (EL3)",
-            "items": {"oneOf": [{"type": "string"}, {"type": "object", "additionalProperties": false, "required": ["id", "groups"],
-                "properties": {"id": {"type": "string"}, "groups": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_ROOT_GROUPS}}}]}},
+        "roots": {"type": "array", "description": "root IDs whose tokens the node accepts; with a scope only these method prefixes and groups count",
+            "items": {"anyOf": [{"type": "string"}, {"type": "object", "required": ["id"], "additionalProperties": false, "properties": {
+                "id": {"type": "string"},
+                "scope": {"type": ["object", "null"], "additionalProperties": false, "properties": {
+                    "prefixes": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_SCOPE_ENTRIES, "description": "method prefixes; \"\" = all methods"},
+                    "groups": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_SCOPE_ENTRIES, "description": "groups that count"}}}}}]}},
         "mode": {"enum": ["closed", "open"], "default": "closed", "description": "closed: only peers with a valid token are admitted"},
         "metadata": {"type": "integer", "minimum": 0, "maximum": crate::hello::MAX_METADATA_LEVEL, "default": 1, "description": "metadata protection level 0 to 2"},
         "local": {"type": ["string", "boolean", "null"], "description": "local transport for the admin API: path, false (off) or null (default)"},
@@ -1316,6 +1437,9 @@ pub fn node_config_schema() -> J {
             "properties": {"groups": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_ROOT_GROUPS},
                 "confirm": {"type": "boolean", "default": false, "description": "every redemption needs a confirmation at this node"}}},
     });
+    // Outside the macro above: it would reach the recursion limit of json!.
+    properties["trustGroupsFrom"] = json!({"type": ["array", "null"], "items": {"type": "string"}, "default": null,
+        "description": "root IDs whose tokens may confirm groups of peers for load balancing; null = all roots, [] = none"});
     // added on their own: one json! with all keys exceeds the macro recursion limit
     if let Some(o) = properties.as_object_mut() {
         o.insert("ws".into(), ws_schema);
@@ -1476,8 +1600,8 @@ pub struct LoadedNode {
     pub config: NodeConfigFile,
     pub seed: [u8; 32],
     pub roots: Vec<Vec<u8>>,
-    /// Scope of the roots that have one (EL3), with the binary root ID.
-    pub root_groups: Vec<(Vec<u8>, Vec<String>)>,
+    /// Scopes of restricted roots (PLANUNG BR1), with the binary root ID.
+    pub scopes: Vec<(Vec<u8>, RootScope)>,
     pub access: Vec<AccessFact>,
 }
 
@@ -1576,22 +1700,23 @@ pub fn load_node_config(path: &Path) -> Result<LoadedNode, ConfigError> {
     if !more.is_empty() {
         return Err(err(more));
     }
-    let roots = config
+    let roots: Vec<Vec<u8>> = config
         .roots
         .iter()
         .filter_map(|r| parse_root_id_text(&r.id))
         .collect();
-    let root_groups = config
+    let scopes = config
         .roots
         .iter()
-        .filter_map(|r| Some((parse_root_id_text(&r.id)?, r.groups.clone()?)))
+        .zip(&roots)
+        .filter_map(|(r, id)| r.scope.clone().map(|s| (id.clone(), s)))
         .collect();
     Ok(LoadedNode {
         path: abs,
         config,
         seed: seed.unwrap_or_default(),
         roots,
-        root_groups,
+        scopes,
         access,
     })
 }

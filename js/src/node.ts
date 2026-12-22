@@ -10,7 +10,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue, createAccess, createTokenStore } from "./access.ts";
 import { createAuditLog, startAuditTimer } from "./audit.ts";
-import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, type InviteConfig, isWsListen, listenHostPort, type LoadedNode } from "./config.ts";
@@ -165,18 +165,21 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 		profile: c.profile,
 		node: identity.peerId,
 		roots: n.roots,
-		rootGroups: n.rootGroups,
 		access: n.access,
 		adminRemote: c.adminRemote,
 		limits: { facts: l.datalogFacts, iterations: l.datalogIterations, timeMs: l.datalogTimeMs, tokenSize: l.tokenSize, tokenBlocks: l.tokenBlocks, tokensPerPeer: l.tokensPerPeer },
 	});
 	const own = addOwnRoot(authorizer, n.seed);
 	const roots = [...n.roots, own];
-	// Invitation root (EL2): implicitly trusted, but only in the scope of invite.groups (EL3).
+	// Scopes of restricted roots (PLANUNG BR1); the own key stays unrestricted (BR7).
+	for (const x of n.scopes) if (toHex(x.id) !== toHex(own)) setRootScope(authorizer, x.id, x.scope);
+	// Invitation root (EL2): implicitly trusted, but only with rights over the groups of
+	// invite.groups, no direct rights (PLANUNG ZB1, SPEC 8.12).
 	let inviteRoot: Root | null = null;
 	if (c.invite) {
 		inviteRoot = loadInviteRoot(dir, c.profile);
-		if (!addRoot(authorizer, inviteRoot.rootId, inviteRoot.mldsa?.publicKey, c.invite.groups)) throw new Error("invitation root does not match the profile");
+		if (!addRoot(authorizer, inviteRoot.rootId, inviteRoot.mldsa?.publicKey)) throw new Error("invitation root does not match the profile");
+		setRootScope(authorizer, inviteRoot.rootId, { prefixes: [], groups: c.invite.groups });
 		roots.push(inviteRoot.rootId);
 	}
 	// ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the revocations:
@@ -191,7 +194,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	store.keysDir = keysDir;
 	revoke(authorizer, revokedIds(store));
 	const held = loadHeld(heldDir(n.path));
-	const access = createAccess(authorizer, { mode: c.mode, store: createTokenStore(join(dir, "tokens")), admissionMs: l.admissionS * 1000 });
+	const access = createAccess(authorizer, { mode: c.mode, store: createTokenStore(join(dir, "tokens")), admissionMs: l.admissionS * 1000, trustGroupsFrom: c.trustGroupsFrom?.map(parseRootIdText) ?? null });
 	const audit = createAuditLog({ dir: join(dir, "audit") });
 	startAuditTimer(audit); // retention daily even without new entries (14.3)
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)

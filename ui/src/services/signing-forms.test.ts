@@ -57,6 +57,37 @@ test("signing service: commands, unlocked roots, errors reported", async () => {
 	}
 })
 
+test("signing service: roots the app created or unlocked check zones (4e.6)", async () => {
+	const sent: unknown[] = []
+	let unlocked: unknown[] = []
+	const invoke: Invoke = async <T>(cmd: string, args?: Record<string, unknown>) => {
+		if (cmd === "group_roots") sent.push(args?.roots)
+		if (cmd === "root_list") return JSON.stringify(unlocked) as T
+		if (cmd === "root_unlock") {
+			unlocked = [{ path: args?.path, rootId: "r2", profile: "pq", locksInS: 900 }]
+			return JSON.stringify(unlocked[0]) as T
+		}
+		return undefined as T
+	}
+	const store = new Map<string, unknown>([["signing.knownRoots", ["r1"]]])
+	const settings = { get: <T>(k: string, f: T) => (store.has(k) ? store.get(k) : f) as T, set: (k: string, v: unknown) => void store.set(k, v), remove: (k: string) => void store.delete(k) }
+	const s = createSigningService(invoke, undefined, undefined, settings)
+	try {
+		// the kept roots go to the Rust part at start
+		assert.deepEqual(sent, [["r1"]])
+		await s.unlock("k.root", "pass")
+		assert.deepEqual(s.knownRoots.get(), ["r1", "r2"])
+		assert.deepEqual(store.get("signing.knownRoots"), ["r1", "r2"])
+		assert.deepEqual(sent.at(-1), ["r1", "r2"])
+		// locked again: still known (its tokens still count)
+		unlocked = []
+		await s.refresh()
+		assert.deepEqual(s.knownRoots.get(), ["r1", "r2"])
+	} finally {
+		s.dispose()
+	}
+})
+
 test("access rows, grantable methods and the invitation text", async () => {
 	const { accessRows, grantable, invitationText, parseInvitation } = await import("./invite.ts")
 	const e = (holder: string, issuedMs: number, expiresMs: number, revokedMs?: number) =>

@@ -10,10 +10,10 @@ use crate::access::{
 use crate::audit::{AuditLog, AuditOptions, create_audit_log, start_audit_timer};
 use crate::authorizer::{
     AuthorizerLimits, TokenBundle, add_own_root, add_root, new_authorizer, revoke, root_pq_key,
-    set_admin_remote, set_root_groups, set_root_pq_key, token_ref,
+    set_admin_remote, set_root_pq_key, token_ref,
 };
 use crate::cbor::{decode_value, encode_value};
-use crate::config::{AccessFact, LoadedNode, limit, listen_host_port};
+use crate::config::{AccessFact, LoadedNode, RootScope, limit, listen_host_port};
 use crate::identity::{Identity, Profile, create_identity};
 use crate::limits::Limits;
 use crate::noise::HandshakeConfig;
@@ -72,7 +72,13 @@ pub struct NodeAdmin {
     pub access: Vec<AccessFact>,
     pub held: Vec<TokenBundle>,
     pub roots: Vec<Vec<u8>>,
+    /// Open connections of a running node: a new own token is presented on them with
+    /// `$present` (PLANUNG 4e.6). `None` = none.
+    pub conns: Option<ConnsOf>,
 }
+
+/// The open connections of a running node.
+pub type ConnsOf = Arc<dyn Fn() -> Vec<crate::rpc::RpcConn> + Send + Sync>;
 
 /// Directory of own tokens next to `node.json`.
 pub fn held_dir(path: &Path) -> PathBuf {
@@ -247,23 +253,31 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     )
     .map_err(|e| e.0)?;
     set_admin_remote(&mut az, c.admin_remote);
-    // Roots with a scope (EL3): the names were checked with node.json.
-    for (id, groups) in &n.root_groups {
-        set_root_groups(&mut az, id, groups);
-    }
     let mut roots = n.roots.clone();
-    roots.extend(add_own_root(&mut az, seed));
-    // Invitation root (EL2): implicitly trusted, but only in the scope of invite.groups (EL3).
+    let own = add_own_root(&mut az, seed);
+    // Scopes of restricted roots (PLANUNG BR1); the own key stays unrestricted (BR7).
+    for (id, s) in &n.scopes {
+        if own.as_ref() != Some(id) {
+            crate::authorizer::set_root_scope(&mut az, id, Some(s));
+        }
+    }
+    roots.extend(own);
+    // Invitation root (EL2): implicitly trusted, but only with rights over the groups of
+    // invite.groups, no direct rights (PLANUNG ZB1, SPEC 8.12).
     let invite_root = match &c.invite {
         None => None,
         Some(ic) => {
             let r = crate::invites::load_invite_root(&dir, profile)?;
+            let scope = RootScope {
+                prefixes: vec![],
+                groups: ic.groups.clone(),
+            };
             if !add_root(&mut az, &r.root_id)
                 || !r
                     .mldsa
                     .as_ref()
                     .is_none_or(|m| set_root_pq_key(&mut az, &r.root_id, &m.public_key))
-                || !set_root_groups(&mut az, &r.root_id, &ic.groups)
+                || !crate::authorizer::set_root_scope(&mut az, &r.root_id, Some(&scope))
             {
                 return Err("invitation root does not match the profile".into());
             }
@@ -309,6 +323,15 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         c.mode == "open",
         store,
         Duration::from_secs(l("admissionS") as u64),
+    );
+    // PLANUNG GZ6: roots whose tokens may confirm groups (None = all).
+    crate::access::set_trust_groups_from(
+        &access,
+        c.trust_groups_from.as_ref().map(|t| {
+            t.iter()
+                .filter_map(|x| crate::roots::parse_root_id_text(x))
+                .collect()
+        }),
     );
     let held = load_held(&held_dir(&n.path)).map_err(|e| e.to_string())?;
     let idle = l("idleTimeoutS");
@@ -380,6 +403,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
             access: n.access.clone(),
             held,
             roots,
+            conns: None,
         })),
     };
     // $invite only on nodes with invite (PLANUNG EL9)

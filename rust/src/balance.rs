@@ -110,6 +110,9 @@ pub struct Requirement {
     pub ram: Option<u64>,
     pub gpu: Option<ReqGpu>,
     pub net: Option<ReqNet>,
+    /// Groups the provider must prove (4e.6, PLANUNG GZ7), always as the AND form: each inner
+    /// list means "one of these", all inner lists must hold; `["a", "b"]` is `[["a", "b"]]`.
+    pub groups: Option<Vec<Vec<String>>>,
     pub unknown: Vec<String>,
 }
 
@@ -140,9 +143,13 @@ pub struct Candidate {
     pub measured: Option<Measured>,
     /// `ok`, `paused`, `probe` or `avoid` (from [`Health::state`]); empty counts as `ok`.
     pub state: String,
+    /// Groups the provider proves with tokens of a root the caller trusts (4e.6, PLANUNG
+    /// GZ3–GZ6), sorted; `None` = cannot be checked. Never what it claims itself.
+    pub groups: Option<Vec<String>>,
 }
 
-/// A provider left out, with the reason `must`, `paused` or `avoid`.
+/// A provider left out, with the reason `groups`, `must`, `paused` or `avoid` (groups before
+/// must, PLANUNG GZ9).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Excluded {
     pub id: Vec<u8>,
@@ -218,6 +225,71 @@ fn strings(v: Option<&Value>, what: &str) -> R<Vec<String>> {
         .collect()
 }
 
+/// Limits of `groups` in a requirement (PLANUNG GZ7).
+pub const MAX_GROUPS: usize = 16;
+pub const MAX_GROUP_LISTS: usize = 8;
+
+/// Group names as in tokens (SPEC 8.3, PLANUNG GZ1): ASCII letters, digits and `_ . : / -`,
+/// 1–128 bytes.
+pub fn is_group_name(s: &str) -> bool {
+    (1..=128).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.:/-".contains(&b))
+}
+
+fn group_list(v: &Value, what: &str) -> R<Vec<String>> {
+    let Value::Array(a) = v else {
+        return bad(format!("{what}: 1–{MAX_GROUPS} group names expected"));
+    };
+    if a.is_empty() || a.len() > MAX_GROUPS {
+        return bad(format!("{what}: 1–{MAX_GROUPS} group names expected"));
+    }
+    let mut out: Vec<String> = Vec::new();
+    for x in a {
+        match x {
+            Value::Text(s) if is_group_name(s) => {
+                if !out.contains(s) {
+                    out.push(s.clone());
+                }
+            }
+            _ => {
+                return bad(format!(
+                    "{what}: group name expected (ASCII letters, digits, _ . : / -, 1–128 bytes)"
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Reads `groups` of a requirement (PLANUNG GZ7): a list of names ("one of") or a list of such
+/// lists (each "one of", all must hold); returned always as the list of lists.
+pub fn parse_groups(v: &Value, what: &str) -> R<Vec<Vec<String>>> {
+    let Value::Array(a) = v else {
+        return bad(format!("{what}: list of group names or of lists expected"));
+    };
+    if a.is_empty() {
+        return bad(format!("{what}: list of group names or of lists expected"));
+    }
+    if a.iter().all(|x| matches!(x, Value::Text(_))) {
+        return Ok(vec![group_list(v, what)?]);
+    }
+    if !a.iter().all(|x| matches!(x, Value::Array(_))) {
+        return bad(format!("{what}: names and lists mixed"));
+    }
+    if a.len() > MAX_GROUP_LISTS {
+        return bad(format!("{what}: at most {MAX_GROUP_LISTS} lists"));
+    }
+    let out = a
+        .iter()
+        .map(|x| group_list(x, what))
+        .collect::<R<Vec<_>>>()?;
+    if out.iter().map(Vec::len).sum::<usize>() > MAX_GROUPS {
+        return bad(format!("{what}: at most {MAX_GROUPS} group names in all"));
+    }
+    Ok(out)
+}
+
 fn score(n: u64, what: &str) -> R<u64> {
     let x = n / 25;
     if !n.is_multiple_of(25) || x == 0 || x & (x - 1) != 0 {
@@ -289,10 +361,11 @@ pub fn parse_load(v: &Value) -> R<(Load, Option<Hw>)> {
     Ok((load, hw))
 }
 
-fn parse_requirement(v: &Value, what: &str) -> R<Requirement> {
+/// Reads a requirement (`must` or `should` of `needs`, or the default of a balancer, GZ10).
+pub fn parse_requirement(v: &Value, what: &str) -> R<Requirement> {
     let m = map(v, what)?;
     let mut out = Requirement {
-        unknown: unknown_keys(&m, "", &["cpu", "ram", "gpu", "net"]),
+        unknown: unknown_keys(&m, "", &["cpu", "ram", "gpu", "net", "groups"]),
         ..Default::default()
     };
     if let Some(c) = get(&m, "cpu") {
@@ -331,6 +404,9 @@ fn parse_requirement(v: &Value, what: &str) -> R<Requirement> {
             up: opt(&nm, "up", &w, MAX_INT)?,
             down: opt(&nm, "down", &w, MAX_INT)?,
         });
+    }
+    if let Some(g) = get(&m, "groups") {
+        out.groups = Some(parse_groups(g, &format!("{what}.groups"))?);
     }
     out.unknown.sort();
     Ok(out)
@@ -528,6 +604,9 @@ pub fn meets(c: &Candidate, req: Option<&Requirement>, strict: bool) -> bool {
     if strict && !req.unknown.is_empty() {
         return false;
     }
+    if !has_groups(c, Some(req)) {
+        return false;
+    }
     let load = fresh(c);
     let hw_cpu = c.hw.as_ref().and_then(|h| h.cpu.as_ref());
     if let Some(cpu) = &req.cpu {
@@ -646,8 +725,29 @@ pub fn bottleneck(c: &Candidate, needs: &Needs) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
-/// Leaves out providers by `must`, pause or `429` and ranks the rest by tier, `cost` and peer ID.
+/// Does the provider prove the groups of a requirement (PLANUNG GZ7)? Each inner list needs one
+/// group; without proof (`groups` is `None`) never, unlike free values.
+pub fn has_groups(c: &Candidate, req: Option<&Requirement>) -> bool {
+    let Some(want) = req.and_then(|r| r.groups.as_ref()) else {
+        return true;
+    };
+    let have = c.groups.as_deref().unwrap_or(&[]);
+    want.iter().all(|one| one.iter().any(|g| have.contains(g)))
+}
+
+/// Leaves out providers by pause or `429`, by groups and by `must` and ranks the rest by tier,
+/// `cost` and peer ID.
 pub fn rank(candidates: &[Candidate], needs: &Needs) -> (Vec<Ranked>, Vec<Excluded>) {
+    rank_baseline(candidates, needs, None)
+}
+
+/// [`rank`] with the default of the balancer (PLANUNG GZ10): it holds in addition to
+/// `needs.must` and no `needs` can replace it.
+pub fn rank_baseline(
+    candidates: &[Candidate],
+    needs: &Needs,
+    baseline: Option<&Requirement>,
+) -> (Vec<Ranked>, Vec<Excluded>) {
     let mut ranked = Vec::new();
     let mut excluded = Vec::new();
     for c in candidates {
@@ -658,7 +758,14 @@ pub fn rank(candidates: &[Candidate], needs: &Needs) -> (Vec<Ranked>, Vec<Exclud
             });
             continue;
         }
-        if !meets(c, needs.must.as_ref(), true) {
+        if !has_groups(c, needs.must.as_ref()) || !has_groups(c, baseline) {
+            excluded.push(Excluded {
+                id: c.id.clone(),
+                reason: "groups".into(),
+            });
+            continue;
+        }
+        if !meets(c, needs.must.as_ref(), true) || !meets(c, baseline, true) {
             excluded.push(Excluded {
                 id: c.id.clone(),
                 reason: "must".into(),

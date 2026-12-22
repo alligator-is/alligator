@@ -25,7 +25,7 @@ import { IdText, PeerSymbol, shortId, symbolCells, timeText, useHideIds, useIdMa
 import { MASK } from "../services/privacy.ts"
 import { samePath } from "../services/node-rows.ts"
 import { ticketDialog, useOwnPeers } from "./signing-panels.tsx"
-import { LEVEL_COLOR } from "./candidates.tsx"
+import { GroupBadges, LEVEL_COLOR } from "./candidates.tsx"
 import { levelOf, usageOf, usedParts, type Part } from "../services/load.ts"
 import { HelpButton } from "./help-view.tsx"
 
@@ -495,7 +495,7 @@ function NodeRow({ node, started, load }: { node?: NodeEntry, started?: RunNode,
 			<span role="img" aria-label={t(state === "off" ? "run.state." + (started?.state ?? "stopped") : "overview.state." + state)}
 				style={{ width: 10, height: 10, borderRadius: "50%", background: dot }} />
 			<span style={{ minWidth: 0, display: "flex", alignItems: "center", gap: 6 }}>
-				{node ? <><PeerSymbol id={node.peer} size={14} /><NodeName peer={node.peer} /></> : <Text truncate wrap={false}>{started?.path.split(/[\\/]/).slice(-2, -1)[0] ?? started?.path}</Text>}
+				{node ? <><PeerSymbol id={node.peer} size={14} /><NodeName peer={node.peer} /><NodeZones status={node.status} /></> : <Text truncate wrap={false}>{started?.path.split(/[\\/]/).slice(-2, -1)[0] ?? started?.path}</Text>}
 			</span>
 			<Badge size="small" appearance="tint" color={node ? (node.kind === "local" ? "informative" : "brand") : "subtle"}>
 				{node ? t("nodes.kind." + node.kind) : t("run.state." + (started?.state ?? "stopped"))}
@@ -507,6 +507,14 @@ function NodeRow({ node, started, load }: { node?: NodeEntry, started?: RunNode,
 			<Caption1 className={styles.hint} title={usage?.worst ? t("load.part." + usage.worst) : undefined}>{used === undefined ? "–" : `${Math.round(used * 100)} %`}</Caption1>
 		</div>
 	)
+}
+
+/** Zones of the node's own tokens (admin.status.groups, 4e.6): a hint, callers check with their roots. */
+function NodeZones({ status }: { status: unknown }) {
+	const t = useText()
+	const groups = (status as { groups?: unknown } | undefined)?.groups
+	if (!Array.isArray(groups) || groups.length === 0) return null
+	return <span title={t("overview.zonesHint")} data-node-zones=""><GroupBadges groups={groups as string[]} /></span>
 }
 
 /** A node's nickname, else its shortened (or hidden) ID, as plain text for lists. */

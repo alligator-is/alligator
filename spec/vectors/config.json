@@ -46,6 +46,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -147,6 +148,7 @@
         "metadata": 0,
         "local": "admin.sock",
         "adminRemote": true,
+        "trustGroupsFrom": null,
         "mdns": false,
         "pkarr": [
           "https://relay.example.org",
@@ -219,6 +221,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -285,6 +288,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -342,6 +346,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -404,6 +409,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -472,6 +478,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -700,6 +707,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -762,6 +770,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -958,87 +967,7 @@
       ]
     },
     {
-      "name": "roots with a scope (EL3)",
-      "input": {
-        "v": 1,
-        "seed": "node.seed",
-        "appKey": "mein-netz",
-        "roots": [
-          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
-          {
-            "id": "BQKAMAAP5C4SDQWVAY5NWJ63YZVQC7IOZSH66X53LCPCY5VYC5LEDL2PWDC4IK5UV5LXVH5MJIIWP35IXOJHHASOGAPZKV647YSFV67U6YZ62E",
-            "groups": [
-              "chat",
-              "team.a/b:c-d_e"
-            ]
-          }
-        ]
-      },
-      "config": {
-        "v": 1,
-        "seed": "node.seed",
-        "appKey": "mein-netz",
-        "profile": "pq",
-        "listen": [],
-        "announce": null,
-        "roots": [
-          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
-          {
-            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
-            "groups": [
-              "chat",
-              "team.a/b:c-d_e"
-            ]
-          }
-        ],
-        "mode": "closed",
-        "access": null,
-        "limits": {
-          "connections": 1024,
-          "connectionsPerPeer": 4,
-          "connectionsPerIp": 16,
-          "handshakes": 64,
-          "handshakeRate": 10,
-          "idleTimeoutS": 300,
-          "handlerTimeoutS": 300,
-          "inboundCalls": 64,
-          "bufferedBytes": 8388608,
-          "tokensPerPeer": 8,
-          "tokenSize": 4096,
-          "tokenBlocks": 8,
-          "datalogFacts": 1000,
-          "datalogIterations": 100,
-          "datalogTimeMs": 5,
-          "admissionS": 10
-        },
-        "metadata": 1,
-        "local": null,
-        "adminRemote": false,
-        "mdns": true,
-        "pkarr": [],
-        "load": false,
-        "nat": {
-          "observe": true,
-          "dialback": true,
-          "punch": true
-        },
-        "portMapping": false,
-        "relay": {
-          "serve": false,
-          "use": []
-        },
-        "hw": null,
-        "invite": null,
-        "ws": {
-          "origins": [],
-          "trustedProxies": [],
-          "tls": null
-        },
-        "proxy": null
-      }
-    },
-    {
-      "name": "roots with a scope: 16 groups",
+      "name": "roots: earlier form {id, groups} (ZB1)",
       "input": {
         "v": 1,
         "seed": "node.seed",
@@ -1047,295 +976,15 @@
           {
             "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
             "groups": [
-              "g0",
-              "g1",
-              "g2",
-              "g3",
-              "g4",
-              "g5",
-              "g6",
-              "g7",
-              "g8",
-              "g9",
-              "g10",
-              "g11",
-              "g12",
-              "g13",
-              "g14",
-              "g15"
+              "chat"
             ]
           }
-        ]
-      },
-      "config": {
-        "v": 1,
-        "seed": "node.seed",
-        "appKey": "mein-netz",
-        "profile": "pq",
-        "listen": [],
-        "announce": null,
-        "roots": [
-          {
-            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
-            "groups": [
-              "g0",
-              "g1",
-              "g2",
-              "g3",
-              "g4",
-              "g5",
-              "g6",
-              "g7",
-              "g8",
-              "g9",
-              "g10",
-              "g11",
-              "g12",
-              "g13",
-              "g14",
-              "g15"
-            ]
-          }
-        ],
-        "mode": "closed",
-        "access": null,
-        "limits": {
-          "connections": 1024,
-          "connectionsPerPeer": 4,
-          "connectionsPerIp": 16,
-          "handshakes": 64,
-          "handshakeRate": 10,
-          "idleTimeoutS": 300,
-          "handlerTimeoutS": 300,
-          "inboundCalls": 64,
-          "bufferedBytes": 8388608,
-          "tokensPerPeer": 8,
-          "tokenSize": 4096,
-          "tokenBlocks": 8,
-          "datalogFacts": 1000,
-          "datalogIterations": 100,
-          "datalogTimeMs": 5,
-          "admissionS": 10
-        },
-        "metadata": 1,
-        "local": null,
-        "adminRemote": false,
-        "mdns": true,
-        "pkarr": [],
-        "load": false,
-        "nat": {
-          "observe": true,
-          "dialback": true,
-          "punch": true
-        },
-        "portMapping": false,
-        "relay": {
-          "serve": false,
-          "use": []
-        },
-        "hw": null,
-        "invite": null,
-        "ws": {
-          "origins": [],
-          "trustedProxies": [],
-          "tls": null
-        },
-        "proxy": null
-      }
-    },
-    {
-      "name": "roots with a scope: errors",
-      "input": {
-        "v": 1,
-        "seed": "node.seed",
-        "appKey": "mein-netz",
-        "roots": [
-          {
-            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
-          },
-          {
-            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
-            "groups": []
-          },
-          {
-            "groups": [
-              "a"
-            ]
-          },
-          {
-            "id": 7,
-            "groups": [
-              "a"
-            ]
-          },
-          {
-            "id": "bxyz",
-            "groups": [
-              "a"
-            ]
-          },
-          {
-            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
-            "groups": "chat"
-          },
-          {
-            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
-            "groups": [
-              "a",
-              "a",
-              "",
-              "a b",
-              3
-            ]
-          },
-          {
-            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
-            "groups": [
-              "a"
-            ],
-            "extra": 1
-          },
-          [
-            "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
-          ],
-          5
         ]
       },
       "issues": [
         [
           "roots[0].groups",
-          "missing"
-        ],
-        [
-          "roots[1].groups",
-          "range"
-        ],
-        [
-          "roots[2].id",
-          "missing"
-        ],
-        [
-          "roots[3].id",
-          "type"
-        ],
-        [
-          "roots[4].id",
-          "format"
-        ],
-        [
-          "roots[5]",
-          "duplicate"
-        ],
-        [
-          "roots[5].groups",
-          "type"
-        ],
-        [
-          "roots[6]",
-          "duplicate"
-        ],
-        [
-          "roots[6].groups[1]",
-          "duplicate"
-        ],
-        [
-          "roots[6].groups[2]",
-          "format"
-        ],
-        [
-          "roots[6].groups[3]",
-          "format"
-        ],
-        [
-          "roots[6].groups[4]",
-          "type"
-        ],
-        [
-          "roots[7]",
-          "duplicate"
-        ],
-        [
-          "roots[7].extra",
           "unknown"
-        ],
-        [
-          "roots[8]",
-          "type"
-        ],
-        [
-          "roots[9]",
-          "type"
-        ]
-      ]
-    },
-    {
-      "name": "roots with a scope: 17 groups",
-      "input": {
-        "v": 1,
-        "seed": "node.seed",
-        "appKey": "mein-netz",
-        "roots": [
-          {
-            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
-            "groups": [
-              "g0",
-              "g1",
-              "g2",
-              "g3",
-              "g4",
-              "g5",
-              "g6",
-              "g7",
-              "g8",
-              "g9",
-              "g10",
-              "g11",
-              "g12",
-              "g13",
-              "g14",
-              "g15",
-              "g16"
-            ]
-          }
-        ]
-      },
-      "issues": [
-        [
-          "roots[0].groups",
-          "range"
-        ]
-      ]
-    },
-    {
-      "name": "roots with a scope: duplicate and classic in profile pq",
-      "input": {
-        "v": 1,
-        "seed": "node.seed",
-        "appKey": "mein-netz",
-        "roots": [
-          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
-          {
-            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
-            "groups": [
-              "a"
-            ]
-          },
-          {
-            "id": "b5ua6ustmmprjyuqkx32va6ytf3c7tfkho2xl5pt3sjbb52tjcrdnela",
-            "groups": [
-              "a"
-            ]
-          }
-        ]
-      },
-      "issues": [
-        [
-          "roots[1]",
-          "duplicate"
-        ],
-        [
-          "roots[2]",
-          "profile"
         ]
       ]
     },
@@ -1347,9 +996,11 @@
         "appKey": "mein-netz",
         "roots": {
           "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
-          "groups": [
-            "a"
-          ]
+          "scope": {
+            "groups": [
+              "a"
+            ]
+          }
         }
       },
       "issues": [
@@ -1404,6 +1055,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1476,6 +1128,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1543,6 +1196,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -1783,6 +1437,980 @@
       ]
     },
     {
+      "name": "roots with scope (BR1)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          {
+            "id": "BQKAMAAP5C4SDQWVAY5NWJ63YZVQC7IOZSH66X53LCPCY5VYC5LEDL2PWDC4IK5UV5LXVH5MJIIWP35IXOJHHASOGAPZKV647YSFV67U6YZ62E",
+            "scope": {
+              "prefixes": [
+                "rechnen.",
+                "admin.status"
+              ],
+              "groups": [
+                "org:partner",
+                "zone:ch"
+              ]
+            }
+          }
+        ]
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          {
+            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
+            "scope": {
+              "prefixes": [
+                "rechnen.",
+                "admin.status"
+              ],
+              "groups": [
+                "org:partner",
+                "zone:ch"
+              ]
+            }
+          }
+        ],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "roots: object without scope is unrestricted",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
+          },
+          {
+            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
+            "scope": null
+          }
+        ]
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
+        ],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "roots: scope with groups only",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "groups": [
+                "org:partner"
+              ]
+            }
+          }
+        ]
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "prefixes": [],
+              "groups": [
+                "org:partner"
+              ]
+            }
+          }
+        ],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "roots: scope with empty lists",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "prefixes": [],
+              "groups": []
+            }
+          }
+        ]
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "prefixes": [],
+              "groups": []
+            }
+          }
+        ],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "roots: scope with prefix \"\"",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "prefixes": [
+                ""
+              ]
+            }
+          }
+        ]
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "prefixes": [
+                ""
+              ],
+              "groups": []
+            }
+          }
+        ],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "roots: same ID as text and object",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          {
+            "id": "BQKAMAAPKJJWGHYU4KIFL55KQPMJS5RPZSVDXNLV6XZ5ZEQQ65JURIRWSFQR2EAQSFGIXXA4O4WHHGWLNTYHJWMMZRBRSKFLJQMUPXKEDB6DRG",
+            "scope": {
+              "prefixes": [
+                "a."
+              ]
+            }
+          }
+        ]
+      },
+      "issues": [
+        [
+          "roots[1].id",
+          "duplicate"
+        ]
+      ]
+    },
+    {
+      "name": "roots: unknown keys",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "admit": false,
+            "scope": {
+              "prefixes": [
+                "a."
+              ],
+              "maxDays": 7
+            }
+          }
+        ]
+      },
+      "issues": [
+        [
+          "roots[0].admit",
+          "unknown"
+        ],
+        [
+          "roots[0].scope.maxDays",
+          "unknown"
+        ]
+      ]
+    },
+    {
+      "name": "roots: wrong names in scope",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "prefixes": [
+                "a b",
+                "a.",
+                "a.",
+                5
+              ],
+              "groups": [
+                "",
+                "zone:ch",
+                "grüße"
+              ]
+            }
+          }
+        ]
+      },
+      "issues": [
+        [
+          "roots[0].scope.groups[0]",
+          "format"
+        ],
+        [
+          "roots[0].scope.groups[2]",
+          "format"
+        ],
+        [
+          "roots[0].scope.prefixes[0]",
+          "format"
+        ],
+        [
+          "roots[0].scope.prefixes[2]",
+          "duplicate"
+        ],
+        [
+          "roots[0].scope.prefixes[3]",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "roots: 33 prefixes",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": {
+              "prefixes": [
+                "p0.",
+                "p1.",
+                "p2.",
+                "p3.",
+                "p4.",
+                "p5.",
+                "p6.",
+                "p7.",
+                "p8.",
+                "p9.",
+                "p10.",
+                "p11.",
+                "p12.",
+                "p13.",
+                "p14.",
+                "p15.",
+                "p16.",
+                "p17.",
+                "p18.",
+                "p19.",
+                "p20.",
+                "p21.",
+                "p22.",
+                "p23.",
+                "p24.",
+                "p25.",
+                "p26.",
+                "p27.",
+                "p28.",
+                "p29.",
+                "p30.",
+                "p31.",
+                "p32."
+              ],
+              "groups": []
+            }
+          }
+        ]
+      },
+      "issues": [
+        [
+          "roots[0].scope.prefixes",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "roots: entry and scope of wrong type",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          5,
+          {
+            "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+            "scope": [
+              "a."
+            ]
+          },
+          {
+            "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
+            "scope": {
+              "prefixes": "a.",
+              "groups": {}
+            }
+          }
+        ]
+      },
+      "issues": [
+        [
+          "roots[0]",
+          "type"
+        ],
+        [
+          "roots[1].scope",
+          "type"
+        ],
+        [
+          "roots[2].scope.groups",
+          "type"
+        ],
+        [
+          "roots[2].scope.prefixes",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "roots: id missing, wrong or of profile classic",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          {
+            "scope": {
+              "prefixes": []
+            }
+          },
+          {
+            "id": 7
+          },
+          {
+            "id": "bxyz"
+          },
+          {
+            "id": "b5ua6ustmmprjyuqkx32va6ytf3c7tfkho2xl5pt3sjbb52tjcrdnela"
+          }
+        ]
+      },
+      "issues": [
+        [
+          "roots[0].id",
+          "missing"
+        ],
+        [
+          "roots[1].id",
+          "type"
+        ],
+        [
+          "roots[2].id",
+          "format"
+        ],
+        [
+          "roots[3].id",
+          "profile"
+        ]
+      ]
+    },
+    {
+      "name": "trustGroupsFrom (4e.6, GZ6)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
+        ],
+        "trustGroupsFrom": [
+          "BQKAMAAP5C4SDQWVAY5NWJ63YZVQC7IOZSH66X53LCPCY5VYC5LEDL2PWDC4IK5UV5LXVH5MJIIWP35IXOJHHASOGAPZKV647YSFV67U6YZ62E"
+        ]
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
+        ],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": [
+          "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
+        ],
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "trustGroupsFrom empty: no root confirms groups",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "trustGroupsFrom": []
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": [],
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "trustGroupsFrom null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "trustGroupsFrom": null
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "trustGroupsFrom with a root that is not trusted",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
+        ],
+        "trustGroupsFrom": [
+          "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
+        ]
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
+        ],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": [
+          "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
+        ],
+        "mdns": true,
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "trustGroupsFrom not a list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "trustGroupsFrom": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
+      },
+      "issues": [
+        [
+          "trustGroupsFrom",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "trustGroupsFrom broken, duplicate, classic in profile pq",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "trustGroupsFrom": [
+          "bxyz",
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
+          "b5ua6ustmmprjyuqkx32va6ytf3c7tfkho2xl5pt3sjbb52tjcrdnela",
+          5
+        ]
+      },
+      "issues": [
+        [
+          "trustGroupsFrom[0]",
+          "format"
+        ],
+        [
+          "trustGroupsFrom[2]",
+          "duplicate"
+        ],
+        [
+          "trustGroupsFrom[3]",
+          "profile"
+        ],
+        [
+          "trustGroupsFrom[4]",
+          "type"
+        ]
+      ]
+    },
+    {
       "name": "mdns not a bool",
       "input": {
         "v": 1,
@@ -1960,6 +2588,7 @@
         "metadata": 2,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -2022,6 +2651,7 @@
         "metadata": 0,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -2129,6 +2759,7 @@
         "metadata": 1,
         "local": false,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -2191,6 +2822,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -2319,6 +2951,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": true,
@@ -2402,6 +3035,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -2479,6 +3113,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -2558,6 +3193,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -2624,6 +3260,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -2725,6 +3362,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -2804,6 +3442,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -2890,6 +3529,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -3168,6 +3808,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -3310,6 +3951,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -3389,6 +4031,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -3453,6 +4096,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -3515,6 +4159,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -3968,6 +4613,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -4030,6 +4676,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -4092,6 +4739,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -4154,6 +4802,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,
@@ -4296,6 +4945,7 @@
         "metadata": 1,
         "local": null,
         "adminRemote": false,
+        "trustGroupsFrom": null,
         "mdns": true,
         "pkarr": [],
         "load": false,

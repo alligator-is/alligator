@@ -91,10 +91,10 @@ func TestInviteDevices(t *testing.T) {
 			if d := LoadInviteDevices(lDir).Devices; len(d) != 1 || !bytes.Equal(d[0].Peer, []byte(h.PeerID)) || !bytes.Equal(d[0].RootID, hRoot.ID) {
 				t.Fatal("L's devices", d)
 			}
-			if got := roots(hDir); got != `[{"groups":["gaeste"],"id":"`+RootIDText(lRoot.ID)+`"}]` {
+			if got := roots(hDir); got != `[{"id":"`+RootIDText(lRoot.ID)+`","scope":{"groups":["gaeste"],"prefixes":[]}}]` {
 				t.Fatal(got)
 			}
-			if got := roots(lDir); got != `[{"groups":["gaeste"],"id":"`+RootIDText(hRoot.ID)+`"}]` {
+			if got := roots(lDir); got != `[{"id":"`+RootIDText(hRoot.ID)+`","scope":{"groups":["gaeste"],"prefixes":[]}}]` {
 				t.Fatal(got)
 			}
 			if v, err := call(l, "admin.invites.devices"); err != nil || len(v.([]any)) != 1 || v.([]any)[0].(map[string]any)["lost"] != false {

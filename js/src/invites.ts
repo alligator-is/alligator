@@ -1235,10 +1235,11 @@ export function refreshKnownPeers(n: NodeSetup): void {
 
 /**
  * Takes another node as an own device (EL23, PLANUNG IG2): its invitation root goes into
- * `roots` with the own `invite.groups` as scope, the device into `invites/devices`.
+ * `roots` with a scope of the own `invite.groups` and no direct rights (PLANUNG ZB1), the device
+ * into `invites/devices`.
  */
 async function addDevice(n: NodeSetup, peer: PeerId, rootId: Uint8Array, pqKey?: Uint8Array): Promise<void> {
-	if (!addNodeRoot(n, rootId, pqKey, n.invite?.groups)) throw callError(CODE.internal, "device root does not match the profile");
+	if (!addNodeRoot(n, rootId, pqKey, n.invite ? { prefixes: [], groups: [...n.invite.groups] } : undefined)) throw callError(CODE.internal, "device root does not match the profile");
 	await devicesLocked(n, (d) => {
 		const x = d.devices.find((e) => equalBytes(e.peer, peer));
 		if (x) Object.assign(x, { rootId: rootId.slice(), lost: false });

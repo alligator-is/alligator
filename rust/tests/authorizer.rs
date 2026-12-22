@@ -3,6 +3,21 @@
 use alligator::*;
 use serde_json::Value as J;
 
+/// A scope from the vectors (PLANUNG BR1); `null` = unrestricted.
+fn scope_of(j: &J) -> Option<alligator::config::RootScope> {
+    let list = |k: &str| -> Vec<String> {
+        j[k].as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap().to_string())
+            .collect()
+    };
+    (!j.is_null()).then(|| alligator::config::RootScope {
+        prefixes: list("prefixes"),
+        groups: list("groups"),
+    })
+}
+
 fn vectors() -> J {
     let p = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -60,8 +75,7 @@ fn scenarios_from_the_vectors() {
         } else {
             Profile::Classic
         };
-        // A root with a scope (PLANUNG 68, EL3) is an object {id, groups}.
-        let root_id = |r: &J| unhex(r.get("id").unwrap_or(r).as_str().unwrap());
+        let root_id = |r: &J| unhex(r.as_str().unwrap());
         let roots: Vec<Vec<u8>> = sc["roots"]
             .as_array()
             .unwrap()
@@ -90,15 +104,28 @@ fn scenarios_from_the_vectors() {
             &[],
         )
         .unwrap();
-        for r in sc["roots"].as_array().unwrap() {
-            if let Some(g) = r.get("groups") {
-                let g: Vec<String> = serde_json::from_value(g.clone()).unwrap();
-                assert!(set_root_groups(&mut az, &root_id(r), &g), "{name}");
-            }
+        set_admin_remote(&mut az, sc["adminRemote"].as_bool().unwrap_or(false));
+        for x in sc["scopes"].as_array().into_iter().flatten() {
+            let s = scope_of(&x["scope"]);
+            assert!(alligator::authorizer::set_root_scope(
+                &mut az,
+                &unhex(x["root"].as_str().unwrap()),
+                s.as_ref()
+            ));
         }
         for (i, s) in sc["steps"].as_array().unwrap().iter().enumerate() {
             let at = format!("{name}, step {}", i + 1);
-            if let Some(a) = s.get("add") {
+            if let Some(x) = s.get("scope") {
+                let sc = scope_of(&x["scope"]);
+                assert!(
+                    alligator::authorizer::set_root_scope(
+                        &mut az,
+                        &unhex(x["root"].as_str().unwrap()),
+                        sc.as_ref()
+                    ),
+                    "{at}"
+                );
+            } else if let Some(a) = s.get("add") {
                 let t = &v["tokens"][a["token"].as_str().unwrap()];
                 let b = TokenBundle {
                     token: unhex(t["token"].as_str().unwrap()),
@@ -133,8 +160,52 @@ fn scenarios_from_the_vectors() {
                     cached: s["expect"]["cached"].as_bool().unwrap(),
                 };
                 assert_eq!(d, want, "{at}: {} {}", c["method"], c["time"]);
+            } else if let Some(g) = s.get("groups") {
+                let roots: Option<Vec<Vec<u8>>> = g.get("roots").map(|r| {
+                    r.as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|x| unhex(x.as_str().unwrap()))
+                        .collect()
+                });
+                let got = peer_groups(
+                    &mut az,
+                    &peer(&g["peer"]),
+                    unix(g["time"].as_str().unwrap()),
+                    roots.as_deref(),
+                );
+                let want: Vec<String> = s["expect"]["groups"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_str().unwrap().to_string())
+                    .collect();
+                assert_eq!(got.groups, want, "{at}: groups {} {}", g["peer"], g["time"]);
+                assert_eq!(
+                    got.cached,
+                    s["expect"]["cached"].as_bool().unwrap(),
+                    "{at}: cached"
+                );
             }
         }
+    }
+}
+
+#[test]
+fn group_facts_of_the_authority_block() {
+    let v = vectors();
+    let cases = v["tokenGroups"].as_array().unwrap();
+    assert!(cases.len() >= 10);
+    for c in cases {
+        let name = c["token"].as_str().unwrap();
+        let got = token_groups(&unhex(v["tokens"][name]["token"].as_str().unwrap())).unwrap();
+        let want: Vec<String> = c["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(got, want, "{name}");
     }
 }
 

@@ -108,6 +108,9 @@ func main() {
 	flag.BoolVar(&loadFlag, "load", false, "server: offer node.load.get and node.load.watch (13.5)")
 	balance := flag.String("balance", "", "client: host:port=peer,… distribute -calls calls of lb.work over them")
 	calls := flag.Int("calls", 9, "client with -balance: number of calls")
+	heldText := flag.String("held", "", "server: own token (hex or text form alt1…), its ref goes into HELLO_R (PLANUNG 4e.6)")
+	scopedRoot := flag.String("scoped-root", "", "client with -balance: another root <hex>=<g1,g2> that only confirms these groups (PLANUNG BR9)")
+	groupFlag := flag.String("group", "", "client with -balance: must prove one of these groups (comma-separated) with a token of -root")
 	flag.Parse()
 	withExample = *accessText != ""
 	// -connect also as multiaddr /ip4|ip6|dns…/…/tcp/… (SPEC 2)
@@ -185,6 +188,9 @@ func main() {
 			fail(err.Error())
 		}
 		rpc := alligator.RPCConfig{Access: access, Revocations: revs, Audit: log, Lookup: alligator.NewLookup(id, alligator.NewAddressBook(0), nil, 0)}
+		if *heldText != "" {
+			rpc.Tokens = []alligator.TokenBundle{tokenArg(*heldText)}
+		}
 		var limits alligator.Limits
 		if loaded != nil {
 			n, err := alligator.NodeFromConfig(loaded, time.Now())
@@ -214,7 +220,24 @@ func main() {
 		}
 		serve(*listen, cfg, profile, local, rpc, limits)
 	case *balance != "":
-		fmt.Println(balanceClient(cfg, local, *balance, *calls))
+		var access *alligator.Access
+		if *rootHex != "" {
+			access = newAccess(seed, profile, *rootHex, nil, 0)
+			access.Open = true
+			if h, g, ok := strings.Cut(*scopedRoot, "="); ok {
+				id, err := hex.DecodeString(h)
+				if err != nil {
+					fail("invalid -scoped-root")
+				}
+				groups := []string{}
+				if g != "" {
+					groups = strings.Split(g, ",")
+				}
+				alligator.AddRoot(access.Authorizer, id, nil)
+				alligator.SetRootScope(access.Authorizer, id, &alligator.RootScope{Prefixes: []string{}, Groups: groups})
+			}
+		}
+		fmt.Println(balanceClient(cfg, local, *balance, *calls, access, *groupFlag))
 	case *pkarrFind != "":
 		target, err := alligator.ParsePeerIDText(*pkarrFind)
 		if err != nil {
@@ -257,16 +280,7 @@ func main() {
 		}
 		var bundles []alligator.TokenBundle
 		if *tokenHex != "" {
-			b, err := alligator.ParseTokenText(*tokenHex)
-			if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(*tokenHex)), "alt1") {
-				var tok []byte
-				tok, err = hex.DecodeString(*tokenHex)
-				b = alligator.TokenBundle{Token: tok}
-			}
-			if err != nil {
-				fail("invalid token")
-			}
-			bundles = []alligator.TokenBundle{b}
+			bundles = []alligator.TokenBundle{tokenArg(*tokenHex)}
 		}
 		if *closed {
 			fmt.Printf("ok closed %d\n", closedClient(*connect, cfg, bundles))
@@ -1036,9 +1050,24 @@ func balanceMethods() []alligator.ServiceMethod {
 	return ms
 }
 
+// tokenArg reads a token as hex (only the token) or in the text form alt1… (11.2).
+func tokenArg(t string) alligator.TokenBundle {
+	b, err := alligator.ParseTokenText(t)
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(t)), "alt1") {
+		var tok []byte
+		tok, err = hex.DecodeString(t)
+		b = alligator.TokenBundle{Token: tok}
+	}
+	if err != nil {
+		fail("invalid token")
+	}
+	return b
+}
+
 // balanceClient distributes calls of lb.work round robin over exactly the given providers
-// (dialed when needed) and prints the answers and the state of each provider.
-func balanceClient(cfg alligator.HandshakeConfig, local alligator.Hello, list string, calls int) string {
+// (dialed when needed) and prints the answers and the state of each provider. With group
+// only providers that prove one of the groups with a token of the roots of access (4e.6).
+func balanceClient(cfg alligator.HandshakeConfig, local alligator.Hello, list string, calls int, access *alligator.Access, group string) string {
 	type prov struct {
 		addr string
 		peer alligator.PeerID
@@ -1066,7 +1095,7 @@ func balanceClient(cfg alligator.HandshakeConfig, local alligator.Hello, list st
 					if err != nil {
 						return nil, err
 					}
-					return alligator.ServeRPC(sc, nil, alligator.RPCConfig{}), nil
+					return alligator.ServeRPC(sc, nil, alligator.RPCConfig{Access: access}), nil
 				}
 			}
 			return nil, fmt.Errorf("unknown provider")
@@ -1078,7 +1107,11 @@ func balanceClient(cfg alligator.HandshakeConfig, local alligator.Hello, list st
 	names := map[string]bool{}
 	ok := 0
 	for range calls {
-		v, err := alligator.BalancedCall(ctx, b, "lb.work", nil, alligator.BalanceOptions{Mode: "roundRobin"})
+		o := alligator.BalanceOptions{Mode: "roundRobin"}
+		if group != "" {
+			o.Needs = &alligator.Needs{Must: &alligator.Requirement{Groups: [][]string{strings.Split(group, ",")}}}
+		}
+		v, err := alligator.BalancedCall(ctx, b, "lb.work", nil, o)
 		if err != nil {
 			fail("lb.work: " + err.Error())
 		}

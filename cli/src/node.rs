@@ -7,7 +7,7 @@
 //! commands take it from there if no target options are given. Keys never leave the process.
 
 use alligator::admin_client::{
-    AdminAddr, AdminTarget, ConnectError, connect_admin, json_text, json_text_at, key_text,
+    AdminAddr, AdminTarget, ConnectError, connect_admin_with, json_text, json_text_at, key_text,
     map_get, parse_arg, parse_network_addr, plain_json,
 };
 use alligator::api::source;
@@ -237,6 +237,16 @@ fn host_port(s: &str) -> R<(String, u16)> {
 /// recognizes the admin (SPEC 11). Locally it also works without: then with a throwaway
 /// identity.
 async fn open(t: &Target, a: &Args, io: &mut Io) -> R<RpcConn> {
+    open_with(t, a, io, None).await
+}
+
+/// Like `open`, with `access` (roots of the caller) for the connection (PLANUNG GZ12).
+async fn open_with(
+    t: &Target,
+    a: &Args,
+    io: &mut Io,
+    access: Option<std::sync::Arc<alligator::access::Access>>,
+) -> R<RpcConn> {
     let (seed, tokens): ([u8; 32], Vec<TokenBundle>) = match t {
         Target::Local { .. } => {
             let own = io.path(&one(a, "identity")?.unwrap_or(DEFAULT_IDENTITY.into()));
@@ -299,7 +309,7 @@ async fn open(t: &Target, a: &Args, io: &mut Io) -> R<RpcConn> {
             )
         }
     };
-    connect_admin(&target, &seed, tokens)
+    connect_admin_with(&target, &seed, tokens, access)
         .await
         .map_err(|e| match e {
             ConnectError::Address(x) => text(x),
@@ -566,61 +576,110 @@ fn root_id_arg(s: Option<&String>, io: &Io) -> R<Vec<u8>> {
     parse_root_id_text(&read_arg(s, io)).ok_or_else(|| text("invalid root ID"))
 }
 
+/// Scope from `--prefix` and `--group` (PLANUNG BR11); `None` without either.
+fn scope_args(a: &Args) -> Option<Value> {
+    let (prefixes, groups) = (many(a, "prefix"), many(a, "group"));
+    (!prefixes.is_empty() || !groups.is_empty()).then(|| {
+        Value::Map(vec![
+            (Value::Text("prefixes".into()), texts(&prefixes)),
+            (Value::Text("groups".into()), texts(&groups)),
+        ])
+    })
+}
+
+/// A line of `node roots ls`: the ID, with a scope its prefixes and groups (`-` = none).
+fn root_line(info: &Value) -> Option<String> {
+    let Value::Map(m) = info else { return None };
+    let get = |k: &str| {
+        m.iter()
+            .find(|(x, _)| *x == Value::Text(k.into()))
+            .map(|(_, v)| v)
+    };
+    let Some(Value::Bytes(id)) = get("id") else {
+        return None;
+    };
+    let list = |v: Option<&Value>| match v {
+        Some(Value::Array(a)) if !a.is_empty() => a
+            .iter()
+            .map(|x| match x {
+                Value::Text(s) if s.is_empty() => "\"\"".to_string(),
+                Value::Text(s) => s.clone(),
+                _ => String::new(),
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        _ => "-".into(),
+    };
+    Some(match get("scope") {
+        Some(Value::Map(s)) => {
+            let sv = |k: &str| {
+                s.iter()
+                    .find(|(x, _)| *x == Value::Text(k.into()))
+                    .map(|(_, v)| v)
+            };
+            format!(
+                "{}  prefixes={} groups={}",
+                root_id_text(id),
+                list(sv("prefixes")),
+                list(sv("groups"))
+            )
+        }
+        _ => root_id_text(id),
+    })
+}
+
 fn roots(a: &Args, io: &mut Io) -> R<()> {
     let cmd = a.positional.first().cloned().unwrap_or_default();
     let arg = a.positional.get(1).cloned();
     with_node(a, io, async |c, _, io| {
         match cmd.as_str() {
-            "ls" => {
-                if let Value::Array(rs) = invoke(c, "admin.roots.ls", vec![]).await? {
-                    for r in rs {
-                        match r {
-                            Value::Bytes(b) => io.out(&root_id_text(&b)),
-                            // A root with a scope (EL3): ID and its groups.
-                            Value::Map(m) => {
-                                let field = |k: &str| {
-                                    m.iter()
-                                        .find(|(x, _)| *x == Value::Text(k.into()))
-                                        .map(|(_, v)| v)
-                                };
-                                if let Some(Value::Bytes(b)) = field("id") {
-                                    let groups: Vec<&str> = match field("groups") {
-                                        Some(Value::Array(g)) => g
-                                            .iter()
-                                            .filter_map(|x| {
-                                                if let Value::Text(t) = x {
-                                                    Some(t.as_str())
-                                                } else {
-                                                    None
-                                                }
-                                            })
-                                            .collect(),
-                                        _ => vec![],
-                                    };
-                                    io.out(&format!("{} {}", root_id_text(b), groups.join(",")));
-                                }
-                            }
-                            _ => {}
+            "ls" => match invoke_name(c, "admin.roots.info", vec![]).await {
+                Ok(Value::Array(rs)) => {
+                    for r in &rs {
+                        if let Some(line) = root_line(r) {
+                            io.out(&line);
                         }
                     }
                 }
-            }
+                // older nodes know only admin.roots.ls (PLANUNG BR12)
+                _ => {
+                    if let Value::Array(rs) = invoke(c, "admin.roots.ls", vec![]).await? {
+                        for r in rs {
+                            if let Value::Bytes(b) = r {
+                                io.out(&root_id_text(&b));
+                            }
+                        }
+                    }
+                }
+            },
             "add" => {
                 let mut args = vec![Value::Bytes(root_id_arg(arg.as_ref(), io)?)];
-                if let Some(pq) = one(a, "pq-key")? {
-                    let key = from_hex(&read_arg(&pq, io)).ok_or_else(|| text("invalid hex"))?;
-                    args.push(Value::Bytes(key));
-                }
-                // --group g…: root with a scope (EL3), its tokens grant only these groups
-                let groups = many(a, "group");
-                if !groups.is_empty() {
-                    if args.len() == 1 {
-                        args.push(Value::Null);
+                let pq = match one(a, "pq-key")? {
+                    Some(pq) => Some(Value::Bytes(
+                        from_hex(&read_arg(&pq, io)).ok_or_else(|| text("invalid hex"))?,
+                    )),
+                    None => None,
+                };
+                match (pq, scope_args(a)) {
+                    (None, None) => {}
+                    (Some(k), None) => args.push(k),
+                    (k, Some(s)) => {
+                        args.push(k.unwrap_or(Value::Null));
+                        args.push(s);
                     }
-                    args.push(Value::Array(groups.into_iter().map(Value::Text).collect()));
                 }
                 invoke(c, "admin.roots.add", args).await?;
                 io.err(&msg(io.lang, "rootAdded", &p!()));
+            }
+            "scope" => {
+                let id = root_id_arg(arg.as_ref(), io)?;
+                let scope = match (flag(a, "all"), scope_args(a)) {
+                    (true, None) => Value::Null,
+                    (false, Some(s)) => s,
+                    _ => return Err(fail("usageRoots", p!())),
+                };
+                invoke(c, "admin.roots.scope", vec![Value::Bytes(id), scope]).await?;
+                io.err(&msg(io.lang, "rootScopeSet", &p!()));
             }
             "remove" => {
                 let id = root_id_arg(arg.as_ref(), io)?;
@@ -1191,10 +1250,121 @@ fn target_name(t: &Target) -> String {
     }
 }
 
+/// Root ID in text form or from a file (`datei.id`).
+fn root_id_of(io: &Io, r: &str) -> R<Vec<u8>> {
+    let p = io.path(r);
+    let s = if p.is_file() {
+        std::fs::read_to_string(p).map_err(text)?.trim().to_string()
+    } else {
+        r.to_string()
+    };
+    parse_root_id_text(&s).ok_or_else(|| fail("rootIdArg", p!("root" => r)))
+}
+
+/// Roots for the groups of the providers (4e.6, PLANUNG GZ12): every `--root` and the `roots`
+/// of every `--node` file. Their `trustGroupsFrom` applies when every such file sets one
+/// (together); `--trust-groups-from` narrows down in the balancer.
+struct GroupRoots {
+    roots: Vec<Vec<u8>>,
+    /// Scopes of restricted roots from the `--node` files (PLANUNG BR9).
+    scopes: Vec<(Vec<u8>, alligator::config::RootScope)>,
+    trust: Option<Vec<Vec<u8>>>,
+    narrow: Option<Vec<Vec<u8>>>,
+}
+
+fn group_roots(a: &Args, io: &Io) -> R<GroupRoots> {
+    let mut roots = Vec::new();
+    let mut scopes = Vec::new();
+    for r in many(a, "root") {
+        roots.push(root_id_of(io, &r)?);
+    }
+    let mut trust: Option<Vec<Vec<u8>>> = None;
+    let mut all_set = true;
+    for node in many(a, "node") {
+        let n = load_node_config(&io.path(&node)).map_err(text)?;
+        roots.extend(n.roots.iter().cloned());
+        scopes.extend(n.scopes.iter().cloned());
+        match &n.config.trust_groups_from {
+            Some(t) => trust
+                .get_or_insert_with(Vec::new)
+                .extend(t.iter().filter_map(|r| parse_root_id_text(r))),
+            None => all_set = false,
+        }
+    }
+    roots.sort();
+    roots.dedup();
+    let narrow = match many(a, "trust-groups-from") {
+        v if v.is_empty() => None,
+        v => Some(v.iter().map(|r| root_id_of(io, r)).collect::<R<Vec<_>>>()?),
+    };
+    Ok(GroupRoots {
+        roots,
+        scopes,
+        trust: trust.filter(|_| all_set),
+        narrow,
+    })
+}
+
+/// Access with the roots of the caller for the connections of the balancer; `None` without a
+/// root (then groups cannot be checked).
+fn group_access(
+    g: &GroupRoots,
+    profile: Profile,
+    io: &mut Io,
+) -> R<Option<std::sync::Arc<alligator::access::Access>>> {
+    use alligator::access::{create_access, create_token_store, set_trust_groups_from};
+    use alligator::authorizer::{DEFAULT_AUTHORIZER_LIMITS, new_authorizer};
+    if g.roots.is_empty() {
+        return Ok(None);
+    }
+    let seed: [u8; 32] = io.random(32).try_into().expect("32 bytes");
+    let node = create_identity(&seed, profile).map_err(text)?.peer_id;
+    let mut az = new_authorizer(
+        profile,
+        &node.0,
+        &g.roots,
+        &[],
+        DEFAULT_AUTHORIZER_LIMITS,
+        &[],
+    )
+    .map_err(|e| text(e.0))?;
+    for (id, s) in &g.scopes {
+        alligator::authorizer::set_root_scope(&mut az, id, Some(s));
+    }
+    let access = create_access(
+        az,
+        true,
+        create_token_store(None, 0).map_err(text)?,
+        std::time::Duration::from_secs(10),
+    );
+    set_trust_groups_from(&access, g.trust.clone());
+    Ok(Some(access))
+}
+
+/// `--group a,b` (comma = one of them, repeated = and) as inner lists of `must.groups`.
+fn group_args(a: &Args) -> R<Vec<Vec<String>>> {
+    let lists: Vec<Value> = many(a, "group")
+        .iter()
+        .map(|g| {
+            Value::Array(
+                g.split(',')
+                    .map(|x| Value::Text(x.trim().to_string()))
+                    .collect(),
+            )
+        })
+        .collect();
+    if lists.is_empty() {
+        return Ok(Vec::new());
+    }
+    alligator::balance::parse_groups(&Value::Array(lists), "--group")
+        .map_err(|e| text(format!("--group: {}", e.0)))
+}
+
 /// `node call <method> --balance`: distributes the call over several nodes (SPEC 13.5) with
-/// `--mode cost|roundRobin|key`, `--key`, `--needs json`, `--idempotent` and `--repeat n`;
-/// `--candidates` shows the ranking instead of calling. A node that cannot be reached is
-/// reported and left out.
+/// `--mode cost|roundRobin|key`, `--key`, `--needs json`, `--group a,b`, `--idempotent` and
+/// `--repeat n`; `--candidates` shows the ranking instead of calling. The connections check the
+/// groups of the providers against `--root` and the roots of the `--node` files (4e.6). A node
+/// that cannot be reached is reported and left out.
 fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
     use alligator::balance::{Needs, parse_needs};
     use alligator::distribute::{
@@ -1212,12 +1382,25 @@ fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
     if mode.as_deref() == Some("key") && key.is_none() {
         return Err(fail("keyMissing", p!()));
     }
-    let needs: Option<Needs> = match one(a, "needs")? {
+    let mut needs: Option<Needs> = match one(a, "needs")? {
         Some(s) => {
             Some(parse_needs(&parse_value(&s)?).map_err(|e| text(format!("--needs: {}", e.0)))?)
         }
         None => None,
     };
+    let extra = group_args(a)?;
+    if !extra.is_empty() {
+        let n = needs.get_or_insert_with(Needs::default);
+        let must = n.must.get_or_insert_with(Default::default);
+        must.groups.get_or_insert_with(Vec::new).extend(extra);
+    }
+    let wants_groups = needs.as_ref().is_some_and(|n| {
+        [n.must.as_ref(), n.should.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|r| r.groups.as_ref().is_some_and(|g| !g.is_empty()))
+    });
+    let roots = group_roots(a, io)?;
     let repeat: usize = match one(a, "repeat")? {
         Some(n) => n
             .parse()
@@ -1236,10 +1419,37 @@ fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
     let input = stream_input(a)?;
     let out = one(a, "out")?;
     let targets = balance_targets(a, io)?;
+    let profile = match targets.first() {
+        Some(Target::Local { profile, .. } | Target::Network { profile, .. }) => *profile,
+        None => Profile::Pq,
+    };
+    let access = group_access(&roots, profile, io)?;
+    if access.is_none() && wants_groups {
+        io.err(&msg(io.lang, "groupsNoRoot", &p!()));
+    }
+    // several unrestricted roots and no trustGroupsFrom: each of them confirms groups (PLANUNG
+    // GZ6, BR9)
+    let open: Vec<&Vec<u8>> = roots
+        .roots
+        .iter()
+        .filter(|r| !roots.scopes.iter().any(|(id, _)| id == *r))
+        .collect();
+    if (wants_groups || flag(a, "candidates"))
+        && open.len() > 1
+        && roots.trust.is_none()
+        && roots.narrow.is_none()
+    {
+        let ids: Vec<String> = open.iter().map(|r| root_id_text(r)).collect();
+        io.err(&msg(
+            io.lang,
+            "groupsManyRoots",
+            &p!("roots" => ids.join(", ")),
+        ));
+    }
     block_on(async {
         let mut conns = Vec::new();
         for t in &targets {
-            match open(t, a, io).await {
+            match open_with(t, a, io, access.clone()).await {
                 Ok(c) => conns.push(c),
                 Err(e) => io.err(&msg(
                     io.lang,
@@ -1254,6 +1464,7 @@ fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
         let shared = conns.clone();
         let b = create_balancer(BalancerOptions {
             conns: Some(std::sync::Arc::new(move || shared.clone())),
+            trust_groups_from: roots.narrow.clone(),
             ..Default::default()
         });
         let r = async {
@@ -1298,7 +1509,8 @@ fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
     })
 }
 
-/// Ranking as a table: peer, tier, cost, f, open/max and the free values; then the excluded.
+/// Ranking as a table: peer, tier, cost, f, open/max, the free values and the proven groups
+/// (`?` = cannot be checked, 4e.6); then the excluded.
 fn print_candidates(
     io: &mut Io,
     ranked: &[alligator::balance::Ranked],
@@ -1307,7 +1519,7 @@ fn print_candidates(
     use alligator::identity::PeerId;
     let peer = |id: &[u8]| peer_id_text(&PeerId(id.to_vec()));
     let opt = |v: Option<u64>| v.map_or("–".to_string(), |x| x.to_string());
-    io.out("peer  tier  cost  f  open/max  cpu  ram  net");
+    io.out("peer  tier  cost  f  open/max  cpu  ram  net  groups");
     for r in ranked {
         let c = &r.candidate;
         let (open, max, cpu, ram, net) = match &c.load {
@@ -1320,8 +1532,13 @@ fn print_candidates(
             ),
             None => (c.own_open, "–".into(), "–".into(), "–".into(), "–".into()),
         };
+        let groups = match &c.groups {
+            None => "?".to_string(),
+            Some(g) if g.is_empty() => "–".to_string(),
+            Some(g) => g.join(","),
+        };
         io.out(&format!(
-            "{}  {}  {:.0}  {:.2}  {open}/{max}  {cpu}  {ram}  {net}",
+            "{}  {}  {:.0}  {:.2}  {open}/{max}  {cpu}  {ram}  {net}  {groups}",
             peer(&c.id),
             r.tier,
             r.cost,

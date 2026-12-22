@@ -400,7 +400,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Roots mit Bereich (Phase 4c): Ein Eintrag in `roots` darf `{"id": …, "groups": […]}`
   sein. Tokens dieses Roots gewähren nur Gruppen aus dem Bereich, nie `right` oder
   `right_prefix` und nie `admin.*`. `admin.roots.add` nimmt die Gruppen als drittes
-  Argument, `alligator node roots add <root-id> --group g`. SPEC 0.82.
+  Argument, `alligator node roots add <root-id> --group g`. SPEC 0.82; ersetzt durch den
+  Bereich je Root (SPEC 0.96).
 - Einladungen beim Einladenden (Phase 4c): Mit `"invite": {"groups": […]}` in
   `node.json` hat der Knoten einen eigenen Einladungs-Root (`invites/root.seed`), der nur
   diese Gruppen vergeben kann. `admin.invites.create` erstellt eine Einladung `ali1…`
@@ -432,3 +433,14 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Geräten und den Kontakten, die ihr Gegen-Token zurückziehen. `admin.invites.devices`
   zeigt die Geräte. Getestet mit drei Knoten in drei Sprachkombinationen und beiden
   Profilen. SPEC 0.87.
+- Gruppen und Zonen (Phase 4e): Ein verteilter Aufruf wählt mit `groups` im Bedarf nur
+  Anbieter, deren eigene Tokens die Gruppen nachweisen, etwa `zone:ch`; gültig ist nur,
+  was ein Root des Aufrufers bestätigt (`trustGroupsFrom` schränkt ein). Beide Seiten
+  legen ihre Tokens schon im HELLO vor. `alligator node call --balance --group zone:ch`,
+  Zonen in der App. SPEC 0.95.
+- Bereich je Root: Ein Eintrag in `roots` darf `{"id": …, "scope": {"prefixes": […],
+  "groups": […]}}` sein. `prefixes` begrenzen die direkten Rechte, die Gruppen geben ihre
+  Rechte aus `access.datalog` für alle Methoden außer `admin.*`; die Verwaltung der Roots
+  erreicht so ein Root nie. Einladungs-Root und eigene Geräte stehen mit
+  `{"prefixes": [], "groups": invite.groups}`. `admin.roots.info` und `.scope`,
+  `alligator node roots add|scope <id> --prefix p --group g`. SPEC 0.96.
