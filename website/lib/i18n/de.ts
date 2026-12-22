@@ -164,7 +164,7 @@ export const de: Dict = {
 		need: "Was du brauchst",
 		needs: {
 			cli: "Den Befehl `alligator`. Vor der ersten Veröffentlichung baust du ihn aus dem Repository (braucht Rust und dauert ein paar Minuten):",
-			ts: "Node.js 24.12 oder neuer und die TypeScript-Bibliothek. Vor der ersten Veröffentlichung klonst du das Repository einmal; in deinem Projekt verknüpft `npm install /pfad/zu/alligator/js` sie dann (`/pfad/zu/alligator` ist der Ordner des Klons, in den Befehlen unten `/path/to/alligator`):",
+			ts: "Node.js 24.12 oder neuer und die TypeScript-Bibliothek. Vor der ersten Veröffentlichung klonst du das Repository einmal und baust die Bibliothek (`npm run build`, nach jedem `git pull` wieder); in deinem Projekt verknüpft `npm install /pfad/zu/alligator/js` sie dann (`/pfad/zu/alligator` ist der Ordner des Klons, in den Befehlen unten `/path/to/alligator`):",
 			go: "Go 1.27 oder neuer. `go get alligator.is/go` geht schon jetzt: Es holt das Modul aus dem Repository.",
 			rust: "Rust 1.89 oder neuer. Vor der ersten Veröffentlichung holt `cargo add` das Crate aus dem Repository.",
 		},

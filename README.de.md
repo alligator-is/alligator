@@ -10,7 +10,7 @@ Umsetzung in TypeScript, Go und Rust.
 - `spec/PLANUNG.md` – Umsetzungsplan, Entscheidungen, Vorschläge
 - `spec/uebersicht.html` – Zusammenfassung zum Lesen
 - `spec/vectors/` – Testvektoren, von allen drei Sprachen geprüft (erzeugt von `go/cmd/vectors`)
-- `js/` – npm-Paket `alligator`, TypeScript ohne Build-Schritt (Node ≥ 24.12)
+- `js/` – npm-Paket `alligator`, TypeScript (Node ≥ 24.12 führt es direkt aus; das Paket liefert mit `npm run build` übersetztes JavaScript)
 - `go/` – Go-Modul `alligator.is/go` (Referenz für die Testvektoren), Programm `alligator-node`
 - `rust/` – Bibliothek, Crate `alligator-is` (im Code `alligator`)
 - `cli/` – der Befehl `alligator` (Rust, nutzt `rust/`)
@@ -25,8 +25,9 @@ Stil: einfache Daten, alle Logik in Funktionen, keine Klassen.
 
 ```
 cd go   && go test ./...
-cd js   && npm install && npm test && npm run check
-cargo test                       # im Wurzelordner: Bibliothek und Befehl
+cd js   && npm install && npm run build && npm test && npm run check
+cd js   && npm run check:pack    # das npm-Paket gepackt, als Kopie installiert und aufgerufen
+cargo test                       # im Wurzelordner: Bibliothek und Befehl (braucht js/dist/)
 ```
 
 Testvektoren neu erzeugen: `cd go && go run ./cmd/vectors ../spec/vectors`
@@ -520,3 +521,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   README und Rust 1.89 als Mindestversion (so alt dürfen die Abhängigkeiten sein, geprüft); die
   App bleibt mit `publish = false` draußen. Ein Probelauf von `cargo publish` baut beide
   Pakete fehlerfrei. Hochgeladen ist nichts.
+- Das npm-Paket `alligator` liefert JavaScript mit `.d.ts` aus `js/dist/` (BA1): `npm run build`
+  übersetzt mit `tsc`, `npm pack` und `npm publish` bauen von selbst. Aus der Registry bzw. als
+  Kopie unter `node_modules` installiert ging das Paket vorher nicht, weil Node.js dort keine
+  Typen entfernt. `npm run check:pack` packt es, installiert es in ein leeres Projekt und ruft
+  es dort auf, auch in CI. Entwickelt wird weiter ohne Build-Schritt. SPEC 0.103.

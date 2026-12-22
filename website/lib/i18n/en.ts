@@ -164,7 +164,7 @@ export const en = {
 		need: "What you need",
 		needs: {
 			cli: "The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):",
-			ts: "Node.js 24.12 or newer and the TypeScript library. Before the first release, clone the repository once; in your project, `npm install /path/to/alligator/js` then links it (`/path/to/alligator` is the folder of the clone):",
+			ts: "Node.js 24.12 or newer and the TypeScript library. Before the first release, clone the repository once and build the library (`npm run build`, again after each `git pull`); in your project, `npm install /path/to/alligator/js` then links it (`/path/to/alligator` is the folder of the clone):",
 			go: "Go 1.27 or newer. `go get alligator.is/go` already works: it takes the module from the repository.",
 			rust: "Rust 1.89 or newer. Before the first release, `cargo add` takes the crate from the repository.",
 		},

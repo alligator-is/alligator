@@ -1,0 +1,14 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"noEmit": false,
+		"rootDir": "src",
+		"outDir": "dist",
+		"declaration": true,
+		"rewriteRelativeImportExtensions": true,
+		"removeComments": false,
+		"newLine": "lf"
+	},
+	"files": ["src/main.ts", "src/browser.ts", "src/bin/node.ts"],
+	"include": []
+}

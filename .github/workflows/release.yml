@@ -61,6 +61,7 @@ jobs:
       - name: Version matches the tag
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
       - run: npm ci
+      # npm publish runs prepack, which builds the JavaScript and .d.ts in dist/ (BA1).
       # Fails while package.json has "private": true (PLANUNG PUB1, removed before the first
       # release). Pre-releases (with "-") go to the dist-tag next, so `latest` moves only with
       # a final version.

@@ -1,7 +1,7 @@
 # Checks on every push and pull request (PLANUNG CI1.1): Go, TypeScript, Rust and the app on
-# Linux, Windows and macOS; on Linux also the race detector, the Unix socket paths (LT8),
-# interop across the three languages (I7) and npm audit (S9). release.yml calls this workflow
-# before it publishes anything.
+# Linux, Windows and macOS, with the npm package packed and installed (BA1); on Linux also the
+# race detector, the Unix socket paths (LT8), interop across the three languages (I7) and
+# npm audit (S9). release.yml calls this workflow before it publishes anything.
 #
 # Actions are pinned to a commit (PLANUNG S9); the comment names the version.
 name: CI
@@ -73,6 +73,10 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      # The package as a user gets it (PLANUNG BA1): npm pack, installed as a copy into an
+      # empty project with type module, imported and called as JavaScript, .d.ts type-checked.
+      - name: Pack, install and import the npm package (BA1)
+        run: npm run check:pack
       - name: npm audit (S9)
         if: runner.os == 'Linux'
         run: npm audit --omit=dev --audit-level=high
@@ -108,7 +112,8 @@ jobs:
           cache-dependency-path: |
             js/package-lock.json
             ui/package-lock.json
-      - run: npm ci
+      # the CLI tests resolve alligator/bin/node from js/, which points at the built js/dist/
+      - run: npm ci && npm run build
         working-directory: js
       - run: npm ci && npm run build
         working-directory: ui

@@ -27,7 +27,7 @@ The Cargo workspace and `target/` are in the root folder.
 | Purpose | Command |
 |---|---|
 | Go | `cd go && go test ./...`, formatting `gofmt -l .` (must be empty) |
-| TypeScript | `cd js && npm run check && npm test` |
+| TypeScript | `cd js && npm run check && npm test`; the npm package as a user gets it: `npm run check:pack` |
 | Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator-is` (or `-p alligator-is-cli`, `-p alligator-ui`), plus `cargo clippy` and `cargo fmt --check` |
 | Check the app | `cd ui && npm run check && npm test` |
 | Build the app | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
@@ -35,7 +35,8 @@ The Cargo workspace and `target/` are in the root folder.
 | Website | `cd website && npm ci && npm run build` → `website/out/`; preview `npm run serve` |
 | Interop | `node interop/run.ts` (builds the drivers itself); single parts, e.g. `node interop/websocket.ts` |
 
-- A new worktree has no npm packages: run `npm ci` in `js/` and `ui/` first.
+- A new worktree has no npm packages: run `npm ci` in `js/` and `ui/` first, then `npm run build`
+  in `js/` (the package exports `js/dist/`; the CLI tests resolve `alligator/bin/node` there).
 - At most three Rust builds at once on this machine, each with `CARGO_BUILD_JOBS=2`;
   more has frozen the machine before.
 - The direct WebSocket part of interop sometimes fails under load. Rerun it alone

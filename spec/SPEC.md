@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.102)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.103)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3588,7 +3588,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 | XX-Fallback | später |
 | Profil `pq` | **entschieden (0.4):** Standardprofil, umgesetzt als Phase 1b direkt nach `classic` (Abschnitt 4.1) |
 | Sprachen | **entschieden (0.4):** JS, Go und Rust von Anfang an, in jeder Phase alle drei; Interop-Matrix 3 × 3 |
-| JS-Variante | **entschieden (0.9):** TypeScript ohne Build-Schritt (Node ≥ 24.12 führt `.ts` direkt aus); für Browser werden die Typen beim Veröffentlichen entfernt, ohne Bundler (seit 0.93: `npm run build:browser` mit `stripTypeScriptTypes` aus `node:module`; nur die erreichten Dateien der `@noble`-Pakete, die eine Import-Map auflöst) |
+| JS-Variante | **entschieden (0.9):** TypeScript ohne Build-Schritt beim Entwickeln (Node ≥ 24.12 führt `.ts` direkt aus, Tests und Beispiele laufen aus `src/`); das npm-Paket liefert JavaScript mit `.d.ts` aus, weil Node.js unter `node_modules` keine Typen entfernt (seit 0.103: `npm run build` mit `tsc` nach `dist/`, beim Packen von selbst); für Browser werden die Typen beim Veröffentlichen entfernt, ohne Bundler (seit 0.93: `npm run build:browser` mit `stripTypeScriptTypes` aus `node:module`; nur die erreichten Dateien der `@noble`-Pakete, die eine Import-Map auflöst) |
 | PQ-Authentisierung, hybride Roots | **entschieden (0.5):** jetzt statt in v3 (4.1, 8.11) |
 | Metadaten-Stufe | **entschieden (0.5):** Stufe 1 als Standard (5.3) |
 | Verwaltung | **entschieden (0.6, 0.53):** `alligator` als Befehlszeile in Rust (vorher TypeScript); Oberfläche als Desktop-App mit Tauri und React, die die Rust-Bibliothek direkt nutzt; Admin-API (11) |
@@ -5145,6 +5145,16 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.102 → 0.103 (npm-Paket mit JavaScript, PLANUNG BA1)
+
+- **A.1**: Das npm-Paket `alligator` liefert JavaScript mit `.d.ts` aus `dist/`
+  (`npm run build` mit `tsc`; `npm pack` und `npm publish` bauen über `prepack` von selbst).
+  `exports` zeigt mit `alligator`, `alligator/browser` und `alligator/bin/node` auf diese
+  Dateien, `files` nimmt nur sie, die README und die Lizenzen. Grund: Node.js entfernt
+  Typen nicht in Dateien unter `node_modules` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`);
+  aus der Registry installiert ging das Paket bisher nicht. Entwickeln, Tests und Beispiele
+  bleiben ohne Build-Schritt.
 
 ### 0.101 → 0.102 (Dauerhafte Peers, PLANUNG 4f.5)
 

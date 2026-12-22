@@ -44,7 +44,7 @@ const lines = (...l: string[]) => l.join("\n")
 /** How to get each need before the first release; Go needs nothing, `go get` already works. */
 export const BEFORE_RELEASE: Partial<Record<Need, string>> = {
 	cli: "cargo install --git https://github.com/alligator-is/alligator alligator-is-cli",
-	ts: lines("git clone https://github.com/alligator-is/alligator.git", "cd alligator/js", "npm ci"),
+	ts: lines("git clone https://github.com/alligator-is/alligator.git", "cd alligator/js", "npm ci", "npm run build"),
 	rust: "cargo add alligator-is --git https://github.com/alligator-is/alligator",
 }
 
@@ -586,6 +586,7 @@ export const EXAMPLES: Example[] = [
 							"git clone https://github.com/alligator-is/alligator.git",
 							"cd alligator/js",
 							"npm ci",
+							"npm run build",
 							"npm run build:browser -- --out ../../page/lib",
 							"cd ../..",
 							"cp alligator/examples/browser/index.html page/",

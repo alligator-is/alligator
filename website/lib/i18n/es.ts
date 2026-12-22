@@ -166,7 +166,7 @@ export const es: Dict = {
 		need: "Qué necesitas",
 		needs: {
 			cli: "El comando `alligator`. Antes de la primera versión lo compilas desde el repositorio (necesita Rust; tarda varios minutos):",
-			ts: "Node.js 24.12 o más reciente y la biblioteca de TypeScript. Antes de la primera versión clonas el repositorio una vez; en tu proyecto, `npm install /path/to/alligator/js` la enlaza (`/path/to/alligator` es la carpeta del clon):",
+			ts: "Node.js 24.12 o más reciente y la biblioteca de TypeScript. Antes de la primera versión clonas el repositorio una vez y compilas la biblioteca (`npm run build`, de nuevo tras cada `git pull`); en tu proyecto, `npm install /path/to/alligator/js` la enlaza (`/path/to/alligator` es la carpeta del clon):",
 			go: "Go 1.27 o más reciente. `go get alligator.is/go` ya funciona: toma el módulo del repositorio.",
 			rust: "Rust 1.89 o más reciente. Antes de la primera versión, `cargo add` toma el crate del repositorio.",
 		},

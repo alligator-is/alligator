@@ -45,6 +45,8 @@ pub fn parse_started(line: &str) -> Option<Started> {
 
 /// Path of the Node.js engine of the npm package `alligator` (`bin/node`), resolved by Node.js from
 /// `dir`, as `import` would. `None` if Node.js is missing or the package is not reachable.
+/// The package exports `dist/bin/node.js` (PLANUNG BA1); `js/src/bin/check-pack.ts` runs the
+/// same script in a project that has the package installed as a copy.
 pub fn resolve_node_engine(dir: &Path) -> Option<PathBuf> {
     let script = "import { fileURLToPath } from 'node:url'; \
         process.stdout.write(fileURLToPath(import.meta.resolve('alligator/bin/node')))";

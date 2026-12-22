@@ -9,12 +9,15 @@ ist `js/src/browser.ts`; sie wird ohne Bundler nur durch Entfernen der Typen zu 
 1. Bibliothek erzeugen (im Ordner `js`):
 
    ```
+   npm run build
    npm run build:browser -- --out ../examples/browser/lib
    ```
 
-   Das legt `lib/alligator/*.js`, die gebrauchten Dateien der `@noble`-Pakete unter
-   `lib/vendor/` und `lib/importmap.json` an. Die Import-Map steht in `index.html` schon
-   inline (Browser laden sie nicht aus einer Datei); `lib/` wird nicht eingecheckt.
+   `npm run build` übersetzt das npm-Paket nach `js/dist/`; das braucht der Knoten in
+   Schritt 2. `build:browser` legt `lib/alligator/*.js`, die gebrauchten Dateien der
+   `@noble`-Pakete unter `lib/vendor/` und `lib/importmap.json` an. Die Import-Map steht in
+   `index.html` schon inline (Browser laden sie nicht aus einer Datei); `lib/` wird nicht
+   eingecheckt.
 
 2. Knoten in einem eigenen Ordner anlegen, nicht im Ordner der Seite (sonst liefert der
    Webserver `node.seed` und den Root mit aus). Der Ordner braucht die Bibliothek, damit
