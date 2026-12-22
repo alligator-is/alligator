@@ -3373,7 +3373,7 @@ dürfen, gibt ihm damit fast alles. Im Code kennt jedes geprüfte Token schon se
 | BR4 | Prüfung der Methoden | Vor der Auswertung eines Tokens prüft der Authorizer im Code, ob der Methodenname mit einem Präfix aus dem Bereich seines Roots beginnt; sonst wird das Token für diesen Aufruf übersprungen (keine Auswertung, kein `allow`). Im Code, nicht in Datalog: billig, in allen Sprachen gleich, und kein Fact im Token kann es beeinflussen. Das gilt für alle Methoden, auch `$lookup` (fremde Records, 7.1) und `node.*`; `node.load.*` nach L10 prüft „mindestens eine Anwendungsmethode“ über dieselbe Auswertung, der Bereich wirkt dort also mit. |
 | BR5 | Prüfung der Gruppen | Für Tokens eines beschränkten Roots nimmt der Authorizer statt der Policies aus 8.5 eine Variante, in der die beiden Regeln über Gruppen die erlaubten Gruppen als feste Menge in der Policy enthalten: `allow if peer($p), holder($p), method($m), group($g), {"org:partner"}.contains($g), group_right($g, $m);` (ebenso für `group_prefix`). Ohne Gruppen im Bereich fallen beide Regeln weg (eine leere Menge ist in 8.2 nicht erlaubt). **Nicht** über Facts wie `scope_group(…)`: Facts im Authority-Block gelten wie die des Authorizers, ein beschränkter Root könnte sie selbst ins Token schreiben. Eine Menge in der Policy kann kein Token ändern. Die Policies je Root erzeugt der Authorizer einmal und hält sie, bis sich der Bereich ändert. |
 | BR6 | Übernahme-Schutz | Tokens eines beschränkten Roots erlauben **nie** die Methoden unter Übernahme-Schutz (11.1: `admin.roots.*`, `admin.config.set`), auch nicht mit `adminRemote` und passendem Präfix. Sonst könnte ein beschränkter Root sich über `admin.roots.scope` selbst entgrenzen. Übrige `admin.*` nur, wenn der Bereich sie über ein Präfix enthält (z. B. `admin.status` mit `"admin.status"`). |
-| BR7 | Zulassung und Widerruf | Unverändert: Ein gültiges Token eines beschränkten Roots lässt den Peer zu (8.10), auch mit leeren Listen (dann darf er nur `$manifest`, `$describe` und, was ohne Recht geht). Widerrufe, `$revocations`, Siegel (8.11), Token-Speicher und Obergrenzen gelten wie bisher. Der eigene Schlüssel (8.1) ist immer unbeschränkt und steht nicht in `roots`. |
+| BR7 | Zulassung und Widerruf | Unverändert: Ein gültiges Token eines beschränkten Roots lässt den Peer zu (8.10), auch mit leeren Listen (dann darf er nur `$manifest`, `$describe` und, was ohne Recht geht). Entschieden 2026-12-22: Zulassung bleibt eine Frage der Signatur; wer einen Root gar nicht zulassen will, trägt ihn nicht ein (kein `"admit": false`). Widerrufe, `$revocations`, Siegel (8.11), Token-Speicher und Obergrenzen gelten wie bisher. Der eigene Schlüssel (8.1) ist immer unbeschränkt und steht nicht in `roots`. |
 | BR8 | Änderungen wirken sofort | Ändert sich ein Bereich (Admin-API oder Neustart), leert der Authorizer den Entscheidungs-Cache (8.5) und den Zwischenspeicher der Gruppen (GZ5); geladene Tokens bleiben geladen, der Bereich wird bei jeder Entscheidung angewandt. |
 | BR9 | Zusammenspiel mit 4e.6 | `peerGroups` (GZ4) zählt von jedem Token nur die Gruppen im Bereich seines Roots, danach wirkt `trustGroupsFrom` (GZ6) wie bisher; beide müssen eine Gruppe zulassen. Empfehlung in der Hilfe: Partner- und Organisations-Roots mit Bereich eintragen statt mit `trustGroupsFrom` zu arbeiten. Der Hinweis „mehrere Roots“ aus GZ6 erscheint nur noch, wenn mindestens zwei Roots **unbeschränkt** Gruppen bestätigen können (ohne den eigenen Schlüssel). |
 | BR10 | Admin-API | `admin.roots.ls` bleibt (`[* root-id]`), damit ältere Werkzeuge weiter gehen. Neu: `admin.roots.info` kind 0 `[]` → `[* root-info]` mit `root-info = {"id": root-id, ? "scope": {"prefixes": [* tstr], "groups": [* tstr]}}`, nach ID sortiert; `admin.roots.scope` kind 0 `[root-id, scope / null]` → `null` setzt bzw. entfernt (`null` = unbeschränkt) den Bereich, `ERROR 404` bei unbekanntem Root, `ERROR 400` bei falschem Bereich (mit den Befunden aus BR3). `admin.roots.add` bekommt ein optionales drittes Argument `scope` (davor `root-pq-key` oder `null`); es gilt nur für einen neuen Root, bei einem vorhandenen bleibt alles, wie es ist (kein stilles Erweitern). Beide neuen Methoden stehen unter Übernahme-Schutz (beginnen mit `admin.roots.`). IDs: die nächsten freien Admin-IDs, beim Umsetzen in 11.1 festgelegt. Anhang C: `root-info`, `scope`. |
@@ -3413,12 +3413,13 @@ der nur Mitgliedschaften in `org:partner` bestätigt:
 Reihenfolge: nach 4e.6b (dort entsteht `peerGroups`); Konfiguration und Authorizer
 unabhängig voneinander, Admin-API danach, Interop zuletzt.
 
+### Später (entschieden 2026-12-22)
+
+- **Höchstdauer je Root**: Ein Bereich soll später eine kürzere Höchstdauer der Tokens dieses
+  Roots erzwingen können (z. B. 7 statt 90 Tage), als eigener Schlüssel im Bereich (`maxDays`).
+  Gefahrlos nachrüstbar: Unbekannte Schlüssel im Bereich sind ein Fehler (BR3), ältere Knoten
+  laufen also nie ohne die Grenze.
+
 ### Offene Fragen
 
-1. **Zulassung durch beschränkte Roots**: Soll ein Root mit leeren Listen Peers überhaupt
-   zulassen (BR7)? Vorschlag: ja, so bleibt Zulassung eine Frage der Signatur; wer das nicht
-   will, trägt den Root nicht ein. Strenger wäre eine dritte Angabe `"admit": false`.
-2. **Bereiche für Zeit**: Soll ein Bereich auch eine kürzere Höchstdauer der Tokens dieses
-   Roots erzwingen können (z. B. höchstens 7 Tage statt 90)? Vorschlag: später, als eigener
-   Schlüssel im Bereich (`maxDays`), nachrüstbar, weil unbekannte Schlüssel im Bereich ein
-   Fehler sind und ältere Knoten so nie ohne die Grenze laufen.
+Keine (alle entschieden 2026-12-22).
