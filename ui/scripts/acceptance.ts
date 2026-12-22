@@ -501,6 +501,9 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			}
 			await sleep(300)
 			await page(`A.click(${q(t("overview.action.invite"))})`)
+			// the entry node and its address are shown; loopback nodes get the warning
+			await page(`A.until(() => document.querySelector("[data-invite-entry]")?.innerText.includes("127.0.0.1"), "entry node with its address")`)
+			assert.ok((await page<string>(`document.querySelector("[data-invite-entry]").innerText`)).includes(t("access.entryOnlyHere").slice(0, 30)), "loopback warning")
 			await page(`A.click(${q(t("access.myDevices"))})`)
 			await page(`A.click(${q(t("access.thisApp"))})`)
 			await page(`A.check("verwalten")`)

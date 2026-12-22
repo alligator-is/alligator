@@ -6,8 +6,8 @@
  */
 import { useEffect, useState } from "react"
 import {
-	Avatar, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input,
-	makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Subtitle1, Switch, Text, tokens, ToggleButton, Tooltip,
+	Avatar, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input,
+	makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, mergeClasses, Option, Subtitle1, Switch, Text, tokens, ToggleButton, Tooltip,
 } from "@fluentui/react-components"
 import { AddRegular, ArrowClockwiseRegular, ArrowCounterclockwiseRegular, ChevronDownRegular, ChevronRightRegular, DeleteRegular, EditRegular, KeyRegular, PeopleTeamRegular, PersonAddRegular, PhoneLaptopRegular, ProhibitedRegular, QrCodeRegular, ServerRegular, SignatureRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
@@ -152,8 +152,17 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 	const names = useStore(nicknames?.names ?? NO_NAMES)
 	const hidden = useHideIds()
 	const own = useOwnPeers()
-	const node = useInviteNode()
-	const others = useStore(network.nodes).filter((n) => n.peer !== node?.peer)
+	const preferred = useInviteNode()
+	const all = useStore(network.nodes)
+	const started = useStore(run?.nodes ?? NO_RUN)
+	// the entry: the node on this computer whose address and app key go into the invitation
+	const locals = all.filter((n) => n.kind === "local" && n.problem === undefined)
+	const [entryId, setEntryId] = useState<number>()
+	const node = locals.find((n) => n.id === entryId) ?? preferred
+	const others = all.filter((n) => n.peer !== node?.peer)
+	const entryAddrs = ticketAddrs(started.find((r) => node && samePath(r.path, node.to))?.addresses ?? [])
+	const onlyHere = entryAddrs.length > 0 && entryAddrs.every((a) => /^\/ip4\/127\.|^\/ip6\/::1\//.test(a))
+	const entryName = (n: NodeEntry) => names[n.peer] ?? nodeName(n.to)
 	const signer = useSigner()
 	const [holder, setHolder] = useState("")
 	const [name, setName] = useState("")
@@ -164,7 +173,8 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 	const [busy, setBusy] = useState(false)
 	const [invite, setInvite] = useState<{ text: string, warning: string | null }>()
 	const [qr, setQr] = useState<TicketInfo["qr"] | "off">("off")
-	const methods = grantable(node?.methods)
+	// what can be allowed: the methods of all connected nodes (a permission holds on every node that trusts the key)
+	const methods = grantable(all.filter((n) => n.problem === undefined).flatMap((n) => n.methods ?? []))
 	useEffect(() => {
 		if (!open) return
 		setHolder(prefill?.holder ?? "")
@@ -185,9 +195,7 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 				root: root.path, holder: holder.trim(), rights, prefixes: [], groups, expiresMs: Date.now() + days * 86_400_000,
 			})
 			if (name.trim()) nicknames?.set(holder.trim(), name.trim())
-			const started = run?.nodes.get().find((r) => samePath(r.path, node!.to))
-			const addrs = ticketAddrs(started?.addresses ?? [])
-			const ticket = await signing.createTicket(node!.to, addrs, false)
+			const ticket = await signing.createTicket(node!.to, entryAddrs, false)
 			const config = JSON.parse(await run!.readConfig(node!.to)) as { appKey?: string }
 			setInvite({ text: invitationText({ ticket: ticket.ticket, token: token.token, appKey: config.appKey ?? "" }), warning: ticket.warning })
 			notifications?.notify({ intent: "success", title: t("access.invited", { name: name.trim() || idLabel(holder.trim(), hidden, names) }) })
@@ -241,6 +249,23 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 								{DURATIONS.map((d) => <ToggleButton key={d} size="small" appearance={days === d ? "primary" : "secondary"} checked={days === d} onClick={() => setDays(d)}>{t(`access.days.${d}`)}</ToggleButton>)}
 							</div>
 						</div>
+						{node ? (
+							<div className={styles.step} data-invite-entry="">
+								<Text className={styles.stepTitle}>{t("access.step4")}</Text>
+								<div className={styles.head}>
+									{locals.length > 1 ? (
+										<Dropdown size="small" aria-label={t("access.step4")} value={entryName(node)} selectedOptions={[String(node.id)]}
+											onOptionSelect={(_, d) => { setEntryId(Number(d.optionValue)); setInvite(undefined) }}>
+											{locals.map((n) => <Option key={n.id} value={String(n.id)} text={entryName(n)}>{entryName(n)}</Option>)}
+										</Dropdown>
+									) : <Text weight="semibold">{entryName(node)}</Text>}
+									<Caption1 className={mergeClasses(styles.hint, styles.grow)} style={{ fontFamily: tokens.fontFamilyMonospace, wordBreak: "break-all" }}>
+										{entryAddrs.length ? entryAddrs.join(" · ") : t("access.entryNoAddr")}
+									</Caption1>
+								</div>
+								<Caption1 className={onlyHere ? styles.error : styles.hint}>{t(onlyHere ? "access.entryOnlyHere" : "access.entryHint")}</Caption1>
+							</div>
+						) : null}
 						{invite ? (
 							<div className={styles.result}>
 								<div className={styles.head}>
