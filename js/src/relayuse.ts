@@ -8,7 +8,7 @@ import { tokenRefsOf } from "./access.ts";
 import { trackConn, type AdminState } from "./admin.ts";
 import type { TokenBundle } from "./authorizer.ts";
 import { setAnnounce, type Lookup } from "./lookup.ts";
-import { dialTarget, relayBase } from "./multiaddr.ts";
+import { dialAddress, relayBase } from "./multiaddr.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { REACH_TICK_MS } from "./reach.ts";
 import { relayListen } from "./relay.ts";
@@ -87,7 +87,7 @@ export function startRelays(o: {
 			let renew = false;
 			try {
 				const hello = { features: o.features, tokenRefs: tokenRefsOf(o.tokens()), manifestHash: o.service.manifestHash };
-				const sc = await connectHello(dialTarget(rb.base).address, { ...o.handshake, remote: rb.relay }, hello, undefined, ac.signal);
+				const sc = await connectHello(dialAddress(rb.base), { ...o.handshake, remote: rb.relay }, hello, undefined, ac.signal);
 				const conn = serveRpc(sc, o.service, o.rpc());
 				trackConn(r.admin, conn, "out");
 				o.track(conn);

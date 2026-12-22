@@ -10,12 +10,13 @@
  */
 import type { AddressInfo, Server, Socket } from "node:net";
 import type { SecureConn } from "./transport.ts";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { loadNodeConfig } from "./config.ts";
 import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
-import { serveNode } from "./limits.ts";
+import { createGate, serveNode } from "./limits.ts";
+import { serveWs } from "./websocket.ts";
 import { configLocalPath, serveLocal } from "./local.ts";
 import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
@@ -47,6 +48,8 @@ export type RunningNode = {
 	peer: string;
 	/** Bound TCP addresses as `host:port` (port 0 in `listen` becomes the real one). */
 	addresses: string[];
+	/** Bound WebSocket listeners as URL, e.g. `ws://127.0.0.1:4101/` (3.1). */
+	webSockets: string[];
 	/** Path of the local transport, if on (11.1). */
 	local?: string;
 	/** What is running besides TCP: `mdns`, `pkarr`. */
@@ -127,6 +130,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		hello: { features: BigInt(c.metadata), tokenRefs: [] },
 		rpc: { ...setup.rpc, onHandlerError: opts.onHandlerError, checkOutput: opts.checkOutput },
 		limits: setup.limits,
+		// one gate for all listeners: limits per IP count TCP and WebSocket together (9.2)
+		gate: createGate(setup.limits),
 		onConn: (conn: RpcConn) => {
 			trackConn(admin, conn, "in");
 			conns.add(conn);
@@ -148,18 +153,32 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const local = configLocalPath(c.local, id.peerId, dirname(path));
 		if (local) servers.push(await serveLocal(service, nodeCfg, local));
 		const addresses: string[] = [];
+		let first: AddressInfo | undefined; // last TCP listener, for mDNS
 		for (const { host, port } of setup.listen) {
 			const server = serveNode(service, nodeCfg);
 			servers.push(server);
 			addresses.push(await listen(server, host, port));
-			const a = server.address() as AddressInfo;
-			if (c.nat.punch) punch.listen.push({ host, port: a.port });
+			first = server.address() as AddressInfo;
+			if (c.nat.punch) punch.listen.push({ host, port: first.port });
+		}
+		// WebSocket (3.1): without http-path every path; TLS files relative to node.json
+		const webSockets: string[] = [];
+		const tlsFiles = c.ws.tls && { cert: resolve(dirname(path), c.ws.tls.cert), key: resolve(dirname(path), c.ws.tls.key) };
+		for (const t of setup.wsListen) {
+			const server = serveWs(service, nodeCfg, {
+				...(t.path === "/" ? {} : { path: t.path }),
+				origins: c.ws.origins,
+				trustedProxies: c.ws.trustedProxies,
+				...(t.tls && tlsFiles ? { tls: tlsFiles } : {}),
+			});
+			servers.push(server);
+			webSockets.push(`${t.tls ? "wss" : "ws"}://${await listen(server, t.address.host, t.address.port)}${t.path}`);
 		}
 		// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
 		const base = [...setup.lookup.announce];
 		admin.reach = { state: "unknown", addrs: base };
 		const record: OwnRecord = { admin, lookup: setup.lookup, base, direct: base, fixed: !!c.announce, relays: c.relay.use.map(parseMultiaddr) };
-		const ports = servers.flatMap((s) => {
+		const ports = servers.slice(0, servers.length - webSockets.length).flatMap((s) => {
 			const a = s.address();
 			return a && typeof a === "object" ? [a.port] : [];
 		});
@@ -199,7 +218,6 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 				}),
 			);
 		const discovery: string[] = [];
-		const first = servers.at(-1)?.address() as AddressInfo | undefined;
 		if (c.mdns && first) {
 			const m = await serveMdns({ kNet: netKey(c.appKey), peer: id.peerId, tcpPort: first.port, ips: () => localIps(first.address) });
 			stops.push(() => m.close());
@@ -233,7 +251,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		punch.serve = (s) => punchServer.emit("connection", s);
 		punch.adopt = adopt;
 		const holePunch = (relayed: RpcConn, signal?: AbortSignal) => punchConn(punch, relayed, signal);
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial, holePunch };
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, close, dial, holePunch };
 	} catch (e) {
 		await close();
 		throw e;

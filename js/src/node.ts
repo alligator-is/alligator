@@ -22,7 +22,7 @@ import { createRevocationStore, loadRootPqKeys, revokedIds } from "./revocations
 import type { RpcConfig } from "./rpc.ts";
 import { createAddressBook } from "./addrrecord.ts";
 import { createLookup, publishableAddrs, type Lookup } from "./lookup.ts";
-import { parseMultiaddr } from "./multiaddr.ts";
+import { parseMultiaddr, webSocketTarget, type WsTarget } from "./multiaddr.ts";
 
 /** Everything `serveNode` and `listen` need for a node from `node.json`. */
 export type NodeSetup = {
@@ -32,8 +32,10 @@ export type NodeSetup = {
 	limits: Limits;
 	/** Call layer: access, revocations, audit log and per-connection limits. */
 	rpc: RpcConfig;
-	/** Addresses from `listen` as host and port. */
+	/** TCP addresses from `listen` as host and port. */
 	listen: Array<{ host: string; port: number }>;
+	/** WebSocket addresses from `listen` (3.1). */
+	wsListen: WsTarget[];
 	/** Root IDs: those from `roots` and the own root (8.1). */
 	roots: Uint8Array[];
 	/** For the admin API (11.1): path of node.json, authorizer, local group rights. */
@@ -114,7 +116,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	const audit = createAuditLog({ dir: join(dir, "audit") });
 	startAuditTimer(audit); // retention daily even without new entries (14.3)
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)
-	const announce = c.announce ? c.announce.map(parseMultiaddr) : publishableAddrs(c.listen.filter((x) => !isWsListen(x)).map(parseMultiaddr));
+	const announce = c.announce ? c.announce.map(parseMultiaddr) : publishableAddrs(c.listen.map(parseMultiaddr));
 	const lookup = createLookup(identity, createAddressBook(), announce);
 	return {
 		identity,
@@ -131,8 +133,8 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 			handlerTimeoutMs: l.handlerTimeoutS * 1000,
 			tokens: held,
 		},
-		// WebSocket entries (3.1) only from WS.3 on
 		listen: c.listen.filter((x) => !isWsListen(x)).map(listenHostPort),
+		wsListen: c.listen.filter(isWsListen).map((x) => webSocketTarget(parseMultiaddr(x))),
 		roots,
 		path: n.path,
 		authorizer,

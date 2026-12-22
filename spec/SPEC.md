@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.80)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.81)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -366,7 +366,9 @@ wählen, Browser wählen nur.
   `Sec-WebSocket-Key` (16 Byte in Base64), kein Body; Kopf höchstens 8 KB und 64 Zeilen.
   Antwort `101` mit `Sec-WebSocket-Accept`. Sonst eine kurze Antwort ohne Hinweis auf
   Alligator, dann schließen: falscher Pfad oder kein Upgrade `404`, abgelehnter Origin
-  `403`, sonst `400`. Kein Keep-Alive, kein Pipelining. Ein Listener mit `http-path`
+  `403`, sonst `400`. Nach der Antwort SOLL der Server noch bis zu 1 s lesen und
+  verwerfen, bevor er schließt (sonst wird das Schließen bei ungelesenen Bytes zum Reset
+  und die Antwort geht verloren; seit 0.81). Kein Keep-Alive, kein Pipelining. Ein Listener mit `http-path`
   nimmt nur diesen Pfad an, ohne `http-path` jeden (Proxys schreiben Pfade oft um).
 - **Keine Erweiterungen, kein Subprotokoll**: Der Client bietet weder
   `Sec-WebSocket-Extensions` noch `Sec-WebSocket-Protocol` an; der Server wählt keins und
@@ -404,6 +406,8 @@ wählen, Browser wählen nur.
 - **Hinter Proxys**: Kommt die TCP-Verbindung von einer Adresse aus `ws.trustedProxies`
   (11.4), gilt der letzte Eintrag aus `Forwarded: for=` bzw. `X-Forwarded-For` als IP des
   Clients (Grenzen 9.2, Audit-Log 9.3, `admin.peers`); sonst werden beide Köpfe ignoriert.
+  Solche Verbindungen zählen erst ab dem Kopf in die Grenzen aus 9.2, alle anderen ab der
+  TCP-Annahme (seit 0.81).
   `node.nat.observed` antwortet dann `null` (13.2).
 - **TLS beim Wählen**: Native Clients prüfen das Zertifikat gegen den
   Zertifikatsspeicher des Systems (damit gelten auch Firmen-CAs), Name aus `dns*`, ALPN
@@ -4222,6 +4226,12 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.80 → 0.81 (WebSocket in TS umgesetzt, PLANUNG WS.3)
+
+- **3.1**: Hinter einem Proxy aus `ws.trustedProxies` zählt eine Verbindung erst ab dem
+  Kopf in die Grenzen (vorher ist die IP des Clients unbekannt); nach einer abgelehnten
+  Anfrage SOLL der Server noch bis zu 1 s lesen, bevor er schließt (PLANUNG WSB7, WSB8).
 
 ### 0.79 → 0.80 (WebSocket: Adressen und Konfiguration umgesetzt, PLANUNG WS.2)
 

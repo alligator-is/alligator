@@ -6,7 +6,8 @@
 import { alligatorError } from "./errors.ts";
 import { parsePeerId, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { HandshakeConfig } from "./noise.ts";
-import { connectHello, close, type Address, type SecureConn } from "./transport.ts";
+import { connectHello, close, type Address, type Opener, type SecureConn } from "./transport.ts";
+import { wsOpener } from "./websocket.ts";
 import type { Hello } from "./hello.ts";
 import { tokenRefsOf } from "./access.ts";
 import type { TokenBundle } from "./authorizer.ts";
@@ -415,6 +416,14 @@ export function isWebSocket(b: Uint8Array): boolean {
 	}
 }
 
+/**
+ * What `connectHello` dials for a direct address: TCP, local transport or WebSocket
+ * (3.1, `/ws` and `/tls/ws`); throws for anything else.
+ */
+export function dialAddress(b: Uint8Array): Address | Opener {
+	return isWebSocket(b) ? wsOpener(webSocketTarget(b)) : dialTarget(b).address;
+}
+
 /** Settings for `connectAddrsWith`. */
 export type DialOptions = {
 	/** Offset between two attempts (Happy Eyeballs). */
@@ -439,7 +448,7 @@ export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: O
 /** Over a relay: own connection to it with the tokens for it, then `node.relay.connect` and the inner handshake. */
 async function dialRelay(base: Uint8Array, relay: Uint8Array, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, tokens: TokenBundle[], signal: AbortSignal): Promise<SecureConn> {
 	const hello = { features: local.features, tokenRefs: tokens.length ? tokenRefsOf(tokens) : local.tokenRefs };
-	const at = dialTarget(base).address;
+	const at = dialAddress(base);
 	const sc = await connectHello(at, { ...cfg, remote: relay }, hello, undefined, signal);
 	const via = "host" in at ? { host: at.host, port: at.port, relay } : undefined;
 	return relayConnectOwned(serveRpc(sc, undefined, { tokens }), cfg, local, signal, via);
@@ -460,7 +469,7 @@ export function connectAddrsWith(addrs: Uint8Array[], cfg: HandshakeConfig, loca
 			continue;
 		}
 		try {
-			const t = dialTarget(a).address;
+			const t = dialAddress(a);
 			targets.push((s) => connectHello(t, cfg, local, undefined, s));
 		} catch (e) {
 			firstErr ??= e;
