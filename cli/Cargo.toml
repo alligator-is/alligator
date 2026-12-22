@@ -2,6 +2,7 @@
 name = "alligator-cli"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 description = "The command alligator: nodes, roots, tokens and tickets for Alligator v2"
 
 [[bin]]

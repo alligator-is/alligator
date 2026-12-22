@@ -60,6 +60,7 @@ const useStyles = makeStyles({
 	related: { display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" },
 	terms: { display: "grid", gridTemplateColumns: "160px minmax(0, 1fr)", gap: "10px 20px", alignItems: "baseline" },
 	hint: { color: tokens.colorNeutralForeground3 },
+	license: { marginTop: "auto", padding: "16px 8px 4px", color: tokens.colorNeutralForeground3 },
 })
 
 /** Opens the help workspace at a guide. */
@@ -160,6 +161,7 @@ function HelpView() {
 				{list.length === 0 ? <Caption1 className={styles.label}>{t("help.none")}</Caption1> : null}
 				<Caption1 className={styles.label}> </Caption1>
 				{item(TERMS_ID, <BookInformationRegular />, t("help.terms"))}
+				<Caption1 className={styles.license} data-help-license="">{t("help.license")}</Caption1>
 			</nav>
 			<main className={styles.main}>
 				{guide ? <GuidePage guide={guide} onTopic={(id) => helpTopic.set(id)} /> : <TermsPage />}
