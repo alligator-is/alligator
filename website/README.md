@@ -51,11 +51,14 @@ a text missing in a language falls back to English, as in the app.
 
 ## Impressum
 
-Name and address of the operator are not in the repository. The build reads them from the
+Name and address of the operator are never in the repository. The build reads them from the
 variables `IMPRESSUM_NAME`, `IMPRESSUM_STREET`, `IMPRESSUM_PLACE`, `IMPRESSUM_COUNTRY` (default
 `Deutschland`) and `IMPRESSUM_EMAIL` (optional): locally from `website/.env.local`, on GitHub
-from repository variables of the same names (`.github/workflows/pages.yml`). Without them the
-Impressum says the data follow and the build warns; on CI (`CI` set) the build fails.
+from repository variables of the same names (`.github/workflows/pages.yml`). Use an address for
+the site (for example a c/o address of an address service), not a private home address.
+
+Only when name and address are set are `/impressum/` and `/datenschutz/` built and linked in the
+footer; without them both paths show the page "Not found".
 
 ## Look
 

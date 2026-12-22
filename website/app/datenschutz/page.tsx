@@ -1,15 +1,20 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { GITHUB_PRIVACY } from "@/lib/legal"
+import { notFound } from "next/navigation"
+import { GITHUB_PRIVACY, legalPages } from "@/lib/legal"
 import { REPO } from "@/lib/site"
 
-export const metadata: Metadata = {
-	title: "Datenschutz",
-	description: "Datenschutzerklärung von alligator.is: keine Cookies, kein Tracking, Hosting bei GitHub Pages.",
+export function generateMetadata(): Metadata {
+	if (!legalPages()) return { title: "Not found", robots: { index: false } }
+	return {
+		title: "Datenschutz",
+		description: "Datenschutzerklärung von alligator.is: keine Cookies, kein Tracking, Hosting bei GitHub Pages.",
+	}
 }
 
-/** Privacy statement (German, as the operator lives in Germany). */
+/** Privacy statement (German, as the operator lives in Germany). Only built with the Impressum. */
 export default function Privacy() {
+	if (!legalPages()) notFound()
 	return (
 		<article className="prose" lang="de">
 			<h1>Datenschutz</h1>

@@ -1,10 +1,11 @@
 /**
  * Who runs the site, for the Impressum (§ 18 Abs. 1 MStV) and the privacy page.
  *
- * The data are not in the repository: they come from build variables, locally from
- * `website/.env.local` (not checked in), on GitHub from repository variables of the same
- * names (see `.github/workflows/pages.yml`). Empty fields show as "to follow"; a build on CI
- * without them fails, so the site is never published without an Impressum.
+ * The data are never in the repository: they come from build variables, locally from
+ * `website/.env.local` (not checked in). Use an address where letters can be served
+ * (for example a c/o address of an address service), not a private home address.
+ * Until name and address are set, the Impressum and the privacy page are not built
+ * and the footer does not link them.
  */
 export const OPERATOR = {
 	/** Full name. */
@@ -18,9 +19,9 @@ export const OPERATOR = {
 	email: process.env.IMPRESSUM_EMAIL?.trim() ?? "",
 }
 
-/** True while name or address are missing. */
-export function operatorMissing(): boolean {
-	return !OPERATOR.name || !OPERATOR.street || !OPERATOR.place
+/** True once name and address are set: then the Impressum and the privacy page are built. */
+export function legalPages(): boolean {
+	return Boolean(OPERATOR.name && OPERATOR.street && OPERATOR.place)
 }
 
 export const GITHUB_PRIVACY = "https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement"
