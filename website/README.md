@@ -81,7 +81,7 @@ indented lines in it become code, and "SPEC 6.2" links to that section.
 Name and address of the operator are never in the repository. The build reads them from the
 variables `IMPRESSUM_NAME`, `IMPRESSUM_STREET`, `IMPRESSUM_PLACE`, `IMPRESSUM_COUNTRY` (default
 `Deutschland`) and `IMPRESSUM_EMAIL` (optional): locally from `website/.env.local`, on GitHub
-from repository variables of the same names (`.github/workflows/pages.yml`). Use an address for
+from repository variables of the same names (in the Pages workflow, see Publishing). Use an address for
 the site (for example a c/o address of an address service), not a private home address.
 
 Only when name and address are set are `/impressum/` and `/datenschutz/` built and linked in the
@@ -117,11 +117,17 @@ public.
 
 ## Publishing
 
-`.github/workflows/pages.yml` (in the root of the repository) builds `website/` and publishes
-`website/out/` with GitHub Pages (`configure-pages`, `upload-pages-artifact`, `deploy-pages`).
-It runs on pushes to `master` that change the site or its sources. In the repository settings,
-Pages needs "GitHub Actions" as source and `alligator.is` as custom domain; the site itself is
-public even if the repository is private.
+The site is not published yet: it goes online only together with Impressum and privacy page,
+once there is an address for them. Until then the repository has no Pages workflow, so a push
+never deploys the site.
+
+The workflow `.github/workflows/pages.yml` (in the root of the repository) was removed in the
+commit "Website: remove the Pages workflow until the site goes online"; bring it back from
+there with `git show <commit>^:.github/workflows/pages.yml > .github/workflows/pages.yml`. It
+builds `website/` and publishes `website/out/` with GitHub Pages (`configure-pages`,
+`upload-pages-artifact`, `deploy-pages`) on pushes to `master` that change the site or its
+sources. In the repository settings, Pages then needs "GitHub Actions" as source and
+`alligator.is` as custom domain; the site itself is public even if the repository is private.
 
 ## License
 
