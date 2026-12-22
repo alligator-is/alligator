@@ -3331,7 +3331,7 @@ brauchen c.
 ### Später (entschieden 2026-12-22, nicht Teil von 4e.6)
 
 - **Bereiche je Root** (`scope` in `roots`, GZ6): eigener Schritt direkt nach 4e.6; begrenzt
-  Rechte und Gruppen je Root. Bis dahin `trustGroupsFrom`. Geplant im Abschnitt „Schritt: Bereich je Root“ (BR1–BR13).
+  Rechte und Gruppen je Root. Bis dahin `trustGroupsFrom`. Geplant im Abschnitt „Schritt: Bereich je Root“ (BR1–BR13). **Erledigt 2026-12-22**, übernommen in SPEC 0.80 (8.12).
 - **Mehr als zwei Stufen der Bevorzugung** (erst `ch`, dann `eu`, dann Rest): `must` und `should`
   reichen für „am liebsten ch, sonst eu-ok“; eine geordnete Liste `prefer` ist später ohne neue
   Protokollversion nachrüstbar (L8).
@@ -3347,7 +3347,7 @@ brauchen c.
 Keine (alle entschieden 2026-12-22).
 
 
-## Schritt: Bereich je Root
+## Schritt: Bereich je Root (übernommen in SPEC 0.80)
 
 Wunsch (2026-12-22): „Bereiche je Root jetzt planen“, Folgeschritt aus 4e.6 (GZ6). Name
 `scope` („Bereich“), nicht „friends“ (in 1.x hieß das Vollzugriff ohne Token, 8.1).
@@ -3413,14 +3413,23 @@ der nur Mitgliedschaften in `org:partner` bestätigt:
 
 | Schritt | Inhalt | Geprüft, wenn |
 |---|---|---|
-| Konfiguration | Form, Prüfung und Schreiben von `roots` mit Bereich (BR1–BR3, BR12) in TS, Go und Rust; JSON-Schema in Rust (Editor der App). | Neue Fälle in `vectors/config.json`: Text, Objekt ohne `scope`, mit beiden Listen, nur `groups`, leere Listen, `""` als Präfix (Warnung), doppelte ID in beiden Formen, unbekannter Schlüssel, falscher Name, 33 Präfixe, kein Objekt; geprüfte Form nach BR1 in allen drei Sprachen gleich; alle bisherigen Fälle unverändert. |
-| Authorizer | Methoden-Prüfung im Code (BR4), Policies je Root mit fester Menge (BR5), Übernahme-Schutz (BR6), Cache leeren (BR8), Gruppen in `peerGroups` (BR9). | Neue Fälle in `vectors/authorizer.json` (alle Sprachen gleich): `right` im und außerhalb des Bereichs; `right_prefix("")` eines beschränkten Roots nur im Bereich; Gruppe im Bereich mit `group_right` → erlaubt; Gruppe außerhalb → verboten; Methode über eine erlaubte Gruppe, aber außerhalb der Präfixe → verboten; Token mit eigenem Fact `scope_group("admins")` bzw. ähnlichen Facts → keine Wirkung; leere Listen → zugelassen, aber jeder Aufruf `403`; `admin.roots.add` mit `right("admin.roots.add")`, `adminRemote` und Präfix `admin.` → verboten; eigener Root unbeschränkt; Bereich ändern leert den Cache; `peerGroups` nur mit Gruppen im Bereich. |
-| Admin-API, Befehl, App | `admin.roots.info`, `admin.roots.scope`, drittes Argument von `admin.roots.add` (BR10); Befehle und App (BR11). | Tests der Admin-API in allen drei Sprachen (setzen, entfernen, `404`, `400` mit Befunden, `add` auf vorhandenen Root ändert nichts, Übernahme-Schutz über das Netz); `cli/tests/cli.rs` für `roots ls/add/scope`; UI-Tests für Spalte, Bearbeiten und Hinweis; in der echten App einen Root mit Bereich anlegen und einen Aufruf außerhalb mit `403` sehen. |
-| Interop | Knoten in TS, Go und Rust mit einem beschränkten Partner-Root. | `interop/run.ts`: Aufrufer mit Token des Partner-Roots erreicht in allen drei Sprachen nur die Methoden im Bereich, Gruppe außerhalb wirkt nicht, verteilter Aufruf mit `zone:ch` wählt keinen Knoten, dessen Zone nur ein Root ohne `zone:ch` im Bereich bestätigt; dieselbe Zeile in allen drei Sprachen. |
-| Übernahme | SPEC 8.1 (beschränkte Roots), 8.4 (Gruppen nur im Bereich), 8.5 (Prüfung im Code und Policies je Root), 8.10 (Zulassung unverändert), 11.1 (Übernahme-Schutz, neue Methoden), 11.4 (`roots`), 13.5 (Nachweis der Gruppen), Anhang C, A.5, Anhang D. | Abschnitt hier mit „übernommen in SPEC …“ markiert. |
+| Konfiguration | Form, Prüfung und Schreiben von `roots` mit Bereich (BR1–BR3, BR12) in TS, Go und Rust; JSON-Schema in Rust (Editor der App). | Neue Fälle in `vectors/config.json`: Text, Objekt ohne `scope`, mit beiden Listen, nur `groups`, leere Listen, `""` als Präfix (Warnung), doppelte ID in beiden Formen, unbekannter Schlüssel, falscher Name, 33 Präfixe, kein Objekt; geprüfte Form nach BR1 in allen drei Sprachen gleich; alle bisherigen Fälle unverändert.  **Erledigt 2026-12-22**: in TS, Go und Rust (`checkRootScope`/`CheckRootScope`/`check_root_scope`), geprüfte Form nach BR1; `vectors/config.json` 85 Fälle (11 neu); JSON-Schema der App erlaubt Objekte. |
+| Authorizer | Methoden-Prüfung im Code (BR4), Policies je Root mit fester Menge (BR5), Übernahme-Schutz (BR6), Cache leeren (BR8), Gruppen in `peerGroups` (BR9). | Neue Fälle in `vectors/authorizer.json` (alle Sprachen gleich): `right` im und außerhalb des Bereichs; `right_prefix("")` eines beschränkten Roots nur im Bereich; Gruppe im Bereich mit `group_right` → erlaubt; Gruppe außerhalb → verboten; Methode über eine erlaubte Gruppe, aber außerhalb der Präfixe → verboten; Token mit eigenem Fact `scope_group("admins")` bzw. ähnlichen Facts → keine Wirkung; leere Listen → zugelassen, aber jeder Aufruf `403`; `admin.roots.add` mit `right("admin.roots.add")`, `adminRemote` und Präfix `admin.` → verboten; eigener Root unbeschränkt; Bereich ändern leert den Cache; `peerGroups` nur mit Gruppen im Bereich.  **Erledigt 2026-12-22**: `inScope`/`scopePolicies`/`setRootScope` in allen drei Sprachen, dazu BRB1; Vektoren im Modus `--scopes` von `js/examples/authorizer-vectors.ts` (Szenario „Scope of a root (BR4–BR9)“), gleich in TS, Go und Rust. |
+| Admin-API, Befehl, App | `admin.roots.info`, `admin.roots.scope`, drittes Argument von `admin.roots.add` (BR10); Befehle und App (BR11). | Tests der Admin-API in allen drei Sprachen (setzen, entfernen, `404`, `400` mit Befunden, `add` auf vorhandenen Root ändert nichts, Übernahme-Schutz über das Netz); `cli/tests/cli.rs` für `roots ls/add/scope`; UI-Tests für Spalte, Bearbeiten und Hinweis; in der echten App einen Root mit Bereich anlegen und einen Aufruf außerhalb mit `403` sehen.  **Erledigt 2026-12-22**: Admin-API wie beschrieben in TS, Go und Rust (Tests „scopes of roots“ / `TestRootScopes` / `root_scopes`, IDs nach BRB2); `node roots ls/add/scope` mit Test gegen einen TS-Knoten in `cli/tests/cli.rs`; App: Spalte „Bereich“, Bearbeiten, Hinweis (UI 60/60), Rust-Teil gegen einen echten Knoten (`streams_and_admin_ops`). Offen: der Blick in die laufende App (BRB4). |
+| Interop | Knoten in TS, Go und Rust mit einem beschränkten Partner-Root. | `interop/run.ts`: Aufrufer mit Token des Partner-Roots erreicht in allen drei Sprachen nur die Methoden im Bereich, Gruppe außerhalb wirkt nicht, verteilter Aufruf mit `zone:ch` wählt keinen Knoten, dessen Zone nur ein Root ohne `zone:ch` im Bereich bestätigt; dieselbe Zeile in allen drei Sprachen.  **Erledigt 2026-12-22**: `interop/run.ts` „Scope per root“: Server in TS, Go und Rust mit einem Partner-Root als einzigem Root, je drei Bereiche, Zeile `wide=ok noEcho=echo noGroup=kontakte.put` für alle neun Paare; `interop/balance.ts` „Scope per root (BR9)“ mit BRB3. |
+| Übernahme | SPEC 8.1 (beschränkte Roots), 8.4 (Gruppen nur im Bereich), 8.5 (Prüfung im Code und Policies je Root), 8.10 (Zulassung unverändert), 11.1 (Übernahme-Schutz, neue Methoden), 11.4 (`roots`), 13.5 (Nachweis der Gruppen), Anhang C, A.5, Anhang D. | Abschnitt hier mit „übernommen in SPEC …“ markiert.  **Erledigt 2026-12-22**: übernommen in SPEC 0.80 als eigener Abschnitt 8.12 mit Verweisen aus 8.1, 8.4, 8.5, 8.10 und 13.5; 11.1, 11.4, Anhang C, A.5, Anhang D. |
 
 Reihenfolge: nach 4e.6b (dort entsteht `peerGroups`); Konfiguration und Authorizer
 unabhängig voneinander, Admin-API danach, Interop zuletzt.
+
+### Befunde der Umsetzung
+
+| Nr. | Befund | Festlegung |
+|---|---|---|
+| BRB1 | **Menge in der Policy**: `{"org:partner"}.contains($g)` aus BR5 braucht ein Mengen-Literal; Mengen stehen nicht im Sprachumfang aus 8.2, und die Policies des Knotens sollen darin bleiben. | Je Gruppe des Bereichs zwei Regeln mit der Gruppe als Konstante (`group("org:partner"), group_right("org:partner", $m)`). Gleiche Wirkung, kein Token kann sie ändern; so in SPEC 8.12. |
+| BRB2 | **IDs**: Die „nächsten freien Admin-IDs“ (BR10) sind nicht 57/58: 57–65 sind für `node.load.*`, `node.nat.*` und `node.relay.*` vergeben. | `admin.roots.info` 66, `admin.roots.scope` 67 (SPEC 11.1). |
+| BRB3 | **Interop des Aufrufers**: Die Test-Peers kannten für den verteilten Aufruf nur einen Root (`--root`). | Neue Option `--scoped-root <hex>=<g1,g2>` in allen drei Test-Peers: ein weiterer Root mit Bereich `{prefixes: [], groups: […]}`. Fremdes `zone:ch` zählt nur, wenn `zone:ch` in seinem Bereich steht. |
+| BRB4 | **Ältere Knoten**: `admin.roots.info` antwortet einem älteren Knoten mit `404` (BR12). | Befehl und App fallen dann auf `admin.roots.ls` zurück (ohne Bereiche). Der Blick in die laufende App (Root mit Bereich anlegen, Aufruf außerhalb `403`) steht noch aus; Rust-Teil der App und Oberfläche sind getestet. |
 
 ### Später (entschieden 2026-12-22)
 

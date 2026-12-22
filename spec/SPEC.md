@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.79)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.80)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1117,6 +1117,8 @@ Gruppen- oder Identitätsdatenbanken mehr.
   vertrauenswürdiger Roots. Der eigene Schlüssel gehört implizit dazu; im Profil `pq`
   leitet ein Knoten dafür auch einen ML-DSA-65-Schlüssel aus seinem Seed ab
   (`ξ = HKDF(seed, "alligator/2 mldsa", 32 Byte)`, FIPS 204 `KeyGen_internal(ξ)`).
+  Ein Root der Liste KANN einen **Bereich** haben (Methoden-Präfixe und Gruppen, 8.12);
+  ohne Bereich kann er alle Rechte vergeben. Der eigene Schlüssel hat nie einen Bereich.
 - **Holder**: der Peer, für den ein Token ausgestellt ist (seine Peer-ID).
 - **Authorizer**: der aufgerufene Knoten. Er prüft jeden `CALL` und `NOTIFY`.
 - **Rechte gibt es nur über Tokens.** Eine Liste von Peers mit Vollzugriff ohne Token
@@ -1282,6 +1284,8 @@ kommentar = "//" bis zum Zeilenende      ; Leerraum: Leerzeichen, Tab, CR, LF
   keine Rechte; ihre Mitgliedschaft steht am besten in einem eigenen, schmalen Token
   (nur `holder`, `group`, Ablauf), getrennt von den Tokens mit Rechten. Eine
   Organisation als Gruppe darf zugleich Rechte haben.
+- Tokens eines Roots mit Bereich bestätigen nur die Gruppen seines Bereichs, für die
+  Rechte hier wie für den Nachweis in 13.5 (8.12, seit 0.80).
 
 ### 8.5 Authorizer-Policies (normativ)
 
@@ -1301,6 +1305,8 @@ deny if true;
   sobald eines zu `allow` führt. Ohne Token ist kein Aufruf erlaubt, außer über den
   lokalen Transport (8.1).
 - Für die Protokoll-Methoden gilt die Spalte „Berechtigung“ in Abschnitt 7.1.
+- Für Tokens eines Roots mit Bereich prüft der Authorizer zuerst im Code die Methode und
+  wertet sie dann mit eigenen Policies aus (8.12).
 - Ein nicht erlaubter `CALL` wird mit `ERROR 403` beantwortet, ein nicht erlaubter
   `NOTIFY` still verworfen.
 - Tokens sind an den Peer gebunden, nicht an eine Verbindung: Die Tokens aller
@@ -1482,7 +1488,8 @@ Beschreibungen ausspähen kann.
   mindestens ein Token vorlegt, das
   von einem vertrauenswürdigen Root signiert ist, im Authority-Block `holder` mit
   seiner Peer-ID enthält und nicht widerrufen ist (geprüft beim Vorlegen, 8.7). Ablauf und Einschränkungen prüft
-  der Authorizer weiterhin bei jedem Aufruf.
+  der Authorizer weiterhin bei jedem Aufruf. Das gilt auch für Roots mit Bereich, selbst
+  mit leeren Listen (8.12): Zulassung ist eine Frage der Signatur.
 - Mit der ersten gültigen Transport-Nachricht des Peers holt der Knoten unbekannte
   Tokens mit `$token`. Damit gilt die Sendesperre des Responders (Abschnitt 4). Sind
   alle Tokens im Cache, ist die Zulassung sofort entschieden und kostet nichts.
@@ -1567,6 +1574,76 @@ eigene Peer-ID ausstellen. Deshalb sind Roots im Profil `pq` hybrid.
 - Adress-Records bleiben bei Ed25519: Ein gefälschter Record kann nur auf eine falsche
   Adresse lenken, dort scheitert die PQ-Authentisierung (Abschnitt 4.1). Das ist DoS,
   kein Einbruch.
+
+### 8.12 Bereich je Root (seit 0.80)
+
+Ein Knoten KANN einem Root, dem er vertraut, einen **Bereich** geben: welche Methoden
+dessen Tokens erlauben und welche Gruppen sie bestätigen. So kann ein Rechenzentrum nur
+`rechnen.*` freigeben und seine Server als `zone:ch` bestätigen, ein Partner nur
+Mitglieder von `org:partner`. Der Bereich ist rein lokal: Tokens, Protokoll und
+Protokollversion bleiben, wie sie sind, und verschiedene Knoten dürfen denselben Root
+verschieden beschränken.
+
+- **Form** (11.4): Ein Eintrag in `roots` ist eine Root-ID in Textform (ohne Bereich)
+  oder `{"id": root-id, "scope": {"prefixes": [* name], "groups": [* name]}}`. Ein Objekt
+  ohne `scope` (oder mit `null`) heißt ohne Bereich. In der geprüften Konfiguration
+  (`admin.config.get`, Zurückschreiben) steht ein Root ohne Bereich immer als Text, einer
+  mit Bereich immer als Objekt mit beiden Listen.
+- **Positivliste**: `prefixes` sind Methoden-Präfixe wie bei `right_prefix` (`""` = alle
+  Methoden), `groups` ganze Gruppennamen. Fehlt eine Liste oder ist sie leer, ist in
+  dieser Hinsicht nichts erlaubt; `{"groups": ["org:partner"]}` bestätigt also nur die
+  Mitgliedschaft und gewährt keine Rechte. Höchstens 32 Einträge je Liste; Präfixe sind
+  Namen nach 8.3, `""` erlaubt (`node check` warnt dann), Gruppen nicht leer.
+- **Methoden im Code**: Bevor der Authorizer ein Token eines Roots mit Bereich auswertet,
+  prüft er im Code, ob die Methode mit einem Präfix des Bereichs beginnt. Sonst wird das
+  Token für diesen Aufruf übersprungen. Das gilt für alle Methoden, auch `$lookup`,
+  `node.*` und `node.load.*`. Kein Fact im Token kann diese Prüfung beeinflussen.
+- **Gruppen in der Policy**: Statt der Policies aus 8.5 gilt für solche Tokens eine
+  Variante, in der jede Gruppe des Bereichs als Konstante steht, je Gruppe:
+
+  ```
+  allow if peer($p), holder($p), method($m), group("org:partner"), group_right("org:partner", $m);
+  allow if peer($p), holder($p), method($m), group("org:partner"), group_prefix("org:partner", $x), $m.starts_with($x);
+  ```
+
+  dazu die beiden Regeln für `right` und `right_prefix` aus 8.5 und `deny if true;`. Ohne
+  Gruppen im Bereich gibt es keine Gruppen-Regeln. Nicht über Facts wie
+  `scope_group(…)`: Facts im Authority-Block wirken wie die des Authorizers, ein
+  beschränkter Root könnte sie selbst ins Token schreiben; eine Konstante in der Policy
+  kann kein Token ändern. Der Authorizer erzeugt die Policies je Root einmal und hält sie,
+  bis sich der Bereich ändert.
+- **Übernahme-Schutz**: Tokens eines Roots mit Bereich erlauben **nie** `admin.roots.*`
+  und `admin.config.set` (11.1), auch nicht mit `adminRemote` und passendem Präfix; sonst
+  könnte er sich über `admin.roots.scope` selbst entgrenzen. Andere `admin.*` nur, wenn
+  ein Präfix des Bereichs sie enthält.
+- **Zulassung, Widerruf**: unverändert (8.8, 8.10, 8.11). Der eigene Schlüssel steht nicht
+  in `roots` und hat nie einen Bereich.
+- **Sofort wirksam**: Ändert sich ein Bereich (Admin-API oder Neustart), leert der
+  Authorizer den Entscheidungs-Cache (8.5) und den Zwischenspeicher der Gruppen (13.5);
+  geladene Tokens bleiben geladen.
+- **Nachweis von Gruppen** (13.5): Von jedem Token zählen nur die Gruppen im Bereich
+  seines Roots, danach wirkt `trustGroupsFrom` wie bisher. Partner- und
+  Organisations-Roots werden am besten mit Bereich eingetragen statt mit
+  `trustGroupsFrom`.
+- **Datenschutz**: Der Bereich bleibt beim Knoten. Er geht in kein HELLO, keinen Record
+  und keine Antwort an Peers, nur in die Admin-API; er nennt Präfixe und Gruppennamen,
+  keine Personen.
+- **Ältere Knoten** lesen ein Objekt in `roots` als Fehler `type` und starten nicht; sie
+  laufen also nie ohne die Grenze. Wer zurückgeht, entfernt die Bereiche vorher.
+
+Beispiel (Knoten einer Klinik):
+
+```json
+"roots": [
+  "ed01…eigener",
+  {"id": "ed01…rz", "scope": {"prefixes": ["rechnen."], "groups": ["zone:ch"]}},
+  {"id": "ed01…partner", "scope": {"prefixes": [], "groups": ["org:partner"]}}
+]
+```
+
+Ein Token des Rechenzentrums mit `right_prefix("")` erlaubt nur `rechnen.*`; ein Token
+des Partners mit `group("admins")` bringt nichts, mit `group("zone:ch")` bestätigt es
+keine Zone; keines der beiden erreicht `admin.roots.*` oder `admin.config.set`.
 
 ## 9. Sicherheit
 
@@ -1892,8 +1969,9 @@ stehen im Manifest, ihre IDs vergibt der Knoten wie bei allen Anwendungsmethoden
 der Authorizer prüft sie nach Abschnitt 8. Ein Admin bekommt Zugriff z. B. mit
 `right_prefix("admin.")`. Die Implementierungen vergeben ohne andere Wahl die IDs 40 bis
 54 in der Reihenfolge der Tabelle (`admin.status` 40 bis `admin.config.set` 54, ohne
-`admin.privacy.*`), dazu `admin.privacy.export` 55 und `admin.privacy.delete` 56; eine
-Anwendung DARF andere wählen. `$describe` liefert für jede
+`admin.privacy.*`), dazu `admin.privacy.export` 55 und `admin.privacy.delete` 56,
+`admin.roots.info` 66 und `admin.roots.scope` 67 (0.80; 57–65 sind für `node.load.*`,
+`node.nat.*` und `node.relay.*` vergeben); eine Anwendung DARF andere wählen. `$describe` liefert für jede
 Admin-Methode `desc`, `args`, bei Streams `item`, und `result` (7.2); die Schemas stehen
 in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben Bytes.
 `admin.config.set` nimmt ein `struct` mit `mode` (`open`/`closed`), `listen`, `limits`
@@ -1906,7 +1984,9 @@ von Root-IDs oder `null`, 0.79); jeder andere Schlüssel ist `unknown`.
 | `admin.peers` | 2 | `[live: bool]` | Items: `peer-info` (Anhang C); Ergebnis: Zahl der Items |
 | `admin.log` | 2 | `[since: uint, live: bool]` | Items: Einträge des Audit-Logs (9.3, `audit-entry`) ab `since` (Zeit in ms); Ergebnis: Zahl der Items |
 | `admin.roots.ls` | 0 | `[]` | `[* root-id]`: die Roots aus `node.json`, ohne den eigenen (8.1) |
-| `admin.roots.add` | 0 | `[root-id, ? root-pq-key]` | `null`, auch wenn der Root schon da ist; `root-pq-key` im Profil `pq` (11.4); passt der Root nicht zum Profil, `ERROR 400` |
+| `admin.roots.info` | 0 | `[]` | `[* root-info]` nach ID in Textform sortiert, ohne den eigenen; `scope` nur bei einem Root mit Bereich (8.12, seit 0.80) |
+| `admin.roots.add` | 0 | `[root-id, ? root-pq-key / null, ? scope]` | `null`, auch wenn der Root schon da ist; `root-pq-key` im Profil `pq` (11.4); passt der Root nicht zum Profil, `ERROR 400`. `scope` (seit 0.80) gilt nur für einen neuen Root, ein vorhandener bleibt, wie er ist; ein falscher Bereich `ERROR 400` |
+| `admin.roots.scope` | 0 | `[root-id, scope / null]` | `null`; setzt den Bereich (8.12), `null` entfernt ihn; `ERROR 404`, wenn der Root nicht in `node.json` steht, `ERROR 400` bei falschem Bereich mit den Befunden (seit 0.80) |
 | `admin.roots.remove` | 0 | `[root-id]` | `null`; eine ungültige Root-ID gibt `ERROR 400` (vor 404), `ERROR 404`, wenn er nicht in `node.json` steht |
 | `admin.groups.ls` | 0 | `[]` | `[* group]` nach Namen sortiert (`group` in Anhang C, 8.4) |
 | `admin.groups.set` | 0 | `[name, [* methode], [* präfix]]` | `null`; ersetzt die Gruppe ganz; ohne Methoden und Präfixe `ERROR 400` |
@@ -1945,7 +2025,9 @@ von Root-IDs oder `null`, 0.79); jeder andere Schlüssel ist `unknown`.
 - **Roots**: `admin.roots.add` und `.remove` ändern `roots` in `node.json`. Ein
   entfernter Root nimmt seine Tokens sofort aus dem Authorizer; seine Datei in
   `revocations/` bleibt liegen (11.4) und gilt wieder, wenn er zurückkommt. Den eigenen
-  Root (8.1) zeigt `admin.roots.ls` nicht, und `.remove` kann ihn nicht entfernen.
+  Root (8.1) zeigen `admin.roots.ls` und `.info` nicht, und `.remove` kann ihn nicht
+  entfernen. `admin.roots.scope` schreibt den Eintrag als Text bzw. Objekt (8.12) und
+  wirkt sofort; `admin.roots.ls` bleibt für ältere Werkzeuge und zeigt keine Bereiche.
 - **Gruppen**: `admin.groups.set` und `.remove` schreiben `access.datalog` neu (11.4).
   Steht in `node.json` kein `access`, legt der Knoten `access.datalog` neben
   `node.json` an und trägt es ein.
@@ -2011,7 +2093,8 @@ von Root-IDs oder `null`, 0.79); jeder andere Schlüssel ist `unknown`.
   `right_prefix`, `group_right` und `group_prefix` genügen dafür nicht. Der Authorizer
   setzt das selbst durch: Für diese Methoden gilt ohne `adminRemote` jeder Aufruf über
   das Netz als abgelehnt (`ERROR 403`), mit `adminRemote` nur die erste Policy aus 8.5
-  (`right($m)`). Über den lokalen Transport gilt der Schutz nicht.
+  (`right($m)`). Über den lokalen Transport gilt der Schutz nicht. Tokens eines Roots mit
+  Bereich erreichen diese Methoden nie (8.12).
 
 ### 11.2 Textformat für Tokens
 
@@ -2099,7 +2182,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | `true` | `true` oder `false`: im LAN auf Fragen nach der verdeckten ID antworten (2). In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
-| `roots` | nein | `[]` | Root-IDs in Textform (8.11), keine doppelt; im Profil `pq` keine aus `classic` |
+| `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.80), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
 | `metadata` | nein | `1` | Metadaten-Stufe 0–2 (5.3); Bits 0–1 der Features im HELLO |
 | `access` | nein | `null` | Pfad von `access.datalog` (8.4); `null` = keine lokalen Gruppenrechte |
@@ -2802,7 +2885,8 @@ keinen zentralen Load-Balancer.
     (Go `TrustGroupsFrom`, Rust `trust_groups_from`) schränkt sie ein; die Option kann die
     Liste aus `node.json` nur weiter einschränken (Schnittmenge). Leer heißt: kein Root
     bestätigt Gruppen. Vertraut der Aufrufer mehreren Roots ohne Einschränkung, weisen
-    Werkzeuge darauf hin, denn jeder davon kann Gruppen vergeben.
+    Werkzeuge darauf hin, denn jeder davon kann Gruppen vergeben; Roots mit Bereich (8.12)
+    zählen dafür nicht. Von einem Root mit Bereich zählen nur die Gruppen seines Bereichs.
   - **Verbindungen brauchen einen Authorizer**: Nur eine Verbindung mit `access` holt und
     prüft die Tokens der Gegenseite; ein Client ohne Knoten gibt `connect`/`dial` einen
     `access` mit den gewünschten Roots. Der Verteiler nimmt ihn aus der Verbindung und
@@ -3565,6 +3649,31 @@ Im Code geprüft (Ströme in `node call`, 0.68, 2026-12-21):
   Datei in Stücken, Duplex mit Antworten und Ergebnis, Notify kommt an; falsche
   Kombinationen von `--in`/`--out`, fehlende Datei; dasselbe verteilt mit `--balance`.
 
+Im Code geprüft (Bereich je Root, 0.80, 2026-12-22):
+- Konfiguration: `vectors/config.json` mit 85 Fällen (11 neu für `roots` mit Bereich: Text,
+  Objekt ohne `scope`, beide Listen, nur `groups`, leere Listen, `""` als Präfix mit
+  Warnung, doppelte ID in beiden Formen, unbekannter Schlüssel, falscher Name, 33 Präfixe,
+  kein Objekt), geprüfte Form gleich in TS, Go und Rust.
+- Authorizer: Vektoren aus `js/examples/authorizer-vectors.ts --scopes`: Methode im und
+  außerhalb des Bereichs, `right_prefix("")` nur im Bereich, Gruppe im und außerhalb,
+  eigener Fact im Token ohne Wirkung, leere Listen zugelassen, aber `403`,
+  `admin.roots.add` trotz `right(…)`, `adminRemote` und Präfix verboten, Bereich entfernen
+  wirkt sofort; gleiche Ergebnisse in allen drei Sprachen.
+- Admin-API in TS, Go und Rust über das Netz: Root mit Bereich hinzufügen, `admin.roots.info`,
+  Aufruf außerhalb `403`, ein Root mit Bereich erreicht `admin.roots.scope` nicht, Bereich
+  entfernen, `add` auf vorhandenen Root ändert nichts, `404`, `400` (falscher Name,
+  unbekannter Schlüssel), `node.json` nach BR1 geschrieben und nach Neustart wirksam.
+- Befehl: `node roots ls/add/scope` und `node check` (Warnung für `""`, Hinweis zählt nur
+  Roots ohne Bereich) gegen einen echten Knoten (`cli/tests/cli.rs`). App: Rust-Teil gegen
+  einen echten Knoten (`roots.info`, `roots.scope`), UI-Tests für Spalte, Bearbeiten und
+  Hinweis; die laufende App ist nicht von Hand geprüft.
+- Interop: Server in TS, Go und Rust mit einem Partner-Root mit Bereich als einzigem Root,
+  Beispiel aus 8.9 von jedem Client: mit allen Präfixen und der Gruppe erlaubt, ohne
+  `echo` scheitert `echo`, ohne die Gruppe scheitert `kontakte.put`, gleich in allen neun
+  Paaren (`interop/run.ts`); verteilter Aufruf `zone:ch` in allen drei Sprachen: ein
+  fremder Root mit Bereich `zone:us` bestätigt kein `zone:ch`, mit `zone:ch` schon
+  (`interop/balance.ts`).
+
 Im Code geprüft (Phase 4e, Schritt 4e.6 Gruppen und Zonen, 0.79, 2026-12-22):
 - Auswahl: `vectors/balance.json` mit 24 Auswahl- und 35 Lese-Fällen für `groups`
   (einfache und Und-Form, Vorgabe, Grund `groups`), gleich in TS, Go und Rust.
@@ -4208,8 +4317,11 @@ peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "i
 
 ; Admin-API, schreibender Teil (11.1)
 group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
+root-scope  = {"prefixes": [* tstr], "groups": [* tstr]}  ; 8.12, seit 0.80
+root-info   = {"id": root-id, ? "scope": root-scope}    ; admin.roots.info
 node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen": [* tstr],
-               "roots": [* tstr], "access": tstr / null, "limits": {* tstr => uint},
+               "roots": [* (tstr / {"id": tstr, "scope": root-scope})],  ; Objekt seit 0.80
+               "access": tstr / null, "limits": {* tstr => uint},
                "metadata": 0..2, "adminRemote": bool,
                ? "trustGroupsFrom": [* tstr] / null}      ; Werte wie in 11.4; seit 0.79
 
@@ -4267,6 +4379,19 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.79 → 0.80 (Bereich je Root)
+
+- **8.12** (neu): Bereich je Root aus Methoden-Präfixen und Gruppen; Prüfung der Methode im
+  Code, Gruppen als Konstanten in den Policies, nie Übernahme-Methoden, Zulassung
+  unverändert, sofort wirksam, nur lokal.
+- **8.1, 8.4, 8.5, 8.10**: Verweise auf 8.12. **13.5**: Gruppen nur im Bereich; Roots mit
+  Bereich zählen für den Hinweis „mehrere Roots“ nicht.
+- **11.1**: `admin.roots.info` (66) und `admin.roots.scope` (67); `admin.roots.add` mit
+  optionalem Bereich für einen neuen Root; Übernahme-Schutz für Roots mit Bereich.
+- **11.4**: `roots` mit Objekten und ihren Fehlern.
+- **Anhang C**: `root-scope`, `root-info`, `node-config.roots`.
+- **A.5**: Prüfung „Bereich je Root“.
 
 ### 0.78 → 0.79 (Gruppen und Zonen, Schritt 4e.6)
 
