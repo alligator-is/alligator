@@ -503,3 +503,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   8 Verbindungsversuche zugleich (`limits.dials`) und 10 pro Minute an dieselbe IP
   (`limits.dialsPerIp`); eigene Verbindungen zählen für `connections`. Höchstens 10 Abrufe
   statischer Schlüssel pro IP und Minute. SPEC 0.101.
+- Verbindungsmanager, Schritt 4f.5 (Dauerhafte Peers): Peers aus `connect.keep` (Peer-ID oder
+  Ticket, höchstens 16) baut der Knoten beim Start auf, hält sie mit `node.conn.hold` offen,
+  ohne im Leerlauf Bytes zu senden, und verbindet sie nach einem Verlust von selbst neu.
+  `"connect": false` schaltet die Suche ab. Neue Grenze `limits.holds`. `admin.status` und
+  `alligator node status` zeigen die dauerhaften Peers, die App eine Kachel dafür.
+  Reservierungen bei Relays laufen über den Verbindungsmanager. SPEC 0.102.
