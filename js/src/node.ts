@@ -14,7 +14,7 @@ import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqK
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, type InviteConfig, listenHostPort, type LoadedNode } from "./config.ts";
-import { createInviteHook, createInviteWaiting, type InviteWaiting, loadInviteRoot } from "./invites.ts";
+import { createInviteHook, createInviteWaiting, type InviteWaiting, loadInviteRoot, refreshKnownPeers } from "./invites.ts";
 import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
 import { createIdentity, type Identity, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { Limits } from "./limits.ts";
@@ -97,20 +97,39 @@ export function loadHeldRoot(dir: string, ref: Uint8Array): Uint8Array | undefin
 }
 
 /**
- * Companion file `held/<token-ref>.from` (PLANUNG IR5): `<peer-id> <unix-s>` with the node
- * that issued the token through an invitation and when it came; B renews it there (EL17).
+ * Content of `held/<token-ref>.from` (PLANUNG IR5, IG9): the node that issued the token
+ * through an invitation, when it came, the other own devices of that node (EL23) and those of
+ * them reported lost (EL25).
  */
-export function saveHeldFrom(dir: string, ref: Uint8Array, from: { peer: Uint8Array; at: number }): void {
+export type HeldFrom = { peer: Uint8Array; at: number; devices?: Uint8Array[]; lost?: Uint8Array[] };
+
+/**
+ * Companion file `held/<token-ref>.from`: a line `<peer-id> <unix-s>`, then optionally
+ * `devices <peer-id>…` and `lost <peer-id>…`, each with a line end; B renews the token there
+ * (EL17, EL24).
+ */
+export function saveHeldFrom(dir: string, ref: Uint8Array, from: HeldFrom): void {
 	mkdirSync(dir, { recursive: true });
 	const file = join(dir, `${toHex(ref)}.from`);
-	writeFileSync(file + ".tmp", `${peerIdText(from.peer)} ${from.at}\n`, { mode: 0o600 });
+	let text = `${peerIdText(from.peer)} ${from.at}\n`;
+	if (from.devices?.length) text += `devices ${from.devices.map(peerIdText).join(" ")}\n`;
+	if (from.lost?.length) text += `lost ${from.lost.map(peerIdText).join(" ")}\n`;
+	writeFileSync(file + ".tmp", text, { mode: 0o600 });
 	renameSync(file + ".tmp", file);
 }
 
-export function loadHeldFrom(dir: string, ref: Uint8Array): { peer: Uint8Array; at: number } | undefined {
+export function loadHeldFrom(dir: string, ref: Uint8Array): HeldFrom | undefined {
 	try {
-		const m = /^(\S+) (\d+)\n?$/.exec(readFileSync(join(dir, `${toHex(ref)}.from`), "utf8"));
-		return m ? { peer: parsePeerIdText(m[1]!), at: Number(m[2]) } : undefined;
+		const lines = readFileSync(join(dir, `${toHex(ref)}.from`), "utf8").split("\n").filter((l) => l !== "");
+		const m = /^(\S+) (\d+)$/.exec(lines[0] ?? "");
+		if (!m) return undefined;
+		const from: HeldFrom = { peer: parsePeerIdText(m[1]!), at: Number(m[2]) };
+		for (const l of lines.slice(1)) {
+			const [k, ...ps] = l.split(" ");
+			if (k === "devices") from.devices = ps.map(parsePeerIdText);
+			else if (k === "lost") from.lost = ps.map(parsePeerIdText);
+		}
+		return from;
 	} catch {
 		return undefined;
 	}
@@ -201,6 +220,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	};
 	// $invite only on nodes with invite (PLANUNG EL9)
 	if (c.invite && inviteRoot) setup.rpc.invite = createInviteHook(setup);
+	refreshKnownPeers(setup);
 	return setup;
 }
 
@@ -208,7 +228,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
  * Keeps an own token of a foreign root in `held/` with `.root` (EL16), with `from` also
  * `.from` (IR5); returns its ref.
  */
-export function keepForeignToken(n: NodeSetup, rootId: Uint8Array, b: TokenBundle, from?: { peer: Uint8Array; at: number }): Uint8Array {
+export function keepForeignToken(n: NodeSetup, rootId: Uint8Array, b: TokenBundle, from?: HeldFrom): Uint8Array {
 	const ref = tokenRef(b.token);
 	const dir = heldDir(n.path);
 	if (!n.held.some((x) => equalBytes(tokenRef(x.token), ref))) {

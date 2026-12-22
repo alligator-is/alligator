@@ -424,3 +424,11 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   wenn eine Verbindung dorthin offen ist (`renewInvites` / `RenewInvites` /
   `renew_invites` von Hand). Getestet in allen 9 Sprachpaaren und beiden Profilen.
   SPEC 0.86.
+- Eigene Geräte (Phase 4c): Eine Einladung mit `device` tauscht die Einladungs-Roots
+  zweier eigener Geräte; jedes behält seinen eigenen Root. Eingeladene erfahren die
+  übrigen Geräte (`devices`), rufen auch dort auf und erneuern dort, wenn das einladende
+  Gerät fehlt. Ein Widerruf auf einem Gerät gilt auf allen; „Gerät verloren“
+  (`admin.invites.lost`) entfernt dessen Root, widerruft und meldet es den übrigen
+  Geräten und den Kontakten, die ihr Gegen-Token zurückziehen. `admin.invites.devices`
+  zeigt die Geräte. Getestet mit drei Knoten in drei Sprachkombinationen und beiden
+  Profilen. SPEC 0.87.

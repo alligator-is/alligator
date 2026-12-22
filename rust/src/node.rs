@@ -126,29 +126,57 @@ pub fn keep_foreign_token(
     Ok(r)
 }
 
-/// Writes `held/<token-ref>.from` with the node that issued the token through an invitation
-/// and when it came (PLANUNG IR5): `<peer-id> <unix-s>`.
-pub fn save_held_from(
-    path: &Path,
-    r: &[u8],
-    from: &crate::identity::PeerId,
-    at: u64,
-) -> std::io::Result<()> {
-    let text = format!("{} {at}\n", crate::identity::peer_id_text(from));
+/// `held/<token-ref>.from` (PLANUNG IR5, IG3): the node that issued the token through an
+/// invitation, when it came, its other own devices and those of them reported lost.
+#[derive(Clone, Debug)]
+pub struct HeldFrom {
+    pub peer: crate::identity::PeerId,
+    pub at: u64,
+    pub devices: Vec<crate::identity::PeerId>,
+    pub lost: Vec<crate::identity::PeerId>,
+}
+
+/// Writes `held/<token-ref>.from`: `<peer-id> <unix-s>`, then `devices …` and `lost …`.
+pub fn save_held_from(path: &Path, r: &[u8], f: &HeldFrom) -> std::io::Result<()> {
+    use crate::identity::peer_id_text;
+    let mut text = format!("{} {}\n", peer_id_text(&f.peer), f.at);
+    for (k, ps) in [("devices", &f.devices), ("lost", &f.lost)] {
+        if !ps.is_empty() {
+            let list: Vec<String> = ps.iter().map(peer_id_text).collect();
+            text += &format!("{k} {}\n", list.join(" "));
+        }
+    }
     write_atomic(
         &held_dir(path).join(format!("{}.from", hex(r))),
         text.as_bytes(),
     )
 }
 
-/// Reads `held/<token-ref>.from` (EL17).
-pub fn load_held_from(path: &Path, r: &[u8]) -> Option<(crate::identity::PeerId, u64)> {
+/// Reads `held/<token-ref>.from` (EL17, EL23).
+pub fn load_held_from(path: &Path, r: &[u8]) -> Option<HeldFrom> {
+    use crate::identity::parse_peer_id_text;
     let text = std::fs::read_to_string(held_dir(path).join(format!("{}.from", hex(r)))).ok()?;
-    let (p, at) = text.strip_suffix('\n').unwrap_or(&text).split_once(' ')?;
-    Some((
-        crate::identity::parse_peer_id_text(p).ok()?,
-        at.parse().ok()?,
-    ))
+    let mut lines = text.split('\n').filter(|l| !l.is_empty());
+    let (p, at) = lines.next()?.split_once(' ')?;
+    let mut f = HeldFrom {
+        peer: parse_peer_id_text(p).ok()?,
+        at: at.parse().ok()?,
+        devices: Vec::new(),
+        lost: Vec::new(),
+    };
+    for l in lines {
+        let mut parts = l.split(' ');
+        let k = parts.next()?;
+        let ps = parts
+            .map(|t| parse_peer_id_text(t).ok())
+            .collect::<Option<Vec<_>>>()?;
+        match k {
+            "devices" => f.devices = ps,
+            "lost" => f.lost = ps,
+            _ => {}
+        }
+    }
+    Some(f)
 }
 
 /// Reads the root ID from `held/<token-ref>.root`.
@@ -346,6 +374,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     if setup.invite.is_some() && setup.invite_root.is_some() {
         setup.invite_hook = Some(crate::invites::create_invite_hook(&setup));
     }
+    crate::invites::refresh_known_peers(&crate::invites::invite_shared(&setup));
     Ok(setup)
 }
 

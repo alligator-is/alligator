@@ -346,6 +346,12 @@ function clearPeerCache(az: Authorizer, p: string): void {
 	for (const k of az.cache.keys()) if (k.startsWith(p + "/")) az.cache.delete(k);
 }
 
+/** Root ID of a valid token the peer has presented, by its ref (EL24). */
+export function peerTokenRoot(az: Authorizer, peer: Uint8Array, ref: Uint8Array): Uint8Array | undefined {
+	const r = toHex(ref);
+	return az.peers.get(toHex(peer))?.find((x) => x.ref === r)?.root;
+}
+
 /** Number of tokens a peer has presented. */
 export function peerTokenCount(az: Authorizer, peer: Uint8Array): number {
 	return az.peers.get(toHex(peer))?.length ?? 0;

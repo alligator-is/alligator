@@ -208,6 +208,9 @@ pub struct Access {
     /// Deadline until admission.
     pub admission: Duration,
     conns: Mutex<HashMap<Vec<u8>, usize>>,
+    /// Peers admitted without a token: own devices and inviting nodes (PLANUNG IG9). They get
+    /// no rights by this.
+    pub known: Mutex<std::collections::HashSet<Vec<u8>>>,
 }
 
 /// Access in closed mode with store and deadline; `open` switches on open mode.
@@ -223,6 +226,7 @@ pub fn create_access(
         store: Mutex::new(store),
         admission,
         conns: Mutex::new(HashMap::new()),
+        known: Mutex::default(),
     })
 }
 

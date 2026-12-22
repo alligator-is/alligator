@@ -381,17 +381,34 @@ fn roots_add(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
         Some(_) => return Err(bad("root-pq-key must be bstr")),
     };
     let groups = c.args.get(2).map(root_groups_arg).transpose()?;
+    if !add_node_root(&x.path, &x.access, &x.revocations, n, &id, pq_key, groups)? {
+        return Err(bad("root does not match the profile"));
+    }
+    Ok(Value::Null)
+}
+
+/// Trusts a root at run time and in node.json (`admin.roots.add`, own devices EL23):
+/// authorizer, `roots/<id>.pq`, revocations. `false` if the ID does not match the profile.
+pub fn add_node_root(
+    path: &Path,
+    access: &Access,
+    revocations: &Mutex<RevocationStore>,
+    n: &mut NodeAdmin,
+    id: &[u8],
+    pq_key: Option<Vec<u8>>,
+    groups: Option<Vec<String>>,
+) -> Result<bool, CallError> {
     {
-        let mut az = x.access.authorizer.lock().unwrap();
-        if !add_root(&mut az, &id) {
-            return Err(bad("root does not match the profile"));
+        let mut az = access.authorizer.lock().unwrap();
+        if !add_root(&mut az, id) {
+            return Ok(false);
         }
         if let Some(g) = &groups {
-            set_root_groups(&mut az, &id, g);
+            set_root_groups(&mut az, id, g);
         }
     }
-    let t = root_id_text(&id);
-    update_node_json(&x.path, |raw| {
+    let t = root_id_text(id);
+    update_node_json(path, |raw| {
         let mut roots = raw
             .get("roots")
             .and_then(J::as_array)
@@ -413,8 +430,7 @@ fn roots_add(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     })?;
     if let Some(k) = &pq_key {
         let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();
-        let file = x
-            .path
+        let file = path
             .parent()
             .unwrap_or(Path::new("."))
             .join("roots")
@@ -422,18 +438,18 @@ fn roots_add(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
         write_atomic(&file, k).map_err(|e| internal(&e.to_string()))?;
     }
     let ids = add_revocation_root(
-        &mut x.revocations.lock().unwrap(),
+        &mut revocations.lock().unwrap(),
         RevocationRootConfig {
-            root_id: id.clone(),
+            root_id: id.to_vec(),
             root_pq_key: pq_key,
         },
         now_secs(),
     );
-    revoke(&mut x.access.authorizer.lock().unwrap(), &ids);
-    if !n.roots.contains(&id) {
-        n.roots.push(id);
+    revoke(&mut access.authorizer.lock().unwrap(), &ids);
+    if !n.roots.iter().any(|r| r == id) {
+        n.roots.push(id.to_vec());
     }
-    Ok(Value::Null)
+    Ok(true)
 }
 
 fn roots_remove(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
@@ -443,7 +459,20 @@ fn roots_remove(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     if !read_config(&x.path)?.roots.iter().any(|e| e.id == t) {
         return Err(call_error(CODE_NOT_FOUND, Some("root not in node.json")));
     }
-    update_node_json(&x.path, |raw| {
+    remove_node_root(&x.path, &x.access, &x.revocations, n, &id)?;
+    Ok(Value::Null)
+}
+
+/// Stops trusting a root (`admin.roots.remove`, lost device EL25): its tokens go at once.
+pub fn remove_node_root(
+    path: &Path,
+    access: &Access,
+    revocations: &Mutex<RevocationStore>,
+    n: &mut NodeAdmin,
+    id: &[u8],
+) -> Result<(), CallError> {
+    let t = root_id_text(id);
+    update_node_json(path, |raw| {
         let mut roots = raw
             .get("roots")
             .and_then(J::as_array)
@@ -452,10 +481,10 @@ fn roots_remove(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
         roots.retain(|r| root_entry_text(r) != Some(t.clone()));
         raw.insert("roots".into(), J::Array(roots));
     })?;
-    remove_root(&mut x.access.authorizer.lock().unwrap(), &id);
-    remove_revocation_root(&mut x.revocations.lock().unwrap(), &id);
-    n.roots.retain(|r| *r != id);
-    Ok(Value::Null)
+    remove_root(&mut access.authorizer.lock().unwrap(), id);
+    remove_revocation_root(&mut revocations.lock().unwrap(), id);
+    n.roots.retain(|r| r != id);
+    Ok(())
 }
 
 fn set_groups(x: &Ctx, n: &mut NodeAdmin, facts: Vec<AccessFact>) -> R {

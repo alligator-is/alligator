@@ -1160,8 +1160,12 @@ function allowed(c: RpcConn, m: ServiceMethod, args: Value[]): boolean {
 const isLoadName = (name: string) => name === "node.load.get" || name === "node.load.watch";
 /** node.nat.* is open to every admitted peer (13.2); same test as isNatMethod in nat.ts. */
 const isNatName = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback" || name === "node.nat.punch" || name === "node.nat.sync";
-/** Open to every admitted peer: node.nat.* (13.2) and node.invite.renew (EL17). */
-const isFreeName = (name: string) => isNatName(name) || name === "node.invite.renew";
+/**
+ * Open to every admitted peer, the method checks the caller itself: node.nat.* (13.2),
+ * node.invite.renew (EL17), node.devices.revoke/lost and node.invite.gone (EL24, EL25).
+ */
+const FREE_NAMES = new Set(["node.invite.renew", "node.devices.revoke", "node.devices.lost", "node.invite.gone"]);
+const isFreeName = (name: string) => isNatName(name) || FREE_NAMES.has(name);
 
 /**
  * May the peer call `node.load.*` (13.5, PLANUNG L10)? With its own right, or when it may call at
@@ -1192,7 +1196,7 @@ function startAccess(c: RpcConn): void {
 	if (!c.admitted) {
 		c.admitExpire = () => {
 			c.helloLoading = false;
-			if (peerTokenCount(a.authorizer, c.peer!) > 0) return admit(c);
+			if (admissible(a, c.peer!)) return admit(c);
 			if (c.sc.initiator) return refuse(c); // own connection: stays open, CALLs get 403
 			auditConn(c, "rejected", "admission");
 			closeRpc(c);
@@ -1210,7 +1214,7 @@ function startAccess(c: RpcConn): void {
 	}
 	void loadTokens(c, refs).then(() => {
 		c.helloLoading = false;
-		if (peerTokenCount(a.authorizer, c.peer!) > 0) admit(c);
+		if (admissible(a, c.peer!)) admit(c);
 		if (c.admitted) {
 			if (c.admitTimer) clearTimeout(c.admitTimer);
 			flushPending(c);
@@ -1244,7 +1248,15 @@ function admit(c: RpcConn): void {
  * itself (counter-token of an invitation, PLANUNG IC4); otherwise nothing changes.
  */
 export function admitIfTokens(c: RpcConn): void {
-	if (c.access && c.peer && peerTokenCount(c.access.authorizer, c.peer) > 0) admit(c);
+	if (c.access && c.peer && admissible(c.access, c.peer)) admit(c);
+}
+
+/**
+ * Admitted (8.10): with a token, or as a known peer of the invitations (PLANUNG IG9: the
+ * inviting node and its own devices, own devices), then without rights.
+ */
+function admissible(a: Access, peer: Uint8Array): boolean {
+	return peerTokenCount(a.authorizer, peer) > 0 || (a.known?.has(toHex(peer)) ?? false);
 }
 
 /** Longest rest of the admission deadline during `$invite` (EL12, confirmation by a human). */
@@ -1280,7 +1292,7 @@ async function inviteAnswer(c: RpcConn, args: Value[], signal?: AbortSignal): Pr
 		if (a && !c.closed) {
 			const res = addToken(a.authorizer, c.peer!, r.bundle);
 			if (res === "ok") storePut(a.store, r.bundle);
-			if (peerTokenCount(a.authorizer, c.peer!) > 0) admit(c);
+			if (admissible(a, c.peer!)) admit(c);
 		}
 		return r.value;
 	} finally {
@@ -1356,7 +1368,7 @@ async function presentAnswer(c: RpcConn, args: Value[]): Promise<Value> {
 	if (args.length !== 1 || !Array.isArray(refs) || !refs.every((r) => r instanceof Uint8Array && r.length === 16)) throw callError(CODE.badRequest, "list of token-refs expected");
 	if (!c.access || !c.peer) return null;
 	await loadTokens(c, refs as Uint8Array[]);
-	if (peerTokenCount(c.access.authorizer, c.peer) > 0) admit(c);
+	if (admissible(c.access, c.peer)) admit(c);
 	return null;
 }
 

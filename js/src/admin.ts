@@ -203,7 +203,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.invites.accept": {
 		desc: "redeem an invitation of another node; the token goes to held/",
 		args: tuple(strS("invite-text"), { t: "array", items: { t: "str" }, max: MAX_INVITE_GROUPS, opt: true, desc: "back-groups" }),
-		result: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, ref: { t: "bytes" }, sas: { t: "str" }, back: { t: "bool" } } },
+		result: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, ref: { t: "bytes" }, sas: { t: "str" }, back: { t: "bool" }, device: { t: "bool" } } },
 	},
 	"admin.invites.pending": {
 		desc: "redemptions waiting for confirmation; with live, new and ended ones follow",
@@ -213,6 +213,16 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	},
 	"admin.invites.confirm": { desc: "confirm or decline a waiting redemption", args: tuple(strS("id"), bytesS("peer-id"), { t: "bool", desc: "ok" }), result: NULL },
 	"admin.invites.root": { desc: "invitation root for other nodes", args: tuple(), result: tuple(bytesS("root-id"), bytesS("root-pq-key", true)) },
+	"admin.invites.lost": {
+		desc: "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told",
+		args: tuple(bytesS("peer-id")),
+		result: { t: "struct", fields: { revoked: { t: "uint" }, waiting: { t: "uint" } } },
+	},
+	"admin.invites.devices": {
+		desc: "own devices",
+		args: tuple(),
+		result: { t: "array", items: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, lost: { t: "bool" }, waiting: { t: "uint" } } } },
+	},
 	"admin.config.set": {
 		desc: "change settings; takes effect after restart",
 		args: tuple({
@@ -410,6 +420,36 @@ function saveAccess(n: NodeSetup): void {
 	if (cfg.access === null) updateNodeJson(n.path, (raw) => (raw.access = name));
 }
 
+/**
+ * Trusts a root at run time and in node.json (admin.roots.add, own devices EL23): authorizer,
+ * `roots/<id>.pq`, revocations. `false` if the ID does not match the profile.
+ */
+export function addNodeRoot(n: NodeSetup, id: Uint8Array, pqKey?: Uint8Array, groups?: string[]): boolean {
+	const text = rootIdText(id);
+	if (!addRoot(n.authorizer, id, pqKey, groups)) return false;
+	updateNodeJson(n.path, (raw) => {
+		const roots = Array.isArray(raw.roots) ? (raw.roots as unknown[]) : [];
+		const i = roots.findIndex((r) => entryText(r) === text);
+		if (i < 0) roots.push(groups ? { id: text, groups } : text);
+		else if (groups) roots[i] = { id: text, groups };
+		raw.roots = roots;
+	});
+	if (pqKey) writeAtomic(join(dirname(n.path), "roots", `${toHex(id)}.pq`), pqKey);
+	const store = n.rpc.revocations;
+	if (store) revoke(n.authorizer, addRevocationRoot(store, { rootId: id, rootPqKey: pqKey }));
+	if (!n.roots.some((r) => equalBytes(r, id))) n.roots.push(id.slice());
+	return true;
+}
+
+/** Stops trusting a root (admin.roots.remove, lost device EL25): its tokens go at once. */
+export function removeNodeRoot(n: NodeSetup, id: Uint8Array): void {
+	const text = rootIdText(id);
+	updateNodeJson(n.path, (raw) => (raw.roots = (Array.isArray(raw.roots) ? (raw.roots as unknown[]) : []).filter((r) => entryText(r) !== text)));
+	removeRoot(n.authorizer, id);
+	if (n.rpc.revocations) removeRevocationRoot(n.rpc.revocations, id);
+	n.roots = n.roots.filter((r) => !equalBytes(r, id));
+}
+
 /** The writing methods of the admin API for a node from node.json. */
 export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_WRITE_IDS, number> = ADMIN_WRITE_IDS): ServiceMethod[] {
 	const az = n.authorizer;
@@ -441,24 +481,12 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				const id = bytesArg(c.args[0], "root-id");
 				const pqKey = c.args[1] === undefined || c.args[1] === null ? undefined : bytesArg(c.args[1], "root-pq-key");
 				const groups = c.args[2] === undefined ? undefined : rootGroupsArg(c.args[2]);
-				let text: string;
 				try {
-					text = rootIdText(id);
-					parseRootIdText(text);
+					parseRootIdText(rootIdText(id));
 				} catch {
 					throw bad("not a valid root ID");
 				}
-				if (!addRoot(az, id, pqKey, groups)) throw bad("root does not match the profile");
-				updateNodeJson(n.path, (raw) => {
-					const roots = Array.isArray(raw.roots) ? (raw.roots as unknown[]) : [];
-					const i = roots.findIndex((r) => entryText(r) === text);
-					if (i < 0) roots.push(groups ? { id: text, groups } : text);
-					else if (groups) roots[i] = { id: text, groups };
-					raw.roots = roots;
-				});
-				if (pqKey) writeAtomic(join(dirname(n.path), "roots", `${toHex(id)}.pq`), pqKey);
-				if (store) revoke(az, addRevocationRoot(store, { rootId: id, rootPqKey: pqKey }));
-				if (!n.roots.some((r) => equalBytes(r, id))) n.roots.push(id.slice());
+				if (!addNodeRoot(n, id, pqKey, groups)) throw bad("root does not match the profile");
 				return null;
 			},
 		},
@@ -477,10 +505,7 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 					throw bad("not a valid root ID");
 				}
 				if (!cfg.roots.some((e) => rootEntryId(e) === text)) throw callError(CODE.notFound, "root not in node.json");
-				updateNodeJson(n.path, (raw) => (raw.roots = (raw.roots as unknown[]).filter((r) => entryText(r) !== text)));
-				removeRoot(az, id);
-				if (store) removeRevocationRoot(store, id);
-				n.roots = n.roots.filter((r) => !equalBytes(r, id));
+				removeNodeRoot(n, id);
 				return null;
 			},
 		},

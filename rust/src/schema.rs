@@ -544,7 +544,7 @@ pub fn admin_describe(name: &str) -> Option<Value> {
         "admin.invites.accept" => {
             json!({"desc": "redeem an invitation of another node; the token goes to held/",
             "args": tuple(vec![str_("invite-text"), json!({"t": "array", "items": {"t": "str"}, "max": crate::invites::MAX_INVITE_GROUPS, "opt": true, "desc": "back-groups"})]),
-            "result": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "ref": {"t": "bytes"}, "sas": {"t": "str"}, "back": {"t": "bool"}}}})
+            "result": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "ref": {"t": "bytes"}, "sas": {"t": "str"}, "back": {"t": "bool"}, "device": {"t": "bool"}}}})
         }
         "admin.invites.pending" => {
             json!({"desc": "redemptions waiting for confirmation; with live, new and ended ones follow",
@@ -556,6 +556,13 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             json!({"desc": "invitation root for other nodes", "args": tuple(vec![]),
             "result": tuple(vec![bytes("root-id"), json!({"t": "bytes", "opt": true, "desc": "root-pq-key"})])})
         }
+        "admin.invites.lost" => {
+            json!({"desc": "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told",
+            "args": tuple(vec![bytes("peer-id")]),
+            "result": {"t": "struct", "fields": {"revoked": {"t": "uint"}, "waiting": {"t": "uint"}}}})
+        }
+        "admin.invites.devices" => json!({"desc": "own devices", "args": tuple(vec![]),
+            "result": {"t": "array", "items": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "lost": {"t": "bool"}, "waiting": {"t": "uint"}}}}}),
         "admin.config.get" => json!({"desc": "settings from node.json with defaults",
             "args": tuple(vec![]), "result": {"t": "map"}}),
         "admin.config.set" => json!({"desc": "change settings; takes effect after restart",

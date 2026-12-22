@@ -466,6 +466,15 @@ pub fn tokens_per_peer(az: &Authorizer) -> usize {
     az.limits.tokens_per_peer
 }
 
+/// Root of a stored token of the peer by its ref (own devices, EL24).
+pub fn peer_token_root(az: &Authorizer, peer: &[u8], r: &[u8]) -> Option<Vec<u8>> {
+    az.peers
+        .get(peer)?
+        .iter()
+        .find(|t| t.token_ref == r)
+        .map(|t| t.root.clone())
+}
+
 /// Number of tokens a peer has presented.
 pub fn peer_token_count(az: &Authorizer, peer: &[u8]) -> usize {
     az.peers.get(peer).map_or(0, Vec::len)

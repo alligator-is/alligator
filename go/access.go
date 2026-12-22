@@ -189,6 +189,26 @@ type Access struct {
 
 	mu    sync.Mutex
 	conns map[string]int
+	// known: peers admitted without a token, as hex (own devices and inviting nodes,
+	// PLANUNG IG9); they get no rights by this.
+	known map[string]bool
+}
+
+// setKnownPeers replaces the peers admitted without a token (IG9).
+func setKnownPeers(a *Access, peers map[string]bool) {
+	a.mu.Lock()
+	a.known = peers
+	a.mu.Unlock()
+}
+
+// admissible: the peer has a token, or is known (8.10, IG9).
+func admissible(a *Access, peer []byte) bool {
+	if PeerTokenCount(a.Authorizer, peer) > 0 {
+		return true
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.known[hex.EncodeToString(peer)]
 }
 
 // accessOpened counts an open connection of the peer.
@@ -274,7 +294,7 @@ func startAccess(c *RPCConn) {
 				flushPending(c) // a token revoked later gives 403 (8.10), no disconnect
 				return
 			}
-			if PeerTokenCount(a.Authorizer, peer) > 0 {
+			if admissible(a, peer) {
 				admit(c)
 			} else if c.SC.Initiator {
 				refuse(c) // own connection: stays open, CALLs get 403
@@ -297,7 +317,7 @@ func startAccess(c *RPCConn) {
 		c.mu.Lock()
 		c.helloLoad = false
 		c.mu.Unlock()
-		if PeerTokenCount(a.Authorizer, peer) > 0 {
+		if admissible(a, peer) {
 			admit(c)
 		}
 		flushPending(c)
@@ -324,7 +344,7 @@ func refuse(c *RPCConn) {
 // admitIfTokens admits the peer of c if the authorizer has a token of it, e.g. one the node
 // added itself (counter-token of an invitation, PLANUNG IC4); otherwise nothing changes.
 func admitIfTokens(c *RPCConn) {
-	if a := c.cfg.Access; a != nil && PeerTokenCount(a.Authorizer, []byte(c.Peer)) > 0 {
+	if a := c.cfg.Access; a != nil && admissible(a, []byte(c.Peer)) {
 		admit(c)
 	}
 }
@@ -477,7 +497,7 @@ func presentAnswer(ctx context.Context, c *RPCConn, args []any) (any, error) {
 		return nil, nil
 	}
 	loadTokens(ctx, c, refs)
-	if PeerTokenCount(a.Authorizer, []byte(c.Peer)) > 0 {
+	if admissible(a, []byte(c.Peer)) {
 		admit(c)
 	}
 	return nil, nil
@@ -603,7 +623,7 @@ func inviteAnswer(ctx context.Context, c *RPCConn, args []any) (any, error) {
 		if AddToken(a.Authorizer, []byte(c.Peer), b) == "ok" && a.Store != nil {
 			StorePut(a.Store, b)
 		}
-		if PeerTokenCount(a.Authorizer, []byte(c.Peer)) > 0 {
+		if admissible(a, []byte(c.Peer)) {
 			admit(c)
 		}
 	}
