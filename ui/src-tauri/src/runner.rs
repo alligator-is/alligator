@@ -480,13 +480,16 @@ pub fn node_stop(r: &Runner, id: u32) -> Result<(), AppError> {
     };
     match handle {
         // forwardings at the router are deleted in the background (D7)
-        Handle::Rust(n) => match tokio::runtime::Handle::try_current() {
-            Ok(rt) => {
-                close_node(&n);
-                rt.spawn(async move { stop_node(&n).await });
-            }
-            Err(_) => close_node(&n),
-        },
+        Handle::Rust(n) => {
+            // closing the node's connections starts tasks (connection manager, going away): it
+            // needs a Tokio runtime, also from the tray menu and at the end of the app, which run
+            // on the main thread without one (that was an abort of the whole app)
+            let rt = tokio::runtime::Handle::try_current()
+                .unwrap_or_else(|_| tauri::async_runtime::handle().inner().clone());
+            let _in = rt.enter();
+            close_node(&n);
+            rt.spawn(async move { stop_node(&n).await });
+        }
         Handle::Child(c) => {
             let mut c = c.lock().unwrap();
             let _ = c.kill();
@@ -584,6 +587,10 @@ pub struct InitInput {
     /// Content of `access.datalog` (a commented template in the UI's language).
     #[serde(rename = "accessTemplate", default)]
     pub access_template: String,
+    /// An invitation with `net` (PLANUNG 68.6 "Einem Netz beitreten"): app key and profile
+    /// come from it, so the UI never sees the key; `appKey` and `profile` are then ignored.
+    #[serde(default)]
+    pub invite: Option<String>,
 }
 
 /// Creates a node like `alligator node init`: `node.seed` (new random seed, only readable
@@ -603,10 +610,21 @@ pub fn node_init(input: &InitInput) -> Result<String, AppError> {
     if !there.is_empty() {
         return Err(app_error("nodeFilesExist", &[("files", &there.join(", "))]));
     }
-    let app_key = input.app_key.trim();
+    let from_invite = match input.invite.as_deref().map(str::trim) {
+        Some(t) if !t.is_empty() => Some(crate::invites::invite_net(t)?),
+        _ => None,
+    };
+    let app_key = match &from_invite {
+        Some((net, _)) => net.as_str(),
+        None => input.app_key.trim(),
+    };
+    let profile = match &from_invite {
+        Some((_, p)) => Some(p.to_string()),
+        None => input.profile.clone(),
+    };
     let text = node_init_json(&NodeInit {
         app_key: (!app_key.is_empty()).then(|| app_key.to_string()),
-        profile: input.profile.clone(),
+        profile,
         listen: input
             .listen
             .iter()

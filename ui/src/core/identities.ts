@@ -5,6 +5,7 @@
  * tested headless; only the shell types reference React components.
  */
 import type { HwInfo, LoadInfo } from "../services/load.ts"
+import type { HeldInfo, InviteInspect } from "../services/invitations.ts"
 import type { ComponentType } from "react"
 import { createIdentity, type IDisposable } from "./service-container.ts"
 import type { Emitter, ReadonlyStore, Store } from "./store.ts"
@@ -372,6 +373,24 @@ export interface ISigningService {
 export const SigningServiceIdentity = createIdentity<ISigningService>("SigningService")
 
 // ---------------------------------------------------------------------------------------------------------
+// Invitations `ali1…` (SPEC 2, PLANUNG 68.6): reading one before it is redeemed, and links that open the app
+// ---------------------------------------------------------------------------------------------------------
+
+/** Reads invitations in the Rust part (the code stays there) and receives `alligator://` links (deep link). */
+export interface IInviteService {
+	/** Who invites, until when, the flags; with `own` (peer ID of the redeeming node) the comparison number. */
+	inspect(text: string, own?: string): Promise<InviteInspect>
+	/** What a token from an invitation allows the node with `node.json` at `node` (`ref`: token-ref as `hex:…`). */
+	heldInfo(node: string, ref: string): Promise<HeldInfo>
+	/** The last link that opened the app and is not handled yet; the view that takes it sets it back. */
+	readonly link: Store<string | undefined>
+	/** Brings the app's window to the front (a redemption waits for the person). */
+	front(): void
+}
+/** Identity of the {@link IInviteService}. */
+export const InviteServiceIdentity = createIdentity<IInviteService>("InviteService")
+
+// ---------------------------------------------------------------------------------------------------------
 // Running nodes from the app (SPEC 11, PLANUNG 61 step 5.4), all in the Rust part
 // ---------------------------------------------------------------------------------------------------------
 
@@ -397,7 +416,11 @@ export type UpdateInfo = { version: string, target: string, url: string | null, 
 /** A newer version found by `checkUpdate`. */
 export type FoundUpdate = { version: string, date: number, notes: string, size: number | null }
 /** A new node like `alligator node init`. */
-export type InitInput = { dir: string, appKey: string, profile: "pq" | "classic", listen: string[], roots: string[], accessTemplate: string }
+export type InitInput = {
+	dir: string, appKey: string, profile: "pq" | "classic", listen: string[], roots: string[], accessTemplate: string,
+	/** An invitation with `net`: app key and profile come from it in the Rust part (`appKey`, `profile` ignored). */
+	invite?: string,
+}
 
 /** Starts and stops nodes in the Rust part; reads, checks and writes `node.json`. */
 /** Kind of a path chooser. */

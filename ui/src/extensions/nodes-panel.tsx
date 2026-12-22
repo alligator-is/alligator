@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import {
 	Button, Caption1, Field, Input, makeStyles, Radio, RadioGroup, Switch, Text, tokens, Tooltip,
 } from "@fluentui/react-components"
-import { AddRegular, BroomRegular, ChevronDownRegular, ChevronRightRegular, DismissRegular, PlayRegular, PlugConnectedRegular, ServerRegular, StopRegular } from "@fluentui/react-icons"
+import { AddRegular, BroomRegular, ChevronDownRegular, ChevronRightRegular, DismissRegular, PlayRegular, PlugConnectedRegular, ServerRegular, StopRegular, TicketDiagonalRegular } from "@fluentui/react-icons"
 import { createStore, subscribeAll } from "../core/store.ts"
 import { nodeRows, samePath, toConnect, toDisconnect, type NodeRow } from "../services/node-rows.ts"
 import { lanOf, withLan } from "../services/lan.ts"
@@ -21,6 +21,8 @@ import { IdInput, IdText, SecretArea, SecretInput, idLabel, useHideIds } from ".
 import { NicknameServiceIdentity } from "../core/identities.ts"
 import { NODE_JSON, PathInput } from "./path-input.tsx"
 import { HelpButton } from "./help-view.tsx"
+import { acceptOpen, joinOpen } from "./invites-view.tsx"
+import { looksLikeInvite } from "../services/invitations.ts"
 
 const useStyles = makeStyles({
 	root: { display: "flex", flexDirection: "column", gap: "10px", padding: "10px" },
@@ -31,6 +33,10 @@ const useStyles = makeStyles({
 	ways: { display: "flex", gap: "4px", flexWrap: "wrap", paddingTop: "4px" },
 	switches: { display: "flex", flexDirection: "column", alignItems: "flex-start", paddingTop: "4px", marginLeft: "-8px" },
 	error: { color: tokens.colorPaletteRedForeground1 },
+	inviteBox: {
+		display: "flex", flexDirection: "column", gap: "8px", padding: "10px", borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground2,
+	},
+	inviteActions: { display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" },
 	list: { display: "flex", flexDirection: "column", gap: "2px" },
 	item: {
 		display: "flex", alignItems: "flex-start", gap: "8px", padding: "6px 8px", borderRadius: tokens.borderRadiusMedium,
@@ -232,20 +238,36 @@ function ConnectDevice({ onDone }: { onDone: () => void }) {
 		form.kind === "network" && form.appKey.trim() ? t("nodes.part.appKey") : "",
 	].filter(Boolean)
 	const missingKey = form.kind === "network" && !!form.ticket.trim() && !form.appKey.trim()
+	// a new invitation ali1… is accepted by an own node, not by the app (PLANUNG 68.6)
+	const newInvite = looksLikeInvite(invite)
 	return (
-		<div className={styles.form}>
-			<Field label={t("nodes.invitation")} hint={<>{t("nodes.invitationHint")} <HelpButton guide="connect" /></>}
-				validationState={invite.trim() && !parsed.ticket ? "error" : undefined}
-				validationMessage={invite.trim() && !parsed.ticket ? t("nodes.notInvitation") : undefined}>
-				<SecretArea value={invite} rows={3} label={t("nodes.invitation")} placeholder={t("nodes.invitationPlaceholder")} onChange={pasteInvite} />
-			</Field>
-			{found.length > 0 ? (
-				<Caption1 className={styles.hint}>
-					{t("nodes.found", { parts: found.join(" · ") })}{missingKey ? ` ${t("nodes.missingKey")}` : ""}
-				</Caption1>
-			) : null}
+		<div className={styles.form} data-connect-device="">
+			<div className={styles.inviteBox}>
+				<Caption1>{t("nodes.inviteNew")}</Caption1>
+				<div className={styles.inviteActions}>
+					<Button appearance="primary" icon={<TicketDiagonalRegular />} onClick={() => acceptOpen.set({})}>{t("accept.title")}</Button>
+					<Button onClick={() => joinOpen.set({})}>{t("join.title")}</Button>
+					<HelpButton guide="connect" />
+				</div>
+			</div>
 			<Button appearance="transparent" size="small" style={{ alignSelf: "flex-start", padding: 0 }} icon={more || missingKey ? <ChevronDownRegular /> : <ChevronRightRegular />} onClick={() => setMore(!more)}>{t("wizard.advanced")}</Button>
 			{more || missingKey ? <>
+				<Field label={t("nodes.invitation")} hint={<>{t("nodes.invitationHint")} <HelpButton guide="manual" /></>}
+					validationState={invite.trim() && !parsed.ticket && !newInvite ? "error" : undefined}
+					validationMessage={invite.trim() && !parsed.ticket && !newInvite ? t("nodes.notInvitation") : undefined}>
+					<SecretArea value={invite} rows={3} label={t("nodes.invitation")} placeholder={t("nodes.invitationPlaceholder")} onChange={pasteInvite} />
+				</Field>
+				{newInvite ? (
+					<div className={styles.inviteActions}>
+						<Caption1 className={styles.hint}>{t("nodes.isNewInvite")}</Caption1>
+						<Button size="small" icon={<TicketDiagonalRegular />} onClick={() => acceptOpen.set({ text: invite.trim() })}>{t("accept.title")}</Button>
+					</div>
+				) : null}
+				{found.length > 0 ? (
+					<Caption1 className={styles.hint}>
+						{t("nodes.found", { parts: found.join(" · ") })}{missingKey ? ` ${t("nodes.missingKey")}` : ""}
+					</Caption1>
+				) : null}
 				<Field label={t("nodes.ticket")}>
 					<SecretInput value={form.ticket} onChange={(_, d) => setForm({ kind: "network", ticket: d.value })} />
 				</Field>
@@ -271,12 +293,12 @@ function ConnectDevice({ onDone }: { onDone: () => void }) {
 				<Field label={t("nodes.local")} hint={t("nodes.localHint")}>
 					<PathInput kind="open" filter={NODE_JSON} value={form.node} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setForm({ kind: d.value.trim() ? "local" : "network", node: d.value })} onPick={(p) => setForm({ kind: "local", node: p })} />
 				</Field>
+				<div>
+					<Button appearance="primary" icon={<PlugConnectedRegular />} disabled={!target || busy} onClick={() => void connect()}>
+						{t("nodes.connect")}
+					</Button>
+				</div>
 			</> : null}
-			<div>
-				<Button appearance="primary" icon={<PlugConnectedRegular />} disabled={!target || busy} onClick={() => void connect()}>
-					{t("nodes.connect")}
-				</Button>
-			</div>
 		</div>
 	)
 }

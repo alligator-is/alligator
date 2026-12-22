@@ -10,9 +10,10 @@
  *    TS (module `hello`) and Go stopped and started again with their engine; each connects by itself.
  * 3. Managing over the local transport (details in the middle): roots, a config change; streams with
  *    files on TS; the QR ticket.
- * 4. Access: per node a group "verwalten" (prefix `admin.`) and an invitation for this app with it
- *    (and `hello` on TS), copied from the dialog.
- * 5. Connect a device: without permission refused; with the invitation connected, `admin.status`
+ * 4. Access: per node a group "verwalten" (prefix `admin.`) and a permission signed by hand for this app
+ *    with it (and `hello` on TS), copied from the dialog (More ways to invite → sign by hand; invitations
+ *    `ali1…` between two nodes are checked by `invite-check.ts`).
+ * 5. Connect a device (Advanced): without permission refused; with the connection code connected, `admin.status`
  *    and `hello` allowed, `admin.roots.*` 403 (takeover protection, SPEC 11.1).
  * 6. Access → Revoke: the three permissions; then every call over the open connections 403 (SPEC 8.10).
  * 7. The overview; everything closed, nodes stopped, root locked.
@@ -25,280 +26,19 @@
  * Nodes listen only on 127.0.0.1.
  */
 import assert from "node:assert/strict"
-import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
-import { TEXTS } from "../src/texts.ts"
+import { join } from "node:path"
+import { act, APP, appReady, appRunning, build, detectLang, exe, freePorts, head, helpShot, page, q, repo, restoreScheme, saveScheme, send, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
 
-const ui = join(dirname(fileURLToPath(import.meta.url)), "..")
-const repo = join(ui, "..")
-const exe = process.platform === "win32" ? ".exe" : ""
-const APP = join(repo, "target", "debug", `alligator-ui${exe}`)
 const GO_ENGINE = join(repo, "go", "bin", `alligator-node${exe}`)
 const TS_ENGINE = join(repo, "js", "src", "bin", "node.ts")
-const PORT = 9339
 const PASSPHRASE = "abnahme-passphrase-5.6"
 const APP_KEY = "abnahme"
 
 const argv = process.argv.slice(2)
 const opt = (name: string) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined }
 const profiles = (opt("--profile") ? [opt("--profile")] : ["pq", "classic"]) as Array<"pq" | "classic">
-
-// ---------------------------------------------------------------------------------------------
-// Build and start
-
-function build(): void {
-	const steps: Array<[string, string[], string]> = [
-		["go", ["build", "-o", `bin/alligator-node${exe}`, "./cmd/alligator-node"], join(repo, "go")],
-		["cargo", ["build", "--quiet", "-p", "alligator-cli"], repo],
-		// with the frontend inside (a plain cargo build would load it from the dev server)
-		[process.execPath, [join(ui, "node_modules", "@tauri-apps", "cli", "tauri.js"), "build", "--debug", "--no-bundle"], ui],
-	]
-	for (const [cmd, args, cwd] of steps) {
-		const r = spawnSync(cmd, args, { cwd, stdio: "inherit" })
-		if (r.status !== 0) throw new Error(`build failed: ${cmd} ${args.join(" ")}`)
-	}
-}
-
-function appRunning(): boolean {
-	if (process.platform !== "win32") return false
-	const out = execFileSync("tasklist", ["/FI", "IMAGENAME eq alligator-ui.exe", "/NH"], { encoding: "utf8" })
-	return out.includes("alligator-ui.exe")
-}
-
-let app: ChildProcess | undefined
-process.on("exit", () => app?.kill())
-
-/** The app's web part keeps its own settings (layout, remembered paths, issued tokens) for the acceptance, not the user's. */
-const WEB_DATA = join(tmpdir(), "alligator-acceptance-webview")
-
-async function startApp(): Promise<void> {
-	rmSync(WEB_DATA, { recursive: true, force: true })
-	app = spawn(APP, [], {
-		env: {
-			...process.env,
-			WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --remote-allow-origins=http://127.0.0.1`,
-			WEBVIEW2_USER_DATA_FOLDER: WEB_DATA,
-		},
-		stdio: "ignore",
-	})
-	app.once("exit", (code) => { if (code !== null && code !== 0) console.error(`app ended with ${code}`) })
-	const end = Date.now() + 60_000
-	while (Date.now() < end) {
-		try {
-			const pages = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json() as Array<{ type: string, url: string, webSocketDebuggerUrl: string }>
-			const page = pages.find((p) => p.type === "page" && !p.url.startsWith("about:"))
-			if (page) return await attach(page.webSocketDebuggerUrl)
-		} catch {
-			// not up yet
-		}
-		await sleep(250)
-	}
-	throw new Error("the app did not open a DevTools port")
-}
-
-// ---------------------------------------------------------------------------------------------
-// DevTools
-
-let send: (method: string, params?: object) => Promise<{ result?: any, error?: { message: string } }> = () => { throw new Error("not attached") }
-
-async function attach(url: string): Promise<void> {
-	const ws = new WebSocket(url)
-	let n = 0
-	const pending = new Map<number, (d: any) => void>()
-	ws.onmessage = (m) => {
-		const d = JSON.parse(String(m.data))
-		pending.get(d.id)?.(d)
-		pending.delete(d.id)
-	}
-	await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
-	send = (method, params = {}) => new Promise((res) => {
-		const id = ++n
-		pending.set(id, res)
-		ws.send(JSON.stringify({ id, method, params }))
-	})
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-/** Runs `code` (an expression, may await) in the page; exceptions come back as errors. */
-async function page<T = unknown>(code: string): Promise<T> {
-	const r = await send("Runtime.evaluate", { expression: `(async () => { while (!document.body) await new Promise((r) => setTimeout(r, 50)); if (!window.__acc) { ${HELPERS} } const A = window.__acc; return (${code}) })()`, awaitPromise: true, returnByValue: true })
-	const ex = r.result?.exceptionDetails
-	if (ex) throw new Error(ex.exception?.description?.split("\n")[0] ?? ex.text)
-	return r.result?.result?.value as T
-}
-
-/** Helpers in the page: fields by label, buttons by text, panels by title, new texts since a mark. */
-const HELPERS = String.raw`window.__acc = (() => {
-	const norm = (s) => (s ?? "").replace(/\s+/g, " ").trim()
-	const visible = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden"
-	const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-	const seen = []
-	new MutationObserver((list) => {
-		// the log view repeats the messages of the app: not counted as new ones
-		for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1 && n.textContent && !n.closest("[data-log-view]")) seen.push(norm(n.textContent))
-	}).observe(document.body, { childList: true, subtree: true })
-	async function until(f, what, ms = 20000) {
-		const end = Date.now() + ms
-		let last
-		while (Date.now() < end) {
-			try { const v = f(); if (v) return v } catch (e) { last = e }
-			await sleep(100)
-		}
-		throw new Error("timeout: " + what + (last ? " (" + last.message + ")" : ""))
-	}
-	const label = (text) => {
-		const ls = [...document.querySelectorAll("label")].filter(visible)
-		return ls.find((l) => norm(l.textContent).replace(/ \*$/, "") === text) ?? ls.find((l) => norm(l.textContent).startsWith(text))
-	}
-	function field(text) {
-		const l = label(text)
-		if (!l) throw new Error("no field " + text)
-		const el = document.getElementById(l.htmlFor) ?? l.closest("div")?.querySelector("input,textarea")
-		if (!el) throw new Error("no input for " + text)
-		return el
-	}
-	function set(text, value) {
-		const el = field(text)
-		const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-		Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value)
-		el.dispatchEvent(new Event("input", { bubbles: true }))
-	}
-	const enabled = (b) => !b.disabled && b.getAttribute("aria-disabled") !== "true"
-	const buttons = (text, root = document) => [...root.querySelectorAll("button,[role=tab],[role=option],[role=menuitem]")]
-		// Fluent tabs hold their text twice (the second reserves the width of bold text)
-		.filter((b) => visible(b) && [norm(b.innerText), norm(b.textContent), b.getAttribute("aria-label")]
-			.some((x) => x === text || x === text + text || x === text + " " + text))
-	async function click(text, root) {
-		const b = await until(() => buttons(text, root).find(enabled), "button " + text)
-		b.click()
-	}
-	/** Clicks the last button with this text (the one in a form below a button of the same name). */
-	async function clickLast(text) {
-		const b = await until(() => buttons(text).filter(enabled).at(-1), "button " + text)
-		b.click()
-	}
-	async function radio(text) {
-		const l = await until(() => label(text), "radio " + text)
-		document.getElementById(l.htmlFor).click()
-	}
-	/** Activates a panel by its title (the dock tab), if it is not shown already. */
-	async function panel(title) {
-		// a click on the open panel's tab would collapse its dock
-		const tab = await until(() => [...document.querySelectorAll("[data-panel-tab]")]
-			.find((b) => visible(b) && b.getAttribute("aria-label") === title), "panel " + title)
-		if (tab.getAttribute("aria-selected") !== "true") tab.click()
-		await until(() => tab.getAttribute("aria-selected") === "true", "panel open " + title, 3000)
-		await sleep(150)
-	}
-	/** Opens a fold-out section ("Details") by its title, if it is closed. */
-	async function details(title) {
-		const b = await until(() => [...document.querySelectorAll("[data-details] > button[aria-expanded]")].find((b) => visible(b) && norm(b.innerText) === title), "section " + title)
-		if (b.getAttribute("aria-expanded") !== "true") b.click()
-		await sleep(200)
-	}
-	/** Ticks a checkbox by its label text, if it is not ticked. */
-	async function check(text) {
-		const l = await until(() => [...document.querySelectorAll("label")].find((l) => visible(l) && norm(l.textContent) === text), "checkbox " + text)
-		const box = document.getElementById(l.htmlFor)
-		if (!box.checked) box.click()
-	}
-	/** The smallest visible element whose text contains all parts. */
-	function box(...parts) {
-		const all = [...document.querySelectorAll("div")].filter((d) => visible(d) && parts.every((p) => d.innerText.includes(p)))
-		if (all.length === 0) throw new Error("nothing shows " + parts.join(", "))
-		return all.reduce((a, b) => (b.innerText.length < a.innerText.length ? b : a))
-	}
-	const mark = () => seen.length
-	/** Waits for a new text containing one of the expected ones; on an error toast fails with its text. */
-	async function expect(from, wanted, failures = [], ms = 30000) {
-		return until(() => {
-			const fresh = seen.slice(from)
-			const bad = fresh.find((t) => failures.some((f) => t.includes(f)))
-			if (bad) throw Object.assign(new Error("app reports: " + bad), { fatal: true })
-			return fresh.find((t) => wanted.some((w) => t.includes(w)))
-		}, "one of " + JSON.stringify(wanted) + "; new: " + JSON.stringify(seen.slice(from).slice(-4).map((t) => t.slice(0, 160))), ms)
-			.catch((e) => { throw e })
-	}
-	const text = () => document.body.innerText
-	return { norm, visible, sleep, until, field, set, click, clickLast, radio, panel, details, check, box, mark, expect, text, seen }
-})(); true`
-
-// ---------------------------------------------------------------------------------------------
-// Steps in the app
-
-let L: Record<string, string> = TEXTS.de
-/** A text of the app in its current language, with `{name}` replaced. */
-function t(key: string, params: Record<string, string | number> = {}): string {
-	const s = L[key]
-	if (s === undefined) throw new Error(`no text ${key}`)
-	return s.replace(/\{(\w+)\}/g, (_, k) => String(params[k] ?? `{${k}}`))
-}
-/** The part of a text before its first `{…}` (for texts with a value inside). */
-const head = (key: string) => t(key).split("{")[0].trim()
-
-const q = JSON.stringify
-/** Titles of error notifications ("… fehlgeschlagen"). */
-const FAILED = ["fehlgeschlagen", "failed"]
-
-async function workspace(key: string): Promise<void> {
-	await page(`A.click(${q(t(key))})`)
-	await sleep(200)
-}
-
-/** Clicks and waits for the success text of the action (an error toast fails the step). */
-async function act(code: string, success: string | string[], failures = FAILED): Promise<string> {
-	const from = await page<number>("A.mark()")
-	await page(code)
-	return page<string>(`A.expect(${from}, ${q([success].flat())}, ${q(failures)})`)
-}
-
-/**
- * ACCEPTANCE_HELP_SHOTS=1: pictures for the guides of the help workspace (pq only), into ui/public/help
- * (not checked in; the next build takes them). `selector`: a part of the page, else the whole window.
- */
-const HELP_DIR = process.env.ACCEPTANCE_HELP_SHOTS ? join(ui, "public", "help") : ""
-async function helpShot(profile: string, id: string, selector?: string): Promise<void> {
-	if (!HELP_DIR || profile !== "pq") return
-	await sleep(400)
-	const clip = selector ? await page<{ x: number, y: number, width: number, height: number }>(`(async () => {
-		const e = ${selector}
-		e.scrollIntoView({ block: "nearest" })
-		await A.sleep(300)
-		const r = e.getBoundingClientRect()
-		return { x: Math.max(0, r.x - 8), y: Math.max(0, r.y - 8), width: Math.min(innerWidth, r.width + 16), height: Math.min(innerHeight, r.height + 16) }
-	})()`) : undefined
-	// messages of earlier steps would cover the picture: hidden while it is taken
-	await page(`(() => { const s = document.createElement("style"); s.id = "__noToasts"; s.textContent = ".fui-Toast, .fui-Toaster, [data-toaster] { visibility: hidden !important }"; document.head.append(s); return 1 })()`)
-	await sleep(150)
-	const r = await send("Page.captureScreenshot", { format: "png", ...(clip ? { clip: { ...clip, scale: 1 } } : {}) })
-	await page(`(document.getElementById("__noToasts")?.remove(), 1)`)
-	mkdirSync(HELP_DIR, { recursive: true })
-	writeFileSync(join(HELP_DIR, `${id}.png`), Buffer.from(r.result.data, "base64"))
-}
-
-let stepNo = 0
-async function step<T>(name: string, f: () => Promise<T>): Promise<T> {
-	stepNo++
-	const started = Date.now()
-	try {
-		const r = await f()
-		console.log(`  ✔ ${stepNo}. ${name} (${Date.now() - started} ms)`)
-		if (process.env.ACCEPTANCE_TRACE) console.log(`    tab: ${await page<string>(`[...document.querySelectorAll("[role=tab][aria-selected=true]")].map((t) => t.innerText.trim()).join("|")`)}`)
-		return r
-	} catch (e) {
-		console.log(`  ✖ ${stepNo}. ${name}`)
-		await send("Page.captureScreenshot", { format: "png" }).then((r) => {
-			const file = join(tmpdir(), `alligator-acceptance-${stepNo}.png`)
-			writeFileSync(file, Buffer.from(r.result.data, "base64"))
-			console.log(`    screenshot: ${file}`)
-		}, () => {})
-		throw e
-	}
-}
 
 type Lang = "ts" | "go" | "rust"
 const LANGS: Lang[] = ["ts", "go", "rust"]
@@ -351,15 +91,6 @@ async function formArgs(method: string, args: unknown[]): Promise<void> {
 		return true
 	})()`)
 	await sleep(150)
-}
-
-/** Free TCP ports on 127.0.0.1 (the nodes get fixed ports: the tickets of the invitations need them). */
-async function freePorts(n: number): Promise<number[]> {
-	const { createServer } = await import("node:net")
-	const servers = await Promise.all(Array.from({ length: n }, () => new Promise<import("node:net").Server>((res) => { const s = createServer(); s.listen(0, "127.0.0.1", () => res(s)) })))
-	const ports = servers.map((s) => (s.address() as { port: number }).port)
-	await Promise.all(servers.map((s) => new Promise((r) => s.close(r))))
-	return ports
 }
 
 const ENGINE_LABEL: Record<Lang, string> = { ts: "Node.js", go: "Go", rust: "Rust" }
@@ -529,7 +260,9 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 				await helpShot(profile, "groups", `document.querySelector("[data-access-section=groups]")`)
 			}
 			await sleep(300)
-			await page(`A.click(${q(t("overview.action.invite"))})`)
+			// the old way, under "More ways to invite" (new invitations: invite-check.ts)
+			await page(`A.click(${q(t("access.moreInvite"))})`)
+			await page(`A.click(${q(t("access.manualInvite"))})`)
 			// the entry node and its address are shown; loopback nodes get the warning
 			await page(`A.until(() => document.querySelector("[data-invite-entry]")?.innerText.includes("127.0.0.1"), "entry node with its address")`)
 			assert.ok((await page<string>(`document.querySelector("[data-invite-entry]").innerText`)).includes(t("access.entryOnlyHere").slice(0, 30)), "loopback warning")
@@ -537,7 +270,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			await page(`A.click(${q(t("access.thisApp"))})`)
 			await page(`A.check("verwalten")`)
 			if (n.lang === "ts") await page(`A.check("hello")`)
-			if (n === nodes[0]) await helpShot(profile, "invite", `[...document.querySelectorAll("[role=dialog]")].find(A.visible)`)
+			if (n === nodes[0]) await helpShot(profile, "manual", `[...document.querySelectorAll("[role=dialog]")].find(A.visible)`)
 			await act(`A.click(${q(t("signing.sign"))})`, head("access.invited"))
 			// copied like a person would (the text on screen is masked while IDs are hidden)
 			await page(`(() => { window.__copied = ""; navigator.clipboard.writeText = async (x) => { window.__copied = x }; return true })()`)
@@ -578,11 +311,15 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		}
 	})
 
-	/** Opens "Connect a device" below the list of nodes. */
+	/** Opens "Connect a device" below the list of nodes, with its advanced part (the connection code). */
 	const connectForm = async () => {
 		await workspace("workspace.network")
 		await page(`A.panel(${q(t("nodes.title"))})`)
-		await pane(t("nodes.connectDevice"), t("nodes.invitation"))
+		if (!await page<boolean>(`!!document.querySelector("[data-connect-device]")`)) await page(`A.click(${q(t("nodes.connectDevice"))})`)
+		await page(`A.until(() => document.querySelector("[data-connect-device]"), "form connect a device")`)
+		const open = await page<boolean>(`(() => { try { return !!A.field(${q(t("nodes.invitation"))}) } catch { return false } })()`)
+		if (!open) await page(`A.click(${q(t("wizard.advanced"))}, document.querySelector("[data-connect-device]"))`)
+		await page(`A.until(() => { try { return !!A.field(${q(t("nodes.invitation"))}) } catch { return false } }, "field connection code")`)
 	}
 	for (const n of nodes) {
 		await step(`Knoten ${n.lang} über das Netz ohne Berechtigung: abgewiesen`, async () => {
@@ -606,7 +343,6 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			await connectForm()
 			await page(`A.set(${q(t("nodes.invitation"))}, ${q(n.ticket)})`)
 			await page(`A.until(() => A.text().includes(${q(head("nodes.found"))}), "invitation recognized")`)
-			if (n === nodes[0]) await helpShot(profile, "connect")
 			await act(`A.click(${q(t("nodes.connect"))})`, head("nodes.connected"))
 			await select(n, "network")
 			const status = await callMethod("admin.status", "[]")
@@ -751,21 +487,23 @@ if (appRunning()) {
 if (!argv.includes("--no-build")) build()
 for (const f of [APP, GO_ENGINE, TS_ENGINE]) assert.ok(existsSync(f), `missing ${f}`)
 const base = mkdtempSync(join(tmpdir(), "alligator-acceptance-"))
+// the app registers the scheme `alligator` for itself; put back what was there
+const scheme = saveScheme(base)
 let failed = false
 try {
 	await startApp()
-	await page(`A.until(() => document.readyState === "complete" && document.querySelectorAll("button").length > 5, "app ready", 30000)`)
-	await sleep(500)
-	L = (await page<boolean>(`A.text().includes(${q(TEXTS.en["workspace.network"])}) && !A.text().includes(${q(TEXTS.de["workspace.network"])})`)) ? TEXTS.en : TEXTS.de
+	await appReady()
+	await detectLang()
 	for (const p of profiles) await acceptance(p, base)
 	console.log(`\nAbnahme der App bestanden (${profiles.join(", ")}, ${stepNo} Schritte)`)
 } catch (e) {
 	failed = true
 	console.error(`\n${(e as Error).message}`)
 } finally {
-	app?.kill()
+	stopApp()
 	await sleep(500)
-	if (!failed) rmSync(base, { recursive: true, force: true })
+	restoreScheme(scheme)
+	if (!failed) rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 })
 	else console.error(`Dateien der Abnahme: ${base}`)
 }
 process.exit(failed ? 1 : 0)

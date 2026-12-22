@@ -31,6 +31,7 @@ fn new_node(dir: &Path) -> String {
         listen: vec!["/ip4/127.0.0.1/tcp/0".into()],
         roots: vec![],
         access_template: "// groups\n".into(),
+        invite: None,
     })
     .unwrap();
     let text = config_read(&path).unwrap();
@@ -325,6 +326,37 @@ async fn init_check_and_run() {
     assert_eq!(json(&node_list(&r)).as_array().unwrap().len(), 1);
     assert_eq!(json(&node_list(&r))[0]["id"], n["id"]);
     stop_all(&r);
+    assert_eq!(running_count(&r), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Stopping a Rust node with an open connection from a thread without a Tokio runtime (tray menu,
+/// end of the app, a synchronous command): closing its connections starts tasks and must not panic
+/// (it aborted the whole app).
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_with_a_connection_outside_a_runtime() {
+    let dir = temp_dir("stop-connected");
+    let path = new_node(&dir);
+    let r = create_runner();
+    let n = json(
+        &node_start(
+            &r,
+            StartInput {
+                path: path.clone(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap(),
+    );
+    let id = n["id"].as_u64().unwrap() as u32;
+    let c = alligator_ui::admin::create_connections([6u8; 32]);
+    let input: alligator_ui::admin::TargetInput =
+        serde_json::from_value(serde_json::json!({"kind": "local", "node": path})).unwrap();
+    alligator_ui::admin::connect(&c, &input).await.unwrap();
+    let stopped = std::thread::scope(|s| s.spawn(|| node_stop(&r, id)).join());
+    assert!(stopped.is_ok(), "node_stop panicked");
+    stopped.unwrap().unwrap();
     assert_eq!(running_count(&r), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }

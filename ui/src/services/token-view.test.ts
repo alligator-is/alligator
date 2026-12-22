@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { effectiveUntil, narrowedTo, peerFromHex, restriction, tokenState, tokenView } from "./token-view.ts"
+import { effectiveUntil, narrowedTo, peerFromHex, peerToHex, restriction, tokenState, tokenView } from "./token-view.ts"
 
 const block = (kind: "authority" | "attenuation", code: string) => ({ kind, version: 3, revocationId: kind + code.length, code })
 
@@ -8,6 +8,13 @@ test("token view: peer ID text form from hex", () => {
 	assert.equal(peerFromHex("hex:00"), "baa")
 	assert.equal(peerFromHex("ff"), "b74")
 	assert.equal(peerFromHex("hex:666f6f"), "bmzxw6")
+	// and back, for a bytes argument
+	assert.equal(peerToHex("bmzxw6"), "hex:666f6f")
+	assert.equal(peerToHex("baa"), "hex:00")
+	const long = "hex:" + "0102030405060708090a0b0c0d0e0f10".repeat(3)
+	assert.equal(peerToHex(peerFromHex(long)), long)
+	assert.equal(peerToHex("x123"), undefined)
+	assert.equal(peerToHex("b1"), undefined)
 })
 
 test("token view: authority and attenuations in plain terms", () => {
