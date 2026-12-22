@@ -24,6 +24,7 @@ import { MASK } from "../services/privacy.ts"
 import { NODE_JSON, PathInput } from "./path-input.tsx"
 import { generatePassphrase, PASSPHRASE_MIN } from "../services/passphrase.ts"
 import { RootBackupButton } from "./root-backup.tsx"
+import { HelpButton } from "./help-view.tsx"
 
 /** Own peer IDs of the app (`pq`, `classic`), or undefined (browser preview). */
 export function useOwnPeers(): { pq: string, classic: string } | undefined {
@@ -353,7 +354,7 @@ export function TicketDialog() {
 		<Dialog open onOpenChange={(_, d) => { if (!d.open) ticketDialog.set(false) }}>
 			<DialogSurface style={{ maxWidth: 760 }} aria-label={t("signing.ticketTitle")}>
 				<DialogBody>
-					<DialogTitle>{t("signing.ticketTitle")}</DialogTitle>
+					<DialogTitle action={<HelpButton guide="address" before={() => ticketDialog.set(false)} />}>{t("signing.ticketTitle")}</DialogTitle>
 					<DialogContent><SelectedTicket /></DialogContent>
 					<DialogActions><Button appearance="primary" onClick={() => ticketDialog.set(false)}>{t("settings.close")}</Button></DialogActions>
 				</DialogBody>

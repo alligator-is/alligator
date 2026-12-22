@@ -20,6 +20,7 @@ import { useText } from "../shell/Shell.tsx"
 import { IdInput, IdText, SecretArea, SecretInput, idLabel, useHideIds } from "./node-view.tsx"
 import { NicknameServiceIdentity } from "../core/identities.ts"
 import { NODE_JSON, PathInput } from "./path-input.tsx"
+import { HelpButton } from "./help-view.tsx"
 
 const useStyles = makeStyles({
 	root: { display: "flex", flexDirection: "column", gap: "10px", padding: "10px" },
@@ -27,6 +28,7 @@ const useStyles = makeStyles({
 	grow: { flexGrow: 1, minWidth: 0, display: "flex", flexDirection: "column" },
 	dot: { width: "8px", height: "8px", borderRadius: "50%", flexShrink: 0, marginTop: "6px", alignSelf: "flex-start" },
 	actions: { display: "flex", flexWrap: "wrap", gap: "6px" },
+	ways: { display: "flex", gap: "4px", flexWrap: "wrap", paddingTop: "4px" },
 	switches: { display: "flex", flexDirection: "column", alignItems: "flex-start", paddingTop: "4px", marginLeft: "-8px" },
 	error: { color: tokens.colorPaletteRedForeground1 },
 	list: { display: "flex", flexDirection: "column", gap: "2px" },
@@ -72,6 +74,10 @@ const FORM_KEY = "nodes.form"
 
 /** One row: a node on this computer (state, start/stop) or a connected one elsewhere. */
 function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean, onSelect: () => void }) {
+	const selection = useService(SelectionServiceIdentity)
+	const chosen = useStore(selection.node)
+	// one node reached two ways (here and over the network, with other rights): which one the app uses
+	const ways = row.also?.length ? [...(row.conn ? [row.conn] : []), ...row.also] : []
 	const styles = useStyles()
 	const t = useText()
 	const run = useService(RunServiceIdentity)
@@ -94,6 +100,28 @@ function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean
 				</div>
 				{row.name && peer ? <Caption1 className={styles.peer}><IdText id={peer} keep={6} peer /></Caption1> : null}
 				{r?.error ? <Caption1 className={styles.error}>{t(`error.${r.error.code}`, r.error.params)}</Caption1> : null}
+				{ways.length > 0 ? (
+					<div className={styles.ways} title={t("nodes.waysHint")}>
+						{ways.map((c) => (
+							<span key={c.id} style={{ display: "inline-flex", alignItems: "center" }}>
+								<Button size="small" shape="circular" appearance={selected && chosen === c.id ? "primary" : "outline"} data-way-kind={c.kind}
+									onClick={(e) => { e.stopPropagation(); onSelect(); selection.node.set(c.id) }}>
+									{t(c.kind === "local" ? "nodes.way.local" : "nodes.way.network")}
+								</Button>
+								{c.kind !== "local" ? (
+									// this way only: forgotten and closed (the node itself keeps running)
+									<Tooltip content={t("nodes.disconnect")} relationship="label">
+										<Button size="small" appearance="subtle" icon={<DismissRegular />} onClick={(e) => {
+											e.stopPropagation()
+											settings?.set(REMEMBERED_KEY, forget(settings.get<Remembered[]>(REMEMBERED_KEY, []), c))
+											void network.disconnect(c.id).catch(() => { })
+										}} />
+									</Tooltip>
+								) : null}
+							</span>
+						))}
+					</div>
+				) : null}
 				{selected && r ? (
 					<div className={styles.switches} onClick={(e) => e.stopPropagation()}>
 						<Switch checked={autostart} label={t("run.autostart")}
@@ -116,8 +144,11 @@ function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean
 				<Tooltip content={t("nodes.disconnect")} relationship="label">
 					<Button size="small" appearance="subtle" icon={<DismissRegular />} onClick={(e) => {
 						e.stopPropagation()
-						settings?.set(REMEMBERED_KEY, forget(settings.get<Remembered[]>(REMEMBERED_KEY, []), row.conn!))
-						void network.disconnect(row.conn!.id).catch(() => { })
+						// the row and the same node reached another way (one row, see nodeRows)
+						for (const c of [row.conn!, ...(row.also ?? [])]) {
+							settings?.set(REMEMBERED_KEY, forget(settings.get<Remembered[]>(REMEMBERED_KEY, []), c))
+							void network.disconnect(c.id).catch(() => { })
+						}
 					}} />
 				</Tooltip>
 			)}
@@ -203,7 +234,7 @@ function ConnectDevice({ onDone }: { onDone: () => void }) {
 	const missingKey = form.kind === "network" && !!form.ticket.trim() && !form.appKey.trim()
 	return (
 		<div className={styles.form}>
-			<Field label={t("nodes.invitation")} hint={t("nodes.invitationHint")}
+			<Field label={t("nodes.invitation")} hint={<>{t("nodes.invitationHint")} <HelpButton guide="connect" /></>}
 				validationState={invite.trim() && !parsed.ticket ? "error" : undefined}
 				validationMessage={invite.trim() && !parsed.ticket ? t("nodes.notInvitation") : undefined}>
 				<SecretArea value={invite} rows={3} label={t("nodes.invitation")} placeholder={t("nodes.invitationPlaceholder")} onChange={pasteInvite} />
@@ -271,7 +302,7 @@ export function NodesPanel() {
 	const pane = useStore(nodesPane)
 	useEffect(() => void run?.refresh().catch(() => {}), [run])
 	const rows = nodeRows(started, conns)
-	const isSelected = (row: NodeRow) => row.run ? row.run.id === selectedRun : row.conn?.id === selectedConn
+	const isSelected = (row: NodeRow) => row.run ? row.run.id === selectedRun : row.conn?.id === selectedConn || !!row.also?.some((c) => c.id === selectedConn)
 	const select = (row: NodeRow) => {
 		if (row.run) {
 			run?.selected.set(row.run.id)

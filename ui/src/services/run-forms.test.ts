@@ -80,6 +80,13 @@ test("node rows: started nodes joined with their local connection, others after;
 	assert.deepEqual(toConnect([r(3, "C:\\d\\node.json", "running", null)], [], new Set()), [], "no local transport")
 	assert.deepEqual(toDisconnect([r(2, "C:\\a\\node.json", "stopped")], conns).map((x) => x.id), [8])
 	assert.deepEqual(toDisconnect(run, conns), [], "still running")
+	// the same node reached twice (same peer ID): one row, the local connection preferred, the other under `also`
+	const twice = nodeRows(run, [...conns, { ...c(9, "network", "/ip4/5.6.7.8/tcp/4100"), peer: "p8" }, { ...c(10, "local", "C:/e/node.json"), peer: "p7" }])
+	assert.deepEqual(twice.map((x) => [x.key, x.conn?.id, x.also?.map((y) => y.id)]), [["run:2", 8, [9]], ["run:1", undefined, undefined], ["conn:10", 10, [7]]])
+	const started = nodeRows([{ ...r(3, "C:\\f\\node.json", "running"), peer: "px" }], [{ ...c(11, "network", "/ip4/9.9.9.9/tcp/1"), peer: "px" }])
+	assert.deepEqual(started.map((x) => [x.key, x.conn?.id, x.also?.map((y) => y.id)]), [["run:3", undefined, [11]]])
+	// started again: only the newest start of a node.json is a row
+	assert.deepEqual(nodeRows([r(5, "C:\\g\\node.json", "running"), r(4, "c:/G/node.json", "stopped")], []).map((x) => x.key), ["run:5"])
 })
 
 test("next listen address: same host and transport, port after the highest in use", async () => {

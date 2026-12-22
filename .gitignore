@@ -4,6 +4,8 @@ node_modules/
 *.tsbuildinfo
 dist-browser/
 /ui/dist/
+# Bilder der Anleitungen: von der Abnahme erzeugt (ACCEPTANCE_HELP_SHOTS=1), nicht eingecheckt
+/ui/public/help/
 
 # Rust (Workspace im Wurzelordner: target/ hier)
 target/

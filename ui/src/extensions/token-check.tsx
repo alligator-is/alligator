@@ -23,6 +23,7 @@ import { useAction } from "./access-panels.tsx"
 import { RightsPicker } from "./groups-editor.tsx"
 import { ConfirmButton, IdInput, IdText, LongText, SecretInput, timeText, useNickname } from "./node-view.tsx"
 import { useOwnPeers } from "./signing-panels.tsx"
+import { HelpButton } from "./help-view.tsx"
 
 const useStyles = makeStyles({
 	root: { display: "flex", flexDirection: "column", gap: "10px" },
@@ -163,7 +164,7 @@ export function TokenCheck() {
 
 	return (
 		<div className={styles.root} data-token-check="">
-			<Caption1 className={styles.hint}>{t("tokenCheck.hint")}</Caption1>
+			<div style={{ display: "flex", alignItems: "flex-start", gap: 4 }}><Caption1 className={styles.hint} style={{ flexGrow: 1 }}>{t("tokenCheck.hint")}</Caption1><HelpButton guide="check" /></div>
 			<Field label={t("signing.token")} hint={t("tokenCheck.pasteHint")}>
 				<SecretInput value={token} placeholder="alt1…" onChange={(_, d) => setToken(d.value)} />
 			</Field>

@@ -27,6 +27,7 @@ import { samePath } from "../services/node-rows.ts"
 import { ticketDialog, useOwnPeers } from "./signing-panels.tsx"
 import { LEVEL_COLOR } from "./candidates.tsx"
 import { levelOf, usageOf, usedParts, type Part } from "../services/load.ts"
+import { HelpButton } from "./help-view.tsx"
 
 /** Key of the workspace; the app starts in it. */
 export const OVERVIEW = "overview"
@@ -307,13 +308,17 @@ function WarningRow({ warning }: { warning: Warning }) {
 	const t = useText()
 	const open = useOpen()
 	const about = warning.about
+	const mask = useIdMask()
+	const hidden = useHideIds()
+	// a ticket (alg1…) is long: shortened, hidden like an ID when IDs are hidden
+	const target = (to: string) => /^alg1/i.test(to) ? (hidden ? "alg1…" : `${to.slice(0, 14)}…${to.slice(-6)}`) : mask(to)
 	const onClick = about?.node !== undefined ? () => open.node(about.node!) : about?.run !== undefined ? () => open.run(about.run!) : undefined
 	return (
 		<div className={styles.warn}>
 			{warning.level === "error"
 				? <ErrorCircleRegular style={{ color: tokens.colorPaletteRedForeground1, flexShrink: 0, marginTop: 2 }} />
 				: <WarningRegular style={{ color: tokens.colorPaletteYellowForeground2, flexShrink: 0, marginTop: 2 }} />}
-			<Body1 className={styles.grow} style={{ wordBreak: "break-word" }}>{t(warning.key, warning.params)}</Body1>
+			<Body1 className={styles.grow} style={{ wordBreak: "break-word" }}>{t(warning.key, warning.params && { ...warning.params, ...(typeof warning.params.to === "string" ? { to: target(warning.params.to) } : {}) })}</Body1>
 			{onClick ? <Button size="small" appearance="subtle" icon={<ArrowRightRegular />} onClick={onClick}>{t("overview.open")}</Button> : null}
 		</div>
 	)
@@ -396,7 +401,7 @@ function EventsCard({ nodes }: { nodes: NodeEntry[] }) {
 			{shown.map((n) => <LogOf key={n.id} id={n.id} onItems={onItems} />)}
 			<div className={styles.head}>
 				<Subtitle2 className={styles.grow}>{t("overview.events")}</Subtitle2>
-				{events.length > 0 ? <Button size="small" appearance="subtle" icon={<ArrowRightRegular />} onClick={() => open.workspace("network")}>{t("overview.allLog")}</Button> : null}
+				{events.length > 0 ? <Button size="small" appearance="subtle" icon={<ArrowRightRegular />} onClick={() => open.workspace("log")}>{t("overview.allLog")}</Button> : null}
 			</div>
 			{events.length === 0 ? <Caption1 className={styles.hint}>{t("overview.eventsNone")}</Caption1> : null}
 			{events.map((e, i) => {
@@ -664,7 +669,7 @@ function LoadCard({ nodes, loads }: { nodes: NodeEntry[], loads: Record<number, 
 	const columns = LOAD_COLUMNS.filter((p) => rows.some((r) => r.used?.[p] !== undefined))
 	return (
 		<section className={mergeClasses(styles.card, styles.wide)} aria-label={t("overview.load")} data-overview-load="">
-			<div className={styles.head}><Subtitle2 className={styles.grow}>{t("overview.load")}</Subtitle2><Caption1 className={styles.hint}>{t("overview.loadHint")}</Caption1></div>
+			<div className={styles.head}><Subtitle2 className={styles.grow}>{t("overview.load")}</Subtitle2><Caption1 className={styles.hint}>{t("overview.loadHint")}</Caption1><HelpButton guide="load" /></div>
 			<div className={styles.grid}>
 				<div className={styles.chartPlain}>
 					{columns.length === 0 && !nodes.some((n) => n.kind === "local") ? <Caption1 className={styles.hint}>{t("overview.loadNone")}</Caption1> : null}

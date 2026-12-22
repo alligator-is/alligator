@@ -3,9 +3,9 @@
  * Nodes the selected node with tiles and a live chart, below it the selected method with its form
  * (Access has its own middle, access-view.tsx).
  */
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Badge, Body1, Button, Caption1, makeStyles, Subtitle1, tokens } from "@fluentui/react-components"
-import { ChevronDownRegular, ChevronRightRegular, QrCodeRegular } from "@fluentui/react-icons"
+import { ChevronDownRegular, ChevronRightRegular, DismissRegular, QrCodeRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import {
 	MetricsServiceIdentity, NetworkServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity, type MetricSample, type NodeLoad,
@@ -71,6 +71,9 @@ function NetworkCenter() {
 	const node = nodes.find((n) => n.id === id)
 	const list = (node && samples[node.id]) || NONE
 	const calls = useOpenCalls(node?.id ?? -1, list, node !== undefined && node.problem === undefined)
+	// a method chosen on the right comes into view at once, right under the node's head
+	const methodRef = useRef<HTMLDivElement>(null)
+	useEffect(() => { if (selected) methodRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }) }, [selected, id])
 	if (!node) return <div className={styles.page}><Body1 className={styles.hint}>{t("status.none")}</Body1></div>
 	const method = node.methods?.find((m) => m.name === selected)
 	const status = node.status as Record<string, unknown>
@@ -85,6 +88,16 @@ function NetworkCenter() {
 				<Button size="small" icon={<QrCodeRegular />} onClick={() => ticketDialog.set(true)}>{t("center.qrTicket")}</Button>
 				<Caption1 className={styles.hint} style={{ wordBreak: "break-all", flexBasis: "100%" }}>{mask(node.to)}</Caption1>
 			</div>
+			{method ? (
+				<div ref={methodRef} className={`${styles.card} ${styles.wide}`} data-center-method={method.name} style={{ scrollMarginTop: 12 }}>
+					<div className={styles.head}>
+						<span style={{ flexGrow: 1 }} />
+						<Button size="small" appearance="subtle" icon={<DismissRegular />} aria-label={t("center.closeMethod")} title={t("center.closeMethod")}
+							onClick={() => selection.method.set(undefined)} />
+					</div>
+					<MethodDetail key={`${node.id}:${method.name}`} id={node.id} method={method} />
+				</div>
+			) : null}
 			<div className={styles.wide}>
 				<Tiles min={130}>
 					<Tile label={t("center.tile.connections")} value={String(status.connections ?? "–")} />
@@ -115,10 +128,8 @@ function NetworkCenter() {
 				</Button>
 				{table ? <StatusTable status={status} /> : null}
 			</div>
-			<div className={`${styles.card} ${styles.wide}`} data-center-method={method?.name ?? ""}>
-				{method
-					? <MethodDetail key={`${node.id}:${method.name}`} id={node.id} method={method} />
-					: <Body1 className={styles.hint}>{t("center.chooseMethod")}</Body1>}
+			<div className={`${styles.card} ${styles.wide}`} data-center-method="" hidden={!!method}>
+				<Body1 className={styles.hint}>{t(node.methods === undefined ? "center.methodsLoading" : node.methods.length === 0 ? "center.noMethods" : "center.chooseMethod")}</Body1>
 			</div>
 			<div className={styles.wide}>
 				<Subtitle1 as="h3" style={{ display: "block", marginBottom: 4 }}>{t("details.nodeTitle")}</Subtitle1>

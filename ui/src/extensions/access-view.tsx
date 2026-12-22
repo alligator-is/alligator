@@ -31,6 +31,7 @@ import { RootBackupButton } from "./root-backup.tsx"
 import { KeysPanel, useOwnPeers } from "./signing-panels.tsx"
 import { TokenCheck } from "./token-check.tsx"
 import { Details } from "./details.tsx"
+import { HelpButton } from "./help-view.tsx"
 
 const useStyles = makeStyles({
 	page: { padding: "20px 24px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "12px", maxWidth: "860px" },
@@ -209,7 +210,7 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 		<Dialog open={open} onOpenChange={(_, d) => { if (!d.open) onClose() }}>
 			<DialogSurface style={{ maxWidth: 560 }} aria-label={t("overview.action.invite")}>
 				<DialogBody>
-					<DialogTitle>{t("overview.action.invite")}</DialogTitle>
+					<DialogTitle action={<HelpButton guide="invite" before={onClose} />}>{t("overview.action.invite")}</DialogTitle>
 					<DialogContent style={{ display: "flex", flexDirection: "column", gap: 16 }}>
 						{!node ? <Caption1 className={styles.error}>{t("access.noNode")}</Caption1> : null}
 						<div className={styles.step}>
@@ -309,7 +310,7 @@ function GroupsSection() {
 	const label = (n: NodeEntry) => names[n.peer] ?? (n.kind === "local" ? nodeName(n.to) : idLabel(n.peer, hidden, names))
 	return (
 		<div className={styles.step} data-access-section="groups">
-			<Text weight="semibold">{t("groups.title")}</Text>
+			<div className={styles.head}><Text weight="semibold" className={styles.grow}>{t("groups.title")}</Text><HelpButton guide="groups" /></div>
 			<GroupsEditor nodes={answering} nameOf={label} methods={answering.flatMap((n) => (n.methods ?? []).map((m) => m.name))} />
 		</div>
 	)
@@ -406,6 +407,7 @@ export function AccessView() {
 		<div className={styles.page} data-center="access">
 			<div className={styles.head}>
 				<Subtitle1 className={styles.grow}>{t("issued.title")}</Subtitle1>
+				<HelpButton guide="revoke" />
 				{hiddenCount > 0 ? <Switch checked={all} label={t("access.showOld", { n: hiddenCount })} onChange={(_, d) => setAll(d.checked)} /> : null}
 				<Button appearance="primary" icon={<PersonAddRegular />} onClick={() => setInviting(null)}>{t("overview.action.invite")}</Button>
 			</div>

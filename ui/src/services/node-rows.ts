@@ -1,12 +1,13 @@
 /**
  * The one list of nodes in the area "Nodes": nodes started on this computer and connected nodes, joined
- * where a started node is connected locally (same `node.json`). Pure, for the panel and tests.
+ * where a started node is connected locally (same `node.json`) or one node is reached twice (same peer ID).
+ * Pure, for the panel and tests.
  */
 import type { NodeEntry, RunNode } from "../core/identities.ts"
 import { nodeName } from "./run-forms.ts"
 
 /** A row: a node on this computer (`run`, maybe connected) or one connected elsewhere (`conn` only). */
-export type NodeRow = { key: string, name: string, here: boolean, run?: RunNode, conn?: NodeEntry }
+export type NodeRow = { key: string, name: string, here: boolean, run?: RunNode, conn?: NodeEntry, also?: NodeEntry[] }
 
 /** Paths compared without case and with one kind of slash (Windows). */
 export const samePath = (a: string, b: string) => a.trim().replaceAll("\\", "/").toLowerCase() === b.trim().replaceAll("\\", "/").toLowerCase()
@@ -14,13 +15,24 @@ export const samePath = (a: string, b: string) => a.trim().replaceAll("\\", "/")
 /** Started nodes first (newest first, as `run` lists them), then the other connections. */
 export function nodeRows(run: RunNode[], conns: NodeEntry[]): NodeRow[] {
 	const used = new Set<number>()
-	const here = run.map((r): NodeRow => {
+	// a node started again (e.g. with another engine) is one row: the newest start
+	const newest = run.filter((r, i) => !run.slice(0, i).some((x) => samePath(x.path, r.path)))
+	const here = newest.map((r): NodeRow => {
 		const conn = conns.find((c) => c.kind === "local" && !used.has(c.id) && samePath(c.to, r.path))
 		if (conn) used.add(conn.id)
 		return { key: `run:${r.id}`, name: nodeName(r.path), here: true, run: r, conn }
 	})
-	const other = conns.filter((c) => !used.has(c.id)).map((c): NodeRow => ({ key: `conn:${c.id}`, name: c.kind === "local" ? nodeName(c.to) : "", here: c.kind === "local", conn: c }))
-	return [...here, ...other]
+	const other: NodeRow[] = []
+	// local connections first: of two connections to the same node, the one on this computer is the row
+	const rest = conns.filter((c) => !used.has(c.id)).sort((a, b) => Number(b.kind === "local") - Number(a.kind === "local"))
+	for (const c of rest) {
+		// the same node (same peer ID) reached a second way, e.g. a remembered connection: one row
+		const same = [...here, ...other].find((row) => (row.run?.peer ?? row.conn?.peer) === c.peer)
+		if (same) { same.also = [...(same.also ?? []), c]; continue }
+		other.push({ key: `conn:${c.id}`, name: c.kind === "local" ? nodeName(c.to) : "", here: c.kind === "local", conn: c })
+	}
+	const order = new Map(conns.map((c, i) => [c.id, i]))
+	return [...here, ...other.sort((a, b) => order.get(a.conn!.id)! - order.get(b.conn!.id)!)]
 }
 
 /** Started nodes that run, offer the local transport and are not connected yet: the app connects them. */

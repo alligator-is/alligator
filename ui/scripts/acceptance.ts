@@ -19,6 +19,7 @@
  *
  *   npm run acceptance                              (builds app, command and Go engine first)
  *   npm run acceptance -- --no-build --profile pq
+ *   ACCEPTANCE_HELP_SHOTS=1 npm run acceptance   (pictures for the help guides into ui/public/help, then build again)
  *
  * The app must not be running (WebView2 would reuse its browser process without the DevTools port).
  * Nodes listen only on 127.0.0.1.
@@ -124,7 +125,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Runs `code` (an expression, may await) in the page; exceptions come back as errors. */
 async function page<T = unknown>(code: string): Promise<T> {
-	const r = await send("Runtime.evaluate", { expression: `(async () => { if (!window.__acc) { ${HELPERS} } const A = window.__acc; return (${code}) })()`, awaitPromise: true, returnByValue: true })
+	const r = await send("Runtime.evaluate", { expression: `(async () => { while (!document.body) await new Promise((r) => setTimeout(r, 50)); if (!window.__acc) { ${HELPERS} } const A = window.__acc; return (${code}) })()`, awaitPromise: true, returnByValue: true })
 	const ex = r.result?.exceptionDetails
 	if (ex) throw new Error(ex.exception?.description?.split("\n")[0] ?? ex.text)
 	return r.result?.result?.value as T
@@ -255,6 +256,30 @@ async function act(code: string, success: string | string[], failures = FAILED):
 	return page<string>(`A.expect(${from}, ${q([success].flat())}, ${q(failures)})`)
 }
 
+/**
+ * ACCEPTANCE_HELP_SHOTS=1: pictures for the guides of the help workspace (pq only), into ui/public/help
+ * (not checked in; the next build takes them). `selector`: a part of the page, else the whole window.
+ */
+const HELP_DIR = process.env.ACCEPTANCE_HELP_SHOTS ? join(ui, "public", "help") : ""
+async function helpShot(profile: string, id: string, selector?: string): Promise<void> {
+	if (!HELP_DIR || profile !== "pq") return
+	await sleep(400)
+	const clip = selector ? await page<{ x: number, y: number, width: number, height: number }>(`(async () => {
+		const e = ${selector}
+		e.scrollIntoView({ block: "nearest" })
+		await A.sleep(300)
+		const r = e.getBoundingClientRect()
+		return { x: Math.max(0, r.x - 8), y: Math.max(0, r.y - 8), width: Math.min(innerWidth, r.width + 16), height: Math.min(innerHeight, r.height + 16) }
+	})()`) : undefined
+	// messages of earlier steps would cover the picture: hidden while it is taken
+	await page(`(() => { const s = document.createElement("style"); s.id = "__noToasts"; s.textContent = ".fui-Toast, .fui-Toaster, [data-toaster] { visibility: hidden !important }"; document.head.append(s); return 1 })()`)
+	await sleep(150)
+	const r = await send("Page.captureScreenshot", { format: "png", ...(clip ? { clip: { ...clip, scale: 1 } } : {}) })
+	await page(`(document.getElementById("__noToasts")?.remove(), 1)`)
+	mkdirSync(HELP_DIR, { recursive: true })
+	writeFileSync(join(HELP_DIR, `${id}.png`), Buffer.from(r.result.data, "base64"))
+}
+
 let stepNo = 0
 async function step<T>(name: string, f: () => Promise<T>): Promise<T> {
 	stepNo++
@@ -262,6 +287,7 @@ async function step<T>(name: string, f: () => Promise<T>): Promise<T> {
 	try {
 		const r = await f()
 		console.log(`  ✔ ${stepNo}. ${name} (${Date.now() - started} ms)`)
+		if (process.env.ACCEPTANCE_TRACE) console.log(`    tab: ${await page<string>(`[...document.querySelectorAll("[role=tab][aria-selected=true]")].map((t) => t.innerText.trim()).join("|")`)}`)
 		return r
 	} catch (e) {
 		console.log(`  ✖ ${stepNo}. ${name}`)
@@ -364,7 +390,8 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 	/** The row of a node in the panel "Nodes": on this computer (`here`, by folder) or over the network (by peer). */
 	const row = (n: { lang: Lang, peer?: string }, where: "here" | "network") => where === "here"
 		? `A.until(() => [...document.querySelectorAll("[role=option][data-node]")].find((o) => A.visible(o) && o.innerText.includes(${q(`knoten-${n.lang}`)}) && o.innerText.includes(${q(t("run.state.running"))})), "row knoten-${n.lang}", 60000)`
-		: `A.until(() => [...document.querySelectorAll("[role=option][data-node]")].find((o) => A.visible(o) && o.querySelector(${q(`[data-id="${n.peer}"]`)}) && o.innerText.includes(${q(t("nodes.remote"))})), "network row ${n.lang}", 30000)`
+		// the node is one row; its connection over the network is the button "over the network" in it
+		: `A.until(() => [...document.querySelectorAll("[role=option][data-node]")].filter((o) => A.visible(o) && o.querySelector(${q(`[data-id="${n.peer}"]`)})).map((o) => o.querySelector("[data-way-kind=network]")).find(Boolean), "network way of ${n.lang}", 30000)`
 	/** Selects a node in "Nodes" (and waits until the middle shows it). */
 	const select = async (n: { lang: Lang, peer?: string }, where: "here" | "network") => {
 		await workspace("workspace.network")
@@ -469,6 +496,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		const ticket = await page<string>(`A.until(() => [...document.querySelectorAll("[data-long^=alg1]")].find(A.visible)?.dataset.long, "ticket in the dialog")`)
 		assert.match(ticket, /^alg1[a-z2-7]+$/)
 		await page(`A.until(() => [...document.querySelectorAll("[role=dialog] img")].some(A.visible), "QR code")`)
+		await helpShot(profile, "address", `[...document.querySelectorAll("[role=dialog]")].find(A.visible)`)
 		await page(`A.click(${q(t("settings.close"))})`)
 	})
 
@@ -498,6 +526,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 				// saved on all connected nodes: no "missing on …"
 				await sleep(500)
 				assert.equal(await page<number>(`document.querySelectorAll("[data-group-uneven]").length`), 0, "group the same on all nodes")
+				await helpShot(profile, "groups", `document.querySelector("[data-access-section=groups]")`)
 			}
 			await sleep(300)
 			await page(`A.click(${q(t("overview.action.invite"))})`)
@@ -508,6 +537,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			await page(`A.click(${q(t("access.thisApp"))})`)
 			await page(`A.check("verwalten")`)
 			if (n.lang === "ts") await page(`A.check("hello")`)
+			if (n === nodes[0]) await helpShot(profile, "invite", `[...document.querySelectorAll("[role=dialog]")].find(A.visible)`)
 			await act(`A.click(${q(t("signing.sign"))})`, head("access.invited"))
 			// copied like a person would (the text on screen is masked while IDs are hidden)
 			await page(`(() => { window.__copied = ""; navigator.clipboard.writeText = async (x) => { window.__copied = x }; return true })()`)
@@ -538,6 +568,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		assert.ok(result.includes(t("access.thisApp")), "holder is this app")
 		assert.ok(result.includes("verwalten"), "group in the result")
 		assert.ok(result.includes(t("tokenCheck.ownRoot")), "own master key")
+		await helpShot(profile, "check", `document.querySelector("[data-token-check]")`)
 		// ACCEPTANCE_SHOTS=<folder>: a picture of the result for the docs
 		if (process.env.ACCEPTANCE_SHOTS) {
 			await page(`(document.querySelector("[data-token-check]").scrollIntoView(), 1)`)
@@ -575,6 +606,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			await connectForm()
 			await page(`A.set(${q(t("nodes.invitation"))}, ${q(n.ticket)})`)
 			await page(`A.until(() => A.text().includes(${q(head("nodes.found"))}), "invitation recognized")`)
+			if (n === nodes[0]) await helpShot(profile, "connect")
 			await act(`A.click(${q(t("nodes.connect"))})`, head("nodes.connected"))
 			await select(n, "network")
 			const status = await callMethod("admin.status", "[]")
@@ -584,6 +616,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			if (n.lang === "ts") {
 				const hello = await callMethod("hello", `["Alligator"]`)
 				assert.ok(hello.ok && hello.text.includes("hi Alligator"), `hello: ${hello.text}`)
+				await helpShot(profile, "try")
 			}
 		})
 	}
@@ -591,6 +624,8 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 	// 5. revoke: "Entziehen" in Access signs the revocation and hands it to every connected node
 	await step("Die drei Rechte dieser App entziehen (Zugang → Entziehen)", async () => {
 		await workspace("workspace.access")
+		await page(`A.until(() => document.querySelector("[data-access-section=device]"), "who may do what")`)
+		await helpShot(profile, "revoke")
 		for (let i = 0; i < nodes.length; i++) {
 			await act(`A.click(${q(t("access.revoke"))}, document.querySelector("[data-access-section=device]"))`, t("access.revokedDone"))
 			await sleep(300)
@@ -626,6 +661,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		assert.equal(rows, 6, "one line per connection")
 		const bar = await page<string>(`document.querySelector("[data-status=nodes]").innerText`)
 		assert.ok(bar.includes(t("statusbar.nodes", { n: 6, r: 3 })), `status bar: ${bar}`)
+		await helpShot(profile, "start")
 	})
 
 	await step("Protokoll: App und Knoten zusammen, Filter nach Warnungen", async () => {
@@ -637,6 +673,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		// the refused admin.roots.ls calls are in the nodes' logs as warnings
 		await page(`document.querySelector("[data-log-view] [data-level=warning]").click()`)
 		await page(`A.until(() => document.querySelector("[data-log-row=node]")?.innerText.includes(${q(t("log.kind.forbidden"))}), "refused call as a warning")`)
+		await helpShot(profile, "log")
 		const quiet = await page<number>(`[...document.querySelectorAll("[data-log-row]")].filter((r) => r.innerText.includes(${q(connected)})).length`)
 		assert.equal(quiet, 0, "infos hidden with the warnings filter")
 	})
@@ -646,9 +683,27 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await page(`A.until(() => document.querySelector("[data-load-switch]"), "nodes without load")`)
 		await act(`A.click(${q(t("overview.loadOn"))}, document.querySelector("[data-load-switch]"))`, t("overview.loadOnRestarted"))
 		await page(`A.until(() => document.querySelector("[data-overview-load] [data-load-row] [role=meter]"), "load of the restarted node", 60000)`)
+		await helpShot(profile, "load", `document.querySelector("[data-overview-load]")`)
 	})
 
 	// 7. tidy up
+	await step("Hilfe: „?“ bei Gruppen öffnet die Anleitung, Suche, „Hingehen“; Meine Knoten ohne doppelte Zeilen", async () => {
+		// every node is one row, even when the app reaches it here and over the network
+		await workspace("workspace.network")
+		await page(`A.panel(${q(t("nodes.title"))})`)
+		const peers = await page<string[]>(`[...document.querySelectorAll("[role=option][data-node]")].filter(A.visible).map((o) => o.querySelector("[data-id]")?.getAttribute("data-id") ?? "")`)
+		assert.equal(new Set(peers.filter(Boolean)).size, peers.filter(Boolean).length, "no node twice in My nodes")
+		await workspace("workspace.access")
+		await page(`A.until(() => document.querySelector("[data-help=groups]"), "? at groups").then((b) => b.click())`)
+		await page(`A.until(() => document.querySelector("[data-help-guide=groups]"), "guide on groups")`)
+		await page(`(() => { const el = document.querySelector("[data-help-view] nav input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "einladung"); el.dispatchEvent(new Event("input", { bubbles: true })) })()`)
+		await page(`A.until(() => document.querySelector("[data-help-item=invite]") && !document.querySelector("[data-help-item=load]"), "search finds the invite guide only among related")`)
+		await page(`document.querySelector("[data-help-item=invite]").click()`)
+		await page(`A.until(() => document.querySelector("[data-help-guide=invite]"), "guide on inviting")`)
+		await page(`A.click(${q(t("help.go"))}, document.querySelector("[data-help-guide=invite]"))`)
+		await page(`A.until(() => document.querySelector("[data-access-section=groups]"), "went to Access")`)
+	})
+
 	await step("Alles trennen, Knoten stoppen, Hauptschlüssel sperren", async () => {
 		await workspace("workspace.network")
 		await page(`A.panel(${q(t("nodes.title"))})`)

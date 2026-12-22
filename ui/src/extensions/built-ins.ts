@@ -15,6 +15,7 @@ import { paletteExtension } from "./palette.tsx"
 import { firstNetworkExtension } from "./first-network.tsx"
 import { overviewExtension } from "./overview.tsx"
 import { logViewExtension } from "./log-view.tsx"
+import { helpViewExtension } from "./help-view.tsx"
 import { centerViewsExtension } from "./center-views.tsx"
 import { accessViewExtension } from "./access-view.tsx"
 
@@ -22,6 +23,6 @@ export const BUILT_INS: AnyServiceDefinition[] = [
 	nodesExtension, methodsExtension, peersExtension, logExtension, accessExtension, runExtension,
 	settingsDialogExtension, statusBarExtension, paletteExtension, firstNetworkExtension,
 	// last: the app starts in the overview, after the other workspaces are there
-	centerViewsExtension, accessViewExtension, logViewExtension,
+	centerViewsExtension, accessViewExtension, logViewExtension, helpViewExtension,
 	overviewExtension,
 ]
