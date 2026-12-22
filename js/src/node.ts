@@ -14,7 +14,7 @@ import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqK
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, type InviteConfig, isWsListen, listenHostPort, type LoadedNode } from "./config.ts";
-import { createInviteHook, createInviteWaiting, type InviteWaiting, loadInviteRoot, refreshKnownPeers } from "./invites.ts";
+import { createInviteHook, createInviteWaiting, heldFor, type InviteWaiting, loadInviteRoot, refreshKnownPeers } from "./invites.ts";
 import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
 import { createIdentity, type Identity, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { Limits } from "./limits.ts";
@@ -230,6 +230,8 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	};
 	// $invite only on nodes with invite (PLANUNG EL9)
 	if (c.invite && inviteRoot) setup.rpc.invite = createInviteHook(setup);
+	// per connection only the own tokens that may apply there, at most 8 (8.7, PLANUNG EL26)
+	setup.rpc.tokensFor = (peer) => heldFor(setup, peer);
 	refreshKnownPeers(setup);
 	return setup;
 }

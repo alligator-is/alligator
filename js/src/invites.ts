@@ -12,6 +12,7 @@ import { bundleFromValue, bundleValue, storeGet, storePut } from "./access.ts";
 import { addNodeRoot, type AdminState, ADMIN_DESCRIBE, type Feed, follow, push, removeNodeRoot } from "./admin.ts";
 import { audit } from "./audit.ts";
 import { addToken, checkForeignToken, peerTokenRoot, revoke, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { HELLO_TOKEN_SLOTS } from "./hello.ts";
 import { tokenRevocationIds } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
@@ -1224,6 +1225,23 @@ function fromGroup(f: HeldFrom): PeerId[] {
 	return [f.peer, ...(f.devices ?? [])].filter((p) => !(f.lost ?? []).some((l) => equalBytes(l, p)));
 }
 
+/**
+ * The own tokens for a connection to `peer` (SPEC 8.7, PLANUNG EL26): first those of an
+ * invitation whose inviting node or one of its own devices is `peer` (`.from`), then those
+ * without such a binding, never one bound only to other nodes; at most 8 (the HELLO has room
+ * for 8 refs, 4). The HELLO, `$token` and `$present` use the same choice.
+ */
+export function heldFor(n: NodeSetup, peer: PeerId): TokenBundle[] {
+	const hd = heldDir(n.path);
+	const mine: TokenBundle[] = [];
+	const open: TokenBundle[] = [];
+	for (const b of n.held) {
+		const f = loadHeldFrom(hd, tokenRef(b.token));
+		if (!f) open.push(b);
+		else if (fromGroup(f).some((p) => equalBytes(p, peer))) mine.push(b);
+	}
+	return [...mine, ...open].slice(0, HELLO_TOKEN_SLOTS);
+}
 
 /**
  * Peers admitted without a token (PLANUNG IG9): own devices that are not lost, and for every

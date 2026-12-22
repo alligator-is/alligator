@@ -1723,11 +1723,11 @@ pub async fn accept_invite_with(
     let mut answer = invoke(&conn, METHOD_INVITE, args.clone()).await;
     // the connection was being closed ($goaway, e.g. a duplicate after SPEC 5.2): the handler
     // did not run; once more over the preferred one (PLANUNG ZBB5)
-    if matches!(&answer, Err(e) if e.code == CODE_GOING_AWAY) {
-        if let Ok(c) = dial(inv.peer_id.clone(), inv.addrs.clone()).await {
-            conn = c;
-            answer = invoke(&conn, METHOD_INVITE, args).await;
-        }
+    if matches!(&answer, Err(e) if e.code == CODE_GOING_AWAY)
+        && let Ok(c) = dial(inv.peer_id.clone(), inv.addrs.clone()).await
+    {
+        conn = c;
+        answer = invoke(&conn, METHOD_INVITE, args).await;
     }
     let v = match answer {
         Ok(v) => v,
@@ -2211,6 +2211,41 @@ fn from_group(f: &crate::node::HeldFrom) -> Vec<PeerId> {
         .filter(|p| !f.lost.contains(p))
         .cloned()
         .collect()
+}
+
+/// The own tokens for a connection to `peer` (SPEC 8.7, PLANUNG EL26): first those of an
+/// invitation whose inviting node or one of its own devices is `peer` (`held/<ref>.from`),
+/// then those without such a binding, never one bound only to other nodes; at most 8 (the
+/// HELLO has room for 8 refs, 4). The HELLO, `$token` and `$present` use the same choice.
+pub fn held_for(setup: &NodeSetup, peer: &PeerId) -> Vec<TokenBundle> {
+    let held = setup.admin.lock().unwrap().held.clone();
+    held_for_in(&setup.path, &held, peer)
+}
+
+/// `held_for` over a list of own tokens; `path` is that of `node.json` (for `held/`).
+pub fn held_for_in(path: &Path, held: &[TokenBundle], peer: &PeerId) -> Vec<TokenBundle> {
+    let mut mine = Vec::new();
+    let mut open = Vec::new();
+    for b in held {
+        match crate::node::load_held_from(path, &crate::authorizer::token_ref(&b.token)) {
+            None => open.push(b.clone()),
+            Some(f) if from_group(&f).contains(peer) => mine.push(b.clone()),
+            Some(_) => {} // bound only to other nodes
+        }
+    }
+    mine.extend(open);
+    mine.truncate(crate::hello::HELLO_TOKEN_SLOTS);
+    mine
+}
+
+/// `held_for` as `RpcConfig::tokens_for` and for the dialing of the node: it reads the own
+/// tokens as they are at the time of the call (8.7, PLANUNG EL26).
+pub fn held_for_fn(setup: &NodeSetup) -> crate::rpc::TokensFor {
+    let (path, node) = (setup.path.clone(), setup.admin.clone());
+    Arc::new(move |peer| {
+        let held = node.lock().unwrap().held.clone();
+        held_for_in(&path, &held, peer)
+    })
 }
 
 /// Peers admitted without a token (PLANUNG IG9): own devices that are not lost and, for

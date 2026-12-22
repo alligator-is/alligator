@@ -173,6 +173,10 @@ type RPCConfig struct {
 	Access *Access
 	// Tokens are the own tokens: their refs belong into the HELLO, $token delivers them (8.7).
 	Tokens []TokenBundle
+	// TokensFor, if set, gives the own tokens for a connection to one peer and replaces
+	// Tokens once the peer is known: HELLO, $token, $present (SPEC 8.7, PLANUNG EL26). The
+	// node sets it to HeldFor.
+	TokensFor func(PeerID) []TokenBundle
 	// Revocations are the node's revocations (SPEC 8.8; revocations.go): answers
 	// $revocations and polls the other side at most once per interval per root.
 	// New entries go into the authorizer of Access.
@@ -297,6 +301,23 @@ func SentStats(c *RPCConn) (messages, frames uint64) {
 // ErrClosed: the connection has ended.
 var ErrClosed = errors.New("alligator: connection closed")
 
+// ownTokens: the own tokens of cfg for a connection to peer, TokensFor if set, otherwise
+// Tokens (SPEC 8.7, PLANUNG EL26).
+func ownTokens(cfg RPCConfig, peer PeerID) []TokenBundle {
+	if cfg.TokensFor != nil && peer != "" {
+		return cfg.TokensFor(peer)
+	}
+	return cfg.Tokens
+}
+
+// rpcFor fixes the own tokens of cfg for a connection to peer, so that the HELLO and $token
+// use the same choice (PLANUNG EL26).
+func rpcFor(cfg RPCConfig, peer PeerID) RPCConfig {
+	cfg.Tokens = ownTokens(cfg, peer)
+	cfg.TokensFor = nil
+	return cfg
+}
+
 // ServeRPC starts the call layer on a connection after the HELLO. svc = nil: no
 // own methods.
 func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
@@ -336,7 +357,7 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	}
 	c.bufFree = sync.NewCond(&c.mu)
 	c.own = map[string]TokenBundle{}
-	for _, b := range cfg.Tokens {
+	for _, b := range ownTokens(cfg, c.Peer) {
 		c.own[string(TokenRef(b.Token))] = b
 	}
 	c.admitted = cfg.Access == nil || cfg.Access.Open

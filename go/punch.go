@@ -441,7 +441,7 @@ func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerI
 	// A is the Noise initiator on every new connection (P6); the first one wins (P7)
 	cfg := n.Setup.Handshake
 	cfg.Remote = peer
-	rpc := n.nc.RPCFunc()
+	rpc := rpcFor(n.nc.RPCFunc(), peer) // the own tokens for peer (PLANUNG EL26)
 	hello := Hello{Features: n.nc.Hello.Features, ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
 	won := make(chan *SecureConn, 2*PunchMaxAddrs)
 	for {

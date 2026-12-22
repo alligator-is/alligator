@@ -290,12 +290,19 @@ func (s *tcpServer) serveAdmitted(conn net.Conn, a *Admission, accept AcceptConf
 	g := s.g
 	rpc := s.rpc()
 	log := rpc.Audit
-	// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put).
+	// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put);
+	// with TokensFor those for this peer, once HELLO_I names it (PLANUNG EL26).
 	local := s.local
-	if len(local.TokenRefs) == 0 {
+	var refsFor func(PeerID) [][]byte
+	if len(local.TokenRefs) == 0 && rpc.TokensFor != nil {
+		refsFor = func(p PeerID) [][]byte {
+			rpc = rpcFor(rpc, p) // $token and $present use the same choice
+			return TokenRefsOf(rpc.Tokens)
+		}
+	} else if len(local.TokenRefs) == 0 {
 		local.TokenRefs = TokenRefsOf(rpc.Tokens)
 	}
-	sc, err := AcceptHello(conn, accept, local, func(h Hello) error {
+	sc, err := AcceptHelloFor(conn, accept, local, func(h Hello) error {
 		if !AdmitPeer(g, a, h.PeerID) {
 			if log != nil {
 				Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "peer", time.Now())
@@ -303,7 +310,7 @@ func (s *tcpServer) serveAdmitted(conn net.Conn, a *Admission, accept AcceptConf
 			return ErrHello
 		}
 		return nil
-	})
+	}, refsFor)
 	HandshakeDone(g, a)
 	if err != nil {
 		ReleaseConn(g, a)

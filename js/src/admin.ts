@@ -652,7 +652,9 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 					saveHeld(heldDir(n.path), b);
 					n.held.push(b);
 					// Present at once on the open connections, not only on the next one (PLANUNG 4e.6).
-					for (const conn of opts.conns?.() ?? []) if (!conn.closed && conn.peer) void presentTokens(conn, [b]).catch(() => {});
+					// only where it is among the tokens for that peer (8.7, PLANUNG EL26)
+					const chosen = (p: Uint8Array) => (n.rpc.tokensFor ? n.rpc.tokensFor(p) : n.held).some((x) => equalBytes(tokenRef(x.token), ref));
+					for (const conn of opts.conns?.() ?? []) if (!conn.closed && conn.peer && chosen(conn.peer)) void presentTokens(conn, [b]).catch(() => {});
 				}
 				return ref;
 			},

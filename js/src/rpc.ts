@@ -156,6 +156,11 @@ export type RpcConfig = {
 	/** Own tokens: their refs go into the HELLO, `$token` delivers them (8.7). */
 	tokens?: TokenBundle[];
 	/**
+	 * The own tokens for a connection to one peer (8.7, PLANUNG EL26): replaces `tokens` once
+	 * the peer is known (HELLO_R, `$token`, `$present`).
+	 */
+	tokensFor?: (peer: PeerId) => TokenBundle[];
+	/**
 	 * Revocations of the node (SPEC 8.8; revocations.ts): answers `$revocations` and polls
 	 * the remote side at most once per interval per root. New entries go into
 	 * the authorizer of `access`.
@@ -337,6 +342,11 @@ export type RpcConn = {
 };
 
 /** Starts the call layer on a connection after the HELLO. */
+/** The own tokens for a connection to `peer`: `tokensFor` if set, otherwise `tokens` (8.7). */
+export function ownTokens(cfg: Pick<RpcConfig, "tokens" | "tokensFor">, peer: PeerId | undefined): TokenBundle[] {
+	return cfg.tokensFor && peer ? cfg.tokensFor(peer) : (cfg.tokens ?? []);
+}
+
 export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcConfig = {}): RpcConn {
 	let setLive!: () => void;
 	let setDone!: () => void;
@@ -374,7 +384,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		sentFrames: 0,
 		access: cfg.access,
 		counted: false,
-		own: new Map((cfg.tokens ?? []).map((b) => [toHex(tokenRef(b.token)), b])),
+		own: new Map(ownTokens(cfg, sc.remotePeerId).map((b) => [toHex(tokenRef(b.token)), b])),
 		admitted: !cfg.access || cfg.access.mode === "open",
 		helloLoading: false,
 		pending: [],

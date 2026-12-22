@@ -38,6 +38,8 @@ export type DialOptions = {
 	tokens?: TokenBundle[];
 	/** `proxy` as in node.json (3.1); default: from the environment. */
 	proxy?: ProxySetting;
+	/** The own tokens for the own connection to a relay; replaces `tokens` (8.7, PLANUNG EL26). */
+	tokensFor?: (peer: Uint8Array) => TokenBundle[];
 	/**
 	 * Connection to a relay for an address over it (PLANUNG VM6c): e.g. an open one of the
 	 * node. `release` is called when the inner connection ends or the attempt fails. Without
@@ -58,8 +60,9 @@ export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: O
 }
 
 /** Over a relay: own connection to it with the tokens for it, then `node.relay.connect` and the inner handshake. */
-async function dialRelay(base: Uint8Array, relay: Uint8Array, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, tokens: TokenBundle[], signal: AbortSignal, proxy?: ProxySetting): Promise<SecureConn> {
-	const hello = { features: local.features, tokenRefs: tokens.length ? tokenRefsOf(tokens) : local.tokenRefs };
+async function dialRelay(base: Uint8Array, relay: Uint8Array, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, tokens: TokenBundle[], signal: AbortSignal, proxy?: ProxySetting, chosen = false): Promise<SecureConn> {
+	// chosen: the tokens were picked for the relay (EL26), so their refs even when none
+	const hello = { features: local.features, tokenRefs: tokens.length || chosen ? tokenRefsOf(tokens) : local.tokenRefs };
 	const at = dialAddress(base, proxy);
 	const sc = await connectHello(at, { ...cfg, remote: relay }, hello, undefined, signal);
 	const via = "host" in at ? { host: at.host, port: at.port, relay } : undefined;
@@ -88,7 +91,7 @@ export function connectAddrsWith(addrs: Uint8Array[], cfg: HandshakeConfig, loca
 		const r = relayBase(a);
 		if (r) {
 			const via = opts.relay;
-			relayed.push((s) => (via ? dialRelayVia(via, r.base, r.relay, cfg, local, s) : dialRelay(r.base, r.relay, cfg, local, opts.tokens ?? [], s, opts.proxy)));
+			relayed.push((s) => (via ? dialRelayVia(via, r.base, r.relay, cfg, local, s) : dialRelay(r.base, r.relay, cfg, local, opts.tokensFor ? opts.tokensFor(r.relay) : (opts.tokens ?? []), s, opts.proxy, !!opts.tokensFor)));
 			continue;
 		}
 		try {

@@ -117,7 +117,7 @@ export function connectHelloOnce(address: Address | Opener, cfg: HandshakeConfig
  * and send HELLO_R with the applied level. Every error makes the handshake fail
  * silently. `check` (optional) can additionally reject HELLO_I (throw).
  */
-export async function acceptHello(socket: Socket, opts: AcceptOptions, local: Omit<Hello, "peerId">, check?: (h: Hello) => void): Promise<SecureConn> {
+export async function acceptHello(socket: Socket, opts: AcceptOptions, local: Omit<Hello, "peerId">, check?: (h: Hello) => void, refsFor?: (peer: Uint8Array) => Uint8Array[]): Promise<SecureConn> {
 	let remote: Hello | undefined;
 	let level = 0;
 	let pq: PqResponse;
@@ -130,7 +130,8 @@ export async function acceptHello(socket: Socket, opts: AcceptOptions, local: Om
 		remote = h;
 		level = appliedLevel(local.features, h.features);
 		if (level > SUPPORTED_METADATA_LEVEL) throw alligatorError("hello", "metadata level not supported");
-		const r: Hello = { ...local, features: withMetadataLevel(local.features, level) };
+		// the own token-refs for this peer (8.7, PLANUNG EL26): known only after HELLO_I
+		const r: Hello = { ...local, ...(refsFor ? { tokenRefs: refsFor(h.peerId!) } : {}), features: withMetadataLevel(local.features, level) };
 		if (cfg.profile === "pq") pq = pqHelloR(cfg, createIdentity(cfg.seed, "pq"), h, r, kemRandom(cfg));
 		return encodeHello(r, false);
 	});

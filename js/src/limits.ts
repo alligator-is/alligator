@@ -137,14 +137,16 @@ export function serveAdmitted(service: Service, cfg: NodeConfig, g: Gate, socket
 	const local = { features: 0n, tokenRefs: [], ...cfg.hello, manifestHash: service.manifestHash };
 	const log = cfg.rpc?.audit;
 	const accept = timeoutMs === undefined ? cfg.accept : { ...cfg.accept, timeoutMs };
-	// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put).
+	// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put),
+	// with tokensFor those for this peer (PLANUNG EL26)
 	const own = local.tokenRefs.length > 0 ? local : { ...local, tokenRefs: tokenRefsOf(cfg.rpc?.tokens ?? []) };
+	const tokensFor = local.tokenRefs.length > 0 ? undefined : cfg.rpc?.tokensFor;
 	acceptHello(socket, accept, own, (h) => {
 		if (!admitPeer(g, a, h.peerId!)) {
 			if (log) audit(log, "rejected", { peer: h.peerId!, ip: address, detail: "peer" });
 			throw alligatorError("limit", "too many connections from this peer");
 		}
-	}).then(
+	}, tokensFor && ((peer) => tokenRefsOf(tokensFor(peer)))).then(
 		(sc) => {
 			handshakeDone(g, a);
 			const c = serveRpc(sc, service, cfg.rpc);

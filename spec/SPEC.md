@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.96)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.97)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1670,8 +1670,17 @@ spätere Version geplant.
 - **Beide Seiten legen vor** (0.95): Ein Knoten setzt die Referenzen seiner eigenen Tokens
   (`held/`, 11.4) als Initiator ins HELLO_I und als Responder ins HELLO_R, je Verbindung
   neu; ein Token, das mit `admin.tokens.put` dazukommt, legt er auf offenen Verbindungen
-  mit `$present` vor (11.1). So kann auch der Initiator die Tokens des Responders prüfen,
+  mit `$present` vor (11.1), wo es zur Auswahl gehört (nächster Punkt). So kann auch der Initiator die Tokens des Responders prüfen,
   z. B. die Gruppen eines Anbieters bei der Lastverteilung (13.5).
+- **Auswahl je Gegenstelle** (seit 0.97, PLANUNG EL26): Ein Knoten nennt einer Gegenstelle
+  P nur die eigenen Tokens, die bei P gelten können: zuerst die einer Einladung, deren
+  einladender Knoten oder eines von dessen eigenen Geräten P ist (`held/<ref>.from`, 11.4,
+  ohne die als `lost` gemeldeten), dann die ohne `.from`; eines, dessen `.from` nur andere
+  Knoten nennt, nie. Höchstens 8, so viele `token-ref`s fasst das HELLO ab Metadatenstufe 1
+  (4). Dieselbe Auswahl gilt für HELLO_I, für HELLO_R (sobald HELLO_I die Peer-ID nennt),
+  für `$token` und für das Vorlegen mit `$present`; zur eigenen Verbindung mit einem Relay
+  gehört die Auswahl für das Relay. Sonst könnte ein Knoten mit mehr als 8 Tokens nicht
+  mehr wählen, und jede Gegenstelle erführe die Referenzen aller seiner Tokens.
 - Bis die Tokens aus dem HELLO geladen oder abgelehnt sind, stellt der Knoten CALLs
   zurück (außer `$token` und `$present`), in beiden Modi und höchstens bis zur Frist
   der Zulassung (8.10). Sonst entscheidet der Zufall, ob ein Aufruf, den erst ein
@@ -2387,8 +2396,9 @@ von Root-IDs oder `null`, 0.95); jeder andere Schlüssel ist `unknown`.
   Holder vorlegt, nicht die, die Peers ihm vorlegen (`tokens/`). `admin.tokens.put`
   prüft wie beim Vorlegen durch einen Peer (8.7, 8.11): Vorprüfung, Root bekannt, nicht
   widerrufen, `holder` = eigene Peer-ID, im Profil `pq` das Siegel. Der Knoten
-  speichert sie in `held/` (11.4), legt sie in jeder neuen Verbindung im HELLO bzw.
-  HELLO_R vor (8.7) und reicht ein neues Token auf allen offenen Verbindungen mit
+  speichert sie in `held/` (11.4), legt die Auswahl für die Gegenstelle (8.7, seit 0.97)
+  in jeder neuen Verbindung im HELLO bzw. HELLO_R vor und reicht ein neues Token auf den
+  offenen Verbindungen, zu deren Auswahl es gehört, mit
   `$present` nach (0.95). Mit `root-id` (seit 0.84,
   PLANUNG EL16, IE9) prüft er statt „Root bekannt“ die Signatur mit dem Schlüssel aus der
   Root-ID und im Profil `pq` `root-pq-key` gegen deren Hash und das Siegel; im Profil
@@ -5097,6 +5107,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.96 → 0.97 (Tokens je Gegenstelle, PLANUNG EL26)
+
+- **8.7**: Auswahl der eigenen Tokens je Gegenstelle für HELLO_I, HELLO_R, `$token` und
+  `$present`: zuerst die an sie gebundenen (`held/<ref>.from`), dann die ungebundenen, nie
+  die nur anderer Knoten, höchstens 8; zum Relay die Auswahl für das Relay.
+- **11.1**: `admin.tokens.put` legt ein neues Token nur auf Verbindungen vor, zu deren
+  Auswahl es gehört.
+- **A.5**: Prüfung „Tokens je Gegenstelle“.
 
 ### 0.95 → 0.96 (Bereich je Root, vereinheitlicht mit den Roots mit Bereich aus 4c.2)
 

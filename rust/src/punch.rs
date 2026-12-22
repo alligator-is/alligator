@@ -458,7 +458,7 @@ pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, Pu
                     Some(s) => {
                         handshakes += 1;
                         let (won_tx, peer, node_hs, hello) =
-                            (won_tx.clone(), peer.clone(), node.setup.handshake, own_hello(node));
+                            (won_tx.clone(), peer.clone(), node.setup.handshake, own_hello(node, &peer));
                         tokio::spawn(async move {
                             let r = initiate(s, &node_hs, &peer, &hello).await;
                             let _ = won_tx.send(r);
@@ -502,12 +502,12 @@ fn admin_conns(a: &AdminState) -> Vec<RpcConn> {
         .collect()
 }
 
-/// The own HELLO with the tokens from `held/` (U4, D4).
-pub(crate) fn own_hello(node: &NodeParts) -> Hello {
-    let held = node.setup.admin.lock().unwrap().held.clone();
+/// The own HELLO for a connection to `peer` with the tokens from `held/` that may apply
+/// there, at most 8 (U4, D4; SPEC 8.7, PLANUNG EL26).
+pub(crate) fn own_hello(node: &NodeParts, peer: &crate::PeerId) -> Hello {
     Hello {
         features: node.features,
-        token_refs: crate::access::token_refs_of(&held),
+        token_refs: crate::access::token_refs_of(&crate::invites::held_for(&node.setup, peer)),
         manifest_hash: node.service.manifest_hash.clone(),
         ..Hello::default()
     }

@@ -181,7 +181,7 @@ async fn dial_parts(
     peer: &PeerId,
     addrs: &[Vec<u8>],
 ) -> Result<RpcConn, crate::multiaddr::DialError> {
-    let hello = crate::punch::own_hello(p);
+    let hello = crate::punch::own_hello(p, peer);
     let cfg = crate::HandshakeConfig {
         remote: Some(peer),
         ..p.setup.handshake
@@ -191,8 +191,9 @@ async fn dial_parts(
         let mgr = mgr.clone();
         Box::pin(async move { crate::connmgr::manager_relay(&mgr, base, relay).await })
     });
+    // for the own connection to a relay the tokens for the relay (8.7, PLANUNG EL26)
     let opts = crate::multiaddr::DialOptions {
-        tokens: p.setup.admin.lock().unwrap().held.clone(),
+        tokens_for: Some(crate::invites::held_for_fn(&p.setup)),
         proxy: p.setup.proxy.clone(),
         relay: Some(relay),
         ..Default::default()
@@ -761,9 +762,9 @@ async fn relay_loop(
             remote: Some(relay),
             ..r.setup.handshake
         };
-        let held = r.setup.admin.lock().unwrap().held.clone();
+        // the own tokens for the relay, at most 8 (8.7, PLANUNG EL26)
         let hello = Hello {
-            token_refs: crate::access::token_refs_of(&held),
+            token_refs: crate::access::token_refs_of(&crate::invites::held_for(&r.setup, relay)),
             ..hello.clone()
         };
         let mut renew = false;

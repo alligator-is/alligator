@@ -49,7 +49,8 @@ type NodeSetup struct {
 
 	mu     sync.Mutex
 	access []AccessFact
-	// held: own tokens as holder (held/), go into every new connection via NodeRPC
+	// held: own tokens as holder (held/), go into every new connection via NodeRPC; per
+	// connection only those of HeldFor (PLANUNG EL26)
 	held []TokenBundle
 }
 
@@ -377,6 +378,8 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		access:     slices.Clone(n.Access),
 		held:       held,
 	}
+	// own tokens per connection: those for the peer, at most 8 (SPEC 8.7, PLANUNG EL26)
+	setup.RPC.TokensFor = func(p PeerID) []TokenBundle { return HeldFor(setup, p) }
 	// $invite only on nodes with invite (PLANUNG EL9)
 	if c.Invite != nil && inviteRoot != nil {
 		setup.RPC.Invite = NewInviteHook(setup, time.Now)

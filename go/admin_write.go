@@ -609,9 +609,13 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 					return nil, err
 				}
 				n.held = append(n.held, b)
-				// Present at once on the open connections, not only on the next one (PLANUNG 4e.6).
+				// Present at once on the open connections, not only on the next one (PLANUNG 4e.6),
+				// where it belongs to the own tokens for that peer (HeldFor, PLANUNG EL26).
 				if n.Conns != nil {
 					for _, c := range n.Conns() {
+						if !slices.ContainsFunc(heldFor(n, c.Peer), func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) }) {
+							continue
+						}
 						go func() {
 							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 							defer cancel()

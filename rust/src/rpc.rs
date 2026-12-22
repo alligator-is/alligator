@@ -133,6 +133,10 @@ type StreamFn = Arc<dyn Fn(Call, Input, Output) -> HandlerFuture + Send + Sync>;
 /// Hook for errors of own handlers that do not go to the other side (SPEC 6).
 pub type HandlerErrorHook = Arc<dyn Fn(&str, &CallError) + Send + Sync>;
 
+/// The own tokens for a connection to one peer (SPEC 8.7, PLANUNG EL26): the HELLO, `$token`
+/// and `$present` use the same choice, at most 8.
+pub type TokensFor = Arc<dyn Fn(&PeerId) -> Vec<TokenBundle> + Send + Sync>;
+
 /// Input of a stream handler: yields items until the DONE of the input, with kind 2
 /// the end right away (`input_next`).
 pub struct Input {
@@ -330,6 +334,9 @@ pub struct RpcConfig {
     pub access: Option<Arc<Access>>,
     /// Own tokens: their refs go into the HELLO, `$token` delivers them (8.7).
     pub tokens: Vec<TokenBundle>,
+    /// The own tokens for a connection to one peer (8.7, PLANUNG EL26): replaces `tokens`
+    /// once the peer is known (HELLO_R, `$token`, `$present`).
+    pub tokens_for: Option<TokensFor>,
     /// Revocations of the node (SPEC 8.8; revocations.rs): answers `$revocations` and
     /// polls the other side at most once per interval per root. New entries go
     /// into the authorizer of `access`.
@@ -390,6 +397,7 @@ impl Default for RpcConfig {
             check_output: true,
             access: None,
             tokens: Vec::new(),
+            tokens_for: None,
             revocations: None,
             audit: None,
             lookup: None,
@@ -534,19 +542,27 @@ pub struct RpcInner {
 /// A connection over which both sides send calls (cheap to clone).
 pub type RpcConn = Arc<RpcInner>;
 
+/// The own tokens for a connection to `peer`: `tokens_for` if set and the peer is known,
+/// otherwise `tokens` (SPEC 8.7, PLANUNG EL26).
+pub fn own_tokens(cfg: &RpcConfig, peer: Option<&PeerId>) -> Vec<TokenBundle> {
+    match (&cfg.tokens_for, peer) {
+        (Some(f), Some(p)) => f(p),
+        _ => cfg.tokens.clone(),
+    }
+}
+
 /// Starts the call layer on a connection after the HELLO. `service = None`: no
 /// own methods.
 pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig) -> RpcConn {
     let remote_addr = conn.remote_addr;
     let relayed = conn.relayed;
+    let own = own_tokens(&cfg, conn.remote_peer_id.as_ref())
+        .into_iter()
+        .map(|b| (token_ref(&b.token), b))
+        .collect();
     let (read, write) = tokio::io::split(conn.stream);
     let (queue, rx) = mpsc::unbounded_channel();
     let admitted = cfg.access.as_ref().is_none_or(|a| a.open);
-    let own = cfg
-        .tokens
-        .iter()
-        .map(|b| (token_ref(&b.token), b.clone()))
-        .collect();
     let c = Arc::new(RpcInner {
         peer: conn.remote_peer_id,
         relayed: std::sync::atomic::AtomicBool::new(relayed),

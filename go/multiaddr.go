@@ -522,6 +522,9 @@ type DialOptions struct {
 	// Tokens presented to a relay (node.relay.connect, 13.3); without them the token refs
 	// of the HELLO.
 	Tokens []TokenBundle
+	// TokensFor, if set, gives the tokens for the relay by its peer ID and replaces Tokens:
+	// the relay gets its own choice, not that for the target (SPEC 8.7, PLANUNG EL26).
+	TokensFor func(PeerID) []TokenBundle
 	// Proxy as `proxy` in node.json (3.1): nil = from the environment, false = none, a
 	// string = that URL.
 	Proxy any
@@ -583,14 +586,19 @@ func DialHelloAddrVia(ctx context.Context, b []byte, cfg HandshakeConfig, local 
 
 // dialRelay connects over a relay: own connection to it with the tokens for it, then
 // node.relay.connect and the inner handshake.
-func dialRelay(ctx context.Context, base []byte, relay PeerID, cfg HandshakeConfig, local Hello, tokens []TokenBundle, proxy any) (*SecureConn, error) {
+func dialRelay(ctx context.Context, base []byte, relay PeerID, cfg HandshakeConfig, local Hello, opts DialOptions) (*SecureConn, error) {
 	toRelay := cfg
 	toRelay.Remote = relay
+	tokens := opts.Tokens
 	hello := Hello{Features: local.Features, TokenRefs: local.TokenRefs}
-	if len(tokens) > 0 {
+	if opts.TokensFor != nil {
+		// the own tokens for the relay, also when there are none (PLANUNG EL26)
+		tokens = opts.TokensFor(relay)
+		hello.TokenRefs = TokenRefsOf(tokens)
+	} else if len(tokens) > 0 {
 		hello.TokenRefs = TokenRefsOf(tokens)
 	}
-	sc, err := DialHelloAddrVia(ctx, base, toRelay, hello, proxy)
+	sc, err := DialHelloAddrVia(ctx, base, toRelay, hello, opts.Proxy)
 	if err != nil {
 		return nil, err
 	}
@@ -654,7 +662,7 @@ func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, loc
 			if t.base != nil && opts.Relay != nil {
 				sc, err = dialRelayVia(ctx, opts.Relay, t.base, t.relay, cfg, local)
 			} else if t.base != nil {
-				sc, err = dialRelay(ctx, t.base, t.relay, cfg, local, opts.Tokens, opts.Proxy)
+				sc, err = dialRelay(ctx, t.base, t.relay, cfg, local, opts)
 			} else {
 				sc, err = DialHelloAddrVia(ctx, t.addr, cfg, local, opts.Proxy)
 			}

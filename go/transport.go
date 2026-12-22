@@ -355,6 +355,13 @@ func initiateHello(ctx context.Context, conn net.Conn, cfg HandshakeConfig, loca
 // level, i.e. the maximum of own and requested level. Every error makes the
 // handshake fail silently. check (optional) can additionally reject HELLO_I.
 func AcceptHello(conn net.Conn, cfg AcceptConfig, local Hello, check func(Hello) error) (*SecureConn, error) {
+	return AcceptHelloFor(conn, cfg, local, check, nil)
+}
+
+// AcceptHelloFor is AcceptHello with the own token-refs for the peer: refsFor (optional)
+// gives the token-refs of HELLO_R once HELLO_I names the peer and replaces
+// local.TokenRefs (SPEC 8.7, PLANUNG EL26).
+func AcceptHelloFor(conn net.Conn, cfg AcceptConfig, local Hello, check func(Hello) error, refsFor func(PeerID) [][]byte) (*SecureConn, error) {
 	var remote Hello
 	var pq *pqResponse
 	level := 0
@@ -383,6 +390,10 @@ func AcceptHello(conn net.Conn, cfg AcceptConfig, local Hello, check func(Hello)
 		r := local
 		r.PeerID = ""
 		r.Features = WithMetadataLevel(local.Features, level)
+		if refsFor != nil {
+			// the own token-refs for this peer, known only after HELLO_I (PLANUNG EL26)
+			r.TokenRefs = refsFor(h.PeerID)
+		}
 		if hc.Profile == ProfilePQ {
 			id, err := NewIdentity(hc.Seed, hc.Profile)
 			if err != nil {

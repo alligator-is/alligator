@@ -653,9 +653,18 @@ fn tokens_put(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     if !n.held.iter().any(|h| token_ref(&h.token) == tref) {
         save_held(&held_dir(&x.path), &b).map_err(|e| internal(&e.to_string()))?;
         n.held.push(b.clone());
-        // Present at once on the open connections, not only on the next one (PLANUNG 4e.6).
+        // Present at once on the open connections, not only on the next one (PLANUNG 4e.6),
+        // only where it is among the tokens for that peer (8.7, PLANUNG EL26).
         if let (Some(conns), Ok(rt)) = (&n.conns, tokio::runtime::Handle::try_current()) {
+            let chosen = |peer: &crate::identity::PeerId| {
+                crate::invites::held_for_in(&x.path, &n.held, peer)
+                    .iter()
+                    .any(|h| token_ref(&h.token) == tref)
+            };
             for conn in conns() {
+                if !conn.peer.as_ref().is_some_and(chosen) {
+                    continue;
+                }
                 let b = b.clone();
                 rt.spawn(async move {
                     let _ = tokio::time::timeout(

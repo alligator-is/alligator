@@ -444,3 +444,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   erreicht so ein Root nie. Einladungs-Root und eigene Geräte stehen mit
   `{"prefixes": [], "groups": invite.groups}`. `admin.roots.info` und `.scope`,
   `alligator node roots add|scope <id> --prefix p --group g`. SPEC 0.96.
+- Tokens je Gegenstelle: HELLO, `$token` und `$present` tragen nur die eigenen Tokens, die
+  bei der Gegenstelle gelten können (zuerst die einer Einladung von ihr oder ihren Geräten
+  nach `held/<ref>.from`, dann die ungebundenen), höchstens 8. So wählt auch ein Knoten mit
+  mehr als 8 Tokens. SPEC 0.97.

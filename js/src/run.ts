@@ -33,7 +33,7 @@ import { startPortMap } from "./portmap.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
-import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, INVITE_RENEW_CHECK_MS, renewHeldInvites, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
+import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, renewHeldInvites, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { createService, openCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { poolConns } from "./pool.ts";
@@ -201,8 +201,11 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const load = c.load
 		? loadMethods(createLoadMeter({ hw: c.hw ?? undefined, max: c.limits.inboundCalls, open: () => [...admin.conns.keys()].reduce((n, conn) => n + openCalls(conn), 0) }))
 		: [];
-	const hello = () => ({ features: BigInt(c.metadata), tokenRefs: tokenRefsOf(setup.held), manifestHash: service.manifestHash });
-	const punch = createPunch({ hs: setup.handshake, hello, tokens: () => setup.held, conns: () => [...admin.conns.keys()] });
+	// the own HELLO and tokens for a connection to `peer`: only those that may apply there, at
+	// most 8 (SPEC 8.7, PLANUNG EL26)
+	const tokensFor = (peer: PeerId) => heldFor(setup, peer);
+	const hello = (peer: PeerId) => ({ features: BigInt(c.metadata), tokenRefs: tokenRefsOf(tokensFor(peer)), manifestHash: service.manifestHash });
+	const punch = createPunch({ hs: setup.handshake, hello, tokens: tokensFor, conns: () => [...admin.conns.keys()] });
 	const service = createService([
 		...(opts.methods ?? []),
 		...adminMethods(admin),
@@ -310,7 +313,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 					server: serveNode(service, nodeCfg),
 					handshake: setup.handshake,
 					features: BigInt(c.metadata),
-					tokens: () => setup.held,
+					tokens: tokensFor,
 					proxy: setup.proxy,
 					rpc: () => nodeCfg.rpc,
 					track: (conn) => managerAdd(mgr, conn),
@@ -343,9 +346,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			return conn;
 		};
 		dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
-			const tokens = setup.held;
 			const relay = (base: Uint8Array, r: PeerId, s: AbortSignal) => managerRelay(mgr, base, r, s);
-			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(), { tokens, relay, proxy: setup.proxy, ...(signal ? { signal } : {}) });
+			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(peer), { tokensFor, relay, proxy: setup.proxy, ...(signal ? { signal } : {}) });
 			return adopt(sc);
 		};
 		// hole punching (13.4, X5): B serves its new connections like incoming ones

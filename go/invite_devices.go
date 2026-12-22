@@ -183,6 +183,32 @@ func fromGroup(f heldFrom) []PeerID {
 	return out
 }
 
+// HeldFor returns the own tokens for a connection to peer (SPEC 8.7, PLANUNG EL26): first
+// those of an invitation whose inviting node or one of its own devices (not lost) is peer
+// (held/<ref>.from), then those without .from; a token bound only to other nodes stays out.
+// At most HelloTokenSlots, as many refs as a HELLO holds from metadata level 1 on. The
+// HELLO, $token and $present use the same choice.
+func HeldFor(n *NodeSetup, peer PeerID) []TokenBundle {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return heldFor(n, peer)
+}
+
+// heldFor is HeldFor under n.mu.
+func heldFor(n *NodeSetup, peer PeerID) []TokenBundle {
+	dir := HeldDir(n.Path)
+	var mine, open []TokenBundle
+	for _, b := range n.held {
+		if f, ok := loadHeldFrom(dir, TokenRef(b.Token)); !ok {
+			open = append(open, b)
+		} else if slices.Contains(fromGroup(f), peer) {
+			mine = append(mine, b)
+		}
+	}
+	out := append(mine, open...)
+	return out[:min(len(out), HelloTokenSlots)]
+}
+
 // refreshKnownPeers: peers admitted without a token (IG9) are the own devices that are not
 // lost and, for every own token of an invitation, the inviting node with its own devices.
 // They get no rights by this. Under n.mu.

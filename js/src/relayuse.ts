@@ -62,7 +62,8 @@ export function startRelays(o: {
 	server: Server;
 	handshake: HandshakeConfig;
 	features: bigint;
-	tokens: () => TokenBundle[];
+	/** The own tokens for the connection to a relay (8.7, PLANUNG EL26). */
+	tokens: (peer: Uint8Array) => TokenBundle[];
 	rpc: () => RpcConfig;
 	track: (c: RpcConn) => void;
 	/** `proxy` from node.json for the connection to the relay (3.1). */
@@ -90,7 +91,7 @@ export function startRelays(o: {
 			running.add(ac);
 			let renew = false;
 			try {
-				const hello = { features: o.features, tokenRefs: tokenRefsOf(o.tokens()), manifestHash: o.service.manifestHash };
+				const hello = { features: o.features, tokenRefs: tokenRefsOf(o.tokens(rb.relay)), manifestHash: o.service.manifestHash };
 				const sc = await connectHello(dialAddress(rb.base, o.proxy), { ...o.handshake, remote: rb.relay }, hello, undefined, ac.signal);
 				const conn = serveRpc(sc, o.service, o.rpc());
 				trackConn(r.admin, conn, "out");

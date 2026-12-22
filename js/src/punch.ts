@@ -48,8 +48,9 @@ type Pending = { targets: Target[]; at: number; conn: RpcConn; x: number };
 export type PunchCtx = {
 	hs: HandshakeConfig;
 	/** HELLO of A's new connection (features, token refs, manifest hash). */
-	hello: () => Omit<Hello, "peerId">;
-	tokens: () => TokenBundle[];
+	/** The own HELLO and tokens for a connection to `peer` (8.7, PLANUNG EL26). */
+	hello: (peer: Uint8Array) => Omit<Hello, "peerId">;
+	tokens: (peer: Uint8Array) => TokenBundle[];
 	conns: () => RpcConn[];
 	listen: Target[];
 	observed: string[];
@@ -63,7 +64,7 @@ export type PunchCtx = {
 	waiters: Map<string, (s: Socket) => void>;
 };
 
-export function createPunch(o: { hs: HandshakeConfig; hello: () => Omit<Hello, "peerId">; tokens: () => TokenBundle[]; conns: () => RpcConn[] }): PunchCtx {
+export function createPunch(o: { hs: HandshakeConfig; hello: (peer: Uint8Array) => Omit<Hello, "peerId">; tokens: (peer: Uint8Array) => TokenBundle[]; conns: () => RpcConn[] }): PunchCtx {
 	return { ...o, listen: [], observed: [], calls: new Map(), pending: new Map(), running: 0, waiters: new Map() };
 }
 
@@ -222,8 +223,8 @@ async function probe(p: PunchCtx, x: number, via: RelayVia | undefined): Promise
 		if (c.sc.initiator && c.peer && !isRelayed(s) && s.remoteAddress && s.remotePort) helpers.push({ host: s.remoteAddress, port: s.remotePort, peer: c.peer });
 	}
 	const deadline = AbortSignal.timeout(PUNCH_PROBE_MS);
-	const tokens = p.tokens();
 	for (const h of helpers.slice(0, 3)) {
+		const tokens = p.tokens(h.peer);
 		const l = localFor(p.listen, h.host);
 		if (!l || deadline.aborted) continue;
 		const local = { host: unspecified(l.host) ? (is4(h.host) ? "0.0.0.0" : "::") : l.host, port: x };
@@ -363,7 +364,7 @@ async function punchOnce(p: PunchCtx, relayed: RpcConn, peer: Uint8Array, x: num
 	const handshake = (s: Socket) => {
 		if (won) return void s.destroy();
 		tries.push(
-			connectHelloOnce({ open: () => s }, { ...p.hs, remote: peer }, p.hello(), PUNCH_TIMEOUT_MS, false, all).then(
+			connectHelloOnce({ open: () => s }, { ...p.hs, remote: peer }, p.hello(peer), PUNCH_TIMEOUT_MS, false, all).then(
 				(sc) => {
 					if (won) return void sc.socket.destroy();
 					won = sc;

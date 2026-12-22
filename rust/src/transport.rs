@@ -488,6 +488,26 @@ pub async fn accept_hello_stream<F>(
 where
     F: FnOnce(&Hello) -> Result<(), ()>,
 {
+    accept_hello_stream_for(stream, remote_addr, cfg, opts, local, check, None).await
+}
+
+/// The own token-refs of HELLO_R for one peer (SPEC 8.7, PLANUNG EL26).
+pub type RefsFor<'a> = &'a (dyn Fn(&PeerId) -> Vec<Vec<u8>> + Send + Sync);
+
+/// `accept_hello_stream` whose HELLO_R carries the token-refs of `refs_for(peer)` instead of
+/// those of `local` once HELLO_I is decoded and the peer is known (SPEC 8.7, PLANUNG EL26).
+pub async fn accept_hello_stream_for<F>(
+    stream: BoxStream,
+    remote_addr: Option<SocketAddr>,
+    cfg: &HandshakeConfig<'_>,
+    opts: &AcceptOptions,
+    local: &Hello,
+    check: F,
+    refs_for: Option<RefsFor<'_>>,
+) -> Result<SecureConn, TransportError>
+where
+    F: FnOnce(&Hello) -> Result<(), ()>,
+{
     let mut got: Option<(Hello, u8)> = None;
     let mut pq: PqResponse = None;
     let profile = cfg.profile;
@@ -507,6 +527,10 @@ where
             peer_id: None,
             ..local.clone()
         };
+        // the own token-refs for this peer (8.7, PLANUNG EL26): known only after HELLO_I
+        if let (Some(f), Some(p)) = (refs_for, &h.peer_id) {
+            r.token_refs = f(p);
+        }
         if profile == Profile::Pq {
             let id = create_identity(cfg.seed, profile).map_err(|_| ())?;
             let mut rnd = kem_random(cfg);

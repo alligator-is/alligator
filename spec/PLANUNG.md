@@ -4577,7 +4577,17 @@ Zwei Sitzungen haben 4c gleichzeitig umgesetzt. In `master` steht die Umsetzung 
 EL26–EL55. Die beiden Umsetzungen passen nicht zusammen; der Zweig bleibt darum stehen und wird
 nicht zusammengeführt. Herüber kommt nur sein Befund, der auch `master` betrifft:
 
-**EL26 (dort EL56), offen: Tokens im HELLO je Gegenstelle.** Ein Knoten zeigt beim Wählen
+**EL26 (dort EL56), erledigt 2026-12-22 (SPEC 0.97, 8.7): Tokens im HELLO je Gegenstelle.**
+Umgesetzt in TS, Go und Rust: `heldFor`/`HeldFor`/`held_for` (zuerst die an P gebundenen nach
+`held/<ref>.from` samt Geräten ohne `lost`, dann die ohne `.from`, höchstens 8), über
+`tokensFor` in der RPC-Konfiguration für HELLO_I, HELLO_R (sobald HELLO_I die Peer-ID nennt),
+`$token`, Hole Punching, Relay-Reservierung und die eigene Verbindung zum Relay (dort die
+Auswahl für das Relay, auch wenn sie leer ist); `admin.tokens.put` legt nur dort vor, wo das
+Token zur Auswahl gehört. Ein nicht lesbares `.from` zählt als ungebunden; über den lokalen
+Transport (Befehl, App) gehen nur die ungebundenen. Tests: Auswahl mit 9 Einladenden, Geräten
+und `lost`, höchstens 8; Ende zu Ende ein Knoten mit mehr als 8 Tokens auf Metadatenstufe 1,
+der wählt und als Antwortender nur die passenden Refs zeigt (in allen drei Sprachen, Go und
+Rust auch mit `$token` und HELLO_R; Rust zusätzlich der Relay-HELLO). Befund: Ein Knoten zeigt beim Wählen
 alle Tokens aus `held/` im HELLO (`tokenRefsOf(setup.held)`). Mit Polsterung (Metadatenstufe
 ab 1) sind höchstens 8 `token-refs` erlaubt. Wer von mehreren Knoten eingeladen wurde (oder
 eigene Geräte hat), hält schnell mehr als 8 Tokens und kann dann nicht mehr wählen; außerdem

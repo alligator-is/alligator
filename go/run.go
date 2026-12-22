@@ -222,18 +222,19 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 }
 
 // NodeDial: the node dials peer itself (13.1, PLANUNG D4), with its own identity and its own
-// tokens from held/, also over relay addresses (over an open connection to the relay,
-// VM6c). The connection serves the node's functions, goes into the node's pool and shows in
-// admin.peers as out.
+// tokens from held/ for peer (HeldFor, PLANUNG EL26), also over relay addresses (over an
+// open connection to the relay, VM6c). The connection serves the node's functions, goes
+// into the node's pool and shows in admin.peers as out.
 func NodeDial(ctx context.Context, n *RunningNode, peer PeerID, addrs [][]byte) (*RPCConn, error) {
 	cfg := n.Setup.Handshake
 	cfg.Remote = peer
-	rpc := n.nc.RPCFunc()
+	all := n.nc.RPCFunc()
+	rpc := rpcFor(all, peer)
 	hello := Hello{Features: n.nc.Hello.Features, ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
 	relay := func(ctx context.Context, base []byte, r PeerID) (*RPCConn, func(), error) {
 		return managerRelay(ctx, n.mgr, base, r)
 	}
-	sc, err := DialAddrsWith(ctx, addrs, cfg, hello, DialOptions{Tokens: rpc.Tokens, Relay: relay, Proxy: n.Setup.Proxy})
+	sc, err := DialAddrsWith(ctx, addrs, cfg, hello, DialOptions{Tokens: all.Tokens, TokensFor: all.TokensFor, Relay: relay, Proxy: n.Setup.Proxy})
 	if err != nil {
 		return nil, err
 	}

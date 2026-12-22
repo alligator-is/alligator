@@ -537,10 +537,10 @@ async fn dial_one(
     t: &DialTarget,
     cfg: &HandshakeConfig<'_>,
     local: &Hello,
-    tokens: &[TokenBundle],
-    proxy: &ProxySetting,
+    opts: &DialOptions,
     get: Option<(&RelayFn, Vec<u8>)>,
 ) -> Result<SecureConn, TransportError> {
+    let proxy = &opts.proxy;
     let DialTarget::Relay { via, relay } = t else {
         return dial_direct(t, cfg, local, proxy).await;
     };
@@ -554,12 +554,18 @@ async fn dial_one(
         remote: Some(relay),
         ..*cfg
     };
+    // with `tokens_for` the tokens picked for the relay, their refs even when there are none
+    // (8.7, PLANUNG EL26)
+    let tokens = match &opts.tokens_for {
+        Some(f) => f(relay),
+        None => opts.tokens.clone(),
+    };
     let hello = Hello {
         features: local.features,
-        token_refs: if tokens.is_empty() {
+        token_refs: if tokens.is_empty() && opts.tokens_for.is_none() {
             local.token_refs.clone()
         } else {
-            token_refs_of(tokens)
+            token_refs_of(&tokens)
         },
         ..Hello::default()
     };
@@ -568,7 +574,7 @@ async fn dial_one(
         sc,
         None,
         RpcConfig {
-            tokens: tokens.to_vec(),
+            tokens,
             ..RpcConfig::default()
         },
     );
@@ -637,6 +643,9 @@ pub struct DialOptions {
     /// Tokens presented to a relay (`node.relay.connect`, 13.3); without them the token
     /// refs of the HELLO.
     pub tokens: Vec<TokenBundle>,
+    /// The own tokens for the own connection to a relay, by its peer ID; replaces `tokens`
+    /// (8.7, PLANUNG EL26).
+    pub tokens_for: Option<crate::rpc::TokensFor>,
     /// `proxy` as in node.json (3.1); `None` = from the environment.
     pub proxy: ProxySetting,
     /// Gives a connection to a relay for an address over it (PLANUNG VM6c), e.g. an open one
@@ -664,6 +673,7 @@ impl Default for DialOptions {
         DialOptions {
             delay: HAPPY_EYEBALLS_DELAY,
             tokens: Vec::new(),
+            tokens_for: None,
             proxy: None,
             relay: None,
         }
@@ -704,7 +714,6 @@ pub async fn connect_addrs_with(
     opts: &DialOptions,
 ) -> Result<SecureConn, DialError> {
     let delay = opts.delay;
-    let tokens = opts.tokens.as_slice();
     let relay = opts.relay.as_ref();
     let mut first_err = None;
     let mut targets = Vec::new();
@@ -736,7 +745,7 @@ pub async fn connect_addrs_with(
             {
                 let (t, base) = &targets[next];
                 let get = relay.zip(base.clone());
-                running.push(Box::pin(dial_one(t, cfg, local, tokens, &opts.proxy, get)));
+                running.push(Box::pin(dial_one(t, cfg, local, opts, get)));
                 next += 1;
                 sleep.as_mut().reset(tokio::time::Instant::now() + delay);
             }

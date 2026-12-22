@@ -5,7 +5,7 @@ use crate::hello::Hello;
 use crate::identity::PeerId;
 use crate::noise::HandshakeConfig;
 use crate::rpc::{RpcConfig, RpcConn, Service, rpc_done, serve_rpc};
-use crate::transport::{AcceptOptions, BoxStream, accept_hello_stream};
+use crate::transport::{AcceptOptions, BoxStream, RefsFor, accept_hello_stream_for};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
@@ -337,7 +337,12 @@ pub fn serve_admitted(
     let ip_text = addr.map(|a| a.ip().to_string());
     let mut rpc = (cfg.rpc)();
     let log = rpc.audit.clone();
-    // HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put).
+    // HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put),
+    // with `tokens_for` those for this peer (PLANUNG EL26)
+    let tokens_for = rpc
+        .tokens_for
+        .clone()
+        .filter(|_| local.token_refs.is_empty());
     let local = if local.token_refs.is_empty() && !rpc.tokens.is_empty() {
         Arc::new(Hello {
             token_refs: crate::access::token_refs_of(&rpc.tokens),
@@ -359,7 +364,9 @@ pub fn serve_admitted(
         }));
         let adm2 = adm.clone();
         let g2 = g.clone();
-        let r = accept_hello_stream(stream, addr, &cfg.handshake, &opts, &local, move |h| {
+        let refs_for = tokens_for
+            .map(|f| move |p: &PeerId| -> Vec<Vec<u8>> { crate::access::token_refs_of(&f(p)) });
+        let check = move |h: &Hello| {
             let peer = h.peer_id.as_ref().ok_or(())?;
             let mut x = adm2.lock().unwrap();
             if admit_peer(&g2, &mut x, peer) {
@@ -377,7 +384,16 @@ pub fn serve_admitted(
                 }
                 Err(())
             }
-        })
+        };
+        let r = accept_hello_stream_for(
+            stream,
+            addr,
+            &cfg.handshake,
+            &opts,
+            &local,
+            check,
+            refs_for.as_ref().map(|f| f as RefsFor<'_>),
+        )
         .await;
         a.peer = adm.lock().unwrap().peer.clone();
         handshake_done(&g, &mut a);

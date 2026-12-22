@@ -88,7 +88,7 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int) {
 		}
 		cfg := n.Setup.Handshake
 		cfg.Remote = relay
-		rpc := n.nc.RPCFunc()
+		rpc := rpcFor(n.nc.RPCFunc(), relay) // the own tokens for the relay (PLANUNG EL26)
 		hello := Hello{Features: n.nc.Hello.Features, ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
 		renew := false
 		if sc, err := DialHelloAddrVia(ctx, base, cfg, hello, n.Setup.Proxy); err == nil {

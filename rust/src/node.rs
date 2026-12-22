@@ -426,6 +426,8 @@ pub fn node_rpc_config(n: &NodeSetup) -> RpcConfig {
         idle_timeout: n.idle_timeout,
         handler_timeout: n.handler_timeout,
         tokens: n.admin.lock().unwrap().held.clone(),
+        // per connection only the own tokens that may apply there, at most 8 (8.7, PLANUNG EL26)
+        tokens_for: Some(crate::invites::held_for_fn(n)),
         invite: n.invite_hook.clone(),
         ..RpcConfig::default()
     }
