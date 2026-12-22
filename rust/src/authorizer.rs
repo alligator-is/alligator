@@ -7,7 +7,7 @@ use crate::biscuit::{
     TokenError, TokenLimits, token_groups, token_holders, token_precheck, token_symbols,
 };
 use crate::cbor::Value;
-use crate::config::{AccessFact, RootScope, access_code, is_name};
+use crate::config::{AccessFact, RootScope, access_code, is_right_name};
 use crate::identity::Profile;
 use crate::roots::{parse_root_id, root_id_from_seed, root_id_profile, verify_seal};
 use biscuit_auth::{Algorithm, AuthorizerBuilder, AuthorizerLimits as BLimits, Biscuit, PublicKey};
@@ -630,7 +630,7 @@ pub fn datalog_time(secs: i64) -> String {
 
 /// Facts of the call as Datalog text (8.3), or `None` if the method name is not allowed.
 pub fn call_facts(az: &Authorizer, c: &CallFacts) -> Option<String> {
-    if c.method.is_empty() || !is_name(c.method) {
+    if c.method.is_empty() || !is_right_name(c.method) {
         return None;
     }
     let mut lines = vec![

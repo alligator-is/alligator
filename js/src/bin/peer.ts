@@ -272,7 +272,7 @@ if (listenAt) {
 		// mDNS (4.6): only with --mdns (multicast with "multicast", otherwise unicast to host:port for
 		// testing); can be switched off in node.json with "mdns": false
 		let mdnsAt = "";
-		if (a.mdns && (node?.config.mdns ?? true)) {
+		if (a.mdns && (node?.config.mdns.answer ?? true)) {
 			const r = await serveMdns({ kNet: netKey(cfg.appKey), peer: id.peerId, tcpPort: addr.port, ips: () => localIps(addr.address), bind: a.mdns === "multicast" ? undefined : hostPort(a.mdns) }).catch((e: Error) => fail(`mDNS: ${e.message}`));
 			mdnsAt = ` mdns=${r.port}`;
 		}

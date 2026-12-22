@@ -4,7 +4,9 @@ package alligator
 //
 // A pool holds all connections of a node, own and accepted ones. Per peer exactly
 // one counts as preferred: a direct one before one over a relay (PLANUNG VM6b), then the
-// one whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating. New calls
+// one whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating.
+// Connections over the local transport (11.1) stand outside this rule: they are never drained
+// and preferred only when there is no other (PLANUNG 4f.3, finding of 4c.8). New calls
 // go over the preferred one; every other one is drained (DrainRPC) and closes as soon
 // as it has no open calls left. Concurrent PoolGet to the same peer dial only
 // once.
@@ -63,15 +65,37 @@ func smallerInitiated(p *Pool, c *RPCConn) bool {
 	return c.Peer < p.Self
 }
 
-// preferred picks among the open, non-draining connections a direct one before one over a
-// relay (VM6b), then the one per SPEC 5.2; if there are several with the same initiator
-// (reconnect), the newest.
+// LocalConn says whether a connection runs over the local transport (named pipe, Unix
+// socket; 11.1): not over a relay and without an IP address. Such one is an admin channel of
+// the same machine, e.g. of the app next to a network connection of the same identity.
+func LocalConn(c *RPCConn) bool {
+	a := c.SC.Conn.RemoteAddr()
+	return !RelayedConn(c) && (a == nil || isLocalAddr(a))
+}
+
+// preferred picks among the open, non-draining connections a network one before one over
+// the local transport, a direct one before one over a relay (VM6b), then the one per SPEC
+// 5.2; if there are several with the same initiator (reconnect), the newest.
 func preferred(p *Pool, list []*RPCConn) *RPCConn {
-	var best *RPCConn
+	var open, remote []*RPCConn
 	for _, c := range list {
 		if Closed(c) || Draining(c) {
 			continue
 		}
+		open = append(open, c)
+		if !LocalConn(c) {
+			remote = append(remote, c)
+		}
+	}
+	if len(remote) > 0 {
+		return preferredOf(p, remote)
+	}
+	return preferredOf(p, open)
+}
+
+func preferredOf(p *Pool, list []*RPCConn) *RPCConn {
+	var best *RPCConn
+	for _, c := range list {
 		if best != nil && RelayedConn(c) != RelayedConn(best) {
 			if !RelayedConn(c) {
 				best = c
@@ -98,12 +122,19 @@ func settle(p *Pool, key string) {
 		return
 	}
 	p.conns[key] = list
-	best := preferred(p, list)
+	// only network connections compete; local ones stay (finding of 4c.8)
+	var remote []*RPCConn
+	for _, c := range list {
+		if !LocalConn(c) && !Draining(c) {
+			remote = append(remote, c)
+		}
+	}
+	best := preferredOf(p, remote)
 	if best == nil {
 		return
 	}
-	for _, c := range list {
-		if c == best || Draining(c) {
+	for _, c := range remote {
+		if c == best {
 			continue
 		}
 		// over a relay against a direct one: reason 4 (VM11), otherwise 2

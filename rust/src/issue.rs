@@ -8,7 +8,7 @@
 use crate::authorizer::{TokenBundle, datalog_time};
 use crate::biscuit::{DEFAULT_TOKEN_LIMITS, token_precheck};
 use crate::cbor::{Value, decode_value, encode_value};
-use crate::config::is_name;
+use crate::config::is_right_name;
 use crate::identity::{PREFIX_CLASSIC, Profile, parse_peer_id};
 use crate::roots::{PREFIX_ROOT_PQ, SEAL_CONTEXT, parse_root_id, root_id_profile};
 use biscuit_auth::{Algorithm, Biscuit, BlockBuilder, PrivateKey, PublicKey};
@@ -159,9 +159,10 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// Names only from ASCII letters, digits and `_ . : / -`, at most 128 bytes (8.3).
+/// Names only from ASCII letters, digits and `_ . : / -`, at most 128 bytes (8.3), and the
+/// right `$lookup` (7.1).
 fn datalog_string(s: &str) -> Result<String, IssueError> {
-    if !is_name(s) {
+    if !is_right_name(s) {
         return Err(err("token-name", format!("name not allowed: {s:?}")));
     }
     Ok(format!("\"{s}\""))

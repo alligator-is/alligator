@@ -131,7 +131,7 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 		}
 		trust = t
 	}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": map[string]any{"answer": c.MDNS.Answer, "ask": c.MDNS.Ask}, "connect": map[string]any{"pkarr": c.Connect.Pkarr, "lookup": c.Connect.Lookup}, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
 }
 
 func wsValue(w WSConfig) map[string]any {

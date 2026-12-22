@@ -42,6 +42,22 @@ type RunOptions struct {
 	// OnPeer reports changes of a peer's state (PLANUNG VM2): PeerConnecting, PeerDirect,
 	// PeerRelayed, PeerClosing, PeerIdle. Calls come one at a time.
 	OnPeer func(peer PeerID, state string)
+	// Now is the clock of the connection manager (PLANUNG VM20), e.g. for the quiet time of
+	// mDNS; nil = time.Now.
+	Now func() time.Time
+	// DialLoopback: tests only, also dial loopback addresses from foreign records (SPEC 2
+	// forbids it).
+	DialLoopback bool
+	// MDNSTest: tests only, mDNS by unicast instead of multicast.
+	MDNSTest *MDNSTest
+}
+
+// MDNSTest is mDNS by unicast for tests: Bind for answering (the port is in
+// RunningNode.MDNSPort), To for asking, Timeout how long a question waits (0 = 3 s).
+type MDNSTest struct {
+	Bind    string
+	To      string
+	Timeout time.Duration
 }
 
 // RunningNode is a running node; CloseNode stops it.
@@ -58,6 +74,8 @@ type RunningNode struct {
 	Local string
 	// Discovery is what runs besides TCP: "mdns", "pkarr".
 	Discovery []string
+	// MDNSPort is the UDP port of the mDNS answers; 0 = off.
+	MDNSPort int
 	// Setup is the node built from node.json (stores, authorizer, lookup).
 	Setup *NodeSetup
 	// Admin is the state of the admin API (connections, audit log).
@@ -75,6 +93,7 @@ type RunningNode struct {
 	mu        sync.Mutex
 	closed    bool
 	mgr       *manager // all connections of the node in one pool (VM1)
+	find      nodeFinder
 	// renewing of invitation tokens (EL17): one run at a time, last attempt per token
 	renewMu       sync.Mutex
 	renewAttempts map[string]time.Time
@@ -169,10 +188,11 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		cancel:     cancel,
 		punch:      punch,
 		wsTimers:   opts.WSTimers,
+		find:       newNodeFinder(c, opts),
 	}
 	self = n
-	n.mgr = newManager(id.PeerID, func(ctx context.Context, peer PeerID, addrs [][]byte) (*RPCConn, error) {
-		return NodeDial(ctx, n, peer, addrs)
+	n.mgr = newManager(id.PeerID, func(ctx context.Context, peer PeerID, hints [][]byte, search bool) (*RPCConn, error) {
+		return nodeFind(ctx, n, peer, hints, search)
 	}, opts.OnPeer)
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
@@ -226,6 +246,23 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 // open connection to the relay, VM6c). The connection serves the node's functions, goes
 // into the node's pool and shows in admin.peers as out.
 func NodeDial(ctx context.Context, n *RunningNode, peer PeerID, addrs [][]byte) (*RPCConn, error) {
+	d := nodeDialSetup(n, peer)
+	sc, err := DialAddrsWith(ctx, addrs, d.cfg, d.hello, d.opts)
+	if err != nil {
+		return nil, err
+	}
+	return adoptConn(n, sc, d.rpc), nil
+}
+
+// nodeDialing is what the node needs to dial peer: handshake, HELLO, tokens, relays.
+type nodeDialing struct {
+	cfg   HandshakeConfig
+	hello Hello
+	rpc   RPCConfig
+	opts  DialOptions
+}
+
+func nodeDialSetup(n *RunningNode, peer PeerID) nodeDialing {
 	cfg := n.Setup.Handshake
 	cfg.Remote = peer
 	all := n.nc.RPCFunc()
@@ -234,14 +271,15 @@ func NodeDial(ctx context.Context, n *RunningNode, peer PeerID, addrs [][]byte) 
 	relay := func(ctx context.Context, base []byte, r PeerID) (*RPCConn, func(), error) {
 		return managerRelay(ctx, n.mgr, base, r)
 	}
-	sc, err := DialAddrsWith(ctx, addrs, cfg, hello, DialOptions{Tokens: all.Tokens, TokensFor: all.TokensFor, Relay: relay, Proxy: n.Setup.Proxy})
-	if err != nil {
-		return nil, err
-	}
+	return nodeDialing{cfg, hello, rpc, DialOptions{Tokens: all.Tokens, TokensFor: all.TokensFor, Relay: relay, Proxy: n.Setup.Proxy}}
+}
+
+// adoptConn serves an own connection with the node's functions and puts it into the pool.
+func adoptConn(n *RunningNode, sc *SecureConn, rpc RPCConfig) *RPCConn {
 	conn := ServeRPC(sc, n.svc, rpc)
 	trackRunConnDir(n, conn, "out")
 	firstMessage(conn)
-	return conn, nil
+	return conn
 }
 
 // firstMessage: right after the own handshake $manifest (VM21), so that the node sends at
@@ -328,15 +366,18 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 	for i := range rec.relays {
 		go relayLoop(ctx, n, rec, i)
 	}
-	if c.MDNS && first != nil {
+	if c.MDNS.Answer && first != nil {
 		host := first.IP.String()
 		r, err := ServeMDNS(MDNSServeOptions{KNet: NetKey(c.AppKey), Peer: id.PeerID, TCPPort: uint16(first.Port),
-			IPs: func() [][]byte { return LocalIPs(host) }})
+			IPs: func() [][]byte { return LocalIPs(host) }, Bind: n.find.mdnsBind})
 		if err != nil {
 			return fmt.Errorf("mDNS: %w", err)
 		}
 		n.mdns = r
 		n.Discovery = append(n.Discovery, "mdns")
+		if u, ok := r.Addr().(*net.UDPAddr); ok {
+			n.MDNSPort = u.Port
+		}
 	}
 	if len(c.Pkarr) > 0 {
 		kNet, relays := NetKey(c.AppKey), c.Pkarr

@@ -95,7 +95,6 @@ pub fn node_config_schema() -> J {
         "profile": {"enum": ["pq", "classic"], "default": "pq", "description": "pq: X25519 + ML-KEM-768 and ML-DSA seals; classic: X25519 and Ed25519 only"},
         "listen": strings("addresses to listen on, e.g. /ip4/127.0.0.1/tcp/4100"),
         "announce": {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": MAX_ANNOUNCE, "description": "addresses of the own record; null = the public ones from listen"},
-        "mdns": {"type": "boolean", "default": true, "description": "answer mDNS queries in the LAN"},
         "pkarr": {"type": "array", "items": {"type": "string", "pattern": "^https?://"}, "maxItems": MAX_PKARR_RELAYS, "description": "own pkarr relays (never the Mainline DHT); empty = off"},
         "roots": {"type": "array", "description": "root IDs whose tokens the node accepts; with a scope only these method prefixes and groups count",
             "items": {"anyOf": [{"type": "string"}, {"type": "object", "required": ["id"], "additionalProperties": false, "properties": {
@@ -133,8 +132,16 @@ pub fn node_config_schema() -> J {
     // Outside the macro above: it would reach the recursion limit of json!.
     properties["trustGroupsFrom"] = json!({"type": ["array", "null"], "items": {"type": "string"}, "default": null,
         "description": "root IDs whose tokens may confirm groups of peers for load balancing; null = all roots, [] = none"});
+    let mdns_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "mDNS in the LAN: true (both), false (none) or each part on its own",
+        "properties": {"answer": {"type": "boolean", "default": false, "description": "answer mDNS queries for the own blinded ID"},
+            "ask": {"type": "boolean", "default": false, "description": "search peers via mDNS (not in metadata level 2); no new search for the same peer for 10 min after one without answer"}}});
+    let connect_schema = json!({"type": ["boolean", "object"], "default": true, "additionalProperties": false, "description": "where the node looks for the addresses of a peer: true (all), false (only the addresses given and the address book) or each part on its own",
+        "properties": {"pkarr": {"type": "boolean", "default": true, "description": "ask the relays in pkarr"},
+            "lookup": {"type": "boolean", "default": true, "description": "ask up to 3 connected peers with $lookup"}}});
     // added on their own: one json! with all keys exceeds the macro recursion limit
     if let Some(o) = properties.as_object_mut() {
+        o.insert("mdns".into(), mdns_schema);
+        o.insert("connect".into(), connect_schema);
         o.insert("ws".into(), ws_schema);
         o.insert("proxy".into(), proxy_schema);
     }

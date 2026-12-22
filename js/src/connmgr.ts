@@ -3,9 +3,9 @@
  * 4f.2): all connections of the node go into one pool (5.2, a direct one before one over a
  * relay); `nodeConnect` returns the preferred connection to a peer or dials it once, also
  * when several ask at the same time; `nodeCall` calls over it and tries once more on `421`.
- * Over a relay it reuses an open connection to the relay (VM6c). Finding addresses (4f.3),
- * waiting times (4f.4) and kept peers (4f.5) follow in later steps; for now the addresses
- * are the hints of the application.
+ * Over a relay it reuses an open connection to the relay (VM6c). Without an open connection
+ * it collects addresses from all sources and dials them in the race with supply (4f.3,
+ * `discover.ts`). Waiting times (4f.4) and kept peers (4f.5) follow in later steps.
  *
  * Same in Go (`connmgr.go`) and Rust (`connmgr.rs`).
  */
@@ -36,8 +36,11 @@ export const CLOSE_NODE_WAIT_MS = 2_000;
 
 export type Manager = {
 	pool: Pool;
-	/** Dials over the addresses and adds the connection (with `managerAdd`). */
-	dial: (peer: PeerId, addrs: Uint8Array[], signal: AbortSignal) => Promise<RpcConn>;
+	/**
+	 * Dials the hints and, with `search`, the addresses of all sources (VM4), and adds the
+	 * connection (with `managerAdd`).
+	 */
+	dial: (peer: PeerId, hints: Uint8Array[], signal: AbortSignal, search: boolean) => Promise<RpcConn>;
 	onPeer?: (peer: PeerId, state: PeerState) => void;
 	/** last reported state per peer (hex); missing = idle */
 	states: Map<string, PeerState>;
@@ -80,19 +83,22 @@ export function managerAdd(m: Manager, c: RpcConn): void {
 
 /**
  * The preferred connection to `peer`: an open one at once, otherwise it waits for a setup
- * already running or dials the hints once (VM3).
+ * already running or collects addresses and dials once (VM3). Fails with `unreachable` when
+ * no source knows an address.
  */
 export async function managerConnect(m: Manager, peer: PeerId, o: ConnectOptions = {}): Promise<RpcConn> {
+	return connectWith(m, peer, o, true);
+}
+
+async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, search: boolean): Promise<RpcConn> {
 	if (m.pool.closed) throw alligatorError("closed", "the node is closed");
 	const have = poolPeek(m.pool, peer);
 	if (have) return have;
 	const key = toHex(peer);
 	let p = m.pool.dialing.get(key);
 	if (!p) {
-		const addrs = o.addrs ?? [];
-		if (addrs.length === 0) throw alligatorError("unreachable", "no address known for the peer");
 		const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? CONNECT_TIMEOUT_MS), ...(o.signal ? [o.signal] : [])]);
-		p = m.dial(peer, addrs, signal).finally(() => {
+		p = m.dial(peer, o.addrs ?? [], signal, search).finally(() => {
 			m.pool.dialing.delete(key);
 			report(m, peer);
 		});
@@ -125,7 +131,8 @@ export async function managerCall(m: Manager, peer: PeerId, name: string, args: 
  */
 export async function managerRelay(m: Manager, base: Uint8Array, relay: PeerId, signal: AbortSignal): Promise<{ conn: RpcConn; release: () => void }> {
 	const had = poolPeek(m.pool, relay);
-	const conn = await managerConnect(m, relay, { addrs: [base], signal });
+	// the relay at its address, without searching (VM6c)
+	const conn = await connectWith(m, relay, { addrs: [base], signal }, false);
 	let e = m.outer.get(conn);
 	if (!e) {
 		const entry = { inner: 0, own: had !== conn };

@@ -4,9 +4,9 @@ package alligator
 // 4f.2): all connections of the node go into one pool (5.2, a direct one before one over a
 // relay); NodeConnect returns the preferred connection to a peer or dials it once, also when
 // several ask at the same time; NodeCall calls over it and tries once more on 421. Over a
-// relay it reuses an open connection to the relay (VM6c). Finding addresses (4f.3), waiting
-// times (4f.4) and kept peers (4f.5) follow in later steps; for now the addresses are the
-// hints of the application.
+// relay it reuses an open connection to the relay (VM6c). Without an open connection it
+// collects addresses from all sources and dials them in the race with supply (4f.3,
+// discover.go). Waiting times (4f.4) and kept peers (4f.5) follow in later steps.
 //
 // Same in TS (connmgr.ts) and Rust (connmgr.rs).
 
@@ -33,7 +33,8 @@ const (
 	CloseNodeWait = 2 * time.Second
 )
 
-// ErrNoAddress: no open connection to the peer and no address to dial.
+// ErrNoAddress: no open connection to the peer and no source knows an address
+// (unreachable).
 var ErrNoAddress = errors.New("alligator: no address known for the peer")
 
 // ConnectOptions for NodeConnect and NodeCall.
@@ -51,8 +52,10 @@ type outerConn struct {
 
 // manager holds the pool of a node and what it dials.
 type manager struct {
-	pool   *Pool
-	dial   func(ctx context.Context, peer PeerID, addrs [][]byte) (*RPCConn, error)
+	pool *Pool
+	// dial dials the hints and, with search, the addresses of all sources (VM4), and adds
+	// the connection (with managerAdd).
+	dial   func(ctx context.Context, peer PeerID, hints [][]byte, search bool) (*RPCConn, error)
 	onPeer func(peer PeerID, state string)
 
 	mu     sync.Mutex
@@ -60,7 +63,7 @@ type manager struct {
 	outer  map[*RPCConn]*outerConn
 }
 
-func newManager(self PeerID, dial func(context.Context, PeerID, [][]byte) (*RPCConn, error), onPeer func(PeerID, string)) *manager {
+func newManager(self PeerID, dial func(context.Context, PeerID, [][]byte, bool) (*RPCConn, error), onPeer func(PeerID, string)) *manager {
 	noDial := func(context.Context, PeerID) (*RPCConn, error) { return nil, ErrNoAddress }
 	return &manager{pool: NewPool(self, noDial, 0), dial: dial, onPeer: onPeer, states: map[PeerID]string{}, outer: map[*RPCConn]*outerConn{}}
 }
@@ -124,8 +127,13 @@ func managerAdd(m *manager, c *RPCConn) {
 }
 
 // managerConnect: the preferred connection to peer; an open one at once, otherwise it waits
-// for a setup already running or dials the hints once (VM3).
+// for a setup already running or collects addresses and dials once (VM3). Fails with
+// ErrNoAddress when no source knows an address.
 func managerConnect(ctx context.Context, m *manager, peer PeerID, o ConnectOptions) (*RPCConn, error) {
+	return connectWith(ctx, m, peer, o, true)
+}
+
+func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions, search bool) (*RPCConn, error) {
 	p := m.pool
 	key := string(peer)
 	for {
@@ -140,10 +148,6 @@ func managerConnect(ctx context.Context, m *manager, peer PeerID, o ConnectOptio
 		}
 		d, waiting := p.dialing[key]
 		if !waiting {
-			if len(o.Addrs) == 0 {
-				p.mu.Unlock()
-				return nil, ErrNoAddress
-			}
 			d = &poolDial{done: make(chan struct{})}
 			p.dialing[key] = d
 		}
@@ -155,7 +159,7 @@ func managerConnect(ctx context.Context, m *manager, peer PeerID, o ConnectOptio
 				timeout = ConnectTimeout
 			}
 			dctx, cancel := context.WithTimeout(ctx, timeout)
-			c, err := m.dial(dctx, peer, o.Addrs)
+			c, err := m.dial(dctx, peer, o.Addrs, search)
 			cancel()
 			p.mu.Lock()
 			delete(p.dialing, key)
@@ -204,7 +208,8 @@ func managerCall(ctx context.Context, m *manager, peer PeerID, name string, args
 // stays.
 func managerRelay(ctx context.Context, m *manager, base []byte, relay PeerID) (*RPCConn, func(), error) {
 	had := PoolPeek(m.pool, relay)
-	conn, err := managerConnect(ctx, m, relay, ConnectOptions{Addrs: [][]byte{base}})
+	// the relay at its address, without searching (VM6c)
+	conn, err := connectWith(ctx, m, relay, ConnectOptions{Addrs: [][]byte{base}}, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -264,7 +269,8 @@ func managerClose(m *manager) {
 
 // NodeConnect returns the preferred connection of the node to peer (13.1, PLANUNG VM2): an
 // open one, also one the peer dialed or one over a relay, otherwise it dials the hints in
-// o.Addrs once, also when several ask at the same time.
+// o.Addrs and the addresses of all sources once (race with supply, 4f.3), also when several
+// ask at the same time.
 func NodeConnect(ctx context.Context, n *RunningNode, peer PeerID, o ConnectOptions) (*RPCConn, error) {
 	return managerConnect(ctx, n.mgr, peer, o)
 }

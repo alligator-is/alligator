@@ -16,7 +16,7 @@ import type { AccessFact, RootScope } from "./config.ts";
 import { accessCode } from "./config.ts";
 import { isAlligatorError } from "./errors.ts";
 import type { Profile } from "./identity.ts";
-import { createRoot, NAME_PATTERN, revocationIds, rootIdEd25519, rootIdProfile, verifySeal } from "./roots.ts";
+import { createRoot, isRightName, revocationIds, rootIdEd25519, rootIdProfile, verifySeal } from "./roots.ts";
 
 /** Policies from SPEC 8.5 (normative). */
 export const POLICIES = `allow if peer($p), holder($p), method($m), right($m);
@@ -447,7 +447,7 @@ function datalogTime(d: Date): string {
 
 /** Facts of the call as Datalog text (8.3), without local facts and policies. */
 export function callFacts(az: Authorizer, c: CallFacts): string | undefined {
-	if (c.method === "" || !NAME_PATTERN.test(c.method)) return undefined;
+	if (c.method === "" || !isRightName(c.method)) return undefined;
 	const lines = [`peer(hex:${toHex(c.peer)});`, `node(hex:${toHex(az.node)});`, `method("${c.method}");`, `kind(${c.kind});`, `time(${datalogTime(c.now)});`];
 	(c.args ?? []).slice(0, MAX_ARG_FACTS).forEach((v, i) => {
 		const lit = argLiteral(v);

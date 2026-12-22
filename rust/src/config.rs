@@ -56,6 +56,24 @@ pub struct NatConfig {
     pub punch: bool,
 }
 
+/// `"mdns"` (PLANUNG VM22): `answer` answers queries for the own blinded ID, `ask` searches
+/// peers with it. In `node.json` `true` (both), `false` or an object; missing entries are
+/// `false`, the default is off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MdnsConfig {
+    pub answer: bool,
+    pub ask: bool,
+}
+
+/// `"connect"` (PLANUNG 71, VM4): where the connection manager looks for a peer's addresses,
+/// `pkarr` at the relays in `pkarr`, `lookup` with `$lookup` at connected peers. In
+/// `node.json` `true`, `false` or an object; missing entries are `true`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectConfig {
+    pub pkarr: bool,
+    pub lookup: bool,
+}
+
 /// What tokens of a root may do on this node (PLANUNG BR2): method prefixes and groups.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RootScope {
@@ -239,8 +257,10 @@ pub struct NodeConfigFile {
     /// Roots whose tokens may confirm groups of peers (PLANUNG GZ6), in text form; `None` = all
     /// trusted roots (default), empty = none. Entries that are not among the roots count nothing.
     pub trust_groups_from: Option<Vec<String>>,
-    /// mDNS in the LAN (SPEC 2): answer queries for the blinded ID, default `true`.
-    pub mdns: bool,
+    /// mDNS in the LAN (SPEC 2, PLANUNG VM22): answer and ask; default off.
+    pub mdns: MdnsConfig,
+    /// Sources of the connection manager (PLANUNG VM4); default all on.
+    pub connect: ConnectConfig,
     /// pkarr relays (SPEC 2); empty = off (default, 14.2).
     pub pkarr: Vec<String>,
     /// Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`.
@@ -323,7 +343,8 @@ impl NodeConfigFile {
             "access": self.access, "limits": limits, "metadata": self.metadata,
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
-            "adminRemote": self.admin_remote, "trustGroupsFrom": self.trust_groups_from, "mdns": self.mdns, "pkarr": self.pkarr,
+            "adminRemote": self.admin_remote, "trustGroupsFrom": self.trust_groups_from, "mdns": {"answer": self.mdns.answer, "ask": self.mdns.ask},
+            "connect": {"pkarr": self.connect.pkarr, "lookup": self.connect.lookup}, "pkarr": self.pkarr,
             "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "use": self.relay_use},
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h))),
             "invite": self.invite.as_ref().map_or(J::Null, InviteConfig::to_json),
@@ -358,7 +379,7 @@ pub(crate) const HW_CPU: [&str; 2] = ["cores", "score"];
 pub(crate) const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 pub(crate) const HW_NET: [&str; 2] = ["up", "down"];
 
-pub(crate) const TOP_KEYS: [&str; 24] = [
+pub(crate) const TOP_KEYS: [&str; 25] = [
     "v",
     "seed",
     "appKey",
@@ -366,6 +387,7 @@ pub(crate) const TOP_KEYS: [&str; 24] = [
     "listen",
     "announce",
     "mdns",
+    "connect",
     "pkarr",
     "roots",
     "mode",

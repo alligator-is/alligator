@@ -1,0 +1,401 @@
+package alligator
+
+// Finding addresses (step 4f.3, PLANUNG VM3–VM5, VM22): classes of the race, sources in the
+// node (mDNS, $lookup, pkarr), the filter of foreign addresses, and local connections outside
+// the rule of 5.2 (finding of 4c.8).
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// findNode runs a node with seed byte seed; json overrides entries of the default node.json
+// (nil removes one); code (may be "") gives it an own token in held/.
+func findNode(t *testing.T, seed byte, entries map[string]any, code string, opts RunOptions) *RunningNode {
+	t.Helper()
+	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
+	cfg := map[string]any{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic", "listen": []string{"/ip4/127.0.0.1/tcp/0"},
+		"mdns": false, "local": false, "roots": []string{RootIDText(rootID)}, "limits": map[string]any{"datalogTimeMs": 1000}}
+	for k, v := range entries {
+		if v == nil {
+			delete(cfg, k)
+		} else {
+			cfg[k] = v
+		}
+	}
+	dir := t.TempDir()
+	b, _ := json.Marshal(cfg)
+	os.WriteFile(filepath.Join(dir, "node.json"), b, 0o600)
+	os.WriteFile(filepath.Join(dir, "node.seed"), []byte(strings.Repeat(fmt.Sprintf("%02x", seed), 32)+"\n"), 0o600)
+	if code != "" {
+		if err := saveHeld(HeldDir(filepath.Join(dir, "node.json")), nodeToken(t, seedOf(7), peerOf(seed), code)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts.Methods = []ServiceMethod{{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }}}
+	n, err := RunNode(filepath.Join(dir, "node.json"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { CloseNode(n) })
+	return n
+}
+
+// announcedNode is findNode whose own record has its loopback address (announce).
+func announcedNode(t *testing.T, seed byte, entries map[string]any, code string, opts RunOptions) *RunningNode {
+	t.Helper()
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := "/ip4/127.0.0.1/tcp/" + strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)
+	ln.Close()
+	all := map[string]any{"listen": []string{at}, "announce": []string{at}}
+	for k, v := range entries {
+		all[k] = v
+	}
+	return findNode(t, seed, all, code, opts)
+}
+
+// quietMDNS is a UDP socket that counts the mDNS questions it gets and never answers.
+func quietMDNS(t *testing.T) (string, *atomic.Int32) {
+	c, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	var count atomic.Int32
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			if _, _, err := c.ReadFrom(buf); err != nil {
+				return
+			}
+			count.Add(1)
+		}
+	}()
+	return c.LocalAddr().String(), &count
+}
+
+func addrTexts(t *testing.T, addrs [][]byte) []string {
+	out := make([]string, len(addrs))
+	for i, a := range addrs {
+		s, err := MultiaddrText(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[i] = s
+	}
+	return out
+}
+
+func drainQueue(q *DialQueue) [][]byte {
+	var out [][]byte
+	for a := QueueTake(q); a != nil; a = QueueTake(q) {
+		out = append(out, a)
+	}
+	return out
+}
+
+func relayAddrOf(t *testing.T, base string, seed byte) []byte {
+	return mustMA(t, base+"/alg-relay/"+PeerIDText(PeerID(peerOf(seed))))
+}
+
+func TestDialClasses(t *testing.T) {
+	q := NewDialQueue(nil)
+	relay := relayAddrOf(t, "/ip4/198.51.100.9/tcp/4100", 20)
+	QueueAdd(q, [][]byte{mustMA(t, "/ip4/203.0.113.5/tcp/1"), relay, mustMA(t, "/ip4/192.168.1.5/tcp/2")}, false)
+	QueueAdd(q, [][]byte{mustMA(t, "/ip4/203.0.113.9/tcp/9"), mustMA(t, "/ip4/10.0.0.9/tcp/9")}, true)
+	QueueAdd(q, [][]byte{mustMA(t, "/ip4/192.168.1.5/tcp/2")}, false) // duplicate
+	want := []string{"/ip4/203.0.113.9/tcp/9", "/ip4/10.0.0.9/tcp/9", "/ip4/192.168.1.5/tcp/2", "/ip4/203.0.113.5/tcp/1", addrTexts(t, [][]byte{relay})[0]}
+	if got := addrTexts(t, drainQueue(q)); !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+}
+
+func TestDialQueueIPv6First(t *testing.T) {
+	q := NewDialQueue(nil)
+	QueueAdd(q, [][]byte{mustMA(t, "/ip4/203.0.113.1/tcp/1"), mustMA(t, "/ip4/203.0.113.2/tcp/1"), mustMA(t, "/ip6/2001:db8::1/tcp/1"), mustMA(t, "/ip6/2001:db8::2/tcp/1"), mustMA(t, "/ip4/203.0.113.3/tcp/1")}, false)
+	want := []string{"/ip6/2001:db8::1/tcp/1", "/ip4/203.0.113.1/tcp/1", "/ip6/2001:db8::2/tcp/1", "/ip4/203.0.113.2/tcp/1", "/ip4/203.0.113.3/tcp/1"}
+	if got := addrTexts(t, drainQueue(q)); !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+}
+
+func TestOpenRelayBeforeOtherRelays(t *testing.T) {
+	open := PeerID(peerOf(21))
+	q := NewDialQueue(func(r PeerID) bool { return r == open })
+	other := relayAddrOf(t, "/ip4/198.51.100.1/tcp/1", 22)
+	mine := relayAddrOf(t, "/ip4/198.51.100.2/tcp/1", 21)
+	QueueAdd(q, [][]byte{other, mine}, false)
+	if got, want := addrTexts(t, drainQueue(q)), addrTexts(t, [][]byte{mine, other}); !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+}
+
+func TestRaceWithSupply(t *testing.T) {
+	ctx := context.Background()
+	late := mustMA(t, "/ip4/203.0.113.7/tcp/7")
+	relay := relayAddrOf(t, "/ip4/198.51.100.1/tcp/1", 22)
+	fake := &SecureConn{}
+	var started []string
+	sc, err := RaceFound(ctx, PeerID(peerOf(9)), FindOptions{
+		Hints: [][]byte{mustMA(t, "/ip4/203.0.113.1/tcp/1"), relay},
+		Sources: []AddrSource{func(ctx context.Context, _ PeerID) [][]byte {
+			time.Sleep(100 * time.Millisecond)
+			return [][]byte{late}
+		}},
+		OnStart: func(a []byte) { started = append(started, addrTexts(t, [][]byte{a})[0]) },
+		Attempt: func(ctx context.Context, a []byte) (*SecureConn, error) {
+			wait := 2 * time.Second
+			if string(a) == string(late) {
+				wait = 50 * time.Millisecond
+			}
+			select {
+			case <-time.After(wait):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			if string(a) != string(late) {
+				return nil, errors.New("slow")
+			}
+			return fake, nil
+		},
+		Delay: 50 * time.Millisecond,
+	})
+	if err != nil || sc != fake {
+		t.Fatal(sc, err)
+	}
+	// the relay did not start before the late direct one won
+	if !slices.Equal(started, []string{"/ip4/203.0.113.1/tcp/1", "/ip4/203.0.113.7/tcp/7"}) {
+		t.Fatal(started)
+	}
+	// nothing found: unreachable at once
+	_, err = RaceFound(ctx, PeerID(peerOf(9)), FindOptions{
+		Sources: []AddrSource{func(context.Context, PeerID) [][]byte { return nil }},
+		Attempt: func(context.Context, []byte) (*SecureConn, error) { return fake, nil },
+	})
+	if !errors.Is(err, ErrNoAddress) {
+		t.Fatal(err)
+	}
+}
+
+func TestWithoutMDNSNeitherAnswerNorAsk(t *testing.T) {
+	to, count := quietMDNS(t)
+	a := findNode(t, 3, map[string]any{"mdns": nil}, `right("echo");`, RunOptions{MDNSTest: &MDNSTest{To: to, Timeout: 200 * time.Millisecond}})
+	if slices.Contains(a.Discovery, "mdns") || a.MDNSPort != 0 {
+		t.Fatal(a.Discovery, a.MDNSPort)
+	}
+	if _, err := NodeConnect(context.Background(), a, PeerID(peerOf(9)), ConnectOptions{}); !errors.Is(err, ErrNoAddress) {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := count.Load(); n != 0 {
+		t.Fatal("questions:", n)
+	}
+}
+
+func TestMDNSAskQuietTime(t *testing.T) {
+	ctx := context.Background()
+	to, count := quietMDNS(t)
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixNano())
+	a := findNode(t, 3, map[string]any{"mdns": map[string]any{"ask": true}}, `right("echo");`, RunOptions{
+		MDNSTest: &MDNSTest{To: to, Timeout: 200 * time.Millisecond},
+		Now:      func() time.Time { return time.Unix(0, clock.Load()) },
+	})
+	connect := func(seed byte, want int32, what string) {
+		t.Helper()
+		if _, err := NodeConnect(ctx, a, PeerID(peerOf(seed)), ConnectOptions{}); !errors.Is(err, ErrNoAddress) {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+		if n := count.Load(); n != want {
+			t.Fatal(what, n)
+		}
+	}
+	connect(9, 1, "first question")
+	connect(9, 1, "quiet")
+	connect(10, 2, "another peer is asked")
+	clock.Add(int64(MDNSQuiet + time.Millisecond))
+	connect(9, 3, "asked again after 10 min")
+}
+
+func TestPeerFoundOnlyViaMDNS(t *testing.T) {
+	b := findNode(t, 2, map[string]any{"mdns": true}, `right("echo");`, RunOptions{MDNSTest: &MDNSTest{Bind: "127.0.0.1:0"}})
+	if b.MDNSPort == 0 {
+		t.Fatal("no mDNS port")
+	}
+	a := findNode(t, 3, map[string]any{"mdns": true}, `right("echo");`, RunOptions{MDNSTest: &MDNSTest{To: "127.0.0.1:" + strconv.Itoa(b.MDNSPort)}})
+	if v, err := NodeCall(context.Background(), a, b.PeerID, "echo", []any{"lan"}, ConnectOptions{}); err != nil || v != "lan" {
+		t.Fatal(v, err)
+	}
+}
+
+func TestPeerFoundOnlyViaLookup(t *testing.T) {
+	ctx := context.Background()
+	b := announcedNode(t, 2, nil, `right("echo");`, RunOptions{})
+	c := findNode(t, 4, nil, `right("echo");`, RunOptions{})
+	a := findNode(t, 3, nil, `right("echo"); right("$lookup");`, RunOptions{DialLoopback: true})
+	plain := findNode(t, 5, nil, `right("echo"); right("$lookup");`, RunOptions{})
+	for _, x := range []struct{ from, to *RunningNode }{{c, b}, {a, c}, {plain, c}} { // C knows B
+		if _, err := NodeDial(ctx, x.from, x.to.PeerID, [][]byte{addrOfNode(t, x.to)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// without DialLoopback the record comes, but its loopback address is not dialed (SPEC 2)
+	if _, err := NodeConnect(ctx, plain, b.PeerID, ConnectOptions{}); !errors.Is(err, ErrNoAddress) {
+		t.Fatal(err)
+	}
+	if n := len(NodeConns(plain, b.PeerID)); n != 0 {
+		t.Fatal("connections:", n)
+	}
+	if v, err := NodeCall(ctx, a, b.PeerID, "echo", []any{"via lookup"}, ConnectOptions{}); err != nil || v != "via lookup" {
+		t.Fatal(v, err)
+	}
+}
+
+func TestPeerFoundOnlyViaPkarr(t *testing.T) {
+	ctx := context.Background()
+	relay := testPkarrRelay()
+	t.Cleanup(relay.Close)
+	b := announcedNode(t, 2, map[string]any{"pkarr": []string{relay.URL}}, `right("echo");`, RunOptions{})
+	a := findNode(t, 3, map[string]any{"pkarr": []string{relay.URL}}, `right("echo");`, RunOptions{DialLoopback: true})
+	if v, err := NodeCall(ctx, a, b.PeerID, "echo", []any{"pkarr"}, ConnectOptions{}); err != nil || v != "pkarr" {
+		t.Fatal(v, err)
+	}
+	// with connect.pkarr false it is not asked
+	off := findNode(t, 5, map[string]any{"pkarr": []string{relay.URL}, "connect": map[string]any{"pkarr": false}}, `right("echo");`, RunOptions{DialLoopback: true})
+	if _, err := NodeConnect(ctx, off, b.PeerID, ConnectOptions{}); !errors.Is(err, ErrNoAddress) {
+		t.Fatal(err)
+	}
+}
+
+// slowProxy is a TCP proxy in front of n that connects only after delay.
+func slowProxy(t *testing.T, n *RunningNode, delay time.Duration) []byte {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				time.Sleep(delay)
+				up, err := net.Dial("tcp4", n.Addresses[0])
+				if err != nil {
+					c.Close()
+					return
+				}
+				go func() { io.Copy(up, c); up.Close() }()
+				io.Copy(c, up)
+				c.Close()
+			}()
+		}
+	}()
+	return mustMA(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
+}
+
+func TestRelayPathLosesAgainstSlowDirect(t *testing.T) {
+	ctx := context.Background()
+	r := findNode(t, 20, map[string]any{"relay": map[string]any{"serve": true}}, "", RunOptions{})
+	relayAddr := "/ip4/127.0.0.1/tcp/" + r.Addresses[0][strings.LastIndex(r.Addresses[0], ":")+1:] + "/alg-relay/" + r.Peer
+	b := findNode(t, 0x31, map[string]any{"relay": map[string]any{"use": []string{relayAddr}}}, `right("node.relay.reserve"); right("node.relay.accept"); right("echo");`, RunOptions{})
+	a := findNode(t, 0x32, nil, `right("node.relay.connect"); right("echo");`, RunOptions{})
+	// the reservation holds once B is reachable over the relay
+	probe := findNode(t, 0x33, nil, `right("node.relay.connect");`, RunOptions{})
+	ra := mustMA(t, relayAddr)
+	for i := 0; ; i++ {
+		c, err := NodeDial(ctx, probe, b.PeerID, [][]byte{ra})
+		if err == nil {
+			CloseRPC(c)
+			break
+		}
+		if i > 100 {
+			t.Fatal(err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	slow := slowProxy(t, b, 300*time.Millisecond)
+	c, err := NodeConnect(ctx, a, b.PeerID, ConnectOptions{Addrs: [][]byte{ra, slow}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if RelayedConn(c) {
+		t.Fatal("the direct one should win")
+	}
+	time.Sleep(300 * time.Millisecond)
+	for _, x := range NodeConns(b, a.PeerID) {
+		if RelayedConn(x) {
+			t.Fatal("an attempt over the relay reached B")
+		}
+	}
+}
+
+func TestLocalConnStaysNextToNetworkOne(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	path := filepath.Join(t.TempDir(), "n.sock")
+	if runtime.GOOS == "windows" {
+		b := make([]byte, 6)
+		rand.Read(b)
+		path = LocalPipePrefix + "discover-test-" + hex.EncodeToString(b)
+	}
+	n := findNode(t, 2, map[string]any{"local": path, "mode": "open"}, "", RunOptions{})
+	hs := HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(3), Remote: n.PeerID}
+	// over the local transport every call is allowed (11.1); over the network the own record
+	lc, err := DialHelloLocal(ctx, path, hs, Hello{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := ServeRPC(lc, nil, RPCConfig{})
+	defer CloseRPC(local)
+	if v, err := InvokeName(ctx, local, "echo", []any{"local"}); err != nil || v != "local" {
+		t.Fatal(v, err)
+	}
+	sc, err := DialHello(ctx, "tcp", n.Addresses[0], hs, Hello{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := ServeRPC(sc, nil, RPCConfig{})
+	defer CloseRPC(remote)
+	if recs, err := LookupPeer(ctx, remote, n.PeerID); err != nil || len(recs) != 1 {
+		t.Fatal(recs, err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if v, err := InvokeName(ctx, local, "echo", []any{"local again"}); err != nil || v != "local again" {
+		t.Fatal("the local one is not drained:", v, err)
+	}
+	if recs, err := LookupPeer(ctx, remote, n.PeerID); err != nil || len(recs) != 1 {
+		t.Fatal(recs, err)
+	}
+	conns := NodeConns(n, PeerID(peerOf(3)))
+	locals := 0
+	for _, c := range conns {
+		if LocalConn(c) {
+			locals++
+		}
+	}
+	if len(conns) != 2 || locals != 1 {
+		t.Fatal(len(conns), locals)
+	}
+}

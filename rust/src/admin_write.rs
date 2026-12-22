@@ -187,7 +187,20 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
                 Value::Array(t.iter().map(|x| text(x)).collect())
             }),
         ),
-        (text("mdns"), Value::Bool(c.mdns)),
+        (
+            text("mdns"),
+            Value::Map(vec![
+                (text("answer"), Value::Bool(c.mdns.answer)),
+                (text("ask"), Value::Bool(c.mdns.ask)),
+            ]),
+        ),
+        (
+            text("connect"),
+            Value::Map(vec![
+                (text("pkarr"), Value::Bool(c.connect.pkarr)),
+                (text("lookup"), Value::Bool(c.connect.lookup)),
+            ]),
+        ),
         (
             text("pkarr"),
             Value::Array(c.pkarr.iter().map(|x| text(x)).collect()),

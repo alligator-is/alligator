@@ -1,10 +1,10 @@
 //! Validation of a parsed `node.json` (same in TS, Go and Rust, `vectors/config.json`).
 
 use crate::config::{
-    AddIssue, ConfigIssue, HW_CPU, HW_GPU, HW_NET, HW_TOP, InviteConfig, LIMITS, MAX_ANNOUNCE,
-    MAX_PKARR_RELAYS, MAX_RELAY_USE, MAX_TRUSTED_PROXIES, MAX_WS_ORIGINS, NatConfig,
-    NodeConfigFile, RootEntry, TOP_KEYS, WsConfig, WsTls, check_root_groups, check_root_scope,
-    default_node_limits,
+    AddIssue, ConfigIssue, ConnectConfig, HW_CPU, HW_GPU, HW_NET, HW_TOP, InviteConfig, LIMITS,
+    MAX_ANNOUNCE, MAX_PKARR_RELAYS, MAX_RELAY_USE, MAX_TRUSTED_PROXIES, MAX_WS_ORIGINS, MdnsConfig,
+    NatConfig, NodeConfigFile, RootEntry, TOP_KEYS, WsConfig, WsTls, check_root_groups,
+    check_root_scope, default_node_limits,
 };
 use crate::config_values::{
     check_int, is_listen_addr, is_origin, is_proxy_url, is_relay_url, is_trusted_proxy, ws_listen,
@@ -14,6 +14,55 @@ use serde_json::Value as J;
 
 /// `"ws"`: object with `origins`, `trustedProxies` and `tls`; missing entries get the
 /// default (3.1, 11.4).
+/// The parts of `"nat"` (PLANUNG Y1).
+pub const NAT_KEYS: [&str; 3] = ["observe", "dialback", "punch"];
+/// The parts of `"mdns"` (PLANUNG VM22).
+pub const MDNS_KEYS: [&str; 2] = ["answer", "ask"];
+/// The parts of `"connect"` handled so far (PLANUNG 71; `punch` and `keep` follow in 4f.5, 4f.6).
+pub const CONNECT_KEYS: [&str; 2] = ["pkarr", "lookup"];
+
+/// `true` (all parts), `false` (none) or an object of the parts `keys`; missing: `default`
+/// for the key and for each part of an object (`nat`, `connect`: on; `mdns`: off).
+fn bool_parts<const N: usize>(
+    v: Option<&J>,
+    key: &str,
+    keys: [&str; N],
+    default: bool,
+    add: &mut AddIssue,
+) -> [bool; N] {
+    let mut out = [default; N];
+    match v {
+        None => {}
+        Some(J::Bool(b)) => out = [*b; N],
+        Some(J::Object(m)) => {
+            for (k, x) in m {
+                let Some(i) = keys.iter().position(|n| n == k) else {
+                    add(
+                        &format!("{key}.{k}"),
+                        "unknown",
+                        format!("unknown key \"{k}\""),
+                    );
+                    continue;
+                };
+                match x {
+                    J::Bool(b) => out[i] = *b,
+                    _ => add(
+                        &format!("{key}.{k}"),
+                        "type",
+                        format!("\"{key}.{k}\" must be true or false"),
+                    ),
+                }
+            }
+        }
+        Some(_) => add(
+            key,
+            "type",
+            format!("\"{key}\" must be true, false or an object"),
+        ),
+    }
+    out
+}
+
 fn ws_config(v: Option<&J>, add: &mut AddIssue) -> WsConfig {
     let mut ws = WsConfig::default();
     let m = match v {
@@ -255,13 +304,20 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             None
         }
     };
-    let mdns = match obj.get("mdns") {
-        None => true,
-        Some(J::Bool(b)) => *b,
-        Some(_) => {
-            add("mdns", "type", "\"mdns\" must be true or false".into());
-            true
-        }
+    let [answer, ask] = bool_parts(obj.get("mdns"), "mdns", MDNS_KEYS, false, &mut add);
+    let mdns = MdnsConfig { answer, ask };
+    if metadata == 2 && mdns.ask {
+        add(
+            "mdns",
+            "conflict",
+            "in metadata level 2 the node does not ask via mDNS (SPEC 5.3)".into(),
+        );
+    }
+    let [pkarr_on, lookup_on] =
+        bool_parts(obj.get("connect"), "connect", CONNECT_KEYS, true, &mut add);
+    let connect = ConnectConfig {
+        pkarr: pkarr_on,
+        lookup: lookup_on,
     };
     let load = match obj.get("load") {
         None => false,
@@ -271,51 +327,12 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             false
         }
     };
-    let mut nat = NatConfig {
-        observe: true,
-        dialback: true,
-        punch: true,
+    let [observe, dialback, punch] = bool_parts(obj.get("nat"), "nat", NAT_KEYS, true, &mut add);
+    let nat = NatConfig {
+        observe,
+        dialback,
+        punch,
     };
-    match obj.get("nat") {
-        None => {}
-        Some(J::Bool(b)) => {
-            nat = NatConfig {
-                observe: *b,
-                dialback: *b,
-                punch: *b,
-            }
-        }
-        Some(J::Object(m)) => {
-            for (k, v) in m {
-                let slot = match k.as_str() {
-                    "observe" => &mut nat.observe,
-                    "dialback" => &mut nat.dialback,
-                    "punch" => &mut nat.punch,
-                    _ => {
-                        add(
-                            &format!("nat.{k}"),
-                            "unknown",
-                            format!("unknown key \"{k}\""),
-                        );
-                        continue;
-                    }
-                };
-                match v {
-                    J::Bool(b) => *slot = *b,
-                    _ => add(
-                        &format!("nat.{k}"),
-                        "type",
-                        format!("\"nat.{k}\" must be true or false"),
-                    ),
-                }
-            }
-        }
-        Some(_) => add(
-            "nat",
-            "type",
-            "\"nat\" must be true, false or an object".into(),
-        ),
-    }
     let ws = ws_config(obj.get("ws"), &mut add);
     let proxy = match obj.get("proxy") {
         None | Some(J::Null) => None,
@@ -757,6 +774,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         admin_remote,
         trust_groups_from,
         mdns,
+        connect,
         pkarr,
         load,
         nat,

@@ -215,8 +215,14 @@ type NodeConfigFile struct {
 	// form; nil = all trusted roots (default), empty = none. Entries that are not among the
 	// roots count nothing.
 	TrustGroupsFrom []string `json:"trustGroupsFrom"`
-	// MDNS: answer questions for the hidden ID in the LAN (SPEC 2), default true.
-	MDNS bool `json:"mdns"`
+	// MDNS: mDNS in the LAN (SPEC 2, PLANUNG VM22): Answer answers questions for the own
+	// blinded ID, Ask searches peers with it. In node.json true (both), false or an object;
+	// missing entries are false, the default is off.
+	MDNS MDNSConfig `json:"mdns"`
+	// Connect: where the connection manager looks for a peer's addresses (PLANUNG VM4):
+	// Pkarr at the relays in pkarr, Lookup with $lookup at connected peers. In node.json
+	// true, false or an object; missing entries are true.
+	Connect ConnectConfig `json:"connect"`
 	// Pkarr: pkarr relays (SPEC 2); empty = off (default, 14.2).
 	Pkarr []string `json:"pkarr"`
 	// Load: offer node.load.get and node.load.watch (13.5, 14.2); default false.
@@ -319,7 +325,7 @@ const MaxPkarrRelays = 8
 // MaxAnnounce is the largest number of addresses in announce (as in the record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "connect", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
 
 // RelayConfig is "relay" in node.json (13.3).
 // NatConfig: Observe offers node.nat.observed, Dialback node.nat.dialback, Punch
@@ -329,4 +335,16 @@ type NatConfig struct {
 	Observe  bool `json:"observe"`
 	Dialback bool `json:"dialback"`
 	Punch    bool `json:"punch"`
+}
+
+// MDNSConfig is "mdns" in node.json (PLANUNG VM22): answer questions, ask for peers.
+type MDNSConfig struct {
+	Answer bool `json:"answer"`
+	Ask    bool `json:"ask"`
+}
+
+// ConnectConfig is "connect" in node.json (PLANUNG 71): sources of the connection manager.
+type ConnectConfig struct {
+	Pkarr  bool `json:"pkarr"`
+	Lookup bool `json:"lookup"`
 }

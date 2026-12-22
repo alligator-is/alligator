@@ -23,8 +23,11 @@ import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "./pkarr.ts";
 import { createLoadMeter, loadMethods } from "./load.ts";
-import { parseMultiaddr } from "./multiaddr.ts";
-import { connectAddrsWith } from "./dial.ts";
+import { parseMultiaddr, relayBase } from "./multiaddr.ts";
+import { connectAddrsWith, dialAttempt } from "./dial.ts";
+import { addrSources, raceFound } from "./discover.ts";
+import { addrScope, dialableForeignAddrs } from "./lookup.ts";
+import { toHex } from "./bytes.ts";
 import { tokenRefsOf } from "./access.ts";
 import { natMethods } from "./nat.ts";
 import { createPunch, punchConn, punchMethods, punchTake } from "./punch.ts";
@@ -36,7 +39,7 @@ import { adminPrivacyMethods } from "./privacy.ts";
 import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, renewHeldInvites, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { createService, openCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
-import { poolConns } from "./pool.ts";
+import { localConn, poolConns, poolPeek } from "./pool.ts";
 import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerRelay, type ConnectOptions, type PeerState } from "./connmgr.ts";
 
 export type RunOptions = {
@@ -56,6 +59,15 @@ export type RunOptions = {
 	wsTimers?: WsTimers;
 	/** Reports changes of a peer's state (PLANUNG VM2): connecting, direct, relayed, closing, idle. */
 	onPeer?: (peer: PeerId, state: PeerState) => void;
+	/** Clock of the connection manager (PLANUNG VM20), e.g. for the quiet time of mDNS; default `Date.now`. */
+	now?: () => number;
+	/** Tests only: also dial loopback addresses from foreign records (SPEC 2 forbids it). */
+	dialLoopback?: boolean;
+	/**
+	 * Tests only: mDNS by unicast instead of multicast: `bind` for answering (the port is in
+	 * `mdnsPort`), `to` for asking, `timeoutMs` how long a question waits (default 3 s).
+	 */
+	mdnsTest?: { bind?: { host: string; port: number }; to?: { host: string; port: number }; timeoutMs?: number };
 };
 
 export type RunningNode = {
@@ -70,6 +82,8 @@ export type RunningNode = {
 	local?: string;
 	/** What is running besides TCP: `mdns`, `pkarr`. */
 	discovery: string[];
+	/** UDP port of the mDNS answers, if on. */
+	mdnsPort?: number;
 	/** Stops listening and discovery and closes all open connections. */
 	close(): Promise<void>;
 	/** The node dials itself; see `nodeDial`. */
@@ -219,8 +233,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...(c.nat.punch ? punchMethods(punch) : []),
 	]);
 	// all connections of the node in one pool (VM1); dial is set below
-	let dial = (_peer: PeerId, _addrs: Uint8Array[], _signal?: AbortSignal): Promise<RpcConn> => Promise.reject(new Error("not started"));
-	const mgr = createManager(id.peerId, (peer, addrs, signal) => dial(peer, addrs, signal), opts.onPeer);
+	let find = (_peer: PeerId, _hints: Uint8Array[], _signal: AbortSignal, _search: boolean): Promise<RpcConn> => Promise.reject(new Error("not started"));
+	const mgr = createManager(id.peerId, (peer, hints, signal, search) => find(peer, hints, signal, search), opts.onPeer);
 	// accepting an invitation uses the preferred connection to A, dialing only without one
 	// (PLANUNG ZBB5): a new one of its own could be closed at once as a duplicate (SPEC 5.2)
 	const connectVia = (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => managerConnect(mgr, peer, { addrs, ...(signal ? { signal } : {}) });
@@ -320,10 +334,13 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 				}),
 			);
 		const discovery: string[] = [];
-		if (c.mdns && first) {
-			const m = await serveMdns({ kNet: netKey(c.appKey), peer: id.peerId, tcpPort: first.port, ips: () => localIps(first.address) });
+		let mdnsPort: number | undefined;
+		if (c.mdns.answer && first) {
+			const at = first;
+			const m = await serveMdns({ kNet: netKey(c.appKey), peer: id.peerId, tcpPort: at.port, ips: () => localIps(at.address), ...(opts.mdnsTest?.bind ? { bind: opts.mdnsTest.bind } : {}) });
 			stops.push(() => m.close());
 			discovery.push("mdns");
+			mdnsPort = m.port;
 		}
 		if (c.pkarr.length > 0) {
 			const publish = () => {
@@ -345,9 +362,45 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			syncSoon();
 			return conn;
 		};
-		dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
-			const relay = (base: Uint8Array, r: PeerId, s: AbortSignal) => managerRelay(mgr, base, r, s);
+		const relay = (base: Uint8Array, r: PeerId, s: AbortSignal) => managerRelay(mgr, base, r, s);
+		const dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
 			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(peer), { tokensFor, relay, proxy: setup.proxy, ...(signal ? { signal } : {}) });
+			return adopt(sc);
+		};
+		// finding addresses (VM3–VM5): sources by node.json, then the race with supply
+		const now = opts.now ?? Date.now;
+		const kNet = netKey(c.appKey);
+		const quiet = new Map<string, number>();
+		const relayPeers = c.relay.use.flatMap((a) => relayBase(parseMultiaddr(a))?.relay ?? []).map(toHex);
+		const foreign = opts.dialLoopback ? (a: Uint8Array[]) => a.filter((x) => !["unspecified", "multicast", "local"].includes(addrScope(x))) : dialableForeignAddrs;
+		// $lookup at connected peers: relays first, then by age of the connection (VM4)
+		const lookupConns = (peer: PeerId) => {
+			const seen = new Set<string>([toHex(peer)]);
+			const peers: RpcConn[] = [];
+			for (const r of admin.conns.values()) {
+				const k = toHex(r.peer);
+				const best = !seen.has(k) && poolPeek(mgr.pool, r.peer);
+				if (!best || localConn(best)) continue;
+				seen.add(k);
+				peers.push(best);
+			}
+			const isRelay = (x: RpcConn) => relayPeers.includes(toHex(x.peer!));
+			return [...peers.filter(isRelay), ...peers.filter((x) => !isRelay(x))];
+		};
+		find = async (peer, hints, signal, search) => {
+			const sources = search
+				? addrSources({
+						book: setup.lookup.book,
+						now,
+						foreign,
+						...(c.mdns.ask ? { mdns: { kNet, quiet, ...(opts.mdnsTest?.to ? { to: opts.mdnsTest.to } : {}), ...(opts.mdnsTest?.timeoutMs ? { timeoutMs: opts.mdnsTest.timeoutMs } : {}) } } : {}),
+						...(c.connect.pkarr && c.metadata !== 2 && c.pkarr.length > 0 ? { pkarr: { relays: c.pkarr, kNet } } : {}),
+						...(c.connect.lookup ? { lookup: lookupConns(peer) } : {}),
+					})
+				: [];
+			const cfg = { ...setup.handshake, remote: peer };
+			const dopts = { tokensFor, relay, proxy: setup.proxy };
+			const sc = await raceFound(peer, { hints, sources, attempt: async (a, s) => dialAttempt(a, cfg, hello(peer), dopts)(s), openRelay: (r) => poolPeek(mgr.pool, r) !== undefined, signal });
 			return adopt(sc);
 		};
 		// hole punching (13.4, X5): B serves its new connections like incoming ones
@@ -369,7 +422,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const connect = (peer: PeerId, o?: ConnectOptions) => managerConnect(mgr, peer, o);
 		const call = (peer: PeerId, name: string, args: Value[] = [], o?: ConnectOptions) => managerCall(mgr, peer, name, args, o);
 		const conns = (peer: PeerId) => poolConns(mgr.pool, peer);
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect, call, conns };
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect, call, conns };
 	} catch (e) {
 		await close();
 		throw e;

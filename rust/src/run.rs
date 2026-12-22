@@ -51,6 +51,22 @@ pub struct RunOptions {
     pub ws_timers: crate::websocket::WsTimers,
     /// Reports the state of a peer when it changes (connection manager, PLANUNG VM2).
     pub on_peer: Option<crate::connmgr::OnPeer>,
+    /// Clock of the connection manager in ms (PLANUNG VM20), e.g. for the quiet time of mDNS;
+    /// default the system clock.
+    pub now: Option<crate::discover::Clock>,
+    /// Tests only: also dial loopback addresses from foreign records (SPEC 2 forbids it).
+    pub dial_loopback: bool,
+    /// Tests only: mDNS by unicast instead of multicast.
+    pub mdns_test: Option<MdnsTest>,
+}
+
+/// mDNS by unicast for tests: `bind` for answering (the port is in `mdns_port`), `to` for
+/// asking, `timeout_ms` how long a question waits (default 3 s).
+#[derive(Clone, Debug, Default)]
+pub struct MdnsTest {
+    pub bind: Option<std::net::SocketAddr>,
+    pub to: Option<std::net::SocketAddr>,
+    pub timeout_ms: Option<u64>,
 }
 
 /// Decides a waiting redemption (`RunOptions::on_invite`).
@@ -75,6 +91,8 @@ pub struct RunningNode {
     pub local: Option<String>,
     /// What runs besides TCP: `mdns`, `pkarr`.
     pub discovery: Vec<String>,
+    /// UDP port of the mDNS answers, if on.
+    pub mdns_port: Option<u16>,
     tasks: Vec<JoinHandle<()>>,
     mdns: Option<MdnsResponder>,
     mgr: Arc<Manager>,
@@ -186,19 +204,15 @@ async fn dial_parts(
         remote: Some(peer),
         ..p.setup.handshake
     };
-    let mgr = p.mgr.clone();
-    let relay: crate::multiaddr::RelayFn = Arc::new(move |base, relay| {
-        let mgr = mgr.clone();
-        Box::pin(async move { crate::connmgr::manager_relay(&mgr, base, relay).await })
-    });
     // for the own connection to a relay the tokens for the relay (8.7, PLANUNG EL26)
-    let opts = crate::multiaddr::DialOptions {
-        tokens_for: Some(crate::invites::held_for_fn(&p.setup)),
-        proxy: p.setup.proxy.clone(),
-        relay: Some(relay),
-        ..Default::default()
-    };
+    let opts = crate::discover::node_dial_options(p);
     let sc = crate::multiaddr::connect_addrs_with(addrs, &cfg, &hello, &opts).await?;
+    Ok(adopt(p, sc))
+}
+
+/// A new own connection: serves the node's functions, goes into the pool and shows in
+/// `admin.peers` as `out`.
+fn adopt(p: &crate::punch::NodeParts, sc: crate::transport::SecureConn) -> RpcConn {
     let conn = crate::rpc::serve_rpc(sc, Some(p.service.clone()), (p.rpc)());
     track_conn(&p.admin, &conn, "out");
     crate::connmgr::manager_add(&p.mgr, &conn);
@@ -213,12 +227,13 @@ async fn dial_parts(
         .await;
     });
     sync_soon(p.setup.clone(), p.mgr.clone());
-    Ok(conn)
+    conn
 }
 
 /// The preferred connection of the node to `peer` (13.1, PLANUNG VM2): an open one, also one
-/// the peer dialed or one over a relay, otherwise it dials the hints in `o.addrs` once, also
-/// when several ask at the same time.
+/// the peer dialed or one over a relay, otherwise it collects addresses (the hints in
+/// `o.addrs` and the sources of node.json, 4f.3) and dials once, also when several ask at
+/// the same time. `ConnectError::NoAddress` when no source knows an address.
 pub async fn node_connect(
     n: &RunningNode,
     peer: &PeerId,
@@ -327,6 +342,8 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }));
     }
     let opts_ws_timers = opts.ws_timers;
+    let find = Arc::new(crate::discover::node_find_settings(&c, &opts));
+    let mdns_bind = opts.mdns_test.as_ref().and_then(|m| m.bind);
     let mut methods = opts.methods;
     methods.extend(admin_methods(&admin, ADMIN_IDS));
     methods.extend(admin_write_methods(&setup, ADMIN_WRITE_IDS));
@@ -426,6 +443,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         local: None,
         discovery: Vec::new(),
         tasks: Vec::new(),
+        mdns_port: None,
         mdns: None,
         mgr: mgr.clone(),
         punch: punch.clone(),
@@ -504,17 +522,17 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             features: c.metadata as u64,
         });
         {
-            // what the manager dials with; weak, the parts hold the manager
+            // what the manager dials with (finding addresses, 4f.3); weak, the parts hold
+            // the manager
             let weak = Arc::downgrade(&parts);
             manager_set_dial(
                 &mgr,
-                Arc::new(move |peer, addrs| {
-                    let weak = weak.clone();
+                Arc::new(move |peer, hints, search| {
+                    let (weak, find) = (weak.clone(), find.clone());
                     Box::pin(async move {
                         let p = weak.upgrade().ok_or(ConnectError::Closed)?;
-                        dial_parts(&p, &peer, &addrs)
-                            .await
-                            .map_err(|e| ConnectError::Dial(Arc::new(e)))
+                        let sc = crate::discover::node_find(&p, &find, peer, hints, search).await?;
+                        Ok(adopt(&p, sc))
                     })
                 }),
             );
@@ -602,17 +620,18 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 )));
             }
         }
-        if let (true, Some(bound)) = (c.mdns, first) {
+        if let (true, Some(bound)) = (c.mdns.answer, first) {
             let ip = bound.ip().to_string();
             let r = serve_mdns(MdnsServeOptions {
                 k_net: net_key(&c.app_key),
                 peer: id.peer_id.clone(),
                 tcp_port: bound.port(),
                 ips: Arc::new(move || local_ips(&ip)),
-                bind: None,
+                bind: mdns_bind,
             })
             .await
             .map_err(|e| format!("mDNS: {e}"))?;
+            n.mdns_port = Some(r.addr.port());
             n.mdns = Some(r);
             n.discovery.push("mdns".into());
         }

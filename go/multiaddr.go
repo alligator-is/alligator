@@ -615,31 +615,50 @@ func dialRelayVia(ctx context.Context, get func(context.Context, []byte, PeerID)
 	return relayConnectThen(ctx, conn, cfg, local, release)
 }
 
+// dialAttempt is one attempt for an address: direct up to the handshake with HELLO, or over
+// a relay (with opts.Relay over a connection the node gives). An error for an address that
+// cannot be dialed.
+func dialAttempt(a []byte, cfg HandshakeConfig, local Hello, opts DialOptions) (func(context.Context) (*SecureConn, error), error) {
+	if base, relay, ok := RelayBase(a); ok {
+		if opts.Relay != nil {
+			return func(ctx context.Context) (*SecureConn, error) {
+				return dialRelayVia(ctx, opts.Relay, base, relay, cfg, local)
+			}, nil
+		}
+		return func(ctx context.Context) (*SecureConn, error) {
+			return dialRelay(ctx, base, relay, cfg, local, opts)
+		}, nil
+	}
+	if _, err := addrDialer(context.Background(), a); err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (*SecureConn, error) {
+		return DialHelloAddrVia(ctx, a, cfg, local, opts.Proxy)
+	}, nil
+}
+
 // DialAddrsWith is DialAddrs with settings, e.g. the tokens for relays.
 func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local Hello, opts DialOptions) (*SecureConn, error) {
 	delay := opts.Delay
 	if delay == 0 {
 		delay = HappyEyeballsDelay
 	}
-	type target struct {
-		addr  []byte // direct address
-		base  []byte // relay address
-		relay PeerID
-	}
-	var ts, relayed []target
+	type attempt = func(context.Context) (*SecureConn, error)
+	var ts, relayed []attempt
 	var firstErr error
 	for _, a := range addrs {
-		if base, relay, ok := RelayBase(a); ok {
-			relayed = append(relayed, target{base: base, relay: relay})
-			continue
-		}
-		if _, err := addrDialer(ctx, a); err != nil {
+		at, err := dialAttempt(a, cfg, local, opts)
+		if err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
-		ts = append(ts, target{addr: a})
+		if _, _, ok := RelayBase(a); ok {
+			relayed = append(relayed, at)
+		} else {
+			ts = append(ts, at)
+		}
 	}
 	ts = append(ts, relayed...) // direct addresses first
 	if len(ts) == 0 {
@@ -655,17 +674,9 @@ func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, loc
 		err error
 	}
 	results := make(chan result, len(ts))
-	start := func(t target) {
+	start := func(at attempt) {
 		go func() {
-			var sc *SecureConn
-			var err error
-			if t.base != nil && opts.Relay != nil {
-				sc, err = dialRelayVia(ctx, opts.Relay, t.base, t.relay, cfg, local)
-			} else if t.base != nil {
-				sc, err = dialRelay(ctx, t.base, t.relay, cfg, local, opts)
-			} else {
-				sc, err = DialHelloAddrVia(ctx, t.addr, cfg, local, opts.Proxy)
-			}
+			sc, err := at(ctx)
 			results <- result{sc, err}
 		}()
 	}

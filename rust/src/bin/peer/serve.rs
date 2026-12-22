@@ -74,7 +74,7 @@ pub(crate) async fn serve(
             .unwrap_or_else(|e| fail(&format!("join: {e}")));
         _join = Some(j);
     }
-    // mDNS (4.6): only with --mdns; can be switched off in node.json with "mdns": false
+    // mDNS (4.6): only with --mdns; with node.json only with "mdns": {"answer": true} (or true)
     let mut mdns_at = String::new();
     let mut _mdns = None;
     if let Some(m) = arg(&args, "--mdns")

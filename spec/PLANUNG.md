@@ -4254,6 +4254,65 @@ Audit-Log, weil sie einen `code` als Text haben. Sichtbar wurde er, weil der Kno
 Gegenseite schon weg ist. Behoben: Socket-Fehler sind wie in Go und Rust das Ende der
 Verbindung, kein Protokollfehler. Alle Tests grün in TS (215), Go, Rust und `interop/run.ts`.
 
+
+Erledigt 4f.3 (2026-12-22, SPEC 0.100 wegen Befund 1 und der Konfiguration; der Rest wird in 4f.9 übernommen): Adressen finden
+in TS, Go und Rust (`discover.ts`, `discover.go`, `discover.rs`). Braucht der Manager eine
+Verbindung und ist keine offen, startet er alle Quellen zugleich (VM4): Hinweise der
+Anwendung, Adressbuch, mDNS (nur mit `ask`), pkarr (nur mit `connect.pkarr`, Relays unter
+`pkarr` und nicht in Stufe 2, je Relay 5 s) und `$lookup` bei bis zu drei verbundenen Peers
+(Relays aus `relay.use` zuerst, dann die ältesten Verbindungen, je 5 s; das Ergebnis kommt ins
+Adressbuch). Was eine Quelle liefert, kommt sofort ins laufende Rennen (VM5): Klassen
+Hinweis, LAN (auch Loopback und lokale Pfade), übrige direkte, Relay mit offener Verbindung,
+übrige Relays; innerhalb einer Klasse IPv6 zuerst, dann abwechselnd; Versuch i 250 ms nach
+Versuch i−1 oder sofort, wenn keiner läuft; ein Relay-Versuch frühestens 500 ms nach dem
+ersten direkten. Der erste vollständige Handshake gewinnt. Findet keine Quelle etwas, endet
+der Aufbau mit „keine Adresse bekannt“, sobald alle geantwortet haben. Adressen aus fremden
+Records (Adressbuch, pkarr, `$lookup`) laufen durch den Filter aus 2. `mdns` ist ein Objekt
+`{answer, ask}`, standardmäßig aus; `ask` mit Stufe 2 ist `conflict`; nach einer Suche ohne
+Antwort 10 min keine weitere nach demselben Peer (VM22). Neu `connect` mit `pkarr` und
+`lookup` (Standard an; `false` schaltet vorerst beides ab, `punch` und `keep` folgen in 4f.5
+und 4f.6). `admin.config.get` zeigt beide als Objekt; `vectors/config.json` hat jetzt 138 Fälle.
+In SPEC 0.100 schon übernommen: 11.4 (`mdns`, `connect`), 14.2 (mDNS aus), 8.3 und 7.1
+(Befund 1). Wählen über ein Relay für die Relay-Verbindung selbst sucht nicht (VM6c). Testhaken in den
+Startoptionen, gleich in allen drei Sprachen: `now` (Uhr), `dialLoopback` (Loopback aus
+fremden Records wählen) und `mdnsTest` (mDNS per Unicast: `bind` für den Antwortenden, `to`
+für den Fragenden, `timeoutMs`); der laufende Knoten nennt `mdnsPort`.
+Neue Tests: TS 11 (`discover.test.ts`), Go 11 (`discover_test.go`), Rust 12 (`tests/discover.rs`), je einer pro
+Prüfkriterium: Klassen und Reihenfolge, IPv6 zuerst, Relay mit offener Verbindung vor
+anderen, Rennen mit Nachschub, ohne `mdns` weder Antwort noch Frage (Pakete gezählt), 10 min
+Ruhe nach erfolgloser Suche (eingesetzte Uhr), nur über mDNS, nur über `$lookup` (ohne
+`dialLoopback` wird die fremde Loopback-Adresse nicht gewählt), nur über pkarr (mit
+`connect.pkarr` aus nicht gefragt), Relay verliert gegen eine direkte mit 300 ms, lokale
+Verbindung bleibt neben einer Netzverbindung.
+
+Befunde: (1) **Widerspruch in der SPEC, behoben in 0.100**: 7.1 verlangt für fremde Records
+das Recht `$lookup`, aber 8.3 ließ kein `$` in Namen zu, und ein Methodenname mit `$` ergab
+keine Facts (8.5). Kein Token konnte das Recht tragen, über das Netz bekam nie jemand einen
+fremden Record, und die Quelle `$lookup` lief ins Leere. Jetzt ist `$lookup` als einziger
+Name mit `$` in `right` und in Einschränkungen erlaubt (`isRightName` / `IsRightName` /
+`is_right_name`). (2) **4c.8 Befund 4 behoben**: Der Pool baute die lokale Verbindung der App
+ab (5.2, „die neuere gewinnt“), sobald die App denselben Knoten auch über das Netz
+verband; Aufrufe darauf endeten mit `421`, in der App als `502`. Verbindungen über den
+lokalen Transport (11.1) stehen jetzt außerhalb von 5.2: Sie werden nie abgebaut und bauen
+keine ab; bevorzugt wird eine Netzverbindung, die lokale nur ohne sie. In 4f.9 in SPEC 5.2
+beschreiben (in Anhang D 0.100 schon erwähnt). Ob App-Abnahme Schritt 30 damit grün ist, zeigt
+erst der nächste Lauf der Abnahme. (3) **4c.8 Befund 1 behoben** (Rust): Der Hook für `$goaway` in `connmgr.rs` startete mit
+`tokio::spawn` auch ohne Runtime, z. B. wenn ein Knoten mit offener Verbindung außerhalb einer
+Runtime geschlossen oder fallen gelassen wurde. Jetzt mit `Handle::try_current()`: ohne Runtime
+meldet er direkt, und `manager_close` schließt hart (`close_rpc`) statt mit `$goaway`. Der
+zwölfte Rust-Test `close_outside_a_runtime` prüft das. Den Umweg der App in `runner.rs` braucht es
+nicht mehr, er bleibt aber richtig.
+(4) pkarr liefert ein Ticket, keinen signierten Record; seine Adressen kommen darum nicht ins
+Adressbuch, nur ins laufende Rennen. (5) SPEC 2 nennt die Quellen noch „in dieser
+Reihenfolge“; seit 4f.3 laufen sie zugleich. Das ändert 4f.9 (13.1). (6) Die Tests prüfen
+„LAN vor öffentlich“ und „IPv6 zuerst“ an der Warteschlange, nicht im Netz: Auf Loopback
+gibt es keine zweite Familie und keine öffentliche Adresse. Ende-zu-Ende folgt in 4f.8
+(Docker). (7) Der Rust-Test `two_dials_over_one_relay_connection` (4f.2) schlug in etwa 2 von
+3 Läufen fehl: Der erste Versuch über das Relay kann kommen, bevor die Reservierung des Ziels
+steht, und die äußere Verbindung bleibt dann eine Weile „wird abgebaut“. Der Test zählt jetzt nur
+Verbindungen, die nicht abgebaut werden (danach 4 von 4). Die Tests in TS und Go könnten dieselbe
+Schwäche haben; aufgefallen ist sie dort nicht.
+
 ### Entschiedene Fragen
 
 Beantwortet am 2026-12-22 (Wunsch: „Offene Fragen jetzt beantworten“), nach dem Vorschlag;

@@ -1,0 +1,385 @@
+package alligator
+
+// Finding and dialing the addresses of a peer for the connection manager (SPEC 2, 13.1,
+// PLANUNG VM3–VM5, VM15, VM22; step 4f.3).
+//
+// Sources start at once and do not wait for each other: hints of the application, the
+// address book, mDNS (only with "mdns": {"ask": true}, quiet for 10 min after a search
+// without answer), pkarr (relays in pkarr, 5 s), $lookup at up to 3 connected peers (relays
+// first, then the oldest connections; 5 s). Each source is a function (ctx, peer) →
+// addresses; what it returns joins the running race at once.
+//
+// The race ("race with supply"): addresses not yet started wait in classes, (0) hints of the
+// application in their order, (1) LAN (also loopback and local paths), (2) other direct
+// ones, (3) over a relay with an open connection to it, (4) over other relays. Within a class
+// IPv6 first, then IPv4 and IPv6 in turn (RFC 8305). Attempt i starts 250 ms after attempt
+// i−1, or at once when none is running; an attempt over a relay starts at the earliest 500 ms
+// after the first direct one. The first complete handshake wins.
+//
+// Same in TS (discover.ts) and Rust (discover.rs).
+
+import (
+	"context"
+	"sync"
+	"time"
+)
+
+// AddrSource is a source of addresses (VM4).
+type AddrSource func(ctx context.Context, peer PeerID) [][]byte
+
+// Classes of the race (VM5); a smaller one starts first.
+const (
+	DialClassHint      = 0
+	DialClassLAN       = 1
+	DialClassDirect    = 2
+	DialClassOpenRelay = 3
+	DialClassRelay     = 4
+)
+
+const (
+	// RelayAfterDirect: an attempt over a relay starts at the earliest this long after the
+	// first direct one (VM5).
+	RelayAfterDirect = 500 * time.Millisecond
+	// SourceTimeout is the deadline of pkarr and $lookup per question (VM4).
+	SourceTimeout = 5 * time.Second
+	// MDNSQuiet: after an mDNS search without answer, no further one for the same peer this
+	// long (VM22).
+	MDNSQuiet = 10 * time.Minute
+	// LookupPeers: $lookup at most at this many connected peers (VM4).
+	LookupPeers = 3
+)
+
+// DialClass is the class of an address (VM5); openRelay tells whether a connection to the
+// relay is open.
+func DialClass(a []byte, hint bool, openRelay func(PeerID) bool) int {
+	if _, relay, ok := RelayBase(a); ok {
+		if openRelay != nil && openRelay(relay) {
+			return DialClassOpenRelay
+		}
+		return DialClassRelay
+	}
+	if hint {
+		return DialClassHint
+	}
+	if AddrScope(a) == ScopePublic {
+		return DialClassDirect
+	}
+	return DialClassLAN
+}
+
+// AddrIsIP6: is the address an IPv6 one (ip6 or dns6 first)?
+func AddrIsIP6(a []byte) bool {
+	cs, err := MultiaddrComponents(a)
+	return err == nil && len(cs) > 0 && (cs[0].Code == MaIP6 || cs[0].Code == MaDNS6)
+}
+
+type queueClass struct {
+	v6, v4 [][]byte
+	next4  bool // false: IPv6 is next
+}
+
+// DialQueue holds the addresses not yet started, by class (VM5).
+type DialQueue struct {
+	classes   [5]queueClass
+	seen      map[string]bool
+	openRelay func(PeerID) bool
+}
+
+// NewDialQueue creates an empty queue; openRelay may be nil.
+func NewDialQueue(openRelay func(PeerID) bool) *DialQueue {
+	return &DialQueue{seen: map[string]bool{}, openRelay: openRelay}
+}
+
+// QueueAdd adds addresses (hints in their order); duplicates fall away. Returns how many
+// were new.
+func QueueAdd(q *DialQueue, addrs [][]byte, hint bool) int {
+	n := 0
+	for _, a := range addrs {
+		k := string(a)
+		if q.seen[k] {
+			continue
+		}
+		q.seen[k] = true
+		cls := DialClass(a, hint, q.openRelay)
+		c := &q.classes[cls]
+		// hints keep their order: one list
+		if cls != DialClassHint && AddrIsIP6(a) {
+			c.v6 = append(c.v6, a)
+		} else {
+			c.v4 = append(c.v4, a)
+		}
+		n++
+	}
+	return n
+}
+
+func queuePick(q *DialQueue, take bool) []byte {
+	for i := range q.classes {
+		c := &q.classes[i]
+		if len(c.v6) == 0 && len(c.v4) == 0 {
+			continue
+		}
+		six := len(c.v6) > 0 && (!c.next4 || len(c.v4) == 0)
+		list := &c.v4
+		if six {
+			list = &c.v6
+		}
+		a := (*list)[0]
+		if take {
+			*list = (*list)[1:]
+			c.next4 = six
+		}
+		return a
+	}
+	return nil
+}
+
+// QueuePeek returns the address that starts next, without taking it; nil if none.
+func QueuePeek(q *DialQueue) []byte { return queuePick(q, false) }
+
+// QueueTake takes the address that starts next; nil if none.
+func QueueTake(q *DialQueue) []byte { return queuePick(q, true) }
+
+// FindOptions are the settings of RaceFound.
+type FindOptions struct {
+	// Hints of the application, not filtered.
+	Hints [][]byte
+	// Sources further sources, their addresses already filtered.
+	Sources []AddrSource
+	// Attempt is one attempt: dialing an address up to the complete handshake.
+	Attempt func(ctx context.Context, addr []byte) (*SecureConn, error)
+	// OpenRelay tells whether a connection to a relay is open; nil = none.
+	OpenRelay func(PeerID) bool
+	// Delay between two attempts; 0 = HappyEyeballsDelay.
+	Delay time.Duration
+	// RelayDelay after the first direct attempt; 0 = RelayAfterDirect.
+	RelayDelay time.Duration
+	// OnStart reports each started address (tests).
+	OnStart func(addr []byte)
+}
+
+// RaceFound collects addresses from all sources and dials them in the race with supply
+// (VM3–VM5). It fails with ErrNoAddress when nothing was found, otherwise with the last
+// error, once all sources have answered and no attempt runs; ctx cancels.
+func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, error) {
+	delay := o.Delay
+	if delay == 0 {
+		delay = HappyEyeballsDelay
+	}
+	relayDelay := o.RelayDelay
+	if relayDelay == 0 {
+		relayDelay = RelayAfterDirect
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel() // cancels running attempts and sources
+	q := NewDialQueue(o.OpenRelay)
+	found := QueueAdd(q, o.Hints, true) > 0
+	pending := len(o.Sources)
+	supply := make(chan [][]byte, len(o.Sources))
+	for _, s := range o.Sources {
+		go func() { supply <- s(ctx, peer) }()
+	}
+	type result struct {
+		sc  *SecureConn
+		err error
+	}
+	results := make(chan result)
+	running := 0
+	// a later winner is closed (SPEC 2)
+	closeLate := func() {
+		go func(n int) {
+			for range n {
+				if r := <-results; r.err == nil {
+					r.sc.Conn.Close()
+				}
+			}
+		}(running)
+	}
+	var lastStart, firstDirect time.Time
+	var lastErr error
+	for {
+		var wait *time.Timer
+		for wait == nil {
+			a := QueuePeek(q)
+			if a == nil {
+				if running == 0 && pending == 0 {
+					if !found {
+						return nil, ErrNoAddress
+					}
+					return nil, lastErr
+				}
+				break
+			}
+			now := time.Now()
+			_, _, relay := RelayBase(a)
+			at := now
+			if running > 0 {
+				at = lastStart.Add(delay)
+			}
+			if relay && !firstDirect.IsZero() {
+				if t := firstDirect.Add(relayDelay); t.After(at) {
+					at = t
+				}
+			}
+			if at.After(now) {
+				wait = time.NewTimer(at.Sub(now))
+				break
+			}
+			QueueTake(q)
+			running++
+			lastStart = now
+			if !relay && firstDirect.IsZero() {
+				firstDirect = now
+			}
+			if o.OnStart != nil {
+				o.OnStart(a)
+			}
+			go func() {
+				sc, err := o.Attempt(ctx, a)
+				results <- result{sc, err}
+			}()
+		}
+		var tick <-chan time.Time
+		if wait != nil {
+			tick = wait.C
+		}
+		select {
+		case r := <-results:
+			running--
+			if r.err == nil {
+				cancel()
+				closeLate()
+				return r.sc, nil
+			}
+			lastErr = r.err
+		case addrs := <-supply:
+			pending--
+			if ctx.Err() == nil && QueueAdd(q, addrs, false) > 0 {
+				found = true
+			}
+		case <-tick:
+		case <-ctx.Done():
+			closeLate()
+			return nil, ctx.Err()
+		}
+		if wait != nil {
+			wait.Stop()
+		}
+	}
+}
+
+// MDNSSearch is what the mDNS source of a node needs (VM22): questions only with ask; after
+// a search without answer the peer stays quiet until the time in quiet.
+type MDNSSearch struct {
+	KNet []byte
+	// To and Timeout only for tests (unicast instead of multicast, waiting time).
+	To      string
+	Timeout time.Duration
+
+	mu    sync.Mutex
+	quiet map[PeerID]time.Time
+}
+
+// PkarrSearch: pkarr relays with the network key, only with connect.pkarr and relays in
+// pkarr (VM4).
+type PkarrSearch struct {
+	Relays []string
+	KNet   []byte
+}
+
+// SourceDeps is what the sources of a node need (VM4).
+type SourceDeps struct {
+	Book *AddressBook
+	Now  func() time.Time
+	// Foreign filters addresses from foreign records (SPEC 2).
+	Foreign func([][]byte) [][]byte
+	// MDNS questions, only with ask (VM22); nil = none.
+	MDNS *MDNSSearch
+	// Pkarr relays; nil = none.
+	Pkarr *PkarrSearch
+	// Lookup connections for $lookup, in their order (relays, then the oldest); only with
+	// connect.lookup.
+	Lookup []*RPCConn
+}
+
+func withinSource(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, SourceTimeout)
+}
+
+// AddrSources are the sources after the hints (VM4): address book, mDNS, pkarr per relay,
+// $lookup per peer.
+func AddrSources(d SourceDeps) []AddrSource {
+	nowMs := func() uint64 { return uint64(d.Now().UnixMilli()) }
+	sources := []AddrSource{func(_ context.Context, peer PeerID) [][]byte {
+		if _, r, ok := GetAddressRecord(d.Book, peer, nowMs()); ok {
+			return d.Foreign(r.Addrs)
+		}
+		return nil
+	}}
+	if m := d.MDNS; m != nil {
+		sources = append(sources, func(ctx context.Context, peer PeerID) [][]byte {
+			m.mu.Lock()
+			quiet := d.Now().Before(m.quiet[peer])
+			m.mu.Unlock()
+			if quiet {
+				return nil // asked without answer not long ago
+			}
+			r, err := FindMDNS(ctx, MDNSFindOptions{KNet: m.KNet, Peer: peer, To: m.To, Timeout: m.Timeout, Now: d.Now})
+			if err != nil {
+				return nil
+			}
+			m.mu.Lock()
+			if len(r) > 0 {
+				delete(m.quiet, peer)
+			} else if ctx.Err() == nil {
+				if m.quiet == nil {
+					m.quiet = map[PeerID]time.Time{}
+				}
+				m.quiet[peer] = d.Now().Add(MDNSQuiet)
+			}
+			m.mu.Unlock()
+			return r
+		})
+	}
+	if p := d.Pkarr; p != nil {
+		for _, relay := range p.Relays {
+			sources = append(sources, func(ctx context.Context, peer PeerID) [][]byte {
+				ctx, cancel := withinSource(ctx)
+				defer cancel()
+				payload, err := FetchPkarr(ctx, relay, peer)
+				if err != nil || payload == nil {
+					return nil
+				}
+				addrs, _, e := OpenPkarr(payload, peer, p.KNet, uint64(d.Now().UnixMicro()))
+				if e != "" {
+					return nil
+				}
+				return d.Foreign(addrs)
+			})
+		}
+	}
+	lookup := d.Lookup
+	if len(lookup) > LookupPeers {
+		lookup = lookup[:LookupPeers]
+	}
+	for _, c := range lookup {
+		sources = append(sources, func(ctx context.Context, peer PeerID) [][]byte {
+			ctx, cancel := withinSource(ctx)
+			defer cancel()
+			recs, err := LookupPeer(ctx, c, peer)
+			if err != nil {
+				return nil
+			}
+			list := make([]any, len(recs))
+			for i, x := range recs {
+				list[i] = x
+			}
+			// also into the address book
+			if r, ok := TakeLookupResult(d.Book, peer, list, nowMs()); ok {
+				return d.Foreign(r.Addrs)
+			}
+			return nil
+		})
+	}
+	return sources
+}

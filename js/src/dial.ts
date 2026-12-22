@@ -82,21 +82,28 @@ async function dialRelayVia(get: NonNullable<DialOptions["relay"]>, base: Uint8A
 	}
 }
 
+/**
+ * One attempt for an address: direct up to the handshake with HELLO, or over a relay (with
+ * `opts.relay` over a connection the node gives). Throws for an address that cannot be dialed.
+ */
+export function dialAttempt(a: Uint8Array, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, opts: DialOptions = {}): Attempt {
+	const r = relayBase(a);
+	if (r) {
+		const via = opts.relay;
+		return (s) => (via ? dialRelayVia(via, r.base, r.relay, cfg, local, s) : dialRelay(r.base, r.relay, cfg, local, opts.tokensFor ? opts.tokensFor(r.relay) : (opts.tokens ?? []), s, opts.proxy, !!opts.tokensFor));
+	}
+	const t = dialAddress(a, opts.proxy);
+	return (s) => connectHello(t, cfg, local, undefined, s);
+}
+
 /** `connectAddrs` with settings, e.g. the tokens for relays. */
 export function connectAddrsWith(addrs: Uint8Array[], cfg: HandshakeConfig, local: Omit<Hello, "peerId">, opts: DialOptions = {}): Promise<SecureConn> {
 	const targets: Attempt[] = [];
 	const relayed: Attempt[] = [];
 	let firstErr: unknown;
 	for (const a of addrs) {
-		const r = relayBase(a);
-		if (r) {
-			const via = opts.relay;
-			relayed.push((s) => (via ? dialRelayVia(via, r.base, r.relay, cfg, local, s) : dialRelay(r.base, r.relay, cfg, local, opts.tokensFor ? opts.tokensFor(r.relay) : (opts.tokens ?? []), s, opts.proxy, !!opts.tokensFor)));
-			continue;
-		}
 		try {
-			const t = dialAddress(a, opts.proxy);
-			targets.push((s) => connectHello(t, cfg, local, undefined, s));
+			(relayBase(a) ? relayed : targets).push(dialAttempt(a, cfg, local, opts));
 		} catch (e) {
 			firstErr ??= e;
 		}

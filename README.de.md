@@ -487,3 +487,11 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Publishing, ohne gespeichertes Token. Noch nie gelaufen, weil nichts gepusht ist.
 - App in sechs Sprachen: Deutsch, Schweizer Hochdeutsch (aus den deutschen Texten), Englisch,
   Französisch, Italienisch, Spanisch; vorgewählt „Wie System“, fehlende Texte auf Englisch.
+- Verbindungsmanager, Schritt 4f.3 (Adressen finden): Braucht der Knoten eine Verbindung,
+  fragt er alle Quellen zugleich (Hinweise, Adressbuch, mDNS, pkarr, `$lookup` bei bis zu drei
+  verbundenen Peers) und wählt schon, während noch Antworten kommen: LAN vor öffentlich vor
+  Relay, IPv6 zuerst, alle 250 ms ein weiterer Versuch, ein Relay frühestens 500 ms nach dem
+  ersten direkten. mDNS ist jetzt standardmäßig aus (`"mdns": {"answer", "ask"}`), neu
+  `connect` mit `pkarr` und `lookup`. Das Recht `$lookup` lässt sich jetzt ausstellen (vorher
+  ein Widerspruch zwischen 7.1 und 8.3). Eine lokale Verbindung, z. B. die der App, bleibt neben
+  einer Netzverbindung derselben Identität bestehen. SPEC 0.100.
