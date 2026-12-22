@@ -86,6 +86,22 @@ Interop runs each language as client against each as server, in both profiles:
 
 Acceptance of the app (it clicks through the real app): `cd ui && npm run acceptance`.
 
+## License
+
+- **Code** (`js/`, `go/`, `rust/`, `cli/`, `ui/` with `ui/src-tauri/`, `interop/`, `examples/`):
+  at your option [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), short `MIT OR Apache-2.0`.
+  Commercial use is allowed. Apache-2.0 also includes a patent license.
+- **Specification and documentation** (`spec/`, the README files): [CC BY 4.0](spec/LICENSE).
+  You may share and adapt them with attribution. Code examples in them may also be used under
+  `MIT OR Apache-2.0`.
+- **Test vectors** (`spec/vectors/*.json`): [CC0 1.0](spec/vectors/LICENSE), without
+  conditions, so other implementations can take them into their tests.
+- **Contributions:** anything submitted for inclusion is under the same licenses (code under
+  `MIT OR Apache-2.0`, texts under CC BY 4.0), with no further conditions, unless stated
+  otherwise.
+- **The name "Alligator"** is not covered by these licenses. They allow using the code and
+  texts, not the name; saying where something comes from stays allowed.
+
 ## Status
 
 | Phase | Content | State |

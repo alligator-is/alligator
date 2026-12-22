@@ -1,0 +1,29 @@
+Alligator specification and documentation
+
+Copyright (c) 2026 Alligator contributors
+
+The specification and documentation in this folder (SPEC.md, PLANUNG.md,
+uebersicht.html and the other documents here), and the README files of
+this repository, are licensed under the Creative Commons Attribution 4.0
+International License (CC BY 4.0):
+
+  Summary:     https://creativecommons.org/licenses/by/4.0/
+  Legal code:  https://creativecommons.org/licenses/by/4.0/legalcode
+  German:      https://creativecommons.org/licenses/by/4.0/legalcode.de
+
+You may share and adapt the material for any purpose, including
+commercially, provided you give appropriate credit, for example
+"Alligator specification, Alligator contributors, CC BY 4.0", link to
+the license, and indicate if changes were made.
+
+Exceptions:
+
+- The test vectors (vectors/*.json) are dedicated to the public domain
+  under CC0 1.0; see vectors/LICENSE.
+- Code is licensed like the rest of the code of this repository, under
+  MIT OR Apache-2.0 at your option (../LICENSE-MIT, ../LICENSE-APACHE):
+  vectors/call-states.py, and code examples in the documents may be used
+  under these licenses as well.
+
+The name "Alligator" is not licensed (CC BY 4.0, section 2(b)(2):
+trademark rights are not licensed).

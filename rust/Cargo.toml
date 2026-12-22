@@ -2,6 +2,7 @@
 name = "alligator"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 
 [dependencies]
 biscuit-auth = "=7.0.0"

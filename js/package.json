@@ -2,6 +2,7 @@
   "name": "@alligator/core",
   "version": "0.0.1",
   "description": "Alligator v2 (TypeScript, ohne Build-Schritt)",
+  "license": "MIT OR Apache-2.0",
   "type": "module",
   "private": true,
   "engines": {

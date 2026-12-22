@@ -36,6 +36,23 @@ Modell außerhalb der drei Implementierungen)
 Interop (jede Sprache als Client gegen jede als Server, beide Profile):
 `node interop/run.ts` (nur ein Profil: `--classic` oder `--pq`)
 
+## Lizenz
+
+- Code (`js/`, `go/`, `rust/`, `cli/`, `ui/` mit `ui/src-tauri/`, `interop/`, `examples/`):
+  nach Wahl unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE), kurz
+  `MIT OR Apache-2.0`. Auch kommerzielle Nutzung ist erlaubt; Apache-2.0 enthält zusätzlich
+  eine Patentlizenz.
+- Spezifikation und Dokumentation (`spec/`, die README-Dateien): [CC BY 4.0](spec/LICENSE),
+  Weitergabe und Bearbeitung mit Namensnennung. Codebeispiele darin dürfen auch unter
+  `MIT OR Apache-2.0` verwendet werden.
+- Testvektoren (`spec/vectors/*.json`): [CC0 1.0](spec/vectors/LICENSE), ohne Bedingungen,
+  damit andere Implementierungen sie in ihre Tests übernehmen können.
+- Beiträge: Was jemand zur Aufnahme beiträgt, steht ohne weitere Bedingungen unter denselben
+  Lizenzen (Code unter `MIT OR Apache-2.0`, Texte unter CC BY 4.0), sofern nicht ausdrücklich
+  anders angegeben.
+- Der Name „Alligator“ ist von diesen Lizenzen nicht erfasst. Sie erlauben die Nutzung von
+  Code und Texten, nicht die des Namens; ein Hinweis auf die Herkunft bleibt erlaubt.
+
 ## Stand
 
 Phase 1:

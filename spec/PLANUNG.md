@@ -4845,7 +4845,6 @@ Heute braucht ein dauerhaftes, änderbares Einzelrecht eine „persönliche Grup
 | OF6 | **Verbindungen in der App**: Die Liste der Peers zeigt nicht, ob eine Verbindung direkt oder über ein Relay läuft (`via` in `admin.peers`, 4f.2), und bietet kein „dauerhaft halten“ (`keep`, 4f.5). | Spalte „Weg“ (direkt, über Relay X, LAN) und Schalter „Verbindung halten“, sobald 4f.5 da ist. |
 | OF7 | **WebSocket und Proxy nur in `node.json`**: `ws.origins`, `ws.trustedProxies`, `ws.tls` und `proxy` lassen sich in der App nicht einstellen. | Abschnitt „Erreichbarkeit“ in den Knoten-Einstellungen; Zertifikat über den Dateidialog, Prüfung wie beim Start. |
 
-
 ### SP1 Sprache der Dokumentation (entschieden 2026-12-22)
 
 Entscheid des Nutzers, ersetzt für die README die Festlegung aus Abschnitt 55 („Doku bleibt deutsch“):
@@ -4868,3 +4867,46 @@ Entscheid des Nutzers: Die App bekommt neben Deutsch und Englisch auch Schweizer
   - Französisch, Italienisch und Spanisch als eigene Kataloge. Sie folgen erst, wenn der Zweig von 4c.8 in master ist, denn er ändert rund 380 Textzeilen.
   - Vorher teilt man `texts.ts` in eine Datei pro Sprache auf.
   - Der Befehl `alligator` (`cli/src/messages.rs`) kann nur Deutsch und Englisch; ob er dieselben Sprachen bekommt, ist offen.
+
+## Lizenzen (2026-12-22)
+
+**Entscheidung des Nutzers (2026-12-22):** Code (`js/`, `go/`, `rust/`, `cli/`, `ui/` mit
+`ui/src-tauri/`, `interop/`, `examples/`) unter `MIT OR Apache-2.0` nach Wahl (kommerzielle
+Nutzung durch jeden erlaubt, Patentlizenz aus Apache-2.0); Spezifikation und Dokumentation
+(`spec/`, README-Dateien) unter CC BY 4.0; Beiträge unter denselben Bedingungen. Der Name
+„Alligator“ (npm-Name und Domain gehören dem Nutzer) ist nicht lizenziert (Apache-2.0 Abschnitt 6,
+CC BY 4.0 Abschnitt 2(b)(2)). Copyright-Zeile „Alligator contributors“, weil kein Manifest einen
+Autor nennt.
+
+**Umgesetzt:** `LICENSE-MIT` und `LICENSE-APACHE` (Text unverändert wie auf apache.org) im
+Wurzelordner und als Kopie in `go/`: Das Modularchiv von Go enthält nur den Ordner mit `go.mod`
+(aus dem Wurzelordner übernimmt `go` nur eine Datei namens `LICENSE`), dort sucht auch
+pkg.go.dev. `spec/LICENSE` (CC BY 4.0, Hinweis mit Link auf den Rechtstext, Ausnahmen: Code
+und Codebeispiele auch unter `MIT OR Apache-2.0`). Cargo: `[workspace.package] license`, in den
+drei Crates `license.workspace = true`. `"license"` in allen `package.json` (im Wurzelordner statt
+`ISC`). Tauri: `bundle.license`, `bundle.copyright`. README-Abschnitt „Lizenz“, Lizenzzeile in
+der App unten in der Leiste der Hilfe.
+
+**Testvektoren unter CC0 1.0** (`spec/vectors/LICENSE`): Sie sollen in Testsuiten anderer
+Implementierungen unter beliebiger Lizenz wandern; eine Namensnennung in Testdaten ist
+unpraktisch, und es sind fast nur erzeugte Daten. `cacophony-ik.json` ist ein Auszug aus den
+Vektoren von cacophony (Unlicense, gemeinfrei). `call-states.py` ist Code: `MIT OR Apache-2.0`.
+
+**Abhängigkeiten** (aus `cargo metadata --offline`, den `package-lock.json` von `js/` und `ui/`
+und den Lizenzdateien im Go-Modulcache; alle Plattformen, ohne neues Werkzeug):
+
+| Bereich | Pakete | Lizenzen | Ergebnis |
+|---|---|---|---|
+| Rust `rust/`, `cli/` | 226 bzw. 227 | MIT, Apache-2.0 (meist beide wahlweise), BSD-3-Clause (curve25519-dalek, ed25519-dalek, subtle), ISC (rustls-webpki, untrusted), Apache-2.0 AND ISC (ring), Unicode-3.0 (ICU über `url`), CDLA-Permissive-2.0 (webpki-root-certs, Daten), Zlib, Unlicense OR MIT | freizügig ✅; r-efi `MIT OR Apache-2.0 OR LGPL-2.1-or-later`: MIT gewählt |
+| Rust `ui/src-tauri` | 476 | wie oben, dazu Tauri und GTK-Bindungen (MIT, Apache-2.0), brotli (BSD-3-Clause AND MIT) | **MPL-2.0** (LZ1): cssparser, cssparser-macros, dtoa-short, selectors (über dom_query), option-ext (über dirs-sys) |
+| npm `js/` | 67 mit dev | MIT, Apache-2.0, Apache-2.0 OR MIT, BlueOak-1.0.0 (sax über xml2js über nat-port-mapper) | freizügig ✅ |
+| npm `ui/` | 178 mit dev | MIT, Apache-2.0, Apache-2.0 OR MIT, ISC, BSD-3-Clause, 0BSD | dompurify `MPL-2.0 OR Apache-2.0`: Apache-2.0 gewählt; **MPL-2.0** lightningcss nur im Build (vite), nicht im Ergebnis |
+| Go `go/` | 11 Module (2 nur Tests) | BSD-3-Clause (x/crypto, x/sys, x/sync, protobuf, edwards25519, flynn/noise), BSD-2-Clause (goupnp), MIT (participle; cbor, float16 nur Tests), Apache-2.0 (biscuit-go) | freizügig ✅ |
+
+Keine GPL, AGPL und keine LGPL ohne Wahl; kein Paket ohne Lizenzangabe.
+
+| Nr. | Befund | Vorschlag |
+|---|---|---|
+| LZ1 | **MPL-2.0 in der App** (cssparser, selectors, dtoa-short, cssparser-macros, option-ext): Copyleft je Datei. Verträglich mit der Weitergabe der App unter `MIT OR Apache-2.0` (MPL 3.3, „Larger Work“); wir ändern diese Dateien nicht. | Bei Binärweitergabe nennen, wo der Quelltext liegt (crates.io, Version), mit LZ2. |
+| LZ2 | **Lizenzhinweise der Abhängigkeiten fehlen bei Binärweitergabe**: MIT, BSD, ISC und Apache-2.0 verlangen Copyright und Lizenztext auch beim Installer der App, beim Befehl `alligator`, bei `alligator-node` und beim gebündelten JS der App. Bisher legt nur `npm run build:browser` eine `LICENSES.txt` bei. | Vor der ersten Veröffentlichung eine Datei mit den Lizenzen der Abhängigkeiten erzeugen (aus `cargo metadata`, Vite-Bundle bzw. `package-lock.json`, Go-Modulcache), Installern und Archiven beilegen und in der App von der Hilfe aus zeigen. |
+| LZ3 | **npm und crates.io packen nur den Paketordner**: `js/`, `rust/`, `cli/` haben keine eigenen Lizenzdateien (heute `js` privat, nichts veröffentlicht). | Vor einer Veröffentlichung `LICENSE-MIT` und `LICENSE-APACHE` hineinkopieren, wie in `go/`. |

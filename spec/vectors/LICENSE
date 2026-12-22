@@ -1,0 +1,16 @@
+Alligator test vectors
+
+To the extent possible under law, the Alligator contributors have waived
+all copyright and related or neighboring rights to the test vectors in this
+folder (*.json). Other implementations may copy them into their own test
+suites under any license, without attribution.
+
+  CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+  Legal code:        https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+- cacophony-ik.json is an excerpt from the Noise test vectors of cacophony
+  (https://github.com/haskell-cryptography/cacophony), which are released
+  into the public domain under the Unlicense.
+- call-states.py, the model that generates call-states.json, is code:
+  MIT OR Apache-2.0 at your option, like the rest of the code of this
+  repository (../../LICENSE-MIT, ../../LICENSE-APACHE).
