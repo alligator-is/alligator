@@ -1,11 +1,15 @@
 /**
  * TS driver for the NAT test environment (PLANUNG 67 step 4b.6, D3):
- * `node nattest.ts run <node.json> [connect <peer> <multiaddr>]… [reach] [dial <peer> <multiaddr> [punch]]`
+ * `node nattest.ts run <node.json> [connect <peer> <multiaddr>]… [reach] [dial <peer> <multiaddr> [punch] [measure]]`
  * runs the node and prints `{"peer": …}`; connects to helpers, waits with `reach` until the
  * reachability is known (13.2) and prints `{"reach": …}`, dials the target (also over a relay
- * address), calls echo, tries hole punching (13.4, 4b.6b) and prints one JSON line.
+ * address), calls echo, tries hole punching (13.4, 4b.6b) and prints one JSON line. With
+ * `measure` it prints `{"phase": "ready"}` before dialing and `{"phase": "relay"}` before hole
+ * punching and each time waits for a line on stdin, so the environment can read its byte
+ * counters (step 4b.7).
  * The node folders come from the Rust driver (`nattest init`).
  */
+import { createInterface } from "node:readline";
 import { parsePeerIdText } from "../identity.ts";
 import { parseMultiaddr } from "../multiaddr.ts";
 import { invokeName, remoteManifest, type RpcConn } from "../rpc.ts";
@@ -25,7 +29,16 @@ async function dialRetry(n: RunningNode, peer: string, ma: string, tries: number
 	return undefined;
 }
 
-async function dial(n: RunningNode, peer: string, ma: string, punch: boolean): Promise<number> {
+let stdinLines: AsyncIterator<string> | undefined;
+/** Prints the phase and waits for a line on stdin (measure, step 4b.7). */
+async function pause(phase: string): Promise<void> {
+	emit({ phase });
+	stdinLines ??= createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+	await stdinLines.next();
+}
+
+async function dial(n: RunningNode, peer: string, ma: string, punch: boolean, measure: boolean): Promise<number> {
+	if (measure) await pause("ready");
 	const t0 = Date.now();
 	const conn = await dialRetry(n, peer, ma, 150); // until the target's reservation holds
 	if (!conn) {
@@ -38,6 +51,7 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean): P
 		() => false,
 	);
 	if (punch) {
+		if (measure) await pause("relay");
 		const t1 = Date.now();
 		try {
 			const d = await nodeHolePunch(n, conn);
@@ -64,7 +78,7 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean): P
 
 const args = process.argv.slice(2);
 if (args[0] !== "run" || args.length < 2) {
-	process.stderr.write("usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch]]\n");
+	process.stderr.write("usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure]]\n");
 	process.exit(2);
 }
 const n = await runNode(args[1]!, { methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }] });
@@ -86,10 +100,14 @@ for (let i = 2; i < args.length; ) {
 		emit({ reach: n.reach() });
 		i += 1;
 	} else if (args[i] === "dial") {
-		const punch = args[i + 3] === "punch";
-		code = await dial(n, args[i + 1]!, args[i + 2]!, punch);
+		const [peer, ma] = [args[i + 1]!, args[i + 2]!];
+		i += 3;
+		const punch = args[i] === "punch";
+		if (punch) i++;
+		const measure = args[i] === "measure";
+		if (measure) i++;
+		code = await dial(n, peer, ma, punch, measure);
 		dialed = true;
-		i += punch ? 4 : 3;
 	} else {
 		process.stderr.write(`nattest: unknown ${args[i]}\n`);
 		process.exit(2);

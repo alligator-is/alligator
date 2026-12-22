@@ -1,14 +1,17 @@
 // nattest is the Go driver for the NAT test environment (PLANUNG 67 step 4b.6, D3).
 //
-//	nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch]]
+//	nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure]]
 //
 // It runs the node and prints {"peer": …}; connects to helpers, waits with reach until the
 // reachability is known (13.2) and prints {"reach": …}, dials the target (also over a relay
-// address), calls echo, tries hole punching and prints one JSON line. The node folders come
-// from the Rust driver (nattest init).
+// address), calls echo, tries hole punching and prints one JSON line. With measure it prints
+// {"phase": "ready"} before dialing and {"phase": "relay"} before hole punching and each time
+// waits for a line on stdin, so the environment can read its byte counters (step 4b.7). The
+// node folders come from the Rust driver (nattest init).
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,7 +25,7 @@ import (
 func main() {
 	args := os.Args[1:]
 	if len(args) < 2 || args[0] != "run" {
-		fmt.Fprintln(os.Stderr, "usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch]]")
+		fmt.Fprintln(os.Stderr, "usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure]]")
 		os.Exit(2)
 	}
 	os.Exit(run(args[1:]))
@@ -85,12 +88,16 @@ func run(args []string) int {
 			i++
 		case "dial":
 			peer, ma := target(args, i+1)
-			punch := i+3 < len(args) && args[i+3] == "punch"
-			code, dialed = dial(ctx, n, peer, ma, punch), true
 			i += 3
+			punch := i < len(args) && args[i] == "punch"
 			if punch {
 				i++
 			}
+			measure := i < len(args) && args[i] == "measure"
+			if measure {
+				i++
+			}
+			code, dialed = dial(ctx, n, peer, ma, punch, measure), true
 		default:
 			fmt.Fprintln(os.Stderr, "nattest: unknown", args[i])
 			return 2
@@ -106,7 +113,17 @@ func run(args []string) int {
 	return 0
 }
 
-func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, ma []byte, punch bool) int {
+// pause prints the phase and waits for a line on stdin (measure, step 4b.7).
+func pause(in *bufio.Reader, phase string) {
+	emit(map[string]any{"phase": phase})
+	in.ReadString('\n')
+}
+
+func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, ma []byte, punch, measure bool) int {
+	in := bufio.NewReader(os.Stdin)
+	if measure {
+		pause(in, "ready")
+	}
 	t0 := time.Now()
 	var conn *alligator.RPCConn
 	for range 150 { // until the target's reservation holds
@@ -126,6 +143,9 @@ func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, 
 	_, err := alligator.InvokeName(ctx, conn, "echo", []any{"x"})
 	out["echo"] = err == nil
 	if punch {
+		if measure {
+			pause(in, "relay")
+		}
 		t1 := time.Now()
 		d, perr := alligator.HolePunch(ctx, n, conn)
 		out["punchMs"] = time.Since(t1).Milliseconds()

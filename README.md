@@ -389,3 +389,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   direkt über IPv6; die Erreichbarkeit fragt je Adresse nur Helfer, die den Knoten von
   dieser Adresse aus sehen. Keine automatische Freigabe im Router; wer dauerhaft
   erreichbar sein muss, gibt den Port von Hand frei. Geprüft in Docker. SPEC 0.79.
+- Messung (Abnahme NAT): In Docker steht eine Verbindung über das Relay nach 17 bis 145 ms
+  und rund 4 kB, die direkte danach zusammen nach 38 bis 272 ms und 7 bis 10 kB; scheitert
+  das Hole Punching, bleibt sie nach 15 s beim Relay. Werte je Szenario in SPEC A.5.
+  SPEC 0.80.

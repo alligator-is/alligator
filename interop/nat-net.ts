@@ -4,7 +4,9 @@
  * and helpers H1, H2, and two private nets behind NAT1 (A) and NAT2 (B), runs the drivers
  * (nattest in Go, Rust and TS) and checks the scenarios. With IPv6 (step 4b.6c, J8) the nets
  * get 2001:db8::/64, 2001:db8:1::/64 and 2001:db8:2::/64 too; the routers forward IPv6
- * without NAT behind an ip6tables firewall.
+ * without NAT behind an ip6tables firewall. Step 4b.7 measures bytes and time until the relayed
+ * and until the direct connection: iptables counters in A's namespace, read while the driver
+ * waits (measure).
  *
  *   node nat-net.ts <work> [only <text>]     (as root, with NET_ADMIN; only: the scenarios
  *                                            whose name contains the text, for --debug)
@@ -168,6 +170,36 @@ async function publicSide(): Promise<void> {
 	await first(start("h2", "ts", "h2"));
 }
 
+/** Byte counters in A's namespace (4b.7): everything A sends and receives on the wire (IP and
+ * TCP headers included), split into relay R, peer B (its NAT or its IPv6 net) and the rest. */
+const COUNTED: Array<[tool: string, relay: string, peer: string]> = [
+	["iptables", RELAY_IP, "203.0.113.2"],
+	["ip6tables", "2001:db8::10", "2001:db8:2::/64"],
+];
+function acctSetup(): void {
+	for (const [tool, relay, peer] of COUNTED) {
+		const ipt = `ip netns exec a ${tool}`;
+		sh(`${ipt} -N ACCTO && ${ipt} -I OUTPUT 1 -j ACCTO && ${ipt} -A ACCTO -d ${relay} && ${ipt} -A ACCTO -d ${peer} && ${ipt} -A ACCTO ! -o lo`);
+		sh(`${ipt} -N ACCTI && ${ipt} -I INPUT 1 -j ACCTI && ${ipt} -A ACCTI -s ${relay} && ${ipt} -A ACCTI -s ${peer} && ${ipt} -A ACCTI ! -i lo`);
+	}
+}
+type Bytes = { relay: number; peer: number; other: number };
+/** Reads and zeroes the counters. */
+function acctTake(): Bytes {
+	let [relay, peer, all] = [0, 0, 0];
+	for (const [tool] of COUNTED) {
+		for (const chain of ["ACCTO", "ACCTI"]) {
+			const lines = sh(`ip netns exec a ${tool} -nvxL ${chain}`).trim().split("\n").slice(2);
+			const b = lines.map((l) => Number(l.trim().split(/\s+/)[1]));
+			relay += b[0]!;
+			peer += b[1]!;
+			all += b[2]!;
+			sh(`ip netns exec a ${tool} -Z ${chain}`);
+		}
+	}
+	return { relay, peer, other: all - relay - peer };
+}
+
 async function scenario(name: string, kind: Kind, a: Engine, b: Engine, check: (r: Record<string, unknown>) => boolean, v6?: V6): Promise<void> {
 	if (skip(name)) return;
 	await setup(kind, false, v6);
@@ -176,10 +208,22 @@ async function scenario(name: string, kind: Kind, a: Engine, b: Engine, check: (
 		// with IPv6, A and B listen on both families (a6, b6: same peers as a, b)
 		const suffix = v6 ? "6" : "";
 		await first(start("b", b, `b${suffix}`));
-		const d = start("a", a, `a${suffix}`, ["dial", P.b!, init.relay, "punch"]);
+		acctSetup();
+		const d = start("a", a, `a${suffix}`, ["dial", P.b!, init.relay, "punch", "measure"]);
 		await first(d); // {"peer"}
-		const r = await first(d, 120_000);
-		rows.push({ scenario: name, ok: check(r), result: r });
+		await first(d); // {"phase": "ready"}
+		// A holds its reservation at R and B its own, as in normal operation; then from zero
+		await new Promise((r) => setTimeout(r, 3000));
+		acctTake();
+		d.proc.stdin!.write("\n");
+		let r = await first(d, 120_000); // {"phase": "relay"}: relayed connection and one echo
+		const relayed = acctTake();
+		if (r.phase === "relay") {
+			d.proc.stdin!.write("\n");
+			r = await first(d, 120_000); // hole punching and one echo, direct or over the relay
+		}
+		const result = { ...r, bytes: { relay: relayed, punch: acctTake() } };
+		rows.push({ scenario: name, ok: check(r), result });
 	} catch (e) {
 		rows.push({ scenario: name, ok: false, result: { error: String(e) } });
 	} finally {
@@ -287,4 +331,3 @@ for (const r of rows) {
 console.log(failed ? `${failed} von ${rows.length} fehlgeschlagen` : `alle ${rows.length} ok`);
 process.exit(failed ? 1 : 0);
 void helper;
-void RELAY_IP;

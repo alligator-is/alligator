@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.79)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.80)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2990,7 +2990,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
    Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73, 4b.4 ✅ 0.74, 4b.5 ✅ 0.75, 4b.6 ✅ 0.76 mit
-   Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe; danach 4b.7 Messung): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
+   Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe, 4b.7 ✅ 0.80 Messung, Phase 4b abgenommen): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
    Danach **Phase 4c, Einladungen**: Einladungs-QR mit Ticket ohne `static-ek` und
@@ -3435,6 +3435,46 @@ Test mehr (Helfer je Kandidat) und erweiterte Tests für Kandidaten; Docker-Umge
   Treiber rufen nach `connect` jetzt `$manifest` auf, wie eine Anwendung, die die
   Verbindung benutzt. Vorschlag: Der Wählende sendet direkt nach dem Handshake eine leere
   Nachricht (PAD), wenn sein HELLO Token-Refs nennt.
+
+Im Code geprüft (Phase 4b, Schritt 4b.7, 0.80, 2026-12-22), Abnahme von Phase 4b: Messung in
+der Docker-Umgebung aus 4b.6 (PLANUNG AM1–AM6), alle 21 Szenarien grün, gemessen nach dem
+Go-Fix für das Schließen der Relay-Verbindung (R ist Go). Gezählt bei A, dem Wählenden, im
+Namensraum von A: Bytes auf der Leitung mit IP- und TCP-Köpfen, beide Richtungen zusammen.
+A und B halten ihre Reservierung bei R schon; Profil `classic`; je Szenario ein Lauf.
+„Bis Relay“: Wählen über das Relay und ein `echo`; „bis direkt“: Hole Punching und ein
+`echo`, direkt oder (wenn es scheitert) über das Relay.
+
+| Szenario | bis Relay ms | über R | bis direkt ms | über R | zu B | Rest | direkt |
+|---|---|---|---|---|---|---|---|
+| eim: A Go → B Rust | 33 | 4324 | 17 | 1688 | 2342 | 148 | ja |
+| eim: A Rust → B Go | 145 | 4084 | 12 | 1554 | 2156 | 148 | ja |
+| sym: A Go → B Rust | 17 | 3762 | 15013 | 3598 | 900 | 500 | nein |
+| eim: A TS → B Go | 30 | 3624 | 40 | 3164 | 2156 | 148 | ja |
+| eim: A Go → B TS | 68 | 3592 | 55 | 1554 | 1970 | 296 | ja |
+| eim: A TS → B Rust | 51 | 3946 | 51 | 3216 | 1970 | 148 | ja |
+| eim: A TS → B TS | 65 | 3486 | 93 | 3164 | 1970 | 296 | ja |
+| sym: A TS → B Go | 32 | 3454 | 15090 | 9234 | 900 | 1252 | nein |
+| ip6 fw: A Go → B Rust | 66 | 4566 | 36 | 1606 | 2536 | 292 | ja |
+| ip6 fw: A Rust → B Go | 28 | 3876 | 10 | 1554 | 2536 | 292 | ja |
+| ip6 fw: A TS → B Go | 38 | 3820 | 234 | 3232 | 2534 | 292 | ja |
+| ip6 fw: A Go → B TS | 29 | 3592 | 69 | 1570 | 2616 | 440 | ja |
+| ip6 fw: A Rust → B TS | 62 | 4028 | 57 | 1570 | 2616 | 440 | ja |
+| ip6 verwirft alles: A Go → B Rust | 34 | 3928 | 15017 | 3464 | 2100 | 916 | nein |
+
+- Bis zur Verbindung über das Relay: 17 bis 145 ms und 3,5 bis 4,6 kB, alles über R
+  (`node.relay.connect`, Noise-Handshake mit B durch das Relay, ein `echo`).
+- Bis zur direkten Verbindung: Hole Punching in 10 bis 93 ms, einmal 234 ms (A in TS über
+  IPv6). Über R 1,6 bis 1,7 kB (`node.nat.punch`, `node.nat.sync`, Schließen der
+  Relay-Verbindung), mit A in TS 3,2 kB, weil TS vorher über eine Probe-Verbindung zu R die
+  Adresse seines Ports X erfragt (X1). Direkt zu B 2,0 bis 2,6 kB (Handshake, `echo`,
+  Schließen). Rest 148 bis 440 B an andere Adressen, vermutlich Versuche an weitere
+  Kandidaten von B, die nicht erreichbar sind (nicht einzeln geprüft).
+- Zusammen vom Wählen bis zur direkten Verbindung: 38 bis 272 ms und 7,4 bis 9,9 kB.
+- Scheitert das Hole Punching (symmetrisches NAT, IPv6-Firewall verwirft alles): nach 3
+  Versuchen 15,0 bis 15,1 s; über R 3,5 bis 3,6 kB, mit A in TS 9,2 kB (je Versuch eine
+  neue Probe von X); 0,9 bis 2,1 kB SYNs zu B, die nicht ankommen; Rest 0,5 bis 1,3 kB.
+- Die Werte schwanken zwischen Läufen um einige Dutzend ms: Ein Probelauf vor dem Go-Fix
+  ergab 23 bis 74 ms bis zum Relay und Bytes innerhalb von etwa 10 % dieser Tabelle.
 
 Im Code geprüft (Phase 4b, Schritt 4b.5, 0.75, 2026-12-21), in Go und Rust je 2 Tests mehr,
 in TS eine Prüfung:
@@ -4191,6 +4231,12 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.79 → 0.80 (Phase 4b, Schritt 4b.7)
+
+- **A.2, A.5**: 4b.7 umgesetzt, Phase 4b abgenommen: Bytes und Zeit bis zur Verbindung über
+  das Relay und bis zur direkten in allen 14 Szenarien mit Hole Punching (PLANUNG AM1–AM6);
+  Treiber `nattest` mit `measure`, Zähler mit `iptables` im Namensraum von A.
 
 ### 0.78 → 0.79 (Phase 4b, Schritt 4b.6c)
 

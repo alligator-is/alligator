@@ -3,10 +3,13 @@
 //!   nattest init <dir>
 //!       writes the node folders of the test environment (fixed seeds and root, tokens in
 //!       held/) and prints the peer IDs and the relay address as JSON
-//!   nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch]]
+//!   nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure]]
 //!       runs the node, prints {"peer": …}; connects to helpers, waits with reach until the
 //!       reachability is known (13.2) and prints {"reach": …}, dials the target (also over a
-//!       relay address), calls echo, tries hole punching and prints one JSON line
+//!       relay address), calls echo, tries hole punching and prints one JSON line; with
+//!       measure it prints {"phase": "ready"} before dialing and {"phase": "relay"} before
+//!       hole punching and each time waits for a line on stdin, so the environment can read
+//!       its byte counters (step 4b.7)
 
 use alligator::issue::{Grant, create_root, issue_token};
 use alligator::run::{RunOptions, close_node, node_dial, node_hole_punch, node_reach, run_node};
@@ -157,9 +160,12 @@ async fn run(args: &[String]) -> i32 {
             }
             "dial" => {
                 let (peer, ma) = target(i + 1);
-                let punch = args.get(i + 3).is_some_and(|x| x == "punch");
-                code = dial(&n, &peer, ma, punch).await;
-                i += if punch { 4 } else { 3 };
+                i += 3;
+                let punch = args.get(i).is_some_and(|x| x == "punch");
+                i += usize::from(punch);
+                let measure = args.get(i).is_some_and(|x| x == "measure");
+                i += usize::from(measure);
+                code = dial(&n, &peer, ma, punch, measure).await;
             }
             x => {
                 eprintln!("nattest: unknown {x}");
@@ -182,7 +188,22 @@ async fn run(args: &[String]) -> i32 {
     0
 }
 
-async fn dial(n: &alligator::run::RunningNode, peer: &PeerId, ma: Vec<u8>, punch: bool) -> i32 {
+/// Prints the phase and waits for a line on stdin (measure, step 4b.7).
+async fn pause(phase: &str) {
+    println!("{}", serde_json::json!({ "phase": phase }));
+    let _ = tokio::task::spawn_blocking(|| std::io::stdin().read_line(&mut String::new())).await;
+}
+
+async fn dial(
+    n: &alligator::run::RunningNode,
+    peer: &PeerId,
+    ma: Vec<u8>,
+    punch: bool,
+    measure: bool,
+) -> i32 {
+    if measure {
+        pause("ready").await;
+    }
     let t0 = Instant::now();
     let mut conn = None;
     for _ in 0..150 {
@@ -207,6 +228,9 @@ async fn dial(n: &alligator::run::RunningNode, peer: &PeerId, ma: Vec<u8>, punch
         "addr": remote_addr(&conn).map(|a| a.to_string()),
     });
     if punch {
+        if measure {
+            pause("relay").await;
+        }
         let t1 = Instant::now();
         match node_hole_punch(n, &conn).await {
             Ok(d) => {
@@ -245,7 +269,7 @@ async fn main() {
         Some("run") if args.len() >= 2 => run(&args[1..]).await,
         _ => {
             eprintln!(
-                "usage: nattest init <dir> | nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch]]"
+                "usage: nattest init <dir> | nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure]]"
             );
             2
         }
