@@ -154,6 +154,7 @@ test("with ask: no new search for the same peer for 10 min after one without ans
 	const a = await node(t, 3, { mdns: { ask: true } }, ["echo"], { mdnsTest: { to: counter.to, timeoutMs: 200 }, now: () => clock });
 	await assert.rejects(nodeConnect(a, peerOf(9)), /no address known/);
 	assert.equal(counter.count(), 1);
+	clock += 2_000; // past the waiting time after the failed setup (VM8)
 	await assert.rejects(nodeConnect(a, peerOf(9)), /no address known/);
 	assert.equal(counter.count(), 1, "quiet");
 	await assert.rejects(nodeConnect(a, peerOf(10)), /no address known/);

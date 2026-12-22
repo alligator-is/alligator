@@ -14,7 +14,7 @@ pub use crate::config_values::*;
 pub type NodeLimits = [i64; LIMITS.len()];
 
 /// Name, default, minimum, maximum of each limit (default = recommendation from SPEC 9.2).
-pub const LIMITS: [(&str, i64, i64, i64); 16] = [
+pub const LIMITS: [(&str, i64, i64, i64); 19] = [
     ("connections", 1024, 1, 1_000_000),
     ("connectionsPerPeer", 4, 1, 1024),
     ("connectionsPerIp", 16, 1, 65_536),
@@ -31,6 +31,12 @@ pub const LIMITS: [(&str, i64, i64, i64); 16] = [
     ("datalogIterations", 100, 1, 10_000),
     ("datalogTimeMs", 5, 1, 1000),
     ("admissionS", 10, 1, 60),
+    // concurrent own connection attempts (13.1, PLANUNG VM17)
+    ("dials", 8, 1, 256),
+    // own connection attempts per target IP (IPv6 /64) and minute (VM17)
+    ("dialsPerIp", 10, 1, 1000),
+    // fetches of the static key (4.1) per IP (IPv6 /64) and minute when accepting (9.2, Q9)
+    ("keyFetchesPerIp", 10, 1, 10_000),
 ];
 
 /// Value of a limit by name.

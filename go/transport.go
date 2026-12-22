@@ -134,6 +134,9 @@ func Initiate(ctx context.Context, conn net.Conn, cfg HandshakeConfig, hello []b
 		deadline = d
 	}
 	conn.SetDeadline(deadline)
+	// cancelling ctx ends the handshake at once (e.g. a place among limits.dials, VM17)
+	stop := context.AfterFunc(ctx, func() { conn.SetDeadline(time.Unix(1, 0)) })
+	defer stop()
 	hs, err := NewInitiator(cfg)
 	if err != nil {
 		return nil, nil, err
@@ -152,6 +155,9 @@ func Initiate(ctx context.Context, conn net.Conn, cfg HandshakeConfig, hello []b
 	helloR, t, err := ReadHandshake(hs, true, m2)
 	if err != nil {
 		return nil, nil, err
+	}
+	if !stop() {
+		return nil, nil, ErrHandshake // cancelled meanwhile
 	}
 	conn.SetDeadline(time.Time{})
 	return &SecureConn{Conn: conn, T: t, RemoteStatic: hs.PeerStatic(), Initiator: true}, helloR, nil

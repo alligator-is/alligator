@@ -30,6 +30,7 @@ use tokio::time::Instant;
 use crate::addrrecord::get_address_record;
 use crate::cbor::Value;
 use crate::connmgr::ConnectError;
+use crate::dial_limits::{acquire_dial, take_dial_ip};
 use crate::identity::PeerId;
 use crate::lookup::{
     Lookup, SCOPE_LOCAL, SCOPE_MULTICAST, SCOPE_PUBLIC, SCOPE_UNSPECIFIED, addr_scope,
@@ -243,6 +244,7 @@ where
             let Some(a) = queue_peek(&q) else {
                 if running.is_empty() && sources.is_empty() {
                     return Poll::Ready(Err(match last_err.take() {
+                        Some(DialError::Limit(m)) if found => ConnectError::Limit(m),
                         Some(e) if found => ConnectError::Dial(Arc::new(e)),
                         _ => ConnectError::NoAddress,
                     }));
@@ -517,7 +519,9 @@ fn lookup_conns(p: &NodeParts, peer: &PeerId, relays: &[PeerId]) -> Vec<RpcConn>
 }
 
 /// Finds `peer` for the connection manager (VM3–VM5): the hints and, with `search`, the
-/// sources of node.json, dialed in the race with supply.
+/// sources of node.json, dialed in the race with supply. Own connections count for
+/// `connections` and `connectionsPerPeer`; with `search` each attempt takes a place among
+/// `limits.dials`, and each direct one counts for `limits.dialsPerIp` (VM17).
 pub(crate) async fn node_find(
     p: &NodeParts,
     f: &NodeFind,
@@ -525,6 +529,10 @@ pub(crate) async fn node_find(
     hints: Vec<Vec<u8>>,
     search: bool,
 ) -> Result<SecureConn, ConnectError> {
+    // own connections count for connections and connectionsPerPeer: none dialed beyond (VM17)
+    if !crate::limits::own_conn_allowed(&p.shared.gate, &peer) {
+        return Err(ConnectError::Limit("connection limit reached"));
+    }
     let foreign: ForeignFilter = if f.dial_loopback {
         Arc::new(|a: &[Vec<u8>]| {
             a.iter()
@@ -568,9 +576,22 @@ pub(crate) async fn node_find(
     let hello = crate::punch::own_hello(p, &peer);
     let opts = node_dial_options(p);
     let pool = p.mgr.pool.clone();
+    let limits = p.dial_limits.clone();
     let attempt = |a: Vec<u8>| {
         let t = dial_attempt(&a, &cfg, &hello, &opts);
+        let limits = limits.clone();
         async move {
+            // a relay attempt counts once (its dial to the relay comes without search)
+            let _slot = match search {
+                true => Some(acquire_dial(&limits).await),
+                false => None,
+            };
+            // over a relay the dial to the relay itself counts its IP
+            if relay_base(&a).is_none() && !take_dial_ip(&limits, &a) {
+                return Err(DialError::Limit(
+                    "too many attempts to this IP in the last minute",
+                ));
+            }
             match t {
                 Ok(t) => t.await.map_err(DialError::Transport),
                 Err(e) => Err(DialError::Multiaddr(e)),

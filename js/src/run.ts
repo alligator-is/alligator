@@ -16,7 +16,9 @@ import { heldGroups } from "./authorizer.ts";
 import { loadNodeConfig } from "./config.ts";
 import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
-import { createGate, serveNode } from "./limits.ts";
+import { countOwnConn, createGate, ownConnAllowed, serveNode } from "./limits.ts";
+import { acquireDial, createDialLimits, takeDialIp } from "./dial-limits.ts";
+import { getAddressRecord, putAddressRecord } from "./addrrecord.ts";
 import { serveWs, type WsTimers } from "./websocket.ts";
 import { configLocalPath, serveLocal } from "./local.ts";
 import { localIps, netKey, serveMdns } from "./mdns.ts";
@@ -59,8 +61,10 @@ export type RunOptions = {
 	wsTimers?: WsTimers;
 	/** Reports changes of a peer's state (PLANUNG VM2): connecting, direct, relayed, closing, idle. */
 	onPeer?: (peer: PeerId, state: PeerState) => void;
-	/** Clock of the connection manager (PLANUNG VM20), e.g. for the quiet time of mDNS; default `Date.now`. */
+	/** Clock of the connection manager (PLANUNG VM20): waiting times, limits per IP, quiet time of mDNS; default `Date.now`. */
 	now?: () => number;
+	/** Random numbers in [0, 1) of the connection manager (VM20), e.g. for the ±20 % of the waiting times; default `Math.random`. */
+	random?: () => number;
 	/** Tests only: also dial loopback addresses from foreign records (SPEC 2 forbids it). */
 	dialLoopback?: boolean;
 	/**
@@ -107,7 +111,18 @@ export type RunningNode = {
 	call(peer: PeerId, name: string, args?: Value[], opts?: ConnectOptions): Promise<Value>;
 	/** The open connections to the peer, also those being closed; see `nodeConns`. */
 	conns(peer: PeerId): RpcConn[];
+	/** Takes a signed address record into the address book; see `nodeAddRecord`. */
+	addRecord(rec: Uint8Array): string;
 };
+
+/**
+ * Takes a signed address record (2), e.g. one the application got from another node, into
+ * the address book of the node. A newer one (`seq`) lifts a running waiting time of its peer
+ * (PLANUNG VM8). Returns the result of storing: `ok`, `known`, `old` or the reason.
+ */
+export function nodeAddRecord(n: RunningNode, rec: Uint8Array): string {
+	return n.addRecord(rec);
+}
 
 /** All open connections of the node to `peer` (for tools and tests; 5.2 leaves one). */
 export function nodeConns(n: RunningNode, peer: PeerId): RpcConn[] {
@@ -234,7 +249,18 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	]);
 	// all connections of the node in one pool (VM1); dial is set below
 	let find = (_peer: PeerId, _hints: Uint8Array[], _signal: AbortSignal, _search: boolean): Promise<RpcConn> => Promise.reject(new Error("not started"));
-	const mgr = createManager(id.peerId, (peer, hints, signal, search) => find(peer, hints, signal, search), opts.onPeer);
+	const now = opts.now ?? Date.now;
+	const mgr = createManager(id.peerId, (peer, hints, signal, search) => find(peer, hints, signal, search), {
+		...(opts.onPeer ? { onPeer: opts.onPeer } : {}),
+		now,
+		random: opts.random ?? Math.random,
+		seqOf: (peer) => getAddressRecord(setup.lookup.book, peer, now())?.record.seq,
+	});
+	// own dialing: concurrent attempts and attempts per target IP (VM17)
+	const dialLimits = createDialLimits(c.limits.dials, c.limits.dialsPerIp, now);
+	// one gate for all listeners: limits per IP count TCP and WebSocket together (9.2);
+	// own connections count for connections and connectionsPerPeer (VM17)
+	const gate = createGate(setup.limits);
 	// accepting an invitation uses the preferred connection to A, dialing only without one
 	// (PLANUNG ZBB5): a new one of its own could be closed at once as a duplicate (SPEC 5.2)
 	const connectVia = (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => managerConnect(mgr, peer, { addrs, ...(signal ? { signal } : {}) });
@@ -245,8 +271,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		hello: { features: BigInt(c.metadata), tokenRefs: [] },
 		rpc: { ...setup.rpc, onHandlerError: opts.onHandlerError, checkOutput: opts.checkOutput },
 		limits: setup.limits,
-		// one gate for all listeners: limits per IP count TCP and WebSocket together (9.2)
-		gate: createGate(setup.limits),
+		gate,
 		onConn: (conn: RpcConn) => {
 			trackConn(admin, conn, "in");
 			managerAdd(mgr, conn);
@@ -329,6 +354,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 					features: BigInt(c.metadata),
 					tokens: tokensFor,
 					proxy: setup.proxy,
+					...(opts.random ? { random: opts.random } : {}),
 					rpc: () => nodeCfg.rpc,
 					track: (conn) => managerAdd(mgr, conn),
 				}),
@@ -355,6 +381,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		}
 		const adopt = (sc: SecureConn) => {
 			const conn = serveRpc(sc, service, nodeCfg.rpc);
+			if (conn.peer) void conn.done.then(countOwnConn(gate, conn.peer));
 			trackConn(admin, conn, "out");
 			managerAdd(mgr, conn);
 			// the first message at once (VM21): the other side may fetch $token, the manifest is needed anyway
@@ -368,7 +395,6 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			return adopt(sc);
 		};
 		// finding addresses (VM3–VM5): sources by node.json, then the race with supply
-		const now = opts.now ?? Date.now;
 		const kNet = netKey(c.appKey);
 		const quiet = new Map<string, number>();
 		const relayPeers = c.relay.use.flatMap((a) => relayBase(parseMultiaddr(a))?.relay ?? []).map(toHex);
@@ -398,9 +424,23 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 						...(c.connect.lookup ? { lookup: lookupConns(peer) } : {}),
 					})
 				: [];
+			// own connections count for connections and connectionsPerPeer: none dialed beyond (VM17)
+			if (!ownConnAllowed(gate, peer)) throw alligatorError("limit", "connection limit reached");
 			const cfg = { ...setup.handshake, remote: peer };
 			const dopts = { tokensFor, relay, proxy: setup.proxy };
-			const sc = await raceFound(peer, { hints, sources, attempt: async (a, s) => dialAttempt(a, cfg, hello(peer), dopts)(s), openRelay: (r) => poolPeek(mgr.pool, r) !== undefined, signal });
+			const attempt = async (a: Uint8Array, s: AbortSignal) => {
+				const viaRelay = relayBase(a) !== undefined;
+				// a relay attempt counts once (its dial to the relay comes without search, below)
+				const release = search ? await acquireDial(dialLimits, s) : () => {};
+				try {
+					// over a relay the dial to the relay itself counts its IP
+					if (!viaRelay && !takeDialIp(dialLimits, a)) throw alligatorError("limit", "too many attempts to this IP in the last minute");
+					return await dialAttempt(a, cfg, hello(peer), dopts)(s);
+				} finally {
+					release();
+				}
+			};
+			const sc = await raceFound(peer, { hints, sources, attempt, openRelay: (r) => poolPeek(mgr.pool, r) !== undefined, signal });
 			return adopt(sc);
 		};
 		// hole punching (13.4, X5): B serves its new connections like incoming ones
@@ -422,7 +462,11 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const connect = (peer: PeerId, o?: ConnectOptions) => managerConnect(mgr, peer, o);
 		const call = (peer: PeerId, name: string, args: Value[] = [], o?: ConnectOptions) => managerCall(mgr, peer, name, args, o);
 		const conns = (peer: PeerId) => poolConns(mgr.pool, peer);
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect, call, conns };
+		const addRecord = (rec: Uint8Array) => {
+			const r = putAddressRecord(setup.lookup.book, rec, now());
+			return r.result;
+		};
+		return { addRecord, peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect, call, conns };
 	} catch (e) {
 		await close();
 		throw e;

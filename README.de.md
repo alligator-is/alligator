@@ -497,3 +497,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `connect` mit `pkarr` und `lookup`. Das Recht `$lookup` lässt sich jetzt ausstellen (vorher
   ein Widerspruch zwischen 7.1 und 8.3). Eine lokale Verbindung, z. B. die der App, bleibt neben
   einer Netzverbindung derselben Identität bestehen. SPEC 0.100.
+- Verbindungsmanager, Schritt 4f.4 (Wartezeit und Grenzen): Nach einem gescheiterten Aufbau
+  wartet der Knoten je Peer 1, 2, 4 … 300 s mit ±20 % Zufall und antwortet bis dahin sofort mit
+  `backoff`, ohne Netzverkehr; eine neue Adresse oder ein neuerer Record hebt das auf. Höchstens
+  8 Verbindungsversuche zugleich (`limits.dials`) und 10 pro Minute an dieselbe IP
+  (`limits.dialsPerIp`); eigene Verbindungen zählen für `connections`. Höchstens 10 Abrufe
+  statischer Schlüssel pro IP und Minute. SPEC 0.101.

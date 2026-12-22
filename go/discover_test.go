@@ -227,6 +227,7 @@ func TestMDNSAskQuietTime(t *testing.T) {
 		}
 	}
 	connect(9, 1, "first question")
+	clock.Add(int64(2 * time.Second)) // past the waiting time after the failed setup (VM8)
 	connect(9, 1, "quiet")
 	connect(10, 2, "another peer is asked")
 	clock.Add(int64(MDNSQuiet + time.Millisecond))

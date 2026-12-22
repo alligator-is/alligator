@@ -6,13 +6,16 @@ package alligator
 // several ask at the same time; NodeCall calls over it and tries once more on 421. Over a
 // relay it reuses an open connection to the relay (VM6c). Without an open connection it
 // collects addresses from all sources and dials them in the race with supply (4f.3,
-// discover.go). Waiting times (4f.4) and kept peers (4f.5) follow in later steps.
+// discover.go). After a failed setup it waits per peer, 1 s doubled up to 5 min ±20 %, and
+// answers with a *BackoffError without network traffic until then, unless there are new
+// hints (4f.4, VM8). Kept peers (4f.5) follow in a later step.
 //
 // Same in TS (connmgr.ts) and Rust (connmgr.rs).
 
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"sync"
 	"time"
 )
@@ -23,6 +26,7 @@ const (
 	PeerConnecting = "connecting"
 	PeerDirect     = "direct"
 	PeerRelayed    = "relayed"
+	PeerBackoff    = "backoff"
 	PeerClosing    = "closing"
 )
 
@@ -61,11 +65,107 @@ type manager struct {
 	mu     sync.Mutex
 	states map[PeerID]string
 	outer  map[*RPCConn]*outerConn
+
+	// waiting time per peer after a failed setup (VM8); locked after mu and the pool's
+	bmu     sync.Mutex
+	backoff map[PeerID]*backoffEntry
+	// clock and random of the waiting times (VM20)
+	now    func() time.Time
+	random func() float64
+	// seqOf: seq of the peer's record in the address book, if any (a newer one lifts the
+	// waiting time)
+	seqOf func(PeerID) (uint64, bool)
 }
 
-func newManager(self PeerID, dial func(context.Context, PeerID, [][]byte, bool) (*RPCConn, error), onPeer func(PeerID, string)) *manager {
+// backoffEntry is the waiting time of a peer (VM8): failures in a row, until when, and what
+// was known then.
+type backoffEntry struct {
+	failures int
+	until    time.Time
+	hints    map[string]bool
+	seq      uint64
+	hasSeq   bool
+	timer    *time.Timer
+}
+
+// managerOptions are the optional parts of a manager; nil = none, time.Now, rand.Float64.
+type managerOptions struct {
+	onPeer func(PeerID, string)
+	now    func() time.Time
+	random func() float64
+	seqOf  func(PeerID) (uint64, bool)
+}
+
+func newManager(self PeerID, dial func(context.Context, PeerID, [][]byte, bool) (*RPCConn, error), o managerOptions) *manager {
 	noDial := func(context.Context, PeerID) (*RPCConn, error) { return nil, ErrNoAddress }
-	return &manager{pool: NewPool(self, noDial, 0), dial: dial, onPeer: onPeer, states: map[PeerID]string{}, outer: map[*RPCConn]*outerConn{}}
+	m := &manager{pool: NewPool(self, noDial, 0), dial: dial, onPeer: o.onPeer, states: map[PeerID]string{}, outer: map[*RPCConn]*outerConn{},
+		backoff: map[PeerID]*backoffEntry{}, now: o.now, random: o.random, seqOf: o.seqOf}
+	if m.now == nil {
+		m.now = time.Now
+	}
+	if m.random == nil {
+		m.random = rand.Float64
+	}
+	if m.seqOf == nil {
+		m.seqOf = func(PeerID) (uint64, bool) { return 0, false }
+	}
+	return m
+}
+
+// waitingFor: the running waiting time of a peer, if any.
+func waitingFor(m *manager, peer PeerID) *backoffEntry {
+	m.bmu.Lock()
+	defer m.bmu.Unlock()
+	if b := m.backoff[peer]; b != nil && m.now().Before(b.until) {
+		return b
+	}
+	return nil
+}
+
+// failed: after a failed setup wait twice as long as last time (VM8).
+func failed(m *manager, peer PeerID, hints [][]byte) {
+	seq, hasSeq := m.seqOf(peer)
+	m.bmu.Lock()
+	defer m.bmu.Unlock()
+	old := m.backoff[peer]
+	b := &backoffEntry{failures: 1, hints: map[string]bool{}, seq: seq, hasSeq: hasSeq}
+	if old != nil {
+		old.timer.Stop()
+		b.failures = old.failures + 1
+		for h := range old.hints {
+			b.hints[h] = true
+		}
+	}
+	for _, h := range hints {
+		b.hints[string(h)] = true
+	}
+	delay := BackoffDelay(b.failures, m.random)
+	b.until = m.now().Add(delay)
+	// report idle once the waiting time is over (without kept peers nothing else happens)
+	b.timer = time.AfterFunc(delay+time.Millisecond, func() { report(m, peer) })
+	m.backoff[peer] = b
+}
+
+// succeeded: a connection to the peer came about, the next failure waits 1 s again (VM8).
+func succeeded(m *manager, peer PeerID) {
+	m.bmu.Lock()
+	defer m.bmu.Unlock()
+	if b := m.backoff[peer]; b != nil {
+		b.timer.Stop()
+		delete(m.backoff, peer)
+	}
+}
+
+// newHints: new hints lift a running waiting time, an address not known before or a newer
+// record (VM8).
+func newHints(m *manager, peer PeerID, b *backoffEntry, hints [][]byte) bool {
+	for _, h := range hints {
+		if !b.hints[string(h)] {
+			return true
+		}
+	}
+	seq, ok := m.seqOf(peer)
+	return ok && (!b.hasSeq || seq > b.seq)
 }
 
 // peerState: the state of a peer from the pool.
@@ -86,6 +186,9 @@ func peerState(m *manager, peer PeerID) string {
 		if !Closed(c) {
 			return PeerClosing
 		}
+	}
+	if waitingFor(m, peer) != nil {
+		return PeerBackoff
 	}
 	return PeerIdle
 }
@@ -118,6 +221,7 @@ func managerAdd(m *manager, c *RPCConn) {
 	c.mu.Lock()
 	c.onGoingAway = func() { go report(m, peer) } // may come while the pool is locked
 	c.mu.Unlock()
+	succeeded(m, peer)
 	PoolAdd(m.pool, c)
 	report(m, peer)
 	go func() {
@@ -148,6 +252,14 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 		}
 		d, waiting := p.dialing[key]
 		if !waiting {
+			// during a waiting time: an error at once, without network traffic (VM3, VM8)
+			if b := waitingFor(m, peer); b != nil {
+				if !newHints(m, peer, b, o.Addrs) {
+					p.mu.Unlock()
+					return nil, &BackoffError{RetryIn: b.until.Sub(m.now())}
+				}
+				succeeded(m, peer) // new hints: back to 1 s
+			}
 			d = &poolDial{done: make(chan struct{})}
 			p.dialing[key] = d
 		}
@@ -161,6 +273,13 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 			dctx, cancel := context.WithTimeout(ctx, timeout)
 			c, err := m.dial(dctx, peer, o.Addrs, search)
 			cancel()
+			p.mu.Lock()
+			closed := p.closed
+			p.mu.Unlock()
+			// cancelled by the caller: no failure of the peer
+			if err != nil && ctx.Err() == nil && !closed && !errors.Is(err, ErrLimit) {
+				failed(m, peer, o.Addrs)
+			}
 			p.mu.Lock()
 			delete(p.dialing, key)
 			p.mu.Unlock()
@@ -254,6 +373,11 @@ func managerClose(m *manager) {
 	p.mu.Lock()
 	p.closed = true
 	p.mu.Unlock()
+	m.bmu.Lock()
+	for _, b := range m.backoff {
+		b.timer.Stop()
+	}
+	m.bmu.Unlock()
 	all := PoolAll(p)
 	for _, c := range all {
 		GoawayRPC(c, GoawayEnd, 0, CloseNodeWait)

@@ -64,7 +64,7 @@ import { configSummary, listenHostPort, loadNodeConfig, parseAccess, type Loaded
 import { encodeValue, type Value } from "../cbor.ts";
 import { EMPTY_MANIFEST_HASH, HASH_SIZE } from "../hello.ts";
 import { createIdentity, parsePeerIdText, peerIdText, type Profile } from "../identity.ts";
-import { serveNode } from "../limits.ts";
+import { DEFAULT_LIMITS, serveNode } from "../limits.ts";
 import { callError, closeRpc, CODE, createService, describe, invoke, invokeName, isCallError, openStreamName, remoteManifest, sameValue, sentStats, serveRpc, streamRecv, streamResult, type RpcConn } from "../rpc.ts";
 import { connectHello, type Address } from "../transport.ts";
 import { configLocalPath, serveLocal } from "../local.ts";
@@ -248,7 +248,8 @@ if (listenAt) {
 	const held = a.held ? { tokens: [tokenArg(a.held)] } : {};
 	const rpc = fromConfig?.rpc ?? { access, revocations, audit: a.audit ? createAuditLog({ dir: a.audit }) : undefined, lookup, ...held };
 	const onConn = admin ? (c: RpcConn) => trackConn(admin, c, "in") : undefined;
-	const nodeCfg = { accept: { handshake: cfg }, hello, rpc, limits: fromConfig?.limits, onConn };
+	// without node.json: the interop clients fetch the static key many times in a row from 127.0.0.1 (Q9)
+	const nodeCfg = { accept: { handshake: cfg }, hello, rpc, limits: fromConfig?.limits ?? { ...DEFAULT_LIMITS, keyFetchesPerIp: 1_000_000 }, onConn };
 	if (fromConfig) {
 		let path: string | undefined;
 		try {

@@ -41,7 +41,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -150,7 +153,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 10,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 0,
         "local": "admin.sock",
@@ -230,7 +236,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -304,7 +313,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -369,7 +381,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -439,7 +454,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -515,7 +533,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -751,7 +772,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -821,7 +845,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1113,7 +1140,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1193,7 +1223,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1268,7 +1301,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1476,6 +1512,137 @@
       ]
     },
     {
+      "name": "dial limits",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "limits": {
+          "dials": 1,
+          "dialsPerIp": 1000,
+          "keyFetchesPerIp": 10000
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 1,
+          "dialsPerIp": 1000,
+          "keyFetchesPerIp": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "dial limits out of range",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "limits": {
+          "dials": 0,
+          "dialsPerIp": 1001,
+          "keyFetchesPerIp": 0
+        }
+      },
+      "issues": [
+        [
+          "limits.dials",
+          "range"
+        ],
+        [
+          "limits.dialsPerIp",
+          "range"
+        ],
+        [
+          "limits.keyFetchesPerIp",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "dial limits wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "limits": {
+          "dials": 257,
+          "dialsPerIp": "10",
+          "keyFetchesPerIp": 10001
+        }
+      },
+      "issues": [
+        [
+          "limits.dials",
+          "range"
+        ],
+        [
+          "limits.dialsPerIp",
+          "type"
+        ],
+        [
+          "limits.keyFetchesPerIp",
+          "range"
+        ]
+      ]
+    },
+    {
       "name": "access wrong type and empty",
       "input": {
         "v": 1,
@@ -1584,7 +1751,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1665,7 +1835,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1754,7 +1927,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1840,7 +2016,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -1929,7 +2108,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2252,7 +2434,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2324,7 +2509,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2394,7 +2582,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2471,7 +2662,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2606,7 +2800,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2676,7 +2873,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2748,7 +2948,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2820,7 +3023,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -2893,7 +3099,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3039,7 +3248,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 2,
         "local": null,
@@ -3109,7 +3321,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3179,7 +3394,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3251,7 +3469,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3324,7 +3545,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3555,7 +3779,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 2,
         "local": null,
@@ -3625,7 +3852,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 0,
         "local": null,
@@ -3740,7 +3970,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": false,
@@ -3810,7 +4043,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -3946,7 +4182,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4037,7 +4276,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4122,7 +4364,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4209,7 +4454,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4283,7 +4531,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4392,7 +4643,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4479,7 +4733,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4573,7 +4830,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -4859,7 +5119,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5009,7 +5272,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5096,7 +5362,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5168,7 +5437,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5238,7 +5510,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5699,7 +5974,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5769,7 +6047,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5839,7 +6120,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -5909,7 +6193,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,
@@ -6059,7 +6346,10 @@
           "datalogFacts": 1000,
           "datalogIterations": 100,
           "datalogTimeMs": 5,
-          "admissionS": 10
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10
         },
         "metadata": 1,
         "local": null,

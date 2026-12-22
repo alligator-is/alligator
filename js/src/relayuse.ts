@@ -3,6 +3,7 @@
  * reservation at each relay while it is not directly reachable, publishes the relay
  * addresses in its record and serves the accepted wishes like incoming connections.
  */
+import { withJitter } from "./dial-limits.ts";
 import type { Server } from "node:net";
 import { tokenRefsOf } from "./access.ts";
 import { trackConn, type AdminState } from "./admin.ts";
@@ -68,6 +69,8 @@ export function startRelays(o: {
 	track: (c: RpcConn) => void;
 	/** `proxy` from node.json for the connection to the relay (3.1). */
 	proxy?: ProxySetting;
+	/** Random numbers for the ±20 % of the waiting times (PLANUNG VM8, VM20); default `Math.random`. */
+	random?: () => number;
 }): () => void {
 	const r = o.record;
 	let stopped = false;
@@ -119,7 +122,7 @@ export function startRelays(o: {
 				wait = RELAY_RETRY_MIN_MS;
 				continue;
 			}
-			await sleep(wait);
+			await sleep(withJitter(wait, o.random ?? Math.random)); // 10 s to 5 min, ±20 % (VM8)
 			wait = Math.min(wait * 2, RELAY_RETRY_MAX_MS);
 		}
 	};

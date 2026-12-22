@@ -338,6 +338,8 @@ async fn ask_is_quiet_for_ten_minutes_after_no_answer() {
         count.load(Ordering::SeqCst)
     };
     assert_eq!(connect(9).await, 1);
+    // past the waiting time after the failed setup (VM8)
+    clock.fetch_add(2_000, Ordering::SeqCst);
     assert_eq!(connect(9).await, 1, "quiet");
     assert_eq!(connect(10).await, 2, "another peer is asked");
     clock.fetch_add(10 * 60_000 + 1, Ordering::SeqCst);

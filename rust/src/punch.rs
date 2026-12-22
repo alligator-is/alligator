@@ -62,6 +62,8 @@ pub struct NodeParts {
     /// serves B's new connections like incoming ones (P6)
     pub shared: NodeShared,
     pub features: u64,
+    /// concurrent own attempts and attempts per target IP (4f.4, VM17)
+    pub dial_limits: Arc<crate::dial_limits::DialLimits>,
 }
 
 #[derive(Default)]

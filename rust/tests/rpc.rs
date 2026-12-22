@@ -503,6 +503,7 @@ fn limits() {
         per_ip: 2,
         handshakes: 3,
         handshake_rate: 100,
+        key_fetches_per_ip: 10,
     });
     let mut a1 = admit_conn(&g, ip("192.0.2.1"), now).unwrap();
     assert!(admit_conn(&g, ip("::ffff:192.0.2.1"), now).is_some());

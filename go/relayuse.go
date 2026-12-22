@@ -77,6 +77,7 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int) {
 	if !ok {
 		return
 	}
+	random := n.mgr.random
 	wait := RelayRetryMin
 	for ctx.Err() == nil {
 		for rec.public() {
@@ -105,7 +106,7 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-time.After(WithJitter(wait, random)): // 10 s to 5 min, ±20 % (VM8)
 		}
 		wait = min(wait*2, RelayRetryMax)
 	}

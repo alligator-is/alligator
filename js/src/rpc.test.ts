@@ -251,7 +251,7 @@ test("idle timeout", async (t) => {
 });
 
 test("limits per 9.2", () => {
-	let g = createGate({ total: 3, perPeer: 1, perIp: 2, handshakes: 3, handshakeRate: 100 });
+	let g = createGate({ total: 3, perPeer: 1, perIp: 2, handshakes: 3, handshakeRate: 100, keyFetchesPerIp: 10 });
 	const a1 = admitConn(g, "192.0.2.1");
 	assert.ok(a1 && admitConn(g, "::ffff:192.0.2.1"));
 	assert.equal(admitConn(g, "192.0.2.1"), undefined, "per IPv4");
