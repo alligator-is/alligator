@@ -12,8 +12,6 @@ use crate::config_values::{
 use crate::roots::{parse_root_id_text, root_id_profile, root_id_text};
 use serde_json::Value as J;
 
-/// `"ws"`: object with `origins`, `trustedProxies` and `tls`; missing entries get the
-/// default (3.1, 11.4).
 /// The parts of `"nat"` (PLANUNG Y1).
 pub const NAT_KEYS: [&str; 3] = ["observe", "dialback", "punch"];
 /// The parts of `"mdns"` (PLANUNG VM22).
@@ -63,6 +61,8 @@ fn bool_parts<const N: usize>(
     out
 }
 
+/// `"ws"`: object with `origins`, `trustedProxies` and `tls`; missing entries get the
+/// default (3.1, 11.4).
 fn ws_config(v: Option<&J>, add: &mut AddIssue) -> WsConfig {
     let mut ws = WsConfig::default();
     let m = match v {

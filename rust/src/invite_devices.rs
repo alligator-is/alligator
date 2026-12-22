@@ -57,7 +57,7 @@ pub struct InviteDevices {
     pub gone: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
-/// `[[* [peer-id, root-id, lost, [* [op, peer-id]]]], [* [contact, lost]]]` (Anhang C).
+/// `[[* [peer-id, root-id, lost, [* [op, peer-id]]]], [* [contact, lost]]]` (Appendix C).
 pub fn encode_invite_devices(d: &InviteDevices) -> Vec<u8> {
     let devs = d
         .devices

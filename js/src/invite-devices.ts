@@ -50,7 +50,7 @@ export type InviteDevice = { peer: PeerId; rootId: Uint8Array; lost: boolean; to
 /** Own devices and the reports to contacts still to deliver (`gone`). */
 export type InviteDevices = { devices: InviteDevice[]; gone: Array<{ contact: PeerId; lost: PeerId }> };
 
-/** `[[* [peer-id, root-id, lost, [* [op, peer-id]]]], [* [contact, lost]]]` (Anhang C). */
+/** `[[* [peer-id, root-id, lost, [* [op, peer-id]]]], [* [contact, lost]]]` (Appendix C). */
 export function encodeInviteDevices(d: InviteDevices): Uint8Array {
 	return encodeValue([d.devices.map((x) => [x.peer, x.rootId, x.lost, x.todo.map((t) => [t.op, t.peer])]), d.gone.map((g) => [g.contact, g.lost])]);
 }

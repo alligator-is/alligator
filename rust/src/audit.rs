@@ -459,7 +459,6 @@ fn fix(e: &AuditEntry, now: i64) -> Option<AuditEntry> {
     Some(f)
 }
 
-/// Enforce retention periods (14.3): at startup and at least daily.
 /// Enforces the retention periods daily even when the node writes nothing (14.3): checks
 /// hourly whether the last cleanup was 24 h ago. The thread does not keep the log alive;
 /// once it is gone, the thread ends.

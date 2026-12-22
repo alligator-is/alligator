@@ -71,7 +71,6 @@ fn has_tokens(c: &RpcConn) -> bool {
     }
 }
 
-/// Counts the peer, loads the tokens from the HELLO and starts the admission deadline.
 /// Waits until the tokens from the remote HELLO are loaded or failed (8.7); without access at
 /// once. E.g. for the groups of a provider (PLANUNG 4e.6).
 pub async fn hello_tokens_loaded(c: &RpcConn) {
@@ -79,6 +78,7 @@ pub async fn hello_tokens_loaded(c: &RpcConn) {
     let _ = rx.wait_for(|d| *d).await;
 }
 
+/// Counts the peer, loads the tokens from the HELLO and starts the admission deadline.
 pub(crate) fn start_access(c: &RpcConn) {
     let Some(a) = &c.access else { return };
     let Some(peer) = &c.peer else {
@@ -254,7 +254,6 @@ fn refuse(c: &RpcConn) {
     }
 }
 
-/// Admit: process the held-back CALLs now.
 /// Admits the peer of `c` if the authorizer has a token of it, e.g. one the node added
 /// itself (counter-token of an invitation, PLANUNG IC4); otherwise nothing changes.
 pub fn admit_if_tokens(c: &RpcConn) {
@@ -263,6 +262,7 @@ pub fn admit_if_tokens(c: &RpcConn) {
     }
 }
 
+/// Admit: process the held-back CALLs now.
 fn admit(c: &RpcConn) {
     {
         let mut st = c.state.lock().unwrap();
@@ -365,7 +365,6 @@ fn one_ref(args: &[Value]) -> Option<Vec<u8>> {
     }
 }
 
-/// `$token(token-ref)`: deliver an own token (7.1).
 /// May this side already send on the connection (open, send block over, SPEC 4)?
 pub fn rpc_may_send(c: &RpcConn) -> bool {
     !rpc_closed(c) && (c.initiator || *c.live.borrow())
@@ -386,6 +385,7 @@ pub(crate) async fn lookup_handler(c: &RpcConn, args: &[Value]) -> Result<Value,
     ))
 }
 
+/// `$token(token-ref)`: deliver an own token (7.1).
 pub(crate) fn token_answer(c: &RpcConn, args: &[Value]) -> Result<Value, CallError> {
     let r =
         one_ref(args).ok_or_else(|| call_error(CODE_BAD_REQUEST, Some("token-ref expected")))?;

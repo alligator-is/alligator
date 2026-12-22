@@ -52,7 +52,7 @@ func RootIDText(id []byte) string {
 	return "b" + strings.ToLower(b32.EncodeToString(id))
 }
 
-// TokenText is the text form of a token (11.2): "alt1" + base32(CBOR [token, ? siegel, ? root-pq-key]).
+// TokenText is the text form of a token (11.2): "alt1" + base32(CBOR [token, ? seal, ? root-pq-key]).
 func TokenText(b TokenBundle) string {
 	raw, _ := EncodeValue(BundleValue(b))
 	return "alt1" + strings.ToLower(b32.EncodeToString(raw))

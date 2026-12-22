@@ -545,7 +545,8 @@ async fn initiate(
     r.unwrap_or(Err(TransportError::Handshake))
 }
 
-/// Whether a method name belongs to the hole punching (for the gate, like N2).
+/// Whether a method name belongs to the hole punching (13.4); the same names as
+/// `is_nat_method`.
 pub fn is_punch_method(name: &str) -> bool {
     is_nat_method(name)
 }
