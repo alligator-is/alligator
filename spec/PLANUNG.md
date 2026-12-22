@@ -4588,6 +4588,32 @@ Auswahl gibt `$token` heraus; die Verbindung zu einem Relay bekommt die Auswahl 
 Tests: ein Knoten mit 9 Tokens kann jeden Einladenden wählen. Umsetzen nach dem
 Zusammenführen, in allen drei Sprachen.
 
+### EL27 Wieder hinein nach langer Abwesenheit (offen, 2026-12-22)
+
+**Befund:** War B länger offline, als sein Einladungs-Token gilt (`valid-s`), kommt B
+nicht mehr allein zurück: Bei A ist B ohne gültiges Token nicht zugelassen (8.10), also
+kann B `node.invite.renew` nicht aufrufen; `$invite` mit dem alten Code gibt das letzte
+Token nur zurück, solange die Einlösung nicht abgelaufen ist; nach Frist bzw. letzter
+Nutzung löscht A den Datensatz, sobald kein Token mehr gilt. B braucht dann eine neue
+Einladung, obwohl A ihn weder gesperrt noch vergessen hat.
+
+**Vorschlag:** Eine Nachfrist je Einladung (`grace-s`, Vorgabe z. B. 90 Tage, 0 = aus).
+- A behält eine abgelaufene, nicht widerrufene Einlösung bis `until + grace-s` im
+  Datensatz.
+- `node.invite.renew` ist wie `$invite` auch vor der Zulassung erlaubt (Bremsen wie
+  9.2), aber nur, wenn die per Noise authentifizierte Peer-ID eine solche Einlösung hat.
+  Die Peer-ID ist der Beweis; der Code ist nicht nötig.
+- Ergebnis wie beim Erneuern: neues Token mit denselben Gruppen (bzw. den geänderten,
+  GR1), Frist jetzt + `valid-s`; Audit `invite` `renew-late <id>`.
+- Mit `confirm` wartet A wie beim Einlösen auf einen Menschen (Vergleichszahl wie beim
+  ersten Mal), damit ein lange verschwundenes Gerät nicht unbemerkt zurückkommt.
+- Widerruf (`admin.invites.revoke`) und „Gerät verloren“ löschen die Einlösung sofort;
+  dann hilft nur eine neue Einladung.
+- B versucht das automatisch beim ersten Kontakt mit A, wenn ein Token aus `held/` mit
+  `.from` abgelaufen ist; die App zeigt „Zugang abgelaufen, wird erneuert …“ bzw. „neue
+  Einladung nötig“.
+- Eigene Geräte (IG5): dasselbe bei jedem nicht verlorenen eigenen Gerät.
+
 ## 74. Schritt: Bereich je Root (übernommen in SPEC 0.96, vereinheitlicht nach ZB1)
 
 **Geändert durch ZB1 (Abschnitt 73):** `prefixes` begrenzen nur die direkten Rechte, die
