@@ -5114,6 +5114,8 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
 - **CI6 Bündeln unter dem Race-Detektor:** `TestBundling100Calls` verlangt höchstens 50 Noise-Nachrichten für 100 Aufrufe; mit `-race` waren es 60, weil jede Goroutine langsamer läuft. Unter `-race` gilt jetzt 80 (`raceOn` über Build-Tag), sonst weiter 50.
 - **CI7 Socket-Pfad der CLI-Tests unter macOS:** `run_node_engine_with_a_module` scheiterte mit „Handshake“. Unter macOS ist `/var` ein Link auf `/private/var`; das Arbeitsverzeichnis kommt aufgelöst zurück, und der Pfad des Sockets wurde 104 Byte lang, eins über der Grenze. Die Testordner heißen jetzt kurz (`al-…` mit 8 statt 16 Zeichen Zufall).
 - **CI8 Offen: Fehlermeldung beim lokalen Verbinden (Rust).** `local.rs` meldet jeden Fehler beim Verbinden mit dem Socket als `Handshake`, auch „Pfad zu lang“ oder „keine Datei“. Besser wäre der eigentliche Grund; dazu prüfen, wie Go und TS einen zu langen Socket-Pfad melden (beim Anlegen und beim Verbinden), und das in allen drei Sprachen gleich machen.
+- Dritter Lauf (nach CI6/CI7): Go überall grün, auch mit `-race`; CLI-Tests unter macOS grün. Ein neuer Befund, behoben:
+- **CI9 Link-Schema der App unter macOS:** `scheme_registration` erwartete eine Registrierung zur Laufzeit. Unter macOS kommt das Schema aus dem App-Paket (`Info.plist`), `register` tut dort absichtlich nichts; der Test prüft das jetzt so. Weil `cargo test` beim ersten roten Testprogramm aufhört, zeigte jeder Lauf nur einen Fehler; `ci.yml` nutzt jetzt `--no-fail-fast`.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 

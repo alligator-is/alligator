@@ -196,6 +196,11 @@ fn scheme_registration() {
     let scheme = format!("alligator-test-{}", std::process::id());
     let exe = std::env::current_exe().unwrap();
     register(&scheme, &exe).unwrap();
+    if cfg!(target_os = "macos") {
+        // macOS takes the scheme from the app bundle (Info.plist): nothing to register at run time
+        assert_eq!(registered(&scheme).unwrap(), None);
+        return;
+    }
     let got = registered(&scheme).unwrap().expect("registered");
     if cfg!(windows) {
         assert_eq!(got, format!("\"{}\" \"%1\"", exe.display()));

@@ -124,7 +124,8 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # --no-fail-fast: all failing test binaries in one run, not only the first
+      - run: cargo test --workspace --no-fail-fast
 
   app:
     strategy:
