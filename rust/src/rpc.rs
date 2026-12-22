@@ -36,15 +36,21 @@ pub use crate::stream::*;
 
 /// Error codes (SPEC 6.4).
 pub const CODE_BAD_REQUEST: u64 = 400;
+/// No permission for the call.
 pub const CODE_FORBIDDEN: u64 = 403;
+/// Unknown method.
 pub const CODE_NOT_FOUND: u64 = 404;
+/// Too many open calls (SPEC 6.5) or another rate limit.
 pub const CODE_TOO_MANY: u64 = 429;
 /// Not run, the connection goes away (`$goaway`, PLANUNG VM11).
 pub const CODE_GOING_AWAY: u64 = 421;
+/// Canceled by the caller.
 pub const CODE_CANCELED: u64 = 499;
+/// Error in the handler; also what a receiver makes of codes that must not be sent.
 pub const CODE_INTERNAL: u64 = 500;
 /// Local only, never sent.
 pub const CODE_CONNECTION_LOST: u64 = 502;
+/// Target not reachable (relay, SPEC 13.3).
 pub const CODE_UNREACHABLE: u64 = 503;
 /// The handler ran longer than allowed, or waited that long for credits (SPEC 4, 6.4).
 pub const CODE_TIMEOUT: u64 = 504;
@@ -58,14 +64,19 @@ pub const DEFAULT_HANDLER_TIMEOUT: Duration = Duration::from_secs(300);
 /// Local only, never sent (600–999, SPEC 6.4): an item or a result violates `item` or
 /// `result` from `$describe` (9.3). The message names the place, e.g. `result.total: type`.
 pub const CODE_SCHEMA: u64 = 600;
+/// Error codes from 1000 on are free for applications (SPEC 6.4).
 pub const FIRST_APP_ERROR_CODE: u64 = 1000;
+/// Open incoming calls per connection (SPEC 6.5); above it `CALL` gets 429.
 pub const DEFAULT_MAX_INBOUND: usize = 64;
+/// Own open calls per connection (SPEC 6.5); further ones wait locally.
 pub const DEFAULT_MAX_OUTBOUND: usize = 64;
+/// A connection without open calls closes after this long (SPEC 9.2).
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 /// Byte budget per connection for ITEMs not yet picked up (SPEC 6.5, 9.2).
 pub const DEFAULT_MAX_BUFFERED: usize = 8 << 20;
 pub(crate) const MESSAGE_MAX: usize = 1024;
 
+/// Settings of the call layer for one connection; [`Default`] gives the recommendations.
 pub struct RpcConfig {
     /// Open incoming calls (SPEC 6.5).
     pub max_inbound: usize,
@@ -246,6 +257,7 @@ pub(crate) struct State {
     pub(crate) resting: Option<(Duration, Instant)>,
 }
 
+/// State of one connection of the call layer; used through [`RpcConn`].
 pub struct RpcInner {
     pub peer: Option<PeerId>,
     /// runs over a relay (13.3, PLANUNG VM6b)
@@ -408,6 +420,8 @@ pub fn remote_addr(c: &RpcConn) -> Option<std::net::SocketAddr> {
     c.remote_addr
 }
 
+/// Has the connection ended? True after [`close_rpc`], which also runs when the
+/// connection is lost or the other side closes it.
 pub fn rpc_closed(c: &RpcConn) -> bool {
     c.state.lock().unwrap().closed
 }

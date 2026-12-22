@@ -42,6 +42,7 @@ pub struct KeyCache {
     inner: Mutex<KeyCacheInner>,
 }
 
+/// Creates an empty cache for at most `max` keys; 0 means [`DEFAULT_KEY_CACHE_SIZE`].
 pub fn create_key_cache(max: usize) -> KeyCache {
     KeyCache {
         max: if max == 0 {
@@ -150,6 +151,8 @@ pub struct KemRandom<'a> {
     off: usize,
 }
 
+/// The randomness source for one handshake: the fixed bytes from `cfg.kem_random` if set,
+/// otherwise the system.
 pub fn kem_random<'a>(cfg: &HandshakeConfig<'a>) -> KemRandom<'a> {
     KemRandom {
         fixed: cfg.kem_random,

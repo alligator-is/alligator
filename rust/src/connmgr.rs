@@ -32,10 +32,17 @@ use crate::transport::TransportError;
 
 /// States of a peer as `on_peer` reports them (PLANUNG, states of the connection manager).
 pub const PEER_IDLE: &str = "idle";
+/// No usable connection, but a dial to the peer is running.
 pub const PEER_CONNECTING: &str = "connecting";
+/// The preferred connection to the peer is direct.
 pub const PEER_DIRECT: &str = "direct";
+/// The only usable connections to the peer go over a relay.
 pub const PEER_RELAYED: &str = "relayed";
+/// No usable connection: a dial to the peer failed, and the next one waits until its
+/// waiting time is over (13.1).
 pub const PEER_BACKOFF: &str = "backoff";
+/// Connections are still open but all of them are being drained (5.2), and no dial is
+/// running.
 pub const PEER_CLOSING: &str = "closing";
 
 /// Default deadline for setting up a connection (VM3, VM-F9).

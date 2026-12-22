@@ -20,6 +20,7 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
 
+/// Protocol version reported as `version` in admin.status.
 pub const ADMIN_VERSION: &str = "alligator/2";
 /// At most this many items a live stream may lag behind, otherwise it ends with 429.
 pub const ADMIN_LIVE_BACKLOG: usize = 1024;
@@ -79,6 +80,9 @@ pub struct AdminState {
 /// Returns the groups of the own tokens (for admin.status).
 pub type GroupsFn = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
+/// Creates the admin state for the node with its peer ID, profile, metadata level
+/// (5.3) and optional audit log; uptime counts from now. Reachability starts as
+/// `unknown`, without connections, relays or groups.
 pub fn create_admin(
     peer_id: PeerId,
     profile: Profile,

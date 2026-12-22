@@ -62,9 +62,13 @@ pub type ForeignFilter = Arc<dyn Fn(&[Vec<u8>]) -> Vec<Vec<u8>> + Send + Sync>;
 
 /// Classes of the race (VM5); a smaller one starts first.
 pub const DIAL_CLASS_HINT: usize = 0;
+/// Direct addresses that are not public (LAN, loopback and the like).
 pub const DIAL_CLASS_LAN: usize = 1;
+/// Direct public addresses.
 pub const DIAL_CLASS_DIRECT: usize = 2;
+/// Addresses over a relay to which a connection is already open.
 pub const DIAL_CLASS_OPEN_RELAY: usize = 3;
+/// Addresses over a relay without an open connection to it.
 pub const DIAL_CLASS_RELAY: usize = 4;
 /// An attempt over a relay starts at the earliest this long after the first direct one (VM5).
 pub const RELAY_AFTER_DIRECT: Duration = Duration::from_millis(500);
@@ -117,6 +121,8 @@ pub struct DialQueue {
     pub open_relay: Option<OpenRelay>,
 }
 
+/// Creates an empty queue; `open_relay` tells whether a connection to a relay is open,
+/// without it every relay address is in [`DIAL_CLASS_RELAY`].
 pub fn create_dial_queue(open_relay: Option<OpenRelay>) -> DialQueue {
     DialQueue {
         classes: std::array::from_fn(|_| QueueClass {

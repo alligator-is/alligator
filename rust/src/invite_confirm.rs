@@ -158,6 +158,7 @@ impl InviteWaiting {
         (list, id)
     }
 
+    /// Removes the watcher registered by [`InviteWaiting::watch`] under `id`.
     pub fn unwatch(&self, id: u64) {
         self.inner.lock().unwrap().watchers.retain(|w| w.0 != id);
     }

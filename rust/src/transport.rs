@@ -20,12 +20,18 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, ToSocketAddrs};
 
+/// Largest Noise message in bytes, as limited by the 2-byte length prefix.
 pub const MAX_NOISE_MESSAGE: usize = 65535;
 /// Largest plaintext of a transport message (SPEC 5).
 pub const MAX_PLAINTEXT: usize = MAX_NOISE_MESSAGE - 16;
+/// Deadline for the handshake with the HELLOs (SPEC 9.2); as initiator it includes
+/// connecting.
 pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// A failed handshake on the responder side waits a random time up to this long before
+/// closing silently.
 pub const MAX_FAILURE_DELAY: Duration = Duration::from_secs(1);
 
+/// Error when connecting or on an established connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransportError {
     /// Handshake failed; the reasons are not distinguished (SPEC 4).

@@ -13,8 +13,10 @@ pub const MAX_METADATA_LEVEL: u8 = 2;
 pub const SUPPORTED_METADATA_LEVEL: u8 = 1;
 /// Lengths of ek and ct for ML-KEM-768.
 pub const KEM_KEY_SIZE: usize = 1184;
+/// Length of an ML-KEM-768 ciphertext `ct` in bytes.
 pub const KEM_CIPHERTEXT_SIZE: usize = 1088;
 
+/// Error when reading or writing a HELLO.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HelloError {
     /// HELLO does not conform to Appendix C or the peer ID does not match the key.

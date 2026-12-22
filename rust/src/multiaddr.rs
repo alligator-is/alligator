@@ -18,16 +18,28 @@ use std::pin::Pin;
 use std::task::Poll;
 use std::time::Duration;
 
+/// Multiaddr code `ip4`: IPv4 address, 4 bytes.
 pub const MA_IP4: u64 = 0x04;
+/// Multiaddr code `tcp`: TCP port, 2 bytes big endian.
 pub const MA_TCP: u64 = 0x06;
+/// Multiaddr code `ip6`: IPv6 address without zone, 16 bytes.
 pub const MA_IP6: u64 = 0x29;
+/// Multiaddr code `dns`: DNS name, resolved to IPv4 and IPv6.
 pub const MA_DNS: u64 = 0x35;
+/// Multiaddr code `dns4`: DNS name, resolved to IPv4 only.
 pub const MA_DNS4: u64 = 0x36;
+/// Multiaddr code `dns6`: DNS name, resolved to IPv6 only.
 pub const MA_DNS6: u64 = 0x37;
+/// Multiaddr code `unix`: path of the local transport (11.1); only as the last part.
 pub const MA_UNIX: u64 = 0x0190;
+/// Multiaddr code `alg-relay`: peer ID of the relay whose address comes before it (13.3);
+/// from the private-use range of the multicodec table.
 pub const MA_ALG_RELAY: u64 = 0x30_0003;
+/// Multiaddr code `tls`: no value; only directly before `ws`.
 pub const MA_TLS: u64 = 0x01c0;
+/// Multiaddr code `ws`: WebSocket (3.1), no value; only directly after `tcp` or `tls`.
 pub const MA_WS: u64 = 0x01dd;
+/// Multiaddr code `http-path`: path of the WebSocket URL; only directly after `ws`.
 pub const MA_HTTP_PATH: u64 = 0x01e1;
 
 /// Largest allowed binary multiaddr in bytes.

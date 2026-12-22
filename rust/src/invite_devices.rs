@@ -30,10 +30,14 @@ use std::sync::Arc;
 pub const INVITE_DEVICES_FILE: &str = "devices";
 /// Waiting messages to an own device (IG10): revoke a contact, report a lost device.
 pub const DEVICE_OP_REVOKE: u64 = 0;
+/// Waiting message: report a lost device to the other own devices.
 pub const DEVICE_OP_LOST: u64 = 1;
 /// IDs of the methods between own devices and to contacts (EL21).
 pub const METHOD_DEVICES_REVOKE: u64 = 75;
+/// `node.devices.lost [peer-id]`: tells the other own devices that a device is lost.
 pub const METHOD_DEVICES_LOST: u64 = 76;
+/// `node.invite.gone [peer-id]`: tells a contact that a device of its inviting node is
+/// lost, so it revokes its redemptions of that device.
 pub const METHOD_INVITE_GONE: u64 = 77;
 
 /// An own device: its peer ID, its invitation root, lost, and what it still has to learn.

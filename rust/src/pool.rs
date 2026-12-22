@@ -50,6 +50,7 @@ impl std::fmt::Display for PoolError {
 
 impl std::error::Error for PoolError {}
 
+/// Result of a [`DialFn`]: the new connection or why it failed.
 pub type DialFuture = Pin<Box<dyn Future<Output = Result<RpcConn, PoolError>> + Send>>;
 /// Establishes a connection to the peer (handshake and `serve_rpc`).
 pub type DialFn = Arc<dyn Fn(PeerId) -> DialFuture + Send + Sync>;
@@ -77,6 +78,8 @@ pub(crate) struct PoolState {
     pub(crate) closed: bool,
 }
 
+/// Contents of a [`Pool`]: own peer ID, how to dial, grace period for draining and the
+/// connections per peer.
 pub struct PoolInner {
     pub self_id: PeerId,
     dial: Mutex<DialFn>,

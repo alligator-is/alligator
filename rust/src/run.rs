@@ -309,10 +309,10 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Starts the node described by `path` and returns when it listens everywhere.
 /// Name prefixes that belong to the node itself (SPEC 7.1): own methods must not use them.
 pub const NODE_PREFIXES: [&str; 2] = ["admin.", "node."];
 
+/// Starts the node described by `path` and returns when it listens everywhere.
 pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, String> {
     for m in &opts.methods {
         if let Some(p) = NODE_PREFIXES.iter().find(|p| m.name.starts_with(*p)) {

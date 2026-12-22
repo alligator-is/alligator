@@ -27,6 +27,8 @@ pub struct PortMapper {
 }
 
 impl PortMapper {
+    /// The external addresses of the current forwardings as binary multiaddrs; empty
+    /// without a forwarding.
     pub fn mapped(&self) -> Vec<Vec<u8>> {
         self.addrs.lock().unwrap().clone()
     }

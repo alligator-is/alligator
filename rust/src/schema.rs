@@ -455,8 +455,6 @@ pub fn json_value(j: &serde_json::Value) -> Value {
     }
 }
 
-/// Descriptions and schemas of the admin API for `$describe` (SPEC 7.2, 11.1); same as
-/// `ADMIN_DESCRIBE` in js/src/admin.ts (vectors/schema.json).
 /// Schema of a scope of a root (PLANUNG BR1, BR10) or `null` = unrestricted.
 fn scope_or_null(opt: bool) -> serde_json::Value {
     let names = serde_json::json!({"t": "array", "items": {"t": "str"}, "opt": true});
@@ -467,6 +465,9 @@ fn scope_or_null(opt: bool) -> serde_json::Value {
     s
 }
 
+/// Descriptions and schemas of the admin API for `$describe` (SPEC 7.2, 11.1); same as
+/// `ADMIN_DESCRIBE` in js/src/admin.ts (vectors/schema.json). `None` for a name that is
+/// not an admin method.
 pub fn admin_describe(name: &str) -> Option<Value> {
     use serde_json::json;
     let bytes = |d: &str| json!({"t": "bytes", "desc": d});

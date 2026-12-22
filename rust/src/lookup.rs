@@ -25,11 +25,19 @@ pub const OWN_RECORD_TTL: u64 = 3600;
 /// At most this many records in one answer of `$lookup`.
 pub const MAX_LOOKUP_RECORDS: usize = 16;
 
+/// Address scope from [`addr_scope`] (SPEC 2): everything in no other scope, also other
+/// DNS names, `alg-relay` and `100.64.0.0/10`.
 pub const SCOPE_PUBLIC: &str = "public";
+/// Scope: `10/8`, `172.16/12`, `192.168/16`, `169.254/16`, `fc00::/7`, `fe80::/10`,
+/// `local` and `*.local`.
 pub const SCOPE_LAN: &str = "lan";
+/// Scope: `127.0.0.0/8`, `::1`, `localhost` and `*.localhost`.
 pub const SCOPE_LOOPBACK: &str = "loopback";
+/// Scope: `0.0.0.0/8` and `::`.
 pub const SCOPE_UNSPECIFIED: &str = "unspecified";
+/// Scope: from `224.0.0.0` on (multicast, `240.0.0.0/4`, broadcast) and `ff00::/8`.
 pub const SCOPE_MULTICAST: &str = "multicast";
+/// Scope: local paths (`unix`).
 pub const SCOPE_LOCAL: &str = "local";
 
 fn ip4_scope(a: &[u8]) -> &'static str {

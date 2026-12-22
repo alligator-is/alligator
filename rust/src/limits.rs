@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 
+/// Limits for incoming connections and handshakes (SPEC 9.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// connections in total
@@ -38,6 +39,8 @@ pub const DEFAULT_LIMITS: Limits = Limits {
     key_fetches_per_ip: KEY_FETCHES_PER_IP,
 };
 
+/// Counters of a [`Gate`]: connections in total, per IP and per peer, running
+/// handshakes and the handshake rate per IP.
 pub struct GateState {
     total: usize,
     handshakes: usize,
@@ -51,13 +54,16 @@ pub struct GateState {
 /// Default of `limits.keyFetchesPerIp`: fetches of the static key (4.1) per IP and minute
 /// (9.2, PLANUNG Q9).
 pub const KEY_FETCHES_PER_IP: usize = 10;
+/// Window of `key_fetches_per_ip`: one minute.
 pub const KEY_FETCH_WINDOW: Duration = Duration::from_secs(60);
 
+/// Applies [`Limits`] to incoming connections; shared by all connections of a listener.
 pub struct Gate {
     pub limits: Limits,
     state: Mutex<GateState>,
 }
 
+/// A connection admitted by [`admit_conn`]; give it back with [`release_conn`].
 #[derive(Debug)]
 pub struct Admission {
     ip: Vec<u8>,
@@ -66,6 +72,7 @@ pub struct Admission {
     released: bool,
 }
 
+/// Creates a gate with these limits and no connections.
 pub fn create_gate(limits: Limits) -> Gate {
     Gate {
         limits,
@@ -216,6 +223,8 @@ pub fn count_own_conn(g: &Arc<Gate>, peer: &PeerId) -> impl FnOnce() + Send + 's
     }
 }
 
+/// The handshake of the connection has ended: it no longer counts as running.
+/// Calling it again does nothing.
 pub fn handshake_done(g: &Gate, a: &mut Admission) {
     if a.handshake {
         a.handshake = false;
@@ -248,6 +257,8 @@ pub fn release_conn(g: &Gate, a: &mut Admission) {
     }
 }
 
+/// Settings of a listening node: handshake, accepting, own HELLO, limits and the
+/// settings of the call layer.
 pub struct NodeConfig {
     pub handshake: HandshakeConfig<'static>,
     pub accept: AcceptOptions,

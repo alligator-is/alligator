@@ -193,6 +193,8 @@ pub enum PutResult {
 }
 
 impl PutResult {
+    /// The result as its text code from SPEC 2: `ok`, `known`, `old`, `expired`,
+    /// `future` or `invalid`.
     pub fn code(&self) -> &'static str {
         match self {
             PutResult::Ok => "ok",

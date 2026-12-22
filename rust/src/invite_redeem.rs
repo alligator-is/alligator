@@ -47,6 +47,7 @@ pub const INVITE_PER_MINUTE: u32 = 60;
 /// CBOR size of the arguments without `back`, and with it (token, seal and root-pq-key in
 /// profile `pq`).
 pub const INVITE_ARGS_MAX: usize = 32;
+/// Largest CBOR size of the `$invite` arguments with `back`, in bytes.
 pub const INVITE_ARGS_BACK: usize = 12_288;
 /// The one text of every refusal (EL10): no oracle, the reason is only in the audit log.
 pub const INVITE_REFUSED: &str = "invite";

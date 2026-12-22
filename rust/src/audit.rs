@@ -14,6 +14,7 @@ use std::io::Write;
 use std::net::IpAddr;
 use std::path::PathBuf;
 
+/// One day in milliseconds.
 pub const DAY_MS: i64 = 86_400_000;
 /// Retention period for entries and rotation of the log-key (14.3).
 pub const AUDIT_KEEP_MS: i64 = 30 * DAY_MS;
@@ -128,6 +129,8 @@ pub fn truncate_ip(ip: &str) -> String {
     }
 }
 
+/// An entry as CBOR `[time-ms, kind, peer / null, ip / null, detail]`, as stored in
+/// the log files and returned by admin.log.
 pub fn audit_entry_value(e: &AuditEntry) -> Value {
     Value::Array(vec![
         Value::Int(e.time as i128),
@@ -147,6 +150,8 @@ const KINDS: [&str; 6] = [
     "dropped",
 ];
 
+/// Reads an entry in the form of [`audit_entry_value`]; `None` for a wrong shape, a
+/// time outside 0 to 2^53−1, an unknown kind or a pseudonym that is not 16 bytes.
 pub fn audit_entry_from_value(v: &Value) -> Option<AuditEntry> {
     let Value::Array(a) = v else { return None };
     let [
@@ -423,6 +428,8 @@ pub fn watch_audit(l: &mut AuditLog, since: i64, f: AuditListener) -> (Vec<Audit
     (entries, id)
 }
 
+/// Removes the listener registered by [`watch_audit`] under `id`; unknown IDs are
+/// ignored.
 pub fn unwatch_audit(l: &mut AuditLog, id: u64) {
     l.listeners.retain(|(i, _)| *i != id);
 }

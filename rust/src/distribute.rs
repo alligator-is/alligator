@@ -38,7 +38,9 @@ use std::time::{Duration, Instant};
 /// How long the first call waits for the first report of a new provider (PLANUNG L18).
 pub const FIRST_REPORT_WAIT: Duration = Duration::from_secs(1);
 
+/// Returns the open connections a balancer considers.
 pub type ConnsFn = Arc<dyn Fn() -> Vec<RpcConn> + Send + Sync>;
+/// Returns a number: the clock in ms or a random number in [0, 1) (for tests).
 pub type ClockFn = Arc<dyn Fn() -> f64 + Send + Sync>;
 
 /// How a balancer finds its providers.
@@ -115,6 +117,7 @@ pub struct BalancerInner {
     random: ClockFn,
     st: Mutex<BalState>,
 }
+/// A balancer, shared handle; created with [`create_balancer`].
 pub type Balancer = Arc<BalancerInner>;
 
 type InfoMap = HashMap<usize, (Weak<RpcInner>, Arc<ProviderInfo>)>;
@@ -129,6 +132,8 @@ fn random_unit() -> f64 {
     (u64::from_le_bytes(b) >> 11) as f64 / (1u64 << 53) as f64
 }
 
+/// Creates a balancer; without `now` and `random` in the options it uses a monotonic
+/// clock in ms and system randomness. Dials nothing until the first call.
 pub fn create_balancer(o: BalancerOptions) -> Balancer {
     let start = Instant::now();
     let now = o

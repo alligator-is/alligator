@@ -18,12 +18,17 @@ pub const REACH_CALL_TIMEOUT: Duration = Duration::from_secs(10);
 pub const REACH_MAX_CANDIDATES: usize = 8;
 /// A new check after this long, after `unknown` already after `REACH_RETRY` (E1).
 pub const REACH_EVERY: Duration = Duration::from_secs(30 * 60);
+/// After the result `unknown`, the next check comes after this long (13.2).
 pub const REACH_RETRY: Duration = Duration::from_secs(5 * 60);
 /// How often the node looks whether a check is due (no traffic, E1).
 pub const REACH_TICK: Duration = Duration::from_secs(30);
 
+/// Reachability (13.2): at least one candidate address is reachable from outside.
 pub const REACH_PUBLIC: &str = "public";
+/// Reachability: candidates were checked and none of them is reachable; the node uses a
+/// relay.
 pub const REACH_PRIVATE: &str = "private";
+/// Reachability: not checked yet or no clear result.
 pub const REACH_UNKNOWN: &str = "unknown";
 
 /// Result of a check (E3).

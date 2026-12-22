@@ -9,17 +9,26 @@ use std::collections::{HashMap, HashSet};
 
 /// Kinds of a call (SPEC 6).
 pub const KIND_CALL: u8 = 0;
+/// Arguments and an input stream → result.
 pub const KIND_INPUT: u8 = 1;
+/// Arguments → output stream and result.
 pub const KIND_OUTPUT: u8 = 2;
+/// Input and output stream (`KIND_INPUT | KIND_OUTPUT`).
 pub const KIND_DUPLEX: u8 = 3;
+/// Arguments only, no response and no call ID.
 pub const KIND_NOTIFY: u8 = 4;
 
 /// IDs of the protocol methods (SPEC 7.1); 0–7 are reserved.
 pub const METHOD_MANIFEST: u64 = 0;
+/// `$token [token-ref]`: fetch a token of the peer (8.7, 8.11).
 pub const METHOD_TOKEN: u64 = 1;
+/// `$lookup [peer-id]`: the address record of a peer (2).
 pub const METHOD_LOOKUP: u64 = 2;
+/// `$revocations [root-id, since]`: revocation entries of a root after `since` (8.8).
 pub const METHOD_REVOCATIONS: u64 = 3;
+/// `$describe []`: descriptions of the methods (7.2).
 pub const METHOD_DESCRIBE: u64 = 4;
+/// `$present [[* token-ref]]`: present own tokens (8.7).
 pub const METHOD_PRESENT: u64 = 5;
 /// Sign of life while calls are open (SPEC 4, 7.1): `[]` → `null`.
 pub const METHOD_PING: u64 = 6;
@@ -28,6 +37,7 @@ pub const METHOD_INVITE: u64 = 7;
 /// NOTIFY `[reason]`: the sender closes, later CALLs get 421 (PLANUNG VM11); the first
 /// ID of the protocol range 2^20 to 2^21 - 1 (SPEC 7.1).
 pub const METHOD_GOAWAY: u64 = 1 << 20;
+/// First ID of application methods; 0–7 belong to the protocol (SPEC 7.1).
 pub const FIRST_APP_METHOD_ID: u64 = 8;
 /// IDs 2^20 to 2^21 − 1 also belong to the protocol (PLANUNG EL22): never in a manifest.
 pub const PROTOCOL_IDS_HIGH: std::ops::RangeInclusive<u64> = (1 << 20)..=((1 << 21) - 1);
@@ -40,6 +50,7 @@ pub fn is_protocol_id(id: u64) -> bool {
 /// Upper bound of the manifest cache (PLANUNG S5).
 pub const DEFAULT_MANIFEST_CACHE_SIZE: usize = 1000;
 
+/// Error when reading or checking a manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ManifestError {
     /// Manifest does not conform to SPEC 7.
@@ -182,6 +193,7 @@ pub fn create_manifest_cache(max: usize) -> ManifestCache {
     }
 }
 
+/// The cached manifest of the peer with this manifest-hash, if any; counts as a use.
 pub fn cache_get(c: &mut ManifestCache, peer: &PeerId, hash: &[u8]) -> Option<Vec<Method>> {
     c.tick += 1;
     let tick = c.tick;
@@ -190,6 +202,7 @@ pub fn cache_get(c: &mut ManifestCache, peer: &PeerId, hash: &[u8]) -> Option<Ve
     Some(e.1.clone())
 }
 
+/// Stores a verified manifest; above the upper bound the least recently used entry goes.
 pub fn cache_put(c: &mut ManifestCache, peer: &PeerId, hash: &[u8], methods: Vec<Method>) {
     c.tick += 1;
     c.entries
@@ -206,6 +219,7 @@ pub fn cache_put(c: &mut ManifestCache, peer: &PeerId, hash: &[u8], methods: Vec
     }
 }
 
+/// Number of cached manifests.
 pub fn cache_len(c: &ManifestCache) -> usize {
     c.entries.len()
 }

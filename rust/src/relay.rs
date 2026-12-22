@@ -29,10 +29,13 @@ use tokio::task::JoinHandle;
 
 /// Default IDs (SPEC 7.1; 61 and 62 are for `node.nat.punch` and `node.nat.sync`).
 pub const RELAY_RESERVE_ID: u64 = 63;
+/// Default ID of `node.relay.connect [target]` (13.3): connect to a peer over the relay.
 pub const RELAY_CONNECT_ID: u64 = 64;
+/// Default ID of `node.relay.accept [conn-id]` (13.3): accept a connection request.
 pub const RELAY_ACCEPT_ID: u64 = 65;
 /// Limits of a relay (SPEC 9.2).
 pub const RELAY_MAX_RESERVATIONS: usize = 128;
+/// At most this many relayed connections at the same time.
 pub const RELAY_MAX_CONNECTIONS: usize = 256;
 /// Bytes per second and direction of a relayed connection (R6).
 pub const RELAY_RATE: f64 = 1_000_000.0;
@@ -42,6 +45,7 @@ pub const RELAY_RESERVATION: Duration = Duration::from_secs(3600);
 pub const RELAY_ACCEPT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Waiting time after a failed reservation, doubling up to the maximum (PLANUNG U4).
 pub const RELAY_RETRY_MIN: Duration = Duration::from_secs(10);
+/// Longest waiting time before a new reservation attempt.
 pub const RELAY_RETRY_MAX: Duration = Duration::from_secs(300);
 /// The most addresses of the own record (SPEC 2).
 pub const RECORD_MAX_ADDRS: usize = 16;

@@ -20,6 +20,7 @@ pub enum Value {
     Map(Vec<(Value, Value)>),
 }
 
+/// Error of the CBOR codec.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CborError {
     /// Invalid or non-canonical CBOR (connection error, SPEC 5.1).
@@ -294,7 +295,6 @@ pub fn decode_value(b: &[u8]) -> Result<Value, CborError> {
     Ok(v)
 }
 
-/// Reads a CBOR sequence of canonical values.
 /// Reads a CBOR sequence up to the first value that cannot be read (e.g. written
 /// incompletely); the rest is discarded.
 pub fn decode_sequence_prefix(b: &[u8]) -> Vec<Value> {
@@ -309,6 +309,8 @@ pub fn decode_sequence_prefix(b: &[u8]) -> Vec<Value> {
     out
 }
 
+/// Reads a CBOR sequence of canonical values; fails if any of them is invalid or not
+/// canonical.
 pub fn decode_sequence(b: &[u8]) -> Result<Vec<Value>, CborError> {
     let mut r = Reader { b, p: 0 };
     let mut out = Vec::new();

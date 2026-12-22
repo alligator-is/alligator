@@ -35,6 +35,8 @@ impl std::fmt::Display for CallError {
 
 impl std::error::Error for CallError {}
 
+/// A [`CallError`] with this code and optional message; a message longer than 1024
+/// bytes is shortened when sent (SPEC 6.4).
 pub fn call_error(code: u64, message: Option<&str>) -> CallError {
     CallError {
         code,
@@ -65,6 +67,7 @@ pub struct Call {
     pub conn: RpcConn,
 }
 
+/// What a handler returns: the result or the error the call ends with.
 pub type HandlerFuture = Pin<Box<dyn Future<Output = Result<Value, CallError>> + Send>>;
 type CallFn = Arc<dyn Fn(Call) -> HandlerFuture + Send + Sync>;
 type StreamFn = Arc<dyn Fn(Call, Input, Output) -> HandlerFuture + Send + Sync>;
@@ -148,6 +151,8 @@ pub(crate) fn handler_kind(h: &Handler) -> u8 {
     }
 }
 
+/// A method of a service: name, ID in the manifest and handler, whose kind is the
+/// method's kind.
 pub struct ServiceMethod {
     pub name: String,
     pub id: u64,

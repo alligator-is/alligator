@@ -10,6 +10,7 @@ use snow::resolvers::{CryptoResolver, DefaultResolver};
 use snow::types::{Cipher, Dh, Hash, Random};
 use snow::{Builder, HandshakeState, TransportState};
 
+/// The Noise protocol name, the same in both profiles (SPEC 4).
 pub const NOISE_PROTOCOL: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 const MAX_MESSAGE: usize = 65535;
 
@@ -83,6 +84,8 @@ pub fn create_initiator(c: &HandshakeConfig) -> Result<HandshakeState, Handshake
     create(c, true, Some(&rs))
 }
 
+/// Starts a handshake as responder; the initiator's static key arrives in its first
+/// message.
 pub fn create_responder(c: &HandshakeConfig) -> Result<HandshakeState, HandshakeError> {
     create(c, false, None)
 }
@@ -103,6 +106,7 @@ fn create(
     })
 }
 
+/// Starts a handshake from raw keys and prologue; the initiator needs `remote_static`.
 pub fn create_handshake_raw(r: &RawHandshakeConfig) -> Result<HandshakeState, HandshakeError> {
     let params = NOISE_PROTOCOL.parse().map_err(|_| HandshakeError)?;
     let mut b = Builder::with_resolver(params, Box::new(CheckedResolver))

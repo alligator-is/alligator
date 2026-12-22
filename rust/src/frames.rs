@@ -5,6 +5,8 @@ use crate::cbor::{CborError, Value, decode_sequence, encode_value_into};
 /// Largest value of id, method, code and n (2^53 − 1, so that JS represents it exactly).
 pub const MAX_FRAME_UINT: u64 = (1 << 53) - 1;
 
+/// A frame of the data phase (SPEC 6.1): `NOTIFY`, `CALL`, `ITEM`, `DONE`, `ERROR`,
+/// `CREDIT` or `PAD`, in that order of type numbers 0 to 6.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Frame {
     Notify {

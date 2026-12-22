@@ -19,6 +19,7 @@ use std::time::Duration;
 
 /// Default IDs (PLANUNG L9); the caller takes them from the manifest.
 pub const LOAD_GET_ID: u64 = 57;
+/// Default ID of `node.load.watch` (13.5).
 pub const LOAD_WATCH_ID: u64 = 58;
 /// `node.load.watch` checks this often …
 pub const WATCH_CHECK_MS: f64 = 1000.0;
@@ -42,6 +43,8 @@ pub fn is_load_method(name: &str) -> bool {
     name == "node.load.get" || name == "node.load.watch"
 }
 
+/// One measurement point: time in ms, idle and total CPU time of all cores (if the
+/// system provides them) and the bytes this process had sent.
 #[derive(Clone, Copy, Debug)]
 pub struct Snap {
     pub at_ms: f64,

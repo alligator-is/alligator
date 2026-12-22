@@ -20,6 +20,9 @@ pub const DEFAULT_TOKEN_STORE_SIZE: usize = 10_000;
 /// Time until admission in closed mode (SPEC 8.10, 9.2).
 pub const DEFAULT_ADMISSION: Duration = Duration::from_secs(10);
 
+/// Presented tokens under their `token-ref`, at most `max` entries; the least
+/// recently used ones are dropped. On disk under `tokens/<ref>`, without a
+/// directory in memory only. Created with [`create_token_store`].
 pub struct TokenStore {
     dir: Option<PathBuf>,
     max: usize,

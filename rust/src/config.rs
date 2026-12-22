@@ -48,6 +48,7 @@ pub fn limit(l: &NodeLimits, name: &str) -> i64 {
     l[i]
 }
 
+/// All limits at their defaults, the recommendations from SPEC 9.2.
 pub fn default_node_limits() -> NodeLimits {
     LIMITS.map(|x| x.1)
 }

@@ -13,6 +13,7 @@ use std::fmt;
 pub const LOAD_STALE_MS: f64 = 30_000.0;
 /// Failures in a row that pause a provider, and how long (13.5).
 pub const FAILS_TO_PAUSE: u32 = 3;
+/// How long a provider stays paused after [`FAILS_TO_PAUSE`] failures in a row (ms, 13.5).
 pub const PAUSE_MS: f64 = 30_000.0;
 /// How long a provider is avoided after `429`.
 pub const AVOID_429_MS: f64 = 5_000.0;
@@ -40,6 +41,8 @@ impl std::error::Error for BalanceFormat {}
 
 type R<T> = Result<T, BalanceFormat>;
 
+/// One GPU in `hw.gpu` (13.5): VRAM in MB, points (100 = reference) and the supported
+/// APIs (`cuda`, `rocm`, `metal`, `vulkan`, `webgpu`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Gpu {
     pub vram: u64,
@@ -47,12 +50,14 @@ pub struct Gpu {
     pub api: Vec<String>,
 }
 
+/// `hw.cpu` (13.5): number of cores and points per core (100 = reference).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HwCpu {
     pub cores: Option<u64>,
     pub score: Option<u64>,
 }
 
+/// `hw.net` (13.5): the provider's connection upstream and downstream in KB/s.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HwNet {
     pub up: u64,
@@ -81,6 +86,8 @@ pub struct Load {
     pub vram: Option<u64>,
 }
 
+/// CPU part of a requirement (13.5): at least `cores` cores, `score` points per core and
+/// `free` percent free CPU.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReqCpu {
     pub cores: Option<u64>,
@@ -88,6 +95,9 @@ pub struct ReqCpu {
     pub free: Option<u64>,
 }
 
+/// GPU part of a requirement (13.5): one GPU with at least `vram` MB VRAM and `score`
+/// points that offers one of the APIs in `api`, and `free` percent free GPU. Any GPU
+/// requirement also needs proof that there is a GPU.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReqGpu {
     pub vram: Option<u64>,
@@ -96,6 +106,8 @@ pub struct ReqGpu {
     pub free: Option<u64>,
 }
 
+/// Network part of a requirement (13.5) in KB/s: `up` is compared with the free
+/// bandwidth from `load.net`, `down` with the connection `hw.net.down`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReqNet {
     pub up: Option<u64>,
@@ -227,6 +239,7 @@ fn strings(v: Option<&Value>, what: &str) -> R<Vec<String>> {
 
 /// Limits of `groups` in a requirement (PLANUNG GZ7).
 pub const MAX_GROUPS: usize = 16;
+/// At most this many inner lists in `groups`.
 pub const MAX_GROUP_LISTS: usize = 8;
 
 /// Group names as in tokens (SPEC 8.3, PLANUNG GZ1): ASCII letters, digits and `_ . : / -`,
@@ -894,6 +907,7 @@ pub struct Health {
 }
 
 impl Health {
+    /// Creates an empty record: every provider starts without failures.
     pub fn new() -> Self {
         Self::default()
     }

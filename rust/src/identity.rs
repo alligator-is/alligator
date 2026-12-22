@@ -62,9 +62,14 @@ pub struct Identity {
     pub peer_id: PeerId,
 }
 
+/// Prefix of a peer ID in profile `classic`: multicodec ed25519-pub (SPEC 1).
 pub const PREFIX_CLASSIC: [u8; 2] = [0xED, 0x01];
+/// Prefix of a peer ID in profile `pq`: multicodec `0x300001` as varint (SPEC 1).
 pub const PREFIX_PQ: [u8; 4] = [0x81, 0x80, 0xC0, 0x01];
+/// Length of a peer ID in profile `classic`: prefix and Ed25519 public key.
 pub const PEER_ID_LEN_CLASSIC: usize = 34;
+/// Length of a peer ID in profile `pq`: prefix, Ed25519 public key and BLAKE2s-256 of
+/// the ML-KEM `ek`.
 pub const PEER_ID_LEN_PQ: usize = 68;
 const MLKEM_LABEL: &[u8] = b"alligator/2 mlkem";
 const B32: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
@@ -202,6 +207,8 @@ pub fn peer_id_text(p: &PeerId) -> String {
     format!("b{}", base32_encode(&p.0))
 }
 
+/// Profile of a peer ID by its length: 34 bytes is `classic`, anything else `pq`. Meant
+/// for peer IDs that passed [`parse_peer_id`].
 pub fn peer_id_profile(p: &PeerId) -> Profile {
     if p.0.len() == PEER_ID_LEN_CLASSIC {
         Profile::Classic
@@ -210,6 +217,7 @@ pub fn peer_id_profile(p: &PeerId) -> Profile {
     }
 }
 
+/// The Ed25519 public key in a peer ID: the 32 bytes after the prefix.
 pub fn peer_id_ed25519(p: &PeerId) -> &[u8] {
     match peer_id_profile(p) {
         Profile::Classic => &p.0[2..],

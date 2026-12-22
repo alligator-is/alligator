@@ -209,6 +209,8 @@ pub enum RevocationResult {
 }
 
 impl RevocationResult {
+    /// The result as its text code from SPEC 8.8: `ok`, `known`, `expired`, `root` or
+    /// `invalid`.
     pub fn code(&self) -> &'static str {
         match self {
             RevocationResult::Ok => "ok",

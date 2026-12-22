@@ -25,7 +25,9 @@ pub const INVITE_DIR: &str = "invites";
 pub const INVITE_ROOT_FILE: &str = "root.seed";
 /// Groups of one invitation, its redemptions and the bytes of its local note (EL5, EL19).
 pub const MAX_INVITE_GROUPS: usize = 4;
+/// Most redemptions one invitation may allow (default 1).
 pub const MAX_INVITE_USES: u64 = 100;
+/// Longest local note of an invitation, in bytes.
 pub const MAX_INVITE_LABEL: usize = 64;
 /// Default, minimum and maximum time until an invitation expires, in seconds (EL5).
 pub const INVITE_EXPIRES_S: (u64, u64, u64) = (86_400, 60, 30 * 86_400);

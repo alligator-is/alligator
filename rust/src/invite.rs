@@ -22,7 +22,11 @@ pub const MAX_INVITE_CHARS: usize = 300;
 pub const INVITE_CODE_LEN: usize = 16;
 /// Flag bits (EL6); unknown bits are kept but ignored.
 pub const INVITE_CONFIRM: u64 = 1;
+/// Bit `mutual`: the redeeming node may send a counter-token for the inviting node
+/// (`back`).
 pub const INVITE_MUTUAL: u64 = 2;
+/// Bit `device`: the redeeming node becomes one of the inviting node's own devices;
+/// implies `mutual`.
 pub const INVITE_DEVICE: u64 = 4;
 /// Bound of expires and flags (exact as a number in JS).
 const MAX_INVITE_INT: u64 = (1 << 53) - 1;

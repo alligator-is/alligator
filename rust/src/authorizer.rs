@@ -56,6 +56,8 @@ pub struct AuthorizerLimits {
     pub tokens_per_peer: usize,
 }
 
+/// The recommended limits from SPEC 9.2: 1000 facts, 100 iterations, 5 ms, tokens of
+/// at most 4096 bytes and 8 blocks, 8 tokens per peer.
 pub const DEFAULT_AUTHORIZER_LIMITS: AuthorizerLimits = AuthorizerLimits {
     facts: 1000,
     iterations: 100,
@@ -525,7 +527,6 @@ pub fn remove_peer(az: &mut Authorizer, peer: &[u8]) {
     clear_peer_cache(az, peer);
 }
 
-/// Adds revocations: affected tokens are dropped, the cache is cleared (8.5, 8.8).
 /// Forgets revoked IDs whose entry was deleted after `until` (8.8): the token has
 /// expired by then anyway, and the list does not grow forever.
 pub fn forget_revoked(az: &mut Authorizer, ids: &[Vec<u8>]) {
@@ -537,6 +538,7 @@ pub fn forget_revoked(az: &mut Authorizer, ids: &[Vec<u8>]) {
     }
 }
 
+/// Adds revocations: affected tokens are dropped, the cache is cleared (8.5, 8.8).
 pub fn revoke(az: &mut Authorizer, ids: &[Vec<u8>]) {
     az.revoked.extend(ids.iter().cloned());
     let revoked = &az.revoked;

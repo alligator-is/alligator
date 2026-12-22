@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 
 /// Default IDs (SPEC 7.1: the caller takes them from the manifest).
 pub const NAT_OBSERVED_ID: u64 = 59;
+/// Default ID of `node.nat.dialback [multiaddr]` (13.2): dial the caller back at an
+/// address and report whether the handshake succeeded.
 pub const NAT_DIALBACK_ID: u64 = 60;
 /// Window for the dialbacks of a caller (SPEC 9.2, PLANUNG E6).
 pub const DIALBACK_GAP: Duration = Duration::from_secs(60);

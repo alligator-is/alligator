@@ -25,6 +25,7 @@ use tokio::sync::mpsc;
 
 /// Default IDs (SPEC 7.1).
 pub const NAT_PUNCH_ID: u64 = 61;
+/// Default ID of `node.nat.sync` (13.4): NOTIFY that starts the simultaneous dialing.
 pub const NAT_SYNC_ID: u64 = 62;
 /// At most this many candidates per side (P3).
 pub const PUNCH_MAX_ADDRS: usize = 8;
@@ -34,6 +35,7 @@ pub const PUNCH_TIMEOUT: Duration = Duration::from_secs(5);
 pub const PUNCH_ATTEMPTS: usize = 3;
 /// Per caller and minute, and running in the node (P4).
 pub const PUNCH_PER_CALLER: usize = 3;
+/// At most this many hole punches running at the same time in the node.
 pub const PUNCH_PARALLEL: usize = 4;
 /// `node.nat.sync` counts only this long after `node.nat.punch` (P4).
 pub const PUNCH_SYNC_WINDOW: Duration = Duration::from_secs(10);

@@ -16,18 +16,30 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::UdpSocket;
 
+/// IPv4 multicast group of mDNS.
 pub const MDNS_GROUP: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
+/// UDP port of mDNS.
 pub const MDNS_PORT: u16 = 5353;
+/// Service name; a node is searched for as `<bid>._alligator._tcp.local`.
 pub const MDNS_SERVICE: &str = "_alligator._tcp.local";
+/// TTL of the records in an answer, in seconds.
 pub const MDNS_TTL: u32 = 10;
+/// Longest DNS message that is read, in bytes; longer ones are discarded.
 pub const MDNS_MAX_MESSAGE: usize = 9000;
+/// At most this many addresses in an answer and when reading one.
 pub const MDNS_MAX_ADDRS: usize = 16;
+/// The responder sends at most this many answers per second.
 pub const MDNS_REPLIES_PER_S: u32 = 20;
 
+/// DNS record type A (IPv4 address).
 pub const DNS_TYPE_A: u16 = 1;
+/// DNS record type TXT (used by pkarr).
 pub const DNS_TYPE_TXT: u16 = 16;
+/// DNS record type AAAA (IPv6 address).
 pub const DNS_TYPE_AAAA: u16 = 28;
+/// DNS record type SRV (port and target host).
 pub const DNS_TYPE_SRV: u16 = 33;
+/// DNS query type ANY (all records).
 pub const DNS_TYPE_ANY: u16 = 255;
 const CLASS_IN: u16 = 1;
 const QU: u16 = 0x8000;
@@ -53,14 +65,17 @@ pub fn blinded_id(k_net: &[u8], peer: &PeerId, day: u32) -> String {
     base32_encode(&m.finalize().into_bytes())
 }
 
+/// Name searched for: `<bid>._alligator._tcp.local`.
 pub fn mdns_instance(bid: &str) -> String {
     format!("{bid}.{MDNS_SERVICE}")
 }
 
+/// Target of the SRV record in an answer: `<bid>.local`.
 pub fn mdns_host(bid: &str) -> String {
     format!("{bid}.local")
 }
 
+/// A question of a DNS message: name, type and class (with the QU bit 0x8000 in mDNS).
 #[derive(Clone, Debug, PartialEq)]
 pub struct DnsQuestion {
     pub name: String,
@@ -68,6 +83,7 @@ pub struct DnsQuestion {
     pub cls: u16,
 }
 
+/// Contents of an SRV record: priority, weight, port and target host.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DnsSrv {
     pub priority: u16,
@@ -76,6 +92,8 @@ pub struct DnsSrv {
     pub target: String,
 }
 
+/// A resource record: name, type, class, TTL in seconds and the raw record data;
+/// `srv` holds the decoded data of an SRV record.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DnsRecord {
     pub name: String,
@@ -86,6 +104,7 @@ pub struct DnsRecord {
     pub srv: Option<DnsSrv>,
 }
 
+/// A DNS message as written by [`encode_dns`] and read by [`decode_dns`].
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DnsMessage {
     pub id: u16,
@@ -500,6 +519,7 @@ pub struct MdnsResponder {
     task: tokio::task::JoinHandle<()>,
 }
 
+/// Stops the responder; it answers no more queries.
 pub fn close_mdns(r: &MdnsResponder) {
     r.task.abort();
 }
