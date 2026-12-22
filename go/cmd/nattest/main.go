@@ -9,7 +9,9 @@
 // WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
 // ALLIGATOR_WS_IDLE_MS shortens ping and dead time of the listeners; after the echo the dial
 // calls admin.status, with ALLIGATOR_WS_QUIET_MS stays quiet that long and calls echo again,
-// then closes gently and reports how long that took (closeMs).
+// then closes gently and reports how long that took (closeMs). seenAs is the own address in
+// the target's admin.peers (behind a proxy from Forwarded, WS.7); ALLIGATOR_DIAL_TRIES limits
+// the dial attempts (default 150, 200 ms apart).
 package main
 
 import (
@@ -99,7 +101,11 @@ func run(args []string) int {
 func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, ma []byte, punch bool) int {
 	t0 := time.Now()
 	var conn *alligator.RPCConn
-	for range 150 { // until the target's reservation holds
+	tries := 150
+	if t := envMs("ALLIGATOR_DIAL_TRIES"); t > 0 {
+		tries = t
+	}
+	for range tries { // until the target's reservation holds
 		c, err := alligator.NodeDial(ctx, n, peer, [][]byte{ma})
 		if err == nil {
 			conn = c
@@ -117,6 +123,18 @@ func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, 
 	out["echo"] = err == nil
 	_, aerr := alligator.InvokeName(ctx, conn, "admin.status", []any{})
 	out["admin"] = aerr == nil
+	if s, err := alligator.Source(ctx, conn, "admin.peers", false); err == nil {
+		for v, err := range alligator.Items(ctx, s) {
+			if err != nil {
+				break
+			}
+			if m, ok := v.(map[any]any); ok {
+				if id, ok := m["peer-id"].([]byte); ok && string(id) == string(n.PeerID) {
+					out["seenAs"] = m["address"]
+				}
+			}
+		}
+	}
 	if quiet := envMs("ALLIGATOR_WS_QUIET_MS"); quiet > 0 {
 		time.Sleep(time.Duration(quiet) * time.Millisecond)
 		_, qerr := alligator.InvokeName(ctx, conn, "echo", []any{"q"})

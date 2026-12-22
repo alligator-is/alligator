@@ -565,13 +565,9 @@ async fn dial_direct(
         DialTarget::Relay { .. } => Err(TransportError::Handshake),
         DialTarget::Local { path } => connect_hello_local(path, cfg, local).await,
         DialTarget::Ws(t) => {
-            let timers = crate::websocket::WsTimers::default();
-            crate::transport::connect_hello_with(
-                || crate::websocket::dial_ws(t, timers),
-                cfg,
-                local,
-            )
-            .await
+            let o = crate::websocket::WsDialOptions::default();
+            crate::transport::connect_hello_with(|| crate::websocket::dial_ws(t, &o), cfg, local)
+                .await
         }
         DialTarget::Tcp {
             host,

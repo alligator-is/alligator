@@ -1,18 +1,26 @@
 //! WebSocket transport (SPEC 3.1, PLANUNG WS6–WS15): an own subset of RFC 6455 on `tokio`.
 //! One Noise message is one binary message; `message_stream` shapes it like the byte stream
-//! of TCP. TLS (`/tls/ws`) follows in WS.7.
+//! of TCP. TLS (`/tls/ws`) with `rustls` (crypto from `ring`), checked against the
+//! certificate store of the system (WS16) and reloaded on change when listening (WS17).
 
 use crate::limits::{NodeShared, admit_or_close, release, serve_admitted};
 use crate::message::{MessageRead, MessageWrite, message_stream};
 use crate::multiaddr::WsTarget;
 use crate::transport::{BoxStream, MAX_NOISE_MESSAGE, TransportError};
+use rustls::crypto::CryptoProvider;
+use rustls::server::{ClientHello, ResolvesServerCert};
+use rustls::sign::CertifiedKey;
+use rustls_pki_types::pem::PemObject;
+use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use sha1::{Digest, Sha1};
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, Shutdown, SocketAddr};
-use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::{Duration, Instant, SystemTime};
+use tokio::io::{
+    AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, ReadHalf, WriteHalf,
+};
 use tokio::net::{TcpListener, TcpStream};
 
 /// Largest HTTP head of an upgrade (WS9).
@@ -132,10 +140,16 @@ struct WsState {
     closed: bool,
 }
 
+/// A byte stream under WebSocket: TCP or TLS over TCP.
+pub trait WsIo: AsyncRead + AsyncWrite + Unpin + Send + 'static {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send + 'static> WsIo for T {}
+
+type Io = Box<dyn WsIo>;
+
 /// What reader, writer and the ping watch share.
 struct WsShared {
     st: Mutex<WsState>,
-    wr: tokio::sync::Mutex<OwnedWriteHalf>,
+    wr: tokio::sync::Mutex<WriteHalf<Io>>,
     /// A second handle of the socket, to end it from any side at once.
     sock: socket2::Socket,
     /// Set when the connection is ended; wakes a waiting read or write (a shutdown of the
@@ -173,8 +187,12 @@ impl WsShared {
             }
         }
         let frame = encode_ws_frame(op, payload, !self.server);
+        // flush: TLS keeps the record until then
         tokio::select! {
-            r = w.write_all(&frame) => r.map_err(|_| TransportError::Connection),
+            r = async {
+                w.write_all(&frame).await?;
+                w.flush().await
+            } => r.map_err(|_| TransportError::Connection),
             _ = self.dead() => Err(TransportError::Closed),
         }
     }
@@ -186,7 +204,7 @@ impl WsShared {
     }
 }
 
-type Source = BufReader<tokio::io::Chain<std::io::Cursor<Vec<u8>>, OwnedReadHalf>>;
+type Source = BufReader<tokio::io::Chain<std::io::Cursor<Vec<u8>>, ReadHalf<Io>>>;
 
 /// Receiving side of a WebSocket connection (WS6, WS7, WS12, WS13).
 struct WsReader {
@@ -399,10 +417,25 @@ async fn watch(sh: Weak<WsShared>, idle: Duration, dead: Duration) {
 /// A WebSocket connection after the upgrade as a byte stream with 2-byte lengths; `rest`
 /// are bytes already read after the head.
 pub fn ws_stream(stream: TcpStream, server: bool, rest: Vec<u8>, timers: WsTimers) -> BoxStream {
-    let sock = socket2::SockRef::from(&stream)
+    let sock = socket_handle(&stream);
+    ws_stream_io(Box::new(stream), sock, server, rest, timers)
+}
+
+fn socket_handle(s: &TcpStream) -> socket2::Socket {
+    socket2::SockRef::from(s)
         .try_clone()
-        .expect("socket handle");
-    let (rd, wr) = stream.into_split();
+        .expect("socket handle")
+}
+
+/// Like `ws_stream` over any byte stream (TLS); `sock` ends the TCP connection below it.
+fn ws_stream_io(
+    io: Io,
+    sock: socket2::Socket,
+    server: bool,
+    rest: Vec<u8>,
+    timers: WsTimers,
+) -> BoxStream {
+    let (rd, wr) = tokio::io::split(io);
     let sh = Arc::new(WsShared {
         st: Mutex::new(WsState {
             last: Instant::now(),
@@ -662,6 +695,97 @@ pub struct WsServeOptions {
     pub trusted_proxies: Vec<(IpAddr, u8)>,
     /// Shorter ping and dead times (tests).
     pub timers: WsTimers,
+    /// TLS (`/tls/ws`); `None` = plain `/ws`.
+    pub tls: Option<WsTlsServer>,
+}
+
+/// The crypto of `rustls`: `ring` (PLANUNG F1). `rustls` marks it deprecated since 0.23.48
+/// because `ring` has no post-quantum key exchange for TLS; the Noise handshake inside has
+/// one in profile `pq`, so TLS only hides the protocol (PLANUNG WSB16).
+#[allow(deprecated)]
+fn provider() -> Arc<CryptoProvider> {
+    static P: OnceLock<Arc<CryptoProvider>> = OnceLock::new();
+    P.get_or_init(|| Arc::new(rustls::crypto::ring::default_provider()))
+        .clone()
+}
+
+/// Certificate and key from PEM files; the key must fit the certificate.
+fn load_certified(cert: &PathBuf, key: &PathBuf) -> Result<Arc<CertifiedKey>, String> {
+    let certs = CertificateDer::pem_file_iter(cert)
+        .and_then(|i| i.collect::<Result<Vec<_>, _>>())
+        .map_err(|e| format!("{}: {e}", cert.display()))?;
+    if certs.is_empty() {
+        return Err(format!("{}: no certificate", cert.display()));
+    }
+    let k = PrivateKeyDer::from_pem_file(key).map_err(|e| format!("{}: {e}", key.display()))?;
+    let signer = provider()
+        .key_provider
+        .load_private_key(k)
+        .map_err(|e| format!("{}: {e}", key.display()))?;
+    let ck = CertifiedKey::new(certs, signer);
+    ck.keys_match()
+        .map_err(|e| format!("{}: {e}", key.display()))?;
+    Ok(Arc::new(ck))
+}
+
+/// Serves the certificate and loads it again when one of the files changed (checked at every
+/// TLS handshake, WS17); a pair that does not load (yet) keeps the old one (PLANUNG WSB11).
+#[derive(Debug)]
+struct CertReloader {
+    cert: PathBuf,
+    key: PathBuf,
+    now: Mutex<(Option<SystemTime>, Option<SystemTime>, Arc<CertifiedKey>)>,
+}
+
+impl CertReloader {
+    fn stamps(&self) -> (Option<SystemTime>, Option<SystemTime>) {
+        let m = |p: &PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        (m(&self.cert), m(&self.key))
+    }
+}
+
+impl ResolvesServerCert for CertReloader {
+    fn resolve(&self, _: ClientHello<'_>) -> Option<Arc<CertifiedKey>> {
+        let mut now = self.now.lock().unwrap();
+        let s = self.stamps();
+        if (now.0, now.1) != s
+            && let Ok(ck) = load_certified(&self.cert, &self.key)
+        {
+            *now = (s.0, s.1, ck);
+        }
+        Some(now.2.clone())
+    }
+}
+
+/// TLS of a WebSocket listener (`/tls/ws`): ALPN `http/1.1`, TLS 1.2 and 1.3.
+#[derive(Clone)]
+pub struct WsTlsServer(tokio_rustls::TlsAcceptor);
+
+impl std::fmt::Debug for WsTlsServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WsTlsServer")
+    }
+}
+
+/// TLS for a listener from certificate and key (PEM); fails if they do not load now.
+pub fn ws_tls_server(cert: PathBuf, key: PathBuf) -> Result<WsTlsServer, String> {
+    let r = CertReloader {
+        now: Mutex::new((None, None, load_certified(&cert, &key)?)),
+        cert,
+        key,
+    };
+    let s = r.stamps();
+    {
+        let mut now = r.now.lock().unwrap();
+        (now.0, now.1) = s;
+    }
+    let mut cfg = rustls::ServerConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(r));
+    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    Ok(WsTlsServer(tokio_rustls::TlsAcceptor::from(Arc::new(cfg))))
 }
 
 fn status_text(s: u16) -> &'static str {
@@ -674,7 +798,7 @@ fn status_text(s: u16) -> &'static str {
 
 /// Short answer without a hint at Alligator, then close (WS9). It keeps reading for up to
 /// 1 s: unread bytes would turn the close into a reset and lose the answer (WSB8).
-async fn refuse(mut s: TcpStream, status: u16) {
+async fn refuse(mut s: Io, status: u16) {
     let answer = format!(
         "HTTP/1.1 {status} {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         status_text(status)
@@ -709,12 +833,7 @@ pub async fn serve_ws(ln: TcpListener, node: NodeShared, o: WsServeOptions) {
     }
 }
 
-fn serve_ws_conn(
-    node: &NodeShared,
-    mut stream: TcpStream,
-    addr: SocketAddr,
-    o: Arc<WsServeOptions>,
-) {
+fn serve_ws_conn(node: &NodeShared, stream: TcpStream, addr: SocketAddr, o: Arc<WsServeOptions>) {
     let timeout = node.accept_timeout();
     // the upgrade counts into the time of the handshake (WS10)
     let deadline = tokio::time::Instant::now() + timeout;
@@ -733,6 +852,14 @@ fn serve_ws_conn(
             if let Some(mut a) = a {
                 release(node, &mut a);
             }
+        };
+        let sock = socket_handle(&stream);
+        let mut stream: Io = match &o.tls {
+            None => Box::new(stream),
+            Some(t) => match tokio::time::timeout_at(deadline, t.0.accept(stream)).await {
+                Ok(Ok(s)) => Box::new(s),
+                _ => return free(&node, a),
+            },
         };
         let head = match tokio::time::timeout_at(deadline, read_ws_head(&mut stream)).await {
             Ok(Ok(h)) => h,
@@ -764,26 +891,74 @@ fn serve_ws_conn(
             ws_accept_key(&key)
         );
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-        let wrote = tokio::time::timeout(left, stream.write_all(answer.as_bytes())).await;
+        let wrote = tokio::time::timeout(left, async {
+            stream.write_all(answer.as_bytes()).await?;
+            stream.flush().await
+        })
+        .await;
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
         if !matches!(wrote, Ok(Ok(()))) || left.is_zero() {
             return free(&node, a);
         }
-        let bs = ws_stream(stream, true, Vec::new(), o.timers);
+        let bs = ws_stream_io(stream, sock, true, Vec::new(), o.timers);
         serve_admitted(&node, a.expect("admitted"), bs, Some(remote), Some(left));
     });
 }
 
-/// Opens a WebSocket connection to `t` (SPEC 3.1): TCP, the upgrade, then a byte stream like
-/// TCP for the handshake. For `connect_hello_with`, whose 10 s include the upgrade. `/tls/ws`
-/// only from WS.7.
+/// Settings for dialing WebSocket.
+#[derive(Clone, Debug, Default)]
+pub struct WsDialOptions {
+    /// Trusted roots for `/tls/ws` instead of the certificate store of the system (tests);
+    /// the check stays on.
+    pub roots: Option<Vec<CertificateDer<'static>>>,
+    /// Shorter ping and dead times (tests).
+    pub timers: WsTimers,
+}
+
+/// TLS settings of the client: ALPN `http/1.1`, the store of the system (WS16) or `roots`.
+fn client_tls(
+    roots: &Option<Vec<CertificateDer<'static>>>,
+) -> Result<Arc<rustls::ClientConfig>, TransportError> {
+    let build = |roots: &Option<Vec<CertificateDer<'static>>>| -> Result<rustls::ClientConfig, rustls::Error> {
+        let b = rustls::ClientConfig::builder_with_provider(provider())
+            .with_safe_default_protocol_versions()?;
+        let mut cfg = match roots {
+            Some(list) => {
+                let mut store = rustls::RootCertStore::empty();
+                for c in list {
+                    store.add(c.clone())?;
+                }
+                b.with_root_certificates(store).with_no_client_auth()
+            }
+            None => b
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(
+                    rustls_platform_verifier::Verifier::new(provider())?,
+                ))
+                .with_no_client_auth(),
+        };
+        cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+        Ok(cfg)
+    };
+    if roots.is_some() {
+        return build(roots)
+            .map(Arc::new)
+            .map_err(|_| TransportError::Handshake);
+    }
+    static SYSTEM: OnceLock<Option<Arc<rustls::ClientConfig>>> = OnceLock::new();
+    SYSTEM
+        .get_or_init(|| build(&None).ok().map(Arc::new))
+        .clone()
+        .ok_or(TransportError::Handshake)
+}
+
+/// Opens a WebSocket connection to `t` (SPEC 3.1): TCP, TLS for `/tls/ws` (name from the
+/// address, ALPN `http/1.1`), the upgrade, then a byte stream like TCP for the handshake. For
+/// `connect_hello_with`, whose 10 s include TLS and the upgrade.
 pub async fn dial_ws(
     t: &WsTarget,
-    timers: WsTimers,
+    o: &WsDialOptions,
 ) -> Result<(BoxStream, Option<SocketAddr>), TransportError> {
-    if t.tls {
-        return Err(TransportError::Handshake); // TLS in Rust from WS.7 on
-    }
     let addrs: Vec<SocketAddr> = tokio::net::lookup_host((t.host.as_str(), t.port))
         .await
         .map_err(|_| TransportError::Handshake)?
@@ -796,9 +971,21 @@ pub async fn dial_ws(
             break;
         }
     }
-    let mut s = stream.ok_or(TransportError::Handshake)?;
-    crate::transport::tune_tcp(&s);
-    let remote = s.peer_addr().ok();
+    let tcp = stream.ok_or(TransportError::Handshake)?;
+    crate::transport::tune_tcp(&tcp);
+    let remote = tcp.peer_addr().ok();
+    let sock = socket_handle(&tcp);
+    let mut s: Io = if t.tls {
+        let name = ServerName::try_from(t.host.clone()).map_err(|_| TransportError::Handshake)?;
+        let c = tokio_rustls::TlsConnector::from(client_tls(&o.roots)?);
+        Box::new(
+            c.connect(name, tcp)
+                .await
+                .map_err(|_| TransportError::Handshake)?,
+        )
+    } else {
+        Box::new(tcp)
+    };
     let mut k = [0u8; 16];
     getrandom::fill(&mut k).expect("randomness");
     let key = base64_encode(&k);
@@ -811,9 +998,12 @@ pub async fn dial_ws(
         "GET {} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n",
         t.path
     );
-    s.write_all(req.as_bytes())
-        .await
-        .map_err(|_| TransportError::Handshake)?;
+    async {
+        s.write_all(req.as_bytes()).await?;
+        s.flush().await
+    }
+    .await
+    .map_err(|_| TransportError::Handshake)?;
     let h = read_ws_head(&mut s)
         .await
         .map_err(|_| TransportError::Handshake)?;
@@ -827,5 +1017,5 @@ pub async fn dial_ws(
     if !ok {
         return Err(TransportError::Handshake);
     }
-    Ok((ws_stream(s, false, h.rest, timers), remote))
+    Ok((ws_stream_io(s, sock, false, h.rest, o.timers), remote))
 }

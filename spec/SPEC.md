@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.82)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.83)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -406,6 +406,8 @@ wählen, Browser wählen nur.
 - **Hinter Proxys**: Kommt die TCP-Verbindung von einer Adresse aus `ws.trustedProxies`
   (11.4), gilt der letzte Eintrag aus `Forwarded: for=` bzw. `X-Forwarded-For` als IP des
   Clients (Grenzen 9.2, Audit-Log 9.3, `admin.peers`); sonst werden beide Köpfe ignoriert.
+  Der Port des Clients ist dann unbekannt: `address` in `admin.peers` ist nur die IP (seit
+  0.83).
   Solche Verbindungen zählen erst ab dem Kopf in die Grenzen aus 9.2, alle anderen ab der
   TCP-Annahme (seit 0.81).
   `node.nat.observed` antwortet dann `null` (13.2).
@@ -414,7 +416,9 @@ wählen, Browser wählen nur.
   `http/1.1`; die Prüfung lässt sich nicht abschalten (ohne echtes Zertifikat gilt
   `/ws`). **TLS beim Lauschen** (KANN, `ws.tls` in 11.4): mindestens TLS 1.2, ALPN nur
   `http/1.1`; Zertifikat und Schlüssel werden nach einer Änderung der Dateien ohne
-  Neustart neu geladen.
+  Neustart neu geladen, geprüft vor jedem TLS-Handshake; ein Paar, das sich (noch) nicht
+  laden lässt, etwa weil erst eine der beiden Dateien geschrieben ist, lässt das alte
+  gelten (seit 0.83).
 - **Proxy beim Wählen** (KANN): Native Clients wählen über einen HTTP-Proxy mit
   `CONNECT host:port`, für alle TCP- und WebSocket-Formen; welcher Proxy, sagt `proxy`
   (11.4).
@@ -3121,8 +3125,8 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | Argon2id, XChaCha20 (Root-Datei) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
 | Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp` (seit 0.76), `github.com/jackpal/go-nat-pmp` (später) | `igd-next` (seit 0.76) | `@achingbrain/nat-port-mapper` (eigenständig, nicht libp2p; seit 0.76) |
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` (zu prüfen) |
-| WebSocket (3.1, seit 0.79) | **eigene Teilmenge** über `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **eigene Teilmenge** auf `tokio`; `sha1` (RustCrypto, Familie von `sha2`), Base64 eigen | **eigene Teilmenge** über `node:http`/`node:net`, `node:crypto`; im Browser das eingebaute `WebSocket` |
-| TLS für `/tls/ws` (3.1, seit 0.79) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | `rustls` mit `tokio-rustls`, Anbieter `ring`, `rustls-platform-verifier`, `rustls-pki-types` (erst mit PLANUNG WS.7; nicht `native-tls`, `aws-lc-rs` oder `webpki-roots`) | `node:tls`; im Browser der Browser |
+| WebSocket (3.1, seit 0.79) | **eigene Teilmenge** über `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **eigene Teilmenge** auf `tokio`; `sha1` 0.11 (RustCrypto, Familie von `sha2`), Base64 eigen | **eigene Teilmenge** über `node:http`/`node:net`, `node:crypto`; im Browser das eingebaute `WebSocket` |
+| TLS für `/tls/ws` (3.1, seit 0.79) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | `rustls` 0.23 (ohne Standard-Features, `ring`, `std`, `tls12`) mit `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (seit 0.83, PLANUNG WS.7); `ring` kommt über `rustls`; nicht `native-tls`, `aws-lc-rs` oder `webpki-roots`. `rustls` markiert den Anbieter `ring` seit 0.23.48 als veraltet, weil er im TLS keinen Post-Quanten-Schlüsseltausch hat; der Noise-Handshake darin hat ihn im Profil `pq` | `node:tls`; im Browser der Browser |
 | Root-Datei, QR-Code, Passphrase (Befehl `alligator`) | – | `argon2`, `chacha20poly1305`; QR-Code eigene Umsetzung (`qr.rs`); verdeckte Eingabe über die Konsole des Systems, ohne weitere Kiste | – |
 | Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13, Feature `tray-icon` für das Symbol im Infobereich; `@tauri-apps/api`, `@tauri-apps/cli`; `tauri-plugin-dialog` 2.9 für die Auswahl von Ordnern und Dateien, nur aus dem Rust-Teil aufgerufen); Installer mit NSIS 3.13 über den Tauri-Bundler (lädt NSIS beim ersten Bauen); Updates, Autostart und Job-Objekt eigene Umsetzung ohne weitere Kisten | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
 | Bedienelemente der Oberfläche | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |
@@ -4227,6 +4231,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.82 → 0.83 (TLS für WebSocket in allen drei Sprachen, Proxy geprüft, PLANUNG WS.7)
+
+- **3.1**: Hinter einem vertrauten Proxy ist `address` in `admin.peers` nur die IP des
+  Clients, ohne Port. Das Zertifikat zum Lauschen wird vor jedem TLS-Handshake auf
+  Änderung geprüft; ein unvollständig geschriebenes Paar lässt das alte gelten (PLANUNG
+  WSB11, WSB17).
+- **A.3**: Versionen der Rust-Kisten für TLS und für SHA-1; `rustls` mit dem Anbieter `ring`,
+  den `rustls` als veraltet markiert (PLANUNG WSB16).
 
 ### 0.81 → 0.82 (WebSocket zwischen den Sprachen geprüft, PLANUNG WS.6)
 

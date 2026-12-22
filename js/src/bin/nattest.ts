@@ -8,8 +8,12 @@
  * WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
  * `ALLIGATOR_WS_IDLE_MS` shortens ping and dead time of the listeners; after the echo the dial
  * calls `admin.status`, with `ALLIGATOR_WS_QUIET_MS` stays quiet that long and calls echo
- * again, then closes gently and reports how long that took (`closeMs`).
+ * again, then closes gently and reports how long that took (`closeMs`). `seenAs` is the own
+ * address in the target's `admin.peers` (behind a proxy from `Forwarded`, WS.7);
+ * `ALLIGATOR_DIAL_TRIES` limits the dial attempts (default 150, 200 ms apart).
  */
+import { source } from "../api.ts";
+import { equalBytes } from "../bytes.ts";
 import { parsePeerIdText } from "../identity.ts";
 import { parseMultiaddr } from "../multiaddr.ts";
 import { closeRpcGracefully, invokeName, type RpcConn } from "../rpc.ts";
@@ -31,7 +35,7 @@ async function dialRetry(n: RunningNode, peer: string, ma: string, tries: number
 
 async function dial(n: RunningNode, peer: string, ma: string, punch: boolean): Promise<number> {
 	const t0 = Date.now();
-	const conn = await dialRetry(n, peer, ma, 150); // until the target's reservation holds
+	const conn = await dialRetry(n, peer, ma, Number(process.env.ALLIGATOR_DIAL_TRIES ?? 150)); // until the target's reservation holds
 	if (!conn) {
 		emit({ connected: false });
 		return 1;
@@ -44,6 +48,15 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean): P
 		);
 	out.echo = await ok(invokeName(conn, "echo", ["x"]));
 	out.admin = await ok(invokeName(conn, "admin.status"));
+	try {
+		for await (const it of source(conn, "admin.peers", [false])) {
+			const m = it as Record<string, unknown>;
+			const id = m["peer-id"];
+			if (id instanceof Uint8Array && equalBytes(id, n.peerId)) out.seenAs = m.address;
+		}
+	} catch {
+		out.seenAs = null;
+	}
 	const quiet = Number(process.env.ALLIGATOR_WS_QUIET_MS ?? 0);
 	if (quiet > 0) {
 		await sleep(quiet);

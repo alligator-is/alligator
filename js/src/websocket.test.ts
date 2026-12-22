@@ -1,4 +1,4 @@
-// WebSocket transport (SPEC 3.1, PLANUNG WS.3): frames, upgrade, Origin, proxies, liveness,
+// WebSocket transport (SPEC 3.1, PLANUNG WS.3, WS.7): frames, upgrade, Origin, proxies, liveness,
 // closing, backpressure, limits and TLS.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -402,6 +402,39 @@ test("WebSocket over TLS: /tls/ws with the certificate checked, ALPN http/1.1", 
 	await assert.rejects(connectAddrs([ma(port, "/tls/ws")], clientCfg, hello));
 	// plain /ws against a TLS listener fails too
 	await assert.rejects(connectAddrs([ma(port, "/ws")], clientCfg, hello));
+});
+
+const testdata = (name: string) => new URL(`./testdata/${name}`, import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+
+test("WebSocket over TLS: the certificate reloads without restart, a half written pair keeps the old one", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "alligator-wss-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const put = (file: string, from: string) => copyFileSync(testdata(from), join(dir, file));
+	const pair = (n: number) => (put("cert.pem", `ws-leaf${n}.pem`), put("key.pem", `ws-leaf${n}-key.pem`));
+	pair(1);
+	const { port } = await wsNode(t, { tls: { cert: join(dir, "cert.pem"), key: join(dir, "key.pem") } });
+	const target = webSocketTarget(ma(port, "/tls/ws"));
+	const ca = (n: number) => [readFileSync(testdata(`ws-ca${n}.pem`), "utf8")];
+	const works = async (n: number) => {
+		try {
+			const sc = await connectHello(wsOpener(target, { ca: ca(n) }), clientCfg, hello);
+			sc.socket.destroy();
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	assert.ok(await works(1), "first certificate");
+	assert.ok(!(await works(2)), "wrong CA accepted");
+	// a renewed certificate counts from the next connection on (WS17)
+	pair(2);
+	assert.ok(await works(2), "new certificate");
+	assert.ok(!(await works(1)), "old certificate");
+	// only the certificate is new: the pair does not fit, the old one stays
+	put("cert.pem", "ws-leaf1.pem");
+	assert.ok(await works(2), "half written pair taken");
+	put("key.pem", "ws-leaf1-key.pem");
+	assert.ok(await works(1), "complete pair not taken");
 });
 
 test("runNode: listens on /ws and /tls/ws from listen, TLS files relative to node.json", async (t) => {

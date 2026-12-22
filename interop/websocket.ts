@@ -101,7 +101,7 @@ function stop(n: Node): Promise<void> {
 	});
 }
 
-type Dial = { connected?: boolean; echo?: boolean; admin?: boolean; quietEcho?: boolean; closeMs?: number; relayed?: boolean };
+type Dial = { connected?: boolean; echo?: boolean; admin?: boolean; quietEcho?: boolean; closeMs?: number; relayed?: boolean; seenAs?: string };
 
 /** Dials `peer` over `ma` from the node in `config`; the JSON line of the dial. */
 function dial(lang: Lang, config: string, peer: string, ma: string, env: Record<string, string> = {}): Promise<{ result?: Dial; out: string }> {
@@ -234,9 +234,9 @@ try {
 				const d = r.result;
 				const pp = `${px.pings()}/${px.pongs()}`;
 				const ok =
-					!!d && d.connected === true && d.echo === true && d.admin === true && d.quietEcho === true && d.relayed === false && (d.closeMs ?? 1e9) < CLOSE_MAX_MS && px.pings() >= 2 && px.pongs() >= px.pings();
+					!!d && d.connected === true && d.echo === true && d.admin === true && d.quietEcho === true && d.relayed === false && (d.closeMs ?? 1e9) < CLOSE_MAX_MS && px.pings() >= 2 && px.pongs() >= px.pings() && /^127\.0\.0\.1:\d+$/.test(d.seenAs ?? "");
 				if (!ok) failed++;
-				console.log(`${server.padEnd(6)}${client.padEnd(6)}${ok ? `ok (ping/pong ${pp}, close ${d!.closeMs} ms)` : `ERROR ✗  ping/pong ${pp}  ${r.out}`}`);
+				console.log(`${server.padEnd(6)}${client.padEnd(6)}${ok ? `ok (ping/pong ${pp}, seen as ${d!.seenAs}, close ${d!.closeMs} ms)` : `ERROR ✗  ping/pong ${pp}  ${r.out}`}`);
 			}
 		} finally {
 			await stop(b);

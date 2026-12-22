@@ -1,5 +1,5 @@
-//! WebSocket transport (SPEC 3.1, PLANUNG WS.5): frames, upgrade, Origin, proxies,
-//! liveness, closing, backpressure and limits. TLS follows in WS.7.
+//! WebSocket transport (SPEC 3.1, PLANUNG WS.5, WS.7): frames, upgrade, Origin, proxies,
+//! liveness, closing, backpressure, limits and TLS (test CAs in `testdata`).
 
 use alligator::run::{RunOptions, close_node, run_node};
 use alligator::*;
@@ -127,7 +127,7 @@ async fn echo_over_ws_and_http_path() {
     let d = dial(p, "/ws/http-path/alligator").await.unwrap();
     assert_eq!(echo(&d, Value::Int(1)).await, Value::Int(1));
     assert!(dial(p, "/ws/http-path/other").await.is_err());
-    // TLS only from WS.7
+    // TLS against a plain listener fails
     assert!(dial(port, "/tls/ws").await.is_err());
 }
 
@@ -694,16 +694,157 @@ async fn run_node_listens_on_ws() {
     .unwrap();
     assert!(sc.remote_peer_id.is_some());
     close_node(&n);
-    // /tls/ws only from WS.7: the start fails instead of silently not listening
+    // /tls/ws with files relative to node.json; missing files stop the start
     std::fs::write(
         dir.join("node.json"),
-        r#"{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0/wss"], "ws": {"tls": {"cert": "c.pem", "key": "k.pem"}}, "mdns": false, "local": false}"#,
+        r#"{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0/wss"], "ws": {"tls": {"cert": "tls/c.pem", "key": "tls/k.pem"}}, "mdns": false, "local": false}"#,
     )
     .unwrap();
     assert!(
         run_node(&dir.join("node.json"), RunOptions::default())
             .await
             .is_err()
+    );
+    std::fs::create_dir_all(dir.join("tls")).unwrap();
+    std::fs::copy(testdata("leaf1.pem"), dir.join("tls/c.pem")).unwrap();
+    std::fs::copy(testdata("leaf1-key.pem"), dir.join("tls/k.pem")).unwrap();
+    let n = run_node(&dir.join("node.json"), RunOptions::default())
+        .await
+        .unwrap();
+    let url = &n.web_sockets[0];
+    assert!(
+        url.starts_with("wss://127.0.0.1:") && url.ends_with('/'),
+        "{url}"
+    );
+    let port: u16 = url["wss://127.0.0.1:".len()..url.len() - 1]
+        .parse()
+        .unwrap();
+    assert!(dial_tls(port, "ca1.pem").await.is_ok());
+    close_node(&n);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn testdata(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/testdata")
+        .join(name)
+}
+
+fn ca(name: &str) -> Vec<rustls_pki_types::CertificateDer<'static>> {
+    use rustls_pki_types::pem::PemObject;
+    rustls_pki_types::CertificateDer::pem_file_iter(testdata(name))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// HELLO over `/tls/ws` with `roots` from a test CA; `None` = the store of the system.
+async fn dial_tls_with(port: u16, roots: Option<&str>) -> Result<RpcConn, TransportError> {
+    let t = web_socket_target(&ma(port, "/tls/ws")).unwrap();
+    let o = WsDialOptions {
+        roots: roots.map(ca),
+        ..Default::default()
+    };
+    let sc = connect_hello_with(|| dial_ws(&t, &o), &hs(&S1, Some(server_id())), &hello()).await?;
+    Ok(serve_rpc(sc, None, RpcConfig::default()))
+}
+
+async fn dial_tls(port: u16, ca_file: &str) -> Result<RpcConn, TransportError> {
+    dial_tls_with(port, Some(ca_file)).await
+}
+
+/// Writes a certificate pair from `testdata` over the files of the listener.
+fn put_pair(dir: &std::path::Path, n: u8) {
+    std::fs::copy(testdata(&format!("leaf{n}.pem")), dir.join("cert.pem")).unwrap();
+    std::fs::copy(testdata(&format!("leaf{n}-key.pem")), dir.join("key.pem")).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tls_with_checked_certificate_and_alpn() {
+    let dir = temp_dir("tls");
+    put_pair(&dir, 1);
+    let tls = ws_tls_server(dir.join("cert.pem"), dir.join("key.pem")).unwrap();
+    let o = WsServeOptions {
+        tls: Some(tls),
+        ..Default::default()
+    };
+    let (port, mut rx) = ws_node(o, Duration::from_secs(10)).await;
+    let c = dial_tls(port, "ca1.pem").await.unwrap();
+    assert_eq!(
+        echo(&c, Value::Text("tls".into())).await,
+        Value::Text("tls".into())
+    );
+    let big = Value::Bytes(vec![9; 60_000]);
+    assert_eq!(echo(&c, big.clone()).await, big);
+    assert!(
+        remote_addr(&next_conn(&mut rx).await)
+            .unwrap()
+            .ip()
+            .is_loopback()
+    );
+    // a certificate of another CA, the store of the system and plain /ws all fail
+    assert!(
+        dial_tls(port, "ca2.pem").await.is_err(),
+        "wrong CA accepted"
+    );
+    assert!(
+        dial_tls_with(port, None).await.is_err(),
+        "test CA in the system store?"
+    );
+    assert!(dial(port, "/ws").await.is_err(), "/ws against TLS");
+    // ALPN http/1.1 (WS16)
+    let mut store = rustls::RootCertStore::empty();
+    for cert in ca("ca1.pem") {
+        store.add(cert).unwrap();
+    }
+    let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
+        #[allow(deprecated)]
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(store)
+    .with_no_client_auth();
+    cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
+    let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let s = tokio_rustls::TlsConnector::from(Arc::new(cfg))
+        .connect("localhost".try_into().unwrap(), tcp)
+        .await
+        .unwrap();
+    assert_eq!(s.get_ref().1.alpn_protocol(), Some(&b"http/1.1"[..]));
+    // broken files at the start: an error, not a listener without certificate
+    std::fs::write(dir.join("key.pem"), "no key").unwrap();
+    assert!(ws_tls_server(dir.join("cert.pem"), dir.join("key.pem")).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tls_certificate_reloads_without_restart() {
+    let dir = temp_dir("reload");
+    put_pair(&dir, 1);
+    let tls = ws_tls_server(dir.join("cert.pem"), dir.join("key.pem")).unwrap();
+    let o = WsServeOptions {
+        tls: Some(tls),
+        ..Default::default()
+    };
+    let (port, _rx) = ws_node(o, Duration::from_secs(10)).await;
+    let first = dial_tls(port, "ca1.pem").await.unwrap();
+    // a renewed certificate counts from the next handshake on (WS17)
+    put_pair(&dir, 2);
+    assert!(dial_tls(port, "ca2.pem").await.is_ok(), "new certificate");
+    assert!(dial_tls(port, "ca1.pem").await.is_err(), "old certificate");
+    // open connections stay
+    assert_eq!(echo(&first, Value::Int(1)).await, Value::Int(1));
+    // half written (only the certificate is new): the old pair stays (PLANUNG WSB11)
+    std::fs::copy(testdata("leaf1.pem"), dir.join("cert.pem")).unwrap();
+    assert!(
+        dial_tls(port, "ca2.pem").await.is_ok(),
+        "half written pair taken"
+    );
+    std::fs::copy(testdata("leaf1-key.pem"), dir.join("key.pem")).unwrap();
+    assert!(
+        dial_tls(port, "ca1.pem").await.is_ok(),
+        "complete pair not taken"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

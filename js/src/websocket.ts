@@ -9,7 +9,7 @@
  * certificate against the system store).
  */
 import { createHash, randomBytes, randomFillSync } from "node:crypto";
-import { readFileSync, unwatchFile, watchFile } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { BlockList, connect as netConnect, createServer, isIP, isIPv4, type Server, type Socket } from "node:net";
 import { connect as tlsConnect, createServer as createTlsServer, getCACertificates } from "node:tls";
 import { alligatorError } from "./errors.ts";
@@ -443,20 +443,21 @@ export function serveWs(service: Service, cfg: NodeConfig, o: WsServeOptions = {
 	if (!o.tls) return createServer(handle);
 	const { cert, key } = o.tls;
 	const load = () => ({ cert: readFileSync(cert), key: readFileSync(key) });
+	const stamps = () => [cert, key].map((f) => statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0).join(",");
+	let stamp = stamps();
 	const server = createTlsServer({ ...load(), ALPNProtocols: ["http/1.1"], minVersion: "TLSv1.2" }, handle);
-	// new certificate (e.g. renewed) without restart (WS17); a broken pair keeps the old one
-	const reload = () => {
+	// new certificate (e.g. renewed) without restart (WS17): checked at every connection before
+	// its TLS handshake, as in Go and Rust; a pair that does not load (yet) keeps the old one
+	// (PLANUNG WSB11)
+	server.prependListener("connection", () => {
+		const now = stamps();
+		if (now === stamp) return;
 		try {
 			server.setSecureContext(load());
+			stamp = now;
 		} catch {
-			// keep the old context
+			// keep the old context, try again at the next connection
 		}
-	};
-	watchFile(cert, { interval: 5000, persistent: false }, reload);
-	watchFile(key, { interval: 5000, persistent: false }, reload);
-	server.on("close", () => {
-		unwatchFile(cert, reload);
-		unwatchFile(key, reload);
 	});
 	return server;
 }

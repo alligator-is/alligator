@@ -10,7 +10,9 @@
 //! WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
 //! `ALLIGATOR_WS_IDLE_MS` shortens ping and dead time of the listeners; after the echo the dial
 //! calls `admin.status`, with `ALLIGATOR_WS_QUIET_MS` stays quiet that long and calls echo
-//! again, then closes gently and reports how long that took (`closeMs`).
+//! again, then closes gently and reports how long that took (`closeMs`). `seenAs` is the own
+//! address in the target's `admin.peers` (behind a proxy from `Forwarded`, WS.7);
+//! `ALLIGATOR_DIAL_TRIES` limits the dial attempts (default 150, 200 ms apart).
 
 use alligator::issue::{Grant, create_root, issue_token};
 use alligator::run::{RunOptions, close_node, node_dial, node_hole_punch, run_node};
@@ -181,7 +183,11 @@ async fn run(args: &[String]) -> i32 {
 async fn dial(n: &alligator::run::RunningNode, peer: &PeerId, ma: Vec<u8>, punch: bool) -> i32 {
     let t0 = Instant::now();
     let mut conn = None;
-    for _ in 0..150 {
+    let tries = match env_ms("ALLIGATOR_DIAL_TRIES") {
+        0 => 150,
+        t => t,
+    };
+    for _ in 0..tries {
         // until the target's reservation holds
         if let Ok(c) = node_dial(n, peer, std::slice::from_ref(&ma)).await {
             conn = Some(c);
@@ -205,6 +211,20 @@ async fn dial(n: &alligator::run::RunningNode, peer: &PeerId, ma: Vec<u8>, punch
         .await
         .is_ok()
         .into();
+    if let Ok(s) = source(&conn, "admin.peers", vec![Value::Bool(false)]).await {
+        while let Ok(Some(Value::Map(m))) = stream_recv(&s).await {
+            let get = |k: &str| {
+                m.iter()
+                    .find(|(x, _)| *x == Value::Text(k.into()))
+                    .map(|(_, v)| v.clone())
+            };
+            if get("peer-id") == Some(Value::Bytes(n.peer_id.0.clone()))
+                && let Some(Value::Text(a)) = get("address")
+            {
+                out["seenAs"] = a.into();
+            }
+        }
+    }
     let quiet = env_ms("ALLIGATOR_WS_QUIET_MS");
     if quiet > 0 {
         tokio::time::sleep(Duration::from_millis(quiet)).await;

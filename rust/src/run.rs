@@ -260,13 +260,15 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         if !setup.ws_listen.is_empty() {
             let proxies = crate::websocket::parse_trusted_proxies(&c.ws.trusted_proxies)
                 .map_err(|e| format!("ws.trustedProxies: {e}"))?;
+            // TLS files relative to node.json; loaded once now, then again on change (WS17)
+            let tls = match (&c.ws.tls, setup.ws_listen.iter().any(|t| t.tls)) {
+                (Some(f), true) => Some(
+                    crate::websocket::ws_tls_server(dir.join(&f.cert), dir.join(&f.key))
+                        .map_err(|e| format!("ws.tls: {e}"))?,
+                ),
+                _ => None,
+            };
             for t in &setup.ws_listen {
-                if t.tls {
-                    return Err(format!(
-                        "listen {}: TLS for WebSocket only in a later version",
-                        t.url
-                    ));
-                }
                 let ln = TcpListener::bind((t.host.as_str(), t.port))
                     .await
                     .map_err(|e| format!("listen {}: {e}", t.url))?;
@@ -276,14 +278,16 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                     origins: c.ws.origins.clone(),
                     trusted_proxies: proxies.clone(),
                     timers: opts_ws_timers,
+                    tls: if t.tls { tls.clone() } else { None },
                 };
                 let host = if t.host.contains(':') {
                     format!("[{}]", t.host)
                 } else {
                     t.host.clone()
                 };
+                let scheme = if t.tls { "wss" } else { "ws" };
                 n.web_sockets
-                    .push(format!("ws://{host}:{}{}", bound.port(), t.path));
+                    .push(format!("{scheme}://{host}:{}{}", bound.port(), t.path));
                 n.tasks
                     .push(tokio::spawn(crate::websocket::serve_ws(ln, tcp.clone(), o)));
             }
