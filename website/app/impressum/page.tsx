@@ -8,7 +8,11 @@ export const metadata: Metadata = {
 	description: "Impressum von alligator.is, einem nicht kommerziellen Open-Source-Projekt.",
 }
 
-if (operatorMissing()) console.warn("impressum: name and address missing in lib/legal.ts")
+if (operatorMissing()) {
+	const text = "impressum: IMPRESSUM_NAME, IMPRESSUM_STREET and IMPRESSUM_PLACE are not set (see lib/legal.ts)"
+	if (process.env.CI) throw new Error(text)
+	console.warn(text)
+}
 
 /** Legal notice (German): name and address of the operator, contact. */
 export default function Impressum() {

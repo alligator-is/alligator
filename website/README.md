@@ -49,6 +49,14 @@ a text missing in a language falls back to English, as in the app.
 | `scripts/` | `sync.ts` with `sync-*.ts` (sources), `flatten-segments.ts` (fixes a Windows export), `serve.ts` (serve `out/` locally) |
 | `public/` | `CNAME`; `brand/` (logo and favicons, copied by `npm run sync`) |
 
+## Impressum
+
+Name and address of the operator are not in the repository. The build reads them from the
+variables `IMPRESSUM_NAME`, `IMPRESSUM_STREET`, `IMPRESSUM_PLACE`, `IMPRESSUM_COUNTRY` (default
+`Deutschland`) and `IMPRESSUM_EMAIL` (optional): locally from `website/.env.local`, on GitHub
+from repository variables of the same names (`.github/workflows/pages.yml`). Without them the
+Impressum says the data follow and the build warns; on CI (`CI` set) the build fails.
+
 ## Look
 
 Dark, in the colours of the app icon (the logo): a dark green page (`#0d1812`), light text,

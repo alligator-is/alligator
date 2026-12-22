@@ -40,7 +40,16 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - uses: actions/configure-pages@v5
       - run: npm ci
+      # The Impressum (name and address) is not in the repository: set these repository
+      # variables under Settings → Secrets and variables → Actions → Variables. Without them
+      # the build fails, so the site is never published without an Impressum.
       - run: npm run build
+        env:
+          IMPRESSUM_NAME: ${{ vars.IMPRESSUM_NAME }}
+          IMPRESSUM_STREET: ${{ vars.IMPRESSUM_STREET }}
+          IMPRESSUM_PLACE: ${{ vars.IMPRESSUM_PLACE }}
+          IMPRESSUM_COUNTRY: ${{ vars.IMPRESSUM_COUNTRY }}
+          IMPRESSUM_EMAIL: ${{ vars.IMPRESSUM_EMAIL }}
       - uses: actions/upload-pages-artifact@v4
         with:
           path: website/out
