@@ -30,7 +30,16 @@ export type Handler = (call: Call, signal: AbortSignal) => Value | Promise<Value
  * the return value is the result.
  */
 export type StreamHandler = (call: Call, input: AsyncIterable<Value>, output: (value: Value) => Promise<void>, signal: AbortSignal) => Value | Promise<Value>;
-export type ServiceMethod = { name: string; id: number; kind?: number; handler?: Handler; stream?: StreamHandler; describe?: { [key: string]: Value } };
+export type ServiceMethod = {
+	name: string;
+	id: number;
+	kind?: number;
+	handler?: Handler;
+	stream?: StreamHandler;
+	describe?: { [key: string]: Value };
+	/** An open call of this method triggers no `$ping` (`node.conn.hold`, PLANUNG VM10). */
+	quiet?: boolean;
+};
 
 /** What a node offers: manifest, handlers and descriptions. */
 export type Service = {

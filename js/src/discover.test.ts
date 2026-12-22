@@ -185,6 +185,16 @@ test("a peer found only via $lookup at a connected peer; its foreign loopback ad
 	assert.equal(await nodeCall(a, b.peerId, "echo", ["via lookup"]), "via lookup");
 });
 
+test("with \"connect\": false the manager searches nothing, only the application's hints (VM19)", async (t) => {
+	const b = await announced(t, 2);
+	const c = await node(t, 4, {}, ["echo"]);
+	const off = await node(t, 6, { connect: false }, ["echo", "$lookup"], { dialLoopback: true });
+	await nodeDial(c, b.peerId, [addrOf(b)]); // C knows B
+	await nodeDial(off, c.peerId, [addrOf(c)]);
+	await assert.rejects(nodeConnect(off, b.peerId), /no address known/);
+	assert.equal(await nodeCall(off, b.peerId, "echo", ["hint"], { addrs: [addrOf(b)] }), "hint");
+});
+
 test("a peer found only via pkarr (test relay on loopback)", async (t) => {
 	const relay = await servePkarrRelay({ host: "127.0.0.1", port: 0 });
 	t.after(() => relay.close());

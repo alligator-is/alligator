@@ -143,7 +143,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 		sendFrame(c, { type: "error", id, code: CODE.badRequest, message: schemaMessage(bad) });
 		return true;
 	}
-	const e: CallEntry = { id, callee: true, st: newCallState(true, m.kind ?? KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [], ac: new AbortController(), input: m.describe?.["input"] };
+	const e: CallEntry = { id, callee: true, st: newCallState(true, m.kind ?? KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [], ac: new AbortController(), input: m.describe?.["input"], ...(m.quiet ? { quiet: true } : {}) };
 	if (c.checkOutput) {
 		e.itemSchema = m.describe?.["item"];
 		e.resultSchema = m.describe?.["result"];

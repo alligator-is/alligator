@@ -39,6 +39,8 @@ export type NodeLimits = {
 	dialsPerIp: number;
 	/** Fetches of the static key (4.1) per IP (IPv6 /64) and minute when accepting (9.2, Q9). */
 	keyFetchesPerIp: number;
+	/** Open `node.conn.hold` in the node (PLANUNG VM10); 0 = none. */
+	holds: number;
 };
 
 export type NodeConfigFile = {
@@ -84,11 +86,13 @@ export type NodeConfigFile = {
 	 */
 	mdns: MdnsConfig;
 	/**
-	 * Where the connection manager looks for a peer's addresses (PLANUNG VM4): `pkarr` at the
-	 * relays in `pkarr`, `lookup` with `$lookup` at connected peers. In `node.json` `true`,
-	 * `false` or an object; missing entries are `true`.
+	 * The connection manager (PLANUNG VM4, VM9, VM19): `pkarr` looks at the relays in `pkarr`,
+	 * `lookup` asks connected peers with `$lookup`, `keep` lists the peers held all the time.
+	 * In `node.json` `true`, `false` or an object; missing entries have their default.
+	 * `false` (kept as `false`): the manager searches nothing and dials only the application's
+	 * hints.
 	 */
-	connect: ConnectConfig;
+	connect: ConnectConfig | false;
 	/** pkarr relays (SPEC 2): publish the encrypted ticket there; `[]` = off (default, 14.2). */
 	pkarr: string[];
 	/** Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`. */
@@ -156,6 +160,7 @@ export const LIMIT_RANGES: Record<keyof NodeLimits, [number, number, number]> = 
 	dials: [8, 1, 256],
 	dialsPerIp: [10, 1, 1000],
 	keyFetchesPerIp: [10, 1, 10_000],
+	holds: [256, 0, 65_536],
 };
 
 export const DEFAULT_NODE_LIMITS = Object.fromEntries(Object.entries(LIMIT_RANGES).map(([k, [d]]) => [k, d])) as NodeLimits;
@@ -247,5 +252,8 @@ export type NatConfig = { observe: boolean; dialback: boolean; punch: boolean };
 /** `"mdns"` (PLANUNG VM22): answer queries, ask for peers. */
 export type MdnsConfig = { answer: boolean; ask: boolean };
 
-/** `"connect"` (PLANUNG 71, configuration): sources of the connection manager. */
-export type ConnectConfig = { pkarr: boolean; lookup: boolean };
+/**
+ * `"connect"` (PLANUNG 71, configuration): sources of the connection manager and the kept
+ * peers (VM9), each a peer ID in text form (11.2) or a ticket `alg1…` (2).
+ */
+export type ConnectConfig = { pkarr: boolean; lookup: boolean; keep: string[] };

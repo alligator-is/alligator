@@ -77,7 +77,10 @@ export function sendGoaway(c: RpcConn, reason: number): void {
 	if (c.closed || c.ended || c.goawaySent !== undefined) return;
 	const first = c.goawayRecv === undefined;
 	c.goawaySent = reason;
-	if (first) c.onGoingAway?.();
+	if (first) {
+		c.setAway();
+		c.onGoingAway?.();
+	}
 	const f: Frame = { type: "notify", method: METHOD.goaway, args: [reason] };
 	// the responder sends nothing of its own before the initiator is live (B7)
 	if (mayInitiate(c.sc)) sendFrame(c, f);
@@ -131,7 +134,10 @@ export function onGoaway(c: RpcConn, args: Value[]): void {
 	const r = args[0];
 	const first = c.goawaySent === undefined;
 	c.goawayRecv = typeof r === "number" ? r : typeof r === "bigint" ? Number(r) : GOAWAY.end;
-	if (first) c.onGoingAway?.();
+	if (first) {
+		c.setAway();
+		c.onGoingAway?.();
+	}
 	for (const w of c.waiters.splice(0)) w(); // calls waiting for a slot fail with 421
 	startClosing(c, DEFAULT_DRAIN_GRACE_MS);
 }
