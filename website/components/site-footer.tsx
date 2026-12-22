@@ -1,6 +1,7 @@
+import Link from "next/link"
 import { REPO } from "@/lib/site"
 
-/** Licenses and the contact: the project on GitHub. */
+/** Licenses, the contact (the project on GitHub) and the legal pages. */
 export function SiteFooter() {
 	return (
 		<footer className="site-footer">
@@ -22,6 +23,9 @@ export function SiteFooter() {
 				<p>
 					<strong>Contact:</strong> <a href={REPO}>alligator-is/alligator on GitHub</a>, for questions and
 					errors the <a href={`${REPO}/issues`}>issues</a>.
+				</p>
+				<p className="legal" lang="de">
+					<Link href="/impressum/">Impressum</Link> · <Link href="/datenschutz/">Datenschutz</Link>
 				</p>
 			</div>
 		</footer>

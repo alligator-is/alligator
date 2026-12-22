@@ -44,7 +44,7 @@ a text missing in a language falls back to English, as in the app.
 |---|---|
 | `app/` | routes: `/`, `/spec/`, `/help/`, `/[lang]/help/`, `/[lang]/help/[guide]/`, `/examples/`, `/examples/[slug]/`, `/downloads/`, `/go/` |
 | `components/` | header, footer, code block, search, contents, Fluent provider |
-| `lib/` | loading the sources (`spec.ts`, `help.ts`), data of the pages (`examples.ts`, `install.ts`, `site.ts`), the look (`look.ts`, `theme.ts`) |
+| `lib/` | loading the sources (`spec.ts`, `help.ts`), data of the pages (`examples.ts`, `install.ts`, `site.ts`, `legal.ts` for the Impressum), the look (`look.ts`, `theme.ts`) |
 | `styles/` | plain CSS: base, frame (card, header, footer), blocks, prose, specification |
 | `scripts/` | `sync.ts` with `sync-*.ts` (sources), `flatten-segments.ts` (fixes a Windows export), `serve.ts` (serve `out/` locally) |
 | `public/` | `CNAME`; `brand/` (logo and favicons, copied by `npm run sync`) |

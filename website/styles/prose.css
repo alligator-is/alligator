@@ -107,3 +107,8 @@
 		opacity: 1;
 	}
 }
+
+.prose address {
+	font-style: normal;
+	margin: 1em 0;
+}
