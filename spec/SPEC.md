@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.78)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.79)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -151,6 +151,9 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   | `dns`, `dns4`, `dns6` | `0x35`, `0x36`, `0x37` | Länge + Name | DNS-Name nach LDH: Labels mit 1–63 Zeichen aus Buchstaben, Ziffern und `-`, nicht am Anfang oder Ende eines Labels; insgesamt höchstens 253 Zeichen, kein Punkt am Ende |
   | `unix` | `0x0190` | Länge + Pfad (UTF-8, beginnt mit `/`, mindestens 2 Byte, kein NUL) | der Rest des Texts ab `/`; nur als letzter Teil |
   | `alg-relay` | `0x300003` | Länge + Peer-ID (gültig nach Abschnitt 1) | Textform der Peer-ID |
+  | `tls` | `0x01c0` | kein Wert | kein Wert; nur direkt vor `ws` (seit 0.79) |
+  | `ws` | `0x01dd` | kein Wert | kein Wert (3.1, seit 0.79) |
+  | `http-path` | `0x01e1` | Länge + Pfad: 1–256 Byte aus `A–Z a–z 0–9 - . _ ~ /`, nicht mit `/` am Anfang oder Ende, kein `//`, keine Segmente `.` und `..` | derselbe Pfad, jedes `/` als `%2F` (gelesen auch `%2f`, sonst kein `%`); nur direkt nach `ws` (seit 0.79) |
 
   - **Kanonische Textform**: Text → Bytes → Text ergibt immer dieselbe Form. `ip6` wird
     nach RFC 5952 geschrieben: klein, führende Nullen weg, die längste Folge von
@@ -158,10 +161,18 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     `::ffff:a.b.c.d`, sonst ohne eingebettetes IPv4 (`::1.2.3.4` wird `::102:304`).
     Gelesen werden auch Großbuchstaben, ausgeschriebene Nullen und eingebettetes IPv4
     (ohne führende Nullen). Signiert und verglichen wird immer die Binärform.
+    `/wss` wird als Kurzform für `/tls/ws` gelesen und immer als `/tls/ws` geschrieben;
+    der Code `wss` (`0x01de`) ist binär unbekannt (seit 0.79).
+  - **Reihenfolge von `tls`, `ws`, `http-path`** (seit 0.79): `tls` nur direkt vor `ws`,
+    `http-path` nur direkt nach `ws`, `ws` nur direkt nach `tcp` oder `tls`, jedes
+    höchstens einmal. Verstöße sind ungültig, in der Binär- wie in der Textform.
   - **Wählbar** sind `<ip4|ip6|dns|dns4|dns6>/tcp/<port>`, `/unix/<pfad>`
-    (lokaler Transport, 11.1) und Relay-Adressen `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/alg-relay/<peer-id>`
-    (13.3, seit 0.74). `dns4` und `dns6` lösen nur IPv4 bzw. IPv6 auf. Andere Formen sind
-    lesbar, werden aber beim Wählen übersprungen.
+    (lokaler Transport, 11.1), WebSocket `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/ws` bzw.
+    `…/tcp/<port>/tls/ws`, jeweils optional mit `/http-path/<pfad>` (3.1, seit 0.79), und
+    Relay-Adressen: jede dieser TCP- oder WebSocket-Formen gefolgt von
+    `/alg-relay/<peer-id>` (13.3, seit 0.74; über WebSocket seit 0.79). `dns4` und `dns6`
+    lösen nur IPv4 bzw. IPv6 auf. Andere Formen sind lesbar, werden aber beim Wählen
+    übersprungen. Ein Browser wählt nur die WebSocket-Formen (3.1).
   - **Mehrere Adressen** (Happy Eyeballs, wie RFC 8305): Ein Initiator probiert die
     wählbaren Adressen in ihrer Reihenfolge, Relay-Adressen erst nach allen direkten.
     Versuch i beginnt 250 ms nach Versuch
@@ -332,6 +343,85 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   wird mit einer 2-Byte-Länge (uint16, big endian) versehen. Max. 65535 Byte.
 - **Nachrichten-Transporte** (WebSocket, WebTransport mit Message-Framing):
   eine Noise-Nachricht pro Transport-Nachricht, ohne Längenpräfix.
+
+### 3.1 WebSocket
+
+Seit 0.79 (PLANUNG, Abschnitt „WebSocket-Transport“, WS1–WS21). WebSocket (RFC 6455) ist
+der Transport für Browser und für Netze, die nur HTTP(S) durchlassen. Handshake (4),
+HELLO, Frames, Zulassung und Grenzen sind dieselben wie über TCP; Knoten lauschen und
+wählen, Browser wählen nur.
+
+- **TLS nur, wo nötig**: Noise schützt Vertraulichkeit, Integrität und Identität allein;
+  `/ws` hat kein TLS (die Maskierung ist keine Verschlüsselung). `/tls/ws` legt TLS um
+  Noise und ist für diese Fälle: Browser auf `https://`-Seiten (Mixed Content; Ziele auf
+  Loopback gehen auch mit `/ws`), Netze, die nur TLS auf Port 443 durchlassen,
+  TLS-prüfende Proxys und Tarnung (5.3). Noise bleibt auch dort, weil TLS nur einen
+  DNS-Namen beweist, nicht die Peer-ID, und oft schon am Reverse Proxy endet. Ein Knoten
+  SOLL `/tls/ws` hinter einem Reverse Proxy anbieten, der TLS beendet und `/ws` an ihn
+  weiterreicht.
+- **URL**: `ws://` bzw. `wss://`, Host aus `ip4`, `ip6` (in eckigen Klammern) oder `dns*`,
+  Port immer ausgeschrieben, Pfad `/` gefolgt von `http-path` (2), ohne `http-path` `/`.
+- **Upgrade** (Server): genau eine Anfrage je TCP-Verbindung: `GET`, `HTTP/1.1`, `Host`,
+  `Upgrade: websocket`, `Connection` mit `upgrade`, `Sec-WebSocket-Version: 13`,
+  `Sec-WebSocket-Key` (16 Byte in Base64), kein Body; Kopf höchstens 8 KB und 64 Zeilen.
+  Antwort `101` mit `Sec-WebSocket-Accept`. Sonst eine kurze Antwort ohne Hinweis auf
+  Alligator, dann schließen: falscher Pfad oder kein Upgrade `404`, abgelehnter Origin
+  `403`, sonst `400`. Kein Keep-Alive, kein Pipelining. Ein Listener mit `http-path`
+  nimmt nur diesen Pfad an, ohne `http-path` jeden (Proxys schreiben Pfade oft um).
+- **Keine Erweiterungen, kein Subprotokoll**: Der Client bietet weder
+  `Sec-WebSocket-Extensions` noch `Sec-WebSocket-Protocol` an; der Server wählt keins und
+  ignoriert angebotene. Kompression bringt auf Chiffrat nichts und änderte Größen (5.3).
+- **Rahmung**: eine Noise-Nachricht (auch des Handshakes) je Binärnachricht (Opcode 2),
+  1–65535 Byte, ohne Längenpräfix; gesendet in einem Frame mit FIN. Empfangen werden auch
+  geteilte Nachrichten (Fortsetzungs-Frames, dazwischen Kontroll-Frames) bis 65535 Byte.
+  Frames vom Client sind mit einem zufälligen Schlüssel je Frame maskiert, Frames vom
+  Server nicht. Verbindungsfehler (5.1): Textnachricht, leere oder zu große Nachricht,
+  gesetzte reservierte Bits, unbekannter Opcode, unmaskierter Frame zum Server,
+  maskierter Frame zum Client.
+- **Origin**: Anfragen ohne `Origin` (native Clients) nimmt der Server immer an, Anfragen
+  mit `Origin` nur, wenn er in `ws.origins` steht (11.4; Schema, Host und Port genau) oder
+  dort `"*"` steht, sonst `403`. Der Origin ist kein Zugangsschutz (es gibt keine Cookies,
+  Noise und Tokens entscheiden); er hält fremde Webseiten davon ab, die Browser ihrer
+  Besucher auf einen Knoten zu lenken.
+- **Zeiten und Grenzen**: Das Upgrade zählt in die Dauer des Handshakes ab der
+  TCP-Annahme und in die Grenzen aus 9.2. Ein gescheiterter Handshake endet wie über TCP
+  (4): still schließen nach 0–1 s, ohne Close-Frame.
+- **Lebendigkeit** (4, Ebene 1): TCP-Keepalive wie bei TCP, wo die Implementierung den
+  Socket hält, und WebSocket-Ping: Nach 30 s ohne empfangene Bytes sendet eine Seite einen
+  leeren Ping; kommt in weiteren 30 s nichts, schließt sie. Pings werden mit Pong
+  beantwortet (Nutzlast zurück, höchstens 125 Byte); mehr als 10 Pings pro Sekunde sind
+  ein Verbindungsfehler. Der Ping reicht durch Reverse Proxys und hält deren
+  Leerlauf-Frist offen. Browser können keinen Ping senden; sie beantworten die des
+  Knotens und verlassen sich für eigene Aufrufe auf `$ping` (Ebene 3). 0 Byte im
+  Protokoll.
+- **Schließen** (6.6): Senderichtung schließen = Close-Frame mit Code 1000 senden; danach
+  nur noch empfangen, bis der Close-Frame der Gegenseite kommt (Frist wie in 6.6), dann
+  TCP schließen. Ein empfangener Close-Frame wird mit Close beantwortet. Hartes Schließen
+  und Fehler: TCP ohne Close-Frame schließen.
+- **Gegendruck** (6.5): Native Implementierungen lesen wie bei TCP nur wenige Nachrichten
+  voraus. Browser können das Lesen nicht anhalten; dort begrenzen allein die Credits die
+  Menge, und beim Senden wartet der Browser, solange `bufferedAmount` über 256 KB liegt.
+- **Hinter Proxys**: Kommt die TCP-Verbindung von einer Adresse aus `ws.trustedProxies`
+  (11.4), gilt der letzte Eintrag aus `Forwarded: for=` bzw. `X-Forwarded-For` als IP des
+  Clients (Grenzen 9.2, Audit-Log 9.3, `admin.peers`); sonst werden beide Köpfe ignoriert.
+  `node.nat.observed` antwortet dann `null` (13.2).
+- **TLS beim Wählen**: Native Clients prüfen das Zertifikat gegen den
+  Zertifikatsspeicher des Systems (damit gelten auch Firmen-CAs), Name aus `dns*`, ALPN
+  `http/1.1`; die Prüfung lässt sich nicht abschalten (ohne echtes Zertifikat gilt
+  `/ws`). **TLS beim Lauschen** (KANN, `ws.tls` in 11.4): mindestens TLS 1.2, ALPN nur
+  `http/1.1`; Zertifikat und Schlüssel werden nach einer Änderung der Dateien ohne
+  Neustart neu geladen.
+- **Proxy beim Wählen** (KANN): Native Clients wählen über einen HTTP-Proxy mit
+  `CONNECT host:port`, für alle TCP- und WebSocket-Formen; welcher Proxy, sagt `proxy`
+  (11.4).
+- **Browser**: wählt nur `/ws` und `/tls/ws` (auch mit `alg-relay`), von einer
+  `https://`-Seite `/ws` nur zu Loopback, und ist nur Initiator. Er hält nur seinen eigenen
+  Peer-Schlüssel und Tokens, nie eine Root-Datei, einen Root-Schlüssel oder deren
+  Passphrase; Tokens bekommt er von außen (Einladung, Backend der App, von Hand). Der Seed
+  liegt standardmäßig nur im Speicher (Wegwerf-Identität); braucht eine App eine
+  wiederkehrende Identität, liegt er in IndexedDB, verschlüsselt mit einem nicht
+  exportierbaren AES-GCM-Schlüssel aus WebCrypto.
+- Nicht unterstützt: WebSocket über HTTP/2 (RFC 8441) und HTTP/3 (RFC 9220).
 
 ## 4. Handshake (Noise IK)
 
@@ -544,7 +634,7 @@ und braucht bei Peers keine PQ-Signaturen.
      seine Art und ohne Bytes im Protokoll: TCP mit Keepalive auf beiden Seiten (nach
      30 s Ruhe, 3 Proben im Abstand von 10 s; wo sich die Zahl der Proben nicht setzen
      lässt, kürzere Abstände, z. B. unter Windows 10 Proben alle 3 s), QUIC mit seiner
-     Leerlauf-Frist, WebSocket mit Ping/Pong; der lokale Transport braucht nichts.
+     Leerlauf-Frist, WebSocket mit Ping/Pong (3.1); der lokale Transport braucht nichts.
   2. Fristen pro Aufruf beim Aufgerufenen, unabhängig vom Transport (9.2):
      - **Höchstdauer**: Aufrufe (kind 0) und NOTIFY-Handler enden nach
        `limits.handlerTimeoutS` (Standard 300 s, 0 = nie). Der Knoten bricht den Handler
@@ -657,9 +747,10 @@ gilt für noch unvollständige Frames mit. `PAD`-Frames sind nicht nötig.
   damit Auf- und Abbau keine Aktivität verraten.
 - pkarr ist ausgeschaltet (Abschnitt 2).
 
-**Tarnung** (unabhängig von der Stufe): Über TLS + WebSocket auf Port 443 sieht eine
+**Tarnung** (unabhängig von der Stufe): Über `/tls/ws` auf Port 443 (3.1) sieht eine
 Verbindung aus wie normales HTTPS. Sonst ist das Protokoll an den Handshake-Größen
-erkennbar.
+erkennbar. TLS kommt dabei zu Noise hinzu; diese doppelte Verschlüsselung gibt es nur
+dort, wo TLS nötig ist (3.1).
 
 **Was bleibt sichtbar**: wer mit wem auf IP-Ebene spricht (verbergen nur Relays oder ein
 Anonymisierungsnetz wie Tor), die Adresse eines Responders und damit praktisch seine
@@ -1599,10 +1690,10 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 |---|---|---|
 | Verbindungen insgesamt | 1024 | neue Verbindung sofort schließen |
 | Verbindungen pro Peer-ID | 4 | neue Verbindung schließen |
-| Verbindungen pro IPv4-Adresse bzw. IPv6-/64 (IPv4 in IPv6, `::ffff:a.b.c.d`, zählt als IPv4; Verbindungen über den lokalen Transport zählen nicht, 11.1) | 16 | neue Verbindung schließen |
+| Verbindungen pro IPv4-Adresse bzw. IPv6-/64 (IPv4 in IPv6, `::ffff:a.b.c.d`, zählt als IPv4; Verbindungen über den lokalen Transport zählen nicht, 11.1; hinter einem Proxy aus `ws.trustedProxies` zählt die weitergereichte IP, 3.1) | 16 | neue Verbindung schließen |
 | gleichzeitig laufende Handshakes | 64 | neue Verbindung schließen |
 | neue Handshakes pro IP (ohne den lokalen Transport, 11.1) | 10 pro Sekunde | neue Verbindung schließen |
-| Dauer eines Handshakes | 10 s | Verbindung schließen |
+| Dauer eines Handshakes (über WebSocket ab der TCP-Annahme, mit dem Upgrade, 3.1) | 10 s | Verbindung schließen |
 | Zeit bis zur Zulassung (8.10) | 10 s | Verbindung schließen |
 | Idle-Timeout | 5 min ohne offene Aufrufe, eingehende `NOTIFY`s mit laufendem Handler eingeschlossen (6.5) (nicht in Metadaten-Stufe 2 für konfigurierte Peers) | Verbindung schließen |
 | offene eingehende Aufrufe pro Verbindung | 64 | `ERROR 429` (6.5) |
@@ -2075,7 +2166,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `seed` | ja | – | Pfad der Seed-Datei |
 | `appKey` | ja | – | 1 bis 256 Byte UTF-8 (4) |
 | `profile` | nein | `pq` | `pq` oder `classic` |
-| `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>` |
+| `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.79 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1). Ein Eintrag mit `/tls/ws` braucht `ws.tls` (sonst `conflict`) |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | `true` | `true` oder `false`: im LAN auf Fragen nach der verdeckten ID antworten (2). In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
@@ -2089,7 +2180,9 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
 | `nat` | nein | `true` | NAT-Hilfe und Hole Punching (13.2, 13.4): `true` (alles), `false` (nichts) oder einzeln `{"observe", "dialback", "punch"}` mit je `true`/`false`, fehlende Einträge `true` (seit 0.78, PLANUNG Y1–Y5). `observe` bietet `node.nat.observed` an, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` und `node.nat.sync` und erlaubt Hole Punching. In der geprüften Konfiguration immer als Objekt. In `admin.config.get`, nicht in `.set` |
 | `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (13.2). In `admin.config.get`, nicht in `.set` |
-| `relay` | nein | `{"serve": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (13.3). In `admin.config.get`, nicht in `.set` |
+| `relay` | nein | `{"serve": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (13.3; auch über WebSocket, 2). In `admin.config.get`, nicht in `.set` |
+| `ws` | nein | `{"origins": [], "trustedProxies": [], "tls": null}` | Objekt (3.1, seit 0.79); fehlende Einträge bekommen den Standard. `origins`: höchstens 64 Origins `http://` oder `https://` mit Host und optional Port, ohne Pfad, keine doppelt, oder genau `["*"]`; leer = kein Browser. `trustedProxies`: höchstens 16 IP-Adressen oder Präfixe (`a.b.c.d/n`, `ip6/n`), keine doppelt. `tls`: `null` oder `{"cert": pfad, "key": pfad}` mit PEM-Dateien. In `admin.config.get`, nicht in `.set` |
+| `proxy` | nein | `null` | HTTP-Proxy für ausgehende Verbindungen (3.1, seit 0.79): `null` = aus den Umgebungsvariablen `HTTPS_PROXY`/`HTTP_PROXY` mit `NO_PROXY`, `false` = keiner, oder `http://host:port` (sichtbares ASCII, höchstens 256 Zeichen). In `admin.config.get`, nicht in `.set` |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
 
 | Grenze | Standard | Bereich | | Grenze | Standard | Bereich |
@@ -2110,7 +2203,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 - **Adressen**: IPv4 nur in Punktschreibweise ohne führende Nullen, IPv6 nach RFC 4291
   ohne Zone (`%eth0` hängt vom Rechner ab), DNS-Namen aus Labels mit `A–Z a–z 0–9 -`.
   Port 0–65 535 ohne führende Nullen; 0 heißt „vom System gewählt“.
-- **Pfade** (`seed`, `access`) gelten relativ zum Ordner von `node.json`.
+- **Pfade** (`seed`, `access`, `ws.tls.cert`, `ws.tls.key`) gelten relativ zum Ordner von `node.json`.
 - **Seed-Datei**: genau 64 Hex-Zeichen, Leerraum am Ende erlaubt. Werkzeuge legen sie mit
   den Rechten `0600` an und überschreiben nie eine vorhandene. Unter Unix SOLL ein
   Knoten beim Start warnen, wenn andere Benutzer sie lesen dürfen.
@@ -2361,7 +2454,8 @@ veröffentlichen, die funktionieren.
 2. **`node.nat.observed`** (ID 59, kind 0, `[]` → `multiaddr / null`): liefert die
    Adresse, von der die Verbindung des Aufrufers kommt, so wie der Knoten sie sieht:
    `/ip4/…/tcp/…` bzw. `/ip6/…/tcp/…` (IPv4 in IPv6 als `ip4`); über den lokalen
-   Transport `null`. Mit Argumenten `400`.
+   Transport `null`. Über WebSocket die Adresse der TCP-Verbindung, hinter einem Proxy aus
+   `ws.trustedProxies` `null` (Port unbekannt, 3.1). Mit Argumenten `400`.
 3. **`node.nat.dialback`** (ID 60, kind 0, `[multiaddr]` → `bool`): Der Aufgerufene
    wählt die Adresse mit seiner eigenen Identität an und versucht einen Handshake auf
    die Peer-ID des Aufrufers (im Profil pq mit Abruf des statischen Schlüssels, 4.1),
@@ -2913,7 +3007,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 
 | Punkt | Vorschlag |
 |---|---|
-| Transport | zuerst TCP + Unix-Socket, danach WebSocket; QUIC später |
+| Transport | **entschieden (0.79):** TCP und lokaler Transport, dazu WebSocket (3.1; TLS nur, wo nötig); QUIC später |
 | libp2p | **entschieden (0.7):** wird nicht verwendet. Multiaddr und Noise sind eigenständige Standards und bleiben. |
 | Datenschutz | **entschieden (0.9):** Voreinstellungen, Fristen, pseudonyme Logs, Auskunft und Löschung (Abschnitt 14) |
 | Relay, NAT-Traversal, Lastverteilung | **entschieden (0.8):** eigene Bausteine von Alligator v2 (Abschnitt 13) |
@@ -2981,8 +3075,9 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    bzw. unter Programme, auf Wunsch Desktop-Symbol, Symbol im Infobereich (Status, Knoten
    starten/stoppen) und signierten Updates.
    Graph-Editor (React Flow) nur, wenn Workflows beschlossen werden.
-   Dazu der **WebSocket-Transport** für reine Browser-Apps ohne Tauri, auch als Tarnung
-   über TLS auf Port 443. Später, zusammen mit QUIC (Phase 7), **WebTransport** (HTTP/3)
+   Dazu der **WebSocket-Transport** für reine Browser-Apps ohne Tauri und Netze, die nur
+   HTTP(S) durchlassen, auch als Tarnung über TLS auf Port 443 (festgelegt in 0.79: 2 und
+   3.1; Schritte WS.1–WS.9 in PLANUNG, Abschnitt „WebSocket-Transport“). Später, zusammen mit QUIC (Phase 7), **WebTransport** (HTTP/3)
    als zweiter Browser-Transport; WebSocket bleibt, wo WebTransport fehlt oder UDP
    gesperrt ist.
 6. **Messung** des eigenen Traffics (A.4), dazu Lasttests über Sprachen hinweg
@@ -3021,6 +3116,8 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | Argon2id, XChaCha20 (Root-Datei) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
 | Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp` (seit 0.76), `github.com/jackpal/go-nat-pmp` (später) | `igd-next` (seit 0.76) | `@achingbrain/nat-port-mapper` (eigenständig, nicht libp2p; seit 0.76) |
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` (zu prüfen) |
+| WebSocket (3.1, seit 0.79) | **eigene Teilmenge** über `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **eigene Teilmenge** auf `tokio`; `sha1` (RustCrypto, Familie von `sha2`), Base64 eigen | **eigene Teilmenge** über `node:http`/`node:net`, `node:crypto`; im Browser das eingebaute `WebSocket` |
+| TLS für `/tls/ws` (3.1, seit 0.79) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | `rustls` mit `tokio-rustls`, Anbieter `ring`, `rustls-platform-verifier`, `rustls-pki-types` (erst mit PLANUNG WS.7; nicht `native-tls`, `aws-lc-rs` oder `webpki-roots`) | `node:tls`; im Browser der Browser |
 | Root-Datei, QR-Code, Passphrase (Befehl `alligator`) | – | `argon2`, `chacha20poly1305`; QR-Code eigene Umsetzung (`qr.rs`); verdeckte Eingabe über die Konsole des Systems, ohne weitere Kiste | – |
 | Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13, Feature `tray-icon` für das Symbol im Infobereich; `@tauri-apps/api`, `@tauri-apps/cli`; `tauri-plugin-dialog` 2.9 für die Auswahl von Ordnern und Dateien, nur aus dem Rust-Teil aufgerufen); Installer mit NSIS 3.13 über den Tauri-Bundler (lädt NSIS beim ersten Bauen); Updates, Autostart und Job-Objekt eigene Umsetzung ohne weitere Kisten | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
 | Bedienelemente der Oberfläche | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |
@@ -3931,6 +4028,9 @@ Noch offen:
 - Hole Punching: Erfolgsquote mit TCP außerhalb der Testumgebung (echte Router,
   Mobilfunk), auch für den reinen Wähl-Modus in TS (seit 0.77).
 - Multiaddr-Code `0x300003` (`alg-relay`) registrieren.
+- WebSocket (seit 0.79): Vektoren für `tls`, `ws`, `http-path` und die Kurzform `/wss` in
+  `multiaddr.json` sowie für `listen`, `ws` und `proxy` in `config.json` kommen mit der
+  Umsetzung (PLANUNG WS.2), damit bis dahin alle Tests grün bleiben.
 - YubiKey: ob sich Biscuit-Blöcke mit einem Ed25519-Schlüssel auf dem YubiKey
   signieren lassen.
 
@@ -4124,6 +4224,24 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.78 → 0.79 (WebSocket-Transport festgelegt, PLANUNG WS.0)
+
+- **2**: Multiaddr-Teile `tls` (`0x01c0`), `ws` (`0x01dd`), `http-path` (`0x01e1`) mit
+  Reihenfolgeregeln; `/wss` nur als Kurzform im Text, binär unbekannt; wählbar sind
+  `…/tcp/<port>/ws` und `…/tcp/<port>/tls/ws` mit optionalem `http-path`, auch vor
+  `alg-relay` (PLANUNG WS1–WS5).
+- **3.1** (neu): WebSocket: TLS nur, wo nötig; URL, Upgrade, keine Erweiterungen und kein
+  Subprotokoll, Rahmung, Maskierung, Origin, Zeiten, Ping, Schließen, Gegendruck, Proxys,
+  TLS beim Wählen und Lauschen, `CONNECT`-Proxy, Browser-Identität ohne Root-Schlüssel
+  (PLANUNG WS6–WS21, F2–F10).
+- **4, 5.3, 9.2, 13.2**: Ping nach 3.1; Tarnung über `/tls/ws` mit Hinweis auf die
+  doppelte Verschlüsselung; Upgrade in der Dauer des Handshakes; IP hinter
+  vertrauenswürdigen Proxys; `node.nat.observed` hinter Proxy `null`.
+- **11.4**: `listen` mit `/ws`, `/tls/ws`, `/http-path`; neue Schlüssel `ws` (`origins`,
+  `trustedProxies`, `tls`) und `proxy`.
+- **A.1, A.2, A.3, A.5**: Transport entschieden; eigene WebSocket-Teilmenge in allen drei
+  Sprachen, Rust mit `sha1` und `rustls` samt Zubehör (PLANUNG F1); Vektoren mit WS.2.
 
 ### 0.77 → 0.78 (Phase 4b, Schritt 4b.6d)
 
