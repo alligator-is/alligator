@@ -77,6 +77,8 @@ export interface INotificationService {
 	readonly notifications: Emitter<NotificationEntry>
 	/** Shows a notification. */
 	notify(notification: Notification): void
+	/** Only notes it in the history (the app's log), without a toast and without counting as unread. */
+	record(notification: Notification): void
 	/** The last notifications, newest first (the toasts go away, the history stays). */
 	readonly history: ReadonlyStore<NotificationEntry[]>
 	/** Notifications since the history was last read. */

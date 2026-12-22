@@ -6,8 +6,8 @@
  */
 import { useEffect, useState } from "react"
 import {
-	Avatar, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input,
-	makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Subtitle1, Switch, Text, tokens, ToggleButton, Tooltip,
+	Avatar, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input,
+	makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Option, Subtitle1, Switch, Text, tokens, ToggleButton, Tooltip,
 } from "@fluentui/react-components"
 import { AddRegular, ArrowClockwiseRegular, ArrowCounterclockwiseRegular, ChevronDownRegular, ChevronRightRegular, DeleteRegular, EditRegular, KeyRegular, PeopleTeamRegular, PersonAddRegular, PhoneLaptopRegular, ProhibitedRegular, QrCodeRegular, ServerRegular, SignatureRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
@@ -19,10 +19,12 @@ import {
 import { groups as readGroups } from "../services/admin-forms.ts"
 import { accessRows, DURATIONS, grantable, holderKind, invitationText, type AccessRow, ticketAddrs } from "../services/invite.ts"
 import { samePath } from "../services/node-rows.ts"
+import { nodeName } from "../services/run-forms.ts"
 import { LAST_ROOT_KEY, svgDataUrl } from "../services/signing-forms.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { useAction } from "./access-panels.tsx"
+import { GroupsEditor } from "./groups-editor.tsx"
 import { ConfirmButton, CopyButton, IdInput, idLabel, SecretInput, useHideIds } from "./node-view.tsx"
 import { PathInput } from "./path-input.tsx"
 import { RootBackupButton } from "./root-backup.tsx"
@@ -268,99 +270,41 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 	)
 }
 
-/** Dialog with the groups of the selected node. */
-type GroupForm = { name: string, rights: string[], prefixes: string, isNew: boolean }
-
 /**
- * Access groups in plain terms: a name and the methods ticked (the same boxes as when inviting), kept on
- * the node invitations come from. Prefixes ("all methods starting with …") sit under "Advanced".
+ * Section "Groups" in Access: the node they are kept on (chosen at the top, the selected node by default)
+ * and its groups to create, edit and delete.
  */
-function SimpleGroups() {
+function GroupsSection() {
 	const styles = useStyles()
 	const t = useText()
 	const network = useService(NetworkServiceIdentity)
-	const node = useInviteNode()
-	const action = useAction()
-	const [list, setList] = useState<{ name: string, rights: string[], prefixes: string[] }[]>()
-	const [form, setForm] = useState<GroupForm>()
-	const [more, setMore] = useState(false)
-	const load = async () => {
-		if (!node) return
-		try { setList(readGroups(await network.call(node.id, "admin.groups.ls", []))) } catch { setList([]) }
-	}
-	useEffect(() => void load(), [node?.id])
-	if (!node) return <Caption1 className={styles.hint}>{t("groups.noNode")}</Caption1>
-	const methods = grantable(node.methods)
-	const boxes = form ? [...new Set([...methods, ...form.rights])].sort() : []
-	const toggle = (m: string, on: boolean) => form && setForm({ ...form, rights: on ? [...form.rights, m] : form.rights.filter((x) => x !== m) })
-	const save = () => form && void action.run("groups.saved",
-		() => network.call(node.id, "admin.groups.set", [form.name.trim(), form.rights, form.prefixes.split(/[\s,]+/).filter(Boolean)]),
-		() => { setForm(undefined); return load() })
+	const selection = useService(SelectionServiceIdentity)
+	const nicknames = useOptionalService(NicknameServiceIdentity)
+	const names = useStore(nicknames?.names ?? NO_NAMES)
+	const hidden = useHideIds()
+	const answering = useStore(network.nodes).filter((n) => n.problem === undefined)
+	const id = useStore(selection.node)
+	const fallback = useInviteNode()
+	const node = answering.find((n) => n.id === id) ?? (fallback?.problem === undefined ? fallback : undefined) ?? answering[0]
+	const label = (n: NodeEntry) => names[n.peer] ?? (n.kind === "local" ? nodeName(n.to) : idLabel(n.peer, hidden, names))
 	return (
-		<div className={styles.form}>
-			<Caption1 className={styles.hint}>{t("groups.simpleHint")}</Caption1>
-			{list?.length === 0 && !form ? <Caption1 className={styles.hint}>{t("groups.none")}</Caption1> : null}
-			{(list ?? []).map((g) => (
-				<div key={g.name} className={styles.item}>
-					<PeopleTeamRegular />
-					<div className={styles.grow}>
-						<Text weight="semibold">{g.name}</Text>
-						<Caption1 className={styles.hint} style={{ display: "block" }}>
-							{[...g.rights, ...g.prefixes.map((p) => t("groups.startsWith", { prefix: p }))].join(", ") || t("groups.empty")}
-						</Caption1>
-					</div>
-					<Button size="small" appearance="subtle" icon={<EditRegular />} onClick={() => { setForm({ name: g.name, rights: g.rights, prefixes: g.prefixes.join(" "), isNew: false }); setMore(g.prefixes.length > 0) }}>{t("groups.edit")}</Button>
-					<ConfirmButton size="small" appearance="subtle" icon={<DeleteRegular />} disabled={action.busy}
-						onConfirm={() => void action.run("groups.removed", () => network.call(node.id, "admin.groups.remove", [g.name]), load)}>
-						{t("view.remove")}
-					</ConfirmButton>
-				</div>
-			))}
-			{form ? (
-				<div className={styles.result}>
-					<Field label={t("groups.name")}>
-						<Input value={form.name} disabled={!form.isNew} placeholder={t("groups.namePlaceholder")} onChange={(_, d) => setForm({ ...form, name: d.value })} />
-					</Field>
-					<Text weight="semibold">{t("groups.methods")}</Text>
-					{boxes.length === 0 ? <Caption1 className={styles.hint}>{t("access.noMethods")}</Caption1> : null}
-					<div className={styles.checks}>
-						{boxes.map((m) => <Checkbox key={m} label={m} checked={form.rights.includes(m)} onChange={(_, d) => toggle(m, !!d.checked)} />)}
-					</div>
-					<Button appearance="transparent" size="small" style={{ alignSelf: "flex-start", padding: 0 }} icon={more ? <ChevronDownRegular /> : <ChevronRightRegular />} onClick={() => setMore(!more)}>{t("wizard.advanced")}</Button>
-					{more ? (
-						<Field label={t("groups.prefixes")} hint={t("groups.prefixesHint")}>
-							<Input value={form.prefixes} placeholder="chat." onChange={(_, d) => setForm({ ...form, prefixes: d.value })} />
-						</Field>
-					) : null}
-					<div className={styles.head}>
-						<Button onClick={() => setForm(undefined)}>{t("signing.cancel")}</Button>
-						<Button appearance="primary" disabled={!form.name.trim() || (form.rights.length === 0 && !form.prefixes.trim()) || action.busy} onClick={save}>{t("groups.save")}</Button>
-					</div>
-				</div>
-			) : (
-				<Button icon={<AddRegular />} style={{ alignSelf: "flex-start" }} onClick={() => { setForm({ name: "", rights: [], prefixes: "", isNew: true }); setMore(false) }}>{t("groups.new")}</Button>
-			)}
+		<div className={styles.step} data-access-section="groups">
+			<div className={styles.head}>
+				<Text weight="semibold" className={styles.grow}>{t("groups.title")}</Text>
+				{answering.length > 1 && node ? (
+					<Dropdown size="small" aria-label={t("groups.onNode")} value={`${t("groups.onNode")} ${label(node)}`} selectedOptions={[String(node.id)]}
+						onOptionSelect={(_, d) => selection.node.set(Number(d.optionValue))}>
+						{answering.map((n) => <Option key={n.id} value={String(n.id)} text={label(n)}>{label(n)}</Option>)}
+					</Dropdown>
+				) : node ? <Caption1 className={styles.hint}>{`${t("groups.onNode")} ${label(node)}`}</Caption1> : null}
+			</div>
+			<GroupsEditor node={node} methods={answering.flatMap((n) => (n.methods ?? []).map((m) => m.name))} />
 		</div>
 	)
 }
 
-function GroupsDialog({ open, onClose }: { open: boolean, onClose: () => void }) {
-	const t = useText()
-	return (
-		<Dialog open={open} onOpenChange={(_, d) => { if (!d.open) onClose() }}>
-			<DialogSurface style={{ maxWidth: 560 }}>
-				<DialogBody>
-					<DialogTitle>{t("groups.title")}</DialogTitle>
-					<DialogContent><SimpleGroups /></DialogContent>
-					<DialogActions><Button appearance="primary" onClick={onClose}>{t("settings.close")}</Button></DialogActions>
-				</DialogBody>
-			</DialogSurface>
-		</Dialog>
-	)
-}
-
-/** One line for the master key: which file, locked or not, back up, groups. */
-function RootLine({ onGroups }: { onGroups: () => void }) {
+/** One line for the master key: which file, locked or not, back up. */
+function RootLine() {
 	const styles = useStyles()
 	const t = useText()
 	const signing = useService(SigningServiceIdentity)
@@ -376,7 +320,6 @@ function RootLine({ onGroups }: { onGroups: () => void }) {
 				{path ? t(open ? "access.rootOpen" : "access.rootLocked", { file: path.split(/[\\/]/).pop() ?? path }) : t("access.rootNone")}
 			</Caption1>
 			{path ? <RootBackupButton size="small" appearance="transparent" root={path} /> : null}
-			<Button size="small" appearance="transparent" icon={<PeopleTeamRegular />} onClick={onGroups}>{t("groups.title")}</Button>
 		</div>
 	)
 }
@@ -433,7 +376,6 @@ export function AccessView() {
 	const kindOf = (r: AccessRow) => holderKind(r.entry.holder, nodePeers)
 	const [all, setAll] = useState(false)
 	const [inviting, setInviting] = useState<Prefill | null>()
-	const [groupsOpen, setGroupsOpen] = useState(false)
 	const signer = useSigner()
 	const rows = accessRows(issued, Date.now()).filter((r) => all || r.state === "valid")
 	const hiddenCount = issued.length - accessRows(issued, Date.now()).filter((r) => r.state === "valid").length
@@ -472,12 +414,12 @@ export function AccessView() {
 					</div>
 				)
 			})}
-			<RootLine onGroups={() => setGroupsOpen(true)} />
+			<GroupsSection />
+			<RootLine />
 			<Caption1 className={styles.hint}><ArrowClockwiseRegular style={{ verticalAlign: "-2px" }} /> {t("access.listHint")}</Caption1>
 			<Details sections={ACCESS_SECTIONS} />
 			{/* mounted only while inviting: a closed Fluent dialog mounted with the view showed up in the preview */}
 			{inviting !== undefined ? <InviteDialog open prefill={inviting ?? undefined} onClose={() => setInviting(undefined)} /> : null}
-			<GroupsDialog open={groupsOpen} onClose={() => setGroupsOpen(false)} />
 			{signer.dialog}
 		</div>
 	)

@@ -11,7 +11,7 @@ import { ArrowRightRegular, BoardRegular, ErrorCircleRegular, GridRegular, Perso
 import { nodesPane } from "./nodes-panel.tsx"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
-	CommandServiceIdentity, MetricsServiceIdentity, NetworkServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
+	CommandServiceIdentity, MetricsServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
 	SigningServiceIdentity, type Candidate, type IShellService, type MetricSample, type NodeEntry, type NodeLoad, type RootInfo, type RunNode, type IssuedEntry,
 } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
@@ -23,6 +23,7 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { IdText, PeerSymbol, shortId, symbolCells, timeText, useHideIds, useIdMask, useLive, useNickname } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
+import { samePath } from "../services/node-rows.ts"
 import { ticketDialog, useOwnPeers } from "./signing-panels.tsx"
 import { LEVEL_COLOR } from "./candidates.tsx"
 import { levelOf, usageOf, usedParts, type Part } from "../services/load.ts"
@@ -613,6 +614,47 @@ function BestFor({ nodes }: { nodes: NodeEntry[] }) {
 	)
 }
 
+/**
+ * Nodes on this computer that do not report their load (`"load": false` in `node.json`, the default, SPEC
+ * 14.2): one click sets `"load": true` and restarts the node if this app started it (`load` is not
+ * changeable while running); a node started elsewhere takes it at its next start.
+ */
+function LoadSwitch({ nodes }: { nodes: NodeEntry[] }) {
+	const styles = useStyles()
+	const t = useText()
+	const run = useService(RunServiceIdentity)
+	const started = useStore(run.nodes)
+	const notifications = useOptionalService(NotificationServiceIdentity)
+	const [busy, setBusy] = useState<number>()
+	const off = nodes.filter((n) => n.kind === "local" && n.problem === undefined && n.methods !== undefined && !n.methods.some((m) => m.name === "node.load.get"))
+	if (off.length === 0) return null
+	const switchOn = async (n: NodeEntry) => {
+		setBusy(n.id)
+		try {
+			const config = JSON.parse(await run.readConfig(n.to)) as Record<string, unknown>
+			await run.writeConfig(n.to, JSON.stringify({ ...config, load: true }, null, "\t") + "\n")
+			const r = started.find((x) => x.state === "running" && samePath(x.path, n.to))
+			if (r) {
+				await run.stop(r.id)
+				await run.start({ path: r.path, engine: r.engine, ...(r.program ? { program: r.program } : {}), ...(r.modules.length ? { modules: r.modules } : {}) })
+				notifications?.notify({ intent: "success", title: t("overview.loadOnRestarted") })
+			} else notifications?.notify({ intent: "info", title: t("overview.loadOnLater") })
+		} catch { /* reported by the services */ } finally { setBusy(undefined) }
+	}
+	return (
+		<div className={styles.chartPlain} data-load-switch="">
+			<Caption1 className={styles.hint}>{t("overview.loadOff")}</Caption1>
+			{off.map((n) => (
+				<div key={n.id} className={styles.line}>
+					<PeerSymbol id={n.peer} size={14} /><NodeName peer={n.peer} />
+					<span className={styles.grow} />
+					<Button size="small" disabled={busy !== undefined} onClick={() => void switchOn(n)}>{busy === n.id ? t("overview.loadOnBusy") : t("overview.loadOn")}</Button>
+				</div>
+			))}
+		</div>
+	)
+}
+
 /** Load balancing at a glance: what is busy on each node (colored), and who serves a method best now. */
 function LoadCard({ nodes, loads }: { nodes: NodeEntry[], loads: Record<number, NodeLoad> }) {
 	const styles = useStyles()
@@ -625,7 +667,8 @@ function LoadCard({ nodes, loads }: { nodes: NodeEntry[], loads: Record<number, 
 			<div className={styles.head}><Subtitle2 className={styles.grow}>{t("overview.load")}</Subtitle2><Caption1 className={styles.hint}>{t("overview.loadHint")}</Caption1></div>
 			<div className={styles.grid}>
 				<div className={styles.chartPlain}>
-					{columns.length === 0 ? <Caption1 className={styles.hint}>{t("overview.loadNone")}</Caption1> : (
+					{columns.length === 0 && !nodes.some((n) => n.kind === "local") ? <Caption1 className={styles.hint}>{t("overview.loadNone")}</Caption1> : null}
+					{columns.length === 0 ? null : (
 						<div className={styles.loadTable} style={{ gridTemplateColumns: `minmax(0, 1.3fr) repeat(${columns.length}, minmax(0, 1fr))` }}>
 							<span />
 							{columns.map((p) => <Caption1 key={p} className={styles.hint} style={{ textAlign: "center" }}>{t("load.part." + p)}</Caption1>)}
@@ -642,6 +685,7 @@ function LoadCard({ nodes, loads }: { nodes: NodeEntry[], loads: Record<number, 
 				</div>
 				<BestFor nodes={nodes} />
 			</div>
+			<LoadSwitch nodes={nodes} />
 		</section>
 	)
 }

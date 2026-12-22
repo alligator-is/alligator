@@ -137,7 +137,8 @@ const HELPERS = String.raw`window.__acc = (() => {
 	const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 	const seen = []
 	new MutationObserver((list) => {
-		for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1 && n.textContent) seen.push(norm(n.textContent))
+		// the log view repeats the messages of the app: not counted as new ones
+		for (const m of list) for (const n of m.addedNodes) if (n.nodeType === 1 && n.textContent && !n.closest("[data-log-view]")) seen.push(norm(n.textContent))
 	}).observe(document.body, { childList: true, subtree: true })
 	async function until(f, what, ms = 20000) {
 		const end = Date.now() + ms
@@ -476,13 +477,20 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		n.ticket = await step(`Knoten ${n.lang}: Gruppe „verwalten“ (admin.) und Einladung für diese App`, async () => {
 			await select(n, "here")
 			await workspace("workspace.access")
-			await page(`A.click(${q(t("groups.title"))})`)
-			await page(`A.click(${q(t("groups.new"))})`)
+			await page(`A.until(() => document.querySelector("[data-access-section=groups]"), "groups section")`)
+			await page(`A.click(${q(t("groups.new"))}, document.querySelector("[data-access-section=groups]"))`)
 			await page(`A.set(${q(t("groups.name"))}, "verwalten")`)
-			await page(`A.click(${q(t("wizard.advanced"))})`)
-			await page(`A.set(${q(t("groups.prefixes"))}, "admin.")`)
+			// the rights field: type an area, take the suggestion
+			await page(`(() => {
+				const el = document.querySelector("[data-rights-input]")
+				el.focus()
+				Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "admin.")
+				el.dispatchEvent(new Event("input", { bubbles: true }))
+			})()`)
+			await page(`A.until(() => [...document.querySelectorAll('[data-right="admin.*"]')].find(A.visible), "suggestion admin.*").then((o) => o.click())`)
+			await page(`A.until(() => document.querySelector("[data-rights-picker]")?.innerText.includes("admin.*"), "chip admin.*")`)
 			await act(`A.click(${q(t("groups.save"))})`, t("groups.saved"))
-			await page(`A.click(${q(t("settings.close"))})`)
+			await page(`A.until(() => document.querySelector("[data-access-section=groups]")?.innerText.includes("verwalten"), "group in the list")`)
 			await sleep(300)
 			await page(`A.click(${q(t("overview.action.invite"))})`)
 			await page(`A.click(${q(t("access.myDevices"))})`)
@@ -582,6 +590,26 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		assert.equal(rows, 6, "one line per connection")
 		const bar = await page<string>(`document.querySelector("[data-status=nodes]").innerText`)
 		assert.ok(bar.includes(t("statusbar.nodes", { n: 6, r: 3 })), `status bar: ${bar}`)
+	})
+
+	await step("Protokoll: App und Knoten zusammen, Filter nach Warnungen", async () => {
+		await workspace("workspace.log")
+		await page(`A.until(() => document.querySelector("[data-log-view]"), "log view")`)
+		const connected = t("network.connected", { to: "" })
+		await page(`A.until(() => [...document.querySelectorAll("[data-log-row=app]")].some((r) => r.innerText.includes(${q(connected)})), "app entry for a connect")`)
+		await page(`A.until(() => document.querySelector("[data-log-row=node]"), "node entries")`)
+		// the refused admin.roots.ls calls are in the nodes' logs as warnings
+		await page(`document.querySelector("[data-log-view] [data-level=warning]").click()`)
+		await page(`A.until(() => document.querySelector("[data-log-row=node]")?.innerText.includes(${q(t("log.kind.forbidden"))}), "refused call as a warning")`)
+		const quiet = await page<number>(`[...document.querySelectorAll("[data-log-row]")].filter((r) => r.innerText.includes(${q(connected)})).length`)
+		assert.equal(quiet, 0, "infos hidden with the warnings filter")
+	})
+
+	await step("Lastverteilung: Auslastung melden einschalten (Neustart), dann farbige Werte", async () => {
+		await workspace("workspace.overview")
+		await page(`A.until(() => document.querySelector("[data-load-switch]"), "nodes without load")`)
+		await act(`A.click(${q(t("overview.loadOn"))}, document.querySelector("[data-load-switch]"))`, t("overview.loadOnRestarted"))
+		await page(`A.until(() => document.querySelector("[data-overview-load] [data-load-row] [role=meter]"), "load of the restarted node", 60000)`)
 	})
 
 	// 7. tidy up
