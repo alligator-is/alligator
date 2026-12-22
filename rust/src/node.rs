@@ -41,8 +41,10 @@ pub struct NodeSetup {
     pub idle_timeout: Option<Duration>,
     /// Maximum duration of handlers and blocked sends (SPEC 4; `None` = never).
     pub handler_timeout: Option<Duration>,
-    /// Addresses from `listen` as `host:port`.
+    /// TCP addresses from `listen` as `host:port`.
     pub listen: Vec<String>,
+    /// WebSocket addresses from `listen` (SPEC 3.1).
+    pub ws_listen: Vec<crate::multiaddr::WsTarget>,
     /// Own record and record store for `$lookup` (SPEC 2, 7.1).
     pub lookup: Arc<crate::lookup::Lookup>,
     /// Root IDs from `roots` and the own root (8.1; hybrid in profile `pq`).
@@ -223,8 +225,14 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         listen: c
             .listen
             .iter()
-            .filter(|m| !crate::config::is_ws_listen(m)) // only from WS.5 on
+            .filter(|m| !crate::config::is_ws_listen(m))
             .filter_map(|m| listen_host_port(m))
+            .collect(),
+        ws_listen: c
+            .listen
+            .iter()
+            .filter_map(|m| crate::multiaddr::parse_multiaddr(m).ok())
+            .filter_map(|b| crate::multiaddr::web_socket_target(&b).ok())
             .collect(),
         lookup: {
             // Own record: addresses from announce, otherwise the public ones from listen (11.4)
@@ -235,14 +243,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
             };
             let announce = match &c.announce {
                 Some(a) => parse(a),
-                // WebSocket entries (3.1) only from WS.5 on
-                None => crate::lookup::publishable_addrs(&parse(
-                    &c.listen
-                        .iter()
-                        .filter(|m| !crate::config::is_ws_listen(m))
-                        .cloned()
-                        .collect::<Vec<_>>(),
-                )),
+                None => crate::lookup::publishable_addrs(&parse(&c.listen)),
             };
             let id = create_identity(seed, profile).map_err(|e| e.to_string())?;
             crate::lookup::create_lookup(id, crate::addrrecord::create_address_book(0), announce, 0)

@@ -207,8 +207,8 @@ async fn dropping_the_connection_ends_the_transport() {
         },
     );
     drop(stream);
-    // both pumps end and drop their halves: the other side sees the end
+    // both pumps end and drop their halves: a hard close (abort), not the end of the own
+    // direction (PLANUNG WSB14); the other side sees the transport gone
     let mut s_in = s_in;
-    assert_eq!(s_in.recv().await, Some(None), "own end after the drop");
-    assert_eq!(s_in.recv().await, None, "transport dropped");
+    assert_eq!(s_in.recv().await, None, "transport dropped without own end");
 }

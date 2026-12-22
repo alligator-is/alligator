@@ -1,0 +1,831 @@
+//! WebSocket transport (SPEC 3.1, PLANUNG WS6–WS15): an own subset of RFC 6455 on `tokio`.
+//! One Noise message is one binary message; `message_stream` shapes it like the byte stream
+//! of TCP. TLS (`/tls/ws`) follows in WS.7.
+
+use crate::limits::{NodeShared, admit_or_close, release, serve_admitted};
+use crate::message::{MessageRead, MessageWrite, message_stream};
+use crate::multiaddr::WsTarget;
+use crate::transport::{BoxStream, MAX_NOISE_MESSAGE, TransportError};
+use sha1::{Digest, Sha1};
+use std::collections::{HashMap, VecDeque};
+use std::net::{IpAddr, Shutdown, SocketAddr};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::{TcpListener, TcpStream};
+
+/// Largest HTTP head of an upgrade (WS9).
+pub const WS_MAX_HEAD: usize = 8192;
+/// Largest number of lines of that head.
+pub const WS_MAX_HEAD_LINES: usize = 64;
+/// After this long without receiving anything a side sends a ping (WS12).
+pub const WS_PING_IDLE: Duration = Duration::from_secs(30);
+/// After another such period without anything the side closes.
+pub const WS_PING_DEAD: Duration = Duration::from_secs(30);
+/// More pings in one second are a connection error.
+pub const WS_MAX_PINGS_PER_S: usize = 10;
+
+const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const OP_CONT: u8 = 0x0;
+const OP_BINARY: u8 = 0x2;
+const OP_CLOSE: u8 = 0x8;
+const OP_PING: u8 = 0x9;
+const OP_PONG: u8 = 0xA;
+const CLOSE_NORMAL: [u8; 2] = [0x03, 0xe8];
+
+/// Shorter times for WS12 (tests); `Duration::ZERO` = the defaults.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WsTimers {
+    pub idle: Duration,
+    pub dead: Duration,
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// Base64 with padding (RFC 4648), for the keys of the upgrade.
+pub fn base64_encode(b: &[u8]) -> String {
+    let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Strict Base64 with padding; `None` for anything else.
+pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let s = s.as_bytes();
+    if !s.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(s.len() / 4 * 3);
+    for (k, c) in s.chunks(4).enumerate() {
+        let last = k == s.len() / 4 - 1;
+        let pad = c.iter().rev().take_while(|x| **x == b'=').count();
+        if pad > 2 || (pad > 0 && !last) {
+            return None;
+        }
+        let mut n = 0u32;
+        for (i, x) in c.iter().enumerate() {
+            let v = if i >= 4 - pad {
+                0
+            } else {
+                B64.iter().position(|y| y == x)? as u32
+            };
+            n = n << 6 | v;
+        }
+        let bytes = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
+        out.extend_from_slice(&bytes[..3 - pad]);
+    }
+    Some(out)
+}
+
+/// `Sec-WebSocket-Accept` for a `Sec-WebSocket-Key` (RFC 6455).
+pub fn ws_accept_key(key: &str) -> String {
+    let mut h = Sha1::new();
+    h.update(key.as_bytes());
+    h.update(GUID.as_bytes());
+    base64_encode(&h.finalize())
+}
+
+/// One frame with FIN set; masked with a random key if `mask` (client).
+pub fn encode_ws_frame(op: u8, payload: &[u8], mask: bool) -> Vec<u8> {
+    let n = payload.len();
+    let mut out = Vec::with_capacity(14 + n);
+    out.push(0x80 | op);
+    let m = if mask { 0x80 } else { 0 };
+    if n < 126 {
+        out.push(m | n as u8);
+    } else if n < 65536 {
+        out.push(m | 126);
+        out.extend_from_slice(&(n as u16).to_be_bytes());
+    } else {
+        out.push(m | 127);
+        out.extend_from_slice(&(n as u64).to_be_bytes());
+    }
+    if !mask {
+        out.extend_from_slice(payload);
+        return out;
+    }
+    let mut k = [0u8; 4];
+    getrandom::fill(&mut k).expect("randomness");
+    out.extend_from_slice(&k);
+    out.extend(payload.iter().enumerate().map(|(i, b)| b ^ k[i & 3]));
+    out
+}
+
+struct WsState {
+    last: Instant,
+    pinged: bool,
+    got_close: bool,
+    sent_close: bool,
+    failed: bool,
+    closed: bool,
+}
+
+/// What reader, writer and the ping watch share.
+struct WsShared {
+    st: Mutex<WsState>,
+    wr: tokio::sync::Mutex<OwnedWriteHalf>,
+    /// A second handle of the socket, to end it from any side at once.
+    sock: socket2::Socket,
+    /// Set when the connection is ended; wakes a waiting read or write (a shutdown of the
+    /// socket does not do that everywhere, e.g. on Windows).
+    killed: tokio::sync::watch::Sender<bool>,
+    server: bool,
+}
+
+impl WsShared {
+    /// Ends the TCP connection; `failed` = connection error (no Close frame).
+    fn kill(&self, failed: bool) {
+        let mut st = self.st.lock().unwrap();
+        st.failed |= failed;
+        st.closed = true;
+        drop(st);
+        self.killed.send_replace(true);
+        let _ = self.sock.shutdown(Shutdown::Both);
+    }
+
+    /// Ends when the connection is ended.
+    async fn dead(&self) {
+        let mut rx = self.killed.subscribe();
+        let _ = rx.wait_for(|k| *k).await;
+    }
+
+    async fn write_frame(&self, op: u8, payload: &[u8]) -> Result<(), TransportError> {
+        let mut w = self.wr.lock().await;
+        {
+            let mut st = self.st.lock().unwrap();
+            if st.sent_close || st.closed {
+                return Err(TransportError::Closed);
+            }
+            if op == OP_CLOSE {
+                st.sent_close = true;
+            }
+        }
+        let frame = encode_ws_frame(op, payload, !self.server);
+        tokio::select! {
+            r = w.write_all(&frame) => r.map_err(|_| TransportError::Connection),
+            _ = self.dead() => Err(TransportError::Closed),
+        }
+    }
+
+    fn received(&self) {
+        let mut st = self.st.lock().unwrap();
+        st.last = Instant::now();
+        st.pinged = false;
+    }
+}
+
+type Source = BufReader<tokio::io::Chain<std::io::Cursor<Vec<u8>>, OwnedReadHalf>>;
+
+/// Receiving side of a WebSocket connection (WS6, WS7, WS12, WS13).
+struct WsReader {
+    rd: Source,
+    sh: Arc<WsShared>,
+    pings: VecDeque<Instant>,
+}
+
+impl WsReader {
+    fn fail(&self) -> TransportError {
+        self.sh.kill(true);
+        TransportError::Connection
+    }
+
+    async fn read_exact(&mut self, b: &mut [u8]) -> Result<(), TransportError> {
+        let sh = self.sh.clone();
+        let read = tokio::select! {
+            r = self.rd.read_exact(b) => r.is_ok(),
+            _ = sh.dead() => false,
+        };
+        if read {
+            return Ok(());
+        }
+        // TCP ended without Close frame, or ended by us after a failure
+        Err(self.fail())
+    }
+
+    async fn next(&mut self) -> Result<Option<Vec<u8>>, TransportError> {
+        let mut msg: Vec<u8> = Vec::new();
+        let mut in_msg = false;
+        loop {
+            if self.sh.st.lock().unwrap().got_close {
+                return Ok(None);
+            }
+            let mut h = [0u8; 2];
+            self.read_exact(&mut h).await?;
+            self.sh.received();
+            let (fin, op) = (h[0] & 0x80 != 0, h[0] & 0x0f);
+            let masked = h[1] & 0x80 != 0;
+            let mut n = (h[1] & 0x7f) as usize;
+            if h[0] & 0x70 != 0 || masked != self.sh.server {
+                return Err(self.fail());
+            }
+            if n == 126 {
+                let mut b = [0u8; 2];
+                self.read_exact(&mut b).await?;
+                n = u16::from_be_bytes(b) as usize;
+                if n < 126 {
+                    return Err(self.fail());
+                }
+            } else if n == 127 {
+                return Err(self.fail()); // more than 65535 bytes never fit (WS6)
+            }
+            let control = op >= 0x8;
+            let bad = if control {
+                op > OP_PONG || !fin || n > 125
+            } else {
+                (op != OP_CONT && op != OP_BINARY) // text and opcodes 3–7
+                    || (op == OP_BINARY && in_msg)
+                    || (op == OP_CONT && !in_msg)
+                    || msg.len() + n > MAX_NOISE_MESSAGE
+            };
+            if bad {
+                return Err(self.fail());
+            }
+            let mut key = [0u8; 4];
+            if masked {
+                self.read_exact(&mut key).await?;
+            }
+            let mut payload = vec![0u8; n];
+            self.read_exact(&mut payload).await?;
+            if masked {
+                for (i, b) in payload.iter_mut().enumerate() {
+                    *b ^= key[i & 3];
+                }
+            }
+            self.sh.received();
+            match op {
+                OP_PING => {
+                    let now = Instant::now();
+                    while self
+                        .pings
+                        .front()
+                        .is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(1))
+                    {
+                        self.pings.pop_front();
+                    }
+                    self.pings.push_back(now);
+                    if self.pings.len() > WS_MAX_PINGS_PER_S {
+                        return Err(self.fail());
+                    }
+                    let _ = self.sh.write_frame(OP_PONG, &payload).await;
+                }
+                OP_PONG => {}
+                OP_CLOSE => {
+                    if n == 1 {
+                        return Err(self.fail());
+                    }
+                    let both = {
+                        let mut st = self.sh.st.lock().unwrap();
+                        st.got_close = true;
+                        st.sent_close
+                    };
+                    if both {
+                        self.sh.kill(false); // our Close was first: both directions are ended
+                    }
+                    return Ok(None);
+                }
+                _ => {
+                    msg.extend_from_slice(&payload);
+                    in_msg = true;
+                    if fin {
+                        if msg.is_empty() {
+                            return Err(self.fail());
+                        }
+                        return Ok(Some(msg));
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl MessageRead for WsReader {
+    fn read_message(
+        &mut self,
+    ) -> impl Future<Output = Result<Option<Vec<u8>>, TransportError>> + Send {
+        self.next()
+    }
+}
+
+/// Sending side of a WebSocket connection.
+struct WsWriter {
+    sh: Arc<WsShared>,
+}
+
+impl MessageWrite for WsWriter {
+    async fn write_message(&mut self, msg: &[u8]) -> Result<(), TransportError> {
+        if msg.is_empty() || msg.len() > MAX_NOISE_MESSAGE {
+            return Err(TransportError::MessageTooLarge);
+        }
+        self.sh.write_frame(OP_BINARY, msg).await
+    }
+
+    /// Close 1000 (WS13); if the Close of the other side came already, TCP is closed.
+    async fn close_write(&mut self) -> Result<(), TransportError> {
+        if self.sh.st.lock().unwrap().sent_close {
+            return Ok(());
+        }
+        self.sh.write_frame(OP_CLOSE, &CLOSE_NORMAL).await?;
+        if self.sh.st.lock().unwrap().got_close {
+            self.sh.kill(false);
+        }
+        Ok(())
+    }
+
+    /// Hard close without Close frame; after the Close of the other side with the answering
+    /// Close (RFC 6455), because the call layer closes everything once the other side has
+    /// ended its direction (PLANUNG WSB10).
+    async fn abort(&mut self) {
+        let answer = {
+            let st = self.sh.st.lock().unwrap();
+            st.got_close && !st.failed && !st.sent_close
+        };
+        if answer {
+            let _ = tokio::time::timeout(
+                Duration::from_secs(1),
+                self.sh.write_frame(OP_CLOSE, &CLOSE_NORMAL),
+            )
+            .await;
+        }
+        self.sh.kill(false);
+    }
+}
+
+/// Ping after the idle time, close after the dead time (WS12).
+async fn watch(sh: Weak<WsShared>, idle: Duration, dead: Duration) {
+    loop {
+        let Some(s) = sh.upgrade() else { return };
+        let (next, ping) = {
+            let mut st = s.st.lock().unwrap();
+            if st.closed {
+                return;
+            }
+            let quiet = st.last.elapsed();
+            if quiet >= idle + dead {
+                drop(st);
+                s.kill(true);
+                return;
+            }
+            if quiet >= idle {
+                let ping = !st.pinged;
+                st.pinged = true;
+                (idle + dead - quiet, ping)
+            } else {
+                (idle - quiet, false)
+            }
+        };
+        if ping {
+            let s = s.clone();
+            tokio::spawn(async move {
+                let _ = s.write_frame(OP_PING, &[]).await;
+            });
+        }
+        drop(s);
+        tokio::time::sleep(next).await;
+    }
+}
+
+/// A WebSocket connection after the upgrade as a byte stream with 2-byte lengths; `rest`
+/// are bytes already read after the head.
+pub fn ws_stream(stream: TcpStream, server: bool, rest: Vec<u8>, timers: WsTimers) -> BoxStream {
+    let sock = socket2::SockRef::from(&stream)
+        .try_clone()
+        .expect("socket handle");
+    let (rd, wr) = stream.into_split();
+    let sh = Arc::new(WsShared {
+        st: Mutex::new(WsState {
+            last: Instant::now(),
+            pinged: false,
+            got_close: false,
+            sent_close: false,
+            failed: false,
+            closed: false,
+        }),
+        wr: tokio::sync::Mutex::new(wr),
+        sock,
+        killed: tokio::sync::watch::Sender::new(false),
+        server,
+    });
+    let idle = if timers.idle.is_zero() {
+        WS_PING_IDLE
+    } else {
+        timers.idle
+    };
+    let dead = if timers.dead.is_zero() {
+        WS_PING_DEAD
+    } else {
+        timers.dead
+    };
+    tokio::spawn(watch(Arc::downgrade(&sh), idle, dead));
+    let reader = WsReader {
+        rd: BufReader::new(std::io::Cursor::new(rest).chain(rd)),
+        sh: sh.clone(),
+        pings: VecDeque::new(),
+    };
+    message_stream(reader, WsWriter { sh })
+}
+
+/// A parsed HTTP head.
+#[derive(Debug)]
+pub struct WsHead {
+    pub line: String,
+    pub headers: HashMap<String, Vec<String>>,
+    pub rest: Vec<u8>,
+}
+
+/// Why a head could not be read.
+#[derive(Debug, PartialEq, Eq)]
+pub enum HeadError {
+    /// The limits or the form are broken: `400`.
+    Bad,
+    /// The connection ended.
+    Closed,
+}
+
+/// Reads up to the empty line (WS9).
+pub async fn read_ws_head<R: AsyncRead + Unpin>(r: &mut R) -> Result<WsHead, HeadError> {
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 4096];
+    let end = loop {
+        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break i;
+        }
+        if buf.len() > WS_MAX_HEAD {
+            return Err(HeadError::Bad);
+        }
+        match r.read(&mut chunk).await {
+            Ok(0) | Err(_) => return Err(HeadError::Closed),
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        }
+    };
+    if end + 4 > WS_MAX_HEAD {
+        return Err(HeadError::Bad);
+    }
+    let text = String::from_utf8_lossy(&buf[..end]).into_owned();
+    let lines: Vec<&str> = text.split("\r\n").collect();
+    if lines.len() > WS_MAX_HEAD_LINES {
+        return Err(HeadError::Bad);
+    }
+    let mut headers: HashMap<String, Vec<String>> = HashMap::new();
+    for l in &lines[1..] {
+        let Some(i) = l.find(':') else {
+            return Err(HeadError::Bad);
+        };
+        if i == 0 || l[..i].contains([' ', '\t']) {
+            return Err(HeadError::Bad); // also folded lines
+        }
+        headers
+            .entry(l[..i].to_ascii_lowercase())
+            .or_default()
+            .push(l[i + 1..].trim().to_string());
+    }
+    Ok(WsHead {
+        line: lines[0].to_string(),
+        headers,
+        rest: buf[end + 4..].to_vec(),
+    })
+}
+
+impl WsHead {
+    /// The only value of a header: `Ok(None)` if missing, `Err` if it appears more than once.
+    fn one(&self, name: &str) -> Result<Option<&str>, ()> {
+        match self.headers.get(name).map(Vec::as_slice) {
+            None | Some([]) => Ok(None),
+            Some([v]) => Ok(Some(v)),
+            _ => Err(()),
+        }
+    }
+
+    /// Comma-separated values of a header, lower case.
+    fn tokens(&self, name: &str) -> Vec<String> {
+        self.headers
+            .get(name)
+            .into_iter()
+            .flatten()
+            .flat_map(|v| v.split(','))
+            .map(|t| t.trim().to_ascii_lowercase())
+            .collect()
+    }
+}
+
+/// Checks the upgrade request (WS9, WS11): the key, or the status of the refusal. `path`
+/// `None` takes every path.
+pub fn check_ws_upgrade(h: &WsHead, path: Option<&str>, origins: &[String]) -> Result<String, u16> {
+    let parts: Vec<&str> = h.line.split(' ').collect();
+    let [method, target, version] = parts.as_slice() else {
+        return Err(400);
+    };
+    if *method != "GET" || *version != "HTTP/1.1" || !target.starts_with('/') {
+        return Err(400);
+    }
+    let p = target.split('?').next().unwrap_or("");
+    if path.is_some_and(|x| x != p) {
+        return Err(404);
+    }
+    if !h
+        .one("upgrade")
+        .is_ok_and(|u| u.is_some_and(|u| u.eq_ignore_ascii_case("websocket")))
+    {
+        return Err(404);
+    }
+    let host = h.one("host").map_err(|_| 400u16)?;
+    let version = h.one("sec-websocket-version").map_err(|_| 400u16)?;
+    if host.is_none_or(str::is_empty)
+        || !h.tokens("connection").iter().any(|t| t == "upgrade")
+        || version != Some("13")
+    {
+        return Err(400);
+    }
+    let key = h
+        .one("sec-websocket-key")
+        .map_err(|_| 400u16)?
+        .unwrap_or("");
+    let form = key.len() == 24
+        && key.ends_with("==")
+        && key[..22]
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/');
+    if !form || base64_decode(key).is_none_or(|k| k.len() != 16) {
+        return Err(400);
+    }
+    let length = h.one("content-length").map_err(|_| 400u16)?;
+    if h.headers.contains_key("transfer-encoding")
+        || length.is_some_and(|l| l != "0")
+        || !h.rest.is_empty()
+    {
+        return Err(400);
+    }
+    let origin = h.one("origin").map_err(|_| 400u16)?;
+    if let Some(o) = origin
+        && !origins.iter().any(|x| x == "*" || x == o)
+    {
+        return Err(403);
+    }
+    Ok(key.to_string())
+}
+
+/// The client behind a trusted proxy (WS15): the last entry of `Forwarded: for=`, otherwise
+/// of `X-Forwarded-For`.
+pub fn ws_forwarded_for(h: &WsHead) -> Option<IpAddr> {
+    let strip = |v: &str| -> Option<IpAddr> {
+        let mut x = v.trim().trim_matches('"');
+        if let Some(r) = x.strip_prefix('[') {
+            x = &r[..r.find(']')?];
+        } else if let Ok(a) = x.parse::<SocketAddr>()
+            && a.is_ipv4()
+        {
+            return Some(a.ip());
+        }
+        x.parse::<IpAddr>().ok().map(|a| a.to_canonical())
+    };
+    let split = |name: &str| -> Vec<String> {
+        h.headers
+            .get(name)
+            .into_iter()
+            .flatten()
+            .flat_map(|v| v.split(',').map(str::to_string))
+            .collect()
+    };
+    if let Some(last) = split("forwarded").last() {
+        let f = last
+            .split(';')
+            .map(str::trim)
+            .find(|p| p.len() > 4 && p[..4].eq_ignore_ascii_case("for="));
+        if let Some(ip) = f.and_then(|p| strip(&p[4..])) {
+            return Some(ip);
+        }
+    }
+    split("x-forwarded-for").last().and_then(|v| strip(v))
+}
+
+/// `ws.trustedProxies` as prefixes (address, length).
+pub fn parse_trusted_proxies(list: &[String]) -> Result<Vec<(IpAddr, u8)>, String> {
+    list.iter()
+        .map(|e| {
+            let (a, bits) = match e.split_once('/') {
+                Some((a, b)) => (a, Some(b.parse::<u8>().map_err(|_| e.clone())?)),
+                None => (e.as_str(), None),
+            };
+            let ip = a.parse::<IpAddr>().map_err(|_| e.clone())?.to_canonical();
+            let max = if ip.is_ipv4() { 32 } else { 128 };
+            let bits = match (bits, e.contains(':') && ip.is_ipv4()) {
+                (Some(b), true) => b.checked_sub(96).ok_or_else(|| e.clone())?, // ::ffff:a.b.c.d/n
+                (Some(b), false) => b,
+                (None, _) => max,
+            };
+            if bits > max {
+                return Err(e.clone());
+            }
+            Ok((ip, bits))
+        })
+        .collect()
+}
+
+fn in_prefix(ip: IpAddr, (net, bits): (IpAddr, u8)) -> bool {
+    let to_bits = |a: IpAddr| -> u128 {
+        match a {
+            IpAddr::V4(v) => u32::from(v) as u128,
+            IpAddr::V6(v) => u128::from(v),
+        }
+    };
+    let ip = ip.to_canonical();
+    if ip.is_ipv4() != net.is_ipv4() {
+        return false;
+    }
+    let width = if ip.is_ipv4() { 32 } else { 128 };
+    if bits == 0 {
+        return true;
+    }
+    let shift = width - bits as u32;
+    to_bits(ip) >> shift == to_bits(net) >> shift
+}
+
+/// Settings of a WebSocket listener.
+#[derive(Clone, Debug, Default)]
+pub struct WsServeOptions {
+    /// Path from `http-path` (`"/x"`); `None` takes every path.
+    pub path: Option<String>,
+    /// From `ws.origins`.
+    pub origins: Vec<String>,
+    /// From `ws.trustedProxies`.
+    pub trusted_proxies: Vec<(IpAddr, u8)>,
+    /// Shorter ping and dead times (tests).
+    pub timers: WsTimers,
+}
+
+fn status_text(s: u16) -> &'static str {
+    match s {
+        403 => "Forbidden",
+        404 => "Not Found",
+        _ => "Bad Request",
+    }
+}
+
+/// Short answer without a hint at Alligator, then close (WS9). It keeps reading for up to
+/// 1 s: unread bytes would turn the close into a reset and lose the answer (WSB8).
+async fn refuse(mut s: TcpStream, status: u16) {
+    let answer = format!(
+        "HTTP/1.1 {status} {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        status_text(status)
+    );
+    let _ = tokio::time::timeout(Duration::from_secs(1), async {
+        let _ = s.write_all(answer.as_bytes()).await;
+        let _ = s.shutdown().await;
+        let mut sink = [0u8; 4096];
+        let mut total = 0;
+        while let Ok(n) = s.read(&mut sink).await {
+            total += n;
+            if n == 0 || total > 1 << 20 {
+                break;
+            }
+        }
+    })
+    .await;
+}
+
+/// Accepts WebSocket connections on `ln` (SPEC 3.1): upgrade, Origin, trusted proxies, then
+/// like `serve_listener` (limits 9.2 with the same gate, HELLO, call layer). Runs until the
+/// task is aborted.
+pub async fn serve_ws(ln: TcpListener, node: NodeShared, o: WsServeOptions) {
+    let o = Arc::new(o);
+    loop {
+        let Ok((stream, addr)) = ln.accept().await else {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            continue;
+        };
+        crate::transport::tune_tcp(&stream);
+        serve_ws_conn(&node, stream, addr, o.clone());
+    }
+}
+
+fn serve_ws_conn(
+    node: &NodeShared,
+    mut stream: TcpStream,
+    addr: SocketAddr,
+    o: Arc<WsServeOptions>,
+) {
+    let timeout = node.accept_timeout();
+    // the upgrade counts into the time of the handshake (WS10)
+    let deadline = tokio::time::Instant::now() + timeout;
+    let proxied = o.trusted_proxies.iter().any(|p| in_prefix(addr.ip(), *p));
+    // behind a proxy the client is known only from the head (WSB7)
+    let mut a = None;
+    if !proxied {
+        match admit_or_close(node, Some(addr)) {
+            Some(x) => a = Some(x),
+            None => return,
+        }
+    }
+    let node = node.clone();
+    tokio::spawn(async move {
+        let free = |node: &NodeShared, a: Option<crate::limits::Admission>| {
+            if let Some(mut a) = a {
+                release(node, &mut a);
+            }
+        };
+        let head = match tokio::time::timeout_at(deadline, read_ws_head(&mut stream)).await {
+            Ok(Ok(h)) => h,
+            Ok(Err(HeadError::Bad)) => {
+                free(&node, a);
+                return refuse(stream, 400).await;
+            }
+            _ => return free(&node, a),
+        };
+        let key = match check_ws_upgrade(&head, o.path.as_deref(), &o.origins) {
+            Ok(k) => k,
+            Err(status) => {
+                free(&node, a);
+                return refuse(stream, status).await;
+            }
+        };
+        let mut remote = addr;
+        if proxied {
+            if let Some(ip) = ws_forwarded_for(&head) {
+                remote = SocketAddr::new(ip, 0); // port unknown (node.nat.observed: null)
+            }
+            match admit_or_close(&node, Some(remote)) {
+                Some(x) => a = Some(x),
+                None => return,
+            }
+        }
+        let answer = format!(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+            ws_accept_key(&key)
+        );
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let wrote = tokio::time::timeout(left, stream.write_all(answer.as_bytes())).await;
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if !matches!(wrote, Ok(Ok(()))) || left.is_zero() {
+            return free(&node, a);
+        }
+        let bs = ws_stream(stream, true, Vec::new(), o.timers);
+        serve_admitted(&node, a.expect("admitted"), bs, Some(remote), Some(left));
+    });
+}
+
+/// Opens a WebSocket connection to `t` (SPEC 3.1): TCP, the upgrade, then a byte stream like
+/// TCP for the handshake. For `connect_hello_with`, whose 10 s include the upgrade. `/tls/ws`
+/// only from WS.7.
+pub async fn dial_ws(
+    t: &WsTarget,
+    timers: WsTimers,
+) -> Result<(BoxStream, Option<SocketAddr>), TransportError> {
+    if t.tls {
+        return Err(TransportError::Handshake); // TLS in Rust from WS.7 on
+    }
+    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((t.host.as_str(), t.port))
+        .await
+        .map_err(|_| TransportError::Handshake)?
+        .filter(|a| t.family.is_none_or(|f| a.is_ipv4() == (f == 4)))
+        .collect();
+    let mut stream = None;
+    for a in addrs {
+        if let Ok(s) = TcpStream::connect(a).await {
+            stream = Some(s);
+            break;
+        }
+    }
+    let mut s = stream.ok_or(TransportError::Handshake)?;
+    crate::transport::tune_tcp(&s);
+    let remote = s.peer_addr().ok();
+    let mut k = [0u8; 16];
+    getrandom::fill(&mut k).expect("randomness");
+    let key = base64_encode(&k);
+    let host = if t.host.contains(':') {
+        format!("[{}]:{}", t.host, t.port)
+    } else {
+        format!("{}:{}", t.host, t.port)
+    };
+    let req = format!(
+        "GET {} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        t.path
+    );
+    s.write_all(req.as_bytes())
+        .await
+        .map_err(|_| TransportError::Handshake)?;
+    let h = read_ws_head(&mut s)
+        .await
+        .map_err(|_| TransportError::Handshake)?;
+    let ok = h.line.starts_with("HTTP/1.1 101 ")
+        && h.one("upgrade")
+            .is_ok_and(|u| u.is_some_and(|u| u.eq_ignore_ascii_case("websocket")))
+        && h.tokens("connection").iter().any(|t| t == "upgrade")
+        && h.one("sec-websocket-accept") == Ok(Some(ws_accept_key(&key).as_str()))
+        && !h.headers.contains_key("sec-websocket-extensions")
+        && !h.headers.contains_key("sec-websocket-protocol");
+    if !ok {
+        return Err(TransportError::Handshake);
+    }
+    Ok((ws_stream(s, false, h.rest, timers), remote))
+}

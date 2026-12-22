@@ -368,8 +368,10 @@ pub fn relay_base(b: &[u8]) -> Option<(Vec<u8>, PeerId)> {
         return None;
     }
     let base: Vec<u8> = rest.iter().flat_map(component_bytes).collect();
-    let tcp = matches!(dial_target(&base), Ok(DialTarget::Tcp { .. }));
-    if !tcp && web_socket_target(&base).is_err() {
+    if !matches!(
+        dial_target(&base),
+        Ok(DialTarget::Tcp { .. } | DialTarget::Ws(_))
+    ) {
         return None;
     }
     Some((base, parse_peer_id(last.value).ok()?))
@@ -456,22 +458,29 @@ pub enum DialTarget {
     },
     /// Local transport (Unix socket or named pipe).
     Local { path: String },
+    /// WebSocket (3.1).
+    Ws(WsTarget),
     /// Over a relay (13.3): `via` reaches the relay with the peer ID `relay`.
     Relay { via: Box<DialTarget>, relay: PeerId },
 }
 
-/// Dialable are `<ip4|ip6|dns|dns4|dns6>/tcp`, `unix` (`/unix/\\.\pipe\…` is a named
-/// pipe on Windows) and `<…>/tcp/…/alg-relay/<peer-id>` (13.3).
+/// Dialable are `<ip4|ip6|dns|dns4|dns6>/tcp`, WebSocket (`…/tcp/…/[tls/]ws`, 3.1),
+/// `unix` (`/unix/\\.\pipe\…` is a named pipe on Windows) and the first two with
+/// `/alg-relay/<peer-id>` (13.3).
 pub fn dial_target(b: &[u8]) -> Result<DialTarget, MultiaddrError> {
+    if let Ok(t) = web_socket_target(b) {
+        return Ok(DialTarget::Ws(t));
+    }
     let cs = multiaddr_components(b)?;
-    if cs.len() == 3 && cs[2].code == MA_ALG_RELAY {
-        let relay = parse_peer_id(cs[2].value).map_err(|e| MultiaddrError(format!("{e:?}")))?;
+    if cs.len() >= 3 && cs[cs.len() - 1].code == MA_ALG_RELAY {
+        let relay =
+            parse_peer_id(cs[cs.len() - 1].value).map_err(|e| MultiaddrError(format!("{e:?}")))?;
         let mut base = Vec::new();
-        for c in &cs[..2] {
+        for c in &cs[..cs.len() - 1] {
             base.extend(component_bytes(c));
         }
         return match dial_target(&base)? {
-            t @ DialTarget::Tcp { .. } => Ok(DialTarget::Relay {
+            t @ (DialTarget::Tcp { .. } | DialTarget::Ws(_)) => Ok(DialTarget::Relay {
                 via: Box::new(t),
                 relay,
             }),
@@ -555,6 +564,15 @@ async fn dial_direct(
     match t {
         DialTarget::Relay { .. } => Err(TransportError::Handshake),
         DialTarget::Local { path } => connect_hello_local(path, cfg, local).await,
+        DialTarget::Ws(t) => {
+            let timers = crate::websocket::WsTimers::default();
+            crate::transport::connect_hello_with(
+                || crate::websocket::dial_ws(t, timers),
+                cfg,
+                local,
+            )
+            .await
+        }
         DialTarget::Tcp {
             host,
             port,

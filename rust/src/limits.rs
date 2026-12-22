@@ -250,30 +250,67 @@ const LOCAL_IP: IpAddr = IpAddr::V6(Ipv6Addr::UNSPECIFIED);
 /// One accepted connection: limits from 9.2, HELLOs, call layer. `addr` is `None`
 /// for the local transport (no IP in the audit log).
 pub fn serve_conn(node: &NodeShared, stream: BoxStream, addr: Option<SocketAddr>) {
+    let Some(a) = admit_or_close(node, addr) else {
+        drop(stream);
+        return;
+    };
+    serve_admitted(node, a, stream, addr, None);
+}
+
+impl NodeShared {
+    /// Longest duration of the handshake of a connection (9.2).
+    pub fn accept_timeout(&self) -> Duration {
+        self.cfg.accept.timeout
+    }
+}
+
+/// Counts a new connection from `addr` (9.2); if a limit is reached it logs the
+/// rejection and returns `None` (the caller closes the connection).
+pub fn admit_or_close(node: &NodeShared, addr: Option<SocketAddr>) -> Option<Admission> {
+    let ip = addr.map_or(LOCAL_IP, |a| a.ip());
+    let a = admit_conn(&node.gate, ip, Instant::now());
+    if a.is_none()
+        && let Some(l) = &(node.cfg.rpc)().audit
+    {
+        audit(
+            &mut l.lock().unwrap(),
+            "rejected",
+            None,
+            addr.map(|a| a.ip().to_string()).as_deref(),
+            reject_reason(&node.gate, ip),
+            now_ms(),
+        );
+    }
+    a
+}
+
+/// Frees an admitted connection that is not served.
+pub fn release(node: &NodeShared, a: &mut Admission) {
+    release_conn(&node.gate, a);
+}
+
+/// Exchanges the HELLOs on an admitted connection, serves it and releases it at the end;
+/// `timeout` replaces the time of the handshake (WebSocket: what is left after the upgrade).
+pub fn serve_admitted(
+    node: &NodeShared,
+    mut a: Admission,
+    stream: BoxStream,
+    addr: Option<SocketAddr>,
+    timeout: Option<Duration>,
+) {
     let NodeShared {
         gate: g,
         cfg,
         local,
         service,
     } = node.clone();
-    let ip = addr.map_or(LOCAL_IP, |a| a.ip());
     let ip_text = addr.map(|a| a.ip().to_string());
     let log = (cfg.rpc)().audit;
-    let Some(mut a) = admit_conn(&g, ip, Instant::now()) else {
-        if let Some(l) = &log {
-            audit(
-                &mut l.lock().unwrap(),
-                "rejected",
-                None,
-                ip_text.as_deref(),
-                reject_reason(&g, ip),
-                now_ms(),
-            );
-        }
-        drop(stream);
-        return;
-    };
     tokio::spawn(async move {
+        let opts = AcceptOptions {
+            timeout: timeout.unwrap_or(cfg.accept.timeout),
+            failure_delay: cfg.accept.failure_delay,
+        };
         let adm = Arc::new(Mutex::new(Admission {
             ip: a.ip.clone(),
             peer: None,
@@ -282,32 +319,25 @@ pub fn serve_conn(node: &NodeShared, stream: BoxStream, addr: Option<SocketAddr>
         }));
         let adm2 = adm.clone();
         let g2 = g.clone();
-        let r = accept_hello_stream(
-            stream,
-            addr,
-            &cfg.handshake,
-            &cfg.accept,
-            &local,
-            move |h| {
-                let peer = h.peer_id.as_ref().ok_or(())?;
-                let mut x = adm2.lock().unwrap();
-                if admit_peer(&g2, &mut x, peer) {
-                    Ok(())
-                } else {
-                    if let Some(l) = &log {
-                        audit(
-                            &mut l.lock().unwrap(),
-                            "rejected",
-                            Some(&peer.0),
-                            ip_text.as_deref(),
-                            "peer",
-                            now_ms(),
-                        );
-                    }
-                    Err(())
+        let r = accept_hello_stream(stream, addr, &cfg.handshake, &opts, &local, move |h| {
+            let peer = h.peer_id.as_ref().ok_or(())?;
+            let mut x = adm2.lock().unwrap();
+            if admit_peer(&g2, &mut x, peer) {
+                Ok(())
+            } else {
+                if let Some(l) = &log {
+                    audit(
+                        &mut l.lock().unwrap(),
+                        "rejected",
+                        Some(&peer.0),
+                        ip_text.as_deref(),
+                        "peer",
+                        now_ms(),
+                    );
                 }
-            },
-        )
+                Err(())
+            }
+        })
         .await;
         a.peer = adm.lock().unwrap().peer.clone();
         handshake_done(&g, &mut a);

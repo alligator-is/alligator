@@ -64,9 +64,10 @@ fn observed(call: &Call) -> Result<Value, CallError> {
     if !call.args.is_empty() {
         return Err(call_error(CODE_BAD_REQUEST, Some("no arguments")));
     }
+    // port 0: a client behind a trusted WebSocket proxy, port unknown (3.1)
     Ok(match remote_addr(&call.conn) {
-        Some(a) => Value::Bytes(socket_multiaddr(&a)),
-        None => Value::Null,
+        Some(a) if a.port() != 0 => Value::Bytes(socket_multiaddr(&a)),
+        _ => Value::Null,
     })
 }
 

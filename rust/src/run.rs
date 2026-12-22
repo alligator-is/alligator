@@ -50,6 +50,8 @@ pub struct RunningNode {
     pub peer: String,
     /// Bound TCP addresses as `host:port` (port 0 in `listen` becomes the real one).
     pub addresses: Vec<String>,
+    /// URLs of the WebSocket listeners (`ws://host:port/path`, SPEC 3.1).
+    pub web_sockets: Vec<String>,
     /// Path of the local transport, if on (11.1).
     pub local: Option<String>,
     /// What runs besides TCP: `mdns`, `pkarr`.
@@ -216,6 +218,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         peer_id: id.peer_id.clone(),
         peer: peer_id_text(&id.peer_id),
         addresses: Vec::new(),
+        web_sockets: Vec::new(),
         local: None,
         discovery: Vec::new(),
         tasks: Vec::new(),
@@ -249,6 +252,38 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             }
             n.tasks
                 .push(tokio::spawn(serve_listener_shared(ln, tcp.clone())));
+        }
+        // WebSocket (3.1) with the same gate: TCP and WebSocket count together (WSB6)
+        if !setup.ws_listen.is_empty() {
+            let proxies = crate::websocket::parse_trusted_proxies(&c.ws.trusted_proxies)
+                .map_err(|e| format!("ws.trustedProxies: {e}"))?;
+            for t in &setup.ws_listen {
+                if t.tls {
+                    return Err(format!(
+                        "listen {}: TLS for WebSocket only in a later version",
+                        t.url
+                    ));
+                }
+                let ln = TcpListener::bind((t.host.as_str(), t.port))
+                    .await
+                    .map_err(|e| format!("listen {}: {e}", t.url))?;
+                let bound = ln.local_addr().map_err(|e| e.to_string())?;
+                let o = crate::websocket::WsServeOptions {
+                    path: (t.path != "/").then(|| t.path.clone()),
+                    origins: c.ws.origins.clone(),
+                    trusted_proxies: proxies.clone(),
+                    timers: Default::default(),
+                };
+                let host = if t.host.contains(':') {
+                    format!("[{}]", t.host)
+                } else {
+                    t.host.clone()
+                };
+                n.web_sockets
+                    .push(format!("ws://{host}:{}{}", bound.port(), t.path));
+                n.tasks
+                    .push(tokio::spawn(crate::websocket::serve_ws(ln, tcp.clone(), o)));
+            }
         }
         let parts = Arc::new(crate::punch::NodeParts {
             setup: setup.clone(),

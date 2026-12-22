@@ -49,6 +49,7 @@ pub mod schema;
 pub mod ticket;
 pub mod transport;
 pub mod update;
+pub mod websocket;
 
 pub use access::*;
 pub use addrrecord::*;
@@ -91,3 +92,4 @@ pub use rpc::*;
 pub use schema::*;
 pub use ticket::*;
 pub use transport::*;
+pub use websocket::*;

@@ -7,6 +7,8 @@
 use crate::transport::{BoxStream, MAX_NOISE_MESSAGE, TransportError};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf};
 use tokio::sync::oneshot;
@@ -28,6 +30,10 @@ pub trait MessageWrite: Send + 'static {
     ) -> impl Future<Output = Result<(), TransportError>> + Send;
     /// Ends the own direction; messages of the other side still arrive.
     fn close_write(&mut self) -> impl Future<Output = Result<(), TransportError>> + Send;
+    /// The connection dropped its end (hard close): end the transport without a goodbye.
+    fn abort(&mut self) -> impl Future<Output = ()> + Send {
+        async {}
+    }
 }
 
 /// Bytes held between transport and connection per direction: one whole message with its
@@ -38,6 +44,14 @@ const BUFFER: usize = MAX_NOISE_MESSAGE + 2;
 struct MessageStreamEnd {
     inner: DuplexStream,
     _gone: oneshot::Sender<()>,
+    dropped: Arc<AtomicBool>,
+}
+
+impl Drop for MessageStreamEnd {
+    fn drop(&mut self) {
+        // before `inner` goes: the pump that then reads the end knows it was a drop
+        self.dropped.store(true, Ordering::SeqCst);
+    }
 }
 
 impl AsyncRead for MessageStreamEnd {
@@ -74,11 +88,18 @@ pub fn message_stream<R: MessageRead, W: MessageWrite>(mut r: R, mut w: W) -> Bo
     let (app, pumps) = tokio::io::duplex(BUFFER);
     let (mut rd, mut wr) = tokio::io::split(pumps);
     let (gone_tx, mut gone_rx) = oneshot::channel::<()>();
-    // connection -> transport; ends with the own end (half-close) or an error
+    let dropped = Arc::new(AtomicBool::new(false));
+    let dropped2 = dropped.clone();
+    // connection -> transport; ends with the own end (half-close), when the connection is
+    // dropped (hard close) or an error
     tokio::spawn(async move {
         loop {
             let mut l = [0u8; 2];
             match rd.read(&mut l[..1]).await {
+                Ok(0) if dropped2.load(Ordering::SeqCst) => {
+                    w.abort().await;
+                    return;
+                }
                 Ok(0) => {
                     let _ = w.close_write().await;
                     return;
@@ -124,12 +145,18 @@ pub fn message_stream<R: MessageRead, W: MessageWrite>(mut r: R, mut w: W) -> Bo
                     let _ = wr.shutdown().await;
                     return;
                 }
-                Err(_) => return,
+                Err(_) => {
+                    // connection error of the transport: length 0 makes it one for the
+                    // connection too (5.1), which then drops its end
+                    let _ = wr.write_all(&[0, 0]).await;
+                    return;
+                }
             }
         }
     });
     Box::new(MessageStreamEnd {
         inner: app,
         _gone: gone_tx,
+        dropped,
     })
 }
