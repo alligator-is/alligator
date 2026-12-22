@@ -3253,6 +3253,24 @@ durchlassen, und der Weg vom Reverse Proxy zum Knoten (der Proxy beendet TLS, da
 `ws://127.0.0.1:<port>`). Ein Knoten SOLL `/tls/ws` darum meist **nicht selbst** anbieten,
 sondern hinter einem Reverse Proxy, der ohnehin das Zertifikat der Domain verwaltet.
 
+**Doppelte Verschlüsselung bei `/tls/ws`** (bewusst in Kauf genommen, Nachfrage des Nutzers
+2026-12-22): Bei `/ws` verschlüsselt nur Noise; WebSocket selbst verschlüsselt nichts, die
+Maskierung vom Client zum Server ist keine Verschlüsselung (WS7). Bei `/tls/ws` (`wss`)
+liegt TLS außen und Noise innen. Das lässt sich in den Fällen der Tabelle oben nicht
+vermeiden: Browser kennen keine TLS-Variante ohne Verschlüsselung (auch TLS 1.3 nicht), und
+Netze mit nur Port 443 sowie die Tarnung verlangen echtes TLS. Noise bleibt trotzdem
+darunter, weil
+
+- TLS nur den Besitz eines DNS-Namens beweist, nicht die Peer-ID; die prüft allein Noise IK;
+- TLS oft am Reverse Proxy endet: ohne Noise läge der Inhalt dort im Klartext, mit Noise
+  sieht der Proxy nur Chiffrat (Ende-zu-Ende bis zum Knoten);
+- Handshake, HELLO, Tokens, Zulassung und Grenzen so auf allen Transporten gleich bleiben.
+
+Kosten: Hinter einem Reverse Proxy ist es nur auf der Strecke Client → Proxy doppelt, dahinter
+läuft `/ws` mit Noise allein. Die Rechenzeit ist gering (AES-GCM rechnet die CPU in
+Hardware), dazu etwa 22 Byte je TLS-Record und der TLS-Handshake beim Aufbau; gemessen in
+WS.9. Dasselbe gilt später für WebTransport, weil QUIC TLS immer vorschreibt (F10).
+
 ### Festlegungen WS1–WS21
 
 | Nr | Punkt | Festlegung |
