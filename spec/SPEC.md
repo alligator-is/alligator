@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.99)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.100)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -441,7 +441,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   "alligator/2 net", UTF-8(appKey))`. Er schützt nur, solange der `appKey` geheim ist.
 - **Discovery**, in dieser Reihenfolge:
   1. lokaler Cache der Adress-Records,
-  2. mDNS im LAN (Vektoren `vectors/mdns.json`). Statt der Peer-ID steht überall eine
+  2. mDNS im LAN (nur mit `mdns`, standardmäßig aus, 11.4; Vektoren `vectors/mdns.json`). Statt der Peer-ID steht überall eine
      **verdeckte ID**, die täglich wechselt:
      `bid = base32(BLAKE2s-128(key = k_net, "mdns" ‖ peer-id ‖ uint32be(Tag)))` mit
      `Tag = floor(Unix-Zeit / 86400)` (26 Zeichen, klein). Fremde ohne `appKey` sehen nur
@@ -1293,7 +1293,8 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 - `$lookup` mit etwas anderem als genau einer gültigen Peer-ID (1) wird mit `ERROR 400`
   beantwortet. Den **eigenen** Record bekommt jeder Peer, der den Knoten aufrufen darf
   (im geschlossenen Modus erst nach der Zulassung); fremde Records nur mit dem Recht
-  `$lookup` (8.3, sonst `ERROR 403` und ein Eintrag `forbidden` im Audit-Log). Der
+  `$lookup` (`right("$lookup")` oder ein passendes `right_prefix`, 8.3; sonst `ERROR 403`
+  und ein Eintrag `forbidden` im Audit-Log). Der
   Knoten antwortet mit dem gespeicherten Record (2). Hat er keinen und ist der gesuchte
   Peer direkt mit ihm verbunden, fragt er diesen nach dessen eigenem Record, übernimmt
   ihn und gibt ihn weiter (**ein Hop**, nie weiter). Dafür kommen nur Verbindungen in
@@ -1546,7 +1547,9 @@ leere), ergibt keine Facts: Der Aufruf ist dann nicht erlaubt.
 
 **Namen in Tokens**: Die Strings in `right`, `right_prefix`, `group` und in
 Einschränkungen (8.6) bestehen nur aus ASCII-Buchstaben, Ziffern und `_ . : / -` und
-sind höchstens 128 Byte lang (`right_prefix("")` ist erlaubt). „Buchstabe“ heißt hier
+sind höchstens 128 Byte lang (`right_prefix("")` ist erlaubt). Einzige Ausnahme ist der
+Name `$lookup` (7.1, seit 0.100): Er darf in `right` und in Einschränkungen stehen, und
+ein Aufruf von `$lookup` ergibt die Facts mit `method("$lookup")`. „Buchstabe“ heißt hier
 ausdrücklich ASCII: Die Unicode-Klassen der Sprachen unterscheiden sich (Rust zählt mit
 `is_alphabetic` andere Zeichen als `\p{L}` in JS und Go), und jede Laufzeit bringt eine
 andere Unicode-Version mit. Wer Tokens ausstellt, MUSS
@@ -2547,7 +2550,8 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `profile` | nein | `pq` | `pq` oder `classic` |
 | `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.87 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1). Ein Eintrag mit `/tls/ws` (auch als `/wss` geschrieben) braucht `ws.tls` (sonst `conflict` an diesem Eintrag). `/ip4/0.0.0.0/…` lauscht nur über IPv4, `/ip6/::/…` nur über IPv6 (seit 0.79, PLANUNG J1); für beide Familien zwei Einträge, gern mit demselben Port |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
-| `mdns` | nein | `true` | `true` oder `false`: im LAN auf Fragen nach der verdeckten ID antworten (2). In `admin.config.get`, nicht in `.set` |
+| `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` mit `metadata: 2` ist ein Fehler `conflict` an `mdns`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
+| `connect` | nein | an | Wie der Knoten Adressen eines Peers sucht, wenn er eine Verbindung braucht (2, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true}`, `false` = beides aus, oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2) und `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst); fehlende Teile `true`. Fehler wie bei `nat`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
@@ -3443,6 +3447,8 @@ konfiguriert werden:
 
 - geschlossener Modus (8.10), Metadaten-Stufe 1 (5.3), Profil `pq`;
 - **pkarr aus**: pkarr veröffentlicht in eine weltweite DHT (2);
+- **mDNS aus** (seit 0.100): weder antworten noch fragen, bis `mdns` es einschaltet (11.4);
+  eine Frage verrät im LAN, nach wem gesucht wird, eine Antwort, dass der Knoten da ist;
 - **Relays nur aus einer konfigurierten Liste** (13.3), kein automatisch gefundenes
   Relay;
 - Lastmeldungen aus; eingeschaltet nur an berechtigte Peers (13.5);
@@ -5108,6 +5114,23 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.99 → 0.100 (Adressen finden, PLANUNG 4f.3)
+
+- **11.4, 14.2**: `mdns` ist ein Objekt `{"answer", "ask"}` (weiter auch `true`/`false`) und
+  **standardmäßig aus** (vorher `true`; Entscheid des Nutzers zu VM22, in 14.2 bei den
+  Voreinstellungen). `ask` mit
+  Metadaten-Stufe 2 ist ein Fehler `conflict`. Neuer Schlüssel `connect` mit `pkarr` und
+  `lookup` (Standard beide an). `admin.config.get` zeigt beide als Objekt;
+  `vectors/config.json` jetzt 138 Fälle.
+- **8.3, 7.1**: Widerspruch behoben: 7.1 verlangt für fremde Records das Recht `$lookup`,
+  8.3 ließ aber kein `$` in Namen zu, und Methodennamen mit `$` ergaben keine Facts (8.5).
+  Damit bekam über das Netz nie jemand fremde Records. Jetzt ist `$lookup` als einziger
+  Name mit `$` in `right` und in Einschränkungen erlaubt.
+- Beim Wählen: Verbindungen über den lokalen Transport (11.1) stehen außerhalb der Regel
+  aus 5.2. Der Knoten baut keine ab, weil eine Netzverbindung derselben Identität
+  dazukommt, und bevorzugt eine Netzverbindung, solange es eine gibt (PLANUNG 4f.3,
+  Befund 4 aus 4c.8). Der Text in 5.2 folgt mit 4f.9.
 
 ### 0.98 → 0.99 (Neuladen der Zertifikate nach Inhalt, PLANUNG ZBB6; Name der Befehl-Crate, PUB1)
 

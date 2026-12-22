@@ -26,7 +26,7 @@ The protocol is a draft (SPEC 0.97). Nothing is published as a package yet.
   manage roots, groups, tokens, revocations, configuration, logs, and privacy export and deletion.
 - **Finding each other:**
   - addresses and identities: multiaddrs, signed address records, tickets `alg1…`, `$lookup`;
-  - in the LAN: mDNS with a daily changing hidden ID;
+  - in the LAN: mDNS with a daily changing hidden ID (off by default);
   - over the internet: optional pkarr, only with your own relays;
   - through NAT and firewalls: relays, hole punching, UPnP port mapping, IPv6 and WebSocket
     (`/ws`, `/tls/ws` behind a reverse proxy, also from browsers).
@@ -115,7 +115,7 @@ Acceptance of the app (it clicks through the real app): `cd ui && npm run accept
 | 4c | invitations: format, create, redeem, confirm, mutual, renew, own devices | protocol, command and app done; acceptance open |
 | 4d | own DHT | planned |
 | 4e | load balancing, load reports, groups and zones | done |
-| 4f | connection manager: `$goaway`, node pool, finding addresses, lasting peers | `$goaway` and node pool done; rest open |
+| 4f | connection manager: `$goaway`, node pool, finding addresses, lasting peers | `$goaway`, node pool and finding addresses done; rest open |
 | 5 | desktop app, installer, signed updates, acceptance in the real app | done |
 
 The detailed progress log is in German, in [README.de.md](README.de.md#stand).
