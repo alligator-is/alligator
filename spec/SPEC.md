@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.79)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.80)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2166,7 +2166,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `seed` | ja | – | Pfad der Seed-Datei |
 | `appKey` | ja | – | 1 bis 256 Byte UTF-8 (4) |
 | `profile` | nein | `pq` | `pq` oder `classic` |
-| `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.79 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1). Ein Eintrag mit `/tls/ws` braucht `ws.tls` (sonst `conflict`) |
+| `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.79 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1). Ein Eintrag mit `/tls/ws` (auch als `/wss` geschrieben) braucht `ws.tls` (sonst `conflict` an diesem Eintrag) |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | `true` | `true` oder `false`: im LAN auf Fragen nach der verdeckten ID antworten (2). In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
@@ -2181,8 +2181,8 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `nat` | nein | `true` | NAT-Hilfe und Hole Punching (13.2, 13.4): `true` (alles), `false` (nichts) oder einzeln `{"observe", "dialback", "punch"}` mit je `true`/`false`, fehlende Einträge `true` (seit 0.78, PLANUNG Y1–Y5). `observe` bietet `node.nat.observed` an, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` und `node.nat.sync` und erlaubt Hole Punching. In der geprüften Konfiguration immer als Objekt. In `admin.config.get`, nicht in `.set` |
 | `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (13.2). In `admin.config.get`, nicht in `.set` |
 | `relay` | nein | `{"serve": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (13.3; auch über WebSocket, 2). In `admin.config.get`, nicht in `.set` |
-| `ws` | nein | `{"origins": [], "trustedProxies": [], "tls": null}` | Objekt (3.1, seit 0.79); fehlende Einträge bekommen den Standard. `origins`: höchstens 64 Origins `http://` oder `https://` mit Host und optional Port, ohne Pfad, keine doppelt, oder genau `["*"]`; leer = kein Browser. `trustedProxies`: höchstens 16 IP-Adressen oder Präfixe (`a.b.c.d/n`, `ip6/n`), keine doppelt. `tls`: `null` oder `{"cert": pfad, "key": pfad}` mit PEM-Dateien. In `admin.config.get`, nicht in `.set` |
-| `proxy` | nein | `null` | HTTP-Proxy für ausgehende Verbindungen (3.1, seit 0.79): `null` = aus den Umgebungsvariablen `HTTPS_PROXY`/`HTTP_PROXY` mit `NO_PROXY`, `false` = keiner, oder `http://host:port` (sichtbares ASCII, höchstens 256 Zeichen). In `admin.config.get`, nicht in `.set` |
+| `ws` | nein | `{"origins": [], "trustedProxies": [], "tls": null}` | Objekt (3.1, seit 0.79); fehlende Einträge bekommen den Standard. `origins`: höchstens 64 Origins `http://` oder `https://` mit Host und optional Port, ohne Pfad, keine doppelt, oder genau `["*"]`; leer = kein Browser. `trustedProxies`: höchstens 16 IP-Adressen oder Präfixe (`a.b.c.d/n`, `ip6/n`), keine doppelt. `tls`: `null` oder `{"cert": pfad, "key": pfad}` mit PEM-Dateien, beide nicht leer. Seit 0.80 genauer: Host wie in 2 (DNS-Name, IPv4 oder `[IPv6]`), Port 1–65535 ohne führende Null, Präfixlänge 0–32 bzw. 0–128 ohne führende Null; Einträge bleiben, wie sie geschrieben sind, und „doppelt“ heißt gleicher Text (der Knoten vergleicht `Origin` ebenso als Text, 3.1). In `admin.config.get`, nicht in `.set` |
+| `proxy` | nein | `null` | HTTP-Proxy für ausgehende Verbindungen (3.1, seit 0.79): `null` = aus den Umgebungsvariablen `HTTPS_PROXY`/`HTTP_PROXY` mit `NO_PROXY`, `false` = keiner, oder `http://host:port` (sichtbares ASCII, höchstens 256 Zeichen; Host und Port wie bei `ws.origins`, seit 0.80 ausdrücklich ohne Benutzer und ohne Pfad). In `admin.config.get`, nicht in `.set` |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
 
 | Grenze | Standard | Bereich | | Grenze | Standard | Bereich |
@@ -3190,9 +3190,10 @@ Im Code geprüft (Phase 2, 2026-12-20):
 - Fuzzing (2.7): Go fuzzt abdeckungsgesteuert mit `go test -fuzz`; TS und Rust nutzen
   einen kleinen eigenen Mutator mit festem Startwert, ohne zusätzliche Pakete.
   `cargo-fuzz` braucht Rust nightly und libFuzzer und läuft unter Windows nur
-  experimentell. Kein Fehler in 6 Zielen (CBOR, Frames, HELLO, Manifest, Peer-ID,
-  Automat). Alle drei Sprachen entscheiden die 833 Eingaben aus dem Go-Korpus gleich
-  (`vectors/fuzz-corpus.json`).
+  experimentell. Kein Fehler in 7 Zielen (CBOR, Frames, HELLO, Manifest, Peer-ID,
+  Automat, seit 0.80 Multiaddr nur in Go). Alle drei Sprachen entscheiden die 1010
+  Eingaben aus dem Go-Korpus gleich (`vectors/fuzz-corpus.json`; fehlt für ein Ziel der
+  lokale Korpus, behält `go run ./cmd/fuzzcorpus` dessen bisherige Einträge).
 - Für eine spätere CI unter Linux: Race-Detektor (Go), `cargo-fuzz` für Rust, nachts
   10 min pro Fuzz-Ziel und Sprache, danach `vectors/fuzz-corpus.json` neu erzeugen
   (`go run ./cmd/fuzzcorpus`).
@@ -4028,9 +4029,6 @@ Noch offen:
 - Hole Punching: Erfolgsquote mit TCP außerhalb der Testumgebung (echte Router,
   Mobilfunk), auch für den reinen Wähl-Modus in TS (seit 0.77).
 - Multiaddr-Code `0x300003` (`alg-relay`) registrieren.
-- WebSocket (seit 0.79): Vektoren für `tls`, `ws`, `http-path` und die Kurzform `/wss` in
-  `multiaddr.json` sowie für `listen`, `ws` und `proxy` in `config.json` kommen mit der
-  Umsetzung (PLANUNG WS.2), damit bis dahin alle Tests grün bleiben.
 - YubiKey: ob sich Biscuit-Blöcke mit einem Ed25519-Schlüssel auf dem YubiKey
   signieren lassen.
 
@@ -4224,6 +4222,16 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.79 → 0.80 (WebSocket: Adressen und Konfiguration umgesetzt, PLANUNG WS.2)
+
+- **11.4**: `ws.origins`, `ws.trustedProxies` und `proxy` genauer: Host wie in 2, Port
+  1–65535 und Präfixlänge ohne führende Null, Einträge als Text verglichen, `proxy` ohne
+  Benutzer und Pfad, `ws.tls.cert`/`.key` nicht leer; `conflict` steht am `listen`-Eintrag
+  mit `/tls/ws` bzw. `/wss` (PLANUNG WSB3).
+- **A.5**: Vektoren sind da: `multiaddr.json` (neues Feld `ws`: Netz und URL nach 3.1),
+  `config.json` (`listen` mit WebSocket, `ws`, `proxy`), `fuzz-corpus.json` (neues Ziel
+  `multiaddr`, Go-Fuzz-Ziel `FuzzMultiaddr`); der Punkt ist erledigt.
 
 ### 0.78 → 0.79 (WebSocket-Transport festgelegt, PLANUNG WS.0)
 

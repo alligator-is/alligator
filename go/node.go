@@ -175,10 +175,13 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if handler == 0 {
 		handler = -1
 	}
-	listen := make([]string, len(c.Listen))
+	listen := []string{}
 	var listenMa [][]byte
-	for i, m := range c.Listen {
-		listen[i] = ListenHostPort(m)
+	for _, m := range c.Listen {
+		if IsWSListen(m) {
+			continue // WebSocket entries (3.1) only from WS.4 on
+		}
+		listen = append(listen, ListenHostPort(m))
 		if b, err := ParseMultiaddr(m); err == nil {
 			listenMa = append(listenMa, b)
 		}

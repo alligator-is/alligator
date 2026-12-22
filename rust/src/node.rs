@@ -223,6 +223,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         listen: c
             .listen
             .iter()
+            .filter(|m| !crate::config::is_ws_listen(m)) // only from WS.5 on
             .filter_map(|m| listen_host_port(m))
             .collect(),
         lookup: {
@@ -234,7 +235,14 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
             };
             let announce = match &c.announce {
                 Some(a) => parse(a),
-                None => crate::lookup::publishable_addrs(&parse(&c.listen)),
+                // WebSocket entries (3.1) only from WS.5 on
+                None => crate::lookup::publishable_addrs(&parse(
+                    &c.listen
+                        .iter()
+                        .filter(|m| !crate::config::is_ws_listen(m))
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                )),
             };
             let id = create_identity(seed, profile).map_err(|e| e.to_string())?;
             crate::lookup::create_lookup(id, crate::addrrecord::create_address_book(0), announce, 0)

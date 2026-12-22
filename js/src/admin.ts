@@ -313,6 +313,8 @@ export function configValue(c: NodeConfigFile): Value {
 		pkarr: c.pkarr,
 		load: c.load,
 		hw: c.hw === null ? null : hwValue(c.hw),
+		ws: { origins: c.ws.origins, trustedProxies: c.ws.trustedProxies, tls: c.ws.tls === null ? null : { ...c.ws.tls } },
+		proxy: c.proxy,
 	};
 }
 

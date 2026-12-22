@@ -2,6 +2,7 @@
   "comment": [
     "Alligator v2, SPEC section 2 (multiaddr). Generated with go/cmd/vectors.",
     "valid: text is canonical; ParseMultiaddr(text) = hex and MultiaddrText(hex) = text. dial: network and address to dial (tcp, tcp4, tcp6, unix), empty = not dialable.",
+    "ws (WebSocket addresses only, SPEC 3.1): network of the TCP connection (tcp, tcp4, tcp6) and the URL.",
     "aliases: text is accepted and canonically yields canonical.",
     "invalid_texts and invalid_bytes MUST be rejected; reason is only a hint."
   ],
@@ -100,6 +101,63 @@
       "text": "/ip4/192.0.2.1/tcp/4100/alg-relay/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa",
       "hex": "04c00002010610048380c00122ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
       "dial": ""
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/4101/ws",
+      "hex": "047f000001061005dd03",
+      "dial": "",
+      "ws": "tcp ws://127.0.0.1:4101/"
+    },
+    {
+      "text": "/ip6/::1/tcp/8080/ws",
+      "hex": "2900000000000000000000000000000001061f90dd03",
+      "dial": "",
+      "ws": "tcp ws://[::1]:8080/"
+    },
+    {
+      "text": "/dns/example.org/tcp/443/tls/ws",
+      "hex": "350b6578616d706c652e6f72670601bbc003dd03",
+      "dial": "",
+      "ws": "tcp wss://example.org:443/"
+    },
+    {
+      "text": "/dns4/example.org/tcp/443/tls/ws/http-path/alligator",
+      "hex": "360b6578616d706c652e6f72670601bbc003dd03e10309616c6c696761746f72",
+      "dial": "",
+      "ws": "tcp4 wss://example.org:443/alligator"
+    },
+    {
+      "text": "/dns6/example.org/tcp/80/ws/http-path/a%2Fb-c.d_e~f",
+      "hex": "370b6578616d706c652e6f7267060050dd03e1030b612f622d632e645f657e66",
+      "dial": "",
+      "ws": "tcp6 ws://example.org:80/a/b-c.d_e~f"
+    },
+    {
+      "text": "/ip4/192.0.2.7/tcp/443/tls/ws/http-path/v2",
+      "hex": "04c00002070601bbc003dd03e103027632",
+      "dial": "",
+      "ws": "tcp wss://192.0.2.7:443/v2"
+    },
+    {
+      "text": "/dns/example.org/tcp/443/tls/ws/http-path/pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+      "hex": "350b6578616d706c652e6f72670601bbc003dd03e103800270707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070707070",
+      "dial": "",
+      "ws": "tcp wss://example.org:443/pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp"
+    },
+    {
+      "text": "/dns/relay.example.org/tcp/443/tls/ws/alg-relay/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa",
+      "hex": "351172656c61792e6578616d706c652e6f72670601bbc003dd038380c00122ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "dial": ""
+    },
+    {
+      "text": "/ip4/192.0.2.1/tcp/80/ws/http-path/relay/alg-relay/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa",
+      "hex": "04c0000201060050dd03e1030572656c61798380c00122ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "dial": ""
+    },
+    {
+      "text": "/unix/tmp/x/ws",
+      "hex": "9003092f746d702f782f7773",
+      "dial": "unix /tmp/x/ws"
     }
   ],
   "aliases": [
@@ -138,6 +196,18 @@
     {
       "text": "/alg-relay/B5UAQHIIHX7Z44EF6DVYN2GHHJPAJSZ7E2YYJXJINL4O5ZBTECJKTDOA",
       "canonical": "/alg-relay/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa"
+    },
+    {
+      "text": "/dns/example.org/tcp/443/wss",
+      "canonical": "/dns/example.org/tcp/443/tls/ws"
+    },
+    {
+      "text": "/dns/example.org/tcp/443/wss/http-path/a%2fb",
+      "canonical": "/dns/example.org/tcp/443/tls/ws/http-path/a%2Fb"
+    },
+    {
+      "text": "/ip4/192.0.2.1/tcp/443/wss/alg-relay/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa",
+      "canonical": "/ip4/192.0.2.1/tcp/443/tls/ws/alg-relay/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa"
     }
   ],
   "invalid_texts": [
@@ -284,6 +354,90 @@
     {
       "text": "/alg-relay/bnotapeerid",
       "reason": "not a peer ID"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/4101/tls",
+      "reason": "tls without ws"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/4101/tls/tls/ws",
+      "reason": "tls twice"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/4101/ws/ws",
+      "reason": "ws twice"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tls/ws",
+      "reason": "tls not after tcp"
+    },
+    {
+      "text": "/ip4/127.0.0.1/ws",
+      "reason": "ws not after tcp or tls"
+    },
+    {
+      "text": "/ws",
+      "reason": "ws alone"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/tls",
+      "reason": "tls after ws"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/http-path/a",
+      "reason": "http-path without ws"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/http-path/a/http-path/b",
+      "reason": "http-path twice"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/http-path",
+      "reason": "http-path without value"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/http-path/",
+      "reason": "http-path empty"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/http-path/%2Fa",
+      "reason": "http-path with / at the start"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/http-path/a%2F",
+      "reason": "http-path with / at the end"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/http-path/a%2F%2Fb",
+      "reason": "http-path with //"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/http-path/a%2F..%2Fb",
+      "reason": "http-path with .."
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/http-path/.",
+      "reason": "http-path ."
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/http-path/a%20b",
+      "reason": "http-path with another escape"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/http-path/a?b",
+      "reason": "http-path with ?"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/ws/http-path/ppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+      "reason": "http-path longer than 256"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/WS",
+      "reason": "upper case WS"
+    },
+    {
+      "text": "/ip4/127.0.0.1/tcp/1/wss/ws",
+      "reason": "ws twice after wss"
     }
   ],
   "invalid_bytes": [
@@ -362,6 +516,38 @@
     {
       "hex": "04060400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000",
       "reason": "longer than 512 bytes"
+    },
+    {
+      "hex": "047f000001060fa5de03",
+      "reason": "wss (0x01de) is unknown in binary"
+    },
+    {
+      "hex": "047f000001060fa5c003",
+      "reason": "tls without ws"
+    },
+    {
+      "hex": "047f000001060fa5dd03dd03",
+      "reason": "ws twice"
+    },
+    {
+      "hex": "047f000001c003dd03",
+      "reason": "tls not after tcp"
+    },
+    {
+      "hex": "047f000001060fa5dd03e10300",
+      "reason": "http-path empty"
+    },
+    {
+      "hex": "047f000001060fa5dd03e103022f61",
+      "reason": "http-path with / at the start"
+    },
+    {
+      "hex": "047f000001060fa5dd03e103026125",
+      "reason": "http-path with %"
+    },
+    {
+      "hex": "047f000001060fa5e1030161",
+      "reason": "http-path without ws"
     }
   ]
 }

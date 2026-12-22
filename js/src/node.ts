@@ -13,7 +13,7 @@ import { createAuditLog, startAuditTimer } from "./audit.ts";
 import { addOwnRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
-import { type AccessFact, listenHostPort, type LoadedNode } from "./config.ts";
+import { type AccessFact, isWsListen, listenHostPort, type LoadedNode } from "./config.ts";
 import { createIdentity, type Identity } from "./identity.ts";
 import type { Limits } from "./limits.ts";
 import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
@@ -114,7 +114,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	const audit = createAuditLog({ dir: join(dir, "audit") });
 	startAuditTimer(audit); // retention daily even without new entries (14.3)
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)
-	const announce = c.announce ? c.announce.map(parseMultiaddr) : publishableAddrs(c.listen.map(parseMultiaddr));
+	const announce = c.announce ? c.announce.map(parseMultiaddr) : publishableAddrs(c.listen.filter((x) => !isWsListen(x)).map(parseMultiaddr));
 	const lookup = createLookup(identity, createAddressBook(), announce);
 	return {
 		identity,
@@ -131,7 +131,8 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 			handlerTimeoutMs: l.handlerTimeoutS * 1000,
 			tokens: held,
 		},
-		listen: c.listen.map(listenHostPort),
+		// WebSocket entries (3.1) only from WS.3 on
+		listen: c.listen.filter((x) => !isWsListen(x)).map(listenHostPort),
 		roots,
 		path: n.path,
 		authorizer,

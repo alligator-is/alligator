@@ -13,7 +13,7 @@ import type { Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { MAX_METADATA_LEVEL } from "./hello.ts";
 import type { Profile } from "./identity.ts";
-import { dialTarget, parseMultiaddr, relayBase } from "./multiaddr.ts";
+import { dialTarget, parseMultiaddr, relayBase, webSocketTarget } from "./multiaddr.ts";
 import { NAME_PATTERN, parseRootIdText, rootIdProfile, rootIdText } from "./roots.ts";
 
 export type NodeLimits = {
@@ -43,7 +43,7 @@ export type NodeConfigFile = {
 	seed: string;
 	appKey: string;
 	profile: Profile;
-	/** Multiaddr text, e.g. `/ip4/0.0.0.0/tcp/4100`. */
+	/** Multiaddr text, e.g. `/ip4/0.0.0.0/tcp/4100` or `/ip4/0.0.0.0/tcp/443/tls/ws` (3.1). */
 	listen: string[];
 	/**
 	 * Addresses of the own record (SPEC 2, 11.4), multiaddr text, at most 16; `null` = the
@@ -84,7 +84,26 @@ export type NodeConfigFile = {
 	relay: { serve: boolean; use: string[] };
 	/** Equipment for `node.load.*` (13.5); `null` = none given. */
 	hw: Hw | null;
+	/** WebSocket (3.1): allowed browser origins, trusted proxies, TLS when listening. */
+	ws: WsConfig;
+	/** HTTP proxy for outgoing connections (3.1): `null` = from the environment, `false` = none. */
+	proxy: string | false | null;
 };
+
+/** `"ws"` in node.json (SPEC 3.1, 11.4). */
+export type WsConfig = {
+	/** Origins allowed for browsers; `["*"]` = all; empty = no browser. */
+	origins: string[];
+	/** IP addresses or prefixes whose `Forwarded`/`X-Forwarded-For` is believed. */
+	trustedProxies: string[];
+	/** Certificate and key (PEM, paths relative to node.json) for `/tls/ws` when listening. */
+	tls: { cert: string; key: string } | null;
+};
+
+/** At most this many origins in `ws.origins`. */
+export const MAX_WS_ORIGINS = 64;
+/** At most this many entries in `ws.trustedProxies`. */
+export const MAX_TRUSTED_PROXIES = 16;
 
 /** Default, minimum and maximum of each limit (default = recommendation from SPEC 9.2). */
 export const LIMIT_RANGES: Record<keyof NodeLimits, [number, number, number]> = {
@@ -130,7 +149,58 @@ export function isRelayUrl(s: string): boolean {
 	return true;
 }
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "portMapping", "relay", "hw"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "load", "nat", "portMapping", "relay", "hw", "ws", "proxy"];
+
+/** Whether a multiaddr parses (helper for host checks with the rules from SPEC 2). */
+function parses(ma: string): boolean {
+	try {
+		parseMultiaddr(ma);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** Host in a URL: DNS name, IPv4 or `[IPv6]` (rules of SPEC 2). */
+function isUrlHost(h: string): boolean {
+	if (h.startsWith("[") && h.endsWith("]")) return parses(`/ip6/${h.slice(1, -1)}`);
+	if (h.includes("/") || h.includes(":")) return false;
+	return /^[0-9.]+$/.test(h) ? parses(`/ip4/${h}`) : parses(`/dns/${h}`);
+}
+
+/** Port 1 to 65535, decimal without leading zeros. */
+function isUrlPort(p: string): boolean {
+	return /^[1-9][0-9]{0,4}$/.test(p) && Number(p) <= 65535;
+}
+
+/** Splits `host[:port]` (IPv6 in brackets); `undefined` if malformed. */
+function hostPort(s: string): { host: string; port?: string } | undefined {
+	const m = /^(\[[^\]]*\]|[^:[\]]*)(?::([^:]*))?$/.exec(s);
+	return m ? { host: m[1]!, port: m[2] } : undefined;
+}
+
+/** Origin for `ws.origins`: `http://` or `https://`, a host, optional port, no path (3.1). */
+export function isOrigin(s: string): boolean {
+	const rest = s.startsWith("https://") ? s.slice(8) : s.startsWith("http://") ? s.slice(7) : undefined;
+	const hp = rest === undefined ? undefined : hostPort(rest);
+	return !!hp && isUrlHost(hp.host) && (hp.port === undefined || isUrlPort(hp.port));
+}
+
+/** Entry of `ws.trustedProxies`: IP address or prefix `a.b.c.d/n`, `ip6/n`. */
+export function isTrustedProxy(s: string): boolean {
+	const [addr = "", bits, more] = s.split("/");
+	if (more !== undefined) return false;
+	const v6 = addr.includes(":");
+	if (!parses(v6 ? `/ip6/${addr}` : `/ip4/${addr}`)) return false;
+	return bits === undefined || (/^(0|[1-9][0-9]{0,2})$/.test(bits) && Number(bits) <= (v6 ? 128 : 32));
+}
+
+/** `proxy`: `http://host:port`, visible ASCII, at most 256 characters (3.1). */
+export function isProxyUrl(s: string): boolean {
+	if (!s.startsWith("http://") || s.length > 256 || !/^[\x21-\x7e]+$/.test(s)) return false;
+	const hp = hostPort(s.slice(7));
+	return !!hp && isUrlHost(hp.host) && hp.port !== undefined && isUrlPort(hp.port);
+}
 
 /** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
@@ -139,10 +209,29 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const utf8Length = (s: string) => new TextEncoder().encode(s).length;
 
 
-/** Multiaddr text to listen on: `/ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>` (same rules as `parseMultiaddr`, SPEC 2). */
+/**
+ * Multiaddr text to listen on: `/ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>`, optionally followed
+ * by `/ws` or `/tls/ws` and `/http-path/<p>` (same rules as `parseMultiaddr`, SPEC 2, 3.1).
+ */
 export function isListenAddr(s: string): boolean {
 	try {
-		return dialTarget(parseMultiaddr(s)).network !== "unix";
+		const b = parseMultiaddr(s);
+		try {
+			webSocketTarget(b);
+			return true;
+		} catch {
+			return dialTarget(b).network !== "unix";
+		}
+	} catch {
+		return false;
+	}
+}
+
+/** Whether an address from `listen` is a WebSocket address (3.1). */
+export function isWsListen(s: string): boolean {
+	try {
+		webSocketTarget(parseMultiaddr(s));
+		return true;
 	} catch {
 		return false;
 	}
@@ -341,6 +430,18 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 			}
 	}
 	const nat = natConfig(raw.nat, add);
+	const ws = wsConfig(raw.ws, add);
+	listen.forEach((s, i) => {
+		if (!isWsListen(s)) return;
+		if (ws.tls === null && webSocketTarget(parseMultiaddr(s)).tls) add(`listen[${i}]`, "conflict", `${s} needs "ws.tls" (certificate and key)`);
+	});
+	let proxy: string | false | null = null;
+	if (raw.proxy !== undefined && raw.proxy !== null) {
+		if (raw.proxy === false) proxy = false;
+		else if (typeof raw.proxy !== "string") add("proxy", "type", "\"proxy\" must be null, false or a URL");
+		else if (!isProxyUrl(raw.proxy)) add("proxy", "format", `not a proxy URL: ${raw.proxy} (http://host:port)`);
+		else proxy = raw.proxy;
+	}
 	let portMapping = false;
 	if (raw.portMapping !== undefined) {
 		if (typeof raw.portMapping !== "boolean") add("portMapping", "type", "\"portMapping\" must be true or false");
@@ -389,7 +490,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, nat, portMapping, relay, hw }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, mdns, pkarr, load, nat, portMapping, relay, hw, ws, proxy }, issues };
 }
 
 // ---------------------------------------------------------------------------
@@ -546,6 +647,57 @@ function natConfig(v: unknown, add: (path: string, code: IssueCode, message: str
 		else nat[k as keyof NatConfig] = x;
 	}
 	return nat;
+}
+
+/** `"ws"`: object with `origins`, `trustedProxies` and `tls`; missing entries get the default (3.1, 11.4). */
+function wsConfig(v: unknown, add: (path: string, code: IssueCode, message: string) => unknown): WsConfig {
+	const ws: WsConfig = { origins: [], trustedProxies: [], tls: null };
+	if (v === undefined || v === null) return ws;
+	if (typeof v !== "object" || Array.isArray(v)) {
+		add("ws", "type", "\"ws\" must be an object");
+		return ws;
+	}
+	const strings = (key: "origins" | "trustedProxies", max: number, ok: (s: string) => boolean, what: string): string[] => {
+		const x = (v as Record<string, unknown>)[key];
+		const out: string[] = [];
+		if (x === undefined) return out;
+		if (!Array.isArray(x)) {
+			add(`ws.${key}`, "type", `"ws.${key}" must be a list`);
+			return out;
+		}
+		x.forEach((e, i) => {
+			const path = `ws.${key}[${i}]`;
+			if (typeof e !== "string") return add(path, "type", "entry must be a string");
+			if (key === "origins" && e === "*") {
+				if (x.length !== 1) return add(path, "format", "\"*\" only alone");
+			} else if (!ok(e)) return add(path, "format", `not ${what}: ${e}`);
+			if (out.includes(e)) return add(path, "duplicate", "entry appears twice in the list");
+			out.push(e);
+		});
+		if (x.length > max) add(`ws.${key}`, "range", `at most ${max} entries`);
+		return out;
+	};
+	for (const k of Object.keys(v)) if (!["origins", "trustedProxies", "tls"].includes(k)) add(`ws.${k}`, "unknown", `unknown key "${k}"`);
+	ws.origins = strings("origins", MAX_WS_ORIGINS, isOrigin, "an origin (http:// or https://, host, optional port)");
+	ws.trustedProxies = strings("trustedProxies", MAX_TRUSTED_PROXIES, isTrustedProxy, "an IP address or prefix");
+	const t = (v as Record<string, unknown>).tls;
+	if (t !== undefined && t !== null) {
+		if (typeof t !== "object" || Array.isArray(t)) add("ws.tls", "type", "\"ws.tls\" must be null or an object");
+		else {
+			// Also with errors in it: then there is no configuration, and listen gets no conflict.
+			const tls = { cert: "", key: "" };
+			for (const k of Object.keys(t)) if (k !== "cert" && k !== "key") add(`ws.tls.${k}`, "unknown", `unknown key "${k}"`);
+			for (const k of ["cert", "key"] as const) {
+				const x = (t as Record<string, unknown>)[k];
+				if (x === undefined) add(`ws.tls.${k}`, "missing", `"ws.tls.${k}" is missing`);
+				else if (typeof x !== "string") add(`ws.tls.${k}`, "type", `"ws.tls.${k}" must be a string`);
+				else if (x === "") add(`ws.tls.${k}`, "format", "path is empty");
+				else tls[k] = x;
+			}
+			ws.tls = tls;
+		}
+	}
+	return ws;
 }
 
 /** At most this many relays in `"relay": {"use"}` (PLANUNG U1). */
