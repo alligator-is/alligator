@@ -5,12 +5,14 @@
 pub mod admin;
 pub mod autostart;
 pub mod backup;
+pub mod deeplink;
+pub mod invites;
 pub mod runner;
 pub mod signing;
 pub mod tray;
 pub mod updater;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use admin::{AppError, Connections, TargetInput};
 use runner::{InitInput, Runner, StartInput};
@@ -298,6 +300,61 @@ fn qr_text(text: String) -> String {
 }
 
 #[tauri::command]
+fn invite_inspect(text: String, own: Option<String>) -> Result<String, AppError> {
+    invites::invite_inspect(&text, own.as_deref())
+}
+
+#[tauri::command]
+fn held_info(node: String, token_ref: String) -> Result<String, AppError> {
+    invites::held_info(&node, &token_ref)
+}
+
+/// Links `alligator://…` for the UI: one from the start or from a later start (deep link), and
+/// where the UI wants them.
+#[derive(Default)]
+pub struct Links {
+    pending: Mutex<Vec<String>>,
+    watcher: Mutex<Option<Channel<String>>>,
+}
+
+impl Links {
+    /// Hands a link to the UI, or keeps it until the UI watches.
+    pub fn push(&self, link: String) {
+        let w = self.watcher.lock().unwrap();
+        match w.as_ref() {
+            Some(ch) if ch.send(link.clone()).is_ok() => {}
+            _ => self.pending.lock().unwrap().push(link),
+        }
+    }
+}
+
+/// The UI watches for links: kept ones come at once, later ones as they arrive.
+#[tauri::command]
+fn link_watch(links: State<'_, Arc<Links>>, on_link: Channel<String>) {
+    // the same lock order as `push`: no link is lost in between
+    let mut w = links.watcher.lock().unwrap();
+    for l in std::mem::take(&mut *links.pending.lock().unwrap()) {
+        let _ = on_link.send(l);
+    }
+    *w = Some(on_link);
+}
+
+/// The UI brings the window to the front (a redemption waits for the person, PLANUNG 68.6).
+#[tauri::command]
+fn window_front(app: tauri::AppHandle) {
+    bring_to_front(&app);
+}
+
+/// Shows the main window in front (a link arrived, a redemption waits).
+fn bring_to_front(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+#[tauri::command]
 async fn node_start(runner: State<'_, Runner>, input: StartInput) -> Result<String, AppError> {
     runner::node_start(&runner, input).await
 }
@@ -490,6 +547,30 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
+            // a link (deep link): to the app already running for this user, if there is one
+            let link = deeplink::link_arg(std::env::args());
+            if let Some(l) = &link
+                && deeplink::forward(&dir, l)
+            {
+                std::process::exit(0);
+            }
+            let links = Arc::new(Links::default());
+            if let Some(l) = link {
+                links.push(l);
+            }
+            let (handle, keep) = (app.handle().clone(), links.clone());
+            if let Err(e) = deeplink::serve(&dir, move |l| {
+                keep.push(l);
+                bring_to_front(&handle);
+            }) {
+                eprintln!("links: {e}");
+            }
+            if let Ok(exe) = std::env::current_exe()
+                && let Err(e) = deeplink::register(deeplink::SCHEME, &exe)
+            {
+                eprintln!("scheme {}: {e}", deeplink::SCHEME);
+            }
+            app.manage(links);
             let seed =
                 admin::load_identity(&dir).map_err(|e| format!("{}: {:?}", e.code, e.params))?;
             app.manage(admin::create_connections(seed));
@@ -559,6 +640,10 @@ pub fn run() {
             ticket_create,
             ticket_inspect,
             qr_text,
+            invite_inspect,
+            held_info,
+            link_watch,
+            window_front,
             node_start,
             node_stop,
             node_list,

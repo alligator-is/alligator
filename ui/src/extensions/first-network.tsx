@@ -8,7 +8,7 @@ import {
 	Body1, Button, Caption1, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field,
 	makeStyles, Radio, RadioGroup, Spinner, Switch, Text, tokens,
 } from "@fluentui/react-components"
-import { ArrowUndoRegular, CheckmarkCircleFilled, CheckmarkCircleRegular, ChevronDownRegular, ChevronRightRegular, CircleRegular, DismissCircleRegular, PrintRegular, SaveRegular } from "@fluentui/react-icons"
+import { ArrowUndoRegular, CheckmarkCircleFilled, CheckmarkCircleRegular, ChevronDownRegular, ChevronRightRegular, CircleRegular, DismissCircleRegular, PrintRegular, SaveRegular, TicketDiagonalRegular } from "@fluentui/react-icons"
 import { generatePassphrase, PASSPHRASE_MIN } from "../services/passphrase.ts"
 import { printSheet } from "../services/emergency-sheet.ts"
 import { defineService, type IDisposable } from "../core/service-container.ts"
@@ -26,6 +26,7 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { IdText, SecretInput, SecretText } from "./node-view.tsx"
 import { PathInput } from "./path-input.tsx"
+import { joinOpen } from "./invites-view.tsx"
 
 const open = createStore(false)
 
@@ -277,6 +278,7 @@ function Wizard() {
 				</div>
 			) : null}
 			<Button className={styles.more} appearance="transparent" size="small" icon={<ArrowUndoRegular />} onClick={() => setMode("restore")}>{t("wizard.toRestore")}</Button>
+			<Button className={styles.more} appearance="transparent" size="small" icon={<TicketDiagonalRegular />} onClick={() => { close(); joinOpen.set({}) }} data-action="join">{t("wizard.join")}</Button>
 		</div>
 	)
 	const progress = (

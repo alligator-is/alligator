@@ -7,8 +7,9 @@ import { useEffect, useMemo, useState, type ReactNode } from "react"
 import {
 	Badge, Body1, Button, Caption1, makeStyles, mergeClasses, shorthands, Subtitle1, Subtitle2, Text, Title3, tokens,
 } from "@fluentui/react-components"
-import { ArrowRightRegular, BoardRegular, ErrorCircleRegular, GridRegular, PersonAddRegular, PlayRegular, PlugConnectedRegular, QrCodeRegular, ServerRegular, SparkleRegular, WarningRegular } from "@fluentui/react-icons"
+import { ArrowRightRegular, BoardRegular, ErrorCircleRegular, GridRegular, PersonAddRegular, PlayRegular, PlugConnectedRegular, QrCodeRegular, ServerRegular, SparkleRegular, TicketDiagonalRegular, WarningRegular } from "@fluentui/react-icons"
 import { nodesPane } from "./nodes-panel.tsx"
+import { acceptOpen, inviteOpen, joinOpen } from "./invites-view.tsx"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
 	CommandServiceIdentity, MetricsServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
@@ -339,8 +340,9 @@ function Actions() {
 	const open = useOpen()
 	const items = [
 		{ key: "add", icon: <ServerRegular fontSize={28} />, title: t("overview.action.add"), text: t("overview.action.addText"), go: () => open.pane("new") },
+		{ key: "invite", icon: <PersonAddRegular fontSize={28} />, title: t("overview.action.invite"), text: t("overview.action.inviteText"), go: () => inviteOpen.set({}) },
+		{ key: "accept", icon: <TicketDiagonalRegular fontSize={28} />, title: t("accept.title"), text: t("overview.action.acceptText"), go: () => acceptOpen.set({}) },
 		{ key: "connect", icon: <PlugConnectedRegular fontSize={28} />, title: t("overview.action.connect"), text: t("overview.action.connectText"), go: () => open.pane("connect") },
-		{ key: "invite", icon: <PersonAddRegular fontSize={28} />, title: t("overview.action.invite"), text: t("overview.action.inviteText"), go: () => open.workspace("access") },
 		{ key: "ticket", icon: <QrCodeRegular fontSize={28} />, title: t("overview.action.ticket"), text: t("overview.action.ticketText"), go: () => ticketDialog.set(true) },
 	]
 	return (
@@ -369,6 +371,7 @@ function Empty() {
 			<Body1>{t("overview.empty.text")}</Body1>
 			<div className={styles.emptyActions}>
 				{wizard ? <Button appearance="primary" size="large" icon={<SparkleRegular />} onClick={wizard}>{t("wizard.open")}</Button> : null}
+				<Button size="large" icon={<TicketDiagonalRegular />} onClick={() => joinOpen.set({})} data-action="join">{t("wizard.join")}</Button>
 			</div>
 			<Actions />
 		</div>
@@ -548,9 +551,9 @@ function NextCard({ list }: { list: Warning[] }) {
 	const open = useOpen()
 	const tasks = [
 		{ key: "try", icon: <PlayRegular />, text: t("overview.action.try"), go: () => open.workspace("network") },
-		{ key: "connect", icon: <PlugConnectedRegular />, text: t("overview.action.connect"), go: () => open.pane("connect") },
+		{ key: "invite", icon: <PersonAddRegular />, text: t("overview.action.invite"), go: () => inviteOpen.set({}) },
+		{ key: "accept", icon: <TicketDiagonalRegular />, text: t("accept.title"), go: () => acceptOpen.set({}) },
 		{ key: "add", icon: <ServerRegular />, text: t("overview.action.add"), go: () => open.pane("new") },
-		{ key: "invite", icon: <PersonAddRegular />, text: t("overview.action.invite"), go: () => open.workspace("access") },
 	]
 	return (
 		<section className={styles.card} aria-label={t("overview.next")} data-overview-next="">
@@ -749,7 +752,7 @@ export function OverviewView() {
 				<span className={styles.grow} />
 				{wizard ? <Button size="small" appearance="subtle" icon={<SparkleRegular />} onClick={wizard}>{t("wizard.open")}</Button> : null}
 				<Button size="small" icon={<QrCodeRegular />} onClick={() => ticketDialog.set(true)}>{t("center.qrTicket")}</Button>
-				<Button size="small" icon={<PersonAddRegular />} onClick={() => open.workspace("access")}>{t("overview.action.invite")}</Button>
+				<Button size="small" icon={<PersonAddRegular />} onClick={() => inviteOpen.set({})}>{t("overview.action.invite")}</Button>
 			</div>
 			<div className={styles.tiles}>
 				<Tile label={t("overview.tile.connected")} value={c.connected} hint={t("overview.tile.connectedHint", { local: c.local, network: c.network })} />

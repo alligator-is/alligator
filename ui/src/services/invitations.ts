@@ -1,0 +1,209 @@
+/**
+ * Invitations `ali1…` in the app (SPEC 2, 11.1; PLANUNG 68.6, step 4c.8), the pure parts: what the dialog
+ * "Jemanden einladen" sends to `admin.invites.create`, the list of `admin.invites.ls` in plain terms, the waiting
+ * redemptions of `admin.invites.pending` (live), links and the reasons an acceptance failed. The node keeps
+ * the invitations; the app never sees a code after creating (only the text it shows once).
+ */
+import type { AppError } from "../core/identities.ts"
+import { peerFromHex, peerToHex } from "./token-view.ts"
+
+/** Link form of the command and the app (EL8). */
+export const LINK_PREFIX = "alligator://invite/"
+/** How long the inviting node waits for a person (SPEC 2: at most 110 s). */
+export const CONFIRM_WINDOW_MS = 110_000
+
+/** Validity of an invitation to choose (PLANUNG 68.6: 15 min, 1 h, 24 h, 7 days), in seconds. */
+export const EXPIRY_CHOICES = [900, 3600, 86_400, 604_800] as const
+/** Validity of the token from an invitation (`validS`, 1 h to 90 days), in seconds. */
+export const VALID_CHOICES = [86_400, 604_800, 2_592_000, 7_776_000] as const
+/** Uses of one invitation (EL5: 1 to 100). */
+export const USES_MAX = 100
+
+/** `invite` of `node.json` from `admin.config.get` (SPEC 11.4); null: invitations off. */
+export type InviteConfig = { groups: string[], confirm: boolean } | null
+
+/** The form of the dialog "Jemanden einladen". */
+export type InviteForm = {
+	groups: string[]
+	uses: number
+	expiresS: number
+	validS: number
+	confirm: boolean
+	mutual: boolean
+	/** An own device (EL23): sets `mutual`, `net` and `anywhere` at the node. */
+	device: boolean
+	/** The app key in the invitation (for a new node that joins the network). */
+	net: boolean
+	anywhere: boolean
+	label: string
+}
+
+/** A new form: one use, 24 h, 90 days; `confirm` as the node's default. */
+export function defaultForm(config: InviteConfig, device = false): InviteForm {
+	return {
+		groups: device ? [...(config?.groups ?? [])].slice(0, 4) : config?.groups.length === 1 ? [config.groups[0]!] : [],
+		uses: 1, expiresS: device ? 900 : 86_400, validS: 7_776_000, confirm: config?.confirm ?? false,
+		mutual: false, device, net: false, anywhere: false, label: "",
+	}
+}
+
+/** Why the form can't be sent yet (a text key), or undefined. */
+export function formProblem(form: InviteForm, config: InviteConfig): string | undefined {
+	if (!config) return "inv.problem.off"
+	if (form.groups.length === 0) return "inv.problem.noGroup"
+	if (form.groups.length > 4) return "inv.problem.tooManyGroups"
+	if (form.groups.some((g) => !config.groups.includes(g))) return "inv.problem.groupScope"
+	if (!Number.isInteger(form.uses) || form.uses < 1 || form.uses > USES_MAX) return "inv.problem.usesRange"
+	if (new TextEncoder().encode(form.label).length > 64) return "inv.problem.labelLong"
+	return undefined
+}
+
+/** The argument of `admin.invites.create` (`invite-create`, SPEC Anhang C): only what differs from the node's defaults. */
+export function createArg(form: InviteForm): Record<string, unknown> {
+	const arg: Record<string, unknown> = { groups: form.groups, uses: form.uses, expiresS: form.expiresS, validS: form.validS, confirm: form.confirm }
+	if (form.device) arg.device = true
+	else {
+		if (form.mutual) arg.mutual = true
+		if (form.net) arg.net = true
+		if (form.anywhere) arg.anywhere = true
+	}
+	if (form.label.trim()) arg.label = form.label.trim()
+	return arg
+}
+
+/** Result of `admin.invites.create`. */
+export type Created = { id: string, text: string, expires: number }
+
+/** The link of an invitation text (EL8). */
+export function inviteLink(text: string): string {
+	return LINK_PREFIX + text.trim()
+}
+
+/**
+ * What goes into the QR code: the link in upper case, so all of it fits the alphanumeric mode (`:` and `/`
+ * belong to it; reading ignores the case, PLANUNG IV3).
+ */
+export function qrText(text: string): string {
+	return inviteLink(text).toUpperCase()
+}
+
+/** Whether a pasted text looks like an invitation or its link (the node checks it strictly). */
+export function looksLikeInvite(text: string): boolean {
+	const t = text.trim()
+	if (!t) return false
+	const inner = t.includes("://") ? (t.includes("#") ? t.slice(t.indexOf("#") + 1) : /^https?:/i.test(t) ? "" : t.slice(t.lastIndexOf("/") + 1)) : t
+	return /^ali1[a-z2-7]+$/i.test(inner.replace(/\s+/g, ""))
+}
+
+/** Remaining time as "mm:ss", or "h:mm:ss" from one hour on; "0:00" when over. */
+export function countdown(ms: number): string {
+	const s = Math.max(0, Math.ceil(ms / 1000))
+	const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60
+	const two = (n: number) => String(n).padStart(2, "0")
+	return h > 0 ? `${h}:${two(m)}:${two(sec)}` : `${m}:${two(sec)}`
+}
+
+/** One redemption in `admin.invites.ls` (the Rust part gives bytes under `peer` as peer ID text). */
+export type Redemption = { peer: string, time: number, until: number, sas: string }
+/** One invitation of `admin.invites.ls` (`invite-info`, SPEC Anhang C). */
+export type InviteInfo = {
+	id: string, groups: string[], uses: number, expires: number, "valid-s": number, flags: number, anywhere: boolean,
+	label: string | null, created: number, redeemed: Redemption[],
+}
+/** Flag bits (SPEC 2). */
+export const FLAG_CONFIRM = 1, FLAG_MUTUAL = 2, FLAG_DEVICE = 4
+
+/** An invitation in plain terms: open (can still be redeemed), used up, or expired; and its redemptions. */
+export type InviteRow = {
+	info: InviteInfo
+	state: "open" | "used" | "expired"
+	/** Redemptions whose token still holds (until in the future), soonest end first. */
+	active: Redemption[]
+	confirm: boolean
+	mutual: boolean
+	device: boolean
+}
+
+/** The list as rows: open ones first (soonest end first), then the rest, newest first. */
+export function inviteRows(list: InviteInfo[], nowS: number): InviteRow[] {
+	const rows = list.map((info): InviteRow => ({
+		info,
+		state: info.expires <= nowS ? "expired" : info.uses === 0 ? "used" : "open",
+		active: info.redeemed.filter((r) => r.until > nowS).sort((a, b) => a.until - b.until),
+		confirm: (info.flags & FLAG_CONFIRM) !== 0,
+		mutual: (info.flags & FLAG_MUTUAL) !== 0,
+		device: (info.flags & FLAG_DEVICE) !== 0,
+	}))
+	const open = rows.filter((r) => r.state === "open").sort((a, b) => a.info.expires - b.info.expires)
+	const rest = rows.filter((r) => r.state !== "open").sort((a, b) => b.info.created - a.info.created)
+	return [...open, ...rest]
+}
+
+/** Whether `admin.invites.remove` is allowed: no redemption with a token that still holds (else revoke). */
+export function removable(row: InviteRow): boolean {
+	return row.active.length === 0
+}
+
+/** A waiting redemption of `admin.invites.pending` (`invite-pending`; peer as text, times in ms). */
+export type Pending = { id: string, peer: string, label: string | null, groups: string[], sas: string, since: number, end?: number }
+
+const key = (p: { id: string, peer: string }) => `${p.id}/${p.peer}`
+
+/** The waiting list after one item of the live stream: a new one is added, one with `end` leaves. */
+export function pendingNext(list: Pending[], item: Pending): Pending[] {
+	const rest = list.filter((p) => key(p) !== key(item))
+	return item.end !== undefined ? rest : [...rest, item].sort((a, b) => a.since - b.since)
+}
+
+/** How long a person still has to decide (the node waits at most 110 s). */
+export function pendingLeft(p: Pending, now: number): number {
+	return Math.max(0, p.since + CONFIRM_WINDOW_MS - now)
+}
+
+/** Result of `admin.invites.accept` (`invites-accept-result`; peer as text, root and ref as `hex:…`). */
+export type AcceptResult = { peer: string, root: string, ref: string, sas: string, back: boolean, device: boolean }
+
+/** An invitation read before it is redeemed (Rust part, `invite_inspect`). */
+export type InviteInspect = {
+	peer: string, profile: "pq" | "classic", addrs: string[], expires: number,
+	confirm: boolean, mutual: boolean, device: boolean, net: boolean, sas: string | null,
+}
+/** What the token from an invitation allows the node (Rust part, `held_info`). */
+export type HeldInfo = { root: string, groups: string[], expiresMs: number | null, anywhere: boolean }
+
+/**
+ * Why accepting failed, in plain terms (a text key with parameters), from the error of
+ * `admin.invites.accept` (SPEC 11.1); undefined for other errors (shown as they are).
+ */
+export function acceptProblem(e: unknown): { key: string, params?: Record<string, string> } | undefined {
+	const err = e as AppError
+	if (typeof err !== "object" || err === null || err.code !== "callFailed") return undefined
+	const code = String(err.params?.code ?? "")
+	const text = String(err.params?.text ?? "")
+	if (code === "403") return { key: "accept.refused" }
+	if (code === "429") return { key: "accept.tooMany" }
+	if (code === "404") return { key: "accept.notInviting" }
+	if (code === "503") return { key: text.includes("cannot dial") ? "accept.cannotDial" : "accept.unreachable" }
+	if (text.includes("another network")) return { key: "accept.otherNetwork" }
+	if (text.includes("invitations are off")) return { key: "accept.needsInvite" }
+	const scope = /back-groups\[(\d+)\]: scope/.exec(text)
+	if (scope) return { key: "accept.backScope" }
+	if (code === "400") return { key: "accept.bad", params: { text } }
+	if (code === "500") return { key: "accept.badAnswer", params: { text } }
+	return undefined
+}
+
+/** `invite` for `node.json` (SPEC 11.4): 1 to 16 group names, sorted, without duplicates. */
+export function inviteConfig(groups: string[], confirm: boolean): { groups: string[], confirm: boolean } {
+	return { groups: [...new Set(groups.map((g) => g.trim()).filter(Boolean))].sort().slice(0, 16), confirm }
+}
+
+/** A peer ID from a result as text form (`peer` keys come as text, other bytes as `hex:…`). */
+export function peerText(peer: string): string {
+	return peer.startsWith("hex:") ? peerFromHex(peer) : peer
+}
+
+/** A peer ID from a result as bytes argument (`hex:…`) for `admin.invites.confirm` and `.revoke`. */
+export function peerArg(peer: string): string {
+	return peer.startsWith("hex:") ? peer : peerToHex(peer) ?? peer
+}

@@ -41,6 +41,21 @@ export function peerFromHex(hex: string): string {
 	return out
 }
 
+/** Bytes of a peer ID text form (`b` + base32) as `hex:…`, for a bytes argument; undefined if it is none. */
+export function peerToHex(text: string): string | undefined {
+	const t = text.trim()
+	if (!t.startsWith("b") || t.length < 2) return undefined
+	let out = "", acc = 0, bits = 0
+	for (const c of t.slice(1)) {
+		const v = B32.indexOf(c)
+		if (v < 0) return undefined
+		acc = ((acc << 5) | v) & 0xffff
+		bits += 5
+		if (bits >= 8) { out += ((acc >>> (bits - 8)) & 255).toString(16).padStart(2, "0"); bits -= 8 }
+	}
+	return "hex:" + out
+}
+
 const strings = (text: string) => [...text.matchAll(/"([^"]*)"/g)].map((m) => m[1]!)
 const hexes = (text: string) => [...text.matchAll(/hex:([0-9a-fA-F]+)/g)].map((m) => m[1]!)
 const date = (text: string) => { const m = /\$t\s*<=?\s*(\d{4}-\d\d-\d\dT[\d:]+Z)/.exec(text); return m ? Date.parse(m[1]!) : undefined }

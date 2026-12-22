@@ -15,8 +15,10 @@ export type Guide = {
 
 export const GUIDES: Guide[] = [
 	{ id: "start", steps: ["overview", undefined, undefined, undefined, undefined], related: ["invite", "groups"] },
-	{ id: "invite", steps: [undefined, "access", undefined, undefined, undefined, undefined, "network"], related: ["connect", "groups", "revoke"] },
-	{ id: "connect", steps: ["network", undefined, undefined, "access"], related: ["invite", "check"] },
+	{ id: "invite", steps: ["access", undefined, undefined, undefined, undefined, "access"], related: ["device", "connect", "groups", "revoke"] },
+	{ id: "device", steps: ["access", undefined, "overview", undefined], related: ["invite", "connect"] },
+	{ id: "connect", steps: ["overview", undefined, undefined, undefined], related: ["invite", "device"] },
+	{ id: "manual", steps: [undefined, "access", undefined, undefined, undefined, undefined, "network"], related: ["invite", "groups", "check", "revoke"] },
 	{ id: "address", steps: ["network", undefined], related: ["invite", "connect"] },
 	{ id: "groups", steps: ["access", undefined, undefined, undefined, undefined], related: ["invite", "check"] },
 	{ id: "check", steps: ["access", undefined, undefined, undefined], related: ["revoke", "groups"] },

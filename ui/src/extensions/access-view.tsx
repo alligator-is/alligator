@@ -9,7 +9,7 @@ import {
 	Avatar, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input,
 	makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, mergeClasses, Option, Subtitle1, Switch, Text, tokens, ToggleButton, Tooltip,
 } from "@fluentui/react-components"
-import { AddRegular, ArrowClockwiseRegular, ArrowCounterclockwiseRegular, ChevronDownRegular, ChevronRightRegular, DeleteRegular, EditRegular, KeyRegular, PeopleTeamRegular, PersonAddRegular, PhoneLaptopRegular, ProhibitedRegular, QrCodeRegular, ServerRegular, SignatureRegular } from "@fluentui/react-icons"
+import { AddRegular, ArrowClockwiseRegular, ArrowCounterclockwiseRegular, ChevronDownRegular, ChevronRightRegular, DeleteRegular, EditRegular, KeyRegular, PeopleTeamRegular, MoreHorizontalRegular, PersonAddRegular, PhoneLaptopRegular, ProhibitedRegular, QrCodeRegular, ServerRegular, SignatureRegular, TicketDiagonalRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import { createStore } from "../core/store.ts"
 import {
@@ -32,6 +32,7 @@ import { KeysPanel, useOwnPeers } from "./signing-panels.tsx"
 import { TokenCheck } from "./token-check.tsx"
 import { Details } from "./details.tsx"
 import { HelpButton } from "./help-view.tsx"
+import { acceptOpen, InvitesSection, inviteOpen } from "./invites-view.tsx"
 
 const useStyles = makeStyles({
 	page: { padding: "20px 24px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "12px", maxWidth: "860px" },
@@ -208,9 +209,9 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 	})())
 	return (
 		<Dialog open={open} onOpenChange={(_, d) => { if (!d.open) onClose() }}>
-			<DialogSurface style={{ maxWidth: 560 }} aria-label={t("overview.action.invite")}>
+			<DialogSurface style={{ maxWidth: 560 }} aria-label={t("access.manualTitle")} data-manual-invite="">
 				<DialogBody>
-					<DialogTitle action={<HelpButton guide="invite" before={onClose} />}>{t("overview.action.invite")}</DialogTitle>
+					<DialogTitle action={<HelpButton guide="manual" before={onClose} />}>{t("access.manualTitle")}</DialogTitle>
 					<DialogContent style={{ display: "flex", flexDirection: "column", gap: 16 }}>
 						{!node ? <Caption1 className={styles.error}>{t("access.noNode")}</Caption1> : null}
 						<div className={styles.step}>
@@ -409,7 +410,17 @@ export function AccessView() {
 				<Subtitle1 className={styles.grow}>{t("issued.title")}</Subtitle1>
 				<HelpButton guide="revoke" />
 				{hiddenCount > 0 ? <Switch checked={all} label={t("access.showOld", { n: hiddenCount })} onChange={(_, d) => setAll(d.checked)} /> : null}
-				<Button appearance="primary" icon={<PersonAddRegular />} onClick={() => setInviting(null)}>{t("overview.action.invite")}</Button>
+				<Button appearance="primary" icon={<PersonAddRegular />} onClick={() => inviteOpen.set({})} data-invite-open="">{t("inv.title")}</Button>
+				<Menu>
+					<MenuTrigger disableButtonEnhancement><Button icon={<MoreHorizontalRegular />} aria-label={t("access.moreInvite")} title={t("access.moreInvite")} /></MenuTrigger>
+					<MenuPopover>
+						<MenuList>
+							<MenuItem icon={<PhoneLaptopRegular />} onClick={() => inviteOpen.set({ device: true })}>{t("inv.deviceTitle")}</MenuItem>
+							<MenuItem icon={<TicketDiagonalRegular />} onClick={() => acceptOpen.set({})}>{t("accept.title")}</MenuItem>
+							<MenuItem icon={<SignatureRegular />} onClick={() => setInviting(null)} data-manual-invite-open="">{t("access.manualInvite")}</MenuItem>
+						</MenuList>
+					</MenuPopover>
+				</Menu>
 			</div>
 			{(["device", "node"] as const).map((k) => {
 				const list = rows.filter((r) => kindOf(r) === k)
@@ -428,6 +439,7 @@ export function AccessView() {
 					</div>
 				)
 			})}
+			<InvitesSection />
 			<GroupsSection />
 			<RootLine />
 			<Caption1 className={styles.hint}><ArrowClockwiseRegular style={{ verticalAlign: "-2px" }} /> {t("access.listHint")}</Caption1>

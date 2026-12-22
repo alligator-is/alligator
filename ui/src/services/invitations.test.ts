@@ -1,0 +1,128 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import {
+	acceptProblem, countdown, createArg, defaultForm, formProblem, inviteConfig, inviteLink, inviteRows, looksLikeInvite, peerArg, peerText, pendingLeft,
+	pendingNext, qrText, removable, type InviteInfo, type Pending,
+} from "./invitations.ts"
+import { peerFromHex } from "./token-view.ts"
+import { createInviteService } from "./invite-service.ts"
+
+const config = { groups: ["chat", "gaeste"], confirm: true }
+
+test("invitations: the form sends only what it chose, within the node's groups", () => {
+	const f = defaultForm(config)
+	assert.deepEqual(f.groups, [], "two groups to choose from: none chosen yet")
+	assert.equal(f.confirm, true, "confirm as the node's default")
+	assert.deepEqual(defaultForm({ groups: ["chat"], confirm: false }).groups, ["chat"])
+	assert.equal(formProblem(f, config), "inv.problem.noGroup")
+	assert.equal(formProblem({ ...f, groups: ["chat"] }, null), "inv.problem.off")
+	assert.equal(formProblem({ ...f, groups: ["admins"] }, config), "inv.problem.groupScope")
+	assert.equal(formProblem({ ...f, groups: ["chat"], uses: 101 }, config), "inv.problem.usesRange")
+	assert.equal(formProblem({ ...f, groups: ["chat"], label: "ä".repeat(33) }, config), "inv.problem.labelLong")
+	assert.equal(formProblem({ ...f, groups: ["chat"] }, config), undefined)
+	assert.deepEqual(createArg({ ...f, groups: ["chat"], label: " Anna " }),
+		{ groups: ["chat"], uses: 1, expiresS: 86_400, validS: 7_776_000, confirm: true, label: "Anna" })
+	assert.deepEqual(createArg({ ...f, groups: ["chat"], mutual: true, net: true, anywhere: true }),
+		{ groups: ["chat"], uses: 1, expiresS: 86_400, validS: 7_776_000, confirm: true, mutual: true, net: true, anywhere: true })
+	// an own device: the node sets mutual, net and anywhere itself
+	const d = defaultForm(config, true)
+	assert.deepEqual(d.groups, ["chat", "gaeste"])
+	assert.deepEqual(createArg({ ...d, mutual: true, net: true }),
+		{ groups: ["chat", "gaeste"], uses: 1, expiresS: 900, validS: 7_776_000, confirm: true, device: true })
+})
+
+test("invitations: link, QR text and what looks like an invitation", () => {
+	assert.equal(inviteLink(" ali1abc "), "alligator://invite/ali1abc")
+	assert.equal(qrText("ali1abc"), "ALLIGATOR://INVITE/ALI1ABC")
+	// every character of the QR text is in the alphanumeric mode of QR codes
+	assert.match(qrText("ali1abcxyz234567"), /^[0-9A-Z $%*+\-./:]+$/)
+	for (const t of ["ali1abc", "ALI1ABC", "alligator://invite/ali1abc", "https://example.org/join#ali1abc", "meinchat://invite/ali1abc"]) assert.ok(looksLikeInvite(t), t)
+	for (const t of ["", "alg1abc", "https://example.org/ali1abc", "alg1abc alt1def key:xyz", "ali1ab!"]) assert.ok(!looksLikeInvite(t), t)
+})
+
+test("invitations: countdown", () => {
+	assert.equal(countdown(0), "0:00")
+	assert.equal(countdown(-5), "0:00")
+	assert.equal(countdown(65_000), "1:05")
+	assert.equal(countdown(1_000 * (3600 + 61)), "1:01:01")
+	assert.equal(countdown(1), "0:01")
+})
+
+const info = (over: Partial<InviteInfo>): InviteInfo => ({
+	id: "0011223344556677", groups: ["chat"], uses: 1, expires: 2000, "valid-s": 3600, flags: 0, anywhere: false, label: null, created: 100, redeemed: [], ...over,
+})
+
+test("invitations: list rows, open ones first", () => {
+	const rows = inviteRows([
+		info({ id: "a", expires: 900, uses: 1, created: 1 }),
+		info({ id: "b", expires: 5000, uses: 0, created: 3, flags: 3, redeemed: [{ peer: "hex:01", time: 10, until: 2000, sas: "012 345" }, { peer: "hex:02", time: 10, until: 1500, sas: "111 222" }, { peer: "hex:03", time: 5, until: 500, sas: "000 001" }] }),
+		info({ id: "c", expires: 3000, uses: 2, created: 2, flags: 4 }),
+		info({ id: "d", expires: 4000, uses: 1, created: 4 }),
+	], 1000)
+	assert.deepEqual(rows.map((r) => [r.info.id, r.state]), [["c", "open"], ["d", "open"], ["b", "used"], ["a", "expired"]])
+	const b = rows.find((r) => r.info.id === "b")!
+	assert.deepEqual(b.active.map((r) => r.peer), ["hex:02", "hex:01"], "only tokens that still hold, soonest end first")
+	assert.ok(b.confirm && b.mutual && !b.device)
+	assert.ok(rows.find((r) => r.info.id === "c")!.device)
+	assert.ok(!removable(b))
+	assert.ok(removable(rows[0]!))
+})
+
+test("invitations: waiting redemptions from the live stream", () => {
+	const p = (id: string, peer: string, since: number, end?: number): Pending => ({ id, peer, label: null, groups: ["chat"], sas: "012 345", since, ...(end !== undefined ? { end } : {}) })
+	let list: Pending[] = []
+	list = pendingNext(list, p("a", "hex:01", 20))
+	list = pendingNext(list, p("b", "hex:02", 10))
+	assert.deepEqual(list.map((x) => x.id), ["b", "a"], "oldest first")
+	list = pendingNext(list, p("a", "hex:01", 20, 25))
+	assert.deepEqual(list.map((x) => x.id), ["b"], "ended ones leave")
+	list = pendingNext(list, p("b", "hex:03", 30))
+	assert.equal(list.length, 2, "same invitation, another peer")
+	assert.equal(pendingLeft(p("a", "x", 1000), 1000 + 10_000), 100_000)
+	assert.equal(pendingLeft(p("a", "x", 1000), 1000 + 200_000), 0)
+})
+
+test("invitations: why accepting failed", () => {
+	const e = (code: string, text: string) => ({ code: "callFailed", params: { method: "admin.invites.accept", code, text } })
+	assert.equal(acceptProblem(e("403", "invite"))?.key, "accept.refused")
+	assert.equal(acceptProblem(e("429", "too many invite attempts"))?.key, "accept.tooMany")
+	assert.equal(acceptProblem(e("503", "inviting node unreachable"))?.key, "accept.unreachable")
+	assert.equal(acceptProblem(e("503", "node cannot dial"))?.key, "accept.cannotDial")
+	assert.equal(acceptProblem(e("400", "invitation for another network"))?.key, "accept.otherNetwork")
+	assert.equal(acceptProblem(e("400", "invitations are off (no invite in node.json)"))?.key, "accept.needsInvite")
+	assert.equal(acceptProblem(e("400", "back-groups[0]: scope"))?.key, "accept.backScope")
+	assert.equal(acceptProblem(e("400", "invalid invite"))?.key, "accept.bad")
+	assert.equal(acceptProblem(e("404", "unknown method"))?.key, "accept.notInviting")
+	assert.equal(acceptProblem({ code: "noTauri" }), undefined)
+	assert.equal(acceptProblem(new Error("x")), undefined)
+})
+
+test("invitations: invite for node.json", () => {
+	assert.deepEqual(inviteConfig([" gaeste", "chat", "chat", ""], false), { groups: ["chat", "gaeste"], confirm: false })
+})
+
+test("invitations: the service reads in the Rust part and takes links", async () => {
+	const calls: [string, Record<string, unknown> | undefined][] = []
+	let send: ((t: string) => void) | undefined
+	const invoke = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
+		calls.push([command, args])
+		if (command === "invite_inspect") return JSON.stringify({ peer: "bpeer", sas: args?.own ? "012 345" : null }) as T
+		return undefined as T
+	}
+	const s = createInviteService(invoke, (on) => { send = on; return "channel" })
+	assert.deepEqual(calls[0], ["link_watch", { onLink: "channel" }])
+	assert.equal((await s.inspect("ali1x", "bme")).sas, "012 345")
+	assert.equal((await s.inspect("ali1x")).sas, null)
+	assert.equal(s.link.get(), undefined)
+	send!("alligator://invite/ali1x")
+	assert.equal(s.link.get(), "alligator://invite/ali1x")
+	await assert.rejects(createInviteService(undefined).inspect("ali1x"), (e: { code: string }) => e.code === "noTauri")
+})
+
+test("invitations: peer IDs of results as text, as bytes for arguments", () => {
+	const text = peerFromHex("hex:0102ff")
+	assert.equal(peerText(text), text)
+	assert.equal(peerText("hex:0102ff"), text)
+	assert.equal(peerArg(text), "hex:0102ff")
+	assert.equal(peerArg("hex:0102ff"), "hex:0102ff")
+})
