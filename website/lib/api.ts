@@ -97,3 +97,53 @@ function linkSpec(markdown: string, lang: string): string {
 export function docHtml(doc: string, lang: string): string {
 	return (marked.parse(linkSpec(doc, lang)) as string).replace(/<pre>/g, '<pre tabindex="0">')
 }
+
+/** The same entry in another library: same name up to case and underscores (`heldFor`, `HeldFor`, `held_for`). */
+export type Twin = { code: string; library: string; name: string; href: string }
+
+type Place = { module: ApiModule; item: ApiItem; anchor: string }
+
+const KIND_CLASS: Record<string, string> = {
+	function: "fn", func: "fn", fn: "fn", method: "fn",
+	type: "type", struct: "type", enum: "type", trait: "type",
+	const: "value", var: "value",
+}
+
+const twinKey = (name: string) => name.replace(/::/g, ".").replace(/_/g, "").toLowerCase()
+
+let places: Map<string, Map<string, Place[]>> | undefined
+
+function placesOf(code: string): Map<string, Place[]> {
+	places ??= new Map(
+		loadApi().map((l) => {
+			const byName = new Map<string, Place[]>()
+			for (const module of l.modules) {
+				const ids = anchors(module)
+				module.items.forEach((item, i) => {
+					const key = twinKey(item.name)
+					byName.set(key, [...(byName.get(key) ?? []), { module, item, anchor: ids[i]! }])
+				})
+			}
+			return [l.id, byName]
+		}),
+	)
+	return places.get(code) ?? new Map()
+}
+
+/**
+ * The twins of an entry in the other two libraries. Where a name occurs more than once there,
+ * the one in the module of the same name or of the same kind wins; if that is still not one,
+ * no link.
+ */
+export function twins(code: string, module: ApiModule, item: ApiItem, lang: string): Twin[] {
+	const key = twinKey(item.name)
+	const cls = KIND_CLASS[item.kind]
+	return loadApi().flatMap((l) => {
+		if (l.id === code) return []
+		let found = placesOf(l.id).get(key) ?? []
+		if (found.length > 1) found = found.filter((p) => KIND_CLASS[p.item.kind] === cls)
+		if (found.length > 1) found = found.filter((p) => p.module.id === module.id)
+		const place = found.length === 1 ? found[0]! : undefined
+		return place ? [{ code: l.id, library: l.name, name: place.item.name, href: `/${lang}/api/${l.id}/${place.module.id}/#${place.anchor}` }] : []
+	})
+}

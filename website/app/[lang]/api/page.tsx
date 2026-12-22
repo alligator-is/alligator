@@ -20,7 +20,7 @@ export default async function ApiIndex({ params }: Props) {
 		<>
 			<h1>{t.title}</h1>
 			<p className="lead">{t.lead}</p>
-			<ApiNote lang={lang} />
+			<ApiNote lang={lang} path="api/" />
 			<ul className="tiles">
 				{loadApi().map((l) => (
 					<li key={l.id}>

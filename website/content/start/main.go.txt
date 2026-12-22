@@ -1,0 +1,79 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"iter"
+	"log"
+	"net"
+
+	alligator "alligator.is/go"
+)
+
+// Fixed test keys: a real node creates its seed once and keeps it secret.
+func seed(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }
+
+func main() {
+	ctx := context.Background()
+
+	// The provider offers two methods: a call and a stream of items (source).
+	svc, err := alligator.NewService([]alligator.ServiceMethod{
+		{Name: "hello", ID: 8, Handler: func(_ context.Context, r alligator.Request) (any, error) {
+			return fmt.Sprintf("Hello, %s!", r.Args[0]), nil
+		}},
+		{Name: "count", ID: 9, Kind: alligator.KindOutput, Stream: func(_ context.Context, r alligator.Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
+			n := r.Args[0].(uint64)
+			for i := uint64(1); i <= n; i++ {
+				if err := out(i); err != nil {
+					return nil, err
+				}
+			}
+			return fmt.Sprintf("%d counted", n), nil
+		}},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		log.Fatal(err)
+	}
+	server := alligator.HandshakeConfig{Profile: alligator.ProfilePQ, AppKey: "hello", Seed: seed(2)}
+	go alligator.ServeListener(ctx, ln, svc, alligator.NodeConfig{Accept: alligator.AcceptConfig{Handshake: server}})
+
+	// The caller knows the provider's peer ID and connects to it.
+	id, err := alligator.NewIdentity(seed(2), alligator.ProfilePQ)
+	if err != nil {
+		log.Fatal(err)
+	}
+	cfg := alligator.HandshakeConfig{Profile: alligator.ProfilePQ, AppKey: "hello", Seed: seed(1), Remote: id.PeerID}
+	sc, err := alligator.DialHello(ctx, "tcp", ln.Addr().String(), cfg, alligator.Hello{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	conn := alligator.ServeRPC(sc, nil, alligator.RPCConfig{})
+	defer alligator.CloseRPC(conn)
+
+	r, err := alligator.Call(ctx, conn, "hello", "world")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(r)
+
+	s, err := alligator.Source(ctx, conn, "count", 3)
+	if err != nil {
+		log.Fatal(err)
+	}
+	for v, err := range alligator.Items(ctx, s) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(v)
+	}
+	res, err := alligator.StreamResult(ctx, s)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res)
+}

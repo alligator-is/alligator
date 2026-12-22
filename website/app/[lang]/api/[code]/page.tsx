@@ -2,10 +2,12 @@ import { ArrowLeft } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
+import { ApiDoc } from "@/components/api-doc"
 import { ApiNote } from "@/components/api-note"
 import { ApiSearch, type ApiEntry } from "@/components/api-search"
 import { CodeBlock } from "@/components/code-block"
-import { anchors, docHtml, findLibrary, loadApi, summary } from "@/lib/api"
+import { anchors, findLibrary, loadApi, summary } from "@/lib/api"
+import { apiText } from "@/lib/api-i18n"
 import { fold } from "@/lib/fold"
 import { alternates, dict, fill } from "@/lib/i18n"
 
@@ -34,8 +36,10 @@ export default async function ApiLibraryPage({ params }: Props) {
 	const entries: ApiEntry[] = library.modules.flatMap((m) => {
 		const ids = anchors(m)
 		return m.items.map((item, i) => {
-			const text = summary(item.doc)
-			return { name: item.name, kind: item.kind, module: m.title, href: `/${lang}/api/${code}/${m.id}/#${ids[i]}`, summary: text, folded: fold(`${item.name} ${text}`), foldedName: fold(item.name) }
+			// The search finds an entry by its name, its summary as shown, and its English summary.
+			const text = summary(apiText(item.doc, lang).text)
+			const english = lang === "en" ? "" : summary(item.doc)
+			return { name: item.name, kind: item.kind, module: m.title, href: `/${lang}/api/${code}/${m.id}/#${ids[i]}`, summary: text, folded: fold(`${item.name} ${text} ${english}`), foldedName: fold(item.name) }
 		})
 	})
 	const texts = { search: fill(t.search, { name: library.name }), searchHint: t.searchHint, none: t.none, one: t.one, many: t.many, more: t.more }
@@ -48,27 +52,30 @@ export default async function ApiLibraryPage({ params }: Props) {
 				</Link>
 			</p>
 			<h1>{fill(t.library, { name: library.name })}</h1>
-			<ApiNote lang={lang} />
+			<ApiNote lang={lang} path={`api/${code}/`} />
 			<div className="api-get">
 				<CodeBlock label={t.install} code={library.package} copy={all.code.copy} copied={all.code.copied} />
 				<CodeBlock label={t.use} code={library.usage} copy={all.code.copy} copied={all.code.copied} />
 			</div>
-			{library.doc && <div className="prose api-doc" lang="en" dangerouslySetInnerHTML={{ __html: docHtml(library.doc, lang) }} />}
+			<ApiDoc doc={library.doc} lang={lang} />
 			<ApiSearch texts={texts} entries={entries} />
 			<h2>{code === "go" ? t.fileList : t.moduleList}</h2>
 			<ul className="tiles">
-				{library.modules.map((m) => (
-					<li key={m.id}>
-						<Link href={`/${lang}/api/${code}/${m.id}/`}>
-							<span className="tile-title">
-								<code>{m.title}</code>
-							</span>
-							<span className="tile-text" lang="en">
-								{summary(m.doc) || m.items.map((i) => i.name).slice(0, 4).join(", ")}
-							</span>
-						</Link>
-					</li>
-				))}
+				{library.modules.map((m) => {
+					const shown = apiText(m.doc, lang)
+					return (
+						<li key={m.id}>
+							<Link href={`/${lang}/api/${code}/${m.id}/`}>
+								<span className="tile-title">
+									<code>{m.title}</code>
+								</span>
+								<span className="tile-text" lang={shown.lang}>
+									{summary(shown.text) || m.items.map((i) => i.name).slice(0, 4).join(", ")}
+								</span>
+							</Link>
+						</li>
+					)
+				})}
 			</ul>
 		</div>
 	)

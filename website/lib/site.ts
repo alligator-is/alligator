@@ -1,7 +1,8 @@
 /** The pages in the main navigation. */
 export const NAV = [
 	{ href: "/spec/", label: "Specification", match: /^\/spec\// },
-	{ href: "/help/", label: "Help", match: /^\/([a-z]{2}\/)?help\// },
+	{ href: "/start/", label: "Get started", match: /^\/start\// },
+	{ href: "/app/", label: "App", match: /^\/([a-z]{2}\/)?app\// },
 	{ href: "/examples/", label: "Examples", match: /^\/examples\// },
 	{ href: "/downloads/", label: "Downloads", match: /^\/(downloads|go)\// },
 ] as const

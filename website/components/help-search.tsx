@@ -29,7 +29,7 @@ export function HelpSearch({ lang, label, none, guides }: Props) {
 				<ul className="tiles">
 					{shown.map((g) => (
 						<li key={g.id}>
-							<Link href={`/${lang}/help/${g.id}/`}>
+							<Link href={`/${lang}/app/${g.id}/`}>
 								<span className="tile-title">{g.title}</span>
 								<span className="tile-text">{g.intro}</span>
 							</Link>

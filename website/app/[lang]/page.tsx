@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Braces, Code, Download, LifeBuoy } from "lucide-react"
+import { AppWindow, ArrowRight, BookOpen, Braces, Code, Download, Rocket } from "lucide-react"
 import Link from "next/link"
 import { Fill } from "@/components/fill"
 import { InstallList } from "@/components/install-list"
@@ -8,10 +8,11 @@ import { loadSpec } from "@/lib/spec"
 type Props = { params: Promise<{ lang: string }> }
 
 const PAGES = [
+	{ id: "start", Icon: Rocket },
 	{ id: "spec", Icon: BookOpen },
 	{ id: "api", Icon: Braces },
-	{ id: "help", Icon: LifeBuoy },
 	{ id: "examples", Icon: Code },
+	{ id: "app", Icon: AppWindow },
 	{ id: "downloads", Icon: Download },
 ] as const
 
@@ -30,7 +31,7 @@ export default async function Home({ params }: Props) {
 						<Fill text={t.lead} values={{ cmd: <code>alligator</code> }} />
 					</p>
 					<div className="actions">
-						<Link className="button primary" href={`/${lang}/examples/first-node/`}>
+						<Link className="button primary" href={`/${lang}/start/`}>
 							{t.start}
 							<ArrowRight size="1em" aria-hidden />
 						</Link>

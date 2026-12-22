@@ -20,7 +20,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 	return {
 		title: `${helpText(lang, `help.${guide}.title`)} – ${helpText(lang, "workspace.help")}`,
 		description: helpText(lang, `help.${guide}.intro`),
-		alternates: alternates(lang, `help/${guide}/`),
+		alternates: alternates(lang, `app/${guide}/`),
 	}
 }
 
@@ -34,7 +34,7 @@ export default async function GuidePage({ params }: Params) {
 	return (
 		<div lang={lang} className="prose">
 			<p className="kicker">
-				<Link href={`/${lang}/help/`}>
+				<Link href={`/${lang}/app/`}>
 					<ArrowLeft size="1em" aria-hidden />
 					{siteText(lang, "allGuides")}
 				</Link>
@@ -68,7 +68,7 @@ export default async function GuidePage({ params }: Params) {
 					<ul>
 						{guide.related.map((r) => (
 							<li key={r}>
-								<Link href={`/${lang}/help/${r}/`}>{t(`help.${r}.title`)}</Link>
+								<Link href={`/${lang}/app/${r}/`}>{t(`help.${r}.title`)}</Link>
 							</li>
 						))}
 					</ul>

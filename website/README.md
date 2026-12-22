@@ -1,7 +1,7 @@
 # Website alligator.is
 
-The website of Alligator v2: a short overview, the specification, the API reference of the
-libraries, the help of the desktop app, examples and downloads. Next.js (App Router) with React, Fluent UI v9 and Lucide icons, built as a
+The website of Alligator v2: a short overview, first steps for developers, the specification,
+the API reference of the libraries, examples, the desktop app with its guides, and downloads. Next.js (App Router) with React, Fluent UI v9 and Lucide icons, built as a
 static export for GitHub Pages under the custom domain `alligator.is`.
 
 ## Build
@@ -29,8 +29,9 @@ The site has no copy of its texts. `npm run build`, `dev` and `check` first run 
 |---|---|---|
 | `spec/SPEC.md` | `.generated/spec/SPEC.md` | `/<lang>/spec/`, rendered with `marked` at build time |
 | `spec/SPEC.<lang>.md` (translations: `en`, `fr`, `it`, `es`) | `.generated/spec/SPEC.<lang>.md`, `translations.json` | `/<lang>/spec/` in that language; languages without one get the English text |
-| `ui/src/services/help.ts` (`GUIDES`, `TERMS`), `ui/src/texts/<lang>.ts` (`help.*`, `workspace.*`) | `.generated/help.json` | `/<lang>/help/…` |
+| `ui/src/services/help.ts` (`GUIDES`, `TERMS`), `ui/src/texts/<lang>.ts` (`help.*`, `workspace.*`) | `.generated/help.json` | `/<lang>/app/…` |
 | `js/src/` (from `main.ts`), `go/*.go`, `rust/src/` (the `pub mod`s of `lib.rs`) | `.generated/api.json` | `/<lang>/api/…`: every public declaration with its comment |
+| `translations/api/<lang>/<code>.json` (checked in here) | — | the comments of the API reference in that language |
 | `ui/src-tauri/icons/` (the app icon) | `public/brand/` | logo in the header, favicons |
 
 The repository is found through `ALLIGATOR_REPO`, relative to `website/`; the default is `..`.
@@ -52,8 +53,8 @@ languages that the site has, otherwise to English; nothing is stored in the brow
   text with a note. The first line of a translation names the original it was made from
   (draft and git blob); once `SPEC.md` has changed, the page says so above the translation.
 - Impressum and privacy page are German only (`/impressum/`, `/datenschutz/`).
-- The API reference keeps the comments of the code, which are English; headings, search and
-  navigation follow the reader's language.
+- The API reference shows the comments of the code, which are English, translated into the
+  reader's language (see below); names, signatures and code stay as they are.
 
 ## API reference
 
@@ -65,15 +66,56 @@ Go: the exported names of package `alligator` without tests, one module per file
 private modules. A comment is the `/** */`, `//` or `///` block right above a declaration;
 indented lines in it become code, and "SPEC 6.2" links to that section.
 
+- **Planning left out:** the comments also point into the project's planning (`PLANUNG 3.4`,
+  `(EL9)`, `step 4c.3`), which is not on the site. `scripts/api-clean.ts` drops those references
+  from comments and from the comments inside declarations; the code keeps them.
+- **Twins:** each entry links to the entry of the same name in the other two libraries
+  (`heldFor` / `HeldFor` / `held_for`, `twins()` in `lib/api.ts`). Where a name occurs more than
+  once there, the same kind and then the same module decide; if that leaves more than one, no link.
+- **Translations:** `translations/api/<lang>/<code>.json` maps the key of an English comment
+  (`docKey()` in `scripts/api-key.ts`: the first 16 hex characters of SHA-256 over its text) to
+  its translation. A translation thus belongs to exactly one state of the comment: once the
+  comment changes in the code, its key changes, and the site shows the English text there with
+  the label "not translated yet" until it is translated again. Every API page says that the
+  descriptions are translations and that the English text applies. Code in backticks, code
+  blocks, `SPEC n` and link targets stay exactly as in English.
+
+  ```
+  node scripts/api-i18n.ts status              # how much is translated, per library and language
+  node scripts/api-i18n.ts todo de go > x.json # the comments still to translate (key → English)
+  node scripts/api-i18n.ts check               # code and references unchanged, keys still used
+  node scripts/api-i18n.ts prune               # drop translations of comments that are gone
+  node scripts/api-i18n.ts merge               # fold part files (go-01.json …) into go.json
+  ```
+
+  Use the terms of the specification in that language (`spec/SPEC.md` for German,
+  `spec/SPEC.<lang>.md` for the others) and of the app (`ui/src/texts/<lang>.ts`).
+
+## Get started
+
+`/<lang>/start/` is for developers: the install commands, a first project per library (a method
+`hello` and a stream `count`, two nodes in one program), the call kinds, and a node run by the
+command. The project files are `content/start/hello.ts.txt`, `main.go.txt` and `main.rs.txt`
+(`lib/start.ts`): the stream examples of the repository cut down. Before changing them, run
+them against the code: TS as a file in `js/examples/` with `../src/main.ts` as import, Go as
+`go/examples/<name>/main.go`, Rust as `rust/examples/<name>.rs` (`cargo run --example`).
+
+## Desktop app
+
+`/<lang>/app/` shows the guides and terms of the app's help (from `ui/`), with a link to the
+downloads.
+
 ## Layout
 
 | Path | Content |
 |---|---|
-| `app/` | routes: `[lang]/` (start page, `spec/`, `api/[code]/[module]/`, `help/`, `help/[guide]/`, `examples/`, `examples/[slug]/`, `downloads/`), `(root)/` (`/`, `/go/`), `(legal)/` (Impressum, privacy), `global-not-found.tsx` (404); each group has its own root layout |
+| `app/` | routes: `[lang]/` (start page, `spec/`, `api/[code]/[module]/`, `start/`, `app/`, `app/[guide]/`, `examples/`, `examples/[slug]/`, `downloads/`), `(root)/` (`/`, `/go/`), `(legal)/` (Impressum, privacy), `global-not-found.tsx` (404); each group has its own root layout |
 | `components/` | frame (`site-frame.tsx`), header with language menu, footer, code block, search, contents, Fluent provider |
-| `lib/` | texts per language (`i18n/`), loading the sources (`spec.ts`, `help.ts`), data of the pages (`examples.ts`, `install.ts`, `site.ts`, `legal.ts` for the Impressum), the look (`look.ts`, `theme.ts`) |
+| `lib/` | texts per language (`i18n/`), loading the sources (`spec.ts`, `help.ts`, `api.ts`, `api-i18n.ts`), data of the pages (`examples.ts`, `install.ts`, `start.ts`, `site.ts`, `legal.ts` for the Impressum), the look (`look.ts`, `theme.ts`) |
+| `content/` | the project files of the page "Get started" |
+| `translations/` | the translated comments of the API reference |
 | `styles/` | plain CSS: base, frame (header, language menu, footer), blocks, prose, specification |
-| `scripts/` | `sync.ts` with `sync-*.ts` (sources) and `api-*.ts` (reading the API), `flatten-segments.ts` (fixes a Windows export), `serve.ts` (serve `out/` locally) |
+| `scripts/` | `sync.ts` with `sync-*.ts` (sources) and `api-*.ts` (reading the API, leaving out the planning, keys and tool of the translations), `flatten-segments.ts` (fixes a Windows export), `serve.ts` (serve `out/` locally) |
 | `public/` | `CNAME`; `brand/` (logo and favicons, copied by `npm run sync`) |
 
 ## Impressum

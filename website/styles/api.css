@@ -120,3 +120,22 @@
 	tab-size: 4;
 	font-size: 0.85rem;
 }
+
+/* Where a comment is not translated (yet): a small label above the English text. */
+.api-untranslated {
+	margin: 0.5rem 0 -0.25rem;
+	color: var(--muted);
+	font-size: 0.85rem;
+	font-style: italic;
+}
+
+/* The same entry in the other two libraries. */
+.api-twins {
+	margin: 0.5rem 0 0;
+	color: var(--muted);
+	font-size: 0.9rem;
+}
+
+.api-twins code {
+	font-size: 0.85em;
+}
