@@ -125,7 +125,8 @@ test("backpressure: the transport is paused while nobody reads", async () => {
 	const sb: Socket = messageSocket(p.b);
 	sb.pause();
 	for (let i = 0; i < 64; i++) sa.write(Uint8Array.of(0xff, 0xff, ...new Uint8Array(65535)));
-	await new Promise((r) => setTimeout(r, 50));
+	// under the load of the whole suite 50 ms were not always enough
+	for (let i = 0; i < 100 && p.ends[1].pauses === 0; i++) await new Promise((r) => setTimeout(r, 20));
 	assert.ok(p.ends[1].pauses > 0, "paused");
 	assert.ok(p.ends[1].queue.length > 0, "messages wait in the transport");
 	let got = 0;

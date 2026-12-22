@@ -68,8 +68,9 @@ export const MAX_ARG_FACTS = 16;
 /** Longest string taken over as an `arg` fact (bytes UTF-8). */
 export const MAX_ARG_STRING = 1024;
 
-/** A presented token with seal and ML-DSA key of the root (profile `pq`, 8.11). */
-export type TokenBundle = { token: Uint8Array; seal?: Uint8Array; rootPqKey?: Uint8Array };
+import { tokenRef, type TokenBundle } from "./token.ts";
+export type { TokenBundle } from "./token.ts";
+export { tokenRef } from "./token.ts";
 
 /** `groups`: scope of the root (EL3); without it the root has all rights. */
 type Root = { id: Uint8Array; key: unknown; pqKey?: Uint8Array; groups?: string[] };
@@ -229,11 +230,6 @@ export function setAccess(az: Authorizer, facts: AccessFact[]): void {
 	az.local = accessCode(facts);
 	az.localFacts = facts.length;
 	az.cache.clear();
-}
-
-/** `token-ref = BLAKE2s-256(token-bytes)[0..16]` (8.7). */
-export function tokenRef(token: Uint8Array): Uint8Array {
-	return blake2s(token).subarray(0, 16);
 }
 
 /** Checks a presented token and stores it for the peer (8.2, 8.7, 8.8, 8.11). */

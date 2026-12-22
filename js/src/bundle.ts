@@ -1,7 +1,7 @@
 /** Bundling and padding of the data phase (SPEC 5 and 5.3). */
 import { concatBytes } from "./bytes.ts";
 import { encodeFrames } from "./frames.ts";
-import { MAX_PLAINTEXT } from "./transport.ts";
+import { MAX_PLAINTEXT } from "./secure.ts";
 
 /** Smallest target size in metadata level 1. */
 export const MIN_PADDED_SIZE = 64;

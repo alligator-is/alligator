@@ -227,28 +227,7 @@ export function verifySeal(rootId: Uint8Array, rootPqKey: Uint8Array, revocation
 // ---------------------------------------------------------------------------
 // Text form (SPEC 11.2)
 
-const TOKEN_TEXT_PREFIX = "alt1";
-
-/**
- * `"alt1" ‖ base32(CBOR [token-bytes, ? seal, ? root-pq-key])`. Without `rootPqKey` (or with
- * `withKey: false`) the key is missing; that is only allowed if the recipient already knows it (11.2).
- */
-export function tokenText(t: IssuedToken, opts: { withKey?: boolean } = {}): string {
-	const arr: Value[] = [t.token];
-	if (t.seal) arr.push(t.seal);
-	if (t.seal && t.rootPqKey && opts.withKey !== false) arr.push(t.rootPqKey);
-	return TOKEN_TEXT_PREFIX + base32Encode(encodeValue(arr));
-}
-
-export function parseTokenText(s: string): IssuedToken {
-	const l = s.trim().toLowerCase();
-	const raw = l.startsWith(TOKEN_TEXT_PREFIX) ? base32Decode(l.slice(TOKEN_TEXT_PREFIX.length)) : undefined;
-	const v = raw ? decodeValue(raw) : undefined;
-	const ok = Array.isArray(v) && v.length >= 1 && v.length <= 3 && v.every((x) => x instanceof Uint8Array);
-	if (!ok) throw alligatorError("token-text", "invalid text form of token");
-	const [token, seal, rootPqKey] = v as Uint8Array[];
-	return { token: token!, ...(seal ? { seal } : {}), ...(rootPqKey ? { rootPqKey } : {}) };
-}
+export { parseTokenText, tokenText } from "./token.ts";
 
 // ---------------------------------------------------------------------------
 // Key file (SPEC 11.3)

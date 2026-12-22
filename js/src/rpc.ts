@@ -11,15 +11,48 @@ import type { PeerId } from "./identity.ts";
 import { EMPTY_MANIFEST_HASH } from "./hello.ts";
 import { cacheGet, cachePut, createManifestCache, decodeManifest, encodeManifest, findMethod, FIRST_APP_METHOD_ID, KIND, manifestHash, METHOD, verifyManifest, type ManifestCache, type Method } from "./manifest.ts";
 import { bundle, padMessage } from "./bundle.ts";
-import { MAX_PLAINTEXT, mayInitiate, recv, send, type SecureConn } from "./transport.ts";
+import { MAX_PLAINTEXT, mayInitiate, recv, send, type SecureConn } from "./secure.ts";
 import { callActive, CODE, newCallState, sendableCode, stepCall, type CallEvent, type CallState, type CallStep } from "./callstate.ts";
-import { addToken, authorize, peerTokenCount, type TokenBundle, tokenRef } from "./authorizer.ts";
-import { accessClosed, accessOpened, bundleFromValue, bundleValue, storeGet, storePut, type Access } from "./access.ts";
-import { equalBytes, toHex } from "./bytes.ts";
-import { addRevocation, learnRootPqKeys, pruneRevocations, revocationsSince, revokedIds, type RevocationStore } from "./revocations.ts";
-import { forgetRevoked, revoke, rootPqKeyOf } from "./authorizer.ts";
-import { audit, type AuditLog } from "./audit.ts";
-import { lookupAnswer, lookupArgs, lookupConnClosed, lookupConnOpened, type Lookup, type LookupConn } from "./lookup.ts";
+import { bundleFromValue, bundleValue, tokenRef, type TokenBundle } from "./token.ts";
+import type { Access } from "./access.ts";
+import type * as AccessFns from "./access.ts";
+import type * as AuthorizerFns from "./authorizer.ts";
+import { equalBytes, toHex, utf8Length } from "./bytes.ts";
+import type { RevocationStore } from "./revocations.ts";
+import type * as RevocationFns from "./revocations.ts";
+import type { AuditLog } from "./audit.ts";
+import type * as AuditFns from "./audit.ts";
+import type { Lookup, LookupConn } from "./lookup.ts";
+import type * as LookupFns from "./lookup.ts";
+
+/**
+ * Parts of the call layer that only a node needs: access and tokens (8.5, 8.7, 8.10),
+ * revocations (8.8), audit log (9.3) and `$lookup` (7.1). The modules that create these
+ * objects (access.ts, revocations.ts, audit.ts, lookup.ts) hang them in when they are loaded,
+ * so a client without them, the browser (WS21), loads none of their files.
+ */
+export type RpcParts = {
+	access?: Pick<typeof AccessFns, "accessOpened" | "accessClosed" | "storeGet" | "storePut"> & Pick<typeof AuthorizerFns, "authorize" | "peerTokenCount" | "addToken" | "revoke" | "forgetRevoked" | "rootPqKeyOf">;
+	revocations?: Pick<typeof RevocationFns, "addRevocation" | "learnRootPqKeys" | "pruneRevocations" | "revocationsSince" | "revokedIds">;
+	audit?: Pick<typeof AuditFns, "audit">;
+	lookup?: Pick<typeof LookupFns, "lookupAnswer" | "lookupArgs" | "lookupConnClosed" | "lookupConnOpened">;
+};
+const parts: RpcParts = {};
+
+/** Hangs in node parts of the call layer (see {@link RpcParts}). */
+export function installRpcParts(p: RpcParts): void {
+	Object.assign(parts, p);
+}
+
+/** The part for a configured object; missing means its module was never loaded. */
+function part<K extends keyof RpcParts>(k: K): NonNullable<RpcParts[K]> {
+	const p = parts[k];
+	if (!p) throw new Error(`rpc: ${k}.ts not loaded`);
+	return p;
+}
+
+/** Runs `f` in the next round of the event loop (Node: setImmediate, browser: a task). */
+const nextTick: (f: () => void) => void = typeof setImmediate === "function" ? (f) => void setImmediate(f) : (f) => void setTimeout(f, 0);
 
 export { CODE, FIRST_APP_ERROR_CODE, receivedCode, sendableCode } from "./callstate.ts";
 
@@ -343,7 +376,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 	if (mayInitiate(sc)) c.setLive();
 	if (c.lookup && c.peer) {
 		c.lookupConn = { peer: c.peer, ask: (p) => invoke(c, METHOD.lookup, [p]), ready: () => !c.closed && mayInitiate(c.sc) };
-		lookupConnOpened(c.lookup, c.lookupConn);
+		part("lookup").lookupConnOpened(c.lookup, c.lookupConn);
 	}
 	startAccess(c);
 	startRevocationPoll(c);
@@ -400,7 +433,7 @@ export async function closeRpcGracefully(c: RpcConn, timeoutMs = 2000): Promise<
 	flush(c);
 	if (c.closed) return;
 	c.sc.socket.end(); // Node also ends the write side of a named pipe (local transport, 11.1)
-	let timer: NodeJS.Timeout | undefined;
+	let timer: ReturnType<typeof setTimeout> | undefined;
 	await Promise.race([c.done, new Promise<void>((r) => (timer = setTimeout(r, timeoutMs)))]);
 	clearTimeout(timer);
 	closeRpc(c);
@@ -412,8 +445,8 @@ export function closeRpc(c: RpcConn): void {
 	c.closed = true;
 	if (c.admitTimer) clearTimeout(c.admitTimer);
 	if (c.pollTimer) clearInterval(c.pollTimer);
-	if (c.counted) accessClosed(c.access!, c.peer!);
-	if (c.lookupConn) lookupConnClosed(c.lookup!, c.lookupConn);
+	if (c.counted) part("access").accessClosed(c.access!, c.peer!);
+	if (c.lookupConn) part("lookup").lookupConnClosed(c.lookup!, c.lookupConn);
 	c.pending.length = 0;
 	if (c.idleTimer) clearInterval(c.idleTimer);
 	if (c.pingTimer) clearInterval(c.pingTimer);
@@ -432,14 +465,14 @@ export function closeRpc(c: RpcConn): void {
  */
 export function valueSize(v: Value): number {
 	if (v instanceof Uint8Array) return v.length + 3;
-	if (typeof v === "string") return Buffer.byteLength(v) + 3;
+	if (typeof v === "string") return utf8Length(v) + 3;
 	if (Array.isArray(v)) return v.reduce<number>((n, x) => n + valueSize(x), 3);
 	if (v instanceof Map) {
 		let n = 3;
 		for (const [k, x] of v) n += valueSize(k as Value) + valueSize(x);
 		return n;
 	}
-	if (v !== null && typeof v === "object") return Object.entries(v).reduce<number>((n, [k, x]) => n + Buffer.byteLength(k) + 3 + valueSize(x), 3);
+	if (v !== null && typeof v === "object") return Object.entries(v).reduce<number>((n, [k, x]) => n + utf8Length(k) + 3 + valueSize(x), 3);
 	return 9;
 }
 
@@ -539,7 +572,7 @@ function sendFrame(c: RpcConn, f: Frame): void {
 	c.last = Date.now();
 	if (!c.flushQueued) {
 		c.flushQueued = true;
-		setImmediate(() => flush(c));
+		nextTick(() => flush(c));
 	}
 }
 
@@ -1154,7 +1187,7 @@ export function truncateUtf8(s: string, max: number): string {
 function allowed(c: RpcConn, m: ServiceMethod, args: Value[]): boolean {
 	if (!c.access) return true;
 	if (!c.peer) return false;
-	return authorize(c.access.authorizer, { peer: c.peer, method: m.name, kind: m.kind ?? KIND.call, args, now: new Date() }).allow;
+	return part("access").authorize(c.access.authorizer, { peer: c.peer, method: m.name, kind: m.kind ?? KIND.call, args, now: new Date() }).allow;
 }
 
 const isLoadName = (name: string) => name === "node.load.get" || name === "node.load.watch";
@@ -1185,14 +1218,14 @@ function startAccess(c: RpcConn): void {
 		closeRpc(c);
 		return;
 	}
-	accessOpened(a, c.peer);
+	part("access").accessOpened(a, c.peer);
 	c.counted = true;
 	const refs = c.sc.remoteHello?.tokenRefs ?? [];
 	c.helloLoading = refs.length > 0;
 	if (!c.admitted) {
 		c.admitExpire = () => {
 			c.helloLoading = false;
-			if (peerTokenCount(a.authorizer, c.peer!) > 0) return admit(c);
+			if (part("access").peerTokenCount(a.authorizer, c.peer!) > 0) return admit(c);
 			if (c.sc.initiator) return refuse(c); // own connection: stays open, CALLs get 403
 			auditConn(c, "rejected", "admission");
 			closeRpc(c);
@@ -1210,7 +1243,7 @@ function startAccess(c: RpcConn): void {
 	}
 	void loadTokens(c, refs).then(() => {
 		c.helloLoading = false;
-		if (peerTokenCount(a.authorizer, c.peer!) > 0) admit(c);
+		if (part("access").peerTokenCount(a.authorizer, c.peer!) > 0) admit(c);
 		if (c.admitted) {
 			if (c.admitTimer) clearTimeout(c.admitTimer);
 			flushPending(c);
@@ -1244,7 +1277,7 @@ function admit(c: RpcConn): void {
  * itself (counter-token of an invitation, PLANUNG IC4); otherwise nothing changes.
  */
 export function admitIfTokens(c: RpcConn): void {
-	if (c.access && c.peer && peerTokenCount(c.access.authorizer, c.peer) > 0) admit(c);
+	if (c.access && c.peer && part("access").peerTokenCount(c.access.authorizer, c.peer) > 0) admit(c);
 }
 
 /** Longest rest of the admission deadline during `$invite` (EL12, confirmation by a human). */
@@ -1278,9 +1311,9 @@ async function inviteAnswer(c: RpcConn, args: Value[], signal?: AbortSignal): Pr
 		const r = await c.invite!({ peer: c.peer!, from: inviteFrom(c)!, args, signal });
 		const a = c.access;
 		if (a && !c.closed) {
-			const res = addToken(a.authorizer, c.peer!, r.bundle);
-			if (res === "ok") storePut(a.store, r.bundle);
-			if (peerTokenCount(a.authorizer, c.peer!) > 0) admit(c);
+			const res = part("access").addToken(a.authorizer, c.peer!, r.bundle);
+			if (res === "ok") part("access").storePut(a.store, r.bundle);
+			if (part("access").peerTokenCount(a.authorizer, c.peer!) > 0) admit(c);
 		}
 		return r.value;
 	} finally {
@@ -1308,7 +1341,7 @@ async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<void> {
 	await Promise.all(
 		refs.slice(0, a.authorizer.limits.tokensPerPeer).map(async (ref) => {
 			if (!(ref instanceof Uint8Array) || ref.length !== 16) return;
-			let b = storeGet(a.store, ref);
+			let b = part("access").storeGet(a.store, ref);
 			let fetched = false;
 			if (!b) {
 				try {
@@ -1320,8 +1353,8 @@ async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<void> {
 			}
 			if (c.closed) return;
 			if (!b || !equalBytes(tokenRef(b.token), ref)) return void auditConn(c, "token", "hash");
-			const res = addToken(a.authorizer, c.peer!, b);
-			if (res === "ok" && fetched) storePut(a.store, b);
+			const res = part("access").addToken(a.authorizer, c.peer!, b);
+			if (res === "ok" && fetched) part("access").storePut(a.store, b);
 			else if (res !== "ok" && res !== "duplicate") auditConn(c, "token", res);
 			if (res === "ok" && b.rootPqKey) learnPqKeys(c);
 		}),
@@ -1337,8 +1370,8 @@ function learnPqKeys(c: RpcConn): void {
 	const s = c.revocations;
 	const az = c.access?.authorizer;
 	if (!s || !az) return;
-	const ids = learnRootPqKeys(s, (id) => rootPqKeyOf(az, id));
-	if (ids.length > 0) revoke(az, ids);
+	const ids = part("revocations").learnRootPqKeys(s, (id) => part("access").rootPqKeyOf(az, id));
+	if (ids.length > 0) part("access").revoke(az, ids);
 }
 
 /** `$token(token-ref)`: deliver an own token (7.1). */
@@ -1356,7 +1389,7 @@ async function presentAnswer(c: RpcConn, args: Value[]): Promise<Value> {
 	if (args.length !== 1 || !Array.isArray(refs) || !refs.every((r) => r instanceof Uint8Array && r.length === 16)) throw callError(CODE.badRequest, "list of token-refs expected");
 	if (!c.access || !c.peer) return null;
 	await loadTokens(c, refs as Uint8Array[]);
-	if (peerTokenCount(c.access.authorizer, c.peer) > 0) admit(c);
+	if (part("access").peerTokenCount(c.access.authorizer, c.peer) > 0) admit(c);
 	return null;
 }
 
@@ -1366,14 +1399,14 @@ async function presentAnswer(c: RpcConn, args: Value[]): Promise<Value> {
  */
 async function lookupHandler(c: RpcConn, args: Value[]): Promise<Value> {
 	const l = c.lookup!;
-	const peer = lookupArgs(args);
+	const peer = part("lookup").lookupArgs(args);
 	if (!peer) throw callError(CODE.badRequest, "args[0]: peer ID expected");
 	const self = equalBytes(peer, l.identity.peerId);
 	if (!self && !allowed(c, { name: "$lookup", id: METHOD.lookup, handler: () => null }, args)) {
 		auditConn(c, "forbidden", "$lookup");
 		throw callError(CODE.forbidden);
 	}
-	return lookupAnswer(l, peer, true);
+	return part("lookup").lookupAnswer(l, peer, true);
 }
 
 /** Asks the peer for the record of a peer ID (`$lookup`, 7.1); result unchecked. */
@@ -1398,7 +1431,7 @@ export const MAX_REVOCATIONS_PER_POLL = 10_000;
 async function revocationsAnswer(c: RpcConn, args: Value[], out: (v: Value) => Promise<void>): Promise<Value> {
 	const [rootId, since] = args;
 	if (args.length !== 2 || !(rootId instanceof Uint8Array) || typeof since !== "number" || !Number.isSafeInteger(since) || since < 0) throw callError(CODE.badRequest, "[root-id, since] expected");
-	const r = revocationsSince(c.revocations!, rootId, since);
+	const r = part("revocations").revocationsSince(c.revocations!, rootId, since);
 	for (const e of r.entries) await out(e);
 	return r.maxSeq;
 }
@@ -1421,14 +1454,15 @@ export async function pollRevocations(c: RpcConn, force = false): Promise<number
 	const s = c.revocations;
 	if (!s || c.closed) return 0;
 	// Also forget deleted entries (past `until`) in the authorizer (8.8)
-	const before = new Map(revokedIds(s).map((id) => [toHex(id), id]));
-	pruneRevocations(s);
-	for (const id of revokedIds(s)) before.delete(toHex(id));
-	if (c.access && before.size) forgetRevoked(c.access.authorizer, [...before.values()]);
+	const rv = part("revocations");
+	const before = new Map(rv.revokedIds(s).map((id) => [toHex(id), id]));
+	rv.pruneRevocations(s);
+	for (const id of rv.revokedIds(s)) before.delete(toHex(id));
+	if (c.access && before.size) part("access").forgetRevoked(c.access.authorizer, [...before.values()]);
 	const added: Uint8Array[] = [];
 	if (c.access) {
 		const az = c.access.authorizer;
-		added.push(...learnRootPqKeys(s, (id) => rootPqKeyOf(az, id)));
+		added.push(...rv.learnRootPqKeys(s, (id) => part("access").rootPqKeyOf(az, id)));
 	}
 	for (const root of s.roots.values()) {
 		const now = Date.now();
@@ -1446,7 +1480,7 @@ export async function pollRevocations(c: RpcConn, force = false): Promise<number
 					break;
 				}
 				if (!(v instanceof Uint8Array)) continue;
-				const r = addRevocation(s, v);
+				const r = rv.addRevocation(s, v);
 				if (r.result === "ok") added.push(r.revocation!.revocationId);
 			}
 			// Root unknown (null) or error: another connection may try right away.
@@ -1458,7 +1492,7 @@ export async function pollRevocations(c: RpcConn, force = false): Promise<number
 			root.polling = false;
 		}
 	}
-	if (added.length > 0 && c.access) revoke(c.access.authorizer, added);
+	if (added.length > 0 && c.access) part("access").revoke(c.access.authorizer, added);
 	return added.length;
 }
 
@@ -1469,5 +1503,5 @@ export async function pollRevocations(c: RpcConn, force = false): Promise<number
 function auditConn(c: RpcConn, kind: "forbidden" | "token" | "conn" | "rejected", detail: string): void {
 	if (!c.audit) return;
 	const ip = kind === "conn" || kind === "rejected" ? c.sc.socket.remoteAddress : undefined;
-	audit(c.audit, kind, { peer: c.peer, ip, detail });
+	part("audit").audit(c.audit, kind, { peer: c.peer, ip, detail });
 }

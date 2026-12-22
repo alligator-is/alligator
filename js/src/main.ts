@@ -32,6 +32,7 @@ export * from "./relay.ts";
 export * from "./relayuse.ts";
 export * from "./privacy.ts";
 export * from "./multiaddr.ts";
+export * from "./dial.ts";
 export * from "./mdns.ts";
 export * from "./pkarr.ts";
 export * from "./addrrecord.ts";

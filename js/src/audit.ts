@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { blake2s } from "@noble/hashes/blake2.js";
 import { decodeSequencePrefix, decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { installRpcParts } from "./rpc.ts";
 
 export const DAY_MS = 86_400_000;
 /** Retention period for entries and rotation of the log-key (14.3). */
@@ -309,3 +310,6 @@ export function pruneAudit(log: AuditLog, now: number): void {
 		}
 	}
 }
+
+// the call layer writes the log only through here (WS21)
+installRpcParts({ audit: { audit } });

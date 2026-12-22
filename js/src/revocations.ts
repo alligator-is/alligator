@@ -22,6 +22,7 @@ import { equalBytes, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
 import { blake2s } from "@noble/hashes/blake2.js";
 import { revocationEntryPayload, rootIdProfile, verifyRevocation, type Revocation } from "./roots.ts";
+import { installRpcParts } from "./rpc.ts";
 
 /** Poll interval per root (SPEC 8.8: at least every 15 min). */
 export const REVOCATION_POLL_MS = 15 * 60_000;
@@ -264,3 +265,6 @@ export function pruneRevocations(s: RevocationStore, now = new Date()): number {
 	}
 	return n;
 }
+
+// the call layer reaches the store only through here (WS21)
+installRpcParts({ revocations: { addRevocation, learnRootPqKeys, pruneRevocations, revocationsSince, revokedIds } });
