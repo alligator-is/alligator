@@ -14,6 +14,7 @@ import { equalBytes, toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import { parsePeerId, type Identity, type PeerId } from "./identity.ts";
 import { multiaddrComponents } from "./multiaddr.ts";
+import { installRpcParts } from "./rpc.ts";
 
 /** Default ttl of the own record in seconds. */
 export const OWN_RECORD_TTL_S = 3600;
@@ -181,3 +182,6 @@ export async function lookupAnswer(l: Lookup, peer: PeerId, mayOthers: boolean, 
 	}
 	return [];
 }
+
+// the call layer answers `$lookup` only through here (WS21)
+installRpcParts({ lookup: { lookupAnswer, lookupArgs, lookupConnClosed, lookupConnOpened } });

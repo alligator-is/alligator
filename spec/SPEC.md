@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.84)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.85)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -446,6 +446,16 @@ wählen, Browser wählen nur.
   liegt standardmäßig nur im Speicher (Wegwerf-Identität); braucht eine App eine
   wiederkehrende Identität, liegt er in IndexedDB, verschlüsselt mit einem nicht
   exportierbaren AES-GCM-Schlüssel aus WebCrypto.
+  - Schließen aus dem Browser (seit 0.85): Skripte können TCP nicht ohne Close-Frame
+    schließen und nur die Codes 1000 und 3000–4999 senden. Bei Fehlern (Textnachricht,
+    leere oder zu große Nachricht) schließt der Browser deshalb mit Close 1000 bzw. ohne
+    Code; der Knoten behandelt jeden Close-Frame als Ende der Gegenseite.
+  - Gegendruck beim Senden (seit 0.85): Liegt `bufferedAmount` über 256 KB, hält der
+    Browser weitere Nachrichten zurück und gibt sie frei, sobald der Puffer abgebaut ist;
+    das eigene Ende folgt den zurückgehaltenen Nachrichten. Die Menge begrenzen die
+    Credits (6.5).
+  - Auslieferung (seit 0.85): Die Bibliothek wird durch Entfernen der Typen zu `.js` (A.1);
+    die Pakete `@noble/*` lädt die Seite über eine Import-Map.
 - Nicht unterstützt: WebSocket über HTTP/2 (RFC 8441) und HTTP/3 (RFC 9220).
 
 ## 4. Handshake (Noise IK)
@@ -3041,7 +3051,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 | XX-Fallback | später |
 | Profil `pq` | **entschieden (0.4):** Standardprofil, umgesetzt als Phase 1b direkt nach `classic` (Abschnitt 4.1) |
 | Sprachen | **entschieden (0.4):** JS, Go und Rust von Anfang an, in jeder Phase alle drei; Interop-Matrix 3 × 3 |
-| JS-Variante | **entschieden (0.9):** TypeScript ohne Build-Schritt (Node ≥ 24.12 führt `.ts` direkt aus); für Browser werden die Typen beim Veröffentlichen entfernt, ohne Bundler |
+| JS-Variante | **entschieden (0.9):** TypeScript ohne Build-Schritt (Node ≥ 24.12 führt `.ts` direkt aus); für Browser werden die Typen beim Veröffentlichen entfernt, ohne Bundler (seit 0.85: `npm run build:browser` mit `stripTypeScriptTypes` aus `node:module`; nur die erreichten Dateien der `@noble`-Pakete, die eine Import-Map auflöst) |
 | PQ-Authentisierung, hybride Roots | **entschieden (0.5):** jetzt statt in v3 (4.1, 8.11) |
 | Metadaten-Stufe | **entschieden (0.5):** Stufe 1 als Standard (5.3) |
 | Verwaltung | **entschieden (0.6, 0.53):** `alligator` als Befehlszeile in Rust (vorher TypeScript); Oberfläche als Desktop-App mit Tauri und React, die die Rust-Bibliothek direkt nutzt; Admin-API (11) |
@@ -4248,6 +4258,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.84 → 0.85 (Browser-Bibliothek, PLANUNG WS.8)
+
+- **3.1**: Browser schließen bei Fehlern mit Close 1000 bzw. ohne Code, weil Skripte
+  keine anderen Codes senden und TCP nicht hart schließen können; der Knoten nimmt jeden
+  Close-Frame als Ende. Gegendruck beim Senden genauer: Nachrichten über 256 KB in
+  `bufferedAmount` warten, das eigene Ende folgt ihnen. Auslieferung mit Import-Map für
+  `@noble/*` (PLANUNG WSB23, WSB24).
+- **A.1**: `npm run build:browser` erzeugt die `.js`-Dateien.
 
 ### 0.83 → 0.84 (Proxy beim Wählen in allen drei Sprachen, PLANUNG WS.7b)
 

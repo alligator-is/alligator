@@ -3,6 +3,9 @@
 node_modules/
 *.tsbuildinfo
 dist-browser/
+dist-browser-test/
+# Bibliothek der Browser-Beispielseite (npm run build:browser -- --out ../examples/browser/lib)
+/examples/browser/lib/
 /ui/dist/
 
 # Rust (Workspace im Wurzelordner: target/ hier)

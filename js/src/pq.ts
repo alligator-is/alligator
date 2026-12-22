@@ -4,7 +4,6 @@
  * functions.
  */
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
-import { randomBytes } from "node:crypto";
 import { concatBytes, toHex } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 import type { Hello } from "./hello.ts";
@@ -87,7 +86,7 @@ export function kemRandom(cfg: HandshakeConfig): KemRandom {
 	let off = 0;
 	return {
 		take(n) {
-			if (!cfg.kemRandom) return randomBytes(n);
+			if (!cfg.kemRandom) return crypto.getRandomValues(new Uint8Array(n));
 			const b = cfg.kemRandom.slice(off, off + n);
 			off += n;
 			if (b.length !== n) throw alligatorError("handshake", "kemRandom too short");

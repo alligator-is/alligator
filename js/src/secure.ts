@@ -1,0 +1,317 @@
+/**
+ * Secure connection without Node (SPEC 3, 5): 2-byte length prefix before every Noise message,
+ * the initiator's handshake with HELLO over any byte stream, sending and receiving. The part of
+ * the transport the browser needs as well (WS21); TCP, the responder and its silent failure
+ * stay in transport.ts. The socket is anything that behaves like a Node socket in the few
+ * points used here (`write`, `end`, `destroy`, `pause`/`resume`, events `data`, `end`, `close`,
+ * `error`).
+ */
+import type { Socket } from "node:net";
+import { concatBytes } from "./bytes.ts";
+import { isAlligatorError, alligatorError } from "./errors.ts";
+import { appliedLevel, decodeHello, encodeHello, metadataLevel, SUPPORTED_METADATA_LEVEL, type Hello } from "./hello.ts";
+import { createIdentity, type PeerId } from "./identity.ts";
+import { kemRandom, pqFinishInitiator, pqHelloI, STATIC_KEY_FETCHED, STATIC_KEY_WANTED, type PqInitiator } from "./pq.ts";
+import { createInitiator, decryptWithAd, encryptWithAd, readHandshake, remoteStatic, writeHandshake, type HandshakeConfig, type Transport } from "./noise.ts";
+
+export const MAX_NOISE_MESSAGE = 65535;
+/** Largest plaintext of a transport message (SPEC 5). */
+export const MAX_PLAINTEXT = MAX_NOISE_MESSAGE - 16;
+export const HANDSHAKE_TIMEOUT_MS = 10_000;
+export const MAX_FAILURE_DELAY_MS = 1_000;
+/**
+ * Not yet decrypted bytes above which the socket is no longer read. Small
+ * (a few messages), so that the byte budget of the call layer really limits
+ * memory (SPEC 6.5, 9.2).
+ */
+export const MAX_BUFFERED = 256 * 1024;
+const EMPTY = new Uint8Array(0);
+
+/** Reads length-prefixed Noise messages from a socket. */
+export type FrameReader = {
+	socket: Socket;
+	pending: Uint8Array;
+	messages: Uint8Array[];
+	buffered: number;
+	waiters: Array<{ resolve: (m: Uint8Array) => void; reject: (e: Error) => void }>;
+	error: Error | undefined;
+};
+
+/** A connection after the handshake. */
+export type SecureConn = {
+	socket: Socket;
+	reader: FrameReader;
+	transport: Transport;
+	/** Static X25519 key of the remote side. */
+	remoteStatic: Uint8Array;
+	/** True on the side that opened the connection. */
+	initiator: boolean;
+	/** The responder has received a valid transport message from the initiator (B7). */
+	live: boolean;
+	/** HELLO of the remote side and applied metadata level (only after connectHello/acceptHello). */
+	remoteHello?: Hello;
+	/** Peer ID of the remote side (after connectHello/acceptHello). */
+	remotePeerId?: PeerId;
+	level: number;
+};
+
+/**
+ * May this side send its own CALLs and NOTIFYs? The responder only after the first
+ * valid transport message from the initiator, because message 1 may be a replay (SPEC 4, B7).
+ */
+export function mayInitiate(conn: SecureConn): boolean {
+	return conn.initiator || conn.live;
+}
+
+/** Opens the byte stream of one attempt and runs the handshake as initiator; returns HELLO_R. */
+export type Dial = (cfg: HandshakeConfig, hello: Uint8Array, timeoutMs: number, signal?: AbortSignal) => Promise<{ conn: SecureConn; hello: Uint8Array }>;
+
+export function connectionError() {
+	return alligatorError("connection", "connection error");
+}
+
+/** Length prefix + message. */
+export function encodeFrame(msg: Uint8Array): Uint8Array {
+	if (msg.length === 0 || msg.length > MAX_NOISE_MESSAGE) throw alligatorError("frame-length", "invalid length");
+	const out = new Uint8Array(2 + msg.length);
+	out[0] = msg.length >>> 8;
+	out[1] = msg.length & 0xff;
+	out.set(msg, 2);
+	return out;
+}
+
+export function createFrameReader(socket: Socket): FrameReader {
+	const r: FrameReader = { socket, pending: EMPTY, messages: [], buffered: 0, waiters: [], error: undefined };
+	socket.on("data", (chunk: Uint8Array) => onData(r, chunk));
+	socket.on("end", () => fail(r, alligatorError("closed", "connection closed")));
+	socket.on("close", () => fail(r, alligatorError("closed", "connection closed")));
+	socket.on("error", (e) => fail(r, e));
+	return r;
+}
+
+function onData(r: FrameReader, chunk: Uint8Array): void {
+	if (r.error) return;
+	r.pending = r.pending.length ? concatBytes(r.pending, chunk) : chunk;
+	while (r.pending.length >= 2) {
+		const n = (r.pending[0]! << 8) | r.pending[1]!;
+		if (n === 0) {
+			r.socket.destroy();
+			fail(r, connectionError());
+			return;
+		}
+		if (r.pending.length < 2 + n) break;
+		const msg = new Uint8Array(r.pending.subarray(2, 2 + n));
+		r.pending = r.pending.subarray(2 + n);
+		const w = r.waiters.shift();
+		if (w) w.resolve(msg);
+		else {
+			r.messages.push(msg);
+			r.buffered += n;
+		}
+	}
+	if (r.buffered + r.pending.length > MAX_BUFFERED) r.socket.pause();
+}
+
+function fail(r: FrameReader, e: Error): void {
+	if (r.error) return;
+	r.error = e;
+	for (const w of r.waiters.splice(0)) w.reject(e);
+}
+
+/** Next Noise message. */
+export function readFrame(r: FrameReader): Promise<Uint8Array> {
+	const m = r.messages.shift();
+	if (m) {
+		r.buffered -= m.length;
+		if (r.socket.isPaused() && r.buffered + r.pending.length <= MAX_BUFFERED) r.socket.resume();
+		return Promise.resolve(m);
+	}
+	if (r.error) return Promise.reject(r.error);
+	return new Promise((resolve, reject) => r.waiters.push({ resolve, reject }));
+}
+
+export function withTimeout<T>(p: Promise<T>, ms: number, socket: Socket, signal?: AbortSignal): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let onAbort: (() => void) | undefined;
+	const t = new Promise<never>((_, reject) => {
+		const fail = () => {
+			socket.destroy();
+			reject(alligatorError("handshake", "handshake failed"));
+		};
+		timer = setTimeout(fail, ms);
+		// Aborted from outside (e.g. another attempt won): close the socket right away
+		if (signal?.aborted) fail();
+		onAbort = fail;
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+	return Promise.race([p, t]).finally(() => {
+		clearTimeout(timer);
+		if (onAbort) signal?.removeEventListener("abort", onAbort);
+	});
+}
+
+/** Any other byte stream (e.g. over a relay, 13.3): `open` is called once per attempt. */
+export type Opener = { open: () => Socket };
+
+/** Handshake as initiator over a byte stream from `o` (relay, WebSocket); `signal` aborts the setup. */
+export async function connectOpener(o: Opener, cfg: HandshakeConfig, hello: Uint8Array, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<{ conn: SecureConn; hello: Uint8Array }> {
+	const socket = o.open();
+	const reader = createFrameReader(socket);
+	try {
+		return await withTimeout(initiate(socket, reader, Promise.resolve(), cfg, hello), timeoutMs, socket, signal);
+	} catch (e) {
+		socket.destroy();
+		throw e;
+	}
+}
+
+export async function initiate(socket: Socket, reader: FrameReader, opened: Promise<void>, cfg: HandshakeConfig, hello: Uint8Array) {
+	await opened;
+	const hs = createInitiator(cfg);
+	socket.write(encodeFrame(writeHandshake(hs, hello).message));
+	const m2 = await readFrame(reader).catch((e: unknown) => {
+		// a proxy that refused or did not answer stays recognizable (3.1)
+		throw isAlligatorError(e, "proxy") ? e : alligatorError("handshake", "handshake failed");
+	});
+	const r = readHandshake(hs, m2);
+	return { conn: { socket, reader, transport: r.transport!, remoteStatic: remoteStatic(hs)!, initiator: true, live: true, level: 0 }, hello: r.payload };
+}
+
+let sent = 0;
+
+/** Bytes this process has sent over all secure connections (for `node.load.*`, PLANUNG L12). */
+export function bytesSent(): number {
+	return sent;
+}
+
+/** Encrypts a plaintext (at most 65519 bytes) and sends it. */
+export function send(conn: SecureConn, plaintext: Uint8Array): void {
+	if (plaintext.length > MAX_PLAINTEXT) throw alligatorError("message-too-large", "plaintext larger than 65519 bytes");
+	const frame = encodeFrame(encryptWithAd(conn.transport.send, EMPTY, plaintext));
+	sent += frame.length;
+	conn.socket.write(frame);
+}
+
+/** Next message. MAC errors and invalid lengths close the connection silently (SPEC 5.1). */
+export async function recv(conn: SecureConn): Promise<Uint8Array> {
+	const ct = await readFrame(conn.reader);
+	try {
+		const pt = decryptWithAd(conn.transport.recv, EMPTY, ct);
+		conn.live = true;
+		return pt;
+	} catch {
+		conn.socket.destroy();
+		throw connectionError();
+	}
+}
+
+export function close(conn: SecureConn): void {
+	conn.socket.end();
+}
+
+/**
+ * Opens a connection as initiator and exchanges HELLOs; `peerId` is set from the seed.
+ * An invalid HELLO_R or a level that is too low is a connection error. In
+ * profile pq the connection is rebuilt when a static key has to be exchanged first
+ * (SPEC 4.1), at most twice. `signal` aborts the setup.
+ */
+export async function connectHelloVia(dial: Dial, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<SecureConn> {
+	let sendOwn = false;
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await connectHelloOnceVia(dial, cfg, local, timeoutMs, sendOwn, signal);
+		} catch (e) {
+			const retry = isAlligatorError(e, STATIC_KEY_FETCHED) || isAlligatorError(e, STATIC_KEY_WANTED);
+			if (!retry || attempt >= 2) throw e;
+			sendOwn = isAlligatorError(e, STATIC_KEY_WANTED);
+		}
+	}
+}
+
+/**
+ * A single setup without rebuild. In profile pq it can fail with `static-key-fetched` or
+ * `static-key-wanted`; a new setup then succeeds.
+ */
+export async function connectHelloOnceVia(dial: Dial, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, sendOwn = false, signal?: AbortSignal): Promise<SecureConn> {
+	const id = createIdentity(cfg.seed, cfg.profile);
+	if (metadataLevel(local.features) > SUPPORTED_METADATA_LEVEL) throw alligatorError("hello", "metadata level not supported");
+	const h: Hello = { ...local, peerId: id.peerId };
+	let pq: PqInitiator | undefined;
+	if (cfg.profile === "pq") pq = pqHelloI(cfg, id, h, kemRandom(cfg), sendOwn);
+	// Fetch (kem-ct-r = null, 4.1): the connection carries no frames, token-refs would be wasted.
+	if (pq && !h.kemStatic) h.tokenRefs = [];
+	const { conn, hello } = await dial(cfg, encodeHello(h, true), timeoutMs, signal);
+	try {
+		const remote = decodeHello(hello, false, cfg.profile);
+		// The responder reports the applied level; it must not be below our own.
+		const l = metadataLevel(remote.features);
+		if (l < metadataLevel(local.features) || l > SUPPORTED_METADATA_LEVEL) throw connectionError();
+		if (pq) pqFinishInitiator(cfg, id, pq, remote, conn.transport);
+		conn.remoteHello = remote;
+		conn.remotePeerId = cfg.remote;
+		conn.level = appliedLevel(local.features, remote.features);
+		return conn;
+	} catch (e) {
+		conn.socket.destroy();
+		if (isAlligatorError(e, STATIC_KEY_FETCHED) || isAlligatorError(e, STATIC_KEY_WANTED)) throw e;
+		throw connectionError();
+	}
+}
+
+/** One connection attempt; `signal` aborts it. */
+export type Attempt = (signal: AbortSignal) => Promise<SecureConn>;
+
+/**
+ * Happy Eyeballs (SPEC 2) over attempts in their order: attempt i starts `delayMs` after
+ * attempt i−1 or immediately when all running ones have failed. The first complete handshake
+ * wins; the remaining attempts are aborted immediately, later winners closed. `signal` aborts
+ * all attempts.
+ */
+export function raceAttempts(targets: Attempt[], delayMs: number, signal?: AbortSignal): Promise<SecureConn> {
+	// One controller for all attempts: win, failure of all, or abort from outside
+	const ac = new AbortController();
+	const onAbort = () => ac.abort();
+	if (signal?.aborted) ac.abort();
+	signal?.addEventListener("abort", onAbort, { once: true });
+	return new Promise<SecureConn>((resolve, reject) => {
+		let next = 0;
+		let running = 0;
+		let done = false;
+		let lastErr: unknown;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const start = () => {
+			clearTimeout(timer);
+			if (done || next >= targets.length) return;
+			const t = targets[next++]!;
+			running++;
+			t(ac.signal).then(
+				(sc) => {
+					running--;
+					if (done) return close(sc);
+					done = true;
+					clearTimeout(timer);
+					ac.abort(); // abort remaining attempts immediately
+					resolve(sc);
+				},
+				(e: unknown) => {
+					running--;
+					lastErr = e;
+					if (done) return;
+					if (next < targets.length) start();
+					else if (running === 0) {
+						done = true;
+						reject(lastErr);
+					}
+				},
+			);
+			if (next < targets.length) timer = setTimeout(start, delayMs);
+		};
+		ac.signal.addEventListener("abort", () => {
+			if (done) return;
+			done = true;
+			clearTimeout(timer);
+			reject(alligatorError("handshake", "connection setup aborted"));
+		});
+		start();
+	}).finally(() => signal?.removeEventListener("abort", onAbort));
+}
