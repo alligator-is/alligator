@@ -4,11 +4,13 @@
  * 127.0.0.1 and without TLS.
  *
  * - Direct (9 combinations): the server listens on `/ws` with short ping and dead times
- *   (300 ms each), the client dials `/ip4/127.0.0.1/tcp/<port>/ws`, calls echo and
- *   `admin.status` (token with `right_prefix("admin.")`), stays quiet for 1.5 s (the server
- *   pings, the client must answer, otherwise the server closes after 300 ms), calls echo again
- *   and closes gently: the Close handshake must end well before the 2 s of the timeout. A TCP
- *   proxy in between counts the frames: at least 2 Pings of the server, each answered by a Pong.
+ *   (1.5 s each), the client dials `/ip4/127.0.0.1/tcp/<port>/ws`, calls echo and
+ *   `admin.status` (token with `right_prefix("admin.")`), stays quiet for 3.5 s (the server
+ *   pings, the client must answer, otherwise the server closes after 3 s of silence), calls
+ *   echo again and closes gently: the Close handshake must end well before the 2 s of the
+ *   timeout. A TCP proxy in between counts the frames: Pongs of the client, and every Ping of
+ *   the server answered except at most the last one, which may cross the client's Close (after
+ *   its Close a side sends nothing more, also no Pong).
  * - Relay over WebSocket (6 orders of relay, target and caller): the relay listens only on
  *   `/ws`, the target reserves over `…/ws/alg-relay/<relay>`, the caller dials it over the same
  *   address and calls echo and `admin.status` through the relay.
@@ -33,8 +35,15 @@ const DRIVERS: Record<Lang, [string, string[]]> = {
 	go: [join(root, `go/bin/nattest${exe}`), []],
 	rust: [join(root, `target/debug/nattest${exe}`), []],
 };
-const IDLE_MS = 300;
-const QUIET_MS = 1500;
+/**
+ * Ping and dead time of the server, 1.5 s each: a node on a loaded machine stalls for more
+ * than a second (the first GC cycle of the Go driver took up to 1.4 s in the handshake with
+ * 40 busy threads on 20 cores); with 300 ms each the server closed after 600 ms of silence
+ * (PLANUNG OF1).
+ */
+const IDLE_MS = 1500;
+/** Longer than ping and dead time together: the connection lives on only if the server counts the Pongs. */
+const QUIET_MS = 3500;
 /** A gentle close must take clearly less than the 2 s timeout of the drivers. */
 const CLOSE_MAX_MS = 1500;
 
@@ -234,7 +243,7 @@ try {
 				const d = r.result;
 				const pp = `${px.pings()}/${px.pongs()}`;
 				const ok =
-					!!d && d.connected === true && d.echo === true && d.admin === true && d.quietEcho === true && d.relayed === false && (d.closeMs ?? 1e9) < CLOSE_MAX_MS && px.pings() >= 2 && px.pongs() >= px.pings() && /^127\.0\.0\.1:\d+$/.test(d.seenAs ?? "");
+					!!d && d.connected === true && d.echo === true && d.admin === true && d.quietEcho === true && d.relayed === false && (d.closeMs ?? 1e9) < CLOSE_MAX_MS && px.pongs() >= 1 && px.pings() - px.pongs() <= 1 && /^127\.0\.0\.1:\d+$/.test(d.seenAs ?? "");
 				if (!ok) failed++;
 				console.log(`${server.padEnd(6)}${client.padEnd(6)}${ok ? `ok (ping/pong ${pp}, seen as ${d!.seenAs}, close ${d!.closeMs} ms)` : `ERROR ✗  ping/pong ${pp}  ${r.out}`}`);
 			}
