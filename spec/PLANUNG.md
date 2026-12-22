@@ -3322,7 +3322,7 @@ brauchen c.
 ### Später (entschieden 2026-12-22, nicht Teil von 4e.6)
 
 - **Bereiche je Root** (`scope` in `roots`, GZ6): eigener Schritt direkt nach 4e.6; begrenzt
-  Rechte und Gruppen je Root. Bis dahin `trustGroupsFrom`.
+  Rechte und Gruppen je Root. Bis dahin `trustGroupsFrom`. Geplant im Abschnitt „Schritt: Bereich je Root“ (BR1–BR13).
 - **Mehr als zwei Stufen der Bevorzugung** (erst `ch`, dann `eu`, dann Rest): `must` und `should`
   reichen für „am liebsten ch, sonst eu-ok“; eine geordnete Liste `prefer` ist später ohne neue
   Protokollversion nachrüstbar (L8).
@@ -3336,3 +3336,89 @@ brauchen c.
 ### Offene Fragen
 
 Keine (alle entschieden 2026-12-22).
+
+
+## Schritt: Bereich je Root
+
+Wunsch (2026-12-22): „Bereiche je Root jetzt planen“, Folgeschritt aus 4e.6 (GZ6). Name
+`scope` („Bereich“), nicht „friends“ (in 1.x hieß das Vollzugriff ohne Token, 8.1).
+
+**Befund**: `roots` in `node.json` enthält nur Root-IDs (11.4). Jeder eingetragene Root kann
+Tokens mit beliebigen Rechten ausstellen (`right_prefix("")`, 8.3) und beliebige Gruppen
+bestätigen, für die Rechte aus `access.datalog` (8.4) und für die Auswahl beim verteilten
+Aufruf (4e.6). Wer einen Partner-Root einträgt, damit dessen Knoten einige Methoden aufrufen
+dürfen, gibt ihm damit fast alles. Im Code kennt jedes geprüfte Token schon seinen Root
+(`StoredToken.root` in `authorizer.ts`, entsprechend in Go und Rust).
+
+**Ziele**
+
+- Der Betreiber eines Knotens legt je Root fest, **was** dessen Tokens bei ihm bewirken
+  können: unter welchen Methoden Rechte gelten und welche Gruppen zählen.
+- Ein beschränkter Root kann die Grenze nicht umgehen, weder mit eigenen Facts im Token
+  noch über Gruppen, Präfixe oder die Admin-API.
+- Nur lokal beim Knoten: keine Änderung an Tokens, am Protokoll oder an der
+  Protokollversion. Roots stellen Tokens aus wie bisher; verschiedene Knoten dürfen
+  denselben Root verschieden beschränken.
+- Bestehende `node.json` bleiben gültig und bedeuten dasselbe (ohne Bereich = unbeschränkt).
+- Löst für 4e.6 das Problem der Partner- und Organisations-Roots: `trustGroupsFrom` (GZ6)
+  wird damit meist überflüssig, bleibt aber.
+
+### Festlegungen
+
+| Nr. | Thema | Festlegung |
+|---|---|---|
+| BR1 | Form in `node.json` | Ein Eintrag in `roots` ist wie bisher eine Root-ID in Textform (unbeschränkt) **oder** ein Objekt `{"id": root-id, "scope": {"prefixes": [* name], "groups": [* name]}}`. Beispiel: `"roots": ["ed01…", {"id": "ed01…", "scope": {"prefixes": ["rechnen."], "groups": ["org:partner"]}}]`. Ein Objekt ohne `scope` ist erlaubt und heißt unbeschränkt; in der geprüften Konfiguration (Vektoren, `admin.config.get`, Zurückschreiben) steht ein unbeschränkter Root immer als Text, ein beschränkter immer als Objekt mit beiden Listen (wie Y5), damit TS, Go und Rust ohne Sonderfall vergleichen. |
+| BR2 | Bedeutung der Listen | Der Bereich ist eine **Positivliste**. `prefixes`: Tokens dieses Roots erlauben nur Methoden, die mit einem dieser Präfixe beginnen, egal ob über `right`, `right_prefix` oder eine Gruppe (`""` = alle Methoden, wie `right_prefix("")`). `groups`: nur diese Gruppen zählen, für Rechte aus `access.datalog` (8.4) und als Nachweis beim verteilten Aufruf (GZ3–GZ6); andere `group`-Facts eines Tokens dieses Roots wirken nicht. Fehlt eine Liste oder ist sie leer, ist in dieser Hinsicht **nichts** erlaubt; z. B. `{"groups": ["org:partner"]}` ohne `prefixes`: der Root bestätigt nur die Mitgliedschaft (für 4e.6), gewährt aber keine Rechte. Gruppen werden als ganzer Name verglichen (GZ1), Präfixe wie bei `right_prefix`. |
+| BR3 | Grenzen und Fehler | Höchstens 32 Präfixe und 32 Gruppen; Präfixe sind Namen nach 8.3 (`""` erlaubt), Gruppen nach GZ1 (nicht leer). Fehler mit Pfad: Eintrag weder Text noch Objekt `roots[i]` `type`; `roots[i].id` wie bisher (`format`, `profile`, `missing`); dieselbe ID zweimal, auch in beiden Formen, `duplicate`; `roots[i].scope` kein Objekt `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; Listeneintrag falsch `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`, doppelt `duplicate`, zu viele `range`. Warnung (kein Fehler) bei `prefixes` mit `""`: für Methoden dann unbeschränkt. |
+| BR4 | Prüfung der Methoden | Vor der Auswertung eines Tokens prüft der Authorizer im Code, ob der Methodenname mit einem Präfix aus dem Bereich seines Roots beginnt; sonst wird das Token für diesen Aufruf übersprungen (keine Auswertung, kein `allow`). Im Code, nicht in Datalog: billig, in allen Sprachen gleich, und kein Fact im Token kann es beeinflussen. Das gilt für alle Methoden, auch `$lookup` (fremde Records, 7.1) und `node.*`; `node.load.*` nach L10 prüft „mindestens eine Anwendungsmethode“ über dieselbe Auswertung, der Bereich wirkt dort also mit. |
+| BR5 | Prüfung der Gruppen | Für Tokens eines beschränkten Roots nimmt der Authorizer statt der Policies aus 8.5 eine Variante, in der die beiden Regeln über Gruppen die erlaubten Gruppen als feste Menge in der Policy enthalten: `allow if peer($p), holder($p), method($m), group($g), {"org:partner"}.contains($g), group_right($g, $m);` (ebenso für `group_prefix`). Ohne Gruppen im Bereich fallen beide Regeln weg (eine leere Menge ist in 8.2 nicht erlaubt). **Nicht** über Facts wie `scope_group(…)`: Facts im Authority-Block gelten wie die des Authorizers, ein beschränkter Root könnte sie selbst ins Token schreiben. Eine Menge in der Policy kann kein Token ändern. Die Policies je Root erzeugt der Authorizer einmal und hält sie, bis sich der Bereich ändert. |
+| BR6 | Übernahme-Schutz | Tokens eines beschränkten Roots erlauben **nie** die Methoden unter Übernahme-Schutz (11.1: `admin.roots.*`, `admin.config.set`), auch nicht mit `adminRemote` und passendem Präfix. Sonst könnte ein beschränkter Root sich über `admin.roots.scope` selbst entgrenzen. Übrige `admin.*` nur, wenn der Bereich sie über ein Präfix enthält (z. B. `admin.status` mit `"admin.status"`). |
+| BR7 | Zulassung und Widerruf | Unverändert: Ein gültiges Token eines beschränkten Roots lässt den Peer zu (8.10), auch mit leeren Listen (dann darf er nur `$manifest`, `$describe` und, was ohne Recht geht). Widerrufe, `$revocations`, Siegel (8.11), Token-Speicher und Obergrenzen gelten wie bisher. Der eigene Schlüssel (8.1) ist immer unbeschränkt und steht nicht in `roots`. |
+| BR8 | Änderungen wirken sofort | Ändert sich ein Bereich (Admin-API oder Neustart), leert der Authorizer den Entscheidungs-Cache (8.5) und den Zwischenspeicher der Gruppen (GZ5); geladene Tokens bleiben geladen, der Bereich wird bei jeder Entscheidung angewandt. |
+| BR9 | Zusammenspiel mit 4e.6 | `peerGroups` (GZ4) zählt von jedem Token nur die Gruppen im Bereich seines Roots, danach wirkt `trustGroupsFrom` (GZ6) wie bisher; beide müssen eine Gruppe zulassen. Empfehlung in der Hilfe: Partner- und Organisations-Roots mit Bereich eintragen statt mit `trustGroupsFrom` zu arbeiten. Der Hinweis „mehrere Roots“ aus GZ6 erscheint nur noch, wenn mindestens zwei Roots **unbeschränkt** Gruppen bestätigen können (ohne den eigenen Schlüssel). |
+| BR10 | Admin-API | `admin.roots.ls` bleibt (`[* root-id]`), damit ältere Werkzeuge weiter gehen. Neu: `admin.roots.info` kind 0 `[]` → `[* root-info]` mit `root-info = {"id": root-id, ? "scope": {"prefixes": [* tstr], "groups": [* tstr]}}`, nach ID sortiert; `admin.roots.scope` kind 0 `[root-id, scope / null]` → `null` setzt bzw. entfernt (`null` = unbeschränkt) den Bereich, `ERROR 404` bei unbekanntem Root, `ERROR 400` bei falschem Bereich (mit den Befunden aus BR3). `admin.roots.add` bekommt ein optionales drittes Argument `scope` (davor `root-pq-key` oder `null`); es gilt nur für einen neuen Root, bei einem vorhandenen bleibt alles, wie es ist (kein stilles Erweitern). Beide neuen Methoden stehen unter Übernahme-Schutz (beginnen mit `admin.roots.`). IDs: die nächsten freien Admin-IDs, beim Umsetzen in 11.1 festgelegt. Anhang C: `root-info`, `scope`. |
+| BR11 | Befehl und App | `alligator node roots ls` zeigt den Bereich; `node roots add <id> [--prefix p]… [--group g]…` (mit einer der beiden Optionen beschränkt, sonst unbeschränkt); `node roots scope <id> [--prefix p]… [--group g]… \| --all` (`--all` = unbeschränkt); `node init --root` bleibt unbeschränkt. App, Bereich „Zugang“ → Roots: Spalte „Bereich“ („alles“ oder die Präfixe und Gruppen), Bearbeiten mit zwei Listen, Hinweis beim Hinzufügen eines fremden Roots: „Bereich festlegen? Ohne Bereich kann dieser Root alle Rechte vergeben.“ |
+| BR12 | Ältere Versionen | Ein Knoten vor diesem Schritt liest ein Objekt in `roots` als Fehler `type` und startet nicht (sicher: er läuft nie ohne die Grenze). Wer zurückgeht, entfernt die Bereiche vorher (dann gelten die Roots unbeschränkt). Ältere Admin-Werkzeuge sehen über `admin.roots.ls` weiter alle Roots, aber keine Bereiche; `admin.roots.info` und `.scope` beantworten ältere Knoten mit `404`. |
+| BR13 | Datenschutz | Der Bereich bleibt beim Knoten: Er geht in kein HELLO, keinen Record und keine Antwort an Peers, nur in die Admin-API. Er nennt Methoden-Präfixe und Gruppennamen, keine Personen (8.3). |
+
+### Beispiel
+
+Knoten einer Klinik. Eigener Root unbeschränkt; Root eines Rechenzentrums, das nur
+`rechnen.*` aufrufen und seine Server als `zone:ch` bestätigen darf; Root eines Partners,
+der nur Mitgliedschaften in `org:partner` bestätigt:
+
+```json
+"roots": [
+  "ed01…eigener",
+  {"id": "ed01…rz", "scope": {"prefixes": ["rechnen."], "groups": ["zone:ch"]}},
+  {"id": "ed01…partner", "scope": {"prefixes": [], "groups": ["org:partner"]}}
+]
+```
+
+- Ein Token des Rechenzentrums mit `right_prefix("")` erlaubt nur `rechnen.*` (BR4).
+- Ein Token des Partners mit `group("admins")` bringt nichts: `admins` ist nicht in seinem
+  Bereich (BR5); mit `group("zone:ch")` bestätigt er keine Zone (BR9).
+- Kein Token der beiden kann `admin.roots.*` oder `admin.config.set` aufrufen (BR6).
+
+### Schritte mit Prüfkriterien
+
+| Schritt | Inhalt | Geprüft, wenn |
+|---|---|---|
+| Konfiguration | Form, Prüfung und Schreiben von `roots` mit Bereich (BR1–BR3, BR12) in TS, Go und Rust; JSON-Schema in Rust (Editor der App). | Neue Fälle in `vectors/config.json`: Text, Objekt ohne `scope`, mit beiden Listen, nur `groups`, leere Listen, `""` als Präfix (Warnung), doppelte ID in beiden Formen, unbekannter Schlüssel, falscher Name, 33 Präfixe, kein Objekt; geprüfte Form nach BR1 in allen drei Sprachen gleich; alle bisherigen Fälle unverändert. |
+| Authorizer | Methoden-Prüfung im Code (BR4), Policies je Root mit fester Menge (BR5), Übernahme-Schutz (BR6), Cache leeren (BR8), Gruppen in `peerGroups` (BR9). | Neue Fälle in `vectors/authorizer.json` (alle Sprachen gleich): `right` im und außerhalb des Bereichs; `right_prefix("")` eines beschränkten Roots nur im Bereich; Gruppe im Bereich mit `group_right` → erlaubt; Gruppe außerhalb → verboten; Methode über eine erlaubte Gruppe, aber außerhalb der Präfixe → verboten; Token mit eigenem Fact `scope_group("admins")` bzw. ähnlichen Facts → keine Wirkung; leere Listen → zugelassen, aber jeder Aufruf `403`; `admin.roots.add` mit `right("admin.roots.add")`, `adminRemote` und Präfix `admin.` → verboten; eigener Root unbeschränkt; Bereich ändern leert den Cache; `peerGroups` nur mit Gruppen im Bereich. |
+| Admin-API, Befehl, App | `admin.roots.info`, `admin.roots.scope`, drittes Argument von `admin.roots.add` (BR10); Befehle und App (BR11). | Tests der Admin-API in allen drei Sprachen (setzen, entfernen, `404`, `400` mit Befunden, `add` auf vorhandenen Root ändert nichts, Übernahme-Schutz über das Netz); `cli/tests/cli.rs` für `roots ls/add/scope`; UI-Tests für Spalte, Bearbeiten und Hinweis; in der echten App einen Root mit Bereich anlegen und einen Aufruf außerhalb mit `403` sehen. |
+| Interop | Knoten in TS, Go und Rust mit einem beschränkten Partner-Root. | `interop/run.ts`: Aufrufer mit Token des Partner-Roots erreicht in allen drei Sprachen nur die Methoden im Bereich, Gruppe außerhalb wirkt nicht, verteilter Aufruf mit `zone:ch` wählt keinen Knoten, dessen Zone nur ein Root ohne `zone:ch` im Bereich bestätigt; dieselbe Zeile in allen drei Sprachen. |
+| Übernahme | SPEC 8.1 (beschränkte Roots), 8.4 (Gruppen nur im Bereich), 8.5 (Prüfung im Code und Policies je Root), 8.10 (Zulassung unverändert), 11.1 (Übernahme-Schutz, neue Methoden), 11.4 (`roots`), 13.5 (Nachweis der Gruppen), Anhang C, A.5, Anhang D. | Abschnitt hier mit „übernommen in SPEC …“ markiert. |
+
+Reihenfolge: nach 4e.6b (dort entsteht `peerGroups`); Konfiguration und Authorizer
+unabhängig voneinander, Admin-API danach, Interop zuletzt.
+
+### Offene Fragen
+
+1. **Zulassung durch beschränkte Roots**: Soll ein Root mit leeren Listen Peers überhaupt
+   zulassen (BR7)? Vorschlag: ja, so bleibt Zulassung eine Frage der Signatur; wer das nicht
+   will, trägt den Root nicht ein. Strenger wäre eine dritte Angabe `"admit": false`.
+2. **Bereiche für Zeit**: Soll ein Bereich auch eine kürzere Höchstdauer der Tokens dieses
+   Roots erzwingen können (z. B. höchstens 7 Tage statt 90)? Vorschlag: später, als eigener
+   Schlüssel im Bereich (`maxDays`), nachrüstbar, weil unbekannte Schlüssel im Bereich ein
+   Fehler sind und ältere Knoten so nie ohne die Grenze laufen.
