@@ -1,32 +1,25 @@
 import type { Metadata } from "next"
 import { HelpSearch, type GuideItem } from "@/components/help-search"
-import { LangSwitch } from "@/components/lang-switch"
 import { fold } from "@/lib/fold"
 import { guideTexts, helpText, loadHelp } from "@/lib/help"
+import { alternates } from "@/lib/i18n"
 import { siteText } from "@/lib/langs"
 
 type Params = { params: Promise<{ lang: string }> }
 
-export const dynamicParams = false
-
-export function generateStaticParams() {
-	return loadHelp().langs.map((lang) => ({ lang }))
-}
-
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
 	const { lang } = await params
-	const langs = loadHelp().langs
 	return {
 		title: helpText(lang, "workspace.help"),
 		description: siteText(lang, "about"),
-		alternates: { languages: Object.fromEntries(langs.map((l) => [l, `/${l}/help/`])) },
+		alternates: alternates(lang, "help/"),
 	}
 }
 
 /** The guides and terms of the app's help in one language. */
 export default async function HelpIndex({ params }: Params) {
 	const { lang } = await params
-	const { langs, guides, terms } = loadHelp()
+	const { guides, terms } = loadHelp()
 	const t = (key: string) => helpText(lang, key)
 	const items: GuideItem[] = guides.map((g) => ({
 		id: g.id,
@@ -37,7 +30,6 @@ export default async function HelpIndex({ params }: Params) {
 	}))
 	return (
 		<div lang={lang} className="prose">
-			<LangSwitch lang={lang} langs={langs} path="help/" />
 			<h1>{t("workspace.help")}</h1>
 			<p className="lead">{siteText(lang, "about")}</p>
 			<h2>{t("help.guides")}</h2>

@@ -6,6 +6,8 @@ const config: NextConfig = {
 	images: { unoptimized: true },
 	trailingSlash: true,
 	reactStrictMode: true,
+	/** The site has a root layout per language, so the 404 page needs its own document. */
+	experimental: { globalNotFound: true },
 }
 
 export default config

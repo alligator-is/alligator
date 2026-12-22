@@ -2,9 +2,9 @@ import { ArrowLeft, Info, MapPin } from "lucide-react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
-import { LangSwitch } from "@/components/lang-switch"
 import { Screenshot } from "@/components/screenshot"
 import { findGuide, helpText, loadHelp } from "@/lib/help"
+import { alternates } from "@/lib/i18n"
 import { siteText } from "@/lib/langs"
 
 type Params = { params: Promise<{ lang: string; guide: string }> }
@@ -12,17 +12,15 @@ type Params = { params: Promise<{ lang: string; guide: string }> }
 export const dynamicParams = false
 
 export function generateStaticParams() {
-	const { langs, guides } = loadHelp()
-	return langs.flatMap((lang) => guides.map((g) => ({ lang, guide: g.id })))
+	return loadHelp().guides.map((g) => ({ guide: g.id }))
 }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
 	const { lang, guide } = await params
-	const langs = loadHelp().langs
 	return {
 		title: `${helpText(lang, `help.${guide}.title`)} – ${helpText(lang, "workspace.help")}`,
 		description: helpText(lang, `help.${guide}.intro`),
-		alternates: { languages: Object.fromEntries(langs.map((l) => [l, `/${l}/help/${guide}/`])) },
+		alternates: alternates(lang, `help/${guide}/`),
 	}
 }
 
@@ -35,7 +33,6 @@ export default async function GuidePage({ params }: Params) {
 	const title = t(`help.${id}.title`)
 	return (
 		<div lang={lang} className="prose">
-			<LangSwitch lang={lang} langs={loadHelp().langs} path={`help/${id}/`} />
 			<p className="kicker">
 				<Link href={`/${lang}/help/`}>
 					<ArrowLeft size="1em" aria-hidden />

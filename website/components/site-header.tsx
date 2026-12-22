@@ -1,16 +1,23 @@
 import Link from "next/link"
+import { dict, LANGS } from "@/lib/i18n"
+import { LANG_NAMES } from "@/lib/langs"
+import { LangMenu } from "./lang-menu"
 import { NavLinks } from "./nav-links"
 
-/** The sticky bar: app icon and name on the left, the main navigation on the right. */
-export function SiteHeader() {
+/** The sticky bar: app icon and name on the left, then the main navigation and the language. */
+export function SiteHeader({ lang }: { lang: string }) {
+	const t = dict(lang).nav
+	const items = (["spec", "help", "examples", "downloads"] as const).map((id) => ({ id, label: t[id] }))
+	const langs = LANGS.map((l) => ({ code: l, name: LANG_NAMES[l] ?? l }))
 	return (
 		<header className="site-header">
 			<div className="bar">
-				<Link href="/" className="logo">
+				<Link href={`/${lang}/`} className="logo">
 					<img src="/brand/icon-64.png" width={32} height={32} alt="" />
 					<span>Alligator</span>
 				</Link>
-				<NavLinks />
+				<NavLinks lang={lang} label={t.main} items={items} />
+				<LangMenu lang={lang} label={t.language} langs={langs} />
 			</div>
 		</header>
 	)

@@ -13,12 +13,12 @@ function nest(sections: SpecSection[]): Entry[] {
 }
 
 /** Table of contents: open beside the text on wide screens, folded above it on small ones. */
-export function SpecToc({ sections }: { sections: SpecSection[] }) {
+export function SpecToc({ sections, title, label }: { sections: SpecSection[]; title: string; label: string }) {
 	return (
 		<details className="toc">
-			<summary>Contents</summary>
-			<nav aria-label="Contents of the specification">
-				<p className="toc-title">Contents</p>
+			<summary>{title}</summary>
+			<nav aria-label={label}>
+				<p className="toc-title">{title}</p>
 				<ol lang="de">
 					{nest(sections).map(({ section, children }) => (
 						<li key={section.id} className="toc-h2">

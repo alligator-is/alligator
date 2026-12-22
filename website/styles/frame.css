@@ -1,4 +1,4 @@
-/* The frame: a sticky bar with logo and navigation, the page in a centred column, the footer. */
+/* The frame: a sticky bar with logo, navigation and language, the page in a centred column, the footer. */
 .site-header {
 	position: sticky;
 	top: 0;
@@ -42,7 +42,7 @@
 	height: 32px;
 }
 
-.site-header nav {
+.main-nav {
 	margin-left: auto;
 }
 
@@ -76,20 +76,101 @@
 	box-shadow: inset 0 -2px 0 var(--accent);
 }
 
-@media (max-width: 40em) {
-	.site-header nav {
+/* Narrower screens: logo and language on the first row, the navigation below. */
+@media (max-width: 52em) {
+	.main-nav {
+		order: 2;
 		margin-left: 0;
 		width: 100%;
 	}
 
+	.lang-menu {
+		order: 1;
+		margin-left: auto;
+	}
+}
+
+@media (max-width: 40em) {
 	.nav {
 		flex-wrap: nowrap;
 		justify-content: space-between;
+		gap: 0;
 	}
 
+	/* Scales with the screen, so the longest words (French) still fit on one row. */
 	.nav a {
-		padding: 0.3em 0.55em;
+		padding: 0.3em 0.4em;
+		font-size: min(0.9rem, 3.5vw);
 	}
+}
+
+/* The language: a button that opens the list of languages below it. */
+.lang-menu {
+	position: relative;
+}
+
+.lang-menu summary {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	list-style: none;
+	cursor: pointer;
+	color: var(--muted);
+	font-weight: 600;
+	font-size: 0.9rem;
+	padding: 0.3em 0.6em;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius);
+}
+
+.lang-menu summary::-webkit-details-marker {
+	display: none;
+}
+
+.lang-menu summary:hover,
+.lang-menu[open] summary {
+	color: var(--strong);
+	background: var(--raised-hover);
+}
+
+.lang-menu[open] .chevron {
+	transform: rotate(180deg);
+}
+
+.lang-menu ul {
+	position: absolute;
+	right: 0;
+	top: calc(100% + 0.4rem);
+	z-index: 30;
+	min-width: 11rem;
+	list-style: none;
+	margin: 0;
+	padding: 0.35rem;
+	background: var(--raised);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-lg);
+	box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.lang-menu a {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1em;
+	padding: 0.45em 0.75em;
+	border-radius: var(--radius);
+	color: var(--text);
+	text-decoration: none;
+}
+
+.lang-menu a:hover {
+	color: var(--strong);
+	background: var(--raised-hover);
+}
+
+.lang-menu a[aria-current="page"] {
+	color: var(--accent);
+	font-weight: 600;
 }
 
 .page {

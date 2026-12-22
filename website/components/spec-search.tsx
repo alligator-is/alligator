@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react"
 import { fold, words as toWords } from "@/lib/fold"
 import { SearchInput } from "./search-input"
 
+/** The words of the search in the reader's language; `{n}` and `{shown}` are numbers. */
+export type SpecSearchTexts = { search: string; searchHint: string; none: string; one: string; many: string; more: string }
+
 /** A section of the rendered specification, read from the page (`[data-spec-section]`). */
 type Entry = { id: string; title: string; text: string; folded: string; foldedTitle: string; el: HTMLElement }
 type Hit = { id: string; title: string; snippet: string }
@@ -55,8 +58,17 @@ function mark(entries: Entry[], words: string[]) {
 	CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges))
 }
 
+/** The line under the field: how many sections were found. */
+function status(t: SpecSearchTexts, hits: Hit[] | null): string {
+	if (hits === null) return ""
+	if (hits.length === 0) return t.none
+	if (hits.length === 1) return t.one
+	const text = hits.length > SHOWN ? t.more : t.many
+	return text.replace("{n}", String(hits.length)).replace("{shown}", String(SHOWN))
+}
+
 /** Search in the specification on the page: every word must occur in a section; title hits first. */
-export function SpecSearch() {
+export function SpecSearch({ texts }: { texts: SpecSearchTexts }) {
 	const [query, setQuery] = useState("")
 	const [hits, setHits] = useState<Hit[] | null>(null)
 	const index = useRef<Entry[] | null>(null)
@@ -84,10 +96,10 @@ export function SpecSearch() {
 	}
 
 	return (
-		<div role="search" aria-label="Specification">
-			<SearchInput label="Search the specification" placeholder="e.g. Widerruf" value={query} onChange={setQuery} onEnter={go} />
+		<div role="search" aria-label={texts.search}>
+			<SearchInput label={texts.search} placeholder={texts.searchHint} value={query} onChange={setQuery} onEnter={go} />
 			<p className="search-status" aria-live="polite">
-				{hits === null ? "" : hits.length === 0 ? "Nothing found." : `${hits.length} ${hits.length === 1 ? "section" : "sections"} found${hits.length > SHOWN ? `, first ${SHOWN} shown` : ""}.`}
+				{status(texts, hits)}
 			</p>
 			{hits && hits.length > 0 && (
 				<ul className="search-hits" lang="de">

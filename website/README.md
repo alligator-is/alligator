@@ -27,25 +27,36 @@ The site has no copy of its texts. `npm run build`, `dev` and `check` first run 
 
 | Read | Written | Used by |
 |---|---|---|
-| `spec/SPEC.md` | `.generated/spec/SPEC.md` | `/spec/`, rendered with `marked` at build time |
-| `ui/src/services/help.ts` (`GUIDES`, `TERMS`), `ui/src/texts/<lang>.ts` (`help.*`, `workspace.*`) | `.generated/help.json` | `/help/`, `/<lang>/help/…` |
+| `spec/SPEC.md` | `.generated/spec/SPEC.md` | `/<lang>/spec/`, rendered with `marked` at build time |
+| `ui/src/services/help.ts` (`GUIDES`, `TERMS`), `ui/src/texts/<lang>.ts` (`help.*`, `workspace.*`) | `.generated/help.json` | `/<lang>/help/…` |
 | `ui/src-tauri/icons/` (the app icon) | `public/brand/` | logo in the header, favicons |
 
 The repository is found through `ALLIGATOR_REPO`, relative to `website/`; the default is `..`.
 To build from another checkout, set it in the environment or in `website/.env.local`
 (not checked in), e.g. `ALLIGATOR_REPO=../../other-checkout`. The script only reads there.
 
-The help has one route per language whose texts file exists (`de`, `en`, later `fr`, `it`, `es`);
-a text missing in a language falls back to English, as in the app.
+## Languages
+
+The site is in the languages of the app: German, English, French, Italian and Spanish. Every page
+is below `/<lang>/` (`/de/`, `/en/`, `/fr/`, `/it/`, `/es/`); the menu in the header leads to
+the same page in another language. The address `/` sends the browser to the first of its
+languages that the site has, otherwise to English; nothing is stored in the browser.
+
+- The texts of the site are in `lib/i18n/<lang>.ts`, with the keys of `en.ts` (type `Dict`).
+- The help comes from the app's texts; a text missing in a language falls back to English, as in
+  the app. `lib/langs.ts` has the few help texts the app does not have.
+- The specification exists only in German: `/<lang>/spec/` shows it unchanged, with search,
+  contents and notes in the reader's language.
+- Impressum and privacy page are German only (`/impressum/`, `/datenschutz/`).
 
 ## Layout
 
 | Path | Content |
 |---|---|
-| `app/` | routes: `/`, `/spec/`, `/help/`, `/[lang]/help/`, `/[lang]/help/[guide]/`, `/examples/`, `/examples/[slug]/`, `/downloads/`, `/go/` |
-| `components/` | header, footer, code block, search, contents, Fluent provider |
-| `lib/` | loading the sources (`spec.ts`, `help.ts`), data of the pages (`examples.ts`, `install.ts`, `site.ts`, `legal.ts` for the Impressum), the look (`look.ts`, `theme.ts`) |
-| `styles/` | plain CSS: base, frame (card, header, footer), blocks, prose, specification |
+| `app/` | routes: `[lang]/` (start page, `spec/`, `help/`, `help/[guide]/`, `examples/`, `examples/[slug]/`, `downloads/`), `(root)/` (`/`, `/go/`), `(legal)/` (Impressum, privacy), `global-not-found.tsx` (404); each group has its own root layout |
+| `components/` | frame (`site-frame.tsx`), header with language menu, footer, code block, search, contents, Fluent provider |
+| `lib/` | texts per language (`i18n/`), loading the sources (`spec.ts`, `help.ts`), data of the pages (`examples.ts`, `install.ts`, `site.ts`, `legal.ts` for the Impressum), the look (`look.ts`, `theme.ts`) |
+| `styles/` | plain CSS: base, frame (header, language menu, footer), blocks, prose, specification |
 | `scripts/` | `sync.ts` with `sync-*.ts` (sources), `flatten-segments.ts` (fixes a Windows export), `serve.ts` (serve `out/` locally) |
 | `public/` | `CNAME`; `brand/` (logo and favicons, copied by `npm run sync`) |
 

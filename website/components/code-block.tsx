@@ -4,8 +4,10 @@ import { Button } from "@fluentui/react-components"
 import { Check, Copy } from "lucide-react"
 import { useState } from "react"
 
-/** A black code block with a label and a button that copies the code. */
-export function CodeBlock({ label, code }: { label: string; code: string }) {
+type Props = { label: string; code: string; copy?: string; copied?: string }
+
+/** A code block with a label and a button that copies the code; `copy` and `copied` are the button's words. */
+export function CodeBlock({ label, code, copy: copyText = "Copy", copied: copiedText = "Copied" }: Props) {
 	const [copied, setCopied] = useState(false)
 	const copy = async () => {
 		try {
@@ -24,9 +26,9 @@ export function CodeBlock({ label, code }: { label: string; code: string }) {
 					size="small"
 					icon={copied ? <Check size="1em" aria-hidden /> : <Copy size="1em" aria-hidden />}
 					onClick={copy}
-					aria-label={`Copy: ${label}`}
+					aria-label={`${copyText}: ${label}`}
 				>
-					<span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+					<span aria-live="polite">{copied ? copiedText : copyText}</span>
 				</Button>
 			</div>
 			<pre tabIndex={0}>

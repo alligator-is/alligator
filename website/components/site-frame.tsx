@@ -5,18 +5,18 @@ import "@/styles/frame.css"
 import "@/styles/blocks.css"
 import "@/styles/prose.css"
 import "@/styles/spec.css"
-import type { Metadata, Viewport } from "next"
+import type { Metadata } from "next"
 import type { ReactNode } from "react"
-import { Providers } from "@/components/providers"
-import { SiteFooter } from "@/components/site-footer"
-import { SiteHeader } from "@/components/site-header"
+import { dict } from "@/lib/i18n"
 import { SITE_URL } from "@/lib/site"
+import { Providers } from "./providers"
+import { SiteFooter } from "./site-footer"
+import { SiteHeader } from "./site-header"
 
-export const metadata: Metadata = {
+/** What every page has: address of the site, title pattern, icons. */
+export const FRAME_META: Metadata = {
 	metadataBase: new URL(SITE_URL),
-	title: { default: "Alligator – secure peer-to-peer RPC", template: "%s – Alligator" },
-	description:
-		"Alligator v2: secure peer-to-peer RPC. Nodes offer methods, Biscuit tokens decide who may call what; Noise and ML-KEM; native in TypeScript, Go and Rust.",
+	title: { default: "Alligator", template: "%s – Alligator" },
 	icons: {
 		icon: [
 			{ url: "/brand/icon-32.png", sizes: "32x32", type: "image/png" },
@@ -26,21 +26,20 @@ export const metadata: Metadata = {
 	},
 }
 
-export const viewport: Viewport = { themeColor: "#0d1812", colorScheme: "dark" }
-
-export default function RootLayout({ children }: { children: ReactNode }) {
+/** The whole document in one language: header, page, footer. Each root layout uses it. */
+export function SiteFrame({ lang, children }: { lang: string; children: ReactNode }) {
 	return (
-		<html lang="en">
+		<html lang={lang}>
 			<body>
 				<Providers>
 					<a className="skip" href="#main">
-						Skip to content
+						{dict(lang).skip}
 					</a>
-					<SiteHeader />
+					<SiteHeader lang={lang} />
 					<main id="main" className="page" tabIndex={-1}>
 						{children}
 					</main>
-					<SiteFooter />
+					<SiteFooter lang={lang} />
 				</Providers>
 			</body>
 		</html>

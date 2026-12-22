@@ -337,40 +337,14 @@ pre code {
 	white-space: nowrap;
 }
 
-.langs {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 0.4em;
+/* The 404 page: the message once per language. */
+.not-found {
 	list-style: none;
 	padding: 0;
-	margin: 0 0 1rem;
-	font-size: 0.85rem;
 }
 
-.langs a,
-.langs span[aria-current] {
-	display: inline-block;
-	padding: 0.2em 0.8em;
-	border-radius: 999px;
-	text-decoration: none;
-	font-weight: 600;
-}
-
-.langs a {
-	color: var(--muted);
-	border: 1px solid var(--border-strong);
-}
-
-.langs a:hover {
-	color: var(--strong);
-	border-color: var(--muted);
-}
-
-.langs span[aria-current] {
-	background: var(--accent);
-	color: var(--on-accent);
-	border: 1px solid var(--accent);
+.not-found li {
+	margin: 0.4em 0;
 }
 
 /* The clear button of search fields in the muted text colour instead of the browser's blue. */

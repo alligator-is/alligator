@@ -111,9 +111,9 @@ export function findSpecSection(number: string): SpecSection | undefined {
 	return loadSpec().sections.find((s) => s.title.startsWith(`${number} `) || s.title.startsWith(`${number}. `))
 }
 
-/** The anchor of a numbered section, e.g. `specAnchor("13.5")` → `/spec/#135-lastverteilung`. */
+/** The anchor of a numbered section, e.g. `specAnchor("13.5")` → `#135-lastverteilung`. */
 export function specAnchor(number: string): string {
 	const section = findSpecSection(number)
 	if (!section) throw new Error(`no section ${number} in the specification`)
-	return `/spec/#${section.id}`
+	return `#${section.id}`
 }

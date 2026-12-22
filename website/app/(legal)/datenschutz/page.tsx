@@ -5,7 +5,7 @@ import { GITHUB_PRIVACY, legalPages } from "@/lib/legal"
 import { REPO } from "@/lib/site"
 
 export function generateMetadata(): Metadata {
-	if (!legalPages()) return { title: "Not found", robots: { index: false } }
+	if (!legalPages()) return { title: "Nicht gefunden", robots: { index: false } }
 	return {
 		title: "Datenschutz",
 		description: "Datenschutzerklärung von alligator.is: keine Cookies, kein Tracking, Hosting bei GitHub Pages.",

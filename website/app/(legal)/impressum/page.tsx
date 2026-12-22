@@ -5,7 +5,7 @@ import { legalPages, OPERATOR } from "@/lib/legal"
 import { REPO } from "@/lib/site"
 
 export function generateMetadata(): Metadata {
-	if (!legalPages()) return { title: "Not found", robots: { index: false } }
+	if (!legalPages()) return { title: "Nicht gefunden", robots: { index: false } }
 	return { title: "Impressum", description: "Impressum von alligator.is, einem nicht kommerziellen Open-Source-Projekt." }
 }
 
