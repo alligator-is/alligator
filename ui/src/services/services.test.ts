@@ -11,7 +11,7 @@ import {
 } from "../core/identities.ts"
 import { coreServiceDefinitions, createAppContainer } from "../create-app.ts"
 import { argText, createConnectionService, isAppError } from "./connection-service.ts"
-import { createI18nService, fill, langOf } from "./i18n-service.ts"
+import { choiceOf, createI18nService, fill, langOf } from "./i18n-service.ts"
 import { errorText } from "./network-service.ts"
 import { createSettingsService } from "./settings-service.ts"
 import { createAppearanceService } from "./appearance-service.ts"
@@ -76,6 +76,30 @@ test("the chosen language is remembered in the settings", () => {
 	const settings = createSettingsService({ persist: false })
 	createI18nService(settings, "de").lang.set("en")
 	assert.equal(createI18nService(settings, "de").lang.get(), "en")
+})
+
+test("language: by default and with 'system' the app follows the system language", () => {
+	const settings = createSettingsService({ persist: false })
+	const i18n = createI18nService(settings, "en")
+	assert.equal(i18n.choice.get(), "system")
+	assert.equal(i18n.system, "en")
+	assert.equal(i18n.lang.get(), "en")
+	i18n.choice.set("de")
+	assert.equal(i18n.lang.get(), "de")
+	assert.equal(settings.get("lang", undefined), "de")
+	// a later start with another system language keeps the choice
+	assert.equal(createI18nService(settings, "en").lang.get(), "de")
+	i18n.choice.set("system")
+	assert.equal(i18n.lang.get(), "en")
+	assert.equal(settings.get("lang", undefined), undefined)
+	// back to 'system': the next start takes the system language of then
+	assert.equal(createI18nService(settings, "de").lang.get(), "de")
+	assert.equal(createI18nService(settings, "de").choice.get(), "system")
+	// the palette's toggle sets the language directly: that is a choice too
+	i18n.lang.set("de")
+	assert.equal(i18n.choice.get(), "de")
+	assert.equal(choiceOf("fr"), "system")
+	assert.equal(choiceOf(undefined), "system")
 })
 
 test("arguments for the Rust part: hex stays, everything else as JSON", () => {

@@ -31,10 +31,16 @@ export const SettingsServiceIdentity = createIdentity<ISettingsService>("Setting
 
 /** The languages of the app, like the command `alligator` (de/en by system language). */
 export type Lang = "de" | "en"
+/** What the user chose: a language, or `system` to follow the system language. */
+export type LangChoice = Lang | "system"
 /** Texts of the app in both languages. */
 export interface II18nService {
-	/** The current language. */
+	/** The current language; setting it is the same as choosing that language. */
 	readonly lang: Store<Lang>
+	/** The user's choice, remembered in the settings; `system` (the default) uses {@link system}. */
+	readonly choice: Store<LangChoice>
+	/** The system language at the start of the app. */
+	readonly system: Lang
 	/** Text for `key` in the current language, `{name}` replaced from `params`; the key itself when unknown. */
 	t(key: string, params?: Record<string, string | number>): string
 	/** Adds texts (e.g. of an extension); later additions win. */

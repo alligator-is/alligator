@@ -8,12 +8,15 @@ import {
 } from "@fluentui/react-components"
 import { SettingsRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
-import { AppearanceServiceIdentity, I18nServiceIdentity, ShellServiceIdentity, type Lang } from "../core/identities.ts"
+import { AppearanceServiceIdentity, I18nServiceIdentity, ShellServiceIdentity, type Lang, type LangChoice } from "../core/identities.ts"
 import { useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { AppPanel } from "./run-panels.tsx"
 
 const open = createStore(false)
+
+/** Each language under its own name, so it is found in any language. */
+const LANG_NAMES: Record<Lang, string> = { de: "Deutsch", en: "English" }
 
 const useStyles = makeStyles({
 	surface: { maxWidth: "560px", width: "100%" },
@@ -37,7 +40,7 @@ function SettingsDialog() {
 	const shown = useStore(open)
 	const i18n = useService(I18nServiceIdentity)
 	const appearance = useService(AppearanceServiceIdentity)
-	const lang = useStore(i18n.lang)
+	const choice = useStore(i18n.choice)
 	const dark = useStore(appearance.dark)
 	const hideIds = useStore(appearance.hideIds)
 	return (
@@ -47,9 +50,10 @@ function SettingsDialog() {
 					<DialogTitle>{t("settings.title")}</DialogTitle>
 					<DialogContent className={styles.body}>
 						<Field label={t("shell.language")}>
-							<RadioGroup layout="horizontal" value={lang} onChange={(_, d) => i18n.lang.set(d.value as Lang)}>
-								<Radio value="de" label="Deutsch" />
-								<Radio value="en" label="English" />
+							<RadioGroup layout="horizontal" value={choice} onChange={(_, d) => i18n.choice.set(d.value as LangChoice)} data-lang-choice="">
+								<Radio value="system" label={t("settings.langSystem", { lang: LANG_NAMES[i18n.system] })} />
+								<Radio value="de" label={LANG_NAMES.de} />
+								<Radio value="en" label={LANG_NAMES.en} />
 							</RadioGroup>
 						</Field>
 						<Switch checked={dark} label={t("settings.dark")} onChange={(_, d) => appearance.dark.set(d.checked)} />
