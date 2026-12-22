@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use alligator::cbor::{Value, decode_sequence};
-use alligator::identity::{Profile, create_identity, peer_id_profile, peer_id_text};
+use alligator::identity::{
+    Profile, create_identity, parse_peer_id_text, peer_id_profile, peer_id_text,
+};
+use alligator::invite::{invite_id, invite_sas, invite_sas_text, parse_invite};
 use alligator::issue::decrypt_root_file;
 use alligator::revocations::verify_revocation;
 use alligator::roots::parse_root_id_text;
@@ -664,7 +667,10 @@ fn kill_tree(child: &mut Child) {
 }
 
 fn start(cwd: &Path, args: &[&str]) -> Running {
-    let mut c = command(cwd, "en", PASS, args);
+    spawn_running(command(cwd, "en", PASS, args))
+}
+
+fn spawn_running(mut c: Command) -> Running {
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
@@ -1843,4 +1849,611 @@ fn release_sign_show_trust() {
         );
         assert!(r.err.contains("MAJOR.MINOR.PATCH"), "{}", r.err);
     }
+}
+
+// ---------------------------------------------------------------- invitations (4c.7)
+
+const REFUSED: &str = "error: invitation refused: the code is wrong, expired, already used, or the redemption was declined; only the inviting node's audit log names the reason";
+
+/// `node init` in `<dir>/<name>` for invitations: only 127.0.0.1, no mDNS; `invite` with
+/// the groups chat and ops if `confirm` is given. A free port goes into `announce` too: an
+/// invitation carries the addresses of the own record, and that takes from `listen` only
+/// public ones (SPEC 2, 11.4).
+fn invite_node(dir: &Path, name: &str, profile: &str, app_key: &str, confirm: Option<bool>) {
+    ok(
+        dir,
+        "en",
+        &[
+            "node",
+            "init",
+            "--app-key",
+            app_key,
+            "--profile",
+            profile,
+            "--listen",
+            "/ip4/127.0.0.1/tcp/0",
+            "--dir",
+            name,
+        ],
+    );
+    let path = dir.join(name).join("node.json");
+    let mut j: J = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    j["mdns"] = J::Bool(false);
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let addr = format!("/ip4/127.0.0.1/tcp/{port}");
+    j["listen"] = serde_json::json!([addr]);
+    j["announce"] = serde_json::json!([addr]);
+    if let Some(c) = confirm {
+        j["invite"] = serde_json::json!({"groups": ["chat", "ops"], "confirm": c});
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+}
+
+/// Peer ID of a node folder from its seed.
+fn node_peer(node_dir: &Path, profile: Profile) -> String {
+    let s = std::fs::read_to_string(node_dir.join("node.seed")).unwrap();
+    let seed: [u8; 32] = alligator_hex(s.trim()).try_into().unwrap();
+    peer_id_text(&create_identity(&seed, profile).unwrap().peer_id)
+}
+
+/// `invite create …`: the text (the link follows it) and the ID.
+fn create_invite(dir: &Path, args: &[&str]) -> (String, String) {
+    let r = cmd(dir, "en", &[&["invite", "create"][..], args].concat());
+    assert_eq!(r.code, 0, "{}", r.err);
+    let mut lines = r.out.lines();
+    let text = lines.next().unwrap().to_string();
+    assert_eq!(lines.next().unwrap(), format!("alligator://invite/{text}"));
+    let id = line_value(&r.err, "invitation ").split(',').next().unwrap();
+    (text, id.to_string())
+}
+
+/// A line `key   value` of the output of accepting.
+fn accepted(out: &str, key: &str) -> String {
+    out.lines()
+        .find_map(|l| l.strip_prefix(key).map(|v| v.trim().to_string()))
+        .unwrap_or_else(|| panic!("no {key} in:\n{out}"))
+}
+
+fn held_files(node_dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(node_dir.join("held"))
+        .map(|r| {
+            r.filter_map(|e| e.ok()?.file_name().into_string().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn sas_of(text: &str, b_peer: &str) -> String {
+    let inv = parse_invite(text).unwrap();
+    let b = parse_peer_id_text(b_peer).unwrap();
+    invite_sas_text(invite_sas(&inv.code, &inv.peer_id, &b))
+}
+
+#[test]
+fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
+    let d = temp_dir("alligator-invite");
+    let dir = d.0.as_path();
+    invite_node(dir, "a", "classic", "test", Some(false));
+    invite_node(dir, "b", "classic", "test", Some(false));
+    invite_node(dir, "c", "classic", "test", None);
+    invite_node(dir, "e", "classic", "other", None);
+    invite_node(dir, "f", "pq", "test", None);
+    invite_node(dir, "g", "classic", "test", None);
+    let a = start(dir, &["run", "a/node.json"]);
+    let a_peer = a.started();
+    let b = start(dir, &["run", "b/node.json"]);
+    let b_peer = b.started();
+    let c_peer = node_peer(&dir.join("c"), Profile::Classic);
+    let a_node = ["--node", "a/node.json"];
+
+    // create: text, link and the QR code in the terminal
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "invite",
+            "create",
+            "a/node.json",
+            "--group",
+            "chat",
+            "--uses",
+            "2",
+            "--expires",
+            "1h",
+            "--label",
+            "Anna",
+            "--qr",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    let out: Vec<&str> = r.out.lines().collect();
+    let text = out[0].to_string();
+    assert!(text.starts_with("ali1") && text.len() <= 300, "{text}");
+    assert_eq!(out[1], format!("alligator://invite/{text}"));
+    let inv = parse_invite(&text).unwrap();
+    assert_eq!(peer_id_text(&inv.peer_id), a_peer);
+    assert_eq!((inv.flags, inv.net.as_deref()), (0, None));
+    assert!(!inv.addrs.is_empty(), "an address of A");
+    assert_between(
+        inv.expires as i64,
+        now_s() + 3590,
+        now_s() + 3600,
+        "expires",
+    );
+    let id = line_value(&r.err, "invitation ").split(',').next().unwrap();
+    let id = id.to_string();
+    assert_eq!(id, invite_id(&inv.code));
+    assert!(r.err.contains("the code is only in this text"), "{}", r.err);
+    let qr = line_value(&r.err, "QR code: version ");
+    let version: usize = qr.split(' ').next().unwrap().parse().unwrap();
+    assert!(version <= 10, "{qr}");
+    let width = 17 + 4 * version + 8;
+    assert_eq!(out.len() - 2, width.div_ceil(2), "{}", r.out);
+    assert!(
+        out[2..]
+            .iter()
+            .all(|l| l.chars().count() == width && l.chars().all(|c| " █▀▄".contains(c))),
+        "{}",
+        r.out
+    );
+
+    // ls and root
+    let ls = ok(dir, "en", &[&["invite", "ls"][..], &a_node].concat());
+    assert!(
+        ls.starts_with(&format!("{id}  groups=chat left=2 until=")),
+        "{ls}"
+    );
+    assert!(
+        ls.ends_with("valid=90d flags=- anywhere=no label=Anna"),
+        "{ls}"
+    );
+    let root = ok(dir, "en", &[&["invite", "root"][..], &a_node].concat());
+    let root_id = root.strip_prefix("root-id     ").unwrap().to_string();
+    assert!(parse_root_id_text(&root_id).is_some(), "{root}");
+
+    // accept through the running node B, as a link
+    let from = now_s();
+    let link = format!("alligator://invite/{text}");
+    let r = cmd(
+        dir,
+        "en",
+        &["invite", "accept", &link, "--node", "b/node.json"],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.err.contains("invitation accepted"), "{}", r.err);
+    assert_eq!(accepted(&r.out, "from"), a_peer);
+    assert_eq!(accepted(&r.out, "groups"), "chat");
+    assert_between(
+        parse_iso_s(&accepted(&r.out, "expiry")),
+        from + 90 * DAY_S - 1,
+        now_s() + 90 * DAY_S + 1,
+        "token expiry",
+    );
+    let sas_b = sas_of(&text, &b_peer);
+    assert_eq!(accepted(&r.out, "comparison"), sas_b);
+    assert!(held_files(&dir.join("b")).contains(&accepted(&r.out, "token-ref")));
+
+    // accept with the stopped node C, from a file: identity from node.json, held/ here
+    std::fs::write(dir.join("invite.txt"), format!("{text}\n")).unwrap();
+    let r = cmd(
+        dir,
+        "en",
+        &["invite", "accept", "invite.txt", "c/node.json"],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        r.err
+            .contains("node not running: accepting the invitation with the identity from"),
+        "{}",
+        r.err
+    );
+    assert_eq!(accepted(&r.out, "from"), a_peer);
+    assert_eq!(accepted(&r.out, "groups"), "chat");
+    assert_eq!(accepted(&r.out, "comparison"), sas_of(&text, &c_peer));
+    let c_ref = accepted(&r.out, "token-ref");
+    assert_eq!(
+        held_files(&dir.join("c")),
+        [
+            c_ref.clone(),
+            format!("{c_ref}.from"),
+            format!("{c_ref}.root")
+        ]
+    );
+    let held_root = std::fs::read_to_string(dir.join("c/held").join(format!("{c_ref}.root")));
+    assert_eq!(held_root.unwrap().trim(), root_id);
+    let ls = ok(dir, "en", &[&["invite", "ls"][..], &a_node].concat());
+    assert!(ls.contains(" left=0 "), "{ls}");
+    for (p, sas) in [(&b_peer, &sas_b), (&c_peer, &sas_of(&text, &c_peer))] {
+        assert!(ls.contains(&format!("  redeemed by {p} at ")), "{ls}");
+        assert!(ls.contains(&format!("comparison number {sas}")), "{ls}");
+    }
+
+    // used up: a third node is refused, the error names all causes (also in German)
+    let r = cmd(dir, "en", &["invite", "accept", &text, "g/node.json"]);
+    assert_eq!((r.code, r.last_err()), (1, REFUSED));
+    let r = cmd(dir, "de", &["invite", "accept", &text, "g/node.json"]);
+    assert!(
+        r.last_err().starts_with(
+            "Fehler: Einladung abgelehnt: Der Code ist falsch, abgelaufen, schon benutzt oder"
+        ),
+        "{}",
+        r.err
+    );
+
+    // revoke the redemption of C, then the rest: the used-up invitation is gone
+    let revoke = |extra: &[&str]| {
+        cmd(
+            dir,
+            "en",
+            &[&["invite", "revoke", &id][..], extra, &a_node].concat(),
+        )
+    };
+    let r = revoke(&["--peer", &c_peer]);
+    let one = format!("invitation {id}: 1 revocation entries, effective at once");
+    assert_eq!((r.code, r.last_err()), (0, one.as_str()), "{}", r.err);
+    let ls = ok(dir, "en", &[&["invite", "ls"][..], &a_node].concat());
+    assert!(!ls.contains(&c_peer) && ls.contains(&b_peer), "{ls}");
+    let r = revoke(&["--peer", &c_peer]);
+    assert_eq!(
+        r.last_err(),
+        "error: this peer did not redeem the invitation"
+    );
+    let r = revoke(&[]);
+    assert_eq!((r.code, r.last_err()), (0, one.as_str()), "{}", r.err);
+    let r = cmd(dir, "en", &[&["invite", "ls"][..], &a_node].concat());
+    assert_eq!((r.out.as_str(), r.last_err()), ("", "0 entries"));
+
+    // remove: an open invitation with net
+    let (net, net_id) = create_invite(dir, &["--node", "a/node.json", "--group", "ops", "--net"]);
+    assert_eq!(parse_invite(&net).unwrap().net.as_deref(), Some("test"));
+    let remove = || {
+        cmd(
+            dir,
+            "en",
+            &[&["invite", "remove", &net_id][..], &a_node].concat(),
+        )
+    };
+    let r = remove();
+    assert_eq!(
+        (r.code, r.last_err()),
+        (0, format!("invitation {net_id} deleted").as_str())
+    );
+    let r = remove();
+    assert_eq!(
+        r.last_err(),
+        "error: unknown invitation (list with “invite ls”)"
+    );
+
+    // errors of accepting: other network, other profile, unknown code, unreadable text
+    let r = cmd(dir, "en", &["invite", "accept", &net, "e/node.json"]);
+    assert_eq!(
+        r.last_err(),
+        "error: invitation for another network: its appKey is not this node's"
+    );
+    let r = cmd(dir, "en", &["invite", "accept", &net, "f/node.json"]);
+    assert_eq!(
+        r.last_err(),
+        "error: invitation from profile classic, this node has profile pq: both need the same profile"
+    );
+    let r = cmd(
+        dir,
+        "en",
+        &["invite", "accept", &net, "--node", "b/node.json"],
+    );
+    assert_eq!(
+        (r.code, r.last_err()),
+        (1, REFUSED),
+        "deleted: like a wrong code"
+    );
+    let r = cmd(dir, "en", &["invite", "accept", "ali1abc", "c/node.json"]);
+    assert!(
+        r.last_err()
+            .starts_with("error: not a valid invitation (invalid invite)"),
+        "{}",
+        r.err
+    );
+    let r = cmd(dir, "en", &["invite", "accept"]);
+    assert!(
+        r.last_err().starts_with("error: invitation missing"),
+        "{}",
+        r.err
+    );
+
+    // errors of creating
+    let create = |extra: &[&str]| {
+        cmd(
+            dir,
+            "en",
+            &[&["invite", "create"][..], &a_node, extra].concat(),
+        )
+    };
+    for (extra, e) in [
+        (
+            &[][..],
+            "error: --group missing: at least one group from the node's invite.groups",
+        ),
+        (
+            &["--group", "nope"][..],
+            "error: args[0].groups[0]: group is not in the node's invite.groups",
+        ),
+        (
+            &["--group", "chat", "--expires", "5x"][..],
+            "error: cannot read --expires: 5x (e.g. 15m, 24h or 90d)",
+        ),
+        (
+            &["--group", "chat", "--uses", "0"][..],
+            "error: --uses must be a number from 1 to 100: 0",
+        ),
+    ] {
+        let r = create(extra);
+        assert_eq!((r.code, r.last_err()), (1, e), "{extra:?}");
+    }
+
+    // a node without a public address and without announce: the invitation has none
+    invite_node(dir, "h", "classic", "test", Some(false));
+    let h_json = dir.join("h/node.json");
+    let mut j: J = serde_json::from_str(&std::fs::read_to_string(&h_json).unwrap()).unwrap();
+    j.as_object_mut().unwrap().remove("announce");
+    std::fs::write(&h_json, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+    let h = start(dir, &["run", "h/node.json"]);
+    h.started();
+    let r = cmd(
+        dir,
+        "en",
+        &["invite", "create", "h/node.json", "--group", "chat"],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        r.err
+            .contains("note: the invitation contains no address, the node knows no public one"),
+        "{}",
+        r.err
+    );
+    assert!(
+        parse_invite(r.out.lines().next().unwrap())
+            .unwrap()
+            .addrs
+            .is_empty()
+    );
+    drop(h);
+
+    // A unreachable: an invitation of A, then A stops
+    let (later, _) = create_invite(dir, &["--node", "a/node.json", "--group", "chat"]);
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "invite",
+            "create",
+            "--node",
+            "a/node.json",
+            "--group",
+            "chat",
+        ],
+    );
+    assert!(!r.err.contains("no address"), "{}", r.err);
+    drop(a);
+    let r = cmd(dir, "en", &["invite", "accept", &later, "g/node.json"]);
+    assert_eq!(
+        r.last_err(),
+        "error: inviting node unreachable: it is not running, the addresses in the invitation are outdated, or it belongs to another network (other appKey); get a new invitation"
+    );
+    drop(b);
+}
+
+#[test]
+fn invite_confirm_live_with_comparison_number() {
+    use std::io::Write;
+    let d = temp_dir("alligator-confirm");
+    let dir = d.0.as_path();
+    invite_node(dir, "a", "classic", "test", Some(true));
+    invite_node(dir, "b", "classic", "test", None);
+    invite_node(dir, "c", "classic", "test", None);
+    let a = start(dir, &["run", "a/node.json"]);
+    a.started();
+    let (text, id) = create_invite(
+        dir,
+        &[
+            "--node",
+            "a/node.json",
+            "--group",
+            "chat",
+            "--uses",
+            "2",
+            "--label",
+            "Ben",
+        ],
+    );
+    assert_eq!(
+        parse_invite(&text).unwrap().flags,
+        1,
+        "invite.confirm applies"
+    );
+    let mut c = command(
+        dir,
+        "en",
+        PASS,
+        &["invite", "confirm", "--node", "a/node.json"],
+    );
+    c.stdin(Stdio::piped());
+    let mut confirm = spawn_running(c);
+    let mut input = confirm.child.stdin.take().unwrap();
+    let accept = |node: &'static str| {
+        let (dir, text) = (dir.to_path_buf(), text.clone());
+        std::thread::spawn(move || cmd(&dir, "en", &["invite", "accept", &text, node]))
+    };
+
+    // B: the same number on both sides, then yes
+    let b_peer = node_peer(&dir.join("b"), Profile::Classic);
+    let sas = sas_of(&text, &b_peer);
+    let b = accept("b/node.json");
+    assert_eq!(
+        confirm.line(),
+        format!(
+            "peer {b_peer} wants to redeem the invitation “Ben”: groups chat, comparison number {sas} (must be the same at the peer)"
+        )
+    );
+    writeln!(input, "y").unwrap();
+    assert_eq!(confirm.line(), format!("{id}: {b_peer} accepted"));
+    let r = b.join().unwrap();
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        r.err.contains(&format!(
+            "comparison number {sas}, it must be the same there"
+        )),
+        "{}",
+        r.err
+    );
+    assert_eq!(accepted(&r.out, "comparison"), sas);
+    assert_eq!(accepted(&r.out, "groups"), "chat");
+
+    // C: an answer that is none asks again, then no
+    let c_peer = node_peer(&dir.join("c"), Profile::Classic);
+    let c = accept("c/node.json");
+    let line = confirm.line();
+    assert!(line.starts_with(&format!("peer {c_peer} wants")), "{line}");
+    assert!(line.contains(&sas_of(&text, &c_peer)), "{line}");
+    writeln!(input, "vielleicht").unwrap();
+    writeln!(input, "n").unwrap();
+    assert_eq!(confirm.line(), format!("{id}: {c_peer} declined"));
+    let r = c.join().unwrap();
+    assert_eq!((r.code, r.last_err()), (1, REFUSED));
+    assert!(held_files(&dir.join("c")).is_empty());
+
+    // the end of the input ends the command
+    drop(input);
+    let status = confirm.child.wait().unwrap();
+    assert!(status.success(), "{}", confirm.err.lock().unwrap());
+    assert!(
+        confirm
+            .err
+            .lock()
+            .unwrap()
+            .contains("Waiting for redemptions that need a confirmation"),
+    );
+    drop(a);
+}
+
+#[test]
+fn node_init_with_invite_devices_and_lost() {
+    let d = temp_dir("alligator-device");
+    let dir = d.0.as_path();
+    invite_node(dir, "a", "pq", "test", Some(false));
+    let a = start(dir, &["run", "a/node.json"]);
+    let a_peer = a.started();
+    let a_node = ["--node", "a/node.json"];
+    let root = ok(dir, "en", &[&["invite", "root"][..], &a_node].concat());
+    let lines: Vec<&str> = root.lines().collect();
+    assert_eq!(lines.len(), 2, "{root}");
+    assert!(lines[0].starts_with("root-id     ") && lines[1].starts_with("root-pq-key "));
+    let listen = ["--listen", "/ip4/127.0.0.1/tcp/0"];
+    let init = |extra: &[&str]| cmd(dir, "en", &[&["node", "init"][..], &listen, extra].concat());
+
+    // without net there is no appKey; --app-key contradicts the invitation
+    let (plain, _) = create_invite(dir, &["--node", "a/node.json", "--group", "chat"]);
+    let r = init(&["--invite", &plain, "--dir", "x"]);
+    assert!(
+        r.last_err()
+            .starts_with("error: the invitation contains no appKey"),
+        "{}",
+        r.err
+    );
+    let r = init(&["--invite", &plain, "--app-key", "k", "--dir", "x"]);
+    assert_eq!(
+        r.last_err(),
+        "error: with --invite the appKey and profile come from the invitation: leave out --app-key and --profile"
+    );
+    assert!(!dir.join("x").exists());
+
+    // with net: a new node with appKey and profile of the invitation, accepted at once
+    let (net, _) = create_invite(dir, &["--node", "a/node.json", "--group", "chat", "--net"]);
+    let r = init(&["--invite", &net, "--dir", "n"]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    let j: J =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("n/node.json")).unwrap()).unwrap();
+    assert_eq!(
+        (j["appKey"].as_str(), j["profile"].as_str()),
+        (Some("test"), Some("pq"))
+    );
+    assert!(j.get("invite").is_none());
+    assert_eq!(accepted(&r.out, "from"), a_peer);
+    assert_eq!(accepted(&r.out, "groups"), "chat");
+    assert!(held_files(&dir.join("n")).contains(&accepted(&r.out, "token-ref")));
+
+    // an own device needs invite at the new node (--group)
+    let (dev, _) = create_invite(
+        dir,
+        &["--node", "a/node.json", "--group", "chat", "--device"],
+    );
+    let r = init(&["--invite", &dev, "--dir", "nogroup"]);
+    assert_eq!(r.code, 1);
+    assert!(
+        r.last_err().starts_with(
+            "error: node created, but the invitation was not accepted: invitations are off"
+        ),
+        "{}",
+        r.err
+    );
+    let r = init(&["--invite", &dev, "--dir", "dev", "--group", "chat"]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        r.err.contains("now an own device of the inviting node"),
+        "{}",
+        r.err
+    );
+    assert!(r.err.contains("counter-token sent"), "{}", r.err);
+    let j: J =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("dev/node.json")).unwrap()).unwrap();
+    assert_eq!(
+        j["invite"],
+        serde_json::json!({"groups": ["chat"], "confirm": false})
+    );
+    let dev_peer = node_peer(&dir.join("dev"), Profile::Pq);
+    let devices = || ok(dir, "en", &[&["invite", "devices"][..], &a_node].concat());
+    let list = devices();
+    assert!(
+        list.starts_with(&format!("{dev_peer}  root=")) && list.ends_with(" lost=no waiting=0"),
+        "{list}"
+    );
+
+    // lost: asks first; no stops
+    let lost = |extra: &[&str], input: &str| {
+        cmd_stdin(
+            dir,
+            &[&["invite", "lost", &dev_peer][..], &a_node, extra].concat(),
+            input,
+        )
+    };
+    let r = lost(&[], "n\n");
+    assert_eq!(r.code, 1, "{}", r.err);
+    assert!(r.err.contains("This cannot be undone."), "{}", r.err);
+    assert!(r.err.ends_with("error: aborted\n"), "{}", r.err);
+    assert!(devices().ends_with(" lost=no waiting=0"));
+    let r = lost(&[], "j\n");
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        r.out.starts_with(&format!("{dev_peer} reported lost: ")),
+        "{}",
+        r.out
+    );
+    assert!(r.out.contains("\n  contacts: "), "{}", r.out);
+    assert!(devices().contains(" lost=yes "));
+    let r = lost(&["--yes"], "");
+    assert_eq!(r.last_err(), "error: this device is already reported lost");
+    let r = cmd(
+        dir,
+        "en",
+        &[&["invite", "lost", &a_peer, "--yes"][..], &a_node].concat(),
+    );
+    assert_eq!(
+        r.last_err(),
+        "error: not an own device of this node (list with “invite devices”)"
+    );
+    drop(a);
 }

@@ -16,7 +16,7 @@ use crate::p;
 /// From this version on a QR code in the terminal becomes unwieldy for cameras.
 const QR_LARGE: usize = 15;
 
-fn print_qr(t: &str, a: &Args, io: &mut Io) -> R<()> {
+pub(crate) fn print_qr(t: &str, a: &Args, io: &mut Io) -> R<()> {
     let q = qr_encode(&t.to_uppercase(), Ecc::M).map_err(|e| match e {
         alligator::qr::QrError::TooLong(n) => fail("qrTooLong", p!("count" => n)),
     })?;
