@@ -5,12 +5,12 @@
  */
 import { useEffect, useMemo, useState } from "react"
 import {
-	Badge, Button, Caption1, Checkbox, Field, Input, makeStyles, mergeClasses, Tag, TagPicker, TagPickerControl, TagPickerGroup, TagPickerInput,
+	Badge, Button, Caption1, Field, Input, makeStyles, mergeClasses, Tag, TagPicker, TagPickerControl, TagPickerGroup, TagPickerInput,
 	TagPickerList, TagPickerOption, Text, tokens,
 } from "@fluentui/react-components"
-import { AddRegular, CopyArrowRightRegular, DeleteRegular, EditRegular, PeopleTeamRegular } from "@fluentui/react-icons"
+import { AddRegular, DeleteRegular, EditRegular, PeopleTeamRegular, WarningRegular } from "@fluentui/react-icons"
 import { NetworkServiceIdentity, type NodeEntry } from "../core/identities.ts"
-import { groups as readGroups, parseRight, rightSuggestions, rightText, splitRights, validGroupName, type Right } from "../services/admin-forms.ts"
+import { groups as readGroups, mergeGroups, parseRight, rightSuggestions, rightText, splitRights, validGroupName, type Group, type Right } from "../services/admin-forms.ts"
 import { useService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { useAction } from "./access-panels.tsx"
@@ -34,6 +34,10 @@ const useStyles = makeStyles({
 	picks: { display: "flex", flexWrap: "wrap", gap: "4px", alignItems: "center" },
 	actions: { display: "flex", gap: "8px", justifyContent: "flex-end" },
 	mono: { fontFamily: tokens.fontFamilyMonospace },
+	uneven: {
+		display: "flex", alignItems: "center", gap: "6px", padding: "4px 6px", borderRadius: tokens.borderRadiusMedium,
+		backgroundColor: tokens.colorPaletteYellowBackground1, color: tokens.colorPaletteDarkOrangeForeground1,
+	},
 	option: { display: "flex", alignItems: "baseline", gap: "12px", width: "100%", minWidth: 0 },
 	newCard: {
 		display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", minHeight: "64px", cursor: "pointer",
@@ -43,7 +47,6 @@ const useStyles = makeStyles({
 	},
 })
 
-type Group = { name: string, rights: string[], prefixes: string[] }
 type Form = { name: string, rights: Right[], isNew: boolean }
 
 const rightsOf = (g: Group): Right[] => [...g.rights.map((value): Right => ({ kind: "method", value })), ...g.prefixes.map((value): Right => ({ kind: "prefix", value }))]
@@ -102,39 +105,43 @@ export function RightsPicker({ methods, value, onChange }: { methods: string[], 
 	)
 }
 
-/** The groups of `node`, to create, change and delete; `methods` are all methods known in the network. */
-export function GroupsEditor({ node, methods, others = [] }: { node: NodeEntry | undefined, methods: string[], others?: NodeEntry[] }) {
+/**
+ * The groups of the network, to create, change and delete: a permission carries only a group's name, so
+ * every change goes to all connected nodes (those that answer `admin.groups.*`). A group missing or
+ * different on a node is marked, with one click to make it the same everywhere.
+ */
+export function GroupsEditor({ nodes, methods, nameOf }: { nodes: NodeEntry[], methods: string[], nameOf: (n: NodeEntry) => string }) {
 	const styles = useStyles()
 	const t = useText()
 	const network = useService(NetworkServiceIdentity)
 	const action = useAction()
-	const [list, setList] = useState<Group[]>()
+	const [byNode, setByNode] = useState<Record<number, Group[]>>()
 	const [form, setForm] = useState<Form>()
-	// also on the other connected nodes: a permission carries only the group's name, each node defines it
-	const [everywhere, setEverywhere] = useState(true)
-	const rest = others.filter((n) => n.id !== node?.id && n.problem === undefined)
+	const key = nodes.map((n) => n.id).join(",")
 	const load = async () => {
-		if (!node) return
-		try { setList(readGroups(await network.call(node.id, "admin.groups.ls", []))) } catch { setList([]) }
+		const lists = await Promise.all(nodes.map((n) => network.call(n.id, "admin.groups.ls", []).then((v) => [n.id, readGroups(v)] as const, () => undefined)))
+		setByNode(Object.fromEntries(lists.filter((x): x is readonly [number, Group[]] => x !== undefined)))
 	}
-	useEffect(() => { setForm(undefined); void load() }, [node?.id])
+	// eslint-disable-next-line react-hooks/exhaustive-deps
+	useEffect(() => { void load() }, [key])
 	const known = useMemo(() => [...new Set(methods.filter((m) => !m.startsWith("$")))].sort(), [methods])
-	if (!node) return <Caption1 className={styles.hint}>{t("groups.noNode")}</Caption1>
-	const nameTaken = !!form?.isNew && (list ?? []).some((g) => g.name === form.name.trim())
+	const managed = nodes.filter((n) => byNode?.[n.id] !== undefined)
+	if (nodes.length === 0) return <Caption1 className={styles.hint}>{t("groups.noNode")}</Caption1>
+	if (byNode && managed.length === 0) return <Caption1 className={styles.hint}>{t("groups.noAdmin")}</Caption1>
+	const list = mergeGroups(byNode ?? {})
+	const names = (ids: number[]) => ids.map((id) => nodes.find((n) => n.id === id)).filter((n): n is NodeEntry => !!n).map(nameOf).join(", ")
+	const setAll = (name: string, rights: string[], prefixes: string[], ids = managed.map((n) => n.id)) =>
+		Promise.all(ids.map((id) => network.call(id, "admin.groups.set", [name, rights, prefixes])))
+	const nameTaken = !!form?.isNew && list.some((g) => g.name === form.name.trim())
 	const nameError = form && form.name.trim() && !validGroupName(form.name) ? t("groups.nameInvalid") : nameTaken ? t("groups.nameTaken") : undefined
-	// quick picks: the node's own methods first, then the top areas (admin.*, node.*, chat.*)
+	// quick picks: the nodes' own methods first, then the top areas (admin.*, node.*, chat.*)
 	const own = (r: Right) => !r.value.startsWith("admin.") && !r.value.startsWith("node.")
 	const picks = form ? rightSuggestions(known, "", form.rights, 200)
 		.filter((r) => r.kind === "prefix" ? r.value.split(".").length === 2 : own(r))
 		.sort((a, b) => Number(own(b)) - Number(own(a)) || Number(a.kind === "prefix") - Number(b.kind === "prefix"))
 		.slice(0, 8) : []
 	const save = () => form && void action.run("groups.saved",
-		async () => {
-			const { rights, prefixes } = splitRights(form.rights)
-			const args = [form.name.trim(), rights, prefixes]
-			await network.call(node.id, "admin.groups.set", args)
-			if (everywhere) await Promise.all(rest.map((n) => network.call(n.id, "admin.groups.set", args)))
-		},
+		() => { const { rights, prefixes } = splitRights(form.rights); return setAll(form.name.trim(), rights, prefixes) },
 		() => { setForm(undefined); return load() })
 	const editor = form ? (
 		<div className={styles.editor} data-group-editor="">
@@ -157,9 +164,6 @@ export function GroupsEditor({ node, methods, others = [] }: { node: NodeEntry |
 			<Caption1 className={styles.hint}>
 				{form.rights.length === 0 ? t("groups.coversNone") : t("groups.covers", { n: covered(known, form.rights), all: known.length })}
 			</Caption1>
-			{rest.length > 0 ? (
-				<Checkbox checked={everywhere} onChange={(_, d) => setEverywhere(!!d.checked)} label={t("groups.everywhere", { n: rest.length })} data-groups-everywhere="" />
-			) : null}
 			<div className={styles.actions}>
 				<Button onClick={() => setForm(undefined)}>{t("signing.cancel")}</Button>
 				<Button appearance="primary" disabled={!form.name.trim() || !!nameError || form.rights.length === 0 || action.busy} onClick={save}>{t("groups.save")}</Button>
@@ -168,32 +172,40 @@ export function GroupsEditor({ node, methods, others = [] }: { node: NodeEntry |
 	) : null
 	return (
 		<div className={styles.root}>
-			<Caption1 className={styles.hint}>{t("groups.simpleHint")}</Caption1>
+			<Caption1 className={styles.hint}>{t("groups.netHint", { n: managed.length })}</Caption1>
 			{form?.isNew ? editor : null}
 			<div className={styles.grid}>
-				{(list ?? []).map((g) => form && !form.isNew && form.name === g.name ? null : (
+				{list.map((g) => form && !form.isNew && form.name === g.name ? null : (
 					<div key={g.name} className={styles.card} data-group={g.name}>
 						<div className={styles.cardHead}>
 							<PeopleTeamRegular />
 							<Text weight="semibold" className={styles.grow} truncate wrap={false}>{g.name}</Text>
-							{rest.length > 0 ? (
-								<Button size="small" appearance="subtle" icon={<CopyArrowRightRegular />} aria-label={t("groups.copyAll", { n: rest.length })} title={t("groups.copyAll", { n: rest.length })} disabled={action.busy}
-									onClick={() => void action.run("groups.copied", () => Promise.all(rest.map((n) => network.call(n.id, "admin.groups.set", [g.name, g.rights, g.prefixes]))))} />
-							) : null}
 							<Button size="small" appearance="subtle" icon={<EditRegular />} aria-label={t("groups.edit")} title={t("groups.edit")}
 								onClick={() => setForm({ name: g.name, rights: rightsOf(g), isNew: false })} />
 							<ConfirmButton size="small" appearance="subtle" icon={<DeleteRegular />} disabled={action.busy}
-								onConfirm={() => void action.run("groups.removed", () => network.call(node.id, "admin.groups.remove", [g.name]), load)}>
+								onConfirm={() => void action.run("groups.removed", () => Promise.all(g.on.map((id) => network.call(id, "admin.groups.remove", [g.name]))), load)}>
 								{t("view.remove")}
 							</ConfirmButton>
 						</div>
 						<div className={styles.tags}>
 							{rightsOf(g).length === 0 ? <Caption1 className={styles.hint}>{t("groups.empty")}</Caption1> : rightsOf(g).map((r) => <RightTag key={rightText(r)} right={r} />)}
 						</div>
+						{g.missing.length + g.differs.length > 0 ? (
+							<div className={styles.uneven} data-group-uneven="">
+								<WarningRegular />
+								<Caption1 className={styles.grow}>
+									{[g.missing.length ? t("groups.missingOn", { nodes: names(g.missing) }) : "", g.differs.length ? t("groups.differsOn", { nodes: names(g.differs) }) : ""].filter(Boolean).join(" · ")}
+								</Caption1>
+								<Button size="small" appearance="subtle" disabled={action.busy}
+									onClick={() => void action.run("groups.copied", () => setAll(g.name, g.rights, g.prefixes, [...g.missing, ...g.differs]), load)}>
+									{t("groups.makeSame")}
+								</Button>
+							</div>
+						) : null}
 					</div>
 				))}
 				{!form ? (
-					<button type="button" className={mergeClasses(styles.newCard)} onClick={() => setForm({ name: "", rights: [], isNew: true })}>
+					<button type="button" className={styles.newCard} onClick={() => setForm({ name: "", rights: [], isNew: true })}>
 						<AddRegular />{t("groups.new")}
 					</button>
 				) : null}

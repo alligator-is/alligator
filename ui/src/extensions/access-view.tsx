@@ -6,8 +6,8 @@
  */
 import { useEffect, useState } from "react"
 import {
-	Avatar, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Input,
-	makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Option, Subtitle1, Switch, Text, tokens, ToggleButton, Tooltip,
+	Avatar, Button, Caption1, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Field, Input,
+	makeStyles, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Subtitle1, Switch, Text, tokens, ToggleButton, Tooltip,
 } from "@fluentui/react-components"
 import { AddRegular, ArrowClockwiseRegular, ArrowCounterclockwiseRegular, ChevronDownRegular, ChevronRightRegular, DeleteRegular, EditRegular, KeyRegular, PeopleTeamRegular, PersonAddRegular, PhoneLaptopRegular, ProhibitedRegular, QrCodeRegular, ServerRegular, SignatureRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
@@ -271,35 +271,21 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 	)
 }
 
-/**
- * Section "Groups" in Access: the node they are kept on (chosen at the top, the selected node by default)
- * and its groups to create, edit and delete.
- */
+/** Section "Groups" in Access: the groups of the network (the same on every connected node). */
 function GroupsSection() {
 	const styles = useStyles()
 	const t = useText()
 	const network = useService(NetworkServiceIdentity)
-	const selection = useService(SelectionServiceIdentity)
 	const nicknames = useOptionalService(NicknameServiceIdentity)
 	const names = useStore(nicknames?.names ?? NO_NAMES)
 	const hidden = useHideIds()
+	// only own nodes: connected with admin rights (a node of someone else does not answer admin.groups.*)
 	const answering = useStore(network.nodes).filter((n) => n.problem === undefined)
-	const id = useStore(selection.node)
-	const fallback = useInviteNode()
-	const node = answering.find((n) => n.id === id) ?? (fallback?.problem === undefined ? fallback : undefined) ?? answering[0]
 	const label = (n: NodeEntry) => names[n.peer] ?? (n.kind === "local" ? nodeName(n.to) : idLabel(n.peer, hidden, names))
 	return (
 		<div className={styles.step} data-access-section="groups">
-			<div className={styles.head}>
-				<Text weight="semibold" className={styles.grow}>{t("groups.title")}</Text>
-				{answering.length > 1 && node ? (
-					<Dropdown size="small" aria-label={t("groups.onNode")} value={`${t("groups.onNode")} ${label(node)}`} selectedOptions={[String(node.id)]}
-						onOptionSelect={(_, d) => selection.node.set(Number(d.optionValue))}>
-						{answering.map((n) => <Option key={n.id} value={String(n.id)} text={label(n)}>{label(n)}</Option>)}
-					</Dropdown>
-				) : node ? <Caption1 className={styles.hint}>{`${t("groups.onNode")} ${label(node)}`}</Caption1> : null}
-			</div>
-			<GroupsEditor node={node} others={answering} methods={answering.flatMap((n) => (n.methods ?? []).map((m) => m.name))} />
+			<Text weight="semibold">{t("groups.title")}</Text>
+			<GroupsEditor nodes={answering} nameOf={label} methods={answering.flatMap((n) => (n.methods ?? []).map((m) => m.name))} />
 		</div>
 	)
 }

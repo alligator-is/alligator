@@ -478,7 +478,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			await select(n, "here")
 			await workspace("workspace.access")
 			await page(`A.until(() => document.querySelector("[data-access-section=groups]"), "groups section")`)
-			// the first node saves the group on all connected nodes ("also on the other nodes" is ticked)
+			// groups belong to the network: the first node's step saves it on all connected nodes
 			if (n !== nodes[0]) {
 				await page(`A.until(() => document.querySelector('[data-access-section=groups] [data-group="verwalten"]')?.innerText.includes("admin.*"), "group from the first node")`)
 			} else {
@@ -493,9 +493,11 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 				})()`)
 				await page(`A.until(() => [...document.querySelectorAll('[data-right="admin.*"]')].find(A.visible), "suggestion admin.*").then((o) => o.click())`)
 				await page(`A.until(() => document.querySelector("[data-rights-picker]")?.innerText.includes("admin.*"), "chip admin.*")`)
-				await page(`A.until(() => document.querySelector("input[data-groups-everywhere], [data-groups-everywhere] input")?.checked, "save on all nodes ticked")`)
 				await act(`A.click(${q(t("groups.save"))})`, t("groups.saved"))
 				await page(`A.until(() => document.querySelector("[data-access-section=groups]")?.innerText.includes("verwalten"), "group in the list")`)
+				// saved on all connected nodes: no "missing on …"
+				await sleep(500)
+				assert.equal(await page<number>(`document.querySelectorAll("[data-group-uneven]").length`), 0, "group the same on all nodes")
 			}
 			await sleep(300)
 			await page(`A.click(${q(t("overview.action.invite"))})`)

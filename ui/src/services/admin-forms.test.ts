@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { parseRight, rightSuggestions, rightText, splitRights, validGroupName } from "./admin-forms.ts"
+import { mergeGroups, parseRight, rightSuggestions, rightText, splitRights, validGroupName } from "./admin-forms.ts"
 
 test("groups: typed rights", () => {
 	assert.deepEqual(parseRight("chat.*"), { kind: "prefix", value: "chat." })
@@ -34,4 +34,17 @@ test("groups: rights apart and names", () => {
 	assert.ok(validGroupName("zone:eu"))
 	assert.ok(!validGroupName("zwei wörter"))
 	assert.ok(!validGroupName(""))
+})
+
+test("groups: one list for the network, missing and different ones marked", () => {
+	const g = (name: string, rights: string[], prefixes: string[] = []) => ({ name, rights, prefixes })
+	const merged = mergeGroups({
+		1: [g("verwalten", [], ["admin."]), g("lesen", ["a", "b"])],
+		2: [g("verwalten", [], ["admin."]), g("lesen", ["b", "a"])],
+		3: [g("verwalten", ["x"], [])],
+	})
+	assert.deepEqual(merged.map((m) => m.name), ["lesen", "verwalten"])
+	assert.deepEqual(merged[0], { name: "lesen", rights: ["a", "b"], prefixes: [], on: [1, 2], missing: [3], differs: [] })
+	assert.deepEqual(merged[1], { name: "verwalten", rights: [], prefixes: ["admin."], on: [1, 2, 3], missing: [], differs: [3] })
+	assert.deepEqual(mergeGroups({}), [])
 })

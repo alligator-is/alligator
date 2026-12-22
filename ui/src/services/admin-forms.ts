@@ -109,3 +109,30 @@ export function splitRights(rights: Right[]): { rights: string[], prefixes: stri
 
 /** A group name: letters, digits, `-`, `_`, `.`, `:`; no spaces. */
 export const validGroupName = (name: string) => /^[\p{L}\p{N}_.:-]+$/u.test(name.trim())
+
+/** A group as the network has it: the version most nodes keep, where it is, where it is missing or different. */
+export type NetGroup = Group & { on: number[], missing: number[], differs: number[] }
+
+const groupKey = (g: Group) => JSON.stringify([[...g.rights].sort(), [...g.prefixes].sort()])
+
+/**
+ * The groups of several nodes (connection id → its groups) as one list by name: a permission carries only
+ * the name, so the same name should mean the same on every node. The version most nodes keep is shown.
+ */
+export function mergeGroups(byNode: Record<number, Group[]>): NetGroup[] {
+	const ids = Object.keys(byNode).map(Number)
+	const names = [...new Set(ids.flatMap((id) => byNode[id]!.map((g) => g.name)))].sort((a, b) => a.localeCompare(b))
+	return names.map((name) => {
+		const having = ids.map((id) => ({ id, g: byNode[id]!.find((x) => x.name === name) })).filter((x): x is { id: number, g: Group } => !!x.g)
+		const counts = new Map<string, { g: Group, n: number }>()
+		for (const { g } of having) { const k = groupKey(g); const c = counts.get(k); counts.set(k, { g: c?.g ?? g, n: (c?.n ?? 0) + 1 }) }
+		const main = [...counts.values()].sort((a, b) => b.n - a.n)[0]!.g
+		const key = groupKey(main)
+		return {
+			name, rights: main.rights, prefixes: main.prefixes,
+			on: having.map((x) => x.id),
+			missing: ids.filter((id) => !having.some((x) => x.id === id)),
+			differs: having.filter((x) => groupKey(x.g) !== key).map((x) => x.id),
+		}
+	})
+}
