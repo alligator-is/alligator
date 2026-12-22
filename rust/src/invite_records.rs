@@ -1,0 +1,240 @@
+//! Invitation records in `invites/<id>` (EL5, EL18): CBOR form, loading and saving.
+
+use crate::cbor::{Value, decode_value, encode_value};
+use crate::identity::parse_peer_id;
+use crate::invites::{INVITE_DIR, MAX_INVITE_GROUPS, group_name, hex};
+use crate::node::write_atomic;
+use std::path::Path;
+
+// ---------------------------------------------------------------------------
+// Records (EL5, EL18)
+
+/// One redemption (filled from step 4c.4): peer ID of B, time and expiry of its tokens,
+/// comparison number (EL14) and the tokens issued for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteRedemption {
+    pub peer: Vec<u8>,
+    pub time: u64,
+    pub sas: u64,
+    pub until: u64,
+    /// `(token, seal)` as in `tokens/`.
+    pub tokens: Vec<(Vec<u8>, Option<Vec<u8>>)>,
+}
+
+/// Record of an invitation in `invites/<id>` (PLANUNG IA2). Never the code, only its hash (EL5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteRecord {
+    pub code_hash: Vec<u8>,
+    pub groups: Vec<String>,
+    /// Redemptions left.
+    pub uses: u64,
+    /// Unix time in seconds.
+    pub expires: u64,
+    pub valid_s: u64,
+    pub flags: u64,
+    pub anywhere: bool,
+    pub created: u64,
+    pub label: Option<String>,
+    pub net: Option<String>,
+    pub redeemed: Vec<InviteRedemption>,
+}
+
+impl InviteRecord {
+    /// The first 8 bytes of the code hash as 16 hex characters (EL5): the file name.
+    pub fn id(&self) -> String {
+        hex(&self.code_hash[..8.min(self.code_hash.len())])
+    }
+}
+
+pub(crate) fn int(n: u64) -> Value {
+    Value::Int(n as i128)
+}
+
+pub(crate) fn text_or_null(s: &Option<String>) -> Value {
+    s.as_ref().map_or(Value::Null, |x| Value::Text(x.clone()))
+}
+
+/// CBOR `[code-hash, groups, uses, expires, valid-s, flags, anywhere, created, label / null,
+/// net / null, [* [peer, time, sas, until, [* [token, ? seal]]]]]`.
+pub fn encode_invite_record(r: &InviteRecord) -> Vec<u8> {
+    let red = r
+        .redeemed
+        .iter()
+        .map(|x| {
+            let toks = x
+                .tokens
+                .iter()
+                .map(|(t, s)| {
+                    let mut e = vec![Value::Bytes(t.clone())];
+                    if let Some(s) = s {
+                        e.push(Value::Bytes(s.clone()));
+                    }
+                    Value::Array(e)
+                })
+                .collect();
+            Value::Array(vec![
+                Value::Bytes(x.peer.clone()),
+                int(x.time),
+                int(x.sas),
+                int(x.until),
+                Value::Array(toks),
+            ])
+        })
+        .collect();
+    encode_value(&Value::Array(vec![
+        Value::Bytes(r.code_hash.clone()),
+        Value::Array(r.groups.iter().map(|g| Value::Text(g.clone())).collect()),
+        int(r.uses),
+        int(r.expires),
+        int(r.valid_s),
+        int(r.flags),
+        Value::Bool(r.anywhere),
+        int(r.created),
+        text_or_null(&r.label),
+        text_or_null(&r.net),
+        Value::Array(red),
+    ]))
+    .expect("record within the CBOR limits")
+}
+
+pub(crate) fn uint(v: &Value) -> Option<u64> {
+    match v {
+        Value::Int(n) if *n >= 0 && *n <= u64::MAX as i128 => Some(*n as u64),
+        _ => None,
+    }
+}
+
+fn opt_text(v: &Value) -> Option<Option<String>> {
+    match v {
+        Value::Null => Some(None),
+        Value::Text(s) => Some(Some(s.clone())),
+        _ => None,
+    }
+}
+
+/// Reads a record strictly: deterministic CBOR, types and lengths as in
+/// [`encode_invite_record`].
+pub fn decode_invite_record(b: &[u8]) -> Option<InviteRecord> {
+    let v = decode_value(b).ok()?;
+    if encode_value(&v).ok()? != b {
+        return None;
+    }
+    let Value::Array(a) = v else { return None };
+    if a.len() != 11 {
+        return None;
+    }
+    let Value::Bytes(code_hash) = &a[0] else {
+        return None;
+    };
+    let Value::Array(groups) = &a[1] else {
+        return None;
+    };
+    if code_hash.len() != 32 || groups.is_empty() || groups.len() > MAX_INVITE_GROUPS {
+        return None;
+    }
+    let groups = groups
+        .iter()
+        .map(|g| match g {
+            Value::Text(s) if group_name(s) => Some(s.clone()),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let Value::Bool(anywhere) = a[6] else {
+        return None;
+    };
+    let Value::Array(red) = &a[10] else {
+        return None;
+    };
+    let redeemed = red
+        .iter()
+        .map(|e| {
+            let Value::Array(e) = e else { return None };
+            if e.len() != 5 {
+                return None;
+            }
+            let Value::Bytes(peer) = &e[0] else {
+                return None;
+            };
+            parse_peer_id(peer).ok()?;
+            let Value::Array(toks) = &e[4] else {
+                return None;
+            };
+            let tokens = toks
+                .iter()
+                .map(|t| match t {
+                    Value::Array(t) => match t.as_slice() {
+                        [Value::Bytes(tok)] => Some((tok.clone(), None)),
+                        [Value::Bytes(tok), Value::Bytes(seal)] => {
+                            Some((tok.clone(), Some(seal.clone())))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(InviteRedemption {
+                peer: peer.clone(),
+                time: uint(&e[1])?,
+                sas: uint(&e[2])?,
+                until: uint(&e[3])?,
+                tokens,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(InviteRecord {
+        code_hash: code_hash.clone(),
+        groups,
+        uses: uint(&a[2])?,
+        expires: uint(&a[3])?,
+        valid_s: uint(&a[4])?,
+        flags: uint(&a[5])?,
+        anywhere,
+        created: uint(&a[7])?,
+        label: opt_text(&a[8])?,
+        net: opt_text(&a[9])?,
+        redeemed,
+    })
+}
+
+pub(crate) fn is_invite_id(s: &str) -> bool {
+    s.len() == 16
+        && s.bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+/// Writes `invites/<id>` via a temporary file and renaming (11.4).
+pub fn save_invite_record(dir: &Path, r: &InviteRecord) -> std::io::Result<()> {
+    write_atomic(&dir.join(INVITE_DIR).join(r.id()), &encode_invite_record(r))
+}
+
+/// Reads all records in `invites/` (sorted by ID). Files with another name are no records;
+/// an unreadable or invalid record, or one whose name does not match its code hash, is
+/// skipped.
+pub fn load_invite_records(dir: &Path) -> Vec<InviteRecord> {
+    let Ok(entries) = std::fs::read_dir(dir.join(INVITE_DIR)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<InviteRecord> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            if !is_invite_id(&name) {
+                return None;
+            }
+            let r = decode_invite_record(&std::fs::read(e.path()).ok()?)?;
+            (r.id() == name).then_some(r)
+        })
+        .collect();
+    out.sort_by_key(InviteRecord::id);
+    out
+}
+
+/// The invitation can no longer be redeemed and none of its tokens is valid any more; then
+/// the record is deleted (EL19).
+pub fn invite_record_done(r: &InviteRecord, now_s: u64) -> bool {
+    if r.expires > now_s && r.uses > 0 {
+        return false;
+    }
+    !r.redeemed.iter().any(|x| x.until > now_s)
+}

@@ -1,0 +1,231 @@
+//! Own calls (SPEC 6): opening a call, `invoke`, NOTIFY, manifest and `$describe` of the
+//! other side.
+
+use crate::access::Access;
+use crate::callstate::{CallEvent, call_active};
+use crate::cbor::Value;
+use crate::frames::{Frame, encode_frames};
+use crate::goaway::going_away;
+use crate::identity::PeerId;
+use crate::manifest::{
+    KIND_CALL, METHOD_DESCRIBE, METHOD_MANIFEST, Method, cache_get, cache_put, find_method,
+    verify_manifest,
+};
+use crate::rpc::{
+    CODE_BAD_REQUEST, CODE_CANCELED, CODE_CONNECTION_LOST, CODE_GOING_AWAY, CODE_NOT_FOUND,
+    EntryRef, RpcConn, close_rpc, rpc_closed, send_frame, step_entry,
+};
+use crate::rpc_inbound::new_entry;
+use crate::rpc_service::{CallError, call_error};
+use crate::stream::described_schema;
+use crate::transport::MAX_PLAINTEXT;
+use std::sync::Arc;
+
+/// Waits until the responder may send (B7).
+pub(crate) async fn wait_live(c: &RpcConn) -> Result<(), CallError> {
+    let mut live = c.live.subscribe();
+    let mut done = c.done.subscribe();
+    tokio::select! {
+        _ = live.wait_for(|l| *l) => Ok(()),
+        _ = done.wait_for(|d| *d) => Err(call_error(CODE_CONNECTION_LOST, None)),
+    }
+}
+
+/// Sends a NOTIFY to a method with kind 4 by its ID: no answer (SPEC 6).
+/// For applications: `notify` (name or ID).
+pub async fn notify_id(c: &RpcConn, method: u64, args: Vec<Value>) -> Result<(), CallError> {
+    let f = Frame::Notify { method, args };
+    let fits = encode_frames(std::slice::from_ref(&f)).is_ok_and(|b| b.len() <= MAX_PLAINTEXT);
+    if !fits {
+        return Err(call_error(CODE_BAD_REQUEST, Some("NOTIFY not encodable")));
+    }
+    wait_live(c).await?;
+    if rpc_closed(c) {
+        return Err(call_error(CODE_CONNECTION_LOST, None));
+    }
+    if going_away(c) {
+        return Err(call_error(CODE_GOING_AWAY, Some("connection going away")));
+    }
+    send_frame(c, &f);
+    Ok(())
+}
+
+/// Assigns an ID and sends CALL. The responder first waits until the send block
+/// is lifted (B7); at most `max_outbound` own calls are open (SPEC 6.5).
+pub(crate) async fn open_call(
+    c: &RpcConn,
+    method: u64,
+    kind: u8,
+    args: Vec<Value>,
+) -> Result<EntryRef, CallError> {
+    open_call_with(c, method, kind, args, true).await
+}
+
+/// `slot = false` only for `$ping`.
+pub(crate) async fn open_call_with(
+    c: &RpcConn,
+    method: u64,
+    kind: u8,
+    args: Vec<Value>,
+    slot: bool,
+) -> Result<EntryRef, CallError> {
+    let lost = || call_error(CODE_CONNECTION_LOST, None);
+    wait_live(c).await?;
+    let probe = Frame::Call {
+        id: crate::frames::MAX_FRAME_UINT,
+        method,
+        args,
+    };
+    if encode_frames(std::slice::from_ref(&probe))
+        .map(|b| b.len() > MAX_PLAINTEXT)
+        .unwrap_or(true)
+    {
+        return Err(call_error(CODE_BAD_REQUEST, Some("call not encodable")));
+    }
+    let Frame::Call { args, .. } = probe else {
+        unreachable!()
+    };
+    let slot = if slot {
+        let mut done = c.done.subscribe();
+        Some(tokio::select! {
+            p = c.slots.clone().acquire_owned() => p.map_err(|_| lost())?,
+            _ = done.wait_for(|d| *d) => return Err(lost()),
+        })
+    } else {
+        None
+    };
+    let e = {
+        let mut st = c.state.lock().unwrap();
+        if st.closed {
+            return Err(lost());
+        }
+        if slot.is_some() && (st.goaway_sent || st.goaway_recv.is_some()) {
+            // not sent (VM11); the $ping still goes
+            return Err(call_error(CODE_GOING_AWAY, Some("connection going away")));
+        }
+        let mut id = if c.initiator { 1 } else { 0 };
+        while st.out.contains_key(&id) {
+            id += 2; // smallest free ID (SPEC 6.1)
+        }
+        let e = new_entry(id, false, kind, slot, None);
+        st.out.insert(id, e.clone());
+        e
+    };
+    send_frame(
+        c,
+        &Frame::Call {
+            id: e.id,
+            method,
+            args,
+        },
+    );
+    Ok(e)
+}
+
+/// Cancels an own call if it is still running (ERROR 499); the ID stays taken
+/// until the other side sends DONE or ERROR (SPEC 6.1).
+pub(crate) fn cancel_entry(c: &RpcConn, e: &EntryRef) {
+    if !e.callee && call_active(&e.data.lock().unwrap().st) {
+        step_entry(c, e, CallEvent::Cancel, None);
+    }
+}
+
+/// Sends ERROR 499 when a call is dropped before its answer has arrived.
+pub(crate) struct AbortGuard {
+    pub(crate) c: RpcConn,
+    pub(crate) e: EntryRef,
+}
+
+impl Drop for AbortGuard {
+    fn drop(&mut self) {
+        cancel_entry(&self.c, &self.e);
+    }
+}
+
+/// Waits for the result of an own call.
+pub(crate) async fn result_of(e: &EntryRef) -> Result<Value, CallError> {
+    loop {
+        let mut rx = e.changed.subscribe();
+        {
+            let d = e.data.lock().unwrap();
+            if let Some(r) = &d.result {
+                return r.clone();
+            }
+            if !call_active(&d.st) {
+                return Err(call_error(CODE_CANCELED, None));
+            }
+        }
+        let _ = rx.changed().await;
+    }
+}
+
+/// Calls a method with kind 0 by its ID. The responder first waits until the
+/// send block is lifted (B7). If the future is dropped (cancellation, timeout),
+/// ERROR 499 goes out.
+pub async fn invoke(c: &RpcConn, method: u64, args: Vec<Value>) -> Result<Value, CallError> {
+    let e = open_call(c, method, KIND_CALL, args).await?;
+    let guard = AbortGuard { c: c.clone(), e };
+    result_of(&guard.e).await
+}
+
+/// Description of one method of the other side, from `$describe` once per connection
+/// (on error it is fetched again next time). `None` without one.
+pub async fn remote_description(c: &RpcConn, name: &str) -> Result<Option<Value>, CallError> {
+    if let Some(all) = c.described.lock().unwrap().as_ref() {
+        return Ok(described_schema(Some(all), name));
+    }
+    let all = describe(c).await?;
+    let d = described_schema(Some(&all), name);
+    *c.described.lock().unwrap() = Some(all);
+    Ok(d)
+}
+
+/// Manifest of the other side: from the cache or via `$manifest`, checked against the hash from the HELLO.
+pub async fn remote_manifest(c: &RpcConn) -> Result<Vec<Method>, CallError> {
+    let hash = c
+        .remote_hello
+        .as_ref()
+        .map(|h| h.manifest_hash.clone())
+        .unwrap_or_default();
+    let peer = c.peer.clone().unwrap_or(PeerId(vec![]));
+    if let Some(ms) = cache_get(&mut c.cache.lock().unwrap(), &peer, &hash) {
+        return Ok(ms);
+    }
+    let res = invoke(c, METHOD_MANIFEST, vec![]).await?;
+    match verify_manifest(&res, &hash) {
+        Ok(ms) => {
+            cache_put(&mut c.cache.lock().unwrap(), &peer, &hash, ms.clone());
+            Ok(ms)
+        }
+        Err(_) => {
+            close_rpc(c); // wrong manifest: the other side misbehaves
+            Err(call_error(
+                CODE_BAD_REQUEST,
+                Some("manifest does not match the hash"),
+            ))
+        }
+    }
+}
+
+/// Calls a method by its name (loads the manifest if needed).
+pub async fn invoke_name(c: &RpcConn, name: &str, args: Vec<Value>) -> Result<Value, CallError> {
+    let ms = remote_manifest(c).await?;
+    let m = find_method(&ms, name).ok_or_else(|| call_error(CODE_NOT_FOUND, Some(name)))?;
+    if m.kind != KIND_CALL {
+        return Err(call_error(
+            CODE_BAD_REQUEST,
+            Some("method is not a simple call"),
+        ));
+    }
+    invoke(c, m.id, args).await
+}
+
+/// Calls `$describe` of the other side.
+pub async fn describe(c: &RpcConn) -> Result<Value, CallError> {
+    invoke(c, METHOD_DESCRIBE, vec![]).await
+}
+
+/// Access of the connection (node or tool with roots), if any (e.g. for groups, PLANUNG GZ12).
+pub fn conn_access(c: &RpcConn) -> Option<Arc<Access>> {
+    c.access.clone()
+}
