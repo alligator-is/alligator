@@ -99,6 +99,24 @@ async fn renew_parts(
     crate::invites::renew_held_invites(&p.setup, &conns, attempts, now_s).await
 }
 
+/// Waiting messages of own devices go out at the next contact (PLANUNG IG10).
+fn sync_soon(setup: Arc<crate::node::NodeSetup>, conns: Arc<Mutex<Vec<RpcConn>>>) {
+    if let Ok(rt) = tokio::runtime::Handle::try_current() {
+        rt.spawn(async move {
+            let list = conns.lock().unwrap().clone();
+            crate::invites::sync_invites(&setup, &list).await;
+        });
+    }
+}
+
+/// Delivers waiting messages of the own devices now (PLANUNG IG10); the node does it by
+/// itself at every new connection and every 10 minutes. Returns how many went out.
+pub async fn sync_invites(n: &RunningNode) -> usize {
+    let Some(p) = n.parts.clone() else { return 0 };
+    let conns = p.conns.lock().unwrap().clone();
+    crate::invites::sync_invites(&p.setup, &conns).await
+}
+
 /// The node dials `peer` itself (13.1, PLANUNG D4): with its own identity and its own tokens
 /// from `held/`, also over relay addresses. The connection serves the node's functions and
 /// shows in `admin.peers` as `out`.
@@ -165,9 +183,12 @@ async fn parts_dial(
     let sc = crate::multiaddr::connect_addrs_with(addrs, &cfg, &hello, &opts).await?;
     let conn = crate::rpc::serve_rpc(sc, Some(p.service.clone()), (p.rpc)());
     track_conn(&p.admin, &conn, "out");
-    let mut g = p.conns.lock().unwrap();
-    g.retain(|x| !rpc_closed(x));
-    g.push(conn.clone());
+    {
+        let mut g = p.conns.lock().unwrap();
+        g.retain(|x| !rpc_closed(x));
+        g.push(conn.clone());
+    }
+    sync_soon(p.setup.clone(), p.conns.clone());
     Ok(conn)
 }
 
@@ -302,12 +323,15 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }) as Arc<dyn Fn() -> RpcConfig + Send + Sync>
     };
     let on_conn = {
-        let (admin, conns) = (admin.clone(), conns.clone());
+        let (admin, conns, setup) = (admin.clone(), conns.clone(), setup.clone());
         Arc::new(move |conn: RpcConn| {
             track_conn(&admin, &conn, "in");
-            let mut g = conns.lock().unwrap();
-            g.retain(|x| !rpc_closed(x));
-            g.push(conn);
+            {
+                let mut g = conns.lock().unwrap();
+                g.retain(|x| !rpc_closed(x));
+                g.push(conn);
+            }
+            sync_soon(setup.clone(), conns.clone());
         }) as Arc<dyn Fn(RpcConn) + Send + Sync>
     };
     let node_cfg = || NodeConfig {
@@ -421,6 +445,8 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs());
                 renew_parts(&parts, &attempts, now).await;
+                let conns = parts.conns.lock().unwrap().clone();
+                crate::invites::sync_invites(&parts.setup, &conns).await;
             }
         }));
         // reachability (13.2, PLANUNG E1–E5): only with connections, otherwise 0 bytes

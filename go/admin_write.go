@@ -313,6 +313,66 @@ func rootGroupsArg(v any) ([]string, error) {
 
 // AdminWriteMethods are the writing methods of the admin API for a node from
 // node.json.
+// addNodeRoot trusts a root at run time and in node.json (admin.roots.add, own devices
+// EL23): authorizer, roots/<id>.pq, revocations. false if the ID does not match the profile.
+func addNodeRoot(n *NodeSetup, id, pqKey []byte, groups []string) (bool, error) {
+	if !AddRoot(n.Authorizer, id, pqKey, groups) {
+		return false, nil
+	}
+	text := RootIDText(id)
+	if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
+		roots, _ := raw["roots"].([]any)
+		var entry any = text
+		if groups != nil {
+			g := make([]any, len(groups))
+			for i, x := range groups {
+				g[i] = x
+			}
+			entry = map[string]any{"id": text, "groups": g}
+		}
+		if i := slices.IndexFunc(roots, func(r any) bool { return rootEntryText(r) == text }); i < 0 {
+			roots = append(roots, entry)
+		} else if groups != nil {
+			roots[i] = entry
+		}
+		raw["roots"] = roots
+		return nil
+	}); err != nil {
+		return false, err
+	}
+	if pqKey != nil {
+		if err := writeAtomic(filepath.Join(filepath.Dir(n.Path), "roots", fmt.Sprintf("%x.pq", id)), pqKey); err != nil {
+			return false, err
+		}
+	}
+	if store := n.RPC.Revocations; store != nil {
+		Revoke(n.Authorizer, AddRevocationRoot(store, RevocationRootConfig{RootID: id, RootPQKey: pqKey}, time.Now()))
+	}
+	if !slices.ContainsFunc(n.Roots, func(r []byte) bool { return bytes.Equal(r, id) }) {
+		n.Roots = append(n.Roots, bytes.Clone(id))
+	}
+	return true, nil
+}
+
+// removeNodeRoot stops trusting a root (admin.roots.remove, lost device EL25): its tokens go
+// at once.
+func removeNodeRoot(n *NodeSetup, id []byte) error {
+	text := RootIDText(id)
+	if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
+		roots, _ := raw["roots"].([]any)
+		raw["roots"] = slices.DeleteFunc(roots, func(r any) bool { return rootEntryText(r) == text })
+		return nil
+	}); err != nil {
+		return err
+	}
+	RemoveRoot(n.Authorizer, id)
+	if store := n.RPC.Revocations; store != nil {
+		RemoveRevocationRoot(store, id)
+	}
+	n.Roots = slices.DeleteFunc(n.Roots, func(r []byte) bool { return bytes.Equal(r, id) })
+	return nil
+}
+
 func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 	az := n.Authorizer
 	store := n.RPC.Revocations
@@ -376,40 +436,12 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 					return nil, err
 				}
 			}
-			if !AddRoot(az, id, pqKey, groups) {
-				return nil, badRequest("root does not match the profile")
-			}
-			text := RootIDText(id)
-			if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
-				roots, _ := raw["roots"].([]any)
-				var entry any = text
-				if groups != nil {
-					g := make([]any, len(groups))
-					for i, x := range groups {
-						g[i] = x
-					}
-					entry = map[string]any{"id": text, "groups": g}
-				}
-				if i := slices.IndexFunc(roots, func(r any) bool { return rootEntryText(r) == text }); i < 0 {
-					roots = append(roots, entry)
-				} else if groups != nil {
-					roots[i] = entry
-				}
-				raw["roots"] = roots
-				return nil
-			}); err != nil {
+			ok, err := addNodeRoot(n, id, pqKey, groups)
+			if err != nil {
 				return nil, err
 			}
-			if pqKey != nil {
-				if err := writeAtomic(filepath.Join(filepath.Dir(n.Path), "roots", fmt.Sprintf("%x.pq", id)), pqKey); err != nil {
-					return nil, err
-				}
-			}
-			if store != nil {
-				Revoke(az, AddRevocationRoot(store, RevocationRootConfig{RootID: id, RootPQKey: pqKey}, time.Now()))
-			}
-			if !slices.ContainsFunc(n.Roots, func(r []byte) bool { return bytes.Equal(r, id) }) {
-				n.Roots = append(n.Roots, bytes.Clone(id))
+			if !ok {
+				return nil, badRequest("root does not match the profile")
 			}
 			return nil, nil
 		}),
@@ -426,18 +458,9 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			if !slices.ContainsFunc(cfg.Roots, func(e RootEntry) bool { return e.ID == text }) {
 				return nil, NewCallError(CodeNotFound, "root not in node.json")
 			}
-			if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
-				roots, _ := raw["roots"].([]any)
-				raw["roots"] = slices.DeleteFunc(roots, func(r any) bool { return rootEntryText(r) == text })
-				return nil
-			}); err != nil {
+			if err := removeNodeRoot(n, id); err != nil {
 				return nil, err
 			}
-			RemoveRoot(az, id)
-			if store != nil {
-				RemoveRevocationRoot(store, id)
-			}
-			n.Roots = slices.DeleteFunc(n.Roots, func(r []byte) bool { return bytes.Equal(r, id) })
 			return nil, nil
 		}),
 		call("admin.groups.ls", ids.GroupsLs, 0, "[]", func([]any) (any, error) {

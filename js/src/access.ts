@@ -124,6 +124,8 @@ export type Access = {
 	admissionMs: number;
 	/** open connections per peer (hex) */
 	conns: Map<string, number>;
+	/** Peers admitted without a token (hex, PLANUNG IG9): inviting nodes and their devices. */
+	known?: Set<string>;
 };
 
 export function createAccess(authorizer: Authorizer, o: { mode?: AccessMode; store?: TokenStore; admissionMs?: number } = {}): Access {

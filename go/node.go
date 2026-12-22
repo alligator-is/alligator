@@ -123,31 +123,79 @@ func keepForeignToken(n *NodeSetup, rootID []byte, b TokenBundle) ([]byte, error
 	return ref, nil
 }
 
+// heldFrom is held/<ref>.from (PLANUNG IR5, IG3): the node that issued the token through an
+// invitation, when it came, its other own devices and those of them reported lost.
+type heldFrom struct {
+	Peer    PeerID
+	At      uint64
+	Devices []PeerID
+	Lost    []PeerID
+}
+
 // keepInviteToken keeps a token of an invitation like keepForeignToken and writes
-// held/<ref>.from with the inviting node and the time (PLANUNG IR5). Under n.mu.
-func keepInviteToken(n *NodeSetup, rootID []byte, b TokenBundle, from PeerID, at uint64) ([]byte, error) {
+// held/<ref>.from. Under n.mu.
+func keepInviteToken(n *NodeSetup, rootID []byte, b TokenBundle, from heldFrom) ([]byte, error) {
 	ref, err := keepForeignToken(n, rootID, b)
 	if err != nil {
 		return nil, err
 	}
-	file := filepath.Join(HeldDir(n.Path), hex.EncodeToString(ref)+".from")
-	return ref, writeAtomic(file, []byte(fmt.Sprintf("%s %d\n", PeerIDText(from), at)))
+	return ref, saveHeldFrom(HeldDir(n.Path), ref, from)
 }
 
-// loadHeldFrom reads held/<ref>.from: the node that issued the token through an invitation
-// and when it came (EL17).
-func loadHeldFrom(dir string, ref []byte) (PeerID, uint64, bool) {
+// saveHeldFrom writes held/<ref>.from: `<peer-id> <unix-s>`, then `devices …` and `lost …`.
+func saveHeldFrom(dir string, ref []byte, f heldFrom) error {
+	text := fmt.Sprintf("%s %d\n", PeerIDText(f.Peer), f.At)
+	line := func(k string, ps []PeerID) {
+		if len(ps) == 0 {
+			return
+		}
+		parts := make([]string, len(ps))
+		for i, p := range ps {
+			parts[i] = PeerIDText(p)
+		}
+		text += k + " " + strings.Join(parts, " ") + "\n"
+	}
+	line("devices", f.Devices)
+	line("lost", f.Lost)
+	return writeAtomic(filepath.Join(dir, hex.EncodeToString(ref)+".from"), []byte(text))
+}
+
+// loadHeldFrom reads held/<ref>.from (EL17, EL23).
+func loadHeldFrom(dir string, ref []byte) (heldFrom, bool) {
 	raw, err := os.ReadFile(filepath.Join(dir, hex.EncodeToString(ref)+".from"))
 	if err != nil {
-		return "", 0, false
+		return heldFrom{}, false
+	}
+	lines := strings.FieldsFunc(string(raw), func(r rune) bool { return r == '\n' })
+	if len(lines) == 0 {
+		return heldFrom{}, false
 	}
 	var text string
-	var at uint64
-	if _, err := fmt.Sscanf(strings.TrimSuffix(string(raw), "\n"), "%s %d", &text, &at); err != nil {
-		return "", 0, false
+	var f heldFrom
+	if _, err := fmt.Sscanf(lines[0], "%s %d", &text, &f.At); err != nil {
+		return heldFrom{}, false
 	}
-	p, err := ParsePeerIDText(text)
-	return p, at, err == nil
+	if f.Peer, err = ParsePeerIDText(text); err != nil {
+		return heldFrom{}, false
+	}
+	for _, l := range lines[1:] {
+		parts := strings.Split(l, " ")
+		var ps []PeerID
+		for _, t := range parts[1:] {
+			p, err := ParsePeerIDText(t)
+			if err != nil {
+				return heldFrom{}, false
+			}
+			ps = append(ps, p)
+		}
+		switch parts[0] {
+		case "devices":
+			f.Devices = ps
+		case "lost":
+			f.Lost = ps
+		}
+	}
+	return f, true
 }
 
 // loadHeldRoot reads the root ID from held/<ref>.root.
@@ -322,5 +370,6 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if c.Invite != nil && inviteRoot != nil {
 		setup.RPC.Invite = NewInviteHook(setup, time.Now)
 	}
+	refreshKnownPeers(setup)
 	return setup, nil
 }

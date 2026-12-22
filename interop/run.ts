@@ -61,8 +61,9 @@
  * all three languages and the Phase 3b acceptance.
  * Then interop/balance.ts: a caller in each language distributes calls over providers in all
  * three languages (PLANUNG 4e.4), interop/invite.ts: a node in each language accepts an
- * invitation of a peer in each language (PLANUNG 4c.4), and last interop/websocket.ts:
- * WebSocket between all three languages, directly and over a relay (PLANUNG WS.6).
+ * invitation of a peer in each language (PLANUNG 4c.4), interop/devices.ts: own devices
+ * with three real nodes (PLANUNG 4c.6b), and last interop/websocket.ts: WebSocket between
+ * all three languages, directly and over a relay (PLANUNG WS.6).
  *
  * Run from the project directory:
  *
@@ -814,8 +815,13 @@ const balanceFailed = balanceRun.status !== 0;
 console.log("");
 const inviteRun = spawnSync(process.execPath, [root + "interop/invite.ts", "--no-build"], { cwd: root, stdio: "inherit" });
 const inviteFailed = inviteRun.status !== 0;
+
+// Own devices across languages (interop/devices.ts, PLANUNG 4c.6b)
+const devicesRun = spawnSync(process.execPath, [root + "interop/devices.ts", "--no-build"], { cwd: root, stdio: "inherit" });
+const devicesFailed = devicesRun.status !== 0;
+
 // WebSocket across languages (interop/websocket.ts, PLANUNG WS.6)
 console.log("");
 const wsRun = spawnSync(process.execPath, [root + "interop/websocket.ts", "--no-build"], { cwd: root, stdio: "inherit" });
 const wsFailed = wsRun.status !== 0;
-process.exit(!adminFailed && !balanceFailed && !inviteFailed && !wsFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);
+process.exit(!adminFailed && !balanceFailed && !inviteFailed && !wsFailed && !devicesFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);

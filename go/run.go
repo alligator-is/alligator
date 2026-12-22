@@ -205,6 +205,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 				return
 			case <-t.C:
 				RenewInvites(ctx, n, time.Now())
+				SyncInvites(ctx, setup, admin.Conns())
 			}
 		}
 	}()
@@ -365,6 +366,8 @@ func trackRunConnDir(n *RunningNode, conn *RPCConn, direction string) {
 	}
 	n.conns[conn] = struct{}{}
 	n.mu.Unlock()
+	// waiting messages of own devices go out at the next contact (PLANUNG IG10)
+	go SyncInvites(context.Background(), n.Setup, n.Admin.Conns())
 	go func() {
 		<-RPCDone(conn)
 		n.mu.Lock()

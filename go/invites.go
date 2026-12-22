@@ -447,7 +447,9 @@ type InviteCreate struct {
 	Confirm, Mutual, Device, Net, Anywhere bool
 	// ConfirmSet: Confirm was given (otherwise invite.confirm applies).
 	ConfirmSet bool
-	Label      string
+	// AnywhereSet: Anywhere was given (otherwise true as soon as there are own devices, EL23).
+	AnywhereSet bool
+	Label       string
 }
 
 // CreateInvite checks the inputs, draws the code, writes the record and returns it with
@@ -513,8 +515,15 @@ func CreateInvite(dir string, cfg *InviteConfig, peerID PeerID, appKey string, c
 	if _, err := io.ReadFull(rnd, code); err != nil {
 		return InviteRecord{}, "", err
 	}
+	// a device always, otherwise by default as soon as there are own devices (EL23)
+	anywhere := c.Anywhere
+	if c.Device {
+		anywhere = true
+	} else if !c.AnywhereSet {
+		anywhere = len(ownDevices(dir, nil)) > 0
+	}
 	r := InviteRecord{CodeHash: InviteCodeHash(code), Groups: slices.Clone(c.Groups), Uses: uses, Expires: uint64(now.Unix()) + expiresS,
-		ValidS: validS, Flags: flags, Anywhere: c.Anywhere, Created: uint64(now.Unix()), Redeemed: nil}
+		ValidS: validS, Flags: flags, Anywhere: anywhere, Created: uint64(now.Unix()), Redeemed: nil}
 	if c.Label != "" {
 		r.Label = &c.Label
 	}
@@ -568,10 +577,14 @@ func (s *AdminState) InviteCandidates() [][]byte {
 // Admin API (EL21)
 
 // AdminInviteMethodIDs are the IDs of admin.invites.* (EL21).
-type AdminInviteMethodIDs struct{ Renew, Ls, Create, Remove, Revoke, Pending, Confirm, Accept, Root uint64 }
+type AdminInviteMethodIDs struct {
+	Renew, Ls, Create, Remove, Revoke, Pending, Confirm, Accept, Root uint64
+	DevicesRevoke, DevicesLost, InviteGone, Lost, Devices             uint64
+}
 
 // AdminInviteIDs: the IDs from PLANUNG EL21.
-var AdminInviteIDs = AdminInviteMethodIDs{Renew: 66, Ls: 67, Create: 68, Remove: 69, Revoke: 70, Pending: 71, Confirm: 72, Accept: 73, Root: 74}
+var AdminInviteIDs = AdminInviteMethodIDs{Renew: 66, Ls: 67, Create: 68, Remove: 69, Revoke: 70, Pending: 71, Confirm: 72, Accept: 73, Root: 74,
+	DevicesRevoke: 75, DevicesLost: 76, InviteGone: 77, Lost: 78, Devices: 79}
 
 func inviteCreateArg(m map[any]any) (InviteCreate, error) {
 	c := InviteCreate{}
@@ -620,6 +633,7 @@ func inviteCreateArg(m map[any]any) (InviteCreate, error) {
 			c.Net, err = b()
 		case "anywhere":
 			c.Anywhere, err = b()
+			c.AnywhereSet = true
 		case "label":
 			s, ok := v.(string)
 			if !ok {
@@ -704,35 +718,20 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 			return nil, os.Remove(filepath.Join(dir, InviteDir, a[0].(string)))
 		}),
 		// argc -1: one or two arguments
-		call("admin.invites.revoke", ids.Revoke, -1, "[id, ? peer-id]", func(a []any) (any, error) {
-			r, valid, err := recordArg(dir, a[0])
+		{Name: "admin.invites.revoke", ID: ids.Revoke, Describe: AdminDescribe["admin.invites.revoke"], Handler: func(ctx context.Context, q Request) (any, error) {
+			if len(q.Args) < 1 || len(q.Args) > 2 {
+				return nil, badRequest("[id, ? peer-id]")
+			}
+			n.mu.Lock()
+			count, err := revokeInvite(n, q.Args)
+			n.mu.Unlock()
 			if err != nil {
 				return nil, err
 			}
-			var peer []byte
-			if len(a) > 1 {
-				p, ok := a[1].([]byte)
-				if !ok {
-					return nil, badRequest("peer-id must be bstr")
-				}
-				if _, err := ParsePeerID(p); err != nil {
-					return nil, badRequest("not a valid peer ID")
-				}
-				peer = p
-			}
-			if !valid {
-				return nil, badRequest("invalid invite record")
-			}
-			of := func(x InviteRedemption) bool { return peer == nil || bytes.Equal(x.Peer, peer) }
-			if peer != nil && !slices.ContainsFunc(r.Redeemed, of) {
-				return nil, NewCallError(CodeNotFound, "peer did not redeem this invitation")
-			}
-			count, err := revokeRedemptions(n, &r, of)
-			if err != nil {
-				return nil, err
-			}
-			return uint64(count), storeInviteRecord(dir, r, time.Now())
-		}),
+			// the other own devices revoke them too (EL24)
+			SyncInvites(ctx, n, s.Conns())
+			return count, nil
+		}},
 		{Name: "admin.invites.accept", ID: ids.Accept, Describe: AdminDescribe["admin.invites.accept"], Handler: func(ctx context.Context, r Request) (any, error) {
 			if len(r.Args) < 1 || len(r.Args) > 2 {
 				return nil, badRequest("[invite-text, ? back-groups]")
@@ -764,7 +763,7 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"peer": []byte(acc.Peer), "root": acc.RootID, "ref": acc.Ref, "sas": InviteSASText(acc.SAS), "back": acc.Back}, nil
+			return map[string]any{"peer": []byte(acc.Peer), "root": acc.RootID, "ref": acc.Ref, "sas": InviteSASText(acc.SAS), "back": acc.Back, "device": acc.Device}, nil
 		}},
 		{Name: "admin.invites.pending", ID: ids.Pending, Kind: KindOutput, Describe: AdminDescribe["admin.invites.pending"], Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
 			if len(r.Args) != 1 {
@@ -829,7 +828,50 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 	if n.Invite != nil && n.InviteRoot != nil {
 		methods = append(methods, inviteRenewMethod(n, ids.Renew, time.Now))
 	}
-	return methods
+	methods = append(methods, inviteDeviceMethods(n, ids)...)
+	return append(methods, adminDeviceMethods(n, s, ids)...)
+}
+
+// revokeInvite: admin.invites.revoke [id, ? peer-id] (EL18); the revoked peers are queued
+// for the other own devices (EL24). Under n.mu.
+func revokeInvite(n *NodeSetup, a []any) (any, error) {
+	dir := filepath.Dir(n.Path)
+	r, valid, err := recordArg(dir, a[0])
+	if err != nil {
+		return nil, err
+	}
+	var peer []byte
+	if len(a) > 1 {
+		p, ok := a[1].([]byte)
+		if !ok {
+			return nil, badRequest("peer-id must be bstr")
+		}
+		if _, err := ParsePeerID(p); err != nil {
+			return nil, badRequest("not a valid peer ID")
+		}
+		peer = p
+	}
+	if !valid {
+		return nil, badRequest("invalid invite record")
+	}
+	of := func(x InviteRedemption) bool { return peer == nil || bytes.Equal(x.Peer, peer) }
+	if peer != nil && !slices.ContainsFunc(r.Redeemed, of) {
+		return nil, NewCallError(CodeNotFound, "peer did not redeem this invitation")
+	}
+	peers := [][]byte{}
+	for _, x := range r.Redeemed {
+		if of(x) {
+			peers = append(peers, x.Peer)
+		}
+	}
+	count, err := revokeRedemptions(n, &r, of)
+	if err != nil {
+		return nil, err
+	}
+	if err := storeInviteRecord(dir, r, time.Now()); err != nil {
+		return nil, err
+	}
+	return uint64(count), tellRevoked(n, peers)
 }
 
 // ---------------------------------------------------------------------------
@@ -1104,9 +1146,13 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 		hash := InviteCodeHash(code)
 		id := hex.EncodeToString(hash[:8])
 		root := n.InviteRoot
+		// with the other own devices, so that B reaches them and takes their reports (EL23)
 		result := func(b TokenBundle) (any, TokenBundle, error) {
 			if b.Seal != nil {
 				b.RootPQKey = bytes.Clone(root.PQKey)
+			}
+			if devices := ownDevices(dir, []byte(q.Peer)); len(devices) > 0 {
+				return []any{root.ID, BundleValue(b), devices}, b, nil
 			}
 			return []any{root.ID, BundleValue(b)}, b, nil
 		}
@@ -1130,12 +1176,24 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 			if r.Flags&InviteMutual == 0 {
 				b = nil
 			}
+			// an own device: the roots are swapped (EL23)
+			device := r.Flags&InviteDevice != 0
+			keep := func() error {
+				if b == nil {
+					return nil
+				}
+				if err := keepBack(n, b); err != nil {
+					return err
+				}
+				if device {
+					return addDevice(n, q.Peer, b.RootID, b.Bundle.RootPQKey)
+				}
+				return nil
+			}
 			for _, x := range r.Redeemed {
 				if bytes.Equal(x.Peer, []byte(q.Peer)) && x.Until > nowS && len(x.Tokens) > 0 {
-					if b != nil {
-						if err = keepBack(n, b); err != nil {
-							return
-						}
+					if err = keep(); err != nil {
+						return
 					}
 					log(q.Peer, "ok "+id)
 					v, tok, err = result(x.Tokens[len(x.Tokens)-1])
@@ -1155,6 +1213,10 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 					return
 				}
 			}
+			if device && b == nil {
+				err = badRequest("device needs back")
+				return
+			}
 			if r.Flags&InviteConfirm != 0 && !confirmed {
 				return nil, TokenBundle{}, &r, nil
 			}
@@ -1172,10 +1234,8 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 			if err = SaveInviteRecord(dir, r); err != nil {
 				return
 			}
-			if b != nil {
-				if err = keepBack(n, b); err != nil {
-					return
-				}
+			if err = keep(); err != nil {
+				return
 			}
 			log(q.Peer, "ok "+id)
 			v, tok, err = result(tk)
@@ -1318,6 +1378,9 @@ type InviteAccepted struct {
 	Bundle TokenBundle
 	SAS    uint32
 	Back   bool
+	// Device: B became an own device of A (EL23); Devices: the other own devices of A.
+	Device  bool
+	Devices []PeerID
 }
 
 // InviteDial dials a peer with the node's identity and tokens (D4).
@@ -1347,11 +1410,16 @@ func backGroupsArg(n *NodeSetup, groups []string) error {
 // root, kept in a record of its own in invites/ (bit mutual, no uses, the code never shown),
 // so that admin.invites.ls, .revoke and privacy see it. A still valid one with the same
 // groups is used again. Under n.mu.
-func backToken(n *NodeSetup, a PeerID, groups []string, sas uint32, now time.Time) (r InviteRecord, fresh bool, err error) {
+func backToken(n *NodeSetup, a PeerID, groups []string, sas uint32, now time.Time, device bool) (r InviteRecord, fresh bool, err error) {
 	dir := filepath.Dir(n.Path)
 	nowS := uint64(now.Unix())
+	// for an own device the token holds on all own devices (EL23)
+	flags := uint64(InviteMutual)
+	if device {
+		flags |= InviteDevice
+	}
 	for _, r := range LoadInviteRecords(dir) {
-		if r.Flags != InviteMutual || r.Uses != 0 || !slices.Equal(r.Groups, groups) {
+		if r.Flags != flags || r.Uses != 0 || !slices.Equal(r.Groups, groups) {
 			continue
 		}
 		for _, x := range r.Redeemed {
@@ -1364,11 +1432,15 @@ func backToken(n *NodeSetup, a PeerID, groups []string, sas uint32, now time.Tim
 	if _, err := rand.Read(code); err != nil {
 		return r, false, err
 	}
-	issued, err := IssueInviteToken(n.InviteRoot, InviteGrant{Holder: []byte(a), Groups: groups, Node: []byte(n.Identity.PeerID), ValidS: DefaultInviteValidS}, time.Unix(int64(nowS), 0))
+	g := InviteGrant{Holder: []byte(a), Groups: groups, ValidS: DefaultInviteValidS}
+	if !device {
+		g.Node = []byte(n.Identity.PeerID)
+	}
+	issued, err := IssueInviteToken(n.InviteRoot, g, time.Unix(int64(nowS), 0))
 	if err != nil {
 		return r, false, err
 	}
-	r = InviteRecord{CodeHash: InviteCodeHash(code), Groups: groups, Expires: nowS, ValidS: DefaultInviteValidS, Flags: InviteMutual, Created: nowS,
+	r = InviteRecord{CodeHash: InviteCodeHash(code), Groups: groups, Expires: nowS, ValidS: DefaultInviteValidS, Flags: flags, Anywhere: device, Created: nowS,
 		Redeemed: []InviteRedemption{{Peer: []byte(a), Time: nowS, SAS: uint64(sas), Until: nowS + DefaultInviteValidS, Tokens: []TokenBundle{{Token: issued.Token, Seal: issued.Seal}}}}}
 	return r, true, SaveInviteRecord(dir, r)
 }
@@ -1401,7 +1473,14 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	if inv.Net != "" && inv.Net != n.Handshake.AppKey {
 		return InviteAccepted{}, badRequest("invitation for another network")
 	}
-	if backGroups != nil {
+	// an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)
+	device := inv.Flags&InviteDevice != 0
+	if device {
+		if n.Invite == nil || n.InviteRoot == nil {
+			return InviteAccepted{}, badRequest("invitations are off (no invite in node.json)")
+		}
+		backGroups = slices.Clone(n.Invite.Groups)
+	} else if backGroups != nil {
 		if err := backGroupsArg(n, backGroups); err != nil {
 			return InviteAccepted{}, err
 		}
@@ -1416,7 +1495,7 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	fresh := false
 	if backGroups != nil && inv.Flags&InviteMutual != 0 {
 		n.mu.Lock()
-		r, isNew, err := backToken(n, inv.PeerID, backGroups, sas, time.Now())
+		r, isNew, err := backToken(n, inv.PeerID, backGroups, sas, time.Now(), device)
 		n.mu.Unlock()
 		if err != nil {
 			return InviteAccepted{}, err
@@ -1454,8 +1533,16 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	if r := CheckForeignToken(n.Authorizer, rootID, []byte(n.Identity.PeerID), b); r != "ok" {
 		return InviteAccepted{}, NewCallError(CodeInternal, "token of the invitation rejected: "+r)
 	}
+	var devices []PeerID
+	if len(a) == 3 {
+		devices = devicesArg(a[2])
+	}
 	n.mu.Lock()
-	ref, err := keepInviteToken(n, rootID, b, inv.PeerID, uint64(time.Now().Unix()))
+	ref, err := keepInviteToken(n, rootID, b, heldFrom{Peer: inv.PeerID, At: uint64(time.Now().Unix()), Devices: devices})
+	if err == nil && device {
+		err = addDevice(n, inv.PeerID, rootID, b.RootPQKey)
+	}
+	refreshKnownPeers(n)
 	n.mu.Unlock()
 	if err != nil {
 		return InviteAccepted{}, err
@@ -1468,7 +1555,7 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 		}
 		admitIfTokens(conn)
 	}
-	return InviteAccepted{Conn: conn, Peer: inv.PeerID, RootID: rootID, Ref: ref, Bundle: b, SAS: sas, Back: back != nil}, nil
+	return InviteAccepted{Conn: conn, Peer: inv.PeerID, RootID: rootID, Ref: ref, Bundle: b, SAS: sas, Back: back != nil, Device: device, Devices: devices}, nil
 }
 
 // AcceptInvite accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting
@@ -1495,14 +1582,21 @@ const (
 )
 
 var inviteRenewDescribe = map[string]any{
-	"desc":   "renews the caller's token of an invitation in the last third of its validity (EL17)",
-	"args":   map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "bytes", "opt": true, "desc": "token-ref"}}},
-	"result": map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "bytes", "desc": "root-id"}, map[string]any{"t": "array", "desc": "token-result"}}},
+	"desc": "renews the caller's token of an invitation in the last third of its validity (EL17)",
+	"args": map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "bytes", "opt": true, "desc": "token-ref"}}},
+	"result": map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "bytes", "desc": "root-id"}, map[string]any{"t": "array", "desc": "token-result"},
+		map[string]any{"t": "array", "items": map[string]any{"t": "bytes"}, "opt": true, "desc": "devices"}}},
 }
 
 // IsFreeMethod: methods every admitted peer may call without a right: node.nat.* (13.2) and
 // node.invite.renew (EL17).
-func IsFreeMethod(name string) bool { return IsNatMethod(name) || name == InviteRenewMethod }
+func IsFreeMethod(name string) bool {
+	switch name {
+	case InviteRenewMethod, "node.devices.revoke", "node.devices.lost", "node.invite.gone":
+		return true
+	}
+	return IsNatMethod(name)
+}
 
 // inviteRenewDue: is until − now at most a third of validS (EL17)?
 func inviteRenewDue(until, validS, nowS uint64) bool {
@@ -1560,7 +1654,24 @@ func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMet
 				best, bi = &r, i
 			}
 		}
+		answer := func(tok TokenBundle) (any, error) {
+			if AddToken(n.Authorizer, []byte(q.Peer), tok) == "ok" && n.RPC.Access != nil && n.RPC.Access.Store != nil {
+				_ = StorePut(n.RPC.Access.Store, tok)
+			}
+			if devices := ownDevices(dir, []byte(q.Peer)); len(devices) > 0 {
+				return []any{root.ID, BundleValue(tok), devices}, nil
+			}
+			return []any{root.ID, BundleValue(tok)}, nil
+		}
 		if best == nil {
+			// a token of another own device (EL24)
+			if ref != nil {
+				tok, err := renewForDevice(n, q.Peer, ref, now())
+				if err != nil {
+					return nil, err
+				}
+				return answer(tok)
+			}
 			return nil, NewCallError(CodeForbidden, "no redemption")
 		}
 		d := &best.Redeemed[bi]
@@ -1587,10 +1698,7 @@ func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMet
 		if tok.Seal != nil {
 			tok.RootPQKey = bytes.Clone(root.PQKey)
 		}
-		if AddToken(n.Authorizer, []byte(q.Peer), tok) == "ok" && n.RPC.Access != nil && n.RPC.Access.Store != nil {
-			_ = StorePut(n.RPC.Access.Store, tok)
-		}
-		return []any{root.ID, BundleValue(tok)}, nil
+		return answer(tok)
 	}}
 }
 
@@ -1630,7 +1738,7 @@ func RenewHeldInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn, attem
 	for _, b := range held {
 		ref := TokenRef(b.Token)
 		key := hex.EncodeToString(ref)
-		from, at, ok := loadHeldFrom(dir, ref)
+		from, ok := loadHeldFrom(dir, ref)
 		rootID, ok2 := loadHeldRoot(dir, ref)
 		if !ok || !ok2 {
 			continue
@@ -1640,44 +1748,66 @@ func RenewHeldInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn, attem
 			continue
 		}
 		e := uint64(exp.Unix())
-		if e <= nowS || e < at || !inviteRenewDue(e, e-at, nowS) {
+		if e <= nowS || e < from.At || !inviteRenewDue(e, e-from.At, nowS) {
 			continue
 		}
 		if last, tried := attempts[key]; tried && now.Sub(last) < InviteRenewRetry {
 			continue
 		}
-		i := slices.IndexFunc(conns, func(c *RPCConn) bool { return c.Peer == from && !Closed(c) })
-		if i < 0 {
+		// first the inviting node, then its other own devices (EL24)
+		var candidates []*RPCConn
+		for _, p := range fromGroup(from) {
+			for _, c := range conns {
+				if c.Peer == p && !Closed(c) {
+					candidates = append(candidates, c)
+				}
+			}
+		}
+		if len(candidates) == 0 {
 			continue
 		}
 		attempts[key] = now
-		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		v, err := Invoke(cctx, conns[i], MethodInviteRenew, []any{ref})
-		cancel()
-		if err != nil {
-			continue // refused or gone: again in an hour at the earliest
-		}
-		a, isList := v.([]any)
-		if !isList || len(a) != 2 {
-			continue
-		}
-		got, isBytes := a[0].([]byte)
-		nb, isBundle := BundleFromValue(a[1])
-		if !isBytes || !isBundle || !bytes.Equal(got, rootID) || CheckForeignToken(n.Authorizer, rootID, []byte(n.Identity.PeerID), nb) != "ok" {
-			continue
-		}
-		n.mu.Lock()
-		_, err = keepInviteToken(n, rootID, nb, from, nowS)
-		if err == nil {
-			removeHeld(n, ref)
-		}
-		n.mu.Unlock()
-		if err == nil {
-			delete(attempts, key)
-			renewed++
+		for _, c := range candidates {
+			if renewHeldAt(ctx, n, c, ref, rootID, from, nowS) {
+				delete(attempts, key)
+				renewed++
+				break
+			}
 		}
 	}
 	return renewed
+}
+
+// renewHeldAt asks one node for a new token (EL17, EL24); another own device of the inviting
+// node issues with its own root. Refused or gone: false.
+func renewHeldAt(ctx context.Context, n *NodeSetup, c *RPCConn, ref, rootID []byte, from heldFrom, nowS uint64) bool {
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	v, err := Invoke(cctx, c, MethodInviteRenew, []any{ref})
+	cancel()
+	if err != nil {
+		return false
+	}
+	a, isList := v.([]any)
+	if !isList || len(a) < 2 || len(a) > 3 {
+		return false
+	}
+	got, isBytes := a[0].([]byte)
+	nb, isBundle := BundleFromValue(a[1])
+	if !isBytes || !isBundle || c.Peer == from.Peer && !bytes.Equal(got, rootID) || CheckForeignToken(n.Authorizer, got, []byte(n.Identity.PeerID), nb) != "ok" {
+		return false
+	}
+	var devices []PeerID
+	if len(a) == 3 {
+		devices = devicesArg(a[2])
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if _, err := keepInviteToken(n, got, nb, heldFrom{Peer: c.Peer, At: nowS, Devices: devices, Lost: from.Lost}); err != nil {
+		return false
+	}
+	removeHeld(n, ref)
+	refreshKnownPeers(n)
+	return true
 }
 
 // RenewInvites renews due tokens of invitations of a running node now (PLANUNG EL17, IR5,

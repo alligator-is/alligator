@@ -1516,6 +1516,9 @@
           },
           "back": {
             "t": "bool"
+          },
+          "device": {
+            "t": "bool"
           }
         }
       }
@@ -1580,6 +1583,56 @@
             "desc": "root-pq-key"
           }
         ]
+      }
+    },
+    "admin.invites.lost": {
+      "desc": "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "peer-id"
+          }
+        ]
+      },
+      "result": {
+        "t": "struct",
+        "fields": {
+          "revoked": {
+            "t": "uint"
+          },
+          "waiting": {
+            "t": "uint"
+          }
+        }
+      }
+    },
+    "admin.invites.devices": {
+      "desc": "own devices",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "array",
+        "items": {
+          "t": "struct",
+          "fields": {
+            "peer": {
+              "t": "bytes"
+            },
+            "root": {
+              "t": "bytes"
+            },
+            "lost": {
+              "t": "bool"
+            },
+            "waiting": {
+              "t": "uint"
+            }
+          }
+        }
       }
     },
     "admin.config.set": {

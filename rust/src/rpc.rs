@@ -1929,9 +1929,13 @@ fn allowed(c: &RpcConn, method: &str, kind: u8, args: &[Value]) -> bool {
     authorize(&mut a.authorizer.lock().unwrap(), &facts).allow
 }
 
+/// The peer has a token, or is known (8.10, PLANUNG IG9).
 fn has_tokens(c: &RpcConn) -> bool {
     match (&c.access, &c.peer) {
-        (Some(a), Some(p)) => peer_token_count(&a.authorizer.lock().unwrap(), &p.0) > 0,
+        (Some(a), Some(p)) => {
+            peer_token_count(&a.authorizer.lock().unwrap(), &p.0) > 0
+                || a.known.lock().unwrap().contains(&p.0)
+        }
         _ => false,
     }
 }

@@ -557,6 +557,19 @@ func Revoke(az *Authorizer, ids [][]byte) {
 	clear(az.cache)
 }
 
+// PeerTokenRoot is the root of a stored token of the peer by its ref (own devices, EL24).
+func PeerTokenRoot(az *Authorizer, peer, ref []byte) ([]byte, bool) {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	r := hex.EncodeToString(ref)
+	for _, x := range az.peers[hex.EncodeToString(peer)] {
+		if x.ref == r {
+			return bytes.Clone(x.root.id), true
+		}
+	}
+	return nil, false
+}
+
 // PeerTokenCount is the number of tokens a peer has presented.
 func PeerTokenCount(az *Authorizer, peer []byte) int {
 	az.mu.Lock()

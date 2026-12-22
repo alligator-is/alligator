@@ -32,7 +32,7 @@ import { startPortMap } from "./portmap.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
-import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, INVITE_RENEW_CHECK_MS, renewHeldInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
+import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, INVITE_RENEW_CHECK_MS, renewHeldInvites, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { closeRpc, createService, openCalls, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
 export type RunOptions = {
@@ -76,6 +76,11 @@ export type RunningNode = {
 	acceptInvite(text: string, opts?: InviteAcceptOptions): Promise<InviteAccepted>;
 	/** Renews due tokens of invitations now; see `renewInvites`. */
 	renewInvites(nowMs?: number): Promise<number>;
+	/**
+	 * Delivers waiting messages of the own devices now (PLANUNG IG10); the node does it by
+	 * itself at every new connection and every 10 minutes. Returns how many went out.
+	 */
+	syncInvites(): Promise<number>;
 };
 
 /**
@@ -179,6 +184,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	]);
 	const conns = new Set<RpcConn>();
 	let dial: RunningNode["dial"] = () => Promise.reject(new Error("node not started"));
+	// waiting messages of own devices go out at the next contact (PLANUNG IG10)
+	const syncSoon = () => void syncInvites(setup, admin.conns.keys()).catch(() => {});
 	const nodeCfg = {
 		accept: { handshake: setup.handshake },
 		hello: { features: BigInt(c.metadata), tokenRefs: [] },
@@ -190,6 +197,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			trackConn(admin, conn, "in");
 			conns.add(conn);
 			void conn.done.then(() => conns.delete(conn));
+			syncSoon();
 		},
 		take: (socket: Socket) => punchTake(punch, socket),
 	};
@@ -298,6 +306,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			trackConn(admin, conn, "out");
 			conns.add(conn);
 			void conn.done.then(() => conns.delete(conn));
+			syncSoon();
 			return conn;
 		};
 		dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
@@ -314,10 +323,14 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const acceptInvite = (text: string, o?: InviteAcceptOptions) => acceptInviteWith({ dial, setup }, text, o);
 		const attempts = new Map<string, number>();
 		const renewInvites = (nowMs?: number) => renewHeldInvites(setup, admin.conns.keys(), attempts, nowMs);
-		const renewTimer = setInterval(() => void renewInvites().catch(() => {}), INVITE_RENEW_CHECK_MS);
+		const renewTimer = setInterval(() => {
+			void renewInvites().catch(() => {});
+			syncSoon();
+		}, INVITE_RENEW_CHECK_MS);
 		renewTimer.unref();
 		stops.push(() => clearInterval(renewTimer));
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, close, dial, holePunch, reach, acceptInvite, renewInvites };
+		const syncNow = () => syncInvites(setup, admin.conns.keys());
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow };
 	} catch (e) {
 		await close();
 		throw e;
