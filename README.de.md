@@ -475,5 +475,10 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `alligator` (vorher `@alligator/core`), Crate `alligator-is` (im Code `alligator`) und
   `alligator-cli`; Lizenzdateien auch in `js/`, `rust/`, `cli/`. Nichts veröffentlicht,
   kein Remote. SPEC 0.98.
+- Zertifikate des WebSocket-Servers laden nach einer Änderung ihres Inhalts neu, nicht mehr
+  nach ihrer Änderungszeit; eine Kopie mit alter Zeit wurde vorher nie geladen. SPEC 0.99.
+- Große Dateien in Go, TypeScript und Rust in Themendateien aufgeteilt (Einladungen, RPC,
+  Konfiguration, Knotenprogramm), mit denselben Namen in allen drei Sprachen; ohne Änderung
+  am Verhalten.
 - App in sechs Sprachen: Deutsch, Schweizer Hochdeutsch (aus den deutschen Texten), Englisch,
   Französisch, Italienisch, Spanisch; vorgewählt „Wie System“, fehlende Texte auf Englisch.

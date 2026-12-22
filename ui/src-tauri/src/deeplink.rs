@@ -99,10 +99,8 @@ pub fn serve(dir: &Path, on_link: impl Fn(String) + Send + Sync + 'static) -> st
     let _ = std::fs::remove_file(&file);
     crate::admin::write_secret(&file, format!("{port} {secret}\n").as_bytes())?;
     std::thread::spawn(move || {
-        for conn in listener.incoming() {
-            if let Ok(s) = conn {
-                take(s, &secret, &on_link);
-            }
+        for s in listener.incoming().flatten() {
+            take(s, &secret, &on_link);
         }
     });
     Ok(port)

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.98)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.99)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -5108,6 +5108,16 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.98 → 0.99 (Neuladen der Zertifikate nach Inhalt, PLANUNG ZBB6)
+
+- **3.1**: Zertifikat und Schlüssel eines WebSocket-Servers mit TLS gelten als geändert,
+  wenn sich ihr Inhalt geändert hat, nicht ihre Änderungszeit. Kopien behalten die Zeit
+  ihrer Quelle (`cp -p`, `rsync -t`, Kopieren unter Windows), und die Zeit hat grobe
+  Schritte; ein neues Paar mit alter Zeit wurde vorher nie geladen. Alle drei
+  Implementierungen vergleichen vor jedem Handshake den Inhalt beider Dateien mit dem
+  zuletzt gelesenen; ein Paar, das nicht lädt, wird erst nach der nächsten Änderung wieder
+  versucht.
 
 ### 0.97 → 0.98 (Paketnamen für die Veröffentlichung, PLANUNG PUB1)
 
