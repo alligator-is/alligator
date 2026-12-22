@@ -155,7 +155,7 @@ fn is_base32(s: &str) -> bool {
 // ---------------------------------------------------------------- roots and tokens
 
 fn flow(profile: &str) {
-    let d = temp_dir("alligator-cli");
+    let d = temp_dir("alligator-is-cli");
     let dir = d.0.as_path();
     let holder = holder();
 
@@ -303,7 +303,7 @@ fn flow_with_root_token_attenuation_and_revocation_pq() {
 
 #[test]
 fn error_cases_passphrase_lifetime_names_help() {
-    let d = temp_dir("alligator-cli");
+    let d = temp_dir("alligator-is-cli");
     let dir = d.0.as_path();
     let holder = holder();
     ok(dir, "de", &["root", "init", "--classic"]);
@@ -338,7 +338,7 @@ fn error_cases_passphrase_lifetime_names_help() {
     assert_eq!(r.code, 1);
     assert!(r.last_err().contains("wrong passphrase"), "{}", r.err);
 
-    let short = temp_dir("alligator-cli");
+    let short = temp_dir("alligator-is-cli");
     let r = run_with(&short.0, "de", "kurz", &["root", "init"]);
     assert_eq!(r.code, 1);
     assert_eq!(
@@ -361,7 +361,7 @@ fn error_cases_passphrase_lifetime_names_help() {
 
 #[test]
 fn node_init_and_node_check() {
-    let d = temp_dir("alligator-cli");
+    let d = temp_dir("alligator-is-cli");
     let dir = d.0.as_path();
     ok(dir, "de", &["root", "init", "--pq"]);
     // only written, never started: the default listen address is part of the check
@@ -1731,7 +1731,7 @@ fn run_rejects_wrong_engine_options() {
 
 #[test]
 fn ui_command_names_the_missing_app() {
-    let d = temp_dir("alligator-cli");
+    let d = temp_dir("alligator-is-cli");
     let dir = d.0.as_path();
     let r = cmd(dir, "de", &["ui", "--program", "fehlt.exe"]);
     assert_eq!(r.code, 1);

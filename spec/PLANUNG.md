@@ -2808,7 +2808,7 @@ besser aufteilen?“ → „ja, so aufteilen“. Seit `admin/` weg ist, trennte 
 | # | Was | Umsetzung |
 |---|---|---|
 | O1 | Ordner | `core/js`, `core/go`, `core/rust`, `core/interop`, `core/examples` direkt in den Wurzelordner; `SPEC.md`, `PLANUNG.md`, `uebersicht.html` und `vectors/` nach `spec/`; `README.md` in den Wurzelordner; eine `.gitignore`. Alles mit `git mv`, die Historie bleibt. |
-| O2 | Befehl | eigene Crate `cli/` (`alligator-cli`, Programm `alligator`) mit `cli/tests/cli.rs`; die Bibliothek `rust/` enthält keinen Befehlscode mehr. QR bleibt in der Bibliothek (auch für die Oberfläche). |
+| O2 | Befehl | eigene Crate `cli/` (`alligator-is-cli`, bis 0.98 `alligator-cli`; Programm `alligator`) mit `cli/tests/cli.rs`; die Bibliothek `rust/` enthält keinen Befehlscode mehr. QR bleibt in der Bibliothek (auch für die Oberfläche). |
 | O3 | Rust-Workspace | `Cargo.toml` und `Cargo.lock` im Wurzelordner (Mitglieder `rust`, `cli`, später `ui/src-tauri`), ein `target/`; die Profile für `argon2` und `blake2` im Workspace. |
 | O4 | Pfade | Vektoren `../vectors` → `../spec/vectors` (gleiche Tiefe), Interop baut mit `cargo build --bins` im Wurzelordner und startet `target/debug/…`, dazu `go/bin/alligator-node`; das K8s-Skript bindet den ganzen Ordner ein und baut `-p alligator --bin peer`. |
 | O5 | Namen | unverändert: `@alligator/core`, Go-Modul `alligator`, Crate `alligator`. |
