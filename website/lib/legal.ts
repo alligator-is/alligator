@@ -25,3 +25,12 @@ export function legalPages(): boolean {
 }
 
 export const GITHUB_PRIVACY = "https://docs.github.com/de/site-policy/privacy-policies/github-general-privacy-statement"
+
+/**
+ * Until the site has its Impressum it is only a preview: the start address `/` says that the
+ * site is being built, the site is reached through `/preview/`, every page asks search engines
+ * not to index it, and a bar on each page says that it is a preview.
+ */
+export function preview(): boolean {
+	return !legalPages()
+}

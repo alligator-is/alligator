@@ -81,11 +81,24 @@ indented lines in it become code, and "SPEC 6.2" links to that section.
 Name and address of the operator are never in the repository. The build reads them from the
 variables `IMPRESSUM_NAME`, `IMPRESSUM_STREET`, `IMPRESSUM_PLACE`, `IMPRESSUM_COUNTRY` (default
 `Deutschland`) and `IMPRESSUM_EMAIL` (optional): locally from `website/.env.local`, on GitHub
-from repository variables of the same names (in the Pages workflow, see Publishing). Use an address for
+from repository variables of the same names (`.github/workflows/pages.yml`). Use an address for
 the site (for example a c/o address of an address service), not a private home address.
 
 Only when name and address are set are `/impressum/` and `/datenschutz/` built and linked in the
-footer; without them both paths show the page "Not found".
+footer; without them both paths show the page "Not found", and the site is only a preview.
+
+## Preview
+
+Until name and address are set (`preview()` in `lib/legal.ts`), the site is built as a preview:
+
+- `/` stands alone, without header and footer, and only says that the site is being built, with
+  a link to the repository (`app/(start)/`);
+- the site is reached through `/preview/`, which picks the language like `/` does later;
+- every page carries `<meta name="robots" content="noindex, nofollow">`, and a bar above the
+  header says that the site is not published yet.
+
+Once the address is set, `/` picks the language again, the bar and the `noindex` are gone, and
+`/preview/` stays as a second way in that is never indexed.
 
 ## Look
 
@@ -117,17 +130,16 @@ public.
 
 ## Publishing
 
-The site is not published yet: it goes online only together with Impressum and privacy page,
-once there is an address for them. Until then the repository has no Pages workflow, so a push
-never deploys the site.
+`.github/workflows/pages.yml` (in the root of the repository) builds `website/` and publishes
+`website/out/` with GitHub Pages (`configure-pages`, `upload-pages-artifact`, `deploy-pages`) on
+pushes to `master` that change the site or its sources, or when started by hand. It runs only
+when the repository variable `WEBSITE_PUBLISH` is `true`; without it both jobs are skipped, so a
+push publishes nothing.
 
-The workflow `.github/workflows/pages.yml` (in the root of the repository) was removed in the
-commit "Website: remove the Pages workflow until the site goes online"; bring it back from
-there with `git show <commit>^:.github/workflows/pages.yml > .github/workflows/pages.yml`. It
-builds `website/` and publishes `website/out/` with GitHub Pages (`configure-pages`,
-`upload-pages-artifact`, `deploy-pages`) on pushes to `master` that change the site or its
-sources. In the repository settings, Pages then needs "GitHub Actions" as source and
-`alligator.is` as custom domain; the site itself is public even if the repository is private.
+To publish: in the repository settings, Pages needs "GitHub Actions" as source and `alligator.is`
+as custom domain (a domain can be the custom domain of only one repository at a time), then set
+`WEBSITE_PUBLISH` to `true` and start the workflow. The DNS of `alligator.is` already points to
+GitHub Pages. The site itself is public even if the repository is private.
 
 ## License
 

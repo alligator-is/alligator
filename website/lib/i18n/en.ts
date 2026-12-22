@@ -2,6 +2,7 @@
 export const en = {
 	nav: { spec: "Specification", api: "API", help: "Help", examples: "Examples", downloads: "Downloads", main: "Main", language: "Language" },
 	skip: "Skip to content",
+	preview: "Preview: this site is not published yet.",
 	code: { copy: "Copy", copied: "Copied" },
 	home: {
 		title: "Alligator – secure peer-to-peer RPC",

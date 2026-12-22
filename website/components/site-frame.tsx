@@ -9,12 +9,13 @@ import "@/styles/api.css"
 import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import { dict } from "@/lib/i18n"
+import { preview } from "@/lib/legal"
 import { SITE_URL } from "@/lib/site"
 import { Providers } from "./providers"
 import { SiteFooter } from "./site-footer"
 import { SiteHeader } from "./site-header"
 
-/** What every page has: address of the site, title pattern, icons. */
+/** What every page has: address of the site, title pattern, icons; while it is a preview, no indexing. */
 export const FRAME_META: Metadata = {
 	metadataBase: new URL(SITE_URL),
 	title: { default: "Alligator", template: "%s – Alligator" },
@@ -25,6 +26,7 @@ export const FRAME_META: Metadata = {
 		],
 		apple: { url: "/brand/apple-touch-icon.png", sizes: "256x256" },
 	},
+	...(preview() ? { robots: { index: false, follow: false } } : {}),
 }
 
 type Props = { lang: string; children: ReactNode; langLinks?: "page" | "home" }
@@ -38,6 +40,7 @@ export function SiteFrame({ lang, children, langLinks }: Props) {
 					<a className="skip" href="#main">
 						{dict(lang).skip}
 					</a>
+					{preview() ? <p className="preview-bar">{dict(lang).preview}</p> : null}
 					<SiteHeader lang={lang} langLinks={langLinks} />
 					<main id="main" className="page" tabIndex={-1}>
 						{children}

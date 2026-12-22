@@ -230,3 +230,34 @@ main:focus {
 .site-footer .legal {
 	margin-top: 1em;
 }
+
+/* While the site is only a preview: a bar above the header on every page. */
+.preview-bar {
+	margin: 0;
+	padding: 0.35rem 1.25rem;
+	background: var(--accent);
+	color: #0d1812;
+	font-size: 0.9rem;
+	font-weight: 600;
+	text-align: center;
+}
+
+/* The start address while the site is only a preview: logo and a short note, centred. */
+.building {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	min-height: 70vh;
+	text-align: center;
+}
+
+.building img {
+	display: block;
+	width: 128px;
+	height: 128px;
+}
+
+.building p {
+	margin: 0.25rem 0;
+}

@@ -3,6 +3,7 @@ import type { Dict } from "./en"
 export const es: Dict = {
 	nav: { spec: "Especificación", api: "API", help: "Ayuda", examples: "Ejemplos", downloads: "Descargas", main: "Menú principal", language: "Idioma" },
 	skip: "Ir al contenido",
+	preview: "Vista previa: este sitio aún no está publicado.",
 	code: { copy: "Copiar", copied: "Copiado" },
 	home: {
 		title: "Alligator – RPC peer-to-peer seguro",
