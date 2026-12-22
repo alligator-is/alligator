@@ -11,13 +11,14 @@ who may call what. There are three native implementations (TypeScript, Go, Rust)
 | Folder | Content |
 |---|---|
 | `spec/` | `SPEC.md` (specification), `PLANUNG.md` (plan, findings, decisions), `uebersicht.html`, `vectors/` (test vectors) |
-| `js/` | TypeScript library `@alligator/core`, tests as `*.test.ts` next to the code |
-| `go/` | Go module `alligator`, programs in `go/cmd/` (e.g. `alligator-node`) |
-| `rust/` | Rust library, crate `alligator`, tests in `rust/tests/` |
+| `js/` | TypeScript library, npm package `alligator`, tests as `*.test.ts` next to the code |
+| `go/` | Go module `alligator.is/go` (package `alligator`), programs in `go/cmd/` (e.g. `alligator-node`) |
+| `rust/` | Rust library, crate `alligator-is` (in code `alligator`), tests in `rust/tests/` |
 | `cli/` | command `alligator`, crate `alligator-cli`, de/en texts in `cli/src/messages.rs` |
 | `ui/` | desktop app: React in `ui/src/`, Rust part in `ui/src-tauri/` (crate `alligator-ui`) |
 | `interop/` | checks across all three languages |
 | `examples/` | examples (node, browser) |
+| `website/` | website alligator.is: Next.js static export, reads `spec/SPEC.md`, the app's help texts and its icon when built |
 
 The Cargo workspace and `target/` are in the root folder.
 
@@ -27,10 +28,11 @@ The Cargo workspace and `target/` are in the root folder.
 |---|---|
 | Go | `cd go && go test ./...`, formatting `gofmt -l .` (must be empty) |
 | TypeScript | `cd js && npm run check && npm test` |
-| Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator` (or `-p alligator-cli`, `-p alligator-ui`), plus `cargo clippy` and `cargo fmt --check` |
+| Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator-is` (or `-p alligator-cli`, `-p alligator-ui`), plus `cargo clippy` and `cargo fmt --check` |
 | Check the app | `cd ui && npm run check && npm test` |
 | Build the app | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | App acceptance | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); the app must not be running |
+| Website | `cd website && npm ci && npm run build` → `website/out/`; preview `npm run serve` |
 | Interop | `node interop/run.ts` (builds the drivers itself); single parts, e.g. `node interop/websocket.ts` |
 
 - A new worktree has no npm packages: run `npm ci` in `js/` and `ui/` first.
@@ -51,7 +53,7 @@ The Cargo workspace and `target/` are in the root folder.
   `README.de.md` and `uebersicht.html` stay German; `README.md` is English. Messages to the
   user in German.
 - Protocol keys always English. The prefixes `admin.` and `node.` stay, also in what is shown.
-- The app is bilingual (de/en, `ui/src/texts.ts`); new texts always in both languages.
+- The app has six languages (`ui/src/texts/de.ts`, `en.ts`, `fr.ts`, `it.ts`, `es.ts`; `de-CH` is derived from German). New texts always go into all five files, same key order as `en.ts`.
   The app follows the pattern services (`defineService`) + shell with workspaces + extensions.
 
 ## Way of working

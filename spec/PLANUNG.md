@@ -4869,9 +4869,20 @@ Entscheid des Nutzers: Die App bekommt neben Deutsch und Englisch auch Schweizer
   - Die Sprachwahl in den Einstellungen ist eine Liste. Vorgewählt ist „Wie System“: Die App nimmt bei jedem Start die Windows-Sprache.
   - `de-CH`/`de-LI` ergibt Schweizer Hochdeutsch. Das ist kein eigener Katalog, sondern die deutschen Texte mit „ss“ statt „ß“ und «…»/‹…› statt „…“/‚…‘. Eingesetzte Werte bleiben unverändert.
   - Fehlt einer Sprache ein Text, erscheint er auf Englisch.
+  - Die Texte stehen in einer Datei pro Sprache (`ui/src/texts/de.ts`, `en.ts`, `fr.ts`, `it.ts`, `es.ts`), alle mit denselben Schlüsseln in derselben Reihenfolge wie `en.ts`.
+  - Französisch, Italienisch und Spanisch sind übersetzt (je 1221 Texte):
+    - Französisch siezt, Italienisch und Spanisch duzen.
+    - Anführungszeichen sind « ».
+    - Vor `: ; ? !` steht im Französischen ein Leerzeichen.
+    - Namen, die zu Ordnern oder Gruppen werden, bleiben ASCII (`mon-reseau`, `rete`, `dispositivos`).
+    - Protokollnamen bleiben englisch.
+  - Ein Test prüft für jede Sprache die Schlüssel, ihre Reihenfolge und die Platzhalter. Er prüft auch, dass `fr-CH` und `it-CH` als Systemsprache erkannt werden.
+  - Zwei alte Texte waren falsch und sind in allen Sprachen berichtigt:
+    - Der Sprachwechsel in der Befehlspalette nannte „Deutsch/Englisch“. Er wechselt aber zwischen Englisch und der Systemsprache.
+    - `run.connectHint` nannte den Arbeitsbereich „Netz“; er heißt „Knoten“.
 - **Offen:**
-  - Französisch, Italienisch und Spanisch als eigene Kataloge. Sie folgen erst, wenn der Zweig von 4c.8 in master ist, denn er ändert rund 380 Textzeilen.
-  - Vorher teilt man `texts.ts` in eine Datei pro Sprache auf.
+  - Die Übersetzungen hat niemand gegengelesen, der die Sprache als Muttersprache spricht.
+  - Die Fachwörter sind je Sprache verschieden gewählt, zum Beispiel „Token“: fr „jeton“, it „autorizzazione“, es „permiso“. Vor einer Veröffentlichung sollte man sie gegenlesen lassen.
   - Der Befehl `alligator` (`cli/src/messages.rs`) kann nur Deutsch und Englisch; ob er dieselben Sprachen bekommt, ist offen.
 
 ## Lizenzen (2026-12-22)
@@ -4915,4 +4926,35 @@ Keine GPL, AGPL und keine LGPL ohne Wahl; kein Paket ohne Lizenzangabe.
 |---|---|---|
 | LZ1 | **MPL-2.0 in der App** (cssparser, selectors, dtoa-short, cssparser-macros, option-ext): Copyleft je Datei. Verträglich mit der Weitergabe der App unter `MIT OR Apache-2.0` (MPL 3.3, „Larger Work“); wir ändern diese Dateien nicht. | Bei Binärweitergabe nennen, wo der Quelltext liegt (crates.io, Version), mit LZ2. |
 | LZ2 | **Lizenzhinweise der Abhängigkeiten fehlen bei Binärweitergabe**: MIT, BSD, ISC und Apache-2.0 verlangen Copyright und Lizenztext auch beim Installer der App, beim Befehl `alligator`, bei `alligator-node` und beim gebündelten JS der App. Bisher legt nur `npm run build:browser` eine `LICENSES.txt` bei. | Vor der ersten Veröffentlichung eine Datei mit den Lizenzen der Abhängigkeiten erzeugen (aus `cargo metadata`, Vite-Bundle bzw. `package-lock.json`, Go-Modulcache), Installern und Archiven beilegen und in der App von der Hilfe aus zeigen. |
-| LZ3 | **npm und crates.io packen nur den Paketordner**: `js/`, `rust/`, `cli/` haben keine eigenen Lizenzdateien (heute `js` privat, nichts veröffentlicht). | Vor einer Veröffentlichung `LICENSE-MIT` und `LICENSE-APACHE` hineinkopieren, wie in `go/`. |
+| LZ3 | **npm und crates.io packen nur den Paketordner**: `js/`, `rust/`, `cli/` haben keine eigenen Lizenzdateien (heute `js` privat, nichts veröffentlicht). | Vor einer Veröffentlichung `LICENSE-MIT` und `LICENSE-APACHE` hineinkopieren, wie in `go/`. **Erledigt 2026-12-22 (PUB1):** `LICENSE-MIT` und `LICENSE-APACHE` liegen auch in `js/`, `rust/`, `cli/`. |
+
+### PUB1 Vorbereitung der Veröffentlichung (2026-12-22, SPEC 0.98)
+
+Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der Nutzer es sagt, gibt es keinen Push, kein Remote und keine Repository-Adresse in den Paketdateien.
+
+**Erledigt**
+
+| Teil | Name | Hinweis |
+|---|---|---|
+| Go-Modul | `alligator.is/go` (Paket weiter `alligator`) | Imports mit ausdrücklichem Namen `alligator "alligator.is/go"`; der Fuzz-Korpus liegt jetzt unter `GOCACHE/fuzz/alligator.is/go` |
+| npm | `alligator` (vorher `@alligator/core`) | Die Node.js-Engine heißt `alligator/bin/node`. `"private": true` bleibt bis zur Veröffentlichung, damit nichts aus Versehen hinausgeht. |
+| crates.io | Bibliothek `alligator-is` mit `[lib] name = "alligator"`; Befehl `alligator-cli` | Abhängigkeiten mit `package = "alligator-is"`, `version` und `path`; Tests mit `cargo test -p alligator-is` |
+| Lizenzdateien | auch in `js/`, `rust/`, `cli/` | LZ3 |
+
+**Offen**
+
+- **Go über die eigene Domain:** `alligator.is` braucht dafür eine Seite mit `<meta name="go-import" content="alligator.is git <Adresse des Repositorys>">`, und zwar unter `/` und unter `/go/`. Das Modul liegt dann im Unterordner `go/`, seine Versionen sind Tags der Form `go/v0.1.0`.
+- **Versionen (Entscheid des Nutzers 2026-12-22: npm ab 2.0.0):**
+  - Auf npm hat `alligator` schon Versionen 1.x des Vorgängers, zuletzt 1.2.2. v2 beginnt deshalb mit 2.0.0. Bis dahin steht in `js/` `2.0.0-alpha.0`.
+  - Vorabversionen erscheinen mit `--tag next`, damit `latest` erst mit 2.0.0 wechselt.
+  - Nach dem Erscheinen von 2.0.0 werden die alten Versionen mit `npm deprecate alligator@"<2" …` als veraltet markiert. Das macht der Nutzer selbst.
+  - Go kann nicht mitziehen: Ab v2 müsste der Pfad `alligator.is/go/v2` heißen. Das Go-Modul bleibt deshalb bei v0, später v1. Tags heißen `go/v0.x.y`.
+  - Auch die Crates `alligator-is` und `alligator-cli` beginnen mit 2.0.0 (Entscheid des Nutzers 2026-12-22), bis dahin `2.0.0-alpha.0`, gleich wie npm.
+  - Die App (`alligator-ui`) behält vorerst ihre eigene Nummer `0.1.0`.
+  - Gemeinsame Tags `v2.x.y` gibt es für npm und die Crates. Go hat eigene Tags `go/v0.x.y`.
+- **GitHub:** Unter dem künftigen Repository-Namen liegt noch der Vorgänger. Er muss vor dem ersten Push von v2 umbenannt und archiviert werden. Das macht der Nutzer selbst.
+- **Vor der ersten Veröffentlichung:**
+  - LZ2 (Lizenzhinweise der Abhängigkeiten in Binärdateien);
+  - Feld `repository` in den Paketdateien;
+  - `"private": true` entfernen;
+  - npm-Konto und crates.io-Konto des Nutzers.

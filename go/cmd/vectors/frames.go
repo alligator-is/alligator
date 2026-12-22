@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strconv"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 // typed is the language-neutral form of a value in the vectors:

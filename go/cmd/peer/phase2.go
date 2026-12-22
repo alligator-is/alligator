@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 var produced, cancelled, notes atomic.Uint64

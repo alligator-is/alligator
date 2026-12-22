@@ -11,7 +11,7 @@ import (
 	"net"
 	"time"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 func serve(addr string, cfg alligator.HandshakeConfig, profile alligator.Profile, local alligator.Hello, rpc alligator.RPCConfig, limits alligator.Limits) {

@@ -1,0 +1,33 @@
+{
+  "name": "alligator-website",
+  "version": "0.1.0",
+  "description": "The website alligator.is: overview, specification, help, examples (static export)",
+  "license": "MIT OR Apache-2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "sync": "node --env-file-if-exists=.env.local scripts/sync.ts",
+    "dev": "npm run sync && next dev --hostname 127.0.0.1 --port 3210",
+    "build": "npm run sync && next build && node scripts/flatten-segments.ts",
+    "serve": "node scripts/serve.ts out 127.0.0.1 3211",
+    "check": "npm run sync && tsc --noEmit"
+  },
+  "dependencies": {
+    "@fluentui/react-components": "^9.75.3",
+    "@fontsource/source-code-pro": "^5.3.2",
+    "lucide-react": "^1.95.0",
+    "marked": "^18.4.4",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.1.2"
+  }
+}

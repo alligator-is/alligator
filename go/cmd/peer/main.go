@@ -55,7 +55,7 @@ import (
 	"strings"
 	"time"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 func main() {

@@ -1,4 +1,4 @@
-module alligator
+module alligator.is/go
 
 go 1.27
 

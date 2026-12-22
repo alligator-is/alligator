@@ -1,0 +1,141 @@
+/* The specification: search and table of contents beside the text, above it on small screens. */
+.spec {
+	display: grid;
+	grid-template-columns: minmax(15em, 19em) minmax(0, 1fr);
+	gap: 2em;
+	align-items: start;
+}
+
+.spec-side {
+	position: sticky;
+	top: 0;
+	max-height: 100vh;
+	overflow: auto;
+	box-sizing: border-box;
+	padding: 1em 0.2em 1em 0;
+	font-size: 0.75em;
+}
+
+@media (max-width: 64em) {
+	.spec {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0;
+	}
+
+	.spec-side {
+		position: static;
+		max-height: none;
+		overflow: visible;
+		font-size: 0.833em;
+		border-bottom: 1px solid var(--black);
+	}
+}
+
+.toc {
+	margin-top: 1em;
+}
+
+.toc summary {
+	cursor: pointer;
+	font-weight: 700;
+	background: var(--black);
+	color: var(--white);
+	padding: 0.3em 0.8em;
+}
+
+.toc summary:hover {
+	background: var(--hover);
+	color: var(--black);
+}
+
+.toc-title {
+	display: none;
+	font-weight: 700;
+	margin: 0 0 0.4em;
+}
+
+/* Wide screens: the contents are always open, without the summary. */
+@media (min-width: 64.01em) {
+	@supports selector(::details-content) {
+		.toc > summary {
+			display: none;
+		}
+
+		.toc-title {
+			display: block;
+		}
+
+		.toc::details-content {
+			display: block;
+			content-visibility: visible;
+		}
+	}
+}
+
+.toc ol {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.toc ol ol {
+	padding-left: 1.2em;
+}
+
+.toc li {
+	margin: 0.15em 0;
+}
+
+.toc a {
+	display: block;
+	text-decoration: none;
+	padding: 0.05em 0.3em;
+}
+
+.toc a:hover {
+	text-decoration: underline;
+}
+
+.toc .toc-h2 > a {
+	font-weight: 700;
+	margin-top: 0.4em;
+}
+
+.search-hits {
+	list-style: none;
+	margin: 0.6em 0 0;
+	padding: 0;
+	max-height: 50vh;
+	overflow: auto;
+}
+
+.search-hits li {
+	margin: 0 0 0.4em;
+}
+
+.search-hits a {
+	display: block;
+	text-decoration: none;
+	padding: 0.2em 0.3em;
+	border-left: 3px solid var(--black);
+}
+
+.search-hits .hit-title {
+	display: block;
+	font-weight: 700;
+}
+
+.search-hits .hit-text {
+	display: block;
+	font-size: 0.9em;
+}
+
+.search-status {
+	margin: 0.5em 0 0;
+	font-weight: 700;
+}
+
+::highlight(spec-search) {
+	background-color: var(--hover);
+	color: var(--black);
+}

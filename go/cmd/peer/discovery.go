@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 var mdnsFlag string

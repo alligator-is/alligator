@@ -1,8 +1,13 @@
 [package]
-name = "alligator"
-version = "0.1.0"
+name = "alligator-is"
+version = "2.0.0-alpha.0"
 edition = "2024"
 license.workspace = true
+description = "Alligator v2: secure peer-to-peer RPC with Noise, ML-KEM and Biscuit rights (library)"
+
+# the crate is published as alligator-is (alligator is taken on crates.io); in code it stays `alligator`
+[lib]
+name = "alligator"
 
 [dependencies]
 biscuit-auth = "=7.0.0"

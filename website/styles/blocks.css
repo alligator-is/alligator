@@ -1,0 +1,233 @@
+/* Black blocks: link tiles, code, notes; like the inputs and buttons of the old site. */
+.lead {
+	font-size: 1.1em;
+	margin-top: 0;
+}
+
+.kicker {
+	font-size: 0.833em;
+	font-weight: 700;
+	margin: 1.5em 0 0;
+}
+
+.kicker a {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3em;
+}
+
+.tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(14em, 1fr));
+	gap: 0.75em;
+	list-style: none;
+	margin: 1em 0;
+	padding: 0;
+}
+
+.tiles a {
+	display: flex;
+	flex-direction: column;
+	gap: 0.3em;
+	height: 100%;
+	box-sizing: border-box;
+	background: var(--black);
+	color: var(--white);
+	padding: 0.8em 1em;
+	text-decoration: none;
+}
+
+.tiles a:hover,
+.tiles a:focus-visible {
+	background: var(--hover);
+	color: var(--black);
+}
+
+.tiles .tile-title {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+	font-weight: 700;
+}
+
+.tiles .tile-text {
+	font-size: 0.833em;
+}
+
+.code {
+	margin: 1em 0;
+}
+
+.code-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 1em;
+	font-size: 0.833em;
+	font-weight: 700;
+	margin-bottom: 0.2em;
+}
+
+.code pre {
+	margin: 0;
+}
+
+pre {
+	background: var(--black);
+	color: var(--white);
+	padding: 1em;
+	overflow-x: auto;
+	font-size: 0.833em;
+	line-height: 1.45;
+	tab-size: 2;
+}
+
+pre code {
+	background: none;
+	padding: 0;
+	font-size: 1em;
+	color: inherit;
+}
+
+code {
+	font-family: var(--font);
+}
+
+.note {
+	border: 2px solid var(--black);
+	padding: 0.6em 1em;
+	margin: 1em 0;
+}
+
+.note > :first-child {
+	margin-top: 0;
+}
+
+.note > :last-child {
+	margin-bottom: 0;
+}
+
+.note-title {
+	display: flex;
+	align-items: center;
+	gap: 0.5em;
+	font-weight: 700;
+}
+
+.install {
+	list-style: none;
+	padding: 0;
+	margin: 1em 0;
+}
+
+.install li {
+	margin: 0 0 1.2em;
+}
+
+.install .install-note {
+	font-size: 0.833em;
+	margin: 0.3em 0 0;
+}
+
+.shot {
+	margin: 1.2em 0;
+}
+
+.shot-frame {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5em;
+	box-sizing: border-box;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	max-height: 18em;
+	border: 1px dashed var(--black);
+	background: repeating-linear-gradient(45deg, #f4f4f4 0 12px, #fff 12px 24px);
+	font-size: 0.833em;
+	font-weight: 700;
+}
+
+.shot img {
+	display: block;
+	border: 1px solid var(--black);
+}
+
+.tag {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.3em;
+	background: var(--black);
+	color: var(--white);
+	font-size: 0.75em;
+	font-weight: 700;
+	padding: 0 0.5em;
+	margin-left: 0.3em;
+	vertical-align: 0.1em;
+	white-space: nowrap;
+}
+
+.langs {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.4em;
+	list-style: none;
+	padding: 0;
+	margin: 0.5em 0 1em;
+	font-size: 0.833em;
+}
+
+.langs a,
+.langs span[aria-current] {
+	display: inline-block;
+	padding: 0.1em 0.6em;
+	text-decoration: none;
+	font-weight: 700;
+}
+
+.langs a {
+	background: var(--black);
+	color: var(--white);
+}
+
+.langs a:hover,
+.langs a:focus-visible {
+	background: var(--hover);
+	color: var(--black);
+}
+
+.langs span[aria-current] {
+	box-shadow: inset 0 0 0 2px var(--black);
+}
+
+.features {
+	margin: 1em 0;
+}
+
+.features > div {
+	border-left: 4px solid var(--black);
+	padding: 0.1em 0 0.1em 0.8em;
+	margin: 0 0 0.8em;
+}
+
+.features dt {
+	font-weight: 700;
+}
+
+.features dd {
+	margin: 0;
+}
+
+/* The clear button of search fields in the text colour instead of the browser's blue. */
+input[type="search"]::-webkit-search-cancel-button {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 0.7em;
+	height: 0.7em;
+	background: currentColor;
+	-webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 1l8 8M9 1L1 9' stroke='black' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 1l8 8M9 1L1 9' stroke='black' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
+	cursor: pointer;
+}

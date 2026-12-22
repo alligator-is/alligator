@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.97)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.98)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -5107,6 +5107,19 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.97 → 0.98 (Paketnamen für die Veröffentlichung, PLANUNG PUB1)
+
+- Nur Namen, kein Protokoll: Das Go-Modul heißt `alligator.is/go` (das Paket weiter
+  `alligator`), das npm-Paket `alligator` (vorher `@alligator/core`, die Node.js-Engine
+  `alligator/bin/node`), die Rust-Crate `alligator-is` (im Code weiter `alligator`, weil
+  `alligator` auf crates.io vergeben ist); der Befehl bleibt die Crate `alligator-cli`
+  mit dem Programm `alligator`. Frühere Einträge nennen die alten Namen.
+- Versionen: npm-Paket und Crates beginnen mit 2.0.0 (auf npm gibt es schon Versionen 1.x
+  des Vorgängers), bis dahin `2.0.0-alpha.0`; das Go-Modul bleibt bei v0 (ab v2 bräuchte der
+  Pfad `/v2`).
+- Lizenzdateien auch in `js/`, `rust/` und `cli/` (npm und crates.io packen nur den
+  Paketordner).
 
 ### 0.96 → 0.97 (Tokens je Gegenstelle, PLANUNG EL26)
 

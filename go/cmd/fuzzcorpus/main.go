@@ -20,7 +20,7 @@ import (
 	"strconv"
 	"strings"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 // at most this many inputs per target, the shortest first
@@ -131,7 +131,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	base := filepath.Join(strings.TrimSpace(string(out)), "fuzz", "alligator")
+	base := filepath.Join(strings.TrimSpace(string(out)), "fuzz", "alligator.is", "go")
 	doc := map[string]any{
 		"comment": []string{
 			"Alligator v2, inputs from the Go fuzz corpus (phase 2, step 2.7). Generated with go/cmd/fuzzcorpus.",

@@ -10,11 +10,11 @@ Umsetzung in TypeScript, Go und Rust.
 - `spec/PLANUNG.md` – Umsetzungsplan, Entscheidungen, Vorschläge
 - `spec/uebersicht.html` – Zusammenfassung zum Lesen
 - `spec/vectors/` – Testvektoren, von allen drei Sprachen geprüft (erzeugt von `go/cmd/vectors`)
-- `js/` – Bibliothek `@alligator/core`, TypeScript ohne Build-Schritt (Node ≥ 24.12)
-- `go/` – Bibliothek in Go (Referenz für die Testvektoren), Programm `alligator-node`
-- `rust/` – Bibliothek (Crate `alligator`)
+- `js/` – npm-Paket `alligator`, TypeScript ohne Build-Schritt (Node ≥ 24.12)
+- `go/` – Go-Modul `alligator.is/go` (Referenz für die Testvektoren), Programm `alligator-node`
+- `rust/` – Bibliothek, Crate `alligator-is` (im Code `alligator`)
 - `cli/` – der Befehl `alligator` (Rust, nutzt `rust/`)
-- `interop/` – Tests über die Sprachen hinweg; `examples/` – Beispiele
+- `interop/` – Tests über die Sprachen hinweg; `examples/` – Beispiele; `website/` – die Website alligator.is
 - `ui/` – Desktop-App mit Tauri und React (Befehl `alligator ui`)
 
 Rust ist ein Workspace im Wurzelordner (`Cargo.toml`, `Cargo.lock`, `target/`).
@@ -38,13 +38,13 @@ Interop (jede Sprache als Client gegen jede als Server, beide Profile):
 
 ## Lizenz
 
-- Code (`js/`, `go/`, `rust/`, `cli/`, `ui/` mit `ui/src-tauri/`, `interop/`, `examples/`):
-  nach Wahl unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE), kurz
+- Code (`js/`, `go/`, `rust/`, `cli/`, `ui/` mit `ui/src-tauri/`, `interop/`, `examples/`,
+  `website/`): nach Wahl unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE), kurz
   `MIT OR Apache-2.0`. Auch kommerzielle Nutzung ist erlaubt; Apache-2.0 enthält zusätzlich
   eine Patentlizenz.
-- Spezifikation und Dokumentation (`spec/`, die README-Dateien): [CC BY 4.0](spec/LICENSE),
-  Weitergabe und Bearbeitung mit Namensnennung. Codebeispiele darin dürfen auch unter
-  `MIT OR Apache-2.0` verwendet werden.
+- Spezifikation und Dokumentation (`spec/`, die README-Dateien, die Texte der Website):
+  [CC BY 4.0](spec/LICENSE), Weitergabe und Bearbeitung mit Namensnennung. Codebeispiele darin
+  dürfen auch unter `MIT OR Apache-2.0` verwendet werden.
 - Testvektoren (`spec/vectors/*.json`): [CC0 1.0](spec/vectors/LICENSE), ohne Bedingungen,
   damit andere Implementierungen sie in ihre Tests übernehmen können.
 - Beiträge: Was jemand zur Aufnahme beiträgt, steht ohne weitere Bedingungen unter denselben
@@ -471,3 +471,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   bei der Gegenstelle gelten können (zuerst die einer Einladung von ihr oder ihren Geräten
   nach `held/<ref>.from`, dann die ungebundenen), höchstens 8. So wählt auch ein Knoten mit
   mehr als 8 Tokens. SPEC 0.97.
+- Paketnamen für eine spätere Veröffentlichung: Go-Modul `alligator.is/go`, npm-Paket
+  `alligator` (vorher `@alligator/core`), Crate `alligator-is` (im Code `alligator`) und
+  `alligator-cli`; Lizenzdateien auch in `js/`, `rust/`, `cli/`. Nichts veröffentlicht,
+  kein Remote. SPEC 0.98.
+- App in sechs Sprachen: Deutsch, Schweizer Hochdeutsch (aus den deutschen Texten), Englisch,
+  Französisch, Italienisch, Spanisch; vorgewählt „Wie System“, fehlende Texte auf Englisch.

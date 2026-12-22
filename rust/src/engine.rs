@@ -43,11 +43,11 @@ pub fn parse_started(line: &str) -> Option<Started> {
     })
 }
 
-/// Path of the Node.js engine of `@alligator/core` (`bin/node`), resolved by Node.js from
+/// Path of the Node.js engine of the npm package `alligator` (`bin/node`), resolved by Node.js from
 /// `dir`, as `import` would. `None` if Node.js is missing or the package is not reachable.
 pub fn resolve_node_engine(dir: &Path) -> Option<PathBuf> {
     let script = "import { fileURLToPath } from 'node:url'; \
-        process.stdout.write(fileURLToPath(import.meta.resolve('@alligator/core/bin/node')))";
+        process.stdout.write(fileURLToPath(import.meta.resolve('alligator/bin/node')))";
     let mut cmd = Command::new("node");
     cmd.args(["--input-type=module", "-e", script])
         .current_dir(dir)

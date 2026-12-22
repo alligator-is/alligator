@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 // exampleMethods: kontakte.put and lb.addrs from SPEC 8.9, only for the server with -access.

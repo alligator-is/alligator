@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 func newAccess(seed []byte, profile alligator.Profile, rootHex string, local []alligator.AccessFact, admission time.Duration) *alligator.Access {

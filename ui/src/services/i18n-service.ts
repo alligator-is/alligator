@@ -6,10 +6,10 @@ import { TEXTS } from "../texts.ts"
 const LANG_KEY = "lang"
 
 /** The languages of the app, in the order of the settings. */
-export const LANGS: readonly Lang[] = ["de", "de-CH", "en"]
+export const LANGS: readonly Lang[] = ["de", "de-CH", "en", "fr", "it", "es"]
 
 /** Each language under its own name, so it is found whatever language is shown. */
-export const LANG_NAMES: Record<Lang, string> = { "de": "Deutsch", "de-CH": "Deutsch (Schweiz)", "en": "English" }
+export const LANG_NAMES: Record<Lang, string> = { "de": "Deutsch", "de-CH": "Deutsch (Schweiz)", "en": "English", "fr": "Français", "it": "Italiano", "es": "Español" }
 
 /**
  * Languages that use the texts of another one with their own spelling. Swiss Standard German writes

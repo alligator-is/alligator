@@ -17,7 +17,7 @@ import (
 	"filippo.io/edwards25519"
 	"golang.org/x/crypto/blake2s"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 type classicVec struct {
