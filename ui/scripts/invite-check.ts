@@ -2,13 +2,13 @@
  * Invitations `ali1…` in the real app (PLANUNG 68.6, step 4c.8), with two nodes on this computer:
  *
  * 1. Node A (Rust, 127.0.0.1, without mDNS) created and started in the app.
- * 2. "Einladen" at A: invitations are off → switched on (group `chat`, with confirmation), A restarted.
+ * 2. "Jemanden einladen" at A: invitations are off → switched on (group `chat`, with confirmation), A restarted.
  * 3. Invitation 1 with the app key: QR code and link.
  * 4. "Einem Netz beitreten" with it: node B created (app key and profile from the invitation), started,
  *    connected; A asks with the comparison number, the same number shows at B; confirmed.
  * 5. Invitation 2 (mutual): its link `alligator://invite/…` given to a second start of the app, which hands it
  *    to the running one; "Einladung annehmen" with B, confirmed with the number.
- * 6. Access → Invitations: both redeemed; the second revoked, then deleted.
+ * 6. Access → Invitations: both redeemed by device; the second revoked (a used-up one then is gone).
  * 7. Dialog "Eigenes Gerät hinzufügen" (picture only); nodes stopped, app closed.
  *
  *   node scripts/invite-check.ts                       (builds app and command first)
@@ -123,7 +123,7 @@ async function check(base: string): Promise<void> {
 		await selectNode("knoten-a")
 	})
 
-	await step("Einladen bei A: Einladungen aus → einschalten (Gruppe chat, mit Bestätigung), Knoten neu gestartet", async () => {
+	await step("Jemanden einladen bei A: Einladungen aus → einschalten (Gruppe chat, mit Bestätigung), Knoten neu gestartet", async () => {
 		await workspace("workspace.access")
 		await page(`A.click(${q(t("inv.title"))})`)
 		await page(`A.until(() => ${dialog("data-invite-dialog")}?.querySelector("[data-invites-off]"), "invitations off").then(() => true)`)

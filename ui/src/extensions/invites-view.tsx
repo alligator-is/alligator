@@ -40,7 +40,7 @@ import { ConfirmButton, CopyButton, IdText, idLabel, LongText, SecretArea, timeT
 import { HelpButton } from "./help-view.tsx"
 import { PathInput } from "./path-input.tsx"
 
-/** Opens the dialog "Einladen" (`device`: an own device). */
+/** Opens the dialog "Jemanden einladen" (`device`: an own device). */
 export const inviteOpen = createStore<{ device?: boolean } | undefined>(undefined)
 /** Opens the dialog "Einladung annehmen", with a text or link if given. */
 export const acceptOpen = createStore<{ text?: string } | undefined>(undefined)
@@ -333,7 +333,7 @@ function InviteFields({ form, setForm, config, groups, device }: {
 	)
 }
 
-/** Dialog "Einladen" / "Eigenes Gerät hinzufügen": the form, then QR code, link and text. */
+/** Dialog "Jemanden einladen" / "Eigenes Gerät hinzufügen": the form, then QR code, link and text. */
 function InviteDialog() {
 	const open = useStore(inviteOpen)
 	return open ? <Invite device={!!open.device} onClose={() => inviteOpen.set(undefined)} /> : null
@@ -437,7 +437,7 @@ function ConfirmLayer() {
 					<DialogTitle>{t("confirm.title")}</DialogTitle>
 					<DialogContent className={styles.form}>
 						<Body1>{t(p.label ? "confirm.textLabel" : "confirm.text", { label: p.label ?? "", node: node ? name(node) : "" })}</Body1>
-						<div className={styles.row}><Caption1 className={styles.hint}>{t("confirm.peer")}</Caption1><IdText id={peer} peer /></div>
+						<div className={styles.row} title={t("inv.peerTip")}><Caption1 className={styles.hint}>{t("confirm.peer")}</Caption1><IdText id={peer} peer /></div>
 						<div className={styles.row}><Caption1 className={styles.hint}>{t("confirm.groups")}</Caption1>{p.groups.map((g) => <Badge key={g} appearance="tint" icon={<PeopleTeamRegular />}>{g}</Badge>)}</div>
 						<div className={styles.box}>
 							<Caption1 className={styles.hint}>{t("confirm.compare")}</Caption1>
@@ -464,7 +464,7 @@ function RedemptionLine({ r, onRevoke }: { r: Redemption, onRevoke: () => void }
 	const t = useText()
 	return (
 		<div className={styles.redeemed} data-redemption="">
-			<IdText id={peerText(r.peer)} peer size={200} />
+			<span title={t("inv.peerTip")}><IdText id={peerText(r.peer)} peer size={200} /></span>
 			<Caption1 className={styles.hint}>{t("inv.redeemedAt", { time: timeText(r.time * 1000), until: timeText(r.until * 1000), sas: r.sas })}</Caption1>
 			<ConfirmButton size="small" icon={<ProhibitedRegular />} onConfirm={onRevoke}>{t("inv.revoke")}</ConfirmButton>
 		</div>
@@ -584,7 +584,7 @@ function InspectView({ info, profile }: { info: InviteInspect, profile?: string 
 	const expired = info.expires * 1000 <= Date.now()
 	return (
 		<div className={styles.box} data-invite-inspect="">
-			<div className={styles.row}><Caption1 className={styles.hint}>{t("accept.from")}</Caption1><IdText id={info.peer} peer /></div>
+			<div className={styles.row} title={t("inv.peerTip")}><Caption1 className={styles.hint}>{t("accept.from")}</Caption1><IdText id={info.peer} peer /></div>
 			<Caption1 className={expired ? styles.error : styles.hint}>{t(expired ? "accept.expired" : "accept.until", { time: timeText(info.expires * 1000) })}</Caption1>
 			<div className={styles.chips}>
 				{info.device ? <Badge appearance="tint" icon={<PhoneLaptopRegular />}>{t("inv.flag.device")}</Badge> : null}
@@ -625,7 +625,7 @@ function Accepted({ result, held }: { result: AcceptResult, held?: HeldInfo }) {
 				<Text weight="semibold">{t("accept.done")}</Text>
 			</div>
 			<div className={styles.row}><Caption1 className={styles.hint}>{t("accept.number")}</Caption1><Text weight="semibold" data-sas={result.sas} style={{ fontFamily: tokens.fontFamilyMonospace }}>{result.sas}</Text></div>
-			<div className={styles.row}><Caption1 className={styles.hint}>{t("accept.from")}</Caption1><IdText id={peerText(result.peer)} peer /></div>
+			<div className={styles.row} title={t("inv.peerTip")}><Caption1 className={styles.hint}>{t("accept.from")}</Caption1><IdText id={peerText(result.peer)} peer /></div>
 			{held ? <>
 				<div className={styles.row}>
 					<Caption1 className={styles.hint}>{t("accept.mayNow")}</Caption1>

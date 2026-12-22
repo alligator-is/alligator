@@ -1,6 +1,6 @@
 /**
  * Invitations `ali1…` in the app (SPEC 2, 11.1; PLANUNG 68.6, step 4c.8), the pure parts: what the dialog
- * "Einladen" sends to `admin.invites.create`, the list of `admin.invites.ls` in plain terms, the waiting
+ * "Jemanden einladen" sends to `admin.invites.create`, the list of `admin.invites.ls` in plain terms, the waiting
  * redemptions of `admin.invites.pending` (live), links and the reasons an acceptance failed. The node keeps
  * the invitations; the app never sees a code after creating (only the text it shows once).
  */
@@ -22,7 +22,7 @@ export const USES_MAX = 100
 /** `invite` of `node.json` from `admin.config.get` (SPEC 11.4); null: invitations off. */
 export type InviteConfig = { groups: string[], confirm: boolean } | null
 
-/** The form of the dialog "Einladen". */
+/** The form of the dialog "Jemanden einladen". */
 export type InviteForm = {
 	groups: string[]
 	uses: number
