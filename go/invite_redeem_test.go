@@ -242,6 +242,13 @@ type servedA struct {
 	conns []*RPCConn
 }
 
+// setInvite swaps the $invite hook of a running A; connections read it under s.mu.
+func setInvite(s *servedA, h InviteHook) {
+	s.mu.Lock()
+	s.n.RPC.Invite = h
+	s.mu.Unlock()
+}
+
 // serveA: A from node.json served by hand, to wrap the hook and look at connections and
 // audit log.
 func serveA(t *testing.T, dir string) *servedA {
@@ -263,7 +270,11 @@ func serveA(t *testing.T, dir string) *servedA {
 		s.mu.Lock()
 		s.conns = append(s.conns, c)
 		s.mu.Unlock()
-	}, RPCFunc: func() RPCConfig { return n.RPC }}
+	}, RPCFunc: func() RPCConfig {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return n.RPC
+	}}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -298,10 +309,10 @@ func TestInviteRedeemAdmission(t *testing.T) {
 	dir := redeemDir(t, 1, "classic", map[string]any{"invite": map[string]any{"groups": []string{"gaeste"}}, "limits": map[string]any{"datalogTimeMs": 1000, "admissionS": 1}})
 	s := serveA(t, dir)
 	real := s.n.RPC.Invite
-	s.n.RPC.Invite = func(ctx context.Context, q InviteQuery) (any, TokenBundle, error) {
+	setInvite(s, func(ctx context.Context, q InviteQuery) (any, TokenBundle, error) {
 		time.Sleep(1500 * time.Millisecond)
 		return real(ctx, q)
-	}
+	})
 	ctx := context.Background()
 	inv := redeemInvite(t, dir, s.n.Identity.PeerID, s.addr, InviteCreate{}, time.Now())
 	c := rawClient(t, "tcp", s.addr, ProfileClassic, s.n.Identity.PeerID, 3)
@@ -359,7 +370,7 @@ func TestInviteRedeemAdmission(t *testing.T) {
 	}
 
 	// privacy delete: a second redemption goes, its token is revoked first
-	s.n.RPC.Invite = real
+	setInvite(s, real)
 	two := redeemInvite(t, dir, s.n.Identity.PeerID, s.addr, InviteCreate{Uses: 2}, time.Now())
 	d := rawClient(t, "tcp", s.addr, ProfileClassic, s.n.Identity.PeerID, 4)
 	if r := redeemCode(d, two.Code); r != "ok" {

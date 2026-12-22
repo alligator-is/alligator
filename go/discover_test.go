@@ -6,8 +6,6 @@ package alligator
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +13,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -354,12 +351,7 @@ func TestRelayPathLosesAgainstSlowDirect(t *testing.T) {
 func TestLocalConnStaysNextToNetworkOne(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	path := filepath.Join(t.TempDir(), "n.sock")
-	if runtime.GOOS == "windows" {
-		b := make([]byte, 6)
-		rand.Read(b)
-		path = LocalPipePrefix + "discover-test-" + hex.EncodeToString(b)
-	}
+	path := shortLocalPath(t)
 	n := findNode(t, 2, map[string]any{"local": path, "mode": "open"}, "", RunOptions{})
 	hs := HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(3), Remote: n.PeerID}
 	// over the local transport every call is allowed (11.1); over the network the own record

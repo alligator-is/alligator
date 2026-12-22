@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -29,6 +30,20 @@ func testLocalPath(dir string) string {
 		return LocalPipePrefix + "test-" + hex.EncodeToString(b)
 	}
 	return filepath.Join(dir, "node.sock")
+}
+
+// shortLocalPath: like testLocalPath, but in a short temporary folder of its own; macOS allows
+// only 104 bytes for a socket path, and t.TempDir() contains the name of the test.
+func shortLocalPath(t *testing.T) string {
+	if runtime.GOOS == "windows" {
+		return testLocalPath("")
+	}
+	dir, err := os.MkdirTemp("", "al")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return filepath.Join(dir, "n.sock")
 }
 
 // startLocalNode: fresh node (no roots, no adminRemote) on TCP and local.

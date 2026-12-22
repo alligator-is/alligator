@@ -484,7 +484,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   also mit `alligator-is`; das Programm heißt weiter `alligator`. SPEC 0.99.
 - Abläufe für GitHub Actions geschrieben (PLANUNG CI1): Prüfen bei jedem Push auf Linux,
   Windows und macOS, nachts Fuzzing und NAT-Umgebung, Veröffentlichen per Tag über Trusted
-  Publishing, ohne gespeichertes Token. Noch nie gelaufen, weil nichts gepusht ist.
+  Publishing, ohne gespeichertes Token. Der erste Lauf auf GitHub fand vier Fehler, alle
+  behoben: ein Datenwettlauf in Go-Tests, ein zu langer Socket-Pfad unter macOS, mDNS in Rust
+  unter macOS (Port 5353 nicht geteilt) und ein Interop-Lauf, der die App mitbaute.
 - App in sechs Sprachen: Deutsch, Schweizer Hochdeutsch (aus den deutschen Texten), Englisch,
   Französisch, Italienisch, Spanisch; vorgewählt „Wie System“, fehlende Texte auf Englisch.
 - Verbindungsmanager, Schritt 4f.3 (Adressen finden): Braucht der Knoten eine Verbindung,

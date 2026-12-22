@@ -2,6 +2,9 @@
 # the desktop app (ui/src-tauri). One Cargo.lock and one target/ here.
 [workspace]
 members = ["rust", "cli", "ui/src-tauri"]
+# A plain `cargo build` / `cargo test` in the root folder skips the app: it needs the frontend
+# (`ui/dist`) and on Linux the WebKit packages. `--workspace` or `-p alligator-ui` takes it in.
+default-members = ["rust", "cli"]
 resolver = "3"
 
 # Code: MIT OR Apache-2.0 at your option (LICENSE-MIT, LICENSE-APACHE)

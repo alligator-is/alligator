@@ -99,7 +99,7 @@ func TestInviteConfirmHook(t *testing.T) {
 func TestInviteConfirmAdmin(t *testing.T) {
 	dir := confirmDir(t, 1, "classic")
 	s := serveA(t, dir)
-	s.n.RPC.Invite = newInviteHook(s.n, time.Now, 400*time.Millisecond)
+	setInvite(s, newInviteHook(s.n, time.Now, 400*time.Millisecond))
 	ms := AdminInviteMethods(s.n, s.admin, AdminInviteIDs, nil)
 	pending := func() []map[string]any {
 		var items []map[string]any
@@ -130,7 +130,7 @@ func TestInviteConfirmAdmin(t *testing.T) {
 	}
 
 	// pending shows it while it waits; confirm lets it through
-	s.n.RPC.Invite = newInviteHook(s.n, time.Now, 10*time.Second)
+	setInvite(s, newInviteHook(s.n, time.Now, 10*time.Second))
 	ok := redeemInvite(t, dir, s.n.Identity.PeerID, s.addr, InviteCreate{Confirm: true, ConfirmSet: true}, time.Now())
 	d := rawClient(t, "tcp", s.addr, ProfileClassic, s.n.Identity.PeerID, 4)
 	done := make(chan string, 1)

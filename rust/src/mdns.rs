@@ -511,11 +511,22 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Multicast socket on 5353 with SO_REUSEADDR (several nodes on one machine).
+/// Multicast socket on 5353 with SO_REUSEADDR (several nodes on one machine). On macOS and the
+/// BSDs the system's own responder holds 5353 with SO_REUSEPORT, so the port is shared only
+/// with SO_REUSEPORT as well (Go and Node set it there by themselves).
 fn multicast_socket() -> std::io::Result<std::net::UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
     s.set_reuse_address(true)?;
+    #[cfg(any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "freebsd",
+        target_os = "openbsd",
+        target_os = "netbsd",
+        target_os = "dragonfly"
+    ))]
+    s.set_reuse_port(true)?;
     s.bind(&SocketAddr::from((Ipv4Addr::UNSPECIFIED, MDNS_PORT)).into())?;
     s.join_multicast_v4(&MDNS_GROUP, &Ipv4Addr::UNSPECIFIED)?;
     s.set_multicast_loop_v4(true)?;

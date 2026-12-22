@@ -74,7 +74,7 @@ languages (`heldFor` / `HeldFor` / `held_for`).
 ```
 cd go   && go test ./...
 cd js   && npm install && npm test && npm run check
-cargo test                       # in the root folder: library, command and app
+cargo test                       # in the root folder: library and command (app: -p alligator-ui)
 cd ui   && npm install && npm test && npm run check
 ```
 
