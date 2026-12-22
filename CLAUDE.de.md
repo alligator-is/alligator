@@ -18,7 +18,7 @@ Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 | `ui/` | Desktop-App: React in `ui/src/`, Rust-Teil in `ui/src-tauri/` (Crate `alligator-ui`) |
 | `interop/` | Prüfungen über alle drei Sprachen |
 | `examples/` | Beispiele (Knoten, Browser) |
-| `website/` | Website alligator.is: statischer Export mit Next.js, liest beim Bauen `spec/SPEC.md` und die Hilfetexte der App |
+| `website/` | Website alligator.is: statischer Export mit Next.js, liest beim Bauen `spec/SPEC.md`, die Hilfetexte und das Icon der App |
 
 Cargo-Workspace und `target/` liegen im Wurzelordner.
 
