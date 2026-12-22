@@ -262,9 +262,9 @@ func TestHolePunchGivesADirectConnection(t *testing.T) {
 	if v, err := InvokeName(ctx, direct, "echo", []any{"direct"}); err != nil || v != "direct" {
 		t.Fatal("echo:", v, err)
 	}
-	select { // the relayed connection is closed gently (P7), at the latest after 5 s
+	select { // the relayed connection is closed gently (P7): at once, nothing is open on it
 	case <-RPCDone(relayed):
-	case <-time.After(10 * time.Second):
+	case <-time.After(2 * time.Second):
 		t.Fatal("relayed connection still open")
 	}
 	CloseRPC(direct)
