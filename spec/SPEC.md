@@ -5109,7 +5109,7 @@ present-args    = [[* token-ref]]
 
 ## Anhang D: Änderungen
 
-### 0.98 → 0.99 (Neuladen der Zertifikate nach Inhalt, PLANUNG ZBB6)
+### 0.98 → 0.99 (Neuladen der Zertifikate nach Inhalt, PLANUNG ZBB6; Name der Befehl-Crate, PUB1)
 
 - **3.1**: Zertifikat und Schlüssel eines WebSocket-Servers mit TLS gelten als geändert,
   wenn sich ihr Inhalt geändert hat, nicht ihre Änderungszeit. Kopien behalten die Zeit
@@ -5118,6 +5118,9 @@ present-args    = [[* token-ref]]
   Implementierungen vergleichen vor jedem Handshake den Inhalt beider Dateien mit dem
   zuletzt gelesenen; ein Paar, das nicht lädt, wird erst nach der nächsten Änderung wieder
   versucht.
+- Nur ein Name, kein Protokoll: Die Crate des Befehls heißt `alligator-is-cli` (vorher
+  `alligator-cli`), damit beide Crates mit `alligator-is` beginnen. Das Programm heißt weiter
+  `alligator`; installiert wird es mit `cargo install alligator-is-cli`.
 
 ### 0.97 → 0.98 (Paketnamen für die Veröffentlichung, PLANUNG PUB1)
 

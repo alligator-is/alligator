@@ -23,7 +23,7 @@ export const PORT = 9339
 export function build(withGo = true): void {
 	const steps: Array<[string, string[], string]> = [
 		...(withGo ? [["go", ["build", "-o", `bin/alligator-node${exe}`, "./cmd/alligator-node"], join(repo, "go")] as [string, string[], string]] : []),
-		["cargo", ["build", "--quiet", "-p", "alligator-cli"], repo],
+		["cargo", ["build", "--quiet", "-p", "alligator-is-cli"], repo],
 		// with the frontend inside (a plain cargo build would load it from the dev server)
 		[process.execPath, [join(ui, "node_modules", "@tauri-apps", "cli", "tauri.js"), "build", "--debug", "--no-bundle"], ui],
 	]

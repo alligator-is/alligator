@@ -91,7 +91,7 @@ alligator/            Monorepo, ein Git-Repo
   js/                 Bibliothek @alligator/core (mit der Node-Engine src/bin/node.ts)
   go/                 Bibliothek, cmd/peer, cmd/alligator-node, cmd/vectors
   rust/               Bibliothek (Crate alligator), src/bin/peer
-  cli/                Befehl alligator (Crate alligator-cli)
+  cli/                Befehl alligator (Crate alligator-is-cli)
   interop/            Tests über die Sprachen hinweg (run.ts, admin.ts, k8s-mdns.ts)
   examples/
   ui/                 später: Tauri-App mit React (Phase 5)
@@ -4938,7 +4938,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 |---|---|---|
 | Go-Modul | `alligator.is/go` (Paket weiter `alligator`) | Imports mit ausdrücklichem Namen `alligator "alligator.is/go"`; der Fuzz-Korpus liegt jetzt unter `GOCACHE/fuzz/alligator.is/go` |
 | npm | `alligator` (vorher `@alligator/core`) | Die Node.js-Engine heißt `alligator/bin/node`. `"private": true` bleibt bis zur Veröffentlichung, damit nichts aus Versehen hinausgeht. |
-| crates.io | Bibliothek `alligator-is` mit `[lib] name = "alligator"`; Befehl `alligator-cli` | Abhängigkeiten mit `package = "alligator-is"`, `version` und `path`; Tests mit `cargo test -p alligator-is` |
+| crates.io | Bibliothek `alligator-is` mit `[lib] name = "alligator"`; Befehl `alligator-is-cli` (bis 0.98 `alligator-cli`; Entscheid des Nutzers 2026-12-22: beide Crates mit dem Präfix `alligator-is`, SPEC 0.99) | Abhängigkeiten mit `package = "alligator-is"`, `version` und `path`; Tests mit `cargo test -p alligator-is` |
 | Lizenzdateien | auch in `js/`, `rust/`, `cli/` | LZ3 |
 
 **Offen**
@@ -4949,7 +4949,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
   - Vorabversionen erscheinen mit `--tag next`, damit `latest` erst mit 2.0.0 wechselt.
   - Nach dem Erscheinen von 2.0.0 werden die alten Versionen mit `npm deprecate alligator@"<2" …` als veraltet markiert. Das macht der Nutzer selbst.
   - Go kann nicht mitziehen: Ab v2 müsste der Pfad `alligator.is/go/v2` heißen. Das Go-Modul bleibt deshalb bei v0, später v1. Tags heißen `go/v0.x.y`.
-  - Auch die Crates `alligator-is` und `alligator-cli` beginnen mit 2.0.0 (Entscheid des Nutzers 2026-12-22), bis dahin `2.0.0-alpha.0`, gleich wie npm.
+  - Auch die Crates `alligator-is` und `alligator-is-cli` beginnen mit 2.0.0 (Entscheid des Nutzers 2026-12-22), bis dahin `2.0.0-alpha.0`, gleich wie npm.
   - Die App (`alligator-ui`) behält vorerst ihre eigene Nummer `0.1.0`.
   - Gemeinsame Tags `v2.x.y` gibt es für npm und die Crates. Go hat eigene Tags `go/v0.x.y`.
 - **GitHub:** Unter dem künftigen Repository-Namen liegt noch der Vorgänger. Er muss vor dem ersten Push von v2 umbenannt und archiviert werden. Das macht der Nutzer selbst.

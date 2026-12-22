@@ -14,7 +14,7 @@ Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 | `js/` | TypeScript-Bibliothek, npm-Paket `alligator`, Tests als `*.test.ts` neben dem Code |
 | `go/` | Go-Modul `alligator.is/go` (Paket `alligator`), Programme in `go/cmd/` (u. a. `alligator-node`) |
 | `rust/` | Rust-Bibliothek, Crate `alligator-is` (im Code `alligator`), Tests in `rust/tests/` |
-| `cli/` | Befehl `alligator`, Crate `alligator-cli`, Texte de/en in `cli/src/messages.rs` |
+| `cli/` | Befehl `alligator`, Crate `alligator-is-cli`, Texte de/en in `cli/src/messages.rs` |
 | `ui/` | Desktop-App: React in `ui/src/`, Rust-Teil in `ui/src-tauri/` (Crate `alligator-ui`) |
 | `interop/` | Prüfungen über alle drei Sprachen |
 | `examples/` | Beispiele (Knoten, Browser) |
@@ -28,7 +28,7 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 |---|---|
 | Go | `cd go && go test ./...`, Formatierung `gofmt -l .` (muss leer sein) |
 | TypeScript | `cd js && npm run check && npm test` |
-| Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator-is` (bzw. `-p alligator-cli`, `-p alligator-ui`), dazu `cargo clippy` und `cargo fmt --check` |
+| Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator-is` (bzw. `-p alligator-is-cli`, `-p alligator-ui`), dazu `cargo clippy` und `cargo fmt --check` |
 | App prüfen | `cd ui && npm run check && npm test` |
 | App bauen | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | Abnahme der App | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); die App darf dabei nicht laufen |

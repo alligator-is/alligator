@@ -480,5 +480,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Große Dateien in Go, TypeScript und Rust in Themendateien aufgeteilt (Einladungen, RPC,
   Konfiguration, Knotenprogramm), mit denselben Namen in allen drei Sprachen; ohne Änderung
   am Verhalten.
+- Die Crate des Befehls heißt `alligator-is-cli` (vorher `alligator-cli`), beide Crates beginnen
+  also mit `alligator-is`; das Programm heißt weiter `alligator`. SPEC 0.99.
 - App in sechs Sprachen: Deutsch, Schweizer Hochdeutsch (aus den deutschen Texten), Englisch,
   Französisch, Italienisch, Spanisch; vorgewählt „Wie System“, fehlende Texte auf Englisch.

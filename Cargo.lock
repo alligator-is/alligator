@@ -53,17 +53,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "alligator-cli"
-version = "2.0.0-alpha.0"
-dependencies = [
- "alligator-is",
- "getrandom 0.4.4",
- "hex",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "alligator-is"
 version = "2.0.0-alpha.0"
 dependencies = [
@@ -89,6 +78,17 @@ dependencies = [
  "socket2",
  "tokio",
  "tokio-rustls",
+]
+
+[[package]]
+name = "alligator-is-cli"
+version = "2.0.0-alpha.0"
+dependencies = [
+ "alligator-is",
+ "getrandom 0.4.4",
+ "hex",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

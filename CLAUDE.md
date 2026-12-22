@@ -14,7 +14,7 @@ who may call what. There are three native implementations (TypeScript, Go, Rust)
 | `js/` | TypeScript library, npm package `alligator`, tests as `*.test.ts` next to the code |
 | `go/` | Go module `alligator.is/go` (package `alligator`), programs in `go/cmd/` (e.g. `alligator-node`) |
 | `rust/` | Rust library, crate `alligator-is` (in code `alligator`), tests in `rust/tests/` |
-| `cli/` | command `alligator`, crate `alligator-cli`, de/en texts in `cli/src/messages.rs` |
+| `cli/` | command `alligator`, crate `alligator-is-cli`, de/en texts in `cli/src/messages.rs` |
 | `ui/` | desktop app: React in `ui/src/`, Rust part in `ui/src-tauri/` (crate `alligator-ui`) |
 | `interop/` | checks across all three languages |
 | `examples/` | examples (node, browser) |
@@ -28,7 +28,7 @@ The Cargo workspace and `target/` are in the root folder.
 |---|---|
 | Go | `cd go && go test ./...`, formatting `gofmt -l .` (must be empty) |
 | TypeScript | `cd js && npm run check && npm test` |
-| Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator-is` (or `-p alligator-cli`, `-p alligator-ui`), plus `cargo clippy` and `cargo fmt --check` |
+| Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator-is` (or `-p alligator-is-cli`, `-p alligator-ui`), plus `cargo clippy` and `cargo fmt --check` |
 | Check the app | `cd ui && npm run check && npm test` |
 | Build the app | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | App acceptance | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); the app must not be running |

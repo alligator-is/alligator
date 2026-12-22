@@ -29,7 +29,7 @@ const triple = execFileSync("rustc", ["-vV"], { encoding: "utf8" }).match(/^host
 if (!triple) throw new Error("rustc -vV gives no host triple")
 const exe = process.platform === "win32" ? ".exe" : ""
 
-run("cargo", ["build", "--release", "-p", "alligator-cli"], root)
+run("cargo", ["build", "--release", "-p", "alligator-is-cli"], root)
 mkdirSync(join(ui, "src-tauri", "binaries"), { recursive: true })
 copyFileSync(join(root, "target", "release", `alligator${exe}`), join(ui, "src-tauri", "binaries", `alligator-${triple}${exe}`))
 run(process.execPath, [join(ui, "node_modules", "@tauri-apps", "cli", "tauri.js"), "build", "--config", join("src-tauri", "tauri.bundle.json"), ...process.argv.slice(2)], ui)
