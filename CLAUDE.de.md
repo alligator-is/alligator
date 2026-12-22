@@ -1,0 +1,81 @@
+# Alligator – Hinweise für Claude (deutsche Fassung)
+
+Diese Datei ist zum Lesen. Claude lädt `CLAUDE.md` (englisch); wer die eine ändert, ändert die andere gleich mit.
+
+Alligator v2 ist ein sicheres Peer-to-Peer-RPC-Protokoll. Knoten bieten Methoden an,
+Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
+(TypeScript, Go, Rust), den Befehl `alligator` (Rust) und eine Desktop-App (Tauri + React).
+
+## Aufbau
+
+| Ordner | Inhalt |
+|---|---|
+| `spec/` | `SPEC.md` (Spezifikation), `PLANUNG.md` (Plan, Befunde, Entscheide), `uebersicht.html`, `vectors/` (Testvektoren) |
+| `js/` | TypeScript-Bibliothek `@alligator/core`, Tests als `*.test.ts` neben dem Code |
+| `go/` | Go-Modul `alligator`, Programme in `go/cmd/` (u. a. `alligator-node`) |
+| `rust/` | Rust-Bibliothek, Crate `alligator`, Tests in `rust/tests/` |
+| `cli/` | Befehl `alligator`, Crate `alligator-cli`, Texte de/en in `cli/src/messages.rs` |
+| `ui/` | Desktop-App: React in `ui/src/`, Rust-Teil in `ui/src-tauri/` (Crate `alligator-ui`) |
+| `interop/` | Prüfungen über alle drei Sprachen |
+| `examples/` | Beispiele (Knoten, Browser) |
+
+Cargo-Workspace und `target/` liegen im Wurzelordner.
+
+## Befehle
+
+| Zweck | Befehl |
+|---|---|
+| Go | `cd go && go test ./...`, Formatierung `gofmt -l .` (muss leer sein) |
+| TypeScript | `cd js && npm run check && npm test` |
+| Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator` (bzw. `-p alligator-cli`, `-p alligator-ui`), dazu `cargo clippy` und `cargo fmt --check` |
+| App prüfen | `cd ui && npm run check && npm test` |
+| App bauen | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
+| Abnahme der App | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); die App darf dabei nicht laufen |
+| Interop | `node interop/run.ts` (baut die Treiber selbst); Teile einzeln, z. B. `node interop/websocket.ts` |
+
+- In einem neuen Worktree fehlen die npm-Pakete: zuerst `npm ci` in `js/` und `ui/`.
+- Höchstens drei Rust-Builds gleichzeitig auf diesem Rechner, je mit `CARGO_BUILD_JOBS=2`;
+  mehr hat den Rechner schon zum Einfrieren gebracht.
+- Der direkte WebSocket-Teil der Interop schlägt unter Last manchmal fehl. Erst allein
+  wiederholen, bevor man einen Fehler sucht.
+
+## Code-Stil
+
+- Funktionen statt Klassen: einfache Datentypen (TS `type`, Structs mit öffentlichen Feldern),
+  die Logik in freien Funktionen kleiner Themenmodule, Fabrikfunktionen geben einfache Objekte zurück.
+  Methoden nur dort, wo ein Interface oder Trait sie verlangt (`net.Conn`, `error`, `Drop`, `Display` …).
+- Gleiche Namen in allen drei Sprachen: `heldFor` / `HeldFor` / `held_for`. Eine Änderung am
+  Protokoll kommt in TS, Go und Rust zugleich, mit Tests in allen drei.
+- Kleine Dateien; neue Dateien möglichst unter 800 Zeilen.
+- Code, Bezeichner, Kommentare und Commit-Nachrichten auf Englisch. `SPEC.md`, `PLANUNG.md`,
+  README und `uebersicht.html` bleiben deutsch. Meldungen an den Nutzer auf Deutsch.
+- Protokollschlüssel immer englisch. Die Präfixe `admin.` und `node.` bleiben, auch in der Anzeige.
+- Die App ist zweisprachig (de/en, `ui/src/texts.ts`); neue Texte immer in beiden Sprachen.
+  Die App folgt dem Muster Dienste (`defineService`) + Shell mit Arbeitsbereichen + Erweiterungen.
+
+## Arbeitsweise
+
+- Befunde gleich übernehmen: Nach jedem Schritt SPEC-Version erhöhen, Änderung in
+  Anhang D eintragen, PLANUNG („Erledigt …“, Befunde mit Kürzel wie `EL26`, `OF1`),
+  README und `uebersicht.html` nachziehen.
+- Nach jedem fertigen Schritt ein lokaler Commit. Kein Remote, kein Push, nichts auf GitHub.
+- Zeilenenden: `.gitattributes` hält alles auf LF, auch mit `core.autocrlf=true`. Ein Worktree,
+  der vor dieser Datei angelegt wurde, kann noch CRLF-Dateien haben (`git status` bleibt sauber,
+  aber `gofmt -l` listet sie); dann auf LF umstellen, an Git ändert das nichts.
+  `interop/run.ts` gilt für Git als Binärdatei (ein einzelnes CR darin) und behält CRLF.
+- Tests und Prüfungen lauschen nur auf `127.0.0.1` und setzen `"mdns": false`.
+- Neue Pakete nur, wenn sie in SPEC A.3 stehen; sonst erst fragen.
+
+## Was nie ins Repository oder in die Git-Geschichte darf
+
+- Namen privater Projekte, lokale Pfade, Passwörter, Seeds, Tokens. Vor jedem Commit die
+  hinzugefügten Zeilen des Diffs danach durchsuchen.
+- Keine Dateien `*.seed`, `*.root`, Widerrufs- oder Token-Dateien, keine erzeugten Bilder
+  (`ui/public/help/`), keine Binärdateien.
+- Keine Kommentare der Art „übernommen aus …“.
+
+## Sicherheit in der App
+
+- Die Oberfläche hält nie Schlüssel. Signiert wird nur im Rust-Teil der App
+  (`ui/src-tauri/src/signing.rs`); die Passphrase wird nur durchgereicht, nie gespeichert.
+- Tokens, Einladungen und Rechte nie ganz in Meldungen, Toasts, Logs oder Commits zeigen.

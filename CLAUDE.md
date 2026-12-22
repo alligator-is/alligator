@@ -1,0 +1,81 @@
+# Alligator – notes for Claude
+
+A German version for reading is `CLAUDE.de.md`. When you change one, change the other the same way.
+
+Alligator v2 is a secure peer-to-peer RPC protocol. Nodes offer methods; Biscuit tokens decide
+who may call what. There are three native implementations (TypeScript, Go, Rust), the command
+`alligator` (Rust) and a desktop app (Tauri + React).
+
+## Layout
+
+| Folder | Content |
+|---|---|
+| `spec/` | `SPEC.md` (specification), `PLANUNG.md` (plan, findings, decisions), `uebersicht.html`, `vectors/` (test vectors) |
+| `js/` | TypeScript library `@alligator/core`, tests as `*.test.ts` next to the code |
+| `go/` | Go module `alligator`, programs in `go/cmd/` (e.g. `alligator-node`) |
+| `rust/` | Rust library, crate `alligator`, tests in `rust/tests/` |
+| `cli/` | command `alligator`, crate `alligator-cli`, de/en texts in `cli/src/messages.rs` |
+| `ui/` | desktop app: React in `ui/src/`, Rust part in `ui/src-tauri/` (crate `alligator-ui`) |
+| `interop/` | checks across all three languages |
+| `examples/` | examples (node, browser) |
+
+The Cargo workspace and `target/` are in the root folder.
+
+## Commands
+
+| Purpose | Command |
+|---|---|
+| Go | `cd go && go test ./...`, formatting `gofmt -l .` (must be empty) |
+| TypeScript | `cd js && npm run check && npm test` |
+| Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator` (or `-p alligator-cli`, `-p alligator-ui`), plus `cargo clippy` and `cargo fmt --check` |
+| Check the app | `cd ui && npm run check && npm test` |
+| Build the app | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
+| App acceptance | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); the app must not be running |
+| Interop | `node interop/run.ts` (builds the drivers itself); single parts, e.g. `node interop/websocket.ts` |
+
+- A new worktree has no npm packages: run `npm ci` in `js/` and `ui/` first.
+- At most three Rust builds at once on this machine, each with `CARGO_BUILD_JOBS=2`;
+  more has frozen the machine before.
+- The direct WebSocket part of interop sometimes fails under load. Rerun it alone
+  before looking for a bug.
+
+## Code style
+
+- Functions, not classes: plain data types (TS `type`, structs with public fields), logic in
+  free functions of small topic modules, factory functions return plain objects.
+  Methods only where an interface or trait requires them (`net.Conn`, `error`, `Drop`, `Display` …).
+- Same names in all three languages: `heldFor` / `HeldFor` / `held_for`. A protocol change goes
+  into TS, Go and Rust together, with tests in all three.
+- Small files; new files preferably under 800 lines.
+- Code, identifiers, comments and commit messages in English. `SPEC.md`, `PLANUNG.md`,
+  README and `uebersicht.html` stay German. Messages to the user in German.
+- Protocol keys always English. The prefixes `admin.` and `node.` stay, also in what is shown.
+- The app is bilingual (de/en, `ui/src/texts.ts`); new texts always in both languages.
+  The app follows the pattern services (`defineService`) + shell with workspaces + extensions.
+
+## Way of working
+
+- Adopt findings right away: after each step bump the SPEC version, add the change to
+  appendix D, update PLANUNG ("Erledigt …", findings with ids like `EL26`, `OF1`),
+  README and `uebersicht.html`.
+- One local commit after each finished step. No remote, no push, nothing on GitHub.
+- Line endings: `.gitattributes` keeps everything LF, also with `core.autocrlf=true`. A worktree
+  created before that file may still have CRLF code files (`git status` stays clean, but
+  `gofmt -l` lists them); convert them to LF, this changes nothing in Git.
+  `interop/run.ts` counts as binary for Git (it contains a lone CR) and keeps CRLF.
+- Tests and checks listen only on `127.0.0.1` and set `"mdns": false`.
+- New packages only if SPEC A.3 names them; otherwise ask first.
+
+## Never in the repository or its history
+
+- Names of private projects, local paths, passwords, seeds, tokens. Before each commit,
+  search the added lines of the diff for them.
+- No `*.seed`, `*.root`, revocation or token files, no generated pictures
+  (`ui/public/help/`), no binaries.
+- No comments like "taken from …".
+
+## Security in the app
+
+- The UI never holds keys. Signing happens only in the app's Rust part
+  (`ui/src-tauri/src/signing.rs`); the passphrase is only passed through, never stored.
+- Never show tokens, invitations or rights in full in messages, toasts, logs or commits.
