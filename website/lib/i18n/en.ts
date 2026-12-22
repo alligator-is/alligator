@@ -66,6 +66,9 @@ export const en = {
 		contents: "Contents",
 		contentsLabel: "Contents of the specification",
 		anchor: "Link to {title}",
+		onlyGerman: "Only in German so far",
+		onlyGermanText:
+			"There is no English version of the specification yet: the text below is the German original. Search and contents work with its German words; your browser can translate the text for you.",
 	},
 	examples: {
 		title: "Examples",

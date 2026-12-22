@@ -243,6 +243,12 @@ pre code {
 	flex: none;
 }
 
+/* On the specification in other languages: the text below is German, so this must not be missed. */
+.note.only-german {
+	border-color: var(--accent);
+	background: var(--accent-soft);
+}
+
 .install {
 	list-style: none;
 	padding: 0;

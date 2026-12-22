@@ -1,3 +1,4 @@
+import { Languages } from "lucide-react"
 import type { Metadata } from "next"
 import { Fill } from "@/components/fill"
 import { SpecSearch } from "@/components/spec-search"
@@ -45,6 +46,15 @@ export default async function SpecPage({ params }: Props) {
 					{fill(t.kicker, { version: spec.version })}
 				</p>
 				<h1>{spec.title}</h1>
+				{t.onlyGerman && (
+					<div className="note only-german" lang={lang}>
+						<p className="note-title">
+							<Languages size="1em" aria-hidden />
+							{t.onlyGerman}
+						</p>
+						<p>{t.onlyGermanText}</p>
+					</div>
+				)}
 				<div className="note" lang={lang}>
 					<p>
 						<Fill

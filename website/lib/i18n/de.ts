@@ -67,6 +67,9 @@ export const de: Dict = {
 		contents: "Inhalt",
 		contentsLabel: "Inhalt der Spezifikation",
 		anchor: "Link zu {title}",
+		/** Only the other languages say that the text is German. */
+		onlyGerman: "",
+		onlyGermanText: "",
 	},
 	examples: {
 		title: "Beispiele",

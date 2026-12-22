@@ -26,8 +26,10 @@ export const FRAME_META: Metadata = {
 	},
 }
 
+type Props = { lang: string; children: ReactNode; langLinks?: "page" | "home" }
+
 /** The whole document in one language: header, page, footer. Each root layout uses it. */
-export function SiteFrame({ lang, children }: { lang: string; children: ReactNode }) {
+export function SiteFrame({ lang, children, langLinks }: Props) {
 	return (
 		<html lang={lang}>
 			<body>
@@ -35,7 +37,7 @@ export function SiteFrame({ lang, children }: { lang: string; children: ReactNod
 					<a className="skip" href="#main">
 						{dict(lang).skip}
 					</a>
-					<SiteHeader lang={lang} />
+					<SiteHeader lang={lang} langLinks={langLinks} />
 					<main id="main" className="page" tabIndex={-1}>
 						{children}
 					</main>

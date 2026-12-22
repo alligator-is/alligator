@@ -5,7 +5,7 @@ import { LangMenu } from "./lang-menu"
 import { NavLinks } from "./nav-links"
 
 /** The sticky bar: app icon and name on the left, then the main navigation and the language. */
-export function SiteHeader({ lang }: { lang: string }) {
+export function SiteHeader({ lang, langLinks }: { lang: string; langLinks?: "page" | "home" }) {
 	const t = dict(lang).nav
 	const items = (["spec", "help", "examples", "downloads"] as const).map((id) => ({ id, label: t[id] }))
 	const langs = LANGS.map((l) => ({ code: l, name: LANG_NAMES[l] ?? l }))
@@ -17,7 +17,7 @@ export function SiteHeader({ lang }: { lang: string }) {
 					<span>Alligator</span>
 				</Link>
 				<NavLinks lang={lang} label={t.main} items={items} />
-				<LangMenu lang={lang} label={t.language} langs={langs} />
+				<LangMenu lang={lang} label={t.language} langs={langs} links={langLinks} />
 			</div>
 		</header>
 	)

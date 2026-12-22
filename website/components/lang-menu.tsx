@@ -6,12 +6,18 @@ import { usePathname } from "next/navigation"
 import { useEffect, useRef } from "react"
 import { pageOf } from "./nav-links"
 
-type Props = { lang: string; label: string; langs: { code: string; name: string }[] }
+type Props = {
+	lang: string
+	label: string
+	langs: { code: string; name: string }[]
+	/** `home` on pages that exist in no language (404): the menu leads to the start pages. */
+	links?: "page" | "home"
+}
 
 /** The same page in the other languages; on pages outside the languages, their start pages. */
-export function LangMenu({ lang, label, langs }: Props) {
+export function LangMenu({ lang, label, langs, links = "page" }: Props) {
 	const path = usePathname() ?? "/"
-	const inLang = /^\/[a-z]{2}(\/|$)/.test(path)
+	const inLang = links === "page" && /^\/[a-z]{2}(\/|$)/.test(path)
 	const page = inLang ? pageOf(path) : ""
 	const menu = useRef<HTMLDetailsElement>(null)
 	const current = langs.find((l) => l.code === lang)

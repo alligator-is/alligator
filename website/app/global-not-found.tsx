@@ -11,7 +11,7 @@ export const viewport: Viewport = { themeColor: "#0d1812", colorScheme: "dark" }
 /** Addresses that do not exist (GitHub Pages serves this as 404.html): the message in every language. */
 export default function GlobalNotFound() {
 	return (
-		<SiteFrame lang={FALLBACK}>
+		<SiteFrame lang={FALLBACK} langLinks="home">
 			<h1>{dict(FALLBACK).notFound.title}</h1>
 			<ul className="not-found">
 				{LANGS.map((lang) => {

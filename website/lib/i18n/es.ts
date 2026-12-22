@@ -68,6 +68,9 @@ export const es: Dict = {
 		contents: "Índice",
 		contentsLabel: "Índice de la especificación",
 		anchor: "Enlace a {title}",
+		onlyGerman: "Por ahora solo en alemán",
+		onlyGermanText:
+			"Todavía no existe una versión en español de la especificación: el texto de abajo es el original en alemán. La búsqueda y el índice usan sus palabras en alemán; tu navegador puede traducir el texto.",
 	},
 	examples: {
 		title: "Ejemplos",

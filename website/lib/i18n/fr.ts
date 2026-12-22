@@ -68,6 +68,9 @@ export const fr: Dict = {
 		contents: "Sommaire",
 		contentsLabel: "Sommaire de la spécification",
 		anchor: "Lien vers {title}",
+		onlyGerman: "Pour l’instant uniquement en allemand",
+		onlyGermanText:
+			"Il n’existe pas encore de version française de la spécification : le texte ci-dessous est l’original allemand. La recherche et le sommaire utilisent ses mots allemands ; votre navigateur peut traduire le texte pour vous.",
 	},
 	examples: {
 		title: "Exemples",
