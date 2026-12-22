@@ -4552,3 +4552,42 @@ dann die ohne Bindung an einen Knoten, nie die nur für andere Knoten, höchsten
 Auswahl gibt `$token` heraus; die Verbindung zu einem Relay bekommt die Auswahl für das Relay.
 Tests: ein Knoten mit 9 Tokens kann jeden Einladenden wählen. Umsetzen nach dem
 Zusammenführen, in allen drei Sprachen.
+
+## 74. Offene Architekturfragen
+
+### DK1 Delegationsketten statt fremder Roots mit Bereich (offen, 2026-12-22)
+
+**Heute:** Wer einem fremden Aussteller (z. B. dem Admin eines Partners) Rechte bei sich
+geben will, trägt dessen Root in `roots` ein und begrenzt ihn mit `scope` (`prefixes`,
+`groups`, ZB1). Der Bereich steht in der Konfiguration des Knotens, nicht in einem
+signierten Token. Ebenso arbeiten Einladungs-Roots (`invite.groups`) und eigene Geräte
+(gegenseitig eingetragene Roots mit Bereich). Das Sicherheitsloch aus ZB1 (ein Root mit
+Bereich schrieb sich Gruppen als Fact ins eigene Token) zeigt, wie leicht diese Form
+falsch umgesetzt wird.
+
+**Idee (wie UCAN bzw. SPKI/SDSI):** Der Knoten stellt dem Partner-Admin ein Token aus, das
+das Weitergeben erlaubt, z. B. `delegate_prefix("shop.")` mit Ablauf. Der Partner hängt
+einen Block an, der einen neuen Inhaber nennt und die Rechte höchstens einengt. Der Knoten
+prüft die Kette bis zum eigenen Schlüssel bzw. einem eigenen Root.
+
+- Der Partner steht nicht in `roots`; der Bereich ist vom Knoten signiert statt
+  konfiguriert.
+- Läuft das Token des Partners ab oder wird es widerrufen, endet alles, was er
+  weitergegeben hat.
+- Einladungs-Roots und eigene Geräte könnten denselben Weg nehmen (Einladung = Token mit
+  Weitergaberecht für genau eine Einlösung), statt eigener Roots mit Bereich.
+
+**Offene Punkte:**
+1. Biscuit-Blöcke dürfen Rechte nur einengen; ein Wechsel von `holder` je Block gibt es
+   so nicht. Nötig: eine Regel, dass im Block n+1 der Inhaber aus Block n die
+   Weitergabe signiert (Third-Party-Block oder eigener Kettenblock), und dass `holder`
+   nur aus dem letzten Block gilt.
+2. Länge der Kette begrenzen (z. B. höchstens 4 Glieder) und Größe im HELLO/`$token`.
+3. Widerruf einzelner Glieder (Revocation-ID je Block ist bei Biscuit vorhanden).
+4. Profil `pq`: Siegel über die ganze Kette oder je Glied (8.11).
+5. Übergang: `roots` mit `scope` bleiben gültig, bis alle Implementierungen Ketten
+   können; Vektoren in `vectors/authorizer.json`.
+
+**Bewertung:** Kein Fehler im heutigen Modell, sondern eine mögliche Vereinfachung mit
+stärkerer Sicherheit. Erst nach 4f und EL26 genauer planen; vorher prüfen, ob die
+Biscuit-Bibliotheken (A.3) Third-Party-Blöcke in allen drei Sprachen gleich können.
