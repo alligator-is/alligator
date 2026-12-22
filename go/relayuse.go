@@ -91,7 +91,7 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int) {
 		rpc := n.nc.RPCFunc()
 		hello := Hello{Features: n.nc.Hello.Features, ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
 		renew := false
-		if sc, err := DialHelloAddr(ctx, base, cfg, hello); err == nil {
+		if sc, err := DialHelloAddrVia(ctx, base, cfg, hello, n.Setup.Proxy); err == nil {
 			conn := ServeRPC(sc, n.svc, rpc)
 			trackRunConnDir(n, conn, "out")
 			renew = holdReservation(ctx, n, rec, i, conn)

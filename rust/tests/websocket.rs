@@ -848,3 +848,158 @@ async fn tls_certificate_reloads_without_restart() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// HTTP proxy for outgoing connections (SPEC 3.1, PLANUNG WS.7b)
+
+/// CONNECT proxy on 127.0.0.1 that sends every target to 127.0.0.1 with the same port.
+/// `mode` "ok" tunnels, "refuse" answers 403, "garbage" something else. The targets it was
+/// asked for come through the receiver.
+async fn test_proxy(mode: &'static str) -> (String, mpsc::UnboundedReceiver<String>) {
+    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = ln.local_addr().unwrap().to_string();
+    let (tx, rx) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Ok((mut c, _)) = ln.accept().await {
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let Ok(h) = read_ws_head(&mut c).await else {
+                    return;
+                };
+                let Some(target) = h
+                    .line
+                    .strip_prefix("CONNECT ")
+                    .and_then(|r| r.strip_suffix(" HTTP/1.1"))
+                else {
+                    return;
+                };
+                let _ = tx.send(target.to_string());
+                match mode {
+                    "refuse" => {
+                        let _ = c
+                            .write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                            .await;
+                        return;
+                    }
+                    "garbage" => {
+                        let _ = c.write_all(b"SSH-2.0-nope\r\n\r\n").await;
+                        return;
+                    }
+                    _ => {}
+                }
+                let port = target.rsplit_once(':').unwrap().1;
+                let Ok(mut up) = TcpStream::connect(format!("127.0.0.1:{port}")).await else {
+                    let _ = c.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").await;
+                    return;
+                };
+                let _ = c
+                    .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                    .await;
+                let _ = tokio::io::copy_bidirectional(&mut c, &mut up).await;
+            });
+        }
+    });
+    (addr, rx)
+}
+
+async fn echo_via(ma: &str, proxy: ProxySetting) -> Result<(), DialError> {
+    let opts = DialOptions {
+        proxy,
+        ..Default::default()
+    };
+    let sc = connect_addrs_with(
+        &[parse_multiaddr(ma).unwrap()],
+        &hs(&S1, Some(server_id())),
+        &hello(),
+        &opts,
+    )
+    .await?;
+    let c = serve_rpc(sc, None, RpcConfig::default());
+    assert_eq!(
+        echo(&c, Value::Text("via".into())).await,
+        Value::Text("via".into())
+    );
+    close_rpc(&c);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connect_through_an_http_proxy() {
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tcp = ln.local_addr().unwrap().port();
+    tokio::spawn(serve_listener(
+        ln,
+        service(),
+        node_cfg(TEST_LIMITS, Duration::from_secs(10), tx),
+    ));
+    let (ws, _rx2) = ws_node(WsServeOptions::default(), Duration::from_secs(10)).await;
+    let (addr, mut seen) = test_proxy("ok").await;
+    let via: ProxySetting = Some(Some(format!("http://{addr}")));
+    echo_via(&format!("/dns4/node.test/tcp/{tcp}"), via.clone())
+        .await
+        .unwrap();
+    assert_eq!(seen.recv().await.unwrap(), format!("node.test:{tcp}"));
+    echo_via(&format!("/dns4/node.test/tcp/{ws}/ws"), via.clone())
+        .await
+        .unwrap();
+    assert_eq!(seen.recv().await.unwrap(), format!("node.test:{ws}"));
+    // loopback never goes through the proxy
+    echo_via(&format!("/ip4/127.0.0.1/tcp/{tcp}"), via.clone())
+        .await
+        .unwrap();
+    assert!(seen.try_recv().is_err(), "loopback over the proxy");
+    // proxy false: node.test is not resolvable directly
+    assert!(
+        echo_via(&format!("/dns4/node.test/tcp/{tcp}"), Some(None))
+            .await
+            .is_err()
+    );
+
+    // TLS in the tunnel: name and certificate of node.test
+    let tls = ws_tls_server(testdata("leaf3.pem"), testdata("leaf3-key.pem")).unwrap();
+    let o = WsServeOptions {
+        tls: Some(tls),
+        ..Default::default()
+    };
+    let (wss, _rx3) = ws_node(o, Duration::from_secs(10)).await;
+    let t =
+        web_socket_target(&parse_multiaddr(&format!("/dns4/node.test/tcp/{wss}/tls/ws")).unwrap())
+            .unwrap();
+    let o = WsDialOptions {
+        roots: Some(ca("ca3.pem")),
+        proxy: via.clone(),
+        ..Default::default()
+    };
+    let sc = connect_hello_with(|| dial_ws(&t, &o), &hs(&S1, Some(server_id())), &hello())
+        .await
+        .unwrap();
+    let c = serve_rpc(sc, None, RpcConfig::default());
+    assert_eq!(
+        echo(&c, Value::Text("tls".into())).await,
+        Value::Text("tls".into())
+    );
+    assert_eq!(seen.recv().await.unwrap(), format!("node.test:{wss}"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn proxy_refusal_is_a_clear_error() {
+    for (mode, status) in [("refuse", 403), ("garbage", 0)] {
+        let (addr, _seen) = test_proxy(mode).await;
+        for ma in [
+            "/dns4/node.test/tcp/1/ws",
+            "/dns4/node.test/tcp/1/tls/ws",
+            "/dns4/node.test/tcp/1",
+        ] {
+            let start = Instant::now();
+            let e = echo_via(ma, Some(Some(format!("http://{addr}"))))
+                .await
+                .unwrap_err();
+            assert_eq!(
+                e,
+                DialError::Transport(TransportError::Proxy(status)),
+                "{mode} {ma}"
+            );
+            assert!(start.elapsed() < Duration::from_secs(2), "{mode} {ma}");
+        }
+    }
+}

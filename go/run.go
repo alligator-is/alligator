@@ -178,7 +178,7 @@ func NodeDial(ctx context.Context, n *RunningNode, peer PeerID, addrs [][]byte) 
 	cfg.Remote = peer
 	rpc := n.nc.RPCFunc()
 	hello := Hello{Features: n.nc.Hello.Features, ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
-	sc, err := DialAddrsWith(ctx, addrs, cfg, hello, DialOptions{Tokens: rpc.Tokens})
+	sc, err := DialAddrsWith(ctx, addrs, cfg, hello, DialOptions{Tokens: rpc.Tokens, Proxy: n.Setup.Proxy})
 	if err != nil {
 		return nil, err
 	}

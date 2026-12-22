@@ -16,6 +16,7 @@ import { alligatorError } from "./errors.ts";
 import { admitOrClose, createGate, DEFAULT_LIMITS, releaseConn, serveAdmitted, type NodeConfig } from "./limits.ts";
 import { messageSocket, type MessageAddress, type MessageEvents, type MessageLink } from "./message.ts";
 import type { WsTarget } from "./multiaddr.ts";
+import { connectProxy, proxyFor, type ProxySetting } from "./proxy.ts";
 import type { Service } from "./rpc.ts";
 import { HANDSHAKE_TIMEOUT_MS, KEEPALIVE_IDLE_MS, MAX_NOISE_MESSAGE, type Opener } from "./transport.ts";
 
@@ -266,7 +267,7 @@ export type Head = { line: string; headers: Map<string, string[]>; rest: Buffer 
  * Reads the HTTP head from `socket` (at most 8 KB and 64 lines). Resolves with `undefined`
  * if it is too large or broken.
  */
-function readHead(socket: Socket): Promise<Head | undefined> {
+export function readHead(socket: Socket): Promise<Head | undefined> {
 	return new Promise((resolve) => {
 		let buf: Buffer = Buffer.alloc(0);
 		const done = (h: Head | undefined) => {
@@ -473,8 +474,11 @@ function caCertificates(): string[] {
 	return systemCa;
 }
 
-/** Settings for dialing WebSocket; `ca` replaces the store (tests), the check stays on. */
-export type WsDialOptions = { ca?: string[]; timers?: WsTimers };
+/**
+ * Settings for dialing WebSocket; `ca` replaces the store (tests), the check stays on;
+ * `proxy` as in node.json (3.1, default: from the environment).
+ */
+export type WsDialOptions = { ca?: string[]; timers?: WsTimers; proxy?: ProxySetting };
 
 /**
  * Dials a WebSocket address (3.1) as a byte stream for `connectHello`: TCP or TLS, upgrade
@@ -488,24 +492,31 @@ export function wsOpener(t: WsTarget, o: WsDialOptions = {}): Opener {
 			const ms = messageSocket((ev) => {
 				const { host, port } = t.address;
 				const family = t.address.family ? { family: t.address.family } : {};
-				const raw: Socket = t.tls
-					? tlsConnect({ host, port, ...family, ...(isIP(host) ? {} : { servername: host }), ALPNProtocols: ["http/1.1"], ca: o.ca ?? caCertificates(), minVersion: "TLSv1.2" })
-					: netConnect({ host, port, ...family });
-				raw.setNoDelay(true);
-				raw.setKeepAlive(true, KEEPALIVE_IDLE_MS);
+				const tlsOpts = { ...(isIP(host) ? {} : { servername: host }), ALPNProtocols: ["http/1.1"], ca: o.ca ?? caCertificates(), minVersion: "TLSv1.2" as const };
+				// through an HTTP proxy (3.1): CONNECT first, then TLS and the upgrade in the tunnel
+				const via = proxyFor(o.proxy, host, port, !t.tls);
+				const abort = new AbortController();
+				let raw: Socket | undefined;
 				let link: MessageLink | undefined;
 				let paused = false;
-				const failUpgrade = () => {
-					raw.destroy();
-					ev.error(alligatorError("handshake", "handshake failed"));
+				const fail = (e: Error = alligatorError("handshake", "handshake failed")) => {
+					raw?.destroy();
+					ev.error(e);
 				};
 				const ready = new Promise<MessageLink>((resolve, reject) => {
-					raw.once(t.tls ? "secureConnect" : "connect", () => {
-						if (s) Object.assign(s, { remoteAddress: raw.remoteAddress, remotePort: raw.remotePort, remoteFamily: raw.remoteFamily });
+					const watch = (r: Socket) =>
+						r.once("error", () => {
+							if (!link) {
+								fail();
+								reject(wsError());
+							}
+						});
+					const upgrade = (r: Socket) => {
+						if (s) Object.assign(s, { remoteAddress: r.remoteAddress, remotePort: r.remotePort, remoteFamily: r.remoteFamily });
 						const key = randomBytes(16).toString("base64");
 						const hostHeader = `${host.includes(":") ? `[${host}]` : host}:${port}`;
-						raw.write(`GET ${t.path} HTTP/1.1\r\nHost: ${hostHeader}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
-						void readHead(raw).then((h) => {
+						r.write(`GET ${t.path} HTTP/1.1\r\nHost: ${hostHeader}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+						void readHead(r).then((h) => {
 							const ok =
 								h &&
 								/^HTTP\/1\.1 101( |$)/.test(h.line) &&
@@ -515,26 +526,44 @@ export function wsOpener(t: WsTarget, o: WsDialOptions = {}): Opener {
 								!h.headers.has("sec-websocket-extensions") &&
 								!h.headers.has("sec-websocket-protocol");
 							if (!ok) {
-								failUpgrade();
+								fail();
 								return reject(wsError());
 							}
-							link = wsLink(raw, false, ev, h.rest, o.timers);
-							if (!paused) raw.resume();
+							link = wsLink(r, false, ev, h.rest, o.timers);
+							if (!paused) r.resume();
 							resolve(link);
 						});
-					});
-					raw.once("error", () => {
-						if (!link) {
-							failUpgrade();
-							reject(wsError());
-						}
-					});
+					};
+					const start = (r: Socket, event: "connect" | "secureConnect" | undefined) => {
+						raw = r;
+						r.setNoDelay(true);
+						r.setKeepAlive(true, KEEPALIVE_IDLE_MS);
+						watch(r);
+						if (event) r.once(event, () => upgrade(r));
+						else upgrade(r);
+					};
+					if (!via) {
+						start(t.tls ? tlsConnect({ host, port, ...family, ...tlsOpts }) : netConnect({ host, port, ...family }), t.tls ? "secureConnect" : "connect");
+						return;
+					}
+					connectProxy(via, host, port, HANDSHAKE_TIMEOUT_MS, abort.signal).then(
+						(tunnel) => (t.tls ? start(tlsConnect({ socket: tunnel, ...tlsOpts }), "secureConnect") : start(tunnel, undefined)),
+						(e: Error) => {
+							// the proxy's answer is the error of the attempt (refused, no answer)
+							fail(e);
+							reject(e);
+						},
+					);
 				});
 				ready.catch(() => {});
 				return {
 					send: async (m) => (await ready).send(m),
 					end: async () => (await ready).end(),
-					destroy: () => (link ? link.destroy() : raw.destroy()),
+					destroy: () => {
+						abort.abort();
+						if (link) link.destroy();
+						else raw?.destroy();
+					},
 					pause: () => {
 						paused = true;
 						link?.pause();

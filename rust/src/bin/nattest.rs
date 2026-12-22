@@ -183,20 +183,27 @@ async fn run(args: &[String]) -> i32 {
 async fn dial(n: &alligator::run::RunningNode, peer: &PeerId, ma: Vec<u8>, punch: bool) -> i32 {
     let t0 = Instant::now();
     let mut conn = None;
+    let mut last = String::new();
     let tries = match env_ms("ALLIGATOR_DIAL_TRIES") {
         0 => 150,
         t => t,
     };
     for _ in 0..tries {
         // until the target's reservation holds
-        if let Ok(c) = node_dial(n, peer, std::slice::from_ref(&ma)).await {
-            conn = Some(c);
-            break;
+        match node_dial(n, peer, std::slice::from_ref(&ma)).await {
+            Ok(c) => {
+                conn = Some(c);
+                break;
+            }
+            Err(e) => last = e.to_string(),
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     let Some(conn) = conn else {
-        println!("{}", serde_json::json!({"connected": false}));
+        println!(
+            "{}",
+            serde_json::json!({"connected": false, "error": last, "failMs": ms(t0)})
+        );
         return 1;
     };
     let connect_ms = ms(t0);

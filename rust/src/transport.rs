@@ -41,11 +41,18 @@ pub enum TransportError {
     /// Profile pq: the responder does not know the initiator's static key; connect
     /// again and send static-ek-i along.
     StaticKeyWanted,
+    /// The HTTP proxy refused `CONNECT` with this status, or gave no valid answer (0)
+    /// (SPEC 3.1).
+    Proxy(u16),
 }
 
 impl std::fmt::Display for TransportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            TransportError::Proxy(0) => write!(f, "proxy: no valid answer to CONNECT"),
+            TransportError::Proxy(s) => write!(f, "proxy refused CONNECT with {s}"),
+            _ => write!(f, "{self:?}"),
+        }
     }
 }
 

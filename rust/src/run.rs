@@ -87,6 +87,7 @@ pub async fn node_dial(
     };
     let opts = crate::multiaddr::DialOptions {
         tokens: p.setup.admin.lock().unwrap().held.clone(),
+        proxy: p.setup.proxy.clone(),
         ..Default::default()
     };
     let sc = crate::multiaddr::connect_addrs_with(addrs, &cfg, &hello, &opts).await?;
@@ -520,8 +521,13 @@ async fn relay_loop(
             ..hello.clone()
         };
         let mut renew = false;
+        let opts = crate::multiaddr::DialOptions {
+            proxy: r.setup.proxy.clone(),
+            ..Default::default()
+        };
         if let Ok(sc) =
-            crate::multiaddr::connect_addrs(std::slice::from_ref(&base), &cfg, &hello).await
+            crate::multiaddr::connect_addrs_with(std::slice::from_ref(&base), &cfg, &hello, &opts)
+                .await
         {
             let conn = crate::rpc::serve_rpc(sc, Some(svc.clone()), rpc());
             crate::admin::track_conn(&r.admin, &conn, "out");

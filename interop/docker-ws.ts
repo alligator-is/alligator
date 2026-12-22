@@ -1,6 +1,7 @@
 /**
  * WebSocket behind a reverse proxy in Docker Desktop (PLANUNG WS.7): nginx with TLS from an own
- * test CA in front of nodes in TS, Go and Rust; the clients may only use port 443.
+ * test CA in front of nodes in TS, Go and Rust; the clients may only use port 443. Clients behind
+ * a forward proxy (WS.7b): Squid lets only CONNECT to port 443 through.
  *
  *   node interop/docker-ws.ts [--debug]
  *
@@ -9,7 +10,7 @@
  *
  * Builds the Go driver for Linux, the Rust driver in `rust:1-alpine` (musl, static; crates from
  * the local Cargo cache, offline), the image `alligator-ws` (node:24-alpine with iproute2,
- * iptables, nginx, openssl, ca-certificates), then runs interop/ws-proxy-net.ts in a privileged
+ * iptables, nginx, squid, openssl, ca-certificates), then runs interop/ws-proxy-net.ts in a privileged
  * container (only for namespaces and iptables; nothing leaves the container) and removes it.
  */
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
@@ -37,7 +38,7 @@ try {
 	sh("docker", ["run", "--rm", "-v", `${root.replace(/[\\/]$/, "")}:/src:ro`, "-v", `${join(homedir(), ".cargo", "registry")}:/host-cargo:ro`, "-v", "alligator-rust-target:/target", "-v", `${stage}:/out`, "rust:1-alpine", "sh", "-c", script], { stdio: "inherit" });
 
 	console.log("Image alligator-ws …");
-	sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables nginx openssl ca-certificates\n" });
+	sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables nginx squid openssl ca-certificates\n" });
 
 	// dereference: in a worktree js/node_modules may be a link to the main checkout
 	for (const p of ["src", "node_modules", "package.json"]) cpSync(join(root, "js", p), join(stage, "js", p), { recursive: true, dereference: true });

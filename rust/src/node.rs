@@ -45,6 +45,8 @@ pub struct NodeSetup {
     pub listen: Vec<String>,
     /// WebSocket addresses from `listen` (SPEC 3.1).
     pub ws_listen: Vec<crate::multiaddr::WsTarget>,
+    /// `proxy` from node.json for the node's own dials (3.1).
+    pub proxy: crate::proxy::ProxySetting,
     /// Own record and record store for `$lookup` (SPEC 2, 7.1).
     pub lookup: Arc<crate::lookup::Lookup>,
     /// Root IDs from `roots` and the own root (8.1; hybrid in profile `pq`).
@@ -234,6 +236,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
             .filter_map(|m| crate::multiaddr::parse_multiaddr(m).ok())
             .filter_map(|b| crate::multiaddr::web_socket_target(&b).ok())
             .collect(),
+        proxy: c.proxy.clone(),
         lookup: {
             // Own record: addresses from announce, otherwise the public ones from listen (11.4)
             let parse = |v: &[String]| -> Vec<Vec<u8>> {

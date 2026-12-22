@@ -737,6 +737,8 @@ func serveWSConn(s *tcpServer, raw net.Conn, tlsCfg *tls.Config, o WSServeOption
 type WSDialOptions struct {
 	// RootCAs for /tls/ws; nil = the certificate store of the system (WS16).
 	RootCAs *x509.CertPool
+	// Proxy as `proxy` in node.json (3.1): nil = from the environment, false = none.
+	Proxy any
 	// Timers shorten ping and dead time (tests).
 	Timers WSTimers
 }
@@ -745,8 +747,7 @@ type WSDialOptions struct {
 // against the system store, ALPN http/1.1), the upgrade, then a byte stream like TCP for
 // the handshake. The upgrade has to finish within HandshakeTimeout.
 func DialWS(ctx context.Context, t WSTarget, o WSDialOptions) (net.Conn, error) {
-	var d net.Dialer
-	raw, err := d.DialContext(ctx, t.Network, t.Address)
+	raw, err := dialTCPVia(ctx, o.Proxy, t.Network, t.Address, !t.TLS)
 	if err != nil {
 		return nil, err
 	}

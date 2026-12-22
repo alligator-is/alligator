@@ -913,6 +913,8 @@ pub struct WsDialOptions {
     pub roots: Option<Vec<CertificateDer<'static>>>,
     /// Shorter ping and dead times (tests).
     pub timers: WsTimers,
+    /// `proxy` as in node.json (3.1); `None` = from the environment.
+    pub proxy: crate::proxy::ProxySetting,
 }
 
 /// TLS settings of the client: ALPN `http/1.1`, the store of the system (WS16) or `roots`.
@@ -959,21 +961,9 @@ pub async fn dial_ws(
     t: &WsTarget,
     o: &WsDialOptions,
 ) -> Result<(BoxStream, Option<SocketAddr>), TransportError> {
-    let addrs: Vec<SocketAddr> = tokio::net::lookup_host((t.host.as_str(), t.port))
-        .await
-        .map_err(|_| TransportError::Handshake)?
-        .filter(|a| t.family.is_none_or(|f| a.is_ipv4() == (f == 4)))
-        .collect();
-    let mut stream = None;
-    for a in addrs {
-        if let Ok(s) = TcpStream::connect(a).await {
-            stream = Some(s);
-            break;
-        }
-    }
-    let tcp = stream.ok_or(TransportError::Handshake)?;
-    crate::transport::tune_tcp(&tcp);
-    let remote = tcp.peer_addr().ok();
+    // directly or through an HTTP proxy (3.1): TLS and the upgrade then run in the tunnel
+    let (tcp, remote) =
+        crate::proxy::dial_tcp_via(&o.proxy, &t.host, t.port, t.family, !t.tls).await?;
     let sock = socket_handle(&tcp);
     let mut s: Io = if t.tls {
         let name = ServerName::try_from(t.host.clone()).map_err(|_| TransportError::Handshake)?;

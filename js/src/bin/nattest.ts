@@ -22,11 +22,13 @@ import { nodeDial, nodeHolePunch, runNode, type RunningNode } from "../run.ts";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const emit = (v: unknown) => process.stdout.write(`${JSON.stringify(v)}\n`);
 
+let lastError = "";
 async function dialRetry(n: RunningNode, peer: string, ma: string, tries: number): Promise<RpcConn | undefined> {
 	for (let i = 0; i < tries; i++) {
 		try {
 			return await nodeDial(n, parsePeerIdText(peer), [parseMultiaddr(ma)]);
-		} catch {
+		} catch (e) {
+			lastError = e instanceof Error ? e.message : String(e);
 			await sleep(200);
 		}
 	}
@@ -37,7 +39,7 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean): P
 	const t0 = Date.now();
 	const conn = await dialRetry(n, peer, ma, Number(process.env.ALLIGATOR_DIAL_TRIES ?? 150)); // until the target's reservation holds
 	if (!conn) {
-		emit({ connected: false });
+		emit({ connected: false, error: lastError, failMs: Date.now() - t0 });
 		return 1;
 	}
 	const out: Record<string, unknown> = { connected: true, connectMs: Date.now() - t0, relayed: ma.includes("/alg-relay/") };

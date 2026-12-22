@@ -101,6 +101,7 @@ func run(args []string) int {
 func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, ma []byte, punch bool) int {
 	t0 := time.Now()
 	var conn *alligator.RPCConn
+	last := ""
 	tries := 150
 	if t := envMs("ALLIGATOR_DIAL_TRIES"); t > 0 {
 		tries = t
@@ -111,10 +112,11 @@ func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, 
 			conn = c
 			break
 		}
+		last = err.Error()
 		time.Sleep(200 * time.Millisecond)
 	}
 	if conn == nil {
-		emit(map[string]any{"connected": false})
+		emit(map[string]any{"connected": false, "error": last, "failMs": time.Since(t0).Milliseconds()})
 		return 1
 	}
 	out := map[string]any{"connected": true, "connectMs": time.Since(t0).Milliseconds(),

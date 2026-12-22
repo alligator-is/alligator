@@ -25,6 +25,9 @@ type NodeSetup struct {
 	Listen []string
 	// WSListen are the WebSocket addresses from listen (SPEC 3.1).
 	WSListen []WSTarget
+	// Proxy is `proxy` from node.json for the node's own dials (3.1): nil = from the
+	// environment, false = none, a string = that URL.
+	Proxy any
 	// Roots are the root IDs from roots and the own root (8.1).
 	Roots [][]byte
 	// Lookup: own record and record store for $lookup (SPEC 2, 7.1); the same as
@@ -224,6 +227,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		Lookup:     lookup,
 		Listen:     listen,
 		WSListen:   wsListen,
+		Proxy:      c.Proxy,
 		Roots:      roots,
 		Path:       n.Path,
 		Authorizer: az,

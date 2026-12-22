@@ -522,6 +522,9 @@ type DialOptions struct {
 	// Tokens presented to a relay (node.relay.connect, 13.3); without them the token refs
 	// of the HELLO.
 	Tokens []TokenBundle
+	// Proxy as `proxy` in node.json (3.1): nil = from the environment, false = none, a
+	// string = that URL.
+	Proxy any
 }
 
 // DialAddrs connects to cfg.Remote over a list of multiaddrs: attempt i starts
@@ -540,8 +543,13 @@ func dialAddrs(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local H
 // addrDialer says how a direct multiaddr is opened: TCP, the local transport or
 // WebSocket (SPEC 2, 3.1); an error if it is not dialable.
 func addrDialer(ctx context.Context, b []byte) (func() (net.Conn, error), error) {
+	return addrDialerVia(ctx, b, nil)
+}
+
+// addrDialerVia is addrDialer with a proxy setting for TCP and WebSocket (3.1).
+func addrDialerVia(ctx context.Context, b []byte, proxy any) (func() (net.Conn, error), error) {
 	if t, err := WebSocketTarget(b); err == nil {
-		return func() (net.Conn, error) { return DialWS(ctx, t, WSDialOptions{}) }, nil
+		return func() (net.Conn, error) { return DialWS(ctx, t, WSDialOptions{Proxy: proxy}) }, nil
 	}
 	network, address, err := DialTarget(b)
 	if err != nil {
@@ -551,14 +559,18 @@ func addrDialer(ctx context.Context, b []byte) (func() (net.Conn, error), error)
 		return func() (net.Conn, error) { return DialLocal(ctx, address) }, nil
 	}
 	return func() (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, network, address)
+		return dialTCPVia(ctx, proxy, network, address, false)
 	}, nil
 }
 
 // DialHelloAddr is DialHello to a direct multiaddr: TCP, local transport or WebSocket.
 func DialHelloAddr(ctx context.Context, b []byte, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
-	dial, err := addrDialer(ctx, b)
+	return DialHelloAddrVia(ctx, b, cfg, local, nil)
+}
+
+// DialHelloAddrVia is DialHelloAddr with a proxy setting as in DialOptions.
+func DialHelloAddrVia(ctx context.Context, b []byte, cfg HandshakeConfig, local Hello, proxy any) (*SecureConn, error) {
+	dial, err := addrDialerVia(ctx, b, proxy)
 	if err != nil {
 		return nil, err
 	}
@@ -567,14 +579,14 @@ func DialHelloAddr(ctx context.Context, b []byte, cfg HandshakeConfig, local Hel
 
 // dialRelay connects over a relay: own connection to it with the tokens for it, then
 // node.relay.connect and the inner handshake.
-func dialRelay(ctx context.Context, base []byte, relay PeerID, cfg HandshakeConfig, local Hello, tokens []TokenBundle) (*SecureConn, error) {
+func dialRelay(ctx context.Context, base []byte, relay PeerID, cfg HandshakeConfig, local Hello, tokens []TokenBundle, proxy any) (*SecureConn, error) {
 	toRelay := cfg
 	toRelay.Remote = relay
 	hello := Hello{Features: local.Features, TokenRefs: local.TokenRefs}
 	if len(tokens) > 0 {
 		hello.TokenRefs = TokenRefsOf(tokens)
 	}
-	sc, err := DialHelloAddr(ctx, base, toRelay, hello)
+	sc, err := DialHelloAddrVia(ctx, base, toRelay, hello, proxy)
 	if err != nil {
 		return nil, err
 	}
@@ -626,9 +638,9 @@ func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, loc
 			var sc *SecureConn
 			var err error
 			if t.base != nil {
-				sc, err = dialRelay(ctx, t.base, t.relay, cfg, local, opts.Tokens)
+				sc, err = dialRelay(ctx, t.base, t.relay, cfg, local, opts.Tokens, opts.Proxy)
 			} else {
-				sc, err = DialHelloAddr(ctx, t.addr, cfg, local)
+				sc, err = DialHelloAddrVia(ctx, t.addr, cfg, local, opts.Proxy)
 			}
 			results <- result{sc, err}
 		}()

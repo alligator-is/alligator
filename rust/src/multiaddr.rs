@@ -8,6 +8,7 @@ use crate::hello::Hello;
 use crate::identity::{PeerId, parse_peer_id, parse_peer_id_text, peer_id_text};
 use crate::local::connect_hello_local;
 use crate::noise::HandshakeConfig;
+use crate::proxy::ProxySetting;
 use crate::relay::relay_connect_owned;
 use crate::rpc::{RpcConfig, serve_rpc};
 use crate::transport::{SecureConn, TransportError, connect_hello};
@@ -521,14 +522,26 @@ pub enum DialError {
     Transport(TransportError),
 }
 
+impl std::fmt::Display for DialError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DialError::Multiaddr(e) => e.fmt(f),
+            DialError::Transport(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for DialError {}
+
 async fn dial_one(
     t: &DialTarget,
     cfg: &HandshakeConfig<'_>,
     local: &Hello,
     tokens: &[TokenBundle],
+    proxy: &ProxySetting,
 ) -> Result<SecureConn, TransportError> {
     let DialTarget::Relay { via, relay } = t else {
-        return dial_direct(t, cfg, local).await;
+        return dial_direct(t, cfg, local, proxy).await;
     };
     // to the relay with the own identity and the tokens for it (PLANUNG U7)
     let to_relay = HandshakeConfig {
@@ -544,7 +557,7 @@ async fn dial_one(
         },
         ..Hello::default()
     };
-    let sc = dial_direct(via, &to_relay, &hello).await?;
+    let sc = dial_direct(via, &to_relay, &hello, proxy).await?;
     let conn = serve_rpc(
         sc,
         None,
@@ -556,18 +569,34 @@ async fn dial_one(
     relay_connect_owned(conn, cfg, local).await
 }
 
-async fn dial_direct(
+/// A direct address: local transport, WebSocket or TCP; TCP and WebSocket through the
+/// HTTP proxy for `proxy` (3.1).
+pub async fn dial_direct(
     t: &DialTarget,
     cfg: &HandshakeConfig<'_>,
     local: &Hello,
+    proxy: &ProxySetting,
 ) -> Result<SecureConn, TransportError> {
     match t {
         DialTarget::Relay { .. } => Err(TransportError::Handshake),
         DialTarget::Local { path } => connect_hello_local(path, cfg, local).await,
         DialTarget::Ws(t) => {
-            let o = crate::websocket::WsDialOptions::default();
+            let o = crate::websocket::WsDialOptions {
+                proxy: proxy.clone(),
+                ..Default::default()
+            };
             crate::transport::connect_hello_with(|| crate::websocket::dial_ws(t, &o), cfg, local)
                 .await
+        }
+        DialTarget::Tcp { host, port, .. }
+            if crate::proxy::proxy_for(proxy, host, *port, false).is_some() =>
+        {
+            let dial = || async {
+                let (s, remote) =
+                    crate::proxy::dial_tcp_via(proxy, host, *port, None, false).await?;
+                Ok((Box::new(s) as crate::transport::BoxStream, remote))
+            };
+            crate::transport::connect_hello_with(dial, cfg, local).await
         }
         DialTarget::Tcp {
             host,
@@ -602,6 +631,8 @@ pub struct DialOptions {
     /// Tokens presented to a relay (`node.relay.connect`, 13.3); without them the token
     /// refs of the HELLO.
     pub tokens: Vec<TokenBundle>,
+    /// `proxy` as in node.json (3.1); `None` = from the environment.
+    pub proxy: ProxySetting,
 }
 
 impl Default for DialOptions {
@@ -609,6 +640,7 @@ impl Default for DialOptions {
         DialOptions {
             delay: HAPPY_EYEBALLS_DELAY,
             tokens: Vec::new(),
+            proxy: None,
         }
     }
 }
@@ -675,7 +707,13 @@ pub async fn connect_addrs_with(
             // start a new attempt: at the beginning, after the offset, or when none is running anymore
             while next < targets.len() && (running.is_empty() || sleep.as_mut().poll(cx).is_ready())
             {
-                running.push(Box::pin(dial_one(&targets[next], cfg, local, tokens)));
+                running.push(Box::pin(dial_one(
+                    &targets[next],
+                    cfg,
+                    local,
+                    tokens,
+                    &opts.proxy,
+                )));
                 next += 1;
                 sleep.as_mut().reset(tokio::time::Instant::now() + delay);
             }

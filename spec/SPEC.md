@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.83)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.84)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -421,7 +421,24 @@ wählen, Browser wählen nur.
   gelten (seit 0.83).
 - **Proxy beim Wählen** (KANN): Native Clients wählen über einen HTTP-Proxy mit
   `CONNECT host:port`, für alle TCP- und WebSocket-Formen; welcher Proxy, sagt `proxy`
-  (11.4).
+  (11.4). Genauer (seit 0.84):
+  - Bei `proxy: null` gilt `HTTPS_PROXY` für TCP und `/tls/ws`, `HTTP_PROXY` für `/ws`,
+    jeweils auch klein geschrieben (groß geht vor). Der Wert ist `http://host[:port]` oder
+    `host[:port]`, ohne Port 80; alles andere (`https://`, Benutzer, Pfad) gilt als kein
+    Proxy.
+  - `NO_PROXY` (auch klein): Einträge durch Komma oder Leerzeichen getrennt; `*` nimmt
+    alles aus, sonst eine IP, ein Präfix `a.b.c.d/n` bzw. `ip6/n` oder ein Name
+    (`example.com` auch mit seinen Unternamen, `.example.com` nur diese), jeweils
+    wahlweise mit `:port`; Groß- und Kleinschreibung zählt nicht.
+  - Loopback (`localhost`, `*.localhost`, 127.0.0.0/8, `::1`) geht nie über einen Proxy.
+  - Der Client sendet `CONNECT host:port HTTP/1.1` mit `Host` gleich dem Ziel; der Host
+    steht wie in der Adresse, ein Name wird nicht selbst aufgelöst. Eine Antwort 2xx
+    öffnet den Tunnel, darin folgen TLS, Upgrade und Noise wie direkt. Jede andere
+    Antwort oder Bytes nach dem Kopf sind ein Fehler, der den Status nennt, ohne
+    weiteres Warten; alles zählt in die 10 s des Handshakes.
+  - Ohne Anmeldung am Proxy. Es gilt für die Verbindungen des Knotens (`node.dial`,
+    Relay) und des Admin-Clients von Befehl und App (dort nur die Umgebung), nicht für
+    Hole Punching und die Rückwahl (13.2).
 - **Browser**: wählt nur `/ws` und `/tls/ws` (auch mit `alg-relay`), von einer
   `https://`-Seite `/ws` nur zu Loopback, und ist nur Initiator. Er hält nur seinen eigenen
   Peer-Schlüssel und Tokens, nie eine Root-Datei, einen Root-Schlüssel oder deren
@@ -4231,6 +4248,12 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.83 → 0.84 (Proxy beim Wählen in allen drei Sprachen, PLANUNG WS.7b)
+
+- **3.1**: Regeln für den HTTP-Proxy beim Wählen: welche Umgebungsvariable für welche
+  Form, Form des Werts, `NO_PROXY`, Loopback immer direkt, `CONNECT` und Fehler bei
+  Ablehnung, wofür es gilt.
 
 ### 0.82 → 0.83 (TLS für WebSocket in allen drei Sprachen, Proxy geprüft, PLANUNG WS.7)
 

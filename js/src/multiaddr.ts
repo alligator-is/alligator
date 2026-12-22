@@ -8,6 +8,7 @@ import { parsePeerId, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { connectHello, close, type Address, type Opener, type SecureConn } from "./transport.ts";
 import { wsOpener } from "./websocket.ts";
+import { proxyFor, type ProxySetting } from "./proxy.ts";
 import type { Hello } from "./hello.ts";
 import { tokenRefsOf } from "./access.ts";
 import type { TokenBundle } from "./authorizer.ts";
@@ -418,10 +419,15 @@ export function isWebSocket(b: Uint8Array): boolean {
 
 /**
  * What `connectHello` dials for a direct address: TCP, local transport or WebSocket
- * (3.1, `/ws` and `/tls/ws`); throws for anything else.
+ * (3.1, `/ws` and `/tls/ws`); throws for anything else. `proxy` as in node.json
+ * (default: from the environment) for TCP and WebSocket.
  */
-export function dialAddress(b: Uint8Array): Address | Opener {
-	return isWebSocket(b) ? wsOpener(webSocketTarget(b)) : dialTarget(b).address;
+export function dialAddress(b: Uint8Array, proxy?: ProxySetting): Address | Opener {
+	if (isWebSocket(b)) return wsOpener(webSocketTarget(b), { proxy });
+	const a = dialTarget(b).address;
+	if (!("host" in a)) return a;
+	const via = proxyFor(proxy, a.host, a.port);
+	return via ? { ...a, proxy: via } : a;
 }
 
 /** Settings for `connectAddrsWith`. */
@@ -432,6 +438,8 @@ export type DialOptions = {
 	signal?: AbortSignal;
 	/** Tokens presented to a relay (`node.relay.connect`, 13.3); without them the token refs of the HELLO. */
 	tokens?: TokenBundle[];
+	/** `proxy` as in node.json (3.1); default: from the environment. */
+	proxy?: ProxySetting;
 };
 
 /**
@@ -446,9 +454,9 @@ export function connectAddrs(addrs: Uint8Array[], cfg: HandshakeConfig, local: O
 }
 
 /** Over a relay: own connection to it with the tokens for it, then `node.relay.connect` and the inner handshake. */
-async function dialRelay(base: Uint8Array, relay: Uint8Array, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, tokens: TokenBundle[], signal: AbortSignal): Promise<SecureConn> {
+async function dialRelay(base: Uint8Array, relay: Uint8Array, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, tokens: TokenBundle[], signal: AbortSignal, proxy?: ProxySetting): Promise<SecureConn> {
 	const hello = { features: local.features, tokenRefs: tokens.length ? tokenRefsOf(tokens) : local.tokenRefs };
-	const at = dialAddress(base);
+	const at = dialAddress(base, proxy);
 	const sc = await connectHello(at, { ...cfg, remote: relay }, hello, undefined, signal);
 	const via = "host" in at ? { host: at.host, port: at.port, relay } : undefined;
 	return relayConnectOwned(serveRpc(sc, undefined, { tokens }), cfg, local, signal, via);
@@ -465,11 +473,11 @@ export function connectAddrsWith(addrs: Uint8Array[], cfg: HandshakeConfig, loca
 	for (const a of addrs) {
 		const r = relayBase(a);
 		if (r) {
-			relayed.push((s) => dialRelay(r.base, r.relay, cfg, local, opts.tokens ?? [], s));
+			relayed.push((s) => dialRelay(r.base, r.relay, cfg, local, opts.tokens ?? [], s, opts.proxy));
 			continue;
 		}
 		try {
-			const t = dialAddress(a);
+			const t = dialAddress(a, opts.proxy);
 			targets.push((s) => connectHello(t, cfg, local, undefined, s));
 		} catch (e) {
 			firstErr ??= e;

@@ -213,6 +213,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 					handshake: setup.handshake,
 					features: BigInt(c.metadata),
 					tokens: () => setup.held,
+					proxy: setup.proxy,
 					rpc: () => nodeCfg.rpc,
 					track: (conn) => {
 						conns.add(conn);
@@ -246,7 +247,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		};
 		const dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
 			const tokens = setup.held;
-			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(), { tokens, ...(signal ? { signal } : {}) });
+			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(), { tokens, proxy: setup.proxy, ...(signal ? { signal } : {}) });
 			return adopt(sc);
 		};
 		// hole punching (13.4, X5): B serves its new connections like incoming ones
