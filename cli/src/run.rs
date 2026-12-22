@@ -2,7 +2,7 @@
 //! (PLANUNG 10.7): starts a node from its configuration with the admin API.
 //!
 //! - `rust` (default): the node runs in this process (`alligator::run::run_node`).
-//! - `node`: Node.js runs `@alligator/core/bin/node` (or `--program`), with the functions and
+//! - `node`: Node.js runs `alligator/bin/node` (or `--program`), with the functions and
 //!   streams of the modules (`--module` implies `node`).
 //! - `go`: the program `alligator-node` (or `--program`), e.g. an own Go program with
 //!   `RunNode`.
@@ -114,7 +114,7 @@ fn run_rust(path: &std::path::Path, io: &mut Io) -> R<()> {
     })
 }
 
-/// Path of the Node.js engine of `@alligator/core`, resolved from the working directory.
+/// Path of the Node.js engine of the npm package `alligator`, resolved from the working directory.
 fn node_engine(io: &Io) -> R<PathBuf> {
     resolve_node_engine(&io.cwd).ok_or_else(|| fail("nodeEngineMissing", p!()))
 }

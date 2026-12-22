@@ -4,7 +4,7 @@ import (
 	"encoding/hex"
 	"strings"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 type maValid struct {

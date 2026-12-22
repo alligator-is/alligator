@@ -11,9 +11,9 @@ Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 | Ordner | Inhalt |
 |---|---|
 | `spec/` | `SPEC.md` (Spezifikation), `PLANUNG.md` (Plan, Befunde, Entscheide), `uebersicht.html`, `vectors/` (Testvektoren) |
-| `js/` | TypeScript-Bibliothek `@alligator/core`, Tests als `*.test.ts` neben dem Code |
-| `go/` | Go-Modul `alligator`, Programme in `go/cmd/` (u. a. `alligator-node`) |
-| `rust/` | Rust-Bibliothek, Crate `alligator`, Tests in `rust/tests/` |
+| `js/` | TypeScript-Bibliothek, npm-Paket `alligator`, Tests als `*.test.ts` neben dem Code |
+| `go/` | Go-Modul `alligator.is/go` (Paket `alligator`), Programme in `go/cmd/` (u. a. `alligator-node`) |
+| `rust/` | Rust-Bibliothek, Crate `alligator-is` (im Code `alligator`), Tests in `rust/tests/` |
 | `cli/` | Befehl `alligator`, Crate `alligator-cli`, Texte de/en in `cli/src/messages.rs` |
 | `ui/` | Desktop-App: React in `ui/src/`, Rust-Teil in `ui/src-tauri/` (Crate `alligator-ui`) |
 | `interop/` | Prüfungen über alle drei Sprachen |
@@ -28,7 +28,7 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 |---|---|
 | Go | `cd go && go test ./...`, Formatierung `gofmt -l .` (muss leer sein) |
 | TypeScript | `cd js && npm run check && npm test` |
-| Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator` (bzw. `-p alligator-cli`, `-p alligator-ui`), dazu `cargo clippy` und `cargo fmt --check` |
+| Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator-is` (bzw. `-p alligator-cli`, `-p alligator-ui`), dazu `cargo clippy` und `cargo fmt --check` |
 | App prüfen | `cd ui && npm run check && npm test` |
 | App bauen | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | Abnahme der App | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); die App darf dabei nicht laufen |
@@ -53,7 +53,7 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
   `README.de.md` und `uebersicht.html` bleiben deutsch; `README.md` ist englisch. Meldungen an
   den Nutzer auf Deutsch.
 - Protokollschlüssel immer englisch. Die Präfixe `admin.` und `node.` bleiben, auch in der Anzeige.
-- Die App ist zweisprachig (de/en, `ui/src/texts.ts`); neue Texte immer in beiden Sprachen.
+- Die App hat sechs Sprachen (`ui/src/texts/de.ts`, `en.ts`, `fr.ts`, `it.ts`, `es.ts`; `de-CH` wird aus dem Deutschen abgeleitet). Neue Texte kommen immer in alle fünf Dateien, in derselben Reihenfolge wie `en.ts`.
   Die App folgt dem Muster Dienste (`defineService`) + Shell mit Arbeitsbereichen + Erweiterungen.
 
 ## Arbeitsweise

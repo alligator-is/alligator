@@ -3,7 +3,7 @@ package main
 import (
 	"strconv"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 type helloJSON struct {

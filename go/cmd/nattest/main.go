@@ -27,7 +27,7 @@ import (
 	"strconv"
 	"time"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 func main() {

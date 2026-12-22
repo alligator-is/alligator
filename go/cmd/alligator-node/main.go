@@ -20,7 +20,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 func fail(text string) {

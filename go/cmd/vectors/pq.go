@@ -5,7 +5,7 @@ import (
 	"crypto/mlkem"
 	"crypto/mlkem/mlkemtest"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 // Vectors for the handshake in profile pq (SPEC 4.1). Computed independently of the flow

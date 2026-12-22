@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { findGuides, GUIDES, TERMS } from "./help.ts"
 import { TEXTS } from "../texts.ts"
 
-test("help: every guide and term has its texts in both languages", () => {
+test("help: every guide and term has its texts in every language", () => {
 	for (const lang of Object.keys(TEXTS) as (keyof typeof TEXTS)[]) {
 		const has = (k: string) => typeof (TEXTS[lang] as Record<string, string>)[k] === "string"
 		for (const g of GUIDES) {

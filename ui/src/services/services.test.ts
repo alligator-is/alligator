@@ -47,12 +47,20 @@ function fakeInvoke() {
 const app = (invoke: Invoke | undefined) =>
 	createAppContainer({ invoke, lang: "de", persist: false })
 
-test("texts: languages, placeholders, both catalogs have the same keys", () => {
+test("texts: languages, placeholders, all catalogs have the same keys", () => {
 	assert.equal(langOf("de-DE"), "de")
 	assert.equal(langOf("en-US"), "en")
+	assert.equal(langOf("fr-CH"), "fr")
+	assert.equal(langOf("it-CH"), "it")
+	assert.equal(langOf("es-419"), "es")
+	assert.equal(langOf("pt-BR"), "en")
 	assert.equal(langOf(undefined), "en")
 	assert.equal(fill("{a} und {b} {c}", { a: 1, b: "x" }), "1 und x {c}")
-	assert.deepEqual(Object.keys(TEXTS.de).sort(), Object.keys(TEXTS.en).sort())
+	const marks = (text: string) => [...text.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort()
+	for (const [lang, catalog] of Object.entries(TEXTS)) {
+		assert.deepEqual(Object.keys(catalog), Object.keys(TEXTS.en), `${lang}: same keys in the same order as en`)
+		for (const [k, v] of Object.entries(TEXTS.en)) assert.deepEqual(marks(catalog[k]!), marks(v), `${lang} ${k}: placeholders`)
+	}
 	const i18n = createI18nService(createSettingsService({ persist: false }), "de")
 	assert.equal(i18n.t("nodes.connect"), "Verbinden")
 	i18n.lang.set("en")

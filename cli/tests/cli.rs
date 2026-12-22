@@ -902,7 +902,7 @@ fn run_node_engine_with_a_module() {
     let node_json = test_node(dir);
     let js = repo_dir().join("js");
 
-    // without --program: @alligator/core/bin/node resolved from the working directory
+    // without --program: alligator/bin/node resolved from the working directory
     let empty = dir.join("empty.ts");
     let bad = cmd(
         &js,

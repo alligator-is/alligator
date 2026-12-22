@@ -34,7 +34,7 @@ try {
 	sh("go", ["build", "-o", join(stage, "nattest-go"), "./cmd/nattest"], { cwd: root + "go", env: { ...process.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" } });
 
 	console.log("Rust-Treiber in rust:1-alpine …");
-	const script = "mkdir -p /usr/local/cargo/registry && cp -r /host-cargo/cache /host-cargo/index /usr/local/cargo/registry/ && cd /src && cargo build --quiet --offline --locked -p alligator --bin nattest --target-dir /target && cp /target/debug/nattest /out/nattest-rust";
+	const script = "mkdir -p /usr/local/cargo/registry && cp -r /host-cargo/cache /host-cargo/index /usr/local/cargo/registry/ && cd /src && cargo build --quiet --offline --locked -p alligator-is --bin nattest --target-dir /target && cp /target/debug/nattest /out/nattest-rust";
 	sh("docker", ["run", "--rm", "-v", `${root.replace(/[\\/]$/, "")}:/src:ro`, "-v", `${join(homedir(), ".cargo", "registry")}:/host-cargo:ro`, "-v", "alligator-rust-target:/target", "-v", `${stage}:/out`, "rust:1-alpine", "sh", "-c", script], { stdio: "inherit" });
 
 	console.log("Image alligator-ws …");

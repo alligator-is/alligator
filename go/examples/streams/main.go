@@ -16,7 +16,7 @@ import (
 	"slices"
 	"strings"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 func seed(b byte) []byte { return bytes.Repeat([]byte{b}, 32) }

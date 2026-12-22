@@ -6,7 +6,10 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use alligator::identity::{Profile, create_identity, peer_id_text};
-use alligator::invite::{Invite, INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, invite_link, invite_sas, invite_sas_text, invite_text};
+use alligator::invite::{
+    INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, Invite, invite_link, invite_sas, invite_sas_text,
+    invite_text,
+};
 use alligator::multiaddr::parse_multiaddr;
 use alligator_ui::deeplink::{forward, is_link, link_arg, register, registered, serve, unregister};
 use alligator_ui::invites::{held_info, invite_inspect, invite_net};
@@ -39,18 +42,41 @@ fn inspect_shows_inviter_flags_and_comparison_number() {
     for profile in [Profile::Pq, Profile::Classic] {
         let (inv, text) = invite(profile, INVITE_CONFIRM | INVITE_MUTUAL, Some("geheim"));
         let b = create_identity(&[8u8; 32], profile).unwrap();
-        let j: J = serde_json::from_str(&invite_inspect(&text, Some(&peer_id_text(&b.peer_id))).unwrap()).unwrap();
+        let j: J =
+            serde_json::from_str(&invite_inspect(&text, Some(&peer_id_text(&b.peer_id))).unwrap())
+                .unwrap();
         assert_eq!(j["peer"], peer_id_text(&inv.peer_id));
-        assert_eq!(j["profile"], if profile == Profile::Pq { "pq" } else { "classic" });
+        assert_eq!(
+            j["profile"],
+            if profile == Profile::Pq {
+                "pq"
+            } else {
+                "classic"
+            }
+        );
         assert_eq!(j["addrs"][0], "/ip4/127.0.0.1/tcp/4100");
         assert_eq!(j["expires"], 1_900_000_000u64);
-        assert_eq!((j["confirm"].as_bool(), j["mutual"].as_bool(), j["device"].as_bool()), (Some(true), Some(true), Some(false)));
+        assert_eq!(
+            (
+                j["confirm"].as_bool(),
+                j["mutual"].as_bool(),
+                j["device"].as_bool()
+            ),
+            (Some(true), Some(true), Some(false))
+        );
         // whether the app key is inside, never the key itself
         assert_eq!(j["net"], true);
         assert!(!j.to_string().contains("geheim"));
-        assert_eq!(j["sas"], invite_sas_text(invite_sas(&inv.code, &inv.peer_id, &b.peer_id)));
+        assert_eq!(
+            j["sas"],
+            invite_sas_text(invite_sas(&inv.code, &inv.peer_id, &b.peer_id))
+        );
         // the same from a link, also in upper case as a QR code gives it, and https with '#'
-        for t in [invite_link(&text), invite_link(&text).to_uppercase(), format!("https://example.org/join#{text}")] {
+        for t in [
+            invite_link(&text),
+            invite_link(&text).to_uppercase(),
+            format!("https://example.org/join#{text}"),
+        ] {
             let k: J = serde_json::from_str(&invite_inspect(&t, None).unwrap()).unwrap();
             assert_eq!(k["peer"], j["peer"]);
             assert!(k["sas"].is_null());
@@ -62,13 +88,23 @@ fn inspect_shows_inviter_flags_and_comparison_number() {
     let (_, text) = invite(Profile::Pq, 0, None);
     // the secret never in the path of an https link
     assert_eq!(bad(&format!("https://example.org/{text}")), "inviteInvalid");
-    assert_eq!(invite_inspect(&text, Some("kein")).unwrap_err().code, "invalidArg");
+    assert_eq!(
+        invite_inspect(&text, Some("kein")).unwrap_err().code,
+        "invalidArg"
+    );
 }
 
 #[test]
 fn new_node_from_an_invitation_takes_key_and_profile() {
-    let (_, text) = invite(Profile::Classic, INVITE_DEVICE | INVITE_MUTUAL, Some("netz-1"));
-    assert_eq!(invite_net(&text).unwrap(), ("netz-1".to_string(), "classic"));
+    let (_, text) = invite(
+        Profile::Classic,
+        INVITE_DEVICE | INVITE_MUTUAL,
+        Some("netz-1"),
+    );
+    assert_eq!(
+        invite_net(&text).unwrap(),
+        ("netz-1".to_string(), "classic")
+    );
     let d = temp("ui-invite-init");
     let path = node_init(&InitInput {
         dir: d.join("b").display().to_string(),
@@ -83,7 +119,12 @@ fn new_node_from_an_invitation_takes_key_and_profile() {
     assert_eq!(cfg["profile"], "classic");
     // without net there is nothing to join
     let (_, plain) = invite(Profile::Pq, 0, None);
-    let e = node_init(&InitInput { dir: d.join("c").display().to_string(), invite: Some(plain), ..Default::default() }).unwrap_err();
+    let e = node_init(&InitInput {
+        dir: d.join("c").display().to_string(),
+        invite: Some(plain),
+        ..Default::default()
+    })
+    .unwrap_err();
     assert_eq!(e.code, "inviteNoNet");
     assert!(!d.join("c").exists());
     let _ = std::fs::remove_dir_all(&d);
@@ -94,7 +135,10 @@ fn held_info_needs_a_valid_ref() {
     let d = temp("ui-held");
     let node = d.join("node.json").display().to_string();
     assert_eq!(held_info(&node, "xyz").unwrap_err().code, "invalidArg");
-    assert_eq!(held_info(&node, &"ab".repeat(16)).unwrap_err().code, "fileUnreadable");
+    assert_eq!(
+        held_info(&node, &"ab".repeat(16)).unwrap_err().code,
+        "fileUnreadable"
+    );
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -102,12 +146,22 @@ fn held_info_needs_a_valid_ref() {
 fn links_from_arguments() {
     let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert_eq!(link_arg(args(&["app.exe", "--autostart"])), None);
-    assert_eq!(link_arg(args(&["app.exe", "alligator://invite/ali1x"])).as_deref(), Some("alligator://invite/ali1x"));
-    assert_eq!(link_arg(args(&["alligator://invite/ali1x"])), None, "the program itself is no link");
+    assert_eq!(
+        link_arg(args(&["app.exe", "alligator://invite/ali1x"])).as_deref(),
+        Some("alligator://invite/ali1x")
+    );
+    assert_eq!(
+        link_arg(args(&["alligator://invite/ali1x"])),
+        None,
+        "the program itself is no link"
+    );
     assert!(is_link("ALLIGATOR://INVITE/ALI1X"));
     assert!(!is_link("alligator://"));
     assert!(!is_link("https://example.org/#ali1x"));
-    assert!(!is_link(&format!("alligator://invite/{}", "a".repeat(3000))));
+    assert!(!is_link(&format!(
+        "alligator://invite/{}",
+        "a".repeat(3000)
+    )));
 }
 
 #[test]
@@ -118,7 +172,10 @@ fn second_start_hands_the_link_to_the_running_app() {
     let (tx, rx) = mpsc::channel();
     serve(&d, move |l| tx.send(l).unwrap()).unwrap();
     assert!(forward(&d, "alligator://invite/ali1a"));
-    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), "alligator://invite/ali1a");
+    assert_eq!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        "alligator://invite/ali1a"
+    );
     // a wrong secret or no link is refused
     let text = std::fs::read_to_string(d.join("instance")).unwrap();
     let port = text.split_whitespace().next().unwrap();

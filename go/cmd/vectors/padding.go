@@ -3,7 +3,7 @@ package main
 import (
 	"encoding/hex"
 
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 type padmeVec struct {
