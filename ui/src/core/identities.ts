@@ -153,8 +153,10 @@ export type ConnectionInfo = {
 	kind: "local" | "network"
 	/** Where it is connected to (path, multiaddrs or host:port). */
 	to: string
-	/** `admin.status` right after connecting. */
+	/** `admin.status` right after connecting (empty if the token does not allow it). */
 	status: Record<string, unknown>
+	/** The token does not allow `admin.status` (403): connected, but without status. */
+	forbidden?: boolean
 }
 
 /** Error of a Tauri command: a code for the text catalog and the parameters. */

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use alligator::admin_client::{
-    AdminAddr, AdminTarget, ConnectError, connect_admin, describe_methods, json_text, local_target,
+    AdminTarget, ConnectError, connect_admin, describe_methods, json_text, local_target,
     parse_arg, parse_network_addr, profile_of_name, ticket_target,
 };
 use alligator::api::{duplex, sink_open, source};
@@ -90,10 +90,8 @@ pub fn resolve(input: &TargetInput) -> Result<Resolved, AppError> {
             let target = local_target(Path::new(node))
                 .map_err(|e| app_error("nodeConfig", &[("text", &e)]))?
                 .ok_or_else(|| app_error("localOff", &[("node", node)]))?;
-            let to = match &target.addr {
-                AdminAddr::Local(p) => p.clone(),
-                _ => node.clone(),
-            };
+            // the node's `node.json`: the app finds the started node by it (rows, stopping, invitations)
+            let to = node.clone();
             Ok(Resolved {
                 target,
                 tokens: vec![],
@@ -130,11 +128,20 @@ pub fn resolve(input: &TargetInput) -> Result<Resolved, AppError> {
             };
             let mut bundles = Vec::new();
             for f in tokens {
-                let text = std::fs::read_to_string(f).map_err(|e| {
-                    app_error("tokenFile", &[("path", f), ("text", &e.to_string())])
-                })?;
+                // a permission as text (`alt1…`, from an invitation or pasted) or the path of a token file
+                let given = f.trim();
+                let text = if given.len() > 4 && given[..4].eq_ignore_ascii_case("alt1") {
+                    given.to_string()
+                } else {
+                    std::fs::read_to_string(given).map_err(|e| {
+                        let shown = if given.chars().count() > 80 { format!("{}…", given.chars().take(80).collect::<String>()) } else { given.to_string() };
+                        app_error("tokenFile", &[("path", &shown), ("text", &e.to_string())])
+                    })?
+                };
                 bundles.push(parse_token_text(&text).ok_or_else(|| {
-                    app_error("tokenFile", &[("path", f), ("text", "invalid token file")])
+                    // never the whole permission in a message: it is a secret
+                    let shown = if given.chars().count() > 24 { format!("{}…", given.chars().take(24).collect::<String>()) } else { given.to_string() };
+                    app_error("tokenFile", &[("path", &shown), ("text", "invalid token")])
                 })?);
             }
             Ok(Resolved {
@@ -257,8 +264,14 @@ pub async fn connect(c: &Connections, input: &TargetInput) -> Result<String, App
             ConnectError::Address(x) => app_error("address", &[("text", &x)]),
             ConnectError::Failed(x) => app_error("connectFailed", &[("to", &r.to), ("text", &x)]),
         })?;
+    // a device invited only to the node's own methods may not read `admin.status`: still connected
+    let mut forbidden = false;
     let status = match invoke_name(&conn, "admin.status", vec![]).await {
         Ok(v) => v,
+        Err(e) if e.code == alligator::rpc::CODE_FORBIDDEN => {
+            forbidden = true;
+            Value::Map(Default::default())
+        }
         // closed right after the handshake: the node did not admit this app (SPEC 8.10, 9.3)
         Err(e) if e.code == alligator::rpc::CODE_CONNECTION_LOST && r.kind == "network" => {
             close_rpc(&conn);
@@ -272,7 +285,7 @@ pub async fn connect(c: &Connections, input: &TargetInput) -> Result<String, App
     let id = c.next.fetch_add(1, Ordering::Relaxed);
     c.open.lock().unwrap().insert(id, conn);
     Ok(format!(
-        "{{\"id\":{id},\"peer\":{},\"kind\":\"{}\",\"to\":{},\"status\":{}}}",
+        "{{\"id\":{id},\"peer\":{},\"kind\":\"{}\",\"to\":{},\"status\":{},\"forbidden\":{forbidden}}}",
         serde_json::Value::String(r.target.peer.clone()),
         r.kind,
         serde_json::Value::String(r.to),

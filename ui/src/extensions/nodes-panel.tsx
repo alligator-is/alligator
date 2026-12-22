@@ -313,12 +313,19 @@ export function NodesPanel() {
 const EMPTY_RUN = createStore<RunNode[]>([])
 const NO_RUN = createStore<number | undefined>(undefined)
 
+/** Tries to connect a node started here (the last one with an error message). */
+const RETRIES = 5
+
 /**
  * Connects nodes the app started as soon as they run (local transport), and closes the connection when
- * such a node stops. Each started node is tried once; a failure stays in the log, without a toast loop.
+ * such a node stops. Each started node is tried a few times (it may not take a connection right after
+ * starting); only the last failure is reported, without a toast loop.
  */
 export function autoConnect(run: IRunService, network: INetworkService, selection?: ISelectionService): IDisposable {
 	const tried = new Set<number>()
+	// a node that has just started may not take the first connection yet: a few more tries, quiet but the last
+	const attempts = new Map<number, number>()
+	const timers = new Set<ReturnType<typeof setTimeout>>()
 	let busy = false
 	const check = () => {
 		if (busy) return
@@ -329,11 +336,17 @@ export function autoConnect(run: IRunService, network: INetworkService, selectio
 		void (async () => {
 			for (const r of due) {
 				tried.add(r.id)
+				const n = (attempts.get(r.id) ?? 0) + 1
+				attempts.set(r.id, n)
 				try {
-					const node = await network.connect({ kind: "local", node: r.path })
+					const node = await network.connect({ kind: "local", node: r.path }, n < RETRIES)
 					if (selection && selection.node.get() === undefined) selection.node.set(node.id)
 				} catch {
-					// reported by the network service
+					// the last try is reported by the network service
+					if (n < RETRIES) {
+						const timer = setTimeout(() => { timers.delete(timer); tried.delete(r.id); check() }, 700 * n)
+						timers.add(timer)
+					}
 				}
 			}
 			for (const c of gone) await network.disconnect(c.id).catch(() => { })
@@ -344,7 +357,7 @@ export function autoConnect(run: IRunService, network: INetworkService, selectio
 	}
 	const off = subscribeAll([run.nodes, network.nodes], check)
 	check()
-	return { dispose: off }
+	return { dispose: () => { off(); timers.forEach(clearTimeout) } }
 }
 
 /** Makes the kept connections again, one after the other, without error messages (a node may be off). */

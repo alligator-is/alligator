@@ -37,6 +37,7 @@ export function NewNode({ onCreated }: { onCreated: (path: string, node?: RunNod
 	const [dir, setDir] = useState("")
 	const [appKey, setAppKey] = useState("")
 	const [profile, setProfile] = useState<"pq" | "classic">("pq")
+	const profileChosen = useRef(false)
 	const [listen, setListen] = useState("")
 	const [roots, setRoots] = useState("")
 	const [from, setFrom] = useState<string>()
@@ -58,7 +59,8 @@ export function NewNode({ onCreated }: { onCreated: (path: string, node?: RunNod
 		void run.readConfig(source.path, true).then((text) => {
 			const c = JSON.parse(text) as { appKey?: string, profile?: string, roots?: unknown[] }
 			if (typeof c.appKey === "string") setAppKey((cur) => cur || c.appKey!)
-			if (c.profile === "classic" || c.profile === "pq") setProfile(c.profile)
+			// the profile only while not chosen by hand (the config arrives later than a quick click)
+			if ((c.profile === "classic" || c.profile === "pq") && !profileChosen.current) setProfile(c.profile)
 			const ids = (c.roots ?? []).map((r) => typeof r === "string" ? r : (r as { id?: string })?.id).filter((x): x is string => !!x)
 			if (ids.length) setRoots((cur) => cur || ids.join(" "))
 			setFrom(nodeName(source.path))
@@ -70,7 +72,7 @@ export function NewNode({ onCreated }: { onCreated: (path: string, node?: RunNod
 			{from ? <Caption1 className={styles.hint}>{t("run.newFrom", { name: from })}</Caption1> : null}
 			<Field label={t("run.dir")} hint={t("run.dirHint")}><PathInput kind="folder" value={dir} placeholder={"C:\\…\\mein-knoten"} onChange={(_, d) => setDir(d.value)} onPick={setDir} /></Field>
 			<Field label={t("run.appKey")} hint={t("run.appKeyHint")}><SecretInput value={appKey} onChange={(_, d) => setAppKey(d.value)} onGenerate={() => setAppKey(randomAppKey())} generateLabel={t("run.appKeyGenerate")} /></Field>
-			<RadioGroup layout="horizontal" value={profile} onChange={(_, d) => setProfile(d.value as "pq" | "classic")}>
+			<RadioGroup layout="horizontal" value={profile} onChange={(_, d) => { profileChosen.current = true; setProfile(d.value as "pq" | "classic") }}>
 				<Radio value="pq" label="pq" />
 				<Radio value="classic" label="classic" />
 			</RadioGroup>

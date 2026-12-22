@@ -99,3 +99,9 @@ test("overview: connections of all nodes added up, aligned at the newest sample"
 	assert.deepEqual(totalSeries({ 1: s(1, 2, 3), 2: s(5, 6) }, [1, 2]), [1, 7, 9])
 	assert.deepEqual(totalSeries({ 1: s(1) }, [2]), [])
 })
+
+test("invitation: addresses of a started node become multiaddrs for the ticket", async () => {
+	const { ticketAddrs } = await import("./invite.ts")
+	assert.deepEqual(ticketAddrs(["127.0.0.1:4101", "[::1]:4101", "0.0.0.0:4101", "[::]:9", "/ip4/10.0.0.2/tcp/7", "host.local:80", "127.0.0.1:4101"]),
+		["/ip4/127.0.0.1/tcp/4101", "/ip6/::1/tcp/4101", "/ip4/10.0.0.2/tcp/7", "/dns/host.local/tcp/80"])
+})

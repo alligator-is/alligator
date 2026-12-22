@@ -17,7 +17,8 @@ import {
 	ShellServiceIdentity, SigningServiceIdentity, type IssuedEntry, type NodeEntry, type RootInfo, type RunNode, type TicketInfo,
 } from "../core/identities.ts"
 import { groups as readGroups } from "../services/admin-forms.ts"
-import { accessRows, DURATIONS, grantable, holderKind, invitationText, type AccessRow } from "../services/invite.ts"
+import { accessRows, DURATIONS, grantable, holderKind, invitationText, type AccessRow, ticketAddrs } from "../services/invite.ts"
+import { samePath } from "../services/node-rows.ts"
 import { LAST_ROOT_KEY, svgDataUrl } from "../services/signing-forms.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -181,8 +182,8 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 				root: root.path, holder: holder.trim(), rights, prefixes: [], groups, expiresMs: Date.now() + days * 86_400_000,
 			})
 			if (name.trim()) nicknames?.set(holder.trim(), name.trim())
-			const started = run?.nodes.get().find((r) => r.path === node!.to)
-			const addrs = (started?.addresses ?? []).filter((a) => !/\/ip4\/0\.0\.0\.0\/|\/ip6\/::\//.test(a))
+			const started = run?.nodes.get().find((r) => samePath(r.path, node!.to))
+			const addrs = ticketAddrs(started?.addresses ?? [])
 			const ticket = await signing.createTicket(node!.to, addrs, false)
 			const config = JSON.parse(await run!.readConfig(node!.to)) as { appKey?: string }
 			setInvite({ text: invitationText({ ticket: ticket.ticket, token: token.token, appKey: config.appKey ?? "" }), warning: ticket.warning })
@@ -208,7 +209,7 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 									<MenuTrigger disableButtonEnhancement><Button>{t("access.myDevices")}</Button></MenuTrigger>
 									<MenuPopover>
 										<MenuList>
-											{own ? <MenuItem icon={<PhoneLaptopRegular />} onClick={() => { setHolder(own.pq); setName(name || t("access.thisApp")) }}>{t("access.thisApp")}</MenuItem> : null}
+											{own ? <MenuItem icon={<PhoneLaptopRegular />} onClick={() => { setHolder(node?.status.profile === "classic" ? own.classic : own.pq); setName(name || t("access.thisApp")) }}>{t("access.thisApp")}</MenuItem> : null}
 											{others.map((n) => (
 												<MenuItem key={n.id} icon={<ServerRegular />} onClick={() => { setHolder(n.peer); setName(name || names[n.peer] || "") }}>
 													{idLabel(n.peer, hidden, names)}

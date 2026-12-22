@@ -83,3 +83,20 @@ export function parseInvitation(text: string): { ticket?: string, tokens: string
 export function holderKind(holder: string, nodePeers: string[]): "device" | "node" {
 	return nodePeers.includes(holder) ? "node" : "device"
 }
+
+/**
+ * Addresses a started node reports (`host:port`, `[v6]:port`) as multiaddrs for its ticket; given
+ * multiaddrs stay; unspecified hosts (0.0.0.0, ::) are left out: nobody can dial them.
+ */
+export function ticketAddrs(addresses: string[]): string[] {
+	const out: string[] = []
+	for (const a of addresses.map((x) => x.trim()).filter(Boolean)) {
+		const m = a.startsWith("/") ? null : /^\[([^\]]+)\]:(\d+)$/.exec(a) ?? /^([^:]+):(\d+)$/.exec(a)
+		const ma = a.startsWith("/") ? a
+			: !m ? undefined
+				: a.startsWith("[") ? `/ip6/${m[1]}/tcp/${m[2]}`
+					: /^\d+\.\d+\.\d+\.\d+$/.test(m[1]!) ? `/ip4/${m[1]}/tcp/${m[2]}` : `/dns/${m[1]}/tcp/${m[2]}`
+		if (ma && !/^\/ip4\/0\.0\.0\.0\/|^\/ip6\/::\//.test(ma) && !out.includes(ma)) out.push(ma)
+	}
+	return out
+}
