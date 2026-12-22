@@ -189,7 +189,7 @@ func handleCall(c *RPCConn, f Frame) bool {
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &callEntry{id: f.ID, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel, input: m.Describe["input"]}
+	e := &callEntry{id: f.ID, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel, input: m.Describe["input"], quiet: m.Quiet}
 	if !c.cfg.SkipOutputCheck {
 		e.item, e.result = m.Describe["item"], m.Describe["result"]
 	}

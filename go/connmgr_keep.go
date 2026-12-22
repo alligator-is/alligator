@@ -1,0 +1,141 @@
+package alligator
+
+// Kept peers of the connection manager (step 4f.5, PLANUNG VM9, VM10, VM18): set up at once,
+// held with node.conn.hold on the preferred connection and set up again after a loss, without
+// anyone asking. Part of connmgr.go.
+//
+// Same in TS (connmgr.ts) and Rust (connmgr.rs).
+
+import (
+	"context"
+	"math"
+	"slices"
+	"time"
+)
+
+// kept is a kept peer (VM9): its hints (from a ticket), the hold on its preferred connection
+// (VM10) and a pending new setup after a loss. All fields belong to manager.kmu.
+type kept struct {
+	peer       PeerID
+	hints      [][]byte
+	hold       *Hold
+	retry      *time.Timer
+	lost       bool
+	connecting bool
+}
+
+// keepStatus is a kept peer in admin.status (VM18): retryInS only with retry (in backoff).
+type keepStatus struct {
+	peer     PeerID
+	state    string
+	retry    bool
+	retryInS uint64
+}
+
+// managerKeep keeps peer connected (VM9): sets it up now and holds it; after a loss again,
+// without anyone asking. hints are dialed first (addresses of a ticket).
+func managerKeep(m *manager, peer PeerID, hints [][]byte) {
+	m.kmu.Lock()
+	if m.keep[peer] != nil {
+		m.kmu.Unlock()
+		return
+	}
+	k := &kept{peer: peer, hints: hints}
+	m.keep[peer] = k
+	m.keepOrder = append(m.keepOrder, k)
+	m.kmu.Unlock()
+	keepTick(m, k)
+}
+
+// managerKept: is peer a kept peer (VM18, keep in admin.peers)?
+func managerKept(m *manager, peer PeerID) bool {
+	m.kmu.Lock()
+	defer m.kmu.Unlock()
+	return m.keep[peer] != nil
+}
+
+// managerKeepStatus is the state of the kept peers for admin.status (VM18): peer, state and
+// seconds until the next try.
+func managerKeepStatus(m *manager) []keepStatus {
+	m.kmu.Lock()
+	ks := slices.Clone(m.keepOrder)
+	m.kmu.Unlock()
+	out := make([]keepStatus, len(ks))
+	for i, k := range ks {
+		out[i] = keepStatus{peer: k.peer, state: peerState(m, k.peer)}
+		if out[i].state == PeerBackoff {
+			if b := waitingFor(m, k.peer); b != nil {
+				out[i].retry = true
+				out[i].retryInS = uint64(max(0, math.Ceil(b.until.Sub(m.now()).Seconds())))
+			}
+		}
+	}
+	return out
+}
+
+// keepTick: what a kept peer needs now, a hold on its preferred connection or a new setup.
+// After a loss without $goaway or an idle close it waits 1 s ±20 % (state table), after a
+// failure or a $goaway for a limit until the waiting time is over (the timer of failed
+// reports then).
+func keepTick(m *manager, k *kept) {
+	p := m.pool
+	key := string(k.peer)
+	m.kmu.Lock()
+	defer m.kmu.Unlock()
+	p.mu.Lock()
+	closed := p.closed
+	_, dialing := p.dialing[key]
+	best := preferred(p, p.conns[key])
+	p.mu.Unlock()
+	if closed || m.keep[k.peer] != k {
+		return
+	}
+	if best != nil {
+		if k.hold == nil || k.hold.Conn != best {
+			if k.hold != nil {
+				k.hold.End()
+			}
+			k.hold = OpenHold(best)
+		}
+		return
+	}
+	// The held connection ended. Lost without $goaway, or closed as idle (a refused hold):
+	// again after 1 s ±20 %. A limit of the other side counts as a failure with a waiting
+	// time, else a peer that closes at once would be dialed without pause. Other reasons
+	// (end, duplicate, direct): at once.
+	if k.hold != nil && (Closed(k.hold.Conn) || GoingAway(k.hold.Conn)) {
+		reason, away := goawayReason(k.hold.Conn)
+		if away && reason == GoawayLimit {
+			failed(m, k.peer, k.hints)
+		} else {
+			k.lost = !away || reason == GoawayIdle
+		}
+		k.hold.End()
+		k.hold = nil
+	}
+	if dialing || k.connecting || k.retry != nil || waitingFor(m, k.peer) != nil {
+		return
+	}
+	if k.lost {
+		k.lost = false
+		k.retry = time.AfterFunc(WithJitter(BackoffMin, m.random), func() {
+			m.kmu.Lock()
+			k.retry = nil
+			m.kmu.Unlock()
+			keepTick(m, k)
+		})
+		return
+	}
+	k.connecting = true
+	go func() {
+		_, err := connectWith(context.Background(), m, k.peer, ConnectOptions{Addrs: k.hints}, m.search)
+		m.kmu.Lock()
+		k.connecting = false
+		// no waiting time from this failure (e.g. a limit): try again in 1 s ±20 %
+		if err != nil && waitingFor(m, k.peer) == nil {
+			k.lost = true
+		}
+		m.kmu.Unlock()
+		keepTick(m, k)
+	}()
+}

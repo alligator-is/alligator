@@ -2,7 +2,9 @@ package alligator
 
 // Using relays (PLANUNG 67 step 4b.4, U1–U8): a node with "relay": {"use": [...]} holds a
 // reservation at each relay while it is not directly reachable, publishes the relay
-// addresses in its record and serves the accepted wishes like incoming connections.
+// addresses in its record and serves the accepted wishes like incoming connections. The
+// connection to the relay comes from the connection manager (PLANUNG 4f.5): an open one of the
+// pool or a new one at the relay's address.
 
 import (
 	"bytes"
@@ -87,17 +89,13 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int) {
 			case <-time.After(ReachTick):
 			}
 		}
-		cfg := n.Setup.Handshake
-		cfg.Remote = relay
-		rpc := rpcFor(n.nc.RPCFunc(), relay) // the own tokens for the relay (PLANUNG EL26)
-		hello := Hello{Features: n.nc.Hello.Features, ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
 		renew := false
-		if sc, err := DialHelloAddrVia(ctx, base, cfg, hello, n.Setup.Proxy); err == nil {
-			conn := ServeRPC(sc, n.svc, rpc)
-			trackRunConnDir(n, conn, "out")
+		// the connection to the relay from the manager, like dialing over it (VM6c)
+		if conn, release, err := managerRelay(ctx, n.mgr, base, relay); err == nil {
 			renew = holdReservation(ctx, n, rec, i, conn)
 			rec.setReserved(i, false)
-			GoawayRPC(conn, GoawayEnd, 0, 0) // gently: connections dialed over it may still run (VM6c)
+			// gently, and only one opened for it: connections dialed over it may still run (VM6c)
+			release()
 		}
 		if renew {
 			wait = RelayRetryMin
@@ -113,7 +111,8 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int) {
 }
 
 // holdReservation serves one reservation until it ends; true if it held and ended normally
-// (after 1 h or replaced), so it is renewed at once.
+// (after 1 h or replaced) or its connection goes away (e.g. a duplicate after 5.2: new wishes
+// over it would get 421), so it is renewed at once, then on the preferred connection.
 func holdReservation(ctx context.Context, n *RunningNode, rec *ownRecord, i int, conn *RPCConn) bool {
 	lctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -129,6 +128,8 @@ func holdReservation(ctx context.Context, n *RunningNode, rec *ownRecord, i int,
 		select {
 		case err := <-done:
 			return errors.Is(err, net.ErrClosed) && rec.admin.Reserved()[i] && ctx.Err() == nil
+		case <-RPCAway(conn):
+			return rec.admin.Reserved()[i] && ctx.Err() == nil
 		case <-t.C:
 			if rec.public() {
 				return false // directly reachable: no relay needed (U3)

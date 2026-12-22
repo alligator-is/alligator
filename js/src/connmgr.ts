@@ -196,8 +196,9 @@ export function managerKeepStatus(m: Manager): Array<{ peer: PeerId; state: Peer
 
 /**
  * What a kept peer needs now: a hold on its preferred connection, or a new setup. After a
- * loss without `$goaway` it waits 1 s ±20 % (state table), after a failure until the
- * waiting time is over (the timer of `failed` reports then).
+ * loss without `$goaway` or an idle close it waits 1 s ±20 % (state table), after a failure
+ * or a `$goaway` for a limit until the waiting time is over (the timer of `failed` reports
+ * then).
  */
 function keepTick(m: Manager, k: Kept): void {
 	if (m.pool.closed || m.keep.get(toHex(k.peer)) !== k) return;
@@ -210,9 +211,15 @@ function keepTick(m: Manager, k: Kept): void {
 		return;
 	}
 	if (k.hold) {
-		// the held connection ended: lost without $goaway (VM8: after 1 s), otherwise at once
-		if (k.hold.conn.closed || goingAway(k.hold.conn)) {
-			k.lost = !goingAway(k.hold.conn);
+		// The held connection ended. Lost without $goaway, or closed as idle (a refused
+		// hold): again after 1 s ±20 %. A limit of the other side counts as a failure with
+		// a waiting time, else a peer that closes at once would be dialed without pause.
+		// Other reasons (end, duplicate, direct): at once.
+		const c = k.hold.conn;
+		if (c.closed || goingAway(c)) {
+			const reason = c.goawayRecv ?? c.goawaySent;
+			if (reason === GOAWAY.limit) failed(m, k.peer, k.hints);
+			else k.lost = reason === undefined || reason === GOAWAY.idle;
 			k.hold.end();
 			k.hold = undefined;
 		}

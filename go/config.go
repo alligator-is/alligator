@@ -36,6 +36,8 @@ type NodeLimits struct {
 	// KeyFetchesPerIP: fetches of the static key (4.1) per IP (IPv6 /64) and minute when
 	// accepting (9.2, PLANUNG Q9).
 	KeyFetchesPerIP int64 `json:"keyFetchesPerIp"`
+	// Holds: open node.conn.hold in the node (PLANUNG VM10); 0 = none.
+	Holds int64 `json:"holds"`
 }
 
 // RootScope is what tokens of a root may do on this node (PLANUNG BR2): method prefixes and
@@ -226,9 +228,10 @@ type NodeConfigFile struct {
 	// blinded ID, Ask searches peers with it. In node.json true (both), false or an object;
 	// missing entries are false, the default is off.
 	MDNS MDNSConfig `json:"mdns"`
-	// Connect: where the connection manager looks for a peer's addresses (PLANUNG VM4):
-	// Pkarr at the relays in pkarr, Lookup with $lookup at connected peers. In node.json
-	// true, false or an object; missing entries are true.
+	// Connect: the connection manager (PLANUNG VM4, VM9, VM19): Pkarr looks at the relays in
+	// pkarr, Lookup asks connected peers with $lookup, Keep lists the peers held all the time.
+	// In node.json true, false or an object; missing entries have their default. false (Off,
+	// kept as false): the manager searches nothing and dials only the application's hints.
 	Connect ConnectConfig `json:"connect"`
 	// Pkarr: pkarr relays (SPEC 2); empty = off (default, 14.2).
 	Pkarr []string `json:"pkarr"`
@@ -318,6 +321,7 @@ var limitRanges = []limitRange{
 	{"dials", 8, 1, 256, func(l *NodeLimits) *int64 { return &l.Dials }},
 	{"dialsPerIp", 10, 1, 1000, func(l *NodeLimits) *int64 { return &l.DialsPerIP }},
 	{"keyFetchesPerIp", 10, 1, 10_000, func(l *NodeLimits) *int64 { return &l.KeyFetchesPerIP }},
+	{"holds", DefaultHolds, 0, 65_536, func(l *NodeLimits) *int64 { return &l.Holds }},
 }
 
 // DefaultNodeLimits are the recommendations from SPEC 9.2.
@@ -353,8 +357,31 @@ type MDNSConfig struct {
 	Ask    bool `json:"ask"`
 }
 
-// ConnectConfig is "connect" in node.json (PLANUNG 71): sources of the connection manager.
+// ConnectConfig is "connect" in node.json (PLANUNG 71, configuration): sources of the
+// connection manager and the kept peers (VM9), each a peer ID in text form (11.2) or a ticket
+// alg1… (2). Off is "connect": false (VM19): no source, no kept peer; checked it stays false.
 type ConnectConfig struct {
-	Pkarr  bool `json:"pkarr"`
-	Lookup bool `json:"lookup"`
+	Off    bool
+	Pkarr  bool
+	Lookup bool
+	Keep   []string
 }
+
+// MarshalJSON writes the checked form: false when off, otherwise the object.
+func (c ConnectConfig) MarshalJSON() ([]byte, error) {
+	if c.Off {
+		return []byte("false"), nil
+	}
+	keep := c.Keep
+	if keep == nil {
+		keep = []string{}
+	}
+	return json.Marshal(struct {
+		Pkarr  bool     `json:"pkarr"`
+		Lookup bool     `json:"lookup"`
+		Keep   []string `json:"keep"`
+	}{c.Pkarr, c.Lookup, keep})
+}
+
+// MaxKeep: at most this many kept peers (PLANUNG VM9).
+const MaxKeep = 16

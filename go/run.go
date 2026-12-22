@@ -53,6 +53,9 @@ type RunOptions struct {
 	DialLoopback bool
 	// MDNSTest: tests only, mDNS by unicast instead of multicast.
 	MDNSTest *MDNSTest
+	// PingAfter: tests only, $ping after this long without a message while calls are open
+	// (0 = 30 s, SPEC 4).
+	PingAfter time.Duration
 }
 
 // MDNSTest is mDNS by unicast for tests: Bind for answering (the port is in
@@ -171,6 +174,8 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 			methods = append(methods, m)
 		}
 	}
+	// holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
+	methods = append(methods, HoldMethods(NewHolds(int(c.Limits.Holds)), HoldID)...)
 	var punch *punchCtx
 	if c.Nat.Punch && len(setup.Listen) > 0 { // hole punching over a relay (13.4, P1)
 		punch = &punchCtx{calls: map[PeerID][]time.Time{}, pending: map[PeerID]punchPending{}}
@@ -202,12 +207,30 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	}, managerOptions{onPeer: opts.OnPeer, now: now, random: opts.Random, seqOf: func(peer PeerID) (uint64, bool) {
 		_, r, ok := GetAddressRecord(setup.Lookup.Book, peer, uint64(now().UnixMilli()))
 		return r.Seq, ok
-	}})
+	}, noSearch: c.Connect.Off}) // "connect": false: no search, only the application's hints (VM19)
+	// kept peers (VM18): keep in admin.peers, their state in admin.status
+	admin.Kept = func(peer PeerID) bool { return managerKept(n.mgr, peer) }
+	if len(c.Connect.Keep) > 0 {
+		admin.Keep = func() []any {
+			var out []any
+			for _, k := range managerKeepStatus(n.mgr) {
+				v := map[string]any{"peer": PeerIDText(k.peer), "state": k.state}
+				if k.retry {
+					v["retryInS"] = k.retryInS
+				}
+				out = append(out, v)
+			}
+			return out
+		}
+	}
 	n.dialLimits = NewDialLimits(int(c.Limits.Dials), int(c.Limits.DialsPerIP), now)
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
 		r.OnHandlerError = opts.OnHandlerError
 		r.SkipOutputCheck = opts.SkipOutputCheck
+		if opts.PingAfter != 0 {
+			r.PingAfter = opts.PingAfter
+		}
 		return r
 	}
 	nc := NodeConfig{
@@ -236,6 +259,16 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	if err := startRunNode(ctx, n, loaded, serve); err != nil {
 		CloseNode(n)
 		return nil, err
+	}
+	// kept peers (VM9): set up now and held; a ticket's addresses are hints
+	for _, k := range c.Connect.Keep {
+		peer, _ := KeepPeer(k)
+		var hints [][]byte
+		if strings.HasPrefix(k, TicketPrefix) {
+			t, _ := ParseTicket(k)
+			hints = t.Addrs
+		}
+		managerKeep(n.mgr, peer, hints)
 	}
 	go func() { // renew tokens of invitations (EL17)
 		t := time.NewTicker(InviteRenewCheck)

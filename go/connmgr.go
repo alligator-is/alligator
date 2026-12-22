@@ -8,7 +8,9 @@ package alligator
 // collects addresses from all sources and dials them in the race with supply (4f.3,
 // discover.go). After a failed setup it waits per peer, 1 s doubled up to 5 min ±20 %, and
 // answers with a *BackoffError without network traffic until then, unless there are new
-// hints (4f.4, VM8). Kept peers (4f.5) follow in a later step.
+// hints (4f.4, VM8). Kept peers (4f.5, VM9, VM10; connmgr_keep.go) are set up at once, held
+// with node.conn.hold and set up again after a loss: after 1 s ±20 %, after $goaway at once,
+// after a failure when the waiting time is over.
 //
 // Same in TS (connmgr.ts) and Rust (connmgr.rs).
 
@@ -75,6 +77,14 @@ type manager struct {
 	// seqOf: seq of the peer's record in the address book, if any (a newer one lifts the
 	// waiting time)
 	seqOf func(PeerID) (uint64, bool)
+	// search addresses (VM4); off with "connect": false: only the application's hints (VM19)
+	search bool
+
+	// kept peers (VM9) in the order of connect.keep; locked before the pool's, bmu and the
+	// connections' locks
+	kmu       sync.Mutex
+	keep      map[PeerID]*kept
+	keepOrder []*kept
 }
 
 // backoffEntry is the waiting time of a peer (VM8): failures in a row, until when, and what
@@ -94,12 +104,14 @@ type managerOptions struct {
 	now    func() time.Time
 	random func() float64
 	seqOf  func(PeerID) (uint64, bool)
+	// noSearch: "connect": false, only the application's hints (VM19)
+	noSearch bool
 }
 
 func newManager(self PeerID, dial func(context.Context, PeerID, [][]byte, bool) (*RPCConn, error), o managerOptions) *manager {
 	noDial := func(context.Context, PeerID) (*RPCConn, error) { return nil, ErrNoAddress }
 	m := &manager{pool: NewPool(self, noDial, 0), dial: dial, onPeer: o.onPeer, states: map[PeerID]string{}, outer: map[*RPCConn]*outerConn{},
-		backoff: map[PeerID]*backoffEntry{}, now: o.now, random: o.random, seqOf: o.seqOf}
+		backoff: map[PeerID]*backoffEntry{}, now: o.now, random: o.random, seqOf: o.seqOf, search: !o.noSearch, keep: map[PeerID]*kept{}}
 	if m.now == nil {
 		m.now = time.Now
 	}
@@ -141,7 +153,7 @@ func failed(m *manager, peer PeerID, hints [][]byte) {
 	}
 	delay := BackoffDelay(b.failures, m.random)
 	b.until = m.now().Add(delay)
-	// report idle once the waiting time is over (without kept peers nothing else happens)
+	// report idle once the waiting time is over; a kept peer then sets up again (VM9)
 	b.timer = time.AfterFunc(delay+time.Millisecond, func() { report(m, peer) })
 	m.backoff[peer] = b
 }
@@ -193,8 +205,14 @@ func peerState(m *manager, peer PeerID) string {
 	return PeerIdle
 }
 
-// report tells OnPeer a changed state; one at a time.
+// report tells OnPeer a changed state; one at a time. A kept peer looks whether it must act.
 func report(m *manager, peer PeerID) {
+	m.kmu.Lock()
+	k := m.keep[peer]
+	m.kmu.Unlock()
+	if k != nil {
+		go keepTick(m, k)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := peerState(m, peer)
@@ -234,7 +252,7 @@ func managerAdd(m *manager, c *RPCConn) {
 // for a setup already running or collects addresses and dials once (VM3). Fails with
 // ErrNoAddress when no source knows an address.
 func managerConnect(ctx context.Context, m *manager, peer PeerID, o ConnectOptions) (*RPCConn, error) {
-	return connectWith(ctx, m, peer, o, true)
+	return connectWith(ctx, m, peer, o, m.search)
 }
 
 func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions, search bool) (*RPCConn, error) {
@@ -378,6 +396,16 @@ func managerClose(m *manager) {
 		b.timer.Stop()
 	}
 	m.bmu.Unlock()
+	m.kmu.Lock()
+	for _, k := range m.keepOrder {
+		if k.retry != nil {
+			k.retry.Stop()
+		}
+		if k.hold != nil {
+			k.hold.End()
+		}
+	}
+	m.kmu.Unlock()
 	all := PoolAll(p)
 	for _, c := range all {
 		GoawayRPC(c, GoawayEnd, 0, CloseNodeWait)

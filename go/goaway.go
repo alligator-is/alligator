@@ -26,7 +26,10 @@ func SendGoaway(c *RPCConn, reason uint64) {
 		c.mu.Unlock()
 		return
 	}
-	c.goawaySent = true
+	c.goawaySent, c.sentReason = true, reason
+	if !c.goawayRecv {
+		goneAway(c)
+	}
 	hook := goingAwayHook(c, !c.goawayRecv)
 	c.mu.Unlock()
 	hook()
@@ -60,6 +63,16 @@ func GoingAway(c *RPCConn) bool {
 	return c.goawaySent || c.goawayRecv
 }
 
+// goawayReason is the reason of the other side's $goaway, else of the own one, if any.
+func goawayReason(c *RPCConn) (uint64, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.goawayRecv {
+		return c.recvReason, true
+	}
+	return c.sentReason, c.goawaySent
+}
+
 // GoawayReceived returns the reason of the other side's $goaway, if it came.
 func GoawayReceived(c *RPCConn) (uint64, bool) {
 	c.mu.Lock()
@@ -86,10 +99,20 @@ func onGoaway(c *RPCConn, args []any) {
 		return
 	}
 	c.goawayRecv, c.recvReason = true, reason
+	if !c.goawaySent {
+		goneAway(c)
+	}
 	hook := goingAwayHook(c, !c.goawaySent)
 	c.mu.Unlock()
 	hook()
 	startClosing(c, 0, 0)
+}
+
+// goneAway: the first $goaway of either side (c.mu is locked). The connection counts as
+// draining at once, so whoever wakes on RPCAway no longer gets it as the preferred one (5.2).
+func goneAway(c *RPCConn) {
+	c.drain = true
+	close(c.away)
 }
 
 // goingAwayHook returns OnGoingAway if first (c.mu is locked), otherwise nothing to do.

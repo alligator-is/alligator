@@ -250,6 +250,12 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if err != nil {
 		return nil, err
 	}
+	// not the own peer ID in connect.keep (PLANUNG VM9); the checker alone does not know it
+	for i, k := range c.Connect.Keep {
+		if p, err := KeepPeer(k); err == nil && p == id.PeerID {
+			return nil, fmt.Errorf("connect.keep[%d]: the own peer ID (format)", i)
+		}
+	}
 	az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: []byte(id.PeerID), Roots: n.Roots, Access: n.Access,
 		Limits: &AuthorizerLimits{Facts: int(l.DatalogFacts), Iterations: int(l.DatalogIterations), TimeMs: int(l.DatalogTimeMs),
 			TokenSize: int(l.TokenSize), TokenBlocks: int(l.TokenBlocks), TokensPerPeer: int(l.TokensPerPeer)},

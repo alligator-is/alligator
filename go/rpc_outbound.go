@@ -42,11 +42,11 @@ func notifyID(ctx context.Context, c *RPCConn, method uint64, args []any) error 
 // openCall assigns an ID and sends CALL. The responder first waits until the
 // send block is lifted (B7); at most MaxOutbound own calls are open (6.5).
 func openCall(ctx context.Context, c *RPCConn, method uint64, kind uint8, args []any) (*callEntry, error) {
-	return openCallWith(ctx, c, method, kind, args, true)
+	return openCallWith(ctx, c, method, kind, args, true, false)
 }
 
-// openCallWith: slot = false only for $ping.
-func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, args []any, slot bool) (*callEntry, error) {
+// openCallWith: slot = false only for $ping; quiet for a hold (no $ping for it, VM10).
+func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, args []any, slot, quiet bool) (*callEntry, error) {
 	if args == nil {
 		args = []any{}
 	}
@@ -84,7 +84,7 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 	for c.out[id] != nil {
 		id += 2 // prefer the smallest free ID (SPEC 6.1)
 	}
-	e := &callEntry{id: id, st: NewCallState(false, kind, id), changed: make(chan struct{}), noSlot: !slot}
+	e := &callEntry{id: id, st: NewCallState(false, kind, id), changed: make(chan struct{}), noSlot: !slot, quiet: quiet}
 	c.out[id] = e
 	c.mu.Unlock()
 	send(c, Frame{Type: FrameCall, ID: id, Method: method, Args: args})
