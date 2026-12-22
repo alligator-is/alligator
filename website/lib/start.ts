@@ -69,8 +69,8 @@ const RUST_OUTPUT = ['Text("Hello, world!")', "Int(1)", "Int(2)", "Int(3)", 'Tex
 export const CLI = {
 	module: findExample("methods-typescript")?.code?.text ?? "",
 	start: [
-		"alligator root init --file root.root",
-		"alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --root root.root.id",
+		"alligator root init --file my-net.root",
+		"alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --root my-net.root.id",
 		"npm install alligator",
 		"alligator run node.json --module methods.ts",
 	].join("\n"),

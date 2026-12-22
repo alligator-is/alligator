@@ -18,8 +18,8 @@ export const EXAMPLES: Example[] = [
 		code: {
 			label: "Shell",
 			text: [
-				"alligator root init --file root.root",
-				"alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --root root.root.id",
+				"alligator root init --file my-net.root",
+				"alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --root my-net.root.id",
 				"alligator run node.json",
 			].join("\n"),
 		},

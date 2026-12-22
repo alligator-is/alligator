@@ -64,10 +64,10 @@ function save(lang: string, code: string, entries: Record<string, string>, order
 function fixed(text: string): string[] {
 	const parts = [
 		...text.matchAll(/```[\s\S]*?```/g),
-		...text.replace(/```[\s\S]*?```/g, "").matchAll(/`[^`\n]+`/g),
+		...text.replace(/```[\s\S]*?```/g, "").matchAll(/`[^`]+`/g),
 		...text.matchAll(/\bSPEC \d+(?:\.\d+)*/g),
 		...text.matchAll(/\]\(([^)]*)\)/g),
-	].map((m) => m[0])
+	].map((m) => m[0].replace(/\s+/g, " "))
 	return parts.sort()
 }
 

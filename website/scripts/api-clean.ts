@@ -48,7 +48,7 @@ function cleanText(text: string): string {
 		})
 		// Outside a parenthesis: "Constants of 13.5 and PLANUNG L6.", "The IDs from PLANUNG EL21."
 		.replace(/\s+(?:and|from|of|in|see)\s+PLANUNG\s+[A-Za-z0-9.–-]+?(?=[.,;:]?(?:\s|$))/g, "")
-		.replace(/ +([.,;:])/g, "$1")
+		.replace(/ +([.,;:])(?=\s|$)/g, "$1")
 }
 
 /** A comment without its references to the planning; code blocks stay as they are. */
