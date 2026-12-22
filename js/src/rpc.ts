@@ -235,6 +235,8 @@ export type RpcConn = {
 	goawaySent?: number;
 	/** Reason of the other side's `$goaway`, once received: no new own calls here. */
 	goawayRecv?: number;
+	/** Called once when one side says `$goaway` (for the connection manager, VM13). */
+	onGoingAway?: () => void;
 	/** The write side is closed (graceful close): nothing more goes out. */
 	ended: boolean;
 	/** Encoded frames produced in the same tick (bundling, SPEC 5). */
@@ -444,9 +446,9 @@ export function openCalls(c: RpcConn): number {
  * calls the other side still sends over this connection before it has switched
  * over itself.
  */
-export function drainRpc(c: RpcConn, graceMs = DEFAULT_DRAIN_GRACE_MS): void {
+export function drainRpc(c: RpcConn, graceMs = DEFAULT_DRAIN_GRACE_MS, reason: number = GOAWAY.duplicate): void {
 	if (c.closed || c.draining) return;
-	void goawayRpc(c, GOAWAY.duplicate, { graceMs });
+	void goawayRpc(c, reason, { graceMs });
 }
 
 /** Reasons of `$goaway` (PLANUNG VM11); unknown ones count like `end`. */
@@ -455,7 +457,9 @@ export const GOAWAY = { end: 0, idle: 1, duplicate: 2, limit: 3, direct: 4 } as 
 /** Sends `$goaway` once (NOTIFY to ID 7): from now on CALLs of the other side get `421`. */
 export function sendGoaway(c: RpcConn, reason: number): void {
 	if (c.closed || c.ended || c.goawaySent !== undefined) return;
+	const first = c.goawayRecv === undefined;
 	c.goawaySent = reason;
+	if (first) c.onGoingAway?.();
 	const f: Frame = { type: "notify", method: METHOD.goaway, args: [reason] };
 	// the responder sends nothing of its own before the initiator is live (B7)
 	if (mayInitiate(c.sc)) sendFrame(c, f);
@@ -479,27 +483,37 @@ function startClosing(c: RpcConn, graceMs: number, maxWaitMs?: number): void {
 	if (c.closed) return;
 	c.draining = true;
 	if (c.drainTimer) {
-		if (maxWaitMs === undefined) return;
+		if (maxWaitMs === undefined) {
+			// already watched: after $goaway on both sides with nothing open, at once
+			if (openCalls(c) === 0 && c.goawaySent !== undefined && c.goawayRecv !== undefined) void closeRpcGracefully(c);
+			return;
+		}
 		clearInterval(c.drainTimer); // a deadline replaces the watch without one
 	}
 	const start = Date.now();
 	c.last = start;
+	const check = (): boolean => {
+		const quiet = openCalls(c) === 0 && (c.goawayRecv !== undefined || Date.now() - c.last >= graceMs);
+		if (!quiet && !(maxWaitMs !== undefined && Date.now() - start >= maxWaitMs)) return false;
+		clearInterval(c.drainTimer);
+		void closeRpcGracefully(c);
+		return true;
+	};
 	c.drainTimer = setInterval(() => {
 		if (c.closed) return clearInterval(c.drainTimer);
-		const quiet = openCalls(c) === 0 && (c.goawayRecv !== undefined || Date.now() - c.last >= graceMs);
-		if (quiet || (maxWaitMs !== undefined && Date.now() - start >= maxWaitMs)) {
-			clearInterval(c.drainTimer);
-			void closeRpcGracefully(c);
-		}
+		check();
 	}, Math.max(5, Math.min(graceMs, maxWaitMs ?? graceMs) / 4));
 	c.drainTimer.unref?.();
+	check(); // both sides said $goaway and nothing is open: at once
 }
 
 /** The other side goes away (VM11): no new own calls here; close once nothing is open. */
 function onGoaway(c: RpcConn, args: Value[]): void {
 	if (c.goawayRecv !== undefined) return;
 	const r = args[0];
+	const first = c.goawaySent === undefined;
 	c.goawayRecv = typeof r === "number" ? r : typeof r === "bigint" ? Number(r) : GOAWAY.end;
+	if (first) c.onGoingAway?.();
 	for (const w of c.waiters.splice(0)) w(); // calls waiting for a slot fail with 421
 	startClosing(c, DEFAULT_DRAIN_GRACE_MS);
 }

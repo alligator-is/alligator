@@ -1,0 +1,180 @@
+// Connection manager in the node (step 4f.2, PLANUNG VM1, VM2, VM6b, VM6c, VM21).
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, connect as tcpConnect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import type { TokenBundle } from "./authorizer.ts";
+import type { PeerState } from "./connmgr.ts";
+import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
+import { parseMultiaddr } from "./multiaddr.ts";
+import { heldDir, saveHeld } from "./node.ts";
+import { relayedConn } from "./pool.ts";
+import { createRoot, issueToken, rootIdText } from "./roots.ts";
+import type { RpcConn } from "./rpc.ts";
+import { nodeCall, nodeConnect, nodeConns, nodeDial, runNode, type RunningNode } from "./run.ts";
+
+type T = { after: (f: () => void | Promise<void>) => void };
+const seed = (b: number) => new Uint8Array(32).fill(b);
+const root = createRoot(seed(7), "classic");
+const EXP = new Date(Date.now() + 30 * 86_400_000);
+const peerOf = (s: number): PeerId => createIdentity(seed(s), "classic").peerId;
+
+async function token(holder: number, rights: string[]): Promise<TokenBundle> {
+	return (await issueToken(root, { holder: peerOf(holder), rights, expires: EXP })) as TokenBundle;
+}
+
+async function node(t: T, own: number, json: Record<string, unknown> = {}, rights: string[] = ["echo"], onPeer?: (p: PeerId, s: PeerState) => void): Promise<RunningNode> {
+	const dir = mkdtempSync(join(tmpdir(), "alligator-connmgr-"));
+	writeFileSync(join(dir, "node.seed"), own.toString(16).padStart(2, "0").repeat(32) + "\n");
+	if (rights.length) saveHeld(heldDir(join(dir, "node.json")), await token(own, rights));
+	writeFileSync(join(dir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, roots: [rootIdText(root.rootId)], limits: { datalogTimeMs: 1000 }, ...json }));
+	const n = await runNode(join(dir, "node.json"), { methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }], ...(onPeer ? { onPeer } : {}) });
+	t.after(async () => {
+		await n.close();
+		rmSync(dir, { recursive: true, force: true });
+	});
+	return n;
+}
+
+const addrOf = (n: RunningNode) => parseMultiaddr(`/ip4/127.0.0.1/tcp/${n.addresses[0]!.split(":")[1]}`);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function until(what: string, cond: () => boolean, ms = 5000): Promise<void> {
+	for (const end = Date.now() + ms; !cond(); ) {
+		if (Date.now() > end) assert.fail(what);
+		await sleep(10);
+	}
+}
+
+/** TCP proxy in front of a node that counts the connections (one dial = one connection). */
+async function countingProxy(t: T, n: RunningNode): Promise<{ addr: Uint8Array; count: () => number }> {
+	let count = 0;
+	const port = Number(n.addresses[0]!.split(":")[1]);
+	const socks = new Set<Socket>();
+	const server = createServer((s) => {
+		count++;
+		const up = tcpConnect(port, "127.0.0.1");
+		socks.add(s).add(up);
+		s.pipe(up).pipe(s);
+		s.on("error", () => up.destroy());
+		up.on("error", () => s.destroy());
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	t.after(() => {
+		for (const s of socks) s.destroy();
+		server.close();
+	});
+	const p = (server.address() as { port: number }).port;
+	return { addr: parseMultiaddr(`/ip4/127.0.0.1/tcp/${p}`), count: () => count };
+}
+
+test("concurrent nodeConnect to the same peer dial once (VM3)", async (t) => {
+	const b = await node(t, 2);
+	const states: PeerState[] = [];
+	const a = await node(t, 3, {}, ["echo"], (_p, s) => states.push(s));
+	const proxy = await countingProxy(t, b);
+	const cs = await Promise.all(Array.from({ length: 5 }, () => nodeConnect(a, b.peerId, { addrs: [proxy.addr] })));
+	assert.ok(cs.every((c) => c === cs[0]), "the same connection");
+	assert.equal(proxy.count(), 1, "one dial");
+	assert.deepEqual(states, ["connecting", "direct"]);
+	// later: the open one, without dialing; nodeCall over it
+	assert.equal(await nodeConnect(a, b.peerId), cs[0]);
+	assert.equal(await nodeCall(a, b.peerId, "echo", ["hi"]), "hi");
+	assert.equal(proxy.count(), 1);
+	// no connection and no hint: an error without network traffic
+	await assert.rejects(nodeConnect(a, peerOf(9)), /no address/);
+});
+
+test("both sides dial each other at the same time and keep the same one (5.2)", async (t) => {
+	const a = await node(t, 2);
+	const b = await node(t, 3);
+	const [ca, cb] = await Promise.all([nodeDial(a, b.peerId, [addrOf(b)]), nodeDial(b, a.peerId, [addrOf(a)])]);
+	assert.ok(ca && cb);
+	await until("one connection left on both sides", () => nodeConns(a, b.peerId).length === 1 && nodeConns(b, a.peerId).length === 1);
+	const [x] = nodeConns(a, b.peerId);
+	const [y] = nodeConns(b, a.peerId);
+	assert.equal(x!.sc.socket.localPort, y!.sc.socket.remotePort, "the same connection");
+	// it is the one the smaller peer ID dialed (5.2)
+	const smaller = Buffer.compare(Buffer.from(a.peerId), Buffer.from(b.peerId)) < 0 ? x! : y!;
+	assert.equal(smaller.sc.initiator, true);
+	assert.equal(await nodeCall(a, b.peerId, "echo", [1]), 1);
+});
+
+/** Relay R, target B with a reservation at R; returns the relay address of B. */
+async function relayed(t: T, targets: number[]): Promise<{ r: RunningNode; ts: RunningNode[]; relayAddr: string }> {
+	const r = await node(t, 20, { relay: { serve: true } }, []);
+	const relayAddr = `/ip4/127.0.0.1/tcp/${r.addresses[0]!.split(":")[1]}/alg-relay/${r.peer}`;
+	const ts: RunningNode[] = [];
+	for (const s of targets) ts.push(await node(t, s, { relay: { use: [relayAddr] } }, ["node.relay.reserve", "node.relay.accept", "echo"]));
+	return { r, ts, relayAddr };
+}
+
+async function dialRelayed(a: RunningNode, b: RunningNode, relayAddr: string): Promise<RpcConn> {
+	for (let i = 0; ; i++) {
+		try {
+			return await nodeDial(a, b.peerId, [parseMultiaddr(`${relayAddr}`)]);
+		} catch (e) {
+			if (i > 100) throw e;
+			await sleep(50); // until the reservation holds
+		}
+	}
+}
+
+test("a direct connection wins over one through a relay on both sides (VM6b)", async (t) => {
+	const { ts, relayAddr } = await relayed(t, [31]);
+	const b = ts[0]!;
+	const a = await node(t, 32, {}, ["node.relay.connect", "echo"]);
+	const viaRelay = await dialRelayed(a, b, relayAddr);
+	assert.ok(relayedConn(viaRelay));
+	assert.equal(await nodeCall(a, b.peerId, "echo", ["r"]), "r");
+	await until("B sees it over the relay", () => nodeConns(b, a.peerId).some(relayedConn));
+	const direct = await nodeDial(a, b.peerId, [addrOf(b)]);
+	assert.equal(await nodeConnect(a, b.peerId), direct, "A prefers the direct one");
+	await until("the relayed one closes", () => viaRelay.closed);
+	assert.equal(viaRelay.goawaySent ?? viaRelay.goawayRecv, 4, "reason 4: direct");
+	await until("B keeps only the direct one", () => nodeConns(b, a.peerId).length === 1 && !relayedConn(nodeConns(b, a.peerId)[0]!));
+	assert.equal(await nodeCall(a, b.peerId, "echo", ["d"]), "d");
+});
+
+test("two dials over the same relay open one connection to it (VM6c)", async (t) => {
+	const { r, ts, relayAddr } = await relayed(t, [31, 33]);
+	const a = await node(t, 32, {}, ["node.relay.connect", "echo"]);
+	const c1 = await dialRelayed(a, ts[0]!, relayAddr);
+	const c2 = await dialRelayed(a, ts[1]!, relayAddr);
+	assert.equal(await nodeCall(a, ts[0]!.peerId, "echo", [1]), 1);
+	assert.equal(await nodeCall(a, ts[1]!.peerId, "echo", [2]), 2);
+	assert.equal(nodeConns(r, a.peerId).length, 1, "one connection from A at the relay");
+	assert.equal(nodeConns(a, r.peerId).length, 1);
+	// the inner ones end: the connection to the relay, opened for them, closes too
+	c1.sc.socket.destroy();
+	c2.sc.socket.destroy();
+	await until("the connection to the relay closes", () => nodeConns(a, r.peerId).length === 0);
+});
+
+test("a dialed connection stays open in closed mode without a further call (VM21)", async (t) => {
+	// B holds no tokens: A has nothing to fetch from it
+	const b = await node(t, 2, { limits: { datalogTimeMs: 1000, admissionS: 1 } }, []);
+	// without NAT help A sends no node.nat.observed of its own; in TS A still polls the
+	// revocations at once, so in TS the check holds also without VM21
+	const a = await node(t, 3, { nat: false });
+	const c = await nodeDial(a, b.peerId, [addrOf(b)]);
+	await sleep(2500);
+	assert.equal(c.closed, false, "still open after the deadline of 1 s");
+	assert.equal(await nodeCall(a, b.peerId, "echo", ["late"]), "late");
+});
+
+test("onPeer reports closing and idle after $goaway (VM2)", async (t) => {
+	const b = await node(t, 2);
+	const states: string[] = [];
+	const a = await node(t, 3, {}, ["echo"], (p, s) => states.push(`${peerIdText(p) === b.peer ? "b" : "?"}:${s}`));
+	const c = await nodeConnect(a, b.peerId, { addrs: [addrOf(b)] });
+	await nodeConnect(b, a.peerId).then((x) => x.closed); // B has it too
+	const bs = nodeConns(b, a.peerId)[0]!;
+	const { goawayRpc, GOAWAY } = await import("./rpc.ts");
+	await goawayRpc(bs, GOAWAY.idle);
+	await until("A closed", () => c.closed);
+	await until("idle reported", () => states.at(-1) === "b:idle");
+	assert.deepEqual(states, ["b:connecting", "b:direct", "b:closing", "b:idle"]);
+});

@@ -2,8 +2,8 @@
  * Connections per peer ID (Phase 2, step 2.6; SPEC 5.2 and 9.2).
  *
  * A pool holds all connections of a node, own and accepted ones. Per peer exactly
- * one is preferred: the one whose initiator has the bytewise smaller peer ID
- * (SPEC 5.2). Both sides compute this the same way without coordinating. New calls
+ * one is preferred: a direct one before one over a relay (PLANUNG VM6b), then the one
+ * whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating. New calls
  * go over the preferred one; every other one is drained (`drainRpc`) and closes as soon
  * as it has no open calls left. Concurrent `poolGet` to the same peer dial
  * only once.
@@ -14,7 +14,8 @@
  */
 import { toHex } from "./bytes.ts";
 import type { PeerId } from "./identity.ts";
-import { closeRpc, DEFAULT_DRAIN_GRACE_MS, drainRpc, type RpcConn } from "./rpc.ts";
+import { isRelayed } from "./relay.ts";
+import { closeRpc, DEFAULT_DRAIN_GRACE_MS, drainRpc, GOAWAY, type RpcConn } from "./rpc.ts";
 
 export type Pool = {
 	self: PeerId;
@@ -46,14 +47,24 @@ function smallerInitiated(pool: Pool, c: RpcConn): boolean {
 	return compareBytes(initiator, other) < 0;
 }
 
+/** Does the connection run over a relay? Both sides know it, without an IP address (VM6b). */
+export function relayedConn(c: RpcConn): boolean {
+	return isRelayed(c.sc.socket);
+}
+
 /**
- * The preferred connection among the open ones that are not being drained: the one per
- * SPEC 5.2; if there are several with the same initiator (reconnect), the newest.
+ * The preferred connection among the open ones that are not being drained: a direct one
+ * before one over a relay (PLANUNG VM6b), then the one per SPEC 5.2; if there are several
+ * with the same initiator (reconnect), the newest.
  */
 function preferred(list: RpcConn[], pool: Pool): RpcConn | undefined {
 	let best: RpcConn | undefined;
 	for (const c of list) {
 		if (c.closed || c.draining) continue;
+		if (best && relayedConn(c) !== relayedConn(best)) {
+			if (!relayedConn(c)) best = c;
+			continue;
+		}
 		if (!best || smallerInitiated(pool, c) || !smallerInitiated(pool, best)) best = c;
 	}
 	return best;
@@ -68,7 +79,8 @@ function settle(pool: Pool, key: string): void {
 	}
 	pool.conns.set(key, list);
 	const best = preferred(list, pool);
-	if (best) for (const c of list) if (c !== best) drainRpc(c, pool.drainGraceMs);
+	// over a relay against a direct one: reason 4 (VM11), otherwise 2
+	if (best) for (const c of list) if (c !== best) drainRpc(c, pool.drainGraceMs, relayedConn(c) && !relayedConn(best) ? GOAWAY.direct : GOAWAY.duplicate);
 }
 
 /** Adds a connection (own or accepted); required: the peer ID is known. */
@@ -120,6 +132,11 @@ export async function poolGet(pool: Pool, peer: PeerId): Promise<RpcConn> {
 /** All open connections to the peer (for tests and tools). */
 export function poolConns(pool: Pool, peer: PeerId): RpcConn[] {
 	return (pool.conns.get(toHex(peer)) ?? []).filter((c) => !c.closed);
+}
+
+/** All open connections of the pool. */
+export function poolAll(pool: Pool): RpcConn[] {
+	return [...pool.conns.values()].flat().filter((c) => !c.closed);
 }
 
 /** Closes all connections; later `poolAdd` close immediately. */
