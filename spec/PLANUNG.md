@@ -3866,8 +3866,8 @@ Gemeinsam in allen drei Sprachen:
   „dauerhafte Peer“.
 - **Hole Punching** nur auf Aufruf der Anwendung (`nodeHolePunch`/`HolePunch`/
   `node_hole_punch`, P8), 3 Versuche (`PunchAttempts`), danach sanftes Schließen der
-  Relay-Verbindung. Befund aus 4b.6d: In Go schließt sie erst nach der Frist von 5 s, weil
-  die Gegenseite ihr Ende nicht sendet.
+  Relay-Verbindung; sie schließt in allen drei Sprachen sofort (Befund aus 4b.6d in Go
+  behoben 2026-12-22: der Relay-Knoten wartete beim Aufräumen auf ein offenes Lesen).
 - **Leerlauf**: Idle-Timeout je Verbindung in `rpc` (`idleTimeoutS`, Standard 300 s), auch
   für ausgehende; TCP-Keepalive 30 s + 3 × 10 s; `$ping` nur bei offenen Aufrufen (5).
 - **Schließen**: `closeRpcGracefully` (6.6) und `drainRpc` (5.2, 2 s ohne Verkehr). Es gibt
