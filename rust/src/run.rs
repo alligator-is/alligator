@@ -41,6 +41,8 @@ pub struct RunOptions {
     pub on_handler_error: Option<HandlerErrorHook>,
     /// Do not check own results and items against `$describe` (SPEC 9.3; default: check).
     pub skip_output_check: bool,
+    /// Shorter ping and dead times of the WebSocket listeners (tests, SPEC 3.1).
+    pub ws_timers: crate::websocket::WsTimers,
 }
 
 /// A running node; `close_node` stops it.
@@ -138,6 +140,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         c.metadata,
         Some(setup.audit.clone()),
     );
+    let opts_ws_timers = opts.ws_timers;
     let mut methods = opts.methods;
     methods.extend(admin_methods(&admin, ADMIN_IDS));
     methods.extend(admin_write_methods(&setup, ADMIN_WRITE_IDS));
@@ -272,7 +275,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                     path: (t.path != "/").then(|| t.path.clone()),
                     origins: c.ws.origins.clone(),
                     trusted_proxies: proxies.clone(),
-                    timers: Default::default(),
+                    timers: opts_ws_timers,
                 };
                 let host = if t.host.contains(':') {
                     format!("[{}]", t.host)

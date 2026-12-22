@@ -5,6 +5,11 @@
 // It runs the node and prints {"peer": …}; connects to helpers, dials the target (also over
 // a relay address), calls echo, tries hole punching and prints one JSON line. The node
 // folders come from the Rust driver (nattest init).
+//
+// WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
+// ALLIGATOR_WS_IDLE_MS shortens ping and dead time of the listeners; after the echo the dial
+// calls admin.status, with ALLIGATOR_WS_QUIET_MS stays quiet that long and calls echo again,
+// then closes gently and reports how long that took (closeMs).
 package main
 
 import (
@@ -13,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"time"
 
 	"alligator"
@@ -45,14 +51,15 @@ func target(args []string, i int) (alligator.PeerID, []byte) {
 }
 
 func run(args []string) int {
+	idle := time.Duration(envMs("ALLIGATOR_WS_IDLE_MS")) * time.Millisecond
 	n, err := alligator.RunNode(args[0], alligator.RunOptions{Methods: []alligator.ServiceMethod{
 		{Name: "echo", ID: 8, Handler: func(_ context.Context, r alligator.Request) (any, error) { return r.Args[0], nil }},
-	}})
+	}, WSTimers: alligator.WSTimers{Idle: idle, Dead: idle}})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "nattest:", err)
 		return 2
 	}
-	emit(map[string]any{"peer": n.Peer})
+	emit(map[string]any{"peer": n.Peer, "webSockets": n.WebSockets})
 	ctx := context.Background()
 	dialed, code := false, 0
 	for i := 1; i < len(args); {
@@ -108,6 +115,13 @@ func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, 
 		"relayed": conn.SC.Conn.RemoteAddr().Network() == "relay"}
 	_, err := alligator.InvokeName(ctx, conn, "echo", []any{"x"})
 	out["echo"] = err == nil
+	_, aerr := alligator.InvokeName(ctx, conn, "admin.status", []any{})
+	out["admin"] = aerr == nil
+	if quiet := envMs("ALLIGATOR_WS_QUIET_MS"); quiet > 0 {
+		time.Sleep(time.Duration(quiet) * time.Millisecond)
+		_, qerr := alligator.InvokeName(ctx, conn, "echo", []any{"q"})
+		out["quietEcho"] = qerr == nil
+	}
 	if punch {
 		t1 := time.Now()
 		d, perr := alligator.HolePunch(ctx, n, conn)
@@ -122,9 +136,18 @@ func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, 
 			out["relayEcho"] = e == nil
 		}
 	}
+	t2 := time.Now()
+	alligator.CloseRPCGracefully(conn, 2*time.Second)
+	out["closeMs"] = time.Since(t2).Milliseconds()
 	emit(out)
 	if err != nil {
 		return 1
 	}
 	return 0
+}
+
+// envMs reads a number of milliseconds from the environment (WebSocket checks, WS.6).
+func envMs(name string) int {
+	n, _ := strconv.Atoi(os.Getenv(name))
+	return n
 }

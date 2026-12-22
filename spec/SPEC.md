@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.81)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.82)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1899,7 +1899,8 @@ Knoten: `alligator run [node.json] [--engine rust|node|go] [--program datei]
 `node` in Node.js mit den Funktionen und Streams der Module (jedes exportiert
 `methods`; `--module` wählt `node` von selbst), `go` mit dem Programm `alligator-node`
 oder einem eigenen Programm, das die Bibliothek nutzt. Jede Engine meldet sich mit
-einer JSON-Zeile auf stdout (`peer`, `addresses`, `local`, `discovery`, `methods`).
+einer JSON-Zeile auf stdout (`peer`, `addresses`, `webSockets`, `local`, `discovery`,
+`methods`; `webSockets` seit 0.82: die URLs der WebSocket-Listener nach 3.1).
 `alligator ui` startet die Desktop-App (`alligator-ui` neben dem Befehl, Tauri, seit 0.55);
 sie kann seit 0.57 auch signieren (Root-Datei, Tokens, Widerrufe, Tickets mit QR-Code)
 und seit 0.58 Knoten starten wie `alligator run` (dieselben Engines und dieselbe
@@ -4226,6 +4227,12 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.81 → 0.82 (WebSocket zwischen den Sprachen geprüft, PLANUNG WS.6)
+
+- **11**: Die Start-Zeile der Engines nennt in `webSockets` die URLs der
+  WebSocket-Listener (`ws://host:port/pfad`), `alligator run` zeigt sie wie die
+  TCP-Adressen (PLANUNG WSB12).
 
 ### 0.80 → 0.81 (WebSocket in TS umgesetzt, PLANUNG WS.3)
 

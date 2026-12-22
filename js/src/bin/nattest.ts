@@ -4,10 +4,15 @@
  * runs the node and prints `{"peer": …}`; connects to helpers, dials the target (also over a
  * relay address), calls echo, tries hole punching (13.4, 4b.6b) and prints one JSON line.
  * The node folders come from the Rust driver (`nattest init`).
+ *
+ * WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
+ * `ALLIGATOR_WS_IDLE_MS` shortens ping and dead time of the listeners; after the echo the dial
+ * calls `admin.status`, with `ALLIGATOR_WS_QUIET_MS` stays quiet that long and calls echo
+ * again, then closes gently and reports how long that took (`closeMs`).
  */
 import { parsePeerIdText } from "../identity.ts";
 import { parseMultiaddr } from "../multiaddr.ts";
-import { invokeName, type RpcConn } from "../rpc.ts";
+import { closeRpcGracefully, invokeName, type RpcConn } from "../rpc.ts";
 import { nodeDial, nodeHolePunch, runNode, type RunningNode } from "../run.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -32,10 +37,18 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean): P
 		return 1;
 	}
 	const out: Record<string, unknown> = { connected: true, connectMs: Date.now() - t0, relayed: ma.includes("/alg-relay/") };
-	out.echo = await invokeName(conn, "echo", ["x"]).then(
-		() => true,
-		() => false,
-	);
+	const ok = (p: Promise<unknown>) =>
+		p.then(
+			() => true,
+			() => false,
+		);
+	out.echo = await ok(invokeName(conn, "echo", ["x"]));
+	out.admin = await ok(invokeName(conn, "admin.status"));
+	const quiet = Number(process.env.ALLIGATOR_WS_QUIET_MS ?? 0);
+	if (quiet > 0) {
+		await sleep(quiet);
+		out.quietEcho = await ok(invokeName(conn, "echo", ["q"]));
+	}
 	if (punch) {
 		const t1 = Date.now();
 		try {
@@ -56,6 +69,9 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean): P
 			); // the relay still works
 		}
 	}
+	const t2 = Date.now();
+	await closeRpcGracefully(conn);
+	out.closeMs = Date.now() - t2;
 	emit(out);
 	return out.echo ? 0 : 1;
 }
@@ -65,8 +81,12 @@ if (args[0] !== "run" || args.length < 2) {
 	process.stderr.write("usage: nattest run <node.json> [connect <peer> <ma>]… [dial <peer> <ma> [punch]]\n");
 	process.exit(2);
 }
-const n = await runNode(args[1]!, { methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }] });
-emit({ peer: n.peer });
+const idle = Number(process.env.ALLIGATOR_WS_IDLE_MS ?? 0);
+const n = await runNode(args[1]!, {
+	methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }],
+	...(idle > 0 ? { wsTimers: { idleMs: idle, deadMs: idle } } : {}),
+});
+emit({ peer: n.peer, webSockets: n.webSockets });
 let dialed = false;
 let code = 0;
 for (let i = 2; i < args.length; ) {

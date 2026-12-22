@@ -32,6 +32,8 @@ type RunOptions struct {
 	// SkipOutputCheck turns off the check of own results and items against `$describe`
 	// (SPEC 9.3; default: check).
 	SkipOutputCheck bool
+	// WSTimers shorten ping and dead times of the WebSocket listeners (tests, SPEC 3.1).
+	WSTimers WSTimers
 }
 
 // RunningNode is a running node; CloseNode stops it.
@@ -60,6 +62,7 @@ type RunningNode struct {
 	mdns      *MDNSResponder
 	mapper    *portMapper // with "portMapping" (D7)
 	punch     *punchCtx
+	wsTimers  WSTimers
 	serving   sync.WaitGroup
 	mu        sync.Mutex
 	closed    bool
@@ -131,6 +134,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		cancel:     cancel,
 		conns:      map[*RPCConn]struct{}{},
 		punch:      punch,
+		wsTimers:   opts.WSTimers,
 	}
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
@@ -368,7 +372,7 @@ func listenWS(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve fun
 		return fmt.Errorf("ws.trustedProxies: %w", err)
 	}
 	for _, t := range n.Setup.WSListen {
-		o := WSServeOptions{Origins: c.WS.Origins, TrustedProxies: proxies}
+		o := WSServeOptions{Origins: c.WS.Origins, TrustedProxies: proxies, Timers: n.wsTimers}
 		if t.Path != "/" {
 			o.Path = t.Path
 		}

@@ -16,7 +16,7 @@ import { loadNodeConfig } from "./config.ts";
 import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
 import { createGate, serveNode } from "./limits.ts";
-import { serveWs } from "./websocket.ts";
+import { serveWs, type WsTimers } from "./websocket.ts";
 import { configLocalPath, serveLocal } from "./local.ts";
 import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
@@ -40,6 +40,8 @@ export type RunOptions = {
 	onHandlerError?: (method: string, error: unknown) => void;
 	/** Check own results and items against `$describe` (SPEC 9.3); default on. */
 	checkOutput?: boolean;
+	/** Shorter ping and dead times of the WebSocket listeners (tests, SPEC 3.1). */
+	wsTimers?: WsTimers;
 };
 
 export type RunningNode = {
@@ -170,6 +172,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 				origins: c.ws.origins,
 				trustedProxies: c.ws.trustedProxies,
 				...(t.tls && tlsFiles ? { tls: tlsFiles } : {}),
+				...(opts.wsTimers ? { timers: opts.wsTimers } : {}),
 			});
 			servers.push(server);
 			webSockets.push(`${t.tls ? "wss" : "ws"}://${await listen(server, t.address.host, t.address.port)}${t.path}`);
