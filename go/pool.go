@@ -3,8 +3,8 @@ package alligator
 // Connections per peer ID (Phase 2, step 2.6; SPEC 5.2 and 9.2).
 //
 // A pool holds all connections of a node, own and accepted ones. Per peer exactly
-// one counts as preferred: the one whose initiator has the bytewise smaller peer ID
-// (SPEC 5.2). Both sides compute this the same way without coordinating. New calls
+// one counts as preferred: a direct one before one over a relay (PLANUNG VM6b), then the
+// one whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating. New calls
 // go over the preferred one; every other one is drained (DrainRPC) and closes as soon
 // as it has no open calls left. Concurrent PoolGet to the same peer dial only
 // once.
@@ -43,6 +43,13 @@ type poolDial struct {
 	err  error
 }
 
+// RelayedConn says whether a connection runs over a relay; both sides know it, without an
+// IP address (PLANUNG VM6b).
+func RelayedConn(c *RPCConn) bool {
+	a := c.SC.Conn.RemoteAddr()
+	return a != nil && a.Network() == "relay"
+}
+
 // NewPool creates an empty pool.
 func NewPool(self PeerID, dial DialFunc, drainGrace time.Duration) *Pool {
 	return &Pool{Self: self, Dial: dial, DrainGrace: drainGrace, conns: map[string][]*RPCConn{}, dialing: map[string]*poolDial{}}
@@ -56,12 +63,19 @@ func smallerInitiated(p *Pool, c *RPCConn) bool {
 	return c.Peer < p.Self
 }
 
-// preferred picks among the open, non-draining connections the one per SPEC 5.2;
-// if there are several with the same initiator (reconnect), the newest.
+// preferred picks among the open, non-draining connections a direct one before one over a
+// relay (VM6b), then the one per SPEC 5.2; if there are several with the same initiator
+// (reconnect), the newest.
 func preferred(p *Pool, list []*RPCConn) *RPCConn {
 	var best *RPCConn
 	for _, c := range list {
 		if Closed(c) || Draining(c) {
+			continue
+		}
+		if best != nil && RelayedConn(c) != RelayedConn(best) {
+			if !RelayedConn(c) {
+				best = c
+			}
 			continue
 		}
 		if best == nil || smallerInitiated(p, c) || !smallerInitiated(p, best) {
@@ -89,9 +103,15 @@ func settle(p *Pool, key string) {
 		return
 	}
 	for _, c := range list {
-		if c != best {
-			DrainRPC(c, p.DrainGrace)
+		if c == best || Draining(c) {
+			continue
 		}
+		// over a relay against a direct one: reason 4 (VM11), otherwise 2
+		reason := uint64(GoawayDuplicate)
+		if RelayedConn(c) && !RelayedConn(best) {
+			reason = GoawayDirect
+		}
+		GoawayRPC(c, reason, p.DrainGrace, 0)
 	}
 }
 
@@ -173,6 +193,21 @@ func PoolConns(p *Pool, peer PeerID) []*RPCConn {
 	for _, c := range p.conns[string(peer)] {
 		if !Closed(c) {
 			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// PoolAll returns all open connections of the pool.
+func PoolAll(p *Pool) []*RPCConn {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []*RPCConn
+	for _, l := range p.conns {
+		for _, c := range l {
+			if !Closed(c) {
+				out = append(out, c)
+			}
 		}
 	}
 	return out

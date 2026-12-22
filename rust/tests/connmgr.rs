@@ -1,0 +1,415 @@
+//! Connection manager in the node (step 4f.2, PLANUNG VM1, VM2, VM6b, VM6c, VM21).
+
+use alligator::run::{
+    RunOptions, RunningNode, close_node, node_call, node_connect, node_conns, node_dial, run_node,
+};
+use alligator::*;
+use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
+use ed25519_dalek::SigningKey;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+static ROOT: [u8; 32] = [7; 32];
+
+fn id(seed: u8) -> PeerId {
+    create_identity(&[seed; 32], Profile::Classic)
+        .unwrap()
+        .peer_id
+}
+
+fn token(holder: u8, code: &str) -> TokenBundle {
+    let h: String = id(holder).0.iter().map(|b| format!("{b:02x}")).collect();
+    let key = PrivateKey::from_bytes(&ROOT, Algorithm::Ed25519).unwrap();
+    let b = Biscuit::builder()
+        .code(format!("holder(hex:{h}); {code}").as_str())
+        .unwrap()
+        .build(&key)
+        .unwrap();
+    TokenBundle {
+        token: b.to_vec().unwrap(),
+        seal: None,
+        root_pq_key: None,
+    }
+}
+
+struct Node {
+    n: RunningNode,
+    dir: PathBuf,
+}
+
+impl Drop for Node {
+    fn drop(&mut self) {
+        close_node(&self.n);
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// A node with seed byte `seed`; `code` (may be empty) gives it an own token in held/.
+async fn node(name: &str, extra: &str, seed: u8, code: &str, on_peer: Option<OnPeer>) -> Node {
+    let dir = std::env::temp_dir().join(format!("alligator-connmgr-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    if !code.is_empty() {
+        save_held(&held_dir(&dir.join("node.json")), &token(seed, code)).unwrap();
+    }
+    std::fs::write(
+        dir.join("node.seed"),
+        format!("{}\n", format!("{seed:02x}").repeat(32)),
+    )
+    .unwrap();
+    let mut root = vec![0xed, 0x01];
+    root.extend(SigningKey::from_bytes(&ROOT).verifying_key().as_bytes());
+    let limits = if extra.contains("\"limits\"") {
+        String::new()
+    } else {
+        r#", "limits": {"datalogTimeMs": 1000}"#.into()
+    };
+    std::fs::write(
+        dir.join("node.json"),
+        format!(
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "local": false, "roots": ["{}"]{limits}{extra}}}"#,
+            root_id_text(&root)
+        ),
+    )
+    .unwrap();
+    let echo = ServiceMethod {
+        name: "echo".into(),
+        id: 8,
+        describe: None,
+        handler: handler(
+            |c: Call| async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) },
+        ),
+    };
+    let n = run_node(
+        &dir.join("node.json"),
+        RunOptions {
+            methods: vec![echo],
+            on_peer,
+            ..RunOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    Node { n, dir }
+}
+
+fn port(n: &RunningNode) -> &str {
+    n.addresses[0].rsplit(':').next().unwrap()
+}
+
+fn addr_of(n: &RunningNode) -> Vec<u8> {
+    parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", port(n))).unwrap()
+}
+
+async fn eventually(what: &str, cond: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if cond() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("{what}");
+}
+
+fn text(s: &str) -> Value {
+    Value::Text(s.into())
+}
+
+/// Forwards TCP to `n` and counts the connections (one dial = one connection).
+async fn counting_proxy(n: &RunningNode) -> (Vec<u8>, Arc<AtomicUsize>) {
+    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let p = ln.local_addr().unwrap().port();
+    let count = Arc::new(AtomicUsize::new(0));
+    let (to, c2) = (n.addresses[0].clone(), count.clone());
+    tokio::spawn(async move {
+        while let Ok((mut c, _)) = ln.accept().await {
+            c2.fetch_add(1, Ordering::SeqCst);
+            let to = to.clone();
+            tokio::spawn(async move {
+                if let Ok(mut up) = tokio::net::TcpStream::connect(to).await {
+                    let _ = tokio::io::copy_bidirectional(&mut c, &mut up).await;
+                }
+            });
+        }
+    });
+    (
+        parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{p}")).unwrap(),
+        count,
+    )
+}
+
+#[tokio::test]
+async fn concurrent_node_connect_dials_once() {
+    let b = node("once-b", "", 2, r#"right("echo");"#, None).await;
+    let states: Arc<Mutex<Vec<String>>> = Arc::default();
+    let s2 = states.clone();
+    let a = node(
+        "once-a",
+        "",
+        3,
+        r#"right("echo");"#,
+        Some(Arc::new(move |_, s| s2.lock().unwrap().push(s.into()))),
+    )
+    .await;
+    let (proxy, count) = counting_proxy(&b.n).await;
+    let o = ConnectOptions {
+        addrs: vec![proxy],
+        timeout: None,
+    };
+    let p = &b.n.peer_id;
+    let (c0, c1, c2, c3, c4) = tokio::join!(
+        node_connect(&a.n, p, &o),
+        node_connect(&a.n, p, &o),
+        node_connect(&a.n, p, &o),
+        node_connect(&a.n, p, &o),
+        node_connect(&a.n, p, &o)
+    );
+    let conns = [c0, c1, c2, c3, c4].map(Result::unwrap);
+    assert!(conns.iter().all(|c| Arc::ptr_eq(c, &conns[0])));
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    let later = node_connect(&a.n, &b.n.peer_id, &ConnectOptions::default())
+        .await
+        .unwrap();
+    assert!(Arc::ptr_eq(&later, &conns[0]));
+    assert_eq!(
+        node_call(
+            &a.n,
+            &b.n.peer_id,
+            "echo",
+            vec![text("hi")],
+            &ConnectOptions::default()
+        )
+        .await
+        .unwrap(),
+        text("hi")
+    );
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    assert_eq!(*states.lock().unwrap(), vec!["connecting", "direct"]);
+    assert!(matches!(
+        node_connect(&a.n, &id(9), &ConnectOptions::default()).await,
+        Err(ConnectError::NoAddress)
+    ));
+}
+
+#[tokio::test]
+async fn both_sides_dial_and_keep_the_same() {
+    let a = node("both-a", "", 2, r#"right("echo");"#, None).await;
+    let b = node("both-b", "", 3, r#"right("echo");"#, None).await;
+    let (to_b, to_a) = ([addr_of(&b.n)], [addr_of(&a.n)]);
+    let (x, y) = tokio::join!(
+        node_dial(&a.n, &b.n.peer_id, &to_b),
+        node_dial(&b.n, &a.n.peer_id, &to_a)
+    );
+    x.unwrap();
+    y.unwrap();
+    eventually("one connection left on both sides", || {
+        node_conns(&a.n, &b.n.peer_id).len() == 1 && node_conns(&b.n, &a.n.peer_id).len() == 1
+    })
+    .await;
+    let (x, y) = (
+        node_conns(&a.n, &b.n.peer_id).remove(0),
+        node_conns(&b.n, &a.n.peer_id).remove(0),
+    );
+    // the same connection: dialed on one side, accepted on the other
+    assert_ne!(x.initiator, y.initiator);
+    // the one the smaller peer ID dialed (5.2)
+    assert_eq!(x.initiator, a.n.peer_id.0 < b.n.peer_id.0);
+    assert_eq!(
+        node_call(
+            &a.n,
+            &b.n.peer_id,
+            "echo",
+            vec![text("x")],
+            &ConnectOptions::default()
+        )
+        .await
+        .unwrap(),
+        text("x")
+    );
+}
+
+/// Relay R and targets with a reservation at R; returns R, the targets and the relay address.
+async fn relayed_setup(name: &str, targets: &[u8]) -> (Node, Vec<Node>, Vec<u8>) {
+    let r = node(
+        &format!("{name}-r"),
+        r#", "relay": {"serve": true}"#,
+        20,
+        "",
+        None,
+    )
+    .await;
+    let relay_addr = format!("/ip4/127.0.0.1/tcp/{}/alg-relay/{}", port(&r.n), r.n.peer);
+    let mut ts = Vec::new();
+    for s in targets {
+        ts.push(
+            node(
+                &format!("{name}-t{s}"),
+                &format!(r#", "relay": {{"use": ["{relay_addr}"]}}"#),
+                *s,
+                r#"right("node.relay.reserve"); right("node.relay.accept"); right("echo");"#,
+                None,
+            )
+            .await,
+        );
+    }
+    (r, ts, parse_multiaddr(&relay_addr).unwrap())
+}
+
+async fn dial_over_relay(a: &RunningNode, b: &RunningNode, ra: &[u8]) -> RpcConn {
+    for _ in 0..100 {
+        // until the reservation holds
+        if let Ok(c) = node_dial(a, &b.peer_id, &[ra.to_vec()]).await {
+            return c;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("over the relay");
+}
+
+#[tokio::test]
+async fn direct_wins_over_relayed() {
+    let (_r, ts, ra) = relayed_setup("win", &[0x31]).await;
+    let b = &ts[0].n;
+    let a = node(
+        "win-a",
+        "",
+        0x32,
+        r#"right("node.relay.connect"); right("echo");"#,
+        None,
+    )
+    .await;
+    let via_relay = dial_over_relay(&a.n, b, &ra).await;
+    assert!(rpc_relayed(&via_relay));
+    assert_eq!(
+        node_call(
+            &a.n,
+            &b.peer_id,
+            "echo",
+            vec![text("r")],
+            &ConnectOptions::default()
+        )
+        .await
+        .unwrap(),
+        text("r")
+    );
+    eventually("B sees it over the relay", || {
+        node_conns(b, &a.n.peer_id).iter().any(rpc_relayed)
+    })
+    .await;
+    let direct = node_dial(&a.n, &b.peer_id, &[addr_of(b)]).await.unwrap();
+    let pref = node_connect(&a.n, &b.peer_id, &ConnectOptions::default())
+        .await
+        .unwrap();
+    assert!(
+        Arc::ptr_eq(&pref, &direct),
+        "A does not prefer the direct one"
+    );
+    tokio::time::timeout(Duration::from_secs(5), rpc_done(&via_relay))
+        .await
+        .expect("the relayed one stays open");
+    assert!(matches!(
+        goaway_received(&via_relay),
+        Some(GOAWAY_DIRECT | GOAWAY_END)
+    ));
+    eventually("B keeps only the direct one", || {
+        let cs = node_conns(b, &a.n.peer_id);
+        cs.len() == 1 && !rpc_relayed(&cs[0])
+    })
+    .await;
+    assert_eq!(
+        node_call(
+            &a.n,
+            &b.peer_id,
+            "echo",
+            vec![text("d")],
+            &ConnectOptions::default()
+        )
+        .await
+        .unwrap(),
+        text("d")
+    );
+}
+
+#[tokio::test]
+async fn two_dials_over_one_relay_connection() {
+    let (r, ts, ra) = relayed_setup("two", &[0x31, 0x33]).await;
+    let a = node(
+        "two-a",
+        "",
+        0x32,
+        r#"right("node.relay.connect"); right("echo");"#,
+        None,
+    )
+    .await;
+    let c1 = dial_over_relay(&a.n, &ts[0].n, &ra).await;
+    let c2 = dial_over_relay(&a.n, &ts[1].n, &ra).await;
+    for (i, t) in ts.iter().enumerate() {
+        assert_eq!(
+            node_call(
+                &a.n,
+                &t.n.peer_id,
+                "echo",
+                vec![Value::Int(i as i128)],
+                &ConnectOptions::default()
+            )
+            .await
+            .unwrap(),
+            Value::Int(i as i128)
+        );
+    }
+    assert_eq!(node_conns(&r.n, &a.n.peer_id).len(), 1);
+    assert_eq!(node_conns(&a.n, &r.n.peer_id).len(), 1);
+    // the inner ones end: the connection to the relay, opened for them, closes too
+    close_rpc(&c1);
+    close_rpc(&c2);
+    let rid = r.n.peer_id.clone();
+    eventually("the connection to the relay closes", || {
+        node_conns(&a.n, &rid).is_empty()
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn dialed_connection_stays_open_in_closed_mode() {
+    // B holds no tokens and does not let A in before its first message (1 s); A sends
+    // `$manifest` right after the handshake (VM21). A also polls the revocations at once,
+    // so the check holds also without VM21 here
+    let b = node(
+        "closed-b",
+        r#", "limits": {"datalogTimeMs": 1000, "admissionS": 1}"#,
+        2,
+        "",
+        None,
+    )
+    .await;
+    let a = node(
+        "closed-a",
+        r#", "nat": false"#,
+        3,
+        r#"right("echo");"#,
+        None,
+    )
+    .await;
+    let c = node_dial(&a.n, &b.n.peer_id, &[addr_of(&b.n)])
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert!(
+        !rpc_closed(&c),
+        "closed after the admission deadline of 1 s"
+    );
+    assert_eq!(
+        node_call(
+            &a.n,
+            &b.n.peer_id,
+            "echo",
+            vec![text("late")],
+            &ConnectOptions::default()
+        )
+        .await
+        .unwrap(),
+        text("late")
+    );
+}

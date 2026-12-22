@@ -109,17 +109,25 @@ func NewBalancer(o BalancerOptions) *Balancer {
 	return &Balancer{o: o, health: NewHealth(), measured: map[string]*Measured{}, turns: map[string]int{}, dialed: map[string]*RPCConn{}}
 }
 
-// CloseBalancer closes the connections the balancer dialed itself; the others stay with the application.
+// CloseBalancer closes the connections the balancer dialed itself, gently (PLANUNG VM13), and
+// returns when they are closed; the others stay with the application.
 func CloseBalancer(b *Balancer) {
 	b.mu.Lock()
 	b.closed = true
 	ds := b.dialed
 	b.dialed = map[string]*RPCConn{}
 	b.mu.Unlock()
+	// gently (VM13): $goaway, at most 2 s for the open calls, then the graceful close
 	for _, c := range ds {
-		CloseRPC(c)
+		GoawayRPC(c, GoawayEnd, 0, CloseBalancerWait)
+	}
+	for _, c := range ds {
+		<-RPCDone(c)
 	}
 }
+
+// CloseBalancerWait: how long CloseBalancer waits for open calls on its own connections.
+const CloseBalancerWait = 2 * time.Second
 
 // ProviderState: the state of a provider in this balancer: ok, paused, probe or avoid (e.g. for tools).
 func ProviderState(b *Balancer, peer PeerID) string {
@@ -135,6 +143,8 @@ func OutcomeOf(err error) string {
 		return "conn"
 	}
 	switch ce.Code {
+	case 421:
+		return "421"
 	case 429:
 		return "429"
 	case 404:

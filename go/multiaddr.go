@@ -525,6 +525,10 @@ type DialOptions struct {
 	// Proxy as `proxy` in node.json (3.1): nil = from the environment, false = none, a
 	// string = that URL.
 	Proxy any
+	// Relay gives a connection to a relay for an address over it (PLANUNG VM6c), e.g. an
+	// open one of the node; release runs when the inner connection ends or the attempt
+	// fails. Without it every attempt opens its own connection to the relay.
+	Relay func(ctx context.Context, base []byte, relay PeerID) (conn *RPCConn, release func(), err error)
 }
 
 // DialAddrs connects to cfg.Remote over a list of multiaddrs: attempt i starts
@@ -593,6 +597,16 @@ func dialRelay(ctx context.Context, base []byte, relay PeerID, cfg HandshakeConf
 	return RelayConnectOwned(ctx, ServeRPC(sc, nil, RPCConfig{Tokens: tokens}), cfg, local)
 }
 
+// dialRelayVia: over a connection to the relay that get gives (VM6c); it stays when the inner
+// one ends.
+func dialRelayVia(ctx context.Context, get func(context.Context, []byte, PeerID) (*RPCConn, func(), error), base []byte, relay PeerID, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
+	conn, release, err := get(ctx, base, relay)
+	if err != nil {
+		return nil, err
+	}
+	return relayConnectThen(ctx, conn, cfg, local, release)
+}
+
 // DialAddrsWith is DialAddrs with settings, e.g. the tokens for relays.
 func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local Hello, opts DialOptions) (*SecureConn, error) {
 	delay := opts.Delay
@@ -637,7 +651,9 @@ func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, loc
 		go func() {
 			var sc *SecureConn
 			var err error
-			if t.base != nil {
+			if t.base != nil && opts.Relay != nil {
+				sc, err = dialRelayVia(ctx, opts.Relay, t.base, t.relay, cfg, local)
+			} else if t.base != nil {
 				sc, err = dialRelay(ctx, t.base, t.relay, cfg, local, opts.Tokens, opts.Proxy)
 			} else {
 				sc, err = DialHelloAddrVia(ctx, t.addr, cfg, local, opts.Proxy)

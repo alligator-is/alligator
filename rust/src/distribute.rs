@@ -145,16 +145,28 @@ pub fn create_balancer(o: BalancerOptions) -> Balancer {
 }
 
 /// Closes the connections the balancer dialed itself; the others stay with the application.
-pub fn close_balancer(b: &Balancer) {
+pub async fn close_balancer(b: &Balancer) {
     let dialed: Vec<RpcConn> = {
         let mut st = b.st.lock().unwrap();
         st.closed = true;
         st.dialed.drain().map(|(_, c)| c).collect()
     };
-    for c in dialed {
-        close_rpc(&c);
+    // gently (VM13): $goaway, at most 2 s for the open calls, then the graceful close
+    for c in &dialed {
+        crate::rpc::goaway_rpc(
+            c,
+            crate::rpc::GOAWAY_END,
+            crate::rpc::DEFAULT_DRAIN_GRACE,
+            Some(CLOSE_BALANCER_WAIT),
+        );
+    }
+    for c in &dialed {
+        crate::rpc::rpc_done(c).await;
     }
 }
+
+/// How long [`close_balancer`] waits for open calls on its own connections.
+pub const CLOSE_BALANCER_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The state of a provider in this balancer: `ok`, `paused`, `probe` or `avoid` (e.g. for tools).
 pub fn provider_state(b: &Balancer, peer: &PeerId) -> &'static str {
@@ -165,6 +177,7 @@ pub fn provider_state(b: &Balancer, peer: &PeerId) -> &'static str {
 /// How a failed call ended, as far as the choice is concerned (13.5).
 pub fn outcome_of(e: &CallError) -> &'static str {
     match e.code {
+        421 => "421",
         429 => "429",
         404 => "404",
         500 => "500",

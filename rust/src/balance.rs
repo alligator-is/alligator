@@ -900,6 +900,9 @@ impl Health {
 
     /// 3 failures in a row pause for 30 s, a failed test call again; `429` avoids for 5 s.
     pub fn note_outcome(&mut self, id: &[u8], outcome: &str, now_ms: f64) {
+        if outcome == "421" {
+            return; // not run, the connection goes away: says nothing about the provider (VM11)
+        }
         let e = self.m.entry(id.to_vec()).or_default();
         match outcome {
             "429" => e.avoid_until = Some(now_ms + AVOID_429_MS),
@@ -947,7 +950,7 @@ pub fn may_retry(outcome: &str, idempotent: bool, item_seen: bool) -> bool {
     if outcome == "ok" || item_seen {
         return false;
     }
-    matches!(outcome, "conn" | "429" | "404") || idempotent
+    matches!(outcome, "conn" | "421" | "429" | "404") || idempotent
 }
 
 /// Updates the moving average (weight 0.2 for the new value, PLANUNG L6).

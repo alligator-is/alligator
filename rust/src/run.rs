@@ -18,6 +18,10 @@ use tokio::task::JoinHandle;
 use crate::admin::{ADMIN_IDS, admin_methods, create_admin, track_conn};
 use crate::admin_write::{ADMIN_WRITE_IDS, admin_write_methods};
 use crate::config::load_node_config;
+use crate::connmgr::{
+    ConnectError, ConnectOptions, Manager, manager_add, manager_close, manager_close_wait,
+    manager_set_dial, new_manager,
+};
 use crate::hello::Hello;
 use crate::identity::{PeerId, peer_id_text};
 use crate::limits::{NodeConfig, serve_listener_shared, start_node};
@@ -27,9 +31,7 @@ use crate::mdns::{MdnsResponder, MdnsServeOptions, close_mdns, local_ips, net_ke
 use crate::node::{node_from_config, node_rpc_config};
 use crate::pkarr::{PKARR_REPUBLISH, create_pkarr, publish_pkarr};
 use crate::privacy::{ADMIN_PRIVACY_IDS, admin_privacy_methods};
-use crate::rpc::{
-    HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, close_rpc, create_service, rpc_closed,
-};
+use crate::rpc::{HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, create_service, goaway_rpc};
 use crate::transport::AcceptOptions;
 
 /// What `run_node` adds to the configuration.
@@ -47,6 +49,8 @@ pub struct RunOptions {
     pub on_invite: Option<InviteDecider>,
     /// Shorter ping and dead times of the WebSocket listeners (tests, SPEC 3.1).
     pub ws_timers: crate::websocket::WsTimers,
+    /// Reports the state of a peer when it changes (connection manager, PLANUNG VM2).
+    pub on_peer: Option<crate::connmgr::OnPeer>,
 }
 
 /// Decides a waiting redemption (`RunOptions::on_invite`).
@@ -73,7 +77,7 @@ pub struct RunningNode {
     pub discovery: Vec<String>,
     tasks: Vec<JoinHandle<()>>,
     mdns: Option<MdnsResponder>,
-    conns: Arc<Mutex<Vec<RpcConn>>>,
+    mgr: Arc<Manager>,
     punch: Option<Arc<crate::punch::PunchCtx>>,
     parts: Option<Arc<crate::punch::NodeParts>>,
     mapper: Option<Arc<crate::portmap::PortMapper>>,
@@ -95,15 +99,15 @@ async fn renew_parts(
     attempts: &Mutex<std::collections::HashMap<Vec<u8>, u64>>,
     now_s: u64,
 ) -> usize {
-    let conns = p.conns.lock().unwrap().clone();
+    let conns = crate::pool::pool_all(&p.mgr.pool);
     crate::invites::renew_held_invites(&p.setup, &conns, attempts, now_s).await
 }
 
 /// Waiting messages of own devices go out at the next contact (PLANUNG IG10).
-fn sync_soon(setup: Arc<crate::node::NodeSetup>, conns: Arc<Mutex<Vec<RpcConn>>>) {
+fn sync_soon(setup: Arc<crate::node::NodeSetup>, mgr: Arc<Manager>) {
     if let Ok(rt) = tokio::runtime::Handle::try_current() {
         rt.spawn(async move {
-            let list = conns.lock().unwrap().clone();
+            let list = crate::pool::pool_all(&mgr.pool);
             crate::invites::sync_invites(&setup, &list).await;
         });
     }
@@ -113,13 +117,14 @@ fn sync_soon(setup: Arc<crate::node::NodeSetup>, conns: Arc<Mutex<Vec<RpcConn>>>
 /// itself at every new connection and every 10 minutes. Returns how many went out.
 pub async fn sync_invites(n: &RunningNode) -> usize {
     let Some(p) = n.parts.clone() else { return 0 };
-    let conns = p.conns.lock().unwrap().clone();
+    let conns = crate::pool::pool_all(&p.mgr.pool);
     crate::invites::sync_invites(&p.setup, &conns).await
 }
 
 /// The node dials `peer` itself (13.1, PLANUNG D4): with its own identity and its own tokens
-/// from `held/`, also over relay addresses. The connection serves the node's functions and
-/// shows in `admin.peers` as `out`.
+/// from `held/`, also over relay addresses (an open connection to the relay is used, VM6c).
+/// The connection serves the node's functions, goes into the pool and shows in
+/// `admin.peers` as `out`. `node_connect` uses an open connection instead.
 pub async fn node_dial(
     n: &RunningNode,
     peer: &PeerId,
@@ -131,7 +136,7 @@ pub async fn node_dial(
         .ok_or(crate::multiaddr::DialError::Transport(
             crate::transport::TransportError::Connection,
         ))?;
-    parts_dial(p, peer, addrs).await
+    dial_parts(p, peer, addrs).await
 }
 
 /// Accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting node like
@@ -150,22 +155,22 @@ pub async fn accept_invite(
             Some("node cannot dial"),
         ));
     };
-    crate::invites::accept_invite_with(&p.setup.clone(), &parts_dialer(p), text, back_groups).await
+    crate::invites::accept_invite_with(&p.setup.clone(), &dial_partser(p), text, back_groups).await
 }
 
 /// `node_dial` as the dialing of `admin.invites.accept`.
-fn parts_dialer(p: Arc<crate::punch::NodeParts>) -> crate::invites::InviteDial {
+fn dial_partser(p: Arc<crate::punch::NodeParts>) -> crate::invites::InviteDial {
     Arc::new(move |peer, addrs| {
         let p = p.clone();
         Box::pin(async move {
-            parts_dial(&p, &peer, &addrs)
+            dial_parts(&p, &peer, &addrs)
                 .await
                 .map_err(|e| format!("{e:?}"))
         })
     })
 }
 
-async fn parts_dial(
+async fn dial_parts(
     p: &crate::punch::NodeParts,
     peer: &PeerId,
     addrs: &[Vec<u8>],
@@ -175,21 +180,61 @@ async fn parts_dial(
         remote: Some(peer),
         ..p.setup.handshake
     };
+    let mgr = p.mgr.clone();
+    let relay: crate::multiaddr::RelayFn = Arc::new(move |base, relay| {
+        let mgr = mgr.clone();
+        Box::pin(async move { crate::connmgr::manager_relay(&mgr, base, relay).await })
+    });
     let opts = crate::multiaddr::DialOptions {
         tokens: p.setup.admin.lock().unwrap().held.clone(),
         proxy: p.setup.proxy.clone(),
+        relay: Some(relay),
         ..Default::default()
     };
     let sc = crate::multiaddr::connect_addrs_with(addrs, &cfg, &hello, &opts).await?;
     let conn = crate::rpc::serve_rpc(sc, Some(p.service.clone()), (p.rpc)());
     track_conn(&p.admin, &conn, "out");
-    {
-        let mut g = p.conns.lock().unwrap();
-        g.retain(|x| !rpc_closed(x));
-        g.push(conn.clone());
-    }
-    sync_soon(p.setup.clone(), p.conns.clone());
+    crate::connmgr::manager_add(&p.mgr, &conn);
+    // send first (VM21): the other side sees the connection live and does not close it
+    // at its admission deadline in closed mode
+    let c = conn.clone();
+    tokio::spawn(async move {
+        let _ = tokio::time::timeout(
+            crate::connmgr::CONNECT_TIMEOUT,
+            crate::rpc::remote_manifest(&c),
+        )
+        .await;
+    });
+    sync_soon(p.setup.clone(), p.mgr.clone());
     Ok(conn)
+}
+
+/// The preferred connection of the node to `peer` (13.1, PLANUNG VM2): an open one, also one
+/// the peer dialed or one over a relay, otherwise it dials the hints in `o.addrs` once, also
+/// when several ask at the same time.
+pub async fn node_connect(
+    n: &RunningNode,
+    peer: &PeerId,
+    o: &ConnectOptions,
+) -> Result<RpcConn, ConnectError> {
+    crate::connmgr::manager_connect(&n.mgr, peer, o).await
+}
+
+/// `node_connect` and a call by name; once more on 421 (the handler did not run, VM16).
+pub async fn node_call(
+    n: &RunningNode,
+    peer: &PeerId,
+    name: &str,
+    args: Vec<crate::cbor::Value>,
+    o: &ConnectOptions,
+) -> Result<crate::cbor::Value, crate::rpc::CallError> {
+    crate::connmgr::manager_call(&n.mgr, peer, name, args, o).await
+}
+
+/// All open connections of the node to `peer`, also those being closed (for tools and
+/// tests; 5.2 leaves one).
+pub fn node_conns(n: &RunningNode, peer: &PeerId) -> Vec<RpcConn> {
+    crate::connmgr::manager_conns(&n.mgr, peer)
 }
 
 /// Tries a direct connection to the peer of a connection over a relay (13.4, PLANUNG P8);
@@ -286,7 +331,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         let p = cell.get().cloned();
         Box::pin(async move {
             let p = p.ok_or("node not started")?;
-            parts_dialer(p)(peer, addrs).await
+            dial_partser(p)(peer, addrs).await
         })
     });
     methods.extend(crate::invites::admin_invite_methods(
@@ -337,7 +382,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     }
     let svc = create_service(methods).map_err(|e| e.to_string())?;
 
-    let conns: Arc<Mutex<Vec<RpcConn>>> = Arc::new(Mutex::new(Vec::new()));
+    let mgr = new_manager(id.peer_id.clone(), opts.on_peer);
     let rpc = {
         let (setup, hook, skip) = (setup.clone(), opts.on_handler_error, opts.skip_output_check);
         Arc::new(move || RpcConfig {
@@ -347,15 +392,11 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }) as Arc<dyn Fn() -> RpcConfig + Send + Sync>
     };
     let on_conn = {
-        let (admin, conns, setup) = (admin.clone(), conns.clone(), setup.clone());
+        let (admin, mgr, setup) = (admin.clone(), mgr.clone(), setup.clone());
         Arc::new(move |conn: RpcConn| {
             track_conn(&admin, &conn, "in");
-            {
-                let mut g = conns.lock().unwrap();
-                g.retain(|x| !rpc_closed(x));
-                g.push(conn);
-            }
-            sync_soon(setup.clone(), conns.clone());
+            manager_add(&mgr, &conn);
+            sync_soon(setup.clone(), mgr.clone());
         }) as Arc<dyn Fn(RpcConn) + Send + Sync>
     };
     let node_cfg = || NodeConfig {
@@ -379,7 +420,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         discovery: Vec::new(),
         tasks: Vec::new(),
         mdns: None,
-        conns,
+        mgr: mgr.clone(),
         punch: punch.clone(),
         parts: None,
         mapper: None,
@@ -451,10 +492,26 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             service: svc.clone(),
             rpc: rpc.clone(),
             admin: admin.clone(),
-            conns: n.conns.clone(),
+            mgr: mgr.clone(),
             shared: tcp.clone(),
             features: c.metadata as u64,
         });
+        {
+            // what the manager dials with; weak, the parts hold the manager
+            let weak = Arc::downgrade(&parts);
+            manager_set_dial(
+                &mgr,
+                Arc::new(move |peer, addrs| {
+                    let weak = weak.clone();
+                    Box::pin(async move {
+                        let p = weak.upgrade().ok_or(ConnectError::Closed)?;
+                        dial_parts(&p, &peer, &addrs)
+                            .await
+                            .map_err(|e| ConnectError::Dial(Arc::new(e)))
+                    })
+                }),
+            );
+        }
         if let Some(p) = &punch {
             let _ = p.node.set(parts.clone());
         }
@@ -469,7 +526,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs());
                 renew_parts(&parts, &attempts, now).await;
-                let conns = parts.conns.lock().unwrap().clone();
+                let conns = crate::pool::pool_all(&parts.mgr.pool);
                 crate::invites::sync_invites(&parts.setup, &conns).await;
             }
         }));
@@ -514,12 +571,11 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         *admin.relays.lock().unwrap() = c.relay_use.iter().map(|t| (t.clone(), false)).collect();
         if !record.relays.is_empty() {
             let mut cfg = node_cfg();
-            let (admin2, conns2) = (admin.clone(), n.conns.clone());
+            let (admin2, mgr2) = (admin.clone(), mgr.clone());
             cfg.on_conn = Some(Arc::new(move |conn: RpcConn| {
+                crate::rpc::mark_relayed(&conn);
                 crate::admin::track_conn_as(&admin2, &conn, "in", Some("relay"));
-                let mut g = conns2.lock().unwrap();
-                g.retain(|x| !rpc_closed(x));
-                g.push(conn);
+                manager_add(&mgr2, &conn);
             }));
             let relayed = crate::limits::start_node(svc.clone(), cfg);
             let hello = Hello {
@@ -535,7 +591,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                     rpc.clone(),
                     relayed.clone(),
                     hello.clone(),
-                    n.conns.clone(),
+                    mgr.clone(),
                 )));
             }
         }
@@ -601,22 +657,26 @@ pub fn node_reach(n: &RunningNode) -> &'static str {
     })
 }
 
-/// Stops listening and discovery and closes all open connections.
+/// Stops listening and discovery and closes all open connections gently: `$goaway`, open
+/// calls have up to `CLOSE_NODE_WAIT` (PLANUNG VM12). Returns at once; `stop_node` waits.
 pub fn close_node(n: &RunningNode) {
+    close_node_conns(n);
+}
+
+fn close_node_conns(n: &RunningNode) -> Vec<RpcConn> {
     for t in &n.tasks {
         t.abort();
     }
     if let Some(m) = &n.mdns {
         close_mdns(m);
     }
-    for c in n.conns.lock().unwrap().drain(..) {
-        close_rpc(&c);
-    }
+    manager_close(&n.mgr)
 }
 
-/// Like `close_node`, then deletes the forwardings of `"portMapping"` at the router (D7).
+/// Like `close_node`, waits until the connections are closed, then deletes the forwardings
+/// of `"portMapping"` at the router (D7).
 pub async fn stop_node(n: &RunningNode) {
-    close_node(n);
+    manager_close_wait(close_node_conns(n)).await;
     if let Some(m) = &n.mapper {
         crate::portmap::port_map_release(m).await;
     }
@@ -679,7 +739,7 @@ async fn relay_loop(
     rpc: Arc<dyn Fn() -> RpcConfig + Send + Sync>,
     relayed: crate::limits::NodeShared,
     hello: Hello,
-    conns: Arc<Mutex<Vec<RpcConn>>>,
+    mgr: Arc<Manager>,
 ) {
     use crate::relay::{RELAY_RETRY_MAX, RELAY_RETRY_MIN, relay_listen};
     let Some((base, relay)) = crate::multiaddr::relay_base(&r.relays[i]) else {
@@ -711,7 +771,7 @@ async fn relay_loop(
         {
             let conn = crate::rpc::serve_rpc(sc, Some(svc.clone()), rpc());
             crate::admin::track_conn(&r.admin, &conn, "out");
-            conns.lock().unwrap().push(conn.clone());
+            manager_add(&mgr, &conn);
             let r2 = r.clone();
             let mut listen = relay_listen(
                 conn.clone(),
@@ -731,7 +791,12 @@ async fn relay_loop(
             };
             renew = r.admin.relays.lock().unwrap()[i].1 && matches!(ended, Some(Ok(Ok(()))));
             set_reserved(&r, i, false);
-            close_rpc(&conn);
+            goaway_rpc(
+                &conn,
+                crate::rpc::GOAWAY_END,
+                crate::rpc::DEFAULT_DRAIN_GRACE,
+                None,
+            );
         }
         if renew {
             wait = RELAY_RETRY_MIN;

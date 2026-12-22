@@ -172,7 +172,8 @@ test("mutual: with back A may call the group at B; without the bit back is ignor
 		assert.equal(readdirSync(join(aDir, "held")).filter((f) => f.endsWith(".root")).length, 1);
 		// A calls B: the group, not more
 		const addrB = b.addresses[0]!.split(":");
-		const conn = await a.dial(b.peerId, [parseMultiaddr(`/ip4/${addrB[0]}/tcp/${addrB[1]}`)]);
+		// the preferred connection: B is connected to A since the redemption, a second one would go away as a duplicate (5.2)
+		const conn = await a.connect(b.peerId, { addrs: [parseMultiaddr(`/ip4/${addrB[0]}/tcp/${addrB[1]}`)] });
 		assert.equal(await invokeName(conn, "echo", ["zurück"]), "zurück", profile);
 		assert.equal(await outcome(invokeName(conn, "geheim", [])), `${CODE.forbidden}`);
 		// accepting again uses the same counter-token

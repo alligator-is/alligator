@@ -9,8 +9,8 @@ import type { Hello } from "./hello.ts";
 import { dialTarget, HAPPY_EYEBALLS_MS, isWebSocket, relayBase, webSocketTarget } from "./multiaddr.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { proxyFor, type ProxySetting } from "./proxy.ts";
-import { relayConnectOwned } from "./relay.ts";
-import { serveRpc } from "./rpc.ts";
+import { relayConnect, relayConnectOwned } from "./relay.ts";
+import { serveRpc, type RpcConn } from "./rpc.ts";
 import { raceAttempts, type Attempt } from "./secure.ts";
 import { connectHello, type Address, type Opener, type SecureConn } from "./transport.ts";
 import { wsOpener } from "./websocket.ts";
@@ -38,6 +38,12 @@ export type DialOptions = {
 	tokens?: TokenBundle[];
 	/** `proxy` as in node.json (3.1); default: from the environment. */
 	proxy?: ProxySetting;
+	/**
+	 * Connection to a relay for an address over it (PLANUNG VM6c): e.g. an open one of the
+	 * node. `release` is called when the inner connection ends or the attempt fails. Without
+	 * it every attempt opens its own connection to the relay, closed with the inner one.
+	 */
+	relay?: (base: Uint8Array, relay: Uint8Array, signal: AbortSignal) => Promise<{ conn: RpcConn; release: () => void }>;
 };
 
 /**
@@ -60,6 +66,19 @@ async function dialRelay(base: Uint8Array, relay: Uint8Array, cfg: HandshakeConf
 	return relayConnectOwned(serveRpc(sc, undefined, { tokens }), cfg, local, signal, via);
 }
 
+/** Over a connection to the relay that `get` gives (VM6c); it stays when the inner one ends. */
+async function dialRelayVia(get: NonNullable<DialOptions["relay"]>, base: Uint8Array, relay: Uint8Array, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, signal: AbortSignal): Promise<SecureConn> {
+	const { conn, release } = await get(base, relay, signal);
+	try {
+		const sc = await relayConnect(conn, cfg, local, signal);
+		sc.socket.once("close", release);
+		return sc;
+	} catch (e) {
+		release();
+		throw e;
+	}
+}
+
 /** `connectAddrs` with settings, e.g. the tokens for relays. */
 export function connectAddrsWith(addrs: Uint8Array[], cfg: HandshakeConfig, local: Omit<Hello, "peerId">, opts: DialOptions = {}): Promise<SecureConn> {
 	const targets: Attempt[] = [];
@@ -68,7 +87,8 @@ export function connectAddrsWith(addrs: Uint8Array[], cfg: HandshakeConfig, loca
 	for (const a of addrs) {
 		const r = relayBase(a);
 		if (r) {
-			relayed.push((s) => dialRelay(r.base, r.relay, cfg, local, opts.tokens ?? [], s, opts.proxy));
+			const via = opts.relay;
+			relayed.push((s) => (via ? dialRelayVia(via, r.base, r.relay, cfg, local, s) : dialRelay(r.base, r.relay, cfg, local, opts.tokens ?? [], s, opts.proxy)));
 			continue;
 		}
 		try {

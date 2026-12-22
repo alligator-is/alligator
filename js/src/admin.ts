@@ -113,6 +113,9 @@ export function peerValue(r: PeerRecord, end?: number): Value {
 		since: r.since,
 		direction: r.direction,
 		"open-calls": end === undefined ? openCalls(r.conn) : 0,
+		// over a relay or direct (local transport counts as direct); kept peers follow in 4f.5 (VM18)
+		via: r.address === "relay" ? "relay" : "direct",
+		keep: false,
 	};
 	if (end !== undefined) m.end = end;
 	return m;
@@ -157,7 +160,6 @@ const SCOPE_OR_NULL: { [key: string]: Value } = {
 };
 const tuple = (...elems: Value[]): Value => ({ t: "tuple", elems });
 const NULL: Value = { t: "null" };
-/** A root with a scope in admin.roots.ls (PLANUNG 68, EL3). */
 /** Arguments of admin.invites.create (PLANUNG 68, EL5). */
 const INVITE_CREATE: Value = {
 	t: "struct",

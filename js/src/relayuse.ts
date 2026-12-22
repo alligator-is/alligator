@@ -14,7 +14,7 @@ import type { ProxySetting } from "./proxy.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { REACH_TICK_MS } from "./reach.ts";
 import { relayListen } from "./relay.ts";
-import { closeRpc, serveRpc, type RpcConfig, type RpcConn, type Service } from "./rpc.ts";
+import { GOAWAY, goawayRpc, serveRpc, type RpcConfig, type RpcConn, type Service } from "./rpc.ts";
 import { connectHello } from "./transport.ts";
 
 /** Waiting after a failed reservation, doubling up to the maximum (U4). */
@@ -106,7 +106,8 @@ export function startRelays(o: {
 				} finally {
 					clearInterval(t);
 					setReserved(r, i, false);
-					closeRpc(conn);
+					// gently: connections dialed over it may still run (VM6c)
+					void goawayRpc(conn, GOAWAY.end);
 				}
 			} catch {
 				// relay not reachable

@@ -25,6 +25,9 @@ pub const METHOD_PRESENT: u64 = 5;
 pub const METHOD_PING: u64 = 6;
 /// Redeem an invitation (PLANUNG EL9).
 pub const METHOD_INVITE: u64 = 7;
+/// NOTIFY `[reason]`: the sender closes, later CALLs get 421 (PLANUNG VM11); the first
+/// ID of the protocol range 2^20 to 2^21 - 1 (SPEC 7.1).
+pub const METHOD_GOAWAY: u64 = 1 << 20;
 pub const FIRST_APP_METHOD_ID: u64 = 8;
 /// IDs 2^20 to 2^21 − 1 also belong to the protocol (PLANUNG EL22): never in a manifest.
 pub const PROTOCOL_IDS_HIGH: std::ops::RangeInclusive<u64> = (1 << 20)..=((1 << 21) - 1);

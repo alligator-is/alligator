@@ -486,7 +486,6 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             "args": tuple(vec![json!({"t": "uint", "desc": "since"}), json!({"t": "bool", "desc": "live"})]),
             "item": {"t": "array"}, "result": {"t": "uint"}})
         }
-        // A root with a scope (PLANUNG 68, EL3) is a struct {id, groups}.
         "admin.roots.ls" => json!({"desc": "roots from node.json", "args": tuple(vec![]),
             "result": {"t": "array", "items": {"t": "bytes"}}}),
         "admin.roots.add" => json!({"desc": "add a root; a scope only for a new root",

@@ -289,9 +289,17 @@ export type RpcConn = {
 	handlerTimeoutMs: number;
 	pingTimer?: ReturnType<typeof setInterval>;
 	idleTimer?: ReturnType<typeof setInterval>;
-	/** Is draining (SPEC 5.2): closes as soon as no calls are open anymore. */
+	/** Is draining (SPEC 5.2) or going away: no new own calls, closes once nothing is open. */
 	draining: boolean;
 	drainTimer?: ReturnType<typeof setInterval>;
+	/** Reason of the own `$goaway`, once sent (PLANUNG VM11): later CALLs get `421`. */
+	goawaySent?: number;
+	/** Reason of the other side's `$goaway`, once received: no new own calls here. */
+	goawayRecv?: number;
+	/** Called once when one side says `$goaway` (for the connection manager, VM13). */
+	onGoingAway?: () => void;
+	/** The write side is closed (graceful close): nothing more goes out. */
+	ended: boolean;
 	/** Encoded frames produced in the same tick (bundling, SPEC 5). */
 	queue: Uint8Array[];
 	flushQueued: boolean;
@@ -359,6 +367,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		pingTimeoutMs: cfg.pingTimeoutMs || DEFAULT_PING_TIMEOUT_MS,
 		handlerTimeoutMs: cfg.handlerTimeoutMs ?? DEFAULT_HANDLER_TIMEOUT_MS,
 		draining: false,
+		ended: false,
 		queue: [],
 		flushQueued: false,
 		sentMessages: 0,
@@ -385,7 +394,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 	void readLoop(c);
 	if (c.idleTimeoutMs > 0) {
 		c.idleTimer = setInterval(() => {
-			if (c.in.size === 0 && c.out.size === 0 && c.notes.size === 0 && Date.now() - c.last >= c.idleTimeoutMs) closeRpc(c);
+			if (c.in.size === 0 && c.out.size === 0 && c.notes.size === 0 && Date.now() - c.last >= c.idleTimeoutMs) void goawayRpc(c, GOAWAY.idle);
 		}, Math.max(10, c.idleTimeoutMs / 4));
 		c.idleTimer.unref?.();
 	}
@@ -432,8 +441,11 @@ function slotsUsed(c: RpcConn): number {
  */
 export async function closeRpcGracefully(c: RpcConn, timeoutMs = 2000): Promise<void> {
 	if (c.closed) return;
+	if (c.ended) return void (await c.done);
+	sendGoaway(c, GOAWAY.end); // the other side learns that later CALLs were not run (VM12)
 	flush(c);
 	if (c.closed) return;
+	c.ended = true;
 	c.sc.socket.end(); // Node also ends the write side of a named pipe (local transport, 11.1)
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	await Promise.race([c.done, new Promise<void>((r) => (timer = setTimeout(r, timeoutMs)))]);
@@ -507,14 +519,81 @@ export function openCalls(c: RpcConn): number {
  * calls the other side still sends over this connection before it has switched
  * over itself.
  */
-export function drainRpc(c: RpcConn, graceMs = DEFAULT_DRAIN_GRACE_MS): void {
+export function drainRpc(c: RpcConn, graceMs = DEFAULT_DRAIN_GRACE_MS, reason: number = GOAWAY.duplicate): void {
 	if (c.closed || c.draining) return;
+	void goawayRpc(c, reason, { graceMs });
+}
+
+/** Reasons of `$goaway` (PLANUNG VM11); unknown ones count like `end`. */
+export const GOAWAY = { end: 0, idle: 1, duplicate: 2, limit: 3, direct: 4 } as const;
+
+/** Sends `$goaway` once (NOTIFY to ID 2^20): from now on CALLs of the other side get `421`. */
+export function sendGoaway(c: RpcConn, reason: number): void {
+	if (c.closed || c.ended || c.goawaySent !== undefined) return;
+	const first = c.goawayRecv === undefined;
+	c.goawaySent = reason;
+	if (first) c.onGoingAway?.();
+	const f: Frame = { type: "notify", method: METHOD.goaway, args: [reason] };
+	// the responder sends nothing of its own before the initiator is live (B7)
+	if (mayInitiate(c.sc)) sendFrame(c, f);
+	else void c.live.then(() => sendFrame(c, f));
+}
+
+/**
+ * Ends a connection cleanly (PLANUNG VM11, VM12): `$goaway`, no new own calls, running ones
+ * finish; once nothing is open and the other side has sent its `$goaway` too, or nothing
+ * came or went for `graceMs` (a peer without `$goaway`), the graceful close (6.6). With
+ * `maxWaitMs` it closes after that time at the latest. Resolves when the connection is closed.
+ */
+export function goawayRpc(c: RpcConn, reason: number, opts: { graceMs?: number; maxWaitMs?: number } = {}): Promise<void> {
+	sendGoaway(c, reason);
+	startClosing(c, opts.graceMs ?? DEFAULT_DRAIN_GRACE_MS, opts.maxWaitMs);
+	return c.done;
+}
+
+/** Watches a connection that goes away and closes it as soon as nothing is open (VM11). */
+function startClosing(c: RpcConn, graceMs: number, maxWaitMs?: number): void {
+	if (c.closed) return;
 	c.draining = true;
-	c.last = Date.now();
+	if (c.drainTimer) {
+		if (maxWaitMs === undefined) {
+			// already watched: after $goaway on both sides with nothing open, at once
+			if (openCalls(c) === 0 && c.goawaySent !== undefined && c.goawayRecv !== undefined) void closeRpcGracefully(c);
+			return;
+		}
+		clearInterval(c.drainTimer); // a deadline replaces the watch without one
+	}
+	const start = Date.now();
+	c.last = start;
+	const check = (): boolean => {
+		const quiet = openCalls(c) === 0 && (c.goawayRecv !== undefined || Date.now() - c.last >= graceMs);
+		if (!quiet && !(maxWaitMs !== undefined && Date.now() - start >= maxWaitMs)) return false;
+		clearInterval(c.drainTimer);
+		void closeRpcGracefully(c);
+		return true;
+	};
 	c.drainTimer = setInterval(() => {
-		if (openCalls(c) === 0 && Date.now() - c.last >= graceMs) closeRpc(c);
-	}, Math.max(5, graceMs / 4));
+		if (c.closed) return clearInterval(c.drainTimer);
+		check();
+	}, Math.max(5, Math.min(graceMs, maxWaitMs ?? graceMs) / 4));
 	c.drainTimer.unref?.();
+	check(); // both sides said $goaway and nothing is open: at once
+}
+
+/** The other side goes away (VM11): no new own calls here; close once nothing is open. */
+function onGoaway(c: RpcConn, args: Value[]): void {
+	if (c.goawayRecv !== undefined) return;
+	const r = args[0];
+	const first = c.goawaySent === undefined;
+	c.goawayRecv = typeof r === "number" ? r : typeof r === "bigint" ? Number(r) : GOAWAY.end;
+	if (first) c.onGoingAway?.();
+	for (const w of c.waiters.splice(0)) w(); // calls waiting for a slot fail with 421
+	startClosing(c, DEFAULT_DRAIN_GRACE_MS);
+}
+
+/** Has one side said `$goaway`? Then no new own calls (VM11). */
+export function goingAway(c: RpcConn): boolean {
+	return c.goawaySent !== undefined || c.goawayRecv !== undefined;
 }
 
 /**
@@ -567,7 +646,7 @@ function stepEntry(c: RpcConn, e: CallEntry, ev: CallEvent, message?: string): C
  * with `await` would otherwise send every item separately (finding 2.8).
  */
 function sendFrame(c: RpcConn, f: Frame): void {
-	if (c.closed) return;
+	if (c.closed || c.ended) return;
 	const b = encodeFrames([f]);
 	if (b.length > MAX_PLAINTEXT) return closeRpc(c);
 	c.queue.push(b);
@@ -625,7 +704,9 @@ async function readLoop(c: RpcConn): Promise<void> {
 		// End of connection or connection error (SPEC 5.1). Only protocol errors go into the
 		// audit log: length 0 or decryption (transport), frames (protocol).
 		if (isAlligatorError(e, "connection")) auditConn(c, "conn", "transport");
-		else if (isAlligatorError(e) && e.code !== "closed") auditConn(c, "conn", "protocol");
+		// Socket errors of the system (EPIPE, ECONNRESET, also with a string code) are the end of the
+		// connection, not a protocol error (as in Go and Rust)
+		else if (isAlligatorError(e) && e.code !== "closed" && !("syscall" in e)) auditConn(c, "conn", "protocol");
 	} finally {
 		closeRpc(c);
 	}
@@ -672,6 +753,10 @@ function handleFrame(c: RpcConn, f: Frame): boolean {
 
 function handleCall(c: RpcConn, id: number, method: number, args: Value[]): boolean {
 	if (ownId(c, id) || c.in.has(id) || c.pending.some((p) => p.id === id)) return false; // wrong parity or ID active (SPEC 5.1)
+	if (c.goawaySent !== undefined) {
+		sendFrame(c, { type: "error", id, code: CODE.goingAway }); // not run: may go elsewhere (VM11)
+		return true;
+	}
 	if (c.in.size + c.notes.size + c.pending.length >= c.maxInbound) {
 		sendFrame(c, { type: "error", id, code: CODE.tooMany });
 		return true;
@@ -796,6 +881,8 @@ async function runHandler(c: RpcConn, e: CallEntry, m: ServiceMethod, call: Call
  * unknown method, kind ≠ 4, above the limit of open calls (SPEC 6.2, 6.5).
  */
 function handleNotify(c: RpcConn, method: number, args: Value[]): void {
+	if (method === METHOD.goaway) return onGoaway(c, args); // protocol: always, also before admission
+	if (c.goawaySent !== undefined) return; // after the own $goaway nothing more runs (VM11)
 	const m = c.service.handlers.get(method);
 	if (!m?.handler || m.kind !== KIND.notify || c.in.size + c.notes.size >= c.maxInbound) return;
 	if (!c.admitted) return; // before admission: silently discard (8.10)
@@ -859,6 +946,7 @@ export async function notifyId(c: RpcConn, method: number, args: Value[] = [], s
 	if (encodeFrames([{ type: "notify", method, args }]).length > MAX_PLAINTEXT) throw alligatorError("value", "NOTIFY larger than 65519 bytes");
 	await waitLive(c, signal);
 	if (c.closed) throw callError(CODE.connectionLost);
+	if (goingAway(c)) throw callError(CODE.goingAway, "connection going away");
 	sendFrame(c, { type: "notify", method, args });
 }
 
@@ -898,8 +986,9 @@ async function openCall(c: RpcConn, method: number, kind: number, args: Value[],
 	const aborted = () => abortReason(signal);
 	await waitLive(c, signal);
 	if (encodeFrames([{ type: "call", id: Number.MAX_SAFE_INTEGER, method, args }]).length > MAX_PLAINTEXT) throw alligatorError("value", "call larger than 65519 bytes");
-	while (slotsUsed(c) >= c.maxOutbound && !c.closed) await waitSlot(c, signal, aborted);
+	while (slotsUsed(c) >= c.maxOutbound && !c.closed && !goingAway(c)) await waitSlot(c, signal, aborted);
 	if (c.closed) throw callError(CODE.connectionLost);
+	if (goingAway(c)) throw callError(CODE.goingAway, "connection going away"); // not sent (VM11)
 	let id = c.sc.initiator ? 1 : 0;
 	while (c.out.has(id)) id += 2; // smallest free ID (SPEC 6.1)
 	const e: CallEntry = { id, callee: false, st: newCallState(false, kind, id), items: [], sizes: [], held: 0, inDone: false, waiters: [] };

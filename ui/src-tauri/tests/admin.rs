@@ -433,7 +433,7 @@ async fn streams_and_admin_ops() {
     let first = seen.lock().unwrap()[0]["item"].clone();
     assert_eq!(first["direction"], "in");
     let keys: Vec<&String> = first.as_object().unwrap().keys().collect();
-    assert_eq!(keys.len(), 5);
+    assert_eq!(keys.len(), 7); // with via and keep (connection manager, 4f.2)
     assert_eq!(open_streams(&c).await, 1);
     close_stream(&c, sid).await;
     assert_eq!(open_streams(&c).await, 0);

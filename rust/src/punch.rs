@@ -57,7 +57,8 @@ pub struct NodeParts {
     pub service: Arc<Service>,
     pub rpc: Arc<dyn Fn() -> RpcConfig + Send + Sync>,
     pub admin: Arc<AdminState>,
-    pub conns: Arc<Mutex<Vec<RpcConn>>>,
+    /// the connection manager of the node (4f.2)
+    pub mgr: Arc<crate::connmgr::Manager>,
     /// serves B's new connections like incoming ones (P6)
     pub shared: NodeShared,
     pub features: u64,
@@ -478,7 +479,8 @@ pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, Pu
             // later winners are closed when their task's sender is gone
             let conn = serve_rpc(sc, Some(node.service.clone()), (node.rpc)());
             track_conn(&node.admin, &conn, "out");
-            node.conns.lock().unwrap().push(conn.clone());
+            // the pool drains the relayed one with reason 4 (VM6b)
+            crate::connmgr::manager_add(&node.mgr, &conn);
             let relayed = relayed.clone();
             tokio::spawn(
                 async move { close_rpc_gracefully(&relayed, Duration::from_secs(5)).await },

@@ -189,12 +189,19 @@ func PeerValue(r *PeerRecord, end int64) map[string]any {
 	if end == 0 {
 		open = uint64(OpenCalls(r.Conn))
 	}
+	via := "direct"
+	if r.Address == "relay" {
+		via = "relay"
+	}
 	m := map[string]any{
 		"peer-id":    []byte(r.Peer),
 		"address":    r.Address,
 		"since":      uint64(r.Since),
 		"direction":  r.Direction,
 		"open-calls": open,
+		// over a relay or direct (local transport counts as direct); kept peers follow in 4f.5 (VM18)
+		"via":  via,
+		"keep": false,
 	}
 	if end > 0 {
 		m["end"] = uint64(end)

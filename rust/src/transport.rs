@@ -68,8 +68,10 @@ pub type BoxStream = Box<dyn IoStream>;
 /// A connection after the handshake.
 pub struct SecureConn {
     pub stream: BoxStream,
-    /// Address of the other side; `None` for the local transport (11.1).
+    /// Address of the other side; `None` for the local transport (11.1) and over a relay.
     pub remote_addr: Option<SocketAddr>,
+    /// Runs over a relay (13.3); both sides know it (PLANUNG VM6b).
+    pub relayed: bool,
     pub transport: Transport,
     /// Static X25519 key of the other side.
     pub remote_static: Vec<u8>,
@@ -217,6 +219,7 @@ pub async fn initiate_stream(
         SecureConn {
             stream,
             remote_addr,
+            relayed: false,
             transport,
             remote_static,
             initiator: true,
@@ -262,6 +265,7 @@ where
         Ok(Ok((transport, remote_static))) => Ok(SecureConn {
             stream,
             remote_addr,
+            relayed: false,
             transport,
             remote_static,
             initiator: false,

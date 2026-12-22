@@ -826,7 +826,7 @@ pub async fn close_all(c: &Connections) {
     for (_, (_, task)) in c.streams.lock().await.drain() {
         task.abort();
     }
-    close_balancer(&c.balancer);
+    close_balancer(&c.balancer).await;
     let all: Vec<RpcConn> = c
         .open
         .lock()

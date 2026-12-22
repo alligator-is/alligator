@@ -1,8 +1,8 @@
 //! Connections per peer ID (phase 2, step 2.6; SPEC 5.2 and 9.2).
 //!
 //! A pool holds all connections of a node, own and accepted ones. Per peer exactly
-//! one counts as preferred: the one whose initiator has the bytewise smaller peer ID
-//! (SPEC 5.2). Both sides compute this the same way without coordinating. New calls
+//! one counts as preferred: a direct one before one over a relay (PLANUNG VM6b), then the
+//! one whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating. New calls
 //! go over the preferred one; every other one is drained (`drain_rpc`) and closes as soon
 //! as it has no open calls left. Concurrent `pool_get` to the same peer dial
 //! only once.
@@ -23,7 +23,8 @@ use tokio::sync::watch;
 
 use crate::identity::PeerId;
 use crate::rpc::{
-    DEFAULT_DRAIN_GRACE, RpcConn, close_rpc, drain_rpc, rpc_closed, rpc_done, rpc_draining,
+    DEFAULT_DRAIN_GRACE, GOAWAY_DIRECT, GOAWAY_DUPLICATE, RpcConn, close_rpc, goaway_rpc,
+    rpc_closed, rpc_done, rpc_draining, rpc_relayed,
 };
 
 /// Errors of the pool; `Dial` is the error of the dial function, the same for all waiters.
@@ -64,21 +65,21 @@ where
     })
 }
 
-type DialState = watch::Receiver<Option<Result<(), PoolError>>>;
+pub(crate) type DialState = watch::Receiver<Option<Result<(), PoolError>>>;
 
-struct PoolState {
+pub(crate) struct PoolState {
     /// in the order they were added
-    conns: HashMap<PeerId, Vec<RpcConn>>,
+    pub(crate) conns: HashMap<PeerId, Vec<RpcConn>>,
     /// dials in progress, so that concurrent requests dial only once
-    dialing: HashMap<PeerId, DialState>,
-    closed: bool,
+    pub(crate) dialing: HashMap<PeerId, DialState>,
+    pub(crate) closed: bool,
 }
 
 pub struct PoolInner {
     pub self_id: PeerId,
     dial: Mutex<DialFn>,
     drain_grace: Duration,
-    state: Mutex<PoolState>,
+    pub(crate) state: Mutex<PoolState>,
 }
 
 /// A pool, cheap to clone.
@@ -113,12 +114,21 @@ fn smaller_initiated(p: &Pool, c: &RpcConn) -> bool {
     }
 }
 
-/// The preferred one among the open, non-draining connections per SPEC 5.2; if there are
-/// several with the same initiator (reconnect), the newest.
-fn preferred(p: &Pool, list: &[RpcConn]) -> Option<RpcConn> {
+/// The preferred one among the open, non-draining connections: a direct one before one over
+/// a relay (VM6b), then per SPEC 5.2; if there are several with the same initiator
+/// (reconnect), the newest.
+pub(crate) fn preferred(p: &Pool, list: &[RpcConn]) -> Option<RpcConn> {
     let mut best: Option<&RpcConn> = None;
     for c in list {
         if rpc_closed(c) || rpc_draining(c) {
+            continue;
+        }
+        if let Some(b) = best
+            && rpc_relayed(c) != rpc_relayed(b)
+        {
+            if !rpc_relayed(c) {
+                best = Some(c);
+            }
             continue;
         }
         if best.is_none_or(|b| smaller_initiated(p, c) || !smaller_initiated(p, b)) {
@@ -144,9 +154,16 @@ fn settle(p: &Pool, st: &mut PoolState, key: &PeerId) {
     }
     if let Some(best) = preferred(p, &list) {
         for c in &list {
-            if !Arc::ptr_eq(c, &best) {
-                drain_rpc(c, p.drain_grace);
+            if Arc::ptr_eq(c, &best) || rpc_draining(c) {
+                continue;
             }
+            // over a relay against a direct one: reason 4 (VM11), otherwise 2
+            let reason = if rpc_relayed(c) && !rpc_relayed(&best) {
+                GOAWAY_DIRECT
+            } else {
+                GOAWAY_DUPLICATE
+            };
+            goaway_rpc(c, reason, p.drain_grace, None);
         }
     }
     st.conns.insert(key.clone(), list);
@@ -236,6 +253,17 @@ pub fn pool_conns(p: &Pool, peer: &PeerId) -> Vec<RpcConn> {
     st.conns
         .get(peer)
         .into_iter()
+        .flatten()
+        .filter(|c| !rpc_closed(c))
+        .cloned()
+        .collect()
+}
+
+/// All open connections of the pool.
+pub fn pool_all(p: &Pool) -> Vec<RpcConn> {
+    let st = p.state.lock().unwrap();
+    st.conns
+        .values()
         .flatten()
         .filter(|c| !rpc_closed(c))
         .cloned()
