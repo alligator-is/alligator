@@ -482,5 +482,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   am Verhalten.
 - Die Crate des Befehls heißt `alligator-is-cli` (vorher `alligator-cli`), beide Crates beginnen
   also mit `alligator-is`; das Programm heißt weiter `alligator`. SPEC 0.99.
+- Abläufe für GitHub Actions geschrieben (PLANUNG CI1): Prüfen bei jedem Push auf Linux,
+  Windows und macOS, nachts Fuzzing und NAT-Umgebung, Veröffentlichen per Tag über Trusted
+  Publishing, ohne gespeichertes Token. Noch nie gelaufen, weil nichts gepusht ist.
 - App in sechs Sprachen: Deutsch, Schweizer Hochdeutsch (aus den deutschen Texten), Englisch,
   Französisch, Italienisch, Spanisch; vorgewählt „Wie System“, fehlende Texte auf Englisch.

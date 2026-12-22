@@ -4971,8 +4971,8 @@ Auftrag: Prüfen und Veröffentlichen laufen über GitHub Actions (Vorschlag vom
 |---|---|---|---|
 | CI1.1 | `ci.yml` | jeder Push und Pull Request | Linux, Windows, macOS: Go (`gofmt -l .` leer, `go vet`, `go test ./...`), TS (`npm ci`, `check`, `test`), Rust (`cargo fmt --check`, `clippy --workspace --all-targets` ohne Warnung, `cargo test --workspace`), App (`check`, `test`). Nur unter Linux: `go test -race` (C5), Unix-Socket wirklich (LT8), `node interop/run.ts` (I7). Abhängigkeiten prüfen (S9): `npm audit`, `govulncheck`, `cargo audit` bzw. `cargo deny` (neue Werkzeuge, vor dem Einbau fragen). |
 | CI1.2 | `nightly.yml` | täglich | Fuzzing 10 min pro Ziel und Sprache (F5), `cargo-fuzz` unter Linux mit nightly (F3); NAT-Umgebung aus 4b.6 (`interop/nat-net.ts`), später die Abnahmen 4c.9, 4d.6, 4f.8. Funde als Issue, die Eingabe in den Korpus. |
-| CI1.3 | `release.yml` | Tag `v2.x.y` (npm, Crates, App) bzw. `go/v0.x.y` (Go) | Zuerst die ganze Prüfung aus CI1.1. **npm:** Trusted Publishing (OIDC, `id-token: write`, npm ab 11.5) mit Herkunftsnachweis; Vorabversionen mit `--tag next`. **crates.io:** Trusted Publishing, zuerst `alligator-is`, dann `alligator-is-cli`; die erste Version jeder Crate wohl von Hand mit Token (Trusted Publishing nur für bestehende Crates, zu prüfen). **Go:** nur der Tag; `proxy.golang.org` holt das Modul beim ersten Abruf, dafür muss die Seite `alligator.is/go` mit `go-import` stehen (PUB1). **App:** Installer für Windows (NSIS/MSI), macOS (dmg), Linux (deb, rpm, AppImage) und `alligator` als Archiv je System, mit Lizenzdatei (LZ2), SHA-256, Update-Manifest; GitHub Release als Entwurf. |
-| CI1.4 | `pages.yml` | Push auf `main` | gibt es schon (Website). |
+| CI1.3 | `release.yml` | Tag `v2.x.y` (npm, Crates), `go/v0.x.y` (Go) bzw. `app/v0.x.y` (App, behält ihre eigene Nummer, PUB1) | Zuerst die ganze Prüfung aus CI1.1. **npm:** Trusted Publishing (OIDC, `id-token: write`, npm ab 11.5) mit Herkunftsnachweis; Vorabversionen mit `--tag next`. **crates.io:** Trusted Publishing, zuerst `alligator-is`, dann `alligator-is-cli`; die erste Version jeder Crate von Hand mit Token (Trusted Publishing nur für bestehende Crates; Ankündigung von crates.io, Juli 2025). **Go:** nur der Tag; `proxy.golang.org` holt das Modul beim ersten Abruf, dafür muss die Seite `alligator.is/go` mit `go-import` stehen (PUB1). **App:** Installer für Windows (NSIS/MSI), macOS (dmg), Linux (deb, rpm, AppImage) und `alligator` als Archiv je System, mit Lizenzdatei (LZ2), SHA-256, Update-Manifest; GitHub Release als Entwurf. |
+| CI1.4 | `pages.yml` | Push auf `master` | gibt es schon (Website). |
 
 **Sicherheit:**
 - **Rechte:** Jeder Ablauf bekommt nur die nötigen `permissions`.
@@ -4989,6 +4989,14 @@ Auftrag: Prüfen und Veröffentlichen laufen über GitHub Actions (Vorschlag vom
 - **Systeme:** ob jeder Push auf allen drei Systemen prüft oder macOS nur nachts (öffentliche Repositories haben die Standard-Runner frei).
 
 **Schritte:** CI1.1 schreiben (lokal; prüfen erst nach dem ersten Push), CI1.2, CI1.3 mit den Punkten aus PUB1 „Vor der ersten Veröffentlichung“, dann eine erste Vorabversion `2.0.0-alpha.1` über den ganzen Weg.
+
+Erledigt 2026-12-22 (nur geschrieben, nichts gelaufen; Wunsch des Nutzers: keine Tokens in den Abläufen): `.github/workflows/ci.yml`, `nightly.yml`, `release.yml`.
+- **Ohne Geheimnisse:** Kein Ablauf liest ein Secret. npm und crates.io über Trusted Publishing, das Release über das automatische Token des Laufs; die einzigen Repository-Variablen sind `ALLIGATOR_UPDATE_TRUST` (öffentlicher Root) und `ALLIGATOR_UPDATE_URL`.
+- **Aktionen:** alle auf eine Commit-Nummer festgelegt, auch in `pages.yml` (dort mit den bisherigen Hauptversionen).
+- **`ci.yml`:** Go, TS, Rust und App auf Linux, Windows und macOS (Entscheid offen, vorerst alle drei), unter Linux zusätzlich `go test -race`, `gofmt`, `cargo fmt`, `npm audit` und Interop. Der Rust-Teil baut vorher die Oberfläche (`frontendDist`) und installiert unter Linux die Pakete für Tauri. `release.yml` ruft ihn vor jeder Veröffentlichung auf.
+- **`nightly.yml`:** Go-Fuzzing je Ziel 10 min (sieben Ziele), Rust und TS mit 2 000 000 Durchläufen und täglich neuem Startwert, NAT-Umgebung über `interop/docker-nat.ts`. `cargo-fuzz` fehlt noch, weil es dafür keine Ziele gibt (F3).
+- **`release.yml`:** prüft je Teil, dass die Version zum Tag passt. npm mit `--provenance`, Vorabversionen unter `next`; scheitert, solange `"private": true` steht (PUB1). Crates in der Reihenfolge `alligator-is`, `alligator-is-cli`. Go fragt nur `proxy.golang.org` an. App: NSIS, dmg, deb/rpm/AppImage und `alligator` je System, mit Lizenzdateien und `SHA256SUMS` als Entwurf eines Release; das Update-Manifest signiert der Nutzer lokal. Veröffentlichen auf npm und crates.io läuft in der Umgebung `release`, die der Nutzer in GitHub mit sich als Prüfer anlegt.
+- **Noch nicht drin:** `cargo deny`/`cargo audit`, `govulncheck` (Entscheid offen), LZ2 (Lizenzen der Abhängigkeiten in Installern), Codesignatur und Notarisierung.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 

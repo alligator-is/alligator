@@ -1,0 +1,103 @@
+# Nightly checks (PLANUNG CI1.2): fuzzing longer than in the normal tests (F5) and the NAT
+# environment in Docker (4b.6). A failure shows as a failed run; Go keeps a crashing input under
+# go/testdata/fuzz, which the run uploads so it can go into the corpus.
+#
+# Actions are pinned to a commit (PLANUNG S9); the comment names the version.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  go-fuzz:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [FuzzCallState, FuzzFrames, FuzzHello, FuzzManifest, FuzzMultiaddr, FuzzPeerID, FuzzValue]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: go
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 10m .
+      - name: Keep the crashing input
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-fuzz-${{ matrix.target }}
+          path: go/testdata/fuzz
+          if-no-files-found: ignore
+
+  rust-fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      # Own mutator (2.7, F3); the seed changes every night, the run prints it on failure.
+      - run: cargo test --release -p alligator-is --test fuzz
+        env:
+          FUZZ_ITERS: "2000000"
+          FUZZ_SEED: ${{ github.run_number }}
+
+  ts-fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: js
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: js/package-lock.json
+      - run: npm ci
+      - run: node --test src/fuzz.test.ts
+        env:
+          FUZZ_ITERS: "2000000"
+          FUZZ_SEED: ${{ github.run_number }}
+
+  nat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: js/package-lock.json
+      - run: npm ci
+        working-directory: js
+      # The Rust driver is built offline from the local Cargo cache, so fetch the crates first.
+      - run: cargo fetch
+      # Privileged container only for network namespaces and iptables; nothing leaves it.
+      - run: node interop/docker-nat.ts
