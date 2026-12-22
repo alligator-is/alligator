@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.78)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.79)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1019,7 +1019,8 @@ bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen.
   `lager-1/node.load.get` oder `bild.rendern` anbieten. Wer antwortet, steht nur über die
   Peer-ID fest (Noise, 4); welchen Knoten ein Aufrufer vertraut, regeln Roots und Tokens
   (8, 8.10). Bei der Lastverteilung wählt der Aufrufer deshalb nur unter Anbietern, die er
-  zulässt: eine feste Liste oder später Gruppen unter `must` (13.5).
+  zulässt: eine feste Liste oder Gruppen unter `must`, die ein Token eines eigenen Roots
+  belegt (13.5, 0.79).
 - Mit `$present` reicht ein Peer während einer laufenden Verbindung weitere Tokens nach
   (Abschnitt 8.7). Die Referenzen gelten zusätzlich zu denen aus dem HELLO. Der Knoten
   antwortet erst, wenn er die Tokens geholt und geprüft hat (Ergebnis `null`). Gilt
@@ -1273,6 +1274,14 @@ kommentar = "//" bis zum Zeilenende      ; Leerraum: Leerzeichen, Tab, CR, LF
   damit alle Implementierungen sie gleich verstehen, und übergibt dem Authorizer einen
   kanonischen Text (ein Fact pro Zeile, `group_right("g", "m");`).
 - Höchstens 10 000 Facts. Ein Fehler nennt die Zeile; der Knoten startet dann nicht.
+- **Ein Name, eine Bedeutung** (0.79): Ein Gruppenname bedeutet im ganzen Netz dasselbe:
+  im Token die Mitgliedschaft (8.3), hier die Rechte der Gruppe, im Bedarf eines
+  verteilten Aufrufs die Auswahl (13.5). Hat ein Knoten `group_right("zone:ch", …)`,
+  bekommt jedes Token mit `group("zone:ch")` dort diese Rechte. Gruppen, die nur
+  beschreiben, wo ein Knoten steht oder wofür er zählt (Zonen), bekommen deshalb hier
+  keine Rechte; ihre Mitgliedschaft steht am besten in einem eigenen, schmalen Token
+  (nur `holder`, `group`, Ablauf), getrennt von den Tokens mit Rechten. Eine
+  Organisation als Gruppe darf zugleich Rechte haben.
 
 ### 8.5 Authorizer-Policies (normativ)
 
@@ -1340,6 +1349,11 @@ spätere Version geplant.
 - `token-ref = BLAKE2s-256(token-bytes)[0..16]`
 - Das HELLO enthält nur `token-ref`s, nicht die Tokens selbst. Weitere Tokens kann ein
   Peer während der Verbindung mit `$present` nachreichen (Abschnitt 7.1).
+- **Beide Seiten legen vor** (0.79): Ein Knoten setzt die Referenzen seiner eigenen Tokens
+  (`held/`, 11.4) als Initiator ins HELLO_I und als Responder ins HELLO_R, je Verbindung
+  neu; ein Token, das mit `admin.tokens.put` dazukommt, legt er auf offenen Verbindungen
+  mit `$present` vor (11.1). So kann auch der Initiator die Tokens des Responders prüfen,
+  z. B. die Gruppen eines Anbieters bei der Lastverteilung (13.5).
 - Bis die Tokens aus dem HELLO geladen oder abgelehnt sind, stellt der Knoten CALLs
   zurück (außer `$token` und `$present`), in beiden Modi und höchstens bis zur Frist
   der Zulassung (8.10). Sonst entscheidet der Zufall, ob ein Aufruf, den erst ein
@@ -1883,8 +1897,8 @@ Anwendung DARF andere wählen. `$describe` liefert für jede
 Admin-Methode `desc`, `args`, bei Streams `item`, und `result` (7.2); die Schemas stehen
 in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben Bytes.
 `admin.config.set` nimmt ein `struct` mit `mode` (`open`/`closed`), `listen`, `limits`
-(Map mit `uint`), `metadata` (`uint`, 0–2) und `adminRemote`; jeder andere Schlüssel ist
-`unknown`.
+(Map mit `uint`), `metadata` (`uint`, 0–2), `adminRemote` und `trustGroupsFrom` (Liste
+von Root-IDs oder `null`, 0.79); jeder andere Schlüssel ist `unknown`.
 
 | Methode | kind | Argumente | Ergebnis bzw. Items |
 |---|---|---|---|
@@ -1911,7 +1925,10 @@ in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben
   `"alligator/2"` (nicht die der Bibliothek), damit alle Implementierungen gleich
   antworten. `admin.peers` liefert jede Verbindung, auch die des Aufrufers selbst
   (`offene-aufrufe` mindestens 1); `adresse` ist `ip:port` mit der IP in der Form aus
-  9.3, IPv6 in Klammern.
+  9.3, IPv6 in Klammern. `admin.status` nennt unter `groups` (0.79) die Gruppen der
+  eigenen Tokens in `held/`, sortiert, gültig wie in 13.5 (Nachweis), aber gegen die
+  **eigenen** Roots; das ist nur ein Hinweis für den Betreiber, denn ob ein Aufrufer sie
+  anerkennt, hängt an dessen Roots. Ohne Authorizer fehlt der Schlüssel.
 - **Gleiche Antworten**: Bei gleichem Zustand antworten alle Implementierungen mit
   denselben CBOR-Bytes, auch mit denselben Codes und Meldungen bei Fehlern. Notwendig
   verschieden sind nur: in `admin.status` `peer-id` und `laufzeit-s`, in `admin.peers`
@@ -1936,13 +1953,16 @@ in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben
   Holder vorlegt, nicht die, die Peers ihm vorlegen (`tokens/`). `admin.tokens.put`
   prüft wie beim Vorlegen durch einen Peer (8.7, 8.11): Vorprüfung, Root bekannt, nicht
   widerrufen, `holder` = eigene Peer-ID, im Profil `pq` das Siegel. Der Knoten
-  speichert sie in `held/` (11.4) und legt sie in jeder neuen Verbindung im HELLO bzw.
-  mit `$present` vor; offene Verbindungen bleiben, wie sie sind.
+  speichert sie in `held/` (11.4), legt sie in jeder neuen Verbindung im HELLO bzw.
+  HELLO_R vor (8.7) und reicht ein neues Token auf allen offenen Verbindungen mit
+  `$present` nach (0.79).
 - `admin.revocations.put` prüft die Signaturen (8.8), speichert den Eintrag, nimmt die
   Revocation-ID sofort in den Authorizer und gibt den Eintrag über `$revocations`
   weiter. So kommt ein Widerruf, den ein Root offline signiert hat, ins Netz.
 - **Einstellungen**: `admin.config.set` ändert nur `mode`, `listen`, `limits`,
-  `metadata` und `adminRemote` (11.4); jeder andere Schlüssel gibt `ERROR 400`.
+  `metadata`, `adminRemote` und `trustGroupsFrom` (11.4); jeder andere Schlüssel gibt
+  `ERROR 400`. `trustGroupsFrom` wirkt sofort und leert den Zwischenspeicher der Gruppen
+  (13.5).
   `seed`, `appKey` und `profile` gehören zur Identität, `roots` und `access` haben
   eigene Methoden. `limits` wird mit den bisherigen Grenzen zusammengeführt. Die neue
   Datei wird nach 11.4 geprüft; mit einem Fehler bleibt sie unverändert, und die
@@ -2085,6 +2105,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `access` | nein | `null` | Pfad von `access.datalog` (8.4); `null` = keine lokalen Gruppenrechte |
 | `limits` | nein | 9.2 | Objekt mit den Grenzen unten |
 | `adminRemote` | nein | `false` | `true` oder `false`: `admin.roots.*` und `admin.config.set` auch über das Netz (11.1) |
+| `trustGroupsFrom` | nein | `null` | Von welchen Roots der Knoten Gruppen glaubt (13.5, seit 0.79): `null` = von allen Roots, denen er vertraut; sonst eine Liste von Root-IDs in Textform (8.11), keine doppelt, Profil-Regeln wie bei `roots`; leer = von keinem. Fehler `trustGroupsFrom` `type` bzw. `trustGroupsFrom[i]` `format`/`duplicate`. Ein Eintrag, der nicht unter `roots` steht (auch nicht der eigene Schlüssel), ist erlaubt, zählt aber nichts; `node check` warnt davor und bei mehreren Roots ohne `trustGroupsFrom`. In `admin.config.get` und `.set` |
 | `local` | nein | `null` | Lokaler Transport (11.1): `null` = Standardadresse, Pfad (relativ zu `node.json`; unter Windows mit `\\.\pipe\` am Anfang) oder `false` = aus |
 | `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
 | `nat` | nein | `true` | NAT-Hilfe und Hole Punching (13.2, 13.4): `true` (alles), `false` (nichts) oder einzeln `{"observe", "dialback", "punch"}` mit je `true`/`false`, fehlende Einträge `true` (seit 0.78, PLANUNG Y1–Y5). `observe` bietet `node.nat.observed` an, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` und `node.nat.sync` und erlaubt Hole Punching. In der geprüften Konfiguration immer als Objekt. In `admin.config.get`, nicht in `.set` |
@@ -2586,7 +2607,10 @@ keinen zentralen Load-Balancer.
   `node.load.watch`, falls angeboten, mit einem Watch je Verbindung für alle Verteiler;
   ein neuer Anbieter wird beim ersten Aufruf höchstens 1 s auf seine erste Meldung
   gewartet. Eigene offene Aufrufe sind die offenen Aufrufe auf der Verbindung ohne den
-  Watch. Die Dauer bis `DONE` misst er nur bei kind 0. Kein passender Anbieter: `503`.
+  Watch. Die Dauer bis `DONE` misst er nur bei kind 0. Kein passender Anbieter: `503`
+  (mit verlangten Gruppen nennt die Meldung sie). Weitere Optionen des Verteilers (0.79):
+  `must` (Vorgabe für jeden seiner Aufrufe) und `trustGroupsFrom` (siehe Gruppen und
+  Zonen unten).
   Ein Abbruch durch den Aufrufer zählt für keinen Anbieter; `502` gilt als
   Verbindungsfehler, `504` als Timeout. `providerState` (Go `ProviderState`, Rust
   `provider_state`) nennt den Zustand eines Anbieters im Verteiler (`ok`, `paused`,
@@ -2602,6 +2626,16 @@ keinen zentralen Load-Balancer.
   Knoten, der nicht erreichbar ist, wird gemeldet und ausgelassen; ist keiner erreichbar,
   endet der Befehl mit einem Fehler. Die Werte erscheinen nur in der Ausgabe und werden
   nirgends gespeichert (14.2).
+  **Gruppen** (0.79): `--group a,b` ergänzt `must.groups` um eine innere Liste (Komma =
+  eine davon; mehrfach = und), z. B. `--group org:klinik-nord,org:klinik-sued --group
+  zone:de`. Die Verbindungen bekommen einen Authorizer mit den Roots aus `--root
+  <root-id|datei.id>` (mehrfach) und aus `roots` jeder `--node`-Datei; setzen alle diese
+  Dateien `trustGroupsFrom`, gilt deren Vereinigung, einschränkbar mit
+  `--trust-groups-from <root-id|datei.id>` (mehrfach). Ohne Root und mit Gruppen im
+  Bedarf meldet der Befehl, dass Gruppen nicht prüfbar sind; bei mehr als einem Root
+  ohne Einschränkung nennt er die Roots, die Gruppen bestätigen. `--candidates` zeigt die
+  Spalte `groups` (`?` nicht prüfbar, `–` keine), `node status` die Gruppen aus
+  `admin.status`.
 - **App** (0.67): Bei einer Methode zeigt die App auf Wunsch die Kandidaten über alle
   verbundenen Knoten, gereiht wie beim verteilten Aufruf, mit freien Werten, grober
   Ausstattung, `cost` und RTT sowie den ausgelassenen Knoten mit Grund. Umschalter für
@@ -2613,6 +2647,14 @@ keinen zentralen Load-Balancer.
   gegen `hw.net.up`) und `open/max`; unter 50 % grün, unter 80 % gelb, sonst rot; der
   Engpass unter `important` (und immer `open`) entscheidet. Die App fragt alle 5 s nach
   und hält nur den letzten Wert, keinen Verlauf (14.2).
+  **Zonen** (0.79): Die Verbindungen der App prüfen Gruppen gegen die Roots, die die App
+  selbst angelegt oder entsperrt hat (sie merkt sich deren IDs), nicht gegen
+  `admin.roots.ls` des verbundenen Knotens, denn dann vertraute man dem Knoten, den man
+  prüfen will. Jeder Kandidat zeigt seine Gruppen, Zonen (`zone:…`) getrennt, und als
+  Grund „Gruppe fehlt“ bzw. „nicht prüfbar“ (die App kennt keinen Root). Felder
+  „Gruppen (muss)“ und „Gruppen (bevorzugt)“ (Komma = eine davon, Semikolon = und);
+  beim Signieren eines Tokens ein Feld „Zonen“ (setzt `group("zone:…")`); die
+  Knotenkarte zeigt die Zonen aus `admin.status`.
 - **Freie Leistung und Ausstattung melden**: Jeder Anbieter SOLL melden, wie viel
   Leistung er frei hat, und KANN melden, welche Ausstattung er hat:
 
@@ -2684,7 +2726,8 @@ keinen zentralen Load-Balancer.
   requirement = {? "cpu":  {? "cores": uint, ? "score": uint, ? "free": 0..100},
                  ? "ram":  uint,                                   ; frei in MB
                  ? "gpu":  {? "vram": uint, ? "score": uint, ? "api": [* tstr], ? "free": 0..100},
-                 ? "net": {? "up": uint, ? "down": uint}}          ; frei in KB/s
+                 ? "net": {? "up": uint, ? "down": uint},          ; frei in KB/s
+                 ? "groups": [+ name] / [+ [+ name]]}              ; nachgewiesene Gruppen (0.79)
   resource = "cpu" / "gpu" / "ram" / "net"
   ```
 
@@ -2716,9 +2759,80 @@ keinen zentralen Load-Balancer.
   | Alles zusammen | `simulation.starten` | `{"must": {"gpu": {"vram": 4096}, "ram": 32768}, "important": ["gpu", "cpu", "ram"]}` |
   | Klein und schnell | `status` | kein `needs` |
 
+- **Gruppen und Zonen** (0.79, PLANUNG 4e.6): Ein verteilter Aufruf KANN nur an Anbieter
+  gehen, die eine Gruppe nachweisen, z. B. damit Personendaten nur in `zone:ch` oder
+  `zone:eu` verarbeitet werden.
+  - **Zone = Gruppe**: Eine Zone ist eine gewöhnliche Gruppe (8.3, 8.4); `zone:` vor dem
+    Namen ist nur eine Empfehlung, damit Menschen und die App Zonen erkennen. Geprüft
+    wird der ganze Name, Byte für Byte, ohne Rangordnung: `zone:eu` umfasst weder
+    `zone:de` noch `zone:ch`; ein Knoten, der für mehrere Zonen zählt, bekommt jede als
+    eigene Gruppe. Empfohlen: Ort mit Ländercode nach ISO 3166-1 klein (`zone:ch`,
+    `zone:de`; Landesteile nach ISO 3166-2, `zone:de-by`), Rechtsraum (`zone:eu`, nach
+    Bedarf z. B. `zone:eu-ok` für „Daten dürfen nach der DSGVO dorthin“; was darunter
+    fällt, entscheidet der Root beim Ausstellen), Organisation mit `org:` (`org:klinik-nord`),
+    andere Rollen ohne Vorsatz (`rechenfarm`). `:` trennt nur Art und Wert; anders als
+    `.` bei Methoden bildet es keine Präfixe. Keine Namen von Personen (8.3).
+  - **Form**: `groups` unter `must` und `should`. Eine Liste von Namen heißt „mindestens
+    eine davon“ (`["zone:ch", "zone:eu"]`); eine Liste von Listen heißt „aus jeder inneren
+    Liste eine“ (`[["org:klinik-nord", "org:klinik-sued"], ["zone:de"]]`). Höchstens 8
+    innere Listen, je 1–16 Namen, zusammen höchstens 16, Namen wie in 8.3; doppelte Namen
+    in einer inneren Liste werden übergangen. Leer, leere innere Liste, gemischt, tiefer
+    geschachtelt, zu viele, kein Text oder ein ungültiger Name: Fehler `format` an
+    `needs.must.groups` bzw. `needs.should.groups`.
+  - **Nachweis**: Gruppen eines Anbieters zählen **nur aus Tokens**, die er als Holder
+    vorlegt (HELLO bzw. HELLO_R und `$present`, 8.7) und die beim Aufrufer alle Prüfungen
+    beim Vorlegen bestehen: Signatur eines Roots, dem der **Aufrufer** vertraut, Widerruf,
+    im Profil `pq` das Siegel, `holder` = per Noise authentifizierte Peer-ID des
+    Anbieters. Es zählen nur `group`-Facts mit genau einem `string`-Term im
+    Authority-Block, gelesen ohne Auswertung aus dem Protobuf wie `holder`; ein Name, der
+    8.3 verletzt, zählt nicht. Ein Token belegt seine Gruppen nur, wenn seine Checks jetzt
+    erfüllt sind: Der Aufrufer wertet es mit den Facts `peer(Anbieter)`, `node(eigene
+    ID)`, `time(jetzt)` aus, ohne `method`, `kind`, `arg` und ohne `access.datalog`, mit
+    der Policy `allow if peer($p), holder($p);` und den Grenzen aus 9.2. Ein abgelaufenes
+    oder auf Methoden eingeschränktes Token belegt also nichts. Das Ergebnis je Anbieter
+    ist die Vereinigung über seine Tokens, sortiert. Nie zählen Angaben des Anbieters
+    (`$describe`, `hw`, `load`, `node.json`, Record), lokale Gruppenrechte und Tokens,
+    die der Aufrufer selbst hält.
+  - **Zwischenspeicher**: Die Gruppen je Peer KANN der Aufrufer bis zu 60 s halten; ein
+    neues Token des Peers leert seinen Eintrag, ein neuer Widerruf alle, mit der letzten
+    Verbindung des Peers fällt er weg. Eine Auswertung, die eine Laufgrenze erreicht,
+    belegt nichts und wird nicht gespeichert.
+  - **Welche Roots**: Standard sind alle Roots, denen der Authorizer des Aufrufers
+    vertraut (8.1). `trustGroupsFrom` in `node.json` (11.4) und als Option des Verteilers
+    (Go `TrustGroupsFrom`, Rust `trust_groups_from`) schränkt sie ein; die Option kann die
+    Liste aus `node.json` nur weiter einschränken (Schnittmenge). Leer heißt: kein Root
+    bestätigt Gruppen. Vertraut der Aufrufer mehreren Roots ohne Einschränkung, weisen
+    Werkzeuge darauf hin, denn jeder davon kann Gruppen vergeben.
+  - **Verbindungen brauchen einen Authorizer**: Nur eine Verbindung mit `access` holt und
+    prüft die Tokens der Gegenseite; ein Client ohne Knoten gibt `connect`/`dial` einen
+    `access` mit den gewünschten Roots. Der Verteiler nimmt ihn aus der Verbindung und
+    wartet bei einer neuen Verbindung, bis die Tokens aus dem HELLO der Gegenseite geladen
+    oder gescheitert sind (`helloTokens`, Go `HelloTokens`, Rust `hello_tokens_loaded`;
+    höchstens 1 s wie beim ersten Lastbericht). Ohne Nachweis (kein Token, kein `access`,
+    nicht gültig) ist `groups` nicht erfüllt, unter `must` wie unter `should`; anders als
+    bei freien Werten gilt hier nie „unbekannt = erfüllt“. `Candidate` hat `groups` (fehlt
+    = nicht prüfbar).
+  - **Vorgabe der Anwendung**: Die Option `must` des Verteilers (Go `Must`, Rust `must`)
+    gilt für jeden seiner Aufrufe zusätzlich zum Bedarf; bei `groups` gelten die inneren
+    Listen beider zusammen. Weder `needs` je Aufruf noch `$describe` ersetzen sie. Weil
+    `needs` aus `$describe` vom Anbieter selbst kommt, gelten `groups` von dort nur als
+    Ergänzung: **Eine Datenschutz-Regel MUSS der Aufrufer setzen**, als Vorgabe oder in
+    `needs` des Aufrufs, z. B. `createBalancer({ conns, must: { groups: ["zone:ch",
+    "zone:eu"] } })`.
+  - **Kein Rückfall**: Erfüllt kein Anbieter `must.groups`, endet der Aufruf mit `503`,
+    auch nach Pausen, `429` oder Wiederholungen. Wer einen Rückfall will, schreibt die
+    Gruppe unter `should`: `{"must": {"groups": ["zone:eu-ok"]}, "should": {"groups":
+    ["zone:ch"]}}` heißt „nur wo die DSGVO es erlaubt, am liebsten in der Schweiz“.
+  - **Ältere Versionen**: Aufrufer vor 0.79 wählen bei `groups` unter `must` keinen
+    Anbieter (unbekannter Schlüssel), unter `should` übergehen sie es. Ein Anbieter braucht
+    nur ein Token in `held/`; mit mehr als 8 eigenen Tokens gehört es unter die ersten 8
+    (9.2).
+
 - **Auswahl (Standard)**:
-  1. **Filtern** nach `must` und nach dem Zustand (pausiert oder nach `429` gemieden, siehe
-     Ausfälle). Bleibt kein Anbieter übrig, endet der Aufruf lokal mit `503`. Die übrigen
+  1. **Filtern** nach `must` (mit der Vorgabe des Verteilers) und nach dem Zustand
+     (pausiert oder nach `429` gemieden, siehe Ausfälle). Bleibt kein Anbieter übrig,
+     endet der Aufruf lokal mit `503`. In der Rangfolge bekommen ausgelassene Anbieter den
+     Grund `groups`, wenn sie `must.groups` verfehlen (vor `must` geprüft), sonst `must`. Die übrigen
      kommen in **Stufen**: 0 erfüllt `should`, 1 verfehlt `should`, 2 ist an seiner Grenze
      (`open ≥ max` laut Meldung). Gewählt wird nur aus der besten belegten Stufe.
   2. **Bewerten** mit der **erwarteten Wartezeit**:
@@ -2824,6 +2938,12 @@ konfiguriert werden:
 - **Relays nur aus einer konfigurierten Liste** (13.3), kein automatisch gefundenes
   Relay;
 - Lastmeldungen aus; eingeschaltet nur an berechtigte Peers (13.5);
+- Gruppen der Anbieter (13.5) nur live: kein Log, keine Platte, nicht weitergeben, wie
+  Lastmeldungen. Ein Gruppenname beschreibt eine Rolle oder einen Ort, nicht eine Person,
+  ist an einer Peer-ID aber ein Metadatum. `$token` beantwortet ein Knoten vor der
+  Zulassung (7.1); wer den `appKey` kennt, kann seine Tokens lesen, also auch die Zone.
+  Eigene, schmale Zonen-Tokens (8.4) verraten nur die Zone. Ein Gateway, das weiterreicht,
+  muss eine Zone selbst einhalten; ein Root gibt ihm das Zonen-Token nur dann;
 - pseudonyme Logs (14.3);
 - die Admin-API (11.1) nur für Tokens, die ihre Methoden nennen; `admin.peers` zeigt
   Peer-IDs und IP-Adressen, nicht pseudonym.
@@ -3445,6 +3565,26 @@ Im Code geprüft (Ströme in `node call`, 0.68, 2026-12-21):
   Datei in Stücken, Duplex mit Antworten und Ergebnis, Notify kommt an; falsche
   Kombinationen von `--in`/`--out`, fehlende Datei; dasselbe verteilt mit `--balance`.
 
+Im Code geprüft (Phase 4e, Schritt 4e.6 Gruppen und Zonen, 0.79, 2026-12-22):
+- Auswahl: `vectors/balance.json` mit 24 Auswahl- und 35 Lese-Fällen für `groups`
+  (einfache und Und-Form, Vorgabe, Grund `groups`), gleich in TS, Go und Rust.
+- Nachweis: `tokenGroups` und `peerGroups` mit Zwischenspeicher, Vektoren aus
+  `js/examples/authorizer-vectors.ts --groups` (abgelaufen, eingeschränkt, nur im
+  Attenuation-Block, fremder Root, `trustGroupsFrom`, Widerruf).
+- Gegen echte Knoten in allen drei Sprachen: `must` `zone:ch` wählt nur Anbieter mit
+  passendem Token eines eigenen Roots, auch nicht nach `429` oder Pause; Vorgabe nicht
+  umgehbar; `$describe` ohne Token, fremder oder selbst signierter Root, Verbindung ohne
+  `access` → nicht gewählt; Token nach `admin.tokens.put` auf offener Verbindung wirksam,
+  `admin.status.groups`; Konfig-Vektoren für `trustGroupsFrom`.
+- Befehl: `--group`, `--root`, `--trust-groups-from`, Spalte `groups`, Hinweise
+  (`cli/tests/cli.rs`); Interop `interop/balance.ts` „Zones (4e.6)“: Aufrufer in TS, Go und
+  Rust erhalten Antworten nur von den `zone:ch`-Anbietern.
+- App: Rust-Teil gegen zwei echte Knoten (Kandidaten mit Zonen, verteilter Aufruf mit
+  `zone:ch` trifft nur den passenden, ohne Root `503`), UI-Tests für Felder und Anzeige.
+  Die Oberfläche in der laufenden App ist nicht von Hand geprüft.
+- Befunde: Ein Responder legte seine Tokens nicht im HELLO_R vor (jetzt 8.7); der erste
+  verteilte Aufruf kam vor den Tokens der Gegenseite (der Verteiler wartet jetzt darauf).
+
 Im Code geprüft (Phase 4e, Schritt 4e.5 App, 0.67, 2026-12-21):
 - Rust-Teil der App gegen zwei Knoten mit `"load": true`: Rangfolge mit Last und Handle,
   ein Bedarf, den keiner erfüllt (beide `must`), falsches JSON, reihum mit dem
@@ -4061,7 +4201,8 @@ admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 
                 "peer-id": bstr, "uptime-s": uint, "connections": uint,
                 ? "reach": "public" / "private" / "unknown",   ; 13.2, seit 0.72
                 ? "addresses": [* tstr],       ; Adressen des eigenen Records in Textform
-                ? "relays": [* {"address": tstr, "reserved": bool}]}  ; 13.3, nur mit "use", seit 0.74
+                ? "relays": [* {"address": tstr, "reserved": bool}],  ; 13.3, nur mit "use", seit 0.74
+                ? "groups": [* tstr]}          ; Gruppen der eigenen Tokens (11.1), seit 0.79
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
                 "open-calls": uint, ? "end": uint}     ; Zeiten in ms; "end" nur mit live
 
@@ -4069,7 +4210,8 @@ peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "i
 group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
 node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen": [* tstr],
                "roots": [* tstr], "access": tstr / null, "limits": {* tstr => uint},
-               "metadata": 0..2, "adminRemote": bool}     ; Werte wie in 11.4
+               "metadata": 0..2, "adminRemote": bool,
+               ? "trustGroupsFrom": [* tstr] / null}      ; Werte wie in 11.4; seit 0.79
 
 ; Auskunft und Löschung (14.4)
 privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-entry],
@@ -4091,7 +4233,8 @@ needs       = {? "must" => requirement, ? "should" => requirement, ? "important"
 requirement = {? "cpu" => {? "cores" => uint, ? "score" => uint, ? "free" => 0..100},
                ? "ram" => uint,
                ? "gpu" => {? "vram" => uint, ? "score" => uint, ? "api" => [* tstr], ? "free" => 0..100},
-               ? "net" => {? "up" => uint, ? "down" => uint}}
+               ? "net" => {? "up" => uint, ? "down" => uint},
+               ? "groups" => [+ tstr] / [+ [+ tstr]]}       ; 13.5, seit 0.79
 resource   = "cpu" / "gpu" / "ram" / "net"
 schema = {"t" => "str" / "bytes" / "int" / "uint" / "float" / "bool" / "null" / "any"
                / "array" / "map" / "struct" / "tuple" / "enum" / "peer-id",
@@ -4124,6 +4267,21 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.78 → 0.79 (Gruppen und Zonen, Schritt 4e.6)
+
+- **13.5**: `groups` im Bedarf (einfache und Und-Form), Nachweis nur aus Tokens eines
+  Roots des Aufrufers, Zwischenspeicher 60 s, `trustGroupsFrom`, Vorgabe `must` des
+  Verteilers, kein Rückfall, Grund `groups`, Befehl (`--group`, `--root`,
+  `--trust-groups-from`) und App (Zonen).
+- **7.1, 8.4**: Gruppen auch als Nachweis gegenüber dem Aufrufer; ein Name, eine
+  Bedeutung im Netz.
+- **8.7**: Beide Seiten legen ihre Tokens vor, der Responder im HELLO_R.
+- **11.1**: `admin.status.groups`; `admin.config.set` mit `trustGroupsFrom`; neues Token
+  nach `admin.tokens.put` mit `$present` auf offenen Verbindungen.
+- **11.4**: `trustGroupsFrom`. **14.2**: Gruppen nur live.
+- **Anhang C**: `requirement.groups`, `admin-status.groups`, `node-config.trustGroupsFrom`.
+- **A.5**: Prüfung 4e.6.
 
 ### 0.77 → 0.78 (Phase 4b, Schritt 4b.6d)
 
