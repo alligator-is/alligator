@@ -65,6 +65,9 @@ type RunningNode struct {
 	mu        sync.Mutex
 	closed    bool
 	conns     map[*RPCConn]struct{}
+	// renewing of invitation tokens (EL17): one run at a time, last attempt per token
+	renewMu       sync.Mutex
+	renewAttempts map[string]time.Time
 }
 
 // serveFunc is ServeListener or ServeLocal.
@@ -183,6 +186,18 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		CloseNode(n)
 		return nil, err
 	}
+	go func() { // renew tokens of invitations (EL17)
+		t := time.NewTicker(InviteRenewCheck)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				RenewInvites(ctx, n, time.Now())
+			}
+		}
+	}()
 	return n, nil
 }
 

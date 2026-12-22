@@ -568,10 +568,10 @@ func (s *AdminState) InviteCandidates() [][]byte {
 // Admin API (EL21)
 
 // AdminInviteMethodIDs are the IDs of admin.invites.* (EL21).
-type AdminInviteMethodIDs struct{ Ls, Create, Remove, Revoke, Pending, Confirm, Accept, Root uint64 }
+type AdminInviteMethodIDs struct{ Renew, Ls, Create, Remove, Revoke, Pending, Confirm, Accept, Root uint64 }
 
 // AdminInviteIDs: the IDs from PLANUNG EL21.
-var AdminInviteIDs = AdminInviteMethodIDs{Ls: 67, Create: 68, Remove: 69, Revoke: 70, Pending: 71, Confirm: 72, Accept: 73, Root: 74}
+var AdminInviteIDs = AdminInviteMethodIDs{Renew: 66, Ls: 67, Create: 68, Remove: 69, Revoke: 70, Pending: 71, Confirm: 72, Accept: 73, Root: 74}
 
 func inviteCreateArg(m map[any]any) (InviteCreate, error) {
 	c := InviteCreate{}
@@ -664,7 +664,7 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 			return f(r.Args)
 		}}
 	}
-	return []ServiceMethod{
+	methods := []ServiceMethod{
 		call("admin.invites.ls", ids.Ls, 0, "[]", func([]any) (any, error) {
 			now := time.Now()
 			out := []any{}
@@ -825,6 +825,11 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 			return out, nil
 		}),
 	}
+	// node.invite.renew only on nodes with invite (EL17)
+	if n.Invite != nil && n.InviteRoot != nil {
+		methods = append(methods, inviteRenewMethod(n, ids.Renew, time.Now))
+	}
+	return methods
 }
 
 // ---------------------------------------------------------------------------
@@ -1450,7 +1455,7 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 		return InviteAccepted{}, NewCallError(CodeInternal, "token of the invitation rejected: "+r)
 	}
 	n.mu.Lock()
-	ref, err := keepForeignToken(n, rootID, b)
+	ref, err := keepInviteToken(n, rootID, b, inv.PeerID, uint64(time.Now().Unix()))
 	n.mu.Unlock()
 	if err != nil {
 		return InviteAccepted{}, err
@@ -1473,4 +1478,222 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 // comparison number to show (compute it before with InviteSAS).
 func AcceptInvite(ctx context.Context, n *RunningNode, text string, backGroups []string) (InviteAccepted, error) {
 	return acceptInviteWith(ctx, func(ctx context.Context, p PeerID, a [][]byte) (*RPCConn, error) { return NodeDial(ctx, n, p, a) }, n.Setup, text, backGroups)
+}
+
+// ---------------------------------------------------------------------------
+// Renewing (EL17, step 4c.6)
+
+const (
+	// InviteRenewMethod is node.invite.renew (ID 66, PLANUNG EL17, IR1).
+	InviteRenewMethod = "node.invite.renew"
+	// MethodInviteRenew is its ID (EL21).
+	MethodInviteRenew = 66
+	// InviteRenewRetry: at most one attempt per token and hour at B (EL17).
+	InviteRenewRetry = time.Hour
+	// InviteRenewCheck: how often a running node looks for due tokens.
+	InviteRenewCheck = 10 * time.Minute
+)
+
+var inviteRenewDescribe = map[string]any{
+	"desc":   "renews the caller's token of an invitation in the last third of its validity (EL17)",
+	"args":   map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "bytes", "opt": true, "desc": "token-ref"}}},
+	"result": map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "bytes", "desc": "root-id"}, map[string]any{"t": "array", "desc": "token-result"}}},
+}
+
+// IsFreeMethod: methods every admitted peer may call without a right: node.nat.* (13.2) and
+// node.invite.renew (EL17).
+func IsFreeMethod(name string) bool { return IsNatMethod(name) || name == InviteRenewMethod }
+
+// inviteRenewDue: is until − now at most a third of validS (EL17)?
+func inviteRenewDue(until, validS, nowS uint64) bool {
+	return until <= nowS || (until-nowS)*3 <= validS
+}
+
+// inviteRenewMethod is node.invite.renew [? token-ref] (EL17, PLANUNG IR1–IR4): for every
+// admitted peer without a right, only on nodes with invite. The caller needs a redemption in
+// a record that is not over, with the given token (or, without token-ref, the due one that
+// ends first), and at most a third of valid-s left; otherwise 403 (no redemption, not due).
+// The new token has the same groups and checks and a new expiry; the redemption keeps it and
+// the one before (older ones are over), so a revocation hits both. Like $invite, the new
+// token counts as presented.
+func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMethod {
+	dir := filepath.Dir(n.Path)
+	return ServiceMethod{Name: InviteRenewMethod, ID: id, Describe: inviteRenewDescribe, Handler: func(_ context.Context, q Request) (any, error) {
+		var ref []byte
+		if len(q.Args) > 1 {
+			return nil, badRequest("[? token-ref]")
+		}
+		if len(q.Args) == 1 {
+			b, ok := q.Args[0].([]byte)
+			if !ok || len(b) != 16 {
+				return nil, badRequest("[? token-ref]")
+			}
+			ref = b
+		}
+		root := n.InviteRoot
+		if root == nil || q.Peer == "" {
+			return nil, NewCallError(CodeForbidden, "no redemption")
+		}
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		nowS := uint64(now().Unix())
+		mine := func(r InviteRecord) int {
+			return slices.IndexFunc(r.Redeemed, func(d InviteRedemption) bool {
+				return bytes.Equal(d.Peer, []byte(q.Peer)) && d.Until > nowS && len(d.Tokens) > 0 &&
+					(ref == nil || slices.ContainsFunc(d.Tokens, func(t TokenBundle) bool { return bytes.Equal(TokenRef(t.Token), ref) }))
+			})
+		}
+		// without token-ref: the due redemption that ends first, else any (then 403 not due)
+		var best *InviteRecord
+		bi := -1
+		better := func(r InviteRecord, i int) bool {
+			if best == nil {
+				return true
+			}
+			d, bd := r.Redeemed[i], best.Redeemed[bi]
+			due, bdue := inviteRenewDue(d.Until, r.ValidS, nowS), inviteRenewDue(bd.Until, best.ValidS, nowS)
+			return due && !bdue || due == bdue && d.Until < bd.Until
+		}
+		for _, r := range LoadInviteRecords(dir) {
+			if i := mine(r); i >= 0 && better(r, i) {
+				r := r
+				best, bi = &r, i
+			}
+		}
+		if best == nil {
+			return nil, NewCallError(CodeForbidden, "no redemption")
+		}
+		d := &best.Redeemed[bi]
+		if !inviteRenewDue(d.Until, best.ValidS, nowS) {
+			return nil, NewCallError(CodeForbidden, "not due")
+		}
+		g := InviteGrant{Holder: []byte(q.Peer), Groups: best.Groups, ValidS: best.ValidS}
+		if !best.Anywhere {
+			g.Node = []byte(n.Identity.PeerID)
+		}
+		issued, err := IssueInviteToken(root, g, time.Unix(int64(nowS), 0))
+		if err != nil {
+			return nil, err
+		}
+		tok := TokenBundle{Token: issued.Token, Seal: issued.Seal}
+		d.Tokens = []TokenBundle{d.Tokens[len(d.Tokens)-1], tok}
+		d.Until = nowS + best.ValidS
+		if err := SaveInviteRecord(dir, *best); err != nil {
+			return nil, err
+		}
+		if n.RPC.Audit != nil {
+			Audit(n.RPC.Audit, "invite", []byte(q.Peer), "", "renew "+best.ID(), now())
+		}
+		if tok.Seal != nil {
+			tok.RootPQKey = bytes.Clone(root.PQKey)
+		}
+		if AddToken(n.Authorizer, []byte(q.Peer), tok) == "ok" && n.RPC.Access != nil && n.RPC.Access.Store != nil {
+			_ = StorePut(n.RPC.Access.Store, tok)
+		}
+		return []any{root.ID, BundleValue(tok)}, nil
+	}}
+}
+
+var tokenExpiryPattern = regexp.MustCompile(`time\(\$t\), \$t < (\d{4}-\d\d-\d\dT[\d:]+(?:Z|[+-]\d\d:\d\d))`)
+
+// tokenExpiry is the expiry from the authority block (check if time($t), $t < …); String
+// shows the authority block first (Code leaves it out).
+func tokenExpiry(token []byte) (time.Time, bool) {
+	tok, err := biscuit.Unmarshal(token)
+	if err != nil {
+		return time.Time{}, false
+	}
+	text := tok.String()
+	if i := strings.Index(text, "blocks:"); i >= 0 {
+		text = text[:i]
+	}
+	m := tokenExpiryPattern.FindStringSubmatch(text)
+	if m == nil {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, m[1])
+	return t, err == nil
+}
+
+// RenewHeldInvites renews own tokens of invitations at B (EL17, PLANUNG IR5, IR6): every
+// token in held/ with held/<ref>.from (the inviting node and when the token came) whose
+// remaining time is at most a third of the time it had, if a connection to that node is in
+// conns; at most once per hour per token (attempts). The new token replaces the old one in
+// held/. Returns how many were renewed.
+func RenewHeldInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn, attempts map[string]time.Time, now time.Time) int {
+	dir := HeldDir(n.Path)
+	n.mu.Lock()
+	held := slices.Clone(n.held)
+	n.mu.Unlock()
+	nowS := uint64(now.Unix())
+	renewed := 0
+	for _, b := range held {
+		ref := TokenRef(b.Token)
+		key := hex.EncodeToString(ref)
+		from, at, ok := loadHeldFrom(dir, ref)
+		rootID, ok2 := loadHeldRoot(dir, ref)
+		if !ok || !ok2 {
+			continue
+		}
+		exp, ok := tokenExpiry(b.Token)
+		if !ok {
+			continue
+		}
+		e := uint64(exp.Unix())
+		if e <= nowS || e < at || !inviteRenewDue(e, e-at, nowS) {
+			continue
+		}
+		if last, tried := attempts[key]; tried && now.Sub(last) < InviteRenewRetry {
+			continue
+		}
+		i := slices.IndexFunc(conns, func(c *RPCConn) bool { return c.Peer == from && !Closed(c) })
+		if i < 0 {
+			continue
+		}
+		attempts[key] = now
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		v, err := Invoke(cctx, conns[i], MethodInviteRenew, []any{ref})
+		cancel()
+		if err != nil {
+			continue // refused or gone: again in an hour at the earliest
+		}
+		a, isList := v.([]any)
+		if !isList || len(a) != 2 {
+			continue
+		}
+		got, isBytes := a[0].([]byte)
+		nb, isBundle := BundleFromValue(a[1])
+		if !isBytes || !isBundle || !bytes.Equal(got, rootID) || CheckForeignToken(n.Authorizer, rootID, []byte(n.Identity.PeerID), nb) != "ok" {
+			continue
+		}
+		n.mu.Lock()
+		_, err = keepInviteToken(n, rootID, nb, from, nowS)
+		if err == nil {
+			removeHeld(n, ref)
+		}
+		n.mu.Unlock()
+		if err == nil {
+			delete(attempts, key)
+			renewed++
+		}
+	}
+	return renewed
+}
+
+// RenewInvites renews due tokens of invitations of a running node now (PLANUNG EL17, IR5,
+// IR6); the node does it by itself every 10 minutes. now moves the clock (tests). Returns
+// how many were renewed.
+func RenewInvites(ctx context.Context, n *RunningNode, now time.Time) int {
+	n.renewMu.Lock()
+	defer n.renewMu.Unlock()
+	if n.renewAttempts == nil {
+		n.renewAttempts = map[string]time.Time{}
+	}
+	n.mu.Lock()
+	conns := make([]*RPCConn, 0, len(n.conns))
+	for c := range n.conns {
+		conns = append(conns, c)
+	}
+	n.mu.Unlock()
+	return RenewHeldInvites(ctx, n.Setup, conns, n.renewAttempts, now)
 }

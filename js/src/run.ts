@@ -30,7 +30,7 @@ import { startPortMap } from "./portmap.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
-import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
+import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, INVITE_RENEW_CHECK_MS, renewHeldInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { closeRpc, createService, openCalls, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
 export type RunOptions = {
@@ -68,7 +68,19 @@ export type RunningNode = {
 	reach(): string;
 	/** Accepts an invitation; see `acceptInvite`. */
 	acceptInvite(text: string, opts?: InviteAcceptOptions): Promise<InviteAccepted>;
+	/** Renews due tokens of invitations now; see `renewInvites`. */
+	renewInvites(nowMs?: number): Promise<number>;
 };
+
+/**
+ * Renews own tokens of invitations (PLANUNG EL17, IR5, IR6): a running node does it by itself
+ * every 10 minutes for every token in its last third whose inviting node is connected, at
+ * most once per hour per token. `nowMs` moves the clock (tests). Returns how many were
+ * renewed.
+ */
+export function renewInvites(n: RunningNode, nowMs?: number): Promise<number> {
+	return n.renewInvites(nowMs);
+}
 
 /**
  * Accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting node like
@@ -276,7 +288,12 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const holePunch = (relayed: RpcConn, signal?: AbortSignal) => punchConn(punch, relayed, signal);
 		const reach = () => admin.reach.state;
 		const acceptInvite = (text: string, o?: InviteAcceptOptions) => acceptInviteWith({ dial, setup }, text, o);
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial, holePunch, reach, acceptInvite };
+		const attempts = new Map<string, number>();
+		const renewInvites = (nowMs?: number) => renewHeldInvites(setup, admin.conns.keys(), attempts, nowMs);
+		const renewTimer = setInterval(() => void renewInvites().catch(() => {}), INVITE_RENEW_CHECK_MS);
+		renewTimer.unref();
+		stops.push(() => clearInterval(renewTimer));
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial, holePunch, reach, acceptInvite, renewInvites };
 	} catch (e) {
 		await close();
 		throw e;

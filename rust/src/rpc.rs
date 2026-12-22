@@ -1037,8 +1037,8 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
     let permitted = || {
         if crate::load::is_load_method(&name) {
             load_allowed(c, &name, handler_kind(&h))
-        } else if crate::nat::is_nat_method(&name) {
-            true // every admitted peer (13.2)
+        } else if crate::invites::is_free_method(&name) {
+            true // every admitted peer (13.2, EL17)
         } else {
             allowed(c, &name, handler_kind(&h), &args)
         }
@@ -1227,7 +1227,7 @@ fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
         return; // before admission: drop silently (8.10)
     }
     // node.nat.* without a right also as NOTIFY (13.2, 13.4; finding in 4b.6)
-    if !crate::nat::is_nat_method(&name) && !allowed(c, &name, KIND_NOTIFY, &args) {
+    if !crate::invites::is_free_method(&name) && !allowed(c, &name, KIND_NOTIFY, &args) {
         audit_conn(c, "forbidden", &name); // drop silently, but log (8.5, 9.3)
         return;
     }

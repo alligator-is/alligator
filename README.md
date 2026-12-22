@@ -418,3 +418,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `on_invite`), ein Nein oder keine Antwort gibt B `403`. Mit `mutual` schickt B ein
   eigenes Token für A mit (`back`), A prüft und behält es und darf danach die Gruppen
   bei B aufrufen. Getestet in allen 9 Sprachpaaren und beiden Profilen. SPEC 0.85.
+- Erneuern (Phase 4c): `node.invite.renew` gibt B im letzten Drittel der Frist ein neues
+  Token mit denselben Gruppen; ein Widerruf trifft altes und neues. B merkt sich in
+  `held/<ref>.from`, bei wem es das Token bekam, und erneuert alle 10 Minuten von selbst,
+  wenn eine Verbindung dorthin offen ist (`renewInvites` / `RenewInvites` /
+  `renew_invites` von Hand). Getestet in allen 9 Sprachpaaren und beiden Profilen.
+  SPEC 0.86.

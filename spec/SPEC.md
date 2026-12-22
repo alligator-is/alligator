@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.85)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.86)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -368,6 +368,25 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     je Token ein Eintrag mit dem Einladungs-Root (`seq` nach dem höchsten bekannten,
     `until` der Einlösung), sofort in Speicher und Authorizer, auch für offene
     Verbindungen; danach fällt die Einlösung aus dem Datensatz.
+  - **Erneuern** (seit 0.86, PLANUNG EL17, IR1–IR6): `node.invite.renew [? token-ref]`
+    (ID 66, kind 0) gibt es nur bei einem Knoten mit `invite`; jeder zugelassene Peer darf
+    sie ohne eigenes Recht aufrufen (wie `node.nat.*`, 13.2). A sucht eine Einlösung des
+    Aufrufers, die noch nicht abgelaufen ist (mit `token-ref` die mit diesem Token, sonst
+    die fällige, die zuerst endet), und erneuert nur, wenn höchstens ein Drittel von
+    `valid-s` übrig ist: `(until − jetzt) · 3 ≤ valid-s`. Sonst `ERROR 403` `no
+    redemption` (auch für Tokens anderer Roots, nach Widerruf und Löschung) bzw. `not
+    due`; andere Argumente `ERROR 400` `[? token-ref]`. Das neue Token hat dieselben
+    Gruppen und Checks und die Frist jetzt + `valid-s`; die Einlösung behält das bisherige
+    und das neue Token (ältere sind dann abgelaufen) und das neue `until`, so dass ein
+    Widerruf beide trifft. Es gilt sofort als vorgelegt (8.7), Audit `invite`
+    `renew <id>`, Ergebnis `[root-id, token-result]`.
+  - **Erneuern bei B** (seit 0.86, PLANUNG EL17, IR5, IR6): B merkt sich beim Annehmen in
+    `held/<token-ref>.from` (11.4), bei wem und wann es das Token bekam. Alle 10 Minuten
+    erneuert B jedes solche Token, dessen Rest höchstens ein Drittel der Zeit ist, die es
+    hatte, wenn gerade eine Verbindung zum einladenden Knoten offen ist (B wählt dafür
+    nicht), höchstens einmal je Token und Stunde. Das neue Token prüft B wie beim Annehmen,
+    legt es mit `.root` und `.from` ab und entfernt das alte. Von Hand:
+    `renewInvites` / `RenewInvites` / `renew_invites`.
   - Vektoren: `records` und `invalid_records` in `vectors/invite.json`.
 - **Netzschlüssel** für verdeckte Discovery: `k_net = BLAKE2s-256(key =
   "alligator/2 net", UTF-8(appKey))`. Er schützt nur, solange der `appKey` geheim ist.
@@ -1130,7 +1149,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 - **Präfixe des Knotens** (0.64): Namen, die mit `admin.` oder `node.` beginnen,
   gehören dem Knoten selbst: `admin.` für die Verwaltung (11.1), `node.` für Funktionen
   des Knotens, die berechtigte Peers nutzen (`node.load.*`, 13.5; `node.nat.*` und
-  `node.relay.*`, 13.2–13.4). Eigene Methoden einer
+  `node.relay.*`, 13.2–13.4; `node.invite.renew`, 2, seit 0.86, ID 66). Eigene Methoden einer
   Anwendung DÜRFEN nicht so beginnen; die Bibliotheken lehnen sie beim Start des Knotens
   ab. Alle anderen Namen, z. B. `load`, `load.datei` oder `nodes.liste`, sind frei.
   Ein **Gateway**, das Methoden anderer Knoten weiterreicht, gibt deren
@@ -2052,7 +2071,7 @@ in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben
 | `admin.groups.remove` | 0 | `[name]` | `null`; `ERROR 404`, wenn die Gruppe unbekannt ist |
 | `admin.tokens.ls` | 0 | `[]` | `[* token-ref]` aufsteigend: eigene Tokens des Knotens als Holder |
 | `admin.tokens.put` | 0 | `[token-text, ? root-id]` (11.2) | `token-ref`; ein abgelehntes Token gibt `ERROR 400` mit Grund (`token rejected: <grund>`); mit `root-id` ein Token eines Roots, dem der Knoten nicht vertraut (seit 0.84) |
-| `admin.tokens.remove` | 0 | `[token-ref]` | `null`; `ERROR 404`, wenn unbekannt; löscht auch `held/<token-ref>.root` |
+| `admin.tokens.remove` | 0 | `[token-ref]` | `null`; `ERROR 404`, wenn unbekannt; löscht auch `held/<token-ref>.root` und `.from` (seit 0.86) |
 | `admin.revocations.put` | 0 | `[eintrag]` | `null`, wenn neu oder schon bekannt; sonst `ERROR 400` mit Grund (ungültig, unbekannter Root, abgelaufen) |
 | `admin.privacy.export` / `.delete` | 0 | `[peer-id]` | `privacy-export` bzw. `privacy-delete` (Anhang C); Auskunft bzw. Löschung (14.4); eine ungültige Peer-ID gibt `ERROR 400` |
 | `admin.invites.ls` | 0 | `[]` | `[* invite-info]` (Anhang C) nach `id` sortiert, nie der Code; ohne `invite` `[]` (2, seit 0.83) |
@@ -2321,7 +2340,10 @@ bleibt die Prüfung nach diesem Abschnitt.
   Unterordner `held/` neben `node.json`, Name und Inhalt wie in `tokens/`. Beim Start
   lädt er sie und prüft den Hash wie dort. Ein Token eines fremden Roots (Einladung,
   seit 0.84) hat daneben `held/<token-ref>.root` mit der Root-ID in Textform (11.2) und
-  Zeilenende; diese Datei ist kein Token.
+  Zeilenende; diese Datei ist kein Token. Ein Token aus einer Einladung hat zudem
+  `held/<token-ref>.from` mit `<peer-id> <unix-s>` und Zeilenende: der einladende Knoten
+  in Textform und wann das Token kam (seit 0.86, 2, PLANUNG IR5). Danach erneuert der
+  Knoten es; ohne `.from` (z. B. nach `admin.tokens.put`) nicht.
 - **Einladungen** (seit 0.83, 2): Unterordner `invites/` neben `node.json` mit
   `root.seed` (Seed des Einladungs-Roots) und je Einladung einer Datei `<id>`
   (`invite-record`, Anhang C). Andere Namen darin sind keine Datensätze. Beim Start mit
@@ -2587,7 +2609,8 @@ veröffentlichen, die funktionieren.
      dazu die erreichbaren Kandidaten (höchstens 16). Mit `announce` bleibt der Record,
      wie konfiguriert. `admin.status` zeigt `reach` und `addresses` (Anhang C).
 
-Die Methoden `node.nat.*` darf jeder zugelassene Peer aufrufen (8.10), ohne eigenes Recht.
+Die Methoden `node.nat.*` darf jeder zugelassene Peer aufrufen (8.10), ohne eigenes Recht;
+ebenso `node.invite.renew` (2, seit 0.86).
 Ein Knoten bietet sie an, solange `"nat"` in `node.json` sie nicht ausschaltet (11.4: ganz mit
 `false` oder einzeln mit `observe`, `dialback`, `punch`); sonst fehlen sie im Manifest
 (`404`). Die Schalter regeln nur, was der Knoten anbietet und selbst tut; andere nach der
@@ -3180,7 +3203,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe, 4b.7 ✅ 0.80 Messung, Phase 4b abgenommen): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
-   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden, 4c.4 ✅ 0.84 Einlösen, 4c.5 ✅ 0.85 Bestätigung und Gegeneinladung): Einladungs-QR mit Ticket ohne `static-ek` und
+   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden, 4c.4 ✅ 0.84 Einlösen, 4c.5 ✅ 0.85 Bestätigung und Gegeneinladung, 4c.6 ✅ 0.86 Erneuern): Einladungs-QR mit Ticket ohne `static-ek` und
    Einmal-Code, Einlösen über die Verbindung (`$invite`), Token vom
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
@@ -3662,6 +3685,28 @@ A und B halten ihre Reservierung bei R schon; Profil `classic`; je Szenario ein 
   neue Probe von X); 0,9 bis 2,1 kB SYNs zu B, die nicht ankommen; Rest 0,5 bis 1,3 kB.
 - Die Werte schwanken zwischen Läufen um einige Dutzend ms: Ein Probelauf vor dem Go-Fix
   ergab 23 bis 74 ms bis zum Relay und Bytes innerhalb von etwa 10 % dieser Tabelle.
+
+Im Code geprüft (Phase 4c, Schritt 4c.6, 0.86, 2026-12-22), in TS, Go und Rust je mit
+eigenen Tests (`invite-renew.test.ts`, `invite_renew_test.go`, `rust/tests/invite_renew.rs`)
+und über Kreuz:
+- In beiden Profilen mit `valid-s` 1 h: frisch gibt `node.invite.renew` `403` `not due`,
+  auch mit `token-ref`; ein falsches Argument `400` `[? token-ref]`; B erneuert noch nicht.
+- Mit A's Einlösung im letzten Drittel (15 von 60 Minuten übrig) und B's Uhr 45 Minuten
+  vor erneuert B von selbst über die offene Verbindung: das alte Token ist samt `.root`
+  und `.from` aus `held/` weg, das neue hat die Gruppe `gaeste` und eine Frist von gut
+  einer Stunde, der Datensatz bei A hat zwei Tokens. Gleich danach kein zweiter Versuch.
+  Über eine neue Verbindung mit dem neuen Token geht echo.
+- Ein fremdes Token (anderer Root, bei A zugelassen): `403` `no redemption`.
+- `admin.invites.revoke` gibt 2 Einträge (altes und neues Token), danach `403` `no
+  redemption`.
+- Interop (`interop/invite.ts`), alle 9 Paare in beiden Profilen, 180 Prüfungen: zusätzlich
+  zu früh `403` `not due`; mit A's Datensatz im letzten Drittel ein neues Token derselben
+  Root-ID, zwei Tokens im Datensatz, echo mit dem neuen Token.
+- Befund (PLANUNG IR2): B kann mehrere Tokens von A halten; darum `[? token-ref]`.
+  Befund (IR7): `Code()` von biscuit-go lässt den ersten Block aus; Go liest die Frist aus
+  `String()`. Befund (IR9): Im Profil `pq` braucht jeder neue Client ohne den statischen
+  Schlüssel bis zu drei Handshakes (4.1); der Interop-Test kam so über 10 Handshakes pro
+  Sekunde (9.2) und setzt bei A `handshakeRate` 100.
 
 Im Code geprüft (Phase 4c, Schritt 4c.5, 0.85, 2026-12-22), in TS, Go und Rust je mit
 eigenen Tests (`invite-confirm.test.ts`, `invite_confirm_test.go`,
@@ -4478,6 +4523,8 @@ invite-payload = [[peer-id, [0*16 multiaddr]], code: bstr .size 16, expires: uin
 token-result = [token: bstr, ? seal: bstr .size 3309, ? root-pq-key: bstr .size 1952]   ; $token
 invite-args   = [code: bstr .size 16, ? back: [root-id, token-result]]   ; $invite (7.1), seit 0.84; back seit 0.85
 invite-result = [root-id, token-result]                       ; $invite
+invite-renew-args   = [? token-ref]                           ; node.invite.renew (2), seit 0.86
+invite-renew-result = [root-id, token-result]
 
 ; Audit-Log (9.3, 14.3); Dateien in audit/ als CBOR-Folge (11.4)
 audit-entry = [time-ms: uint, kind: "forbidden" / "token" / "conn" / "rejected" / "invite" / "dropped",
@@ -4576,6 +4623,16 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.85 → 0.86 (Phase 4c, Schritt 4c.6)
+
+- **2**: Erneuern mit `node.invite.renew` (ID 66) im letzten Drittel der Frist, beide
+  Tokens in der Einlösung, automatisches Erneuern bei B (PLANUNG EL17, IR1–IR6).
+- **7.1**: `node.invite.renew` bei den Präfixen des Knotens. **13.2**: ohne eigenes Recht
+  wie `node.nat.*`.
+- **11.1**: `admin.tokens.remove` löscht auch `.from`. **11.4**: `held/<token-ref>.from`.
+- **Anhang C**: `invite-renew-args`, `invite-renew-result`. Anhang B unverändert.
+- **A.2, A.5**: 4c.6 umgesetzt.
 
 ### 0.84 → 0.85 (Phase 4c, Schritt 4c.5)
 

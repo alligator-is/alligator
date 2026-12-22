@@ -10,6 +10,9 @@
  * comparison number as B's accept result, `admin.invites.confirm` lets it through, B's
  * counter-token lands in A's `held/` and A may call the group at B; declining gives B 403,
  * `back` without the bit is ignored and `back` with a wrong holder gives 400.
+ * Renewing (4c.6, EL17): `node.invite.renew` gives 403 `not due` while the token is fresh; with
+ * A's record moved into the last third, B gets a new token with which echo works, and the
+ * record holds both tokens.
  * All 3×3 pairs in both profiles.
  *
  *   node interop/invite.ts               (builds the peers and the binaries first)
@@ -44,9 +47,11 @@ import {
 	tokenRefsOf,
 	type Value,
 } from "../js/src/main.ts";
-import { bundleValue } from "../js/src/access.ts";
-import { issueInviteToken, loadInviteRoot } from "../js/src/invites.ts";
+import { bundleFromValue, bundleValue } from "../js/src/access.ts";
+import { issueInviteToken, loadInviteRecords, loadInviteRoot, METHOD_INVITE_RENEW, saveInviteRecord } from "../js/src/invites.ts";
 import { loadHeld } from "../js/src/node.ts";
+import { fromHex } from "../js/src/bytes.ts";
+import { rootIdText } from "../js/src/roots.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -148,8 +153,9 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 	try {
 		// A: the peer with node.json
 		const aDir = join(dir, "a");
-		// every accept of B dials anew and leaves its connection open (IE11): more than 4 per peer
-		const aSeed = nodeDir(aDir, profile, { invite: { groups: ["gaeste"] }, limits: { connectionsPerPeer: 8 } });
+		// every accept of B dials anew and leaves its connection open (IE11): more than 4 per peer;
+		// in profile pq each new test client needs up to three handshakes (4.1): more than 10/s
+		const aSeed = nodeDir(aDir, profile, { invite: { groups: ["gaeste"] }, limits: { connectionsPerPeer: 8, handshakeRate: 100 } });
 		const aLocal = localPath(aDir, `inv-a-${a}`);
 		const [peerBin, peerBase] = PEERS[a];
 		const pa = await start(peerBin, [...peerBase, "--config", join(aDir, "node.json"), "--local", aLocal, "--listen", "127.0.0.1:0", "--tokens", "0", "--level", "0"], `peer ${a}`);
@@ -205,6 +211,20 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		const again = await invokeName(adminB, "admin.invites.accept", [text, ["gaeste"]]);
 		assert.equal(toHex(get(again, "ref") as Uint8Array), ref);
 		assert.equal(get(again, "back"), false, `${a}→${b}: back without mutual`);
+		checks++;
+
+		// renewing (EL17): fresh 403 not due; in the last third a new token that works
+		assert.equal(await codeOf(invoke(asB, METHOD_INVITE_RENEW, [])), "403 not due", `${a}→${b}: renew too early`);
+		const rec = loadInviteRecords(aDir)[0]!;
+		rec.redeemed[0]!.until = Math.floor(Date.now() / 1000) + 600;
+		saveInviteRecord(aDir, rec);
+		const renewed = (await invoke(asB, METHOD_INVITE_RENEW, [fromHex(ref)])) as Value[];
+		assert.equal(rootIdText(renewed[0] as Uint8Array) + "\n", rootText, `${a}→${b}: renew root`);
+		const fresh = bundleFromValue(renewed[1]!)!;
+		assert.equal(loadInviteRecords(aDir)[0]!.redeemed[0]!.tokens.length, 2, `${a}→${b}: both tokens in the record`);
+		const asB2 = await client(aAddr!, profile, aPeer!, bSeed, [fresh]);
+		conns.push(asB2);
+		assert.equal(await invokeName(asB2, "echo", ["neu"]), "neu", `${a}→${b}: echo with the renewed token`);
 		checks++;
 
 		const withAddr = (t: string) => inviteText({ ...parseInvite(t), addrs: [parseMultiaddr(`/ip4/${host}/tcp/${port}`)] });

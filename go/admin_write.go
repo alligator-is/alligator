@@ -516,9 +516,7 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			if i < 0 {
 				return nil, NewCallError(CodeNotFound, "token unknown")
 			}
-			n.held = slices.Delete(slices.Clone(n.held), i, i+1)
-			os.Remove(filepath.Join(HeldDir(n.Path), fmt.Sprintf("%x", ref)))
-			os.Remove(filepath.Join(HeldDir(n.Path), fmt.Sprintf("%x.root", ref)))
+			removeHeld(n, ref)
 			return nil, nil
 		}),
 		call("admin.revocations.put", ids.RevocationsPut, 1, "[entry]", func(a []any) (any, error) {

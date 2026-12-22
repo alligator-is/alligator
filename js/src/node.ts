@@ -15,8 +15,8 @@ import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, type InviteConfig, listenHostPort, type LoadedNode } from "./config.ts";
 import { createInviteHook, createInviteWaiting, type InviteWaiting, loadInviteRoot } from "./invites.ts";
-import { type Root, rootIdText } from "./roots.ts";
-import { createIdentity, type Identity } from "./identity.ts";
+import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
+import { createIdentity, type Identity, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { Limits } from "./limits.ts";
 import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
 import type { HandshakeConfig } from "./noise.ts";
@@ -84,6 +84,36 @@ export function saveHeld(dir: string, b: TokenBundle): void {
 export function removeHeld(dir: string, ref: Uint8Array): void {
 	rmSync(join(dir, toHex(ref)), { force: true });
 	rmSync(join(dir, `${toHex(ref)}.root`), { force: true });
+	rmSync(join(dir, `${toHex(ref)}.from`), { force: true });
+}
+
+/** Root ID from `held/<token-ref>.root`, if there is one and it is valid. */
+export function loadHeldRoot(dir: string, ref: Uint8Array): Uint8Array | undefined {
+	try {
+		return parseRootIdText(readFileSync(join(dir, `${toHex(ref)}.root`), "utf8").trim());
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Companion file `held/<token-ref>.from` (PLANUNG IR5): `<peer-id> <unix-s>` with the node
+ * that issued the token through an invitation and when it came; B renews it there (EL17).
+ */
+export function saveHeldFrom(dir: string, ref: Uint8Array, from: { peer: Uint8Array; at: number }): void {
+	mkdirSync(dir, { recursive: true });
+	const file = join(dir, `${toHex(ref)}.from`);
+	writeFileSync(file + ".tmp", `${peerIdText(from.peer)} ${from.at}\n`, { mode: 0o600 });
+	renameSync(file + ".tmp", file);
+}
+
+export function loadHeldFrom(dir: string, ref: Uint8Array): { peer: Uint8Array; at: number } | undefined {
+	try {
+		const m = /^(\S+) (\d+)\n?$/.exec(readFileSync(join(dir, `${toHex(ref)}.from`), "utf8"));
+		return m ? { peer: parsePeerIdText(m[1]!), at: Number(m[2]) } : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /**
@@ -174,8 +204,11 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	return setup;
 }
 
-/** Keeps an own token of a foreign root in `held/` with `.root` (EL16); returns its ref. */
-export function keepForeignToken(n: NodeSetup, rootId: Uint8Array, b: TokenBundle): Uint8Array {
+/**
+ * Keeps an own token of a foreign root in `held/` with `.root` (EL16), with `from` also
+ * `.from` (IR5); returns its ref.
+ */
+export function keepForeignToken(n: NodeSetup, rootId: Uint8Array, b: TokenBundle, from?: { peer: Uint8Array; at: number }): Uint8Array {
 	const ref = tokenRef(b.token);
 	const dir = heldDir(n.path);
 	if (!n.held.some((x) => equalBytes(tokenRef(x.token), ref))) {
@@ -183,5 +216,6 @@ export function keepForeignToken(n: NodeSetup, rootId: Uint8Array, b: TokenBundl
 		n.held.push(b);
 	}
 	saveHeldRoot(dir, ref, rootId);
+	if (from) saveHeldFrom(dir, ref, from);
 	return ref;
 }

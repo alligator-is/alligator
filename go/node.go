@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -115,6 +116,52 @@ func keepForeignToken(n *NodeSetup, rootID []byte, b TokenBundle) ([]byte, error
 		return nil, err
 	}
 	return ref, nil
+}
+
+// keepInviteToken keeps a token of an invitation like keepForeignToken and writes
+// held/<ref>.from with the inviting node and the time (PLANUNG IR5). Under n.mu.
+func keepInviteToken(n *NodeSetup, rootID []byte, b TokenBundle, from PeerID, at uint64) ([]byte, error) {
+	ref, err := keepForeignToken(n, rootID, b)
+	if err != nil {
+		return nil, err
+	}
+	file := filepath.Join(HeldDir(n.Path), hex.EncodeToString(ref)+".from")
+	return ref, writeAtomic(file, []byte(fmt.Sprintf("%s %d\n", PeerIDText(from), at)))
+}
+
+// loadHeldFrom reads held/<ref>.from: the node that issued the token through an invitation
+// and when it came (EL17).
+func loadHeldFrom(dir string, ref []byte) (PeerID, uint64, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, hex.EncodeToString(ref)+".from"))
+	if err != nil {
+		return "", 0, false
+	}
+	var text string
+	var at uint64
+	if _, err := fmt.Sscanf(strings.TrimSuffix(string(raw), "\n"), "%s %d", &text, &at); err != nil {
+		return "", 0, false
+	}
+	p, err := ParsePeerIDText(text)
+	return p, at, err == nil
+}
+
+// loadHeldRoot reads the root ID from held/<ref>.root.
+func loadHeldRoot(dir string, ref []byte) ([]byte, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, hex.EncodeToString(ref)+".root"))
+	if err != nil {
+		return nil, false
+	}
+	id, err := ParseRootIDText(strings.TrimSpace(string(raw)))
+	return id, err == nil
+}
+
+// removeHeld removes an own token with .root and .from. Under n.mu.
+func removeHeld(n *NodeSetup, ref []byte) {
+	n.held = slices.DeleteFunc(slices.Clone(n.held), func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) })
+	dir := HeldDir(n.Path)
+	for _, ext := range []string{"", ".root", ".from"} {
+		os.Remove(filepath.Join(dir, hex.EncodeToString(ref)+ext))
+	}
 }
 
 // writeAtomic writes via a temporary file and rename.

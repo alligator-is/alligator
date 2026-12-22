@@ -73,6 +73,26 @@ pub struct RunningNode {
     punch: Option<Arc<crate::punch::PunchCtx>>,
     parts: Option<Arc<crate::punch::NodeParts>>,
     mapper: Option<Arc<crate::portmap::PortMapper>>,
+    /// last attempt per token at renewing invitation tokens (EL17)
+    renew_attempts: Arc<Mutex<std::collections::HashMap<Vec<u8>, u64>>>,
+}
+
+/// Renews own tokens of invitations now (PLANUNG EL17, IR5, IR6): a running node does it by
+/// itself every 10 minutes for every token in its last third whose inviting node is
+/// connected, at most once per hour per token. `now_s` moves the clock (tests). Returns how
+/// many were renewed.
+pub async fn renew_invites(n: &RunningNode, now_s: u64) -> usize {
+    let Some(p) = n.parts.clone() else { return 0 };
+    renew_parts(&p, &n.renew_attempts, now_s).await
+}
+
+async fn renew_parts(
+    p: &crate::punch::NodeParts,
+    attempts: &Mutex<std::collections::HashMap<Vec<u8>, u64>>,
+    now_s: u64,
+) -> usize {
+    let conns = p.conns.lock().unwrap().clone();
+    crate::invites::renew_held_invites(&p.setup, &conns, attempts, now_s).await
 }
 
 /// The node dials `peer` itself (13.1, PLANUNG D4): with its own identity and its own tokens
@@ -308,6 +328,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         punch: punch.clone(),
         parts: None,
         mapper: None,
+        renew_attempts: Arc::default(),
     };
     let dir = path.parent().unwrap_or(Path::new("."));
     let started: Result<(), String> = async {
@@ -347,7 +368,18 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             let _ = p.node.set(parts.clone());
         }
         let _ = parts_cell.set(parts.clone());
-        n.parts = Some(parts);
+        n.parts = Some(parts.clone());
+        // renew tokens of invitations (EL17)
+        let attempts = n.renew_attempts.clone();
+        n.tasks.push(tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(crate::invites::INVITE_RENEW_CHECK).await;
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                renew_parts(&parts, &attempts, now).await;
+            }
+        }));
         // reachability (13.2, PLANUNG E1–E5): only with connections, otherwise 0 bytes
         let bound: Vec<std::net::SocketAddr> = n
             .addresses

@@ -38,9 +38,9 @@ import {
 } from "./invite.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { KIND, METHOD } from "./manifest.ts";
-import { keepForeignToken, type NodeSetup } from "./node.ts";
+import { heldDir, keepForeignToken, loadHeldFrom, loadHeldRoot, type NodeSetup, removeHeld } from "./node.ts";
 import { addRevocation, revocationsSince } from "./revocations.ts";
-import { createRoot, type IssuedToken, issueTokenCode, NAME_PATTERN, parseRootIdText, type Root, rootIdText, signRevocation } from "./roots.ts";
+import { createRoot, inspectToken, type IssuedToken, issueTokenCode, NAME_PATTERN, parseRootIdText, type Root, rootIdText, signRevocation, tokenExpiry } from "./roots.ts";
 import { admitIfTokens, callError, type InviteHook, invoke, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Profile } from "./identity.ts";
 
@@ -340,7 +340,7 @@ export function inviteCandidates(s: AdminState): Uint8Array[] {
 // Admin API (EL21)
 
 /** IDs of admin.invites.* (PLANUNG EL21). */
-export const ADMIN_INVITE_IDS = { ls: 67, create: 68, remove: 69, revoke: 70, pending: 71, confirm: 72, accept: 73, root: 74 };
+export const ADMIN_INVITE_IDS = { renew: 66, ls: 67, create: 68, remove: 69, revoke: 70, pending: 71, confirm: 72, accept: 73, root: 74 };
 
 function inviteCreateArg(v: Value | undefined): InviteCreate {
 	if (v === null || typeof v !== "object" || Array.isArray(v) || v instanceof Uint8Array) throw bad("argument must be a map");
@@ -414,8 +414,9 @@ function recordArg(dir: string, id: Value | undefined): InviteRecord | undefined
 }
 
 /**
- * admin.invites.ls, .create, .remove, .revoke, .accept and .root of a node from node.json.
- * `dial` is the node's own dialing (D4) for .accept; without it .accept gives 503.
+ * admin.invites.ls, .create, .remove, .revoke, .pending, .confirm, .accept and .root of a
+ * node from node.json, with invite also node.invite.renew (EL17). `dial` is the node's own
+ * dialing (D4) for .accept; without it .accept gives 503.
  */
 export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVITE_IDS, dial?: InviteAcceptor["dial"]): ServiceMethod[] {
 	const dir = dirname(n.path);
@@ -513,6 +514,8 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 			if (!r) throw bad("invitations are off (no invite in node.json)");
 			return r.mldsa ? [r.rootId, r.mldsa.publicKey] : [r.rootId];
 		}),
+		// node.invite.renew only on nodes with invite (EL17)
+		...(n.invite && n.inviteRoot ? [inviteRenewMethod(n, ids.renew)] : []),
 	];
 }
 
@@ -574,10 +577,23 @@ export type InvitePending = { id: string; peer: PeerId; label: string | null; gr
 export type InviteWaiting = {
 	waiting: Map<string, { p: InvitePending; decide: (ok: boolean) => void }>;
 	watchers: Set<(p: InvitePending, end?: number) => void>;
+	/** One change of a record at a time (redeeming, renewing), keyed by its id. */
+	locks: Map<string, Promise<unknown>>;
 };
 
 export function createInviteWaiting(): InviteWaiting {
-	return { waiting: new Map(), watchers: new Set() };
+	return { waiting: new Map(), watchers: new Set(), locks: new Map() };
+}
+
+/** Runs `f` after all earlier changes of the record `id` (EL10, PLANUNG IR2). */
+function inviteLocked<T>(w: InviteWaiting, id: string, f: () => Promise<T>): Promise<T> {
+	const run = (w.locks.get(id) ?? Promise.resolve()).then(f);
+	const settled = run.catch(() => {});
+	w.locks.set(id, settled);
+	void settled.then(() => {
+		if (w.locks.get(id) === settled) w.locks.delete(id);
+	});
+	return run;
 }
 
 const pendingKey = (id: string, peer: Uint8Array) => `${id}/${toHex(peer)}`;
@@ -633,16 +649,7 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 	const confirmMs = o.confirmMs ?? INVITE_CONFIRM_MS;
 	const dir = dirname(n.path);
 	const brake: Brake = { fails: new Map(), running: 0, minute: { start: 0, n: 0 } };
-	const locks = new Map<string, Promise<unknown>>();
-	const locked = <T>(id: string, f: () => Promise<T>): Promise<T> => {
-		const run = (locks.get(id) ?? Promise.resolve()).then(f);
-		const settled = run.catch(() => {});
-		locks.set(id, settled);
-		void settled.then(() => {
-			if (locks.get(id) === settled) locks.delete(id);
-		});
-		return run;
-	};
+	const locked = <T>(id: string, f: () => Promise<T>): Promise<T> => inviteLocked(n.inviteWaiting, id, f);
 	const log = (peer: PeerId, detail: string) => {
 		if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail });
 	};
@@ -929,7 +936,7 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	if (!rootId || !bundle || !rootOk) throw callError(CODE.internal, "invalid answer to $invite");
 	const res = checkForeignToken(n.authorizer, rootId, n.identity.peerId, bundle);
 	if (res !== "ok") throw callError(CODE.internal, `token of the invitation rejected: ${res}`);
-	const ref = keepForeignToken(n, rootId, bundle);
+	const ref = keepForeignToken(n, rootId, bundle, { peer: inv.peerId, at: Math.floor(Date.now() / 1000) });
 	if (back) {
 		// A may call at once: the counter-token counts as presented by A (EL15, IC4)
 		const b = backBundle(back.r);
@@ -938,3 +945,133 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	}
 	return { conn, peer: inv.peerId, rootId, ref, bundle, sas, back: back !== undefined };
 }
+
+// ---------------------------------------------------------------------------
+// Renewing (EL17, step 4c.6)
+
+/** Name and description of `node.invite.renew` (ID 66, PLANUNG EL17, IR1). */
+export const INVITE_RENEW = "node.invite.renew";
+export const INVITE_RENEW_DESCRIBE: { [key: string]: Value } = {
+	desc: "renews the caller's token of an invitation in the last third of its validity (EL17)",
+	args: { t: "tuple", elems: [{ t: "bytes", opt: true, desc: "token-ref" }] },
+	result: { t: "tuple", elems: [{ t: "bytes", desc: "root-id" }, { t: "array", desc: "token-result" }] },
+};
+
+/** Is `until − now` at most a third of `validS` (EL17)? */
+export const inviteRenewDue = (until: number, validS: number, nowS: number) => (until - nowS) * 3 <= validS;
+
+/** Options of `node.invite.renew`; tests move the clock. */
+export type InviteRenewOptions = { now?: () => number };
+
+/**
+ * `node.invite.renew [? token-ref]` (EL17, PLANUNG IR1–IR4): for every admitted peer without
+ * a right, only on nodes with `invite`. The caller needs a redemption in a record that is
+ * not over, with the given token (or, without `token-ref`, the due one that ends first),
+ * and at most a third of `valid-s` left; otherwise `403` (`no redemption`, `not due`). The
+ * new token has the same groups and checks and a new expiry; the redemption keeps it and
+ * the one before (older ones are over), so a revocation hits both. Like `$invite`, the new
+ * token counts as presented.
+ */
+export function inviteRenewMethod(n: NodeSetup, id: number, o: InviteRenewOptions = {}): ServiceMethod {
+	const now = o.now ?? Date.now;
+	const dir = dirname(n.path);
+	return {
+		name: INVITE_RENEW,
+		id,
+		describe: INVITE_RENEW_DESCRIBE,
+		handler: async (c) => {
+			const [ref] = c.args;
+			if (c.args.length > 1 || (ref !== undefined && !(ref instanceof Uint8Array && ref.length === 16))) throw bad("[? token-ref]");
+			const peer = c.peer;
+			const root = n.inviteRoot;
+			if (!peer || !root) throw callError(CODE.forbidden, "no redemption");
+			const nowS = () => Math.floor(now() / 1000);
+			const mine = (r: InviteRecord) =>
+				r.redeemed.find((d) => equalBytes(d.peer, peer) && d.until > nowS() && d.tokens.length > 0 && (!ref || d.tokens.some((t) => equalBytes(tokenRef(t.token), ref))));
+			// without token-ref: the due redemption that ends first, else any (then 403 not due)
+			const found = loadInviteRecords(dir)
+				.map((r) => ({ r, d: mine(r) }))
+				.filter((x) => x.d)
+				.sort((a, b) => Number(inviteRenewDue(b.d!.until, b.r.validS, nowS())) - Number(inviteRenewDue(a.d!.until, a.r.validS, nowS())) || a.d!.until - b.d!.until)[0];
+			if (!found) throw callError(CODE.forbidden, "no redemption");
+			const rid = inviteRecordId(found.r);
+			const bundle = await inviteLocked(n.inviteWaiting, rid, async () => {
+				let r: InviteRecord;
+				try {
+					r = decodeInviteRecord(new Uint8Array(readFileSync(join(dir, INVITE_DIR, rid))));
+				} catch {
+					throw callError(CODE.forbidden, "no redemption");
+				}
+				const d = mine(r);
+				if (!d) throw callError(CODE.forbidden, "no redemption");
+				const t = nowS();
+				if (!inviteRenewDue(d.until, r.validS, t)) throw callError(CODE.forbidden, "not due");
+				const issued = await issueInviteToken(root, { holder: peer, groups: r.groups, ...(r.anywhere ? {} : { node: n.identity.peerId }), validS: r.validS }, t);
+				const tok = { token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) };
+				d.tokens = [d.tokens.at(-1)!, tok];
+				d.until = t + r.validS;
+				saveInviteRecord(dir, r);
+				if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: `renew ${rid}` });
+				return { token: tok.token, ...(tok.seal ? { seal: tok.seal, rootPqKey: root.mldsa!.publicKey } : {}) } as TokenBundle;
+			});
+			if (addToken(n.authorizer, peer, bundle) === "ok" && n.rpc.access) storePut(n.rpc.access.store, bundle);
+			return [root.rootId, bundleValue(bundle)];
+		},
+	};
+}
+
+/**
+ * Renews own tokens of invitations at B (EL17, PLANUNG IR5, IR6): every token in `held/`
+ * with `held/<ref>.from` (the inviting node and when the token came) whose remaining time
+ * is at most a third of the time it had, if a connection to that node is open; at most once
+ * per hour per token. The new token replaces the old one in `held/`. Returns how many were
+ * renewed.
+ */
+export async function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, attempts: Map<string, number>, nowMs = Date.now()): Promise<number> {
+	const dir = heldDir(n.path);
+	const nowS = Math.floor(nowMs / 1000);
+	let renewed = 0;
+	for (const b of [...n.held]) {
+		const ref = tokenRef(b.token);
+		const key = toHex(ref);
+		const from = loadHeldFrom(dir, ref);
+		const rootId = loadHeldRoot(dir, ref);
+		if (!from || !rootId) continue;
+		let expiry: number | undefined;
+		try {
+			expiry = tokenExpiry(await inspectToken(b.token, rootId))?.getTime();
+		} catch {
+			continue;
+		}
+		if (expiry === undefined) continue;
+		const e = Math.floor(expiry / 1000);
+		if (e <= nowS || !inviteRenewDue(e, e - from.at, nowS)) continue;
+		if (nowMs - (attempts.get(key) ?? -Infinity) < INVITE_RENEW_RETRY_MS) continue;
+		const conn = [...conns].find((c) => !c.closed && c.peer && equalBytes(c.peer, from.peer));
+		if (!conn) continue;
+		attempts.set(key, nowMs);
+		try {
+			const v = await invoke(conn, METHOD_INVITE_RENEW, [ref]);
+			const a = Array.isArray(v) && v.length === 2 && v[0] instanceof Uint8Array ? v : undefined;
+			const nb = a ? bundleFromValue(a[1]!) : undefined;
+			if (!a || !nb || !equalBytes(a[0] as Uint8Array, rootId)) continue;
+			if (checkForeignToken(n.authorizer, rootId, n.identity.peerId, nb) !== "ok") continue;
+			keepForeignToken(n, rootId, nb, { peer: from.peer, at: nowS });
+			removeHeld(dir, ref);
+			const i = n.held.findIndex((x) => equalBytes(tokenRef(x.token), ref));
+			if (i >= 0) n.held.splice(i, 1);
+			attempts.delete(key);
+			renewed++;
+		} catch {
+			// A refused or is gone: again in an hour at the earliest
+		}
+	}
+	return renewed;
+}
+
+/** At most one attempt per token and hour (EL17). */
+export const INVITE_RENEW_RETRY_MS = 3_600_000;
+/** How often a running node looks for due tokens. */
+export const INVITE_RENEW_CHECK_MS = 600_000;
+/** ID of `node.invite.renew` (EL21). */
+export const METHOD_INVITE_RENEW = 66;

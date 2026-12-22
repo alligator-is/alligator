@@ -671,7 +671,7 @@ function handleCall(c: RpcConn, id: number, method: number, args: Value[]): bool
 		sendFrame(c, { type: "error", id, code: CODE.badRequest }); // CALL to kind 4: 400 (SPEC 6.2)
 		return true;
 	}
-	if (method >= FIRST_APP_METHOD_ID && !(isLoadName(m.name) ? loadAllowed(c, m) : isNatName(m.name) || allowed(c, m, args))) {
+	if (method >= FIRST_APP_METHOD_ID && !(isLoadName(m.name) ? loadAllowed(c, m) : isFreeName(m.name) || allowed(c, m, args))) {
 		auditConn(c, "forbidden", m.name);
 		sendFrame(c, { type: "error", id, code: CODE.forbidden }); // SPEC 8.5
 		return true;
@@ -765,7 +765,7 @@ function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	if (!m?.handler || m.kind !== KIND.notify || c.in.size + c.notes.size >= c.maxInbound) return;
 	if (!c.admitted) return; // before admission: silently discard (8.10)
 	// node.nat.* without a right also as NOTIFY (13.2, 13.4; finding in 4b.6)
-	if (!isNatName(m.name) && !allowed(c, m, args)) {
+	if (!isFreeName(m.name) && !allowed(c, m, args)) {
 		auditConn(c, "forbidden", m.name); // silently discard, but log (8.5, 9.3)
 		return;
 	}
@@ -1160,6 +1160,8 @@ function allowed(c: RpcConn, m: ServiceMethod, args: Value[]): boolean {
 const isLoadName = (name: string) => name === "node.load.get" || name === "node.load.watch";
 /** node.nat.* is open to every admitted peer (13.2); same test as isNatMethod in nat.ts. */
 const isNatName = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback" || name === "node.nat.punch" || name === "node.nat.sync";
+/** Open to every admitted peer: node.nat.* (13.2) and node.invite.renew (EL17). */
+const isFreeName = (name: string) => isNatName(name) || name === "node.invite.renew";
 
 /**
  * May the peer call `node.load.*` (13.5, PLANUNG L10)? With its own right, or when it may call at

@@ -126,6 +126,46 @@ pub fn keep_foreign_token(
     Ok(r)
 }
 
+/// Writes `held/<token-ref>.from` with the node that issued the token through an invitation
+/// and when it came (PLANUNG IR5): `<peer-id> <unix-s>`.
+pub fn save_held_from(
+    path: &Path,
+    r: &[u8],
+    from: &crate::identity::PeerId,
+    at: u64,
+) -> std::io::Result<()> {
+    let text = format!("{} {at}\n", crate::identity::peer_id_text(from));
+    write_atomic(
+        &held_dir(path).join(format!("{}.from", hex(r))),
+        text.as_bytes(),
+    )
+}
+
+/// Reads `held/<token-ref>.from` (EL17).
+pub fn load_held_from(path: &Path, r: &[u8]) -> Option<(crate::identity::PeerId, u64)> {
+    let text = std::fs::read_to_string(held_dir(path).join(format!("{}.from", hex(r)))).ok()?;
+    let (p, at) = text.strip_suffix('\n').unwrap_or(&text).split_once(' ')?;
+    Some((
+        crate::identity::parse_peer_id_text(p).ok()?,
+        at.parse().ok()?,
+    ))
+}
+
+/// Reads the root ID from `held/<token-ref>.root`.
+pub fn load_held_root(path: &Path, r: &[u8]) -> Option<Vec<u8>> {
+    let text = std::fs::read_to_string(held_dir(path).join(format!("{}.root", hex(r)))).ok()?;
+    crate::roots::parse_root_id_text(text.trim())
+}
+
+/// Removes an own token with `.root` and `.from`.
+pub fn remove_held(path: &Path, n: &mut NodeAdmin, r: &[u8]) {
+    n.held.retain(|h| token_ref(&h.token) != r);
+    let dir = held_dir(path);
+    for ext in ["", ".root", ".from"] {
+        let _ = std::fs::remove_file(dir.join(format!("{}{ext}", hex(r))));
+    }
+}
+
 /// Writes via a temporary file and rename.
 pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
     if let Some(d) = file.parent() {

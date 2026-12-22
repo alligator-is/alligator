@@ -832,7 +832,7 @@ func handleNotify(c *RPCConn, f Frame) {
 		return
 	}
 	// node.nat.* without a right also as NOTIFY (13.2, 13.4; finding in 4b.6)
-	if !IsNatMethod(m.Name) && !allowed(c, m, f.Args) { // discard silently, but log (8.5, 9.3)
+	if !IsFreeMethod(m.Name) && !allowed(c, m, f.Args) { // discard silently, but log (8.5, 9.3)
 		c.mu.Unlock()
 		auditConn(c, "forbidden", m.Name)
 		return

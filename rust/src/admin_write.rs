@@ -546,13 +546,10 @@ fn tokens_remove(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     let Some(Value::Bytes(r)) = c.args.first() else {
         return Err(bad("token-ref must be bstr"));
     };
-    let Some(i) = n.held.iter().position(|h| token_ref(&h.token) == *r) else {
+    if !n.held.iter().any(|h| token_ref(&h.token) == *r) {
         return Err(call_error(CODE_NOT_FOUND, Some("token unknown")));
-    };
-    n.held.remove(i);
-    let hex: String = r.iter().map(|b| format!("{b:02x}")).collect();
-    let _ = std::fs::remove_file(held_dir(&x.path).join(&hex));
-    let _ = std::fs::remove_file(held_dir(&x.path).join(format!("{hex}.root")));
+    }
+    crate::node::remove_held(&x.path, n, r);
     Ok(Value::Null)
 }
 
