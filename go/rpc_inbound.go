@@ -1,0 +1,389 @@
+package alligator
+
+// Incoming frames and calls (SPEC 6): read loop, CALL, handlers, NOTIFY. Part of rpc.go.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"iter"
+	"slices"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+func readLoop(c *RPCConn) {
+	defer shutdown(c)
+	for {
+		msg, err := Recv(c.SC)
+		if err != nil {
+			// Only protocol errors go into the audit log: length 0 or decryption.
+			if errors.Is(err, ErrConnection) {
+				auditConn(c, "conn", "transport")
+			}
+			return
+		}
+		c.lonce.Do(func() { close(c.live) }) // lift the send block (B7)
+		frames, err := DecodeFrames(msg)
+		if err != nil {
+			auditConn(c, "conn", "protocol")
+			return // connection error (SPEC 5.1)
+		}
+		c.mu.Lock()
+		c.last = time.Now()
+		c.lastRecv = c.last
+		c.mu.Unlock()
+		for _, f := range frames {
+			if !handleFrame(c, f) {
+				auditConn(c, "conn", "protocol")
+				return
+			}
+		}
+		// Byte budget (SPEC 6.5): do not read further until the application has picked up.
+		c.mu.Lock()
+		for c.buffered > c.cfg.MaxBufferedBytes && !Closed(c) {
+			c.bufFree.Wait()
+		}
+		c.mu.Unlock()
+		if Closed(c) {
+			return
+		}
+	}
+}
+
+// handleFrame processes a frame; false = connection error.
+func handleFrame(c *RPCConn, f Frame) bool {
+	var ev CallEvent
+	switch f.Type {
+	case FrameCall:
+		return handleCall(c, f)
+	case FrameItem:
+		ev = CallEvent{Type: EvRecvItem, Value: f.Value}
+	case FrameDone:
+		ev = CallEvent{Type: EvRecvDone, Value: f.Value}
+	case FrameError:
+		ev = CallEvent{Type: EvRecvError, N: f.Code}
+	case FrameCredit:
+		ev = CallEvent{Type: EvRecvCredit, N: f.N}
+	case FrameNotify:
+		handleNotify(c, f)
+		return true
+	default:
+		return true // PAD: ignore
+	}
+	c.mu.Lock()
+	e := c.in[f.ID] // frame of the caller for an incoming call
+	if ownID(c, f.ID) {
+		e = c.out[f.ID] // answer to an own call
+	}
+	if e == nil {
+		c.mu.Unlock()
+		return true // unknown or finished ID: ignore (SPEC 6.2)
+	}
+	// Items of the input stream against input from $describe (7.2): the first violation ends
+	// the call with 400, the handler is cancelled
+	if f.Type == FrameItem && e.input != nil && CallActive(e.st) {
+		if bad := CheckSchema(e.input, f.Value); bad != nil {
+			r := stepEntry(c, e, CallEvent{Type: EvFail, N: CodeBadRequest})
+			e.cancel()
+			c.mu.Unlock()
+			for _, x := range r.Send {
+				if x.Type == FrameError {
+					x.Message, x.HasMessage = SchemaPathText("input", bad.Path)+": "+bad.Reason, true
+				}
+				send(c, x)
+			}
+			return true
+		}
+	}
+	r := stepEntry(c, e, ev)
+	if f.Type == FrameError && r.App.Type == AppError && f.HasMessage {
+		e.final.err = NewCallError(r.App.Code, f.Message)
+	}
+	c.mu.Unlock()
+	sendAll(c, r.Send)
+	return true
+}
+
+func handleCall(c *RPCConn, f Frame) bool {
+	if ownID(c, f.ID) {
+		return false // wrong parity (SPEC 5.1)
+	}
+	c.mu.Lock()
+	if _, active := c.in[f.ID]; active || slices.ContainsFunc(c.pending, func(p Frame) bool { return p.ID == f.ID }) {
+		c.mu.Unlock()
+		return false // ID still active (SPEC 5.1)
+	}
+	if c.goawaySent {
+		c.mu.Unlock()
+		sendError(c, f.ID, CodeGoingAway) // not run: may go elsewhere (VM11)
+		return true
+	}
+	if len(c.in)+c.notes+len(c.pending) >= c.cfg.MaxInbound {
+		c.mu.Unlock()
+		sendError(c, f.ID, CodeTooMany)
+		return true
+	}
+	// Closed mode (8.10): until admission only $token and $present; in both modes
+	// CALLs wait until the tokens from the HELLO are loaded (8.7).
+	// $invite too, it brings the token (EL9)
+	tokenMethod := f.Method == MethodToken || f.Method == MethodPresent || f.Method == MethodInvite
+	withArgs := tokenMethod || f.Method == MethodRevocations || f.Method == MethodLookup
+	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
+	if c.refused && !c.admitted && !tokenMethod && f.Method != MethodPing {
+		c.mu.Unlock()
+		sendError(c, f.ID, CodeForbidden)
+		return true
+	}
+	if (!c.admitted || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
+		c.pending = append(c.pending, f)
+		c.mu.Unlock()
+		return true
+	}
+	var m ServiceMethod
+	switch {
+	case f.Method == MethodManifest:
+		m = ServiceMethod{Name: "$manifest", Handler: func(context.Context, Request) (any, error) { return c.svc.ManifestBytes, nil }}
+	case f.Method == MethodDescribe:
+		m = ServiceMethod{Name: "$describe", Handler: func(context.Context, Request) (any, error) { return c.svc.describe, nil }}
+	case f.Method == MethodToken:
+		m = ServiceMethod{Name: "$token", Handler: func(_ context.Context, r Request) (any, error) { return tokenAnswer(c, r.Args) }}
+	case f.Method == MethodRevocations && c.cfg.Revocations != nil:
+		m = ServiceMethod{Name: "$revocations", Kind: KindOutput, Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
+			return revocationsAnswer(ctx, c, r.Args, out)
+		}}
+	case f.Method == MethodLookup && c.cfg.Lookup != nil:
+		m = ServiceMethod{Name: "$lookup", Handler: func(ctx context.Context, r Request) (any, error) { return lookupHandler(ctx, c, r.Args) }}
+	case f.Method == MethodPresent:
+		m = ServiceMethod{Name: "$present", Handler: func(ctx context.Context, r Request) (any, error) { return presentAnswer(ctx, c, r.Args) }}
+	case f.Method == MethodInvite && c.cfg.Invite != nil && c.Peer != "" && inviteFrom(c) != "":
+		m = ServiceMethod{Name: "$invite", Handler: func(ctx context.Context, r Request) (any, error) { return inviteAnswer(ctx, c, r.Args) }}
+	case f.Method == MethodPing:
+		m = ServiceMethod{Name: "$ping", Handler: func(context.Context, Request) (any, error) { return nil, nil }}
+	default:
+		m = c.svc.handlers[f.Method]
+	}
+	if m.Handler == nil && m.Stream == nil {
+		c.mu.Unlock()
+		sendError(c, f.ID, CodeNotFound)
+		return true
+	}
+	if (f.Method < FirstAppMethodID && !withArgs && len(f.Args) != 0) || m.Kind == KindNotify {
+		c.mu.Unlock()
+		sendError(c, f.ID, CodeBadRequest) // CALL to kind 4: 400 (SPEC 6.2)
+		return true
+	}
+	if f.Method >= FirstAppMethodID && !permitted(c, m, f.Args) {
+		c.mu.Unlock()
+		auditConn(c, "forbidden", m.Name)
+		sendError(c, f.ID, CodeForbidden) // SPEC 8.5
+		return true
+	}
+	// arguments against the schema from $describe (7.2, 9.3), only after authorization
+	if schema, ok := m.Describe["args"]; ok {
+		if e := CheckSchema(schema, f.Args); e != nil {
+			c.mu.Unlock()
+			send(c, Frame{Type: FrameError, ID: f.ID, Code: CodeBadRequest, Message: SchemaMessage(e), HasMessage: true})
+			return true
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	e := &callEntry{id: f.ID, callee: true, st: NewCallState(true, m.Kind, f.ID), changed: make(chan struct{}), cancel: cancel, input: m.Describe["input"]}
+	if !c.cfg.SkipOutputCheck {
+		e.item, e.result = m.Describe["item"], m.Describe["result"]
+	}
+	// Maximum duration (LB3): timeoutS of the method, otherwise the default of the node for
+	// calls; streams may run long (watch, terminal). Blocked sending (LB4): only with
+	// timeoutS of the method, since a reader may pause (video, download).
+	limit, own := timeoutOf(m)
+	if own && limit > 0 {
+		e.sendTimeout = limit
+	}
+	if !own {
+		limit = c.cfg.HandlerTimeout
+	}
+	c.in[f.ID] = e
+	c.mu.Unlock()
+	if limit > 0 && (own || m.Stream == nil) {
+		t := time.AfterFunc(limit, func() { failEntry(c, e, CodeTimeout) })
+		go func() { <-ctx.Done(); t.Stop() }()
+	}
+	go runHandler(c, e, ctx, m, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c})
+	return true
+}
+
+// timeoutOf: timeoutS from the description of a method (SPEC 4, 7.2); 0 = none (< 0 then).
+func timeoutOf(m ServiceMethod) (time.Duration, bool) {
+	n, ok := intValue(m.Describe["timeoutS"])
+	if !ok {
+		return 0, false
+	}
+	if n == 0 {
+		return -1, true
+	}
+	return time.Duration(n) * time.Second, true
+}
+
+// failEntry ends an incoming call with an error (e.g. 504) and cancels the handler; what
+// the handler still returns is discarded.
+func failEntry(c *RPCConn, e *callEntry, code uint64) {
+	c.mu.Lock()
+	r := stepEntry(c, e, CallEvent{Type: EvFail, N: code})
+	c.mu.Unlock()
+	sendAll(c, r.Send)
+	e.cancel()
+}
+
+func runHandler(c *RPCConn, e *callEntry, ctx context.Context, m ServiceMethod, call Request) {
+	var res any
+	var err error
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				err = fmt.Errorf("handler crashed: %v", r)
+			}
+		}()
+		if m.Stream != nil {
+			s := &Stream{c: c, e: e}
+			in := func(func(any, error) bool) {} // kind 2: no input
+			if m.Kind&KindInput != 0 {
+				in = Items(ctx, s)
+			}
+			res, err = m.Stream(ctx, call, in, func(v any) error { return StreamSend(ctx, s, v) })
+		} else {
+			res, err = m.Handler(ctx, call)
+		}
+	}()
+	defer e.cancel()
+	c.mu.Lock()
+	fault := e.outFault
+	c.mu.Unlock()
+	if fault != nil {
+		err = fault // an item was wrong: the call ends with 500 (9.3)
+	} else if err == nil && e.result != nil {
+		if bad := CheckSchema(e.result, res); bad != nil {
+			bad.Root = "result"
+			err = bad
+		}
+	}
+	if err == nil {
+		b, encErr := EncodeFrames(Frame{Type: FrameDone, ID: e.id, Value: res, HasValue: true})
+		if encErr == nil && len(b) <= MaxPlaintext {
+			c.mu.Lock()
+			r := stepEntry(c, e, CallEvent{Type: EvFinish, Value: res})
+			c.mu.Unlock()
+			sendAll(c, r.Send) // empty after cancellation: discard result
+			return
+		}
+		err = errors.New("result not encodable")
+	}
+	code, msg := uint64(CodeInternal), "" // no details to the outside (9.3)
+	var ce *CallError
+	if errors.As(err, &ce) && SendableCode(ce.Code) {
+		code, msg = ce.Code, truncateUTF8(ce.Message, errorMessageMaxSize)
+	} else if ctx.Err() == nil {
+		reportHandlerError(c, m.Name, err) // goes out only as 500
+	}
+	c.mu.Lock()
+	r := stepEntry(c, e, CallEvent{Type: EvFail, N: code})
+	c.mu.Unlock()
+	for _, f := range r.Send {
+		if f.Type == FrameError && msg != "" {
+			f.Message, f.HasMessage = msg, true
+		}
+		send(c, f)
+	}
+}
+
+// handleNotify starts the handler of a method with kind 4. Everything else is silently
+// discarded: unknown method, kind ≠ 4, above the limit of open calls (SPEC 6.2, 6.5).
+func handleNotify(c *RPCConn, f Frame) {
+	if f.Method == MethodGoaway {
+		onGoaway(c, f.Args) // protocol: always, also before admission
+		return
+	}
+	m, ok := c.svc.handlers[f.Method]
+	if !ok || m.Kind != KindNotify {
+		return
+	}
+	c.mu.Lock()
+	if len(c.in)+c.notes >= c.cfg.MaxInbound || !c.admitted || c.goawaySent { // before admission or after the own $goaway: discard silently (8.10, VM11)
+		c.mu.Unlock()
+		return
+	}
+	// node.nat.* without a right also as NOTIFY (13.2, 13.4; finding in 4b.6)
+	if !IsFreeMethod(m.Name) && !allowed(c, m, f.Args) { // discard silently, but log (8.5, 9.3)
+		c.mu.Unlock()
+		auditConn(c, "forbidden", m.Name)
+		return
+	}
+	if schema, ok := m.Describe["args"]; ok && CheckSchema(schema, f.Args) != nil {
+		c.mu.Unlock()
+		return // wrong arguments: discard silently (6.2, 9.3)
+	}
+	c.notes++
+	c.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	limit, own := timeoutOf(m)
+	if !own {
+		limit = c.cfg.HandlerTimeout
+	}
+	// The slot is freed at the end of the handler or at the deadline, whichever comes first.
+	var free sync.Once
+	release := func() {
+		free.Do(func() {
+			c.mu.Lock()
+			c.notes--
+			c.mu.Unlock()
+		})
+	}
+	if limit > 0 {
+		t := time.AfterFunc(limit, func() {
+			reportHandlerError(c, m.Name, NewCallError(CodeTimeout, "")) // too long (SPEC 4)
+			cancel()
+			release()
+		})
+		go func() { <-ctx.Done(); t.Stop() }()
+	}
+	go func() {
+		go func() {
+			select {
+			case <-c.done:
+				cancel() // end of connection cancels the handler
+			case <-ctx.Done():
+			}
+		}()
+		defer func() {
+			if r := recover(); r != nil {
+				reportHandlerError(c, m.Name, fmt.Errorf("handler crashed: %v", r))
+			}
+			cancel()
+			release()
+		}()
+		if _, err := m.Handler(ctx, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c}); err != nil {
+			reportHandlerError(c, m.Name, err) // never send (SPEC 6.2)
+		}
+	}()
+}
+
+// reportHandlerError calls OnHandlerError; a crash in the hook itself is swallowed.
+func reportHandlerError(c *RPCConn, method string, err error) {
+	if c.cfg.OnHandlerError == nil {
+		return
+	}
+	defer func() { recover() }()
+	c.cfg.OnHandlerError(method, err)
+}
+
+// truncateUTF8 shortens s to at most max bytes, at a character boundary (SPEC 6.4).
+func truncateUTF8(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	end := max
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end]
+}

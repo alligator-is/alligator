@@ -1,0 +1,214 @@
+package alligator
+
+// Invitation records (EL5, EL18): encoding, decoding and storage in invites/<id>.
+// Part of invites.go.
+
+import (
+	"bytes"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
+	"time"
+)
+
+// ---------------------------------------------------------------------------
+// Records (EL5, EL18)
+
+// InviteRedemption is one redemption of an invitation (filled from step 4c.4): peer ID of
+// B, time and expiry of its tokens in seconds, comparison number (EL14) and the tokens
+// issued for it ([token, ? seal] as in tokens/).
+type InviteRedemption struct {
+	Peer   []byte
+	Time   uint64
+	SAS    uint64
+	Until  uint64
+	Tokens []TokenBundle
+}
+
+// InviteRecord is the record of an invitation in invites/<id> (PLANUNG IA2). Never the code,
+// only its hash (EL5).
+type InviteRecord struct {
+	CodeHash []byte
+	Groups   []string
+	Uses     uint64 // redemptions left
+	Expires  uint64 // Unix time in seconds
+	ValidS   uint64
+	Flags    uint64
+	Anywhere bool
+	Created  uint64
+	Label    *string
+	Net      *string
+	Redeemed []InviteRedemption
+}
+
+// ID of the record: the first 8 bytes of the code hash as 16 hex characters (EL5).
+func (r InviteRecord) ID() string { return hex.EncodeToString(r.CodeHash[:8]) }
+
+func textOrNil(s *string) any {
+	if s == nil {
+		return nil
+	}
+	return *s
+}
+
+// EncodeInviteRecord: CBOR [code-hash, groups, uses, expires, valid-s, flags, anywhere,
+// created, label / null, net / null, [* [peer, time, sas, until, [* [token, ? seal]]]]].
+func EncodeInviteRecord(r InviteRecord) ([]byte, error) {
+	groups := make([]any, len(r.Groups))
+	for i, g := range r.Groups {
+		groups[i] = g
+	}
+	red := []any{}
+	for _, x := range r.Redeemed {
+		toks := []any{}
+		for _, t := range x.Tokens {
+			e := []any{t.Token}
+			if t.Seal != nil {
+				e = append(e, t.Seal)
+			}
+			toks = append(toks, e)
+		}
+		red = append(red, []any{x.Peer, x.Time, x.SAS, x.Until, toks})
+	}
+	return EncodeValue([]any{r.CodeHash, groups, r.Uses, r.Expires, r.ValidS, r.Flags, r.Anywhere, r.Created, textOrNil(r.Label), textOrNil(r.Net), red})
+}
+
+// ErrInviteRecord reports an invalid record file.
+var ErrInviteRecord = errors.New("alligator: invalid invite record")
+
+// DecodeInviteRecord reads a record strictly: deterministic CBOR, types and lengths as in
+// EncodeInviteRecord.
+func DecodeInviteRecord(b []byte) (InviteRecord, error) {
+	v, err := DecodeValue(b)
+	if err != nil {
+		return InviteRecord{}, ErrInviteRecord
+	}
+	if again, err := EncodeValue(v); err != nil || !bytes.Equal(again, b) {
+		return InviteRecord{}, ErrInviteRecord
+	}
+	a, ok := v.([]any)
+	if !ok || len(a) != 11 {
+		return InviteRecord{}, ErrInviteRecord
+	}
+	r := InviteRecord{}
+	var ok1, ok2, ok3, ok4, ok5, ok6, ok7 bool
+	r.CodeHash, ok1 = a[0].([]byte)
+	groups, ok2 := a[1].([]any)
+	r.Uses, ok3 = a[2].(uint64)
+	r.Expires, ok4 = a[3].(uint64)
+	r.ValidS, ok5 = a[4].(uint64)
+	r.Flags, ok6 = a[5].(uint64)
+	r.Anywhere, ok7 = a[6].(bool)
+	created, ok8 := a[7].(uint64)
+	red, ok9 := a[10].([]any)
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || !ok7 || !ok8 || !ok9 || len(r.CodeHash) != 32 || len(groups) == 0 || len(groups) > MaxInviteGroups {
+		return InviteRecord{}, ErrInviteRecord
+	}
+	r.Created = created
+	for _, g := range groups {
+		s, ok := g.(string)
+		if !ok || s == "" || !namePattern.MatchString(s) {
+			return InviteRecord{}, ErrInviteRecord
+		}
+		r.Groups = append(r.Groups, s)
+	}
+	opt := func(x any) (*string, bool) {
+		if x == nil {
+			return nil, true
+		}
+		s, ok := x.(string)
+		return &s, ok
+	}
+	if r.Label, ok = opt(a[8]); !ok {
+		return InviteRecord{}, ErrInviteRecord
+	}
+	if r.Net, ok = opt(a[9]); !ok {
+		return InviteRecord{}, ErrInviteRecord
+	}
+	for _, x := range red {
+		e, ok := x.([]any)
+		if !ok || len(e) != 5 {
+			return InviteRecord{}, ErrInviteRecord
+		}
+		peer, ok1 := e[0].([]byte)
+		tm, ok2 := e[1].(uint64)
+		sas, ok3 := e[2].(uint64)
+		until, ok4 := e[3].(uint64)
+		toks, ok5 := e[4].([]any)
+		if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
+			return InviteRecord{}, ErrInviteRecord
+		}
+		if _, err := ParsePeerID(peer); err != nil {
+			return InviteRecord{}, ErrInviteRecord
+		}
+		rd := InviteRedemption{Peer: peer, Time: tm, SAS: sas, Until: until}
+		for _, t := range toks {
+			te, ok := t.([]any)
+			if !ok || len(te) < 1 || len(te) > 2 {
+				return InviteRecord{}, ErrInviteRecord
+			}
+			tb := TokenBundle{}
+			if tb.Token, ok = te[0].([]byte); !ok {
+				return InviteRecord{}, ErrInviteRecord
+			}
+			if len(te) == 2 {
+				if tb.Seal, ok = te[1].([]byte); !ok {
+					return InviteRecord{}, ErrInviteRecord
+				}
+			}
+			rd.Tokens = append(rd.Tokens, tb)
+		}
+		r.Redeemed = append(r.Redeemed, rd)
+	}
+	return r, nil
+}
+
+var inviteIDPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// SaveInviteRecord writes invites/<id> via a temporary file and renaming (11.4).
+func SaveInviteRecord(dir string, r InviteRecord) error {
+	b, err := EncodeInviteRecord(r)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(dir, InviteDir), 0o700); err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(dir, InviteDir, r.ID()), b)
+}
+
+// LoadInviteRecords reads all records in invites/ (sorted by ID). Files with another name
+// are no records (root.seed, devices); an unreadable or invalid record, or one whose name
+// does not match its code hash, is skipped.
+func LoadInviteRecords(dir string) []InviteRecord {
+	entries, _ := os.ReadDir(filepath.Join(dir, InviteDir))
+	var out []InviteRecord
+	for _, e := range entries {
+		if e.IsDir() || !inviteIDPattern.MatchString(e.Name()) {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(dir, InviteDir, e.Name()))
+		if err != nil {
+			continue
+		}
+		if r, err := DecodeInviteRecord(b); err == nil && r.ID() == e.Name() {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID() < out[j].ID() })
+	return out
+}
+
+// InviteRecordDone: the invitation can no longer be redeemed (expired or used up) and
+// none of its tokens is valid any more; then the record is deleted (EL19).
+func InviteRecordDone(r InviteRecord, now time.Time) bool {
+	t := uint64(now.Unix())
+	if r.Expires > t && r.Uses > 0 {
+		return false
+	}
+	return !slices.ContainsFunc(r.Redeemed, func(x InviteRedemption) bool { return x.Until > t })
+}
