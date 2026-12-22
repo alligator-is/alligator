@@ -11,6 +11,7 @@ type maValid struct {
 	Text string `json:"text"`
 	Hex  string `json:"hex"`
 	Dial string `json:"dial"` // network + " " + address, empty = not dialable
+	WS   string `json:"ws,omitempty"` // WebSocket: network + " " + URL (SPEC 3.1)
 }
 
 type maAlias struct {
@@ -40,6 +41,7 @@ func multiaddrVectors(relay string) multiaddrFile {
 	f := multiaddrFile{Comment: []string{
 		"Alligator v2, SPEC section 2 (multiaddr). Generated with go/cmd/vectors.",
 		"valid: text is canonical; ParseMultiaddr(text) = hex and MultiaddrText(hex) = text. dial: network and address to dial (tcp, tcp4, tcp6, unix), empty = not dialable.",
+		"ws (WebSocket addresses only, SPEC 3.1): network of the TCP connection (tcp, tcp4, tcp6) and the URL.",
 		"aliases: text is accepted and canonically yields canonical.",
 		"invalid_texts and invalid_bytes MUST be rejected; reason is only a hint.",
 	}}
@@ -64,6 +66,16 @@ func multiaddrVectors(relay string) multiaddrFile {
 		"/tcp/4100",
 		"/ip4/1.2.3.4/tcp/5/ip4/6.7.8.9",
 		"/ip4/192.0.2.1/tcp/4100/alg-relay/" + relay,
+		"/ip4/127.0.0.1/tcp/4101/ws",
+		"/ip6/::1/tcp/8080/ws",
+		"/dns/example.org/tcp/443/tls/ws",
+		"/dns4/example.org/tcp/443/tls/ws/http-path/alligator",
+		"/dns6/example.org/tcp/80/ws/http-path/a%2Fb-c.d_e~f",
+		"/ip4/192.0.2.7/tcp/443/tls/ws/http-path/v2",
+		"/dns/example.org/tcp/443/tls/ws/http-path/" + strings.Repeat("p", 256),
+		"/dns/relay.example.org/tcp/443/tls/ws/alg-relay/" + relay,
+		"/ip4/192.0.2.1/tcp/80/ws/http-path/relay/alg-relay/" + relay,
+		"/unix/tmp/x/ws",
 	} {
 		b, err := alligator.ParseMultiaddr(t)
 		must(err)
@@ -76,7 +88,11 @@ func multiaddrVectors(relay string) multiaddrFile {
 		if n, a, err := alligator.DialTarget(b); err == nil {
 			d = n + " " + a
 		}
-		f.Valid = append(f.Valid, maValid{t, hex.EncodeToString(b), d})
+		w := ""
+		if x, err := alligator.WebSocketTarget(b); err == nil {
+			w = x.Network + " " + x.URL
+		}
+		f.Valid = append(f.Valid, maValid{t, hex.EncodeToString(b), d, w})
 	}
 	for _, a := range [][2]string{
 		{"/ip6/0:0:0:0:0:0:0:1/tcp/4100", "/ip6/::1/tcp/4100"},
@@ -88,6 +104,9 @@ func multiaddrVectors(relay string) multiaddrFile {
 		{"/ip6/1:0:0:2:0:0:0:3/tcp/1", "/ip6/1:0:0:2::3/tcp/1"},
 		{"/ip6/1:0:2:3:4:5:6:7/tcp/1", "/ip6/1:0:2:3:4:5:6:7/tcp/1"},
 		{"/alg-relay/" + strings.ToUpper(relay), "/alg-relay/" + relay},
+		{"/dns/example.org/tcp/443/wss", "/dns/example.org/tcp/443/tls/ws"},
+		{"/dns/example.org/tcp/443/wss/http-path/a%2fb", "/dns/example.org/tcp/443/tls/ws/http-path/a%2Fb"},
+		{"/ip4/192.0.2.1/tcp/443/wss/alg-relay/" + relay, "/ip4/192.0.2.1/tcp/443/tls/ws/alg-relay/" + relay},
 	} {
 		b, err := alligator.ParseMultiaddr(a[0])
 		must(err)
@@ -135,6 +154,27 @@ func multiaddrVectors(relay string) multiaddrFile {
 		{"/unix", "path missing"},
 		{"/unix/", "path empty"},
 		{"/alg-relay/bnotapeerid", "not a peer ID"},
+		{"/ip4/127.0.0.1/tcp/4101/tls", "tls without ws"},
+		{"/ip4/127.0.0.1/tcp/4101/tls/tls/ws", "tls twice"},
+		{"/ip4/127.0.0.1/tcp/4101/ws/ws", "ws twice"},
+		{"/ip4/127.0.0.1/tls/ws", "tls not after tcp"},
+		{"/ip4/127.0.0.1/ws", "ws not after tcp or tls"},
+		{"/ws", "ws alone"},
+		{"/ip4/127.0.0.1/tcp/1/ws/tls", "tls after ws"},
+		{"/ip4/127.0.0.1/tcp/1/http-path/a", "http-path without ws"},
+		{"/ip4/127.0.0.1/tcp/1/ws/http-path/a/http-path/b", "http-path twice"},
+		{"/ip4/127.0.0.1/tcp/1/ws/http-path", "http-path without value"},
+		{"/ip4/127.0.0.1/tcp/1/ws/http-path/", "http-path empty"},
+		{"/ip4/127.0.0.1/tcp/1/ws/http-path/%2Fa", "http-path with / at the start"},
+		{"/ip4/127.0.0.1/tcp/1/ws/http-path/a%2F", "http-path with / at the end"},
+		{"/ip4/127.0.0.1/tcp/1/ws/http-path/a%2F%2Fb", "http-path with //"},
+		{"/ip4/127.0.0.1/tcp/1/ws/http-path/a%2F..%2Fb", "http-path with .."},
+		{"/ip4/127.0.0.1/tcp/1/ws/http-path/.", "http-path ."},
+		{"/ip4/127.0.0.1/tcp/1/ws/http-path/a%20b", "http-path with another escape"},
+		{"/ip4/127.0.0.1/tcp/1/ws/http-path/a?b", "http-path with ?"},
+		{"/ip4/127.0.0.1/tcp/1/ws/http-path/" + strings.Repeat("p", 257), "http-path longer than 256"},
+		{"/ip4/127.0.0.1/tcp/1/WS", "upper case WS"},
+		{"/ip4/127.0.0.1/tcp/1/wss/ws", "ws twice after wss"},
 	} {
 		if _, err := alligator.ParseMultiaddr(x[0]); err == nil {
 			panic("accepted: " + x[0])
@@ -162,6 +202,14 @@ func multiaddrVectors(relay string) multiaddrFile {
 		{unix + "022f61" + "0406", "unix not at the end"},
 		{"83807a" + "00", "alg-relay: empty peer ID"},
 		{"0406" + strings.Repeat("0400000000", 103), "longer than 512 bytes"},
+		{"047f000001060fa5" + "de03", "wss (0x01de) is unknown in binary"},
+		{"047f000001060fa5" + "c003", "tls without ws"},
+		{"047f000001060fa5" + "dd03dd03", "ws twice"},
+		{"047f000001" + "c003dd03", "tls not after tcp"},
+		{"047f000001060fa5" + "dd03e10300", "http-path empty"},
+		{"047f000001060fa5" + "dd03e103022f61", "http-path with / at the start"},
+		{"047f000001060fa5" + "dd03e103026125", "http-path with %"},
+		{"047f000001060fa5" + "e1030161", "http-path without ws"},
 	} {
 		b, err := hex.DecodeString(strings.ReplaceAll(x[0], " ", ""))
 		must(err)

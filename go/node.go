@@ -23,8 +23,13 @@ type NodeSetup struct {
 	Limits Limits
 	// RPC is the call layer: access, revocations, audit log and limits per connection.
 	RPC RPCConfig
-	// Listen are the addresses from listen as host:port.
+	// Listen are the TCP addresses from listen as host:port.
 	Listen []string
+	// WSListen are the WebSocket addresses from listen (SPEC 3.1).
+	WSListen []WSTarget
+	// Proxy is `proxy` from node.json for the node's own dials (3.1): nil = from the
+	// environment, false = none, a string = that URL.
+	Proxy any
 	// Roots are the root IDs from roots and the own root (8.1).
 	Roots [][]byte
 	// Lookup: own record and record store for $lookup (SPEC 2, 7.1); the same as
@@ -256,13 +261,22 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if handler == 0 {
 		handler = -1
 	}
-	listen := make([]string, len(c.Listen))
+	listen := []string{}
+	var wsListen []WSTarget
 	var listenMa [][]byte
-	for i, m := range c.Listen {
-		listen[i] = ListenHostPort(m)
-		if b, err := ParseMultiaddr(m); err == nil {
-			listenMa = append(listenMa, b)
+	for _, m := range c.Listen {
+		b, err := ParseMultiaddr(m)
+		if err != nil {
+			continue
 		}
+		listenMa = append(listenMa, b)
+		if IsWSListen(m) {
+			if t, err := WebSocketTarget(b); err == nil {
+				wsListen = append(wsListen, t)
+			}
+			continue
+		}
+		listen = append(listen, ListenHostPort(m))
 	}
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)
 	announce := PublishableAddrs(listenMa)
@@ -296,6 +310,8 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		},
 		Lookup:     lookup,
 		Listen:     listen,
+		WSListen:   wsListen,
+		Proxy:      c.Proxy,
 		Roots:      roots,
 		Path:       n.Path,
 		Authorizer: az,

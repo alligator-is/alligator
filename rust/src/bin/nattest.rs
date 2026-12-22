@@ -10,6 +10,13 @@
 //!       measure it prints {"phase": "ready"} before dialing and {"phase": "relay"} before
 //!       hole punching and each time waits for a line on stdin, so the environment can read
 //!       its byte counters (step 4b.7)
+//!
+//! WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
+//! `ALLIGATOR_WS_IDLE_MS` shortens ping and dead time of the listeners; after the echo the dial
+//! calls `admin.status`, with `ALLIGATOR_WS_QUIET_MS` stays quiet that long and calls echo
+//! again, then closes gently and reports how long that took (`closeMs`). `seenAs` is the own
+//! address in the target's `admin.peers` (behind a proxy from `Forwarded`, WS.7);
+//! `ALLIGATOR_DIAL_TRIES` limits the dial attempts (default 150, 200 ms apart).
 
 use alligator::issue::{Grant, create_root, issue_token};
 use alligator::run::{RunOptions, close_node, node_dial, node_hole_punch, node_reach, run_node};
@@ -77,7 +84,7 @@ fn init(dir: &Path) {
         let grant = Grant {
             holder: peer_of(seed).0,
             rights: vec!["echo".into()],
-            prefixes: vec!["node.relay.".into()],
+            prefixes: vec!["node.relay.".into(), "admin.".into()],
             groups: vec![],
             expires: Some(expires),
         };
@@ -91,6 +98,14 @@ fn init(dir: &Path) {
         peers.insert(name.into(), peer_id_text(&peer_of(seed)).into());
     }
     println!("{}", serde_json::json!({"peers": peers, "relay": relay}));
+}
+
+/// Milliseconds from the environment (WebSocket checks, WS.6); 0 if not set.
+fn env_ms(name: &str) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
 }
 
 fn ms(t: Instant) -> u64 {
@@ -110,6 +125,10 @@ async fn run(args: &[String]) -> i32 {
         Path::new(&args[0]),
         RunOptions {
             methods: vec![echo],
+            ws_timers: WsTimers {
+                idle: Duration::from_millis(env_ms("ALLIGATOR_WS_IDLE_MS")),
+                dead: Duration::from_millis(env_ms("ALLIGATOR_WS_IDLE_MS")),
+            },
             ..RunOptions::default()
         },
     )
@@ -121,7 +140,10 @@ async fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
-    println!("{}", serde_json::json!({"peer": n.peer}));
+    println!(
+        "{}",
+        serde_json::json!({"peer": n.peer, "webSockets": n.web_sockets})
+    );
     let target = |i: usize| {
         (
             parse_peer_id_text(&args[i]).expect("peer"),
@@ -206,16 +228,27 @@ async fn dial(
     }
     let t0 = Instant::now();
     let mut conn = None;
-    for _ in 0..150 {
+    let mut last = String::new();
+    let tries = match env_ms("ALLIGATOR_DIAL_TRIES") {
+        0 => 150,
+        t => t,
+    };
+    for _ in 0..tries {
         // until the target's reservation holds
-        if let Ok(c) = node_dial(n, peer, std::slice::from_ref(&ma)).await {
-            conn = Some(c);
-            break;
+        match node_dial(n, peer, std::slice::from_ref(&ma)).await {
+            Ok(c) => {
+                conn = Some(c);
+                break;
+            }
+            Err(e) => last = e.to_string(),
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
     let Some(conn) = conn else {
-        println!("{}", serde_json::json!({"connected": false}));
+        println!(
+            "{}",
+            serde_json::json!({"connected": false, "error": last, "failMs": ms(t0)})
+        );
         return 1;
     };
     let connect_ms = ms(t0);
@@ -227,6 +260,32 @@ async fn dial(
         "relayed": remote_addr(&conn).is_none(),
         "addr": remote_addr(&conn).map(|a| a.to_string()),
     });
+    out["admin"] = invoke_name(&conn, "admin.status", vec![])
+        .await
+        .is_ok()
+        .into();
+    if let Ok(s) = source(&conn, "admin.peers", vec![Value::Bool(false)]).await {
+        while let Ok(Some(Value::Map(m))) = stream_recv(&s).await {
+            let get = |k: &str| {
+                m.iter()
+                    .find(|(x, _)| *x == Value::Text(k.into()))
+                    .map(|(_, v)| v.clone())
+            };
+            if get("peer-id") == Some(Value::Bytes(n.peer_id.0.clone()))
+                && let Some(Value::Text(a)) = get("address")
+            {
+                out["seenAs"] = a.into();
+            }
+        }
+    }
+    let quiet = env_ms("ALLIGATOR_WS_QUIET_MS");
+    if quiet > 0 {
+        tokio::time::sleep(Duration::from_millis(quiet)).await;
+        out["quietEcho"] = invoke_name(&conn, "echo", vec![Value::Text("q".into())])
+            .await
+            .is_ok()
+            .into();
+    }
     if punch {
         if measure {
             pause("relay").await;
@@ -254,6 +313,9 @@ async fn dial(
             }
         }
     }
+    let t2 = Instant::now();
+    close_rpc_gracefully(&conn, Duration::from_secs(2)).await;
+    out["closeMs"] = ms(t2).into();
     println!("{out}");
     if echo { 0 } else { 1 }
 }

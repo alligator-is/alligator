@@ -10,12 +10,13 @@
  */
 import type { AddressInfo, Server, Socket } from "node:net";
 import type { SecureConn } from "./transport.ts";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { loadNodeConfig } from "./config.ts";
 import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
-import { serveNode } from "./limits.ts";
+import { createGate, serveNode } from "./limits.ts";
+import { serveWs, type WsTimers } from "./websocket.ts";
 import { configLocalPath, serveLocal } from "./local.ts";
 import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
@@ -46,6 +47,8 @@ export type RunOptions = {
 	onInvite?: (p: InvitePending) => boolean | Promise<boolean>;
 	/** Check own results and items against `$describe` (SPEC 9.3); default on. */
 	checkOutput?: boolean;
+	/** Shorter ping and dead times of the WebSocket listeners (tests, SPEC 3.1). */
+	wsTimers?: WsTimers;
 };
 
 export type RunningNode = {
@@ -54,6 +57,8 @@ export type RunningNode = {
 	peer: string;
 	/** Bound TCP addresses as `host:port` (port 0 in `listen` becomes the real one). */
 	addresses: string[];
+	/** Bound WebSocket listeners as URL, e.g. `ws://127.0.0.1:4101/` (3.1). */
+	webSockets: string[];
 	/** Path of the local transport, if on (11.1). */
 	local?: string;
 	/** What is running besides TCP: `mdns`, `pkarr`. */
@@ -178,6 +183,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		hello: { features: BigInt(c.metadata), tokenRefs: [] },
 		rpc: { ...setup.rpc, onHandlerError: opts.onHandlerError, checkOutput: opts.checkOutput },
 		limits: setup.limits,
+		// one gate for all listeners: limits per IP count TCP and WebSocket together (9.2)
+		gate: createGate(setup.limits),
 		onConn: (conn: RpcConn) => {
 			trackConn(admin, conn, "in");
 			conns.add(conn);
@@ -199,18 +206,34 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const local = configLocalPath(c.local, id.peerId, dirname(path));
 		if (local) servers.push(await serveLocal(service, nodeCfg, local));
 		const addresses: string[] = [];
+		let first: AddressInfo | undefined; // last TCP listener, for mDNS
 		for (const { host, port } of setup.listen) {
 			const server = serveNode(service, nodeCfg);
 			servers.push(server);
 			addresses.push(await listen(server, host, port));
-			const a = server.address() as AddressInfo;
-			if (c.nat.punch) punch.listen.push({ host, port: a.port });
+			first = server.address() as AddressInfo;
+			if (c.nat.punch) punch.listen.push({ host, port: first.port });
+		}
+		// WebSocket (3.1): without http-path every path; TLS files relative to node.json
+		const webSockets: string[] = [];
+		const tlsFiles = c.ws.tls && { cert: resolve(dirname(path), c.ws.tls.cert), key: resolve(dirname(path), c.ws.tls.key) };
+		for (const t of setup.wsListen) {
+			const server = serveWs(service, nodeCfg, {
+				...(t.path === "/" ? {} : { path: t.path }),
+				origins: c.ws.origins,
+				trustedProxies: c.ws.trustedProxies,
+				...(t.tls && tlsFiles ? { tls: tlsFiles } : {}),
+				...(opts.wsTimers ? { timers: opts.wsTimers } : {}),
+			});
+			servers.push(server);
+			webSockets.push(`${t.tls ? "wss" : "ws"}://${await listen(server, t.address.host, t.address.port)}${t.path}`);
 		}
 		// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
 		const base = [...setup.lookup.announce];
 		admin.reach = { state: "unknown", addrs: base };
 		const record: OwnRecord = { admin, lookup: setup.lookup, base, direct: base, fixed: !!c.announce, relays: c.relay.use.map(parseMultiaddr) };
-		const bound = servers.flatMap((s) => {
+		// only the TCP listeners: WebSocket listeners come last and are not mapped (WS.2)
+		const bound = servers.slice(0, servers.length - webSockets.length).flatMap((s) => {
 			const a = s.address();
 			return a && typeof a === "object" ? [{ host: a.address, port: a.port }] : [];
 		});
@@ -244,6 +267,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 					handshake: setup.handshake,
 					features: BigInt(c.metadata),
 					tokens: () => setup.held,
+					proxy: setup.proxy,
 					rpc: () => nodeCfg.rpc,
 					track: (conn) => {
 						conns.add(conn);
@@ -252,7 +276,6 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 				}),
 			);
 		const discovery: string[] = [];
-		const first = servers.at(-1)?.address() as AddressInfo | undefined;
 		if (c.mdns && first) {
 			const m = await serveMdns({ kNet: netKey(c.appKey), peer: id.peerId, tcpPort: first.port, ips: () => localIps(first.address) });
 			stops.push(() => m.close());
@@ -278,7 +301,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		};
 		dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
 			const tokens = setup.held;
-			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(), { tokens, ...(signal ? { signal } : {}) });
+			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(), { tokens, proxy: setup.proxy, ...(signal ? { signal } : {}) });
 			return adopt(sc);
 		};
 		// hole punching (13.4, X5): B serves its new connections like incoming ones
@@ -293,7 +316,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const renewTimer = setInterval(() => void renewInvites().catch(() => {}), INVITE_RENEW_CHECK_MS);
 		renewTimer.unref();
 		stops.push(() => clearInterval(renewTimer));
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial, holePunch, reach, acceptInvite, renewInvites };
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, close, dial, holePunch, reach, acceptInvite, renewInvites };
 	} catch (e) {
 		await close();
 		throw e;

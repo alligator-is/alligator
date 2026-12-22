@@ -204,6 +204,36 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
                 ])
             }),
         ),
+        (
+            text("ws"),
+            Value::Map(vec![
+                (
+                    text("origins"),
+                    Value::Array(c.ws.origins.iter().map(|x| text(x)).collect()),
+                ),
+                (
+                    text("trustedProxies"),
+                    Value::Array(c.ws.trusted_proxies.iter().map(|x| text(x)).collect()),
+                ),
+                (
+                    text("tls"),
+                    c.ws.tls.as_ref().map_or(Value::Null, |t| {
+                        Value::Map(vec![
+                            (text("cert"), text(&t.cert)),
+                            (text("key"), text(&t.key)),
+                        ])
+                    }),
+                ),
+            ]),
+        ),
+        (
+            text("proxy"),
+            match &c.proxy {
+                None => Value::Null,
+                Some(None) => Value::Bool(false),
+                Some(Some(p)) => text(p),
+            },
+        ),
     ])
 }
 

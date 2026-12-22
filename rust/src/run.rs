@@ -45,6 +45,8 @@ pub struct RunOptions {
     /// peer and comparison number to a human; `true` confirms. `admin.invites.confirm` may
     /// decide as well, the first decision counts; without one it is declined after 110 s.
     pub on_invite: Option<InviteDecider>,
+    /// Shorter ping and dead times of the WebSocket listeners (tests, SPEC 3.1).
+    pub ws_timers: crate::websocket::WsTimers,
 }
 
 /// Decides a waiting redemption (`RunOptions::on_invite`).
@@ -63,6 +65,8 @@ pub struct RunningNode {
     pub peer: String,
     /// Bound TCP addresses as `host:port` (port 0 in `listen` becomes the real one).
     pub addresses: Vec<String>,
+    /// URLs of the WebSocket listeners (`ws://host:port/path`, SPEC 3.1).
+    pub web_sockets: Vec<String>,
     /// Path of the local transport, if on (11.1).
     pub local: Option<String>,
     /// What runs besides TCP: `mdns`, `pkarr`.
@@ -155,6 +159,7 @@ async fn parts_dial(
     };
     let opts = crate::multiaddr::DialOptions {
         tokens: p.setup.admin.lock().unwrap().held.clone(),
+        proxy: p.setup.proxy.clone(),
         ..Default::default()
     };
     let sc = crate::multiaddr::connect_addrs_with(addrs, &cfg, &hello, &opts).await?;
@@ -224,6 +229,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         c.metadata,
         Some(setup.audit.clone()),
     );
+    let opts_ws_timers = opts.ws_timers;
     let mut methods = opts.methods;
     methods.extend(admin_methods(&admin, ADMIN_IDS));
     methods.extend(admin_write_methods(&setup, ADMIN_WRITE_IDS));
@@ -320,6 +326,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         peer_id: id.peer_id.clone(),
         peer: peer_id_text(&id.peer_id),
         addresses: Vec::new(),
+        web_sockets: Vec::new(),
         local: None,
         discovery: Vec::new(),
         tasks: Vec::new(),
@@ -354,6 +361,42 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             }
             n.tasks
                 .push(tokio::spawn(serve_listener_shared(ln, tcp.clone())));
+        }
+        // WebSocket (3.1) with the same gate: TCP and WebSocket count together (WSB6)
+        if !setup.ws_listen.is_empty() {
+            let proxies = crate::websocket::parse_trusted_proxies(&c.ws.trusted_proxies)
+                .map_err(|e| format!("ws.trustedProxies: {e}"))?;
+            // TLS files relative to node.json; loaded once now, then again on change (WS17)
+            let tls = match (&c.ws.tls, setup.ws_listen.iter().any(|t| t.tls)) {
+                (Some(f), true) => Some(
+                    crate::websocket::ws_tls_server(dir.join(&f.cert), dir.join(&f.key))
+                        .map_err(|e| format!("ws.tls: {e}"))?,
+                ),
+                _ => None,
+            };
+            for t in &setup.ws_listen {
+                let ln = TcpListener::bind((t.host.as_str(), t.port))
+                    .await
+                    .map_err(|e| format!("listen {}: {e}", t.url))?;
+                let bound = ln.local_addr().map_err(|e| e.to_string())?;
+                let o = crate::websocket::WsServeOptions {
+                    path: (t.path != "/").then(|| t.path.clone()),
+                    origins: c.ws.origins.clone(),
+                    trusted_proxies: proxies.clone(),
+                    timers: opts_ws_timers,
+                    tls: if t.tls { tls.clone() } else { None },
+                };
+                let host = if t.host.contains(':') {
+                    format!("[{}]", t.host)
+                } else {
+                    t.host.clone()
+                };
+                let scheme = if t.tls { "wss" } else { "ws" };
+                n.web_sockets
+                    .push(format!("{scheme}://{host}:{}{}", bound.port(), t.path));
+                n.tasks
+                    .push(tokio::spawn(crate::websocket::serve_ws(ln, tcp.clone(), o)));
+            }
         }
         let parts = Arc::new(crate::punch::NodeParts {
             setup: setup.clone(),
@@ -608,8 +651,13 @@ async fn relay_loop(
             ..hello.clone()
         };
         let mut renew = false;
+        let opts = crate::multiaddr::DialOptions {
+            proxy: r.setup.proxy.clone(),
+            ..Default::default()
+        };
         if let Ok(sc) =
-            crate::multiaddr::connect_addrs(std::slice::from_ref(&base), &cfg, &hello).await
+            crate::multiaddr::connect_addrs_with(std::slice::from_ref(&base), &cfg, &hello, &opts)
+                .await
         {
             let conn = crate::rpc::serve_rpc(sc, Some(svc.clone()), rpc());
             crate::admin::track_conn(&r.admin, &conn, "out");

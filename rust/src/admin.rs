@@ -96,10 +96,13 @@ pub fn create_admin(
     })
 }
 
-/// `ip:port` (IPv6 in brackets), IP in the form from 9.3.
+/// `ip:port` (IPv6 in brackets), IP in the form from 9.3; port 0 (unknown behind a WebSocket
+/// proxy, SPEC 3.1) gives only the IP, as in Go and TS.
 pub fn address_text(a: &SocketAddr) -> String {
     let ip = canonical_ip(&a.ip().to_string()).unwrap_or_else(|| a.ip().to_string());
-    if ip.contains(':') {
+    if a.port() == 0 {
+        ip
+    } else if ip.contains(':') {
         format!("[{ip}]:{}", a.port())
     } else {
         format!("{ip}:{}", a.port())

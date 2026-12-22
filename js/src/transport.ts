@@ -9,6 +9,7 @@ import { isAlligatorError, alligatorError } from "./errors.ts";
 import { appliedLevel, checkHelloI, decodeHello, encodeHello, metadataLevel, SUPPORTED_METADATA_LEVEL, withMetadataLevel, type Hello } from "./hello.ts";
 import { createIdentity, peerIdProfile, type PeerId } from "./identity.ts";
 import { kemRandom, pqFinishInitiator, pqHelloI, pqHelloR, rekey, STATIC_KEY_FETCHED, STATIC_KEY_WANTED, type PqInitiator, type PqResponse } from "./pq.ts";
+import { connectProxy } from "./proxy.ts";
 import { createInitiator, createResponder, decryptWithAd, encryptWithAd, readHandshake, remoteStatic, writeHandshake, type HandshakeConfig, type Transport } from "./noise.ts";
 
 export const MAX_NOISE_MESSAGE = 65535;
@@ -154,8 +155,11 @@ function withTimeout<T>(p: Promise<T>, ms: number, socket: Socket, signal?: Abor
 	});
 }
 
-/** Target of a connection: TCP or local (named pipe or Unix socket, SPEC 11.1). */
-export type Address = { host: string; port: number; family?: 4 | 6 } | { path: string };
+/**
+ * Target of a connection: TCP or local (named pipe or Unix socket, SPEC 11.1). `proxy`
+ * (`host:port`): TCP through this HTTP proxy with CONNECT (3.1).
+ */
+export type Address = { host: string; port: number; family?: 4 | 6; proxy?: string } | { path: string };
 /** Any other byte stream (e.g. over a relay, 13.3): `open` is called once per attempt. */
 export type Opener = { open: () => Socket };
 
@@ -168,6 +172,19 @@ export const KEEPALIVE_IDLE_MS = 30_000;
 
 /** Opens a connection as initiator and returns the remote side's HELLO_R. `signal` aborts the setup. */
 export async function connect(address: Address | Opener, cfg: HandshakeConfig, hello: Uint8Array, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<{ conn: SecureConn; hello: Uint8Array }> {
+	if ("host" in address && address.proxy) {
+		// the tunnel first, then the handshake; together within timeoutMs
+		const start = Date.now();
+		const socket = await connectProxy(address.proxy, address.host, address.port, timeoutMs, signal);
+		const reader = createFrameReader(socket);
+		socket.resume(); // connectProxy hands it over paused
+		try {
+			return await withTimeout(initiate(socket, reader, Promise.resolve(), cfg, hello), Math.max(1, timeoutMs - (Date.now() - start)), socket, signal);
+		} catch (e) {
+			socket.destroy();
+			throw e;
+		}
+	}
 	if ("open" in address) {
 		const socket = address.open();
 		const reader = createFrameReader(socket);
@@ -196,8 +213,9 @@ async function initiate(socket: Socket, reader: FrameReader, opened: Promise<voi
 	await opened;
 	const hs = createInitiator(cfg);
 	socket.write(encodeFrame(writeHandshake(hs, hello).message));
-	const m2 = await readFrame(reader).catch(() => {
-		throw alligatorError("handshake", "handshake failed");
+	const m2 = await readFrame(reader).catch((e: unknown) => {
+		// a proxy that refused or did not answer stays recognizable (3.1)
+		throw isAlligatorError(e, "proxy") ? e : alligatorError("handshake", "handshake failed");
 	});
 	const r = readHandshake(hs, m2);
 	return { conn: { socket, reader, transport: r.transport!, remoteStatic: remoteStatic(hs)!, initiator: true, live: true, level: 0 }, hello: r.payload };

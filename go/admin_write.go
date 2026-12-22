@@ -124,7 +124,23 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 	for i, x := range c.Pkarr {
 		pkarr[i] = x
 	}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite)}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "mdns": c.MDNS, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
+}
+
+func wsValue(w WSConfig) map[string]any {
+	origins := make([]any, len(w.Origins))
+	for i, x := range w.Origins {
+		origins[i] = x
+	}
+	proxies := make([]any, len(w.TrustedProxies))
+	for i, x := range w.TrustedProxies {
+		proxies[i] = x
+	}
+	var tls any
+	if w.TLS != nil {
+		tls = map[string]any{"cert": w.TLS.Cert, "key": w.TLS.Key}
+	}
+	return map[string]any{"origins": origins, "trustedProxies": proxies, "tls": tls}
 }
 
 func hwOrNil(h *Hw) any {

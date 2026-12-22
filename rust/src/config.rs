@@ -153,6 +153,11 @@ pub struct NodeConfigFile {
     pub relay_use: Vec<String>,
     /// Equipment for `node.load.*` (13.5); `None` = none given.
     pub hw: Option<crate::balance::Hw>,
+    /// WebSocket (3.1): allowed browser origins, trusted proxies, TLS when listening.
+    pub ws: WsConfig,
+    /// HTTP proxy for outgoing connections (3.1): `None` = from the environment,
+    /// `Some(None)` = none (`false`), otherwise `http://host:port`.
+    pub proxy: Option<Option<String>>,
     /// Invitations (PLANUNG 68, EL4); `None` = off (default, 14.2).
     pub invite: Option<InviteConfig>,
 }
@@ -172,6 +177,37 @@ impl InviteConfig {
     }
 }
 
+/// `"ws"` in node.json (SPEC 3.1, 11.4).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WsConfig {
+    /// Origins allowed for browsers; `["*"]` = all; empty = no browser.
+    pub origins: Vec<String>,
+    /// IP addresses or prefixes whose `Forwarded`/`X-Forwarded-For` is believed.
+    pub trusted_proxies: Vec<String>,
+    /// Certificate and key (PEM, paths relative to node.json) for `/tls/ws` when listening.
+    pub tls: Option<WsTls>,
+}
+
+/// Files for TLS when listening (3.1).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WsTls {
+    pub cert: String,
+    pub key: String,
+}
+
+/// At most this many entries in `ws.origins`.
+pub const MAX_WS_ORIGINS: usize = 64;
+/// At most this many entries in `ws.trustedProxies`.
+pub const MAX_TRUSTED_PROXIES: usize = 16;
+
+impl WsConfig {
+    /// As JSON, as in `vectors/config.json`.
+    pub fn to_json(&self) -> J {
+        json!({"origins": self.origins, "trustedProxies": self.trusted_proxies,
+            "tls": self.tls.as_ref().map_or(J::Null, |t| json!({"cert": t.cert, "key": t.key}))})
+    }
+}
+
 impl NodeConfigFile {
     /// As JSON, as in `vectors/config.json`.
     pub fn to_json(&self) -> J {
@@ -188,7 +224,9 @@ impl NodeConfigFile {
             "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr,
             "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "use": self.relay_use},
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h))),
-            "invite": self.invite.as_ref().map_or(J::Null, InviteConfig::to_json)})
+            "invite": self.invite.as_ref().map_or(J::Null, InviteConfig::to_json),
+            "ws": self.ws.to_json(),
+            "proxy": match &self.proxy { None => J::Null, Some(None) => J::Bool(false), Some(Some(p)) => J::String(p.clone()) }})
     }
 }
 
@@ -234,7 +272,7 @@ const HW_CPU: [&str; 2] = ["cores", "score"];
 const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 const HW_NET: [&str; 2] = ["up", "down"];
 
-const TOP_KEYS: [&str; 21] = [
+const TOP_KEYS: [&str; 23] = [
     "v",
     "seed",
     "appKey",
@@ -256,6 +294,8 @@ const TOP_KEYS: [&str; 21] = [
     "relay",
     "hw",
     "invite",
+    "ws",
+    "proxy",
 ];
 
 /// Name per SPEC 8.3: only ASCII letters, digits and `_ . : / -`, at most 128 bytes.
@@ -265,12 +305,237 @@ pub fn is_name(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"_.:/-".contains(&c))
 }
 
-/// Multiaddr text to listen on: `/ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>` (the same
-/// rules as `parse_multiaddr`, SPEC 2).
+/// Multiaddr text to listen on: `/ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>`, optionally
+/// followed by `/ws` or `/tls/ws` and `/http-path/<p>` (the same rules as
+/// `parse_multiaddr`, SPEC 2, 3.1).
 pub fn is_listen_addr(s: &str) -> bool {
-    crate::multiaddr::parse_multiaddr(s)
-        .and_then(|b| crate::multiaddr::dial_target(&b))
-        .is_ok_and(|t| matches!(t, crate::multiaddr::DialTarget::Tcp { .. }))
+    is_ws_listen(s)
+        || crate::multiaddr::parse_multiaddr(s)
+            .and_then(|b| crate::multiaddr::dial_target(&b))
+            .is_ok_and(|t| matches!(t, crate::multiaddr::DialTarget::Tcp { .. }))
+}
+
+/// Whether an address from `listen` is a WebSocket address (3.1).
+pub fn is_ws_listen(s: &str) -> bool {
+    ws_listen(s).is_some()
+}
+
+fn ws_listen(s: &str) -> Option<crate::multiaddr::WsTarget> {
+    let b = crate::multiaddr::parse_multiaddr(s).ok()?;
+    crate::multiaddr::web_socket_target(&b).ok()
+}
+
+/// Whether multiaddr text parses (host checks with the rules of SPEC 2).
+fn parses_ma(s: &str) -> bool {
+    crate::multiaddr::parse_multiaddr(s).is_ok()
+}
+
+/// Host in a URL: DNS name, IPv4 or `[IPv6]` (rules of SPEC 2).
+fn is_url_host(h: &str) -> bool {
+    if let Some(inner) = h.strip_prefix('[').and_then(|x| x.strip_suffix(']')) {
+        return parses_ma(&format!("/ip6/{inner}"));
+    }
+    if h.contains(['/', ':']) {
+        return false;
+    }
+    if h.bytes().all(|c| c.is_ascii_digit() || c == b'.') {
+        parses_ma(&format!("/ip4/{h}"))
+    } else {
+        parses_ma(&format!("/dns/{h}"))
+    }
+}
+
+/// Decimal number without sign and leading zeros, at most `max`.
+fn decimal_max(s: &str, max: u32) -> Option<u32> {
+    let ok = !s.is_empty()
+        && s.len() <= 5
+        && s.bytes().all(|c| c.is_ascii_digit())
+        && (s.len() == 1 || !s.starts_with('0'));
+    let n: u32 = if ok { s.parse().ok()? } else { return None };
+    (n <= max).then_some(n)
+}
+
+/// Port 1 to 65535, decimal without leading zeros.
+fn is_url_port(p: &str) -> bool {
+    decimal_max(p, 65535).is_some_and(|n| n > 0)
+}
+
+/// Splits `host[:port]` (IPv6 in brackets) into host and optional port; `None` if malformed.
+fn split_host_port(s: &str) -> Option<(&str, Option<&str>)> {
+    if s.starts_with('[') {
+        let i = s.find(']')?;
+        let (host, rest) = s.split_at(i + 1);
+        return match rest.strip_prefix(':') {
+            _ if rest.is_empty() => Some((host, None)),
+            Some(p) if !p.contains(':') => Some((host, Some(p))),
+            _ => None,
+        };
+    }
+    if s.contains(['[', ']']) {
+        return None;
+    }
+    match s.split_once(':') {
+        None => Some((s, None)),
+        Some((h, p)) if !p.contains(':') => Some((h, Some(p))),
+        _ => None,
+    }
+}
+
+/// Origin for `ws.origins`: `http://` or `https://`, a host, optional port, no path (3.1).
+pub fn is_origin(s: &str) -> bool {
+    let Some(rest) = s
+        .strip_prefix("https://")
+        .or_else(|| s.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    split_host_port(rest).is_some_and(|(h, p)| is_url_host(h) && p.is_none_or(is_url_port))
+}
+
+/// Entry of `ws.trustedProxies`: IP address or prefix `a.b.c.d/n`, `ip6/n`.
+pub fn is_trusted_proxy(s: &str) -> bool {
+    let parts: Vec<&str> = s.split('/').collect();
+    if parts.len() > 2 {
+        return false;
+    }
+    let v6 = parts[0].contains(':');
+    let proto = if v6 { "ip6" } else { "ip4" };
+    if !parses_ma(&format!("/{proto}/{}", parts[0])) {
+        return false;
+    }
+    parts.len() == 1 || decimal_max(parts[1], if v6 { 128 } else { 32 }).is_some()
+}
+
+/// `proxy`: `http://host:port`, visible ASCII, at most 256 characters (3.1).
+pub fn is_proxy_url(s: &str) -> bool {
+    let Some(rest) = s.strip_prefix("http://") else {
+        return false;
+    };
+    s.len() <= 256
+        && s.bytes().all(|c| (0x21..=0x7e).contains(&c))
+        && split_host_port(rest).is_some_and(|(h, p)| is_url_host(h) && p.is_some_and(is_url_port))
+}
+
+/// `"ws"`: object with `origins`, `trustedProxies` and `tls`; missing entries get the
+/// default (3.1, 11.4).
+fn ws_config(v: Option<&J>, add: &mut AddIssue) -> WsConfig {
+    let mut ws = WsConfig::default();
+    let m = match v {
+        None | Some(J::Null) => return ws,
+        Some(J::Object(m)) => m,
+        Some(_) => {
+            add("ws", "type", "\"ws\" must be an object".into());
+            return ws;
+        }
+    };
+    for k in m.keys() {
+        if !["origins", "trustedProxies", "tls"].contains(&k.as_str()) {
+            add(
+                &format!("ws.{k}"),
+                "unknown",
+                format!("unknown key \"{k}\""),
+            );
+        }
+    }
+    let strings = |key: &str,
+                   max: usize,
+                   ok: fn(&str) -> bool,
+                   what: &str,
+                   add: &mut AddIssue|
+     -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let arr = match m.get(key) {
+            None => return out,
+            Some(J::Array(a)) => a,
+            Some(_) => {
+                add(
+                    &format!("ws.{key}"),
+                    "type",
+                    format!("\"ws.{key}\" must be a list"),
+                );
+                return out;
+            }
+        };
+        for (i, e) in arr.iter().enumerate() {
+            let path = format!("ws.{key}[{i}]");
+            let Some(s) = e.as_str() else {
+                add(&path, "type", "entry must be a string".into());
+                continue;
+            };
+            if key == "origins" && s == "*" {
+                if arr.len() != 1 {
+                    add(&path, "format", "\"*\" only alone".into());
+                    continue;
+                }
+            } else if !ok(s) {
+                add(&path, "format", format!("not {what}: {s}"));
+                continue;
+            }
+            if out.iter().any(|x| x == s) {
+                add(&path, "duplicate", "entry appears twice in the list".into());
+                continue;
+            }
+            out.push(s.to_string());
+        }
+        if arr.len() > max {
+            add(
+                &format!("ws.{key}"),
+                "range",
+                format!("at most {max} entries"),
+            );
+        }
+        out
+    };
+    ws.origins = strings(
+        "origins",
+        MAX_WS_ORIGINS,
+        is_origin,
+        "an origin (http:// or https://, host, optional port)",
+        add,
+    );
+    ws.trusted_proxies = strings(
+        "trustedProxies",
+        MAX_TRUSTED_PROXIES,
+        is_trusted_proxy,
+        "an IP address or prefix",
+        add,
+    );
+    match m.get("tls") {
+        None | Some(J::Null) => {}
+        Some(J::Object(t)) => {
+            // Also with errors in it: then there is no configuration, and listen gets no
+            // conflict.
+            let mut tls = WsTls::default();
+            for k in t.keys() {
+                if k != "cert" && k != "key" {
+                    add(
+                        &format!("ws.tls.{k}"),
+                        "unknown",
+                        format!("unknown key \"{k}\""),
+                    );
+                }
+            }
+            for k in ["cert", "key"] {
+                let path = format!("ws.tls.{k}");
+                match t.get(k) {
+                    None => add(&path, "missing", format!("\"{path}\" is missing")),
+                    Some(J::String(s)) if s.is_empty() => {
+                        add(&path, "format", "path is empty".into())
+                    }
+                    Some(J::String(s)) if k == "cert" => tls.cert = s.clone(),
+                    Some(J::String(s)) => tls.key = s.clone(),
+                    Some(_) => add(&path, "type", format!("\"{path}\" must be a string")),
+                }
+            }
+            ws.tls = Some(tls);
+        }
+        Some(_) => add(
+            "ws.tls",
+            "type",
+            "\"ws.tls\" must be null or an object".into(),
+        ),
+    }
+    ws
 }
 
 /// Turns an address from `listen` into `host:port` (IPv6 in brackets).
@@ -500,6 +765,28 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             "\"nat\" must be true, false or an object".into(),
         ),
     }
+    let ws = ws_config(obj.get("ws"), &mut add);
+    let proxy = match obj.get("proxy") {
+        None | Some(J::Null) => None,
+        Some(J::Bool(false)) => Some(None),
+        Some(J::String(s)) if is_proxy_url(s) => Some(Some(s.clone())),
+        Some(J::String(s)) => {
+            add(
+                "proxy",
+                "format",
+                format!("not a proxy URL: {s} (http://host:port)"),
+            );
+            None
+        }
+        Some(_) => {
+            add(
+                "proxy",
+                "type",
+                "\"proxy\" must be null, false or a URL".into(),
+            );
+            None
+        }
+    };
     let port_mapping = match obj.get("portMapping") {
         None => false,
         Some(J::Bool(b)) => *b,
@@ -526,12 +813,9 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
                             add(&path, "type", "entry must be a string".into());
                             continue;
                         };
-                        let b = crate::multiaddr::parse_multiaddr(t).ok().filter(|b| {
-                            matches!(
-                                crate::multiaddr::dial_target(b),
-                                Ok(crate::multiaddr::DialTarget::Relay { .. })
-                            )
-                        });
+                        let b = crate::multiaddr::parse_multiaddr(t)
+                            .ok()
+                            .filter(|b| crate::multiaddr::relay_base(b).is_some());
                         let Some(b) = b else {
                             add(
                                 &path,
@@ -710,8 +994,16 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         }
         out
     };
+    let ws_tls = ws.tls.is_some();
     let listen = list("listen", &mut add, &mut |s, path, add| {
         if is_listen_addr(s) {
+            if !ws_tls && ws_listen(s).is_some_and(|t| t.tls) {
+                add(
+                    path,
+                    "conflict",
+                    format!("{s} needs \"ws.tls\" (certificate and key)"),
+                );
+            }
             Some(s.to_string())
         } else {
             add(
@@ -899,6 +1191,8 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         relay_use,
         hw,
         invite,
+        ws,
+        proxy,
     })
 }
 
@@ -977,7 +1271,13 @@ pub fn node_config_schema() -> J {
             )
         })
         .collect();
-    let properties = json!({
+    let ws_schema = json!({"type": ["object", "null"], "additionalProperties": false, "description": "WebSocket (3.1): browsers, proxies in front, TLS when listening on /tls/ws",
+            "properties": {"origins": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_WS_ORIGINS, "default": [], "description": "origins allowed for browsers (http(s)://host[:port]); [\"*\"] = all; empty = no browser"},
+                "trustedProxies": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_TRUSTED_PROXIES, "default": [], "description": "IP addresses or prefixes whose Forwarded/X-Forwarded-For is believed"},
+                "tls": {"type": ["object", "null"], "additionalProperties": false, "required": ["cert", "key"], "description": "certificate and key (PEM, relative to node.json) for /tls/ws",
+                    "properties": {"cert": {"type": "string", "minLength": 1}, "key": {"type": "string", "minLength": 1}}}}});
+    let proxy_schema = json!({"type": ["string", "boolean", "null"], "description": "HTTP proxy for outgoing connections: http://host:port, false (none) or null (from HTTPS_PROXY/HTTP_PROXY with NO_PROXY)"});
+    let mut properties = json!({
         "v": {"const": 1, "description": "file version"},
         "seed": {"type": "string", "minLength": 1, "description": "path of the seed file (32 bytes hex), relative to node.json; never check it in"},
         "appKey": {"type": "string", "minLength": 1, "maxLength": 256, "description": "key of the application; only nodes with the same appKey talk to each other"},
@@ -1016,6 +1316,11 @@ pub fn node_config_schema() -> J {
             "properties": {"groups": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_ROOT_GROUPS},
                 "confirm": {"type": "boolean", "default": false, "description": "every redemption needs a confirmation at this node"}}},
     });
+    // added on their own: one json! with all keys exceeds the macro recursion limit
+    if let Some(o) = properties.as_object_mut() {
+        o.insert("ws".into(), ws_schema);
+        o.insert("proxy".into(), proxy_schema);
+    }
     debug_assert_eq!(
         properties.as_object().map(|o| o.len()),
         Some(TOP_KEYS.len())

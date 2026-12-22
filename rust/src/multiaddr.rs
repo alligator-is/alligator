@@ -1,5 +1,6 @@
 //! Multiaddr (SPEC 2): binary a sequence of (varint code, value), in text `/name/value/…`.
-//! Only the subset from Phase 4 and the relay address (SPEC 10); without a third-party crate.
+//! Only the subset from Phase 4, the relay address (SPEC 13.3) and WebSocket (SPEC 3.1);
+//! without a third-party crate.
 
 use crate::access::token_refs_of;
 use crate::authorizer::TokenBundle;
@@ -7,6 +8,7 @@ use crate::hello::Hello;
 use crate::identity::{PeerId, parse_peer_id, parse_peer_id_text, peer_id_text};
 use crate::local::connect_hello_local;
 use crate::noise::HandshakeConfig;
+use crate::proxy::ProxySetting;
 use crate::relay::relay_connect_owned;
 use crate::rpc::{RpcConfig, serve_rpc};
 use crate::transport::{SecureConn, TransportError, connect_hello};
@@ -24,10 +26,14 @@ pub const MA_DNS4: u64 = 0x36;
 pub const MA_DNS6: u64 = 0x37;
 pub const MA_UNIX: u64 = 0x0190;
 pub const MA_ALG_RELAY: u64 = 0x30_0003;
+pub const MA_TLS: u64 = 0x01c0;
+pub const MA_WS: u64 = 0x01dd;
+pub const MA_HTTP_PATH: u64 = 0x01e1;
 
 /// Largest allowed binary multiaddr in bytes.
 pub const MAX_MULTIADDR_LEN: usize = 512;
 const MAX_DNS_LEN: usize = 253;
+const MAX_HTTP_PATH_LEN: usize = 256;
 /// Offset between two connection attempts (Happy Eyeballs, SPEC 2).
 pub const HAPPY_EYEBALLS_DELAY: Duration = Duration::from_millis(250);
 
@@ -57,6 +63,9 @@ const PROTOS: &[(u64, &str, Option<usize>)] = &[
     (MA_DNS6, "dns6", None),
     (MA_UNIX, "unix", None),
     (MA_ALG_RELAY, "alg-relay", None),
+    (MA_TLS, "tls", Some(0)),
+    (MA_WS, "ws", Some(0)),
+    (MA_HTTP_PATH, "http-path", None),
 ];
 
 fn by_code(c: u64) -> Option<(u64, &'static str, Option<usize>)> {
@@ -129,9 +138,43 @@ pub fn multiaddr_components(b: &[u8]) -> Result<Vec<MaComponent<'_>>, MultiaddrE
         if out.last().is_some_and(|c| c.code == MA_UNIX) {
             return err("unix must be last");
         }
+        check_order(&out, code, name)?;
         out.push(MaComponent { code, value });
     }
+    if out.last().is_some_and(|c| c.code == MA_TLS) {
+        return err("tls only directly before ws");
+    }
     Ok(out)
+}
+
+/// `tls` only directly after `tcp` and before `ws`, `ws` only directly after `tcp` or `tls`,
+/// `http-path` only directly after `ws`, each at most once (SPEC 2).
+fn check_order(before: &[MaComponent<'_>], code: u64, name: &str) -> Result<(), MultiaddrError> {
+    let prev = before.last().map(|c| c.code);
+    if prev == Some(MA_TLS) && code != MA_WS {
+        return err("tls only directly before ws");
+    }
+    if matches!(code, MA_TLS | MA_WS | MA_HTTP_PATH) && before.iter().any(|c| c.code == code) {
+        return err(format!("{name} twice"));
+    }
+    match code {
+        MA_TLS if prev != Some(MA_TCP) => err("tls only directly after tcp"),
+        MA_WS if prev != Some(MA_TCP) && prev != Some(MA_TLS) => {
+            err("ws only directly after tcp or tls")
+        }
+        MA_HTTP_PATH if prev != Some(MA_WS) => err("http-path only directly after ws"),
+        _ => Ok(()),
+    }
+}
+
+/// 1 to 256 bytes of `A–Z a–z 0–9 - . _ ~ /`, no `/` at the start or end, no `//`, no
+/// segments `.` and `..` (SPEC 2).
+fn is_http_path(v: &[u8]) -> bool {
+    (1..=MAX_HTTP_PATH_LEN).contains(&v.len())
+        && v.iter()
+            .all(|c| c.is_ascii_alphanumeric() || b"-._~/".contains(c))
+        && v.split(|&c| c == b'/')
+            .all(|seg| !seg.is_empty() && seg != b"." && seg != b"..")
 }
 
 fn check_value(code: u64, name: &str, v: &[u8]) -> Result<(), MultiaddrError> {
@@ -152,6 +195,7 @@ fn check_value(code: u64, name: &str, v: &[u8]) -> Result<(), MultiaddrError> {
                 return err(format!("alg-relay: {e:?}"));
             }
         }
+        MA_HTTP_PATH if !is_http_path(v) => return err("http-path: invalid path"),
         _ => {}
     }
     Ok(())
@@ -195,6 +239,15 @@ pub fn multiaddr_text(b: &[u8]) -> Result<String, MultiaddrError> {
                 s.push('/');
                 s.push_str(&peer_id_text(&PeerId(c.value.to_vec())));
             }
+            MA_TLS | MA_WS => {} // no value
+            MA_HTTP_PATH => {
+                s.push('/');
+                s.push_str(
+                    &std::str::from_utf8(c.value)
+                        .expect("checked")
+                        .replace('/', "%2F"),
+                );
+            }
             _ => {
                 s.push('/');
                 s.push_str(std::str::from_utf8(c.value).expect("checked"));
@@ -213,10 +266,20 @@ pub fn parse_multiaddr(s: &str) -> Result<Vec<u8>, MultiaddrError> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < parts.len() {
+        if parts[i] == "wss" {
+            // short form of /tls/ws (SPEC 2)
+            put_uvarint(&mut out, MA_TLS);
+            put_uvarint(&mut out, MA_WS);
+            i += 1;
+            continue;
+        }
         let Some((code, name, size)) = by_name(parts[i]) else {
             return err(format!("unknown protocol {:?}", parts[i]));
         };
-        let v = if code == MA_UNIX {
+        let v = if size == Some(0) {
+            i += 1;
+            Vec::new()
+        } else if code == MA_UNIX {
             let v = format!("/{}", parts[i + 1..].join("/")).into_bytes();
             i = parts.len();
             v
@@ -277,6 +340,14 @@ fn text_value(code: u64, name: &str, s: &str) -> Result<Vec<u8>, MultiaddrError>
             Ok(p) => Ok(p.0),
             Err(e) => err(format!("alg-relay: {e:?}")),
         },
+        MA_HTTP_PATH => {
+            // "/" is written as %2F (also %2f); no other escape
+            let v = s.replace("%2F", "/").replace("%2f", "/");
+            if v.contains('%') {
+                return err("http-path: only %2F is allowed as escape");
+            }
+            Ok(v.into_bytes())
+        }
         _ => {
             let _ = name;
             Ok(s.as_bytes().to_vec())
@@ -289,14 +360,81 @@ fn decimal_ip4(s: &str) -> Option<()> {
     (f.len() == 4 && f.iter().all(|x| decimal(x, 255).is_some())).then_some(())
 }
 
-/// A relay address split into the address of the relay and its peer ID (13.3).
+/// A relay address split into the address of the relay and its peer ID (13.3); `None` for
+/// any other multiaddr or a relay that is not reached over tcp or WebSocket.
 pub fn relay_base(b: &[u8]) -> Option<(Vec<u8>, PeerId)> {
     let cs = multiaddr_components(b).ok()?;
-    if cs.len() != 3 || cs[2].code != MA_ALG_RELAY {
+    let (last, rest) = cs.split_last()?;
+    if rest.len() < 2 || last.code != MA_ALG_RELAY {
         return None;
     }
+    let base: Vec<u8> = rest.iter().flat_map(component_bytes).collect();
+    if !matches!(
+        dial_target(&base),
+        Ok(DialTarget::Tcp { .. } | DialTarget::Ws(_))
+    ) {
+        return None;
+    }
+    Some((base, parse_peer_id(last.value).ok()?))
+}
+
+/// A WebSocket address (SPEC 3.1): where the TCP connection goes and the URL for the upgrade.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WsTarget {
+    /// Name or IP for the TCP connection, `Host` and SNI (IPv6 without brackets).
+    pub host: String,
+    pub port: u16,
+    /// 4 or 6 restricts name resolution (dns4, dns6).
+    pub family: Option<u8>,
+    /// `/tls/ws` (wss), otherwise `/ws`.
+    pub tls: bool,
+    /// Starts with "/".
+    pub path: String,
+    /// `ws://…` or `wss://…`, port always written out.
+    pub url: String,
+}
+
+/// How a WebSocket address `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/[tls/]ws[/http-path/<p>]` is
+/// dialed (SPEC 2, 3.1); an error for any other multiaddr.
+pub fn web_socket_target(b: &[u8]) -> Result<WsTarget, MultiaddrError> {
+    let cs = multiaddr_components(b)?;
+    let code = |i: usize| cs.get(i).map(|c| c.code);
+    let mut i = 2;
+    let tls = code(i) == Some(MA_TLS);
+    if tls {
+        i += 1;
+    }
+    if code(1) != Some(MA_TCP) || code(i) != Some(MA_WS) {
+        return err("not a WebSocket address");
+    }
+    i += 1;
+    let mut path = "/".to_string();
+    if code(i) == Some(MA_HTTP_PATH) {
+        path.push_str(std::str::from_utf8(cs[i].value).expect("checked"));
+        i += 1;
+    }
+    if i != cs.len() {
+        return err("not a WebSocket address");
+    }
     let base: Vec<u8> = cs[..2].iter().flat_map(component_bytes).collect();
-    Some((base, parse_peer_id(cs[2].value).ok()?))
+    let Ok(DialTarget::Tcp { host, port, family }) = dial_target(&base) else {
+        return err("not a WebSocket address");
+    };
+    let url_host = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.clone()
+    };
+    let scheme = if tls { "wss" } else { "ws" };
+    let url = format!("{scheme}://{url_host}:{port}{path}");
+    Ok(WsTarget {
+        host,
+        port,
+        family,
+        tls,
+        path,
+        url,
+    })
 }
 
 /// The binary form of one component.
@@ -321,22 +459,29 @@ pub enum DialTarget {
     },
     /// Local transport (Unix socket or named pipe).
     Local { path: String },
+    /// WebSocket (3.1).
+    Ws(WsTarget),
     /// Over a relay (13.3): `via` reaches the relay with the peer ID `relay`.
     Relay { via: Box<DialTarget>, relay: PeerId },
 }
 
-/// Dialable are `<ip4|ip6|dns|dns4|dns6>/tcp`, `unix` (`/unix/\\.\pipe\…` is a named
-/// pipe on Windows) and `<…>/tcp/…/alg-relay/<peer-id>` (13.3).
+/// Dialable are `<ip4|ip6|dns|dns4|dns6>/tcp`, WebSocket (`…/tcp/…/[tls/]ws`, 3.1),
+/// `unix` (`/unix/\\.\pipe\…` is a named pipe on Windows) and the first two with
+/// `/alg-relay/<peer-id>` (13.3).
 pub fn dial_target(b: &[u8]) -> Result<DialTarget, MultiaddrError> {
+    if let Ok(t) = web_socket_target(b) {
+        return Ok(DialTarget::Ws(t));
+    }
     let cs = multiaddr_components(b)?;
-    if cs.len() == 3 && cs[2].code == MA_ALG_RELAY {
-        let relay = parse_peer_id(cs[2].value).map_err(|e| MultiaddrError(format!("{e:?}")))?;
+    if cs.len() >= 3 && cs[cs.len() - 1].code == MA_ALG_RELAY {
+        let relay =
+            parse_peer_id(cs[cs.len() - 1].value).map_err(|e| MultiaddrError(format!("{e:?}")))?;
         let mut base = Vec::new();
-        for c in &cs[..2] {
+        for c in &cs[..cs.len() - 1] {
             base.extend(component_bytes(c));
         }
         return match dial_target(&base)? {
-            t @ DialTarget::Tcp { .. } => Ok(DialTarget::Relay {
+            t @ (DialTarget::Tcp { .. } | DialTarget::Ws(_)) => Ok(DialTarget::Relay {
                 via: Box::new(t),
                 relay,
             }),
@@ -377,14 +522,26 @@ pub enum DialError {
     Transport(TransportError),
 }
 
+impl std::fmt::Display for DialError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            DialError::Multiaddr(e) => e.fmt(f),
+            DialError::Transport(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for DialError {}
+
 async fn dial_one(
     t: &DialTarget,
     cfg: &HandshakeConfig<'_>,
     local: &Hello,
     tokens: &[TokenBundle],
+    proxy: &ProxySetting,
 ) -> Result<SecureConn, TransportError> {
     let DialTarget::Relay { via, relay } = t else {
-        return dial_direct(t, cfg, local).await;
+        return dial_direct(t, cfg, local, proxy).await;
     };
     // to the relay with the own identity and the tokens for it (PLANUNG U7)
     let to_relay = HandshakeConfig {
@@ -400,7 +557,7 @@ async fn dial_one(
         },
         ..Hello::default()
     };
-    let sc = dial_direct(via, &to_relay, &hello).await?;
+    let sc = dial_direct(via, &to_relay, &hello, proxy).await?;
     let conn = serve_rpc(
         sc,
         None,
@@ -412,14 +569,35 @@ async fn dial_one(
     relay_connect_owned(conn, cfg, local).await
 }
 
-async fn dial_direct(
+/// A direct address: local transport, WebSocket or TCP; TCP and WebSocket through the
+/// HTTP proxy for `proxy` (3.1).
+pub async fn dial_direct(
     t: &DialTarget,
     cfg: &HandshakeConfig<'_>,
     local: &Hello,
+    proxy: &ProxySetting,
 ) -> Result<SecureConn, TransportError> {
     match t {
         DialTarget::Relay { .. } => Err(TransportError::Handshake),
         DialTarget::Local { path } => connect_hello_local(path, cfg, local).await,
+        DialTarget::Ws(t) => {
+            let o = crate::websocket::WsDialOptions {
+                proxy: proxy.clone(),
+                ..Default::default()
+            };
+            crate::transport::connect_hello_with(|| crate::websocket::dial_ws(t, &o), cfg, local)
+                .await
+        }
+        DialTarget::Tcp { host, port, .. }
+            if crate::proxy::proxy_for(proxy, host, *port, false).is_some() =>
+        {
+            let dial = || async {
+                let (s, remote) =
+                    crate::proxy::dial_tcp_via(proxy, host, *port, None, false).await?;
+                Ok((Box::new(s) as crate::transport::BoxStream, remote))
+            };
+            crate::transport::connect_hello_with(dial, cfg, local).await
+        }
         DialTarget::Tcp {
             host,
             port,
@@ -453,6 +631,8 @@ pub struct DialOptions {
     /// Tokens presented to a relay (`node.relay.connect`, 13.3); without them the token
     /// refs of the HELLO.
     pub tokens: Vec<TokenBundle>,
+    /// `proxy` as in node.json (3.1); `None` = from the environment.
+    pub proxy: ProxySetting,
 }
 
 impl Default for DialOptions {
@@ -460,6 +640,7 @@ impl Default for DialOptions {
         DialOptions {
             delay: HAPPY_EYEBALLS_DELAY,
             tokens: Vec::new(),
+            proxy: None,
         }
     }
 }
@@ -526,7 +707,13 @@ pub async fn connect_addrs_with(
             // start a new attempt: at the beginning, after the offset, or when none is running anymore
             while next < targets.len() && (running.is_empty() || sleep.as_mut().poll(cx).is_ready())
             {
-                running.push(Box::pin(dial_one(&targets[next], cfg, local, tokens)));
+                running.push(Box::pin(dial_one(
+                    &targets[next],
+                    cfg,
+                    local,
+                    tokens,
+                    &opts.proxy,
+                )));
                 next += 1;
                 sleep.as_mut().reset(tokio::time::Instant::now() + delay);
             }

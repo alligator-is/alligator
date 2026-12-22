@@ -14,6 +14,7 @@ type maVecFile struct {
 		Text string `json:"text"`
 		Hex  string `json:"hex"`
 		Dial string `json:"dial"`
+		WS   string `json:"ws"`
 	} `json:"valid"`
 	Aliases []struct {
 		Text      string `json:"text"`
@@ -47,6 +48,13 @@ func TestMultiaddrVectors(t *testing.T) {
 		}
 		if d != x.Dial {
 			t.Fatalf("%s: dial %q instead of %q", x.Text, d, x.Dial)
+		}
+		w := ""
+		if wt, err := WebSocketTarget(b); err == nil {
+			w = wt.Network + " " + wt.URL
+		}
+		if w != x.WS {
+			t.Fatalf("%s: ws %q instead of %q", x.Text, w, x.WS)
 		}
 	}
 	for _, x := range v.Aliases {

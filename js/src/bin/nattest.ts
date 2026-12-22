@@ -8,21 +8,32 @@
  * punching and each time waits for a line on stdin, so the environment can read its byte
  * counters (step 4b.7).
  * The node folders come from the Rust driver (`nattest init`).
+ *
+ * WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
+ * `ALLIGATOR_WS_IDLE_MS` shortens ping and dead time of the listeners; after the echo the dial
+ * calls `admin.status`, with `ALLIGATOR_WS_QUIET_MS` stays quiet that long and calls echo
+ * again, then closes gently and reports how long that took (`closeMs`). `seenAs` is the own
+ * address in the target's `admin.peers` (behind a proxy from `Forwarded`, WS.7);
+ * `ALLIGATOR_DIAL_TRIES` limits the dial attempts (default 150, 200 ms apart).
  */
 import { createInterface } from "node:readline";
+import { source } from "../api.ts";
+import { equalBytes } from "../bytes.ts";
 import { parsePeerIdText } from "../identity.ts";
 import { parseMultiaddr } from "../multiaddr.ts";
-import { invokeName, remoteManifest, type RpcConn } from "../rpc.ts";
+import { closeRpcGracefully, invokeName, remoteManifest, type RpcConn } from "../rpc.ts";
 import { nodeDial, nodeHolePunch, runNode, type RunningNode } from "../run.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const emit = (v: unknown) => process.stdout.write(`${JSON.stringify(v)}\n`);
 
+let lastError = "";
 async function dialRetry(n: RunningNode, peer: string, ma: string, tries: number): Promise<RpcConn | undefined> {
 	for (let i = 0; i < tries; i++) {
 		try {
 			return await nodeDial(n, parsePeerIdText(peer), [parseMultiaddr(ma)]);
-		} catch {
+		} catch (e) {
+			lastError = e instanceof Error ? e.message : String(e);
 			await sleep(200);
 		}
 	}
@@ -40,16 +51,33 @@ async function pause(phase: string): Promise<void> {
 async function dial(n: RunningNode, peer: string, ma: string, punch: boolean, measure: boolean): Promise<number> {
 	if (measure) await pause("ready");
 	const t0 = Date.now();
-	const conn = await dialRetry(n, peer, ma, 150); // until the target's reservation holds
+	const conn = await dialRetry(n, peer, ma, Number(process.env.ALLIGATOR_DIAL_TRIES ?? 150)); // until the target's reservation holds
 	if (!conn) {
-		emit({ connected: false });
+		emit({ connected: false, error: lastError, failMs: Date.now() - t0 });
 		return 1;
 	}
 	const out: Record<string, unknown> = { connected: true, connectMs: Date.now() - t0, relayed: ma.includes("/alg-relay/"), addr: conn.sc.socket.remoteAddress };
-	out.echo = await invokeName(conn, "echo", ["x"]).then(
-		() => true,
-		() => false,
-	);
+	const ok = (p: Promise<unknown>) =>
+		p.then(
+			() => true,
+			() => false,
+		);
+	out.echo = await ok(invokeName(conn, "echo", ["x"]));
+	out.admin = await ok(invokeName(conn, "admin.status"));
+	try {
+		for await (const it of source(conn, "admin.peers", [false])) {
+			const m = it as Record<string, unknown>;
+			const id = m["peer-id"];
+			if (id instanceof Uint8Array && equalBytes(id, n.peerId)) out.seenAs = m.address;
+		}
+	} catch {
+		out.seenAs = null;
+	}
+	const quiet = Number(process.env.ALLIGATOR_WS_QUIET_MS ?? 0);
+	if (quiet > 0) {
+		await sleep(quiet);
+		out.quietEcho = await ok(invokeName(conn, "echo", ["q"]));
+	}
 	if (punch) {
 		if (measure) await pause("relay");
 		const t1 = Date.now();
@@ -72,6 +100,9 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean, me
 			); // the relay still works
 		}
 	}
+	const t2 = Date.now();
+	await closeRpcGracefully(conn);
+	out.closeMs = Date.now() - t2;
 	emit(out);
 	return out.echo ? 0 : 1;
 }
@@ -81,8 +112,12 @@ if (args[0] !== "run" || args.length < 2) {
 	process.stderr.write("usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure]]\n");
 	process.exit(2);
 }
-const n = await runNode(args[1]!, { methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }] });
-emit({ peer: n.peer });
+const idle = Number(process.env.ALLIGATOR_WS_IDLE_MS ?? 0);
+const n = await runNode(args[1]!, {
+	methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }],
+	...(idle > 0 ? { wsTimers: { idleMs: idle, deadMs: idle } } : {}),
+});
+emit({ peer: n.peer, webSockets: n.webSockets });
 let dialed = false;
 let code = 0;
 for (let i = 2; i < args.length; ) {

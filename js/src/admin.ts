@@ -56,9 +56,11 @@ export function createAdmin(o: { peerId: Uint8Array; profile: Profile; level: nu
 	return { peerId: o.peerId, profile: o.profile, level: o.level, started: now(), now, audit: o.audit, conns: new Map(), watchers: new Set(), reach: { state: "unknown", addrs: [] }, relays: [] };
 }
 
-/** Address `ip:port` (IPv6 in brackets), IP in the form from 9.3. */
-export function addressText(ip: string, port: number): string {
+/** Address `ip:port` (IPv6 in brackets), IP in the form from 9.3; without a port (unknown
+ * behind a WebSocket proxy, SPEC 3.1) only the IP, as in Go and Rust. */
+export function addressText(ip: string, port?: number): string {
 	const a = canonicalIp(ip) ?? ip;
+	if (!port) return a;
 	return a.includes(":") ? `[${a}]:${port}` : `${a}:${port}`;
 }
 
@@ -67,7 +69,7 @@ export function trackConn(s: AdminState, c: RpcConn, direction: "in" | "out"): v
 	if (!c.peer || c.closed) return;
 	const socket = c.sc.socket;
 	// Local transport (named pipe, Unix socket) and relayed connections (U5) have no IP address
-	const address = isRelayed(socket) ? "relay" : socket.remoteAddress === undefined ? "local" : addressText(socket.remoteAddress, socket.remotePort ?? 0);
+	const address = isRelayed(socket) ? "relay" : socket.remoteAddress === undefined ? "local" : addressText(socket.remoteAddress, socket.remotePort);
 	const r: PeerRecord = { conn: c, peer: c.peer, address, since: s.now(), direction };
 	s.conns.set(c, r);
 	for (const f of s.watchers) f(r);
@@ -378,6 +380,8 @@ export function configValue(c: NodeConfigFile): Value {
 		load: c.load,
 		hw: c.hw === null ? null : hwValue(c.hw),
 		invite: c.invite === null ? null : { groups: c.invite.groups, confirm: c.invite.confirm },
+		ws: { origins: c.ws.origins, trustedProxies: c.ws.trustedProxies, tls: c.ws.tls === null ? null : { ...c.ws.tls } },
+		proxy: c.proxy,
 	};
 }
 

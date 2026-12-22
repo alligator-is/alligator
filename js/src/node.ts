@@ -13,7 +13,7 @@ import { createAuditLog, startAuditTimer } from "./audit.ts";
 import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
-import { type AccessFact, type InviteConfig, listenHostPort, type LoadedNode } from "./config.ts";
+import { type AccessFact, type InviteConfig, isWsListen, listenHostPort, type LoadedNode } from "./config.ts";
 import { createInviteHook, createInviteWaiting, type InviteWaiting, loadInviteRoot } from "./invites.ts";
 import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
 import { createIdentity, type Identity, parsePeerIdText, peerIdText } from "./identity.ts";
@@ -24,7 +24,8 @@ import { createRevocationStore, loadRootPqKeys, revokedIds } from "./revocations
 import type { RpcConfig } from "./rpc.ts";
 import { createAddressBook } from "./addrrecord.ts";
 import { createLookup, publishableAddrs, type Lookup } from "./lookup.ts";
-import { parseMultiaddr } from "./multiaddr.ts";
+import { parseMultiaddr, webSocketTarget, type WsTarget } from "./multiaddr.ts";
+import type { ProxySetting } from "./proxy.ts";
 
 /** Everything `serveNode` and `listen` need for a node from `node.json`. */
 export type NodeSetup = {
@@ -34,8 +35,12 @@ export type NodeSetup = {
 	limits: Limits;
 	/** Call layer: access, revocations, audit log and per-connection limits. */
 	rpc: RpcConfig;
-	/** Addresses from `listen` as host and port. */
+	/** TCP addresses from `listen` as host and port. */
 	listen: Array<{ host: string; port: number }>;
+	/** WebSocket addresses from `listen` (3.1). */
+	wsListen: WsTarget[];
+	/** `proxy` from node.json for the node's own dials (3.1). */
+	proxy: ProxySetting;
 	/** Root IDs: those from `roots` and the own root (8.1). */
 	roots: Uint8Array[];
 	/** For the admin API (11.1): path of node.json, authorizer, local group rights. */
@@ -188,7 +193,9 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 			handlerTimeoutMs: l.handlerTimeoutS * 1000,
 			tokens: held,
 		},
-		listen: c.listen.map(listenHostPort),
+		listen: c.listen.filter((x) => !isWsListen(x)).map(listenHostPort),
+		wsListen: c.listen.filter(isWsListen).map((x) => webSocketTarget(parseMultiaddr(x))),
+		proxy: c.proxy,
 		roots,
 		path: n.path,
 		authorizer,

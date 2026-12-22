@@ -39,7 +39,8 @@ try {
 	console.log("Image alligator-nat …");
 	sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables iptables-legacy ip6tables miniupnpd\n" });
 
-	for (const p of ["src", "node_modules", "package.json"]) cpSync(join(root, "js", p), join(stage, "js", p), { recursive: true });
+	// dereference: in a worktree js/node_modules may be a link to the main checkout
+	for (const p of ["src", "node_modules", "package.json"]) cpSync(join(root, "js", p), join(stage, "js", p), { recursive: true, dereference: true });
 	cpSync(join(root, "interop", "nat-net.ts"), join(stage, "nat-net.ts"));
 	for (const f of ["nattest-go", "nattest-rust"]) chmodSync(join(stage, f), 0o755);
 

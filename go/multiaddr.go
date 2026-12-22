@@ -14,7 +14,8 @@ import (
 )
 
 // Multiaddr (SPEC 2): binary a sequence of (varint code, value); as text /name/value/…
-// Only the subset from Phase 4 and the relay address (SPEC 10) are supported.
+// Only the subset from Phase 4, the relay address (SPEC 13.3) and WebSocket (SPEC 3.1) are
+// supported.
 
 // Protocol codes (multicodec table; alg-relay from the range for private use).
 const (
@@ -26,7 +27,13 @@ const (
 	MaDNS6     = 0x37
 	MaUnix     = 0x0190
 	MaAlgRelay = 0x300003
+	MaTLS      = 0x01c0
+	MaWS       = 0x01dd
+	MaHTTPPath = 0x01e1
 )
+
+// maxHTTPPathLen is the largest length of the path in http-path (SPEC 2).
+const maxHTTPPathLen = 256
 
 // MaxMultiaddrLen is the largest allowed binary multiaddr in bytes.
 const MaxMultiaddrLen = 512
@@ -50,6 +57,7 @@ var maProtos = []maProto{
 	{MaIP4, "ip4", 4}, {MaTCP, "tcp", 2}, {MaIP6, "ip6", 16},
 	{MaDNS, "dns", -1}, {MaDNS4, "dns4", -1}, {MaDNS6, "dns6", -1},
 	{MaUnix, "unix", -1}, {MaAlgRelay, "alg-relay", -1},
+	{MaTLS, "tls", 0}, {MaWS, "ws", 0}, {MaHTTPPath, "http-path", -1},
 }
 
 func maByCode(c uint64) *maProto {
@@ -132,9 +140,63 @@ func MultiaddrComponents(b []byte) ([]MaComponent, error) {
 		if len(out) > 0 && out[len(out)-1].Code == MaUnix {
 			return nil, maErr("unix must be at the end")
 		}
+		if err := checkMaOrder(out, code); err != nil {
+			return nil, err
+		}
 		out = append(out, MaComponent{code, v})
 	}
+	if out[len(out)-1].Code == MaTLS {
+		return nil, maErr("tls only directly before ws")
+	}
 	return out, nil
+}
+
+// checkMaOrder: tls only directly after tcp and before ws, ws only directly after tcp or
+// tls, http-path only directly after ws, each at most once (SPEC 2).
+func checkMaOrder(before []MaComponent, code uint64) error {
+	prev := uint64(0)
+	if len(before) > 0 {
+		prev = before[len(before)-1].Code
+	}
+	if prev == MaTLS && code != MaWS {
+		return maErr("tls only directly before ws")
+	}
+	switch code {
+	case MaTLS, MaWS, MaHTTPPath:
+		for _, c := range before {
+			if c.Code == code {
+				return maErr("%s twice", maByCode(code).name)
+			}
+		}
+	}
+	switch {
+	case code == MaTLS && prev != MaTCP:
+		return maErr("tls only directly after tcp")
+	case code == MaWS && prev != MaTCP && prev != MaTLS:
+		return maErr("ws only directly after tcp or tls")
+	case code == MaHTTPPath && prev != MaWS:
+		return maErr("http-path only directly after ws")
+	}
+	return nil
+}
+
+// isHTTPPath: 1 to 256 bytes of A–Z a–z 0–9 - . _ ~ /, no / at the start or end, no //, no
+// segments . and .. (SPEC 2).
+func isHTTPPath(v []byte) bool {
+	if len(v) == 0 || len(v) > maxHTTPPathLen {
+		return false
+	}
+	for _, c := range v {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-._~/", c) >= 0) {
+			return false
+		}
+	}
+	for _, seg := range strings.Split(string(v), "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 func checkMaValue(p *maProto, v []byte) error {
@@ -150,6 +212,10 @@ func checkMaValue(p *maProto, v []byte) error {
 	case MaAlgRelay:
 		if _, err := ParsePeerID(v); err != nil {
 			return maErr("alg-relay: %v", err)
+		}
+	case MaHTTPPath:
+		if !isHTTPPath(v) {
+			return maErr("http-path: invalid path")
 		}
 	}
 	return nil
@@ -194,6 +260,10 @@ func MultiaddrText(b []byte) (string, error) {
 			sb.Write(c.Value) // starts with "/"
 		case MaAlgRelay:
 			sb.WriteString("/" + PeerIDText(PeerID(c.Value)))
+		case MaTLS, MaWS:
+			// no value
+		case MaHTTPPath:
+			sb.WriteString("/" + strings.ReplaceAll(string(c.Value), "/", "%2F"))
 		default:
 			sb.WriteString("/")
 			sb.Write(c.Value)
@@ -210,12 +280,19 @@ func ParseMultiaddr(s string) ([]byte, error) {
 	parts := strings.Split(s[1:], "/")
 	var out []byte
 	for i := 0; i < len(parts); i++ {
+		if parts[i] == "wss" { // short form of /tls/ws (SPEC 2)
+			out = binary.AppendUvarint(out, MaTLS)
+			out = binary.AppendUvarint(out, MaWS)
+			continue
+		}
 		p := maByName(parts[i])
 		if p == nil {
 			return nil, maErr("unknown protocol %q", parts[i])
 		}
 		var v []byte
-		if p.code == MaUnix {
+		if p.size == 0 {
+			// no value
+		} else if p.code == MaUnix {
 			v = []byte("/" + strings.Join(parts[i+1:], "/"))
 			i = len(parts)
 		} else {
@@ -275,6 +352,13 @@ func maTextValue(p *maProto, s string) ([]byte, error) {
 			return nil, maErr("alg-relay: %v", err)
 		}
 		return []byte(id), nil
+	case MaHTTPPath:
+		// "/" is written as %2F (also %2f); no other escape
+		v := strings.ReplaceAll(strings.ReplaceAll(s, "%2F", "/"), "%2f", "/")
+		if strings.Contains(v, "%") {
+			return nil, maErr("http-path: only %%2F is allowed as escape")
+		}
+		return []byte(v), nil
 	}
 	return []byte(s), nil
 }
@@ -327,23 +411,96 @@ func DialTarget(b []byte) (network, address string, err error) {
 	return "", "", maErr("not dialable")
 }
 
+// WSTarget is a WebSocket address (SPEC 3.1): where the TCP connection goes and the URL
+// for the upgrade.
+type WSTarget struct {
+	// Network is "tcp", "tcp4" or "tcp6" (dns4 and dns6 resolve one family only).
+	Network string
+	// Address is "host:port" for the TCP connection.
+	Address string
+	// TLS: /tls/ws (wss), otherwise /ws.
+	TLS bool
+	// Host is the name or IP for Host and SNI (IPv6 without brackets).
+	Host string
+	// Path starts with "/".
+	Path string
+	// URL is ws://… or wss://…, port always written out.
+	URL string
+}
+
+// WebSocketTarget says how a WebSocket address <ip4|ip6|dns|dns4|dns6>/tcp/<port>/[tls/]ws[/http-path/<p>]
+// is dialed (SPEC 2, 3.1); an error for any other multiaddr.
+func WebSocketTarget(b []byte) (WSTarget, error) {
+	cs, err := MultiaddrComponents(b)
+	if err != nil {
+		return WSTarget{}, err
+	}
+	var t WSTarget
+	i := 2
+	if len(cs) < 3 || cs[1].Code != MaTCP {
+		return t, maErr("not a WebSocket address")
+	}
+	if cs[i].Code == MaTLS {
+		t.TLS = true
+		i++
+	}
+	if i >= len(cs) || cs[i].Code != MaWS {
+		return t, maErr("not a WebSocket address")
+	}
+	i++
+	t.Path = "/"
+	if i < len(cs) && cs[i].Code == MaHTTPPath {
+		t.Path = "/" + string(cs[i].Value)
+		i++
+	}
+	if i != len(cs) {
+		return t, maErr("not a WebSocket address")
+	}
+	port := strconv.Itoa(int(binary.BigEndian.Uint16(cs[1].Value)))
+	urlHost := ""
+	switch cs[0].Code {
+	case MaIP4, MaIP6:
+		a, _ := netip.AddrFromSlice(cs[0].Value)
+		t.Network, t.Host = "tcp", a.String()
+	case MaDNS:
+		t.Network, t.Host = "tcp", string(cs[0].Value)
+	case MaDNS4:
+		t.Network, t.Host = "tcp4", string(cs[0].Value)
+	case MaDNS6:
+		t.Network, t.Host = "tcp6", string(cs[0].Value)
+	default:
+		return WSTarget{}, maErr("not a WebSocket address")
+	}
+	t.Address = net.JoinHostPort(t.Host, port)
+	urlHost = t.Address
+	scheme := "ws"
+	if t.TLS {
+		scheme = "wss"
+	}
+	t.URL = scheme + "://" + urlHost + t.Path
+	return t, nil
+}
+
 // HappyEyeballsDelay is the offset between two connection attempts (SPEC 2).
 const HappyEyeballsDelay = 250 * time.Millisecond
 
 // RelayBase splits a relay address (13.3) into the address of the relay and its peer ID;
-// ok is false for any other multiaddr or a relay that is not reached over tcp.
+// ok is false for any other multiaddr or a relay that is not reached over tcp or WebSocket.
 func RelayBase(b []byte) (base []byte, relay PeerID, ok bool) {
 	cs, err := MultiaddrComponents(b)
-	if err != nil || len(cs) != 3 || cs[2].Code != MaAlgRelay {
+	if err != nil || len(cs) < 3 || cs[len(cs)-1].Code != MaAlgRelay {
 		return nil, "", false
 	}
-	for _, c := range cs[:2] {
+	last := cs[len(cs)-1]
+	for _, c := range cs[:len(cs)-1] {
 		base = append(base, componentBytes(c)...)
 	}
 	if n, _, err := DialTarget(base); err != nil || n == "unix" {
-		return nil, "", false
+		if _, err := WebSocketTarget(base); err != nil {
+			return nil, "", false
+		}
 	}
-	id, err := ParsePeerID(cs[2].Value)
+	id, err := ParsePeerID(last.Value)
 	if err != nil {
 		return nil, "", false
 	}
@@ -365,6 +522,9 @@ type DialOptions struct {
 	// Tokens presented to a relay (node.relay.connect, 13.3); without them the token refs
 	// of the HELLO.
 	Tokens []TokenBundle
+	// Proxy as `proxy` in node.json (3.1): nil = from the environment, false = none, a
+	// string = that URL.
+	Proxy any
 }
 
 // DialAddrs connects to cfg.Remote over a list of multiaddrs: attempt i starts
@@ -380,17 +540,53 @@ func dialAddrs(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local H
 	return DialAddrsWith(ctx, addrs, cfg, local, DialOptions{Delay: delay})
 }
 
+// addrDialer says how a direct multiaddr is opened: TCP, the local transport or
+// WebSocket (SPEC 2, 3.1); an error if it is not dialable.
+func addrDialer(ctx context.Context, b []byte) (func() (net.Conn, error), error) {
+	return addrDialerVia(ctx, b, nil)
+}
+
+// addrDialerVia is addrDialer with a proxy setting for TCP and WebSocket (3.1).
+func addrDialerVia(ctx context.Context, b []byte, proxy any) (func() (net.Conn, error), error) {
+	if t, err := WebSocketTarget(b); err == nil {
+		return func() (net.Conn, error) { return DialWS(ctx, t, WSDialOptions{Proxy: proxy}) }, nil
+	}
+	network, address, err := DialTarget(b)
+	if err != nil {
+		return nil, err
+	}
+	if network == "unix" {
+		return func() (net.Conn, error) { return DialLocal(ctx, address) }, nil
+	}
+	return func() (net.Conn, error) {
+		return dialTCPVia(ctx, proxy, network, address, false)
+	}, nil
+}
+
+// DialHelloAddr is DialHello to a direct multiaddr: TCP, local transport or WebSocket.
+func DialHelloAddr(ctx context.Context, b []byte, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
+	return DialHelloAddrVia(ctx, b, cfg, local, nil)
+}
+
+// DialHelloAddrVia is DialHelloAddr with a proxy setting as in DialOptions.
+func DialHelloAddrVia(ctx context.Context, b []byte, cfg HandshakeConfig, local Hello, proxy any) (*SecureConn, error) {
+	dial, err := addrDialerVia(ctx, b, proxy)
+	if err != nil {
+		return nil, err
+	}
+	return dialHelloWith(ctx, dial, cfg, local)
+}
+
 // dialRelay connects over a relay: own connection to it with the tokens for it, then
 // node.relay.connect and the inner handshake.
-func dialRelay(ctx context.Context, base []byte, relay PeerID, cfg HandshakeConfig, local Hello, tokens []TokenBundle) (*SecureConn, error) {
-	network, address, _ := DialTarget(base)
+func dialRelay(ctx context.Context, base []byte, relay PeerID, cfg HandshakeConfig, local Hello, tokens []TokenBundle, proxy any) (*SecureConn, error) {
 	toRelay := cfg
 	toRelay.Remote = relay
 	hello := Hello{Features: local.Features, TokenRefs: local.TokenRefs}
 	if len(tokens) > 0 {
 		hello.TokenRefs = TokenRefsOf(tokens)
 	}
-	sc, err := DialHello(ctx, network, address, toRelay, hello)
+	sc, err := DialHelloAddrVia(ctx, base, toRelay, hello, proxy)
 	if err != nil {
 		return nil, err
 	}
@@ -404,25 +600,24 @@ func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, loc
 		delay = HappyEyeballsDelay
 	}
 	type target struct {
-		network, address string
-		base             []byte
-		relay            PeerID
+		addr  []byte // direct address
+		base  []byte // relay address
+		relay PeerID
 	}
 	var ts, relayed []target
 	var firstErr error
 	for _, a := range addrs {
 		if base, relay, ok := RelayBase(a); ok {
-			relayed = append(relayed, target{network: "relay", base: base, relay: relay})
+			relayed = append(relayed, target{base: base, relay: relay})
 			continue
 		}
-		n, ad, err := DialTarget(a)
-		if err != nil {
+		if _, err := addrDialer(ctx, a); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
-		ts = append(ts, target{network: n, address: ad})
+		ts = append(ts, target{addr: a})
 	}
 	ts = append(ts, relayed...) // direct addresses first
 	if len(ts) == 0 {
@@ -442,12 +637,10 @@ func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, loc
 		go func() {
 			var sc *SecureConn
 			var err error
-			if t.network == "relay" {
-				sc, err = dialRelay(ctx, t.base, t.relay, cfg, local, opts.Tokens)
-			} else if t.network == "unix" {
-				sc, err = DialHelloLocal(ctx, t.address, cfg, local)
+			if t.base != nil {
+				sc, err = dialRelay(ctx, t.base, t.relay, cfg, local, opts.Tokens, opts.Proxy)
 			} else {
-				sc, err = DialHello(ctx, t.network, t.address, cfg, local)
+				sc, err = DialHelloAddrVia(ctx, t.addr, cfg, local, opts.Proxy)
 			}
 			results <- result{sc, err}
 		}()
