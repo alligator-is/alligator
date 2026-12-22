@@ -114,7 +114,7 @@ test("network: connect loads $describe, selects the node, calls keep the key ord
 		assert.equal(selection.node.get(), undefined)
 		assert.equal(selection.method.get(), undefined)
 		// background calls of other services (tray texts, list of started nodes) do not count here
-		const background = new Set(["set_tray_texts", "node_list", "root_list", "node_autostart_list"])
+		const background = new Set(["set_tray_texts", "node_list", "root_list", "node_autostart_list", "group_roots"])
 		assert.deepEqual(calls.map((c) => c.command).filter((c) => !background.has(c)), ["connect", "describe", "call", "disconnect"])
 	} finally {
 		container.dispose()

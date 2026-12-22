@@ -338,6 +338,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     ("balanceNone", "kein Knoten erreichbar", "no node reachable"),
     (
+        "groupsManyRoots",
+        "Hinweis: Gruppen werden von mehreren Roots anerkannt: {roots} (einschränken mit --trust-groups-from)",
+        "note: groups are accepted from several roots: {roots} (narrow down with --trust-groups-from)",
+    ),
+    (
         "groupsNoRoot",
         "Gruppen nicht prüfbar: kein Root (--root)",
         "groups cannot be checked: no root (--root)",

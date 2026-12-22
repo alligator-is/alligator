@@ -146,6 +146,7 @@ export function IssuePanel() {
 	const [rights, setRights] = useState("")
 	const [prefixes, setPrefixes] = useState("")
 	const [groups, setGroups] = useState("")
+	const [zones, setZones] = useState("")
 	const [days, setDays] = useState("30")
 	const [out, setOut] = useState("")
 	const [issued, setIssued] = useState<{ token: IssuedToken, holder: string, info?: TokenInfo }>()
@@ -154,7 +155,7 @@ export function IssuePanel() {
 	const ready = root !== undefined && holder.trim() !== "" && expires !== undefined
 	const issue = () => void action.run("signing.issued", async () => {
 		const token = await signing.issue({
-			root: root!.path, holder: holder.trim(), rights: words(rights), prefixes: words(prefixes), groups: words(groups),
+			root: root!.path, holder: holder.trim(), rights: words(rights), prefixes: words(prefixes), groups: [...words(groups), ...words(zones).map((z) => z.startsWith("zone:") ? z : `zone:${z}`)],
 			expiresMs: expiryFromDays(days, Date.now())!, out: out.trim() || undefined,
 		})
 		const info = await signing.inspect(token.token, root!.rootId).catch(() => undefined)
@@ -175,6 +176,7 @@ export function IssuePanel() {
 			<Field label={t("signing.rights")} hint={t("signing.rightsHint")}><Input value={rights} placeholder="chat.send chat.read" onChange={(_, d) => setRights(d.value)} /></Field>
 			<Field label={t("signing.prefixes")} hint={t("signing.prefixesHint")}><Input value={prefixes} placeholder="chat." onChange={(_, d) => setPrefixes(d.value)} /></Field>
 			<Field label={t("signing.groups")} hint={t("signing.groupsHint")}><Input value={groups} placeholder="chat" onChange={(_, d) => setGroups(d.value)} /></Field>
+			<Field label={t("signing.zones")} hint={t("signing.zonesHint")}><Input value={zones} placeholder="ch" onChange={(_, d) => setZones(d.value)} data-zones="" /></Field>
 			<div className={styles.row}>
 				<Field label={t("signing.days")} validationMessage={expires === undefined ? t("signing.daysInvalid", { max: MAX_TOKEN_DAYS }) : undefined}>
 					<Input type="number" min={1} max={MAX_TOKEN_DAYS} value={days} style={{ width: 90 }} onChange={(_, d) => setDays(d.value)} />

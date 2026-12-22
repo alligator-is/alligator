@@ -254,6 +254,126 @@ async fn candidates_and_balanced_call() {
     let _ = std::fs::remove_dir_all(&db);
 }
 
+/// A local node with an own token for `zone` from the root with seed 7 in `held/` (4e.6).
+async fn zone_node(
+    seed: u8,
+    name: &'static str,
+    zone: &str,
+) -> (alligator::run::RunningNode, PathBuf) {
+    use alligator::ServiceMethod;
+    use alligator::cbor::Value;
+    use alligator::identity::{Profile, create_identity};
+    use alligator::issue::{Grant, create_root, issue_token};
+    use alligator::rpc::{Call, handler};
+    let dir = temp_dir(&format!("zone-{name}"));
+    std::fs::write(dir.join("node.seed"), format!("{seed:02x}").repeat(32)).unwrap();
+    let root = create_root(&[7u8; 32], Profile::Classic).unwrap();
+    std::fs::write(
+        dir.join("node.json"),
+        format!(
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "roots": ["{}"]}}"#,
+            alligator::roots::root_id_text(&root.root_id)
+        ),
+    )
+    .unwrap();
+    let holder = create_identity(&[seed; 32], Profile::Classic)
+        .unwrap()
+        .peer_id;
+    let t = issue_token(
+        &root,
+        &Grant {
+            holder: holder.0,
+            groups: vec![zone.to_string()],
+            expires: Some(4_000_000_000),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    alligator::node::save_held(&alligator::node::held_dir(&dir.join("node.json")), &t).unwrap();
+    let methods = vec![ServiceMethod {
+        name: "who".into(),
+        id: 8,
+        describe: None,
+        handler: handler(move |_c: Call| async move { Ok(Value::Text(name.into())) }),
+    }];
+    let n = run_node(
+        &dir.join("node.json"),
+        RunOptions {
+            methods,
+            ..RunOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    (n, dir)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn zones_in_candidates_and_balanced_call() {
+    use alligator::identity::Profile;
+    use alligator::issue::create_root;
+    use alligator::roots::root_id_text;
+    let (a, da) = zone_node(0x41, "ch", "zone:ch").await;
+    let (b, db) = zone_node(0x42, "us", "zone:us").await;
+    let c = create_connections([4u8; 32]);
+    // the roots the app signs with: set before connecting (UI: signing.knownRoots)
+    let root = create_root(&[7u8; 32], Profile::Classic).unwrap();
+    assert_eq!(
+        set_group_roots(&c, &[root_id_text(&root.root_id), "kaputt".into()]),
+        1
+    );
+    for d in [&da, &db] {
+        let input: TargetInput = serde_json::from_value(serde_json::json!({
+            "kind": "local", "node": d.join("node.json").to_string_lossy()
+        }))
+        .unwrap();
+        let info: serde_json::Value =
+            serde_json::from_str(&connect(&c, &input).await.unwrap()).unwrap();
+        // the overview shows the zones of the node's own tokens
+        assert_eq!(
+            info["status"]["groups"].as_array().unwrap().len(),
+            1,
+            "{info}"
+        );
+    }
+    let r: serde_json::Value =
+        serde_json::from_str(&candidates(&c, "who", 0, None).await.unwrap()).unwrap();
+    let mut zones: Vec<String> = r["ranked"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["groups"][0].as_str().unwrap_or("?").to_string())
+        .collect();
+    zones.sort();
+    assert_eq!(zones, ["zone:ch", "zone:us"], "{r}");
+    let must = r#"{"must": {"groups": [["zone:ch"]]}}"#;
+    let r: serde_json::Value =
+        serde_json::from_str(&candidates(&c, "who", 0, Some(must)).await.unwrap()).unwrap();
+    assert_eq!(r["ranked"].as_array().unwrap().len(), 1, "{r}");
+    assert_eq!(r["excluded"][0]["reason"], "groups", "{r}");
+    for _ in 0..3 {
+        let v: serde_json::Value = serde_json::from_str(
+            &balanced_call(&c, "who", &[], Some(must), None, None)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(v["value"], "ch", "{v}");
+        assert_eq!(v["peer"], a.peer.as_str());
+    }
+    // without the root: unknown roots confirm nothing, new connections show no zones
+    set_group_roots(&c, &[]);
+    let e = balanced_call(&c, "who", &[], Some(must), None, None)
+        .await
+        .unwrap_err();
+    assert_eq!(e.params["code"], "503", "{e:?}");
+    close_all(&c).await;
+    close_node(&a);
+    close_node(&b);
+    let _ = std::fs::remove_dir_all(&da);
+    let _ = std::fs::remove_dir_all(&db);
+}
+
 /// Events of a stream collected for the test.
 fn collector() -> (
     std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,

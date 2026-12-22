@@ -23,7 +23,7 @@ import { useText } from "../shell/Shell.tsx"
 import { IdText, PeerSymbol, shortId, symbolCells, timeText, useHideIds, useIdMask, useLive, useNickname } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
 import { useOwnPeers } from "./signing-panels.tsx"
-import { NodeLoadView } from "./candidates.tsx"
+import { GroupBadges, NodeLoadView } from "./candidates.tsx"
 
 /** Key of the workspace; the app starts in it. */
 export const OVERVIEW = "overview"
@@ -335,6 +335,12 @@ function NodeCard({ node, list, load }: { node: NodeEntry, list: MetricSample[],
 				<span className={styles.grow} style={{ minWidth: 0, overflow: "hidden" }}><IdText id={node.peer} keep={6} peer /></span>
 				<Badge size="small" appearance="tint" color={node.kind === "local" ? "informative" : "brand"}>{t("nodes.kind." + node.kind)}</Badge>
 			</div>
+			{Array.isArray(status.groups) && status.groups.length ? (
+				// zones of the node's own tokens (admin.status.groups, 4e.6): a hint, callers check with their roots
+				<div className={styles.head} title={t("overview.zonesHint")} data-node-zones="">
+					<GroupBadges groups={status.groups as string[]} />
+				</div>
+			) : null}
 			{state === "ok" ? (
 				<>
 					<div className={styles.nums}>

@@ -1217,6 +1217,23 @@ fn node_call_balance_with_groups() {
         .concat(),
     );
     assert_eq!(narrowed.code, 1, "{}", narrowed.out);
+    // two roots, no trustGroupsFrom: a hint naming them
+    let many = cmd(
+        dir,
+        "en",
+        &[
+            &["node", "call", "who", "--candidates"][..],
+            &both,
+            &["--root", "other.root.id"],
+        ]
+        .concat(),
+    );
+    assert_eq!(many.code, 0, "{}", many.err);
+    assert!(
+        many.err.contains("groups are accepted from several roots") && many.err.contains(&other),
+        "{}",
+        many.err
+    );
     // a node file without roots: groups cannot be checked, a hint
     let bare = dir.join("ch").join("bare.json");
     let mut j: J =

@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use alligator::admin_client::{
-    AdminAddr, AdminTarget, ConnectError, connect_admin, describe_methods, json_text, local_target,
-    parse_arg, parse_network_addr, profile_of_name, ticket_target,
+    AdminAddr, AdminTarget, ConnectError, connect_admin_with, describe_methods, json_text,
+    local_target, parse_arg, parse_network_addr, profile_of_name, ticket_target,
 };
 use alligator::api::{duplex, sink_open, source};
 use alligator::authorizer::TokenBundle;
@@ -207,6 +207,55 @@ pub struct Connections {
     open: Open,
     streams: Streams,
     balancer: Balancer,
+    /// Access with the roots the app signs with, per profile (classic, pq): checks the tokens a
+    /// node presents, e.g. for its zones (PLANUNG 4e.6, GZ12). Not the roots of the node itself.
+    access: [Arc<alligator::access::Access>; 2],
+    group_roots: std::sync::Mutex<Vec<Vec<u8>>>,
+}
+
+fn new_group_access(seed: &[u8; 32], profile: Profile) -> Arc<alligator::access::Access> {
+    use alligator::access::{create_access, create_token_store};
+    use alligator::authorizer::{DEFAULT_AUTHORIZER_LIMITS, new_authorizer};
+    let node = create_identity(seed, profile)
+        .map(|i| i.peer_id.0)
+        .unwrap_or_default();
+    let az = new_authorizer(profile, &node, &[], &[], DEFAULT_AUTHORIZER_LIMITS, &[])
+        .expect("authorizer without roots");
+    let store = create_token_store(None, 0).expect("token store in memory");
+    create_access(az, true, store, std::time::Duration::from_secs(10))
+}
+
+fn access_for(c: &Connections, profile: Profile) -> Arc<alligator::access::Access> {
+    c.access[usize::from(profile == Profile::Pq)].clone()
+}
+
+/// Sets the roots whose tokens confirm groups and zones of nodes (PLANUNG 4e.6): the root IDs
+/// (text form) the app created or signs with. Unreadable IDs are left out; the number taken.
+/// Applies to connections opened afterwards; tokens of a removed root no longer count.
+pub fn set_group_roots(c: &Connections, roots: &[String]) -> usize {
+    use alligator::authorizer::{add_root, remove_root};
+    use alligator::roots::root_id_profile;
+    let mut next: Vec<Vec<u8>> = roots
+        .iter()
+        .filter_map(|r| parse_root_id_text(r.trim()))
+        .collect();
+    next.sort();
+    next.dedup();
+    let mut cur = c.group_roots.lock().unwrap();
+    for (i, a) in c.access.iter().enumerate() {
+        let mut az = a.authorizer.lock().unwrap();
+        for r in cur.iter().filter(|r| !next.contains(r)) {
+            remove_root(&mut az, r);
+        }
+        for r in next.iter().filter(|r| !cur.contains(r)) {
+            if (root_id_profile(r) == "pq") == (i == 1) {
+                add_root(&mut az, r);
+            }
+        }
+        alligator::authorizer::clear_group_cache(&mut az);
+    }
+    *cur = next;
+    cur.len()
 }
 
 /// Connections with the own identity `seed`.
@@ -225,6 +274,11 @@ pub fn create_connections(seed: [u8; 32]) -> Connections {
         open,
         streams: Arc::new(Mutex::new(HashMap::new())),
         balancer,
+        access: [
+            new_group_access(&seed, Profile::Classic),
+            new_group_access(&seed, Profile::Pq),
+        ],
+        group_roots: std::sync::Mutex::new(Vec::new()),
     }
 }
 
@@ -251,7 +305,8 @@ async fn get(c: &Connections, id: u32) -> Result<RpcConn, AppError> {
 /// Connects and returns `{id, peer, kind, to, status}` as JSON text (status keys in their order).
 pub async fn connect(c: &Connections, input: &TargetInput) -> Result<String, AppError> {
     let r = resolve(input)?;
-    let conn = connect_admin(&r.target, &c.seed, r.tokens)
+    let access = access_for(c, r.target.profile);
+    let conn = connect_admin_with(&r.target, &c.seed, r.tokens, Some(access))
         .await
         .map_err(|e| match e {
             ConnectError::Address(x) => app_error("address", &[("text", &x)]),
@@ -761,6 +816,8 @@ fn ranked_json(c: &Connections, r: &Ranked) -> serde_json::Value {
         "hw": k.hw.as_ref().map(hw_json),
         "measuredMs": k.measured.map(|m| m.ms),
         "state": if k.state.is_empty() { "ok" } else { &k.state },
+        // groups and zones proven with a token of a root of the app (4e.6); null = unknown
+        "groups": k.groups,
     })
 }
 

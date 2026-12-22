@@ -1337,6 +1337,19 @@ fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
     if access.is_none() && wants_groups {
         io.err(&msg(io.lang, "groupsNoRoot", &p!()));
     }
+    // several roots and no trustGroupsFrom: each of them confirms groups (PLANUNG GZ6)
+    if (wants_groups || flag(a, "candidates"))
+        && roots.roots.len() > 1
+        && roots.trust.is_none()
+        && roots.narrow.is_none()
+    {
+        let ids: Vec<String> = roots.roots.iter().map(|r| root_id_text(r)).collect();
+        io.err(&msg(
+            io.lang,
+            "groupsManyRoots",
+            &p!("roots" => ids.join(", ")),
+        ));
+    }
     block_on(async {
         let mut conns = Vec::new();
         for t in &targets {

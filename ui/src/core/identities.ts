@@ -232,6 +232,8 @@ export const ConnectionServiceIdentity = createIdentity<IConnectionService>("Con
 export type Candidate = {
 	id: number | null, peer: string, tier: number, cost: number, f: number, rtt: number, ownOpen: number,
 	load: LoadInfo | null, loadAgeMs: number, hw: HwInfo | null, measuredMs: number | null, state: string,
+	/** Groups and zones proven with a token of a root of the app (4e.6); `null` = cannot be checked. */
+	groups?: string[] | null,
 }
 /** A provider left out: `must`, `paused` or `avoid`. */
 export type ExcludedCandidate = { id: number | null, peer: string, reason: string }
@@ -335,6 +337,11 @@ export type RootBackup = { dir: string, files: string[] }
 export interface ISigningService {
 	/** The unlocked roots (refreshed regularly: they lock themselves after 15 minutes without use). */
 	readonly roots: ReadonlyStore<RootInfo[]>
+	/**
+	 * Root IDs the app created or unlocked (kept): their tokens confirm the groups and zones of
+	 * nodes in the candidates (4e.6, not the roots of the connected node).
+	 */
+	readonly knownRoots: ReadonlyStore<string[]>
 	/** The root file chosen for signing (path). */
 	readonly selected: Store<string | undefined>
 	createRoot(path: string, profile: "pq" | "classic", passphrase: string): Promise<RootInfo>

@@ -93,7 +93,7 @@ export function loadFromAnswer(v: unknown): { load: LoadInfo, hw: HwInfo | null 
  * The `needs` for the ranking and the call: the own JSON (if any) with `important` from the toggles
  * on top; `undefined` without either, `null` if the JSON is not an object.
  */
-export function needsText(custom: string, important: string[]): string | undefined | null {
+export function needsText(custom: string, important: string[], mustGroups = "", shouldGroups = ""): string | undefined | null {
 	let base: Record<string, unknown> = {}
 	if (custom.trim()) {
 		try {
@@ -105,5 +105,31 @@ export function needsText(custom: string, important: string[]): string | undefin
 		}
 	}
 	if (important.length) base = { ...base, important }
+	for (const [key, text] of [["must", mustGroups], ["should", shouldGroups]] as const) {
+		const groups = groupLists(text)
+		if (groups === null) return null
+		if (groups.length === 0) continue
+		const req = typeof base[key] === "object" && base[key] !== null ? base[key] as Record<string, unknown> : {}
+		base = { ...base, [key]: { ...req, groups } }
+	}
 	return Object.keys(base).length ? JSON.stringify(base) : undefined
+}
+
+/** A group name (PLANUNG GZ7): letters, digits and `_ . : / -`, 1–128 characters. */
+const GROUP_NAME = /^[A-Za-z0-9_.:/-]{1,128}$/
+
+/**
+ * Groups as typed in a field (4e.6): comma = one of them, semicolon = and, e.g.
+ * `zone:ch, zone:eu; org:klinik-nord` → `[["zone:ch", "zone:eu"], ["org:klinik-nord"]]`.
+ * Empty → `[]`; a name against GZ7 or more than 8 lists or 16 names → `null`.
+ */
+export function groupLists(text: string): string[][] | null {
+	const lists = text.split(";").map((l) => l.split(",").map((x) => x.trim()).filter((x) => x)).filter((l) => l.length)
+	if (lists.length > 8 || lists.flat().length > 16) return null
+	return lists.every((l) => l.every((x) => GROUP_NAME.test(x))) ? lists : null
+}
+
+/** The zones among groups (`zone:ch` → `ch`), e.g. from `admin.status.groups` or a candidate. */
+export function zonesOf(groups: unknown): string[] {
+	return Array.isArray(groups) ? groups.filter((g): g is string => typeof g === "string" && g.startsWith("zone:")).map((g) => g.slice(5)) : []
 }

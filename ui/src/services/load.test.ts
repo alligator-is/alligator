@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { freeText, levelOf, loadFromAnswer, needsText, usageOf, usedParts, type LoadInfo } from "./load.ts"
+import { freeText, groupLists, levelOf, loadFromAnswer, needsText, usageOf, usedParts, zonesOf, type LoadInfo } from "./load.ts"
 
 const load = (o: Partial<LoadInfo>): LoadInfo => ({ cpu: null, ram: null, net: null, gpu: null, vram: null, open: 0, max: 64, ...o })
 
@@ -49,4 +49,17 @@ test("needs from the own JSON and the toggles", () => {
 	assert.equal(needsText('{"important": ["cpu"]}', ["net"]), '{"important":["net"]}')
 	assert.equal(needsText("[1]", []), null)
 	assert.equal(needsText("{nope", ["cpu"]), null)
+})
+
+test("groups and zones in the needs (4e.6)", () => {
+	assert.deepEqual(groupLists(""), [])
+	assert.deepEqual(groupLists(" zone:ch, zone:li ; org:klinik-nord "), [["zone:ch", "zone:li"], ["org:klinik-nord"]])
+	assert.equal(groupLists("zone ch"), null, "space in a name")
+	assert.equal(groupLists("a;b;c;d;e;f;g;h;i"), null, "9 lists")
+	assert.equal(groupLists(Array.from({ length: 17 }, (_, i) => `g${i}`).join(",")), null, "17 names")
+	assert.equal(needsText("", [], "zone:ch, zone:li"), '{"must":{"groups":[["zone:ch","zone:li"]]}}')
+	assert.equal(needsText('{"must": {"ram": 4096}}', [], "zone:ch", "zone:eu"), '{"must":{"ram":4096,"groups":[["zone:ch"]]},"should":{"groups":[["zone:eu"]]}}')
+	assert.equal(needsText("", [], "zone ch"), null)
+	assert.deepEqual(zonesOf(["org:x", "zone:ch", "zone:eu"]), ["ch", "eu"])
+	assert.deepEqual(zonesOf(undefined), [])
 })
