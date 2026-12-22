@@ -4620,3 +4620,18 @@ Aufrufer finden die ID über das Manifest, Tokens nennen Namen (`right`, `right_
 
 Gilt auch für die eigenen `admin.*`/`node.*`-Methoden (die Präfixe bleiben, siehe
 Entscheidung 2026-12-21; es geht nur um die Namen dahinter).
+
+### GR1 Gruppen eines einzelnen Peers ändern, ohne Handarbeit (offen, 2026-12-22)
+
+**Befund:** Was eine Gruppe darf, ändert `admin.groups.set` sofort für alle Mitglieder,
+ohne neue Tokens. Wer aber in welcher Gruppe ist, steht im Token. Einen einzelnen Peer
+aus einer Gruppe nehmen oder ihm eine dazugeben heißt heute: Token widerrufen
+(`admin.invites.revoke` bzw. `admin.revocations.put`) und ein neues ausstellen und
+übergeben. `node.invite.renew` gibt immer dieselben Gruppen wie bisher.
+
+**Vorschlag:** `admin.invites.regroup [id, peer-id, [* name]]` ändert die Gruppen einer
+Einlösung im Datensatz und widerruft das laufende Token sofort. Der Peer bekommt beim
+nächsten `node.invite.renew` (auch wenn noch nicht fällig, weil sein Token widerrufen
+ist) ein Token mit den neuen Gruppen; bis dahin ist er ohne diese Rechte. Optional
+meldet A dem Peer über eine offene Verbindung, dass er erneuern soll. Für Tokens ohne
+Einladung bleibt es beim Widerrufen und neu Ausstellen.
