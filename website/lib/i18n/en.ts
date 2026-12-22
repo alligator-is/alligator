@@ -166,7 +166,7 @@ export const en = {
 			cli: "The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):",
 			ts: "Node.js 24.12 or newer and the TypeScript library. Before the first release, clone the repository once; in your project, `npm install /path/to/alligator/js` then links it (`/path/to/alligator` is the folder of the clone):",
 			go: "Go 1.27 or newer. `go get alligator.is/go` already works: it takes the module from the repository.",
-			rust: "Rust 1.85 or newer. Before the first release, `cargo add` takes the crate from the repository.",
+			rust: "Rust 1.89 or newer. Before the first release, `cargo add` takes the crate from the repository.",
 		},
 		terminals: "Commands run in a terminal; the label of each block says in which one (Terminal 1 runs the node, Terminal 2 talks to it). On Windows use PowerShell; in Git Bash run `export MSYS_NO_PATHCONV=1` first, otherwise it turns addresses like `/ip4/…` into file paths. `root init` asks for a passphrase that encrypts the root key; scripts can set it in `ALLIGATOR_PASSPHRASE`. The command speaks German on German systems and English everywhere else; the outputs here are English, `--lang en` or `ALLIGATOR_LANG=en` gives the same.",
 		steps: "Step by step",
@@ -291,7 +291,7 @@ export const en = {
 				title: "Methods in Rust",
 				summary: "A node in Rust on Tokio with your own methods and error codes, called by the command and tested with cargo test.",
 				intro: "In Rust your program is the node: the crate alligator-is (in code `alligator`) loads node.json and offers your methods with async handlers.",
-				needs: ["The command `alligator`.", "Rust 1.85 or newer."],
+				needs: ["The command `alligator`.", "Rust 1.89 or newer."],
 				steps: [
 					{
 						title: "Create a project",

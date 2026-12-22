@@ -166,7 +166,7 @@ export const de: Dict = {
 			cli: "Den Befehl `alligator`. Vor der ersten Veröffentlichung baust du ihn aus dem Repository (braucht Rust und dauert ein paar Minuten):",
 			ts: "Node.js 24.12 oder neuer und die TypeScript-Bibliothek. Vor der ersten Veröffentlichung klonst du das Repository einmal; in deinem Projekt verknüpft `npm install /pfad/zu/alligator/js` sie dann (`/pfad/zu/alligator` ist der Ordner des Klons, in den Befehlen unten `/path/to/alligator`):",
 			go: "Go 1.27 oder neuer. `go get alligator.is/go` geht schon jetzt: Es holt das Modul aus dem Repository.",
-			rust: "Rust 1.85 oder neuer. Vor der ersten Veröffentlichung holt `cargo add` das Crate aus dem Repository.",
+			rust: "Rust 1.89 oder neuer. Vor der ersten Veröffentlichung holt `cargo add` das Crate aus dem Repository.",
 		},
 		terminals: "Befehle laufen in einem Terminal; die Beschriftung jedes Blocks sagt, in welchem (Terminal 1 führt den Knoten aus, Terminal 2 spricht mit ihm). Unter Windows nimmst du PowerShell; in Git Bash zuerst `export MSYS_NO_PATHCONV=1`, sonst macht es aus Adressen wie `/ip4/…` Dateipfade. `root init` fragt nach einer Passphrase, die den Root-Schlüssel verschlüsselt; Skripte setzen sie in `ALLIGATOR_PASSPHRASE`. Der Befehl antwortet auf deutschen Systemen deutsch, sonst englisch; die Ausgaben hier sind englisch, mit `--lang en` oder `ALLIGATOR_LANG=en` bekommst du dieselben (Rückfragen beantwortest du dann mit `y` statt `j`).",
 		steps: "Schritt für Schritt",
@@ -291,7 +291,7 @@ export const de: Dict = {
 				title: "Methoden in Rust",
 				summary: "Ein Knoten in Rust auf Tokio mit eigenen Methoden und Fehlercodes, aufgerufen mit dem Befehl und getestet mit cargo test.",
 				intro: "In Rust ist dein Programm der Knoten: Das Crate alligator-is (im Code `alligator`) lädt node.json und bietet deine Methoden mit asynchronen Handlern an.",
-				needs: ["Den Befehl `alligator`.", "Rust 1.85 oder neuer."],
+				needs: ["Den Befehl `alligator`.", "Rust 1.89 oder neuer."],
 				steps: [
 					{
 						title: "Ein Projekt anlegen",

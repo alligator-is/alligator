@@ -5112,6 +5112,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 | npm | `alligator` (vorher `@alligator/core`) | Die Node.js-Engine heißt `alligator/bin/node`. `"private": true` bleibt bis zur Veröffentlichung, damit nichts aus Versehen hinausgeht. |
 | crates.io | Bibliothek `alligator-is` mit `[lib] name = "alligator"`; Befehl `alligator-is-cli` (bis 0.98 `alligator-cli`; Entscheid des Nutzers 2026-12-22: beide Crates mit dem Präfix `alligator-is`, SPEC 0.99) | Abhängigkeiten mit `package = "alligator-is"`, `version` und `path`; Tests mit `cargo test -p alligator-is` |
 | Lizenzdateien | auch in `js/`, `rust/`, `cli/` | LZ3 |
+| crates.io vorbereitet (2026-12-23) | `repository`, `homepage`, `rust-version`, `readme`, `keywords`, `categories` in beiden Crates; je eine `README.md` für die Seite auf crates.io; `alligator-ui` mit `publish = false` | `rust-version = "1.89"`: so alt dürfen die Abhängigkeiten sein (ml-kem, aes, keccak), geprüft mit `cargo +1.89 check`; die Anleitungen sagten vorher 1.85. Die Tests von `alligator-is` lesen Vektoren aus `spec/` und bleiben deshalb aus dem Paket (`exclude`), ebenso das Beispiel `biscuit_spike`. `cargo publish --workspace --dry-run` baut beide Pakete ohne Fehler (324 KiB bzw. 90 KiB gepackt). Veröffentlichen kann nur der Nutzer: Token im crates.io-Konto, `cargo login`, dann `cargo publish -p alligator-is` und `cargo publish -p alligator-is-cli`; ab der zweiten Version CI1.3. |
 
 **Offen**
 

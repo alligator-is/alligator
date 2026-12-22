@@ -168,7 +168,7 @@ export const es: Dict = {
 			cli: "El comando `alligator`. Antes de la primera versión lo compilas desde el repositorio (necesita Rust; tarda varios minutos):",
 			ts: "Node.js 24.12 o más reciente y la biblioteca de TypeScript. Antes de la primera versión clonas el repositorio una vez; en tu proyecto, `npm install /path/to/alligator/js` la enlaza (`/path/to/alligator` es la carpeta del clon):",
 			go: "Go 1.27 o más reciente. `go get alligator.is/go` ya funciona: toma el módulo del repositorio.",
-			rust: "Rust 1.85 o más reciente. Antes de la primera versión, `cargo add` toma el crate del repositorio.",
+			rust: "Rust 1.89 o más reciente. Antes de la primera versión, `cargo add` toma el crate del repositorio.",
 		},
 		terminals: "Los comandos se ejecutan en un terminal; la etiqueta de cada bloque dice en cuál (el terminal 1 ejecuta el nodo, el terminal 2 habla con él). En Windows usa PowerShell; en Git Bash ejecuta antes `export MSYS_NO_PATHCONV=1`, si no convierte direcciones como `/ip4/…` en rutas de archivo. `root init` pide una frase de contraseña que cifra la clave del root; los scripts pueden ponerla en `ALLIGATOR_PASSPHRASE`. El comando habla alemán en sistemas alemanes e inglés en todos los demás; las salidas que se muestran aquí están en inglés.",
 		steps: "Paso a paso",
@@ -293,7 +293,7 @@ export const es: Dict = {
 				title: "Métodos en Rust",
 				summary: "Un nodo en Rust sobre Tokio con métodos y códigos de error propios, llamado con el comando y probado con cargo test.",
 				intro: "En Rust tu programa es el nodo: el crate alligator-is (en el código `alligator`) carga node.json y ofrece tus métodos con handlers asíncronos.",
-				needs: ["El comando `alligator`.", "Rust 1.85 o más reciente."],
+				needs: ["El comando `alligator`.", "Rust 1.89 o más reciente."],
 				steps: [
 					{
 						title: "Crear un proyecto",

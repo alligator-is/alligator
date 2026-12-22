@@ -3,7 +3,13 @@ name = "alligator-is-cli"
 version = "2.0.0-alpha.0"
 edition = "2024"
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
 description = "The command alligator: nodes, roots, tokens and tickets for Alligator v2"
+readme = "README.md"
+keywords = ["rpc", "p2p", "cli", "post-quantum", "biscuit"]
+categories = ["command-line-utilities", "network-programming"]
 
 [[bin]]
 name = "alligator"

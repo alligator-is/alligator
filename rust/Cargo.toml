@@ -3,7 +3,15 @@ name = "alligator-is"
 version = "2.0.0-alpha.0"
 edition = "2024"
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
 description = "Alligator v2: secure peer-to-peer RPC with Noise, ML-KEM and Biscuit rights (library)"
+readme = "README.md"
+keywords = ["rpc", "p2p", "noise", "post-quantum", "biscuit"]
+categories = ["network-programming", "cryptography", "asynchronous"]
+# the tests read test vectors from spec/ outside this folder; the spike is no example to copy
+exclude = ["tests/", "examples/biscuit_spike.rs"]
 
 # the crate is published as alligator-is (alligator is taken on crates.io); in code it stays `alligator`
 [lib]

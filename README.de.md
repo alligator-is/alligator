@@ -516,3 +516,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   was nie eingecheckt werden darf, in fünf Sprachen. Jeder Schritt lief gegen den aktuellen Code;
   das Browser-Beispiel ist englisch und im Browser geprüft. Die Befunde dabei stehen in
   PLANUNG unter BA (u. a. BA1: das npm-Paket muss JavaScript statt `.ts` ausliefern).
+- crates.io vorbereitet (PLANUNG PUB1): Beide Crates haben Repository, Website, eine eigene
+  README und Rust 1.89 als Mindestversion (so alt dürfen die Abhängigkeiten sein, geprüft); die
+  App bleibt mit `publish = false` draußen. Ein Probelauf von `cargo publish` baut beide
+  Pakete fehlerfrei. Hochgeladen ist nichts.

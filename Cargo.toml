@@ -10,6 +10,10 @@ resolver = "3"
 # Code: MIT OR Apache-2.0 at your option (LICENSE-MIT, LICENSE-APACHE)
 [workspace.package]
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/alligator-is/alligator"
+homepage = "https://alligator.is"
+# the oldest Rust the dependencies allow (ml-kem, aes, keccak)
+rust-version = "1.89"
 
 # Argon2id for root files is slow without optimization (also in tests)
 [profile.dev.package.argon2]
