@@ -4,6 +4,7 @@
 mod args;
 mod cli;
 mod i18n;
+mod invite;
 mod messages;
 mod node;
 mod passphrase;

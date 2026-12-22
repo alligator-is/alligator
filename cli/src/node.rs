@@ -165,7 +165,7 @@ fn target_from_args(a: &Args, io: &Io) -> R<Option<Target>> {
 }
 
 /// Local target from a node.json (named pipe or Unix socket, without token).
-fn local_target(node: String, a: &Args, io: &Io) -> R<Target> {
+pub(crate) fn local_target(node: String, a: &Args, io: &Io) -> R<Target> {
     {
         let file = io.path(&node);
         let n = load_node_config(&file).map_err(text)?;
@@ -220,7 +220,7 @@ fn network_target(a: &Args) -> R<Option<Target>> {
     }))
 }
 
-fn target(a: &Args, io: &Io) -> R<Target> {
+pub(crate) fn target(a: &Args, io: &Io) -> R<Target> {
     if let Some(t) = target_from_args(a, io)? {
         return Ok(t);
     }
@@ -236,7 +236,7 @@ fn host_port(s: &str) -> R<(String, u16)> {
 /// Connection to the target with the own identity (`admin.seed`), so that the audit log
 /// recognizes the admin (SPEC 11). Locally it also works without: then with a throwaway
 /// identity.
-async fn open(t: &Target, a: &Args, io: &mut Io) -> R<RpcConn> {
+pub(crate) async fn open(t: &Target, a: &Args, io: &mut Io) -> R<RpcConn> {
     open_with(t, a, io, None).await
 }
 
@@ -336,7 +336,7 @@ pub fn parse_value(s: &str) -> R<Value> {
     parse_arg(s).map_err(text)
 }
 
-fn call_failed(m: &str, e: CallError) -> Fail {
+pub(crate) fn call_failed(m: &str, e: CallError) -> Fail {
     let tail = e.message.map(|x| format!(" {x}")).unwrap_or_default();
     text(format!("{m}: {}{tail}", e.code))
 }
@@ -346,7 +346,7 @@ async fn invoke(c: &RpcConn, m: &str, args: Vec<Value>) -> R<Value> {
     invoke_name(c, m, args).await.map_err(|e| call_failed(m, e))
 }
 
-fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
+pub(crate) fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -355,15 +355,23 @@ fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
 }
 
 /// How long closing waits for frames still queued to go out (SPEC 6.6).
-const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+pub(crate) const CLOSE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Opens the target, runs `f` and closes the connection gracefully.
 fn with_node<F>(a: &Args, io: &mut Io, f: F) -> R<()>
 where
     F: AsyncFnOnce(&RpcConn, &Target, &mut Io) -> R<()>,
 {
+    let t = target(a, io)?;
+    with_target(t, a, io, f)
+}
+
+/// Like `with_node` with a target chosen by the caller (`invite …`, PLANUNG 68.6).
+pub(crate) fn with_target<F>(t: Target, a: &Args, io: &mut Io, f: F) -> R<()>
+where
+    F: AsyncFnOnce(&RpcConn, &Target, &mut Io) -> R<()>,
+{
     block_on(async {
-        let t = target(a, io)?;
         let c = open(&t, a, io).await?;
         let r = f(&c, &t, io).await;
         close_rpc_gracefully(&c, CLOSE_WAIT).await;
@@ -692,7 +700,7 @@ fn roots(a: &Args, io: &mut Io) -> R<()> {
     })
 }
 
-fn texts(v: &[String]) -> Value {
+pub(crate) fn texts(v: &[String]) -> Value {
     Value::Array(v.iter().map(|s| Value::Text(s.clone())).collect())
 }
 

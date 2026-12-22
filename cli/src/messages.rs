@@ -489,9 +489,290 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "too long for a QR code ({count} characters)",
     ),
     (
+        "usageInvite",
+        "invite create [node.json] --group g… | ls | remove <id> | revoke <id> [--peer <peer-id>] | confirm | root | devices | lost <peer-id> | accept <ali1…|Link|Datei> [node.json]",
+        "invite create [node.json] --group g… | ls | remove <id> | revoke <id> [--peer <peer-id>] | confirm | root | devices | lost <peer-id> | accept <ali1…|link|file> [node.json]",
+    ),
+    (
+        "inviteGroupMissing",
+        "--group fehlt: mindestens eine Gruppe aus invite.groups des Knotens",
+        "--group missing: at least one group from the node's invite.groups",
+    ),
+    (
+        "usesArg",
+        "--uses muss eine Zahl von 1 bis 100 sein: {s}",
+        "--uses must be a number from 1 to 100: {s}",
+    ),
+    (
+        "spanArg",
+        "--{name} nicht lesbar: {s} (z. B. 15m, 24h oder 90d)",
+        "cannot read --{name}: {s} (e.g. 15m, 24h or 90d)",
+    ),
+    (
+        "inviteCreated",
+        "Einladung {id}, einlösbar bis {until}, {chars} Zeichen; der Code steht nur in diesem Text, er ist nicht mehr abrufbar",
+        "invitation {id}, redeemable until {until}, {chars} characters; the code is only in this text, it cannot be fetched again",
+    ),
+    (
+        "inviteNoAddress",
+        "Hinweis: Die Einladung enthält keine Adresse, der Knoten kennt keine öffentliche (nur LAN oder 127.0.0.1); so scheitert das Annehmen. Abhilfe: \"announce\" in node.json oder ein Relay (\"relay\": {\"use\": […]})",
+        "note: the invitation contains no address, the node knows no public one (only LAN or 127.0.0.1); accepting it will fail. Remedy: \"announce\" in node.json or a relay (\"relay\": {\"use\": […]})",
+    ),
+    (
+        "inviteLine",
+        "{id}  gruppen={groups} übrig={uses} bis={expires} gültig={valid} flags={flags} überall={anywhere} notiz={label}",
+        "{id}  groups={groups} left={uses} until={expires} valid={valid} flags={flags} anywhere={anywhere} label={label}",
+    ),
+    (
+        "inviteRedeemedLine",
+        "  eingelöst von {peer} am {time}, Token bis {until}, Vergleichszahl {sas}",
+        "  redeemed by {peer} at {time}, token until {until}, comparison number {sas}",
+    ),
+    (
+        "inviteRemoved",
+        "Einladung {id} gelöscht",
+        "invitation {id} deleted",
+    ),
+    (
+        "inviteRevoked",
+        "Einladung {id}: {n} Widerrufseinträge, wirken sofort",
+        "invitation {id}: {n} revocation entries, effective at once",
+    ),
+    (
+        "inviteRootHint",
+        "Bei einem anderen Knoten eintragen: alligator node roots add {id}{key} --group <gruppe>…",
+        "Add it at another node: alligator node roots add {id}{key} --group <group>…",
+    ),
+    (
+        "deviceLine",
+        "{peer}  root={root} verloren={lost} wartend={waiting}",
+        "{peer}  root={root} lost={lost} waiting={waiting}",
+    ),
+    ("confirmPrompt", "Annehmen? [j/n]", "Accept? [y/n]"),
+    (
+        "lostPrompt",
+        "Als verloren melden? [j/n]",
+        "Report it as lost? [y/n]",
+    ),
+    (
+        "confirmWatching",
+        "Warte auf Einlösungen, die eine Bestätigung brauchen; beenden mit Strg+C oder Ende der Eingabe",
+        "Waiting for redemptions that need a confirmation; stop with Ctrl+C or end of input",
+    ),
+    (
+        "pendingLine",
+        "Peer {peer} möchte die Einladung „{label}“ einlösen: Gruppen {groups}, Vergleichszahl {sas} (muss beim Peer gleich sein)",
+        "peer {peer} wants to redeem the invitation “{label}”: groups {groups}, comparison number {sas} (must be the same at the peer)",
+    ),
+    (
+        "pendingGone",
+        "{id}: wartet nicht mehr (anderswo entschieden, abgelaufen oder Verbindung weg)",
+        "{id}: no longer waiting (decided elsewhere, timed out or connection gone)",
+    ),
+    (
+        "pendingAccepted",
+        "{id}: {peer} angenommen",
+        "{id}: {peer} accepted",
+    ),
+    (
+        "pendingDeclined",
+        "{id}: {peer} abgelehnt",
+        "{id}: {peer} declined",
+    ),
+    (
+        "lostQuestion",
+        "{peer} als verloren melden? Sein Root wird entfernt, alle seine Einlösungen widerrufen, deine anderen Geräte und deine Kontakte werden benachrichtigt. Das lässt sich nicht rückgängig machen.",
+        "Report {peer} as lost? Its root is removed, all its redemptions are revoked, your other devices and your contacts are notified. This cannot be undone.",
+    ),
+    (
+        "lostDone",
+        "{peer} als verloren gemeldet: {n} Widerrufseinträge",
+        "{peer} reported lost: {n} revocation entries",
+    ),
+    (
+        "lostDeviceReached",
+        "  Gerät {peer}: benachrichtigt",
+        "  device {peer}: notified",
+    ),
+    (
+        "lostDeviceWaiting",
+        "  Gerät {peer}: noch nicht erreicht, {n} Meldungen warten (gehen beim nächsten Kontakt hinaus)",
+        "  device {peer}: not reached yet, {n} messages waiting (sent at the next contact)",
+    ),
+    (
+        "lostDeviceLost",
+        "  Gerät {peer}: auch verloren",
+        "  device {peer}: lost as well",
+    ),
+    (
+        "lostContactsReached",
+        "  Kontakte: alle benachrichtigt",
+        "  contacts: all notified",
+    ),
+    (
+        "lostContactsWaiting",
+        "  Kontakte: {n} Meldungen warten noch (gehen beim nächsten Kontakt hinaus)",
+        "  contacts: {n} messages still waiting (sent at the next contact)",
+    ),
+    (
+        "inviteOtherProfile",
+        "Einladung aus dem Profil {theirs}, dieser Knoten hat das Profil {ours}: beide brauchen dasselbe Profil",
+        "invitation from profile {theirs}, this node has profile {ours}: both need the same profile",
+    ),
+    (
+        "inviteOtherNet",
+        "Einladung für ein anderes Netz: ihr appKey ist nicht der dieses Knotens",
+        "invitation for another network: its appKey is not this node's",
+    ),
+    (
+        "inviteExpired",
+        "Einladung abgelaufen am {date}: eine neue holen",
+        "invitation expired on {date}: get a new one",
+    ),
+    (
+        "acceptDialing",
+        "Verbinde mit dem Einladenden {peer} …",
+        "Connecting to the inviting node {peer} …",
+    ),
+    (
+        "acceptWaitConfirm",
+        "Der Einladende bestätigt jede Einlösung: Vergleichszahl {sas}, sie muss dort gleich sein (höchstens 2 Minuten)",
+        "The inviting node confirms each redemption: comparison number {sas}, it must be the same there (at most 2 minutes)",
+    ),
+    (
+        "inviteAccepted",
+        "Einladung angenommen; das Token liegt in held/",
+        "invitation accepted; the token is in held/",
+    ),
+    (
+        "inviteBackSent",
+        "Gegen-Token an den Einladenden geschickt: er darf die eigenen Gruppen hier aufrufen",
+        "counter-token sent to the inviting node: it may call your own groups here",
+    ),
+    (
+        "inviteDevice",
+        "Jetzt ein eigenes Gerät des Einladenden: die Einladungs-Roots sind getauscht",
+        "now an own device of the inviting node: the invitation roots are exchanged",
+    ),
+    ("acceptFrom", "von             {v}", "from            {v}"),
+    ("acceptGroups", "gruppen         {v}", "groups          {v}"),
+    ("acceptUntil", "ablauf          {v}", "expiry          {v}"),
+    ("acceptSas", "vergleichszahl  {v}", "comparison      {v}"),
+    ("acceptRef", "token-ref       {v}", "token-ref       {v}"),
+    (
+        "acceptOffline",
+        "Knoten läuft nicht: nehme die Einladung mit der Identität aus {path} an",
+        "node not running: accepting the invitation with the identity from {path}",
+    ),
+    (
+        "inviteInvalid",
+        "keine gültige Einladung ({text}): Text ali1…, Link oder Datei angeben",
+        "not a valid invitation ({text}): give the text ali1…, a link or a file",
+    ),
+    (
+        "inviteArgMissing",
+        "Einladung fehlt: invite accept <ali1…|Link|Datei> [node.json]",
+        "invitation missing: invite accept <ali1…|link|file> [node.json]",
+    ),
+    (
+        "inviteInitConflict",
+        "mit --invite kommen appKey und Profil aus der Einladung: --app-key und --profile weglassen",
+        "with --invite the appKey and profile come from the invitation: leave out --app-key and --profile",
+    ),
+    (
+        "inviteNoNet",
+        "die Einladung enthält keinen appKey: beim Einladenden mit --net (oder --device) erstellen lassen, oder node init --app-key … und danach invite accept",
+        "the invitation contains no appKey: have it created with --net (or --device), or run node init --app-key … and then invite accept",
+    ),
+    (
+        "initAcceptFailed",
+        "Knoten angelegt, Einladung aber nicht angenommen: {why}; erneut mit: alligator invite accept <einladung> {path}",
+        "node created, but the invitation was not accepted: {why}; try again with: alligator invite accept <invitation> {path}",
+    ),
+    (
+        "inviteRefused",
+        "Einladung abgelehnt: Der Code ist falsch, abgelaufen, schon benutzt oder die Einlösung wurde nicht bestätigt (declined); den Grund nennt nur das Audit-Log des Einladenden",
+        "invitation refused: the code is wrong, expired, already used, or the redemption was declined; only the inviting node's audit log names the reason",
+    ),
+    (
+        "inviteTooMany",
+        "zu viele Versuche beim Einladenden (falsche Codes werden gebremst): in 10 Minuten noch einmal",
+        "too many attempts at the inviting node (wrong codes are slowed down): try again in 10 minutes",
+    ),
+    (
+        "inviteUnreachable",
+        "Einladender nicht erreichbar: Er läuft nicht, die Adressen der Einladung stimmen nicht mehr, oder er gehört zu einem anderen Netz (anderer appKey); eine neue Einladung holen",
+        "inviting node unreachable: it is not running, the addresses in the invitation are outdated, or it belongs to another network (other appKey); get a new invitation",
+    ),
+    (
+        "inviteCannotDial",
+        "dieser Knoten kann nicht selbst wählen (Programm ohne eigenes Wählen); mit „alligator run“ starten oder bei gestopptem Knoten annehmen",
+        "this node cannot dial itself (program without own dialing); start it with “alligator run” or accept while it is stopped",
+    ),
+    (
+        "invitesOff",
+        "Einladungen sind aus: invite fehlt in node.json (z. B. \"invite\": {\"groups\": [\"chat\"]}); nötig zum Einladen, für --back-group und für Geräte-Einladungen",
+        "invitations are off: invite is missing in node.json (e.g. \"invite\": {\"groups\": [\"chat\"]}); needed to invite, for --back-group and for device invitations",
+    ),
+    (
+        "inviteRedeemed",
+        "Einladung schon eingelöst und Tokens noch gültig: mit „invite revoke <id>“ widerrufen",
+        "invitation already redeemed and tokens still valid: revoke it with “invite revoke <id>”",
+    ),
+    (
+        "inviteDeviceNeedsBack",
+        "eine Geräte-Einladung braucht ein Gegen-Token: der annehmende Knoten braucht invite in node.json",
+        "a device invitation needs a counter-token: the accepting node needs invite in node.json",
+    ),
+    (
+        "deviceAlreadyLost",
+        "dieses Gerät ist schon als verloren gemeldet",
+        "this device is already reported lost",
+    ),
+    (
+        "deviceUnknown",
+        "kein eigenes Gerät dieses Knotens (Liste mit „invite devices“)",
+        "not an own device of this node (list with “invite devices”)",
+    ),
+    (
+        "inviteUnknown",
+        "unbekannte Einladung (Liste mit „invite ls“)",
+        "unknown invitation (list with “invite ls”)",
+    ),
+    (
+        "inviteNotRedeemedBy",
+        "dieser Peer hat die Einladung nicht eingelöst",
+        "this peer did not redeem the invitation",
+    ),
+    (
+        "inviteNotWaiting",
+        "keine wartende Einlösung dazu (schon entschieden oder abgelaufen)",
+        "no waiting redemption for it (already decided or timed out)",
+    ),
+    (
+        "inviteNotOffered",
+        "der Einladende nimmt keine Einladungen an (kein invite in seiner node.json) oder kennt die Methode nicht: {text}",
+        "the inviting node does not take invitations (no invite in its node.json) or does not know the method: {text}",
+    ),
+    (
+        "inviteBadAnswer",
+        "ungültige Antwort des Einladenden auf $invite",
+        "invalid answer of the inviting node to $invite",
+    ),
+    (
+        "inviteTokenRejected",
+        "Token der Einladung abgelehnt: {reason} (Uhr, Profil oder ein fremder Knoten?)",
+        "token of the invitation rejected: {reason} (clock, profile or a foreign node?)",
+    ),
+    (
+        "inviteGroupScope",
+        "{path}: Gruppe steht nicht in invite.groups des Knotens",
+        "{path}: group is not in the node's invite.groups",
+    ),
+    (
         "help",
-        "alligator – Knoten, Roots, Tokens und Tickets für Alligator v2\n\n  run [node.json] [--engine rust|node|go] [--program datei] [--module datei.ts]…\n        Knoten aus node.json starten, mit Admin-API; rust (Standard) im Prozess,\n        node mit den Funktionen und Streams der Module (jedes exportiert „methods“),\n        go mit alligator-node oder eigenem Programm; beenden mit Strg+C\n\n  ui [--program datei]\n        Oberfläche starten (App alligator-ui neben diesem Programm); verwaltet Knoten\n        auf diesem Rechner und über das Netz, Schlüssel bleiben in der App\n\n  root init [--pq | --classic] [--file root.root]\n        Root-Schlüssel erzeugen; die Datei ist mit einer Passphrase verschlüsselt,\n        daneben <datei>.id mit der öffentlichen Root-ID\n  root show [--file root.root]\n        Root-ID und Profil anzeigen (braucht die Passphrase)\n\n  token issue <peer-id> [--right m]… [--prefix p.]… [--group g]… [--expires 90d] [--out datei]\n        Token für einen Peer ausstellen (höchstens {days} Tage; im Profil pq mit Siegel)\n  token show <datei> [--root <root-id|datei.id>]\n        Token prüfen und anzeigen: Blöcke, Ablauf, Siegel, Revocation-IDs\n  token attenuate <datei> [--only m | --only p.]… [--expires 1d] [--out datei] [--root …]\n        eingeschränkte Kopie erzeugen (braucht keinen Root-Schlüssel)\n  token revoke <datei|revocation-id> [--block n] [--until datum] [--out datei] [--file root.root]\n        Widerruf signieren; er wird in <root-datei>.revocations gesammelt\n\n  release sign --version 1.2.3 --installer [ziel=]datei… [--base-url http://…/] [--notes t] [--out update.cbor]\n        Update der App mit dem Release-Root signieren (ziel z. B. windows-x86_64)\n  release show <update.cbor> --trust update-trust.json | --root <id> [--pq-key hex|datei]\n        Update prüfen und anzeigen\n  release trust [--file root.root] [--out update-trust.json]\n        Vertrauensanker des Release-Roots für die App schreiben\n\n  ticket create [node.json] [--addr /ip4/203.0.113.7/tcp/4100]… [--static-ek] [--qr [--light]] [--out datei]\n        Ticket (alg1…) eines Knotens zum Teilen; ohne --addr die Listen-Adressen außer 0.0.0.0/::\n  ticket show <ticket|datei> [--qr [--light]]\n        Ticket prüfen und anzeigen; --qr als QR-Code im Terminal (--light für helle Terminals)\n\n  node init --app-key k [--profile pq|classic] [--listen /ip4/0.0.0.0/tcp/4100]… [--root <root-id|datei.id>]… [--dir .]\n        node.seed, node.json und access.datalog für einen Knoten anlegen (überschreibt nichts)\n  node check [node.json]\n        Konfiguration mit Seed und access.datalog prüfen; alle Fehler auf einmal\n\n  Laufender Knoten (Admin-API, SPEC 11.1). Ziel: --node node.json (lokal, ohne Token)\n  oder --peer <peer-id> --addr host:port --token datei… --app-key k [--profile classic]\n  (über das Netz mit der eigenen Identität admin.seed); ohne Ziel das aus „node connect“.\n  node whoami                    eigene Peer-ID (legt admin.seed an), für „token issue“\n  node connect <ziel>            Ziel prüfen und in admin.target.json merken\n  node status | peers [--live] | log [--since 1h] [--live]\n  node roots ls | add <root-id|datei.id> [--pq-key hex|datei] [--prefix p]… [--group g]… | remove <root-id>\n  node roots scope <root-id> [--prefix p]… [--group g]… | --all\n                                 Bereich eines Roots: nur diese Methoden-Präfixe und Gruppen\n                                 gelten; ohne Bereich (--all) kann ein Root alle Rechte vergeben\n  node groups ls | set <name> [--right m]… [--prefix p.]… | remove <name>\n  node tokens ls | put <datei> | remove <token-ref>\n  node revocations put <datei.rev>\n  node config get | set schlüssel=wert…   (z. B. mode=open limits.admissionS=5)\n  node privacy export | delete <peer-id>   Auskunft bzw. Löschung (SPEC 14.4)\n  node methods [--schema]        Funktionen und Streams des Knotens mit Art und Beschreibung\n                                 (--schema: dazu args, input, item, result aus $describe)\n  node call <methode> [arg…]     Argumente als JSON, hex:… für Bytes, sonst Text; je nach Art:\n                                 Aufruf zeigt das Ergebnis, Notify nichts, Source die Items\n                                 als Zeilen (--out datei: Bytes in die Datei), Sink und Duplex\n                                 senden --in datei (Bytes in Stücken) oder je Zeile der Eingabe\n                                 ein Item (Ende mit Strg+Z bzw. Strg+D); danach das Ergebnis\n  node call <methode> [arg…] --balance [--node n.json]… [--target t.json]…\n        [--mode cost|roundRobin|key] [--key k] [--needs json] [--idempotent] [--repeat n]\n        [--group a,b]… [--root <root-id|datei.id>]… [--trust-groups-from <root-id|datei.id>]…\n                                 verteilt über mehrere Knoten (SPEC 13.5); --group: Komma = eine\n                                 davon, mehrfach = und, belegt mit Tokens eines --root bzw. eines\n                                 Roots der --node-Dateien; --candidates zeigt die Rangfolge\n                                 statt aufzurufen\n\nPassphrase: ALLIGATOR_PASSPHRASE oder Eingabe im Terminal.\nSprache: Systemsprache (de* = Deutsch, sonst Englisch); ändern mit --lang de|en oder ALLIGATOR_LANG.",
-        "alligator – nodes, roots, tokens and tickets for Alligator v2\n\n  run [node.json] [--engine rust|node|go] [--program file] [--module file.ts]…\n        start a node from node.json with the admin API; rust (default) in this process,\n        node with the functions and streams of the modules (each exports “methods”),\n        go with alligator-node or an own program; stop with Ctrl+C\n\n  ui [--program file]\n        start the app (alligator-ui next to this program); manages nodes on this\n        computer and over the network, keys stay in the app\n\n  root init [--pq | --classic] [--file root.root]\n        create a root key; the file is encrypted with a passphrase,\n        next to it <file>.id with the public root ID\n  root show [--file root.root]\n        show root ID and profile (needs the passphrase)\n\n  token issue <peer-id> [--right m]… [--prefix p.]… [--group g]… [--expires 90d] [--out file]\n        issue a token for a peer (at most {days} days; in profile pq with a seal)\n  token show <file> [--root <root-id|file.id>]\n        check and show a token: blocks, expiry, seal, revocation IDs\n  token attenuate <file> [--only m | --only p.]… [--expires 1d] [--out file] [--root …]\n        create a restricted copy (needs no root key)\n  token revoke <file|revocation-id> [--block n] [--until date] [--out file] [--file root.root]\n        sign a revocation; it is collected in <root-file>.revocations\n\n  release sign --version 1.2.3 --installer [target=]file… [--base-url http://…/] [--notes t] [--out update.cbor]\n        sign an update of the app with the release root (target e.g. windows-x86_64)\n  release show <update.cbor> --trust update-trust.json | --root <id> [--pq-key hex|file]\n        check and show an update\n  release trust [--file root.root] [--out update-trust.json]\n        write the release root's trust anchor for the app\n\n  ticket create [node.json] [--addr /ip4/203.0.113.7/tcp/4100]… [--static-ek] [--qr [--light]] [--out file]\n        a node's ticket (alg1…) for sharing; without --addr the listen addresses except 0.0.0.0/::\n  ticket show <ticket|file> [--qr [--light]]\n        check and show a ticket; --qr as a QR code in the terminal (--light for light terminals)\n\n  node init --app-key k [--profile pq|classic] [--listen /ip4/0.0.0.0/tcp/4100]… [--root <root-id|file.id>]… [--dir .]\n        create node.seed, node.json and access.datalog for a node (overwrites nothing)\n  node check [node.json]\n        check the configuration with seed and access.datalog; all errors at once\n\n  Running node (admin API, SPEC 11.1). Target: --node node.json (local, without token)\n  or --peer <peer-id> --addr host:port --token file… --app-key k [--profile classic]\n  (over the network with the own identity admin.seed); without a target the one from “node connect”.\n  node whoami                    own peer ID (creates admin.seed), for “token issue”\n  node connect <target>          check the target and remember it in admin.target.json\n  node status | peers [--live] | log [--since 1h] [--live]\n  node roots ls | add <root-id|file.id> [--pq-key hex|file] [--prefix p]… [--group g]… | remove <root-id>\n  node roots scope <root-id> [--prefix p]… [--group g]… | --all\n                                 scope of a root: only these method prefixes and groups count;\n                                 without a scope (--all) a root can grant all rights\n  node groups ls | set <name> [--right m]… [--prefix p.]… | remove <name>\n  node tokens ls | put <file> | remove <token-ref>\n  node revocations put <file.rev>\n  node config get | set key=value…   (e.g. mode=open limits.admissionS=5)\n  node privacy export | delete <peer-id>   export or deletion (SPEC 14.4)\n  node methods [--schema]        functions and streams of the node with kind and description\n                                 (--schema: plus args, input, item, result from $describe)\n  node call <method> [arg…]      arguments as JSON, hex:… for bytes, otherwise text; by kind:\n                                 a call shows the result, notify nothing, a source its items\n                                 as lines (--out file: bytes into the file), sink and duplex\n                                 send --in file (bytes in pieces) or one item per input line\n                                 (end with Ctrl+Z or Ctrl+D); then the result\n  node call <method> [arg…] --balance [--node n.json]… [--target t.json]…\n        [--mode cost|roundRobin|key] [--key k] [--needs json] [--idempotent] [--repeat n]\n        [--group a,b]… [--root <root-id|file.id>]… [--trust-groups-from <root-id|file.id>]…\n                                 distributed over several nodes (SPEC 13.5); --group: comma = one\n                                 of them, repeated = and, proven with tokens of a --root or of a\n                                 root of the --node files; --candidates shows the ranking instead\n                                 of calling\n\nPassphrase: ALLIGATOR_PASSPHRASE or input in the terminal.\nLanguage: system language (de* = German, otherwise English); change with --lang de|en or ALLIGATOR_LANG.",
+        "alligator – Knoten, Roots, Tokens und Tickets für Alligator v2\n\n  run [node.json] [--engine rust|node|go] [--program datei] [--module datei.ts]…\n        Knoten aus node.json starten, mit Admin-API; rust (Standard) im Prozess,\n        node mit den Funktionen und Streams der Module (jedes exportiert „methods“),\n        go mit alligator-node oder eigenem Programm; beenden mit Strg+C\n\n  ui [--program datei]\n        Oberfläche starten (App alligator-ui neben diesem Programm); verwaltet Knoten\n        auf diesem Rechner und über das Netz, Schlüssel bleiben in der App\n\n  root init [--pq | --classic] [--file root.root]\n        Root-Schlüssel erzeugen; die Datei ist mit einer Passphrase verschlüsselt,\n        daneben <datei>.id mit der öffentlichen Root-ID\n  root show [--file root.root]\n        Root-ID und Profil anzeigen (braucht die Passphrase)\n\n  token issue <peer-id> [--right m]… [--prefix p.]… [--group g]… [--expires 90d] [--out datei]\n        Token für einen Peer ausstellen (höchstens {days} Tage; im Profil pq mit Siegel)\n  token show <datei> [--root <root-id|datei.id>]\n        Token prüfen und anzeigen: Blöcke, Ablauf, Siegel, Revocation-IDs\n  token attenuate <datei> [--only m | --only p.]… [--expires 1d] [--out datei] [--root …]\n        eingeschränkte Kopie erzeugen (braucht keinen Root-Schlüssel)\n  token revoke <datei|revocation-id> [--block n] [--until datum] [--out datei] [--file root.root]\n        Widerruf signieren; er wird in <root-datei>.revocations gesammelt\n\n  release sign --version 1.2.3 --installer [ziel=]datei… [--base-url http://…/] [--notes t] [--out update.cbor]\n        Update der App mit dem Release-Root signieren (ziel z. B. windows-x86_64)\n  release show <update.cbor> --trust update-trust.json | --root <id> [--pq-key hex|datei]\n        Update prüfen und anzeigen\n  release trust [--file root.root] [--out update-trust.json]\n        Vertrauensanker des Release-Roots für die App schreiben\n\n  ticket create [node.json] [--addr /ip4/203.0.113.7/tcp/4100]… [--static-ek] [--qr [--light]] [--out datei]\n        Ticket (alg1…) eines Knotens zum Teilen; ohne --addr die Listen-Adressen außer 0.0.0.0/::\n  ticket show <ticket|datei> [--qr [--light]]\n        Ticket prüfen und anzeigen; --qr als QR-Code im Terminal (--light für helle Terminals)\n\n  node init --app-key k [--profile pq|classic] [--listen /ip4/0.0.0.0/tcp/4100]… [--root <root-id|datei.id>]… [--dir .]\n        node.seed, node.json und access.datalog für einen Knoten anlegen (überschreibt nichts)\n  node check [node.json]\n        Konfiguration mit Seed und access.datalog prüfen; alle Fehler auf einmal\n  node init --invite <ali1…|link|datei> [--group g]… [--listen …] [--dir .] [--back-group g]…\n        neuer Knoten mit appKey und Profil aus der Einladung (mit --net erstellt), danach annehmen;\n        --group: Gruppen für eigene Einladungen (invite.groups, nötig für eine Geräte-Einladung)\n\n  Laufender Knoten (Admin-API, SPEC 11.1). Ziel: --node node.json (lokal, ohne Token)\n  oder --peer <peer-id> --addr host:port --token datei… --app-key k [--profile classic]\n  (über das Netz mit der eigenen Identität admin.seed); ohne Ziel das aus „node connect“.\n  node whoami                    eigene Peer-ID (legt admin.seed an), für „token issue“\n  node connect <ziel>            Ziel prüfen und in admin.target.json merken\n  node status | peers [--live] | log [--since 1h] [--live]\n  node roots ls | add <root-id|datei.id> [--pq-key hex|datei] [--prefix p]… [--group g]… | remove <root-id>\n  node roots scope <root-id> [--prefix p]… [--group g]… | --all\n                                 Bereich eines Roots: nur diese Methoden-Präfixe und Gruppen\n                                 gelten; ohne Bereich (--all) kann ein Root alle Rechte vergeben\n  node groups ls | set <name> [--right m]… [--prefix p.]… | remove <name>\n  node tokens ls | put <datei> | remove <token-ref>\n  node revocations put <datei.rev>\n  node config get | set schlüssel=wert…   (z. B. mode=open limits.admissionS=5)\n  node privacy export | delete <peer-id>   Auskunft bzw. Löschung (SPEC 14.4)\n  node methods [--schema]        Funktionen und Streams des Knotens mit Art und Beschreibung\n                                 (--schema: dazu args, input, item, result aus $describe)\n  node call <methode> [arg…]     Argumente als JSON, hex:… für Bytes, sonst Text; je nach Art:\n                                 Aufruf zeigt das Ergebnis, Notify nichts, Source die Items\n                                 als Zeilen (--out datei: Bytes in die Datei), Sink und Duplex\n                                 senden --in datei (Bytes in Stücken) oder je Zeile der Eingabe\n                                 ein Item (Ende mit Strg+Z bzw. Strg+D); danach das Ergebnis\n  node call <methode> [arg…] --balance [--node n.json]… [--target t.json]…\n        [--mode cost|roundRobin|key] [--key k] [--needs json] [--idempotent] [--repeat n]\n        [--group a,b]… [--root <root-id|datei.id>]… [--trust-groups-from <root-id|datei.id>]…\n                                 verteilt über mehrere Knoten (SPEC 13.5); --group: Komma = eine\n                                 davon, mehrfach = und, belegt mit Tokens eines --root bzw. eines\n                                 Roots der --node-Dateien; --candidates zeigt die Rangfolge\n                                 statt aufzurufen\n\n  Einladungen (SPEC 2; Admin-API des laufenden Knotens, Ziel wie oben, sonst node.json hier):\n  invite create [node.json] --group g… [--uses 1] [--expires 24h] [--valid 90d] [--confirm]\n        [--mutual] [--net] [--anywhere] [--device] [--label text] [--qr [--light]]\n                                 Einladung ali1… und Link alligator://invite/…; der Code steht nur\n                                 darin; --expires Frist zum Einlösen, --valid Gültigkeit des\n                                 Tokens, --net mit appKey, --device eigenes Gerät einladen\n  invite ls | remove <id> | revoke <id> [--peer <peer-id>]\n                                 Einladungen mit Einlösungen; offene löschen; widerrufen (alle\n                                 oder die eines Peers; --peer meint hier den einlösenden Peer)\n  invite confirm                 wartende Einlösungen live mit Vergleichszahl, Antwort j/n\n  invite root                    Einladungs-Root zum Eintragen bei anderen Knoten\n  invite devices | lost <peer-id> [--yes]\n                                 eigene Geräte; ein Gerät als verloren melden (mit Rückfrage)\n  invite accept <ali1…|link|datei> [node.json] [--back-group g]…\n                                 Einladung annehmen: über den laufenden Knoten, sonst mit der\n                                 Identität aus node.json; zeigt Einladenden, Gruppen, Ablauf und\n                                 Vergleichszahl\n\nPassphrase: ALLIGATOR_PASSPHRASE oder Eingabe im Terminal.\nSprache: Systemsprache (de* = Deutsch, sonst Englisch); ändern mit --lang de|en oder ALLIGATOR_LANG.",
+        "alligator – nodes, roots, tokens and tickets for Alligator v2\n\n  run [node.json] [--engine rust|node|go] [--program file] [--module file.ts]…\n        start a node from node.json with the admin API; rust (default) in this process,\n        node with the functions and streams of the modules (each exports “methods”),\n        go with alligator-node or an own program; stop with Ctrl+C\n\n  ui [--program file]\n        start the app (alligator-ui next to this program); manages nodes on this\n        computer and over the network, keys stay in the app\n\n  root init [--pq | --classic] [--file root.root]\n        create a root key; the file is encrypted with a passphrase,\n        next to it <file>.id with the public root ID\n  root show [--file root.root]\n        show root ID and profile (needs the passphrase)\n\n  token issue <peer-id> [--right m]… [--prefix p.]… [--group g]… [--expires 90d] [--out file]\n        issue a token for a peer (at most {days} days; in profile pq with a seal)\n  token show <file> [--root <root-id|file.id>]\n        check and show a token: blocks, expiry, seal, revocation IDs\n  token attenuate <file> [--only m | --only p.]… [--expires 1d] [--out file] [--root …]\n        create a restricted copy (needs no root key)\n  token revoke <file|revocation-id> [--block n] [--until date] [--out file] [--file root.root]\n        sign a revocation; it is collected in <root-file>.revocations\n\n  release sign --version 1.2.3 --installer [target=]file… [--base-url http://…/] [--notes t] [--out update.cbor]\n        sign an update of the app with the release root (target e.g. windows-x86_64)\n  release show <update.cbor> --trust update-trust.json | --root <id> [--pq-key hex|file]\n        check and show an update\n  release trust [--file root.root] [--out update-trust.json]\n        write the release root's trust anchor for the app\n\n  ticket create [node.json] [--addr /ip4/203.0.113.7/tcp/4100]… [--static-ek] [--qr [--light]] [--out file]\n        a node's ticket (alg1…) for sharing; without --addr the listen addresses except 0.0.0.0/::\n  ticket show <ticket|file> [--qr [--light]]\n        check and show a ticket; --qr as a QR code in the terminal (--light for light terminals)\n\n  node init --app-key k [--profile pq|classic] [--listen /ip4/0.0.0.0/tcp/4100]… [--root <root-id|file.id>]… [--dir .]\n        create node.seed, node.json and access.datalog for a node (overwrites nothing)\n  node check [node.json]\n        check the configuration with seed and access.datalog; all errors at once\n  node init --invite <ali1…|link|file> [--group g]… [--listen …] [--dir .] [--back-group g]…\n        a new node with appKey and profile from the invitation (created with --net), then accept it;\n        --group: groups for own invitations (invite.groups, needed for a device invitation)\n\n  Running node (admin API, SPEC 11.1). Target: --node node.json (local, without token)\n  or --peer <peer-id> --addr host:port --token file… --app-key k [--profile classic]\n  (over the network with the own identity admin.seed); without a target the one from “node connect”.\n  node whoami                    own peer ID (creates admin.seed), for “token issue”\n  node connect <target>          check the target and remember it in admin.target.json\n  node status | peers [--live] | log [--since 1h] [--live]\n  node roots ls | add <root-id|file.id> [--pq-key hex|file] [--prefix p]… [--group g]… | remove <root-id>\n  node roots scope <root-id> [--prefix p]… [--group g]… | --all\n                                 scope of a root: only these method prefixes and groups count;\n                                 without a scope (--all) a root can grant all rights\n  node groups ls | set <name> [--right m]… [--prefix p.]… | remove <name>\n  node tokens ls | put <file> | remove <token-ref>\n  node revocations put <file.rev>\n  node config get | set key=value…   (e.g. mode=open limits.admissionS=5)\n  node privacy export | delete <peer-id>   export or deletion (SPEC 14.4)\n  node methods [--schema]        functions and streams of the node with kind and description\n                                 (--schema: plus args, input, item, result from $describe)\n  node call <method> [arg…]      arguments as JSON, hex:… for bytes, otherwise text; by kind:\n                                 a call shows the result, notify nothing, a source its items\n                                 as lines (--out file: bytes into the file), sink and duplex\n                                 send --in file (bytes in pieces) or one item per input line\n                                 (end with Ctrl+Z or Ctrl+D); then the result\n  node call <method> [arg…] --balance [--node n.json]… [--target t.json]…\n        [--mode cost|roundRobin|key] [--key k] [--needs json] [--idempotent] [--repeat n]\n        [--group a,b]… [--root <root-id|file.id>]… [--trust-groups-from <root-id|file.id>]…\n                                 distributed over several nodes (SPEC 13.5); --group: comma = one\n                                 of them, repeated = and, proven with tokens of a --root or of a\n                                 root of the --node files; --candidates shows the ranking instead\n                                 of calling\n\n  Invitations (SPEC 2; admin API of the running node, target as above, else node.json here):\n  invite create [node.json] --group g… [--uses 1] [--expires 24h] [--valid 90d] [--confirm]\n        [--mutual] [--net] [--anywhere] [--device] [--label text] [--qr [--light]]\n                                 invitation ali1… and link alligator://invite/…; the code is only\n                                 in it; --expires time to redeem, --valid validity of the token,\n                                 --net with appKey, --device invite an own device\n  invite ls | remove <id> | revoke <id> [--peer <peer-id>]\n                                 invitations with redemptions; delete open ones; revoke (all or\n                                 those of one peer; --peer means the redeeming peer here)\n  invite confirm                 waiting redemptions live with comparison number, answer y/n\n  invite root                    invitation root, to add at other nodes\n  invite devices | lost <peer-id> [--yes]\n                                 own devices; report a device as lost (asks first)\n  invite accept <ali1…|link|file> [node.json] [--back-group g]…\n                                 accept an invitation: through the running node, otherwise with\n                                 the identity from node.json; shows inviting node, groups, expiry\n                                 and comparison number\n\nPassphrase: ALLIGATOR_PASSPHRASE or input in the terminal.\nLanguage: system language (de* = German, otherwise English); change with --lang de|en or ALLIGATOR_LANG.",
     ),
     (
         "modulesNodeOnly",

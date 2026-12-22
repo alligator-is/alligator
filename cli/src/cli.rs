@@ -4,13 +4,31 @@ use alligator::config::{NodeInit, config_summary, load_node_config, node_init_js
 
 use crate::args::{Args, flag, many, one, parse_args};
 use crate::i18n::{Lang, R, error_text, fail, msg, text};
+use crate::invite::{accept_new_node, init_from_invite, invite_command};
 use crate::node::node_command;
 use crate::roots::{MAX_DAYS, root_command};
 use crate::run::run_cmd;
 use crate::ticket::{ticket_create, ticket_show};
 use crate::{Io, p, to_hex, write_new};
 
+/// `"invite"` with the groups this node may give out itself (SPEC 11.4), for
+/// `node init --invite … --group g`.
+fn with_invite_groups(json_text: &str, groups: &[String]) -> String {
+    match json_text.strip_suffix("\n}\n") {
+        Some(body) if !groups.is_empty() => format!(
+            "{body},\n  \"invite\": {{\"groups\": {}, \"confirm\": false}}\n}}\n",
+            serde_json::json!(groups)
+        ),
+        _ => json_text.to_string(),
+    }
+}
+
 fn node_init(a: &Args, io: &mut Io) -> R<()> {
+    // node init --invite (PLANUNG 68.6): appKey and profile from the invitation
+    let invite = match one(a, "invite")? {
+        Some(s) => Some(init_from_invite(a, io, &s)?),
+        None => None,
+    };
     let dir = io.path(&one(a, "dir")?.unwrap_or(".".into()));
     let files: Vec<_> = alligator::config::NODE_FILES
         .iter()
@@ -38,19 +56,27 @@ fn node_init(a: &Args, io: &mut Io) -> R<()> {
             }
         })
         .collect();
+    let (app_key, profile) = match &invite {
+        Some((_, _, net, profile)) => (Some(net.clone()), Some(profile.clone())),
+        None => (one(a, "app-key")?, one(a, "profile")?),
+    };
     let init = NodeInit {
-        app_key: one(a, "app-key")?,
-        profile: one(a, "profile")?,
+        app_key,
+        profile,
         listen: many(a, "listen"),
         roots,
     };
-    let json_text = node_init_json(&init).map_err(|issues| {
+    let issues_text = |issues: Vec<alligator::config::ConfigIssue>| {
         let t: Vec<String> = issues
             .iter()
             .map(|x| format!("{}: {}", x.path, x.message))
             .collect();
         text(t.join("; "))
-    })?;
+    };
+    let json_text = node_init_json(&init).map_err(issues_text)?;
+    let json_text = with_invite_groups(&json_text, &many(a, "group"));
+    let raw: serde_json::Value = serde_json::from_str(&json_text).map_err(text)?;
+    alligator::config::check_node_config(&raw).map_err(issues_text)?;
     std::fs::create_dir_all(&dir).map_err(text)?;
     write_new(
         &files[0],
@@ -66,6 +92,9 @@ fn node_init(a: &Args, io: &mut Io) -> R<()> {
     io.err(&msg(io.lang, "nodeCreated", &p!("dir" => dir.display())));
     let loaded = load_node_config(&files[1]).map_err(text)?;
     io.out(&config_summary(&loaded));
+    if let Some((text, inv, _, _)) = &invite {
+        accept_new_node(a, io, &files[1], text, inv)?;
+    }
     Ok(())
 }
 
@@ -117,6 +146,7 @@ fn command(group: &str, cmd: &str) -> Option<Command> {
         ("ticket", "create") => Some(ticket_create),
         ("ticket", "show") => Some(ticket_show),
         ("root" | "token", _) => root_command(group, cmd),
+        ("invite", c) => invite_command(c),
         ("release", c) => crate::release::release_command(c),
         _ => None,
     }

@@ -27,6 +27,12 @@ const FLAGS: &[&str] = &[
     "candidates",
     "idempotent",
     "all",
+    "confirm",
+    "mutual",
+    "device",
+    "net",
+    "anywhere",
+    "yes",
 ];
 
 /// Options with a value; anything else is an error (no silently ignored typos).
@@ -69,6 +75,11 @@ const OPTIONS: &[&str] = &[
     "repeat",
     "in",
     "trust-groups-from",
+    "uses",
+    "valid",
+    "label",
+    "back-group",
+    "invite",
 ];
 
 pub fn parse_args(argv: &[String]) -> R<Args> {
