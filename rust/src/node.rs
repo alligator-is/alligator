@@ -154,7 +154,14 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     .map_err(|e| e.0)?;
     set_admin_remote(&mut az, c.admin_remote);
     let mut roots = n.roots.clone();
-    roots.extend(add_own_root(&mut az, seed));
+    let own = add_own_root(&mut az, seed);
+    // Scopes of restricted roots (PLANUNG BR1); the own key stays unrestricted (BR7).
+    for (id, s) in &n.scopes {
+        if own.as_ref() != Some(id) {
+            crate::authorizer::set_root_scope(&mut az, id, Some(s));
+        }
+    }
+    roots.extend(own);
     // ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the revocations:
     // otherwise stored pq revocations would be dropped at startup.
     let keys_dir = dir.join("roots");

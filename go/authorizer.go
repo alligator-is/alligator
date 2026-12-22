@@ -84,6 +84,36 @@ type azRoot struct {
 	id    []byte
 	key   ed25519.PublicKey
 	pqKey []byte
+	// scope of a restricted root (PLANUNG BR1–BR5), nil = unrestricted; local: local facts with
+	// ScopePolicies(scope), parsed when the scope or access.datalog changes.
+	scope *RootScope
+	local biscuit.ParsedAuthorizer
+}
+
+// ScopePolicies returns the policies for tokens of a root with a scope (PLANUNG BR5): rules over
+// groups only for the groups in the scope, as constants in the policy, one rule each, so that no
+// fact in a token can widen them. Without groups both group rules are left out. Method prefixes
+// are checked in code before (BR4).
+func ScopePolicies(scope RootScope) string {
+	lines := []string{
+		"allow if peer($p), holder($p), method($m), right($m);",
+		"allow if peer($p), holder($p), method($m), right_prefix($x), $m.starts_with($x);",
+	}
+	for _, g := range scope.Groups {
+		lines = append(lines,
+			fmt.Sprintf(`allow if peer($p), holder($p), method($m), group("%s"), group_right("%s", $m);`, g, g),
+			fmt.Sprintf(`allow if peer($p), holder($p), method($m), group("%s"), group_prefix("%s", $x), $m.starts_with($x);`, g, g))
+	}
+	lines = append(lines, "deny if true;")
+	return strings.Join(lines, "\n")
+}
+
+// InScope reports whether a method lies in the scope of a root (PLANUNG BR4, BR6).
+func InScope(scope RootScope, method string) bool {
+	if IsTakeoverMethod(method) {
+		return false
+	}
+	return slices.ContainsFunc(scope.Prefixes, func(p string) bool { return strings.HasPrefix(method, p) })
 }
 
 type storedToken struct {
@@ -123,6 +153,8 @@ type Authorizer struct {
 	strict biscuit.ParsedAuthorizer
 	// adminRemote from node.json: methods under takeover protection over the network (11.1)
 	adminRemote bool
+	// accessCode: canonical text of the local facts, for the policies per scope (PLANUNG BR5).
+	accessCode string
 	// localFacts do not count against limits.Facts (9.2).
 	localFacts int
 	limits     AuthorizerLimits
@@ -161,7 +193,7 @@ func NewAuthorizer(o AuthorizerOptions) (*Authorizer, error) {
 	if err != nil {
 		return nil, err
 	}
-	az := &Authorizer{profile: o.Profile, node: bytes.Clone(o.Node), local: local, strict: strict, adminRemote: o.AdminRemote, localFacts: len(o.Access), limits: DefaultAuthorizerLimits,
+	az := &Authorizer{profile: o.Profile, node: bytes.Clone(o.Node), local: local, strict: strict, adminRemote: o.AdminRemote, accessCode: AccessCode(o.Access), localFacts: len(o.Access), limits: DefaultAuthorizerLimits,
 		revoked: map[string]bool{}, peers: map[string][]*storedToken{}, cache: map[string]decisionEntry{}, groupCache: map[string]groupCacheEntry{}}
 	if o.Limits != nil {
 		az.limits = *o.Limits
@@ -270,9 +302,68 @@ func SetAccess(az *Authorizer, facts []AccessFact) error {
 	}
 	az.mu.Lock()
 	defer az.mu.Unlock()
-	az.local, az.strict, az.localFacts = local, strict, len(facts)
+	az.local, az.strict, az.localFacts, az.accessCode = local, strict, len(facts), AccessCode(facts)
+	for _, r := range az.roots {
+		if r.scope != nil {
+			if r.local, err = parser.FromStringAuthorizer(az.accessCode + "\n" + ScopePolicies(*r.scope)); err != nil {
+				return err
+			}
+		}
+	}
 	az.clearCaches()
 	return nil
+}
+
+// SetRootScope sets the scope of a known root (PLANUNG BR1–BR8); nil = unrestricted. Clears the
+// decision and group caches; loaded tokens stay. false if the root is unknown.
+func SetRootScope(az *Authorizer, id []byte, scope *RootScope) bool {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	for _, r := range az.roots {
+		if !bytes.Equal(r.id, id) {
+			continue
+		}
+		if scope == nil {
+			r.scope, r.local = nil, biscuit.ParsedAuthorizer{}
+		} else {
+			s := RootScope{Prefixes: slices.Clone(scope.Prefixes), Groups: slices.Clone(scope.Groups)}
+			local, err := parser.FromStringAuthorizer(az.accessCode + "\n" + ScopePolicies(s))
+			if err != nil {
+				return false
+			}
+			r.scope, r.local = &s, local
+		}
+		az.clearCaches()
+		return true
+	}
+	return false
+}
+
+// RootScopeOf returns the scope of a root; nil = unrestricted or unknown.
+func RootScopeOf(az *Authorizer, id []byte) *RootScope {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	for _, r := range az.roots {
+		if bytes.Equal(r.id, id) && r.scope != nil {
+			return &RootScope{Prefixes: slices.Clone(r.scope.Prefixes), Groups: slices.Clone(r.scope.Groups)}
+		}
+	}
+	return nil
+}
+
+// scopedGroups returns the groups of a token that count (PLANUNG BR9): with a restricted root
+// only those in its scope.
+func scopedGroups(t *storedToken) []string {
+	if t.root.scope == nil {
+		return t.groups
+	}
+	var out []string
+	for _, g := range t.groups {
+		if slices.Contains(t.root.scope.Groups, g) {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // OwnRootID derives the own root ID from the node's seed (8.1), in profile pq with
@@ -617,7 +708,15 @@ func Authorize(az *Authorizer, c CallFacts) Decision {
 	if text, ok := CallFactsText(az, c); ok && (!takeover || az.adminRemote) {
 		if facts, err := parser.FromStringBlock(text); err == nil {
 			for _, t := range list {
-				o := az.run(t, facts, local)
+				// PLANUNG BR4–BR6: a restricted root only within its prefixes, never takeover methods.
+				l := local
+				if t.root.scope != nil {
+					if !InScope(*t.root.scope, c.Method) {
+						continue
+					}
+					l = t.root.local
+				}
+				o := az.run(t, facts, l)
 				if o == "allow" {
 					allow = true
 					break
@@ -660,12 +759,13 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 		text := fmt.Sprintf("peer(hex:%s);\nnode(hex:%x);\ntime(%s);", p, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339))
 		if facts, err := parser.FromStringBlock(text); err == nil {
 			for _, t := range az.peers[p] {
-				if len(t.groups) == 0 {
+				groups := scopedGroups(t)
+				if len(groups) == 0 {
 					continue
 				}
 				switch az.run(t, facts, groupPolicy) {
 				case "allow":
-					entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: t.groups})
+					entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: groups})
 				case "limit":
 					limited = true
 				}
@@ -708,11 +808,15 @@ func HeldGroups(az *Authorizer, peer []byte, bundles []TokenBundle, now time.Tim
 	}
 	for _, b := range bundles {
 		st, r := az.verifyToken(peer, b, nil)
-		if r != "ok" || len(st.groups) == 0 {
+		if r != "ok" {
+			continue
+		}
+		groups := scopedGroups(st)
+		if len(groups) == 0 {
 			continue
 		}
 		if az.run(st, facts, groupPolicy) == "allow" {
-			for _, g := range st.groups {
+			for _, g := range groups {
 				if !slices.Contains(out, g) {
 					out = append(out, g)
 				}

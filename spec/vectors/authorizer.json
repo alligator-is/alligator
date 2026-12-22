@@ -8,6 +8,7 @@
     "limits of a scenario replace facts, iterations and timeMs of the file, access replaces access.",
     "facts: facts of a call as Datalog text (8.3) or null if the method name is not allowed.",
     "groups: groups of a peer (4e.6, PLANUNG GZ3–GZ6) at time, roots narrows down (trustGroupsFrom); expects groups (sorted) and cached (60 s, not after a run limit). tokenGroups: group facts of the authority block, read from the protobuf without evaluation.",
+    "scopes (PLANUNG BR1–BR9): scope of a restricted root at the start; step scope sets it anew (null = unrestricted) and clears the caches. adminRemote: takeover methods over the network (11.1).",
     "Generated with node examples/authorizer-vectors.ts; Biscuit signatures are random."
   ],
   "node": "ed016e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1",
@@ -135,6 +136,15 @@
     },
     "g_bomb": {
       "token": "12b1050ac6040a06686f6c6465720a077a6f6e653a706c0a01610a01700a01780a01790a017a1803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f120318810822090a070882081202100022090a070882081202100122090a070882081202100222090a070882081202100322090a070882081202100422090a070882081202100522090a070882081202100622090a070882081202100722090a070882081202100822090a070882081202100922090a070882081202100a22090a070882081202100b22090a070882081202100c22090a070882081202100d22090a070882081202100e22090a070882081202100f22090a070882081202101022090a070882081202101122090a070882081202101222090a070882081202101322090a070882081202101422090a070882081202101522090a070882081202101622090a070882081202101722090a070882081202101822090a070882081202101922090a070882081202101a22090a070882081202101b22090a070882081202101c22090a070882081202101d22090a070882081202101e22090a070882081202101f22090a070882081202102022090a070882081202102122090a070882081202102222090a070882081202102322090a070882081202102422090a070882081202102522090a070882081202102622090a07088208120210272a320a12088308120308840812030885081203088608120808820812030884081208088208120308850812080882081203088608122408001220b8da4f8bad9e6cdce20cec1bb3bbe61a1563ae9c38f7f298db8d0061f0769f2a1a40076a22eea8989d21156c7ac74a632e69725be28326218b5651d40dcea93059eb8a2d340ef9841bca18e442f4d895db82b52951ae030f4b7f038a19709491210122220a20637006a920fb84970c61a07097292cc5b9ecba2be0eff1f57b8b8a37a9e0d54f"
+    },
+    "s_all": {
+      "token": "12ac020ac1010a06686f6c6465720a0f61646d696e2e726f6f74732e6164640a0c72696768745f7072656669780a000a0661646d696e730a056f72673a780a01741803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a0708041203188108220a0a08088208120318830822090a07080f120318840822090a07080f120318850832280a260a02081b1207080512030886081a170a050a030886080a080a062080ea92dc060a041a020800122408001220103b7c784aa3e48692930e3dd1d3534ee29fc1247658813ae26c18aae1ed838c1a4005c51184e36fcadf7dce33631381a8b7c522824bdbbda0f3ceeb428a0ecddc22ef93911e17034fdbea5e09b978aadb6ea3bbfc2e00ad712f1be2b7f514fcaa0822220a2068ae415cc7e1284826d18716f529de2ce207992e9b2a619c5443392ea47fb694"
+    },
+    "s_group": {
+      "token": "12f4010a89010a06686f6c6465720a056f72673a780a0661646d696e730a01741803222b0a2908800812242a22ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b39422090a07080f120318810822090a07080f120318820832280a260a02081b1207080512030883081a170a050a030883080a080a062080ea92dc060a041a020800122408001220b2b42e628186a4d739b467fffb4d1be3bf5b36b9d2343333316b9c993ce02ca71a40610490862636d878d054ffb5ee04cb6ce244c1b60676cc71d606c21304ecbd33c3bfb1839ff87daef78fc858dbc12a47389918098f3da5f44dfb9095118f940d22220a20151dcf5298b9d01ec2b1f9cc97799b59dc4f93ad4babae507c8e98626936efd0"
+    },
+    "s_fake": {
+      "token": "1280020a95010a06686f6c6465720a0661646d696e730a0b73636f70655f67726f75700a0c73636f70655f7072656669780a000a0870726566697865731803222b0a2908800812242a22ed01ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d122090a07080f1203188108220a0a080882081203188108220a0a080883081203188408220a0a08088508120318840812240800122030c0cda610b4075ba38f2be41326cdef634389cac4547bf392644d14389ef35e1a40f71939f9859a935927acdabe3134e9a0976ca37127a8a9f3912c8422a9cceb2844cf575a40680e31aebfb200a9e9b461190e17fbed7dbfaf634543abfe7e2a0c22220a205174b53f4423b8d94fae6f708d3821aac45257ca44629fd775f65f6121aad55b"
     }
   },
   "scenarios": [
@@ -1430,6 +1440,383 @@
           },
           "expect": {
             "groups": [],
+            "cached": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "Scope of a root (BR4–BR9)",
+      "profile": "classic",
+      "roots": [
+        "ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c",
+        "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca"
+      ],
+      "scopes": [
+        {
+          "root": "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+          "scope": {
+            "prefixes": [
+              "rechnen.",
+              "admin."
+            ],
+            "groups": [
+              "org:x"
+            ]
+          }
+        }
+      ],
+      "adminRemote": true,
+      "tokensPerPeer": 8,
+      "access": "group_right(\"admins\", \"status\");\ngroup_prefix(\"admins\", \"admin.\");\ngroup_right(\"org:x\", \"rechnen.start\");\ngroup_right(\"org:x\", \"echo\");",
+      "steps": [
+        {
+          "add": {
+            "peer": "P1",
+            "token": "s_all"
+          },
+          "expect": "ok"
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "rechnen.start",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "echo",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "admin.roots.add",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "admin.config.set",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P2",
+            "token": "s_group"
+          },
+          "expect": "ok"
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "rechnen.start",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "echo",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P2",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "org:x"
+            ],
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P3",
+            "token": "s_fake"
+          },
+          "expect": "ok"
+        },
+        {
+          "call": {
+            "peer": "P3",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "basis"
+          },
+          "expect": "ok"
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "echo",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:01:01Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:01:01Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "scope": {
+            "root": "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+            "scope": null
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "admin.roots.add",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P2",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "admins",
+              "org:x"
+            ],
+            "cached": false
+          }
+        },
+        {
+          "scope": {
+            "root": "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+            "scope": {
+              "prefixes": [],
+              "groups": []
+            }
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "rechnen.start",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P3",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P2",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [],
+            "cached": false
+          }
+        },
+        {
+          "scope": {
+            "root": "ed011398f62c6d1a457c51ba6a4b5f3dbd2f69fca93216218dc8997e416bd17d93ca",
+            "scope": {
+              "prefixes": [
+                ""
+              ],
+              "groups": [
+                "admins"
+              ]
+            }
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "admin.status",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P2",
+            "method": "rechnen.start",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "admin.roots.add",
+            "kind": 0,
+            "args": "80",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "groups": {
+            "peer": "P2",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [
+              "admins"
+            ],
             "cached": false
           }
         }

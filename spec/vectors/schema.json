@@ -1083,14 +1083,259 @@
             "desc": "root-id"
           },
           {
-            "t": "bytes",
+            "t": "union",
+            "elems": [
+              {
+                "t": "bytes"
+              },
+              {
+                "t": "null"
+              }
+            ],
             "opt": true,
             "desc": "root-pq-key"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope",
+            "opt": true
           }
         ]
       },
       "value": "815822abababababababababababababababababababababababababababababababababab",
       "error": null
+    },
+    {
+      "name": "admin.roots.add with scope (BR10)",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "bytes"
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "opt": true,
+            "desc": "root-pq-key"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope",
+            "opt": true
+          }
+        ]
+      },
+      "value": "835822ababababababababababababababababababababababababababababababababababf6a26667726f757073806870726566697865738168726563686e656e2e",
+      "error": null
+    },
+    {
+      "name": "admin.roots.add with wrong scope",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "bytes"
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "opt": true,
+            "desc": "root-pq-key"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope",
+            "opt": true
+          }
+        ]
+      },
+      "value": "835822ababababababababababababababababababababababababababababababababababf6a168707265666978657362612e",
+      "error": {
+        "path": [
+          2
+        ],
+        "reason": "type",
+        "message": "args[2]: type"
+      }
+    },
+    {
+      "name": "admin.roots.scope null",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope"
+          }
+        ]
+      },
+      "value": "825822ababababababababababababababababababababababababababababababababababf6",
+      "error": null
+    },
+    {
+      "name": "admin.roots.scope with unknown key",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope"
+          }
+        ]
+      },
+      "value": "825822ababababababababababababababababababababababababababababababababababa2676d6178446179730768707265666978657380",
+      "error": {
+        "path": [
+          1
+        ],
+        "reason": "type",
+        "message": "args[1]: type"
+      }
     },
     {
       "name": "admin.peers without live",
@@ -1303,7 +1548,7 @@
       }
     },
     "admin.roots.add": {
-      "desc": "add a root",
+      "desc": "add a root; a scope only for a new root",
       "args": {
         "t": "tuple",
         "elems": [
@@ -1312,9 +1557,102 @@
             "desc": "root-id"
           },
           {
-            "t": "bytes",
+            "t": "union",
+            "elems": [
+              {
+                "t": "bytes"
+              },
+              {
+                "t": "null"
+              }
+            ],
             "opt": true,
             "desc": "root-pq-key"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope",
+            "opt": true
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
+    "admin.roots.info": {
+      "desc": "roots from node.json with their scopes",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "array",
+        "items": {
+          "t": "map"
+        }
+      }
+    },
+    "admin.roots.scope": {
+      "desc": "set the scope of a root; null = unrestricted",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "root-id"
+          },
+          {
+            "t": "union",
+            "elems": [
+              {
+                "t": "struct",
+                "fields": {
+                  "prefixes": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  },
+                  "groups": {
+                    "t": "array",
+                    "items": {
+                      "t": "str"
+                    },
+                    "opt": true
+                  }
+                }
+              },
+              {
+                "t": "null"
+              }
+            ],
+            "desc": "scope"
           }
         ]
       },

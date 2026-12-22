@@ -190,7 +190,7 @@ export const CHUNK_MAX = 60 * 1024
  * and peer IDs itself (SPEC 11.1, like `alligator node …`).
  */
 export type AdminOp =
-	| "roots.ls" | "roots.add" | "roots.remove" | "tokens.put" | "revocations.put"
+	| "roots.ls" | "roots.info" | "roots.add" | "roots.scope" | "roots.remove" | "tokens.put" | "revocations.put"
 	| "privacy.export" | "privacy.delete"
 
 /** Connections to nodes through the Rust part. */

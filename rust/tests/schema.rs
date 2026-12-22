@@ -77,7 +77,7 @@ fn schemas_themselves() {
 fn admin_descriptions() {
     let v = vectors();
     let admin = v["admin"].as_object().unwrap();
-    assert_eq!(admin.len(), 17);
+    assert_eq!(admin.len(), 19);
     for (name, d) in admin {
         let ours = admin_describe(name).unwrap_or_else(|| panic!("{name} missing"));
         assert_eq!(

@@ -12,7 +12,7 @@ import { blake2s } from "@noble/hashes/blake2.js";
 import { type BiscuitLib, loadBiscuit, tokenGroups, tokenHolders, tokenPrecheck, tokenSymbols } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
-import type { AccessFact } from "./config.ts";
+import type { AccessFact, RootScope } from "./config.ts";
 import { accessCode } from "./config.ts";
 import { isAlligatorError } from "./errors.ts";
 import type { Profile } from "./identity.ts";
@@ -37,6 +37,30 @@ deny if true;`;
  * checks hold with the facts `peer`, `node` and `time` alone; no method, no access.datalog.
  */
 export const GROUP_POLICY = "allow if peer($p), holder($p);";
+
+/**
+ * Policies for tokens of a root with a scope (PLANUNG BR5): rules over groups only for the groups
+ * in the scope, as constants in the policy, one rule each, so that no fact in a token can widen
+ * them. Without groups in the scope both group rules are left out. Method prefixes are checked in
+ * code before (BR4).
+ */
+export function scopePolicies(scope: RootScope): string {
+	const lines = [
+		"allow if peer($p), holder($p), method($m), right($m);",
+		"allow if peer($p), holder($p), method($m), right_prefix($x), $m.starts_with($x);",
+	];
+	for (const g of scope.groups) {
+		lines.push(`allow if peer($p), holder($p), method($m), group("${g}"), group_right("${g}", $m);`);
+		lines.push(`allow if peer($p), holder($p), method($m), group("${g}"), group_prefix("${g}", $x), $m.starts_with($x);`);
+	}
+	lines.push("deny if true;");
+	return lines.join("\n");
+}
+
+/** Whether a method lies in the scope of a root (PLANUNG BR4, BR6). */
+export function inScope(scope: RootScope, method: string): boolean {
+	return !isTakeoverMethod(method) && scope.prefixes.some((p) => method.startsWith(p));
+}
 
 /** Methods under takeover protection (11.1). */
 export function isTakeoverMethod(method: string): boolean {
@@ -67,7 +91,8 @@ export const MAX_ARG_STRING = 1024;
 /** A presented token with seal and ML-DSA key of the root (profile `pq`, 8.11). */
 export type TokenBundle = { token: Uint8Array; seal?: Uint8Array; rootPqKey?: Uint8Array };
 
-type Root = { id: Uint8Array; key: unknown; pqKey?: Uint8Array };
+/** A trusted root; `scope` and its `policies` only for a restricted root (PLANUNG BR1–BR5). */
+type Root = { id: Uint8Array; key: unknown; pqKey?: Uint8Array; scope?: RootScope; policies?: string };
 
 type StoredToken = {
 	ref: string;
@@ -192,6 +217,41 @@ export function addRoot(az: Authorizer, id: Uint8Array, pqKey?: Uint8Array): boo
 	az.roots.push({ id: id.slice(), key, ...(pqKey ? { pqKey: pqKey.slice() } : {}) });
 	clearCaches(az);
 	return true;
+}
+
+/**
+ * Sets the scope of a known root (PLANUNG BR1–BR8); `null` = unrestricted. Clears the decision
+ * and group caches; loaded tokens stay. `false` if the root is unknown.
+ */
+export function setRootScope(az: Authorizer, id: Uint8Array, scope: RootScope | null): boolean {
+	const r = az.roots.find((x) => equalBytes(x.id, id));
+	if (!r) return false;
+	if (scope) {
+		r.scope = { prefixes: [...scope.prefixes], groups: [...scope.groups] };
+		r.policies = scopePolicies(r.scope);
+	} else {
+		delete r.scope;
+		delete r.policies;
+	}
+	clearCaches(az);
+	return true;
+}
+
+/** Scope of a root; `null` = unrestricted or unknown. */
+export function rootScopeOf(az: Authorizer, id: Uint8Array): RootScope | null {
+	const s = az.roots.find((x) => equalBytes(x.id, id))?.scope;
+	return s ? { prefixes: [...s.prefixes], groups: [...s.groups] } : null;
+}
+
+/** The root that signed a stored token. */
+function rootOf(az: Authorizer, id: Uint8Array): Root | undefined {
+	return az.roots.find((x) => equalBytes(x.id, id));
+}
+
+/** Groups of a token that count (PLANUNG BR9): with a restricted root only those in its scope. */
+function scopedGroups(az: Authorizer, st: StoredToken): string[] {
+	const scope = rootOf(az, st.root)?.scope;
+	return scope ? st.groups.filter((g) => scope.groups.includes(g)) : st.groups;
 }
 
 /** Removes a root together with the tokens it signed (admin.roots.remove). */
@@ -398,7 +458,10 @@ export function authorize(az: Authorizer, c: CallFacts): Decision {
 	if (facts !== undefined && (!takeover || az.adminRemote)) {
 		const code = `${facts}\n${az.local}\n${takeover ? STRICT_POLICIES : POLICIES}`;
 		for (const t of list) {
-			const o = run(az, t.biscuit, code);
+			// PLANUNG BR4–BR6: a restricted root only within its prefixes, never takeover methods.
+			const root = rootOf(az, t.root);
+			if (root?.scope && !inScope(root.scope, c.method)) continue;
+			const o = run(az, t.biscuit, root?.policies ? `${facts}\n${az.local}\n${root.policies}` : code);
 			if (o === "allow") {
 				allow = true;
 				break;
@@ -438,9 +501,10 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
 		let limited = false;
 		const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
 		for (const st of az.peers.get(p) ?? []) {
-			if (!st.groups.length) continue;
+			const groups = scopedGroups(az, st);
+			if (!groups.length) continue;
 			const o = run(az, st.biscuit, code);
-			if (o === "allow") entries.push({ root: toHex(st.root), groups: st.groups });
+			if (o === "allow") entries.push({ root: toHex(st.root), groups });
 			if (o === "limit") limited = true;
 		}
 		if (!limited) {
@@ -464,8 +528,9 @@ export function heldGroups(az: Authorizer, peer: Uint8Array, bundles: TokenBundl
 	const out = new Set<string>();
 	for (const b of bundles) {
 		const st = verifyToken(az, peer, b, []);
-		if (typeof st === "string" || !st.groups.length) continue;
-		if (run(az, st.biscuit, code) === "allow") for (const g of st.groups) out.add(g);
+		if (typeof st === "string") continue;
+		const groups = scopedGroups(az, st);
+		if (groups.length && run(az, st.biscuit, code) === "allow") for (const g of groups) out.add(g);
 	}
 	return [...out].sort();
 }

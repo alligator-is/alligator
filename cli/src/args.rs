@@ -26,6 +26,7 @@ const FLAGS: &[&str] = &[
     "balance",
     "candidates",
     "idempotent",
+    "all",
 ];
 
 /// Options with a value; anything else is an error (no silently ignored typos).

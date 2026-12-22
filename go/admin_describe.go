@@ -26,7 +26,10 @@ var AdminDescribe = map[string]map[string]any{
 	"admin.log": {"desc": "audit log from since (time in ms); with live, new entries follow",
 		"args": tupleS(sm{"t": "uint", "desc": "since"}, sm{"t": "bool", "desc": "live"}), "item": sm{"t": "array"}, "result": sm{"t": "uint"}},
 	"admin.roots.ls":     {"desc": "roots from node.json", "args": tupleS(), "result": sm{"t": "array", "items": sm{"t": "bytes"}}},
-	"admin.roots.add":    {"desc": "add a root", "args": tupleS(bytesS("root-id"), sm{"t": "bytes", "opt": true, "desc": "root-pq-key"}), "result": nullS},
+	"admin.roots.add": {"desc": "add a root; a scope only for a new root", "args": tupleS(bytesS("root-id"),
+		sm{"t": "union", "elems": []any{sm{"t": "bytes"}, sm{"t": "null"}}, "opt": true, "desc": "root-pq-key"}, scopeOrNull(true)), "result": nullS},
+	"admin.roots.info":   {"desc": "roots from node.json with their scopes", "args": tupleS(), "result": sm{"t": "array", "items": sm{"t": "map"}}},
+	"admin.roots.scope":  {"desc": "set the scope of a root; null = unrestricted", "args": tupleS(bytesS("root-id"), scopeOrNull(false)), "result": nullS},
 	"admin.roots.remove": {"desc": "remove a root", "args": tupleS(bytesS("root-id")), "result": nullS},
 	"admin.groups.ls": {"desc": "groups with methods and prefixes", "args": tupleS(),
 		"result": sm{"t": "array", "items": tupleS(sm{"t": "str"}, sm{"t": "array", "items": sm{"t": "str"}}, sm{"t": "array", "items": sm{"t": "str"}})}},
@@ -47,4 +50,14 @@ var AdminDescribe = map[string]map[string]any{
 		"adminRemote":     sm{"t": "bool", "opt": true},
 		"trustGroupsFrom": sm{"t": "union", "elems": []any{sm{"t": "array", "items": sm{"t": "str"}}, sm{"t": "null"}}, "opt": true},
 	}}), "result": nullS},
+}
+
+// scopeOrNull: schema of a scope of a root (PLANUNG BR1, BR10) or null = unrestricted.
+func scopeOrNull(opt bool) sm {
+	names := sm{"t": "array", "items": sm{"t": "str"}, "opt": true}
+	s := sm{"t": "union", "elems": []any{sm{"t": "struct", "fields": sm{"prefixes": names, "groups": names}}, sm{"t": "null"}}, "desc": "scope"}
+	if opt {
+		s["opt"] = true
+	}
+	return s
 }

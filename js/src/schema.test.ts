@@ -100,7 +100,7 @@ test("node checks arguments after authorization; $describe returns the schemas",
 	const d = (await describe(c)) as { [name: string]: Value };
 	assert.ok(sameValue(d["admin.config.set"]!, ADMIN_DESCRIBE["admin.config.set"]!));
 	assert.ok(sameValue(d["sum"]!, sum.describe));
-	assert.equal(Object.keys(d).filter((k) => k.startsWith("admin.")).length, 15);
+	assert.equal(Object.keys(d).filter((k) => k.startsWith("admin.")).length, 17);
 });
 
 test("items of the input stream against input (7.2): first violation ends with 400", async (t) => {

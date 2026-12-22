@@ -10,7 +10,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue, createAccess, createTokenStore } from "./access.ts";
 import { createAuditLog, startAuditTimer } from "./audit.ts";
-import { addOwnRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { addOwnRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, listenHostPort, type LoadedNode } from "./config.ts";
@@ -99,6 +99,8 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	});
 	const own = addOwnRoot(authorizer, n.seed);
 	const roots = [...n.roots, own];
+	// Scopes of restricted roots (PLANUNG BR1); the own key stays unrestricted (BR7).
+	for (const x of n.scopes) if (toHex(x.id) !== toHex(own)) setRootScope(authorizer, x.id, x.scope);
 	// ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the revocations:
 	// otherwise stored pq revocations would be dropped at startup.
 	const keysDir = join(dir, "roots");

@@ -660,6 +660,52 @@ fn invalid(text: &str) -> AppError {
     app_error("invalidArg", &[("text", text)])
 }
 
+/// A scope from the UI as JSON text (`null` = unrestricted) as CBOR value (PLANUNG BR10); the
+/// node checks it.
+fn scope_value(s: &str) -> Result<Value, AppError> {
+    let j: serde_json::Value = serde_json::from_str(s).map_err(|_| invalid("scope"))?;
+    Ok(alligator::schema::json_value(&j))
+}
+
+/// `admin.roots.info` with the IDs in text form; an older node without it: from `roots.ls`.
+async fn roots_info(conn: &RpcConn) -> Result<String, AppError> {
+    let text_id = |v: &Value| match v {
+        Value::Bytes(b) => Some(root_id_text(b)),
+        _ => None,
+    };
+    let out: Vec<serde_json::Value> = match invoke_name(conn, "admin.roots.info", vec![]).await {
+        Ok(Value::Array(rs)) => rs
+            .iter()
+            .filter_map(|r| {
+                let Value::Map(m) = r else { return None };
+                let get = |k: &str| {
+                    m.iter()
+                        .find(|(x, _)| *x == Value::Text(k.into()))
+                        .map(|(_, v)| v)
+                };
+                let mut o = serde_json::json!({"id": text_id(get("id")?)?});
+                if let Some(s) = get("scope") {
+                    o["scope"] = alligator::balance::value_json(s);
+                }
+                Some(o)
+            })
+            .collect(),
+        Err(e) if e.code == 404 => match invoke_name(conn, "admin.roots.ls", vec![])
+            .await
+            .map_err(|e| call_error("admin.roots.ls", e))?
+        {
+            Value::Array(rs) => rs
+                .iter()
+                .filter_map(|r| text_id(r).map(|id| serde_json::json!({"id": id})))
+                .collect(),
+            _ => vec![],
+        },
+        Err(e) => return Err(call_error("admin.roots.info", e)),
+        Ok(_) => vec![],
+    };
+    Ok(serde_json::Value::Array(out).to_string())
+}
+
 fn root_arg(args: &[String]) -> Result<Vec<u8>, AppError> {
     let s = args.first().map(|s| value_or_file(s)).unwrap_or_default();
     parse_root_id_text(&s).ok_or_else(|| invalid("root ID"))
@@ -669,7 +715,9 @@ fn root_arg(args: &[String]) -> Result<Vec<u8>, AppError> {
 /// the UI (like `alligator node …`, SPEC 11.1):
 ///
 /// - `roots.ls` → root IDs in text form; `roots.add` [root ID or `….id` file, PQ key hex or file
-///   (optional)]; `roots.remove` [root ID]
+///   (optional), scope as JSON (optional, PLANUNG BR10)]; `roots.remove` [root ID]
+/// - `roots.info` → `[{id, scope?}]` with IDs in text form (older nodes: from `roots.ls`);
+///   `roots.scope` [root ID, scope as JSON or `null`]
 /// - `tokens.put` [token text or file] → token-ref as `hex:…`
 /// - `revocations.put` [file `….rev`]
 /// - `privacy.export` / `privacy.delete` [peer ID]
@@ -685,14 +733,29 @@ pub async fn admin_op(
     let method = format!("admin.{op}");
     let values = match op {
         "roots.ls" => vec![],
+        "roots.info" => return roots_info(&conn).await,
         "roots.add" => {
             let mut v = vec![Value::Bytes(root_arg(args)?)];
-            if let Some(k) = args.get(1).filter(|k| !k.trim().is_empty()) {
-                let key = from_hex(&value_or_file(k)).ok_or_else(|| invalid("PQ key (hex)"))?;
-                v.push(Value::Bytes(key));
+            let key = match args.get(1).filter(|k| !k.trim().is_empty()) {
+                Some(k) => Some(Value::Bytes(
+                    from_hex(&value_or_file(k)).ok_or_else(|| invalid("PQ key (hex)"))?,
+                )),
+                None => None,
+            };
+            match (key, args.get(2).filter(|s| !s.trim().is_empty())) {
+                (None, None) => {}
+                (Some(k), None) => v.push(k),
+                (k, Some(s)) => {
+                    v.push(k.unwrap_or(Value::Null));
+                    v.push(scope_value(s)?);
+                }
             }
             v
         }
+        "roots.scope" => vec![
+            Value::Bytes(root_arg(args)?),
+            scope_value(args.get(1).map_or("null", String::as_str))?,
+        ],
         "roots.remove" => vec![Value::Bytes(root_arg(args)?)],
         "tokens.put" => {
             let s = args.first().map(|s| value_or_file(s)).unwrap_or_default();

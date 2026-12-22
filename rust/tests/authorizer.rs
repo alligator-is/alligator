@@ -3,6 +3,21 @@
 use alligator::*;
 use serde_json::Value as J;
 
+/// A scope from the vectors (PLANUNG BR1); `null` = unrestricted.
+fn scope_of(j: &J) -> Option<alligator::config::RootScope> {
+    let list = |k: &str| -> Vec<String> {
+        j[k].as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap().to_string())
+            .collect()
+    };
+    (!j.is_null()).then(|| alligator::config::RootScope {
+        prefixes: list("prefixes"),
+        groups: list("groups"),
+    })
+}
+
 fn vectors() -> J {
     let p = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -88,9 +103,28 @@ fn scenarios_from_the_vectors() {
             &[],
         )
         .unwrap();
+        set_admin_remote(&mut az, sc["adminRemote"].as_bool().unwrap_or(false));
+        for x in sc["scopes"].as_array().into_iter().flatten() {
+            let s = scope_of(&x["scope"]);
+            assert!(alligator::authorizer::set_root_scope(
+                &mut az,
+                &unhex(x["root"].as_str().unwrap()),
+                s.as_ref()
+            ));
+        }
         for (i, s) in sc["steps"].as_array().unwrap().iter().enumerate() {
             let at = format!("{name}, step {}", i + 1);
-            if let Some(a) = s.get("add") {
+            if let Some(x) = s.get("scope") {
+                let sc = scope_of(&x["scope"]);
+                assert!(
+                    alligator::authorizer::set_root_scope(
+                        &mut az,
+                        &unhex(x["root"].as_str().unwrap()),
+                        sc.as_ref()
+                    ),
+                    "{at}"
+                );
+            } else if let Some(a) = s.get("add") {
                 let t = &v["tokens"][a["token"].as_str().unwrap()];
                 let b = TokenBundle {
                     token: unhex(t["token"].as_str().unwrap()),

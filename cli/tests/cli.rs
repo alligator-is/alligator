@@ -1297,10 +1297,70 @@ fn node_call_balance_with_groups() {
     std::fs::write(&bare, serde_json::to_string_pretty(&j).unwrap()).unwrap();
     let check = cmd(dir, "en", &["node", "check", "ch/bare.json"]);
     assert!(
-        check.err.contains("2 roots and no trustGroupsFrom"),
+        check
+            .err
+            .contains("2 roots without scope and no trustGroupsFrom"),
         "{}",
         check.err
     );
+    // a root with a scope does not count for the hint; prefix "" gives a warning (PLANUNG BR3, BR9)
+    j["roots"] = serde_json::json!([root_id, {"id": other, "scope": {"prefixes": [""], "groups": ["zone:ch"]}}]);
+    std::fs::write(&bare, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+    let check = cmd(dir, "en", &["node", "check", "ch/bare.json"]);
+    assert_eq!(check.code, 0, "{}", check.err);
+    assert!(!check.err.contains("without scope"), "{}", check.err);
+    assert!(
+        check.err.contains("contains the prefix \"\""),
+        "{}",
+        check.err
+    );
+    // node roots (PLANUNG BR11): add with a scope, change it, show it
+    let ch = ["--node", "ch/node.json"];
+    ok(
+        dir,
+        "en",
+        &[
+            &["node", "roots", "add", &other, "--group", "zone:ch"][..],
+            &ch,
+        ]
+        .concat(),
+    );
+    let ls = ok(dir, "en", &[&["node", "roots", "ls"][..], &ch].concat());
+    assert!(
+        ls.lines().any(|l| l == root_id)
+            && ls
+                .lines()
+                .any(|l| l == format!("{other}  prefixes=- groups=zone:ch")),
+        "{ls}"
+    );
+    ok(
+        dir,
+        "en",
+        &[
+            &["node", "roots", "scope", &other, "--prefix", "rechnen."][..],
+            &ch,
+        ]
+        .concat(),
+    );
+    let ls = ok(dir, "en", &[&["node", "roots", "ls"][..], &ch].concat());
+    assert!(
+        ls.lines()
+            .any(|l| l == format!("{other}  prefixes=rechnen. groups=-")),
+        "{ls}"
+    );
+    ok(
+        dir,
+        "en",
+        &[&["node", "roots", "scope", &other, "--all"][..], &ch].concat(),
+    );
+    let ls = ok(dir, "en", &[&["node", "roots", "ls"][..], &ch].concat());
+    assert!(ls.lines().any(|l| l == other), "{ls}");
+    let usage = cmd(
+        dir,
+        "en",
+        &[&["node", "roots", "scope", &other][..], &ch].concat(),
+    );
+    assert_eq!(usage.code, 1, "{}", usage.err);
     drop(running);
 }
 

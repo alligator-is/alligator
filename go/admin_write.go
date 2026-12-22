@@ -23,10 +23,12 @@ import (
 type AdminWriteMethodIDs struct {
 	RootsLs, RootsAdd, RootsRemove, GroupsLs, GroupsSet, GroupsRemove       uint64
 	TokensLs, TokensPut, TokensRemove, RevocationsPut, ConfigGet, ConfigSet uint64
+	// RootsInfo and RootsScope: scopes of roots (PLANUNG BR10).
+	RootsInfo, RootsScope uint64
 }
 
 // AdminWriteIDs are the IDs when the caller chooses no others (as in TS and Rust).
-var AdminWriteIDs = AdminWriteMethodIDs{43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54}
+var AdminWriteIDs = AdminWriteMethodIDs{43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 66, 67}
 
 // ConfigSetKeys: keys that admin.config.set may change.
 var ConfigSetKeys = []string{"mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom"}
@@ -103,7 +105,11 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 	}
 	roots := make([]any, len(c.Roots))
 	for i, x := range c.Roots {
-		roots[i] = x
+		if x.Scope == nil {
+			roots[i] = x.ID
+		} else {
+			roots[i] = map[string]any{"id": x.ID, "scope": scopeValue(*x.Scope)}
+		}
 	}
 	var announce any
 	if c.Announce != nil {
@@ -242,6 +248,46 @@ func jsonOf(v any) (any, error) {
 	}
 }
 
+// scopeValue: a scope as CBOR value (PLANUNG BR10).
+func scopeValue(s RootScope) map[string]any {
+	list := func(l []string) []any {
+		out := make([]any, len(l))
+		for i, x := range l {
+			out[i] = x
+		}
+		return out
+	}
+	return map[string]any{"prefixes": list(s.Prefixes), "groups": list(s.Groups)}
+}
+
+// scopeArg reads a scope from the admin API (PLANUNG BR10), checked like in node.json; nil =
+// unrestricted.
+func scopeArg(v any) (*RootScope, error) {
+	if v == nil {
+		return nil, nil
+	}
+	j, err := jsonOf(v)
+	if err != nil {
+		return nil, err
+	}
+	var msgs []string
+	scope, ok := CheckRootScope(j, "scope", func(path, _, msg string) { msgs = append(msgs, path+": "+msg) })
+	if !ok {
+		sort.Strings(msgs)
+		return nil, badRequest("%s", strings.Join(msgs, "; "))
+	}
+	return scope, nil
+}
+
+// rawRootID: a root entry of raw node.json as text, also inside an object.
+func rawRootID(e any) string {
+	if m, ok := e.(map[string]any); ok {
+		e = m["id"]
+	}
+	s, _ := e.(string)
+	return strings.ToLower(s)
+}
+
 func rootArg(v any) ([]byte, error) {
 	id, ok := v.([]byte)
 	if !ok {
@@ -285,38 +331,111 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			}
 			out := []any{}
 			for _, t := range cfg.Roots {
-				id, _ := ParseRootIDText(t)
+				id, _ := ParseRootIDText(t.ID)
 				out = append(out, id)
 			}
 			return out, nil
 		}),
-		call("admin.roots.add", ids.RootsAdd, -1, "[root-id, ? root-pq-key]", func(a []any) (any, error) {
-			if len(a) < 1 || len(a) > 2 {
-				return nil, badRequest("[root-id, ? root-pq-key]")
+		call("admin.roots.info", ids.RootsInfo, 0, "[]", func([]any) (any, error) {
+			cfg, err := readConfig(n.Path)
+			if err != nil {
+				return nil, err
+			}
+			roots := slices.Clone(cfg.Roots)
+			slices.SortFunc(roots, func(a, b RootEntry) int { return strings.Compare(a.ID, b.ID) })
+			out := []any{}
+			for _, r := range roots {
+				id, _ := ParseRootIDText(r.ID)
+				info := map[string]any{"id": id}
+				if r.Scope != nil {
+					info["scope"] = scopeValue(*r.Scope)
+				}
+				out = append(out, info)
+			}
+			return out, nil
+		}),
+		call("admin.roots.scope", ids.RootsScope, 2, "[root-id, scope / null]", func(a []any) (any, error) {
+			id, err := rootArg(a[0])
+			if err != nil {
+				return nil, err
+			}
+			scope, err := scopeArg(a[1])
+			if err != nil {
+				return nil, err
+			}
+			cfg, err := readConfig(n.Path)
+			if err != nil {
+				return nil, err
+			}
+			text := RootIDText(id)
+			if !slices.Contains(RootIDs(cfg.Roots), text) {
+				return nil, NewCallError(CodeNotFound, "root not in node.json")
+			}
+			if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
+				roots, _ := raw["roots"].([]any)
+				for i, r := range roots {
+					if rawRootID(r) == text {
+						if scope == nil {
+							roots[i] = text
+						} else {
+							roots[i] = map[string]any{"id": text, "scope": scopeValue(*scope)}
+						}
+					}
+				}
+				raw["roots"] = roots
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+			SetRootScope(az, id, scope)
+			return nil, nil
+		}),
+		call("admin.roots.add", ids.RootsAdd, -1, "[root-id, ? root-pq-key, ? scope]", func(a []any) (any, error) {
+			if len(a) < 1 || len(a) > 3 {
+				return nil, badRequest("[root-id, ? root-pq-key, ? scope]")
 			}
 			id, err := rootArg(a[0])
 			if err != nil {
 				return nil, err
 			}
 			var pqKey []byte
-			if len(a) == 2 {
+			if len(a) >= 2 && a[1] != nil {
 				if pqKey, _ = a[1].([]byte); pqKey == nil {
 					return nil, badRequest("root-pq-key must be bstr")
 				}
 			}
+			var scope *RootScope
+			if len(a) == 3 {
+				if scope, err = scopeArg(a[2]); err != nil {
+					return nil, err
+				}
+			}
+			cfg, err := readConfig(n.Path)
+			if err != nil {
+				return nil, err
+			}
+			text := RootIDText(id)
+			// PLANUNG BR10: a scope only for a new root; an existing one stays as it is.
+			known := slices.Contains(RootIDs(cfg.Roots), text)
 			if !AddRoot(az, id, pqKey) {
 				return nil, badRequest("root does not match the profile")
 			}
-			text := RootIDText(id)
-			if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
-				roots, _ := raw["roots"].([]any)
-				if !slices.ContainsFunc(roots, func(r any) bool { s, _ := r.(string); return strings.ToLower(s) == text }) {
-					roots = append(roots, text)
+			if !known {
+				if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
+					roots, _ := raw["roots"].([]any)
+					if scope == nil {
+						roots = append(roots, text)
+					} else {
+						roots = append(roots, map[string]any{"id": text, "scope": scopeValue(*scope)})
+					}
+					raw["roots"] = roots
+					return nil
+				}); err != nil {
+					return nil, err
 				}
-				raw["roots"] = roots
-				return nil
-			}); err != nil {
-				return nil, err
+				if scope != nil {
+					SetRootScope(az, id, scope)
+				}
 			}
 			if pqKey != nil {
 				if err := writeAtomic(filepath.Join(filepath.Dir(n.Path), "roots", fmt.Sprintf("%x.pq", id)), pqKey); err != nil {
@@ -341,12 +460,12 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 				return nil, err
 			}
 			text := RootIDText(id)
-			if !slices.Contains(cfg.Roots, text) {
+			if !slices.Contains(RootIDs(cfg.Roots), text) {
 				return nil, NewCallError(CodeNotFound, "root not in node.json")
 			}
 			if _, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
 				roots, _ := raw["roots"].([]any)
-				raw["roots"] = slices.DeleteFunc(roots, func(r any) bool { s, _ := r.(string); return strings.ToLower(s) == text })
+				raw["roots"] = slices.DeleteFunc(roots, func(r any) bool { return rawRootID(r) == text })
 				return nil
 			}); err != nil {
 				return nil, err

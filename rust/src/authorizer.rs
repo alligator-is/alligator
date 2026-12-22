@@ -7,7 +7,7 @@ use crate::biscuit::{
     TokenError, TokenLimits, token_groups, token_holders, token_precheck, token_symbols,
 };
 use crate::cbor::Value;
-use crate::config::{AccessFact, access_code, is_name};
+use crate::config::{AccessFact, RootScope, access_code, is_name};
 use crate::identity::Profile;
 use crate::roots::{parse_root_id, root_id_from_seed, root_id_profile, verify_seal};
 use biscuit_auth::{Algorithm, AuthorizerBuilder, AuthorizerLimits as BLimits, Biscuit, PublicKey};
@@ -78,6 +78,37 @@ struct AzRoot {
     key: PublicKey,
     /// ML-DSA-65 key (profile `pq`), remembered from the first valid token (8.11).
     pq_key: Option<Vec<u8>>,
+    /// Scope of a restricted root with its policies (PLANUNG BR1–BR5); `None` = unrestricted.
+    scope: Option<(RootScope, String)>,
+}
+
+/// Policies for tokens of a root with a scope (PLANUNG BR5): rules over groups only for the
+/// groups in the scope, as constants in the policy, one rule each, so that no fact in a token can
+/// widen them. Without groups both group rules are left out. Method prefixes are checked in code
+/// before (BR4).
+pub fn scope_policies(scope: &RootScope) -> String {
+    let mut lines = vec![
+        "allow if peer($p), holder($p), method($m), right($m);".to_string(),
+        "allow if peer($p), holder($p), method($m), right_prefix($x), $m.starts_with($x);"
+            .to_string(),
+    ];
+    for g in &scope.groups {
+        lines.push(format!(
+            "allow if peer($p), holder($p), method($m), group(\"{g}\"), group_right(\"{g}\", $m);"
+        ));
+        lines.push(format!("allow if peer($p), holder($p), method($m), group(\"{g}\"), group_prefix(\"{g}\", $x), $m.starts_with($x);"));
+    }
+    lines.push("deny if true;".to_string());
+    lines.join("\n")
+}
+
+/// Whether a method lies in the scope of a root (PLANUNG BR4, BR6).
+pub fn in_scope(scope: &RootScope, method: &str) -> bool {
+    !is_takeover_method(method)
+        && scope
+            .prefixes
+            .iter()
+            .any(|p| method.starts_with(p.as_str()))
 }
 
 struct StoredToken {
@@ -164,7 +195,45 @@ fn az_root(id: &[u8]) -> Option<AzRoot> {
         id,
         key,
         pq_key: None,
+        scope: None,
     })
+}
+
+/// Sets the scope of a known root (PLANUNG BR1–BR8); `None` = unrestricted. Clears the decision
+/// and group caches; loaded tokens stay. `false` if the root is unknown.
+pub fn set_root_scope(az: &mut Authorizer, id: &[u8], scope: Option<&RootScope>) -> bool {
+    let Some(r) = az.roots.iter_mut().find(|r| r.id == id) else {
+        return false;
+    };
+    r.scope = scope.map(|s| (s.clone(), scope_policies(s)));
+    clear_caches(az);
+    true
+}
+
+/// Scope of a root; `None` = unrestricted or unknown.
+pub fn root_scope(az: &Authorizer, id: &[u8]) -> Option<RootScope> {
+    az.roots
+        .iter()
+        .find(|r| r.id == id)
+        .and_then(|r| r.scope.as_ref().map(|s| s.0.clone()))
+}
+
+/// Groups of a token that count (PLANUNG BR9): with a restricted root only those in its scope.
+fn scoped_groups(az: &Authorizer, t: &StoredToken) -> Vec<String> {
+    match az
+        .roots
+        .iter()
+        .find(|r| r.id == t.root)
+        .and_then(|r| r.scope.as_ref())
+    {
+        None => t.groups.clone(),
+        Some((s, _)) => t
+            .groups
+            .iter()
+            .filter(|g| s.groups.contains(g))
+            .cloned()
+            .collect(),
+    }
 }
 
 /// Sets `adminRemote` from node.json (11.1).
@@ -565,7 +634,18 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
     if let Some(facts) = call_facts(az, c).filter(|_| !takeover || az.admin_remote) {
         let code = format!("{facts}\n{}\n{policies}", az.local);
         for t in list {
-            match run(az, t, &code) {
+            // PLANUNG BR4–BR6: a restricted root only within its prefixes, never takeover methods.
+            let scope = az
+                .roots
+                .iter()
+                .find(|r| r.id == t.root)
+                .and_then(|r| r.scope.as_ref());
+            let outcome = match scope {
+                Some((s, _)) if !in_scope(s, c.method) => continue,
+                Some((_, p)) => run(az, t, &format!("{facts}\n{}\n{p}", az.local)),
+                None => run(az, t, &code),
+            };
+            match outcome {
                 Outcome::Allow => {
                     allow = true;
                     break;
@@ -618,11 +698,12 @@ pub fn peer_groups(
             let mut entries = Vec::new();
             let mut limited = false;
             for t in az.peers.get(peer).map(Vec::as_slice).unwrap_or(&[]) {
-                if t.groups.is_empty() {
+                let groups = scoped_groups(az, t);
+                if groups.is_empty() {
                     continue;
                 }
                 match run(az, t, &code) {
-                    Outcome::Allow => entries.push((t.root.clone(), t.groups.clone())),
+                    Outcome::Allow => entries.push((t.root.clone(), groups)),
                     Outcome::Limit => limited = true,
                     Outcome::Deny => {}
                 }
@@ -664,8 +745,9 @@ pub fn held_groups(az: &Authorizer, peer: &[u8], bundles: &[TokenBundle], now: i
         let Ok(t) = verify_token(az, peer, b, false) else {
             continue;
         };
-        if !t.groups.is_empty() && run(az, &t, &code) == Outcome::Allow {
-            out.extend(t.groups.iter().cloned());
+        let groups = scoped_groups(az, &t);
+        if !groups.is_empty() && run(az, &t, &code) == Outcome::Allow {
+            out.extend(groups);
         }
     }
     out.into_iter().collect()

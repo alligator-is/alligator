@@ -491,6 +491,46 @@ async fn streams_and_admin_ops() {
     let roots: Vec<String> =
         serde_json::from_str(&admin_op(&c, id, "roots.ls", &[]).await.unwrap()).unwrap();
     assert_eq!(roots, vec![root_text.clone()]);
+    // scopes (PLANUNG BR10, BR11): set, show, unrestricted again; a wrong scope is the node's 400
+    admin_op(
+        &c,
+        id,
+        "roots.scope",
+        &[root_text.clone(), r#"{"prefixes": ["rechnen."]}"#.into()],
+    )
+    .await
+    .unwrap();
+    let info: serde_json::Value =
+        serde_json::from_str(&admin_op(&c, id, "roots.info", &[]).await.unwrap()).unwrap();
+    assert_eq!(
+        info,
+        serde_json::json!([{"id": root_text, "scope": {"prefixes": ["rechnen."], "groups": []}}])
+    );
+    admin_op(&c, id, "roots.scope", &[root_text.clone(), "null".into()])
+        .await
+        .unwrap();
+    let info: serde_json::Value =
+        serde_json::from_str(&admin_op(&c, id, "roots.info", &[]).await.unwrap()).unwrap();
+    assert_eq!(info, serde_json::json!([{"id": root_text}]));
+    assert_eq!(
+        admin_op(
+            &c,
+            id,
+            "roots.scope",
+            &[root_text.clone(), r#"{"prefixes": ["a b"]}"#.into()]
+        )
+        .await
+        .unwrap_err()
+        .code,
+        "callFailed"
+    );
+    assert_eq!(
+        admin_op(&c, id, "roots.scope", &[root_text.clone(), "{".into()])
+            .await
+            .unwrap_err()
+            .code,
+        "invalidArg"
+    );
     assert_eq!(
         admin_op(&c, id, "roots.add", &["nonsense".into()])
             .await

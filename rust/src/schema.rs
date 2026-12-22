@@ -457,6 +457,16 @@ pub fn json_value(j: &serde_json::Value) -> Value {
 
 /// Descriptions and schemas of the admin API for `$describe` (SPEC 7.2, 11.1); same as
 /// `ADMIN_DESCRIBE` in js/src/admin.ts (vectors/schema.json).
+/// Schema of a scope of a root (PLANUNG BR1, BR10) or `null` = unrestricted.
+fn scope_or_null(opt: bool) -> serde_json::Value {
+    let names = serde_json::json!({"t": "array", "items": {"t": "str"}, "opt": true});
+    let mut s = serde_json::json!({"t": "union", "elems": [{"t": "struct", "fields": {"prefixes": names, "groups": names}}, {"t": "null"}], "desc": "scope"});
+    if opt {
+        s["opt"] = serde_json::json!(true);
+    }
+    s
+}
+
 pub fn admin_describe(name: &str) -> Option<Value> {
     use serde_json::json;
     let bytes = |d: &str| json!({"t": "bytes", "desc": d});
@@ -478,9 +488,17 @@ pub fn admin_describe(name: &str) -> Option<Value> {
         }
         "admin.roots.ls" => json!({"desc": "roots from node.json", "args": tuple(vec![]),
             "result": {"t": "array", "items": {"t": "bytes"}}}),
-        "admin.roots.add" => json!({"desc": "add a root",
-            "args": tuple(vec![bytes("root-id"), json!({"t": "bytes", "opt": true, "desc": "root-pq-key"})]),
+        "admin.roots.add" => json!({"desc": "add a root; a scope only for a new root",
+            "args": tuple(vec![bytes("root-id"),
+                json!({"t": "union", "elems": [{"t": "bytes"}, {"t": "null"}], "opt": true, "desc": "root-pq-key"}),
+                scope_or_null(true)]),
             "result": nul}),
+        "admin.roots.info" => {
+            json!({"desc": "roots from node.json with their scopes", "args": tuple(vec![]),
+            "result": {"t": "array", "items": {"t": "map"}}})
+        }
+        "admin.roots.scope" => json!({"desc": "set the scope of a root; null = unrestricted",
+            "args": tuple(vec![bytes("root-id"), scope_or_null(false)]), "result": nul}),
         "admin.roots.remove" => {
             json!({"desc": "remove a root", "args": tuple(vec![bytes("root-id")]), "result": nul})
         }

@@ -576,28 +576,110 @@ fn root_id_arg(s: Option<&String>, io: &Io) -> R<Vec<u8>> {
     parse_root_id_text(&read_arg(s, io)).ok_or_else(|| text("invalid root ID"))
 }
 
+/// Scope from `--prefix` and `--group` (PLANUNG BR11); `None` without either.
+fn scope_args(a: &Args) -> Option<Value> {
+    let (prefixes, groups) = (many(a, "prefix"), many(a, "group"));
+    (!prefixes.is_empty() || !groups.is_empty()).then(|| {
+        Value::Map(vec![
+            (Value::Text("prefixes".into()), texts(&prefixes)),
+            (Value::Text("groups".into()), texts(&groups)),
+        ])
+    })
+}
+
+/// A line of `node roots ls`: the ID, with a scope its prefixes and groups (`-` = none).
+fn root_line(info: &Value) -> Option<String> {
+    let Value::Map(m) = info else { return None };
+    let get = |k: &str| {
+        m.iter()
+            .find(|(x, _)| *x == Value::Text(k.into()))
+            .map(|(_, v)| v)
+    };
+    let Some(Value::Bytes(id)) = get("id") else {
+        return None;
+    };
+    let list = |v: Option<&Value>| match v {
+        Some(Value::Array(a)) if !a.is_empty() => a
+            .iter()
+            .map(|x| match x {
+                Value::Text(s) if s.is_empty() => "\"\"".to_string(),
+                Value::Text(s) => s.clone(),
+                _ => String::new(),
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        _ => "-".into(),
+    };
+    Some(match get("scope") {
+        Some(Value::Map(s)) => {
+            let sv = |k: &str| {
+                s.iter()
+                    .find(|(x, _)| *x == Value::Text(k.into()))
+                    .map(|(_, v)| v)
+            };
+            format!(
+                "{}  prefixes={} groups={}",
+                root_id_text(id),
+                list(sv("prefixes")),
+                list(sv("groups"))
+            )
+        }
+        _ => root_id_text(id),
+    })
+}
+
 fn roots(a: &Args, io: &mut Io) -> R<()> {
     let cmd = a.positional.first().cloned().unwrap_or_default();
     let arg = a.positional.get(1).cloned();
     with_node(a, io, async |c, _, io| {
         match cmd.as_str() {
-            "ls" => {
-                if let Value::Array(rs) = invoke(c, "admin.roots.ls", vec![]).await? {
-                    for r in rs {
-                        if let Value::Bytes(b) = r {
-                            io.out(&root_id_text(&b));
+            "ls" => match invoke_name(c, "admin.roots.info", vec![]).await {
+                Ok(Value::Array(rs)) => {
+                    for r in &rs {
+                        if let Some(line) = root_line(r) {
+                            io.out(&line);
                         }
                     }
                 }
-            }
+                // older nodes know only admin.roots.ls (PLANUNG BR12)
+                _ => {
+                    if let Value::Array(rs) = invoke(c, "admin.roots.ls", vec![]).await? {
+                        for r in rs {
+                            if let Value::Bytes(b) = r {
+                                io.out(&root_id_text(&b));
+                            }
+                        }
+                    }
+                }
+            },
             "add" => {
                 let mut args = vec![Value::Bytes(root_id_arg(arg.as_ref(), io)?)];
-                if let Some(pq) = one(a, "pq-key")? {
-                    let key = from_hex(&read_arg(&pq, io)).ok_or_else(|| text("invalid hex"))?;
-                    args.push(Value::Bytes(key));
+                let pq = match one(a, "pq-key")? {
+                    Some(pq) => Some(Value::Bytes(
+                        from_hex(&read_arg(&pq, io)).ok_or_else(|| text("invalid hex"))?,
+                    )),
+                    None => None,
+                };
+                match (pq, scope_args(a)) {
+                    (None, None) => {}
+                    (Some(k), None) => args.push(k),
+                    (k, Some(s)) => {
+                        args.push(k.unwrap_or(Value::Null));
+                        args.push(s);
+                    }
                 }
                 invoke(c, "admin.roots.add", args).await?;
                 io.err(&msg(io.lang, "rootAdded", &p!()));
+            }
+            "scope" => {
+                let id = root_id_arg(arg.as_ref(), io)?;
+                let scope = match (flag(a, "all"), scope_args(a)) {
+                    (true, None) => Value::Null,
+                    (false, Some(s)) => s,
+                    _ => return Err(fail("usageRoots", p!())),
+                };
+                invoke(c, "admin.roots.scope", vec![Value::Bytes(id), scope]).await?;
+                io.err(&msg(io.lang, "rootScopeSet", &p!()));
             }
             "remove" => {
                 let id = root_id_arg(arg.as_ref(), io)?;
@@ -1184,12 +1266,15 @@ fn root_id_of(io: &Io, r: &str) -> R<Vec<u8>> {
 /// (together); `--trust-groups-from` narrows down in the balancer.
 struct GroupRoots {
     roots: Vec<Vec<u8>>,
+    /// Scopes of restricted roots from the `--node` files (PLANUNG BR9).
+    scopes: Vec<(Vec<u8>, alligator::config::RootScope)>,
     trust: Option<Vec<Vec<u8>>>,
     narrow: Option<Vec<Vec<u8>>>,
 }
 
 fn group_roots(a: &Args, io: &Io) -> R<GroupRoots> {
     let mut roots = Vec::new();
+    let mut scopes = Vec::new();
     for r in many(a, "root") {
         roots.push(root_id_of(io, &r)?);
     }
@@ -1197,7 +1282,8 @@ fn group_roots(a: &Args, io: &Io) -> R<GroupRoots> {
     let mut all_set = true;
     for node in many(a, "node") {
         let n = load_node_config(&io.path(&node)).map_err(text)?;
-        roots.extend(n.config.roots.iter().filter_map(|r| parse_root_id_text(r)));
+        roots.extend(n.roots.iter().cloned());
+        scopes.extend(n.scopes.iter().cloned());
         match &n.config.trust_groups_from {
             Some(t) => trust
                 .get_or_insert_with(Vec::new)
@@ -1213,6 +1299,7 @@ fn group_roots(a: &Args, io: &Io) -> R<GroupRoots> {
     };
     Ok(GroupRoots {
         roots,
+        scopes,
         trust: trust.filter(|_| all_set),
         narrow,
     })
@@ -1232,7 +1319,7 @@ fn group_access(
     }
     let seed: [u8; 32] = io.random(32).try_into().expect("32 bytes");
     let node = create_identity(&seed, profile).map_err(text)?.peer_id;
-    let az = new_authorizer(
+    let mut az = new_authorizer(
         profile,
         &node.0,
         &g.roots,
@@ -1241,6 +1328,9 @@ fn group_access(
         &[],
     )
     .map_err(|e| text(e.0))?;
+    for (id, s) in &g.scopes {
+        alligator::authorizer::set_root_scope(&mut az, id, Some(s));
+    }
     let access = create_access(
         az,
         true,
@@ -1337,13 +1427,19 @@ fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R<()> {
     if access.is_none() && wants_groups {
         io.err(&msg(io.lang, "groupsNoRoot", &p!()));
     }
-    // several roots and no trustGroupsFrom: each of them confirms groups (PLANUNG GZ6)
+    // several unrestricted roots and no trustGroupsFrom: each of them confirms groups (PLANUNG
+    // GZ6, BR9)
+    let open: Vec<&Vec<u8>> = roots
+        .roots
+        .iter()
+        .filter(|r| !roots.scopes.iter().any(|(id, _)| id == *r))
+        .collect();
     if (wants_groups || flag(a, "candidates"))
-        && roots.roots.len() > 1
+        && open.len() > 1
         && roots.trust.is_none()
         && roots.narrow.is_none()
     {
-        let ids: Vec<String> = roots.roots.iter().map(|r| root_id_text(r)).collect();
+        let ids: Vec<String> = open.iter().map(|r| root_id_text(r)).collect();
         io.err(&msg(
             io.lang,
             "groupsManyRoots",

@@ -3,7 +3,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { INetworkService, StreamEvent } from "../core/identities.ts"
 import { filterLog, logItem, logKinds, logReducer, openLive, peersReducer, type PeerItem } from "./live.ts"
-import { configArgs, flatten, groups, inputValue, words } from "./admin-forms.ts"
+import { configArgs, flatten, groups, inputValue, rootInfos, scopeLine, scopeText, words } from "./admin-forms.ts"
 
 /** A network whose stream is driven by the test. */
 function fakeNetwork(fail = false) {
@@ -84,4 +84,16 @@ test("admin inputs like alligator node …", () => {
 	assert.equal(configArgs("=1"), undefined)
 	assert.deepEqual(flatten({ mode: "closed", limits: { a: 1, b: [2] } }), [["mode", "closed"], ["limits.a", "1"], ["limits.b", "[2]"]])
 	assert.deepEqual(groups([["ops", ["echo"], ["admin."]], "bad"]), [{ name: "ops", rights: ["echo"], prefixes: ["admin."] }])
+})
+
+test("scopes of roots (PLANUNG BR11): column, editing, unrestricted", () => {
+	assert.deepEqual(rootInfos([{ id: "ed01a" }, { id: "ed01b", scope: { prefixes: ["rechnen."], groups: [] } }, { x: 1 }, "bad"]),
+		[{ id: "ed01a" }, { id: "ed01b", scope: { prefixes: ["rechnen."], groups: [] } }])
+	assert.deepEqual(rootInfos({}), [])
+	assert.equal(scopeText(true, "rechnen.", "org:x"), "null")
+	assert.equal(scopeText(false, "rechnen., kontakte.", " org:x "), '{"prefixes":["rechnen.","kontakte."],"groups":["org:x"]}')
+	assert.equal(scopeText(false, '""', ""), '{"prefixes":[""],"groups":[]}')
+	assert.equal(scopeText(false, "", ""), '{"prefixes":[],"groups":[]}', "restricted with nothing: no rights")
+	assert.deepEqual(scopeLine({ prefixes: ["rechnen."], groups: [] }), ["rechnen.*", "-"])
+	assert.deepEqual(scopeLine({ prefixes: [], groups: ["org:x", "zone:ch"] }), ["-", "org:x zone:ch"])
 })

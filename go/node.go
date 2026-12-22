@@ -138,6 +138,12 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		return nil, err
 	}
 	roots := append(append([][]byte{}, n.Roots...), own)
+	// Scopes of restricted roots (PLANUNG BR1); the own key stays unrestricted (BR7).
+	for id, s := range n.Scopes {
+		if id != string(own) {
+			SetRootScope(az, []byte(id), &s)
+		}
+	}
 	// ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the
 	// revocations: otherwise stored pq revocations would be dropped at startup.
 	keysDir := filepath.Join(dir, "roots")

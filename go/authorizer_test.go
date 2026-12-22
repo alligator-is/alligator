@@ -27,8 +27,13 @@ type authorizerVectors struct {
 		Limits        *struct {
 			Facts, Iterations, TimeMs int
 		} `json:"limits"`
-		Access string `json:"access"`
-		Steps  []struct {
+		Access      string `json:"access"`
+		AdminRemote bool   `json:"adminRemote"`
+		Scopes      []struct {
+			Root  string    `json:"root"`
+			Scope RootScope `json:"scope"`
+		} `json:"scopes"`
+		Steps []struct {
 			Add *struct {
 				Peer  string `json:"peer"`
 				Token string `json:"token"`
@@ -45,6 +50,10 @@ type authorizerVectors struct {
 				Time  string   `json:"time"`
 				Roots []string `json:"roots"`
 			} `json:"groups"`
+			Scope *struct {
+				Root  string     `json:"root"`
+				Scope *RootScope `json:"scope"`
+			} `json:"scope"`
 			Revoke []string `json:"revoke"`
 			Expect any      `json:"expect"`
 		} `json:"steps"`
@@ -109,12 +118,21 @@ func TestAuthorizerVectors(t *testing.T) {
 			}
 			az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: unhexT(t, v.Node), Roots: roots, Access: acc,
 				Limits: &AuthorizerLimits{Facts: facts, Iterations: iters, TimeMs: ms,
-					TokenSize: v.Limits.TokenSize, TokenBlocks: v.Limits.TokenBlocks, TokensPerPeer: sc.TokensPerPeer}})
+					TokenSize: v.Limits.TokenSize, TokenBlocks: v.Limits.TokenBlocks, TokensPerPeer: sc.TokensPerPeer}, AdminRemote: sc.AdminRemote})
 			if err != nil {
 				t.Fatal(err)
 			}
+			for _, x := range sc.Scopes {
+				if !SetRootScope(az, unhexT(t, x.Root), &x.Scope) {
+					t.Fatal("scope")
+				}
+			}
 			for i, s := range sc.Steps {
 				switch {
+				case s.Scope != nil:
+					if !SetRootScope(az, unhexT(t, s.Scope.Root), s.Scope.Scope) {
+						t.Fatalf("step %d: scope", i+1)
+					}
 				case s.Add != nil:
 					tk := v.Tokens[s.Add.Token]
 					got := AddToken(az, unhexT(t, v.Peers[s.Add.Peer]), TokenBundle{unhexT(t, tk.Token), unhexOrNil(t, tk.Seal), unhexOrNil(t, tk.RootPQKey)})

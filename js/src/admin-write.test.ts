@@ -80,7 +80,7 @@ async function code(c: RpcConn, m: string, args: Value[]): Promise<number> {
 	);
 }
 
-const PROTECTED = ["admin.roots.ls", "admin.roots.add", "admin.roots.remove", "admin.config.set"];
+const PROTECTED = ["admin.roots.ls", "admin.roots.add", "admin.roots.remove", "admin.roots.info", "admin.roots.scope", "admin.config.set"];
 
 test("takeover protection: without adminRemote, roots.* and config.set are closed over the network", async (t) => {
 	const s = await start(t, nodeDir(t, {}));
@@ -181,4 +181,40 @@ test("changes take effect immediately and persist after restart", async (t) => {
 	assert.deepEqual(await invokeName(a2, "admin.tokens.ls", []), []);
 	assert.equal(await invokeName(a2, "admin.groups.remove", ["ops"]), null);
 	assert.equal(readFileSync(join(dir, "access.datalog"), "utf8"), "");
+});
+
+test("scopes of roots (PLANUNG BR10): set, remove, 404, 400, add keeps an existing root, restart", async (t) => {
+	const dir = nodeDir(t, { adminRemote: true });
+	const s = await start(t, dir);
+	const admin = await dial(t, s, [await token(1, { prefixes: ["admin."], rights: ["admin.roots.add", "admin.roots.info", "admin.roots.scope", "admin.roots.ls", "admin.config.set"] })], 1);
+	const id9 = rootIdText(root9.rootId);
+	assert.equal(await invokeName(admin, "admin.roots.add", [root9.rootId, null, { prefixes: ["echo"], groups: ["ops"] }]), null);
+	const info = (await invokeName(admin, "admin.roots.info", [])) as Array<{ id: Uint8Array; scope?: Value }>;
+	const want = [rootIdText(root.rootId), id9].sort().map((id) => (id === id9 ? { id, scope: { prefixes: ["echo"], groups: ["ops"] } } : { id }));
+	assert.deepEqual(JSON.parse(JSON.stringify(info.map((x) => ({ ...x, id: rootIdText(x.id) })))), want);
+	const nine = await dial(t, s, [await token(4, { rights: ["echo", "kontakte.put", "admin.status"] }, root9)], 4);
+	assert.equal(await code(nine, "echo", ["x"]), 0);
+	assert.equal(await code(nine, "kontakte.put", []), CODE.forbidden, "outside the scope");
+	// a restricted root never reaches takeover methods, even with a prefix that covers them (BR6)
+	assert.equal(await invokeName(admin, "admin.roots.scope", [root9.rootId, { prefixes: ["admin.", "echo"] }]), null);
+	const boss = await dial(t, s, [await token(6, { rights: ["admin.roots.scope", "admin.status"] }, root9)], 6);
+	assert.equal(await code(boss, "admin.status", []), 0);
+	assert.equal(await code(boss, "admin.roots.scope", [root9.rootId, null]), CODE.forbidden);
+	// unrestricted again
+	assert.equal(await invokeName(admin, "admin.roots.scope", [root9.rootId, null]), null);
+	assert.equal(await code(nine, "kontakte.put", []), 0);
+	// add on an existing root changes nothing (no silent widening or narrowing)
+	assert.equal(await invokeName(admin, "admin.roots.add", [root9.rootId, null, { prefixes: [] }]), null);
+	assert.equal(await code(nine, "kontakte.put", []), 0);
+	assert.equal(await code(admin, "admin.roots.scope", [createRoot(seed(11), "classic").rootId, null]), CODE.notFound);
+	assert.equal(await code(admin, "admin.roots.scope", [root9.rootId, { prefixes: ["a b"] }]), CODE.badRequest);
+	assert.equal(await code(admin, "admin.roots.scope", [root9.rootId, { prefixes: [], maxDays: 7 }]), CODE.badRequest);
+	// written to node.json, effective after a restart
+	assert.equal(await invokeName(admin, "admin.roots.scope", [root9.rootId, { groups: ["ops"] }]), null);
+	const raw = JSON.parse(readFileSync(join(dir, "node.json"), "utf8")) as { roots: unknown[] };
+	assert.deepEqual(raw.roots, [rootIdText(root.rootId), { id: id9, scope: { prefixes: [], groups: ["ops"] } }]);
+	assert.deepEqual(JSON.parse(JSON.stringify(((await invokeName(admin, "admin.config.get", [])) as { roots: Value }).roots)), [rootIdText(root.rootId), { id: id9, scope: { prefixes: [], groups: ["ops"] } }]);
+	s.stop();
+	const again = await start(t, dir);
+	assert.equal(await code(await dial(t, again, [await token(4, { rights: ["echo"] }, root9)], 4), "echo", ["y"]), CODE.forbidden, "no prefixes: no rights");
 });

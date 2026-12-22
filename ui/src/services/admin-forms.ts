@@ -61,3 +61,34 @@ export function groups(value: unknown): Group[] {
 		prefixes: texts(prefixes),
 	}))
 }
+
+/** Scope of a root (PLANUNG BR1): only these method prefixes and groups count. */
+export type RootScope = { prefixes: string[], groups: string[] }
+/** A root of `admin.roots.info`; without `scope` unrestricted. */
+export type RootInfo = { id: string, scope?: RootScope }
+
+/** Reads the roots of the `roots.info` operation (IDs in text form). */
+export function rootInfos(value: unknown): RootInfo[] {
+	if (!Array.isArray(value)) return []
+	const texts = (v: unknown) => Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []
+	return value.flatMap((r) => {
+		if (typeof r !== "object" || r === null || typeof (r as { id?: unknown }).id !== "string") return []
+		const { id, scope } = r as { id: string, scope?: unknown }
+		if (typeof scope !== "object" || scope === null) return [{ id }]
+		const s = scope as { prefixes?: unknown, groups?: unknown }
+		return [{ id, scope: { prefixes: texts(s.prefixes), groups: texts(s.groups) } }]
+	})
+}
+
+/** A scope from two inputs (words, `""` for all methods) as JSON text; `null` when unrestricted. */
+export function scopeText(unrestricted: boolean, prefixes: string, groups: string): string {
+	if (unrestricted) return "null"
+	const p = words(prefixes).map((w) => (w === '""' ? "" : w))
+	return JSON.stringify({ prefixes: p, groups: words(groups) })
+}
+
+/** A scope for display: prefixes with `*`, groups as they are; `-` for an empty list. */
+export function scopeLine(s: RootScope): [string, string] {
+	const list = (xs: string[]) => (xs.length ? xs.join(" ") : "-")
+	return [list(s.prefixes.map((p) => p + "*")), list(s.groups)]
+}

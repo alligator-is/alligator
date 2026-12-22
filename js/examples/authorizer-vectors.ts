@@ -15,6 +15,10 @@
  *
  * adds (or replaces) the tokens `g_*`, the scenarios on groups (4e.6, PLANUNG GZ3–GZ6) and
  * `tokenGroups`, and leaves everything else as it is.
+ *
+ *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --scopes
+ *
+ * adds (or replaces) the tokens `s_*` and the scenarios on scopes of roots (PLANUNG BR4–BR9).
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import {
@@ -35,6 +39,8 @@ import {
 	peerGroups,
 	type Profile,
 	revoke,
+	type RootScope,
+	setRootScope,
 	type TokenBundle,
 	tokenGroups,
 	toHex,
@@ -113,6 +119,62 @@ const hexPeer: Record<string, Uint8Array> = { P1, P2, P3 };
 const add = (p: string, t: string): [string, string] => [p, t];
 const call = (p: string, method: string, time = T1, args: Value[] = [], kind = 0) => ({ p, method, time, args, kind });
 const rev0 = async (name: string) => toHex((await inspectToken(tokens[name]!.token, rootA.rootId)).blocks[0]!.revocationId);
+
+if (process.argv.includes("--scopes")) {
+	const file = process.argv[2]!;
+	const old = JSON.parse(readFileSync(file, "utf8")) as { tokens: Record<string, { token: string }>; scenarios: Array<{ name: string } & Record<string, unknown>>; comment: string[] } & Record<string, unknown>;
+	const h = (p: Uint8Array) => `hex:${toHex(p)}`;
+	const s: Record<string, Uint8Array> = {
+		// Everything a root can write: all methods, groups, and a takeover method by name.
+		s_all: (await issueToken(rootB, { holder: P1, rights: ["admin.roots.add"], prefixes: [""], groups: ["admins", "org:x"], expires: EXP })).token,
+		s_group: (await issueToken(rootB, { holder: P2, groups: ["org:x", "admins"], expires: EXP })).token,
+		// Own facts that look like a scope have no effect (BR5).
+		s_fake: custom(rootB, `holder(${h(P3)}); group("admins"); scope_group("admins"); scope_prefix(""); prefixes("");`),
+	};
+	const access = `${ACCESS}\ngroup_right("org:x", "rechnen.start");\ngroup_right("org:x", "echo");`;
+	const narrow: RootScope = { prefixes: ["rechnen.", "admin."], groups: ["org:x"] };
+	type SStep = [string, string] | ReturnType<typeof call> | { scope: RootScope | null } | { peer: string; time: string };
+	const splans: Array<{ name: string; steps: SStep[] }> = [
+		{
+			name: "Scope of a root (BR4–BR9)",
+			steps: [
+				add("P1", "s_all"), call("P1", "rechnen.start"), call("P1", "echo"), call("P1", "status"), call("P1", "admin.status"), call("P1", "admin.roots.add"), call("P1", "admin.config.set"),
+				add("P2", "s_group"), call("P2", "rechnen.start"), call("P2", "admin.status"), call("P2", "echo"), { peer: "P2", time: T1 },
+				add("P3", "s_fake"), call("P3", "admin.status"),
+				add("P1", "basis"), call("P1", "echo", later(61)), call("P1", "status", later(61)),
+				{ scope: null }, call("P2", "admin.status"), call("P1", "admin.roots.add"), { peer: "P2", time: T1 },
+				{ scope: { prefixes: [], groups: [] } }, call("P2", "rechnen.start"), call("P3", "admin.status"), { peer: "P2", time: T1 },
+				{ scope: { prefixes: [""], groups: ["admins"] } }, call("P2", "admin.status"), call("P2", "rechnen.start"), call("P1", "admin.roots.add"), { peer: "P2", time: T1 },
+			],
+		},
+	];
+	const scen: Array<Record<string, unknown>> = [];
+	for (const plan of splans) {
+		const az = await createAuthorizer({ profile: "classic", node: NODE, roots: [rootA.rootId, rootB.rootId], access: parseAccess(access), adminRemote: true, limits: { timeMs: 1000, tokensPerPeer: 8 } });
+		setRootScope(az, rootB.rootId, narrow);
+		const steps: unknown[] = [];
+		for (const st of plan.steps) {
+			if (Array.isArray(st)) steps.push({ add: { peer: st[0], token: st[1] }, expect: addToken(az, hexPeer[st[0]]!, s[st[1]] ? { token: s[st[1]]! } : tokens[st[1]]!) });
+			else if ("scope" in st) {
+				setRootScope(az, rootB.rootId, st.scope);
+				steps.push({ scope: { root: toHex(rootB.rootId), scope: st.scope } });
+			} else if ("method" in st) {
+				const d = authorize(az, { peer: hexPeer[st.p]!, method: st.method, kind: st.kind, args: st.args, now: new Date(st.time) });
+				steps.push({ call: { peer: st.p, method: st.method, kind: st.kind, args: toHex(encodeValue(st.args)), time: st.time }, expect: d });
+			} else steps.push({ groups: { peer: st.peer, time: st.time }, expect: peerGroups(az, hexPeer[st.peer]!, new Date(st.time)) });
+		}
+		scen.push({ name: plan.name, profile: "classic", roots: [toHex(rootA.rootId), toHex(rootB.rootId)], scopes: [{ root: toHex(rootB.rootId), scope: narrow }], adminRemote: true, tokensPerPeer: 8, access, steps });
+	}
+	const names = new Set(scen.map((x) => x.name));
+	old.scenarios = [...old.scenarios.filter((x) => !names.has(x.name)), ...(scen as typeof old.scenarios)];
+	for (const k of Object.keys(old.tokens)) if (k.startsWith("s_")) delete old.tokens[k];
+	for (const [k, t] of Object.entries(s)) old.tokens[k] = { token: toHex(t) };
+	const note = "scopes (PLANUNG BR1–BR9): scope of a restricted root at the start; step scope sets it anew (null = unrestricted) and clears the caches. adminRemote: takeover methods over the network (11.1).";
+	if (!old.comment.includes(note)) old.comment.splice(old.comment.length - 1, 0, note);
+	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
+	console.log(`authorizer.json: ${scen.length} scope scenarios, ${Object.keys(s).length} tokens`);
+	process.exit(0);
+}
 
 if (process.argv.includes("--groups")) {
 	const file = process.argv[2]!;
