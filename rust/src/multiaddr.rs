@@ -520,6 +520,8 @@ pub fn dial_target(b: &[u8]) -> Result<DialTarget, MultiaddrError> {
 pub enum DialError {
     Multiaddr(MultiaddrError),
     Transport(TransportError),
+    /// skipped for a limit of the node's own dialing (PLANUNG VM17)
+    Limit(&'static str),
 }
 
 impl std::fmt::Display for DialError {
@@ -527,6 +529,7 @@ impl std::fmt::Display for DialError {
         match self {
             DialError::Multiaddr(e) => e.fmt(f),
             DialError::Transport(e) => e.fmt(f),
+            DialError::Limit(m) => write!(f, "{m}"),
         }
     }
 }

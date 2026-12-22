@@ -19,8 +19,8 @@ use crate::admin::{ADMIN_IDS, admin_methods, create_admin, track_conn};
 use crate::admin_write::{ADMIN_WRITE_IDS, admin_write_methods};
 use crate::config::load_node_config;
 use crate::connmgr::{
-    ConnectError, ConnectOptions, Manager, manager_add, manager_close, manager_close_wait,
-    manager_set_dial, new_manager,
+    ConnectError, ConnectOptions, Manager, ManagerOptions, manager_add, manager_close,
+    manager_close_wait, manager_set_dial, new_manager,
 };
 use crate::hello::Hello;
 use crate::identity::{PeerId, peer_id_text};
@@ -31,7 +31,7 @@ use crate::mdns::{MdnsResponder, MdnsServeOptions, close_mdns, local_ips, net_ke
 use crate::node::{node_from_config, node_rpc_config};
 use crate::pkarr::{PKARR_REPUBLISH, create_pkarr, publish_pkarr};
 use crate::privacy::{ADMIN_PRIVACY_IDS, admin_privacy_methods};
-use crate::rpc::{HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, create_service, goaway_rpc};
+use crate::rpc::{HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, create_service};
 use crate::transport::AcceptOptions;
 
 /// What `run_node` adds to the configuration.
@@ -51,9 +51,12 @@ pub struct RunOptions {
     pub ws_timers: crate::websocket::WsTimers,
     /// Reports the state of a peer when it changes (connection manager, PLANUNG VM2).
     pub on_peer: Option<crate::connmgr::OnPeer>,
-    /// Clock of the connection manager in ms (PLANUNG VM20), e.g. for the quiet time of mDNS;
-    /// default the system clock.
+    /// Clock of the connection manager in ms (PLANUNG VM20): waiting times, limits per IP,
+    /// quiet time of mDNS; default the system clock.
     pub now: Option<crate::discover::Clock>,
+    /// Random numbers in [0, 1) of the connection manager (VM20), e.g. for the ±20 % of the
+    /// waiting times; default the system's random source.
+    pub random: Option<crate::dial_limits::Random>,
     /// Tests only: also dial loopback addresses from foreign records (SPEC 2 forbids it).
     pub dial_loopback: bool,
     /// Tests only: mDNS by unicast instead of multicast.
@@ -99,6 +102,8 @@ pub struct RunningNode {
     punch: Option<Arc<crate::punch::PunchCtx>>,
     parts: Option<Arc<crate::punch::NodeParts>>,
     mapper: Option<Arc<crate::portmap::PortMapper>>,
+    /// clock of the connection manager (VM20)
+    now: crate::discover::Clock,
     /// last attempt per token at renewing invitation tokens (EL17)
     renew_attempts: Arc<Mutex<std::collections::HashMap<Vec<u8>, u64>>>,
 }
@@ -214,6 +219,15 @@ async fn dial_parts(
 /// `admin.peers` as `out`.
 fn adopt(p: &crate::punch::NodeParts, sc: crate::transport::SecureConn) -> RpcConn {
     let conn = crate::rpc::serve_rpc(sc, Some(p.service.clone()), (p.rpc)());
+    if let Some(peer) = &conn.peer {
+        // own connections count for connections and connectionsPerPeer until they end (VM17)
+        let release = crate::limits::count_own_conn(&p.shared.gate, peer);
+        let c = conn.clone();
+        tokio::spawn(async move {
+            crate::rpc::rpc_done(&c).await;
+            release();
+        });
+    }
     track_conn(&p.admin, &conn, "out");
     crate::connmgr::manager_add(&p.mgr, &conn);
     // send first (VM21): the other side sees the connection live and does not close it
@@ -233,7 +247,9 @@ fn adopt(p: &crate::punch::NodeParts, sc: crate::transport::SecureConn) -> RpcCo
 /// The preferred connection of the node to `peer` (13.1, PLANUNG VM2): an open one, also one
 /// the peer dialed or one over a relay, otherwise it collects addresses (the hints in
 /// `o.addrs` and the sources of node.json, 4f.3) and dials once, also when several ask at
-/// the same time. `ConnectError::NoAddress` when no source knows an address.
+/// the same time. `ConnectError::NoAddress` when no source knows an address,
+/// `ConnectError::Backoff` during the waiting time after a failed setup (VM8),
+/// `ConnectError::Limit` when the node's own limits allow no attempt (VM17).
 pub async fn node_connect(
     n: &RunningNode,
     peer: &PeerId,
@@ -251,6 +267,21 @@ pub async fn node_call(
     o: &ConnectOptions,
 ) -> Result<crate::cbor::Value, crate::rpc::CallError> {
     crate::connmgr::manager_call(&n.mgr, peer, name, args, o).await
+}
+
+/// Takes a signed address record (2), e.g. one the application got from another node, into
+/// the address book of the node. A newer one (`seq`) lifts a running waiting time of its peer
+/// (PLANUNG VM8). Returns the result of storing: `ok`, `known`, `old` or the reason.
+pub fn node_add_record(n: &RunningNode, rec: &[u8]) -> String {
+    let Some(p) = &n.parts else {
+        return "closed".into();
+    };
+    let now = (n.now)();
+    let mut book = p.setup.lookup.book.lock().unwrap();
+    crate::addrrecord::put_address_record(&mut book, rec, now)
+        .0
+        .code()
+        .into()
 }
 
 /// All open connections of the node to `peer`, also those being closed (for tools and
@@ -406,7 +437,31 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     }
     let svc = create_service(methods).map_err(|e| e.to_string())?;
 
-    let mgr = new_manager(id.peer_id.clone(), opts.on_peer);
+    let random = opts
+        .random
+        .clone()
+        .unwrap_or_else(|| Arc::new(crate::dial_limits::system_random));
+    let mgr = new_manager(
+        id.peer_id.clone(),
+        ManagerOptions {
+            on_peer: opts.on_peer,
+            now: Some(find.now.clone()),
+            random: Some(random.clone()),
+            seq_of: Some({
+                let (setup, now) = (setup.clone(), find.now.clone());
+                Arc::new(move |peer: &PeerId| {
+                    let mut book = setup.lookup.book.lock().unwrap();
+                    crate::addrrecord::get_address_record(&mut book, peer, now()).map(|r| r.1.seq)
+                })
+            }),
+        },
+    );
+    // own dialing: concurrent attempts and attempts per target IP (VM17)
+    let dial_limits = crate::dial_limits::create_dial_limits(
+        crate::config::limit(&c.limits, "dials") as usize,
+        crate::config::limit(&c.limits, "dialsPerIp") as usize,
+        find.now.clone(),
+    );
     let rpc = {
         let (setup, hook, skip) = (setup.clone(), opts.on_handler_error, opts.skip_output_check);
         Arc::new(move || RpcConfig {
@@ -449,6 +504,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         punch: punch.clone(),
         parts: None,
         mapper: None,
+        now: find.now.clone(),
         renew_attempts: Arc::default(),
     };
     let dir = path.parent().unwrap_or(Path::new("."));
@@ -520,6 +576,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             mgr: mgr.clone(),
             shared: tcp.clone(),
             features: c.metadata as u64,
+            dial_limits: dial_limits.clone(),
         });
         {
             // what the manager dials with (finding addresses, 4f.3); weak, the parts hold
@@ -570,7 +627,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }
         let base = announce(&setup.lookup);
         *admin.reach.lock().unwrap() = (crate::reach::REACH_UNKNOWN, base.clone());
-        let record = Arc::new(Record {
+        let record = Arc::new(crate::run_reach::Record {
             admin: admin.clone(),
             setup: setup.clone(),
             base: base.clone(),
@@ -582,6 +639,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 .filter_map(|t| crate::multiaddr::parse_multiaddr(t).ok())
                 .collect(),
             mapper: c.port_mapping.then(Default::default),
+            random: random.clone(),
         });
         if let Some(m) = &record.mapper {
             n.mapper = Some(m.clone());
@@ -590,8 +648,11 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 ports.clone(),
             )));
         }
-        n.tasks
-            .push(tokio::spawn(reach_loop(record.clone(), base, bound)));
+        n.tasks.push(tokio::spawn(crate::run_reach::reach_loop(
+            record.clone(),
+            base,
+            bound,
+        )));
         // relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
         *admin.relays.lock().unwrap() = c.relay_use.iter().map(|t| (t.clone(), false)).collect();
         if !record.relays.is_empty() {
@@ -609,7 +670,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 ..Hello::default()
             };
             for i in 0..record.relays.len() {
-                n.tasks.push(tokio::spawn(relay_loop(
+                n.tasks.push(tokio::spawn(crate::run_reach::relay_loop(
                     record.clone(),
                     i,
                     svc.clone(),
@@ -705,183 +766,6 @@ pub async fn stop_node(n: &RunningNode) {
     manager_close_wait(close_node_conns(n)).await;
     if let Some(m) = &n.mapper {
         crate::portmap::port_map_release(m).await;
-    }
-}
-
-/// What goes into the own record (E4, U6): the direct addresses after the last check, then
-/// the relays with a reservation. With `announce` in node.json the record stays.
-struct Record {
-    admin: Arc<crate::admin::AdminState>,
-    setup: Arc<crate::NodeSetup>,
-    base: Vec<Vec<u8>>,
-    direct: Mutex<Vec<Vec<u8>>>,
-    fixed: bool,
-    /// the relay addresses from `"relay": {"use"}`, binary
-    relays: Vec<Vec<u8>>,
-    /// with `"portMapping"` (D7)
-    mapper: Option<Arc<crate::portmap::PortMapper>>,
-}
-
-/// Sets the own record and `admin.status` anew.
-fn publish_record(r: &Record) {
-    let rec = if r.fixed {
-        r.base.clone()
-    } else {
-        let mut rec = r.direct.lock().unwrap().clone();
-        let reserved: Vec<bool> = r.admin.relays.lock().unwrap().iter().map(|x| x.1).collect();
-        for (a, on) in r.relays.iter().zip(reserved) {
-            if on && !rec.contains(a) && rec.len() < crate::relay::RECORD_MAX_ADDRS {
-                rec.push(a.clone());
-            }
-        }
-        crate::lookup::set_announce(&r.setup.lookup, rec.clone());
-        rec
-    };
-    r.admin.reach.lock().unwrap().1 = rec;
-}
-
-fn set_reserved(r: &Record, i: usize, on: bool) {
-    let changed = {
-        let mut g = r.admin.relays.lock().unwrap();
-        let changed = g[i].1 != on;
-        g[i].1 = on;
-        changed
-    };
-    if changed {
-        publish_record(r);
-    }
-}
-
-fn is_public(r: &Record) -> bool {
-    r.admin.reach.lock().unwrap().0 == crate::reach::REACH_PUBLIC
-}
-
-/// Holds a reservation at relay `i` while the node is not directly reachable (U3, U4) and
-/// serves the accepted wishes through `relayed` (U5).
-async fn relay_loop(
-    r: Arc<Record>,
-    i: usize,
-    svc: Arc<crate::rpc::Service>,
-    rpc: Arc<dyn Fn() -> RpcConfig + Send + Sync>,
-    relayed: crate::limits::NodeShared,
-    hello: Hello,
-    mgr: Arc<Manager>,
-) {
-    use crate::relay::{RELAY_RETRY_MAX, RELAY_RETRY_MIN, relay_listen};
-    let Some((base, relay)) = crate::multiaddr::relay_base(&r.relays[i]) else {
-        return;
-    };
-    let relay: &'static crate::PeerId = Box::leak(Box::new(relay));
-    let mut wait = RELAY_RETRY_MIN;
-    loop {
-        while is_public(&r) {
-            tokio::time::sleep(crate::reach::REACH_TICK).await;
-        }
-        let cfg = crate::HandshakeConfig {
-            remote: Some(relay),
-            ..r.setup.handshake
-        };
-        // the own tokens for the relay, at most 8 (8.7, PLANUNG EL26)
-        let hello = Hello {
-            token_refs: crate::access::token_refs_of(&crate::invites::held_for(&r.setup, relay)),
-            ..hello.clone()
-        };
-        let mut renew = false;
-        let opts = crate::multiaddr::DialOptions {
-            proxy: r.setup.proxy.clone(),
-            ..Default::default()
-        };
-        if let Ok(sc) =
-            crate::multiaddr::connect_addrs_with(std::slice::from_ref(&base), &cfg, &hello, &opts)
-                .await
-        {
-            let conn = crate::rpc::serve_rpc(sc, Some(svc.clone()), rpc());
-            crate::admin::track_conn(&r.admin, &conn, "out");
-            manager_add(&mgr, &conn);
-            let r2 = r.clone();
-            let mut listen = relay_listen(
-                conn.clone(),
-                relayed.clone(),
-                Some(Box::new(move || set_reserved(&r2, i, true))),
-            );
-            let ended = loop {
-                tokio::select! {
-                    x = &mut listen => break Some(x),
-                    _ = tokio::time::sleep(crate::reach::REACH_TICK) => {
-                        if is_public(&r) {
-                            listen.abort();
-                            break None;
-                        }
-                    }
-                }
-            };
-            renew = r.admin.relays.lock().unwrap()[i].1 && matches!(ended, Some(Ok(Ok(()))));
-            set_reserved(&r, i, false);
-            goaway_rpc(
-                &conn,
-                crate::rpc::GOAWAY_END,
-                crate::rpc::DEFAULT_DRAIN_GRACE,
-                None,
-            );
-        }
-        if renew {
-            wait = RELAY_RETRY_MIN;
-            continue;
-        }
-        tokio::time::sleep(wait).await;
-        wait = (wait * 2).min(RELAY_RETRY_MAX);
-    }
-}
-
-/// Checks the reachability when it is due (E1) and keeps the own record and
-/// `admin.status` up to date (E4, E5).
-async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, listen: Vec<std::net::SocketAddr>) {
-    use crate::reach::*;
-    let admin = r.admin.clone();
-    let mut last: Option<(std::time::Instant, &'static str)> = None;
-    loop {
-        tokio::time::sleep(REACH_TICK).await;
-        let due = last.is_none_or(|(t, s)| {
-            t.elapsed()
-                >= if s == REACH_UNKNOWN {
-                    REACH_RETRY
-                } else {
-                    REACH_EVERY
-                }
-        });
-        let conns: Vec<RpcConn> = admin
-            .conns
-            .lock()
-            .unwrap()
-            .conns
-            .iter()
-            .map(|r| r.conn.clone())
-            .collect();
-        if !due || conns.len() < REACH_HELPERS {
-            continue;
-        }
-        let helpers = nat_helpers(&conns).await;
-        if helpers.len() < REACH_HELPERS {
-            continue;
-        }
-        // every helper, so that each candidate finds those that see its IP (J5)
-        let helpers = &helpers[..helpers.len().min(REACH_MAX_CANDIDATES)];
-        let observed = observed_addrs(helpers).await;
-        // forwarded addresses are candidates too (D7)
-        let mut cands = base.clone();
-        if let Some(m) = &r.mapper {
-            cands.extend(m.mapped());
-        }
-        let x = check_reach(
-            helpers,
-            &observed,
-            &reach_candidates(&cands, &observed, &listen),
-        )
-        .await;
-        *r.direct.lock().unwrap() = reach_record(&base, &x);
-        admin.reach.lock().unwrap().0 = x.state;
-        publish_record(&r);
-        last = Some((std::time::Instant::now(), x.state));
     }
 }
 

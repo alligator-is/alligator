@@ -4,11 +4,13 @@
 //! when several ask at the same time; `node_call` calls over it and tries once more on 421.
 //! Over a relay it reuses an open connection to the relay (VM6c). Without an open connection
 //! it collects addresses from all sources and dials them in the race with supply (4f.3,
-//! `discover.rs`). Waiting times (4f.4) and kept peers (4f.5) follow in later steps.
+//! `discover.rs`). After a failed setup it waits per peer, 1 s doubled up to 5 min ±20 %,
+//! and answers `Backoff` without network traffic until then, unless there are new hints
+//! (4f.4, VM8). Kept peers (4f.5) follow in a later step.
 //!
 //! Same in TS (connmgr.ts) and Go (connmgr.go).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -17,6 +19,8 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 use crate::cbor::Value;
+use crate::dial_limits::{Random, backoff_delay, system_random};
+use crate::discover::Clock;
 use crate::identity::PeerId;
 use crate::pool::{Pool, PoolError, dial_fn, new_pool, pool_all, pool_conns, pool_peek, preferred};
 use crate::rpc::{
@@ -31,6 +35,7 @@ pub const PEER_IDLE: &str = "idle";
 pub const PEER_CONNECTING: &str = "connecting";
 pub const PEER_DIRECT: &str = "direct";
 pub const PEER_RELAYED: &str = "relayed";
+pub const PEER_BACKOFF: &str = "backoff";
 pub const PEER_CLOSING: &str = "closing";
 
 /// Default deadline for setting up a connection (VM3, VM-F9).
@@ -47,6 +52,10 @@ pub enum ConnectError {
     NoAddress,
     /// no connection within the deadline
     Timeout,
+    /// the last setup failed; the time left until the next attempt (VM8)
+    Backoff(Duration),
+    /// a limit of the node's own connections or attempts (VM17)
+    Limit(&'static str),
     Dial(Arc<dyn std::error::Error + Send + Sync>),
 }
 
@@ -56,6 +65,12 @@ impl std::fmt::Display for ConnectError {
             ConnectError::Closed => write!(f, "node closed"),
             ConnectError::NoAddress => write!(f, "no address known for the peer"),
             ConnectError::Timeout => write!(f, "no connection to the peer in time"),
+            ConnectError::Backoff(d) => write!(
+                f,
+                "the last setup failed; next attempt in {} s",
+                d.as_millis().div_ceil(1000)
+            ),
+            ConnectError::Limit(m) => write!(f, "{m}"),
             ConnectError::Dial(e) => write!(f, "{e}"),
         }
     }
@@ -82,6 +97,30 @@ pub(crate) type ManagerDialFuture =
 pub(crate) type ManagerDial =
     Arc<dyn Fn(PeerId, Vec<Vec<u8>>, bool) -> ManagerDialFuture + Send + Sync>;
 
+/// `seq` of the peer's record in the address book, if any (a newer one lifts the waiting
+/// time, VM8).
+pub(crate) type SeqOf = Arc<dyn Fn(&PeerId) -> Option<u64> + Send + Sync>;
+
+/// Waiting time of a peer (VM8): failures in a row, until when (ms of the clock), and what
+/// was known then.
+pub struct Backoff {
+    pub failures: u32,
+    pub until: u64,
+    pub hints: HashSet<Vec<u8>>,
+    pub seq: Option<u64>,
+    /// reports `idle` once the waiting time is over
+    pub timer: Option<tokio::task::AbortHandle>,
+}
+
+/// Settings of `new_manager`; clock and random of the waiting times (VM20).
+#[derive(Default)]
+pub(crate) struct ManagerOptions {
+    pub(crate) on_peer: Option<OnPeer>,
+    pub(crate) now: Option<Clock>,
+    pub(crate) random: Option<Random>,
+    pub(crate) seq_of: Option<SeqOf>,
+}
+
 struct Outer {
     conn: RpcConn,
     inner: usize,
@@ -101,16 +140,89 @@ pub struct Manager {
     dial: OnceLock<ManagerDial>,
     on_peer: Option<OnPeer>,
     state: Mutex<ManagerState>,
+    /// waiting time per peer after a failed setup (VM8); locked after `state` and the pool
+    backoff: Mutex<HashMap<PeerId, Backoff>>,
+    now: Clock,
+    random: Random,
+    seq_of: SeqOf,
 }
 
-pub(crate) fn new_manager(self_id: PeerId, on_peer: Option<OnPeer>) -> Arc<Manager> {
+pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
     let no_dial = dial_fn(|_| async { Err::<RpcConn, _>(ConnectError::NoAddress) });
     Arc::new(Manager {
         pool: new_pool(self_id, no_dial, None),
         dial: OnceLock::new(),
-        on_peer,
+        on_peer: o.on_peer,
         state: Mutex::default(),
+        backoff: Mutex::default(),
+        now: o.now.unwrap_or_else(|| {
+            Arc::new(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as u64)
+            })
+        }),
+        random: o.random.unwrap_or_else(|| Arc::new(system_random)),
+        seq_of: o.seq_of.unwrap_or_else(|| Arc::new(|_| None)),
     })
+}
+
+/// The time left of a running waiting time of a peer, if any.
+fn waiting(m: &Manager, peer: &PeerId) -> Option<Duration> {
+    let now = (m.now)();
+    let g = m.backoff.lock().unwrap();
+    g.get(peer)
+        .filter(|b| now < b.until)
+        .map(|b| Duration::from_millis(b.until - now))
+}
+
+/// After a failed setup: wait twice as long as last time (VM8).
+fn failed(m: &Arc<Manager>, peer: &PeerId, hints: &[Vec<u8>]) {
+    let seq = (m.seq_of)(peer);
+    let now = (m.now)();
+    let mut g = m.backoff.lock().unwrap();
+    let old = g.remove(peer);
+    if let Some(t) = old.as_ref().and_then(|b| b.timer.as_ref()) {
+        t.abort();
+    }
+    let failures = old.as_ref().map_or(0, |b| b.failures) + 1;
+    let delay = backoff_delay(failures, m.random.as_ref());
+    let mut known = old.map(|b| b.hints).unwrap_or_default();
+    known.extend(hints.iter().cloned());
+    // report idle once the waiting time is over (without kept peers nothing else happens)
+    let timer = tokio::runtime::Handle::try_current().ok().map(|rt| {
+        let (w, peer) = (Arc::downgrade(m), peer.clone());
+        rt.spawn(async move {
+            tokio::time::sleep(delay + Duration::from_millis(1)).await;
+            if let Some(m) = w.upgrade() {
+                report(&m, &peer);
+            }
+        })
+        .abort_handle()
+    });
+    g.insert(
+        peer.clone(),
+        Backoff {
+            failures,
+            until: now + delay.as_millis() as u64,
+            hints: known,
+            seq,
+            timer,
+        },
+    );
+}
+
+/// A connection to the peer came about: the next failure waits 1 s again (VM8).
+fn succeeded(m: &Manager, peer: &PeerId) {
+    if let Some(t) = m.backoff.lock().unwrap().remove(peer).and_then(|b| b.timer) {
+        t.abort();
+    }
+}
+
+/// New hints lift a running waiting time: an address not known before or a newer record
+/// (VM8); `seq` is that of the peer's record now.
+fn new_hints(b: &Backoff, hints: &[Vec<u8>], seq: Option<u64>) -> bool {
+    hints.iter().any(|a| !b.hints.contains(a)) || seq.is_some_and(|s| b.seq.is_none_or(|o| s > o))
 }
 
 /// Sets what the manager dials with (once, after the node's parts exist).
@@ -134,6 +246,10 @@ fn peer_state(m: &Manager, peer: &PeerId) -> &'static str {
     }
     if list.iter().any(|c| !rpc_closed(c)) {
         return PEER_CLOSING;
+    }
+    drop(st);
+    if waiting(m, peer).is_some() {
+        return PEER_BACKOFF;
     }
     PEER_IDLE
 }
@@ -186,6 +302,7 @@ pub(crate) fn manager_add(m: &Arc<Manager>, c: &RpcConn) {
             }),
         );
     }
+    succeeded(m, &peer);
     crate::pool::pool_add(&m.pool, c.clone());
     report(m, &peer);
     let (m, c) = (Arc::downgrade(m), c.clone());
@@ -211,7 +328,7 @@ impl Drop for Dialing<'_> {
 /// already running or collects addresses and dials once (VM3). Fails with `NoAddress` when
 /// no source knows an address.
 pub(crate) async fn manager_connect(
-    m: &Manager,
+    m: &Arc<Manager>,
     peer: &PeerId,
     o: &ConnectOptions,
 ) -> Result<RpcConn, ConnectError> {
@@ -219,12 +336,14 @@ pub(crate) async fn manager_connect(
 }
 
 async fn connect_with(
-    m: &Manager,
+    m: &Arc<Manager>,
     peer: &PeerId,
     o: &ConnectOptions,
     search: bool,
 ) -> Result<RpcConn, ConnectError> {
     loop {
+        let seq = (m.seq_of)(peer);
+        let now = (m.now)();
         let (mut rx, dial_here) = {
             let mut st = m.pool.state.lock().unwrap();
             if st.closed {
@@ -239,6 +358,21 @@ async fn connect_with(
             match st.dialing.get(peer) {
                 Some(rx) => (rx.clone(), None),
                 None => {
+                    let mut g = m.backoff.lock().unwrap();
+                    if let Some(b) = g.get(peer).filter(|b| now < b.until) {
+                        // during a waiting time: an error at once, without network traffic
+                        // (VM3, VM8)
+                        if !new_hints(b, &o.addrs, seq) {
+                            return Err(ConnectError::Backoff(Duration::from_millis(
+                                b.until - now,
+                            )));
+                        }
+                        // new hints: back to 1 s
+                        if let Some(t) = g.remove(peer).and_then(|b| b.timer) {
+                            t.abort();
+                        }
+                    }
+                    drop(g);
                     let (tx, rx) = watch::channel(None);
                     st.dialing.insert(peer.clone(), rx.clone());
                     (rx, Some(tx))
@@ -255,6 +389,14 @@ async fn connect_with(
             )
             .await
             .unwrap_or(Err(ConnectError::Timeout));
+            // not when the node is being closed or for a limit; a caller that cancels drops
+            // this future before
+            if let Err(e) = &r {
+                let closed = m.pool.state.lock().unwrap().closed;
+                if !closed && !matches!(e, ConnectError::Limit(_) | ConnectError::Closed) {
+                    failed(m, peer, &o.addrs);
+                }
+            }
             drop(guard);
             let _ = tx.send(Some(r.as_ref().map(|_| ()).map_err(|e| {
                 PoolError::Dial(Arc::new(e.clone()) as Arc<dyn std::error::Error + Send + Sync>)
@@ -282,7 +424,7 @@ async fn connect_with(
 /// Calls `name` at `peer` over the preferred connection (VM16): once more over another one
 /// if the handler surely did not run (421). Setup failures come as `CODE_UNREACHABLE`.
 pub(crate) async fn manager_call(
-    m: &Manager,
+    m: &Arc<Manager>,
     peer: &PeerId,
     name: &str,
     args: Vec<Value>,
@@ -371,6 +513,11 @@ pub(crate) async fn manager_relay(
 /// runtime (e.g. a node closed from a thread without one) it closes them at once.
 pub(crate) fn manager_close(m: &Manager) -> Vec<RpcConn> {
     m.pool.state.lock().unwrap().closed = true;
+    for b in m.backoff.lock().unwrap().values() {
+        if let Some(t) = &b.timer {
+            t.abort();
+        }
+    }
     let all = pool_all(&m.pool);
     let in_runtime = tokio::runtime::Handle::try_current().is_ok();
     for c in &all {

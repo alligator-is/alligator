@@ -41,7 +41,13 @@ pub struct GateState {
     per_ip: HashMap<Vec<u8>, usize>,
     per_peer: HashMap<PeerId, usize>,
     rate: HashMap<Vec<u8>, (Instant, usize)>,
+    /// fetches of the static key per IP within the last minute (9.2, Q9)
+    key_fetches: HashMap<Vec<u8>, Vec<Instant>>,
 }
+
+/// Fetches of the static key (4.1) per IP and minute (9.2, PLANUNG Q9).
+pub const KEY_FETCHES_PER_IP: usize = 10;
+pub const KEY_FETCH_WINDOW: Duration = Duration::from_secs(60);
 
 pub struct Gate {
     pub limits: Limits,
@@ -65,6 +71,7 @@ pub fn create_gate(limits: Limits) -> Gate {
             per_ip: HashMap::new(),
             per_peer: HashMap::new(),
             rate: HashMap::new(),
+            key_fetches: HashMap::new(),
         }),
     }
 }
@@ -157,6 +164,54 @@ pub fn admit_peer(g: &Gate, a: &mut Admission, peer: &PeerId) -> bool {
     true
 }
 
+/// A fetch of the static key (4.1, HELLO_I without `kem-ct-r`) from the IP key `ip`: at
+/// most `KEY_FETCHES_PER_IP` per IP and minute, then the connection closes without an answer
+/// (9.2, Q9). The local transport (empty key) does not count.
+pub fn admit_key_fetch(g: &Gate, ip: &[u8], now: Instant) -> bool {
+    if ip.is_empty() {
+        return true;
+    }
+    let fresh = |t: &Instant| now.duration_since(*t) < KEY_FETCH_WINDOW;
+    let mut st = g.state.lock().unwrap();
+    let recent = st.key_fetches.entry(ip.to_vec()).or_default();
+    recent.retain(fresh);
+    let ok = recent.len() < KEY_FETCHES_PER_IP;
+    if ok {
+        recent.push(now);
+    }
+    if st.key_fetches.len() > 10_000 {
+        st.key_fetches.retain(|_, ts| ts.iter().any(fresh));
+    }
+    ok
+}
+
+/// May the node open a connection of its own to `peer`? Own connections count for
+/// `connections` and `connectionsPerPeer` like accepted ones (9.2, PLANUNG VM17).
+pub fn own_conn_allowed(g: &Gate, peer: &PeerId) -> bool {
+    let st = g.state.lock().unwrap();
+    st.total < g.limits.total && st.per_peer.get(peer).copied().unwrap_or(0) < g.limits.per_peer
+}
+
+/// Counts an own connection; the returned function releases it when it ends.
+pub fn count_own_conn(g: &Arc<Gate>, peer: &PeerId) -> impl FnOnce() + Send + 'static {
+    {
+        let mut st = g.state.lock().unwrap();
+        st.total += 1;
+        *st.per_peer.entry(peer.clone()).or_insert(0) += 1;
+    }
+    let (g, peer) = (g.clone(), peer.clone());
+    move || {
+        let mut st = g.state.lock().unwrap();
+        st.total -= 1;
+        if let Some(n) = st.per_peer.get_mut(&peer) {
+            *n -= 1;
+            if *n == 0 {
+                st.per_peer.remove(&peer);
+            }
+        }
+    }
+}
+
 pub fn handshake_done(g: &Gate, a: &mut Admission) {
     if a.handshake {
         a.handshake = false;
@@ -226,7 +281,7 @@ pub async fn serve_listener_shared(ln: TcpListener, node: NodeShared) {
 /// What all connections of a listener share: limits, settings, own HELLO.
 #[derive(Clone)]
 pub struct NodeShared {
-    gate: Arc<Gate>,
+    pub(crate) gate: Arc<Gate>,
     cfg: Arc<NodeConfig>,
     local: Arc<Hello>,
     service: Arc<Service>,
@@ -369,6 +424,23 @@ pub fn serve_admitted(
         let check = move |h: &Hello| {
             let peer = h.peer_id.as_ref().ok_or(())?;
             let mut x = adm2.lock().unwrap();
+            // a fetch of the static key: at most 10 per IP and minute (Q9)
+            if h.kem.is_some()
+                && h.kem_static.is_none()
+                && !admit_key_fetch(&g2, &x.ip, Instant::now())
+            {
+                if let Some(l) = &log {
+                    audit(
+                        &mut l.lock().unwrap(),
+                        "rejected",
+                        Some(&peer.0),
+                        ip_text.as_deref(),
+                        "keyFetch",
+                        now_ms(),
+                    );
+                }
+                return Err(());
+            }
             if admit_peer(&g2, &mut x, peer) {
                 Ok(())
             } else {
