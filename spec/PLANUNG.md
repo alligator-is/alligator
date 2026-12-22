@@ -4394,3 +4394,53 @@ WS.7, WS.7b, WS.8, WS.9. WS.8 braucht nur WS.3 und den Proxy aus WS.7 für den T
 | WSB26 | **Knotenteile in der Aufrufschicht** (WS.8): `rpc.ts` zog über Zugriff, Widerrufe, Audit und `$lookup` `node:fs` und Biscuit in jeden Client. Statt einer zweiten Aufrufschicht hängen sich diese Module jetzt beim Laden ein (`installRpcParts`); wer sie konfiguriert, hat sie geladen. Ein Konfigurationsobjekt ohne geladenes Modul ist ein Programmfehler mit klarer Meldung. | so umgesetzt; SPEC unverändert |
 | WSB27 | **Nicht automatisch geprüft** (WS.8): Firefox über `https://` (eine eigene Test-CA bräuchte die NSS-Werkzeuge im Profil) und ein Browser hinter dem nginx aus WS.7 (dort sind nur die nativen Clients geprüft; die Leitung ist dieselbe wie bei `/tls/ws`). Die Seite über `https://` kam direkt von Node mit `leaf3`, Chromium mit `--ignore-certificate-errors`. | in WS.9 einmal von Hand |
 | WSB28 | **Edge startet sich außerhalb des Prozessbaums neu** (WS.8, Windows): `taskkill /T` erreichte die neu gestarteten Edge-Prozesse nicht, das Profil blieb gesperrt. `interop/browser.ts` beendet deshalb zusätzlich jeden Prozess, dessen Befehlszeile den eigenen Profilordner nennt. | so umgesetzt |
+
+## 73. Zusammenführen der Zweige (2026-12-22)
+
+Die Zweige der parallelen Sitzungen kommen nacheinander in `master`: Go-Relay, Plan 4d,
+IPv6 mit 4b.7 und Einladungen 4c.1–4c.6 (SPEC bis 0.86), WebSocket WS.0–WS.8 (0.87–0.93),
+eigene Geräte 4c.6b (0.94). Danach Gruppen und Zonen mit Bereich je Root (4e.6, ab 0.95),
+der Verbindungsmanager (4f.1, 4f.2) und die Planungstexte des 4c-Zweigs.
+
+**Methoden-IDs** (endgültig): 66–81 Einladungen (wie im Code), 82 `node.conn.hold`,
+83 `admin.roots.info`, 84 `admin.roots.scope`, 90–92 DHT. `$goaway` bekommt nicht ID 7
+(die hat `$invite`), sondern die nächste freie Protokoll-ID.
+
+### ZB1 Bereich je Root: eine Form statt zwei
+
+Beide Zweige haben „Roots mit Bereich“ gebaut: 4c.2 (`{"id", "groups"}`, für Einladungen)
+und 4e.6 (`{"id", "scope": {"prefixes", "groups"}}`, Bereich je Root, 8.12).
+
+**Befund (Sicherheit):** 4c.2 setzt je Gruppe des Bereichs ein Fact `allowed_group("g")` in
+den Authorizer. Biscuit vertraut Facts im Authority-Block eines Tokens wie denen des
+Authorizers; ein eingeschränkter Root (z. B. der Root eines Gegeneinladenden) kann also
+`allowed_group("admins"); group("admins");` in sein eigenes Token schreiben und erhält alle
+Rechte, die `access.datalog` der Gruppe `admins` gibt. 4e.6 vermeidet das mit Gruppen als
+Konstanten in der Policy (8.12).
+
+**Entschieden:**
+
+1. **Form** wie 4e.6: `{"id": root-id, "scope": {"prefixes": [...], "groups": [...]}}`. Die
+   Form `{"id", "groups"}` aus 4c.2 entfällt (nie veröffentlicht). Admin-API wie 4e.6
+   (`admin.roots.info` 83, `admin.roots.scope` 84); das dritte Argument `groups` von
+   `admin.roots.add` entfällt.
+2. **Policies** wie 4e.6: jede Gruppe des Bereichs als Konstante, keine Facts. Test: ein
+   Token eines Roots mit Bereich, das selbst `allowed_group(…)` oder ähnliche Facts
+   mitbringt, erhält dadurch nichts.
+3. **Bedeutung der zwei Listen** (vereint beide Zwecke):
+   - `prefixes` begrenzen die **direkten Rechte** des Tokens (`right`, `right_prefix`): sie
+     gelten nur für Methoden unter einem Präfix des Bereichs.
+   - `groups` sind die Mitgliedschaften, die der Root bestätigen kann. Was eine Gruppe
+     darf, sagt allein der Knoten in `access.datalog`; diese Gruppenrechte gelten für jede
+     Methode außer `admin.*`.
+   - `{"prefixes": [], "groups": G}` heißt also: Rechte nur über die Gruppen G, keine
+     direkten. Das ist der Fall der Einladungen (Einladungs-Root mit `invite.groups`,
+     Gegeneinladung mit `back-groups`, eigene Geräte).
+4. **`admin.*`**: Tokens eines Roots mit Bereich erreichen nie `admin.roots.*` und
+   `admin.config.set`; über Gruppen nie `admin.*`; andere `admin.*` nur mit einem Präfix,
+   das selbst mit `admin.` beginnt (`""` zählt dafür nicht).
+5. **Nachweis von Gruppen** (13.5) wie 4e.6: nur die Gruppen im Bereich zählen.
+
+Abweichung von 4e.6: `{"prefixes": [], "groups": ["org:partner"]}` gewährt jetzt die
+Gruppenrechte, die der Knoten `org:partner` in `access.datalog` gibt (vorher: nur
+Mitgliedschaft). Der Knoten entscheidet das selbst; der Root kann nichts dazutun.
