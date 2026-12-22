@@ -4947,17 +4947,18 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 - **Versionen (Entscheid des Nutzers 2026-12-22: npm ab 2.0.0):**
   - Auf npm hat `alligator` schon Versionen 1.x des Vorgängers, zuletzt 1.2.2. v2 beginnt deshalb mit 2.0.0. Bis dahin steht in `js/` `2.0.0-alpha.0`.
   - Vorabversionen erscheinen mit `--tag next`, damit `latest` erst mit 2.0.0 wechselt.
-  - Nach dem Erscheinen von 2.0.0 werden die alten Versionen mit `npm deprecate alligator@"<2" …` als veraltet markiert. Das macht der Nutzer selbst.
+  - **Erledigt 2026-12-22 (Entscheid des Nutzers, schon vor 2.0.0):** Alle Versionen 1.x von `alligator` sind auf npm als veraltet markiert, über die Website von npm und deshalb mit deren Standardtext (einen eigenen Text setzt nur `npm deprecate`, und das verlangt Zwei-Faktor). Eine spätere 2.0.0 ist davon nicht betroffen.
   - Go kann nicht mitziehen: Ab v2 müsste der Pfad `alligator.is/go/v2` heißen. Das Go-Modul bleibt deshalb bei v0, später v1. Tags heißen `go/v0.x.y`.
   - Auch die Crates `alligator-is` und `alligator-is-cli` beginnen mit 2.0.0 (Entscheid des Nutzers 2026-12-22), bis dahin `2.0.0-alpha.0`, gleich wie npm.
   - Die App (`alligator-ui`) behält vorerst ihre eigene Nummer `0.1.0`.
   - Gemeinsame Tags `v2.x.y` gibt es für npm und die Crates. Go hat eigene Tags `go/v0.x.y`.
-- **GitHub:** Unter dem künftigen Repository-Namen liegt noch der Vorgänger. Er muss vor dem ersten Push von v2 umbenannt und archiviert werden. Das macht der Nutzer selbst.
+- **GitHub: erledigt 2026-12-22.** Der Vorgänger ist umbenannt und archiviert, der Repository-Name ist frei für v2.
 - **Vor der ersten Veröffentlichung:**
   - LZ2 (Lizenzhinweise der Abhängigkeiten in Binärdateien);
   - Feld `repository` in den Paketdateien;
   - `"private": true` entfernen;
-  - npm-Konto und crates.io-Konto des Nutzers.
+  - npm-Konto und crates.io-Konto des Nutzers;
+  - Zwei-Faktor-Anmeldung (App oder Sicherheitsschlüssel) im npm-Konto: Ohne sie lehnt npm Änderungen an Paketen ab, die sie verlangen (`403`), so am 2026-12-22 beim Markieren als veraltet.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 
