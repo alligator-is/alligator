@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 
 	"golang.org/x/crypto/blake2s"
@@ -95,6 +96,9 @@ type Requirement struct {
 	RAM *uint64 `json:"ram,omitempty"`
 	GPU *ReqGPU `json:"gpu,omitempty"`
 	Net *ReqNet `json:"net,omitempty"`
+	// Groups the provider must prove (4e.6, PLANUNG GZ7), always as the AND form: each inner
+	// list means "one of these", all inner lists must hold; ["a", "b"] is [["a", "b"]].
+	Groups [][]string `json:"groups,omitempty"`
 	// Unknown: keys this version does not know (e.g. from a later version): under must never
 	// met, under should skipped (PLANUNG L8).
 	Unknown []string `json:"unknown,omitempty"`
@@ -123,9 +127,13 @@ type Candidate struct {
 	Hw        *Hw
 	Measured  *Measured
 	State     string // "", "ok", "paused", "probe", "avoid"
+	// Groups the provider proves with tokens of a root the caller trusts (4e.6, PLANUNG
+	// GZ3–GZ6), sorted; nil = cannot be checked. Never what it claims itself.
+	Groups []string
 }
 
-// Excluded: a provider left out, with the reason must, paused or avoid.
+// Excluded: a provider left out, with the reason groups, must, paused or avoid (groups before
+// must, PLANUNG GZ9).
 type Excluded struct {
 	ID     []byte
 	Reason string
@@ -243,6 +251,82 @@ func balStrings(v any, what string) ([]string, error) {
 			return nil, balBad("%s: list of text expected", what)
 		}
 		out = append(out, s)
+	}
+	return out, nil
+}
+
+// GroupName: group names as in tokens (SPEC 8.3, PLANUNG GZ1).
+var GroupName = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{1,128}$`)
+
+// Limits of groups in a requirement (PLANUNG GZ7).
+const (
+	MaxGroups     = 16
+	MaxGroupLists = 8
+)
+
+func balGroupList(v any, what string) ([]string, error) {
+	list, ok := v.([]any)
+	if !ok || len(list) == 0 || len(list) > MaxGroups {
+		return nil, balBad("%s: 1–%d group names expected", what, MaxGroups)
+	}
+	out := []string{}
+	for _, x := range list {
+		s, ok := x.(string)
+		if !ok || !GroupName.MatchString(s) {
+			return nil, balBad("%s: group name expected (ASCII letters, digits, _ . : / -, 1–128 bytes)", what)
+		}
+		dup := false
+		for _, o := range out {
+			dup = dup || o == s
+		}
+		if !dup {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// ParseGroups reads groups of a requirement (PLANUNG GZ7): a list of names ("one of") or a list
+// of such lists (each "one of", all must hold); returned always as the list of lists.
+func ParseGroups(v any, what string) ([][]string, error) {
+	list, ok := v.([]any)
+	if !ok || len(list) == 0 {
+		return nil, balBad("%s: list of group names or of lists expected", what)
+	}
+	strs, lists := 0, 0
+	for _, x := range list {
+		switch x.(type) {
+		case string:
+			strs++
+		case []any:
+			lists++
+		}
+	}
+	if strs == len(list) {
+		one, err := balGroupList(list, what)
+		if err != nil {
+			return nil, err
+		}
+		return [][]string{one}, nil
+	}
+	if lists != len(list) {
+		return nil, balBad("%s: names and lists mixed", what)
+	}
+	if len(list) > MaxGroupLists {
+		return nil, balBad("%s: at most %d lists", what, MaxGroupLists)
+	}
+	out := make([][]string, 0, len(list))
+	total := 0
+	for _, x := range list {
+		one, err := balGroupList(x, what)
+		if err != nil {
+			return nil, err
+		}
+		total += len(one)
+		out = append(out, one)
+	}
+	if total > MaxGroups {
+		return nil, balBad("%s: at most %d group names in all", what, MaxGroups)
 	}
 	return out, nil
 }
@@ -375,13 +459,18 @@ func ParseLoad(v any) (*Load, *Hw, error) {
 	return l, hw, nil
 }
 
+// ParseRequirement reads a requirement (must or should of needs, or the default of a balancer, GZ10).
+func ParseRequirement(v any, what string) (*Requirement, error) {
+	return parseRequirement(v, what)
+}
+
 func parseRequirement(v any, what string) (*Requirement, error) {
-	m, err := balMap(v, what, "cpu", "ram", "gpu", "net")
+	m, err := balMap(v, what, "cpu", "ram", "gpu", "net", "groups")
 	if err != nil {
 		return nil, err
 	}
 	out := &Requirement{}
-	unknown := balUnknown(m, "", "cpu", "ram", "gpu", "net")
+	unknown := balUnknown(m, "", "cpu", "ram", "gpu", "net", "groups")
 	if c, ok := m["cpu"]; ok {
 		cm, err := balMap(c, what+".cpu", "cores", "score", "free")
 		if err != nil {
@@ -435,6 +524,11 @@ func parseRequirement(v any, what string) (*Requirement, error) {
 			return nil, err
 		}
 		if out.Net.Down, err = balOpt(nm, "down", what+".net", balMaxInt); err != nil {
+			return nil, err
+		}
+	}
+	if g, ok := m["groups"]; ok {
+		if out.Groups, err = ParseGroups(g, what+".groups"); err != nil {
 			return nil, err
 		}
 	}
@@ -625,6 +719,9 @@ func Meets(c *Candidate, req *Requirement, strict bool) bool {
 	if strict && len(req.Unknown) > 0 {
 		return false
 	}
+	if !HasGroups(c, req) {
+		return false
+	}
 	l := fresh(c)
 	if req.CPU != nil {
 		if req.CPU.Cores != nil && !(c.Hw != nil && c.Hw.CPU != nil && c.Hw.CPU.Cores != nil && *c.Hw.CPU.Cores >= *req.CPU.Cores) {
@@ -653,6 +750,26 @@ func Meets(c *Candidate, req *Requirement, strict bool) bool {
 			return false
 		}
 		if req.Net.Down != nil && !(c.Hw != nil && c.Hw.Net != nil && c.Hw.Net.Down >= *req.Net.Down) {
+			return false
+		}
+	}
+	return true
+}
+
+// HasGroups: does the provider prove the groups of a requirement (PLANUNG GZ7)? Each inner list
+// needs one group; without proof (Groups nil) never, unlike free values.
+func HasGroups(c *Candidate, req *Requirement) bool {
+	if req == nil {
+		return true
+	}
+	for _, one := range req.Groups {
+		found := false
+		for _, g := range one {
+			for _, h := range c.Groups {
+				found = found || g == h
+			}
+		}
+		if !found {
 			return false
 		}
 	}
@@ -744,8 +861,15 @@ func Bottleneck(c *Candidate, n *Needs) float64 {
 	return f
 }
 
-// Rank leaves out providers by must, pause or 429 and ranks the rest by tier, cost and peer ID.
+// Rank leaves out providers by pause or 429, by groups and by must and ranks the rest by tier,
+// cost and peer ID.
 func Rank(cands []*Candidate, n *Needs) ([]Ranked, []Excluded) {
+	return RankBaseline(cands, n, nil)
+}
+
+// RankBaseline is Rank with the default of the balancer (PLANUNG GZ10): it holds in addition to
+// n.Must and no needs can replace it.
+func RankBaseline(cands []*Candidate, n *Needs, baseline *Requirement) ([]Ranked, []Excluded) {
 	if n == nil {
 		n = &Needs{}
 	}
@@ -756,7 +880,11 @@ func Rank(cands []*Candidate, n *Needs) ([]Ranked, []Excluded) {
 			excluded = append(excluded, Excluded{ID: c.ID, Reason: c.State})
 			continue
 		}
-		if !Meets(c, n.Must, true) {
+		if !HasGroups(c, n.Must) || !HasGroups(c, baseline) {
+			excluded = append(excluded, Excluded{ID: c.ID, Reason: "groups"})
+			continue
+		}
+		if !Meets(c, n.Must, true) || !Meets(c, baseline, true) {
 			excluded = append(excluded, Excluded{ID: c.ID, Reason: "must"})
 			continue
 		}

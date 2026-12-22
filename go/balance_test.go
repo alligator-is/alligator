@@ -19,12 +19,14 @@ type balanceWire struct {
 	Hw        any       `json:"hw"`
 	Measured  *Measured `json:"measured"`
 	State     string    `json:"state"`
+	Groups    []string  `json:"groups"`
 }
 
 type balanceVectors struct {
 	Choice []struct {
 		Name      string        `json:"name"`
 		Needs     any           `json:"needs"`
+		Baseline  any           `json:"baseline"`
 		Providers []balanceWire `json:"providers"`
 		Expect    struct {
 			Ranked []struct {
@@ -94,7 +96,7 @@ func loadBalanceVectors(t *testing.T) balanceVectors {
 
 func balanceCandidate(t *testing.T, w balanceWire) *Candidate {
 	id, _ := hex.DecodeString(w.ID)
-	c := &Candidate{ID: id, RttMs: w.RttMs, OwnOpen: w.OwnOpen, Measured: w.Measured, State: w.State}
+	c := &Candidate{ID: id, RttMs: w.RttMs, OwnOpen: w.OwnOpen, Measured: w.Measured, State: w.State, Groups: w.Groups}
 	if w.Load != nil {
 		l, hw, err := ParseLoad(w.Load)
 		if err != nil {
@@ -147,7 +149,14 @@ func TestBalanceChoiceVectors(t *testing.T) {
 		for _, p := range c.Providers {
 			cands = append(cands, balanceCandidate(t, p))
 		}
-		ranked, excluded := Rank(cands, needs)
+		var baseline *Requirement
+		if c.Baseline != nil {
+			var err error
+			if baseline, err = ParseRequirement(c.Baseline, "baseline"); err != nil {
+				t.Fatalf("%s: %v", c.Name, err)
+			}
+		}
+		ranked, excluded := RankBaseline(cands, needs, baseline)
 		if len(ranked) != len(c.Expect.Ranked) {
 			t.Fatalf("%s: %d ranked, expected %d", c.Name, len(ranked), len(c.Expect.Ranked))
 		}

@@ -94,6 +94,7 @@ fn req_json(r: &Requirement) -> J {
             J::Object(x)
         }),
     );
+    put(&mut m, "groups", r.groups.as_ref().map(|g| json!(g)));
     if !r.unknown.is_empty() {
         m.insert("unknown".into(), json!(r.unknown));
     }
@@ -115,6 +116,9 @@ fn candidate(w: &J) -> Candidate {
         own_open: w["ownOpen"].as_u64().unwrap(),
         load_age_ms: w["loadAgeMs"].as_f64().unwrap_or(0.0),
         state: w["state"].as_str().unwrap_or("").to_string(),
+        groups: w["groups"]
+            .as_array()
+            .map(|a| a.iter().map(|g| g.as_str().unwrap().to_string()).collect()),
         ..Default::default()
     };
     if !w["load"].is_null() {
@@ -156,7 +160,12 @@ fn balance_choice_vectors() {
             .iter()
             .map(candidate)
             .collect();
-        let (ranked, excluded) = rank(&cands, &needs);
+        let baseline = if c["baseline"].is_null() {
+            None
+        } else {
+            Some(parse_requirement(&json_value(&c["baseline"]), "baseline").unwrap())
+        };
+        let (ranked, excluded) = rank_baseline(&cands, &needs, baseline.as_ref());
         let want = c["expect"]["ranked"].as_array().unwrap();
         assert_eq!(ranked.len(), want.len(), "{name}");
         for (r, e) in ranked.iter().zip(want) {

@@ -37,6 +37,11 @@ export type Requirement = {
 	ram?: number;
 	gpu?: { vram?: number; score?: number; api?: string[]; free?: number };
 	net?: { up?: number; down?: number };
+	/**
+	 * Groups the provider must prove (4e.6, PLANUNG GZ7), always as the AND form: each inner list
+	 * means "one of these", all inner lists must hold. The simple form `["a", "b"]` is `[["a", "b"]]`.
+	 */
+	groups?: string[][];
 	/** Keys this version does not know (e.g. from a later version): under `must` never met, under `should` skipped (PLANUNG L8). */
 	unknown?: string[];
 };
@@ -55,8 +60,14 @@ export type Candidate = {
 	measured?: { ms: number; count: number };
 	/** From {@link health}: paused and avoided providers are left out; `probe` takes a single test call. */
 	state?: HealthState;
+	/**
+	 * Groups the provider proves with tokens of a root the caller trusts (4e.6, PLANUNG GZ3–GZ6),
+	 * sorted; missing = cannot be checked (connection without `access`). Never what it claims itself.
+	 */
+	groups?: string[];
 };
-export type Excluded = { id: Uint8Array; reason: "must" | "paused" | "avoid" };
+/** Why a provider is left out; `groups` before `must` (PLANUNG GZ9). */
+export type Excluded = { id: Uint8Array; reason: "groups" | "must" | "paused" | "avoid" };
 /** A candidate with its tier (0 fits, 1 misses `should`, 2 at its limit `max`), `f`, `d` and `cost`. */
 export type Ranked = { candidate: Candidate; tier: number; f: number; d: number; cost: number };
 
@@ -106,6 +117,37 @@ function optUint(v: Value, k: string, what: string, max?: number): number | unde
 function strings(v: Value | undefined, what: string): string[] {
 	if (!Array.isArray(v) || v.some((s) => typeof s !== "string")) bad(`${what}: list of text expected`);
 	return v as string[];
+}
+
+/** Group names as in tokens (SPEC 8.3, PLANUNG GZ1): ASCII letters, digits and `_ . : / -`, 1–128 bytes. */
+export const GROUP_NAME = /^[A-Za-z0-9_.:\/-]{1,128}$/;
+/** Limits of `groups` in a requirement (PLANUNG GZ7). */
+export const MAX_GROUPS = 16;
+export const MAX_GROUP_LISTS = 8;
+
+function groupList(v: Value, what: string): string[] {
+	if (!Array.isArray(v) || v.length === 0 || v.length > MAX_GROUPS) bad(`${what}: 1–${MAX_GROUPS} group names expected`);
+	const out: string[] = [];
+	for (const x of v as Value[]) {
+		if (typeof x !== "string" || !GROUP_NAME.test(x)) bad(`${what}: group name expected (ASCII letters, digits, _ . : / -, 1–128 bytes)`);
+		if (!out.includes(x)) out.push(x);
+	}
+	return out;
+}
+
+/**
+ * Reads `groups` of a requirement (PLANUNG GZ7): a list of names ("one of") or a list of such
+ * lists (each "one of", all must hold); returned always as the list of lists.
+ */
+export function parseGroups(v: Value, what: string): string[][] {
+	if (!Array.isArray(v) || v.length === 0) bad(`${what}: list of group names or of lists expected`);
+	const list = v as Value[];
+	if (list.every((x) => typeof x === "string")) return [groupList(list, what)];
+	if (!list.every((x) => Array.isArray(x))) bad(`${what}: names and lists mixed`);
+	if (list.length > MAX_GROUP_LISTS) bad(`${what}: at most ${MAX_GROUP_LISTS} lists`);
+	const out = list.map((x) => groupList(x, what));
+	if (out.reduce((n, l) => n + (l as string[]).length, 0) > MAX_GROUPS) bad(`${what}: at most ${MAX_GROUPS} group names in all`);
+	return out;
 }
 
 /** Reads `hw` (13.5); scores must be powers of two times 25. */
@@ -188,10 +230,11 @@ export function parseLoad(v: Value): { load: Load; hw?: Hw } {
 	return hw === undefined ? { load } : { load, hw: parseHw(hw) };
 }
 
-function parseRequirement(v: Value, what: string): Requirement {
+/** Reads a requirement (`must` or `should` of `needs`, or the default of a balancer, GZ10). */
+export function parseRequirement(v: Value, what: string): Requirement {
 	obj(v, what);
 	const out: Requirement = {};
-	const unknown = unknownKeys(v, ["cpu", "ram", "gpu", "net"]);
+	const unknown = unknownKeys(v, ["cpu", "ram", "gpu", "net", "groups"]);
 	const cpu = field(v, "cpu");
 	if (cpu !== undefined) {
 		obj(cpu, `${what}.cpu`);
@@ -226,6 +269,8 @@ function parseRequirement(v: Value, what: string): Requirement {
 			if (n !== undefined) out.net[k] = n;
 		}
 	}
+	const groups = field(v, "groups");
+	if (groups !== undefined) out.groups = parseGroups(groups, `${what}.groups`);
 	if (unknown.length) out.unknown = unknown.sort();
 	return out;
 }
@@ -292,6 +337,7 @@ function fittingGpus(c: Candidate, req: Requirement["gpu"]): Gpu[] {
 export function meets(c: Candidate, req: Requirement | undefined, strict = true): boolean {
 	if (!req) return true;
 	if (strict && req.unknown?.length) return false;
+	if (!hasGroups(c, req)) return false;
 	const load = fresh(c);
 	if (req.cpu) {
 		if (req.cpu.cores !== undefined && !(c.hw?.cpu?.cores !== undefined && c.hw.cpu.cores >= req.cpu.cores)) return false;
@@ -308,6 +354,16 @@ export function meets(c: Candidate, req: Requirement | undefined, strict = true)
 		if (req.net.down !== undefined && !(c.hw?.net?.down !== undefined && c.hw.net.down >= req.net.down)) return false;
 	}
 	return true;
+}
+
+/**
+ * Does the provider prove the groups of a requirement (PLANUNG GZ7)? Each inner list needs one
+ * group; without proof (`groups` missing) never, unlike free values.
+ */
+export function hasGroups(c: Candidate, req: Requirement | undefined): boolean {
+	if (!req?.groups) return true;
+	const have = c.groups ?? [];
+	return req.groups.every((one) => one.some((g) => have.includes(g)));
 }
 
 /** The larger of the amounts asked for in `must` and `should`. */
@@ -348,8 +404,12 @@ export function bottleneck(c: Candidate, needs: Needs): number {
 	return Math.min(...important.map((r) => power(r, c, needs)));
 }
 
-/** Ranks the providers: left out by `must`, pause or `429`; the rest by tier, `cost` and peer ID. */
-export function rank(candidates: Candidate[], needs: Needs = {}): { ranked: Ranked[]; excluded: Excluded[] } {
+/**
+ * Ranks the providers: left out by pause or `429`, by groups and by `must`; the rest by tier,
+ * `cost` and peer ID. `baseline` is the default of the balancer (PLANUNG GZ10): it holds in
+ * addition to `needs.must` and no `needs` can replace it.
+ */
+export function rank(candidates: Candidate[], needs: Needs = {}, baseline?: Requirement): { ranked: Ranked[]; excluded: Excluded[] } {
 	const ranked: Ranked[] = [];
 	const excluded: Excluded[] = [];
 	for (const c of candidates) {
@@ -357,7 +417,11 @@ export function rank(candidates: Candidate[], needs: Needs = {}): { ranked: Rank
 			excluded.push({ id: c.id, reason: c.state });
 			continue;
 		}
-		if (!meets(c, needs.must)) {
+		if (!hasGroups(c, needs.must) || !hasGroups(c, baseline)) {
+			excluded.push({ id: c.id, reason: "groups" });
+			continue;
+		}
+		if (!meets(c, needs.must) || !meets(c, baseline)) {
 			excluded.push({ id: c.id, reason: "must" });
 			continue;
 		}

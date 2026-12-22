@@ -1,5 +1,5 @@
 {
-	"about": "SPEC 13.5, PLANUNG 65 (L1–L7): choice of a provider on the caller. Peer IDs as hex; f, d and cost rounded to 6 places (compare with tolerance 1e-6).",
+	"about": "SPEC 13.5, PLANUNG 65 (L1–L7) and step 4e.6 (GZ7–GZ10): choice of a provider on the caller. Peer IDs as hex; groups of a provider are the proven ones, sorted; baseline is the default of the balancer; f, d and cost rounded to 6 places (compare with tolerance 1e-6).",
 	"constants": {
 		"loadStaleMs": 30000,
 		"failsToPause": 3,
@@ -1345,6 +1345,619 @@
 				],
 				"turns": []
 			}
+		},
+		{
+			"name": "groups under must: one of the groups proven",
+			"needs": {
+				"must": {
+					"groups": [
+						"zone:ch",
+						"zone:eu"
+					]
+				}
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 50,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"groups": [
+						"zone:ch"
+					]
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 90,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"groups": [
+						"zone:us"
+					]
+				},
+				{
+					"id": "0303030303030303030303030303030303030303030303030303030303030303",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 90,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				},
+				{
+					"id": "0404040404040404040404040404040404040404040404040404040404040404",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 90,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"groups": []
+				},
+				{
+					"id": "0505050505050505050505050505050505050505050505050505050505050505",
+					"rttMs": 3,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 70,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"groups": [
+						"org:x",
+						"zone:eu"
+					]
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0505050505050505050505050505050505050505050505050505050505050505",
+						"tier": 0,
+						"f": 0.7,
+						"d": 71.428571,
+						"cost": 74.428571
+					},
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 101
+					}
+				],
+				"excluded": [
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"reason": "groups"
+					},
+					{
+						"id": "0303030303030303030303030303030303030303030303030303030303030303",
+						"reason": "groups"
+					},
+					{
+						"id": "0404040404040404040404040404040404040404040404040404040404040404",
+						"reason": "groups"
+					}
+				],
+				"picks": [
+					{
+						"u1": 0.2,
+						"u2": 0.7,
+						"id": "0505050505050505050505050505050505050505050505050505050505050505"
+					}
+				],
+				"keys": [
+					{
+						"key": "kunde-1",
+						"id": "0505050505050505050505050505050505050505050505050505050505050505"
+					}
+				],
+				"turns": [
+					"0101010101010101010101010101010101010101010101010101010101010101",
+					"0505050505050505050505050505050505050505050505050505050505050505"
+				]
+			}
+		},
+		{
+			"name": "AND form: organisation and country",
+			"needs": {
+				"must": {
+					"groups": [
+						[
+							"org:klinik-nord",
+							"org:klinik-sued"
+						],
+						[
+							"zone:de"
+						]
+					]
+				}
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"groups": [
+						"org:klinik-nord",
+						"zone:de"
+					]
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"groups": [
+						"org:klinik-nord"
+					]
+				},
+				{
+					"id": "0303030303030303030303030303030303030303030303030303030303030303",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"groups": [
+						"zone:de"
+					]
+				},
+				{
+					"id": "0404040404040404040404040404040404040404040404040404040404040404",
+					"rttMs": 2,
+					"ownOpen": 0,
+					"groups": [
+						"org:klinik-sued",
+						"zone:at",
+						"zone:de"
+					]
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 101
+					},
+					{
+						"id": "0404040404040404040404040404040404040404040404040404040404040404",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 102
+					}
+				],
+				"excluded": [
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"reason": "groups"
+					},
+					{
+						"id": "0303030303030303030303030303030303030303030303030303030303030303",
+						"reason": "groups"
+					}
+				],
+				"picks": [
+					{
+						"u1": 0.6,
+						"u2": 0.1,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					}
+				],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "should groups: preferred zone first, the others only after it",
+			"needs": {
+				"must": {
+					"groups": [
+						"zone:ch",
+						"zone:eu"
+					]
+				},
+				"should": {
+					"groups": [
+						"zone:ch"
+					]
+				}
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"groups": [
+						"zone:eu"
+					]
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 50,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 20,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"groups": [
+						"zone:ch"
+					]
+				},
+				{
+					"id": "0303030303030303030303030303030303030303030303030303030303030303",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"groups": [
+						"zone:us"
+					]
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"tier": 0,
+						"f": 0.2,
+						"d": 250,
+						"cost": 300
+					},
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 1,
+						"f": 1,
+						"d": 50,
+						"cost": 51
+					}
+				],
+				"excluded": [
+					{
+						"id": "0303030303030303030303030303030303030303030303030303030303030303",
+						"reason": "groups"
+					}
+				],
+				"picks": [
+					{
+						"u1": 0.9,
+						"u2": 0.9,
+						"id": "0202020202020202020202020202020202020202020202020202020202020202"
+					}
+				],
+				"keys": [],
+				"turns": [
+					"0202020202020202020202020202020202020202020202020202020202020202"
+				]
+			}
+		},
+		{
+			"name": "should groups without proof: tier 1, but chosen when alone",
+			"needs": {
+				"should": {
+					"groups": [
+						"rechenfarm"
+					]
+				}
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 100,
+						"ram": 4096,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 1,
+						"f": 1,
+						"d": 50,
+						"cost": 51
+					}
+				],
+				"excluded": [],
+				"picks": [
+					{
+						"u1": 0.5,
+						"u2": 0.5,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					}
+				],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "default of the balancer holds in addition to must",
+			"needs": {
+				"must": {
+					"groups": [
+						"gpu-pool"
+					]
+				}
+			},
+			"baseline": {
+				"groups": [
+					"zone:ch",
+					"zone:eu"
+				]
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"groups": [
+						"gpu-pool",
+						"zone:ch"
+					]
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"groups": [
+						"gpu-pool",
+						"zone:us"
+					]
+				},
+				{
+					"id": "0303030303030303030303030303030303030303030303030303030303030303",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"groups": [
+						"zone:ch"
+					]
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 101
+					}
+				],
+				"excluded": [
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"reason": "groups"
+					},
+					{
+						"id": "0303030303030303030303030303030303030303030303030303030303030303",
+						"reason": "groups"
+					}
+				],
+				"picks": [
+					{
+						"u1": 0.5,
+						"u2": 0.5,
+						"id": "0101010101010101010101010101010101010101010101010101010101010101"
+					}
+				],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "default with groups and RAM: groups before must",
+			"baseline": {
+				"groups": [
+					"zone:ch"
+				],
+				"ram": 16384
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 50,
+						"ram": 32768,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"groups": [
+						"zone:ch"
+					]
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 50,
+						"ram": 8000,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					},
+					"groups": [
+						"zone:ch"
+					]
+				},
+				{
+					"id": "0303030303030303030303030303030303030303030303030303030303030303",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"load": {
+						"cpu": 50,
+						"ram": 32768,
+						"net": 5000,
+						"open": 0,
+						"max": 64
+					}
+				}
+			],
+			"expect": {
+				"ranked": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"tier": 0,
+						"f": 0.5,
+						"d": 100,
+						"cost": 101
+					}
+				],
+				"excluded": [
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"reason": "must"
+					},
+					{
+						"id": "0303030303030303030303030303030303030303030303030303030303030303",
+						"reason": "groups"
+					}
+				],
+				"picks": [],
+				"keys": [],
+				"turns": []
+			}
+		},
+		{
+			"name": "nobody proves the group: all left out, 503",
+			"needs": {
+				"must": {
+					"groups": [
+						"zone:ch"
+					]
+				}
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"groups": [
+						"zone:eu"
+					]
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0
+				}
+			],
+			"expect": {
+				"ranked": [],
+				"excluded": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"reason": "groups"
+					},
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"reason": "groups"
+					}
+				],
+				"picks": [
+					{
+						"u1": 0.5,
+						"u2": 0.5,
+						"id": null
+					}
+				],
+				"keys": [
+					{
+						"key": "a",
+						"id": null
+					}
+				],
+				"turns": [
+					null
+				]
+			}
+		},
+		{
+			"name": "groups met, but a key of a later version under must",
+			"needs": {
+				"must": {
+					"groups": [
+						"zone:ch"
+					],
+					"region": "x"
+				}
+			},
+			"providers": [
+				{
+					"id": "0101010101010101010101010101010101010101010101010101010101010101",
+					"rttMs": 1,
+					"ownOpen": 0,
+					"groups": [
+						"zone:ch"
+					]
+				},
+				{
+					"id": "0202020202020202020202020202020202020202020202020202020202020202",
+					"rttMs": 1,
+					"ownOpen": 0
+				}
+			],
+			"expect": {
+				"ranked": [],
+				"excluded": [
+					{
+						"id": "0101010101010101010101010101010101010101010101010101010101010101",
+						"reason": "must"
+					},
+					{
+						"id": "0202020202020202020202020202020202020202020202020202020202020202",
+						"reason": "groups"
+					}
+				],
+				"picks": [],
+				"keys": [],
+				"turns": []
+			}
 		}
 	],
 	"parse": [
@@ -1756,6 +2369,306 @@
 					"cpu": {
 						"free": 101
 					}
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups, duplicates dropped",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						"zone:ch",
+						"zone:eu",
+						"zone:ch"
+					]
+				}
+			},
+			"ok": true,
+			"result": {
+				"must": {
+					"groups": [
+						[
+							"zone:ch",
+							"zone:eu"
+						]
+					]
+				}
+			}
+		},
+		{
+			"name": "needs groups AND form and should",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						[
+							"org:klinik-nord",
+							"org:klinik-sued"
+						],
+						[
+							"zone:de"
+						]
+					]
+				},
+				"should": {
+					"groups": [
+						"zone:ch"
+					]
+				}
+			},
+			"ok": true,
+			"result": {
+				"must": {
+					"groups": [
+						[
+							"org:klinik-nord",
+							"org:klinik-sued"
+						],
+						[
+							"zone:de"
+						]
+					]
+				},
+				"should": {
+					"groups": [
+						[
+							"zone:ch"
+						]
+					]
+				}
+			}
+		},
+		{
+			"name": "needs groups name of 128 bytes",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						"gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+					]
+				}
+			},
+			"ok": true,
+			"result": {
+				"must": {
+					"groups": [
+						[
+							"gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+						]
+					]
+				}
+			}
+		},
+		{
+			"name": "needs groups not a list",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": "zone:ch"
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups empty",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": []
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups empty inner list",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						[
+							"zone:ch"
+						],
+						[]
+					]
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups names and lists mixed",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						"zone:ch",
+						[
+							"zone:eu"
+						]
+					]
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups nested three deep",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						[
+							[
+								"zone:ch"
+							]
+						]
+					]
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups 9 inner lists",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						[
+							"g0"
+						],
+						[
+							"g1"
+						],
+						[
+							"g2"
+						],
+						[
+							"g3"
+						],
+						[
+							"g4"
+						],
+						[
+							"g5"
+						],
+						[
+							"g6"
+						],
+						[
+							"g7"
+						],
+						[
+							"g8"
+						]
+					]
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups 17 names",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						"g0",
+						"g1",
+						"g2",
+						"g3",
+						"g4",
+						"g5",
+						"g6",
+						"g7",
+						"g8",
+						"g9",
+						"g10",
+						"g11",
+						"g12",
+						"g13",
+						"g14",
+						"g15",
+						"g16"
+					]
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups 17 names in all",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						[
+							"a0",
+							"a1",
+							"a2",
+							"a3",
+							"a4",
+							"a5",
+							"a6",
+							"a7"
+						],
+						[
+							"b0",
+							"b1",
+							"b2",
+							"b3",
+							"b4",
+							"b5",
+							"b6",
+							"b7",
+							"b8"
+						]
+					]
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups not text",
+			"what": "needs",
+			"value": {
+				"should": {
+					"groups": [
+						1
+					]
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups name with space",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						"zone ch"
+					]
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups name of 129 bytes",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						"ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+					]
+				}
+			},
+			"ok": false
+		},
+		{
+			"name": "needs groups name not ASCII",
+			"what": "needs",
+			"value": {
+				"must": {
+					"groups": [
+						"org:klinik-süd"
+					]
 				}
 			},
 			"ok": false
