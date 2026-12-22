@@ -1504,6 +1504,14 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 		args = append(args, []any{n.InviteRoot.ID, BundleValue(backBundle(n, r, inv.PeerID))})
 	}
 	v, err := Invoke(ctx, conn, MethodInvite, args)
+	var ce *CallError
+	if err != nil && errors.As(err, &ce) && ce.Code == CodeGoingAway {
+		// the connection was being closed ($goaway, e.g. a duplicate after SPEC 5.2): the
+		// handler did not run; once more over the preferred one (PLANUNG ZBB5)
+		if conn, err = dial(ctx, inv.PeerID, inv.Addrs); err == nil {
+			v, err = Invoke(ctx, conn, MethodInvite, args)
+		}
+	}
 	if err != nil {
 		if fresh {
 			n.mu.Lock()
@@ -1558,13 +1566,24 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	return InviteAccepted{Conn: conn, Peer: inv.PeerID, RootID: rootID, Ref: ref, Bundle: b, SAS: sas, Back: back != nil, Device: device, Devices: devices}, nil
 }
 
-// AcceptInvite accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting
-// node like NodeDial, redeems the code with $invite (with the bit mutual and backGroups with
-// a counter-token for A), checks the token and keeps it in held/ with
-// held/<token-ref>.root. The returned connection is admitted at once (EL12); SAS is the
-// comparison number to show (compute it before with InviteSAS).
+// AcceptInvite accepts an invitation (PLANUNG EL9, EL14–EL16): the node takes its preferred
+// connection to the inviting node like NodeConnect (dialing the addresses of the invitation
+// only without one, ZBB5), redeems the code with $invite (with the bit mutual and backGroups
+// with a counter-token for A), checks the token and keeps it in held/ with
+// held/<token-ref>.root. The returned connection belongs to the node's pool (do not close
+// it) and is admitted at once (EL12); SAS is the comparison number to show (compute it
+// before with InviteSAS).
 func AcceptInvite(ctx context.Context, n *RunningNode, text string, backGroups []string) (InviteAccepted, error) {
-	return acceptInviteWith(ctx, func(ctx context.Context, p PeerID, a [][]byte) (*RPCConn, error) { return NodeDial(ctx, n, p, a) }, n.Setup, text, backGroups)
+	return acceptInviteWith(ctx, inviteConnect(n), n.Setup, text, backGroups)
+}
+
+// inviteConnect is the dialing of AcceptInvite and admin.invites.accept: the preferred
+// connection of the node; a new one of its own could be closed at once as a duplicate
+// (SPEC 5.2, PLANUNG ZBB5).
+func inviteConnect(n *RunningNode) InviteDial {
+	return func(ctx context.Context, p PeerID, a [][]byte) (*RPCConn, error) {
+		return NodeConnect(ctx, n, p, ConnectOptions{Addrs: a})
+	}
 }
 
 // ---------------------------------------------------------------------------

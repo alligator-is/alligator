@@ -208,7 +208,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...adminMethods(admin),
 		...adminWriteMethods(setup, ADMIN_WRITE_IDS, { conns: () => [...admin.conns.keys()] }),
 		...adminPrivacyMethods(setup, admin),
-		...adminInviteMethods(setup, admin, ADMIN_INVITE_IDS, (p, a, s) => dial(p, a, s)),
+		...adminInviteMethods(setup, admin, ADMIN_INVITE_IDS, (p, a, s) => connectVia(p, a, s)),
 		...load,
 		...(c.relay.serve ? relayMethods() : []),
 		// reachability help and hole punching, each only if switched on (13.2, 13.4, Y2)
@@ -218,6 +218,9 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	// all connections of the node in one pool (VM1); dial is set below
 	let dial = (_peer: PeerId, _addrs: Uint8Array[], _signal?: AbortSignal): Promise<RpcConn> => Promise.reject(new Error("not started"));
 	const mgr = createManager(id.peerId, (peer, addrs, signal) => dial(peer, addrs, signal), opts.onPeer);
+	// accepting an invitation uses the preferred connection to A, dialing only without one
+	// (PLANUNG ZBB5): a new one of its own could be closed at once as a duplicate (SPEC 5.2)
+	const connectVia = (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => managerConnect(mgr, peer, { addrs, ...(signal ? { signal } : {}) });
 	// waiting messages of own devices go out at the next contact (PLANUNG IG10)
 	const syncSoon = () => void syncInvites(setup, admin.conns.keys()).catch(() => {});
 	const nodeCfg = {
@@ -351,7 +354,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		punch.adopt = adopt;
 		const holePunch = (relayed: RpcConn, signal?: AbortSignal) => punchConn(punch, relayed, signal);
 		const reach = () => admin.reach.state;
-		const acceptInvite = (text: string, o?: InviteAcceptOptions) => acceptInviteWith({ dial, setup }, text, o);
+		const acceptInvite = (text: string, o?: InviteAcceptOptions) => acceptInviteWith({ dial: connectVia, setup }, text, o);
 		const attempts = new Map<string, number>();
 		const renewInvites = (nowMs?: number) => renewHeldInvites(setup, admin.conns.keys(), attempts, nowMs);
 		const renewTimer = setInterval(() => {

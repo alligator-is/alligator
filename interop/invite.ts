@@ -253,15 +253,6 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		assert.equal(get(acc2, "back"), true);
 		checks++;
 
-		// A with its counter-token from held/ calls the group at B; more gives 403
-		const heldA = loadHeld(join(aDir, "held"));
-		assert.equal(heldA.length, 1, `${a}→${b}: A keeps B's token`);
-		const asA = await client(bAddr, profile, bPeer, aSeed, heldA);
-		conns.push(asA);
-		assert.equal(await codeOf(invokeName(asA, "node.load.get", [])), "ok", `${a}→${b}: A calls the group at B`);
-		assert.equal(await codeOf(invokeName(asA, "admin.status", [])), "403");
-		checks++;
-
 		// declining: B gets 403 invite
 		const text3 = await create({ confirm: true });
 		const refusing = codeOf(invokeName(adminB, "admin.invites.accept", [text3]));
@@ -284,6 +275,26 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		const c = await client(aAddr!, profile, aPeer!);
 		conns.push(c);
 		assert.equal(await codeOf(invoke(c, METHOD.invite, [inv.code])), "403 invite");
+		checks++;
+
+		// A with its counter-token from held/ calls the group at B; more gives 403. A test client
+		// with A's key while A runs would be a second connection between A and B, and one of the
+		// two is closed as a duplicate (SPEC 5.2, PLANUNG ZBB5): A stops first, and the client
+		// tries again until B noticed that its connection to A ended (421 until then)
+		const heldA = loadHeld(join(aDir, "held"));
+		assert.equal(heldA.length, 1, `${a}→${b}: A keeps B's token`);
+		await stop(pa.child);
+		let asA: RpcConn | undefined;
+		let code = "";
+		for (let i = 0; i < 40 && code !== "ok"; i++) {
+			if (i > 0) await new Promise((r) => setTimeout(r, 50));
+			asA = await client(bAddr, profile, bPeer, aSeed, heldA);
+			conns.push(asA);
+			code = await codeOf(invokeName(asA, "node.load.get", []));
+			if (code !== "ok" && code !== "421") break;
+		}
+		assert.equal(code, "ok", `${a}→${b}: A calls the group at B`);
+		assert.equal(await codeOf(invokeName(asA!, "admin.status", [])), "403");
 		checks++;
 		return checks;
 	} finally {

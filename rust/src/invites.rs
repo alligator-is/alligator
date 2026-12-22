@@ -29,8 +29,8 @@ use crate::rpc::{
     handler,
 };
 use crate::rpc::{
-    CODE_FORBIDDEN, CODE_TOO_MANY, CODE_UNREACHABLE, Input, InviteHook, InviteQuery, Output,
-    RpcConn, admit_if_tokens, invoke, output_send, stream_handler,
+    CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_TOO_MANY, CODE_UNREACHABLE, Input, InviteHook,
+    InviteQuery, Output, RpcConn, admit_if_tokens, invoke, output_send, stream_handler,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -1699,7 +1699,7 @@ pub async fn accept_invite_with(
         back_groups
     };
     let sas = invite_sas(&inv.code, &inv.peer_id, &x.peer_id);
-    let conn = dial(inv.peer_id.clone(), inv.addrs.clone())
+    let mut conn = dial(inv.peer_id.clone(), inv.addrs.clone())
         .await
         .map_err(|_| call_error(CODE_UNREACHABLE, Some("inviting node unreachable")))?;
     let mut args = vec![Value::Bytes(inv.code.clone())];
@@ -1720,7 +1720,16 @@ pub async fn accept_invite_with(
         ]));
         back = Some((r, fresh));
     }
-    let v = match invoke(&conn, METHOD_INVITE, args).await {
+    let mut answer = invoke(&conn, METHOD_INVITE, args.clone()).await;
+    // the connection was being closed ($goaway, e.g. a duplicate after SPEC 5.2): the handler
+    // did not run; once more over the preferred one (PLANUNG ZBB5)
+    if matches!(&answer, Err(e) if e.code == CODE_GOING_AWAY) {
+        if let Ok(c) = dial(inv.peer_id.clone(), inv.addrs.clone()).await {
+            conn = c;
+            answer = invoke(&conn, METHOD_INVITE, args).await;
+        }
+    }
+    let v = match answer {
         Ok(v) => v,
         Err(e) => {
             if let Some((mut r, true)) = back {

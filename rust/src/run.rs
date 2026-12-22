@@ -158,12 +158,18 @@ pub async fn accept_invite(
     crate::invites::accept_invite_with(&p.setup.clone(), &dial_partser(p), text, back_groups).await
 }
 
-/// `node_dial` as the dialing of `admin.invites.accept`.
+/// The dialing of `accept_invite` and `admin.invites.accept`: the preferred connection of
+/// the node, dialing the addresses of the invitation only without one; a new one of its own
+/// could be closed at once as a duplicate (SPEC 5.2, PLANUNG ZBB5).
 fn dial_partser(p: Arc<crate::punch::NodeParts>) -> crate::invites::InviteDial {
     Arc::new(move |peer, addrs| {
         let p = p.clone();
         Box::pin(async move {
-            dial_parts(&p, &peer, &addrs)
+            let o = ConnectOptions {
+                addrs,
+                timeout: None,
+            };
+            crate::connmgr::manager_connect(&p.mgr, &peer, &o)
                 .await
                 .map_err(|e| format!("{e:?}"))
         })

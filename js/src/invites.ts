@@ -841,8 +841,9 @@ export function forgetInviteRedemptions(n: NodeSetup, peer: PeerId): [number, nu
 // Accepting at B (EL16, step 4c.4)
 
 /**
- * What acceptInvite gives back; `conn` is the connection to A, B is admitted there. `sas` is
- * the comparison number (EL14); `back` whether A got a counter-token (EL15).
+ * What acceptInvite gives back; `conn` is the connection to A, B is admitted there. In a
+ * running node it is the node's preferred connection (connection manager): do not close it.
+ * `sas` is the comparison number (EL14); `back` whether A got a counter-token (EL15).
  */
 export type InviteAccepted = { conn: RpcConn; peer: PeerId; rootId: Uint8Array; ref: Uint8Array; bundle: TokenBundle; sas: number; back: boolean; device: boolean; devices: PeerId[] };
 
@@ -939,7 +940,15 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	if (back) args.push([n.inviteRoot!.rootId, bundleValue(backBundle(back.r))]);
 	let v: Value;
 	try {
-		v = await invoke(conn, METHOD.invite, args, signal);
+		try {
+			v = await invoke(conn, METHOD.invite, args, signal);
+		} catch (e) {
+			// the connection was being closed ($goaway, e.g. a duplicate after SPEC 5.2): the
+			// handler did not run (421); once more over the preferred one (PLANUNG ZBB5)
+			if (!isCallError(e, CODE.goingAway)) throw e;
+			conn = await o.dial(inv.peerId, inv.addrs, signal);
+			v = await invoke(conn, METHOD.invite, args, signal);
+		}
 	} catch (e) {
 		if (back?.fresh) {
 			revokeRedemptions(n, back.r, () => true);
@@ -1214,6 +1223,7 @@ function devicesLocked<T>(n: NodeSetup, f: (d: InviteDevices) => T): Promise<T> 
 function fromGroup(f: HeldFrom): PeerId[] {
 	return [f.peer, ...(f.devices ?? [])].filter((p) => !(f.lost ?? []).some((l) => equalBytes(l, p)));
 }
+
 
 /**
  * Peers admitted without a token (PLANUNG IG9): own devices that are not lost, and for every
