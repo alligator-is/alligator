@@ -48,7 +48,8 @@ The Cargo workspace and `target/` are in the root folder.
   into TS, Go and Rust together, with tests in all three.
 - Small files; new files preferably under 800 lines.
 - Code, identifiers, comments and commit messages in English. `SPEC.md`, `PLANUNG.md`,
-  README and `uebersicht.html` stay German. Messages to the user in German.
+  `README.de.md` and `uebersicht.html` stay German; `README.md` is English. Messages to the
+  user in German.
 - Protocol keys always English. The prefixes `admin.` and `node.` stay, also in what is shown.
 - The app is bilingual (de/en, `ui/src/texts.ts`); new texts always in both languages.
   The app follows the pattern services (`defineService`) + shell with workspaces + extensions.
@@ -57,7 +58,8 @@ The Cargo workspace and `target/` are in the root folder.
 
 - Adopt findings right away: after each step bump the SPEC version, add the change to
   appendix D, update PLANUNG ("Erledigt …", findings with ids like `EL26`, `OF1`),
-  README and `uebersicht.html`.
+  the progress log in `README.de.md` ("Stand") and `uebersicht.html`. `README.md` (English)
+  only gets a change when a feature or a phase's state in its lists changes.
 - One local commit after each finished step. No remote, no push, nothing on GitHub.
 - Line endings: `.gitattributes` keeps everything LF, also with `core.autocrlf=true`. A worktree
   created before that file may still have CRLF code files (`git status` stays clean, but

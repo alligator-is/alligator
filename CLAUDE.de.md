@@ -48,7 +48,8 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
   Protokoll kommt in TS, Go und Rust zugleich, mit Tests in allen drei.
 - Kleine Dateien; neue Dateien möglichst unter 800 Zeilen.
 - Code, Bezeichner, Kommentare und Commit-Nachrichten auf Englisch. `SPEC.md`, `PLANUNG.md`,
-  README und `uebersicht.html` bleiben deutsch. Meldungen an den Nutzer auf Deutsch.
+  `README.de.md` und `uebersicht.html` bleiben deutsch; `README.md` ist englisch. Meldungen an
+  den Nutzer auf Deutsch.
 - Protokollschlüssel immer englisch. Die Präfixe `admin.` und `node.` bleiben, auch in der Anzeige.
 - Die App ist zweisprachig (de/en, `ui/src/texts.ts`); neue Texte immer in beiden Sprachen.
   Die App folgt dem Muster Dienste (`defineService`) + Shell mit Arbeitsbereichen + Erweiterungen.
@@ -57,7 +58,9 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 
 - Befunde gleich übernehmen: Nach jedem Schritt SPEC-Version erhöhen, Änderung in
   Anhang D eintragen, PLANUNG („Erledigt …“, Befunde mit Kürzel wie `EL26`, `OF1`),
-  README und `uebersicht.html` nachziehen.
+  das Protokoll in `README.de.md` („Stand“) und `uebersicht.html` nachziehen. `README.md`
+  (englisch) ändert sich nur, wenn sich eine Funktion oder der Stand einer Phase in ihren
+  Listen ändert.
 - Nach jedem fertigen Schritt ein lokaler Commit. Kein Remote, kein Push, nichts auf GitHub.
 - Zeilenenden: `.gitattributes` hält alles auf LF, auch mit `core.autocrlf=true`. Ein Worktree,
   der vor dieser Datei angelegt wurde, kann noch CRLF-Dateien haben (`git status` bleibt sauber,

@@ -4845,3 +4845,13 @@ Heute braucht ein dauerhaftes, änderbares Einzelrecht eine „persönliche Grup
 | OF6 | **Verbindungen in der App**: Die Liste der Peers zeigt nicht, ob eine Verbindung direkt oder über ein Relay läuft (`via` in `admin.peers`, 4f.2), und bietet kein „dauerhaft halten“ (`keep`, 4f.5). | Spalte „Weg“ (direkt, über Relay X, LAN) und Schalter „Verbindung halten“, sobald 4f.5 da ist. |
 | OF7 | **WebSocket und Proxy nur in `node.json`**: `ws.origins`, `ws.trustedProxies`, `ws.tls` und `proxy` lassen sich in der App nicht einstellen. | Abschnitt „Erreichbarkeit“ in den Knoten-Einstellungen; Zertifikat über den Dateidialog, Prüfung wie beim Start. |
 
+
+### SP1 Sprache der Dokumentation (entschieden 2026-12-22)
+
+Entscheid des Nutzers, ersetzt für die README die Festlegung aus Abschnitt 55 („Doku bleibt deutsch“):
+
+- `README.md` ist englisch und kurz: was Alligator kann, Aufbau, Tests, Stand je Phase.
+- `README.de.md` ist deutsch und führt weiter das ausführliche Protokoll unter „Stand“.
+- `CLAUDE.md` ist englisch, weil jede Sitzung sie lädt; `CLAUDE.de.md` ist dieselbe Anleitung deutsch zum Lesen.
+- SPEC, PLANUNG und `uebersicht.html` bleiben vorerst deutsch. Vor einer Veröffentlichung werden sie einmal ganz ins Englische übersetzt (offen).
+- `.gitattributes` hält alle Dateien im Ordner auf LF, auch mit `core.autocrlf=true`.
