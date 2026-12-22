@@ -131,7 +131,7 @@ export const fr: Dict = {
 		streamsTitle: "Flux",
 		streamsText: "{count} est une source : le fournisseur envoie des éléments puis un résultat, et l’appelant les lit un par un. Outre call et source, il existe notify (sans réponse), sink (l’appelant envoie des éléments) et duplex (les deux envoient). Un exemple avec les cinq types : {ts}, {go}, {rust}.",
 		cliTitle: "Un nœud avec la commande",
-		cliText: "La commande {cmd} crée une racine et un nœud et le lance ; {rootInit} demande une phrase de passe qui chiffre la clé de la racine. Les méthodes en TypeScript viennent d’un module que le nœud charge avec le paquet npm alligator dans le même dossier ; aucune étape de compilation n’est nécessaire.",
+		cliText: "La commande {cmd} crée un root et un nœud et le lance ; {rootInit} demande une phrase de passe qui chiffre la clé du root. Les méthodes en TypeScript viennent d’un module que le nœud charge avec le paquet npm alligator dans le même dossier ; aucune étape de compilation n’est nécessaire.",
 		cliCall: "Dans un second terminal, appelez la méthode via le nœud :",
 		moreTitle: "Pour aller plus loin",
 		tutorial: "Tutoriel",

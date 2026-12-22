@@ -37,9 +37,20 @@ function parts(lang: string, code: string): string[] {
 	return existsSync(dir) ? readdirSync(dir).filter((f) => f.startsWith(`${code}-`) && f.endsWith(".json")).sort().map((f) => join(dir, f)) : []
 }
 
+/** Files that are not valid JSON; `check` reports them, the other commands skip them. */
+const broken: string[] = []
+
 function load(lang: string, code: string): Record<string, string> {
 	const files = [translationFile(lang, code), ...parts(lang, code)].filter((f) => existsSync(f))
-	return Object.assign({}, ...files.map((f) => JSON.parse(readFileSync(f, "utf8")) as Record<string, string>))
+	const read = (f: string): Record<string, string> => {
+		try {
+			return JSON.parse(readFileSync(f, "utf8")) as Record<string, string>
+		} catch (e) {
+			broken.push(`${f}: not valid JSON (${(e as Error).message})`)
+			return {}
+		}
+	}
+	return Object.assign({}, ...files.map(read))
 }
 
 /** Writes all translations of a library into `<code>.json`, in the order of the site, and removes the parts. */
@@ -114,6 +125,8 @@ if (command === "status") {
 		}
 	}
 	if (command === "check") {
+		for (const b of broken) console.log(b)
+		errors += broken.length
 		console.log(errors ? `${errors} translations to fix` : "translations ok")
 		process.exit(errors ? 1 : 0)
 	}

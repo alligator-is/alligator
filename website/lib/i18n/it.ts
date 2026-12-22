@@ -131,7 +131,7 @@ export const it: Dict = {
 		streamsTitle: "Flussi",
 		streamsText: "{count} è una source: il fornitore invia elementi e poi un risultato, e il chiamante li legge uno alla volta. Oltre a call e source ci sono notify (senza risposta), sink (il chiamante invia elementi) e duplex (inviano entrambi). Un esempio con tutti e cinque i tipi: {ts}, {go}, {rust}.",
 		cliTitle: "Un nodo con il comando",
-		cliText: "Il comando {cmd} crea una radice e un nodo e lo avvia; {rootInit} chiede una passphrase che cifra la chiave della radice. I metodi in TypeScript arrivano da un modulo che il nodo carica con il pacchetto npm alligator nella stessa cartella; non serve alcuna compilazione.",
+		cliText: "Il comando {cmd} crea un root e un nodo e lo avvia; {rootInit} chiede una passphrase che cifra la chiave del root. I metodi in TypeScript arrivano da un modulo che il nodo carica con il pacchetto npm alligator nella stessa cartella; non serve alcuna compilazione.",
 		cliCall: "In un secondo terminale, chiama il metodo attraverso il nodo:",
 		moreTitle: "Per saperne di più",
 		tutorial: "Tutorial",
