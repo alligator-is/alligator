@@ -4591,3 +4591,32 @@ prüft die Kette bis zum eigenen Schlüssel bzw. einem eigenen Root.
 **Bewertung:** Kein Fehler im heutigen Modell, sondern eine mögliche Vereinfachung mit
 stärkerer Sicherheit. Erst nach 4f und EL26 genauer planen; vorher prüfen, ob die
 Biscuit-Bibliotheken (A.3) Third-Party-Blöcke in allen drei Sprachen gleich können.
+
+### MV1 Methoden umbenennen und weiterentwickeln (offen, 2026-12-22)
+
+**Befund:** Die SPEC sagt, wie IDs stabil bleiben (7), aber nicht, wie eine Anwendung
+eine Methode umbenennt oder ihre Argumente ändert. Der Name ist der dauerhafte Schlüssel:
+Aufrufer finden die ID über das Manifest, Tokens nennen Namen (`right`, `right_prefix`),
+`access.datalog` ebenso. Eine Umbenennung ist darum „alte Methode weg, neue da“:
+
+- Alte Aufrufer bekommen `ERROR 404`.
+- Tokens mit `right("alt")` decken die neue Methode nicht; Tokens mit `right_prefix`
+  oder Gruppen nur, wenn der Präfix gleich bleibt bzw. `access.datalog` angepasst wird.
+- Ändern sich nur die Argumente, merkt der Aufrufer es erst am `ERROR 400`.
+
+**Vorschlag:**
+1. SPEC 7 bekommt einen Abschnitt „Methoden weiterentwickeln“ (SOLL-Regeln):
+   - Argumente nur hinten und optional (`"opt": true`) ergänzen; sonst neuer Name.
+   - Neuer Name mit Version am Ende (`shop.order.v2`), alte Methode eine Übergangszeit
+     parallel anbieten (zwei Einträge im Manifest, ein Handler).
+   - Rechte über Präfixe und Gruppen vergeben, damit neue Fassungen ohne neue Tokens
+     erreichbar sind; `right("…")` nur für Einzelfälle und den Übernahme-Schutz (11.1).
+2. `$describe` bekommt optional `"replacedBy": tstr` (und `"deprecated": true`); der
+   Befehl `alligator` und die App warnen beim Aufruf und zeigen den Nachfolger.
+3. Bibliotheken: Hilfsfunktion zum Registrieren eines Handlers unter einem zweiten Namen
+   (Alias) mit `replacedBy`; Vektoren in `vectors/schema.json`.
+4. Kein Versionsfeld im Protokoll und keine Aushandlung: Das Manifest zeigt ohnehin,
+   was ein Knoten kann.
+
+Gilt auch für die eigenen `admin.*`/`node.*`-Methoden (die Präfixe bleiben, siehe
+Entscheidung 2026-12-21; es geht nur um die Namen dahinter).
