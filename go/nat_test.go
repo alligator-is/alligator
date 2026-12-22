@@ -131,25 +131,25 @@ func TestReachabilityByMajority(t *testing.T) {
 		t.Fatal("helpers:", len(h))
 	}
 	observed := ObservedAddrs(ctx, conns)
-	if len(observed) != 3 || len(ReachCandidates(nil, observed, []uint16{4001})) != 0 {
+	if len(observed) != 3 || len(ReachCandidates(nil, observed, []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:4001")})) != 0 {
 		t.Fatal("loopback is no candidate (E2)", len(observed))
 	}
 	own := natListener(t, 3)
 	a := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(own))
 	b := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(freePort(t)))
-	r := CheckReach(ctx, conns, [][]byte{a, b})
+	r := CheckReach(ctx, conns, observed, [][]byte{a, b})
 	if r.State != ReachPublic || len(r.Reachable) != 1 || !bytes.Equal(r.Reachable[0], a) || len(r.Unreachable) != 1 || !bytes.Equal(r.Unreachable[0], b) {
 		t.Fatalf("%+v", r)
 	}
 	c := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(freePort(t)))
-	if r := CheckReach(ctx, conns, [][]byte{c}); r.State != ReachPrivate {
+	if r := CheckReach(ctx, conns, observed, [][]byte{c}); r.State != ReachPrivate {
 		t.Fatalf("private: %+v", r)
 	}
 	// the same address again within a minute: 429 from every helper, so open (E6)
-	if r := CheckReach(ctx, conns, [][]byte{c}); r.State != ReachUnknown {
+	if r := CheckReach(ctx, conns, observed, [][]byte{c}); r.State != ReachUnknown {
 		t.Fatalf("again: %+v", r)
 	}
-	if r := CheckReach(ctx, conns[:2], [][]byte{a}); r.State != ReachUnknown || len(r.Reachable)+len(r.Unreachable) != 0 {
+	if r := CheckReach(ctx, conns[:2], observed, [][]byte{a}); r.State != ReachUnknown || len(r.Reachable)+len(r.Unreachable) != 0 {
 		t.Fatalf("two helpers: %+v", r)
 	}
 }
@@ -159,7 +159,12 @@ func TestReachCandidatesAndRecord(t *testing.T) {
 	record := [][]byte{m("/ip4/203.0.113.5/tcp/4001"), m("/ip4/192.168.1.9/tcp/4001")}
 	observed := [][]byte{m("/ip4/198.51.100.7/tcp/53311"), m("/ip4/198.51.100.7/tcp/53999"), m("/ip4/10.0.0.2/tcp/1234")}
 	want := [][]byte{m("/ip4/203.0.113.5/tcp/4001"), m("/ip4/198.51.100.7/tcp/4001"), m("/ip4/198.51.100.7/tcp/4002")}
-	if got := ReachCandidates(record, observed, []uint16{4001, 4002}); !reflect.DeepEqual(got, want) {
+	listen := []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:4001"), netip.MustParseAddrPort("0.0.0.0:4002"), netip.MustParseAddrPort("[::]:4003")}
+	if got := ReachCandidates(record, observed, listen); !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+	// IPv6 only with the IPv6 ports (PLANUNG J6)
+	if got := ReachCandidates(nil, [][]byte{m("/ip6/2001:db8:2::10/tcp/50000"), nil}, listen); !reflect.DeepEqual(got, [][]byte{m("/ip6/2001:db8:2::10/tcp/4003")}) {
 		t.Fatal(got)
 	}
 	r := Reach{State: ReachPublic, Reachable: [][]byte{m("/ip4/198.51.100.7/tcp/4001")}, Unreachable: [][]byte{m("/ip4/203.0.113.5/tcp/4001")}}
@@ -176,5 +181,22 @@ func TestAdminStatusShowsReach(t *testing.T) {
 	}
 	if a, _ := mapGet(v, "addresses"); a == nil {
 		t.Fatal("addresses missing")
+	}
+}
+
+// TestHelpersForCandidate (PLANUNG J5): a candidate is checked only by helpers that see the
+// node from its IP, at most 3; the others would answer 403.
+func TestHelpersForCandidate(t *testing.T) {
+	m := func(s string) []byte { return mustMa(t, s) }
+	hs := []*RPCConn{{}, {}, {}, {}, {}}
+	observed := [][]byte{m("/ip4/198.51.100.7/tcp/1"), m("/ip6/2001:db8:2::10/tcp/2"), nil, m("/ip6/2001:db8:2::10/tcp/3"), m("/ip4/198.51.100.7/tcp/4")}
+	if got := helpersFor(hs, observed, m("/ip6/2001:db8:2::10/tcp/4100")); len(got) != 2 || got[0] != hs[1] || got[1] != hs[3] {
+		t.Fatal("ip6", got)
+	}
+	if got := helpersFor(hs, observed, m("/ip4/198.51.100.7/tcp/4100")); len(got) != 2 || got[0] != hs[0] || got[1] != hs[4] {
+		t.Fatal("ip4", got)
+	}
+	if got := helpersFor(hs, observed, m("/ip4/203.0.113.9/tcp/4100")); len(got) != 0 {
+		t.Fatal("unseen", got)
 	}
 }

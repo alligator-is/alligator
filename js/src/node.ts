@@ -10,11 +10,13 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue, createAccess, createTokenStore } from "./access.ts";
 import { createAuditLog, startAuditTimer } from "./audit.ts";
-import { addOwnRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, tokenRef, type TokenBundle } from "./authorizer.ts";
-import { fromHex, toHex } from "./bytes.ts";
+import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
-import { type AccessFact, listenHostPort, type LoadedNode } from "./config.ts";
-import { createIdentity, type Identity } from "./identity.ts";
+import { type AccessFact, type InviteConfig, listenHostPort, type LoadedNode } from "./config.ts";
+import { createInviteHook, createInviteWaiting, type InviteWaiting, loadInviteRoot } from "./invites.ts";
+import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
+import { createIdentity, type Identity, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { Limits } from "./limits.ts";
 import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
 import type { HandshakeConfig } from "./noise.ts";
@@ -44,6 +46,11 @@ export type NodeSetup = {
 	held: TokenBundle[];
 	/** Own record and record store for `$lookup` (SPEC 2, 7.1); the same as `rpc.lookup`. */
 	lookup: Lookup;
+	/** `invite` from node.json and the invitation root (EL2, EL4); both null without invite. */
+	invite: InviteConfig | null;
+	inviteRoot: Root | null;
+	/** Redemptions waiting for confirmation (EL14); the hook and the admin API share them. */
+	inviteWaiting: InviteWaiting;
 };
 
 /** Folder of the own tokens next to node.json. */
@@ -76,6 +83,48 @@ export function saveHeld(dir: string, b: TokenBundle): void {
 
 export function removeHeld(dir: string, ref: Uint8Array): void {
 	rmSync(join(dir, toHex(ref)), { force: true });
+	rmSync(join(dir, `${toHex(ref)}.root`), { force: true });
+	rmSync(join(dir, `${toHex(ref)}.from`), { force: true });
+}
+
+/** Root ID from `held/<token-ref>.root`, if there is one and it is valid. */
+export function loadHeldRoot(dir: string, ref: Uint8Array): Uint8Array | undefined {
+	try {
+		return parseRootIdText(readFileSync(join(dir, `${toHex(ref)}.root`), "utf8").trim());
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Companion file `held/<token-ref>.from` (PLANUNG IR5): `<peer-id> <unix-s>` with the node
+ * that issued the token through an invitation and when it came; B renews it there (EL17).
+ */
+export function saveHeldFrom(dir: string, ref: Uint8Array, from: { peer: Uint8Array; at: number }): void {
+	mkdirSync(dir, { recursive: true });
+	const file = join(dir, `${toHex(ref)}.from`);
+	writeFileSync(file + ".tmp", `${peerIdText(from.peer)} ${from.at}\n`, { mode: 0o600 });
+	renameSync(file + ".tmp", file);
+}
+
+export function loadHeldFrom(dir: string, ref: Uint8Array): { peer: Uint8Array; at: number } | undefined {
+	try {
+		const m = /^(\S+) (\d+)\n?$/.exec(readFileSync(join(dir, `${toHex(ref)}.from`), "utf8"));
+		return m ? { peer: parsePeerIdText(m[1]!), at: Number(m[2]) } : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * Companion file `held/<token-ref>.root` with the root ID in text form (11.2): the token
+ * belongs to a root this node does not trust, e.g. the invitation root of another node (EL16).
+ */
+export function saveHeldRoot(dir: string, ref: Uint8Array, rootId: Uint8Array): void {
+	mkdirSync(dir, { recursive: true });
+	const file = join(dir, `${toHex(ref)}.root`);
+	writeFileSync(file + ".tmp", rootIdText(rootId) + "\n", { mode: 0o600 });
+	renameSync(file + ".tmp", file);
 }
 
 /**
@@ -92,12 +141,20 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 		profile: c.profile,
 		node: identity.peerId,
 		roots: n.roots,
+		rootGroups: n.rootGroups,
 		access: n.access,
 		adminRemote: c.adminRemote,
 		limits: { facts: l.datalogFacts, iterations: l.datalogIterations, timeMs: l.datalogTimeMs, tokenSize: l.tokenSize, tokenBlocks: l.tokenBlocks, tokensPerPeer: l.tokensPerPeer },
 	});
 	const own = addOwnRoot(authorizer, n.seed);
 	const roots = [...n.roots, own];
+	// Invitation root (EL2): implicitly trusted, but only in the scope of invite.groups (EL3).
+	let inviteRoot: Root | null = null;
+	if (c.invite) {
+		inviteRoot = loadInviteRoot(dir, c.profile);
+		if (!addRoot(authorizer, inviteRoot.rootId, inviteRoot.mldsa?.publicKey, c.invite.groups)) throw new Error("invitation root does not match the profile");
+		roots.push(inviteRoot.rootId);
+	}
 	// ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the revocations:
 	// otherwise stored pq revocations would be dropped at startup.
 	const keysDir = join(dir, "roots");
@@ -116,7 +173,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)
 	const announce = c.announce ? c.announce.map(parseMultiaddr) : publishableAddrs(c.listen.map(parseMultiaddr));
 	const lookup = createLookup(identity, createAddressBook(), announce);
-	return {
+	const setup: NodeSetup = {
 		identity,
 		handshake: { profile: c.profile, appKey: c.appKey, seed: n.seed },
 		limits: { total: l.connections, perPeer: l.connectionsPerPeer, perIp: l.connectionsPerIp, handshakes: l.handshakes, handshakeRate: l.handshakeRate },
@@ -138,5 +195,27 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 		access: [...n.access],
 		held,
 		lookup,
+		invite: c.invite,
+		inviteRoot,
+		inviteWaiting: createInviteWaiting(),
 	};
+	// $invite only on nodes with invite (PLANUNG EL9)
+	if (c.invite && inviteRoot) setup.rpc.invite = createInviteHook(setup);
+	return setup;
+}
+
+/**
+ * Keeps an own token of a foreign root in `held/` with `.root` (EL16), with `from` also
+ * `.from` (IR5); returns its ref.
+ */
+export function keepForeignToken(n: NodeSetup, rootId: Uint8Array, b: TokenBundle, from?: { peer: Uint8Array; at: number }): Uint8Array {
+	const ref = tokenRef(b.token);
+	const dir = heldDir(n.path);
+	if (!n.held.some((x) => equalBytes(tokenRef(x.token), ref))) {
+		saveHeld(dir, b);
+		n.held.push(b);
+	}
+	saveHeldRoot(dir, ref, rootId);
+	if (from) saveHeldFrom(dir, ref, from);
+	return ref;
 }

@@ -52,6 +52,68 @@ pub struct NatConfig {
     pub punch: bool,
 }
 
+/// Most groups in the scope of a root (PLANUNG 68, EL3).
+pub const MAX_ROOT_GROUPS: usize = 16;
+
+/// An entry of `roots`: a root ID in text form (lowercase), with `groups` a root with a
+/// scope, whose tokens grant only these groups and never `admin.*` (EL3). In JSON a string
+/// or `{"id", "groups"}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootEntry {
+    pub id: String,
+    pub groups: Option<Vec<String>>,
+}
+
+impl RootEntry {
+    /// As JSON, as in `node.json`.
+    pub fn to_json(&self) -> J {
+        match &self.groups {
+            None => json!(self.id),
+            Some(g) => json!({"id": self.id, "groups": g}),
+        }
+    }
+}
+
+/// Checks the groups of a root's scope: 1 to 16 distinct names (8.3).
+fn check_root_groups(v: Option<&J>, path: &str, add: &mut AddIssue) -> Option<Vec<String>> {
+    let arr = match v {
+        None => {
+            add(path, "missing", "groups of the scope missing".into());
+            return None;
+        }
+        Some(J::Array(a)) => a,
+        Some(_) => {
+            add(path, "type", "groups must be a list".into());
+            return None;
+        }
+    };
+    let mut ok = true;
+    if arr.is_empty() || arr.len() > MAX_ROOT_GROUPS {
+        add(path, "range", format!("1 to {MAX_ROOT_GROUPS} groups"));
+        ok = false;
+    }
+    let mut out: Vec<String> = Vec::new();
+    for (j, g) in arr.iter().enumerate() {
+        let p = format!("{path}[{j}]");
+        match g {
+            J::String(s) if s.is_empty() || !is_name(s) => {
+                add(&p, "format", "not a valid group name (SPEC 8.3)".into());
+                ok = false;
+            }
+            J::String(s) if out.contains(s) => {
+                add(&p, "duplicate", "group appears twice in the list".into());
+                ok = false;
+            }
+            J::String(s) => out.push(s.clone()),
+            _ => {
+                add(&p, "type", "group must be a string".into());
+                ok = false;
+            }
+        }
+    }
+    ok.then_some(out)
+}
+
 /// Validated `node.json` with all default values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeConfigFile {
@@ -62,7 +124,8 @@ pub struct NodeConfigFile {
     /// Addresses of the own record (SPEC 2, 11.4), at most 16; `None` = the
     /// public addresses from `listen`.
     pub announce: Option<Vec<String>>,
-    pub roots: Vec<String>,
+    /// Root IDs in text form; a root with a scope has `groups` (EL3).
+    pub roots: Vec<RootEntry>,
     pub mode: String,
     pub access: Option<String>,
     pub limits: NodeLimits,
@@ -90,6 +153,23 @@ pub struct NodeConfigFile {
     pub relay_use: Vec<String>,
     /// Equipment for `node.load.*` (13.5); `None` = none given.
     pub hw: Option<crate::balance::Hw>,
+    /// Invitations (PLANUNG 68, EL4); `None` = off (default, 14.2).
+    pub invite: Option<InviteConfig>,
+}
+
+/// `"invite"` in node.json (PLANUNG 68, EL4): the groups invitations may grant (scope of the
+/// own invitation root, EL3) and whether every redemption needs a confirmation (EL14).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteConfig {
+    pub groups: Vec<String>,
+    pub confirm: bool,
+}
+
+impl InviteConfig {
+    /// As JSON, as in node.json and `admin.config.get`.
+    pub fn to_json(&self) -> J {
+        json!({"groups": self.groups, "confirm": self.confirm})
+    }
 }
 
 impl NodeConfigFile {
@@ -101,13 +181,14 @@ impl NodeConfigFile {
             .map(|(l, v)| (l.0.to_string(), json!(v)))
             .collect();
         json!({"v": 1, "seed": self.seed, "appKey": self.app_key, "profile": self.profile,
-            "listen": self.listen, "announce": self.announce, "roots": self.roots, "mode": self.mode,
+            "listen": self.listen, "announce": self.announce, "roots": self.roots.iter().map(RootEntry::to_json).collect::<Vec<_>>(), "mode": self.mode,
             "access": self.access, "limits": limits, "metadata": self.metadata,
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "mdns": self.mdns, "pkarr": self.pkarr,
             "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "use": self.relay_use},
-            "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h)))})
+            "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h))),
+            "invite": self.invite.as_ref().map_or(J::Null, InviteConfig::to_json)})
     }
 }
 
@@ -153,7 +234,7 @@ const HW_CPU: [&str; 2] = ["cores", "score"];
 const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 const HW_NET: [&str; 2] = ["up", "down"];
 
-const TOP_KEYS: [&str; 20] = [
+const TOP_KEYS: [&str; 21] = [
     "v",
     "seed",
     "appKey",
@@ -174,6 +255,7 @@ const TOP_KEYS: [&str; 20] = [
     "portMapping",
     "relay",
     "hw",
+    "invite",
 ];
 
 /// Name per SPEC 8.3: only ASCII letters, digits and `_ . : / -`, at most 128 bytes.
@@ -543,6 +625,42 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             None
         }
     };
+    let invite = match obj.get("invite") {
+        None | Some(J::Null) => None,
+        Some(J::Object(m)) => {
+            for k in m.keys() {
+                if k != "groups" && k != "confirm" {
+                    add(
+                        &format!("invite.{k}"),
+                        "unknown",
+                        format!("unknown key \"{k}\""),
+                    );
+                }
+            }
+            let groups = check_root_groups(m.get("groups"), "invite.groups", &mut add);
+            let confirm = match m.get("confirm") {
+                None => false,
+                Some(J::Bool(b)) => *b,
+                Some(_) => {
+                    add(
+                        "invite.confirm",
+                        "type",
+                        "\"invite.confirm\" must be true or false".into(),
+                    );
+                    false
+                }
+            };
+            groups.map(|groups| InviteConfig { groups, confirm })
+        }
+        Some(_) => {
+            add(
+                "invite",
+                "type",
+                "\"invite\" must be an object or null".into(),
+            );
+            None
+        }
+    };
     let admin_remote = match obj.get("adminRemote") {
         None => false,
         Some(J::Bool(b)) => *b,
@@ -637,23 +755,66 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         }
     };
     let mut seen = std::collections::HashSet::new();
-    let profile_now = profile.clone();
-    let roots = list("roots", &mut add, &mut |s, path, add| {
+    let mut roots: Vec<RootEntry> = Vec::new();
+    let roots_raw: &[J] = match obj.get("roots") {
+        None => &[],
+        Some(J::Array(a)) => a,
+        Some(_) => {
+            add("roots", "type", "\"roots\" must be a list".into());
+            &[]
+        }
+    };
+    for (i, x) in roots_raw.iter().enumerate() {
+        let path = format!("roots[{i}]");
+        let (mut id_value, mut id_path) = (Some(x), path.clone());
+        let mut groups = None;
+        let mut groups_ok = true;
+        let is_obj = x.is_object();
+        if let J::Object(m) = x {
+            for k in m.keys() {
+                if k != "id" && k != "groups" {
+                    add(
+                        &format!("{path}.{k}"),
+                        "unknown",
+                        format!("unknown key \"{k}\""),
+                    );
+                }
+            }
+            groups = check_root_groups(m.get("groups"), &format!("{path}.groups"), &mut add);
+            groups_ok = groups.is_some();
+            id_value = m.get("id");
+            id_path = format!("{path}.id");
+            if id_value.is_none() {
+                add(&id_path, "missing", "root ID missing".into());
+                continue;
+            }
+        }
+        let Some(J::String(s)) = id_value else {
+            let msg = if is_obj {
+                "root ID must be a string"
+            } else {
+                "entry must be a root ID or an object with id and groups"
+            };
+            add(&id_path, "type", msg.into());
+            continue;
+        };
         let Some(id) = parse_root_id_text(s) else {
-            add(path, "format", "not a valid root ID".into());
-            return None;
+            add(&id_path, "format", "not a valid root ID".into());
+            continue;
         };
         let text = root_id_text(&id);
         if !seen.insert(text.clone()) {
-            add(path, "duplicate", "root appears twice in the list".into());
-            return None;
+            add(&path, "duplicate", "root appears twice in the list".into());
+            continue;
         }
-        if profile_now == "pq" && root_id_profile(&id) == "classic" {
-            add(path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)".into());
-            return None;
+        if profile == "pq" && root_id_profile(&id) == "classic" {
+            add(&path, "profile", "root in profile classic has no PQ seal and grants no rights in profile pq (SPEC 8.11)".into());
+            continue;
         }
-        Some(text)
-    });
+        if groups_ok {
+            roots.push(RootEntry { id: text, groups });
+        }
+    }
     let mut seen_relay = std::collections::HashSet::new();
     let pkarr = list("pkarr", &mut add, &mut |s, path, add| {
         if !is_relay_url(s) {
@@ -737,6 +898,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         relay_serve,
         relay_use,
         hw,
+        invite,
     })
 }
 
@@ -824,7 +986,9 @@ pub fn node_config_schema() -> J {
         "announce": {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": MAX_ANNOUNCE, "description": "addresses of the own record; null = the public ones from listen"},
         "mdns": {"type": "boolean", "default": true, "description": "answer mDNS queries in the LAN"},
         "pkarr": {"type": "array", "items": {"type": "string", "pattern": "^https?://"}, "maxItems": MAX_PKARR_RELAYS, "description": "own pkarr relays (never the Mainline DHT); empty = off"},
-        "roots": strings("root IDs whose tokens the node accepts"),
+        "roots": {"type": "array", "description": "root IDs whose tokens the node accepts; {id, groups}: only for these groups (EL3)",
+            "items": {"oneOf": [{"type": "string"}, {"type": "object", "additionalProperties": false, "required": ["id", "groups"],
+                "properties": {"id": {"type": "string"}, "groups": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_ROOT_GROUPS}}}]}},
         "mode": {"enum": ["closed", "open"], "default": "closed", "description": "closed: only peers with a valid token are admitted"},
         "metadata": {"type": "integer", "minimum": 0, "maximum": crate::hello::MAX_METADATA_LEVEL, "default": 1, "description": "metadata protection level 0 to 2"},
         "local": {"type": ["string", "boolean", "null"], "description": "local transport for the admin API: path, false (off) or null (default)"},
@@ -848,6 +1012,9 @@ pub fn node_config_schema() -> J {
                     "properties": {"vram": {"type": "integer", "minimum": 0}, "score": {"type": "integer", "minimum": 25}, "api": {"type": "array", "items": {"type": "string"}}}}},
                 "net": {"type": "object", "additionalProperties": false, "required": ["up", "down"], "description": "connection in KB/s",
                     "properties": {"up": {"type": "integer", "minimum": 0}, "down": {"type": "integer", "minimum": 0}}}}},
+        "invite": {"type": ["object", "null"], "additionalProperties": false, "required": ["groups"], "description": "invitations: the groups they may grant; null = off",
+            "properties": {"groups": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_ROOT_GROUPS},
+                "confirm": {"type": "boolean", "default": false, "description": "every redemption needs a confirmation at this node"}}},
     });
     debug_assert_eq!(
         properties.as_object().map(|o| o.len()),
@@ -1004,6 +1171,8 @@ pub struct LoadedNode {
     pub config: NodeConfigFile,
     pub seed: [u8; 32],
     pub roots: Vec<Vec<u8>>,
+    /// Scope of the roots that have one (EL3), with the binary root ID.
+    pub root_groups: Vec<(Vec<u8>, Vec<String>)>,
     pub access: Vec<AccessFact>,
 }
 
@@ -1105,13 +1274,19 @@ pub fn load_node_config(path: &Path) -> Result<LoadedNode, ConfigError> {
     let roots = config
         .roots
         .iter()
-        .filter_map(|r| parse_root_id_text(r))
+        .filter_map(|r| parse_root_id_text(&r.id))
+        .collect();
+    let root_groups = config
+        .roots
+        .iter()
+        .filter_map(|r| Some((parse_root_id_text(&r.id)?, r.groups.clone()?)))
         .collect();
     Ok(LoadedNode {
         path: abs,
         config,
         seed: seed.unwrap_or_default(),
         roots,
+        root_groups,
         access,
     })
 }

@@ -458,23 +458,31 @@ pub fn ip_bytes(s: &str) -> Option<Vec<u8>> {
 
 /// Own IPs to announce: the address from `listen`. For `0.0.0.0` or `::` the
 /// address through which the machine reaches the network (without an interface library: via
-/// UDP "connect" to the group, nothing is sent).
+/// UDP "connect" to the group, nothing is sent); for `::` also the IPv6 source address the
+/// system picks for a global target (PLANUNG J2; with privacy addresses the temporary one,
+/// from which the node also dials, J3).
 pub fn local_ips(listen_host: &str) -> Vec<Vec<u8>> {
     let h = listen_host.trim_start_matches('[').trim_end_matches(']');
     if !h.is_empty() && h != "0.0.0.0" && h != "::" {
         return ip_bytes(h).into_iter().collect();
     }
-    let s = match std::net::UdpSocket::bind("0.0.0.0:0") {
-        Ok(s) => s,
-        Err(_) => return vec![],
+    let source = |bind: &str, target: SocketAddr| -> Option<Vec<u8>> {
+        let s = std::net::UdpSocket::bind(bind).ok()?;
+        s.connect(target).ok()?;
+        match s.local_addr().ok()?.ip() {
+            IpAddr::V4(a) => Some(a.octets().to_vec()),
+            IpAddr::V6(a) => Some(a.octets().to_vec()),
+        }
     };
-    if s.connect((MDNS_GROUP, MDNS_PORT)).is_err() {
-        return vec![];
+    let mut out: Vec<Vec<u8>> = source("0.0.0.0:0", SocketAddr::from((MDNS_GROUP, MDNS_PORT)))
+        .into_iter()
+        .collect();
+    if h == "::" {
+        // any global address; a UDP "connect" sends nothing
+        let global = SocketAddr::from(([0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888], 9));
+        out.extend(source("[::]:0", global));
     }
-    match s.local_addr() {
-        Ok(SocketAddr::V4(a)) => vec![a.ip().octets().to_vec()],
-        _ => vec![],
-    }
+    out
 }
 
 /// Settings of the responder; `bind` only for testing (unicast instead of multicast).

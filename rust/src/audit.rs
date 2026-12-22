@@ -138,7 +138,14 @@ pub fn audit_entry_value(e: &AuditEntry) -> Value {
     ])
 }
 
-const KINDS: [&str; 5] = ["forbidden", "token", "conn", "rejected", "dropped"];
+const KINDS: [&str; 6] = [
+    "forbidden",
+    "token",
+    "conn",
+    "rejected",
+    "invite",
+    "dropped",
+];
 
 pub fn audit_entry_from_value(v: &Value) -> Option<AuditEntry> {
     let Value::Array(a) = v else { return None };

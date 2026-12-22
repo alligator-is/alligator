@@ -158,7 +158,8 @@ func connsOf(s *AdminState, peer []byte) []*PeerRecord {
 }
 
 // PrivacyExport: {peer-id, tokens: [* token-bundle], log: [* audit-entry],
-// connections: [* peer-info], keys: [* bstr]} (Appendix C, privacy-export).
+// connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}]}
+// (Appendix C, privacy-export; invites since PLANUNG EL19).
 func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) map[string]any {
 	tokens := []any{}
 	for _, t := range tokensOf(n, peer) {
@@ -176,7 +177,10 @@ func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) map[string]any {
 	if ek := peekStaticKey(KeyCacheOf(n.Handshake), PeerID(peer)); ek != nil {
 		keys = append(keys, ek)
 	}
-	return map[string]any{"peer-id": append([]byte{}, peer...), "tokens": tokens, "log": log, "connections": conns, "keys": keys}
+	n.mu.Lock()
+	invites := inviteRedemptionsOf(filepath.Dir(n.Path), peer)
+	n.mu.Unlock()
+	return map[string]any{"peer-id": append([]byte{}, peer...), "tokens": tokens, "log": log, "connections": conns, "keys": keys, "invites": invites}
 }
 
 func peekStaticKey(c *KeyCache, p PeerID) []byte {
@@ -188,10 +192,17 @@ func peekStaticKey(c *KeyCache, p PeerID) []byte {
 	return nil
 }
 
-// PrivacyDelete: tokens (store and authorizer) and the static key go
-// immediately. Until the end of their retention period (14.3) the entries in the audit log
+// PrivacyDelete: tokens (store and authorizer), the static key and the peer's redemptions
+// of invitations (after revoking their tokens, EL19) go immediately. Until the end of their retention period (14.3) the entries in the audit log
 // and the revocations concerning the peer's tokens stay; open connections stay, without tokens.
-func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) map[string]any {
+func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, error) {
+	// first, so the revocations of their tokens count below
+	n.mu.Lock()
+	invites, err := forgetInviteRedemptions(n, peer)
+	n.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 	tokens := tokensOf(n, peer)
 	revoked := map[string]bool{}
 	if n.RPC.Revocations != nil {
@@ -231,19 +242,19 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) map[string]any {
 		until = uint64(last + AuditKeep.Milliseconds())
 	}
 	return map[string]any{
-		"deleted": map[string]any{"tokens": deleted, "keys": key},
+		"deleted": map[string]any{"tokens": deleted, "keys": key, "invites": uint64(invites)},
 		"retained": map[string]any{
 			"log":         uint64(len(log)),
 			"log-until":   until,
 			"revocations": revokedCount,
 			"connections": uint64(len(connsOf(s, peer))),
 		},
-	}
+	}, nil
 }
 
 // AdminPrivacyMethods are the two methods for a node from node.json.
 func AdminPrivacyMethods(n *NodeSetup, s *AdminState, ids AdminPrivacyMethodIDs) []ServiceMethod {
-	method := func(name string, id uint64, f func(*NodeSetup, *AdminState, []byte) map[string]any) ServiceMethod {
+	method := func(name string, id uint64, f func(*NodeSetup, *AdminState, []byte) (map[string]any, error)) ServiceMethod {
 		return ServiceMethod{Name: name, ID: id, Describe: AdminDescribe[name], Handler: func(_ context.Context, r Request) (any, error) {
 			if len(r.Args) != 1 {
 				return nil, badRequest("[peer-id]")
@@ -255,11 +266,13 @@ func AdminPrivacyMethods(n *NodeSetup, s *AdminState, ids AdminPrivacyMethodIDs)
 			if _, err := ParsePeerID(p); err != nil {
 				return nil, badRequest("not a valid peer ID")
 			}
-			return f(n, s, p), nil
+			return f(n, s, p)
 		}}
 	}
 	return []ServiceMethod{
-		method("admin.privacy.export", ids.Export, PrivacyExport),
+		method("admin.privacy.export", ids.Export, func(n *NodeSetup, s *AdminState, p []byte) (map[string]any, error) {
+			return PrivacyExport(n, s, p), nil
+		}),
 		method("admin.privacy.delete", ids.Delete, PrivacyDelete),
 	}
 }

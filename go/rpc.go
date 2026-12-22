@@ -183,6 +183,9 @@ type RPCConfig struct {
 	// Lookup is the own record and record store (SPEC 2, 7.1; lookup.go): answers
 	// $lookup; every connection registers there for the single hop.
 	Lookup *Lookup
+	// Invite answers $invite (ID 7, PLANUNG EL9–EL12) on connections over the network;
+	// without it $invite is ERROR 404. Set by the node from node.json with invite.
+	Invite InviteHook
 	// SkipOutputCheck turns off the check of own results and items against `result`
 	// and `item` from $describe before sending (SPEC 9.3); only when it is too
 	// expensive. With the check a violation goes out as ERROR 500 without text, the
@@ -266,7 +269,13 @@ type RPCConn struct {
 	pending    []Frame                // CALLs deferred before admission or during helloLoad; under mu
 	helloLoad  bool                   // tokens from the HELLO are still being loaded (8.7); under mu
 	admitTimer *time.Timer
-	described  any // answer of the other side's $describe (for WithValidate); nil = not yet; under mu
+	// admission deadline and its rest during $invite (EL12); under mu
+	admitDeadline time.Time
+	invites       int
+	resting       bool
+	admitRest     time.Duration
+	restTimer     *time.Timer
+	described     any // answer of the other side's $describe (for WithValidate); nil = not yet; under mu
 }
 
 // SentStats returns how many Noise messages and frames were sent.
@@ -641,7 +650,8 @@ func handleCall(c *RPCConn, f Frame) bool {
 	}
 	// Closed mode (8.10): until admission only $token and $present; in both modes
 	// CALLs wait until the tokens from the HELLO are loaded (8.7).
-	tokenMethod := f.Method == MethodToken || f.Method == MethodPresent
+	// $invite too, it brings the token (EL9)
+	tokenMethod := f.Method == MethodToken || f.Method == MethodPresent || f.Method == MethodInvite
 	withArgs := tokenMethod || f.Method == MethodRevocations || f.Method == MethodLookup
 	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
 	if c.refused && !c.admitted && !tokenMethod && f.Method != MethodPing {
@@ -670,6 +680,8 @@ func handleCall(c *RPCConn, f Frame) bool {
 		m = ServiceMethod{Name: "$lookup", Handler: func(ctx context.Context, r Request) (any, error) { return lookupHandler(ctx, c, r.Args) }}
 	case f.Method == MethodPresent:
 		m = ServiceMethod{Name: "$present", Handler: func(ctx context.Context, r Request) (any, error) { return presentAnswer(ctx, c, r.Args) }}
+	case f.Method == MethodInvite && c.cfg.Invite != nil && c.Peer != "" && inviteFrom(c) != "":
+		m = ServiceMethod{Name: "$invite", Handler: func(ctx context.Context, r Request) (any, error) { return inviteAnswer(ctx, c, r.Args) }}
 	case f.Method == MethodPing:
 		m = ServiceMethod{Name: "$ping", Handler: func(context.Context, Request) (any, error) { return nil, nil }}
 	default:
@@ -820,7 +832,7 @@ func handleNotify(c *RPCConn, f Frame) {
 		return
 	}
 	// node.nat.* without a right also as NOTIFY (13.2, 13.4; finding in 4b.6)
-	if !IsNatMethod(m.Name) && !allowed(c, m, f.Args) { // discard silently, but log (8.5, 9.3)
+	if !IsFreeMethod(m.Name) && !allowed(c, m, f.Args) { // discard silently, but log (8.5, 9.3)
 		c.mu.Unlock()
 		auditConn(c, "forbidden", m.Name)
 		return

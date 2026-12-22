@@ -9,8 +9,8 @@ use crate::access::{
 };
 use crate::audit::{AuditLog, AuditOptions, create_audit_log, start_audit_timer};
 use crate::authorizer::{
-    AuthorizerLimits, TokenBundle, add_own_root, new_authorizer, revoke, root_pq_key,
-    set_admin_remote, set_root_pq_key, token_ref,
+    AuthorizerLimits, TokenBundle, add_own_root, add_root, new_authorizer, revoke, root_pq_key,
+    set_admin_remote, set_root_groups, set_root_pq_key, token_ref,
 };
 use crate::cbor::{decode_value, encode_value};
 use crate::config::{AccessFact, LoadedNode, limit, listen_host_port};
@@ -51,6 +51,15 @@ pub struct NodeSetup {
     pub path: PathBuf,
     /// What the admin API changes at runtime.
     pub admin: Arc<Mutex<NodeAdmin>>,
+    /// `invite` from node.json and the invitation root (EL2, EL4); both `None` without invite.
+    pub invite: Option<crate::config::InviteConfig>,
+    pub invite_root: Option<crate::issue::Root>,
+    /// Answers `$invite` (EL9); `Some` only with `invite`.
+    pub invite_hook: Option<crate::rpc::InviteHook>,
+    /// Records in `invites/` change under this lock (redeeming, revoking, deleting).
+    pub invite_lock: Arc<Mutex<()>>,
+    /// Redemptions waiting for confirmation (EL14); the hook and the admin API share them.
+    pub invite_waiting: Arc<crate::invites::InviteWaiting>,
 }
 
 /// Local group rights and own tokens as holder (`held/`); the tokens go via
@@ -96,6 +105,65 @@ pub fn load_held(dir: &Path) -> std::io::Result<Vec<TokenBundle>> {
 pub fn save_held(dir: &Path, b: &TokenBundle) -> std::io::Result<()> {
     let raw = encode_value(&bundle_value(b)).map_err(|_| std::io::Error::other("CBOR"))?;
     write_atomic(&dir.join(hex(&token_ref(&b.token))), &raw)
+}
+
+/// Keeps an own token of a foreign root in `held/` with the companion file
+/// `held/<token-ref>.root` (root ID in text form, PLANUNG EL16); returns its ref.
+pub fn keep_foreign_token(
+    path: &Path,
+    n: &mut NodeAdmin,
+    root_id: &[u8],
+    b: &TokenBundle,
+) -> std::io::Result<Vec<u8>> {
+    let r = token_ref(&b.token);
+    let dir = held_dir(path);
+    if !n.held.iter().any(|h| token_ref(&h.token) == r) {
+        save_held(&dir, b)?;
+        n.held.push(b.clone());
+    }
+    let text = crate::roots::root_id_text(root_id) + "\n";
+    write_atomic(&dir.join(format!("{}.root", hex(&r))), text.as_bytes())?;
+    Ok(r)
+}
+
+/// Writes `held/<token-ref>.from` with the node that issued the token through an invitation
+/// and when it came (PLANUNG IR5): `<peer-id> <unix-s>`.
+pub fn save_held_from(
+    path: &Path,
+    r: &[u8],
+    from: &crate::identity::PeerId,
+    at: u64,
+) -> std::io::Result<()> {
+    let text = format!("{} {at}\n", crate::identity::peer_id_text(from));
+    write_atomic(
+        &held_dir(path).join(format!("{}.from", hex(r))),
+        text.as_bytes(),
+    )
+}
+
+/// Reads `held/<token-ref>.from` (EL17).
+pub fn load_held_from(path: &Path, r: &[u8]) -> Option<(crate::identity::PeerId, u64)> {
+    let text = std::fs::read_to_string(held_dir(path).join(format!("{}.from", hex(r)))).ok()?;
+    let (p, at) = text.strip_suffix('\n').unwrap_or(&text).split_once(' ')?;
+    Some((
+        crate::identity::parse_peer_id_text(p).ok()?,
+        at.parse().ok()?,
+    ))
+}
+
+/// Reads the root ID from `held/<token-ref>.root`.
+pub fn load_held_root(path: &Path, r: &[u8]) -> Option<Vec<u8>> {
+    let text = std::fs::read_to_string(held_dir(path).join(format!("{}.root", hex(r)))).ok()?;
+    crate::roots::parse_root_id_text(text.trim())
+}
+
+/// Removes an own token with `.root` and `.from`.
+pub fn remove_held(path: &Path, n: &mut NodeAdmin, r: &[u8]) {
+    n.held.retain(|h| token_ref(&h.token) != r);
+    let dir = held_dir(path);
+    for ext in ["", ".root", ".from"] {
+        let _ = std::fs::remove_file(dir.join(format!("{}{ext}", hex(r))));
+    }
 }
 
 /// Writes via a temporary file and rename.
@@ -147,8 +215,30 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     )
     .map_err(|e| e.0)?;
     set_admin_remote(&mut az, c.admin_remote);
+    // Roots with a scope (EL3): the names were checked with node.json.
+    for (id, groups) in &n.root_groups {
+        set_root_groups(&mut az, id, groups);
+    }
     let mut roots = n.roots.clone();
     roots.extend(add_own_root(&mut az, seed));
+    // Invitation root (EL2): implicitly trusted, but only in the scope of invite.groups (EL3).
+    let invite_root = match &c.invite {
+        None => None,
+        Some(ic) => {
+            let r = crate::invites::load_invite_root(&dir, profile)?;
+            if !add_root(&mut az, &r.root_id)
+                || !r
+                    .mldsa
+                    .as_ref()
+                    .is_none_or(|m| set_root_pq_key(&mut az, &r.root_id, &m.public_key))
+                || !set_root_groups(&mut az, &r.root_id, &ic.groups)
+            {
+                return Err("invitation root does not match the profile".into());
+            }
+            roots.push(r.root_id.clone());
+            Some(r)
+        }
+    };
     // ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the revocations:
     // otherwise stored pq revocations would be dropped at startup.
     let keys_dir = dir.join("roots");
@@ -191,7 +281,12 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     let held = load_held(&held_dir(&n.path)).map_err(|e| e.to_string())?;
     let idle = l("idleTimeoutS");
     let handler = l("handlerTimeoutS");
-    Ok(NodeSetup {
+    let mut setup = NodeSetup {
+        invite_hook: None,
+        invite_lock: Arc::new(Mutex::new(())),
+        invite_waiting: Arc::default(),
+        invite: c.invite.clone(),
+        invite_root,
         identity,
         handshake: HandshakeConfig {
             profile,
@@ -246,7 +341,12 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
             held,
             roots,
         })),
-    })
+    };
+    // $invite only on nodes with invite (PLANUNG EL9)
+    if setup.invite.is_some() && setup.invite_root.is_some() {
+        setup.invite_hook = Some(crate::invites::create_invite_hook(&setup));
+    }
+    Ok(setup)
 }
 
 /// Settings of a connection for `NodeConfig::rpc`.
@@ -261,6 +361,7 @@ pub fn node_rpc_config(n: &NodeSetup) -> RpcConfig {
         idle_timeout: n.idle_timeout,
         handler_timeout: n.handler_timeout,
         tokens: n.admin.lock().unwrap().held.clone(),
+        invite: n.invite_hook.clone(),
         ..RpcConfig::default()
     }
 }

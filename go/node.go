@@ -1,6 +1,7 @@
 package alligator
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -31,6 +33,11 @@ type NodeSetup struct {
 	// For the admin API (11.1): path of node.json, authorizer, local group rights.
 	Path       string
 	Authorizer *Authorizer
+	// Invite from node.json and the invitation root (EL2, EL4); both nil without invite.
+	Invite     *InviteConfig
+	InviteRoot *RootKey
+	// waiting: redemptions waiting for confirmation (EL14); hook and admin API share them.
+	waiting *inviteWaiting
 
 	mu     sync.Mutex
 	access []AccessFact
@@ -94,6 +101,69 @@ func saveHeld(dir string, b TokenBundle) error {
 	return writeAtomic(filepath.Join(dir, hex.EncodeToString(TokenRef(b.Token))), raw)
 }
 
+// keepForeignToken keeps an own token of a foreign root in held/ with the companion file
+// held/<token-ref>.root (root ID in text form, PLANUNG EL16); returns its ref. Under n.mu.
+func keepForeignToken(n *NodeSetup, rootID []byte, b TokenBundle) ([]byte, error) {
+	ref := TokenRef(b.Token)
+	dir := HeldDir(n.Path)
+	if !slices.ContainsFunc(n.held, func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) }) {
+		if err := saveHeld(dir, b); err != nil {
+			return nil, err
+		}
+		n.held = append(n.held, b)
+	}
+	if err := writeAtomic(filepath.Join(dir, hex.EncodeToString(ref)+".root"), []byte(RootIDText(rootID)+"\n")); err != nil {
+		return nil, err
+	}
+	return ref, nil
+}
+
+// keepInviteToken keeps a token of an invitation like keepForeignToken and writes
+// held/<ref>.from with the inviting node and the time (PLANUNG IR5). Under n.mu.
+func keepInviteToken(n *NodeSetup, rootID []byte, b TokenBundle, from PeerID, at uint64) ([]byte, error) {
+	ref, err := keepForeignToken(n, rootID, b)
+	if err != nil {
+		return nil, err
+	}
+	file := filepath.Join(HeldDir(n.Path), hex.EncodeToString(ref)+".from")
+	return ref, writeAtomic(file, []byte(fmt.Sprintf("%s %d\n", PeerIDText(from), at)))
+}
+
+// loadHeldFrom reads held/<ref>.from: the node that issued the token through an invitation
+// and when it came (EL17).
+func loadHeldFrom(dir string, ref []byte) (PeerID, uint64, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, hex.EncodeToString(ref)+".from"))
+	if err != nil {
+		return "", 0, false
+	}
+	var text string
+	var at uint64
+	if _, err := fmt.Sscanf(strings.TrimSuffix(string(raw), "\n"), "%s %d", &text, &at); err != nil {
+		return "", 0, false
+	}
+	p, err := ParsePeerIDText(text)
+	return p, at, err == nil
+}
+
+// loadHeldRoot reads the root ID from held/<ref>.root.
+func loadHeldRoot(dir string, ref []byte) ([]byte, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, hex.EncodeToString(ref)+".root"))
+	if err != nil {
+		return nil, false
+	}
+	id, err := ParseRootIDText(strings.TrimSpace(string(raw)))
+	return id, err == nil
+}
+
+// removeHeld removes an own token with .root and .from. Under n.mu.
+func removeHeld(n *NodeSetup, ref []byte) {
+	n.held = slices.DeleteFunc(slices.Clone(n.held), func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) })
+	dir := HeldDir(n.Path)
+	for _, ext := range []string{"", ".root", ".from"} {
+		os.Remove(filepath.Join(dir, hex.EncodeToString(ref)+ext))
+	}
+}
+
 // writeAtomic writes via a temporary file and rename.
 func writeAtomic(file string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
@@ -123,7 +193,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if err != nil {
 		return nil, err
 	}
-	az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: []byte(id.PeerID), Roots: n.Roots, Access: n.Access,
+	az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: []byte(id.PeerID), Roots: n.Roots, RootGroups: n.RootGroups, Access: n.Access,
 		Limits: &AuthorizerLimits{Facts: int(l.DatalogFacts), Iterations: int(l.DatalogIterations), TimeMs: int(l.DatalogTimeMs),
 			TokenSize: int(l.TokenSize), TokenBlocks: int(l.TokenBlocks), TokensPerPeer: int(l.TokensPerPeer)},
 		AdminRemote: c.AdminRemote})
@@ -135,6 +205,17 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		return nil, err
 	}
 	roots := append(append([][]byte{}, n.Roots...), own)
+	// Invitation root (EL2): implicitly trusted, but only in the scope of invite.groups (EL3).
+	var inviteRoot *RootKey
+	if c.Invite != nil {
+		if inviteRoot, err = LoadInviteRoot(dir, profile); err != nil {
+			return nil, &ConfigError{Path: n.Path, Issues: []ConfigIssue{{Path: "invite", Code: "format", Message: err.Error()}}}
+		}
+		if !AddRoot(az, inviteRoot.ID, inviteRoot.PQKey, c.Invite.Groups) {
+			return nil, fmt.Errorf("invitation root does not match the profile")
+		}
+		roots = append(roots, inviteRoot.ID)
+	}
 	// ML-DSA keys from roots/<root-id>.pq (11.4), before the store checks the
 	// revocations: otherwise stored pq revocations would be dropped at startup.
 	keysDir := filepath.Join(dir, "roots")
@@ -194,9 +275,12 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		}
 	}
 	lookup := NewLookup(id, NewAddressBook(0), announce, 0)
-	return &NodeSetup{
-		Identity:  id,
-		Handshake: HandshakeConfig{Profile: profile, AppKey: c.AppKey, Seed: n.Seed},
+	setup := &NodeSetup{
+		waiting:    newInviteWaiting(),
+		Invite:     c.Invite,
+		InviteRoot: inviteRoot,
+		Identity:   id,
+		Handshake:  HandshakeConfig{Profile: profile, AppKey: c.AppKey, Seed: n.Seed},
 		Limits: Limits{Total: int(l.Connections), PerPeer: int(l.ConnectionsPerPeer), PerIP: int(l.ConnectionsPerIP),
 			Handshakes: int(l.Handshakes), HandshakeRate: int(l.HandshakeRate)},
 		RPC: RPCConfig{
@@ -217,5 +301,10 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		Authorizer: az,
 		access:     slices.Clone(n.Access),
 		held:       held,
-	}, nil
+	}
+	// $invite only on nodes with invite (PLANUNG EL9)
+	if c.Invite != nil && inviteRoot != nil {
+		setup.RPC.Invite = NewInviteHook(setup, time.Now)
+	}
+	return setup, nil
 }

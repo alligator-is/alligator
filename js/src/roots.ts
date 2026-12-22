@@ -163,9 +163,14 @@ export function revocationIds(t: { getRevocationIdentifiers(): unknown[] }): Uin
 
 /** Issues a token (SPEC 8.3); in profile `pq` with seal (8.11). Checks the result with the precheck (8.2). */
 export async function issueToken(root: Root, g: Grant, opts: { deterministic?: boolean } = {}): Promise<IssuedToken> {
+	return issueTokenCode(root, grantCode(g), opts);
+}
+
+/** Issues a token with the given authority block code, like `issueToken` (8.2, 8.3, 8.11). */
+export async function issueTokenCode(root: Root, code: string, opts: { deterministic?: boolean } = {}): Promise<IssuedToken> {
 	const b = await loadBiscuit();
 	const builder = b.Biscuit.builder();
-	builder.addCode(grantCode(g));
+	builder.addCode(code);
 	const t = builder.build(await biscuitRootKey(root));
 	const token: Uint8Array = t.toBytes();
 	tokenPrecheck(token);

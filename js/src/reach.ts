@@ -3,6 +3,7 @@
  * connected peers that offer `node.nat.dialback`; three of them dial each candidate back,
  * the majority decides; only addresses that work stay in the own record.
  */
+import { canonicalIp } from "./audit.ts";
 import { equalBytes } from "./bytes.ts";
 import { addrScope } from "./lookup.ts";
 import { findMethod } from "./manifest.ts";
@@ -43,11 +44,15 @@ export async function natHelpers(conns: RpcConn[]): Promise<RpcConn[]> {
 	return out;
 }
 
+/** A bound listening address. */
+export type Bound = { host: string; port: number };
+
 /**
- * Candidates (E2): the public addresses of the record and every public IP the helpers
- * observed, with every own TCP port; at most 8, without duplicates.
+ * Candidates (E2, PLANUNG J6): the public addresses of the record and every public IP the
+ * helpers observed, with every own listening port of the same family; at most 8, without
+ * duplicates. Entries of `observed` may be undefined (no answer).
  */
-export function reachCandidates(record: Uint8Array[], observed: Uint8Array[], ports: number[]): Uint8Array[] {
+export function reachCandidates(record: Uint8Array[], observed: (Uint8Array | undefined)[], listen: Bound[]): Uint8Array[] {
 	const out: Uint8Array[] = [];
 	const add = (a: Uint8Array) => {
 		if (!has(out, a) && out.length < REACH_MAX_CANDIDATES) out.push(a);
@@ -60,11 +65,12 @@ export function reachCandidates(record: Uint8Array[], observed: Uint8Array[], po
 		}
 	}
 	for (const o of observed) {
+		if (!o) continue;
 		try {
 			const [h] = multiaddrComponents(o);
 			if (addrScope(o) !== "public" || (h?.name !== "ip4" && h?.name !== "ip6")) continue;
 			const ip = h.name === "ip4" ? h.value.join(".") : ip6Text(h.value);
-			for (const p of ports) add(socketMultiaddr(ip, p));
+			for (const l of listen) if (l.host.includes(":") === (h.name === "ip6")) add(socketMultiaddr(ip, l.port));
 		} catch {
 			// not readable: skipped
 		}
@@ -79,33 +85,64 @@ export function reachRecord(record: Uint8Array[], r: Reach): Uint8Array[] {
 	return out.slice(0, 16);
 }
 
-/** Asks the helpers for the addresses they see (`node.nat.observed`). */
-export async function observedAddrs(helpers: RpcConn[]): Promise<Uint8Array[]> {
-	const out: Uint8Array[] = [];
+/** Asks the helpers for the addresses they see (`node.nat.observed`); one entry per helper, undefined without an answer. */
+export async function observedAddrs(helpers: RpcConn[]): Promise<(Uint8Array | undefined)[]> {
+	const out: (Uint8Array | undefined)[] = [];
 	for (const h of helpers) {
 		try {
 			const v = await invokeName(h, "node.nat.observed", [], timeout());
-			if (v instanceof Uint8Array) out.push(v);
+			out.push(v instanceof Uint8Array ? v : undefined);
 		} catch {
-			// no answer: skipped
+			out.push(undefined); // no answer
 		}
 	}
 	return out;
 }
 
-/** Checks the candidates with three helpers each (E3). With fewer than three helpers nothing is checked and the state is `unknown`. */
-export async function checkReach(helpers: RpcConn[], candidates: Uint8Array[]): Promise<Reach> {
+/** The IP of an ip4/ip6 multiaddr as text. */
+function ipOf(ma: Uint8Array | undefined): string | undefined {
+	if (!ma) return undefined;
+	try {
+		const [h] = multiaddrComponents(ma);
+		if (h?.name === "ip4") return h.value.join(".");
+		if (h?.name === "ip6") return canonicalIp(ip6Text(h.value));
+	} catch {
+		// not readable
+	}
+	return undefined;
+}
+
+/**
+ * The helpers (by index) that see the node from the IP of the candidate `ma`, at most 3
+ * (PLANUNG J5): `node.nat.dialback` only tests that IP (13.2), the others would answer 403.
+ */
+export function helpersFor(observed: (Uint8Array | undefined)[], ma: Uint8Array): number[] {
+	const ip = ipOf(ma);
+	if (ip === undefined) return [];
+	return observed.flatMap((o, i) => (ipOf(o) === ip ? [i] : [])).slice(0, REACH_HELPERS);
+}
+
+/**
+ * Checks the candidates (E3, PLANUNG J5): each with up to three helpers that see the node from
+ * its IP (`observed[i]` belongs to `helpers[i]`); with fewer than two such helpers the candidate
+ * is not checked. With fewer than three helpers nothing is checked and the state is `unknown`.
+ */
+export async function checkReach(helpers: RpcConn[], observed: (Uint8Array | undefined)[], candidates: Uint8Array[]): Promise<Reach> {
 	const r: Reach = { state: "unknown", reachable: [], unreachable: [] };
 	if (helpers.length < REACH_HELPERS) return r;
+	let checked = 0;
 	for (const ma of candidates) {
+		const ask = helpersFor(observed, ma).flatMap((i) => (helpers[i] ? [helpers[i]] : []));
+		if (ask.length < 2) continue;
+		checked++;
 		// errors do not count (E3)
-		const answers = await Promise.all(helpers.slice(0, REACH_HELPERS).map((h) => invokeName(h, "node.nat.dialback", [ma], timeout()).catch(() => null)));
+		const answers = await Promise.all(ask.map((h) => invokeName(h, "node.nat.dialback", [ma], timeout()).catch(() => null)));
 		const yes = answers.filter((a) => a === true).length;
 		const no = answers.filter((a) => a === false).length;
 		if (yes >= 2) r.reachable.push(ma);
 		else if (no >= 2) r.unreachable.push(ma);
 	}
-	r.state = r.reachable.length > 0 ? "public" : candidates.length > 0 && r.unreachable.length === candidates.length ? "private" : "unknown";
+	r.state = r.reachable.length > 0 ? "public" : checked > 0 && r.unreachable.length === checked ? "private" : "unknown";
 	return r;
 }
 
@@ -113,7 +150,7 @@ export async function checkReach(helpers: RpcConn[], candidates: Uint8Array[]): 
  * Checks the reachability when it is due (E1) and reports the result (E4, E5): `conns`
  * gives the open connections, `done` gets the result. Returns a function that stops it.
  */
-export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; ports: number[]; extra?: () => Uint8Array[]; done: (r: Reach) => void }): () => void {
+export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; listen: Bound[]; extra?: () => Uint8Array[]; done: (r: Reach) => void }): () => void {
 	let last = 0;
 	let state: ReachState | undefined;
 	let busy = false;
@@ -123,11 +160,12 @@ export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; port
 		if (busy || (state && Date.now() - last < wait) || conns.length < REACH_HELPERS) return;
 		busy = true;
 		try {
-			const helpers = await natHelpers(conns);
+			// every helper, so that each candidate finds those that see its IP (J5)
+			const helpers = (await natHelpers(conns)).slice(0, REACH_MAX_CANDIDATES);
 			if (helpers.length < REACH_HELPERS) return;
-			const observed = await observedAddrs(helpers.slice(0, REACH_HELPERS));
+			const observed = await observedAddrs(helpers);
 			// forwarded addresses are candidates too (D7)
-			const r = await checkReach(helpers, reachCandidates([...o.base, ...(o.extra?.() ?? [])], observed, o.ports));
+			const r = await checkReach(helpers, observed, reachCandidates([...o.base, ...(o.extra?.() ?? [])], observed, o.listen));
 			o.done(r);
 			last = Date.now();
 			state = r.state;

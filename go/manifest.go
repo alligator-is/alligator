@@ -31,8 +31,17 @@ const (
 	MethodDescribe    = 4
 	MethodPresent     = 5
 	MethodPing        = 6 // sign of life while calls are open (SPEC 4, 7.1): [] → null
+	MethodInvite      = 7 // redeem an invitation (PLANUNG EL9)
 	FirstAppMethodID  = 8
+	// ProtocolIDsFirst to ProtocolIDsLast also belong to the protocol (PLANUNG EL22).
+	ProtocolIDsFirst = 1 << 20
+	ProtocolIDsLast  = 1<<21 - 1
 )
+
+// IsProtocolID: 0–7 or 2^20 to 2^21 − 1, never in a manifest (SPEC 7, PLANUNG EL22).
+func IsProtocolID(id uint64) bool {
+	return id < FirstAppMethodID || (id >= ProtocolIDsFirst && id <= ProtocolIDsLast)
+}
 
 // DefaultManifestCacheSize is the upper limit of the manifest cache (PLANUNG S5).
 const DefaultManifestCacheSize = 1000
@@ -55,7 +64,7 @@ func checkMethods(methods []Method) error {
 	ids := map[uint64]bool{}
 	for _, m := range methods {
 		if m.Name == "" || m.Name[0] == '$' || !utf8.ValidString(m.Name) ||
-			m.ID < FirstAppMethodID || m.ID > MaxFrameUint || m.Kind > KindNotify ||
+			IsProtocolID(m.ID) || m.ID > MaxFrameUint || m.Kind > KindNotify ||
 			names[m.Name] || ids[m.ID] {
 			return ErrManifest
 		}

@@ -10,6 +10,10 @@
  *
  * extends an existing file with the cases from `EXTRA` (built from its bytes, with
  * expectations from this authorizer) and leaves everything else as it is.
+ *
+ *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --extend-scope
+ *
+ * adds the scenarios for roots with a scope (PLANUNG 68, EL3) the same way.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import {
@@ -106,6 +110,58 @@ const hexPeer: Record<string, Uint8Array> = { P1, P2, P3 };
 const add = (p: string, t: string): [string, string] => [p, t];
 const call = (p: string, method: string, time = T1, args: Value[] = [], kind = 0) => ({ p, method, time, args, kind });
 const rev0 = async (name: string) => toHex((await inspectToken(tokens[name]!.token, rootA.rootId)).blocks[0]!.revocationId);
+
+type Old = { tokens: Record<string, { token: string; seal?: string; root_pq_key?: string }>; scenarios: Array<{ name: string } & Record<string, unknown>> } & Record<string, unknown>;
+
+if (process.argv.includes("--extend-scope")) {
+	const file = process.argv[2]!;
+	const old = JSON.parse(readFileSync(file, "utf8")) as Old;
+	const rootS = createRoot(new Uint8Array(32).fill(10), "classic");
+	const access = `${ACCESS}\ngroup_right("chat", "chat.send");\ngroup_prefix("chat", "chat.");\ngroup_right("chat", "admin.status");\ngroup_right("other", "other.x");`;
+	const until = "check if time($t), $t < 2027-03-01T00:00:00Z;";
+	const extra: Record<string, TokenBundle> = {
+		// Groups chat and other, right and right_prefix(""), only at this node (EL13).
+		scope_chat: { token: custom(rootS, `holder(hex:${toHex(P1)}); group("chat"); group("other"); right("echo"); right_prefix(""); check if node(hex:${toHex(NODE)}); ${until}`) },
+		scope_prefix: { token: custom(rootS, `holder(hex:${toHex(P2)}); right_prefix(""); right("chat.send"); ${until}`) },
+		scope_other_node: { token: custom(rootS, `holder(hex:${toHex(P3)}); group("chat"); check if node(hex:${toHex(P2)}); ${until}`) },
+	};
+	const plans: Array<{ name: string; roots: Array<string | { id: string; groups: string[] }>; steps: Array<[string, string] | [string, string, "call"]> }> = [
+		{
+			name: "Root with a scope (EL3)",
+			roots: [toHex(rootA.rootId), { id: toHex(rootS.rootId), groups: ["chat"] }],
+			steps: [
+				["P1", "scope_chat"], ["P2", "scope_prefix"], ["P3", "scope_other_node"],
+				["P1", "chat.send", "call"], ["P1", "chat.read", "call"], ["P1", "admin.status", "call"], ["P1", "admin.roots.add", "call"], ["P1", "other.x", "call"], ["P1", "echo", "call"], ["P1", "status", "call"],
+				["P2", "chat.send", "call"], ["P2", "echo", "call"], ["P3", "chat.send", "call"],
+			],
+		},
+		{
+			name: "The same tokens, root without a scope",
+			roots: [toHex(rootS.rootId)],
+			steps: [["P1", "scope_chat"], ["P2", "scope_prefix"], ["P3", "scope_other_node"], ["P1", "chat.send", "call"], ["P1", "admin.status", "call"], ["P1", "other.x", "call"], ["P1", "echo", "call"], ["P2", "echo", "call"], ["P3", "chat.send", "call"]],
+		},
+	];
+	const made = [];
+	for (const plan of plans) {
+		const ids = plan.roots.map((r) => fromHex(typeof r === "string" ? r : r.id));
+		const rootGroups = new Map(plan.roots.flatMap((r) => (typeof r === "string" ? [] : [[r.id, r.groups] as const])));
+		const az = await createAuthorizer({ profile: "classic", node: NODE, roots: ids, rootGroups, access: parseAccess(access), limits: { timeMs: 1000, tokensPerPeer: 8 } });
+		const steps: Step[] = [];
+		for (const s of plan.steps) {
+			if (s.length === 2) steps.push({ add: { peer: s[0], token: s[1] }, expect: addToken(az, hexPeer[s[0]]!, extra[s[1]]!) });
+			else {
+				const d = authorize(az, { peer: hexPeer[s[0]]!, method: s[1], kind: 0, args: [], now: new Date(T1) });
+				steps.push({ call: { peer: s[0], method: s[1], kind: 0, args: toHex(encodeValue([])), time: T1 }, expect: d });
+			}
+		}
+		made.push({ name: plan.name, profile: "classic", roots: plan.roots, tokensPerPeer: 8, access, steps });
+	}
+	old.scenarios = [...old.scenarios.filter((x) => !plans.some((p) => p.name === x.name)), ...made];
+	for (const [k, t] of Object.entries(extra)) old.tokens[k] = { token: toHex(t.token) };
+	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
+	console.log(`authorizer.json extended: ${made.map((m) => m.steps.map((x) => ("call" in x ? (x.expect as { allow: boolean }).allow : "expect" in x ? x.expect : "")).join(" ")).join(" | ")}`);
+	process.exit(0);
+}
 
 if (process.argv.includes("--extend")) {
 	const file = process.argv[2]!;

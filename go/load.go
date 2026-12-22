@@ -200,7 +200,7 @@ func permitted(c *RPCConn, m ServiceMethod, args []any) bool {
 	switch {
 	case IsLoadMethod(m.Name):
 		return loadAllowed(c, m)
-	case IsNatMethod(m.Name):
+	case IsFreeMethod(m.Name):
 		return true
 	}
 	return allowed(c, m, args)

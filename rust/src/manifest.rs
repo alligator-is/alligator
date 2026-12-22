@@ -23,7 +23,16 @@ pub const METHOD_DESCRIBE: u64 = 4;
 pub const METHOD_PRESENT: u64 = 5;
 /// Sign of life while calls are open (SPEC 4, 7.1): `[]` → `null`.
 pub const METHOD_PING: u64 = 6;
+/// Redeem an invitation (PLANUNG EL9).
+pub const METHOD_INVITE: u64 = 7;
 pub const FIRST_APP_METHOD_ID: u64 = 8;
+/// IDs 2^20 to 2^21 − 1 also belong to the protocol (PLANUNG EL22): never in a manifest.
+pub const PROTOCOL_IDS_HIGH: std::ops::RangeInclusive<u64> = (1 << 20)..=((1 << 21) - 1);
+
+/// 0–7 or 2^20 to 2^21 − 1 (SPEC 7, PLANUNG EL22).
+pub fn is_protocol_id(id: u64) -> bool {
+    id < FIRST_APP_METHOD_ID || PROTOCOL_IDS_HIGH.contains(&id)
+}
 
 /// Upper bound of the manifest cache (PLANUNG S5).
 pub const DEFAULT_MANIFEST_CACHE_SIZE: usize = 1000;
@@ -61,6 +70,7 @@ fn check_methods(methods: &[Method]) -> Result<(), ManifestError> {
         if m.name.is_empty()
             || m.name.starts_with('$')
             || !(FIRST_APP_METHOD_ID..=MAX_FRAME_UINT).contains(&m.id)
+            || is_protocol_id(m.id)
             || m.kind > KIND_NOTIFY
             || !names.insert(m.name.as_str())
             || !ids.insert(m.id)

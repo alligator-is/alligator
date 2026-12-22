@@ -15,6 +15,7 @@ import (
 	"container/list"
 	"context"
 	"encoding/hex"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -261,6 +262,9 @@ func startAccess(c *RPCConn) {
 	admittedNow := c.admitted
 	c.mu.Unlock()
 	if !admittedNow {
+		c.mu.Lock()
+		c.admitDeadline = time.Now().Add(d)
+		c.mu.Unlock()
 		c.admitTimer = time.AfterFunc(d, func() {
 			c.mu.Lock()
 			c.helloLoad = false
@@ -314,6 +318,14 @@ func refuse(c *RPCConn) {
 	c.mu.Unlock()
 	for _, f := range pending {
 		sendError(c, f.ID, CodeForbidden)
+	}
+}
+
+// admitIfTokens admits the peer of c if the authorizer has a token of it, e.g. one the node
+// added itself (counter-token of an invitation, PLANUNG IC4); otherwise nothing changes.
+func admitIfTokens(c *RPCConn) {
+	if a := c.cfg.Access; a != nil && PeerTokenCount(a.Authorizer, []byte(c.Peer)) > 0 {
+		admit(c)
 	}
 }
 
@@ -502,4 +514,98 @@ func auditConn(c *RPCConn, kind, detail string) {
 		ip = hostOf(c.SC.Conn.RemoteAddr())
 	}
 	Audit(l, kind, peer, ip, detail, time.Now())
+}
+
+// InviteQuery is one $invite (PLANUNG EL9): Peer is the caller, From the key of the brake
+// (EL11: IPv4 address, IPv6 /64 or "relay:<peer-id hex>"), Args the arguments.
+type InviteQuery struct {
+	Peer PeerID
+	From string
+	Args []any
+}
+
+// InviteHook redeems: the result for the caller and the token it now holds, which counts
+// as presented (EL12).
+type InviteHook func(ctx context.Context, q InviteQuery) (any, TokenBundle, error)
+
+// InviteRestMax is the longest rest of the admission deadline during $invite (EL12,
+// confirmation by a human).
+const InviteRestMax = 120 * time.Second
+
+// inviteFrom is the key of the brake for $invite (EL11); "" over the local transport.
+func inviteFrom(c *RPCConn) string {
+	if rc, ok := c.SC.Conn.(*relayConn); ok {
+		if rc.s != nil && rc.s.c != nil {
+			return "relay:" + hex.EncodeToString([]byte(rc.s.c.Peer))
+		}
+		return "relay:"
+	}
+	host := hostOf(c.SC.Conn.RemoteAddr())
+	if host == "" {
+		return ""
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return host
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
+}
+
+// restAdmission: the admission deadline rests while $invite runs (EL12), at most InviteRestMax.
+func restAdmission(c *RPCConn) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.invites++
+	if c.invites > 1 || c.admitted || c.resting || c.admitTimer == nil || !c.admitTimer.Stop() {
+		return
+	}
+	c.resting = true
+	c.admitRest = max(0, time.Until(c.admitDeadline))
+	c.restTimer = time.AfterFunc(InviteRestMax, func() { resumeAdmission(c) })
+}
+
+// resumeAdmission: the deadline runs on with what was left.
+func resumeAdmission(c *RPCConn) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.resting {
+		return
+	}
+	c.resting = false
+	c.restTimer.Stop()
+	if c.admitted || Closed(c) {
+		return
+	}
+	c.admitDeadline = time.Now().Add(c.admitRest)
+	c.admitTimer.Reset(c.admitRest)
+}
+
+// inviteAnswer is $invite (ID 7, PLANUNG EL9–EL12): redeem; the token counts as presented.
+func inviteAnswer(ctx context.Context, c *RPCConn, args []any) (any, error) {
+	restAdmission(c)
+	defer func() {
+		c.mu.Lock()
+		c.invites--
+		last := c.invites == 0
+		c.mu.Unlock()
+		if last {
+			resumeAdmission(c)
+		}
+	}()
+	v, b, err := c.cfg.Invite(ctx, InviteQuery{Peer: c.Peer, From: inviteFrom(c), Args: args})
+	if err != nil {
+		return nil, err
+	}
+	if a := c.cfg.Access; a != nil && !Closed(c) {
+		if AddToken(a.Authorizer, []byte(c.Peer), b) == "ok" && a.Store != nil {
+			StorePut(a.Store, b)
+		}
+		if PeerTokenCount(a.Authorizer, []byte(c.Peer)) > 0 {
+			admit(c)
+		}
+	}
+	return v, nil
 }

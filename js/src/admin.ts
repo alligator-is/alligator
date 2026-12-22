@@ -12,14 +12,15 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hwValue } from "./balance.ts";
 import { canonicalIp, type AuditEntry, auditEntryValue, type AuditLog, watchAudit } from "./audit.ts";
-import { addRoot, checkToken, removeRoot, revoke, setAccess, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { addRoot, checkForeignToken, checkToken, removeRoot, revoke, setAccess, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
-import { type AccessFact, accessCode, checkNodeConfig, type NodeConfigFile } from "./config.ts";
-import { heldDir, type NodeSetup, removeHeld, saveHeld } from "./node.ts";
+import { type AccessFact, accessCode, checkNodeConfig, MAX_ROOT_GROUPS, type NodeConfigFile, rootEntryGroups, rootEntryId } from "./config.ts";
+import { heldDir, keepForeignToken, type NodeSetup, removeHeld, saveHeld } from "./node.ts";
 import { addRevocation, addRevocationRoot, removeRevocationRoot } from "./revocations.ts";
 import { NAME_PATTERN, parseRootIdText, parseTokenText, rootIdText } from "./roots.ts";
+import { INVITE_EXPIRES_S, INVITE_VALID_S, MAX_INVITE_GROUPS, MAX_INVITE_LABEL, MAX_INVITE_USES } from "./invite.ts";
 import type { Profile } from "./identity.ts";
 import { KIND } from "./manifest.ts";
 import { multiaddrText } from "./multiaddr.ts";
@@ -113,16 +114,16 @@ export function peerValue(r: PeerRecord, end?: number): Value {
 }
 
 /** Queue of a live stream: the producer appends, the handler sends with credit. */
-type Feed = { items: Value[]; over: boolean; wake?: () => void };
+export type Feed = { items: Value[]; over: boolean; wake?: () => void };
 
-function push(f: Feed, v: Value): void {
+export function push(f: Feed, v: Value): void {
 	if (f.items.length >= ADMIN_LIVE_BACKLOG) f.over = true;
 	else f.items.push(v);
 	f.wake?.();
 }
 
 /** Sends whatever comes until the call is canceled or the receiver is too slow. */
-async function follow(f: Feed, out: (v: Value) => Promise<void>, signal: AbortSignal): Promise<never> {
+export async function follow(f: Feed, out: (v: Value) => Promise<void>, signal: AbortSignal): Promise<never> {
 	for (;;) {
 		while (f.items.length > 0) await out(f.items.shift()!);
 		if (f.over) throw callError(CODE.tooMany, "live stream consumed too slowly");
@@ -145,6 +146,26 @@ const strS = (desc: string): Value => ({ t: "str", desc });
 const strs = (desc: string): Value => ({ t: "array", items: { t: "str" }, desc });
 const tuple = (...elems: Value[]): Value => ({ t: "tuple", elems });
 const NULL: Value = { t: "null" };
+/** A root with a scope in admin.roots.ls (PLANUNG 68, EL3). */
+const ROOT_SCOPE: Value = { t: "struct", fields: { id: { t: "bytes" }, groups: { t: "array", items: { t: "str" } } } };
+
+/** Arguments of admin.invites.create (PLANUNG 68, EL5). */
+const INVITE_CREATE: Value = {
+	t: "struct",
+	fields: {
+		groups: { t: "array", items: { t: "str" }, min: 1, max: MAX_INVITE_GROUPS },
+		uses: { t: "uint", min: 1, max: MAX_INVITE_USES, opt: true },
+		expiresS: { t: "uint", min: INVITE_EXPIRES_S.min, max: INVITE_EXPIRES_S.max, opt: true },
+		validS: { t: "uint", min: INVITE_VALID_S.min, max: INVITE_VALID_S.max, opt: true },
+		confirm: { t: "bool", opt: true },
+		mutual: { t: "bool", opt: true },
+		device: { t: "bool", opt: true },
+		net: { t: "bool", opt: true },
+		anywhere: { t: "bool", opt: true },
+		label: { t: "str", max: MAX_INVITE_LABEL, opt: true },
+	},
+	desc: "invitation",
+};
 
 /**
  * Descriptions and schemas of the admin API for `$describe` (SPEC 7.2, 11.1, PLANUNG 3b.4);
@@ -154,19 +175,44 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.status": { desc: "node state", args: tuple(), result: { t: "map" } },
 	"admin.peers": { desc: "connections; with live, new and ended ones follow", args: tuple({ t: "bool", desc: "live" }), item: { t: "map" }, result: { t: "uint" } },
 	"admin.log": { desc: "audit log from since (time in ms); with live, new entries follow", args: tuple({ t: "uint", desc: "since" }, { t: "bool", desc: "live" }), item: { t: "array" }, result: { t: "uint" } },
-	"admin.roots.ls": { desc: "roots from node.json", args: tuple(), result: { t: "array", items: { t: "bytes" } } },
-	"admin.roots.add": { desc: "add a root", args: tuple(bytesS("root-id"), bytesS("root-pq-key", true)), result: NULL },
+	"admin.roots.ls": { desc: "roots from node.json", args: tuple(), result: { t: "array", items: { t: "union", elems: [{ t: "bytes" }, ROOT_SCOPE] } } },
+	"admin.roots.add": {
+		desc: "add a root; with groups only for these groups",
+		args: tuple(bytesS("root-id"), { t: "union", elems: [{ t: "bytes" }, NULL], opt: true, desc: "root-pq-key" }, { t: "array", items: { t: "str" }, min: 1, max: MAX_ROOT_GROUPS, opt: true, desc: "groups" }),
+		result: NULL,
+	},
 	"admin.roots.remove": { desc: "remove a root", args: tuple(bytesS("root-id")), result: NULL },
 	"admin.groups.ls": { desc: "groups with methods and prefixes", args: tuple(), result: { t: "array", items: tuple({ t: "str" }, { t: "array", items: { t: "str" } }, { t: "array", items: { t: "str" } }) } },
 	"admin.groups.set": { desc: "set a group (replaces it completely)", args: tuple(strS("name"), strs("methods"), strs("prefixes")), result: NULL },
 	"admin.groups.remove": { desc: "remove a group", args: tuple(strS("name")), result: NULL },
 	"admin.tokens.ls": { desc: "own tokens (token-refs)", args: tuple(), result: { t: "array", items: { t: "bytes" } } },
-	"admin.tokens.put": { desc: "add an own token in text form", args: tuple(strS("token-text")), result: { t: "bytes" } },
+	"admin.tokens.put": { desc: "add an own token in text form; with root-id also of a root this node does not trust", args: tuple(strS("token-text"), bytesS("root-id", true)), result: { t: "bytes" } },
 	"admin.tokens.remove": { desc: "remove an own token", args: tuple(bytesS("token-ref")), result: NULL },
 	"admin.revocations.put": { desc: "add a revocation", args: tuple(bytesS("entry")), result: NULL },
 	"admin.privacy.export": { desc: "export: everything the node stores about this peer ID", args: tuple(bytesS("peer-id")), result: { t: "map" } },
 	"admin.privacy.delete": { desc: "deletion: what was deleted and what is retained until the end of the period", args: tuple(bytesS("peer-id")), result: { t: "map" } },
 	"admin.config.get": { desc: "settings from node.json with defaults", args: tuple(), result: { t: "map" } },
+	"admin.invites.ls": { desc: "invitations with redemptions, never the code", args: tuple(), result: { t: "array", items: { t: "map" } } },
+	"admin.invites.create": {
+		desc: "create an invitation; the code is only in the text",
+		args: tuple(INVITE_CREATE),
+		result: { t: "struct", fields: { id: { t: "str" }, text: { t: "str" }, expires: { t: "uint" } } },
+	},
+	"admin.invites.remove": { desc: "remove an open invitation", args: tuple(strS("id")), result: NULL },
+	"admin.invites.revoke": { desc: "revoke the tokens of an invitation, of all or one peer", args: tuple(strS("id"), bytesS("peer-id", true)), result: { t: "uint" } },
+	"admin.invites.accept": {
+		desc: "redeem an invitation of another node; the token goes to held/",
+		args: tuple(strS("invite-text"), { t: "array", items: { t: "str" }, max: MAX_INVITE_GROUPS, opt: true, desc: "back-groups" }),
+		result: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, ref: { t: "bytes" }, sas: { t: "str" }, back: { t: "bool" } } },
+	},
+	"admin.invites.pending": {
+		desc: "redemptions waiting for confirmation; with live, new and ended ones follow",
+		args: tuple({ t: "bool", desc: "live" }),
+		item: { t: "map" },
+		result: { t: "uint" },
+	},
+	"admin.invites.confirm": { desc: "confirm or decline a waiting redemption", args: tuple(strS("id"), bytesS("peer-id"), { t: "bool", desc: "ok" }), result: NULL },
+	"admin.invites.root": { desc: "invitation root for other nodes", args: tuple(), result: tuple(bytesS("root-id"), bytesS("root-pq-key", true)) },
 	"admin.config.set": {
 		desc: "change settings; takes effect after restart",
 		args: tuple({
@@ -271,6 +317,24 @@ export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "metadata", "adminRe
 
 const bad = (msg: string) => callError(CODE.badRequest, msg);
 
+/** Root ID of an entry of `roots` in node.json as written there (lowercase), or `undefined`. */
+function entryText(r: unknown): string | undefined {
+	const v = typeof r === "object" && r !== null && !Array.isArray(r) ? (r as { id?: unknown }).id : r;
+	return typeof v === "string" ? v.toLowerCase() : undefined;
+}
+
+/** Groups of a root's scope from admin.roots.add (EL3): 1 to 16 distinct group names (8.3). */
+function rootGroupsArg(v: Value): string[] {
+	if (!Array.isArray(v) || v.length === 0 || v.length > MAX_ROOT_GROUPS) throw bad(`args[2]: 1 to ${MAX_ROOT_GROUPS} groups`);
+	const seen = new Set<string>();
+	return v.map((g, j) => {
+		if (typeof g !== "string" || g === "" || !NAME_PATTERN.test(g)) throw bad(`args[2][${j}]: not a valid group name`);
+		if (seen.has(g)) throw bad(`args[2][${j}]: group appears twice`);
+		seen.add(g);
+		return g;
+	});
+}
+
 function writeAtomic(file: string, data: string | Uint8Array): void {
 	mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
 	writeFileSync(file + ".tmp", data, { mode: 0o600 });
@@ -313,6 +377,7 @@ export function configValue(c: NodeConfigFile): Value {
 		pkarr: c.pkarr,
 		load: c.load,
 		hw: c.hw === null ? null : hwValue(c.hw),
+		invite: c.invite === null ? null : { groups: c.invite.groups, confirm: c.invite.confirm },
 	};
 }
 
@@ -360,7 +425,11 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 			id: ids.rootsLs,
 			handler: (c) => {
 				args(c, 0, "[]");
-				return readConfig(n.path).roots.map(parseRootIdText);
+				return readConfig(n.path).roots.map((e): Value => {
+					const id = parseRootIdText(rootEntryId(e));
+					const groups = rootEntryGroups(e);
+					return groups ? { id, groups } : id;
+				});
 			},
 		},
 		{
@@ -368,9 +437,10 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 			describe: ADMIN_DESCRIBE["admin.roots.add"]!,
 			id: ids.rootsAdd,
 			handler: (c) => {
-				if (c.args.length < 1 || c.args.length > 2) throw bad("[root-id, ? root-pq-key]");
+				if (c.args.length < 1 || c.args.length > 3) throw bad("[root-id, ? root-pq-key, ? groups]");
 				const id = bytesArg(c.args[0], "root-id");
-				const pqKey = c.args[1] === undefined ? undefined : bytesArg(c.args[1], "root-pq-key");
+				const pqKey = c.args[1] === undefined || c.args[1] === null ? undefined : bytesArg(c.args[1], "root-pq-key");
+				const groups = c.args[2] === undefined ? undefined : rootGroupsArg(c.args[2]);
 				let text: string;
 				try {
 					text = rootIdText(id);
@@ -378,10 +448,12 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				} catch {
 					throw bad("not a valid root ID");
 				}
-				if (!addRoot(az, id, pqKey)) throw bad("root does not match the profile");
+				if (!addRoot(az, id, pqKey, groups)) throw bad("root does not match the profile");
 				updateNodeJson(n.path, (raw) => {
-					const roots = Array.isArray(raw.roots) ? (raw.roots as string[]) : [];
-					if (!roots.some((r) => typeof r === "string" && r.toLowerCase() === text)) roots.push(text);
+					const roots = Array.isArray(raw.roots) ? (raw.roots as unknown[]) : [];
+					const i = roots.findIndex((r) => entryText(r) === text);
+					if (i < 0) roots.push(groups ? { id: text, groups } : text);
+					else if (groups) roots[i] = { id: text, groups };
 					raw.roots = roots;
 				});
 				if (pqKey) writeAtomic(join(dirname(n.path), "roots", `${toHex(id)}.pq`), pqKey);
@@ -404,8 +476,8 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				} catch {
 					throw bad("not a valid root ID");
 				}
-				if (!cfg.roots.includes(text)) throw callError(CODE.notFound, "root not in node.json");
-				updateNodeJson(n.path, (raw) => (raw.roots = (raw.roots as string[]).filter((r) => r.toLowerCase() !== text)));
+				if (!cfg.roots.some((e) => rootEntryId(e) === text)) throw callError(CODE.notFound, "root not in node.json");
+				updateNodeJson(n.path, (raw) => (raw.roots = (raw.roots as unknown[]).filter((r) => entryText(r) !== text)));
 				removeRoot(az, id);
 				if (store) removeRevocationRoot(store, id);
 				n.roots = n.roots.filter((r) => !equalBytes(r, id));
@@ -470,13 +542,26 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 			describe: ADMIN_DESCRIBE["admin.tokens.put"]!,
 			id: ids.tokensPut,
 			handler: (c) => {
-				const [t] = args(c, 1, "[token-text]");
+				if (c.args.length < 1 || c.args.length > 2) throw bad("[token-text, ? root-id]");
+				const [t, rootArg] = c.args;
 				if (typeof t !== "string") throw bad("token-text must be tstr");
 				let b: TokenBundle;
 				try {
 					b = parseTokenText(t);
 				} catch {
 					throw bad("text form of the token invalid");
+				}
+				if (rootArg !== undefined) {
+					// a token of a root this node does not trust (PLANUNG EL16)
+					const rootId = bytesArg(rootArg, "root-id");
+					try {
+						parseRootIdText(rootIdText(rootId));
+					} catch {
+						throw bad("not a valid root ID");
+					}
+					const r = checkForeignToken(az, rootId, n.identity.peerId, b);
+					if (r !== "ok") throw bad(`token rejected: ${r}`);
+					return keepForeignToken(n, rootId, b);
 				}
 				const r = checkToken(az, n.identity.peerId, b);
 				if (r !== "ok") throw bad(`token rejected: ${r}`);

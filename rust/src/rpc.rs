@@ -24,7 +24,7 @@ use crate::manifest::{
     create_manifest_cache, decode_manifest, encode_manifest, find_method, manifest_hash,
     verify_manifest,
 };
-use crate::manifest::{KIND_OUTPUT, METHOD_LOOKUP, METHOD_PING, METHOD_REVOCATIONS};
+use crate::manifest::{KIND_OUTPUT, METHOD_INVITE, METHOD_LOOKUP, METHOD_PING, METHOD_REVOCATIONS};
 use crate::noise::{Transport, decrypt, encrypt};
 use crate::revocations::{
     MAX_REVOCATIONS_PER_POLL, RevocationResult, RevocationStore, add_revocation,
@@ -346,7 +346,33 @@ pub struct RpcConfig {
     /// stream (SPEC 4, PLANUNG LB3/LB4); `timeoutS` in `$describe` replaces it per method.
     /// `None` = no limit.
     pub handler_timeout: Option<Duration>,
+    /// Answers `$invite` (ID 7, PLANUNG EL9–EL12); without it `$invite` is `ERROR 404`. Set
+    /// by the node from node.json with `invite`.
+    pub invite: Option<InviteHook>,
+    /// Key of the brake for `$invite` (EL11): IPv4 address, IPv6 /64 or `relay:<peer-id
+    /// hex>`; set by `serve_conn`. `None` (local transport, own connections): no `$invite`.
+    pub invite_from: Option<String>,
 }
+
+/// One `$invite` (PLANUNG EL9): the caller, the key of the brake (EL11) and the arguments.
+pub struct InviteQuery {
+    pub peer: PeerId,
+    pub from: String,
+    pub args: Vec<Value>,
+}
+
+/// Redeems: the result for the caller and the token it now holds, which counts as
+/// presented (EL12).
+pub type InviteHook = Arc<
+    dyn Fn(
+            InviteQuery,
+        ) -> Pin<Box<dyn Future<Output = Result<(Value, TokenBundle), CallError>> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// Longest rest of the admission deadline during `$invite` (EL12, confirmation by a human).
+pub const INVITE_REST_MAX: Duration = Duration::from_secs(120);
 
 impl Default for RpcConfig {
     fn default() -> Self {
@@ -366,6 +392,8 @@ impl Default for RpcConfig {
             ping_after: Some(DEFAULT_PING_AFTER),
             ping_timeout: DEFAULT_PING_TIMEOUT,
             handler_timeout: Some(DEFAULT_HANDLER_TIMEOUT),
+            invite: None,
+            invite_from: None,
         }
     }
 }
@@ -434,6 +462,12 @@ struct State {
     pending: Vec<(u64, u64, Vec<Value>)>,
     /// tokens from the HELLO are still being loaded (8.7); CALLs wait, at most until the deadline
     hello_load: bool,
+    /// end of the admission deadline (8.10)
+    admit_deadline: Option<Instant>,
+    /// running `$invite` calls; meanwhile the deadline rests with what was left, at most
+    /// until the second instant (EL12)
+    invites: u32,
+    resting: Option<(Duration, Instant)>,
 }
 
 pub struct RpcInner {
@@ -473,6 +507,10 @@ pub struct RpcInner {
     /// own tokens by token-ref
     own: Mutex<HashMap<Vec<u8>, TokenBundle>>,
     lookup: Option<Arc<crate::lookup::Lookup>>,
+    invite: Option<InviteHook>,
+    invite_from: Option<String>,
+    /// wakes the admission deadline when it rests or runs on (EL12)
+    admit_wake: tokio::sync::Notify,
     ping_timeout: Duration,
     handler_timeout: Option<Duration>,
 }
@@ -526,6 +564,9 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             refused: false,
             pending: Vec::new(),
             hello_load: false,
+            admit_deadline: None,
+            invites: 0,
+            resting: None,
         }),
         live: watch::Sender::new(conn.live),
         done: watch::Sender::new(false),
@@ -536,6 +577,9 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         remote_addr,
         own: Mutex::new(own),
         lookup: cfg.lookup,
+        invite: cfg.invite,
+        invite_from: cfg.invite_from,
+        admit_wake: tokio::sync::Notify::new(),
         ping_timeout: cfg.ping_timeout,
         handler_timeout: cfg.handler_timeout,
     });
@@ -907,20 +951,17 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
             return false; // wrong parity or ID active (SPEC 5.1)
         }
         let full = st.inbound.len() + st.notes.len() + st.pending.len() >= c.max_inbound;
-        let open_method =
-            method == METHOD_TOKEN || method == METHOD_PRESENT || method == METHOD_PING;
+        let open_method = method == METHOD_TOKEN
+            || method == METHOD_PRESENT
+            || method == METHOD_PING
+            || method == METHOD_INVITE;
         if !full && st.refused && !st.admitted && !open_method {
             drop(st);
             send_error(c, id, CODE_FORBIDDEN);
             return true;
         }
         // Closed mode (8.10): until admission only $token and $present.
-        if !full
-            && (!st.admitted || st.hello_load)
-            && method != METHOD_TOKEN
-            && method != METHOD_PRESENT
-            && method != METHOD_PING
-        {
+        if !full && (!st.admitted || st.hello_load) && !open_method {
             st.pending.push((id, method, args));
             return true;
         }
@@ -930,7 +971,8 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
         send_error(c, id, CODE_TOO_MANY);
         return true;
     }
-    let token_method = method == METHOD_TOKEN || method == METHOD_PRESENT;
+    let token_method =
+        method == METHOD_TOKEN || method == METHOD_PRESENT || method == METHOD_INVITE;
     let found: Option<(String, Handler)> = match method {
         METHOD_MANIFEST => {
             let b = c.service.manifest_bytes.clone();
@@ -964,6 +1006,13 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
             "$present".into(),
             handler(|call: Call| async move { present_answer(&call.conn, &call.args).await }),
         )),
+        // the token comes with it (EL9); only over the network and with invite
+        METHOD_INVITE if c.invite.is_some() && c.invite_from.is_some() && c.peer.is_some() => {
+            Some((
+                "$invite".into(),
+                handler(|call: Call| async move { invite_answer(&call.conn, call.args).await }),
+            ))
+        }
         // always answered, also before admission, without rights (SPEC 4, PLANUNG LB2)
         METHOD_PING => Some((
             "$ping".into(),
@@ -988,8 +1037,8 @@ fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
     let permitted = || {
         if crate::load::is_load_method(&name) {
             load_allowed(c, &name, handler_kind(&h))
-        } else if crate::nat::is_nat_method(&name) {
-            true // every admitted peer (13.2)
+        } else if crate::invites::is_free_method(&name) {
+            true // every admitted peer (13.2, EL17)
         } else {
             allowed(c, &name, handler_kind(&h), &args)
         }
@@ -1178,7 +1227,7 @@ fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
         return; // before admission: drop silently (8.10)
     }
     // node.nat.* without a right also as NOTIFY (13.2, 13.4; finding in 4b.6)
-    if !crate::nat::is_nat_method(&name) && !allowed(c, &name, KIND_NOTIFY, &args) {
+    if !crate::invites::is_free_method(&name) && !allowed(c, &name, KIND_NOTIFY, &args) {
         audit_conn(c, "forbidden", &name); // drop silently, but log (8.5, 9.3)
         return;
     }
@@ -1922,11 +1971,36 @@ fn start_access(c: &RpcConn) {
     }
     if !admitted_now {
         let c2 = c.clone();
-        let d = a.admission;
+        c.state.lock().unwrap().admit_deadline = Some(Instant::now() + a.admission);
         tokio::spawn(async move {
             let mut done = c2.done.subscribe();
-            tokio::select! {
-                _ = tokio::time::sleep(d) => {
+            // the deadline may rest during $invite and run on later (EL12)
+            loop {
+                let (at, resting) = {
+                    let st = c2.state.lock().unwrap();
+                    match st.resting {
+                        Some((_, end)) => (end, true),
+                        None => (st.admit_deadline.unwrap_or_else(Instant::now), false),
+                    }
+                };
+                tokio::select! {
+                    _ = tokio::time::sleep_until(tokio::time::Instant::from_std(at)) => {
+                        if resting {
+                            resume_admission(&c2); // rested too long
+                            continue;
+                        }
+                        let st = c2.state.lock().unwrap();
+                        if st.resting.is_some() || st.admit_deadline.is_some_and(|d| d > Instant::now()) {
+                            continue;
+                        }
+                    }
+                    _ = c2.admit_wake.notified() => continue,
+                    _ = done.wait_for(|d| *d) => return,
+                }
+                break;
+            }
+            {
+                {
                     let admitted = {
                         let mut st = c2.state.lock().unwrap();
                         st.hello_load = false;
@@ -1947,7 +2021,6 @@ fn start_access(c: &RpcConn) {
                         close_rpc(&c2)
                     }
                 }
-                _ = done.wait_for(|d| *d) => {}
             }
         });
     }
@@ -1960,6 +2033,65 @@ fn start_access(c: &RpcConn) {
         }
         flush_pending(&c2);
     });
+}
+
+/// The admission deadline rests while `$invite` runs (EL12), at most `INVITE_REST_MAX`.
+fn rest_admission(c: &RpcConn) {
+    let mut st = c.state.lock().unwrap();
+    st.invites += 1;
+    if st.invites > 1 || st.admitted || st.resting.is_some() {
+        return;
+    }
+    let Some(d) = st.admit_deadline else { return };
+    let now = Instant::now();
+    st.resting = Some((d.saturating_duration_since(now), now + INVITE_REST_MAX));
+    drop(st);
+    c.admit_wake.notify_one();
+}
+
+/// The deadline runs on with what was left.
+fn resume_admission(c: &RpcConn) {
+    let mut st = c.state.lock().unwrap();
+    let Some((left, _)) = st.resting.take() else {
+        return;
+    };
+    st.admit_deadline = Some(Instant::now() + left);
+    drop(st);
+    c.admit_wake.notify_one();
+}
+
+/// `$invite` (ID 7, PLANUNG EL9–EL12): redeem; the token counts as presented.
+async fn invite_answer(c: &RpcConn, args: Vec<Value>) -> Result<Value, CallError> {
+    rest_admission(c);
+    let (Some(hook), Some(from), Some(peer)) = (&c.invite, &c.invite_from, &c.peer) else {
+        return Err(call_error(CODE_NOT_FOUND, None));
+    };
+    let r = hook(InviteQuery {
+        peer: peer.clone(),
+        from: from.clone(),
+        args,
+    })
+    .await;
+    // admit first, then let the deadline run on: otherwise it could end in between
+    if let (Ok((_, b)), Some(a)) = (&r, &c.access)
+        && !rpc_closed(c)
+    {
+        if add_token(&mut a.authorizer.lock().unwrap(), &peer.0, b).code() == "ok" {
+            let _ = store_put(&mut a.store.lock().unwrap(), b);
+        }
+        if has_tokens(c) {
+            admit(c);
+        }
+    }
+    let last = {
+        let mut st = c.state.lock().unwrap();
+        st.invites -= 1;
+        st.invites == 0
+    };
+    if last {
+        resume_admission(c);
+    }
+    r.map(|(v, _)| v)
 }
 
 /// Own outgoing connection after the deadline without admission (8.10): it stays open,
@@ -1979,6 +2111,14 @@ fn refuse(c: &RpcConn) {
 }
 
 /// Admit: process the held-back CALLs now.
+/// Admits the peer of `c` if the authorizer has a token of it, e.g. one the node added
+/// itself (counter-token of an invitation, PLANUNG IC4); otherwise nothing changes.
+pub fn admit_if_tokens(c: &RpcConn) {
+    if has_tokens(c) {
+        admit(c);
+    }
+}
+
 fn admit(c: &RpcConn) {
     {
         let mut st = c.state.lock().unwrap();

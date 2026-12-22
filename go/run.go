@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +31,10 @@ type RunOptions struct {
 	// SkipOutputCheck turns off the check of own results and items against `$describe`
 	// (SPEC 9.3; default: check).
 	SkipOutputCheck bool
+	// OnInvite decides a redemption of an invitation with confirm (PLANUNG EL14): show
+	// label, peer and comparison number to a human; true confirms. admin.invites.confirm may
+	// decide as well, the first decision counts; without one it is declined after 110 s.
+	OnInvite func(p InvitePending) bool
 }
 
 // RunningNode is a running node; CloseNode stops it.
@@ -60,6 +65,9 @@ type RunningNode struct {
 	mu        sync.Mutex
 	closed    bool
 	conns     map[*RPCConn]struct{}
+	// renewing of invitation tokens (EL17): one run at a time, last attempt per token
+	renewMu       sync.Mutex
+	renewAttempts map[string]time.Time
 }
 
 // serveFunc is ServeListener or ServeLocal.
@@ -88,11 +96,31 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		return nil, err
 	}
 	id := setup.Identity
+	if on := opts.OnInvite; on != nil {
+		// the hook decides each new waiting redemption; a panic is a refusal
+		WatchInvites(setup, func(p InvitePending, end int64) {
+			if end > 0 {
+				return
+			}
+			go func() {
+				ok := false
+				defer func() {
+					recover()
+					ConfirmInvite(setup, p.ID, []byte(p.Peer), ok)
+				}()
+				ok = on(p)
+			}()
+		})
+	}
 	admin := NewAdmin(id.PeerID, setup.Handshake.Profile, c.Metadata, setup.RPC.Audit, time.Now())
 	methods := append([]ServiceMethod{}, opts.Methods...)
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)
 	methods = append(methods, AdminWriteMethods(setup, AdminWriteIDs)...)
 	methods = append(methods, AdminPrivacyMethods(setup, admin, DefaultAdminPrivacyIDs)...)
+	var self *RunningNode // set below; .accept dials with it (D4)
+	methods = append(methods, AdminInviteMethods(setup, admin, AdminInviteIDs, func(ctx context.Context, p PeerID, a [][]byte) (*RPCConn, error) {
+		return NodeDial(ctx, self, p, a)
+	})...)
 	if c.Load { // load reports only on request of the node (13.5, 14.2)
 		methods = append(methods, LoadMethods(NewLoadMeter(c.Hw, uint64(c.Limits.InboundCalls), admin.OpenIncoming))...)
 	}
@@ -127,6 +155,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		conns:     map[*RPCConn]struct{}{},
 		punch:     punch,
 	}
+	self = n
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
 		r.OnHandlerError = opts.OnHandlerError
@@ -157,6 +186,18 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		CloseNode(n)
 		return nil, err
 	}
+	go func() { // renew tokens of invitations (EL17)
+		t := time.NewTicker(InviteRenewCheck)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				RenewInvites(ctx, n, time.Now())
+			}
+		}
+	}()
 	return n, nil
 }
 
@@ -201,7 +242,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		if n.punch != nil { // so that the hole punching can dial from this port (P5)
 			ln, err = listenShared(ctx, addr)
 		} else {
-			ln, err = net.Listen("tcp", addr)
+			ln, err = net.Listen(listenNetwork(addr), addr)
 		}
 		if err != nil {
 			return fmt.Errorf("listen %s: %w", addr, err)
@@ -219,10 +260,14 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		n.Addresses = append(n.Addresses, bound.String())
 	}
 	// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
-	var ports []uint16
+	var bound []netip.AddrPort
+	var ports []uint16 // port mapping only for IPv4 (PLANUNG J4)
 	for _, a := range n.Addresses {
 		if ap, err := netip.ParseAddrPort(a); err == nil {
-			ports = append(ports, ap.Port())
+			bound = append(bound, unmapped(ap))
+			if ap.Addr().Unmap().Is4() && !slices.Contains(ports, ap.Port()) {
+				ports = append(ports, ap.Port())
+			}
 		}
 	}
 	base := Announce(setup.Lookup)
@@ -238,7 +283,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		n.mapper = rec.mapper
 		go portMapLoop(ctx, rec.mapper, ports)
 	}
-	go reachLoop(ctx, rec, ports)
+	go reachLoop(ctx, rec, bound)
 	// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
 	n.Admin.SetRelays(c.Relay.Use)
 	for i := range rec.relays {

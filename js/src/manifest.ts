@@ -9,8 +9,14 @@ import type { PeerId } from "./identity.ts";
 /** Kinds of a call (SPEC 6). */
 export const KIND = { call: 0, input: 1, output: 2, duplex: 3, notify: 4 } as const;
 /** IDs of the protocol methods (SPEC 7.1); 0–7 are reserved. */
-export const METHOD = { manifest: 0, token: 1, lookup: 2, revocations: 3, describe: 4, present: 5, ping: 6 } as const;
+export const METHOD = { manifest: 0, token: 1, lookup: 2, revocations: 3, describe: 4, present: 5, ping: 6, invite: 7 } as const;
 export const FIRST_APP_METHOD_ID = 8;
+/** IDs 2^20 to 2^21 − 1 also belong to the protocol (PLANUNG EL22): never in a manifest. */
+export const PROTOCOL_IDS_HIGH = { first: 2 ** 20, last: 2 ** 21 - 1 } as const;
+/** Is the ID one of the protocol (0–7 or 2^20 to 2^21 − 1, SPEC 7)? */
+export function isProtocolId(id: number): boolean {
+	return id < FIRST_APP_METHOD_ID || (id >= PROTOCOL_IDS_HIGH.first && id <= PROTOCOL_IDS_HIGH.last);
+}
 /** Upper bound of the manifest cache (PLANUNG S5). */
 export const DEFAULT_MANIFEST_CACHE_SIZE = 1000;
 
@@ -37,7 +43,7 @@ function checkMethods(methods: Method[]): void {
 	for (const m of methods) {
 		if (
 			typeof m.name !== "string" || m.name === "" || m.name.startsWith("$") || !m.name.isWellFormed() ||
-			!Number.isSafeInteger(m.id) || m.id < FIRST_APP_METHOD_ID ||
+			!Number.isSafeInteger(m.id) || isProtocolId(m.id) ||
 			!Number.isInteger(m.kind) || m.kind < 0 || m.kind > KIND.notify ||
 			names.has(m.name) || ids.has(m.id)
 		) {
@@ -55,7 +61,7 @@ export function encodeManifest(methods: Method[]): Uint8Array {
 	return encodeValue(sorted.map((m) => [m.name, m.id, m.kind]));
 }
 
-/** Reads manifest bytes: canonical, strictly sorted, names and IDs unique, IDs from 8, kind 0–4. */
+/** Reads manifest bytes: canonical, strictly sorted, names and IDs unique, IDs from 8 and not 2^20 to 2^21 − 1, kind 0–4. */
 export function decodeManifest(b: Uint8Array): Method[] {
 	let v: Value;
 	try {

@@ -15,7 +15,7 @@ type Vectors = {
 	access: string;
 	limits: { facts: number; iterations: number; timeMs: number; tokenSize: number; tokenBlocks: number };
 	tokens: Record<string, { token: string; seal?: string; root_pq_key?: string }>;
-	scenarios: Array<{ name: string; profile: Profile; roots: string[]; tokensPerPeer: number; limits?: { facts: number; iterations: number; timeMs: number }; access?: string; steps: Step[] }>;
+	scenarios: Array<{ name: string; profile: Profile; roots: Array<string | { id: string; groups: string[] }>; tokensPerPeer: number; limits?: { facts: number; iterations: number; timeMs: number }; access?: string; steps: Step[] }>;
 	facts: Array<{ name: string; peer: string; method: string; kind: number; args: string; time: string; facts: string | null }>;
 };
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/authorizer.json", import.meta.url), "utf8")) as Vectors;
@@ -27,7 +27,10 @@ function bundle(name: string): TokenBundle {
 
 for (const sc of v.scenarios) {
 	test(`Authorizer: ${sc.name}`, async () => {
-		const az = await createAuthorizer({ profile: sc.profile, node: fromHex(v.node), roots: sc.roots.map(fromHex), access: parseAccess(sc.access ?? v.access), limits: { ...v.limits, ...sc.limits, tokensPerPeer: sc.tokensPerPeer } });
+		// A root with a scope (PLANUNG 68, EL3) is an object {id, groups}.
+		const roots = sc.roots.map((r) => fromHex(typeof r === "string" ? r : r.id));
+		const rootGroups = new Map(sc.roots.flatMap((r) => (typeof r === "string" ? [] : [[r.id, r.groups] as const])));
+		const az = await createAuthorizer({ profile: sc.profile, node: fromHex(v.node), roots, rootGroups, access: parseAccess(sc.access ?? v.access), limits: { ...v.limits, ...sc.limits, tokensPerPeer: sc.tokensPerPeer } });
 		sc.steps.forEach((s, i) => {
 			const where = `${sc.name}, step ${i + 1}`;
 			if (s.add) assert.equal(addToken(az, fromHex(v.peers[s.add.peer]!), bundle(s.add.token)), s.expect, `${where}: add ${s.add.token}`);
@@ -65,9 +68,10 @@ test("own key as root (8.1, K8)", async () => {
 
 test("revocation forgotten after until (8.8)", async () => {
 	const sc = v.scenarios[0]!;
-	const az = await createAuthorizer({ profile: sc.profile, node: fromHex(v.node), roots: sc.roots.map(fromHex), access: parseAccess(v.access), limits: { ...v.limits, tokensPerPeer: 8 } });
+	const root0 = sc.roots[0] as string;
+	const az = await createAuthorizer({ profile: sc.profile, node: fromHex(v.node), roots: [fromHex(root0)], access: parseAccess(v.access), limits: { ...v.limits, tokensPerPeer: 8 } });
 	const p1 = fromHex(v.peers.P1!);
-	const ids = (await inspectToken(bundle("basis").token, fromHex(sc.roots[0]!))).blocks.map((b) => b.revocationId);
+	const ids = (await inspectToken(bundle("basis").token, fromHex(root0))).blocks.map((b) => b.revocationId);
 	revoke(az, ids);
 	assert.notEqual(addToken(az, p1, bundle("basis")), "ok");
 	forgetRevoked(az, ids);

@@ -64,6 +64,8 @@ pub fn serve_local(
     let rpc = cfg.rpc.clone();
     cfg.rpc = Arc::new(move || RpcConfig {
         access: None,
+        // no $invite on the local transport (PLANUNG EL9)
+        invite: None,
         ..rpc()
     });
     let node = start_node(service, cfg);

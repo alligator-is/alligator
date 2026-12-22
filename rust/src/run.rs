@@ -41,7 +41,20 @@ pub struct RunOptions {
     pub on_handler_error: Option<HandlerErrorHook>,
     /// Do not check own results and items against `$describe` (SPEC 9.3; default: check).
     pub skip_output_check: bool,
+    /// Decides a redemption of an invitation with `confirm` (PLANUNG EL14): show label,
+    /// peer and comparison number to a human; `true` confirms. `admin.invites.confirm` may
+    /// decide as well, the first decision counts; without one it is declined after 110 s.
+    pub on_invite: Option<InviteDecider>,
 }
+
+/// Decides a waiting redemption (`RunOptions::on_invite`).
+pub type InviteDecider = Arc<
+    dyn Fn(
+            crate::invites::InvitePending,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send>>
+        + Send
+        + Sync,
+>;
 
 /// A running node; `close_node` stops it.
 pub struct RunningNode {
@@ -60,6 +73,26 @@ pub struct RunningNode {
     punch: Option<Arc<crate::punch::PunchCtx>>,
     parts: Option<Arc<crate::punch::NodeParts>>,
     mapper: Option<Arc<crate::portmap::PortMapper>>,
+    /// last attempt per token at renewing invitation tokens (EL17)
+    renew_attempts: Arc<Mutex<std::collections::HashMap<Vec<u8>, u64>>>,
+}
+
+/// Renews own tokens of invitations now (PLANUNG EL17, IR5, IR6): a running node does it by
+/// itself every 10 minutes for every token in its last third whose inviting node is
+/// connected, at most once per hour per token. `now_s` moves the clock (tests). Returns how
+/// many were renewed.
+pub async fn renew_invites(n: &RunningNode, now_s: u64) -> usize {
+    let Some(p) = n.parts.clone() else { return 0 };
+    renew_parts(&p, &n.renew_attempts, now_s).await
+}
+
+async fn renew_parts(
+    p: &crate::punch::NodeParts,
+    attempts: &Mutex<std::collections::HashMap<Vec<u8>, u64>>,
+    now_s: u64,
+) -> usize {
+    let conns = p.conns.lock().unwrap().clone();
+    crate::invites::renew_held_invites(&p.setup, &conns, attempts, now_s).await
 }
 
 /// The node dials `peer` itself (13.1, PLANUNG D4): with its own identity and its own tokens
@@ -76,6 +109,45 @@ pub async fn node_dial(
         .ok_or(crate::multiaddr::DialError::Transport(
             crate::transport::TransportError::Connection,
         ))?;
+    parts_dial(p, peer, addrs).await
+}
+
+/// Accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting node like
+/// `node_dial`, redeems the code with `$invite` (with the bit mutual and `back_groups` with a
+/// counter-token for A), checks the token and keeps it in `held/` with
+/// `held/<token-ref>.root`. The returned connection is admitted at once (EL12); `sas` is the
+/// comparison number to show (compute it before with `invite_sas`).
+pub async fn accept_invite(
+    n: &RunningNode,
+    text: &str,
+    back_groups: Option<Vec<String>>,
+) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
+    let Some(p) = n.parts.clone() else {
+        return Err(crate::rpc::call_error(
+            crate::rpc::CODE_UNREACHABLE,
+            Some("node cannot dial"),
+        ));
+    };
+    crate::invites::accept_invite_with(&p.setup.clone(), &parts_dialer(p), text, back_groups).await
+}
+
+/// `node_dial` as the dialing of `admin.invites.accept`.
+fn parts_dialer(p: Arc<crate::punch::NodeParts>) -> crate::invites::InviteDial {
+    Arc::new(move |peer, addrs| {
+        let p = p.clone();
+        Box::pin(async move {
+            parts_dial(&p, &peer, &addrs)
+                .await
+                .map_err(|e| format!("{e:?}"))
+        })
+    })
+}
+
+async fn parts_dial(
+    p: &crate::punch::NodeParts,
+    peer: &PeerId,
+    addrs: &[Vec<u8>],
+) -> Result<RpcConn, crate::multiaddr::DialError> {
     let hello = crate::punch::own_hello(p);
     let cfg = crate::HandshakeConfig {
         remote: Some(peer),
@@ -130,6 +202,22 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     let c = loaded.config.clone();
     let setup = Arc::new(node_from_config(&loaded, now_ms())?);
     let id = &setup.identity;
+    if let Some(on) = opts.on_invite.clone() {
+        // the hook decides each new waiting redemption; without an answer it is declined
+        let w = setup.invite_waiting.clone();
+        let w2 = w.clone();
+        w.watch(Arc::new(move |p, end| {
+            if end.is_some() {
+                return;
+            }
+            let (on, w, p) = (on.clone(), w2.clone(), p.clone());
+            tokio::spawn(async move {
+                let (id, peer) = (p.id.clone(), p.peer.0.clone());
+                let ok = on(p).await;
+                crate::invites::confirm_invite(&w, &id, &peer, ok);
+            });
+        }));
+    }
     let admin = create_admin(
         id.peer_id.clone(),
         setup.handshake.profile,
@@ -140,6 +228,22 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     methods.extend(admin_methods(&admin, ADMIN_IDS));
     methods.extend(admin_write_methods(&setup, ADMIN_WRITE_IDS));
     methods.extend(admin_privacy_methods(&setup, &admin, ADMIN_PRIVACY_IDS));
+    // .accept dials with the node's parts, which exist only after the service (D4)
+    let parts_cell: Arc<std::sync::OnceLock<Arc<crate::punch::NodeParts>>> = Arc::default();
+    let cell = parts_cell.clone();
+    let dial: crate::invites::InviteDial = Arc::new(move |peer, addrs| {
+        let p = cell.get().cloned();
+        Box::pin(async move {
+            let p = p.ok_or("node not started")?;
+            parts_dialer(p)(peer, addrs).await
+        })
+    });
+    methods.extend(crate::invites::admin_invite_methods(
+        &setup,
+        &admin,
+        crate::invites::ADMIN_INVITE_IDS,
+        Some(dial),
+    ));
     if c.load {
         // load reports only on request of the node (13.5, 14.2)
         let a = admin.clone();
@@ -224,6 +328,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         punch: punch.clone(),
         parts: None,
         mapper: None,
+        renew_attempts: Arc::default(),
     };
     let dir = path.parent().unwrap_or(Path::new("."));
     let started: Result<(), String> = async {
@@ -262,14 +367,32 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         if let Some(p) = &punch {
             let _ = p.node.set(parts.clone());
         }
-        n.parts = Some(parts);
+        let _ = parts_cell.set(parts.clone());
+        n.parts = Some(parts.clone());
+        // renew tokens of invitations (EL17)
+        let attempts = n.renew_attempts.clone();
+        n.tasks.push(tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(crate::invites::INVITE_RENEW_CHECK).await;
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                renew_parts(&parts, &attempts, now).await;
+            }
+        }));
         // reachability (13.2, PLANUNG E1–E5): only with connections, otherwise 0 bytes
-        let ports: Vec<u16> = n
+        let bound: Vec<std::net::SocketAddr> = n
             .addresses
             .iter()
             .filter_map(|a| a.parse::<std::net::SocketAddr>().ok())
-            .map(|a| a.port())
             .collect();
+        // port mapping only for IPv4 (PLANUNG J4)
+        let mut ports: Vec<u16> = Vec::new();
+        for a in bound.iter().filter(|a| a.is_ipv4()) {
+            if !ports.contains(&a.port()) {
+                ports.push(a.port());
+            }
+        }
         let base = announce(&setup.lookup);
         *admin.reach.lock().unwrap() = (crate::reach::REACH_UNKNOWN, base.clone());
         let record = Arc::new(Record {
@@ -293,7 +416,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             )));
         }
         n.tasks
-            .push(tokio::spawn(reach_loop(record.clone(), base, ports)));
+            .push(tokio::spawn(reach_loop(record.clone(), base, bound)));
         // relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
         *admin.relays.lock().unwrap() = c.relay_use.iter().map(|t| (t.clone(), false)).collect();
         if !record.relays.is_empty() {
@@ -376,6 +499,13 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             Err(e)
         }
     }
+}
+
+/// Reachability of the running node (13.2, E5): `public`, `private` or `unknown`.
+pub fn node_reach(n: &RunningNode) -> &'static str {
+    n.parts.as_ref().map_or(crate::reach::REACH_UNKNOWN, |p| {
+        p.admin.reach.lock().unwrap().0
+    })
 }
 
 /// Stops listening and discovery and closes all open connections.
@@ -516,7 +646,7 @@ async fn relay_loop(
 
 /// Checks the reachability when it is due (E1) and keeps the own record and
 /// `admin.status` up to date (E4, E5).
-async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, ports: Vec<u16>) {
+async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, listen: Vec<std::net::SocketAddr>) {
     use crate::reach::*;
     let admin = r.admin.clone();
     let mut last: Option<(std::time::Instant, &'static str)> = None;
@@ -545,13 +675,20 @@ async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, ports: Vec<u16>) {
         if helpers.len() < REACH_HELPERS {
             continue;
         }
-        let observed = observed_addrs(&helpers[..REACH_HELPERS]).await;
+        // every helper, so that each candidate finds those that see its IP (J5)
+        let helpers = &helpers[..helpers.len().min(REACH_MAX_CANDIDATES)];
+        let observed = observed_addrs(helpers).await;
         // forwarded addresses are candidates too (D7)
         let mut cands = base.clone();
         if let Some(m) = &r.mapper {
             cands.extend(m.mapped());
         }
-        let x = check_reach(&helpers, &reach_candidates(&cands, &observed, &ports)).await;
+        let x = check_reach(
+            helpers,
+            &observed,
+            &reach_candidates(&cands, &observed, &listen),
+        )
+        .await;
         *r.direct.lock().unwrap() = reach_record(&base, &x);
         admin.reach.lock().unwrap().0 = x.state;
         publish_record(&r);
@@ -560,13 +697,11 @@ async fn reach_loop(r: Arc<Record>, base: Vec<Vec<u8>>, ports: Vec<u16>) {
 }
 
 /// Listens on `host:port`; with hole punching so that it can dial from the same port (P5).
+/// `::` listens only over IPv6, `0.0.0.0` only over IPv4 (PLANUNG J1).
 async fn listen_addr(addr: &str, shared: bool) -> std::io::Result<TcpListener> {
-    if !shared {
-        return TcpListener::bind(addr).await;
-    }
     let mut last = std::io::Error::new(std::io::ErrorKind::InvalidInput, "no address");
     for a in tokio::net::lookup_host(addr).await? {
-        match crate::punch::listen_tcp(a) {
+        match crate::punch::listen_tcp(a, shared) {
             Ok(l) => return Ok(l),
             Err(e) => last = e,
         }

@@ -5,10 +5,12 @@
 
 use crate::access::Access;
 use crate::authorizer::{
-    AddResult, add_root, check_token, remove_root, revoke, set_access, token_ref,
+    AddResult, add_root, check_token, remove_root, revoke, set_access, set_root_groups, token_ref,
 };
 use crate::cbor::Value;
-use crate::config::{AccessFact, LIMITS, NodeConfigFile, access_code, check_node_config, is_name};
+use crate::config::{
+    AccessFact, LIMITS, MAX_ROOT_GROUPS, NodeConfigFile, access_code, check_node_config, is_name,
+};
 use crate::node::{NodeAdmin, NodeSetup, held_dir, save_held, write_atomic};
 use crate::revocations::{
     RevocationResult, RevocationRootConfig, RevocationStore, add_revocation, add_revocation_root,
@@ -149,7 +151,21 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
         ),
         (
             text("roots"),
-            Value::Array(c.roots.iter().map(|x| text(x)).collect()),
+            Value::Array(
+                c.roots
+                    .iter()
+                    .map(|x| match &x.groups {
+                        None => text(&x.id),
+                        Some(g) => Value::Map(vec![
+                            (text("id"), text(&x.id)),
+                            (
+                                text("groups"),
+                                Value::Array(g.iter().map(|y| text(y)).collect()),
+                            ),
+                        ]),
+                    })
+                    .collect(),
+            ),
         ),
         (
             text("access"),
@@ -175,6 +191,18 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
         (
             text("hw"),
             c.hw.as_ref().map_or(Value::Null, crate::balance::hw_value),
+        ),
+        (
+            text("invite"),
+            c.invite.as_ref().map_or(Value::Null, |i| {
+                Value::Map(vec![
+                    (
+                        text("groups"),
+                        Value::Array(i.groups.iter().map(|g| text(g)).collect()),
+                    ),
+                    (text("confirm"), Value::Bool(i.confirm)),
+                ])
+            }),
         ),
     ])
 }
@@ -294,23 +322,73 @@ fn roots_ls(x: &Ctx, _: &NodeAdmin, c: &Call) -> R {
     Ok(Value::Array(
         cfg.roots
             .iter()
-            .filter_map(|t| parse_root_id_text(t).map(Value::Bytes))
+            .filter_map(|t| {
+                let id = Value::Bytes(parse_root_id_text(&t.id)?);
+                Some(match &t.groups {
+                    None => id,
+                    Some(g) => Value::Map(vec![
+                        (text("id"), id),
+                        (
+                            text("groups"),
+                            Value::Array(g.iter().map(|y| text(y)).collect()),
+                        ),
+                    ]),
+                })
+            })
             .collect(),
     ))
 }
 
+/// Root ID of an entry of `roots` in node.json as written there (lowercase).
+fn root_entry_text(r: &J) -> Option<String> {
+    r.get("id")
+        .unwrap_or(r)
+        .as_str()
+        .map(str::to_ascii_lowercase)
+}
+
+/// Groups of a root's scope from `admin.roots.add` (EL3): 1 to 16 distinct group names (8.3).
+fn root_groups_arg(v: &Value) -> Result<Vec<String>, CallError> {
+    let Value::Array(a) = v else {
+        return Err(bad(&format!("args[2]: 1 to {MAX_ROOT_GROUPS} groups")));
+    };
+    if a.is_empty() || a.len() > MAX_ROOT_GROUPS {
+        return Err(bad(&format!("args[2]: 1 to {MAX_ROOT_GROUPS} groups")));
+    }
+    let mut out: Vec<String> = Vec::new();
+    for (j, g) in a.iter().enumerate() {
+        match g {
+            Value::Text(s) if !s.is_empty() && is_name(s) && !out.contains(s) => {
+                out.push(s.clone())
+            }
+            Value::Text(s) if out.contains(s) => {
+                return Err(bad(&format!("args[2][{j}]: group appears twice")));
+            }
+            _ => return Err(bad(&format!("args[2][{j}]: not a valid group name"))),
+        }
+    }
+    Ok(out)
+}
+
 fn roots_add(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
-    if c.args.is_empty() || c.args.len() > 2 {
-        return Err(bad("[root-id, ? root-pq-key]"));
+    if c.args.is_empty() || c.args.len() > 3 {
+        return Err(bad("[root-id, ? root-pq-key, ? groups]"));
     }
     let id = root_arg(c.args.first())?;
     let pq_key = match c.args.get(1) {
-        None => None,
+        None | Some(Value::Null) => None,
         Some(Value::Bytes(b)) => Some(b.clone()),
         Some(_) => return Err(bad("root-pq-key must be bstr")),
     };
-    if !add_root(&mut x.access.authorizer.lock().unwrap(), &id) {
-        return Err(bad("root does not match the profile"));
+    let groups = c.args.get(2).map(root_groups_arg).transpose()?;
+    {
+        let mut az = x.access.authorizer.lock().unwrap();
+        if !add_root(&mut az, &id) {
+            return Err(bad("root does not match the profile"));
+        }
+        if let Some(g) = &groups {
+            set_root_groups(&mut az, &id, g);
+        }
     }
     let t = root_id_text(&id);
     update_node_json(&x.path, |raw| {
@@ -319,11 +397,17 @@ fn roots_add(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
             .and_then(J::as_array)
             .cloned()
             .unwrap_or_default();
-        if !roots
+        let entry = match &groups {
+            None => J::String(t.clone()),
+            Some(g) => serde_json::json!({"id": t, "groups": g}),
+        };
+        match roots
             .iter()
-            .any(|r| r.as_str().map(str::to_ascii_lowercase) == Some(t.clone()))
+            .position(|r| root_entry_text(r) == Some(t.clone()))
         {
-            roots.push(J::String(t.clone()));
+            None => roots.push(entry),
+            Some(i) if groups.is_some() => roots[i] = entry,
+            Some(_) => {}
         }
         raw.insert("roots".into(), J::Array(roots));
     })?;
@@ -356,7 +440,7 @@ fn roots_remove(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     args(c, 1, "[root-id]")?;
     let id = root_arg(c.args.first())?;
     let t = root_id_text(&id);
-    if !read_config(&x.path)?.roots.contains(&t) {
+    if !read_config(&x.path)?.roots.iter().any(|e| e.id == t) {
         return Err(call_error(CODE_NOT_FOUND, Some("root not in node.json")));
     }
     update_node_json(&x.path, |raw| {
@@ -365,7 +449,7 @@ fn roots_remove(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
             .and_then(J::as_array)
             .cloned()
             .unwrap_or_default();
-        roots.retain(|r| r.as_str().map(str::to_ascii_lowercase) != Some(t.clone()));
+        roots.retain(|r| root_entry_text(r) != Some(t.clone()));
         raw.insert("roots".into(), J::Array(roots));
     })?;
     remove_root(&mut x.access.authorizer.lock().unwrap(), &id);
@@ -422,11 +506,29 @@ fn tokens_ls(_: &Ctx, n: &NodeAdmin, c: &Call) -> R {
 }
 
 fn tokens_put(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
-    args(c, 1, "[token-text]")?;
+    if c.args.is_empty() || c.args.len() > 2 {
+        return Err(bad("[token-text, ? root-id]"));
+    }
     let Some(Value::Text(t)) = c.args.first() else {
         return Err(bad("token-text must be tstr"));
     };
     let b = parse_token_text(t).ok_or_else(|| bad("text form of the token invalid"))?;
+    if c.args.len() == 2 {
+        // a token of a root this node does not trust (PLANUNG EL16)
+        let root_id = root_arg(c.args.get(1))?;
+        let r = crate::authorizer::check_foreign_token(
+            &x.access.authorizer.lock().unwrap(),
+            &root_id,
+            &x.peer,
+            &b,
+        );
+        if r != AddResult::Ok {
+            return Err(bad(&format!("token rejected: {}", r.code())));
+        }
+        let tref = crate::node::keep_foreign_token(&x.path, n, &root_id, &b)
+            .map_err(|e| internal(&e.to_string()))?;
+        return Ok(Value::Bytes(tref));
+    }
     let r = check_token(&x.access.authorizer.lock().unwrap(), &x.peer, &b);
     if r != AddResult::Ok {
         return Err(bad(&format!("token rejected: {}", r.code())));
@@ -444,12 +546,10 @@ fn tokens_remove(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     let Some(Value::Bytes(r)) = c.args.first() else {
         return Err(bad("token-ref must be bstr"));
     };
-    let Some(i) = n.held.iter().position(|h| token_ref(&h.token) == *r) else {
+    if !n.held.iter().any(|h| token_ref(&h.token) == *r) {
         return Err(call_error(CODE_NOT_FOUND, Some("token unknown")));
-    };
-    n.held.remove(i);
-    let hex: String = r.iter().map(|b| format!("{b:02x}")).collect();
-    let _ = std::fs::remove_file(held_dir(&x.path).join(hex));
+    }
+    crate::node::remove_held(&x.path, n, r);
     Ok(Value::Null)
 }
 

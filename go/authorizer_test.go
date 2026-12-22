@@ -19,10 +19,10 @@ type authorizerVectors struct {
 		RootPQKey string `json:"root_pq_key"`
 	} `json:"tokens"`
 	Scenarios []struct {
-		Name          string   `json:"name"`
-		Profile       string   `json:"profile"`
-		Roots         []string `json:"roots"`
-		TokensPerPeer int      `json:"tokensPerPeer"`
+		Name          string      `json:"name"`
+		Profile       string      `json:"profile"`
+		Roots         []RootEntry `json:"roots"` // a root with a scope as {id, groups} (EL3)
+		TokensPerPeer int         `json:"tokensPerPeer"`
 		Limits        *struct {
 			Facts, Iterations, TimeMs int
 		} `json:"limits"`
@@ -79,8 +79,12 @@ func TestAuthorizerVectors(t *testing.T) {
 	for _, sc := range v.Scenarios {
 		t.Run(sc.Name, func(t *testing.T) {
 			var roots [][]byte
+			rootGroups := map[string][]string{}
 			for _, r := range sc.Roots {
-				roots = append(roots, unhexT(t, r))
+				roots = append(roots, unhexT(t, r.ID))
+				if r.Groups != nil {
+					rootGroups[r.ID] = r.Groups
+				}
 			}
 			facts, iters, ms := v.Limits.Facts, v.Limits.Iterations, v.Limits.TimeMs
 			if sc.Limits != nil {
@@ -97,7 +101,7 @@ func TestAuthorizerVectors(t *testing.T) {
 			if sc.Profile == "pq" {
 				profile = ProfilePQ
 			}
-			az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: unhexT(t, v.Node), Roots: roots, Access: acc,
+			az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: unhexT(t, v.Node), Roots: roots, RootGroups: rootGroups, Access: acc,
 				Limits: &AuthorizerLimits{Facts: facts, Iterations: iters, TimeMs: ms,
 					TokenSize: v.Limits.TokenSize, TokenBlocks: v.Limits.TokenBlocks, TokensPerPeer: sc.TokensPerPeer}})
 			if err != nil {
@@ -156,7 +160,7 @@ func TestOwnRoot(t *testing.T) {
 		t.Fatal(got)
 	}
 	id, err := AddOwnRoot(classic, seed)
-	if err != nil || hex.EncodeToString(id) != v.Scenarios[0].Roots[0] {
+	if err != nil || hex.EncodeToString(id) != v.Scenarios[0].Roots[0].ID {
 		t.Fatal(hex.EncodeToString(id), err)
 	}
 	if got := AddToken(classic, p1, tok("basis")); got != "ok" {
@@ -168,7 +172,7 @@ func TestOwnRoot(t *testing.T) {
 	want := ""
 	for _, sc := range v.Scenarios {
 		if sc.Profile == "pq" {
-			want = sc.Roots[0]
+			want = sc.Roots[0].ID
 		}
 	}
 	if err != nil || hex.EncodeToString(id) != want {

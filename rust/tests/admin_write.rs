@@ -112,6 +112,7 @@ struct Node {
     server: &'static PeerId,
     svc: Arc<Service>,
     n: Arc<NodeSetup>,
+    admin: Arc<AdminState>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -135,6 +136,8 @@ async fn start(dir: &Path) -> Node {
         },
     ];
     methods.extend(admin_write_methods(&n, ADMIN_WRITE_IDS));
+    let admin = create_admin(n.identity.peer_id.clone(), Profile::Classic, 0, None);
+    methods.extend(admin_invite_methods(&n, &admin, ADMIN_INVITE_IDS, None));
     let svc = create_service(methods).unwrap();
     let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = ln.local_addr().unwrap().to_string();
@@ -157,6 +160,7 @@ async fn start(dir: &Path) -> Node {
         server,
         svc,
         n,
+        admin,
         task,
     }
 }
@@ -455,4 +459,371 @@ async fn changes_take_effect_immediately_and_persist() {
     assert_eq!(must(&a2, "admin.tokens.ls", vec![]).await, arr(vec![]));
     must(&a2, "admin.groups.remove", vec![t("ops")]).await;
     assert_eq!(std::fs::read(d.0.join("access.datalog")).unwrap(), b"");
+}
+
+/// Roots with a scope (PLANUNG 68, EL3), like js/src/admin-write.test.ts.
+#[tokio::test]
+async fn root_scope() {
+    let d = node_dir("scope", r#", "adminRemote": true"#, None);
+    let n = start(&d.0).await;
+    let admin = dial(
+        &n,
+        &S1,
+        vec![token(
+            &S1,
+            r#"right_prefix("admin."); right("admin.roots.add"); right("admin.roots.ls"); right("admin.roots.remove");"#,
+        )],
+    )
+    .await;
+    for (name, methods, prefixes) in [
+        ("ops", vec![t("echo")], vec![t("kontakte.")]),
+        ("adm", vec![], vec![t("admin.")]),
+        ("other", vec![t("echo")], vec![]),
+    ] {
+        must(
+            &admin,
+            "admin.groups.set",
+            vec![t(name), arr(methods), arr(prefixes)],
+        )
+        .await;
+    }
+    let r9 = || b(root_id(&ROOT9));
+    for g in [vec![], vec![t("ops"), t("ops")], vec![t("o ps")]] {
+        assert_eq!(
+            code(&admin, "admin.roots.add", vec![r9(), Value::Null, arr(g)]).await,
+            CODE_BAD_REQUEST
+        );
+    }
+    must(
+        &admin,
+        "admin.roots.add",
+        vec![r9(), Value::Null, arr(vec![t("ops"), t("adm")])],
+    )
+    .await;
+    must(&admin, "admin.roots.add", vec![r9()]).await; // without groups the scope stays
+    let scoped = |g: Vec<&str>| {
+        Value::Map(vec![
+            (t("id"), r9()),
+            (t("groups"), arr(g.into_iter().map(t).collect())),
+        ])
+    };
+    assert_eq!(
+        must(&admin, "admin.roots.ls", vec![]).await,
+        arr(vec![b(root_id(&ROOT)), scoped(vec!["ops", "adm"])])
+    );
+
+    // In the scope: ops grants echo and kontakte.*; adm maps to admin., which a scoped
+    // root never grants
+    let member = dial(
+        &n,
+        &S4,
+        vec![token_for(
+            &ROOT9,
+            &id(&S4).0,
+            r#"group("ops"); group("adm"); group("other"); right_prefix(""); right("echo");"#,
+        )],
+    )
+    .await;
+    assert_eq!(code(&member, "echo", vec![t("x")]).await, 0);
+    assert_eq!(code(&member, "kontakte.put", vec![]).await, 0);
+    assert_eq!(
+        code(&member, "admin.groups.ls", vec![]).await,
+        CODE_FORBIDDEN
+    );
+    assert_eq!(
+        code(&member, "admin.roots.ls", vec![]).await,
+        CODE_FORBIDDEN
+    );
+    // right and right_prefix of a scoped root grant nothing
+    let direct = dial(
+        &n,
+        &S5,
+        vec![token_for(
+            &ROOT9,
+            &id(&S5).0,
+            r#"right_prefix(""); right("echo");"#,
+        )],
+    )
+    .await;
+    assert_eq!(code(&direct, "echo", vec![t("y")]).await, CODE_FORBIDDEN);
+
+    // A new scope replaces the old one at once
+    must(
+        &admin,
+        "admin.roots.add",
+        vec![r9(), Value::Null, arr(vec![t("other")])],
+    )
+    .await;
+    assert_eq!(code(&member, "kontakte.put", vec![]).await, CODE_FORBIDDEN);
+    assert_eq!(code(&member, "echo", vec![t("z")]).await, 0);
+    let raw = std::fs::read_to_string(d.0.join("node.json")).unwrap();
+    assert!(
+        raw.contains(r#""groups""#) && raw.contains(r#""other""#),
+        "{raw}"
+    );
+
+    // Restart: the scope is still there
+    n.task.abort();
+    let again = start(&d.0).await;
+    let a2 = dial(
+        &again,
+        &S1,
+        vec![token(
+            &S1,
+            r#"right("admin.roots.ls"); right("admin.roots.remove");"#,
+        )],
+    )
+    .await;
+    assert_eq!(
+        must(&a2, "admin.roots.ls", vec![]).await,
+        arr(vec![b(root_id(&ROOT)), scoped(vec!["other"])])
+    );
+    let m2 = dial(
+        &again,
+        &S4,
+        vec![token_for(
+            &ROOT9,
+            &id(&S4).0,
+            r#"group("ops"); group("other");"#,
+        )],
+    )
+    .await;
+    assert_eq!(code(&m2, "kontakte.put", vec![]).await, CODE_FORBIDDEN);
+    assert_eq!(code(&m2, "echo", vec![t("w")]).await, 0);
+    must(&a2, "admin.roots.remove", vec![r9()]).await;
+    assert_eq!(
+        must(&a2, "admin.roots.ls", vec![]).await,
+        arr(vec![b(root_id(&ROOT))])
+    );
+    assert_eq!(code(&m2, "echo", vec![t("v")]).await, CODE_FORBIDDEN);
+}
+
+fn map(kv: Vec<(&str, Value)>) -> Value {
+    Value::Map(kv.into_iter().map(|(k, v)| (t(k), v)).collect())
+}
+
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Invitations at A (EL2, EL5, EL13, EL18, EL21), like js/src/admin-write.test.ts.
+#[tokio::test]
+async fn invites_at_a() {
+    let dir = node_dir(
+        "invites",
+        r#", "adminRemote": true, "invite": {"groups": ["chat", "files"], "confirm": true}"#,
+        None,
+    );
+    let n = start(&dir.0).await;
+    *n.admin.reach.lock().unwrap() = (
+        "public",
+        vec![parse_multiaddr("/ip4/203.0.113.5/tcp/4001").unwrap()],
+    );
+    let admin = dial(
+        &n,
+        &S1,
+        vec![token(
+            &S1,
+            r#"right_prefix("admin."); right("admin.roots.ls");"#,
+        )],
+    )
+    .await;
+
+    let root = must(&admin, "admin.invites.root", vec![]).await;
+    let invite_root = n.n.invite_root.as_ref().unwrap().root_id.clone();
+    assert_eq!(root, arr(vec![b(invite_root.clone())]));
+    let seed_text = std::fs::read_to_string(dir.0.join("invites").join("root.seed")).unwrap();
+    assert_eq!(seed_text.len(), 65);
+    let Value::Array(roots) = must(&admin, "admin.roots.ls", vec![]).await else {
+        panic!()
+    };
+    assert_eq!(
+        roots.len(),
+        1,
+        "the invitation root is not in admin.roots.ls"
+    );
+
+    let chat = || arr(vec![t("chat")]);
+    for bad in [
+        map(vec![]),
+        map(vec![("groups", arr(vec![]))]),
+        map(vec![("groups", arr(vec![t("other")]))]),
+        map(vec![("groups", arr(vec![t("chat"), t("chat")]))]),
+        map(vec![("groups", chat()), ("uses", Value::Int(101))]),
+        map(vec![("groups", chat()), ("expiresS", Value::Int(59))]),
+        map(vec![("groups", chat()), ("validS", Value::Int(100))]),
+        map(vec![("groups", chat()), ("label", t(&"x".repeat(65)))]),
+        map(vec![("groups", chat()), ("x", Value::Bool(true))]),
+        map(vec![(
+            "groups",
+            arr(["a", "b", "c", "d", "e"].map(t).to_vec()),
+        )]),
+    ] {
+        assert_eq!(
+            code(&admin, "admin.invites.create", vec![bad.clone()]).await,
+            CODE_BAD_REQUEST,
+            "{bad:?}"
+        );
+    }
+    let res = must(
+        &admin,
+        "admin.invites.create",
+        vec![map(vec![
+            ("groups", chat()),
+            ("uses", Value::Int(3)),
+            ("label", t("Anna")),
+        ])],
+    )
+    .await;
+    let Value::Text(text) = get(&res, "text") else {
+        panic!()
+    };
+    let Value::Text(id) = get(&res, "id").clone() else {
+        panic!()
+    };
+    let inv = parse_invite(text).unwrap();
+    assert_eq!(&inv.peer_id, n.server);
+    assert_eq!(inv.flags, INVITE_CONFIRM);
+    assert_eq!(inv.net, None);
+    assert_eq!(inv.addrs.len(), 1);
+    assert_eq!(invite_id(&inv.code), id);
+    assert_eq!(get(&res, "expires"), &Value::Int(inv.expires as i128));
+    // The record contains no code, only its hash
+    let rec = std::fs::read(dir.0.join("invites").join(&id)).unwrap();
+    assert!(!contains(&rec, &inv.code) && contains(&rec, &invite_code_hash(&inv.code)));
+    let dev = must(
+        &admin,
+        "admin.invites.create",
+        vec![map(vec![
+            ("groups", arr(vec![t("files"), t("chat")])),
+            ("device", Value::Bool(true)),
+            ("confirm", Value::Bool(false)),
+            ("anywhere", Value::Bool(true)),
+        ])],
+    )
+    .await;
+    let Value::Text(dtext) = get(&dev, "text") else {
+        panic!()
+    };
+    let dinv = parse_invite(dtext).unwrap();
+    assert_eq!(dinv.flags, INVITE_MUTUAL | INVITE_DEVICE);
+    assert_eq!(dinv.net.as_deref(), Some("test"));
+
+    let Value::Array(ls) = must(&admin, "admin.invites.ls", vec![]).await else {
+        panic!()
+    };
+    assert_eq!(ls.len(), 2);
+    let anna = ls.iter().find(|e| get(e, "id") == &t(&id)).unwrap();
+    assert_eq!(get(anna, "uses"), &Value::Int(3));
+    assert_eq!(get(anna, "label"), &t("Anna"));
+    assert_eq!(get(anna, "anywhere"), &Value::Bool(false));
+    assert_eq!(get(anna, "valid-s"), &Value::Int(90 * 86_400));
+    assert!(
+        ls.iter()
+            .all(|e| matches!(e, Value::Map(m) if !m.iter().any(|(k, _)| *k == t("code"))))
+    );
+
+    // Restart: invitations and root stay
+    n.task.abort();
+    let again = start(&dir.0).await;
+    assert_eq!(again.n.invite_root.as_ref().unwrap().root_id, invite_root);
+    let a2 = dial(&again, &S1, vec![token(&S1, r#"right_prefix("admin.");"#)]).await;
+    let Value::Array(ls) = must(&a2, "admin.invites.ls", vec![]).await else {
+        panic!()
+    };
+    assert_eq!(ls.len(), 2);
+    assert_eq!(
+        code(&a2, "admin.invites.remove", vec![t("0000000000000000")]).await,
+        CODE_NOT_FOUND
+    );
+    assert_eq!(
+        code(&a2, "admin.invites.remove", vec![t("XYZ")]).await,
+        CODE_BAD_REQUEST
+    );
+    must(&a2, "admin.invites.remove", vec![t(&id)]).await;
+    let Value::Array(ls) = must(&a2, "admin.invites.ls", vec![]).await else {
+        panic!()
+    };
+    assert_eq!(ls.len(), 1);
+
+    // Tokens of the invitation root are valid in the scope of invite.groups only (EL3)
+    must(
+        &a2,
+        "admin.groups.set",
+        vec![t("chat"), arr(vec![t("echo")]), arr(vec![])],
+    )
+    .await;
+    must(
+        &a2,
+        "admin.groups.set",
+        vec![t("other"), arr(vec![]), arr(vec![t("kontakte.")])],
+    )
+    .await;
+    let now = (now_ms() / 1000) as u64;
+    let ir = again.n.invite_root.as_ref().unwrap();
+    let tb = issue_invite_token(
+        ir,
+        &InviteGrant {
+            holder: id_of(&S4),
+            groups: vec!["chat".into(), "other".into()],
+            node: Some(again.server.0.clone()),
+            valid_s: 3600,
+        },
+        now,
+    )
+    .unwrap();
+    let bc = dial(&again, &S4, vec![tb.clone()]).await;
+    assert_eq!(code(&bc, "echo", vec![t("x")]).await, 0);
+    assert_eq!(code(&bc, "kontakte.put", vec![]).await, CODE_FORBIDDEN);
+    // Node check: a token for another node grants nothing here
+    let other = issue_invite_token(
+        ir,
+        &InviteGrant {
+            holder: id_of(&S5),
+            groups: vec!["chat".into()],
+            node: Some(id_of(&[9; 32])),
+            valid_s: 3600,
+        },
+        now,
+    )
+    .unwrap();
+    let oc = dial(&again, &S5, vec![other]).await;
+    assert_eq!(code(&oc, "echo", vec![t("y")]).await, CODE_FORBIDDEN);
+    // A revocation of the invitation root is accepted by the node
+    let pk = biscuit_auth::PublicKey::from_bytes(&ir.ed25519_public, Algorithm::Ed25519).unwrap();
+    let rev0 = Biscuit::from(&tb.token, pk)
+        .unwrap()
+        .revocation_identifiers()[0]
+        .clone();
+    let entry = alligator::issue::sign_revocation(ir, 1, &rev0, 0).unwrap();
+    must(&a2, "admin.revocations.put", vec![b(entry)]).await;
+    assert_eq!(code(&bc, "echo", vec![t("z")]).await, CODE_FORBIDDEN);
+    again.task.abort();
+}
+
+fn id_of(seed: &[u8; 32]) -> Vec<u8> {
+    id(seed).0
+}
+
+#[tokio::test]
+async fn invites_off() {
+    let dir = node_dir("invites-off", "", None);
+    let n = start(&dir.0).await;
+    let admin = dial(&n, &S1, vec![token(&S1, r#"right_prefix("admin.");"#)]).await;
+    assert_eq!(
+        code(
+            &admin,
+            "admin.invites.create",
+            vec![map(vec![("groups", arr(vec![t("chat")]))])]
+        )
+        .await,
+        CODE_BAD_REQUEST
+    );
+    assert_eq!(
+        code(&admin, "admin.invites.root", vec![]).await,
+        CODE_BAD_REQUEST
+    );
+    assert_eq!(must(&admin, "admin.invites.ls", vec![]).await, arr(vec![]));
+    assert!(!dir.0.join("invites").exists());
+    n.task.abort();
 }
