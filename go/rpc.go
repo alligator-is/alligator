@@ -238,26 +238,27 @@ type RPCConn struct {
 	cfg RPCConfig
 	mu  sync.Mutex
 	// lookupConn is the registration with cfg.Lookup for the single hop (lookup.go)
-	lookupConn *LookupConn
-	out        map[uint64]*callEntry // own calls, until the ID is free
-	in         map[uint64]*callEntry // incoming calls, until DONE/ERROR is sent
-	notes      int                   // running handlers for NOTIFY; count like open calls (6.5)
-	drain      bool                  // is being drained (SPEC 5.2) or goes away: no new own calls
-	goawaySent bool                  // own $goaway sent: later CALLs get 421 (VM11)
-	goawayRecv bool                  // $goaway of the other side received: no new own calls here
-	recvReason uint64                // its reason
-	watching   bool                  // a watch closes the connection once nothing is open
-	buffered   int                   // bytes of ITEMs not picked up (SPEC 6.5)
-	bufFree    *sync.Cond            // wakes the read loop when the budget becomes free
-	live       chan struct{}
-	done       chan struct{}
-	closing    chan struct{} // graceful close asked: send what is queued, then end the write side
-	conce      sync.Once
-	last       time.Time
-	lastRecv   time.Time // last received message (for $ping, LB2)
-	pinging    bool      // a $ping is under way
-	once       sync.Once
-	lonce      sync.Once
+	lookupConn  *LookupConn
+	out         map[uint64]*callEntry // own calls, until the ID is free
+	in          map[uint64]*callEntry // incoming calls, until DONE/ERROR is sent
+	notes       int                   // running handlers for NOTIFY; count like open calls (6.5)
+	drain       bool                  // is being drained (SPEC 5.2) or goes away: no new own calls
+	goawaySent  bool                  // own $goaway sent: later CALLs get 421 (VM11)
+	goawayRecv  bool                  // $goaway of the other side received: no new own calls here
+	recvReason  uint64                // its reason
+	watching    bool                  // a watch closes the connection once nothing is open
+	onGoingAway func()                // called once when one side says $goaway (connection manager)
+	buffered    int                   // bytes of ITEMs not picked up (SPEC 6.5)
+	bufFree     *sync.Cond            // wakes the read loop when the budget becomes free
+	live        chan struct{}
+	done        chan struct{}
+	closing     chan struct{} // graceful close asked: send what is queued, then end the write side
+	conce       sync.Once
+	last        time.Time
+	lastRecv    time.Time // last received message (for $ping, LB2)
+	pinging     bool      // a $ping is under way
+	once        sync.Once
+	lonce       sync.Once
 
 	queue        chan []byte   // encoded frames for the writer (batching, SPEC 5)
 	slots        chan struct{} // one entry per own open call (SPEC 6.5)

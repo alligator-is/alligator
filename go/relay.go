@@ -450,14 +450,32 @@ func RelayConnectOwned(ctx context.Context, relay *RPCConn, cfg HandshakeConfig,
 }
 
 func relayConnect(ctx context.Context, relay *RPCConn, cfg HandshakeConfig, local Hello, owned bool) (*SecureConn, error) {
+	var after func()
+	if owned {
+		after = func() { CloseRPC(relay) }
+	}
+	return relayConnectThen(ctx, relay, cfg, local, after)
+}
+
+// relayConnectThen is RelayConnect; after (may be nil) runs once when the attempt failed or
+// its inner connection has ended.
+func relayConnectThen(ctx context.Context, relay *RPCConn, cfg HandshakeConfig, local Hello, after func()) (*SecureConn, error) {
 	var mu sync.Mutex
-	active, finished := 0, false
+	active, finished, fired := 0, false, false
+	fire := func() bool { // c.mu is locked
+		if after == nil || fired {
+			return false
+		}
+		fired = true
+		return true
+	}
 	release := func() {
 		mu.Lock()
-		defer mu.Unlock()
 		active--
-		if owned && finished && active == 0 {
-			CloseRPC(relay)
+		run := finished && active == 0 && fire()
+		mu.Unlock()
+		if run {
+			after()
 		}
 	}
 	sc, err := dialHelloWith(ctx, func() (net.Conn, error) {
@@ -474,10 +492,11 @@ func relayConnect(ctx context.Context, relay *RPCConn, cfg HandshakeConfig, loca
 	}, cfg, local)
 	mu.Lock()
 	finished = true
-	if owned && (err != nil || active == 0) {
-		CloseRPC(relay)
-	}
+	run := (err != nil || active == 0) && fire()
 	mu.Unlock()
+	if run {
+		after()
+	}
 	return sc, err
 }
 

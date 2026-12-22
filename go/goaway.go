@@ -27,7 +27,9 @@ func SendGoaway(c *RPCConn, reason uint64) {
 		return
 	}
 	c.goawaySent = true
+	hook := goingAwayHook(c, !c.goawayRecv)
 	c.mu.Unlock()
+	hook()
 	f := Frame{Type: FrameNotify, Method: MethodGoaway, Args: []any{reason}}
 	if MayInitiate(c.SC) {
 		send(c, f)
@@ -84,8 +86,24 @@ func onGoaway(c *RPCConn, args []any) {
 		return
 	}
 	c.goawayRecv, c.recvReason = true, reason
+	hook := goingAwayHook(c, !c.goawaySent)
 	c.mu.Unlock()
+	hook()
 	startClosing(c, 0, 0)
+}
+
+// goingAwayHook returns OnGoingAway if first (c.mu is locked), otherwise nothing to do.
+func goingAwayHook(c *RPCConn, first bool) func() {
+	if f := c.onGoingAway; first && f != nil {
+		return f
+	}
+	return func() {}
+}
+
+// quietToClose: nothing open and (the other side's $goaway is there or nothing came or
+// went for grace); c.mu is locked.
+func quietToClose(c *RPCConn, grace time.Duration) bool {
+	return len(c.in) == 0 && len(c.out) == 0 && c.notes == 0 && (c.goawayRecv || time.Since(c.last) >= grace)
 }
 
 // startClosing watches a connection that goes away and closes it gracefully as soon as
@@ -95,14 +113,28 @@ func startClosing(c *RPCConn, grace, maxWait time.Duration) {
 		grace = DefaultDrainGrace
 	}
 	c.mu.Lock()
-	if Closed(c) || (c.watching && maxWait <= 0) {
+	if Closed(c) {
 		c.mu.Unlock()
+		return
+	}
+	if c.watching && maxWait <= 0 {
+		// already watched: after $goaway on both sides with nothing open, at once
+		now := c.goawaySent && c.goawayRecv && len(c.in) == 0 && len(c.out) == 0 && c.notes == 0
+		c.mu.Unlock()
+		if now {
+			go CloseRPCGracefully(c, DefaultDrainGrace)
+		}
 		return
 	}
 	c.drain, c.watching = true, true
 	start := time.Now()
 	c.last = start
+	now := quietToClose(c, grace)
 	c.mu.Unlock()
+	if now { // both sides said $goaway and nothing is open: at once
+		go CloseRPCGracefully(c, DefaultDrainGrace)
+		return
+	}
 	step := grace / 4
 	if maxWait > 0 {
 		step = min(step, maxWait/4)
@@ -116,7 +148,7 @@ func startClosing(c *RPCConn, grace, maxWait time.Duration) {
 				return
 			case <-tick.C:
 				c.mu.Lock()
-				quiet := len(c.in) == 0 && len(c.out) == 0 && c.notes == 0 && (c.goawayRecv || time.Since(c.last) >= grace)
+				quiet := quietToClose(c, grace)
 				c.mu.Unlock()
 				if quiet || (maxWait > 0 && time.Since(start) >= maxWait) {
 					CloseRPCGracefully(c, DefaultDrainGrace)

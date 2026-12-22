@@ -97,7 +97,7 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int) {
 			trackRunConnDir(n, conn, "out")
 			renew = holdReservation(ctx, n, rec, i, conn)
 			rec.setReserved(i, false)
-			CloseRPC(conn)
+			GoawayRPC(conn, GoawayEnd, 0, 0) // gently: connections dialed over it may still run (VM6c)
 		}
 		if renew {
 			wait = RelayRetryMin

@@ -30,6 +30,9 @@ type RunOptions struct {
 	// SkipOutputCheck turns off the check of own results and items against `$describe`
 	// (SPEC 9.3; default: check).
 	SkipOutputCheck bool
+	// OnPeer reports changes of a peer's state (PLANUNG VM2): PeerConnecting, PeerDirect,
+	// PeerRelayed, PeerClosing, PeerIdle. Calls come one at a time.
+	OnPeer func(peer PeerID, state string)
 }
 
 // RunningNode is a running node; CloseNode stops it.
@@ -59,7 +62,7 @@ type RunningNode struct {
 	serving   sync.WaitGroup
 	mu        sync.Mutex
 	closed    bool
-	conns     map[*RPCConn]struct{}
+	mgr       *manager // all connections of the node in one pool (VM1)
 }
 
 // serveFunc is ServeListener or ServeLocal.
@@ -124,9 +127,11 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		Setup:     setup,
 		Admin:     admin,
 		cancel:    cancel,
-		conns:     map[*RPCConn]struct{}{},
 		punch:     punch,
 	}
+	n.mgr = newManager(id.PeerID, func(ctx context.Context, peer PeerID, addrs [][]byte) (*RPCConn, error) {
+		return NodeDial(ctx, n, peer, addrs)
+	}, opts.OnPeer)
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
 		r.OnHandlerError = opts.OnHandlerError
@@ -161,20 +166,35 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 }
 
 // NodeDial: the node dials peer itself (13.1, PLANUNG D4), with its own identity and its own
-// tokens from held/, also over relay addresses. The connection serves the node's functions
-// and shows in admin.peers as out.
+// tokens from held/, also over relay addresses (over an open connection to the relay,
+// VM6c). The connection serves the node's functions, goes into the node's pool and shows in
+// admin.peers as out.
 func NodeDial(ctx context.Context, n *RunningNode, peer PeerID, addrs [][]byte) (*RPCConn, error) {
 	cfg := n.Setup.Handshake
 	cfg.Remote = peer
 	rpc := n.nc.RPCFunc()
 	hello := Hello{Features: n.nc.Hello.Features, ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
-	sc, err := DialAddrsWith(ctx, addrs, cfg, hello, DialOptions{Tokens: rpc.Tokens})
+	relay := func(ctx context.Context, base []byte, r PeerID) (*RPCConn, func(), error) {
+		return managerRelay(ctx, n.mgr, base, r)
+	}
+	sc, err := DialAddrsWith(ctx, addrs, cfg, hello, DialOptions{Tokens: rpc.Tokens, Relay: relay})
 	if err != nil {
 		return nil, err
 	}
 	conn := ServeRPC(sc, n.svc, rpc)
 	trackRunConnDir(n, conn, "out")
+	firstMessage(conn)
 	return conn, nil
+}
+
+// firstMessage: right after the own handshake $manifest (VM21), so that the node sends at
+// once and the other side may fetch $token; the manifest is needed anyway.
+func firstMessage(conn *RPCConn) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), ConnectTimeout)
+		defer cancel()
+		RemoteManifest(ctx, conn)
+	}()
 }
 
 // startRunNode opens the listeners and starts discovery; RunNode closes what was started if
@@ -293,26 +313,13 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 	return nil
 }
 
-// trackRunConn records an incoming connection for the admin API and for CloseNode; after
-// CloseNode it closes the connection right away.
+// trackRunConn records an incoming connection for the admin API and in the node's pool;
+// after CloseNode the pool closes it right away.
 func trackRunConn(n *RunningNode, conn *RPCConn) { trackRunConnDir(n, conn, "in") }
 
 func trackRunConnDir(n *RunningNode, conn *RPCConn, direction string) {
 	TrackConn(n.Admin, conn, direction)
-	n.mu.Lock()
-	if n.closed {
-		n.mu.Unlock()
-		CloseRPC(conn)
-		return
-	}
-	n.conns[conn] = struct{}{}
-	n.mu.Unlock()
-	go func() {
-		<-RPCDone(conn)
-		n.mu.Lock()
-		delete(n.conns, conn)
-		n.mu.Unlock()
-	}()
+	managerAdd(n.mgr, conn)
 }
 
 // CloseNode stops listening and discovery and closes all open connections. Calling it
@@ -324,10 +331,6 @@ func CloseNode(n *RunningNode) {
 		return
 	}
 	n.closed = true
-	conns := make([]*RPCConn, 0, len(n.conns))
-	for c := range n.conns {
-		conns = append(conns, c)
-	}
 	n.mu.Unlock()
 	n.cancel() // ends the serve loops and the pkarr republish
 	for _, ln := range n.listeners {
@@ -337,9 +340,7 @@ func CloseNode(n *RunningNode) {
 		CloseMDNS(n.mdns)
 	}
 	n.serving.Wait()
-	for _, c := range conns {
-		CloseRPC(c)
-	}
+	managerClose(n.mgr)  // gently: $goaway, at most 2 s for open calls
 	if n.mapper != nil { // wait until the forwardings are deleted (D7)
 		select {
 		case <-n.mapper.done:
