@@ -6,13 +6,16 @@
  *   node examples/config-vectors.ts ../spec/vectors/config.json
  */
 import { writeFileSync } from "node:fs";
-import { accessCode, checkNodeConfig, createIdentity, createRoot, parseAccess, peerIdText, rootIdText } from "../src/main.ts";
+import { accessCode, checkNodeConfig, createIdentity, createRoot, parseAccess, parseMultiaddr, peerIdText, rootIdText, ticketText } from "../src/main.ts";
 
 const pq7 = rootIdText(createRoot(new Uint8Array(32).fill(7), "pq").rootId);
 const pq9 = rootIdText(createRoot(new Uint8Array(32).fill(9), "pq").rootId);
 const classic7 = rootIdText(createRoot(new Uint8Array(32).fill(7), "classic").rootId);
 const min = { v: 1, seed: "node.seed", appKey: "mein-netz" };
 const relayId = peerIdText(createIdentity(new Uint8Array(32).fill(5), "classic").peerId);
+// kept peers (PLANUNG VM9): peer IDs in text form and a ticket with one address
+const keepId = (b: number) => peerIdText(createIdentity(new Uint8Array(32).fill(b), "classic").peerId);
+const keepTicket = ticketText({ peerId: createIdentity(new Uint8Array(32).fill(6), "classic").peerId, addrs: [parseMultiaddr("/ip4/192.0.2.6/tcp/4100")] });
 const relayA = `/dns4/relay.example.org/tcp/443/alg-relay/${relayId}`;
 const relayB = `/ip4/192.0.2.7/tcp/4100/alg-relay/${relayId}`;
 
@@ -96,6 +99,16 @@ const nodeCases: Array<[string, unknown]> = [
 	["connect all parts", { ...min, connect: { pkarr: false, lookup: false } }],
 	["connect parts wrong", { ...min, connect: { lookup: 1, dht: true } }],
 	["connect not a bool or object", { ...min, connect: "ja" }],
+	// kept peers (PLANUNG VM9): peer ID or ticket, at most 16, no peer twice
+	["connect keep", { ...min, connect: { keep: [keepId(8), keepTicket] } }],
+	["connect keep empty", { ...min, connect: { keep: [] } }],
+	["connect keep not a list", { ...min, connect: { keep: keepId(8) } }],
+	["connect keep entries wrong", { ...min, connect: { keep: [8, "kein-peer", "alg1xyz", ""] } }],
+	["connect keep twice", { ...min, connect: { keep: [keepId(8), keepId(9), keepId(8)] } }],
+	["connect keep ticket and peer ID twice", { ...min, connect: { keep: [keepTicket, keepId(6)] } }],
+	["connect keep too many", { ...min, connect: { keep: Array.from({ length: 17 }, (_, i) => keepId(20 + i)) } }],
+	["holds", { ...min, limits: { holds: 0 } }],
+	["holds out of range", { ...min, limits: { holds: 65_537 } }],
 	["pkarr not a list", { ...min, pkarr: true }],
 	["pkarr not a URL", { ...min, pkarr: ["ftp://relay.example.org", "relay.example.org", "http://", "http:///pfad", "https://a b", "https://relay.example.org/?x", 7] }],
 	["pkarr duplicate", { ...min, pkarr: ["https://relay.example.org", "https://relay.example.org"] }],

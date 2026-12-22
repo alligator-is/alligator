@@ -58,6 +58,16 @@ pub fn open_calls(c: &RpcConn) -> usize {
     st.inbound.len() + st.out.len() + st.notes.len()
 }
 
+/// Open calls in both directions that trigger no `$ping` (holds, PLANUNG VM10).
+pub fn quiet_calls(c: &RpcConn) -> usize {
+    let st = c.state.lock().unwrap();
+    st.inbound
+        .values()
+        .chain(st.out.values())
+        .filter(|e| e.data.lock().unwrap().quiet)
+        .count()
+}
+
 /// Is the connection being drained?
 pub fn rpc_draining(c: &RpcConn) -> bool {
     c.state.lock().unwrap().draining
@@ -96,6 +106,7 @@ pub fn send_goaway(c: &RpcConn, reason: u64) {
             return;
         }
         st.goaway_sent = true;
+        st.goaway_sent_reason = Some(reason);
         if st.goaway_recv.is_none() {
             drop(st);
             going_away_hook(c);
@@ -132,6 +143,20 @@ pub fn going_away(c: &RpcConn) -> bool {
     st.goaway_sent || st.goaway_recv.is_some()
 }
 
+/// Waits until one side has said `$goaway` (e.g. a hold ends then, PLANUNG VM10); never
+/// returns for a connection that ends without one.
+pub async fn rpc_away(c: &RpcConn) {
+    let mut rx = c.away.subscribe();
+    let _ = rx.wait_for(|a| *a).await;
+}
+
+/// Reason of the `$goaway` of a connection that goes away: the other side's if it came,
+/// else the own one (e.g. for the connection manager, PLANUNG VM9).
+pub fn goaway_reason(c: &RpcConn) -> Option<u64> {
+    let st = c.state.lock().unwrap();
+    st.goaway_recv.or(st.goaway_sent_reason)
+}
+
 /// Reason of the other side's `$goaway`, if it came.
 pub fn goaway_received(c: &RpcConn) -> Option<u64> {
     c.state.lock().unwrap().goaway_recv
@@ -159,6 +184,7 @@ pub(crate) fn on_goaway(c: &RpcConn, args: &[Value]) {
 
 /// Calls the hook of the connection manager once one side has said `$goaway`.
 fn going_away_hook(c: &RpcConn) {
+    c.away.send_replace(true);
     let f = c.on_going_away.lock().unwrap().clone();
     if let Some(f) = f {
         f();

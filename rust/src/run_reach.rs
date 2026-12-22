@@ -4,9 +4,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::connmgr::{Manager, manager_add};
-use crate::hello::Hello;
-use crate::rpc::{RpcConfig, RpcConn, goaway_rpc};
+use crate::connmgr::{Manager, manager_relay};
+use crate::rpc::{RpcConn, rpc_away};
 
 /// What goes into the own record (E4, U6): the direct addresses after the last check, then
 /// the relays with a reservation. With `announce` in node.json the record stays.
@@ -59,56 +58,43 @@ fn is_public(r: &Record) -> bool {
 }
 
 /// Holds a reservation at relay `i` while the node is not directly reachable (U3, U4) and
-/// serves the accepted wishes through `relayed` (U5).
+/// serves the accepted wishes through `relayed` (U5). The connection to the relay comes from
+/// the connection manager (PLANUNG 4f.5): an open one of the pool or a new one at the relay's
+/// address; when it goes away (e.g. a duplicate after 5.2) it reserves again at once.
 pub(crate) async fn relay_loop(
     r: Arc<Record>,
     i: usize,
-    svc: Arc<crate::rpc::Service>,
-    rpc: Arc<dyn Fn() -> RpcConfig + Send + Sync>,
     relayed: crate::limits::NodeShared,
-    hello: Hello,
     mgr: Arc<Manager>,
 ) {
     use crate::relay::{RELAY_RETRY_MAX, RELAY_RETRY_MIN, relay_listen};
     let Some((base, relay)) = crate::multiaddr::relay_base(&r.relays[i]) else {
         return;
     };
-    let relay: &'static crate::PeerId = Box::leak(Box::new(relay));
     let mut wait = RELAY_RETRY_MIN;
     loop {
         while is_public(&r) {
             tokio::time::sleep(crate::reach::REACH_TICK).await;
         }
-        let cfg = crate::HandshakeConfig {
-            remote: Some(relay),
-            ..r.setup.handshake
-        };
-        // the own tokens for the relay, at most 8 (8.7, PLANUNG EL26)
-        let hello = Hello {
-            token_refs: crate::access::token_refs_of(&crate::invites::held_for(&r.setup, relay)),
-            ..hello.clone()
-        };
         let mut renew = false;
-        let opts = crate::multiaddr::DialOptions {
-            proxy: r.setup.proxy.clone(),
-            ..Default::default()
-        };
-        if let Ok(sc) =
-            crate::multiaddr::connect_addrs_with(std::slice::from_ref(&base), &cfg, &hello, &opts)
-                .await
-        {
-            let conn = crate::rpc::serve_rpc(sc, Some(svc.clone()), rpc());
-            crate::admin::track_conn(&r.admin, &conn, "out");
-            manager_add(&mgr, &conn);
+        if let Ok((conn, release)) = manager_relay(&mgr, base.clone(), relay.clone()).await {
             let r2 = r.clone();
             let mut listen = relay_listen(
                 conn.clone(),
                 relayed.clone(),
                 Some(Box::new(move || set_reserved(&r2, i, true))),
             );
+            // the connection goes away: reserve again on the preferred one at once, new
+            // wishes over the old one would get 421
+            let mut moved = false;
             let ended = loop {
                 tokio::select! {
                     x = &mut listen => break Some(x),
+                    _ = rpc_away(&conn) => {
+                        moved = true;
+                        listen.abort();
+                        break None;
+                    }
                     _ = tokio::time::sleep(crate::reach::REACH_TICK) => {
                         if is_public(&r) {
                             listen.abort();
@@ -117,14 +103,12 @@ pub(crate) async fn relay_loop(
                     }
                 }
             };
-            renew = r.admin.relays.lock().unwrap()[i].1 && matches!(ended, Some(Ok(Ok(()))));
+            let reserved = r.admin.relays.lock().unwrap()[i].1;
+            renew = reserved && (moved || matches!(ended, Some(Ok(Ok(())))));
             set_reserved(&r, i, false);
-            goaway_rpc(
-                &conn,
-                crate::rpc::GOAWAY_END,
-                crate::rpc::DEFAULT_DRAIN_GRACE,
-                None,
-            );
+            // gently, and only one opened for it: connections dialed over it may still run
+            // (VM6c)
+            release();
         }
         if renew {
             wait = RELAY_RETRY_MIN;

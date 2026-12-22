@@ -14,6 +14,9 @@ import { dirname, resolve } from "node:path";
 import { ADMIN_WRITE_IDS, adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { heldGroups } from "./authorizer.ts";
 import { loadNodeConfig } from "./config.ts";
+import { keepPeer } from "./config-check.ts";
+import { createHolds, holdMethods } from "./hold.ts";
+import { parseTicket, TICKET_PREFIX } from "./ticket.ts";
 import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
 import { countOwnConn, createGate, ownConnAllowed, serveNode } from "./limits.ts";
@@ -42,7 +45,7 @@ import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, 
 import { createService, openCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { localConn, poolConns, poolPeek } from "./pool.ts";
-import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerRelay, type ConnectOptions, type PeerState } from "./connmgr.ts";
+import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerKeep, managerKept, managerKeepStatus, managerRelay, type ConnectOptions, type PeerState } from "./connmgr.ts";
 
 /**
  * What `runNode` adds to the configuration in node.json: the node's own methods, hooks for
@@ -71,6 +74,8 @@ export type RunOptions = {
 	random?: () => number;
 	/** Tests only: also dial loopback addresses from foreign records (SPEC 2 forbids it). */
 	dialLoopback?: boolean;
+	/** Tests only: `$ping` after this many ms without a message while calls are open (default 30 s, SPEC 4). */
+	pingAfterMs?: number;
 	/**
 	 * Tests only: mDNS by unicast instead of multicast: `bind` for answering (the port is in
 	 * `mdnsPort`), `to` for asking, `timeoutMs` how long a question waits (default 3 s).
@@ -233,6 +238,9 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		});
 	}
 	const admin = createAdmin({ peerId: id.peerId, profile: c.profile, level: c.metadata, audit: setup.rpc.audit });
+	const connect = c.connect === false ? undefined : c.connect;
+	// holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
+	const holds = createHolds(c.limits.holds);
 	admin.groups = () => heldGroups(setup.authorizer, id.peerId, setup.held, new Date());
 	// Load reports only on request of the node (13.5, 14.2)
 	const load = c.load
@@ -254,6 +262,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// reachability help and hole punching, each only if switched on (13.2, 13.4, Y2)
 		...natMethods(setup.handshake).filter((m) => (m.name === "node.nat.observed" ? c.nat.observe : c.nat.dialback)),
 		...(c.nat.punch ? punchMethods(punch) : []),
+		...holdMethods(holds),
 	]);
 	// all connections of the node in one pool (VM1); dial is set below
 	let find = (_peer: PeerId, _hints: Uint8Array[], _signal: AbortSignal, _search: boolean): Promise<RpcConn> => Promise.reject(new Error("not started"));
@@ -263,7 +272,12 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		now,
 		random: opts.random ?? Math.random,
 		seqOf: (peer) => getAddressRecord(setup.lookup.book, peer, now())?.record.seq,
+		// "connect": false: no search, only the application's hints (VM19)
+		search: connect !== undefined,
 	});
+	// kept peers (VM18): `keep` in admin.peers, their state in admin.status
+	admin.kept = (peer) => managerKept(mgr, peer);
+	if (connect?.keep.length) admin.keep = () => managerKeepStatus(mgr).map((k) => ({ peer: peerIdText(k.peer), state: k.state, ...(k.retryInS !== undefined ? { retryInS: k.retryInS } : {}) }));
 	// own dialing: concurrent attempts and attempts per target IP (VM17)
 	const dialLimits = createDialLimits(c.limits.dials, c.limits.dialsPerIp, now);
 	// one gate for all listeners: limits per IP count TCP and WebSocket together (9.2);
@@ -277,7 +291,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const nodeCfg = {
 		accept: { handshake: setup.handshake },
 		hello: { features: BigInt(c.metadata), tokenRefs: [] },
-		rpc: { ...setup.rpc, onHandlerError: opts.onHandlerError, checkOutput: opts.checkOutput },
+		rpc: { ...setup.rpc, onHandlerError: opts.onHandlerError, checkOutput: opts.checkOutput, ...(opts.pingAfterMs !== undefined ? { pingAfterMs: opts.pingAfterMs } : {}) },
 		limits: setup.limits,
 		gate,
 		onConn: (conn: RpcConn) => {
@@ -352,21 +366,6 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		);
 		// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
 		admin.relays = c.relay.use.map((address) => ({ address, reserved: false }));
-		if (record.relays.length)
-			stops.push(
-				startRelays({
-					record,
-					service,
-					server: serveNode(service, nodeCfg),
-					handshake: setup.handshake,
-					features: BigInt(c.metadata),
-					tokens: tokensFor,
-					proxy: setup.proxy,
-					...(opts.random ? { random: opts.random } : {}),
-					rpc: () => nodeCfg.rpc,
-					track: (conn) => managerAdd(mgr, conn),
-				}),
-			);
 		const discovery: string[] = [];
 		let mdnsPort: number | undefined;
 		if (c.mdns.answer && first) {
@@ -428,8 +427,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 						now,
 						foreign,
 						...(c.mdns.ask ? { mdns: { kNet, quiet, ...(opts.mdnsTest?.to ? { to: opts.mdnsTest.to } : {}), ...(opts.mdnsTest?.timeoutMs ? { timeoutMs: opts.mdnsTest.timeoutMs } : {}) } } : {}),
-						...(c.connect.pkarr && c.metadata !== 2 && c.pkarr.length > 0 ? { pkarr: { relays: c.pkarr, kNet } } : {}),
-						...(c.connect.lookup ? { lookup: lookupConns(peer) } : {}),
+						...(connect?.pkarr && c.metadata !== 2 && c.pkarr.length > 0 ? { pkarr: { relays: c.pkarr, kNet } } : {}),
+						...(connect?.lookup ? { lookup: lookupConns(peer) } : {}),
 					})
 				: [];
 			// own connections count for connections and connectionsPerPeer: none dialed beyond (VM17)
@@ -451,6 +450,17 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const sc = await raceFound(peer, { hints, sources, attempt, openRelay: (r) => poolPeek(mgr.pool, r) !== undefined, signal });
 			return adopt(sc);
 		};
+		// the connection to the relay from the manager (4f.5), like dialing over it (VM6c);
+		// started once `find` is set
+		if (record.relays.length)
+			stops.push(
+				startRelays({
+					record,
+					server: serveNode(service, nodeCfg),
+					connect: (b, r, s) => managerRelay(mgr, b, r, s),
+					...(opts.random ? { random: opts.random } : {}),
+				}),
+			);
 		// hole punching (13.4, X5): B serves its new connections like incoming ones
 		const punchServer = serveNode(service, nodeCfg);
 		punch.serve = (s) => punchServer.emit("connection", s);
@@ -467,14 +477,16 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		renewTimer.unref();
 		stops.push(() => clearInterval(renewTimer));
 		const syncNow = () => syncInvites(setup, admin.conns.keys());
-		const connect = (peer: PeerId, o?: ConnectOptions) => managerConnect(mgr, peer, o);
+		// kept peers (VM9): set up now and held; a ticket's addresses are hints
+		for (const k of connect?.keep ?? []) managerKeep(mgr, keepPeer(k), k.startsWith(TICKET_PREFIX) ? parseTicket(k).addrs : []);
+		const connectTo = (peer: PeerId, o?: ConnectOptions) => managerConnect(mgr, peer, o);
 		const call = (peer: PeerId, name: string, args: Value[] = [], o?: ConnectOptions) => managerCall(mgr, peer, name, args, o);
 		const conns = (peer: PeerId) => poolConns(mgr.pool, peer);
 		const addRecord = (rec: Uint8Array) => {
 			const r = putAddressRecord(setup.lookup.book, rec, now());
 			return r.result;
 		};
-		return { addRecord, peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect, call, conns };
+		return { addRecord, peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, conns };
 	} catch (e) {
 		await close();
 		throw e;

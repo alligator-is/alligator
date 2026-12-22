@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // CheckNodeConfig checks a parsed node.json (json.Decoder with UseNumber).
@@ -438,20 +439,25 @@ func parseMDNS(v any, present bool, add func(path, code, msg string)) MDNSConfig
 	return m
 }
 
-// parseConnect reads "connect" (PLANUNG 71; punch and keep follow in 4f.5, 4f.6): true,
-// false or an object; missing entries are true (like nat).
+// parseConnect reads "connect" (PLANUNG 71; punch follows in 4f.6): true, false or an
+// object; missing entries have their default (like nat). false stays false: the manager is
+// off (VM19).
 func parseConnect(v any, present bool, add func(path, code, msg string)) ConnectConfig {
-	c := ConnectConfig{true, true}
+	c := ConnectConfig{Pkarr: true, Lookup: true, Keep: []string{}}
 	if !present {
 		return c
 	}
 	switch x := v.(type) {
 	case bool:
-		c = ConnectConfig{x, x}
+		if !x {
+			return ConnectConfig{Off: true, Keep: []string{}}
+		}
 	case map[string]any:
 		for k, y := range x {
 			b, ok := y.(bool)
 			switch {
+			case k == "keep":
+				c.Keep = keepList(y, add)
 			case k != "pkarr" && k != "lookup":
 				add("connect."+k, "unknown", "unknown key \""+k+"\"")
 			case !ok:
@@ -466,6 +472,48 @@ func parseConnect(v any, present bool, add func(path, code, msg string)) Connect
 		add("connect", "type", "\"connect\" must be true, false or an object")
 	}
 	return c
+}
+
+// KeepPeer is the peer ID of an entry of connect.keep: peer ID in text form or ticket (VM9).
+func KeepPeer(s string) (PeerID, error) {
+	if strings.HasPrefix(s, TicketPrefix) {
+		t, err := ParseTicket(s)
+		return t.PeerID, err
+	}
+	return ParsePeerIDText(s)
+}
+
+// keepList reads connect.keep: at most 16, each a peer ID or a ticket, no peer ID twice (VM9).
+func keepList(x any, add func(path, code, msg string)) []string {
+	arr, ok := x.([]any)
+	if !ok {
+		add("connect.keep", "type", "\"connect.keep\" must be a list")
+		return []string{}
+	}
+	seen := map[PeerID]bool{}
+	out := []string{}
+	for i, v := range arr {
+		path := fmt.Sprintf("connect.keep[%d]", i)
+		s, ok := v.(string)
+		if !ok {
+			add(path, "type", "must be a peer ID or a ticket")
+			continue
+		}
+		peer, err := KeepPeer(s)
+		switch {
+		case err != nil:
+			add(path, "format", "not a peer ID or ticket: "+string([]rune(s)[:min(16, len([]rune(s)))])+"…")
+		case seen[peer]:
+			add(path, "duplicate", "peer appears twice in the list")
+		default:
+			seen[peer] = true
+			out = append(out, s)
+		}
+	}
+	if len(arr) > MaxKeep {
+		add("connect.keep", "range", fmt.Sprintf("at most %d kept peers", MaxKeep))
+	}
+	return out
 }
 
 // parseNat reads "nat" (Y1, Y4).

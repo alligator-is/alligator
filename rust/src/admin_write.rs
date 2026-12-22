@@ -196,10 +196,16 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
         ),
         (
             text("connect"),
-            Value::Map(vec![
-                (text("pkarr"), Value::Bool(c.connect.pkarr)),
-                (text("lookup"), Value::Bool(c.connect.lookup)),
-            ]),
+            c.connect.as_ref().map_or(Value::Bool(false), |k| {
+                Value::Map(vec![
+                    (text("pkarr"), Value::Bool(k.pkarr)),
+                    (text("lookup"), Value::Bool(k.lookup)),
+                    (
+                        text("keep"),
+                        Value::Array(k.keep.iter().map(|x| text(x)).collect()),
+                    ),
+                ])
+            }),
         ),
         (
             text("pkarr"),

@@ -7,18 +7,21 @@
  * it collects addresses from all sources and dials them in the race with supply (4f.3,
  * `discover.ts`). After a failed setup it waits per peer, 1 s doubled up to 5 min ±20 %,
  * and answers `backoff` without network traffic until then, unless there are new hints
- * (4f.4, VM8). Kept peers (4f.5) follow in a later step.
+ * (4f.4, VM8). Kept peers (4f.5, VM9, VM10) are set up at once, held with `node.conn.hold`
+ * and set up again after a loss: after 1 s ±20 %, after `$goaway` at once, after a failure
+ * when the waiting time is over.
  *
  * Same in Go (`connmgr.go`) and Rust (`connmgr.rs`).
  */
 import { toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
-import { backoffDelay, backoffError } from "./dial-limits.ts";
+import { backoffDelay, backoffError, BACKOFF_MIN_MS, withJitter } from "./dial-limits.ts";
+import { openHold, type Hold } from "./hold.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
 import type { PeerId } from "./identity.ts";
 import { createPool, poolAdd, poolAll, poolConns, poolPeek, relayedConn, type Pool } from "./pool.ts";
-import { GOAWAY, goawayRpc, invokeName, isCallError, type RpcConn } from "./rpc.ts";
+import { GOAWAY, goawayRpc, goingAway, invokeName, isCallError, type RpcConn } from "./rpc.ts";
 
 /** State of a peer as `onPeer` reports it (PLANUNG, states of the connection manager). */
 export type PeerState = "idle" | "connecting" | "direct" | "relayed" | "backoff" | "closing";
@@ -56,16 +59,38 @@ export type Manager = {
 	random: () => number;
 	/** `seq` of the peer's record in the address book, if any (a newer one lifts the waiting time) */
 	seqOf: (peer: PeerId) => number | undefined;
+	/** Search addresses (VM4); off with `"connect": false`: only the application's hints (VM19). */
+	search: boolean;
+	/** kept peers by peer ID (hex), in the order of `connect.keep` (VM9) */
+	keep: Map<string, Kept>;
 };
+
+/**
+ * A kept peer (VM9): its hints (from a ticket), the hold on its preferred connection (VM10)
+ * and a pending new setup after a loss.
+ */
+export type Kept = { peer: PeerId; hints: Uint8Array[]; hold?: Hold; retry?: ReturnType<typeof setTimeout>; lost?: boolean };
 
 /** Waiting time of a peer (VM8): failures in a row, until when, and what was known then. */
 export type Backoff = { failures: number; until: number; hints: Set<string>; seq?: number; timer?: ReturnType<typeof setTimeout> };
 
-export type ManagerOptions = { onPeer?: Manager["onPeer"]; now?: () => number; random?: () => number; seqOf?: Manager["seqOf"] };
+export type ManagerOptions = { onPeer?: Manager["onPeer"]; now?: () => number; random?: () => number; seqOf?: Manager["seqOf"]; search?: boolean };
 
 export function createManager(self: PeerId, dial: Manager["dial"], o: ManagerOptions = {}): Manager {
 	const pool = createPool(self, () => Promise.reject(alligatorError("unreachable", "no address")));
-	return { pool, dial, onPeer: o.onPeer, states: new Map(), outer: new Map(), backoff: new Map(), now: o.now ?? Date.now, random: o.random ?? Math.random, seqOf: o.seqOf ?? (() => undefined) };
+	return {
+		pool,
+		dial,
+		onPeer: o.onPeer,
+		states: new Map(),
+		outer: new Map(),
+		backoff: new Map(),
+		now: o.now ?? Date.now,
+		random: o.random ?? Math.random,
+		seqOf: o.seqOf ?? (() => undefined),
+		search: o.search ?? true,
+		keep: new Map(),
+	};
 }
 
 /** The running waiting time of a peer, if any. */
@@ -111,9 +136,11 @@ export function peerState(m: Manager, peer: PeerId): PeerState {
 	return waiting(m, toHex(peer)) ? "backoff" : "idle";
 }
 
-/** Reports a changed state to `onPeer`. */
+/** Reports a changed state to `onPeer`; a kept peer looks whether it must act. */
 function report(m: Manager, peer: PeerId): void {
 	const key = toHex(peer);
+	const k = m.keep.get(key);
+	if (k) queueMicrotask(() => keepTick(m, k));
 	const s = peerState(m, peer);
 	if ((m.states.get(key) ?? "idle") === s) return;
 	if (s === "idle") m.states.delete(key);
@@ -138,7 +165,81 @@ export function managerAdd(m: Manager, c: RpcConn): void {
  * no source knows an address.
  */
 export async function managerConnect(m: Manager, peer: PeerId, o: ConnectOptions = {}): Promise<RpcConn> {
-	return connectWith(m, peer, o, true);
+	return connectWith(m, peer, o, m.search);
+}
+
+/**
+ * Keeps `peer` connected (VM9): sets it up now and holds it; after a loss again, without
+ * anyone asking. `hints` are dialed first (addresses of a ticket).
+ */
+export function managerKeep(m: Manager, peer: PeerId, hints: Uint8Array[] = []): void {
+	const key = toHex(peer);
+	if (m.keep.has(key)) return;
+	const k: Kept = { peer, hints };
+	m.keep.set(key, k);
+	keepTick(m, k);
+}
+
+/** Is `peer` a kept peer (VM18, `keep` in `admin.peers`)? */
+export function managerKept(m: Manager, peer: PeerId): boolean {
+	return m.keep.has(toHex(peer));
+}
+
+/** State of the kept peers for `admin.status` (VM18): peer, state, seconds until the next try. */
+export function managerKeepStatus(m: Manager): Array<{ peer: PeerId; state: PeerState; retryInS?: number }> {
+	return [...m.keep.values()].map((k) => {
+		const state = peerState(m, k.peer);
+		const b = state === "backoff" ? waiting(m, toHex(k.peer)) : undefined;
+		return { peer: k.peer, state, ...(b ? { retryInS: Math.ceil((b.until - m.now()) / 1000) } : {}) };
+	});
+}
+
+/**
+ * What a kept peer needs now: a hold on its preferred connection, or a new setup. After a
+ * loss without `$goaway` or an idle close it waits 1 s ±20 % (state table), after a failure
+ * or a `$goaway` for a limit until the waiting time is over (the timer of `failed` reports
+ * then).
+ */
+function keepTick(m: Manager, k: Kept): void {
+	if (m.pool.closed || m.keep.get(toHex(k.peer)) !== k) return;
+	const best = poolPeek(m.pool, k.peer);
+	if (best) {
+		if (k.hold?.conn !== best) {
+			k.hold?.end();
+			k.hold = openHold(best);
+		}
+		return;
+	}
+	if (k.hold) {
+		// The held connection ended. Lost without $goaway, or closed as idle (a refused
+		// hold): again after 1 s ±20 %. A limit of the other side counts as a failure with
+		// a waiting time, else a peer that closes at once would be dialed without pause.
+		// Other reasons (end, duplicate, direct): at once.
+		const c = k.hold.conn;
+		if (c.closed || goingAway(c)) {
+			const reason = c.goawayRecv ?? c.goawaySent;
+			if (reason === GOAWAY.limit) failed(m, k.peer, k.hints);
+			else k.lost = reason === undefined || reason === GOAWAY.idle;
+			k.hold.end();
+			k.hold = undefined;
+		}
+	}
+	const key = toHex(k.peer);
+	if (m.pool.dialing.has(key) || k.retry || waiting(m, key)) return;
+	if (k.lost) {
+		k.lost = false;
+		k.retry = setTimeout(() => {
+			k.retry = undefined;
+			keepTick(m, k);
+		}, withJitter(BACKOFF_MIN_MS, m.random));
+		k.retry.unref?.();
+		return;
+	}
+	connectWith(m, k.peer, { addrs: k.hints }, m.search).catch(() => {
+		// no waiting time from this failure (e.g. `limit`): try again in 1 s ±20 %
+		if (!waiting(m, key)) k.lost = true;
+		queueMicrotask(() => keepTick(m, k));
+	});
 }
 
 async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, search: boolean): Promise<RpcConn> {
@@ -222,5 +323,9 @@ export async function managerRelay(m: Manager, base: Uint8Array, relay: PeerId, 
 export async function managerClose(m: Manager): Promise<void> {
 	m.pool.closed = true;
 	for (const b of m.backoff.values()) clearTimeout(b.timer);
+	for (const k of m.keep.values()) {
+		clearTimeout(k.retry);
+		k.hold?.end();
+	}
 	await Promise.all(poolAll(m.pool).map((c) => goawayRpc(c, GOAWAY.end, { maxWaitMs: CLOSE_NODE_WAIT_MS })));
 }

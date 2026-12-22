@@ -12,6 +12,7 @@ import { bundleFromValue, bundleValue, createAccess, createTokenStore } from "./
 import { createAuditLog, startAuditTimer } from "./audit.ts";
 import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
+import { keepPeer } from "./config-check.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, type InviteConfig, isWsListen, listenHostPort, type LoadedNode } from "./config.ts";
 import { createInviteHook, createInviteWaiting, heldFor, type InviteWaiting, loadInviteRoot, refreshKnownPeers } from "./invites.ts";
@@ -164,6 +165,12 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	const dir = dirname(n.path);
 	if (c.metadata > SUPPORTED_METADATA_LEVEL) throw new Error(`metadata ${c.metadata}: this level is not implemented yet (SPEC 5.3)`);
 	const identity = createIdentity(n.seed, c.profile);
+	// not the own peer ID in connect.keep (PLANUNG VM9); the checker alone does not know it
+	if (c.connect) {
+		const own = toHex(identity.peerId);
+		const i = c.connect.keep.findIndex((k) => toHex(keepPeer(k)) === own);
+		if (i >= 0) throw new Error(`connect.keep[${i}]: the own peer ID (format)`);
+	}
 	const authorizer = await createAuthorizer({
 		profile: c.profile,
 		node: identity.peerId,

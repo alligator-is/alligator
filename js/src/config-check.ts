@@ -6,7 +6,8 @@ import { toHex } from "./bytes.ts";
 import { parseHw, type Hw } from "./balance.ts";
 import type { Value } from "./cbor.ts";
 import { MAX_METADATA_LEVEL } from "./hello.ts";
-import type { Profile } from "./identity.ts";
+import { parsePeerIdText, type Profile } from "./identity.ts";
+import { parseTicket, TICKET_PREFIX } from "./ticket.ts";
 import { parseMultiaddr, relayBase, webSocketTarget } from "./multiaddr.ts";
 import { NAME_PATTERN, parseRootIdText, rootIdProfile, rootIdText } from "./roots.ts";
 import {
@@ -373,24 +374,61 @@ function mdnsConfig(v: unknown, add: (path: string, code: IssueCode, message: st
 	return off;
 }
 
-/** The parts of `"connect"` handled so far (PLANUNG 71; `punch` and `keep` follow in 4f.5, 4f.6). */
-export const CONNECT_KEYS = ["pkarr", "lookup"] as const;
+/** The parts of `"connect"` handled so far (PLANUNG 71; `punch` follows in 4f.6). */
+export const CONNECT_KEYS = ["pkarr", "lookup", "keep"] as const;
+/** At most this many kept peers (PLANUNG VM9). */
+export const MAX_KEEP = 16;
 
-/** `"connect"`: `true`, `false` or an object; missing entries are `true` (like `nat`). */
-function connectConfig(v: unknown, add: (path: string, code: IssueCode, message: string) => unknown): ConnectConfig {
-	const on: ConnectConfig = { pkarr: true, lookup: true };
+/**
+ * `"connect"`: `true`, `false` or an object; missing entries have their default (like `nat`).
+ * `false` stays `false`: the manager is off (VM19).
+ */
+function connectConfig(v: unknown, add: (path: string, code: IssueCode, message: string) => unknown): ConnectConfig | false {
+	const on: ConnectConfig = { pkarr: true, lookup: true, keep: [] };
 	if (v === undefined || v === true) return on;
-	if (v === false) return { pkarr: false, lookup: false };
+	if (v === false) return false;
 	if (typeof v !== "object" || v === null || Array.isArray(v)) {
 		add("connect", "type", "\"connect\" must be true, false or an object");
 		return on;
 	}
 	for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
 		if (!(CONNECT_KEYS as readonly string[]).includes(k)) add(`connect.${k}`, "unknown", `unknown key "${k}"`);
+		else if (k === "keep") on.keep = keepList(x, add);
 		else if (typeof x !== "boolean") add(`connect.${k}`, "type", `"connect.${k}" must be true or false`);
-		else on[k as keyof ConnectConfig] = x;
+		else on[k as "pkarr" | "lookup"] = x;
 	}
 	return on;
+}
+
+/** The peer ID of an entry of `connect.keep`: peer ID in text form or ticket (VM9). */
+export function keepPeer(s: string): Uint8Array {
+	return s.startsWith(TICKET_PREFIX) ? parseTicket(s).peerId : parsePeerIdText(s);
+}
+
+/** `connect.keep`: at most 16, each a peer ID or a ticket, no peer ID twice (VM9). */
+function keepList(x: unknown, add: (path: string, code: IssueCode, message: string) => unknown): string[] {
+	if (!Array.isArray(x)) {
+		add("connect.keep", "type", "\"connect.keep\" must be a list");
+		return [];
+	}
+	const seen = new Set<string>();
+	const out: string[] = [];
+	x.forEach((v, i) => {
+		const path = `connect.keep[${i}]`;
+		if (typeof v !== "string") return void add(path, "type", "must be a peer ID or a ticket");
+		let peer: Uint8Array;
+		try {
+			peer = keepPeer(v);
+		} catch {
+			return void add(path, "format", `not a peer ID or ticket: ${v.slice(0, 16)}…`);
+		}
+		const key = toHex(peer);
+		if (seen.has(key)) return void add(path, "duplicate", "peer appears twice in the list");
+		seen.add(key);
+		out.push(v);
+	});
+	if (x.length > MAX_KEEP) add("connect.keep", "range", `at most ${MAX_KEEP} kept peers`);
+	return out;
 }
 
 /** The parts of `"nat"` (PLANUNG Y1). */

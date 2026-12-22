@@ -37,6 +37,8 @@ type PeerRecord struct {
 	Address   string
 	Since     int64 // ms
 	Direction string
+	// Keep: the peer is in connect.keep (PLANUNG VM18)
+	Keep bool
 }
 
 // AdminState holds what the admin API knows about the node.
@@ -48,6 +50,11 @@ type AdminState struct {
 	Audit   *AuditLog
 	// Groups of the own tokens, valid against the own roots (PLANUNG 4e.6); in admin.status.
 	Groups func() []string
+	// Kept: is the peer in connect.keep (PLANUNG VM18, keep in admin.peers)? nil = no.
+	Kept func(PeerID) bool
+	// Keep: the kept peers and their state, only with connect.keep (VM18, in admin.status):
+	// each {peer, state, retryInS?}.
+	Keep func() []any
 
 	mu       sync.Mutex
 	reach    string        // reachability (13.2, E5); "" = unknown
@@ -102,7 +109,8 @@ func AddressText(a net.Addr) string {
 // TrackConn adds a finished connection to admin.peers; it drops out when
 // closed.
 func TrackConn(s *AdminState, c *RPCConn, direction string) {
-	r := &PeerRecord{Conn: c, Peer: c.Peer, Address: AddressText(c.SC.Conn.RemoteAddr()), Since: time.Now().UnixMilli(), Direction: direction}
+	r := &PeerRecord{Conn: c, Peer: c.Peer, Address: AddressText(c.SC.Conn.RemoteAddr()), Since: time.Now().UnixMilli(), Direction: direction,
+		Keep: s.Kept != nil && s.Kept(c.Peer)}
 	s.mu.Lock()
 	s.conns = append(s.conns, r)
 	for _, f := range s.watchers {
@@ -179,6 +187,9 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 		}
 		st["groups"] = gs
 	}
+	if s.Keep != nil {
+		st["keep"] = s.Keep()
+	}
 	return st
 }
 
@@ -199,9 +210,9 @@ func PeerValue(r *PeerRecord, end int64) map[string]any {
 		"since":      uint64(r.Since),
 		"direction":  r.Direction,
 		"open-calls": open,
-		// over a relay or direct (local transport counts as direct); kept peers follow in 4f.5 (VM18)
+		// over a relay or direct (local transport counts as direct); kept peer (VM18)
 		"via":  via,
-		"keep": false,
+		"keep": r.Keep,
 	}
 	if end > 0 {
 		m["end"] = uint64(end)

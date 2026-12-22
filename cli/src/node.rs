@@ -96,21 +96,28 @@ fn get<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
     map_get(v, key)
 }
 
-/// Map as lines `key  value`, keys sorted; nested values as JSON in their own order.
+/// Map as lines `key  value`, keys sorted; nested values as JSON in their own order. The
+/// kept peers of admin.status (`keep`, PLANUNG VM18) one per line.
 fn print_map(io: &mut Io, v: &Value) {
     let Value::Map(m) = v else {
         io.out(&show(v));
         return;
     };
-    let mut rows: Vec<(String, String)> = m
+    let lang = io.lang;
+    let mut rows: Vec<(String, Vec<String>)> = m
         .iter()
         .map(|(k, x)| {
             let k = key_text(k);
-            let x = match plain(x, Some(&k)) {
-                J::String(s) => s,
-                _ => json_line(x, Some(&k)),
+            let lines = match (k.as_str(), x) {
+                ("keep", Value::Array(list)) if !list.is_empty() => {
+                    list.iter().map(|e| kept_line(lang, e)).collect()
+                }
+                _ => vec![match plain(x, Some(&k)) {
+                    J::String(s) => s,
+                    _ => json_line(x, Some(&k)),
+                }],
             };
-            (k, x)
+            (k, lines)
         })
         .collect();
     rows.sort();
@@ -119,9 +126,30 @@ fn print_map(io: &mut Io, v: &Value) {
         .map(|(k, _)| k.chars().count())
         .max()
         .unwrap_or(0);
-    for (k, x) in rows {
-        io.out(&format!("{k:<w$}  {x}"));
+    for (k, lines) in rows {
+        for (i, x) in lines.iter().enumerate() {
+            let k = if i == 0 { k.as_str() } else { "" };
+            io.out(&format!("{k:<w$}  {x}"));
+        }
     }
+}
+
+/// A kept peer of admin.status: peer, state and, while waiting, the time until the next try.
+fn kept_line(lang: crate::i18n::Lang, e: &Value) -> String {
+    let field = |k: &str| match get(e, k) {
+        Some(Value::Text(t)) => t.clone(),
+        Some(x) => show(x),
+        None => String::new(),
+    };
+    let retry = match get(e, "retryInS") {
+        Some(Value::Int(s)) => msg(lang, "keepRetry", &p!("s" => s)),
+        _ => String::new(),
+    };
+    msg(
+        lang,
+        "keepLine",
+        &p!("peer" => field("peer"), "state" => field("state"), "retry" => retry),
+    )
 }
 
 fn whoami(a: &Args, io: &mut Io) -> R<()> {

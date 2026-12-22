@@ -4126,8 +4126,8 @@ Beispiele:
 
 Neuer Schlüssel `"connect"`, geformt wie `"nat"` (Y1–Y5): `true` (Standard, alles an),
 `false` (Manager aus, VM19) oder ein Objekt. Fehlende Einträge haben ihren Standard. In der
-geprüften Konfiguration (Vektoren, `admin.config.get`, Zurückschreiben) steht `connect` immer
-als Objekt mit allen Einträgen. In `admin.config.get`, nicht in `.set` (wie `nat`, `relay`).
+geprüften Konfiguration (Vektoren, `admin.config.get`, Zurückschreiben) steht `connect` als
+Objekt mit allen Einträgen, `false` bleibt aber `false` (geändert in 4f.5, Befund 1). In `admin.config.get`, nicht in `.set` (wie `nat`, `relay`).
 
 | Eintrag | Standard | Regel |
 |---|---|---|
@@ -4163,7 +4163,8 @@ Neue Grenzen in `limits` (9.2, 11.4):
 Fehler wie bei `nat` (Y4): andere Form als Wahrheitswert oder Objekt `connect` `type`;
 unbekannter Eintrag `connect.<name>` `unknown`; Eintrag mit falschem Typ `connect.<name>`
 `type`; `keep[i]` ungültig `format`, doppelt `duplicate`, eigene Peer-ID `format`, mehr als 16
-`range`; `connect: false` mit nicht leerem `keep` `conflict`. Bestehende Dateien bleiben
+`range`; `connect: false` mit nicht leerem `keep` `conflict` (entfällt in 4f.5: mit `false` gibt
+es kein `keep`). Bestehende Dateien bleiben
 gültig. JSON-Schema in Rust (für den Editor der App) mit den Einträgen.
 
 Beispiele:
@@ -4360,6 +4361,70 @@ elfte in einer Minute nicht mehr durch. Darum ist die Grenze jetzt wie die übri
 `node.json` setzen sie hoch, die Konfigurationen in `interop/run.ts` ebenso wie
 `handshakeRate`. Für Betreiber heißt das: Viele Clients hinter einer IP (NAT im Büro), die den
 Knoten zum ersten Mal sehen, brauchen einen höheren Wert.
+
+Erledigt 4f.5 (2026-12-22, SPEC 0.102): Dauerhafte Peers in TS, Go und Rust (`hold.ts`,
+`hold.go`, `hold.rs`, Manager, Knoten, Konfiguration). `connect.keep` in `node.json`: höchstens
+16 Einträge, je eine Peer-ID in Textform oder ein Ticket `alg1…` (seine Adressen sind
+Hinweise), keine Peer-ID doppelt (auch nicht als Ticket und Peer-ID), nicht die eigene (beim
+Start geprüft, der Prüfer allein kennt sie nicht). Der Manager baut die Peers beim Start auf,
+hält die bevorzugte Verbindung mit `node.conn.hold` und wechselt den Halt mit, wenn eine andere
+bevorzugt wird. Endet die gehaltene Verbindung ohne `$goaway` oder nach dem Leerlauf, baut er
+nach 1 s ±20 % neu auf, nach `$goaway` mit Grund 0, 2 oder 4 sofort; `$goaway` mit Grund 3
+(Grenze) zählt als Fehlschlag mit Wartezeit (Befund 6). Nach einem gescheiterten Aufbau baut er
+neu auf, sobald die Wartezeit um ist; ein Fehlschlag ohne Wartezeit (`limit`) wartet 1 s ±20 %. `node.conn.hold` (ID 82,
+kind 2, `[]`, keine Items, Ergebnis `null`): kein Recht, höchstens einer je Verbindung und
+`limits.holds` (256, 0–65 536) im Knoten, sonst `429` (dann hält der Halter ohne ihn); endet,
+wenn eine Seite ihn beendet, `$goaway` sagt oder die Verbindung endet. Ein offener Hold zählt
+als offener Aufruf für das Idle-Timeout, löst aber keinen `$ping` aus (Merkmal `quiet` am
+Aufruf). `"connect": false` sucht nichts, nur Hinweise der Anwendung (VM19). `admin.status`
+hat `keep` (Peer, Zustand, `retryInS`) nur mit `connect.keep`, `admin.peers` je Verbindung
+`keep`. `alligator node status` zeigt sie, die App hat die Kachel „Dauerhafte Peers“ (n von m
+verbunden). Reservierungen bei Relays nehmen ihre Verbindung jetzt aus dem Manager
+(`managerRelay`, wie das Wählen über ein Relay) und reservieren sofort neu, wenn diese
+Verbindung `$goaway` bekommt (Befund 2 aus 4f.2). Testhaken `pingAfterMs` in den
+Startoptionen. Konfig-Vektoren jetzt 150 Fälle.
+Neue Tests: TS 4 (`keep.test.ts` 3, `discover.test.ts` 1), Go 5 (`keep_test.go` 4 mit der
+eigenen Peer-ID in `keep`, `discover_test.go` 1), Rust 4 (`tests/keep.rs` 3, `tests/discover.rs` 1), je einer pro
+Prüfkriterium: die Gegenseite mit `idleTimeoutS` 1 schließt eine gehaltene Verbindung nicht,
+und im Leerlauf sendet keine Seite eine Nachricht (Ping nach 100 ms statt 30 s, 2,5 s
+gemessen statt 2 min); `admin.status` und `admin.peers` zeigen `keep`; nach Beenden und
+Neustart der Gegenseite auf demselben Port ist die Verbindung ohne Zutun wieder da; ein
+zweiter Hold auf derselben Verbindung, einer über `limits.holds` und einer mit `holds` 0
+bekommen `429`, `$goaway` beendet einen Hold; mit `"connect": false` findet der Knoten einen
+Peer nicht über `$lookup`, über einen Hinweis aber schon. Die Konfig-Vektoren decken alle
+Fehler aus dem Abschnitt Konfiguration ab.
+
+Befunde: (1) `"connect": false` stand in der geprüften Konfiguration bisher als Objekt mit
+allen Teilen aus. So ließ sich „Manager aus“ (VM19) nicht ausdrücken: Adressbuch und mDNS
+hätten weiter gesucht, und beim Zurückschreiben wäre aus `false` das Objekt geworden. Jetzt
+bleibt `false` stehen (SPEC 11.4); `admin.config.get` zeigt `false`. (2) Der Fehler `conflict`
+für `"connect": false` mit nicht leerem `keep` kann in `node.json` nicht vorkommen: Mit `false`
+gibt es kein `keep`. Er entfällt. (3) Ohne eigenen Ausgang aus dem Hold hätte `$goaway` die
+Verbindung nie schließen lassen: Der offene Hold hielt sie auf beiden Seiten. Beide Seiten
+beenden ihn darum beim ersten `$goaway` (`away` am Aufruf-Layer). (4) Die Reservierung startete
+vor dem Wählen des Knotens; über den Manager scheiterte der erste Versuch („not started“) und
+wartete 10 s. Sie startet jetzt danach. (5) Metadaten-Stufe 2 ist noch nicht umgesetzt; „die
+Peers aus `keep` sind die konfigurierten Peers aus 9.2“ folgt mit ihr. (6) Aus der Portierung
+nach Go: „nach `$goaway` sofort neu“ galt für jeden Grund. Ein Peer, der jede Verbindung sofort
+mit Grund 3 (Grenze) abbaut, wäre ohne Pause neu gewählt worden, denn jede gelungene Verbindung
+setzt die Wartezeit zurück. Jetzt zählt Grund 3 als Fehlschlag mit Wartezeit, Grund 1
+(Leerlauf, etwa nach einem abgelehnten Hold) wie ein Verlust (1 s); in TS, Go und Rust.
+(7) Go: Der erste `$goaway` setzt jetzt sofort `drain`, nicht erst beim Beginn des Schließens;
+sonst konnte ein Halter oder die Reservierung, die bei `away` aufwacht, die gehende Verbindung
+noch als bevorzugte bekommen. Der Hold ist in Go von Anfang an `quiet` (in TS erst nach dem
+Öffnen gesetzt, ohne Folgen, weil der Ping-Takt frühestens nach 30 s prüft). (8) Offen: Mit `"connect": false`
+wählt der Manager ohne Suche, und ohne Suche nimmt ein Versuch keinen Platz unter `limits.dials`
+(so war das innere Wählen des Relays aus 4f.4 gedacht). Ein Knoten mit `false` ist darum nur
+durch `dialsPerIp` begrenzt; trennen in 4f.9 (Suche und Platz als eigene Merkmale). (9) Endet
+ein Hold mit `429` oder fehlt die Methode, versucht der Halter es auf derselben Verbindung nicht
+noch einmal; die Gegenseite schließt nach ihrem Idle-Timeout, und der Manager baut nach 1 s neu
+auf, also einmal je Idle-Timeout, wie VM10 es vorsieht. (10) Während der 1 s nach einem Verlust
+zeigt `admin.status` den Peer als `idle` ohne `retryInS`. (11) Eine Reservierung bekommt jetzt
+auch die Wartezeit des Managers für das Relay; läuft sie noch, scheitert der Versuch ohne
+Verkehr, und die Schleife wartet ihre eigenen 10 s (verdoppelt). Die wirkliche Wartezeit ist das
+Längere von beiden. (12) Rust: `ServiceMethod` bekam kein Feld `quiet` (96 Stellen); der Dienst
+kennt die stillen Methoden über ihren Namen. Die Beschreibung von `connect` im JSON-Schema
+nannte für `false` noch das Adressbuch, was nie stimmte; korrigiert.
 
 ### Entschiedene Fragen
 

@@ -39,7 +39,16 @@ export type StreamHandler = (call: Call, input: AsyncIterable<Value>, output: (v
  * A method a node offers: name, ID, kind (default 0), `handler` for kind 0 and 4 or `stream`
  * for kind 1 to 3, and optionally its description for `$describe` (7.2).
  */
-export type ServiceMethod = { name: string; id: number; kind?: number; handler?: Handler; stream?: StreamHandler; describe?: { [key: string]: Value } };
+export type ServiceMethod = {
+	name: string;
+	id: number;
+	kind?: number;
+	handler?: Handler;
+	stream?: StreamHandler;
+	describe?: { [key: string]: Value };
+	/** An open call of this method triggers no `$ping` (`node.conn.hold`, PLANUNG VM10). */
+	quiet?: boolean;
+};
 
 /** What a node offers: manifest, handlers and descriptions. */
 export type Service = {

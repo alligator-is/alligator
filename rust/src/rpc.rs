@@ -205,6 +205,9 @@ pub(crate) struct EntryData {
     pub(crate) slot: Option<OwnedSemaphorePermit>,
     /// callee: longest wait for credits when sending (PLANUNG LB4); `None` = no limit
     pub(crate) send_timeout: Option<Duration>,
+    /// Holds the connection open without being a sign of life: no `$ping` for it
+    /// (`node.conn.hold`, PLANUNG VM10).
+    pub(crate) quiet: bool,
 }
 
 /// A call on one side. Always lock `State` first, then `data`.
@@ -231,6 +234,8 @@ pub(crate) struct State {
     pub(crate) draining: bool,
     /// own `$goaway` sent: later CALLs get 421 (VM11)
     pub(crate) goaway_sent: bool,
+    /// reason of the own `$goaway`, once sent
+    pub(crate) goaway_sent_reason: Option<u64>,
     /// reason of the other side's `$goaway`, once received: no new own calls here
     pub(crate) goaway_recv: Option<u64>,
     /// a watch closes the connection once nothing is open
@@ -264,6 +269,8 @@ pub struct RpcInner {
     pub(crate) relayed: std::sync::atomic::AtomicBool,
     /// called once when one side says `$goaway` (connection manager)
     pub(crate) on_going_away: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// true once one side has said `$goaway` (e.g. a hold ends then, PLANUNG VM10)
+    pub(crate) away: watch::Sender<bool>,
     pub initiator: bool,
     pub remote_hello: Option<Hello>,
     pub level: u8,
@@ -337,6 +344,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         peer: conn.remote_peer_id,
         relayed: std::sync::atomic::AtomicBool::new(relayed),
         on_going_away: Mutex::new(None),
+        away: watch::Sender::new(false),
         initiator: conn.initiator,
         remote_hello: conn.remote_hello,
         level: conn.level,
@@ -362,6 +370,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             closed: false,
             draining: false,
             goaway_sent: false,
+            goaway_sent_reason: None,
             goaway_recv: None,
             watching: false,
             last: Instant::now(),
@@ -663,9 +672,7 @@ async fn ping_loop(c: RpcConn, after: Duration) {
             if st.closed {
                 return;
             }
-            let due = !st.pinging
-                && (!st.inbound.is_empty() || !st.out.is_empty())
-                && st.last_recv.elapsed() >= after;
+            let due = !st.pinging && ping_wanted(&st) && st.last_recv.elapsed() >= after;
             if due {
                 st.pinging = true;
             }
@@ -684,17 +691,28 @@ async fn ping_loop(c: RpcConn, after: Duration) {
     }
 }
 
+/// Calls are open that want a sign of life; a hold does not (PLANUNG VM10: 0 bytes while
+/// idle).
+fn ping_wanted(st: &State) -> bool {
+    st.inbound
+        .values()
+        .chain(st.out.values())
+        .any(|e| !e.data.lock().unwrap().quiet)
+}
+
 /// `$ping` without a slot under `max_outbound` (64 quiet streams must not hold it up);
 /// any answer counts, also an ERROR. false: no answer in time.
 async fn ping(c: &RpcConn) -> bool {
     let t = tokio::time::Instant::now() + c.ping_timeout;
-    let e =
-        match tokio::time::timeout_at(t, open_call_with(c, METHOD_PING, KIND_CALL, vec![], false))
-            .await
-        {
-            Ok(Ok(e)) => e,
-            _ => return false,
-        };
+    let e = match tokio::time::timeout_at(
+        t,
+        open_call_with(c, METHOD_PING, KIND_CALL, vec![], false, false),
+    )
+    .await
+    {
+        Ok(Ok(e)) => e,
+        _ => return false,
+    };
     let guard = AbortGuard { c: c.clone(), e };
     match tokio::time::timeout_at(t, result_of(&guard.e)).await {
         Ok(Err(e)) if e.code == CODE_CONNECTION_LOST => false,

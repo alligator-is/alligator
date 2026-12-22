@@ -134,6 +134,9 @@ type callEntry struct {
 
 	noSlot      bool          // caller: $ping, no slot under MaxOutbound
 	sendTimeout time.Duration // callee: longest wait for credits (LB4); 0 = none
+	// quiet: holds the connection open without being a sign of life, no $ping for it
+	// (node.conn.hold, PLANUNG VM10)
+	quiet bool
 }
 
 // RPCConn is a connection over which both sides send calls.
@@ -153,8 +156,10 @@ type RPCConn struct {
 	goawaySent  bool                  // own $goaway sent: later CALLs get 421 (VM11)
 	goawayRecv  bool                  // $goaway of the other side received: no new own calls here
 	recvReason  uint64                // its reason
+	sentReason  uint64                // reason of the own $goaway
 	watching    bool                  // a watch closes the connection once nothing is open
 	onGoingAway func()                // called once when one side says $goaway (connection manager)
+	away        chan struct{}         // closed once one side has said $goaway (e.g. a hold ends then, VM10)
 	buffered    int                   // bytes of ITEMs not picked up (SPEC 6.5)
 	bufFree     *sync.Cond            // wakes the read loop when the budget becomes free
 	live        chan struct{}
@@ -251,7 +256,7 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	c := &RPCConn{
 		SC: sc, Peer: sc.RemotePeerID, svc: svc, cfg: cfg,
 		out: map[uint64]*callEntry{}, in: map[uint64]*callEntry{},
-		live: make(chan struct{}), done: make(chan struct{}), closing: make(chan struct{}), last: time.Now(), lastRecv: time.Now(),
+		live: make(chan struct{}), done: make(chan struct{}), closing: make(chan struct{}), away: make(chan struct{}), last: time.Now(), lastRecv: time.Now(),
 		queue: make(chan []byte, 256), slots: make(chan struct{}, cfg.MaxOutbound),
 		helloToks: make(chan struct{}),
 	}
@@ -296,6 +301,9 @@ func isClosed(c *RPCConn) bool {
 
 // RPCDone is closed as soon as the connection has ended.
 func RPCDone(c *RPCConn) <-chan struct{} { return c.done }
+
+// RPCAway is closed once one side has said $goaway (e.g. a hold ends then, PLANUNG VM10).
+func RPCAway(c *RPCConn) <-chan struct{} { return c.away }
 
 // CloseRPC ends the connection; open calls end locally with 502.
 func CloseRPC(c *RPCConn) { shutdown(c) }
@@ -487,7 +495,7 @@ func pingLoop(c *RPCConn) {
 			return
 		case <-tick.C:
 			c.mu.Lock()
-			due := !c.pinging && (len(c.in) > 0 || len(c.out) > 0) && time.Since(c.lastRecv) >= c.cfg.PingAfter
+			due := !c.pinging && pingWanted(c) && time.Since(c.lastRecv) >= c.cfg.PingAfter
 			if due {
 				c.pinging = true
 			}
@@ -507,12 +515,28 @@ func pingLoop(c *RPCConn) {
 	}
 }
 
+// pingWanted: calls are open that want a sign of life; a hold does not (PLANUNG VM10: 0 bytes
+// while idle). c.mu is locked.
+func pingWanted(c *RPCConn) bool {
+	for _, e := range c.in {
+		if !e.quiet {
+			return true
+		}
+	}
+	for _, e := range c.out {
+		if !e.quiet {
+			return true
+		}
+	}
+	return false
+}
+
 // ping calls $ping without a slot under MaxOutbound (64 quiet streams must not hold it up);
 // any answer counts, also an ERROR. false: no answer in time.
 func ping(c *RPCConn) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.PingTimeout)
 	defer cancel()
-	e, err := openCallWith(ctx, c, MethodPing, KindCall, nil, false)
+	e, err := openCallWith(ctx, c, MethodPing, KindCall, nil, false, false)
 	if err != nil {
 		return false
 	}

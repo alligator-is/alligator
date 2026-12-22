@@ -70,6 +70,8 @@ type ServiceMethod struct {
 	Handler  Handler
 	Stream   StreamHandler
 	Describe map[string]any // for $describe (SPEC 7.2), optional
+	// Quiet: an open call of this method triggers no $ping (node.conn.hold, PLANUNG VM10).
+	Quiet bool
 }
 
 // Service is what a node offers: manifest, handlers and descriptions.

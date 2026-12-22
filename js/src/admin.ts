@@ -35,9 +35,10 @@ export const ADMIN_LIVE_BACKLOG = 1024;
 
 /**
  * A connection in `admin.peers`: the connection, the peer ID, its address (`ip:port`,
- * `local` or `relay`), since when it is open (Unix time in ms) and the direction.
+ * `local` or `relay`), since when it is open (Unix time in ms), the direction and whether
+ * the peer is in `connect.keep` (PLANUNG VM18).
  */
-export type PeerRecord = { conn: RpcConn; peer: Uint8Array; address: string; since: number; direction: "in" | "out" };
+export type PeerRecord = { conn: RpcConn; peer: Uint8Array; address: string; since: number; direction: "in" | "out"; keep: boolean };
 
 /**
  * What the admin API knows about the node: peer ID, profile, metadata level (SPEC 5.3),
@@ -61,6 +62,10 @@ export type AdminState = {
 	relays: { address: string; reserved: boolean }[];
 	/** Groups of the own tokens, valid against the own roots (PLANUNG 4e.6); in admin.status. */
 	groups?: () => string[];
+	/** Is the peer in `connect.keep` (PLANUNG VM18, `keep` in admin.peers)? */
+	kept?: (peer: Uint8Array) => boolean;
+	/** The kept peers and their state, only with `connect.keep` (VM18, in admin.status). */
+	keep?: () => Array<{ peer: string; state: string; retryInS?: number }>;
 };
 
 /**
@@ -87,7 +92,7 @@ export function trackConn(s: AdminState, c: RpcConn, direction: "in" | "out"): v
 	const socket = c.sc.socket;
 	// Local transport (named pipe, Unix socket) and relayed connections (U5) have no IP address
 	const address = isRelayed(socket) ? "relay" : socket.remoteAddress === undefined ? "local" : addressText(socket.remoteAddress, socket.remotePort);
-	const r: PeerRecord = { conn: c, peer: c.peer, address, since: s.now(), direction };
+	const r: PeerRecord = { conn: c, peer: c.peer, address, since: s.now(), direction, keep: s.kept?.(c.peer) ?? false };
 	s.conns.set(c, r);
 	for (const f of s.watchers) f(r);
 	void c.done.then(() => {
@@ -117,6 +122,7 @@ export function adminStatus(s: AdminState): Value {
 			}
 		}),
 		...(s.groups ? { groups: s.groups() } : {}),
+		...(s.keep ? { keep: s.keep() } : {}),
 	};
 }
 
@@ -128,9 +134,9 @@ export function peerValue(r: PeerRecord, end?: number): Value {
 		since: r.since,
 		direction: r.direction,
 		"open-calls": end === undefined ? openCalls(r.conn) : 0,
-		// over a relay or direct (local transport counts as direct); kept peers follow in 4f.5 (VM18)
+		// over a relay or direct (local transport counts as direct); kept peer (VM18)
 		via: r.address === "relay" ? "relay" : "direct",
-		keep: false,
+		keep: r.keep,
 	};
 	if (end !== undefined) m.end = end;
 	return m;
@@ -403,7 +409,7 @@ export function configValue(c: NodeConfigFile): Value {
 		adminRemote: c.adminRemote,
 		trustGroupsFrom: c.trustGroupsFrom,
 		mdns: { ...c.mdns },
-		connect: { ...c.connect },
+		connect: c.connect === false ? false : { ...c.connect, keep: [...c.connect.keep] },
 		pkarr: c.pkarr,
 		load: c.load,
 		hw: c.hw === null ? null : hwValue(c.hw),

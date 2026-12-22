@@ -268,6 +268,25 @@ func TestPeerFoundOnlyViaLookup(t *testing.T) {
 	}
 }
 
+func TestConnectOffOnlyHints(t *testing.T) {
+	// with "connect": false the manager searches nothing, only the application's hints (VM19)
+	ctx := context.Background()
+	b := announcedNode(t, 2, nil, `right("echo");`, RunOptions{})
+	c := findNode(t, 4, nil, `right("echo");`, RunOptions{})
+	off := findNode(t, 6, map[string]any{"connect": false}, `right("echo"); right("$lookup");`, RunOptions{DialLoopback: true})
+	for _, x := range []struct{ from, to *RunningNode }{{c, b}, {off, c}} { // C knows B
+		if _, err := NodeDial(ctx, x.from, x.to.PeerID, [][]byte{addrOfNode(t, x.to)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := NodeConnect(ctx, off, b.PeerID, ConnectOptions{}); !errors.Is(err, ErrNoAddress) {
+		t.Fatal(err)
+	}
+	if v, err := NodeCall(ctx, off, b.PeerID, "echo", []any{"hint"}, ConnectOptions{Addrs: [][]byte{addrOfNode(t, b)}}); err != nil || v != "hint" {
+		t.Fatal(v, err)
+	}
+}
+
 func TestPeerFoundOnlyViaPkarr(t *testing.T) {
 	ctx := context.Background()
 	relay := testPkarrRelay()

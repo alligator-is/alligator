@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.101)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.102)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -858,7 +858,9 @@ und braucht bei Peers keine PQ-Signaturen.
      (8.10) und ohne Prüfung der Rechte. Im Leerlauf bleibt es bei 0 Byte. Das deckt
      Relays (13.3; das Keepalive reicht dort nur bis zum Relay) und hängende Programme ab,
      deren Rechner noch Keepalives beantwortet. Ein pausierter, aber lebender Leser
-     beantwortet den Ping; die Pause bleibt also erlaubt.
+     beantwortet den Ping; die Pause bleibt also erlaubt. Ein offener `node.conn.hold`
+     (13.1) zählt hier nicht: Er löst keinen `$ping` aus, damit eine gehaltene Verbindung im
+     Leerlauf bei 0 Byte bleibt (seit 0.102).
 
 ### 5.1 Verbindungsfehler
 
@@ -2074,6 +2076,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Workflows pro Flow-Host | 1000 | `admin.flows.put` mit `ERROR 429` ablehnen |
 | gleichzeitige Workflow-Läufe pro Host | 256 | `ERROR 429` |
 | Verbindungsversuche pro Ziel-IP (IPv6 je /64, Hinweise der Anwendung mitgezählt) | 10 pro Minute | Versuch auslassen |
+| offene `node.conn.hold` (13.1) | 1 pro Verbindung, 256 im Knoten | `ERROR 429` |
 
 Zur Datalog-Auswertung: Die Bibliotheken zählen für die Facts-Grenze alle Facts der
 Auswertung, auch die lokalen (8.4, bis 10 000) und die des Aufrufs, prüfen sie aber nur,
@@ -2552,7 +2555,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.87 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1). Ein Eintrag mit `/tls/ws` (auch als `/wss` geschrieben) braucht `ws.tls` (sonst `conflict` an diesem Eintrag). `/ip4/0.0.0.0/…` lauscht nur über IPv4, `/ip6/::/…` nur über IPv6 (seit 0.79, PLANUNG J1); für beide Familien zwei Einträge, gern mit demselben Port |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` mit `metadata: 2` ist ein Fehler `conflict` an `mdns`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
-| `connect` | nein | an | Wie der Knoten Adressen eines Peers sucht, wenn er eine Verbindung braucht (2, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true}`, `false` = beides aus, oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2) und `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst); fehlende Teile `true`. Fehler wie bei `nat`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
+| `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
@@ -2582,7 +2585,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `inboundCalls` | 64 | 1–4096 | | `datalogTimeMs` | 5 | 1–1000 |
 | `admissionS` | 10 | 1–60 (Frist bis zur Zulassung, 8.10) | | `handlerTimeoutS` | 300 | 0–86 400 (0 = nie; Höchstdauer, 4) |
 | `dials` | 8 | 1–256 (gleichzeitige Verbindungsversuche, 13.1; seit 0.101) | | `dialsPerIp` | 10 | 1–1000 (Versuche pro Minute und Ziel-IP; seit 0.101) |
-| `keyFetchesPerIp` | 10 | 1–10 000 (Abrufe statischer Schlüssel pro Minute und IP, 4.1; seit 0.101) | | | | |
+| `keyFetchesPerIp` | 10 | 1–10 000 (Abrufe statischer Schlüssel pro Minute und IP, 4.1; seit 0.101) | | `holds` | 256 | 0–65 536 (offene `node.conn.hold` im Knoten, 13.1; 0 = keiner; seit 0.102) |
 
 - **Streng**: Unbekannte Schlüssel, auch in `limits`, sind Fehler; so fallen Tippfehler
   auf. Fehlende Werte bekommen den Standard.
@@ -2842,10 +2845,29 @@ Verbindung auf, hält sie und baut sie neu auf.
   enden lokal mit `502` (5.1). Der Manager DARF einen Aufruf nur dann selbst
   wiederholen, wenn die Methode in `$describe` als `"idempotent": true` markiert ist
   (7.2), oder wenn sicher ist, dass der `CALL` nie gesendet wurde.
-- **Dauerhafte Peers**: Peers, die in der Konfiguration als dauerhaft markiert sind
-  (z. B. Relay, Admin), hält der Manager verbunden und verbindet sie nach einem Abbruch
-  sofort neu (mit Wartezeit). Alle anderen Verbindungen entstehen bei Bedarf und
-  schließen nach dem Idle-Timeout (9.2).
+- **Dauerhafte Peers** (seit 0.102): Die Peers aus `connect.keep` (11.4, Peer-ID oder
+  Ticket, dessen Adressen Hinweise sind) baut der Manager beim Start auf und hält sie. Endet
+  die Verbindung ohne `$goaway` oder nach dem Leerlauf (Grund 1), baut er sie nach 1 s ±20 %
+  neu auf, nach `$goaway` aus einem anderen Grund sofort. `$goaway` wegen einer Grenze
+  (Grund 3) zählt wie ein gescheiterter Aufbau; danach baut er neu auf, sobald die Wartezeit
+  um ist. Niemand muss fragen. Relays
+  aus `relay.use` hält der Knoten, solange er bei ihnen reserviert (13.3); die Verbindung
+  der Reservierung kommt aus dem Manager, und geht sie weg (`$goaway`, etwa als doppelte
+  Verbindung nach 5.2), reserviert er sofort über die bevorzugte neu. Alle anderen
+  Verbindungen entstehen bei Bedarf und schließen nach dem Idle-Timeout (9.2).
+- **Halten ohne Bytes** (seit 0.102): Damit die Gegenseite eine gehaltene Verbindung nicht
+  nach ihrem Idle-Timeout schließt, ruft der Halter **`node.conn.hold`** auf (ID 82,
+  kind 2, `[]`, keine Items, Ergebnis `null`). Der Aufruf bleibt offen, bis eine Seite ihn
+  beendet oder `$goaway` sagt; ein offener Aufruf zählt nach 9.2 als nicht leer. Er löst
+  keinen `$ping` aus (5): Im Leerlauf geht nichts über die Verbindung, eine tote Gegenstelle
+  erkennt das Keepalive des Transports, ein hängendes Programm erst der nächste echte
+  Aufruf. `node.conn.hold` braucht kein Recht (wie `node.nat.*`), im geschlossenen Modus erst
+  nach der Zulassung (8.10). Höchstens einer je Verbindung und `limits.holds` (Standard 256)
+  im Knoten, sonst `ERROR 429`; dann hält der Manager ohne ihn und baut nach dem Leerlauf
+  neu auf.
+- **Ausschalten** (seit 0.102): Mit `"connect": false` sucht der Manager keine Adressen:
+  Er nimmt eine bestehende Verbindung oder wählt nur die Hinweise der Anwendung.
+  Wartezeiten, Grenzen und `$goaway` gelten weiter.
 - **Neue eigene Adresse** (anderes Netz, neue IP): Der Knoten veröffentlicht einen neuen
   Adress-Record, prüft seine Erreichbarkeit neu (13.2) und verbindet dauerhafte Peers
   neu.
@@ -5026,9 +5048,11 @@ admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 
                 ? "reach": "public" / "private" / "unknown",   ; 13.2, seit 0.72
                 ? "addresses": [* tstr],       ; Adressen des eigenen Records in Textform
                 ? "relays": [* {"address": tstr, "reserved": bool}],  ; 13.3, nur mit "use", seit 0.74
-                ? "groups": [* tstr]}          ; Gruppen der eigenen Tokens (11.1), seit 0.95
+                ? "groups": [* tstr],          ; Gruppen der eigenen Tokens (11.1), seit 0.95
+                ? "keep": [* {"peer": tstr, "state": tstr, ? "retryInS": uint}]}  ; 13.1, nur mit connect.keep, seit 0.102
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
-                "open-calls": uint, ? "end": uint}     ; Zeiten in ms; "end" nur mit live
+                "open-calls": uint, ? "end": uint,     ; Zeiten in ms; "end" nur mit live
+                "via": "direct" / "relay", "keep": bool}  ; 13.1, seit 0.102 hier
 
 ; Admin-API, schreibender Teil (11.1)
 group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
@@ -5121,6 +5145,21 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.101 → 0.102 (Dauerhafte Peers, PLANUNG 4f.5)
+
+- **13.1**: Dauerhafte Peers aus `connect.keep` baut der Manager beim Start auf, hält sie und
+  baut sie nach einem Verlust von selbst neu auf (1 s ±20 %, nach `$goaway` sofort, nach
+  einem Fehlschlag oder `$goaway` wegen einer Grenze nach der Wartezeit). Neue Methode `node.conn.hold` (ID 82, kind 2, ohne
+  Recht): hält die Verbindung ohne Bytes offen, endet mit `$goaway`. `"connect": false`
+  schaltet die Suche ab. Reservierungen bei Relays nehmen ihre Verbindung aus dem Manager.
+- **5**: Ein offener `node.conn.hold` löst keinen `$ping` aus.
+- **9.2, 11.4**: Neue Grenze `limits.holds` (256, 0–65 536). `connect` hat `keep`
+  (höchstens 16 Peer-IDs oder Tickets, keine Peer-ID doppelt, nicht die eigene);
+  `"connect": false` bleibt in der geprüften Konfiguration `false` (bisher das Objekt mit
+  beiden Teilen aus). `vectors/config.json` jetzt 150 Fälle.
+- **11.1, Anhang C**: `admin.status` mit `keep` (Peer, Zustand, `retryInS`), nur mit
+  `connect.keep`; `peer-info` mit `via` und `keep`.
 
 ### 0.100 → 0.101 (Wartezeit und Grenzen des Verbindungsmanagers, PLANUNG 4f.4)
 

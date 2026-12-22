@@ -174,6 +174,9 @@ export type RpcConn = {
 	goawayRecv?: number;
 	/** Called once when one side says `$goaway` (for the connection manager, VM13). */
 	onGoingAway?: () => void;
+	/** Settles once one side has said `$goaway` (e.g. a hold ends then, PLANUNG VM10). */
+	away: Promise<void>;
+	setAway: () => void;
 	/** The write side is closed (graceful close): nothing more goes out. */
 	ended: boolean;
 	/** Encoded frames produced in the same tick (bundling, SPEC 5). */
@@ -221,6 +224,7 @@ export function ownTokens(cfg: Pick<RpcConfig, "tokens" | "tokensFor">, peer: Pe
 export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcConfig = {}): RpcConn {
 	let setLive!: () => void;
 	let setDone!: () => void;
+	let setAway!: () => void;
 	const c: RpcConn = {
 		sc,
 		peer: sc.remotePeerId,
@@ -242,6 +246,8 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		closed: false,
 		done: new Promise((r) => (setDone = r)),
 		setDone: () => setDone(),
+		away: new Promise((r) => (setAway = r)),
+		setAway: () => setAway(),
 		last: Date.now(),
 		lastRecv: Date.now(),
 		pingAfterMs: cfg.pingAfterMs ?? DEFAULT_PING_AFTER_MS,
@@ -282,11 +288,18 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 	// Sign of life while calls are open (SPEC 4, LB2); idle connections never ping (0 bytes).
 	if (c.pingAfterMs > 0) {
 		c.pingTimer = setInterval(() => {
-			if (c.pingId === undefined && (c.in.size > 0 || c.out.size > 0) && Date.now() - c.lastRecv >= c.pingAfterMs) void ping(c);
+			if (c.pingId === undefined && pingWanted(c) && Date.now() - c.lastRecv >= c.pingAfterMs) void ping(c);
 		}, Math.max(5, c.pingAfterMs / 4));
 		c.pingTimer.unref?.();
 	}
 	return c;
+}
+
+/** Calls are open that want a sign of life; a hold does not (PLANUNG VM10: 0 bytes while idle). */
+function pingWanted(c: RpcConn): boolean {
+	for (const e of c.in.values()) if (!e.quiet) return true;
+	for (const e of c.out.values()) if (!e.quiet) return true;
+	return false;
 }
 
 /**

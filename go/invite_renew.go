@@ -36,11 +36,12 @@ var inviteRenewDescribe = map[string]any{
 		map[string]any{"t": "array", "items": map[string]any{"t": "bytes"}, "opt": true, "desc": "devices"}}},
 }
 
-// IsFreeMethod: methods every admitted peer may call without a right: node.nat.* (13.2) and
-// node.invite.renew (EL17).
+// IsFreeMethod: methods every admitted peer may call without a right, the method checks the
+// caller itself: node.nat.* (13.2), node.invite.renew (EL17), node.devices.revoke/lost and
+// node.invite.gone (EL24, EL25), node.conn.hold (PLANUNG VM10).
 func IsFreeMethod(name string) bool {
 	switch name {
-	case InviteRenewMethod, "node.devices.revoke", "node.devices.lost", "node.invite.gone":
+	case InviteRenewMethod, "node.devices.revoke", "node.devices.lost", "node.invite.gone", HoldName:
 		return true
 	}
 	return IsNatMethod(name)

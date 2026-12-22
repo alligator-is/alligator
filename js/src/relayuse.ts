@@ -1,22 +1,19 @@
 /**
  * Using relays (PLANUNG 67 step 4b.4, U1–U8): a node with `"relay": {"use": [...]}` holds a
  * reservation at each relay while it is not directly reachable, publishes the relay
- * addresses in its record and serves the accepted wishes like incoming connections.
+ * addresses in its record and serves the accepted wishes like incoming connections. The
+ * connection to the relay comes from the connection manager (PLANUNG 4f.5): an open one of
+ * the pool or a new one at the relay's address.
  */
 import { withJitter } from "./dial-limits.ts";
 import type { Server } from "node:net";
-import { tokenRefsOf } from "./access.ts";
-import { trackConn, type AdminState } from "./admin.ts";
-import type { TokenBundle } from "./authorizer.ts";
+import type { AdminState } from "./admin.ts";
+import type { PeerId } from "./identity.ts";
 import { setAnnounce, type Lookup } from "./lookup.ts";
 import { relayBase } from "./multiaddr.ts";
-import { dialAddress } from "./dial.ts";
-import type { ProxySetting } from "./proxy.ts";
-import type { HandshakeConfig } from "./noise.ts";
 import { REACH_TICK_MS } from "./reach.ts";
 import { relayListen } from "./relay.ts";
-import { GOAWAY, goawayRpc, serveRpc, type RpcConfig, type RpcConn, type Service } from "./rpc.ts";
-import { connectHello } from "./transport.ts";
+import type { RpcConn } from "./rpc.ts";
 
 /** Waiting after a failed reservation, doubling up to the maximum (U4). */
 export const RELAY_RETRY_MIN_MS = 10_000;
@@ -60,16 +57,12 @@ function setReserved(r: OwnRecord, i: number, on: boolean): void {
  */
 export function startRelays(o: {
 	record: OwnRecord;
-	service: Service;
 	server: Server;
-	handshake: HandshakeConfig;
-	features: bigint;
-	/** The own tokens for the connection to a relay (8.7, PLANUNG EL26). */
-	tokens: (peer: Uint8Array) => TokenBundle[];
-	rpc: () => RpcConfig;
-	track: (c: RpcConn) => void;
-	/** `proxy` from node.json for the connection to the relay (3.1). */
-	proxy?: ProxySetting;
+	/**
+	 * The connection to the relay from the connection manager (`managerRelay`): `release`
+	 * when the reservation ends; a connection opened for it then closes gently.
+	 */
+	connect: (base: Uint8Array, relay: PeerId, signal: AbortSignal) => Promise<{ conn: RpcConn; release: () => void }>;
 	/** Random numbers for the ±20 % of the waiting times (PLANUNG VM8, VM20); default `Math.random`. */
 	random?: () => number;
 }): () => void {
@@ -95,14 +88,17 @@ export function startRelays(o: {
 			running.add(ac);
 			let renew = false;
 			try {
-				const hello = { features: o.features, tokenRefs: tokenRefsOf(o.tokens(rb.relay)), manifestHash: o.service.manifestHash };
-				const sc = await connectHello(dialAddress(rb.base, o.proxy), { ...o.handshake, remote: rb.relay }, hello, undefined, ac.signal);
-				const conn = serveRpc(sc, o.service, o.rpc());
-				trackConn(r.admin, conn, "out");
-				o.track(conn);
+				const { conn, release } = await o.connect(rb.base, rb.relay, ac.signal);
 				// directly reachable: no relay needed (U3)
 				const t = setInterval(() => isPublic() && ac.abort(), REACH_TICK_MS);
 				t.unref();
+				// the connection goes away (e.g. a duplicate after 5.2): reserve again on the
+				// preferred one at once, new wishes over the old one would get 421
+				let moved = false;
+				void conn.away.then(() => {
+					moved = true;
+					ac.abort();
+				});
 				try {
 					await relayListen(conn, o.server, ac.signal, () => setReserved(r, i, true));
 					renew = r.admin.relays[i]!.reserved && !ac.signal.aborted;
@@ -110,9 +106,10 @@ export function startRelays(o: {
 					// error or abort: wait below
 				} finally {
 					clearInterval(t);
+					renew ||= moved && r.admin.relays[i]!.reserved;
 					setReserved(r, i, false);
-					// gently: connections dialed over it may still run (VM6c)
-					void goawayRpc(conn, GOAWAY.end);
+					// gently, and only one opened for it: connections dialed over it may still run (VM6c)
+					release();
 				}
 			} catch {
 				// relay not reachable

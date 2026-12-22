@@ -131,7 +131,19 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 		}
 		trust = t
 	}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": map[string]any{"answer": c.MDNS.Answer, "ask": c.MDNS.Ask}, "connect": map[string]any{"pkarr": c.Connect.Pkarr, "lookup": c.Connect.Lookup}, "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": map[string]any{"answer": c.MDNS.Answer, "ask": c.MDNS.Ask}, "connect": connectValue(c.Connect), "pkarr": pkarr, "load": c.Load, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
+}
+
+// connectValue: false when off (VM19), otherwise the object with the kept peers.
+func connectValue(c ConnectConfig) any {
+	if c.Off {
+		return false
+	}
+	keep := make([]any, len(c.Keep))
+	for i, x := range c.Keep {
+		keep[i] = x
+	}
+	return map[string]any{"pkarr": c.Pkarr, "lookup": c.Lookup, "keep": keep}
 }
 
 func wsValue(w WSConfig) map[string]any {

@@ -251,6 +251,12 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "connected ({kind}), target saved: {path}",
     ),
     ("kindLocal", "lokal", "local"),
+    ("keepLine", "{peer} {state}{retry}", "{peer} {state}{retry}"),
+    (
+        "keepRetry",
+        " (nächster Versuch in {s} s)",
+        " (next try in {s} s)",
+    ),
     ("kindNetwork", "Netz", "network"),
     ("entries", "{n} Einträge", "{n} entries"),
     (

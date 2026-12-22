@@ -45,6 +45,8 @@ export type CallEntry = {
 	outFault?: AlligatorError;
 	/** waiting for the next change */
 	waiters: Array<() => void>;
+	/** Holds the connection open without being a sign of life: no `$ping` for it (`node.conn.hold`, PLANUNG VM10). */
+	quiet?: boolean;
 	/** callee: cancel the handler */
 	ac?: AbortController;
 	/** callee: longest wait for credits when sending (LB4); 0 = none */

@@ -1,7 +1,7 @@
 //! A new node: `node.json` for `alligator node init` and the JSON schema of `node.json`.
 
 use crate::config::{
-    ConfigIssue, LIMITS, MAX_ANNOUNCE, MAX_PKARR_RELAYS, MAX_RELAY_USE, MAX_ROOT_GROUPS,
+    ConfigIssue, LIMITS, MAX_ANNOUNCE, MAX_KEEP, MAX_PKARR_RELAYS, MAX_RELAY_USE, MAX_ROOT_GROUPS,
     MAX_SCOPE_ENTRIES, MAX_TRUSTED_PROXIES, MAX_WS_ORIGINS, TOP_KEYS,
 };
 use crate::config_check::check_node_config;
@@ -135,9 +135,10 @@ pub fn node_config_schema() -> J {
     let mdns_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "mDNS in the LAN: true (both), false (none) or each part on its own",
         "properties": {"answer": {"type": "boolean", "default": false, "description": "answer mDNS queries for the own blinded ID"},
             "ask": {"type": "boolean", "default": false, "description": "search peers via mDNS (not in metadata level 2); no new search for the same peer for 10 min after one without answer"}}});
-    let connect_schema = json!({"type": ["boolean", "object"], "default": true, "additionalProperties": false, "description": "where the node looks for the addresses of a peer: true (all), false (only the addresses given and the address book) or each part on its own",
+    let connect_schema = json!({"type": ["boolean", "object"], "default": true, "additionalProperties": false, "description": "the connection manager: true (all sources), false (no search, only the addresses the application gives) or each part on its own",
         "properties": {"pkarr": {"type": "boolean", "default": true, "description": "ask the relays in pkarr"},
-            "lookup": {"type": "boolean", "default": true, "description": "ask up to 3 connected peers with $lookup"}}});
+            "lookup": {"type": "boolean", "default": true, "description": "ask up to 3 connected peers with $lookup"},
+            "keep": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_KEEP, "uniqueItems": true, "default": [], "description": "peers kept connected all the time, each a peer ID or a ticket alg1… (its addresses are tried first); not the own peer ID"}}});
     // added on their own: one json! with all keys exceeds the macro recursion limit
     if let Some(o) = properties.as_object_mut() {
         o.insert("mdns".into(), mdns_schema);

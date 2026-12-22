@@ -1,10 +1,10 @@
 //! Validation of a parsed `node.json` (same in TS, Go and Rust, `vectors/config.json`).
 
 use crate::config::{
-    AddIssue, ConfigIssue, ConnectConfig, HW_CPU, HW_GPU, HW_NET, HW_TOP, InviteConfig, LIMITS,
-    MAX_ANNOUNCE, MAX_PKARR_RELAYS, MAX_RELAY_USE, MAX_TRUSTED_PROXIES, MAX_WS_ORIGINS, MdnsConfig,
-    NatConfig, NodeConfigFile, RootEntry, TOP_KEYS, WsConfig, WsTls, check_root_groups,
-    check_root_scope, default_node_limits,
+    AddIssue, ConfigIssue, HW_CPU, HW_GPU, HW_NET, HW_TOP, InviteConfig, LIMITS, MAX_ANNOUNCE,
+    MAX_PKARR_RELAYS, MAX_RELAY_USE, MAX_TRUSTED_PROXIES, MAX_WS_ORIGINS, MdnsConfig, NatConfig,
+    NodeConfigFile, RootEntry, TOP_KEYS, WsConfig, WsTls, check_root_groups, check_root_scope,
+    default_node_limits,
 };
 use crate::config_values::{
     check_int, is_listen_addr, is_origin, is_proxy_url, is_relay_url, is_trusted_proxy, ws_listen,
@@ -16,11 +16,9 @@ use serde_json::Value as J;
 pub const NAT_KEYS: [&str; 3] = ["observe", "dialback", "punch"];
 /// The parts of `"mdns"` (PLANUNG VM22).
 pub const MDNS_KEYS: [&str; 2] = ["answer", "ask"];
-/// The parts of `"connect"` handled so far (PLANUNG 71; `punch` and `keep` follow in 4f.5, 4f.6).
-pub const CONNECT_KEYS: [&str; 2] = ["pkarr", "lookup"];
 
 /// `true` (all parts), `false` (none) or an object of the parts `keys`; missing: `default`
-/// for the key and for each part of an object (`nat`, `connect`: on; `mdns`: off).
+/// for the key and for each part of an object (`nat`: on; `mdns`: off).
 fn bool_parts<const N: usize>(
     v: Option<&J>,
     key: &str,
@@ -313,12 +311,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             "in metadata level 2 the node does not ask via mDNS (SPEC 5.3)".into(),
         );
     }
-    let [pkarr_on, lookup_on] =
-        bool_parts(obj.get("connect"), "connect", CONNECT_KEYS, true, &mut add);
-    let connect = ConnectConfig {
-        pkarr: pkarr_on,
-        lookup: lookup_on,
-    };
+    let connect = crate::config_connect::connect_config(obj.get("connect"), &mut add);
     let load = match obj.get("load") {
         None => false,
         Some(J::Bool(b)) => *b,

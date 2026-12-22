@@ -114,6 +114,11 @@ function NetworkCenter() {
 							value={t("center.tile.relaysValue", { n: status.relays.filter((r) => (r as { reserved?: unknown }).reserved === true).length, m: status.relays.length })}
 							hint={t("center.tile.relaysHint")} />
 					) : null}
+					{Array.isArray(status.keep) && status.keep.length > 0 ? (
+						<Tile label={t("center.tile.keep")}
+							value={t("center.tile.keepValue", { n: status.keep.filter((k) => ["direct", "relayed", "punching"].includes(String((k as { state?: unknown }).state))).length, m: status.keep.length })}
+							hint={t("center.tile.keepHint")} />
+					) : null}
 				</Tiles>
 			</div>
 			<div className={`${styles.pair} ${styles.wide}`}>

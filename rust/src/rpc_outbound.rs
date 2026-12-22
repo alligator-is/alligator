@@ -58,16 +58,18 @@ pub(crate) async fn open_call(
     kind: u8,
     args: Vec<Value>,
 ) -> Result<EntryRef, CallError> {
-    open_call_with(c, method, kind, args, true).await
+    open_call_with(c, method, kind, args, true, false).await
 }
 
-/// `slot = false` only for `$ping`.
+/// `slot = false` only for `$ping`; `quiet`: the open call triggers no `$ping` (a hold,
+/// PLANUNG VM10).
 pub(crate) async fn open_call_with(
     c: &RpcConn,
     method: u64,
     kind: u8,
     args: Vec<Value>,
     slot: bool,
+    quiet: bool,
 ) -> Result<EntryRef, CallError> {
     let lost = || call_error(CODE_CONNECTION_LOST, None);
     wait_live(c).await?;
@@ -108,6 +110,7 @@ pub(crate) async fn open_call_with(
             id += 2; // smallest free ID (SPEC 6.1)
         }
         let e = new_entry(id, false, kind, slot, None);
+        e.data.lock().unwrap().quiet = quiet;
         st.out.insert(id, e.clone());
         e
     };
