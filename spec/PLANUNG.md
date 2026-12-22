@@ -4533,3 +4533,22 @@ Konstanten in der Policy (8.12).
 Abweichung von 4e.6: `{"prefixes": [], "groups": ["org:partner"]}` gewährt jetzt die
 Gruppenrechte, die der Knoten `org:partner` in `access.datalog` gibt (vorher: nur
 Mitgliedschaft). Der Knoten entscheidet das selbst; der Root kann nichts dazutun.
+
+### ZB2 Zweig `plan-4c-einladungen`: nur der Befund EL56 kommt herüber
+
+Zwei Sitzungen haben 4c gleichzeitig umgesetzt. In `master` steht die Umsetzung des Zweigs
+`ipv6-4b6c` (4c.1–4c.6b mit EL1–EL25 und den Reihen IV, IA, IE, IC, IR, IG). Der Zweig
+`plan-4c-einladungen` hat 4c.1–4c.5 ein zweites Mal gebaut, mit eigenen Festlegungen
+EL26–EL55. Die beiden Umsetzungen passen nicht zusammen; der Zweig bleibt darum stehen und wird
+nicht zusammengeführt. Herüber kommt nur sein Befund, der auch `master` betrifft:
+
+**EL26 (dort EL56), offen: Tokens im HELLO je Gegenstelle.** Ein Knoten zeigt beim Wählen
+alle Tokens aus `held/` im HELLO (`tokenRefsOf(setup.held)`). Mit Polsterung (Metadatenstufe
+ab 1) sind höchstens 8 `token-refs` erlaubt. Wer von mehreren Knoten eingeladen wurde (oder
+eigene Geräte hat), hält schnell mehr als 8 Tokens und kann dann nicht mehr wählen; außerdem
+erfährt jede Gegenstelle die Refs aller gehaltenen Tokens. Vorschlag wie im Zweig: Beim Wählen
+von P zuerst die Tokens, die für P gelten (in `master` aus `held/<ref>.from` bzw. `.root`),
+dann die ohne Bindung an einen Knoten, nie die nur für andere Knoten, höchstens 8; dieselbe
+Auswahl gibt `$token` heraus; die Verbindung zu einem Relay bekommt die Auswahl für das Relay.
+Tests: ein Knoten mit 9 Tokens kann jeden Einladenden wählen. Umsetzen nach dem
+Zusammenführen, in allen drei Sprachen.
