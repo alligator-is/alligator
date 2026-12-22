@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 
-	"alligator"
+	alligator "alligator.is/go"
 	"golang.org/x/crypto/blake2s"
 )
 

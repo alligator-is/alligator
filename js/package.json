@@ -1,7 +1,7 @@
 {
-  "name": "@alligator/core",
-  "version": "0.0.1",
-  "description": "Alligator v2 (TypeScript, ohne Build-Schritt)",
+  "name": "alligator",
+  "version": "2.0.0-alpha.0",
+  "description": "Alligator v2: secure peer-to-peer RPC (TypeScript, no build step)",
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "private": true,

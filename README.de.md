@@ -10,9 +10,9 @@ Umsetzung in TypeScript, Go und Rust.
 - `spec/PLANUNG.md` – Umsetzungsplan, Entscheidungen, Vorschläge
 - `spec/uebersicht.html` – Zusammenfassung zum Lesen
 - `spec/vectors/` – Testvektoren, von allen drei Sprachen geprüft (erzeugt von `go/cmd/vectors`)
-- `js/` – Bibliothek `@alligator/core`, TypeScript ohne Build-Schritt (Node ≥ 24.12)
-- `go/` – Bibliothek in Go (Referenz für die Testvektoren), Programm `alligator-node`
-- `rust/` – Bibliothek (Crate `alligator`)
+- `js/` – npm-Paket `alligator`, TypeScript ohne Build-Schritt (Node ≥ 24.12)
+- `go/` – Go-Modul `alligator.is/go` (Referenz für die Testvektoren), Programm `alligator-node`
+- `rust/` – Bibliothek, Crate `alligator-is` (im Code `alligator`)
 - `cli/` – der Befehl `alligator` (Rust, nutzt `rust/`)
 - `interop/` – Tests über die Sprachen hinweg; `examples/` – Beispiele
 - `ui/` – Desktop-App mit Tauri und React (Befehl `alligator ui`)
@@ -471,3 +471,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   bei der Gegenstelle gelten können (zuerst die einer Einladung von ihr oder ihren Geräten
   nach `held/<ref>.from`, dann die ungebundenen), höchstens 8. So wählt auch ein Knoten mit
   mehr als 8 Tokens. SPEC 0.97.
+- Paketnamen für eine spätere Veröffentlichung: Go-Modul `alligator.is/go`, npm-Paket
+  `alligator` (vorher `@alligator/core`), Crate `alligator-is` (im Code `alligator`) und
+  `alligator-cli`; Lizenzdateien auch in `js/`, `rust/`, `cli/`. Nichts veröffentlicht,
+  kein Remote. SPEC 0.98.
+- App in sechs Sprachen: Deutsch, Schweizer Hochdeutsch (aus den deutschen Texten), Englisch,
+  Französisch, Italienisch, Spanisch; vorgewählt „Wie System“, fehlende Texte auf Englisch.

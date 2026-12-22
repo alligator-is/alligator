@@ -1,7 +1,7 @@
 package main
 
 import (
-	"alligator"
+	alligator "alligator.is/go"
 )
 
 type methodJSON struct {

@@ -34,7 +34,7 @@ export const SettingsServiceIdentity = createIdentity<ISettingsService>("Setting
  * The languages of the app, chosen by system language like the command `alligator`. `de-CH` is Swiss
  * Standard German: the German texts in Swiss spelling.
  */
-export type Lang = "de" | "de-CH" | "en"
+export type Lang = "de" | "de-CH" | "en" | "fr" | "it" | "es"
 /** What the user chose: a language, or `system` to follow the system language. */
 export type LangChoice = Lang | "system"
 /** Texts of the app in its languages. */

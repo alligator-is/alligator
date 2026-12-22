@@ -8,7 +8,7 @@ import (
 	"math/big"
 	"strings"
 
-	"alligator"
+	alligator "alligator.is/go"
 
 	"filippo.io/edwards25519"
 )
