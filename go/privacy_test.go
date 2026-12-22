@@ -74,7 +74,7 @@ func TestPrivacyExportDelete(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if !reflect.DeepEqual(keys, []string{"connections", "keys", "log", "peer-id", "tokens"}) {
+	if !reflect.DeepEqual(keys, []string{"connections", "invites", "keys", "log", "peer-id", "tokens"}) {
 		t.Fatal(keys)
 	}
 	refs := [][]byte{TokenRef(tx.Token), TokenRef(ty.Token)}
@@ -108,7 +108,7 @@ func TestPrivacyExportDelete(t *testing.T) {
 
 	must(t, adm, "admin.revocations.put", signRevocationClassic(t, seedOf(7), 1, revocationIDOf(t, ty.Token), 0))
 	d := strMap(must(t, adm, "admin.privacy.delete", []byte(peerOf(5))))
-	if !reflect.DeepEqual(strMap(d["deleted"]), map[string]any{"tokens": uint64(2), "keys": uint64(0)}) {
+	if !reflect.DeepEqual(strMap(d["deleted"]), map[string]any{"tokens": uint64(2), "keys": uint64(0), "invites": uint64(0)}) {
 		t.Fatal(d)
 	}
 	b := strMap(d["retained"])
@@ -127,7 +127,7 @@ func TestPrivacyExportDelete(t *testing.T) {
 		t.Fatal(after)
 	}
 	again := strMap(must(t, adm, "admin.privacy.delete", []byte(peerOf(5))))
-	if !reflect.DeepEqual(strMap(again["deleted"]), map[string]any{"tokens": uint64(0), "keys": uint64(0)}) {
+	if !reflect.DeepEqual(strMap(again["deleted"]), map[string]any{"tokens": uint64(0), "keys": uint64(0), "invites": uint64(0)}) {
 		t.Fatal(again)
 	}
 }

@@ -94,7 +94,10 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)
 	methods = append(methods, AdminWriteMethods(setup, AdminWriteIDs)...)
 	methods = append(methods, AdminPrivacyMethods(setup, admin, DefaultAdminPrivacyIDs)...)
-	methods = append(methods, AdminInviteMethods(setup, admin, AdminInviteIDs)...)
+	var self *RunningNode // set below; .accept dials with it (D4)
+	methods = append(methods, AdminInviteMethods(setup, admin, AdminInviteIDs, func(ctx context.Context, p PeerID, a [][]byte) (*RPCConn, error) {
+		return NodeDial(ctx, self, p, a)
+	})...)
 	if c.Load { // load reports only on request of the node (13.5, 14.2)
 		methods = append(methods, LoadMethods(NewLoadMeter(c.Hw, uint64(c.Limits.InboundCalls), admin.OpenIncoming))...)
 	}
@@ -129,6 +132,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		conns:     map[*RPCConn]struct{}{},
 		punch:     punch,
 	}
+	self = n
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
 		r.OnHandlerError = opts.OnHandlerError

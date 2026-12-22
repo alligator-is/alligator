@@ -30,7 +30,7 @@ import { startPortMap } from "./portmap.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
-import { adminInviteMethods } from "./invites.ts";
+import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, type InviteAccepted } from "./invites.ts";
 import { closeRpc, createService, openCalls, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
 export type RunOptions = {
@@ -60,7 +60,18 @@ export type RunningNode = {
 	holePunch(relayed: RpcConn, signal?: AbortSignal): Promise<RpcConn>;
 	/** Reachability (13.2, E5): `public`, `private` or `unknown`. */
 	reach(): string;
+	/** Accepts an invitation; see `acceptInvite`. */
+	acceptInvite(text: string, signal?: AbortSignal): Promise<InviteAccepted>;
 };
+
+/**
+ * Accepts an invitation (PLANUNG EL9, EL16): the node dials the inviting node like `nodeDial`,
+ * redeems the code with `$invite`, checks the token and keeps it in `held/` with
+ * `held/<token-ref>.root`. The returned connection is admitted at once (EL12).
+ */
+export function acceptInvite(n: RunningNode, text: string, signal?: AbortSignal): Promise<InviteAccepted> {
+	return n.acceptInvite(text, signal);
+}
 
 /**
  * The node dials `peer` itself (13.1, PLANUNG D4): with its own identity and its own tokens
@@ -119,7 +130,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...adminMethods(admin),
 		...adminWriteMethods(setup),
 		...adminPrivacyMethods(setup, admin),
-		...adminInviteMethods(setup, admin),
+		...adminInviteMethods(setup, admin, ADMIN_INVITE_IDS, (p, a, s) => dial(p, a, s)),
 		...load,
 		...(c.relay.serve ? relayMethods() : []),
 		// reachability help and hole punching, each only if switched on (13.2, 13.4, Y2)
@@ -127,6 +138,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...(c.nat.punch ? punchMethods(punch) : []),
 	]);
 	const conns = new Set<RpcConn>();
+	let dial: RunningNode["dial"] = () => Promise.reject(new Error("node not started"));
 	const nodeCfg = {
 		accept: { handshake: setup.handshake },
 		hello: { features: BigInt(c.metadata), tokenRefs: [] },
@@ -230,7 +242,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			void conn.done.then(() => conns.delete(conn));
 			return conn;
 		};
-		const dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
+		dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
 			const tokens = setup.held;
 			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(), { tokens, ...(signal ? { signal } : {}) });
 			return adopt(sc);
@@ -241,7 +253,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		punch.adopt = adopt;
 		const holePunch = (relayed: RpcConn, signal?: AbortSignal) => punchConn(punch, relayed, signal);
 		const reach = () => admin.reach.state;
-		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial, holePunch, reach };
+		const acceptInvite = (text: string, signal?: AbortSignal) => acceptInviteWith({ dial, setup }, text, signal);
+		return { peerId: id.peerId, peer: peerIdText(id.peerId), addresses, local, discovery, close, dial, holePunch, reach, acceptInvite };
 	} catch (e) {
 		await close();
 		throw e;

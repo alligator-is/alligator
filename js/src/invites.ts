@@ -8,7 +8,11 @@
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { bundleFromValue, bundleValue } from "./access.ts";
 import { type AdminState, ADMIN_DESCRIBE } from "./admin.ts";
+import { audit } from "./audit.ts";
+import { checkForeignToken, revoke, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { tokenRevocationIds } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
@@ -23,7 +27,9 @@ import {
 	INVITE_MUTUAL,
 	INVITE_VALID_S,
 	inviteCodeHash,
+	inviteSas,
 	inviteSasText,
+	parseInvite,
 	type Invite,
 	MAX_INVITE_CHARS,
 	MAX_INVITE_GROUPS,
@@ -31,9 +37,11 @@ import {
 	MAX_INVITE_USES,
 } from "./invite.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
-import type { NodeSetup } from "./node.ts";
-import { createRoot, type IssuedToken, issueTokenCode, NAME_PATTERN, type Root } from "./roots.ts";
-import { callError, type ServiceMethod } from "./rpc.ts";
+import { METHOD } from "./manifest.ts";
+import { keepForeignToken, type NodeSetup } from "./node.ts";
+import { addRevocation, revocationsSince } from "./revocations.ts";
+import { createRoot, type IssuedToken, issueTokenCode, NAME_PATTERN, parseRootIdText, type Root, rootIdText, signRevocation } from "./roots.ts";
+import { callError, type InviteHook, invoke, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Profile } from "./identity.ts";
 
 /** Folder of the invitation root and the records next to node.json. */
@@ -332,7 +340,7 @@ export function inviteCandidates(s: AdminState): Uint8Array[] {
 // Admin API (EL21)
 
 /** IDs of admin.invites.* (PLANUNG EL21). */
-export const ADMIN_INVITE_IDS = { ls: 67, create: 68, remove: 69, root: 74 };
+export const ADMIN_INVITE_IDS = { ls: 67, create: 68, remove: 69, revoke: 70, accept: 73, root: 74 };
 
 function inviteCreateArg(v: Value | undefined): InviteCreate {
 	if (v === null || typeof v !== "object" || Array.isArray(v) || v instanceof Uint8Array) throw bad("argument must be a map");
@@ -389,16 +397,36 @@ function inviteCreateArg(v: Value | undefined): InviteCreate {
 	return c;
 }
 
-/** admin.invites.ls, .create, .remove and .root of a node from node.json. */
-export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVITE_IDS): ServiceMethod[] {
+/** Reads the record `invites/<id>` for an admin method: 400 for a bad ID, 404 if missing. */
+function recordArg(dir: string, id: Value | undefined): InviteRecord | undefined {
+	if (typeof id !== "string" || !INVITE_ID.test(id)) throw bad("id must be 16 lowercase hex characters");
+	let b: Uint8Array;
+	try {
+		b = new Uint8Array(readFileSync(join(dir, INVITE_DIR, id)));
+	} catch {
+		throw callError(CODE.notFound, "unknown invitation");
+	}
+	try {
+		return decodeInviteRecord(b);
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * admin.invites.ls, .create, .remove, .revoke, .accept and .root of a node from node.json.
+ * `dial` is the node's own dialing (D4) for .accept; without it .accept gives 503.
+ */
+export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVITE_IDS, dial?: InviteAcceptor["dial"]): ServiceMethod[] {
 	const dir = dirname(n.path);
 	const nowS = () => Math.floor(Date.now() / 1000);
-	const method = (name: string, id: number, argc: number, usage: string, f: (args: Value[]) => Value): ServiceMethod => ({
+	const method = (name: string, id: number, argc: number | [number, number], usage: string, f: (args: Value[]) => Value | Promise<Value>): ServiceMethod => ({
 		name,
 		id,
 		describe: ADMIN_DESCRIBE[name]!,
 		handler: (c) => {
-			if (c.args.length !== argc) throw bad(usage);
+			const [lo, hi] = typeof argc === "number" ? [argc, argc] : argc;
+			if (c.args.length < lo || c.args.length > hi) throw bad(usage);
 			return f(c.args);
 		},
 	});
@@ -418,24 +446,38 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 			return { id: inviteRecordId(record), text, expires: record.expires };
 		}),
 		method("admin.invites.remove", ids.remove, 1, "[id]", (a) => {
-			const id = a[0];
-			if (typeof id !== "string" || !INVITE_ID.test(id)) throw bad("id must be 16 lowercase hex characters");
-			const path = join(dir, INVITE_DIR, id);
-			let b: Uint8Array;
-			try {
-				b = new Uint8Array(readFileSync(path));
-			} catch {
-				throw callError(CODE.notFound, "unknown invitation");
-			}
-			try {
-				const r = decodeInviteRecord(b);
-				const now = nowS();
-				if (r.redeemed.some((x) => x.until > now)) throw bad("redeemed: revoke it instead");
-			} catch (e) {
-				if (!(e instanceof Error) || e.message !== "invalid invite record") throw e;
-			}
-			rmSync(path, { force: true });
+			const r = recordArg(dir, a[0]);
+			const now = nowS();
+			if (r && r.redeemed.some((x) => x.until > now)) throw bad("redeemed: revoke it instead");
+			rmSync(join(dir, INVITE_DIR, a[0] as string), { force: true });
 			return null;
+		}),
+		method("admin.invites.revoke", ids.revoke, [1, 2], "[id, ? peer-id]", (a) => {
+			const r = recordArg(dir, a[0]);
+			let peer: Uint8Array | undefined;
+			if (a.length > 1) {
+				if (!(a[1] instanceof Uint8Array)) throw bad("peer-id must be bstr");
+				try {
+					parsePeerId(a[1]);
+				} catch {
+					throw bad("not a valid peer ID");
+				}
+				peer = a[1];
+			}
+			if (!r) throw bad("invalid invite record");
+			if (peer && !r.redeemed.some((x) => equalBytes(x.peer, peer))) throw callError(CODE.notFound, "peer did not redeem this invitation");
+			const count = revokeRedemptions(n, r, (x) => !peer || equalBytes(x.peer, peer));
+			storeInviteRecord(dir, r, nowS());
+			return count;
+		}),
+		method("admin.invites.accept", ids.accept, [1, 2], "[invite-text, ? back-groups]", async (a) => {
+			const [text, back] = a;
+			if (typeof text !== "string") throw bad("invite-text must be tstr");
+			// back-groups is for the counter-invitation (EL15, step 4c.5): checked, not used yet
+			if (back !== undefined && (!Array.isArray(back) || !back.every(isName))) throw bad("back-groups must be a list of group names");
+			if (!dial) throw callError(CODE.unreachable, "node cannot dial");
+			const r = await acceptInviteWith({ dial, setup: n }, text);
+			return { peer: r.peer, root: r.rootId, ref: r.ref };
 		}),
 		method("admin.invites.root", ids.root, 0, "[]", () => {
 			const r = n.inviteRoot;
@@ -443,4 +485,248 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 			return r.mldsa ? [r.rootId, r.mldsa.publicKey] : [r.rootId];
 		}),
 	];
+}
+
+// ---------------------------------------------------------------------------
+// Redeeming at A: $invite (EL9–EL12, step 4c.4)
+
+/** Brakes of `$invite` (EL11, SPEC 9.2): fixed, not in `limits`. */
+export const INVITE_LIMITS = {
+	/** failed attempts per IPv4 address, IPv6 /64 or relay peer … */
+	failures: 5,
+	/** … within this window (ms), then 429 until it ends */
+	windowMs: 600_000,
+	/** redemptions at the same time in the node */
+	concurrent: 4,
+	/** attempts per minute in the node */
+	perMinute: 60,
+	/** CBOR size of the arguments without `back` */
+	args: 32,
+	/** with `back` (token, seal and root-pq-key in profile pq) */
+	argsBack: 12_288,
+} as const;
+
+/** The one text of every refusal (EL10): no oracle, the reason is only in the audit log. */
+export const INVITE_REFUSED = "invite";
+/** Text of 429 (EL11). */
+export const INVITE_TOO_MANY = "too many invite attempts";
+
+type Brake = { fails: Map<string, { start: number; n: number }>; running: number; minute: { start: number; n: number } };
+
+/**
+ * Checks the arguments of `$invite` (EL10, EL11): `[code: bstr .size 16, ? back: token-result]`.
+ * The same messages in TS, Go and Rust (11.1).
+ */
+export function inviteArgs(args: Value[]): { code: Uint8Array; back?: TokenBundle } {
+	if (args.length < 1 || args.length > 2) throw bad("[code, ? back]");
+	if (encodeValue(args).length > (args.length > 1 ? INVITE_LIMITS.argsBack : INVITE_LIMITS.args)) throw bad("arguments too large");
+	const code = args[0];
+	if (!(code instanceof Uint8Array) || code.length !== INVITE_CODE_LEN) throw bad(`code must be ${INVITE_CODE_LEN} bytes`);
+	if (args.length === 1) return { code };
+	const back = bundleFromValue(args[1]!);
+	if (!back) throw bad("back must be a token-result");
+	return { code, back };
+}
+
+/**
+ * The handler of `$invite` for a node with `invite` (EL9–EL11, EL13, EL19): order arguments,
+ * brake, code hash, expiry, uses, confirmation, issue. The same peer gets its token again
+ * without a new use while the record exists. Redemptions of one invitation run one after
+ * the other, so of two with `uses: 1` exactly one wins.
+ */
+export function createInviteHook(n: NodeSetup, now: () => number = Date.now): InviteHook {
+	const dir = dirname(n.path);
+	const brake: Brake = { fails: new Map(), running: 0, minute: { start: 0, n: 0 } };
+	const locks = new Map<string, Promise<unknown>>();
+	const log = (peer: PeerId, detail: string) => {
+		if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail });
+	};
+	const tooMany = (peer: PeerId) => {
+		log(peer, "rate");
+		return callError(CODE.tooMany, INVITE_TOO_MANY);
+	};
+	return async ({ peer, from, args }) => {
+		const { code } = inviteArgs(args);
+		const t = now();
+		const f = brake.fails.get(from);
+		if (f && t - f.start >= INVITE_LIMITS.windowMs) brake.fails.delete(from);
+		if ((brake.fails.get(from)?.n ?? 0) >= INVITE_LIMITS.failures) throw tooMany(peer);
+		if (brake.running >= INVITE_LIMITS.concurrent) throw tooMany(peer);
+		if (t - brake.minute.start >= 60_000) brake.minute = { start: t, n: 0 };
+		if (brake.minute.n >= INVITE_LIMITS.perMinute) throw tooMany(peer);
+		brake.minute.n++;
+		const refuse = (reason: string) => {
+			const e = brake.fails.get(from);
+			if (e) e.n++;
+			else brake.fails.set(from, { start: t, n: 1 });
+			log(peer, reason);
+			return callError(CODE.forbidden, INVITE_REFUSED);
+		};
+		const hash = inviteCodeHash(code);
+		const id = toHex(hash.subarray(0, 8));
+		brake.running++;
+		const before = locks.get(id) ?? Promise.resolve();
+		const run = before.then(async () => {
+			const path = join(dir, INVITE_DIR, id);
+			let r: InviteRecord;
+			try {
+				r = decodeInviteRecord(new Uint8Array(readFileSync(path)));
+			} catch {
+				throw refuse("unknown");
+			}
+			if (!timingSafeEqual(r.codeHash, hash)) throw refuse("unknown");
+			const nowS = Math.floor(now() / 1000);
+			const root = n.inviteRoot!;
+			const result = (tok: { token: Uint8Array; seal?: Uint8Array }) => {
+				const bundle: TokenBundle = { token: tok.token, ...(tok.seal ? { seal: tok.seal, rootPqKey: root.mldsa!.publicKey } : {}) };
+				return { value: [root.rootId, bundleValue(bundle)], bundle };
+			};
+			const again = r.redeemed.find((x) => equalBytes(x.peer, peer) && x.until > nowS && x.tokens.length > 0);
+			if (again) {
+				log(peer, `ok ${id}`);
+				return result(again.tokens.at(-1)!);
+			}
+			if (r.expires <= nowS) throw refuse(`expired ${id}`);
+			if (r.uses <= 0) throw refuse(`used ${id}`);
+			// confirmation by a human comes with step 4c.5; until then nobody confirms
+			if (r.flags & INVITE_CONFIRM) throw refuse(`declined ${id}`);
+			const issued = await issueInviteToken(root, { holder: peer, groups: r.groups, ...(r.anywhere ? {} : { node: n.identity.peerId }), validS: r.validS }, nowS);
+			const tok = { token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) };
+			r.uses--;
+			r.redeemed.push({ peer: peer.slice(), time: nowS, sas: inviteSas(code, n.identity.peerId, peer), until: nowS + r.validS, tokens: [tok] });
+			saveInviteRecord(dir, r);
+			log(peer, `ok ${id}`);
+			return result(tok);
+		});
+		const settled = run.catch(() => {});
+		locks.set(id, settled);
+		try {
+			return await run;
+		} finally {
+			brake.running--;
+			if (locks.get(id) === settled) locks.delete(id);
+		}
+	};
+}
+
+function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
+	if (a.length !== b.length) return false;
+	let d = 0;
+	for (let i = 0; i < a.length; i++) d |= a[i]! ^ b[i]!;
+	return d === 0;
+}
+
+/**
+ * Revokes the tokens of the redemptions `which` of a record with the invitation root (EL18):
+ * one entry per token (`seq` after the highest of the root, `until` = expiry of the
+ * redemption), taken over at once, then the redemptions leave the record. Returns the
+ * number of entries.
+ */
+export function revokeRedemptions(n: NodeSetup, r: InviteRecord, which: (x: InviteRedemption) => boolean): number {
+	const root = n.inviteRoot;
+	const store = n.rpc.revocations;
+	if (!root || !store) return 0;
+	let seq = revocationsSince(store, root.rootId, 0).maxSeq ?? 0;
+	let count = 0;
+	for (const x of r.redeemed.filter(which)) {
+		for (const t of x.tokens) {
+			let ids: Uint8Array[];
+			try {
+				ids = tokenRevocationIds(t.token);
+			} catch {
+				continue;
+			}
+			const res = addRevocation(store, signRevocation(root, ++seq, ids[0]!, x.until));
+			if (res.result === "ok") revoke(n.authorizer, [res.revocation!.revocationId]);
+			count++;
+		}
+	}
+	r.redeemed = r.redeemed.filter((x) => !which(x));
+	return count;
+}
+
+/** Writes the record back, or deletes it when it is done (EL19). */
+export function storeInviteRecord(dir: string, r: InviteRecord, nowS: number): void {
+	if (inviteRecordDone(r, nowS)) rmSync(join(dir, INVITE_DIR, inviteRecordId(r)), { force: true });
+	else saveInviteRecord(dir, r);
+}
+
+/** Redemptions of a peer, for admin.privacy.export (EL19): `{id, label, time, until, sas}`. */
+export function inviteRedemptionsOf(dir: string, peer: PeerId): Value[] {
+	const out: Value[] = [];
+	for (const r of loadInviteRecords(dir)) {
+		for (const x of r.redeemed) {
+			if (equalBytes(x.peer, peer)) out.push({ id: inviteRecordId(r), label: r.label, time: x.time, until: x.until, sas: inviteSasText(x.sas) });
+		}
+	}
+	return out;
+}
+
+/**
+ * Deletion for admin.privacy.delete (EL19): the peer's redemptions leave the records,
+ * their tokens are revoked first. Returns `[redemptions, revocations]`.
+ */
+export function forgetInviteRedemptions(n: NodeSetup, peer: PeerId): [number, number] {
+	const dir = dirname(n.path);
+	const nowS = Math.floor(Date.now() / 1000);
+	let found = 0;
+	let revoked = 0;
+	for (const r of loadInviteRecords(dir)) {
+		const k = r.redeemed.filter((x) => equalBytes(x.peer, peer)).length;
+		if (k === 0) continue;
+		found += k;
+		revoked += revokeRedemptions(n, r, (x) => equalBytes(x.peer, peer));
+		storeInviteRecord(dir, r, nowS);
+	}
+	return [found, revoked];
+}
+
+// ---------------------------------------------------------------------------
+// Accepting at B (EL16, step 4c.4)
+
+/** What acceptInvite gives back; `conn` is the connection to A, B is admitted there. */
+export type InviteAccepted = { conn: RpcConn; peer: PeerId; rootId: Uint8Array; ref: Uint8Array; bundle: TokenBundle };
+
+/** What accepting needs of the running node. */
+export type InviteAcceptor = {
+	dial: (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => Promise<RpcConn>;
+	setup: NodeSetup;
+};
+
+/**
+ * Accepts an invitation (EL9, EL16): dials A with the own identity and tokens (D4), calls
+ * `$invite` with the code, checks the token (precheck, signature with the key from the
+ * root ID, seal in profile pq, holder = own peer ID) and keeps it in `held/` with
+ * `held/<token-ref>.root`. Errors of A come back unchanged (`403 invite`, `429`, `404`).
+ */
+export async function acceptInviteWith(o: InviteAcceptor, text: string, signal?: AbortSignal): Promise<InviteAccepted> {
+	let inv: Invite;
+	try {
+		inv = parseInvite(text);
+	} catch (e) {
+		throw bad(e instanceof Error ? e.message : "invalid invite");
+	}
+	const n = o.setup;
+	if (inv.net !== undefined && inv.net !== n.handshake.appKey) throw bad("invitation for another network");
+	let conn: RpcConn;
+	try {
+		conn = await o.dial(inv.peerId, inv.addrs, signal);
+	} catch {
+		throw callError(CODE.unreachable, "inviting node unreachable");
+	}
+	const v = await invoke(conn, METHOD.invite, [inv.code], signal);
+	const answer = Array.isArray(v) && (v.length === 2 || v.length === 3) && v[0] instanceof Uint8Array ? v : undefined;
+	const rootId = answer?.[0] as Uint8Array | undefined;
+	const bundle = answer ? bundleFromValue(answer[1]!) : undefined;
+	let rootOk = false;
+	try {
+		if (rootId) rootOk = equalBytes(parseRootIdText(rootIdText(rootId)), rootId);
+	} catch {
+		rootOk = false;
+	}
+	if (!rootId || !bundle || !rootOk) throw callError(CODE.internal, "invalid answer to $invite");
+	const res = checkForeignToken(n.authorizer, rootId, n.identity.peerId, bundle);
+	if (res !== "ok") throw callError(CODE.internal, `token of the invitation rejected: ${res}`);
+	const ref = keepForeignToken(n, rootId, bundle);
+	return { conn, peer: inv.peerId, rootId, ref, bundle };
 }

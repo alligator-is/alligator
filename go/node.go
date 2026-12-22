@@ -1,6 +1,7 @@
 package alligator
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -95,6 +96,23 @@ func saveHeld(dir string, b TokenBundle) error {
 		return err
 	}
 	return writeAtomic(filepath.Join(dir, hex.EncodeToString(TokenRef(b.Token))), raw)
+}
+
+// keepForeignToken keeps an own token of a foreign root in held/ with the companion file
+// held/<token-ref>.root (root ID in text form, PLANUNG EL16); returns its ref. Under n.mu.
+func keepForeignToken(n *NodeSetup, rootID []byte, b TokenBundle) ([]byte, error) {
+	ref := TokenRef(b.Token)
+	dir := HeldDir(n.Path)
+	if !slices.ContainsFunc(n.held, func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) }) {
+		if err := saveHeld(dir, b); err != nil {
+			return nil, err
+		}
+		n.held = append(n.held, b)
+	}
+	if err := writeAtomic(filepath.Join(dir, hex.EncodeToString(ref)+".root"), []byte(RootIDText(rootID)+"\n")); err != nil {
+		return nil, err
+	}
+	return ref, nil
 }
 
 // writeAtomic writes via a temporary file and rename.
@@ -208,7 +226,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		}
 	}
 	lookup := NewLookup(id, NewAddressBook(0), announce, 0)
-	return &NodeSetup{
+	setup := &NodeSetup{
 		Invite:     c.Invite,
 		InviteRoot: inviteRoot,
 		Identity:   id,
@@ -233,5 +251,10 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		Authorizer: az,
 		access:     slices.Clone(n.Access),
 		held:       held,
-	}, nil
+	}
+	// $invite only on nodes with invite (PLANUNG EL9)
+	if c.Invite != nil && inviteRoot != nil {
+		setup.RPC.Invite = NewInviteHook(setup, time.Now)
+	}
+	return setup, nil
 }

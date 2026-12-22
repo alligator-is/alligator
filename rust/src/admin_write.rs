@@ -506,11 +506,29 @@ fn tokens_ls(_: &Ctx, n: &NodeAdmin, c: &Call) -> R {
 }
 
 fn tokens_put(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
-    args(c, 1, "[token-text]")?;
+    if c.args.is_empty() || c.args.len() > 2 {
+        return Err(bad("[token-text, ? root-id]"));
+    }
     let Some(Value::Text(t)) = c.args.first() else {
         return Err(bad("token-text must be tstr"));
     };
     let b = parse_token_text(t).ok_or_else(|| bad("text form of the token invalid"))?;
+    if c.args.len() == 2 {
+        // a token of a root this node does not trust (PLANUNG EL16)
+        let root_id = root_arg(c.args.get(1))?;
+        let r = crate::authorizer::check_foreign_token(
+            &x.access.authorizer.lock().unwrap(),
+            &root_id,
+            &x.peer,
+            &b,
+        );
+        if r != AddResult::Ok {
+            return Err(bad(&format!("token rejected: {}", r.code())));
+        }
+        let tref = crate::node::keep_foreign_token(&x.path, n, &root_id, &b)
+            .map_err(|e| internal(&e.to_string()))?;
+        return Ok(Value::Bytes(tref));
+    }
     let r = check_token(&x.access.authorizer.lock().unwrap(), &x.peer, &b);
     if r != AddResult::Ok {
         return Err(bad(&format!("token rejected: {}", r.code())));
@@ -533,7 +551,8 @@ fn tokens_remove(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     };
     n.held.remove(i);
     let hex: String = r.iter().map(|b| format!("{b:02x}")).collect();
-    let _ = std::fs::remove_file(held_dir(&x.path).join(hex));
+    let _ = std::fs::remove_file(held_dir(&x.path).join(&hex));
+    let _ = std::fs::remove_file(held_dir(&x.path).join(format!("{hex}.root")));
     Ok(Value::Null)
 }
 

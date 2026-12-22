@@ -10,7 +10,7 @@
 use crate::Hello;
 use crate::cbor::Value;
 use crate::identity::{PeerId, parse_peer_id};
-use crate::limits::{NodeShared, serve_conn};
+use crate::limits::{NodeShared, serve_conn_relayed};
 use crate::manifest::{KIND_DUPLEX, KIND_OUTPUT};
 use crate::noise::HandshakeConfig;
 use crate::rpc::{
@@ -431,7 +431,7 @@ pub fn relay_listen(
             let (relay, node) = (relay.clone(), node.clone());
             tokio::spawn(async move {
                 if let Ok(s) = open_stream_name(&relay, "node.relay.accept", vec![id]).await {
-                    serve_conn(&node, relay_stream(s), None);
+                    serve_conn_relayed(&node, relay_stream(s), relay.peer.as_ref());
                 }
             });
         }

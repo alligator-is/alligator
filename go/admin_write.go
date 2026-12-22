@@ -472,7 +472,10 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			}
 			return out, nil
 		}),
-		call("admin.tokens.put", ids.TokensPut, 1, "[token-text]", func(a []any) (any, error) {
+		call("admin.tokens.put", ids.TokensPut, -1, "[token-text, ? root-id]", func(a []any) (any, error) {
+			if len(a) < 1 || len(a) > 2 {
+				return nil, badRequest("[token-text, ? root-id]")
+			}
 			text, ok := a[0].(string)
 			if !ok {
 				return nil, badRequest("token-text must be tstr")
@@ -480,6 +483,17 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			b, err := ParseTokenText(text)
 			if err != nil {
 				return nil, badRequest("text form of the token invalid")
+			}
+			if len(a) == 2 {
+				// a token of a root this node does not trust (PLANUNG EL16)
+				rootID, err := rootArg(a[1])
+				if err != nil {
+					return nil, err
+				}
+				if r := CheckForeignToken(az, rootID, []byte(n.Identity.PeerID), b); r != "ok" {
+					return nil, badRequest("token rejected: %s", r)
+				}
+				return keepForeignToken(n, rootID, b)
 			}
 			if r := CheckToken(az, []byte(n.Identity.PeerID), b); r != "ok" {
 				return nil, badRequest("token rejected: %s", r)
@@ -504,6 +518,7 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			}
 			n.held = slices.Delete(slices.Clone(n.held), i, i+1)
 			os.Remove(filepath.Join(HeldDir(n.Path), fmt.Sprintf("%x", ref)))
+			os.Remove(filepath.Join(HeldDir(n.Path), fmt.Sprintf("%x.root", ref)))
 			return nil, nil
 		}),
 		call("admin.revocations.put", ids.RevocationsPut, 1, "[entry]", func(a []any) (any, error) {

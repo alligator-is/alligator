@@ -76,6 +76,42 @@ pub async fn node_dial(
         .ok_or(crate::multiaddr::DialError::Transport(
             crate::transport::TransportError::Connection,
         ))?;
+    parts_dial(p, peer, addrs).await
+}
+
+/// Accepts an invitation (PLANUNG EL9, EL16): the node dials the inviting node like
+/// `node_dial`, redeems the code with `$invite`, checks the token and keeps it in `held/`
+/// with `held/<token-ref>.root`. The returned connection is admitted at once (EL12).
+pub async fn accept_invite(
+    n: &RunningNode,
+    text: &str,
+) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
+    let Some(p) = n.parts.clone() else {
+        return Err(crate::rpc::call_error(
+            crate::rpc::CODE_UNREACHABLE,
+            Some("node cannot dial"),
+        ));
+    };
+    crate::invites::accept_invite_with(&p.setup.clone(), &parts_dialer(p), text).await
+}
+
+/// `node_dial` as the dialing of `admin.invites.accept`.
+fn parts_dialer(p: Arc<crate::punch::NodeParts>) -> crate::invites::InviteDial {
+    Arc::new(move |peer, addrs| {
+        let p = p.clone();
+        Box::pin(async move {
+            parts_dial(&p, &peer, &addrs)
+                .await
+                .map_err(|e| format!("{e:?}"))
+        })
+    })
+}
+
+async fn parts_dial(
+    p: &crate::punch::NodeParts,
+    peer: &PeerId,
+    addrs: &[Vec<u8>],
+) -> Result<RpcConn, crate::multiaddr::DialError> {
     let hello = crate::punch::own_hello(p);
     let cfg = crate::HandshakeConfig {
         remote: Some(peer),
@@ -140,10 +176,21 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     methods.extend(admin_methods(&admin, ADMIN_IDS));
     methods.extend(admin_write_methods(&setup, ADMIN_WRITE_IDS));
     methods.extend(admin_privacy_methods(&setup, &admin, ADMIN_PRIVACY_IDS));
+    // .accept dials with the node's parts, which exist only after the service (D4)
+    let parts_cell: Arc<std::sync::OnceLock<Arc<crate::punch::NodeParts>>> = Arc::default();
+    let cell = parts_cell.clone();
+    let dial: crate::invites::InviteDial = Arc::new(move |peer, addrs| {
+        let p = cell.get().cloned();
+        Box::pin(async move {
+            let p = p.ok_or("node not started")?;
+            parts_dialer(p)(peer, addrs).await
+        })
+    });
     methods.extend(crate::invites::admin_invite_methods(
         &setup,
         &admin,
         crate::invites::ADMIN_INVITE_IDS,
+        Some(dial),
     ));
     if c.load {
         // load reports only on request of the node (13.5, 14.2)
@@ -267,6 +314,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         if let Some(p) = &punch {
             let _ = p.node.set(parts.clone());
         }
+        let _ = parts_cell.set(parts.clone());
         n.parts = Some(parts);
         // reachability (13.2, PLANUNG E1–E5): only with connections, otherwise 0 bytes
         let bound: Vec<std::net::SocketAddr> = n

@@ -40,6 +40,8 @@ pub struct PrivacyCtx {
     pub audit: Arc<Mutex<AuditLog>>,
     pub keys: &'static KeyCache,
     pub admin: Arc<AdminState>,
+    /// Records of invitations (EL19).
+    pub invites: crate::invites::InviteShared,
 }
 
 fn text(s: &str) -> Value {
@@ -104,13 +106,19 @@ pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Value {
         (text("log"), Value::Array(log)),
         (text("connections"), Value::Array(conns_of(x, peer))),
         (text("keys"), Value::Array(keys)),
+        (
+            text("invites"),
+            crate::invites::invite_redemptions_of(&x.invites, peer),
+        ),
     ])
 }
 
 /// Erasure: tokens (store and authorizer) and the static key go immediately.
 /// Until the end of their retention period (14.3), the audit log entries and the revocations
 /// concerning the peer's tokens remain; open connections remain, but without tokens.
-pub fn privacy_delete(x: &PrivacyCtx, peer: &[u8]) -> Value {
+pub fn privacy_delete(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
+    // first, so the revocations of their tokens count below
+    let invites = crate::invites::forget_invite_redemptions(&x.invites, peer)?;
     let tokens = tokens_of(x, peer);
     let revoked: HashSet<Vec<u8>> = revoked_ids(&x.revocations.lock().unwrap())
         .into_iter()
@@ -137,12 +145,13 @@ pub fn privacy_delete(x: &PrivacyCtx, peer: &[u8]) -> Value {
         Some(t) => int(t + AUDIT_KEEP_MS),
         None => Value::Null,
     };
-    Value::Map(vec![
+    Ok(Value::Map(vec![
         (
             text("deleted"),
             Value::Map(vec![
                 (text("tokens"), int(deleted as i64)),
                 (text("keys"), int(key as i64)),
+                (text("invites"), int(invites as i64)),
             ]),
         ),
         (
@@ -154,7 +163,7 @@ pub fn privacy_delete(x: &PrivacyCtx, peer: &[u8]) -> Value {
                 (text("connections"), int(conns_of(x, peer).len() as i64)),
             ]),
         ),
-    ])
+    ]))
 }
 
 fn peer_arg(c: &Call) -> Result<Vec<u8>, CallError> {
@@ -177,21 +186,24 @@ pub fn admin_privacy_methods(
         audit: n.audit.clone(),
         keys: key_cache_of(&n.handshake),
         admin: s.clone(),
+        invites: crate::invites::invite_shared(n),
     });
-    let method = |name: &str, id: u64, f: fn(&PrivacyCtx, &[u8]) -> Value| {
+    let method = |name: &str, id: u64, f: fn(&PrivacyCtx, &[u8]) -> Result<Value, CallError>| {
         let x = x.clone();
         ServiceMethod {
             name: name.into(),
             id,
             handler: handler(move |c: Call| {
                 let x = x.clone();
-                async move { Ok(f(&x, &peer_arg(&c)?)) }
+                async move { f(&x, &peer_arg(&c)?) }
             }),
             describe: crate::schema::admin_describe(name),
         }
     };
     vec![
-        method("admin.privacy.export", ids.export, privacy_export),
+        method("admin.privacy.export", ids.export, |x, p| {
+            Ok(privacy_export(x, p))
+        }),
         method("admin.privacy.delete", ids.delete, privacy_delete),
     ]
 }

@@ -54,6 +54,10 @@ pub struct NodeSetup {
     /// `invite` from node.json and the invitation root (EL2, EL4); both `None` without invite.
     pub invite: Option<crate::config::InviteConfig>,
     pub invite_root: Option<crate::issue::Root>,
+    /// Answers `$invite` (EL9); `Some` only with `invite`.
+    pub invite_hook: Option<crate::rpc::InviteHook>,
+    /// Records in `invites/` change under this lock (redeeming, revoking, deleting).
+    pub invite_lock: Arc<Mutex<()>>,
 }
 
 /// Local group rights and own tokens as holder (`held/`); the tokens go via
@@ -99,6 +103,25 @@ pub fn load_held(dir: &Path) -> std::io::Result<Vec<TokenBundle>> {
 pub fn save_held(dir: &Path, b: &TokenBundle) -> std::io::Result<()> {
     let raw = encode_value(&bundle_value(b)).map_err(|_| std::io::Error::other("CBOR"))?;
     write_atomic(&dir.join(hex(&token_ref(&b.token))), &raw)
+}
+
+/// Keeps an own token of a foreign root in `held/` with the companion file
+/// `held/<token-ref>.root` (root ID in text form, PLANUNG EL16); returns its ref.
+pub fn keep_foreign_token(
+    path: &Path,
+    n: &mut NodeAdmin,
+    root_id: &[u8],
+    b: &TokenBundle,
+) -> std::io::Result<Vec<u8>> {
+    let r = token_ref(&b.token);
+    let dir = held_dir(path);
+    if !n.held.iter().any(|h| token_ref(&h.token) == r) {
+        save_held(&dir, b)?;
+        n.held.push(b.clone());
+    }
+    let text = crate::roots::root_id_text(root_id) + "\n";
+    write_atomic(&dir.join(format!("{}.root", hex(&r))), text.as_bytes())?;
+    Ok(r)
 }
 
 /// Writes via a temporary file and rename.
@@ -216,7 +239,9 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     let held = load_held(&held_dir(&n.path)).map_err(|e| e.to_string())?;
     let idle = l("idleTimeoutS");
     let handler = l("handlerTimeoutS");
-    Ok(NodeSetup {
+    let mut setup = NodeSetup {
+        invite_hook: None,
+        invite_lock: Arc::new(Mutex::new(())),
         invite: c.invite.clone(),
         invite_root,
         identity,
@@ -273,7 +298,12 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
             held,
             roots,
         })),
-    })
+    };
+    // $invite only on nodes with invite (PLANUNG EL9)
+    if setup.invite.is_some() && setup.invite_root.is_some() {
+        setup.invite_hook = Some(crate::invites::create_invite_hook(&setup));
+    }
+    Ok(setup)
 }
 
 /// Settings of a connection for `NodeConfig::rpc`.
@@ -288,6 +318,7 @@ pub fn node_rpc_config(n: &NodeSetup) -> RpcConfig {
         idle_timeout: n.idle_timeout,
         handler_timeout: n.handler_timeout,
         tokens: n.admin.lock().unwrap().held.clone(),
+        invite: n.invite_hook.clone(),
         ..RpcConfig::default()
     }
 }

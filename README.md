@@ -405,4 +405,10 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `node.json` hat der Knoten einen eigenen Einladungs-Root (`invites/root.seed`), der nur
   diese Gruppen vergeben kann. `admin.invites.create` erstellt eine Einladung `ali1…`
   und speichert nur den Hash des Codes, `admin.invites.ls`, `.remove` und `.root`
-  verwalten sie. Das Einlösen folgt in 4c.4. SPEC 0.83.
+  verwalten sie. SPEC 0.83.
+- Einladungen einlösen (Phase 4c): B ruft bei A die Protokoll-Methode `$invite` (ID 7)
+  mit dem Code auf, auch vor der Zulassung, und ist danach sofort zugelassen. Jede
+  Ablehnung heißt nur `403 invite`, falsche Codes bremst A pro IP. B prüft das Token
+  selbst und legt es mit `held/<ref>.root` ab (`acceptInvite` bzw. `admin.invites.accept`).
+  `admin.invites.revoke` widerruft Einlösungen; Auskunft und Löschung zeigen bzw.
+  entfernen sie. Getestet in allen 9 Sprachpaaren und beiden Profilen. SPEC 0.84.

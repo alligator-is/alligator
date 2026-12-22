@@ -402,6 +402,45 @@ func CheckToken(az *Authorizer, peer []byte, t TokenBundle) string {
 	return "ok"
 }
 
+// CheckForeignToken checks an own token of a root this node does not trust (PLANUNG EL16):
+// precheck, Ed25519 signature with the key from rootID, in profile pq the root's ML-DSA key
+// from the bundle against the hash in the root ID and the seal, holder = peer. The authorizer
+// learns no root.
+func CheckForeignToken(az *Authorizer, rootID, peer []byte, t TokenBundle) string {
+	if _, err := TokenPrecheck(t.Token, TokenLimits{MaxSize: az.limits.TokenSize, MaxBlocks: az.limits.TokenBlocks}); err != nil {
+		for code, e := range map[string]error{"size": ErrTokenSize, "blocks": ErrTokenBlocks, "version": ErrTokenVersion} {
+			if errors.Is(err, e) {
+				return "precheck:" + code
+			}
+		}
+		return "precheck:format"
+	}
+	if _, err := ParseRootID(rootID); err != nil || (az.profile == ProfilePQ && RootIDProfile(rootID) != "pq") {
+		return "root"
+	}
+	tok, err := biscuit.Unmarshal(t.Token)
+	if err != nil {
+		return "root"
+	}
+	if _, err := tok.Authorizer(newAzRoot(rootID, nil).key); err != nil {
+		return "root"
+	}
+	if az.profile == ProfilePQ {
+		ids := tok.RevocationIds()
+		if t.Seal == nil || t.RootPQKey == nil || len(ids) == 0 || !VerifySeal(rootID, t.RootPQKey, ids[0], t.Seal) {
+			return "seal"
+		}
+	}
+	holders, err := TokenHolders(t.Token)
+	if err != nil {
+		return "precheck:format"
+	}
+	if !slices.ContainsFunc(holders, func(h []byte) bool { return bytes.Equal(h, peer) }) {
+		return "holder"
+	}
+	return "ok"
+}
+
 func (az *Authorizer) verifyToken(peer []byte, t TokenBundle, list []*storedToken) (*storedToken, string) {
 	if _, err := TokenPrecheck(t.Token, TokenLimits{MaxSize: az.limits.TokenSize, MaxBlocks: az.limits.TokenBlocks}); err != nil {
 		for code, e := range map[string]error{"size": ErrTokenSize, "blocks": ErrTokenBlocks, "version": ErrTokenVersion} {

@@ -325,6 +325,48 @@ pub fn check_token(az: &Authorizer, peer: &[u8], t: &TokenBundle) -> AddResult {
     }
 }
 
+/// Checks an own token of a root this node does not trust (PLANUNG EL16): precheck, Ed25519
+/// signature with the key from `root_id`, in profile `pq` the root's ML-DSA key from the
+/// bundle against the hash in the root ID and the seal, holder = `peer`. The authorizer
+/// learns no root.
+pub fn check_foreign_token(
+    az: &Authorizer,
+    root_id: &[u8],
+    peer: &[u8],
+    t: &TokenBundle,
+) -> AddResult {
+    let limits = TokenLimits {
+        max_size: az.limits.token_size,
+        max_blocks: az.limits.token_blocks,
+    };
+    if let Err(e) = token_precheck(&t.token, limits) {
+        return AddResult::Precheck(e);
+    }
+    let Some(root) = az_root(root_id) else {
+        return AddResult::Root;
+    };
+    if az.profile == Profile::Pq && root_id_profile(&root.id) != "pq" {
+        return AddResult::Root;
+    }
+    let Ok(biscuit) = Biscuit::from(&t.token, root.key) else {
+        return AddResult::Root;
+    };
+    if az.profile == Profile::Pq {
+        let ids = biscuit.revocation_identifiers();
+        let (Some(seal), Some(key), Some(id0)) = (&t.seal, &t.root_pq_key, ids.first()) else {
+            return AddResult::Seal;
+        };
+        if !verify_seal(&root.id, key, id0, seal) {
+            return AddResult::Seal;
+        }
+    }
+    match token_holders(&t.token) {
+        Ok(h) if h.iter().any(|h| h == peer) => AddResult::Ok,
+        Ok(_) => AddResult::Holder,
+        Err(_) => AddResult::Precheck(TokenError::Format),
+    }
+}
+
 fn verify_token(
     az: &Authorizer,
     peer: &[u8],

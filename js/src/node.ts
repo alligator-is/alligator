@@ -11,11 +11,11 @@ import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue, createAccess, createTokenStore } from "./access.ts";
 import { createAuditLog, startAuditTimer } from "./audit.ts";
 import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, tokenRef, type TokenBundle } from "./authorizer.ts";
-import { fromHex, toHex } from "./bytes.ts";
+import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, type InviteConfig, listenHostPort, type LoadedNode } from "./config.ts";
-import { loadInviteRoot } from "./invites.ts";
-import type { Root } from "./roots.ts";
+import { createInviteHook, loadInviteRoot } from "./invites.ts";
+import { type Root, rootIdText } from "./roots.ts";
 import { createIdentity, type Identity } from "./identity.ts";
 import type { Limits } from "./limits.ts";
 import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
@@ -81,6 +81,18 @@ export function saveHeld(dir: string, b: TokenBundle): void {
 
 export function removeHeld(dir: string, ref: Uint8Array): void {
 	rmSync(join(dir, toHex(ref)), { force: true });
+	rmSync(join(dir, `${toHex(ref)}.root`), { force: true });
+}
+
+/**
+ * Companion file `held/<token-ref>.root` with the root ID in text form (11.2): the token
+ * belongs to a root this node does not trust, e.g. the invitation root of another node (EL16).
+ */
+export function saveHeldRoot(dir: string, ref: Uint8Array, rootId: Uint8Array): void {
+	mkdirSync(dir, { recursive: true });
+	const file = join(dir, `${toHex(ref)}.root`);
+	writeFileSync(file + ".tmp", rootIdText(rootId) + "\n", { mode: 0o600 });
+	renameSync(file + ".tmp", file);
 }
 
 /**
@@ -129,7 +141,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)
 	const announce = c.announce ? c.announce.map(parseMultiaddr) : publishableAddrs(c.listen.map(parseMultiaddr));
 	const lookup = createLookup(identity, createAddressBook(), announce);
-	return {
+	const setup: NodeSetup = {
 		identity,
 		handshake: { profile: c.profile, appKey: c.appKey, seed: n.seed },
 		limits: { total: l.connections, perPeer: l.connectionsPerPeer, perIp: l.connectionsPerIp, handshakes: l.handshakes, handshakeRate: l.handshakeRate },
@@ -154,4 +166,19 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 		invite: c.invite,
 		inviteRoot,
 	};
+	// $invite only on nodes with invite (PLANUNG EL9)
+	if (c.invite && inviteRoot) setup.rpc.invite = createInviteHook(setup);
+	return setup;
+}
+
+/** Keeps an own token of a foreign root in `held/` with `.root` (EL16); returns its ref. */
+export function keepForeignToken(n: NodeSetup, rootId: Uint8Array, b: TokenBundle): Uint8Array {
+	const ref = tokenRef(b.token);
+	const dir = heldDir(n.path);
+	if (!n.held.some((x) => equalBytes(tokenRef(x.token), ref))) {
+		saveHeld(dir, b);
+		n.held.push(b);
+	}
+	saveHeldRoot(dir, ref, rootId);
+	return ref;
 }

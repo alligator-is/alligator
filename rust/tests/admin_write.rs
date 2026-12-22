@@ -137,7 +137,7 @@ async fn start(dir: &Path) -> Node {
     ];
     methods.extend(admin_write_methods(&n, ADMIN_WRITE_IDS));
     let admin = create_admin(n.identity.peer_id.clone(), Profile::Classic, 0, None);
-    methods.extend(admin_invite_methods(&n, &admin, ADMIN_INVITE_IDS));
+    methods.extend(admin_invite_methods(&n, &admin, ADMIN_INVITE_IDS, None));
     let svc = create_service(methods).unwrap();
     let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = ln.local_addr().unwrap().to_string();

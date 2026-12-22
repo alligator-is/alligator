@@ -250,6 +250,31 @@ const LOCAL_IP: IpAddr = IpAddr::V6(Ipv6Addr::UNSPECIFIED);
 /// One accepted connection: limits from 9.2, HELLOs, call layer. `addr` is `None`
 /// for the local transport (no IP in the audit log).
 pub fn serve_conn(node: &NodeShared, stream: BoxStream, addr: Option<SocketAddr>) {
+    // over the network the IP is the key of the brake of $invite (EL11); local: none
+    let from = addr.map(|a| {
+        ip_key(a.ip())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    });
+    serve_conn_from(node, stream, addr, from)
+}
+
+/// A connection over a relay (13.3): no IP; the brake of `$invite` counts per relay peer
+/// (EL11).
+pub fn serve_conn_relayed(node: &NodeShared, stream: BoxStream, relay: Option<&PeerId>) {
+    let key = relay.map_or(String::new(), |p| {
+        p.0.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    });
+    serve_conn_from(node, stream, None, Some(format!("relay:{key}")))
+}
+
+fn serve_conn_from(
+    node: &NodeShared,
+    stream: BoxStream,
+    addr: Option<SocketAddr>,
+    invite_from: Option<String>,
+) {
     let NodeShared {
         gate: g,
         cfg,
@@ -315,7 +340,9 @@ pub fn serve_conn(node: &NodeShared, stream: BoxStream, addr: Option<SocketAddr>
             release_conn(&g, &mut a);
             return;
         };
-        let c = serve_rpc(sc, Some(service), (cfg.rpc)());
+        let mut rc = (cfg.rpc)();
+        rc.invite_from = invite_from;
+        let c = serve_rpc(sc, Some(service), rc);
         if let Some(f) = &cfg.on_conn {
             f(c.clone());
         }

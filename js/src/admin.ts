@@ -12,12 +12,12 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hwValue } from "./balance.ts";
 import { canonicalIp, type AuditEntry, auditEntryValue, type AuditLog, watchAudit } from "./audit.ts";
-import { addRoot, checkToken, removeRoot, revoke, setAccess, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { addRoot, checkForeignToken, checkToken, removeRoot, revoke, setAccess, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
 import { type AccessFact, accessCode, checkNodeConfig, MAX_ROOT_GROUPS, type NodeConfigFile, rootEntryGroups, rootEntryId } from "./config.ts";
-import { heldDir, type NodeSetup, removeHeld, saveHeld } from "./node.ts";
+import { heldDir, keepForeignToken, type NodeSetup, removeHeld, saveHeld } from "./node.ts";
 import { addRevocation, addRevocationRoot, removeRevocationRoot } from "./revocations.ts";
 import { NAME_PATTERN, parseRootIdText, parseTokenText, rootIdText } from "./roots.ts";
 import { INVITE_EXPIRES_S, INVITE_VALID_S, MAX_INVITE_GROUPS, MAX_INVITE_LABEL, MAX_INVITE_USES } from "./invite.ts";
@@ -186,7 +186,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.groups.set": { desc: "set a group (replaces it completely)", args: tuple(strS("name"), strs("methods"), strs("prefixes")), result: NULL },
 	"admin.groups.remove": { desc: "remove a group", args: tuple(strS("name")), result: NULL },
 	"admin.tokens.ls": { desc: "own tokens (token-refs)", args: tuple(), result: { t: "array", items: { t: "bytes" } } },
-	"admin.tokens.put": { desc: "add an own token in text form", args: tuple(strS("token-text")), result: { t: "bytes" } },
+	"admin.tokens.put": { desc: "add an own token in text form; with root-id also of a root this node does not trust", args: tuple(strS("token-text"), bytesS("root-id", true)), result: { t: "bytes" } },
 	"admin.tokens.remove": { desc: "remove an own token", args: tuple(bytesS("token-ref")), result: NULL },
 	"admin.revocations.put": { desc: "add a revocation", args: tuple(bytesS("entry")), result: NULL },
 	"admin.privacy.export": { desc: "export: everything the node stores about this peer ID", args: tuple(bytesS("peer-id")), result: { t: "map" } },
@@ -199,6 +199,12 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 		result: { t: "struct", fields: { id: { t: "str" }, text: { t: "str" }, expires: { t: "uint" } } },
 	},
 	"admin.invites.remove": { desc: "remove an open invitation", args: tuple(strS("id")), result: NULL },
+	"admin.invites.revoke": { desc: "revoke the tokens of an invitation, of all or one peer", args: tuple(strS("id"), bytesS("peer-id", true)), result: { t: "uint" } },
+	"admin.invites.accept": {
+		desc: "redeem an invitation of another node; the token goes to held/",
+		args: tuple(strS("invite-text"), { t: "array", items: { t: "str" }, max: MAX_INVITE_GROUPS, opt: true, desc: "back-groups" }),
+		result: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, ref: { t: "bytes" } } },
+	},
 	"admin.invites.root": { desc: "invitation root for other nodes", args: tuple(), result: tuple(bytesS("root-id"), bytesS("root-pq-key", true)) },
 	"admin.config.set": {
 		desc: "change settings; takes effect after restart",
@@ -529,13 +535,26 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 			describe: ADMIN_DESCRIBE["admin.tokens.put"]!,
 			id: ids.tokensPut,
 			handler: (c) => {
-				const [t] = args(c, 1, "[token-text]");
+				if (c.args.length < 1 || c.args.length > 2) throw bad("[token-text, ? root-id]");
+				const [t, rootArg] = c.args;
 				if (typeof t !== "string") throw bad("token-text must be tstr");
 				let b: TokenBundle;
 				try {
 					b = parseTokenText(t);
 				} catch {
 					throw bad("text form of the token invalid");
+				}
+				if (rootArg !== undefined) {
+					// a token of a root this node does not trust (PLANUNG EL16)
+					const rootId = bytesArg(rootArg, "root-id");
+					try {
+						parseRootIdText(rootIdText(rootId));
+					} catch {
+						throw bad("not a valid root ID");
+					}
+					const r = checkForeignToken(az, rootId, n.identity.peerId, b);
+					if (r !== "ok") throw bad(`token rejected: ${r}`);
+					return keepForeignToken(n, rootId, b);
 				}
 				const r = checkToken(az, n.identity.peerId, b);
 				if (r !== "ok") throw bad(`token rejected: ${r}`);

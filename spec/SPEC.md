@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.83)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.84)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -322,6 +322,32 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     `check if node(hex:A);` mit der Peer-ID des Einladenden. Nach dem Ausstellen die
     Vorprüfung (8.2), im Profil `pq` das Siegel (8.11). Widerrufe signiert der Knoten mit
     dem Einladungs-Root selbst (8.8, im Profil `pq` beide Signaturen).
+  - **Einlösen** (seit 0.84, PLANUNG EL9–EL12, IE1–IE6): B verbindet sich mit A (wie D4,
+    im Profil `pq` beim ersten Kontakt mit Abruf des statischen Schlüssels, 4.1) und ruft
+    `$invite [code]` (7.1) auf, auch vor der Zulassung. A prüft in dieser Reihenfolge:
+    Argumente (`400`), Bremsen (9.2, `429`), `code-hash` nachschlagen und in konstanter
+    Zeit vergleichen, Frist, Nutzungen, Bestätigung. Jede Ablehnung ist `ERROR 403` mit dem
+    Text `invite`; den Grund nennt nur das Audit-Log (9.3). Eine Einladung mit `confirm`
+    lehnt A ab, bis die Bestätigung umgesetzt ist (PLANUNG 4c.5). Sonst stellt A das Token
+    aus, zählt eine Nutzung ab, trägt die Einlösung (Peer-ID, Zeit, Vergleichszahl,
+    `until`, Token) in den Datensatz ein und antwortet `[root-id, token-result]`. Zwei
+    gleichzeitige Einlösungen derselben Einladung schließen sich aus. Ruft dieselbe
+    Peer-ID erneut auf, solange ihre Einlösung im Datensatz steht und nicht abgelaufen ist,
+    bekommt sie ihr letztes Token ohne neue Nutzung zurück, auch nach Frist oder letzter
+    Nutzung (abgebrochene Verbindung). Das neue Token gilt sofort als vorgelegt (8.7):
+    A legt es in seinen Speicher, und B ist zugelassen. Während `$invite` läuft, ruht die
+    Frist der Zulassung (8.10). Der Code steht nie im HELLO.
+  - **Annehmen** bei B (seit 0.84, PLANUNG EL16, IE7–IE9; `acceptInvite` /
+    `AcceptInvite` / `accept_invite`, `admin.invites.accept`): Text lesen, `net` mit dem
+    eigenen `appKey` vergleichen, A wählen, `$invite`, dann prüft B das Token selbst:
+    Vorprüfung (8.2), Ed25519-Signatur mit dem Schlüssel aus der Root-ID, im Profil `pq`
+    `root-pq-key` gegen den Hash in der Root-ID und das Siegel, `holder` = eigene Peer-ID.
+    B legt es in `held/` mit der Begleitdatei `held/<token-ref>.root` (11.4). Der
+    Authorizer von B lernt den Einladungs-Root nicht: Das Token erlaubt bei B nichts.
+  - **Widerruf** einer Einlösung (seit 0.84, `admin.invites.revoke`, PLANUNG EL18, IE10):
+    je Token ein Eintrag mit dem Einladungs-Root (`seq` nach dem höchsten bekannten,
+    `until` der Einlösung), sofort in Speicher und Authorizer, auch für offene
+    Verbindungen; danach fällt die Einlösung aus dem Datensatz.
   - Vektoren: `records` und `invalid_records` in `vectors/invite.json`.
 - **Netzschlüssel** für verdeckte Discovery: `k_net = BLAKE2s-256(key =
   "alligator/2 net", UTF-8(appKey))`. Er schützt nur, solange der `appKey` geheim ist.
@@ -1005,7 +1031,8 @@ darum auch sanft schließen können (`closeRpcGracefully` / `CloseRPCGracefully`
 - Namen und IDs MÜSSEN eindeutig sein. Ein Name ist nicht leer, gültiges UTF-8 und
   beginnt nicht mit `$` (7.1). Namen SOLLEN nur aus ASCII-Buchstaben (`A–Z`, `a–z`),
   Ziffern (`0–9`) und den Zeichen `_ . : / -` bestehen und höchstens 128 Byte lang sein; nur solche Namen lassen
-  sich mit Tokens einzeln freigeben (8.3). IDs liegen zwischen 8 und 2^53 − 1. Der Empfänger MUSS
+  sich mit Tokens einzeln freigeben (8.3). IDs liegen zwischen 8 und 2^53 − 1, außer
+  2^20 bis 2^21 − 1 (dem Protokoll vorbehalten, 7.1, seit 0.84). Der Empfänger MUSS
   ein Manifest ablehnen, das nicht streng nach Namen sortiert ist oder diese Regeln
   verletzt. Hinweis: In JS vergleichen `<` und `sort()` UTF-16-Einheiten; außerhalb der
   BMP (z. B. Emoji) weicht das von der Reihenfolge nach UTF-8-Bytes ab.
@@ -1031,7 +1058,11 @@ darum auch sanft schließen können (`closeRpcGracefully` / `CloseRPCGracefully`
 
 Namen mit `$` sind Protokoll-Methoden mit festen IDs. Sie stehen nicht im Manifest.
 Die IDs **0–7 sind für Protokoll-Methoden reserviert**. Anwendungsmethoden beginnen
-bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen.
+bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen. Seit 0.84 (PLANUNG
+EL22) gehören auch die IDs **2^20 bis 2^21 − 1** (1 048 576 bis 2 097 151) dem Protokoll:
+Ein Manifest mit so einer ID ist ungültig (7), die Bibliotheken lehnen sie schon beim Start
+eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt `ERROR
+404`. Die nächste Protokoll-Methode bekommt 2^20.
 
 | ID | Name          | kind | Argumente                   | Ergebnis                         | Berechtigung |
 |----|---------------|------|-----------------------------|----------------------------------|--------------|
@@ -1042,9 +1073,10 @@ bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen.
 | 4  | `$describe`   | 0    | `[]`                        | Map: Name → Beschreibung (7.2)   | immer¹       |
 | 5  | `$present`    | 0    | `[[* token-ref]]`           | `null` (nach der Prüfung)        | immer        |
 | 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | immer        |
-| 7  | –            | –    | –                           | –                                | reserviert   |
+| 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: token-result]` | `[root-id, token-result]` (2, seit 0.84) | immer², nur über das Netz und nur mit `invite` (11.4) |
 
 ¹ Im geschlossenen Modus (Abschnitt 8.10) erst, wenn der Peer zugelassen ist.
+² Auch vor der Zulassung, mit eigenen Bremsen (9.2).
 
 - Ein Aufruf einer reservierten ID ohne definierte (oder noch nicht umgesetzte) Methode
   wird mit `ERROR 404` beantwortet. `$manifest` und `$describe` mit Argumenten ≠ `[]`
@@ -1065,6 +1097,13 @@ bei ID 8. Damit bleiben 16 IDs mit 1 Byte (8–23) für Anwendungen.
   Transportnachricht des Initiators, 4); sonst wartete die Frage bis zur Frist. Ohne
   Record ist das Ergebnis `[]`. Der Empfänger prüft jeden Record (2) und nimmt nur den
   zur gesuchten Peer-ID.
+- `$invite` (seit 0.84, 2, PLANUNG EL9–EL12) gibt es nur bei einem Knoten mit `invite`
+  und nur über TCP oder ein Relay; sonst und über den lokalen Transport `ERROR 404`.
+  Meldungen (gleich in allen Implementierungen): `400` `[code, ? back]`, `arguments too
+  large` (CBOR der Argumentliste über 32 Byte, mit `back` über 12 288 Byte; geprüft vor den
+  Typen), `code must be 16 bytes`, `back must be a token-result`; jede Ablehnung `403`
+  `invite`; die Bremsen `429` `too many invite attempts`. `back` (Gegeneinladung, PLANUNG
+  EL15) wird bis zu ihrer Umsetzung nur geprüft. `token-result` wie bei `$token` (8.11).
 - `$describe` liefert die Beschreibungen, die nicht ins Manifest gehören (Abschnitt 7),
   z. B. für eine CLI oder den Admin. Ein Knoten DARF eine leere Map liefern.
 - **Präfixe des Knotens** (0.64): Namen, die mit `admin.` oder `node.` beginnen,
@@ -1557,13 +1596,17 @@ Beschreibungen ausspähen kann.
 - Mit der ersten gültigen Transport-Nachricht des Peers holt der Knoten unbekannte
   Tokens mit `$token`. Damit gilt die Sendesperre des Responders (Abschnitt 4). Sind
   alle Tokens im Cache, ist die Zulassung sofort entschieden und kostet nichts.
-- Bis zur Zulassung beantwortet der Knoten nur `$token` und `$present`. Andere
-  Aufrufe, auch `$revocations`, stellt er zurück. Ist der Peer nach der Frist
+- Bis zur Zulassung beantwortet der Knoten nur `$token`, `$present` und (mit `invite`, seit
+  0.84) `$invite`. Andere Aufrufe, auch `$revocations`, stellt er zurück. Ist der Peer nach der Frist
   (`admissionS` in 11.4, Standard 10 s) nicht zugelassen, schließt der Knoten die Verbindung (gemessen beim Knoten ab dem Ende
   des Handshakes; beim Peer kommt die Laufzeit dazu). Zum Ablauf der Frist prüft er
   noch einmal, denn ein Token kann inzwischen über eine andere Verbindung gekommen
   sein. Die Frist gilt nur bis zur Zulassung: Bei einem zugelassenen Peer tut sie
   nichts mehr, danach entscheidet jeder Aufruf.
+- **Einlösen** (seit 0.84, PLANUNG EL12, IE6): Solange ein `$invite` des Peers läuft, ruht
+  die Frist, höchstens 120 s ab dem Beginn des Aufrufs; danach läuft sie mit dem Rest
+  weiter. Laufen mehrere, ruht sie bis zum Ende des letzten. Hat das Einlösen Erfolg, gilt
+  das neue Token als vorgelegt, und der Peer ist zugelassen, bevor die Frist weiterläuft.
 - Wird ein Token widerrufen (8.8), entfernt der Authorizer es sofort, für alle
   Verbindungen. Die Verbindung bleibt offen und der Peer zugelassen; jeder Aufruf, den
   nur dieses Token erlaubte, bekommt `ERROR 403`. Der Peer kann mit `$present` ein
@@ -1707,6 +1750,9 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | `node.nat.dialback` pro Aufrufer | 4 pro Minute, dieselbe Adresse 1 Mal | `ERROR 429` |
 | `node.nat.dialback` gleichzeitig im Knoten | 4 | `ERROR 429` |
 | `node.load.watch` pro Verbindung | 1 | `ERROR 429` |
+| `$invite`: gescheiterte Versuche (`403`) pro IPv4-Adresse, IPv6-/64 bzw. Relay-Peer (seit 0.84) | 5 in 10 min (festes Fenster ab dem ersten Fehlversuch; `400` und `429` zählen nicht) | `ERROR 429` bis zum Ende des Fensters |
+| `$invite` im Knoten (seit 0.84) | 4 zugleich, 60 Versuche pro Minute | `ERROR 429` |
+| Argumente von `$invite` (seit 0.84) | 32 Byte, mit `back` 12 288 Byte (CBOR der Liste) | `ERROR 400` |
 | Relay: Reservierungen | 128 | `ERROR 429` |
 | Audit-Log: Einträge | 100 pro Sekunde (festes Fenster ab dem ersten Eintrag) | verwerfen und zählen; Eintrag `dropped` (9.3) |
 | Rückstand eines Live-Streams der Admin-API (11.1) | 1024 Items | Stream mit `ERROR 429` beenden |
@@ -1790,7 +1836,7 @@ Verbindung belegen.
     | `rejected` | Grenze vor dem Handshake (9.2) | `total`, `handshakes`, `ip`, `rate` | nein | ja |
     | `rejected` | Grenze pro Peer nach dem HELLO (9.2) | `peer` | ja | ja |
     | `rejected` | Frist der Zulassung abgelaufen (8.10) | `admission` | ja | ja |
-    | `invite` | Einlösen einer Einladung (2, seit 0.83; geschrieben ab dem Einlösen) | Grund `ok`, `unknown`, `expired`, `used`, `declined`, `rate`, bei bekannter Einladung ` <id>`; nie der Code | ja | nein |
+    | `invite` | Einlösen einer Einladung mit `$invite` (2, seit 0.83; geschrieben seit 0.84) | Grund `ok`, `unknown`, `expired`, `used`, `declined`, `rate`, bei bekannter Einladung ` <id>`; nie der Code | ja | nein |
     | `dropped` | erster Eintrag nach verworfenen (Rate-Limit) | Zahl als Text | nein | nein |
 
   - **Sparsam** (14): Die IP-Adresse steht nur bei Ereignissen der Verbindung (`conn`,
@@ -1984,13 +2030,15 @@ in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben
 | `admin.groups.set` | 0 | `[name, [* methode], [* präfix]]` | `null`; ersetzt die Gruppe ganz; ohne Methoden und Präfixe `ERROR 400` |
 | `admin.groups.remove` | 0 | `[name]` | `null`; `ERROR 404`, wenn die Gruppe unbekannt ist |
 | `admin.tokens.ls` | 0 | `[]` | `[* token-ref]` aufsteigend: eigene Tokens des Knotens als Holder |
-| `admin.tokens.put` | 0 | `[token-text]` (11.2) | `token-ref`; ein abgelehntes Token gibt `ERROR 400` mit Grund |
-| `admin.tokens.remove` | 0 | `[token-ref]` | `null`; `ERROR 404`, wenn unbekannt |
+| `admin.tokens.put` | 0 | `[token-text, ? root-id]` (11.2) | `token-ref`; ein abgelehntes Token gibt `ERROR 400` mit Grund (`token rejected: <grund>`); mit `root-id` ein Token eines Roots, dem der Knoten nicht vertraut (seit 0.84) |
+| `admin.tokens.remove` | 0 | `[token-ref]` | `null`; `ERROR 404`, wenn unbekannt; löscht auch `held/<token-ref>.root` |
 | `admin.revocations.put` | 0 | `[eintrag]` | `null`, wenn neu oder schon bekannt; sonst `ERROR 400` mit Grund (ungültig, unbekannter Root, abgelaufen) |
 | `admin.privacy.export` / `.delete` | 0 | `[peer-id]` | `privacy-export` bzw. `privacy-delete` (Anhang C); Auskunft bzw. Löschung (14.4); eine ungültige Peer-ID gibt `ERROR 400` |
 | `admin.invites.ls` | 0 | `[]` | `[* invite-info]` (Anhang C) nach `id` sortiert, nie der Code; ohne `invite` `[]` (2, seit 0.83) |
 | `admin.invites.create` | 0 | `[invite-create]` (Anhang C) | `{"id", "text", "expires"}`; Fehler `ERROR 400` mit Pfad, z. B. `args[0].groups[1]: scope` für eine Gruppe außerhalb von `invite.groups`; ohne `invite` `ERROR 400` (2, seit 0.83) |
 | `admin.invites.remove` | 0 | `[id]` | `null`; löscht eine offene Einladung; `id` nicht 16 kleine Hex-Zeichen `ERROR 400`, unbekannt `ERROR 404`, mit noch gültigen Tokens einer Einlösung `ERROR 400` (dann Widerruf) |
+| `admin.invites.revoke` | 0 | `[id, ? peer-id]` | `uint`: Zahl der Widerrufseinträge; widerruft die Tokens aller bzw. einer Einlösung und entfernt sie aus dem Datensatz (2, seit 0.84); unbekannt `ERROR 404` `unknown invitation`, Peer ohne Einlösung `ERROR 404` `peer did not redeem this invitation`, ungültige Peer-ID `ERROR 400` |
+| `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name]]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); `back-groups` erst mit der Gegeneinladung. Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable` bzw. `node cannot dial`, `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert |
 | `admin.invites.root` | 0 | `[]` | `[root-id, ? root-pq-key]` des Einladungs-Roots zum Eintragen bei anderen Knoten; ohne `invite` `ERROR 400` |
 | `admin.config.get` | 0 | `[]` | `node-config` (Anhang C): die Werte aus `node.json` mit allen Standardwerten |
 | `admin.config.set` | 0 | `[{* tstr => any}]` | `null` |
@@ -2029,7 +2077,11 @@ in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben
   prüft wie beim Vorlegen durch einen Peer (8.7, 8.11): Vorprüfung, Root bekannt, nicht
   widerrufen, `holder` = eigene Peer-ID, im Profil `pq` das Siegel. Der Knoten
   speichert sie in `held/` (11.4) und legt sie in jeder neuen Verbindung im HELLO bzw.
-  mit `$present` vor; offene Verbindungen bleiben, wie sie sind.
+  mit `$present` vor; offene Verbindungen bleiben, wie sie sind. Mit `root-id` (seit 0.84,
+  PLANUNG EL16, IE9) prüft er statt „Root bekannt“ die Signatur mit dem Schlüssel aus der
+  Root-ID und im Profil `pq` `root-pq-key` gegen deren Hash und das Siegel; im Profil
+  `pq` muss auch die Root-ID `pq` sein. Gründe: `root`, `holder`, `seal` und die der Vorprüfung; eine ungültige Root-ID
+  gibt `not a valid root ID`. Der Authorizer lernt den Root dabei nicht.
 - `admin.revocations.put` prüft die Signaturen (8.8), speichert den Eintrag, nimmt die
   Revocation-ID sofort in den Authorizer und gibt den Eintrag über `$revocations`
   weiter. So kommt ein Widerruf, den ein Root offline signiert hat, ins Netz.
@@ -2244,7 +2296,9 @@ bleibt die Prüfung nach diesem Abschnitt.
   ist nichts lesbar, löscht er sie.
 - **Eigene Tokens** (SOLL, 11.1): Tokens, die der Knoten als Holder vorlegt, liegen im
   Unterordner `held/` neben `node.json`, Name und Inhalt wie in `tokens/`. Beim Start
-  lädt er sie und prüft den Hash wie dort.
+  lädt er sie und prüft den Hash wie dort. Ein Token eines fremden Roots (Einladung,
+  seit 0.84) hat daneben `held/<token-ref>.root` mit der Root-ID in Textform (11.2) und
+  Zeilenende; diese Datei ist kein Token.
 - **Einladungen** (seit 0.83, 2): Unterordner `invites/` neben `node.json` mit
   `root.seed` (Seed des Einladungs-Roots) und je Einladung einer Datei `<id>`
   (`invite-record`, Anhang C). Andere Namen darin sind keine Datensätze. Beim Start mit
@@ -3007,13 +3061,17 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 
 - **Umfang**: Tokens mit der Peer-ID als `holder` (aufsteigend nach token-ref), Einträge
   im Audit-Log, offene Verbindungen (`peer-info`) und der statische ML-KEM-Schlüssel,
-  soweit der Knoten sie hat; dazu, sobald es sie gibt, Adress-Records, Workflow-Läufe und
-  Reservierungen am Relay. Jeder neue Speicher mit Personendaten MUSS in beide Methoden.
+  soweit der Knoten sie hat; seit 0.84 die Einlösungen von Einladungen (`invites/`, 2:
+  `id`, Notiz, Zeit, Ablauf, Vergleichszahl); dazu, sobald es sie gibt, Adress-Records,
+  Workflow-Läufe und Reservierungen am Relay. Jeder neue Speicher mit Personendaten MUSS
+  in beide Methoden.
 - **Log**: Der Knoten sucht die Einträge über das Pseudonym mit **jedem** vorhandenen
   log-key (14.3), also auch im vorigen Zeitraum. Die Auskunft zeigt die Einträge wie
   gespeichert, mit dem Pseudonym.
 - **Löschung**: Tokens (Speicher und Authorizer) und der statische Schlüssel gehen
-  sofort. Es bleiben bis zum Ende ihrer Frist (14.3) alle Einträge im Audit-Log (jede Art
+  sofort. Einlösungen von Einladungen (seit 0.84) widerruft der Knoten zuerst wie
+  `admin.invites.revoke` und entfernt sie dann aus den Datensätzen; die Widerrufe zählen
+  einmal unter `retained.revocations`. Es bleiben bis zum Ende ihrer Frist (14.3) alle Einträge im Audit-Log (jede Art
   dient der Sicherheit, 9.3) und die Widerrufe; das Ergebnis nennt ihre Zahl,
   `log-bis` (jüngster Eintrag plus 30 Tage, in ms) und die Widerrufe zu Blöcken der
   gelöschten Tokens. Offene Verbindungen bleiben offen, aber ohne Tokens.
@@ -3099,8 +3157,8 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe, 4b.7 ✅ 0.80 Messung, Phase 4b abgenommen): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
-   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden): Einladungs-QR mit Ticket ohne `static-ek` und
-   Einmal-Code, Einlösen über die Verbindung (`invite.redeem`), Token vom
+   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden, 4c.4 ✅ 0.84 Einlösen): Einladungs-QR mit Ticket ohne `static-ek` und
+   Einmal-Code, Einlösen über die Verbindung (`$invite`), Token vom
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
    verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 20.3).
@@ -3581,6 +3639,44 @@ A und B halten ihre Reservierung bei R schon; Profil `classic`; je Szenario ein 
   neue Probe von X); 0,9 bis 2,1 kB SYNs zu B, die nicht ankommen; Rest 0,5 bis 1,3 kB.
 - Die Werte schwanken zwischen Läufen um einige Dutzend ms: Ein Probelauf vor dem Go-Fix
   ergab 23 bis 74 ms bis zum Relay und Bytes innerhalb von etwa 10 % dieser Tabelle.
+
+Im Code geprüft (Phase 4c, Schritt 4c.4, 0.84, 2026-12-22), in TS, Go und Rust je mit
+eigenen Tests (`invite-redeem.test.ts`, `invite_redeem_test.go`,
+`rust/tests/invite_redeem.rs`) und über Kreuz:
+- In beiden Profilen: B nimmt an und ruft über die Verbindung des Einlösens sofort die
+  Methode der Gruppe auf (zugelassen ohne `$present`), eine andere gibt `403`; `held/`
+  hat das Token und `.root` mit der Root-ID; der Datensatz hat keine Nutzung mehr und eine
+  Einlösung. B erneut: dasselbe Token, keine zweite Einlösung. Im Profil `pq` gelingt der
+  erste Kontakt ohne `static-ek` in der Einladung.
+- C mit dem aufgebrauchten, einem zufälligen, einem abgelaufenen und einem gelöschten
+  Code: jedes Mal `403` `invite`. Nach diesen 5 Fehlversuchen gibt auch ein gültiger Code
+  von derselben IP `429`. Falsche Argumente (15 Byte, keine, 40 Byte) geben `400`.
+- Vier gleichzeitige Einlösungen einer Einladung mit `uses: 1`: genau eine gelingt, drei
+  bekommen `403`.
+- Ruhende Frist: Mit `admissionS` = 1 und einem Einlösen, das 1,5 s dauert, bleibt die
+  Verbindung offen und ist danach zugelassen. Die HELLO-Payloads beider Seiten enthalten
+  den Code nicht. Das Audit-Log hat genau `invite` mit `ok <id>`.
+- `admin.privacy.export` zeigt die Einlösung; `admin.invites.revoke` gibt 1 Eintrag, die
+  offene Verbindung bekommt danach `403`, der erledigte Datensatz ist gelöscht, ein zweiter
+  Widerruf gibt `404`. `admin.privacy.delete` eines anderen Peers entfernt seine
+  Einlösung und meldet `deleted.invites` = 1 und `retained.revocations` = 1.
+- Ohne `invite` und über den lokalen Transport gibt `$invite` `404`.
+- `admin.tokens.put` mit Root-ID im Profil `pq`: ohne Root-ID `token rejected: root`,
+  fremder Holder `token rejected: holder`, kaputte Root-ID `not a valid root ID`;
+  gültig mit `.root`, das `.remove` mitlöscht.
+- `vectors/manifest.json`: 6 gültige (IDs 2^20 − 1 und 2^21 statt bisher 2^20), 21
+  ungültige (neu 2^20 und 2^21 − 1), `invalid_encode` mit den IDs 7 und 2^20; alle drei
+  lehnen sie gleich ab. `vectors/schema.json`: `admin.tokens.put` mit `root-id`,
+  `admin.invites.revoke` und `.accept` (jetzt 23 Beschreibungen).
+- Interop (`interop/invite.ts`): A als Peer in jeder Sprache, B als laufender Knoten in
+  jeder Sprache (TS, Go, `alligator run`), alle 9 Paare in beiden Profilen, 90 Prüfungen:
+  B nimmt über `admin.invites.accept` an, mit B's Seed und dem Token aus `held/` ist echo
+  erlaubt und eine andere Methode `403`, erneutes Annehmen gibt dieselbe Referenz, ein
+  anderer Peer mit dem Code `403` `invite`.
+- Befund: Rust ließ die Frist der Zulassung nach dem Einlösen weiterlaufen, bevor es B
+  zuließ; bei fast abgelaufener Frist hätte der Knoten dazwischen schließen können.
+  Jetzt wie in TS und Go erst zulassen, dann weiterlaufen lassen (8.10).
+- Befund (PLANUNG IE13): Der bisher gültige Manifest-Fall „große IDs“ nutzte 2^20.
 
 Im Code geprüft (Phase 4c, Schritt 4c.3, 0.83, 2026-12-22), in TS, Go und Rust gegen
 dieselben Vektoren:
@@ -4212,7 +4308,8 @@ Noch offen:
 - Frames: Bytes für jedes Frame-Beispiel.
 - Manifest-Bytes und `manifest-hash` für ein Beispiel-Manifest, das leere Manifest
   (`80`, Hash `fc8447d55641beee0c65d385e8d8539a`) und eines, dessen Reihenfolge nach
-  UTF-8 von der nach UTF-16 abweicht.
+  UTF-8 von der nach UTF-16 abweicht; seit 0.84 IDs am Rand des Bereichs des Protokolls
+  (2^20 − 1 und 2^21 gültig, 2^20 und 2^21 − 1 ungültig, 7.1).
 - CBOR-Werte nach 5.4 (gültig und ungültig, auch nicht kanonische Codierungen).
 - Adress-Record (mit `external_aad`), Widerrufseintrag und Ticket für einen Beispiel-Peer.
 - Einladung (`vectors/invite.json`, erstellt): gültige, zu lange, Auswahl der Adressen,
@@ -4253,7 +4350,7 @@ Noch offen:
   mit Bereich, seit 0.83 `invite` (81 Fälle für `node.json`).
 - Schemas (`vectors/schema.json`, erstellt): 60 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
-  21 Admin-Methoden (7.2, 9.3, 11.1).
+  23 Admin-Methoden (7.2, 9.3, 11.1).
 - Datenschutz: Widerrufseintrag mit `until`.
 - Audit-Log (`vectors/audit.json`, erstellt): `log-key`, Pseudonyme zweier Peers, 23
   Adressen (15 gültig mit Schreibweise und Kürzung, 8 ungültig), 6 Einträge als CBOR
@@ -4326,6 +4423,8 @@ invite-payload = [[peer-id, [0*16 multiaddr]], code: bstr .size 16, expires: uin
                  ; Text: "ali1" ‖ base32(cbor), deterministisch, ≤ 1 KB, erzeugt ≤ 300 Zeichen; expires, flags ≤ 2^53−1 (2)
 
 token-result = [token: bstr, ? seal: bstr .size 3309, ? root-pq-key: bstr .size 1952]   ; $token
+invite-args   = [code: bstr .size 16, ? back: token-result]   ; $invite (7.1), seit 0.84
+invite-result = [root-id, token-result]                       ; $invite
 
 ; Audit-Log (9.3, 14.3); Dateien in audit/ als CBOR-Folge (11.4)
 audit-entry = [time-ms: uint, kind: "forbidden" / "token" / "conn" / "rejected" / "invite" / "dropped",
@@ -4364,12 +4463,15 @@ invite-info = {"id": tstr, "groups": [* tstr], "uses": uint, "expires": uint,
                "valid-s": uint, "flags": uint, "anywhere": bool, "label": tstr / null,
                "created": uint, "redeemed": [* {"peer": peer-id, "time": uint,
                "until": uint, "sas": tstr}]}
+invites-accept-result = {"peer": peer-id, "root": root-id, "ref": bstr .size 16}   ; seit 0.84
 
 ; Auskunft und Löschung (14.4)
 privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-entry],
-                  "connections": [* peer-info], "keys": [* bstr]}
+                  "connections": [* peer-info], "keys": [* bstr],
+                  "invites": [* {"id": tstr, "label": tstr / null, "time": uint,
+                                 "until": uint, "sas": tstr}]}     ; "invites" seit 0.84
 token-bundle   = [token-bytes: bstr, ? seal: bstr, ? root-pq-key: bstr]   ; wie $token
-privacy-delete = {"deleted": {"tokens": uint, "keys": uint},
+privacy-delete = {"deleted": {"tokens": uint, "keys": uint, "invites": uint},   ; "invites" seit 0.84
                   "retained": {"log": uint, "log-until": uint / null, "revocations": uint,
                                "connections": uint}}
 
@@ -4418,6 +4520,21 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.83 → 0.84 (Phase 4c, Schritt 4c.4)
+
+- **2**: Einlösen bei A, Annehmen bei B mit eigener Prüfung des Tokens, Widerruf einer
+  Einlösung (PLANUNG EL9–EL12, EL16, EL18, IE1–IE10).
+- **7, 7.1**: `$invite` mit ID 7; IDs 2^20 bis 2^21 − 1 gehören dem Protokoll (EL22, IE13).
+- **8.10**: `$invite` vor der Zulassung; die Frist ruht während des Einlösens (EL12, IE6).
+- **9.2**: Bremsen für `$invite` (EL11, IE2). **9.3**: Audit `invite` wird geschrieben.
+- **11.1**: `admin.tokens.put` mit `root-id`, `admin.invites.revoke` (70) und `.accept`
+  (73) (EL21, IE9–IE11). **11.4**: `held/<token-ref>.root`.
+- **14.4**: Einlösungen in Auskunft und Löschung (EL19, IE12).
+- **Anhang B, C**: `manifest.json` und `schema.json` erweitert; `invite-args`,
+  `invite-result`, `invites-accept-result`, `privacy-export` und `privacy-delete` mit
+  `invites`.
+- **A.2, A.5**: 4c.4 umgesetzt.
 
 ### 0.82 → 0.83 (Phase 4c, Schritt 4c.3)
 

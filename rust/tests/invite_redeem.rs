@@ -1,0 +1,560 @@
+//! Redeeming invitations (PLANUNG step 4c.4, EL9–EL12, EL16, EL18, EL19) like
+//! go/invite_redeem_test.go: `$invite` at A, `accept_invite` at B, admission, brakes, HELLO
+//! without code, revoke and privacy.
+
+use alligator::run::{RunOptions, RunningNode, accept_invite, close_node, run_node};
+use alligator::*;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::net::TcpListener;
+
+fn seed(b: u8) -> &'static [u8; 32] {
+    Box::leak(Box::new([b; 32]))
+}
+
+fn t(s: &str) -> Value {
+    Value::Text(s.into())
+}
+
+fn methods() -> Vec<ServiceMethod> {
+    vec![
+        ServiceMethod {
+            name: "echo".into(),
+            id: 8,
+            handler: handler(|c: Call| async move {
+                Ok(c.args.into_iter().next().unwrap_or(Value::Null))
+            }),
+            describe: None,
+        },
+        ServiceMethod {
+            name: "geheim".into(),
+            id: 9,
+            handler: handler(|_c: Call| async move { Ok(t("geheim")) }),
+            describe: None,
+        },
+    ]
+}
+
+const INVITE: &str = r#", "invite": {"groups": ["gaeste"]}"#;
+
+/// A node folder: group gaeste may call echo; `extra` is appended to node.json.
+fn node_dir(name: &str, b: u8, profile: &str, extra: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "alligator-redeem-{name}-{b}-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("node.seed"),
+        format!("{:02x}", b).repeat(32) + "\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("access.datalog"),
+        "group_right(\"gaeste\", \"echo\");\n",
+    )
+    .unwrap();
+    let limits = if extra.contains("\"limits\"") {
+        String::new()
+    } else {
+        r#", "limits": {"datalogTimeMs": 1000}"#.into()
+    };
+    std::fs::write(
+        dir.join("node.json"),
+        format!(
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "{profile}", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "local": false, "access": "access.datalog"{limits}{extra}}}"#
+        ),
+    )
+    .unwrap();
+    dir
+}
+
+fn now_s() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// Writes an invitation into A's folder (as admin.invites.create does).
+fn new_invite(dir: &Path, peer: &PeerId, addr: &str, c: InviteCreate, at: u64) -> Invite {
+    let port = addr.rsplit(':').next().unwrap();
+    let cfg = InviteConfig {
+        groups: vec!["gaeste".into()],
+        confirm: false,
+    };
+    let host = InviteHost {
+        dir,
+        config: Some(&cfg),
+        peer_id: &peer.0,
+        app_key: "test",
+    };
+    let ma = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap();
+    let c = InviteCreate {
+        groups: vec!["gaeste".into()],
+        ..c
+    };
+    let (_, text) = create_invite(&host, &[ma], &c, at, None).unwrap();
+    parse_invite(&text).unwrap()
+}
+
+fn hs(profile: Profile, b: u8, remote: &PeerId) -> HandshakeConfig<'static> {
+    HandshakeConfig {
+        profile,
+        app_key: "test",
+        seed: seed(b),
+        remote: Some(Box::leak(Box::new(remote.clone()))),
+        ephemeral: None,
+        keys: None,
+        kem_random: None,
+    }
+}
+
+/// A connection with its own identity, without tokens.
+async fn raw_client(addr: &str, profile: Profile, remote: &PeerId, b: u8) -> RpcConn {
+    let sc = connect_hello(addr, &hs(profile, b, remote), &Hello::default())
+        .await
+        .unwrap();
+    serve_rpc(sc, None, RpcConfig::default())
+}
+
+fn text_of(r: Result<Value, CallError>) -> String {
+    match r {
+        Ok(_) => "ok".into(),
+        Err(e) => match e.message {
+            Some(m) => format!("{} {m}", e.code),
+            None => e.code.to_string(),
+        },
+    }
+}
+
+async fn redeem(c: &RpcConn, args: Vec<Value>) -> String {
+    text_of(invoke(c, METHOD_INVITE, args).await)
+}
+
+fn code_of(r: Result<Value, CallError>) -> u64 {
+    r.err().map_or(0, |e| e.code)
+}
+
+fn refused() -> String {
+    format!("{CODE_FORBIDDEN} {INVITE_REFUSED}")
+}
+
+async fn run(dir: &Path, methods: Vec<ServiceMethod>) -> RunningNode {
+    run_node(
+        &dir.join("node.json"),
+        RunOptions {
+            methods,
+            ..RunOptions::default()
+        },
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn redeem_classic_and_pq() {
+    for (name, profile) in [("classic", Profile::Classic), ("pq", Profile::Pq)] {
+        let a_dir = node_dir("a", 1, name, INVITE);
+        let b_dir = node_dir("b", 2, name, "");
+        let a = run(&a_dir, methods()).await;
+        let b = run(&b_dir, vec![]).await;
+        let addr = a.addresses[0].clone();
+        let inv = new_invite(&a_dir, &a.peer_id, &addr, InviteCreate::default(), now_s());
+        let text = invite_text(&inv).unwrap();
+
+        // B accepts: in profile pq the first contact fetches the static key (no static-ek
+        // in the invite)
+        let acc = accept_invite(&b, &text).await.unwrap();
+        assert_eq!(acc.peer, a.peer_id, "{name}");
+        assert_eq!(
+            invoke_name(&acc.conn, "echo", vec![t("hi")]).await,
+            Ok(t("hi")),
+            "{name}: admitted at once (EL12)"
+        );
+        assert_eq!(
+            code_of(invoke_name(&acc.conn, "geheim", vec![]).await),
+            CODE_FORBIDDEN
+        );
+        let r = hex::encode(&acc.token_ref);
+        assert!(b_dir.join("held").join(&r).exists());
+        let root = std::fs::read_to_string(b_dir.join("held").join(format!("{r}.root"))).unwrap();
+        assert!(root.starts_with('b') && root.ends_with('\n'), "{root:?}");
+        let recs = load_invite_records(&a_dir);
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].uses, 0);
+        assert_eq!(recs[0].redeemed.len(), 1);
+        assert_eq!(recs[0].redeemed[0].peer, b.peer_id.0);
+
+        // B again: the same token, no new use
+        let again = accept_invite(&b, &text).await.unwrap();
+        assert_eq!(again.token_ref, acc.token_ref);
+        assert_eq!(load_invite_records(&a_dir)[0].redeemed.len(), 1);
+
+        // C gets 403, as do a wrong, an expired and a deleted code: all with the same text
+        let c = raw_client(&addr, profile, &a.peer_id, 3).await;
+        let random = || {
+            let mut b = vec![0u8; 16];
+            getrandom::fill(&mut b).unwrap();
+            Value::Bytes(b)
+        };
+        assert_eq!(
+            redeem(&c, vec![Value::Bytes(inv.code.clone())]).await,
+            refused(),
+            "used up"
+        );
+        assert_eq!(redeem(&c, vec![random()]).await, refused(), "wrong");
+        let old = new_invite(
+            &a_dir,
+            &a.peer_id,
+            &addr,
+            InviteCreate {
+                expires_s: Some(60),
+                ..InviteCreate::default()
+            },
+            now_s() - 120,
+        );
+        assert_eq!(
+            redeem(&c, vec![Value::Bytes(old.code)]).await,
+            refused(),
+            "expired"
+        );
+        let gone = new_invite(&a_dir, &a.peer_id, &addr, InviteCreate::default(), now_s());
+        std::fs::remove_file(a_dir.join(INVITE_DIR).join(invite_id(&gone.code))).unwrap();
+        assert_eq!(
+            redeem(&c, vec![Value::Bytes(gone.code)]).await,
+            refused(),
+            "deleted"
+        );
+        assert_eq!(redeem(&c, vec![random()]).await, refused(), "5th failure");
+        // the 6th failed attempt from this IP gets 429, even with a valid code
+        let fresh = new_invite(&a_dir, &a.peer_id, &addr, InviteCreate::default(), now_s());
+        assert_eq!(
+            redeem(&c, vec![Value::Bytes(fresh.code)]).await,
+            format!("{CODE_TOO_MANY} {INVITE_TOO_MANY}")
+        );
+        for (want, args) in [
+            ("400 code must be 16 bytes", vec![Value::Bytes(vec![0; 15])]),
+            ("400 [code, ? back]", vec![]),
+            ("400 arguments too large", vec![Value::Bytes(vec![0; 40])]),
+        ] {
+            assert_eq!(redeem(&c, args).await, want);
+        }
+        close_node(&a);
+        close_node(&b);
+    }
+}
+
+#[tokio::test]
+async fn redeem_concurrent() {
+    let dir = node_dir("conc", 1, "classic", INVITE);
+    let a = run(&dir, methods()).await;
+    let addr = a.addresses[0].clone();
+    let inv = new_invite(&dir, &a.peer_id, &addr, InviteCreate::default(), now_s());
+    let mut conns = Vec::new();
+    for s in 3..=6 {
+        conns.push(raw_client(&addr, Profile::Classic, &a.peer_id, s).await);
+    }
+    let tasks: Vec<_> = conns
+        .into_iter()
+        .map(|c| {
+            let code = inv.code.clone();
+            tokio::spawn(async move { redeem(&c, vec![Value::Bytes(code)]).await })
+        })
+        .collect();
+    let mut results = Vec::new();
+    for x in tasks {
+        results.push(x.await.unwrap());
+    }
+    let ok = results.iter().filter(|r| *r == "ok").count();
+    let no = results.iter().filter(|r| **r == refused()).count();
+    assert_eq!((ok, no), (1, 3), "{results:?}");
+    close_node(&a);
+}
+
+struct ServedA {
+    n: Arc<NodeSetup>,
+    addr: String,
+    path: String,
+    conns: Arc<Mutex<Vec<RpcConn>>>,
+}
+
+/// A from node.json served by hand (TCP and local transport), to wrap the hook and look
+/// at connections and audit log. `wrap` may replace the hook.
+async fn serve_a(name: &str, dir: &Path, wrap: impl FnOnce(&mut NodeSetup)) -> ServedA {
+    let loaded = load_node_config(&dir.join("node.json")).unwrap();
+    let mut n = node_from_config(&loaded, now_ms()).unwrap();
+    wrap(&mut n);
+    let n = Arc::new(n);
+    let admin = create_admin(
+        n.identity.peer_id.clone(),
+        n.handshake.profile,
+        0,
+        Some(n.audit.clone()),
+    );
+    let mut ms = methods();
+    ms.extend(admin_invite_methods(&n, &admin, ADMIN_INVITE_IDS, None));
+    ms.extend(admin_privacy_methods(&n, &admin, ADMIN_PRIVACY_IDS));
+    let svc = create_service(ms).unwrap();
+    let conns: Arc<Mutex<Vec<RpcConn>>> = Arc::default();
+    let cfg = || {
+        let (n, conns) = (n.clone(), conns.clone());
+        NodeConfig {
+            handshake: n.handshake,
+            accept: AcceptOptions {
+                timeout: Duration::from_secs(10),
+                failure_delay: Duration::ZERO,
+            },
+            hello: Hello::default(),
+            limits: n.limits,
+            rpc: Arc::new(move || node_rpc_config(&n)),
+            on_conn: Some(Arc::new(move |c| conns.lock().unwrap().push(c))),
+        }
+    };
+    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = ln.local_addr().unwrap().to_string();
+    tokio::spawn(serve_listener(ln, svc.clone(), cfg()));
+    let path = if cfg!(windows) {
+        format!("{LOCAL_PIPE_PREFIX}redeem-{name}-{}", std::process::id())
+    } else {
+        dir.join("node.sock").to_string_lossy().into_owned()
+    };
+    serve_local(&path, svc, cfg()).unwrap();
+    ServedA {
+        n,
+        addr,
+        path,
+        conns,
+    }
+}
+
+async fn local_client(s: &ServedA, b: u8) -> RpcConn {
+    let cfg = hs(Profile::Classic, b, &s.n.identity.peer_id);
+    let sc = connect_hello_local(&s.path, &cfg, &Hello::default())
+        .await
+        .unwrap();
+    serve_rpc(sc, None, RpcConfig::default())
+}
+
+fn get<'a>(v: &'a Value, k: &str) -> &'a Value {
+    let Value::Map(m) = v else { panic!("{v:?}") };
+    &m.iter().find(|(x, _)| *x == t(k)).unwrap().1
+}
+
+#[tokio::test]
+async fn redeem_admission() {
+    let dir = node_dir(
+        "adm",
+        1,
+        "classic",
+        r#", "invite": {"groups": ["gaeste"]}, "limits": {"datalogTimeMs": 1000, "admissionS": 1}"#,
+    );
+    let s = serve_a("adm", &dir, |n| {
+        let real = n.invite_hook.clone().unwrap();
+        n.invite_hook = Some(Arc::new(move |q| {
+            let real = real.clone();
+            Box::pin(async move {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                real(q).await
+            })
+        }));
+    })
+    .await;
+    let peer = s.n.identity.peer_id.clone();
+    let inv = new_invite(&dir, &peer, &s.addr, InviteCreate::default(), now_s());
+    let c = raw_client(&s.addr, Profile::Classic, &peer, 3).await;
+    // longer than the admission deadline of 1 s: the connection stays and is admitted afterwards
+    assert_eq!(redeem(&c, vec![Value::Bytes(inv.code.clone())]).await, "ok");
+    assert_eq!(
+        invoke_name(&c, "echo", vec![Value::Int(7)]).await,
+        Ok(Value::Int(7))
+    );
+    assert_eq!(
+        code_of(invoke_name(&c, "geheim", vec![]).await),
+        CODE_FORBIDDEN
+    );
+
+    // the code is in none of the two HELLO payloads
+    let h1 = encode_hello(c.remote_hello.as_ref().unwrap(), false).unwrap();
+    let h2 = {
+        let g = s.conns.lock().unwrap();
+        encode_hello(g[0].remote_hello.as_ref().unwrap(), true).unwrap()
+    };
+    let has = |h: &[u8]| h.windows(16).any(|w| w == inv.code.as_slice());
+    assert!(!has(&h1) && !has(&h2), "code in a HELLO");
+
+    // audit: kind invite with reason and id, never the code
+    let details: Vec<String> = read_audit(&s.n.audit.lock().unwrap(), 0)
+        .into_iter()
+        .filter(|e| e.kind == "invite")
+        .map(|e| e.detail)
+        .collect();
+    assert_eq!(details, [format!("ok {}", invite_id(&inv.code))]);
+
+    // privacy: the redemption is in the export
+    let adm = local_client(&s, 9).await;
+    let peer_c = create_identity(seed(3), Profile::Classic).unwrap().peer_id;
+    let exp = invoke_name(
+        &adm,
+        "admin.privacy.export",
+        vec![Value::Bytes(peer_c.0.clone())],
+    )
+    .await
+    .unwrap();
+    let Value::Array(list) = get(&exp, "invites") else {
+        panic!()
+    };
+    assert_eq!(list.len(), 1);
+    assert_eq!(get(&list[0], "id"), &t(&invite_id(&inv.code)));
+
+    // revoke: one entry, the token stops working on the open connection, the redemption
+    // is gone
+    let id = t(&invite_id(&inv.code));
+    assert_eq!(
+        invoke_name(&adm, "admin.invites.revoke", vec![id.clone()]).await,
+        Ok(Value::Int(1))
+    );
+    assert_eq!(
+        code_of(invoke_name(&c, "echo", vec![Value::Int(1)]).await),
+        CODE_FORBIDDEN
+    );
+    assert!(
+        load_invite_records(&dir).is_empty(),
+        "used up and all tokens revoked: record deleted (EL19)"
+    );
+    assert_eq!(
+        code_of(invoke_name(&adm, "admin.invites.revoke", vec![id]).await),
+        CODE_NOT_FOUND
+    );
+
+    // privacy delete: a second redemption goes, its token is revoked first
+    let two = new_invite(
+        &dir,
+        &peer,
+        &s.addr,
+        InviteCreate {
+            uses: Some(2),
+            ..InviteCreate::default()
+        },
+        now_s(),
+    );
+    let d = raw_client(&s.addr, Profile::Classic, &peer, 4).await;
+    assert_eq!(redeem(&d, vec![Value::Bytes(two.code)]).await, "ok");
+    let peer_d = create_identity(seed(4), Profile::Classic).unwrap().peer_id;
+    let del = invoke_name(&adm, "admin.privacy.delete", vec![Value::Bytes(peer_d.0)])
+        .await
+        .unwrap();
+    assert_eq!(get(get(&del, "deleted"), "invites"), &Value::Int(1));
+    assert_eq!(get(get(&del, "retained"), "revocations"), &Value::Int(1));
+    assert!(load_invite_records(&dir)[0].redeemed.is_empty());
+}
+
+#[tokio::test]
+async fn redeem_not_found() {
+    let off = serve_a("off", &node_dir("off", 1, "classic", ""), |_| {}).await;
+    let c = raw_client(&off.addr, Profile::Classic, &off.n.identity.peer_id, 3).await;
+    assert_eq!(
+        redeem(&c, vec![Value::Bytes(vec![0; 16])]).await,
+        "404",
+        "without invite"
+    );
+
+    let on = serve_a("on", &node_dir("on", 2, "classic", INVITE), |_| {}).await;
+    let l = local_client(&on, 3).await;
+    assert_eq!(
+        redeem(&l, vec![Value::Bytes(vec![0; 16])]).await,
+        "404",
+        "local transport"
+    );
+}
+
+#[tokio::test]
+async fn tokens_put_foreign_root() {
+    let a_dir = node_dir("fa", 1, "pq", INVITE);
+    let a = node_from_config(
+        &load_node_config(&a_dir.join("node.json")).unwrap(),
+        now_ms(),
+    )
+    .unwrap();
+    let b_dir = node_dir("fb", 2, "pq", "");
+    let b = Arc::new(
+        node_from_config(
+            &load_node_config(&b_dir.join("node.json")).unwrap(),
+            now_ms(),
+        )
+        .unwrap(),
+    );
+    let root = a.invite_root.clone().unwrap();
+    let issue = |holder: &PeerId| {
+        let g = InviteGrant {
+            holder: holder.0.clone(),
+            groups: vec!["gaeste".into()],
+            node: Some(a.identity.peer_id.0.clone()),
+            valid_s: 3600,
+        };
+        token_text(&issue_invite_token(&root, &g, now_s()).unwrap())
+    };
+    let good = issue(&b.identity.peer_id);
+    let svc = create_service(admin_write_methods(&b, ADMIN_WRITE_IDS)).unwrap();
+    let path = if cfg!(windows) {
+        format!("{LOCAL_PIPE_PREFIX}redeem-put-{}", std::process::id())
+    } else {
+        b_dir.join("node.sock").to_string_lossy().into_owned()
+    };
+    let b2 = b.clone();
+    serve_local(
+        &path,
+        svc,
+        NodeConfig {
+            handshake: b.handshake,
+            accept: AcceptOptions {
+                timeout: Duration::from_secs(10),
+                failure_delay: Duration::ZERO,
+            },
+            hello: Hello::default(),
+            limits: b.limits,
+            rpc: Arc::new(move || node_rpc_config(&b2)),
+            on_conn: None,
+        },
+    )
+    .unwrap();
+    let cfg = hs(Profile::Pq, 9, &b.identity.peer_id);
+    let sc = connect_hello_local(&path, &cfg, &Hello::default())
+        .await
+        .unwrap();
+    let adm = serve_rpc(sc, None, RpcConfig::default());
+    let rid = Value::Bytes(root.root_id.clone());
+    for (want, args) in [
+        ("400 token rejected: root", vec![t(&good)]),
+        (
+            "400 token rejected: holder",
+            vec![t(&issue(&a.identity.peer_id)), rid.clone()],
+        ),
+        (
+            "400 not a valid root ID",
+            vec![t(&good), Value::Bytes(vec![1, 2, 3])],
+        ),
+    ] {
+        assert_eq!(
+            text_of(invoke_name(&adm, "admin.tokens.put", args).await),
+            want
+        );
+    }
+    let v = invoke_name(&adm, "admin.tokens.put", vec![t(&good), rid])
+        .await
+        .unwrap();
+    let Value::Bytes(r) = &v else { panic!() };
+    let r = hex::encode(r);
+    for f in [r.clone(), format!("{r}.root")] {
+        assert!(b_dir.join("held").join(f).exists());
+    }
+    invoke_name(&adm, "admin.tokens.remove", vec![v])
+        .await
+        .unwrap();
+    assert!(
+        !b_dir.join("held").join(format!("{r}.root")).exists(),
+        ".root kept"
+    );
+}

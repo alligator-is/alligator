@@ -237,7 +237,10 @@ async fn export_and_deletion() {
         })
         .collect();
     keys.sort();
-    assert_eq!(keys, ["connections", "keys", "log", "peer-id", "tokens"]);
+    assert_eq!(
+        keys,
+        ["connections", "invites", "keys", "log", "peer-id", "tokens"]
+    );
     let mut refs = vec![token_ref(&tx.token), token_ref(&ty.token)];
     refs.sort();
     let got: Vec<Vec<u8>> = arr(get(&e, "tokens"))
@@ -279,6 +282,7 @@ async fn export_and_deletion() {
     let d = must(&adm, "admin.privacy.delete", vec![p5.clone()]).await;
     assert_eq!(num(get(get(&d, "deleted"), "tokens")), 2);
     assert_eq!(num(get(get(&d, "deleted"), "keys")), 0);
+    assert_eq!(num(get(get(&d, "deleted"), "invites")), 0);
     let b = get(&d, "retained");
     assert_eq!(num(get(b, "revocations")), 1);
     assert_eq!(num(get(b, "connections")), 1);

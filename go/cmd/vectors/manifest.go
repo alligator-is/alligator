@@ -71,7 +71,7 @@ func manifestVectors() manifestFile {
 		meth("ping", 12, alligator.KindNotify), meth("echo", 8, alligator.KindCall),
 	})
 	add("prefixes and upper case", []alligator.Method{meth("ab", 8, 0), meth("a", 9, 0), meth("B", 10, 0), meth("a.b", 11, 0), meth("a_b", 12, 0)})
-	add("large IDs", []alligator.Method{meth("x", 23, 0), meth("y", 24, 0), meth("z", 1<<20, 0), meth("max", alligator.MaxFrameUint, 0)})
+	add("large IDs", []alligator.Method{meth("x", 23, 0), meth("y", 24, 0), meth("w", 1<<20-1, 0), meth("z", 1<<21, 0), meth("max", alligator.MaxFrameUint, 0)})
 	add("UTF-8 instead of UTF-16", []alligator.Method{meth("😀", 8, 0), meth("｡", 9, 0), meth("é", 10, 0)})
 
 	m := func(v ...any) string {
@@ -98,6 +98,8 @@ func manifestVectors() manifestFile {
 		{m([]any{"a", int64(-8), u(0)}), "ID negative"},
 		{m([]any{"a", u(8), 0.5}), "kind as float"},
 		{m(e("a", 1<<53, 0)), "ID 2^53"},
+		{m(e("a", 1<<20, 0)), "ID 2^20 (protocol, EL22)"},
+		{m(e("a", 1<<21-1, 0)), "ID 2^21 - 1 (protocol, EL22)"},
 		{m(e("😀", 8, 0), e("｡", 9, 0)), "sorted by UTF-16 instead of UTF-8"},
 		{"81" + "83" + "6161" + "1808" + "00", "ID not shortest"},
 		{m(e("a", 8, 0)) + "00", "extra bytes"},
@@ -111,6 +113,8 @@ func manifestVectors() manifestFile {
 		{conv([]alligator.Method{meth("a", 8, 0), meth("a", 9, 0)}), "duplicate name"},
 		{conv([]alligator.Method{meth("a", 8, 0), meth("b", 8, 0)}), "duplicate ID"},
 		{conv([]alligator.Method{meth("a", 0, 0)}), "ID 0 is $manifest"},
+		{conv([]alligator.Method{meth("a", 7, 0)}), "ID 7 is $invite"},
+		{conv([]alligator.Method{meth("a", 1<<20, 0)}), "ID 2^20 (protocol, EL22)"},
 		{conv([]alligator.Method{meth("$x", 8, 0)}), "name with $"},
 		{conv([]alligator.Method{meth("a", 8, 5)}), "kind 5"},
 		{conv([]alligator.Method{meth("", 8, 0)}), "empty name"},

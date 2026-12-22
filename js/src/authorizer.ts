@@ -288,6 +288,33 @@ function verifyToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, list: Sto
 	return { ref, root: found.root.id, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg") };
 }
 
+/**
+ * Checks an own token of a root this node does not trust (PLANUNG EL16): precheck, Ed25519
+ * signature with the key from `rootId`, in profile pq the root's ML-DSA key from the bundle
+ * against the hash in the root ID and the seal, holder = `peer`. The authorizer learns no root.
+ */
+export function checkForeignToken(az: Authorizer, rootId: Uint8Array, peer: Uint8Array, t: TokenBundle): AddResult {
+	try {
+		tokenPrecheck(t.token, { maxSize: az.limits.tokenSize, maxBlocks: az.limits.tokenBlocks });
+	} catch (e) {
+		if (isAlligatorError(e)) return `precheck:${e.code.replace("token-", "")}` as AddResult;
+		throw e;
+	}
+	if (az.profile === "pq" && rootIdProfile(rootId) !== "pq") return "root";
+	let biscuit: unknown;
+	try {
+		biscuit = az.b.Biscuit.fromBytes(t.token, az.b.PublicKey.fromBytes(rootIdEd25519(rootId), az.b.SignatureAlgorithm.Ed25519));
+	} catch {
+		return "root";
+	}
+	if (az.profile === "pq") {
+		const ids = revocationIds(biscuit as { getRevocationIdentifiers(): unknown[] });
+		if (!t.seal || !t.rootPqKey || !verifySeal(rootId, t.rootPqKey, ids[0]!, t.seal)) return "seal";
+	}
+	if (!tokenHolders(t.token).some((h) => equalBytes(h, peer))) return "holder";
+	return "ok";
+}
+
 /** Removes all tokens of a peer (connection closed). */
 export function removePeer(az: Authorizer, peer: Uint8Array): void {
 	const p = toHex(peer);

@@ -1263,13 +1263,18 @@
       }
     },
     "admin.tokens.put": {
-      "desc": "add an own token in text form",
+      "desc": "add an own token in text form; with root-id also of a root this node does not trust",
       "args": {
         "t": "tuple",
         "elems": [
           {
             "t": "str",
             "desc": "token-text"
+          },
+          {
+            "t": "bytes",
+            "opt": true,
+            "desc": "root-id"
           }
         ]
       },
@@ -1452,6 +1457,61 @@
       },
       "result": {
         "t": "null"
+      }
+    },
+    "admin.invites.revoke": {
+      "desc": "revoke the tokens of an invitation, of all or one peer",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "id"
+          },
+          {
+            "t": "bytes",
+            "opt": true,
+            "desc": "peer-id"
+          }
+        ]
+      },
+      "result": {
+        "t": "uint"
+      }
+    },
+    "admin.invites.accept": {
+      "desc": "redeem an invitation of another node; the token goes to held/",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "invite-text"
+          },
+          {
+            "t": "array",
+            "items": {
+              "t": "str"
+            },
+            "max": 4,
+            "opt": true,
+            "desc": "back-groups"
+          }
+        ]
+      },
+      "result": {
+        "t": "struct",
+        "fields": {
+          "peer": {
+            "t": "bytes"
+          },
+          "root": {
+            "t": "bytes"
+          },
+          "ref": {
+            "t": "bytes"
+          }
+        }
       }
     },
     "admin.invites.root": {

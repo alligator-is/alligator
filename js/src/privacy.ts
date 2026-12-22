@@ -15,6 +15,8 @@ import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
 import { parsePeerId } from "./identity.ts";
+import { forgetInviteRedemptions, inviteRedemptionsOf } from "./invites.ts";
+import { dirname } from "node:path";
 import type { NodeSetup } from "./node.ts";
 import { forgetStaticKey, keyCacheOf } from "./pq.ts";
 import { revokedIds } from "./revocations.ts";
@@ -61,7 +63,8 @@ function peerArg(args: Value[]): Uint8Array {
 
 /**
  * Access: `{peer-id, tokens: [* token-bundle], log: [* audit-entry],
- * connections: [* peer-info], keys: [* bstr]}` (Appendix C, `privacy-export`).
+ * connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}]}`
+ * (Appendix C, `privacy-export`; invites since PLANUNG EL19).
  */
 export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
 	const ek = keyCacheOf(n.handshake).keys.get(toHex(peer))?.ek;
@@ -71,16 +74,20 @@ export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 		log: logOf(n, peer).map(auditEntryValue),
 		connections: [...s.conns.values()].filter((r) => equalBytes(r.peer, peer)).map((r) => peerValue(r)),
 		keys: ek ? [ek.slice()] : [],
+		invites: inviteRedemptionsOf(dirname(n.path), peer),
 	};
 }
 
 /**
- * Deletion: tokens (store and authorizer) and the static key go immediately.
+ * Deletion: tokens (store and authorizer), the static key and the peer's redemptions of
+ * invitations (after revoking their tokens, EL19) go immediately.
  * Until the end of their retention period (14.3) the audit log entries and the revocations
  * concerning the peer's tokens remain; open connections stay open, but without tokens.
- * `{deleted: {tokens, keys}, retained: {log, log-until, revocations, connections}}`.
+ * `{deleted: {tokens, keys, invites}, retained: {log, log-until, revocations, connections}}`.
  */
 export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
+	// first, so the revocations of their tokens count below
+	const [invites] = forgetInviteRedemptions(n, peer);
 	const tokens = tokensOf(n, peer);
 	const revoked = new Set((n.rpc.revocations ? revokedIds(n.rpc.revocations) : []).map(toHex));
 	let revocations = 0;
@@ -98,7 +105,7 @@ export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 	const log = logOf(n, peer);
 	const last = log.reduce((m, e) => Math.max(m, e.time), -1);
 	return {
-		deleted: { tokens: deleted, keys: key },
+		deleted: { tokens: deleted, keys: key, invites },
 		retained: {
 			log: log.length,
 			"log-until": last < 0 ? null : last + AUDIT_KEEP_MS,

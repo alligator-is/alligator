@@ -43,7 +43,7 @@ func startWriteNode(t *testing.T, dir string) *writeNode {
 		{Name: "kontakte.put", ID: 9, Handler: func(context.Context, Request) (any, error) { return nil, nil }},
 	}
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)
-	methods = append(methods, AdminInviteMethods(n, admin, AdminInviteIDs)...)
+	methods = append(methods, AdminInviteMethods(n, admin, AdminInviteIDs, nil)...)
 	svc, err := NewService(append(methods, AdminWriteMethods(n, AdminWriteIDs)...))
 	if err != nil {
 		t.Fatal(err)

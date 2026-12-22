@@ -500,8 +500,10 @@ pub fn admin_describe(name: &str) -> Option<Value> {
         }
         "admin.tokens.ls" => json!({"desc": "own tokens (token-refs)", "args": tuple(vec![]),
             "result": {"t": "array", "items": {"t": "bytes"}}}),
-        "admin.tokens.put" => json!({"desc": "add an own token in text form",
-            "args": tuple(vec![str_("token-text")]), "result": {"t": "bytes"}}),
+        "admin.tokens.put" => {
+            json!({"desc": "add an own token in text form; with root-id also of a root this node does not trust",
+            "args": tuple(vec![str_("token-text"), json!({"t": "bytes", "opt": true, "desc": "root-id"})]), "result": {"t": "bytes"}})
+        }
         "admin.tokens.remove" => json!({"desc": "remove an own token",
             "args": tuple(vec![bytes("token-ref")]), "result": nul}),
         "admin.revocations.put" => json!({"desc": "add a revocation",
@@ -535,6 +537,15 @@ pub fn admin_describe(name: &str) -> Option<Value> {
         }
         "admin.invites.remove" => json!({"desc": "remove an open invitation",
             "args": tuple(vec![str_("id")]), "result": nul}),
+        "admin.invites.revoke" => {
+            json!({"desc": "revoke the tokens of an invitation, of all or one peer",
+            "args": tuple(vec![str_("id"), json!({"t": "bytes", "opt": true, "desc": "peer-id"})]), "result": {"t": "uint"}})
+        }
+        "admin.invites.accept" => {
+            json!({"desc": "redeem an invitation of another node; the token goes to held/",
+            "args": tuple(vec![str_("invite-text"), json!({"t": "array", "items": {"t": "str"}, "max": crate::invites::MAX_INVITE_GROUPS, "opt": true, "desc": "back-groups"})]),
+            "result": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "ref": {"t": "bytes"}}}})
+        }
         "admin.invites.root" => {
             json!({"desc": "invitation root for other nodes", "args": tuple(vec![]),
             "result": tuple(vec![bytes("root-id"), json!({"t": "bytes", "opt": true, "desc": "root-pq-key"})])})
