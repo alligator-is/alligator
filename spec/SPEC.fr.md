@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.102, git blob 77e6b1edd1f94b769fcc471929fb22a5cdd279cb. The German original applies. To see what changed in it since: git diff 77e6b1edd1f94b769fcc471929fb22a5cdd279cb HEAD:spec/SPEC.md -->
-# Alligator v2 – Spécification du protocole (version préliminaire 0.102)
+<!-- Translation of spec/SPEC.md, draft 0.111, git blob e5ff50f080e244eb2a002d27832e194ce3b5858a. The German original applies. To see what changed in it since: git diff e5ff50f080e244eb2a002d27832e194ce3b5858a HEAD:spec/SPEC.md -->
+# Alligator v2 – Spécification du protocole (version préliminaire 0.111)
 
 Objectif : un RPC pair à pair sûr avec un **trafic minimal**, implémentable nativement en
 Rust, Go et JS/TS sans FFI. Successeur d’Alligator 1.x (secret-handshake +
@@ -19,7 +19,7 @@ Composants :
 | Métadonnées   | niveaux de padding et trafic de couverture (section 5.3), identifiants masqués dans la découverte |
 | Schéma        | CDDL (RFC 8610), voir Annexe C ; schémas des arguments des méthodes dans `$describe` (7.2) |
 | Administration | API d’administration, format textuel des tokens, fichier de clé du root (section 11) |
-| Connexions    | gestionnaire de connexions, joignabilité, relais, hole punching, répartition de charge ; sans libp2p (section 13) |
+| Connexions    | gestionnaire de connexions, joignabilité, relais, hole punching, répartition de charge (section 13) |
 | Protection des données | réglages par défaut, durées de conservation, journaux pseudonymes, accès et effacement (section 14) |
 | Workflows     | facultatif, encore ouvert : relier des fonctions en graphe et les proposer comme nouvelle méthode (section 12) |
 | Sécurité      | modèle de menace, limites et protection post-quantique à la section 9 |
@@ -183,7 +183,12 @@ La compatibilité avec les anciennes clés et adresses d’Alligator n’est **p
     i−1, ou immédiatement si toutes les tentatives en cours ont échoué. Le premier handshake
     complet avec HELLO l’emporte. Une adresse à laquelle un autre pair répond est un échec
     (Noise IK vérifie la clé statique). Les tentatives restantes DEVRAIENT être annulées ; une
-    connexion qui aboutit néanmoins ensuite DOIT être fermée.
+    connexion qui aboutit néanmoins ensuite DOIT être fermée. Exception (depuis 0.108) : si un
+    chemin via un relais l’emporte, les tentatives directes déjà lancées PEUVENT se poursuivre
+    jusqu’à leur échéance de handshake. Si l’une d’elles réussit, elle est préférée selon 5.2 et
+    la connexion via le relais est démantelée (13.1). Le gestionnaire de connexions classe au
+    préalable les adresses de ses sources et laisse aux chemins directs plus d’avance sur ceux
+    qui passent par un relais (13.1).
   - Les implémentations n’ont pas besoin d’une bibliothèque Multiaddr pour cela. Les codes
     proviennent de la table multicodec (`alg-relay` de la plage à usage privé) ; `unix`
     est compatible avec `go-multiaddr`. Les vecteurs se trouvent dans `vectors/multiaddr.json`.
@@ -327,8 +332,10 @@ La compatibilité avec les anciennes clés et adresses d’Alligator n’est **p
   - **Création** (`admin.invites.create`, 11.1) : le nœud vérifie les entrées, tire le code,
     crée l’enregistrement et renvoie le texte ; ensuite, le code ne peut plus être récupéré.
     Adresses : avec une joignabilité `private` ou `unknown` (13.2), d’abord les relais ayant une
-    réservation maintenue (13.3), puis les adresses de son propre enregistrement, autant qu’il
-    en tient dans 300 caractères. `device` active aussi `mutual` ; avec `net` ou `device`,
+    réservation maintenue (13.3), puis les adresses de son propre enregistrement, puis les
+    adresses d’écoute auxquelles il est lié, sauf `0.0.0.0` et `::` (depuis 0.107 ; sans cela,
+    un nœud dans le LAN ou sur 127.0.0.1 sans `announce` n’en a aucune), sans doublons, autant
+    qu’il en tient dans 300 caractères. `device` active aussi `mutual` ; avec `net` ou `device`,
     l’`appKey` y figure.
   - **Enregistrement** `invites/<id>` (`invite-record`, Annexe C) : `code-hash`, groupes,
     utilisations restantes, `expires`, `valid-s`, `flags`, `anywhere`, date de création,
@@ -457,8 +464,9 @@ La compatibilité avec les anciennes clés et adresses d’Alligator n’est **p
   - Vecteurs : `records` et `invalid_records` dans `vectors/invite.json`.
 - **Clé de réseau** pour la découverte masquée : `k_net = BLAKE2s-256(key =
   "alligator/2 net", UTF-8(appKey))`. Elle ne protège que tant que l’`appKey` reste secrète.
-- **Découverte**, dans cet ordre :
-  1. cache local des enregistrements d’adresses,
+- La **découverte** a quatre sources. Le gestionnaire de connexions les interroge en même temps
+  (13.1) ; les numéros n’indiquent pas un ordre de priorité :
+  1. le carnet d’adresses local (cache des enregistrements d’adresses),
   2. mDNS dans le LAN (seulement avec `mdns`, désactivé par défaut, 11.4 ; vecteurs `vectors/mdns.json`). À la place de l’identifiant de pair figure
      partout un **identifiant masqué**, qui change chaque jour :
      `bid = base32(BLAKE2s-128(key = k_net, "mdns" ‖ peer-id ‖ uint32be(Tag)))` avec
@@ -487,6 +495,11 @@ La compatibilité avec les anciennes clés et adresses d’Alligator n’est **p
        rejeter le message entier. Est pertinente une réponse avec le même ID, QR, opcode 0,
        RCODE 0 et un SRV pour l’un des trois noms ; les adresses proviennent des A/AAAA de la
        cible SRV.
+     - **Interroger avec parcimonie** (depuis 0.100) : un nœud n’interroge que s’il a besoin
+       d’une connexion et n’en a aucune d’ouverte (13.1), jamais par avance et jamais au niveau
+       de métadonnées 2. Si une recherche reste sans réponse, il ne pose plus de question sur ce
+       pair pendant 10 min ; après un changement de réseau (13.1), il en pose de nouveau
+       immédiatement.
      - Ensuite, le demandeur contacte les adresses avec l’identifiant de pair : Noise IK vérifie
        la clé, une réponse falsifiée ne coûte qu’une tentative. Il récupère au besoin
        l’enregistrement d’adresses par la connexion (`$lookup`).
@@ -505,10 +518,9 @@ La compatibilité avec les anciennes clés et adresses d’Alligator n’est **p
      - **Signature** comme dans BEP44 : Ed25519 du pair sur
        `"3:seqi" ‖ t ‖ "e1:v" ‖ länge ‖ ":" ‖ paket` (nombres en décimal), `t` = heure Unix en
        microsecondes.
-     - **Uniquement des relais exploités soi-même** (décidé le 2026-12-21) : la Mainline DHT de
-       BitTorrent et les relais pkarr publics ne sont **pas** utilisés. Un relais du réseau
-       propre stocke lui-même les entrées et ne les écrit dans aucune DHT. Pour la recherche
-       mondiale, la DHT propre est prévue (phase 4d, A.2).
+     - **Uniquement des relais exploités soi-même** (décidé le 2026-12-21) : un relais fait
+       partie du réseau propre, stocke lui-même les entrées et ne les transmet à aucun autre
+       service. Pour la recherche mondiale, la DHT propre est prévue (phase 4d, A.2).
      - **Relais** (HTTP comme avec pkarr) : `PUT /<z32>` avec
        `signatur (64) ‖ uint64be(t) ‖ paket`, réponse 2xx (409 : plus ancien que connu) ;
        `GET /<z32>` renvoie la même charge utile ou 404. Les relais figurent dans `pkarr` (11.4).
@@ -522,7 +534,7 @@ La compatibilité avec les anciennes clés et adresses d’Alligator n’est **p
      - Seuls restent visibles le fait *que* cette clé publie et *quand* elle le fait, ainsi que,
        pour le relais, les adresses IP de celui qui publie et de celui qui cherche. Au niveau de
        métadonnées 2, pkarr est désactivé.
-  4. méthode `$lookup` auprès de pairs connus ou du relais (section 7.1).
+  4. méthode `$lookup` auprès de pairs connectés, les relais d’abord (7.1, 13.1).
 
 ## 3. Framing du transport
 
@@ -856,8 +868,9 @@ et n’exige pas de signatures PQ chez les pairs.
 - Il n’y a **aucun keepalive ni ping dans le protocole**. La vivacité résulte du
   transport (keepalive TCP/QUIC, idle timeout). L’inactivité produit 0 octet.
   Les connexions DEVRAIENT être fermées après un idle timeout et rétablies au
-  besoin. Seules restent ouvertes les connexions nécessaires aux liaisons
-  NAT.
+  besoin ; avant la fermeture, un `$goaway` (motif 1, 6.6) part une fois. Seules sont
+  maintenues ouvertes les connexions aux relays avec une réservation (13.3) et aux pairs
+  permanents (13.1).
 - **Vivacité à trois niveaux** (depuis 0.70 ; PLANUNG 66) :
   1. Chaque transport DOIT détecter un pair mort en environ 60 s, à sa manière et sans octets
      dans le protocole : TCP avec keepalive des deux côtés (après 30 s de silence, 3 sondes à
@@ -882,12 +895,13 @@ et n’exige pas de signatures PQ chez les pairs.
      pendant 30 s, la connexion est considérée comme perdue : elle se ferme, tous les appels se
      terminent localement avec `502`. Le ping n’occupe aucune place parmi les appels propres
      ouverts (6.5), sinon des flux silencieux pourraient le retenir. `$ping` reçoit toujours
-     une réponse, même avant l’admission (8.10) et sans vérification des droits. Au repos, on
-     reste à 0 octet. Cela couvre les relays (13.3 ; le keepalive n’y va que jusqu’au relay) et
-     les programmes bloqués dont la machine répond encore aux keepalives. Un lecteur en pause
-     mais vivant répond au ping ; la pause reste donc permise. Un `node.conn.hold` ouvert
-     (13.1) ne compte pas ici : il ne déclenche pas de `$ping`, afin qu’une connexion maintenue
-     reste à 0 octet au repos (depuis 0.102).
+     une réponse, même avant l’admission (8.10) et sans vérification des droits ; après son
+     propre `$goaway`, un côté y répond par `ERROR 421` (6.6), ce qui est aussi un signe de vie.
+     Au repos, on reste à 0 octet. Cela couvre les relays (13.3 ; le keepalive n’y va que
+     jusqu’au relay) et les programmes bloqués dont la machine répond encore aux keepalives. Un
+     lecteur en pause mais vivant répond au ping ; la pause reste donc permise. Un
+     `node.conn.hold` ouvert (13.1) ne compte pas ici : il ne déclenche pas de `$ping`, afin
+     qu’une connexion maintenue reste à 0 octet au repos (depuis 0.102).
 
 ### 5.1 Erreurs de connexion
 
@@ -907,25 +921,41 @@ code n’est jamais envoyé.
 
 ### 5.2 Connexions en double
 
-S’il existe deux connexions entre deux pairs (p. ex. parce que les deux se sont composés en
-même temps), celle dont l’initiateur a le peer ID le plus petit octet par octet
-est conservée. Les nouveaux appels ne passent plus que par cette connexion. L’autre est fermée
-dès qu’elle n’a plus d’appels ouverts.
+S’il existe plusieurs connexions entre deux pairs (p. ex. parce que les deux se sont composés en
+même temps ou qu’un chemin direct réussit plus tard), l’une d’elles est **préférée**. Les
+nouveaux appels ne passent plus que par elle, les autres sont démantelées. Les deux côtés la
+déterminent sans se concerter, selon ces règles, dans l’ordre :
 
-- Si les deux connexions ont le même initiateur (p. ex. un rétablissement après un
-  changement de réseau), la plus récente est conservée.
-- Le côté distant peut encore appeler via la connexion perdante avant d’avoir lui-même
-  connaissance de la seconde. Une connexion en cours de démantèlement DOIT donc continuer à
-  servir les appels entrants. Elle DEVRAIT ne se fermer que lorsqu’aucun appel n’est ouvert
-  **et** que rien n’a été reçu ni envoyé pendant un court moment (2 s recommandées). Un appel
-  malgré tout perdu se termine, comme tout appel à la fin d’une connexion, localement avec
-  `502` (6.2).
-- Si les deux côtés considèrent des connexions différentes comme préférées (p. ex. avec le même
-  initiateur), chacun démantèle l’autre. Cela aboutit malgré tout à une seule connexion : celle
-  qui est démantelée se ferme après le temps d’attente et disparaît des deux côtés.
-- La bibliothèque ne fixe pas comment un pair est atteint (adresse, discovery, relay) ;
-  un pool par peer ID reçoit pour cela une fonction de composition de l’application.
-  Les demandes simultanées vers le même pair DEVRAIENT ne composer qu’une fois.
+1. Une connexion directe l’emporte sur une connexion via un relay (13.3). Les deux côtés savent
+   si leur connexion passe par un relay.
+2. Sinon, la connexion dont l’initiateur a le peer ID le plus petit octet par octet l’emporte.
+3. Si les deux ont le même initiateur (p. ex. un rétablissement après un changement de réseau),
+   la plus récente l’emporte.
+
+- Une connexion sur laquelle un côté a déjà dit `$goaway` (6.6) n’est jamais la connexion
+  préférée.
+- Les connexions via le transport local (11.1) sont hors de cette règle : elles ne sont pas
+  démantelées et n’en évincent aucune autre. L’une d’elles n’est préférée que s’il n’y en a
+  aucune par le réseau.
+- **Démantèlement** (depuis 0.111) : le côté envoie `$goaway` (6.6), avec le motif 4 quand une
+  connexion via un relay cède la place à une connexion directe, sinon avec le motif 2. Les
+  appels en cours se terminent normalement. Quand les deux côtés ont dit `$goaway` et qu’aucun
+  appel n’est plus ouvert, la connexion se ferme immédiatement ; si aucun `$goaway` ne vient du
+  côté distant, seulement après 2 s sans appels ouverts et sans trafic.
+- Le côté distant peut encore appeler via la connexion perdante avant d’avoir lu le `$goaway`.
+  Cet appel reçoit `ERROR 421`, son handler ne s’est pas exécuté (6.4). Il peut être répété sur
+  la connexion préférée ; `nodeCall` le fait de lui-même (13.1).
+- **Remarque** : si un programme ouvre avec la même clé deux connexions vers le même nœud
+  (p. ex. l’application et la commande avec la même identité), le nœud démantèle l’une d’elles.
+  Les nouveaux appels sur celle-ci se terminent par `421` ; qui gère lui-même ses connexions
+  appelle alors via l’autre.
+- Si, par exception, les deux côtés considèrent des connexions différentes comme préférées
+  (p. ex. deux connexions presque simultanées du même initiateur), chacun peut démanteler celle
+  que l’autre préfère. Une nouvelle connexion est alors établie au prochain besoin,
+  immédiatement pour les pairs permanents (13.1).
+- La façon d’atteindre un pair est l’affaire du gestionnaire de connexions (13.1). Un pool sans
+  gestionnaire reçoit pour cela une fonction de composition de l’application. Les demandes
+  simultanées vers le même pair DEVRAIENT ne composer qu’une fois.
 
 ### 5.3 Protection des métadonnées
 
@@ -1185,6 +1215,7 @@ ERROR [4,5,499]          ──────────▶
 | 400  | violation du protocole dans l’appel / arguments non valides |
 | 403  | aucune autorisation                       |
 | 404  | méthode inconnue                          |
+| 421  | non accepté : l’appelé a déjà dit `$goaway` sur cette connexion (6.6). Le handler ne s’est pas exécuté ; l’appel peut être répété sur une autre connexion ou chez un autre fournisseur, même s’il n’est pas idempotent. Aussi localement pour les nouveaux appels propres après un `$goaway` (depuis 0.111) |
 | 429  | trop d’appels ouverts (section 6.5)       |
 | 499  | annulé par l’appelant                     |
 | 500  | erreur dans le handler                    |
@@ -1242,6 +1273,46 @@ douceur (`closeRpcGracefully` / `CloseRPCGracefully` /
    données en cours d’acheminement.
 3. Si la fin n’arrive pas avant l’échéance, il ferme brutalement.
 
+**`$goaway`** (depuis 0.111 ; ID 2^20, 7.1) : avant de fermer en douceur, un côté annonce qu’il
+n’accepte plus d’appels sur cette connexion. Ainsi, aucun appel en cours d’acheminement n’est
+perdu. C’est un `NOTIFY` avec un motif, au plus un par direction :
+
+| Motif | Nom | Quand |
+|---|---|---|
+| 0 | fin | le nœud ou le programme met fin à la connexion |
+| 1 | inactivité | idle timeout (5, 9.2) |
+| 2 | en double | une autre connexion vers le même pair est préférée (5.2) |
+| 3 | limite | une limite (9.2) est atteinte |
+| 4 | directe | une connexion directe remplace celle via un relay (5.2, 13.1) |
+
+- Le motif indique seulement dans quel délai il vaut la peine de se reconnecter (13.1). Un motif
+  inconnu, absent ou erroné compte comme 0.
+- **Après son propre `$goaway`**, un côté répond à tout nouveau `CALL` par `ERROR 421`, même à
+  `$ping`, et ne démarre aucun handler. Il vérifie cela avant la limite d’appels ouverts (6.5) et
+  avant l’admission (8.10). Il rejette les nouveaux `NOTIFY`. Les appels en cours dans les deux
+  directions se terminent normalement.
+- **Après le `$goaway` du côté distant**, un côté continue de servir les appels de ce dernier
+  jusqu’à dire lui-même `$goaway`.
+- Dans les deux cas, il ne commence rien de nouveau sur cette connexion : ses propres nouveaux
+  appels se terminent localement par `421`, y compris ceux qui attendent encore une place libre
+  (6.5). Seul son propre `$ping` (5) continue.
+- **Fermeture** : quand plus rien n’est ouvert (appels dans les deux directions et handlers
+  `NOTIFY` en cours) et que le `$goaway` du côté distant est arrivé, le côté ferme immédiatement
+  en douceur comme ci-dessus. Si cette annonce manque parce que le côté distant ne connaît pas
+  `$goaway`, le côté ferme après 2 s sans appels ouverts et sans trafic. Un côté distant sans
+  `$goaway` rejette le `NOTIFY` (6.2).
+- Un répondeur n’envoie son `$goaway`, comme chacun de ses frames, qu’après le premier message de
+  transport de l’initiateur (4).
+- `closeRpcGracefully` envoie d’abord `$goaway` avec le motif 0. Qui veut attendre la fin des
+  appels en cours utilise `goawayRpc` (TS), `GoawayRPC` (Go) ou `goaway_rpc` (Rust) avec un motif
+  et un temps d’attente maximal.
+- **Arrêter un nœud** : `$goaway` avec le motif 0 sur toutes les connexions, au plus 2 s pour les
+  appels en cours, puis fermer en douceur et, en dernier lieu, brutalement.
+- La fermeture brutale (`closeRpc`) et les erreurs de connexion (5.1) n’envoient pas de
+  `$goaway`.
+
+Autres règles pour la fermeture en douceur :
+
 - Un transport sans demi-fermeture (named pipe du transport local sous Windows,
   11.1) ferme entièrement après l’étape 1 ; ce qui a été écrit arrive tout de même (le nœud
   vide son pipe avant de déconnecter).
@@ -1291,7 +1362,7 @@ commencent à l’ID 8. Il reste ainsi aux applications 16 IDs sur 1 octet (8–
 (PLANUNG EL22), les IDs **2^20 à 2^21 − 1** (1 048 576 à 2 097 151) appartiennent eux aussi au
 protocole : un manifeste contenant un tel ID n’est pas valide (7), les bibliothèques le refusent
 dès le démarrage d’un service, et un appel d’un tel ID sans méthode définie donne `ERROR
-404`. La prochaine méthode de protocole recevra 2^20.
+404`. 2^20 est l’ID de `$goaway` ; la prochaine méthode de protocole recevra 2^20 + 1.
 
 | ID | Nom           | kind | Arguments                   | Résultat                         | Autorisation |
 |----|---------------|------|-----------------------------|----------------------------------|--------------|
@@ -1303,6 +1374,7 @@ dès le démarrage d’un service, et un appel d’un tel ID sans méthode défi
 | 5  | `$present`    | 0    | `[[* token-ref]]`           | `null` (après la vérification)   | toujours     |
 | 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | toujours     |
 | 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: [root-id, token-result]]` (`back` depuis la 0.85) | `[root-id, token-result]` (2, depuis la 0.84) | toujours², uniquement par le réseau et uniquement avec `invite` (11.4) |
+| 2^20 | `$goaway`   | 4    | `[grund: uint]` (6.6)       | – (pas de réponse)               | toujours (depuis la 0.111) |
 
 ¹ En mode fermé (section 8.10), seulement une fois le pair admis.
 ² Également avant l’admission, avec ses propres freins (9.2).
@@ -1335,12 +1407,16 @@ dès le démarrage d’un service, et un appel d’un tel ID sans méthode défi
   `back rejected: <grund>` ; tout refus `403` `invite` ; les freins `429`
   `too many invite attempts`. `back` est le token en retour (2, PLANUNG EL15, IC1) ; sans le bit
   `mutual`, A l’ignore. `token-result` comme pour `$token` (8.11).
+- `$goaway` (depuis la 0.111, 6.6, PLANUNG VM11) est toujours traité par un nœud, même avant
+  l’admission et sans vérification des droits. Un second sur la même connexion est ignoré. En tant
+  que `CALL`, cet ID donne `ERROR 404`, comme tout ID sans méthode de ce type.
 - `$describe` fournit les descriptions qui n’ont pas leur place dans le manifeste (section 7),
   par exemple pour une CLI ou l’admin. Un nœud PEUT fournir une map vide.
 - **Préfixes du nœud** (0.64) : les noms qui commencent par `admin.` ou `node.` appartiennent au
   nœud lui-même : `admin.` pour l’administration (11.1), `node.` pour les fonctions du nœud
   qu’utilisent les pairs autorisés (`node.load.*`, 13.5 ; `node.nat.*` et
-  `node.relay.*`, 13.2–13.4 ; `node.invite.renew`, 2, depuis la 0.86, ID 66 ;
+  `node.relay.*`, 13.2–13.4 ; `node.conn.hold`, 13.1, depuis la 0.102, ID 82 ;
+  `node.invite.renew`, 2, depuis la 0.86, ID 66 ;
   `node.devices.revoke`, `node.devices.lost` et `node.invite.gone`, 2, depuis la 0.94,
   IDs 75–77). Les méthodes propres à une application NE DOIVENT PAS commencer ainsi ; les
   bibliothèques les refusent au démarrage du nœud. Tous les autres noms, par exemple `load`,
@@ -1671,9 +1747,7 @@ deny if true;
   Si l’évaluation d’un token atteint une limite, il n’accorde aucun droit pour cet
   appel.
 
-**Roots avec portée** : 8.12. L’ancienne forme `{"id", "groups"}` avec des facts locaux
-`allowed_group` (0.82 à 0.95) n’a plus cours : un root restreint pouvait
-écrire lui-même `allowed_group` dans le bloc authority de son token (PLANUNG ZB1).
+**Roots avec portée** : 8.12.
 
 ### 8.6 Restriction par le holder (atténuation)
 
@@ -1958,8 +2032,7 @@ root d’invitation et les roots des appareils propres, 2) sont ainsi aussi unif
   ou `{"id": root-id, "scope": {"prefixes": [* name], "groups": [* name]}}`. Un objet
   sans `scope` (ou avec `null`) signifie sans portée. Dans la configuration validée
   (`admin.config.get`, réécriture), un root sans portée figure toujours sous forme de texte, un
-  root avec portée toujours sous forme d’objet avec les deux listes. L’ancienne forme
-  `{"id", "groups"}` (0.82 à 0.95) est une erreur (`unknown` pour `groups`).
+  root avec portée toujours sous forme d’objet avec les deux listes.
 - **Liste d’autorisation** : `prefixes` sont des préfixes de méthodes comme pour `right_prefix`
   (`""` = toutes les méthodes) ; ils ne limitent que les droits **directs** issus de `right` et
   `right_prefix`. `groups` sont des noms de groupes entiers : les tokens du root ne peuvent
@@ -2088,7 +2161,7 @@ Chaque nœud DOIT limiter les ressources suivantes. Les valeurs sont des recomma
 | nouveaux handshakes par IP (sans le transport local, 11.1) | 10 par seconde | fermer la nouvelle connexion |
 | Durée d’un handshake (via WebSocket à partir de l’acceptation TCP, upgrade compris, 3.1) | 10 s | fermer la connexion |
 | Temps jusqu’à l’admission (8.10) | 10 s | fermer la connexion |
-| Délai d’inactivité | 5 min sans appels ouverts, les `NOTIFY` entrants dont le handler s’exécute étant inclus (6.5) (pas au niveau de métadonnées 2 pour les pairs configurés) | fermer la connexion |
+| Idle timeout | 5 min sans appels ouverts, les `NOTIFY` entrants dont le handler s’exécute étant inclus (6.5) ; un `node.conn.hold` ouvert (13.1) compte comme appel ouvert (pas au niveau de métadonnées 2 pour les pairs configurés) | `$goaway` avec le motif 1 (6.6), puis fermer |
 | appels entrants ouverts par connexion | 64 | `ERROR 429` (6.5) |
 | octets mis en tampon par connexion (DOIT, 6.5) | 8 Mo (items que l’application n’a pas encore récupérés ; la taille peut être estimée) | ne plus lire sur le socket jusqu’à ce que l’application ait traité des données (contre-pression via le transport ; pas d’interblocage, car la récupération vide le tampon ; remarque pour les applications en 6.5) |
 | Tokens par pair | 8 | ignorer les suivants |
@@ -2102,7 +2175,7 @@ Chaque nœud DOIT limiter les ressources suivantes. Les valeurs sont des recomma
 | Cache des clés ML-KEM statiques | 10 000 entrées | évincer les moins récemment utilisées |
 | Récupération de clés statiques (4.1) par IP (hors transport local) | 10 par minute | fermer la connexion sans réponse ; entrée `rejected` avec `keyFetch` (9.3) |
 | Rétablissement pour les clés statiques (4.1) | 2 par souhait de connexion | erreur de connexion |
-| tentatives de connexion simultanées (13.1 ; via un relais, une seule) | 8 | attendre, dans l’ordre de leur démarrage |
+| tentatives de connexion simultanées du gestionnaire de connexions (13.1 ; aussi avec `"connect": false` ; une tentative via un relay compte pour une, contacter le relay pour cela n’occupe pas de place supplémentaire) | 8 | attendre, dans l’ordre de leur démarrage |
 | `node.nat.dialback` par appelant | 4 par minute, la même adresse 1 fois | `ERROR 429` |
 | `node.nat.dialback` simultanés dans le nœud | 4 | `ERROR 429` |
 | `node.load.watch` par connexion | 1 | `ERROR 429` |
@@ -2118,7 +2191,7 @@ Chaque nœud DOIT limiter les ressources suivantes. Les valeurs sont des recomma
 | Exécution d’un workflow | 100 étapes, 60 s, 16 sous-appels parallèles, 8 Mo, 10 000 unités de coût CEL | `ERROR 500` (12.4) |
 | Workflows par hôte de flows | 1000 | refuser `admin.flows.put` avec `ERROR 429` |
 | exécutions de workflows simultanées par hôte | 256 | `ERROR 429` |
-| Tentatives de connexion par IP cible (IPv6 par /64, indications de l’application comprises) | 10 par minute | omettre la tentative |
+| Tentatives de connexion du gestionnaire de connexions par IP cible (IPv6 par /64, chaque nom DNS à part ; indications de l’application comprises ; via un relay, c’est l’IP du relay qui compte, s’il doit d’abord être contacté pour cela) | 10 par minute | omettre la tentative |
 | `node.conn.hold` ouverts (13.1) | 1 par connexion, 256 dans le nœud | `ERROR 429` |
 
 À propos de l’évaluation Datalog : pour la limite de facts, les bibliothèques comptent tous
@@ -2302,7 +2375,14 @@ exporte `methods` ; `--module` sélectionne `node` de lui-même), `go` avec le p
 `alligator-node` ou un programme propre qui utilise la bibliothèque. Chaque engine
 s’annonce par une ligne JSON sur stdout (`peer`, `addresses`, `webSockets`, `local`,
 `discovery`, `methods` ; `webSockets` depuis 0.90 : les URL des listeners WebSocket selon
-3.1).
+3.1 ; depuis 0.110 `"newKey": true` si le nœud vient de créer son seed, 11.4).
+`alligator run` transmet telles quelles toutes les autres lignes de l’engine, avant et
+après la ligne de démarrage (depuis 0.106 ; auparavant, la sortie standard qui suivait la
+ligne de démarrage était perdue). Sans ligne de démarrage au bout de 15 s, la commande dit
+ce qu’elle attend et continue d’attendre. Le texte de démarrage indique la provenance des
+méthodes propres (les modules ou le programme). Ctrl+C arrête proprement l’engine (elle le
+reçoit elle-même) et la commande signale « nœud arrêté » ("node stopped") ; un second
+Ctrl+C arrête immédiatement l’engine.
 `alligator ui` démarre l’application de bureau (`alligator-ui` à côté de la commande,
 Tauri, depuis 0.55) ; depuis 0.57, elle peut aussi signer (fichier de root, tokens,
 révocations, tickets avec code QR) et, depuis 0.58, démarrer des nœuds comme
@@ -2314,10 +2394,22 @@ mises à jour signées (11.5). Un ticket issu de `node.json` sans adresses indiq
 les adresses d’écoute, à l’exception de `0.0.0.0`, `::` et du port 0 (que seul le système
 choisit au moment de l’écoute).
 `root`, `token`, `ticket` et `release` (signer des mises à jour, 11.5) s’exécutent hors
-ligne avec la clé de root, `node …` communique avec des nœuds en cours d’exécution
-(jusqu’à 0.51, l’outil s’appelait `alligator-admin`, jusqu’à 0.52 il était en TypeScript).
+ligne avec la clé de root, `node …` communique avec des nœuds en cours d’exécution.
 Cette section fixe ce que toute implémentation de nœud DOIT offrir à cet effet, afin qu’un
 administrateur puisse administrer de la même façon des nœuds en JS, Go et Rust.
+
+`alligator new project|network|service <name>` (depuis 0.110) crée des projets : le code de
+chaque service sous `services/<name>` (Rust, TypeScript ou Go), les réglages de chaque
+réseau, séparés du code, sous `networks/<netz>/<service>` (`node.json` et `access.datalog`
+selon 11.4, sans seed) et, par réseau, un `net.json` avec l’`appKey`, le profil, les roots et
+l’adresse d’écoute. Le root de chaque réseau se trouve hors du projet, dans `.alligator`
+dans le dossier de l’utilisateur (`ALLIGATOR_HOME`). Seule la commande lit `project.json` et
+`net.json` ; à l’exécution, un nœud n’a besoin que de son dossier avec `node.json`.
+`alligator dev [name]… [--network dev]` (depuis 0.110) construit et démarre les services
+d’un projet avec l’outil de leur langage (reconnu à `Cargo.toml`, `package.json` ou
+`go.mod`) et les réglages de ce réseau, affiche leur sortie précédée de leur nom, et
+reconstruit et redémarre un service quand son code ou ses réglages changent. Si la
+construction échoue, la version précédente continue de tourner.
 
 La ligne de commande atteint un nœud en cours d’exécution via l’API d’administration
 (`alligator node …`, informatif) :
@@ -2329,6 +2421,37 @@ La ligne de commande atteint un nœud en cours d’exécution via l’API d’ad
   identité aussi en local, afin que le journal d’audit le reconnaisse.
 - La cible mémorisée (`admin.target.json`) ne contient que des chemins et des informations
   publiques, aucune clé.
+- **Cible non indiquée** (depuis 0.104) : d’abord les options, puis la cible mémorisée, puis
+  le `node.json` du dossier de travail ; `--node` accepte aussi un dossier (son
+  `node.json`). Là où un identifiant de pair et une adresse sont exigés, un ticket suffit
+  (2) : `--peer alg1…` (texte ou fichier, `--addr` n’étant alors qu’un complément) et
+  `node connect <node.json|ordner|ticket|peer-id>` ; le profil découle de l’identifiant de
+  pair. `token issue` accepte aussi un ticket à la place de l’identifiant de pair.
+- **Messages clairs** (depuis 0.104) : si personne n’écoute à l’adresse (pas de pipe, pas de
+  socket, TCP refusé), l’outil signale « aucun nœud en cours d’exécution » ("no node
+  running") ou « personne ne répond » ("nothing answers") au lieu d’un handshake échoué
+  (Rust : `TransportError::Unreachable`). Les codes 403, 404, 429, 499, 502, 503 et 504
+  s’affichent avec une explication. Une adresse que Git Bash a transformée en chemin
+  (`C:/Program Files/Git/ip4/…`) est refusée par la commande, qui renvoie à
+  `MSYS_NO_PATHCONV=1`. `alligator --version` indique la version.
+- **Sortie lisible** (depuis 0.104) : les heures sous forme de date (`since`, `end` dans
+  `node peers`), des `addresses` vides sous forme de remarque disant que le nœud ne connaît
+  aucune adresse publique, les octets que `$describe` décrit comme multiaddr (p. ex.
+  `node.nat.observed`) sous forme de texte. `node methods --own` n’affiche que les méthodes
+  sans `admin.` ni `node.`. `node call` appelle les méthodes de protocole `$manifest`,
+  `$lookup`, `$describe` et `$ping` par leur ID fixe (7.3). Le tableau de `--candidates` a
+  des colonnes alignées et des identifiants de pair abrégés (6 caractères … 6 caractères,
+  comme dans l’application). Les descriptions des méthodes intégrées (`desc` dans
+  `$describe`) ne citent aucun numéro de PLANUNG.
+- **Appeler en tant que nœud** (depuis 0.107) : `--as <node.json|ordner>` prend, via le
+  réseau (`--peer`), l’identité de ce nœud et ses tokens de `held/`, d’abord ceux destinés à
+  la cible (comme le nœud lui-même, EL26), au lieu d’`admin.seed` et de `--token` ;
+  l’`appKey` vient de son `node.json`. On appelle ainsi p. ex. en tant que nœud invité. En
+  local, `--as` ne s’applique pas. `node config set invite.groups='["g"]'` active les
+  invitations.
+- **Annuler** (depuis 0.106) : Ctrl+C pendant `node call` (aussi avec `--balance`) annule
+  l’appel avec CANCEL (ERROR 499, 6.1), ferme la connexion proprement et le signale ; un
+  second Ctrl+C met immédiatement fin à la commande.
 - Pour l’outil, un handshake échoué silencieusement (9.3) a le même aspect, que
   l’identifiant de pair ou l’app key soit erroné ou qu’une limite ait joué. Un outil
   DEVRAIT donc le répéter quelques fois avec une pause croissante (p. ex. 250, 500,
@@ -2389,8 +2512,10 @@ méthode d’administration `desc`, `args`, pour les flux `item`, et `result` (7
 schémas se trouvent dans `vectors/schema.json` (`admin`) et sont les mêmes octets dans
 toutes les implémentations.
 `admin.config.set` prend un `struct` avec `mode` (`open`/`closed`), `listen`, `limits`
-(map avec `uint`), `metadata` (`uint`, 0–2), `adminRemote` et `trustGroupsFrom` (liste
-d’identifiants de root ou `null`, 0.95) ; toute autre clé est `unknown`.
+(map avec `uint`), `metadata` (`uint`, 0–2), `adminRemote`, `trustGroupsFrom` (liste
+d’identifiants de root ou `null`, 0.95) et `invite` (map, depuis 0.107) ; toute autre clé
+est `unknown`. `limits` et `invite` ne modifient que les clés indiquées, les autres
+restent ; la vérification porte sur tout le `node.json` qui en résulte (11.4).
 
 | Méthode | kind | Arguments | Résultat ou items |
 |---|---|---|---|
@@ -2617,8 +2742,8 @@ informatif, la vérification selon cette section fait foi.
 | `profile` | non | `pq` | `pq` ou `classic` |
 | `listen` | non | `[]` | texte multiaddr `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` ou `/dns6/…`, suivi de `/tcp/<port>` ; depuis 0.87, ensuite en option `/ws` ou `/tls/ws` puis en option `/http-path/<pfad>` (3.1). Une entrée avec `/tls/ws` (aussi écrit `/wss`) exige `ws.tls` (sinon `conflict` sur cette entrée). `/ip4/0.0.0.0/…` n’écoute qu’en IPv4, `/ip6/::/…` qu’en IPv6 (depuis 0.79, PLANUNG J1) ; pour les deux familles, deux entrées, volontiers avec le même port |
 | `announce` | non | `null` | adresses du record propre (2) : liste de textes multiaddr (sous-ensemble de 2), au plus 16, aucune en double ; `null` = les adresses publiques de `listen`. Dans `admin.config.get`, pas dans `.set` |
-| `mdns` | non | désactivé | mDNS sur le LAN (2, depuis 0.100) : `true` = `{"answer": true, "ask": true}`, `false` ou absent = les deux désactivés, ou un objet avec `answer` (répondre aux requêtes portant sur l’identifiant masqué) et `ask` (demander soi-même quand une connexion est nécessaire ; après une recherche sans réponse, aucune autre pour le même pair pendant 10 min) ; parties absentes `false`. Erreurs `mdns` `type`, `mdns.<k>` `unknown`/`type` ; `ask` avec `metadata: 2` est une erreur `conflict` sur `mdns`. `admin.config.get` montre toujours l’objet ; pas dans `.set` |
-| `connect` | non | activé | Gestionnaire de connexions (13.1, depuis 0.100) : `true` ou absent = `{"pkarr": true, "lookup": true, "keep": []}`, `false` = le gestionnaire ne cherche rien et ne contacte que les indications de l’application (depuis 0.102), ou un objet avec `pkarr` (consulter les relais sous `pkarr`, jamais au niveau de métadonnées 2), `lookup` (`$lookup` auprès d’au plus trois pairs connectés, les relais d’abord) et `keep` (pairs permanents, depuis 0.102 : au plus 16, chacun un peer-ID sous forme texte ou un ticket `alg1…`, aucun peer-ID en double, pas le sien) ; parties absentes comme avec `true`. Erreurs comme pour `nat` ; `keep` pas une liste ou une entrée pas du texte `type`, invalide `format`, en double `duplicate`, plus de 16 `range`, son propre peer-ID au démarrage. `admin.config.get` montre l’objet ou `false` ; pas dans `.set` |
+| `mdns` | non | désactivé | mDNS sur le LAN (2, depuis 0.100) : `true` = `{"answer": true, "ask": true}`, `false` ou absent = les deux désactivés, ou un objet avec `answer` (répondre aux requêtes portant sur l’identifiant masqué) et `ask` (demander soi-même quand une connexion est nécessaire ; après une recherche sans réponse, aucune autre pour le même pair pendant 10 min, mais de nouveau immédiatement après un changement de réseau, 13.1) ; parties absentes `false`. Erreurs `mdns` `type`, `mdns.<k>` `unknown`/`type` ; `ask` avec `metadata: 2` est une erreur `conflict` sur `mdns`. `admin.config.get` montre toujours l’objet ; pas dans `.set` |
+| `connect` | non | activé | Gestionnaire de connexions (13.1, depuis 0.100) : `true` ou absent = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = le gestionnaire ne cherche rien et ne contacte que les indications de l’application (depuis 0.102 ; temps d’attente et limites restent valables), ou un objet avec `pkarr` (consulter les relais sous `pkarr`, jamais au niveau de métadonnées 2), `lookup` (`$lookup` auprès d’au plus trois pairs connectés, les relais d’abord), `punch` (lancer de soi-même le hole punching, depuis 0.108 ; n’agit qu’avec `"nat": {"punch": true}`) et `keep` (pairs permanents, depuis 0.102 : au plus 16, chacun un peer-ID sous forme texte ou un ticket `alg1…`, aucun peer-ID en double, pas le sien) ; parties absentes comme avec `true`. Erreurs comme pour `nat` ; `keep` pas une liste ou une entrée pas du texte `type`, invalide `format`, en double `duplicate`, plus de 16 `range`, son propre peer-ID au démarrage. `admin.config.get` montre l’objet ou `false` ; pas dans `.set` |
 | `pkarr` | non | `[]` | Au plus 8 URL de relays pkarr (`http://` ou `https://`, puis un hôte ; au plus 256 caractères, ASCII visible sans `?` ni `#`) ; vide = pkarr désactivé (2, 14.2). Avec `metadata: 2`, une erreur (`conflict`). Dans `admin.config.get`, pas dans `.set` |
 | `roots` | non | `[]` | identifiants de root sous forme textuelle (8.11) ou objets `{"id", "scope"}` avec une portée (8.12, depuis 0.96 ; la forme `{"id", "groups"}` de 0.82 est une erreur `unknown`), aucun identifiant en double, même pas sous les deux formes ; dans le profil `pq`, aucun issu de `classic`. Erreurs avec chemin : `roots[i]` `type` ; `roots[i].id` `missing`/`format`/`profile`/`duplicate` ; `roots[i].scope` `type` ; clé inconnue `roots[i].x` ou `roots[i].scope.x` `unknown` ; `roots[i].scope.prefixes[j]` ou `…groups[j]` `format`/`duplicate`, plus de 32 `range` |
 | `mode` | non | `closed` | `closed` ou `open` (8.10) |
@@ -2664,6 +2789,14 @@ informatif, la vérification selon cette section fait foi.
   outils le créent avec les permissions `0600` et n’écrasent jamais un fichier existant.
   Sous Unix, un nœud DEVRAIT avertir au démarrage si d’autres utilisateurs ont le droit de
   le lire.
+- **Clé au premier démarrage** (depuis 0.110) : si le fichier de seed manque au démarrage
+  d’un nœud et que tout le reste est sans erreur, le nœud le crée avec un seed aléatoire
+  (`0600`, jamais par-dessus un fichier existant ; si un second démarrage est plus rapide,
+  c’est son seed qui vaut) et le signale à l’application (`newKey`), qui DEVRAIT
+  l’afficher : c’est un nouvel identifiant de pair, et pour un nœud qui existait déjà, cela
+  veut dire que son dossier manque. Si le fichier ne peut pas être créé, ou s’il existe mais
+  n’est pas valide, cela reste une erreur. Les outils qui ne font que lire `node.json`
+  (`node check`, tickets) n’en créent pas et signalent `seed` `missing`.
 - **Erreurs** : un nœud vérifie tout avant le démarrage et signale toutes les erreurs en une
   fois, chacune avec un chemin (`limits.tokenSize`, `roots[2]`) et un code (`missing`,
   `type`, `range`, `format`, `unknown`, `duplicate`, `profile`, `conflict`), triées par
@@ -2896,31 +3029,99 @@ cel     = tstr                             ; expression en CEL
 ## 13. Établissement de la connexion, traversée de NAT et répartition de charge
 
 Ces briques s’appuient sur le protocole : appels, flux, tokens et enregistrements
-d’adresses. Elles ne nécessitent aucun nouveau type de frame. libp2p n’est pas utilisé.
+d’adresses. Elles ne nécessitent aucun nouveau type de frame.
 
 ### 13.1 Gestionnaire de connexions
 
 Chaque implémentation DEVRAIT proposer un gestionnaire de connexions. L’application indique
-seulement un peer-ID (ou un nom de méthode, 13.5) ; le gestionnaire trouve les adresses,
-établit la connexion, la maintient et la rétablit.
+seulement un peer-ID ; le gestionnaire trouve les adresses, établit la connexion, la
+maintient et la rétablit. Il fait partie du nœud en fonctionnement : toutes les connexions du
+nœud, celles qu’il a établies comme celles qu’il a acceptées, se trouvent dans un pool par
+peer-ID ; 5.2 dit laquelle est préférée.
 
-- **Ordre** : connexion existante ; sinon adresses issues de la découverte (section 2).
-  La sélection suit la procédure « Happy Eyeballs » (RFC 8305) : d’abord les adresses LAN,
-  puis les adresses publiques directes, chacune décalée de 250 ms et en parallèle. Le premier
-  handshake complet l’emporte, les autres tentatives sont annulées. Si aucune
-  adresse directe ne fonctionne, suit la connexion via un relay (13.3) puis une
-  tentative de hole punching (13.4).
+| TS | Go | Rust | Rôle |
+|---|---|---|---|
+| `nodeConnect` | `NodeConnect` | `node_connect` | fournit la connexion préférée vers un peer-ID ou en établit une ; au choix avec des adresses comme indications et sa propre échéance |
+| `nodeCall` | `NodeCall` | `node_call` | la même chose et, par cette connexion, un appel (kind 0) par nom |
+| `nodeDial` | `NodeDial` | `node_dial` | ne contacte que les adresses indiquées, sans recherche, sans temps d’attente et sans les limites de tentatives ; la connexion entre dans le pool |
+| `onPeer` | `OnPeer` | `on_peer` | option au démarrage du nœud : signale chaque changement d’état d’un pair |
+
+- **Déroulement** de `nodeConnect` :
+  1. S’il existe une connexion préférée ouverte (5.2), elle est immédiatement le résultat.
+  2. Si un établissement vers ce pair est déjà en cours, tous attendent ce même établissement.
+     Il y en a au plus un en cours par pair.
+  3. Si le temps d’attente après un établissement échoué court encore et qu’il n’y a pas de
+     nouvelles indications, l’erreur `backoff` arrive immédiatement (ci-dessous).
+  4. Sinon, le gestionnaire interroge toutes les sources en même temps et commence à contacter
+     dès que la première adresse est là. L’établissement entier a une échéance de 15 s.
+
+  Il échoue s’il n’y a aucune adresse, si toutes les tentatives échouent, si l’échéance
+  expire ou si une limite de connexions est atteinte (`limit`, 9.2).
+- **Sources** (depuis 0.100). Toutes commencent immédiatement, sans s’attendre les unes les
+  autres ; chaque adresse entre dans la course en cours dès qu’elle est là :
+  1. les indications : adresses que l’application indique, ou celles d’un ticket sous
+     `connect.keep`,
+  2. le carnet d’adresses (2),
+  3. mDNS, seulement avec `mdns.ask` (11.4), au plus 3 s ; avec parcimonie selon 2,
+  4. pkarr auprès des relays de `pkarr`, seulement avec `connect.pkarr` et pas au niveau de
+     métadonnées 2, au plus 5 s par relay,
+  5. `$lookup` (7.1), seulement avec `connect.lookup`, auprès d’au plus 3 pairs connectés :
+     d’abord les relays de `relay.use`, puis les connexions les plus anciennes, jamais via le
+     transport local, au plus 5 s par pair. Un record trouvé entre dans le carnet d’adresses.
+
+  Les adresses du carnet d’adresses, de pkarr et de `$lookup` sont filtrées comme des adresses
+  d’autrui (2), les indications non.
+- **Course** (depuis 0.100, « Happy Eyeballs » selon 2, avec des adresses ajoutées en cours de
+  route) : Les adresses pas encore tentées attendent dans cinq classes ; la plus petite passe
+  d’abord :
+
+  | Classe | Adresses |
+  |---|---|
+  | 0 | les indications directes, dans leur ordre |
+  | 1 | LAN : toutes les adresses non publiques, y compris le loopback et les chemins locaux |
+  | 2 | les autres adresses directes |
+  | 3 | via un relay vers lequel une connexion est déjà ouverte |
+  | 4 | via d’autres relays |
+
+  Dans les classes 1 à 4, IPv6 vient d’abord, puis IPv4 et IPv6 en alternance. La tentative i
+  commence 250 ms après la tentative i−1, ou immédiatement si plus aucune n’est en cours. Une
+  tentative via un relay commence au plus tôt 500 ms après la première tentative directe. Le
+  premier handshake complet l’emporte.
+- **Partager la connexion au relay** : Pour un chemin via un relay, le gestionnaire prend une
+  connexion ouverte à ce relay, y compris celle de la réservation (13.3). S’il doit en ouvrir
+  une exprès pour cela, il la ferme en douceur (`$goaway`, motif 0) dès que la dernière
+  connexion interne qui y passe se termine.
+- **Premier message** : Sur chaque connexion qu’il a lui-même composée, le nœud appelle
+  `$manifest` juste après le handshake. Il en a de toute façon besoin pour les appels par nom,
+  et un répondeur en mode fermé peut ensuite envoyer des frames et récupérer les tokens, au lieu
+  de couper la connexion à l’échéance (4, 8.10).
+- **États** d’un pair, tels que `onPeer` et `admin.status` (`keep`, annexe C) les nomment :
+
+  | État | Signification |
+  |---|---|
+  | `idle` | aucune connexion, aucun établissement, aucun temps d’attente |
+  | `connecting` | aucune connexion utilisable, un établissement est en cours |
+  | `direct` | la connexion préférée est directe |
+  | `relayed` | la connexion préférée passe par un relay |
+  | `punching` | comme `relayed`, et le hole punching (13.4) est en cours |
+  | `backoff` | le dernier établissement a échoué, le temps d’attente court |
+  | `closing` | la dernière connexion est en cours de démantèlement (6.6), il n’y en a pas d’autre |
 - **Reconnexion** : Le temps d’attente entre les tentatives vers le même pair croît
   exponentiellement (1 s, 2 s, 4 s … au plus 5 min) avec ±20 % d’aléa. Après un succès,
   il recommence à 1 s. Il commence après un établissement échoué, pas après la fin d’une
   connexion. Tant qu’il court, le gestionnaire ne contacte pas ce pair : quiconque en a
   besoin reçoit aussitôt l’erreur `backoff` avec le temps restant, sans trafic réseau. De
   nouvelles indications l’annulent (depuis 0.101) : une adresse de l’application absente de
-  la dernière tentative, ou un record du pair avec un `seq` plus élevé.
-- **Pas de nouvelle tentative automatique** : Les appels ouverts d’une connexion interrompue
-  se terminent localement par `502` (5.1). Le gestionnaire ne PEUT répéter lui-même un appel
-  que si la méthode est marquée `"idempotent": true` dans `$describe`
-  (7.2), ou s’il est certain que le `CALL` n’a jamais été envoyé.
+  la dernière tentative, un record du pair avec un `seq` plus élevé ou un changement de réseau
+  (depuis 0.109). Toute connexion avec ce pair met aussi fin au temps d’attente, quel que soit
+  le côté qui l’a composée. Ne comptent pas comme établissement échoué une annulation par
+  l’application, l’arrêt du nœud et `limit`.
+- **Répéter des appels** : `nodeCall` répète exactement une fois et seulement après `421`
+  (6.4), car le handler ne s’est alors certainement pas exécuté ; la répétition passe par une
+  autre connexion. Les appels ouverts d’une connexion interrompue se terminent localement par
+  `502` (5.1) et ne sont pas répétés : le gestionnaire ne sait pas si le handler s’est exécuté.
+  C’est l’application qui en décide, p. ex. d’après `"idempotent": true` dans `$describe`
+  (7.2).
 - **Pairs permanents** (depuis 0.102) : Le gestionnaire établit au démarrage les pairs de
   `connect.keep` (11.4, peer-ID ou ticket dont les adresses sont des indications) et les
   maintient. Si la connexion se termine sans `$goaway` ou après l’inactivité (motif 1), il la
@@ -2942,12 +3143,40 @@ seulement un peer-ID (ou un nom de méthode, 13.5) ; le gestionnaire trouve les 
   (comme `node.nat.*`), en mode fermé seulement après l’admission (8.10). Au plus un par
   connexion et `limits.holds` (256 par défaut) dans le nœud, sinon `ERROR 429` ; le
   gestionnaire maintient alors sans lui et rétablit la connexion après l’inactivité.
+- **Direct plutôt que relay** (depuis 0.108) : Si un chemin via un relay l’emporte lors de
+  l’établissement, les tentatives directes déjà lancées se poursuivent jusqu’à leur échéance de
+  handshake ; si l’une d’elles réussit, elle est préférée, et la connexion via le relay se
+  termine par `$goaway` (motif 4). Si la connexion préférée vers un pair passe par un relay, que
+  le nœud en est l’initiateur et que le côté distant propose `node.nat.punch`, le gestionnaire
+  lance de lui-même le hole punching (13.4), à condition que `"nat": {"punch": true}` et
+  `"connect": {"punch": true}` soient en vigueur. Seul l’initiateur le déclenche, afin que les
+  deux ne le fassent pas en même temps. Si le hole punching échoue (3 tentatives), le nœud attend
+  30 min pour ce pair, puis deux fois plus longtemps après chaque nouvel échec, jusqu’à 24 h au
+  plus, sans aléa. Avec un pair permanent qui reste connecté via le relay, le nœud réessaie de lui-même
+  une fois ce temps écoulé, avec les autres à leur prochaine connexion via un relay. Un
+  changement de réseau et un succès avec le pair remettent ce temps d’attente à sa valeur de
+  départ. Derrière un NAT symétrique, un nœud n’essaie ainsi, après le premier jour, qu’environ
+  une fois par jour et par pair.
 - **Désactivation** (depuis 0.102) : Avec `"connect": false`, le gestionnaire ne cherche pas
   d’adresses : il prend une connexion existante ou ne contacte que les indications de
-  l’application. Temps d’attente, limites et `$goaway` restent valables.
-- **Nouvelle adresse propre** (autre réseau, nouvelle IP) : Le nœud publie un nouvel
-  enregistrement d’adresses, revérifie sa joignabilité (13.2) et reconnecte les pairs
-  permanents.
+  l’application. Il n’y a alors pas de pairs permanents, et il ne déclenche pas de lui-même le
+  hole punching. Temps d’attente, limites, `$goaway` et les réservations auprès des relays
+  (13.3) restent valables.
+- **Changement de réseau** (depuis 0.109) : Le nœud lit toutes les 30 s les adresses de ses
+  interfaces, sans trafic réseau. Un changement, c’est un autre ensemble d’adresses (l’ordre ne
+  compte pas) qui est encore valable à la lecture suivante, ou la perte de toutes les connexions
+  directes par le réseau en l’espace de 5 s (au moins deux, sans `$goaway`). Le nœud fait
+  alors ceci : un nouveau record propre avec un `seq` plus élevé, même si les adresses sont
+  identiques ; revérifier immédiatement la joignabilité (13.2, jusque-là `unknown`) ; publier à
+  nouveau via pkarr ; reprendre immédiatement les réservations en attente auprès des relays,
+  avec le temps d’attente le plus court ; remettre tous les temps d’attente à leur valeur de
+  départ (y compris ceux du hole punching et de la recherche mDNS) ; rétablir immédiatement les
+  pairs permanents, même à côté d’une connexion ouverte. Les réponses mDNS indiquent de toute
+  façon les adresses actuelles. Les connexions existantes restent tant qu’elles vivent ; le
+  rétablissement les remplace selon 5.2. Ce qui est désactivé reste silencieux. Pour qu’un
+  réseau instable ne déclenche pas une chaîne de rétablissements, le nœud agit au plus une fois
+  par période de blocage : 60 s après un changement, doublée à chaque nouveau changement
+  jusqu’à 30 min, et de nouveau 60 s après 30 min supplémentaires sans changement.
 - Limites à la section 9.2 (tentatives simultanées, tentatives par IP cible).
 
 ### 13.2 Vérification de la joignabilité
@@ -2993,8 +3222,8 @@ qui fonctionnent.
    publier l’adresse de relay) ou **inconnu** (les deux). Précisément (0.72, PLANUNG E1–E5) :
    - Les **assistants** sont les pairs connectés dont le manifeste contient `node.nat.dialback`,
      un par peer-ID. Le nœud vérifie dès qu’il y a 3 assistants pour la première fois, puis
-     toutes les 30 min, et après le résultat `unknown` déjà après 5 min. Sans connexions, il
-     n’interroge personne (0 octet).
+     toutes les 30 min, après le résultat `unknown` déjà après 5 min, et après un changement de
+     réseau (13.1) immédiatement. Sans connexions, il n’interroge personne (0 octet).
    - **Candidats** (au plus 8) : les adresses TCP publiques de son propre enregistrement et
      chaque IP publique issue de `node.nat.observed` avec chaque port TCP propre de la même
      famille sur lequel le nœud écoute (le port observé appartient à la connexion sortante
@@ -3019,7 +3248,7 @@ Un nœud les propose tant que `"nat"` dans `node.json` ne les désactive pas (11
 avec `false` ou individuellement avec `observe`, `dialback`, `punch`) ; sinon elles manquent dans
 le manifeste (`404`). Les interrupteurs règlent seulement ce que le nœud propose et fait
 lui-même ; il peut toujours demander à d’autres sa propre adresse. Jusqu’à 0.70, elles
-s’appelaient `node.nat.*` et `node.relay.*` ; mais depuis 0.64, seuls les noms avec `admin.` et
+s’appelaient `nat.*` et `relay.*` ; mais depuis 0.64, seuls les noms avec `admin.` et
 `node.` appartiennent au nœud (7.1), c’est pourquoi toutes les
 méthodes de 13.2–13.4 portent le préfixe `node.` (PLANUNG N1).
 
@@ -3081,23 +3310,27 @@ A ◀═══════ connexion Alligator v2 interne, chiffrée de bout en 
 - `node.json` contient sous `"relay": {"use": [...]}` au plus 4 adresses de relay (11.4).
   Le nœud garde une réservation auprès de chacun tant qu’il n’est pas considéré comme **public**
   (13.2 : dans les états `private` et `unknown`) ; s’il devient public, il y met fin.
-- Pour cela, il établit une connexion sortante distincte par relay (peer-ID tiré de
-  l’adresse, propres tokens de `held/` avec `node.relay.reserve` et `node.relay.accept`).
-  Si la réservation se termine après 1 h ou par remplacement, il réserve aussitôt ; après des
-  erreurs (y compris `403`), au bout de 10 s, puis deux fois plus longtemps jusqu’à 5 min.
+- La connexion pour cela vient du gestionnaire de connexions (13.1, depuis 0.102) : une
+  connexion ouverte à ce relay ou une nouvelle (peer-ID tiré de l’adresse, propres tokens de
+  `held/` avec `node.relay.reserve` et `node.relay.accept`). Si la réservation se termine après
+  1 h, par remplacement ou parce que la connexion dit `$goaway`, il réserve aussitôt à nouveau,
+  via la connexion alors préférée ; après des erreurs (y compris `403`), au bout de 10 s, puis
+  deux fois plus longtemps jusqu’à 5 min, chaque fois avec ±20 % d’aléa.
 - Il traite les connexions acceptées comme des connexions TCP entrantes ; `admin.peers` affiche
   `relay` comme adresse.
 - **Enregistrement** : Sans `announce`, les adresses directes (13.2) sont suivies des adresses
   des relays dont la réservation est tenue, 16 au total au plus. Avec `announce`,
   l’enregistrement reste tel que configuré.
 - **Composer** une adresse de relay : connexion au relay, `node.relay.connect` avec le
-  peer-ID de la cible, et à l’intérieur la connexion interne. Quand elle se termine, la
-  connexion au relay est aussi fermée. Celui qui compose fournit ses propres tokens pour le relay.
+  peer-ID de la cible, et à l’intérieur la connexion interne. Plusieurs connexions internes se
+  partagent la connexion au relay ; celle-ci n’est fermée que si elle a été ouverte exprès pour
+  cela (13.1). Celui qui compose fournit ses propres tokens pour le relay.
 
 ### 13.4 Hole punching
 
 Si les deux pairs sont derrière un NAT, ils se connectent d’abord via un relay. Par la
-connexion interne, ils tentent ensuite une connexion directe :
+connexion interne, ils tentent ensuite une connexion directe ; le gestionnaire de connexions
+lance cela de lui-même (13.1, depuis 0.108) :
 
 1. A appelle `node.nat.punch` chez B (ID 61, kind 0, `[[* multiaddr]]` → `[* multiaddr]`) :
    A envoie ses candidats, B répond avec les siens. A mesure au passage le temps aller-retour
@@ -3111,8 +3344,8 @@ connexion interne, ils tentent ensuite une connexion directe :
    d’écoute de A accepte pendant la tentative une connexion d’un candidat de B, elle revient
    à la tentative. B traite chaque nouvelle connexion comme une connexion TCP entrante
    (9.2). Le premier handshake complet l’emporte, A ferme les autres. Ensuite, les
-   nouveaux appels passent en direct ; la connexion par relay est fermée selon 5.2 dès qu’elle
-   est vide. Après 3 tentatives infructueuses, on en reste au relay.
+   nouveaux appels passent en direct ; la connexion par relay se termine selon 5.2 par `$goaway`
+   (motif 4) dès qu’elle est vide. Après 3 tentatives infructueuses, on en reste au relay.
 
 Règles (depuis 0.75, PLANUNG P1–P9) :
 - Les deux méthodes sont sans droit, comme les autres `node.nat.*` (13.2), mais uniquement sur
@@ -3129,9 +3362,11 @@ Règles (depuis 0.75, PLANUNG P1–P9) :
   tentatives en cours, sinon `429`. `node.nat.sync` n’est valable que dans les 10 s suivant le
   dernier `node.nat.punch` du même appelant sur la même connexion, sinon il est
   rejeté.
-- Déclenchement : jusqu’au gestionnaire de connexions (13.1), par l’application, avec
-  `node_hole_punch` (Rust), `HolePunch` (Go) ou `nodeHolePunch` (TS, depuis 0.77) pour une
-  connexion via un relay. `admin.peers` affiche la connexion directe comme `out`. Un nœud en
+- **Déclenchement** (depuis 0.108) : Le gestionnaire de connexions le déclenche de lui-même
+  (13.1). Une application peut aussi le faire elle-même, avec `nodeHolePunch` (TS), `HolePunch`
+  (Go) ou `node_hole_punch` (Rust) pour une connexion via un relay. Elle définit alors
+  `"connect": {"punch": false}`, afin que les deux n’essaient pas en même temps avec le même
+  pair. `admin.peers` affiche la connexion directe comme `out`. Un nœud en
   fonctionnement établit la connexion via le relay avec sa propre identité et ses propres tokens
   (`node_dial`, `NodeDial`, `nodeDial`, depuis 0.76) ; `admin.peers` l’affiche aussi comme `out`.
 - **B connaît son IP publique** (depuis 0.76, PLANUNG D5) : Si B n’a pas encore d’adresse
@@ -3182,7 +3417,7 @@ et le port restent les mêmes. Le protocole reste inchangé.
 - Adresses de confidentialité (RFC 8981) : Les connexions sortantes prennent l’adresse source
   que le système choisit, le plus souvent la temporaire ; les assistants voient la même, et c’est
   depuis elle que le nœud compose lors du hole punching (il ne lie que le port). Si elle change,
-  13.1 « Nouvelle adresse propre » s’applique.
+  13.1 « Changement de réseau » s’applique.
 - Candidats mixtes : Chaque côté compose chaque candidat du côté distant depuis son adresse
   de la même famille (ou depuis X) ; s’il n’en a pas, il l’omet. La première connexion avec un
   handshake complet l’emporte, quelle que soit la famille. En mode composition seule, TS cherche
@@ -3198,8 +3433,8 @@ nœud derrière un routeur adapté est directement joignable même sans hole pun
 ### 13.5 Répartition de charge
 
 Si plusieurs nœuds proposent la même méthode, l’application PEUT les appeler par son nom au
-lieu d’un peer-ID. Le gestionnaire de connexions choisit le fournisseur du côté de l’appelant ;
-il n’y a pas de load balancer central.
+lieu d’un peer-ID. Un répartiteur du côté de l’appelant choisit le fournisseur ; il n’y a pas de
+load balancer central.
 
 - **Uniquement sur demande** (décidé le 2026-12-21) : Le cas normal est l’appel direct vers
   le peer-ID ou la connexion indiquée par l’application ; la répartition de charge n’y change
@@ -3232,7 +3467,10 @@ il n’y a pas de load balancer central.
   watch. Il ne mesure la durée jusqu’à `DONE` que pour kind 0. Aucun fournisseur adapté : `503`
   (avec des groupes exigés, le message les nomme). Autres options du répartiteur (0.95) :
   `must` (exigence par défaut pour chacun de ses appels) et `trustGroupsFrom` (voir Groupes et
-  zones ci-dessous).
+  zones ci-dessous). `closeBalancer` (en douceur depuis 0.111) ne ferme que les connexions que le
+  répartiteur a lui-même composées : `$goaway` avec le motif 0, au plus 2 s pour les appels en
+  cours, puis en douceur (6.6) ; la fonction rend la main quand elles sont fermées. Les connexions
+  de l’application ou du nœud restent ouvertes.
   Une annulation par l’appelant ne compte pour aucun fournisseur ; `502` compte comme
   erreur de connexion, `504` comme timeout. `providerState` (Go `ProviderState`, Rust
   `provider_state`) indique l’état d’un fournisseur dans le répartiteur (`ok`, `paused`,
@@ -3291,7 +3529,7 @@ il n’y a pas de load balancer central.
   load = {? "cpu": 0..100,    ; CPU libre en % (tous cœurs, pas de 10 %) ; omettre sans mesure (0.63)
           ? "ram": uint,      ; mémoire vive libre en Mo (arrondie au 64 Mo inférieur) ; omettre sans mesure (0.64)
           ? "net": uint,      ; bande passante sortante libre en Ko/s (estimée) ; omettre sans hw.net (0.64)
-          "open": uint,       ; appels ouverts sur toutes les connexions
+          "open": uint,       ; appels en cours destinés à l'application, sur toutes les connexions (ci-dessous)
           "max": uint,        ; limite d'appels ouverts par connexion (6.5, limits.inboundCalls)
           ? "gpu": 0..100,    ; GPU libre en % (pas de 10 %), seulement avec GPU
           ? "vram": uint,     ; VRAM libre en Mo (arrondie à 256 Mo), seulement avec GPU
@@ -3314,7 +3552,11 @@ il n’y a pas de load balancer central.
   capacité de raccordement configurée `hw.net.up` moins ce qu’il a envoyé depuis la dernière
   mesure, pas en dessous de 0, arrondie au 10 % de `hw.net.up` inférieur. Ce qu’un nœud ne peut
   pas mesurer, il l’omet (`cpu`, `ram` ; `net` sans `hw.net` ; la référence ne mesure pas `gpu`
-  ni `vram`). Les valeurs sont arrondies grossièrement parce que ce sont des métadonnées.
+  ni `vram`). Les valeurs sont arrondies grossièrement parce que ce sont des métadonnées. `open`
+  compte les appels entrants en cours destinés à l’application, sur toutes les connexions ; ne
+  comptent pas les méthodes de protocole (`$…`), les méthodes du nœud (`admin.…`, `node.…`, dont la
+  requête de charge elle-même, les `node.load.watch` ouverts et les holds), les NOTIFY et les
+  appels sortants du nœud lui-même (depuis 0.105).
   **Sensiblement** pour `node.load.watch` : Le premier item arrive immédiatement et avec `hw` ;
   ensuite, le nœud vérifie chaque seconde et envoie si 5 s se sont écoulées depuis le dernier item
   et si `cpu` ou `gpu` a changé d’au moins 10 points de pourcentage, `ram`, `net` ou `vram` d’au
@@ -3515,9 +3757,12 @@ il n’y a pas de load balancer central.
   timeout), un fournisseur est mis en pause 30 s puis testé avec un seul
   appel ; si celui-ci échoue, à nouveau 30 s ; s’il réussit, le fournisseur compte de nouveau
   normalement. Pendant l’appel de test, il est toujours considéré comme en pause. Après `429`, il
-  est évité pendant 5 s. Toute autre issue remet à zéro le compteur d’erreurs.
+  est évité pendant 5 s. `421` (6.4) ne dit rien du fournisseur, seulement de la connexion : il ne
+  compte ni comme erreur ni comme succès (depuis 0.111). Si l’appel de test se termine sans rien
+  dire du fournisseur (`421`, annulation par l’appelant, `notify` sans réponse), c’est l’appel
+  suivant qui est l’appel de test. Toute autre issue remet à zéro le compteur d’erreurs.
 - **Répéter chez un autre fournisseur** : si l’appel n’a certainement pas été exécuté
-  (pas de connexion, `429`, `404`), sinon uniquement avec `"idempotent": true`.
+  (pas de connexion, `421`, `429`, `404`), sinon uniquement avec `"idempotent": true`.
   Au plus 2 répétitions dans l’échéance de l’appel. Un flux n’est répété que tant
   qu’aucun `ITEM` n’est encore arrivé. Précisément (0.65) : `source` attend le premier item
   ou la fin, afin qu’un refus immédiat puisse être exécuté ailleurs ;
@@ -3676,14 +3921,13 @@ L’API d’administration (11.1) dispose pour cela de deux méthodes :
 | Point | Proposition |
 |---|---|
 | Transport | **décidé (0.87) :** TCP et transport local, plus WebSocket (3.1 ; TLS uniquement là où c’est nécessaire) ; QUIC plus tard |
-| libp2p | **décidé (0.7) :** n’est pas utilisé. Multiaddr et Noise sont des standards autonomes et restent. |
 | Protection des données | **décidé (0.9) :** réglages par défaut, durées, journaux pseudonymes, accès et effacement (section 14) |
 | Relais, traversée de NAT, répartition de charge | **décidé (0.8) :** briques propres à Alligator v2 (section 13) |
 | Répartition de charge selon l’équipement | **décidé (0.10) :** CPU, GPU, mémoire vive et réseau avec `must`/`should`/`important` et durée mesurée (13.5) |
 | Repli XX | plus tard |
 | Profil `pq` | **décidé (0.4) :** profil par défaut, mis en œuvre comme phase 1b directement après `classic` (section 4.1) |
 | Langages | **décidé (0.4) :** JS, Go et Rust dès le début, les trois dans chaque phase ; matrice d’interopérabilité 3 × 3 |
-| Variante JS | **décidé (0.9) :** TypeScript sans étape de build (Node ≥ 24.12 exécute `.ts` directement) ; pour les navigateurs, les types sont retirés à la publication, sans bundler (depuis 0.93 : `npm run build:browser` avec `stripTypeScriptTypes` de `node:module` ; uniquement les fichiers atteints des paquets `@noble`, qu’une import map résout) |
+| Variante JS | **décidé (0.9) :** TypeScript sans étape de build pendant le développement (Node ≥ 24.12 exécute `.ts` directement, les tests et les exemples s’exécutent depuis `src/`) ; le paquet npm livre du JavaScript avec `.d.ts`, parce que Node.js ne retire pas les types sous `node_modules` (depuis 0.103 : `npm run build` avec `tsc` vers `dist/`, automatiquement lors de l’empaquetage) ; pour les navigateurs, les types sont retirés à la publication, sans bundler (depuis 0.93 : `npm run build:browser` avec `stripTypeScriptTypes` de `node:module` ; uniquement les fichiers atteints des paquets `@noble`, qu’une import map résout) |
 | Authentification PQ, roots hybrides | **décidé (0.5) :** maintenant plutôt qu’en v3 (4.1, 8.11) |
 | Niveau de métadonnées | **décidé (0.5) :** niveau 1 par défaut (5.3) |
 | Administration | **décidé (0.6, 0.53) :** `alligator` en ligne de commande en Rust (auparavant TypeScript) ; interface en application de bureau avec Tauri et React, qui utilise directement la bibliothèque Rust ; API d’administration (11) |
@@ -3717,7 +3961,7 @@ L’API d’administration (11.1) dispose pour cela de deux méthodes :
    gestionnaire de connexions (13.1) et répartition de charge (13.5).
    Auparavant, la **commande commune `alligator`** (✅ 0.52, en Rust ✅ 0.53) :
    `alligator run [node.json]` démarre un nœud en Rust, Node.js ou Go (`--engine`),
-   `alligator root|token|ticket|node …` l’administre (anciennement `alligator-admin`) ;
+   `alligator root|token|ticket|node …` l’administre ;
    les commandes hors ligne avec la clé du root et les commandes vers des nœuds en cours
    d’exécution restent des sous-commandes distinctes. Ensuite la **vivacité à trois niveaux**
    (✅ 0.70)
@@ -3733,6 +3977,11 @@ L’API d’administration (11.1) dispose pour cela de deux méthodes :
    root d’invitation avec uniquement les droits de l’invitation (PLANUNG 10.7).
    Ensuite, **phase 4d, DHT propre** pour son seul réseau (clés masquées,
    records chiffrés, UDP sans handshake, désactivée par défaut ; PLANUNG 20.3).
+   Indépendamment de cela, **phase 4f, gestionnaire de connexions** (13.1, PLANUNG « Phase 4f » ;
+   4f.1 ✅ `$goaway` et `421`, 4f.2 ✅ pool dans le nœud, 4f.3 ✅ 0.100 trouver des adresses,
+   4f.4 ✅ 0.101 temps d’attente et limites, 4f.5 ✅ 0.102 pairs permanents, 4f.6 ✅ 0.108 direct
+   plutôt que relay, 4f.7 ✅ 0.109 changement de réseau, 4f.8 recette dans Docker, 4f.9 ✅ 0.111
+   intégration dans cette spécification).
 5. **Application de bureau `alligator ui`** avec **Tauri** (Rust) et **React** : réseau,
    pairs et tokens, groupes, nœuds, appel de méthodes, démarrage de nœuds. L’application intègre
    directement la bibliothèque Rust (fichier du root, tokens, révocations, tickets, client
@@ -3759,24 +4008,20 @@ L’API d’administration (11.1) dispose pour cela de deux méthodes :
 
 ### A.3 Bibliothèques
 
-Déjà vérifié (essayé lors d’une session antérieure) :
+Vérifié :
 
 - JS `@noble/curves` 2.x : `ed25519.utils.toMontgomery(pub)` et
   `ed25519.utils.toMontgomerySecret(seed)` fournissent des clés X25519 concordantes.
 - JS `@noble/hashes` (`blake2s`, `hmac`) et `@noble/ciphers` (`chacha20poly1305`)
   suffisent pour une implémentation Noise maison.
-- JS `cbor-x` avec `new Encoder({ useRecords: false, tagUint8Array: false })` :
-  `[1,5,3,["hi"]]` donne 8 octets (`8401050381626869`), `Uint8Array` en simple bstr
-  sans tag 64. `decodeMultiple()` lit les séquences CBOR. (Non utilisé : aucune des
-  bibliothèques CBOR n’implémente exactement 5.4 ; chaque langage a son petit codec.)
 
-Prévu (état des bibliothèques recherché le 2026-12-20, pas encore essayé) :
+Utilisé (ce qui est marqué « plus tard » ou destiné aux workflows est seulement prévu) :
 
 | Usage | Go | Rust | JS |
 |---|---|---|---|
 | Noise | `github.com/flynn/noise` **v1.1.0** (IK, BLAKE2s ; pas de HFS ; la branche principale marque `DH25519` comme obsolète) | `snow` (clés de split via `dangerously_get_raw_split()`) | implémentation maison avec noble |
 | CBOR | **codec maison selon 5.4** (contre-vérification dans le test avec `github.com/fxamacker/cbor/v2`) | codec maison selon 5.4 | codec maison selon 5.4 |
-| Ed25519 → X25519 | `filippo.io/edwards25519` **≥ v1.1.1** (`BytesMontgomery` ; versions antérieures : CVE-2026-26958) | `ed25519-dalek` 2.x (`to_montgomery`, `is_weak`) | `@noble/curves` |
+| Ed25519 → X25519 | `filippo.io/edwards25519` **≥ v1.1.1** (`BytesMontgomery` ; versions antérieures : CVE-2026-26958) | `ed25519-dalek` 3.x (`to_montgomery`) | `@noble/curves` |
 | BLAKE2s | `golang.org/x/crypto/blake2s` | `blake2` | `@noble/hashes` |
 | Multiaddr | **sous-ensemble maison selon 2** (aucune bibliothèque, décidé le 2026-12-21) | sous-ensemble maison selon 2 | sous-ensemble maison selon 2 |
 | mDNS | **implémentation maison selon 2** (aucune bibliothèque, décidé le 2026-12-21) | implémentation maison ; `socket2` pour `SO_REUSEADDR` (déjà dans le lockfile via `tokio`) | implémentation maison (`node:dgram`) |
@@ -3787,14 +4032,14 @@ Prévu (état des bibliothèques recherché le 2026-12-20, pas encore essayé) :
 | ML-DSA-65 (roots) | `crypto/mldsa` (bibliothèque standard) | `ml-dsa` 0.1.3 (RustCrypto, sans les fonctionnalités par défaut, avec `alloc` ; `ExpandedSigningKey::from_seed(ξ)`, `sign_deterministic`, `verify_with_context`) | `@noble/post-quantum` (`ml_dsa65` ; contexte et signature déterministe vérifiés) |
 | CEL (workflows) | `github.com/google/cel-go` | `cel-interpreter` | `cel-js` ou similaire (à choisir) |
 | Argon2id, XChaCha20 (fichier du root) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
-| Port mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp` (depuis 0.76), `github.com/jackpal/go-nat-pmp` (plus tard) | `igd-next` (depuis 0.76) | `@achingbrain/nat-port-mapper` (autonome, pas libp2p ; depuis 0.76) |
-| Sockets pour le hole punching | `net.ListenConfig`/`net.Dialer` avec `Control` | `socket2` | `node:net` (à vérifier) |
+| Port mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp` (depuis 0.76), `github.com/jackpal/go-nat-pmp` (plus tard) | `igd-next` (depuis 0.76) | `@achingbrain/nat-port-mapper` (depuis 0.76) |
+| Sockets pour le hole punching | `net.ListenConfig`/`net.Dialer` avec `Control` | `socket2` | `node:net` |
 | WebSocket (3.1, depuis 0.87) | **sous-ensemble maison** sur `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **sous-ensemble maison** sur `tokio` ; `sha1` 0.11 (RustCrypto, famille de `sha2`), Base64 maison | **sous-ensemble maison** sur `node:http`/`node:net`, `node:crypto` ; dans le navigateur, le `WebSocket` intégré |
-| TLS pour `/tls/ws` (3.1, depuis 0.87) | `crypto/tls`, magasin de certificats du système via `crypto/x509` | `rustls` 0.23 (sans les fonctionnalités par défaut, `ring`, `std`, `tls12`) avec `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (depuis 0.91, PLANUNG WS.7) ; `ring` vient via `rustls` ; pas `native-tls`, `aws-lc-rs` ni `webpki-roots`. `rustls` marque le fournisseur `ring` comme obsolète depuis 0.23.48, parce qu’il n’a pas d’échange de clés post-quantique dans TLS ; le handshake Noise à l’intérieur en a un dans le profil `pq` | `node:tls` ; dans le navigateur, le navigateur |
+| TLS pour `/tls/ws` (3.1, depuis 0.87) | `crypto/tls`, magasin de certificats du système via `crypto/x509` | `rustls` 0.23 (sans les fonctionnalités par défaut, `ring`, `std`, `tls12`) avec `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (depuis 0.91, PLANUNG WS.7) ; `ring` vient via `rustls`. `rustls` marque le fournisseur `ring` comme obsolète depuis 0.23.48, parce qu’il n’a pas d’échange de clés post-quantique dans TLS ; le handshake Noise à l’intérieur en a un dans le profil `pq` | `node:tls` ; dans le navigateur, le navigateur |
 | Fichier du root, QR code, phrase secrète (commande `alligator`) | – | `argon2`, `chacha20poly1305` ; QR code : implémentation maison (`qr.rs`) ; saisie masquée via la console du système, sans crate supplémentaire | – |
 | Application de bureau (`alligator ui`, phase 5) | – | Tauri 2 (2.13, fonctionnalité `tray-icon` pour l’icône dans la zone de notification ; `@tauri-apps/api`, `@tauri-apps/cli` ; `tauri-plugin-dialog` 2.9 pour le choix de dossiers et de fichiers, appelé uniquement depuis la partie Rust) ; installateurs avec NSIS 3.13 via le bundler de Tauri (télécharge NSIS à la première construction) ; mises à jour, démarrage automatique et job object : implémentation maison sans crates supplémentaires | React avec composants fonctionnels et hooks, Vite comme étape de build pour l’interface uniquement |
 | Composants de l’application de bureau | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |
-| Éditeur (Datalog, `node.json`, arguments) | – | – | Monaco (`monaco-editor` 0.58.0, sans `@monaco-editor/react`), chargé seulement à l’ouverture, éditeur et JSON uniquement ; local dans l’installateur, sans réseau. `dompurify` fixé à 3.5.2 via `overrides` (la version 3.4.17 fournie a la faille GHSA-qm7q-q8h9-jg8q) |
+| Éditeur (Datalog, `node.json`, arguments) | – | – | Monaco (`monaco-editor` 0.58.0), chargé seulement à l’ouverture, éditeur et JSON uniquement ; local dans l’installateur, sans réseau. `dompurify` fixé à 3.5.2 via `overrides` (la version 3.4.17 fournie a la faille GHSA-qm7q-q8h9-jg8q) |
 | Éditeur de graphes (application de bureau) | – | – | React Flow (`@xyflow/react`), seulement si les workflows sont décidés |
 
 ### A.4 Méthode de mesure
@@ -3809,8 +4054,7 @@ Prévu (état des bibliothèques recherché le 2026-12-20, pas encore essayé) :
   4. 60 s d’inactivité.
 - Une API de test d’environ 15 méthodes (avec `desc`, `usage`, etc.), pour que le manifeste et
   `$describe` aient une taille réaliste.
-- Seul Alligator v2 lui-même est mesuré. Une mesure comparative avec Alligator 1.x
-  est abandonnée (décidé le 2026-12-20).
+- Seul Alligator v2 lui-même est mesuré.
 - L’ampleur du regroupement dépend de l’environnement d’exécution (JS vide la file d’attente après
   le passage de la boucle d’événements, Go et Rust avant le chiffrement). Le scénario 3
   est donc indiqué par langage. Mesuré en phase 1 : handshake 222 octets (niveau 1 : 498),
@@ -5028,7 +5272,32 @@ Vérifié dans le code (après la recette de la phase 3b, 2026-12-21) :
 - La ligne de commande utilise localement `admin.seed` si le fichier existe (11) : `admin.peers`
   montre localement le même identifiant de pair que par le réseau.
 
+Vérifié dans le code (phase 4f, gestionnaire de connexions, 0.111, 2026-12-23) :
+- `$goaway` et `421` dans les trois langages : un `CALL` qui croise le `$goaway` reçoit `421`, et
+  le handler ne s’est pas exécuté ; les appels en cours se terminent normalement ; l’inactivité et
+  la fermeture en douceur envoient le bon motif.
+- Pool et établissement : des `nodeConnect` simultanés ne composent qu’une fois ; les deux côtés
+  gardent la même connexion ; le direct l’emporte sur le relay ; deux chemins via le même relay se
+  partagent une connexion.
+- Temps d’attente, limites, pairs permanents, hole punching déclenché de lui-même et changement de
+  réseau, avec une horloge et une liste d’interfaces simulées. Chaque tentative a besoin d’une
+  place sous `limits.dials`, même avec `"connect": false` ; une tentative via un relay a besoin
+  d’exactement une place, même quand `dials` vaut 1.
+- Répartiteur : après un appel de test qui ne dit rien du fournisseur (`421`, annulation,
+  `notify`), l’appel suivant est l’appel de test (`vectors/balance.json`, 7 déroulements pour les
+  pannes).
+- `admin.config.get` montre toutes les clés de 11.4 sauf `v`, `seed` et `appKey`.
+
 Encore ouvert :
+- Gestionnaire de connexions : recette entre les langages dans Docker (4f.8), y compris l’ordre des
+  classes dans un vrai réseau.
+- Toutes les bibliothèques comprennent `$goaway` avec le motif 3, mais aucune ne l’envoie encore :
+  au-delà d’une limite, un nœud ferme encore la nouvelle connexion sans `$goaway` (9.2).
+- Un `CALL` qu’un nœud met en attente jusqu’à l’admission (8.10) ne compte pas encore comme ouvert
+  lors du démantèlement. Si la connexion se ferme juste à ce moment, il se termine chez l’appelant
+  par `502` au lieu de `421`.
+- Un répartiteur qui reçoit ses connexions du gestionnaire de connexions au lieu de composer
+  lui-même (PLANUNG VM13).
 - Lire une fois un code QR avec l’appareil photo d’un téléphone (pas de lecteur QR sur la machine
   de test).
 - mDNS sur IPv6 (`ff02::fb`) : les réponses contiennent des AAAA, les questions ne sont posées
@@ -5038,9 +5307,8 @@ Encore ouvert :
 - mDNS dans un vrai LAN avec plusieurs machines (jusqu’ici un seul pod ; il n’y a pas de
   multicast entre les pods dans Kubernetes).
 - pkarr : un relay propre comme service (jusqu’ici seulement le relay de test en mémoire) ; en
-  Rust, `https://` seulement avec TLS (phase 5). La Mainline DHT et les relays publics sont
-  abandonnés (2).
-- L’accès, l’effacement et les révocations sur tous les nœuds d’un réseau (`alligator-admin
+  Rust, `https://` seulement avec TLS (phase 5).
+- L’accès, l’effacement et les révocations sur tous les nœuds d’un réseau (`alligator
   privacy …`, 14.4 ; révocations vers des nœuds sans connexion entre eux) manquent encore ;
   jusqu’ici un nœud à la fois.
 - Transport local sous Unix : Go vérifié seulement avec `GOOS=linux go vet`, Rust seulement écrit
@@ -5092,7 +5360,7 @@ Encore ouvert :
 - Texte de token (`alt1…`), fichier de clé du root avec une phrase secrète fixe et un sel fixe.
 - Biscuit (créé) : vérification préalable selon 8.2 avec la liste d’autorisation pour v3.0
   (`vectors/token-precheck.json`, 25 cas) ; tokens et révocation (profil `classic`) issus de
-  `alligator-admin` avec les décisions selon 8.5 (`vectors/tokens.json`).
+  `alligator` avec les décisions selon 8.5 (`vectors/tokens.json`).
 - Authorizer (`vectors/authorizer.json`, créé) : déroulements composés de présentations,
   d’appels et de révocations avec le résultat attendu et la provenance du cache, les deux
   profils ; facts d’un appel sous forme de texte Datalog (8.3), également le token d’un autre
@@ -5107,7 +5375,8 @@ Encore ouvert :
 - Configuration (`vectors/config.json`, créé) : 24 cas pour `node.json` avec le
   résultat complet ou toutes les erreurs (chemin, code), 14 textes pour `access.datalog`
   avec les facts et le texte canonique ou la ligne de l’erreur (11.4, 8.4). Depuis 0.82
-  également des roots avec une portée, depuis 0.83 `invite` (81 cas pour `node.json`).
+  également des roots avec une portée, depuis 0.83 `invite`, depuis 0.100 `mdns` et `connect`
+  (0.111 : 164 cas pour `node.json`).
 - Schémas (`vectors/schema.json`, créé) : 60 cas (schéma en JSON, valeur en
   CBOR hexadécimal) avec la première violation (chemin, raison, message) et les descriptions des
   23 méthodes d’administration (7.2, 9.3, 11.1).
@@ -5200,20 +5469,32 @@ admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 
                 ? "addresses": [* tstr],       ; adresses de son propre record sous forme textuelle
                 ? "relays": [* {"address": tstr, "reserved": bool}],  ; 13.3, seulement avec "use", depuis 0.74
                 ? "groups": [* tstr],          ; groupes de ses propres tokens (11.1), depuis 0.95
-                ? "keep": [* {"peer": tstr, "state": tstr, ? "retryInS": uint}]}  ; 13.1, seulement avec connect.keep, depuis 0.102
+                ? "keep": [* {"peer": tstr, "state": peer-state, ? "retryInS": uint}]}  ; 13.1, seulement avec connect.keep, depuis 0.102
+                                               ; retryInS seulement à l'état "backoff"
+peer-state   = "idle" / "connecting" / "direct" / "relayed" / "punching" / "backoff" / "closing"   ; 13.1
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
                 "open-calls": uint, ? "end": uint,     ; temps en ms ; "end" seulement avec live
-                "via": "direct" / "relay", "keep": bool}  ; 13.1, ici depuis 0.102
+                "via": "direct" / "relay", "keep": bool}  ; 13.1, ici depuis 0.102 ; keep : pair permanent
 
 ; API d'administration, partie en écriture (11.1)
 group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
 root-scope  = {"prefixes": [* tstr], "groups": [* tstr]}  ; 8.12, depuis 0.96 (0.82–0.95 : {"id", "groups"})
 root-info   = {"id": root-id, ? "scope": root-scope}    ; admin.roots.info
 node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen": [* tstr],
+               "announce": [0*16 tstr] / null, "local": tstr / false / null,
                "roots": [* (tstr / {"id": tstr, "scope": root-scope})],  ; objet depuis 0.96
                "access": tstr / null, "limits": {* tstr => uint},
                "metadata": 0..2, "adminRemote": bool,
                ? "trustGroupsFrom": [* tstr] / null,      ; depuis 0.95
+               "mdns": {"answer": bool, "ask": bool},     ; depuis 0.100
+               "connect": {"pkarr": bool, "lookup": bool, "punch": bool, "keep": [0*16 tstr]} / false,
+                                                          ; depuis 0.100, keep et false depuis 0.102
+               "pkarr": [0*8 tstr], "load": bool, "hw": hw / null,
+               "nat": {"observe": bool, "dialback": bool, "punch": bool},
+               "portMapping": bool, "relay": {"serve": bool, "use": [0*4 tstr]},   ; ces trois-là ici depuis 0.111
+               "ws": {"origins": [* tstr], "trustedProxies": [* tstr],
+                      "tls": {"cert": tstr, "key": tstr} / null},
+               "proxy": tstr / false / null,
                "invite": {"groups": [1*16 tstr], "confirm": bool} / null}     ; valeurs comme en 11.4
 ; invitations chez l'invitant (2, 11.1, 11.4), depuis 0.83
 invite-record = [code-hash: bstr .size 32, groups: [1*4 tstr], uses: uint, expires: uint,
@@ -5251,6 +5532,8 @@ privacy-delete = {"deleted": {"tokens": uint, "keys": uint, "invites": uint},   
                                "connections": uint}}
 
 ; méthodes du protocole (section 7.1)
+goaway-args    = [? reason: uint]          ; $goaway (6.6), NOTIFY à 2^20 ; 0 fin, 1 inactivité, 2 en double,
+                                           ; 3 limite, 4 directe ; absent ou inconnu comme 0 ; depuis 0.111
 describe-result = {* tstr => description}
 description    = {? "desc" => tstr, ? "usage" => tstr, ? "args" => schema,
                    ? "item" => schema, ? "input" => schema, ? "result" => schema,
@@ -5277,6 +5560,7 @@ root-file = {"v" => 1, "kdf" => ["argon2id", bstr .size 16, uint, uint, uint],
               "nonce" => bstr .size 24, "ct" => bstr}
 
 ; connexions (section 13)
+hold-args      = []                                 ; node.conn.hold (13.1), aucun item, résultat null
 relay-request  = [conn-id: uint, from: peer-id]      ; item de relay.reserve
 punch-args     = [[* multiaddr]]                    ; nat.punch, le résultat a la même structure
 load           = {"cpu" => 0..100, "ram" => uint, "net" => uint, "open" => uint, "max" => uint,
@@ -5296,6 +5580,135 @@ present-args    = [[* token-ref]]
 ```
 
 ## Annexe D : Modifications
+
+### 0.110 → 0.111 (gestionnaire de connexions dans la spécification, PLANUNG 4f.9)
+
+Décrit ce que fait le code en TS, Go et Rust depuis les étapes 4f.1 à 4f.7 :
+
+- **6.4, 6.6, 7.1, annexe C** : `$goaway` (ID 2^20, `NOTIFY` avec motif 0–4) et code d’erreur
+  `421` : un côté annonce qu’il n’accepte plus d’appels ; les appels en cours se terminent
+  normalement, les nouveaux reçoivent `421`. La fermeture en douceur et l’arrêt du nœud
+  commencent par là.
+- **5, 9.2** : L’idle timeout envoie `$goaway` avec le motif 1 ; un `node.conn.hold` ouvert
+  compte comme appel ouvert. `ERROR 421` en réponse à `$ping` est aussi un signe de vie.
+- **5.2** : Les connexions directes l’emportent sur celles via un relay, celles par le réseau sur
+  les connexions locales ; le transport local est hors de la règle. Démantèlement avec
+  `$goaway` : fermeture immédiate une fois qu’il a été dit des deux côtés, sinon après 2 s de
+  silence. Auparavant, une connexion en cours de démantèlement devait continuer à servir les
+  appels entrants ; après son propre `$goaway`, un côté y répond désormais par `421`.
+- **2** : Les sources de la découverte ne forment plus un ordre ; interrogation parcimonieuse via
+  mDNS.
+- **13.1** : Fonctions des bibliothèques, déroulement, sources, course avec des classes, partage
+  de la connexion au relay, premier message `$manifest`, états. `nodeCall` répète exactement une
+  fois et seulement après `421` ; auparavant, le gestionnaire pouvait aussi répéter les appels
+  idempotents.
+- **9.2** : `dials` et `dialsPerIp` précisés : les deux s’appliquent aussi avec
+  `"connect": false` (ce que `dials` ne faisait pas jusqu’ici dans le code) ; contacter un relay
+  n’occupe pas de place à part.
+- **13.3, 13.4** : La connexion de la réservation vient du gestionnaire ; c’est le gestionnaire
+  qui déclenche le hole punching, une application peut toujours le faire elle-même. TS aussi ne
+  propose désormais `node.nat.punch` qu’avec une adresse TCP d’écoute, comme 13.4 l’exige.
+- **13.5** : `closeBalancer` ferme en douceur ; `421` est toujours répété ailleurs et ne compte
+  pas comme erreur. Si l’appel de test se termine sans rien dire du fournisseur, c’est l’appel
+  suivant qui est l’appel de test (dans le code, le fournisseur restait auparavant en pause pour
+  toujours).
+- **11.4, annexe C** : `admin.config.get` indique désormais aussi `nat`, `portMapping` et
+  `relay`, comme 11.4 l’exigeait déjà ; `node-config` complet.
+- **13.2** : Ancien nom des méthodes rectifié (`nat.*`, `relay.*`).
+- `vectors/config.json` compte désormais 164 cas (nouveau : bornes de `mdns`, de `connect` et des
+  limites), `vectors/balance.json` 7 déroulements pour les pannes et 40 réponses pour la
+  répétition (`421`).
+
+### 0.109 → 0.110 (créer des projets, PLANUNG PN1)
+
+- **11.4** : Si le fichier de seed manque, le nœud le crée lui-même au démarrage et signale
+  `newKey` (`LoadedNode` et `RunningNode` en TS, Go et Rust, un test par langage). Auparavant,
+  c’était une erreur.
+- **11** : `newKey` dans la ligne de démarrage des engines ; `alligator new
+  project|network|service` et `alligator dev`.
+
+### 0.108 → 0.109 (changement de réseau, PLANUNG 4f.7)
+
+- **13.1** : Changement de réseau : lire les interfaces toutes les 30 s sans trafic réseau ; un
+  changement (autre ensemble, confirmé à la lecture suivante, ou toutes les connexions directes
+  perdues en l’espace de 5 s) entraîne un nouveau record avec un `seq` plus élevé, une nouvelle
+  vérification de la joignabilité, reprend immédiatement pkarr, les réservations et les pairs
+  permanents, et remet tous les temps d’attente à leur valeur de départ. Période de blocage
+  de 60 s à 30 min contre l’instabilité.
+- **13.1** : Un changement de réseau annule le temps d’attente vers un pair. **13.2** : Après un
+  changement de réseau, le nœud vérifie immédiatement sa joignabilité. **11.4** (`mdns.ask`) :
+  Après un changement de réseau, mDNS recherche de nouveau immédiatement les pairs restés sans
+  réponse.
+
+### 0.107 → 0.108 (direct plutôt que relay, PLANUNG 4f.6)
+
+- **2, 13.1** : Si un chemin via un relay l’emporte, les tentatives directes déjà lancées se
+  poursuivent jusqu’à leur échéance de handshake ; un succès tardif est préféré, la connexion via
+  le relay se termine par `$goaway` (motif 4).
+- **13.1, 13.4** : Le gestionnaire lance de lui-même le hole punching quand la connexion préférée
+  passe par un relay et que le nœud en est l’initiateur. Après un échec, pause de 30 min, doublée
+  jusqu’à 24 h ; avec les pairs permanents, il réessaie ensuite de lui-même ; un changement de
+  réseau et un succès remettent la pause à sa valeur de départ.
+- **11.4** : `connect.punch` (par défaut `true` ; n’agit qu’avec `"nat": {"punch": true}`).
+  `vectors/config.json` compte désormais 152 cas.
+
+### 0.106 → 0.107 (invitations dans la commande, PLANUNG BA8)
+
+- **2** : Les adresses d’une nouvelle invitation contiennent, après celles du record, les
+  adresses d’écoute auxquelles le nœud est lié, sauf `0.0.0.0` et `::`, sans doublons ; un nœud
+  sur 127.0.0.1 ou dans le LAN n’a plus besoin d’`announce` pour cela. Identique en TS, Go et Rust
+  (`listenMultiaddrs` / `ListenMultiaddrs` / `listen_multiaddrs`, un test par langage).
+- **11.1** : `admin.config.set` accepte `invite` (map) ; comme pour `limits`, seules les clés
+  indiquées changent. Schéma dans `vectors/schema.json` et dans les trois langages.
+- **11** : `node call … --peer … --as <node.json>` appelle avec l’identité et les tokens détenus
+  de ce nœud.
+
+### 0.105 → 0.106 (engines et annulation dans la commande, PLANUNG BA5, BA6, BA9)
+
+- **11** : `alligator run` transmet toutes les lignes de l’engine sauf la ligne de démarrage, y
+  compris `console.log` des modules ; sans ligne de démarrage au bout de 15 s, une remarque ;
+  texte de démarrage selon la provenance (nœud intégré, modules, programme) ; Ctrl+C signale
+  « nœud arrêté », un second Ctrl+C arrête immédiatement l’engine.
+- **11** : Ctrl+C pendant `node call` envoie CANCEL (499) et termine proprement ; un second
+  termine immédiatement.
+
+### 0.104 → 0.105 (rapport de charge sans ses propres requêtes, PLANUNG BA7)
+
+- **13.5** : `open` dans `node.load.get` et `node.load.watch` ne compte plus que les appels
+  entrants en cours destinés à l’application. Auparavant comptaient aussi la requête elle-même,
+  chaque `node.load.watch` ouvert et les holds, si bien qu’un nœud qui signale sa charge passait,
+  en mode `cost`, derrière les nœuds sans rapport. Identique en TS, Go et Rust, avec un test par
+  langage. La formule reste : sans rapport, `cpu = 50` s’applique toujours ; un nœud qui signale
+  sa charge, avec au moins 50 % de CPU libre et sans appels ouverts, est ainsi à égalité ou
+  devant.
+
+### 0.103 → 0.104 (cibles, messages et sortie de la commande, PLANUNG BA2–BA4)
+
+- **11** : Sans cible, `alligator node …` prend la cible mémorisée, sinon le `node.json` du
+  dossier de travail ; `--node` accepte aussi un dossier. Un ticket remplace l’identifiant de
+  pair et l’adresse (`--peer alg1…`, `node connect <ticket>`, `token issue <ticket>`), le profil
+  découle de l’identifiant de pair. `alligator --version`.
+- **11** : « Aucun nœud en cours d’exécution » au lieu d’une erreur de handshake quand personne
+  n’écoute à l’adresse (Rust : nouvelle variante `TransportError::Unreachable` pour un pipe ou un
+  socket absent et pour TCP refusé) ; explications pour les codes 403, 404, 429, 499, 502, 503,
+  504 ; renvoi à `--file` quand le fichier du root manque ; les adresses transformées par Git Bash
+  sont refusées avec une remarque.
+- **11** : Heures et adresses lisibles, `node methods --own`, méthodes de protocole par leur nom
+  dans `node call`, tableau aligné de `--candidates` avec des identifiants de pair abrégés.
+- **7.2, annexe C** : Les descriptions de `node.conn.hold`, `node.invite.renew`,
+  `node.devices.revoke`, `node.devices.lost` et `node.invite.gone` sans numéros de PLANUNG,
+  identiques en TS, Go et Rust (un test par langage via `$describe`).
+
+### 0.102 → 0.103 (paquet npm avec JavaScript, PLANUNG BA1)
+
+- **A.1** : Le paquet npm `alligator` livre du JavaScript avec `.d.ts` depuis `dist/`
+  (`npm run build` avec `tsc` ; `npm pack` et `npm publish` construisent d’eux-mêmes via
+  `prepack`). `exports` renvoie à ces fichiers avec `alligator`, `alligator/browser` et
+  `alligator/bin/node`, `files` ne prend qu’eux, le README et les licences. Raison : Node.js ne
+  retire pas les types dans les fichiers sous `node_modules`
+  (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`) ; installé depuis le registre, le paquet ne
+  fonctionnait pas jusqu’ici. Le développement, les tests et les exemples restent sans étape de
+  build.
 
 ### 0.101 → 0.102 (pairs permanents, PLANUNG 4f.5)
 
@@ -5858,7 +6271,7 @@ present-args    = [[* token-ref]]
   contre `result`/`item` (9.3) prévues avant la phase 4b.
 - **A.5** : catalogue admin vérifié.
 
-### 0.48 → 0.49 (Alligator v2, attributs en anglais, pas de DHT Mainline)
+### 0.48 → 0.49 (Alligator v2, attributs en anglais)
 
 - **Nom** : « Alligator Wire v2 » s’appelle désormais **Alligator v2** ; dossier
   `alligator/core/`, module Go `alligator`, crate Rust `alligator`, paquet JS
@@ -5873,8 +6286,8 @@ present-args    = [[* token-ref]]
   `audit-entry` (`time-ms`, `kind`), révocation `until`, `description`, `needs` (`must`,
   `should`, `important`), `requirement` (`cores`, `score`, `free`, `net` avec `up`/`down`),
   `load` (`net`, `open`), `root-file`, `relay-request` (`from`) ; adresse locale `local`.
-- **2** : pkarr uniquement avec des relais exploités par soi-même, sans DHT Mainline et sans
-  relais publics ; recherche mondiale via notre propre DHT (phase 4d).
+- **2** : pkarr uniquement avec des relais exploités par soi-même ; recherche mondiale via notre
+  propre DHT (phase 4d).
 - **A.2** : nouvelle **phase 4c, invitations** directement après la phase 4b ; notre propre DHT
   s’appelle désormais phase 4d.
 - **A.5** : renommage et code en anglais vérifiés ; « Encore ouvert » ajusté.
@@ -6355,7 +6768,7 @@ present-args    = [[* token-ref]]
 
 ### 0.7 → 0.8
 
-- **Connexions** (nouveau 13), sans libp2p :
+- **Connexions** (nouveau 13) :
   - Gestionnaire de connexions : établissement automatique par identifiant de pair (Happy Eyeballs),
     rétablissement avec un temps d’attente croissant, pairs permanents, pas de répétition
     automatique sauf pour `idempotent`.
@@ -6379,8 +6792,8 @@ present-args    = [[* token-ref]]
   supprimés.
 - Les exemples (8.3, 8.6, 8.9) utilisent `kontakte.` au lieu de `friends.` comme préfixe de
   méthode.
-- **Pas de libp2p** (3, annexe A) : les flux libp2p comme transport et Circuit Relay v2 sont
-  retirés. Relay, traversée de NAT et répartition de charge deviennent des composants propres.
+- **Relay, traversée de NAT et répartition de charge** (3, annexe A) deviennent des composants
+  propres.
 
 ### 0.5 → 0.6
 
