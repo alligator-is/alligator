@@ -71,7 +71,11 @@ fn access_for(
         &own.0,
         &[],
         &[],
-        DEFAULT_AUTHORIZER_LIMITS,
+        // 5 ms of Datalog time gave a false 403 under load and on slow CI machines (SPEC A.5)
+        AuthorizerLimits {
+            time_ms: 1000,
+            ..DEFAULT_AUTHORIZER_LIMITS
+        },
         &[],
     )
     .unwrap();

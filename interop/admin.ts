@@ -243,7 +243,8 @@ async function nodeChecks(lang: Lang): Promise<number> {
 		// local with the same identity as over the network (admin.seed)
 		const localPeers = await ok("node", "peers", "--node", "knoten/node.json", "--local", local);
 		assert.match(localPeers, new RegExp(`^${me} in local `, "m"));
-		assert.match(peers, new RegExp(`${me} in 127\\.0\\.0\\.1:\\d+ seit=\\d+ offen=1`));
+		// since as a date since BA4 (SPEC 0.104), e.g. seit=2026-12-23T01:24:38.055Z
+		assert.match(peers, new RegExp(`${me} in 127\\.0\\.0\\.1:\\d+ seit=\\d{4}-\\d\\d-\\d\\dT\\S+Z offen=1`));
 		check();
 		await ok("node", "log", "--since", "1h");
 		check();
@@ -337,6 +338,9 @@ function maskLog(v: Value): Value {
 	return [items.map(([, kind, peer, ip, detail]) => [0, kind!, peer === null ? null : "pseudonym", ip!, detail!]), n];
 }
 
+/** What `alligator node call` prints for a refused call (German texts, as in the checks above). */
+const FORBIDDEN = "Fehler: echo: 403 – nicht erlaubt: keines deiner Tokens gewährt diese Methode";
+
 async function acceptance(): Promise<{ checks: number; lines: number }> {
 	let checks = 0;
 	const dir = mkdtempSync(join(tmpdir(), "alligator-abnahme-3b-"));
@@ -358,7 +362,8 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 		// 1. Issue a token, call allowed, revoke, then 403
 		for (const n of nodes) {
 			const r = await cmd("node", "call", "echo", "hi", ...net(n, "admin.token"));
-			assert.equal(r.err, "Fehler: echo: 403", `${n.lang}: without right`);
+			// 403 with its explanation since BA3 (SPEC 0.104)
+			assert.equal(r.err, FORBIDDEN, `${n.lang}: without right`);
 			checks++;
 		}
 		await ok("token", "issue", me, "--right", "echo", "--expires", "1d", "--out", "echo.token");
@@ -370,7 +375,7 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 		for (const n of nodes) await ok("node", "revocations", "put", "echo.rev", ...localArgs(n));
 		for (const n of nodes) {
 			const r = await cmd("node", "call", "echo", "hi", ...net(n, "admin.token", "echo.token"));
-			assert.equal(r.err, "Fehler: echo: 403", `${n.lang}: after the revocation`);
+			assert.equal(r.err, FORBIDDEN, `${n.lang}: after the revocation`);
 			checks++;
 		}
 
@@ -378,7 +383,7 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 		for (const n of nodes) {
 			for (const argv of [["roots", "ls"], ["roots", "add", rootId], ["roots", "remove", rootId], ["config", "set", "mode=open"]]) {
 				const r = await cmd("node", ...argv, ...net(n, "admin.token"));
-				assert.match(r.err, /^Fehler: admin\.(roots\.\w+|config\.set): 403$/, `${n.lang}: ${argv.join(" ")}`);
+				assert.match(r.err, /^Fehler: admin\.(roots\.\w+|config\.set): 403 – nicht erlaubt: keines deiner Tokens gewährt diese Methode$/, `${n.lang}: ${argv.join(" ")}: ${r.err}`);
 				checks++;
 			}
 			await ok("node", "config", "get", ...net(n, "admin.token"));

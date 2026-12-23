@@ -5185,6 +5185,8 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
 - Dritter Lauf (nach CI6/CI7): Go überall grün, auch mit `-race`; CLI-Tests unter macOS grün. Ein neuer Befund, behoben:
 - **CI9 Link-Schema der App unter macOS:** `scheme_registration` erwartete eine Registrierung zur Laufzeit. Unter macOS kommt das Schema aus dem App-Paket (`Info.plist`), `register` tut dort absichtlich nichts; der Test prüft das jetzt so. Weil `cargo test` beim ersten roten Testprogramm aufhört, zeigte jeder Lauf nur einen Fehler; `ci.yml` nutzt jetzt `--no-fail-fast`.
 - **CI10 Zu langer Socket-Pfad im Go-Test von BA4 (macOS):** `TestBuiltInDescriptionsWithoutPlanungIDs` legte den Socket in `t.TempDir()` an, dessen Pfad den Namen des Tests enthält; unter macOS sind nur 104 Byte erlaubt (`bind: invalid argument`). Der Test nimmt jetzt `shortLocalPath` wie die übrigen Go-Tests mit Socket.
+- **CI11 Falsches 403 in Rust-Tests auf macOS:** `access.rs`, `audit.rs` und `revocations.rs` prüften Aufrufe über echte Verbindungen mit den Standardgrenzen, also 5 ms Datalog-Zeit; auf dem langsamen macOS-Rechner der CI überschritt `revocation_takes_effect_immediately` sie und bekam 403 statt der Antwort. Die drei Tests setzen jetzt 1000 ms wie die übrigen (A.5).
+- **CI12 Interop nach BA3/BA4 nicht nachgezogen:** `interop/admin.ts` erwartete bei `node peers` `seit=` als Zahl (seit BA4 ein Datum) und bei 403 nur den Code (seit BA3 mit Erklärung). Die Prüfungen erwarten jetzt die neuen Ausgaben. Vor dem Übernehmen eines Zweigs, der Ausgaben des Befehls ändert, den ganzen Interop-Lauf (`node interop/run.ts`) laufen lassen, nicht nur einzelne Teile.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 
