@@ -454,7 +454,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			// the manifest is needed anyway; the first message has gone out with `managerAdd` (VM21, 5.2)
 			remoteManifest(conn).catch(() => {});
 			syncSoon();
-			if (idleMs === undefined) meet(conn); // the other one is there for the DHT already
+			meet(conn);
 			return conn;
 		};
 		// a check of the DHT: only this address, with attempts per IP of its own, so that contacts nobody

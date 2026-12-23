@@ -89,10 +89,11 @@ test("only verified contacts come into the table and into answers", async (t) =>
 	assert.deepEqual([dhtStatus(b).verified, dhtStatus(open).verified], [2, null]);
 	// whoever 4 names is not even asked
 	const other = network(1, 2, 3);
+	for (const [n, x] of net.all) other.all.set(n, x);
 	const d = await service(t, other, 5);
 	await dhtAsk(d, at(open), { kind: "find_node", target: seed(1) }).catch(() => {});
 	await sleep(50);
-	assert.deepEqual([known(d), other.calls], [[], []]);
+	assert.deepEqual([known(d), other.calls.filter(([, m]) => m !== 4)], [[], []]);
 	// store stays open for everyone
 	const now = Date.now();
 	const entry = createDhtEntry(idOf(4), kNet, [parseMultiaddr("/ip4/192.0.2.4/tcp/4100")], 3600, now, Math.floor(now / DAY), seed(1).subarray(0, 12));
@@ -173,14 +174,20 @@ test("a check that fails waits a minute, unless the other side shows its token",
 	const net = network(1);
 	let ms = 0;
 	const a = await service(t, net, 1, { clock: () => ms });
-	const b = await service(t, net, 2, { server: () => false });
-	b.options = { ...b.options, server: () => true };
+	const b = await service(t, net, 2);
 	const node = dhtNodeAt(a, idOf(2).peerId, LOOP, b.port, 4100);
 	assert.equal(await dhtCheck(a, node, { urgent: true }), false);
 	assert.equal(net.calls.length, 1);
 	net.allowed.add(2);
 	assert.equal(await dhtCheck(a, node, { urgent: true }), false, "pauses");
 	assert.equal(net.calls.length, 1);
+	dhtGrant(a, node.peerId, { until: Infinity, holds: () => true });
+	await until("asked again at once", () => known(a).length === 1);
+	a.verify!.peers.clear();
+	net.allowed.delete(2);
+	assert.equal(await dhtCheck(a, node, { urgent: true }), false);
+	net.allowed.add(2);
+	assert.equal(net.calls.length, 2);
 	ms = 60_000;
 	assert.equal(await dhtCheck(a, node, { urgent: true }), true);
 	assert.equal(await dhtCheck(a, { ...node, tcpPort: null }, { urgent: true }), true, "verified is the peer");

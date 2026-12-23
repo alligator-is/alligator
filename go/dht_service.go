@@ -9,7 +9,7 @@ package alligator
 //   - A server signs its answers, names itself in its requests and stores entries. A client only
 //     asks: it answers nothing, names nothing and stores nothing.
 //   - Whoever is named, by itself or by another, gets a ping first and comes into the table only
-//     with its signed answer.
+//     with its signed answer; with Verify it must also be verified (dht_verify.go).
 //
 // Searches are in dht_lookup.go, publishing and start contacts in dht_run.go. Same behaviour as
 // js/src/dht-service.ts and rust/src/dht_service.rs.
@@ -81,6 +81,8 @@ type DHTServiceOptions struct {
 	PerSubnet int
 	// Paths: separate paths of every search, 1 to 4 (dht_search.go); 0 = 1.
 	Paths int
+	// Verify: take only contacts that have shown a token (dht_verify.go); nil = everyone.
+	Verify *DHTVerifyOptions
 	// RequestsPerIP and second, StoresPerIP and minute; 0 = default.
 	RequestsPerIP, StoresPerIP int
 	// Entries for others in total; nil = default, 0 = none.
@@ -147,6 +149,8 @@ type DHTService struct {
 	asked       map[string]int64 // addresses the node has asked, with the time (clock)
 	inbound     map[int64]int    // unsolicited requests per minute of the clock, of the last hour
 	searched    map[int]int64    // time of the last search per bucket (clock)
+
+	verify *dhtVerify // who has shown a token; nil without Options.Verify
 
 	searches chan struct{} // one element per own search that runs
 }
@@ -260,6 +264,9 @@ func StartDHT(o DHTServiceOptions) (*DHTService, error) {
 		searched:    map[int]int64{},
 		searches:    make(chan struct{}, DHTSearches),
 	}
+	if o.Verify != nil {
+		s.verify = newDHTVerify(*o.Verify)
+	}
 	if o.Port != 0 && s.Port != o.Port {
 		s.PortTaken = o.Port
 	}
@@ -299,6 +306,9 @@ func CloseDHT(s *DHTService) {
 	for key, o := range s.open {
 		delete(s.open, key)
 		o.done <- dhtOutcome{err: ErrDHTClosed}
+	}
+	if s.verify != nil {
+		closeDHTVerify(s.verify)
 	}
 	s.mu.Unlock()
 	close(s.stop)
@@ -372,20 +382,22 @@ type DHTStatus struct {
 	Server   bool
 	Port     uint16 // UDP port
 	Contacts int    // in the table
+	Verified int    // of these, how many are verified; -1 without Verify
 	Stored   int    // entries for others
 	// Inbound: unsolicited requests of the last hour. With a server that number stays 0 if a
 	// firewall keeps UDP out.
 	Inbound int
 }
 
-// DHTStatusOf returns role, UDP port, contacts in the table, entries for others and unsolicited
-// requests.
+// DHTStatusOf returns role, UDP port, contacts in the table, how many of them are verified, entries
+// for others and unsolicited requests.
 func DHTStatusOf(s *DHTService) DHTStatus {
 	server := dhtIsServer(s)
+	dhtPrune(s)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	dhtDropOldInbound(s)
-	st := DHTStatus{Server: server, Port: s.Port, Stored: len(s.store.Entries), Contacts: dhtContactCount(s.table)}
+	st := DHTStatus{Server: server, Port: s.Port, Stored: len(s.store.Entries), Contacts: dhtContactCount(s.table), Verified: dhtVerifiedCount(s)}
 	for _, n := range s.inbound {
 		st.Inbound += n
 	}
@@ -505,8 +517,19 @@ func dhtSettle(s *DHTService, to DHTAddress, a DHTAnswer, err error) {
 		return
 	}
 	// TCPPort is 0 except in the answer to ping, and 0 keeps the known one
+	node := dhtNodeOf(s, a.PeerID, to.IP, to.Port, a.Reply.TCPPort)
+	dhtPrune(s)
 	s.mu.Lock()
-	next := DHTAnswered(s.table, dhtNodeOf(s, a.PeerID, to.IP, to.Port, a.Reply.TCPPort), dhtNowMs(s))
+	if !dhtVerified(s, a.PeerID) {
+		// it does not count, nor does whom it names; if the table has use for it, it is checked
+		check := a.Reply.Kind == DHTPing && DHTCandidate(s.table, node) != nil
+		s.mu.Unlock()
+		if check {
+			dhtWantCheck(s, node, false, false)
+		}
+		return
+	}
+	next := DHTAnswered(s.table, node, dhtNowMs(s))
 	s.mu.Unlock()
 	dhtPing(s, next)
 	for _, c := range a.Reply.Contacts {
@@ -523,7 +546,7 @@ func dhtPing(s *DHTService, node *DHTNode) {
 	key := string(node.ID) + dhtAddressKey(node.IP, node.Port)
 	s.mu.Lock()
 	_, open := s.pings[key]
-	if s.closed || open || !DHTAdmitPing(s.guard, dhtClock(s)) {
+	if s.closed || open || dhtPaused(s, *node) || !DHTAdmitPing(s.guard, dhtClock(s)) {
 		s.mu.Unlock()
 		return
 	}
@@ -561,6 +584,24 @@ func DHTHint(s *DHTService, c DHTContact) {
 	next := DHTCandidate(s.table, dhtNodeOf(s, c.PeerID, c.IP, c.Port, 0))
 	s.mu.Unlock()
 	dhtPing(s, next)
+}
+
+// dhtReach asks a node that someone waits for (a start contact, a server that a search has heard
+// of) with ping and, with "verify", checks it. The peer ID if it may be a contact.
+func dhtReach(ctx context.Context, s *DHTService, to DHTAddress) (PeerID, bool) {
+	if to.PeerID != "" {
+		s.mu.Lock()
+		paused := dhtPaused(s, dhtNodeOf(s, to.PeerID, dhtCanonicalIP(to.IP), to.Port, 0))
+		s.mu.Unlock()
+		if paused {
+			return "", false
+		}
+	}
+	a, err := DHTAsk(ctx, s, to, DHTQuery{Kind: DHTPing})
+	if err != nil {
+		return "", false
+	}
+	return a.PeerID, dhtCheck(ctx, s, dhtNodeOf(s, a.PeerID, dhtCanonicalIP(to.IP), to.Port, a.Reply.TCPPort), false)
 }
 
 // DHTAsk asks the node at an address and returns its signed answer. The table learns from it:
@@ -647,6 +688,7 @@ func dhtReceive(s *DHTService, at dhtBound, packet []byte, from netip.AddrPort) 
 		return
 	}
 	r := *m.Request
+	dhtPrune(s)
 	s.mu.Lock()
 	if DHTAdmit(s.guard, source, string(packet[:12]), r.T, uint64(dhtNow(s).Unix()), dhtClock(s)) != DHTOk {
 		s.mu.Unlock()

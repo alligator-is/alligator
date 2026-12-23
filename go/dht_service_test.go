@@ -576,9 +576,6 @@ func TestDHTNode(t *testing.T) {
 	if _, err := dhtRun(t, map[string]any{"listen": []string{}, "dht": map[string]any{"mode": "server"}}); err == nil || !strings.Contains(err.Error(), `"dht.port"`) || !strings.Contains(err.Error(), `"listen"`) {
 		t.Errorf("server without a port: %v", err)
 	}
-	if _, err := dhtRun(t, map[string]any{"dht": map[string]any{"verify": true}}); err == nil || !strings.Contains(err.Error(), "dht.verify") {
-		t.Errorf("verify: %v", err)
-	}
 }
 
 func TestDHTOff(t *testing.T) {

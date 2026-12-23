@@ -10,10 +10,10 @@
  *   goes only to an IP that has answered the node itself.
  * - It ends with the token, after `DHT_VERIFIED_MS` at the latest, and at once with a revocation.
  */
-import { toHex } from "./bytes.ts";
+import { fromHex, toHex } from "./bytes.ts";
 import { createDhtChecks, dhtCheckDone, dhtCheckForget, dhtCheckNext, dhtCheckPaused, dhtCheckWant, dhtRenewDue, type DhtChecks } from "./dht-check.ts";
 import { dhtNodeId } from "./dht-entry.ts";
-import { dhtPing, ipText, type DhtService } from "./dht-service.ts";
+import { dhtNodeAt, dhtPing, ipText, type DhtService } from "./dht-service.ts";
 import { dhtAnswered, dhtRemove, dhtUsable, type DhtNode } from "./dht-table.ts";
 import type { PeerId } from "./identity.ts";
 import { ipKey } from "./limits.ts";
@@ -71,6 +71,11 @@ export const createDhtVerify = (options: DhtVerifyOptions): DhtVerify => ({
 
 const checkKey = (n: DhtNode) => `${toHex(n.peerId)} ${toHex(n.ip)} ${n.port}`;
 
+function checkNode(s: DhtService, key: string): DhtNode {
+	const [peer, ip, port] = key.split(" ");
+	return dhtNodeAt(s, fromHex(peer!), fromHex(ip!), Number(port), null);
+}
+
 /** Takes out everyone whose time is over or whose right has ended. */
 export function dhtPrune(s: DhtService): void {
 	const v = s.verify;
@@ -122,8 +127,11 @@ export function dhtGrant(s: DhtService, peerId: PeerId, grant: DhtGrant): void {
 		takeIn(s, c.node);
 		for (const done of c.waiters.splice(0)) done(true);
 	}
-	// one whose check has failed before is worth a ping again
-	for (const key of v.checks.failed.keys()) if (key.startsWith(`${peer} `)) dhtCheckForget(v.checks, key);
+	// where a check has failed before, it is asked again now
+	for (const key of [...v.checks.failed.keys()].filter((k) => k.startsWith(`${peer} `))) {
+		dhtCheckForget(v.checks, key);
+		dhtPing(s, checkNode(s, key));
+	}
 }
 
 /** Does this contact pause after a failed check? Then it gets no `ping` either. */
