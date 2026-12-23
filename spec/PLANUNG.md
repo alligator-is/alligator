@@ -5476,6 +5476,7 @@ Sprache ein Projekt an, baut es und ruft es auf. Danach die Anleitung für die W
 | PF4 | Welcher Weg in Kubernetes ist der Normalfall? | A, ein gemeinsamer Schlüssel; B nur für Instanzen mit eigenen Daten oder besonderer Ausstattung. |
 | PF5 | Wie findet ein Service den anderen? | Beim Namen: `allow` trägt Peer-ID und Adresse des anderen beim Aufrufer ein. Braucht einen neuen Schlüssel in `node.json` (SPEC 11.4). |
 | PF6 | Was ist mit mehreren Netzen? | Ein Projekt je Netz (eigener `appKey`, eigener Root), wenn es um verschiedene Kunden oder Produkte geht. Läuft derselbe Code in mehreren Netzen (z. B. Test und Produktion), bekommt der Service je Netz einen eigenen Knoten-Ordner mit eigenem Schlüssel und läuft einmal je Netz, denn ein Knoten hat genau einen `appKey` (PN4). Derselbe Befehl wie für weitere Instanzen (PN7), z. B. `alligator new node bilder --net test`. |
+| PF7 | Muss der Schlüssel schon im Projekt liegen? | Nein: `new service` schreibt nur `node.json` und `access.datalog` (beide in Git); der Schlüssel entsteht beim ersten Start dort, wo der Service läuft, in `node/` bzw. im Volume. Nichts Geheimes im Projekt, nichts zu kopieren, und Entwicklungsrechner und Server haben nie dieselbe Peer-ID. Heute ist ein fehlender Seed ein Fehler. Der Knoten meldet einen neuen Schlüssel deutlich mit seiner Peer-ID, damit ein vergessenes Volume auffällt. Für Kubernetes (Fassung A) wird er vorher als Secret angelegt. |
 
 **Offen (Entscheidung des Nutzers):** ob der Plan so passt, und ob zuerst `new project` und
 `new service` gebaut werden.
