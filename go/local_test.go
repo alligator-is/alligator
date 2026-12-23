@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -189,6 +190,27 @@ func TestLocalPath(t *testing.T) {
 	}
 	if p != want {
 		t.Fatal(p)
+	}
+}
+
+// TestLocalPathTooLong: a path that does not fit into a Unix socket address says so (PLANUNG CI16).
+func TestLocalPathTooLong(t *testing.T) {
+	for goos, want := range map[string]int{"windows": 0, "linux": 107, "darwin": 103} {
+		if got := socketPathMax(goos); got != want {
+			t.Fatal(goos, got)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	path := filepath.Join(t.TempDir(), strings.Repeat("n", 110), "node.sock")
+	os.Mkdir(filepath.Dir(path), 0o700)
+	_, err := ListenLocal(path)
+	if err == nil {
+		t.Fatal("a path that is too long was taken")
+	}
+	if text := localFault(path, err).Error(); !strings.Contains(text, "the path is too long") {
+		t.Fatal(text)
 	}
 }
 

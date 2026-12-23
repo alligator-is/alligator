@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo, Server } from "node:net";
@@ -12,10 +12,11 @@ import type { Value } from "./cbor.ts";
 import { loadNodeConfig } from "./config.ts";
 import { createIdentity, peerIdText } from "./identity.ts";
 import { serveNode } from "./limits.ts";
-import { configLocalPath, LOCAL_PIPE_PREFIX, localPath, serveLocal } from "./local.ts";
+import { configLocalPath, LOCAL_PIPE_PREFIX, localPath, serveLocal, socketPathMax } from "./local.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createRoot, issueToken, type Grant } from "./roots.ts";
 import { KIND } from "./manifest.ts";
+import { runNode } from "./run.ts";
 import { closeRpc, closeRpcGracefully, CODE, createService, invokeName, isCallError, notifyName, openStreamName, serveRpc, streamRecv, type RpcConn } from "./rpc.ts";
 import { connectHello, type Address } from "./transport.ts";
 
@@ -150,6 +151,18 @@ test("default address of the local transport", () => {
 	const p = localPath(id, join("x", "y"));
 	if (process.platform === "win32") assert.equal(p, `\\\\.\\pipe\\alligator-${peerIdText(id)}`);
 	else assert.equal(p, join("x", "y", "node.sock"));
+});
+
+test("a path that does not fit into a Unix socket address says so (PLANUNG CI16)", async (t) => {
+	assert.deepEqual(["win32", "linux", "darwin"].map(socketPathMax), [0, 107, 103]);
+	if (process.platform === "win32") return;
+	const dir = mkdtempSync(join(tmpdir(), "alg-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const long = join(dir, "n".repeat(110));
+	mkdirSync(long);
+	writeFileSync(join(long, "node.seed"), "07".repeat(32) + "\n", { mode: 0o600 });
+	writeFileSync(join(long, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false }));
+	await assert.rejects(runNode(join(long, "node.json")), /the path is too long \(\d+ characters, at most \d+ here\)\. Set "local"/);
 });
 
 test("key local in node.json (11.4)", () => {

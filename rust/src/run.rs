@@ -559,7 +559,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         if let Some(p) = config_local_path(&c.local, &id.peer_id, dir)? {
             n.tasks.push(
                 serve_local(&p, svc.clone(), node_cfg())
-                    .map_err(|e| format!("local transport {p}: {}", local_fault(&e)))?,
+                    .map_err(|e| format!("local transport {p}: {}", local_fault(&p, &e)))?,
             );
             n.local = Some(p);
         }
