@@ -146,11 +146,14 @@ export async function checkReach(helpers: RpcConn[], observed: (Uint8Array | und
 	return r;
 }
 
+/** A running check of the reachability: `recheck` makes it due at once (network change, VM14). */
+export type ReachLoop = { stop: () => void; recheck: () => void };
+
 /**
  * Checks the reachability when it is due (E1) and reports the result (E4, E5): `conns`
- * gives the open connections, `done` gets the result. Returns a function that stops it.
+ * gives the open connections, `done` gets the result.
  */
-export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; listen: Bound[]; extra?: () => Uint8Array[]; done: (r: Reach) => void }): () => void {
+export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; listen: Bound[]; extra?: () => Uint8Array[]; done: (r: Reach) => void }): ReachLoop {
 	let last = 0;
 	let state: ReachState | undefined;
 	let busy = false;
@@ -175,5 +178,12 @@ export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; list
 	};
 	const t = setInterval(() => void tick().catch(() => {}), REACH_TICK_MS);
 	t.unref();
-	return () => clearInterval(t);
+	return {
+		stop: () => clearInterval(t),
+		// due at once and on every tick until a check has run (deadline back, E1)
+		recheck: () => {
+			state = undefined;
+			void tick().catch(() => {});
+		},
+	};
 }

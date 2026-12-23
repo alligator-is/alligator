@@ -219,14 +219,39 @@ export function autoPunch(m: Manager, peer: PeerId): void {
 }
 
 /**
- * The node's addresses changed (VM14): waiting times of hole punching end, relayed
- * connections try again at once.
+ * The node's network changed (VM14): every waiting time ends (VM8, VM7), kept peers are set
+ * up anew at once, also next to an open connection (5.2 keeps the newer one, the open one
+ * stays as long as it lives), and relayed connections try hole punching again. Returns the
+ * parts reached: `keep`, `punch`.
  */
-export function managerNetChanged(m: Manager): void {
+export function managerNetChanged(m: Manager): string[] {
+	if (m.pool.closed) return [];
+	for (const b of m.backoff.values()) clearTimeout(b.timer);
+	m.backoff.clear();
+	for (const k of m.keep.values()) keepRenew(m, k);
 	punchNetChanged(m.punchWaits);
 	for (const t of m.punchTimers.values()) clearTimeout(t);
 	m.punchTimers.clear();
 	for (const c of poolAll(m.pool)) if (c.peer && relayedConn(c)) autoPunch(m, c.peer);
+	return [...(m.keep.size > 0 ? ["keep"] : []), ...(m.punch ? ["punch"] : [])];
+}
+
+/**
+ * A kept peer after a network change: a new setup at once, without the 1 s after a loss; with
+ * an open connection next to it. A failure there is no waiting time: the open one stays.
+ */
+function keepRenew(m: Manager, k: Kept): void {
+	clearTimeout(k.retry);
+	k.retry = undefined;
+	k.lost = false;
+	const key = toHex(k.peer);
+	if (m.pool.dialing.has(key)) return;
+	if (!poolPeek(m.pool, k.peer)) return keepTick(m, k);
+	const p: Promise<RpcConn> = m.dial(k.peer, k.hints, AbortSignal.timeout(CONNECT_TIMEOUT_MS), m.search).finally(() => {
+		if (m.pool.dialing.get(key) === p) m.pool.dialing.delete(key);
+	});
+	m.pool.dialing.set(key, p);
+	p.catch(() => {});
 }
 
 /**

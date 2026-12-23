@@ -124,6 +124,18 @@ export function ownRecord(l: Lookup, nowMs: number): Uint8Array {
 	return rec;
 }
 
+/**
+ * A new own record at once, with a higher `seq` than the last one, also when the addresses are
+ * the same (network change, PLANUNG VM14).
+ */
+export function renewOwnRecord(l: Lookup, nowMs: number): Uint8Array {
+	const seq = Math.max(nowMs, (l.own?.seq ?? 0) + 1);
+	const rec = createAddressRecord(l.identity, l.announce, l.ttlS, seq, l.withStaticEk);
+	l.own = { rec, seq, addrs: [...l.announce] };
+	putAddressRecord(l.book, rec, Math.max(nowMs, seq));
+	return rec;
+}
+
 export function lookupConnOpened(l: Lookup, c: LookupConn): void {
 	const k = toHex(c.peer);
 	let s = l.conns.get(k);
