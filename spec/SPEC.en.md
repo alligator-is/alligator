@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.111, git blob e5ff50f080e244eb2a002d27832e194ce3b5858a. The German original applies. To see what changed in it since: git diff e5ff50f080e244eb2a002d27832e194ce3b5858a HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.111, git blob 618f2971af47e0640426c57cb6291e5449f7b64b. The German original applies. To see what changed in it since: git diff 618f2971af47e0640426c57cb6291e5449f7b64b HEAD:spec/SPEC.md -->
 # Alligator v2 – Protocol Specification (Draft 0.111)
 
 Goal: secure peer-to-peer RPC with **minimal traffic**, natively implementable in
@@ -55,8 +55,8 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
   | `classic` | `0xED 0x01` (multicodec ed25519-pub) ‖ Ed25519 public key | 34 bytes |
   | `pq` | `0x81 0x80 0xC0 0x01` (varint, multicodec `0x300001`) ‖ Ed25519 public key ‖ BLAKE2s-256(ML-KEM `ek`) | 68 bytes |
 
-  - The code `0x300001` lies in the private-use area of the multicodec table. A
-    registration is to be applied for; until then this value applies.
+  - The code `0x300001` lies in the private-use area of the multicodec table and
+    applies permanently.
   - The hash binds the ML-KEM key to the peer ID. Whoever receives a static
     key MUST check it against the hash.
   - Other prefixes MUST be rejected as long as no further scheme is
@@ -1944,7 +1944,7 @@ attacker would simply compute the Ed25519 root key and issue themselves a token 
 own peer ID. Therefore roots in the profile `pq` are hybrid.
 
 - **Root ID** (68 bytes) = `0x82 0x80 0xC0 0x01` (varint, multicodec `0x300002`,
-  private use, registration to be requested) ‖ Ed25519 public key ‖
+  private use) ‖ Ed25519 public key ‖
   BLAKE2s-256(ML-DSA-65 public key). The root list of a node contains root IDs.
 - **Seal**: The root additionally signs every token with ML-DSA-65 (FIPS 204, pure
   variant, with context):
@@ -3200,8 +3200,8 @@ A ◀═══════ inner Alligator v2 connection, end-to-end encrypted �
   (recommended every 60–120 s) so that the NAT mapping does not expire. This costs about
   80–160 KB per day, only for this connection.
 - **Relay address** in the address record: `<Multiaddr des Relays>/alg-relay/<Peer-ID des
-  Relays>`, with the multiaddr protocol code `0x300003` (private use, registration still to
-  be requested). The target is the peer ID of the record.
+  Relays>`, with the multiaddr protocol code `0x300003` (private use). The target is
+  the peer ID of the record.
 - Overhead per inner packet: about 25 bytes (item header and outer frame).
 
 **Using relays** (since 0.74, PLANUNG U1–U8):
@@ -5140,13 +5140,11 @@ Still open:
   written (no Linux target installed); only the named pipe has been run. Run it in CI on
   Linux.
 - Rate limit for `$revocations` (8.8, MAY) together with the other rate limits.
-- Multicodec: apply for registration of `0x300001`/`0x300002` or final codes.
 - CEL: compare libraries in all three languages (same results, cost limit,
   handling of bytes and CBOR values). For the engine in JS first.
 - Graph editor: try out Drawflow, Rete.js, LiteGraph.js without a build step.
 - Hole punching: success rate with TCP outside the test environment (real routers,
   mobile networks), also for the pure dial mode in TS (since 0.77).
-- Register multiaddr code `0x300003` (`alg-relay`).
 - YubiKey: whether Biscuit blocks can be signed with an Ed25519 key on the
   YubiKey.
 
@@ -5434,6 +5432,8 @@ Describes what the code in TS, Go and Rust has done since steps 4f.1 to 4f.7:
 - **11.4, Appendix C**: `admin.config.get` now also names `nat`, `portMapping` and `relay`,
   as 11.4 already required; `node-config` complete.
 - **13.2**: Earlier name of the methods corrected (`nat.*`, `relay.*`).
+- **1, 8.11, 13.3, A.5**: The codes `0x300001` to `0x300003` from the private-use area apply
+  permanently; a registration is no longer planned.
 - `vectors/config.json` now has 164 cases (new: edges of `mdns`, `connect` and the limits),
   `vectors/balance.json` 7 sequences for failures and 40 answers on retrying (`421`).
 

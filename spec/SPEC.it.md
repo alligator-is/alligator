@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.111, git blob e5ff50f080e244eb2a002d27832e194ce3b5858a. The German original applies. To see what changed in it since: git diff e5ff50f080e244eb2a002d27832e194ce3b5858a HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.111, git blob 618f2971af47e0640426c57cb6291e5449f7b64b. The German original applies. To see what changed in it since: git diff 618f2971af47e0640426c57cb6291e5449f7b64b HEAD:spec/SPEC.md -->
 # Alligator v2 – Specifica del protocollo (bozza 0.111)
 
 Obiettivo: RPC peer-to-peer sicuro con **traffico minimo**, implementabile nativamente in
@@ -55,8 +55,8 @@ La compatibilità con le chiavi e gli indirizzi di Alligator precedenti **non** 
   | `classic` | `0xED 0x01` (multicodec ed25519-pub) ‖ chiave pubblica Ed25519 | 34 byte |
   | `pq` | `0x81 0x80 0xC0 0x01` (varint, multicodec `0x300001`) ‖ chiave pubblica Ed25519 ‖ BLAKE2s-256(ML-KEM `ek`) | 68 byte |
 
-  - Il codice `0x300001` si trova nell'area private-use della tabella multicodec. Va
-    richiesta una registrazione; fino ad allora vale questo valore.
+  - Il codice `0x300001` si trova nell'area private-use della tabella multicodec e
+    vale in modo permanente.
   - L'hash lega la chiave ML-KEM al peer ID. Chi riceve una chiave statica DEVE
     verificarla rispetto all'hash.
   - Altri prefissi DEVONO essere rifiutati finché non è specificato un ulteriore
@@ -1981,7 +1981,7 @@ attaccante calcolerebbe semplicemente la chiave root Ed25519 e si emetterebbe un
 proprio ID del peer. Per questo nel profilo `pq` i root sono ibridi.
 
 - **ID del root** (68 byte) = `0x82 0x80 0xC0 0x01` (varint, multicodec `0x300002`,
-  private use, registrazione da richiedere) ‖ chiave pubblica Ed25519 ‖
+  private use) ‖ chiave pubblica Ed25519 ‖
   BLAKE2s-256(chiave pubblica ML-DSA-65). L'elenco dei root di un nodo contiene ID di root.
 - **Sigillo**: il root firma inoltre ogni token con ML-DSA-65 (FIPS 204, variante
   pura, con contesto):
@@ -3261,8 +3261,8 @@ A ◀═══════ connessione Alligator v2 interna, cifrata end-to-end 
   (consigliato ogni 60–120 s), affinché l'associazione NAT non scada. Questo costa circa
   80–160 KB al giorno, solo per questa connessione.
 - **Indirizzo del relay** nel record di indirizzo: `<Multiaddr des Relays>/alg-relay/<Peer-ID des
-  Relays>`, con il codice di protocollo Multiaddr `0x300003` (uso privato, registrazione
-  ancora da richiedere). La destinazione è il peer ID del record.
+  Relays>`, con il codice di protocollo Multiaddr `0x300003` (uso privato). La
+  destinazione è il peer ID del record.
 - Overhead per pacchetto interno: circa 25 byte (intestazione dell'item e involucro
   esterno).
 
@@ -5253,13 +5253,11 @@ Ancora aperto:
   scritto (nessun target Linux installato); è stata eseguita solo la named pipe. Da far girare
   in CI sotto Linux.
 - Rate limit per `$revocations` (8.8, PUÒ) insieme agli altri rate limit.
-- Multicodec: richiedere la registrazione di `0x300001`/`0x300002` o dei codici definitivi.
 - CEL: confrontare le librerie in tutti e tre i linguaggi (stessi risultati, limite di costo,
   trattamento di byte e valori CBOR). Per l'engine prima in JS.
 - Editor di grafi: provare Drawflow, Rete.js, LiteGraph.js senza passo di build.
 - Hole punching: percentuale di successo con TCP fuori dall'ambiente di test (router veri,
   rete mobile), anche per la modalità di sola chiamata in TS (dalla 0.77).
-- Registrare il codice multiaddr `0x300003` (`alg-relay`).
 - YubiKey: se i blocchi Biscuit si possano firmare con una chiave Ed25519 sulla
   YubiKey.
 
@@ -5549,6 +5547,8 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 - **11.4, Appendice C**: `admin.config.get` indica ora anche `nat`, `portMapping` e `relay`, come
   11.4 già richiedeva; `node-config` completo.
 - **13.2**: Corretto il nome precedente dei metodi (`nat.*`, `relay.*`).
+- **1, 8.11, 13.3, A.5**: I codici da `0x300001` a `0x300003` dell'area private-use valgono in
+  modo permanente; una registrazione non è più prevista.
 - `vectors/config.json` ora 164 casi (nuovi: estremi di `mdns`, di `connect` e dei limiti),
   `vectors/balance.json` 7 sequenze per i guasti e 40 risposte per la ripetizione (`421`).
 

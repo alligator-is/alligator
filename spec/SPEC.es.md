@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.111, git blob e5ff50f080e244eb2a002d27832e194ce3b5858a. The German original applies. To see what changed in it since: git diff e5ff50f080e244eb2a002d27832e194ce3b5858a HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.111, git blob 618f2971af47e0640426c57cb6291e5449f7b64b. The German original applies. To see what changed in it since: git diff 618f2971af47e0640426c57cb6291e5449f7b64b HEAD:spec/SPEC.md -->
 # Alligator v2 – Especificación del protocolo (borrador 0.111)
 
 Objetivo: RPC seguro entre pares (peer-to-peer) con **tráfico mínimo**, implementable de forma
@@ -55,8 +55,8 @@ La compatibilidad con las claves y direcciones anteriores de Alligator **no** es
   | `classic` | `0xED 0x01` (multicodec ed25519-pub) ‖ clave pública Ed25519 | 34 bytes |
   | `pq` | `0x81 0x80 0xC0 0x01` (varint, multicodec `0x300001`) ‖ clave pública Ed25519 ‖ BLAKE2s-256(ML-KEM-`ek`) | 68 bytes |
 
-  - El código `0x300001` está en el área de uso privado de la tabla multicodec. Se debe
-    solicitar su registro; hasta entonces rige este valor.
+  - El código `0x300001` está en el área de uso privado de la tabla multicodec y rige
+    de forma permanente.
   - El hash vincula la clave ML-KEM con el ID de par. Quien reciba una clave estática
     DEBE verificarla contra el hash.
   - Los demás prefijos DEBEN rechazarse mientras no se especifique ningún otro esquema.
@@ -1974,7 +1974,7 @@ atacante simplemente calcularía la clave Ed25519 del Root y se emitiría un tok
 propio peer ID. Por eso, los Roots en el perfil `pq` son híbridos.
 
 - **Root ID** (68 bytes) = `0x82 0x80 0xC0 0x01` (varint, multicodec `0x300002`,
-  uso privado, registro por solicitar) ‖ clave pública Ed25519 ‖
+  uso privado) ‖ clave pública Ed25519 ‖
   BLAKE2s-256(clave pública ML-DSA-65). La lista de Roots de un nodo contiene Root IDs.
 - **Sello**: el Root firma además cada token con ML-DSA-65 (FIPS 204, variante
   pura, con contexto):
@@ -3262,8 +3262,7 @@ A ◀════════ conexión interna Alligator v2, cifrada de extremo
   80–160 KB al día, solo para esta conexión.
 - **Dirección de relay** en el registro de direcciones: `<Multiaddr des
   Relays>/alg-relay/<Peer-ID des Relays>`, con el código de protocolo multiaddr
-  `0x300003` (uso privado, registro pendiente de solicitar). El destino es el ID de par
-  del registro.
+  `0x300003` (uso privado). El destino es el ID de par del registro.
 - Sobrecarga por paquete interno: unos 25 bytes (cabecera del item y marco exterior).
 
 **Usar relays** (desde 0.74, PLANUNG U1–U8):
@@ -5266,13 +5265,11 @@ Aún pendiente:
   (no hay ningún destino Linux instalado); solo se ha ejecutado la named pipe. Ejecutarlo en
   CI en Linux.
 - Límite de tasa para `$revocations` (8.8, PUEDE) junto con los demás límites de tasa.
-- Multicodec: solicitar el registro de `0x300001`/`0x300002` o de códigos definitivos.
 - CEL: comparar las bibliotecas en los tres lenguajes (mismos resultados, límite de coste,
   tratamiento de bytes y valores CBOR). Primero para el engine en JS.
 - Editor de grafos: probar Drawflow, Rete.js, LiteGraph.js sin paso de compilación.
 - Hole punching: tasa de éxito con TCP fuera del entorno de pruebas (routers reales,
   telefonía móvil), también para el modo de solo marcado en TS (desde 0.77).
-- Registrar el código multiaddr `0x300003` (`alg-relay`).
 - YubiKey: si los bloques de Biscuit se pueden firmar con una clave Ed25519 en la
   YubiKey.
 
@@ -5565,6 +5562,8 @@ Describe lo que hace el código en TS, Go y Rust desde los pasos 4f.1 a 4f.7:
 - **11.4, Anexo C**: `admin.config.get` indica ahora también `nat`, `portMapping` y `relay`,
   como ya exigía 11.4; `node-config`, completo.
 - **13.2**: Corregido el nombre anterior de los métodos (`nat.*`, `relay.*`).
+- **1, 8.11, 13.3, A.5**: Los códigos `0x300001` a `0x300003` del área de uso privado rigen de
+  forma permanente; ya no está previsto registrarlos.
 - `vectors/config.json` tiene ahora 164 casos (nuevos: casos límite de `mdns`, de `connect` y
   de los límites); `vectors/balance.json`, 7 secuencias para fallos y 40 respuestas sobre el
   reintento (`421`).

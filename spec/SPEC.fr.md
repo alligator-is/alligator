@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.111, git blob e5ff50f080e244eb2a002d27832e194ce3b5858a. The German original applies. To see what changed in it since: git diff e5ff50f080e244eb2a002d27832e194ce3b5858a HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.111, git blob 618f2971af47e0640426c57cb6291e5449f7b64b. The German original applies. To see what changed in it since: git diff 618f2971af47e0640426c57cb6291e5449f7b64b HEAD:spec/SPEC.md -->
 # Alligator v2 – Spécification du protocole (version préliminaire 0.111)
 
 Objectif : un RPC pair à pair sûr avec un **trafic minimal**, implémentable nativement en
@@ -55,8 +55,8 @@ La compatibilité avec les anciennes clés et adresses d’Alligator n’est **p
   | `classic` | `0xED 0x01` (multicodec ed25519-pub) ‖ clé publique Ed25519 | 34 octets |
   | `pq` | `0x81 0x80 0xC0 0x01` (varint, multicodec `0x300001`) ‖ clé publique Ed25519 ‖ BLAKE2s-256(ML-KEM `ek`) | 68 octets |
 
-  - Le code `0x300001` se situe dans la plage à usage privé de la table multicodec. Un
-    enregistrement doit être demandé ; d’ici là, cette valeur s’applique.
+  - Le code `0x300001` se situe dans la plage à usage privé de la table multicodec et
+    s’applique durablement.
   - Le hachage lie la clé ML-KEM à l’identifiant de pair. Quiconque reçoit une clé statique
     DOIT la vérifier par rapport au hachage.
   - Les autres préfixes DOIVENT être rejetés tant qu’aucun autre procédé n’est spécifié. Le
@@ -1981,7 +1981,7 @@ attaquant calculerait simplement la clé Ed25519 du root et s’émettrait un to
 propre identifiant de pair. C’est pourquoi les roots du profil `pq` sont hybrides.
 
 - **Root ID** (68 octets) = `0x82 0x80 0xC0 0x01` (varint, multicodec `0x300002`,
-  usage privé, enregistrement à demander) ‖ clé publique Ed25519 ‖
+  usage privé) ‖ clé publique Ed25519 ‖
   BLAKE2s-256(clé publique ML-DSA-65). La liste des roots d’un nœud contient des root ID.
 - **Sceau** : le root signe en plus chaque token avec ML-DSA-65 (FIPS 204, variante
   pure, avec contexte) :
@@ -3302,8 +3302,8 @@ A ◀═══════ connexion Alligator v2 interne, chiffrée de bout en 
   (recommandé toutes les 60–120 s), pour que l’association NAT n’expire pas. Cela coûte environ
   80–160 Ko par jour, uniquement pour cette connexion.
 - **Adresse de relay** dans l’enregistrement d’adresses : `<Multiaddr des Relays>/alg-relay/<Peer-ID des
-  Relays>`, avec le code de protocole multiaddr `0x300003` (usage privé, enregistrement encore
-  à demander). La cible est le peer-ID de l’enregistrement.
+  Relays>`, avec le code de protocole multiaddr `0x300003` (usage privé). La cible est
+  le peer-ID de l’enregistrement.
 - Surcoût par paquet interne : environ 25 octets (en-tête d’item et frame externe).
 
 **Utiliser des relays** (depuis 0.74, PLANUNG U1–U8) :
@@ -5315,13 +5315,11 @@ Encore ouvert :
   (aucune cible Linux installée) ; seul le named pipe a été exécuté. À faire tourner en CI sous
   Linux.
 - Limite de débit pour `$revocations` (8.8, PEUT), avec les autres limites de débit.
-- Multicodec : demander l’enregistrement de `0x300001`/`0x300002` ou de codes définitifs.
 - CEL : comparer les bibliothèques dans les trois langages (mêmes résultats, limite de coût,
   traitement des octets et des valeurs CBOR). Pour le moteur en JS d’abord.
 - Éditeur de graphes : essayer Drawflow, Rete.js, LiteGraph.js sans étape de build.
 - Hole punching : taux de réussite avec TCP hors de l’environnement de test (vrais routeurs,
   réseau mobile), aussi pour le mode de numérotation seule en TS (depuis 0.77).
-- Enregistrer le code multiaddr `0x300003` (`alg-relay`).
 - YubiKey : voir si des blocs Biscuit peuvent être signés avec une clé Ed25519 sur la
   YubiKey.
 
@@ -5615,6 +5613,8 @@ Décrit ce que fait le code en TS, Go et Rust depuis les étapes 4f.1 à 4f.7 :
 - **11.4, annexe C** : `admin.config.get` indique désormais aussi `nat`, `portMapping` et
   `relay`, comme 11.4 l’exigeait déjà ; `node-config` complet.
 - **13.2** : Ancien nom des méthodes rectifié (`nat.*`, `relay.*`).
+- **1, 8.11, 13.3, A.5** : Les codes `0x300001` à `0x300003` de la plage à usage privé
+  s’appliquent durablement ; leur enregistrement n’est plus prévu.
 - `vectors/config.json` compte désormais 164 cas (nouveau : bornes de `mdns`, de `connect` et des
   limites), `vectors/balance.json` 7 déroulements pour les pannes et 40 réponses pour la
   répétition (`421`).
