@@ -1,5 +1,5 @@
 /**
- * The own DHT across languages (SPEC 2.3, 2.4, PLANUNG 69 steps 4d.3, 4d.4): real nodes from
+ * The own DHT across languages (SPEC 2.3, 2.4, PLANUNG 69 steps 4d.3 to 4d.5): real nodes from
  * node.json in each language (TS, Go, Rust), asked by a server of the DHT in each language (9
  * combinations).
  *
@@ -14,6 +14,7 @@
  * - Twelve nodes, four per language, know only the address of the first one: each finds the
  *   addresses of each other one in the DHT, and calls it only with its peer ID. The next day
  *   (moved clocks) they still do. One per language starts again with nothing but its `dht.cache`.
+ * - `"verify"` and `"paths"` against nodes without a token and attackers: interop/dht-verify.ts.
  * - `"metadata": 2` with `"dht"`: refused with `conflict`.
  *
  *   node interop/dht.ts               (builds the drivers first)
@@ -21,117 +22,18 @@
  *
  * Everything listens only on 127.0.0.1.
  */
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createDhtEntry, dhtPacketKey, dhtTarget } from "../js/src/dht-entry.ts";
 import { decodeDhtMessage, encodeDhtRequest, openDhtPacket, sealDhtPacket, type DhtQuery } from "../js/src/dht-message.ts";
-import { createIdentity, peerIdText } from "../js/src/identity.ts";
+import { peerIdText } from "../js/src/identity.ts";
 import { netKey } from "../js/src/mdns.ts";
 import { parseMultiaddr } from "../js/src/multiaddr.ts";
+import { APP_KEY, build, cleanUp, everyone, failures, identityOf, kNet, langs, random, report, run, serve, sleep, startNode, stop, until, type Lang, type Member, type Node } from "./dht-nodes.ts";
+import { attackers, verify } from "./dht-verify.ts";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
-const exe = process.platform === "win32" ? ".exe" : "";
-type Lang = "ts" | "go" | "rust";
-const langs: Lang[] = ["ts", "go", "rust"];
-const DRIVERS: Record<Lang, [string, string[]]> = {
-	ts: [process.execPath, [root + "js/src/bin/dhttest.ts"]],
-	go: [root + `go/bin/dhttest${exe}`, []],
-	rust: [root + `target/debug/dhttest${exe}`, []],
-};
-const APP_KEY = "dht-interop";
-const kNet = netKey(APP_KEY);
-const identityOf = (n: number) => createIdentity(new Uint8Array(32).fill(n), "classic");
-const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function build(): void {
-	const steps: Array<[string, string[], string]> = [
-		["go", ["build", "-o", `bin/dhttest${exe}`, "./cmd/dhttest"], "go"],
-		["cargo", ["build", "--quiet", "-p", "alligator-is", "--bin", "dhttest"], ""],
-	];
-	for (const [cmd, args, cwd] of steps) {
-		const r = spawnSync(cmd, args, { cwd: root + cwd, stdio: "inherit" });
-		if (r.status !== 0) throw new Error(`build failed: ${cmd} ${args.join(" ")}`);
-	}
-}
-
-type Node = { child: ChildProcess; peer: string; port: number; path: string; address: string; send: (line: string) => Promise<string> };
-
-/** A port that is free for TCP and for UDP: Windows keeps different ranges of each for itself. */
-async function freePort(): Promise<number> {
-	for (;;) {
-		const u = createSocket("udp4");
-		await new Promise<void>((r) => u.bind(0, "127.0.0.1", r));
-		const { port } = u.address();
-		const s = createServer();
-		const ok = await new Promise<boolean>((r) => s.once("error", () => r(false)).listen(port, "127.0.0.1", () => r(true)));
-		await Promise.all([new Promise<void>((r) => u.close(r)), new Promise<void>((r) => s.close(() => r()))]);
-		if (ok) return port;
-	}
-}
-
-/** Starts a node of this language from a fresh node.json with this `dht`; it publishes its loopback address. */
-async function startNode(lang: Lang, dht: unknown, more: object = {}): Promise<Node> {
-	const dir = mkdtempSync(join(tmp, `${lang}-`));
-	const path = join(dir, "node.json");
-	const at = [`/ip4/127.0.0.1/tcp/${await freePort()}`];
-	writeFileSync(path, JSON.stringify({ v: 1, seed: "node.seed", appKey: APP_KEY, profile: "classic", listen: at, announce: at, mdns: false, local: false, dht, ...more }));
-	return serve(lang, path, at[0]!);
-}
-
-/** Runs the node of a node.json; `send` gives it a command and returns its answer. */
-async function serve(lang: Lang, path: string, address: string): Promise<Node> {
-	const [cmd, base] = DRIVERS[lang];
-	const child = spawn(cmd, [...base, "serve", path], { stdio: ["pipe", "pipe", "pipe"] });
-	children.push(child);
-	let errors = "";
-	child.stderr!.on("data", (d) => (errors += d));
-	const waiting: Array<{ resolve: (line: string) => void; reject: (e: Error) => void }> = [];
-	const next = () => new Promise<string>((resolve, reject) => waiting.push({ resolve, reject }));
-	createInterface({ input: child.stdout! }).on("line", (line) => waiting.shift()?.resolve(line));
-	child.once("close", () => waiting.splice(0).forEach((w) => w.reject(new Error(`${lang} node ended: ${errors.trim()}`))));
-	const j = JSON.parse(await next()) as { peer: string; dhtPort: number };
-	const send = (line: string) => {
-		const answer = next();
-		child.stdin!.write(line + "\n");
-		return answer;
-	};
-	return { child, peer: j.peer, port: j.dhtPort, path, address, send };
-}
-
-function stop(child: ChildProcess): Promise<void> {
-	return new Promise((resolve) => {
-		if (child.exitCode !== null || child.signalCode !== null) return resolve();
-		const timer = setTimeout(() => child.kill(), 5000);
-		child.once("exit", () => {
-			clearTimeout(timer);
-			resolve();
-		});
-		child.stdin!.end();
-	});
-}
-
-function ask(lang: Lang, n: number, to: Node, peers: string[] = []): Promise<string> {
-	const [cmd, base] = DRIVERS[lang];
-	const child = spawn(cmd, [...base, "ask", APP_KEY, String(n), `127.0.0.1:${to.port}`, to.peer, ...peers]);
-	children.push(child);
-	let out = "";
-	child.stdout.on("data", (d) => (out += d));
-	child.stderr.on("data", (d) => (out += d));
-	const timer = setTimeout(() => child.kill(), 30_000);
-	return new Promise((resolve) => {
-		child.on("close", () => {
-			clearTimeout(timer);
-			resolve(out.trim());
-		});
-	});
-}
+const ask = (lang: Lang, n: number, to: Node, peers: string[] = []) => run(lang, ["ask", APP_KEY, String(n), `127.0.0.1:${to.port}`, to.peer, ...peers]);
 
 /** Sends bare packets to a node; returns what is wrong, empty if nothing. */
 async function bare(to: Node): Promise<{ errors: string[]; sizes: string }> {
@@ -187,26 +89,6 @@ function udpSockets(pid: number): number | undefined {
 	if (process.platform === "linux") return lines("ss", ["-uanpH"]).filter((l) => l.includes(`pid=${pid},`)).length;
 	return undefined;
 }
-
-async function until(what: string, ok: () => Promise<boolean>): Promise<void> {
-	for (const end = Date.now() + 20_000; !(await ok()); await sleep(100)) if (Date.now() > end) throw new Error(`not in time: ${what}`);
-}
-
-/** Every node asks for every other one; the pairs that do not get what they should. */
-async function everyone(all: Member[], command: "lookup" | "call"): Promise<string> {
-	const ask = async (from: Member): Promise<string[]> => {
-		const wrong: string[] = [];
-		for (const to of all) {
-			if (to === from) continue;
-			const got = await from.node.send(`${command} ${to.node.peer}`);
-			if (got !== (command === "lookup" ? to.node.address : `[${to.node.port},true]`)) wrong.push(`${from.name} → ${to.name}: ${got}`);
-		}
-		return wrong;
-	};
-	return (await Promise.all(all.map(ask))).flat().join("; ");
-}
-
-type Member = { name: string; lang: Lang; node: Node };
 
 /** Its entry is at the 8 nearest servers; one says no (`far`) if the node itself is nearer. */
 const NEAREST = /^ready contacts=11 .*published=[78]$/;
@@ -268,13 +150,6 @@ async function twelve(): Promise<void> {
 
 if (!process.argv.includes("--no-build")) build();
 
-const tmp = mkdtempSync(join(tmpdir(), "alg-dht-"));
-const children: ChildProcess[] = [];
-let failed = 0;
-const report = (what: string, error: string) => {
-	if (error) failed++;
-	console.log(`${what}${error ? `ERROR ✗  ${error}` : "ok"}`);
-};
 try {
 	const nodes = {} as Record<Lang, Node>;
 	for (const lang of langs) nodes[lang] = await startNode(lang, { mode: "server" });
@@ -322,12 +197,15 @@ try {
 		);
 		report(lang.padEnd(6), refused);
 	}
-	console.log(failed === 0 ? "Own DHT: all combinations passed" : `Own DHT: ${failed} errors`);
+
+	console.log('\n"verify": three nodes per language with a token, one without the right');
+	await verify();
+	console.log('\n"paths": 12 attackers near the target name only each other');
+	await attackers();
+	console.log(failures() === 0 ? "Own DHT: all combinations passed" : `Own DHT: ${failures()} errors`);
 } catch (e) {
-	failed++;
-	console.log(`Own DHT: ERROR ✗  ${(e as Error).message}`);
+	report("Own DHT: ", (e as Error).message);
 } finally {
-	await Promise.all(children.filter((c) => c.stdin).map(stop));
-	rmSync(tmp, { recursive: true, force: true });
+	await cleanUp();
 }
-process.exit(failed === 0 ? 0 : 1);
+process.exit(failures() === 0 ? 0 : 1);

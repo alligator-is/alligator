@@ -6,7 +6,10 @@
 //	    {"peer", "dhtPort"} and one line for each line of stdin, whose end stops it:
 //	      lookup <peer>   the addresses found in the DHT, joined by "+", or "none"
 //	      call <peer>     node.dht.info of the peer, connected only with its peer ID
-//	      status          state, contacts, entries for others and servers with the own entry
+//	      status          state, contacts, entries for others and servers with the own entry,
+//	                      with "verify" also the verified contacts
+//	      revoke <peer> <hex>
+//	                      passes a signed revocation on to the peer (admin.revocations.put)
 //	      clock <ms>      shifts the clock of the node to this many ms from the real time
 //	dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]…
 //	    a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
@@ -14,6 +17,9 @@
 //	    with a changed seq, find_value of it, find_node of itself until the node has taken it into
 //	    its table, then find_value and opening of the entry of each further peer. Prints one line,
 //	    the same in all languages.
+//	dhttest find <appKey> <paths> <peer> <ip>:<port> [<ip>:<port>]…
+//	    a client of the DHT that knows only the servers at these addresses and searches on so many
+//	    separate paths; prints the addresses in the entry of the peer, or "none"
 //
 // Same in js/src/bin/dhttest.ts and rust/src/bin/dhttest.rs.
 package main
@@ -23,6 +29,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -45,8 +52,12 @@ func main() {
 		n, err := strconv.ParseUint(args[2], 10, 8)
 		check(err)
 		fmt.Println(ask(args[1], byte(n), args[3], args[4], args[5:]))
+	case len(args) >= 5 && args[0] == "find":
+		paths, err := strconv.Atoi(args[2])
+		check(err)
+		fmt.Println(find(args[1], paths, args[3], args[4:]))
 	default:
-		fmt.Fprintln(os.Stderr, "usage: dhttest serve <node.json> | ask <appKey> <n> <ip>:<port> <peer> [<peer>]…")
+		fmt.Fprintln(os.Stderr, "usage: dhttest serve <node.json> | ask <appKey> <n> <ip>:<port> <peer> [<peer>]… | find <appKey> <paths> <peer> <ip>:<port> [<ip>:<port>]…")
 		os.Exit(2)
 	}
 }
@@ -83,6 +94,17 @@ func serve(path string) {
 				return "none", err
 			}
 			return recordText(record), nil
+		case "revoke":
+			peer, entry, _ := strings.Cut(arg, " ")
+			id, err := alligator.ParsePeerIDText(peer)
+			if err != nil {
+				return "", err
+			}
+			b, err := hex.DecodeString(entry)
+			if err == nil {
+				_, err = alligator.NodeCall(context.Background(), n, id, "admin.revocations.put", []any{b}, alligator.ConnectOptions{})
+			}
+			return "ok", err
 		case "clock":
 			ms, err := strconv.ParseInt(arg, 10, 64)
 			offset.Store(ms)
@@ -92,7 +114,11 @@ func serve(path string) {
 		if !ok {
 			return "off", nil
 		}
-		return fmt.Sprintf("%s contacts=%d stored=%d published=%d", s.State, s.Contacts, s.Stored, s.Published), nil
+		line := fmt.Sprintf("%s contacts=%d stored=%d published=%d", s.State, s.Contacts, s.Stored, s.Published)
+		if s.Verified >= 0 {
+			line += fmt.Sprintf(" verified=%d", s.Verified)
+		}
+		return line, nil
 	}
 	b, _ := json.Marshal(map[string]any{"peer": n.Peer, "dhtPort": n.DHTPort})
 	fmt.Println(string(b))
@@ -117,6 +143,29 @@ func recordText(record []byte) string {
 		texts = append(texts, t)
 	}
 	return strings.Join(texts, "+")
+}
+
+func find(appKey string, paths int, peer string, servers []string) string {
+	seed := make([]byte, 32)
+	rand.Read(seed)
+	id, err := alligator.NewIdentity(seed, alligator.ProfileClassic)
+	check(err)
+	s, err := alligator.StartDHT(alligator.DHTServiceOptions{Identity: id, KNet: alligator.NetKey(appKey), IPs: []string{"127.0.0.1"}, Server: func() bool { return false }, PerSubnet: 2, Paths: paths})
+	check(err)
+	defer alligator.CloseDHT(s)
+	for _, addr := range servers {
+		at, err := netip.ParseAddrPort(addr)
+		check(err)
+		_, err = alligator.DHTAsk(context.Background(), s, alligator.DHTAddress{IP: at.Addr().AsSlice(), Port: at.Port()}, alligator.DHTQuery{Kind: alligator.DHTPing})
+		check(err)
+	}
+	wanted, err := alligator.ParsePeerIDText(peer)
+	check(err)
+	record := alligator.DHTLookup(context.Background(), s, wanted, nil)
+	if record == nil {
+		return "none"
+	}
+	return recordText(record)
 }
 
 func ask(appKey string, n byte, addr, peer string, peers []string) string {
