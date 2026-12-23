@@ -4,12 +4,13 @@
  *
  *   node interop/docker-nat.ts [only <text>] [jobs <n>]    all scenarios, about 2 minutes
  *   node interop/docker-nat.ts idle [<minutes>]            bytes while idle, 10 minutes
- *   node interop/docker-nat.ts invite [only <text>] [jobs <n>] [runs <n>]
+ *   node interop/docker-nat.ts invite [only <text>] [jobs <n>] [runs <n>] [release]
  *                                                          invitations (step 4c.9)
  *   node interop/docker-nat.ts [invite] --debug
  *
  * With --debug the container `alligator-nat-debug` (or `alligator-invite-debug`) keeps running
  * for single steps (docker exec); remove it with `docker rm -f <name>`.
+ * With `release` the Rust drivers are built with optimization: for measuring times.
  *
  * Builds at the same time the Go drivers for Linux, the Rust drivers in `rust:1-alpine` (musl,
  * static; crates from the local Cargo cache, offline) and the image `alligator-nat`
@@ -45,17 +46,19 @@ function sh(cmd: string, args: string[], opts: SpawnOptions & { input?: string }
  * one checkout builds at a time.
  */
 const DRIVERS = ["nattest", "invitetest"];
+const release = process.argv.includes("release");
+const kind = release ? "release" : "debug";
 const rustScript = `mkdir -p /usr/local/cargo/registry /target/drivers
 exec 9>/target/drivers.lock
 flock 9
 cp -r /host-cargo/cache /host-cargo/index /usr/local/cargo/registry/
 cd /src
-h=$( (cat Cargo.toml Cargo.lock; find rust -path rust/tests -prune -o -type f \\( -name '*.rs' -o -name '*.toml' \\) -print | sort | xargs cat) | sha256sum | cut -c1-32)
+h=$( (cat Cargo.toml Cargo.lock; find rust -path rust/tests -prune -o -type f \\( -name '*.rs' -o -name '*.toml' \\) -print | sort | xargs cat) | sha256sum | cut -c1-32)-${kind}
 if [ ! -d /target/drivers/$h ]; then
-  rm -rf /target/debug/.fingerprint/alligator-is-* /target/drivers/new
+  rm -rf /target/${kind}/.fingerprint/alligator-is-* /target/drivers/new
   mkdir /target/drivers/new
-  cargo build --quiet --offline --locked -p alligator-is ${DRIVERS.map((d) => `--bin ${d}`).join(" ")} --target-dir /target
-  for d in ${DRIVERS.join(" ")}; do strip -o /target/drivers/new/$d /target/debug/$d; done
+  cargo build --quiet --offline --locked -p alligator-is ${DRIVERS.map((d) => `--bin ${d}`).join(" ")} --target-dir /target${release ? " --release" : ""}
+  for d in ${DRIVERS.join(" ")}; do strip -o /target/drivers/new/$d /target/${kind}/$d; done
   mv /target/drivers/new /target/drivers/$h
   ls -t /target/drivers | tail -n +6 | while read f; do rm -r /target/drivers/$f; done
 fi
