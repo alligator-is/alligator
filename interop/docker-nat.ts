@@ -1,62 +1,90 @@
 /**
- * NAT test environment in Docker Desktop (PLANUNG 67 step 4b.6, D1): real NATs with
+ * NAT test environment in Docker Desktop (PLANUNG 67 step 4b.6, D1; step 4f.8): real NATs with
  * iptables in network namespaces of one container.
  *
- *   node interop/docker-nat.ts [--debug]
+ *   node interop/docker-nat.ts [only <text>] [jobs <n>]    all scenarios, about 2 minutes
+ *   node interop/docker-nat.ts idle [<minutes>]            bytes while idle, 10 minutes
+ *   node interop/docker-nat.ts --debug
  *
  * With --debug the container `alligator-nat-debug` keeps running for single steps
  * (docker exec); remove it with `docker rm -f alligator-nat-debug`.
  *
- * Builds the Go driver for Linux, the Rust driver in `rust:1-alpine` (musl, static; crates
- * from the local Cargo cache, offline), the image `alligator-nat` (node:24-alpine with
- * iproute2, iptables, iptables-legacy, ip6tables, miniupnpd), then runs interop/nat-net.ts in a privileged container
- * (only for namespaces and iptables; nothing leaves the container) and removes it.
+ * Builds at the same time the Go driver for Linux, the Rust driver in `rust:1-alpine` (musl,
+ * static; crates from the local Cargo cache, offline) and the image `alligator-nat`
+ * (node:24-alpine with iproute2, iptables, iptables-legacy, ip6tables, miniupnpd), then runs
+ * interop/nat-net.ts in a privileged container (only for namespaces and iptables; nothing
+ * leaves the container) and removes it.
  */
-import { spawnSync, type SpawnSyncOptions } from "node:child_process";
-import { chmodSync, cpSync, mkdtempSync, rmSync } from "node:fs";
+import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const IMAGE = "alligator-nat";
 
-function sh(cmd: string, args: string[], opts: SpawnSyncOptions = {}): string {
-	const r = spawnSync(cmd, args, { encoding: "utf8", ...opts });
-	if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")}: ${r.stderr || r.stdout}`);
-	return String(r.stdout ?? "");
+function sh(cmd: string, args: string[], opts: SpawnOptions & { input?: string } = {}): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const p = spawn(cmd, args, { ...opts, stdio: ["pipe", "pipe", "pipe"] });
+		let out = "";
+		p.stdout!.on("data", (d) => (out += d));
+		p.stderr!.on("data", (d) => (out += d));
+		p.stdin!.end(opts.input ?? "");
+		p.once("error", reject);
+		p.once("close", (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} ${args.join(" ")}: ${out}`))));
+	});
 }
 
+/**
+ * The Rust driver. The target volume is shared by all checkouts, always mounted as /src: Cargo
+ * compares only the times of the files there and could take the build of another checkout for
+ * fresh. So the driver is kept by the hash of its sources, and a new one is built anew.
+ */
+const rustScript = `mkdir -p /usr/local/cargo/registry /target/nattest
+cp -r /host-cargo/cache /host-cargo/index /usr/local/cargo/registry/
+cd /src
+h=$( (cat Cargo.toml Cargo.lock; find rust -path rust/tests -prune -o -type f \\( -name '*.rs' -o -name '*.toml' \\) -print | sort | xargs cat) | sha256sum | cut -c1-32)
+if [ ! -f /target/nattest/$h ]; then
+  rm -rf /target/debug/.fingerprint/alligator-is-*
+  cargo build --quiet --offline --locked -p alligator-is --bin nattest --target-dir /target
+  strip -o /target/nattest/$h /target/debug/nattest
+  ls -t /target/nattest | tail -n +6 | while read f; do rm /target/nattest/$f; done
+fi
+cp /target/nattest/$h /out/nattest-rust`;
+
 const stage = mkdtempSync(join(tmpdir(), "alligator-nat-"));
+const debug = process.argv.includes("--debug");
+const name = debug ? "alligator-nat-debug" : `alligator-nat-${process.pid}`;
 try {
-	console.log("Go-Treiber für Linux …");
-	sh("go", ["build", "-o", join(stage, "nattest-go"), "./cmd/nattest"], { cwd: root + "go", env: { ...process.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" } });
-
-	console.log("Rust-Treiber in rust:1-alpine …");
-	const script = "mkdir -p /usr/local/cargo/registry && cp -r /host-cargo/cache /host-cargo/index /usr/local/cargo/registry/ && cd /src && cargo build --quiet --offline --locked -p alligator-is --bin nattest --target-dir /target && cp /target/debug/nattest /out/nattest-rust";
-	sh("docker", ["run", "--rm", "-v", `${root.replace(/[\\/]$/, "")}:/src:ro`, "-v", `${join(homedir(), ".cargo", "registry")}:/host-cargo:ro`, "-v", "alligator-rust-target:/target", "-v", `${stage}:/out`, "rust:1-alpine", "sh", "-c", script], { stdio: "inherit" });
-
-	console.log("Image alligator-nat …");
-	sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables iptables-legacy ip6tables miniupnpd\n" });
-
-	// dereference: in a worktree js/node_modules may be a link to the main checkout
-	for (const p of ["src", "node_modules", "package.json"]) cpSync(join(root, "js", p), join(stage, "js", p), { recursive: true, dereference: true });
-	cpSync(join(root, "interop", "nat-net.ts"), join(stage, "nat-net.ts"));
+	console.log("Treiber für Linux (Go, Rust in rust:1-alpine) und Image …");
+	await Promise.all([
+		sh("go", ["build", "-o", join(stage, "nattest-go"), "./cmd/nattest"], { cwd: root + "go", env: { ...process.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" } }),
+		sh("docker", ["run", "--rm", "-e", "CARGO_BUILD_JOBS=2", "-v", `${root.replace(/[\\/]$/, "")}:/src:ro`, "-v", `${join(homedir(), ".cargo", "registry")}:/host-cargo:ro`, "-v", "alligator-rust-target:/target", "-v", `${stage}:/out`, "rust:1-alpine", "sh", "-ec", rustScript]),
+		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables iptables-legacy ip6tables miniupnpd\n" }),
+	]);
+	mkdirSync(join(stage, "js"));
+	// dereference: in a worktree js/node_modules may be a link to the main checkout; without the
+	// packages only needed for checking
+	const unused = ["typescript", "@typescript", "@types"].map((p) => join(root, "js", "node_modules", p) + sep);
+	for (const p of ["src", "node_modules", "package.json"])
+		cpSync(join(root, "js", p), join(stage, "js", p), { recursive: true, dereference: true, filter: (f) => !unused.some((u) => (f + sep).startsWith(u)) });
+	for (const f of ["nat-net.ts", "nat-world.ts", "nat-find.ts", "package.json"]) cpSync(join(root, "interop", f), join(stage, f));
 	for (const f of ["nattest-go", "nattest-rust"]) chmodSync(join(stage, f), 0o755);
 
-	if (process.argv.includes("--debug")) {
-		spawnSync("docker", ["rm", "-f", "alligator-nat-debug"]);
-		sh("docker", ["run", "-d", "--name", "alligator-nat-debug", "--privileged", IMAGE, "sleep", "7200"]);
-		sh("docker", ["cp", `${stage}/.`, "alligator-nat-debug:/work"]);
-		console.log("Container alligator-nat-debug läuft, Dateien in /work");
-		process.exitCode = 0; // finally removes the stage, the container has its own copy
+	// copied into the container, not mounted: the drivers start faster from its own file system
+	if (debug) spawnSync("docker", ["rm", "-f", name]);
+	const run = debug ? ["sleep", "7200"] : ["node", "/work/nat-net.ts", "/work", ...process.argv.slice(2)];
+	await sh("docker", ["create", "--name", name, "--privileged", IMAGE, ...run]);
+	await sh("docker", ["cp", `${stage}/.`, `${name}:/work`]);
+	if (debug) {
+		await sh("docker", ["start", name]);
+		console.log(`Container ${name} läuft, Dateien in /work`);
 	} else {
 		console.log("Szenarien …");
-		const r = spawnSync("docker", ["run", "--rm", "--privileged", "-v", `${stage}:/work`, IMAGE, "node", "/work/nat-net.ts", "/work"], { encoding: "utf8" });
-		process.stdout.write(r.stdout ?? "");
-		process.stderr.write(r.stderr ?? "");
-		process.exitCode = r.status ?? 1;
+		process.exitCode = await new Promise<number>((r) => spawn("docker", ["start", "-a", name], { stdio: ["ignore", "inherit", "inherit"] }).once("close", (c) => r(c ?? 1)));
 	}
 } finally {
+	if (!debug) spawnSync("docker", ["rm", "-f", name]);
 	rmSync(stage, { recursive: true, force: true });
 }

@@ -22,7 +22,7 @@ use crate::punch::{PunchCtx, PunchError, hole_punch};
 use crate::punch_wait::{
     PunchWaits, punch_failed, punch_net_changed, punch_retry_in, punch_succeeded,
 };
-use crate::rpc::{RpcConn, remote_manifest, rpc_closed, rpc_relayed};
+use crate::rpc::{RpcConn, going_away, remote_manifest, rpc_closed, rpc_relayed};
 
 /// Hole punching over a relayed connection: returns the direct connection.
 pub type PunchFn = Arc<
@@ -123,7 +123,8 @@ pub fn auto_punch(m: &Arc<Manager>, peer: &PeerId) {
                 punch_succeeded(&mut m2.punching.lock().unwrap().waits, &peer2);
                 return;
             }
-            if m2.pool.state.lock().unwrap().closed || rpc_closed(&best) {
+            // the relayed connection went away meanwhile: no failure of the hole punching
+            if m2.pool.state.lock().unwrap().closed || rpc_closed(&best) || going_away(&best) {
                 return;
             }
             let delay = punch_failed(&mut m2.punching.lock().unwrap().waits, &peer2, (m2.now)());

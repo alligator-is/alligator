@@ -274,6 +274,10 @@ pub struct RpcInner {
     /// true once one side has said `$goaway` (e.g. a hold ends then, PLANUNG VM10)
     pub(crate) away: watch::Sender<bool>,
     pub initiator: bool,
+    /// when it was set up (for 5.2)
+    pub(crate) opened: Instant,
+    /// roots the other side does not know, with the time of its answer (8.8)
+    pub(crate) unknown_roots: Mutex<HashMap<Vec<u8>, Instant>>,
     pub remote_hello: Option<Hello>,
     pub level: u8,
     pub(crate) service: Arc<Service>,
@@ -348,6 +352,8 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         on_going_away: Mutex::new(None),
         away: watch::Sender::new(false),
         initiator: conn.initiator,
+        opened: Instant::now(),
+        unknown_roots: Mutex::new(HashMap::new()),
         remote_hello: conn.remote_hello,
         level: conn.level,
         service: service.unwrap_or_else(|| create_service(vec![]).expect("empty service")),
@@ -418,6 +424,12 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     start_access(&c);
     start_revocation_poll(&c);
     c
+}
+
+/// May this side send its own calls yet: it is the initiator, or the first message of the
+/// initiator has arrived (B7)?
+pub(crate) fn rpc_live(c: &RpcConn) -> bool {
+    *c.live.borrow()
 }
 
 /// Waits until the connection has ended.

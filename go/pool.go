@@ -3,10 +3,16 @@ package alligator
 // Connections per peer ID (Phase 2, step 2.6; SPEC 5.2 and 9.2).
 //
 // A pool holds all connections of a node, own and accepted ones. Per peer exactly
-// one counts as preferred: a direct one before one over a relay (PLANUNG VM6b), then the
+// one counts as preferred: one that is more than 20 s newer (whoever dials again has lost the
+// old one, PLANUNG 4f.8), a direct one before one over a relay (PLANUNG VM6b), then the
 // one whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating.
 // Connections over the local transport (11.1) stand outside this rule: they are never drained
-// and preferred only when there is no other (PLANUNG 4f.3, finding of 4c.8). New calls
+// and preferred only when there is no other (PLANUNG 4f.3, finding of 4c.8). An accepted
+// connection competes only once the first message of its initiator has arrived: the initiator
+// may have dialed several at once and closes all but one without a word, so before that nobody
+// knows which one it keeps (PLANUNG 4f.8). So PoolAdd sends an empty PAD (6.1) over an own
+// connection at once. A connection that only asks a question
+// (FeatureProbe) never competes and never is preferred. New calls
 // go over the preferred one; every other one is drained (DrainRPC) and closes as soon
 // as it has no open calls left. Concurrent PoolGet to the same peer dial only
 // once.
@@ -33,12 +39,19 @@ type Pool struct {
 	Self       PeerID
 	Dial       DialFunc
 	DrainGrace time.Duration // 0 = DefaultDrainGrace
+	// ReplaceAfter is for tests; 0 = DefaultReplaceAfter
+	ReplaceAfter time.Duration
 
 	mu      sync.Mutex
 	conns   map[string][]*RPCConn // in the order they were added
 	dialing map[string]*poolDial
 	closed  bool
 }
+
+// DefaultReplaceAfter: a connection newer than another one to the same peer by more than this
+// replaces it, whatever its path and initiator (5.2): two dialed at the same time differ by at
+// most the deadline of a setup (15 s), later nobody dials next to a connection that still works.
+const DefaultReplaceAfter = 20 * time.Second
 
 type poolDial struct {
 	done chan struct{}
@@ -73,16 +86,32 @@ func LocalConn(c *RPCConn) bool {
 	return !RelayedConn(c) && (a == nil || isLocalAddr(a))
 }
 
-// preferred picks among the open, non-draining connections a network one before one over
-// the local transport, a direct one before one over a relay (VM6b), then the one per SPEC
-// 5.2; if there are several with the same initiator (reconnect), the newest.
+// ProbeConn says whether the other side dialed this connection only to ask a question
+// (FeatureProbe).
+func ProbeConn(c *RPCConn) bool {
+	return !c.SC.Initiator && c.SC.RemoteHello.Features&FeatureProbe != 0
+}
+
+// preferred picks among the open, non-draining connections one that counts already (own, or
+// its initiator has sent) before a new accepted one, a network one before one over the local
+// transport, a much newer one (ReplaceAfter), a direct one before one over a relay (VM6b), then
+// the one per SPEC 5.2; if there are several with the same initiator (reconnect), the newest.
 func preferred(p *Pool, list []*RPCConn) *RPCConn {
-	var open, remote []*RPCConn
+	var all, live, remote []*RPCConn
 	for _, c := range list {
-		if Closed(c) || Draining(c) {
+		if Closed(c) || Draining(c) || ProbeConn(c) {
 			continue
 		}
-		open = append(open, c)
+		all = append(all, c)
+		if MayInitiate(c.SC) {
+			live = append(live, c)
+		}
+	}
+	open := live
+	if len(open) == 0 {
+		open = all
+	}
+	for _, c := range open {
 		if !LocalConn(c) {
 			remote = append(remote, c)
 		}
@@ -94,8 +123,16 @@ func preferred(p *Pool, list []*RPCConn) *RPCConn {
 }
 
 func preferredOf(p *Pool, list []*RPCConn) *RPCConn {
+	after := p.ReplaceAfter
+	if after == 0 {
+		after = DefaultReplaceAfter
+	}
 	var best *RPCConn
 	for _, c := range list {
+		if best != nil && c.opened.Sub(best.opened) > after {
+			best = c
+			continue
+		}
 		if best != nil && RelayedConn(c) != RelayedConn(best) {
 			if !RelayedConn(c) {
 				best = c
@@ -110,6 +147,7 @@ func preferredOf(p *Pool, list []*RPCConn) *RPCConn {
 }
 
 // settle applies SPEC 5.2 (p.mu is locked): everything except the preferred one is drained.
+// Accepted connections whose initiator has not sent yet stay out of it.
 func settle(p *Pool, key string) {
 	var list []*RPCConn
 	for _, c := range p.conns[key] {
@@ -125,7 +163,7 @@ func settle(p *Pool, key string) {
 	// only network connections compete; local ones stay (finding of 4c.8)
 	var remote []*RPCConn
 	for _, c := range list {
-		if !LocalConn(c) && !Draining(c) {
+		if !LocalConn(c) && !ProbeConn(c) && !Draining(c) && MayInitiate(c.SC) {
 			remote = append(remote, c)
 		}
 	}
@@ -148,6 +186,10 @@ func settle(p *Pool, key string) {
 
 // PoolAdd adds a connection (own or accepted).
 func PoolAdd(p *Pool, c *RPCConn) {
+	if c.SC.Initiator {
+		// the one in use: the other side may count it from now on, and send too (B7, PLANUNG VM21)
+		send(c, Frame{Type: FramePad})
+	}
 	key := string(c.Peer)
 	p.mu.Lock()
 	if p.closed {
@@ -158,11 +200,21 @@ func PoolAdd(p *Pool, c *RPCConn) {
 	p.conns[key] = append(p.conns[key], c)
 	settle(p, key)
 	p.mu.Unlock()
-	go func() {
-		<-c.done
+	again := func() {
 		p.mu.Lock()
 		settle(p, key)
 		p.mu.Unlock()
+	}
+	go func() {
+		if !c.SC.Initiator {
+			select {
+			case <-c.live:
+				again() // from now on it counts
+			case <-c.done:
+			}
+		}
+		<-c.done
+		again()
 	}()
 }
 
@@ -216,20 +268,21 @@ func PoolGet(ctx context.Context, p *Pool, peer PeerID) (*RPCConn, error) {
 	}
 }
 
-// PoolConns returns all open connections to the peer (for tests and tools).
+// PoolConns returns all open connections to the peer, without those that only ask a question
+// (ProbeConn).
 func PoolConns(p *Pool, peer PeerID) []*RPCConn {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out []*RPCConn
 	for _, c := range p.conns[string(peer)] {
-		if !Closed(c) {
+		if !Closed(c) && !ProbeConn(c) {
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
-// PoolAll returns all open connections of the pool.
+// PoolAll returns all open connections of the pool, also those that only ask a question.
 func PoolAll(p *Pool) []*RPCConn {
 	p.mu.Lock()
 	defer p.mu.Unlock()

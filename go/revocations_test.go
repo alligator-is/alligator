@@ -274,3 +274,30 @@ func TestRevocationWithinInterval(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A side that does not know a root is asked again only after the interval, another one at
+// once (8.8).
+func TestRevocationUnknownRootWaits(t *testing.T) {
+	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
+	otherID, _, _ := OwnRootID(seedOf(9), ProfileClassic)
+	svc := accessService(t)
+	known, _ := NewRevocationStore([]RevocationRootConfig{{RootID: rootID}}, "", time.Hour, time.Now())
+	n := startNode(t, svc, RPCConfig{Revocations: known}, Limits{})
+	// looks every 400 ms whether a poll is due
+	store, _ := NewRevocationStore([]RevocationRootConfig{{RootID: otherID}}, "", 1600*time.Millisecond, time.Now())
+	c := dialNode(t, n, svc, RPCConfig{Revocations: store})
+	time.Sleep(150 * time.Millisecond)
+	sent := c.sentMessages.Load()
+	if sent == 0 {
+		t.Fatal("not asked at the start")
+	}
+	other := dialNode(t, n, svc, RPCConfig{Revocations: store})
+	time.Sleep(950 * time.Millisecond)
+	if got := c.sentMessages.Load(); got != sent {
+		t.Fatal("asked again within the interval:", got-sent)
+	}
+	if other.sentMessages.Load() == 0 {
+		t.Fatal("the other connection did not ask at once")
+	}
+	waitFor(t, "asked again after the interval", func() bool { return c.sentMessages.Load() > sent })
+}

@@ -5422,6 +5422,47 @@ my-stack/                    alligator new project my-stack
     prod/                    alligator new network prod
 ```
 
+**`.gitignore`** (Wunsch des Nutzers, 2026-12-23): `new project` legt sie gleich mit an, mit diesem
+Inhalt (an einem nachgebauten Projekt mit `git add -A` geprüft: Code, `net.json`, `node.json` und
+`access.datalog` werden eingecheckt, Schlüssel, Tokens, Audit und Build-Ausgaben nicht):
+
+```gitignore
+# Secrets: never commit (keys, roots, tokens, TLS keys, environment files)
+*.seed
+*.root
+*.token
+/networks/**/*.key
+.env
+.env.*
+!.env.example
+
+# What a node writes while it runs; node.json, access.datalog and net.json are committed
+/networks/*/*/audit/
+/networks/*/*/held/
+/networks/*/*/revocations/
+/networks/*/*/roots/
+/networks/*/*/tokens/
+
+# Dependencies and build output
+node_modules/
+*.tsbuildinfo
+/services/*/dist/
+/services/*/bin/
+/apps/*/dist/
+/apps/*/bin/
+target/
+
+# Editor, system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+```
+
+Die Ordner des Knotens (wie in BA11) stehen mit ganzem Pfad da, damit ein eigener Code-Ordner
+namens `tokens/` oder `roots/` nicht verschwindet. Die Vorlage in Go baut darum nach `bin/`. Ein
+Service ohne Projekt bekommt dieselben Einträge mit `/node/` statt `/networks/*/*/`.
+
 - **Code und Netz getrennt:** Derselbe Service läuft in beliebig vielen Netzen, ohne den Code zu
   verdoppeln. `new service` legt seine Einstellungen in jedem vorhandenen Netz an, `new network`
   für jeden vorhandenen Service, mit `appKey`, Profil und Roots aus `net.json`.

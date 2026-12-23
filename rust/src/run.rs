@@ -246,8 +246,7 @@ pub(crate) fn adopt(p: &crate::punch::NodeParts, sc: crate::transport::SecureCon
     }
     track_conn(&p.admin, &conn, "out");
     crate::connmgr::manager_add(&p.mgr, &conn);
-    // send first (VM21): the other side sees the connection live and does not close it
-    // at its admission deadline in closed mode
+    // the manifest is needed anyway; the first message has gone out with `manager_add` (VM21, 5.2)
     let c = conn.clone();
     tokio::spawn(async move {
         let _ = tokio::time::timeout(

@@ -414,7 +414,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			trackConn(admin, conn, "out");
 			managerAdd(mgr, conn);
 			netConn(conn);
-			// the first message at once (VM21): the other side may fetch $token, the manifest is needed anyway
+			// the manifest is needed anyway; the first message has gone out with `managerAdd` (VM21, 5.2)
 			remoteManifest(conn).catch(() => {});
 			syncSoon();
 			return conn;

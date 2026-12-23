@@ -91,6 +91,10 @@ pub fn metadata_level(features: u64) -> Result<u8, HelloError> {
     Ok(l)
 }
 
+/// Bit 2 of features in HELLO_I: this connection only asks a question (e.g. the probe for the
+/// public address of a port, 13.4) and closes again; it never competes with others (5.2).
+pub const FEATURE_PROBE: u64 = 4;
+
 /// Sets bits 0–1 of features to `level`.
 pub fn with_metadata_level(features: u64, level: u8) -> u64 {
     features & !3 | level as u64

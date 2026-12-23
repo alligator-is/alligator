@@ -129,6 +129,7 @@ test("a network change: a new record with a higher seq, the reachability, kept p
 	});
 	await until("A keeps B", () => live(a, b.peerId) !== undefined && live(b, a.peerId) !== undefined);
 	const before = live(a, b.peerId)!;
+	const beforeB = live(b, a.peerId)!;
 	const seqOf = async () => parseAddressRecord((await lookupPeer(live(b, a.peerId)!, a.peerId))[0]!).seq;
 	const seq0 = await seqOf();
 	// the same addresses in another order: no change, no new connection, no new record
@@ -142,6 +143,7 @@ test("a network change: a new record with a higher seq, the reachability, kept p
 	await until("A acts on the change", () => changes.length === 1);
 	assert.deepEqual(changes[0], ["record", "reach", "keep", "punch"]);
 	await until("a new connection to B replaces the old one (5.2)", () => live(a, b.peerId) !== undefined && live(a, b.peerId) !== before);
+	await until("B uses it too", () => live(b, a.peerId) !== undefined && live(b, a.peerId) !== beforeB);
 	assert.ok((await seqOf()) > seq0, "a higher seq");
 	assert.equal(await invokeName(live(a, b.peerId)!, "echo", ["new"]), "new");
 	// within the hold-off no second one

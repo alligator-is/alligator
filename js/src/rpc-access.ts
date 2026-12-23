@@ -11,6 +11,7 @@ import type { Access } from "./access.ts";
 import type * as AccessFns from "./access.ts";
 import type * as AuthorizerFns from "./authorizer.ts";
 import { equalBytes, toHex } from "./bytes.ts";
+import { monotonicNow } from "./clock.ts";
 import type * as RevocationFns from "./revocations.ts";
 import type * as AuditFns from "./audit.ts";
 import type * as LookupFns from "./lookup.ts";
@@ -351,7 +352,9 @@ export function startRevocationPoll(c: RpcConn): void {
 
 /**
  * Polls the remote side for new revocations, for every root whose last poll
- * (across all connections) is at least `pollMs` ago, or immediately with `force`. New
+ * (across all connections) is at least `pollMs` ago, or immediately with `force`. A remote
+ * side that does not know a root is asked for it again only after `pollMs`, other connections
+ * at once: otherwise a root nobody knows costs messages on every connection every minute. New
  * entries go into the store and into the authorizer. Returns the number of new entries.
  */
 export async function pollRevocations(c: RpcConn, force = false): Promise<number> {
@@ -370,7 +373,8 @@ export async function pollRevocations(c: RpcConn, force = false): Promise<number
 	}
 	for (const root of s.roots.values()) {
 		const now = Date.now();
-		if (root.polling || (!force && now - root.lastPoll < s.pollMs)) continue;
+		const hex = toHex(root.rootId);
+		if (root.polling || (!force && (now - root.lastPoll < s.pollMs || monotonicNow() - (c.unknownRoots.get(hex) ?? -Infinity) < s.pollMs))) continue;
 		root.polling = true;
 		const prev = root.lastPoll;
 		root.lastPoll = now;
@@ -389,7 +393,10 @@ export async function pollRevocations(c: RpcConn, force = false): Promise<number
 			}
 			// Root unknown (null) or error: another connection may try right away.
 			// 404: the remote side does not offer $revocations; counts as a poll.
-			if (n <= MAX_REVOCATIONS_PER_POLL && (await streamResult(st)) === null) root.lastPoll = prev;
+			if (n <= MAX_REVOCATIONS_PER_POLL && (await streamResult(st)) === null) {
+				root.lastPoll = prev;
+				c.unknownRoots.set(hex, monotonicNow());
+			}
 		} catch (e) {
 			if (!isCallError(e, CODE.notFound)) root.lastPoll = prev;
 		} finally {

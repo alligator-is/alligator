@@ -152,6 +152,26 @@ func TestKeptConnectionBackAfterRestart(t *testing.T) {
 	}
 }
 
+// A kept peer that takes every connection for a duplicate is dialed once a second, not
+// without pause (4f.8).
+func TestKeptDuplicateWaits(t *testing.T) {
+	a := findNode(t, 2, nil, keepRights, RunOptions{})
+	b := findNode(t, 3, map[string]any{"connect": map[string]any{"keep": []string{ticketOf(t, a)}}}, keepRights, RunOptions{Random: func() float64 { return 0.5 }})
+	refused := 0
+	for end := time.Now().Add(2500 * time.Millisecond); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		c := liveConn(a, b.PeerID)
+		if !heldConn(c) {
+			continue
+		}
+		GoawayRPC(c, GoawayDuplicate, 0, 0)
+		refused++
+	}
+	if refused < 2 || refused > 4 {
+		t.Fatalf("%d connections in 2.5 s", refused)
+	}
+	waitLong(t, "back", 8*time.Second, func() bool { return heldConn(liveConn(a, b.PeerID)) })
+}
+
 func TestHoldLimits(t *testing.T) {
 	ctx := context.Background()
 	a := findNode(t, 2, map[string]any{"limits": keepLimits(map[string]any{"holds": 1})}, `right("echo");`, RunOptions{})

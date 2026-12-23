@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { call } from "./api.ts";
-import { EMPTY_MANIFEST_HASH, encodeHello } from "./hello.ts";
+import { EMPTY_MANIFEST_HASH, encodeHello, FEATURE_PROBE } from "./hello.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
 import { serveNode } from "./limits.ts";
-import { compareBytes, createPool, poolAdd, poolClose, poolConns, poolGet, type Pool } from "./pool.ts";
+import { compareBytes, createPool, poolAdd, poolClose, poolConns, poolGet, poolPeek, type Pool } from "./pool.ts";
 import { closeRpc, createService, remoteManifest, serveRpc, type RpcConn, type Service } from "./rpc.ts";
 import { connectHello } from "./transport.ts";
 
@@ -115,6 +115,80 @@ test("concurrent poolGet dial only once; closed connection is replaced", async (
 	await waitFor("out of the pool", () => poolConns(a.pool, b.id).length === 0);
 	assert.equal(await call(await poolGet(a.pool, b.id), "who"), b.name);
 	assert.equal(a.dials, 2);
+});
+
+/** A connection from `from` to `to` that nobody has added to a pool yet: a race may still drop it. */
+async function rawDial(from: Node, to: Node, features = 0n): Promise<RpcConn> {
+	const sc = await connectHello({ host: "127.0.0.1", port: to.port }, { profile: "classic", appKey: "test", seed: from.seed, remote: to.id }, { features, manifestHash: from.service.manifestHash, tokenRefs: [] });
+	return serveRpc(sc, from.service);
+}
+
+test("two dialed at once: the acceptor waits which one the initiator keeps (SPEC 5.2, PLANUNG 4f.8)", async (t) => {
+	const [a, b] = await twoNodes(t);
+	const first = await rawDial(a, b);
+	await waitFor("b sees the first", () => poolConns(b.pool, a.id).length === 1);
+	const inFirst = poolConns(b.pool, a.id)[0]!;
+	const second = await rawDial(a, b);
+	await waitFor("b sees both", () => poolConns(b.pool, a.id).length === 2);
+	await sleep(120); // longer than drainGraceMs
+	assert.ok(poolConns(b.pool, a.id).every((c) => !c.draining), "b drops none by itself");
+	// a keeps the older one and closes the other without a word
+	poolAdd(a.pool, first);
+	closeRpc(second);
+	await waitFor("one left", () => poolConns(b.pool, a.id).length === 1);
+	assert.equal(await call(await poolGet(b.pool, a.id), "who"), a.name, "b may send too, without a call of a");
+	assert.equal(poolPeek(b.pool, a.id), inFirst);
+	assert.ok(!first.draining && !first.closed);
+	assert.equal(b.dials, 0);
+});
+
+test("a new accepted connection replaces the old one only with its first message (SPEC 5.2)", async (t) => {
+	const [a, b] = await twoNodes(t);
+	const old = await poolGet(a.pool, b.id);
+	await waitFor("b counts it", () => poolPeek(b.pool, a.id) !== undefined);
+	const inOld = poolPeek(b.pool, a.id)!;
+	const fresh = await rawDial(a, b);
+	await waitFor("b sees both", () => poolConns(b.pool, a.id).length === 2);
+	await sleep(120);
+	assert.equal(poolPeek(b.pool, a.id), inOld, "still the old one");
+	assert.ok(!old.draining && !old.closed);
+	poolAdd(a.pool, fresh);
+	await waitFor("the old one is gone", () => old.closed);
+	await waitFor("b uses the new one", () => poolPeek(b.pool, a.id) !== inOld && poolConns(b.pool, a.id).length === 1);
+	assert.equal(await call(await poolGet(b.pool, a.id), "who"), a.name);
+});
+
+test("a much newer connection replaces the old one, whoever dialed it (SPEC 5.2, PLANUNG 4f.8)", async (t) => {
+	const [a, b] = await twoNodes(t);
+	a.pool.replaceAfterMs = b.pool.replaceAfterMs = 100;
+	const old = await poolGet(a.pool, b.id); // by a, the smaller peer ID: preferred otherwise
+	await sleep(200);
+	// b dials again, as if the old one were gone at b
+	const fresh = await rawDial(b, a);
+	poolAdd(b.pool, fresh);
+	await waitFor("the old one is gone", () => old.closed);
+	await sleep(120);
+	assert.ok(!fresh.closed && !fresh.draining);
+	assert.equal(poolPeek(b.pool, a.id), fresh);
+	assert.equal((await poolGet(a.pool, b.id)).sc.initiator, false, "a uses the one dialed by b");
+	assert.equal(await call(await poolGet(a.pool, b.id), "who"), b.name);
+});
+
+test("a connection that only asks a question never competes, but closes with the pool (FEATURE_PROBE)", async (t) => {
+	const [a, b] = await twoNodes(t);
+	const keep = await poolGet(a.pool, b.id);
+	const probe = await rawDial(a, b, FEATURE_PROBE);
+	t.after(() => closeRpc(probe));
+	assert.equal(await call(probe, "who"), b.name);
+	await sleep(120);
+	assert.equal(poolConns(b.pool, a.id).length, 1);
+	assert.ok(!keep.draining && !keep.closed);
+	assert.ok(!probe.draining && !probe.closed);
+	closeRpc(keep);
+	await waitFor("gone", () => poolConns(b.pool, a.id).length === 0);
+	assert.equal(poolPeek(b.pool, a.id), undefined, "never preferred");
+	poolClose(b.pool);
+	await waitFor("the probe closes too", () => probe.closed);
 });
 
 test("without offer: HELLO carries the hash of the empty manifest (SPEC 7)", { timeout: 10_000 }, async (t) => {

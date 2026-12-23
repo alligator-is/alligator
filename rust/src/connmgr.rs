@@ -353,6 +353,9 @@ pub(crate) fn report(m: &Manager, peer: &PeerId) {
 
 /// Adds a connection of the node (incoming, own, over a relay; VM1). Needs a Tokio runtime.
 pub(crate) fn manager_add(m: &Arc<Manager>, c: &RpcConn) {
+    if crate::pool::probe_conn(c) {
+        return crate::pool::pool_add(&m.pool, c.clone()); // only so that it closes with the node
+    }
     let Some(peer) = c.peer.clone() else {
         return;
     };
@@ -394,6 +397,12 @@ pub(crate) fn manager_add(m: &Arc<Manager>, c: &RpcConn) {
     }
     let (m, c) = (Arc::downgrade(m), c.clone());
     tokio::spawn(async move {
+        if !c.initiator
+            && crate::rpc_outbound::wait_live(&c).await.is_ok()
+            && let Some(m) = m.upgrade()
+        {
+            report(&m, &peer); // it may be preferred from now on (5.2)
+        }
         rpc_done(&c).await;
         if let Some(m) = m.upgrade() {
             report(&m, &peer);

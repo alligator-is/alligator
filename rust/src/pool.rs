@@ -1,10 +1,16 @@
 //! Connections per peer ID (phase 2, step 2.6; SPEC 5.2 and 9.2).
 //!
 //! A pool holds all connections of a node, own and accepted ones. Per peer exactly
-//! one counts as preferred: a direct one before one over a relay (PLANUNG VM6b), then the
+//! one counts as preferred: one that is more than 20 s newer (whoever dials again has lost the
+//! old one, PLANUNG 4f.8), a direct one before one over a relay (PLANUNG VM6b), then the
 //! one whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating.
 //! Connections over the local transport (11.1) stand outside this rule: they are never drained
-//! and preferred only when there is no other (PLANUNG 4f.3, finding of 4c.8). New calls
+//! and preferred only when there is no other (PLANUNG 4f.3, finding of 4c.8). An accepted
+//! connection competes only once the first message of its initiator has arrived: the initiator
+//! may have dialed several at once and closes all but one without a word, so before that nobody
+//! knows which one it keeps (PLANUNG 4f.8). So `pool_add` sends an empty PAD (6.1) over an own
+//! connection at once. A connection that only asks a question
+//! (`FEATURE_PROBE`) never competes and never is preferred. New calls
 //! go over the preferred one; every other one is drained (`drain_rpc`) and closes as soon
 //! as it has no open calls left. Concurrent `pool_get` to the same peer dial
 //! only once.
@@ -23,11 +29,13 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
+use crate::frames::Frame;
 use crate::identity::PeerId;
 use crate::rpc::{
     DEFAULT_DRAIN_GRACE, GOAWAY_DIRECT, GOAWAY_DUPLICATE, RpcConn, close_rpc, goaway_rpc,
-    remote_addr, rpc_closed, rpc_done, rpc_draining, rpc_relayed,
+    remote_addr, rpc_closed, rpc_done, rpc_draining, rpc_live, rpc_relayed, send_frame,
 };
+use crate::rpc_outbound::wait_live;
 
 /// Errors of the pool; `Dial` is the error of the dial function, the same for all waiters.
 #[derive(Clone, Debug)]
@@ -84,8 +92,14 @@ pub struct PoolInner {
     pub self_id: PeerId,
     dial: Mutex<DialFn>,
     drain_grace: Duration,
+    replace_after: Mutex<Duration>,
     pub(crate) state: Mutex<PoolState>,
 }
+
+/// A connection newer than another one to the same peer by more than this replaces it, whatever
+/// its path and initiator (5.2): two dialed at the same time differ by at most the deadline of a
+/// setup (15 s), later nobody dials next to a connection that still works.
+pub const REPLACE_AFTER: Duration = Duration::from_secs(20);
 
 /// A pool, cheap to clone.
 pub type Pool = Arc<PoolInner>;
@@ -96,6 +110,7 @@ pub fn new_pool(self_id: PeerId, dial: DialFn, drain_grace: Option<Duration>) ->
         self_id,
         dial: Mutex::new(dial),
         drain_grace: drain_grace.unwrap_or(DEFAULT_DRAIN_GRACE),
+        replace_after: Mutex::new(REPLACE_AFTER),
         state: Mutex::new(PoolState {
             conns: HashMap::new(),
             dialing: HashMap::new(),
@@ -107,6 +122,11 @@ pub fn new_pool(self_id: PeerId, dial: DialFn, drain_grace: Option<Duration>) ->
 /// Replaces the dial function.
 pub fn pool_set_dial(p: &Pool, dial: DialFn) {
     *p.dial.lock().unwrap() = dial;
+}
+
+/// Another value than [`REPLACE_AFTER`], for tests.
+pub fn pool_set_replace_after(p: &Pool, after: Duration) {
+    *p.replace_after.lock().unwrap() = after;
 }
 
 /// Did the smaller peer ID dial this connection? (bytewise, SPEC 5.2)
@@ -126,21 +146,38 @@ pub fn local_conn(c: &RpcConn) -> bool {
     !rpc_relayed(c) && remote_addr(c).is_none()
 }
 
-/// The preferred one among the open, non-draining connections: a network one before one
-/// over the local transport, a direct one before one over a relay (VM6b), then per SPEC 5.2;
-/// if there are several with the same initiator (reconnect), the newest.
+/// Did the other side dial this connection only to ask a question (`FEATURE_PROBE`)?
+pub fn probe_conn(c: &RpcConn) -> bool {
+    !c.initiator
+        && c.remote_hello
+            .as_ref()
+            .is_some_and(|h| h.features & crate::hello::FEATURE_PROBE != 0)
+}
+
+/// The preferred one among the open, non-draining connections: one that counts already (own,
+/// or its initiator has sent) before a new accepted one, a network one before one over the
+/// local transport, a much newer one (`REPLACE_AFTER`), a direct one before one over a relay
+/// (VM6b), then per SPEC 5.2; if there are several with the same initiator (reconnect), the
+/// newest.
 pub(crate) fn preferred(p: &Pool, list: &[RpcConn]) -> Option<RpcConn> {
-    let open: Vec<&RpcConn> = list
+    let all: Vec<&RpcConn> = list
         .iter()
-        .filter(|c| !rpc_closed(c) && !rpc_draining(c))
+        .filter(|c| !rpc_closed(c) && !rpc_draining(c) && !probe_conn(c))
         .collect();
+    let live: Vec<&RpcConn> = all.iter().copied().filter(|c| rpc_live(c)).collect();
+    let open = if live.is_empty() { all } else { live };
     let net: Vec<&RpcConn> = open.iter().copied().filter(|c| !local_conn(c)).collect();
     preferred_of(p, if net.is_empty() { &open } else { &net })
 }
 
 fn preferred_of(p: &Pool, list: &[&RpcConn]) -> Option<RpcConn> {
+    let after = *p.replace_after.lock().unwrap();
     let mut best: Option<&RpcConn> = None;
     for &c in list {
+        if best.is_some_and(|b| c.opened.duration_since(b.opened) > after) {
+            best = Some(c);
+            continue;
+        }
         if let Some(b) = best
             && rpc_relayed(c) != rpc_relayed(b)
         {
@@ -156,7 +193,8 @@ fn preferred_of(p: &Pool, list: &[&RpcConn]) -> Option<RpcConn> {
     best.cloned()
 }
 
-/// Applies SPEC 5.2: everything except the preferred one is drained.
+/// Applies SPEC 5.2: everything except the preferred one is drained. Accepted connections
+/// whose initiator has not sent yet stay out of it.
 fn settle(p: &Pool, st: &mut PoolState, key: &PeerId) {
     let list: Vec<RpcConn> = st
         .conns
@@ -173,7 +211,7 @@ fn settle(p: &Pool, st: &mut PoolState, key: &PeerId) {
     // only network connections compete; local ones stay (finding of 4c.8)
     let net: Vec<&RpcConn> = list
         .iter()
-        .filter(|c| !local_conn(c) && !rpc_draining(c))
+        .filter(|c| !local_conn(c) && !probe_conn(c) && !rpc_draining(c) && rpc_live(c))
         .collect();
     if let Some(best) = preferred_of(p, &net) {
         for c in net {
@@ -202,14 +240,21 @@ pub fn pool_add(p: &Pool, c: RpcConn) {
             close_rpc(&c);
             return;
         }
+        if c.initiator {
+            // the one in use: the other side may count it from now on, and send too (B7,
+            // PLANUNG VM21)
+            send_frame(&c, &Frame::Pad(Vec::new()));
+        }
         st.conns.entry(key.clone()).or_default().push(c.clone());
         settle(p, &mut st, &key);
     }
     let p = p.clone();
     tokio::spawn(async move {
+        if !c.initiator && wait_live(&c).await.is_ok() {
+            settle(&p, &mut p.state.lock().unwrap(), &key); // from now on it counts
+        }
         rpc_done(&c).await;
-        let mut st = p.state.lock().unwrap();
-        settle(&p, &mut st, &key);
+        settle(&p, &mut p.state.lock().unwrap(), &key);
     });
 }
 
@@ -270,19 +315,19 @@ pub async fn pool_get(p: &Pool, peer: &PeerId) -> Result<RpcConn, PoolError> {
     }
 }
 
-/// All open connections to the peer (for tests and tools).
+/// All open connections to the peer, without those that only ask a question ([`probe_conn`]).
 pub fn pool_conns(p: &Pool, peer: &PeerId) -> Vec<RpcConn> {
     let st = p.state.lock().unwrap();
     st.conns
         .get(peer)
         .into_iter()
         .flatten()
-        .filter(|c| !rpc_closed(c))
+        .filter(|c| !rpc_closed(c) && !probe_conn(c))
         .cloned()
         .collect()
 }
 
-/// All open connections of the pool.
+/// All open connections of the pool, also those that only ask a question.
 pub fn pool_all(p: &Pool) -> Vec<RpcConn> {
     let st = p.state.lock().unwrap();
     st.conns

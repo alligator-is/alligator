@@ -1,6 +1,6 @@
 //! Kept peers of the connection manager (SPEC 13.1, PLANUNG VM9, VM10, VM18; step 4f.5): set
-//! up at once, held with `node.conn.hold` and set up again after a loss: after 1 s ±20 %, after
-//! `$goaway` at once, after a failure when the waiting time is over. Part of `connmgr.rs`.
+//! up at once, held with `node.conn.hold` and set up again after a loss: after 1 s ±20 %, at once
+//! when the other node ends, after a failure when the waiting time is over. Part of `connmgr.rs`.
 //!
 //! Same in TS (connmgr.ts) and Go (connmgr.go).
 
@@ -13,7 +13,7 @@ use crate::dial_limits::{BACKOFF_MIN, with_jitter};
 use crate::hold::{Hold, hold_end, open_hold};
 use crate::identity::PeerId;
 use crate::pool::pool_peek;
-use crate::rpc::{GOAWAY_IDLE, GOAWAY_LIMIT, goaway_reason, going_away, rpc_closed};
+use crate::rpc::{GOAWAY_END, GOAWAY_LIMIT, goaway_reason, going_away, rpc_closed};
 
 /// A kept peer (VM9): its hints (from a ticket), the hold on its preferred connection (VM10)
 /// and a pending new setup after a loss.
@@ -134,10 +134,10 @@ pub(crate) fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
         }
         return;
     }
-    // The held connection ended. Lost without $goaway, or closed as idle (a refused hold):
-    // again after 1 s ±20 %. A limit of the other side counts as a failure with a waiting
-    // time, else a peer that closes at once would be dialed without pause. Other reasons
-    // (end, duplicate, direct): at once.
+    // The held connection ended and no other one is there. Again after 1 s ±20 %, also when the
+    // other side takes it for a duplicate of one that is gone here (4f.8), but at once when the
+    // other node ends. A limit of the other side counts as a failure with a waiting time, else a
+    // peer that closes at once would be dialed without pause.
     let ended = g
         .hold
         .as_ref()
@@ -147,7 +147,7 @@ pub(crate) fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
         if reason == Some(GOAWAY_LIMIT) {
             failed(m, &k.peer, &k.hints);
         } else {
-            g.lost = reason.is_none_or(|r| r == GOAWAY_IDLE);
+            g.lost = reason != Some(GOAWAY_END);
         }
         if let Some(h) = g.hold.take() {
             hold_end(&h);
