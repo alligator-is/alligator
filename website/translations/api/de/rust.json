@@ -857,7 +857,7 @@
 	"8645f8474ea5d04f": "Frist für die Suche und eine Anfrage.",
 	"30b8a54c5afc5c0a": "Die externen Adressen der Weiterleitungen (binäre Multiaddrs) und das Gateway, das sie hält.",
 	"a34b71e486fbacb8": "Die externen Adressen der aktuellen Weiterleitungen als binäre Multiaddrs; leer ohne eine\nWeiterleitung.",
-	"9c0b30a79560b33e": "Löscht die Weiterleitungen (beim Ende des Knotens); höchstens `PORT_MAP_TIMEOUT` je Port.",
+	"ed59f7681ab339e6": "Löscht die Weiterleitungen (beim Ende des Knotens); zusammen höchstens `PORT_MAP_TIMEOUT` lang.",
 	"0f6b1fe14f303bf2": "Hält die Weiterleitungen, solange der Task läuft; `port_map_release` löscht sie.",
 	"1590e8e86ff79078": "Profil pq (SPEC 4.1): drei ML-KEM-768-Austausche in den HELLO-Payloads und neue\nTransportschlüssel. Dazu der Zwischenspeicher geprüfter statischer Schlüssel.",
 	"12a191a09b715e48": "Grenze des Zwischenspeichers für statische Schlüssel (SPEC 9.2).",

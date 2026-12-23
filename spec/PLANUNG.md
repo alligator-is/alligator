@@ -5623,9 +5623,11 @@ brauchten das Paket nicht.
 | PM3 | **Eigene Adresse:** Das Paket trug der Reihe nach jede IPv4-Adresse des Rechners als Ziel ein, auch die von VPN, WSL oder Docker, und nahm die erste, die der Router annahm. | Behoben: die Adresse, auf der die Antwort des Gateways ankam (Go ebenso; Rust fragt das System nach der Adresse zum Gateway). Auch die Anfragen gehen von ihr aus. |
 | PM4 | **IPv6:** Das Paket suchte auch über IPv6 und rief dann `AddPinhole` am falschen Dienst auf (`WANIPConnection` statt `WANIPv6FirewallControl`), das konnte nie gelingen. | Entfällt: Port-Mapping gilt nur für IPv4, ohne Freigabe in der IPv6-Firewall (13.2, J4). |
 | PM5 | **`::ffff:`:** `portmap.ts` entfernte das Präfix von der externen Adresse und nahm auch IPv6-Adressen an. | Das Präfix fällt weiter weg, wie in Go und Rust. Eine reine IPv6-Adresse zählt nicht mehr: Zu einer Weiterleitung von IPv4 gehört keine. Ebenso wenig zählen `0.0.0.0` (Router ohne Verbindung), Loopback, Multicast und Text, der keine Adresse ist. |
-| PM6 | **Löschen am Ende, Unterschied zu Go und Rust:** TS löscht beim Beenden jede Weiterleitung, die der Router angenommen oder nicht beantwortet hat, auch wenn er keine brauchbare externe Adresse nannte, und keine, die er abgelehnt hat (sie gehört womöglich einem anderen Rechner). Go und Rust löschten alle Ports, auch abgelehnte. Nannte der Router keine brauchbare externe Adresse, löschten sie die Weiterleitung nicht; sie blieb dann bis zum Ablauf nach höchstens 1 h. | TS und Go (0.123) erledigt; **offen** für Rust, klein. |
-| PM7 | **Go prüfte die Antworten der Suche nicht:** `goupnp` ruft jede URL aus `LOCATION` ab, auch auf fremden Hosts, folgt Umleitungen und begrenzt die Länge der Beschreibung nicht (nur 3 s Frist). Ein Gerät im LAN konnte einen Go-Knoten mit `"portMapping": true` so eine beliebige Adresse abrufen lassen. `igd-next` (Rust) verlangt die Adresse des Absenders und höchstens 1 MiB. | Behoben in 0.123 mit der eigenen Teilmenge. |
-| PM8 | **Lücke in den Tests:** Eine Fehlerantwort mit Status 200 auf `AddPortMapping` war in TS nicht geprüft; gefunden mit absichtlich kaputtem Code in Go. | Geprüft in TS und Go; der Code war richtig. |
+| PM6 | **Löschen am Ende, Unterschied zwischen den Sprachen:** TS löscht beim Beenden jede Weiterleitung, die der Router angenommen oder nicht beantwortet hat, auch wenn er keine brauchbare externe Adresse nannte, und keine, die er abgelehnt hat (sie gehört womöglich einem anderen Rechner). Go und Rust löschten alle Ports, auch abgelehnte. Nannte der Router keine brauchbare externe Adresse, löschten sie die Weiterleitung nicht; sie blieb dann bis zum Ablauf nach höchstens 1 h. | Behoben, auch in Go und Rust. Alle drei merken sich den Port vor der Anfrage und vergessen ihn nur bei einer Ablehnung. |
+| PM7 | **Go prüfte die Antworten der Suche nicht:** `goupnp` ruft jede URL aus `LOCATION` ab, auch auf fremden Hosts, folgt Umleitungen und begrenzt die Länge der Beschreibung nicht (nur 3 s Frist). Ein Gerät im LAN konnte einen Go-Knoten mit `"portMapping": true` so eine beliebige Adresse abrufen lassen. `igd-next` (Rust) verlangt die Adresse des Absenders und höchstens 1 MiB. | Behoben mit der eigenen Teilmenge. |
+| PM8 | **Lücke in den Tests:** Eine Fehlerantwort mit Status 200 auf `AddPortMapping` war in TS nicht geprüft; gefunden mit absichtlich kaputtem Code in Go. | Geprüft in allen drei Sprachen; der Code war richtig. |
+| PM9 | **Rust nahm jede externe Adresse an,** auch `0.0.0.0` (Router ohne Verbindung), Loopback und IPv6. Veröffentlicht wurde sie nicht, denn die Prüfung der Erreichbarkeit nimmt nur öffentliche Adressen und fragt zurück. Der Knoten suchte aber erst nach 30 min neu statt nach 5 min. | Behoben: dieselbe Regel wie in Go und TS (PM5). |
+| PM10 | **Lücke in den Tests:** Findet der Knoten denselben Router ein zweites Mal, muss er noch wissen, was dieser schon weiterleitet. Das war in keiner Sprache geprüft. | Geprüft in allen drei Sprachen; der Code war richtig. |
 
 **Go (SPEC 0.123, Entscheid des Nutzers 2026-12-23):** `go/igd.go` ist dieselbe Teilmenge wie `igd.ts`, mit
 denselben Grenzen und Regeln, nur mit `net` und `net/http`; `go/portmap.go` hält die Weiterleitungen.
@@ -5633,8 +5635,15 @@ denselben Grenzen und Regeln, nur mit `net` und `net/http`; `go/portmap.go` häl
 Module, davon 7 im Programm und 2 nur in Tests. Jede Suche geht über die Schnittstelle ihrer Adresse hinaus
 (`IP_MULTICAST_IF`, `multicast_*.go`). Die Frist gilt jetzt je Anfrage; vorher teilten sich alle Ports 5 s.
 Geprüft: `go/portmap_test.go` mit denselben Fällen wie in TS, unter Windows und Linux (dort mit dem
-Race-Detektor), und in Docker gegen `miniupnpd` wie oben. Rust bleibt bei `igd-next`: Es prüft Absender
-und Länge selbst (PM7).
+Race-Detektor), und in Docker gegen `miniupnpd` wie oben. Der Commit nennt noch 0.124; diese Nummer
+gehört zu GK.
+
+**Rust (SPEC 0.123, Entscheid des Nutzers 2026-12-23):** Rust bleibt bei `igd-next`, denn es prüft Absender
+und Länge selbst (PM7). Angeglichen ist `rust/src/portmap.rs`: Löschen am Ende (PM6) mit einer Frist für
+alle Ports zusammen (vorher 5 s je Port) und die externe Adresse (PM9). `igd-next` meldet einen Fehler ohne
+`errorDescription` als unlesbare Antwort; enthält sie ein `Fault`, zählt sie als Ablehnung, sonst wie keine
+Antwort. Geprüft mit Tests in `portmap.rs` gegen ein falsches Gateway auf
+`127.0.0.1` und in Docker gegen `miniupnpd` wie oben.
 
 **Verworfen:** Weiterleitungen ohne Ablauf für Router, die nur solche können (UPnP-Fehler 725): Nach einem
 Absturz bliebe der Port für immer offen; Go und Rust tun das auch nicht. Ein vollständiger

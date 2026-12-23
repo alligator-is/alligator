@@ -857,7 +857,7 @@
 	"8645f8474ea5d04f": "Échéance de la découverte et d’une requête.",
 	"30b8a54c5afc5c0a": "Les adresses externes des redirections (multiaddrs binaires) et la passerelle qui les détient.",
 	"a34b71e486fbacb8": "Les adresses externes des redirections actuelles sous forme de multiaddrs binaires ; vide\nsans redirection.",
-	"9c0b30a79560b33e": "Supprime les redirections (à la fin du nœud) ; au plus `PORT_MAP_TIMEOUT` par port.",
+	"ed59f7681ab339e6": "Supprime les redirections (à la fin du nœud) ; au plus `PORT_MAP_TIMEOUT` au total.",
 	"0f6b1fe14f303bf2": "Maintient les redirections tant que la tâche s’exécute ; `port_map_release` les supprime.",
 	"1590e8e86ff79078": "Profil pq (SPEC 4.1) : trois échanges ML-KEM-768 dans les payloads HELLO et de nouvelles\nclés de transport. Plus le cache des clés statiques vérifiées.",
 	"12a191a09b715e48": "Limite du cache de clés statiques (SPEC 9.2).",

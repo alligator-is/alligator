@@ -857,7 +857,7 @@
 	"8645f8474ea5d04f": "Plazo para el descubrimiento y una solicitud.",
 	"30b8a54c5afc5c0a": "Las direcciones externas de los reenvíos (multiaddrs binarias) y la puerta de enlace que los\nmantiene.",
 	"a34b71e486fbacb8": "Las direcciones externas de los reenvíos actuales como multiaddrs binarias; vacío\nsin un reenvío.",
-	"9c0b30a79560b33e": "Elimina los reenvíos (al final del nodo); como máximo `PORT_MAP_TIMEOUT` por puerto.",
+	"ed59f7681ab339e6": "Elimina los reenvíos (al final del nodo); como máximo `PORT_MAP_TIMEOUT` en total.",
 	"0f6b1fe14f303bf2": "Mantiene los reenvíos mientras se ejecuta la tarea; `port_map_release` los elimina.",
 	"1590e8e86ff79078": "Perfil pq (SPEC 4.1): tres intercambios ML-KEM-768 en las cargas útiles de HELLO y claves de\ntransporte nuevas. Además, la caché de claves estáticas comprobadas.",
 	"12a191a09b715e48": "Límite de la caché de claves estáticas (SPEC 9.2).",

@@ -3277,7 +3277,9 @@ veröffentlichen, die funktionieren.
    Frist 5 s je Anfrage. Die externe Adresse ist ein Kandidat der Prüfung (E2) und kommt
    erst nach den Rückrufen in den Record. Beim Beenden löscht der Knoten die
    Weiterleitungen (`stop_node` in Rust, `CloseNode` in Go, `close` in TS; `alligator run`
-   bei Strg+C). NAT-PMP und PCP später: In A.3 fehlt dafür eine Rust-Bibliothek, und die
+   bei Strg+C), zusammen höchstens 5 s lang: auch solche, zu denen der Router nicht
+   geantwortet oder keine brauchbare externe Adresse genannt hat, aber keinen Port, den er
+   abgelehnt hat (seit 0.123, PLANUNG PM6), weil dieser einem anderen Rechner gehören kann. NAT-PMP und PCP später: In A.3 fehlt dafür eine Rust-Bibliothek, und die
    Adresse des Routers liefern die Standardbibliotheken nicht. Port-Mapping gilt nur für
    IPv4 (seit 0.79, PLANUNG J4): Für IPv6 bittet der Knoten den Router nicht um eine
    Freigabe (kein PCP-Pinhole, kein UPnP-IGD `AddPinhole`), weil sie den Port für das ganze
@@ -5759,10 +5761,12 @@ present-args    = [[* token-ref]]
 
 - **A.3**: Port-Mapping in TS und Go ist eine eigene Teilmenge von UPnP-IGD, in TS über `node:dgram` und
   `node:http`, in Go über `net` und `net/http`.
-- **13.2** gilt unverändert. TS findet jetzt wie Go und Rust auch Router mit IGD v1 und
+- **13.2**: Beim Beenden löscht der Knoten in allen drei Sprachen jede Weiterleitung, die der Router nicht
+  abgelehnt hat, und keine abgelehnte, zusammen höchstens 5 s lang.
+- **13.2** gilt sonst unverändert. TS findet jetzt wie Go und Rust auch Router mit IGD v1 und
   `WANPPPConnection` und verlangt immer den eigenen Port als externen Port. Go hält jetzt die Frist von
-  5 s je Anfrage ein (vorher 5 s für alle Ports zusammen) und löscht am Ende nur, was der Router nicht
-  abgelehnt hat.
+  5 s je Anfrage ein (vorher 5 s für alle Ports zusammen). Rust nimmt als externe Adresse nur noch eine
+  IPv4-Adresse, die eine sein kann, wie Go und TS.
 
 ### 0.121 → 0.122 (Tabelle und Speicher der DHT, PLANUNG 4d.2)
 

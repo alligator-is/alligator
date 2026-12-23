@@ -342,6 +342,21 @@ func TestPortMapNoAnswer(t *testing.T) {
 	}
 }
 
+// Found again, it is still known what the gateway forwards, also before it is asked again.
+func TestPortMapFoundAgain(t *testing.T) {
+	g := &fakeIGD{external: "0.0.0.0"}
+	g.soap = func(c soapSeen) (int, string, bool) {
+		return 0, "", c.action == "GetExternalIPAddress" && len(g.of(c.action)) == 2
+	}
+	startIGD(t, g)
+	g.test.retry = 20 * time.Millisecond
+	_, stop := startMapper(t, []uint16{4100, 4101}, g.test)
+	untilOK(t, "asked again", func() bool { return len(g.of("GetExternalIPAddress")) == 2 })
+	stop()
+	wantEqual(t, "requests", len(g.of("AddPortMapping")), 2)
+	wantEqual(t, "deleted", portsOf(g.of("DeletePortMapping")), []string{"4100", "4101"})
+}
+
 func TestPortMapExternalAddress(t *testing.T) {
 	for _, external := range []string{"0.0.0.0", "127.0.0.1", "224.0.0.1", "255.255.255.255", "", "203.0.113", "router.example", "203.0.113.2/tcp/1", "2001:db8::1", "::ffff:0.0.0.0", "fe80::1%eth0"} {
 		g := startIGD(t, &fakeIGD{external: external})

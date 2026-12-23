@@ -655,7 +655,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Port-Mapping in Go ohne fremdes Paket (PM): Auch die Go-Bibliothek spricht UPnP-IGD jetzt selbst, mit
   denselben Regeln wie in TS. Vorher konnte ein Gerät im lokalen Netz einen Go-Knoten mit
   `"portMapping": true` dazu bringen, eine beliebige Adresse abzurufen. Am Ende löscht der Knoten nur,
-  was der Router nicht abgelehnt hat. SPEC 0.123.
+  was der Router nicht abgelehnt hat, und Rust macht es jetzt ebenso. Nennt der Router eine
+  unbrauchbare externe Adresse wie `0.0.0.0`, sucht auch Rust nach 5 statt 30 Minuten neu. SPEC 0.123.
 - Gleitkommazahl statt Ganzzahl (GK): TypeScript nahm an vielen Stellen die Gleitkommazahl `-0.0` an, wo
   das Protokoll eine Ganzzahl verlangt, Go an zwei; Rust lehnte sie ab. Jetzt entscheiden alle drei
   Sprachen gleich, geprüft mit neuen gemeinsamen Vektoren in acht Dateien. SPEC 0.124.
