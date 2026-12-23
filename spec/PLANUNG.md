@@ -5292,20 +5292,17 @@ Entscheid des Nutzers: Die App bekommt neben Deutsch und Englisch auch Schweizer
 
 ### SP3 Weitere Laufzeiten und Sprachen (Ideen, 2026-12-23)
 
-Fragen des Nutzers. Nichts davon ist eingeplant.
+Fragen des Nutzers. Bun und Deno sind nur eine Idee, nichts davon ist eingeplant.
 
 - **Bun und Deno:** sollen Node.js nicht ersetzen, höchstens daneben gehen. Die TypeScript-Bibliothek nutzt
   vor allem Schnittstellen von Node.js, die beide nachbilden. Nicht ausprobiert. Heikel sind am ehesten mDNS
   (`node:dgram`), die lokale Verwaltung über Named Pipes, das Zertifikat bei `/tls/ws` und das WASM-Paket für
   Biscuit. Erster Schritt: die Tests aus `js/` unter beiden laufen lassen, danach entscheiden. Unterstützt
   heißt dann: ein eigener Lauf in der CI.
-- **Python:** von allen weiteren Sprachen am ehesten sinnvoll, weil viele Services für KI, Daten und Bilder
-  darin geschrieben sind. **Keine vierte Umsetzung**, sondern eine dünne Hülle um die Rust-Bibliothek: Eine
-  eigene hätte Handshake, Tokens, Streams und Verbindungen noch einmal, und jede Änderung am Protokoll und
-  jede Sicherheitslücke wäre viermal zu bauen, zu testen und zu beheben. Preis der Hülle: fertige Pakete für
-  Windows, macOS und Linux, auch Linux auf ARM (Raspberry Pi). Wo keines passt, baut `pip` aus dem
-  Quellcode und braucht dort Rust. Nicht abgedeckt: sehr kleine Geräte mit MicroPython (ESP32); sie
-  bräuchten eine eigene kleine Bibliothek. Nach der ersten Veröffentlichung.
+- **Python: nicht machen** (Entscheidung des Nutzers, 2026-12-23), weder als vierte Umsetzung noch als Hülle
+  um die Rust-Bibliothek. Eine eigene Umsetzung hätte Handshake, Tokens, Streams und Verbindungen ein viertes
+  Mal, mit jeder Änderung am Protokoll und jeder Sicherheitslücke. Eine Hülle läuft nur, wo es ein fertiges
+  Paket gibt oder Rust zum Bauen, auf manchen Geräten also nicht.
 
 ## Lizenzen (2026-12-22)
 
