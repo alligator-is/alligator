@@ -12,6 +12,7 @@ use crate::config::{
     AccessFact, LIMITS, NodeConfigFile, RootEntry, RootScope, access_code, check_node_config,
     check_root_scope, is_name, root_ids,
 };
+use crate::config_dht::DhtConfig;
 use crate::node::{NodeAdmin, NodeSetup, held_dir, save_held, write_atomic};
 use crate::revocations::{
     RevocationResult, RevocationRootConfig, RevocationStore, add_revocation, add_revocation_root,
@@ -101,6 +102,23 @@ fn now_secs() -> i64 {
 
 fn text(s: &str) -> Value {
     Value::Text(s.to_string())
+}
+
+fn dht_value(c: &DhtConfig) -> Value {
+    let boot = c.bootstrap.iter().map(|x| text(x)).collect();
+    Value::Map(vec![
+        (text("on"), Value::Bool(c.on)),
+        (text("mode"), text(&c.mode)),
+        (
+            text("port"),
+            c.port.map_or(Value::Null, |p| Value::Int(p.into())),
+        ),
+        (text("bootstrap"), Value::Array(boot)),
+        (text("scope"), text(&c.scope)),
+        (text("verify"), Value::Bool(c.verify)),
+        (text("paths"), Value::Int(c.paths.into())),
+        (text("perSubnet"), Value::Int(c.per_subnet.into())),
+    ])
 }
 
 fn read_raw(path: &Path) -> Result<J, CallError> {
@@ -217,6 +235,7 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
             text("pkarr"),
             Value::Array(c.pkarr.iter().map(|x| text(x)).collect()),
         ),
+        (text("dht"), dht_value(&c.dht)),
         (text("load"), Value::Bool(c.load)),
         (
             text("nat"),

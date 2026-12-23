@@ -8,6 +8,7 @@
 import type { Hw } from "./balance.ts";
 import type { Profile } from "./identity.ts";
 import { NAME_PATTERN } from "./roots.ts";
+import type { DhtConfig } from "./config-dht.ts";
 import { isObject } from "./config-values.ts";
 export { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isListenAddr, isWsListen, listenHostPort, configSummary } from "./config-values.ts";
 export { checkNodeConfig, NAT_KEYS, MAX_RELAY_USE } from "./config-check.ts";
@@ -106,6 +107,11 @@ export type NodeConfigFile = {
 	peers: Record<string, string>;
 	/** pkarr relays (SPEC 2): publish the encrypted ticket there; `[]` = off (default, 14.2). */
 	pkarr: string[];
+	/**
+	 * The own DHT (SPEC 2.1, PLANUNG DH1), off by default. So far the key is only read and checked;
+	 * the node does not open a DHT yet.
+	 */
+	dht: DhtConfig;
 	/** Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`. */
 	load: boolean;
 	/**

@@ -6,7 +6,7 @@
 use crate::addrrecord::{MAX_RECORD_ADDRS, MAX_RECORD_LEN};
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::identity::{PeerId, base32_decode, base32_encode, parse_peer_id};
-use crate::multiaddr::multiaddr_components;
+use crate::multiaddr::check_peer_addr;
 use blake2::Blake2sMac;
 use blake2::digest::consts::U32;
 use blake2::digest::{KeyInit, Mac};
@@ -184,7 +184,7 @@ pub fn parse_invite(s: &str) -> Result<Invite, InviteError> {
     let mut addrs = Vec::with_capacity(list.len());
     for x in list {
         let Value::Bytes(b) = x else { return Err(e) };
-        multiaddr_components(b).map_err(|_| e)?;
+        check_peer_addr(b).map_err(|_| e)?;
         addrs.push(b.clone());
     }
     let net = match a.get(4) {

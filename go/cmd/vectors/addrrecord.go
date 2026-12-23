@@ -193,6 +193,7 @@ func addressRecordVectors() addressRecordFile {
 		{"17 addresses", payloadWith([]byte(c1.PeerID), arNow, seventeen, uint64(3600))},
 		{"address not a bstr", payloadWith([]byte(c1.PeerID), arNow, []any{"/ip4/1.2.3.4/tcp/1"}, uint64(3600))},
 		{"address invalid (ip4 truncated)", payloadWith([]byte(c1.PeerID), arNow, []any{[]byte{0x04, 1, 2, 3}}, uint64(3600))},
+		{"start contact of the DHT as address", payloadWith([]byte(c1.PeerID), arNow, []any{dhtAddrs("/ip4/203.0.113.7/udp/4100")[0]}, uint64(3600))},
 		{"ttl 0", payloadWith([]byte(c1.PeerID), arNow, []any{}, uint64(0))},
 		{"ttl above 7 days", payloadWith([]byte(c1.PeerID), arNow, []any{}, uint64(alligator.MaxRecordTTL+1))},
 		{"larger than 1 KB", payloadWith([]byte(c1.PeerID), arNow, longDNS, uint64(3600))},

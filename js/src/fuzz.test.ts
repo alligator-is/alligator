@@ -11,9 +11,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { fromHex, toHex } from "./bytes.ts";
+import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
+import { concatBytes, fromHex, toHex } from "./bytes.ts";
 import { newCallState, STREAM_WINDOW, stepCall, type CallEvent } from "./callstate.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
+import { decodeDhtEntry, dhtPad, encodeDhtEntry } from "./dht-entry.ts";
+import { decodeDhtMessage, type DhtMessage, encodeDhtAnswer, encodeDhtRequest, openDhtPacket, sealDhtPacket } from "./dht-message.ts";
 import { isAlligatorError } from "./errors.ts";
 import { decodeFrames, encodeFrames } from "./frames.ts";
 import { decodeHello, encodeHello } from "./hello.ts";
@@ -125,6 +128,28 @@ fuzz("HELLO", vectorHex("hello.json", "hex", "valid", "invalid"), (b, x) => {
 fuzz("Manifest", vectorHex("manifest.json", "hex", "valid", "invalid", "wrong_hash"), (b) => encodeManifest(decodeManifest(b)));
 fuzz("peer ID", vectorHex("identity.json", "peer_id", "text_valid", "invalid_peer_ids"), (b) => parsePeerIdText(peerIdText(parsePeerId(b))));
 
+fuzz("multiaddr", vectorHex("multiaddr.json", "hex", "valid", "invalid_bytes"), (b) => parseMultiaddr(multiaddrText(b)));
+
+function encodeDhtMessage(m: DhtMessage): Uint8Array {
+	return "request" in m ? encodeDhtRequest(m.request) : encodeDhtAnswer(m.answer);
+}
+
+const dhtSeeds = vectorHex("dht.json", "hex", "messages", "bad_signatures", "bad_messages");
+fuzz("DHT message", dhtSeeds, (b) => encodeDhtMessage(decodeDhtMessage(b)));
+fuzz("DHT entry", vectorHex("dht.json", "hex", "entries", "opened", "bad_entries"), (b) => encodeDhtEntry(decodeDhtEntry(b)));
+// What a packet carries: length, message and zero bytes up to one of the three sizes. Without the
+// key nobody gets this far, but the other nodes of the network do.
+fuzz("DHT packet", dhtSeeds.map((b) => dhtPad(b, 2 + b.length)), (b, x) => {
+	const key = new Uint8Array(32).fill(3);
+	const nonce = new Uint8Array(12);
+	const plain = new Uint8Array([256, 416, 1232][x % 3]! - 28);
+	if (b.length > plain.length) return undefined;
+	plain.set(b);
+	const p = concatBytes(nonce, chacha20poly1305(key, nonce, new TextEncoder().encode("alligator/2 dht")).encrypt(plain));
+	assert.equal(toHex(sealDhtPacket(key, openDhtPacket(key, p), nonce)), toHex(p), "DHT packet: sealed differently");
+	return b; // accepted
+});
+
 const EVENTS = ["send_item", "send_done", "recv_item", "recv_credit", "recv_done", "recv_error", "cancel", "consumed", "conn_lost", "finish", "fail"] as const;
 
 test(`Fuzz state machine (${ITERS} sequences, seed ${SEED})`, () => {
@@ -176,6 +201,8 @@ test("fuzz corpus from Go: same decision and same bytes", () => {
 		value: (b) => encodeValue(decodeValue(b)),
 		frames: (b) => encodeFrames(decodeFrames(b)),
 		manifest: (b) => encodeManifest(decodeManifest(b)),
+		dht_message: (b) => encodeDhtMessage(decodeDhtMessage(b)),
+		dht_entry: (b) => encodeDhtEntry(decodeDhtEntry(b)),
 		hello: (b, e) => encodeHello(decodeHello(b, e.initiator!, e.profile!), e.initiator!),
 		multiaddr: (b, e) => {
 			const s = multiaddrText(b);

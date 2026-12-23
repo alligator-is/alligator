@@ -10,7 +10,7 @@ import { base32Decode, base32Encode, equalBytes, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
-import { multiaddrComponents } from "./multiaddr.ts";
+import { checkPeerAddr } from "./multiaddr.ts";
 
 /** Precedes every invite (case-insensitive when reading); it tells every reader that a secret is inside. */
 export const INVITE_PREFIX = "ali1";
@@ -150,7 +150,7 @@ export function parseInvite(s: string): Invite {
 	for (const a of list) {
 		if (!(a instanceof Uint8Array)) throw bad();
 		try {
-			multiaddrComponents(a);
+			checkPeerAddr(a);
 		} catch {
 			throw bad();
 		}

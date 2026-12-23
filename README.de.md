@@ -636,3 +636,10 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   verloren, die noch über das Relay liefen (alle drei Sprachen). Gemessen vom Lesen der Einladung
   bis zum ersten erlaubten Aufruf: direkt 4–65 ms (`pq` 6–116 ms), über das Relay
   9–89 ms (`pq` 13–156 ms); ohne die Laufzeit echter Netze. SPEC 0.116.
+- Eigene DHT, Schlüssel und Formate (Schritte 4d.0 und 4d.1): Über die DHT soll ein Knoten jeden
+  anderen seines Netzes nur mit der Peer-ID finden, ohne zentralen Server. Jeder Knoten bekommt dafür
+  jeden Tag einen neuen Schlüssel, den nur er selbst zum Signieren nutzen kann. Seine Adressen stehen
+  verschlüsselt darunter; wer sie speichert, erfährt weder, wem sie gehören, noch, was darin steht.
+  Festgelegt und in allen drei Sprachen umgesetzt sind Schlüssel, Einträge, Nachrichten und Pakete,
+  geprüft mit gemeinsamen Vektoren (`spec/vectors/dht-blind.json`, `dht.json`). Der Schlüssel `dht` in
+  `node.json` wird gelesen und geprüft, startet aber noch nichts. SPEC 0.121.

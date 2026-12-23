@@ -63,6 +63,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -182,6 +192,16 @@
           "https://relay.example.org",
           "http://127.0.0.1:6881/"
         ],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -266,6 +286,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -347,6 +377,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -419,6 +459,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -496,6 +546,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -579,6 +639,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -822,6 +892,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -899,6 +979,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1198,6 +1288,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1285,6 +1385,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1367,6 +1477,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1619,6 +1739,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1754,6 +1884,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1906,6 +2046,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1994,6 +2144,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2090,6 +2250,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2183,6 +2353,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2279,6 +2459,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2611,6 +2801,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2688,6 +2888,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2765,6 +2975,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2851,6 +3071,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2991,6 +3221,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3068,6 +3308,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3147,6 +3397,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3226,6 +3486,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3306,6 +3576,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3459,6 +3739,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3536,6 +3826,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3623,6 +3923,16 @@
         "connect": false,
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3700,6 +4010,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3779,6 +4099,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3859,6 +4189,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3973,6 +4313,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4085,6 +4435,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4170,6 +4530,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4249,6 +4619,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4345,6 +4725,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4585,6 +4975,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4688,6 +5088,16 @@
           "a.b_C-9": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
         },
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4765,6 +5175,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4952,6 +5372,16 @@
           "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
         },
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5035,6 +5465,16 @@
           "b": "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca"
         },
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5110,6 +5550,16 @@
           "constructor": "b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga"
         },
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5398,6 +5848,16 @@
           "p63": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
         },
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5477,6 +5937,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5573,6 +6043,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5808,6 +6288,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5828,6 +6318,1150 @@
         },
         "proxy": null
       }
+    },
+    {
+      "name": "dht off",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": false
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "dht on",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": true
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": true,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "dht empty object means on",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {}
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": true,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "dht all entries",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "mode": "server",
+          "port": 4101,
+          "bootstrap": [
+            "/ip4/203.0.113.7/udp/4100",
+            "/ip6/2001:db8::7/udp/4100/alg-dht/b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+            "/dns4/dht.example.org/udp/1"
+          ],
+          "scope": "lan",
+          "verify": true,
+          "paths": 4,
+          "perSubnet": 0
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": true,
+          "mode": "server",
+          "port": 4101,
+          "bootstrap": [
+            "/ip4/203.0.113.7/udp/4100",
+            "/ip6/2001:db8::7/udp/4100/alg-dht/b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+            "/dns4/dht.example.org/udp/1"
+          ],
+          "scope": "lan",
+          "verify": true,
+          "paths": 4,
+          "perSubnet": 0
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "dht client, largest values",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "mode": "client",
+          "port": 65535,
+          "scope": "public",
+          "paths": 1,
+          "perSubnet": 20
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": true,
+          "mode": "client",
+          "port": 65535,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 20
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "dht port null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "port": null,
+          "bootstrap": []
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": true,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "dht 16 start contacts",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "bootstrap": [
+            "/ip4/203.0.113.7/udp/4100",
+            "/ip4/203.0.113.7/udp/4101",
+            "/ip4/203.0.113.7/udp/4102",
+            "/ip4/203.0.113.7/udp/4103",
+            "/ip4/203.0.113.7/udp/4104",
+            "/ip4/203.0.113.7/udp/4105",
+            "/ip4/203.0.113.7/udp/4106",
+            "/ip4/203.0.113.7/udp/4107",
+            "/ip4/203.0.113.7/udp/4108",
+            "/ip4/203.0.113.7/udp/4109",
+            "/ip4/203.0.113.7/udp/4110",
+            "/ip4/203.0.113.7/udp/4111",
+            "/ip4/203.0.113.7/udp/4112",
+            "/ip4/203.0.113.7/udp/4113",
+            "/ip4/203.0.113.7/udp/4114",
+            "/ip4/203.0.113.7/udp/4115"
+          ]
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": true,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [
+            "/ip4/203.0.113.7/udp/4100",
+            "/ip4/203.0.113.7/udp/4101",
+            "/ip4/203.0.113.7/udp/4102",
+            "/ip4/203.0.113.7/udp/4103",
+            "/ip4/203.0.113.7/udp/4104",
+            "/ip4/203.0.113.7/udp/4105",
+            "/ip4/203.0.113.7/udp/4106",
+            "/ip4/203.0.113.7/udp/4107",
+            "/ip4/203.0.113.7/udp/4108",
+            "/ip4/203.0.113.7/udp/4109",
+            "/ip4/203.0.113.7/udp/4110",
+            "/ip4/203.0.113.7/udp/4111",
+            "/ip4/203.0.113.7/udp/4112",
+            "/ip4/203.0.113.7/udp/4113",
+            "/ip4/203.0.113.7/udp/4114",
+            "/ip4/203.0.113.7/udp/4115"
+          ],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "dht off at level 2",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 2,
+        "dht": false
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 2,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "dht on at level 2",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 2,
+        "dht": true
+      },
+      "issues": [
+        [
+          "dht",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "name": "dht as object at level 2",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 2,
+        "dht": {
+          "mode": "client"
+        }
+      },
+      "issues": [
+        [
+          "dht",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "name": "dht null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": null
+      },
+      "issues": [
+        [
+          "dht",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "dht as text",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": "on"
+      },
+      "issues": [
+        [
+          "dht",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "dht as list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": []
+      },
+      "issues": [
+        [
+          "dht",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "dht as number",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": 1
+      },
+      "issues": [
+        [
+          "dht",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "dht unknown entries",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "on": true,
+          "k": 20,
+          "Mode": "auto"
+        }
+      },
+      "issues": [
+        [
+          "dht.Mode",
+          "unknown"
+        ],
+        [
+          "dht.k",
+          "unknown"
+        ],
+        [
+          "dht.on",
+          "unknown"
+        ]
+      ]
+    },
+    {
+      "name": "dht wrong types",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "mode": 1,
+          "port": "4100",
+          "bootstrap": "/ip4/203.0.113.7/udp/4100",
+          "scope": null,
+          "verify": 1,
+          "paths": "2",
+          "perSubnet": true
+        }
+      },
+      "issues": [
+        [
+          "dht.bootstrap",
+          "type"
+        ],
+        [
+          "dht.mode",
+          "type"
+        ],
+        [
+          "dht.paths",
+          "type"
+        ],
+        [
+          "dht.perSubnet",
+          "type"
+        ],
+        [
+          "dht.port",
+          "type"
+        ],
+        [
+          "dht.scope",
+          "type"
+        ],
+        [
+          "dht.verify",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "dht unknown mode and scope",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "mode": "Server",
+          "scope": "private"
+        }
+      },
+      "issues": [
+        [
+          "dht.mode",
+          "format"
+        ],
+        [
+          "dht.scope",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "dht numbers too small",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "port": 0,
+          "paths": 0,
+          "perSubnet": -1
+        }
+      },
+      "issues": [
+        [
+          "dht.paths",
+          "range"
+        ],
+        [
+          "dht.perSubnet",
+          "range"
+        ],
+        [
+          "dht.port",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "dht numbers too large",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "port": 65536,
+          "paths": 5,
+          "perSubnet": 21
+        }
+      },
+      "issues": [
+        [
+          "dht.paths",
+          "range"
+        ],
+        [
+          "dht.perSubnet",
+          "range"
+        ],
+        [
+          "dht.port",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "dht start contacts wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "bootstrap": [
+            "/ip4/203.0.113.7/tcp/4100",
+            "/ip4/203.0.113.7/udp/0",
+            "/ip4/203.0.113.7",
+            "/udp/4100",
+            "/ip4/203.0.113.7/udp/4100/tcp/1",
+            "/ip4/203.0.113.7/udp/4100/alg-dht/x",
+            "/ip4/203.0.113.7/tcp/4100/alg-dht/b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+            "203.0.113.7:4100",
+            "",
+            7
+          ]
+        }
+      },
+      "issues": [
+        [
+          "dht.bootstrap[0]",
+          "format"
+        ],
+        [
+          "dht.bootstrap[1]",
+          "format"
+        ],
+        [
+          "dht.bootstrap[2]",
+          "format"
+        ],
+        [
+          "dht.bootstrap[3]",
+          "format"
+        ],
+        [
+          "dht.bootstrap[4]",
+          "format"
+        ],
+        [
+          "dht.bootstrap[5]",
+          "format"
+        ],
+        [
+          "dht.bootstrap[6]",
+          "format"
+        ],
+        [
+          "dht.bootstrap[7]",
+          "format"
+        ],
+        [
+          "dht.bootstrap[8]",
+          "format"
+        ],
+        [
+          "dht.bootstrap[9]",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "dht start contact twice",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "bootstrap": [
+            "/ip6/2001:db8::7/udp/4100",
+            "/ip6/2001:DB8:0::7/udp/4100"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "dht.bootstrap[1]",
+          "duplicate"
+        ]
+      ]
+    },
+    {
+      "name": "dht 17 start contacts",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "dht": {
+          "bootstrap": [
+            "/ip4/203.0.113.7/udp/4100",
+            "/ip4/203.0.113.7/udp/4101",
+            "/ip4/203.0.113.7/udp/4102",
+            "/ip4/203.0.113.7/udp/4103",
+            "/ip4/203.0.113.7/udp/4104",
+            "/ip4/203.0.113.7/udp/4105",
+            "/ip4/203.0.113.7/udp/4106",
+            "/ip4/203.0.113.7/udp/4107",
+            "/ip4/203.0.113.7/udp/4108",
+            "/ip4/203.0.113.7/udp/4109",
+            "/ip4/203.0.113.7/udp/4110",
+            "/ip4/203.0.113.7/udp/4111",
+            "/ip4/203.0.113.7/udp/4112",
+            "/ip4/203.0.113.7/udp/4113",
+            "/ip4/203.0.113.7/udp/4114",
+            "/ip4/203.0.113.7/udp/4115",
+            "/ip4/203.0.113.7/udp/4200"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "dht.bootstrap",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "dht start contact in announce",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "announce": [
+          "/ip4/203.0.113.7/udp/4100",
+          "/ip4/203.0.113.7/udp/4100/alg-dht/b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+        ],
+        "dht": true
+      },
+      "issues": [
+        [
+          "announce[0]",
+          "format"
+        ],
+        [
+          "announce[1]",
+          "format"
+        ]
+      ]
     },
     {
       "name": "metadata 0",
@@ -5885,6 +7519,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6007,6 +7651,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6084,6 +7738,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6227,6 +7891,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": true,
         "nat": {
           "observe": true,
@@ -6325,6 +7999,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6417,6 +8101,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": false,
@@ -6511,6 +8205,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6592,6 +8296,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": false,
@@ -6708,6 +8422,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6802,6 +8526,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6903,6 +8637,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7196,6 +8940,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7353,6 +9107,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7447,6 +9211,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7526,6 +9300,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7603,6 +9387,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8071,6 +9865,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8148,6 +9952,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8225,6 +10039,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8302,6 +10126,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8459,6 +10293,16 @@
         },
         "peers": {},
         "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
         "load": false,
         "nat": {
           "observe": true,

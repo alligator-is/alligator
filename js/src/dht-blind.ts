@@ -1,5 +1,5 @@
 /**
- * Ed25519 key blinding for the own DHT (SPEC 2, PLANUNG DH7): a key pair that changes every day,
+ * Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7): a key pair that changes every day,
  * whose public half anybody computes from peer ID and network key, and whose private half only
  * the owner of the seed. The model is the key blinding of Tor onion services v3 (rend-spec,
  * appendix A). Same behaviour as go/dht_blind.go and rust/src/dht_blind.rs

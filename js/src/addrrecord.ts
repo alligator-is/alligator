@@ -9,7 +9,7 @@ import { equalBytes, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { parsePeerId, peerIdEd25519, verifyEd25519, verifyStaticKey, type Identity, type PeerId } from "./identity.ts";
-import { multiaddrComponents } from "./multiaddr.ts";
+import { checkPeerAddr } from "./multiaddr.ts";
 
 /** A record has at most this many addresses. */
 export const MAX_RECORD_ADDRS = 16;
@@ -89,7 +89,7 @@ export function parseAddressRecord(rec: Uint8Array): AddressRecord {
 	for (const a of list) {
 		if (!(a instanceof Uint8Array)) throw bad();
 		try {
-			multiaddrComponents(a);
+			checkPeerAddr(a);
 		} catch {
 			throw bad();
 		}

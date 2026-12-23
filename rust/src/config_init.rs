@@ -5,6 +5,9 @@ use crate::config::{
     MAX_SCOPE_ENTRIES, MAX_TRUSTED_PROXIES, MAX_WS_ORIGINS, TOP_KEYS,
 };
 use crate::config_check::check_node_config;
+use crate::config_dht::{
+    DHT_MODES, DHT_SCOPES, MAX_DHT_BOOTSTRAP, MAX_DHT_PATHS, MAX_DHT_PER_SUBNET,
+};
 use crate::peers::MAX_NAMED_PEERS;
 use serde_json::{Map, Value as J, json};
 
@@ -139,11 +142,20 @@ pub fn node_config_schema() -> J {
             "keep": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_KEEP, "uniqueItems": true, "default": [], "description": "peers kept connected all the time, each a peer ID or a ticket alg1… (its addresses are used for every connection to it); not the own peer ID"}}});
     let peers_schema = json!({"type": "object", "maxProperties": MAX_NAMED_PEERS, "propertyNames": {"pattern": "^[A-Za-z0-9._-]{1,64}$"}, "additionalProperties": {"type": "string", "minLength": 1}, "default": {},
         "description": "other nodes by name, each a peer ID or a ticket alg1… (its addresses are used for every connection to it); entered by alligator allow, read with named_peer; not the own peer ID"});
+    let dht_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "the own DHT of the network: true (all defaults), false or an object, which means on; not with metadata 2. So far the key is only read and checked, the node does not open a DHT yet",
+        "properties": {"mode": {"enum": DHT_MODES, "default": "auto", "description": "auto: server while reachable from outside, otherwise client"},
+            "port": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535, "default": null, "description": "UDP port of a server; null = the number of the first TCP address in listen"},
+            "bootstrap": {"type": "array", "items": {"type": "string", "pattern": "/udp/"}, "maxItems": MAX_DHT_BOOTSTRAP, "uniqueItems": true, "default": [], "description": "start contacts: /ip4/<ip>/udp/<port>, optionally /alg-dht/<peer-id>"},
+            "scope": {"enum": DHT_SCOPES, "default": "public", "description": "lan: also private addresses, for networks that are private as a whole"},
+            "verify": {"type": "boolean", "default": false, "description": "only contacts that have shown a valid token"},
+            "paths": {"type": "integer", "minimum": 1, "maximum": MAX_DHT_PATHS, "default": 1, "description": "separate paths of every search"},
+            "perSubnet": {"type": "integer", "minimum": 0, "maximum": MAX_DHT_PER_SUBNET, "default": 2, "description": "contacts per /24 (IPv4) or /48 (IPv6) and bucket; 0 = no limit"}}});
     // added on their own: one json! with all keys exceeds the macro recursion limit
     if let Some(o) = properties.as_object_mut() {
         o.insert("mdns".into(), mdns_schema);
         o.insert("connect".into(), connect_schema);
         o.insert("peers".into(), peers_schema);
+        o.insert("dht".into(), dht_schema);
         o.insert("ws".into(), ws_schema);
         o.insert("proxy".into(), proxy_schema);
     }

@@ -1,4 +1,4 @@
-//! Key blinding of the own DHT against vectors/dht-blind.json (SPEC 2, PLANUNG DH7).
+//! Key blinding of the own DHT against vectors/dht-blind.json (SPEC 2.1, PLANUNG DH7).
 use alligator::*;
 use serde_json::Value as J;
 

@@ -9,6 +9,8 @@
 //! receiver ignores content and length of `pad`).
 
 use alligator::*;
+use chacha20poly1305::aead::{Aead, Payload};
+use chacha20poly1305::{ChaCha20Poly1305, KeyInit};
 use serde_json::Value as J;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -204,6 +206,69 @@ fn fuzz_peer_id() {
     });
 }
 
+#[test]
+fn fuzz_multiaddr() {
+    let seeds = vector_hex("multiaddr.json", "hex", &["valid", "invalid_bytes"]);
+    fuzz("multiaddr", &seeds, |b, _| {
+        let s = multiaddr_text(b).ok()?;
+        Some(parse_multiaddr(&s).expect("text form does not round-trip"))
+    });
+}
+
+fn encode_dht_message(m: &DhtMessage) -> Vec<u8> {
+    match m {
+        DhtMessage::Request(r) => encode_dht_request(r),
+        DhtMessage::Answer(a) => encode_dht_answer(a),
+    }
+    .expect("accepted, but not encodable")
+}
+
+fn dht_seeds() -> Vec<Vec<u8>> {
+    let lists = ["messages", "bad_signatures", "bad_messages"];
+    vector_hex("dht.json", "hex", &lists)
+}
+
+#[test]
+fn fuzz_dht_message() {
+    fuzz("DHT message", &dht_seeds(), |b, _| {
+        let m = decode_dht_message(b).ok()?;
+        seal_dht_packet(&[3; 32], b, &[0; 12]).expect("accepted, but fits into no packet");
+        Some(encode_dht_message(&m))
+    });
+}
+
+#[test]
+fn fuzz_dht_entry() {
+    let seeds = vector_hex("dht.json", "hex", &["entries", "opened", "bad_entries"]);
+    fuzz("DHT entry", &seeds, |b, _| {
+        Some(encode_dht_entry(&decode_dht_entry(b).ok()?))
+    });
+}
+
+/// What a packet carries: length, message and zero bytes up to one of the three sizes. Without
+/// the key nobody gets this far, but the other nodes of the network do.
+#[test]
+fn fuzz_dht_packet() {
+    let with_len = |b: Vec<u8>| [&(b.len() as u16).to_be_bytes()[..], &b].concat();
+    let seeds: Vec<Vec<u8>> = dht_seeds().into_iter().map(with_len).collect();
+    let (key, nonce) = ([3; 32], [0; 12]);
+    fuzz("DHT packet", &seeds, |b, x| {
+        let mut plain = vec![0; [256, 416, 1232][x as usize % 3] - 28];
+        plain.get_mut(..b.len())?.copy_from_slice(b);
+        let payload = Payload {
+            msg: &plain,
+            aad: b"alligator/2 dht",
+        };
+        let sealed = ChaCha20Poly1305::new(&key.into())
+            .encrypt(&nonce.into(), payload)
+            .unwrap();
+        let p = [&nonce[..], &sealed].concat();
+        let m = open_dht_packet(&key, &p).ok()?;
+        assert_eq!(seal_dht_packet(&key, &m, &nonce), Ok(p));
+        Some(b.to_vec())
+    });
+}
+
 /// Event sequences on the state machine (Appendix E). Invariants as in Go and TS: never more
 /// ITEMs accepted than credits granted, never more sent than credits available, CLOSED
 /// stays CLOSED, all frames with the call's ID, receive window ≤ 16.
@@ -310,7 +375,15 @@ fn fuzz_corpus_from_go() {
     );
     let doc: J = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
     let mut n = 0;
-    for target in ["value", "frames", "manifest", "hello", "multiaddr"] {
+    for target in [
+        "value",
+        "frames",
+        "manifest",
+        "hello",
+        "multiaddr",
+        "dht_message",
+        "dht_entry",
+    ] {
         for e in doc[target].as_array().unwrap() {
             let b = hex::decode(e["hex"].as_str().unwrap()).unwrap();
             let re: Option<Vec<u8>> = match target {
@@ -319,6 +392,8 @@ fn fuzz_corpus_from_go() {
                 "manifest" => decode_manifest(&b)
                     .ok()
                     .map(|m| encode_manifest(&m).unwrap()),
+                "dht_message" => decode_dht_message(&b).ok().map(|m| encode_dht_message(&m)),
+                "dht_entry" => decode_dht_entry(&b).ok().map(|e| encode_dht_entry(&e)),
                 "multiaddr" => multiaddr_text(&b).ok().map(|s| {
                     assert_eq!(s, e["text"].as_str().unwrap(), "multiaddr {}", e["hex"]);
                     parse_multiaddr(&s).unwrap()

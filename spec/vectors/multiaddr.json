@@ -158,6 +158,26 @@
       "text": "/unix/tmp/x/ws",
       "hex": "9003092f746d702f782f7773",
       "dial": "unix /tmp/x/ws"
+    },
+    {
+      "text": "/ip4/203.0.113.7/udp/4100",
+      "hex": "04cb00710791021004",
+      "dial": ""
+    },
+    {
+      "text": "/ip6/2001:db8::7/udp/65535",
+      "hex": "2920010db80000000000000000000000079102ffff",
+      "dial": ""
+    },
+    {
+      "text": "/dns/dht.example.org/udp/4100/alg-dht/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa",
+      "hex": "350f6468742e6578616d706c652e6f7267910210048480c00122ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "dial": ""
+    },
+    {
+      "text": "/ip4/203.0.113.7/udp/4100/alg-dht/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa",
+      "hex": "04cb007107910210048480c00122ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+      "dial": ""
     }
   ],
   "aliases": [
@@ -240,8 +260,56 @@
       "reason": "empty value"
     },
     {
-      "text": "/udp/1",
+      "text": "/sctp/1",
       "reason": "unknown protocol"
+    },
+    {
+      "text": "/ip4/1.2.3.4/udp",
+      "reason": "value missing"
+    },
+    {
+      "text": "/udp/65536",
+      "reason": "port too large"
+    },
+    {
+      "text": "/udp/080",
+      "reason": "leading zero"
+    },
+    {
+      "text": "/ip4/1.2.3.4/udp/1/ws",
+      "reason": "ws not after tcp or tls"
+    },
+    {
+      "text": "/ip4/1.2.3.4/udp/1/tls/ws",
+      "reason": "tls not after tcp"
+    },
+    {
+      "text": "/alg-dht/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa",
+      "reason": "alg-dht alone"
+    },
+    {
+      "text": "/ip4/1.2.3.4/alg-dht/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa",
+      "reason": "alg-dht not after udp"
+    },
+    {
+      "text": "/ip4/1.2.3.4/tcp/1/alg-dht/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa",
+      "reason": "alg-dht not after udp"
+    },
+    {
+      "text": "/ip4/1.2.3.4/udp/1/alg-dht",
+      "reason": "alg-dht without value"
+    },
+    {
+      "text": "/ip4/1.2.3.4/udp/1/alg-dht/bnotapeerid",
+      "reason": "not a peer ID"
+    },
+    {
+      "text": "/ip4/1.2.3.4/udp/1/alg-dht/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa/udp/2",
+      "reason": "alg-dht not at the end"
+    },
+    {
+      "text": "/ip4/1.2.3.4/udp/1/alg-dht/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa/alg-dht/b5uaqhiihx7z44ef6dvyn2ghhjpajsz7e2yyjxjinl4o5zbtecjktdoa",
+      "reason": "alg-dht twice"
     },
     {
       "text": "/IP4/1.2.3.4",
@@ -471,7 +539,7 @@
     },
     {
       "hex": "21",
-      "reason": "unknown code 0x21 (udp)"
+      "reason": "unknown code 0x21"
     },
     {
       "hex": "350568616c6c",
@@ -511,7 +579,27 @@
     },
     {
       "hex": "83807a00",
+      "reason": "unknown code 0x1e8003"
+    },
+    {
+      "hex": "8380c00100",
       "reason": "alg-relay: empty peer ID"
+    },
+    {
+      "hex": "910210",
+      "reason": "udp truncated"
+    },
+    {
+      "hex": "047f00000191020fa58480c00100",
+      "reason": "alg-dht: empty peer ID"
+    },
+    {
+      "hex": "047f0000018480c00122ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394",
+      "reason": "alg-dht not after udp"
+    },
+    {
+      "hex": "047f00000191020fa58480c00122ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b39491020fa5",
+      "reason": "alg-dht not at the end"
     },
     {
       "hex": "04060400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000040000000004000000000400000000",

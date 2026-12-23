@@ -76,6 +76,10 @@ func multiaddrVectors(relay string) multiaddrFile {
 		"/dns/relay.example.org/tcp/443/tls/ws/alg-relay/" + relay,
 		"/ip4/192.0.2.1/tcp/80/ws/http-path/relay/alg-relay/" + relay,
 		"/unix/tmp/x/ws",
+		"/ip4/203.0.113.7/udp/4100",
+		"/ip6/2001:db8::7/udp/65535",
+		"/dns/dht.example.org/udp/4100/alg-dht/" + relay,
+		"/ip4/203.0.113.7/udp/4100/alg-dht/" + relay,
 	} {
 		b, err := alligator.ParseMultiaddr(t)
 		must(err)
@@ -125,7 +129,19 @@ func multiaddrVectors(relay string) multiaddrFile {
 		{"/ip4", "value missing"},
 		{"/ip4/1.2.3.4/tcp", "value missing"},
 		{"/ip4//tcp/1", "empty value"},
-		{"/udp/1", "unknown protocol"},
+		{"/sctp/1", "unknown protocol"},
+		{"/ip4/1.2.3.4/udp", "value missing"},
+		{"/udp/65536", "port too large"},
+		{"/udp/080", "leading zero"},
+		{"/ip4/1.2.3.4/udp/1/ws", "ws not after tcp or tls"},
+		{"/ip4/1.2.3.4/udp/1/tls/ws", "tls not after tcp"},
+		{"/alg-dht/" + relay, "alg-dht alone"},
+		{"/ip4/1.2.3.4/alg-dht/" + relay, "alg-dht not after udp"},
+		{"/ip4/1.2.3.4/tcp/1/alg-dht/" + relay, "alg-dht not after udp"},
+		{"/ip4/1.2.3.4/udp/1/alg-dht", "alg-dht without value"},
+		{"/ip4/1.2.3.4/udp/1/alg-dht/bnotapeerid", "not a peer ID"},
+		{"/ip4/1.2.3.4/udp/1/alg-dht/" + relay + "/udp/2", "alg-dht not at the end"},
+		{"/ip4/1.2.3.4/udp/1/alg-dht/" + relay + "/alg-dht/" + relay, "alg-dht twice"},
 		{"/IP4/1.2.3.4", "upper case in the name"},
 		{"/ip4/1.2.3", "three octets"},
 		{"/ip4/1.2.3.4.5", "five octets"},
@@ -182,6 +198,7 @@ func multiaddrVectors(relay string) multiaddrFile {
 		f.InvalidTexts = append(f.InvalidTexts, maInvalidText{x[0], x[1]})
 	}
 	unix := "8003" // varint 0x0190
+	classicID := hex.EncodeToString([]byte(dhtIdentity(2, alligator.ProfileClassic).PeerID))
 	for _, x := range [][2]string{
 		{"", "empty"},
 		{"04010203", "ip4 truncated"},
@@ -190,7 +207,7 @@ func multiaddrVectors(relay string) multiaddrFile {
 		{"8000", "varint not minimal"},
 		{"84000100000001", "code 0x04 not minimal"},
 		{"80", "varint truncated"},
-		{"21", "unknown code 0x21 (udp)"},
+		{"21", "unknown code 0x21"},
 		{"350568616c6c", "dns: length larger than rest"},
 		{"3500", "dns: empty name"},
 		{"350261 20", "dns: space"},
@@ -200,7 +217,12 @@ func multiaddrVectors(relay string) multiaddrFile {
 		{unix + "022fff", "unix: not UTF-8"},
 		{unix + "032f6100", "unix: NUL in path"},
 		{unix + "022f61" + "0406", "unix not at the end"},
-		{"83807a" + "00", "alg-relay: empty peer ID"},
+		{"83807a" + "00", "unknown code 0x1e8003"},
+		{"8380c001" + "00", "alg-relay: empty peer ID"},
+		{"9102" + "10", "udp truncated"},
+		{"047f000001" + "91020fa5" + "8480c001" + "00", "alg-dht: empty peer ID"},
+		{"047f000001" + "8480c001" + "22" + classicID, "alg-dht not after udp"},
+		{"047f000001" + "91020fa5" + "8480c001" + "22" + classicID + "91020fa5", "alg-dht not at the end"},
 		{"0406" + strings.Repeat("0400000000", 103), "longer than 512 bytes"},
 		{"047f000001060fa5" + "de03", "wss (0x01de) is unknown in binary"},
 		{"047f000001060fa5" + "c003", "tls without ws"},

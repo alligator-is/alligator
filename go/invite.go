@@ -178,7 +178,7 @@ func ParseInvite(s string) (Invite, error) {
 		if !ok {
 			return Invite{}, ErrInvite
 		}
-		if _, err := MultiaddrComponents(b); err != nil {
+		if err := CheckPeerAddr(b); err != nil {
 			return Invite{}, ErrInvite
 		}
 		inv.Addrs[i] = b

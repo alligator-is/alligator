@@ -321,6 +321,10 @@ func main() {
 	dbout, err := json.MarshalIndent(dbf, "", "  ")
 	must(err)
 	must(os.WriteFile(filepath.Join(dir, "dht-blind.json"), append(dbout, '\n'), 0o644))
+
+	dhtout, err := json.MarshalIndent(dhtVectors(), "", "  ")
+	must(err)
+	must(os.WriteFile(filepath.Join(dir, "dht.json"), append(dhtout, '\n'), 0o644))
 	fmt.Println("vectors/dht-blind.json:", len(dbf.Valid), "valid,", len(dbf.Factors), "factors,", len(dbf.RejectedKeys), "rejected keys,", len(dbf.BadSignatures), "bad signatures")
 
 	out, err := json.MarshalIndent(f, "", "  ")
