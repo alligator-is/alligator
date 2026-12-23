@@ -5353,35 +5353,74 @@ Dabei gefunden:
 betreiben können. Eine Firma schreibt ihre API in Rust, eine andere in TypeScript oder Go,
 und beide laufen im selben Netz. Wo eine API läuft, entscheidet jeder selbst.
 
-**Struktur:** Eine API ist ein eigenes Projekt, das Netz ist keines. Jede API ist ein Ordner
-(oder ein Repository) mit allem, was dazugehört; nur Paketdatei und Code hängen von der
-Programmiersprache ab. Mehrere APIs einer Firma sind dieselben Ordner nebeneinander, auch in
-gemischten Sprachen.
+**Begriffe:**
+
+| Name | Bedeutung |
+|---|---|
+| **Netz** | Alle Knoten mit demselben `appKey` und Profil. |
+| **Service** | Ein Projekt mit Code, das Methoden anbietet und auf Servern läuft. Nicht der „Service“ von Kubernetes, der nur eine Netzadresse ist. |
+| **App** | Ein Programm auf den Rechnern der Benutzer, das vor allem andere aufruft (z. B. mit Electron oder Tauri). |
+| **Knoten** | Eine laufende Instanz eines Service oder einer App, mit eigener Peer-ID (Ausnahme: gemeinsamer Schlüssel in Kubernetes, unten). |
+
+**Struktur (Wunsch des Nutzers, 2026-12-23):** Ein Ordner für das Netz, darin je Service und
+App ein eigenes Projekt in seiner Programmiersprache. Jedes läuft für sich und wird dorthin
+gebracht, wo man will.
 
 ```text
-image-resize/
-  Cargo.toml | package.json | go.mod
-  src/main.rs | main.ts | main.go
-  node/
-    node.json, access.datalog
-    node.seed        geheim, nicht im Repository
-  Dockerfile         nur ein Angebot
+meinnetz/                    alligator new meinnetz
+  net.json                   gemeinsam: appKey, profile, öffentliche Root-IDs
+  meinnetz.root              geheim, nicht im Repository
   .gitignore, README.md
+  services/
+    bilder/                  alligator new service bilder --lang rust
+      Cargo.toml | package.json | go.mod
+      src/main.rs | main.ts | main.go
+      node/
+        node.json, access.datalog
+        node.seed            geheim, nicht im Repository
+      Dockerfile             nur ein Angebot
+    splat/                   alligator new service splat --lang go
+  apps/
+    desktop/                 alligator new app desktop --lang ts
 ```
 
-Die Dateien des Knotens liegen in `node/`, getrennt vom Code: Der Container bekommt genau
-diesen Ordner als `/node`, das Image enthält nie einen Schlüssel.
-
-Firmen verbinden sich mit Einladungen (2); jede behält ihren eigenen Schlüssel und bestimmt
-selbst, wer ihre API aufrufen darf. Gemeinsam ist nur der `appKey`.
+- **Jeder Service ist vollständig:** `new service` schreibt `appKey`, Profil und Roots aus
+  `net.json` in seine `node.json`. Zur Laufzeit liest niemand `net.json`; auf den Server kommt
+  nur der Ordner des Service. Er kann auch ein eigenes Repository sein.
+- **Die Dateien des Knotens** liegen in `node/`, getrennt vom Code: Der Container bekommt genau
+  diesen Ordner als `/node`, das Image enthält nie einen Schlüssel.
+- **Andere Firmen** haben ihren eigenen Netz-Ordner mit eigenem Root und demselben `appKey`; sie
+  verbinden sich mit Einladungen (2). `new service` geht darum auch ohne Netz-Ordner, mit
+  `--invite` oder `--app-key`.
+- **Apps** haben keinen `node/`-Ordner im Projekt: Jede Installation legt beim ersten Start ihren
+  eigenen Schlüssel im Datenordner des Benutzers an und kommt mit einer Einladung ins Netz.
 
 **Befehle:**
 
 | Befehl | Was er tut |
 |---|---|
-| `alligator new <name> [--lang ts\|rust\|go]` | Legt das Projekt an: Beispielmethode mit Test, Knoten mit freiem Port und `invite.groups`, `access.datalog`, `Dockerfile`, `.gitignore`. Ohne `--lang` fragt er nach der Sprache. |
-| `alligator dev [ordner]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. In einem Ordner mit mehreren APIs startet er alle zusammen, mit dem Namen der API vor jeder Zeile. |
+| `alligator new <netz>` | Legt den Netz-Ordner an: `net.json`, Root, `.gitignore`. |
+| `alligator new service <name> [--lang ts\|rust\|go]` | Legt einen Service an: Beispielmethode mit Test, Knoten mit freiem Port und `invite.groups`, `access.datalog`, `Dockerfile`. Ohne `--lang` fragt er nach der Sprache. |
+| `alligator new app <name> [--lang ts\|rust\|go]` | Legt eine App an: Schlüssel beim ersten Start, Einladung annehmen, ein Aufruf als Beispiel. |
+| `alligator dev [name]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Netz-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. |
 | `alligator types <ticket\|einladung> --lang …` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
+
+**Autoscaling in Kubernetes** (im lokalen Cluster ausprobiert, ein Go-Service, Anzahl von Hand
+geändert, weil dort die Messwerte für den Autoscaler fehlen):
+
+| | A: ein gemeinsamer Schlüssel | B: eigener Schlüssel je Instanz |
+|---|---|---|
+| Aufbau | Deployment, `node.seed` als Secret, davor ein Kubernetes-Service | StatefulSet mit einem Volume je Instanz; der Schlüssel entsteht beim ersten Start |
+| Nach außen | ein Knoten mit einer Peer-ID und einer Adresse | je Instanz eine Peer-ID; nach 3 → 1 → 3 dieselben wie vorher |
+| Verteilung | je Verbindung durch Kubernetes: 16 Aufrufe auf 4 Instanzen 5/5/4/2 | je Aufruf durch die Lastverteilung (13.5) |
+| Neue Instanz finden | nicht nötig | der Aufrufer muss sie kennen; von selbst erst mit der DHT (4d.7) |
+| Grenzen | Ein Aufrufer mit einer Verbindung bleibt bei einer Instanz. Einladungen und Änderungen über die Admin-API gelten nur in der Instanz, die sie bekam; Konfiguration und Widerrufe kommen über ConfigMap an alle. | Der Autoscaler legt je Instanz ein Volume an; Entfernen gibt es nicht frei. |
+
+Vorschlag: A für Services ohne eigenen Zustand (Bilder verkleinern, umwandeln, rechnen), B, wenn
+jede Instanz eigene Daten oder besondere Ausstattung hat. In beiden Fällen vertrauen alle
+Instanzen demselben Root, damit ein Token für alle gilt.
+Nicht ausprobiert: der Autoscaler selbst, die Lastverteilung über die Instanzen von B, mehrere
+Rechner im Cluster und eine App mit Electron.
 
 **Abhängigkeiten:** `new` prüft, ob das Werkzeug der Sprache da und neu genug ist, und sagt
 sonst, was zu installieren ist. Er installiert nichts selbst.
@@ -5396,7 +5435,7 @@ Mit Docker braucht der Server keins davon, weil im Container gebaut wird. Ein fe
 gebautes Programm in Rust oder Go braucht auf dem Server auch ohne Docker kein Werkzeug.
 
 **Nicht dabei:** Verteilen auf Server, Kubernetes, Cloud. Das hängt von der Infrastruktur ab;
-die Anleitung zeigt Docker nur als Beispiel.
+die Anleitung zeigt Docker und Kubernetes nur als Beispiel.
 
 **Ausprobiert (von Hand, ohne neue Befehle):** Eine Firma mit einer Identität hat mit zwei
 Einladungen eine API in Go und eine in TypeScript aufgerufen, ohne gemeinsamen Root und ohne
@@ -5417,7 +5456,9 @@ unter Linux.
 | PN4 | Ein Knoten hat genau einen `appKey`. Wer in zwei Netzen aufruft, braucht zwei Identitäten. | In den Anleitungen sagen; `new` fragt nach dem Namen des Netzes oder nimmt ihn aus der Einladung. |
 | PN5 | `cargo new` kann im Unterordner ein eigenes Git-Repository anlegen; der Code landet dann nicht im äußeren. | Vorlage selbst schreiben, nicht `cargo new` aufrufen. |
 | PN6 | Im Container muss `listen` auf `0.0.0.0` stehen, auf dem eigenen Rechner reicht `127.0.0.1`; beides aus derselben `node.json` geht nicht. | Vor `new` entscheiden: `new` schreibt `127.0.0.1` und das Dockerfile überschreibt die Adresse, oder eine zweite `node.json` für den Server. |
-| PN7 | **Mehrere Instanzen derselben API** brauchen je einen eigenen `node.seed`, also je einen eigenen Ordner `node/`. Mit `docker compose up --scale` oder mehreren Kopien in Kubernetes teilen sie sich den Ordner und damit die Peer-ID. Einladungen gelten nur für die Instanz, die sie ausgestellt hat. | Klären, wie Instanzen angelegt werden (z. B. ein Befehl für weitere Knoten-Ordner oder ein Seed je Instanz beim ersten Start) und dass alle Instanzen demselben Root der Firma vertrauen, damit ein Token für alle gilt. |
+| PN7 | **Mehrere Instanzen eines Service** auf eigenen Servern brauchen je einen eigenen Ordner `node/` mit eigenem Schlüssel; mit demselben hält ein Aufrufer, der beide direkt erreicht, sie für einen Knoten (5.2). Hinter einer gemeinsamen Adresse (Kubernetes, Fassung A oben) geht ein gemeinsamer Schlüssel. | Ein Befehl für weitere Knoten-Ordner eines Service; Vorlagen für A und B in der Anleitung. |
+| PN8 | **Grenzen pro IP hinter Proxy oder Kubernetes-Service:** Alle Aufrufer kommen dort oft von einer Adresse. `keyFetchesPerIp` (10 pro Minute) ließ im Test genau 10 Aufrufe zu, danach schloss der Knoten ohne Antwort (Audit `rejected`, `keyFetch`); `alligator node call` ruft den statischen Schlüssel bei jedem Aufruf neu ab und meldet nur „gescheitert: Handshake“. | Der Befehl merkt sich den Schlüssel; Anleitung: Ticket mit `--static-ek` oder höhere `limits` hinter einem Proxy; prüfen, ob der Knoten die echte Adresse erfahren kann (wie `ws.trustedProxies`). |
+| PN9 | **Herunterskalieren:** Ohne Wartezeit bekam 1 von 40 Aufrufen `421`, weil Kubernetes kurz noch an stoppende Instanzen verteilt (die Bibliotheken wiederholen `421` von selbst, der Befehl nicht); mit `preStop` und 8 s Wartezeit 0 von 40. | `preStop` in die Vorlage; der Befehl wiederholt `421` einmal wie `nodeCall`. |
 
 **Reihenfolge:** `new` für alle drei Sprachen, dann `dev`, dann `types`. Die Vorlagen stecken
 im Befehl und kommen aus denselben Dateien wie „Erste Schritte“ der Website; die CI legt je
