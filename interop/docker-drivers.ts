@@ -3,7 +3,6 @@
  * Linux.
  */
 import { spawn, type SpawnOptions } from "node:child_process";
-import { chmodSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +25,8 @@ export function sh(cmd: string, args: string[], opts: SpawnOptions & { input?: s
 /**
  * Builds the drivers `names` as `<name>-go` and `<name>-rust` into the folder `out`: Go here,
  * Rust in `rust:1-alpine` (musl, static; crates from the local Cargo cache, offline). With
- * `release` Rust is built with optimization: for measuring times.
+ * `release` Rust is built with optimization: for measuring times. Under Linux the Rust drivers
+ * belong to root, so nothing here may change them; they are executable already.
  */
 export async function buildDrivers(out: string, names: string[], release = false): Promise<void> {
 	const go = { cwd: root + "go", env: { ...process.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" } };
@@ -34,7 +34,6 @@ export async function buildDrivers(out: string, names: string[], release = false
 		...names.map((n) => sh("go", ["build", "-o", join(out, `${n}-go`), `./cmd/${n}`], go)),
 		sh("docker", ["run", "--rm", "-e", "CARGO_BUILD_JOBS=2", "-v", `${root.replace(/[\\/]$/, "")}:/src:ro`, "-v", `${join(homedir(), ".cargo", "registry")}:/host-cargo:ro`, "-v", "alligator-rust-target:/target", "-v", `${out}:/out`, "rust:1-alpine", "sh", "-ec", rustScript(names, release)]),
 	]);
-	for (const n of names) for (const l of ["go", "rust"]) chmodSync(join(out, `${n}-${l}`), 0o755);
 }
 
 /**
