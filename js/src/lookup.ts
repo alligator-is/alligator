@@ -50,6 +50,11 @@ function dnsScope(name: string): AddrScope {
 	return "public";
 }
 
+/** Kind of an IP address given as 4 or 16 bytes. */
+export function ipScope(ip: Uint8Array): AddrScope {
+	return ip.length === 4 ? ip4Scope(ip) : ip6Scope(ip);
+}
+
 /** Kind of a multiaddr by its first component; `unix` is `local`. */
 export function addrScope(ma: Uint8Array): AddrScope {
 	const [h] = multiaddrComponents(ma);

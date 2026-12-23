@@ -3872,6 +3872,30 @@ weiter nur eigene, Mainline als eigener Schalter, standardmäßig aus), 11.4 (`m
 genutzt“ sagen (20.1, 20.2, 54, 55 U6), mit Verweis auf diesen Abschnitt; ebenso VM15 der Planung
 des Verbindungsmanagers („Keine Mainline-DHT“), die die Hauptsitzung gleichzeitig zusammenführt.
 
+Erledigt 4d.2 (2026-12-23, SPEC 0.122): Routing-Tabelle und Speicher als reine Funktionen in allen drei Sprachen: `js/src/dht-table.ts` und `dht-store.ts`, `go/dht_table.go` und `dht_store.go`, `rust/src/dht_table.rs` und `dht_store.rs`. Sie senden nichts und kennen weder Uhr noch Zufall. Die Tabelle gibt zurück, wen der Knoten als Nächstes mit `ping` fragen soll: `dhtCandidate` (jemand wurde genannt), `dhtAnswered` (hat signiert geantwortet), `dhtFailed` (Frist vorbei), `dhtRemove`; dazu `dhtNearest` und `dhtCloserCount`. Der Speicher hat `dhtStorePut`, `dhtStoreGet` und `dhtStoreSweep`; ob die Signatur stimmt, sagt ihm eine Funktion des Aufrufers. Die Länge der IDs ist die der eigenen ID (32 Byte, für Mainline 20). Vektoren `vectors/dht-table.json`: 49 Folgen mit 1863 Ereignissen, berechnet von einem eigenen Modell (`dht-table.py`), das anders gebaut ist als die drei Umsetzungen. Gegenprobe: 28 absichtlich eingebaute Fehler in TypeScript fielen alle auf, die unveränderte Kopie lief durch. **Der Knoten startet die DHT noch nicht.**
+
+Befunde (Präfix DT):
+
+| Nr. | Befund | Folge |
+|---|---|---|
+| DT1 | DH12 sagt für volle Buckets „antwortet er nicht, nimmt der Kandidat seinen Platz“ und danach „3 Anfragen hintereinander“. Mit nur einer Frage verdrängte jedes verlorene UDP-Paket einen alten Kontakt, und wer Kandidaten schickt, bekäme mit der Zeit die Plätze. | Es gelten immer 3 Fehlversuche. Wartet jemand auf den Platz, fragt der Knoten sofort wieder; die Entscheidung fällt so nach etwa 6 s. |
+| DT2 | Zählte die Vielfalt nur Kontakte, könnte ein einziges /24 alle 4 Ersatzplätze belegen. | Kontakte und Ersatzkandidaten zählen zusammen. |
+| DT3 | Jede Antwort auf `find_*` nennt bis zu 8 Kontakte, in großen Netzen meist unbekannte für schon volle Buckets. | Sind Bucket und Ersatzliste voll, fragt der Knoten Neue nicht; auch hier bleibt, wer zuerst da war. |
+| DT4 | Die Antwort eines Ersatzkandidaten kann Stunden her sein, wenn er nachrückt. | Er rückt an die erste Stelle und wird sofort gefragt. So räumt sich eine Liste mit toten Ersatzkandidaten von selbst auf. |
+| DT5 | **Neue Adresse einer bekannten Peer-ID**: Die Signatur eines `pong` deckt die Adresse des Antwortenden nicht ab. Ein Teilnehmer könnte einen fremden Knoten unter seiner eigenen Adresse nennen, das `ping` durchreichen und danach dessen Anfragen verschlucken. | Die alte Adresse bleibt, solange sie antwortet. Die neue wird nur gemerkt und gilt nach 3 Fehlversuchen der alten. |
+| DT6 | Eine Reihenfolge nach Zeitstempeln bräche, wenn die Uhr zurückspringt. | Die Listen stehen in der Reihenfolge der Antworten; `lastSeen` ist nur Auskunft (für `dht.cache`, DH17). |
+| DT7 | Dieselbe IPv4-Adresse kann als `a.b.c.d` und als `::ffff:a.b.c.d` kommen und umginge so Bereich, Vielfalt und Grenze pro IP. | Überall als IPv4 behandelt, auch im Speicher. |
+| DT8 | Eine Signatur zu prüfen ist die teuerste Prüfung im Speicher. | Sie kommt zuletzt und höchstens einmal. Ein gefälschter Eintrag kann darum auch `old`, `far` oder `full` ergeben; gespeichert wird er nie. |
+| DT9 | Zählte ein erneuerter Eintrag für die neue Quelle, könnte ein Besitzer mit neuer IP an deren Grenze scheitern und seinen alten Record nicht ersetzen. | Eine höhere `seq` geht immer durch und zählt weiter für die erste Quelle. |
+| DT10 | Springt die Uhr zurück, lägen Einträge länger als die 26 h, die 14.3 zusagen soll. | Beim Lesen und Aufräumen fällt auch weg, was mehr als 26 h voraus abläuft. |
+
+Für die nächsten Schritte:
+
+- **4d.3**: Zu einem Kontakt soll höchstens ein `ping` offen sein. Mehrere Antworten nennen oft zugleich denselben Kandidaten, und die Tabelle merkt sich offene Fragen nicht. Auch die 20 `ping` pro Sekunde (DH16) gehören in den UDP-Dienst; fällt dadurch ein `ping` aus, geht in der Tabelle nichts verloren.
+- **4d.3**: Antworten auf `find_*` enthalten keinen TCP-Port (DH10). Ein unbekannter Port (`null`) lässt den bekannten stehen.
+- **4d.4**: Beim Auffrischen den Kontakt fragen, der im Bucket an erster Stelle steht (am längsten ohne Antwort). Sonst fallen tote Kontakte in vollen Buckets kaum auf, weil dort niemand Neues mehr gefragt wird (DT3).
+- **4d.5**: Mit `verify` ruft der Knoten `dhtAnswered` erst nach der Prüfung auf; ein Feld „geprüft bis“ kommt dann dazu.
+
 ### Offene Fragen – Vorschläge übernommen (2026-12-21, „weiter“)
 
 Die Vorschläge gelten als entschieden und stehen schon in den Festlegungen (DH2, DH3, DH7, DH19,

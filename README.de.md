@@ -636,3 +636,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   verloren, die noch über das Relay liefen (alle drei Sprachen). Gemessen vom Lesen der Einladung
   bis zum ersten erlaubten Aufruf: direkt 4–65 ms (`pq` 6–116 ms), über das Relay
   9–89 ms (`pq` 13–156 ms); ohne die Laufzeit echter Netze. SPEC 0.116.
+- Eigene DHT, Tabelle und Speicher (Schritt 4d.2): Ein Knoten soll jeden anderen seines Netzes nur mit
+  der Peer-ID finden. Dafür gibt es jetzt in allen drei Sprachen die Tabelle der bekannten Knoten und
+  den Speicher für fremde Einträge, als reine Funktionen ohne Netz. Alte Kontakte bleiben, solange sie
+  antworten, und aus einem Subnetz kommen höchstens zwei in einen Bucket. 49 gemeinsame Testfälle
+  (`spec/vectors/dht-table.json`) prüfen das. Der Knoten startet die DHT noch nicht. SPEC 0.122.
