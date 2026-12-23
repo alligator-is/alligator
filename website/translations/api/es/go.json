@@ -481,6 +481,7 @@
 	"32cefea76c20bce8": "Invite es el contenido de una invitación.",
 	"36929cc654047876": "InviteText crea la forma textual; las reglas son las mismas que al leer, y el texto\ntiene como máximo MaxInviteChars caracteres.",
 	"2e74ed6a7cec7df2": "FitInvite toma las direcciones candidatas en su orden mientras la invitación no supere\nMaxInviteChars y devuelve el texto y las direcciones tomadas. Una invitación demasiado\nlarga incluso sin direcciones (por ejemplo a causa de net) es un error; nunca se recorta en silencio.",
+	"70ad28e51a3d712c": "OmittedAddrs son las direcciones candidatas que no están en el texto de la invitación, en su orden; nil si están todas.",
 	"28f2771bbe09e20e": "InviteLink es la forma de enlace de una invitación para el comando y la app.",
 	"f9bd09e5fcbb3f8d": "ParseInvite lee una invitación estrictamente, también desde un enlace: prefijo, base32 sin\npadding y con bits de relleno a cero, CBOR determinista, un ticket formado exactamente por un peer ID y\ncomo máximo 16 multiaddr válidas (sin static-ek), un código de 16 bytes, expires y flags hasta\n2^53 − 1, net de 1 a 256 bytes, como máximo 1024 bytes de CBOR. Aquí no se comprueba la caducidad.",
 	"66c302bef5d97238": "InviteCodeHash es la única forma del código que conserva el nodo que invita:\nBLAKE2s-256(key = code, \"alligator/2 invite\").",

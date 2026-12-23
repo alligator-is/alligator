@@ -1,10 +1,12 @@
 package alligator
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"golang.org/x/crypto/blake2s"
@@ -111,6 +113,22 @@ func FitInvite(inv Invite, candidates [][]byte) (string, [][]byte, error) {
 		inv, s = next, t
 	}
 	return s, inv.Addrs, nil
+}
+
+// OmittedAddrs are the candidate addresses that are not in the invite text, in their order
+// (PLANUNG RF19); nil if all are in it.
+func OmittedAddrs(text string, candidates [][]byte) ([][]byte, error) {
+	inv, err := ParseInvite(text)
+	if err != nil {
+		return nil, err
+	}
+	var out [][]byte
+	for _, c := range candidates {
+		if !slices.ContainsFunc(inv.Addrs, func(a []byte) bool { return bytes.Equal(a, c) }) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 // InviteLink is the link form of an invite for the command and the app (EL8).

@@ -9,8 +9,9 @@ import { equalBytes } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { isUint, type Value } from "./cbor.ts";
 import { parsePeerId } from "./identity.ts";
-import { inviteSasText } from "./invite.ts";
+import { inviteSasText, omittedAddrs } from "./invite.ts";
 import { KIND } from "./manifest.ts";
+import { multiaddrText } from "./multiaddr.ts";
 import type { NodeSetup } from "./node.ts";
 import { callError, type ServiceMethod } from "./rpc.ts";
 import { INVITE_DIR } from "./invites.ts";
@@ -129,8 +130,10 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 		}),
 		method("admin.invites.create", ids.create, 1, "[{groups, ? uses, ? expiresS, ? validS, …}]", (a) => {
 			const c = inviteCreateArg(a[0]);
-			const { record, text } = createInvite(dir, n.invite, n.identity.peerId, n.handshake.appKey, inviteCandidates(s), c, nowS());
-			return { id: inviteRecordId(record), text, expires: record.expires };
+			const candidates = inviteCandidates(s);
+			const { record, text } = createInvite(dir, n.invite, n.identity.peerId, n.handshake.appKey, candidates, c, nowS());
+			const omitted = omittedAddrs(text, candidates).map(multiaddrText);
+			return { id: inviteRecordId(record), text, expires: record.expires, ...(omitted.length ? { omitted } : {}) };
 		}),
 		method("admin.invites.remove", ids.remove, 1, "[id]", (a) => {
 			const r = recordArg(dir, a[0]);

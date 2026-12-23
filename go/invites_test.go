@@ -2,6 +2,7 @@ package alligator
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -193,6 +194,9 @@ func TestInvitesAdmin(t *testing.T) {
 	if inv.PeerID != w.n.Identity.PeerID || inv.Flags != InviteConfirm || inv.Net != "" || len(inv.Addrs) != 1 || InviteID(inv.Code) != res["id"] {
 		t.Fatalf("%+v", inv)
 	}
+	if o, has := res["omitted"]; has {
+		t.Fatal("every address is in it", o)
+	}
 	if exp := res["expires"].(uint64); exp != inv.Expires || exp < uint64(time.Now().Unix())+DefaultInviteExpiresS-5 {
 		t.Fatal(exp)
 	}
@@ -293,5 +297,72 @@ func TestInvitesOff(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, InviteDir)); err == nil {
 		t.Fatal("invites/ without invite")
+	}
+}
+
+// An invitation names the addresses that do not fit (RF19).
+func TestInviteOmitted(t *testing.T) {
+	const direct = "/ip4/203.0.113.5/tcp/4001"
+	for _, profile := range []Profile{ProfileClassic, ProfilePQ} {
+		name := profileText(profile)
+		dir := nodeDir(t, `, "invite": {"groups": ["chat"]}`, "")
+		file := filepath.Join(dir, "node.json")
+		b, _ := os.ReadFile(file)
+		text := strings.Replace(strings.Replace(string(b), `"classic"`, `"`+name+`"`, 1), `"test"`, `"alligator-test"`, 1)
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := LoadNodeConfig(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := NodeFromConfig(cfg, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := NewAdmin(n.Identity.PeerID, profile, 0, nil, time.Now())
+		id, err := NewIdentity(seedOf(8), profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		relay := "/ip4/203.0.113.10/tcp/4100/alg-relay/" + PeerIDText(id.PeerID)
+		s.SetRelays([]string{relay})
+		s.SetReserved(0, true)
+		s.SetReach(ReachPrivate, [][]byte{mustMa(t, direct), mustMa(t, relay)})
+		methods := AdminInviteMethods(n, s, AdminInviteIDs, nil)
+		create := methods[slices.IndexFunc(methods, func(m ServiceMethod) bool { return m.Name == "admin.invites.create" })]
+		check := func(option string, in, omitted []any) {
+			t.Helper()
+			arg := map[any]any{"groups": []any{"chat"}}
+			if option != "" {
+				arg[option] = true
+			}
+			v, err := create.Handler(context.Background(), Request{Args: []any{arg}})
+			if err != nil {
+				t.Fatal(name, option, err)
+			}
+			res := v.(map[string]any)
+			inv, err := ParseInvite(res["text"].(string))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, _ := res["omitted"].([]any)
+			if !slices.Equal(multiaddrTexts(inv.Addrs), in) || !slices.Equal(out, omitted) {
+				t.Fatalf("%s %q: in %v, omitted %v", name, option, multiaddrTexts(inv.Addrs), out)
+			}
+		}
+		if profile == ProfilePQ {
+			// with the app key there is no room for the relay, without it only for the relay
+			check("", []any{relay}, []any{direct})
+			check("net", []any{direct}, []any{relay})
+			check("device", []any{direct}, []any{relay})
+		} else {
+			for _, option := range []string{"", "net", "device"} {
+				check(option, []any{relay, direct}, nil)
+			}
+		}
+		s.SetRelays(nil)
+		s.SetReach(ReachPublic, [][]byte{mustMa(t, direct)})
+		check("net", []any{direct}, nil)
 	}
 }

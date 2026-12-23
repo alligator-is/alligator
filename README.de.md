@@ -675,3 +675,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Kombinationen auf Loopback. Suchen und Veröffentlichen fehlen noch (4d.4). SPEC 0.126.
 - mDNS bei mehreren TCP-Adressen: Ein Knoten in TypeScript nannte im LAN die letzte Adresse aus `listen`,
   Go und Rust die erste. Jetzt nennen alle drei die erste. SPEC 0.126.
+- Warnung bei fehlender Adresse (RF19): Eine Einladung hat höchstens 300 Zeichen. Im Profil `pq` ist
+  neben dem App-Key (`--net`, `--device`) meist kein Platz für die Adresse des Relays. Der Knoten nennt
+  jetzt, was er weggelassen hat, und Befehl und App sagen, was das heißt und was hilft. Eigene Geräte
+  lassen sich über ein Relay noch nicht hinzufügen. SPEC 0.127.

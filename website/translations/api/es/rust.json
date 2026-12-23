@@ -482,6 +482,7 @@
 	"71208a6fe54dbb97": "Invitación no válida, o una por encima de `MAX_INVITE_CHARS` al crearla.",
 	"d35473bfdec0249a": "Forma de texto de una invitación; las reglas son las mismas que para la lectura, y el texto\ntiene como máximo `MAX_INVITE_CHARS` caracteres.",
 	"78ea61d6c79c5468": "Toma las direcciones candidatas en su orden mientras la invitación no supere\n`MAX_INVITE_CHARS`; devuelve el texto y las direcciones tomadas. Una invitación que es\ndemasiado larga incluso sin direcciones (por ejemplo a causa de net) es un error, nunca se\nrecorta en silencio.",
+	"3feecdd05fa15af8": "Las direcciones candidatas que no están en el texto `text` de la invitación, en su orden.",
 	"8bc7a8afa7794efa": "Forma de enlace de una invitación para el comando y la aplicación.",
 	"b7d34f8d61bf6d4e": "Lee una invitación de forma estricta, también a partir de un enlace: prefijo, base32 sin\nrelleno y con bits de relleno a cero, CBOR determinista, un ticket formado exactamente por peer\nID y como máximo 16 multiaddrs válidas (sin static-ek), un código de 16 bytes, expires y flags\nhasta 2^53 − 1, net de 1 a 256 bytes, como máximo 1024 bytes de CBOR. La caducidad no se\ncomprueba aquí.",
 	"d8e95d6dd8d51b58": "La única forma del código que conserva el nodo que invita:\nBLAKE2s-256(key = code, \"alligator/2 invite\").",

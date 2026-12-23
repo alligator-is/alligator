@@ -548,7 +548,8 @@ pub fn admin_describe(name: &str) -> Option<Value> {
                 "net": {"t": "bool", "opt": true},
                 "anywhere": {"t": "bool", "opt": true},
                 "label": {"t": "str", "max": MAX_INVITE_LABEL, "opt": true}}, "desc": "invitation"})]),
-            "result": {"t": "struct", "fields": {"id": {"t": "str"}, "text": {"t": "str"}, "expires": {"t": "uint"}}}})
+            "result": {"t": "struct", "fields": {"id": {"t": "str"}, "text": {"t": "str"}, "expires": {"t": "uint"},
+                "omitted": {"t": "array", "items": {"t": "str"}, "opt": true}}}})
         }
         "admin.invites.remove" => json!({"desc": "remove an open invitation",
             "args": tuple(vec![str_("id")]), "result": nul}),

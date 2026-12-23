@@ -56,7 +56,7 @@ var AdminDescribe = map[string]map[string]any{
 		"anywhere": sm{"t": "bool", "opt": true},
 		"label":    sm{"t": "str", "max": MaxInviteLabel, "opt": true},
 	}, "desc": "invitation"}),
-		"result": sm{"t": "struct", "fields": sm{"id": sm{"t": "str"}, "text": sm{"t": "str"}, "expires": sm{"t": "uint"}}}},
+		"result": sm{"t": "struct", "fields": sm{"id": sm{"t": "str"}, "text": sm{"t": "str"}, "expires": sm{"t": "uint"}, "omitted": sm{"t": "array", "items": sm{"t": "str"}, "opt": true}}}},
 	"admin.invites.remove": {"desc": "remove an open invitation", "args": tupleS(strS("id")), "result": nullS},
 	"admin.invites.revoke": {"desc": "revoke the tokens of an invitation, of all or one peer",
 		"args": tupleS(strS("id"), sm{"t": "bytes", "opt": true, "desc": "peer-id"}), "result": sm{"t": "uint"}},

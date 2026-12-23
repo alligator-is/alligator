@@ -482,6 +482,7 @@
 	"71208a6fe54dbb97": "Ungültige Einladung, oder beim Erzeugen eine über `MAX_INVITE_CHARS`.",
 	"d35473bfdec0249a": "Textform einer Einladung; die Regeln sind dieselben wie beim Lesen, und der Text hat\nhöchstens `MAX_INVITE_CHARS` Zeichen.",
 	"78ea61d6c79c5468": "Nimmt die Kandidatenadressen in ihrer Reihenfolge, solange die Einladung innerhalb von\n`MAX_INVITE_CHARS` bleibt; gibt den Text und die genommenen Adressen zurück. Eine Einladung,\ndie schon ohne Adressen zu lang ist (zum Beispiel wegen net), ist ein Fehler und wird nie\nstillschweigend gekürzt.",
+	"3feecdd05fa15af8": "Die Kandidaten-Adressen, die nicht im Einladungstext `text` stehen, in ihrer Reihenfolge.",
 	"8bc7a8afa7794efa": "Linkform einer Einladung für den Befehl und die App.",
 	"b7d34f8d61bf6d4e": "Liest eine Einladung streng, auch aus einem Link: Präfix, base32 ohne Padding und mit\nFüllbits null, deterministisches CBOR, ein Ticket aus genau Peer-ID und höchstens 16\ngültigen Multiaddrs (kein static-ek), ein Code von 16 Byte, expires und flags bis 2^53 − 1,\nnet 1 bis 256 Byte, höchstens 1024 Byte CBOR. Der Ablauf wird hier nicht geprüft.",
 	"d8e95d6dd8d51b58": "Die einzige Form des Codes, die der einladende Knoten behält:\nBLAKE2s-256(key = code, \"alligator/2 invite\").",

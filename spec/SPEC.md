@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.126)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.127)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -308,7 +308,9 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     der Reihenfolge der Kandidaten hinein, solange es passt; eine zu lange wird
     übersprungen. Passt die Einladung schon ohne Adressen nicht (z. B. wegen `net`), ist
     das ein Fehler, keine Kürzung. Seed 1: `classic` nur Peer-ID 104 Zeichen, mit Relay
-    182; `pq` nur Peer-ID 158, mit IPv4 172, mit Relay (Relay im Profil `pq`) 291.
+    182; `pq` nur Peer-ID 158, mit IPv4 172, mit Relay (Relay im Profil `pq`) 291. Mit
+    `net` oder `device` ist in `pq` darum meist kein Platz für ein Relay (mit
+    IPv4 ab einem `appKey` von 6 Zeichen).
   - **Link**: Eine Anwendung setzt ein eigenes Präfix davor (`meinchat://invite/ali1…`);
     Befehl und App nutzen `alligator://invite/ali1…`. In einer `http(s)`-URL steht die
     Einladung nur im Fragment nach `#`, nie im Pfad oder in der Abfrage (die gingen an
@@ -337,8 +339,11 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     Relays mit gehaltener Reservierung (13.3), dann die Adressen des eigenen Records, dann
     die gebundenen Listen-Adressen außer `0.0.0.0` und `::` (seit 0.107; ein Knoten im LAN
     oder auf 127.0.0.1 ohne `announce` hat sonst keine), ohne doppelte, so viele wie in
-    300 Zeichen passen. `device` setzt auch `mutual`; mit `net` oder `device`
-    steht der `appKey` darin.
+    300 Zeichen passen. Die übrigen nennt der Knoten in der Antwort (`omitted`, seit 0.127).
+    Werkzeuge SOLLEN warnen, wenn dadurch kein Relay oder gar keine Adresse darin steht:
+    Hinter einem Router ist die Einladung dann von außen nicht einzulösen. Warnungen und Logs
+    enthalten weder die Einladung noch den `appKey`. `device` setzt auch `mutual`; mit
+    `net` oder `device` steht der `appKey` darin.
   - **Datensatz** `invites/<id>` (`invite-record`, Anhang C): `code-hash`, Gruppen,
     übrige Nutzungen, `expires`, `valid-s`, `flags`, `anywhere`, Zeit der Erstellung,
     Notiz und `net` (je `null`, wenn leer) und die Einlösungen; **nie der Code**.
@@ -2801,7 +2806,7 @@ geprüft wird die ganze `node.json` danach (11.4).
 | `admin.revocations.put` | 0 | `[eintrag]` | `null`, wenn neu oder schon bekannt; sonst `ERROR 400` mit Grund (ungültig, unbekannter Root, abgelaufen) |
 | `admin.privacy.export` / `.delete` | 0 | `[peer-id]` | `privacy-export` bzw. `privacy-delete` (Anhang C); Auskunft bzw. Löschung (14.4); eine ungültige Peer-ID gibt `ERROR 400` |
 | `admin.invites.ls` | 0 | `[]` | `[* invite-info]` (Anhang C) nach `id` sortiert, nie der Code; ohne `invite` `[]` (2, seit 0.83) |
-| `admin.invites.create` | 0 | `[invite-create]` (Anhang C) | `{"id", "text", "expires"}`; Fehler `ERROR 400` mit Pfad, z. B. `args[0].groups[1]: scope` für eine Gruppe außerhalb von `invite.groups`; ohne `invite` `ERROR 400` (2, seit 0.83) |
+| `admin.invites.create` | 0 | `[invite-create]` (Anhang C) | `{"id", "text", "expires", ? "omitted"}`; `omitted` (seit 0.127): die Adressen als Text, die nicht in die Einladung passten (2), in der Reihenfolge der Kandidaten; fehlt, wenn alle passen; Fehler `ERROR 400` mit Pfad, z. B. `args[0].groups[1]: scope` für eine Gruppe außerhalb von `invite.groups`; ohne `invite` `ERROR 400` (2, seit 0.83) |
 | `admin.invites.remove` | 0 | `[id]` | `null`; löscht eine offene Einladung; `id` nicht 16 kleine Hex-Zeichen `ERROR 400`, unbekannt `ERROR 404`, mit noch gültigen Tokens einer Einlösung `ERROR 400` (dann Widerruf) |
 | `admin.invites.revoke` | 0 | `[id, ? peer-id]` | `uint`: Zahl der Widerrufseinträge; widerruft die Tokens aller bzw. einer Einlösung und entfernt sie aus dem Datensatz (2, seit 0.84); unbekannt `ERROR 404` `unknown invitation`, Peer ohne Einlösung `ERROR 404` `peer did not redeem this invitation`, ungültige Peer-ID `ERROR 400` |
 | `admin.invites.pending` | 2 | `[live: bool]` | Strom von `invite-pending` (Anhang C), die wartenden Einlösungen (älteste zuerst); mit `live` folgen neue und beendete (mit `end`); Ergebnis die Anzahl (2, seit 0.85) |
@@ -5821,6 +5826,13 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.126 → 0.127 (Weggelassene Adressen einer Einladung, PLANUNG RF19)
+
+- **2, 11.1**: `admin.invites.create` nennt in `omitted` die Adressen, die nicht in die 300 Zeichen
+  passten; Werkzeuge warnen, wenn deshalb das Relay oder jede Adresse fehlt. Vorher erfuhr das
+  niemand: In `pq` passt neben dem `appKey` (`net`, `device`) meist keine Relay-Adresse hinein. Ältere
+  Knoten senden den Schlüssel nicht, und ältere Aufrufer übergehen ihn.
 
 ### 0.125 → 0.126 (UDP-Dienst der DHT, PLANUNG 4d.3)
 

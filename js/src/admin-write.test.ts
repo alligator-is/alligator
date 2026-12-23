@@ -11,12 +11,12 @@ import type { Value } from "./cbor.ts";
 import { checkNodeConfig, loadNodeConfig } from "./config.ts";
 import { INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, inviteCodeHash, inviteId, parseInvite } from "./invite.ts";
 import { adminInviteMethods, INVITE_DIR, INVITE_ROOT_FILE, issueInviteToken } from "./invites.ts";
-import { parseMultiaddr } from "./multiaddr.ts";
-import { createIdentity } from "./identity.ts";
+import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
+import { createIdentity, peerIdText } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createRoot, inspectToken, issueToken, rootIdText, signRevocation, tokenText, type Grant } from "./roots.ts";
-import { closeRpc, CODE, createService, invokeName, isCallError, serveRpc, type RpcConn } from "./rpc.ts";
+import { type Call, closeRpc, CODE, createService, invokeName, isCallError, serveRpc, type RpcConn } from "./rpc.ts";
 import { connectHello } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -320,6 +320,7 @@ test("invitations at A: root, create, ls without code, remove, restart, scope an
 	assert.equal(inv.addrs.length, 1);
 	assert.equal(inviteId(inv.code), res.id);
 	assert.equal(res.expires, inv.expires);
+	assert.ok(!("omitted" in res), "every address is in it");
 	assert.ok(res.expires >= Math.floor(Date.now() / 1000) + 86_400 - 5);
 	// The record contains no code, only its hash
 	const rec = new Uint8Array(readFileSync(join(dir, INVITE_DIR, res.id)));
@@ -375,4 +376,29 @@ test("invitations off: create and root give 400, ls is empty, no invites/", asyn
 	assert.equal(await code(admin, "admin.invites.root", []), CODE.badRequest);
 	assert.deepEqual(await invokeName(admin, "admin.invites.ls", []), []);
 	assert.ok(!existsSync(join(dir, INVITE_DIR)));
+});
+
+test("an invitation names the addresses that do not fit (RF19)", async (t) => {
+	const direct = "/ip4/203.0.113.5/tcp/4001";
+	for (const profile of ["classic", "pq"] as const) {
+		const n = await nodeFromConfig(await loadNodeConfig(join(nodeDir(t, { profile, roots: [], appKey: "alligator-test", invite: { groups: ["chat"] } }), "node.json")));
+		const admin = createAdmin({ peerId: n.identity.peerId, profile, level: 0 });
+		const relay = `/ip4/203.0.113.10/tcp/4100/alg-relay/${peerIdText(createIdentity(seed(8), profile).peerId)}`;
+		admin.relays = [{ address: relay, reserved: true }];
+		admin.reach = { state: "private", addrs: [parseMultiaddr(direct), parseMultiaddr(relay)] };
+		const create = adminInviteMethods(n, admin).find((m) => m.name === "admin.invites.create")!;
+		const made = async (o: { [k: string]: Value }) => {
+			const r = (await create.handler!({ args: [{ groups: ["chat"], ...o }] } as unknown as Call, new AbortController().signal)) as { text: string; omitted?: string[] };
+			return { in: parseInvite(r.text).addrs.map(multiaddrText), omitted: r.omitted };
+		};
+		const all = { in: [relay, direct], omitted: undefined };
+		// profile pq: with the app key there is no room for the relay, without it only for the relay
+		const noRelay = profile === "pq" ? { in: [direct], omitted: [relay] } : all;
+		assert.deepEqual(await made({}), profile === "pq" ? { in: [relay], omitted: [direct] } : all, profile);
+		assert.deepEqual(await made({ net: true }), noRelay, `${profile} net`);
+		assert.deepEqual(await made({ device: true }), noRelay, `${profile} device`);
+		admin.relays = [];
+		admin.reach = { state: "public", addrs: [parseMultiaddr(direct)] };
+		assert.deepEqual(await made({ net: true }), { in: [direct], omitted: undefined }, `${profile} without a relay`);
+	}
 });

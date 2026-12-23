@@ -237,7 +237,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.invites.create": {
 		desc: "create an invitation; the code is only in the text",
 		args: tuple(INVITE_CREATE),
-		result: { t: "struct", fields: { id: { t: "str" }, text: { t: "str" }, expires: { t: "uint" } } },
+		result: { t: "struct", fields: { id: { t: "str" }, text: { t: "str" }, expires: { t: "uint" }, omitted: { t: "array", items: { t: "str" }, opt: true } } },
 	},
 	"admin.invites.remove": { desc: "remove an open invitation", args: tuple(strS("id")), result: NULL },
 	"admin.invites.revoke": { desc: "revoke the tokens of an invitation, of all or one peer", args: tuple(strS("id"), bytesS("peer-id", true)), result: { t: "uint" } },

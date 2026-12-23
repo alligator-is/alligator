@@ -2290,6 +2290,89 @@ fn invite_accept_names_the_reason_of_the_relay() {
     }
 }
 
+/// With the app key in it an invitation of the profile pq has no room for the address of the relay:
+/// the command says so, without the key or the invitation (PLANUNG RF19).
+#[test]
+fn invite_create_warns_when_the_relay_does_not_fit() {
+    let d = temp_dir("alligator-invite-omitted");
+    let dir = d.0.as_path();
+    const KEY: &str = "alligator-test";
+    invite_node(dir, "a", "pq", KEY, Some(false));
+    invite_node(dir, "r", "pq", KEY, None);
+    let root = ok(dir, "en", &["root", "init", "--pq", "--file", "net.root"]);
+    let edit = |name: &str, key: &str, v: J| {
+        let path = dir.join(name).join("node.json");
+        let mut j: J = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        j[key] = v;
+        std::fs::write(&path, j.to_string()).unwrap();
+    };
+    for name in ["a", "r"] {
+        edit(name, "roots", serde_json::json!([root]));
+    }
+    edit("r", "relay", serde_json::json!({"serve": true}));
+    let r = start(dir, &["run", "r/node.json"]);
+    let (relay, port) = r.started_at();
+    let addr = format!("/ip4/127.0.0.1/tcp/{port}/alg-relay/{relay}");
+    edit("a", "relay", serde_json::json!({"use": [addr]}));
+    let a_peer = node_peer(&dir.join("a"), Profile::Pq);
+    let issue = ["token", "issue", &a_peer, "--prefix", "node.relay."];
+    let file = ["--file", "net.root", "--out", "relay.token"];
+    ok(dir, "en", &[&issue[..], &file[..]].concat());
+    let a = start(dir, &["run", "a/node.json"]);
+    a.started();
+    let at_a = ["--node", "a/node.json"];
+    ok(
+        dir,
+        "en",
+        &[&["node", "tokens", "put", "relay.token"][..], &at_a].concat(),
+    );
+    drop(a);
+    let a = start(dir, &["run", "a/node.json"]);
+    a.started();
+    let reserved = || ok(dir, "en", &[&["node", "status"][..], &at_a].concat());
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    while !reserved().contains("\"reserved\":true") {
+        assert!(std::time::Instant::now() < until, "{}", reserved());
+        std::thread::sleep(Duration::from_millis(200));
+    }
+
+    let relays_in = |out: &str| {
+        let addrs = parse_invite(out.lines().next().unwrap()).unwrap().addrs;
+        let texts = addrs.iter().map(|a| multiaddr_text(a).unwrap());
+        texts.filter(|a| a.contains("/alg-relay/")).count()
+    };
+    let create = |lang: &str, option: &[&str]| {
+        let args = ["invite", "create", "--group", "chat"];
+        let r = cmd(dir, lang, &[&args[..], option, &at_a].concat());
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(!r.err.contains(KEY) && !r.err.contains("ali1"), "{}", r.err);
+        r
+    };
+    let r = create("en", &[]);
+    assert_eq!(relays_in(&r.out), 1);
+    assert!(!r.err.contains("warning"), "{}", r.err);
+    let r = create("en", &["--net"]);
+    assert_eq!(relays_in(&r.out), 0);
+    assert!(
+        r.last_err()
+            .starts_with("warning: The address of the relay does not fit into the invitation")
+            && r.last_err().contains("behind a router")
+            && r.last_err().contains("without --net"),
+        "{}",
+        r.err
+    );
+    let r = create("de", &["--net"]);
+    assert!(r.last_err().starts_with("Warnung: Die Adresse des Relays"));
+    let r = create("en", &["--device"]);
+    assert_eq!(relays_in(&r.out), 0);
+    assert!(
+        r.last_err()
+            .contains("cannot be added over a relay yet, because the app key"),
+        "{}",
+        r.err
+    );
+}
+
 #[test]
 fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
     let d = temp_dir("alligator-invite");

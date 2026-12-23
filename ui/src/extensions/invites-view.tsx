@@ -24,7 +24,7 @@ import {
 } from "../core/identities.ts"
 import { groups as readGroups, words, type Group } from "../services/admin-forms.ts"
 import {
-	acceptProblem, countdown, createArg, defaultForm, EXPIRY_CHOICES, formProblem, inviteConfig, inviteLink, inviteRows, looksLikeInvite, peerArg, peerText, pendingLeft,
+	acceptProblem, countdown, createArg, defaultForm, EXPIRY_CHOICES, formProblem, inviteConfig, inviteLink, inviteRows, looksLikeInvite, omittedWarning, peerArg, peerText, pendingLeft,
 	qrText, removable, USES_MAX, VALID_CHOICES,
 	type AcceptResult, type Created, type HeldInfo, type InviteConfig, type InviteForm, type InviteInfo, type InviteInspect, type InviteRow, type Redemption,
 } from "../services/invitations.ts"
@@ -256,11 +256,12 @@ function InviteResult({ created }: { created: Created }) {
 	const now = useNow()
 	const [qr, setQr] = useState<TicketInfo["qr"] | "loading">("loading")
 	// the node puts only the addresses of its own record in (SPEC 2, EL7): none for a node only on this computer
-	const [addrs, setAddrs] = useState<number>()
+	const [read, setRead] = useState<InviteInspect>()
 	useEffect(() => { void signing.qr(qrText(created.text)).then(setQr, () => setQr(null)) }, [signing, created.text])
-	useEffect(() => { void invite.inspect(created.text).then((i) => setAddrs(i.addrs.length), () => setAddrs(undefined)) }, [invite, created.text])
+	useEffect(() => { void invite.inspect(created.text).then(setRead, () => setRead(undefined)) }, [invite, created.text])
 	const left = created.expires * 1000 - now
 	const link = inviteLink(created.text)
+	const omitted = read ? omittedWarning(created.omitted, read) : []
 	return (
 		<div className={styles.form} data-invite-created={created.id}>
 			{qr === "loading" ? <Spinner /> : qr ? <img className={styles.qr} src={svgDataUrl(qr.svg)} alt={t("inv.qrAlt")} data-invite-qr="" /> : <Caption1 className={styles.error}>{t("signing.qrTooLong")}</Caption1>}
@@ -273,7 +274,8 @@ function InviteResult({ created }: { created: Created }) {
 				<CopyButton text={link} />
 			</div>
 			<LongText text={created.text} label={t("inv.text")} />
-			{addrs === 0 ? <Caption1 className={styles.warn} data-invite-noaddr="">{t("inv.noAddr")}</Caption1> : null}
+			{omitted.length ? <Caption1 className={styles.warn} data-invite-omitted="">{omitted.map((k) => t(k)).join(" ")}</Caption1>
+				: read?.addrs.length === 0 ? <Caption1 className={styles.warn} data-invite-noaddr="">{t("inv.noAddr")}</Caption1> : null}
 			<Caption1 className={styles.hint}>{t("inv.shareHint")}</Caption1>
 		</div>
 	)

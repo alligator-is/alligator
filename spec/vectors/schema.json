@@ -1996,6 +1996,13 @@
           },
           "expires": {
             "t": "uint"
+          },
+          "omitted": {
+            "t": "array",
+            "items": {
+              "t": "str"
+            },
+            "opt": true
           }
         }
       }

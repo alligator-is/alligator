@@ -3690,7 +3690,16 @@ Befunde:
 | RF16 | **B vergisst die Adresse des Einladenden**: Endet die Verbindung, scheitert der nächste Aufruf mit „keine Adresse“, wenn die Anwendung die Adressen aus der Einladung nicht selbst mitgibt (wie `examples/invite-chat`). Bei Gästen fällt das auf, weil ihre Verbindung nach 3 min endet. Auch das Erneuern (EL17) wartet nur auf eine offene Verbindung. Vorschlag: Beim Annehmen die Adressen in `held/<ref>.from` merken und als Hinweise für diesen Peer benutzen, wie die unter `peers`. | Vorschlag |
 | RF17 | **Der Grund nur beim ersten Versuch**: Wer es gleich nach einem Fehlschlag noch einmal versucht, bekommt während der Wartezeit des Verbindungsmanagers (VM8, ab 1 s) den allgemeinen Text statt des Grundes. | Vorschlag: den letzten Grund wiederholen |
 | RF18 | **Der Befehl verlor den Grund**: `invite accept` und `node init --invite` bei angehaltenem Knoten meldeten immer „nicht erreichbar“, weil der Befehl selbst wählt und den Fehler falsch in Text umwandelte. Aufgefallen beim Durchspielen der Anleitung. | behoben, Test in `cli/tests/cli.rs` |
-| RF19 | **Mit App-Key passt keine Relay-Adresse in eine `pq`-Einladung**: Peer-ID, Code und Relay-Adresse brauchen schon 291 der 300 Zeichen. Mit `--net` oder `--device` wird die Adresse übersprungen (Abschnitt 2), und niemand erfährt es; hinter einem Router ist die Einladung dann nutzlos. Die Anleitung lässt `--net` darum weg und gibt den App-Key bei `node init` an. Für `--device` gibt es über ein Relay noch keinen Weg. | Vorschlag: `admin.invites.create` nennt weggelassene Adressen, Befehl und App warnen; danach entscheiden, ob die Grenze für solche Einladungen steigt (QR Version 11) |
+| RF19 | **Mit App-Key passt keine Relay-Adresse in eine `pq`-Einladung**: Peer-ID, Code und Relay-Adresse brauchen schon 291 der 300 Zeichen. Mit `--net` oder `--device` wird die Adresse übersprungen (Abschnitt 2), und niemand erfährt es; hinter einem Router ist die Einladung dann nutzlos. Die Anleitung lässt `--net` darum weg und gibt den App-Key bei `node init` an. Für `--device` gibt es über ein Relay noch keinen Weg. | Warnung erledigt 2026-12-23, SPEC 0.127 (vom Nutzer entschieden); die Grenze von 300 Zeichen bleibt. Offen: ein Weg für `--device` über ein Relay, z. B. eine höhere Grenze für solche Einladungen (QR Version 11) |
+
+Erledigt RF19 (2026-12-23, SPEC 0.127): `admin.invites.create` nennt in `omitted` die Adressen, die nicht
+hineinpassten, in TS, Go und Rust (`omittedAddrs`, `OmittedAddrs`, `omitted_addrs`), mit Tests in beiden
+Profilen. Der Befehl (de, en) und die App (fünf Sprachen) warnen in drei Teilen: was fehlt, was das heißt
+und was hilft. Ohne den Schlüssel, also bei älteren Knoten, bleibt alles wie bisher.
+
+Wann gewarnt wird: wenn ein Relay weggelassen wurde und keines in der Einladung steht, oder wenn gar keine
+Adresse hineinpasste. Steht ein Relay darin und fehlen nur direkte Adressen oder ein zweites Relay, bleibt
+es still: In `pq` ist das der Normalfall, und das andere Gerät kommt trotzdem durch.
 
 ## 69. Phase 4d: Eigene DHT (SPEC 2, 13.1; Skizze in 20.3)
 
