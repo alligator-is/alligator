@@ -5224,8 +5224,18 @@ Andere Protokolle über UDP (Fragen des Nutzers, 2026-12-23; nach Kenntnisstand,
 | µTP | Für Downloads im Hintergrund gebaut, weicht anderem Verkehr aus; ein Stream je Verbindung, keine Verschlüsselung. |
 | KCP | Wenig Verzögerung: schickt Verlorenes sehr früh noch einmal und braucht dafür mehr Bandbreite. Ein Stream, in der Grundform weder Verschlüsselung noch Verbindungsaufbau, nicht im Browser. Höchstens für Spiele oder Live-Steuerung. |
 | SCTP über DTLS (WebRTC) | Browser können damit direkt miteinander sprechen. Aufwendiger Aufbau (ICE, SDP), wieder doppelt verschlüsselt. Nur erwägen, wenn Browser zu Browser gefragt ist. |
+| WireGuard | Kein Transport für Aufrufe, sondern ein VPN zwischen Rechnern (ebenfalls Noise IK). Braucht Rechte am System, überträgt nur Pakete ohne Streams, nicht im Browser. Darunter benutzen lässt es sich schon heute: die private Adresse als `/ip4/…/tcp/…` eintragen. |
 
 Es bleibt bei QUIC: Standard, für Go und Rust erprobt, und WebTransport im Browser baut darauf auf.
+
+Idee dazu, **eigener Transport** (Frage des Nutzers, 2026-12-23: µTP, UDX oder KCP zusätzlich, je nach
+Anwendungsfall): Der Handshake nimmt schon jeden zuverlässigen Byte-Stream (Go `net.Conn`, Rust
+`IoStream`, TS `Socket`), nur `node.json`, Multiaddr und die Verbindungssuche des Knotens kennen
+keine eigenen. Statt solche Protokolle selbst mitzuliefern (je drei Sprachen, Tests, Lücken schließen),
+könnte ein Programm beim Start des Knotens einen eigenen Transport anmelden: Name in der Multiaddr,
+wählen, lauschen. Peer-ID, Verschlüsselung, Tokens und Grenzen bleiben gleich. Erst nach QUIC
+entscheiden, weil es die meisten Fälle abdeckt: Dateien und Aufrufe auf getrennten Streams, für
+Live-Daten später Datagramme (RFC 9221).
 
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
