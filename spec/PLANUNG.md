@@ -5368,7 +5368,7 @@ eigener Ordner mit Code in seiner Programmiersprache und, getrennt davon, je Net
 den Einstellungen. Jeder Service läuft für sich und wird dorthin gebracht, wo man will.
 
 ```text
-meinefirma/                  alligator new project meinefirma
+meinstack/                   alligator new project meinstack
   project.json
   .gitignore, README.md
   services/                  nur Code, kein Netz und kein Schlüssel
