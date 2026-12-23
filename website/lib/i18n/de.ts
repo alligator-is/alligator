@@ -421,7 +421,7 @@ export const de: Dict = {
 					{ title: "Die drei Knoten starten", text: "Je ein Terminal, alle im Ordner `lb`." },
 					{
 						title: "Die Rangfolge ansehen",
-						text: "In einem vierten Terminal. `--candidates` zeigt, in welcher Reihenfolge die Knoten gewählt würden, und warum: Kosten, freier Anteil, offene Aufrufe, CPU, RAM, Bandbreite, Gruppen.",
+						text: "In einem vierten Terminal. `--candidates` zeigt, in welcher Reihenfolge die Knoten gewählt würden, und warum: Kosten, freier Anteil, offene Aufrufe, CPU, RAM, Bandbreite, Gruppen. Peer-IDs sind auf die ersten und letzten sechs Zeichen gekürzt; offene Aufrufe zählen nur laufende Aufrufe der Anwendung, nicht diese Abfrage.",
 					},
 					{
 						title: "Aufrufe verteilen",

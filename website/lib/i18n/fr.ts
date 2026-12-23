@@ -423,7 +423,7 @@ export const fr: Dict = {
 					{ title: "Démarrer les trois nœuds", text: "Un terminal chacun, tous dans le dossier `lb`." },
 					{
 						title: "Voir le classement",
-						text: "Dans un quatrième terminal. `--candidates` montre dans quel ordre les nœuds seraient choisis, et pourquoi : coût, part libre, appels ouverts, CPU, RAM, bande passante, groupes.",
+						text: "Dans un quatrième terminal. `--candidates` montre dans quel ordre les nœuds seraient choisis, et pourquoi : coût, part libre, appels ouverts, CPU, RAM, bande passante, groupes. Les ID de pair sont raccourcis à leurs six premiers et six derniers caractères ; les appels ouverts ne comptent que les appels de l’application en cours, pas cette requête.",
 					},
 					{
 						title: "Répartir les appels",

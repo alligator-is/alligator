@@ -423,7 +423,7 @@ export const it: Dict = {
 					{ title: "Avviare i tre nodi", text: "Un terminale ciascuno, tutti nella cartella `lb`." },
 					{
 						title: "Vedere la classifica",
-						text: "In un quarto terminale. `--candidates` mostra in che ordine i nodi verrebbero scelti, e perché: costo, quota libera, chiamate aperte, CPU, RAM, banda, gruppi.",
+						text: "In un quarto terminale. `--candidates` mostra in che ordine i nodi verrebbero scelti, e perché: costo, quota libera, chiamate aperte, CPU, RAM, banda, gruppi. Gli ID peer sono accorciati ai primi e agli ultimi sei caratteri; le chiamate aperte contano solo le chiamate dell’applicazione in corso, non questa richiesta.",
 					},
 					{
 						title: "Distribuire le chiamate",

@@ -421,7 +421,7 @@ export const en = {
 					{ title: "Start the three nodes", text: "One terminal each, all in the folder `lb`." },
 					{
 						title: "See the ranking",
-						text: "In a fourth terminal. `--candidates` shows the order in which the nodes would be chosen, and why: cost, free share, open calls, CPU, RAM, bandwidth, groups.",
+						text: "In a fourth terminal. `--candidates` shows the order in which the nodes would be chosen, and why: cost, free share, open calls, CPU, RAM, bandwidth, groups. Peer IDs are shortened to their first and last six characters; open calls count only running calls of the application, not this query.",
 					},
 					{
 						title: "Spread calls",

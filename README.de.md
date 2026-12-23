@@ -535,3 +535,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   ::), ein Knoten auf 127.0.0.1 oder im LAN braucht kein `announce` mehr. `node config set
   invite.groups=…` schaltet Einladungen ein. `node call --as <node.json>` ruft über das Netz
   als dieser Knoten mit seinen gehaltenen Tokens, z. B. als eingeladener Knoten. SPEC 0.106.
+- Website-Anleitungen (BA2–BA8): rufen im Knotenordner ohne `--node node.json`, zeigen die
+  Erklärungen zu 403, 404 und 504, die ausgerichtete Kandidaten-Tabelle mit gekürzten Peer-IDs
+  und `0/64` offenen Aufrufen.

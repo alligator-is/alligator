@@ -423,7 +423,7 @@ export const es: Dict = {
 					{ title: "Arrancar los tres nodos", text: "Un terminal cada uno, todos en la carpeta `lb`." },
 					{
 						title: "Ver la clasificación",
-						text: "En un cuarto terminal. `--candidates` muestra en qué orden se elegirían los nodos, y por qué: coste, parte libre, llamadas abiertas, CPU, RAM, ancho de banda, grupos.",
+						text: "En un cuarto terminal. `--candidates` muestra en qué orden se elegirían los nodos, y por qué: coste, parte libre, llamadas abiertas, CPU, RAM, ancho de banda, grupos. Los ID de par se acortan a sus seis primeros y seis últimos caracteres; las llamadas abiertas cuentan solo las llamadas de la aplicación en curso, no esta consulta.",
 					},
 					{
 						title: "Repartir las llamadas",

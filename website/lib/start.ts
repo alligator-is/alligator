@@ -73,9 +73,9 @@ export const STEPS = {
 		"alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --root my-net.root.id",
 	].join("\n"),
 	started: "Node bqgamaa… is running. Stop it with Ctrl+C.",
-	methods: "alligator node methods --node node.json",
+	methods: "alligator node methods",
 	methodsOutput: ["…", "count                  source  counts from 1 to n", "hello                  call    greets", "…"].join("\n"),
-	call: ["alligator node call hello world --node node.json", "alligator node call count 3 --node node.json"].join("\n"),
+	call: ["alligator node call hello world", "alligator node call count 3"].join("\n"),
 	callOutput: ['"Hello, world!"', "1", "2", "3", '"3 counted"'].join("\n"),
 	second: "alligator node init --dir second --app-key my-net --listen /ip4/127.0.0.1/tcp/4101 --root my-net.root.id",
 	balance: [
