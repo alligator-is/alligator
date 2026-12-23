@@ -582,3 +582,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `"connect": false`; ein pausierter Anbieter der Lastverteilung blieb nach einem abgebrochenen
   Testaufruf für immer pausiert; `admin.config.get` zeigt auch `nat`, `portMapping` und `relay`.
   Konfig-Vektoren jetzt 164 Fälle. Offen: Abnahme in Docker (4f.8). SPEC 0.111.
+- Services rufen einander auf (PN1, Schritt 4): `alligator allow <aufrufer> <service>` stellt dem
+  Aufrufer ein Token nur für die Methoden des anderen aus und trägt diesen unter `peers` in dessen
+  `node.json` ein. Im Code reicht dann der Name (`namedPeer`, in allen drei Sprachen); die Adresse
+  kommt aus dem Eintrag. Derselbe Befehl verlängert das Token. Für Services auf Servern merkt sich
+  `alligator network add` Peer-ID und Adresse in `net.json`. Neue Anleitung „Mehrere Services in
+  einem Projekt“ auf der Website. Konfig-Vektoren jetzt 175 Fälle. SPEC 0.112.
