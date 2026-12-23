@@ -1,22 +1,63 @@
 package alligator
 
-// The own DHT of a running node (SPEC 2.3, 11.4, PLANUNG DH2, DH3): what "dht" in node.json means
-// for the UDP service in dht_service.go: role, addresses, port and limits. Part of run.go. Same
-// rules as js/src/dht-node.ts and rust/src/dht_node.rs.
+// The own DHT of a running node (SPEC 2.3, 2.4, 11.4, PLANUNG DH2, DH3, DH17, DH19): what "dht" in
+// node.json means for the UDP service in dht_service.go (role, addresses, port, limits) and for
+// the loop in dht_run.go, and the methods node.dht.info and admin.dht.lookup. Part of run.go.
+// Same rules as js/src/dht-node.ts and rust/src/dht_node.rs.
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"net"
 	"net/netip"
+	"path/filepath"
+	"slices"
+	"time"
 )
 
+// DHTMethodIDs are the method IDs of the DHT; 91 is node.dht.join (PLANUNG DH14).
+type DHTMethodIDs struct{ Info, Lookup uint64 }
+
+// DefaultDHTIDs are the IDs in a node from node.json.
+var DefaultDHTIDs = DHTMethodIDs{Info: 90, Lookup: 92}
+
+const (
+	DHTInfoName = "node.dht.info"
+	// DHTCacheFile is the name of the file with the last contacts, next to node.json.
+	DHTCacheFile = "dht.cache"
+	// dhtInfoTimeout is the deadline for node.dht.info of a connected peer.
+	dhtInfoTimeout = 10 * time.Second
+)
+
+var dhtInfoDescribe = map[string]any{
+	"desc":   "UDP port of the DHT and whether this node is a server in it",
+	"args":   map[string]any{"t": "tuple", "elems": []any{}},
+	"result": map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "uint"}, map[string]any{"t": "bool"}}},
+}
+
+// DHTTest is for tests of the DHT in a node: other times. 0 = the usual ones.
+type DHTTest struct {
+	Tick, Timeout time.Duration
+}
+
+type dhtNodeOptions struct {
+	path     string // of node.json
+	announce func() [][]byte
+	now      func() time.Time
+	random   func() float64
+	DHTTest
+}
+
 // startNodeDHT starts the DHT of the node: bound are its TCP addresses (not WebSocket), reach its
-// reachability (13.2). nil with "dht": false: then there is no UDP socket.
+// reachability (13.2), announce the addresses of its record. nil with "dht": false: then there is
+// no UDP socket and nothing is published.
 //
 //   - client: any port. server and auto: port, by default the number of the first TCP address; if
 //     that one is not available for UDP, any (PortTaken).
 //   - auto is server while the node is reachable from outside, with "scope": "lan" always. It
 //     keeps its port in both roles. Without a port it stays client.
-func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, reach func() string) (*DHTService, error) {
+func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, reach func() string, o dhtNodeOptions) (*DHTRun, error) {
 	d := c.DHT
 	if !d.On {
 		return nil, nil
@@ -44,7 +85,7 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, reach 
 	}
 	always := d.Mode == "server" || d.Scope == "lan"
 	entries := int(c.Limits.DHTEntries)
-	return StartDHT(DHTServiceOptions{
+	s, err := StartDHT(DHTServiceOptions{
 		Identity:      id,
 		KNet:          NetKey(c.AppKey),
 		IPs:           DHTListenIPs(ips),
@@ -57,5 +98,115 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, reach 
 		RequestsPerIP: int(c.Limits.DHTRequestsPerIP),
 		StoresPerIP:   int(c.Limits.DHTStoresPerIP),
 		Entries:       &entries,
+		Now:           o.now,
+		Timeout:       o.Timeout,
 	})
+	if err != nil {
+		return nil, err
+	}
+	var lan []netip.AddrPort
+	if d.Scope == "lan" {
+		lan = bound
+	}
+	return StartDHTRun(s, DHTRunOptions{
+		Addrs:     func() [][]byte { return dhtOwnAddrs(o.announce(), lan) },
+		Bootstrap: d.Bootstrap,
+		Cache:     filepath.Join(filepath.Dir(o.path), DHTCacheFile),
+		Tick:      o.Tick,
+		Random:    o.random,
+	}), nil
+}
+
+// dhtOwnAddrs returns the addresses of the own record, in a private network (lan) also those of
+// its interfaces.
+func dhtOwnAddrs(announce [][]byte, lan []netip.AddrPort) [][]byte {
+	var own []netip.AddrPort
+	for _, b := range lan {
+		for _, ip := range LocalIPs(b.Addr().String()) {
+			// fe80::/10 is of no use to others: the address does not say on which interface
+			if a, ok := netip.AddrFromSlice(ip); ok && !a.Unmap().IsLinkLocalUnicast() {
+				own = append(own, netip.AddrPortFrom(a.Unmap(), b.Port()))
+			}
+		}
+	}
+	out := slices.Clone(announce)
+	for _, a := range ListenMultiaddrs(own) {
+		if AddrScope(a) == ScopeLAN && !slices.ContainsFunc(announce, func(x []byte) bool { return bytes.Equal(x, a) }) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// DHTMethods are the methods of a node with the DHT: node.dht.info for every admitted peer,
+// without a right like node.nat.*, and admin.dht.lookup. run returns nil until the DHT has
+// started.
+func DHTMethods(run func() *DHTRun, ids DHTMethodIDs) []ServiceMethod {
+	started := func() (*DHTService, error) {
+		if r := run(); r != nil {
+			return r.Service, nil
+		}
+		return nil, NewCallError(CodeUnreachable, "the DHT is not running yet")
+	}
+	return []ServiceMethod{
+		{Name: DHTInfoName, ID: ids.Info, Describe: dhtInfoDescribe, Handler: func(_ context.Context, r Request) (any, error) {
+			if len(r.Args) != 0 {
+				return nil, badRequest("no arguments")
+			}
+			s, err := started()
+			if err != nil {
+				return nil, err
+			}
+			return []any{uint64(s.Port), dhtIsServer(s)}, nil
+		}},
+		{Name: "admin.dht.lookup", ID: ids.Lookup, Describe: AdminDescribe["admin.dht.lookup"], Handler: func(ctx context.Context, r Request) (any, error) {
+			if len(r.Args) != 1 {
+				return nil, badRequest("[peer-id]")
+			}
+			p, ok := r.Args[0].([]byte)
+			if !ok {
+				return nil, badRequest("peer-id must be bstr")
+			}
+			peer, err := ParsePeerID(p)
+			if err != nil {
+				return nil, badRequest("not a valid peer ID")
+			}
+			s, err := started()
+			if err != nil {
+				return nil, err
+			}
+			if record := DHTLookup(ctx, s, peer, nil); record != nil {
+				return record, nil
+			}
+			return nil, nil
+		}},
+	}
+}
+
+// dhtMeetConn: a new connection. If the other side is a server of the DHT, it becomes a start
+// contact, with the IP of the connection and the port it names (PLANUNG DH17). Only while the
+// table has fewer contacts than one bucket holds, and not over a relay.
+func dhtMeetConn(ctx context.Context, r *DHTRun, c *RPCConn) {
+	at, ok := tcpRemote(c)
+	if !ok || c.Peer == "" || dhtCount(r.Service) >= DHTBucketSize {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, dhtInfoTimeout)
+	defer cancel()
+	ms, err := RemoteManifest(ctx, c)
+	if err != nil {
+		return
+	}
+	if _, ok := FindMethod(ms, DHTInfoName); !ok {
+		return
+	}
+	v, err := InvokeName(ctx, c, DHTInfoName, []any{})
+	if err != nil {
+		return
+	}
+	if v, ok := v.([]any); ok && len(v) == 2 && v[1] == true {
+		if port, ok := v[0].(uint64); ok && port > 0 && port <= 65535 {
+			DHTMeet(ctx, r, DHTAddress{IP: net.IP(at.Addr().Unmap().AsSlice()), Port: uint16(port), PeerID: c.Peer})
+		}
+	}
 }

@@ -1,0 +1,517 @@
+package alligator
+
+// Search, publishing and start contacts of the DHT on 127.0.0.1 (SPEC 2.4, PLANUNG 4d.4).
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+const (
+	dhtTestDay  = 20_834
+	dhtTestHour = 3_600_000
+)
+
+func dhtTestAddr(t *testing.T, n byte, port int) []byte {
+	return mustMA(t, fmt.Sprintf("/ip4/192.0.2.%d/tcp/%d", n, port))
+}
+
+func dhtTestText(n, port int) string { return fmt.Sprintf("/ip4/192.0.2.%d/tcp/%d", n, port) }
+
+// dhtLoop runs a node of the DHT with its loop; it publishes /ip4/192.0.2.<n>/tcp/4100.
+func dhtLoop(t *testing.T, n byte, o DHTRunOptions, change func(*DHTServiceOptions)) *DHTRun {
+	t.Helper()
+	own := [][]byte{dhtTestAddr(t, n, 4100)}
+	if o.Addrs == nil {
+		o.Addrs = func() [][]byte { return own }
+	}
+	o.Tick = 50 * time.Millisecond
+	r := StartDHTRun(dhtStart(t, n, func(so *DHTServiceOptions) {
+		so.RequestsPerIP, so.StoresPerIP = 1_000_000, 1_000_000 // all nodes have the same IP here
+		if change != nil {
+			change(so)
+		}
+	}), o)
+	t.Cleanup(func() { CloseDHTRun(r) })
+	return r
+}
+
+func dhtStartAt(r *DHTRun, peer bool) []string {
+	s := fmt.Sprintf("/ip4/127.0.0.1/udp/%d", r.Service.Port)
+	if peer {
+		s += "/alg-dht/" + PeerIDText(r.Service.Options.Identity.PeerID)
+	}
+	return []string{s}
+}
+
+func dhtRecordText(t *testing.T, record []byte) string {
+	t.Helper()
+	if record == nil {
+		return "none"
+	}
+	r, err := ParseAddressRecord(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, a := range r.Addrs {
+		s, err := MultiaddrText(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, ",")
+}
+
+func dhtFindText(t *testing.T, r *DHTRun, n byte) string {
+	t.Helper()
+	return dhtRecordText(t, DHTLookup(context.Background(), r.Service, dhtTestID(t, n).PeerID, nil))
+}
+
+func dhtPublished(r *DHTRun) int { return DHTRunStatusOf(r).Published }
+
+func dhtState(r *DHTRun) string { return DHTRunStatusOf(r).State }
+
+func dhtClient(o *DHTServiceOptions) { o.Server = func() bool { return false } }
+
+func TestDHTFindEachOther(t *testing.T) {
+	all := []*DHTRun{dhtLoop(t, 1, DHTRunOptions{}, nil)}
+	for n := byte(2); n <= 11; n++ {
+		var change func(*DHTServiceOptions)
+		if n > 8 {
+			change = dhtClient
+		}
+		all = append(all, dhtLoop(t, n, DHTRunOptions{Bootstrap: dhtStartAt(all[0], n%2 == 0)}, change))
+	}
+	dhtUntil(t, "all have published", func() bool {
+		return !slices.ContainsFunc(all, func(r *DHTRun) bool { return dhtState(r) != DHTReady || dhtPublished(r) == 0 })
+	})
+	var wg sync.WaitGroup
+	for i, r := range all {
+		for n := byte(1); n <= 11; n++ {
+			wg.Go(func() {
+				if got := dhtRecordText(t, DHTLookup(context.Background(), r.Service, dhtTestID(t, n).PeerID, nil)); got != dhtTestText(int(n), 4100) {
+					t.Errorf("node %d looks for %d: %s", i+1, n, got)
+				}
+			})
+		}
+	}
+	wg.Wait()
+	wantEqual(t, "unknown peer", dhtFindText(t, all[0], 12), "none")
+	s := DHTRunStatusOf(all[10])
+	if s.Server || s.Stored != 0 || s.Inbound != 0 || s.Contacts != 8 || s.Published != 8 {
+		t.Errorf("a client: %+v", s)
+	}
+}
+
+func TestDHTOneServer(t *testing.T) {
+	a := dhtLoop(t, 1, DHTRunOptions{}, nil)
+	dhtUntil(t, "alone", func() bool { return dhtState(a) == DHTAlone })
+	c := dhtLoop(t, 2, DHTRunOptions{Bootstrap: dhtStartAt(a, true)}, dhtClient)
+	dhtUntil(t, "published", func() bool { return dhtPublished(c) == 1 })
+	wantEqual(t, "the server reads its own store", dhtFindText(t, a, 2), dhtTestText(2, 4100))
+	wantEqual(t, "the server keeps its own entry", dhtFindText(t, c, 1), dhtTestText(1, 4100))
+	wantEqual(t, "own entry", dhtFindText(t, c, 2), dhtTestText(2, 4100))
+	wantEqual(t, "state", []any{dhtState(a), dhtPublished(a)}, []any{DHTAlone, 0})
+}
+
+func TestDHTNewAddresses(t *testing.T) {
+	a := dhtLoop(t, 1, DHTRunOptions{}, nil)
+	b := dhtLoop(t, 2, DHTRunOptions{Bootstrap: dhtStartAt(a, true)}, nil)
+	var port atomic.Int32
+	port.Store(4100)
+	c := dhtLoop(t, 3, DHTRunOptions{Bootstrap: dhtStartAt(a, true), Addrs: func() [][]byte {
+		if p := port.Load(); p != 0 {
+			return [][]byte{dhtTestAddr(t, 3, int(p))}
+		}
+		return nil
+	}}, nil)
+	dhtUntil(t, "published", func() bool { return dhtPublished(c) == 2 && dhtFindText(t, b, 3) == dhtTestText(3, 4100) })
+	port.Store(4200)
+	dhtUntil(t, "changed", func() bool { return dhtFindText(t, b, 3) == dhtTestText(3, 4200) })
+	// A has only a later one: found gets each better one, the result is the latest
+	now := nowMs() + 1000
+	entry, err := CreateDHTEntry(dhtTestID(t, 3), dhtTestNet, [][]byte{dhtTestAddr(t, 3, 4300)}, 3600, now, DHTDay(now), dhtRandom(12))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEqual(t, "store", dhtAskOK(t, b.Service, dhtAt(a.Service), DHTQuery{Kind: DHTStoreCall, Entry: &entry}).Result, DHTStoreOK)
+	var found []string
+	last := dhtRecordText(t, DHTLookup(context.Background(), b.Service, dhtTestID(t, 3).PeerID, func(rec []byte) { found = append(found, dhtRecordText(t, rec)) }))
+	if last != dhtTestText(3, 4300) || found[len(found)-1] != last {
+		t.Errorf("found %v, result %s", found, last)
+	}
+	port.Store(0)
+	dhtUntil(t, "nothing to publish", func() bool { return dhtPublished(c) == 0 })
+}
+
+func TestDHTDayChange(t *testing.T) {
+	var now atomic.Int64
+	now.Store(dhtTestDay*dhtDayMs + 22*dhtTestHour)
+	clock := func(o *DHTServiceOptions) { o.Now = func() time.Time { return time.UnixMilli(now.Load()) } }
+	half := func() float64 { return 0.5 }
+	a := dhtLoop(t, 1, DHTRunOptions{Random: half}, clock)
+	b := dhtLoop(t, 2, DHTRunOptions{Bootstrap: dhtStartAt(a, true), Random: half}, clock)
+	planned := func(r *DHTRun) map[uint32]bool { // day → is it out?
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		out := map[uint32]bool{}
+		for day, e := range r.schedule {
+			out[day-dhtTestDay] = e.Out
+		}
+		return out
+	}
+	seq := func(day uint32) uint64 {
+		key, err := DHTBlindKey(dhtTestNet, dhtTestID(t, 2).PeerID, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Service.mu.Lock()
+		defer a.Service.mu.Unlock()
+		if e := dhtKept(a.Service, DHTTarget(key)); e != nil {
+			return e.Seq
+		}
+		return 0
+	}
+	dhtUntil(t, "published", func() bool { return dhtPublished(a) == 1 && dhtPublished(b) == 1 })
+	wantEqual(t, "at 22:00", planned(b), map[uint32]bool{0: true})
+	if seq(dhtTestDay) == 0 || seq(dhtTestDay+1) != 0 {
+		t.Error("only the entry of today")
+	}
+	now.Add(dhtTestHour) // 23:00: tomorrow's entry waits for its time
+	dhtUntil(t, "planned", func() bool { return len(planned(a)) == 2 && len(planned(b)) == 2 })
+	wantEqual(t, "at 23:00", planned(b)[1], false)
+	now.Add(dhtTestHour / 2)
+	dhtUntil(t, "tomorrow is out", func() bool { return planned(a)[1] && planned(b)[1] })
+	if s := seq(dhtTestDay + 1); s == 0 || s == seq(dhtTestDay) {
+		t.Error("each day has its own seq (DB11)")
+	}
+	now.Add(dhtTestHour/2 + 1000) // 00:00:01
+	wantEqual(t, "after midnight", dhtFindText(t, a, 2), dhtTestText(2, 4100))
+	now.Add(50 * 60_000) // 00:50: the entry of yesterday is over, today's has been renewed
+	dhtUntil(t, "renewed", func() bool { return len(planned(b)) == 1 && dhtFindText(t, a, 2) == dhtTestText(2, 4100) })
+	wantEqual(t, "at 00:50", planned(b), map[uint32]bool{1: true})
+}
+
+func TestDHTCacheOnly(t *testing.T) {
+	cache := filepath.Join(t.TempDir(), DHTCacheFile)
+	a := dhtLoop(t, 1, DHTRunOptions{}, nil)
+	b := dhtLoop(t, 2, DHTRunOptions{Bootstrap: dhtStartAt(a, true)}, nil)
+	c := dhtLoop(t, 3, DHTRunOptions{Bootstrap: dhtStartAt(a, true), Cache: cache}, nil)
+	dhtUntil(t, "C knows both", func() bool { return DHTRunStatusOf(c).Contacts == 2 })
+	CloseDHTRun(c)
+	inFile := func() map[PeerID]bool {
+		raw, err := os.ReadFile(cache)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := DecodeDHTCache(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[PeerID]bool{}
+		for _, x := range list {
+			out[x.PeerID] = true
+		}
+		return out
+	}
+	one, two := dhtTestID(t, 1).PeerID, dhtTestID(t, 2).PeerID
+	wantEqual(t, "in the file", inFile(), map[PeerID]bool{one: true, two: true})
+	again := dhtLoop(t, 3, DHTRunOptions{Cache: cache}, nil)
+	dhtUntil(t, "ready again", func() bool { return dhtState(again) == DHTReady })
+	wantEqual(t, "found after the restart", dhtFindText(t, again, 2), dhtTestText(2, 4100))
+	CloseDHTRun(b)
+	if !DHTForgetPeer(again, two) {
+		t.Error("nothing forgotten")
+	}
+	wantEqual(t, "in the file after forgetting", inFile(), map[PeerID]bool{one: true})
+	if DHTForgetPeer(again, two) {
+		t.Error("forgotten twice")
+	}
+}
+
+func dhtFails(r *DHTRun) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.fails
+}
+
+func TestDHTRetryAndNewServer(t *testing.T) {
+	var ms atomic.Int64
+	var server atomic.Bool
+	late := dhtStart(t, 1, nil)
+	CloseDHT(late)
+	b := dhtLoop(t, 2, DHTRunOptions{Bootstrap: []string{fmt.Sprintf("/ip4/127.0.0.1/udp/%d", late.Port)}}, func(o *DHTServiceOptions) {
+		o.Clock, o.Timeout, o.Server = ms.Load, 100*time.Millisecond, server.Load
+	})
+	dhtUntil(t, "alone", func() bool { return dhtFails(b) == 1 })
+	a := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Port = late.Port })
+	ms.Store(59_999)
+	time.Sleep(200 * time.Millisecond)
+	wantEqual(t, "before a minute", []any{dhtFails(b), dhtState(b)}, []any{1, DHTAlone})
+	ms.Store(60_000)
+	dhtUntil(t, "ready", func() bool { return dhtState(b) == DHTReady })
+	time.Sleep(100 * time.Millisecond)
+	wantEqual(t, "a client names itself nowhere", DHTStatusOf(a).Contacts, 0)
+	server.Store(true)
+	dhtUntil(t, "A knows the new server", func() bool { return DHTStatusOf(a).Contacts == 1 })
+}
+
+func TestDHTForeignEntry(t *testing.T) {
+	a, b := dhtStart(t, 1, nil), dhtStart(t, 2, func(o *DHTServiceOptions) { o.Timeout = 500 * time.Millisecond })
+	other, target := dhtTestEntry(t, 9)
+	dhtAskOK(t, b, dhtAt(a), DHTQuery{Kind: DHTStoreCall, Entry: other})
+	wantEqual(t, "contacts", DHTStatusOf(b).Contacts, 1)
+	for i := 1; i <= 3; i++ {
+		if got := DHTFind(context.Background(), b, target, func(DHTEntry) bool { return false }); len(got) != 0 {
+			t.Errorf("found %v", got)
+		}
+		b.mu.Lock()
+		fails := -1
+		for _, x := range b.table.Buckets {
+			for _, c := range x.Contacts {
+				fails = c.Fails
+			}
+		}
+		b.mu.Unlock()
+		if want := map[int]int{1: 1, 2: 2, 3: -1}[i]; fails != want {
+			t.Errorf("attempt %d: %d failed attempts, want %d", i, fails, want)
+		}
+	}
+}
+
+func TestDHTSearchesAtOnce(t *testing.T) {
+	var silent atomic.Bool
+	s := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Timeout = 300 * time.Millisecond })
+	b := dhtStart(t, 3, func(o *DHTServiceOptions) { o.Server = func() bool { return !silent.Load() } })
+	DHTHint(s, dhtContactOf(b))
+	dhtUntil(t, "contact", func() bool { return DHTStatusOf(s).Contacts == 1 })
+	silent.Store(true)
+	t0 := time.Now()
+	var wg sync.WaitGroup
+	var most atomic.Int32
+	for range 10 {
+		wg.Go(func() { DHTFind(context.Background(), s, dhtRandom(32), nil) })
+	}
+	dhtUntil(t, "eight run", func() bool { most.Store(int32(len(s.searches))); return most.Load() == DHTSearches })
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if got := DHTFind(ctx, s, dhtRandom(32), nil); got != nil || time.Since(t0) > 280*time.Millisecond {
+		t.Errorf("a waiting search ends with its context: %v after %v", got, time.Since(t0))
+	}
+	wg.Wait()
+	if d := time.Since(t0); d < 280*time.Millisecond || len(s.searches) != 0 {
+		t.Errorf("all searches after %v, %d still run", d, len(s.searches))
+	}
+}
+
+func TestDHTRefresh(t *testing.T) {
+	var ms atomic.Int64
+	a := dhtLoop(t, 1, DHTRunOptions{}, nil)
+	b := dhtLoop(t, 2, DHTRunOptions{Bootstrap: dhtStartAt(a, true)}, func(o *DHTServiceOptions) { o.Clock = ms.Load })
+	dhtUntil(t, "ready", func() bool { return dhtState(b) == DHTReady && dhtPublished(b) == 1 })
+	s := b.Service
+	bucket := DHTCommonBits(s.table.Self, a.Service.table.Self)
+	seen := func() int64 {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if at, ok := s.searched[bucket]; ok {
+			return at
+		}
+		return -1
+	}
+	dhtUntil(t, "asked after the start", func() bool { return seen() >= 0 })
+	before := seen()
+	ms.Store(before + dhtTestHour - 1)
+	time.Sleep(150 * time.Millisecond)
+	wantEqual(t, "before an hour", seen(), before)
+	ms.Add(1)
+	dhtUntil(t, "asked again (DT3)", func() bool { return seen() == ms.Load() })
+}
+
+func TestDHTInbound(t *testing.T) {
+	var ms atomic.Int64
+	a := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Clock, o.Timeout = ms.Load, 50*time.Millisecond })
+	b := dhtStart(t, 2, dhtClient)
+	w := dhtNewWire(t, 0)
+	inbound := func() int { return DHTStatusOf(a).Inbound }
+	ping := DHTQuery{Kind: DHTPing}
+	dhtAskOK(t, b, dhtAt(a), ping)
+	wantEqual(t, "one request", inbound(), 1)
+	// a packet that gets no answer does not count
+	w.send(dhtTestRequest(t, ping, time.Now(), NetKey("other")), a.Port)
+	// whom A has asked itself may come through a firewall
+	if _, err := DHTAsk(context.Background(), a, DHTAddress{IP: dhtLoopback, Port: b.Port}, ping); err != ErrDHTTimeout {
+		t.Error(err)
+	}
+	dhtAskOK(t, b, dhtAt(a), ping)
+	wantEqual(t, "a request of one that was asked", inbound(), 1)
+	ms.Add(DHTSolicited.Milliseconds())
+	dhtAskOK(t, b, dhtAt(a), ping)
+	wantEqual(t, "later again", inbound(), 2)
+	ms.Store(dhtTestHour - 1)
+	wantEqual(t, "within the hour", inbound(), 2)
+	ms.Add(1)
+	wantEqual(t, "only the last hour", inbound(), 1)
+}
+
+// dhtTestNode runs a node on 127.0.0.1 with the same port for TCP and UDP, which is also its
+// published address.
+func dhtTestNode(t *testing.T, seed byte, dht any) (*RunningNode, int) {
+	t.Helper()
+	port := dhtFreePort(t)
+	at := []string{fmt.Sprintf("/ip4/127.0.0.1/tcp/%d", port)}
+	return findNode(t, seed, map[string]any{"listen": at, "announce": at, "connect": map[string]any{"lookup": false}, "adminRemote": true, "dht": dht},
+		`right("echo"); right_prefix("admin.");`, RunOptions{DialLoopback: true, DHTTest: DHTTest{Tick: 50 * time.Millisecond}}), port
+}
+
+func dhtNodeLookup(t *testing.T, n *RunningNode, peer PeerID) string {
+	t.Helper()
+	rec, err := NodeDHTLookup(context.Background(), n, peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dhtRecordText(t, rec)
+}
+
+func TestDHTDiscovery(t *testing.T) {
+	ctx := context.Background()
+	a, portA := dhtTestNode(t, 1, map[string]any{"mode": "server"})
+	client := map[string]any{"mode": "client", "bootstrap": []string{fmt.Sprintf("/ip4/127.0.0.1/udp/%d", portA)}}
+	b, portB := dhtTestNode(t, 2, client)
+	c, _ := dhtTestNode(t, 3, client)
+	if b.DHTPort == portB {
+		t.Error("a client takes any port")
+	}
+	dhtUntil(t, "B and C are published", func() bool {
+		return dhtNodeLookup(t, a, b.PeerID) != "none" && dhtNodeLookup(t, a, c.PeerID) != "none"
+	})
+	at := fmt.Sprintf("/ip4/127.0.0.1/tcp/%d", portB)
+	if v, err := NodeCall(ctx, c, b.PeerID, "echo", []any{"hello"}, ConnectOptions{}); err != nil || v != "hello" {
+		t.Errorf("a call only with the peer ID (DH15): %v %v", v, err)
+	}
+	wantEqual(t, "lookup", dhtNodeLookup(t, c, b.PeerID), at)
+	wantEqual(t, "unknown", dhtNodeLookup(t, c, dhtTestID(t, 9).PeerID), "none")
+
+	ask := func(n *RunningNode, peer PeerID, name string, args ...any) any {
+		t.Helper()
+		v, err := NodeCall(ctx, n, peer, name, append([]any{}, args...), ConnectOptions{})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		return v
+	}
+	dht := ask(c, a.PeerID, "admin.status").(map[any]any)["dht"].(map[any]any)
+	if n, _ := dht["inbound"].(uint64); n == 0 {
+		t.Error("no request counted")
+	}
+	delete(dht, "inbound")
+	wantEqual(t, "admin.status (DH19)", dht, map[any]any{"mode": "server", "state": "alone", "contacts": uint64(0), "verified": nil, "stored": uint64(3), "published": uint64(0)})
+	wantEqual(t, "admin.dht.lookup", dhtRecordText(t, ask(c, a.PeerID, "admin.dht.lookup", []byte(b.PeerID)).([]byte)), at)
+	wantEqual(t, "admin.dht.lookup, unknown", ask(c, a.PeerID, "admin.dht.lookup", []byte(dhtTestID(t, 9).PeerID)), nil)
+	if _, err := NodeCall(ctx, c, a.PeerID, "admin.dht.lookup", []any{[]byte{1}}, ConnectOptions{}); !dhtIsCode(err, 400) {
+		t.Errorf("no peer ID: %v", err)
+	}
+	wantEqual(t, "node.dht.info of a server", ask(c, a.PeerID, DHTInfoName), []any{uint64(portA), true})
+	wantEqual(t, "node.dht.info of a client", ask(c, b.PeerID, DHTInfoName), []any{uint64(b.DHTPort), false})
+}
+
+func dhtIsCode(err error, code uint64) bool {
+	ce, ok := err.(*CallError)
+	return ok && uint64(ce.Code) == code
+}
+
+func TestDHTConnectedServer(t *testing.T) {
+	ctx := context.Background()
+	a, portA := dhtTestNode(t, 1, map[string]any{"mode": "server"})
+	b, _ := dhtTestNode(t, 2, map[string]any{"mode": "server"})
+	c, portC := dhtTestNode(t, 3, true) // reachability unknown: client
+	connect := func(n, to *RunningNode, port int) {
+		if _, err := NodeConnect(ctx, n, to.PeerID, ConnectOptions{Addrs: [][]byte{mustMA(t, fmt.Sprintf("/ip4/127.0.0.1/tcp/%d", port))}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	contacts := func(n *RunningNode) int { return DHTRunStatusOf(n.dht).Contacts }
+	connect(b, a, portA)
+	dhtUntil(t, "both have each other (DH17)", func() bool { return contacts(a) == 1 && contacts(b) == 1 })
+	connect(a, c, portC)
+	dhtUntil(t, "C is in the DHT", func() bool { return dhtNodeLookup(t, b, c.PeerID) != "none" })
+
+	// access and deletion: the contact in the table and in dht.cache (DH20)
+	admin := func(name string) map[any]any {
+		t.Helper()
+		v, err := NodeCall(ctx, a, c.PeerID, name, []any{[]byte(a.PeerID)}, ConnectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(map[any]any)
+	}
+	dhtUntil(t, "C knows A", func() bool { return len(admin("admin.privacy.export")["dht"].([]any)) == 1 })
+	entry := admin("admin.privacy.export")["dht"].([]any)[0].(map[any]any)
+	wantEqual(t, "address", entry["address"], fmt.Sprintf("127.0.0.1:%d", portA))
+	wantEqual(t, "deleted", admin("admin.privacy.delete")["deleted"].(map[any]any)["dht"], uint64(1))
+	cache := filepath.Join(filepath.Dir(c.Setup.Path), DHTCacheFile)
+	CloseNode(c)
+	if _, err := os.Stat(cache); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestDHTOffNoMethods(t *testing.T) {
+	ctx := context.Background()
+	a, portA := dhtTestNode(t, 1, false)
+	b, _ := dhtTestNode(t, 2, true)
+	if _, err := NodeConnect(ctx, b, a.PeerID, ConnectOptions{Addrs: [][]byte{mustMA(t, fmt.Sprintf("/ip4/127.0.0.1/tcp/%d", portA))}}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := NodeCall(ctx, b, a.PeerID, "admin.status", []any{}, ConnectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, there := v.(map[any]any)["dht"]; there || a.DHTPort != 0 {
+		t.Errorf("status %v, port %d", v, a.DHTPort)
+	}
+	for name, args := range map[string][]any{DHTInfoName: {}, "admin.dht.lookup": {[]byte(b.PeerID)}} {
+		if _, err := NodeCall(ctx, b, a.PeerID, name, args, ConnectOptions{}); !dhtIsCode(err, 404) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := NodeDHTLookup(ctx, a, b.PeerID); err == nil || !strings.Contains(err.Error(), `"dht"`) {
+		t.Errorf("lookup: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(a.Setup.Path), DHTCacheFile)); !os.IsNotExist(err) {
+		t.Errorf("dht.cache: %v", err)
+	}
+}
+
+func TestDHTOwnAddrs(t *testing.T) {
+	texts := func(list [][]byte) []string {
+		var out []string
+		for _, a := range list {
+			s, _ := MultiaddrText(a)
+			out = append(out, s)
+		}
+		return out
+	}
+	own := [][]byte{mustMA(t, "/ip4/203.0.113.5/tcp/4100"), mustMA(t, "/ip4/192.168.1.5/tcp/4100")}
+	bound := []string{"192.168.1.5:4100", "10.0.0.7:4101", "127.0.0.1:4102", "203.0.113.9:4103", "[fe80::1]:4104"}
+	var lan []netip.AddrPort
+	for _, b := range bound {
+		lan = append(lan, netip.MustParseAddrPort(b))
+	}
+	wantEqual(t, "private network", texts(dhtOwnAddrs(own, lan)), []string{"/ip4/203.0.113.5/tcp/4100", "/ip4/192.168.1.5/tcp/4100", "/ip4/10.0.0.7/tcp/4101"})
+	if got := dhtOwnAddrs(own, nil); !slices.EqualFunc(got, own, bytes.Equal) {
+		t.Errorf("public network: %v", texts(got))
+	}
+}

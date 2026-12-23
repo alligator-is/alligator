@@ -200,9 +200,10 @@ func TestDHTThreeNodes(t *testing.T) {
 
 func TestDHTClient(t *testing.T) {
 	var server atomic.Bool
-	a := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Server = server.Load })
+	var ms atomic.Int64
+	a := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Server, o.Clock = server.Load, ms.Load })
 	b := dhtStart(t, 2, func(o *DHTServiceOptions) { o.Timeout = 300 * time.Millisecond })
-	entry, _ := dhtTestEntry(t, 9)
+	entry, target := dhtTestEntry(t, 9)
 	dhtAskOK(t, a, dhtAt(b), DHTQuery{Kind: DHTPing})
 	time.Sleep(100 * time.Millisecond)
 	if n, m := DHTStatusOf(a).Contacts, DHTStatusOf(b).Contacts; n != 1 || m != 0 {
@@ -215,14 +216,25 @@ func TestDHTClient(t *testing.T) {
 	if r := dhtAskOK(t, b, dhtAt(a), DHTQuery{Kind: DHTStoreCall, Entry: entry}); r.Result != "ok" || DHTStatusOf(a).Stored != 1 {
 		t.Errorf("store: %+v", r)
 	}
+	// a short time as client, e.g. after a network change (DU10): nothing goes out, nothing is lost
 	server.Store(false)
-	if st := DHTStatusOf(a); st != (DHTStatus{Port: a.Port, Contacts: 1}) {
+	if st := DHTStatusOf(a); st != (DHTStatus{Port: a.Port, Contacts: 1, Stored: 1}) {
 		t.Errorf("%+v", st)
 	}
-	server.Store(true)
-	if n := DHTStatusOf(a).Stored; n != 0 {
-		t.Errorf("%d stored after the change of role", n)
+	get := DHTQuery{Kind: DHTFindValue, Target: target}
+	if _, err := DHTAsk(context.Background(), b, dhtAt(a), get); err != ErrDHTTimeout {
+		t.Errorf("a client gives entries out: %v", err)
 	}
+	ms.Add(DHTKeepStore.Milliseconds() - 1)
+	wantEqual(t, "kept", DHTStatusOf(a).Stored, 1)
+	server.Store(true)
+	if r := dhtAskOK(t, b, dhtAt(a), get); r.Entry == nil {
+		t.Error("back in time, but the entry is gone")
+	}
+	server.Store(false)
+	wantEqual(t, "kept again", DHTStatusOf(a).Stored, 1)
+	ms.Add(DHTKeepStore.Milliseconds())
+	wantEqual(t, "forgotten as client", DHTStatusOf(a).Stored, 0)
 }
 
 func TestDHTSilence(t *testing.T) {
@@ -461,7 +473,7 @@ func TestDHTListenIPs(t *testing.T) {
 // Windows keeps whole ranges for itself (netsh int ipv4 show excludedportrange udp).
 func dhtFreePort(t *testing.T) int {
 	t.Helper()
-	for range 100 {
+	for range 5000 { // the blocks have 100 ports, several may follow each other
 		u, err := net.ListenUDP("udp4", &net.UDPAddr{IP: dhtLoopback})
 		if err != nil {
 			t.Fatal(err)

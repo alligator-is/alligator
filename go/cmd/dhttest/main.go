@@ -1,7 +1,13 @@
-// dhttest is the Go driver for the interop of the own DHT (SPEC 2.3, interop/dht.ts):
+// dhttest is the Go driver for the interop of the own DHT (SPEC 2.3, 2.4,
+// interop/dht.ts):
 //
 //	dhttest serve <node.json>
-//	    runs the node, prints {"peer", "dhtPort"}; the end of stdin stops it
+//	    runs the node (dials loopback, looks every 100 ms what the DHT has to do), prints
+//	    {"peer", "dhtPort"} and one line for each line of stdin, whose end stops it:
+//	      lookup <peer>   the addresses found in the DHT, joined by "+", or "none"
+//	      call <peer>     node.dht.info of the peer, connected only with its peer ID
+//	      status          state, contacts, entries for others and servers with the own entry
+//	      clock <ms>      shifts the clock of the node to this many ms from the real time
 //	dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]…
 //	    a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
 //	    address: ping, store of its own entry (address /ip4/192.0.2.<n>/tcp/4100) twice and once
@@ -13,17 +19,18 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/netip"
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	alligator "alligator.is/go"
@@ -52,12 +59,64 @@ func check(err error) {
 }
 
 func serve(path string) {
-	n, err := alligator.RunNode(path, alligator.RunOptions{})
+	var offset atomic.Int64
+	n, err := alligator.RunNode(path, alligator.RunOptions{
+		Now:          func() time.Time { return time.Now().Add(time.Duration(offset.Load()) * time.Millisecond) },
+		DialLoopback: true,
+		DHTTest:      alligator.DHTTest{Tick: 100 * time.Millisecond},
+	})
 	check(err)
+	command := func(name, arg string) (string, error) {
+		switch name {
+		case "lookup", "call":
+			peer, err := alligator.ParsePeerIDText(arg)
+			if err != nil {
+				return "", err
+			}
+			if name == "call" {
+				v, err := alligator.NodeCall(context.Background(), n, peer, "node.dht.info", []any{}, alligator.ConnectOptions{})
+				b, _ := json.Marshal(v)
+				return string(b), err
+			}
+			record, err := alligator.NodeDHTLookup(context.Background(), n, peer)
+			if err != nil || record == nil {
+				return "none", err
+			}
+			return recordText(record), nil
+		case "clock":
+			ms, err := strconv.ParseInt(arg, 10, 64)
+			offset.Store(ms)
+			return "ok", err
+		}
+		s, ok := alligator.NodeDHTStatus(n)
+		if !ok {
+			return "off", nil
+		}
+		return fmt.Sprintf("%s contacts=%d stored=%d published=%d", s.State, s.Contacts, s.Stored, s.Published), nil
+	}
 	b, _ := json.Marshal(map[string]any{"peer": n.Peer, "dhtPort": n.DHTPort})
 	fmt.Println(string(b))
-	io.Copy(io.Discard, os.Stdin)
+	for in := bufio.NewScanner(os.Stdin); in.Scan(); {
+		name, arg, _ := strings.Cut(in.Text(), " ")
+		line, err := command(name, arg)
+		if err != nil {
+			line = "error " + err.Error()
+		}
+		fmt.Println(line)
+	}
 	alligator.CloseNode(n)
+}
+
+func recordText(record []byte) string {
+	r, err := alligator.ParseAddressRecord(record)
+	check(err)
+	var texts []string
+	for _, a := range r.Addrs {
+		t, err := alligator.MultiaddrText(a)
+		check(err)
+		texts = append(texts, t)
+	}
+	return strings.Join(texts, "+")
 }
 
 func ask(appKey string, n byte, addr, peer string, peers []string) string {
@@ -137,15 +196,7 @@ func ask(appKey string, n byte, addr, peer string, peers []string) string {
 			if why != "" {
 				return why
 			}
-			r, err := alligator.ParseAddressRecord(rec)
-			check(err)
-			var texts []string
-			for _, a := range r.Addrs {
-				t, err := alligator.MultiaddrText(a)
-				check(err)
-				texts = append(texts, t)
-			}
-			return strings.Join(texts, "+")
+			return recordText(rec)
 		}
 		return "none"
 	}

@@ -46,6 +46,8 @@ const (
 	RelayAfterDirect = 500 * time.Millisecond
 	// SourceTimeout is the deadline of pkarr and $lookup per question (VM4).
 	SourceTimeout = 5 * time.Second
+	// DHTSourceTimeout is the deadline of the search in the own DHT (DH15).
+	DHTSourceTimeout = 10 * time.Second
 	// MDNSQuiet: after an mDNS search without answer, no further one for the same peer this
 	// long (VM22).
 	MDNSQuiet = 10 * time.Minute
@@ -339,6 +341,9 @@ type SourceDeps struct {
 	// Lookup connections for $lookup, in their order (relays, then the oldest); only with
 	// connect.lookup.
 	Lookup []*RPCConn
+	// DHT searches in the own DHT, only with "dht" on (PLANUNG DH15), until ctx ends; found gets
+	// each better record at once, one at a time. nil = none.
+	DHT func(ctx context.Context, peer PeerID, found func(record []byte))
 }
 
 func withinSource(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -346,7 +351,7 @@ func withinSource(ctx context.Context) (context.Context, context.CancelFunc) {
 }
 
 // AddrSources are the sources after the hints (VM4): address book, mDNS, pkarr per relay,
-// $lookup per peer.
+// $lookup per peer, own DHT.
 func AddrSources(d SourceDeps) []AddrSource {
 	nowMs := func() uint64 { return uint64(d.Now().UnixMilli()) }
 	sources := []AddrSource{func(_ context.Context, peer PeerID) [][]byte {
@@ -418,6 +423,26 @@ func AddrSources(d SourceDeps) []AddrSource {
 				return d.Foreign(r.Addrs)
 			}
 			return nil
+		})
+	}
+	if d.DHT != nil {
+		sources = append(sources, func(ctx context.Context, peer PeerID) [][]byte {
+			ctx, cancel := context.WithTimeout(ctx, DHTSourceTimeout)
+			first := make(chan [][]byte, 1)
+			go func() {
+				defer cancel()
+				defer close(first)
+				// the first valid record is enough to dial; later ones still go into the address book
+				d.DHT(ctx, peer, func(record []byte) {
+					if r, ok := TakeLookupResult(d.Book, peer, []any{record}, nowMs()); ok {
+						select {
+						case first <- d.Foreign(r.Addrs):
+						default:
+						}
+					}
+				})
+			}()
+			return <-first
 		})
 	}
 	return sources

@@ -38,10 +38,10 @@ var inviteRenewDescribe = map[string]any{
 
 // IsFreeMethod: methods every admitted peer may call without a right, the method checks the
 // caller itself: node.nat.* (13.2), node.invite.renew (EL17), node.devices.revoke/lost and
-// node.invite.gone (EL24, EL25), node.conn.hold (PLANUNG VM10).
+// node.invite.gone (EL24, EL25), node.conn.hold (PLANUNG VM10), node.dht.info (DH17).
 func IsFreeMethod(name string) bool {
 	switch name {
-	case InviteRenewMethod, "node.devices.revoke", "node.devices.lost", "node.invite.gone", HoldName:
+	case InviteRenewMethod, "node.devices.revoke", "node.devices.lost", "node.invite.gone", HoldName, DHTInfoName:
 		return true
 	}
 	return IsNatMethod(name)

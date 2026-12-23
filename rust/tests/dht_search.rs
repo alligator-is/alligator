@@ -1,0 +1,138 @@
+//! Search order, times of publishing and `dht.cache` against the independent model
+//! (vectors/dht-search.json, SPEC 2.4).
+
+use alligator::*;
+use serde_json::{Value as J, json};
+use std::net::IpAddr;
+
+fn vectors() -> J {
+    serde_json::from_str(include_str!("../../spec/vectors/dht-search.json")).unwrap()
+}
+
+fn list(v: &J) -> &Vec<J> {
+    let l = v.as_array().unwrap();
+    assert!(!l.is_empty());
+    l
+}
+
+fn unhex(v: &J) -> Vec<u8> {
+    hex::decode(v.as_str().unwrap()).unwrap()
+}
+
+fn nodes(ids: &J) -> Vec<DhtNode> {
+    let node = |v: &J| DhtNode {
+        id: unhex(v),
+        peer_id: PeerId(unhex(v)),
+        ip: IpAddr::from([203, 0, 113, 1]),
+        port: 4100,
+        tcp_port: None,
+    };
+    ids.as_array()
+        .map_or(vec![], |l| l.iter().map(node).collect())
+}
+
+fn ids(nodes: &[DhtNode]) -> J {
+    nodes.iter().map(|n| json!(hex::encode(&n.id))).collect()
+}
+
+#[test]
+fn order_and_end_of_a_search() {
+    let v = vectors();
+    for c in list(&v["searches"]) {
+        let mut s = create_dht_search(&unhex(&c["target"]), &unhex(&c["self"]), nodes(&c["start"]));
+        for (i, st) in list(&c["steps"]).iter().enumerate() {
+            match st["event"].as_str().unwrap() {
+                "answered" => dht_search_answered(&mut s, &unhex(&st["id"]), nodes(&st["named"])),
+                "failed" => dht_search_failed(&mut s, &unhex(&st["id"])),
+                _ => {}
+            }
+            let ask = ids(&dht_search_next(&mut s));
+            let got = json!([ask, dht_search_done(&mut s)]);
+            assert_eq!(
+                got,
+                json!([st["ask"], st["done"]]),
+                "{}, step {i}",
+                c["name"]
+            );
+        }
+        assert_eq!(ids(&dht_search_found(&s)), c["found"], "{}", c["name"]);
+    }
+    for b in list(&v["buckets"]) {
+        let (own, bucket) = (unhex(&b[0]), b[1].as_u64().unwrap() as usize);
+        let got = dht_bucket_target(&own, bucket, &unhex(&b[2]));
+        assert_eq!(json!(hex::encode(&got)), b[3], "bucket {bucket}");
+        assert_eq!(dht_common_bits(&own, &got), bucket);
+    }
+}
+
+#[test]
+fn times_of_publishing() {
+    let v = vectors();
+    for c in list(&v["schedules"]) {
+        let mut s = DhtSchedule::new();
+        for (i, st) in list(&c["steps"]).iter().enumerate() {
+            let at = format!("{}, step {i}", c["name"]);
+            let (now, random) = (st["now"].as_u64().unwrap(), st["random"].as_f64());
+            let day = st["day"].as_u64().map(|d| d as u32);
+            match st["event"].as_str().unwrap() {
+                "due" => assert_eq!(dht_schedule_due(&mut s, now, random.unwrap()), day, "{at}"),
+                "done" => dht_schedule_done(&mut s, day.unwrap(), now, st["ok"].as_bool().unwrap()),
+                _ => dht_schedule_changed(&mut s, now, random.unwrap()),
+            }
+            let days: J = s
+                .iter()
+                .map(|(d, e)| json!([d, e.due, e.fails, e.out]))
+                .collect();
+            assert_eq!(days, st["days"], "{at}");
+        }
+    }
+    for x in list(&v["searchDays"]) {
+        let days = dht_search_days(x[0].as_u64().unwrap());
+        assert_eq!(json!(days), x[1], "days at {}", x[0]);
+    }
+    let waits = [1, 2, 3, 4, 5, 6, 100].map(|n| dht_retry_ms(n) / 60_000);
+    assert_eq!(waits, [1, 2, 4, 8, 10, 10, 10]);
+}
+
+fn cached(rows: &J) -> Vec<DhtCached> {
+    let row = |r: &J| {
+        let ip = unhex(&r[1]);
+        DhtCached {
+            peer_id: PeerId(unhex(&r[0])),
+            ip: <[u8; 4]>::try_from(ip.as_slice()).map_or_else(
+                |_| IpAddr::from(<[u8; 16]>::try_from(ip.as_slice()).unwrap()),
+                IpAddr::from,
+            ),
+            port: r[2].as_u64().unwrap() as u16,
+            seen: r[3].as_u64().unwrap(),
+        }
+    };
+    rows.as_array().unwrap().iter().map(row).collect()
+}
+
+#[test]
+fn contacts_and_form_of_dht_cache() {
+    let v = vectors();
+    let dir = std::env::temp_dir().join(format!("alg-dht-cache-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("dht.cache");
+    for c in list(&v["caches"]) {
+        let (now, want) = (c["now"].as_u64().unwrap(), cached(&c["merged"]));
+        let merged = dht_cache_merge(&cached(&c["table"]), &cached(&c["before"]), now);
+        assert_eq!(merged, want, "{}", c["name"]);
+        assert_eq!(encode_dht_cache(&merged).unwrap(), unhex(&c["file"]));
+        assert_eq!(decode_dht_cache(&unhex(&c["file"])), Some(want.clone()));
+        save_dht_cache(&file, &merged).unwrap();
+        assert_eq!(load_dht_cache(&file, now), want, "{}", c["name"]);
+    }
+    for c in list(&v["badCaches"]) {
+        assert_eq!(decode_dht_cache(&unhex(&c[1])), None, "{}", c[0]);
+        std::fs::write(&file, unhex(&c[1])).unwrap();
+        assert_eq!(load_dht_cache(&file, 0), [], "{}", c[0]);
+    }
+    save_dht_cache(&file, &[]).unwrap();
+    assert!(!file.exists(), "no contacts, no file");
+    save_dht_cache(&file, &[]).unwrap();
+    assert_eq!(load_dht_cache(&file, 0), []);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

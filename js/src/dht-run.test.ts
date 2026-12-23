@@ -1,0 +1,211 @@
+// Search, publishing and start contacts of the DHT on 127.0.0.1 (SPEC 2.4, PLANUNG 4d.4).
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { parseAddressRecord } from "./addrrecord.ts";
+import { toHex } from "./bytes.ts";
+import { decodeDhtCache } from "./dht-cache.ts";
+import { createDhtEntry, dhtBlindKey, dhtTarget } from "./dht-entry.ts";
+import { dhtLookup, dhtFind } from "./dht-lookup.ts";
+import { closeDhtRun, dhtForgetPeer, dhtRunStatus, dhtWake, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
+import { closeDht, dhtAsk, dhtHint, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
+import { createIdentity, peerIdText } from "./identity.ts";
+import { ipBytes, netKey } from "./mdns.ts";
+import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
+
+const kNet = netKey("dht-run-test");
+const DAY = 86_400_000;
+const LOOP = ipBytes("127.0.0.1")!;
+const idOf = (n: number) => createIdentity(new Uint8Array(32).fill(n), "classic");
+const addrOf = (n: number, port = 4100) => parseMultiaddr(`/ip4/192.0.2.${n}/tcp/${port}`);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const nonce = () => crypto.getRandomValues(new Uint8Array(12));
+
+async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
+	for (let i = 0; i < 400; i++) {
+		if (await ok()) return;
+		await sleep(20);
+	}
+	assert.fail(`not reached: ${what}`);
+}
+
+async function service(t: TestContext, n: number, o: Partial<DhtServiceOptions> = {}): Promise<DhtService> {
+	const s = await startDht({ identity: idOf(n), kNet, ips: ["127.0.0.1"], port: 0, server: () => true, tcpPort: 4100, scope: "public", perSubnet: 2, ...o });
+	t.after(() => closeDht(s));
+	return s;
+}
+
+/** A node of the DHT with its loop; it publishes /ip4/192.0.2.<n>/tcp/4100. */
+async function run(t: TestContext, n: number, o: Partial<DhtRunOptions> = {}, so: Partial<DhtServiceOptions> = {}): Promise<DhtRun> {
+	const limits = { requestsPerIp: 1_000_000, storesPerIp: 1_000_000 }; // all nodes have the same IP here
+	const r = startDhtRun(await service(t, n, { limits, ...so }), { addrs: () => [addrOf(n)], tickMs: 50, ...o });
+	t.after(() => closeDhtRun(r));
+	return r;
+}
+
+const at = (s: DhtService) => ({ ip: LOOP, port: s.port, peerId: s.options.identity.peerId });
+const startAt = (r: DhtRun, peer = true) => [`/ip4/127.0.0.1/udp/${r.service.port}${peer ? `/alg-dht/${peerIdText(r.service.options.identity.peerId)}` : ""}`];
+const read = (rec: Uint8Array | null) => (rec ? parseAddressRecord(rec).addrs.map(multiaddrText).join() : "none");
+const find = async (r: DhtRun, n: number) => read(await dhtLookup(r.service, idOf(n).peerId));
+
+test("servers and clients find each other only with the peer ID", async (t) => {
+	const first = await run(t, 1);
+	const more = await Promise.all([2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => run(t, n, { bootstrap: startAt(first, n % 2 === 0) }, n > 8 ? { server: () => false } : {})));
+	const all = [first, ...more];
+	await until("all have published", () => all.every((r) => dhtRunStatus(r).state === "ready" && r.published > 0));
+	for (const [i, r] of all.entries()) for (const n of [1, ((i + 4) % 11) + 1, 11]) assert.equal(await find(r, n), `/ip4/192.0.2.${n}/tcp/4100`, `peer ${n}`);
+	assert.equal(await find(first, 12), "none");
+	const s = dhtRunStatus(more[9]!);
+	assert.deepEqual([s.mode, s.stored, s.inbound], ["client", 0, 0]);
+	assert.deepEqual([s.contacts, s.published], [8, 8], "contacts and servers that took the entry");
+});
+
+test("one server is enough: it keeps its own entry and reads its own store", async (t) => {
+	const a = await run(t, 1);
+	await until("alone", () => dhtRunStatus(a).state === "alone");
+	const c = await run(t, 2, { bootstrap: startAt(a) }, { server: () => false });
+	await until("published", () => c.published === 1);
+	assert.equal(await find(a, 2), "/ip4/192.0.2.2/tcp/4100");
+	assert.equal(await find(c, 1), "/ip4/192.0.2.1/tcp/4100");
+	assert.equal(await find(c, 2), "/ip4/192.0.2.2/tcp/4100");
+	assert.deepEqual([dhtRunStatus(a).state, dhtRunStatus(a).published], ["alone", 0]);
+});
+
+test("new addresses go out at once, the later entry wins", async (t) => {
+	const a = await run(t, 1);
+	const b = await run(t, 2, { bootstrap: startAt(a) });
+	let port = 4100;
+	const c = await run(t, 3, { bootstrap: startAt(a), addrs: () => (port ? [addrOf(3, port)] : []) });
+	await until("published", async () => c.published === 2 && (await find(b, 3)) === "/ip4/192.0.2.3/tcp/4100");
+	port = 4200;
+	await until("changed", async () => (await find(b, 3)) === "/ip4/192.0.2.3/tcp/4200");
+	// A has only a later one: `found` gets each better one, the result is the latest
+	const now = Date.now() + 1000;
+	const entry = createDhtEntry(idOf(3), kNet, [addrOf(3, 4300)], 3600, now, Math.floor(now / DAY), nonce());
+	assert.deepEqual((await dhtAsk(b.service, at(a.service), { kind: "store", entry })).reply, { kind: "store", result: "ok" });
+	const found: string[] = [];
+	const last = read(await dhtLookup(b.service, idOf(3).peerId, { found: (rec) => found.push(read(rec)) }));
+	assert.equal(last, "/ip4/192.0.2.3/tcp/4300");
+	assert.equal(found.at(-1), last);
+	port = 0;
+	await until("nothing to publish", () => c.published === 0);
+});
+
+test("the day changes: tomorrow's entry is out before midnight, yesterday's is still found (DH13)", async (t) => {
+	let now = 20_834 * DAY + 22 * 3_600_000;
+	const o = { now: () => now };
+	const random = () => 0.5;
+	const a = await run(t, 1, { random }, o);
+	const b = await run(t, 2, { bootstrap: startAt(a), random }, o);
+	const days = () => [...b.schedule.keys()].sort().map((d) => d - 20_834);
+	await until("published", () => b.published === 1 && a.published === 1);
+	assert.deepEqual(days(), [0]);
+	const seq = (day: number) => a.service.store.entries.get(toHex(dhtTarget(dhtBlindKey(kNet, idOf(2).peerId, day))))?.seq;
+	assert.ok(seq(20_834) && !seq(20_835));
+	now += 3_600_000; // 23:00: tomorrow's entry waits for its time
+	await until("planned", () => a.schedule.size === 2 && b.schedule.size === 2);
+	assert.equal(b.schedule.get(20_835)!.out, false);
+	now += 30 * 60_000; // 23:30
+	await until("tomorrow is out", () => a.schedule.get(20_835)!.out && b.schedule.get(20_835)!.out);
+	assert.ok(seq(20_835) && seq(20_835) !== seq(20_834), "each day has its own seq (DB11)");
+	now += 30 * 60_000 + 1000; // 00:00:01
+	assert.equal(await find(a, 2), "/ip4/192.0.2.2/tcp/4100");
+	now += 50 * 60_000; // 00:50: the entry of yesterday is over, today's has been renewed
+	await until("renewed", async () => b.schedule.size === 1 && (await find(a, 2)) === "/ip4/192.0.2.2/tcp/4100");
+	assert.deepEqual(days(), [1]);
+});
+
+test("back again only with dht.cache; a forgotten peer is in it no longer (DH17, DH20)", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "alligator-dht-run-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const cache = join(dir, "dht.cache");
+	const a = await run(t, 1);
+	const b = await run(t, 2, { bootstrap: startAt(a) });
+	const c = await run(t, 3, { bootstrap: startAt(a), cache });
+	await until("C knows both", () => dhtRunStatus(c).contacts === 2);
+	await closeDhtRun(c);
+	const inFile = () => decodeDhtCache(new Uint8Array(readFileSync(cache))).map((x) => toHex(x.peerId)).sort();
+	assert.deepEqual(inFile(), [1, 2].map((n) => toHex(idOf(n).peerId)).sort());
+	const again = await run(t, 3, { cache });
+	await until("ready again", () => dhtRunStatus(again).state === "ready");
+	assert.equal(await find(again, 2), "/ip4/192.0.2.2/tcp/4100");
+	await closeDhtRun(b);
+	assert.equal(dhtForgetPeer(again, idOf(2).peerId), true);
+	assert.deepEqual(inFile(), [toHex(idOf(1).peerId)]);
+	assert.equal(dhtForgetPeer(again, idOf(2).peerId), false);
+});
+
+test("without an answer it tries again after 1, 2, 4 … min; a new server announces itself", async (t) => {
+	let ms = 0;
+	const late = await service(t, 1);
+	const port = late.port;
+	await closeDht(late);
+	const clock = () => ms;
+	let server = false;
+	const b = await run(t, 2, { bootstrap: [`/ip4/127.0.0.1/udp/${port}`] }, { clock, timeoutMs: 100, server: () => server });
+	await until("alone", () => b.fails === 1);
+	const a = await service(t, 1, { port });
+	ms = 59_999;
+	await sleep(200);
+	assert.deepEqual([b.fails, dhtRunStatus(b).state], [1, "alone"]);
+	ms = 60_000;
+	await until("ready", () => dhtRunStatus(b).state === "ready");
+	await sleep(100);
+	assert.equal(a.table.buckets.flatMap((x) => x.contacts).length, 0, "a client names itself nowhere");
+	server = true;
+	await until("A knows the new server", () => a.table.buckets.flatMap((x) => x.contacts).length === 1);
+});
+
+test("an entry that is not the peer's counts as no answer", async (t) => {
+	const [a, b] = [await service(t, 1), await service(t, 2, { timeoutMs: 500 })];
+	const now = Date.now();
+	const day = Math.floor(now / DAY);
+	const other = createDhtEntry(idOf(9), kNet, [addrOf(9)], 3600, now, day, nonce());
+	const target = dhtTarget(other.blindKey);
+	await dhtAsk(b, at(a), { kind: "store", entry: other });
+	assert.equal(b.table.buckets.flatMap((x) => x.contacts).length, 1);
+	for (let i = 1; i <= 3; i++) {
+		assert.deepEqual(await dhtFind(b, target, { take: () => false }), []);
+		assert.equal(b.table.buckets.flatMap((x) => x.contacts)[0]?.fails, i === 3 ? undefined : i, "a failed attempt each time");
+	}
+});
+
+test("at most 8 searches at once, the others wait; the signal ends both", async (t) => {
+	const s = await service(t, 1, { timeoutMs: 300 });
+	const silent = await service(t, 2, { server: () => false });
+	const b = await service(t, 3);
+	dhtHint(s, at(b));
+	await until("contact", () => s.table.buckets.some((x) => x.contacts.length === 1));
+	b.options = { ...b.options, server: () => false }; // silent from now on
+	const t0 = Date.now();
+	const targets = Array.from({ length: 10 }, () => crypto.getRandomValues(new Uint8Array(32)));
+	const ends = targets.map((x) => dhtFind(s, x).then(() => Date.now() - t0));
+	assert.deepEqual([s.searches.running, s.searches.waiting.length], [8, 2]);
+	const stop = new AbortController();
+	const waiting = dhtFind(s, targets[0]!, { signal: stop.signal });
+	stop.abort();
+	assert.deepEqual(await waiting, []);
+	const times = await Promise.all(ends);
+	assert.ok(times.slice(0, 8).every((x) => x >= 280), times.join());
+	assert.deepEqual([s.searches.running, s.searches.waiting.length], [0, 0]);
+	assert.equal(silent.table.buckets.flatMap((x) => x.contacts).length, 0);
+});
+
+test("a bucket without a search for an hour gets a request at its first contact (DT3)", async (t) => {
+	let ms = 0;
+	const a = await run(t, 1);
+	const b = await run(t, 2, { bootstrap: startAt(a) }, { clock: () => ms });
+	await until("ready", () => dhtRunStatus(b).state === "ready" && b.published === 1);
+	const bucket = b.service.table.buckets.findIndex((x) => x.contacts.length > 0);
+	await until("asked after the start", () => b.service.searches.buckets.has(bucket));
+	const seen = () => b.service.searches.buckets.get(bucket);
+	const before = seen()!;
+	ms = before + 3_599_999;
+	await sleep(150);
+	assert.equal(seen(), before);
+	ms++;
+	await until("asked again", () => seen() === ms);
+	dhtWake(b);
+});

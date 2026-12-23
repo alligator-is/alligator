@@ -1,6 +1,7 @@
 /**
- * The own DHT across languages (SPEC 2.3, PLANUNG 69 step 4d.3): real nodes from node.json in each
- * language (TS, Go, Rust), asked by a server of the DHT in each language (9 combinations).
+ * The own DHT across languages (SPEC 2.3, 2.4, PLANUNG 69 steps 4d.3, 4d.4): real nodes from
+ * node.json in each language (TS, Go, Rust), asked by a server of the DHT in each language (9
+ * combinations).
  *
  * - `ping`, `store` (new, the same again, with a changed `seq`), `find_value` and `find_node` until
  *   the asked node has checked the asking one with its own `ping` and names it. Then each language
@@ -10,6 +11,10 @@
  *   (measured); a repeated packet, one with another `appKey` and one that is too old get no answer.
  * - Per language: a node without `"dht"` has no UDP socket, with `"dht"` it has one (Windows:
  *   netstat, Linux: ss; elsewhere this part is left out).
+ * - Twelve nodes, four per language, know only the address of the first one: each finds the
+ *   addresses of each other one in the DHT, and calls it only with its peer ID. The next day
+ *   (moved clocks) they still do. One per language starts again with nothing but its `dht.cache`.
+ * - `"metadata": 2` with `"dht"`: refused with `conflict`.
  *
  *   node interop/dht.ts               (builds the drivers first)
  *   node interop/dht.ts --no-build    (from interop/run.ts, which built them)
@@ -18,7 +23,7 @@
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,7 +61,7 @@ function build(): void {
 	}
 }
 
-type Node = { child: ChildProcess; peer: string; port: number };
+type Node = { child: ChildProcess; peer: string; port: number; path: string; address: string; send: (line: string) => Promise<string> };
 
 /** A port that is free for TCP and for UDP: Windows keeps different ranges of each for itself. */
 async function freePort(): Promise<number> {
@@ -71,20 +76,33 @@ async function freePort(): Promise<number> {
 	}
 }
 
-/** Starts a node of this language from a fresh node.json with this `dht`. */
-async function startNode(lang: Lang, dht: unknown): Promise<Node> {
+/** Starts a node of this language from a fresh node.json with this `dht`; it publishes its loopback address. */
+async function startNode(lang: Lang, dht: unknown, more: object = {}): Promise<Node> {
 	const dir = mkdtempSync(join(tmp, `${lang}-`));
 	const path = join(dir, "node.json");
-	writeFileSync(path, JSON.stringify({ v: 1, seed: "node.seed", appKey: APP_KEY, profile: "classic", listen: [`/ip4/127.0.0.1/tcp/${await freePort()}`], mdns: false, local: false, dht }));
+	const at = [`/ip4/127.0.0.1/tcp/${await freePort()}`];
+	writeFileSync(path, JSON.stringify({ v: 1, seed: "node.seed", appKey: APP_KEY, profile: "classic", listen: at, announce: at, mdns: false, local: false, dht, ...more }));
+	return serve(lang, path, at[0]!);
+}
+
+/** Runs the node of a node.json; `send` gives it a command and returns its answer. */
+async function serve(lang: Lang, path: string, address: string): Promise<Node> {
 	const [cmd, base] = DRIVERS[lang];
-	const child = spawn(cmd, [...base, "serve", path], { stdio: ["pipe", "pipe", "inherit"] });
+	const child = spawn(cmd, [...base, "serve", path], { stdio: ["pipe", "pipe", "pipe"] });
 	children.push(child);
-	const line = await new Promise<string>((resolve, reject) => {
-		createInterface({ input: child.stdout! }).once("line", resolve);
-		child.once("exit", () => reject(new Error(`${lang} node exited`)));
-	});
-	const j = JSON.parse(line) as { peer: string; dhtPort: number };
-	return { child, peer: j.peer, port: j.dhtPort };
+	let errors = "";
+	child.stderr!.on("data", (d) => (errors += d));
+	const waiting: Array<{ resolve: (line: string) => void; reject: (e: Error) => void }> = [];
+	const next = () => new Promise<string>((resolve, reject) => waiting.push({ resolve, reject }));
+	createInterface({ input: child.stdout! }).on("line", (line) => waiting.shift()?.resolve(line));
+	child.once("close", () => waiting.splice(0).forEach((w) => w.reject(new Error(`${lang} node ended: ${errors.trim()}`))));
+	const j = JSON.parse(await next()) as { peer: string; dhtPort: number };
+	const send = (line: string) => {
+		const answer = next();
+		child.stdin!.write(line + "\n");
+		return answer;
+	};
+	return { child, peer: j.peer, port: j.dhtPort, path, address, send };
 }
 
 function stop(child: ChildProcess): Promise<void> {
@@ -170,6 +188,69 @@ function udpSockets(pid: number): number | undefined {
 	return undefined;
 }
 
+async function until(what: string, ok: () => Promise<boolean>): Promise<void> {
+	for (const end = Date.now() + 20_000; !(await ok()); await sleep(100)) if (Date.now() > end) throw new Error(`not in time: ${what}`);
+}
+
+/** Every node asks for every other one; the pairs that do not get what they should. */
+async function everyone(all: Member[], command: "lookup" | "call"): Promise<string> {
+	const ask = async (from: Member): Promise<string[]> => {
+		const wrong: string[] = [];
+		for (const to of all) {
+			if (to === from) continue;
+			const got = await from.node.send(`${command} ${to.node.peer}`);
+			if (got !== (command === "lookup" ? to.node.address : `[${to.node.port},true]`)) wrong.push(`${from.name} → ${to.name}: ${got}`);
+		}
+		return wrong;
+	};
+	return (await Promise.all(all.map(ask))).flat().join("; ");
+}
+
+type Member = { name: string; lang: Lang; node: Node };
+
+/** The searches of twelve nodes, four per language. */
+async function twelve(): Promise<void> {
+	const limits = { dhtRequestsPerIp: 10_000, dhtStoresPerIp: 10_000 }; // all have the same IP here
+	const more = { limits, connect: { lookup: false } };
+	const all: Member[] = [];
+	const add = async (i: number, bootstrap: string[]) => {
+		const lang = langs[i % 3]!;
+		all[i] = { name: `${lang}${Math.floor(i / 3) + 1}`, lang, node: await startNode(lang, { mode: "server", bootstrap }, more) };
+	};
+	await add(0, []);
+	await Promise.all(Array.from({ length: 11 }, (_, i) => add(i + 1, [`/ip4/127.0.0.1/udp/${all[0]!.node.port}`])));
+	const status = async (m: Member, want: RegExp) => want.test(await m.node.send("status"));
+	const every = (want: RegExp) => async () => (await Promise.all(all.map((m) => status(m, want)))).every(Boolean);
+	await until("all have published", every(/^ready .*published=8$/));
+	report("each finds each other one  ", await everyone(all, "lookup"));
+	report("each calls each other one only with its peer ID  ", await everyone(all, "call"));
+
+	// without start contacts in node.json, on the same port
+	for (const m of all.slice(-3)) {
+		await stop(m.node.child);
+		const c = JSON.parse(readFileSync(m.node.path, "utf8"));
+		writeFileSync(m.node.path, JSON.stringify({ ...c, dht: { mode: "server" } }));
+		m.node = await serve(m.lang, m.node.path, m.node.address);
+	}
+	await until("ready with dht.cache", async () => (await Promise.all(all.slice(-3).map((m) => status(m, /^ready .*published=8$/)))).every(Boolean));
+	report("the same after three have started again only with dht.cache  ", await everyone(all, "lookup"));
+
+	// from 23:59 to midnight: tomorrow's entries go out at a random time before it
+	const day = 86_400_000;
+	const midnight = day * (Math.floor(Date.now() / day) + 1);
+	const clock = (to: number) => Promise.all(all.map((m) => m.node.send(`clock ${to - Date.now()}`)));
+	const stored = async () => (await Promise.all(all.map((m) => m.node.send("status")))).reduce((n, s) => n + Number(/stored=(\d+)/.exec(s)![1]), 0);
+	const before = await stored();
+	await clock(midnight - 6000);
+	await until("the entries of tomorrow", async () => (await stored()) >= 2 * before);
+	await clock(midnight + 1000);
+	report("the same after midnight  ", await everyone(all, "lookup"));
+	await clock(midnight + 61 * 60_000);
+	await until("no entries of yesterday", async () => (await stored()) <= before);
+	report("the same an hour later  ", await everyone(all, "lookup"));
+	await Promise.all(all.map((m) => stop(m.node.child)));
+}
+
 if (!process.argv.includes("--no-build")) build();
 
 const tmp = mkdtempSync(join(tmpdir(), "alg-dht-"));
@@ -214,6 +295,17 @@ try {
 		if (without === undefined) console.log(`${lang.padEnd(6)}not measured on ${process.platform}`);
 		else report(`${lang.padEnd(6)}${without} ${on}  `, off.port === 0 && without === 0 && on === 1 ? "" : `port ${off.port}`);
 		await stop(off.child);
+	}
+	console.log("\nTwelve nodes, four per language");
+	await twelve();
+
+	console.log('\n"metadata": 2 with "dht"');
+	for (const lang of langs) {
+		const refused = await startNode(lang, true, { metadata: 2 }).then(
+			() => "it runs",
+			(e: Error) => (/metadata/.test(e.message) && /dht/.test(e.message) ? "" : e.message),
+		);
+		report(lang.padEnd(6), refused);
 	}
 	console.log(failed === 0 ? "Own DHT: all combinations passed" : `Own DHT: ${failed} errors`);
 } catch (e) {

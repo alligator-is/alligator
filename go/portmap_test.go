@@ -179,10 +179,10 @@ func startIGD(t *testing.T, g *fakeIGD) *fakeIGD {
 }
 
 // startMapper runs the loop; stop ends it and waits until the forwardings are deleted.
-func startMapper(t *testing.T, ports []uint16, test portMapTest) (m *portMapper, stop func()) {
+func startMapper(t *testing.T, ports []uint16, test portMapTest, udp ...uint16) (m *portMapper, stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m = &portMapper{done: make(chan struct{}), test: test}
-	go portMapLoop(ctx, m, ports)
+	go portMapLoop(ctx, m, ports, udp)
 	stop = func() { cancel(); <-m.done }
 	t.Cleanup(stop)
 	return m, stop
@@ -242,6 +242,31 @@ func TestPortMapMapsAndDeletes(t *testing.T) {
 	del := g.of("DeletePortMapping")
 	wantEqual(t, "deleted", portsOf(del), []string{"4100", "4101"})
 	wantEqual(t, "arguments of the deletion", del[0].args, map[string]string{"NewRemoteHost": "", "NewExternalPort": "4100", "NewProtocol": "TCP"})
+}
+
+func TestPortMapDHT(t *testing.T) { // the UDP port of the DHT is forwarded too, but is no address (DU11)
+	kinds := func(calls []soapSeen) []string {
+		out := []string{}
+		for _, c := range calls {
+			out = append(out, c.args["NewProtocol"]+" "+c.args["NewExternalPort"])
+		}
+		return out
+	}
+	g := startIGD(t, &fakeIGD{external: testExternal})
+	m, stop := startMapper(t, []uint16{4100}, g.test, 4100)
+	untilOK(t, "mapped", func() bool { return len(g.of("AddPortMapping")) == 2 && len(m.mapped()) > 0 })
+	wantEqual(t, "requests", kinds(g.of("AddPortMapping")), []string{"TCP 4100", "UDP 4100"})
+	wantEqual(t, "addresses", mappedTexts(m), []string{"/ip4/203.0.113.2/tcp/4100"})
+	stop()
+	wantEqual(t, "deleted", kinds(g.of("DeletePortMapping")), []string{"TCP 4100", "UDP 4100"})
+
+	// only UDP: forwarded once, not again and again as after a failure
+	only := startIGD(t, &fakeIGD{external: testExternal})
+	only.test.retry = 20 * time.Millisecond
+	startMapper(t, nil, only.test, 4101)
+	untilOK(t, "mapped", func() bool { return len(only.of("AddPortMapping")) == 1 })
+	time.Sleep(150 * time.Millisecond)
+	wantEqual(t, "requests with only UDP", len(only.of("AddPortMapping")), 1)
 }
 
 func TestPortMapRenews(t *testing.T) {

@@ -2,8 +2,9 @@ package alligator
 
 // Port mapping (SPEC 13.2, PLANUNG 67 step 4b.6, D7): with "portMapping": true the node asks
 // the router per UPnP-IGD for a TCP forwarding of its own port (external port = own port,
-// 1 h, renewed after 30 min, deleted at the end). The external address becomes a candidate
-// for the reachability check (E2); it is published only after the dialbacks.
+// 1 h, renewed after 30 min, deleted at the end), with the own DHT also for one of its UDP port
+// (PLANUNG DU11). The external TCP address becomes a candidate for the reachability check (E2);
+// it is published only after the dialbacks.
 
 import (
 	"context"
@@ -30,7 +31,7 @@ type portMapTest struct {
 	renew, retry, deadline time.Duration
 }
 
-// portMapper holds the external addresses of the forwardings.
+// portMapper holds the external TCP addresses of the forwardings.
 type portMapper struct {
 	mu    sync.Mutex
 	addrs [][]byte
@@ -54,16 +55,16 @@ func (m *portMapper) set(addrs [][]byte) {
 // may forward.
 type portMapHeld struct {
 	g     igdGateway
-	ports []uint16
+	ports []igdPort
 }
 
-// mapOnce asks for a forwarding of each port; it returns the external addresses. A port stays in
-// h unless the gateway refused it: without an answer it may still have made the forwarding.
-func mapOnce(ctx context.Context, h *portMapHeld, ports []uint16, deadline time.Duration) [][]byte {
+// mapOnce asks for a forwarding of each port; it returns the external TCP addresses and whether
+// any port was forwarded. A port stays in h unless the gateway refused it: without an answer it
+// may still have made the forwarding.
+func mapOnce(ctx context.Context, h *portMapHeld, ports []igdPort, deadline time.Duration) (addrs [][]byte, forwarded bool) {
 	rctx, cancel := context.WithTimeout(ctx, deadline)
 	ip, err := igdExternalIP(rctx, h.g)
 	cancel()
-	var out [][]byte
 	for _, p := range ports {
 		if ctx.Err() != nil {
 			break
@@ -75,17 +76,29 @@ func mapOnce(ctx context.Context, h *portMapHeld, ports []uint16, deadline time.
 		added := igdAddPort(rctx, h.g, p, PortMapLease, "alligator")
 		cancel()
 		if errors.Is(added, errIGDRefused) {
-			h.ports = slices.DeleteFunc(h.ports, func(q uint16) bool { return q == p })
+			h.ports = slices.DeleteFunc(h.ports, func(q igdPort) bool { return q == p })
 		}
-		if added == nil && err == nil {
-			out = append(out, IPTCPMultiaddr(ip.AsSlice(), p))
+		if added != nil || err != nil {
+			continue
+		}
+		forwarded = true
+		if p.protocol == "TCP" {
+			addrs = append(addrs, IPTCPMultiaddr(ip.AsSlice(), p.port))
 		}
 	}
-	return out
+	return addrs, forwarded
 }
 
-// portMapLoop keeps the forwardings until ctx ends, then deletes them.
-func portMapLoop(ctx context.Context, m *portMapper, ports []uint16) {
+// portMapLoop keeps the forwardings of the TCP ports and, for the DHT, of the UDP ports until ctx
+// ends, then deletes them.
+func portMapLoop(ctx context.Context, m *portMapper, tcp, udp []uint16) {
+	var ports []igdPort
+	for _, p := range tcp {
+		ports = append(ports, igdPort{"TCP", p})
+	}
+	for _, p := range udp {
+		ports = append(ports, igdPort{"UDP", p})
+	}
 	or := func(d, standard time.Duration) time.Duration {
 		if d == 0 {
 			return standard
@@ -120,9 +133,9 @@ func portMapLoop(ctx context.Context, m *portMapper, ports []uint16) {
 			}
 		}
 		if found {
-			addrs := mapOnce(ctx, &h, ports, deadline)
+			addrs, forwarded := mapOnce(ctx, &h, ports, deadline)
 			m.set(addrs)
-			if len(addrs) > 0 {
+			if forwarded {
 				wait = or(m.test.renew, PortMapRenew)
 			} else {
 				found = false // look again next time

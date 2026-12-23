@@ -97,9 +97,9 @@ const isNatName = (name: string) => name === "node.nat.observed" || name === "no
 /**
  * Open to every admitted peer, the method checks the caller itself: node.nat.* (13.2),
  * node.invite.renew (EL17), node.devices.revoke/lost and node.invite.gone (EL24, EL25),
- * node.conn.hold (PLANUNG VM10).
+ * node.conn.hold (PLANUNG VM10), node.dht.info (DH17).
  */
-const FREE_NAMES = new Set(["node.invite.renew", "node.devices.revoke", "node.devices.lost", "node.invite.gone", "node.conn.hold"]);
+const FREE_NAMES = new Set(["node.invite.renew", "node.devices.revoke", "node.devices.lost", "node.invite.gone", "node.conn.hold", "node.dht.info"]);
 export const isFreeName = (name: string) => isNatName(name) || FREE_NAMES.has(name);
 
 /**

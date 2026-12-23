@@ -93,8 +93,8 @@ async function fakeGateway(t: TestContext, b: Behaviour = {}): Promise<Gateway> 
 	return g;
 }
 
-const start = (t: TestContext, ports: number[], o: PortMapTest): PortMap => {
-	const m = portMapLoop(ports, o);
+const start = (t: TestContext, ports: number[], o: PortMapTest, udp: number[] = []): PortMap => {
+	const m = portMapLoop(ports, udp, o);
 	t.after(() => m.stop());
 	return m;
 };
@@ -335,4 +335,21 @@ test("reading XML takes linear time", () => {
 	const t0 = performance.now();
 	for (const s of ["<", "<a", "<!--", "<a:", "<service>", "</", "<a ", "&amp", "<a>&"]) xmlTags(s.repeat(Math.floor(n / s.length)));
 	assert.ok(performance.now() - t0 < 2000);
+});
+
+test("the UDP port of the DHT is forwarded too, but is no address of the node (DU11)", async (t) => {
+	const g = await fakeGateway(t);
+	const m = start(t, [4100], g.test, [4100]);
+	await until("mapped", () => g.of("AddPortMapping").length === 2);
+	assert.deepEqual(g.of("AddPortMapping").map((c) => [c.args.NewProtocol, c.args.NewExternalPort]), [["TCP", "4100"], ["UDP", "4100"]]);
+	await until("address", () => m.mapped().length === 1);
+	assert.deepEqual(texts(m), ["/ip4/203.0.113.2/tcp/4100"]);
+	await m.stop();
+	assert.deepEqual(g.of("DeletePortMapping").map((c) => [c.args.NewProtocol, c.args.NewExternalPort]), [["TCP", "4100"], ["UDP", "4100"]]);
+	// only UDP: forwarded once, not again and again as after a failure
+	const only = await fakeGateway(t);
+	start(t, [], { ...only.test, retryMs: 20 }, [4101]);
+	await until("mapped", () => only.of("AddPortMapping").length === 1);
+	await sleep(150);
+	assert.equal(only.of("AddPortMapping").length, 1);
 });

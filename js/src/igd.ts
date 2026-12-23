@@ -223,12 +223,15 @@ export async function igdExternalIp(g: IgdGateway, signal: AbortSignal): Promise
 	return isIPv4(ip) && ["public", "lan"].includes(ipScope(ip)) ? ip : undefined;
 }
 
-/** Asks for a TCP forwarding of `port` to the same port of the own address; `false` if refused. Rejects without an answer. */
-export async function igdAddPort(g: IgdGateway, port: number, leaseS: number, description: string, signal: AbortSignal): Promise<boolean> {
+/** What a forwarding carries. */
+export type IgdProtocol = "TCP" | "UDP";
+
+/** Asks for a forwarding of `port` to the same port of the own address; `false` if refused. Rejects without an answer. */
+export async function igdAddPort(g: IgdGateway, protocol: IgdProtocol, port: number, leaseS: number, description: string, signal: AbortSignal): Promise<boolean> {
 	const args: [string, string | number][] = [
 		["NewRemoteHost", ""],
 		["NewExternalPort", port],
-		["NewProtocol", "TCP"],
+		["NewProtocol", protocol],
 		["NewInternalPort", port],
 		["NewInternalClient", g.local],
 		["NewEnabled", 1],
@@ -238,12 +241,12 @@ export async function igdAddPort(g: IgdGateway, port: number, leaseS: number, de
 	return (await soapCall(g, "AddPortMapping", args, signal)) !== undefined;
 }
 
-/** Deletes the TCP forwarding of `port`; `false` if refused. Rejects without an answer. */
-export async function igdDeletePort(g: IgdGateway, port: number, signal: AbortSignal): Promise<boolean> {
+/** Deletes the forwarding of `port`; `false` if refused. Rejects without an answer. */
+export async function igdDeletePort(g: IgdGateway, protocol: IgdProtocol, port: number, signal: AbortSignal): Promise<boolean> {
 	const args: [string, string | number][] = [
 		["NewRemoteHost", ""],
 		["NewExternalPort", port],
-		["NewProtocol", "TCP"],
+		["NewProtocol", protocol],
 	];
 	return (await soapCall(g, "DeletePortMapping", args, signal)) !== undefined;
 }

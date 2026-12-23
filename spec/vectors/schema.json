@@ -1908,6 +1908,29 @@
         "t": "map"
       }
     },
+    "admin.dht.lookup": {
+      "desc": "look for the address record of a peer in the DHT, only there",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "peer-id"
+          }
+        ]
+      },
+      "result": {
+        "t": "union",
+        "elems": [
+          {
+            "t": "bytes"
+          },
+          {
+            "t": "null"
+          }
+        ]
+      }
+    },
     "admin.invites.ls": {
       "desc": "invitations with redemptions, never the code",
       "args": {

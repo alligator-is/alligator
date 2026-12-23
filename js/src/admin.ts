@@ -7,6 +7,7 @@
  *   const service = createService([...methods, ...adminMethods(admin)]);
  *   serveNode(service, { …, onConn: (c) => trackConn(admin, c, "in") });
  */
+import { dhtRunStatus, type DhtRun } from "./dht-run.ts";
 import { isRelayed } from "./relay.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -66,6 +67,8 @@ export type AdminState = {
 	groups?: () => string[];
 	/** Is the peer in `connect.keep` (PLANUNG VM18, `keep` in admin.peers)? */
 	kept?: (peer: Uint8Array) => boolean;
+	/** The own DHT, only with `"dht"` on (PLANUNG DH19). */
+	dht?: DhtRun;
 	/** The kept peers and their state, only with `connect.keep` (VM18, in admin.status). */
 	keep?: () => Array<{ peer: string; state: string; retryInS?: number }>;
 };
@@ -125,6 +128,7 @@ export function adminStatus(s: AdminState): Value {
 		}),
 		...(s.groups ? { groups: s.groups() } : {}),
 		...(s.keep ? { keep: s.keep() } : {}),
+		...(s.dht ? { dht: { ...dhtRunStatus(s.dht), verified: null } } : {}),
 	};
 }
 
@@ -233,6 +237,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.privacy.export": { desc: "export: everything the node stores about this peer ID", args: tuple(bytesS("peer-id")), result: { t: "map" } },
 	"admin.privacy.delete": { desc: "deletion: what was deleted and what is retained until the end of the period", args: tuple(bytesS("peer-id")), result: { t: "map" } },
 	"admin.config.get": { desc: "settings from node.json with defaults", args: tuple(), result: { t: "map" } },
+	"admin.dht.lookup": { desc: "look for the address record of a peer in the DHT, only there", args: tuple(bytesS("peer-id")), result: { t: "union", elems: [{ t: "bytes" }, NULL] } },
 	"admin.invites.ls": { desc: "invitations with redemptions, never the code", args: tuple(), result: { t: "array", items: { t: "map" } } },
 	"admin.invites.create": {
 		desc: "create an invitation; the code is only in the text",

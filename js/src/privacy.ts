@@ -2,18 +2,21 @@
  * Access and deletion (SPEC 14.4, PLANUNG 3b.6): `admin.privacy.export` and
  * `admin.privacy.delete`. Ordinary admin methods; a node stores for a peer ID:
  * tokens in the store `tokens/` (and the same ones in the authorizer), entries in the audit log (as
- * pseudonym, 14.3), the static ML-KEM key in the cache and open connections.
+ * pseudonym, 14.3), the static ML-KEM key in the cache, open connections and, with the DHT on,
+ * its address as contact there (2.4).
  *
  * Same in Go (`privacy.go`) and Rust (`privacy.rs`).
  */
 import { bundleValue, storeEntries, storeRemove } from "./access.ts";
-import { type AdminState, ADMIN_DESCRIBE, peerValue } from "./admin.ts";
+import { addressText, type AdminState, ADMIN_DESCRIBE, peerValue } from "./admin.ts";
 import { AUDIT_KEEP_MS, type AuditEntry, auditEntryValue, auditPseudonym, readAudit } from "./audit.ts";
 import { removePeer, type TokenBundle } from "./authorizer.ts";
 import { tokenHolders, tokenRevocationIds } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
+import { dhtForgetPeer, dhtKnownPeer } from "./dht-run.ts";
+import { ipText } from "./dht-service.ts";
 import { parsePeerId } from "./identity.ts";
 import { forgetInviteRedemptions, inviteRedemptionsOf } from "./invites.ts";
 import { dirname } from "node:path";
@@ -63,11 +66,12 @@ function peerArg(args: Value[]): Uint8Array {
 
 /**
  * Access: `{peer-id, tokens: [* token-bundle], log: [* audit-entry],
- * connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}]}`
- * (Appendix C, `privacy-export`; invites since PLANUNG EL19).
+ * connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}],
+ * ? dht: [? {address, seen}]}` (Appendix C, `privacy-export`; invites since PLANUNG EL19).
  */
 export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
 	const ek = keyCacheOf(n.handshake).keys.get(toHex(peer))?.ek;
+	const contact = s.dht && dhtKnownPeer(s.dht, peer);
 	return {
 		"peer-id": peer,
 		tokens: tokensOf(n, peer).map((e) => bundleValue(e.bundle)),
@@ -75,15 +79,16 @@ export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 		connections: [...s.conns.values()].filter((r) => equalBytes(r.peer, peer)).map((r) => peerValue(r)),
 		keys: ek ? [ek.slice()] : [],
 		invites: inviteRedemptionsOf(dirname(n.path), peer),
+		...(s.dht ? { dht: contact ? [{ address: addressText(ipText(contact.ip), contact.port), seen: contact.seen }] : [] } : {}),
 	};
 }
 
 /**
- * Deletion: tokens (store and authorizer), the static key and the peer's redemptions of
- * invitations (after revoking their tokens, EL19) go immediately.
+ * Deletion: tokens (store and authorizer), the static key, the peer's redemptions of
+ * invitations (after revoking their tokens, EL19) and its contact in the DHT go immediately.
  * Until the end of their retention period (14.3) the audit log entries and the revocations
  * concerning the peer's tokens remain; open connections stay open, but without tokens.
- * `{deleted: {tokens, keys, invites}, retained: {log, log-until, revocations, connections}}`.
+ * `{deleted: {tokens, keys, invites, ? dht}, retained: {log, log-until, revocations, connections}}`.
  */
 export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
 	// first, so the revocations of their tokens count below
@@ -105,7 +110,7 @@ export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 	const log = logOf(n, peer);
 	const last = log.reduce((m, e) => Math.max(m, e.time), -1);
 	return {
-		deleted: { tokens: deleted, keys: key, invites },
+		deleted: { tokens: deleted, keys: key, invites, ...(s.dht ? { dht: dhtForgetPeer(s.dht, peer) ? 1 : 0 } : {}) },
 		retained: {
 			log: log.length,
 			"log-until": last < 0 ? null : last + AUDIT_KEEP_MS,

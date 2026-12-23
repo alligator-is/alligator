@@ -37,6 +37,8 @@ export const DIAL_CLASS = { hint: 0, lan: 1, direct: 2, openRelay: 3, relay: 4 }
 export const RELAY_AFTER_DIRECT_MS = 500;
 /** Deadline of pkarr and `$lookup` per question (VM4). */
 export const SOURCE_TIMEOUT_MS = 5_000;
+/** Deadline of the search in the own DHT (DH15). */
+export const DHT_SOURCE_TIMEOUT_MS = 10_000;
 /** After an mDNS search without answer, no further one for the same peer this long (VM22). */
 export const MDNS_QUIET_MS = 10 * 60_000;
 /** `$lookup` at most at this many connected peers (VM4). */
@@ -241,11 +243,13 @@ export type SourceDeps = {
 	pkarr?: { relays: string[]; kNet: Uint8Array };
 	/** Connections for `$lookup`, in their order (relays, then the oldest); only with `connect.lookup`. */
 	lookup?: RpcConn[];
+	/** Search in the own DHT, only with `"dht"` on (PLANUNG DH15); `found` gets each better record at once. */
+	dht?: (peer: PeerId, o: { found: (record: Uint8Array) => void; signal: AbortSignal }) => Promise<unknown>;
 };
 
 const within = (signal: AbortSignal, ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 
-/** The sources after the hints (VM4): address book, mDNS, pkarr per relay, `$lookup` per peer. */
+/** The sources after the hints (VM4): address book, mDNS, pkarr per relay, `$lookup` per peer, own DHT. */
 export function addrSources(d: SourceDeps): AddrSource[] {
 	const sources: AddrSource[] = [async (peer) => d.foreign(getAddressRecord(d.book, peer, d.now())?.record.addrs ?? [])];
 	const m = d.mdns;
@@ -272,6 +276,22 @@ export function addrSources(d: SourceDeps): AddrSource[] {
 			const recs = await lookupPeer(c, peer, within(signal, SOURCE_TIMEOUT_MS));
 			const r = takeLookupResult(d.book, peer, recs, d.now()); // also into the address book
 			return r ? d.foreign(r.addrs) : [];
+		});
+	const dht = d.dht;
+	if (dht)
+		sources.push(async (peer, signal) => {
+			let first: (addrs: Uint8Array[]) => void = () => {};
+			const addrs = new Promise<Uint8Array[]>((resolve) => (first = resolve));
+			// the first valid record is enough to dial; later ones still go into the address book
+			const found = (record: Uint8Array) => {
+				const r = takeLookupResult(d.book, peer, [record], d.now());
+				if (r) first(d.foreign(r.addrs));
+			};
+			dht(peer, { found, signal: within(signal, DHT_SOURCE_TIMEOUT_MS) }).then(
+				() => first([]),
+				() => first([]),
+			);
+			return addrs;
 		});
 	return sources;
 }

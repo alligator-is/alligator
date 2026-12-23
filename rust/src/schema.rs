@@ -531,6 +531,10 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             json!({"desc": "deletion: what was deleted and what is retained until the end of the period",
             "args": tuple(vec![bytes("peer-id")]), "result": {"t": "map"}})
         }
+        "admin.dht.lookup" => {
+            json!({"desc": "look for the address record of a peer in the DHT, only there",
+            "args": tuple(vec![bytes("peer-id")]), "result": {"t": "union", "elems": [{"t": "bytes"}, nul]}})
+        }
         // Invitations at the inviting node (PLANUNG 68, EL21)
         "admin.invites.ls" => json!({"desc": "invitations with redemptions, never the code",
             "args": tuple(vec![]), "result": {"t": "array", "items": {"t": "map"}}}),

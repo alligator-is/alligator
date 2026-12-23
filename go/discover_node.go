@@ -104,6 +104,9 @@ func nodeFind(ctx context.Context, n *RunningNode, peer PeerID, hints [][]byte, 
 		if f.lookup {
 			d.Lookup = lookupConns(n, peer)
 		}
+		if r := adminDHT(n.Admin); r != nil {
+			d.DHT = func(ctx context.Context, peer PeerID, found func([]byte)) { DHTLookup(ctx, r.Service, peer, found) }
+		}
 		sources = AddrSources(d)
 	}
 	// own connections count for connections and connectionsPerPeer: none dialed beyond (VM17)

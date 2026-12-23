@@ -124,7 +124,7 @@ fn canonical(node: &DhtNode) -> DhtNode {
 
 /// A copy of the node if the table may hold it: another ID of the right length and an
 /// allowed address.
-fn usable(t: &DhtTable, node: &DhtNode) -> Option<DhtNode> {
+pub fn dht_usable(t: &DhtTable, node: &DhtNode) -> Option<DhtNode> {
     if node.id.len() != t.self_id.len() || node.id == t.self_id || node.port == 0 {
         return None;
     }
@@ -176,7 +176,7 @@ fn newcomer(node: DhtNode, last_seen: u64) -> DhtTableContact {
 /// Someone names a node as server: in a request of its own or in an answer. That is only a
 /// hint, the table stays as it is. Returns the node if it is worth a `ping`.
 pub fn dht_candidate(t: &DhtTable, node: &DhtNode) -> Option<DhtNode> {
-    let n = usable(t, node)?;
+    let n = dht_usable(t, node)?;
     let b = &t.buckets[dht_common_bits(&t.self_id, &n.id)];
     let mut all = b.contacts.iter().chain(&b.replacements);
     if let Some(known) = all.find(|c| c.node.id == n.id) {
@@ -195,7 +195,7 @@ pub fn dht_candidate(t: &DhtTable, node: &DhtNode) -> Option<DhtNode> {
 /// one longest without an answer if the bucket is full, or the known address of a node that
 /// answers from another one.
 pub fn dht_answered(t: &mut DhtTable, node: &DhtNode, now_ms: u64) -> Option<DhtNode> {
-    let n = usable(t, node)?;
+    let n = dht_usable(t, node)?;
     let per_subnet = t.options.per_subnet;
     let b = &mut t.buckets[dht_common_bits(&t.self_id, &n.id)];
     let known = index_of(&b.contacts, &n.id);

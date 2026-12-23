@@ -3,14 +3,15 @@ package alligator
 // Data access and erasure (SPEC 14.4, PLANUNG 3b.6): admin.privacy.export and
 // admin.privacy.delete. A node stores for a peer ID: tokens in the store tokens/
 // (and the same ones in the authorizer), entries in the audit log (as pseudonym, 14.3), the
-// static ML-KEM key in the cache and open connections. Same in JS (privacy.ts)
-// and Rust (privacy.rs).
+// static ML-KEM key in the cache, open connections and, with the DHT on, its address as contact
+// there (2.4). Same in JS (privacy.ts) and Rust (privacy.rs).
 
 import (
 	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -158,8 +159,8 @@ func connsOf(s *AdminState, peer []byte) []*PeerRecord {
 }
 
 // PrivacyExport: {peer-id, tokens: [* token-bundle], log: [* audit-entry],
-// connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}]}
-// (Appendix C, privacy-export; invites since PLANUNG EL19).
+// connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}],
+// ? dht: [? {address, seen}]} (Appendix C, privacy-export; invites since PLANUNG EL19).
 func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) map[string]any {
 	tokens := []any{}
 	for _, t := range tokensOf(n, peer) {
@@ -180,7 +181,15 @@ func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) map[string]any {
 	n.mu.Lock()
 	invites := inviteRedemptionsOf(filepath.Dir(n.Path), peer)
 	n.mu.Unlock()
-	return map[string]any{"peer-id": append([]byte{}, peer...), "tokens": tokens, "log": log, "connections": conns, "keys": keys, "invites": invites}
+	out := map[string]any{"peer-id": append([]byte{}, peer...), "tokens": tokens, "log": log, "connections": conns, "keys": keys, "invites": invites}
+	if r := adminDHT(s); r != nil {
+		contacts := []any{}
+		if c, ok := DHTKnownPeer(r, PeerID(peer)); ok {
+			contacts = append(contacts, map[string]any{"address": AddressText(&net.TCPAddr{IP: c.IP, Port: int(c.Port)}), "seen": c.Seen})
+		}
+		out["dht"] = contacts
+	}
+	return out
 }
 
 func peekStaticKey(c *KeyCache, p PeerID) []byte {
@@ -192,9 +201,10 @@ func peekStaticKey(c *KeyCache, p PeerID) []byte {
 	return nil
 }
 
-// PrivacyDelete: tokens (store and authorizer), the static key and the peer's redemptions
-// of invitations (after revoking their tokens, EL19) go immediately. Until the end of their retention period (14.3) the entries in the audit log
-// and the revocations concerning the peer's tokens stay; open connections stay, without tokens.
+// PrivacyDelete: tokens (store and authorizer), the static key, the peer's redemptions of
+// invitations (after revoking their tokens, EL19) and its contact in the DHT go immediately.
+// Until the end of their retention period (14.3) the entries in the audit log and the
+// revocations concerning the peer's tokens stay; open connections stay, without tokens.
 func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, error) {
 	// first, so the revocations of their tokens count below
 	n.mu.Lock()
@@ -241,8 +251,15 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 		}
 		until = uint64(last + AuditKeep.Milliseconds())
 	}
+	gone := map[string]any{"tokens": deleted, "keys": key, "invites": uint64(invites)}
+	if r := adminDHT(s); r != nil {
+		gone["dht"] = uint64(0)
+		if DHTForgetPeer(r, PeerID(peer)) {
+			gone["dht"] = uint64(1)
+		}
+	}
 	return map[string]any{
-		"deleted": map[string]any{"tokens": deleted, "keys": key, "invites": uint64(invites)},
+		"deleted": gone,
 		"retained": map[string]any{
 			"log":         uint64(len(log)),
 			"log-until":   until,
