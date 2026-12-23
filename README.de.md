@@ -564,3 +564,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   mDNS-Suche. Gegen Flattern handelt er höchstens einmal je 60 s bis 30 min. Wartezeiten
   messen jetzt mit einer monotonen Uhr; ein Zurückstellen der Systemuhr verlängert sie nicht
   mehr (PLANUNG CI13). SPEC 0.109.
+- Verbindungsmanager in der SPEC (Schritt 4f.9): Die SPEC beschreibt jetzt, was der Code seit
+  4f.1 tut: `$goaway` und `421`, welche von mehreren Verbindungen bevorzugt wird, Ablauf,
+  Quellen, Wettlauf und Zustände des Managers. Dabei behoben: `limits.dials` gilt auch mit
+  `"connect": false`; ein pausierter Anbieter der Lastverteilung blieb nach einem abgebrochenen
+  Testaufruf für immer pausiert; `admin.config.get` zeigt auch `nat`, `portMapping` und `relay`.
+  Konfig-Vektoren jetzt 164 Fälle. Offen: Abnahme in Docker (4f.8). SPEC 0.110.

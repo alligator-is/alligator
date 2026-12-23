@@ -4415,7 +4415,7 @@ noch als bevorzugte bekommen. Der Hold ist in Go von Anfang an `quiet` (in TS er
 Öffnen gesetzt, ohne Folgen, weil der Ping-Takt frühestens nach 30 s prüft). (8) Offen: Mit `"connect": false`
 wählt der Manager ohne Suche, und ohne Suche nimmt ein Versuch keinen Platz unter `limits.dials`
 (so war das innere Wählen des Relays aus 4f.4 gedacht). Ein Knoten mit `false` ist darum nur
-durch `dialsPerIp` begrenzt; trennen in 4f.9 (Suche und Platz als eigene Merkmale). (9) Endet
+durch `dialsPerIp` begrenzt; trennen in 4f.9 (Suche und Platz als eigene Merkmale; behoben in 4f.9). (9) Endet
 ein Hold mit `429` oder fehlt die Methode, versucht der Halter es auf derselben Verbindung nicht
 noch einmal; die Gegenseite schließt nach ihrem Idle-Timeout, und der Manager baut nach 1 s neu
 auf, also einmal je Idle-Timeout, wie VM10 es vorsieht. (10) Während der 1 s nach einem Verlust
@@ -4541,6 +4541,39 @@ geweckter Relay-Lauf sonst parallel auf eine Wartezeit treffen kann, die gleich 
 Knoten liest jetzt auch in Tests alle 30 s die echten Schnittstellen; alle Läufe blieben grün.
 (10) Siehe CI13: Wartezeiten nehmen jetzt eine monotone Uhr, auch die Sperrzeit des
 Netzwechsels.
+
+Erledigt 4f.9 (2026-12-23, SPEC 0.110): Verbindungsmanager in der SPEC. Verglichen wurde jede
+Aussage mit dem Code in TS, Go und Rust; maßgeblich war der Code. Neu geschrieben sind 5.2, der
+Teil `$goaway` in 6.6 und in 13.1 Funktionen, Ablauf, Quellen, Wettlauf und Zustände; nachgezogen
+2, 5, 6.4, 7.1, 9.2, 11.4, 13.2 bis 13.5, A.2, A.5 und die Anhänge B und C. 14.2 stimmte schon.
+Konfig-Vektoren 152 → 164 Fälle (leere Objekte und `null` bei `mdns` und `connect`, 16 dauerhafte
+Peers, Groß- und Kleinschreibung derselben Peer-ID, Ränder von `dials` und `holds`), Vektoren der
+Lastverteilung mit `421` (7 Abläufe für Ausfälle, 40 Antworten zum Wiederholen).
+
+Im Code behoben, je in TS, Go und Rust mit Test: (1) Befund 8 aus 4f.5: Mit `"connect": false`
+nahm ein Versuch keinen Platz unter `limits.dials`. Suche und Platz sind jetzt getrennt (`DialHow`
+bzw. `dialHow` mit `search` und `slot`). Nur das Wählen eines Relays für einen Weg darüber nimmt
+keinen Platz: Der Versuch hat schon einen, und mit `dials` 1 wartete er sonst auf sich selbst.
+(2) Endete der Testaufruf eines pausierten Anbieters (13.5) mit `421`, durch Abbruch oder war er
+ein `notify`, blieb der Anbieter für immer pausiert. Jetzt ist der nächste Aufruf der
+Testaufruf (`endProbe`, `EndProbe`, `end_probe`; in Rust auch, wenn das Future verworfen wird).
+(3) `admin.config.get` nannte `nat`, `portMapping` und `relay` nicht, obwohl 11.4 es verlangt.
+(4) Nur TS: `node.nat.punch` wurde auch ohne TCP-Adresse zum Lauschen angeboten.
+
+Befunde: (1) Grund 3 (Grenze) verstehen alle, aber keine Sprache sendet ihn: Über
+`connectionsPerPeer` schließt der Knoten nach dem HELLO ohne Nachricht. Ein dauerhafter Peer
+wählt darum nach 1 s ±20 % neu statt mit wachsender Wartezeit. Offen. (2) VM16 ist nur zum Teil
+umgesetzt: `nodeCall` wiederholt nur nach `421`, nicht nach `502` bei idempotenten Methoden oder
+wenn der `CALL` nie hinausging. Die SPEC beschreibt den Stand des Codes. (3) Aus VM13 fehlt der
+Verteiler, der seine Verbindungen vom Manager bekommt (`nodeBalancer`), in allen drei Sprachen;
+offen. (4) `CALL`s, die bis zur Zulassung zurückgestellt sind, zählen beim Abbau nicht als offen;
+schließt die Verbindung in diesem Augenblick, enden sie mit `502`. Schmales Fenster, offen.
+(5) Wählt die Anwendung ein Relay selbst mit `nodeConnect`, während alle Plätze unter
+`limits.dials` von Wegen über eben dieses Relay belegt sind, warten beide bis zur Frist von 15 s.
+Selten, offen. (6) Ruft die Anwendung `nodeHolePunch` selbst auf (4f.6, 4f.7), soll sie
+`connect.punch` ausschalten; so steht es jetzt in 13.4. (7) 13.2 nannte falsche frühere Namen der
+Methoden (`node.nat.*` statt `nat.*`, siehe N1); berichtigt. (8) Die Übersetzungen der SPEC
+stehen noch auf dem alten Stand und folgen danach.
 
 ### Entschiedene Fragen
 
