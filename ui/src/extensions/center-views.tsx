@@ -13,6 +13,7 @@ import {
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { createStore } from "../core/store.ts"
+import { dhtTile } from "../services/dht.ts"
 import { clock } from "../services/overview.ts"
 import { IdText, useIdMask } from "./node-view.tsx"
 import { MethodDetail } from "./methods-panel.tsx"
@@ -77,6 +78,7 @@ function NetworkCenter() {
 	if (!node) return <div className={styles.page}><Body1 className={styles.hint}>{t("status.none")}</Body1></div>
 	const method = node.methods?.find((m) => m.name === selected)
 	const status = node.status as Record<string, unknown>
+	const dht = dhtTile(status.dht)
 	const { series, spanS } = nodeSeries(t, list, calls.values)
 	return (
 		<div className={styles.page} data-center="network">
@@ -119,6 +121,7 @@ function NetworkCenter() {
 							value={t("center.tile.keepValue", { n: status.keep.filter((k) => ["direct", "relayed", "punching"].includes(String((k as { state?: unknown }).state))).length, m: status.keep.length })}
 							hint={t("center.tile.keepHint")} />
 					) : null}
+					{dht ? <Tile label={t("center.tile.dht")} value={t(dht.value)} hint={t(dht.hint, dht.params)} level={dht.level} /> : null}
 				</Tiles>
 			</div>
 			<div className={`${styles.pair} ${styles.wide}`}>

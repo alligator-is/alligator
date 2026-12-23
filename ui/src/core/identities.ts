@@ -409,6 +409,8 @@ export type RunNode = {
 	state: "starting" | "running" | "stopped" | "ended" | "failed",
 	peer: string | null, addresses: string[], local: string | null, discovery: string[], methods: number,
 	exit: number | null, error: AppError | null, sinceMs: number,
+	/** UDP port of the DHT, if it is on; the wanted one when it was not to be had (SPEC 2.3). */
+	dhtPort: number | null, dhtPortTaken: number | null,
 	/** Number of output lines so far (numbered from 0). */
 	lines: number,
 }

@@ -142,6 +142,8 @@ fn info(id: u32, n: &NodeRun) -> J {
         "local": s.local,
         "discovery": s.discovery,
         "methods": s.methods,
+        "dhtPort": s.dht_port,
+        "dhtPortTaken": s.dht_port_taken,
         "exit": n.exit,
         "error": n.error.as_ref().map(|e| json!({"code": e.code, "params": e.params})),
         "sinceMs": n.since_ms,
