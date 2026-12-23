@@ -175,5 +175,64 @@ async fn connects_over_tcp_and_local_transport() {
     ));
 
     close_node(&n);
+    // nothing listens anymore: a plain "not running" instead of a failed handshake (BA3)
+    for t in [&local, &via] {
+        assert_eq!(
+            connect_admin(t, &seed, vec![]).await.err(),
+            Some(ConnectError::Failed(not_running_text()))
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Same as js/src/run.test.ts: no description of a built-in method names a PLANUNG id (BA4).
+#[tokio::test(flavor = "multi_thread")]
+async fn built_in_descriptions_without_planung_ids() {
+    let dir = temp_dir("describe");
+    std::fs::write(dir.join("node.seed"), "08".repeat(32)).unwrap();
+    std::fs::write(
+        dir.join("node.json"),
+        r#"{"v": 1, "seed": "node.seed", "appKey": "admin-client-test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "invite": {"groups": ["g"]}}"#,
+    )
+    .unwrap();
+    let n = run_node(&dir.join("node.json"), RunOptions::default())
+        .await
+        .unwrap();
+    let local = local_target(&dir.join("node.json")).unwrap().unwrap();
+    let c = connect_admin(&local, &[9u8; 32], vec![]).await.unwrap();
+    let d = alligator::rpc::describe(&c).await.unwrap();
+    for m in ["node.conn.hold", "node.invite.renew", "admin.invites.lost"] {
+        assert!(map_get(&d, m).is_some(), "{m} in $describe");
+    }
+    fn walk(v: &Value, out: &mut Vec<String>) {
+        match v {
+            Value::Map(m) => {
+                for (k, x) in m {
+                    match (k, x) {
+                        (Value::Text(k), Value::Text(s)) if k == "desc" => out.push(s.clone()),
+                        _ => walk(x, out),
+                    }
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    let mut descs = Vec::new();
+    walk(&d, &mut descs);
+    assert!(descs.len() > 40, "{} descriptions", descs.len());
+    let planung = |s: &str| {
+        s.contains("PLANUNG")
+            || s.match_indices('(').any(|(i, _)| {
+                let rest = &s[i + 1..];
+                let letters = rest.chars().take_while(|c| c.is_ascii_uppercase()).count();
+                (2..=3).contains(&letters)
+                    && rest[letters..].starts_with(|c: char| c.is_ascii_digit())
+            })
+    };
+    let found: Vec<&String> = descs.iter().filter(|s| planung(s)).collect();
+    assert!(found.is_empty(), "{found:?}");
+    close_rpc(&c);
+    close_node(&n);
     let _ = std::fs::remove_dir_all(&dir);
 }

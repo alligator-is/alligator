@@ -528,3 +528,25 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   es dort auf, auch in CI. Entwickelt wird weiter ohne Build-Schritt. SPEC 0.103.
 - npm vorbereitet (PLANUNG PUB1): `js/package.json` hat Repository (mit Ordner `js`) und
   Website, wie die Crates. Veröffentlicht ist nichts.
+- Befehl, Ziele und Meldungen (BA2, BA3): `alligator node …` nimmt ohne Angabe die `node.json`
+  im Ordner, `--node` auch einen Ordner, und ein Ticket überall, wo Peer-ID und Adresse verlangt
+  sind (`--peer alg1…`, `node connect <ticket>`, `token issue <ticket>`). Läuft kein Knoten,
+  sagt der Befehl das, statt einen Handshake-Fehler zu zeigen; Codes wie 403 oder 404 kommen mit
+  Erklärung, von Git Bash verwandelte Adressen mit Hinweis. `alligator --version`. Zeiten und
+  Adressen erscheinen lesbar, `node methods --own` zeigt nur die eigenen Methoden, `node call`
+  ruft auch `$describe` per Name, und die Tabelle von `--candidates` ist ausgerichtet.
+  Beschreibungen eingebauter Methoden nennen keine Nummern aus PLANUNG mehr. SPEC 0.104.
+- Lastmeldung (BA7): `open` in `node.load.*` zählt nur noch laufende Aufrufe der Anwendung,
+  nicht mehr die Lastabfrage selbst, offene Beobachtungen oder Holds. Ein meldender Knoten fällt
+  in der Lastverteilung nicht mehr hinter Knoten ohne Meldung. SPEC 0.105.
+- Engines und Abbruch im Befehl (BA5, BA6, BA9): `alligator run` gibt die Ausgabe der Engine
+  weiter, auch `console.log` aus Modulen, sagt nach 15 s ohne Start-Zeile, worauf es wartet,
+  nennt im Starttext die Herkunft der Methoden und meldet „Knoten beendet“ bei Strg+C.
+  Strg+C bei `node call` sendet CANCEL (499); ein zweites beendet sofort. SPEC 0.106.
+- Einladungen im Befehl (BA8): Einladungen enthalten die Listen-Adressen (außer 0.0.0.0 und
+  ::), ein Knoten auf 127.0.0.1 oder im LAN braucht kein `announce` mehr. `node config set
+  invite.groups=…` schaltet Einladungen ein. `node call --as <node.json>` ruft über das Netz
+  als dieser Knoten mit seinen gehaltenen Tokens, z. B. als eingeladener Knoten. SPEC 0.107.
+- Website-Anleitungen (BA2–BA8): rufen im Knotenordner ohne `--node node.json`, zeigen die
+  Erklärungen zu 403, 404 und 504, die ausgerichtete Kandidaten-Tabelle mit gekürzten Peer-IDs
+  und `0/64` offenen Aufrufen.

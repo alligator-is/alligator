@@ -208,6 +208,8 @@ pub(crate) struct EntryData {
     /// Holds the connection open without being a sign of life: no `$ping` for it
     /// (`node.conn.hold`, PLANUNG VM10).
     pub(crate) quiet: bool,
+    /// callee: a call of the application, counted as `open` in `node.load.*` (13.5, PLANUNG BA7)
+    pub(crate) load: bool,
 }
 
 /// A call on one side. Always lock `State` first, then `data`.

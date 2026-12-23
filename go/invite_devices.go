@@ -577,7 +577,7 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 	if n.Invite != nil && n.InviteRoot != nil {
 		out = append(out,
 			ServiceMethod{Name: "node.devices.revoke", ID: ids.DevicesRevoke, Describe: map[string]any{
-				"desc": "an own device revokes a contact here too (EL24)", "args": deviceArgs, "result": map[string]any{"t": "uint", "desc": "revocation entries"},
+				"desc": "an own device revokes a contact here too", "args": deviceArgs, "result": map[string]any{"t": "uint", "desc": "revocation entries"},
 			}, Handler: locked(func(q Request) (any, error) {
 				if err := ownDeviceCaller(n, q.Peer); err != nil {
 					return nil, err
@@ -605,7 +605,7 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 				return uint64(revoked), nil
 			})},
 			ServiceMethod{Name: "node.devices.lost", ID: ids.DevicesLost, Describe: map[string]any{
-				"desc": "an own device reports another own device lost (EL25)", "args": deviceArgs, "result": map[string]any{"t": "null"},
+				"desc": "an own device reports another own device lost", "args": deviceArgs, "result": map[string]any{"t": "null"},
 			}, Handler: locked(func(q Request) (any, error) {
 				if err := ownDeviceCaller(n, q.Peer); err != nil {
 					return nil, err
@@ -629,7 +629,7 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 		)
 	}
 	return append(out, ServiceMethod{Name: "node.invite.gone", ID: ids.InviteGone, Describe: map[string]any{
-		"desc": "a device of the inviting node reports another of them lost (EL25)", "args": deviceArgs, "result": map[string]any{"t": "null"},
+		"desc": "a device of the inviting node reports another of them lost", "args": deviceArgs, "result": map[string]any{"t": "null"},
 	}, Handler: locked(func(q Request) (any, error) {
 		peer, err := peerArg(q.Args)
 		if err != nil {

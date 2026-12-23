@@ -72,6 +72,8 @@ pub struct AdminState {
     pub conns: Mutex<AdminConns>,
     /// Reachability (13.2, PLANUNG E5): state and the addresses of the own record.
     pub reach: Mutex<(&'static str, Vec<Vec<u8>>)>,
+    /// The bound TCP addresses without 0.0.0.0 and ::, for invitations (PLANUNG BA8).
+    pub listen: Mutex<Vec<Vec<u8>>>,
     /// Relays from `"relay": {"use"}` (PLANUNG U8): address in text form and whether the
     /// reservation holds.
     pub relays: Mutex<Vec<(String, bool)>>,
@@ -111,6 +113,7 @@ pub fn create_admin(
             next_id: 0,
         }),
         reach: Mutex::new(("unknown", Vec::new())),
+        listen: Mutex::new(Vec::new()),
         relays: Mutex::new(Vec::new()),
         groups: Mutex::new(None),
         kept: Mutex::new(None),

@@ -32,7 +32,7 @@ const (
 )
 
 var holdDescribe = map[string]any{
-	"desc":   "holds the connection open without traffic until one side ends the call or says $goaway (PLANUNG VM10)",
+	"desc":   "holds the connection open without traffic until one side ends the call or says $goaway",
 	"args":   map[string]any{"t": "tuple", "elems": []any{}},
 	"item":   map[string]any{"t": "null"},
 	"result": map[string]any{"t": "null"},

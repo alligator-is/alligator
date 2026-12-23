@@ -16,6 +16,7 @@ func loadNode(t *testing.T, extra string) (*RunningNode, func(client byte, code 
 	dir := nodeDir(t, `, "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "local": false, "roots": ["`+RootIDText(rootID)+`"], "limits": {"datalogTimeMs": 1000}`+extra, "")
 	n, err := RunNode(filepath.Join(dir, "node.json"), RunOptions{Methods: []ServiceMethod{
 		{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }},
+		{Name: "slow", ID: 9, Handler: func(context.Context, Request) (any, error) { time.Sleep(400 * time.Millisecond); return nil, nil }},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +43,7 @@ func TestLoadMethods(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	_, dial := loadNode(t, `, "load": true, "hw": {"cpu": {"cores": 8, "score": 200}, "ram": 32768, "net": {"up": 10000, "down": 50000}}`)
-	app := dial(3, `right("echo");`)
+	app := dial(3, `right("echo"); right("slow");`)
 	v, err := InvokeName(ctx, app, "node.load.get", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -51,8 +52,8 @@ func TestLoadMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.Max != 64 || l.Open > 1 {
-		t.Fatal("open/max", l.Open, l.Max)
+	if l.Max != 64 || l.Open != 0 {
+		t.Fatal("open/max (the asking call does not count, BA7)", l.Open, l.Max)
 	}
 	want, _ := ParseHw(map[string]any{"cpu": map[string]any{"cores": 8, "score": 200}, "ram": 32768, "net": map[string]any{"up": 10000, "down": 50000}})
 	if !reflect.DeepEqual(hw, want) {
@@ -81,6 +82,35 @@ func TestLoadMethods(t *testing.T) {
 	}
 	if _, ok := mapGet(first, "hw"); !ok {
 		t.Fatal("first item with hw", first)
+	}
+	if fl, _, err := ParseLoad(first); err != nil || fl.Open != 0 {
+		t.Fatal("the watch does not count (BA7)", fl, err)
+	}
+	during, err := InvokeName(ctx, loadOnly, "node.load.get", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dl, _, err := ParseLoad(during); err != nil || dl.Open != 0 {
+		t.Fatal("nor the watch of another connection", dl, err)
+	}
+	slow := make(chan error, 1)
+	go func() { _, err := InvokeName(ctx, app, "slow", nil); slow <- err }()
+	busy := uint64(0)
+	for i := 0; i < 30 && busy == 0; i++ {
+		v, err := InvokeName(ctx, loadOnly, "node.load.get", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bl, _, _ := ParseLoad(v)
+		if busy = bl.Open; busy == 0 {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	if busy != 1 {
+		t.Fatal("a running call of the application counts", busy)
+	}
+	if err := <-slow; err != nil {
+		t.Fatal(err)
 	}
 	s2, err := OpenStreamName(ctx, app, "node.load.watch", nil)
 	if err == nil {

@@ -331,7 +331,7 @@ export const fr: Dict = {
 					{ title: "Créer un projet, un root et un nœud", text: "Comme pour les méthodes en TypeScript." },
 					{
 						title: "Écrire une méthode de chaque sorte",
-						text: "`kind` dit ce qui circule : un appel (par défaut), notify (pas de réponse), source (le nœud envoie des éléments), sink (l’appelant envoie des éléments) ou duplex (les deux). `slow` a un délai : `timeoutS: 2`. Le module écrit avec `console.error`, qui s’affiche dans le terminal du nœud.",
+						text: "`kind` dit ce qui circule : un appel (par défaut), notify (pas de réponse), source (le nœud envoie des éléments), sink (l’appelant envoie des éléments) ou duplex (les deux). `slow` a un délai : `timeoutS: 2`. Le module écrit avec `console.log`, qui s’affiche dans le terminal du nœud.",
 					},
 					{ title: "Démarrer le nœud", text: "" },
 					{
@@ -346,7 +346,7 @@ export const fr: Dict = {
 					{ title: "Duplex", text: "Les deux envoient : chaque texte entre, revient en majuscules, et le résultat les compte." },
 					{
 						title: "Annuler",
-						text: "Lancez une source lente (500 ms entre les éléments) et appuyez sur Ctrl+C dans le terminal 2. Le nœud arrête le handler ; le terminal 1 affiche `count: cancelled by the caller`.",
+						text: "Lancez une source lente (500 ms entre les éléments) et appuyez sur Ctrl+C dans le terminal 2. La commande envoie CANCEL (499), le nœud arrête le handler ; le terminal 1 affiche `count: cancelled by the caller`.",
 					},
 					{
 						title: "Délai",
@@ -376,7 +376,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Activer les invitations",
-						text: "Modifiez `node-a/node.json` : `invite.groups` liste les groupes qu’une invitation peut donner. `announce` indique l’adresse qui entre dans l’invitation ; sur un réseau local, l’adresse locale, sur 127.0.0.1 celle-ci.",
+						text: "Modifiez `node-a/node.json` : `invite.groups` liste les groupes qu’une invitation peut donner. L’invitation contient l’adresse d’écoute ; `announce` n’est utile que si d’autres joignent le nœud par une autre adresse. Sur un nœud en marche : `alligator node config set invite.groups='[\"friends\"]'`, puis redémarrez-le.",
 					},
 					{
 						title: "Une méthode et le droit du groupe",
@@ -403,7 +403,8 @@ export const fr: Dict = {
 				],
 				test: [
 					{ title: "Lister les invitations", text: "Appuyez sur Ctrl+C dans le terminal 2 pour terminer `invite confirm`. La liste montre qui a utilisé l’invitation." },
-					{ title: "La révoquer", text: "Le jeton du nœud B cesse de fonctionner immédiatement." },
+					{ title: "Appeler le nœud A en tant que nœud B", text: "Dans le terminal 3 : `--as node-b` appelle avec l’identité du nœud B et le jeton de `node-b/held/`. L’ID de pair du nœud A est celui qui suit `from` plus haut." },
+					{ title: "La révoquer", text: "Le jeton du nœud B cesse de fonctionner immédiatement : le même appel depuis le terminal 3 échoue désormais." },
 				],
 			},
 			"load-balancing": {
@@ -422,7 +423,7 @@ export const fr: Dict = {
 					{ title: "Démarrer les trois nœuds", text: "Un terminal chacun, tous dans le dossier `lb`." },
 					{
 						title: "Voir le classement",
-						text: "Dans un quatrième terminal. `--candidates` montre dans quel ordre les nœuds seraient choisis, et pourquoi : coût, part libre, appels ouverts, CPU, RAM, bande passante, groupes.",
+						text: "Dans un quatrième terminal. `--candidates` montre dans quel ordre les nœuds seraient choisis, et pourquoi : coût, part libre, appels ouverts, CPU, RAM, bande passante, groupes. Les ID de pair sont raccourcis à leurs six premiers et six derniers caractères ; les appels ouverts ne comptent que les appels de l’application en cours, pas cette requête.",
 					},
 					{
 						title: "Répartir les appels",

@@ -11,6 +11,32 @@ use crate::i18n::{Fail, R, fail, msg};
 use crate::node::{call_failed, invoke, parse_value, show};
 use crate::p;
 
+/// Runs a call of `node call` until it ends or Ctrl+C comes (PLANUNG BA6). Ctrl+C drops the
+/// call, which sends CANCEL (ERROR 499, SPEC 6.1); closing the connection afterwards sends it
+/// out. A second Ctrl+C ends the command at once.
+pub(crate) async fn until_ctrl_c<T>(m: &str, call: impl Future<Output = R<T>>) -> R<T> {
+    interruptible(m, call, async { tokio::signal::ctrl_c().await.is_ok() }).await
+}
+
+/// `until_ctrl_c` with the interruption as a parameter: it counts once it yields `true`.
+async fn interruptible<T>(
+    m: &str,
+    call: impl Future<Output = R<T>>,
+    interrupt: impl Future<Output = bool>,
+) -> R<T> {
+    tokio::select! {
+        r = call => r,
+        true = interrupt => {
+            tokio::spawn(async {
+                if tokio::signal::ctrl_c().await.is_ok() {
+                    std::process::exit(130);
+                }
+            });
+            Err(fail("callCancelled", p!("method" => m)))
+        }
+    }
+}
+
 // ---------- streams in `node call` (kinds 1–4, SPEC 7.1) ----------
 
 /// Input of a sink or duplex: a file in pieces of bytes, or lines of standard input
@@ -97,13 +123,18 @@ pub(crate) async fn run_method(
     };
     match kind {
         KIND_CALL => {
-            let v = match via {
-                Via::Conn(c) => invoke(c, m, args).await?,
-                Via::Balance(b, o) => alligator::distribute::balanced_call(b, m, args, o)
-                    .await
-                    .map_err(|e| call_failed(m, e))?,
+            let shown = match via {
+                Via::Conn(c) => {
+                    let v = invoke(c, m, args).await?;
+                    readable(c, m, v).await
+                }
+                Via::Balance(b, o) => show(
+                    &alligator::distribute::balanced_call(b, m, args, o)
+                        .await
+                        .map_err(|e| call_failed(m, e))?,
+                ),
             };
-            io.out(&show(&v));
+            io.out(&shown);
             return Ok(());
         }
         KIND_NOTIFY => {
@@ -174,6 +205,23 @@ pub(crate) async fn run_method(
         io.out(&show(&v));
     }
     Ok(())
+}
+
+/// A result as a line; bytes that `$describe` calls a multiaddr as its text, e.g. from
+/// `node.nat.observed` (PLANUNG BA4).
+async fn readable(c: &RpcConn, m: &str, v: Value) -> String {
+    use alligator::admin_client::map_get;
+    if let Value::Bytes(b) = &v
+        && let Ok(d) = alligator::rpc::describe(c).await
+        && let Some(Value::Text(t)) = map_get(&d, m)
+            .and_then(|x| map_get(x, "result"))
+            .and_then(|r| map_get(r, "desc"))
+        && t.starts_with("multiaddr")
+        && let Ok(s) = alligator::multiaddr::multiaddr_text(b)
+    {
+        return s;
+    }
+    show(&v)
 }
 
 /// Sends the input as items, then closes the input; stops when the call has ended.
@@ -283,4 +331,42 @@ async fn read_items(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    /// Sets its flag when dropped, like the guard of an own call that sends CANCEL.
+    struct Dropped(Arc<AtomicBool>);
+
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test]
+    async fn ctrl_c_drops_the_call() {
+        let flag = Arc::new(AtomicBool::new(false));
+        let guard = Dropped(flag.clone());
+        let call = async move {
+            let _g = guard;
+            std::future::pending::<R<()>>().await
+        };
+        let r = interruptible("slow", call, async { true }).await;
+        assert!(flag.load(Ordering::SeqCst), "the call was dropped (CANCEL)");
+        assert_eq!(
+            crate::i18n::error_text(crate::i18n::Lang::En, &r.unwrap_err()),
+            "slow: canceled with Ctrl+C (CANCEL 499 sent)"
+        );
+        // no interruption: the call ends as usual
+        let r = interruptible("x", async { Ok(5) }, std::future::pending()).await;
+        assert_eq!(r.ok(), Some(5));
+        // an interruption that does not count (no signal handler) leaves the call running
+        let r = interruptible("x", async { Ok(6) }, async { false }).await;
+        assert_eq!(r.ok(), Some(6));
+    }
 }

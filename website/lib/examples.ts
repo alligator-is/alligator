@@ -63,16 +63,17 @@ const ROOT_AND_NODE_OUT = lines(
 )
 const TS_PROJECT = (dir: string) =>
 	lines(`mkdir ${dir}`, `cd ${dir}`, "npm init -y", "npm pkg set type=module", "npm install /path/to/alligator/js   # after the first release: npm install alligator")
-const RUNNING = (own: number, ...extra: string[]) =>
+/** What `alligator run` prints; `own`: the functions and streams from modules, none without. */
+const RUNNING = (own?: number, ...extra: string[]) =>
 	lines(
 		"node running: <peer-id>",
 		"  listening    127.0.0.1:4100",
 		...extra,
 		"  local        \\\\.\\pipe\\alligator-<peer-id>",
-		`${own} own functions and streams from modules; stop with Ctrl+C`,
+		own === undefined ? "stop with Ctrl+C" : `functions and streams from modules: ${own}; stop with Ctrl+C`,
 	)
 const ADDER_CALLS: Step = {
-	code: [{ terminal: 2, text: lines("alligator node call add 2 3 --node node.json", "alligator node call div 7 2 --node node.json") }],
+	code: [{ terminal: 2, text: lines("alligator node call add 2 3", "alligator node call div 7 2") }],
 	output: lines("5", "3"),
 }
 const ADDER_ERRORS: Step = {
@@ -80,13 +81,13 @@ const ADDER_ERRORS: Step = {
 		{
 			terminal: 2,
 			text: lines(
-				"alligator node call div 1 0 --node node.json",
-				"alligator node call add 2 x --node node.json",
-				"alligator node call mul 2 3 --node node.json",
+				"alligator node call div 1 0",
+				"alligator node call add 2 x",
+				"alligator node call mul 2 3",
 			),
 		},
 	],
-	output: lines("error: div: 1000 division by zero", "error: add: 400 args[1]: type", "error: mul: 404 mul"),
+	output: lines("error: div: 1000 division by zero", "error: add: 400 args[1]: type", "error: mul: 404 mul – the node does not offer this method (list with “node methods”)"),
 }
 const BALANCE = "alligator node call work --balance --node a/node.json --node b/node.json --node c/node.json"
 
@@ -127,9 +128,9 @@ export const EXAMPLES: Example[] = [
 				],
 				output: "config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/127.0.0.1/tcp/4100",
 			},
-			{ code: [{ terminal: 1, text: "alligator run node.json" }], output: RUNNING(0) },
+			{ code: [{ terminal: 1, text: "alligator run node.json" }], output: RUNNING() },
 			{
-				code: [{ terminal: 2, text: lines("cd first-node", "alligator node status --node node.json", "alligator node methods --node node.json") }],
+				code: [{ terminal: 2, text: lines("cd first-node", "alligator node status", "alligator node methods") }],
 				output: lines(
 					"connections     1",
 					"peer-id         <peer-id>",
@@ -170,9 +171,9 @@ export const EXAMPLES: Example[] = [
 			{
 				code: [
 					{ terminal: 3, text: "alligator node call admin.config.get --peer <peer-id> --addr 127.0.0.1:4100 --token my-net.token --app-key my-net" },
-					{ terminal: 2, text: "alligator node log --since 1h --node node.json" },
+					{ terminal: 2, text: "alligator node log --since 1h" },
 				],
-				output: lines("error: admin.config.get: 403", "", "…Z forbidden peer=1b24… admin.config.get", "1 entries"),
+				output: lines("error: admin.config.get: 403 – not allowed: none of your tokens grants this method", "", "…Z forbidden peer=1b24… admin.config.get", "1 entries"),
 			},
 		],
 		spec: ["11.3", "11.4", "8.10"],
@@ -187,7 +188,7 @@ export const EXAMPLES: Example[] = [
 			{ code: [{ file: "methods.ts", text: exampleFile("methods-typescript", "methods.ts") }] },
 			{ code: [{ terminal: 1, text: "alligator run node.json --module methods.ts" }], output: RUNNING(2) },
 			{
-				code: [{ terminal: 2, text: lines("cd my-node", "alligator node methods --node node.json") }],
+				code: [{ terminal: 2, text: lines("cd my-node", "alligator node methods") }],
 				output: lines(
 					"…",
 					"count                  source  counts from 1 to n, one item every 200 ms",
@@ -197,13 +198,13 @@ export const EXAMPLES: Example[] = [
 				),
 			},
 			{
-				code: [{ terminal: 2, text: lines("alligator node call echo hello --node node.json", "alligator node call count 5 --node node.json") }],
+				code: [{ terminal: 2, text: lines("alligator node call echo hello", "alligator node call count 5") }],
 				output: lines('"hello"', "1", "2", "3", "4", "5", '"5 counted"'),
 			},
 		],
 		test: [
 			{
-				code: [{ terminal: 2, text: lines("alligator node call echo 42 --node node.json", "alligator node call count 1000 --node node.json") }],
+				code: [{ terminal: 2, text: lines("alligator node call echo 42", "alligator node call count 1000") }],
 				output: lines("error: echo: 400 args[0]: type", "error: count: 400 args[0]: max"),
 			},
 			{
@@ -331,28 +332,28 @@ export const EXAMPLES: Example[] = [
 			{ code: [{ file: "streams.ts", text: exampleFile("streams", "streams.ts") }] },
 			{ code: [{ terminal: 1, text: "alligator run node.json --module streams.ts" }], output: RUNNING(6) },
 			{
-				code: [{ terminal: 2, text: lines("cd streams", "alligator node call add 2 3 --node node.json", 'alligator node call log "hello without reply" --node node.json') }],
+				code: [{ terminal: 2, text: lines("cd streams", "alligator node call add 2 3", 'alligator node call log "hello without reply"') }],
 				output: "5",
 			},
-			{ code: [{ terminal: 2, text: "alligator node call count 5 --node node.json" }], output: lines("1", "2", "3", "4", "5", '"5 counted"') },
+			{ code: [{ terminal: 2, text: "alligator node call count 5" }], output: lines("1", "2", "3", "4", "5", '"5 counted"') },
 			{
 				code: [
-					{ terminal: 2, shell: "PowerShell", text: "1..100 | alligator node call sum --node node.json" },
-					{ terminal: 2, shell: "bash", text: "seq 1 100 | alligator node call sum --node node.json" },
+					{ terminal: 2, shell: "PowerShell", text: "1..100 | alligator node call sum" },
+					{ terminal: 2, shell: "bash", text: "seq 1 100 | alligator node call sum" },
 				],
 				output: "5050",
 			},
 			{
 				code: [
-					{ terminal: 2, shell: "PowerShell", text: '"alligator", "core", "v2" | alligator node call upper --node node.json' },
-					{ terminal: 2, shell: "bash", text: "printf 'alligator\\ncore\\nv2\\n' | alligator node call upper --node node.json" },
+					{ terminal: 2, shell: "PowerShell", text: '"alligator", "core", "v2" | alligator node call upper' },
+					{ terminal: 2, shell: "bash", text: "printf 'alligator\\ncore\\nv2\\n' | alligator node call upper" },
 				],
 				output: lines('"ALLIGATOR"', '"CORE"', '"V2"', "3"),
 			},
-			{ code: [{ terminal: 2, text: "alligator node call count 100 500 --node node.json" }], output: lines("1", "2", "3", "^C") },
+			{ code: [{ terminal: 2, text: "alligator node call count 100 500" }], output: lines("1", "2", "3", "^C", "error: count: canceled with Ctrl+C (CANCEL 499 sent)") },
 			{
-				code: [{ terminal: 2, text: lines("alligator node call slow 500 --node node.json", "alligator node call slow 5000 --node node.json") }],
-				output: lines('"done"', "error: slow: 504"),
+				code: [{ terminal: 2, text: lines("alligator node call slow 500", "alligator node call slow 5000") }],
+				output: lines('"done"', "error: slow: 504 – no answer in time (timeout)"),
 			},
 			{
 				code: [
@@ -378,13 +379,13 @@ export const EXAMPLES: Example[] = [
 					{
 						terminal: 2,
 						text: lines(
-							"alligator node call add 2 x --node node.json",
-							"alligator node call count --node node.json",
-							"alligator node call nope --node node.json",
+							"alligator node call add 2 x",
+							"alligator node call count",
+							"alligator node call nope",
 						),
 					},
 				],
-				output: lines("error: add: 400 args[1]: type", "error: count: 400 args[0]: missing", "error: nope: 404 nope"),
+				output: lines("error: add: 400 args[1]: type", "error: count: 400 args[0]: missing", "error: nope: 404 nope – the node does not offer this method (list with “node methods”)"),
 			},
 		],
 		spec: ["6", "6.3", "6.6"],
@@ -412,7 +413,6 @@ export const EXAMPLES: Example[] = [
 							'  "appKey": "my-net",',
 							'  "profile": "pq",',
 							'  "listen": ["/ip4/127.0.0.1/tcp/4100"],',
-							'  "announce": ["/ip4/127.0.0.1/tcp/4100"],',
 							'  "roots": [],',
 							'  "mode": "closed",',
 							'  "access": "access.datalog",',
@@ -477,9 +477,17 @@ export const EXAMPLES: Example[] = [
 					"…",
 				),
 			},
+			{ code: [{ terminal: 3, text: "alligator node call echo hello --peer <peer-id-a> --addr 127.0.0.1:4100 --as node-b" }], output: '"hello"' },
 			{
-				code: [{ terminal: 2, text: lines("alligator invite revoke 8dc2…", "alligator invite ls") }],
-				output: lines("invitation 8dc2…: 1 revocation entries, effective at once", "…"),
+				code: [
+					{ terminal: 2, text: lines("alligator invite revoke 8dc2…", "alligator invite ls") },
+					{ terminal: 3, text: "alligator node call echo hello --peer <peer-id-a> --addr 127.0.0.1:4100 --as node-b" },
+				],
+				output: lines(
+					"invitation 8dc2…: 1 revocation entries, effective at once",
+					"…",
+					"error: echo: 502 – connection lost; at the first call usually: not admitted (no valid token for your peer ID, token expired or revoked, root unknown to the node, or a limit of the node)",
+				),
 			},
 		],
 		spec: ["2", "8.12"],
@@ -514,10 +522,10 @@ export const EXAMPLES: Example[] = [
 			{
 				code: [{ terminal: 4, text: lines("cd lb", `${BALANCE} --candidates`) }],
 				output: lines(
-					"peer  tier  cost  f  open/max  cpu  ram  net  groups",
-					"<peer-b>  0  197  0.60  1/64  60  2368  –  –",
-					"<peer-c>  0  202  0.60  1/64  60  2368  –  –",
-					"<peer-a>  0  283  0.60  2/64  60  2368  –  –",
+					"peer           tier  cost  f     open/max  cpu  ram   net  groups",
+					"<peer-a>       0     89    0.60  0/64      60   3136  –    –",
+					"<peer-b>       0     91    0.60  0/64      60   3136  –    –",
+					"<peer-c>       0     93    0.60  0/64      60   3136  –    –",
 				),
 			},
 			{
@@ -528,7 +536,7 @@ export const EXAMPLES: Example[] = [
 					},
 				],
 				output: lines(
-					...["a", "b", "b", "a", "b", "a"].map((n) => `"answered by ${n}"`),
+					...["a", "b", "a", "b", "b", "a"].map((n) => `"answered by ${n}"`),
 					"",
 					...["b", "c", "a"].map((n) => `"answered by ${n}"`),
 					"",

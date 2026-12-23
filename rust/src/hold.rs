@@ -26,7 +26,7 @@ pub const DEFAULT_HOLDS: usize = 256;
 
 fn hold_describe() -> Value {
     crate::schema::json_value(&serde_json::json!({
-        "desc": "holds the connection open without traffic until one side ends the call or says $goaway (PLANUNG VM10)",
+        "desc": "holds the connection open without traffic until one side ends the call or says $goaway",
         "args": {"t": "tuple", "elems": []},
         "item": {"t": "null"},
         "result": {"t": "null"},

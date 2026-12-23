@@ -239,6 +239,21 @@ func BufferedBytes(c *RPCConn) int {
 const DefaultDrainGrace = 2 * time.Second
 
 // OpenCalls counts open calls in both directions, NOTIFY handlers included.
+// LoadCalls counts the open incoming calls of the application, for open in node.load.* (13.5,
+// PLANUNG BA7): without protocol methods, admin.… and node.…, without own calls and notify
+// handlers.
+func LoadCalls(c *RPCConn) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, e := range c.in {
+		if e.load {
+			n++
+		}
+	}
+	return n
+}
+
 func OpenCalls(c *RPCConn) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()

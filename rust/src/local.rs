@@ -248,6 +248,10 @@ mod sys {
                 Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) => {
                     tokio::time::sleep(Duration::from_millis(10)).await;
                 }
+                // no pipe of that name: no node serves it (PLANUNG BA3)
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(TransportError::Unreachable);
+                }
                 Err(_) => return Err(TransportError::Handshake),
             }
         }
@@ -285,9 +289,15 @@ mod sys {
     pub(super) async fn dial(
         path: String,
     ) -> Result<(BoxStream, Option<SocketAddr>), TransportError> {
+        // no socket file, or a leftover without a node: not running (PLANUNG BA3)
         let s = UnixStream::connect(path)
             .await
-            .map_err(|_| TransportError::Handshake)?;
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => {
+                    TransportError::Unreachable
+                }
+                _ => TransportError::Handshake,
+            })?;
         Ok((Box::new(s), None))
     }
 }

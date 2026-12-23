@@ -59,13 +59,15 @@ type AdminState struct {
 	mu       sync.Mutex
 	reach    string        // reachability (13.2, E5); "" = unknown
 	addrs    [][]byte      // addresses of the own record
+	listen   [][]byte      // bound TCP addresses without 0.0.0.0 and ::, for invitations (BA8)
 	relays   []relayEntry  // relays from "relay": {"use"} (PLANUNG U8)
 	conns    []*PeerRecord // in the order in which they were added
 	watchers map[int]func(*PeerRecord, int64)
 	nextID   int
 }
 
-// OpenIncoming sums the open calls over all connections in admin.peers (for node.load.*, 13.5).
+// OpenIncoming sums the open incoming calls of the application over all connections in
+// admin.peers (for node.load.*, 13.5, PLANUNG BA7).
 func (s *AdminState) OpenIncoming() uint64 {
 	s.mu.Lock()
 	conns := make([]*RPCConn, len(s.conns))
@@ -75,7 +77,7 @@ func (s *AdminState) OpenIncoming() uint64 {
 	s.mu.Unlock()
 	n := 0
 	for _, c := range conns {
-		n += OpenCalls(c)
+		n += LoadCalls(c)
 	}
 	return uint64(n)
 }
@@ -399,6 +401,14 @@ func (s *AdminState) Reach() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.reach
+}
+
+// SetListen records the bound TCP addresses without 0.0.0.0 and :: for invitations
+// (PLANUNG BA8).
+func (s *AdminState) SetListen(addrs [][]byte) {
+	s.mu.Lock()
+	s.listen = addrs
+	s.mu.Unlock()
 }
 
 // SetReach records the reachability and the addresses of the own record (E5).

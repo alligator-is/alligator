@@ -31,7 +31,7 @@ type AdminWriteMethodIDs struct {
 var AdminWriteIDs = AdminWriteMethodIDs{43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 83, 84}
 
 // ConfigSetKeys: keys that admin.config.set may change.
-var ConfigSetKeys = []string{"mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom"}
+var ConfigSetKeys = []string{"mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom", "invite"}
 
 func badRequest(format string, a ...any) error {
 	return NewCallError(CodeBadRequest, fmt.Sprintf(format, a...))
@@ -693,8 +693,9 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			}
 			cfg, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
 				for k, v := range set {
-					if lm, ok := v.(map[string]any); ok && k == "limits" {
-						old, _ := raw["limits"].(map[string]any)
+					// limits and invite: the given keys change, the others stay (invite since BA8)
+					if lm, ok := v.(map[string]any); ok && (k == "limits" || k == "invite") {
+						old, _ := raw[k].(map[string]any)
 						merged := map[string]any{}
 						for x, y := range old {
 							merged[x] = y
@@ -702,7 +703,7 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 						for x, y := range lm {
 							merged[x] = y
 						}
-						raw["limits"] = merged
+						raw[k] = merged
 					} else {
 						raw[k] = v
 					}

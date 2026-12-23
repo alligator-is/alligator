@@ -50,3 +50,37 @@ test("runNode: node.json with own methods, admin API and output checks", async (
 	assert.equal(code, 500);
 	assert.deepEqual(errors, ["count: result: type"]);
 });
+
+test("runNode: no description of a built-in method names a PLANUNG id (BA4)", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "alligator-run-"));
+	writeFileSync(join(dir, "node.seed"), toHex(new Uint8Array(32).fill(8)) + "\n");
+	const local = process.platform === "win32" ? `${LOCAL_PIPE_PREFIX}run-desc-${randomBytes(6).toString("hex")}` : join(dir, "node.sock");
+	const cfg = { v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local, invite: { groups: ["g"] } };
+	writeFileSync(join(dir, "node.json"), JSON.stringify(cfg));
+	const n = await runNode(join(dir, "node.json"), {});
+	t.after(async () => {
+		await n.close();
+		rmSync(dir, { recursive: true, force: true });
+	});
+	const hs = { profile: "classic" as const, appKey: "test", seed: new Uint8Array(32).fill(3), remote: n.peerId };
+	const c = serveRpc(await connectHello({ path: local }, hs, { features: 0n, tokenRefs: [] }), undefined, {});
+	t.after(() => closeRpc(c));
+	const d = (await describe(c)) as { [k: string]: unknown };
+	assert.ok("node.conn.hold" in d && "node.invite.renew" in d && "admin.invites.lost" in d, "hold and invitations");
+	const descs: string[] = [];
+	const walk = (v: unknown): void => {
+		if (v instanceof Map) {
+			for (const [k, x] of v) {
+				if (k === "desc" && typeof x === "string") descs.push(x);
+				else walk(x);
+			}
+		} else if (Array.isArray(v)) v.forEach(walk);
+		else if (v && typeof v === "object") walk(new Map(Object.entries(v)));
+	};
+	walk(d);
+	assert.ok(descs.length > 40, `${descs.length} descriptions`);
+	assert.deepEqual(
+		descs.filter((s) => /PLANUNG|\([A-Z]{2,3}[0-9]+/.test(s)),
+		[],
+	);
+});

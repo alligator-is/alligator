@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"net/netip"
+	"slices"
 	"testing"
+	"time"
 )
 
 type inviteVec struct {
@@ -160,5 +163,30 @@ func TestInviteFlags(t *testing.T) {
 	got, err := ParseInvite(s)
 	if err != nil || got.Flags&InviteMutual == 0 || got.Flags&InviteConfirm != 0 || got.Flags != inv.Flags {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// Invitation addresses: record first, then the bound listen addresses without 0.0.0.0 and ::
+// (PLANUNG BA8).
+func TestInviteCandidatesWithListen(t *testing.T) {
+	s := NewAdmin(PeerID(peerOf(1)), ProfileClassic, 0, nil, time.Now())
+	if c := s.InviteCandidates(); len(c) != 0 {
+		t.Fatal("no record, no listen: no address", c)
+	}
+	var bound []netip.AddrPort
+	for _, a := range []string{"127.0.0.1:4100", "0.0.0.0:4101", "[::]:4102", "203.0.113.5:4001", "[fe80::1]:4103"} {
+		bound = append(bound, netip.MustParseAddrPort(a))
+	}
+	s.SetListen(ListenMultiaddrs(bound))
+	rec, _ := ParseMultiaddr("/ip4/203.0.113.5/tcp/4001")
+	s.SetReach(ReachPublic, [][]byte{rec})
+	var got []string
+	for _, b := range s.InviteCandidates() {
+		txt, _ := MultiaddrText(b)
+		got = append(got, txt)
+	}
+	want := []string{"/ip4/203.0.113.5/tcp/4001", "/ip4/127.0.0.1/tcp/4100", "/ip6/fe80::1/tcp/4103"}
+	if !slices.Equal(got, want) {
+		t.Fatal(got)
 	}
 }

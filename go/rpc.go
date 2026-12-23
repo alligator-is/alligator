@@ -137,6 +137,8 @@ type callEntry struct {
 	// quiet: holds the connection open without being a sign of life, no $ping for it
 	// (node.conn.hold, PLANUNG VM10)
 	quiet bool
+	// load: callee, a call of the application, counted as open in node.load.* (13.5, PLANUNG BA7)
+	load bool
 }
 
 // RPCConn is a connection over which both sides send calls.

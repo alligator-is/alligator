@@ -408,6 +408,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 			}
 		}
 	}
+	n.Admin.SetListen(ListenMultiaddrs(bound))
 	base := Announce(setup.Lookup)
 	n.Admin.SetReach(ReachUnknown, base)
 	rec := &ownRecord{admin: n.Admin, lookup: setup.Lookup, base: base, direct: base, fixed: c.Announce != nil}

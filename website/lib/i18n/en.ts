@@ -329,7 +329,7 @@ export const en = {
 					{ title: "Create a project, a root and a node", text: "As for methods in TypeScript." },
 					{
 						title: "Write one method of each kind",
-						text: "`kind` says what flows: a call (default), notify (no answer), source (the node sends items), sink (the caller sends items) or duplex (both). `slow` has a deadline: `timeoutS: 2`. The module writes with `console.error`, which shows in the node's terminal.",
+						text: "`kind` says what flows: a call (default), notify (no answer), source (the node sends items), sink (the caller sends items) or duplex (both). `slow` has a deadline: `timeoutS: 2`. The module writes with `console.log`, which shows in the node's terminal.",
 					},
 					{ title: "Start the node", text: "" },
 					{
@@ -344,7 +344,7 @@ export const en = {
 					{ title: "Duplex", text: "Both send: each text goes in, comes back in capitals, and the result counts them." },
 					{
 						title: "Cancel",
-						text: "Start a slow source (500 ms between items) and press Ctrl+C in Terminal 2. The node stops the handler; Terminal 1 shows `count: cancelled by the caller`.",
+						text: "Start a slow source (500 ms between items) and press Ctrl+C in Terminal 2. The command sends CANCEL (499), the node stops the handler; Terminal 1 shows `count: cancelled by the caller`.",
 					},
 					{
 						title: "Timeout",
@@ -374,7 +374,7 @@ export const en = {
 					},
 					{
 						title: "Switch on invitations",
-						text: "Edit `node-a/node.json`: `invite.groups` lists the groups an invitation may give. `announce` names the address that goes into the invitation; on a LAN use the LAN address, on 127.0.0.1 it is this one.",
+						text: "Edit `node-a/node.json`: `invite.groups` lists the groups an invitation may give. The invitation carries the listen address; `announce` is needed only if others reach the node under another address. On a running node: `alligator node config set invite.groups='[\"friends\"]'`, then restart it.",
 					},
 					{
 						title: "A method and the group's right",
@@ -401,7 +401,8 @@ export const en = {
 				],
 				test: [
 					{ title: "List the invitations", text: "Press Ctrl+C in Terminal 2 to end `invite confirm`. The list shows who redeemed the invitation." },
-					{ title: "Revoke it", text: "The token of node B stops working at once." },
+					{ title: "Call node A as node B", text: "In Terminal 3: `--as node-b` calls with the identity of node B and the token in `node-b/held/`. The peer ID of node A is the one after `from` above." },
+					{ title: "Revoke it", text: "The token of node B stops working at once: the same call from Terminal 3 now fails." },
 				],
 			},
 			"load-balancing": {
@@ -420,7 +421,7 @@ export const en = {
 					{ title: "Start the three nodes", text: "One terminal each, all in the folder `lb`." },
 					{
 						title: "See the ranking",
-						text: "In a fourth terminal. `--candidates` shows the order in which the nodes would be chosen, and why: cost, free share, open calls, CPU, RAM, bandwidth, groups.",
+						text: "In a fourth terminal. `--candidates` shows the order in which the nodes would be chosen, and why: cost, free share, open calls, CPU, RAM, bandwidth, groups. Peer IDs are shortened to their first and last six characters; open calls count only running calls of the application, not this query.",
 					},
 					{
 						title: "Spread calls",

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.103)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.107)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -316,8 +316,10 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - **Erstellen** (`admin.invites.create`, 11.1): Der Knoten prüft die Eingaben, zieht
     den Code, legt den Datensatz an und gibt den Text zurück; danach ist der Code nicht
     mehr abrufbar. Adressen: bei Erreichbarkeit `private` oder `unknown` (13.2) zuerst die
-    Relays mit gehaltener Reservierung (13.3), dann die Adressen des eigenen Records, so
-    viele wie in 300 Zeichen passen. `device` setzt auch `mutual`; mit `net` oder `device`
+    Relays mit gehaltener Reservierung (13.3), dann die Adressen des eigenen Records, dann
+    die gebundenen Listen-Adressen außer `0.0.0.0` und `::` (seit 0.107; ein Knoten im LAN
+    oder auf 127.0.0.1 ohne `announce` hat sonst keine), ohne doppelte, so viele wie in
+    300 Zeichen passen. `device` setzt auch `mutual`; mit `net` oder `device`
     steht der `appKey` darin.
   - **Datensatz** `invites/<id>` (`invite-record`, Anhang C): `code-hash`, Gruppen,
     übrige Nutzungen, `expires`, `valid-s`, `flags`, `anywhere`, Zeit der Erstellung,
@@ -2253,6 +2255,12 @@ Knoten: `alligator run [node.json] [--engine rust|node|go] [--program datei]
 oder einem eigenen Programm, das die Bibliothek nutzt. Jede Engine meldet sich mit
 einer JSON-Zeile auf stdout (`peer`, `addresses`, `webSockets`, `local`, `discovery`,
 `methods`; `webSockets` seit 0.90: die URLs der WebSocket-Listener nach 3.1).
+Alle übrigen Zeilen der Engine, vor und nach der Start-Zeile, gibt `alligator run`
+unverändert weiter (seit 0.106; vorher ging die Standardausgabe nach der Start-Zeile
+verloren). Ohne Start-Zeile nach 15 s sagt der Befehl, worauf er wartet, und wartet
+weiter. Der Starttext nennt die Herkunft der eigenen Methoden (Module oder das
+Programm). Strg+C beendet die Engine sauber (sie bekommt es selbst) und der Befehl
+meldet „Knoten beendet“; ein zweites Strg+C beendet sie sofort.
 `alligator ui` startet die Desktop-App (`alligator-ui` neben dem Befehl, Tauri, seit 0.55);
 sie kann seit 0.57 auch signieren (Root-Datei, Tokens, Widerrufe, Tickets mit QR-Code)
 und seit 0.58 Knoten starten wie `alligator run` (dieselben Engines und dieselbe
@@ -2278,6 +2286,34 @@ node …`, informativ):
   das Audit-Log ihn wiedererkennt.
 - Das gemerkte Ziel (`admin.target.json`) enthält nur Pfade und öffentliche Angaben,
   keine Schlüssel.
+- **Ziel ohne Angabe** (seit 0.104): erst die Optionen, dann das gemerkte Ziel, dann die
+  `node.json` im Arbeitsordner; `--node` nimmt auch einen Ordner (dessen `node.json`).
+  Wo Peer-ID und Adresse verlangt sind, genügt ein Ticket (2): `--peer alg1…` (Text oder
+  Datei, `--addr` dann nur zusätzlich) und `node connect <node.json|ordner|ticket|peer-id>`;
+  das Profil folgt aus der Peer-ID. Auch `token issue` nimmt ein Ticket statt der Peer-ID.
+- **Klare Meldungen** (seit 0.104): Lauscht an der Adresse niemand (keine Pipe, kein
+  Socket, TCP abgewiesen), meldet das Werkzeug „kein Knoten läuft“ bzw. „niemand
+  antwortet“ statt eines gescheiterten Handshakes (Rust: `TransportError::Unreachable`).
+  Die Codes 403, 404, 429, 499, 502, 503 und 504 erscheinen mit einer Erklärung. Eine
+  Adresse, die Git Bash in einen Pfad verwandelt hat (`C:/Program Files/Git/ip4/…`),
+  lehnt der Befehl mit Hinweis auf `MSYS_NO_PATHCONV=1` ab. `alligator --version`
+  nennt die Version.
+- **Lesbare Ausgabe** (seit 0.104): Zeiten als Datum (`since`, `end` in `node peers`),
+  leere `addresses` als Hinweis, dass der Knoten keine öffentliche Adresse kennt, Bytes,
+  die `$describe` als Multiaddr beschreibt (z. B. `node.nat.observed`), als Text.
+  `node methods --own` zeigt nur die Methoden ohne `admin.` und `node.`. `node call`
+  ruft die Protokoll-Methoden `$manifest`, `$lookup`, `$describe` und `$ping` über ihre
+  feste ID (7.3). Die Tabelle von `--candidates` hat ausgerichtete Spalten und gekürzte
+  Peer-IDs (6 Zeichen … 6 Zeichen, wie die App). Beschreibungen eingebauter Methoden
+  (`desc` in `$describe`) nennen keine Nummern aus PLANUNG.
+- **Als ein Knoten aufrufen** (seit 0.107): `--as <node.json|ordner>` nimmt über das Netz
+  (`--peer`) die Identität dieses Knotens und seine Tokens aus `held/`, die für das Ziel
+  zuerst (wie der Knoten selbst, EL26), statt `admin.seed` und `--token`; der `appKey`
+  kommt aus seiner `node.json`. So ruft man z. B. als eingeladener Knoten. Lokal gilt
+  `--as` nicht. `node config set invite.groups='["g"]'` schaltet Einladungen ein.
+- **Abbrechen** (seit 0.106): Strg+C während `node call` (auch mit `--balance`) bricht den
+  Aufruf mit CANCEL ab (ERROR 499, 6.1), schließt die Verbindung geordnet und meldet
+  das; ein zweites Strg+C beendet den Befehl sofort.
 - Ein still gescheiterter Handshake (9.3) sieht für das Werkzeug gleich aus, ob die
   Peer-ID oder der App-Key falsch ist oder eine Grenze griff. Ein Werkzeug SOLL ihn
   darum wenige Male mit wachsender Pause wiederholen (z. B. 250, 500, 1000 ms) und dann
@@ -2333,8 +2369,10 @@ der Authorizer prüft sie nach Abschnitt 8. Ein Admin bekommt Zugriff z. B. mit
 Admin-Methode `desc`, `args`, bei Streams `item`, und `result` (7.2); die Schemas stehen
 in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben Bytes.
 `admin.config.set` nimmt ein `struct` mit `mode` (`open`/`closed`), `listen`, `limits`
-(Map mit `uint`), `metadata` (`uint`, 0–2), `adminRemote` und `trustGroupsFrom` (Liste
-von Root-IDs oder `null`, 0.95); jeder andere Schlüssel ist `unknown`.
+(Map mit `uint`), `metadata` (`uint`, 0–2), `adminRemote`, `trustGroupsFrom` (Liste
+von Root-IDs oder `null`, 0.95) und `invite` (Map, seit 0.107); jeder andere Schlüssel ist
+`unknown`. `limits` und `invite` ändern nur die angegebenen Schlüssel, die übrigen bleiben;
+geprüft wird die ganze `node.json` danach (11.4).
 
 | Methode | kind | Argumente | Ergebnis bzw. Items |
 |---|---|---|---|
@@ -3207,7 +3245,7 @@ keinen zentralen Load-Balancer.
   load = {? "cpu": 0..100,    ; freie CPU in % (über alle Kerne, 10-%-Schritte); ohne Messung weglassen (0.63)
           ? "ram": uint,      ; freier Arbeitsspeicher in MB (auf 64 MB abgerundet); ohne Messung weglassen (0.64)
           ? "net": uint,      ; freie Bandbreite nach außen in KB/s (geschätzt); ohne hw.net weglassen (0.64)
-          "open": uint,       ; offene Aufrufe über alle Verbindungen
+          "open": uint,       ; laufende Aufrufe der Anwendung über alle Verbindungen (unten)
           "max": uint,        ; Grenze für offene Aufrufe je Verbindung (6.5, limits.inboundCalls)
           ? "gpu": 0..100,    ; freie GPU in % (10-%-Schritte), nur mit GPU
           ? "vram": uint,     ; freier VRAM in MB (auf 256 MB gerundet), nur mit GPU
@@ -3230,7 +3268,10 @@ keinen zentralen Load-Balancer.
   Anschlussleistung `hw.net.up` minus dem, was er seit der letzten Messung gesendet hat,
   nicht unter 0, abgerundet auf 10 % von `hw.net.up`. Was ein Knoten nicht messen kann,
   lässt er weg (`cpu`, `ram`; `net` ohne `hw.net`; `gpu` und `vram` misst die Referenz
-  nicht). Werte werden grob gerundet, weil sie Metadaten sind.
+  nicht). Werte werden grob gerundet, weil sie Metadaten sind. `open` zählt die laufenden
+  eingehenden Aufrufe der Anwendung über alle Verbindungen; Protokoll-Methoden (`$…`), die
+  Methoden des Knotens (`admin.…`, `node.…`, darunter die Lastabfrage selbst, offene
+  `node.load.watch` und Holds), NOTIFY und eigene ausgehende Aufrufe zählen nicht (seit 0.105).
   **Merklich** für `node.load.watch`: Das erste Item kommt sofort und mit `hw`; danach prüft der
   Knoten jede Sekunde und sendet, wenn seit dem letzten Item 5 s vergangen sind und sich
   `cpu` oder `gpu` um mindestens 10 Prozentpunkte, `ram`, `net` oder `vram` um mindestens
@@ -5145,6 +5186,52 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.106 → 0.107 (Einladungen im Befehl, PLANUNG BA8)
+
+- **2**: Die Adressen einer neuen Einladung enthalten nach denen des Records die
+  gebundenen Listen-Adressen außer `0.0.0.0` und `::`, ohne doppelte; ein Knoten auf
+  127.0.0.1 oder im LAN braucht dafür kein `announce` mehr. In TS, Go und Rust gleich
+  (`listenMultiaddrs` / `ListenMultiaddrs` / `listen_multiaddrs`, Test je Sprache).
+- **11.1**: `admin.config.set` nimmt `invite` (Map); wie bei `limits` ändern sich nur die
+  angegebenen Schlüssel. Schema in `vectors/schema.json` und allen drei Sprachen.
+- **11**: `node call … --peer … --as <node.json>` ruft mit Identität und gehaltenen
+  Tokens dieses Knotens.
+
+### 0.105 → 0.106 (Engines und Abbruch im Befehl, PLANUNG BA5, BA6, BA9)
+
+- **11**: `alligator run` gibt alle Zeilen der Engine außer der Start-Zeile weiter, auch
+  `console.log` aus Modulen; ohne Start-Zeile nach 15 s ein Hinweis; Starttext je Herkunft
+  (eingebauter Knoten, Module, Programm); Strg+C meldet „Knoten beendet“, ein zweites
+  Strg+C beendet die Engine sofort.
+- **11**: Strg+C bei `node call` sendet CANCEL (499) und beendet geordnet; ein zweites
+  beendet sofort.
+
+### 0.104 → 0.105 (Lastmeldung ohne die eigenen Abfragen, PLANUNG BA7)
+
+- **13.5**: `open` in `node.load.get` und `node.load.watch` zählt nur noch laufende
+  eingehende Aufrufe der Anwendung. Vorher zählten die fragende Abfrage, jede offene
+  `node.load.watch` und Holds mit, sodass ein meldender Knoten im Modus `cost` hinter
+  Knoten ohne Meldung fiel. In TS, Go und Rust gleich, mit Test je Sprache. Die Formel
+  bleibt: Ohne Meldung gilt weiter `cpu = 50`; ein meldender Knoten mit mindestens 50 %
+  freier CPU und ohne offene Aufrufe liegt damit gleichauf oder vorn.
+
+### 0.103 → 0.104 (Ziele, Meldungen und Ausgabe des Befehls, PLANUNG BA2–BA4)
+
+- **11**: Ohne Ziel nimmt `alligator node …` das gemerkte, sonst die `node.json` im
+  Arbeitsordner; `--node` auch als Ordner. Ein Ticket ersetzt Peer-ID und Adresse
+  (`--peer alg1…`, `node connect <ticket>`, `token issue <ticket>`), das Profil folgt aus
+  der Peer-ID. `alligator --version`.
+- **11**: „Kein Knoten läuft“ statt eines Handshake-Fehlers, wenn an der Adresse niemand
+  lauscht (Rust: neue Variante `TransportError::Unreachable` für fehlende Pipe oder
+  Socket und abgewiesenes TCP); Erklärungen zu den Codes 403, 404, 429, 499, 502, 503,
+  504; Hinweis auf `--file` bei fehlender Root-Datei; von Git Bash verwandelte Adressen
+  werden mit Hinweis abgelehnt.
+- **11**: Lesbare Zeiten und Adressen, `node methods --own`, Protokoll-Methoden per Name in
+  `node call`, ausgerichtete Tabelle von `--candidates` mit gekürzten Peer-IDs.
+- **7.2, Anhang C**: Die Beschreibungen von `node.conn.hold`, `node.invite.renew`,
+  `node.devices.revoke`, `node.devices.lost` und `node.invite.gone` ohne
+  Nummern aus PLANUNG, in TS, Go und Rust gleich (Test je Sprache über `$describe`).
 
 ### 0.102 → 0.103 (npm-Paket mit JavaScript, PLANUNG BA1)
 

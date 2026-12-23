@@ -33,11 +33,13 @@ const FLAGS: &[&str] = &[
     "net",
     "anywhere",
     "yes",
+    "own",
 ];
 
 /// Options with a value; anything else is an error (no silently ignored typos).
 const OPTIONS: &[&str] = &[
     "addr",
+    "as",
     "app-key",
     "block",
     "dir",
@@ -82,9 +84,28 @@ const OPTIONS: &[&str] = &[
     "invite",
 ];
 
+/// Git Bash (MSYS) turns an argument that starts with `/` into a Windows path, e.g. `/ip4/…`
+/// into `C:/Program Files/Git/ip4/…` (PLANUNG BA3); also after `key=`.
+pub fn msys_mangled(s: &str) -> bool {
+    let drive_path = |v: &str| {
+        let b = v.as_bytes();
+        b.len() > 3
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && (b[2] == b'/' || b[2] == b'\\')
+            && ["/ip4/", "/ip6/", "/dns/", "/dns4/", "/dns6/"]
+                .iter()
+                .any(|p| v.contains(p))
+    };
+    drive_path(s) || s.split_once('=').is_some_and(|(_, v)| drive_path(v))
+}
+
 pub fn parse_args(argv: &[String]) -> R<Args> {
     let mut out = Args::default();
     let mut i = 0;
+    if let Some(m) = argv.iter().find(|a| msys_mangled(a)) {
+        return Err(fail("gitBashPath", p!("s" => m)));
+    }
     while i < argv.len() {
         let a = &argv[i];
         i += 1;
@@ -211,6 +232,35 @@ mod tests {
         let e = parse_args(&argv(&["root", "--out"])).unwrap_err();
         assert_eq!(err_en(e), "--out needs a value");
         assert!(parse_args(&argv(&["--"])).is_err());
+    }
+
+    #[test]
+    fn addresses_turned_into_paths_by_git_bash() {
+        for s in [
+            "C:/Program Files/Git/ip4/127.0.0.1/tcp/4100",
+            "--listen=C:/Program Files/Git/ip4/0.0.0.0/tcp/4100",
+            "listen=D:/Git/ip6/::1/tcp/1",
+            "c:\\x/dns4/example.org/tcp/443",
+        ] {
+            assert!(msys_mangled(s), "{s}");
+        }
+        for s in [
+            "/ip4/127.0.0.1/tcp/4100",
+            "C:/work/node.json",
+            "listen=/ip4/0.0.0.0/tcp/1",
+            "x",
+            "",
+        ] {
+            assert!(!msys_mangled(s), "{s}");
+        }
+        let e = parse_args(&argv(&[
+            "node",
+            "init",
+            "--listen",
+            "C:/Program Files/Git/ip4/127.0.0.1/tcp/4100",
+        ]))
+        .unwrap_err();
+        assert!(err_en(e).contains("MSYS_NO_PATHCONV=1"));
     }
 
     #[test]

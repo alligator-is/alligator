@@ -19,7 +19,7 @@ export const methods: ServiceMethod[] = [
 		},
 		handler: async () => {
 			await sleep(100)
-			console.error(`work done on ${name}`)
+			console.log(`work done on ${name}`)
 			return `answered by ${name}`
 		},
 	},

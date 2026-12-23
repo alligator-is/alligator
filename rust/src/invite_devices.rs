@@ -702,7 +702,7 @@ pub fn invite_device_methods(n: &NodeSetup, ids: &AdminInviteIds) -> Vec<Service
             "node.devices.revoke",
             ids.devices_revoke,
             device_describe(
-                "an own device revokes a contact here too (EL24)",
+                "an own device revokes a contact here too",
                 serde_json::json!({"t": "uint", "desc": "revocation entries"}),
             ),
             devices_revoke,
@@ -712,7 +712,7 @@ pub fn invite_device_methods(n: &NodeSetup, ids: &AdminInviteIds) -> Vec<Service
             "node.devices.lost",
             ids.devices_lost,
             device_describe(
-                "an own device reports another own device lost (EL25)",
+                "an own device reports another own device lost",
                 serde_json::json!({"t": "null"}),
             ),
             devices_lost,
@@ -723,7 +723,7 @@ pub fn invite_device_methods(n: &NodeSetup, ids: &AdminInviteIds) -> Vec<Service
         "node.invite.gone",
         ids.invite_gone,
         device_describe(
-            "a device of the inviting node reports another of them lost (EL25)",
+            "a device of the inviting node reports another of them lost",
             serde_json::json!({"t": "null"}),
         ),
         invite_gone,

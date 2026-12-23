@@ -72,6 +72,15 @@ export function allowed(c: RpcConn, m: ServiceMethod, args: Value[]): boolean {
 	return part("access").authorize(c.access.authorizer, { peer: c.peer, method: m.name, kind: m.kind ?? KIND.call, args, now: new Date() }).allow;
 }
 
+/**
+ * Does an incoming call count as `open` in a load report (13.5, PLANUNG BA7)? Only calls of the
+ * application: not the protocol methods (`$…`) and not the node's own (`admin.…`, `node.…`,
+ * among them `node.load.watch` itself).
+ */
+export function countsAsLoad(name: string): boolean {
+	return !(name.startsWith("$") || name.startsWith("admin.") || name.startsWith("node."));
+}
+
 export const isLoadName = (name: string) => name === "node.load.get" || name === "node.load.watch";
 /** node.nat.* is open to every admitted peer (13.2); same test as isNatMethod in nat.ts. */
 const isNatName = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback" || name === "node.nat.punch" || name === "node.nat.sync";

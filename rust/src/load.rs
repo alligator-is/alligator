@@ -38,6 +38,13 @@ pub fn bytes_sent() -> u64 {
     BYTES_SENT.load(Ordering::Relaxed)
 }
 
+/// Does an incoming call count as `open` in a load report (13.5, PLANUNG BA7)? Only calls of
+/// the application: not the protocol methods (`$…`) and not the node's own (`admin.…`,
+/// `node.…`, among them `node.load.watch` itself).
+pub fn counts_as_load(name: &str) -> bool {
+    !(name.starts_with('$') || name.starts_with("admin.") || name.starts_with("node."))
+}
+
 /// The load methods have their own right rule (PLANUNG L10).
 pub fn is_load_method(name: &str) -> bool {
     name == "node.load.get" || name == "node.load.watch"

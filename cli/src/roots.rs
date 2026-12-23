@@ -2,7 +2,7 @@
 //! runs in this process; the root key never leaves it.
 
 use alligator::authorizer::TokenBundle;
-use alligator::identity::{Profile, parse_peer_id_text};
+use alligator::identity::Profile;
 use alligator::issue::{
     DEFAULT_KDF, Grant, IssueError, MAX_TOKEN_DAYS, Restriction, Root, attenuate_token,
     create_root, decrypt_root_file, encrypt_root_file, inspect_token, issue_token, revoke_logged,
@@ -132,7 +132,7 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
     let Some(peer) = a.positional.first() else {
         return Err(fail("holderMissing", p!()));
     };
-    let holder = parse_peer_id_text(peer).map_err(text)?;
+    let holder = crate::node_target::peer_arg(peer, io)?.0;
     let now = io.now_ms();
     let expires = parse_expiry(&one(a, "expires")?.unwrap_or(format!("{MAX_DAYS}d")), now)?;
     if expires <= now {
@@ -145,7 +145,7 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
     let t = issue_token(
         &root,
         &Grant {
-            holder: holder.0,
+            holder: holder.0.clone(),
             rights: many(a, "right"),
             prefixes: many(a, "prefix"),
             groups: many(a, "group"),
@@ -162,7 +162,7 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
         io.lang,
         "tokenIssued",
         &p!(
-            "peer" => peer,
+            "peer" => alligator::identity::peer_id_text(&holder),
             "until" => fmt_date(io, Some(expires / 1000)),
             "bytes" => t.token.len(),
             "seal" => seal

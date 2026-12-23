@@ -275,3 +275,43 @@ fn token_of_the_invitation_root() {
         }
     }
 }
+
+/// Invitation addresses: record first, then the bound listen addresses without 0.0.0.0 and ::
+/// (PLANUNG BA8).
+#[test]
+fn invite_candidates_with_listen() {
+    use alligator::invites::{invite_candidates, listen_multiaddrs};
+    let peer = create_identity(&[1; 32], Profile::Classic).unwrap().peer_id;
+    let admin = create_admin(peer, Profile::Classic, 0, None);
+    assert!(
+        invite_candidates(&admin).is_empty(),
+        "no record, no listen: no address"
+    );
+    let bound: Vec<std::net::SocketAddr> = [
+        "127.0.0.1:4100",
+        "0.0.0.0:4101",
+        "[::]:4102",
+        "203.0.113.5:4001",
+        "[fe80::1]:4103",
+    ]
+    .iter()
+    .map(|a| a.parse().unwrap())
+    .collect();
+    *admin.listen.lock().unwrap() = listen_multiaddrs(&bound);
+    *admin.reach.lock().unwrap() = (
+        "public",
+        vec![parse_multiaddr("/ip4/203.0.113.5/tcp/4001").unwrap()],
+    );
+    let got: Vec<String> = invite_candidates(&admin)
+        .iter()
+        .map(|b| multiaddr_text(b).unwrap())
+        .collect();
+    assert_eq!(
+        got,
+        [
+            "/ip4/203.0.113.5/tcp/4001",
+            "/ip4/127.0.0.1/tcp/4100",
+            "/ip6/fe80::1/tcp/4103"
+        ]
+    );
+}

@@ -331,7 +331,7 @@ export const it: Dict = {
 					{ title: "Creare un progetto, un root e un nodo", text: "Come per i metodi in TypeScript." },
 					{
 						title: "Scrivere un metodo per tipo",
-						text: "`kind` dice cosa scorre: una chiamata (predefinita), notify (nessuna risposta), source (il nodo invia elementi), sink (il chiamante invia elementi) o duplex (entrambi). `slow` ha una scadenza: `timeoutS: 2`. Il modulo scrive con `console.error`, che appare nel terminale del nodo.",
+						text: "`kind` dice cosa scorre: una chiamata (predefinita), notify (nessuna risposta), source (il nodo invia elementi), sink (il chiamante invia elementi) o duplex (entrambi). `slow` ha una scadenza: `timeoutS: 2`. Il modulo scrive con `console.log`, che appare nel terminale del nodo.",
 					},
 					{ title: "Avviare il nodo", text: "" },
 					{
@@ -346,7 +346,7 @@ export const it: Dict = {
 					{ title: "Duplex", text: "Inviano entrambi: ogni testo entra, torna in maiuscolo, e il risultato li conta." },
 					{
 						title: "Annullare",
-						text: "Avvia una source lenta (500 ms tra gli elementi) e premi Ctrl+C nel terminale 2. Il nodo ferma l’handler; il terminale 1 mostra `count: cancelled by the caller`.",
+						text: "Avvia una source lenta (500 ms tra gli elementi) e premi Ctrl+C nel terminale 2. Il comando invia CANCEL (499), il nodo ferma l’handler; il terminale 1 mostra `count: cancelled by the caller`.",
 					},
 					{
 						title: "Timeout",
@@ -376,7 +376,7 @@ export const it: Dict = {
 					},
 					{
 						title: "Attivare gli inviti",
-						text: "Modifica `node-a/node.json`: `invite.groups` elenca i gruppi che un invito può dare. `announce` indica l’indirizzo che entra nell’invito; in una LAN l’indirizzo LAN, su 127.0.0.1 questo.",
+						text: "Modifica `node-a/node.json`: `invite.groups` elenca i gruppi che un invito può dare. L’invito contiene l’indirizzo di ascolto; `announce` serve solo se altri raggiungono il nodo con un altro indirizzo. Su un nodo in esecuzione: `alligator node config set invite.groups='[\"friends\"]'`, poi riavvialo.",
 					},
 					{
 						title: "Un metodo e il diritto del gruppo",
@@ -403,7 +403,8 @@ export const it: Dict = {
 				],
 				test: [
 					{ title: "Elencare gli inviti", text: "Premi Ctrl+C nel terminale 2 per terminare `invite confirm`. L’elenco mostra chi ha riscattato l’invito." },
-					{ title: "Revocarlo", text: "Il token del nodo B smette subito di funzionare." },
+					{ title: "Chiamare il nodo A come nodo B", text: "Nel terminale 3: `--as node-b` chiama con l’identità del nodo B e il token in `node-b/held/`. L’ID peer del nodo A è quello dopo `from` più sopra." },
+					{ title: "Revocarlo", text: "Il token del nodo B smette subito di funzionare: la stessa chiamata dal terminale 3 ora fallisce." },
 				],
 			},
 			"load-balancing": {
@@ -422,7 +423,7 @@ export const it: Dict = {
 					{ title: "Avviare i tre nodi", text: "Un terminale ciascuno, tutti nella cartella `lb`." },
 					{
 						title: "Vedere la classifica",
-						text: "In un quarto terminale. `--candidates` mostra in che ordine i nodi verrebbero scelti, e perché: costo, quota libera, chiamate aperte, CPU, RAM, banda, gruppi.",
+						text: "In un quarto terminale. `--candidates` mostra in che ordine i nodi verrebbero scelti, e perché: costo, quota libera, chiamate aperte, CPU, RAM, banda, gruppi. Gli ID peer sono accorciati ai primi e agli ultimi sei caratteri; le chiamate aperte contano solo le chiamate dell’applicazione in corso, non questa richiesta.",
 					},
 					{
 						title: "Distribuire le chiamate",

@@ -15,6 +15,7 @@ use alligator::identity::{
 };
 use alligator::invite::{invite_id, invite_sas, invite_sas_text, parse_invite};
 use alligator::issue::decrypt_root_file;
+use alligator::multiaddr::multiaddr_text;
 use alligator::revocations::verify_revocation;
 use alligator::roots::parse_root_id_text;
 use alligator::ticket::parse_ticket;
@@ -720,6 +721,11 @@ impl Running {
 
     /// The lines up to the local path: returns the peer ID.
     fn started(&self) -> String {
+        self.started_at().0
+    }
+
+    /// Like `started`, with the TCP port.
+    fn started_at(&self) -> (String, u16) {
         let first = self.line();
         let peer = first
             .strip_prefix("node running: ")
@@ -735,7 +741,7 @@ impl Running {
             local.starts_with("  local        ") && local.len() > 15,
             "{local}"
         );
-        peer.to_string()
+        (peer.to_string(), port.parse().expect("port"))
     }
 }
 
@@ -864,6 +870,163 @@ fn run_rust_engine_starts_answers_and_stops() {
         ""
     );
     drop(node);
+}
+
+/// BA2, BA3: `--version`, the node.json here or a folder as the target, a ticket instead of
+/// peer ID and address, plain messages when no node runs, codes with an explanation and
+/// addresses that Git Bash turned into paths.
+#[test]
+fn targets_tickets_and_plain_errors() {
+    let d = temp_dir("alligator-targets");
+    let dir = d.0.as_path();
+    let n = dir.join("n");
+    let v = ok(dir, "en", &["--version"]);
+    assert_eq!(v, format!("alligator {}", env!("CARGO_PKG_VERSION")));
+    let r = cmd(dir, "en", &["release", "sign", "--lang", "en", "--version"]);
+    assert_eq!(
+        (r.code, r.last_err()),
+        (1, "error: --version needs a value")
+    );
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "node",
+            "init",
+            "--app-key",
+            "x",
+            "--listen",
+            "C:/Program Files/Git/ip4/127.0.0.1/tcp/4100",
+        ],
+    );
+    assert!(r.last_err().contains("MSYS_NO_PATHCONV=1"), "{}", r.err);
+    test_node(dir);
+    // nothing runs yet: a plain message instead of a failed handshake
+    let r = cmd(&n, "en", &["node", "status"]);
+    assert!(
+        r.last_err().starts_with("error: no node running at ")
+            && r.last_err().contains("alligator run"),
+        "{}",
+        r.err
+    );
+    let r = cmd(dir, "en", &["node", "status"]);
+    assert!(r.last_err().contains("no node.json here"), "{}", r.err);
+    let node = start(dir, &["run", "n/node.json"]);
+    let (peer, port) = node.started_at();
+    // the node.json here, or a folder
+    assert!(ok(&n, "en", &["node", "status"]).contains(&peer));
+    assert!(ok(dir, "en", &["node", "status", "--node", "n"]).contains(&peer));
+    let r = cmd(&n, "en", &["node", "call", "nope"]);
+    assert!(
+        r.last_err()
+            .contains("404 nope – the node does not offer this method"),
+        "{}",
+        r.err
+    );
+    // BA4: readable values, own methods only, protocol methods by name
+    let s = ok(&n, "en", &["node", "status"]);
+    assert!(
+        s.lines().any(|l| l.starts_with("addresses")
+            && l.ends_with("– (no public one; only LAN or 127.0.0.1)")),
+        "{s}"
+    );
+    let r = cmd(&n, "en", &["node", "methods", "--own"]);
+    assert_eq!((r.code, r.out.as_str()), (0, ""), "{}", r.err);
+    assert!(r.err.contains("0 functions and streams"), "{}", r.err);
+    assert_eq!(ok(&n, "en", &["node", "call", "$ping"]), "null");
+    assert!(ok(&n, "en", &["node", "call", "$describe"]).contains("\"admin.status\""));
+    assert!(
+        !ok(&n, "en", &["node", "methods"]).contains("PLANUNG"),
+        "no PLANUNG ids in descriptions"
+    );
+    // a ticket instead of peer ID and address; the profile from the peer ID
+    let addr = format!("/ip4/127.0.0.1/tcp/{port}");
+    let ticket = ok(
+        dir,
+        "en",
+        &["ticket", "create", "n/node.json", "--addr", &addr],
+    );
+    std::fs::write(dir.join("t.txt"), &ticket).unwrap();
+    ok(
+        dir,
+        "en",
+        &["root", "init", "--classic", "--file", "net.root"],
+    );
+    ok(
+        dir,
+        "en",
+        &["node", "roots", "add", "net.root.id", "--node", "n"],
+    );
+    let me = ok(dir, "en", &["node", "whoami", "--profile", "classic"]);
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "token",
+            "issue",
+            &me,
+            "--prefix",
+            "admin.",
+            "--file",
+            "net.root",
+            "--out",
+            "adm.token",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    // a ticket where a peer ID is asked: the token names the node
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "token", "issue", "t.txt", "--right", "x", "--file", "net.root",
+        ],
+    );
+    assert!(r.err.contains(&format!("token for {peer},")), "{}", r.err);
+    let net = ["--token", "adm.token", "--app-key", "test"];
+    let s = ok(
+        dir,
+        "en",
+        &[&["node", "status", "--peer", &ticket][..], &net].concat(),
+    );
+    assert!(s.contains(&peer), "{s}");
+    let r = cmd(
+        dir,
+        "en",
+        &[&["node", "connect", "t.txt"][..], &net].concat(),
+    );
+    assert!(r.err.contains("connected (network)"), "{}", r.err);
+    let saved: J =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("admin.target.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        (
+            saved["peer"].as_str(),
+            saved["addr"].as_str(),
+            saved["profile"].as_str()
+        ),
+        (Some(peer.as_str()), Some(addr.as_str()), Some("classic"))
+    );
+    // the remembered target comes before the node.json here
+    assert!(ok(dir, "en", &["node", "status"]).contains(&peer));
+    let r = cmd(dir, "en", &["node", "connect", "n", "--node", "n"]);
+    assert!(r.last_err().contains("target given twice"), "{}", r.err);
+    let r = cmd(dir, "en", &["node", "status", "--peer", "bxyz"]);
+    assert_eq!(
+        r.last_err(),
+        "error: bxyz: neither a peer ID (b…) nor a ticket (alg1…)"
+    );
+    drop(node);
+    // stopped: nothing answers at the address
+    let r = cmd(dir, "en", &["node", "status"]);
+    assert_eq!(
+        r.last_err(),
+        format!(
+            "error: nothing answers at {addr}: the node is not running, or the address is wrong"
+        )
+    );
+    let r = cmd(dir, "en", &["token", "issue", &me, "--file", "none.root"]);
+    assert!(r.last_err().contains("--file file.root"), "{}", r.err);
 }
 
 const MODULE: &str = r#"export const methods = [
@@ -995,6 +1158,79 @@ fn run_node_engine_with_a_module() {
     }
 }
 
+/// An engine program for `--program`: what it writes before and after its start line goes
+/// through, and the start text names it (PLANUNG BA5, BA9).
+#[test]
+fn run_forwards_the_engine_output() {
+    if !node_available() {
+        eprintln!("note: node is not on PATH; skipping the engine output");
+        return;
+    }
+    let d = temp_dir("alligator-run-out");
+    let dir = d.0.as_path();
+    test_node(dir);
+    let start = r#"{"peer":"bfake","addresses":["127.0.0.1:1"],"webSockets":[],"local":null,"discovery":[],"methods":2}"#;
+    std::fs::write(
+        dir.join("engine.mjs"),
+        format!(
+            "console.log('before');\nconsole.log('{start}');\nconsole.log('after');\nsetTimeout(() => console.log('later'), 200);\n"
+        ),
+    )
+    .unwrap();
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "run",
+            "n/node.json",
+            "--engine",
+            "node",
+            "--program",
+            "engine.mjs",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    let lines: Vec<&str> = r.out.lines().map(|l| l.trim_end()).collect();
+    assert_eq!(
+        lines,
+        [
+            "before",
+            "node running: bfake",
+            "  listening    127.0.0.1:1",
+            "after",
+            "later"
+        ],
+        "{}",
+        r.out
+    );
+    assert!(
+        r.err
+            .contains("functions and streams from engine.mjs: 2; stop with Ctrl+C"),
+        "{}",
+        r.err
+    );
+    // without a start line: its output still shows, then the exit code
+    std::fs::write(
+        dir.join("silent.mjs"),
+        "console.log('only this');\nprocess.exit(3);\n",
+    )
+    .unwrap();
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "run",
+            "n/node.json",
+            "--engine",
+            "node",
+            "--program",
+            "silent.mjs",
+        ],
+    );
+    assert_eq!((r.code, r.out.trim()), (1, "only this"), "{}", r.err);
+    assert_eq!(r.last_err(), "error: node ended with code 3", "{}", r.err);
+}
+
 /// `node init` in `<dir>/<name>` with `"load": true`, only 127.0.0.1, no mDNS; a module
 /// whose `who` answers the name.
 fn balance_node(dir: &Path, name: &str) {
@@ -1093,11 +1329,18 @@ fn node_call_balance_over_two_nodes() {
     );
     let rows: Vec<&str> = cands.lines().collect();
     assert_eq!(rows.len(), 3, "{cands}");
-    assert!(rows[0].starts_with("peer  tier  cost"), "{cands}");
     assert!(
-        rows[1..]
-            .iter()
-            .all(|r| r.split("  ").nth(4).is_some_and(|o| o.ends_with("/64"))),
+        rows[0]
+            .split_whitespace()
+            .take(3)
+            .eq(["peer", "tier", "cost"]),
+        "{cands}"
+    );
+    assert!(
+        rows[1..].iter().all(|r| r
+            .split_whitespace()
+            .nth(4)
+            .is_some_and(|o| o.ends_with("/64"))),
         "{cands}"
     );
     // errors of the options
@@ -1247,6 +1490,11 @@ fn node_call_balance_with_groups() {
     assert!(
         none.err.contains("proves the groups zone:ch and zone:us"),
         "{}",
+        none.err
+    );
+    assert!(
+        !none.err.contains("not reachable"),
+        "the reason only: {}",
         none.err
     );
     // a root that confirms nothing: --trust-groups-from with another root
@@ -2198,14 +2446,39 @@ fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
         assert_eq!((r.code, r.last_err()), (1, e), "{extra:?}");
     }
 
-    // a node without a public address and without announce: the invitation has none
+    // a node without a public address and without announce: the invitation carries the
+    // bound listen address (PLANUNG BA8)
     invite_node(dir, "h", "classic", "test", Some(false));
     let h_json = dir.join("h/node.json");
     let mut j: J = serde_json::from_str(&std::fs::read_to_string(&h_json).unwrap()).unwrap();
     j.as_object_mut().unwrap().remove("announce");
     std::fs::write(&h_json, serde_json::to_string_pretty(&j).unwrap()).unwrap();
     let h = start(dir, &["run", "h/node.json"]);
-    h.started();
+    let (_, h_port) = h.started_at();
+    let r = cmd(
+        dir,
+        "en",
+        &["invite", "create", "h/node.json", "--group", "chat"],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(!r.err.contains("contains no address"), "{}", r.err);
+    let addrs = parse_invite(r.out.lines().next().unwrap()).unwrap().addrs;
+    let listen = format!("/ip4/127.0.0.1/tcp/{h_port}");
+    assert_eq!(
+        addrs
+            .iter()
+            .map(|a| multiaddr_text(a).unwrap())
+            .collect::<Vec<_>>(),
+        [listen]
+    );
+    drop(h);
+
+    // only local transport, no TCP: the invitation has no address
+    j["listen"] = serde_json::json!([]);
+    std::fs::write(&h_json, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+    let h = start(dir, &["run", "h/node.json"]);
+    assert!(h.line().starts_with("node running: "));
+    assert!(h.line().starts_with("  local        "));
     let r = cmd(
         dir,
         "en",
@@ -2259,7 +2532,7 @@ fn invite_confirm_live_with_comparison_number() {
     invite_node(dir, "b", "classic", "test", None);
     invite_node(dir, "c", "classic", "test", None);
     let a = start(dir, &["run", "a/node.json"]);
-    a.started();
+    let (a_peer, a_port) = a.started_at();
     let (text, id) = create_invite(
         dir,
         &[
@@ -2278,6 +2551,28 @@ fn invite_confirm_live_with_comparison_number() {
         1,
         "invite.confirm applies"
     );
+    let accept = |node: &'static str| {
+        let (dir, text) = (dir.to_path_buf(), text.clone());
+        std::thread::spawn(move || cmd(&dir, "en", &["invite", "accept", &text, node]))
+    };
+
+    // B redeems before `invite confirm` starts: the waiting redemption comes first (BA8)
+    let b_peer = node_peer(&dir.join("b"), Profile::Classic);
+    let sas = sas_of(&text, &b_peer);
+    let b = accept("b/node.json");
+    let pending = [
+        "node",
+        "call",
+        "admin.invites.pending",
+        "false",
+        "--node",
+        "a/node.json",
+    ];
+    let waiting = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        cmd(dir, "en", &pending).out.contains("Ben")
+    });
+    assert!(waiting, "B waits for a confirmation");
     let mut c = command(
         dir,
         "en",
@@ -2287,15 +2582,8 @@ fn invite_confirm_live_with_comparison_number() {
     c.stdin(Stdio::piped());
     let mut confirm = spawn_running(c);
     let mut input = confirm.child.stdin.take().unwrap();
-    let accept = |node: &'static str| {
-        let (dir, text) = (dir.to_path_buf(), text.clone());
-        std::thread::spawn(move || cmd(&dir, "en", &["invite", "accept", &text, node]))
-    };
 
     // B: the same number on both sides, then yes
-    let b_peer = node_peer(&dir.join("b"), Profile::Classic);
-    let sas = sas_of(&text, &b_peer);
-    let b = accept("b/node.json");
     assert_eq!(
         confirm.line(),
         format!(
@@ -2315,6 +2603,34 @@ fn invite_confirm_live_with_comparison_number() {
     );
     assert_eq!(accepted(&r.out, "comparison"), sas);
     assert_eq!(accepted(&r.out, "groups"), "chat");
+
+    // B calls A as itself with its held token, over the network (BA8)
+    let addr = format!("127.0.0.1:{a_port}");
+    let as_b = ["node", "call", "$ping", "--peer", &a_peer, "--addr", &addr];
+    let r = cmd(dir, "en", &as_b);
+    assert_eq!(r.code, 1, "without --as and --token: no way to call");
+    let r = cmd(dir, "en", &[&as_b[..], &["--as", "b"]].concat());
+    assert_eq!((r.code, r.out.trim()), (0, "null"), "{}", r.err);
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "node",
+            "call",
+            "$ping",
+            "--node",
+            "a/node.json",
+            "--as",
+            "b",
+        ],
+    );
+    assert_eq!(
+        (r.code, r.last_err()),
+        (
+            1,
+            "error: --as only works over the network: give the target with --peer <peer-id|ticket>"
+        )
+    );
 
     // C: an answer that is none asks again, then no
     let c_peer = node_peer(&dir.join("c"), Profile::Classic);

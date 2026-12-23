@@ -329,7 +329,7 @@ export const de: Dict = {
 					{ title: "Projekt, Root und Knoten anlegen", text: "Wie bei den Methoden in TypeScript." },
 					{
 						title: "Je eine Methode jeder Art schreiben",
-						text: "`kind` sagt, was fließt: ein Aufruf (Standard), Notify (keine Antwort), Source (der Knoten sendet Items), Sink (der Aufrufer sendet Items) oder Duplex (beide). `slow` hat eine Frist: `timeoutS: 2`. Das Modul schreibt mit `console.error`; das erscheint im Terminal des Knotens.",
+						text: "`kind` sagt, was fließt: ein Aufruf (Standard), Notify (keine Antwort), Source (der Knoten sendet Items), Sink (der Aufrufer sendet Items) oder Duplex (beide). `slow` hat eine Frist: `timeoutS: 2`. Das Modul schreibt mit `console.log`; das erscheint im Terminal des Knotens.",
 					},
 					{ title: "Den Knoten starten", text: "" },
 					{
@@ -344,7 +344,7 @@ export const de: Dict = {
 					{ title: "Duplex", text: "Beide senden: Jeder Text geht hinein, kommt in Großbuchstaben zurück, und das Ergebnis zählt sie." },
 					{
 						title: "Abbrechen",
-						text: "Starte eine langsame Source (500 ms zwischen den Items) und drücke Strg+C in Terminal 2. Der Knoten beendet den Handler; Terminal 1 zeigt `count: cancelled by the caller`.",
+						text: "Starte eine langsame Source (500 ms zwischen den Items) und drücke Strg+C in Terminal 2. Der Befehl sendet CANCEL (499), der Knoten beendet den Handler; Terminal 1 zeigt `count: cancelled by the caller`.",
 					},
 					{
 						title: "Zeitlimit",
@@ -374,7 +374,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Einladungen einschalten",
-						text: "Bearbeite `node-a/node.json`: `invite.groups` nennt die Gruppen, die eine Einladung vergeben darf. `announce` nennt die Adresse, die in die Einladung kommt; im LAN die LAN-Adresse, auf 127.0.0.1 diese hier.",
+						text: "Bearbeite `node-a/node.json`: `invite.groups` nennt die Gruppen, die eine Einladung vergeben darf. Die Einladung enthält die Listen-Adresse; `announce` braucht es nur, wenn andere den Knoten unter einer anderen Adresse erreichen. Bei einem laufenden Knoten: `alligator node config set invite.groups='[\"friends\"]'`, dann neu starten.",
 					},
 					{
 						title: "Eine Methode und das Recht der Gruppe",
@@ -401,7 +401,8 @@ export const de: Dict = {
 				],
 				test: [
 					{ title: "Die Einladungen auflisten", text: "Drücke Strg+C in Terminal 2, um `invite confirm` zu beenden. Die Liste zeigt, wer die Einladung eingelöst hat." },
-					{ title: "Sie widerrufen", text: "Das Token von Knoten B gilt sofort nicht mehr." },
+					{ title: "Knoten A als Knoten B aufrufen", text: "In Terminal 3: `--as node-b` ruft mit der Identität von Knoten B und dem Token aus `node-b/held/`. Die Peer-ID von Knoten A steht oben nach `from`." },
+					{ title: "Sie widerrufen", text: "Das Token von Knoten B gilt sofort nicht mehr: Derselbe Aufruf aus Terminal 3 scheitert jetzt." },
 				],
 			},
 			"load-balancing": {
@@ -420,7 +421,7 @@ export const de: Dict = {
 					{ title: "Die drei Knoten starten", text: "Je ein Terminal, alle im Ordner `lb`." },
 					{
 						title: "Die Rangfolge ansehen",
-						text: "In einem vierten Terminal. `--candidates` zeigt, in welcher Reihenfolge die Knoten gewählt würden, und warum: Kosten, freier Anteil, offene Aufrufe, CPU, RAM, Bandbreite, Gruppen.",
+						text: "In einem vierten Terminal. `--candidates` zeigt, in welcher Reihenfolge die Knoten gewählt würden, und warum: Kosten, freier Anteil, offene Aufrufe, CPU, RAM, Bandbreite, Gruppen. Peer-IDs sind auf die ersten und letzten sechs Zeichen gekürzt; offene Aufrufe zählen nur laufende Aufrufe der Anwendung, nicht diese Abfrage.",
 					},
 					{
 						title: "Aufrufe verteilen",

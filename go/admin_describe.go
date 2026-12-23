@@ -78,6 +78,7 @@ var AdminDescribe = map[string]map[string]any{
 		"metadata":        sm{"t": "uint", "opt": true},
 		"adminRemote":     sm{"t": "bool", "opt": true},
 		"trustGroupsFrom": sm{"t": "union", "elems": []any{sm{"t": "array", "items": sm{"t": "str"}}, sm{"t": "null"}}, "opt": true},
+		"invite":          sm{"t": "map", "opt": true},
 	}}), "result": nullS},
 }
 

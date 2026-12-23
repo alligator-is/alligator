@@ -331,7 +331,7 @@ export const es: Dict = {
 					{ title: "Crear un proyecto, un root y un nodo", text: "Como en los métodos en TypeScript." },
 					{
 						title: "Escribir un método de cada tipo",
-						text: "`kind` dice qué fluye: una llamada (por defecto), notify (sin respuesta), source (el nodo envía elementos), sink (quien llama envía elementos) o duplex (ambos). `slow` tiene un plazo: `timeoutS: 2`. El módulo escribe con `console.error`, que aparece en el terminal del nodo.",
+						text: "`kind` dice qué fluye: una llamada (por defecto), notify (sin respuesta), source (el nodo envía elementos), sink (quien llama envía elementos) o duplex (ambos). `slow` tiene un plazo: `timeoutS: 2`. El módulo escribe con `console.log`, que aparece en el terminal del nodo.",
 					},
 					{ title: "Arrancar el nodo", text: "" },
 					{
@@ -346,7 +346,7 @@ export const es: Dict = {
 					{ title: "Duplex", text: "Ambos envían: cada texto entra, vuelve en mayúsculas, y el resultado los cuenta." },
 					{
 						title: "Cancelar",
-						text: "Arranca una source lenta (500 ms entre elementos) y pulsa Ctrl+C en el terminal 2. El nodo detiene el handler; el terminal 1 muestra `count: cancelled by the caller`.",
+						text: "Arranca una source lenta (500 ms entre elementos) y pulsa Ctrl+C en el terminal 2. El comando envía CANCEL (499), el nodo detiene el handler; el terminal 1 muestra `count: cancelled by the caller`.",
 					},
 					{
 						title: "Tiempo límite",
@@ -376,7 +376,7 @@ export const es: Dict = {
 					},
 					{
 						title: "Activar las invitaciones",
-						text: "Edita `node-a/node.json`: `invite.groups` enumera los grupos que una invitación puede dar. `announce` indica la dirección que va en la invitación; en una LAN la dirección LAN, en 127.0.0.1 esta.",
+						text: "Edita `node-a/node.json`: `invite.groups` enumera los grupos que una invitación puede dar. La invitación lleva la dirección de escucha; `announce` solo hace falta si otros llegan al nodo por otra dirección. Con el nodo en marcha: `alligator node config set invite.groups='[\"friends\"]'` y luego reinícialo.",
 					},
 					{
 						title: "Un método y el derecho del grupo",
@@ -403,7 +403,8 @@ export const es: Dict = {
 				],
 				test: [
 					{ title: "Listar las invitaciones", text: "Pulsa Ctrl+C en el terminal 2 para terminar `invite confirm`. La lista muestra quién canjeó la invitación." },
-					{ title: "Revocarla", text: "El token del nodo B deja de funcionar enseguida." },
+					{ title: "Llamar al nodo A como nodo B", text: "En el terminal 3: `--as node-b` llama con la identidad del nodo B y el token de `node-b/held/`. El ID de par del nodo A es el que aparece arriba tras `from`." },
+					{ title: "Revocarla", text: "El token del nodo B deja de funcionar enseguida: la misma llamada desde el terminal 3 ahora falla." },
 				],
 			},
 			"load-balancing": {
@@ -422,7 +423,7 @@ export const es: Dict = {
 					{ title: "Arrancar los tres nodos", text: "Un terminal cada uno, todos en la carpeta `lb`." },
 					{
 						title: "Ver la clasificación",
-						text: "En un cuarto terminal. `--candidates` muestra en qué orden se elegirían los nodos, y por qué: coste, parte libre, llamadas abiertas, CPU, RAM, ancho de banda, grupos.",
+						text: "En un cuarto terminal. `--candidates` muestra en qué orden se elegirían los nodos, y por qué: coste, parte libre, llamadas abiertas, CPU, RAM, ancho de banda, grupos. Los ID de par se acortan a sus seis primeros y seis últimos caracteres; las llamadas abiertas cuentan solo las llamadas de la aplicación en curso, no esta consulta.",
 					},
 					{
 						title: "Repartir las llamadas",

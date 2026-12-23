@@ -65,13 +65,14 @@ pub const ADMIN_WRITE_IDS: AdminWriteIds = AdminWriteIds {
 };
 
 /// Keys that `admin.config.set` may change.
-pub const CONFIG_SET_KEYS: [&str; 6] = [
+pub const CONFIG_SET_KEYS: [&str; 7] = [
     "mode",
     "listen",
     "limits",
     "metadata",
     "adminRemote",
     "trustGroupsFrom",
+    "invite",
 ];
 
 struct Ctx {
@@ -752,9 +753,10 @@ fn config_set(x: &Ctx, _: &mut NodeAdmin, c: &Call) -> R {
     let cfg = update_node_json(&x.path, |raw| {
         for (k, v) in set {
             match (k.as_str(), v) {
-                ("limits", J::Object(lm)) => {
+                // limits and invite: the given keys change, the others stay (invite since BA8)
+                ("limits" | "invite", J::Object(lm)) => {
                     let mut merged = raw
-                        .get("limits")
+                        .get(&k)
                         .and_then(J::as_object)
                         .cloned()
                         .unwrap_or_default();

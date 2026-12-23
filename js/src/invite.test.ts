@@ -144,3 +144,20 @@ test("token of the invitation root: precheck, holder, groups, expiry, node check
 		if (p === "pq") assert.equal(((decodeValue(entry) as Value[])[3] as Value[]).length, 2);
 	}
 });
+
+test("invitation addresses: record first, then the bound listen addresses without 0.0.0.0 and :: (PLANUNG BA8)", async () => {
+	const { createAdmin } = await import("./admin.ts");
+	const { inviteCandidates, listenMultiaddrs } = await import("./invites.ts");
+	const { multiaddrText } = await import("./multiaddr.ts");
+	const admin = createAdmin({ peerId: createIdentity(new Uint8Array(32).fill(1), "classic").peerId, profile: "classic", level: 0 });
+	assert.deepEqual(inviteCandidates(admin), [], "no record, no listen: no address");
+	admin.listen = listenMultiaddrs([
+		{ host: "127.0.0.1", port: 4100 },
+		{ host: "0.0.0.0", port: 4101 },
+		{ host: "::", port: 4102 },
+		{ host: "203.0.113.5", port: 4001 },
+		{ host: "fe80::1", port: 4103 },
+	]);
+	admin.reach = { state: "public", addrs: [parseMultiaddr("/ip4/203.0.113.5/tcp/4001")] };
+	assert.deepEqual(inviteCandidates(admin).map(multiaddrText), ["/ip4/203.0.113.5/tcp/4001", "/ip4/127.0.0.1/tcp/4100", "/ip6/fe80::1/tcp/4103"]);
+});

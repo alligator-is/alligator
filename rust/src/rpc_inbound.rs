@@ -143,6 +143,7 @@ pub(crate) fn new_entry(
             slot,
             send_timeout: None,
             quiet: false,
+            load: false,
         }),
         changed: watch::Sender::new(0),
     })
@@ -302,6 +303,7 @@ pub(crate) fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -
         d.send_timeout = limit.flatten();
         // an open hold triggers no $ping (PLANUNG VM10)
         d.quiet = c.service.quiet.contains(&method);
+        d.load = crate::load::counts_as_load(&name2);
     }
     // The handler runs in its own task: cancellation via its AbortHandle, a crash
     // (panic) results in 500.
