@@ -420,7 +420,7 @@ export const en = {
 			},
 			"several-services": {
 				title: "Several services in one project",
-				summary: "Let one service call another: allow it with one command, then call it by its name.",
+				summary: "Let one service call another: allow it with one command, call it by its name, take it back.",
 				intro: "The services of a project may not simply call each other. You allow each pair with one command. If someone breaks into a service, they reach only the services it was allowed to call. Here a new service `guests` asks the `greeter` from “Get started”.",
 				needs: [
 					"The command `alligator` and the project `my-stack` from “Get started” with the service `greeter`, in any language.",
@@ -457,6 +457,10 @@ export const en = {
 						text: "A token is valid for at most 90 days. The same command replaces it with a new one. Then start `guests` again: a service reads its tokens when it starts. Without a valid token a call ends after about ten seconds with the code 502.",
 					},
 					{
+						title: "See who may call whom",
+						text: "Per network the list shows each permission and how long it lasts; from 14 days before the end on it counts the days. Below are the rights of the groups. Peers get into the group `users` by an invitation. No service has to run for this.",
+					},
+					{
 						title: "On servers",
 						text: "In a network for servers every service creates its key there, so your computer does not know it. Start both services on their servers; each shows its peer ID. Enter it once, for `greeter` with the address of its server. After `allow`, copy `node.json` and the folder `held` from `networks/prod/guests` to the server of `guests` and start it again. We tried this step with both services on one computer, not with two servers.",
 					},
@@ -473,6 +477,10 @@ export const en = {
 					{
 						title: "Not the other way round",
 						text: "`greeter` got no right to call `guests`. The peer ID here is the one of `guests`.",
+					},
+					{
+						title: "Take the permission back",
+						text: "`deny` revokes every token this permission ever had, also renewed ones and copies of them, and removes the name from the settings of `guests`. The method `guests.welcome` now fails: at first with 403, and with 500 once `alligator dev` has started `guests` again, because it no longer knows the name. This is no lasting ban: rights from other tokens and from invitations stay. `alligator allow guests greeter` allows it again. For services on servers `deny` says which files belong where; until then their old tokens still count there.",
 					},
 				],
 			},

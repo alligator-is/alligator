@@ -420,7 +420,7 @@ export const de: Dict = {
 			},
 			"several-services": {
 				title: "Mehrere Services in einem Projekt",
-				summary: "Einen Service einen anderen aufrufen lassen: mit einem Befehl erlauben, dann beim Namen aufrufen.",
+				summary: "Einen Service einen anderen aufrufen lassen: mit einem Befehl erlauben, beim Namen aufrufen, wieder zurücknehmen.",
 				intro: "Die Services eines Projekts dürfen einander nicht einfach aufrufen. Du erlaubst jedes Paar mit einem Befehl. Bricht jemand in einen Service ein, kommt er so nur an die Services, die dieser aufrufen durfte. Hier fragt ein neuer Service `guests` den `greeter` aus „Erste Schritte“.",
 				needs: [
 					"Den Befehl `alligator` und das Projekt `my-stack` aus „Erste Schritte“ mit dem Service `greeter`, in einer beliebigen Sprache.",
@@ -457,6 +457,10 @@ export const de: Dict = {
 						text: "Ein Token gilt höchstens 90 Tage. Derselbe Befehl ersetzt es durch ein neues. Starte danach `guests` neu: Ein Service liest seine Tokens beim Start. Ohne gültiges Token endet ein Aufruf nach rund zehn Sekunden mit dem Code 502.",
 					},
 					{
+						title: "Sehen, wer wen aufrufen darf",
+						text: "Je Netz zeigt die Liste jede Erlaubnis und wie lange sie noch gilt; ab 14 Tagen vor dem Ablauf zählt sie die Tage. Darunter stehen die Rechte der Gruppen. In die Gruppe `users` kommt man mit einer Einladung. Dafür muss kein Service laufen.",
+					},
+					{
 						title: "Auf Servern",
 						text: "In einem Netz für Server legt jeder Service seinen Schlüssel dort an, dein Rechner kennt ihn also nicht. Starte beide Services auf ihren Servern; jeder zeigt seine Peer-ID. Trage sie einmal ein, bei `greeter` mit der Adresse seines Servers. Kopiere nach `allow` die `node.json` und den Ordner `held` aus `networks/prod/guests` auf den Server von `guests` und starte ihn neu. Diesen Schritt haben wir mit beiden Services auf einem Rechner ausprobiert, nicht mit zwei Servern.",
 					},
@@ -473,6 +477,10 @@ export const de: Dict = {
 					{
 						title: "Nicht in die andere Richtung",
 						text: "`greeter` hat kein Recht bekommen, `guests` aufzurufen. Die Peer-ID ist hier die von `guests`.",
+					},
+					{
+						title: "Die Erlaubnis zurücknehmen",
+						text: "`deny` widerruft jedes Token, das es für diese Erlaubnis je gab, auch verlängerte und Kopien davon, und nimmt den Namen aus den Einstellungen von `guests`. Die Methode `guests.welcome` schlägt jetzt fehl: zuerst mit 403 und, sobald `alligator dev` `guests` neu gestartet hat, mit 500, weil es den Namen nicht mehr kennt. Ein Verbot auf Dauer ist das nicht: Rechte aus anderen Tokens und aus Einladungen bleiben. Mit `alligator allow guests greeter` erlaubst du es wieder. Bei Services auf Servern sagt `deny`, welche Dateien wohin gehören; bis dahin gelten die alten Tokens dort noch.",
 					},
 				],
 			},

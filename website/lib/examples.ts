@@ -538,6 +538,16 @@ export const EXAMPLES: Example[] = [
 				output: lines("guests may keep calling greeter (network dev).", "new token valid until …: networks/dev/guests/held"),
 			},
 			{
+				code: [{ terminal: 2, text: "alligator allow ls" }],
+				output: lines(
+					"network dev",
+					"  guests → greeter   all methods   until 2027-03-23",
+					"  rights of the groups (access.datalog):",
+					"    greeter   users: greeter.*",
+					"    guests    users: guests.*",
+				),
+			},
+			{
 				code: [
 					{
 						terminal: 2,
@@ -568,6 +578,21 @@ export const EXAMPLES: Example[] = [
 			{
 				code: [{ terminal: 2, text: "alligator node call guests.hello Ben --as networks/dev/greeter --peer <peer-id> --addr 127.0.0.1:4101" }],
 				output: "error: guests.hello: 403 – not allowed: none of your tokens grants this method",
+			},
+			{
+				code: [
+					{
+						terminal: 2,
+						text: lines("alligator deny guests greeter", "alligator node call guests.welcome Anna --node networks/dev/guests"),
+					},
+				],
+				output: lines(
+					"guests may no longer call greeter (network dev).",
+					"revoked tokens: 2. Copies of them no longer count either.",
+					"greeter is running and already knows the revocation.",
+					"…",
+					"error: guests.welcome: 403 – not allowed: none of your tokens grants this method",
+				),
 			},
 		],
 		spec: ["11", "11.4", "13.1"],
