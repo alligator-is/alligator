@@ -4573,7 +4573,7 @@ schließt die Verbindung in diesem Augenblick, enden sie mit `502`. Schmales Fen
 Selten, offen. (6) Ruft die Anwendung `nodeHolePunch` selbst auf (4f.6, 4f.7), soll sie
 `connect.punch` ausschalten; so steht es jetzt in 13.4. (7) 13.2 nannte falsche frühere Namen der
 Methoden (`node.nat.*` statt `nat.*`, siehe N1); berichtigt. (8) Die Übersetzungen der SPEC
-stehen noch auf dem alten Stand und folgen danach.
+standen noch auf 0.102; erledigt 2026-12-23: en, fr, it und es sind auf dem Stand 0.111.
 
 ### Entschiedene Fragen
 
@@ -5531,7 +5531,7 @@ Kubernetes; Wunsch des Nutzers). `npm install alligator` geht erst nach der erst
 je Schritt eine eigene Sitzung mit eigenem Branch und eigener SPEC-Version, zusammengeführt wird
 nacheinander: Schritt 4 `allow` mit `peers` in `node.json` (0.112), Schritt 5 `new app` (0.113),
 Schritt 6 `types` (0.114), Schritt 7 `run` für alle Sprachen mit PN2, PN8, PN9 und PN14 (0.115),
-dazu die Übersetzungen der SPEC auf den Stand 0.111.
+dazu die Übersetzungen der SPEC auf den Stand 0.111 (erledigt 2026-12-23).
 
 **Vorschläge zu den offenen Fragen** (der Nutzer kann jeden ändern):
 

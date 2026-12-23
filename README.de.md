@@ -582,3 +582,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `"connect": false`; ein pausierter Anbieter der Lastverteilung blieb nach einem abgebrochenen
   Testaufruf für immer pausiert; `admin.config.get` zeigt auch `nat`, `portMapping` und `relay`.
   Konfig-Vektoren jetzt 164 Fälle. Offen: Abnahme in Docker (4f.8). SPEC 0.111.
+- Übersetzungen der SPEC (Englisch, Französisch, Italienisch, Spanisch) von 0.102 auf den Stand
+  0.111 gebracht; der Hinweis auf der Website, dass sie veraltet sind, entfällt damit.
