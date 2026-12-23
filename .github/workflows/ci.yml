@@ -1,7 +1,11 @@
 # Checks on every push and pull request (PLANUNG CI1.1): Go, TypeScript, Rust and the app on
 # Linux, Windows and macOS, with the npm package packed and installed (BA1); on Linux also the
 # race detector, the Unix socket paths (LT8), interop across the three languages (I7), projects
-# from `alligator new` (PN1) and npm audit (S9). release.yml calls this workflow before it publishes anything.
+# from `alligator new` (PN1) and known vulnerabilities in the dependencies (S9, audit.yml).
+# release.yml calls this workflow before it publishes anything.
+#
+# annotate.mjs runs a command and names the failed tests in annotations, which can be read
+# without signing in, unlike the log (CI15).
 #
 # Actions are pinned to a commit (PLANUNG S9); the comment names the version.
 name: CI
@@ -48,10 +52,10 @@ jobs:
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
-      - run: go test ./...
+      - run: node ../.github/annotate.mjs go test ./...
       - name: go test -race (Linux only, needs cgo; C5)
         if: runner.os == 'Linux'
-        run: go test -race ./...
+        run: node ../.github/annotate.mjs go test -race ./...
 
   ts:
     strategy:
@@ -71,15 +75,12 @@ jobs:
           cache: npm
           cache-dependency-path: js/package-lock.json
       - run: npm ci
-      - run: npm run check
-      - run: npm test
+      - run: node ../.github/annotate.mjs npm run check
+      - run: node ../.github/annotate.mjs npm test
       # The package as a user gets it (PLANUNG BA1): npm pack, installed as a copy into an
       # empty project with type module, imported and called as JavaScript, .d.ts type-checked.
       - name: Pack, install and import the npm package (BA1)
-        run: npm run check:pack
-      - name: npm audit (S9)
-        if: runner.os == 'Linux'
-        run: npm audit --omit=dev --audit-level=high
+        run: node ../.github/annotate.mjs npm run check:pack
 
   rust:
     strategy:
@@ -128,9 +129,9 @@ jobs:
       - name: cargo fmt
         if: runner.os == 'Linux'
         run: cargo fmt --check && rustfmt --check --edition 2024 cli/templates/rust/src/main.rs
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: node .github/annotate.mjs cargo clippy --workspace --all-targets -- -D warnings
       # --no-fail-fast: all failing test binaries in one run, not only the first
-      - run: cargo test --workspace --no-fail-fast
+      - run: node .github/annotate.mjs cargo test --workspace --no-fail-fast
 
   app:
     strategy:
@@ -150,8 +151,12 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci
-      - run: npm run check
-      - run: npm test
+      - run: node ../.github/annotate.mjs npm run check
+      - run: node ../.github/annotate.mjs npm test
+
+  # Known vulnerabilities in the dependencies
+  audit:
+    uses: ./.github/workflows/audit.yml
 
   interop:
     runs-on: ubuntu-latest
@@ -182,11 +187,11 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
       # Builds the drivers itself; all parts listen on 127.0.0.1 only.
-      - run: node interop/run.ts
+      - run: node .github/annotate.mjs node interop/run.ts
       # Projects as `alligator new` creates them: built, tested and called in each language (PN1).
-      - run: node interop/new.ts
-      - run: node interop/new-app.ts
+      - run: node .github/annotate.mjs node interop/new.ts
+      - run: node .github/annotate.mjs node interop/new-app.ts
       # Files of `alligator types`: formatted, built and used for calls in each language (PN1).
-      - run: node interop/types.ts
+      - run: node .github/annotate.mjs node interop/types.ts
       # The example invite-chat: two nodes invite each other and send messages (4c.9).
-      - run: node interop/invite-chat.ts
+      - run: node .github/annotate.mjs node interop/invite-chat.ts

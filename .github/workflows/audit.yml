@@ -1,0 +1,57 @@
+# Known vulnerabilities in the dependencies (PLANUNG S9): Go, Rust and the npm packages of the
+# library, the app and the website. ci.yml calls this on every push, nightly.yml every night,
+# because new ones are published without a change here.
+#
+# Fails on a vulnerability: govulncheck only if our code reaches it, npm from "high" on.
+# Packages that are only unmaintained are listed by cargo audit and do not fail the run.
+name: Audit
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [go, rust, npm]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.part == 'go'
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: govulncheck
+        if: matrix.part == 'go'
+        working-directory: go
+        run: node ../.github/annotate.mjs go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: cargo audit
+        if: matrix.part == 'rust'
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo install cargo-audit --locked --version 0.23.0
+          node .github/annotate.mjs cargo audit
+      - name: npm audit
+        if: matrix.part == 'npm'
+        run: |
+          failed=0
+          for dir in js ui website; do
+            echo "== $dir"
+            (cd "$dir" && node ../.github/annotate.mjs npm audit --omit=dev --audit-level=high) || failed=1
+          done
+          exit $failed

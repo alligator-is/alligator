@@ -1,7 +1,8 @@
 # Nightly checks (PLANUNG CI1.2): fuzzing longer than in the normal tests (F5) and the NAT
-# environment in Docker (4b.6) with the acceptance of invitations (4c.9). A failure shows as a
-# failed run; Go keeps a crashing input under go/testdata/fuzz, which the run uploads so it can
-# go into the corpus.
+# environment in Docker (4b.6) with the acceptance of invitations (4c.9), and vulnerabilities that
+# became known since the last push (S9). A failure shows as a failed run and names the failed
+# tests in annotations (annotate.mjs, CI15); Go keeps a crashing input under go/testdata/fuzz,
+# which the run uploads so it can go into the corpus.
 #
 # Actions are pinned to a commit (PLANUNG S9); the comment names the version.
 name: Nightly
@@ -35,7 +36,7 @@ jobs:
         with:
           go-version-file: go/go.mod
           cache-dependency-path: go/go.sum
-      - run: go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 10m .
+      - run: node ../.github/annotate.mjs go test -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 10m .
       - name: Keep the crashing input
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -54,7 +55,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
       # Own mutator (2.7, F3); the seed changes every night, the run prints it on failure.
-      - run: cargo test --release -p alligator-is --test fuzz
+      - run: node .github/annotate.mjs cargo test --release -p alligator-is --test fuzz
         env:
           FUZZ_ITERS: "2000000"
           FUZZ_SEED: ${{ github.run_number }}
@@ -73,7 +74,7 @@ jobs:
           cache: npm
           cache-dependency-path: js/package-lock.json
       - run: npm ci
-      - run: node --test src/fuzz.test.ts
+      - run: node ../.github/annotate.mjs node --test src/fuzz.test.ts
         env:
           FUZZ_ITERS: "2000000"
           FUZZ_SEED: ${{ github.run_number }}
@@ -101,6 +102,9 @@ jobs:
       # The Rust driver is built offline from the local Cargo cache, so fetch the crates first.
       - run: cargo fetch
       # Privileged container only for network namespaces and iptables; nothing leaves it.
-      - run: node interop/docker-nat.ts
+      - run: node .github/annotate.mjs node interop/docker-nat.ts
       # Invitations between nodes behind different NATs, all languages, both profiles (4c.9).
-      - run: node interop/docker-nat.ts invite
+      - run: node .github/annotate.mjs node interop/docker-nat.ts invite
+
+  audit:
+    uses: ./.github/workflows/audit.yml
