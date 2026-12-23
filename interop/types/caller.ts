@@ -1,11 +1,12 @@
-// Calls two services through the files of `alligator types --lang ts`, for interop/types.ts:
-// node caller.ts <node.json> <peer of greeter> <address> <peer of forms> <address>
+// Calls three services through the files of `alligator types --lang ts`, for interop/types.ts:
+// node caller.ts <node.json> and then peer ID and address of greeter, forms and versions
 import assert from "node:assert/strict"
 import { parseMultiaddr, parsePeerIdText, runNode } from "alligator"
 import * as forms from "./forms.ts"
 import * as greeter from "./greeter.ts"
+import * as versions from "./versions.ts"
 
-const [file, greeterPeer, greeterAddr, formsPeer, formsAddr] = process.argv.slice(2) as [string, string, string, string, string]
+const [file, greeterPeer, greeterAddr, formsPeer, formsAddr, versionsPeer, versionsAddr] = process.argv.slice(2) as [string, string, string, string, string, string, string]
 const node = await runNode(file)
 
 let peer = parsePeerIdText(greeterPeer)
@@ -84,15 +85,53 @@ assert.match(message, /args\[1\]: type/)
 // no right covers such a name (SPEC 8.3), but it is a function
 await fails(forms.method20(node, peer, at))
 assert.match(message, /403/)
-await fails(forms.wrong(node, peer, at))
-assert.match(message, /result\.n: type/)
-const wrong = await forms.wrongItems(node, peer, at)
-await fails((async () => { for await (const n of wrong) assert.equal(n, 1) })())
-assert.match(message, /item: type/)
 // what the types already forbid, the node refuses as well
 // @ts-expect-error not a text
 await fails(greeter.hello(node, parsePeerIdText(greeterPeer), 42, { addrs: [parseMultiaddr(greeterAddr)] }))
 assert.match(message, /400|schema|type/)
+
+// the file is from the first version of this service, the second one answers: what it has
+// added is left out, at every depth, and a union takes the form that leaves out the least
+peer = parsePeerIdText(versionsPeer)
+at = { addrs: [parseMultiaddr(versionsAddr)] }
+const home: versions.UserResultHome = { city: "Bern" }
+const ben = { name: "Ben", breed: "Lab" }
+assert.deepEqual(await versions.user(node, peer, "Anna", at), {
+	name: "Anna",
+	home,
+	homes: [home, home],
+	years: new Map([["2026", home]]),
+	pair: [1, home],
+	pets: [{ name: "Tom" }, { name: "Rex", breed: "Pug" }, ben, ["Pip"], "fish"],
+	"best-pet": ben,
+} satisfies versions.UserResult)
+const visits = await versions.visits(node, peer, at)
+const visited: versions.VisitsItem[] = []
+for await (const v of visits) visited.push(v)
+assert.deepEqual(visited, [{ home, n: 1 }, { home, n: 2 }])
+assert.deepEqual(await visits.result, { total: 2 })
+assert.equal(await versions.move(node, peer, home, at), "Bern")
+// the service itself still refuses what it does not know
+await fails(versions.move(node, peer, { ...home, street: "x" } as versions.UserResultHome, at))
+assert.match(message, /400: args\[0\]\.street: unknown/)
+// changes that older programs cannot follow
+await fails(versions.gone(node, peer, at))
+assert.equal(message, "result[0].name: missing")
+await fails(versions.changed(node, peer, at))
+assert.equal(message, "result.at.city: type")
+await fails(versions.color(node, peer, at))
+assert.equal(message, "result: enum")
+const numbers = await versions.numbers(node, peer, at)
+await fails((async () => { for await (const n of numbers) assert.equal(n, 1) })())
+assert.equal(message, "item: type")
+await fails(versions.shape(node, peer, at))
+assert.equal(message, "result: type")
+await fails(versions.need(node, peer, "a", at))
+assert.match(message, /400: args\[1\]: missing/)
+await fails(versions.less(node, peer, { n: 1, x: "a" }, at))
+assert.match(message, /400: args\[0\]\.x: unknown/)
+await fails(versions.removed(node, peer, at))
+assert.match(message, /404/)
 
 console.log("ok")
 await node.close()

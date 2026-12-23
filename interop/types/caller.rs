@@ -1,9 +1,10 @@
-//! Calls two services through the files of `alligator types --lang rust`, for
-//! interop/types.ts: caller <node.json> <peer of greeter> <address> <peer of forms> <address>
+//! Calls three services through the files of `alligator types --lang rust`, for
+//! interop/types.ts: caller <node.json> and then peer ID and address of greeter, forms and
+//! versions
 
 use alligator::run::{RunOptions, RunningNode, run_node, stop_node};
-use alligator::{ConnectOptions, PeerId, Value, parse_multiaddr, parse_peer_id_text};
-use caller::{forms, greeter};
+use alligator::{CallError, ConnectOptions, PeerId, Value, parse_multiaddr, parse_peer_id_text};
+use caller::{forms, greeter, versions};
 use std::path::Path;
 use std::time::Duration;
 
@@ -20,6 +21,7 @@ async fn main() {
     let peer = |text: &str| parse_peer_id_text(text).expect("peer ID");
     call_greeter(&node, &peer(&args[2]), &at(&args[3])).await;
     call_forms(&node, &peer(&args[4]), &at(&args[5])).await;
+    call_versions(&node, &peer(&args[6]), &at(&args[7])).await;
     println!("ok");
     stop_node(&node).await;
 }
@@ -149,13 +151,98 @@ async fn call_forms(node: &RunningNode, peer: &PeerId, at: &ConnectOptions) {
         .await
         .expect_err("method 20");
     assert_eq!(e.code, 403);
+}
 
-    let e = forms::wrong(node, peer, at).await.expect_err("wrong");
-    assert!(e.to_string().contains("result.n: type"), "{e}");
-    let wrong = forms::wrong_items(node, peer, at)
+/// The file is from the first version of this service, the second one answers: what it has
+/// added is left out, at every depth, and a union takes the form that leaves out the least.
+async fn call_versions(node: &RunningNode, peer: &PeerId, at: &ConnectOptions) {
+    use versions::UserResultPetsItem as Pet;
+    let home = versions::UserResultHome {
+        city: "Bern".into(),
+    };
+    let dog = |name: &str, breed: &str| versions::UserResultPetsItemStruct2 {
+        name: name.into(),
+        breed: breed.into(),
+    };
+    let want = versions::UserResult {
+        name: "Anna".into(),
+        home: home.clone(),
+        homes: vec![home.clone(), home.clone()],
+        years: [("2026".into(), home.clone())].into(),
+        pair: versions::UserResultPair(1, home.clone()),
+        pets: vec![
+            Pet::Struct(versions::UserResultPetsItemStruct { name: "Tom".into() }),
+            Pet::Struct2(dog("Rex", "Pug")),
+            Pet::Struct2(dog("Ben", "Lab")),
+            Pet::Tuple(versions::UserResultPetsItemTuple("Pip".into())),
+            Pet::Text("fish".into()),
+        ],
+        best_pet: Some(versions::UserResultBestPet::Struct2(dog("Ben", "Lab"))),
+    };
+    assert_eq!(
+        versions::user(node, peer, "Anna", at).await.expect("user"),
+        want
+    );
+    let visits = versions::visits(node, peer, at).await.expect("visits");
+    for n in [1, 2] {
+        let want = versions::VisitsItem {
+            n,
+            home: home.clone(),
+        };
+        assert_eq!(
+            versions::stream_recv(&visits).await.expect("visit"),
+            Some(want)
+        );
+    }
+    assert_eq!(versions::stream_recv(&visits).await.expect("end"), None);
+    let result = versions::stream_result(&visits).await.expect("result");
+    assert_eq!(
+        result,
+        versions::VisitsResult {
+            note: None,
+            total: 2
+        }
+    );
+    assert_eq!(
+        versions::move_(node, peer, home, at).await.expect("move"),
+        "Bern"
+    );
+
+    // changes that older programs cannot follow
+    let fails = |e: CallError, want: &str| assert!(e.to_string().contains(want), "{e}: {want}");
+    let e = versions::gone(node, peer, at).await.expect_err("gone");
+    fails(e, "result[0].name: missing");
+    let e = versions::changed(node, peer, at)
         .await
-        .expect("wrong items");
-    assert_eq!(forms::stream_recv(&wrong).await.expect("item"), Some(1));
-    let e = forms::stream_recv(&wrong).await.expect_err("second item");
-    assert!(e.to_string().contains("item: type"), "{e}");
+        .expect_err("changed");
+    fails(e, "result.at.city: type");
+    fails(
+        versions::color(node, peer, at).await.expect_err("color"),
+        "result: enum",
+    );
+    let numbers = versions::numbers(node, peer, at).await.expect("numbers");
+    assert_eq!(
+        versions::stream_recv(&numbers).await.expect("first"),
+        Some(1)
+    );
+    let e = versions::stream_recv(&numbers).await.expect_err("second");
+    fails(e, "item: type");
+    fails(
+        versions::shape(node, peer, at).await.expect_err("shape"),
+        "result: type",
+    );
+    let e = versions::need(node, peer, "a", at).await.expect_err("need");
+    fails(e, "args[1]: missing");
+    let less = versions::LessArg1 {
+        n: 1,
+        x: "a".into(),
+    };
+    let e = versions::less(node, peer, less, at)
+        .await
+        .expect_err("less");
+    fails(e, "args[0].x: unknown");
+    let e = versions::removed(node, peer, at)
+        .await
+        .expect_err("removed");
+    assert_eq!(e.code, 404);
 }

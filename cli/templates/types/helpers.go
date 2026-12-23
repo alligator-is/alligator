@@ -14,8 +14,8 @@ import (
 type Stream[Input, Item, Result any] struct {
 	Raw    *alligator.Stream
 	write  func(Input) any
-	item   func(any) (Item, *alligator.SchemaError)
-	result func(any) (Result, *alligator.SchemaError)
+	item   func(any, *int) (Item, *alligator.SchemaError)
+	result func(any, *int) (Result, *alligator.SchemaError)
 }
 
 // StreamRecv reads the next item; io.EOF is the end.
@@ -60,12 +60,12 @@ func StreamCloseSend[Input, Item, Result any](s *Stream[Input, Item, Result]) er
 
 //# typed
 // typed turns what the node sent into its type; the node may be another version, or not honest.
-func typed[T any](place string, v any, err error, read func(any) (T, *alligator.SchemaError)) (T, error) {
+func typed[T any](place string, v any, err error, read func(any, *int) (T, *alligator.SchemaError)) (T, error) {
 	var none T
 	if err != nil {
 		return none, err
 	}
-	x, bad := read(v)
+	x, bad := read(v, new(int))
 	if bad != nil {
 		bad.Root = place
 		return none, bad
@@ -202,10 +202,10 @@ func within(place any, bad *alligator.SchemaError) *alligator.SchemaError {
 }
 
 //# readAny
-func readAny(v any) (any, *alligator.SchemaError) { return v, nil }
+func readAny(v any, _ *int) (any, *alligator.SchemaError) { return v, nil }
 
 //# readNull
-func readNull(v any) (struct{}, *alligator.SchemaError) {
+func readNull(v any, _ *int) (struct{}, *alligator.SchemaError) {
 	if v != nil {
 		return struct{}{}, wrong("type")
 	}
@@ -213,7 +213,7 @@ func readNull(v any) (struct{}, *alligator.SchemaError) {
 }
 
 //# readType
-func readType[T any](v any) (T, *alligator.SchemaError) {
+func readType[T any](v any, _ *int) (T, *alligator.SchemaError) {
 	x, ok := v.(T)
 	if !ok {
 		return x, wrong("type")
@@ -222,7 +222,7 @@ func readType[T any](v any) (T, *alligator.SchemaError) {
 }
 
 //# readInt
-func readInt(v any) (int64, *alligator.SchemaError) {
+func readInt(v any, _ *int) (int64, *alligator.SchemaError) {
 	switch x := v.(type) {
 	case int64:
 		return x, nil
@@ -237,7 +237,7 @@ func readInt(v any) (int64, *alligator.SchemaError) {
 
 //# readFloat
 // readFloat also takes integers: a float without a fraction travels as one.
-func readFloat(v any) (float64, *alligator.SchemaError) {
+func readFloat(v any, _ *int) (float64, *alligator.SchemaError) {
 	switch x := v.(type) {
 	case float64:
 		return x, nil
@@ -250,7 +250,7 @@ func readFloat(v any) (float64, *alligator.SchemaError) {
 }
 
 //# readPeerID
-func readPeerID(v any) (alligator.PeerID, *alligator.SchemaError) {
+func readPeerID(v any, _ *int) (alligator.PeerID, *alligator.SchemaError) {
 	b, _ := v.([]byte)
 	id, err := alligator.ParsePeerID(b)
 	if err != nil {
@@ -260,15 +260,15 @@ func readPeerID(v any) (alligator.PeerID, *alligator.SchemaError) {
 }
 
 //# readList
-func readList[T any](read func(any) (T, *alligator.SchemaError)) func(any) ([]T, *alligator.SchemaError) {
-	return func(v any) ([]T, *alligator.SchemaError) {
+func readList[T any](read func(any, *int) (T, *alligator.SchemaError)) func(any, *int) ([]T, *alligator.SchemaError) {
+	return func(v any, left *int) ([]T, *alligator.SchemaError) {
 		list, ok := v.([]any)
 		if !ok {
 			return nil, wrong("type")
 		}
 		out := make([]T, len(list))
 		for i, e := range list {
-			x, bad := read(e)
+			x, bad := read(e, left)
 			if bad != nil {
 				return nil, within(i, bad)
 			}
@@ -279,15 +279,15 @@ func readList[T any](read func(any) (T, *alligator.SchemaError)) func(any) ([]T,
 }
 
 //# readMap
-func readMap[T any](read func(any) (T, *alligator.SchemaError)) func(any) (map[any]T, *alligator.SchemaError) {
-	return func(v any) (map[any]T, *alligator.SchemaError) {
+func readMap[T any](read func(any, *int) (T, *alligator.SchemaError)) func(any, *int) (map[any]T, *alligator.SchemaError) {
+	return func(v any, left *int) (map[any]T, *alligator.SchemaError) {
 		m, ok := v.(map[any]any)
 		if !ok {
 			return nil, wrong("type")
 		}
 		out := make(map[any]T, len(m))
 		for k, e := range m {
-			x, bad := read(e)
+			x, bad := read(e, left)
 			if bad != nil {
 				return nil, within(k, bad)
 			}
@@ -299,25 +299,25 @@ func readMap[T any](read func(any) (T, *alligator.SchemaError)) func(any) (map[a
 
 //# readPointer
 // readPointer reads null as nil.
-func readPointer[T any](read func(any) (T, *alligator.SchemaError)) func(any) (*T, *alligator.SchemaError) {
-	return func(v any) (*T, *alligator.SchemaError) {
+func readPointer[T any](read func(any, *int) (T, *alligator.SchemaError)) func(any, *int) (*T, *alligator.SchemaError) {
+	return func(v any, left *int) (*T, *alligator.SchemaError) {
 		if v == nil {
 			return nil, nil
 		}
-		x, bad := read(v)
+		x, bad := read(v, left)
 		return &x, bad
 	}
 }
 
 //# readOrNil
 // readOrNil reads null as nil, for types that can be nil themselves.
-func readOrNil[T any](read func(any) (T, *alligator.SchemaError)) func(any) (T, *alligator.SchemaError) {
-	return func(v any) (T, *alligator.SchemaError) {
+func readOrNil[T any](read func(any, *int) (T, *alligator.SchemaError)) func(any, *int) (T, *alligator.SchemaError) {
+	return func(v any, left *int) (T, *alligator.SchemaError) {
 		if v == nil {
 			var none T
 			return none, nil
 		}
-		return read(v)
+		return read(v, left)
 	}
 }
 
@@ -335,49 +335,62 @@ func readOneOf[T ~string](v any, values ...T) (T, *alligator.SchemaError) {
 	return "", wrong("enum")
 }
 
+//# fewer
+// fewer says whether a form of a union that fits is the best so far: the one that leaves out
+// the least. least is -1 before the first.
+func fewer(left int, least *int) bool {
+	if *least >= 0 && left >= *least {
+		return false
+	}
+	*least = left
+	return true
+}
+
 //# fields
-// fields are the parts of a struct or tuple while it is read, and the first that does not fit.
+// fields are the parts of a struct or tuple while it is read, and the first that does not
+// fit. What a newer version of the node has added is left out; left counts it.
 type fields struct {
 	values map[any]any
 	bad    *alligator.SchemaError
+	left   *int
 }
 
 //# readFields
-func readFields(v any, known ...any) *fields {
+func readFields(v any, left *int, known ...any) *fields {
 	m, ok := v.(map[any]any)
 	if !ok {
 		return &fields{bad: wrong("type")}
 	}
-	n := 0
-	for _, k := range known {
-		if _, ok := m[k]; ok {
-			n++
+	for k := range m {
+		if _, ok := k.(string); !ok {
+			return &fields{bad: wrong("type")}
 		}
 	}
-	if n == len(m) {
-		return &fields{values: m}
+	*left += len(m)
+	for _, k := range known {
+		if _, ok := m[k]; ok {
+			*left--
+		}
 	}
-	return &fields{bad: wrong("unknown")}
+	return &fields{values: m, left: left}
 }
 
 //# readElems
-func readElems(v any, most int) *fields {
+func readElems(v any, left *int, known int) *fields {
 	list, ok := v.([]any)
 	if !ok {
 		return &fields{bad: wrong("type")}
 	}
-	if len(list) > most {
-		return &fields{bad: wrong("unknown", most)}
-	}
-	m := make(map[any]any, len(list))
-	for i, x := range list {
+	m := make(map[any]any, known)
+	for i, x := range list[:min(known, len(list))] {
 		m[i] = x
 	}
-	return &fields{values: m}
+	*left += len(list) - len(m)
+	return &fields{values: m, left: left}
 }
 
 //# field
-func field[T any](f *fields, key any, read func(any) (T, *alligator.SchemaError)) T {
+func field[T any](f *fields, key any, read func(any, *int) (T, *alligator.SchemaError)) T {
 	var none T
 	if f.bad != nil {
 		return none
@@ -387,14 +400,14 @@ func field[T any](f *fields, key any, read func(any) (T, *alligator.SchemaError)
 		f.bad = wrong("missing", key)
 		return none
 	}
-	x, bad := read(v)
+	x, bad := read(v, f.left)
 	f.bad = within(key, bad)
 	return x
 }
 
 //# fieldOrNil
 // fieldOrNil reads a field that may be missing, for types that can be nil themselves.
-func fieldOrNil[T any](f *fields, key any, read func(any) (T, *alligator.SchemaError)) T {
+func fieldOrNil[T any](f *fields, key any, read func(any, *int) (T, *alligator.SchemaError)) T {
 	if _, ok := f.values[key]; !ok {
 		var none T
 		return none
@@ -404,7 +417,7 @@ func fieldOrNil[T any](f *fields, key any, read func(any) (T, *alligator.SchemaE
 
 //# fieldPointer
 // fieldPointer reads a field that may be missing.
-func fieldPointer[T any](f *fields, key any, read func(any) (T, *alligator.SchemaError)) *T {
+func fieldPointer[T any](f *fields, key any, read func(any, *int) (T, *alligator.SchemaError)) *T {
 	if _, ok := f.values[key]; !ok {
 		return nil
 	}

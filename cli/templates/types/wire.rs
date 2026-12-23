@@ -6,8 +6,9 @@
 
     pub trait Wire: Sized {
         fn write(self) -> Value;
-        /// The error is the place and the reason, e.g. `.width: type`.
-        fn read(v: Value) -> Result<Self, String>;
+        /// The error is the place and the reason, e.g. `.width: type`. `left` counts what is
+        /// left out: fields and last elements that a newer version of the node has added.
+        fn read(v: Value, left: &mut usize) -> Result<Self, String>;
     }
 
     /// Arguments and elements; `None` is left out.
@@ -23,14 +24,14 @@
 
     /// The node may be another version of itself, or not honest.
     pub fn typed<T: Wire>(place: &str, v: Value) -> Result<T, CallError> {
-        T::read(v).map_err(|e| {
+        T::read(v, &mut 0).map_err(|e| {
             alligator::call_error(alligator::CODE_SCHEMA, Some(&format!("{place}{e}")))
         })
     }
 
     impl Wire for () {
         fn write(self) -> Value { Value::Null }
-        fn read(v: Value) -> Result<Self, String> {
+        fn read(v: Value, _: &mut usize) -> Result<Self, String> {
             if v == Value::Null { Ok(()) } else { Err(": type".into()) }
         }
     }
@@ -105,13 +106,13 @@
 //# Value
     impl Wire for Value {
         fn write(self) -> Value { self }
-        fn read(v: Value) -> Result<Self, String> { Ok(v) }
+        fn read(v: Value, _: &mut usize) -> Result<Self, String> { Ok(v) }
     }
 
 //# bool
     impl Wire for bool {
         fn write(self) -> Value { Value::Bool(self) }
-        fn read(v: Value) -> Result<Self, String> {
+        fn read(v: Value, _: &mut usize) -> Result<Self, String> {
             if let Value::Bool(b) = v { Ok(b) } else { Err(": type".into()) }
         }
     }
@@ -119,7 +120,7 @@
 //# u64
     impl Wire for u64 {
         fn write(self) -> Value { Value::Int(self.into()) }
-        fn read(v: Value) -> Result<Self, String> {
+        fn read(v: Value, _: &mut usize) -> Result<Self, String> {
             let Value::Int(i) = v else { return Err(": type".into()) };
             i.try_into().map_err(|_| ": type".into())
         }
@@ -128,7 +129,7 @@
 //# i64
     impl Wire for i64 {
         fn write(self) -> Value { Value::Int(self.into()) }
-        fn read(v: Value) -> Result<Self, String> {
+        fn read(v: Value, _: &mut usize) -> Result<Self, String> {
             let Value::Int(i) = v else { return Err(": type".into()) };
             i.try_into().map_err(|_| ": max".into())
         }
@@ -138,7 +139,7 @@
     /// Also reads integers: a float without a fraction travels as one.
     impl Wire for f64 {
         fn write(self) -> Value { Value::Float(self) }
-        fn read(v: Value) -> Result<Self, String> {
+        fn read(v: Value, _: &mut usize) -> Result<Self, String> {
             match v {
                 Value::Float(f) => Ok(f),
                 Value::Int(i) => Ok(i as f64),
@@ -150,7 +151,7 @@
 //# String str
     impl Wire for String {
         fn write(self) -> Value { Value::Text(self) }
-        fn read(v: Value) -> Result<Self, String> {
+        fn read(v: Value, _: &mut usize) -> Result<Self, String> {
             if let Value::Text(s) = v { Ok(s) } else { Err(": type".into()) }
         }
     }
@@ -158,7 +159,7 @@
 //# u8
     impl Wire for Vec<u8> {
         fn write(self) -> Value { Value::Bytes(self) }
-        fn read(v: Value) -> Result<Self, String> {
+        fn read(v: Value, _: &mut usize) -> Result<Self, String> {
             if let Value::Bytes(b) = v { Ok(b) } else { Err(": type".into()) }
         }
     }
@@ -166,7 +167,7 @@
 //# PeerId
     impl Wire for PeerId {
         fn write(self) -> Value { Value::Bytes(self.0) }
-        fn read(v: Value) -> Result<Self, String> {
+        fn read(v: Value, _: &mut usize) -> Result<Self, String> {
             let Value::Bytes(b) = v else { return Err(": type".into()) };
             alligator::parse_peer_id(&b).map_err(|_| ": type".into())
         }
@@ -175,9 +176,9 @@
 //# Vec
     impl<T: Wire> Wire for Vec<T> {
         fn write(self) -> Value { Value::Array(self.into_iter().map(T::write).collect()) }
-        fn read(v: Value) -> Result<Self, String> {
+        fn read(v: Value, left: &mut usize) -> Result<Self, String> {
             let Value::Array(a) = v else { return Err(": type".into()) };
-            let read = |(i, x)| T::read(x).map_err(|e| format!("[{i}]{e}"));
+            let read = |(i, x)| T::read(x, left).map_err(|e| format!("[{i}]{e}"));
             a.into_iter().enumerate().map(read).collect()
         }
     }
@@ -191,7 +192,7 @@
             };
             Value::Map(self.into_iter().map(|(k, x)| (key(k), x.write())).collect())
         }
-        fn read(v: Value) -> Result<Self, String> {
+        fn read(v: Value, left: &mut usize) -> Result<Self, String> {
             let Value::Map(m) = v else { return Err(": type".into()) };
             let mut out = BTreeMap::new();
             for (k, x) in m {
@@ -200,7 +201,7 @@
                     Value::Text(s) => (MapKey::Text(s.clone()), format!(".{s}")),
                     _ => return Err(": type".into()),
                 };
-                out.insert(k, T::read(x).map_err(|e| format!("{place}{e}"))?);
+                out.insert(k, T::read(x, left).map_err(|e| format!("{place}{e}"))?);
             }
             Ok(out)
         }
@@ -210,8 +211,8 @@
     /// `None` is null.
     impl<T: Wire> Wire for Option<T> {
         fn write(self) -> Value { self.map_or(Value::Null, T::write) }
-        fn read(v: Value) -> Result<Self, String> {
-            if v == Value::Null { Ok(None) } else { T::read(v).map(Some) }
+        fn read(v: Value, left: &mut usize) -> Result<Self, String> {
+            if v == Value::Null { Ok(None) } else { T::read(v, left).map(Some) }
         }
     }
 
@@ -225,44 +226,60 @@
         m.extend(x.map(|x| (Value::Text(key.into()), x.write())));
     }
 
-//# fields
-    fn fields(v: Value, known: &[&str]) -> Result<Vec<(Value, Value)>, String> {
-        let Value::Map(m) = v else { return Err(": type".into()) };
-        for (k, _) in &m {
-            match k {
-                Value::Text(k) if known.contains(&k.as_str()) => {}
-                Value::Text(k) => return Err(format!(".{k}: unknown")),
-                _ => return Err(": type".into()),
-            }
+//# form
+    /// Takes a form of a union if it fits and leaves out less than the forms before it.
+    fn form<T: Wire, U>(best: &mut Option<(U, usize)>, v: &Value, wrap: fn(T) -> U) {
+        let mut left = 0;
+        let Ok(x) = T::read(v.clone(), &mut left) else { return };
+        if best.as_ref().is_none_or(|(_, least)| left < *least) {
+            *best = Some((wrap(x), left));
         }
+    }
+
+//# fields
+    fn fields(v: Value, known: &[&str], left: &mut usize) -> Result<Vec<(Value, Value)>, String> {
+        let Value::Map(mut m) = v else { return Err(": type".into()) };
+        if !m.iter().all(|(k, _)| matches!(k, Value::Text(_))) { return Err(": type".into()) }
+        *left += m.len();
+        m.retain(|(k, _)| matches!(k, Value::Text(k) if known.contains(&k.as_str())));
+        *left -= m.len();
         Ok(m)
     }
 
 //# field_opt field
-    fn field_opt<T: Wire>(m: &mut Vec<(Value, Value)>, key: &str) -> Result<Option<T>, String> {
+    fn field_opt<T: Wire>(
+        m: &mut Vec<(Value, Value)>, key: &str, left: &mut usize,
+    ) -> Result<Option<T>, String> {
         let at = m.iter().position(|(k, _)| matches!(k, Value::Text(k) if k == key));
         let Some(at) = at else { return Ok(None) };
-        T::read(m.swap_remove(at).1).map(Some).map_err(|e| format!(".{key}{e}"))
+        T::read(m.swap_remove(at).1, left).map(Some).map_err(|e| format!(".{key}{e}"))
     }
 
 //# field
-    fn field<T: Wire>(m: &mut Vec<(Value, Value)>, key: &str) -> Result<T, String> {
-        field_opt(m, key)?.ok_or_else(|| format!(".{key}: missing"))
+    fn field<T: Wire>(
+        m: &mut Vec<(Value, Value)>, key: &str, left: &mut usize,
+    ) -> Result<T, String> {
+        field_opt(m, key, left)?.ok_or_else(|| format!(".{key}: missing"))
     }
 
 //# elems
-    fn elems(v: Value, most: usize) -> Result<Vec<Value>, String> {
-        let Value::Array(a) = v else { return Err(": type".into()) };
-        if a.len() > most { Err(format!("[{most}]: unknown")) } else { Ok(a) }
+    fn elems(v: Value, known: usize, left: &mut usize) -> Result<Vec<Value>, String> {
+        let Value::Array(mut a) = v else { return Err(": type".into()) };
+        *left += a.len().saturating_sub(known);
+        a.truncate(known);
+        Ok(a)
     }
 
 //# elem_opt elem
-    fn elem_opt<T: Wire>(a: &mut [Value], i: usize) -> Result<Option<T>, String> {
+    fn elem_opt<T: Wire>(
+        a: &mut [Value], i: usize, left: &mut usize,
+    ) -> Result<Option<T>, String> {
         let Some(x) = a.get_mut(i) else { return Ok(None) };
-        T::read(std::mem::replace(x, Value::Null)).map(Some).map_err(|e| format!("[{i}]{e}"))
+        let x = std::mem::replace(x, Value::Null);
+        T::read(x, left).map(Some).map_err(|e| format!("[{i}]{e}"))
     }
 
 //# elem
-    fn elem<T: Wire>(a: &mut [Value], i: usize) -> Result<T, String> {
-        elem_opt(a, i)?.ok_or_else(|| format!("[{i}]: missing"))
+    fn elem<T: Wire>(a: &mut [Value], i: usize, left: &mut usize) -> Result<T, String> {
+        elem_opt(a, i, left)?.ok_or_else(|| format!("[{i}]: missing"))
     }

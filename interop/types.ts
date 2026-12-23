@@ -1,8 +1,8 @@
 /**
- * `alligator types` in all three languages (PLANUNG PN1): two services from `alligator new`
- * run, one as it was created and one with the methods of `types/forms.ts` (every form of a
- * schema, streams in every direction, names and descriptions that try to break out). For each
- * language the files are generated over TCP by an invited node, the tools of the language
+ * `alligator types` in all three languages (PLANUNG PN1): three services from `alligator new`
+ * run, one as it was created, one with the methods of `types/forms.ts` (every form of a
+ * schema, streams in every direction, names and descriptions that try to break out) and one
+ * that changes after its files were made (`types/versions.ts`). For each language the files are generated over TCP by an invited node, the tools of the language
  * accept them as they are (format, strict checks, no code in the documentation of Rust), and a
  * small program built with them (`types/caller.*`) calls the services. The same node gives the
  * same file again, and `--check` finds a file that is out of date.
@@ -71,13 +71,13 @@ function write(path: string, text: string): void {
 	writeFileSync(path, text);
 }
 
-type Service = { name: string; peer: string; addr: string; dir: string };
+type Service = { name: string; peer: string; addr: string; dir: string; child: ChildProcess };
 
 /**
- * Creates a service with `alligator new`, on a free port and without mDNS, and starts it. This
- * check calls it from one address more often than its limits allow (SPEC 9.2).
+ * Creates a service with `alligator new`, on a free port and without mDNS. This check calls it
+ * from one address more often than its limits allow (SPEC 9.2).
  */
-async function start(name: string, methods?: string): Promise<Service> {
+async function create(name: string, methods?: string): Promise<void> {
 	await sh(project, alligatorBin, "new", "service", name, "--lang", "ts", "--lib", root);
 	const code = join(project, "services", name);
 	const dir = join(project, "networks", "dev", name);
@@ -86,10 +86,16 @@ async function start(name: string, methods?: string): Promise<Service> {
 	writeFileSync(file, JSON.stringify({ ...settings, listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, limits: { keyFetchesPerIp: 1000, handshakeRate: 100 } }, null, 2));
 	if (methods) copyFileSync(methods, join(code, "methods.ts"));
 	await sh(code, "npm", "install", "--no-audit", "--no-fund");
-	const child = spawn(process.execPath, ["main.ts", file], { cwd: code, env, stdio: ["ignore", "pipe", "inherit"] });
+}
+
+/** Starts a service and waits for the line with its address. */
+function start(name: string, version = "1"): Promise<Service> {
+	const dir = join(project, "networks", "dev", name);
+	const options = { cwd: join(project, "services", name), env: { ...env, SERVICE_VERSION: version } };
+	const child = spawn(process.execPath, ["main.ts", join(dir, "node.json")], { ...options, stdio: ["ignore", "pipe", "inherit"] });
 	running.add(child);
 	return new Promise((done, fail) => {
-		const s: Service = { name, peer: "", addr: "", dir };
+		const s: Service = { name, peer: "", addr: "", dir, child };
 		const timer = setTimeout(() => fail(new Error(`${name}: no start line after 20 s`)), 20_000);
 		child.on("exit", (code) => fail(new Error(`${name}: ended with ${code}`)));
 		createInterface({ input: child.stdout! }).on("line", (line) => {
@@ -102,7 +108,15 @@ async function start(name: string, methods?: string): Promise<Service> {
 	});
 }
 
-/** A node of the caller, admitted to both services by their invitations. */
+function stop(s: Service): Promise<void> {
+	return new Promise((done) => {
+		s.child.removeAllListeners("exit");
+		s.child.on("exit", () => (running.delete(s.child), done()));
+		s.child.kill();
+	});
+}
+
+/** A node of the caller, admitted to the services by their invitations. */
 async function caller(l: Lang, services: Service[]): Promise<string> {
 	const dir = join(tmp, `node-${l}`);
 	const file = join(dir, "node.json");
@@ -163,6 +177,13 @@ async function check(l: Lang, services: Service[]): Promise<string> {
 		const out = join(dir, FILES[l](s.name));
 		const types = (...more: string[]) => run(dir, alligatorBin, "types", ...from, "--lang", l, "--prefix", `${s.name}.`, ...more);
 		mkdirSync(dir, { recursive: true });
+		args.push(s.peer, `/ip4/127.0.0.1/tcp/${s.addr.split(":").at(-1)}`);
+		if (s.name === "versions") {
+			mkdirSync(dirname(out), { recursive: true });
+			copyFileSync(join(old, FILES[l](s.name)), out);
+			equal(`${l}, ${s.name}: --check of the file of the old version`, (await types("--out", out, "--check")).code, 1);
+			continue;
+		}
 		const made = await types("--out", out);
 		equal(`${l}, ${s.name}: ${made.all}`, made.code, 0);
 		const text = readFileSync(out, "utf8");
@@ -171,9 +192,7 @@ async function check(l: Lang, services: Service[]): Promise<string> {
 		equal(`${l}, ${s.name}: --check`, (await types("--out", out, "--check")).code, 0);
 		writeFileSync(out, text.replaceAll(`${s.name}.`, `${s.name}.old-`));
 		equal(`${l}, ${s.name}: --check of an old file`, (await types("--out", out, "--check")).code, 1);
-		// as if the node had changed since: these answers do not fit the types any more
-		writeFileSync(out, text.replaceAll('"forms.wrong', '"forms.now-wrong'));
-		args.push(s.peer, `/ip4/127.0.0.1/tcp/${s.addr.split(":").at(-1)}`);
+		writeFileSync(out, text);
 	}
 	const [cmd, first] = await BUILD[l](dir, services);
 	equal(`${l}: caller`, (await sh(dir, cmd, ...first, node, ...args)).trim(), "ok");
@@ -185,7 +204,13 @@ for (const [cmd, args, cwd] of [["cargo", ["build", "--quiet", "-p", "alligator-
 	if (r.status !== 0) throw new Error(`build failed: ${cmd} ${args.join(" ")}`);
 }
 await sh(tmp, alligatorBin, "new", "project", "my-stack");
-const services = [await start("greeter"), await start("forms", join(root, "interop/types/forms.ts"))];
+for (const name of ["greeter", "forms", "versions"]) await create(name, name === "greeter" ? undefined : join(root, `interop/types/${name}.ts`));
+// the files of the old version, before the new one takes its place
+const before = await start("versions");
+const old = join(tmp, "old");
+for (const l of langs) await sh(project, alligatorBin, "types", before.dir, "--lang", l, "--prefix", "versions.", "--out", join(old, FILES[l]("versions")));
+await stop(before);
+const services = [await start("greeter"), await start("forms"), await start("versions", "2")];
 const results = await Promise.allSettled(langs.map((l) => check(l, services)));
 let failed = false;
 for (const [i, r] of results.entries()) {

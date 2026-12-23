@@ -175,19 +175,22 @@ fn wire(d: &Def) -> String {
             let mut w = String::from("let mut m = Vec::new();\n");
             let known: Vec<String> = fields.iter().map(|f| string(&f.key)).collect();
             let mut r = format!(
-                "let mut m = fields(v, &[{}])?;\n            Ok(Self {{\n",
+                "let mut m = fields(v, &[{}], left)?;\n            Ok(Self {{\n",
                 known.join(", ")
             );
             for f in fields {
                 let opt = if f.optional { "_opt" } else { "" };
                 let key = string(&f.key);
                 w += &format!("            put{opt}(&mut m, {key}, self.{});\n", f.name);
-                r += &format!("                {}: field{opt}(&mut m, {key})?,\n", f.name);
+                r += &format!(
+                    "                {}: field{opt}(&mut m, {key}, left)?,\n",
+                    f.name
+                );
             }
             if fields.is_empty() {
                 (w, r) = (
                     "let m = Vec::new();\n".into(),
-                    "fields(v, &[])?;\n            Ok(Self {\n".into(),
+                    "fields(v, &[], left)?;\n            Ok(Self {\n".into(),
                 );
             }
             (w + "            Value::Map(m)", r + "            })")
@@ -195,18 +198,18 @@ fn wire(d: &Def) -> String {
         Form::Tuple(fields) => {
             let mut w = String::from("let mut a = Vec::new();\n");
             let mut r = format!(
-                "let mut a = elems(v, {})?;\n            Ok(Self(\n",
+                "let mut a = elems(v, {}, left)?;\n            Ok(Self(\n",
                 fields.len()
             );
             for (i, f) in fields.iter().enumerate() {
                 let opt = if f.optional { "_opt" } else { "" };
                 w += &format!("            push{opt}(&mut a, self.{i});\n");
-                r += &format!("                elem{opt}(&mut a, {i})?,\n");
+                r += &format!("                elem{opt}(&mut a, {i}, left)?,\n");
             }
             if fields.is_empty() {
                 (w, r) = (
                     "let a = Vec::new();\n".into(),
-                    "elems(v, 0)?;\n            Ok(Self(\n".into(),
+                    "elems(v, 0, left)?;\n            Ok(Self(\n".into(),
                 );
             }
             (
@@ -238,7 +241,7 @@ fn wire(d: &Def) -> String {
             (
                 format!("Value::Text(match self {{\n{w}            }}.into())"),
                 format!(
-                    "match String::read(v)?.as_str() {{\n{r}                _ => Err(\": enum\".into()),\n            }}"
+                    "match String::read(v, left)?.as_str() {{\n{r}                _ => Err(\": enum\".into()),\n            }}"
                 ),
             )
         }
@@ -249,16 +252,18 @@ fn wire(d: &Def) -> String {
                 .collect();
             let r: String = variants
                 .iter()
-                .map(|v| format!("if let Ok(x) = Wire::read(v.clone()) {{ return Ok(Self::{}(x)); }}\n            ", v.name))
+                .map(|v| format!("form(&mut best, &v, Self::{});\n            ", v.name))
                 .collect();
             (
                 format!("match self {{\n{w}            }}"),
-                format!("{r}Err(\": type\".into())"),
+                format!(
+                    "let mut best = None;\n            {r}let (x, n) = best.ok_or(\": type\")?;\n            *left += n;\n            Ok(x)"
+                ),
             )
         }
     };
     format!(
-        "\n    impl Wire for {n} {{\n        fn write(self) -> Value {{\n            {write}\n        }}\n        fn read(v: Value) -> Result<Self, String> {{\n            {read}\n        }}\n    }}\n"
+        "\n    impl Wire for {n} {{\n        fn write(self) -> Value {{\n            {write}\n        }}\n        fn read(v: Value, left: &mut usize) -> Result<Self, String> {{\n            {read}\n        }}\n    }}\n"
     )
 }
 

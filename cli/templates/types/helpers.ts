@@ -65,23 +65,51 @@ function $value(v: unknown): alligator.Value {
 //# $read
 /** Checks what the node sent; it may be another version of it, or not honest. */
 function $read<T>(v: alligator.Value, schema: alligator.Value, place: string): T {
-	const bad = alligator.checkSchema(schema, v)
+	const [value] = $typed(v, schema as $Schema)
+	const bad = alligator.checkSchema(schema, value)
 	if (bad) throw alligator.alligatorError("schema", alligator.schemaMessage(bad, place))
-	return $typed(v, schema as $Schema) as T
+	return value as T
 }
 
 //# $Schema
 type $Schema = { t: string; items?: $Schema; values?: $Schema; fields?: { [key: string]: $Schema }; elems?: $Schema[] }
 
 //# $typed
-/** Floats that travel as integers become numbers again, and every map a `Map`. */
-function $typed(v: alligator.Value, s: $Schema | undefined): unknown {
-	if (s?.t === "float") return Number(v)
-	if (s?.t === "array") return (v as alligator.Value[]).map((x) => $typed(x, s.items))
-	if (s?.t === "tuple") return (v as alligator.Value[]).map((x, i) => $typed(x, s.elems?.[i]))
-	if (s?.t === "union") return $typed(v, s.elems?.find((e) => !alligator.checkSchema(e as alligator.Value, v)))
-	if (s?.t !== "map" && s?.t !== "struct") return v
-	const entries: Array<[alligator.MapKey, alligator.Value]> = v instanceof Map ? [...v] : Object.entries(v as object)
-	if (s.t === "map") return new Map(entries.map(([k, x]) => [k, $typed(x, s.values)]))
-	return Object.fromEntries(entries.map(([k, x]) => [k, $typed(x, s.fields?.[String(k)])]))
+/**
+ * The value as the types of this file have it, and how much of it was left out: fields of a
+ * struct and elements at the end of a tuple that a newer version of the node has added. A
+ * union takes the form that fits and leaves out the least. Floats that travel as integers
+ * become numbers again, and every map a `Map`.
+ */
+function $typed(v: alligator.Value, s: $Schema | undefined): [value: alligator.Value, left: number] {
+	let left = 0
+	const inner = (x: alligator.Value, s: $Schema | undefined) => {
+		const [value, n] = $typed(x, s)
+		left += n
+		return value
+	}
+	if (s?.t === "float" && typeof v === "bigint") return [Number(v), 0]
+	if (s?.t === "union") {
+		let best: [alligator.Value, number] | undefined
+		for (const form of s.elems ?? []) {
+			const typed = $typed(v, form)
+			if ((!best || typed[1] < best[1]) && !alligator.checkSchema(form, typed[0])) best = typed
+		}
+		return best ?? [v, 0]
+	}
+	if (Array.isArray(v)) {
+		if (s?.t === "array") return [v.map((x) => inner(x, s.items)), left]
+		if (s?.t !== "tuple") return [v, 0]
+		const elems = s.elems ?? []
+		const list = v.slice(0, elems.length).map((x, i) => inner(x, elems[i]))
+		return [list, left + v.length - list.length]
+	}
+	if ((s?.t !== "map" && s?.t !== "struct") || typeof v !== "object" || v === null || v instanceof Uint8Array) return [v, 0]
+	const entries: Array<[alligator.MapKey, alligator.Value]> = v instanceof Map ? [...v] : Object.entries(v)
+	if (s.t === "map") return [new Map(entries.map(([k, x]) => [k, inner(x, s.values)])), left]
+	// other keys than texts are no struct
+	if (entries.some(([k]) => typeof k !== "string")) return [v, 0]
+	const fields = new Map(Object.entries(s.fields ?? {}))
+	const known = entries.filter(([k]) => fields.has(k as string)).map(([k, x]) => [k, inner(x, fields.get(k as string))])
+	return [Object.fromEntries(known), left + entries.length - known.length]
 }

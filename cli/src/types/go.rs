@@ -298,7 +298,7 @@ fn read_fields(m: &Model, fields: &[Field], key: impl Fn(usize, &Field) -> Strin
 }
 
 fn read_head(name: &str) -> String {
-    format!("func read{name}(v any) ({name}, *alligator.SchemaError) {{\n")
+    format!("func read{name}(v any, left *int) ({name}, *alligator.SchemaError) {{\n")
 }
 
 fn def(m: &Model, d: &Def) -> String {
@@ -337,7 +337,10 @@ fn def(m: &Model, d: &Def) -> String {
                 .iter()
                 .map(|f| format!(", {}", string(&f.key)))
                 .collect();
-            s += &format!("{}\tvar x {n}\n\tf := readFields(v{known})\n", read_head(n));
+            s += &format!(
+                "{}\tvar x {n}\n\tf := readFields(v, left{known})\n",
+                read_head(n)
+            );
             s + &read_fields(m, fields, |_, f| string(&f.key))
         }
         Form::Tuple(fields) => {
@@ -345,7 +348,7 @@ fn def(m: &Model, d: &Def) -> String {
             let list = write_list(m, fields, "x.");
             s += &format!("func write{n}(x {n}) any {{\n\treturn {list}\n}}\n\n");
             s += &format!(
-                "{}\tvar x {n}\n\tf := readElems(v, {})\n",
+                "{}\tvar x {n}\n\tf := readElems(v, left, {})\n",
                 read_head(n),
                 fields.len()
             );
@@ -402,18 +405,21 @@ fn union(m: &Model, n: &str, variants: &[Variant]) -> String {
             write(m, &v.ty, &x)
         );
     }
-    s += &format!("\t}}\n\treturn nil\n}}\n\n{}", read_head(n));
-    for v in variants {
+    s += &format!(
+        "\t}}\n\treturn nil\n}}\n\n{}\tvar best {n}\n\tleast := -1\n",
+        read_head(n)
+    );
+    for (i, v) in variants.iter().enumerate() {
         let x = match v.ty {
             Ty::Def(_) => "x".into(),
             _ => format!("{}(x)", v.type_name),
         };
         s += &format!(
-            "\tif x, bad := {}(v); bad == nil {{\n\t\treturn {x}, nil\n\t}}\n",
+            "\tn{i} := 0\n\tif x, bad := {}(v, &n{i}); bad == nil && fewer(n{i}, &least) {{\n\t\tbest = {x}\n\t}}\n",
             reader(m, &v.ty)
         );
     }
-    s + "\treturn nil, wrong(\"type\")\n}\n\n"
+    s + "\tif best == nil {\n\t\treturn nil, wrong(\"type\")\n\t}\n\t*left += least\n\treturn best, nil\n}\n\n"
 }
 
 fn function_doc(f: &Function) -> String {

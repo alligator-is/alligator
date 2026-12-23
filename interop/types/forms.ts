@@ -1,7 +1,7 @@
 /**
  * The methods of a service for `interop/types.ts`: every form a schema can have (SPEC 7.2),
- * streams in every direction, methods whose schema has changed, and names and descriptions
- * that try to break out of a comment or a string literal of the generated code.
+ * streams in every direction, and names and descriptions that try to break out of a comment
+ * or a string literal of the generated code.
  */
 import { KIND, type ServiceMethod, type Value } from "alligator";
 
@@ -104,11 +104,6 @@ export const methods: ServiceMethod[] = [
 	{ name: "forms.noted", id: 13, describe: { desc: "the last note", args: tuple(), result: str }, handler: () => note },
 	// says nothing about itself
 	{ name: "forms.unknown", id: 14, handler: (c) => c.args.length },
-	// what a newer version of the node could answer instead: the check calls `now-…` with the functions of the others
-	{ name: "forms.wrong", id: 15, describe: { args: tuple(), result: { t: "struct", fields: { n: uint } } }, handler: () => ({ n: 1 }) },
-	{ name: "forms.wrong-items", id: 16, kind: KIND.output, describe: { args: tuple(), item: uint, result: str }, stream: async () => "end" },
-	{ name: "forms.now-wrong", id: 21, describe: { args: tuple(), result: { t: "struct", fields: { n: str } } }, handler: () => ({ n: "one" }) },
-	{ name: "forms.now-wrong-items", id: 22, kind: KIND.output, describe: { args: tuple(), item: { t: "any" }, result: str }, stream: async (_c, _input, output) => (await output(1), await output("two"), "end") },
 	// names that are reserved, or the same after they became identifiers
 	{ name: "forms.delete", id: 17, describe: { args: tuple({ ...str, desc: "type" }, { ...str, desc: "node" }), result: { t: "null" } }, handler: () => null },
 	{ name: "forms.held-for", id: 18, describe: { args: tuple(), result: str }, handler: () => "held-for" },

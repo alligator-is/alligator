@@ -1,5 +1,5 @@
-// Calls two services through the files of `alligator types --lang go`, for interop/types.ts:
-// caller <node.json> <peer of greeter> <address> <peer of forms> <address>
+// Calls three services through the files of `alligator types --lang go`, for interop/types.ts:
+// caller <node.json> and then peer ID and address of greeter, forms and versions
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 	alligator "alligator.is/go"
 	"example.com/caller/forms"
 	"example.com/caller/greeter"
+	"example.com/caller/versions"
 )
 
 func must[T any](v T, err error) T {
@@ -43,6 +44,7 @@ func main() {
 	defer alligator.CloseNode(node)
 	callGreeter(ctx, node, must(alligator.ParsePeerIDText(os.Args[2])), at(os.Args[3]))
 	callForms(ctx, node, must(alligator.ParsePeerIDText(os.Args[4])), at(os.Args[5]))
+	callVersions(ctx, node, must(alligator.ParsePeerIDText(os.Args[6])), at(os.Args[7]))
 	fmt.Println("ok")
 }
 
@@ -106,15 +108,63 @@ func callForms(ctx context.Context, node *alligator.RunningNode, peer alligator.
 	if _, err := forms.Method20(ctx, node, peer, o); err == nil || !strings.Contains(err.Error(), "403") {
 		panic(fmt.Sprint("method 20: ", err))
 	}
+}
 
-	_, err := forms.Wrong(ctx, node, peer, o)
-	var bad *alligator.SchemaError
-	if !errors.As(err, &bad) || bad.Error() != "result.n: type" {
-		panic(fmt.Sprint("wrong: ", err))
+// callVersions: the file is from the first version of this service, the second one answers.
+// What it has added is left out, at every depth, and a union takes the form that leaves out
+// the least.
+func callVersions(ctx context.Context, node *alligator.RunningNode, peer alligator.PeerID, o alligator.ConnectOptions) {
+	home := versions.UserResultHome{City: "Bern"}
+	ben := versions.UserResultPetsItemStruct2{Name: "Ben", Breed: "Lab"}
+	equal("user", must(versions.User(ctx, node, peer, "Anna", o)), versions.UserResult{
+		Name: "Anna", Home: home, Homes: []versions.UserResultHome{home, home},
+		Years: map[any]versions.UserResultHome{"2026": home},
+		Pair:  versions.UserResultPair{Elem1: 1, Elem2: home},
+		Pets: []versions.UserResultPetsItem{
+			versions.UserResultPetsItemStruct{Name: "Tom"},
+			versions.UserResultPetsItemStruct2{Name: "Rex", Breed: "Pug"},
+			ben,
+			versions.UserResultPetsItemTuple{Elem1: "Pip"},
+			versions.UserResultPetsItemText("fish"),
+		},
+		BestPet: ben,
+	})
+	visits := must(versions.Visits(ctx, node, peer, o))
+	var seen []versions.VisitsItem
+	for v, err := range versions.Items(ctx, visits) {
+		seen = append(seen, must(v, err))
 	}
-	wrong := must(forms.WrongItems(ctx, node, peer, o))
-	equal("first item", must(forms.StreamRecv(ctx, wrong)), uint64(1))
-	if _, err := forms.StreamRecv(ctx, wrong); err == nil || err.Error() != "item: type" {
-		panic(fmt.Sprint("wrong items: ", err))
+	equal("visits", seen, []versions.VisitsItem{{N: 1, Home: home}, {N: 2, Home: home}})
+	equal("visits", must(versions.StreamResult(ctx, visits)), versions.VisitsResult{Total: 2})
+	equal("move", must(versions.Move(ctx, node, peer, home, o)), "Bern")
+
+	// changes that older programs cannot follow
+	_, err := versions.Gone(ctx, node, peer, o)
+	var bad *alligator.SchemaError
+	if !errors.As(err, &bad) {
+		panic(fmt.Sprint("gone: ", err))
+	}
+	fails("gone", err, "result[0].name: missing")
+	_, err = versions.Changed(ctx, node, peer, o)
+	fails("changed", err, "result.at.city: type")
+	_, err = versions.Color(ctx, node, peer, o)
+	fails("color", err, "result: enum")
+	numbers := must(versions.Numbers(ctx, node, peer, o))
+	equal("first number", must(versions.StreamRecv(ctx, numbers)), uint64(1))
+	_, err = versions.StreamRecv(ctx, numbers)
+	fails("numbers", err, "item: type")
+	_, err = versions.Shape(ctx, node, peer, o)
+	fails("shape", err, "result: type")
+	_, err = versions.Need(ctx, node, peer, "a", o)
+	fails("need", err, "args[1]: missing")
+	_, err = versions.Less(ctx, node, peer, versions.LessArg1{N: 1, X: "a"}, o)
+	fails("less", err, "args[0].x: unknown")
+	_, err = versions.Removed(ctx, node, peer, o)
+	fails("removed", err, "404")
+}
+
+func fails(what string, err error, want string) {
+	if err == nil || !strings.Contains(err.Error(), want) {
+		panic(fmt.Sprintf("%s: got %v, want %s", what, err, want))
 	}
 }
