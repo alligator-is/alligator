@@ -158,6 +158,19 @@ pub fn write_gitignore(dir: &Path, nodes: &str) -> R<()> {
     write(&dir.join(".gitignore"), &t)
 }
 
+/// One `target/` for all Rust services of a project: only the first build takes minutes, also
+/// with cargo by hand. An own file stays.
+pub fn write_cargo_config(project: &Path) -> R<()> {
+    let file = project.join(".cargo/config.toml");
+    if file.exists() {
+        return Ok(());
+    }
+    write(
+        &file,
+        "# all Rust services build into the same folder\n[build]\ntarget-dir = \"target\"\n",
+    )
+}
+
 /// Writes `project.json`, `.gitignore`, `README.md` and the empty folders of a project.
 pub fn write_project(dir: &Path, name: &str, lang: Lang) -> R<()> {
     let readme = match lang {

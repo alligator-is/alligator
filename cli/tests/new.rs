@@ -129,7 +129,7 @@ fn project_with_services_and_networks() {
         &["new", "service", "text", "--lang", "ts", "--lang", "en"],
     );
     assert!(
-        out.contains("npm install") && out.contains("text.hello"),
+        out.contains("alligator dev") && out.contains("text.hello"),
         "{out}"
     );
     let (_, out, _) = run(

@@ -570,3 +570,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   liegen getrennt. Ein Knoten legt seinen Schlüssel beim ersten Start selbst an (in allen drei
   Sprachen), im Projekt liegt nichts Geheimes. `node interop/new.ts` baut und prüft je Sprache
   einen Service. SPEC 0.110.
+- `alligator dev` (PN1, Schritt 2) baut und startet alle Services eines Projekts zusammen und nach
+  jeder Änderung neu; baut einer nicht, läuft seine vorige Fassung weiter.

@@ -4,6 +4,8 @@
  * formatted, built and passes its own tests; then all three run in the network `dev`, create
  * their key at the first start, answer a local call and a call over TCP from an invited node,
  * and stop cleanly with SIGTERM (not on Windows, which has no SIGTERM). Git would take no key.
+ * At the end `alligator dev` runs all of them together: code that does not build leaves the old
+ * version running, the repaired one replaces it.
  *
  *   node interop/new.ts [--only rust,ts,go]
  *
@@ -144,6 +146,45 @@ async function check(l: Lang): Promise<string> {
 	return `${l.padEnd(4)}  ok   built and tested in ${(built / 1000).toFixed(0)} s, in all ${((Date.now() - t0) / 1000).toFixed(0)} s`;
 }
 
+/** `alligator dev` with all services: started together, again after a change of the code. */
+async function checkDev(): Promise<string> {
+	const t0 = Date.now();
+	const child = spawn(alligatorBin, ["dev"], { cwd: project, env, stdio: ["ignore", "pipe", "inherit"] });
+	running.add(child);
+	child.on("exit", () => running.delete(child));
+	const lines: string[] = [];
+	createInterface({ input: child.stdout! }).on("line", (l) => lines.push(l));
+	/** Waits for a new line of this service that contains `text`. */
+	let from = 0;
+	const wait = async (l: Lang, text: string) => {
+		for (let i = 0; i < 1200; i++) {
+			if (lines.slice(from).some((x) => x.startsWith(`svc-${l}`) && x.includes(text))) return;
+			await new Promise((r) => setTimeout(r, 50));
+		}
+		throw new Error(`dev, ${l}: no line with "${text}" in\n${lines.slice(from).join("\n")}`);
+	};
+	const hello = (l: Lang) => alligator("node", "call", `svc-${l}.hello`, "Anna", "--node", `networks/dev/svc-${l}`);
+	await Promise.all(langs.map((l) => wait(l, "Listening on 127.0.0.1:")));
+	for (const l of langs) equal(`dev, ${l}: call`, (await hello(l)).trim(), '"Hello, Anna!"');
+	// TypeScript has no build that could fail
+	const l = langs.find((x) => x !== "ts");
+	if (l) {
+		const file = join(service(l), l === "go" ? "methods.go" : "src/methods.rs");
+		const good = readFileSync(file, "utf8");
+		from = lines.length;
+		writeFileSync(file, `${good}\nbroken\n`);
+		await wait(l, "the previous version keeps running");
+		equal(`dev, ${l}: call after a failed build`, (await hello(l)).trim(), '"Hello, Anna!"');
+		from = lines.length;
+		writeFileSync(file, good.replace("Hello, ", "Good day, "));
+		await wait(l, "Listening on");
+		equal(`dev, ${l}: call after a change`, (await hello(l)).trim(), '"Good day, Anna!"');
+	}
+	const code = await stop({ child, peer: "", addr: "", newKey: false });
+	if (process.platform !== "win32") equal("dev: exit code after SIGTERM", code, 0);
+	return `dev   ok   ${langs.length} services together, in ${((Date.now() - t0) / 1000).toFixed(0)} s`;
+}
+
 for (const [cmd, args, cwd] of [["cargo", ["build", "--quiet", "-p", "alligator-is-cli"], root], ["npm", ["run", "build", "--silent"], join(root, "js")]] as const) {
 	const r = spawnSync(...program(cmd, args), { cwd, stdio: "inherit" });
 	if (r.status !== 0) throw new Error(`build failed: ${cmd} ${args.join(" ")}`);
@@ -157,6 +198,7 @@ for (const [i, r] of results.entries()) {
 	if (r.status === "rejected") failed = true;
 	console.log(r.status === "fulfilled" ? r.value : `${langs[i]}  FAILED  ${(r.reason as Error).message}`);
 }
+if (!failed) console.log(await checkDev());
 // what Git would take
 await sh(project, "git", "init", "--quiet");
 await sh(project, "git", "add", "--all");

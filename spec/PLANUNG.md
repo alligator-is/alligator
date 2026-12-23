@@ -5347,7 +5347,7 @@ Dabei gefunden:
 - **Aus dem Klon:** Wer das Paket vor der ersten Veröffentlichung aus dem Klon verknüpft (`npm install /pfad/zu/alligator/js`), baut einmal mit `npm run build` und nach jedem `git pull` wieder. Die Anleitungen der Website nennen das (`needs.ts`, Browser-Beispiel).
 - **CLI-Tests:** Sie lösen `alligator/bin/node` aus `js/` auf und brauchen deshalb `js/dist/`. `ci.yml` baut es im Rust-Teil.
 
-### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritt 1 erledigt)
+### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 und 2 erledigt)
 
 **Wunsch des Nutzers:** Ein Programmierer soll eine RPC-API einfach erstellen, testen und
 betreiben können. Eine Firma schreibt ihre API in Rust, eine andere in TypeScript oder Go,
@@ -5424,8 +5424,8 @@ my-stack/                    alligator new project my-stack
 | `alligator new network <name>` | Legt ein weiteres Netz an: `net.json` mit eigenem `appKey` und Root (außerhalb, PF1), dazu die Einstellungen für jeden Service. |
 | `alligator new service <name> [--lang ts\|rust\|go]` | Legt einen Service an: Beispielmethode mit Test, Knoten mit freiem Port und `invite.groups`, `access.datalog`, `Dockerfile`. Ohne `--lang` fragt er nach der Sprache. |
 | `alligator new app <name> [--lang ts\|rust\|go]` | Legt eine App an: Schlüssel beim ersten Start, Einladung annehmen, ein Aufruf und eine eigene Methode als Beispiel, `access.datalog` ohne Rechte. |
-| `alligator dev [name] [--net dev]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Projekt-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. Er lauscht nur auf `127.0.0.1` (PN6). |
-| `alligator allow <aufrufer> <service> [--net dev]` | Erlaubt einem Service, einen anderen aufzurufen, und trägt dessen Peer-ID und Adresse beim Aufrufer ein (PF2, PF5, PF8). |
+| `alligator dev [name]… [--network dev]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Projekt-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. Das Netz `dev` lauscht nur auf `127.0.0.1` (PN6). |
+| `alligator allow <aufrufer> <service> [--network dev]` | Erlaubt einem Service, einen anderen aufzurufen, und trägt dessen Peer-ID und Adresse beim Aufrufer ein (PF2, PF5, PF8). |
 | `alligator types <ticket\|einladung> --lang …` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
 
 **Autoscaling in Kubernetes** (im lokalen Cluster ausprobiert, ein Go-Service, Anzahl von Hand
@@ -5529,3 +5529,17 @@ Die Seite wird darauf umgestellt. (10) Die App startet einen Knoten ohne Seed-Da
 Geprüft: `cli/tests/new.rs` (5 Tests), `interop/new.ts` (je Sprache anlegen, bauen, testen,
 starten, lokal und als Eingeladener über TCP aufrufen, 403 für andere Methoden, Neustart mit
 derselben Peer-ID, nichts Geheimes in Git; in der CI).
+
+Erledigt PN1 Schritt 2 (2026-12-23, SPEC 0.110): `alligator dev` (`cli/src/dev.rs`). (1) Die
+Option heißt `--network`; `--net` ist bei Einladungen schon ein Schalter. (2) Änderungen erkennt
+der Befehl ohne neues Paket: Er vergleicht alle 0,3 s Namen, Größen und Zeiten der Dateien und
+wartet, bis zwei Blicke dasselbe sehen. `target`, `node_modules`, `dist`, versteckte Ordner und
+die Lock-Dateien zählen nicht; bei `node.json` und `access.datalog` zählt der Inhalt. (3) Die
+Programme liegen in `target/dev` unter zwei Namen im Wechsel, weil Windows ein laufendes Programm
+nicht überschreiben lässt. (4) `new service --lang rust` schreibt im Projekt `.cargo/config.toml`:
+Alle Rust-Services bauen in denselben Ordner, nur der erste Bau dauert Minuten; Cargo baut sie
+dann nacheinander. (5) Unter Windows werden die Services bei einer Änderung hart beendet (es gibt
+kein SIGTERM), bei Strg+C sauber. (6) `npm install` und `go mod tidy` laufen beim ersten Mal von
+selbst, `npm install` auch nach einer Änderung der `package.json`. (7) TypeScript wird nicht
+geprüft, weil Node.js die Typen nur entfernt; dafür bleibt `npm run check`. Geprüft:
+`cli/tests/dev.rs` und `interop/new.ts` (alle drei zusammen, kaputter Code, reparierter Code).

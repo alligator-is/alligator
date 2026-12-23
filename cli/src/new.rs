@@ -16,15 +16,15 @@ use crate::args::{Args, flag, many, one};
 use crate::cli::with_invite_groups;
 use crate::i18n::{R, fail, msg, text};
 use crate::new_files::{
-    Code, RELEASED, ServiceFiles, code_name, parse_code, write_gitignore, write_project,
-    write_service,
+    Code, RELEASED, ServiceFiles, code_name, parse_code, write_cargo_config, write_gitignore,
+    write_project, write_service,
 };
 use crate::roots::create_root_file;
 use crate::ticket::profile_name;
 use crate::{Io, p, write_new};
 
 /// The network a new project gets, for the own computer only.
-const DEV: &str = "dev";
+pub(crate) const DEV: &str = "dev";
 /// Where `dev` listens, and where every other network does (its settings are for servers).
 const LISTEN_DEV: &str = "127.0.0.1";
 const LISTEN: &str = "0.0.0.0";
@@ -185,7 +185,7 @@ struct Network {
 }
 
 /// The project the working directory is in: `project.json` next to `networks/`.
-fn project_dir(io: &Io) -> Option<PathBuf> {
+pub(crate) fn project_dir(io: &Io) -> Option<PathBuf> {
     io.cwd
         .ancestors()
         .find(|d| d.join("project.json").is_file() && d.join("networks").is_dir())
@@ -208,7 +208,7 @@ fn project_name(dir: &Path) -> R<String> {
 }
 
 /// Names of the folders in `dir`, sorted; none if it is missing.
-fn folders(dir: &Path) -> Vec<String> {
+pub(crate) fn folders(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -559,8 +559,11 @@ fn new_service(a: &Args, io: &mut Io) -> R<()> {
         node_json: &node_json,
         lib: lib.as_deref(),
     };
-    if project.is_some() {
+    if let Some(p) = &project {
         write_service(&dir, &files)?;
+        if code == Code::Rust {
+            write_cargo_config(p)?;
+        }
         for n in &nets {
             write_settings(&n.dir.join(&name), n, &name, port, io)?;
         }
@@ -592,28 +595,27 @@ fn new_service(a: &Args, io: &mut Io) -> R<()> {
 
 /// What there is now and the commands to start, call and test it.
 fn report_service(name: &str, code: Code, node_json: &str, project: bool, lib: bool, io: &mut Io) {
-    let (start, test) = match code {
-        Code::Rust => (vec![format!("cargo run -- {node_json}")], "cargo test"),
-        Code::Ts => (vec!["npm install".into(), "npm start".into()], "npm test"),
-        Code::Go => (
-            vec!["go mod tidy".into(), format!("go run . {node_json}")],
-            "go test",
-        ),
+    let test = match code {
+        Code::Rust => "cargo test",
+        Code::Ts => "npm test",
+        Code::Go => "go test",
     };
-    let (dir, node) = if project {
+    let (dir, node, start) = if project {
         let node = node_json.trim_start_matches("../../");
         (
             format!("services/{name}"),
             node.trim_end_matches("/node.json").to_string(),
+            "alligator dev".to_string(),
         )
     } else {
-        (name.to_string(), format!("{name}/node"))
+        let start = format!("alligator dev {name}");
+        (name.to_string(), format!("{name}/node"), start)
     };
     io.out(&msg(
         io.lang,
         "newService",
         &p!("name" => name, "code" => code_name(code), "dir" => dir, "node" => node,
-            "start" => start.join("\n  "), "test" => test),
+            "start" => start, "test" => test),
     ));
     if let Some(hint) = tool_hint(code, io) {
         io.err(&hint);

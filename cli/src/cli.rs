@@ -3,6 +3,7 @@
 use alligator::config::{NodeInit, config_summary, load_node_config, node_init_json};
 
 use crate::args::{Args, flag, many, one, parse_args};
+use crate::dev::dev_cmd;
 use crate::i18n::{Lang, R, error_text, fail, msg, text};
 use crate::invite::{accept_new_node, init_from_invite, invite_command};
 use crate::new::{new_command, take_code_lang};
@@ -187,6 +188,11 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
         run_cmd(&a, io)?;
         return Ok(0);
     }
+    if group == "dev" && !flag(&a, "help") {
+        a.positional.remove(0);
+        dev_cmd(&a, io)?;
+        return Ok(0);
+    }
     if group == "ui" && !flag(&a, "help") {
         a.positional.remove(0);
         crate::ui::ui_cmd(&a, io)?;
@@ -201,7 +207,7 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
         }
         _ => {
             io.out(&msg(io.lang, "help", &p!("days" => MAX_DAYS)));
-            let known = f.is_some() || matches!(group.as_str(), "" | "run" | "ui");
+            let known = f.is_some() || matches!(group.as_str(), "" | "dev" | "run" | "ui");
             Ok(if known { 0 } else { 2 })
         }
     }

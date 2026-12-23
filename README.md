@@ -46,7 +46,8 @@ Nothing is published as a package yet.
   (GDPR, Swiss DSG).
 - **Command and app:**
   - the command `alligator` creates projects and services in Rust, TypeScript or Go
-    (`alligator new`), starts nodes (engine `rust`, `node` or `go`), manages them, and issues
+    (`alligator new`), builds and runs them while you work
+    (`alligator dev`), starts nodes (engine `rust`, `node` or `go`), manages them, and issues
     roots, tokens and tickets;
   - the desktop app (Tauri + React, German/English) does the same with a UI. Keys stay in its
     Rust part.

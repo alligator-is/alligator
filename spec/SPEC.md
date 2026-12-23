@@ -2281,6 +2281,11 @@ je Netz ein `net.json` mit `appKey`, Profil, Roots und der Adresse zum Lauschen.
 Netzes liegt außerhalb des Projekts, in `.alligator` im Benutzerordner (`ALLIGATOR_HOME`).
 `project.json` und `net.json` liest nur der Befehl; ein Knoten braucht zur Laufzeit nur seinen
 Ordner mit `node.json`.
+`alligator dev [name]… [--network dev]` (seit 0.110) baut und startet die Services eines Projekts
+mit dem Werkzeug ihrer Sprache (erkannt an `Cargo.toml`, `package.json` oder `go.mod`) und den
+Einstellungen aus diesem Netz, zeigt ihre Ausgabe mit dem Namen davor und baut und startet einen
+Service neu, wenn sich sein Code oder seine Einstellungen ändern. Baut er nicht, läuft die vorige
+Fassung weiter.
 
 Die Befehlszeile erreicht einen laufenden Knoten über die Admin-API (`alligator
 node …`, informativ):
@@ -5224,7 +5229,8 @@ present-args    = [[* token-ref]]
 
 - **11.4**: Fehlt die Seed-Datei, legt der Knoten sie beim Start selbst an und meldet `newKey`
   (`LoadedNode` und `RunningNode` in TS, Go und Rust, Test je Sprache). Vorher war das ein Fehler.
-- **11**: `newKey` in der Start-Zeile der Engines; `alligator new project|network|service`.
+- **11**: `newKey` in der Start-Zeile der Engines; `alligator new project|network|service` und
+  `alligator dev`.
 
 ### 0.108 → 0.109 (Netzwechsel, PLANUNG 4f.7)
 

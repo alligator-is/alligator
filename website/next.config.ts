@@ -8,6 +8,8 @@ const config: NextConfig = {
 	reactStrictMode: true,
 	/** The site has a root layout per language, so the 404 page needs its own document. */
 	experimental: { globalNotFound: true },
+	/** No AGENTS.md written by `next dev`. */
+	agentRules: false,
 }
 
 export default config

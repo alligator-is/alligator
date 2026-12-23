@@ -52,6 +52,7 @@ const OPTIONS: &[&str] = &[
     "listen",
     "local",
     "module",
+    "network",
     "node",
     "only",
     "out",

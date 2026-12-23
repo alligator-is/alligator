@@ -14,6 +14,8 @@ A project with a first service:
 alligator new project my-stack
 cd my-stack
 alligator new service images --lang rust     # or ts, go
+alligator dev                                # build and start, again after each change
+alligator node call images.hello Anna --node networks/dev/images     # in a second terminal
 ```
 
 A node without own code:

@@ -3,6 +3,7 @@
 
 mod args;
 mod cli;
+mod dev;
 mod i18n;
 mod invite;
 mod messages;

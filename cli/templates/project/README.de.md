@@ -13,7 +13,7 @@ Das Netz `dev` läuft nur auf diesem Rechner. Eins für den echten Betrieb legst
 
 ```
 alligator new service images --lang rust     # oder ts, go
-alligator new network prod
+alligator dev                                # alle Services starten, nach jeder Änderung neu
 alligator node call images.hello Anna --node networks/dev/images
 ```
 
