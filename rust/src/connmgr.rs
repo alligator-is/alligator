@@ -8,7 +8,8 @@
 //! and answers `Backoff` without network traffic until then, unless there are new hints
 //! (4f.4, VM8). Kept peers (4f.5, VM9, VM10) are set up at once, held with `node.conn.hold`
 //! and set up again after a loss: after 1 s ±20 %, after `$goaway` at once, after a failure
-//! when the waiting time is over.
+//! when the waiting time is over. Over a relay the initiator starts hole punching by itself
+//! (4f.6, VM7; `connmgr_punch.rs`).
 //!
 //! Same in TS (connmgr.ts) and Go (connmgr.go).
 
@@ -21,6 +22,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 use crate::cbor::Value;
+use crate::connmgr_punch::{auto_punch, punch_close, punch_running};
 use crate::dial_limits::{BACKOFF_MIN, Random, backoff_delay, system_random, with_jitter};
 use crate::discover::Clock;
 use crate::hold::{Hold, hold_end, open_hold};
@@ -41,6 +43,8 @@ pub const PEER_CONNECTING: &str = "connecting";
 pub const PEER_DIRECT: &str = "direct";
 /// The only usable connections to the peer go over a relay.
 pub const PEER_RELAYED: &str = "relayed";
+/// The preferred connection goes over a relay and the manager tries hole punching (VM7).
+pub const PEER_PUNCHING: &str = "punching";
 /// No usable connection: a dial to the peer failed, and the next one waits until its
 /// waiting time is over (13.1).
 pub const PEER_BACKOFF: &str = "backoff";
@@ -132,6 +136,9 @@ pub(crate) struct ManagerOptions {
     /// Search addresses (VM4); `Some(false)` with `"connect": false`: only the application's
     /// hints (VM19). Default on.
     pub(crate) search: Option<bool>,
+    /// Hole punching over a relayed connection; `None` without `"nat": {"punch": true}` and
+    /// `"connect": {"punch": true}` (VM7).
+    pub(crate) punch: Option<crate::connmgr_punch::PunchFn>,
 }
 
 /// A kept peer (VM9): its hints (from a ticket), the hold on its preferred connection (VM10)
@@ -185,13 +192,18 @@ pub struct Manager {
     state: Mutex<ManagerState>,
     /// waiting time per peer after a failed setup (VM8); locked after `state` and the pool
     backoff: Mutex<HashMap<PeerId, Backoff>>,
-    now: Clock,
+    pub(crate) now: Clock,
     random: Random,
     seq_of: SeqOf,
     /// search addresses (VM4); off with `"connect": false` (VM19)
     search: bool,
     /// kept peers in the order of `connect.keep` (VM9)
     keep: Mutex<Vec<Arc<Kept>>>,
+    /// hole punching by itself (VM7)
+    pub(crate) punch: Option<crate::connmgr_punch::PunchFn>,
+    /// waiting times, running hole punchings and timers of kept peers (VM7); locked after
+    /// `state` and the pool
+    pub(crate) punching: Mutex<crate::connmgr_punch::AutoPunch>,
 }
 
 pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
@@ -214,6 +226,8 @@ pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
         seq_of: o.seq_of.unwrap_or_else(|| Arc::new(|_| None)),
         search: o.search.unwrap_or(true),
         keep: Mutex::default(),
+        punch: o.punch,
+        punching: Mutex::default(),
     })
 }
 
@@ -285,10 +299,12 @@ fn peer_state(m: &Manager, peer: &PeerId) -> &'static str {
     let st = m.pool.state.lock().unwrap();
     let list = st.conns.get(peer).map(Vec::as_slice).unwrap_or(&[]);
     if let Some(best) = preferred(&m.pool, list) {
-        return if rpc_relayed(&best) {
-            PEER_RELAYED
-        } else {
+        return if !rpc_relayed(&best) {
             PEER_DIRECT
+        } else if punch_running(&m.punching.lock().unwrap(), peer) {
+            PEER_PUNCHING
+        } else {
+            PEER_RELAYED
         };
     }
     if st.dialing.contains_key(peer) {
@@ -305,7 +321,7 @@ fn peer_state(m: &Manager, peer: &PeerId) -> &'static str {
 }
 
 /// Tells `on_peer` a changed state; one at a time. A kept peer looks whether it must act.
-fn report(m: &Manager, peer: &PeerId) {
+pub(crate) fn report(m: &Manager, peer: &PeerId) {
     let kept = m
         .keep
         .lock()
@@ -367,6 +383,11 @@ pub(crate) fn manager_add(m: &Arc<Manager>, c: &RpcConn) {
     succeeded(m, &peer);
     crate::pool::pool_add(&m.pool, c.clone());
     report(m, &peer);
+    if rpc_relayed(c) && m.punch.is_some() {
+        // after the caller has done with the connection (VM7)
+        let (m, peer) = (m.clone(), peer.clone());
+        tokio::spawn(async move { auto_punch(&m, &peer) });
+    }
     let (m, c) = (Arc::downgrade(m), c.clone());
     tokio::spawn(async move {
         rpc_done(&c).await;
@@ -739,6 +760,7 @@ pub(crate) fn manager_close(m: &Manager) -> Vec<RpcConn> {
             hold_end(&h);
         }
     }
+    punch_close(m);
     let all = pool_all(&m.pool);
     let in_runtime = tokio::runtime::Handle::try_current().is_ok();
     for c in &all {

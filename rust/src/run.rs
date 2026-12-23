@@ -220,7 +220,7 @@ async fn dial_parts(
 
 /// A new own connection: serves the node's functions, goes into the pool and shows in
 /// `admin.peers` as `out`.
-fn adopt(p: &crate::punch::NodeParts, sc: crate::transport::SecureConn) -> RpcConn {
+pub(crate) fn adopt(p: &crate::punch::NodeParts, sc: crate::transport::SecureConn) -> RpcConn {
     let conn = crate::rpc::serve_rpc(sc, Some(p.service.clone()), (p.rpc)());
     if let Some(peer) = &conn.peer {
         // own connections count for connections and connectionsPerPeer until they end (VM17)
@@ -462,6 +462,8 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             }),
             // "connect": false: no search, only the application's hints (VM19)
             search: Some(c.connect.is_some()),
+            // hole punching by itself over a relay (VM7): "nat" and "connect" both allow it
+            punch: crate::connmgr_punch::manager_punch(&punch, &c),
         },
     );
     // kept peers (VM18): `keep` in admin.peers, their state in admin.status
