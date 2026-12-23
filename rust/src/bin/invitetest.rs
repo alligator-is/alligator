@@ -18,9 +18,9 @@
 //! secret and never printed. Same driver in TS (`js/src/bin/invitetest.ts`) and Go
 //! (`go/cmd/invitetest`), environment in `interop/nat-invite.ts`.
 
+use alligator::connmgr::ConnectOptions;
 use alligator::run::{
-    ConnectOptions, RunOptions, RunningNode, accept_invite, node_call, node_conns, run_node,
-    stop_node,
+    RunOptions, RunningNode, accept_invite, node_call, node_conns, run_node, stop_node,
 };
 use alligator::*;
 use serde_json::json;
