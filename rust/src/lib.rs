@@ -127,6 +127,7 @@ pub use netchange::*;
 pub use netwatch::*;
 pub use node::*;
 pub use noise::*;
+pub use peers::*;
 pub use pkarr::*;
 pub use pool::*;
 pub use pq::*;

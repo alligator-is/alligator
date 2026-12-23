@@ -5,7 +5,8 @@
  * their key at the first start, answer a local call and a call over TCP from an invited node,
  * and stop cleanly with SIGTERM (not on Windows, which has no SIGTERM). Git would take no key.
  * At the end `alligator dev` runs all of them together: code that does not build leaves the old
- * version running, the repaired one replaces it.
+ * version running, the repaired one replaces it. Then the services call each other, each in another
+ * language, after `alligator allow` and not without it (`new-allow.ts`).
  *
  *   node interop/new.ts [--only rust,ts,go]
  *
@@ -17,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
+import { checkAllow } from "./new-allow.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -199,6 +201,16 @@ for (const [i, r] of results.entries()) {
 	console.log(r.status === "fulfilled" ? r.value : `${langs[i]}  FAILED  ${(r.reason as Error).message}`);
 }
 if (!failed) console.log(await checkDev());
+if (!failed && langs.length > 1) {
+	const services = langs.map((l) => ({ name: `svc-${l}`, lang: l, dir: service(l), settings: settings(l) }));
+	const dev = () => {
+		const child = spawn(alligatorBin, ["dev"], { cwd: project, env, stdio: ["ignore", "pipe", "inherit"] });
+		running.add(child);
+		child.on("exit", () => running.delete(child));
+		return child;
+	};
+	console.log(await checkAllow(services, alligator, dev));
+}
 // what Git would take
 await sh(project, "git", "init", "--quiet");
 await sh(project, "git", "add", "--all");

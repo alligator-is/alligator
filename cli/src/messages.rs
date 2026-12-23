@@ -323,8 +323,8 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     (
         "networkAdded",
-        "{service} im Netz {network} eingetragen: {path}\nPeer-ID: {peer}\nAdressen: {addrs}\n\nEinen Aufrufer erlauben (nach einer Änderung noch einmal):\n  alligator allow <aufrufer> {service} --network {network}",
-        "{service} noted in the network {network}: {path}\npeer ID: {peer}\naddresses: {addrs}\n\nto allow a caller (again after a change):\n  alligator allow <caller> {service} --network {network}",
+        "{service} im Netz {network} eingetragen: {path}\nPeer-ID: {peer}\nAdressen: {addrs}\n\nAufrufe erlauben (nach einer Änderung hier noch einmal):\n  alligator allow <aufrufer> <service> --network {network}",
+        "{service} noted in the network {network}: {path}\npeer ID: {peer}\naddresses: {addrs}\n\nto allow calls (again after a change here):\n  alligator allow <caller> <service> --network {network}",
     ),
     (
         "newCodeAsk",
