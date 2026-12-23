@@ -413,7 +413,6 @@ export const EXAMPLES: Example[] = [
 							'  "appKey": "my-net",',
 							'  "profile": "pq",',
 							'  "listen": ["/ip4/127.0.0.1/tcp/4100"],',
-							'  "announce": ["/ip4/127.0.0.1/tcp/4100"],',
 							'  "roots": [],',
 							'  "mode": "closed",',
 							'  "access": "access.datalog",',
@@ -478,9 +477,17 @@ export const EXAMPLES: Example[] = [
 					"…",
 				),
 			},
+			{ code: [{ terminal: 3, text: "alligator node call echo hello --peer <peer-id-a> --addr 127.0.0.1:4100 --as node-b" }], output: '"hello"' },
 			{
-				code: [{ terminal: 2, text: lines("alligator invite revoke 8dc2…", "alligator invite ls") }],
-				output: lines("invitation 8dc2…: 1 revocation entries, effective at once", "…"),
+				code: [
+					{ terminal: 2, text: lines("alligator invite revoke 8dc2…", "alligator invite ls") },
+					{ terminal: 3, text: "alligator node call echo hello --peer <peer-id-a> --addr 127.0.0.1:4100 --as node-b" },
+				],
+				output: lines(
+					"invitation 8dc2…: 1 revocation entries, effective at once",
+					"…",
+					"error: echo: 502 – connection lost; at the first call usually: not admitted (no valid token for your peer ID, token expired or revoked, root unknown to the node, or a limit of the node)",
+				),
 			},
 		],
 		spec: ["2", "8.12"],

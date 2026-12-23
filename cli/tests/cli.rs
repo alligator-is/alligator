@@ -15,6 +15,7 @@ use alligator::identity::{
 };
 use alligator::invite::{invite_id, invite_sas, invite_sas_text, parse_invite};
 use alligator::issue::decrypt_root_file;
+use alligator::multiaddr::multiaddr_text;
 use alligator::revocations::verify_revocation;
 use alligator::roots::parse_root_id_text;
 use alligator::ticket::parse_ticket;
@@ -1491,6 +1492,11 @@ fn node_call_balance_with_groups() {
         "{}",
         none.err
     );
+    assert!(
+        !none.err.contains("not reachable"),
+        "the reason only: {}",
+        none.err
+    );
     // a root that confirms nothing: --trust-groups-from with another root
     let other = ok(
         dir,
@@ -2440,14 +2446,39 @@ fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
         assert_eq!((r.code, r.last_err()), (1, e), "{extra:?}");
     }
 
-    // a node without a public address and without announce: the invitation has none
+    // a node without a public address and without announce: the invitation carries the
+    // bound listen address (PLANUNG BA8)
     invite_node(dir, "h", "classic", "test", Some(false));
     let h_json = dir.join("h/node.json");
     let mut j: J = serde_json::from_str(&std::fs::read_to_string(&h_json).unwrap()).unwrap();
     j.as_object_mut().unwrap().remove("announce");
     std::fs::write(&h_json, serde_json::to_string_pretty(&j).unwrap()).unwrap();
     let h = start(dir, &["run", "h/node.json"]);
-    h.started();
+    let (_, h_port) = h.started_at();
+    let r = cmd(
+        dir,
+        "en",
+        &["invite", "create", "h/node.json", "--group", "chat"],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(!r.err.contains("contains no address"), "{}", r.err);
+    let addrs = parse_invite(r.out.lines().next().unwrap()).unwrap().addrs;
+    let listen = format!("/ip4/127.0.0.1/tcp/{h_port}");
+    assert_eq!(
+        addrs
+            .iter()
+            .map(|a| multiaddr_text(a).unwrap())
+            .collect::<Vec<_>>(),
+        [listen]
+    );
+    drop(h);
+
+    // only local transport, no TCP: the invitation has no address
+    j["listen"] = serde_json::json!([]);
+    std::fs::write(&h_json, serde_json::to_string_pretty(&j).unwrap()).unwrap();
+    let h = start(dir, &["run", "h/node.json"]);
+    assert!(h.line().starts_with("node running: "));
+    assert!(h.line().starts_with("  local        "));
     let r = cmd(
         dir,
         "en",
@@ -2501,7 +2532,7 @@ fn invite_confirm_live_with_comparison_number() {
     invite_node(dir, "b", "classic", "test", None);
     invite_node(dir, "c", "classic", "test", None);
     let a = start(dir, &["run", "a/node.json"]);
-    a.started();
+    let (a_peer, a_port) = a.started_at();
     let (text, id) = create_invite(
         dir,
         &[
@@ -2520,6 +2551,28 @@ fn invite_confirm_live_with_comparison_number() {
         1,
         "invite.confirm applies"
     );
+    let accept = |node: &'static str| {
+        let (dir, text) = (dir.to_path_buf(), text.clone());
+        std::thread::spawn(move || cmd(&dir, "en", &["invite", "accept", &text, node]))
+    };
+
+    // B redeems before `invite confirm` starts: the waiting redemption comes first (BA8)
+    let b_peer = node_peer(&dir.join("b"), Profile::Classic);
+    let sas = sas_of(&text, &b_peer);
+    let b = accept("b/node.json");
+    let pending = [
+        "node",
+        "call",
+        "admin.invites.pending",
+        "false",
+        "--node",
+        "a/node.json",
+    ];
+    let waiting = (0..100).any(|_| {
+        std::thread::sleep(Duration::from_millis(100));
+        cmd(dir, "en", &pending).out.contains("Ben")
+    });
+    assert!(waiting, "B waits for a confirmation");
     let mut c = command(
         dir,
         "en",
@@ -2529,15 +2582,8 @@ fn invite_confirm_live_with_comparison_number() {
     c.stdin(Stdio::piped());
     let mut confirm = spawn_running(c);
     let mut input = confirm.child.stdin.take().unwrap();
-    let accept = |node: &'static str| {
-        let (dir, text) = (dir.to_path_buf(), text.clone());
-        std::thread::spawn(move || cmd(&dir, "en", &["invite", "accept", &text, node]))
-    };
 
     // B: the same number on both sides, then yes
-    let b_peer = node_peer(&dir.join("b"), Profile::Classic);
-    let sas = sas_of(&text, &b_peer);
-    let b = accept("b/node.json");
     assert_eq!(
         confirm.line(),
         format!(
@@ -2557,6 +2603,34 @@ fn invite_confirm_live_with_comparison_number() {
     );
     assert_eq!(accepted(&r.out, "comparison"), sas);
     assert_eq!(accepted(&r.out, "groups"), "chat");
+
+    // B calls A as itself with its held token, over the network (BA8)
+    let addr = format!("127.0.0.1:{a_port}");
+    let as_b = ["node", "call", "$ping", "--peer", &a_peer, "--addr", &addr];
+    let r = cmd(dir, "en", &as_b);
+    assert_eq!(r.code, 1, "without --as and --token: no way to call");
+    let r = cmd(dir, "en", &[&as_b[..], &["--as", "b"]].concat());
+    assert_eq!((r.code, r.out.trim()), (0, "null"), "{}", r.err);
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "node",
+            "call",
+            "$ping",
+            "--node",
+            "a/node.json",
+            "--as",
+            "b",
+        ],
+    );
+    assert_eq!(
+        (r.code, r.last_err()),
+        (
+            1,
+            "error: --as only works over the network: give the target with --peer <peer-id|ticket>"
+        )
+    );
 
     // C: an answer that is none asks again, then no
     let c_peer = node_peer(&dir.join("c"), Profile::Classic);

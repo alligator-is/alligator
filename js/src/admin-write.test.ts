@@ -167,6 +167,12 @@ test("changes take effect immediately and persist after restart", async (t) => {
 	assert.deepEqual(cfg.roots, [rootIdText(root.rootId), rootIdText(root9.rootId)]);
 	assert.equal(cfg.access, "access.datalog");
 	assert.equal(cfg.adminRemote, true);
+	// invite like limits: the given keys change, the others stay (PLANUNG BA8)
+	assert.equal(await invokeName(admin, "admin.config.set", [{ invite: { groups: ["friends"] } }]), null);
+	assert.equal(await invokeName(admin, "admin.config.set", [{ invite: { confirm: true } }]), null);
+	assert.equal(await code(admin, "admin.config.set", [{ invite: { groups: "friends" } }]), CODE.badRequest);
+	const inv = ((await invokeName(admin, "admin.config.get", [])) as { [k: string]: Value }).invite as { [k: string]: Value };
+	assert.deepEqual([inv.groups, inv.confirm], [["friends"], true]);
 
 	// Restart: everything still there
 	s.stop();

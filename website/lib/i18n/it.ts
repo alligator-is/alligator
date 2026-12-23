@@ -376,7 +376,7 @@ export const it: Dict = {
 					},
 					{
 						title: "Attivare gli inviti",
-						text: "Modifica `node-a/node.json`: `invite.groups` elenca i gruppi che un invito può dare. `announce` indica l’indirizzo che entra nell’invito; in una LAN l’indirizzo LAN, su 127.0.0.1 questo.",
+						text: "Modifica `node-a/node.json`: `invite.groups` elenca i gruppi che un invito può dare. L’invito contiene l’indirizzo di ascolto; `announce` serve solo se altri raggiungono il nodo con un altro indirizzo. Su un nodo in esecuzione: `alligator node config set invite.groups='[\"friends\"]'`, poi riavvialo.",
 					},
 					{
 						title: "Un metodo e il diritto del gruppo",
@@ -403,7 +403,8 @@ export const it: Dict = {
 				],
 				test: [
 					{ title: "Elencare gli inviti", text: "Premi Ctrl+C nel terminale 2 per terminare `invite confirm`. L’elenco mostra chi ha riscattato l’invito." },
-					{ title: "Revocarlo", text: "Il token del nodo B smette subito di funzionare." },
+					{ title: "Chiamare il nodo A come nodo B", text: "Nel terminale 3: `--as node-b` chiama con l’identità del nodo B e il token in `node-b/held/`. L’ID peer del nodo A è quello dopo `from` più sopra." },
+					{ title: "Revocarlo", text: "Il token del nodo B smette subito di funzionare: la stessa chiamata dal terminale 3 ora fallisce." },
 				],
 			},
 			"load-balancing": {

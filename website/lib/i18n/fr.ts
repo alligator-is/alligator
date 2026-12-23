@@ -376,7 +376,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Activer les invitations",
-						text: "Modifiez `node-a/node.json` : `invite.groups` liste les groupes qu’une invitation peut donner. `announce` indique l’adresse qui entre dans l’invitation ; sur un réseau local, l’adresse locale, sur 127.0.0.1 celle-ci.",
+						text: "Modifiez `node-a/node.json` : `invite.groups` liste les groupes qu’une invitation peut donner. L’invitation contient l’adresse d’écoute ; `announce` n’est utile que si d’autres joignent le nœud par une autre adresse. Sur un nœud en marche : `alligator node config set invite.groups='[\"friends\"]'`, puis redémarrez-le.",
 					},
 					{
 						title: "Une méthode et le droit du groupe",
@@ -403,7 +403,8 @@ export const fr: Dict = {
 				],
 				test: [
 					{ title: "Lister les invitations", text: "Appuyez sur Ctrl+C dans le terminal 2 pour terminer `invite confirm`. La liste montre qui a utilisé l’invitation." },
-					{ title: "La révoquer", text: "Le jeton du nœud B cesse de fonctionner immédiatement." },
+					{ title: "Appeler le nœud A en tant que nœud B", text: "Dans le terminal 3 : `--as node-b` appelle avec l’identité du nœud B et le jeton de `node-b/held/`. L’ID de pair du nœud A est celui qui suit `from` plus haut." },
+					{ title: "La révoquer", text: "Le jeton du nœud B cesse de fonctionner immédiatement : le même appel depuis le terminal 3 échoue désormais." },
 				],
 			},
 			"load-balancing": {

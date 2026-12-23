@@ -229,6 +229,16 @@ func TestAdminWritePersists(t *testing.T) {
 		!reflect.DeepEqual(cfg["roots"], []any{RootIDText(rootID), RootIDText(root9)}) {
 		t.Fatal(cfg)
 	}
+	// invite like limits: the given keys change, the others stay (PLANUNG BA8)
+	must(t, admin, "admin.config.set", map[any]any{"invite": map[any]any{"groups": []any{"friends"}}})
+	must(t, admin, "admin.config.set", map[any]any{"invite": map[any]any{"confirm": true}})
+	if c := callCode(admin, "admin.config.set", map[any]any{"invite": map[any]any{"groups": "friends"}}); c != CodeBadRequest {
+		t.Fatal(c)
+	}
+	inv := must(t, admin, "admin.config.get").(map[any]any)["invite"].(map[any]any)
+	if !reflect.DeepEqual(inv["groups"], []any{"friends"}) || inv["confirm"] != true {
+		t.Fatal(inv)
+	}
 
 	// restart
 	w.stop()

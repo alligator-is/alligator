@@ -374,7 +374,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Einladungen einschalten",
-						text: "Bearbeite `node-a/node.json`: `invite.groups` nennt die Gruppen, die eine Einladung vergeben darf. `announce` nennt die Adresse, die in die Einladung kommt; im LAN die LAN-Adresse, auf 127.0.0.1 diese hier.",
+						text: "Bearbeite `node-a/node.json`: `invite.groups` nennt die Gruppen, die eine Einladung vergeben darf. Die Einladung enthält die Listen-Adresse; `announce` braucht es nur, wenn andere den Knoten unter einer anderen Adresse erreichen. Bei einem laufenden Knoten: `alligator node config set invite.groups='[\"friends\"]'`, dann neu starten.",
 					},
 					{
 						title: "Eine Methode und das Recht der Gruppe",
@@ -401,7 +401,8 @@ export const de: Dict = {
 				],
 				test: [
 					{ title: "Die Einladungen auflisten", text: "Drücke Strg+C in Terminal 2, um `invite confirm` zu beenden. Die Liste zeigt, wer die Einladung eingelöst hat." },
-					{ title: "Sie widerrufen", text: "Das Token von Knoten B gilt sofort nicht mehr." },
+					{ title: "Knoten A als Knoten B aufrufen", text: "In Terminal 3: `--as node-b` ruft mit der Identität von Knoten B und dem Token aus `node-b/held/`. Die Peer-ID von Knoten A steht oben nach `from`." },
+					{ title: "Sie widerrufen", text: "Das Token von Knoten B gilt sofort nicht mehr: Derselbe Aufruf aus Terminal 3 scheitert jetzt." },
 				],
 			},
 			"load-balancing": {

@@ -3,8 +3,11 @@ package alligator
 // Creating invitations (EL5–EL7). Part of invites.go.
 
 import (
+	"bytes"
 	"crypto/rand"
+	"fmt"
 	"io"
+	"net/netip"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -131,7 +134,8 @@ func InviteInfo(r InviteRecord) map[string]any {
 
 // InviteCandidates are the addresses for a new invitation in this order (EL7): with
 // reachability private or unknown first the relays with a held reservation, then the
-// addresses of the own record.
+// addresses of the own record, then the bound listen addresses without 0.0.0.0 and ::
+// (PLANUNG BA8; a node on a LAN or on 127.0.0.1 without announce has no other).
 func (s *AdminState) InviteCandidates() [][]byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -143,5 +147,30 @@ func (s *AdminState) InviteCandidates() [][]byte {
 			}
 		}
 	}
-	return append(out, s.addrs...)
+	out = append(out, s.addrs...)
+	for _, a := range s.listen {
+		if !slices.ContainsFunc(out, func(x []byte) bool { return bytes.Equal(x, a) }) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// ListenMultiaddrs: bound TCP addresses as multiaddrs, without 0.0.0.0 and :: (for
+// invitations, PLANUNG BA8).
+func ListenMultiaddrs(bound []netip.AddrPort) [][]byte {
+	var out [][]byte
+	for _, a := range bound {
+		if a.Addr().IsUnspecified() {
+			continue
+		}
+		p := "ip4"
+		if a.Addr().Is6() {
+			p = "ip6"
+		}
+		if b, err := ParseMultiaddr(fmt.Sprintf("/%s/%s/tcp/%d", p, a.Addr(), a.Port())); err == nil {
+			out = append(out, b)
+		}
+	}
+	return out
 }

@@ -643,6 +643,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 ports.push(a.port());
             }
         }
+        *admin.listen.lock().unwrap() = crate::invites::listen_multiaddrs(&bound);
         let base = announce(&setup.lookup);
         *admin.reach.lock().unwrap() = (crate::reach::REACH_UNKNOWN, base.clone());
         let record = Arc::new(crate::run_reach::Record {

@@ -58,6 +58,8 @@ export type AdminState = {
 	watchers: Set<(r: PeerRecord, end?: number) => void>;
 	/** reachability (13.2, E5) and the addresses of the own record */
 	reach: { state: string; addrs: Uint8Array[] };
+	/** the bound TCP addresses without 0.0.0.0 and ::, for invitations (PLANUNG BA8) */
+	listen: Uint8Array[];
 	/** relays from `"relay": {"use"}` and whether the reservation holds (PLANUNG U8) */
 	relays: { address: string; reserved: boolean }[];
 	/** Groups of the own tokens, valid against the own roots (PLANUNG 4e.6); in admin.status. */
@@ -75,7 +77,7 @@ export type AdminState = {
  */
 export function createAdmin(o: { peerId: Uint8Array; profile: Profile; level: number; audit?: AuditLog; now?: () => number }): AdminState {
 	const now = o.now ?? Date.now;
-	return { peerId: o.peerId, profile: o.profile, level: o.level, started: now(), now, audit: o.audit, conns: new Map(), watchers: new Set(), reach: { state: "unknown", addrs: [] }, relays: [] };
+	return { peerId: o.peerId, profile: o.profile, level: o.level, started: now(), now, audit: o.audit, conns: new Map(), watchers: new Set(), reach: { state: "unknown", addrs: [] }, listen: [], relays: [] };
 }
 
 /** Address `ip:port` (IPv6 in brackets), IP in the form from 9.3; without a port (unknown
@@ -273,6 +275,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 				metadata: { t: "uint", opt: true },
 				adminRemote: { t: "bool", opt: true },
 				trustGroupsFrom: { t: "union", elems: [{ t: "array", items: { t: "str" } }, { t: "null" }], opt: true },
+				invite: { t: "map", opt: true },
 			},
 		}),
 		result: NULL,
@@ -365,7 +368,7 @@ export const ADMIN_WRITE_IDS = {
 } as const;
 
 /** Keys that `admin.config.set` may change; roots and groups have their own methods. */
-export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom"];
+export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom", "invite"];
 
 const bad = (msg: string) => callError(CODE.badRequest, msg);
 
@@ -732,9 +735,10 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				for (const k of Object.keys(set)) if (!CONFIG_SET_KEYS.includes(k)) throw bad(`"${k}" cannot be changed here`);
 				const cfg = updateNodeJson(n.path, (raw) => {
 					for (const [k, v] of Object.entries(set)) {
-						if (k === "limits" && v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array)) {
-							const old = raw.limits !== null && typeof raw.limits === "object" ? (raw.limits as Record<string, unknown>) : {};
-							raw.limits = { ...old, ...jsonOf(v) as Record<string, unknown> };
+						// limits and invite: the given keys change, the others stay (invite since BA8)
+						if ((k === "limits" || k === "invite") && v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array)) {
+							const old = raw[k] !== null && typeof raw[k] === "object" ? (raw[k] as Record<string, unknown>) : {};
+							raw[k] = { ...old, ...jsonOf(v) as Record<string, unknown> };
 						} else raw[k] = jsonOf(v);
 					}
 				});

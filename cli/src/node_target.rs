@@ -5,12 +5,14 @@ use alligator::admin_client::{
     AdminAddr, AdminTarget, ConnectError, connect_admin_with, not_running_text, parse_network_addr,
 };
 use alligator::authorizer::TokenBundle;
-use alligator::config::load_node_config;
+use alligator::config::{LoadedNode, load_node_config};
 use alligator::identity::{
     PeerId, Profile, create_identity, parse_peer_id_text, peer_id_profile, peer_id_text,
 };
+use alligator::invites::held_for_in;
 use alligator::local::config_local_path;
 use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
+use alligator::node::{held_dir, load_held};
 use alligator::roots::parse_token_text;
 use alligator::rpc::RpcConn;
 use alligator::ticket::{TICKET_PREFIX, parse_ticket};
@@ -223,7 +225,9 @@ pub(crate) fn network_target(a: &Args, io: &Io) -> R<Option<Target>> {
     let (id, from_ticket) = peer_arg(&given, io)?;
     let addr = one(a, "addr")?.or_else(|| (!from_ticket.is_empty()).then(|| from_ticket.join(",")));
     let tokens = many(a, "token");
-    let Some(addr) = addr.filter(|_| !tokens.is_empty()) else {
+    let node = as_node(a, io)?;
+    // with --as the node's held tokens count instead of --token (PLANUNG BA8)
+    let Some(addr) = addr.filter(|_| !tokens.is_empty() || node.is_some()) else {
         return Err(fail("networkArgs", p!()));
     };
     if addr.starts_with('/') {
@@ -232,7 +236,11 @@ pub(crate) fn network_target(a: &Args, io: &Io) -> R<Option<Target>> {
             parse_multiaddr(m).map_err(text)?;
         }
     }
-    let app_key = one(a, "app-key")?.ok_or_else(|| fail("appKeyMissing", p!()))?;
+    let app_key = match (one(a, "app-key")?, &node) {
+        (Some(k), _) => k,
+        (None, Some(n)) => n.config.app_key.clone(),
+        (None, None) => return Err(fail("appKeyMissing", p!())),
+    };
     let profile = match one(a, "profile")?.as_deref() {
         None => peer_id_profile(&id),
         Some("pq") => Profile::Pq,
@@ -246,6 +254,21 @@ pub(crate) fn network_target(a: &Args, io: &Io) -> R<Option<Target>> {
         app_key,
         profile,
     }))
+}
+
+/// The node of `--as <node.json|folder>` (PLANUNG BA8): over the network the command calls
+/// with its identity and its held tokens (`held/`, those for the target first, like the node
+/// itself), e.g. as an invited node; `None` without `--as`.
+fn as_node(a: &Args, io: &Io) -> R<Option<LoadedNode>> {
+    let Some(given) = one(a, "as")? else {
+        return Ok(None);
+    };
+    let file = if io.path(&given).is_dir() {
+        io.path(&given).join(DEFAULT_NODE)
+    } else {
+        io.path(&given)
+    };
+    load_node_config(&file).map(Some).map_err(text)
 }
 
 /// The target from the options, else the remembered one (`--target`, `admin.target.json`);
@@ -294,6 +317,7 @@ pub(crate) async fn open_with(
     access: Option<std::sync::Arc<alligator::access::Access>>,
 ) -> R<RpcConn> {
     let (seed, tokens): ([u8; 32], Vec<TokenBundle>) = match t {
+        Target::Local { .. } if one(a, "as")?.is_some() => return Err(fail("asNetworkOnly", p!())),
         Target::Local { .. } => {
             let own = io.path(&one(a, "identity")?.unwrap_or(DEFAULT_IDENTITY.into()));
             let seed = if own.exists() {
@@ -303,13 +327,21 @@ pub(crate) async fn open_with(
             };
             (seed, vec![])
         }
-        Target::Network { tokens, .. } => {
-            let seed = identity_seed(a, io, false)?;
+        Target::Network { tokens, peer, .. } => {
             let mut out = Vec::new();
             for f in tokens {
                 let s = std::fs::read_to_string(io.path(f)).map_err(text)?;
                 out.push(parse_token_text(&s).ok_or_else(|| text("invalid token file"))?);
             }
+            let seed = match as_node(a, io)? {
+                Some(n) => {
+                    let to = parse_peer_id_text(peer).map_err(text)?;
+                    let held = load_held(&held_dir(&n.path)).map_err(text)?;
+                    out.extend(held_for_in(&n.path, &held, &to));
+                    n.seed
+                }
+                None => identity_seed(a, io, false)?,
+            };
             (seed, out)
         }
     };

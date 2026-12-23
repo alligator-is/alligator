@@ -56,6 +56,8 @@ pub fn parse_value(s: &str) -> R<Value> {
 pub(crate) fn call_failed(m: &str, e: CallError) -> Fail {
     let tail = e.message.map(|x| format!(" {x}")).unwrap_or_default();
     let key = match e.code {
+        // the distributed call names its reason itself ("no provider for … fits")
+        503 if !tail.is_empty() => return text(format!("{m}: 503{tail}")),
         403 => "code403",
         404 => "code404",
         429 => "code429",

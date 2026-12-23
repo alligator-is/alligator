@@ -172,7 +172,9 @@ pub fn invite_info(r: &InviteRecord) -> Value {
 }
 
 /// Addresses for a new invitation in this order (EL7): with reachability private or unknown
-/// first the relays with a held reservation, then the addresses of the own record.
+/// first the relays with a held reservation, then the addresses of the own record, then the
+/// bound listen addresses without 0.0.0.0 and :: (PLANUNG BA8; a node on a LAN or on
+/// 127.0.0.1 without `announce` has no other).
 pub fn invite_candidates(s: &AdminState) -> Vec<Vec<u8>> {
     let (state, addrs) = s.reach.lock().unwrap().clone();
     let mut out = Vec::new();
@@ -184,5 +186,22 @@ pub fn invite_candidates(s: &AdminState) -> Vec<Vec<u8>> {
         }
     }
     out.extend(addrs);
+    for a in s.listen.lock().unwrap().iter() {
+        if !out.contains(a) {
+            out.push(a.clone());
+        }
+    }
     out
+}
+
+/// Bound TCP addresses as multiaddrs, without 0.0.0.0 and :: (for invitations, PLANUNG BA8).
+pub fn listen_multiaddrs(bound: &[std::net::SocketAddr]) -> Vec<Vec<u8>> {
+    bound
+        .iter()
+        .filter(|a| !a.ip().is_unspecified())
+        .filter_map(|a| {
+            let p = if a.is_ipv4() { "ip4" } else { "ip6" };
+            parse_multiaddr(&format!("/{p}/{}/tcp/{}", a.ip(), a.port())).ok()
+        })
+        .collect()
 }

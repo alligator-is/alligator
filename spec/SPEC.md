@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.105)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.106)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -316,8 +316,10 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - **Erstellen** (`admin.invites.create`, 11.1): Der Knoten prüft die Eingaben, zieht
     den Code, legt den Datensatz an und gibt den Text zurück; danach ist der Code nicht
     mehr abrufbar. Adressen: bei Erreichbarkeit `private` oder `unknown` (13.2) zuerst die
-    Relays mit gehaltener Reservierung (13.3), dann die Adressen des eigenen Records, so
-    viele wie in 300 Zeichen passen. `device` setzt auch `mutual`; mit `net` oder `device`
+    Relays mit gehaltener Reservierung (13.3), dann die Adressen des eigenen Records, dann
+    die gebundenen Listen-Adressen außer `0.0.0.0` und `::` (seit 0.106; ein Knoten im LAN
+    oder auf 127.0.0.1 ohne `announce` hat sonst keine), ohne doppelte, so viele wie in
+    300 Zeichen passen. `device` setzt auch `mutual`; mit `net` oder `device`
     steht der `appKey` darin.
   - **Datensatz** `invites/<id>` (`invite-record`, Anhang C): `code-hash`, Gruppen,
     übrige Nutzungen, `expires`, `valid-s`, `flags`, `anywhere`, Zeit der Erstellung,
@@ -2304,6 +2306,11 @@ node …`, informativ):
   feste ID (7.3). Die Tabelle von `--candidates` hat ausgerichtete Spalten und gekürzte
   Peer-IDs (6 Zeichen … 6 Zeichen, wie die App). Beschreibungen eingebauter Methoden
   (`desc` in `$describe`) nennen keine Nummern aus PLANUNG.
+- **Als ein Knoten aufrufen** (seit 0.106): `--as <node.json|ordner>` nimmt über das Netz
+  (`--peer`) die Identität dieses Knotens und seine Tokens aus `held/`, die für das Ziel
+  zuerst (wie der Knoten selbst, EL26), statt `admin.seed` und `--token`; der `appKey`
+  kommt aus seiner `node.json`. So ruft man z. B. als eingeladener Knoten. Lokal gilt
+  `--as` nicht. `node config set invite.groups='["g"]'` schaltet Einladungen ein.
 - **Abbrechen** (seit 0.105): Strg+C während `node call` (auch mit `--balance`) bricht den
   Aufruf mit CANCEL ab (ERROR 499, 6.1), schließt die Verbindung geordnet und meldet
   das; ein zweites Strg+C beendet den Befehl sofort.
@@ -2362,8 +2369,10 @@ der Authorizer prüft sie nach Abschnitt 8. Ein Admin bekommt Zugriff z. B. mit
 Admin-Methode `desc`, `args`, bei Streams `item`, und `result` (7.2); die Schemas stehen
 in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben Bytes.
 `admin.config.set` nimmt ein `struct` mit `mode` (`open`/`closed`), `listen`, `limits`
-(Map mit `uint`), `metadata` (`uint`, 0–2), `adminRemote` und `trustGroupsFrom` (Liste
-von Root-IDs oder `null`, 0.95); jeder andere Schlüssel ist `unknown`.
+(Map mit `uint`), `metadata` (`uint`, 0–2), `adminRemote`, `trustGroupsFrom` (Liste
+von Root-IDs oder `null`, 0.95) und `invite` (Map, seit 0.106); jeder andere Schlüssel ist
+`unknown`. `limits` und `invite` ändern nur die angegebenen Schlüssel, die übrigen bleiben;
+geprüft wird die ganze `node.json` danach (11.4).
 
 | Methode | kind | Argumente | Ergebnis bzw. Items |
 |---|---|---|---|
@@ -5177,6 +5186,17 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.105 → 0.106 (Einladungen im Befehl, PLANUNG BA8)
+
+- **2**: Die Adressen einer neuen Einladung enthalten nach denen des Records die
+  gebundenen Listen-Adressen außer `0.0.0.0` und `::`, ohne doppelte; ein Knoten auf
+  127.0.0.1 oder im LAN braucht dafür kein `announce` mehr. In TS, Go und Rust gleich
+  (`listenMultiaddrs` / `ListenMultiaddrs` / `listen_multiaddrs`, Test je Sprache).
+- **11.1**: `admin.config.set` nimmt `invite` (Map); wie bei `limits` ändern sich nur die
+  angegebenen Schlüssel. Schema in `vectors/schema.json` und allen drei Sprachen.
+- **11**: `node call … --peer … --as <node.json>` ruft mit Identität und gehaltenen
+  Tokens dieses Knotens.
 
 ### 0.104 → 0.105 (Engines und Abbruch im Befehl, PLANUNG BA5, BA6, BA9)
 

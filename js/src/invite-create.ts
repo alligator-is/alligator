@@ -25,6 +25,7 @@ import {
 	MAX_INVITE_USES,
 } from "./invite.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
+import { equalBytes } from "./bytes.ts";
 import { bad, type InviteRecord, inviteRecordId, saveInviteRecord } from "./invite-records.ts";
 import { ownDevices } from "./invite-devices.ts";
 
@@ -124,7 +125,9 @@ export function inviteInfo(r: InviteRecord): Value {
 
 /**
  * Addresses for a new invitation in this order (EL7): with reachability private or unknown
- * first the relays with a held reservation, then the addresses of the own record.
+ * first the relays with a held reservation, then the addresses of the own record, then the
+ * bound listen addresses without 0.0.0.0 and :: (PLANUNG BA8; a node on a LAN or on
+ * 127.0.0.1 without `announce` has no other).
  */
 export function inviteCandidates(s: AdminState): Uint8Array[] {
 	const out: Uint8Array[] = [];
@@ -138,5 +141,14 @@ export function inviteCandidates(s: AdminState): Uint8Array[] {
 			}
 		}
 	}
-	return [...out, ...s.reach.addrs];
+	out.push(...s.reach.addrs);
+	for (const a of s.listen) if (!out.some((x) => equalBytes(x, a))) out.push(a);
+	return out;
+}
+
+/** Bound TCP addresses as multiaddrs, without 0.0.0.0 and :: (for invitations, PLANUNG BA8). */
+export function listenMultiaddrs(bound: { host: string; port: number }[]): Uint8Array[] {
+	return bound
+		.filter((a) => a.host !== "0.0.0.0" && a.host !== "::")
+		.map((a) => parseMultiaddr(`/${a.host.includes(":") ? "ip6" : "ip4"}/${a.host}/tcp/${a.port}`));
 }

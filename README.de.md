@@ -531,3 +531,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   weiter, auch `console.log` aus Modulen, sagt nach 15 s ohne Start-Zeile, worauf es wartet,
   nennt im Starttext die Herkunft der Methoden und meldet „Knoten beendet“ bei Strg+C.
   Strg+C bei `node call` sendet CANCEL (499); ein zweites beendet sofort. SPEC 0.105.
+- Einladungen im Befehl (BA8): Einladungen enthalten die Listen-Adressen (außer 0.0.0.0 und
+  ::), ein Knoten auf 127.0.0.1 oder im LAN braucht kein `announce` mehr. `node config set
+  invite.groups=…` schaltet Einladungen ein. `node call --as <node.json>` ruft über das Netz
+  als dieser Knoten mit seinen gehaltenen Tokens, z. B. als eingeladener Knoten. SPEC 0.106.

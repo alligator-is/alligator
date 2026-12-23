@@ -16,7 +16,7 @@ import { createRoot, type IssuedToken, issueTokenCode, type Root } from "./roots
 import type { Profile } from "./identity.ts";
 import { isName } from "./invite-records.ts";
 export { type InviteRedemption, type InviteRecord, inviteRecordId, encodeInviteRecord, decodeInviteRecord, saveInviteRecord, loadInviteRecords, inviteRecordDone } from "./invite-records.ts";
-export { type InviteCreate, createInvite, inviteInfo, inviteCandidates } from "./invite-create.ts";
+export { type InviteCreate, createInvite, inviteInfo, inviteCandidates, listenMultiaddrs } from "./invite-create.ts";
 export { ADMIN_INVITE_IDS, adminInviteMethods } from "./invite-admin.ts";
 export { INVITE_LIMITS, INVITE_REFUSED, INVITE_TOO_MANY, type InviteBack, inviteArgs, type InviteHookOptions, createInviteHook, revokeRedemptions, storeInviteRecord, inviteRedemptionsOf, forgetInviteRedemptions } from "./invite-redeem.ts";
 export { INVITE_CONFIRM_MS, type InvitePending, type InviteWaiting, createInviteWaiting, invitePendingValue, confirmInvite } from "./invite-confirm.ts";

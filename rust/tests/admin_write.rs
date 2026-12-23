@@ -426,6 +426,32 @@ async fn changes_take_effect_immediately_and_persist() {
             t(&root_id_text(&root_id(&ROOT9)))
         ])
     );
+    // invite like limits: the given keys change, the others stay (PLANUNG BA8)
+    let friends = arr(vec![t("friends")]);
+    must(
+        &admin,
+        "admin.config.set",
+        vec![map("invite", map("groups", friends.clone()))],
+    )
+    .await;
+    must(
+        &admin,
+        "admin.config.set",
+        vec![map("invite", map("confirm", Value::Bool(true)))],
+    )
+    .await;
+    assert_eq!(
+        code(
+            &admin,
+            "admin.config.set",
+            vec![map("invite", map("groups", t("friends")))]
+        )
+        .await,
+        CODE_BAD_REQUEST
+    );
+    let cfg = must(&admin, "admin.config.get", vec![]).await;
+    assert_eq!(get(get(&cfg, "invite"), "groups"), &friends);
+    assert_eq!(get(get(&cfg, "invite"), "confirm"), &Value::Bool(true));
 
     // Restart
     n.task.abort();

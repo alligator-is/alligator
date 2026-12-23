@@ -39,6 +39,7 @@ const FLAGS: &[&str] = &[
 /// Options with a value; anything else is an error (no silently ignored typos).
 const OPTIONS: &[&str] = &[
     "addr",
+    "as",
     "app-key",
     "block",
     "dir",

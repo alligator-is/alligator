@@ -374,7 +374,7 @@ export const en = {
 					},
 					{
 						title: "Switch on invitations",
-						text: "Edit `node-a/node.json`: `invite.groups` lists the groups an invitation may give. `announce` names the address that goes into the invitation; on a LAN use the LAN address, on 127.0.0.1 it is this one.",
+						text: "Edit `node-a/node.json`: `invite.groups` lists the groups an invitation may give. The invitation carries the listen address; `announce` is needed only if others reach the node under another address. On a running node: `alligator node config set invite.groups='[\"friends\"]'`, then restart it.",
 					},
 					{
 						title: "A method and the group's right",
@@ -401,7 +401,8 @@ export const en = {
 				],
 				test: [
 					{ title: "List the invitations", text: "Press Ctrl+C in Terminal 2 to end `invite confirm`. The list shows who redeemed the invitation." },
-					{ title: "Revoke it", text: "The token of node B stops working at once." },
+					{ title: "Call node A as node B", text: "In Terminal 3: `--as node-b` calls with the identity of node B and the token in `node-b/held/`. The peer ID of node A is the one after `from` above." },
+					{ title: "Revoke it", text: "The token of node B stops working at once: the same call from Terminal 3 now fails." },
 				],
 			},
 			"load-balancing": {
