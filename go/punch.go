@@ -330,7 +330,7 @@ func (p *punchCtx) refreshObserved(ctx context.Context) {
 	var ips []netip.Addr
 	asked := 0
 	for _, c := range conns {
-		if _, ok := tcpRemote(c); !ok || asked >= 3 {
+		if _, ok := tcpRemote(c); !ok || ProbeConn(c) || asked >= 3 {
 			continue
 		}
 		asked++
@@ -473,9 +473,7 @@ func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerI
 					}
 				}
 			}()
-			conn := ServeRPC(sc, n.svc, rpc)
-			trackRunConnDir(n, conn, "out")
-			return conn
+			return adoptConn(n, sc, rpc)
 		case <-actx.Done():
 			return nil
 		}

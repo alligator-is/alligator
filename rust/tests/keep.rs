@@ -266,6 +266,35 @@ async fn kept_connection_is_back_after_the_other_side_restarts() {
     assert_eq!(r, text("back"));
 }
 
+/// A kept peer that takes every connection for a duplicate is dialed once a second, not
+/// without pause (4f.8).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kept_peer_that_refuses_as_duplicate_is_dialed_with_a_pause() {
+    let a = node("dup-a", 2, json!({}), RunOptions::default()).await;
+    let b = node(
+        "dup-b",
+        3,
+        json!({"connect": {"keep": [ticket(&a.n)]}}),
+        RunOptions {
+            random: Some(Arc::new(|| 0.5)),
+            ..Default::default()
+        },
+    )
+    .await;
+    let mut refused = 0;
+    let end = Instant::now() + Duration::from_millis(2500);
+    while Instant::now() < end {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        let c = live(&a.n, &b.n.peer_id);
+        if held(c.clone()) {
+            goaway_rpc(&c.unwrap(), GOAWAY_DUPLICATE, DEFAULT_DRAIN_GRACE, None);
+            refused += 1;
+        }
+    }
+    assert!((2..=4).contains(&refused), "{refused} connections in 2.5 s");
+    until("back", 8000, || held(live(&a.n, &b.n.peer_id))).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hold_limits_and_goaway() {
     let a = node(

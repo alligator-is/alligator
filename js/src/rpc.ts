@@ -11,6 +11,7 @@ import { CODE, newCallState } from "./callstate.ts";
 import { tokenRef, type TokenBundle } from "./token.ts";
 import type { Access } from "./access.ts";
 import { toHex } from "./bytes.ts";
+import { monotonicNow } from "./clock.ts";
 import type { RevocationStore } from "./revocations.ts";
 import type { AuditLog } from "./audit.ts";
 import type { Lookup, LookupConn } from "./lookup.ts";
@@ -156,6 +157,10 @@ export type RpcConn = {
 	done: Promise<void>;
 	setDone: () => void;
 	last: number;
+	/** when it was set up (monotonic, ms; for 5.2) */
+	opened: number;
+	/** roots (hex) the other side does not know, with the time of its answer (monotonic, ms; 8.8) */
+	unknownRoots: Map<string, number>;
 	/** last received message (for `$ping`, LB2) */
 	lastRecv: number;
 	/** ID of the `$ping` under way; it takes no slot under maxOutbound */
@@ -249,6 +254,8 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		away: new Promise((r) => (setAway = r)),
 		setAway: () => setAway(),
 		last: Date.now(),
+		opened: monotonicNow(),
+		unknownRoots: new Map(),
 		lastRecv: Date.now(),
 		pingAfterMs: cfg.pingAfterMs ?? DEFAULT_PING_AFTER_MS,
 		pingTimeoutMs: cfg.pingTimeoutMs || DEFAULT_PING_TIMEOUT_MS,

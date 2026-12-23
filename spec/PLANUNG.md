@@ -4067,7 +4067,7 @@ Sonst sind die drei gleich gebaut, darum planen die Schritte unten alle drei zug
 | VM3 | Ablauf bei Bedarf | (1) Bevorzugte offene Verbindung im Pool, auch über ein Relay: sofort. (2) Läuft schon ein Aufbau zu diesem Peer: auf ihn warten (ein Aufbau je Peer). (3) Läuft eine Wartezeit (VM8) und gibt es keine neuen Hinweise: sofort Fehler `backoff` mit Restzeit, ohne Netzverkehr. (4) Adressen sammeln (VM4) und zugleich wählen (VM5). (5) Gewinnt ein Relay-Weg: Hole Punching im Hintergrund (VM7). Frist für den ganzen Aufbau 15 s, mit `timeoutMs` je Aufruf änderbar (VM-F9). |
 | VM4 | Quellen | In dieser Reihenfolge gestartet, ohne aufeinander zu warten: Hinweise der Anwendung (`addrs`), Adressbuch (gültige Records, 2), mDNS (nur mit `ask`, VM22; Frage nach 2, gibt nach 3 s auf), pkarr (nur mit Relays in `pkarr`, je Relay ein `GET`, Frist 5 s), `$lookup` bei höchstens 3 verbundenen Peers (zuerst Relays aus `relay.use`, dann dauerhafte Peers, dann die übrigen nach Alter der Verbindung; ein Hop wie 7.1; Frist 5 s). Später die DHT (VM15) als letzte Quelle. Jede Quelle ist eine Funktion `(peer, signal) → Adressen`; was sie liefert, kommt sofort in das laufende Wählen. Records aus `$lookup` und pkarr gehen auch ins Adressbuch. Fremde Adressen werden nach 2 gefiltert (kein `loopback`, `unspecified`, `multicast`, `local`); Hinweise der Anwendung nicht. Doppelte fallen weg. |
 | VM5 | Wählen | **Rennen mit Nachschub**: Die noch nicht gestarteten Adressen bilden eine Warteschlange in Klassen: (0) Hinweise der Anwendung in ihrer Reihenfolge, (1) `lan`, (2) übrige direkte (`public`, DNS), (3) Relay-Adressen, dabei Relays mit schon offener Verbindung zuerst. Neue Adressen reihen sich in ihre Klasse ein. Versuch i startet 250 ms nach Versuch i−1 oder sofort, wenn alle laufenden gescheitert sind (wie 2). Ein Relay-Versuch startet frühestens 500 ms nach dem ersten direkten, damit ein schneller direkter Weg gewinnt. Es gewinnt der erste vollständige Handshake. Innerhalb einer Klasse IPv6 zuerst, dann abwechselnd IPv4 und IPv6 (RFC 8305, VM-F4). |
-| VM6 | Direkt vor Relay | (a) **Späte direkte Verbindung**: Gewinnt ein Relay-Weg, laufen die schon gestarteten direkten Versuche bis zu ihrer Handshake-Frist weiter. Gelingt einer, wird er bevorzugt (b). Das weicht von 2 ab („übrige abbrechen, späte schließen“) und braucht dort einen Satz. (b) **5.2 erweitert**: Unter mehreren Verbindungen zu einem Peer geht eine direkte vor einer über ein Relay; erst unter gleichen gilt die Regel mit dem Initiator. Beide Seiten wissen, ob eine Verbindung über ein Relay läuft (ohne IP-Adresse), sie entscheiden also gleich. Die unterlegene wird abgebaut (VM11, Grund 4). (c) **Relay-Verbindung wiederverwenden**: Besteht schon eine Verbindung zum Relay (Reservierung oder eigene), läuft `node.relay.connect` über sie statt über eine neue. Endet die innere Verbindung, bleibt die äußere, wenn sie vorher schon da war. |
+| VM6 | Direkt vor Relay | (a) **Späte direkte Verbindung**: Gewinnt ein Relay-Weg, laufen die schon gestarteten direkten Versuche bis zu ihrer Handshake-Frist weiter. Gelingt einer, wird er bevorzugt (b). Das weicht von 2 ab („übrige abbrechen, späte schließen“) und braucht dort einen Satz. (b) **5.2 erweitert**: Unter mehreren Verbindungen zu einem Peer geht eine direkte vor einer über ein Relay; erst unter gleichen gilt die Regel mit dem Initiator. Beide Seiten wissen, ob eine Verbindung über ein Relay läuft (ohne IP-Adresse), sie entscheiden also gleich. Die unterlegene wird abgebaut (VM11, Grund 4). Davor gilt seit 4f.8: Eine mehr als 20 s jüngere Verbindung ersetzt die ältere, und eine angenommene zählt erst ab der ersten Nachricht ihres Initiators (Befunde 1 und 3). (c) **Relay-Verbindung wiederverwenden**: Besteht schon eine Verbindung zum Relay (Reservierung oder eigene), läuft `node.relay.connect` über sie statt über eine neue. Endet die innere Verbindung, bleibt die äußere, wenn sie vorher schon da war. |
 | VM7 | Hole Punching automatisch | Ist die bevorzugte Verbindung zu einem Peer eine über ein Relay **und** ist der Knoten auf ihr Initiator (A, 13.4) **und** steht `"nat": {"punch": true}` und `"connect": {"punch": true}` **und** hat das Manifest der Gegenseite `node.nat.punch`, startet der Manager sofort nach dem Aufbau `nodeHolePunch` (3 Versuche, P7). Nur A löst aus, damit nicht beide zugleich punchen. Gelingt es: neue Aufrufe direkt, die Relay-Verbindung wird abgebaut (VM11, Grund 4). Scheitert es (3 Versuche): **Wartezeit je Peer** 30 min, nach jedem weiteren Fehlschlag doppelt so lang bis höchstens 24 h (VM-F6); zurück auf 30 min nach einem Netzwechsel (VM14, dann sofort ein neuer Versuch) und nachdem es mit diesem Peer einmal gelungen ist. Bei dauerhaften Peers, die über das Relay verbunden bleiben, nach Ablauf von selbst, sonst bei der nächsten Relay-Verbindung zu diesem Peer. Keine Erkennung der NAT-Art: Hinter symmetrischem NAT versucht ein Knoten es so nach einem Tag nur noch etwa einmal täglich je Peer, ohne Fehlalarme und ohne IPv6 abzuschalten. |
 | VM8 | Wartezeit | Je Peer nach einem **gescheiterten Aufbau**: 1 s, 2 s, 4 s … höchstens 5 min, jeweils ±20 % gleichverteilter Zufall (13.1). Nach einem gelungenen Handshake wieder 1 s. Ein Verbindungsende ist kein Fehlschlag: Wer nach Leerlauf, `GOAWAY` oder Verlust neu braucht, wählt sofort. Neue Hinweise heben eine laufende Wartezeit auf: neue Adressen der Anwendung, ein Record mit höherer `seq`, eine mDNS-Antwort, ein Netzwechsel. Reservierungen bei Relays behalten ihre Werte aus U4 (10 s bis 5 min), bekommen aber auch ±20 % Zufall. Die Werte sind Konstanten, nicht in `node.json` (VM-F5, entschieden). |
 | VM9 | Dauerhafte Peers | `"connect": {"keep": [...]}` in `node.json`: höchstens 16 Einträge, jeder eine Peer-ID in Textform (11.2) oder ein Ticket `alg1…` (2; seine Adressen sind Hinweise wie `addrs`), keine Peer-ID doppelt, nicht die eigene. Der Manager baut sie beim Start auf, hält sie (VM10) und baut sie nach einem Verlust nach VM8 neu auf, ohne dass jemand fragt. Relays aus `relay.use` sind dauerhaft, solange der Knoten reserviert (U3); sie stehen nicht noch einmal in `keep`. In Metadaten-Stufe 2 sind die Peers aus `keep` die „konfigurierten Peers“ aus 9.2 (kein Idle-Timeout). |
@@ -4082,7 +4082,7 @@ Sonst sind die drei gleich gebaut, darum planen die Schritte unten alle drei zug
 | VM18 | Anzeige | `admin.peers` bekommt je Verbindung `"via": "direct" / "relay"` und `"keep": bool`. `admin.status` bekommt `? "keep": [* {"peer": tstr, "state": tstr, ? "retryInS": uint}]`, nur mit `keep` (wie `relays`, U8). `alligator node status` und die App (Kachel „Dauerhafte Peers“, n von m verbunden) zeigen es. Keine Verlaufsdaten (14.2). |
 | VM19 | Ausschalten | Mit `"connect": false` baut der Manager nichts selbst auf: `nodeConnect` nimmt eine bestehende Verbindung oder wählt nur die Hinweise der Anwendung; keine Suche, kein automatisches Hole Punching, `keep` muss leer sein. Wartezeiten, Grenzen (VM17) und `$goaway` gelten trotzdem. Relays aus `relay.use` hält der Knoten weiter (eigener Schalter). |
 | VM20 | Prüfung mit Zeit und Zufall | Uhr und Zufall sind im Manager einsetzbar (wie `now`/`random` im Verteiler), damit Tests Wartezeiten und Zufall ohne Warten prüfen. |
-| VM21 | Erste Nachricht | Direkt nach jedem eigenen Handshake ruft der Manager `$manifest` auf (gebraucht für VM7 und die Lastverteilung). So sendet der Wählende sofort, und ein Annehmender im geschlossenen Modus kann `$token` holen, statt ihn nach 10 s zu trennen (Befund 4b.6c). |
+| VM21 | Erste Nachricht | Direkt nach jedem eigenen Handshake ruft der Manager `$manifest` auf (gebraucht für VM7 und die Lastverteilung); seit 4f.8 geht davor immer ein leerer `PAD` hinaus, auch wenn das Manifest schon im Cache liegt (Befund 1). So sendet der Wählende sofort, und ein Annehmender im geschlossenen Modus kann `$token` holen, statt ihn nach 10 s zu trennen (Befund 4b.6c). |
 | VM22 | mDNS | **Standard aus** (Wunsch 2026-12-22): Ein Knoten ist im LAN still, bis `mdns` es erlaubt (Form im Abschnitt Konfiguration). `answer` antwortet auf Fragen nach der eigenen verdeckten ID (2), `ask` sucht Peers (VM4). Grund: Eine Frage geht per Multicast an alle im LAN und zeigt dort im Klartext `_alligator._tcp.local`, also dass das Gerät Alligator benutzt, dazu wann und wie oft es sucht; wer den `appKey` kennt, sieht über die verdeckte ID (einen Tag gültig) auch, wen es sucht. In einem fremden WLAN ist das unnötig. **Sparsam fragen**, wenn `ask` an ist: nicht, wenn schon eine Verbindung zum Peer besteht; nach einer Suche ohne Antwort 10 min lang nicht erneut nach demselben Peer (nach einem Netzwechsel, VM14, wieder sofort); mit `metadata: 2` nie. Ohne mDNS finden sich Knoten hinter demselben Router trotzdem direkt, wenn sie ein Relay teilen: Hole Punching schickt die Adressen der Schnittstellen als Kandidaten (13.4). |
 
 ### Zustände und Übergänge
@@ -4111,7 +4111,7 @@ weg. Namen im Code englisch, wie sie `onPeer` und `admin.status` melden:
 | `relayed`, `punching` | späte direkte Verbindung oder Hole Punching gelungen | `direct` | Relay-Verbindung: `$goaway` (Grund 4), sanft schließen |
 | `punching` | 3 Fehlschläge | `relayed` | nächster Versuch nach der Wartezeit aus VM7 (30 min, verdoppelt bis 24 h) |
 | `direct`, `relayed` | `$goaway` empfangen oder gesendet (Leerlauf, Ende, 5.2) | `closing` | keine neuen Aufrufe darüber; neue gehen über eine andere bzw. neue Verbindung |
-| `closing` | nichts mehr offen | `idle`; mit `keep` `connecting` | sanft schließen; dauerhafte Peers sofort neu (kein Fehlschlag) |
+| `closing` | nichts mehr offen | `idle`; mit `keep` `connecting` | sanft schließen; dauerhafte Peers neu (kein Fehlschlag), sofort nur nach dem Ende des anderen Knotens (Grund 0), sonst nach 1 s ±20 % (4f.8, Befund 4) |
 | `direct`, `relayed` | Verbindung verloren (`502`) | `idle`; mit `keep` `connecting` | dauerhafte Peers nach 1 s ±20 % neu (13.1) |
 | `backoff` | Wartezeit um, mit `keep` | `connecting` | neuer Aufbau |
 | `backoff` | Wartezeit um, ohne `keep` | `idle` | nichts (Aufbau erst beim nächsten Bedarf) |
@@ -4550,6 +4550,126 @@ geweckter Relay-Lauf sonst parallel auf eine Wartezeit treffen kann, die gleich 
 Knoten liest jetzt auch in Tests alle 30 s die echten Schnittstellen; alle Läufe blieben grün.
 (10) Siehe CI13: Wartezeiten nehmen jetzt eine monotone Uhr, auch die Sperrzeit des
 Netzwechsels.
+
+Erledigt 4f.8 (2026-12-23, die Regeln daraus stehen seit 0.120 in der SPEC): Abnahme des Verbindungsmanagers in Docker. Die Testumgebung ist aufgeteilt:
+`interop/nat-world.ts` (Netze, NAT, Treiber), `interop/nat-find.ts` (die Szenarien aus 4f.8),
+`interop/nat-net.ts` (die 21 bisherigen und der Ablauf). Jedes Szenario hat eigene Namespaces,
+deshalb laufen acht zugleich: `node interop/docker-nat.ts` prüft 46 Szenarien in gut 2 min,
+dazu kommt der Bau. `only "<text>|<text>"` wählt aus, `jobs <n>` setzt die Zahl zugleich,
+`idle [min]` misst den Leerlauf für sich (rund 11 min). Die Treiber `nattest` nehmen `watch`,
+`find <peer-id>`, `conns`, `echo` und `status` entgegen und schreiben jeden Zustand mit seiner
+Zeit. Ergebnis: alle 46 grün, zweimal nacheinander mit acht zugleich, dazu die drei zum Leerlauf.
+
+| Szenario | Paare | Ergebnis |
+|---|---|---|
+| (1) Finden per `$lookup`, eim | alle 9 | über das Relay verbunden, dann ohne Zutun direkt; die Verbindung über das Relay ist 6–18 ms danach zu (unter Last bis 83 ms) |
+| (2) `sym` | go→rust, rust→ts, ts→go | bleibt `relayed`, `echo` geht vor, während und nach dem Hole Punching; 3 Versuche in 15 s, danach 0 Byte zum NAT von B |
+| (3) `keep`, Relay und Helfer 6 s weg, `sym` | go→rust, rust→ts, ts→go | beide warten in `backoff`; B, H1 und H2 sind 0 bis 11 s nach dem Neustart wieder verbunden (Wartezeit je nach Zufall), A und B wieder reserviert; `echo` geht |
+| (3) dasselbe mit `eim` | go→rust | die direkte Verbindung zu B überlebt den Neustart des Relays; Helfer und Reservierungen wie oben |
+| (4) LAN mit `"mdns": true` | go→rust, rust→ts, ts→go | direkt über die LAN-Adresse, nie über das Relay; je Seite 1 mDNS-Paket |
+| (4) LAN ohne den Schlüssel | go→rust, rust→ts, ts→go | 0 UDP-Pakete im Namespace; über das Relay, dann direkt über die LAN-Adresse |
+| (5) Neue IP von A | go→rust, rust→ts, ts→go | bemerkt nach 59 s, H1 sofort danach wieder da, R nach 66–77 s, B nach 83–84 s samt Reservierung; Ende `direct` bei Rust→TS und TS→Go, `relayed` bei Go→Rust (Befund 10) |
+| (6) Leerlauf, 10 min | go→rust, rust→ts, ts→go | je gehaltene Verbindung 0 Datenpakete, nur TCP-Keepalive (40–80 Pakete, 2–4 KB); kein Zustandswechsel, danach geht `echo` überall. Zum Relay zusätzlich `$ping` wegen der offenen Reservierung: 38–48 Datenpakete, 8–11 KB (Befund 8) |
+| Bisherige aus 4b.6 bis 4b.6c | 21 | unverändert grün |
+
+Zeiten ab dem Aufruf in ms, ein Szenario zur Zeit, Median aus 3 Läufen (kleinster bis größter);
+alle Netze liegen in einem Container, also ohne Laufzeit im Netz (Vorschlag für SPEC A.5):
+
+| A → B | bis `relayed` | bis `direct` |
+|---|---|---|
+| Go → Go | 6 (5–6) | 12 (11–13) |
+| Go → Rust | 69 (65–70) | 101 (92–102) |
+| Go → TS | 52 (47–63) | 115 (114–123) |
+| Rust → Go | 120 (119–130) | 138 (133–147) |
+| Rust → Rust | 175 (167–191) | 212 (202–229) |
+| Rust → TS | 181 (166–299) | 254 (234–387) |
+| TS → Go | 44 (42–58) | 102 (95–112) |
+| TS → Rust | 97 (96–114) | 166 (163–189) |
+| TS → TS | 103 (97–125) | 218 (196–260) |
+| LAN mit mDNS: Go → Rust | – | 16 (15–30) |
+| LAN mit mDNS: Rust → TS | – | 90 (84–101) |
+| LAN mit mDNS: TS → Go | – | 50 (44–56) |
+| LAN ohne mDNS: Go → Rust | – | 94 (88–213) |
+| LAN ohne mDNS: Rust → TS | – | 235 (221–314) |
+| LAN ohne mDNS: TS → Go | – | 112 (94–262) |
+
+Rust ist in den Treibern ein Debug-Build; die Zeiten vergleichen die Wege, nicht die Sprachen.
+Gemessen mit dem endgültigen Stand, 45 von 45 grün, während andere Arbeitskopien bauten. Bei
+stärkerer Last waren es im Median bis zu sechsmal längere Zeiten (`direct` höchstens 1,3 s).
+Für A.5 bei Gelegenheit auf einem ganz ruhigen Rechner wiederholen:
+`node interop/docker-nat.ts only "find eim|LAN" jobs 1`.
+
+Befunde, behoben in TS, Go und Rust mit Tests: (1) **Keine Verbindung nach dem Rennen**: Wählt A
+mehrere Adressen zugleich, behält es eine und schließt die übrigen wortlos. B bevorzugte nach
+5.2 die jüngste und baute die ab, die A behielt; dann blieb keine (Rust → TS im LAN). Jetzt
+zählt eine angenommene Verbindung erst ab der ersten Nachricht ihres Initiators, und dieser
+schickt über die behaltene sofort einen leeren `PAD` (6.1). Bisher ging mit einem Manifest im
+Cache gar nichts hinaus (VM21). (2) **Probe-Verbindungen verdrängten echte**: Die Probe von TS
+(X2) kam beim Relay als zweite Verbindung an, das Relay baute die alte samt Reservierung ab.
+Neu ist Bit 2 von `features` im HELLO_I („stellt nur eine Frage“): Eine solche Verbindung
+konkurriert nie und wird nie bevorzugt. (3) **Eine tote direkte Verbindung schlug jede neue**:
+Nach dem Netzwechsel von A kannte B noch die alte direkte und lehnte jede neue über das Relay
+ab, bis das TCP-Keepalive sie nach rund 100 s beendete. Jetzt ersetzt eine mehr als 20 s jüngere
+Verbindung die ältere, gleich über welchen Weg und von wem; zugleich gewählte liegen höchstens
+15 s auseinander (Frist des Aufbaus). (4) **Wählen ohne Pause**: Schloss die Gegenseite die
+Verbindung eines dauerhaften Peers als doppelt, wählte der Manager sofort wieder, etwa zehnmal
+pro Sekunde. Sofort geht es jetzt nur noch nach Grund 0 (Ende des anderen Knotens), sonst nach
+1 s ±20 %. (5) **30 min Wartezeit zu Unrecht**: Hole Punching galt als gescheitert, wenn die
+Relay-Verbindung währenddessen abgebaut wurde. (6) In Go und Rust ging eine per Hole Punching
+entstandene Verbindung an `adopt` vorbei und zählte nicht als eigene (VM17; vgl. 4f.7, Befund 7).
+In TS wartete der Gewinner des Hole Punching bis zu 200 ms unnötig. (7) **Verkehr im Leerlauf**:
+Kennt eine Gegenstelle einen Root nicht (`$revocations` antwortet `null`, 8.8), zählte das nicht
+als Abfrage, und der Knoten fragte über jede Verbindung jede Minute wieder: 40 Pakete in 10 min
+je Verbindung. Jetzt fragt er dieselbe Verbindung erst nach dem Intervall (15 min) wieder, eine
+andere weiterhin sofort. Diese eine Abfrage je 15 min bleibt, wie 8.8 es verlangt; die Messung
+über 10 min enthält sie nicht. (7a) Nur Go: Der leere `PAD` aus (1) ging hinaus, bevor die
+Verbindung im eigenen Pool stand. War B schneller, baute es die über das Relay schon ab, und A
+hatte kurz keine (`punching`, `closing`, `direct` statt `punching`, `direct`).
+
+Befunde, offen: (8) Im Leerlauf ist nur die Verbindung zum Relay nicht still. Die Reservierung
+ist ein offener Aufruf, und nach 5 löst nur `node.conn.hold` keinen `$ping` aus. Vorschlag für
+4f.9: Auch `node.relay.reserve` ausnehmen; ein totes Relay bemerkt das TCP-Keepalive, ein
+hängendes erst der nächste Aufruf. (9) Nach einem Netzwechsel dauert es rund 83 s, bis B wieder
+da ist: Bemerkt wird er nach 30 bis 60 s (zweimal lesen), und die alten Verbindungen enden erst
+mit dem Keepalive. Vorschlag: Verbindungen, deren eigene Adresse es nicht mehr gibt, beim Wechsel
+sofort schließen. (10) Lauschen A und B beide mit Hole Punching vom eigenen Port (Go und Rust),
+bleibt B nach dem Wechsel beim Relay: Der Router hält den Port noch rund 2 min für die alte
+Adresse und gibt der neuen einen anderen, der erste Versuch scheitert, der nächste kommt nach
+30 min. Das Szenario lässt `relayed` für dieses Paar zu. Vorschlag: nach einem Netzwechsel einmal
+nach 3 min wiederholen. (11) mDNS und `$lookup` laufen um die Wette. Kennt der Knoten noch keine
+direkte Adresse, startet der Weg über das Relay sofort (VM5); antwortet mDNS unter Last später,
+gewinnt das Relay, und die Verbindung wird erst durch Hole Punching direkt, auch dann über die
+LAN-Adresse (1 von 12 Läufen mit voller Last). Diese drei Szenarien laufen deshalb allein.
+Vorschlag: mit `mdns.ask` den ersten Weg über ein Relay erst nach 100 ms starten. (12) Go fragt
+per mDNS von einem eigenen Port statt von 5353; die SPEC erlaubt das. (13)
+`interop/docker-ws.ts` teilt das Volume mit den Rust-Builds aller Arbeitskopien und kann den
+Stand einer anderen nehmen; `docker-nat.ts` legt den Treiber jetzt nach dem Hash seiner Quellen
+ab. (14) `alligator node call --as` nutzt den Schlüssel eines Knotens, der vielleicht läuft, und
+kann dessen Verbindung verdrängen; Bit 2 aus Befund 2 würde das verhindern. (15) **Falsches
+403 unter Last**: Ein `echo` an einen Rust-Knoten bekam einmal 403 statt der Antwort. Die Auswertung der Rechte
+dauert dort sonst höchstens 1 ms; mit gedrosselter CPU waren es in einem Lauf 85 ms, also über
+der Grenze von 5 ms (9.2). Die eine Wiederholung rettete ihn. Reißt auch sie die Grenze, ist das
+Ergebnis genau dieses 403; bei dem Fehlschlag selbst war der Grund nicht protokolliert. Die
+Testumgebung setzt jetzt wie die übrigen Tests `datalogTimeMs` auf 1000. Für 4f.9 zu überlegen:
+nach der zweiten Überschreitung ein eigener Fehler statt 403, damit der Aufrufer es noch einmal
+versuchen kann. (16) **Ungeklärt**, je einmal gesehen: (a) TS → TS wurde auf überlastetem
+Rechner nicht `relayed`, zwei Verbindungsversuche von A waren in `backoff`. Mehr als 100
+Wiederholungen unter Last, auch mit nur einem Kern, zeigten es nicht wieder. Das Szenario wartet
+jetzt, bis A und B mit dem Relay verbunden sind, und meldet den Grund, wenn das Finden scheitert.
+(b) Ein `echo` von TS an TS schlug nach `direct` fehl, vielleicht wegen (15). (c) Ein Go-Test aus
+Pool, `keep`, Hole Punching, `$goaway` und Netzwechsel scheiterte; sein Name ging verloren. 66
+weitere Läufe dieser Gruppe und 900 von `TestPoolSimultaneousDial` waren grün.
+
+Gehört in die SPEC (4f.9): 4 (`features`, Bit 2, nur im HELLO_I), 5.2 (erste Nachricht; mehr als
+20 s jünger; Fragen konkurrieren nicht), 6.1 (leerer `PAD` als erste Nachricht über eine eigene
+Verbindung, erst wenn sie im eigenen Pool steht), 8.8 (`null` gilt je Verbindung für das
+Intervall), 13.1 (dauerhafte Peers: 1 s ±20 % außer nach Grund 0), 13.4 (Probe mit Bit 2; kein
+Fehlschlag, wenn die Relay-Verbindung wegfällt), A.5 (Zeiten und Leerlauf), dazu die
+Entscheidung zu den Befunden 8 bis 11 und 15.
+
+Nicht geprüft: echtes Internet und echte Router (nur `iptables`), QUIC und WebSocket hinter NAT,
+der Netzwechsel ohne vorherige Adresse (Kabel ab, später neues Netz), mehr als zwei Knoten im
+selben LAN.
 
 Erledigt 4f.9 (2026-12-23, SPEC 0.111): Verbindungsmanager in der SPEC. Verglichen wurde jede
 Aussage mit dem Code in TS, Go und Rust; maßgeblich war der Code. Neu geschrieben sind 5.2, der
@@ -5513,6 +5633,11 @@ my-stack/                    alligator new project my-stack
       splat/
     prod/                    alligator new network prod
 ```
+
+**`.gitignore`** (Wunsch des Nutzers, 2026-12-23): `new project` legt sie gleich mit an, die Vorlage ist
+`cli/templates/gitignore` (PN13). Code, `net.json`, `node.json` und `access.datalog` werden eingecheckt;
+Schlüssel, Tokens, was der Knoten selbst schreibt, und Build-Ausgaben nicht. Die Ordner des Knotens (BA11)
+stehen mit ganzem Pfad da, damit ein eigener Code-Ordner namens `tokens/` oder `roots/` nicht verschwindet.
 
 - **Code und Netz getrennt:** Derselbe Service läuft in beliebig vielen Netzen, ohne den Code zu
   verdoppeln. `new service` legt seine Einstellungen in jedem vorhandenen Netz an, `new network`

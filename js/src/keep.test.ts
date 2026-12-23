@@ -92,6 +92,21 @@ test("after the other side stops and starts again the kept connection is back af
 	assert.equal(await nodeCall(again, b.peerId, "echo", ["back"]), "back");
 });
 
+test("a kept peer that takes every connection for a duplicate is dialed once a second, not without pause (4f.8)", async (t) => {
+	const a = await node(t, 2);
+	const ticket = ticketText({ peerId: a.peerId, addrs: [addrOf(a)] });
+	const b = await node(t, 3, { connect: { keep: [ticket] } }, { random: () => 0.5 });
+	let refused = 0;
+	for (const end = Date.now() + 2500; Date.now() < end; await sleep(5)) {
+		const c = live(a, b.peerId);
+		if (!held(c)) continue;
+		void goawayRpc(c!, GOAWAY.duplicate);
+		refused++;
+	}
+	assert.ok(refused >= 2 && refused <= 4, `${refused} connections in 2.5 s`);
+	await until("back", () => held(live(a, b.peerId)));
+});
+
 test("node.conn.hold: one per connection, limits.holds, ends with $goaway (VM10)", async (t) => {
 	const a = await node(t, 2, { limits: { holds: 1 } });
 	const b = await node(t, 3);

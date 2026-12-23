@@ -99,16 +99,16 @@ func keepTick(m *manager, k *kept) {
 		}
 		return
 	}
-	// The held connection ended. Lost without $goaway, or closed as idle (a refused hold):
-	// again after 1 s ±20 %. A limit of the other side counts as a failure with a waiting
-	// time, else a peer that closes at once would be dialed without pause. Other reasons
-	// (end, duplicate, direct): at once.
+	// The held connection ended and no other one is there. Again after 1 s ±20 %, also when the
+	// other side takes it for a duplicate of one that is gone here (4f.8), but at once when the
+	// other node ends. A limit of the other side counts as a failure with a waiting time, else a
+	// peer that closes at once would be dialed without pause.
 	if k.hold != nil && (Closed(k.hold.Conn) || GoingAway(k.hold.Conn)) {
 		reason, away := goawayReason(k.hold.Conn)
 		if away && reason == GoawayLimit {
 			failed(m, k.peer, k.hints)
 		} else {
-			k.lost = !away || reason == GoawayIdle
+			k.lost = !away || reason != GoawayEnd
 		}
 		k.hold.End()
 		k.hold = nil

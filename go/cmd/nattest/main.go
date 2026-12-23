@@ -1,6 +1,6 @@
 // nattest is the Go driver for the NAT test environment (PLANUNG 67 step 4b.6, D3).
 //
-//	nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure]]
+//	nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure] | find <peer> | watch]
 //
 // It runs the node and prints {"peer": …}; connects to helpers, waits with reach until the
 // reachability is known (13.2) and prints {"reach": …}, dials the target (also over a relay
@@ -8,6 +8,9 @@
 // {"phase": "ready"} before dialing and {"phase": "relay"} before hole punching and each time
 // waits for a line on stdin, so the environment can read its byte counters (step 4b.7). The
 // node folders come from the Rust driver (nattest init).
+//
+// Connection manager (step 4f.8): watch prints every state of a peer (13.1) and takes
+// commands from stdin, find <peer> is watch with a first command; see watch.go.
 //
 // WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
 // ALLIGATOR_WS_IDLE_MS shortens ping and dead time of the listeners; after the echo the dial
@@ -24,6 +27,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"time"
 
@@ -33,7 +37,7 @@ import (
 func main() {
 	args := os.Args[1:]
 	if len(args) < 2 || args[0] != "run" {
-		fmt.Fprintln(os.Stderr, "usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure]]")
+		fmt.Fprintln(os.Stderr, "usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure] | find <peer> | watch]")
 		os.Exit(2)
 	}
 	os.Exit(run(args[1:]))
@@ -58,9 +62,15 @@ func target(args []string, i int) (alligator.PeerID, []byte) {
 
 func run(args []string) int {
 	idle := time.Duration(envMs("ALLIGATOR_WS_IDLE_MS")) * time.Millisecond
-	n, err := alligator.RunNode(args[0], alligator.RunOptions{Methods: []alligator.ServiceMethod{
+	opts := alligator.RunOptions{Methods: []alligator.ServiceMethod{
 		{Name: "echo", ID: 8, Handler: func(_ context.Context, r alligator.Request) (any, error) { return r.Args[0], nil }},
-	}, WSTimers: alligator.WSTimers{Idle: idle, Dead: idle}})
+	}, WSTimers: alligator.WSTimers{Idle: idle, Dead: idle}}
+	watching := slices.Contains(args, "watch") || slices.Contains(args, "find")
+	if watching {
+		opts.OnPeer, opts.OnNetChange = printState, printNetChange
+	}
+	var commands []string
+	n, err := alligator.RunNode(args[0], opts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "nattest:", err)
 		return 2
@@ -107,6 +117,11 @@ func run(args []string) int {
 				i++
 			}
 			code, dialed = dial(ctx, n, peer, ma, punch, measure), true
+		case "find":
+			commands = append(commands, "find "+args[i+1])
+			i += 2
+		case "watch":
+			i++
 		default:
 			fmt.Fprintln(os.Stderr, "nattest: unknown", args[i])
 			return 2
@@ -115,6 +130,11 @@ func run(args []string) int {
 	if dialed {
 		alligator.CloseNode(n)
 		return code
+	}
+	if watching {
+		watch(ctx, n, commands)
+		alligator.CloseNode(n)
+		return 0
 	}
 	// serve until stdin ends, then stop cleanly (port mapping is deleted, D7)
 	io.Copy(io.Discard, os.Stdin)

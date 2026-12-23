@@ -616,3 +616,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Gruppen. SPEC 0.117.
 - Workflows gestrichen: Der Entwurf (Abschnitt 12 der SPEC) war nie umgesetzt. Ein Ablauf über mehrere
   Services ist gewöhnlicher Code in einem Service. SPEC 0.119.
+- Abnahme des Verbindungsmanagers in Docker (Schritt 4f.8): `node interop/docker-nat.ts` prüft
+  46 Szenarien in gut 2 min: Finden nur mit der Peer-ID, Relay, dann direkt; symmetrisches NAT;
+  Neustart des Relays; mDNS im LAN; neue IP; dazu `idle` für 10 min Leerlauf. Dabei behoben, in
+  allen drei Sprachen: keine Verbindung nach gleichzeitigem Wählen, verdrängte Reservierungen,
+  eine tote direkte Verbindung blockierte neue, Wählen ohne Pause, unnötige Abfragen der Widerrufe
+  im Leerlauf. SPEC 0.120.

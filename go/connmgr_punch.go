@@ -72,7 +72,8 @@ func autoPunch(m *manager, peer PeerID) {
 			PunchSucceeded(m.punchWaits, peer)
 			return
 		}
-		if ctx.Err() != nil || closed || m.punchClosed || Closed(best) {
+		// the relayed connection went away meanwhile: no failure of the hole punching
+		if ctx.Err() != nil || closed || m.punchClosed || Closed(best) || GoingAway(best) {
 			return
 		}
 		delay := PunchFailed(m.punchWaits, peer, m.now())

@@ -2,14 +2,26 @@
 //!
 //!   nattest init <dir>
 //!       writes the node folders of the test environment (fixed seeds and root, tokens in
-//!       held/) and prints the peer IDs and the relay address as JSON
-//!   nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure]]
+//!       held/) and prints the peer IDs, the relay address and tickets of the public nodes as
+//!       JSON
+//!   nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure] | find <peer> | watch]
 //!       runs the node, prints {"peer": …}; connects to helpers, waits with reach until the
 //!       reachability is known (13.2) and prints {"reach": …}, dials the target (also over a
 //!       relay address), calls echo, tries hole punching and prints one JSON line; with
 //!       measure it prints {"phase": "ready"} before dialing and {"phase": "relay"} before
 //!       hole punching and each time waits for a line on stdin, so the environment can read
 //!       its byte counters (step 4b.7)
+//!
+//! Connection manager (step 4f.8): `watch` prints every state of a peer (13.1) as
+//! `{"state", "peer", "at"}` (`at` in Unix ms) and takes commands from stdin, one per line, each
+//! answered with one JSON line; the end of stdin stops the node. `find <peer>` is `watch`
+//! with this first command:
+//! - `find <peer>`: connects with nothing but the peer ID: `{"find", "start", "ms", "via"}`,
+//!   `via` is `direct` or `relay`
+//! - `conns <peer>`: the open connections to the peer: `{"at", "conns": [{"via", "addr"}]}`
+//! - `echo <peer>`: calls echo, at most 5 s: `{"echo", "ms"}`, with `"error"` when it fails
+//! - `status <peer>`: the peer's `admin.status`: `{"status", "reach", "relays", "keep"}` with
+//!   the held reservations and the state of each kept peer
 //!
 //! WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
 //! `ALLIGATOR_WS_IDLE_MS` shortens ping and dead time of the listeners; after the echo the dial
@@ -19,7 +31,10 @@
 //! `ALLIGATOR_DIAL_TRIES` limits the dial attempts (default 150, 200 ms apart).
 
 use alligator::issue::{Grant, create_root, issue_token};
-use alligator::run::{RunOptions, close_node, node_dial, node_hole_punch, node_reach, run_node};
+use alligator::run::{
+    RunOptions, RunningNode, close_node, node_call, node_connect, node_conns, node_dial,
+    node_hole_punch, node_reach, run_node,
+};
 use alligator::*;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -87,7 +102,8 @@ fn init(dir: &Path) {
         .unwrap();
         let grant = Grant {
             holder: peer_of(seed).0,
-            rights: vec!["echo".into()],
+            // $lookup: the records of others, e.g. at the relay (7.1)
+            rights: vec!["echo".into(), "$lookup".into()],
             prefixes: vec!["node.relay.".into(), "admin.".into()],
             groups: vec![],
             expires: Some(expires),
@@ -101,7 +117,128 @@ fn init(dir: &Path) {
         .unwrap();
         peers.insert(name.into(), peer_id_text(&peer_of(seed)).into());
     }
-    println!("{}", serde_json::json!({"peers": peers, "relay": relay}));
+    // tickets of the public nodes, e.g. for connect.keep (step 4f.8)
+    let mut tickets = serde_json::Map::new();
+    for (name, seed, host) in [("r", 0x10, 10), ("h1", 0x11, 11), ("h2", 0x12, 12)] {
+        let addr = parse_multiaddr(&format!("/ip4/203.0.113.{host}/tcp/4100")).unwrap();
+        let ticket = Ticket {
+            peer_id: peer_of(seed),
+            addrs: vec![addr],
+            static_ek: None,
+        };
+        tickets.insert(name.into(), ticket_text(&ticket).unwrap().into());
+    }
+    println!(
+        "{}",
+        serde_json::json!({"peers": peers, "relay": relay, "tickets": tickets})
+    );
+}
+
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+fn field<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
+    let Value::Map(m) = v else { return None };
+    m.iter()
+        .find(|(x, _)| *x == Value::Text(k.into()))
+        .map(|(_, v)| v)
+}
+
+fn via(c: &RpcConn) -> &'static str {
+    if rpc_relayed(c) { "relay" } else { "direct" }
+}
+
+/// One command of `watch` (step 4f.8).
+async fn command(n: &RunningNode, line: &str) -> serde_json::Value {
+    let (cmd, id) = line.split_once(' ').unwrap_or((line, ""));
+    let Ok(peer) = parse_peer_id_text(id) else {
+        return serde_json::json!({"error": "peer ID"});
+    };
+    let opts = ConnectOptions::default();
+    let (start, t) = (unix_ms(), Instant::now());
+    match cmd {
+        "find" => match node_connect(n, &peer, &opts).await {
+            Ok(c) => {
+                serde_json::json!({"find": true, "start": start, "ms": ms(t), "via": via(&c)})
+            }
+            Err(e) => {
+                serde_json::json!({"find": false, "start": start, "ms": ms(t), "error": e.to_string()})
+            }
+        },
+        "conns" => {
+            let conns: Vec<_> = node_conns(n, &peer)
+                .iter()
+                .map(|c| {
+                    let addr = remote_addr(c).map(|a| a.to_string());
+                    serde_json::json!({"via": via(c), "addr": addr})
+                })
+                .collect();
+            serde_json::json!({"at": start, "conns": conns})
+        }
+        "echo" => {
+            let x = Value::Text("x".into());
+            let call = node_call(n, &peer, "echo", vec![x.clone()], &opts);
+            let r = tokio::time::timeout(Duration::from_secs(5), call).await;
+            match r {
+                Ok(Ok(v)) => serde_json::json!({"echo": v == x, "ms": ms(t)}),
+                Ok(Err(e)) => {
+                    serde_json::json!({"echo": false, "error": format!("{e:?}"), "ms": ms(t)})
+                }
+                Err(_) => serde_json::json!({"echo": false, "error": "timeout", "ms": ms(t)}),
+            }
+        }
+        "status" => match node_call(n, &peer, "admin.status", vec![], &opts).await {
+            Ok(v) => {
+                let items = |k: &str| match field(&v, k) {
+                    Some(Value::Array(a)) => a.clone(),
+                    _ => vec![],
+                };
+                let relays: Vec<bool> = items("relays")
+                    .iter()
+                    .map(|r| field(r, "reserved") == Some(&Value::Bool(true)))
+                    .collect();
+                let mut keep = serde_json::Map::new();
+                for k in items("keep") {
+                    if let (Some(Value::Text(p)), Some(Value::Text(s))) =
+                        (field(&k, "peer"), field(&k, "state"))
+                    {
+                        keep.insert(p.clone(), s.clone().into());
+                    }
+                }
+                let reach = match field(&v, "reach") {
+                    Some(Value::Text(r)) => r.clone(),
+                    _ => String::new(),
+                };
+                serde_json::json!({"status": true, "reach": reach, "relays": relays, "keep": keep})
+            }
+            Err(e) => serde_json::json!({"status": false, "error": e.to_string()}),
+        },
+        _ => serde_json::json!({"error": format!("unknown command {cmd}")}),
+    }
+}
+
+/// Runs the first commands and then those from stdin until it ends (step 4f.8).
+async fn watch(n: &RunningNode, first: Vec<String>) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    for line in first {
+        let _ = tx.send(line);
+    }
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    while let Some(line) = rx.recv().await {
+        if !line.trim().is_empty() {
+            println!("{}", command(n, line.trim()).await);
+        }
+    }
 }
 
 /// Milliseconds from the environment (WebSocket checks, WS.6); 0 if not set.
@@ -125,10 +262,26 @@ async fn run(args: &[String]) -> i32 {
             |c: Call| async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) },
         ),
     };
+    let watching = args.iter().any(|x| x == "watch" || x == "find");
+    let print_net: alligator::netchange::OnNetChange = std::sync::Arc::new(|parts: Vec<String>| {
+        println!(
+            "{}",
+            serde_json::json!({"state": parts.join("+"), "peer": "net", "at": unix_ms()})
+        );
+    });
+    let print_state: alligator::connmgr::OnPeer = std::sync::Arc::new(|peer: &PeerId, s: &str| {
+        println!(
+            "{}",
+            serde_json::json!({"state": s, "peer": peer_id_text(peer), "at": unix_ms()})
+        );
+    });
+    let mut commands = Vec::new();
     let n = match run_node(
         Path::new(&args[0]),
         RunOptions {
             methods: vec![echo],
+            on_peer: watching.then_some(print_state),
+            on_net_change: watching.then_some(print_net),
             ws_timers: WsTimers {
                 idle: Duration::from_millis(env_ms("ALLIGATOR_WS_IDLE_MS")),
                 dead: Duration::from_millis(env_ms("ALLIGATOR_WS_IDLE_MS")),
@@ -193,6 +346,11 @@ async fn run(args: &[String]) -> i32 {
                 i += usize::from(measure);
                 code = dial(&n, &peer, ma, punch, measure).await;
             }
+            "find" => {
+                commands.push(format!("find {}", args[i + 1]));
+                i += 2;
+            }
+            "watch" => i += 1,
             x => {
                 eprintln!("nattest: unknown {x}");
                 return 2;
@@ -202,6 +360,11 @@ async fn run(args: &[String]) -> i32 {
     if args.iter().any(|x| x == "dial") {
         close_node(&n);
         return code;
+    }
+    if watching {
+        watch(&n, commands).await;
+        alligator::run::stop_node(&n).await;
+        return 0;
     }
     // serve until stdin ends, then stop cleanly (port mapping is deleted, D7)
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -220,13 +383,7 @@ async fn pause(phase: &str) {
     let _ = tokio::task::spawn_blocking(|| std::io::stdin().read_line(&mut String::new())).await;
 }
 
-async fn dial(
-    n: &alligator::run::RunningNode,
-    peer: &PeerId,
-    ma: Vec<u8>,
-    punch: bool,
-    measure: bool,
-) -> i32 {
+async fn dial(n: &RunningNode, peer: &PeerId, ma: Vec<u8>, punch: bool, measure: bool) -> i32 {
     if measure {
         pause("ready").await;
     }
@@ -335,7 +492,7 @@ async fn main() {
         Some("run") if args.len() >= 2 => run(&args[1..]).await,
         _ => {
             eprintln!(
-                "usage: nattest init <dir> | nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure]]"
+                "usage: nattest init <dir> | nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure] | find <peer> | watch]"
             );
             2
         }
