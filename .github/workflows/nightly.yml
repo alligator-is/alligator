@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [FuzzCallState, FuzzFrames, FuzzHello, FuzzManifest, FuzzMultiaddr, FuzzPeerID, FuzzValue]
+        target: [FuzzCallState, FuzzDHTEntry, FuzzDHTMessage, FuzzDHTPacket, FuzzFrames, FuzzHello, FuzzManifest, FuzzMultiaddr, FuzzPeerID, FuzzValue]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:

@@ -4,7 +4,7 @@
 // same inputs the same way.
 //
 //	go test -run '^$' -fuzz '^FuzzValue$' -fuzztime 60s .   (per target)
-//	go run ./cmd/fuzzcorpus
+//	go run ./cmd/fuzzcorpus [target …]   (only these targets are read again)
 package main
 
 import (
@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +26,13 @@ import (
 
 // at most this many inputs per target, the shortest first
 const perTarget = 400
+
+// The inputs of the DHT are long, and the shortest ones are all rejected: at most this many
+// rejected and accepted ones.
+const (
+	dhtRejected = 200
+	dhtAccepted = 20
+)
 
 type entry struct {
 	Hex       string `json:"hex"`
@@ -77,8 +85,21 @@ func readCorpus(dir string) [][]any {
 		}
 		return hex.EncodeToString(a) < hex.EncodeToString(b)
 	})
-	if len(out) > perTarget {
-		out = out[:perTarget]
+	return out
+}
+
+// limit keeps the shortest inputs of a target (list is sorted by length).
+func limit(target string, list []entry) []entry {
+	left := map[bool]int{false: dhtRejected, true: dhtAccepted}
+	if !strings.HasPrefix(target, "dht_") {
+		return list[:min(len(list), perTarget)]
+	}
+	var out []entry
+	for _, e := range list {
+		if left[e.OK] > 0 {
+			left[e.OK]--
+			out = append(out, e)
+		}
 	}
 	return out
 }
@@ -109,6 +130,20 @@ func reEncode(target string, b []byte, mode byte) entry {
 			e.Text = s
 			re, err = alligator.ParseMultiaddr(s)
 		}
+	case "dht_message":
+		var m alligator.DHTMessage
+		if m, err = alligator.DecodeDHTMessage(b); err == nil {
+			if m.Request != nil {
+				re, err = alligator.EncodeDHTRequest(*m.Request)
+			} else {
+				re, err = alligator.EncodeDHTAnswer(*m.Answer)
+			}
+		}
+	case "dht_entry":
+		var d alligator.DHTEntry
+		if d, err = alligator.DecodeDHTEntry(b); err == nil {
+			re, err = alligator.EncodeDHTEntry(d)
+		}
 	case "hello":
 		initiator, profile, name := mode&1 != 0, alligator.ProfileClassic, "classic"
 		if mode&2 != 0 {
@@ -136,11 +171,11 @@ func main() {
 		"comment": []string{
 			"Alligator v2, inputs from the Go fuzz corpus (phase 2, step 2.7). Generated with go/cmd/fuzzcorpus.",
 			"Each language decodes hex: ok says whether it is accepted; re are the bytes the encoder makes from it.",
-			"value, frames, manifest: re = hex (canonical, SPEC 5.4). hello: re is the stable encoding (SPEC 4 ignores content and length of pad).",
+			"value, frames, manifest, dht_message, dht_entry: re = hex (canonical, SPEC 5.4). hello: re is the stable encoding (SPEC 4 ignores content and length of pad).",
 			"multiaddr: text is the canonical text form (SPEC 2), re = hex of the text read again.",
 		},
 	}
-	// Targets without a local corpus keep their entries from the existing file.
+	// Targets without a local corpus, or not named, keep their entries from the existing file.
 	path := filepath.Join("..", "spec", "vectors", "fuzz-corpus.json")
 	old := map[string]json.RawMessage{}
 	if raw, err := os.ReadFile(path); err == nil {
@@ -149,8 +184,11 @@ func main() {
 		}
 	}
 	total := 0
-	for _, t := range []struct{ name, dir string }{{"value", "FuzzValue"}, {"frames", "FuzzFrames"}, {"hello", "FuzzHello"}, {"manifest", "FuzzManifest"}, {"multiaddr", "FuzzMultiaddr"}} {
-		corpus := readCorpus(filepath.Join(base, t.dir))
+	for _, t := range []struct{ name, dir string }{{"value", "FuzzValue"}, {"frames", "FuzzFrames"}, {"hello", "FuzzHello"}, {"manifest", "FuzzManifest"}, {"multiaddr", "FuzzMultiaddr"}, {"dht_message", "FuzzDHTMessage"}, {"dht_entry", "FuzzDHTEntry"}} {
+		var corpus [][]any
+		if len(os.Args) == 1 || slices.Contains(os.Args[1:], t.name) {
+			corpus = readCorpus(filepath.Join(base, t.dir))
+		}
 		if corpus == nil {
 			var kept []entry
 			if err := json.Unmarshal(old[t.name], &kept); err != nil || len(kept) == 0 {
@@ -169,6 +207,7 @@ func main() {
 			}
 			list = append(list, reEncode(t.name, args[0].([]byte), mode))
 		}
+		list = limit(t.name, list)
 		doc[t.name] = list
 		total += len(list)
 	}

@@ -5,7 +5,7 @@
 use crate::addrrecord::{MAX_RECORD_ADDRS, MAX_RECORD_LEN, STATIC_EK_OVERHEAD};
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::identity::{PeerId, base32_decode, base32_encode, parse_peer_id, verify_static_key};
-use crate::multiaddr::multiaddr_components;
+use crate::multiaddr::check_peer_addr;
 
 /// Precedes every ticket (case-insensitive when reading).
 pub const TICKET_PREFIX: &str = "alg1";
@@ -68,7 +68,7 @@ pub fn parse_ticket(s: &str) -> Result<Ticket, TicketError> {
     let mut addrs = Vec::with_capacity(list.len());
     for x in list {
         let Value::Bytes(b) = x else { return Err(e) };
-        multiaddr_components(b).map_err(|_| e)?;
+        check_peer_addr(b).map_err(|_| e)?;
         addrs.push(b.clone());
     }
     let mut size = raw.len();

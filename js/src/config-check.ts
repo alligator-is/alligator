@@ -5,10 +5,11 @@
 import { toHex } from "./bytes.ts";
 import { parseHw, type Hw } from "./balance.ts";
 import type { Value } from "./cbor.ts";
+import { dhtConfig } from "./config-dht.ts";
 import { MAX_METADATA_LEVEL } from "./hello.ts";
 import { parsePeerIdText, type Profile } from "./identity.ts";
 import { parseTicket, TICKET_PREFIX } from "./ticket.ts";
-import { parseMultiaddr, relayBase, webSocketTarget } from "./multiaddr.ts";
+import { checkPeerAddr, parseMultiaddr, relayBase, webSocketTarget } from "./multiaddr.ts";
 import { NAME_PATTERN, parseRootIdText, rootIdProfile, rootIdText } from "./roots.ts";
 import {
 	type NodeLimits,
@@ -32,7 +33,7 @@ import {
 } from "./config.ts";
 import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isObject, isListenAddr, isWsListen, checkInt } from "./config-values.ts";
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
 
 /** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
@@ -156,6 +157,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 			let b: Uint8Array;
 			try {
 				b = parseMultiaddr(s);
+				checkPeerAddr(b);
 			} catch {
 				add(path, "format", `not a valid multiaddr: ${s}`);
 				return undefined;
@@ -259,6 +261,8 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 	});
 	if (Array.isArray(raw.pkarr) && raw.pkarr.length > MAX_PKARR_RELAYS) add("pkarr", "range", `at most ${MAX_PKARR_RELAYS} relays`);
 	if (metadata === 2 && Array.isArray(raw.pkarr) && raw.pkarr.length > 0) add("pkarr", "conflict", "in metadata level 2 pkarr is off (SPEC 5.3)");
+	const dht = dhtConfig(raw.dht, add);
+	if (metadata === 2 && dht.on) add("dht", "conflict", "in metadata level 2 the DHT is off (SPEC 5.3)");
 	let adminRemote = false;
 	if (raw.adminRemote !== undefined) {
 		if (typeof raw.adminRemote !== "boolean") add("adminRemote", "type", "\"adminRemote\" must be true or false");
@@ -352,7 +356,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, connect, peers, pkarr, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, connect, peers, pkarr, dht, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
 }
 
 /** The parts of `"mdns"` (PLANUNG VM22). */

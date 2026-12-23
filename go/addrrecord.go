@@ -118,7 +118,7 @@ func ParseAddressRecord(rec []byte) (AddressRecord, error) {
 		if !ok {
 			return AddressRecord{}, bad
 		}
-		if _, err := MultiaddrComponents(b); err != nil {
+		if err := CheckPeerAddr(b); err != nil {
 			return AddressRecord{}, bad
 		}
 		r.Addrs[i] = b

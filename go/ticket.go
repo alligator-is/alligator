@@ -75,7 +75,7 @@ func ParseTicket(s string) (Ticket, error) {
 		if !ok {
 			return Ticket{}, ErrTicket
 		}
-		if _, err := MultiaddrComponents(b); err != nil {
+		if err := CheckPeerAddr(b); err != nil {
 			return Ticket{}, ErrTicket
 		}
 		t.Addrs[i] = b

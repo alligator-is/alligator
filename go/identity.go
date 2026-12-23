@@ -207,6 +207,12 @@ func TorsionFree(p *edwards25519.Point) bool {
 	return q.Add(q, p).Equal(edwards25519.NewIdentityPoint()) == 1
 }
 
+// VerifyEd25519 checks an Ed25519 signature outside of Noise and Biscuit (SPEC 1): the key passes
+// CheckEd25519Key, no cofactor, s < L, and R compares byte by byte.
+func VerifyEd25519(sig, msg, pk []byte) bool {
+	return CheckEd25519Key(pk) == nil && ed25519.Verify(pk, msg, sig)
+}
+
 // PeerIDText returns the text form (56 or 110 characters).
 func PeerIDText(p PeerID) string { return "b" + strings.ToLower(b32.EncodeToString([]byte(p))) }
 

@@ -415,6 +415,7 @@ export function configValue(c: NodeConfigFile): Value {
 		connect: c.connect === false ? false : { ...c.connect, keep: [...c.connect.keep] },
 		peers: { ...c.peers },
 		pkarr: c.pkarr,
+		dht: { ...c.dht },
 		load: c.load,
 		nat: { ...c.nat },
 		portMapping: c.portMapping,

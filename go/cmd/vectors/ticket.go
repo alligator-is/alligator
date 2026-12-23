@@ -153,6 +153,7 @@ func ticketVectors() ticketFile {
 		{"addresses not a list", txt(enc([]any{pid, addrs[0]}))},
 		{"address as text", txt(enc([]any{pid, []any{"/ip4/203.0.113.7/tcp/4100"}}))},
 		{"address invalid (ip4 truncated)", txt(enc([]any{pid, []any{[]byte{0x04, 1, 2, 3}}}))},
+		{"start contact of the DHT as address", txt(enc([]any{pid, []any{dhtAddrs("/ip4/203.0.113.7/udp/4100")[0]}}))},
 		{"17 addresses", txt(enc([]any{pid, seventeen}))},
 		{"larger than 1 KB", txt(enc([]any{pid, longDNS}))},
 		{"static-ek in profile classic", txt(enc([]any{pid, addrs, ekQ1}))},

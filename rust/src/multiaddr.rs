@@ -1,6 +1,6 @@
 //! Multiaddr (SPEC 2): binary a sequence of (varint code, value), in text `/name/value/…`.
-//! Only the subset from Phase 4, the relay address (SPEC 13.3) and WebSocket (SPEC 3.1);
-//! without a third-party crate.
+//! Only the subset from Phase 4, the relay address (SPEC 13.3), WebSocket (SPEC 3.1) and the start
+//! contacts of the own DHT; without a third-party crate.
 
 use crate::access::token_refs_of;
 use crate::authorizer::TokenBundle;
@@ -41,6 +41,11 @@ pub const MA_TLS: u64 = 0x01c0;
 pub const MA_WS: u64 = 0x01dd;
 /// Multiaddr code `http-path`: path of the WebSocket URL; only directly after `ws`.
 pub const MA_HTTP_PATH: u64 = 0x01e1;
+/// Multiaddr code `udp`: UDP port, 2 bytes big endian; so far only for start contacts of the DHT.
+pub const MA_UDP: u64 = 0x0111;
+/// Multiaddr code `alg-dht`: peer ID of the start contact whose address comes before it; only
+/// directly after `udp`; from the private-use range.
+pub const MA_ALG_DHT: u64 = 0x30_0004;
 
 /// Largest allowed binary multiaddr in bytes.
 pub const MAX_MULTIADDR_LEN: usize = 512;
@@ -78,6 +83,8 @@ const PROTOS: &[(u64, &str, Option<usize>)] = &[
     (MA_TLS, "tls", Some(0)),
     (MA_WS, "ws", Some(0)),
     (MA_HTTP_PATH, "http-path", None),
+    (MA_UDP, "udp", Some(2)),
+    (MA_ALG_DHT, "alg-dht", None),
 ];
 
 fn by_code(c: u64) -> Option<(u64, &'static str, Option<usize>)> {
@@ -159,12 +166,26 @@ pub fn multiaddr_components(b: &[u8]) -> Result<Vec<MaComponent<'_>>, MultiaddrE
     Ok(out)
 }
 
+/// Checks an address under which a peer names itself, in records, tickets and invitations: a
+/// multiaddr without `udp` and `alg-dht`, which only name start contacts of the DHT.
+pub fn check_peer_addr(b: &[u8]) -> Result<(), MultiaddrError> {
+    let cs = multiaddr_components(b)?;
+    if cs.iter().any(|c| matches!(c.code, MA_UDP | MA_ALG_DHT)) {
+        return err("udp and alg-dht are not addresses of a peer");
+    }
+    Ok(())
+}
+
 /// `tls` only directly after `tcp` and before `ws`, `ws` only directly after `tcp` or `tls`,
-/// `http-path` only directly after `ws`, each at most once (SPEC 2).
+/// `http-path` only directly after `ws`, each at most once; `alg-dht` only directly after `udp`
+/// and at the end (SPEC 2).
 fn check_order(before: &[MaComponent<'_>], code: u64, name: &str) -> Result<(), MultiaddrError> {
     let prev = before.last().map(|c| c.code);
     if prev == Some(MA_TLS) && code != MA_WS {
         return err("tls only directly before ws");
+    }
+    if prev == Some(MA_ALG_DHT) {
+        return err("alg-dht must be last");
     }
     if matches!(code, MA_TLS | MA_WS | MA_HTTP_PATH) && before.iter().any(|c| c.code == code) {
         return err(format!("{name} twice"));
@@ -175,6 +196,7 @@ fn check_order(before: &[MaComponent<'_>], code: u64, name: &str) -> Result<(), 
             err("ws only directly after tcp or tls")
         }
         MA_HTTP_PATH if prev != Some(MA_WS) => err("http-path only directly after ws"),
+        MA_ALG_DHT if prev != Some(MA_UDP) => err("alg-dht only directly after udp"),
         _ => Ok(()),
     }
 }
@@ -202,9 +224,9 @@ fn check_value(code: u64, name: &str, v: &[u8]) -> Result<(), MultiaddrError> {
             Ok(s) if s.len() >= 2 && s.starts_with('/') && !s.contains('\0') => {}
             _ => return err("unix: invalid path"),
         },
-        MA_ALG_RELAY => {
+        MA_ALG_RELAY | MA_ALG_DHT => {
             if let Err(e) = parse_peer_id(v) {
-                return err(format!("alg-relay: {e:?}"));
+                return err(format!("{name}: {e:?}"));
             }
         }
         MA_HTTP_PATH if !is_http_path(v) => return err("http-path: invalid path"),
@@ -242,12 +264,12 @@ pub fn multiaddr_text(b: &[u8]) -> Result<String, MultiaddrError> {
                 let a: [u8; 16] = c.value.try_into().expect("checked");
                 s.push_str(&format!("/{}", Ipv6Addr::from(a)));
             }
-            MA_TCP => s.push_str(&format!(
+            MA_TCP | MA_UDP => s.push_str(&format!(
                 "/{}",
                 u16::from_be_bytes([c.value[0], c.value[1]])
             )),
             MA_UNIX => s.push_str(std::str::from_utf8(c.value).expect("checked")),
-            MA_ALG_RELAY => {
+            MA_ALG_RELAY | MA_ALG_DHT => {
                 s.push('/');
                 s.push_str(&peer_id_text(&PeerId(c.value.to_vec())));
             }
@@ -344,13 +366,13 @@ fn text_value(code: u64, name: &str, s: &str) -> Result<Vec<u8>, MultiaddrError>
                 Err(_) => err(format!("ip6: {s:?}")),
             }
         }
-        MA_TCP => match decimal(s, 65535) {
+        MA_TCP | MA_UDP => match decimal(s, 65535) {
             Some(p) => Ok((p as u16).to_be_bytes().to_vec()),
-            None => err(format!("tcp: port {s:?}")),
+            None => err(format!("{name}: port {s:?}")),
         },
-        MA_ALG_RELAY => match parse_peer_id_text(s) {
+        MA_ALG_RELAY | MA_ALG_DHT => match parse_peer_id_text(s) {
             Ok(p) => Ok(p.0),
-            Err(e) => err(format!("alg-relay: {e:?}")),
+            Err(e) => err(format!("{name}: {e:?}")),
         },
         MA_HTTP_PATH => {
             // "/" is written as %2F (also %2f); no other escape
@@ -360,10 +382,7 @@ fn text_value(code: u64, name: &str, s: &str) -> Result<Vec<u8>, MultiaddrError>
             }
             Ok(v.into_bytes())
         }
-        _ => {
-            let _ = name;
-            Ok(s.as_bytes().to_vec())
-        }
+        _ => Ok(s.as_bytes().to_vec()),
     }
 }
 
@@ -808,10 +827,11 @@ pub async fn connect_addrs_with(
 pub fn multiaddr_unspecified(ma: &[u8]) -> bool {
     match multiaddr_components(ma) {
         Ok(c) => {
-            c.first()
-                .is_some_and(|f| (f.code == 4 || f.code == 41) && f.value.iter().all(|b| *b == 0))
-                || c.iter()
-                    .any(|f| (f.code == 6 || f.code == 273) && f.value.iter().all(|b| *b == 0))
+            c.first().is_some_and(|f| {
+                (f.code == MA_IP4 || f.code == MA_IP6) && f.value.iter().all(|b| *b == 0)
+            }) || c
+                .iter()
+                .any(|f| (f.code == MA_TCP || f.code == MA_UDP) && f.value.iter().all(|b| *b == 0))
         }
         Err(_) => false,
     }

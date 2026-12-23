@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.120)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.121)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -65,8 +65,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   X25519-DH ein Ergebnis aus lauter Nullen. Sie MUSS auch abgelehnt werden, wenn der
   Schlüssel einen Torsionsanteil hat (`[L]A ≠ O`, L die Ordnung der Basisgruppe); das
   gilt ebenso für Root-IDs (8.11). Ein echt erzeugter Schlüssel `a·B` hat nie einen.
-- **Ed25519-Signaturen** außerhalb von Noise und Biscuit (Adress-Records 2, Widerrufe
-  8.8): Geprüft wird nach RFC 8032 ohne Cofactor, `[s]B = R + [k]A`. `s` MUSS kleiner
+- **Ed25519-Signaturen** außerhalb von Noise und Biscuit (Adress-Records 2, Einträge
+  und Antworten der DHT 2.1, Widerrufe 8.8): Geprüft wird nach RFC 8032 ohne Cofactor, `[s]B = R + [k]A`. `s` MUSS kleiner
   als L sein, R und A MÜSSEN kanonisch codiert sein. Eine Implementierung, deren
   Bibliothek nur mit Cofactor prüft (z. B. noble in JS), MUSS zusätzlich verlangen, dass R
   keinen Torsionsanteil hat; zusammen mit der Regel für Schlüssel entscheiden dann alle
@@ -156,6 +156,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   | `tls` | `0x01c0` | kein Wert | kein Wert; nur direkt vor `ws` (seit 0.87) |
   | `ws` | `0x01dd` | kein Wert | kein Wert (3.1, seit 0.87) |
   | `http-path` | `0x01e1` | Länge + Pfad: 1–256 Byte aus `A–Z a–z 0–9 - . _ ~ /`, nicht mit `/` am Anfang oder Ende, kein `//`, keine Segmente `.` und `..` | derselbe Pfad, jedes `/` als `%2F` (gelesen auch `%2f`, sonst kein `%`); nur direkt nach `ws` (seit 0.87) |
+  | `udp` | `0x0111` | 2 Byte, Big Endian | wie `tcp` (seit 0.121) |
+  | `alg-dht` | `0x300004` | Länge + Peer-ID (gültig nach Abschnitt 1) | Textform der Peer-ID; nur direkt nach `udp` und nur als letzter Teil (seit 0.121) |
 
   - **Kanonische Textform**: Text → Bytes → Text ergibt immer dieselbe Form. `ip6` wird
     nach RFC 5952 geschrieben: klein, führende Nullen weg, die längste Folge von
@@ -168,6 +170,10 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - **Reihenfolge von `tls`, `ws`, `http-path`** (seit 0.87): `tls` nur direkt vor `ws`,
     `http-path` nur direkt nach `ws`, `ws` nur direkt nach `tcp` oder `tls`, jedes
     höchstens einmal. Verstöße sind ungültig, in der Binär- wie in der Textform.
+  - **`udp` und `alg-dht`** (seit 0.121) nennen nur Startkontakte der eigenen DHT
+    (`dht.bootstrap`, 11.4): `<ip4|ip6|dns|dns4|dns6>/udp/<port>`, optional mit
+    `/alg-dht/<peer-id>`. Wählbar sind sie nicht. In Adress-Records, Tickets, Einladungen
+    und `announce` sind beide ungültig.
   - **Wählbar** sind `<ip4|ip6|dns|dns4|dns6>/tcp/<port>`, `/unix/<pfad>`
     (lokaler Transport, 11.1), WebSocket `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/ws` bzw.
     `…/tcp/<port>/tls/ws`, jeweils optional mit `/http-path/<pfad>` (3.1, seit 0.87), und
@@ -188,7 +194,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     (13.1). Der Verbindungsmanager ordnet die Adressen aus seinen Quellen vorher und lässt
     direkten Wegen mehr Vorsprung vor denen über ein Relay (13.1).
   - Implementierungen brauchen dafür keine Multiaddr-Bibliothek. Die Codes stammen aus
-    der Multicodec-Tabelle (`alg-relay` aus dem Bereich für private Nutzung); `unix`
+    der Multicodec-Tabelle (`alg-relay` und `alg-dht` aus dem Bereich für private Nutzung); `unix`
     ist mit `go-multiaddr` verträglich. Die Vektoren stehen in `vectors/multiaddr.json`.
 
 - **Adress-Record**: Jeder Peer veröffentlicht seine Adressen signiert.
@@ -213,7 +219,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     genau `a1 01 27`; unprotected leer; Signatur 64 Byte; Record und Payload
     deterministisch codiert (neu codiert byte-gleich, eine Zahl als Gleitkommazahl ist
     ungültig); Payload mit 4 oder 5 Elementen; `peer-id` gültig nach 1; jede Adresse
-    eine gültige Multiaddr nach der Teilmenge oben; `static-ek` nur im Profil `pq`.
+    eine gültige Multiaddr nach der Teilmenge oben ohne `udp` und `alg-dht`; `static-ek`
+    nur im Profil `pq`.
   - `seq` ist die Unix-Zeit der Erstellung in Millisekunden, höchstens 2^53−1. Das
     übersteht Neustarts ohne gespeicherten Zähler. Ein Knoten nimmt
     `seq = max(jetzt, letzte eigene seq + 1)`, damit eine zurückgestellte Uhr seine
@@ -229,7 +236,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     Abgelaufene Records fallen beim Lesen weg. Ist der Speicher voll (SOLL höchstens
     10 000 Einträge), weicht der Eintrag, der am frühesten abläuft, bei Gleichstand der
     mit der kleineren Peer-ID.
-  - Ein Record darf jede gültige Multiaddr enthalten. Gefiltert wird beim Veröffentlichen
+  - Ein Record darf jede andere gültige Multiaddr enthalten. Gefiltert wird beim Veröffentlichen
     (siehe unten: LAN-Adressen nur über mDNS) und beim Wählen fremder Adressen.
   - Im Profil `pq` KANN der Record den statischen ML-KEM-Schlüssel (`static-ek`,
     1184 Byte) enthalten. Dann entfällt beim ersten Kontakt der Abruf des Schlüssels
@@ -271,7 +278,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     nach dem Ticket wird ignoriert, Leerraum darin macht es ungültig.
   - **Strenge Form** (MUSS, sonst ist das Ticket ungültig): deterministisches CBOR
     (neu codiert byte-gleich), Array mit 2 oder 3 Elementen, `peer-id` gültig nach 1,
-    höchstens 16 Adressen und jede eine gültige Multiaddr nach der Teilmenge oben,
+    höchstens 16 Adressen und jede eine gültige Multiaddr wie im Record,
     `static-ek` nur im Profil `pq` und passend zur Peer-ID. Ohne `static-ek` sind die
     CBOR-Bytes höchstens 1024 Byte lang (mit `static-ek` abzüglich 1187, wie beim Record).
   - Größe (Seed 1, eine IPv4- und eine DNS-Adresse): `classic` 118 Zeichen, `pq` 172,
@@ -505,7 +512,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
        Mikrosekunden.
      - **Relays nur selbst betrieben** (entschieden 2026-12-21): Ein Relay gehört zum
        eigenen Netz, speichert die Einträge selbst und gibt sie an keinen anderen Dienst
-       weiter. Für die weltweite Suche ist die eigene DHT vorgesehen (Phase 4d, A.2).
+       weiter. Für die weltweite Suche ist die eigene DHT vorgesehen (2.1, Phase 4d in A.2).
      - **Relay** (HTTP wie bei pkarr): `PUT /<z32>` mit
        `signatur (64) ‖ uint64be(t) ‖ paket`, Antwort 2xx (409: älter als bekannt);
        `GET /<z32>` gibt dieselbe Nutzlast oder 404. Die Relays stehen in `pkarr` (11.4).
@@ -520,6 +527,86 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
        den Relay die IP-Adressen von Veröffentlichendem und Suchendem. In Metadaten-Stufe 2
        ist pkarr ausgeschaltet.
   4. Methode `$lookup` bei verbundenen Peers, Relays zuerst (7.1, 13.1).
+
+### 2.1 DHT: Schlüssel und Formate (seit 0.121)
+
+Die eigene DHT ist eine Kademlia-DHT nur für die Knoten eines `appKey`, standardmäßig aus (`dht`,
+11.4). Sie speichert nur Adress-Records, verschlüsselt und unter einem Schlüssel, der täglich
+wechselt. **Umgesetzt sind bisher nur die Formate dieses Abschnitts**; UDP-Dienst und Suche folgen
+(Phase 4d, A.2). Kein Knoten sendet oder beantwortet also schon Pakete der DHT, auch nicht mit `dht`
+in `node.json`. Vektoren: `vectors/dht.json` und `vectors/dht-blind.json`.
+
+- **Schlüssel und Orte** (`Tag = floor(Unix-Zeit / 86400)`; `A` der Ed25519-Schlüssel aus der
+  Peer-ID, L die Ordnung der Basisgruppe):
+
+  ```
+  k_dht     = BLAKE2s-256(key = k_net, "dht")
+  node-id   = BLAKE2s-256(key = k_net, "dht node" ‖ peer-id)
+  h         = clamp(BLAKE2s-256(key = k_net, "dht blind" ‖ peer-id ‖ uint32be(Tag)))
+  blind-key = [h]A
+  target    = BLAKE2s-256("alligator/2 dht key" ‖ blind-key)
+  k_rec     = BLAKE2s-256(key = k_net, "dht rec" ‖ peer-id ‖ uint32be(Tag))
+  ```
+
+  `clamp` wie bei X25519: die Bits 0–2 und 255 löschen, Bit 254 setzen. `node-id` ist der
+  Ort eines Servers, `target` der eines Eintrags. `A` MUSS nach Abschnitt 1 gültig sein,
+  sonst hinge das Ergebnis davon ab, wann eine Bibliothek modulo L rechnet.
+- **Tagesschlüssel**: Den privaten Teil bildet nur der Besitzer des Seeds. Mit `a` und
+  `prefix`, den beiden Hälften von `SHA-512(seed)` nach RFC 8032 (`a` mit Clamping), gilt
+  `a' = h·a mod L` und
+  `prefix' = BLAKE2s-256(key = prefix, "alligator/2 blind prefix" ‖ blind-key)`; signiert
+  wird mit `a'`, `prefix'` und `blind-key` wie in RFC 8032. Das Ergebnis ist eine
+  gewöhnliche Ed25519-Signatur, geprüft nach Abschnitt 1. `a'` ist so geheim wie der Seed
+  (`a = a'·h⁻¹ mod L`) und DARF NICHT gespeichert oder weitergegeben werden.
+- **Eintrag**: `dht-entry = [blind-key, seq, exp, ct, sig]` mit
+
+  ```
+  klartext = uint16be(n) ‖ Record (n Byte) ‖ Null-Bytes             ; immer 770 Byte
+  ct       = nonce (12) ‖ ChaCha20-Poly1305(k_rec, nonce, klartext) ; immer 798 Byte
+  sig      = Ed25519(Tagesschlüssel, "alligator/2 dht entry" ‖ CBOR [blind-key, seq, exp, ct])
+  ```
+
+  Der Record ist ein Adress-Record (2) ohne `static-ek`, höchstens 768 Byte, mit den
+  Adressen des eigenen Records (nur `public`, mit `"scope": "lan"` auch `lan`); hintere, die
+  nicht hineinpassen, fallen weg.
+  `seq` ist die des Records. `exp` (Unix-Zeit in ms, der letzte gültige Moment) ist
+  höchstens das Ende des Records und höchstens 1 h nach dem Ende des Tages. Die feste
+  Länge verrät nicht, wie viele Adressen ein Peer hat; daran wären sonst Einträge
+  verschiedener Tage als dieselben zu erkennen. Aus demselben Grund MUSS jeder Tag seinen
+  eigenen Record mit eigener `seq` bekommen.
+- Wer einen Eintrag speichert, kann nur Form und Signatur prüfen und erfährt weder, wem er
+  gehört, noch, was darin steht.
+- **Eintrag lesen** für eine Peer-ID und einen Tag, in dieser Reihenfolge: `blind-key`
+  passt; Signatur; `seq` höchstens 5 min in der Zukunft; `exp` nicht vorbei; `exp`
+  höchstens 1 h nach dem Ende des Tages; Entschlüsseln und Null-Bytes; Record gültig, von
+  dieser Peer-ID, ohne `static-ek`; `seq` gleich der des Records; `exp` höchstens das Ende
+  des Records. Jeder Fehler verwirft den Eintrag. Die Adressen werden danach wie fremde
+  gefiltert (2).
+- **Paket** (UDP, ohne Handshake):
+  `nonce (12) ‖ ChaCha20-Poly1305(k_dht, nonce, klartext, aad = "alligator/2 dht")` mit
+  `klartext = uint16be(n) ‖ Nachricht (n Byte) ‖ Null-Bytes` und zufälliger Nonce. Das
+  ganze Paket hat genau **256 Byte** (`ping`, seine Antwort, Antwort auf `store`), **416 Byte**
+  (`find_node`, `find_value`) oder **1232 Byte** (deren Antworten, `store`). So wird keines
+  fragmentiert, eine Antwort ist höchstens dreimal so groß wie die Anfrage, und Treffer und
+  Fehlschlag sind gleich groß. Eine andere Größe, eine, die nicht zum Typ passt, ein
+  falscher Schlüssel oder ein Byte ungleich null in der Auffüllung: verworfen, ohne Antwort.
+- **Nachrichten** (CBOR, strenge Form wie beim Record, CDDL in Anhang C):
+
+  | `typ` | Name | Anfrage | Antwort (`typ + 128`) |
+  |---|---|---|---|
+  | 0 | `ping` | `[]` | `[[ip, port], tcp-port / null]`: Adresse, von der die Anfrage kam, und TCP-Port des Antwortenden |
+  | 1 | `find_node` | `[target]` | `[[0*8 contact]]` |
+  | 2 | `find_value` | `[target]` | `[1, dht-entry]` oder `[0, [0*8 contact]]` |
+  | 3 | `store` | `[dht-entry]` | `[ergebnis]`: 0 `ok`, 1 `known`, 2 `old`, 3 `expired`, 4 `future`, 5 `invalid`, 6 `far`, 7 `full` |
+
+  Anfrage: `[typ, txid, t, inhalt, ? [peer-id, tcp-port / null]]`, `txid` 8 zufällige Byte,
+  `t` die Unix-Zeit in Sekunden. Der letzte Teil steht nur, wenn ein Server fragt; ein Client
+  nennt sich nicht. Antwort: `[typ + 128, txid, inhalt, peer-id, sig]` mit `sig` =
+  Ed25519(Schlüssel von `peer-id`, `"alligator/2 dht msg" ‖ CBOR [typ + 128, txid, inhalt]`);
+  frisch ist sie, weil der Fragende die `txid` gewählt hat. `contact = [peer-id, ip, port]` mit
+  dem UDP-Port. Eine `ip` hat 4 oder 16 Byte, IPv4 immer 4 (`::ffff:a.b.c.d` ist ungültig);
+  Ports sind 1–65535. Unbekannter `typ`, unbekanntes Ergebnis, falsche Form oder Rest nach
+  der Nachricht: verworfen, ohne Antwort.
 
 ## 3. Transport-Framing
 
@@ -1003,7 +1090,7 @@ gilt für noch unvollständige Frames mit. `PAD`-Frames sind nicht nötig.
   Takt sind erlaubt. Das Volumen großer Übertragungen ist dann sichtbar.
 - Verbindungen zu konfigurierten Peers bleiben dauerhaft offen (kein Idle-Timeout),
   damit Auf- und Abbau keine Aktivität verraten.
-- pkarr ist ausgeschaltet (Abschnitt 2).
+- pkarr und die eigene DHT sind ausgeschaltet (2, 2.1).
 
 **Tarnung** (unabhängig von der Stufe): Über `/tls/ws` auf Port 443 (3.1) sieht eine
 Verbindung aus wie normales HTTPS. Sonst ist das Protokoll an den Handshake-Größen
@@ -2766,6 +2853,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, dessen Adressen Hinweise für jede Verbindung zu diesem Peer sind (seit 0.118), keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
 | `peers` | nein | `{}` | Andere Knoten beim Namen (seit 0.112, PLANUNG PF5): Objekt von einem Namen auf eine Peer-ID in Textform oder ein Ticket `alg1…` (2), höchstens 64 Einträge. Ein Name hat 1 bis 64 Zeichen aus `A–Z a–z 0–9 - _ .`; zwei Namen dürfen denselben Peer meinen. Die Bibliothek liefert die Peer-ID zu einem Namen (13.1, `namedPeer`); die Adressen eines Tickets sind Hinweise für jede Verbindung zu diesem Peer. Ein Eintrag gibt keine Rechte. Fehler: `peers` kein Objekt `type`, mehr als 64 `range`; `peers.<name>` ungültiger Name `format`, kein Text `type`, weder Peer-ID noch Ticket `format`; die eigene Peer-ID beim Start. In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
+| `dht` | nein | `false` | Eigene DHT (2.1, seit 0.121). **Der Schlüssel wird bisher nur gelesen und geprüft, er startet noch nichts** (Phase 4d). `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `mode` (`auto`, `server` oder `client`, Standard `auto`: Server, solange der Knoten von außen erreichbar ist), `port` (UDP-Port eines Servers, 1–65535, oder `null` = die Nummer der ersten TCP-Adresse aus `listen`, Standard), `bootstrap` (höchstens 16 Startkontakte `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optional mit `/alg-dht/<peer-id>`, Port nicht 0, keiner doppelt; Standard `[]`), `scope` (`public`, Standard, oder `lan` für Netze, die ganz privat sind), `verify` (nur Kontakte mit Token, Standard `false`), `paths` (getrennte Wege je Suche, 1–4, Standard 1) und `perSubnet` (Kontakte je /24 bzw. /48 und Bucket, 0–20, 0 = ohne Grenze, Standard 2). Fehler: `dht` `type` (auch bei `null`); `dht.<k>` `unknown`, `type`, `range`, bei `mode` und `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. Eingeschaltet mit `metadata: 2` ein Fehler `conflict` an `dht`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`; in `node.json` gibt es `on` nicht. Nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
 | `metadata` | nein | `1` | Metadaten-Stufe 0–2 (5.3); Bits 0–1 der Features im HELLO |
@@ -3717,7 +3805,8 @@ Ein Knoten MUSS mit diesen Werten starten; Abweichungen MÜSSEN ausdrücklich
 konfiguriert werden:
 
 - geschlossener Modus (8.10), Metadaten-Stufe 1 (5.3), Profil `pq`;
-- **pkarr aus**: pkarr veröffentlicht in eine weltweite DHT (2);
+- **pkarr aus** und **eigene DHT aus** (2, 2.1): Der Knoten legt seinen Record von selbst
+  weder bei einem Relay noch in einer DHT ab;
 - **mDNS aus** (seit 0.100): weder antworten noch fragen, bis `mdns` es einschaltet (11.4);
   eine Frage verrät im LAN, nach wem gesucht wird, eine Antwort, dass der Knoten da ist;
 - **Relays nur aus einer konfigurierten Liste** (13.3), kein automatisch gefundenes
@@ -3872,7 +3961,8 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Einmal-Code, Einlösen über die Verbindung (`$invite`), Token vom
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
-   verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 20.3).
+   verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 69; 4d.0 und
+   4d.1 ✅ 0.121 Schlüssel und Formate).
    Unabhängig davon **Phase 4f, Verbindungsmanager** (13.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
    `421`, 4f.2 ✅ Pool im Knoten, 4f.3 ✅ 0.100 Adressen finden, 4f.4 ✅ 0.101 Wartezeit und
    Grenzen, 4f.5 ✅ 0.102 Dauerhafte Peers, 4f.6 ✅ 0.108 Direkt statt Relay, 4f.7 ✅ 0.109
@@ -3917,6 +4007,7 @@ Verwendet (mit „später“: nur vorgesehen):
 | Multiaddr | **eigene Teilmenge nach 2** (keine Bibliothek, entschieden 2026-12-21) | eigene Teilmenge nach 2 | eigene Teilmenge nach 2 |
 | mDNS | **eigene Umsetzung nach 2** (keine Bibliothek, entschieden 2026-12-21) | eigene Umsetzung; `socket2` für `SO_REUSEADDR` (schon über `tokio` im Lockfile) | eigene Umsetzung (`node:dgram`) |
 | pkarr (optional) | **eigene Umsetzung nach 2** (keine Bibliothek, entschieden 2026-12-21; nur Relay-Client, keine eigene DHT), `net/http` | eigene Umsetzung mit eigenem HTTP/1.1-Client (nur `http://`, bis TLS in Phase 5); `chacha20poly1305` (schon über `snow` im Lockfile) | eigene Umsetzung, `fetch`; dazu ein Relay im Speicher (`servePkarrRelay`) für Tests und eigene Netze |
+| Eigene DHT (2.1, seit 0.121) | **eigene Umsetzung** (keine Bibliothek): Tagesschlüssel mit `filippo.io/edwards25519`, Pakete mit `golang.org/x/crypto/chacha20poly1305` | eigene Umsetzung: `curve25519-dalek` und `ed25519-dalek` mit dem Feature `hazmat` (Signieren mit eigenem Skalar), `chacha20poly1305` | eigene Umsetzung: `@noble/curves`, `@noble/ciphers` |
 | Async | – | `tokio` | – |
 | Biscuit | `github.com/eclipse-biscuit/biscuit-go/v2` v2.2.3 (nur Datalog v3.0) | `biscuit-auth` 7.0.0 | `@biscuit-auth/biscuit-wasm` 0.7.0 (WASM) |
 | ML-KEM (pq) | `crypto/mlkem` (Standardbibliothek ab Go 1.24; `mlkemtest` für Vektoren ab 1.26; `NewDecapsulationKey768(seed)` für die Ableitung aus `d ‖ z`) | `ml-kem` | `@noble/post-quantum` (`ml_kem768.keygen(seed)`) |
@@ -3997,8 +4088,9 @@ Im Code geprüft (Phase 2, 2026-12-20):
   einen kleinen eigenen Mutator mit festem Startwert, ohne zusätzliche Pakete.
   `cargo-fuzz` braucht Rust nightly und libFuzzer und läuft unter Windows nur
   experimentell. Kein Fehler in 7 Zielen (CBOR, Frames, HELLO, Manifest, Peer-ID,
-  Automat, seit 0.88 Multiaddr nur in Go). Alle drei Sprachen entscheiden die 1010
-  Eingaben aus dem Go-Korpus gleich (`vectors/fuzz-corpus.json`; fehlt für ein Ziel der
+  Automat, seit 0.88 Multiaddr, seit 0.121 in allen drei Sprachen) und seit 0.121 in drei
+  Zielen für die DHT (Nachricht, Eintrag, Inhalt eines Pakets). Alle drei Sprachen
+  entscheiden die 1201 Eingaben aus dem Go-Korpus gleich (`vectors/fuzz-corpus.json`; fehlt für ein Ziel der
   lokale Korpus, behält `go run ./cmd/fuzzcorpus` dessen bisherige Einträge).
 - Für eine spätere CI unter Linux: Race-Detektor (Go), `cargo-fuzz` für Rust, nachts
   10 min pro Fuzz-Ziel und Sprache, danach `vectors/fuzz-corpus.json` neu erzeugen
@@ -5225,6 +5317,13 @@ Noch offen:
 - Einladung (`vectors/invite.json`, erstellt): gültige, zu lange, Auswahl der Adressen,
   Aliase mit Links, ungültige, `code-hash`, `id` und Vergleichszahl (2, seit 0.81);
   seit 0.83 Datensätze in `invites/` (2 gültige, 13 ungültige).
+- Eigene DHT (2.1, seit 0.121): `vectors/dht-blind.json` (erstellt): 7 Tagesschlüssel mit
+  Signatur, 5 Grenzfälle von `h`, 9 abgelehnte Schlüssel, 12 ungültige Signaturen.
+  `vectors/dht.json` (erstellt): 6 Ableitungen (`k_net`, `k_dht`, `node-id`, `blind-key`,
+  `target`, `k_rec`), 7 Einträge mit Record, 27 gelesene Einträge mit Ergebnis (Schlüssel,
+  Tag, Signatur, Zeit, `seq`, Record), 21 mit falscher Form, 21 Nachrichten mit Paket in
+  allen drei Größen, 6 falsch signierte Antworten, 59 ungültige Nachrichten, 21 ungültige
+  Pakete.
 - Zustandsautomat (`vectors/call-states.json`, erstellt): 35 Folgen von Ereignissen für
   Aufrufer und Aufgerufenen in kind 0 bis 3 mit Frames, Meldung an die Anwendung,
   Zustand und Credits nach jedem Schritt. Die Erwartungen berechnet ein eigenes Modell
@@ -5257,8 +5356,8 @@ Noch offen:
 - Konfiguration (`vectors/config.json`, erstellt): 24 Fälle für `node.json` mit
   vollständigem Ergebnis bzw. allen Fehlern (Pfad, Code), 14 Texte für `access.datalog`
   mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4). Seit 0.82 auch Roots
-  mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect`, seit 0.112 `peers`
-  (175 Fälle für `node.json`).
+  mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect`, seit 0.112 `peers`,
+  seit 0.121 `dht` (198 Fälle für `node.json`).
 - Schemas (`vectors/schema.json`, erstellt): 60 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
   23 Admin-Methoden (7.2, 9.3, 11.1).
@@ -5320,6 +5419,24 @@ cose-sign1 = [protected: bstr, unprotected: {}, payload: bstr, signature: bstr .
 
 address-record-payload = [peer-id, seq: 0..9007199254740991, [0*16 multiaddr],
                           ttl: 1..604800, ? static-ek: kem-ek]   ; ohne static-ek ≤ 1 KB, deterministisch (2)
+
+; Eigene DHT (2.1), seit 0.121; Pakete: nonce ‖ AEAD(uint16be(n) ‖ Nachricht ‖ Null-Bytes)
+dht-message  = dht-request / dht-answer
+dht-request  = [0, dht-txid, t: u53, [], ? dht-sender]                    ; ping
+             / [1..2, dht-txid, t: u53, [target: hash32], ? dht-sender]   ; find_node, find_value
+             / [3, dht-txid, t: u53, [dht-entry], ? dht-sender]           ; store
+dht-answer   = [128, dht-txid, [[ip-bytes, port], port / null], peer-id, ed25519-sig]
+             / [129, dht-txid, [[0*8 dht-contact]], peer-id, ed25519-sig]
+             / [130, dht-txid, [1, dht-entry] / [0, [0*8 dht-contact]], peer-id, ed25519-sig]
+             / [131, dht-txid, [result: 0..7], peer-id, ed25519-sig]
+dht-entry    = [blind-key: bstr .size 32, seq: u53, exp: u53, ct: bstr .size 798, ed25519-sig]
+dht-contact  = [peer-id, ip-bytes, port]                ; UDP-Port
+dht-sender   = [peer-id, port / null]                   ; TCP-Port; nur ein Server nennt sich
+dht-txid     = bstr .size 8
+hash32       = bstr .size 32
+ip-bytes     = bstr .size 4 / bstr .size 16             ; IPv4 immer 4 Byte
+port         = 1..65535
+ed25519-sig  = bstr .size 64
 update-payload         = [root: root-id, version: tstr, date: uint, notes: tstr,
                           files: {+ tstr => [url: tstr, sha256: bstr .size 32, size: uint]}]
                           ; signiert wie ein Widerruf, external_aad "alligator/2 update" (11.5)
@@ -5372,6 +5489,9 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                                                           ; seit 0.100, keep und false seit 0.102
                "peers": {0*64 tstr => tstr},              ; Name => Peer-ID oder Ticket, seit 0.112
                "pkarr": [0*8 tstr], "load": bool, "hw": hw / null,
+               "dht": {"on": bool, "mode": "auto" / "server" / "client", "port": port / null,
+                       "bootstrap": [0*16 tstr], "scope": "public" / "lan", "verify": bool,
+                       "paths": 1..4, "perSubnet": 0..20},   ; seit 0.121
                "nat": {"observe": bool, "dialback": bool, "punch": bool},
                "portMapping": bool, "relay": {"serve": bool, "use": [0*4 tstr]},   ; diese drei hier seit 0.111
                "ws": {"origins": [* tstr], "trustedProxies": [* tstr],
@@ -5456,6 +5576,24 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.120 → 0.121 (Eigene DHT: Schlüssel und Formate, PLANUNG 4d.0, 4d.1)
+
+Noch sendet kein Knoten Pakete der DHT; es fehlen Tabelle, Speicher, Dienst und Suche.
+
+- **2.1** (neu): Schlüssel und Orte, Tagesschlüssel aus dem Seed, Eintrag,
+  Paket in drei Größen, vier Nachrichten mit signierten Antworten. `ct` hat immer
+  798 Byte, damit die Länge nichts über die Zahl der Adressen verrät.
+- **2**: Multiaddr-Teile `udp` und `alg-dht`, nur für Startkontakte. Records, Tickets,
+  Einladungen und `announce` lehnen sie ab; bisher waren sie überall unbekannt, daran ändert
+  sich für diese also nichts.
+- **11.4**: Schlüssel `dht`. Er wird gelesen und geprüft, startet aber noch nichts. Mit
+  Metadaten-Stufe 2 ein Fehler (5.3).
+- **14.2**: Die eigene DHT ist aus. Der Satz, pkarr veröffentliche in eine weltweite DHT,
+  ist berichtigt: Es gibt nur selbst betriebene Relays (2).
+- **A.2, A.3, A.5, Anhang B, C**: Stand, eigene Umsetzung, Fuzz-Ziele, neue Vektoren
+  `dht-blind.json` und `dht.json`, erweitert `multiaddr.json`, `config.json`,
+  `address-record.json`, `ticket.json`, `invite.json` und `fuzz-corpus.json`; CDDL.
 
 ### 0.119 → 0.120 (Abnahme des Verbindungsmanagers in Docker, PLANUNG 4f.8)
 

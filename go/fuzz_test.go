@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 // vectorHex returns all hex fields field of the lists lists from a vector file.
@@ -177,6 +179,89 @@ func FuzzPeerID(f *testing.F) {
 		q, err := ParsePeerIDText(PeerIDText(p))
 		if err != nil || q != p {
 			t.Fatalf("text form does not come back: %x %v", b, err)
+		}
+	})
+}
+
+func FuzzDHTMessage(f *testing.F) {
+	for _, b := range vectorHex(f, "dht.json", "hex", "messages", "bad_signatures", "bad_messages") {
+		f.Add(b)
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		m, err := DecodeDHTMessage(b)
+		if err != nil {
+			return
+		}
+		var re []byte
+		if m.Request != nil {
+			re, err = EncodeDHTRequest(*m.Request)
+		} else {
+			VerifyDHTAnswer(*m.Answer)
+			re, err = EncodeDHTAnswer(*m.Answer)
+		}
+		if err != nil || !bytes.Equal(re, b) {
+			t.Fatalf("encoded differently: %x → %x, %v", b, re, err)
+		}
+		if _, err := SealDHTPacket(make([]byte, 32), b, make([]byte, 12)); err != nil {
+			t.Fatalf("accepted, but fits into no packet: %x", b)
+		}
+	})
+}
+
+func FuzzDHTEntry(f *testing.F) {
+	for _, b := range vectorHex(f, "dht.json", "hex", "entries", "opened", "bad_entries") {
+		f.Add(b)
+	}
+	id, err := NewIdentity(bytes.Repeat([]byte{1}, 32), ProfilePQ)
+	if err != nil {
+		f.Fatal(err)
+	}
+	kNet := NetKey("x")
+	f.Fuzz(func(t *testing.T, b []byte) {
+		e, err := DecodeDHTEntry(b)
+		if err != nil {
+			return
+		}
+		if rec, why := OpenDHTEntry(e, kNet, id.PeerID, 20810, e.Seq); why == "" || rec != nil {
+			t.Fatalf("entry of somebody else opened: %x", b)
+		}
+		VerifyDHTEntry(e)
+		if re, err := EncodeDHTEntry(e); err != nil || !bytes.Equal(re, b) {
+			t.Fatalf("encoded differently: %x → %x, %v", b, re, err)
+		}
+	})
+}
+
+// FuzzDHTPacket: the input is what a packet carries, filled up with zero bytes to the next size.
+// Without the key nobody gets this far, but the other nodes of the network do. What
+// OpenDHTPacket accepts, SealDHTPacket makes again.
+func FuzzDHTPacket(f *testing.F) {
+	for _, b := range vectorHex(f, "dht.json", "hex", "messages", "bad_messages") {
+		f.Add(dhtPad(b, 2+len(b)))
+		f.Add(b)
+	}
+	key, nonce := bytes.Repeat([]byte{3}, 32), make([]byte, 12)
+	aead, err := chacha20poly1305.New(key)
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if _, err := OpenDHTPacket(key, b); err == nil {
+			t.Fatalf("packet without the key: %x", b)
+		}
+		for _, size := range []int{DHTPacketSmall, DHTPacketMedium, DHTPacketLarge} {
+			plain := make([]byte, size-28)
+			if copy(plain, b) < len(b) {
+				continue
+			}
+			p := aead.Seal(bytes.Clone(nonce), nonce, plain, []byte("alligator/2 dht"))
+			m, err := OpenDHTPacket(key, p)
+			if err != nil {
+				continue
+			}
+			if re, err := SealDHTPacket(key, m, nonce); err != nil || !bytes.Equal(re, p) {
+				t.Fatalf("sealed differently: %x, %v", m, err)
+			}
 		}
 	})
 }

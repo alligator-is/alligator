@@ -1,7 +1,7 @@
 /**
  * Multiaddr (SPEC 2): binary a sequence of (varint code, value), as text `/name/value/…`.
- * Only the subset from Phase 4, the relay address (SPEC 13.3) and WebSocket (SPEC 3.1); without a
- * third-party library.
+ * Only the subset from Phase 4, the relay address (SPEC 13.3), WebSocket (SPEC 3.1) and the start
+ * contacts of the own DHT; without a third-party library.
  */
 import { alligatorError } from "./errors.ts";
 import { parsePeerId, parsePeerIdText, peerIdText } from "./identity.ts";
@@ -9,9 +9,9 @@ import type { Address } from "./transport.ts";
 
 /**
  * Codes of the multiaddr protocols this library knows, from the multicodec table
- * (`alg-relay` from the range for private use, SPEC 2).
+ * (`alg-relay` and `alg-dht` from the range for private use, SPEC 2).
  */
-export const MA = { ip4: 0x04, tcp: 0x06, ip6: 0x29, dns: 0x35, dns4: 0x36, dns6: 0x37, unix: 0x0190, "alg-relay": 0x300003, tls: 0x01c0, ws: 0x01dd, "http-path": 0x01e1 } as const;
+export const MA = { ip4: 0x04, tcp: 0x06, ip6: 0x29, dns: 0x35, dns4: 0x36, dns6: 0x37, unix: 0x0190, "alg-relay": 0x300003, tls: 0x01c0, ws: 0x01dd, "http-path": 0x01e1, udp: 0x0111, "alg-dht": 0x300004 } as const;
 /** Name of a known multiaddr protocol, e.g. `ip4` or `tcp`. */
 export type MaName = keyof typeof MA;
 
@@ -23,7 +23,7 @@ const MAX_HTTP_PATH_LEN = 256;
 export const HAPPY_EYEBALLS_MS = 250;
 
 /** Fixed length of the value in bytes, -1 = with length prefix. */
-const SIZE: Record<MaName, number> = { ip4: 4, tcp: 2, ip6: 16, dns: -1, dns4: -1, dns6: -1, unix: -1, "alg-relay": -1, tls: 0, ws: 0, "http-path": -1 };
+const SIZE: Record<MaName, number> = { ip4: 4, tcp: 2, ip6: 16, dns: -1, dns4: -1, dns6: -1, unix: -1, "alg-relay": -1, tls: 0, ws: 0, "http-path": -1, udp: 2, "alg-dht": -1 };
 const BY_CODE = new Map<number, MaName>(Object.entries(MA).map(([n, c]) => [c, n as MaName]));
 
 const maError = (m: string) => alligatorError("multiaddr", `invalid multiaddr: ${m}`);
@@ -82,14 +82,27 @@ export function multiaddrComponents(b: Uint8Array): MaComponent[] {
 	return out;
 }
 
-/** tls only directly after tcp and before ws, ws only directly after tcp or tls, http-path only directly after ws, each at most once (SPEC 2). */
+/**
+ * Checks an address under which a peer names itself, in records, tickets and invitations: a
+ * multiaddr without `udp` and `alg-dht`, which only name start contacts of the DHT.
+ */
+export function checkPeerAddr(b: Uint8Array): void {
+	for (const { name } of multiaddrComponents(b)) if (name === "udp" || name === "alg-dht") throw maError(`${name} is not an address of a peer`);
+}
+
+/**
+ * tls only directly after tcp and before ws, ws only directly after tcp or tls, http-path only
+ * directly after ws, each at most once; alg-dht only directly after udp and at the end (SPEC 2).
+ */
 function checkOrder(before: MaComponent[], name: MaName): void {
 	const prev = before.at(-1)?.name;
 	if (prev === "tls" && name !== "ws") throw maError("tls only directly before ws");
+	if (prev === "alg-dht") throw maError("alg-dht must be last");
 	if ((name === "tls" || name === "ws" || name === "http-path") && before.some((c) => c.name === name)) throw maError(`${name} twice`);
 	if (name === "tls" && prev !== "tcp") throw maError("tls only directly after tcp");
 	if (name === "ws" && prev !== "tcp" && prev !== "tls") throw maError("ws only directly after tcp or tls");
 	if (name === "http-path" && prev !== "ws") throw maError("http-path only directly after ws");
+	if (name === "alg-dht" && prev !== "udp") throw maError("alg-dht only directly after udp");
 }
 
 /** 1 to 256 bytes of `A–Z a–z 0–9 - . _ ~ /`, no `/` at the start or end, no `//`, no segments `.` and `..` (SPEC 2). */
@@ -117,10 +130,11 @@ function checkValue(name: MaName, v: Uint8Array): void {
 			break;
 		}
 		case "alg-relay":
+		case "alg-dht":
 			try {
 				parsePeerId(v);
 			} catch (e) {
-				throw maError(`alg-relay: ${(e as Error).message}`);
+				throw maError(`${name}: ${(e as Error).message}`);
 			}
 			break;
 		case "http-path":
@@ -151,12 +165,14 @@ export function multiaddrText(b: Uint8Array): string {
 				s += "/" + ip6Text(c.value);
 				break;
 			case "tcp":
+			case "udp":
 				s += "/" + ((c.value[0]! << 8) | c.value[1]!);
 				break;
 			case "unix":
 				s += new TextDecoder().decode(c.value);
 				break;
 			case "alg-relay":
+			case "alg-dht":
 				s += "/" + peerIdText(c.value);
 				break;
 			case "tls":
@@ -298,16 +314,18 @@ function textValue(n: MaName, s: string): Uint8Array {
 			if (!v) throw maError(`ip6: ${JSON.stringify(s)}`);
 			return v;
 		}
-		case "tcp": {
+		case "tcp":
+		case "udp": {
 			const p = decimal(s, 65535);
-			if (p === undefined) throw maError(`tcp: Port ${JSON.stringify(s)}`);
+			if (p === undefined) throw maError(`${n}: port ${JSON.stringify(s)}`);
 			return new Uint8Array([p >> 8, p & 0xff]);
 		}
 		case "alg-relay":
+		case "alg-dht":
 			try {
 				return new Uint8Array(parsePeerIdText(s));
 			} catch (e) {
-				throw maError(`alg-relay: ${(e as Error).message}`);
+				throw maError(`${n}: ${(e as Error).message}`);
 			}
 		case "http-path": {
 			// "/" is written as %2F (also %2f); no other escape

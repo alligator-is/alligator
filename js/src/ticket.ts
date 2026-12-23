@@ -8,7 +8,7 @@ import { base32Decode, base32Encode, equalBytes } from "./bytes.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { parsePeerId, verifyStaticKey, type PeerId } from "./identity.ts";
-import { multiaddrComponents } from "./multiaddr.ts";
+import { checkPeerAddr } from "./multiaddr.ts";
 
 /** Precedes every ticket (case-insensitive when reading). */
 export const TICKET_PREFIX = "alg1";
@@ -58,7 +58,7 @@ export function parseTicket(s: string): Ticket {
 	for (const a of list) {
 		if (!(a instanceof Uint8Array)) throw bad();
 		try {
-			multiaddrComponents(a);
+			checkPeerAddr(a);
 		} catch {
 			throw bad();
 		}

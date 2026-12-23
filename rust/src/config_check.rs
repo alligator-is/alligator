@@ -581,7 +581,9 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         Some(v) => {
             let mut seen_ma: Vec<Vec<u8>> = Vec::new();
             let out = list("announce", &mut add, &mut |s, path, add| {
-                let Ok(b) = crate::multiaddr::parse_multiaddr(s) else {
+                let addr = crate::multiaddr::parse_multiaddr(s)
+                    .and_then(|b| crate::multiaddr::check_peer_addr(&b).map(|()| b));
+                let Ok(b) = addr else {
                     add(path, "format", format!("not a valid multiaddr: {s}"));
                     return None;
                 };
@@ -723,6 +725,11 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             );
         }
     }
+    let dht = crate::config_dht::dht_config(obj.get("dht"), &mut add);
+    if metadata == 2 && dht.on {
+        let text = "the DHT is off at metadata level 2 (SPEC 5.3)";
+        add("dht", "conflict", text.into());
+    }
     let mut limits = default_node_limits();
     match obj.get("limits") {
         None => {}
@@ -771,6 +778,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         connect,
         peers,
         pkarr,
+        dht,
         load,
         nat,
         port_mapping,

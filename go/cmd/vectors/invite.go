@@ -276,6 +276,7 @@ func inviteVectors() inviteFile {
 		{"ticket with one element", txt(enc([]any{[]any{pid}, code, uint64(expires), uint64(0)}))},
 		{"peer ID invalid", txt(enc([]any{[]any{append([]byte{0xed, 0x02}, pid[2:]...), addrs}, code, uint64(expires), uint64(0)}))},
 		{"address invalid", txt(enc([]any{[]any{pid, []any{[]byte{0x04, 1, 2, 3}}}, code, uint64(expires), uint64(0)}))},
+		{"start contact of the DHT as address", txt(enc([]any{[]any{pid, []any{dhtAddrs("/ip4/203.0.113.7/udp/4100")[0]}}, code, uint64(expires), uint64(0)}))},
 		{"17 addresses", txt(enc([]any{[]any{pid, seventeen}, code, uint64(expires), uint64(0)}))},
 		{"code of 15 bytes", txt(enc([]any{tk, code[:15], uint64(expires), uint64(0)}))},
 		{"code of 17 bytes", txt(enc([]any{tk, append(append([]byte{}, code...), 16), uint64(expires), uint64(0)}))},

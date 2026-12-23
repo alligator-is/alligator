@@ -14,10 +14,10 @@ import (
 )
 
 // Multiaddr (SPEC 2): binary a sequence of (varint code, value); as text /name/value/…
-// Only the subset from Phase 4, the relay address (SPEC 13.3) and WebSocket (SPEC 3.1) are
-// supported.
+// Only the subset from Phase 4, the relay address (SPEC 13.3), WebSocket (SPEC 3.1) and the start
+// contacts of the own DHT are supported.
 
-// Protocol codes (multicodec table; alg-relay from the range for private use).
+// Protocol codes (multicodec table; alg-relay and alg-dht from the range for private use).
 const (
 	MaIP4 = 0x04
 	// MaTCP is tcp: a 2-byte port, big endian.
@@ -41,6 +41,11 @@ const (
 	MaWS = 0x01dd
 	// MaHTTPPath is http-path: the path of the WebSocket URL; only directly after ws.
 	MaHTTPPath = 0x01e1
+	// MaUDP is udp: a 2-byte port, big endian; only for the start contacts of the DHT.
+	MaUDP = 0x0111
+	// MaAlgDHT is alg-dht: the peer ID of a server of the DHT; only as the last part, directly
+	// after udp.
+	MaAlgDHT = 0x300004
 )
 
 // maxHTTPPathLen is the largest length of the path in http-path (SPEC 2).
@@ -71,6 +76,7 @@ var maProtos = []maProto{
 	{MaDNS, "dns", -1}, {MaDNS4, "dns4", -1}, {MaDNS6, "dns6", -1},
 	{MaUnix, "unix", -1}, {MaAlgRelay, "alg-relay", -1},
 	{MaTLS, "tls", 0}, {MaWS, "ws", 0}, {MaHTTPPath, "http-path", -1},
+	{MaUDP, "udp", 2}, {MaAlgDHT, "alg-dht", -1},
 }
 
 func maByCode(c uint64) *maProto {
@@ -164,8 +170,24 @@ func MultiaddrComponents(b []byte) ([]MaComponent, error) {
 	return out, nil
 }
 
+// CheckPeerAddr checks an address under which a peer names itself, in records, tickets and
+// invitations: a multiaddr without udp and alg-dht, which only name start contacts of the DHT.
+func CheckPeerAddr(b []byte) error {
+	cs, err := MultiaddrComponents(b)
+	if err != nil {
+		return err
+	}
+	for _, c := range cs {
+		if c.Code == MaUDP || c.Code == MaAlgDHT {
+			return maErr("%s is not an address of a peer", maByCode(c.Code).name)
+		}
+	}
+	return nil
+}
+
 // checkMaOrder: tls only directly after tcp and before ws, ws only directly after tcp or
-// tls, http-path only directly after ws, each at most once (SPEC 2).
+// tls, http-path only directly after ws, each at most once; alg-dht only directly after udp and
+// at the end (SPEC 2).
 func checkMaOrder(before []MaComponent, code uint64) error {
 	prev := uint64(0)
 	if len(before) > 0 {
@@ -173,6 +195,9 @@ func checkMaOrder(before []MaComponent, code uint64) error {
 	}
 	if prev == MaTLS && code != MaWS {
 		return maErr("tls only directly before ws")
+	}
+	if prev == MaAlgDHT {
+		return maErr("alg-dht must be at the end")
 	}
 	switch code {
 	case MaTLS, MaWS, MaHTTPPath:
@@ -189,6 +214,8 @@ func checkMaOrder(before []MaComponent, code uint64) error {
 		return maErr("ws only directly after tcp or tls")
 	case code == MaHTTPPath && prev != MaWS:
 		return maErr("http-path only directly after ws")
+	case code == MaAlgDHT && prev != MaUDP:
+		return maErr("alg-dht only directly after udp")
 	}
 	return nil
 }
@@ -222,9 +249,9 @@ func checkMaValue(p *maProto, v []byte) error {
 		if len(v) < 2 || v[0] != '/' || !utf8.Valid(v) || strings.IndexByte(string(v), 0) >= 0 {
 			return maErr("unix: invalid path")
 		}
-	case MaAlgRelay:
+	case MaAlgRelay, MaAlgDHT:
 		if _, err := ParsePeerID(v); err != nil {
-			return maErr("alg-relay: %v", err)
+			return maErr("%s: %v", p.name, err)
 		}
 	case MaHTTPPath:
 		if !isHTTPPath(v) {
@@ -267,11 +294,11 @@ func MultiaddrText(b []byte) (string, error) {
 		case MaIP4, MaIP6:
 			a, _ := netip.AddrFromSlice(c.Value)
 			sb.WriteString("/" + a.String())
-		case MaTCP:
+		case MaTCP, MaUDP:
 			sb.WriteString("/" + strconv.Itoa(int(binary.BigEndian.Uint16(c.Value))))
 		case MaUnix:
 			sb.Write(c.Value) // starts with "/"
-		case MaAlgRelay:
+		case MaAlgRelay, MaAlgDHT:
 			sb.WriteString("/" + PeerIDText(PeerID(c.Value)))
 		case MaTLS, MaWS:
 			// no value
@@ -353,16 +380,16 @@ func maTextValue(p *maProto, s string) ([]byte, error) {
 		}
 		v := a.As16()
 		return v[:], nil
-	case MaTCP:
+	case MaTCP, MaUDP:
 		n, ok := decimal(s, 65535)
 		if !ok {
-			return nil, maErr("tcp: port %q", s)
+			return nil, maErr("%s: port %q", p.name, s)
 		}
 		return binary.BigEndian.AppendUint16(nil, uint16(n)), nil
-	case MaAlgRelay:
+	case MaAlgRelay, MaAlgDHT:
 		id, err := ParsePeerIDText(s)
 		if err != nil {
-			return nil, maErr("alg-relay: %v", err)
+			return nil, maErr("%s: %v", p.name, err)
 		}
 		return []byte(id), nil
 	case MaHTTPPath:

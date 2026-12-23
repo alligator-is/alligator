@@ -5,7 +5,7 @@
 
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::identity::{Identity, PeerId, parse_peer_id, peer_id_ed25519, verify_static_key};
-use crate::multiaddr::multiaddr_components;
+use crate::multiaddr::check_peer_addr;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use std::collections::HashMap;
 
@@ -147,7 +147,7 @@ pub fn parse_address_record(rec: &[u8]) -> Result<AddressRecord, AddressRecordEr
     let mut addrs = Vec::with_capacity(list.len());
     for x in list {
         let Value::Bytes(b) = x else { return Err(e) };
-        multiaddr_components(b).map_err(|_| e)?;
+        check_peer_addr(b).map_err(|_| e)?;
         addrs.push(b.clone());
     }
     let mut size = rec.len();
