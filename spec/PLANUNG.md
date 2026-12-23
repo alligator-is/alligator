@@ -5421,6 +5421,7 @@ meinefirma/                  alligator new project meinefirma
 | `alligator new service <name> [--lang ts\|rust\|go]` | Legt einen Service an: Beispielmethode mit Test, Knoten mit freiem Port und `invite.groups`, `access.datalog`, `Dockerfile`. Ohne `--lang` fragt er nach der Sprache. |
 | `alligator new app <name> [--lang ts\|rust\|go]` | Legt eine App an: Schlüssel beim ersten Start, Einladung annehmen, ein Aufruf und eine eigene Methode als Beispiel, `access.datalog` ohne Rechte. |
 | `alligator dev [name] [--net dev]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Projekt-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. Er lauscht nur auf `127.0.0.1` (PN6). |
+| `alligator allow <aufrufer> <service> [--net dev]` | Erlaubt einem Service, einen anderen aufzurufen, und trägt dessen Peer-ID und Adresse beim Aufrufer ein (PF2, PF5, PF8). |
 | `alligator types <ticket\|einladung> --lang …` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
 
 **Autoscaling in Kubernetes** (im lokalen Cluster ausprobiert, ein Go-Service, Anzahl von Hand
@@ -5495,6 +5496,7 @@ Sprache ein Projekt an, baut es und ruft es auf. Danach die Anleitung für die W
 | PF5 | Wie findet ein Service den anderen? | Beim Namen: `allow` trägt Peer-ID und Adresse des anderen beim Aufrufer ein. Braucht einen neuen Schlüssel in `node.json` (SPEC 11.4). |
 | PF6 | Was ist mit mehreren Netzen? | Je Netz ein Ordner unter `networks/` (Vorschlag des Nutzers), mit eigenem `appKey`, Root und Schlüssel je Service; ein Knoten gehört immer zu genau einem Netz (PN4). Getrennte Kunden oder Produkte mit eigenem Code sind eigene Projekte. |
 | PF7 | Muss der Schlüssel schon im Projekt liegen? | Nein: `new service` schreibt nur `node.json` und `access.datalog` (beide in Git); der Schlüssel entsteht beim ersten Start dort, wo der Service läuft, in seinem Ordner unter `networks/` bzw. im Volume. Nichts Geheimes im Projekt, nichts zu kopieren, und Entwicklungsrechner und Server haben nie dieselbe Peer-ID. Heute ist ein fehlender Seed ein Fehler. Der Knoten meldet einen neuen Schlüssel deutlich mit seiner Peer-ID, damit ein vergessenes Volume auffällt. Für Kubernetes (Fassung A) wird er vorher als Secret angelegt. |
+| PF8 | Woher kennt `allow` die Peer-ID, wenn der Schlüssel erst auf dem Server entsteht (PF2, PF7)? | Der Service zeigt sie beim ersten Start; sie wird einmal in `net.json` eingetragen, zusammen mit der Adresse (z. B. `alligator network add bilder <peer-id> --addr …`). In `dev` geschieht das von selbst, weil alles auf einem Rechner läuft. |
 
 **Offen (Entscheidung des Nutzers):** ob der Plan so passt, und ob zuerst `new project` und
 `new service` gebaut werden.
