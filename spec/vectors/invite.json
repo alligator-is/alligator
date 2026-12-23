@@ -357,12 +357,20 @@
       "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpeaaa"
     },
     {
+      "name": "expires as float -0.0",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqp7gaaaaa"
+    },
+    {
       "name": "expires 2^53",
       "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdmacaaaaaaaaaaaa"
     },
     {
       "name": "flags 2^53",
       "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3eadmacaaaaaaaaaaa"
+    },
+    {
+      "name": "flags as float -0.0",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzakiatfqa4ihayiaiuaaaebagbafaydqqcikbmga2dqpdjvtn3ea7gaaa"
     },
     {
       "name": "flags as text",
@@ -535,6 +543,38 @@
     {
       "name": "uses negative",
       "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174201a6b4b23801a0076a70000f41a6b49d200f6f680"
+    },
+    {
+      "name": "uses as float -0.0",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174f980001a6b4b23801a0076a70000f41a6b49d200f6f680"
+    },
+    {
+      "name": "expires as float -0.0",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a881646368617401f980001a0076a70000f41a6b49d200f6f680"
+    },
+    {
+      "name": "valid-s as float -0.0",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b2380f9800000f41a6b49d200f6f680"
+    },
+    {
+      "name": "flags as float -0.0",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a700f98000f41a6b49d200f6f680"
+    },
+    {
+      "name": "created as float -0.0",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f4f98000f6f680"
+    },
+    {
+      "name": "redemption with time as float -0.0",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f681855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618f98000020380"
+    },
+    {
+      "name": "redemption with sas as float -0.0",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f681855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f61801f980000380"
+    },
+    {
+      "name": "redemption with until as float -0.0",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f681855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6180102f9800080"
     },
     {
       "name": "anywhere not a bool",

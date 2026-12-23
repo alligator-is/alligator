@@ -232,6 +232,42 @@
       }
     },
     {
+      "name": "-0 is float, not uint",
+      "schema": {
+        "t": "uint"
+      },
+      "value": "f98000",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "2^64 is float, not int",
+      "schema": {
+        "t": "int"
+      },
+      "value": "fa5f800000",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
+      "name": "2^64 is float, not uint",
+      "schema": {
+        "t": "uint"
+      },
+      "value": "fa5f800000",
+      "error": {
+        "path": [],
+        "reason": "type",
+        "message": "args: type"
+      }
+    },
+    {
       "name": "bool",
       "schema": {
         "t": "bool"
@@ -811,6 +847,10 @@
                   }
                 ],
                 "opt": true
+              },
+              "invite": {
+                "t": "map",
+                "opt": true
               }
             }
           }
@@ -870,6 +910,10 @@
                     "t": "null"
                   }
                 ],
+                "opt": true
+              },
+              "invite": {
+                "t": "map",
                 "opt": true
               }
             }
@@ -938,6 +982,10 @@
                   }
                 ],
                 "opt": true
+              },
+              "invite": {
+                "t": "map",
+                "opt": true
               }
             }
           }
@@ -998,6 +1046,10 @@
                   }
                 ],
                 "opt": true
+              },
+              "invite": {
+                "t": "map",
+                "opt": true
               }
             }
           }
@@ -1057,6 +1109,10 @@
                     "t": "null"
                   }
                 ],
+                "opt": true
+              },
+              "invite": {
+                "t": "map",
                 "opt": true
               }
             }
@@ -2616,6 +2672,27 @@
         }
       },
       "fault": "result.opt: value"
+    },
+    {
+      "name": "timeoutS",
+      "describe": {
+        "timeoutS": 86400
+      },
+      "fault": null
+    },
+    {
+      "name": "timeoutS above one day",
+      "describe": {
+        "timeoutS": 86401
+      },
+      "fault": "timeoutS: range"
+    },
+    {
+      "name": "timeoutS as float -0.0",
+      "describe": {
+        "timeoutS": -0.0
+      },
+      "fault": "timeoutS: range"
     }
   ]
 }

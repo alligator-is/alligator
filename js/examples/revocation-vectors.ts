@@ -73,6 +73,8 @@ add("classic algorithm ES256 in the header", "classic", sign1({ root: classic, p
 	const p = new Uint8Array([...raw.subarray(0, i), 0xf9, 0x3c, 0x00, ...raw.subarray(i + 3)]);
 	add("classic seq as float", "classic", sign1({ root: classic, payload: p }), false);
 }
+add("classic seq as float -0.0", "classic", sign1({ root: classic, payload: payloadOf(classic, -0, rid(0xa5), BIS) }), false);
+add("classic until as float -0.0", "classic", sign1({ root: classic, payload: payloadOf(classic, 5, rid(0xa5), -0) }), false);
 add("classic seq negative", "classic", sign1({ root: classic, payload: payloadOf(classic, -1, rid(0xa5), BIS) }), false);
 add("classic revocation ID with 63 bytes", "classic", sign1({ root: classic, payload: payloadOf(classic, 5, new Uint8Array(63), BIS) }), false);
 add("classic payload with 5 elements", "classic", sign1({ root: classic, payload: encodeValue([classic.rootId, 5, rid(0xa5), BIS, 0]) }), false);

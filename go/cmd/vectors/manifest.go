@@ -97,6 +97,8 @@ func manifestVectors() manifestFile {
 		{m([]any{"a", "8", u(0)}), "ID as text"},
 		{m([]any{"a", int64(-8), u(0)}), "ID negative"},
 		{m([]any{"a", u(8), 0.5}), "kind as float"},
+		{m([]any{"a", u(8), negZero}), "kind as float -0.0"},
+		{m([]any{"a", negZero, u(0)}), "ID as float -0.0"},
 		{m(e("a", 1<<53, 0)), "ID 2^53"},
 		{m(e("a", 1<<20, 0)), "ID 2^20 (protocol, EL22)"},
 		{m(e("a", 1<<21-1, 0)), "ID 2^21 - 1 (protocol, EL22)"},

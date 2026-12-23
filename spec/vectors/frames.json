@@ -632,6 +632,14 @@
       "reason": "array as key"
     },
     {
+      "hex": "a1f9800001",
+      "reason": "float -0.0 as key"
+    },
+    {
+      "hex": "a1fa5f80000001",
+      "reason": "float 2^64 as key"
+    },
+    {
       "hex": "8301",
       "reason": "truncated array"
     },
@@ -1285,6 +1293,46 @@
     {
       "hex": "8401f93e000880",
       "reason": "ID as float"
+    },
+    {
+      "hex": "83f980000580",
+      "reason": "type as float -0.0 (not NOTIFY)"
+    },
+    {
+      "hex": "8300f9800080",
+      "reason": "NOTIFY: method as float -0.0"
+    },
+    {
+      "hex": "8401f980000880",
+      "reason": "CALL: ID as float -0.0"
+    },
+    {
+      "hex": "840105f9800080",
+      "reason": "CALL: method as float -0.0"
+    },
+    {
+      "hex": "8302f9800001",
+      "reason": "ITEM: ID as float -0.0"
+    },
+    {
+      "hex": "8203f98000",
+      "reason": "DONE: ID as float -0.0"
+    },
+    {
+      "hex": "8304f980001901f3",
+      "reason": "ERROR: ID as float -0.0"
+    },
+    {
+      "hex": "830405f98000",
+      "reason": "ERROR: code as float -0.0"
+    },
+    {
+      "hex": "8305f9800008",
+      "reason": "CREDIT: ID as float -0.0"
+    },
+    {
+      "hex": "830503f98000",
+      "reason": "CREDIT: n as float -0.0"
     },
     {
       "hex": "83008005",

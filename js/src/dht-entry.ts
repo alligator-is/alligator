@@ -8,7 +8,7 @@ import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { blake2s } from "@noble/hashes/blake2.js";
 import { createAddressRecord, MAX_RECORD_ADDRS, MAX_RECORD_FUTURE_MS, parseAddressRecord } from "./addrrecord.ts";
 import { concatBytes, equalBytes } from "./bytes.ts";
-import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { blindPublicKey, createBlindedKey, dhtBlindFactor, signBlinded } from "./dht-blind.ts";
 import { alligatorError } from "./errors.ts";
 import { type Identity, peerIdEd25519, peerIdEquals, type PeerId, verifyEd25519 } from "./identity.ts";
@@ -78,15 +78,13 @@ export const dhtEntryValue = (e: DhtEntry): Value[] => [e.blindKey, e.seq, e.exp
 /** Returns the bytes of an entry. */
 export const encodeDhtEntry = (e: DhtEntry): Uint8Array => encodeValue(dhtEntryValue(e));
 
-/** An integer from 0 to 2^53 - 1; the float -0.0 is none. */
-export const isDhtUint = (v: Value | undefined): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && !Object.is(v, -0);
 const isBytes = (v: Value | undefined, n: number): v is Uint8Array => v instanceof Uint8Array && v.length === n;
 
 /** Checks the form of a decoded dht-entry, not the signature; `undefined` if it is none. */
 export function dhtEntryOf(v: Value | undefined): DhtEntry | undefined {
 	if (!Array.isArray(v) || v.length !== 5) return undefined;
 	const [blindKey, seq, exp, ct, sig] = v;
-	if (!isBytes(blindKey, 32) || !isDhtUint(seq) || !isDhtUint(exp) || !isBytes(ct, DHT_SEALED_RECORD_LEN) || !isBytes(sig, 64)) return undefined;
+	if (!isBytes(blindKey, 32) || !isUint(seq) || !isUint(exp) || !isBytes(ct, DHT_SEALED_RECORD_LEN) || !isBytes(sig, 64)) return undefined;
 	return { blindKey, seq, exp, ct, sig };
 }
 

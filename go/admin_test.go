@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -126,6 +127,13 @@ func TestAdminReadAPI(t *testing.T) {
 	}
 	if r, err := StreamResult(ctx, log); err != nil || r != uint64(1) {
 		t.Fatal(r, err)
+	}
+	zero, err := OpenStreamName(ctx, c, "admin.log", []any{math.Copysign(0, -1), false}) // a float, no uint (SPEC 5.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := StreamResult(ctx, zero); codeOfErr(err) != CodeBadRequest {
+		t.Fatal(err)
 	}
 	bad, err := OpenStreamName(ctx, c, "admin.log", []any{int64(-1), false})
 	if err != nil {

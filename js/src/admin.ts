@@ -15,7 +15,7 @@ import { canonicalIp, type AuditEntry, auditEntryValue, type AuditLog, watchAudi
 import { addRoot, checkForeignToken, checkToken, clearGroupCache, removeRoot, revoke, setAccess, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
-import type { Value } from "./cbor.ts";
+import { isInt, isUint, type Value } from "./cbor.ts";
 import { type AccessFact, accessCode, checkNodeConfig, checkRootScope, type ConfigIssue, type NodeConfigFile, rootEntryId, rootEntryScope, type RootScope } from "./config.ts";
 import { heldDir, keepForeignToken, type NodeSetup, removeHeld, saveHeld } from "./node.ts";
 import { addRevocation, addRevocationRoot, removeRevocationRoot } from "./revocations.ts";
@@ -322,7 +322,7 @@ export function adminMethods(s: AdminState, ids: { status: number; peers: number
 			kind: KIND.output,
 			stream: async (c, _in, out, signal) => {
 				const [since, liveArg] = c.args;
-				if (c.args.length !== 2 || typeof since !== "number" || !Number.isSafeInteger(since) || since < 0) throw callError(CODE.badRequest, "[since, live]");
+				if (c.args.length !== 2 || !isUint(since)) throw callError(CODE.badRequest, "[since, live]");
 				const live = boolArg(liveArg);
 				if (!s.audit) {
 					if (!live) return 0;
@@ -758,10 +758,11 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 	];
 }
 
-/** CBOR value as JSON value (for node.json); bytes are not allowed. */
+/** CBOR value as JSON value (for node.json); bytes and floats are not allowed. */
 function jsonOf(v: Value): unknown {
 	if (v instanceof Uint8Array || v instanceof Map) throw bad("bytes and maps with other keys are not allowed");
 	if (typeof v === "bigint") return Number(v);
+	if (typeof v === "number" && !isInt(v)) throw bad("floats are not allowed");
 	if (Array.isArray(v)) return v.map(jsonOf);
 	if (v !== null && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, jsonOf(x)]));
 	return v;

@@ -7,8 +7,8 @@
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { concatBytes } from "./bytes.ts";
-import { decodeValue, encodeValue, type Value } from "./cbor.ts";
-import { type DhtEntry, dhtEntryOf, dhtEntryValue, dhtPad, dhtUnpad, isDhtUint } from "./dht-entry.ts";
+import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
+import { type DhtEntry, dhtEntryOf, dhtEntryValue, dhtPad, dhtUnpad } from "./dht-entry.ts";
 import { alligatorError } from "./errors.ts";
 import { type Identity, parsePeerId, peerIdEd25519, type PeerId, verifyEd25519 } from "./identity.ts";
 
@@ -194,12 +194,12 @@ function replyOf(kind: Kind, body: Value | undefined): DhtReply {
 		case "find_value": {
 			const [found, x] = parts(body, 2);
 			if (found === 1) return { kind, entry: entryOf(x) };
-			if (found !== 0 || !isDhtUint(found)) throw badMessage();
+			if (found !== 0 || !isUint(found)) throw badMessage();
 			return { kind, contacts: contactsOf(x) };
 		}
 		case "store": {
 			const [n] = parts(body, 1);
-			const result = isDhtUint(n) ? DHT_RESULTS[n] : undefined;
+			const result = isUint(n) ? DHT_RESULTS[n] : undefined;
 			if (!result) throw badMessage();
 			return { kind, result };
 		}
@@ -220,7 +220,7 @@ export function decodeDhtMessage(b: Uint8Array): DhtMessage {
 	}
 	if (!Array.isArray(a) || (a.length !== 4 && a.length !== 5)) throw badMessage();
 	const typ = a[0];
-	if (!isDhtUint(typ)) throw badMessage();
+	if (!isUint(typ)) throw badMessage();
 	const answer = typ >= ANSWER;
 	const kind = KINDS[answer ? typ - ANSWER : typ];
 	const txid = bytesOf(a[1], DHT_TXID_LEN);
@@ -230,7 +230,7 @@ export function decodeDhtMessage(b: Uint8Array): DhtMessage {
 		return { answer: { txid, reply: replyOf(kind, body), peerId: peerOf(peer), sig: bytesOf(sig, 64) } };
 	}
 	const [, , t, body, from] = a;
-	if (!isDhtUint(t)) throw badMessage();
+	if (!isUint(t)) throw badMessage();
 	const query = queryOf(kind, body);
 	if (a.length === 4) return { request: { txid, t, query, sender: null } };
 	const [peer, tcp] = parts(from, 2);

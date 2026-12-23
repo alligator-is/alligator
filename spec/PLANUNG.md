@@ -1635,6 +1635,28 @@ Folgen:
 Was in die SPEC müsste: W1–W8 als neuer Abschnitt 5.4 „Werte und Codierung“, Hinweis zu
 `float` in 7.2, Zeile CBOR in A.3 („eigener Codec nach 5.4“).
 
+### GK Gleitkommazahl statt Ganzzahl (erledigt 2026-12-23, SPEC 0.124)
+
+Anlass: Beim Bau der Formate der DHT (4d.1) fiel auf, dass TypeScript die Gleitkommazahl `-0`
+(`f98000`) für die Ganzzahl 0 hielt. Go und Rust unterscheiden die Typen, JS hat nur `number`, und
+`Number.isSafeInteger(-0)` ist wahr. Gefährlich war das nach heutigem Stand nicht, aber alle drei
+Sprachen sollen dieselben Bytes annehmen.
+
+**Erledigt:** `isInt` und `isUint` in `js/src/cbor.ts` sind jetzt die einzige Prüfung auf Ganzzahlen in
+CBOR-Werten; alle Dekoder in `js/src` nutzen sie statt eigener Kopien. Neue Regel W9 in SPEC 5.4.
+Gemeinsame Vektoren in acht Dateien; der alte TypeScript-Code scheitert an jeder davon.
+
+| Nr. | Befund | Stand |
+|---|---|---|
+| GK1 | **TypeScript nahm `-0` als Ganzzahl an**: Frames (ID, Methode, Code, `n`, Typ), HELLO, Adress-Record, Einladung und ihre Records, Manifest (`kind`), Widerruf, Protokolleintrag, `load` und `hw`, `timeoutS`, Argumente von `admin.log`, `$revocations` und `node.relay.accept`. | Behoben, mit Vektoren oder Tests. |
+| GK2 | **Dasselbe mit ganzen Gleitkommazahlen ab 2^64**: TypeScript nahm sie als `features` im HELLO, als Schlüssel einer Map und für `int`/`uint` in Schemas (7.2) an. Unter 2^64 kann das nicht vorkommen, weil W3 dort die Ganzzahl verlangt. | Behoben, mit Vektoren. |
+| GK3 | **Auch Go nahm `-0` an**, in `load` und `hw` (13.5) und in jedem Wert von `admin.config.set`; TypeScript ebenso, Rust lehnte es ab. | Behoben: `400` mit „floats are not allowed“ in allen drei Sprachen. |
+| GK4 | **Grund von `$goaway`**: Negative Zahlen und Brüche übernahm TypeScript, Go und Rust werten sie als 0. | Behoben, mit Test. |
+| GK5 | Die Fälle zu `admin.config.set` in `schema.json` enthielten noch das Schema ohne `invite`, weil die Datei danach nicht neu erzeugt wurde. Kein Test bemerkt das, denn die Fälle bringen ihr Schema mit. | Neu erzeugt. |
+
+In `node.json` ist `-0` weiter gleich 0, in allen drei Sprachen: JSON kennt nur eine Art Zahl.
+Ausnahme ist `hw`, dort lehnen jetzt alle drei `-0` ab.
+
 ## 14. Befunde aus Schritt 1.5: HELLO – ✅ übernommen in SPEC 0.11
 
 | Nr. | Befund | Umgesetzt im Code | Was in die SPEC müsste |
@@ -3920,12 +3942,13 @@ Vektoren `vectors/dht.json`: 6 Ableitungen, 7 Einträge, 27 gelesene Einträge m
 | DB13 | **Zufällige Nonces unter einem gemeinsamen Schlüssel**: Alle Pakete eines Netzes nutzen `k_dht`, die Nonce hat 96 Bit. Nach 2^32 Paketen liegt die Wahrscheinlichkeit für eine doppelte bei etwa 2^−33. Eine doppelte verriete nur Fremden ohne `appKey` etwas. | So lassen. |
 | DB14 | IPv4 als `::ffff:a.b.c.d` in einem `contact` zählte als IPv6 und umginge so die Vielfalt pro /24 (DH12). | Schon beim Lesen der Nachricht ungültig. |
 | DB15 | DH10 ließ offen, wo `t` und Absender in einer Anfrage stehen und welche Zahl welches Ergebnis meint. | Festgelegt in DH10 und SPEC 2.1. |
-| DB16 | **TypeScript hielt die Kommazahl `-0.0` für die ganze Zahl 0**, Go und Rust nicht. In den Formaten der DHT behoben, mit Vektoren. Dieselbe Prüfung steht auch an älteren Stellen in TypeScript: Der Frame `82 03 f9 80 00` (`DONE` mit ID `-0.0`) wird dort angenommen, in Go abgelehnt (beides ausprobiert) und nach dem Code auch in Rust. Gefährlich ist das nach heutigem Stand nicht, aber es widerspricht 5.4 und „alle drei entscheiden gleich“. | Ältere Stellen offen, eigener Schritt (`frames.ts`, `addrrecord.ts`, `invite.ts`, `invite-records.ts`, `roots.ts`, `hello.ts`, dazu Argumente von Aufrufen in `admin.ts`, `rpc-access.ts`, `relay.ts`, `balance.ts` und `audit.ts`). |
+| DB16 | **TypeScript hielt die Kommazahl `-0.0` für die ganze Zahl 0**, Go und Rust nicht. In den Formaten der DHT behoben, mit Vektoren. Dieselbe Prüfung steht auch an älteren Stellen in TypeScript: Der Frame `82 03 f9 80 00` (`DONE` mit ID `-0.0`) wird dort angenommen, in Go abgelehnt (beides ausprobiert) und nach dem Code auch in Rust. Gefährlich ist das nach heutigem Stand nicht, aber es widerspricht 5.4 und „alle drei entscheiden gleich“. | Erledigt mit GK (SPEC 0.124): `isInt` und `isUint` in `cbor.ts` prüfen überall, auch in den Formaten der DHT. |
 | DB17 | Der alte Vektor „alg-relay: empty peer ID“ in `multiaddr.json` prüfte das nie: Seine Bytes waren ein unbekannter Code. | Berichtigt, der gemeinte Fall ist dazugekommen. |
 | DB18 | `admin.config.get` zeigt `dht` mit `on`; in `node.json` ist `on` unbekannt. Wer die Ausgabe hineinkopiert, bekommt einen Fehler mit Pfad. | So lassen: `on` neben `true`/`false` wäre doppelt. In 11.4 steht es. |
 | DB19 | `"mode": "server"` mit leerem `listen` und ohne `port` ist gültig, hat aber weder Port noch IP. | 4d.3 braucht eine Regel. Vorschlag: beim Start ein Fehler, der beides nennt. |
 | DB20 | In 768 Byte passen im Profil `pq` 7 Relay-Adressen, mehr als die 4 aus `relay.use`. | Die Grenze reicht. |
 | DB21 | Records und Tickets lehnen `udp` ab, weil dort nur wählbare Adressen stehen sollen. | Kommt QUIC (Phase 7), muss `/udp/…/quic-v1` wieder erlaubt werden; bis dahin lehnen ältere Knoten einen solchen Record ganz ab. In Phase 7 einplanen. |
+| DB22 | Die 23 neuen Fälle für `dht` standen nur in `config.json`, nicht in `js/examples/config-vectors.ts`, das die Datei erzeugt. Beim nächsten Erzeugen wären sie still weggefallen (gefunden beim Zusammenführen). | Nachgetragen; Datei und Programm stimmen wieder überein. |
 
 Erledigt 4d.2 (2026-12-23, SPEC 0.122): Routing-Tabelle und Speicher als reine Funktionen in allen drei Sprachen: `js/src/dht-table.ts` und `dht-store.ts`, `go/dht_table.go` und `dht_store.go`, `rust/src/dht_table.rs` und `dht_store.rs`. Sie senden nichts und kennen weder Uhr noch Zufall. Die Tabelle gibt zurück, wen der Knoten als Nächstes mit `ping` fragen soll: `dhtCandidate` (jemand wurde genannt), `dhtAnswered` (hat signiert geantwortet), `dhtFailed` (Frist vorbei), `dhtRemove`; dazu `dhtNearest` und `dhtCloserCount`. Der Speicher hat `dhtStorePut`, `dhtStoreGet` und `dhtStoreSweep`; ob die Signatur stimmt, sagt ihm eine Funktion des Aufrufers. Die Länge der IDs ist die der eigenen ID (32 Byte, für Mainline 20). Vektoren `vectors/dht-table.json`: 49 Folgen mit 1863 Ereignissen, berechnet von einem eigenen Modell (`dht-table.py`), das anders gebaut ist als die drei Umsetzungen. Gegenprobe: 28 absichtlich eingebaute Fehler in TypeScript fielen alle auf, die unveränderte Kopie lief durch. **Der Knoten startet die DHT noch nicht.**
 

@@ -96,6 +96,8 @@ test("admin.status, admin.peers and admin.log with right_prefix(\"admin.\")", as
 	await assert.rejects(invokeName(c, "admin.log", [0, false]), (e) => codeOf(e) === CODE.badRequest, "kind 2 not as kind 0");
 	const bad = await openStreamName(c, "admin.log", [-1, false]);
 	await assert.rejects(streamResult(bad), (e) => codeOf(e) === CODE.badRequest);
+	const zero = await openStreamName(c, "admin.log", [-0, false]); // a float, no uint (SPEC 5.4)
+	await assert.rejects(streamResult(zero), (e) => codeOf(e) === CODE.badRequest);
 	// Without admin right: 403
 	const other = await dial(t, s, [await token(3, { rights: ["echo"] })], 3);
 	await assert.rejects(invokeName(other, "admin.status", []), (e) => codeOf(e) === CODE.forbidden);

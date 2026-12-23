@@ -7,7 +7,7 @@
  */
 import { blake2s } from "@noble/hashes/blake2.js";
 import { compareBytes } from "./bytes.ts";
-import type { Value } from "./cbor.ts";
+import { isUint, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 
 /** A load report is stale after this long and counts as unknown (13.5). */
@@ -125,8 +125,8 @@ function unknownKeys(v: Value, allowed: string[], prefix = ""): string[] {
 
 function uint(v: Value | undefined, what: string, max = Number.MAX_SAFE_INTEGER): number {
 	const n = typeof v === "bigint" ? Number(v) : v;
-	if (typeof n !== "number" || !Number.isInteger(n) || n < 0 || n > max) bad(`${what}: whole number 0–${max} expected`);
-	return n as number;
+	if (!isUint(n) || n > max) bad(`${what}: whole number 0–${max} expected`);
+	return n;
 }
 
 function optUint(v: Value, k: string, what: string, max?: number): number | undefined {

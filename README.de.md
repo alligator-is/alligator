@@ -648,3 +648,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   den Speicher für fremde Einträge, als reine Funktionen ohne Netz. Alte Kontakte bleiben, solange sie
   antworten, und aus einem Subnetz kommen höchstens zwei in einen Bucket. 49 gemeinsame Testfälle
   (`spec/vectors/dht-table.json`) prüfen das. Der Knoten startet die DHT noch nicht. SPEC 0.122.
+- Gleitkommazahl statt Ganzzahl (GK): TypeScript nahm an vielen Stellen die Gleitkommazahl `-0.0` an, wo
+  das Protokoll eine Ganzzahl verlangt, Go an zwei; Rust lehnte sie ab. Jetzt entscheiden alle drei
+  Sprachen gleich, geprüft mit neuen gemeinsamen Vektoren in acht Dateien. SPEC 0.124.

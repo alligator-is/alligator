@@ -1,6 +1,6 @@
 /** HELLO_I and HELLO_R (SPEC 4, 4.1, Appendix C). Profile pq adds three ML-KEM fields. */
 import { equalBytes, fromHex } from "./bytes.ts";
-import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { decodeValue, encodeValue, isInt, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { parsePeerId, peerIdProfile, peerIdX25519, type PeerId, type Profile } from "./identity.ts";
 
@@ -121,7 +121,7 @@ export function decodeHello(b: Uint8Array, initiator: boolean, profile: Profile 
 	const fixed = (initiator ? 3 : 2) + (profile === "pq" ? 4 : 0); // pq: list and three ML-KEM fields
 	if (!Array.isArray(v) || v.length < fixed || v.length > fixed + 2) throw helloError();
 	const f = v[0];
-	if (!(typeof f === "number" && Number.isInteger(f) && f >= 0) && !(typeof f === "bigint" && f >= 0n)) throw helloError();
+	if (!isInt(f) || f < 0) throw helloError();
 	const features = BigInt(f);
 	const level = metadataLevel(features);
 	let i = 1;

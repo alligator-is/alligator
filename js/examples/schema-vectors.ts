@@ -35,6 +35,9 @@ const cases: Array<[string, Value, Value]> = [
 	["float", { t: "float" }, 1.25],
 	["float too large", { t: "float", max: 1 }, 1.5],
 	["-0 is float, not int", { t: "int" }, -0],
+	["-0 is float, not uint", { t: "uint" }, -0],
+	["2^64 is float, not int", { t: "int" }, 2 ** 64],
+	["2^64 is float, not uint", { t: "uint" }, 2 ** 64],
 	["bool", { t: "bool" }, false],
 	["bool instead of null", { t: "bool" }, null],
 	["null", { t: "null" }, null],
@@ -133,6 +136,9 @@ const describes: Array<[string, Value]> = [
 	["args not a tuple", { args: { t: "array", items: { t: "str" } } }],
 	["input broken", { args: { t: "tuple", elems: [] }, input: { t: "struct", fields: { a: { t: "?" } } } }],
 	["result broken", { result: { t: "str", opt: 1 } }],
+	["timeoutS", { timeoutS: 86_400 }],
+	["timeoutS above one day", { timeoutS: 86_401 }],
+	["timeoutS as float -0.0", { timeoutS: -0 }],
 ];
 
 const out = {
@@ -156,7 +162,9 @@ const out = {
 	}),
 	describes: describes.map(([name, d]) => ({ name, describe: d, fault: describeFault(d) ?? null })),
 };
-const json = JSON.stringify(out, null, 2); // schemas without bigint (JSON)
+// JSON.stringify writes -0 as 0, but here it must stay a float (SPEC 5.4)
+const negZero = (_: string, x: unknown) => (Object.is(x, -0) ? "<-0.0>" : x);
+const json = JSON.stringify(out, negZero, 2).replaceAll('"<-0.0>"', "-0.0"); // schemas without bigint (JSON)
 writeFileSync(process.argv[2] ?? "../spec/vectors/schema.json", json + "\n");
 console.log(`${out.cases.length} cases, ${out.wellformed.length} schemas, ${out.describes.length} descriptions`);
 for (const w of [...out.wellformed, ...out.describes]) console.log(`  ${w.name}: ${w.fault}`);

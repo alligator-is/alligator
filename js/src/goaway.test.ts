@@ -94,6 +94,18 @@ test("$goaway received: no new own calls, running ones finish, then both close",
 	assert.deepEqual(k.seen, []);
 });
 
+test("$goaway: a reason that is no unsigned integer counts as 0", async (t) => {
+	const k = counting();
+	const n = await startNode(t, k.service);
+	for (const [i, reason] of [-1, 1.5, -0, 2 ** 64, "x"].entries()) {
+		const sc = await connectHello({ host: "127.0.0.1", port: n.port }, clientCfg, { features: 0n, manifestHash: new Uint8Array(HASH_SIZE), tokenRefs: [] });
+		t.after(() => sc.socket.destroy());
+		send(sc, encodeFrames([{ type: "notify", method: METHOD.goaway, args: [reason] }]));
+		await waitFor(`$goaway ${reason} arrived`, () => n.conns[i]?.goawayRecv !== undefined);
+		assert.ok(Object.is(n.conns[i]!.goawayRecv, GOAWAY.end), String(reason));
+	}
+});
+
 test("$goaway: idle timeout and graceful close tell the other side", async (t) => {
 	const k = counting();
 	const n = await startNode(t, k.service, { idleTimeoutMs: 150 });

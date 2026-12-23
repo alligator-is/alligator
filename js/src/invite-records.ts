@@ -7,7 +7,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSy
 import { join } from "node:path";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
-import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { MAX_INVITE_GROUPS } from "./invite.ts";
 import { NAME_PATTERN } from "./roots.ts";
@@ -19,7 +19,6 @@ import { INVITE_DIR } from "./invites.ts";
 
 export const bad = (msg: string) => callError(CODE.badRequest, msg);
 export const isName = (g: unknown): g is string => typeof g === "string" && g !== "" && NAME_PATTERN.test(g);
-export const isUint = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
 /** One redemption (filled from step 4c.4): peer ID of B, time and expiry of its tokens, comparison number, tokens. */
 export type InviteRedemption = { peer: PeerId; time: number; sas: number; until: number; tokens: Array<{ token: Uint8Array; seal?: Uint8Array }> };

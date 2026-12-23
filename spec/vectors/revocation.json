@@ -100,6 +100,20 @@
 			"valid": false
 		},
 		{
+			"name": "classic seq as float -0.0",
+			"root": "classic",
+			"entry": "8443a10127a0586f845822ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22cf980005840a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a51a6b84b500584091a0f31f6ba23f8e954023ad9d7d0d6ce40886f763030f12f6d307f30697d3b17975f6f272023c4b5dba3dbf1c24499119dbcec83c53fb0a77330b3cef098a0d",
+			"rootPqKey": null,
+			"valid": false
+		},
+		{
+			"name": "classic until as float -0.0",
+			"root": "classic",
+			"entry": "8443a10127a0586b845822ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c055840a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5f980005840a208333dc944cff7e5be48df144ef20605441602796ee8f0d6e98ab9af8954ab70b72df683f068f61a3f03ba2fdc607277692e43ad3280f5c0640e5fad936a07",
+			"rootPqKey": null,
+			"valid": false
+		},
+		{
 			"name": "classic seq negative",
 			"root": "classic",
 			"entry": "8443a10127a0586d845822ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c205840a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a51a6b84b5005840840abb4f8dd28b80f5ee59e89580dcd3ac97ac8beaa2a517727f62e866ab1b44a187d6a312c27ad12d5159da342aa65588a3b8ba82bdb8602c8e3f8dbff81605",

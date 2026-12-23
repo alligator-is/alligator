@@ -169,6 +169,7 @@ test("$revocations: answer, unknown root, wrong arguments", async (t) => {
 	assert.deepEqual(await read([createRoot(seed(9), "classic").rootId, 0]), { got: [], result: null });
 	await assert.rejects(read([root.rootId]), (e) => isCallError(e, CODE.badRequest));
 	await assert.rejects(read([root.rootId, -1]), (e) => isCallError(e, CODE.badRequest));
+	await assert.rejects(read([root.rootId, -0]), (e) => isCallError(e, CODE.badRequest), "a float, no uint");
 	// The client polls at startup; the server defers its poll until admission.
 	// Afterwards (or by hand) it has the server's entry.
 	await pollRevocations(c, true);

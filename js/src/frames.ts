@@ -1,6 +1,6 @@
 /** Frames of the data phase (SPEC 6.1, Appendix C) as a CBOR sequence. */
 import { concatBytes } from "./bytes.ts";
-import { decodeSequence, encodeValue, type Value } from "./cbor.ts";
+import { decodeSequence, encodeValue, isUint, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 
 /** A frame of the data phase (SPEC 6.1), one variant per frame type. */
@@ -47,7 +47,7 @@ function frameError() {
 
 /** id, method, code, n: integer 0 … 2^53 − 1. */
 function uint(v: Value | undefined): number {
-	if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) throw frameError();
+	if (!isUint(v)) throw frameError();
 	return v;
 }
 

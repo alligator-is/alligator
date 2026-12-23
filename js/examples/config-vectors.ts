@@ -18,6 +18,9 @@ const keepId = (b: number) => peerIdText(createIdentity(new Uint8Array(32).fill(
 const keepTicket = ticketText({ peerId: createIdentity(new Uint8Array(32).fill(6), "classic").peerId, addrs: [parseMultiaddr("/ip4/192.0.2.6/tcp/4100")] });
 const relayA = `/dns4/relay.example.org/tcp/443/alg-relay/${relayId}`;
 const relayB = `/ip4/192.0.2.7/tcp/4100/alg-relay/${relayId}`;
+// start contacts of the own DHT (PLANUNG DH17)
+const dhtId = keepId(8);
+const dhtContacts = (n: number) => Array.from({ length: n }, (_, i) => `/ip4/203.0.113.7/udp/${4100 + i}`);
 
 const nodeCases: Array<[string, unknown]> = [
 	["minimal", min],
@@ -142,6 +145,29 @@ const nodeCases: Array<[string, unknown]> = [
 	["pkarr too many", { ...min, pkarr: Array.from({ length: 9 }, (_, i) => `https://r${i}.example.org`) }],
 	["pkarr at level 2", { ...min, metadata: 2, pkarr: ["https://relay.example.org"] }],
 	["pkarr empty at level 2", { ...min, metadata: 2, pkarr: [] }],
+	["dht off", { ...min, dht: false }],
+	["dht on", { ...min, dht: true }],
+	["dht empty object means on", { ...min, dht: {} }],
+	["dht all entries", { ...min, dht: { mode: "server", port: 4101, bootstrap: ["/ip4/203.0.113.7/udp/4100", `/ip6/2001:db8::7/udp/4100/alg-dht/${dhtId}`, "/dns4/dht.example.org/udp/1"], scope: "lan", verify: true, paths: 4, perSubnet: 0 } }],
+	["dht client, largest values", { ...min, dht: { mode: "client", port: 65535, scope: "public", paths: 1, perSubnet: 20 } }],
+	["dht port null", { ...min, dht: { port: null, bootstrap: [] } }],
+	["dht 16 start contacts", { ...min, dht: { bootstrap: dhtContacts(16) } }],
+	["dht off at level 2", { ...min, metadata: 2, dht: false }],
+	["dht on at level 2", { ...min, metadata: 2, dht: true }],
+	["dht as object at level 2", { ...min, metadata: 2, dht: { mode: "client" } }],
+	["dht null", { ...min, dht: null }],
+	["dht as text", { ...min, dht: "on" }],
+	["dht as list", { ...min, dht: [] }],
+	["dht as number", { ...min, dht: 1 }],
+	["dht unknown entries", { ...min, dht: { on: true, k: 20, Mode: "auto" } }],
+	["dht wrong types", { ...min, dht: { mode: 1, port: "4100", bootstrap: "/ip4/203.0.113.7/udp/4100", scope: null, verify: 1, paths: "2", perSubnet: true } }],
+	["dht unknown mode and scope", { ...min, dht: { mode: "Server", scope: "private" } }],
+	["dht numbers too small", { ...min, dht: { port: 0, paths: 0, perSubnet: -1 } }],
+	["dht numbers too large", { ...min, dht: { port: 65536, paths: 5, perSubnet: 21 } }],
+	["dht start contacts wrong", { ...min, dht: { bootstrap: ["/ip4/203.0.113.7/tcp/4100", "/ip4/203.0.113.7/udp/0", "/ip4/203.0.113.7", "/udp/4100", "/ip4/203.0.113.7/udp/4100/tcp/1", "/ip4/203.0.113.7/udp/4100/alg-dht/x", `/ip4/203.0.113.7/tcp/4100/alg-dht/${dhtId}`, "203.0.113.7:4100", "", 7] } }],
+	["dht start contact twice", { ...min, dht: { bootstrap: ["/ip6/2001:db8::7/udp/4100", "/ip6/2001:DB8:0::7/udp/4100"] } }],
+	["dht 17 start contacts", { ...min, dht: { bootstrap: ["/ip4/203.0.113.7/udp/4100", "/ip4/203.0.113.7/udp/4101", "/ip4/203.0.113.7/udp/4102", "/ip4/203.0.113.7/udp/4103", "/ip4/203.0.113.7/udp/4104", "/ip4/203.0.113.7/udp/4105", "/ip4/203.0.113.7/udp/4106", "/ip4/203.0.113.7/udp/4107", "/ip4/203.0.113.7/udp/4108", "/ip4/203.0.113.7/udp/4109", "/ip4/203.0.113.7/udp/4110", "/ip4/203.0.113.7/udp/4111", "/ip4/203.0.113.7/udp/4112", "/ip4/203.0.113.7/udp/4113", "/ip4/203.0.113.7/udp/4114", "/ip4/203.0.113.7/udp/4115", "/ip4/203.0.113.7/udp/4200"] } }],
+	["dht start contact in announce", { ...min, announce: ["/ip4/203.0.113.7/udp/4100", `/ip4/203.0.113.7/udp/4100/alg-dht/${dhtId}`], dht: true }],
 	["metadata 0", { ...min, metadata: 0 }],
 	["metadata too large", { ...min, metadata: 3 }],
 	["metadata not an integer", { ...min, metadata: 1.5 }],

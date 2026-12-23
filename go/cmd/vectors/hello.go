@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"strconv"
 
 	alligator "alligator.is/go"
@@ -121,6 +122,8 @@ func helloVectors() helloFile {
 	inv(true, enc(u(0), pid), "manifest-hash missing")
 	inv(true, enc("0", pid, mh), "features as text")
 	inv(true, enc(int64(-1), pid, mh), "features negative")
+	inv(true, enc(negZero, pid, mh), "features as float -0.0")
+	inv(true, enc(math.Ldexp(1, 64), pid, mh), "features as float 2^64")
 	inv(true, "83"+"1800"+h(mustEnc(pid))+h(mustEnc(mh)), "features not shortest")
 	inv(true, enc(u(3), pid, mh, tok(0), []byte{}), "metadata level 3")
 	inv(true, enc(u(0), pid[:33], mh), "peer ID 33 bytes")
@@ -139,6 +142,8 @@ func helloVectors() helloFile {
 	inv(true, enc(u(1), pid, mh, make([]byte, 136)), "level 1 without token-refs")
 	inv(false, enc(u(0)), "HELLO_R without manifest-hash")
 	inv(false, enc(u(0), pid, mh), "HELLO_R with peer ID")
+	inv(false, enc(negZero, mh), "HELLO_R with features as float -0.0")
+	inv(false, enc(math.Ldexp(1, 64), mh), "HELLO_R with features as float 2^64")
 	inv(false, enc(u(3), mh, tok(0), []byte{}), "HELLO_R with metadata level 3")
 	inv(false, enc(u(2), mh), "HELLO_R level 2 without pad")
 	inv(false, enc(u(0), mh, tok(0), []byte{}, u(0)), "HELLO_R with 5 elements")

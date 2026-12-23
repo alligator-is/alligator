@@ -11,7 +11,7 @@
 import type { Server, Socket } from "node:net";
 import { Duplex } from "node:stream";
 import { CODE } from "./callstate.ts";
-import type { Value } from "./cbor.ts";
+import { isUint, type Value } from "./cbor.ts";
 import type { Hello } from "./hello.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { KIND } from "./manifest.ts";
@@ -157,12 +157,11 @@ export function relayMethods(): ServiceMethod[] {
 	};
 	const accept = async (c: Call, input: AsyncIterable<Value>, out: (v: Value) => Promise<void>, signal: AbortSignal): Promise<Value> => {
 		const [id] = c.args;
-		const n = typeof id === "bigint" ? Number(id) : id;
-		if (c.args.length !== 1 || typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) throw callError(CODE.badRequest, "one conn-id");
-		const p = pending.get(n);
+		if (c.args.length !== 1 || !isUint(id)) throw callError(CODE.badRequest, "one conn-id");
+		const p = pending.get(id);
 		// R5: not the own reservation, already taken or unknown: 404 either way
 		if (!p || !c.peer || p.target !== hex(c.peer)) throw callError(CODE.notFound, "conn-id");
-		pending.delete(n);
+		pending.delete(id);
 		const err = await new Promise<unknown>((resolve) => {
 			p.take({ input: input[Symbol.asyncIterator](), output: out, done: resolve });
 			signal.addEventListener("abort", () => resolve(callError(CODE.canceled)), { once: true });
@@ -342,7 +341,7 @@ export async function relayListen(relay: RpcConn, server: Server, signal?: Abort
 		if (x.done) break;
 		if (!Array.isArray(x.value) || x.value.length < 1) continue;
 		const id = x.value[0];
-		if (id === 0 || id === 0n) {
+		if (isUint(id) && id === 0) {
 			onReserved?.();
 			continue;
 		}

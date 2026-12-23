@@ -282,8 +282,10 @@ func inviteVectors() inviteFile {
 		{"code of 17 bytes", txt(enc([]any{tk, append(append([]byte{}, code...), 16), uint64(expires), uint64(0)}))},
 		{"code as text", txt(enc([]any{tk, "0123456789abcdef", uint64(expires), uint64(0)}))},
 		{"expires negative", txt(enc([]any{tk, code, int64(-1), uint64(0)}))},
+		{"expires as float -0.0", txt(enc([]any{tk, code, negZero, uint64(0)}))},
 		{"expires 2^53", txt(enc([]any{tk, code, big, uint64(0)}))},
 		{"flags 2^53", txt(enc([]any{tk, code, uint64(expires), big}))},
+		{"flags as float -0.0", txt(enc([]any{tk, code, uint64(expires), negZero}))},
 		{"flags as text", txt(enc([]any{tk, code, uint64(expires), "confirm"}))},
 		{"net empty", txt(enc([]any{tk, code, uint64(expires), uint64(0), ""}))},
 		{"net of 257 bytes", txt(enc([]any{tk, code, uint64(expires), uint64(0), strings.Repeat("n", 257)}))},
@@ -377,6 +379,20 @@ func inviteVectors() inviteFile {
 	bad("empty group name", with(1, []any{""}))
 	bad("group name with a space", with(1, []any{"a b"}))
 	bad("uses negative", with(2, int64(-1)))
+	for _, x := range []struct {
+		name string
+		i    int
+	}{{"uses", 2}, {"expires", 3}, {"valid-s", 4}, {"flags", 5}, {"created", 7}} {
+		bad(x.name+" as float -0.0", with(x.i, negZero))
+	}
+	for _, x := range []struct {
+		name string
+		i    int
+	}{{"time", 1}, {"sas", 2}, {"until", 3}} {
+		r := []any{[]byte(c9.PeerID), uint64(1), uint64(2), uint64(3), []any{}}
+		r[x.i] = negZero
+		bad("redemption with "+x.name+" as float -0.0", with(10, []any{r}))
+	}
 	bad("anywhere not a bool", with(6, uint64(0)))
 	bad("label not a string", with(8, uint64(1)))
 	bad("redemption with 4 elements", with(10, []any{[]any{[]byte(c9.PeerID), uint64(1), uint64(2), uint64(3)}}))

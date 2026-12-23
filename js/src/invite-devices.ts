@@ -13,7 +13,7 @@ import { peerTokenRoot, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { HELLO_TOKEN_SLOTS } from "./hello.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
-import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { INVITE_CODE_LEN, INVITE_VALID_S, inviteCodeHash } from "./invite.ts";
 import { type HeldFrom, heldDir, loadHeldFrom, loadHeldRoot, type NodeSetup, removeHeld, saveHeldFrom } from "./node.ts";
@@ -78,7 +78,7 @@ export function decodeInviteDevices(b: Uint8Array): InviteDevices {
 				lost,
 				todo: list(todo).map((t) => {
 					const [op, p] = list(t);
-					if (op !== DEVICE_OP_REVOKE && op !== DEVICE_OP_LOST) throw fail();
+					if (!isUint(op) || (op !== DEVICE_OP_REVOKE && op !== DEVICE_OP_LOST)) throw fail();
 					return { op, peer: bytes(p) };
 				}),
 			};

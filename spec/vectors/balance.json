@@ -2106,6 +2106,18 @@
 			"ok": false
 		},
 		{
+			"name": "load open as float -0.0",
+			"what": "load",
+			"value": {
+				"cpu": 50,
+				"ram": 1024,
+				"net": 300,
+				"open": -0.0,
+				"max": 64
+			},
+			"ok": false
+		},
+		{
 			"name": "load key of a later version is read over",
 			"what": "load",
 			"value": {
@@ -2196,6 +2208,14 @@
 						"score": 100
 					}
 				]
+			},
+			"ok": false
+		},
+		{
+			"name": "hw ram as float -0.0",
+			"what": "hw",
+			"value": {
+				"ram": -0.0
 			},
 			"ok": false
 		},

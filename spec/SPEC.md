@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.122)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.124)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1183,6 +1183,7 @@ Byte-Zählungen nicht überein.
 | W6 Decoder | Lehnt alles andere ab, auch nicht kanonische Codierung (z. B. durch erneutes Codieren und Vergleichen). Jeder Fehler in Frames ist ein Verbindungsfehler (5.1). Was ein Decoder annimmt, codiert der Encoder wieder zu genau denselben Bytes; einzige Ausnahme ist der Inhalt von `pad` im HELLO (4). |
 | W7 Tiefe | Das Frame-Array zählt als Ebene 1. Implementierungen SOLLEN 40 Ebenen unterstützen (mindestens 32 MÜSSEN es sein). |
 | W8 Frame-Felder | `id`, `method`, `code` und `n` sind höchstens 2^53 − 1, damit JS sie exakt als `number` darstellt. Größere Werte sind ein Verbindungsfehler. |
+| W9 Ganzzahl verlangt | Wo diese Spezifikation eine Ganzzahl verlangt (`uint` und `int` in Anhang C, Schlüssel von Maps, Argumente der Protokoll- und Verwaltungsmethoden), MUSS der Empfänger eine Gleitkommazahl ablehnen wie jeden anderen falschen Typ. Nach W3 und W6 kommen als ganze Gleitkommazahlen nur noch `-0` (`f98000`) und Beträge außerhalb von W2 an (z. B. 2^64, `fa5f800000`). In JS sind beide ein `number`, und `Number.isInteger` hält sie für ganze Zahlen; dort braucht es eine eigene Prüfung. |
 
 Folge für Schemas (7.2): Ein Wert vom Typ `float` kann als Ganzzahl ankommen.
 
@@ -5653,6 +5654,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.123 → 0.124 (Gleitkommazahl statt Ganzzahl, PLANUNG GK)
+
+- **5.4**: neue Regel W9: Wo eine Ganzzahl verlangt ist, sind `-0` und Gleitkommazahlen ab 2^64
+  ungültig. Das folgte schon aus W3 und Anhang C, aber TypeScript nahm `-0` in Frames, Records,
+  Einladungen, Widerrufen und Argumenten an und 2^64 als `features`; Go nahm `-0` in `load`, `hw` und
+  `admin.config.set` an.
+- Vektoren dazu in `frames.json`, `hello.json`, `address-record.json`, `invite.json`,
+  `manifest.json`, `revocation.json`, `schema.json` und `balance.json`.
 
 ### 0.121 → 0.122 (Tabelle und Speicher der DHT, PLANUNG 4d.2)
 

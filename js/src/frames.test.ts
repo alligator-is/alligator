@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fromHex, toHex } from "./bytes.ts";
-import { decodeValue, encodeValue, MAX_DEPTH, type MapKey, type Value } from "./cbor.ts";
+import { decodeValue, encodeValue, isInt, isUint, MAX_DEPTH, type MapKey, type Value } from "./cbor.ts";
 import { isAlligatorError } from "./errors.ts";
 import { decodeFrames, encodeFrames, frameValue } from "./frames.ts";
 
@@ -42,6 +42,13 @@ test("canonical values", () => {
 		assert.equal(toHex(encodeValue(fromTyped(x.value))), x.hex, x.name);
 		assert.equal(toHex(encodeValue(decodeValue(fromHex(x.hex)))), x.hex, x.name);
 	}
+});
+
+test("isInt and isUint tell integers from the floats -0 and 2^64", () => {
+	for (const x of [0, 1, 2 ** 53 - 1]) assert.ok(isInt(x) && isUint(x), String(x));
+	for (const x of [-1, -(2 ** 63), 2 ** 53, 2n ** 53n, -1n]) assert.ok(isInt(x) && !isUint(x), String(x));
+	for (const x of [-0, 0.5, 2 ** 64, -(2 ** 64), Infinity, NaN, "1", null, undefined]) assert.ok(!isInt(x) && !isUint(x), String(x));
+	assert.throws(() => encodeValue(new Map([[2 ** 64, 1]])), (e) => isAlligatorError(e, "value"), "float as key");
 });
 
 test("invalid values are rejected", () => {
