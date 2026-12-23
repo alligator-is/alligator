@@ -3,7 +3,7 @@
 
 use blake2::{Blake2s256, Digest};
 use curve25519_dalek::edwards::CompressedEdwardsY;
-use ed25519_dalek::SigningKey;
+use ed25519_dalek::{Signature, SigningKey, Verifier, VerifyingKey};
 use hmac::{KeyInit, Mac, SimpleHmac};
 use ml_kem::{DecapsulationKey768, KeyExport, Seed};
 use sha2::Sha512;
@@ -170,6 +170,16 @@ pub fn check_ed25519_key(pk: &[u8]) -> Result<(), IdentityError> {
         return Err(IdentityError::KeyTorsion);
     }
     Ok(())
+}
+
+/// Checks an Ed25519 signature outside of Noise and Biscuit (SPEC 1): the key passes
+/// [`check_ed25519_key`], no cofactor, `s < L`, and R compares byte by byte.
+pub fn verify_ed25519(sig: &[u8], msg: &[u8], pk: &[u8]) -> bool {
+    let (Ok(()), Ok(sig)) = (check_ed25519_key(pk), Signature::from_slice(sig)) else {
+        return false;
+    };
+    let key = pk.try_into().ok().map(VerifyingKey::from_bytes);
+    matches!(key, Some(Ok(key)) if key.verify(msg, &sig).is_ok())
 }
 
 /// Checks a binary peer ID: prefix, length and key.
