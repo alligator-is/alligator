@@ -24,6 +24,9 @@ const (
 	DHTCacheEvery = 10 * time.Minute
 	// DHTStartContacts: start contacts asked at the same time; as many answers are enough.
 	DHTStartContacts = 8
+	// DHTGrown: with twice as many contacts as last time an entry goes out again, at the earliest
+	// after this.
+	DHTGrown = time.Minute
 )
 
 // States of the DHT of a node: DHTStarting: no attempt is over yet; DHTReady: has contacts;
@@ -63,6 +66,8 @@ type DHTRun struct {
 	published int         // servers that took the last entry
 	seq       uint64      // of the last own entry
 	addrs     [][]byte    // in the last own entry
+	known     int         // contacts in the table when a server last took an entry; 0 = none yet
+	sent      uint64      // when that was
 	cached    []DHTCached // contacts from dht.cache
 	fails     int         // attempts in a row without a contact
 	retry     int64       // when the next one is due (clock)
@@ -296,10 +301,19 @@ func dhtAskStart(ctx context.Context, r *DHTRun) {
 // dhtPublish publishes the entry of one day if it is due.
 func dhtPublish(ctx context.Context, r *DHTRun) {
 	s := r.Service
-	addrs := r.Options.Addrs()
+	addrs, contacts := r.Options.Addrs(), dhtCount(s)
 	r.mu.Lock()
 	now := dhtNowMs(s)
-	if !slices.EqualFunc(addrs, r.addrs, bytes.Equal) {
+	since := now - r.sent
+	if r.sent > now {
+		since = r.sent - now
+	}
+	// in a network that starts all at once the first entry went to few servers, not to the nearest
+	grown := r.known > 0 && contacts >= 2*r.known && since >= uint64(DHTGrown.Milliseconds())
+	if grown || !slices.EqualFunc(addrs, r.addrs, bytes.Equal) {
+		if grown {
+			r.known = contacts
+		}
 		r.addrs = addrs
 		DHTScheduleChanged(r.schedule, now, dhtDice(r))
 	}
@@ -343,6 +357,9 @@ func dhtPublish(ctx context.Context, r *DHTRun) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.published = took
+	if took > 0 {
+		r.known, r.sent = contacts, dhtNowMs(s)
+	}
 	DHTScheduleDone(r.schedule, day, dhtNowMs(s), took > 0)
 }
 

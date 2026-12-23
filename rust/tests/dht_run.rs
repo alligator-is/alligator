@@ -136,8 +136,7 @@ fn contacts(r: &DhtRun) -> usize {
     dht_run_status(r).service.contacts
 }
 
-// signatures are slow without optimization: several threads, and not every node asks for every one
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
 async fn eleven_nodes_find_each_other() {
     let first = start(service(1), publishes(1, vec![]));
     let mut all = vec![first.clone()];
@@ -148,13 +147,11 @@ async fn eleven_nodes_find_each_other() {
     let done = |r: &Arc<DhtRun>| state(r).0 == DHT_READY && state(r).1 > 0;
     until("all have published", || async { all.iter().all(done) }).await;
     let mut lookups = tokio::task::JoinSet::new();
-    for (i, r) in all.iter().enumerate() {
-        let r = r.clone();
-        lookups.spawn(async move {
-            for n in [1, 4, 7].map(|k| ((i + k) % 11 + 1) as u8) {
-                assert_eq!(find(&r, n).await, text(n, 4100));
-            }
-        });
+    for r in &all {
+        for n in 1..=11 {
+            let r = r.clone();
+            lookups.spawn(async move { assert_eq!(find(&r, n).await, text(n, 4100)) });
+        }
     }
     lookups.join_all().await;
     assert_eq!(find(&first, 12).await, "none");
@@ -218,7 +215,34 @@ async fn new_addresses_and_the_latest_record() {
     [a, b, c].iter().for_each(|r| close_dht_run(r));
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[tokio::test]
+async fn a_network_that_grows_quickly() {
+    let now = Arc::new(AtomicU64::new(now_ms()));
+    let clocked = |n: u8| {
+        let now = now.clone();
+        DhtServiceOptions {
+            now: Some(Arc::new(move || now.load(SeqCst))),
+            ..service(n)
+        }
+    };
+    let a = start(clocked(1), publishes(1, vec![]));
+    let b = start(clocked(2), publishes(2, start_at(&a, true)));
+    let first = || [&a, &b].map(|r| state(r).1);
+    until("published", || async { first() == [1, 1] }).await;
+    let both = [start_at(&a, true), start_at(&b, true)].concat();
+    let c = start(clocked(3), publishes(3, both.clone()));
+    let d = start(clocked(4), publishes(4, both));
+    let all = || [&a, &b, &c, &d].map(|r| contacts(r));
+    until("all know each other", || async { all() == [3; 4] }).await;
+    now.fetch_add(DHT_GROWN_MS - 1, SeqCst);
+    sleep(200).await;
+    assert_eq!(first(), [1, 1], "before a minute");
+    now.fetch_add(1, SeqCst);
+    until("published again", || async { first() == [3, 3] }).await;
+    [a, b, c, d].iter().for_each(|r| close_dht_run(r));
+}
+
+#[tokio::test]
 async fn the_day_changes() {
     let now = Arc::new(AtomicU64::new(u64::from(DAY) * 24 * HOUR + 22 * HOUR));
     let clocked = |n: u8| {

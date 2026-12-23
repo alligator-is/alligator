@@ -36,6 +36,8 @@ pub const DHT_TICK: Duration = Duration::from_secs(5);
 pub const DHT_REFRESH_MS: u64 = 3_600_000;
 /// How often `dht.cache` is written.
 pub const DHT_CACHE_EVERY_MS: u64 = 600_000;
+/// With twice as many contacts as last time an entry goes out again, at the earliest after this.
+pub const DHT_GROWN_MS: u64 = 60_000;
 /// Start contacts asked at the same time; as many answers are enough.
 pub const DHT_START_CONTACTS: usize = 8;
 
@@ -81,6 +83,9 @@ struct RunState {
     seq: u64,
     /// The addresses in the last own entry.
     addrs: Vec<Vec<u8>>,
+    /// Contacts in the table when a server last took an entry, 0 = none yet, and when that was.
+    known: usize,
+    sent: u64,
     /// Contacts from `dht.cache`.
     cached: Vec<DhtCached>,
     /// Attempts in a row without a contact, and when the next one is due (clock).
@@ -119,6 +124,8 @@ pub fn start_dht_run(service: Arc<DhtService>, options: DhtRunOptions) -> Arc<Dh
             published: 0,
             seq: 0,
             addrs: Vec::new(),
+            known: 0,
+            sent: 0,
             cached,
             fails: 0,
             retry: at,
@@ -324,11 +331,18 @@ async fn ask_start(r: &DhtRun) {
 /// Publishes the entry of one day if it is due.
 async fn publish(r: &DhtRun) {
     let s = &r.service;
-    let addrs = (r.options.addrs)();
+    let (addrs, contacts) = ((r.options.addrs)(), count(s));
     let (day, seq) = {
         let at = now(s);
         let mut st = lock(r);
-        if addrs != st.addrs {
+        // in a network that starts all at once the first entry went to few servers, not to the
+        // nearest
+        let more = st.known > 0 && contacts >= 2 * st.known;
+        let grown = more && at.abs_diff(st.sent) >= DHT_GROWN_MS;
+        if grown {
+            st.known = contacts;
+        }
+        if grown || addrs != st.addrs {
             st.addrs = addrs.clone();
             dht_schedule_changed(&mut st.schedule, at, dice(r));
         }
@@ -345,6 +359,9 @@ async fn publish(r: &DhtRun) {
     let took = publish_day(s, &addrs, day, seq).await;
     let mut st = lock(r);
     st.published = took;
+    if took > 0 {
+        (st.known, st.sent) = (contacts, now(s));
+    }
     dht_schedule_done(&mut st.schedule, day, now(s), took > 0);
 }
 

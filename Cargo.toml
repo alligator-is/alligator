@@ -21,3 +21,7 @@ opt-level = 3
 
 [profile.dev.package.blake2]
 opt-level = 3
+
+# each answer in the DHT is signed: tests with many nodes took 30 times as long
+[profile.dev.package.curve25519-dalek]
+opt-level = 3

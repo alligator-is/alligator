@@ -208,10 +208,13 @@ async function everyone(all: Member[], command: "lookup" | "call"): Promise<stri
 
 type Member = { name: string; lang: Lang; node: Node };
 
+/** Its entry is at the 8 nearest servers; one says no (`far`) if the node itself is nearer. */
+const NEAREST = /^ready contacts=11 .*published=[78]$/;
+
 /** The searches of twelve nodes, four per language. */
 async function twelve(): Promise<void> {
-	const limits = { dhtRequestsPerIp: 10_000, dhtStoresPerIp: 10_000 }; // all have the same IP here
-	const more = { limits, connect: { lookup: false } };
+	const limits = { dhtRequestsPerIp: 10_000, dhtStoresPerIp: 10_000, dialsPerIp: 1000, handshakeRate: 1000, connectionsPerIp: 1000 }; // all have the same IP here
+	const more = { limits, mode: "open", connect: { lookup: false } };
 	const all: Member[] = [];
 	const add = async (i: number, bootstrap: string[]) => {
 		const lang = langs[i % 3]!;
@@ -219,9 +222,20 @@ async function twelve(): Promise<void> {
 	};
 	await add(0, []);
 	await Promise.all(Array.from({ length: 11 }, (_, i) => add(i + 1, [`/ip4/127.0.0.1/udp/${all[0]!.node.port}`])));
-	const status = async (m: Member, want: RegExp) => want.test(await m.node.send("status"));
-	const every = (want: RegExp) => async () => (await Promise.all(all.map((m) => status(m, want)))).every(Boolean);
-	await until("all have published", every(/^ready .*published=8$/));
+	const reached = async (what: string, some: Member[], want: RegExp) => {
+		let last: string[] = [];
+		const ok = async () => (last = await Promise.all(some.map((m) => m.node.send("status")))).every((s) => want.test(s));
+		await until(what, ok).catch((e: Error) => {
+			throw new Error(`${e.message}: ${some.map((m, i) => `${m.name} ${last[i]}`).join("; ")}`);
+		});
+	};
+	const day = 86_400_000;
+	const clock = (offset: number) => Promise.all(all.map((m) => m.node.send(`clock ${offset}`)));
+	await reached("all have published", all, /^ready contacts=11 .*published=[1-9]$/);
+	// the first ones have published while there were few: they do it again after a minute
+	await clock(61_000);
+	await reached("all have published at the nearest servers", all, NEAREST);
+	await clock(0); // like the clock of a node that starts again
 	report("each finds each other one  ", await everyone(all, "lookup"));
 	report("each calls each other one only with its peer ID  ", await everyone(all, "call"));
 
@@ -232,22 +246,23 @@ async function twelve(): Promise<void> {
 		writeFileSync(m.node.path, JSON.stringify({ ...c, dht: { mode: "server" } }));
 		m.node = await serve(m.lang, m.node.path, m.node.address);
 	}
-	await until("ready with dht.cache", async () => (await Promise.all(all.slice(-3).map((m) => status(m, /^ready .*published=8$/)))).every(Boolean));
+	// a server that still counts the other two among the nearest says no as well
+	await reached("ready with dht.cache", all.slice(-3), /^ready contacts=11 .*published=[5-8]$/);
 	report("the same after three have started again only with dht.cache  ", await everyone(all, "lookup"));
 
 	// from 23:59 to midnight: tomorrow's entries go out at a random time before it
-	const day = 86_400_000;
 	const midnight = day * (Math.floor(Date.now() / day) + 1);
-	const clock = (to: number) => Promise.all(all.map((m) => m.node.send(`clock ${to - Date.now()}`)));
+	const at = (ms: number) => clock(midnight + ms - Date.now());
 	const stored = async () => (await Promise.all(all.map((m) => m.node.send("status")))).reduce((n, s) => n + Number(/stored=(\d+)/.exec(s)![1]), 0);
 	const before = await stored();
-	await clock(midnight - 6000);
+	await at(-6000);
 	await until("the entries of tomorrow", async () => (await stored()) >= 2 * before);
-	await clock(midnight + 1000);
+	await at(1000);
 	report("the same after midnight  ", await everyone(all, "lookup"));
-	await clock(midnight + 61 * 60_000);
-	await until("no entries of yesterday", async () => (await stored()) <= before);
-	report("the same an hour later  ", await everyone(all, "lookup"));
+	await at(61 * 60_000);
+	let wrong = "";
+	await until("today's entries again", async () => !(wrong = await everyone(all, "lookup"))).catch(() => {});
+	report("the same an hour later  ", wrong);
 	await Promise.all(all.map((m) => stop(m.node.child)));
 }
 

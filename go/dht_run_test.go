@@ -156,6 +156,25 @@ func TestDHTNewAddresses(t *testing.T) {
 	dhtUntil(t, "nothing to publish", func() bool { return dhtPublished(c) == 0 })
 }
 
+func TestDHTGrown(t *testing.T) {
+	var now atomic.Int64
+	now.Store(time.Now().UnixMilli())
+	clock := func(o *DHTServiceOptions) { o.Now = func() time.Time { return time.UnixMilli(now.Load()) } }
+	a := dhtLoop(t, 1, DHTRunOptions{}, clock)
+	b := dhtLoop(t, 2, DHTRunOptions{Bootstrap: dhtStartAt(a, true)}, clock)
+	dhtUntil(t, "published", func() bool { return dhtPublished(a) == 1 && dhtPublished(b) == 1 })
+	both := append(dhtStartAt(a, true), dhtStartAt(b, true)...)
+	c, d := dhtLoop(t, 3, DHTRunOptions{Bootstrap: both}, clock), dhtLoop(t, 4, DHTRunOptions{Bootstrap: both}, clock)
+	dhtUntil(t, "all know each other", func() bool {
+		return !slices.ContainsFunc([]*DHTRun{a, b, c, d}, func(r *DHTRun) bool { return DHTRunStatusOf(r).Contacts != 3 })
+	})
+	now.Add(DHTGrown.Milliseconds() - 1)
+	time.Sleep(200 * time.Millisecond)
+	wantEqual(t, "before a minute", []int{dhtPublished(a), dhtPublished(b)}, []int{1, 1})
+	now.Add(1)
+	dhtUntil(t, "published again", func() bool { return dhtPublished(a) == 3 && dhtPublished(b) == 3 })
+}
+
 func TestDHTDayChange(t *testing.T) {
 	var now atomic.Int64
 	now.Store(dhtTestDay*dhtDayMs + 22*dhtTestHour)

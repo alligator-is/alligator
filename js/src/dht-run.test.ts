@@ -9,7 +9,7 @@ import { toHex } from "./bytes.ts";
 import { decodeDhtCache } from "./dht-cache.ts";
 import { createDhtEntry, dhtBlindKey, dhtTarget } from "./dht-entry.ts";
 import { dhtLookup, dhtFind } from "./dht-lookup.ts";
-import { closeDhtRun, dhtForgetPeer, dhtRunStatus, dhtWake, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
+import { closeDhtRun, DHT_GROWN_MS, dhtForgetPeer, dhtRunStatus, dhtWake, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
 import { closeDht, dhtAsk, dhtHint, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
 import { createIdentity, peerIdText } from "./identity.ts";
 import { ipBytes, netKey } from "./mdns.ts";
@@ -91,6 +91,22 @@ test("new addresses go out at once, the later entry wins", async (t) => {
 	assert.equal(found.at(-1), last);
 	port = 0;
 	await until("nothing to publish", () => c.published === 0);
+});
+
+test("in a network that grows quickly an entry goes out again after a minute", async (t) => {
+	let now = Date.now();
+	const clock = { now: () => now };
+	const a = await run(t, 1, {}, clock);
+	const b = await run(t, 2, { bootstrap: startAt(a) }, clock);
+	await until("published", () => a.published === 1 && b.published === 1);
+	const both = [...startAt(a), ...startAt(b)];
+	const [c, d] = [await run(t, 3, { bootstrap: both }, clock), await run(t, 4, { bootstrap: both }, clock)];
+	await until("all know each other", () => [a, b, c, d].every((r) => dhtRunStatus(r).contacts === 3));
+	now += DHT_GROWN_MS - 1;
+	await sleep(200);
+	assert.deepEqual([a.published, b.published], [1, 1], "before a minute");
+	now += 1;
+	await until("published again", () => a.published === 3 && b.published === 3);
 });
 
 test("the day changes: tomorrow's entry is out before midnight, yesterday's is still found (DH13)", async (t) => {

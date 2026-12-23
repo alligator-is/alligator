@@ -27,6 +27,8 @@ export const DHT_REFRESH_MS = 3_600_000;
 export const DHT_CACHE_MS = 600_000;
 /** Start contacts asked at the same time; as many answers are enough. */
 export const DHT_START_CONTACTS = 8;
+/** With twice as many contacts as last time an entry goes out again, at the earliest after this. */
+export const DHT_GROWN_MS = 60_000;
 
 /** `starting`: no attempt is over yet; `ready`: has contacts; `alone`: nobody has answered. */
 export type DhtState = "starting" | "ready" | "alone";
@@ -56,6 +58,9 @@ export type DhtRun = {
 	seq: number;
 	/** The addresses in the last own entry. */
 	addrs: Uint8Array[];
+	/** Contacts in the table when a server last took an entry, 0 = none yet, and when that was. */
+	known: number;
+	sent: number;
 	/** Contacts from `dht.cache`. */
 	cached: DhtCached[];
 	/** Attempts in a row without a contact, and when the next one is due (clock). */
@@ -80,6 +85,8 @@ export function startDhtRun(service: DhtService, options: DhtRunOptions): DhtRun
 		published: 0,
 		seq: 0,
 		addrs: [],
+		known: 0,
+		sent: 0,
 		cached: options.cache ? loadDhtCache(options.cache, service.now()) : [],
 		fails: 0,
 		retry: service.clock(),
@@ -219,7 +226,11 @@ const sameList = (a: Uint8Array[], b: Uint8Array[]) => a.length === b.length && 
 async function publish(r: DhtRun): Promise<void> {
 	const s = r.service;
 	const addrs = r.options.addrs();
-	if (!sameList(addrs, r.addrs)) {
+	const contacts = dhtContactCount(s);
+	// in a network that starts all at once the first entry went to few servers, not to the nearest
+	const grown = r.known > 0 && contacts >= 2 * r.known && Math.abs(s.now() - r.sent) >= DHT_GROWN_MS;
+	if (grown || !sameList(addrs, r.addrs)) {
+		if (grown) r.known = contacts;
 		r.addrs = addrs;
 		dhtScheduleChanged(r.schedule, s.now(), random(r));
 	}
@@ -237,6 +248,7 @@ async function publish(r: DhtRun): Promise<void> {
 	const results = await Promise.all(servers.map((n) => dhtAsk(s, n, { kind: "store", entry }).then((a) => (a.reply.kind === "store" ? a.reply.result : undefined), () => undefined)));
 	const took = results.filter((x) => x === "ok" || x === "known").length;
 	r.published = took;
+	if (took > 0) [r.known, r.sent] = [contacts, s.now()];
 	dhtScheduleDone(r.schedule, day, s.now(), took > 0);
 }
 
