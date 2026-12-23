@@ -18,6 +18,12 @@ alligator dev                                # build and start, again after each
 alligator node call images.hello Anna --node networks/dev/images     # in a second terminal
 ```
 
+Types and typed calls for the methods of a running node, for the program that calls it:
+
+```sh
+alligator types networks/dev/images --lang ts --prefix images. --out src/images.ts     # or go, rust
+```
+
 A node without own code:
 
 ```sh

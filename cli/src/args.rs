@@ -34,6 +34,7 @@ const FLAGS: &[&str] = &[
     "anywhere",
     "yes",
     "own",
+    "check",
 ];
 
 /// Options with a value; anything else is an error (no silently ignored typos).

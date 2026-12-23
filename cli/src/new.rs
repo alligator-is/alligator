@@ -105,10 +105,13 @@ const RESERVED: &[&str] = &[
     "yield",
 ];
 
-/// `--lang rust|ts|go` of `new` is the programming language, `--lang de|en` stays the
+/// `--lang rust|ts|go` of `new` and `types` is the programming language, `--lang de|en` stays the
 /// language of the output, so both can be given.
 pub fn take_code_lang(a: &mut Args) {
-    if a.positional.first().is_none_or(|g| g != "new") {
+    if a.positional
+        .first()
+        .is_none_or(|g| g != "new" && g != "types")
+    {
         return;
     }
     for (name, value) in &mut a.options {
@@ -450,7 +453,7 @@ fn must_be_new(dir: &Path) -> R<()> {
 }
 
 /// The programming language from `--lang`, otherwise a question in the terminal.
-fn code_arg(a: &Args, io: &mut Io) -> R<Code> {
+pub(crate) fn code_arg(a: &Args, io: &mut Io) -> R<Code> {
     let unknown = |s: &str| fail("newCodeUnknown", p!("lang" => s));
     if let Some(s) = one(a, CODE)? {
         return parse_code(&s).ok_or_else(|| unknown(&s));

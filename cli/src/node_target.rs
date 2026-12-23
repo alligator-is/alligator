@@ -9,6 +9,7 @@ use alligator::config::{LoadedNode, load_node_config};
 use alligator::identity::{
     PeerId, Profile, create_identity, parse_peer_id_text, peer_id_profile, peer_id_text,
 };
+use alligator::invite::{INVITE_LINK_PREFIX, INVITE_PREFIX};
 use alligator::invites::held_for_in;
 use alligator::local::config_local_path;
 use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
@@ -183,6 +184,31 @@ pub(crate) fn peer_arg(s: &str, io: &Io) -> R<(PeerId, Vec<String>)> {
     parse_peer_id_text(&v)
         .map(|id| (id, Vec::new()))
         .map_err(|_| fail("peerUnreadable", p!("s" => s)))
+}
+
+/// A target without an option (`node connect x`, `types x`) as the option it stands for: a
+/// node.json or folder is `--node`, a ticket or peer ID `--peer`.
+pub(crate) fn take_target(a: &Args, io: &Io) -> R<Args> {
+    let mut a = a.clone();
+    let x = match a.positional.as_slice() {
+        [] => return Ok(a),
+        [x] => x.clone(),
+        _ => return Err(fail("targetMissing", p!())),
+    };
+    if one(&a, "node")?.is_some() || one(&a, "peer")?.is_some() {
+        return Err(fail("targetTwice", p!("x" => x)));
+    }
+    if [INVITE_PREFIX, INVITE_LINK_PREFIX]
+        .iter()
+        .any(|p| x.starts_with(p))
+    {
+        return Err(fail("targetInvite", p!()));
+    }
+    let local = x.ends_with(".json") || io.path(&x).is_dir();
+    let name = if local { "node" } else { "peer" };
+    a.positional.clear();
+    a.options.push((name.into(), x));
+    Ok(a)
 }
 
 /// Local target from a node.json (named pipe or Unix socket, without token); a folder means

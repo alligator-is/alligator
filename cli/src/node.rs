@@ -22,7 +22,7 @@ use crate::node_access::{groups, revocations, roots, tokens};
 use crate::node_balance::balance_cmd;
 use crate::node_stream::{Via, kind_of, run_method, stream_input, until_ctrl_c};
 use crate::node_target::{
-    DEFAULT_NODE, DEFAULT_TARGET, identity_seed, target_from_args, target_json,
+    DEFAULT_NODE, DEFAULT_TARGET, identity_seed, take_target, target_from_args, target_json,
 };
 use crate::p;
 use crate::ticket::profile_of;
@@ -184,20 +184,7 @@ fn whoami(a: &Args, io: &mut Io) -> R<()> {
 /// ticket or peer ID over the network (with `--token` and `--app-key`); without an argument
 /// the options, failing that the node.json here (PLANUNG BA2).
 fn connect(a: &Args, io: &mut Io) -> R<()> {
-    let mut a = a.clone();
-    match a.positional.as_slice() {
-        [] => {}
-        [x] if one(&a, "node")?.is_some() || one(&a, "peer")?.is_some() => {
-            return Err(fail("targetTwice", p!("x" => x)));
-        }
-        [x] => {
-            let local = x.ends_with(".json") || io.path(x).is_dir();
-            let name = if local { "node" } else { "peer" };
-            a.options.push((name.into(), x.clone()));
-        }
-        _ => return Err(fail("targetMissing", p!())),
-    }
-    let a = &a;
+    let a = &take_target(a, io)?;
     let t = match target_from_args(a, io)? {
         Some(t) => t,
         None if io.path(DEFAULT_NODE).is_file() => local_target(DEFAULT_NODE.into(), a, io)?,
@@ -446,7 +433,7 @@ fn privacy(a: &Args, io: &mut Io) -> R<()> {
 
 const KIND_NAMES: [&str; 5] = ["call", "sink", "source", "duplex", "notify"];
 /// Prefixes of the methods every node brings along (SPEC 11.1, 13).
-const BUILT_IN: [&str; 2] = ["admin.", "node."];
+pub(crate) const BUILT_IN: [&str; 2] = ["admin.", "node."];
 const SCHEMA_KEYS: [&str; 4] = ["args", "input", "item", "result"];
 
 /// Functions and streams of the node: name, kind and description from `$manifest` and
