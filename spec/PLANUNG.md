@@ -4470,7 +4470,13 @@ für das Hole Punching des Managers einen TCP-Listener (den Punch-Kontext); in T
 `punchConn` ohne ihn ebenso. (7) Bei Erfolg schließt `punchConn` die Verbindung über das Relay
 selbst, und der Pool baut sie zusätzlich mit `$goaway` 4 ab; doppelt, aber harmlos. (8)
 `connmgr.rs` hat 793 Zeilen, `run.rs` 797; neuer Code kommt in eigene Dateien. (9) Go `-race`
-lief lokal nicht (kein gcc); CI prüft es.
+lief lokal nicht (kein gcc); CI prüft es. (10) Interop: Beim Relay über WebSocket punchte der
+Aufrufer in Go von selbst zum Ziel und baute die Verbindung über das Relay ab, bevor der Test
+auf ihr `admin.status` aufrief (`admin` false). Wer eine Verbindung aus `nodeDial` selbst
+behält statt `nodeCall` zu nutzen, muss also mit `$goaway` 4 rechnen; `nodeCall` wählt dann von
+selbst die direkte. Die Knoten `a`/`a6` aus `nattest init` setzen jetzt
+`"connect": {"punch": false}`: Sie prüfen den Weg über das Relay oder punchen von Hand und
+zählen die Bytes.
 
 ### Entschiedene Fragen
 
