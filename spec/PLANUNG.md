@@ -5417,6 +5417,7 @@ unter Linux.
 | PN4 | Ein Knoten hat genau einen `appKey`. Wer in zwei Netzen aufruft, braucht zwei Identitäten. | In den Anleitungen sagen; `new` fragt nach dem Namen des Netzes oder nimmt ihn aus der Einladung. |
 | PN5 | `cargo new` kann im Unterordner ein eigenes Git-Repository anlegen; der Code landet dann nicht im äußeren. | Vorlage selbst schreiben, nicht `cargo new` aufrufen. |
 | PN6 | Im Container muss `listen` auf `0.0.0.0` stehen, auf dem eigenen Rechner reicht `127.0.0.1`; beides aus derselben `node.json` geht nicht. | Vor `new` entscheiden: `new` schreibt `127.0.0.1` und das Dockerfile überschreibt die Adresse, oder eine zweite `node.json` für den Server. |
+| PN7 | **Mehrere Instanzen derselben API** brauchen je einen eigenen `node.seed`, also je einen eigenen Ordner `node/`. Mit `docker compose up --scale` oder mehreren Kopien in Kubernetes teilen sie sich den Ordner und damit die Peer-ID. Einladungen gelten nur für die Instanz, die sie ausgestellt hat. | Klären, wie Instanzen angelegt werden (z. B. ein Befehl für weitere Knoten-Ordner oder ein Seed je Instanz beim ersten Start) und dass alle Instanzen demselben Root der Firma vertrauen, damit ein Token für alle gilt. |
 
 **Reihenfolge:** `new` für alle drei Sprachen, dann `dev`, dann `types`. Die Vorlagen stecken
 im Befehl und kommen aus denselben Dateien wie „Erste Schritte“ der Website; die CI legt je
