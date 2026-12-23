@@ -25,6 +25,7 @@ use alligator::rpc::{
     CallError, RpcConn, Stream, close_rpc, invoke_name, stream_close_send, stream_ended,
     stream_recv, stream_result, stream_send,
 };
+use alligator::ticket::parse_ticket;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use tokio::sync::Mutex;
@@ -75,10 +76,13 @@ pub struct Resolved {
     pub to: String,
 }
 
-fn address_error(e: ConnectError) -> AppError {
+/// Why connecting to `to` failed, for the UI.
+fn connect_error(e: ConnectError, to: &str) -> AppError {
     match e {
         ConnectError::Address(x) => app_error("address", &[("text", &x)]),
-        ConnectError::Failed(x) => app_error("connectFailed", &[("to", ""), ("text", &x)]),
+        ConnectError::PeerId => app_error("peerInvalid", &[]),
+        ConnectError::PeerMismatch => app_error("peerMismatch", &[("to", to)]),
+        ConnectError::Failed(x) => app_error("connectFailed", &[("to", to), ("text", &x)]),
     }
 }
 
@@ -111,13 +115,16 @@ pub fn resolve(input: &TargetInput) -> Result<Resolved, AppError> {
                 return Err(app_error("appKeyMissing", &[]));
             }
             let (target, to) = match (ticket.as_deref().map(str::trim), peer, addr) {
-                (Some(t), _, _) if !t.is_empty() => (
-                    ticket_target(t, app_key).map_err(address_error)?,
-                    t.to_string(),
-                ),
+                (Some(t), _, _) if !t.is_empty() => {
+                    parse_ticket(t).map_err(|_| app_error("ticketInvalid", &[]))?;
+                    (
+                        ticket_target(t, app_key).map_err(|e| connect_error(e, ""))?,
+                        t.to_string(),
+                    )
+                }
                 (_, Some(p), Some(a)) if !p.trim().is_empty() && !a.trim().is_empty() => (
                     AdminTarget {
-                        addr: parse_network_addr(a.trim()).map_err(address_error)?,
+                        addr: parse_network_addr(a.trim()).map_err(|e| connect_error(e, ""))?,
                         peer: p.trim().to_string(),
                         app_key: app_key.clone(),
                         profile: profile_of_name(profile.as_deref().unwrap_or("pq")),
@@ -323,10 +330,7 @@ pub async fn connect(c: &Connections, input: &TargetInput) -> Result<String, App
     let access = access_for(c, r.target.profile);
     let conn = connect_admin_with(&r.target, &c.seed, r.tokens, Some(access))
         .await
-        .map_err(|e| match e {
-            ConnectError::Address(x) => app_error("address", &[("text", &x)]),
-            ConnectError::Failed(x) => app_error("connectFailed", &[("to", &r.to), ("text", &x)]),
-        })?;
+        .map_err(|e| connect_error(e, &r.to))?;
     // a device invited only to the node's own methods may not read `admin.status`: still connected
     let mut forbidden = false;
     let status = match invoke_name(&conn, "admin.status", vec![]).await {
@@ -798,7 +802,7 @@ pub async fn admin_op(
                 .first()
                 .map(|s| s.trim().to_string())
                 .unwrap_or_default();
-            let peer = parse_peer_id_text(&p).map_err(|_| invalid("peer ID"))?;
+            let peer = parse_peer_id_text(&p).map_err(|_| app_error("peerInvalid", &[]))?;
             vec![Value::Bytes(peer.0)]
         }
         _ => return Err(app_error("unknownOp", &[("op", op)])),

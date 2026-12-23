@@ -42,7 +42,7 @@ use crate::node::{
     CLOSE_WAIT, Target, block_on, call_failed, local_target, open, read_arg, target, texts,
     with_target,
 };
-use crate::node_target::{given_target, peer_arg};
+use crate::node_target::{given_target, peer_arg, peer_invalid};
 use crate::ticket::{print_qr, profile_name, profile_of};
 use crate::time::iso_s;
 use crate::{Io, p, to_hex};
@@ -688,7 +688,7 @@ async fn accept_admin(
         } => (peer, app_key, *profile),
     };
     precheck(inv, profile, app_key, io.now_ms())?;
-    let own = parse_peer_id_text(own).map_err(text_err)?;
+    let own = parse_peer_id_text(own).map_err(|_| peer_invalid(own))?;
     announce(io, inv, &own);
     let mut args = vec![t(text)];
     if let Some(b) = back {

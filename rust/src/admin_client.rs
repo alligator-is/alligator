@@ -17,7 +17,9 @@ use crate::identity::{
     Profile, create_identity, parse_peer_id, parse_peer_id_text, peer_id_profile, peer_id_text,
 };
 use crate::local::{config_local_path, connect_hello_local};
-use crate::multiaddr::{DialOptions, DialTarget, connect_addrs_with, dial_direct, parse_multiaddr};
+use crate::multiaddr::{
+    DialError, DialOptions, DialTarget, connect_addrs_with, dial_direct, parse_multiaddr,
+};
 use crate::noise::HandshakeConfig;
 use crate::rpc::{RpcConfig, RpcConn, Service, create_service, serve_rpc};
 use crate::ticket::parse_ticket;
@@ -46,8 +48,13 @@ pub struct AdminTarget {
 /// Why connecting failed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConnectError {
-    /// The address or peer ID cannot be read.
+    /// The address or ticket cannot be read.
     Address(String),
+    /// The peer ID cannot be read: mistyped or incomplete.
+    PeerId,
+    /// The node answers, but its static key does not fit the hash in the peer ID (profile pq,
+    /// SPEC 4.1): the peer ID is wrong.
+    PeerMismatch,
     /// All attempts failed; the text of the last error ([`not_running_text`] if nothing listens at
     /// the address: no node running there).
     Failed(String),
@@ -134,6 +141,13 @@ pub fn ticket_target(ticket: &str, app_key: &str) -> Result<AdminTarget, Connect
     })
 }
 
+fn failed(e: TransportError) -> ConnectError {
+    match e {
+        TransportError::StaticKeyHash => ConnectError::PeerMismatch,
+        e => ConnectError::Failed(e.to_string()),
+    }
+}
+
 fn client() -> Arc<Service> {
     create_service(vec![]).expect("empty service")
 }
@@ -160,7 +174,7 @@ pub async fn connect_admin_with(
     tokens: Vec<TokenBundle>,
     access: Option<Arc<crate::access::Access>>,
 ) -> Result<RpcConn, ConnectError> {
-    let remote = parse_peer_id_text(&t.peer).map_err(|e| ConnectError::Address(e.to_string()))?;
+    let remote = parse_peer_id_text(&t.peer).map_err(|_| ConnectError::PeerId)?;
     let cfg = HandshakeConfig {
         profile: t.profile,
         app_key: &t.app_key,
@@ -177,12 +191,12 @@ pub async fn connect_admin_with(
         token_refs: token_refs_of(&tokens),
         ..Hello::default()
     };
-    let mut last = String::new();
+    let mut last = ConnectError::Failed(String::new());
     for wait in RETRY_MS {
-        let r: Result<_, String> = match &t.addr {
+        let r = match &t.addr {
             AdminAddr::Local(path) => connect_hello_local(path, &cfg, &hello)
                 .await
-                .map_err(|e| e.to_string()),
+                .map_err(failed),
             // the own tokens also go to a relay on the way (13.3, PLANUNG U7)
             AdminAddr::Multiaddrs(mas) => connect_addrs_with(
                 mas,
@@ -194,7 +208,10 @@ pub async fn connect_admin_with(
                 },
             )
             .await
-            .map_err(|e| e.to_string()),
+            .map_err(|e| match e {
+                DialError::Transport(e) => failed(e),
+                e => ConnectError::Failed(e.to_string()),
+            }),
             // host:port also through an HTTP proxy from the environment (3.1)
             AdminAddr::HostPort(h, p) => dial_direct(
                 &DialTarget::Tcp {
@@ -207,7 +224,7 @@ pub async fn connect_admin_with(
                 &None,
             )
             .await
-            .map_err(|e| e.to_string()),
+            .map_err(failed),
         };
         match r {
             Ok(sc) => {
@@ -221,6 +238,8 @@ pub async fn connect_admin_with(
                     },
                 ));
             }
+            // the same answer every time
+            Err(ConnectError::PeerMismatch) => return Err(ConnectError::PeerMismatch),
             Err(e) => {
                 last = e;
                 if let Some(ms) = wait {
@@ -229,7 +248,7 @@ pub async fn connect_admin_with(
             }
         }
     }
-    Err(ConnectError::Failed(last))
+    Err(last)
 }
 
 /// Value as plain JSON: bytes as `hex:…`, peer IDs (keys `peer-id`, `peer`) in text form.

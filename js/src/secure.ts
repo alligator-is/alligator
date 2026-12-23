@@ -11,7 +11,7 @@ import { concatBytes } from "./bytes.ts";
 import { isAlligatorError, alligatorError } from "./errors.ts";
 import { appliedLevel, decodeHello, encodeHello, metadataLevel, SUPPORTED_METADATA_LEVEL, type Hello } from "./hello.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
-import { kemRandom, pqFinishInitiator, pqHelloI, STATIC_KEY_FETCHED, STATIC_KEY_WANTED, type PqInitiator } from "./pq.ts";
+import { kemRandom, pqFinishInitiator, pqHelloI, STATIC_KEY_FETCHED, STATIC_KEY_HASH, STATIC_KEY_WANTED, type PqInitiator } from "./pq.ts";
 import { createInitiator, decryptWithAd, encryptWithAd, readHandshake, remoteStatic, writeHandshake, type HandshakeConfig, type Transport } from "./noise.ts";
 
 /** Largest Noise message in bytes, the limit of the 2-byte length prefix (SPEC 3). */
@@ -230,7 +230,8 @@ export function close(conn: SecureConn): void {
  * Opens a connection as initiator and exchanges HELLOs; `peerId` is set from the seed.
  * An invalid HELLO_R or a level that is too low is a connection error. In
  * profile pq the connection is rebuilt when a static key has to be exchanged first
- * (SPEC 4.1), at most twice. `signal` aborts the setup.
+ * (SPEC 4.1), at most twice. If the fetched key does not fit the peer ID, it fails with
+ * `static-key-hash`: the peer ID is wrong. `signal` aborts the setup.
  */
 export async function connectHelloVia(dial: Dial, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<SecureConn> {
 	let sendOwn = false;
@@ -270,7 +271,7 @@ export async function connectHelloOnceVia(dial: Dial, cfg: HandshakeConfig, loca
 		return conn;
 	} catch (e) {
 		conn.socket.destroy();
-		if (isAlligatorError(e, STATIC_KEY_FETCHED) || isAlligatorError(e, STATIC_KEY_WANTED)) throw e;
+		if ([STATIC_KEY_FETCHED, STATIC_KEY_WANTED, STATIC_KEY_HASH].some((c) => isAlligatorError(e, c))) throw e;
 		throw connectionError();
 	}
 }
@@ -312,7 +313,8 @@ export function raceAttempts(targets: Attempt[], delayMs: number, signal?: Abort
 				},
 				(e: unknown) => {
 					running--;
-					lastErr = e;
+					// a wrong peer ID explains more than an address that did not answer
+					if (!isAlligatorError(lastErr, STATIC_KEY_HASH)) lastErr = e;
 					if (done) return;
 					if (next < targets.length) start();
 					else if (running === 0) {

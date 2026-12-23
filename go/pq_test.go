@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -183,6 +184,43 @@ func TestPQFailures(t *testing.T) {
 	}
 	if StoreStaticKey(NewKeyCache(0), cc.Remote, pqID(t, seedOf(3)).MLKEM.EncapsulationKey().Bytes()) == nil {
 		t.Error("foreign static key accepted")
+	}
+}
+
+// A peer ID mistyped in its hash part is named as such, also when a second address is dead.
+func TestPQMistypedPeerID(t *testing.T) {
+	keys := NewKeyCache(0)
+	cc, ac := pqCfgs(t, keys, NewKeyCache(0))
+	s := startPQServer(t, ac, Hello{ManifestHash: manifestHash()})
+	typo := []byte(cc.Remote)
+	typo[40] ^= 1
+	cc.Remote = PeerID(typo)
+	if _, err := DialHello(context.Background(), "tcp", s.addr, cc, Hello{ManifestHash: manifestHash()}); !errors.Is(err, ErrStaticKeyHash) {
+		t.Errorf("mistyped peer ID: %v", err)
+	}
+	if n := s.conns.Load(); n != 1 {
+		t.Errorf("%d connections, want 1", n)
+	}
+	if CachedStaticKey(keys, cc.Remote) != nil {
+		t.Error("foreign static key in the cache")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := ln.Addr().String()
+	ln.Close()
+	var addrs [][]byte
+	for _, a := range []string{s.addr, dead} {
+		_, port, _ := net.SplitHostPort(a)
+		ma, err := ParseMultiaddr("/ip4/127.0.0.1/tcp/" + port)
+		if err != nil {
+			t.Fatal(err)
+		}
+		addrs = append(addrs, ma)
+	}
+	if _, err := DialAddrs(context.Background(), addrs, cc, Hello{ManifestHash: manifestHash()}); !errors.Is(err, ErrStaticKeyHash) {
+		t.Errorf("mistyped peer ID with a dead address: %v", err)
 	}
 }
 

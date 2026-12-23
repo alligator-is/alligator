@@ -3,11 +3,13 @@ import { readFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { test } from "node:test";
 import { fromHex, toHex } from "./bytes.ts";
+import { connectAddrs } from "./dial.ts";
 import { isAlligatorError } from "./errors.ts";
 import { KEM_KEY_SIZE, type Hello } from "./hello.ts";
 import { createIdentity } from "./identity.ts";
+import { parseMultiaddr } from "./multiaddr.ts";
 import type { HandshakeConfig } from "./noise.ts";
-import { cachedStaticKey, createKeyCache, markKeyKnown, storeStaticKey, STATIC_KEY_FETCHED, STATIC_KEY_WANTED, type KeyCache } from "./pq.ts";
+import { cachedStaticKey, createKeyCache, markKeyKnown, storeStaticKey, STATIC_KEY_FETCHED, STATIC_KEY_HASH, STATIC_KEY_WANTED, type KeyCache } from "./pq.ts";
 import { acceptHello, connectHello, connectHelloOnce, encodeFrame, createFrameReader, readFrame, recv, send, type AcceptOptions, type SecureConn } from "./transport.ts";
 
 const seed = (b: number) => new Uint8Array(32).fill(b);
@@ -115,6 +117,24 @@ test("pq: fetch returns the checked key, foreign keys are rejected", async () =>
 	const classic = await startServer({ ...opts, handshake: { ...opts.handshake, profile: "classic" } });
 	await assert.rejects(connectHello({ host: "127.0.0.1", port: classic.port }, cc, { features: 0n, manifestHash: mh, tokenRefs: [] }));
 	classic.close();
+});
+
+test("pq: a peer ID mistyped in its hash part is named as such, also with a dead second address", async () => {
+	const keys = createKeyCache();
+	const { cc, opts } = configs(keys, createKeyCache());
+	const s = await startServer(opts);
+	const typo = server.peerId.slice();
+	typo[40]! ^= 1;
+	const local = { features: 0n, manifestHash: mh, tokenRefs: [] };
+	const wrong = { ...cc, remote: typo };
+	await assert.rejects(connectHello({ host: "127.0.0.1", port: s.port }, wrong, local), (e) => isAlligatorError(e, STATIC_KEY_HASH));
+	assert.equal(s.conns, 1); // no second attempt
+	assert.equal(cachedStaticKey(keys, typo), undefined);
+	const dead = await startServer(opts);
+	dead.close();
+	const addrs = [s.port, dead.port].map((p) => parseMultiaddr(`/ip4/127.0.0.1/tcp/${p}`));
+	await assert.rejects(connectAddrs(addrs, wrong, local), (e) => isAlligatorError(e, STATIC_KEY_HASH));
+	s.close();
 });
 
 test("pq: cache evicts the least recently used key", () => {

@@ -346,7 +346,7 @@ func initiateHello(ctx context.Context, conn net.Conn, cfg HandshakeConfig, loca
 		}
 	}
 	if err == nil && pq != nil {
-		if err = pqFinishInitiator(cfg, id, pq, remote, sc.T); err == ErrStaticKeyFetched || err == ErrStaticKeyWanted {
+		if err = pqFinishInitiator(cfg, id, pq, remote, sc.T); err == ErrStaticKeyFetched || err == ErrStaticKeyWanted || err == ErrStaticKeyHash {
 			conn.Close()
 			return nil, err
 		}

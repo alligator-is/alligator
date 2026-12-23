@@ -3,7 +3,7 @@
 
 use alligator::admin_client::*;
 use alligator::cbor::Value;
-use alligator::identity::{Profile, parse_peer_id_text};
+use alligator::identity::{Profile, parse_peer_id_text, peer_id_text};
 use alligator::multiaddr::parse_multiaddr;
 use alligator::rpc::{close_rpc, invoke_name};
 use alligator::run::{RunOptions, close_node, run_node};
@@ -171,7 +171,7 @@ async fn connects_over_tcp_and_local_transport() {
     };
     assert!(matches!(
         connect_admin(&bad, &seed, vec![]).await,
-        Err(ConnectError::Address(_))
+        Err(ConnectError::PeerId)
     ));
 
     close_node(&n);
@@ -182,6 +182,39 @@ async fn connects_over_tcp_and_local_transport() {
             Some(ConnectError::Failed(not_running_text()))
         );
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A peer ID mistyped in its hash part (profile pq): the node answers, its key does not fit.
+#[tokio::test]
+async fn names_a_mistyped_peer_id() {
+    let dir = temp_dir("typo");
+    std::fs::write(dir.join("node.seed"), "12".repeat(32)).unwrap();
+    std::fs::write(
+        dir.join("node.json"),
+        r#"{"v": 1, "seed": "node.seed", "appKey": "admin-client-test", "profile": "pq", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "local": false}"#,
+    )
+    .unwrap();
+    let n = run_node(&dir.join("node.json"), RunOptions::default())
+        .await
+        .unwrap();
+    let mut peer = parse_peer_id_text(&n.peer).unwrap();
+    peer.0[60] ^= 1;
+    let (h, p) = host_port(&n.addresses[0]).unwrap();
+    let ma = parse_multiaddr(&format!("/ip4/{h}/tcp/{p}")).unwrap();
+    for addr in [AdminAddr::HostPort(h, p), AdminAddr::Multiaddrs(vec![ma])] {
+        let t = AdminTarget {
+            addr,
+            peer: peer_id_text(&peer),
+            app_key: "admin-client-test".into(),
+            profile: Profile::Pq,
+        };
+        assert_eq!(
+            connect_admin(&t, &[9; 32], vec![]).await.err(),
+            Some(ConnectError::PeerMismatch)
+        );
+    }
+    close_node(&n);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

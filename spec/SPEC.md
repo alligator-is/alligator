@@ -81,7 +81,10 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   56 Zeichen (`classic`) bzw. 110 Zeichen (`pq`). Eindeutig unabhängig von
   Groß-/Kleinschreibung. Als DNS-Label (≤ 63 Zeichen) passt nur die `classic`-Form. Das
   Protokoll braucht das nicht: pkarr verwendet den Ed25519-Schlüssel, mDNS eine
-  verdeckte ID (Abschnitt 2).
+  verdeckte ID (Abschnitt 2). Eine Prüfsumme hat die Textform nicht: Ein Tippfehler führt nie
+  zu einem fremden Knoten, sondern nur zu einem Fehler. Rund 15 von 16 Tippfehlern im
+  Ed25519-Teil fallen schon beim Lesen auf (Regeln oben), einer im Hash-Teil beim Verbinden
+  (4.1).
 - Ein Knoten SOLL pro Netz (`appKey`) einen eigenen Seed verwenden. Sonst lässt er sich
   über Netze hinweg wiedererkennen.
 - Der statische Noise-Schlüssel wird aus dem Ed25519-Schlüssel abgeleitet
@@ -771,7 +774,9 @@ HELLO_R = [features, manifest-hash, [* token-ref],
 - **Der Initiator kennt `ek-r` nicht** (Abruf): Er sendet `kem-ct-r = null`. Der
   Responder antwortet mit `kem-ct` wie immer, `kem-ct-i = null` und `static-ek-r` und
   schließt danach die Verbindung. Der Initiator prüft den Schlüssel gegen die Peer-ID
-  und nach FIPS 203, speichert ihn und baut die Verbindung neu auf.
+  und nach FIPS 203, speichert ihn und baut die Verbindung neu auf. Passt der Schlüssel nicht,
+  ist die Peer-ID falsch (z. B. vertippt): Er baut nicht neu auf und SOLL das der Anwendung
+  als eigenen Fehler melden, nicht als „nicht erreichbar“.
 - **Der Responder kennt `ek-i` nicht** und hat ihn nicht erhalten: Er antwortet mit
   `kem-ct-i = null` und `static-ek-r = null` und schließt die Verbindung. Der Initiator
   baut neu auf und sendet dabei `static-ek-i`.
@@ -5441,6 +5446,8 @@ Beschreibt, was der Code in TS, Go und Rust seit den Schritten 4f.1 bis 4f.7 tut
   dauerhaft; eine Registrierung ist nicht mehr vorgesehen.
 - **2, 9.6**: Klargestellt, dass Adress-Records und pkarr-Einträge auch im Profil `pq` nur mit
   Ed25519 signiert sind, und warum.
+- **1, 4.1**: Warum die Textform der Peer-ID keine Prüfsumme hat; passt der abgerufene Schlüssel
+  nicht zur Peer-ID, ist das ein eigener Fehler für die Anwendung.
 - `vectors/config.json` jetzt 164 Fälle (neu: Ränder von `mdns`, `connect` und den Grenzen),
   `vectors/balance.json` 7 Abläufe für Ausfälle und 40 Antworten zum Wiederholen (`421`).
 

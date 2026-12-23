@@ -782,6 +782,50 @@ fn status_value(dir: &Path, key: &str) -> String {
         .unwrap_or_else(|| panic!("no {key} in status:\n{s}"))
 }
 
+/// A peer ID mistyped in its hash part (profile pq) is readable, but does not fit the node.
+#[test]
+fn names_a_peer_id_that_does_not_fit_the_node() {
+    let d = temp_dir("alligator-typo");
+    let dir = d.0.as_path();
+    let path = test_node(dir);
+    let mut j: J = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    j["profile"] = "pq".into();
+    std::fs::write(&path, j.to_string()).unwrap();
+    let caller = [
+        "node",
+        "init",
+        "--app-key",
+        "test",
+        "--profile",
+        "pq",
+        "--dir",
+        "b",
+    ];
+    ok(dir, "en", &caller);
+    let node = start(dir, &["run", "n/node.json", "--lang", "en"]);
+    let (peer, port) = node.started_at();
+    let mut typo = parse_peer_id_text(&peer).unwrap();
+    typo.0[50] ^= 1;
+    let typo = peer_id_text(&typo);
+    let addr = format!("127.0.0.1:{port}");
+    let ping = [
+        "node", "call", "$ping", "--peer", &typo, "--addr", &addr, "--as", "b",
+    ];
+    for (lang, want) in [
+        (
+            "en",
+            format!("error: the node at {addr} does not match this peer ID – is it correct?"),
+        ),
+        (
+            "de",
+            format!("Fehler: Der Knoten an {addr} passt nicht zu dieser Peer-ID – stimmt sie?"),
+        ),
+    ] {
+        let r = cmd(dir, lang, &ping);
+        assert_eq!((r.code, r.last_err()), (1, want.as_str()));
+    }
+}
+
 #[test]
 fn run_rust_engine_starts_answers_and_stops() {
     let d = temp_dir("alligator-run");
@@ -1041,6 +1085,21 @@ fn targets_tickets_and_plain_errors() {
         r.last_err(),
         "error: bxyz: neither a peer ID (b…) nor a ticket (alg1…)"
     );
+    // a peer ID with a character missing
+    for (lang, want) in [
+        ("en", "error: invalid peer ID – mistyped or incomplete?"),
+        (
+            "de",
+            "Fehler: Peer-ID ungültig – vertippt oder unvollständig?",
+        ),
+    ] {
+        let r = cmd(
+            dir,
+            lang,
+            &["node", "status", "--peer", &peer[..peer.len() - 1]],
+        );
+        assert_eq!(r.last_err(), format!("{want} ({}…)", &peer[..16]));
+    }
     drop(node);
     // stopped: nothing answers at the address
     let r = cmd(dir, "en", &["node", "status"]);

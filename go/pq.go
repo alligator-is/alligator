@@ -194,8 +194,11 @@ func pqFinishInitiator(cfg HandshakeConfig, id Identity, st *pqInitiator, r Hell
 	keys := keyCache(cfg)
 	if !st.ekR {
 		// Fetch: the responder sends its static key and closes.
-		if r.StaticEK == nil || StoreStaticKey(keys, cfg.Remote, r.StaticEK) != nil {
+		if r.StaticEK == nil {
 			return ErrHello
+		}
+		if err := StoreStaticKey(keys, cfg.Remote, r.StaticEK); err != nil {
+			return err
 		}
 		return ErrStaticKeyFetched
 	}

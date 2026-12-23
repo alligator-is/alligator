@@ -99,7 +99,11 @@ fn keep_list(x: &J, add: &mut AddIssue) -> Vec<String> {
         };
         let Some(peer) = keep_peer(s) else {
             let head: String = s.chars().take(16).collect();
-            add(&path, "format", format!("not a peer ID or ticket: {head}…"));
+            add(
+                &path,
+                "format",
+                format!("not a peer ID or ticket (mistyped or incomplete?): {head}…"),
+            );
             continue;
         };
         if !seen.insert(peer) {

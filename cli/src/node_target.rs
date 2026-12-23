@@ -19,7 +19,7 @@ use alligator::ticket::{TICKET_PREFIX, parse_ticket};
 use serde_json::Value as J;
 
 use crate::args::{Args, many, one};
-use crate::i18n::{R, fail, msg, text};
+use crate::i18n::{Fail, R, fail, msg, text};
 use crate::p;
 use crate::ticket::{profile_name, profile_of};
 use crate::{Io, from_hex, to_hex};
@@ -182,7 +182,25 @@ pub(crate) fn peer_arg(s: &str, io: &Io) -> R<(PeerId, Vec<String>)> {
     }
     parse_peer_id_text(&v)
         .map(|id| (id, Vec::new()))
-        .map_err(|_| fail("peerUnreadable", p!("s" => s)))
+        .map_err(|_| {
+            if meant_as_peer_id(&v) {
+                peer_invalid(&v)
+            } else {
+                fail("peerUnreadable", p!("s" => s))
+            }
+        })
+}
+
+/// Whether a text that is no peer ID was meant as one: `b` and only letters and digits, too
+/// long for a name.
+fn meant_as_peer_id(s: &str) -> bool {
+    s.len() >= 20 && s.starts_with(['b', 'B']) && s.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// Error for a peer ID that cannot be read; only its beginning is shown.
+pub(crate) fn peer_invalid(s: &str) -> Fail {
+    let head: String = s.chars().take(16).collect();
+    fail("peerInvalid", p!("s" => format!("{head}…")))
 }
 
 /// Local target from a node.json (named pipe or Unix socket, without token); a folder means
@@ -335,7 +353,7 @@ pub(crate) async fn open_with(
             }
             let seed = match as_node(a, io)? {
                 Some(n) => {
-                    let to = parse_peer_id_text(peer).map_err(text)?;
+                    let to = parse_peer_id_text(peer).map_err(|_| peer_invalid(peer))?;
                     let held = load_held(&held_dir(&n.path)).map_err(text)?;
                     out.extend(held_for_in(&n.path, &held, &to));
                     n.seed
@@ -371,6 +389,7 @@ pub(crate) async fn open_with(
             let a = if addr.starts_with('/') {
                 parse_network_addr(addr).map_err(|e| match e {
                     ConnectError::Address(x) | ConnectError::Failed(x) => text(x),
+                    ConnectError::PeerId | ConnectError::PeerMismatch => peer_invalid(peer),
                 })?
             } else {
                 let (h, p) = host_port(addr)?;
@@ -392,6 +411,8 @@ pub(crate) async fn open_with(
         .await
         .map_err(|e| match e {
             ConnectError::Address(x) => text(x),
+            ConnectError::PeerId => peer_invalid(&target.peer),
+            ConnectError::PeerMismatch => fail("peerMismatch", p!("to" => to)),
             // nothing listens there: name it plainly (PLANUNG BA3)
             ConnectError::Failed(x) if x == not_running_text() => fail(
                 if local {

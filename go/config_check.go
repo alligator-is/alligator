@@ -506,7 +506,7 @@ func keepList(x any, add func(path, code, msg string)) []string {
 		peer, err := KeepPeer(s)
 		switch {
 		case err != nil:
-			add(path, "format", "not a peer ID or ticket: "+string([]rune(s)[:min(16, len([]rune(s)))])+"…")
+			add(path, "format", "not a peer ID or ticket (mistyped or incomplete?): "+string([]rune(s)[:min(16, len([]rune(s)))])+"…")
 		case seen[peer]:
 			add(path, "duplicate", "peer appears twice in the list")
 		default:

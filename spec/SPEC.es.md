@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.111, git blob f80ca9ee009965701bb8334512b1015d12e1cc82. The German original applies. To see what changed in it since: git diff f80ca9ee009965701bb8334512b1015d12e1cc82 HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.111, git blob bf37452c9f56bb1db8db00e8bddfd41b35706235. The German original applies. To see what changed in it since: git diff bf37452c9f56bb1db8db00e8bddfd41b35706235 HEAD:spec/SPEC.md -->
 # Alligator v2 – Especificación del protocolo (borrador 0.111)
 
 Objetivo: RPC seguro entre pares (peer-to-peer) con **tráfico mínimo**, implementable de forma
@@ -83,7 +83,9 @@ La compatibilidad con las claves y direcciones anteriores de Alligator **no** es
   56 caracteres (`classic`) o 110 caracteres (`pq`). Es inequívoca con independencia de
   mayúsculas y minúsculas. Como etiqueta DNS (≤ 63 caracteres) solo cabe la forma `classic`. El
   protocolo no lo necesita: pkarr usa la clave Ed25519 y mDNS un
-  ID oculto (sección 2).
+  ID oculto (sección 2). La forma textual no lleva suma de comprobación: un error al teclear nunca
+  lleva a otro nodo, solo a un error. Unos 15 de cada 16 errores en la parte Ed25519 se detectan ya
+  al leer (reglas de arriba); uno en la parte del hash, al conectar (4.1).
 - Un nodo DEBERÍA usar una semilla propia por cada red (`appKey`). De lo contrario, se le puede
   reconocer entre redes distintas.
 - La clave estática de Noise se deriva de la clave Ed25519
@@ -787,7 +789,9 @@ HELLO_R = [features, manifest-hash, [* token-ref],
 - **El iniciador no conoce `ek-r`** (obtención): envía `kem-ct-r = null`. El
   responder responde con `kem-ct` como siempre, `kem-ct-i = null` y `static-ek-r`, y
   después cierra la conexión. El iniciador comprueba la clave contra el ID de par
-  y según FIPS 203, la guarda y vuelve a establecer la conexión.
+  y según FIPS 203, la guarda y vuelve a establecer la conexión. Si la clave no coincide, el ID de
+  par es incorrecto (p. ej., mal escrito): el iniciador no vuelve a establecer la conexión y
+  DEBERÍA comunicarlo a la aplicación como un error propio, no como «inaccesible».
 - **El responder no conoce `ek-i`** y no la ha recibido: responde con
   `kem-ct-i = null` y `static-ek-r = null` y cierra la conexión. El iniciador
   vuelve a establecerla y envía entonces `static-ek-i`.
@@ -5570,6 +5574,8 @@ Describe lo que hace el código en TS, Go y Rust desde los pasos 4f.1 a 4f.7:
   forma permanente; ya no está previsto registrarlos.
 - **2, 9.6**: Aclarado que los registros de direcciones y las entradas pkarr se firman solo con
   Ed25519, también en el perfil `pq`, y por qué.
+- **1, 4.1**: Por qué la forma textual del ID de par no lleva suma de comprobación; si la clave
+  obtenida no coincide con el ID de par, es un error propio para la aplicación.
 - `vectors/config.json` tiene ahora 164 casos (nuevos: casos límite de `mdns`, de `connect` y
   de los límites); `vectors/balance.json`, 7 secuencias para fallos y 40 respuestas sobre el
   reintento (`421`).

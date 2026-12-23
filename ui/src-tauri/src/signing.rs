@@ -297,8 +297,8 @@ fn write_out(out: &Option<String>, text: &str) -> Result<Option<String>, AppErro
 
 /// Issues a token with an unlocked root (`alligator token issue`).
 pub fn token_issue(keys: &Keys, input: &IssueInput) -> Result<String, AppError> {
-    let holder = parse_peer_id_text(input.holder.trim())
-        .map_err(|_| app_error("invalidArg", &[("text", "peer ID")]))?;
+    let holder =
+        parse_peer_id_text(input.holder.trim()).map_err(|_| app_error("peerInvalid", &[]))?;
     let now = now_ms();
     if input.expires_ms <= now {
         return Err(app_error("expiryPast", &[]));

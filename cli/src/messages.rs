@@ -418,6 +418,16 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "{s}: neither a peer ID (b…) nor a ticket (alg1…)",
     ),
     (
+        "peerInvalid",
+        "Peer-ID ungültig – vertippt oder unvollständig? ({s})",
+        "invalid peer ID – mistyped or incomplete? ({s})",
+    ),
+    (
+        "peerMismatch",
+        "Der Knoten an {to} passt nicht zu dieser Peer-ID – stimmt sie?",
+        "the node at {to} does not match this peer ID – is it correct?",
+    ),
+    (
         "notRunningLocal",
         "kein Knoten läuft an {to}: zuerst „alligator run“ im Ordner des Knotens starten",
         "no node running at {to}: start it first with “alligator run” in the node's folder",
@@ -479,8 +489,8 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     (
         "connectFailed",
-        "Verbindung zu {to} gescheitert: {text}",
-        "connection to {to} failed: {text}",
+        "Verbindung zu {to} gescheitert: {text}. Prüfen: Peer-ID, App-Key und Profil",
+        "connection to {to} failed: {text}. Check: peer ID, app key and profile",
     ),
     ("unreachable", "unerreichbar", "unreachable"),
     (
@@ -703,7 +713,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "Ticket oder Datei angeben",
         "give a ticket or a file",
     ),
-    ("ticketInvalid", "Ticket ungültig", "invalid ticket"),
+    (
+        "ticketInvalid",
+        "Ticket ungültig – vertippt oder unvollständig?",
+        "invalid ticket – mistyped or incomplete?",
+    ),
     (
         "ticketOk",
         "ticket ok: profil={profile} adressen={addrs} static-ek={ek} zeichen={chars}",
@@ -941,8 +955,8 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     (
         "inviteInvalid",
-        "keine gültige Einladung ({text}): Text ali1…, Link oder Datei angeben",
-        "not a valid invitation ({text}): give the text ali1…, a link or a file",
+        "keine gültige Einladung ({text}) – vertippt oder unvollständig? Text ali1…, Link oder Datei angeben",
+        "not a valid invitation ({text}) – mistyped or incomplete? Give the text ali1…, a link or a file",
     ),
     (
         "inviteArgMissing",

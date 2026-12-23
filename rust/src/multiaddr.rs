@@ -783,7 +783,10 @@ pub async fn connect_addrs_with(
                 match running[i].as_mut().poll(cx) {
                     Poll::Ready(Ok(sc)) => return Poll::Ready(Ok(sc)),
                     Poll::Ready(Err(e)) => {
-                        last_err = e;
+                        // a wrong peer ID explains more than an address that did not answer
+                        if last_err != TransportError::StaticKeyHash {
+                            last_err = e;
+                        }
                         drop(running.swap_remove(i));
                     }
                     Poll::Pending => i += 1,

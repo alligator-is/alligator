@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.111, git blob f80ca9ee009965701bb8334512b1015d12e1cc82. The German original applies. To see what changed in it since: git diff f80ca9ee009965701bb8334512b1015d12e1cc82 HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.111, git blob bf37452c9f56bb1db8db00e8bddfd41b35706235. The German original applies. To see what changed in it since: git diff bf37452c9f56bb1db8db00e8bddfd41b35706235 HEAD:spec/SPEC.md -->
 # Alligator v2 – Protocol Specification (Draft 0.111)
 
 Goal: secure peer-to-peer RPC with **minimal traffic**, natively implementable in
@@ -82,7 +82,9 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
   56 characters (`classic`) or 110 characters (`pq`). Unambiguous regardless of
   upper/lower case. Only the `classic` form fits as a DNS label (≤ 63 characters). The
   protocol does not need that: pkarr uses the Ed25519 key, mDNS a
-  blinded ID (section 2).
+  blinded ID (section 2). The text form has no checksum: a typo never leads to another node,
+  only to an error. About 15 of 16 typos in the Ed25519 part are noticed when reading (rules
+  above), one in the hash part when connecting (4.1).
 - A node SHOULD use its own seed per network (`appKey`). Otherwise it can be
   recognized across networks.
 - The static Noise key is derived from the Ed25519 key
@@ -774,7 +776,9 @@ HELLO_R = [features, manifest-hash, [* token-ref],
 - **The initiator does not know `ek-r`** (fetch): It sends `kem-ct-r = null`. The
   responder answers with `kem-ct` as usual, `kem-ct-i = null` and `static-ek-r`, and
   then closes the connection. The initiator checks the key against the peer ID
-  and according to FIPS 203, stores it and establishes the connection anew.
+  and according to FIPS 203, stores it and establishes the connection anew. If the key does not
+  match, the peer ID is wrong (e.g. mistyped): the initiator does not establish the connection
+  anew and SHOULD report this to the application as an error of its own, not as “unreachable”.
 - **The responder does not know `ek-i`** and has not received it: It answers with
   `kem-ct-i = null` and `static-ek-r = null` and closes the connection. The initiator
   reconnects and sends `static-ek-i` in doing so.
@@ -5440,6 +5444,8 @@ Describes what the code in TS, Go and Rust has done since steps 4f.1 to 4f.7:
   permanently; a registration is no longer planned.
 - **2, 9.6**: Clarified that address records and pkarr entries are signed with Ed25519 only,
   also in profile `pq`, and why.
+- **1, 4.1**: Why the text form of the peer ID has no checksum; if the fetched key does not match
+  the peer ID, this is an error of its own for the application.
 - `vectors/config.json` now has 164 cases (new: edges of `mdns`, `connect` and the limits),
   `vectors/balance.json` 7 sequences for failures and 40 answers on retrying (`421`).
 

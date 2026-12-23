@@ -90,7 +90,7 @@ fn inspect_shows_inviter_flags_and_comparison_number() {
     assert_eq!(bad(&format!("https://example.org/{text}")), "inviteInvalid");
     assert_eq!(
         invite_inspect(&text, Some("kein")).unwrap_err().code,
-        "invalidArg"
+        "peerInvalid"
     );
 }
 

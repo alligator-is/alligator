@@ -225,6 +225,35 @@ async fn fetch_foreign_keys_and_classic() {
     );
 }
 
+/// A peer ID mistyped in its hash part is named as such, also when a second address is dead.
+#[tokio::test]
+async fn mistyped_peer_id() {
+    let mut typo = pq_id(&S2).peer_id;
+    typo.0[40] ^= 1;
+    let keys = create_key_cache(0);
+    let cfg = client_cfg(&typo, &keys);
+    let s = start_server(Arc::new(create_key_cache(0)), Profile::Pq).await;
+    let r = connect_hello(s.addr.as_str(), &cfg, &hello(0)).await;
+    assert_eq!(r.err(), Some(TransportError::StaticKeyHash));
+    assert_eq!(s.conns.load(Ordering::SeqCst), 1); // no second attempt
+    assert!(cached_static_key(&keys, &typo).is_none());
+    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dead = ln.local_addr().unwrap().to_string();
+    drop(ln);
+    let addrs: Vec<_> = [&s.addr, &dead]
+        .iter()
+        .map(|a| {
+            let port = a.rsplit(':').next().unwrap();
+            parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap()
+        })
+        .collect();
+    let r = connect_addrs(&addrs, &cfg, &hello(0)).await;
+    assert!(matches!(
+        r.err(),
+        Some(DialError::Transport(TransportError::StaticKeyHash))
+    ));
+}
+
 #[test]
 fn cache_evicts_oldest() {
     let c = create_key_cache(2);

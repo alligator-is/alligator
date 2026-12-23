@@ -420,7 +420,7 @@ function keepList(x: unknown, add: (path: string, code: IssueCode, message: stri
 		try {
 			peer = keepPeer(v);
 		} catch {
-			return void add(path, "format", `not a peer ID or ticket: ${v.slice(0, 16)}…`);
+			return void add(path, "format", `not a peer ID or ticket (mistyped or incomplete?): ${v.slice(0, 16)}…`);
 		}
 		const key = toHex(peer);
 		if (seen.has(key)) return void add(path, "duplicate", "peer appears twice in the list");

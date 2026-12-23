@@ -109,6 +109,8 @@ function encapsulate(ek: Uint8Array, rnd: KemRandom): { ss: Uint8Array; ct: Uint
 export const STATIC_KEY_FETCHED = "static-key-fetched";
 /** The responder does not know the initiator's static key; reconnect with static-ek-i. */
 export const STATIC_KEY_WANTED = "static-key-wanted";
+/** The responder's static key does not fit the hash in the peer ID: the peer ID is wrong, reconnecting does not help. */
+export const STATIC_KEY_HASH = "static-key-hash";
 
 /**
  * State of the initiator between HELLO_I and HELLO_R: the ephemeral ML-KEM decapsulation key

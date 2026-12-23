@@ -22,6 +22,8 @@ pub enum PqError {
     /// The responder does not know the initiator's static key; reconnect
     /// with static-ek-i.
     StaticKeyWanted,
+    /// A static key that does not fit the hash in the peer ID.
+    StaticKeyHash,
 }
 
 struct KeyEntry {
@@ -98,8 +100,8 @@ fn encapsulation_key(ek: &[u8]) -> Result<EncapsulationKey768, PqError> {
 /// Checks a static key against the hash in the peer ID and against FIPS 203 and
 /// puts it into the cache.
 pub fn store_static_key(c: &KeyCache, p: &PeerId, ek: &[u8]) -> Result<(), PqError> {
-    verify_static_key(p, ek).map_err(|_| PqError::Invalid)?;
-    encapsulation_key(ek)?;
+    verify_static_key(p, ek).map_err(|_| PqError::StaticKeyHash)?;
+    encapsulation_key(ek).map_err(|_| PqError::StaticKeyHash)?;
     let mut g = c.inner.lock().unwrap();
     g.tick += 1;
     let tick = g.tick;

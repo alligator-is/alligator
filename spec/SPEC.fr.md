@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.111, git blob f80ca9ee009965701bb8334512b1015d12e1cc82. The German original applies. To see what changed in it since: git diff f80ca9ee009965701bb8334512b1015d12e1cc82 HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.111, git blob bf37452c9f56bb1db8db00e8bddfd41b35706235. The German original applies. To see what changed in it since: git diff bf37452c9f56bb1db8db00e8bddfd41b35706235 HEAD:spec/SPEC.md -->
 # Alligator v2 – Spécification du protocole (version préliminaire 0.111)
 
 Objectif : un RPC pair à pair sûr avec un **trafic minimal**, implémentable nativement en
@@ -81,6 +81,9 @@ La compatibilité avec les anciennes clés et adresses d’Alligator n’est **p
   56 caractères (`classic`) ou 110 caractères (`pq`). Sans ambiguïté quelle que soit la
   casse. Seule la forme `classic` tient dans un label DNS (≤ 63 caractères). Le protocole n’en a
   pas besoin : pkarr utilise la clé Ed25519, mDNS un identifiant masqué (section 2).
+  La forme textuelle n’a pas de somme de contrôle : une faute de frappe ne mène jamais à un autre
+  nœud, seulement à une erreur. Environ 15 fautes sur 16 dans la partie Ed25519 sont repérées dès
+  la lecture (règles ci-dessus), une faute dans la partie hachage lors de la connexion (4.1).
 - Un nœud DEVRAIT utiliser une graine propre à chaque réseau (`appKey`). Sinon, il peut être
   reconnu d’un réseau à l’autre.
 - La clé Noise statique est dérivée de la clé Ed25519
@@ -795,7 +798,9 @@ HELLO_R = [features, manifest-hash, [* token-ref],
 - **L’initiateur ne connaît pas `ek-r`** (récupération) : il envoie `kem-ct-r = null`. Le
   répondeur répond avec `kem-ct` comme toujours, `kem-ct-i = null` et `static-ek-r`, puis
   ferme la connexion. L’initiateur vérifie la clé par rapport au peer ID et selon FIPS 203,
-  l’enregistre et établit de nouveau la connexion.
+  l’enregistre et établit de nouveau la connexion. Si la clé ne correspond pas, le peer ID est faux
+  (p. ex. mal saisi) : l’initiateur ne rétablit pas la connexion et DEVRAIT le signaler à
+  l’application comme une erreur distincte, et non comme « injoignable ».
 - **Le répondeur ne connaît pas `ek-i`** et ne l’a pas reçue : il répond avec
   `kem-ct-i = null` et `static-ek-r = null` et ferme la connexion. L’initiateur
   rétablit la connexion et envoie alors `static-ek-i`.
@@ -5621,6 +5626,8 @@ Décrit ce que fait le code en TS, Go et Rust depuis les étapes 4f.1 à 4f.7 :
   s’appliquent durablement ; leur enregistrement n’est plus prévu.
 - **2, 9.6** : Précisé que les enregistrements d’adresses et les entrées pkarr ne sont signés
   qu’avec Ed25519, même dans le profil `pq`, et pourquoi.
+- **1, 4.1** : Pourquoi la forme textuelle du peer ID n’a pas de somme de contrôle ; si la clé
+  récupérée ne correspond pas au peer ID, c’est une erreur distincte pour l’application.
 - `vectors/config.json` compte désormais 164 cas (nouveau : bornes de `mdns`, de `connect` et des
   limites), `vectors/balance.json` 7 déroulements pour les pannes et 40 réponses pour la
   répétition (`421`).

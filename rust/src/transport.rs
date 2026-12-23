@@ -47,6 +47,9 @@ pub enum TransportError {
     /// Profile pq: the responder does not know the initiator's static key; connect
     /// again and send static-ek-i along.
     StaticKeyWanted,
+    /// Profile pq: the responder's static key does not fit the hash in the peer ID: the peer
+    /// ID is wrong, reconnecting does not help (SPEC 4.1).
+    StaticKeyHash,
     /// The HTTP proxy refused `CONNECT` with this status, or gave no valid answer (0)
     /// (SPEC 3.1).
     Proxy(u16),
@@ -61,6 +64,9 @@ impl std::fmt::Display for TransportError {
             TransportError::Proxy(0) => write!(f, "proxy: no valid answer to CONNECT"),
             TransportError::Proxy(s) => write!(f, "proxy refused CONNECT with {s}"),
             TransportError::Unreachable => write!(f, "nothing listens at the address"),
+            TransportError::StaticKeyHash => {
+                write!(f, "static ML-KEM key does not match the peer ID")
+            }
             _ => write!(f, "{self:?}"),
         }
     }
@@ -449,6 +455,7 @@ where
                     .map_err(|e| match e {
                         PqError::StaticKeyFetched => TransportError::StaticKeyFetched,
                         PqError::StaticKeyWanted => TransportError::StaticKeyWanted,
+                        PqError::StaticKeyHash => TransportError::StaticKeyHash,
                         PqError::Invalid => TransportError::Connection,
                     }),
                 None => Ok(()),

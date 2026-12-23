@@ -32,8 +32,7 @@ pub fn invite_inspect(text: &str, own: Option<&str>) -> Result<String, AppError>
     let inv = parse_invite(text).map_err(|_| app_error("inviteInvalid", &[]))?;
     let sas = match own.map(str::trim).filter(|s| !s.is_empty()) {
         Some(p) => {
-            let b = parse_peer_id_text(p)
-                .map_err(|_| app_error("invalidArg", &[("text", "peer ID")]))?;
+            let b = parse_peer_id_text(p).map_err(|_| app_error("peerInvalid", &[]))?;
             Some(invite_sas_text(invite_sas(&inv.code, &inv.peer_id, &b)))
         }
         None => None,

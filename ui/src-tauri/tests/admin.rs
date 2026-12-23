@@ -51,7 +51,7 @@ fn target_input_errors() {
     );
     assert_eq!(
         code(&network(Some("alg1xx"), None, None, "k")).as_deref(),
-        Some("address")
+        Some("ticketInvalid")
     );
     assert_eq!(
         code(&network(None, Some("p"), Some("nohost"), "k")).as_deref(),
@@ -118,6 +118,20 @@ async fn connect_call_describe() {
     assert_eq!(info["kind"], "local");
     assert_eq!(info["status"]["profile"], "pq");
     let id = info["id"].as_u64().unwrap() as u32;
+
+    // a mistyped peer ID: unreadable, or (profile pq) readable but of no such node
+    let other = |peer: String| network(None, Some(&peer), Some(&n.addresses[0]), "ui-test");
+    let short = other(n.peer[..n.peer.len() - 1].to_string());
+    assert_eq!(connect(&c, &short).await.unwrap_err().code, "peerInvalid");
+    let mut typo = alligator::identity::parse_peer_id_text(&n.peer).unwrap();
+    typo.0[50] ^= 1;
+    let e = connect(&c, &other(alligator::identity::peer_id_text(&typo)))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (e.code.as_str(), e.params["to"].as_str()),
+        ("peerMismatch", n.addresses[0].as_str())
+    );
 
     // calls with arguments as typed in the UI
     let roots: serde_json::Value =
@@ -607,7 +621,7 @@ async fn streams_and_admin_ops() {
             .await
             .unwrap_err()
             .code,
-        "invalidArg"
+        "peerInvalid"
     );
     assert_eq!(
         admin_op(&c, id, "revocations.put", &["missing.rev".into()])

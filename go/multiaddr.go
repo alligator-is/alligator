@@ -720,7 +720,10 @@ func DialAddrsWith(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, loc
 				}(running)
 				return r.sc, nil
 			}
-			lastErr = r.err
+			// a wrong peer ID explains more than an address that did not answer
+			if !errors.Is(lastErr, ErrStaticKeyHash) {
+				lastErr = r.err
+			}
 			if next < len(ts) {
 				if !timer.Stop() {
 					select {
