@@ -5,6 +5,7 @@ package alligator
 // the rule of 5.2 (finding of 4c.8).
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -282,6 +283,18 @@ func TestPeerFoundOnlyViaMDNS(t *testing.T) {
 	a := findNode(t, 3, map[string]any{"mdns": true}, `right("echo");`, RunOptions{MDNSTest: &MDNSTest{To: "127.0.0.1:" + strconv.Itoa(b.MDNSPort)}})
 	if v, err := NodeCall(context.Background(), a, b.PeerID, "echo", []any{"lan"}, ConnectOptions{}); err != nil || v != "lan" {
 		t.Fatal(v, err)
+	}
+}
+
+func TestMDNSNamesTheFirstTCPPort(t *testing.T) {
+	listen := []string{"/ip4/127.0.0.1/tcp/0", "/ip4/127.0.0.1/tcp/0"}
+	n := findNode(t, 2, map[string]any{"mdns": map[string]any{"answer": true}, "listen": listen}, "", RunOptions{MDNSTest: &MDNSTest{Bind: "127.0.0.1:0"}})
+	if len(n.Addresses) != 2 || n.Addresses[0] == n.Addresses[1] {
+		t.Fatal(n.Addresses)
+	}
+	found, err := FindMDNS(context.Background(), MDNSFindOptions{KNet: NetKey("test"), Peer: n.PeerID, To: "127.0.0.1:" + strconv.Itoa(n.MDNSPort)})
+	if err != nil || len(found) != 1 || !bytes.Equal(found[0], addrOfNode(t, n)) {
+		t.Fatal(found, n.Addresses, err)
 	}
 }
 

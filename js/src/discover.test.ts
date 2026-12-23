@@ -12,6 +12,7 @@ import type { TokenBundle } from "./authorizer.ts";
 import { toHex } from "./bytes.ts";
 import { createDialQueue, queueAdd, queueTake, raceFound } from "./discover.ts";
 import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
+import { findMdns, netKey } from "./mdns.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, saveHeld } from "./node.ts";
 import { servePkarrRelay } from "./pkarr.ts";
@@ -189,6 +190,14 @@ test("a peer found only via mDNS (loopback)", async (t) => {
 	assert.ok(b.mdnsPort);
 	const a = await node(t, 3, { mdns: true }, ["echo"], { mdnsTest: { to: { host: "127.0.0.1", port: b.mdnsPort! } } });
 	assert.equal(await nodeCall(a, b.peerId, "echo", ["lan"]), "lan");
+});
+
+test("with several addresses mDNS names the port of the first, as in Go and Rust (DU13)", async (t) => {
+	const listen = ["/ip4/127.0.0.1/tcp/0", `/ip4/127.0.0.1/tcp/${await freePort()}`];
+	const b = await node(t, 2, { mdns: true, listen }, ["echo"], { mdnsTest: { bind: { host: "127.0.0.1", port: 0 } } });
+	assert.equal(b.addresses.length, 2);
+	const found = await findMdns({ kNet: netKey("test"), peer: b.peerId, to: { host: "127.0.0.1", port: b.mdnsPort! } });
+	assert.deepEqual(found.map(multiaddrText), [`/ip4/127.0.0.1/tcp/${portOf(b)}`]);
 });
 
 test("a peer found only via $lookup at a connected peer; its foreign loopback address only with dialLoopback", async (t) => {

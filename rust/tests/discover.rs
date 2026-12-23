@@ -415,6 +415,33 @@ async fn peer_found_only_via_mdns() {
 }
 
 #[tokio::test]
+async fn mdns_names_the_first_tcp_port() {
+    let opts = RunOptions {
+        mdns_test: Some(MdnsTest {
+            bind: Some("127.0.0.1:0".parse().unwrap()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let listen = ["/ip4/127.0.0.1/tcp/0", "/ip4/127.0.0.1/tcp/0"];
+    let extra = json!({"mdns": {"answer": true}, "listen": listen});
+    let b = node("mdns-two", 2, extra, &[], opts).await;
+    assert_eq!(b.n.addresses.len(), 2);
+    assert_ne!(b.n.addresses[0], b.n.addresses[1]);
+    let found = find_mdns(MdnsFindOptions {
+        k_net: net_key("test"),
+        peer: b.n.peer_id.clone(),
+        to: Some(([127, 0, 0, 1], b.n.mdns_port.unwrap()).into()),
+        timeout: Duration::from_secs(3),
+        now_ms: None,
+    })
+    .await
+    .unwrap();
+    let port = b.n.addresses[0].rsplit(':').next().unwrap();
+    assert_eq!(texts(&found), [format!("/ip4/127.0.0.1/tcp/{port}")]);
+}
+
+#[tokio::test]
 async fn peer_found_only_via_lookup_loopback_only_with_dial_loopback() {
     let b = announced("lk-b", 2, json!({}), &["echo"], RunOptions::default()).await;
     let c = node("lk-c", 4, json!({}), &["echo"], RunOptions::default()).await;

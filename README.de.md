@@ -656,3 +656,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   eigenen Netz, jedes nur einmal und höchstens 50 pro Sekunde und Adresse; eine Antwort ist höchstens
   dreimal so groß wie die Anfrage. Ohne `dht` öffnet er keinen Port. `interop/dht.ts` prüft alle neun
   Kombinationen auf Loopback. Suchen und Veröffentlichen fehlen noch (4d.4). SPEC 0.126.
+- mDNS bei mehreren TCP-Adressen: Ein Knoten in TypeScript nannte im LAN die letzte Adresse aus `listen`,
+  Go und Rust die erste. Jetzt nennen alle drei die erste. SPEC 0.126.
