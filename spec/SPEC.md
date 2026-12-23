@@ -483,7 +483,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
      - **Adressen** in Antworten und beim Lesen: ohne unspezifizierte, Multicast und IPv6
        Link-local (ohne Zone nicht wählbar); Loopback nur, wenn die Frage bzw. Antwort
        über Loopback kam; ohne doppelte, höchstens 16. Bei `listen` auf `0.0.0.0` bzw.
-       `::` nennt der Knoten die Adressen seiner Schnittstellen.
+       `::` nennt der Knoten die Adressen seiner Schnittstellen. Stehen in `listen` mehrere
+       TCP-Adressen, gilt die erste, für IP und Port (seit 0.126).
      - **Lesen**: Nachrichten bis 9000 Byte; Namenskompression nur mit Zeigern nach
        vorn in der Nachricht; jeder Formfehler (abgeschnitten, Rest am Ende, A/AAAA/SRV
        mit falscher Länge, Label-Typen 0x40/0x80) verwirft die ganze Nachricht. Passend
@@ -5831,6 +5832,8 @@ present-args    = [[* token-ref]]
   `dhtRequestsPerIp`, `dhtStoresPerIp` und `dhtEntries`. `"verify": true` ist bis 4d.5 ein Fehler
   beim Start.
 - **11**: `dhtPort` und `dhtPortTaken` in der Start-Zeile der Engines; `discovery` nennt `dht`.
+- **2**: mDNS nennt bei mehreren TCP-Adressen die erste aus `listen`. Go und Rust taten das schon,
+  TypeScript nahm die letzte.
 - **A.2, A.5, Anhang B**: Schritt 4d.3, Prüfung, `vectors/dht-guard.json`, vier neue Fälle in
   `vectors/config.json`.
 
