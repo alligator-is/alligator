@@ -85,6 +85,12 @@ export function createRunService(
 			if (!invoke) return undefined
 			return (await invoke<string | null>("suggest_dir", { name }).catch(() => null)) ?? undefined
 		},
+		async codeFolder(path, program) {
+			if (!invoke) return undefined
+			const info = await run<{ folder: string | null } | undefined>("center.openCodeFailed", "editor_info", { path, program: program ?? null }, false, true).catch(() => undefined)
+			return info?.folder ?? undefined
+		},
+		openCode: (path, program) => run("center.openCodeFailed", "editor_open", { path, program: program ?? null }),
 		async pickPath(kind, start, filter) {
 			if (!invoke) return undefined
 			// a plain path, not JSON

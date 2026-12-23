@@ -8,10 +8,12 @@ export function takesProgram(engine: "rust" | "node" | "go"): boolean {
 	return engine !== "rust"
 }
 
-/** Name of a node: its folder, else the file. */
+/** Name of a node: its folder, else the file. For `kamera/node/node.json` (`alligator new service`) the service. */
 export function nodeName(path: string): string {
 	const parts = path.split(/[\\/]/).filter(Boolean)
-	return parts.length > 1 ? parts[parts.length - 2]! : parts[0] ?? path
+	const dir = parts.at(-2)
+	const above = parts.at(-3)
+	return (dir === "node" && above && !above.endsWith(":") ? above : dir) ?? parts[0] ?? path
 }
 
 /** Colour of a state badge. */

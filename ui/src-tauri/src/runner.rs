@@ -206,11 +206,13 @@ pub fn running_names(r: &Runner) -> Vec<(u32, String)> {
     v
 }
 
+/// The folder of a node; for `kamera/node/node.json` (`alligator new service`) the service.
 fn node_name(path: &Path, engine: &str) -> String {
-    let dir = path
-        .parent()
-        .and_then(|d| d.file_name())
-        .map(|d| d.to_string_lossy().to_string())
+    let name = |d: Option<&Path>| Some(d?.file_name()?.to_string_lossy().to_string());
+    let dir = name(path.parent())
+        .filter(|n| n != "node")
+        .or_else(|| name(path.ancestors().nth(2)))
+        .or_else(|| name(path.parent()))
         .unwrap_or_else(|| path.display().to_string());
     format!("{dir} ({engine})")
 }
@@ -674,4 +676,21 @@ pub fn node_init(input: &InitInput) -> Result<String, AppError> {
     std::fs::write(&files[1], text).map_err(|e| file_error(&files[1], e))?;
     std::fs::write(&files[2], &input.access_template).map_err(|e| file_error(&files[2], e))?;
     Ok(files[1].display().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_of_nodes_in_the_tray() {
+        let name = |parts: &[&str]| node_name(&parts.iter().collect::<PathBuf>(), "rust");
+        assert_eq!(name(&["nodes", "chat", "node.json"]), "chat (rust)");
+        assert_eq!(
+            name(&["code", "kamera", "node", "node.json"]),
+            "kamera (rust)"
+        );
+        assert_eq!(name(&["node", "node.json"]), "node (rust)");
+        assert_eq!(name(&["node.json"]), "node.json (rust)");
+    }
 }

@@ -6,6 +6,7 @@ pub mod admin;
 pub mod autostart;
 pub mod backup;
 pub mod deeplink;
+pub mod editor;
 pub mod invites;
 mod own_program;
 pub mod runner;
@@ -405,6 +406,17 @@ fn config_schema() -> String {
     runner::config_schema()
 }
 
+/// The folder "Open in VS Code" opens for this node, if there is one.
+#[tauri::command]
+fn editor_info(path: String, program: Option<String>) -> String {
+    editor::editor_info(&path, program.as_deref())
+}
+
+#[tauri::command]
+fn editor_open(path: String, program: Option<String>) -> Result<(), AppError> {
+    editor::editor_open(&path, program.as_deref())
+}
+
 /// The app's config folder (update settings, nodes that start with the app).
 fn config_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, AppError> {
     app.path()
@@ -664,7 +676,9 @@ pub fn run() {
             update_configure,
             update_check,
             update_install,
-            pick_path
+            pick_path,
+            editor_info,
+            editor_open
         ])
         .build(tauri::generate_context!())
         .expect("error while building the Alligator app")

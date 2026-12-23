@@ -687,3 +687,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `alligator node status` und die App zeigen Rolle und Kontakte. `interop/dht.ts` prüft 12 Knoten in
   drei Sprachen auf Loopback, auch über Mitternacht. Schutz mit Tokens und die Abnahme in Docker
   folgen (4d.5, 4d.6). SPEC 0.128.
+- Erledigt: Die App erklärt, wofür ein Knoten ohne eigene Methoden gut ist und wie eigene dazukommen (neue
+  Anleitung in der Hilfe), und öffnet den Code eines Service in VS Code, wenn es installiert ist (PN22).

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react"
 import {
 	Badge, Body1, Button, Caption1, Field, Input, makeStyles, Switch, Text, tokens,
 } from "@fluentui/react-components"
-import { BracesRegular, ChevronDownRegular, ChevronRightRegular, PlayRegular } from "@fluentui/react-icons"
+import { BookQuestionMarkRegular, BracesRegular, ChevronDownRegular, ChevronRightRegular, PlayRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import {
 	I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
@@ -14,6 +14,7 @@ import { useText } from "../shell/Shell.tsx"
 import { CodeEditor } from "../shell/code-editor.tsx"
 import { ResultView, StreamRunner } from "./method-io.tsx"
 import { CandidatesSection } from "./candidates.tsx"
+import { openHelp } from "./help-view.tsx"
 import { ValueEditor } from "./value-editor.tsx"
 import { draftFrom, draftOf, valueOf, type Draft, type Schema } from "../services/value-form.ts"
 import { CHUNK_MAX } from "../core/identities.ts"
@@ -177,6 +178,7 @@ export function MethodsPanel() {
 	const t = useText()
 	const network = useService(NetworkServiceIdentity)
 	const selection = useService(SelectionServiceIdentity)
+	const shell = useOptionalService(ShellServiceIdentity)
 	const nodes = useStore(network.nodes)
 	const id = useStore(selection.node)
 	const selected = useStore(selection.method)
@@ -185,6 +187,8 @@ export function MethodsPanel() {
 	const methods = useMemo(() => filterMethods(node?.methods ?? [], filter), [node, filter])
 	const [builtIn, setBuiltIn] = useState(false)
 	if (!node) return <div className={styles.root}><Caption1 className={styles.hint}>{t("methods.none")}</Caption1></div>
+	// all of the node, not only those the filter leaves
+	const hasOwn = (node.methods ?? []).some((m) => !isBuiltIn(m.name))
 	const own = methods.filter((m) => !isBuiltIn(m.name))
 	const base = methods.filter((m) => isBuiltIn(m.name))
 	const row = (m: MethodInfo) => (
@@ -202,7 +206,11 @@ export function MethodsPanel() {
 		<div className={styles.root}>
 			<Input size="small" placeholder={t("methods.filter")} value={filter} onChange={(_, d) => setFilter(d.value)} />
 			<div className={styles.list} role="listbox" aria-label={t("methods.title")}>
-				<Caption1 className={styles.hint}>{own.length ? t("methods.ownHint") : t("methods.noOwn")}</Caption1>
+				<Caption1 className={styles.hint}>{hasOwn ? t("methods.ownHint") : t("methods.noOwn")}</Caption1>
+				{hasOwn || !shell ? null : (
+					<Button size="small" style={{ alignSelf: "flex-start", marginTop: 6 }} icon={<BookQuestionMarkRegular />} data-help="own"
+						onClick={() => openHelp(shell, "own")}>{t("help.own.title")}</Button>
+				)}
 				{own.map(row)}
 				{base.length > 0 ? (
 					<Button size="small" appearance="subtle" style={{ alignSelf: "flex-start", marginTop: 8 }} icon={showBase ? <ChevronDownRegular /> : <ChevronRightRegular />}

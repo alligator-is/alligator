@@ -24,6 +24,7 @@ import { useAction } from "./access-panels.tsx"
 import { ConfirmButton, IdText, SecretInput, shortId, timeText, useHideIds, useIdMask, useViewStyles } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
 import { useOwnPeers } from "./signing-panels.tsx"
+import { HelpButton } from "./help-view.tsx"
 import { NODE_JSON, PathInput } from "./path-input.tsx"
 
 type Engine = "rust" | "node" | "go"
@@ -69,6 +70,7 @@ export function NewNode({ onCreated }: { onCreated: (path: string, node?: RunNod
 	}, [run])
 	return (
 		<div className={styles.section} style={{ borderTop: "none", paddingTop: 0 }}>
+			<div data-new-node-intro=""><Caption1 className={styles.hint}>{t("run.newIntro")}</Caption1> <HelpButton guide="own" /></div>
 			{from ? <Caption1 className={styles.hint}>{t("run.newFrom", { name: from })}</Caption1> : null}
 			<Field label={t("run.dir")} hint={t("run.dirHint")}><PathInput kind="folder" value={dir} placeholder={"C:\\…\\mein-knoten"} onChange={(_, d) => setDir(d.value)} onPick={setDir} /></Field>
 			<Field label={t("run.appKey")} hint={t("run.appKeyHint")}><SecretInput value={appKey} onChange={(_, d) => setAppKey(d.value)} onGenerate={() => setAppKey(randomAppKey())} generateLabel={t("run.appKeyGenerate")} /></Field>

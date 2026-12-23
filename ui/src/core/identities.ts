@@ -466,6 +466,10 @@ export interface IRunService {
 	pickPath(kind: PickKind, start?: string, filter?: PathFilter): Promise<string | undefined>
 	/** A free folder `Documents/Alligator/<name>` (or `<name>-2` …); undefined without the Rust part. */
 	suggestDir(name: string): Promise<string | undefined>
+	/** The folder with the code of the node, if it has any and VS Code is installed (never an error). */
+	codeFolder(path: string, program?: string): Promise<string | undefined>
+	/** Opens that folder in VS Code. */
+	openCode(path: string, program?: string): Promise<void>
 	/** Copies every file of folder `from` into `to` (missing or empty) and compares the copies. */
 	copyFolder(from: string, to: string): Promise<RootBackup>
 	/** Nodes that start with the app (by path of `node.json`). */
