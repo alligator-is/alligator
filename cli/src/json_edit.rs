@@ -1,6 +1,6 @@
 //! Changes single values in the text of a JSON file and keeps everything else as it is: the
 //! order of the keys, indentation and line breaks. `alligator allow` enters `peers` in a
-//! `node.json` this way (PLANUNG PN1).
+//! `node.json` this way, `alligator deny` takes them out again (PLANUNG PN1, SA6).
 
 use std::ops::Range;
 
@@ -172,6 +172,41 @@ fn insert_after(t: &str, at: usize, list: &[Member], last: &Member, member: &str
     replaced(t, at..at, &format!(",{gap}{member}"))
 }
 
+/// The text without the member `i` of `list`, the object at `at`, and without its comma.
+fn without(t: &str, at: usize, list: &[Member], i: usize) -> Option<String> {
+    let range = match (i, list.get(i + 1)) {
+        (0, None) => at..value_end(t.as_bytes(), at)?,
+        (0, Some(next)) => list[0].start..next.start,
+        _ => list[i - 1].value.end..list[i].value.end,
+    };
+    Some(replaced(t, range, if list.len() == 1 { "{}" } else { "" }))
+}
+
+/// Removes `text[key][name]`, and `key` as well if nothing else is in it: the opposite of
+/// `set_in`. `None`: the text is no JSON object, or there is no such entry.
+pub fn remove_in(t: &str, key: &str, name: &str) -> Option<String> {
+    let mut wanted: J = serde_json::from_str(t).ok()?;
+    let entry = wanted.get_mut(key)?.as_object_mut()?;
+    entry.remove(name)?;
+    if entry.is_empty() {
+        wanted.as_object_mut()?.remove(key);
+    }
+    let mut out = t.to_string();
+    // more than once only if a name stands there twice
+    while serde_json::from_str::<J>(&out).ok()? != wanted {
+        let at = space(out.as_bytes(), 0);
+        let top = members(&out, at)?;
+        let k = top.iter().rposition(|m| m.name == key)?;
+        let inner = top[k].value.start;
+        let list = members(&out, inner)?;
+        out = match list.iter().rposition(|m| m.name == name) {
+            Some(i) if list.len() > 1 => without(&out, inner, &list, i)?,
+            _ => without(&out, at, &top, k)?,
+        };
+    }
+    Some(out)
+}
+
 /// Replaces the text `old`, an element of the list `key`, with `new`. `None`: there is none.
 pub fn set_element(t: &str, key: &str, old: &str, new: &str) -> Option<String> {
     serde_json::from_str::<J>(t).ok()?;
@@ -256,6 +291,33 @@ mod tests {
             "// x\n{}",
         ] {
             assert_eq!(set_in(t, "peers", "b", "x"), None, "{t}");
+        }
+    }
+
+    #[test]
+    fn removing_is_the_opposite_of_setting() {
+        for t in [
+            "{\n  \"v\": 1,\n  \"listen\": [\"a\"]\n}\n",
+            "{\r\n\t\"v\": 1\r\n}",
+            "{}",
+            r#"{"v":1,"w":{"b":"}"}}"#,
+            r#"{"peers": {"a": "x, }"}, "v": 1}"#,
+            "{\n  \"peers\": {\n    \"a\": \"x\"\n  }\n}\n",
+        ] {
+            let with = set_in(t, "peers", "b", "y").unwrap();
+            assert_eq!(remove_in(&with, "peers", "b").as_deref(), Some(t));
+        }
+        let first = "{\n  \"peers\": {\n    \"b\": \"x\",\n    \"c\": \"y\"\n  },\n  \"v\": 1\n}";
+        let second = "{\n  \"peers\": {\n    \"c\": \"y\"\n  },\n  \"v\": 1\n}";
+        assert_eq!(remove_in(first, "peers", "b").as_deref(), Some(second));
+        let none = "{\n  \"v\": 1\n}";
+        assert_eq!(remove_in(second, "peers", "c").as_deref(), Some(none));
+        // the same name twice: neither of them stays
+        let twice = r#"{"peers": {"b": "1", "c": "2", "b": "3"}, "peers": {"b": "4", "b": "5"}}"#;
+        let got = remove_in(twice, "peers", "b");
+        assert!(got.is_none_or(|t| !t.contains("\"b\"")));
+        for t in ["", "[]", "{}", r#"{"peers": {}}"#, r#"{"peers": "b"}"#] {
+            assert_eq!(remove_in(t, "peers", "b"), None, "{t}");
         }
     }
 

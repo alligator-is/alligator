@@ -1,7 +1,9 @@
 //! `alligator allow` and `alligator network add` (PLANUNG PN1 step 4): token, `peers` in
-//! node.json, renewal, other networks and errors. That services from `alligator new` really
-//! call each other after it: `interop/new.ts`.
+//! node.json, renewal, other networks and errors; `alligator deny` and `alligator allow ls`
+//! (SA6, SA7). That services from `alligator new` really call each other after `allow` and no
+//! longer after `deny`: `interop/new.ts`.
 
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -14,9 +16,10 @@ use alligator::issue::{inspect_token, token_expiry};
 use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
 use alligator::node::{held_dir, load_held, load_held_from, load_held_root};
 use alligator::peers::named_peer;
+use alligator::revocations::{RevocationRootConfig, create_revocation_store, revoked_ids};
 use alligator::roots::parse_root_id_text;
 use alligator::rpc::{Call, ServiceMethod, handler};
-use alligator::run::{RunOptions, RunningNode, close_node, node_call, run_node};
+use alligator::run::{RunOptions, RunningNode, close_node, node_call, run_node, stop_node};
 use alligator::ticket::{Ticket, parse_ticket, ticket_text};
 use serde_json::Value as J;
 
@@ -353,4 +356,355 @@ fn errors_say_what_is_wrong_and_change_nothing() {
     // outside of a project
     let (code, _, e) = run_as(&d, "", PASS, &["allow", "images", "splat"]);
     assert_eq!(code, 1, "{e}");
+}
+
+/// Copies the files of a folder into another one.
+fn copy_files(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
+    }
+}
+
+fn root_id_of(net: &Path) -> Vec<u8> {
+    let root = json(&net.join("net.json"))["roots"][0].clone();
+    parse_root_id_text(root.as_str().unwrap()).unwrap()
+}
+
+/// The answer of `splat.hello`, called by its name.
+async fn hello(images: &RunningNode) -> Result<Value, u32> {
+    let peer = named_peer(images, "splat").unwrap();
+    let hi = vec![Value::Text("hi".into())];
+    let o = ConnectOptions::default();
+    let r = node_call(images, &peer, "splat.hello", hi, &o).await;
+    r.map_err(|e| e.code as u32)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deny_takes_it_back_also_from_a_copy() {
+    let (d, net) = project();
+    let (images, splat) = (net.join("images/node.json"), net.join("splat/node.json"));
+    // a refused caller is not to wait for ten seconds; an own port, since another test at the
+    // same time finds the same free one from 4100 on (none the system gives out by itself)
+    let t = std::fs::read_to_string(&splat).unwrap();
+    let port = (20_000 + (std::process::id() % 10_000) as u16..)
+        .find(|p| TcpListener::bind(("127.0.0.1", *p)).is_ok())
+        .unwrap();
+    let port = format!("/tcp/{port}");
+    let quick =
+        (t.replacen("{", "{\n  \"limits\": {\"admissionS\": 1},", 1)).replace("/tcp/0", &port);
+    std::fs::write(&splat, quick).unwrap();
+    let before = std::fs::read_to_string(&images).unwrap();
+    let (allow, deny) = (["allow", "images", "splat"], ["deny", "images", "splat"]);
+
+    // two tokens: the first one is only in a copy after the renewal
+    ok(&d, "stack", &allow);
+    let (held, copy) = (net.join("images/held"), d.0.join("copy"));
+    copy_files(&held, &copy);
+    let first = load_held(&copy).unwrap()[0].token.clone();
+    ok(&d, "stack", &allow);
+    let with_peers = std::fs::read_to_string(&images).unwrap();
+    // the list next to the root knows both, but holds no token
+    let list = std::fs::read_to_string(d.0.join("home/stack-dev.root.allowed")).unwrap();
+    assert_eq!(list.matches("revocationId").count(), 2, "{list}");
+    assert!(!list.contains(&hex::encode(&first)[..40]), "{list}");
+
+    let (a, b) = (start(&net, "images").await, start(&net, "splat").await);
+    assert_eq!(hello(&a).await, Ok(Value::Text("hi".into())));
+    let out = ok(&d, "stack", &deny);
+    assert!(out.contains("revoked tokens: 2"), "{out}");
+    assert!(out.contains("already knows the revocation"), "{out}");
+    // the caller has nothing left, its node.json is as before
+    assert!(load_held(&held).unwrap().is_empty());
+    assert_eq!(std::fs::read_dir(&held).unwrap().count(), 0);
+    assert_eq!(std::fs::read_to_string(&images).unwrap(), before);
+    // refused at once, also over the connection that is still open
+    assert!(hello(&a).await.is_err());
+    stop_node(&a).await;
+
+    // a second time: no error, no passphrase
+    let (code, out, err) = run_as(&d, "stack", "falsche-lange-passphrase", &deny);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("may already no longer call"), "{out}");
+
+    // with the copy of the first token and the entry in node.json put back
+    let put_back = || {
+        copy_files(&copy, &held);
+        std::fs::write(&images, &with_peers).unwrap();
+    };
+    put_back();
+    let a = start(&net, "images").await;
+    assert!(hello(&a).await.is_err());
+    stop_node(&a).await;
+    // splat still knows it after a restart
+    stop_node(&b).await;
+    let (a, b) = (start(&net, "images").await, start(&net, "splat").await);
+    assert!(hello(&a).await.is_err());
+    stop_node(&a).await;
+
+    // allowed again: a new token counts
+    ok(&d, "stack", &allow);
+    let a = start(&net, "images").await;
+    assert_eq!(hello(&a).await, Ok(Value::Text("hi".into())));
+    stop_node(&a).await;
+    stop_node(&b).await;
+
+    // the same while splat does not run: it reads the revocation when it starts
+    std::fs::remove_dir_all(&copy).unwrap();
+    copy_files(&held, &copy);
+    let out = ok(&d, "stack", &deny);
+    assert!(out.contains("reads the revocation when it starts"), "{out}");
+    put_back();
+    let (a, b) = (start(&net, "images").await, start(&net, "splat").await);
+    assert!(hello(&a).await.is_err());
+    stop_node(&b).await;
+    // it is the revocation that refuses: without it the copy would still count
+    std::fs::remove_dir_all(net.join("splat/revocations")).unwrap();
+    let b = start(&net, "splat").await;
+    assert_eq!(hello(&a).await, Ok(Value::Text("hi".into())));
+    stop_node(&a).await;
+    stop_node(&b).await;
+}
+
+#[test]
+fn deny_leaves_an_entry_that_is_not_from_allow() {
+    let (d, net) = project();
+    let images = net.join("images/node.json");
+    let deny = ["deny", "images", "splat"];
+    let out = ok(&d, "stack", &deny);
+    assert!(out.contains("no permission from alligator allow"), "{out}");
+    assert!(!d.0.join("home/stack-dev.root.allowed").exists());
+
+    // changed by hand after allow
+    ok(&d, "stack", &["allow", "images", "splat"]);
+    let entry = json(&images)["peers"]["splat"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let own = peer_id_text(&parse_ticket(&entry).unwrap().peer_id);
+    let t = std::fs::read_to_string(&images).unwrap();
+    std::fs::write(&images, t.replace(&entry, &own)).unwrap();
+    let out = ok(&d, "stack", &deny);
+    assert!(out.contains("revoked tokens: 1"), "{out}");
+    assert!(
+        out.contains("under “peers” in networks/dev/images/node.json stays"),
+        "{out}"
+    );
+    assert_eq!(json(&images)["peers"]["splat"], own.as_str());
+
+    // there before allow: even if allow replaces it, deny does not take it away
+    ok(&d, "stack", &["allow", "images", "splat"]);
+    assert_eq!(json(&images)["peers"]["splat"], entry.as_str());
+    let out = ok(&d, "stack", &deny);
+    assert!(out.contains("node.json stays"), "{out}");
+    assert_eq!(json(&images)["peers"]["splat"], entry.as_str());
+
+    for (args, want) in [
+        (&["deny", "images"][..], "alligator deny <caller> <service>"),
+        (
+            &["deny", "images", "video"],
+            "there is no video in the network dev",
+        ),
+        (
+            &["deny", "images", "splat", "--network", "prod"],
+            "there is no network prod",
+        ),
+    ] {
+        let e = error(&d, args);
+        assert!(e.contains(want), "{args:?}: {e}");
+    }
+    // without the root nothing can be revoked, and nothing else changes
+    ok(&d, "stack", &["allow", "images", "splat"]);
+    let root = d.0.join("home/stack-dev.root");
+    std::fs::rename(&root, d.0.join("home/away.root")).unwrap();
+    let e = error(&d, &deny);
+    assert!(e.contains("the root of the network dev is not here"), "{e}");
+    assert_eq!(load_held(&net.join("images/held")).unwrap().len(), 1);
+}
+
+#[test]
+fn deny_says_what_a_server_needs() {
+    let (d, dev) = project();
+    ok(&d, "stack", &["new", "network", "prod"]);
+    let net = dev.parent().unwrap().join("prod");
+    for (s, n) in [("images", 1), ("splat", 2)] {
+        let peer = peer_id_text(&peer_id(n, true));
+        ok(&d, "stack", &["network", "add", s, &peer]);
+    }
+    let on = |cmd| [cmd, "images", "splat", "--network", "prod"];
+    ok(&d, "stack", &on("allow"));
+    ok(&d, "stack", &on("allow"));
+    let out = ok(&d, "stack", &on("deny"));
+    for want in [
+        "this counts only once splat has the revocation",
+        "from networks/prod/splat: revocations/, roots/",
+        "alligator node revocations put networks/prod/splat/revocations/1.rev",
+        "alligator node revocations put networks/prod/splat/revocations/2.rev",
+        "alligator allow images splat --network prod",
+    ] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    // the files are what a node reads when it starts
+    let root = root_id_of(&net);
+    let dir = net.join("splat");
+    let key = std::fs::read(dir.join(format!("roots/{}.pq", hex::encode(&root)))).unwrap();
+    let config = RevocationRootConfig {
+        root_id: root,
+        root_pq_key: Some(key),
+    };
+    let s = create_revocation_store(
+        vec![config],
+        Some(dir.join("revocations")),
+        std::time::Duration::ZERO,
+        0,
+    )
+    .unwrap();
+    assert_eq!(revoked_ids(&s).len(), 2);
+    assert!(!dev.join("splat/revocations").exists());
+}
+
+#[test]
+fn the_list_shows_who_may_call_whom() {
+    let (d, net) = project();
+    let ls = |args: &[&str]| {
+        let mut all = vec!["allow", "ls"];
+        all.extend(args);
+        // it never asks for the passphrase
+        let (code, out, err) = run_as(&d, "stack", "", &all);
+        assert_eq!((code, err.as_str()), (0, ""), "{args:?}");
+        out
+    };
+    let none = ls(&[]);
+    assert!(
+        none.contains("no service may call another one yet"),
+        "{none}"
+    );
+    assert!(!net.join("images/held").exists(), "only read");
+
+    ok(
+        &d,
+        "stack",
+        &["allow", "images", "splat", "--expires", "5d"],
+    );
+    ok(&d, "stack", &["allow", "splat", "images"]);
+    let out = ls(&[]);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines[0], "network dev");
+    assert_eq!(lines[1], "  images → splat   all methods   ends in 5 days");
+    let until = "  splat → images   all methods   until 20";
+    assert!(
+        lines[2].starts_with(until) && lines[2].len() == until.len() + 8,
+        "{out}"
+    );
+    let rest = "access.datalog):\n    images   users: images.*\n    splat    users: splat.*\n";
+    assert!(out.contains(rest), "{out}");
+    assert!(out.contains("to renew: alligator allow"), "{out}");
+    assert!(
+        out.contains("alligator invite ls --node networks/dev/"),
+        "{out}"
+    );
+    // without names the same, in German with a German date
+    let (_, same, _) = run_as(&d, "stack", "", &["allow"]);
+    assert_eq!(same, out);
+    let (_, de, _) = run_as(&d, "stack", "", &["allow", "ls", "--lang", "de"]);
+    assert!(
+        de.contains("  images → splat   alle Methoden   läuft in 5 Tagen ab"),
+        "{de}"
+    );
+    assert!(
+        de.contains("alle Methoden   bis ") && de.contains(".20"),
+        "{de}"
+    );
+    // no token and no ticket in full
+    let entry = json(&net.join("images/node.json"))["peers"]["splat"].clone();
+    assert!(!out.contains(entry.as_str().unwrap()), "{out}");
+
+    // without the list next to the root: from the tokens in held/
+    let list = d.0.join("home/stack-dev.root.allowed");
+    let kept = std::fs::read_to_string(&list).unwrap();
+    std::fs::remove_file(&list).unwrap();
+    assert_eq!(ls(&[]), out);
+    std::fs::write(&list, "{").unwrap();
+    assert!(ls(&[]).contains("stack-dev.root.allowed"));
+    std::fs::write(&list, kept).unwrap();
+
+    // revoked, expired; what cannot be read is named, not guessed
+    ok(&d, "stack", &["deny", "images", "splat"]);
+    let mut old = json(&list);
+    for x in old["pairs"].as_array_mut().unwrap() {
+        if x["caller"] == "splat" {
+            x["tokens"][0]["expires"] = 1_000_000_000.into();
+        }
+    }
+    std::fs::write(&list, old.to_string()).unwrap();
+    let access = net.join("splat/access.datalog");
+    std::fs::write(
+        &access,
+        "group_right(\"users\", \"splat.hello\");\nallow if true;",
+    )
+    .unwrap();
+    let out = ls(&[]);
+    assert!(
+        out.contains("images → splat   all methods   revoked\n"),
+        "{out}"
+    );
+    assert!(
+        out.contains("splat → images   all methods   expired\n"),
+        "{out}"
+    );
+    let bad = "not readable: networks/dev/splat/access.datalog (access.datalog, line 2";
+    assert!(out.contains(bad) && !out.contains("splat.hello"), "{out}");
+
+    // one service, one network
+    ok(&d, "stack", &["new", "network", "prod"]);
+    ok(&d, "stack", &["new", "service", "video", "--lang", "go"]);
+    let out = ls(&[]);
+    assert!(
+        out.contains("network dev") && out.contains("network prod"),
+        "{out}"
+    );
+    let out = ls(&["video", "--network", "dev"]);
+    assert!(
+        out.contains("video   users: video.*") && !out.contains("images"),
+        "{out}"
+    );
+    assert!(!out.contains("network prod"), "{out}");
+    let e = error(&d, &["allow", "ls", "audio"]);
+    assert!(e.contains("there is no audio in any network"), "{e}");
+}
+
+#[test]
+fn deny_uses_the_root_that_issued_the_token() {
+    let (d, net) = project();
+    ok(&d, "stack", &["root", "init", "--file", "other.root"]);
+    let id = ok(&d, "stack", &["root", "show", "--file", "other.root"]);
+    let id = id.split_whitespace().find(|w| w.starts_with("bq")).unwrap();
+    for file in ["net.json", "splat/node.json"] {
+        let file = net.join(file);
+        let mut j = json(&file);
+        j["roots"].as_array_mut().unwrap().push(id.into());
+        std::fs::write(&file, j.to_string()).unwrap();
+    }
+    let with = |args: &[&'static str]| [args, &["--file", "other.root"]].concat();
+    let (allow, deny) = (["allow", "images", "splat"], ["deny", "images", "splat"]);
+    ok(&d, "stack", &with(&allow));
+
+    // the root of the network cannot revoke it: said, and nothing changed
+    let held = held_dir(&net.join("images/node.json"));
+    let e = error(&d, &deny);
+    assert!(e.contains("issued by another root of the network"), "{e}");
+    assert!(e.contains(id), "{e}");
+    assert_eq!(load_held(&held).unwrap().len(), 1);
+    assert!(!d.0.join("home/stack-dev.root.revocations").exists());
+    assert!(!net.join("splat/revocations").exists());
+
+    let out = ok(&d, "stack", &with(&deny));
+    assert!(out.contains("revoked tokens: 1"), "{out}");
+    assert!(load_held(&held).unwrap().is_empty());
+    let root = parse_root_id_text(id).unwrap();
+    let file = net.join("splat/revocations").join(hex::encode(root));
+    assert!(file.exists());
+    let out = ok(&d, "stack", &deny);
+    assert!(out.contains("no permission from alligator allow"), "{out}");
 }

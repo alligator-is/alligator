@@ -15,16 +15,18 @@ use alligator::config::{
     NodeConfigFile, check_node_config, keep_hints, keep_peer, load_node_config_with,
 };
 use alligator::identity::{PeerId, create_identity, peer_id_profile, peer_id_text};
-use alligator::issue::{Grant, Root, inspect_token, issue_token};
+use alligator::issue::{Grant, inspect_token, issue_token};
 use alligator::multiaddr::{multiaddr_text, multiaddr_unspecified, parse_multiaddr};
-use alligator::node::{
-    HeldFrom, held_dir, load_held, load_held_from, load_held_root, save_held, save_held_from,
-    write_atomic,
-};
+use alligator::node::{HeldFrom, held_dir, save_held, save_held_from, write_atomic};
 use alligator::roots::root_id_text;
 use alligator::ticket::{Ticket, ticket_text};
 use serde_json::Value as J;
 
+use crate::allow_log::{
+    Issued, held_tokens, note_token, pair_mut, read_allowed, read_signed, remove_held_file,
+    write_allowed,
+};
+use crate::allow_ls::allow_ls;
 use crate::args::{Args, many, one};
 use crate::i18n::{R, fail, msg, text};
 use crate::json_edit::{set_element, set_in};
@@ -34,17 +36,17 @@ use crate::new::{
 use crate::node_target::peer_arg;
 use crate::roots::{MAX_DAYS, expires_arg, fmt_date, iss, open_root_file};
 use crate::ticket::{profile_name, profile_of};
-use crate::{Io, p, to_hex};
+use crate::{Io, p};
 
 /// The settings of a service in a network.
-struct Settings {
-    name: String,
-    path: PathBuf,
-    text: String,
-    config: NodeConfigFile,
+pub(crate) struct Settings {
+    pub(crate) name: String,
+    pub(crate) path: PathBuf,
+    pub(crate) text: String,
+    pub(crate) config: NodeConfigFile,
 }
 
-fn find_network<'a>(nets: &'a [Network], name: &str) -> R<&'a Network> {
+pub(crate) fn find_network<'a>(nets: &'a [Network], name: &str) -> R<&'a Network> {
     nets.iter().find(|n| n.name == name).ok_or_else(|| {
         let list: Vec<&str> = nets.iter().map(|n| n.name.as_str()).collect();
         fail(
@@ -54,7 +56,7 @@ fn find_network<'a>(nets: &'a [Network], name: &str) -> R<&'a Network> {
     })
 }
 
-fn check_text(path: &Path, t: &str) -> R<NodeConfigFile> {
+pub(crate) fn check_text(path: &Path, t: &str) -> R<NodeConfigFile> {
     let j: J = serde_json::from_str(t)
         .map_err(|_| fail("newFileInvalid", p!("path" => path.display())))?;
     check_node_config(&j).map_err(|issues| {
@@ -65,7 +67,7 @@ fn check_text(path: &Path, t: &str) -> R<NodeConfigFile> {
     })
 }
 
-fn settings(net: &Network, name: &str) -> R<Settings> {
+pub(crate) fn settings(net: &Network, name: &str) -> R<Settings> {
     let path = net.dir.join(name).join("node.json");
     // a name, not a path to somewhere else
     if !crate::new::folders(&net.dir).iter().any(|f| f == name) || !path.is_file() {
@@ -172,45 +174,43 @@ fn fixed_port(nets: &[Network], s: &Settings) -> R<(String, String)> {
     ))
 }
 
-/// Removes what an earlier `allow` for the same service left: tokens of this root with the
-/// same rights, bound to a peer (`.from`) and not from an invitation (`.root`). `true` if there
-/// was one.
-fn remove_older(path: &Path, root: &Root, new: &[u8]) -> bool {
-    let rights = |token: &[u8]| -> Option<Vec<String>> {
-        let info = inspect_token(token, &root.root_id).ok()?;
-        let [block] = info.blocks.as_slice() else {
-            return None;
-        };
-        let lines = block.code.lines().map(str::trim);
-        Some(
-            lines
-                .filter(|l| !l.starts_with("holder(") && !l.starts_with("check if time("))
-                .map(str::to_string)
-                .collect(),
-        )
-    };
-    let (dir, mine) = (held_dir(path), rights(new));
-    let mut found = false;
-    for t in load_held(&dir).unwrap_or_default() {
-        let r = token_ref(&t.token);
-        let bound = load_held_from(path, &r).is_some() && load_held_root(path, &r).is_none();
-        if t.token != new && bound && rights(&t.token) == mine {
-            found = true;
-            for ext in ["", ".from"] {
-                let _ = std::fs::remove_file(dir.join(format!("{}{ext}", to_hex(&r))));
-            }
-        }
+/// The root file of a network: `--file`, otherwise the one in the user's folder.
+pub(crate) fn root_file_of(a: &Args, io: &Io, project: &Path, net: &Network) -> R<PathBuf> {
+    match one(a, "file")? {
+        Some(f) => Ok(io.path(&f)),
+        None => Ok(user_dir()?.join(format!("{}-{}.root", project_name(project)?, net.name))),
     }
-    found
+}
+
+/// Fails before the passphrase if the root file is not on this computer.
+pub(crate) fn need_root_file(file: &Path, net: &Network) -> R<()> {
+    if file.is_file() {
+        return Ok(());
+    }
+    Err(fail(
+        "allowNoRoot",
+        p!("network" => net.name, "path" => file.display()),
+    ))
+}
+
+/// The option a hint needs to name this network: none for `dev`.
+pub(crate) fn network_option(net: &Network) -> String {
+    match net.name.as_str() {
+        DEV => String::new(),
+        n => format!(" --network {n}"),
+    }
 }
 
 /// Path within the project, with `/` on every system.
-fn shown(project: &Path, path: &Path) -> String {
+pub(crate) fn shown(project: &Path, path: &Path) -> String {
     let p = path.strip_prefix(project).unwrap_or(path);
     p.display().to_string().replace('\\', "/")
 }
 
 pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
+    if (a.positional.first()).is_none_or(|x| x == "ls") {
+        return allow_ls(a, io);
+    }
     let [caller, service] = a.positional.as_slice() else {
         return Err(fail("allowWho", p!()));
     };
@@ -256,16 +256,9 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
     check_text(&from.path, &changed)?;
 
     // everything is known: only now the passphrase
-    let file = match one(a, "file")? {
-        Some(f) => io.path(&f),
-        None => user_dir()?.join(format!("{}-{}.root", project_name(&project)?, net.name)),
-    };
-    if !file.is_file() {
-        return Err(fail(
-            "allowNoRoot",
-            p!("network" => net.name, "path" => file.display()),
-        ));
-    }
+    let file = root_file_of(a, io, &project, net)?;
+    need_root_file(&file, net)?;
+    let (mut allowed, signed) = (read_allowed(&file)?, read_signed(&file)?);
     let root = open_root_file(&file, io)?;
     let id = root_id_text(&root.root_id);
     if !to.config.roots.iter().any(|r| r.id == id) {
@@ -286,6 +279,26 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
     )
     .map_err(iss)?;
 
+    // noted before it is used: `deny` can revoke it later, also a copy of it and the ones it
+    // replaces. The entry under `peers` is ours unless somebody else wrote it
+    let older: Vec<_> = held_tokens(&from.path, std::slice::from_ref(&root.root_id))
+        .into_iter()
+        .filter(|t| t.service.as_ref() == Some(service))
+        .collect();
+    let info = inspect_token(&token.token, &root.root_id).map_err(iss)?;
+    let pair = pair_mut(&mut allowed, caller, service);
+    let present = from.config.peers.get(service);
+    pair.peers = (present.is_none() || present == pair.peers.as_ref()).then(|| entry.clone());
+    for t in &older {
+        note_token(pair, t.token.clone());
+    }
+    let new = Issued {
+        id: info.blocks[0].revocation_id.clone(),
+        expires: expires / 1000,
+    };
+    note_token(pair, new);
+    write_allowed(&file, &allowed, &signed, io.now_ms() / 1000)?;
+
     // bound to the service: the caller shows it to nobody else (11.4). node.json last: `alligator
     // dev` starts the caller again when it changes
     let bound = HeldFrom {
@@ -296,7 +309,9 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
     };
     save_held_from(&from.path, &token_ref(&token.token), &bound).map_err(text)?;
     save_held(&held_dir(&from.path), &token).map_err(text)?;
-    let renewed = remove_older(&from.path, &root, &token.token);
+    for t in &older {
+        remove_held_file(&from.path, &t.file)?;
+    }
     if let Some((t, _)) = &listen {
         write_atomic(&to.path, t.as_bytes()).map_err(text)?;
     }
@@ -304,14 +319,19 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
         write_atomic(&from.path, changed.as_bytes()).map_err(text)?;
     }
 
-    let key = if renewed { "allowRenewed" } else { "allowDone" };
+    let key = if older.is_empty() {
+        "allowDone"
+    } else {
+        "allowRenewed"
+    };
     io.out(&msg(
         io.lang,
         key,
         &p!("caller" => caller, "service" => service, "network" => net.name,
             "until" => fmt_date(io, Some(expires / 1000)),
             "held" => shown(&project, &held_dir(&from.path)),
-            "node" => shown(&project, &from.path), "days" => MAX_DAYS),
+            "node" => shown(&project, &from.path), "days" => MAX_DAYS,
+            "option" => network_option(net)),
     ));
     if let Some((_, new)) = &listen {
         io.out(&msg(
