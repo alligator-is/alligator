@@ -152,9 +152,24 @@ pub fn write_service(dir: &Path, s: &ServiceFiles) -> R<()> {
     write(&dir.join(".dockerignore"), template!("dockerignore"))
 }
 
-/// `.gitignore`; `nodes` is the pattern of the folders with a `node.json`.
-pub fn write_gitignore(dir: &Path, nodes: &str) -> R<()> {
-    let t = template!("gitignore").replace("NODE", nodes);
+/// `.gitignore` of a project or of a service without one. The folders are given with their
+/// path, so that an own folder `tokens/` or `src/bin/` in the code does not disappear.
+pub fn write_gitignore(dir: &Path, project: bool) -> R<()> {
+    let (settings, nodes, code): (_, _, &[&str]) = if project {
+        ("/networks", "/networks/*/*", &["/services/*", "/apps/*"])
+    } else {
+        ("/node", "/node", &[""])
+    };
+    let mut t = String::new();
+    for line in template!("gitignore").lines() {
+        if let Some(rest) = line.strip_prefix("CODE") {
+            t.extend(code.iter().map(|c| format!("{c}{rest}\n")));
+        } else {
+            let line = line.replace("SETTINGS", settings).replace("NODE", nodes);
+            t.push_str(&line);
+            t.push('\n');
+        }
+    }
     write(&dir.join(".gitignore"), &t)
 }
 
@@ -182,7 +197,7 @@ pub fn write_project(dir: &Path, name: &str, lang: Lang) -> R<()> {
         &format!("{{\n  \"v\": 1,\n  \"name\": \"{name}\"\n}}\n"),
     )?;
     write(&dir.join("README.md"), &readme.replace(PROJECT, name))?;
-    write_gitignore(dir, "networks/*/*")?;
+    write_gitignore(dir, true)?;
     for d in ["services", "apps", "networks"] {
         std::fs::create_dir_all(dir.join(d)).map_err(text)?;
     }

@@ -232,8 +232,80 @@ fn service_without_a_project() {
     assert_eq!(j["listen"][0], "/ip4/0.0.0.0/tcp/4100");
     assert_eq!(j["invite"]["groups"][0], "users");
     let ignore = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
-    assert!(ignore.contains("\nnode/held/\n") && ignore.contains("*.seed"));
+    assert!(ignore.contains("\n/node/held/\n") && ignore.contains("*.seed"));
+    ignored(
+        &dir,
+        &[
+            "node/node.seed",
+            "node/held/a",
+            "node/tls.key",
+            ".env",
+            "bin/x",
+        ],
+        &[
+            "node/node.json",
+            "node/access.datalog",
+            "src/bin/x.rs",
+            "tokens/a.ts",
+        ],
+    );
     assert!(!d.0.join("home").exists(), "no root needed");
+}
+
+/// Asks Git itself which files the `.gitignore` in `dir` keeps out.
+fn ignored(dir: &Path, out: &[&str], stay: &[&str]) {
+    let git = |args: &[&str]| {
+        let o = std::process::Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        o.status.success()
+    };
+    assert!(git(&["init", "-q"]));
+    let hit = |f: &str| git(&["check-ignore", "-q", "--no-index", f]);
+    for f in out {
+        assert!(hit(f), "{f} would go into Git");
+    }
+    for f in stay {
+        assert!(!hit(f), "{f} would be missing in Git");
+    }
+}
+
+#[test]
+fn gitignore_of_a_project() {
+    let d = temp_dir();
+    ok(&d, "", &["new", "project", "my-stack"]);
+    ignored(
+        &d.0.join("work/my-stack"),
+        &[
+            "networks/dev/greeter/node.seed",
+            "networks/dev/greeter/audit/1.log",
+            "networks/dev/greeter/held/a",
+            "networks/prod/greeter/tls/server.key",
+            "admin.target.json",
+            "greeter.token",
+            "x.root",
+            "services/greeter/.env",
+            "services/greeter/.env.local",
+            "services/greeter/dist/main.js",
+            "services/greeter/bin/greeter",
+            "apps/shop/dist/x.js",
+            "services/greeter/node_modules/a/b.js",
+            "target/dev/greeter",
+        ],
+        &[
+            "project.json",
+            ".cargo/config.toml",
+            "networks/dev/net.json",
+            "networks/dev/greeter/node.json",
+            "networks/dev/greeter/access.datalog",
+            "services/greeter/.env.example",
+            "services/greeter/src/bin/tool.rs",
+            "services/greeter/tokens/list.ts",
+            "services/greeter/package-lock.json",
+        ],
+    );
 }
 
 #[test]

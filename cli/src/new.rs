@@ -579,7 +579,7 @@ fn new_service(a: &Args, io: &mut Io) -> R<()> {
         };
         self::node_json(&net, port)?;
         write_service(&dir, &files)?;
-        write_gitignore(&dir, "node")?;
+        write_gitignore(&dir, false)?;
         write_settings(&dir.join("node"), &net, &name, port, io)?;
     }
     report_service(

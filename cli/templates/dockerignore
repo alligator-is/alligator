@@ -1,8 +1,10 @@
 .git
 target
 node_modules
-# settings and keys of a node never go into an image
+# settings, keys and environment files never go into an image
 node
 *.seed
 *.root
 *.token
+.env
+.env.*

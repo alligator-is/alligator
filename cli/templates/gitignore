@@ -1,10 +1,14 @@
-# keys and tokens never go into Git
+# secrets never go into Git: keys, roots, tokens, TLS keys, environment files
 *.seed
 *.root
 *.token
 admin.target.json
+SETTINGS/**/*.key
+.env
+.env.*
+!.env.example
 
-# what a node writes itself, next to its node.json
+# what a node writes itself; node.json, access.datalog and net.json do go into Git
 node.sock
 NODE/audit/
 NODE/held/
@@ -13,6 +17,15 @@ NODE/revocations/
 NODE/roots/
 NODE/tokens/
 
-# build output
+# dependencies and build output
 target/
 node_modules/
+*.tsbuildinfo
+CODE/dist/
+CODE/bin/
+
+# editor and system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
