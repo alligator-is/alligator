@@ -200,7 +200,7 @@ function EnableInvites({ node, groups }: { node: NodeEntry, groups: Group[] }) {
 			if (started?.state === "running") {
 				await run.stop(started.id)
 				await until(async () => { await run.refresh(); const r = run.nodes.get().find((x) => x.id === started.id); return r?.state !== "running" && r?.state !== "starting" ? true : undefined }, 15_000)
-				const again = await run.start({ path: started.path, engine: started.engine, ...(started.program ? { program: started.program } : {}), modules: started.modules })
+				const again = await run.start({ path: started.path, engine: started.engine, ...(started.program ? { program: started.program } : {}) })
 				await until(async () => { await run.refresh(); const r = run.nodes.get().find((x) => x.id === again.id); if (r?.state === "failed" || r?.state === "ended") throw r.error ?? new Error(r.state); return r?.state === "running" ? r : undefined }, 20_000)
 				// the app connects again by itself; then the node is asked once more
 				await until(async () => network.nodes.get().some((n) => n.peer === node.peer && n.id !== node.id) ? true : undefined, 20_000).catch(() => undefined)

@@ -168,7 +168,6 @@ async fn init_check_and_run() {
                     path: path.clone(),
                     engine: Some("go".into()),
                     program: Some(go.to_string_lossy().to_string()),
-                    ..Default::default()
                 },
             )
             .await
@@ -191,7 +190,6 @@ async fn init_check_and_run() {
                 path: path.clone(),
                 engine: Some("node".into()),
                 program: Some(ts.to_string_lossy().to_string()),
-                ..Default::default()
             },
         )
         .await
@@ -200,6 +198,42 @@ async fn init_check_and_run() {
     assert_eq!(n["state"], "running", "{n}");
     assert_eq!(n["engine"], "node");
     let id = n["id"].as_u64().unwrap() as u32;
+    node_stop(&r, id).unwrap();
+
+    // an own program with own methods, as in a service from `alligator new`: it prints what it
+    // likes, and its node says itself that it runs
+    let own = dir.join("main.ts");
+    let js = repo().join("js/src/main.ts").canonicalize().unwrap();
+    let js = js.to_string_lossy().replace('\\', "/");
+    let js = js.trim_start_matches("//?/").trim_start_matches('/');
+    std::fs::write(
+        &own,
+        format!(
+            r#"import {{ runNode }} from "file:///{js}"
+const methods = [{{ name: "hello", id: 8, handler: () => "hi" }}]
+const node = await runNode(process.argv[2]!, {{ methods }})
+console.log(`Node ${{node.peer}} is running.`)
+"#
+        ),
+    )
+    .unwrap();
+    let start_own = || StartInput {
+        path: path.clone(),
+        engine: Some("node".into()),
+        program: Some(own.to_string_lossy().to_string()),
+    };
+    let n = json(&node_start(&r, start_own()).await.unwrap());
+    assert_eq!(n["state"], "running", "{n}");
+    assert_eq!(n["methods"], 1, "{n}");
+    let peer = n["peer"].as_str().unwrap();
+    assert!(peer.len() > 40 && n["local"].is_string(), "{n}");
+    let id = n["id"].as_u64().unwrap() as u32;
+    let out = json(&node_output(&r, id, 0).unwrap());
+    assert_eq!(out["lines"][0], format!("Node {peer} is running."));
+    // the same node, started elsewhere
+    let other = create_runner();
+    let twice = node_start(&other, start_own()).await.unwrap_err();
+    assert_eq!(twice.code, "alreadyRunning");
     node_stop(&r, id).unwrap();
 
     // a child that ends by itself: state ended with exit code
@@ -212,7 +246,6 @@ async fn init_check_and_run() {
                 path: path.clone(),
                 engine: Some("node".into()),
                 program: Some(ends.to_string_lossy().to_string()),
-                ..Default::default()
             },
         )
         .await
@@ -234,7 +267,6 @@ async fn init_check_and_run() {
             path: path.clone(),
             engine: Some("go".into()),
             program: Some(dir.join("nothing.exe").to_string_lossy().to_string()),
-            ..Default::default()
         },
     )
     .await;
@@ -247,7 +279,6 @@ async fn init_check_and_run() {
             path: path.clone(),
             engine: Some("node".into()),
             program: Some(fails.to_string_lossy().to_string()),
-            ..Default::default()
         },
     )
     .await
@@ -267,20 +298,6 @@ async fn init_check_and_run() {
         .unwrap_err()
         .code,
         "programNotRust"
-    );
-    assert_eq!(
-        node_start(
-            &r,
-            StartInput {
-                path: path.clone(),
-                modules: vec!["m.ts".into()],
-                ..Default::default()
-            }
-        )
-        .await
-        .unwrap_err()
-        .code,
-        "modulesNodeOnly"
     );
     assert_eq!(
         node_start(

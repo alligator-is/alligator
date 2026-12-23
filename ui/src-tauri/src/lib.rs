@@ -7,6 +7,7 @@ pub mod autostart;
 pub mod backup;
 pub mod deeplink;
 pub mod invites;
+mod own_program;
 pub mod runner;
 pub mod signing;
 pub mod tray;

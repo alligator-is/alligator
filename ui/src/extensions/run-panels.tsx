@@ -13,7 +13,7 @@ import {
 	type AppAutostart, type ConfigIssue, type FoundUpdate, type IShellService, type RunNode, type UpdateInfo,
 } from "../core/identities.ts"
 import { words } from "../services/admin-forms.ts"
-import { engineFields, nodeName, stateIntent } from "../services/run-forms.ts"
+import { takesProgram, nodeName, stateIntent } from "../services/run-forms.ts"
 import { nextListen } from "../services/node-rows.ts"
 import { randomAppKey } from "../services/first-network.ts"
 import { lanOf, withLan } from "../services/lan.ts"
@@ -103,8 +103,7 @@ export function StartForm({ onStarted }: { onStarted: () => void }) {
 	const [path, setPath] = useState("")
 	const [engine, setEngine] = useState<Engine>("rust")
 	const [program, setProgram] = useState("")
-	const [modules, setModules] = useState("")
-	const fields = engineFields(engine)
+	const withProgram = takesProgram(engine)
 	return (
 		<div className={styles.section} style={{ borderTop: "none", paddingTop: 0 }}>
 			<Field label={t("run.path")}><PathInput kind="open" filter={NODE_JSON} value={path} placeholder={"C:\\…\\node.json"} onChange={(_, d) => setPath(d.value)} onPick={setPath} /></Field>
@@ -115,18 +114,14 @@ export function StartForm({ onStarted }: { onStarted: () => void }) {
 					<Radio value="go" label="Go" />
 				</RadioGroup>
 			</Field>
-			{fields.program ? (
+			{withProgram ? (
 				<Field label={t("run.program")} hint={t(`run.programHint.${engine}`)}><PathInput kind="open" value={program} placeholder={t("signing.optional")} onChange={(_, d) => setProgram(d.value)} onPick={setProgram} /></Field>
-			) : null}
-			{fields.modules ? (
-				<Field label={t("run.modules")} hint={t("run.modulesHint")}><Input value={modules} placeholder="chat.ts" onChange={(_, d) => setModules(d.value)} /></Field>
 			) : null}
 			<div>
 				<Button appearance="primary" icon={<PlayRegular />} disabled={!path.trim() || action.busy}
 					onClick={() => void action.run("run.started", () => run.start({
 						path: path.trim(), engine,
-						program: fields.program && program.trim() ? program.trim() : undefined,
-						modules: fields.modules ? words(modules) : [],
+						program: withProgram && program.trim() ? program.trim() : undefined,
 					}), onStarted)}>
 					{t("run.start")}
 				</Button>

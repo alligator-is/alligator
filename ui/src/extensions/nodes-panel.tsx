@@ -131,7 +131,7 @@ function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean
 				{selected && r ? (
 					<div className={styles.switches} onClick={(e) => e.stopPropagation()}>
 						<Switch checked={autostart} label={t("run.autostart")}
-							onChange={(_, d) => void run.setNodeAutostart({ path: r.path, engine: r.engine, program: r.program ?? undefined, modules: r.modules }, d.checked).catch(() => {})} />
+							onChange={(_, d) => void run.setNodeAutostart({ path: r.path, engine: r.engine, program: r.program ?? undefined }, d.checked).catch(() => {})} />
 						<LanSwitch node={r} />
 					</div>
 				) : null}
@@ -144,7 +144,7 @@ function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean
 			) : (
 				<Tooltip content={t("run.restart")} relationship="label">
 					<Button size="small" appearance="subtle" icon={<PlayRegular />} disabled={action.busy}
-						onClick={(e) => { e.stopPropagation(); void action.run("run.started", () => run.start({ path: r.path, engine: r.engine, program: r.program ?? undefined, modules: r.modules })) }} />
+						onClick={(e) => { e.stopPropagation(); void action.run("run.started", () => run.start({ path: r.path, engine: r.engine, program: r.program ?? undefined })) }} />
 				</Tooltip>
 			)) : (
 				<Tooltip content={t("nodes.disconnect")} relationship="label">
@@ -180,7 +180,7 @@ function LanSwitch({ node }: { node: RunNode }) {
 		setOn(next)
 		if (node.state === "running" || node.state === "starting") {
 			await run.stop(node.id)
-			await run.start({ path: node.path, engine: node.engine, program: node.program ?? undefined, modules: node.modules })
+			await run.start({ path: node.path, engine: node.engine, program: node.program ?? undefined })
 		}
 	})
 	if (on === undefined) return null

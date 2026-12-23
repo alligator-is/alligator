@@ -5,7 +5,7 @@
  * - plain JavaScript imports `alligator` and `alligator/browser` and makes one call between
  *   two nodes;
  * - the engine `alligator/bin/node` is resolved the way `alligator run` does it
- *   (`resolve_node_engine`) and started with a module that imports `alligator` itself;
+ *   (`resolve_node_engine`) and started, then an own program with `runNode` and own methods;
  * - a small TypeScript file is type-checked against the `.d.ts`.
  * The tarball must hold only the compiled files, the README and the license files.
  *
@@ -82,10 +82,12 @@ closeRpc(conn);
 server.close();
 `;
 
-/** A module for `alligator run --module`, importing the package itself. */
-const MODULE = `import { KIND } from "alligator";
+/** An own program as in a service from `alligator new`: a node with own methods. */
+const PROGRAM = `import { KIND, runNode } from "alligator";
 
-export const methods = [{ name: "hello", id: 8, kind: KIND.call, handler: (c) => "Hello, " + c.args[0] + "!" }];
+const methods = [{ name: "hello", id: 8, kind: KIND.call, handler: (c) => "Hello, " + c.args[0] + "!" }];
+const node = await runNode(process.argv[2], { methods });
+console.log(JSON.stringify({ peer: node.peer, methods: methods.length }));
 `;
 
 /** TypeScript against the `.d.ts`; the expected error fails if the types were `any`. */
@@ -103,15 +105,15 @@ createService(1);
 /** The script of `resolve_node_engine` (rust/src/engine.rs), which `alligator run` uses. */
 const RESOLVE_ENGINE = "import { fileURLToPath } from 'node:url'; process.stdout.write(fileURLToPath(import.meta.resolve('alligator/bin/node')))";
 
-/** Starts the engine like `alligator run --module`, reads its start line, then stops it. */
-async function startEngine(engine: string, project: string): Promise<{ methods?: number }> {
-	const child = spawn(process.execPath, [engine, join("n", "node.json"), "--module", "service.js"], { cwd: project, stdio: ["ignore", "pipe", "pipe"] });
+/** Starts a program with the node.json, reads its first line as JSON, then stops it. */
+async function startNode(program: string, project: string): Promise<{ peer?: string; methods?: number }> {
+	const child = spawn(process.execPath, [program, join("n", "node.json")], { cwd: project, stdio: ["ignore", "pipe", "pipe"] });
 	let err = "";
 	child.stderr.on("data", (b: Buffer) => (err += b.toString()));
 	const timer = setTimeout(() => child.kill(), 30_000);
 	try {
-		for await (const line of createInterface({ input: child.stdout })) return JSON.parse(line) as { methods?: number };
-		throw new Error(`the engine ended without a start line: ${err.trim()}`);
+		for await (const line of createInterface({ input: child.stdout })) return JSON.parse(line) as { peer?: string; methods?: number };
+		throw new Error(`${program} ended without a start line: ${err.trim()}`);
 	} finally {
 		clearTimeout(timer);
 		child.kill();
@@ -154,10 +156,13 @@ export async function checkPack(keep = false): Promise<string[]> {
 		writeFileSync(join(project, "n", "node.seed"), randomBytes(32).toString("hex") + "\n");
 		const cfg = { v: 1, seed: "node.seed", appKey: "check-pack", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, connect: false };
 		writeFileSync(join(project, "n", "node.json"), JSON.stringify(cfg, null, 2) + "\n");
-		writeFileSync(join(project, "service.js"), MODULE);
-		const started = await startEngine(engine, project);
-		if (started.methods !== 1) throw new Error(`the engine started with ${started.methods} methods, not 1`);
-		done.push("alligator/bin/node: found like alligator run does, started with a module");
+		const started = await startNode(engine, project);
+		if (!started.peer || started.methods !== 0) throw new Error(`the engine reported ${JSON.stringify(started)}`);
+		done.push("alligator/bin/node: found like alligator run does, started");
+		writeFileSync(join(project, "main.js"), PROGRAM);
+		const own = await startNode("main.js", project);
+		if (own.peer !== started.peer || own.methods !== 1) throw new Error(`the own program reported ${JSON.stringify(own)}`);
+		done.push("an own program with runNode and own methods: started as the same node");
 
 		writeFileSync(join(project, "typed.ts"), TYPED);
 		const tsconfig = {

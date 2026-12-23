@@ -405,15 +405,15 @@ export const InviteServiceIdentity = createIdentity<IInviteService>("InviteServi
 
 /** A node started by the app. */
 export type RunNode = {
-	id: number, path: string, engine: "rust" | "node" | "go", program: string | null, modules: string[],
+	id: number, path: string, engine: "rust" | "node" | "go", program: string | null,
 	state: "starting" | "running" | "stopped" | "ended" | "failed",
 	peer: string | null, addresses: string[], local: string | null, discovery: string[], methods: number,
 	exit: number | null, error: AppError | null, sinceMs: number,
 	/** Number of output lines so far (numbered from 0). */
 	lines: number,
 }
-/** What a node is started with; `program` replaces the engine's program, `modules` only for `node`. */
-export type StartInput = { path: string, engine: "rust" | "node" | "go", program?: string, modules?: string[] }
+/** What a node is started with; `program` replaces the engine's program, e.g. by one with own methods. */
+export type StartInput = { path: string, engine: "rust" | "node" | "go", program?: string }
 /** Output lines from `from` on, and the number of the next. */
 export type RunOutput = { from: number, lines: string[], next: number }
 /** A finding in a `node.json` text; `json` findings carry line and column. */
