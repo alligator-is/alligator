@@ -5475,6 +5475,7 @@ Sprache ein Projekt an, baut es und ruft es auf. Danach die Anleitung für die W
 | PF3 | Ein Repository oder je Service eins? | Eins für das ganze Projekt; jeder Service bleibt für sich lauffähig und kann herausgelöst werden. |
 | PF4 | Welcher Weg in Kubernetes ist der Normalfall? | A, ein gemeinsamer Schlüssel; B nur für Instanzen mit eigenen Daten oder besonderer Ausstattung. |
 | PF5 | Wie findet ein Service den anderen? | Beim Namen: `allow` trägt Peer-ID und Adresse des anderen beim Aufrufer ein. Braucht einen neuen Schlüssel in `node.json` (SPEC 11.4). |
+| PF6 | Was ist mit mehreren Netzen? | Ein Projekt je Netz (eigener `appKey`, eigener Root), wenn es um verschiedene Kunden oder Produkte geht. Läuft derselbe Code in mehreren Netzen (z. B. Test und Produktion), bekommt der Service je Netz einen eigenen Knoten-Ordner mit eigenem Schlüssel und läuft einmal je Netz, denn ein Knoten hat genau einen `appKey` (PN4). Derselbe Befehl wie für weitere Instanzen (PN7), z. B. `alligator new node bilder --net test`. |
 
 **Offen (Entscheidung des Nutzers):** ob der Plan so passt, und ob zuerst `new project` und
 `new service` gebaut werden.
