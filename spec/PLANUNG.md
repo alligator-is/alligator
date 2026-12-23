@@ -5358,18 +5358,18 @@ und beide laufen im selben Netz. Wo eine API läuft, entscheidet jeder selbst.
 | Name | Bedeutung |
 |---|---|
 | **Netz** | Alle Knoten mit demselben `appKey` und Profil. |
-| **Service** | Ein Projekt mit Code, das Methoden anbietet und auf Servern läuft. Nicht der „Service“ von Kubernetes, der nur eine Netzadresse ist. |
+| **Projekt** | Der Ordner einer Firma mit ihren Services und Apps. Das Netz ist größer: Es umfasst auch die Services anderer Firmen. |
+| **Service** | Ein Ordner mit Code, der Methoden anbietet und auf Servern läuft. Nicht der „Service“ von Kubernetes, der nur eine Netzadresse ist. |
 | **App** | Ein Programm auf den Rechnern der Benutzer, das vor allem andere aufruft (z. B. mit Electron oder Tauri). |
 | **Knoten** | Eine laufende Instanz eines Service oder einer App, mit eigener Peer-ID (Ausnahme: gemeinsamer Schlüssel in Kubernetes, unten). |
 
-**Struktur (Wunsch des Nutzers, 2026-12-23):** Ein Ordner für das Netz, darin je Service und
-App ein eigenes Projekt in seiner Programmiersprache. Jedes läuft für sich und wird dorthin
+**Struktur (Wunsch des Nutzers, 2026-12-23):** Ein Projekt-Ordner, darin je Service und
+App ein eigener Ordner in seiner Programmiersprache. Jedes läuft für sich und wird dorthin
 gebracht, wo man will.
 
 ```text
-meinnetz/                    alligator new meinnetz
-  net.json                   gemeinsam: appKey, profile, öffentliche Root-IDs
-  meinnetz.root              geheim, nicht im Repository
+meinnetz/                    alligator new project meinnetz
+  project.json               gemeinsam: appKey, profile, öffentliche Root-IDs
   .gitignore, README.md
   services/
     bilder/                  alligator new service bilder --lang rust
@@ -5385,12 +5385,12 @@ meinnetz/                    alligator new meinnetz
 ```
 
 - **Jeder Service ist vollständig:** `new service` schreibt `appKey`, Profil und Roots aus
-  `net.json` in seine `node.json`. Zur Laufzeit liest niemand `net.json`; auf den Server kommt
+  `project.json` in seine `node.json`. Zur Laufzeit liest niemand `project.json`; auf den Server kommt
   nur der Ordner des Service. Er kann auch ein eigenes Repository sein.
 - **Die Dateien des Knotens** liegen in `node/`, getrennt vom Code: Der Container bekommt genau
   diesen Ordner als `/node`, das Image enthält nie einen Schlüssel.
-- **Andere Firmen** haben ihren eigenen Netz-Ordner mit eigenem Root und demselben `appKey`; sie
-  verbinden sich mit Einladungen (2). `new service` geht darum auch ohne Netz-Ordner, mit
+- **Andere Firmen** haben ihr eigenes Projekt mit eigenem Root und demselben `appKey`; sie
+  verbinden sich mit Einladungen (2). `new service` geht darum auch ohne Projekt-Ordner, mit
   `--invite` oder `--app-key`.
 - **Apps** haben keinen `node/`-Ordner im Projekt: Jede Installation legt beim ersten Start ihren
   eigenen Schlüssel im Datenordner des Benutzers an und kommt mit einer Einladung ins Netz.
@@ -5399,10 +5399,10 @@ meinnetz/                    alligator new meinnetz
 
 | Befehl | Was er tut |
 |---|---|
-| `alligator new <netz>` | Legt den Netz-Ordner an: `net.json`, Root, `.gitignore`. |
+| `alligator new project <name>` | Legt den Projekt-Ordner an: `project.json`, Root (außerhalb, PF1), `.gitignore`. |
 | `alligator new service <name> [--lang ts\|rust\|go]` | Legt einen Service an: Beispielmethode mit Test, Knoten mit freiem Port und `invite.groups`, `access.datalog`, `Dockerfile`. Ohne `--lang` fragt er nach der Sprache. |
 | `alligator new app <name> [--lang ts\|rust\|go]` | Legt eine App an: Schlüssel beim ersten Start, Einladung annehmen, ein Aufruf als Beispiel. |
-| `alligator dev [name]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Netz-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. |
+| `alligator dev [name]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Projekt-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. Er lauscht nur auf `127.0.0.1` (PN6). |
 | `alligator types <ticket\|einladung> --lang …` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
 
 **Autoscaling in Kubernetes** (im lokalen Cluster ausprobiert, ein Go-Service, Anzahl von Hand
@@ -5455,14 +5455,26 @@ unter Linux.
 | PN3 | `node connect` braucht `admin.status`; wer nur eine API aufrufen darf, bekommt 403 und muss `--peer`, `--token` und `--app-key` bei jedem Aufruf angeben. | Das Ziel auch ohne `admin.status` merken und nur melden, dass der Status nicht lesbar ist. |
 | PN4 | Ein Knoten hat genau einen `appKey`. Wer in zwei Netzen aufruft, braucht zwei Identitäten. | In den Anleitungen sagen; `new` fragt nach dem Namen des Netzes oder nimmt ihn aus der Einladung. |
 | PN5 | `cargo new` kann im Unterordner ein eigenes Git-Repository anlegen; der Code landet dann nicht im äußeren. | Vorlage selbst schreiben, nicht `cargo new` aufrufen. |
-| PN6 | Im Container muss `listen` auf `0.0.0.0` stehen, auf dem eigenen Rechner reicht `127.0.0.1`; beides aus derselben `node.json` geht nicht. | Vor `new` entscheiden: `new` schreibt `127.0.0.1` und das Dockerfile überschreibt die Adresse, oder eine zweite `node.json` für den Server. |
+| PN6 | Im Container muss `listen` auf `0.0.0.0` stehen, auf dem eigenen Rechner reicht `127.0.0.1`; beides aus derselben `node.json` geht nicht. | `node.json` gilt für den Server (`0.0.0.0`); `alligator dev` überschreibt die Adresse beim Start mit `127.0.0.1`. Dafür braucht `runNode` in allen drei Sprachen eine Angabe von außen (Umgebungsvariable, SPEC 11.4). |
 | PN7 | **Mehrere Instanzen eines Service** auf eigenen Servern brauchen je einen eigenen Ordner `node/` mit eigenem Schlüssel; mit demselben hält ein Aufrufer, der beide direkt erreicht, sie für einen Knoten (5.2). Hinter einer gemeinsamen Adresse (Kubernetes, Fassung A oben) geht ein gemeinsamer Schlüssel. | Ein Befehl für weitere Knoten-Ordner eines Service; Vorlagen für A und B in der Anleitung. |
 | PN8 | **Grenzen pro IP hinter Proxy oder Kubernetes-Service:** Alle Aufrufer kommen dort oft von einer Adresse. `keyFetchesPerIp` (10 pro Minute) ließ im Test genau 10 Aufrufe zu, danach schloss der Knoten ohne Antwort (Audit `rejected`, `keyFetch`); `alligator node call` ruft den statischen Schlüssel bei jedem Aufruf neu ab und meldet nur „gescheitert: Handshake“. | Der Befehl merkt sich den Schlüssel; Anleitung: Ticket mit `--static-ek` oder höhere `limits` hinter einem Proxy; prüfen, ob der Knoten die echte Adresse erfahren kann (wie `ws.trustedProxies`). |
 | PN9 | **Herunterskalieren:** Ohne Wartezeit bekam 1 von 40 Aufrufen `421`, weil Kubernetes kurz noch an stoppende Instanzen verteilt (die Bibliotheken wiederholen `421` von selbst, der Befehl nicht); mit `preStop` und 8 s Wartezeit 0 von 40. | `preStop` in die Vorlage; der Befehl wiederholt `421` einmal wie `nodeCall`. |
 
-**Reihenfolge:** `new` für alle drei Sprachen, dann `dev`, dann `types`. Die Vorlagen stecken
+**Reihenfolge:** `new project` und `new service` für alle drei Sprachen, dann `dev`, `allow`,
+`new app` und `types`. Die Vorlagen stecken
 im Befehl und kommen aus denselben Dateien wie „Erste Schritte“ der Website; die CI legt je
 Sprache ein Projekt an, baut es und ruft es auf. Danach die Anleitung für die Website
 (gewünscht, später). `npm install alligator` geht erst nach der ersten Veröffentlichung.
 
-**Offen (Entscheidung des Nutzers):** ob der Plan so passt, und ob zuerst `new` gebaut wird.
+**Vorschläge zu den offenen Fragen** (der Nutzer kann jeden ändern):
+
+| Nr. | Frage | Vorschlag |
+|---|---|---|
+| PF1 | Wo liegt der Root eines Projekts? | Außerhalb, im Benutzerordner. So gerät er nie in Git oder in ein Image. |
+| PF2 | Dürfen die Services eines Projekts einander aufrufen? | Nur wenn erlaubt, mit einem Befehl je Paar (z. B. `alligator allow bilder splat`): Er stellt ein Token für `bilder` aus, nur für `splat.`. Ein gehackter Service kommt so nicht an alle anderen. |
+| PF3 | Ein Repository oder je Service eins? | Eins für das ganze Projekt; jeder Service bleibt für sich lauffähig und kann herausgelöst werden. |
+| PF4 | Welcher Weg in Kubernetes ist der Normalfall? | A, ein gemeinsamer Schlüssel; B nur für Instanzen mit eigenen Daten oder besonderer Ausstattung. |
+| PF5 | Wie findet ein Service den anderen? | Beim Namen: `allow` trägt Peer-ID und Adresse des anderen beim Aufrufer ein. Braucht einen neuen Schlüssel in `node.json` (SPEC 11.4). |
+
+**Offen (Entscheidung des Nutzers):** ob der Plan so passt, und ob zuerst `new project` und
+`new service` gebaut werden.
