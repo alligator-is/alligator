@@ -642,6 +642,22 @@ fn note(
     Some(outcome)
 }
 
+/// Ends a test call that told nothing about the provider when the attempt is over, also when
+/// its future is dropped (canceled); after `note` this changes nothing.
+struct Attempt<'a> {
+    b: &'a Balancer,
+    peer: Vec<u8>,
+}
+
+impl Drop for Attempt<'_> {
+    fn drop(&mut self) {
+        // no panic in drop, also while another one unwinds
+        if let Ok(mut st) = self.b.st.lock() {
+            st.health.end_probe(&self.peer);
+        }
+    }
+}
+
 /// Runs `attempt` at a chosen provider and retries elsewhere as 13.5 allows: at most twice,
 /// only before the first item flowed (`attempt` returns whether one did with its error).
 async fn with_retries<T, F, Fut>(
@@ -660,6 +676,10 @@ where
     loop {
         let (p, idem) = choose(b, name, kind, o, &tried).await?;
         tried.insert(peer_of(&p.conn));
+        let _attempt = Attempt {
+            b,
+            peer: peer_of(&p.conn),
+        };
         let started = (kind == KIND_CALL).then(|| (b.now)());
         match attempt(p.clone()).await {
             Ok(v) => {
@@ -701,6 +721,10 @@ pub async fn balanced_notify(
     o: &BalanceOptions,
 ) -> Result<(), CallError> {
     let (p, _) = choose(b, name, KIND_NOTIFY, o, &HashSet::new()).await?;
+    let _attempt = Attempt {
+        b,
+        peer: peer_of(&p.conn),
+    };
     notify_id(&p.conn, p.id, args).await.inspect_err(|e| {
         note(b, &p, name, None, Err(e));
     })

@@ -215,6 +215,25 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
         ),
         (text("load"), Value::Bool(c.load)),
         (
+            text("nat"),
+            Value::Map(vec![
+                (text("observe"), Value::Bool(c.nat.observe)),
+                (text("dialback"), Value::Bool(c.nat.dialback)),
+                (text("punch"), Value::Bool(c.nat.punch)),
+            ]),
+        ),
+        (text("portMapping"), Value::Bool(c.port_mapping)),
+        (
+            text("relay"),
+            Value::Map(vec![
+                (text("serve"), Value::Bool(c.relay_serve)),
+                (
+                    text("use"),
+                    Value::Array(c.relay_use.iter().map(|x| text(x)).collect()),
+                ),
+            ]),
+        ),
+        (
             text("hw"),
             c.hw.as_ref().map_or(Value::Null, crate::balance::hw_value),
         ),

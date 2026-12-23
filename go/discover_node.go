@@ -94,12 +94,12 @@ func lookupConns(n *RunningNode, peer PeerID) []*RPCConn {
 	return append(relays, others...)
 }
 
-// nodeFind dials peer for the connection manager (VM3–VM5): the hints and, with search, the
+// nodeFind dials peer for the connection manager (VM3–VM5): the hints and, with how.search, the
 // addresses of all sources in the race with supply.
-func nodeFind(ctx context.Context, n *RunningNode, peer PeerID, hints [][]byte, search bool) (*RPCConn, error) {
+func nodeFind(ctx context.Context, n *RunningNode, peer PeerID, hints [][]byte, how dialHow) (*RPCConn, error) {
 	f := &n.find
 	var sources []AddrSource
-	if search {
+	if how.search {
 		d := SourceDeps{Book: n.Setup.Lookup.Book, Now: f.now, Foreign: f.foreign, MDNS: f.mdns, Pkarr: f.pkarr}
 		if f.lookup {
 			d.Lookup = lookupConns(n, peer)
@@ -116,8 +116,8 @@ func nodeFind(ctx context.Context, n *RunningNode, peer PeerID, hints [][]byte, 
 		Sources: sources,
 		Attempt: func(ctx context.Context, a []byte) (*SecureConn, error) {
 			_, _, viaRelay := RelayBase(a)
-			// a relay attempt counts once (its dial to the relay comes without search)
-			if search {
+			// a relay attempt counts once: its dial to the relay takes no place of its own
+			if how.slot {
 				release, err := AcquireDial(ctx, n.dialLimits)
 				if err != nil {
 					return nil, err

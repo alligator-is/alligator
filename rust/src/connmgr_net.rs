@@ -81,7 +81,11 @@ fn keep_renew(m: &Arc<Manager>, k: &Arc<Kept>) {
     tokio::spawn(async move {
         let r = tokio::time::timeout(
             CONNECT_TIMEOUT,
-            dial(k.peer.clone(), k.hints.clone(), m.search),
+            dial(
+                k.peer.clone(),
+                k.hints.clone(),
+                crate::connmgr::dial_how(&m),
+            ),
         )
         .await
         .unwrap_or(Err(ConnectError::Timeout));

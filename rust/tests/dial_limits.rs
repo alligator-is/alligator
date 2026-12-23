@@ -278,7 +278,18 @@ async fn a_newer_record_lifts_the_waiting_time() {
 
 #[tokio::test]
 async fn the_ninth_concurrent_attempt_waits() {
-    let a = Arc::new(node("dials", 3, json!({}), RunOptions::default()).await);
+    ninth_attempt_waits("dials", true).await;
+}
+
+/// Without a search each attempt still takes a place (4f.9).
+#[tokio::test]
+async fn the_ninth_concurrent_attempt_waits_with_connect_false() {
+    ninth_attempt_waits("dials-off", false).await;
+}
+
+async fn ninth_attempt_waits(name: &str, connect: bool) {
+    let cfg = json!({"connect": connect});
+    let a = Arc::new(node(name, 3, cfg, RunOptions::default()).await);
     let hole = listener(true).await;
     let count = || hole.count.load(Ordering::SeqCst);
     let start = |i: u8| {

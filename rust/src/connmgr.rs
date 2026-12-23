@@ -108,10 +108,19 @@ pub type OnPeer = Arc<dyn Fn(&PeerId, &str) + Send + Sync>;
 
 pub(crate) type ManagerDialFuture =
     Pin<Box<dyn Future<Output = Result<RpcConn, ConnectError>> + Send>>;
+/// How the manager dials: `search` asks all sources (VM4), off with `"connect": false`
+/// (VM19); `slot`: each attempt takes a place among `limits.dials` (VM17). Dialing a relay has
+/// neither: an attempt over it already holds a place, and so do others that wait for the relay.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DialHow {
+    pub(crate) search: bool,
+    pub(crate) slot: bool,
+}
+
 /// Dials the hints and, with `search`, the addresses of all sources (VM4), and adds the
-/// connection to the manager: `(peer, hints, search)`.
+/// connection to the manager: `(peer, hints, how)`.
 pub(crate) type ManagerDial =
-    Arc<dyn Fn(PeerId, Vec<Vec<u8>>, bool) -> ManagerDialFuture + Send + Sync>;
+    Arc<dyn Fn(PeerId, Vec<Vec<u8>>, DialHow) -> ManagerDialFuture + Send + Sync>;
 
 /// `seq` of the peer's record in the address book, if any (a newer one lifts the waiting
 /// time, VM8).
@@ -410,14 +419,22 @@ pub(crate) async fn manager_connect(
     peer: &PeerId,
     o: &ConnectOptions,
 ) -> Result<RpcConn, ConnectError> {
-    connect_with(m, peer, o, m.search).await
+    connect_with(m, peer, o, dial_how(m)).await
+}
+
+/// How the manager dials a peer itself (not a relay for an attempt over it).
+pub(crate) fn dial_how(m: &Manager) -> DialHow {
+    DialHow {
+        search: m.search,
+        slot: true,
+    }
 }
 
 pub(crate) async fn connect_with(
     m: &Arc<Manager>,
     peer: &PeerId,
     o: &ConnectOptions,
-    search: bool,
+    how: DialHow,
 ) -> Result<RpcConn, ConnectError> {
     loop {
         let seq = (m.seq_of)(peer);
@@ -463,7 +480,7 @@ pub(crate) async fn connect_with(
             let dial = m.dial.get().cloned().ok_or(ConnectError::NoAddress)?;
             let r = tokio::time::timeout(
                 o.timeout.unwrap_or(CONNECT_TIMEOUT),
-                dial(peer.clone(), o.addrs.clone(), search),
+                dial(peer.clone(), o.addrs.clone(), how),
             )
             .await
             .unwrap_or(Err(ConnectError::Timeout));
@@ -533,8 +550,12 @@ pub(crate) async fn manager_relay(
         addrs: vec![base],
         timeout: None,
     };
-    // the relay at its address, without searching (VM6c)
-    let conn = connect_with(m, &relay, &o, false)
+    // the relay at its address, without searching and without a place of its own (VM6c, VM17)
+    let how = DialHow {
+        search: false,
+        slot: false,
+    };
+    let conn = connect_with(m, &relay, &o, how)
         .await
         .map_err(|_| TransportError::Connection)?;
     let key = Arc::as_ptr(&conn) as usize;

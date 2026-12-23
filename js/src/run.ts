@@ -47,7 +47,7 @@ import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, 
 import { createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { localConn, poolConns, poolPeek } from "./pool.ts";
-import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerKeep, managerKept, managerKeepStatus, managerRelay, type ConnectOptions, type PeerState } from "./connmgr.ts";
+import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerKeep, managerKept, managerKeepStatus, managerRelay, type ConnectOptions, type DialHow, type PeerState } from "./connmgr.ts";
 
 /**
  * What `runNode` adds to the configuration in node.json: the node's own methods, hooks for
@@ -270,17 +270,18 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...adminInviteMethods(setup, admin, ADMIN_INVITE_IDS, (p, a, s) => connectVia(p, a, s)),
 		...load,
 		...(c.relay.serve ? relayMethods() : []),
-		// reachability help and hole punching, each only if switched on (13.2, 13.4, Y2)
+		// reachability help and hole punching, each only if switched on (13.2, 13.4, Y2);
+		// punching also needs a TCP address to listen on (P1)
 		...natMethods(setup.handshake).filter((m) => (m.name === "node.nat.observed" ? c.nat.observe : c.nat.dialback)),
-		...(c.nat.punch ? punchMethods(punch) : []),
+		...(c.nat.punch && setup.listen.length > 0 ? punchMethods(punch) : []),
 		...holdMethods(holds),
 	]);
 	// all connections of the node in one pool (VM1); dial is set below
-	let find = (_peer: PeerId, _hints: Uint8Array[], _signal: AbortSignal, _search: boolean): Promise<RpcConn> => Promise.reject(new Error("not started"));
+	let find = (_peer: PeerId, _hints: Uint8Array[], _signal: AbortSignal, _how: DialHow): Promise<RpcConn> => Promise.reject(new Error("not started"));
 	const now = opts.now ?? Date.now;
 	// waiting times and limits: monotonic, so that setting the system clock back stretches nothing (CI13)
 	const clock = opts.now ?? monotonicNow;
-	const mgr = createManager(id.peerId, (peer, hints, signal, search) => find(peer, hints, signal, search), {
+	const mgr = createManager(id.peerId, (peer, hints, signal, how) => find(peer, hints, signal, how), {
 		...(opts.onPeer ? { onPeer: opts.onPeer } : {}),
 		now: clock,
 		random: opts.random ?? Math.random,
@@ -440,8 +441,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const isRelay = (x: RpcConn) => relayPeers.includes(toHex(x.peer!));
 			return [...peers.filter(isRelay), ...peers.filter((x) => !isRelay(x))];
 		};
-		find = async (peer, hints, signal, search) => {
-			const sources = search
+		find = async (peer, hints, signal, how) => {
+			const sources = how.search
 				? addrSources({
 						book: setup.lookup.book,
 						now,
@@ -457,8 +458,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const dopts = { tokensFor, relay, proxy: setup.proxy };
 			const attempt = async (a: Uint8Array, s: AbortSignal) => {
 				const viaRelay = relayBase(a) !== undefined;
-				// a relay attempt counts once (its dial to the relay comes without search, below)
-				const release = search ? await acquireDial(dialLimits, s) : () => {};
+				// a relay attempt counts once: its dial to the relay takes no place of its own
+				const release = how.slot ? await acquireDial(dialLimits, s) : () => {};
 				try {
 					// over a relay the dial to the relay itself counts its IP
 					if (!viaRelay && !takeDialIp(dialLimits, a)) throw alligatorError("limit", "too many attempts to this IP in the last minute");

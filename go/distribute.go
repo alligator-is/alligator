@@ -577,11 +577,9 @@ func choose(ctx context.Context, b *Balancer, name string, kind uint8, o Balance
 // note records how an attempt ended; a cancellation by the caller counts for nobody.
 // started < 0: no duration (streams, PLANUNG L18).
 func note(ctx context.Context, b *Balancer, p provider, name string, started float64, err error) string {
-	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
-		return ""
-	}
 	var ce *CallError
-	if errors.As(err, &ce) && ce.Code == CodeCanceled {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.As(err, &ce) && ce.Code == CodeCanceled {
+		endProbe(b, p)
 		return ""
 	}
 	outcome := "ok"
@@ -644,7 +642,15 @@ func BalancedNotify(ctx context.Context, b *Balancer, name string, args []any, o
 		note(ctx, b, p, name, -1, err)
 		return err
 	}
+	endProbe(b, p) // sent, but without an answer nothing is known
 	return nil
+}
+
+// endProbe: a test call at p told nothing, the next call is the test call.
+func endProbe(b *Balancer, p provider) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.health.EndProbe([]byte(p.conn.Peer))
 }
 
 // watchEnd notes an error of a stream that ends after its start (it still counts for the provider).

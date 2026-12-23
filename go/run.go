@@ -221,8 +221,8 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	if punch != nil && c.Connect.Punch {
 		mo.punch = func(ctx context.Context, relayed *RPCConn) (*RPCConn, error) { return HolePunch(ctx, n, relayed) }
 	}
-	n.mgr = newManager(id.PeerID, func(ctx context.Context, peer PeerID, hints [][]byte, search bool) (*RPCConn, error) {
-		return nodeFind(ctx, n, peer, hints, search)
+	n.mgr = newManager(id.PeerID, func(ctx context.Context, peer PeerID, hints [][]byte, how dialHow) (*RPCConn, error) {
+		return nodeFind(ctx, n, peer, hints, how)
 	}, mo)
 	// kept peers (VM18): keep in admin.peers, their state in admin.status
 	admin.Kept = func(peer PeerID) bool { return managerKept(n.mgr, peer) }

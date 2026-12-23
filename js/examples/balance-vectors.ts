@@ -293,6 +293,8 @@ const steps: Array<{ name: string; events: Array<[number, Outcome | "probe" | "?
 	{ name: "success in between resets the count", events: [[0, "conn"], [1, "conn"], [2, "ok"], [3, "conn"], [4, "?"], [5, "conn"], [6, "?"]] },
 	{ name: "429 avoids for 5 s and does not count", events: [[0, "429"], [1, "?"], [4999, "?"], [5000, "?"], [5001, "429"], [5002, "conn"], [5003, "conn"], [5004, "?"]] },
 	{ name: "other answers (403, 400) are no failure", events: [[0, "conn"], [1, "conn"], [2, "other"], [3, "conn"], [4, "?"], [5, "404"], [6, "?"]] },
+	{ name: "421 says nothing: no failure, no success", events: [[0, "conn"], [1, "conn"], [2, "421"], [3, "?"], [4, "conn"], [5, "?"]] },
+	{ name: "a test call that ends with 421 leaves the next call to be the test call", events: [[0, "conn"], [1, "conn"], [2, "conn"], [30002, "?"], [30002, "probe"], [30003, "?"], [30010, "421"], [30011, "?"], [30011, "probe"], [30020, "ok"], [30021, "?"]] },
 ];
 const healthCases = steps.map((s) => {
 	const h = createHealth();
@@ -311,7 +313,7 @@ const healthCases = steps.map((s) => {
 	};
 });
 
-const outcomes: Outcome[] = ["ok", "conn", "timeout", "429", "404", "500", "502", "503", "other"];
+const outcomes: Outcome[] = ["ok", "conn", "timeout", "421", "429", "404", "500", "502", "503", "other"];
 const retry = outcomes.flatMap((o) => [false, true].flatMap((idem) => [false, true].map((item) => ({ outcome: o, idempotent: idem, itemSeen: item, retry: mayRetry(o, idem, item) }))));
 
 let m: { ms: number; count: number } | undefined;

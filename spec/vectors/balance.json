@@ -2863,6 +2863,84 @@
 					"query": "ok"
 				}
 			]
+		},
+		{
+			"name": "421 says nothing: no failure, no success",
+			"events": [
+				{
+					"t": 0,
+					"outcome": "conn"
+				},
+				{
+					"t": 1,
+					"outcome": "conn"
+				},
+				{
+					"t": 2,
+					"outcome": "421"
+				},
+				{
+					"t": 3,
+					"query": "ok"
+				},
+				{
+					"t": 4,
+					"outcome": "conn"
+				},
+				{
+					"t": 5,
+					"query": "paused"
+				}
+			]
+		},
+		{
+			"name": "a test call that ends with 421 leaves the next call to be the test call",
+			"events": [
+				{
+					"t": 0,
+					"outcome": "conn"
+				},
+				{
+					"t": 1,
+					"outcome": "conn"
+				},
+				{
+					"t": 2,
+					"outcome": "conn"
+				},
+				{
+					"t": 30002,
+					"query": "probe"
+				},
+				{
+					"t": 30002,
+					"probe": true
+				},
+				{
+					"t": 30003,
+					"query": "paused"
+				},
+				{
+					"t": 30010,
+					"outcome": "421"
+				},
+				{
+					"t": 30011,
+					"query": "probe"
+				},
+				{
+					"t": 30011,
+					"probe": true
+				},
+				{
+					"t": 30020,
+					"outcome": "ok"
+				},
+				{
+					"t": 30021,
+					"query": "ok"
+				}
+			]
 		}
 	],
 	"retry": [
@@ -2934,6 +3012,30 @@
 		},
 		{
 			"outcome": "timeout",
+			"idempotent": true,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "421",
+			"idempotent": false,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "421",
+			"idempotent": false,
+			"itemSeen": true,
+			"retry": false
+		},
+		{
+			"outcome": "421",
+			"idempotent": true,
+			"itemSeen": false,
+			"retry": true
+		},
+		{
+			"outcome": "421",
 			"idempotent": true,
 			"itemSeen": true,
 			"retry": false

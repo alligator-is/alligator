@@ -624,11 +624,11 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             let weak = Arc::downgrade(&parts);
             manager_set_dial(
                 &mgr,
-                Arc::new(move |peer, hints, search| {
+                Arc::new(move |peer, hints, how| {
                     let (weak, find) = (weak.clone(), find.clone());
                     Box::pin(async move {
                         let p = weak.upgrade().ok_or(ConnectError::Closed)?;
-                        let sc = crate::discover::node_find(&p, &find, peer, hints, search).await?;
+                        let sc = crate::discover::node_find(&p, &find, peer, hints, how).await?;
                         Ok(adopt(&p, sc))
                     })
                 }),

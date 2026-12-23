@@ -40,6 +40,7 @@ import {
 	byKey,
 	roundRobin,
 	startProbe,
+	endProbe,
 	type Excluded,
 } from "./balance.ts";
 import { toHex } from "./bytes.ts";
@@ -473,7 +474,10 @@ async function choose(b: Balancer, name: string, kind: number, opts: BalanceOpti
 
 /** Notes how an attempt ended; a cancellation by the caller's own signal counts for nobody. */
 function note(b: Balancer, p: Provider, name: string, started: number | undefined, error: unknown, signal?: AbortSignal): Outcome | undefined {
-	if (signal?.aborted) return undefined;
+	if (signal?.aborted) {
+		endProbe(b.health, p.conn.peer!);
+		return undefined;
+	}
 	const outcome: Outcome = error === undefined ? "ok" : outcomeOf(error);
 	noteOutcome(b.health, p.conn.peer!, outcome, b.now());
 	if (outcome === "ok" && started !== undefined) {
@@ -525,6 +529,7 @@ export async function balancedNotify(b: Balancer, name: string, args: Value[] = 
 	const { p } = await choose(b, name, KIND.notify, opts, new Set());
 	try {
 		await notifyId(p.conn, p.id, args, opts.signal);
+		endProbe(b.health, p.conn.peer!); // sent, but without an answer nothing is known
 	} catch (e) {
 		note(b, p, name, undefined, e, opts.signal);
 		throw e;

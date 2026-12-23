@@ -68,12 +68,19 @@ type outerConn struct {
 	own   bool
 }
 
+// dialHow is how the manager dials: search asks all sources (VM4), off with "connect": false
+// (VM19); slot: each attempt takes a place among limits.dials (VM17). Dialing a relay has
+// neither: an attempt over it already holds a place, and so do others that wait for the relay.
+type dialHow struct{ search, slot bool }
+
+// managerDial dials the hints and, with how.search, the addresses of all sources (VM4), and
+// adds the connection (with managerAdd).
+type managerDial func(ctx context.Context, peer PeerID, hints [][]byte, how dialHow) (*RPCConn, error)
+
 // manager holds the pool of a node and what it dials.
 type manager struct {
-	pool *Pool
-	// dial dials the hints and, with search, the addresses of all sources (VM4), and adds
-	// the connection (with managerAdd).
-	dial   func(ctx context.Context, peer PeerID, hints [][]byte, search bool) (*RPCConn, error)
+	pool   *Pool
+	dial   managerDial
 	onPeer func(peer PeerID, state string)
 
 	mu     sync.Mutex
@@ -134,7 +141,7 @@ type managerOptions struct {
 	punch func(ctx context.Context, relayed *RPCConn) (*RPCConn, error)
 }
 
-func newManager(self PeerID, dial func(context.Context, PeerID, [][]byte, bool) (*RPCConn, error), o managerOptions) *manager {
+func newManager(self PeerID, dial managerDial, o managerOptions) *manager {
 	noDial := func(context.Context, PeerID) (*RPCConn, error) { return nil, ErrNoAddress }
 	m := &manager{pool: NewPool(self, noDial, 0), dial: dial, onPeer: o.onPeer, states: map[PeerID]string{}, outer: map[*RPCConn]*outerConn{},
 		backoff: map[PeerID]*backoffEntry{}, now: o.now, random: o.random, seqOf: o.seqOf, search: !o.noSearch, keep: map[PeerID]*kept{},
@@ -300,10 +307,10 @@ func managerAdd(m *manager, c *RPCConn) {
 // for a setup already running or collects addresses and dials once (VM3). Fails with
 // ErrNoAddress when no source knows an address.
 func managerConnect(ctx context.Context, m *manager, peer PeerID, o ConnectOptions) (*RPCConn, error) {
-	return connectWith(ctx, m, peer, o, m.search)
+	return connectWith(ctx, m, peer, o, dialHow{search: m.search, slot: true})
 }
 
-func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions, search bool) (*RPCConn, error) {
+func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions, how dialHow) (*RPCConn, error) {
 	p := m.pool
 	key := string(peer)
 	for {
@@ -337,7 +344,7 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 				timeout = ConnectTimeout
 			}
 			dctx, cancel := context.WithTimeout(ctx, timeout)
-			c, err := m.dial(dctx, peer, o.Addrs, search)
+			c, err := m.dial(dctx, peer, o.Addrs, how)
 			cancel()
 			p.mu.Lock()
 			closed := p.closed
@@ -393,8 +400,8 @@ func managerCall(ctx context.Context, m *manager, peer PeerID, name string, args
 // stays.
 func managerRelay(ctx context.Context, m *manager, base []byte, relay PeerID) (*RPCConn, func(), error) {
 	had := PoolPeek(m.pool, relay)
-	// the relay at its address, without searching (VM6c)
-	conn, err := connectWith(ctx, m, relay, ConnectOptions{Addrs: [][]byte{base}}, false)
+	// the relay at its address, without searching and without a place of its own (VM6c, VM17)
+	conn, err := connectWith(ctx, m, relay, ConnectOptions{Addrs: [][]byte{base}}, dialHow{})
 	if err != nil {
 		return nil, nil, err
 	}

@@ -1682,6 +1682,86 @@
       ]
     },
     {
+      "name": "dial limits at the other end",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "limits": {
+          "dials": 256,
+          "dialsPerIp": 1,
+          "keyFetchesPerIp": 1
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 256,
+          "dialsPerIp": 1,
+          "keyFetchesPerIp": 1,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
       "name": "access wrong type and empty",
       "input": {
         "v": 1,
@@ -3372,6 +3452,97 @@
       }
     },
     {
+      "name": "mdns empty object",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mdns": {}
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "mdns null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mdns": null
+      },
+      "issues": [
+        [
+          "mdns",
+          "type"
+        ]
+      ]
+    },
+    {
       "name": "connect off",
       "input": {
         "v": 1,
@@ -3711,6 +3882,193 @@
           "type"
         ]
       ]
+    },
+    {
+      "name": "connect empty object",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "connect": {}
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "connect null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "connect": null
+      },
+      "issues": [
+        [
+          "connect",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "connect as list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "connect": [
+          true
+        ]
+      },
+      "issues": [
+        [
+          "connect",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "connect at level 2 stays as given",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 2,
+        "connect": {
+          "lookup": false
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 2,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": false,
+          "punch": true,
+          "keep": []
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
     },
     {
       "name": "connect keep",
@@ -4097,6 +4455,138 @@
       ]
     },
     {
+      "name": "connect keep sixteen",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "connect": {
+          "keep": [
+            "b5uasbaul6xc33swlnbeggm3meax3kwm5usf6kwlgcv2cc4dqlpwkt5y",
+            "b5ua5kqqh3imus5646rvnx7wcxqxhlnjnlkfeegcp5x64aabe6dr6rwq",
+            "b5uavchbuugrmwuq56fv3ervy32hhtf6oenoh45vsfi6xka5cjam53cq",
+            "b5uatdxv6kxjxy4rhncytoey4vjqiocalfyfwbokl26c5crlvz6sjrpa",
+            "b5uavgryjmjkyu3qihebcvzs4nmtshmzhols4brpuo5wlrzvd4ef2f4y",
+            "b5uatd4zsfveshu3mihaqtpnqbgizggd35wmziiew4sjgujghp36q2ly",
+            "b5uawjqyicx7snvoev74ocetuuohnnxifkmcj3jgbanzksv23pj3wsci",
+            "b5uar4kqtpr76ej47tv7qmradbihjyc2f66a5zzy24rizyd2dqqbrmva",
+            "b5ua3icem2o4jmltevcwdofx3q36h46xb2as7d22wefk2wzrwcgzmyka",
+            "b5ua6rwtduqgknb6ipt6oaxfsjj4gy7tvzre4odnvk47qe3y4nkdm5kq",
+            "b5ua2zwyoff2d6dglq2dnbiiezoloawv673avhb3f45mvq2px3sgetkq",
+            "b5uaugbdl7zajfm7jjgkovwqv3tba3cvka63fr7jzktvy4dx3rpoklxq",
+            "b5uau5uzpmo7tl4ho57fsl4ukfyp33sdtvyudkzy3bskgb5prfzcvnka",
+            "b5uayqs4ik72ovilbhrqvatntjvf6v42gkf5a4mo6hto5jwnueaoz2cy",
+            "b5ua2bgvf6r5gowmaf74vl6g4fuvbjjojtur35f7ymqjh76jygrk2j4a",
+            "b5uaxj6c43i2ndqt4iyquqrzr5ekxtq6zy3h4bwklfankchurmicyvki"
+          ]
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": [
+            "b5uasbaul6xc33swlnbeggm3meax3kwm5usf6kwlgcv2cc4dqlpwkt5y",
+            "b5ua5kqqh3imus5646rvnx7wcxqxhlnjnlkfeegcp5x64aabe6dr6rwq",
+            "b5uavchbuugrmwuq56fv3ervy32hhtf6oenoh45vsfi6xka5cjam53cq",
+            "b5uatdxv6kxjxy4rhncytoey4vjqiocalfyfwbokl26c5crlvz6sjrpa",
+            "b5uavgryjmjkyu3qihebcvzs4nmtshmzhols4brpuo5wlrzvd4ef2f4y",
+            "b5uatd4zsfveshu3mihaqtpnqbgizggd35wmziiew4sjgujghp36q2ly",
+            "b5uawjqyicx7snvoev74ocetuuohnnxifkmcj3jgbanzksv23pj3wsci",
+            "b5uar4kqtpr76ej47tv7qmradbihjyc2f66a5zzy24rizyd2dqqbrmva",
+            "b5ua3icem2o4jmltevcwdofx3q36h46xb2as7d22wefk2wzrwcgzmyka",
+            "b5ua6rwtduqgknb6ipt6oaxfsjj4gy7tvzre4odnvk47qe3y4nkdm5kq",
+            "b5ua2zwyoff2d6dglq2dnbiiezoloawv673avhb3f45mvq2px3sgetkq",
+            "b5uaugbdl7zajfm7jjgkovwqv3tba3cvka63fr7jzktvy4dx3rpoklxq",
+            "b5uau5uzpmo7tl4ho57fsl4ukfyp33sdtvyudkzy3bskgb5prfzcvnka",
+            "b5uayqs4ik72ovilbhrqvatntjvf6v42gkf5a4mo6hto5jwnueaoz2cy",
+            "b5ua2bgvf6r5gowmaf74vl6g4fuvbjjojtur35f7ymqjh76jygrk2j4a",
+            "b5uaxj6c43i2ndqt4iyquqrzr5ekxtq6zy3h4bwklfankchurmicyvki"
+          ]
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "connect keep in upper case is the same peer",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "connect": {
+          "keep": [
+            "B5UARHGHWFRWRURL4KG5GUS27HW6S62P4VEZBMIMNZCMX4QLL2F6ZHSQ",
+            "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "connect.keep[1]",
+          "duplicate"
+        ]
+      ]
+    },
+    {
       "name": "holds",
       "input": {
         "v": 1,
@@ -4182,6 +4672,118 @@
         "appKey": "mein-netz",
         "limits": {
           "holds": 65537
+        }
+      },
+      "issues": [
+        [
+          "limits.holds",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "holds at the upper end",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "limits": {
+          "holds": 65536
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 65536
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "holds wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "limits": {
+          "holds": true
+        }
+      },
+      "issues": [
+        [
+          "limits.holds",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "holds negative",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "limits": {
+          "holds": -1
         }
       },
       "issues": [

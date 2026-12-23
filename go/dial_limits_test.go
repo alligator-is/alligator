@@ -5,6 +5,7 @@ package alligator
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"slices"
 	"strconv"
@@ -193,7 +194,14 @@ func TestNewerRecordLiftsBackoff(t *testing.T) {
 }
 
 func TestNinthConcurrentAttemptWaits(t *testing.T) {
-	a := findNode(t, 3, nil, `right("echo");`, RunOptions{})
+	// also with "connect": false: without a search each attempt still takes a place (4f.9)
+	for _, connect := range []bool{true, false} {
+		t.Run(fmt.Sprint("connect ", connect), func(t *testing.T) { ninthAttemptWaits(t, connect) })
+	}
+}
+
+func ninthAttemptWaits(t *testing.T, connect bool) {
+	a := findNode(t, 3, map[string]any{"connect": connect}, `right("echo");`, RunOptions{})
 	hole, count := countingListener(t, true)
 	ctxs := make([]context.CancelFunc, 9)
 	var wg sync.WaitGroup

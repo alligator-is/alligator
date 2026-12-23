@@ -31,7 +31,7 @@ use tokio::time::Instant;
 
 use crate::addrrecord::get_address_record;
 use crate::cbor::Value;
-use crate::connmgr::ConnectError;
+use crate::connmgr::{ConnectError, DialHow};
 use crate::dial_limits::{acquire_dial, take_dial_ip};
 use crate::identity::PeerId;
 use crate::lookup::{
@@ -573,7 +573,7 @@ fn lookup_conns(p: &NodeParts, peer: &PeerId, relays: &[PeerId]) -> Vec<RpcConn>
 
 /// Finds `peer` for the connection manager (VM3–VM5): the hints and, with `search`, the
 /// sources of node.json, dialed in the race with supply. Own connections count for
-/// `connections` and `connectionsPerPeer`; with `search` each attempt takes a place among
+/// `connections` and `connectionsPerPeer`; with `slot` each attempt takes a place among
 /// `limits.dials`, and each direct one counts for `limits.dialsPerIp` (VM17). A direct
 /// connection that comes after a relay path won goes into the node as well (VM6a).
 pub(crate) async fn node_find(
@@ -581,7 +581,7 @@ pub(crate) async fn node_find(
     f: &NodeFind,
     peer: PeerId,
     hints: Vec<Vec<u8>>,
-    search: bool,
+    how: DialHow,
 ) -> Result<SecureConn, ConnectError> {
     // own connections count for connections and connectionsPerPeer: none dialed beyond (VM17)
     if !crate::limits::own_conn_allowed(&p.shared.gate, &peer) {
@@ -599,7 +599,7 @@ pub(crate) async fn node_find(
     } else {
         Arc::new(|a: &[Vec<u8>]| dialable_foreign_addrs(a))
     };
-    let sources = if search {
+    let sources = if how.search {
         addr_sources(SourceDeps {
             book: p.setup.lookup.clone(),
             now: f.now.clone(),
@@ -634,8 +634,8 @@ pub(crate) async fn node_find(
             (setup.clone(), target.clone(), hello.clone(), opts.clone());
         let limits = limits.clone();
         async move {
-            // a relay attempt counts once (its dial to the relay comes without search)
-            let _slot = match search {
+            // a relay attempt counts once: its dial to the relay takes no place of its own
+            let _slot = match how.slot {
                 true => Some(acquire_dial(&limits).await),
                 false => None,
             };
