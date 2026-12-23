@@ -7,8 +7,9 @@ import { dhtBlindKey, dhtTarget, openDhtEntry, type DhtEntry } from "./dht-entry
 import type { DhtReply } from "./dht-message.ts";
 import { dhtSearchDays } from "./dht-schedule.ts";
 import { createDhtSearch, dhtSearchAnswered, dhtSearchDone, dhtSearchFailed, dhtSearchFound, dhtSearchNext } from "./dht-search.ts";
-import { dhtAsk, dhtKept, dhtNodeAt, type DhtService } from "./dht-service.ts";
+import { dhtAsk, dhtKept, dhtNodeAt, dhtReach, type DhtService } from "./dht-service.ts";
 import { DHT_BUCKET_SIZE, dhtCommonBits, dhtNearest, dhtUsable, type DhtNode } from "./dht-table.ts";
+import { dhtPrune, dhtVerified } from "./dht-verify.ts";
 import type { PeerId } from "./identity.ts";
 
 /** Own searches at the same time; more wait. */
@@ -50,11 +51,17 @@ async function takePlace(s: DhtService, signal?: AbortSignal): Promise<(() => vo
 export async function dhtFind(s: DhtService, target: Uint8Array, o: { take?: (e: DhtEntry) => boolean; signal?: AbortSignal } = {}): Promise<DhtNode[]> {
 	const free = await takePlace(s, o.signal);
 	if (!free) return [];
+	dhtPrune(s);
 	const bucket = dhtCommonBits(s.table.self, target);
 	s.searches.buckets.set(bucket, s.clock());
 	const q = createDhtSearch(target, s.table.self, dhtNearest(s.table, target, DHT_BUCKET_SIZE), s.options.paths);
 	const query = { kind: o.take ? ("find_value" as const) : ("find_node" as const), target };
 	const valid = (r: DhtReply) => !("entry" in r) || o.take!(r.entry);
+	// with `verify` only the answers of verified servers count
+	const ask = async (n: DhtNode) => {
+		if (!dhtVerified(s, n.peerId) && !(await dhtReach(s, n))) throw new Error("not verified");
+		return dhtAsk(s, n, query, (r) => dhtVerified(s, n.peerId) && valid(r));
+	};
 	const over = AbortSignal.any([AbortSignal.timeout(DHT_SEARCH_MS), ...(o.signal ? [o.signal] : [])]);
 	try {
 		return await new Promise<DhtNode[]>((resolve) => {
@@ -65,7 +72,7 @@ export async function dhtFind(s: DhtService, target: Uint8Array, o: { take?: (e:
 			const step = () => {
 				if (over.aborted || s.closed || dhtSearchDone(q)) return end();
 				for (const n of dhtSearchNext(q))
-					void dhtAsk(s, n, query, valid)
+					void ask(n)
 						.then(
 							(a) => dhtSearchAnswered(q, n, "contacts" in a.reply ? a.reply.contacts.flatMap((c) => dhtUsable(s.table, dhtNodeAt(s, c.peerId, c.ip, c.port, null)) ?? []) : []),
 							() => dhtSearchFailed(q, n),

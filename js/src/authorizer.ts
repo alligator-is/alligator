@@ -148,6 +148,8 @@ export type Authorizer = {
 	groupCache: Map<string, { entries: GroupEntry[]; until: number }>;
 	/** `adminRemote` from node.json: methods under takeover protection over the network (11.1). */
 	adminRemote: boolean;
+	/** Counts the changes of roots, scopes, group rights and revocations: a `TokenGrant` from before is to be looked at again. */
+	version: number;
 };
 
 /**
@@ -191,6 +193,7 @@ export async function createAuthorizer(o: AuthorizerOptions): Promise<Authorizer
 		cache: new Map(),
 		groupCache: new Map(),
 		adminRemote: o.adminRemote ?? false,
+		version: 0,
 	};
 	warmUp(az);
 	return az;
@@ -417,6 +420,7 @@ function clearPeerCache(az: Authorizer, p: string): void {
 }
 
 function clearCaches(az: Authorizer): void {
+	az.version++;
 	az.cache.clear();
 	az.groupCache.clear();
 }
@@ -508,6 +512,23 @@ function runOnce(az: Authorizer, biscuit: unknown, code: string, extra: number, 
 	}
 }
 
+/** What one token says about a call. */
+function evaluate(az: Authorizer, t: StoredToken, c: CallFacts): Outcome {
+	const facts = callFacts(az, c);
+	const takeover = isTakeoverMethod(c.method);
+	const root = rootOf(az, t.root);
+	if (!root || facts === undefined || (takeover && !az.adminRemote)) return "deny";
+	let policies = takeover ? STRICT_POLICIES : POLICIES;
+	if (root.scope) {
+		// PLANUNG ZB1: a restricted root grants direct rights only within its prefixes and group
+		// rights only outside admin.*; never the takeover methods.
+		const r = scopeRules(root.scope, c.method);
+		if (!r.direct && !r.groups) return "deny";
+		policies = r.direct && r.groups ? root.policies!.both : r.direct ? root.policies!.direct : root.policies!.groups;
+	}
+	return run(az, t.biscuit, `${facts}\n${az.local}\n${policies}`);
+}
+
 /** Decides a call (8.5). Without a token nothing is allowed (local transport: caller). */
 export function authorize(az: Authorizer, c: CallFacts): Decision {
 	const p = toHex(c.peer);
@@ -516,29 +537,15 @@ export function authorize(az: Authorizer, c: CallFacts): Decision {
 	const hit = az.cache.get(key);
 	if (hit && now < hit.until) return { allow: hit.allow, cached: true };
 	const list = az.peers.get(p) ?? [];
-	const facts = callFacts(az, c);
 	let allow = false;
 	let limited = false;
-	const takeover = isTakeoverMethod(c.method);
-	if (facts !== undefined && (!takeover || az.adminRemote)) {
-		const code = `${facts}\n${az.local}\n${takeover ? STRICT_POLICIES : POLICIES}`;
-		for (const t of list) {
-			// PLANUNG ZB1: a restricted root grants direct rights only within its prefixes and group
-			// rights only outside admin.*; never the takeover methods.
-			const root = rootOf(az, t.root);
-			let policies = code;
-			if (root?.scope) {
-				const r = scopeRules(root.scope, c.method);
-				if (!r.direct && !r.groups) continue;
-				policies = `${facts}\n${az.local}\n${r.direct && r.groups ? root.policies!.both : r.direct ? root.policies!.direct : root.policies!.groups}`;
-			}
-			const o = run(az, t.biscuit, policies);
-			if (o === "allow") {
-				allow = true;
-				break;
-			}
-			if (o === "limit") limited = true;
+	for (const t of list) {
+		const o = evaluate(az, t, c);
+		if (o === "allow") {
+			allow = true;
+			break;
 		}
+		if (o === "limit") limited = true;
 	}
 	// Do not cache: tokens with `arg` (8.5) and denials due to a run limit.
 	if (!list.some((t) => t.usesArg) && (allow || !limited)) {
@@ -546,6 +553,42 @@ export function authorize(az: Authorizer, c: CallFacts): Decision {
 		az.cache.set(key, { allow, until: now + DECISION_CACHE_MS });
 	}
 	return { allow, cached: false };
+}
+
+/**
+ * A right of a peer that outlives its connection (`"verify"` of the DHT, 2.3): `until` (Unix time
+ * in ms) is when its tokens end, at most the time asked for; `holds` says whether they still give
+ * the right, to be asked again when `Authorizer.version` has changed.
+ */
+export type TokenGrant = { until: number; holds: (now: Date) => boolean };
+
+/**
+ * The right of a peer to call `method`, from the tokens it has presented on its connection; without
+ * the cache for decisions. Undefined: it has none now. The right holds as long as one of the tokens
+ * gives it, at most for `maxS` seconds. When a token ends is found by asking it about later times,
+ * so any form of an expiry counts, also in an added block.
+ */
+export function tokenGrant(az: Authorizer, peer: Uint8Array, method: string, now: Date, maxS: number): TokenGrant | undefined {
+	const at = (s: number): CallFacts => ({ peer, method, kind: 0, args: [], now: new Date(s * 1000) });
+	const start = Math.floor(now.getTime() / 1000);
+	const tokens = (az.peers.get(toHex(peer)) ?? []).filter((t) => evaluate(az, t, at(start)) === "allow");
+	if (tokens.length === 0) return undefined;
+	const end = (t: StoredToken): number => {
+		if (evaluate(az, t, at(start + maxS)) === "allow") return start + maxS;
+		let [good, bad] = [start, start + maxS];
+		while (bad - good > 1) {
+			const mid = Math.floor((good + bad) / 2);
+			if (evaluate(az, t, at(mid)) === "allow") good = mid;
+			else bad = mid;
+		}
+		return bad;
+	};
+	const holds = (d: Date) => {
+		const s = Math.floor(d.getTime() / 1000);
+		// a run limit reached under load takes nothing away that has been given
+		return tokens.some((t) => !t.revocationIds.some((id) => az.revoked.has(id)) && evaluate(az, t, at(s)) !== "deny");
+	};
+	return { until: Math.max(...tokens.map(end)) * 1000, holds };
 }
 
 /** Groups a peer proves (PLANUNG GZ3–GZ5), and whether they came from the cache. */

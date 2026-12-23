@@ -128,7 +128,7 @@ export function adminStatus(s: AdminState): Value {
 		}),
 		...(s.groups ? { groups: s.groups() } : {}),
 		...(s.keep ? { keep: s.keep() } : {}),
-		...(s.dht ? { dht: { ...dhtRunStatus(s.dht), verified: null } } : {}),
+		...(s.dht ? { dht: dhtRunStatus(s.dht) } : {}),
 	};
 }
 

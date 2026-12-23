@@ -34,12 +34,16 @@ import { addrSources, raceFound } from "./discover.ts";
 import { addrScope, dialableForeignAddrs } from "./lookup.ts";
 import { toHex } from "./bytes.ts";
 import { tokenRefsOf } from "./access.ts";
-import { NAT_IDS, natMethods } from "./nat.ts";
+import { NAT_IDS, natMethods, socketMultiaddr } from "./nat.ts";
 import { createPunch, punchConn, punchMethods, punchTake } from "./punch.ts";
 import { relayMethods } from "./relay.ts";
 import { closeDhtRun, dhtRunStatus, type DhtRun, type DhtRunStatus } from "./dht-run.ts";
 import { dhtLookup } from "./dht-lookup.ts";
 import { dhtMeetConn, dhtMethods, startNodeDht, type DhtTest } from "./dht-node.ts";
+import { DHT_CHECKS } from "./dht-check.ts";
+import { createDhtJoin, DHT_CHECK_IDLE_MS, dhtJoin, dhtJoinMethod } from "./dht-join.ts";
+import { ipText } from "./dht-service.ts";
+import type { DhtNode } from "./dht-table.ts";
 import { startPortMap } from "./portmap.ts";
 import { monotonicNow } from "./clock.ts";
 import { startNetWatch } from "./netchange.ts";
@@ -309,6 +313,14 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const hello = (peer: PeerId) => ({ features, tokenRefs: tokenRefsOf(tokensFor(peer)), manifestHash: service.manifestHash });
 	// the own DHT (2.4), as soon as it runs; servers among the connected peers are start contacts
 	let dht: DhtRun | undefined;
+	// "verify": the contacts of the DHT show each other a token (2.3); `peek` and `dial` need the pool
+	const join = createDhtJoin({
+		authorizer: setup.authorizer,
+		run: () => dht,
+		peek: (peer) => poolPeek(mgr.pool, peer),
+		dial: (node, signal) => dialCheck(node, signal),
+	});
+	let dialCheck = (_node: DhtNode, _signal: AbortSignal): Promise<RpcConn> => Promise.reject(new Error("not started"));
 	const meet = (conn: RpcConn) => void (dht && dhtMeetConn(dht, conn));
 	const punch = createPunch({ hs: setup.handshake, hello, tokens: tokensFor, conns: () => [...admin.conns.keys()] });
 	const service = createService([
@@ -328,6 +340,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...(c.nat.punch && setup.listen.length > 0 ? punchMethods(punch) : []),
 		...holdMethods(holds),
 		...(c.dht.on ? dhtMethods(() => dht) : []),
+		...(c.dht.on && c.dht.verify ? [dhtJoinMethod(join)] : []),
 	]);
 	// all connections of the node in one pool (VM1); dial is set below
 	let find = (_peer: PeerId, _hints: Uint8Array[], _signal: AbortSignal, _how: DialHow): Promise<RpcConn> => Promise.reject(new Error("not started"));
@@ -432,10 +445,32 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// port mapping only for IPv4 (PLANUNG J4)
 		const ports = [...new Set(bound.filter((a) => !a.host.includes(":")).map((a) => a.port))];
 		const discovery: string[] = [];
+		const adopt = (sc: SecureConn, idleMs?: number) => {
+			const conn = serveRpc(sc, service, idleMs === undefined ? nodeCfg.rpc : { ...nodeCfg.rpc, idleTimeoutMs: idleMs });
+			if (conn.peer) void conn.done.then(countOwnConn(gate, conn.peer));
+			trackConn(admin, conn, "out");
+			managerAdd(mgr, conn);
+			netConn(conn);
+			// the manifest is needed anyway; the first message has gone out with `managerAdd` (VM21, 5.2)
+			remoteManifest(conn).catch(() => {});
+			syncSoon();
+			if (idleMs === undefined) meet(conn); // the other one is there for the DHT already
+			return conn;
+		};
+		// a check of the DHT: only this address, with attempts per IP of its own, so that contacts nobody
+		// knows cannot use up those of the application; closed again soon if nobody else uses it
+		const checkLimits = createDialLimits(DHT_CHECKS, c.limits.dialsPerIp, clock);
+		dialCheck = async (node, signal) => {
+			const peer = node.peerId;
+			const at = socketMultiaddr(ipText(node.ip), node.tcpPort!);
+			if (!ownConnAllowed(gate, peer) || !takeDialIp(checkLimits, at)) throw alligatorError("limit", "connection limit reached");
+			return adopt(await dialAttempt(at, { ...setup.handshake, remote: peer }, hello(peer), { tokensFor, proxy: setup.proxy })(signal), DHT_CHECK_IDLE_MS);
+		};
 		// own DHT (2.3, 2.4): with "dht": false no UDP socket
 		const run = (dht = await startNodeDht(c, id, bound, () => admin.reach.state, {
 			path,
 			announce: () => setup.lookup.announce,
+			verify: { join: (node, signal) => dhtJoin(join, node, signal), version: () => setup.authorizer.version },
 			...(opts.now ? { now: opts.now } : {}),
 			...(opts.random ? { random: opts.random } : {}),
 			...opts.dhtTest,
@@ -485,18 +520,6 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			stops.push(() => clearInterval(t));
 			discovery.push("pkarr");
 		}
-		const adopt = (sc: SecureConn) => {
-			const conn = serveRpc(sc, service, nodeCfg.rpc);
-			if (conn.peer) void conn.done.then(countOwnConn(gate, conn.peer));
-			trackConn(admin, conn, "out");
-			managerAdd(mgr, conn);
-			netConn(conn);
-			// the manifest is needed anyway; the first message has gone out with `managerAdd` (VM21, 5.2)
-			remoteManifest(conn).catch(() => {});
-			syncSoon();
-			meet(conn);
-			return conn;
-		};
 		const relay = (base: Uint8Array, r: PeerId, s: AbortSignal) => managerRelay(mgr, base, r, s);
 		const dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
 			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(peer), { tokensFor, relay, proxy: setup.proxy, ...(signal ? { signal } : {}) });

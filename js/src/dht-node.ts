@@ -1,8 +1,8 @@
 /**
  * The own DHT of a running node (SPEC 2.3, 2.4, 11.4, PLANUNG DH2, DH3, DH17, DH19): what `"dht"`
  * in node.json means for the UDP service in `dht-service.ts` (role, addresses, port, limits) and
- * for the loop in `dht-run.ts`, and the methods `node.dht.info` and `admin.dht.lookup`. Part of
- * `run.ts`. Same rules as go/dht_node.go and rust/src/dht_node.rs.
+ * for the loop in `dht-run.ts`, and the methods `node.dht.info` and `admin.dht.lookup`;
+ * `node.dht.join` is in `dht-join.ts`. Part of `run.ts`. Same rules as go/dht_node.go and rust/src/dht_node.rs.
  */
 import { dirname, join } from "node:path";
 import { ADMIN_DESCRIBE } from "./admin.ts";
@@ -13,6 +13,7 @@ import { dhtLookup } from "./dht-lookup.ts";
 import { dhtMeet, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
 import { dhtContactCount, dhtIsServer, dhtListenIps, ipText, startDht, type DhtServiceOptions } from "./dht-service.ts";
 import { DHT_BUCKET_SIZE } from "./dht-table.ts";
+import type { DhtVerifyOptions } from "./dht-verify.ts";
 import { alligatorError } from "./errors.ts";
 import { parsePeerId, type Identity, type PeerId } from "./identity.ts";
 import { listenMultiaddrs } from "./invites.ts";
@@ -22,8 +23,8 @@ import { ipBytes, localIps, netKey } from "./mdns.ts";
 import { tcpRemote } from "./nat.ts";
 import { callError, invokeName, remoteManifest, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
-/** Method IDs of the DHT; 91 is `node.dht.join` (PLANUNG DH14). */
-export const DHT_IDS = { info: 90, lookup: 92 } as const;
+/** Method IDs of the DHT; 91 only with `"verify"`. */
+export const DHT_IDS = { info: 90, join: 91, lookup: 92 } as const;
 export const DHT_INFO = "node.dht.info";
 /** Name of the file with the last contacts, next to node.json. */
 export const DHT_CACHE_FILE = "dht.cache";
@@ -48,11 +49,11 @@ export type DhtTest = Pick<DhtRunOptions, "tickMs"> & Pick<DhtServiceOptions, "t
  *   address; if that one is not available for UDP, any (`portTaken`).
  * - `auto` is server while the node is reachable from outside, with `"scope": "lan"` always. It
  *   keeps its port in both roles. Without a port it stays client.
+ * - `verify` counts only with `"verify": true`.
  */
-export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound: { host: string; port: number }[], reach: () => string, o: { path: string; announce: () => Uint8Array[]; now?: () => number; random?: () => number } & DhtTest): Promise<DhtRun | undefined> {
+export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound: { host: string; port: number }[], reach: () => string, o: { path: string; announce: () => Uint8Array[]; verify: DhtVerifyOptions; now?: () => number; random?: () => number } & DhtTest): Promise<DhtRun | undefined> {
 	const d = c.dht;
 	if (!d.on) return undefined;
-	if (d.verify) throw alligatorError("config", 'DHT: "dht.verify" is not available yet; without it the node would take contacts that have shown no token');
 	const port = d.mode === "client" ? 0 : (d.port ?? bound[0]?.port ?? 0);
 	if (d.mode === "server" && port === 0) throw alligatorError("config", 'DHT: a server needs a UDP port: set "dht.port" or a TCP address in "listen"');
 	const always = d.mode === "server" || d.scope === "lan";
@@ -67,6 +68,7 @@ export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound:
 		scope: d.scope,
 		perSubnet: d.perSubnet,
 		paths: d.paths,
+		...(d.verify ? { verify: o.verify } : {}),
 		limits: { requestsPerIp: c.limits.dhtRequestsPerIp, storesPerIp: c.limits.dhtStoresPerIp, entries: c.limits.dhtEntries },
 		...(o.now ? { now: o.now } : {}),
 		...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}),

@@ -6,14 +6,15 @@
  */
 import { lookup as dnsLookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { equalBytes } from "./bytes.ts";
+import { equalBytes, toHex } from "./bytes.ts";
 import { dhtBootstrapTarget, type DhtBootstrap } from "./config-dht.ts";
 import { type DhtCached, dhtCacheMerge, loadDhtCache, saveDhtCache } from "./dht-cache.ts";
 import { createDhtEntry, dhtTarget } from "./dht-entry.ts";
 import { dhtFind } from "./dht-lookup.ts";
 import { dhtRetryMs, dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule } from "./dht-schedule.ts";
 import { dhtBucketTarget } from "./dht-search.ts";
-import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtIsServer, dhtKeep, dhtStatus, type DhtAddress, type DhtService } from "./dht-service.ts";
+import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtIsServer, dhtKeep, dhtReach, dhtStatus, type DhtAddress, type DhtService } from "./dht-service.ts";
+import { dhtPrune, dhtRenew } from "./dht-verify.ts";
 import type { PeerId } from "./identity.ts";
 import { OWN_RECORD_TTL_S } from "./lookup.ts";
 import { ipBytes } from "./mdns.ts";
@@ -128,6 +129,8 @@ export type DhtRunStatus = {
 	mode: "server" | "client";
 	state: DhtState;
 	contacts: number;
+	/** Contacts that have shown a token; null without `"verify"`. */
+	verified: number | null;
 	/** Entries for others. */
 	stored: number;
 	/** Servers that took the last own entry. */
@@ -138,7 +141,7 @@ export type DhtRunStatus = {
 
 export function dhtRunStatus(r: DhtRun): DhtRunStatus {
 	const s = dhtStatus(r.service);
-	return { mode: s.server ? "server" : "client", state: r.state, contacts: s.contacts, stored: s.stored, published: r.published, inbound: s.inbound };
+	return { mode: s.server ? "server" : "client", state: r.state, contacts: s.contacts, verified: s.verified, stored: s.stored, published: r.published, inbound: s.inbound };
 }
 
 /** Forgets the contact with this peer ID, in the table and in `dht.cache` (14.4). True if there was one. */
@@ -158,7 +161,7 @@ export function dhtKnownPeer(r: DhtRun, peer: PeerId): { ip: Uint8Array; port: n
 
 /** A server that a connected peer has named (`node.dht.info`): asked at once. */
 export async function dhtMeet(r: DhtRun, to: DhtAddress): Promise<void> {
-	await dhtAsk(r.service, to, { kind: "ping" }).catch(() => {});
+	await dhtReach(r.service, to);
 	if (r.state !== "ready") dhtWake(r);
 }
 
@@ -167,6 +170,7 @@ async function tick(r: DhtRun): Promise<void> {
 	const server = dhtIsServer(s);
 	const turned = server && !r.server; // others learn of a new server by its requests
 	r.server = server;
+	dhtPrune(s);
 	if (dhtContactCount(s) === 0) {
 		if (r.state === "ready") {
 			r.state = "alone";
@@ -190,7 +194,8 @@ async function tick(r: DhtRun): Promise<void> {
 	}
 	await publish(r);
 	await refresh(r);
-	if (s.clock() - r.saved >= DHT_CACHE_MS) save(r);
+	dhtRenew(s);
+	if (dropEnded(r) || s.clock() - r.saved >= DHT_CACHE_MS) save(r);
 }
 
 const random = (r: DhtRun) => (r.options.random ?? Math.random)();
@@ -213,8 +218,8 @@ async function askStart(r: DhtRun): Promise<void> {
 	let answers = 0;
 	const worker = async () => {
 		for (let to = list.shift(); to && answers < DHT_START_CONTACTS && !r.service.closed; to = list.shift()) {
-			const a = await dhtAsk(r.service, to, { kind: "ping" }).catch(() => undefined);
-			if (a && !equalBytes(a.peerId, own)) answers++; // a name may lead to the node itself
+			const peer = await dhtReach(r.service, to);
+			if (peer && !equalBytes(peer, own)) answers++; // a name may lead to the node itself
 		}
 	};
 	await Promise.all(Array.from({ length: DHT_START_CONTACTS }, worker));
@@ -268,9 +273,21 @@ async function refresh(r: DhtRun): Promise<void> {
 const contacts = (r: DhtRun): DhtCached[] =>
 	r.service.table.buckets.flatMap((b) => b.contacts.map((c) => ({ peerId: c.node.peerId, ip: c.node.ip, port: c.node.port, seen: c.lastSeen })));
 
+/** With `verify`: whoever has no right any more is no start contact either. True: `dht.cache` had one of them. */
+function dropEnded(r: DhtRun): boolean {
+	const ended = r.service.verify?.ended;
+	if (!ended?.size) return false;
+	const keep = r.cached.filter((c) => !ended.has(toHex(c.peerId)));
+	const dropped = keep.length < r.cached.length;
+	r.cached = keep;
+	ended.clear();
+	return dropped;
+}
+
 function save(r: DhtRun): void {
 	if (r.service.closed) return;
 	r.saved = r.service.clock();
+	dropEnded(r);
 	r.cached = dhtCacheMerge(contacts(r), r.cached, r.service.now());
 	if (!r.options.cache) return;
 	try {
