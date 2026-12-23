@@ -687,3 +687,11 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `alligator node status` und die App zeigen Rolle und Kontakte. `interop/dht.ts` prüft 12 Knoten in
   drei Sprachen auf Loopback, auch über Mitternacht. Schutz mit Tokens und die Abnahme in Docker
   folgen (4d.5, 4d.6). SPEC 0.128.
+- Eigene DHT, Schutz (Schritt 4d.5), beides nur auf Wunsch: Mit `"dht": {"verify": true}` nimmt ein
+  Knoten nur Kontakte, die ihm über eine direkte Verbindung ein Token mit dem Recht `node.dht.join`
+  gezeigt haben. Wer keines hat, kommt in keine Tabelle, auch nicht über Antworten anderer; läuft ein
+  Token ab oder wird es widerrufen, ist der Kontakt draußen. Alle Server eines Netzes brauchen dafür
+  `verify` und ein Token, z. B. mit `alligator token issue <peer-id> --prefix node.dht.`. Mit
+  `"paths": 3` läuft jede Suche auf drei getrennten Pfaden, damit ein Angreifer nicht die ganze Suche
+  umlenkt. `alligator node status` und die App zeigen geprüfte Kontakte. Geprüft mit 12 Servern in drei
+  Sprachen und 12 Angreifern auf Loopback. Die Abnahme in Docker folgt (4d.6). SPEC 0.129.
