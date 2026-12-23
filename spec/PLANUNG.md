@@ -5519,12 +5519,19 @@ unter Linux.
 | PN11 | **Zweimal derselbe Knoten auf einem Rechner:** Der zweite Start scheitert am lokalen Transport (11.1, „Doppelstart“), unter Windows auch aus einem eigenen Ordner, meldete aber nur „Zugriff verweigert“. | Erledigt 2026-12-23: Alle drei Sprachen melden, dass der Knoten schon läuft und was ein zweiter Prozess mit demselben Schlüssel braucht (eigener Ordner und `"local": false`); Tests in allen drei, auch unter Linux gelaufen (TypeScript, Go). |
 | PN12 | **Zwei Aufrufer mit demselben Schlüssel:** Rufen zwei Prozesse mit derselben Peer-ID abwechselnd denselben Knoten auf, baut dieser immer die ältere Verbindung ab (5.2). Gemessen am 2026-12-23 in TypeScript, je 30 Aufrufe: mit eigenen Schlüsseln 30 und 30 gelungen, mit demselben Schlüssel 9 und 30; der Rest scheiterte an Wartezeit und `dialsPerIp`-Grenze. | Der gemeinsame Schlüssel (Variante A) nur für Services, die selbst nichts aufrufen; sonst Variante B mit eigenem Schlüssel je Instanz. Steht seit 2026-12-23 in der Kubernetes-Anleitung. |
 | PN13 | **`.gitignore` eines neuen Projekts:** Sie hielt Schlüssel, Tokens und die Ordner des Knotens heraus, aber keine `.env`-Dateien, TLS-Schlüssel, `dist/`, `bin/` und Dateien des Editors. | Erledigt 2026-12-23: Vorlage `cli/templates/gitignore` ergänzt; die Ordner stehen mit ganzem Pfad da, damit `src/bin/` oder ein eigener Ordner `tokens/` im Code bleibt. `.dockerignore` hält `.env` aus dem Image. Ein Test fragt Git selbst (`git check-ignore`). |
+| PN14 | **`alligator run` ist je Sprache verschieden:** Eigene Methoden lädt es nur für TypeScript mit `--module`; Rust und Go brauchen ein eigenes Programm. | Entschieden vom Nutzer 2026-12-23: `alligator run <service> [--network n]` baut und startet einen Service in allen drei Sprachen gleich, einmal und ohne Neustart bei Änderungen. `--module` fällt ganz weg (im Befehl, in `alligator/bin/node`, in der App und in den Anleitungen); veröffentlicht ist noch nichts. `alligator run node.json` startet weiter einen Knoten ohne eigene Methoden. Alles nach `--` geht unverändert an das Programm, hinter dem Pfad der `node.json` (`alligator run greeter -- --size 5`, ebenso `alligator dev greeter -- …` mit genau einem Service); Umgebungsvariablen erbt es wie bisher. Einen eigenen Startbefehl gibt es nicht: Das Programm lässt sich auch ohne `alligator` starten. |
 
 **Reihenfolge:** `new project`, `new network` und `new service` für alle drei Sprachen, dann
 `dev`, `allow`, `new app` und `types`. Die Vorlagen stecken
 im Befehl (`cli/templates/`); die CI legt je Sprache einen Service an, baut ihn und ruft ihn auf.
 Danach die Anleitungen für die Website („Erste Schritte“ mit `new`, mehrere Services, Docker,
 Kubernetes; Wunsch des Nutzers). `npm install alligator` geht erst nach der ersten Veröffentlichung.
+
+**Aufteilung der offenen Schritte (2026-12-23, Wunsch des Nutzers: so viel wie möglich parallel):**
+je Schritt eine eigene Sitzung mit eigenem Branch und eigener SPEC-Version, zusammengeführt wird
+nacheinander: Schritt 4 `allow` mit `peers` in `node.json` (0.112), Schritt 5 `new app` (0.113),
+Schritt 6 `types` (0.114), Schritt 7 `run` für alle Sprachen mit PN2, PN8, PN9 und PN14 (0.115),
+dazu die Übersetzungen der SPEC auf den Stand 0.111.
 
 **Vorschläge zu den offenen Fragen** (der Nutzer kann jeden ändern):
 
