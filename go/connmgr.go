@@ -10,7 +10,9 @@ package alligator
 // answers with a *BackoffError without network traffic until then, unless there are new
 // hints (4f.4, VM8). Kept peers (4f.5, VM9, VM10; connmgr_keep.go) are set up at once, held
 // with node.conn.hold and set up again after a loss: after 1 s ±20 %, after $goaway at once,
-// after a failure when the waiting time is over.
+// after a failure when the waiting time is over. Over a relay the initiator starts hole
+// punching by itself (4f.6, VM7; connmgr_punch.go); after a failure it waits 30 min, doubled
+// up to 24 h (punch_wait.go).
 //
 // Same in TS (connmgr.ts) and Rust (connmgr.rs).
 
@@ -31,6 +33,9 @@ const (
 	PeerDirect = "direct"
 	// PeerRelayed: the preferred connection to the peer goes over a relay (13.3).
 	PeerRelayed = "relayed"
+	// PeerPunching: the preferred connection goes over a relay and this node is trying a
+	// direct one by hole punching (13.4, PLANUNG VM7).
+	PeerPunching = "punching"
 	// PeerBackoff: no usable connection; a dial to the peer failed, and the next one waits
 	// until its waiting time is over (13.1).
 	PeerBackoff = "backoff"
@@ -91,6 +96,17 @@ type manager struct {
 	kmu       sync.Mutex
 	keep      map[PeerID]*kept
 	keepOrder []*kept
+
+	// punch: hole punching over a relayed connection (HolePunch); nil without
+	// "nat": {"punch": true} and "connect": {"punch": true} (VM7)
+	punch func(ctx context.Context, relayed *RPCConn) (*RPCConn, error)
+	// pmu locks the rest, after all other locks: waiting times of hole punching per peer
+	// after failures, the running ones and the timers of kept peers for the next one
+	pmu         sync.Mutex
+	punchWaits  map[PeerID]PunchWait
+	punching    map[PeerID]context.CancelFunc
+	punchTimers map[PeerID]*time.Timer
+	punchClosed bool
 }
 
 // backoffEntry is the waiting time of a peer (VM8): failures in a row, until when, and what
@@ -112,12 +128,15 @@ type managerOptions struct {
 	seqOf  func(PeerID) (uint64, bool)
 	// noSearch: "connect": false, only the application's hints (VM19)
 	noSearch bool
+	// punch: hole punching by itself over a relay (VM7); nil = off
+	punch func(ctx context.Context, relayed *RPCConn) (*RPCConn, error)
 }
 
 func newManager(self PeerID, dial func(context.Context, PeerID, [][]byte, bool) (*RPCConn, error), o managerOptions) *manager {
 	noDial := func(context.Context, PeerID) (*RPCConn, error) { return nil, ErrNoAddress }
 	m := &manager{pool: NewPool(self, noDial, 0), dial: dial, onPeer: o.onPeer, states: map[PeerID]string{}, outer: map[*RPCConn]*outerConn{},
-		backoff: map[PeerID]*backoffEntry{}, now: o.now, random: o.random, seqOf: o.seqOf, search: !o.noSearch, keep: map[PeerID]*kept{}}
+		backoff: map[PeerID]*backoffEntry{}, now: o.now, random: o.random, seqOf: o.seqOf, search: !o.noSearch, keep: map[PeerID]*kept{},
+		punch: o.punch, punchWaits: map[PeerID]PunchWait{}, punching: map[PeerID]context.CancelFunc{}, punchTimers: map[PeerID]*time.Timer{}}
 	if m.now == nil {
 		m.now = time.Now
 	}
@@ -192,10 +211,16 @@ func peerState(m *manager, peer PeerID) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if best := preferred(p, p.conns[string(peer)]); best != nil {
-		if RelayedConn(best) {
-			return PeerRelayed
+		if !RelayedConn(best) {
+			return PeerDirect
 		}
-		return PeerDirect
+		m.pmu.Lock()
+		_, punching := m.punching[peer]
+		m.pmu.Unlock()
+		if punching {
+			return PeerPunching
+		}
+		return PeerRelayed
 	}
 	if _, ok := p.dialing[string(peer)]; ok {
 		return PeerConnecting
@@ -252,6 +277,9 @@ func managerAdd(m *manager, c *RPCConn) {
 		<-RPCDone(c)
 		report(m, peer)
 	}()
+	if RelayedConn(c) {
+		go autoPunch(m, peer)
+	}
 }
 
 // managerConnect: the preferred connection to peer; an open one at once, otherwise it waits
@@ -412,6 +440,15 @@ func managerClose(m *manager) {
 		}
 	}
 	m.kmu.Unlock()
+	m.pmu.Lock()
+	m.punchClosed = true
+	for _, t := range m.punchTimers {
+		t.Stop()
+	}
+	for _, stop := range m.punching {
+		stop()
+	}
+	m.pmu.Unlock()
 	all := PoolAll(p)
 	for _, c := range all {
 		GoawayRPC(c, GoawayEnd, 0, CloseNodeWait)

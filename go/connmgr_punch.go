@@ -1,0 +1,114 @@
+package alligator
+
+// Hole punching by the connection manager (step 4f.6, PLANUNG VM7): over a relay the
+// initiator tries a direct connection by itself; the pool then prefers it and drains the
+// relayed one ($goaway 4). After a failure it waits 30 min, doubled up to 24 h
+// (punch_wait.go). Part of connmgr.go.
+//
+// Same in TS (connmgr.ts) and Rust (connmgr.rs).
+
+import (
+	"context"
+	"time"
+)
+
+// autoPunch starts hole punching to peer by itself (VM7) when the preferred connection runs
+// over a relay, this node is its initiator (only A starts, 13.4), punching is on and the
+// other side offers node.nat.punch, and no waiting time runs. Success: the direct connection
+// is preferred and the relayed one goes away. Failure: 30 min, doubled up to 24 h; a kept
+// peer then tries again by itself, others at their next relayed connection.
+func autoPunch(m *manager, peer PeerID) {
+	if m.punch == nil {
+		return
+	}
+	p := m.pool
+	p.mu.Lock()
+	closed := p.closed
+	best := preferred(p, p.conns[string(peer)])
+	p.mu.Unlock()
+	if closed || best == nil || !RelayedConn(best) || !best.SC.Initiator {
+		return
+	}
+	m.pmu.Lock()
+	if _, running := m.punching[peer]; running || m.punchClosed || !PunchAllowed(m.punchWaits, peer, m.now()) {
+		m.pmu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.punching[peer] = cancel
+	m.pmu.Unlock()
+	report(m, peer)
+	go func() {
+		defer func() {
+			m.pmu.Lock()
+			delete(m.punching, peer)
+			m.pmu.Unlock()
+			cancel()
+			report(m, peer)
+		}()
+		ms, err := RemoteManifest(ctx, best)
+		if err == nil && !offersMethod(ms, "node.nat.punch") {
+			return // not offered: no failure
+		}
+		if err == nil {
+			_, err = m.punch(ctx, best)
+		}
+		p.mu.Lock()
+		closed := p.closed
+		p.mu.Unlock()
+		kept := managerKept(m, peer)
+		m.pmu.Lock()
+		defer m.pmu.Unlock()
+		if err == nil {
+			PunchSucceeded(m.punchWaits, peer)
+			return
+		}
+		if ctx.Err() != nil || closed || m.punchClosed || Closed(best) {
+			return
+		}
+		delay := PunchFailed(m.punchWaits, peer, m.now())
+		// a kept peer that stays relayed tries again by itself once the waiting time is over
+		if kept {
+			if t := m.punchTimers[peer]; t != nil {
+				t.Stop()
+			}
+			var t *time.Timer
+			t = time.AfterFunc(delay, func() {
+				m.pmu.Lock()
+				if m.punchTimers[peer] == t {
+					delete(m.punchTimers, peer)
+				}
+				m.pmu.Unlock()
+				autoPunch(m, peer)
+			})
+			m.punchTimers[peer] = t
+		}
+	}()
+}
+
+// offersMethod: does the manifest list a method by this name?
+func offersMethod(ms []Method, name string) bool {
+	for _, x := range ms {
+		if x.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// managerNetChanged: the node's addresses changed (VM14); waiting times of hole punching end
+// and relayed connections try again at once.
+func managerNetChanged(m *manager) {
+	m.pmu.Lock()
+	PunchNetChanged(m.punchWaits)
+	for _, t := range m.punchTimers {
+		t.Stop()
+	}
+	clear(m.punchTimers)
+	m.pmu.Unlock()
+	for _, c := range PoolAll(m.pool) {
+		if c.Peer != "" && RelayedConn(c) {
+			autoPunch(m, c.Peer)
+		}
+	}
+}

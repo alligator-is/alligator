@@ -209,7 +209,8 @@ func TestHolePunchGivesADirectConnection(t *testing.T) {
 	relayAddr := "/ip4/127.0.0.1/tcp/" + r.Addresses[0][strings.LastIndex(r.Addresses[0], ":")+1:] + "/alg-relay/" + r.Peer
 	b := heldNode(t, `, "relay": {"use": ["`+relayAddr+`"]}`, 31, `right("node.relay.reserve"); right("node.relay.accept");`)
 	code := `right("node.relay.connect"); right("echo");`
-	a := heldNode(t, "", 32, code)
+	// hole punching by hand here (HolePunch), not by the manager (VM7)
+	a := heldNode(t, `, "connect": {"punch": false}`, 32, code)
 	// A dials as a node, with its own tokens from held/ (D4)
 	ra, _ := ParseMultiaddr(relayAddr)
 	var relayed *RPCConn

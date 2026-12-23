@@ -228,8 +228,9 @@ type NodeConfigFile struct {
 	// blinded ID, Ask searches peers with it. In node.json true (both), false or an object;
 	// missing entries are false, the default is off.
 	MDNS MDNSConfig `json:"mdns"`
-	// Connect: the connection manager (PLANUNG VM4, VM9, VM19): Pkarr looks at the relays in
-	// pkarr, Lookup asks connected peers with $lookup, Keep lists the peers held all the time.
+	// Connect: the connection manager (PLANUNG VM4, VM7, VM9, VM19): Pkarr looks at the relays
+	// in pkarr, Lookup asks connected peers with $lookup, Punch starts hole punching by itself
+	// over a relay (only with "nat": {"punch": true}), Keep lists the peers held all the time.
 	// In node.json true, false or an object; missing entries have their default. false (Off,
 	// kept as false): the manager searches nothing and dials only the application's hints.
 	Connect ConnectConfig `json:"connect"`
@@ -357,12 +358,14 @@ type MDNSConfig struct {
 }
 
 // ConnectConfig is "connect" in node.json (PLANUNG 71, configuration): sources of the
-// connection manager and the kept peers (VM9), each a peer ID in text form (11.2) or a ticket
-// alg1… (2). Off is "connect": false (VM19): no source, no kept peer; checked it stays false.
+// connection manager, automatic hole punching (Punch, VM7; only with "nat": {"punch": true})
+// and the kept peers (VM9), each a peer ID in text form (11.2) or a ticket alg1… (2). Off is
+// "connect": false (VM19): no source, no kept peer; checked it stays false.
 type ConnectConfig struct {
 	Off    bool
 	Pkarr  bool
 	Lookup bool
+	Punch  bool
 	Keep   []string
 }
 
@@ -378,8 +381,9 @@ func (c ConnectConfig) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
 		Pkarr  bool     `json:"pkarr"`
 		Lookup bool     `json:"lookup"`
+		Punch  bool     `json:"punch"`
 		Keep   []string `json:"keep"`
-	}{c.Pkarr, c.Lookup, keep})
+	}{c.Pkarr, c.Lookup, c.Punch, keep})
 }
 
 // MaxKeep: at most this many kept peers (PLANUNG VM9).

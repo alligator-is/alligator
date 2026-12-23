@@ -1,0 +1,57 @@
+package alligator
+
+// Waiting time of the automatic hole punching per peer (PLANUNG VM7, VM-F6, step 4f.6):
+// after a failed hole punching (3 attempts) 30 min, doubled after each further failure up to
+// 24 h. Back to 30 min after a network change (then a new attempt at once) and once it has
+// worked with this peer. No detection of the NAT type: behind a symmetric NAT a node tries it
+// about once a day per peer after the first day.
+//
+// Same in TS (punch-wait.ts) and Rust (punch_wait.rs).
+
+import "time"
+
+const (
+	// PunchWaitMin: the waiting time after the first failure.
+	PunchWaitMin = 30 * time.Minute
+	// PunchWaitMax: the waiting time grows up to this.
+	PunchWaitMax = 24 * time.Hour
+)
+
+// PunchWait is a peer's failed hole punchings in a row and until when the next one waits.
+type PunchWait struct {
+	Failures int
+	Until    time.Time
+}
+
+// PunchWaitDelay is the waiting time after the failures-th failure in a row: 30 min, 1 h,
+// 2 h … 24 h.
+func PunchWaitDelay(failures int) time.Duration {
+	n := min(max(failures, 1)-1, 10) // 2^10 · 30 min is well beyond 24 h, without overflow
+	return min(PunchWaitMin<<n, PunchWaitMax)
+}
+
+// PunchAllowed: may the node punch to the peer now? (Not punchAllowed in punch.go, which
+// checks a candidate address.)
+func PunchAllowed(waits map[PeerID]PunchWait, peer PeerID, now time.Time) bool {
+	w, ok := waits[peer]
+	return !ok || !now.Before(w.Until)
+}
+
+// PunchFailed records a failed hole punching and returns the next waiting time.
+func PunchFailed(waits map[PeerID]PunchWait, peer PeerID, now time.Time) time.Duration {
+	failures := waits[peer].Failures + 1
+	delay := PunchWaitDelay(failures)
+	waits[peer] = PunchWait{Failures: failures, Until: now.Add(delay)}
+	return delay
+}
+
+// PunchSucceeded: hole punching worked with the peer, the next failure waits 30 min again.
+func PunchSucceeded(waits map[PeerID]PunchWait, peer PeerID) {
+	delete(waits, peer)
+}
+
+// PunchNetChanged: a network change (VM14) ends all waiting times, the next failure waits
+// 30 min again.
+func PunchNetChanged(waits map[PeerID]PunchWait) {
+	clear(waits)
+}

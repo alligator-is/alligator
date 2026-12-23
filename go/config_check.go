@@ -439,11 +439,13 @@ func parseMDNS(v any, present bool, add func(path, code, msg string)) MDNSConfig
 	return m
 }
 
-// parseConnect reads "connect" (PLANUNG 71; punch follows in 4f.6): true, false or an
-// object; missing entries have their default (like nat). false stays false: the manager is
-// off (VM19).
+// ConnectKeys are the parts of "connect" (PLANUNG 71).
+var ConnectKeys = []string{"pkarr", "lookup", "punch", "keep"}
+
+// parseConnect reads "connect" (PLANUNG 71): true, false or an object; missing entries have
+// their default (like nat). false stays false: the manager is off (VM19).
 func parseConnect(v any, present bool, add func(path, code, msg string)) ConnectConfig {
-	c := ConnectConfig{Pkarr: true, Lookup: true, Keep: []string{}}
+	c := ConnectConfig{Pkarr: true, Lookup: true, Punch: true, Keep: []string{}}
 	if !present {
 		return c
 	}
@@ -458,14 +460,16 @@ func parseConnect(v any, present bool, add func(path, code, msg string)) Connect
 			switch {
 			case k == "keep":
 				c.Keep = keepList(y, add)
-			case k != "pkarr" && k != "lookup":
+			case !slices.Contains(ConnectKeys, k):
 				add("connect."+k, "unknown", "unknown key \""+k+"\"")
 			case !ok:
 				add("connect."+k, "type", "\"connect."+k+"\" must be true or false")
 			case k == "pkarr":
 				c.Pkarr = b
-			default:
+			case k == "lookup":
 				c.Lookup = b
+			default:
+				c.Punch = b
 			}
 		}
 	default:
