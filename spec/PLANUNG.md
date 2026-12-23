@@ -5194,6 +5194,27 @@ anpassen, die alten Tokens widerrufen.
 **Zeitpunkt:** erst, wenn ein Wechsel des Verfahrens absehbar ist, spätestens vor 2030 (Entwurf
 NIST IR 8547: Ed25519 und X25519 ab 2030 veraltet).
 
+### QU1 QUIC ohne doppelte Verschlüsselung (Vorschlag für Phase 7, 2026-12-23)
+
+Frage des Nutzers. QUIC schreibt TLS 1.3 vor; mit Noise darin wäre jedes Byte zweimal
+verschlüsselt. Schwerer wiegt: Eine Noise-Sitzung zählt ihre Nachrichten der Reihe nach, sie
+passt also nur auf einen Stream, und der Vorteil von QUIC (ein verlorenes Paket hält nur einen
+Aufruf auf) wäre weg.
+
+| Weg | Bewertung |
+|---|---|
+| (a) **Noise statt TLS** in QUIC (nQUIC, 2019) | Technisch möglich, aber nicht in allen drei Sprachen: Rust (`quinn`) lässt den Handshake austauschen, die Pakete dafür sind Vorabversionen oder alt; in Go und Node.js ist TLS fest eingebaut; Browser (WebTransport) verlangen TLS. |
+| (b) **Noise nur für den Handshake**, danach verschlüsselt QUIC allein | **Vorschlag.** Der erste Stream trägt den Handshake aus SPEC 4 samt HELLO; in seinen Prologue geht ein Wert aus der TLS-Sitzung ein (Exporter, RFC 8446 7.5). Damit gilt die geprüfte Peer-ID für genau diese TLS-Verbindung, ein Angreifer in der Mitte fällt auf. Danach laufen die Frames ohne Noise, jeder Aufruf auf eigenem Stream. |
+| (c) Beides behalten | Einfachster Bau, doppelte Arbeit, nur ein Stream. |
+
+- Profil `pq`: Vertraulichkeit käme dann allein aus TLS. Es MUSS dort den hybriden Austausch
+  `X25519MLKEM768` verwenden, sonst wird die Verbindung abgelehnt; die Authentisierung mit ML-KEM
+  bleibt im Noise-Handshake.
+- Vor dem Bau prüfen: Exporter in Browsern (`exportKeyingMaterial` bisher in Firefox belegt;
+  sonst den Hash des Zertifikats in den Prologue), Stand von `node:quic` (Ende 2026 noch
+  experimentell), Padding (SPEC 5.3) ohne Noise-Rahmen, und ob die Zertifikate etwas über den
+  Knoten verraten (Wegwerf-Schlüssel, kein Name).
+
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
 | Nr. | Punkt | Vorschlag |
