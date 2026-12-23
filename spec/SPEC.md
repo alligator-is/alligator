@@ -18,7 +18,7 @@ Bausteine:
 | Metadaten     | Padding-Stufen und Deck-Traffic (Abschnitt 5.3), verdeckte IDs in der Discovery |
 | Schema        | CDDL (RFC 8610), siehe Anhang C; Argument-Schemas der Methoden in `$describe` (7.2) |
 | Verwaltung    | Admin-API, Token-Textformat, Schlüsseldatei des Roots (Abschnitt 11) |
-| Verbindungen  | Verbindungsmanager, Erreichbarkeit, Relay, Hole Punching, Lastverteilung; ohne libp2p (Abschnitt 13) |
+| Verbindungen  | Verbindungsmanager, Erreichbarkeit, Relay, Hole Punching, Lastverteilung (Abschnitt 13) |
 | Datenschutz   | Voreinstellungen, Speicherfristen, pseudonyme Logs, Auskunft und Löschung (Abschnitt 14) |
 | Workflows     | optional, noch offen: Funktionen als Graph verbinden und als neue Methode anbieten (Abschnitt 12) |
 | Sicherheit    | Bedrohungsmodell, Grenzen und Post-Quanten-Schutz in Abschnitt 9 |
@@ -490,10 +490,9 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
      - **Signatur** wie BEP44: Ed25519 des Peers über
        `"3:seqi" ‖ t ‖ "e1:v" ‖ länge ‖ ":" ‖ paket` (Zahlen dezimal), `t` = Unix-Zeit in
        Mikrosekunden.
-     - **Relays nur selbst betrieben** (entschieden 2026-12-21): Die Mainline-DHT von
-       BitTorrent und öffentliche pkarr-Relays werden **nicht** genutzt. Ein Relay des
-       eigenen Netzes speichert die Einträge selbst und schreibt sie in keine DHT. Für die
-       weltweite Suche ist die eigene DHT vorgesehen (Phase 4d, A.2).
+     - **Relays nur selbst betrieben** (entschieden 2026-12-21): Ein Relay gehört zum
+       eigenen Netz, speichert die Einträge selbst und gibt sie an keinen anderen Dienst
+       weiter. Für die weltweite Suche ist die eigene DHT vorgesehen (Phase 4d, A.2).
      - **Relay** (HTTP wie bei pkarr): `PUT /<z32>` mit
        `signatur (64) ‖ uint64be(t) ‖ paket`, Antwort 2xx (409: älter als bekannt);
        `GET /<z32>` gibt dieselbe Nutzlast oder 404. Die Relays stehen in `pkarr` (11.4).
@@ -1648,9 +1647,7 @@ deny if true;
   Erreicht die Auswertung eines Tokens eine Grenze, gewährt es für diesen Aufruf keine
   Rechte.
 
-**Roots mit Bereich**: 8.12. Die frühere Form `{"id", "groups"}` mit lokalen Facts
-`allowed_group` (0.82 bis 0.95) gilt nicht mehr: Ein beschränkter Root konnte
-`allowed_group` selbst in den Authority-Block seines Tokens schreiben (PLANUNG ZB1).
+**Roots mit Bereich**: 8.12.
 
 ### 8.6 Einschränkung durch den Holder (Attenuation)
 
@@ -1927,8 +1924,7 @@ Einladungs-Root und die Roots eigener Geräte, 2) vereinheitlicht (PLANUNG ZB1).
   oder `{"id": root-id, "scope": {"prefixes": [* name], "groups": [* name]}}`. Ein Objekt
   ohne `scope` (oder mit `null`) heißt ohne Bereich. In der geprüften Konfiguration
   (`admin.config.get`, Zurückschreiben) steht ein Root ohne Bereich immer als Text, einer
-  mit Bereich immer als Objekt mit beiden Listen. Die frühere Form `{"id", "groups"}`
-  (0.82 bis 0.95) ist ein Fehler (`unknown` für `groups`).
+  mit Bereich immer als Objekt mit beiden Listen.
 - **Positivliste**: `prefixes` sind Methoden-Präfixe wie bei `right_prefix` (`""` = alle
   Methoden); sie begrenzen nur die **direkten** Rechte aus `right` und `right_prefix`.
   `groups` sind ganze Gruppennamen: Nur diese Mitgliedschaften dürfen die Tokens des Roots
@@ -2273,11 +2269,9 @@ enden mit der App. Seit 0.59 gibt es sie als Installer mit signierten Updates (1
 Ein Ticket aus `node.json` nimmt ohne angegebene Adressen die Listen-Adressen außer
 `0.0.0.0`, `::` und Port 0 (den wählt erst das System beim Lauschen).
 `root`, `token`, `ticket` und `release` (Updates signieren, 11.5) laufen offline mit dem
-Root-Schlüssel, `node …` spricht mit
-laufenden Knoten (bis 0.51 hieß das Werkzeug `alligator-admin`, bis 0.52 war es in
-TypeScript). Dieser Abschnitt legt fest, was jede
-Knoten-Implementierung dafür anbieten MUSS, damit ein Admin Knoten in JS, Go und Rust
-gleich verwalten kann.
+Root-Schlüssel, `node …` spricht mit laufenden Knoten. Dieser Abschnitt legt fest, was
+jede Knoten-Implementierung dafür anbieten MUSS, damit ein Admin Knoten in JS, Go und
+Rust gleich verwalten kann.
 
 Die Befehlszeile erreicht einen laufenden Knoten über die Admin-API (`alligator
 node …`, informativ):
@@ -2861,7 +2855,7 @@ cel     = tstr                             ; Ausdruck in CEL
 ## 13. Verbindungsaufbau, NAT-Traversal und Lastverteilung
 
 Diese Bausteine setzen auf dem Protokoll auf: Aufrufe, Streams, Tokens und
-Adress-Records. Sie brauchen keine neuen Frame-Typen. libp2p wird nicht verwendet.
+Adress-Records. Sie brauchen keine neuen Frame-Typen.
 
 ### 13.1 Verbindungsmanager
 
@@ -3639,7 +3633,6 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 | Punkt | Vorschlag |
 |---|---|
 | Transport | **entschieden (0.87):** TCP und lokaler Transport, dazu WebSocket (3.1; TLS nur, wo nötig); QUIC später |
-| libp2p | **entschieden (0.7):** wird nicht verwendet. Multiaddr und Noise sind eigenständige Standards und bleiben. |
 | Datenschutz | **entschieden (0.9):** Voreinstellungen, Fristen, pseudonyme Logs, Auskunft und Löschung (Abschnitt 14) |
 | Relay, NAT-Traversal, Lastverteilung | **entschieden (0.8):** eigene Bausteine von Alligator v2 (Abschnitt 13) |
 | Lastverteilung nach Ausstattung | **entschieden (0.10):** CPU, GPU, Arbeitsspeicher und Netz mit `must`/`should`/`important` und gemessener Dauer (13.5) |
@@ -3680,7 +3673,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Verbindungsmanager (13.1) und Lastverteilung (13.5).
    Davor der **gemeinsame Befehl `alligator`** (✅ 0.52, in Rust ✅ 0.53):
    `alligator run [node.json]` startet einen Knoten in Rust, Node.js oder Go (`--engine`),
-   `alligator root|token|ticket|node …` verwaltet ihn (früher `alligator-admin`);
+   `alligator root|token|ticket|node …` verwaltet ihn;
    Offline-Befehle mit Root-Schlüssel und Befehle an laufende Knoten bleiben getrennte
    Unterbefehle. Danach die **Lebendigkeit in drei Ebenen** (✅ 0.70)
    (4: Keepalive je Transport, Fristen pro Aufruf mit `ERROR 504`, `$ping` nur bei
@@ -3717,24 +3710,20 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 
 ### A.3 Bibliotheken
 
-Bereits geprüft (in einer früheren Session ausprobiert):
+Geprüft:
 
 - JS `@noble/curves` 2.x: `ed25519.utils.toMontgomery(pub)` und
   `ed25519.utils.toMontgomerySecret(seed)` liefern zueinander passende X25519-Schlüssel.
 - JS `@noble/hashes` (`blake2s`, `hmac`) und `@noble/ciphers` (`chacha20poly1305`)
   genügen für eine eigene Noise-Implementierung.
-- JS `cbor-x` mit `new Encoder({ useRecords: false, tagUint8Array: false })`:
-  `[1,5,3,["hi"]]` wird zu 8 Byte (`8401050381626869`), `Uint8Array` als reines bstr
-  ohne Tag 64. `decodeMultiple()` liest CBOR-Sequenzen. (Nicht verwendet: Keine der
-  CBOR-Bibliotheken setzt 5.4 genau um; jede Sprache hat einen eigenen kleinen Codec.)
 
-Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht ausprobiert):
+Verwendet (mit „später“ und für Workflows: nur vorgesehen):
 
 | Zweck | Go | Rust | JS |
 |---|---|---|---|
 | Noise | `github.com/flynn/noise` **v1.1.0** (IK, BLAKE2s; kein HFS; Hauptzweig markiert `DH25519` als veraltet) | `snow` (Split-Schlüssel über `dangerously_get_raw_split()`) | eigene Implementierung mit noble |
 | CBOR | **eigener Codec nach 5.4** (Gegenprobe im Test mit `github.com/fxamacker/cbor/v2`) | eigener Codec nach 5.4 | eigener Codec nach 5.4 |
-| Ed25519 → X25519 | `filippo.io/edwards25519` **≥ v1.1.1** (`BytesMontgomery`; ältere Versionen: CVE-2026-26958) | `ed25519-dalek` 2.x (`to_montgomery`, `is_weak`) | `@noble/curves` |
+| Ed25519 → X25519 | `filippo.io/edwards25519` **≥ v1.1.1** (`BytesMontgomery`; ältere Versionen: CVE-2026-26958) | `ed25519-dalek` 3.x (`to_montgomery`) | `@noble/curves` |
 | BLAKE2s | `golang.org/x/crypto/blake2s` | `blake2` | `@noble/hashes` |
 | Multiaddr | **eigene Teilmenge nach 2** (keine Bibliothek, entschieden 2026-12-21) | eigene Teilmenge nach 2 | eigene Teilmenge nach 2 |
 | mDNS | **eigene Umsetzung nach 2** (keine Bibliothek, entschieden 2026-12-21) | eigene Umsetzung; `socket2` für `SO_REUSEADDR` (schon über `tokio` im Lockfile) | eigene Umsetzung (`node:dgram`) |
@@ -3745,14 +3734,14 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
 | ML-DSA-65 (Roots) | `crypto/mldsa` (Standardbibliothek) | `ml-dsa` 0.1.3 (RustCrypto, ohne Standard-Features, mit `alloc`; `ExpandedSigningKey::from_seed(ξ)`, `sign_deterministic`, `verify_with_context`) | `@noble/post-quantum` (`ml_dsa65`; Kontext und deterministisches Signieren geprüft) |
 | CEL (Workflows) | `github.com/google/cel-go` | `cel-interpreter` | `cel-js` o. ä. (zu wählen) |
 | Argon2id, XChaCha20 (Root-Datei) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
-| Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp` (seit 0.76), `github.com/jackpal/go-nat-pmp` (später) | `igd-next` (seit 0.76) | `@achingbrain/nat-port-mapper` (eigenständig, nicht libp2p; seit 0.76) |
-| Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` (zu prüfen) |
+| Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp` (seit 0.76), `github.com/jackpal/go-nat-pmp` (später) | `igd-next` (seit 0.76) | `@achingbrain/nat-port-mapper` (seit 0.76) |
+| Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` |
 | WebSocket (3.1, seit 0.87) | **eigene Teilmenge** über `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **eigene Teilmenge** auf `tokio`; `sha1` 0.11 (RustCrypto, Familie von `sha2`), Base64 eigen | **eigene Teilmenge** über `node:http`/`node:net`, `node:crypto`; im Browser das eingebaute `WebSocket` |
-| TLS für `/tls/ws` (3.1, seit 0.87) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | `rustls` 0.23 (ohne Standard-Features, `ring`, `std`, `tls12`) mit `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (seit 0.91, PLANUNG WS.7); `ring` kommt über `rustls`; nicht `native-tls`, `aws-lc-rs` oder `webpki-roots`. `rustls` markiert den Anbieter `ring` seit 0.23.48 als veraltet, weil er im TLS keinen Post-Quanten-Schlüsseltausch hat; der Noise-Handshake darin hat ihn im Profil `pq` | `node:tls`; im Browser der Browser |
+| TLS für `/tls/ws` (3.1, seit 0.87) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | `rustls` 0.23 (ohne Standard-Features, `ring`, `std`, `tls12`) mit `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (seit 0.91, PLANUNG WS.7); `ring` kommt über `rustls`. `rustls` markiert den Anbieter `ring` seit 0.23.48 als veraltet, weil er im TLS keinen Post-Quanten-Schlüsseltausch hat; der Noise-Handshake darin hat ihn im Profil `pq` | `node:tls`; im Browser der Browser |
 | Root-Datei, QR-Code, Passphrase (Befehl `alligator`) | – | `argon2`, `chacha20poly1305`; QR-Code eigene Umsetzung (`qr.rs`); verdeckte Eingabe über die Konsole des Systems, ohne weitere Kiste | – |
 | Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13, Feature `tray-icon` für das Symbol im Infobereich; `@tauri-apps/api`, `@tauri-apps/cli`; `tauri-plugin-dialog` 2.9 für die Auswahl von Ordnern und Dateien, nur aus dem Rust-Teil aufgerufen); Installer mit NSIS 3.13 über den Tauri-Bundler (lädt NSIS beim ersten Bauen); Updates, Autostart und Job-Objekt eigene Umsetzung ohne weitere Kisten | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
 | Bedienelemente der Oberfläche | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |
-| Editor (Datalog, `node.json`, Argumente) | – | – | Monaco (`monaco-editor` 0.58.0, ohne `@monaco-editor/react`), erst beim Öffnen geladen, nur Editor und JSON; im Installer lokal, ohne Netz. `dompurify` per `overrides` auf 3.5.2 (die mitgelieferte 3.4.17 hat GHSA-qm7q-q8h9-jg8q) |
+| Editor (Datalog, `node.json`, Argumente) | – | – | Monaco (`monaco-editor` 0.58.0), erst beim Öffnen geladen, nur Editor und JSON; im Installer lokal, ohne Netz. `dompurify` per `overrides` auf 3.5.2 (die mitgelieferte 3.4.17 hat GHSA-qm7q-q8h9-jg8q) |
 | Graph-Editor (Oberfläche) | – | – | React Flow (`@xyflow/react`), nur wenn Workflows beschlossen werden |
 
 ### A.4 Messmethode
@@ -3767,8 +3756,7 @@ Vorgesehen (Stand der Bibliotheken recherchiert am 2026-12-20, noch nicht auspro
   4. 60 s Leerlauf.
 - Eine Test-API mit etwa 15 Methoden (mit `desc`, `usage` usw.), damit Manifest und
   `$describe` realistisch groß sind.
-- Gemessen wird nur Alligator v2 selbst. Eine Vergleichsmessung gegen Alligator 1.x
-  entfällt (entschieden 2026-12-20).
+- Gemessen wird nur Alligator v2 selbst.
 - Wie stark gebündelt wird, hängt von der Laufzeit ab (JS leert die Warteschlange nach
   dem Durchlauf der Ereignisschleife, Go und Rust vor dem Verschlüsseln). Szenario 3
   wird deshalb pro Sprache angegeben. Gemessen in Phase 1: Handshake 222 Byte (Stufe 1: 498),
@@ -4948,8 +4936,8 @@ Noch offen:
 - mDNS in einem echten LAN mit mehreren Rechnern (bisher ein Pod; zwischen Pods gibt es in
   Kubernetes kein Multicast).
 - pkarr: ein eigener Relay als Dienst (bisher nur der Test-Relay im Speicher); in Rust
-  `https://` erst mit TLS (Phase 5). Mainline-DHT und öffentliche Relays entfallen (2).
-- Auskunft, Löschung und Widerrufe über alle Knoten eines Netzes (`alligator-admin
+  `https://` erst mit TLS (Phase 5).
+- Auskunft, Löschung und Widerrufe über alle Knoten eines Netzes (`alligator
   privacy …`, 14.4; Widerrufe an Knoten ohne Verbindung untereinander) fehlen noch;
   bisher ein Knoten zur Zeit.
 - Lokaler Transport unter Unix: Go nur mit `GOOS=linux go vet` geprüft, Rust nur
@@ -4999,7 +4987,7 @@ Noch offen:
 - Token-Text (`alt1…`), Schlüsseldatei des Roots mit fester Passphrase und festem Salt.
 - Biscuit (erstellt): Vorprüfung nach 8.2 mit der Positivliste für v3.0
   (`vectors/token-precheck.json`, 25 Fälle); Tokens und Widerruf (Profil `classic`) aus
-  `alligator-admin` mit Entscheidungen nach 8.5 (`vectors/tokens.json`).
+  `alligator` mit Entscheidungen nach 8.5 (`vectors/tokens.json`).
 - Authorizer (`vectors/authorizer.json`, erstellt): Abläufe aus Vorlegen, Aufrufen und
   Widerrufen mit erwartetem Ergebnis und Herkunft aus dem Cache, beide Profile; Facts
   eines Aufrufs als Datalog-Text (8.3), auch das Token eines anderen Peers (Ergebnis
@@ -5802,7 +5790,7 @@ present-args    = [[* token-ref]]
   Ausgaben gegen `result`/`item` (9.3) vor Phase 4b eingeplant.
 - **A.5**: Admin-Katalog geprüft.
 
-### 0.48 → 0.49 (Alligator v2, englische Attribute, keine Mainline-DHT)
+### 0.48 → 0.49 (Alligator v2, englische Attribute)
 
 - **Name**: „Alligator Wire v2“ heißt jetzt **Alligator v2**; Ordner `alligator/core/`,
   Go-Modul `alligator`, Rust-Crate `alligator`, JS-Paket `@alligator/core`.
@@ -5816,8 +5804,8 @@ present-args    = [[* token-ref]]
   `audit-entry` (`time-ms`, `kind`), Widerruf `until`, `description`, `needs` (`must`,
   `should`, `important`), `requirement` (`cores`, `score`, `free`, `net` mit `up`/`down`),
   `load` (`net`, `open`), `root-file`, `relay-request` (`from`); lokale Adresse `local`.
-- **2**: pkarr nur mit selbst betriebenen Relays, ohne Mainline-DHT und ohne öffentliche
-  Relays; weltweite Suche über die eigene DHT (Phase 4d).
+- **2**: pkarr nur mit selbst betriebenen Relays; weltweite Suche über die eigene DHT
+  (Phase 4d).
 - **A.2**: neue **Phase 4c, Einladungen** direkt nach Phase 4b; die eigene DHT heißt
   jetzt Phase 4d.
 - **A.5**: Umbenennung und englischer Code geprüft; Noch offen angepasst.
@@ -6281,7 +6269,7 @@ present-args    = [[* token-ref]]
 
 ### 0.7 → 0.8
 
-- **Verbindungen** (neu 13), ohne libp2p:
+- **Verbindungen** (neu 13):
   - Verbindungsmanager: automatischer Aufbau nach Peer-ID (Happy Eyeballs), Neuaufbau
     mit wachsender Wartezeit, dauerhafte Peers, keine automatische Wiederholung außer
     bei `idempotent`.
@@ -6302,8 +6290,7 @@ present-args    = [[* token-ref]]
   Root (Ablauf, Widerruf, PQ-Siegel). Ohne Token sind nur Aufrufe über den lokalen
   Transport erlaubt. Policy `friend`, Fact `friend` und `admin.friends.*` entfallen.
 - Beispiele (8.3, 8.6, 8.9) verwenden `kontakte.` statt `friends.` als Methodenpräfix.
-- **Kein libp2p** (3, Anhang A): libp2p-Streams als Transport und Circuit Relay v2 sind
-  gestrichen. Relay, NAT-Traversal und Lastverteilung werden eigene Bausteine.
+- **Relay, NAT-Traversal und Lastverteilung** (3, Anhang A) werden eigene Bausteine.
 
 ### 0.5 → 0.6
 
