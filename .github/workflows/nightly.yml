@@ -1,6 +1,7 @@
 # Nightly checks (PLANUNG CI1.2): fuzzing longer than in the normal tests (F5) and the NAT
-# environment in Docker (4b.6). A failure shows as a failed run; Go keeps a crashing input under
-# go/testdata/fuzz, which the run uploads so it can go into the corpus.
+# environment in Docker (4b.6) with the acceptance of invitations (4c.9). A failure shows as a
+# failed run; Go keeps a crashing input under go/testdata/fuzz, which the run uploads so it can
+# go into the corpus.
 #
 # Actions are pinned to a commit (PLANUNG S9); the comment names the version.
 name: Nightly
@@ -101,3 +102,5 @@ jobs:
       - run: cargo fetch
       # Privileged container only for network namespaces and iptables; nothing leaves it.
       - run: node interop/docker-nat.ts
+      # Invitations between nodes behind different NATs, all languages, both profiles (4c.9).
+      - run: node interop/docker-nat.ts invite

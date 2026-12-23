@@ -4,16 +4,18 @@
  *
  *   node interop/docker-nat.ts [only <text>] [jobs <n>]    all scenarios, about 2 minutes
  *   node interop/docker-nat.ts idle [<minutes>]            bytes while idle, 10 minutes
- *   node interop/docker-nat.ts --debug
+ *   node interop/docker-nat.ts invite [only <text>] [jobs <n>] [runs <n>]
+ *                                                          invitations (step 4c.9)
+ *   node interop/docker-nat.ts [invite] --debug
  *
- * With --debug the container `alligator-nat-debug` keeps running for single steps
- * (docker exec); remove it with `docker rm -f alligator-nat-debug`.
+ * With --debug the container `alligator-nat-debug` (or `alligator-invite-debug`) keeps running
+ * for single steps (docker exec); remove it with `docker rm -f <name>`.
  *
- * Builds at the same time the Go driver for Linux, the Rust driver in `rust:1-alpine` (musl,
+ * Builds at the same time the Go drivers for Linux, the Rust drivers in `rust:1-alpine` (musl,
  * static; crates from the local Cargo cache, offline) and the image `alligator-nat`
  * (node:24-alpine with iproute2, iptables, iptables-legacy, ip6tables, miniupnpd), then runs
- * interop/nat-net.ts in a privileged container (only for namespaces and iptables; nothing
- * leaves the container) and removes it.
+ * interop/nat-net.ts (or nat-invite.ts) in a privileged container (only for namespaces and
+ * iptables; nothing leaves the container) and removes it.
  */
 import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -37,29 +39,36 @@ function sh(cmd: string, args: string[], opts: SpawnOptions & { input?: string }
 }
 
 /**
- * The Rust driver. The target volume is shared by all checkouts, always mounted as /src: Cargo
+ * The Rust drivers. The target volume is shared by all checkouts, always mounted as /src: Cargo
  * compares only the times of the files there and could take the build of another checkout for
- * fresh. So the driver is kept by the hash of its sources, and a new one is built anew.
+ * fresh. So the drivers are kept by the hash of their sources, new ones are built anew, and only
+ * one checkout builds at a time.
  */
-const rustScript = `mkdir -p /usr/local/cargo/registry /target/nattest
+const DRIVERS = ["nattest", "invitetest"];
+const rustScript = `mkdir -p /usr/local/cargo/registry /target/drivers
+exec 9>/target/drivers.lock
+flock 9
 cp -r /host-cargo/cache /host-cargo/index /usr/local/cargo/registry/
 cd /src
 h=$( (cat Cargo.toml Cargo.lock; find rust -path rust/tests -prune -o -type f \\( -name '*.rs' -o -name '*.toml' \\) -print | sort | xargs cat) | sha256sum | cut -c1-32)
-if [ ! -f /target/nattest/$h ]; then
-  rm -rf /target/debug/.fingerprint/alligator-is-*
-  cargo build --quiet --offline --locked -p alligator-is --bin nattest --target-dir /target
-  strip -o /target/nattest/$h /target/debug/nattest
-  ls -t /target/nattest | tail -n +6 | while read f; do rm /target/nattest/$f; done
+if [ ! -d /target/drivers/$h ]; then
+  rm -rf /target/debug/.fingerprint/alligator-is-* /target/drivers/new
+  mkdir /target/drivers/new
+  cargo build --quiet --offline --locked -p alligator-is ${DRIVERS.map((d) => `--bin ${d}`).join(" ")} --target-dir /target
+  for d in ${DRIVERS.join(" ")}; do strip -o /target/drivers/new/$d /target/debug/$d; done
+  mv /target/drivers/new /target/drivers/$h
+  ls -t /target/drivers | tail -n +6 | while read f; do rm -r /target/drivers/$f; done
 fi
-cp /target/nattest/$h /out/nattest-rust`;
+for d in ${DRIVERS.join(" ")}; do cp /target/drivers/$h/$d /out/$d-rust; done`;
 
 const stage = mkdtempSync(join(tmpdir(), "alligator-nat-"));
 const debug = process.argv.includes("--debug");
-const name = debug ? "alligator-nat-debug" : `alligator-nat-${process.pid}`;
+const invite = process.argv[2] === "invite";
+const name = `alligator-${invite ? "invite" : "nat"}-${debug ? "debug" : process.pid}`;
 try {
 	console.log("Treiber für Linux (Go, Rust in rust:1-alpine) und Image …");
 	await Promise.all([
-		sh("go", ["build", "-o", join(stage, "nattest-go"), "./cmd/nattest"], { cwd: root + "go", env: { ...process.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" } }),
+		...DRIVERS.map((d) => sh("go", ["build", "-o", join(stage, `${d}-go`), `./cmd/${d}`], { cwd: root + "go", env: { ...process.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" } })),
 		sh("docker", ["run", "--rm", "-e", "CARGO_BUILD_JOBS=2", "-v", `${root.replace(/[\\/]$/, "")}:/src:ro`, "-v", `${join(homedir(), ".cargo", "registry")}:/host-cargo:ro`, "-v", "alligator-rust-target:/target", "-v", `${stage}:/out`, "rust:1-alpine", "sh", "-ec", rustScript]),
 		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables iptables-legacy ip6tables miniupnpd\n" }),
 	]);
@@ -69,12 +78,14 @@ try {
 	const unused = ["typescript", "@typescript", "@types"].map((p) => join(root, "js", "node_modules", p) + sep);
 	for (const p of ["src", "node_modules", "package.json"])
 		cpSync(join(root, "js", p), join(stage, "js", p), { recursive: true, dereference: true, filter: (f) => !unused.some((u) => (f + sep).startsWith(u)) });
-	for (const f of ["nat-net.ts", "nat-world.ts", "nat-find.ts", "package.json"]) cpSync(join(root, "interop", f), join(stage, f));
-	for (const f of ["nattest-go", "nattest-rust"]) chmodSync(join(stage, f), 0o755);
+	// next to js/ as in the repository: nat-invite.ts imports the library
+	mkdirSync(join(stage, "interop"));
+	for (const f of ["nat-net.ts", "nat-world.ts", "nat-find.ts", "nat-invite.ts", "package.json"]) cpSync(join(root, "interop", f), join(stage, "interop", f));
+	for (const d of DRIVERS) for (const l of ["go", "rust"]) chmodSync(join(stage, `${d}-${l}`), 0o755);
 
 	// copied into the container, not mounted: the drivers start faster from its own file system
 	if (debug) spawnSync("docker", ["rm", "-f", name]);
-	const run = debug ? ["sleep", "7200"] : ["node", "/work/nat-net.ts", "/work", ...process.argv.slice(2)];
+	const run = debug ? ["sleep", "7200"] : ["node", `/work/interop/${invite ? "nat-invite" : "nat-net"}.ts`, "/work", ...process.argv.slice(invite ? 3 : 2)];
 	await sh("docker", ["create", "--name", name, "--privileged", IMAGE, ...run]);
 	await sh("docker", ["cp", `${stage}/.`, `${name}:/work`]);
 	if (debug) {
