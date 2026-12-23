@@ -116,6 +116,13 @@ fn units(a: &Args, io: &Io) -> R<Vec<Unit>> {
     if names.is_empty() {
         return Err(fail("devNoServices", p!()));
     }
+    let app = |n: &&String| p.join("apps").join(n).is_dir() && !p.join("services").join(n).is_dir();
+    if let Some(n) = names.iter().find(app) {
+        return Err(fail(
+            "devIsApp",
+            p!("name" => n, "path" => format!("apps/{n}")),
+        ));
+    }
     (names.iter())
         .map(|n| {
             let node_json = settings.join(n).join("node.json");

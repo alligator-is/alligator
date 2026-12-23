@@ -47,6 +47,7 @@ macro_rules! template {
         include_str!(concat!("../templates/", $name))
     };
 }
+pub(crate) use template;
 
 /// The files of a service, relative to its folder.
 fn code_files(c: Code) -> &'static [(&'static str, &'static str)] {
@@ -92,10 +93,10 @@ fn slashes(p: PathBuf) -> String {
 }
 
 /// The package file with the library in it.
-fn with_library(text: &str, s: &ServiceFiles) -> String {
-    match s.code {
+pub(crate) fn with_library(text: &str, code: Code, lib: Option<&Path>) -> String {
+    match code {
         Code::Rust => {
-            let from = match s.lib {
+            let from = match lib {
                 Some(l) => format!("path = \"{}\"", slashes(l.join("rust"))),
                 None if RELEASED => format!("version = \"{VERSION}\""),
                 None => format!("git = \"{REPOSITORY}\""),
@@ -106,7 +107,7 @@ fn with_library(text: &str, s: &ServiceFiles) -> String {
             )
         }
         Code::Ts => {
-            let from = match s.lib {
+            let from = match lib {
                 Some(l) => format!("file:{}", slashes(l.join("js"))),
                 None => format!("^{VERSION}"),
             };
@@ -116,7 +117,7 @@ fn with_library(text: &str, s: &ServiceFiles) -> String {
             )
         }
         // without --lib `go mod tidy` adds the newest version
-        Code::Go => match s.lib {
+        Code::Go => match lib {
             Some(l) => format!(
                 "{text}\nrequire alligator.is/go v0.0.0\n\nreplace alligator.is/go => {}\n",
                 slashes(l.join("go"))
@@ -129,15 +130,17 @@ fn with_library(text: &str, s: &ServiceFiles) -> String {
 /// The text of one file of a service.
 fn service_file(path: &str, template: &str, s: &ServiceFiles) -> String {
     let t = match path {
-        "Cargo.toml" | "go.mod" => with_library(template, s),
-        "package.json" => with_library(template, s).replace("node/node.json", s.node_json),
+        "Cargo.toml" | "go.mod" => with_library(template, s.code, s.lib),
+        "package.json" => {
+            with_library(template, s.code, s.lib).replace("node/node.json", s.node_json)
+        }
         "Dockerfile" => template.replace("EXPOSE 4100", &format!("EXPOSE {}", s.port)),
         _ => template.to_string(),
     };
     t.replace(SERVICE, s.name)
 }
 
-fn write(path: &Path, text: &str) -> R<()> {
+pub(crate) fn write(path: &Path, text: &str) -> R<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(crate::i18n::text)?;
     }
@@ -152,7 +155,7 @@ pub fn write_service(dir: &Path, s: &ServiceFiles) -> R<()> {
     write(&dir.join(".dockerignore"), template!("dockerignore"))
 }
 
-/// `.gitignore` of a project or of a service without one. The folders are given with their
+/// `.gitignore` of a project or of a service or an app without one. The folders are given with their
 /// path, so that an own folder `tokens/` or `src/bin/` in the code does not disappear.
 pub fn write_gitignore(dir: &Path, project: bool) -> R<()> {
     let (settings, nodes, code): (_, _, &[&str]) = if project {
@@ -173,7 +176,7 @@ pub fn write_gitignore(dir: &Path, project: bool) -> R<()> {
     write(&dir.join(".gitignore"), &t)
 }
 
-/// One `target/` for all Rust services of a project: only the first build takes minutes, also
+/// One `target/` for all Rust services and apps of a project: only the first build takes minutes, also
 /// with cargo by hand. An own file stays.
 pub fn write_cargo_config(project: &Path) -> R<()> {
     let file = project.join(".cargo/config.toml");
@@ -182,7 +185,7 @@ pub fn write_cargo_config(project: &Path) -> R<()> {
     }
     write(
         &file,
-        "# all Rust services build into the same folder\n[build]\ntarget-dir = \"target\"\n",
+        "# all Rust services and apps build into the same folder\n[build]\ntarget-dir = \"target\"\n",
     )
 }
 
