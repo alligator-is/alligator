@@ -91,10 +91,15 @@ type RunningNode struct {
 	WebSockets []string
 	// Local is the path of the local transport (11.1); "" = off.
 	Local string
-	// Discovery is what runs besides TCP: "mdns", "pkarr".
+	// Discovery is what runs besides TCP: "mdns", "pkarr", "dht".
 	Discovery []string
 	// MDNSPort is the UDP port of the mDNS answers; 0 = off.
 	MDNSPort int
+	// DHTPort is the UDP port of the own DHT (2.3); 0 = off.
+	DHTPort int
+	// DHTPortTaken is the UDP port the DHT should have had, if it was not available; 0 = none.
+	// Worth a line in the log.
+	DHTPortTaken int
 	// Setup is the node built from node.json (stores, authorizer, lookup).
 	Setup *NodeSetup
 	// Admin is the state of the admin API (connections, audit log).
@@ -105,6 +110,7 @@ type RunningNode struct {
 	nc        NodeConfig
 	listeners []net.Listener
 	mdns      *MDNSResponder
+	dht       *DHTService // with "dht" (2.3)
 	mapper    *portMapper // with "portMapping" (D7)
 	punch     *punchCtx
 	wsTimers  WSTimers
@@ -464,6 +470,14 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 	if len(rec.relays) > 0 {
 		parts.wakeRelays = func() { wakeRelays(wake) }
 	}
+	// own DHT (2.3): with "dht": false no UDP socket
+	if n.dht, err = startNodeDHT(&c, id, bound, n.Admin.Reach); err != nil {
+		return parts, err
+	}
+	if n.dht != nil {
+		n.DHTPort, n.DHTPortTaken = int(n.dht.Port), int(n.dht.PortTaken)
+		n.Discovery = append(n.Discovery, "dht")
+	}
 	if c.MDNS.Answer && first != nil {
 		host := first.IP.String()
 		r, err := ServeMDNS(MDNSServeOptions{KNet: NetKey(c.AppKey), Peer: id.PeerID, TCPPort: uint16(first.Port),
@@ -556,6 +570,9 @@ func CloseNode(n *RunningNode) {
 	}
 	if n.mdns != nil {
 		CloseMDNS(n.mdns)
+	}
+	if n.dht != nil {
+		CloseDHT(n.dht)
 	}
 	n.serving.Wait()
 	managerClose(n.mgr)  // gently: $goaway, at most 2 s for open calls

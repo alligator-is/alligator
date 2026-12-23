@@ -1,0 +1,94 @@
+/**
+ * TS driver for the interop of the own DHT (SPEC 2.3, `interop/dht.ts`):
+ *
+ *     dhttest serve <node.json>
+ *         runs the node, prints {"peer", "dhtPort"}; the end of stdin stops it
+ *     dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]…
+ *         a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
+ *         address: ping, store of its own entry (address /ip4/192.0.2.<n>/tcp/4100) twice and once
+ *         with a changed seq, find_value of it, find_node of itself until the node has taken it
+ *         into its table, then find_value and opening of the entry of each further peer. Prints
+ *         one line, the same in all languages.
+ *
+ * Same in go/cmd/dhttest and rust/src/bin/dhttest.rs.
+ */
+import { parseAddressRecord } from "../addrrecord.ts";
+import { equalBytes } from "../bytes.ts";
+import { createDhtEntry, dhtBlindKey, dhtNodeId, dhtTarget, openDhtEntry, type DhtEntry } from "../dht-entry.ts";
+import { dhtAsk, dhtStatus, startDht, closeDht } from "../dht-service.ts";
+import type { DhtQuery, DhtReply } from "../dht-message.ts";
+import { createIdentity, parsePeerIdText, type PeerId } from "../identity.ts";
+import { ipBytes, netKey } from "../mdns.ts";
+import { multiaddrText, parseMultiaddr } from "../multiaddr.ts";
+import { runNode } from "../run.ts";
+
+async function serve(path: string): Promise<void> {
+	const n = await runNode(path);
+	process.stdout.write(JSON.stringify({ peer: n.peer, dhtPort: n.dhtPort ?? 0 }) + "\n");
+	process.stdin.resume();
+	await new Promise((r) => process.stdin.once("end", r));
+	await n.close();
+}
+
+async function ask(appKey: string, n: number, addr: string, peer: string, peers: string[]): Promise<string> {
+	const kNet = netKey(appKey);
+	const identity = createIdentity(new Uint8Array(32).fill(n), "classic");
+	const s = await startDht({ identity, kNet, ips: ["127.0.0.1"], port: 0, server: () => true, tcpPort: null, scope: "public", perSubnet: 2 });
+	const [ip, port] = [ipBytes(addr.slice(0, addr.lastIndexOf(":")))!, Number(addr.slice(addr.lastIndexOf(":") + 1))];
+	const call = async (q: DhtQuery): Promise<DhtReply> => (await dhtAsk(s, { ip, port, peerId: parsePeerIdText(peer) }, q)).reply;
+	const out: string[] = [];
+
+	const pong = await call({ kind: "ping" });
+	const seen = pong.kind === "ping" && equalBytes(pong.observed.ip, ipBytes("127.0.0.1")!) && pong.observed.port === s.port;
+	out.push(`ping=${seen && pong.tcpPort === port ? "ok" : JSON.stringify(pong)}`);
+
+	const now = Date.now();
+	const entry = createDhtEntry(identity, kNet, [parseMultiaddr(`/ip4/192.0.2.${n}/tcp/4100`)], 3600, now, Math.floor(now / 86_400_000), crypto.getRandomValues(new Uint8Array(12)));
+	const results: string[] = [];
+	for (const e of [entry, entry, { ...entry, seq: entry.seq + 1 }]) {
+		const r = await call({ kind: "store", entry: e });
+		results.push(r.kind === "store" ? r.result : "?");
+	}
+	out.push(`store=${results.join()}`);
+
+	const find = async (target: Uint8Array): Promise<DhtEntry | undefined> => {
+		const r = await call({ kind: "find_value", target });
+		return "entry" in r ? r.entry : undefined;
+	};
+	const found = await find(dhtTarget(entry.blindKey));
+	out.push(`value=${found && equalBytes(found.sig, entry.sig) ? "same" : "wrong"}`);
+
+	let node = "missing";
+	for (let i = 0; i < 30 && node === "missing"; i++) {
+		const r = await call({ kind: "find_node", target: dhtNodeId(kNet, identity.peerId) });
+		const first = "contacts" in r ? r.contacts[0] : undefined;
+		if (first && equalBytes(first.peerId, identity.peerId)) node = first.port === s.port ? "self" : "wrong port";
+		else await new Promise((r) => setTimeout(r, 100));
+	}
+	out.push(`node=${node}`);
+
+	const read = async (p: PeerId): Promise<string> => {
+		const at = Date.now();
+		const today = Math.floor(at / 86_400_000);
+		for (const day of [today, today - 1]) {
+			const e = await find(dhtTarget(dhtBlindKey(kNet, p, day)));
+			if (!e) continue;
+			const r = openDhtEntry(e, kNet, p, day, at);
+			return "error" in r ? r.error : parseAddressRecord(r.record).addrs.map(multiaddrText).join("+");
+		}
+		return "none";
+	};
+	const texts: string[] = [];
+	for (const p of peers) texts.push(await read(parsePeerIdText(p)));
+	out.push(`read=${texts.join()}`, `contacts=${dhtStatus(s).contacts}`);
+	await closeDht(s);
+	return out.join(" ");
+}
+
+const [mode, ...args] = process.argv.slice(2);
+if (mode === "serve" && args.length === 1) await serve(args[0]!);
+else if (mode === "ask" && args.length >= 4) process.stdout.write((await ask(args[0]!, Number(args[1]), args[2]!, args[3]!, args.slice(4))) + "\n");
+else {
+	process.stderr.write("usage: dhttest serve <node.json> | ask <appKey> <n> <ip>:<port> <peer> [<peer>]…\n");
+	process.exit(2);
+}

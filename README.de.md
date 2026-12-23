@@ -651,3 +651,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Gleitkommazahl statt Ganzzahl (GK): TypeScript nahm an vielen Stellen die Gleitkommazahl `-0.0` an, wo
   das Protokoll eine Ganzzahl verlangt, Go an zwei; Rust lehnte sie ab. Jetzt entscheiden alle drei
   Sprachen gleich, geprüft mit neuen gemeinsamen Vektoren in acht Dateien. SPEC 0.124.
+- Eigene DHT, UDP-Dienst (Schritt 4d.3): Ein Knoten mit `dht` in `node.json` öffnet jetzt einen
+  UDP-Port und fragt und antwortet in allen drei Sprachen gleich. Er beantwortet nur Pakete aus dem
+  eigenen Netz, jedes nur einmal und höchstens 50 pro Sekunde und Adresse; eine Antwort ist höchstens
+  dreimal so groß wie die Anfrage. Ohne `dht` öffnet er keinen Port. `interop/dht.ts` prüft alle neun
+  Kombinationen auf Loopback. Suchen und Veröffentlichen fehlen noch (4d.4). SPEC 0.126.

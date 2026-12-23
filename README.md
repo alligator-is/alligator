@@ -120,7 +120,7 @@ Acceptance of the app (it clicks through the real app): `cd ui && npm run accept
 | 4 | multiaddrs, address records, tickets, `$lookup`, mDNS, pkarr | done |
 | 4b | NAT: observed address, reachability, relays, hole punching, port mapping, IPv6, WebSocket | done |
 | 4c | invitations: format, create, redeem, confirm, mutual, renew, own devices | done |
-| 4d | own DHT | in progress: keys, formats, routing table and store done; nodes do not start it yet |
+| 4d | own DHT | in progress: keys, formats, routing table, store and UDP service done; nodes answer, but do not search or publish yet |
 | 4e | load balancing, load reports, groups and zones | done |
 | 4f | connection manager: `$goaway`, node pool, finding addresses, lasting peers | `$goaway`, node pool, finding addresses, waiting time and limits, lasting peers, direct instead of relay, network change, specification done; acceptance open |
 | 5 | desktop app, installer, signed updates, acceptance in the real app | done |

@@ -1,7 +1,8 @@
 //! Engines that run a node (PLANUNG 10.7, `alligator run node.json --engine`), shared by the command
 //! and the desktop app: where the Node.js engine is, and the JSON line every engine prints
 //! when it runs (`{"peer","addresses","local","discovery","methods"}`, with `"newKey": true`
-//! after creating a missing seed file).
+//! after creating a missing seed file, with the own DHT `"dhtPort"` and, if it could not have the
+//! port it should have, `"dhtPortTaken"`).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -20,6 +21,10 @@ pub struct Started {
     pub methods: usize,
     /// The node has just created its key (SPEC 11.4).
     pub new_key: bool,
+    /// UDP port of the own DHT, if on (2.3).
+    pub dht_port: Option<u16>,
+    /// The UDP port the DHT should have had, if it was not available.
+    pub dht_port_taken: Option<u16>,
 }
 
 /// Reads the first line of an engine; `None` if it is not that JSON line.
@@ -36,6 +41,7 @@ pub fn parse_started(line: &str) -> Option<Started> {
             })
             .unwrap_or_default()
     };
+    let port = |k: &str| j.get(k).and_then(J::as_u64).and_then(|p| p.try_into().ok());
     Some(Started {
         peer,
         addresses: list("addresses"),
@@ -44,6 +50,8 @@ pub fn parse_started(line: &str) -> Option<Started> {
         discovery: list("discovery"),
         methods: j.get("methods").and_then(J::as_u64).unwrap_or(0) as usize,
         new_key: j.get("newKey").and_then(J::as_bool).unwrap_or(false),
+        dht_port: port("dhtPort"),
+        dht_port_taken: port("dhtPortTaken"),
     })
 }
 
@@ -191,4 +199,19 @@ mod job {
 
     #[cfg(target_pointer_width = "64")]
     const _: () = assert!(size_of::<ExtendedLimits>() == 144);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_start_line_names_the_dht_ports() {
+        let line = r#"{"peer":"p","addresses":["127.0.0.1:4100"],"discovery":["dht"],"methods":0,"dhtPort":4101,"dhtPortTaken":4100}"#;
+        let s = parse_started(line).unwrap();
+        assert_eq!((s.dht_port, s.dht_port_taken), (Some(4101), Some(4100)));
+        let s = parse_started(r#"{"peer":"p","dhtPort":65536}"#).unwrap();
+        assert_eq!((s.dht_port, s.dht_port_taken), (None, None));
+        assert_eq!(parse_started("listening"), None);
+    }
 }

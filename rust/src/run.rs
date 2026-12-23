@@ -106,12 +106,17 @@ pub struct RunningNode {
     pub web_sockets: Vec<String>,
     /// Path of the local transport, if on (11.1).
     pub local: Option<String>,
-    /// What runs besides TCP: `mdns`, `pkarr`.
+    /// What runs besides TCP: `mdns`, `pkarr`, `dht`.
     pub discovery: Vec<String>,
     /// UDP port of the mDNS answers, if on.
     pub mdns_port: Option<u16>,
+    /// UDP port of the own DHT, if on (2.3).
+    pub dht_port: Option<u16>,
+    /// The UDP port the DHT should have had, if it was not available; worth a line in the log.
+    pub dht_port_taken: Option<u16>,
     tasks: Vec<JoinHandle<()>>,
     mdns: Option<MdnsResponder>,
+    dht: Option<Arc<crate::dht_service::DhtService>>,
     mgr: Arc<Manager>,
     /// `peers` in node.json (11.4), for `named_peer`
     pub(crate) names: std::collections::BTreeMap<String, PeerId>,
@@ -544,7 +549,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         discovery: Vec::new(),
         tasks: Vec::new(),
         mdns_port: None,
+        dht_port: None,
+        dht_port_taken: None,
         mdns: None,
+        dht: None,
         mgr: mgr.clone(),
         names: crate::peers::peer_names(&c.peers),
         punch: punch.clone(),
@@ -696,6 +704,13 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 ports.clone(),
             )));
         }
+        // own DHT (2.3): with "dht": false no UDP socket
+        let a = admin.clone();
+        n.dht = crate::dht_node::start_node_dht(&c, id, &bound, move || a.reach.lock().unwrap().0)?;
+        if let Some(d) = &n.dht {
+            (n.dht_port, n.dht_port_taken) = (Some(d.port), d.port_taken);
+            n.discovery.push("dht".into());
+        }
         let recheck = Arc::new(tokio::sync::Notify::new());
         n.tasks.push(tokio::spawn(crate::run_reach::reach_loop(
             record.clone(),
@@ -792,6 +807,9 @@ fn close_node_conns(n: &RunningNode) -> Vec<RpcConn> {
     }
     if let Some(m) = &n.mdns {
         close_mdns(m);
+    }
+    if let Some(d) = &n.dht {
+        crate::dht_service::close_dht(d);
     }
     manager_close(&n.mgr)
 }

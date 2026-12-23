@@ -16,7 +16,7 @@ pub use crate::config_values::*;
 pub type NodeLimits = [i64; LIMITS.len()];
 
 /// Name, default, minimum, maximum of each limit (default = recommendation from SPEC 9.2).
-pub const LIMITS: [(&str, i64, i64, i64); 20] = [
+pub const LIMITS: [(&str, i64, i64, i64); 23] = [
     ("connections", 1024, 1, 1_000_000),
     ("connectionsPerPeer", 4, 1, 1024),
     ("connectionsPerIp", 16, 1, 65_536),
@@ -41,6 +41,12 @@ pub const LIMITS: [(&str, i64, i64, i64); 20] = [
     ("keyFetchesPerIp", 10, 1, 10_000),
     // open `node.conn.hold` in the node (PLANUNG VM10); 0 = none
     ("holds", 256, 0, 65_536),
+    // requests to the own DHT per IP (IPv6 /64) and second (2.3, PLANUNG DH16)
+    ("dhtRequestsPerIp", 50, 1, 10_000),
+    // entries that one IP may bring to the own DHT per minute (DH16)
+    ("dhtStoresPerIp", 30, 1, 10_000),
+    // entries the node keeps for others in the own DHT (2.2, DH16); 0 = none
+    ("dhtEntries", 10_000, 0, 1_000_000),
 ];
 
 /// Value of a limit by name.
@@ -291,8 +297,8 @@ pub struct NodeConfigFile {
     pub peers: BTreeMap<String, String>,
     /// pkarr relays (SPEC 2); empty = off (default, 14.2).
     pub pkarr: Vec<String>,
-    /// The own DHT (SPEC 2.1, PLANUNG DH1), off by default. So far the key is only read and checked;
-    /// the node does not open a DHT yet.
+    /// The own DHT (SPEC 2.1–2.3, PLANUNG DH1), off by default. So far the node answers and checks
+    /// others; it does not search or publish yet (4d.4).
     pub dht: crate::config_dht::DhtConfig,
     /// Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`.
     pub load: bool,

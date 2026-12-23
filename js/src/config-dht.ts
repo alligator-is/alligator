@@ -1,7 +1,7 @@
 /**
  * `"dht"` in node.json (SPEC 11.4, PLANUNG DH1): the settings of the own DHT and its start
- * contacts. So far they are only read and checked; no part of the node uses them yet. Same rules
- * as go/config_dht.go and rust/src/config_dht.rs.
+ * contacts, read and checked. `dht-node.ts` starts the DHT with them; `bootstrap` and `paths` wait
+ * for the search (4d.4, 4d.5). Same rules as go/config_dht.go and rust/src/config_dht.rs.
  */
 import { toHex } from "./bytes.ts";
 import { checkInt, isObject } from "./config-values.ts";
