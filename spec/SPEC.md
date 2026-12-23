@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.111)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.116)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -765,7 +765,8 @@ HELLO_R = [features, manifest-hash, [* token-ref],
   `kem-ct-i = null`. Ein Irrtum kostet nur einen Neuaufbau.
 - **Der Initiator kennt `ek-r` nicht** (Abruf): Er sendet `kem-ct-r = null`. Der
   Responder antwortet mit `kem-ct` wie immer, `kem-ct-i = null` und `static-ek-r` und
-  schließt danach die Verbindung. Der Initiator prüft den Schlüssel gegen die Peer-ID
+  schließt danach die Verbindung, aber so, dass die Antwort noch ankommt (über ein Relay
+  zuerst nur die eigene Richtung, 13.3). Der Initiator prüft den Schlüssel gegen die Peer-ID
   und nach FIPS 203, speichert ihn und baut die Verbindung neu auf.
 - **Der Responder kennt `ek-i` nicht** und hat ihn nicht erhalten: Er antwortet mit
   `kem-ct-i = null` und `static-ek-r = null` und schließt die Verbindung. Der Initiator
@@ -3192,12 +3193,17 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
   **leeres `bstr` beendet eine Richtung** (Halbschluss wie FIN bei TCP), damit sanftes
   Schließen (6.6) auch über das Relay geht. Wer sein Ende gesendet und das der Gegenseite
   empfangen hat, schließt seine Eingabe mit `DONE`. Das Relay reicht leere Items weiter.
+  Ein Abbruch des Aufrufs ist dagegen ein hartes Ende: Was das Relay noch nicht weitergereicht
+  hat, kann verloren gehen. Wer eben noch etwas gesendet hat, beendet darum zuerst seine
+  Richtung (seit 0.116, PLANUNG AE2).
 - **Innere Verbindung**: Das Ziel nimmt sie an wie eine über TCP (Grenzen aus 9.2,
   Zulassung, Rechte, Audit), aber ohne IP-Adresse und ohne das Vertrauen des lokalen
   Transports: `node.nat.observed` antwortet `null`, `node.nat.dialback` `ERROR 403`.
   Lebendigkeit (4) gilt innen wie außen.
 - `node.relay.*` braucht ein Recht beim Relay (z. B. `right_prefix("node.relay.")`), weil ein
-  Relay Bandbreite kostet.
+  Relay Bandbreite kostet. Zum Wählen genügt `right("node.relay.connect")`. Eine Einladung (2)
+  bringt kein Recht beim Relay mit: Ohne eigenes erreicht der Eingeladene einen Knoten nicht,
+  der nur über dieses Relay erreichbar ist (PLANUNG AE5).
 - Ein Knoten verwendet nur Relays aus seiner konfigurierten Liste (14.2). Ein Relay
   speichert keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs (14.3).
 - Ein Knoten hinter NAT SOLL auf der Verbindung zum Relay TCP-Keepalives senden
@@ -3854,7 +3860,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe, 4b.7 ✅ 0.80 Messung, Phase 4b abgenommen): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
-   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden, 4c.4 ✅ 0.84 Einlösen, 4c.5 ✅ 0.85 Bestätigung und Gegeneinladung, 4c.6 ✅ 0.86 Erneuern, 4c.6b ✅ 0.94 Eigene Geräte): Einladungs-QR mit Ticket ohne `static-ek` und
+   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden, 4c.4 ✅ 0.84 Einlösen, 4c.5 ✅ 0.85 Bestätigung und Gegeneinladung, 4c.6 ✅ 0.86 Erneuern, 4c.6b ✅ 0.94 Eigene Geräte, 4c.9 ✅ 0.116 Messung, Phase 4c abgenommen): Einladungs-QR mit Ticket ohne `static-ek` und
    Einmal-Code, Einlösen über die Verbindung (`$invite`), Token vom
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
@@ -4339,6 +4345,45 @@ A und B halten ihre Reservierung bei R schon; Profil `classic`; je Szenario ein 
   neue Probe von X); 0,9 bis 2,1 kB SYNs zu B, die nicht ankommen; Rest 0,5 bis 1,3 kB.
 - Die Werte schwanken zwischen Läufen um einige Dutzend ms: Ein Probelauf vor dem Go-Fix
   ergab 23 bis 74 ms bis zum Relay und Bytes innerhalb von etwa 10 % dieser Tabelle.
+
+Im Code geprüft (Phase 4c, Schritt 4c.9, 0.116, 2026-12-23), Abnahme von Phase 4c in der
+Docker-Umgebung aus 4b.6 (`node interop/docker-nat.ts invite`, PLANUNG „Erledigt 4c.9“): 54
+Szenarien, alle grün, in TS, Go und Rust und beiden Profilen. A lädt ein und sitzt hinter einem
+NAT mit Reservierung bei R (Go); B sitzt hinter einem anderen NAT, hat beim Relay nur
+`right("node.relay.connect")` und kennt sonst nur den Text der Einladung.
+Gemessen vom Lesen der Einladung bis zur Antwort des ersten erlaubten Aufrufs; der Knoten von B
+läuft schon. Bytes auf der Leitung bei B, mit IP- und TCP-Köpfen, beide Richtungen. „Bis direkt“:
+ein neuer Knoten, der von selbst mit Hole Punching beginnt, bis zum ersten direkten Aufruf.
+„Portfreigabe“: A ist direkt erreichbar, ohne Relay. Mittlerer von je drei Läufen, einer nach dem
+andern, Rust mit Optimierung.
+
+| A (lädt ein) → B | Relay `classic` ms / Bytes | Relay `pq` ms / Bytes | bis direkt `classic` / `pq` ms | Portfreigabe `classic` ms / Bytes | Portfreigabe `pq` ms / Bytes |
+|---|---|---|---|---|---|
+| Go → Go | 10 / 7300 | 15 / 50294 | 12 / 19 | 6 / 3904 | 8 / 30132 |
+| Go → Rust | 9 / 7752 | 15 / 50698 | 14 / 18 | 4 / 3870 | 8 / 30174 |
+| Go → TS | 70 / 8630 | 126 / 51626 | 96 / 153 | 40 / 4928 | 76 / 31372 |
+| Rust → Go | 9 / 7608 | 16 / 50440 | 10 / 17 | 4 / 3788 | 7 / 29864 |
+| Rust → Rust | 9 / 7822 | 13 / 50820 | 12 / 16 | 4 / 4578 | 6 / 29934 |
+| Rust → TS | 67 / 8234 | 110 / 51392 | 100 / 164 | 54 / 4624 | 69 / 31238 |
+| TS → Go | 32 / 8690 | 62 / 52064 | 72 / 92 | 30 / 4724 | 55 / 31574 |
+| TS → Rust | 29 / 8880 | 64 / 52534 | 68 / 90 | 28 / 4736 | 55 / 31736 |
+| TS → TS | 89 / 8156 | 156 / 51512 | 159 / 223 | 65 / 4382 | 116 / 31248 |
+
+- Länge: über das Relay 182 Zeichen (`classic`) und 291 (`pq`), mit Portfreigabe 118 und 172;
+  die Grenze ist 300. Je Einladung eine Adresse.
+- Über das Relay in `classic` 9 bis 89 ms und 7,3 bis 8,9 kB, in `pq` 13 bis 156 ms und 50,3 bis
+  52,5 kB. Darin ist das Abrufen des statischen Schlüssels von A über eine eigene Verbindung (4.1).
+- Bis zum ersten direkten Aufruf in `classic` 10 bis 159 ms, in `pq` 16 bis 223 ms; über R 9,3 bis
+  13,1 kB und 47,0 bis 55,0 kB, direkt zu A 3,4 bis 4,4 kB und 18,6 bis 19,9 kB.
+- Mit Portfreigabe in `classic` 4 bis 65 ms und 3,8 bis 4,9 kB, in `pq` 6 bis 116 ms und 29,9 bis
+  31,7 kB.
+- Die Zeiten sind vor allem Rechenzeit: Das Netz im Container hat fast keine Laufzeit, in echten Netzen
+  kommen die Umläufe dazu. Paare mit TS sind langsamer; TS lief je Szenario in einem neuen Prozess.
+- B ruft danach nur die Methoden der Gruppe auf, alles andere `403`. Verbrauchte, abgelaufene
+  und falsche Codes: `403` `invite`; derselbe Peer bekommt sein Token wieder. Nach 5
+  Fehlversuchen über ein Relay `429` für alle Peers über dieses Relay, auch mit gültigem Code;
+  über die direkte Adresse geht es weiter.
+- Bei symmetrischem NAT bleibt alles beim Relay und funktioniert.
 
 Im Code geprüft (Phase 4c, Schritt 4c.6b, 0.94, 2026-12-22), in TS, Go und Rust je mit
 eigenen Tests (`invite-devices.test.ts`, `invite_devices_test.go`,
@@ -5405,6 +5450,21 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.115 → 0.116 (Abnahme der Einladungen, PLANUNG 4c.9)
+
+Das Protokoll ändert sich nicht; der Text sagt genauer, was gilt:
+
+- **4.1, 13.3**: Wer über ein Relay gerade noch etwas gesendet hat, beendet zuerst seine
+  Richtung; ein Abbruch kann die letzten Bytes überholen. In Go war ein Knoten im Profil `pq`
+  deshalb über ein Relay für neue Peers nicht erreichbar (AE2).
+- **13.3**: `right("node.relay.connect")` genügt zum Wählen über ein Relay; eine Einladung bringt
+  kein Recht beim Relay mit (AE5).
+- Im Code behoben, ohne neue Regel: Einladungen nennen jede Adresse nur einmal, wie 2 es verlangt
+  (AE1); nach gelungenem Hole Punching enden Aufrufe über das Relay normal, wie 13.4 es verlangt
+  (AE3). Beides betraf alle drei Sprachen.
+- **A.2, A.5**: 4c.9 umgesetzt, Phase 4c abgenommen; Messung vom Lesen der Einladung bis zum
+  ersten erlaubten Aufruf.
 
 ### 0.110 → 0.111 (Verbindungsmanager in der Spezifikation, PLANUNG 4f.9)
 
