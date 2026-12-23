@@ -643,3 +643,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Festgelegt und in allen drei Sprachen umgesetzt sind Schlüssel, Einträge, Nachrichten und Pakete,
   geprüft mit gemeinsamen Vektoren (`spec/vectors/dht-blind.json`, `dht.json`). Der Schlüssel `dht` in
   `node.json` wird gelesen und geprüft, startet aber noch nichts. SPEC 0.121.
+- Eigene DHT, Tabelle und Speicher (Schritt 4d.2): Ein Knoten soll jeden anderen seines Netzes nur mit
+  der Peer-ID finden. Dafür gibt es jetzt in allen drei Sprachen die Tabelle der bekannten Knoten und
+  den Speicher für fremde Einträge, als reine Funktionen ohne Netz. Alte Kontakte bleiben, solange sie
+  antworten, und aus einem Subnetz kommen höchstens zwei in einen Bucket. 49 gemeinsame Testfälle
+  (`spec/vectors/dht-table.json`) prüfen das. Der Knoten startet die DHT noch nicht. SPEC 0.122.

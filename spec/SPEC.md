@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.121)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.122)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -532,8 +532,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
 
 Die eigene DHT ist eine Kademlia-DHT nur für die Knoten eines `appKey`, standardmäßig aus (`dht`,
 11.4). Sie speichert nur Adress-Records, verschlüsselt und unter einem Schlüssel, der täglich
-wechselt. **Umgesetzt sind bisher nur die Formate dieses Abschnitts**; UDP-Dienst und Suche folgen
-(Phase 4d, A.2). Kein Knoten sendet oder beantwortet also schon Pakete der DHT, auch nicht mit `dht`
+wechselt. **Umgesetzt sind bisher nur die Formate dieses Abschnitts und Tabelle und Speicher (2.2)**;
+UDP-Dienst und Suche folgen (Phase 4d, A.2). Kein Knoten sendet oder beantwortet also schon Pakete der DHT, auch nicht mit `dht`
 in `node.json`. Vektoren: `vectors/dht.json` und `vectors/dht-blind.json`.
 
 - **Schlüssel und Orte** (`Tag = floor(Unix-Zeit / 86400)`; `A` der Ed25519-Schlüssel aus der
@@ -607,6 +607,71 @@ in `node.json`. Vektoren: `vectors/dht.json` und `vectors/dht-blind.json`.
   dem UDP-Port. Eine `ip` hat 4 oder 16 Byte, IPv4 immer 4 (`::ffff:a.b.c.d` ist ungültig);
   Ports sind 1–65535. Unbekannter `typ`, unbekanntes Ergebnis, falsche Form oder Rest nach
   der Nachricht: verworfen, ohne Antwort.
+
+### 2.2 DHT: Routing-Tabelle und Speicher (seit 0.122)
+
+Die eigene DHT (Phase 4d, A.2; standardmäßig aus) verbindet nur Knoten mit demselben `appKey`. Ihre
+Server merken sich andere Server (`contact`) in einer Routing-Tabelle und speichern für andere
+Adress-Records als Einträge unter einem Ziel (`target`). **Ein Knoten startet die DHT noch nicht**:
+Umgesetzt sind neben den Formaten (2.1) Tabelle und Speicher als reine Funktionen, der Netzdienst
+folgt. Die Vektoren
+(`vectors/dht-table.json`) legen jedes Verhalten hier genau fest.
+
+**Aufbau der Tabelle**: Knoten-IDs und Ziele haben 256 Bit, ihr Abstand ist XOR. Ein Bucket enthält
+die Knoten, die mit der eigenen ID genau gleich viele führende Bits gemeinsam haben, höchstens 20
+Kontakte und dazu höchstens 4 Ersatzkandidaten, beide in der Reihenfolge ihrer letzten Antwort. Die
+Reihenfolge hängt nur an den Antworten, nie an der Uhr. Suchen und Antworten nennen nur Kontakte,
+keine Ersatzkandidaten.
+
+**Aufnehmen**:
+- Wer in einer Anfrage als Server auftritt oder in einer Antwort genannt wird, ist nur ein
+  **Kandidat**. Der Knoten fragt ihn mit `ping`, mehr nicht. In die Tabelle kommt, wer auf eine
+  eigene Anfrage mit gültiger Signatur geantwortet hat.
+- Nie aufgenommen und nie gefragt werden die eigene ID, Port 0 und Adressen aus den Bereichen
+  `unspecified` und `multicast` (2); `lan` nur mit `"scope": "lan"`, `loopback` nur, wenn der Knoten
+  selbst nur auf Loopback lauscht. IPv4 in IPv6 (`::ffff:a.b.c.d`) zählt überall als IPv4.
+- **Vielfalt**: Je Bucket höchstens `perSubnet` (Standard 2, 0 = keine Grenze) Knoten aus einem /24
+  (IPv4) bzw. /48 (IPv6), Kontakte und Ersatzkandidaten zusammen, gezählt nur im Bereich `public`.
+- Ist der Bucket voll, wird der Neue Ersatzkandidat, und der Knoten fragt den Kontakt, der am
+  längsten nicht geantwortet hat, mit `ping`. Antwortet dieser, bleibt er. Sind auch die 4 Plätze
+  für Ersatzkandidaten belegt, fragt der Knoten Neue gar nicht erst.
+
+**Herausfallen**:
+- Nach 3 unbeantworteten Anfragen hintereinander fällt ein Kontakt heraus; jede Antwort setzt die
+  Zahl auf 0. Wartet ein anderer auf den Platz, fragt der Knoten nach jedem Fehlversuch sofort
+  wieder, statt auf den nächsten Anlass zu warten. Ein einzelnes verlorenes Paket verdrängt also
+  niemanden.
+- Den Platz bekommt der Ersatzkandidat, der zuletzt geantwortet hat. Er steht dann als erster im
+  Bucket und wird sofort gefragt, weil seine Antwort lange her sein kann.
+- Ein Ersatzkandidat fällt schon nach einer unbeantworteten Anfrage heraus.
+- Fehlversuche zählen nur für die Adresse, die gefragt wurde.
+
+**Neue Adresse**: Antwortet ein bekannter Kontakt unter einer anderen Adresse, merkt sich der Knoten
+diese und fragt die alte. Antwortet die alte, bleibt sie, und die neue ist vergessen. Erst nach 3
+Fehlversuchen der alten gilt die neue, vor jedem Ersatzkandidaten, aber nur, wenn die Vielfalt es
+dann noch zulässt. Sonst könnte ein Teilnehmer, der Anfragen und Antworten nur durchreicht, seine
+eigene Adresse für einen fremden Knoten eintragen.
+
+**Speicher eines Servers**: je Ziel ein Eintrag, der mit der höchsten `seq`. Für ein `store` prüft
+der Server in dieser Reihenfolge; die Signatur kommt zuletzt, weil sie am meisten kostet:
+
+| Prüfung | Ergebnis |
+|---|---|
+| `exp` ist vorbei | `expired` |
+| `seq` mehr als 5 min oder `exp` mehr als 26 h in der Zukunft | `future` |
+| mehr als 7 eigene Kontakte sind dem Ziel näher als der Server selbst | `far` |
+| genau dieser Eintrag ist schon da | `known` |
+| `seq` ist nicht größer als die gespeicherte | `old` |
+| neues Ziel, aber schon 10 000 Einträge oder 256 von dieser Quelle (IPv4-Adresse bzw. IPv6-/64) | `full` |
+| Signatur oder Form falsch | `invalid` |
+| sonst | `ok`, gespeichert |
+
+- Eine höhere `seq` ersetzt den Eintrag auch dann, wenn der Speicher voll ist. Er zählt weiter für
+  die Quelle, die ihn zuerst gespeichert hat.
+- Abgelaufene Einträge fallen beim Lesen und einmal pro Minute weg, ebenso solche, deren `exp` nach
+  einem Rücksprung der Uhr mehr als 26 h voraus liegt. Voll bleibt voll: Kein Eintrag verdrängt
+  einen anderen.
+- Ein Server gibt Einträge nicht von sich aus weiter; der Besitzer veröffentlicht neu.
 
 ## 3. Transport-Framing
 
@@ -2254,6 +2319,8 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Audit-Log: Einträge | 100 pro Sekunde (festes Fenster ab dem ersten Eintrag) | verwerfen und zählen; Eintrag `dropped` (9.3) |
 | Rückstand eines Live-Streams der Admin-API (11.1) | 1024 Items | Stream mit `ERROR 429` beenden |
 | Relay: weitergeleitete Verbindungen | 256 | `ERROR 429` |
+| DHT: Kontakte je Bucket (2.2, seit 0.122) | 20, dazu 4 Ersatzkandidaten; 2 pro /24 (IPv4) bzw. /48 (IPv6) | nicht aufnehmen, nicht fragen |
+| DHT: gespeicherte Einträge (2.2, seit 0.122) | 10 000, davon 256 pro IPv4-Adresse bzw. IPv6-/64 | Ergebnis `full` |
 | Relay: Datenrate pro Verbindung | 1 MB/s | nicht mehr lesen (Gegendruck) |
 | Relay: Dauer einer Reservierung | 1 h, dann erneuern | Aufruf mit `DONE` beenden |
 | Verbindungsversuche des Verbindungsmanagers pro Ziel-IP (IPv6 je /64, ein DNS-Name für sich; Hinweise der Anwendung mitgezählt; über ein Relay zählt die IP des Relays, wenn er es dafür erst wählt) | 10 pro Minute | Versuch auslassen |
@@ -3961,8 +4028,9 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Einmal-Code, Einlösen über die Verbindung (`$invite`), Token vom
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
-   verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 69; 4d.0 und
-   4d.1 ✅ 0.121 Schlüssel und Formate).
+   verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 20.3 und 69;
+   4d.0 und 4d.1 ✅ 0.121 Schlüssel und Formate; 4d.2 ✅ 0.122 Tabelle und Speicher, noch
+   ohne Netz).
    Unabhängig davon **Phase 4f, Verbindungsmanager** (13.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
    `421`, 4f.2 ✅ Pool im Knoten, 4f.3 ✅ 0.100 Adressen finden, 4f.4 ✅ 0.101 Wartezeit und
    Grenzen, 4f.5 ✅ 0.102 Dauerhafte Peers, 4f.6 ✅ 0.108 Direkt statt Relay, 4f.7 ✅ 0.109
@@ -5272,6 +5340,11 @@ Im Code geprüft (Phase 4f, Schritt 4f.8, 0.120, 2026-12-23), in der Docker-Test
 - Leerlauf, 10 min: je gehaltene Verbindung nur das Keepalive von TCP (40 bis 80 Pakete, 2 bis 4 KB).
   Zum Relay kommt `$ping` wegen der offenen Reservierung dazu (8 bis 11 KB).
 
+Im Code geprüft (Phase 4d, Schritt 4d.2, 0.122, 2026-12-23; PLANUNG 69):
+- Routing-Tabelle und Speicher der DHT (2.2) in allen drei Sprachen gegen 49 Folgen von Ereignissen
+  (`vectors/dht-table.json`), darunter drei lange Zufallsfolgen und IDs mit 160 und 256 Bit.
+- Noch ohne Netz: Der Knoten startet die DHT nicht.
+
 Noch offen:
 - Verbindungsmanager: die Reihenfolge der Klassen und Hole Punching im echten Internet.
 - `$goaway` mit Grund 3 verstehen alle Bibliotheken, aber noch keine sendet ihn: Über einer
@@ -5328,6 +5401,10 @@ Noch offen:
   Aufrufer und Aufgerufenen in kind 0 bis 3 mit Frames, Meldung an die Anwendung,
   Zustand und Credits nach jedem Schritt. Die Erwartungen berechnet ein eigenes Modell
   (`vectors/call-states.py`), nicht eine der drei Implementierungen.
+- Tabelle und Speicher der DHT (`vectors/dht-table.json`, erstellt, seit 0.122): 49 Folgen von
+  Ereignissen (Kandidat, Antwort, Fehlversuch, Entfernen, Suche der nächsten Kontakte, `store`,
+  Lesen, Aufräumen) mit dem nächsten Kontakt für `ping`, dem Ergebnis und dem Zustand danach (2.2).
+  Die Erwartungen berechnet ein eigenes Modell (`vectors/dht-table.py`).
 - Profil `pq` (`vectors/noise-ik-pq.json`, erstellt): vollständiger Handshake mit festen
   Ephemeral-Keys und festem ML-KEM-Zufall, mit HELLOs, `h`, `k1`, `k2`, `ss-e`, `ss-r`,
   `ss-i`, `k1'` und `k2'`, für fünf Fälle: beide Schlüssel bekannt, erster Kontakt mit
@@ -5576,6 +5653,14 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.121 → 0.122 (Tabelle und Speicher der DHT, PLANUNG 4d.2)
+
+- **2.2** (neu): Routing-Tabelle der eigenen DHT und Speicher eines Servers, mit allen Regeln für
+  Aufnehmen, Herausfallen, neue Adressen und die Reihenfolge der Prüfungen bei `store`. Umgesetzt in
+  TypeScript, Go und Rust als reine Funktionen; ein Knoten startet die DHT noch nicht.
+- **9.2**: Grenzen für Kontakte und Einträge.
+- **A.2, A.5, Anhang B**: Schritt 4d.2, Prüfung, `vectors/dht-table.json`.
 
 ### 0.120 → 0.121 (Eigene DHT: Schlüssel und Formate, PLANUNG 4d.0, 4d.1)
 

@@ -85,6 +85,14 @@ func dnsScope(name string) string {
 	return ScopePublic
 }
 
+// ipScope returns the kind of an IP address given as 4 or 16 bytes.
+func ipScope(ip []byte) string {
+	if len(ip) == 4 {
+		return ip4Scope(ip)
+	}
+	return ip6Scope(ip)
+}
+
 // AddrScope returns the kind of a multiaddr by its first part; unix is "local".
 func AddrScope(ma []byte) string {
 	cs, err := MultiaddrComponents(ma)

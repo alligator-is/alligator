@@ -9,6 +9,7 @@
 //!   connected peer for that peer's own record (one hop, no further).
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, Weak};
 
 use crate::addrrecord::{
@@ -84,6 +85,14 @@ fn dns_scope(name: &str) -> &'static str {
         SCOPE_LAN // mDNS
     } else {
         SCOPE_PUBLIC
+    }
+}
+
+/// Kind of an IP address.
+pub(crate) fn ip_scope(ip: IpAddr) -> &'static str {
+    match ip {
+        IpAddr::V4(a) => ip4_scope(&a.octets()),
+        IpAddr::V6(a) => ip6_scope(&a.octets()),
     }
 }
 
