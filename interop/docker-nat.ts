@@ -9,49 +9,18 @@
  * With --debug the container `alligator-nat-debug` keeps running for single steps
  * (docker exec); remove it with `docker rm -f alligator-nat-debug`.
  *
- * Builds at the same time the Go driver for Linux, the Rust driver in `rust:1-alpine` (musl,
- * static; crates from the local Cargo cache, offline) and the image `alligator-nat`
- * (node:24-alpine with iproute2, iptables, iptables-legacy, ip6tables, miniupnpd), then runs
- * interop/nat-net.ts in a privileged container (only for namespaces and iptables; nothing
- * leaves the container) and removes it.
+ * Builds at the same time the drivers for Linux (docker-drivers.ts) and the image
+ * `alligator-nat` (node:24-alpine with iproute2, iptables, iptables-legacy, ip6tables,
+ * miniupnpd), then runs interop/nat-net.ts in a privileged container (only for namespaces and
+ * iptables; nothing leaves the container) and removes it.
  */
-import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { spawn, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { buildDrivers, root, sh } from "./docker-drivers.ts";
 
-const root = fileURLToPath(new URL("..", import.meta.url));
 const IMAGE = "alligator-nat";
-
-function sh(cmd: string, args: string[], opts: SpawnOptions & { input?: string } = {}): Promise<void> {
-	return new Promise((resolve, reject) => {
-		const p = spawn(cmd, args, { ...opts, stdio: ["pipe", "pipe", "pipe"] });
-		let out = "";
-		p.stdout!.on("data", (d) => (out += d));
-		p.stderr!.on("data", (d) => (out += d));
-		p.stdin!.end(opts.input ?? "");
-		p.once("error", reject);
-		p.once("close", (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} ${args.join(" ")}: ${out}`))));
-	});
-}
-
-/**
- * The Rust driver. The target volume is shared by all checkouts, always mounted as /src: Cargo
- * compares only the times of the files there and could take the build of another checkout for
- * fresh. So the driver is kept by the hash of its sources, and a new one is built anew.
- */
-const rustScript = `mkdir -p /usr/local/cargo/registry /target/nattest
-cp -r /host-cargo/cache /host-cargo/index /usr/local/cargo/registry/
-cd /src
-h=$( (cat Cargo.toml Cargo.lock; find rust -path rust/tests -prune -o -type f \\( -name '*.rs' -o -name '*.toml' \\) -print | sort | xargs cat) | sha256sum | cut -c1-32)
-if [ ! -f /target/nattest/$h ]; then
-  rm -rf /target/debug/.fingerprint/alligator-is-*
-  cargo build --quiet --offline --locked -p alligator-is --bin nattest --target-dir /target
-  strip -o /target/nattest/$h /target/debug/nattest
-  ls -t /target/nattest | tail -n +6 | while read f; do rm /target/nattest/$f; done
-fi
-cp /target/nattest/$h /out/nattest-rust`;
 
 const stage = mkdtempSync(join(tmpdir(), "alligator-nat-"));
 const debug = process.argv.includes("--debug");
@@ -59,8 +28,7 @@ const name = debug ? "alligator-nat-debug" : `alligator-nat-${process.pid}`;
 try {
 	console.log("Treiber für Linux (Go, Rust in rust:1-alpine) und Image …");
 	await Promise.all([
-		sh("go", ["build", "-o", join(stage, "nattest-go"), "./cmd/nattest"], { cwd: root + "go", env: { ...process.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" } }),
-		sh("docker", ["run", "--rm", "-e", "CARGO_BUILD_JOBS=2", "-v", `${root.replace(/[\\/]$/, "")}:/src:ro`, "-v", `${join(homedir(), ".cargo", "registry")}:/host-cargo:ro`, "-v", "alligator-rust-target:/target", "-v", `${stage}:/out`, "rust:1-alpine", "sh", "-ec", rustScript]),
+		buildDrivers(stage, ["nattest"]),
 		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables iptables-legacy ip6tables miniupnpd\n" }),
 	]);
 	mkdirSync(join(stage, "js"));
@@ -70,7 +38,6 @@ try {
 	for (const p of ["src", "node_modules", "package.json"])
 		cpSync(join(root, "js", p), join(stage, "js", p), { recursive: true, dereference: true, filter: (f) => !unused.some((u) => (f + sep).startsWith(u)) });
 	for (const f of ["nat-net.ts", "nat-world.ts", "nat-find.ts", "package.json"]) cpSync(join(root, "interop", f), join(stage, f));
-	for (const f of ["nattest-go", "nattest-rust"]) chmodSync(join(stage, f), 0o755);
 
 	// copied into the container, not mounted: the drivers start faster from its own file system
 	if (debug) spawnSync("docker", ["rm", "-f", name]);
