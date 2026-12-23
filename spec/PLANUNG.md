@@ -5380,7 +5380,7 @@ Dabei gefunden:
 - **Aus dem Klon:** Wer das Paket vor der ersten Veröffentlichung aus dem Klon verknüpft (`npm install /pfad/zu/alligator/js`), baut einmal mit `npm run build` und nach jedem `git pull` wieder. Die Anleitungen der Website nennen das (`needs.ts`, Browser-Beispiel).
 - **CLI-Tests:** Sie lösen `alligator/bin/node` aus `js/` auf und brauchen deshalb `js/dist/`. `ci.yml` baut es im Rust-Teil.
 
-### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 und 2 erledigt)
+### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 bis 3 und 5 erledigt)
 
 **Wunsch des Nutzers:** Ein Programmierer soll eine RPC-API einfach erstellen, testen und
 betreiben können. Eine Firma schreibt ihre API in Rust, eine andere in TypeScript oder Go,
@@ -5596,3 +5596,48 @@ vier Instanzen, 30 von 30 Aufrufen bei vier Instanzen, 40 von 40 beim Heruntersk
 beim Ausrollen einer neuen Version. Den Autoscaler hat nur der Cluster geprüft
 (`--dry-run=server`), unter Last lief er nicht. TypeScript in Docker geht erst mit dem Paket auf npm;
 Rust in Docker ist mit der neuen Vorlage nicht gebaut.
+
+Erledigt PN1 Schritt 5 (2026-12-23, SPEC 0.113): `alligator new app` (`cli/src/new_app.rs`, Vorlagen
+in `cli/templates/app/`), ein Programm für die Konsole ohne Fenster in Rust, TypeScript und Go. Je
+Sprache vier Dateien: `main` (Datenordner, Einladung, Aufruf), `app` (beitreten, starten,
+aufrufen), `methods` (eine eigene Methode) und Tests im selben Prozess ohne Netz.
+
+So arbeitet die Vorlage: (1) **Datenordner:** Windows `%LOCALAPPDATA%\<app>`, macOS
+`~/Library/Application Support/<app>`, Linux `$XDG_DATA_HOME/<app>` oder `~/.local/share/<app>`;
+`--data <ordner>` nimmt einen anderen, z. B. für eine zweite Installation zum Testen. Windows nicht
+im wandernden Profil (`%APPDATA%`), sonst hätten zwei Rechner denselben Schlüssel (PN12).
+(2) **Erster Start:** Die Einladung steht auf der Befehlszeile, oder die App fragt danach. Sie muss mit
+`--net` ausgestellt sein, weil die App den `appKey` daraus nimmt; sonst sagt sie es. Sie zeigt die
+Vergleichszahl für `--confirm`. `node.json` entsteht erst, wenn die Einladung angenommen ist; bricht der
+erste Start ab, beginnt der nächste von vorn. (3) **Danach** steht der Service als Ticket in
+`connect.keep`. Die App hält die Verbindung zu ihm und braucht keinen offenen Port (kein `listen`),
+und der Service kann sie über dieselbe Verbindung zurückrufen. (4) **Rechte:** `access.datalog`
+erlaubt niemandem etwas. Eine Zeile mit `group_prefix` steht als Kommentar bereit; der Service kommt mit
+`invite create --mutual` in die Gruppe `services`. (5) Die App ruft `<service>.hello` des ersten Service
+im Projekt auf, ohne Projekt `images.hello`.
+
+Abweichungen vom Plan: (1) **`alligator dev` startet keine Apps**; nennt man eine, sagt der Befehl,
+wie man sie startet. Eine App braucht eine Einladung und einen eigenen Datenordner; `dev` müsste beides
+von selbst anlegen, sonst arbeiteten der Versuch und eine echte Installation auf demselben Rechner im
+selben Ordner. Electron und Tauri bringen zudem ihren eigenen Startbefehl mit. Offen: ob
+`alligator dev <app>` das später tun soll. (2) `new app` nimmt `--app-key`, `--profile` und `--root`
+nicht an: Das alles kommt aus der Einladung.
+
+| Nr. | Befund | Vorschlag |
+|---|---|---|
+| NA1 | **Adressen aus `connect.keep` gelten nur für die Schleife der dauerhaften Peers.** `nodeConnect` und `nodeCall` kennen sie nicht: In Rust endete ein Aufruf gleich nach `run_node` mit 503 „no address known for the peer“; in TS und Go ging er nur, weil die Schleife schon wählte. | Die Vorlagen geben die Adressen des Tickets bei jedem Aufruf mit. Besser: Der Manager nimmt die Tickets aus `connect.keep` als Quelle für Adressen, in allen drei Sprachen, mit Test; danach die Vorlagen kürzen. |
+| NA2 | **Neue Adresse des Service:** Die App kennt nur die Adressen aus der Einladung. Zieht der Service um, findet sie ihn nur über pkarr, `$lookup` oder mDNS; ist davon nichts eingerichtet, braucht sie eine neue Einladung. | In der Anleitung sagen: Einladungen mit einem DNS-Namen (`--addr /dns/…`) ausstellen. |
+| NA3 | **Viele Apps hinter einer Adresse** (Firma, Mobilfunk): `keyFetchesPerIp` (10 pro Minute, PN8) begrenzt auch sie, wenn viele zugleich starten. Nicht gemessen. | Den statischen Schlüssel im Ticket mitgeben (wie `--static-ek`) oder im Datenordner merken. |
+
+Geprüft: `cli/tests/new_app.rs` (3 Tests) und `interop/new-app.ts` (in der CI): je Sprache anlegen, bauen,
+testen, ohne Einladung starten (Exit 1), mit Einladung beitreten, den Service aus `alligator dev`
+aufrufen, Neustart ohne Einladung mit derselben Peer-ID, dieselbe Einladung ein zweites Mal
+(abgelehnt), Rückruf mit `--mutual` und `--confirm` (gleiche Vergleichszahl auf beiden Seiten; 403, nach dem
+Freischalten erlaubt), nichts Geheimes in Git. Die Tests der Vorlagen für Go und TypeScript liefen auch
+in Linux-Containern. Nicht ausprobiert: Rust unter Linux, macOS, Electron und Tauri, eine App hinter einem
+echten Router oder über ein Relay.
+
+Eine Anleitung auf der Website braucht: einen Service mit Adresse im Internet (Docker-Anleitung),
+`invite create` mit `--net` und wie die Einladung zum Benutzer kommt, das Einpacken in ein Programm zum
+Installieren (`go build`, `cargo build --release`; für TypeScript Electron), ein Beispiel mit Fenster
+(Tauri oder Electron, der Knoten im Hintergrundteil) und den Rückruf mit `--mutual` und `--confirm`.

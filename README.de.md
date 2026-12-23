@@ -582,3 +582,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `"connect": false`; ein pausierter Anbieter der Lastverteilung blieb nach einem abgebrochenen
   Testaufruf für immer pausiert; `admin.config.get` zeigt auch `nat`, `portMapping` und `relay`.
   Konfig-Vektoren jetzt 164 Fälle. Offen: Abnahme in Docker (4f.8). SPEC 0.111.
+- Apps anlegen (PN1, Schritt 5): `alligator new app` legt ein Programm für die Rechner der Benutzer
+  an, in Rust, TypeScript oder Go. Beim ersten Start entstehen Schlüssel und Einstellungen im
+  Datenordner des Benutzers, und die App kommt mit einer Einladung ins Netz; danach startet sie
+  ohne. Sie öffnet keinen Port und bleibt mit dem Service verbunden, der sie eingeladen hat. Ihre
+  eigenen Methoden darf zuerst niemand aufrufen. `node interop/new-app.ts` prüft je Sprache eine
+  App. SPEC 0.113.
