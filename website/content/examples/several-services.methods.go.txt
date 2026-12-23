@@ -1,0 +1,24 @@
+		// … in the list, after guests.count
+		{
+			// Asks the service greeter, by its name under "peers" in node.json.
+			Name:     "guests.welcome",
+			ID:       10,
+			Describe: object{"desc": "welcomes a guest", "args": one("str"), "result": object{"t": "str"}},
+			Handler:  welcome,
+		},
+
+// … at the end of the file
+// node is the running node, set by main.go: calls to other services start from it.
+var node *alligator.RunningNode
+
+func welcome(ctx context.Context, r alligator.Request) (any, error) {
+	greeter, err := alligator.NamedPeer(node, "greeter")
+	if err != nil {
+		return nil, err
+	}
+	hello, err := alligator.NodeCall(ctx, node, greeter, "greeter.hello", r.Args, alligator.ConnectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return fmt.Sprintf("%s Come in.", hello), nil
+}

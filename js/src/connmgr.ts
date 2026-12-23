@@ -73,6 +73,8 @@ export type Manager = {
 	search: boolean;
 	/** kept peers by peer ID (hex), in the order of `connect.keep` (VM9) */
 	keep: Map<string, Kept>;
+	/** addresses by peer ID (hex) from the tickets under `peers` in node.json (11.4) */
+	named: Map<string, Uint8Array[]>;
 	/**
 	 * Hole punching over a relayed connection (`nodeHolePunch`); missing without
 	 * `"nat": {"punch": true}` and `"connect": {"punch": true}` (VM7).
@@ -115,6 +117,7 @@ export function createManager(self: PeerId, dial: Manager["dial"], o: ManagerOpt
 		punching: new Map(),
 		punchTimers: new Map(),
 		keep: new Map(),
+		named: new Map(),
 	};
 }
 
@@ -290,7 +293,18 @@ function keepRenew(m: Manager, k: Kept): void {
  * no source knows an address.
  */
 export async function managerConnect(m: Manager, peer: PeerId, o: ConnectOptions = {}): Promise<RpcConn> {
-	return connectWith(m, peer, o, { search: m.search, slot: true });
+	return connectWith(m, peer, { ...o, addrs: withNamed(m, peer, o.addrs) }, { search: m.search, slot: true });
+}
+
+/** Adds the addresses of a ticket under `peers` (11.4): hints of every connection to `peer`. */
+export function managerName(m: Manager, peer: PeerId, addrs: Uint8Array[]): void {
+	m.named.set(toHex(peer), withNamed(m, peer, addrs));
+}
+
+/** The given hints and after them those from `peers` in node.json (11.4), each once. */
+function withNamed(m: Manager, peer: PeerId, hints: Uint8Array[] = []): Uint8Array[] {
+	const seen = new Set(hints.map(toHex));
+	return [...hints, ...(m.named.get(toHex(peer)) ?? []).filter((a) => !seen.has(toHex(a)))];
 }
 
 /**
@@ -300,7 +314,7 @@ export async function managerConnect(m: Manager, peer: PeerId, o: ConnectOptions
 export function managerKeep(m: Manager, peer: PeerId, hints: Uint8Array[] = []): void {
 	const key = toHex(peer);
 	if (m.keep.has(key)) return;
-	const k: Kept = { peer, hints };
+	const k: Kept = { peer, hints: withNamed(m, peer, hints) };
 	m.keep.set(key, k);
 	keepTick(m, k);
 }

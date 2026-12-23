@@ -98,6 +98,11 @@ export type NodeConfigFile = {
 	 * hints.
 	 */
 	connect: ConnectConfig | false;
+	/**
+	 * Other nodes by name (11.4), each a peer ID in text form (11.2) or a ticket `alg1…` (2) whose
+	 * addresses are hints of every connection to it; `namedPeer` returns the peer ID.
+	 */
+	peers: Record<string, string>;
 	/** pkarr relays (SPEC 2): publish the encrypted ticket there; `[]` = off (default, 14.2). */
 	pkarr: string[];
 	/** Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`. */

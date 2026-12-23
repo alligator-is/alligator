@@ -244,6 +244,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     {
         return Err(format!("connect.keep[{i}]: the own peer ID (format)"));
     }
+    crate::peers::check_own(&c.peers, &identity.peer_id)?;
     let limits = AuthorizerLimits {
         facts: l("datalogFacts") as u64,
         iterations: l("datalogIterations") as u64,

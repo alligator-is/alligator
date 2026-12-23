@@ -5,6 +5,7 @@ use crate::config::{
     MAX_SCOPE_ENTRIES, MAX_TRUSTED_PROXIES, MAX_WS_ORIGINS, TOP_KEYS,
 };
 use crate::config_check::check_node_config;
+use crate::peers::MAX_NAMED_PEERS;
 use serde_json::{Map, Value as J, json};
 
 /// What a new node gets (`alligator node init`, the app): files `node.seed`, `node.json`,
@@ -140,10 +141,13 @@ pub fn node_config_schema() -> J {
             "lookup": {"type": "boolean", "default": true, "description": "ask up to 3 connected peers with $lookup"},
             "punch": {"type": "boolean", "default": true, "description": "try a direct connection by hole punching when one runs over a relay (only with nat.punch); after a failure again in 30 min, doubled up to 24 h"},
             "keep": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_KEEP, "uniqueItems": true, "default": [], "description": "peers kept connected all the time, each a peer ID or a ticket alg1… (its addresses are tried first); not the own peer ID"}}});
+    let peers_schema = json!({"type": "object", "maxProperties": MAX_NAMED_PEERS, "propertyNames": {"pattern": "^[A-Za-z0-9._-]{1,64}$"}, "additionalProperties": {"type": "string", "minLength": 1}, "default": {},
+        "description": "other nodes by name, each a peer ID or a ticket alg1… (its addresses are used for every connection to it); entered by alligator allow, read with named_peer; not the own peer ID"});
     // added on their own: one json! with all keys exceeds the macro recursion limit
     if let Some(o) = properties.as_object_mut() {
         o.insert("mdns".into(), mdns_schema);
         o.insert("connect".into(), connect_schema);
+        o.insert("peers".into(), peers_schema);
         o.insert("ws".into(), ws_schema);
         o.insert("proxy".into(), proxy_schema);
     }

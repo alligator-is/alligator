@@ -160,6 +160,7 @@ export const de: Dict = {
 		testText: "Der Service bringt Tests mit. Sie starten ihn mit Testschlüsseln im selben Prozess und rufen seine Methoden auf, ohne Netz:",
 		nextTitle: "Wie geht es weiter?",
 		next: {
+			"several-services": "einen Service einen anderen aufrufen lassen.",
 			docker: "den Service als Container bauen und auf einem Server betreiben.",
 			kubernetes: "mehrere Instanzen hinter einer Adresse.",
 			invitations: "jemand anderem erlauben, deinen Service aufzurufen.",
@@ -170,7 +171,7 @@ export const de: Dict = {
 	},
 	examples: {
 		title: "Anleitungen",
-		description: "Anleitungen Schritt für Schritt: erster Knoten, Methoden in TypeScript, Go und Rust, Streams, Einladungen, Docker, Kubernetes, Lastverteilung, Browser.",
+		description: "Anleitungen Schritt für Schritt: erster Knoten, Methoden in TypeScript, Go und Rust, Streams, Einladungen, mehrere Services, Docker, Kubernetes, Lastverteilung, Browser.",
 		lead: "Anleitungen Schritt für Schritt: was du installierst, welche Dateien du schreibst, wie du es startest und wie du prüfst, dass es läuft. Jeder Schritt wurde mit dem aktuellen Code ausgeführt; Peer-IDs, Tickets und Tokens sind auf deinem Rechner andere.",
 		all: "Alle Anleitungen",
 		need: "Was du brauchst",
@@ -415,6 +416,64 @@ export const de: Dict = {
 					{ title: "Die Einladungen auflisten", text: "Drücke Strg+C in Terminal 2, um `invite confirm` zu beenden. Die Liste zeigt, wer die Einladung eingelöst hat." },
 					{ title: "Knoten A als Knoten B aufrufen", text: "In Terminal 3: `--as node-b` ruft mit der Identität von Knoten B und dem Token aus `node-b/held/`. Die Peer-ID von Knoten A steht oben nach `from`." },
 					{ title: "Sie widerrufen", text: "Das Token von Knoten B gilt sofort nicht mehr: Derselbe Aufruf aus Terminal 3 scheitert jetzt." },
+				],
+			},
+			"several-services": {
+				title: "Mehrere Services in einem Projekt",
+				summary: "Einen Service einen anderen aufrufen lassen: mit einem Befehl erlauben, dann beim Namen aufrufen.",
+				intro: "Die Services eines Projekts dürfen einander nicht einfach aufrufen. Du erlaubst jedes Paar mit einem Befehl. Bricht jemand in einen Service ein, kommt er so nur an die Services, die dieser aufrufen durfte. Hier fragt ein neuer Service `guests` den `greeter` aus „Erste Schritte“.",
+				needs: [
+					"Den Befehl `alligator` und das Projekt `my-stack` aus „Erste Schritte“ mit dem Service `greeter`, in einer beliebigen Sprache.",
+					"Node.js ab 24.12 für den neuen Service. Der Code für Go und Rust steht in Schritt 6.",
+					"Vor der ersten Veröffentlichung braucht TypeScript die Bibliothek aus dem Repository: In Schritt 1 `--lib` und den Ordner des Klons anhängen.",
+				],
+				steps: [
+					{
+						title: "Den zweiten Service anlegen",
+						text: "`guests` bekommt einen eigenen Ordner, einen eigenen Port und eigene Einstellungen.",
+					},
+					{
+						title: "Den Aufruf erlauben",
+						text: "Zuerst der Service, der aufruft, dann der, der aufgerufen wird. Der Befehl fragt nach der Passphrase des Netzes `dev`. `guests` bekommt ein Token für alle Methoden, die mit `greeter.` beginnen, und für nichts anderes.",
+					},
+					{
+						title: "Was sich geändert hat",
+						text: "`greeter` steht jetzt unter `peers` in den Einstellungen von `guests`, mit Peer-ID und Adresse in einem Text. In deinem Code reicht deshalb der Name. Das Token liegt im Ordner `held`; es landet nie in Git.",
+					},
+					{
+						title: "Den anderen Service aufrufen",
+						text: "`namedPeer` macht aus dem Namen die Peer-ID. `nodeCall` verbindet sich bei Bedarf und ruft die Methode auf. Beide brauchen den laufenden Knoten; `main.ts` übergibt ihn mit `setNode`.",
+					},
+					{
+						title: "Beide starten",
+						text: "Läuft `alligator dev` noch, dann beende es zuerst mit Strg+C, damit es den neuen Service findet.",
+					},
+					{
+						title: "Dasselbe in Go oder Rust",
+						text: "Hast du `guests` mit `--lang go` oder `--lang rust` angelegt, ist das der Code statt Schritt 4.",
+					},
+					{
+						title: "Das Token verlängern",
+						text: "Ein Token gilt höchstens 90 Tage. Derselbe Befehl ersetzt es durch ein neues. Starte danach `guests` neu: Ein Service liest seine Tokens beim Start. Ohne gültiges Token endet ein Aufruf nach rund zehn Sekunden mit dem Code 502.",
+					},
+					{
+						title: "Auf Servern",
+						text: "In einem Netz für Server legt jeder Service seinen Schlüssel dort an, dein Rechner kennt ihn also nicht. Starte beide Services auf ihren Servern; jeder zeigt seine Peer-ID. Trage sie einmal ein, bei `greeter` mit der Adresse seines Servers. Kopiere nach `allow` die `node.json` und den Ordner `held` aus `networks/prod/guests` auf den Server von `guests` und starte ihn neu. Diesen Schritt haben wir mit beiden Services auf einem Rechner ausprobiert, nicht mit zwei Servern.",
+					},
+				],
+				test: [
+					{
+						title: "Aufrufen",
+						text: "In einem zweiten Terminal im Ordner `my-stack`: `guests` fragt `greeter` und hängt eigene Worte an.",
+					},
+					{
+						title: "Alles andere bleibt verboten",
+						text: "`--as` ruft mit dem Schlüssel und den Tokens eines Service auf. `guests` darf die Methoden von `greeter` aufrufen, aber nicht seine Verwaltung. Die Peer-ID ist die von `greeter` aus der Ausgabe von `alligator dev`.",
+					},
+					{
+						title: "Nicht in die andere Richtung",
+						text: "`greeter` hat kein Recht bekommen, `guests` aufzurufen. Die Peer-ID ist hier die von `guests`.",
+					},
 				],
 			},
 			docker: {

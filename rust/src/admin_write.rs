@@ -210,6 +210,10 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
             }),
         ),
         (
+            text("peers"),
+            Value::Map(c.peers.iter().map(|(k, x)| (text(k), text(x))).collect()),
+        ),
+        (
             text("pkarr"),
             Value::Array(c.pkarr.iter().map(|x| text(x)).collect()),
         ),

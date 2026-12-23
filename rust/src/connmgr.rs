@@ -182,6 +182,8 @@ pub struct Manager {
     pub(crate) search: bool,
     /// kept peers in the order of `connect.keep` (VM9)
     pub(crate) keep: Mutex<Vec<Arc<crate::connmgr_keep::Kept>>>,
+    /// addresses from the tickets under `peers` in node.json (11.4); set once, before use
+    pub(crate) named: OnceLock<HashMap<PeerId, Vec<Vec<u8>>>>,
     /// hole punching by itself (VM7)
     pub(crate) punch: Option<crate::connmgr_punch::PunchFn>,
     /// waiting times, running hole punchings and timers of kept peers (VM7); locked after
@@ -209,6 +211,7 @@ pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
         seq_of: o.seq_of.unwrap_or_else(|| Arc::new(|_| None)),
         search: o.search.unwrap_or(true),
         keep: Mutex::default(),
+        named: OnceLock::new(),
         punch: o.punch,
         punching: Mutex::default(),
         net_conn: OnceLock::new(),
@@ -419,7 +422,8 @@ pub(crate) async fn manager_connect(
     peer: &PeerId,
     o: &ConnectOptions,
 ) -> Result<RpcConn, ConnectError> {
-    connect_with(m, peer, o, dial_how(m)).await
+    let o = crate::peers::options_with_named(m, peer, o);
+    connect_with(m, peer, &o, dial_how(m)).await
 }
 
 /// How the manager dials a peer itself (not a relay for an attempt over it).

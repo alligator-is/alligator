@@ -33,12 +33,29 @@ fn root_path(a: &Args, io: &Io) -> R<std::path::PathBuf> {
 
 pub(crate) fn open_root(a: &Args, io: &mut Io) -> R<(Root, std::path::PathBuf)> {
     let path = root_path(a, io)?;
+    Ok((open_root_file(&path, io)?, path))
+}
+
+/// Asks for the passphrase of a root file and opens it.
+pub(crate) fn open_root_file(path: &std::path::Path, io: &mut Io) -> R<Root> {
     if !path.exists() {
         return Err(fail("rootFileMissing", p!("path" => path.display())));
     }
-    let file = std::fs::read(&path).map_err(text)?;
+    let file = std::fs::read(path).map_err(text)?;
     let pass = io.passphrase(&msg(io.lang, "rootPassphrase", &p!()), false)?;
-    Ok((decrypt_root_file(&file, &pass).map_err(iss)?, path))
+    decrypt_root_file(&file, &pass).map_err(iss)
+}
+
+/// The end of a new token in milliseconds: `--expires`, otherwise and at most `MAX_DAYS`.
+pub(crate) fn expires_arg(a: &Args, now: i64) -> R<i64> {
+    let expires = parse_expiry(&one(a, "expires")?.unwrap_or(format!("{MAX_DAYS}d")), now)?;
+    if expires <= now {
+        return Err(fail("expiryPast", p!()));
+    }
+    if expires - now > MAX_DAYS * 86_400_000 {
+        return Err(fail("expiryMax", p!("days" => MAX_DAYS)));
+    }
+    Ok(expires)
 }
 
 /// Root ID from `--root` (text or file) or from `root.root.id`.
@@ -73,7 +90,7 @@ fn read_token_file(path: &str, io: &Io) -> R<TokenBundle> {
 }
 
 /// Date in seconds as text, or "no expiry".
-fn fmt_date(io: &Io, secs: Option<i64>) -> String {
+pub(crate) fn fmt_date(io: &Io, secs: Option<i64>) -> String {
     match secs {
         Some(s) => iso_s(s * 1000),
         None => msg(io.lang, "noExpiry", &p!()),
@@ -140,14 +157,7 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
         return Err(fail("holderMissing", p!()));
     };
     let holder = crate::node_target::peer_arg(peer, io)?.0;
-    let now = io.now_ms();
-    let expires = parse_expiry(&one(a, "expires")?.unwrap_or(format!("{MAX_DAYS}d")), now)?;
-    if expires <= now {
-        return Err(fail("expiryPast", p!()));
-    }
-    if expires - now > MAX_DAYS * 86_400_000 {
-        return Err(fail("expiryMax", p!("days" => MAX_DAYS)));
-    }
+    let expires = expires_arg(a, io.now_ms())?;
     let (root, _) = open_root(a, io)?;
     let t = issue_token(
         &root,

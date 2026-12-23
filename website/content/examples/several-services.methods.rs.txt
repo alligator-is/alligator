@@ -1,0 +1,30 @@
+// … next to the other "use" lines
+use alligator::run::{RunningNode, node_call};
+use std::sync::OnceLock;
+
+/// The running node, set by main.rs: calls to other services start from it.
+pub static NODE: OnceLock<RunningNode> = OnceLock::new();
+
+        // … in the list, after guests.count
+        ServiceMethod {
+            name: "guests.welcome".into(),
+            id: 10,
+            describe: Some(json_to_value(&json!({
+                "desc": "welcomes a guest",
+                "args": one("str"),
+                "result": {"t": "str"}
+            }))),
+            handler: handler(welcome),
+        },
+
+// … after the function count
+/// Asks the service greeter, by its name under "peers" in node.json.
+async fn welcome(c: Call) -> Result<Value, CallError> {
+    let node = NODE.get().ok_or(call_error(CODE_UNREACHABLE, None))?;
+    let greeter = named_peer(node, "greeter")?;
+    let hello = node_call(node, &greeter, "greeter.hello", c.args, &Default::default()).await?;
+    let Value::Text(hello) = hello else {
+        return Err(call_error(1000, Some("text only")));
+    };
+    Ok(Value::Text(format!("{hello} Come in.")))
+}

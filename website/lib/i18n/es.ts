@@ -162,6 +162,7 @@ export const es: Dict = {
 		testText: "El servicio trae tests. Lo inician con claves de prueba en el mismo proceso y llaman a sus métodos, sin red:",
 		nextTitle: "¿Y ahora?",
 		next: {
+			"several-services": "permitir que un servicio llame a otro.",
 			docker: "crear el servicio como contenedor y usarlo en un servidor.",
 			kubernetes: "varias instancias detrás de una sola dirección.",
 			invitations: "permitir que otra persona llame a tu servicio.",
@@ -172,7 +173,7 @@ export const es: Dict = {
 	},
 	examples: {
 		title: "Guías",
-		description: "Tutoriales paso a paso de Alligator: primer nodo, métodos en TypeScript, Go y Rust, streams, invitaciones, Docker, Kubernetes, balanceo de carga, navegador.",
+		description: "Tutoriales paso a paso de Alligator: primer nodo, métodos en TypeScript, Go y Rust, streams, invitaciones, varios servicios, Docker, Kubernetes, balanceo de carga, navegador.",
 		lead: "Tutoriales paso a paso: qué instalar, qué archivos escribir, cómo arrancarlo y cómo comprobar que funciona. Cada paso se ejecutó con el código actual; en tu equipo los ID de par, tickets y tokens serán otros.",
 		all: "Todas las guías",
 		need: "Qué necesitas",
@@ -417,6 +418,64 @@ export const es: Dict = {
 					{ title: "Listar las invitaciones", text: "Pulsa Ctrl+C en el terminal 2 para terminar `invite confirm`. La lista muestra quién canjeó la invitación." },
 					{ title: "Llamar al nodo A como nodo B", text: "En el terminal 3: `--as node-b` llama con la identidad del nodo B y el token de `node-b/held/`. El ID de par del nodo A es el que aparece arriba tras `from`." },
 					{ title: "Revocarla", text: "El token del nodo B deja de funcionar enseguida: la misma llamada desde el terminal 3 ahora falla." },
+				],
+			},
+			"several-services": {
+				title: "Varios servicios en un proyecto",
+				summary: "Permitir que un servicio llame a otro: autorizarlo con un comando y luego llamarlo por su nombre.",
+				intro: "Los servicios de un proyecto no pueden llamarse entre sí sin permiso. Autorizas cada pareja con un comando. Si alguien entra en un servicio, solo llega así a los servicios que este podía llamar. Aquí un nuevo servicio `guests` pregunta al `greeter` de «Primeros pasos».",
+				needs: [
+					"El comando `alligator` y el proyecto `my-stack` de «Primeros pasos» con el servicio `greeter`, en cualquier lenguaje.",
+					"Node.js 24.12 o posterior para el nuevo servicio. El código para Go y Rust está en el paso 6.",
+					"Antes de la primera versión, TypeScript necesita la biblioteca del repositorio: añade `--lib` y la carpeta del clon en el paso 1.",
+				],
+				steps: [
+					{
+						title: "Crear el segundo servicio",
+						text: "`guests` recibe su propia carpeta, su propio puerto y sus propios ajustes.",
+					},
+					{
+						title: "Permitir la llamada",
+						text: "Primero el servicio que llama y después el que recibe la llamada. El comando pide la frase de contraseña de la red `dev`. `guests` recibe un token para todos los métodos que empiezan por `greeter.`, y para nada más.",
+					},
+					{
+						title: "Qué ha cambiado",
+						text: "`greeter` está ahora en `peers`, en los ajustes de `guests`, con su Peer-ID y su dirección en un solo texto. Por eso en tu código basta el nombre. El token está en la carpeta `held`; nunca acaba en Git.",
+					},
+					{
+						title: "Llamar al otro servicio",
+						text: "`namedPeer` obtiene el Peer-ID a partir del nombre. `nodeCall` se conecta si hace falta y llama al método. Ambos necesitan el nodo en ejecución; `main.ts` lo entrega con `setNode`.",
+					},
+					{
+						title: "Iniciar ambos",
+						text: "Si `alligator dev` sigue en marcha, detenlo antes con Ctrl+C para que encuentre el nuevo servicio.",
+					},
+					{
+						title: "Lo mismo en Go o Rust",
+						text: "Si creaste `guests` con `--lang go` o `--lang rust`, este es el código en lugar del paso 4.",
+					},
+					{
+						title: "Renovar el token",
+						text: "Un token vale como máximo 90 días. El mismo comando lo sustituye por uno nuevo. Después reinicia `guests`: un servicio lee sus tokens al iniciarse. Sin un token válido, una llamada termina tras unos diez segundos con el código 502.",
+					},
+					{
+						title: "En servidores",
+						text: "En una red para servidores, cada servicio crea allí su clave, así que tu equipo no la conoce. Inicia ambos servicios en sus servidores; cada uno muestra su Peer-ID. Anótalo una vez, en el caso de `greeter` con la dirección de su servidor. Después de `allow`, copia `node.json` y la carpeta `held` de `networks/prod/guests` al servidor de `guests` y reinícialo. Hemos probado este paso con ambos servicios en un solo equipo, no con dos servidores.",
+					},
+				],
+				test: [
+					{
+						title: "Llamar",
+						text: "En un segundo terminal, en la carpeta `my-stack`: `guests` pregunta a `greeter` y añade sus propias palabras.",
+					},
+					{
+						title: "Todo lo demás sigue prohibido",
+						text: "`--as` llama con la clave y los tokens de un servicio. `guests` puede llamar a los métodos de `greeter`, pero no a su administración. El Peer-ID es el de `greeter`, que muestra `alligator dev`.",
+					},
+					{
+						title: "No en la otra dirección",
+						text: "`greeter` no ha recibido permiso para llamar a `guests`. Aquí el Peer-ID es el de `guests`.",
+					},
 				],
 			},
 			docker: {

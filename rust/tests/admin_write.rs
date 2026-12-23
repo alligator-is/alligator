@@ -405,15 +405,15 @@ async fn changes_take_effect_immediately_and_persist() {
         .await,
         CODE_BAD_REQUEST
     );
-    assert_eq!(
-        code(
-            &admin,
-            "admin.config.set",
-            vec![map("seed", t("other.seed"))]
-        )
-        .await,
-        CODE_BAD_REQUEST
-    );
+    for set in [
+        map("seed", t("other.seed")),
+        map("peers", Value::Map(vec![])),
+    ] {
+        assert_eq!(
+            code(&admin, "admin.config.set", vec![set]).await,
+            CODE_BAD_REQUEST
+        );
+    }
     let cfg = must(&admin, "admin.config.get", vec![]).await;
     assert_eq!(get(get(&cfg, "limits"), "admissionS"), &Value::Int(2));
     assert_eq!(get(get(&cfg, "limits"), "connections"), &Value::Int(1024));

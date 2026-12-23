@@ -5437,7 +5437,7 @@ Dabei gefunden:
 - **Aus dem Klon:** Wer das Paket vor der ersten Veröffentlichung aus dem Klon verknüpft (`npm install /pfad/zu/alligator/js`), baut einmal mit `npm run build` und nach jedem `git pull` wieder. Die Anleitungen der Website nennen das (`needs.ts`, Browser-Beispiel).
 - **CLI-Tests:** Sie lösen `alligator/bin/node` aus `js/` auf und brauchen deshalb `js/dist/`. `ci.yml` baut es im Rust-Teil.
 
-### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 und 2 erledigt)
+### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 bis 4 erledigt)
 
 **Wunsch des Nutzers:** Ein Programmierer soll eine RPC-API einfach erstellen, testen und
 betreiben können. Eine Firma schreibt ihre API in Rust, eine andere in TypeScript oder Go,
@@ -5516,6 +5516,7 @@ my-stack/                    alligator new project my-stack
 | `alligator new app <name> [--lang ts\|rust\|go]` | Legt eine App an: Schlüssel beim ersten Start, Einladung annehmen, ein Aufruf und eine eigene Methode als Beispiel, `access.datalog` ohne Rechte. |
 | `alligator dev [name]… [--network dev]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Projekt-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. Das Netz `dev` lauscht nur auf `127.0.0.1` (PN6). |
 | `alligator allow <aufrufer> <service> [--network dev]` | Erlaubt einem Service, einen anderen aufzurufen, und trägt dessen Peer-ID und Adresse beim Aufrufer ein (PF2, PF5, PF8). |
+| `alligator network add <service> <peer-id\|ticket> [--addr …]… [--network prod]` | Trägt in `net.json` ein, wer und wo ein Service auf einem Server ist (PF8). |
 | `alligator types <ticket\|einladung> --lang …` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
 
 **Autoscaling in Kubernetes** (im lokalen Cluster ausprobiert, ein Go-Service, Anzahl von Hand
@@ -5653,3 +5654,36 @@ vier Instanzen, 30 von 30 Aufrufen bei vier Instanzen, 40 von 40 beim Heruntersk
 beim Ausrollen einer neuen Version. Den Autoscaler hat nur der Cluster geprüft
 (`--dry-run=server`), unter Last lief er nicht. TypeScript in Docker geht erst mit dem Paket auf npm;
 Rust in Docker ist mit der neuen Vorlage nicht gebaut.
+
+Erledigt PN1 Schritt 4 (2026-12-23, SPEC 0.112): `alligator allow` und `alligator network add`
+(`cli/src/allow.rs`, `cli/src/json_edit.rs`) und der Schlüssel `peers` in `node.json` in TS, Go und
+Rust (`namedPeer` / `NamedPeer` / `named_peer`). Entscheidungen und Abweichungen vom Plan:
+(1) `peers` ist ein eigener Schlüssel neben `connect`: Er wirkt auch mit `"connect": false`. Die
+Adressen eines Tickets kommen nach denen der Anwendung; zwei Namen für einen Peer sind erlaubt, die
+eigene Peer-ID ist ein Fehler beim Start wie bei `connect.keep`. (2) `net.json` hat denselben
+Schlüssel `peers`. Ein Eintrag dort geht in jedem Netz vor, auch in `dev`. (3) In `dev` nimmt der
+Befehl die Adresse aus `listen` (`0.0.0.0` wird `127.0.0.1`, TLS zählt nicht). Hat der Service nur
+Port 0, bekommt er einen festen: den ersten ab 4100, den kein Service des Projekts hat und der
+gerade frei ist; er steht danach in seiner `node.json`, und der Befehl sagt es. (4) Das Token
+bekommt ein `.from` mit der Peer-ID des Aufgerufenen, aber kein `.root`: So legt der Aufrufer es nur
+diesem vor (sonst zählte es bei jedem Knoten zu den höchstens 8, EL26) und versucht nicht, es wie das
+einer Einladung zu erneuern. (5) Noch einmal ausgeführt, ersetzt der Befehl das alte Token, auch wenn
+eine Seite eine neue Peer-ID hat. Tokens aus Einladungen und von Hand hinterlegte bleiben. (6) Alles
+wird vor der Frage nach der Passphrase geprüft; `node.json` ändert sich zuletzt, weil `alligator dev`
+dann neu startet. Der Rest der Datei bleibt Zeichen für Zeichen gleich. (7) Der Befehl prüft, dass
+der Aufgerufene dem Root vertraut, und `network add`, dass das Profil der Peer-ID passt.
+Geprüft: 11 neue Fälle in `vectors/config.json`, Tests je Sprache (`js/src/peers.test.ts`,
+`go/peers_test.go`, `rust/tests/peers.rs`), `cli/tests/allow.rs`, `interop/new-allow.ts` (Services in
+Rust, TypeScript und Go rufen einander im Ring auf; ohne `allow` und ohne Token nicht), dazu die
+Anleitung „Mehrere Services in einem Projekt“ in fünf Sprachen, jeder Befehl wirklich ausgeführt.
+Nicht ausprobiert: zwei getrennte Server; das zweite Netz lief auf einem Rechner.
+
+Dabei aufgefallen, offen:
+
+| Nr. | Befund | Vorschlag |
+|---|---|---|
+| SA1 | Eine Methode bekommt den laufenden Knoten nicht. Wer in ihr einen anderen Service aufruft, muss ihn selbst übergeben (`setNode` in TS, Variable in Go, `OnceLock` in Rust); ein Aufruf in den ersten Augenblicken nach dem Start trifft ihn noch nicht an. | Den Knoten in allen drei Sprachen mit dem Aufruf übergeben (z. B. `c.node`). |
+| SA2 | Ein laufender Knoten liest `held/` nur beim Start. Nach dem Verlängern muss der Aufrufer neu starten; läuft sein Token ab, merkt man es erst an den Aufrufen. | Der Knoten liest `held/` von selbst neu und meldet ein Token, das bald abläuft (Log, `admin.status`). |
+| SA3 | Ohne gültiges Token endet ein Aufruf zwischen Services erst nach `admissionS` (10 s) und nur mit `502`: Der andere trennt die Verbindung (8.10), der Grund bleibt unklar. | Hat ein Knoten für einen Peer kein Token, soll die Meldung das sagen. |
+| SA4 | `networks/dev/<service>/node.json` liegt in Git und enthält nach `allow` die Peer-ID vom Rechner dessen, der den Befehl ausführte; auch den Root von `dev` hat nur er. Ein zweiter Entwickler kann `dev` so nicht benutzen. | Je Entwickler ein eigenes Netz für die Entwicklung, nicht in Git; vor dem ersten Release entscheiden. |
+| SA5 | Ein Name steht für genau einen Knoten. Mehrere Instanzen mit eigenem Schlüssel (Variante B, PN7) brauchen je einen Namen und ein eigenes `allow`. | Mit PN7 lösen: ein Name für mehrere Peers, verteilt nach 13.5. |

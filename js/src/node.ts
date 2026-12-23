@@ -165,12 +165,12 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	const dir = dirname(n.path);
 	if (c.metadata > SUPPORTED_METADATA_LEVEL) throw new Error(`metadata ${c.metadata}: this level is not implemented yet (SPEC 5.3)`);
 	const identity = createIdentity(n.seed, c.profile);
-	// not the own peer ID in connect.keep (PLANUNG VM9); the checker alone does not know it
-	if (c.connect) {
-		const own = toHex(identity.peerId);
-		const i = c.connect.keep.findIndex((k) => toHex(keepPeer(k)) === own);
-		if (i >= 0) throw new Error(`connect.keep[${i}]: the own peer ID (format)`);
-	}
+	// not the own peer ID in connect.keep (PLANUNG VM9) or peers; the checker alone does not know it
+	const isOwn = (k: string) => toHex(keepPeer(k)) === toHex(identity.peerId);
+	const kept = c.connect ? c.connect.keep.findIndex(isOwn) : -1;
+	if (kept >= 0) throw new Error(`connect.keep[${kept}]: the own peer ID (format)`);
+	const named = Object.keys(c.peers).sort().find((k) => isOwn(c.peers[k]!));
+	if (named !== undefined) throw new Error(`peers.${named}: the own peer ID (format)`);
 	const authorizer = await createAuthorizer({
 		profile: c.profile,
 		node: identity.peerId,

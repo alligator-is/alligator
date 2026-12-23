@@ -162,6 +162,7 @@ export const fr: Dict = {
 		testText: "Le service est livré avec des tests. Ils le démarrent avec des clés de test dans le même processus et appellent ses méthodes, sans réseau :",
 		nextTitle: "Et ensuite ?",
 		next: {
+			"several-services": "laisser un service en appeler un autre.",
 			docker: "construire le service sous forme de conteneur et l’exploiter sur un serveur.",
 			kubernetes: "plusieurs instances derrière une seule adresse.",
 			invitations: "autoriser quelqu’un d’autre à appeler votre service.",
@@ -172,7 +173,7 @@ export const fr: Dict = {
 	},
 	examples: {
 		title: "Tutoriels",
-		description: "Tutoriels pas à pas pour Alligator : premier nœud, méthodes en TypeScript, Go et Rust, flux, invitations, Docker, Kubernetes, répartition de charge, navigateur.",
+		description: "Tutoriels pas à pas pour Alligator : premier nœud, méthodes en TypeScript, Go et Rust, flux, invitations, plusieurs services, Docker, Kubernetes, répartition de charge, navigateur.",
 		lead: "Des tutoriels pas à pas : ce qu’il faut installer, quels fichiers écrire, comment démarrer et comment vérifier que tout fonctionne. Chaque étape a été exécutée avec le code actuel ; sur votre ordinateur, les ID de pair, tickets et jetons seront différents.",
 		all: "Tous les tutoriels",
 		need: "Ce qu’il vous faut",
@@ -417,6 +418,64 @@ export const fr: Dict = {
 					{ title: "Lister les invitations", text: "Appuyez sur Ctrl+C dans le terminal 2 pour terminer `invite confirm`. La liste montre qui a utilisé l’invitation." },
 					{ title: "Appeler le nœud A en tant que nœud B", text: "Dans le terminal 3 : `--as node-b` appelle avec l’identité du nœud B et le jeton de `node-b/held/`. L’ID de pair du nœud A est celui qui suit `from` plus haut." },
 					{ title: "La révoquer", text: "Le jeton du nœud B cesse de fonctionner immédiatement : le même appel depuis le terminal 3 échoue désormais." },
+				],
+			},
+			"several-services": {
+				title: "Plusieurs services dans un projet",
+				summary: "Laisser un service en appeler un autre : l’autoriser avec une commande, puis l’appeler par son nom.",
+				intro: "Les services d’un projet ne peuvent pas s’appeler sans autorisation. Vous autorisez chaque paire avec une commande. Si quelqu’un s’introduit dans un service, il n’atteint ainsi que les services que celui-ci pouvait appeler. Ici, un nouveau service `guests` interroge le `greeter` de « Premiers pas ».",
+				needs: [
+					"La commande `alligator` et le projet `my-stack` de « Premiers pas » avec le service `greeter`, dans n’importe quel langage.",
+					"Node.js 24.12 ou plus récent pour le nouveau service. Le code pour Go et Rust se trouve à l’étape 6.",
+					"Avant la première version, TypeScript a besoin de la bibliothèque du dépôt : ajoutez `--lib` et le dossier du clone à l’étape 1.",
+				],
+				steps: [
+					{
+						title: "Créer le deuxième service",
+						text: "`guests` reçoit son propre dossier, son propre port et ses propres réglages.",
+					},
+					{
+						title: "Autoriser l’appel",
+						text: "D’abord le service qui appelle, puis celui qui est appelé. La commande demande la phrase secrète du réseau `dev`. `guests` reçoit un jeton pour toutes les méthodes qui commencent par `greeter.`, et pour rien d’autre.",
+					},
+					{
+						title: "Ce qui a changé",
+						text: "`greeter` figure maintenant sous `peers` dans les réglages de `guests`, avec son identifiant de pair et son adresse réunis en un seul texte. Dans votre code, le nom suffit donc. Le jeton se trouve dans le dossier `held` ; il n’arrive jamais dans Git.",
+					},
+					{
+						title: "Appeler l’autre service",
+						text: "`namedPeer` donne l’identifiant de pair qui correspond au nom. `nodeCall` se connecte si nécessaire et appelle la méthode. Les deux ont besoin du nœud en cours d’exécution ; `main.ts` le transmet avec `setNode`.",
+					},
+					{
+						title: "Démarrer les deux",
+						text: "Si `alligator dev` tourne encore, arrêtez-le d’abord avec Ctrl+C pour qu’il trouve le nouveau service.",
+					},
+					{
+						title: "La même chose en Go ou en Rust",
+						text: "Si vous avez créé `guests` avec `--lang go` ou `--lang rust`, voici le code à la place de l’étape 4.",
+					},
+					{
+						title: "Renouveler le jeton",
+						text: "Un jeton est valable 90 jours au plus. La même commande le remplace par un nouveau. Redémarrez ensuite `guests` : un service lit ses jetons au démarrage. Sans jeton valable, un appel se termine après environ dix secondes avec le code 502.",
+					},
+					{
+						title: "Sur des serveurs",
+						text: "Dans un réseau pour serveurs, chaque service crée sa clé sur place ; votre ordinateur ne la connaît donc pas. Démarrez les deux services sur leurs serveurs ; chacun affiche son identifiant de pair. Inscrivez-le une fois, pour `greeter` avec l’adresse de son serveur. Après `allow`, copiez `node.json` et le dossier `held` de `networks/prod/guests` sur le serveur de `guests` et redémarrez-le. Nous avons essayé cette étape avec les deux services sur un seul ordinateur, pas avec deux serveurs.",
+					},
+				],
+				test: [
+					{
+						title: "Appeler",
+						text: "Dans un second terminal, dans le dossier `my-stack` : `guests` interroge `greeter` et ajoute ses propres mots.",
+					},
+					{
+						title: "Tout le reste demeure interdit",
+						text: "`--as` appelle avec la clé et les jetons d’un service. `guests` peut appeler les méthodes de `greeter`, mais pas son administration. L’identifiant de pair est celui de `greeter`, affiché par `alligator dev`.",
+					},
+					{
+						title: "Pas dans l’autre sens",
+						text: "`greeter` n’a pas reçu le droit d’appeler `guests`. L’identifiant de pair est ici celui de `guests`.",
+					},
 				],
 			},
 			docker: {

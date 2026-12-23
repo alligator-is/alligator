@@ -40,7 +40,7 @@ func managerKeep(m *manager, peer PeerID, hints [][]byte) {
 		m.kmu.Unlock()
 		return
 	}
-	k := &kept{peer: peer, hints: hints}
+	k := &kept{peer: peer, hints: withNamed(m, peer, hints)}
 	m.keep[peer] = k
 	m.keepOrder = append(m.keepOrder, k)
 	m.kmu.Unlock()

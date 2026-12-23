@@ -413,6 +413,7 @@ export function configValue(c: NodeConfigFile): Value {
 		trustGroupsFrom: c.trustGroupsFrom,
 		mdns: { ...c.mdns },
 		connect: c.connect === false ? false : { ...c.connect, keep: [...c.connect.keep] },
+		peers: { ...c.peers },
 		pkarr: c.pkarr,
 		load: c.load,
 		nat: { ...c.nat },

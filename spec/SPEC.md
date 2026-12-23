@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.111)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.112)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2363,6 +2363,14 @@ mit dem Werkzeug ihrer Sprache (erkannt an `Cargo.toml`, `package.json` oder `go
 Einstellungen aus diesem Netz, zeigt ihre Ausgabe mit dem Namen davor und baut und startet einen
 Service neu, wenn sich sein Code oder seine Einstellungen ändern. Baut er nicht, läuft die vorige
 Fassung weiter.
+`alligator allow <aufrufer> <service> [--network dev]` (seit 0.112) erlaubt einem Service eines
+Projekts, einen anderen aufzurufen: Es stellt mit dem Root des Netzes ein Token für die Peer-ID
+des Aufrufers aus, nur mit dem Präfix `<service>.` und für höchstens 90 Tage, legt es in dessen
+`held/` (gebunden an den Service, 11.4) und trägt den Service unter `peers` in dessen `node.json`
+ein. Noch einmal ausgeführt, ersetzt es das Token durch ein neues. In `dev` kennt es Peer-ID und
+Adresse aus dem Projekt (ein fehlender Seed entsteht wie beim ersten Start; ein Service ohne festen
+Port bekommt einen). In anderen Netzen stehen sie unter `peers` in `net.json`, einmal eingetragen mit
+`alligator network add <service> <peer-id|ticket> [--addr …]`.
 
 Die Befehlszeile erreicht einen laufenden Knoten über die Admin-API (`alligator
 node …`, informativ):
@@ -2682,6 +2690,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer, nach einem Netzwechsel, 13.1, wieder sofort); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` mit `metadata: 2` ist ein Fehler `conflict` an `mdns`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
 | `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
+| `peers` | nein | `{}` | Andere Knoten beim Namen (seit 0.112, PLANUNG PF5): Objekt von einem Namen auf eine Peer-ID in Textform oder ein Ticket `alg1…` (2), höchstens 64 Einträge. Ein Name hat 1 bis 64 Zeichen aus `A–Z a–z 0–9 - _ .`; zwei Namen dürfen denselben Peer meinen. Die Bibliothek liefert die Peer-ID zu einem Namen (13.1, `namedPeer`); die Adressen eines Tickets sind Hinweise für jede Verbindung zu diesem Peer. Ein Eintrag gibt keine Rechte. Fehler: `peers` kein Objekt `type`, mehr als 64 `range`; `peers.<name>` ungültiger Name `format`, kein Text `type`, weder Peer-ID noch Ticket `format`; die eigene Peer-ID beim Start. In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
@@ -2773,7 +2782,9 @@ bleibt die Prüfung nach diesem Abschnitt.
   Zeilenende; diese Datei ist kein Token. Ein Token aus einer Einladung hat zudem
   `held/<token-ref>.from` mit `<peer-id> <unix-s>` und Zeilenende: der einladende Knoten
   in Textform und wann das Token kam (seit 0.86, 2, PLANUNG IR5). Danach erneuert der
-  Knoten es; ohne `.from` (z. B. nach `admin.tokens.put`) nicht. Seit 0.94 folgen
+  Knoten es; ohne `.from` (z. B. nach `admin.tokens.put`) nicht. `.from` ohne `.root` (seit
+  0.112, so legt es `alligator allow` ab, 11) bindet ein Token eines beliebigen Roots an einen
+  Knoten: Es wird nur ihm vorgelegt (8.7) und nicht erneuert. Seit 0.94 folgen
   wahlweise die Zeilen `devices <peer-id> …` (die übrigen Geräte des einladenden Knotens)
   und `lost <peer-id> …` (von ihnen als verloren gemeldete), je durch ein Leerzeichen
   getrennt (2, PLANUNG IG3, IG8).
@@ -2966,6 +2977,7 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
 |---|---|---|---|
 | `nodeConnect` | `NodeConnect` | `node_connect` | liefert die bevorzugte Verbindung zu einer Peer-ID oder baut eine auf; wahlweise mit Adressen als Hinweisen und eigener Frist |
 | `nodeCall` | `NodeCall` | `node_call` | dasselbe und darüber ein Aufruf (kind 0) nach Namen |
+| `namedPeer` | `NamedPeer` | `named_peer` | liefert die Peer-ID zu einem Namen unter `peers` (11.4, seit 0.112); Fehler, wenn der Name fehlt |
 | `nodeDial` | `NodeDial` | `node_dial` | wählt nur die angegebenen Adressen, ohne Suche, ohne Wartezeit und ohne die Grenzen für Versuche; die Verbindung kommt in den Pool |
 | `onPeer` | `OnPeer` | `on_peer` | Option beim Start des Knotens: meldet jeden Wechsel des Zustands eines Peers |
 
@@ -2983,7 +2995,7 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
 - **Quellen** (seit 0.100). Alle beginnen sofort und warten nicht aufeinander; jede Adresse
   kommt in den laufenden Wettlauf, sobald sie da ist:
   1. Hinweise: Adressen, die die Anwendung angibt, oder die aus einem Ticket unter
-     `connect.keep`,
+     `connect.keep`; dahinter die aus Tickets unter `peers` (11.4, seit 0.112),
   2. das Adressbuch (2),
   3. mDNS, nur mit `mdns.ask` (11.4), höchstens 3 s; sparsam nach 2,
   4. pkarr bei den Relays aus `pkarr`, nur mit `connect.pkarr` und nicht in Metadaten-Stufe 2,
@@ -5208,8 +5220,8 @@ Noch offen:
 - Konfiguration (`vectors/config.json`, erstellt): 24 Fälle für `node.json` mit
   vollständigem Ergebnis bzw. allen Fehlern (Pfad, Code), 14 Texte für `access.datalog`
   mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4). Seit 0.82 auch Roots
-  mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect` (0.111: 164 Fälle für
-  `node.json`).
+  mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect`, seit 0.112 `peers`
+  (175 Fälle für `node.json`).
 - Schemas (`vectors/schema.json`, erstellt): 60 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
   23 Admin-Methoden (7.2, 9.3, 11.1).
@@ -5322,6 +5334,7 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                "mdns": {"answer": bool, "ask": bool},     ; seit 0.100
                "connect": {"pkarr": bool, "lookup": bool, "punch": bool, "keep": [0*16 tstr]} / false,
                                                           ; seit 0.100, keep und false seit 0.102
+               "peers": {0*64 tstr => tstr},              ; Name => Peer-ID oder Ticket, seit 0.112
                "pkarr": [0*8 tstr], "load": bool, "hw": hw / null,
                "nat": {"observe": bool, "dialback": bool, "punch": bool},
                "portMapping": bool, "relay": {"serve": bool, "use": [0*4 tstr]},   ; diese drei hier seit 0.111
@@ -5413,6 +5426,17 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.111 → 0.112 (Services rufen einander auf, PLANUNG PN1 Schritt 4)
+
+- **11.4, Anhang C**: Neuer Schlüssel `peers`: andere Knoten beim Namen, je eine Peer-ID oder ein
+  Ticket. Geprüft wie die übrigen, in `admin.config.get`, nicht in `.set`.
+- **13.1**: `namedPeer` in TS, Go und Rust; die Adressen aus Tickets unter `peers` sind Hinweise für
+  jede Verbindung zu diesem Peer, auch mit `"connect": false` und für dauerhafte Peers.
+- **11.4**: `held/<token-ref>.from` ohne `.root` bindet ein Token an einen Knoten, ohne dass es
+  erneuert wird. Der Code tat das schon; neu ist, dass es festgelegt ist (Test je Sprache).
+- **11**: `alligator allow` und `alligator network add`.
+- `vectors/config.json` jetzt 175 Fälle (neu: `peers`).
 
 ### 0.110 → 0.111 (Verbindungsmanager in der Spezifikation, PLANUNG 4f.9)
 
