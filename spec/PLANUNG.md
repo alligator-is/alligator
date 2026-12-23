@@ -5410,14 +5410,6 @@ Entscheid des Nutzers: Die App bekommt neben Deutsch und Englisch auch Schweizer
   - Die Fachwörter sind je Sprache verschieden gewählt, zum Beispiel „Token“: fr „jeton“, it „autorizzazione“, es „permiso“. Vor einer Veröffentlichung sollte man sie gegenlesen lassen.
   - Der Befehl `alligator` (`cli/src/messages.rs`) kann nur Deutsch und Englisch; ob er dieselben Sprachen bekommt, ist offen.
 
-### SP3 Bun und Deno (Idee, 2026-12-23)
-
-Frage des Nutzers, nicht eingeplant. Beide sollen Node.js nicht ersetzen, höchstens daneben gehen. Die TypeScript-Bibliothek
-nutzt vor allem Schnittstellen von Node.js, die beide nachbilden. Nicht ausprobiert. Heikel sind am ehesten mDNS
-(`node:dgram`), die lokale Verwaltung über Named Pipes, das Zertifikat bei `/tls/ws` und das WASM-Paket für
-Biscuit. Erster Schritt: die Tests aus `js/` unter beiden laufen lassen, danach entscheiden. Unterstützt
-heißt dann: ein eigener Lauf in der CI.
-
 ## Lizenzen (2026-12-22)
 
 **Entscheidung des Nutzers (2026-12-22):** Code (`js/`, `go/`, `rust/`, `cli/`, `ui/` mit
