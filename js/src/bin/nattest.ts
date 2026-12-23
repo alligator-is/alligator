@@ -1,6 +1,6 @@
 /**
  * TS driver for the NAT test environment (PLANUNG 67 step 4b.6, D3):
- * `node nattest.ts run <node.json> [connect <peer> <multiaddr>]… [reach] [dial <peer> <multiaddr> [punch] [measure]]`
+ * `node nattest.ts run <node.json> [connect <peer> <multiaddr>]… [reach] [dial <peer> <multiaddr> [punch] [measure] | find <peer> | watch]`
  * runs the node and prints `{"peer": …}`; connects to helpers, waits with `reach` until the
  * reachability is known (13.2) and prints `{"reach": …}`, dials the target (also over a relay
  * address), calls echo, tries hole punching (13.4, 4b.6b) and prints one JSON line. With
@@ -8,6 +8,18 @@
  * punching and each time waits for a line on stdin, so the environment can read its byte
  * counters (step 4b.7).
  * The node folders come from the Rust driver (`nattest init`).
+ *
+ * Connection manager (step 4f.8): `watch` prints every state of a peer (13.1) as
+ * `{"state", "peer", "at"}` (`at` in Unix ms; a network change as `peer` `net` with the parts
+ * reached) and takes commands from stdin, one per line, each
+ * answered with one JSON line; the end of stdin stops the node. `find <peer>` is `watch` with
+ * this first command:
+ * - `find <peer>`: connects with nothing but the peer ID: `{"find", "start", "ms", "via"}`,
+ *   `via` is `direct` or `relay`
+ * - `conns <peer>`: the open connections to the peer: `{"at", "conns": [{"via", "addr"}]}`
+ * - `echo <peer>`: calls echo, at most 5 s: `{"echo", "ms"}`
+ * - `status <peer>`: the peer's `admin.status`: `{"status", "reach", "relays", "keep"}` with
+ *   the held reservations and the state of each kept peer
  *
  * WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
  * `ALLIGATOR_WS_IDLE_MS` shortens ping and dead time of the listeners; after the echo the dial
@@ -19,10 +31,11 @@
 import { createInterface } from "node:readline";
 import { source } from "../api.ts";
 import { equalBytes } from "../bytes.ts";
-import { parsePeerIdText } from "../identity.ts";
+import { parsePeerIdText, peerIdText } from "../identity.ts";
 import { parseMultiaddr } from "../multiaddr.ts";
+import { relayedConn } from "../pool.ts";
 import { closeRpcGracefully, invokeName, remoteManifest, type RpcConn } from "../rpc.ts";
-import { nodeDial, nodeHolePunch, runNode, type RunningNode } from "../run.ts";
+import { nodeCall, nodeConnect, nodeConns, nodeDial, nodeHolePunch, runNode, type RunningNode } from "../run.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const emit = (v: unknown) => process.stdout.write(`${JSON.stringify(v)}\n`);
@@ -107,14 +120,53 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean, me
 	return out.echo ? 0 : 1;
 }
 
+/** One command of `watch` (step 4f.8). */
+async function command(n: RunningNode, line: string): Promise<unknown> {
+	const [cmd, id] = line.trim().split(" ");
+	const peer = parsePeerIdText(id ?? "");
+	const via = (c: RpcConn) => (relayedConn(c) ? "relay" : "direct");
+	const start = Date.now();
+	if (cmd === "find") {
+		try {
+			const c = await nodeConnect(n, peer);
+			return { find: true, start, ms: Date.now() - start, via: via(c) };
+		} catch (e) {
+			return { find: false, start, ms: Date.now() - start, error: e instanceof Error ? e.message : String(e) };
+		}
+	}
+	if (cmd === "conns") {
+		const conns = nodeConns(n, peer).map((c) => ({ via: via(c), addr: c.sc.socket.remoteAddress ?? null }));
+		return { at: start, conns };
+	}
+	if (cmd === "echo") {
+		const echo = await nodeCall(n, peer, "echo", ["x"], { signal: AbortSignal.timeout(5_000) }).then(
+			(v) => v === "x",
+			() => false,
+		);
+		return { echo, ms: Date.now() - start };
+	}
+	if (cmd === "status") {
+		try {
+			const s = (await nodeCall(n, peer, "admin.status")) as { reach?: string; relays?: { reserved: boolean }[]; keep?: { peer: string; state: string }[] };
+			return { status: true, reach: s.reach, relays: (s.relays ?? []).map((r) => r.reserved), keep: Object.fromEntries((s.keep ?? []).map((k) => [k.peer, k.state])) };
+		} catch (e) {
+			return { status: false, error: e instanceof Error ? e.message : String(e) };
+		}
+	}
+	return { error: `unknown command ${cmd}` };
+}
+
 const args = process.argv.slice(2);
 if (args[0] !== "run" || args.length < 2) {
-	process.stderr.write("usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure]]\n");
+	process.stderr.write("usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure] | find <peer> | watch]\n");
 	process.exit(2);
 }
 const idle = Number(process.env.ALLIGATOR_WS_IDLE_MS ?? 0);
+const watching = args.includes("watch") || args.includes("find");
+const commands: string[] = [];
 const n = await runNode(args[1]!, {
 	methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }],
+	...(watching ? { onPeer: (peer, state) => emit({ state, peer: peerIdText(peer), at: Date.now() }), onNetChange: (parts) => emit({ state: parts.join("+"), peer: "net", at: Date.now() }) } : {}),
 	...(idle > 0 ? { wsTimers: { idleMs: idle, deadMs: idle } } : {}),
 });
 emit({ peer: n.peer, webSockets: n.webSockets });
@@ -143,6 +195,11 @@ for (let i = 2; i < args.length; ) {
 		if (measure) i++;
 		code = await dial(n, peer, ma, punch, measure);
 		dialed = true;
+	} else if (args[i] === "find") {
+		commands.push(`find ${args[i + 1]}`);
+		i += 2;
+	} else if (args[i] === "watch") {
+		i += 1;
 	} else {
 		process.stderr.write(`nattest: unknown ${args[i]}\n`);
 		process.exit(2);
@@ -151,6 +208,12 @@ for (let i = 2; i < args.length; ) {
 if (dialed) {
 	await n.close();
 	process.exit(code);
+}
+if (watching) {
+	for (const line of commands) emit(await command(n, line));
+	for await (const line of createInterface({ input: process.stdin })) if (line.trim()) emit(await command(n, line));
+	await n.close();
+	process.exit(0);
 }
 // serve until stdin ends, then stop cleanly (port mapping is deleted, D7)
 process.stdin.resume();
