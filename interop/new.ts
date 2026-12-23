@@ -88,8 +88,8 @@ function own(l: Lang): Promise<Started> {
 	return started(l, spawn(cmd, args, { cwd: service(l), env, stdio: ["ignore", "pipe", "inherit"] }), 20);
 }
 
-/** `alligator run`; what the build tools say is on stderr. */
-const run = (l: Lang) => spawn(alligatorBin, ["run", `svc-${l}`, "--network", "dev"], { cwd: project, env, stdio: ["ignore", "pipe", "ignore"] });
+/** `alligator run`; what the build tools say is on stderr and only shown if it fails. */
+const run = (l: Lang) => spawn(alligatorBin, ["run", `svc-${l}`, "--network", "dev"], { cwd: project, env, stdio: ["ignore", "pipe", "pipe"] });
 
 /** Waits for the line with the address of a service. */
 function started(l: Lang, child: ChildProcess, seconds: number): Promise<Started> {
@@ -98,7 +98,9 @@ function started(l: Lang, child: ChildProcess, seconds: number): Promise<Started
 	return new Promise((done, fail) => {
 		const s: Started = { child, peer: "", addr: "", newKey: false };
 		const timer = setTimeout(() => fail(new Error(`${l}: no start line after ${seconds} s`)), seconds * 1000);
-		child.on("exit", (code) => fail(new Error(`${l}: ended with ${code}`)));
+		let said = "";
+		child.stderr?.on("data", (b) => (said = (said + b).slice(-4000)));
+		child.on("close", (code) => fail(new Error(`${l}: ended with ${code}\n${said}`)));
 		createInterface({ input: child.stdout! }).on("line", (line) => {
 			if (line.startsWith("New key created")) s.newKey = true;
 			s.peer = /^Node (\S+) is running/.exec(line)?.[1] ?? s.peer;
@@ -157,7 +159,9 @@ async function check(l: Lang): Promise<string> {
 	if (process.platform !== "win32") equal(`${l}: exit code of alligator run after SIGTERM`, codeOfRun, 0);
 	const good = readFileSync(file, "utf8");
 	writeFileSync(file, good.replace('"closed"', '"no such mode"'));
-	const failed = await new Promise((done) => run(l).on("exit", done));
+	const failing = run(l);
+	failing.stderr!.resume();
+	const failed = await new Promise((done) => failing.on("exit", done));
 	equal(`${l}: exit code of alligator run when the program fails`, failed, 1);
 	writeFileSync(file, good);
 	return `${l.padEnd(4)}  ok   built and tested in ${(built / 1000).toFixed(0)} s, in all ${((Date.now() - t0) / 1000).toFixed(0)} s`;

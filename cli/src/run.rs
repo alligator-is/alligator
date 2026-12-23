@@ -173,8 +173,8 @@ pub fn run_cmd(a: &Args, io: &mut Io) -> R<i32> {
 /// exit code are those of the command.
 ///
 /// Rust is built with `--release`: what `run` starts is meant for use, as the image from the
-/// Dockerfile, and without optimization the post-quantum handshake alone takes many times as
-/// long. For quick builds while writing code there is `dev`.
+/// Dockerfile, and without optimization a caller waits more than twice as long for its connection
+/// (PLANUNG PN1, step 7). For quick builds while writing code there is `dev`.
 fn run_service(u: &Unit, io: &mut Io) -> R<i32> {
     let s = Show {
         label: None,
