@@ -640,3 +640,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Node.js, und versteht auch Router mit IGD v1, wie Go und Rust. Antworten aus dem lokalen Netz sind in
   Länge und Zeit begrenzt, und der Knoten fragt nur die private Adresse, die geantwortet hat. Wer das
   npm-Paket installiert, bekommt damit 7 statt 43 Pakete. SPEC 0.123.
+- Port-Mapping in Go ohne fremdes Paket (PM): Auch die Go-Bibliothek spricht UPnP-IGD jetzt selbst, mit
+  denselben Regeln wie in TS. Vorher konnte ein Gerät im lokalen Netz einen Go-Knoten mit
+  `"portMapping": true` dazu bringen, eine beliebige Adresse abzurufen. Am Ende löscht der Knoten nur,
+  was der Router nicht abgelehnt hat. SPEC 0.124.

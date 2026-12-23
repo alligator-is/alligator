@@ -252,9 +252,9 @@ test("oversized and malformed answers count as none", async (t) => {
 		assert.equal(await findIgd(AbortSignal.timeout(1000), g.test.search), undefined, what);
 		assert.deepEqual(g.paths, ["GET /desc.xml"], what);
 	}));
-	// SOAP answers: too long, not XML, success without the response element
+	// answers to AddPortMapping: too long, not XML, success without the response element
 	for (const body of ["x".repeat(IGD_MAX_BODY + 1), "\0<", envelope(""), fault(501)]) {
-		const g = await fakeGateway(t, { soap: () => ({ status: 200, body }) });
+		const g = await fakeGateway(t, { soap: (c) => (c.action === "AddPortMapping" ? { status: 200, body } : undefined) });
 		const m = start(t, [4100], { ...g.test, retryMs: 20 });
 		await until("second search", () => g.paths.filter((p) => p === "GET /desc.xml").length >= 2);
 		assert.deepEqual(m.mapped(), []);

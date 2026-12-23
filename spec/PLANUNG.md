@@ -1517,7 +1517,8 @@ await callAny(node, 'customers.read', [id], { balance: { key: id } })
 
 **Bibliotheken für Port-Mapping** (zu prüfen): Go `github.com/huin/goupnp` und
 `github.com/jackpal/go-nat-pmp`, Rust `igd-next`, JS `@achingbrain/nat-port-mapper`
-(eigenständiges Paket, nicht Teil von libp2p; seit SPEC 0.123 durch eine eigene Teilmenge ersetzt, PM).
+(eigenständiges Paket, nicht Teil von libp2p). Go und JS haben seit SPEC 0.124 bzw. 0.123 eine eigene
+Teilmenge statt eines Pakets (PM).
 
 ---
 
@@ -5450,7 +5451,7 @@ Live-Daten später Datagramme (RFC 9221).
 | OF8 | **Schnittstellen in Rust ohne Paket** (4f.7): Der Netzwechsel liest in Rust nur die Quelladressen, die das System für LAN (mDNS-Gruppe) und Internet über IPv4 und IPv6 wählt; TS und Go lesen alle Schnittstellen. Ein Wechsel auf einer Schnittstelle ohne Standardweg (zweite Netzkarte, Docker-Brücke) bleibt in Rust unbemerkt; mDNS-Antworten in Rust melden ebenso nur diese Adressen. | Reicht für den Netzwechsel (neues WLAN, neue IP, Netz weg, VPN). Wenn mehr gewünscht ist: `if-addrs` (klein, nur Adressen) in A.3 aufnehmen und in `netwatch.rs` und `local_ips` nutzen. Entscheidung des Nutzers. |
 | OF9 | **Falsches 403 unter Last** (SPEC 9.2, A.5): Dauert die Prüfung der Rechte zweimal länger als `datalogTimeMs` (5 ms Wanduhr-Zeit), lehnt der Knoten mit `403` ab. Der Aufrufer sieht ein fehlendes Recht, wo der Rechner nur ausgelastet war, z. B. in `alligator dev`, während ein Service baut. In den Tests kam es 2026-12-23 einmal vor und ließ sich nicht wiederholen; 4f.8 sah es auch einmal und maß mit gedrosselter CPU 85 ms statt höchstens 1 ms (4f.8, Befund 15). | Statt `403` einen Code, der zum Wiederholen einlädt (`429` oder `503`), dazu ein eigener Grund im Audit-Log; das ändert SPEC 8.5 und alle drei Sprachen. Oder nur in `dev` eine größere Grenze eintragen. |
 
-### PM Port-Mapping in TS ohne Paket (erledigt 2026-12-23, SPEC 0.123)
+### PM Port-Mapping in TS und Go ohne Paket (erledigt 2026-12-23, SPEC 0.123 und 0.124)
 
 Anlass: eine Bestandsaufnahme aller Abhängigkeiten (2026-12-23). Keine bekannte Lücke, aber 36 der 43
 npm-Pakete, die ein Benutzer der Bibliothek installiert, kamen nur über `@achingbrain/nat-port-mapper`:
@@ -5486,8 +5487,18 @@ brauchten das Paket nicht.
 | PM3 | **Eigene Adresse:** Das Paket trug der Reihe nach jede IPv4-Adresse des Rechners als Ziel ein, auch die von VPN, WSL oder Docker, und nahm die erste, die der Router annahm. | Behoben: die Adresse, auf der die Antwort des Gateways ankam (Go ebenso; Rust fragt das System nach der Adresse zum Gateway). Auch die Anfragen gehen von ihr aus. |
 | PM4 | **IPv6:** Das Paket suchte auch über IPv6 und rief dann `AddPinhole` am falschen Dienst auf (`WANIPConnection` statt `WANIPv6FirewallControl`), das konnte nie gelingen. | Entfällt: Port-Mapping gilt nur für IPv4, ohne Freigabe in der IPv6-Firewall (13.2, J4). |
 | PM5 | **`::ffff:`:** `portmap.ts` entfernte das Präfix von der externen Adresse und nahm auch IPv6-Adressen an. | Das Präfix fällt weiter weg, wie in Go und Rust. Eine reine IPv6-Adresse zählt nicht mehr: Zu einer Weiterleitung von IPv4 gehört keine. Ebenso wenig zählen `0.0.0.0` (Router ohne Verbindung), Loopback, Multicast und Text, der keine Adresse ist. |
-| PM6 | **Löschen am Ende, Unterschied zu Go und Rust:** TS löscht beim Beenden jede Weiterleitung, die der Router angenommen oder nicht beantwortet hat, auch wenn er keine brauchbare externe Adresse nannte, und keine, die er abgelehnt hat (sie gehört womöglich einem anderen Rechner). Go und Rust löschen alle Ports, auch abgelehnte. Nannte der Router keine brauchbare externe Adresse, löschen sie die Weiterleitung nicht; sie bleibt dann bis zum Ablauf nach höchstens 1 h. | TS erledigt; **offen** für Go und Rust, klein. |
-| PM7 | **Go prüft die Antworten der Suche nicht:** `goupnp` ruft jede URL aus `LOCATION` ab, auch auf fremden Hosts, folgt Umleitungen und begrenzt die Länge der Beschreibung nicht (nur 3 s Frist). Ein Gerät im LAN kann einen Go-Knoten mit `"portMapping": true` so eine beliebige Adresse abrufen lassen. `igd-next` (Rust) verlangt die Adresse des Absenders und höchstens 1 MiB. | **Offen**: in Go ebenso eine eigene Teilmenge nach dem Muster von `igd.ts`, oder vor `goupnp` prüfen. |
+| PM6 | **Löschen am Ende, Unterschied zu Go und Rust:** TS löscht beim Beenden jede Weiterleitung, die der Router angenommen oder nicht beantwortet hat, auch wenn er keine brauchbare externe Adresse nannte, und keine, die er abgelehnt hat (sie gehört womöglich einem anderen Rechner). Go und Rust löschten alle Ports, auch abgelehnte. Nannte der Router keine brauchbare externe Adresse, löschten sie die Weiterleitung nicht; sie blieb dann bis zum Ablauf nach höchstens 1 h. | TS und Go (0.124) erledigt; **offen** für Rust, klein. |
+| PM7 | **Go prüfte die Antworten der Suche nicht:** `goupnp` ruft jede URL aus `LOCATION` ab, auch auf fremden Hosts, folgt Umleitungen und begrenzt die Länge der Beschreibung nicht (nur 3 s Frist). Ein Gerät im LAN konnte einen Go-Knoten mit `"portMapping": true` so eine beliebige Adresse abrufen lassen. `igd-next` (Rust) verlangt die Adresse des Absenders und höchstens 1 MiB. | Behoben in 0.124 mit der eigenen Teilmenge. |
+| PM8 | **Lücke in den Tests:** Eine Fehlerantwort mit Status 200 auf `AddPortMapping` war in TS nicht geprüft; gefunden mit absichtlich kaputtem Code in Go. | Geprüft in TS und Go; der Code war richtig. |
+
+**Go (SPEC 0.124, Entscheid des Nutzers 2026-12-23):** `go/igd.go` ist dieselbe Teilmenge wie `igd.ts`, mit
+denselben Grenzen und Regeln, nur mit `net` und `net/http`; `go/portmap.go` hält die Weiterleitungen.
+`goupnp` und das nur von ihm verlangte `golang.org/x/sync` stehen nicht mehr in `go.mod`: 9 statt 11
+Module, davon 7 im Programm und 2 nur in Tests. Jede Suche geht über die Schnittstelle ihrer Adresse hinaus
+(`IP_MULTICAST_IF`, `multicast_*.go`). Die Frist gilt jetzt je Anfrage; vorher teilten sich alle Ports 5 s.
+Geprüft: `go/portmap_test.go` mit denselben Fällen wie in TS, unter Windows und Linux (dort mit dem
+Race-Detektor), und in Docker gegen `miniupnpd` wie oben. Rust bleibt bei `igd-next`: Es prüft Absender
+und Länge selbst (PM7).
 
 **Verworfen:** Weiterleitungen ohne Ablauf für Router, die nur solche können (UPnP-Fehler 725): Nach einem
 Absturz bliebe der Port für immer offen; Go und Rust tun das auch nicht. Ein vollständiger
@@ -5560,7 +5571,7 @@ und den Lizenzdateien im Go-Modulcache; alle Plattformen, ohne neues Werkzeug):
 | Rust `ui/src-tauri` | 476 | wie oben, dazu Tauri und GTK-Bindungen (MIT, Apache-2.0), brotli (BSD-3-Clause AND MIT) | **MPL-2.0** (LZ1): cssparser, cssparser-macros, dtoa-short, selectors (über dom_query), option-ext (über dirs-sys) |
 | npm `js/` | 67 mit dev (seit SPEC 0.123: 31, davon 7 zur Laufzeit) | MIT, Apache-2.0, Apache-2.0 OR MIT, BlueOak-1.0.0 (sax über xml2js über nat-port-mapper; seit SPEC 0.123 nicht mehr dabei) | freizügig ✅ |
 | npm `ui/` | 178 mit dev | MIT, Apache-2.0, Apache-2.0 OR MIT, ISC, BSD-3-Clause, 0BSD | dompurify `MPL-2.0 OR Apache-2.0`: Apache-2.0 gewählt; **MPL-2.0** lightningcss nur im Build (vite), nicht im Ergebnis |
-| Go `go/` | 11 Module (2 nur Tests) | BSD-3-Clause (x/crypto, x/sys, x/sync, protobuf, edwards25519, flynn/noise), BSD-2-Clause (goupnp), MIT (participle; cbor, float16 nur Tests), Apache-2.0 (biscuit-go) | freizügig ✅ |
+| Go `go/` | 11 Module (2 nur Tests); seit SPEC 0.124: 9, ohne goupnp und x/sync | BSD-3-Clause (x/crypto, x/sys, x/sync, protobuf, edwards25519, flynn/noise), BSD-2-Clause (goupnp), MIT (participle; cbor, float16 nur Tests), Apache-2.0 (biscuit-go) | freizügig ✅ |
 
 Keine GPL, AGPL und keine LGPL ohne Wahl; kein Paket ohne Lizenzangabe.
 
