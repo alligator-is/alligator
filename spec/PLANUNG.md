@@ -5164,6 +5164,36 @@ Heute braucht ein dauerhaftes, änderbares Einzelrecht eine „persönliche Grup
   Widerruf, nicht für fremde Peer-ID, nie für den Übernahme-Schutz), `config.json`
   (Parser von `access.datalog`).
 
+### UZ1 Umzug einer Peer-ID bei Schlüssel- oder Verfahrenswechsel (Idee, 2026-12-23)
+
+Nur eine Idee auf Wunsch des Nutzers: nicht eingeplant, nicht in der SPEC.
+
+**Heute:** Ein neuer Schlüssel ergibt immer eine neue Peer-ID (SPEC 1). Das Präfix lässt neue
+Verfahren zu, und das Vertrauen hängt an den Roots. Was andere Knoten zur alten ID verwalten,
+geht aber nicht mit: Tokens aus Einladungen, Gegen-Tokens, eigene Geräte, Einträge in
+`node.json`. Das muss man heute von Hand neu ausstellen lassen.
+
+**Idee:** Der alte Schlüssel signiert „meine neue Peer-ID ist X“ (mit Zeit und Ablauf, im Profil
+`pq` an die ganze neue ID gebunden), die neue ID signiert gegen. Ein Knoten, der der alten ID
+Rechte gegeben hat, kann sie nach der Prüfung übertragen: neue Tokens ausstellen, `node.json`
+anpassen, die alten Tokens widerrufen.
+
+**Offen:**
+
+- Automatisch oder erst nach einer Rückfrage beim Nutzer?
+- **Gestohlener Schlüssel:** Ein Dieb könnte ebenso „umziehen“. Der Umzug taugt also nur, solange
+  der alte Schlüssel gut ist, und gilt nie gegen einen Widerruf. Nach einem Diebstahl bleibt es
+  beim Weg aus SPEC 9.4.
+- **Wer signiert im Profil `pq`?** Ein Peer hat dort Ed25519 und ML-KEM; mit ML-KEM lässt sich
+  nicht signieren. Die Signatur des alten Schlüssels wäre also nur klassisch, und wer Ed25519
+  bricht, könnte Umzüge fälschen. Auswege: nur vor diesem Zeitpunkt nutzen, oder den Umzug nur
+  über eine offene Verbindung der alten ID annehmen (die ist mit ML-KEM authentisiert, SPEC 4.1).
+- Verteilung: direkt an bekannte Peers, im Adress-Record oder über ein Relay. Nur der erste Weg
+  passt zu einer offenen Verbindung.
+
+**Zeitpunkt:** erst, wenn ein Wechsel des Verfahrens absehbar ist, spätestens vor 2030 (Entwurf
+NIST IR 8547: Ed25519 und X25519 ab 2030 veraltet).
+
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
 | Nr. | Punkt | Vorschlag |
