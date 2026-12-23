@@ -5359,8 +5359,8 @@ und beide laufen im selben Netz. Wo eine API läuft, entscheidet jeder selbst.
 |---|---|
 | **Netz** | Alle Knoten mit demselben `appKey` und Profil. |
 | **Projekt** | Der Ordner einer Firma mit ihren Services und Apps. Das Netz ist größer: Es umfasst auch die Services anderer Firmen. |
-| **Service** | Ein Ordner mit Code, der Methoden anbietet und auf Servern läuft. Nicht der „Service“ von Kubernetes, der nur eine Netzadresse ist. |
-| **App** | Ein Programm auf den Rechnern der Benutzer, das vor allem andere aufruft (z. B. mit Electron oder Tauri). |
+| **Service** | Ein Ordner mit Code, den du selbst auf Servern betreibst: wenige Knoten, feste Adresse. Nicht der „Service“ von Kubernetes, der nur eine Netzadresse ist. |
+| **App** | Ein Programm, das auf vielen Rechnern der Benutzer installiert wird (z. B. mit Electron oder Tauri): je Installation ein Knoten mit eigenem Schlüssel, meist hinter einem Router. |
 | **Knoten** | Eine laufende Instanz eines Service oder einer App, mit eigener Peer-ID (Ausnahme: gemeinsamer Schlüssel in Kubernetes, unten). |
 
 **Struktur (Wünsche des Nutzers, 2026-12-23):** Ein Projekt-Ordner; darin je Service und App ein
@@ -5403,6 +5403,11 @@ meinefirma/                  alligator new project meinefirma
   `net.json`; sie verbinden sich mit Einladungen (2).
 - **Apps** haben keine Einstellungen unter `networks/`: Jede Installation legt beim ersten Start
   ihren eigenen Schlüssel im Datenordner des Benutzers an und kommt mit einer Einladung ins Netz.
+- **Beide können anbieten und aufrufen:** Service und App unterscheiden sich nur darin, wo sie
+  laufen und wie der Schlüssel entsteht. Eine App kann Methoden anbieten, etwa für eine
+  Fernsteuerung. Dafür reicht das Vorhandene: Verbindung ohne offenen Port (13.3, 13.4),
+  Gegen-Token mit `invite create --mutual` und Bestätigung mit `--confirm` (2). In der Vorlage
+  darf zuerst niemand etwas aufrufen; bei heiklen Methoden fragt die App den Benutzer jedes Mal.
 
 **Befehle:**
 
@@ -5411,7 +5416,7 @@ meinefirma/                  alligator new project meinefirma
 | `alligator new project <name>` | Legt den Projekt-Ordner an: `project.json`, `.gitignore` und das Netz `dev`. |
 | `alligator new network <name>` | Legt ein weiteres Netz an: `net.json` mit eigenem `appKey` und Root (außerhalb, PF1), dazu die Einstellungen für jeden Service. |
 | `alligator new service <name> [--lang ts\|rust\|go]` | Legt einen Service an: Beispielmethode mit Test, Knoten mit freiem Port und `invite.groups`, `access.datalog`, `Dockerfile`. Ohne `--lang` fragt er nach der Sprache. |
-| `alligator new app <name> [--lang ts\|rust\|go]` | Legt eine App an: Schlüssel beim ersten Start, Einladung annehmen, ein Aufruf als Beispiel. |
+| `alligator new app <name> [--lang ts\|rust\|go]` | Legt eine App an: Schlüssel beim ersten Start, Einladung annehmen, ein Aufruf und eine eigene Methode als Beispiel, `access.datalog` ohne Rechte. |
 | `alligator dev [name] [--net dev]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Projekt-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. Er lauscht nur auf `127.0.0.1` (PN6). |
 | `alligator types <ticket\|einladung> --lang …` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
 
