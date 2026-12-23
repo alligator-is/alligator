@@ -5394,9 +5394,10 @@ Inhalt (an einem nachgebauten Projekt mit `git add -A` geprüft: Code, `net.json
 `access.datalog` werden eingecheckt, Schlüssel, Tokens, Audit und Build-Ausgaben nicht):
 
 ```gitignore
-# Secrets: never commit (keys, roots, TLS keys, environment files)
+# Secrets: never commit (keys, roots, tokens, TLS keys, environment files)
 *.seed
 *.root
+*.token
 /networks/**/*.key
 .env
 .env.*
