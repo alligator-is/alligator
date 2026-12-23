@@ -927,7 +927,6 @@ ohne Absprache, der Reihe nach:
   ein leerer `PAD` (6.1).
 - Eine Verbindung, die nur eine Frage stellt (`features` Bit 2, Abschnitt 4), ist nie die
   bevorzugte und verdrängt keine andere.
-
 - Eine Verbindung, auf der eine Seite schon `$goaway` gesagt hat (6.6), ist nie die
   bevorzugte.
 - Verbindungen über den lokalen Transport (11.1) stehen außerhalb dieser Regel: Sie werden
