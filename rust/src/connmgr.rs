@@ -9,7 +9,7 @@
 //! (4f.4, VM8). Kept peers (4f.5, VM9, VM10) are set up at once, held with `node.conn.hold`
 //! and set up again after a loss: after 1 s ±20 %, after `$goaway` at once, after a failure
 //! when the waiting time is over. Over a relay the initiator starts hole punching by itself
-//! (4f.6, VM7; `connmgr_punch.rs`).
+//! (4f.6, VM7; `connmgr_punch.rs`). A network change ends the waiting (4f.7, `connmgr_net.rs`).
 //!
 //! Same in TS (connmgr.ts) and Go (connmgr.go).
 
@@ -146,16 +146,16 @@ pub(crate) struct ManagerOptions {
 pub struct Kept {
     pub peer: PeerId,
     pub hints: Vec<Vec<u8>>,
-    state: Mutex<KeptState>,
+    pub(crate) state: Mutex<KeptState>,
 }
 
 #[derive(Default)]
-struct KeptState {
+pub(crate) struct KeptState {
     hold: Option<Hold>,
     /// the next setup after a loss (1 s ±20 %)
-    retry: Option<tokio::task::AbortHandle>,
+    pub(crate) retry: Option<tokio::task::AbortHandle>,
     /// lost without `$goaway`, or a failure without waiting time: wait 1 s first
-    lost: bool,
+    pub(crate) lost: bool,
     /// an own setup for the kept peer runs
     connecting: bool,
 }
@@ -187,23 +187,25 @@ pub struct Manager {
     /// itself, for the tasks of kept peers
     me: Weak<Manager>,
     pub(crate) pool: Pool,
-    dial: OnceLock<ManagerDial>,
+    pub(crate) dial: OnceLock<ManagerDial>,
     on_peer: Option<OnPeer>,
     state: Mutex<ManagerState>,
     /// waiting time per peer after a failed setup (VM8); locked after `state` and the pool
-    backoff: Mutex<HashMap<PeerId, Backoff>>,
+    pub(crate) backoff: Mutex<HashMap<PeerId, Backoff>>,
     pub(crate) now: Clock,
     random: Random,
     seq_of: SeqOf,
     /// search addresses (VM4); off with `"connect": false` (VM19)
-    search: bool,
+    pub(crate) search: bool,
     /// kept peers in the order of `connect.keep` (VM9)
-    keep: Mutex<Vec<Arc<Kept>>>,
+    pub(crate) keep: Mutex<Vec<Arc<Kept>>>,
     /// hole punching by itself (VM7)
     pub(crate) punch: Option<crate::connmgr_punch::PunchFn>,
     /// waiting times, running hole punchings and timers of kept peers (VM7); locked after
     /// `state` and the pool
     pub(crate) punching: Mutex<crate::connmgr_punch::AutoPunch>,
+    /// every connection the node adds also goes here (network watch, VM14), once it runs
+    pub(crate) net_conn: OnceLock<crate::netchange::NetConnHook>,
 }
 
 pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
@@ -228,6 +230,7 @@ pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
         keep: Mutex::default(),
         punch: o.punch,
         punching: Mutex::default(),
+        net_conn: OnceLock::new(),
     })
 }
 
@@ -388,6 +391,9 @@ pub(crate) fn manager_add(m: &Arc<Manager>, c: &RpcConn) {
         let (m, peer) = (m.clone(), peer.clone());
         tokio::spawn(async move { auto_punch(&m, &peer) });
     }
+    if let Some(f) = m.net_conn.get() {
+        f(c);
+    }
     let (m, c) = (Arc::downgrade(m), c.clone());
     tokio::spawn(async move {
         rpc_done(&c).await;
@@ -492,7 +498,7 @@ pub(crate) fn manager_keep_status(m: &Manager) -> Vec<KeptStatus> {
 /// loss without `$goaway` or an idle close it waits 1 s ±20 % (state table), after a failure
 /// or a `$goaway` for a limit until the waiting time is over (the timer of `failed` reports
 /// then).
-fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
+pub(crate) fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
     if m.pool.state.lock().unwrap().closed
         || !m.keep.lock().unwrap().iter().any(|x| Arc::ptr_eq(x, k))
     {

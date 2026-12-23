@@ -115,6 +115,19 @@ pub fn listen_tcp(addr: SocketAddr, shared: bool) -> std::io::Result<TcpListener
     s.listen(1024)
 }
 
+/// Listens on `host:port`; with hole punching so that it can dial from the same port (P5).
+/// `::` listens only over IPv6, `0.0.0.0` only over IPv4 (PLANUNG J1).
+pub(crate) async fn listen_addr(addr: &str, shared: bool) -> std::io::Result<TcpListener> {
+    let mut last = std::io::Error::new(std::io::ErrorKind::InvalidInput, "no address");
+    for a in tokio::net::lookup_host(addr).await? {
+        match listen_tcp(a, shared) {
+            Ok(l) => return Ok(l),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 /// A TCP socket of the family of `addr`; IPv6 only over IPv6 (`IPV6_V6ONLY`, J1), so that
 /// `0.0.0.0` and `::` with the same port do not collide.
 fn tcp_socket(addr: SocketAddr) -> std::io::Result<TcpSocket> {

@@ -149,9 +149,9 @@ pub fn auto_punch(m: &Arc<Manager>, peer: &PeerId) {
     report(m, peer);
 }
 
-/// The node's addresses changed (VM14): waiting times of hole punching end, relayed
-/// connections try again at once. Needs a Tokio runtime.
-pub fn manager_net_changed(m: &Arc<Manager>) {
+/// A network change (VM14, `manager_net_changed`): waiting times of hole punching end,
+/// relayed connections try again at once. Needs a Tokio runtime.
+pub(crate) fn punch_net_renew(m: &Arc<Manager>) {
     {
         let mut g = m.punching.lock().unwrap();
         punch_net_changed(&mut g.waits);

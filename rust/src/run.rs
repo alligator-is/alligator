@@ -29,7 +29,6 @@ use crate::local::{config_local_path, serve_local};
 use crate::lookup::announce;
 use crate::mdns::{MdnsResponder, MdnsServeOptions, close_mdns, local_ips, net_key, serve_mdns};
 use crate::node::{node_from_config, node_rpc_config};
-use crate::pkarr::{PKARR_REPUBLISH, create_pkarr, publish_pkarr};
 use crate::privacy::{ADMIN_PRIVACY_IDS, admin_privacy_methods};
 use crate::rpc::{HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, create_service};
 use crate::transport::AcceptOptions;
@@ -64,6 +63,14 @@ pub struct RunOptions {
     pub ping_after: Option<std::time::Duration>,
     /// Tests only: mDNS by unicast instead of multicast.
     pub mdns_test: Option<MdnsTest>,
+    /// Tests only: the addresses of the own interfaces instead of the real ones (network
+    /// change, PLANUNG VM14).
+    pub interfaces: Option<Arc<dyn Fn() -> Vec<String> + Send + Sync>>,
+    /// Tests only: read the interfaces this often instead of every 30 s (VM14).
+    pub net_tick: Option<std::time::Duration>,
+    /// Reports a network change the node acted on (VM14) with the parts reached: record,
+    /// reach, pkarr, mdns, relays, keep, punch.
+    pub on_net_change: Option<crate::netchange::OnNetChange>,
 }
 
 /// mDNS by unicast for tests: `bind` for answering (the port is in `mdns_port`), `to` for
@@ -105,6 +112,8 @@ pub struct RunningNode {
     punch: Option<Arc<crate::punch::PunchCtx>>,
     parts: Option<Arc<crate::punch::NodeParts>>,
     mapper: Option<Arc<crate::portmap::PortMapper>>,
+    /// the network watch (VM14)
+    net: Option<crate::netchange::NetWatcher>,
     /// clock of the connection manager (VM20)
     now: crate::discover::Clock,
     /// last attempt per token at renewing invitation tokens (EL17)
@@ -379,6 +388,13 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     let find = Arc::new(crate::discover::node_find_settings(&c, &opts));
     let mdns_bind = opts.mdns_test.as_ref().and_then(|m| m.bind);
     let mut methods = opts.methods;
+    let net_opts = crate::netchange::NetWatchOptions {
+        interfaces: opts.interfaces,
+        tick: opts.net_tick,
+        on_change: opts.on_net_change,
+    };
+    // asked again at once after a network change (VM22), only with mdns.ask
+    let mdns_quiet = find.mdns.then(|| find.quiet.clone());
     methods.extend(admin_methods(&admin, ADMIN_IDS));
     methods.extend(admin_write_methods(&setup, ADMIN_WRITE_IDS));
     methods.extend(admin_privacy_methods(&setup, &admin, ADMIN_PRIVACY_IDS));
@@ -522,6 +538,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         punch: punch.clone(),
         parts: None,
         mapper: None,
+        net: None,
         now: find.now.clone(),
         renew_attempts: Arc::default(),
     };
@@ -538,7 +555,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         // one gate for all TCP listeners and the connections of the hole punching (P6)
         let tcp = start_node(svc.clone(), node_cfg());
         for addr in &setup.listen {
-            let ln = listen_addr(addr, punch.is_some())
+            let ln = crate::punch::listen_addr(addr, punch.is_some())
                 .await
                 .map_err(|e| format!("listen {addr}: {e}"))?;
             let bound = ln.local_addr().map_err(|e| e.to_string())?;
@@ -617,8 +634,6 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }
         let _ = parts_cell.set(parts.clone());
         n.parts = Some(parts.clone());
-        // kept peers (VM9): set up now and held; a ticket's addresses are hints
-        manager_keep_all(&mgr, keep.as_deref().unwrap_or_default());
         // renew tokens of invitations (EL17)
         let attempts = n.renew_attempts.clone();
         n.tasks.push(tokio::spawn(async move {
@@ -669,32 +684,23 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 ports.clone(),
             )));
         }
+        let recheck = Arc::new(tokio::sync::Notify::new());
         n.tasks.push(tokio::spawn(crate::run_reach::reach_loop(
             record.clone(),
             base,
             bound,
+            recheck.clone(),
         )));
         // relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
         *admin.relays.lock().unwrap() = c.relay_use.iter().map(|t| (t.clone(), false)).collect();
         // the connection to the relay from the manager (4f.5), like dialing over it (VM6c);
         // started once the manager can dial
+        let mut relays = None;
         if !record.relays.is_empty() {
-            let mut cfg = node_cfg();
-            let (admin2, mgr2) = (admin.clone(), mgr.clone());
-            cfg.on_conn = Some(Arc::new(move |conn: RpcConn| {
-                crate::rpc::mark_relayed(&conn);
-                crate::admin::track_conn_as(&admin2, &conn, "in", Some("relay"));
-                manager_add(&mgr2, &conn);
-            }));
-            let relayed = crate::limits::start_node(svc.clone(), cfg);
-            for i in 0..record.relays.len() {
-                n.tasks.push(tokio::spawn(crate::run_reach::relay_loop(
-                    record.clone(),
-                    i,
-                    relayed.clone(),
-                    mgr.clone(),
-                )));
-            }
+            let (tasks, wake) =
+                crate::run_reach::start_relays(&record, svc.clone(), node_cfg(), &mgr);
+            n.tasks.extend(tasks);
+            relays = Some(wake);
         }
         if let (true, Some(bound)) = (c.mdns.answer, first) {
             let ip = bound.ip().to_string();
@@ -711,35 +717,35 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             n.mdns = Some(r);
             n.discovery.push("mdns".into());
         }
+        let mut pkarr = None;
         if !c.pkarr.is_empty() {
-            let (setup, relays, k_net) = (setup.clone(), c.pkarr.clone(), net_key(&c.app_key));
-            let publish = move || {
-                let (setup, relays, k_net) = (setup.clone(), relays.clone(), k_net.clone());
-                async move {
-                    let mut nonce = [0u8; 12];
-                    getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
-                    let payload = create_pkarr(
-                        &setup.identity,
-                        &k_net,
-                        &announce(&setup.lookup),
-                        now_ms() as u64 * 1000,
-                        &nonce,
-                    )?;
-                    for r in &relays {
-                        publish_pkarr(r, &setup.identity.peer_id, &payload).await?;
-                    }
-                    Ok::<(), String>(())
-                }
-            };
-            publish().await.map_err(|e| format!("pkarr: {e}"))?;
-            n.tasks.push(tokio::spawn(async move {
-                loop {
-                    tokio::time::sleep(PKARR_REPUBLISH).await;
-                    let _ = publish().await;
-                }
-            }));
+            let k_net = net_key(&c.app_key);
+            let (task, again) =
+                crate::run_reach::start_pkarr(setup.clone(), c.pkarr.clone(), k_net)
+                    .await
+                    .map_err(|e| format!("pkarr: {e}"))?;
+            n.tasks.push(task);
+            pkarr = Some(again);
             n.discovery.push("pkarr".into());
         }
+        // network change (VM14): interfaces every 30 s, without traffic; what is off stays
+        // quiet. Every connection the manager gets goes to the watch.
+        let net_parts = crate::netchange::NetParts {
+            mgr: mgr.clone(),
+            lookup: setup.lookup.clone(),
+            admin: admin.clone(),
+            now: n.now.clone(),
+            reach: Arc::new(move || recheck.notify_one()),
+            pkarr,
+            mdns: n.mdns.is_some(),
+            mdns_quiet,
+            relays,
+        };
+        let net = crate::netchange::start_net_watch(net_parts, net_opts);
+        let _ = mgr.net_conn.set(crate::netchange::net_watch_hook(&net));
+        n.net = Some(net);
+        // kept peers (VM9): set up now and held; a ticket's addresses are hints
+        manager_keep_all(&mgr, keep.as_deref().unwrap_or_default());
         Ok(())
     }
     .await;
@@ -766,6 +772,9 @@ pub fn close_node(n: &RunningNode) {
 }
 
 fn close_node_conns(n: &RunningNode) -> Vec<RpcConn> {
+    if let Some(w) = &n.net {
+        crate::netchange::stop_net_watch(w);
+    }
     for t in &n.tasks {
         t.abort();
     }
@@ -782,17 +791,4 @@ pub async fn stop_node(n: &RunningNode) {
     if let Some(m) = &n.mapper {
         crate::portmap::port_map_release(m).await;
     }
-}
-
-/// Listens on `host:port`; with hole punching so that it can dial from the same port (P5).
-/// `::` listens only over IPv6, `0.0.0.0` only over IPv4 (PLANUNG J1).
-async fn listen_addr(addr: &str, shared: bool) -> std::io::Result<TcpListener> {
-    let mut last = std::io::Error::new(std::io::ErrorKind::InvalidInput, "no address");
-    for a in tokio::net::lookup_host(addr).await? {
-        match crate::punch::listen_tcp(a, shared) {
-            Ok(l) => return Ok(l),
-            Err(e) => last = e,
-        }
-    }
-    Err(last)
 }

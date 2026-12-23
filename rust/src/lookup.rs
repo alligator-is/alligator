@@ -198,6 +198,18 @@ pub fn own_record(l: &Lookup, now_ms: u64) -> Result<(Vec<u8>, u64), AddressReco
     Ok((rec, seq))
 }
 
+/// A new own record at once, with a higher `seq` than the last one, also when the addresses
+/// are the same (network change, PLANUNG VM14). It is also in the record store.
+pub fn renew_own_record(l: &Lookup, now_ms: u64) -> Result<(Vec<u8>, u64), AddressRecordError> {
+    let mut st = l.state.lock().unwrap();
+    let seq = now_ms.max(st.own_seq + 1);
+    let rec = create_address_record(&l.identity, &st.announce, l.ttl, seq, l.with_static_ek)?;
+    st.own = Some((rec.clone(), st.announce.clone()));
+    st.own_seq = seq;
+    put_address_record(&mut l.book.lock().unwrap(), &rec, now_ms.max(seq));
+    Ok((rec, seq))
+}
+
 pub(crate) fn lookup_conn_opened(l: &Lookup, peer: &PeerId, c: Weak<crate::rpc::RpcInner>) {
     let mut st = l.state.lock().unwrap();
     st.conns.entry(peer.0.clone()).or_default().push(c);
