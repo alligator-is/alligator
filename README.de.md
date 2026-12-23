@@ -582,3 +582,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `"connect": false`; ein pausierter Anbieter der Lastverteilung blieb nach einem abgebrochenen
   Testaufruf für immer pausiert; `admin.config.get` zeigt auch `nat`, `portMapping` und `relay`.
   Konfig-Vektoren jetzt 164 Fälle. Offen: Abnahme in Docker (4f.8). SPEC 0.111.
+- `alligator types` (PN1, Schritt 6) fragt einen laufenden Knoten nach seinen Methoden und schreibt
+  eine Quelldatei mit Typen und Funktionen zum Aufrufen, für TypeScript, Go oder Rust. Der Editor
+  ergänzt dann Namen und Argumente und meldet Fehler. `--check` sagt, ob die Datei noch passt.
+  `node interop/types.ts` baut und prüft das in allen drei Sprachen. SPEC 0.114.

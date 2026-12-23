@@ -5380,7 +5380,7 @@ Dabei gefunden:
 - **Aus dem Klon:** Wer das Paket vor der ersten Veröffentlichung aus dem Klon verknüpft (`npm install /pfad/zu/alligator/js`), baut einmal mit `npm run build` und nach jedem `git pull` wieder. Die Anleitungen der Website nennen das (`needs.ts`, Browser-Beispiel).
 - **CLI-Tests:** Sie lösen `alligator/bin/node` aus `js/` auf und brauchen deshalb `js/dist/`. `ci.yml` baut es im Rust-Teil.
 
-### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 und 2 erledigt)
+### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1, 2, 3 und 6 erledigt)
 
 **Wunsch des Nutzers:** Ein Programmierer soll eine RPC-API einfach erstellen, testen und
 betreiben können. Eine Firma schreibt ihre API in Rust, eine andere in TypeScript oder Go,
@@ -5459,7 +5459,7 @@ my-stack/                    alligator new project my-stack
 | `alligator new app <name> [--lang ts\|rust\|go]` | Legt eine App an: Schlüssel beim ersten Start, Einladung annehmen, ein Aufruf und eine eigene Methode als Beispiel, `access.datalog` ohne Rechte. |
 | `alligator dev [name]… [--network dev]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Projekt-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. Das Netz `dev` lauscht nur auf `127.0.0.1` (PN6). |
 | `alligator allow <aufrufer> <service> [--network dev]` | Erlaubt einem Service, einen anderen aufzurufen, und trägt dessen Peer-ID und Adresse beim Aufrufer ein (PF2, PF5, PF8). |
-| `alligator types <ticket\|einladung> --lang …` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
+| `alligator types [node.json\|ordner\|ticket] --lang … [--out datei] [--prefix p.]` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
 
 **Autoscaling in Kubernetes** (im lokalen Cluster ausprobiert, ein Go-Service, Anzahl von Hand
 geändert, weil dort die Messwerte für den Autoscaler fehlen):
@@ -5596,3 +5596,58 @@ vier Instanzen, 30 von 30 Aufrufen bei vier Instanzen, 40 von 40 beim Heruntersk
 beim Ausrollen einer neuen Version. Den Autoscaler hat nur der Cluster geprüft
 (`--dry-run=server`), unter Last lief er nicht. TypeScript in Docker geht erst mit dem Paket auf npm;
 Rust in Docker ist mit der neuen Vorlage nicht gebaut.
+
+Erledigt PN1 Schritt 6 (2026-12-23, SPEC 0.114): `alligator types [ziel] --lang ts|go|rust
+[--out datei] [--prefix p.] [--all] [--check]` (`cli/src/types.rs`, je Sprache eine Datei unter
+`cli/src/types/`, Hilfscode in `cli/templates/types/`). (1) Das Ziel ist dasselbe wie bei
+`node methods`, auch ohne Option wie bei `node connect`. **Abweichung vom Plan:** Eine Einladung
+ist kein Ziel. `$describe` antwortet erst nach der Aufnahme, und die gibt es nur gegen Einlösen;
+das verbraucht die Einladung und gehört zu `alligator invite accept`. Der Befehl sagt das. (2) Je
+Methode eine Funktion mit den Parametern von `nodeCall`: Knoten, Peer, die Argumente, Optionen
+(bei `sink` davor der Eingang). `source` und `duplex` geben einen Stream mit typisierten Items
+zurück. `admin.*` und `node.*` nur mit `--all` oder wenn `--prefix` sie nennt; `$…` nie, dafür
+hat die Bibliothek Funktionen. (3) Abbildung der Formen:
+
+| Schema (SPEC 7.2) | TypeScript | Go | Rust |
+|---|---|---|---|
+| `str`, `bool`, `bytes` | `string`, `boolean`, `Uint8Array` | `string`, `bool`, `[]byte` | `String`, `bool`, `Vec<u8>`; als Argument `&str`, `&[u8]` |
+| `uint`, `int` mit `min` ≥ 0 | `number \| bigint`; nur `number`, wenn `min` und `max` sicher sind | `uint64` | `u64` |
+| `int` | wie oben | `int64` | `i64` |
+| `float` | `number` | `float64` | `f64` |
+| `null` | `null`; als Ergebnis `void` | `struct{}`; als Ergebnis nur `error` | `()` |
+| `any`, unbekannte oder kaputte Form | `alligator.Value` | `any` | `alligator::Value` |
+| `peer-id` | `alligator.PeerId` | `alligator.PeerID` | `PeerId` |
+| `array` | `Array<T>` | `[]T` | `Vec<T>` |
+| `map` | `Map<alligator.MapKey, T>` | `map[any]T` | `BTreeMap<MapKey, T>` |
+| `struct` | Objekt-Typ | `struct` | `struct` |
+| `tuple` | Tupel mit Namen | `struct` | Tupel-`struct` |
+| `enum` aus Texten | `"a" \| "b"` | Typ mit Konstanten | `enum` |
+| `enum` aus Zahlen | `1 \| 2` | `uint64` oder `int64` | `u64` oder `i64` |
+| `union` | `A \| B` | Interface, das nur die Formen erfüllen | `enum` |
+| `union` mit `null` | `T \| null` | `*T` oder `nil` | `Option<T>` |
+| `opt` | `?` | `*T` oder `nil` | `Option<T>` |
+
+Dasselbe Schema ist überall derselbe Typ, so passt das Ergebnis einer Methode in die nächste. (4)
+**Namen:** Aus dem Namen im Protokoll bleiben nur ASCII-Buchstaben und Ziffern, geschrieben wie in
+der Sprache üblich (`heldFor`, `HeldFor`, `held_for`), höchstens 60 Zeichen. Mit `--prefix` fällt
+der Teil bis zum letzten Trennzeichen weg. Eine Ziffer am Anfang bekommt ein `x` davor, ein
+reserviertes Wort ein `_` dahinter, ein leerer Name heißt `method<ID>`. Bei gleichen Namen behält
+die Methode mit der kleinsten ID ihren, die anderen bekommen `_<ID>`; so ändert eine neue Methode
+die Namen der alten nicht. Ein Argument heißt wie seine Beschreibung, wenn diese höchstens drei
+Wörter und 24 Zeichen hat, sonst `arg1`, `arg2` … Weglassen lassen sich Argumente nur am Ende
+(7.2); fehlt eines dazwischen, geht dort `null` mit, und der Knoten entscheidet. (5) **Fremde Texte:** Eine Beschreibung wird zu
+einer sichtbaren Zeile mit höchstens 500 Zeichen, ohne Steuerzeichen, Zeichen ohne Breite und
+Umkehrungen der Schreibrichtung. In Literalen stehen nur druckbares ASCII und lateinische
+Buchstaben, alles andere als Escape. In TypeScript verlieren `*/` und `@ts-` ihre Wirkung, in Go
+steht der Name vor dem Text, in Rust ist Markdown maskiert: Sonst führte `cargo test` einen
+Codeblock aus der Beschreibung aus. (6) Der Wert eines Knotens wird geprüft, bevor er den Typ
+bekommt; ein Fehler nennt die Stelle (`result.width: type`). `min`, `max` und Listen erlaubter
+Zahlen prüft nur TypeScript, weil es dafür die Prüfung der Bibliothek nimmt. (7) Die ersten zwei
+Zeilen sagen, dass die Datei erzeugt ist, von welchem Knoten (gekürzt) und mit welchem
+Manifest-Hash. `--check` vergleicht ohne die zweite Zeile, denn jeder Rechner hat in `dev` seine
+eigene Peer-ID, und endet mit 1, wenn die Datei veraltet ist. `--out` ersetzt nur eine Datei, die
+dieser Befehl geschrieben hat. (8) Neu in der npm-Bibliothek ist nur der Export des Typs
+`ConnectOptions`; Go und Rust hatten ihn schon. Prüfung: `node interop/types.ts` baut die Dateien
+für zwei Services in je ein kleines Programm in TypeScript, Go und Rust und ruft auf: alle Formen,
+`source`, `sink`, `duplex`, `notify`, dazu zwölf Methoden mit feindlichen Namen und Texten;
+`tsc --strict`, `gofmt`, `go vet` und `rustfmt` nehmen die Dateien, wie sie sind.

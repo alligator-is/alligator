@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.111)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.114)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2353,6 +2353,16 @@ mit dem Werkzeug ihrer Sprache (erkannt an `Cargo.toml`, `package.json` oder `go
 Einstellungen aus diesem Netz, zeigt ihre Ausgabe mit dem Namen davor und baut und startet einen
 Service neu, wenn sich sein Code oder seine Einstellungen ändern. Baut er nicht, läuft die vorige
 Fassung weiter.
+`alligator types [ziel] --lang ts|go|rust [--out datei] [--prefix p.]` (seit 0.114) fragt einen
+laufenden Knoten nach `$manifest` und `$describe` (7) und schreibt eine Quelldatei mit Typen und
+je Methode einer Funktion, die sie aufruft. Ein zentrales Verzeichnis braucht es dafür nicht. Das
+Ziel ist dasselbe wie bei `alligator node …` (unten); eine Einladung allein genügt nicht, weil
+`$describe` erst nach der Aufnahme antwortet (7.1). Die Datei nennt den Knoten (gekürzt) und den
+Hash seines Manifests; derselbe Knoten ergibt dieselbe Datei. Unbekannte Formen eines Schemas (7.2)
+werden zum allgemeinen Wert. Namen und Beschreibungen sind Daten eines fremden Knotens: Ein
+Werkzeug, das daraus Code erzeugt, MUSS dafür sorgen, dass sie weder einen Kommentar noch ein
+Zeichenketten-Literal beenden, und SOLL empfangene Werte gegen das Schema prüfen, bevor sie den
+erzeugten Typ bekommen.
 
 Die Befehlszeile erreicht einen laufenden Knoten über die Admin-API (`alligator
 node …`, informativ):
@@ -5405,6 +5415,14 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.113 → 0.114 (Typen aus einem laufenden Knoten, PLANUNG PN1)
+
+Am Protokoll ändert sich nichts.
+
+- **11**: `alligator types` erzeugt aus `$manifest` und `$describe` Typen und Aufrufe für
+  TypeScript, Go und Rust. Neue Regel für alle Werkzeuge, die aus Beschreibungen eines Knotens
+  Code erzeugen: Namen und Texte sind fremde Daten und dürfen nicht zu Code werden.
 
 ### 0.110 → 0.111 (Verbindungsmanager in der Spezifikation, PLANUNG 4f.9)
 
