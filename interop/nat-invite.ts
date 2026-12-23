@@ -4,8 +4,9 @@
  *
  *   host    invites; behind NAT2 (namespace b), holds a reservation at the relay R, trusts no
  *           root but its own invitation root; group `chat` may call `chat.send`
- *   guests  redeem; behind NAT1 (namespace a), each with an own key; the network gave them a
- *           token that lets them use R (`node.relay.connect`) and nothing else
+ *   guests  redeem; behind NAT1 (namespace a), each with an own key; the network gave some a
+ *           token that lets them use R (`node.relay.connect`) and nothing else; the strangers
+ *           have nothing but the text and need a relay with guests (step 4c.10)
  *
  * The drivers `invitetest` run the nodes in Go, Rust and TS; this script creates the
  * invitations over the local transport of the host (a Unix socket, reachable from every network
@@ -16,10 +17,18 @@
  *            punches by itself until the first call over the direct connection; a used
  *            invitation refuses other peers
  *   direct   every language with every language: port forwarded by hand, no relay
- *   refuse   per language of the host: used, expired and wrong codes; the brake after 5 failed
- *            attempts stops every peer that comes over the same relay, but not a direct address
+ *   refuse   per language of the host: used, expired and wrong codes of a stranger; after 5
+ *            failed attempts a relay still lets valid codes through, a direct address does not
  *   sym      symmetric NATs: stays at the relay
- *   token    a guest without a right at R
+ *   guest    per language of the relay: strangers redeem over a relay with guests; who punches
+ *            needs it no longer
+ *   limits   per language of the relay: what a stranger may do there at most; a peer with the
+ *            right is never held up
+ *   time     per language of the relay: the connection of a stranger ends after 3 minutes
+ *   token    per language of the relay: without guests a stranger learns why; the same when the
+ *            host is not there
+ *
+ * R runs in Go, Rust and TS by turns.
  *
  * Bytes are counted in the guest's namespace on the wire, IP and TCP headers included, both
  * directions, from reading the text to the answer of the first call.
@@ -36,12 +45,14 @@ import {
 	closeRpc,
 	connectHello,
 	createIdentity,
+	GUEST_LIMITS,
 	createRoot,
 	inviteText,
 	invokeName,
 	issueToken,
 	MAX_INVITE_CHARS,
 	multiaddrText,
+	openStreamName,
 	parseInvite,
 	parseMultiaddr,
 	parsePeerIdText,
@@ -51,6 +62,7 @@ import {
 	type RpcConn,
 	saveHeld,
 	serveRpc,
+	streamRecv,
 	toHex,
 	tokenRefsOf,
 	type Value,
@@ -95,7 +107,9 @@ async function init(profile: Profile): Promise<Net> {
 	await node("guest", guest, { listen: ["/ip4/0.0.0.0/tcp/4101"], connect: { punch: false } });
 	await node("other", guest, { listen: ["/ip4/0.0.0.0/tcp/4102"], connect: { punch: false } });
 	await node("puncher", guest, { listen: ["/ip4/0.0.0.0/tcp/4103"] });
-	await node("stranger", {}, { listen: ["/ip4/0.0.0.0/tcp/4104"] });
+	// without any right; only the newcomer punches
+	await node("newcomer", {}, { listen: ["/ip4/0.0.0.0/tcp/4104"] });
+	for (let i = 1; i <= GUEST_LIMITS.perSource + 1; i++) await node(`stranger${i}`, {}, { listen: [`/ip4/0.0.0.0/tcp/${4104 + i}`], connect: { punch: false } });
 	return net;
 }
 
@@ -106,6 +120,14 @@ function check(c: Checks, what: string, ok: boolean, got?: unknown): void {
 	if (!ok) c.failed.push(got === undefined ? what : `${what}: ${JSON.stringify(got)}`);
 }
 const refused = (r: Json, code: number, message: string) => r.ok === false && r.code === code && r.message === message;
+
+/** Starts the relay, with guests if wanted (13.3). */
+async function startRelay(w: World, profile: Profile, engine: Engine, guests = false): Promise<Driver> {
+	if (guests) config(w, `${profile}-r`, (x) => (x.relay = { serve: true, guests: true }));
+	const d = start(w, "r", engine, `${profile}-r`);
+	await first(d);
+	return d;
+}
 
 type Host = { peer: string; admin: RpcConn; conn: Driver };
 
@@ -161,14 +183,14 @@ async function checkRights(c: Checks, d: Driver, peer: string): Promise<void> {
 const result = (c: Checks, r: Json) => ({ ok: c.failed.length === 0, result: { checks: c.count, ...(c.failed.length ? { failed: c.failed } : {}), ...r } });
 
 /** Redeeming over the relay, then with hole punching (EL9–EL13). */
-function redeem(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine): Scenario {
+function redeem(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine, r: Engine): Scenario {
 	return {
-		name: `redeem ${profile}: host ${a}, guest ${b}`,
+		name: `redeem ${profile}: host ${a}, guest ${b}, relay ${r}`,
 		world: { kind: "eim" },
 		run: async (w) => {
 			const net = nets[profile]!;
 			const c: Checks = { failed: [], count: 0 };
-			await first(start(w, "r", "go", `${profile}-r`));
+			await startRelay(w, profile, r);
 			const h = await startHost(w, net, profile, a);
 			try {
 				const [t1, t2] = [await invite(h), await invite(h)];
@@ -243,24 +265,23 @@ function direct(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engin
 	};
 }
 
-/** Used, expired and wrong codes, then the brake (EL10, EL11). */
-function refuse(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine): Scenario {
+/** Used, expired and wrong codes, then the brake (EL10, EL11, RF5). */
+function refuse(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine, r: Engine): Scenario {
 	return {
-		name: `refuse ${profile}: host ${a}, guest ${b}`,
+		name: `refuse ${profile}: host ${a}, guest ${b}, relay ${r}`,
 		world: { kind: "eim" },
 		run: async (w) => {
 			const net = nets[profile]!;
 			const c: Checks = { failed: [], count: 0 };
-			await first(start(w, "r", "go", `${profile}-r`));
+			await startRelay(w, profile, r, true);
 			const h = await startHost(w, net, profile, a);
 			try {
-				const used = await invite(h);
-				const good = await invite(h);
-				const direct = await invite(h);
+				const [used, good, next, direct] = [await invite(h), await invite(h), await invite(h), await invite(h)];
 				const short = await invite(h, { expiresS: 60 }); // the shortest there is
 				const g = await startGuest(w, profile, b, "guest");
-				check(c, "accept", (await accept(g, used)).ok === true);
-				const other = await startGuest(w, profile, b, "other");
+				const first = await accept(g, used);
+				check(c, "accept", first.ok === true, first);
+				const other = await startGuest(w, profile, b, "stranger1");
 
 				const u = await accept(other, used);
 				check(c, "used", refused(u, 403, "invite"), u);
@@ -275,29 +296,33 @@ function refuse(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engin
 				const e = await accept(other, short);
 				check(c, "expired", refused(e, 403, "invite"), e);
 
-				// five failed attempts: now 429, for a valid code and other peers of this relay too
+				// five failed attempts: now 429 for wrong codes; valid ones still pass, as everyone who
+				// comes over this relay is the same source (RF5)
 				const w6 = await accept(other, wrong(good));
 				check(c, "sixth attempt", refused(w6, 429, "too many invite attempts"), w6);
 				const v = await accept(other, good);
-				check(c, "valid code while braked", refused(v, 429, "too many invite attempts"), v);
+				check(c, "valid code while braked", v.ok === true && v.via === "relay", v);
 				// who redeemed already keeps its rights
 				const still = await command(g, `call ${h.peer} chat.send`);
 				check(c, "the first guest still calls", still.ok === true, still);
-				const p = await startGuest(w, profile, b, "puncher");
-				const braked = await accept(p, direct);
-				check(c, "another peer over the same relay", refused(braked, 429, "too many invite attempts"), braked);
-				// the brake counts per source (EL11): the same peer by the direct address, forwarded by
-				// hand; restarted, as it would go on using its connection over the relay
+				const o2 = await accept(await startGuest(w, profile, b, "other"), next);
+				check(c, "another peer over the same relay", o2.ok === true, o2);
+				// a direct address, forwarded by hand, is a source of its own (EL11): there the brake
+				// stops a valid code too
 				await forwardPort(w);
-				await kill(p.proc, "clean");
-				const p2 = await startGuest(w, profile, b, "puncher");
-				const open = await accept(p2, inviteText({ ...parseInvite(direct), addrs: [parseMultiaddr(HOST_ADDRESS)] }));
-				check(c, "the same peer directly", open.ok === true && open.via === "direct", open);
+				const byAddress = (t: string) => inviteText({ ...parseInvite(t), addrs: [parseMultiaddr(HOST_ADDRESS)] });
+				const p = await startGuest(w, profile, b, "puncher");
+				for (let i = 0; i < 5; i++) {
+					const r = await accept(p, byAddress(wrong(direct)));
+					check(c, `wrong code ${i + 1} directly`, refused(r, 403, "invite"), r);
+				}
+				const braked = await accept(p, byAddress(direct));
+				check(c, "valid code directly while braked", refused(braked, 429, "too many invite attempts"), braked);
 
-				// the refused attempts used nothing up: only the two redeemed invitations are spent
+				// the refused attempts used nothing up: only the three redeemed invitations are spent
 				const list = (await invokeName(h.admin, "admin.invites.ls")) as Array<{ uses: number; redeemed: unknown[] } | Map<string, Value>>;
 				const uses = list.map((x) => (x instanceof Map ? Number(x.get("uses")) : x.uses)).sort();
-				check(c, "uses left", uses.filter((x) => x === 0).length === 2, uses);
+				check(c, "uses left", uses.filter((x) => x === 0).length === 3, uses);
 				return result(c, { wrongMs: times });
 			} finally {
 				closeRpc(h.admin);
@@ -307,14 +332,14 @@ function refuse(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engin
 }
 
 /** Symmetric NATs: hole punching fails, the invitation works over the relay all the same. */
-function sym(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine): Scenario {
+function sym(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine, r: Engine): Scenario {
 	return {
-		name: `sym ${profile}: host ${a}, guest ${b}`,
+		name: `sym ${profile}: host ${a}, guest ${b}, relay ${r}`,
 		world: { kind: "sym" },
 		run: async (w) => {
 			const net = nets[profile]!;
 			const c: Checks = { failed: [], count: 0 };
-			await first(start(w, "r", "go", `${profile}-r`));
+			await startRelay(w, profile, r);
 			const h = await startHost(w, net, profile, a);
 			try {
 				const g = await startGuest(w, profile, b, "puncher");
@@ -333,21 +358,160 @@ function sym(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine):
 	};
 }
 
-/** The invitation brings no right at the relay (13.3): without one the guest cannot reach the host. */
-function withoutToken(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine): Scenario {
+/** Strangers over a relay with guests, first at the relay, then with hole punching (RF1, RF2, RF7). */
+function guest(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine, r: Engine): Scenario {
 	return {
-		name: `token ${profile}: guest ${b} without a right at the relay`,
+		name: `guest ${profile}: relay ${r}, host ${a}, guest ${b}`,
 		world: { kind: "eim" },
 		run: async (w) => {
 			const net = nets[profile]!;
 			const c: Checks = { failed: [], count: 0 };
-			await first(start(w, "r", "go", `${profile}-r`));
+			const relay = await startRelay(w, profile, r, true);
 			const h = await startHost(w, net, profile, a);
 			try {
-				const g = await startGuest(w, profile, b, "stranger");
-				const r = await accept(g, await invite(h));
-				check(c, "unreachable", refused(r, 503, "inviting node unreachable"), r);
-				return result(c, { ms: r.ms, answer: `${r.code} ${r.message}` });
+				const [t1, t2] = [await invite(h), await invite(h)];
+				await acctSetup(w);
+				const g = await startGuest(w, profile, b, "stranger1");
+				await acctTake(w);
+				const r1 = await accept(g, t1);
+				const bytes = await acctTake(w);
+				check(c, "accept over the relay", r1.ok === true && r1.via === "relay", r1);
+				// longer than the admission deadline of the relay (10 s, 8.10)
+				await sleep(12_000);
+				await checkRights(c, g, h.peer);
+
+				const q = await startGuest(w, profile, b, "newcomer");
+				await acctTake(w);
+				const r2 = await accept(q, t2);
+				const d = await command(q, `direct ${h.peer}`);
+				const directBytes = await acctTake(w);
+				check(c, "accept while punching", r2.ok === true, r2);
+				check(c, "direct by itself", d.ok === true && d.via === "direct", d);
+				// who has a direct connection does not need the relay any more
+				await kill(relay.proc);
+				const still = await command(q, `call ${h.peer} chat.send`);
+				check(c, "without the relay", still.ok === true && still.via === "direct", still);
+				return result(c, { chars: t1.length, ms: r1.ms, acceptMs: r1.acceptMs, bytes, firstMs: r2.ms, directMs: d.ms, directBytes });
+			} finally {
+				closeRpc(h.admin);
+			}
+		},
+	};
+}
+
+/** The limits of the guests at a relay (RF3, RF4, RF8); peers with the right never notice them. */
+function limits(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine, r: Engine): Scenario {
+	return {
+		name: `limits ${profile}: relay ${r}, host ${a}, guest ${b}`,
+		world: { kind: "eim" },
+		run: async (w) => {
+			const net = nets[profile]!;
+			const c: Checks = { failed: [], count: 0 };
+			await startRelay(w, profile, r, true);
+			const h = await startHost(w, net, profile, a);
+			try {
+				const t = await invite(h, { uses: 10 });
+				const guests: Driver[] = [];
+				for (let i = 1; i <= GUEST_LIMITS.perSource; i++) {
+					guests.push(await startGuest(w, profile, b, `stranger${i}`));
+					const x = await accept(guests[i - 1]!, t);
+					check(c, `stranger ${i}`, x.ok === true && x.via === "relay", x);
+				}
+				const more = await startGuest(w, profile, b, `stranger${GUEST_LIMITS.perSource + 1}`);
+				const full = await accept(more, t);
+				check(c, "one more from the same address", refused(full, 503, "relay busy"), full);
+				const right = await accept(await startGuest(w, profile, b, "guest"), t);
+				check(c, "a peer with the right", right.ok === true, right);
+
+				// more bytes than a connection may carry, both directions together; then a new one
+				const big = 45_000;
+				let calls = 0;
+				let x: Json = { ok: true };
+				while (x.ok === true && calls < 6) {
+					x = await command(guests[0]!, `call ${h.peer} chat.send ${big}`);
+					calls++;
+				}
+				check(c, `ends after ${GUEST_LIMITS.bytes} bytes`, x.ok === false && x.code === 502 && calls === Math.ceil(GUEST_LIMITS.bytes / (2 * big)), { ...x, calls });
+				const back = await command(guests[0]!, `call ${h.peer} chat.send`);
+				check(c, "a new connection", back.ok === true && back.via === "relay", back);
+
+				// attempts per minute, each with another peer ID that is not there
+				const answers: string[] = [];
+				for (let i = 0; i <= GUEST_LIMITS.perMinute && answers.at(-1) !== "relay busy"; i++) {
+					const { peerId } = createIdentity(new Uint8Array(randomBytes(32)), profile);
+					const n = await accept(more, inviteText({ ...parseInvite(t), peerId }));
+					answers.push(String(n.message));
+				}
+				check(c, "attempts per minute", answers.at(-1) === "relay busy" && answers.slice(0, -1).every((m) => m === "peer not at the relay"), answers);
+				const other = await accept(await startGuest(w, profile, b, "other"), t);
+				check(c, "a peer with the right while the guests have to wait", other.ok === true, other);
+				return result(c, { attempts: answers.length });
+			} finally {
+				closeRpc(h.admin);
+			}
+		},
+	};
+}
+
+/** The connection of a stranger ends after its time (RF3); a new one goes on. */
+function time(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine, r: Engine): Scenario {
+	return {
+		name: `time ${profile}: relay ${r}, host ${a}, guest ${b}`,
+		world: { kind: "sym" },
+		run: async (w) => {
+			const net = nets[profile]!;
+			const c: Checks = { failed: [], count: 0 };
+			await startRelay(w, profile, r, true);
+			const h = await startHost(w, net, profile, a);
+			try {
+				const g = await startGuest(w, profile, b, "stranger1");
+				const x = await accept(g, await invite(h));
+				const t0 = Date.now();
+				check(c, "accept", x.ok === true && x.via === "relay", x);
+				const there = async () => {
+					const s = await openStreamName(h.admin, "admin.peers", [false]);
+					let found = false;
+					for (let r = await streamRecv(s); !r.done; r = await streamRecv(s)) {
+						const v = r.value;
+						const peer = (v instanceof Map ? v.get("peer-id") : (v as { [key: string]: Value })["peer-id"]) as Uint8Array;
+						if (peerIdText(peer as never) === net.peers.stranger1) found = true;
+					}
+					return found;
+				};
+				await sleep(GUEST_LIMITS.ms - 10_000);
+				check(c, "10 s before the end", await there());
+				while ((await there()) && Date.now() - t0 < GUEST_LIMITS.ms + 20_000) await sleep(250);
+				const s = Math.round((Date.now() - t0) / 1000);
+				check(c, "ends in time", Math.abs(s - GUEST_LIMITS.ms / 1000) <= 3, s);
+				const again = await command(g, `call ${h.peer} chat.send`);
+				check(c, "a new connection", again.ok === true && again.via === "relay", again);
+				return result(c, { endS: s });
+			} finally {
+				closeRpc(h.admin);
+			}
+		},
+	};
+}
+
+/** The invitation brings no right at the relay (13.3): the guest learns why it does not get on (RF6). */
+function withoutToken(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine, r: Engine): Scenario {
+	return {
+		name: `token ${profile}: relay ${r} without guests, guest ${b}`,
+		world: { kind: "eim" },
+		run: async (w) => {
+			const net = nets[profile]!;
+			const c: Checks = { failed: [], count: 0 };
+			await startRelay(w, profile, r);
+			const h = await startHost(w, net, profile, a);
+			try {
+				const t = await invite(h);
+				const x = await accept(await startGuest(w, profile, b, "stranger1"), t);
+				check(c, "no guests", refused(x, 503, "relay lets no guests through"), x);
+				closeRpc(h.admin);
+				await kill(h.conn.proc, "clean");
+				const gone = await accept(await startGuest(w, profile, b, "guest"), t);
+				check(c, "host not there", refused(gone, 503, "peer not at the relay"), gone);
+				return result(c, { ms: x.ms });
 			} finally {
 				closeRpc(h.admin);
 			}
@@ -376,10 +540,12 @@ await prepare();
 const nets: Record<string, Net> = {};
 for (const p of PROFILES) nets[p] = await init(p);
 
-const each = (f: typeof redeem, pairs: Array<[Engine, Engine]>) => PROFILES.flatMap((p) => pairs.map(([a, b]) => f(nets, p, a, b)));
+/** The relay by turns in every language; with RING it is the third one. */
+const relayOf = (a: Engine, b: Engine) => LANGS[(6 - LANGS.indexOf(a) - LANGS.indexOf(b)) % 3]!;
+const each = (f: typeof redeem, pairs: Array<[Engine, Engine]>, profiles = PROFILES) => profiles.flatMap((p) => pairs.map(([a, b]) => f(nets, p, a, b, relayOf(a, b))));
 const grid = LANGS.flatMap((a) => LANGS.map((b) => [a, b] as [Engine, Engine]));
-// the long ones first: refuse waits for an invitation to expire
-const all = [...each(refuse, RING), ...each(sym, RING), ...each(withoutToken, RING), ...each(redeem, grid), ...each(direct, grid)];
+// the long ones first: time waits 3 minutes, refuse for an invitation to expire
+const all = [...each(time, RING, ["classic"]), ...each(refuse, RING), ...each(limits, RING), ...each(sym, RING), ...each(guest, RING), ...each(withoutToken, RING), ...each(redeem, grid), ...each(direct, grid)];
 const only = option("only");
 const chosen = all.filter((s) => only === undefined || only.split("|").some((t) => s.name.includes(t)));
 const list = Array.from({ length: Number(option("runs") ?? 1) }, () => chosen).flat();

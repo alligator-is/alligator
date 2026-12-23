@@ -10,7 +10,9 @@
  *                            reading the text to the answer of the first call
  *     direct <peer>          waits (at most 20 s) for a direct connection and calls chat.send:
  *                            {"ok", "ms", "via"}; `ms` runs since the last accept
- *     call <peer> <method>   {"ok", "ms", "via"}
+ *     call <peer> <method> [bytes]
+ *                            {"ok", "ms", "via"}; with so many bytes as argument; if a new
+ *                            connection is needed, over the addresses of the last accept
  *
  * A failed call is `{"ok": false, "code", "message", "ms"}`. The text of an invitation is a
  * secret and never printed. Same driver in Go (`go/cmd/invitetest`) and Rust
@@ -19,6 +21,7 @@
 import { createInterface } from "node:readline";
 import { toHex } from "../bytes.ts";
 import { parsePeerIdText, peerIdText, type PeerId } from "../identity.ts";
+import { parseInvite } from "../invite.ts";
 import { relayedConn } from "../pool.ts";
 import { isCallError } from "../rpc.ts";
 import { acceptInvite, nodeCall, nodeConns, runNode, type RunningNode } from "../run.ts";
@@ -32,13 +35,15 @@ async function send(n: RunningNode, peer: PeerId): Promise<void> {
 }
 
 let accepted = 0;
+let addrs: Uint8Array[] = [];
 async function command(n: RunningNode, line: string): Promise<Record<string, unknown>> {
-	const [cmd, arg = "", method = ""] = line.split(" ");
+	const [cmd, arg = "", method = "", bytes] = line.split(" ");
 	const t0 = performance.now();
 	const since = (t: number) => Math.round((performance.now() - t) * 10) / 10;
 	try {
 		if (cmd === "accept") {
 			accepted = t0;
+			addrs = parseInvite(arg).addrs;
 			const a = await acceptInvite(n, arg);
 			const acceptMs = since(t0);
 			await send(n, a.peer);
@@ -54,7 +59,7 @@ async function command(n: RunningNode, line: string): Promise<Record<string, unk
 			return { ok: true, ms: since(accepted), via: via(n, peer) };
 		}
 		if (cmd === "call") {
-			await nodeCall(n, peer, method, ["x"]);
+			await nodeCall(n, peer, method, [bytes ? new Uint8Array(Number(bytes)) : "x"], { addrs });
 			return { ok: true, ms: since(t0), via: via(n, peer) };
 		}
 		return { ok: false, message: "unknown command" };

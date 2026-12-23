@@ -12,7 +12,9 @@
 //!                          reading the text to the answer of the first call
 //!   direct <peer>          waits (at most 20 s) for a direct connection and calls chat.send:
 //!                          {"ok", "ms", "via"}; ms runs since the last accept
-//!   call <peer> <method>   {"ok", "ms", "via"}
+//!   call <peer> <method> [bytes]
+//!                          {"ok", "ms", "via"}; with so many bytes as argument; if a new
+//!                          connection is needed, over the addresses of the last accept
 //!
 //! A failed call is {"ok": false, "code", "message", "ms"}. The text of an invitation is a
 //! secret and never printed. Same driver in TS (`js/src/bin/invitetest.ts`) and Go
@@ -65,12 +67,20 @@ async fn send(n: &RunningNode, peer: &PeerId) -> Result<(), CallError> {
     }
 }
 
-async fn command(n: &RunningNode, line: &str, accepted: &mut Instant) -> serde_json::Value {
+/// `last`: when the last accept began and the addresses in it, for a new connection.
+async fn command(
+    n: &RunningNode,
+    line: &str,
+    last: &mut (Instant, ConnectOptions),
+) -> serde_json::Value {
     let f: Vec<&str> = line.split(' ').collect();
     let arg = f.get(1).copied().unwrap_or("");
     let t0 = Instant::now();
     if f[0] == "accept" {
-        *accepted = t0;
+        last.0 = t0;
+        if let Ok(inv) = parse_invite(arg) {
+            last.1.addrs = inv.addrs;
+        }
         let a = match accept_invite(n, arg, None).await {
             Ok(a) => a,
             Err(e) => return failed(&e, t0),
@@ -90,19 +100,22 @@ async fn command(n: &RunningNode, line: &str, accepted: &mut Instant) -> serde_j
         "direct" => {
             while via(n, &peer) != "direct" {
                 if t0.elapsed() > Duration::from_secs(20) {
-                    return json!({"ok": false, "message": "no direct connection", "ms": since(*accepted)});
+                    return json!({"ok": false, "message": "no direct connection", "ms": since(last.0)});
                 }
                 tokio::time::sleep(Duration::from_millis(2)).await;
             }
             match send(n, &peer).await {
-                Ok(()) => json!({"ok": true, "ms": since(*accepted), "via": via(n, &peer)}),
-                Err(e) => failed(&e, *accepted),
+                Ok(()) => json!({"ok": true, "ms": since(last.0), "via": via(n, &peer)}),
+                Err(e) => failed(&e, last.0),
             }
         }
         "call" => {
             let method = f.get(2).copied().unwrap_or("");
-            let args = vec![Value::Text("x".into())];
-            match node_call(n, &peer, method, args, &ConnectOptions::default()).await {
+            let args = match f.get(3).and_then(|s| s.parse().ok()) {
+                Some(size) => vec![Value::Bytes(vec![0; size])],
+                None => vec![Value::Text("x".into())],
+            };
+            match node_call(n, &peer, method, args, &last.1).await {
                 Ok(_) => json!({"ok": true, "ms": since(t0), "via": via(n, &peer)}),
                 Err(e) => failed(&e, t0),
             }
@@ -148,9 +161,9 @@ async fn run(path: &Path) -> i32 {
             }
         }
     });
-    let mut accepted = Instant::now();
+    let mut last = (Instant::now(), ConnectOptions::default());
     while let Some(line) = rx.recv().await {
-        println!("{}", command(&n, &line, &mut accepted).await);
+        println!("{}", command(&n, &line, &mut last).await);
     }
     stop_node(&n).await;
     0
