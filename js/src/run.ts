@@ -370,13 +370,14 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const local = configLocalPath(c.local, id.peerId, dirname(path));
 		if (local) servers.push(await serveLocal(service, nodeCfg, local).catch((e: Error) => { throw localFault(local, e); }));
 		const addresses: string[] = [];
-		let first: AddressInfo | undefined; // last TCP listener, for mDNS
+		let first: AddressInfo | undefined; // first TCP listener, for mDNS
 		for (const { host, port } of setup.listen) {
 			const server = serveNode(service, nodeCfg);
 			servers.push(server);
 			addresses.push(await listen(server, host, port));
-			first = server.address() as AddressInfo;
-			if (c.nat.punch) punch.listen.push({ host, port: first.port });
+			const bound = server.address() as AddressInfo;
+			first ??= bound;
+			if (c.nat.punch) punch.listen.push({ host, port: bound.port });
 		}
 		// WebSocket (3.1): without http-path every path; TLS files relative to node.json
 		const webSockets: string[] = [];

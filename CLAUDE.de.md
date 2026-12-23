@@ -31,7 +31,7 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 | Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator-is` (bzw. `-p alligator-is-cli`, `-p alligator-ui`), dazu `cargo clippy` und `cargo fmt --check` |
 | App prüfen | `cd ui && npm run check && npm test` |
 | App bauen | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
-| Abnahme der App | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); die App darf dabei nicht laufen |
+| Abnahme der App | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); die App darf dabei nicht laufen. Einladungen `ali1…` haben ein eigenes Skript: `node scripts/invite-check.ts` (`--no-build`) |
 | Website | `cd website && npm ci && npm run build` → `website/out/`; Vorschau `npm run serve` |
 | Interop | `node interop/run.ts` (baut die Treiber selbst); Teile einzeln, z. B. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go]`: Services aus `alligator new`; `node interop/new-app.ts [--only rust,ts,go]`: Apps aus `alligator new app`; `node interop/types.ts [--only …]`: Dateien von `alligator types` |
 
