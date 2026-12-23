@@ -526,3 +526,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Kopie unter `node_modules` installiert ging das Paket vorher nicht, weil Node.js dort keine
   Typen entfernt. `npm run check:pack` packt es, installiert es in ein leeres Projekt und ruft
   es dort auf, auch in CI. Entwickelt wird weiter ohne Build-Schritt. SPEC 0.103.
+- npm vorbereitet (PLANUNG PUB1): `js/package.json` hat Repository (mit Ordner `js`) und
+  Website, wie die Crates. Veröffentlicht ist nichts.

@@ -5113,6 +5113,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 | crates.io | Bibliothek `alligator-is` mit `[lib] name = "alligator"`; Befehl `alligator-is-cli` (bis 0.98 `alligator-cli`; Entscheid des Nutzers 2026-12-22: beide Crates mit dem Präfix `alligator-is`, SPEC 0.99) | Abhängigkeiten mit `package = "alligator-is"`, `version` und `path`; Tests mit `cargo test -p alligator-is` |
 | Lizenzdateien | auch in `js/`, `rust/`, `cli/` | LZ3 |
 | crates.io vorbereitet (2026-12-23) | `repository`, `homepage`, `rust-version`, `readme`, `keywords`, `categories` in beiden Crates; je eine `README.md` für die Seite auf crates.io; `alligator-ui` mit `publish = false` | `rust-version = "1.89"`: so alt dürfen die Abhängigkeiten sein (ml-kem, aes, keccak), geprüft mit `cargo +1.89 check`; die Anleitungen sagten vorher 1.85. Die Tests von `alligator-is` lesen Vektoren aus `spec/` und bleiben deshalb aus dem Paket (`exclude`), ebenso das Beispiel `biscuit_spike`. `cargo publish --workspace --dry-run` baut beide Pakete ohne Fehler (324 KiB bzw. 90 KiB gepackt). Veröffentlichen kann nur der Nutzer: Token im crates.io-Konto, `cargo login`, dann `cargo publish -p alligator-is` und `cargo publish -p alligator-is-cli`; ab der zweiten Version CI1.3. |
+| npm vorbereitet (2026-12-23) | `repository` (Git-URL mit `directory: "js"`, damit npm den Ordner im Monorepo verlinkt) und `homepage` in `js/package.json`; JavaScript aus `dist/`, `files` und `js/README.md` seit BA1 | `npm pkg fix` ändert nichts mehr, `npm publish` muss also nichts normalisieren |
 
 **Offen**
 
@@ -5129,7 +5130,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 - **Vor der ersten Veröffentlichung:**
   - LZ2 (Lizenzhinweise der Abhängigkeiten in Binärdateien);
   - BA1: Das npm-Paket muss JavaScript ausliefern, nicht `.ts` (erledigt 2026-12-23, SPEC 0.103);
-  - Feld `repository` in den Paketdateien;
+  - Feld `repository` in den Paketdateien (erledigt 2026-12-23: beide Crates und `js/package.json`, jeweils mit `homepage`);
   - `"private": true` entfernen;
   - npm-Konto und crates.io-Konto des Nutzers;
   - Zwei-Faktor-Anmeldung (App oder Sicherheitsschlüssel) im npm-Konto: Ohne sie lehnt npm Änderungen an Paketen ab, die sie verlangen (`403`), so am 2026-12-22 beim Markieren als veraltet.
