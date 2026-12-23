@@ -54,6 +54,12 @@ export function withMetadataLevel(features: bigint, level: number): bigint {
 	return (features & ~3n) | BigInt(level);
 }
 
+/**
+ * Bit 2 of `features` in HELLO_I: this connection only asks a question (e.g. the probe for the
+ * public address of a port, 13.4) and closes again; it never competes with others (5.2).
+ */
+export const FEATURE_PROBE = 4n;
+
 /** Applied metadata level: maximum of own level and the level requested by the remote side. */
 export function appliedLevel(own: bigint, remote: bigint): number {
 	return Math.max(metadataLevel(own), metadataLevel(remote));

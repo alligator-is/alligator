@@ -484,7 +484,9 @@ pub(crate) fn start_revocation_poll(c: &RpcConn) {
 }
 
 /// Asks the other side for new revocations, for each root whose last poll (across
-/// all connections) is at least one interval ago, or immediately with `force`. New
+/// all connections) is at least one interval ago, or immediately with `force`. A side that
+/// does not know a root is asked for it again only after one interval, other connections at
+/// once: otherwise a root nobody knows costs messages on every connection every minute. New
 /// entries go into the store and into the authorizer. Returns their number.
 pub async fn poll_revocations(c: &RpcConn, force: bool) -> usize {
     let Some(s) = c.revocations.clone() else {
@@ -517,7 +519,10 @@ pub async fn poll_revocations(c: &RpcConn, force: bool) -> usize {
             let Some(root) = st.roots.get_mut(&id) else {
                 continue;
             };
-            let due = root.last_poll.is_none_or(|t| t.elapsed() >= poll);
+            let unknown = c.unknown_roots.lock().unwrap().get(&id).copied();
+            let due = [root.last_poll, unknown]
+                .iter()
+                .all(|t| t.is_none_or(|t| t.elapsed() >= poll));
             if root.polling || (!force && !due) {
                 continue;
             }
@@ -583,7 +588,11 @@ async fn poll_root(
         }
     }
     match stream_result(&st).await {
-        Ok(Value::Null) => true,
+        Ok(Value::Null) => {
+            let mut unknown = c.unknown_roots.lock().unwrap();
+            unknown.insert(id.to_vec(), Instant::now());
+            true
+        }
         Ok(_) => false,
         Err(e) => again(e),
     }

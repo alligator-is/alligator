@@ -8,7 +8,7 @@
  * `discover.ts`). After a failed setup it waits per peer, 1 s doubled up to 5 min ±20 %,
  * and answers `backoff` without network traffic until then, unless there are new hints
  * (4f.4, VM8). Kept peers (4f.5, VM9, VM10) are set up at once, held with `node.conn.hold`
- * and set up again after a loss: after 1 s ±20 %, after `$goaway` at once, after a failure
+ * and set up again after a loss: after 1 s ±20 %, at once when the other node ends, after a failure
  * when the waiting time is over. Over a relay the initiator starts hole punching by itself
  * (4f.6, VM7); after a failure it waits 30 min, doubled up to 24 h (`punch-wait.ts`).
  *
@@ -21,7 +21,7 @@ import { backoffDelay, backoffError, BACKOFF_MIN_MS, withJitter } from "./dial-l
 import { openHold, type Hold } from "./hold.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
 import type { PeerId } from "./identity.ts";
-import { createPool, poolAdd, poolAll, poolConns, poolPeek, relayedConn, type Pool } from "./pool.ts";
+import { createPool, poolAdd, poolAll, poolConns, poolPeek, probeConn, relayedConn, type Pool } from "./pool.ts";
 import { monotonicNow } from "./clock.ts";
 import { punchFailed, punchNetChanged, punchRetryIn, punchSucceeded, type PunchWait } from "./punch-wait.ts";
 import { GOAWAY, goawayRpc, goingAway, invokeName, isCallError, remoteManifest, type RpcConn } from "./rpc.ts";
@@ -187,10 +187,12 @@ function report(m: Manager, peer: PeerId): void {
 export function managerAdd(m: Manager, c: RpcConn): void {
 	const peer = c.peer;
 	if (!peer) return;
+	if (probeConn(c)) return poolAdd(m.pool, c); // only so that it closes with the node
 	c.onGoingAway = () => queueMicrotask(() => report(m, peer));
 	succeeded(m, toHex(peer));
 	poolAdd(m.pool, c);
 	report(m, peer);
+	if (!c.sc.initiator) void c.live.then(() => report(m, peer)); // it may be preferred from now on (5.2)
 	void c.done.then(() => report(m, peer));
 	if (relayedConn(c)) queueMicrotask(() => autoPunch(m, peer));
 }
@@ -223,7 +225,8 @@ export function autoPunch(m: Manager, peer: PeerId): void {
 			await punch(best, ac.signal);
 			punchSucceeded(m.punchWaits, key);
 		} catch {
-			if (ac.signal.aborted || m.pool.closed || best.closed) return;
+			// the relayed connection went away meanwhile: no failure of the hole punching
+			if (ac.signal.aborted || m.pool.closed || best.closed || goingAway(best)) return;
 			const delay = punchFailed(m.punchWaits, key, m.now());
 			// a kept peer that stays relayed tries again by itself once the waiting time is over
 			if (m.keep.has(key)) punchLater(m, peer, delay);
@@ -350,15 +353,15 @@ function keepTick(m: Manager, k: Kept): void {
 		return;
 	}
 	if (k.hold) {
-		// The held connection ended. Lost without $goaway, or closed as idle (a refused
-		// hold): again after 1 s ±20 %. A limit of the other side counts as a failure with
-		// a waiting time, else a peer that closes at once would be dialed without pause.
-		// Other reasons (end, duplicate, direct): at once.
+		// The held connection ended and no other one is there. Again after 1 s ±20 %, also when
+		// the other side takes it for a duplicate of one that is gone here (4f.8), but at once
+		// when the other node ends. A limit of the other side counts as a failure with a
+		// waiting time, else a peer that closes at once would be dialed without pause.
 		const c = k.hold.conn;
 		if (c.closed || goingAway(c)) {
 			const reason = c.goawayRecv ?? c.goawaySent;
 			if (reason === GOAWAY.limit) failed(m, k.peer, k.hints);
-			else k.lost = reason === undefined || reason === GOAWAY.idle;
+			else k.lost = reason !== GOAWAY.end;
 			k.hold.end();
 			k.hold = undefined;
 		}

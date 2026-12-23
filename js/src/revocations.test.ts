@@ -175,3 +175,31 @@ test("$revocations: answer, unknown root, wrong arguments", async (t) => {
 	assert.equal(revocationsSince(clientStore, root.rootId, 0).maxSeq, 7);
 	await assert.rejects(invoke(c, METHOD.revocations, [root.rootId, 0]), (e) => isCallError(e)); // kind 0 to kind 2
 });
+
+test("a side that does not know a root is asked again only after the interval, another one at once (8.8)", async (t) => {
+	const conns: RpcConn[] = [];
+	const node = serveNode(service, { accept: acceptOpts, rpc: { revocations: createRevocationStore([{ rootId: root.rootId }], { pollMs: 3_600_000 }) }, onConn: (c) => conns.push(c) });
+	await new Promise<void>((r) => node.listen(0, "127.0.0.1", r));
+	t.after(() => {
+		for (const c of conns) closeRpc(c);
+		node.close();
+	});
+	// looks every 400 ms whether a poll is due
+	const store = createRevocationStore([{ rootId: createRoot(seed(9), "classic").rootId }], { pollMs: 1600 });
+	const dial = async () => {
+		const sc = await connectHello({ host: "127.0.0.1", port: (node.address() as AddressInfo).port }, clientCfg, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] });
+		const c = serveRpc(sc, service, { revocations: store });
+		t.after(() => closeRpc(c));
+		return c;
+	};
+	const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+	const c = await dial();
+	await sleep(150);
+	const sent = c.sentMessages;
+	assert.ok(sent > 0, "asked at the start");
+	const other = await dial();
+	await sleep(950);
+	assert.equal(c.sentMessages, sent, "not asked again within the interval");
+	assert.ok(other.sentMessages > 0, "the other connection asked at once");
+	for (const t0 = Date.now(); c.sentMessages === sent; await sleep(50)) assert.ok(Date.now() - t0 < 3000, "asked again after the interval");
+});

@@ -9,8 +9,8 @@ package alligator
 // discover.go). After a failed setup it waits per peer, 1 s doubled up to 5 min ±20 %, and
 // answers with a *BackoffError without network traffic until then, unless there are new
 // hints (4f.4, VM8). Kept peers (4f.5, VM9, VM10; connmgr_keep.go) are set up at once, held
-// with node.conn.hold and set up again after a loss: after 1 s ±20 %, after $goaway at once,
-// after a failure when the waiting time is over. Over a relay the initiator starts hole
+// with node.conn.hold and set up again after a loss: after 1 s ±20 %, at once when the other
+// node ends, after a failure when the waiting time is over. Over a relay the initiator starts hole
 // punching by itself (4f.6, VM7; connmgr_punch.go); after a failure it waits 30 min, doubled
 // up to 24 h (punch_wait.go). A network change ends every waiting time and sets kept peers up
 // anew (4f.7, VM14; connmgr_net.go).
@@ -289,6 +289,10 @@ func report(m *manager, peer PeerID) {
 
 // managerAdd adds a connection of the node (incoming, own, over a relay; VM1).
 func managerAdd(m *manager, c *RPCConn) {
+	if ProbeConn(c) {
+		PoolAdd(m.pool, c) // only so that it closes with the node
+		return
+	}
 	peer := c.Peer
 	c.mu.Lock()
 	c.onGoingAway = func() { go report(m, peer) } // may come while the pool is locked
@@ -297,6 +301,13 @@ func managerAdd(m *manager, c *RPCConn) {
 	PoolAdd(m.pool, c)
 	report(m, peer)
 	go func() {
+		if !c.SC.Initiator {
+			select {
+			case <-c.live:
+				report(m, peer) // it may be preferred from now on (5.2)
+			case <-RPCDone(c):
+			}
+		}
 		<-RPCDone(c)
 		report(m, peer)
 	}()

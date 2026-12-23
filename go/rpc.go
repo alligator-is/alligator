@@ -169,10 +169,14 @@ type RPCConn struct {
 	closing     chan struct{} // graceful close asked: send what is queued, then end the write side
 	conce       sync.Once
 	last        time.Time
-	lastRecv    time.Time // last received message (for $ping, LB2)
-	pinging     bool      // a $ping is under way
-	once        sync.Once
-	lonce       sync.Once
+	opened      time.Time // when it was set up (for 5.2)
+	// roots the other side does not know, with the time of its answer (8.8; under the lock
+	// of cfg.Revocations)
+	unknownRoots map[string]time.Time
+	lastRecv     time.Time // last received message (for $ping, LB2)
+	pinging      bool      // a $ping is under way
+	once         sync.Once
+	lonce        sync.Once
 
 	queue        chan []byte   // encoded frames for the writer (batching, SPEC 5)
 	slots        chan struct{} // one entry per own open call (SPEC 6.5)
@@ -258,7 +262,7 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	c := &RPCConn{
 		SC: sc, Peer: sc.RemotePeerID, svc: svc, cfg: cfg,
 		out: map[uint64]*callEntry{}, in: map[uint64]*callEntry{},
-		live: make(chan struct{}), done: make(chan struct{}), closing: make(chan struct{}), away: make(chan struct{}), last: time.Now(), lastRecv: time.Now(),
+		live: make(chan struct{}), done: make(chan struct{}), closing: make(chan struct{}), away: make(chan struct{}), last: time.Now(), opened: time.Now(), lastRecv: time.Now(),
 		queue: make(chan []byte, 256), slots: make(chan struct{}, cfg.MaxOutbound),
 		helloToks: make(chan struct{}),
 	}

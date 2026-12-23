@@ -11,13 +11,14 @@ import { tokenRefsOf } from "./access.ts";
 import type { TokenBundle } from "./authorizer.ts";
 import { CODE } from "./callstate.ts";
 import { alligatorError } from "./errors.ts";
-import type { Hello } from "./hello.ts";
+import { FEATURE_PROBE, type Hello } from "./hello.ts";
 import { addrScope } from "./lookup.ts";
 import { KIND } from "./manifest.ts";
 import { localIps } from "./mdns.ts";
 import { dialTarget, ip6Text, multiaddrComponents } from "./multiaddr.ts";
 import { socketMultiaddr } from "./nat.ts";
 import type { HandshakeConfig } from "./noise.ts";
+import { probeConn } from "./pool.ts";
 import { isRelayed, relayVia, type RelayVia } from "./relay.ts";
 import { callError, closeRpc, closeRpcGracefully, invokeName, notifyName, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { connectHelloOnce, type SecureConn } from "./transport.ts";
@@ -74,6 +75,7 @@ const key = (port: number, t: Target) => `${port} ${ipOf(t.host)} ${t.port}`;
 const unspecified = (h: string) => h === "0.0.0.0" || h === "::" || h === "";
 const sleep = (ms: number, signal?: AbortSignal) =>
 	new Promise<void>((r) => {
+		if (signal?.aborted) return r(); // e.g. won meanwhile: go on at once
 		const t = setTimeout(r, ms);
 		signal?.addEventListener("abort", () => (clearTimeout(t), r()), { once: true });
 	});
@@ -214,7 +216,8 @@ async function dialAll(x: number, listen: Target[], targets: Target[], signal: A
 
 /**
  * The public address of X (X2): a probe connection from X to the relay of `via` or to a peer
- * this node dialed over TCP, `node.nat.observed`, then closed; at most 3 peers, 2 s.
+ * this node dialed over TCP, `node.nat.observed`, then closed; at most 3 peers, 2 s. It says so
+ * in the HELLO, so that it does not take the place of the connection this node uses (5.2).
  */
 async function probe(p: PunchCtx, x: number, via: RelayVia | undefined): Promise<Target[]> {
 	const helpers: { host: string; port: number; peer: Uint8Array }[] = via ? [{ host: via.host, port: via.port, peer: via.relay }] : [];
@@ -231,7 +234,7 @@ async function probe(p: PunchCtx, x: number, via: RelayVia | undefined): Promise
 		let rpc: RpcConn | undefined;
 		try {
 			const socket = await dialFrom(local, h, deadline);
-			const sc = await connectHelloOnce({ open: () => socket }, { ...p.hs, remote: h.peer }, { features: 0n, tokenRefs: tokenRefsOf(tokens) }, PUNCH_PROBE_MS, false, deadline);
+			const sc = await connectHelloOnce({ open: () => socket }, { ...p.hs, remote: h.peer }, { features: FEATURE_PROBE, tokenRefs: tokenRefsOf(tokens) }, PUNCH_PROBE_MS, false, deadline);
 			rpc = serveRpc(sc, undefined, { tokens });
 			const v = await invokeName(rpc, "node.nat.observed", [], deadline);
 			if (v instanceof Uint8Array && addrScope(v) === "public") return [dialTarget(v).address as Target];
@@ -247,7 +250,7 @@ async function probe(p: PunchCtx, x: number, via: RelayVia | undefined): Promise
 /** Asks up to 3 peers connected over TCP how they see this node and keeps the public IPs. */
 async function refreshObserved(p: PunchCtx, signal?: AbortSignal): Promise<void> {
 	const ips: string[] = [];
-	for (const c of p.conns().filter((c) => !isRelayed(c.sc.socket) && c.sc.socket.remoteAddress !== undefined).slice(0, 3)) {
+	for (const c of p.conns().filter((c) => !isRelayed(c.sc.socket) && c.sc.socket.remoteAddress !== undefined && !probeConn(c)).slice(0, 3)) {
 		try {
 			const v = await invokeName(c, "node.nat.observed", [], AbortSignal.any([AbortSignal.timeout(PUNCH_PROBE_MS), ...(signal ? [signal] : [])]));
 			if (v instanceof Uint8Array && addrScope(v) === "public") ips.push(ipOf((dialTarget(v).address as Target).host));

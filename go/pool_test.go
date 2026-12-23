@@ -193,6 +193,114 @@ func TestPoolDialOnce(t *testing.T) {
 	}
 }
 
+// rawDial: a connection from from to to that nobody has added to a pool yet; a race may still
+// drop it.
+func rawDial(t *testing.T, from, to *poolNode, features uint64) *RPCConn {
+	t.Helper()
+	cfg := HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: from.seed, Remote: to.id}
+	sc, err := DialHello(context.Background(), "tcp", to.addr, cfg, Hello{Features: features, ManifestHash: from.svc.ManifestHash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ServeRPC(sc, from.svc, RPCConfig{})
+	t.Cleanup(func() { CloseRPC(c) })
+	return c
+}
+
+func mustCall(t *testing.T, c *RPCConn, want string) {
+	t.Helper()
+	if r, err := Call(context.Background(), c, "who"); err != nil || r != want {
+		t.Fatalf("who: %v %v", r, err)
+	}
+}
+
+// Two dialed at once: the acceptor waits which one the initiator keeps (SPEC 5.2, PLANUNG 4f.8).
+func TestPoolRaceWaitsForInitiator(t *testing.T) {
+	a, b := twoPoolNodes(t)
+	first := rawDial(t, a, b, 0)
+	waitFor(t, "b sees the first", func() bool { return len(PoolConns(b.pool, a.id)) == 1 })
+	inFirst := PoolConns(b.pool, a.id)[0]
+	second := rawDial(t, a, b, 0)
+	waitFor(t, "b sees both", func() bool { return len(PoolConns(b.pool, a.id)) == 2 })
+	time.Sleep(120 * time.Millisecond) // longer than DrainGrace
+	for _, c := range PoolConns(b.pool, a.id) {
+		if Draining(c) {
+			t.Fatal("b must not drop one by itself")
+		}
+	}
+	// a keeps the older one and closes the other without a word
+	PoolAdd(a.pool, first)
+	CloseRPC(second)
+	waitFor(t, "one left", func() bool { return len(PoolConns(b.pool, a.id)) == 1 })
+	mustCall(t, mustPoolGet(t, b.pool, a.id), a.name) // b may send too, without a call of a
+	if PoolPeek(b.pool, a.id) != inFirst || Draining(first) || Closed(first) || b.dials.Load() != 0 {
+		t.Fatal("the one kept by a must stay")
+	}
+}
+
+// A new accepted connection replaces the old one only with its first message (SPEC 5.2).
+func TestPoolNewOneCountsWithFirstMessage(t *testing.T) {
+	a, b := twoPoolNodes(t)
+	old := mustPoolGet(t, a.pool, b.id)
+	waitFor(t, "b counts it", func() bool { return PoolPeek(b.pool, a.id) != nil })
+	inOld := PoolPeek(b.pool, a.id)
+	fresh := rawDial(t, a, b, 0)
+	waitFor(t, "b sees both", func() bool { return len(PoolConns(b.pool, a.id)) == 2 })
+	time.Sleep(120 * time.Millisecond)
+	if PoolPeek(b.pool, a.id) != inOld || Draining(old) || Closed(old) {
+		t.Fatal("still the old one")
+	}
+	PoolAdd(a.pool, fresh)
+	waitFor(t, "the old one is gone", func() bool { return Closed(old) })
+	waitFor(t, "b uses the new one", func() bool {
+		return PoolPeek(b.pool, a.id) != inOld && len(PoolConns(b.pool, a.id)) == 1
+	})
+	mustCall(t, mustPoolGet(t, b.pool, a.id), a.name)
+}
+
+// A much newer connection replaces the old one, whoever dialed it (SPEC 5.2, PLANUNG 4f.8).
+func TestPoolMuchNewerReplaces(t *testing.T) {
+	a, b := twoPoolNodes(t)
+	a.pool.ReplaceAfter, b.pool.ReplaceAfter = 100*time.Millisecond, 100*time.Millisecond
+	old := mustPoolGet(t, a.pool, b.id) // by a, the smaller peer ID: preferred otherwise
+	time.Sleep(200 * time.Millisecond)
+	// b dials again, as if the old one were gone at b
+	fresh := rawDial(t, b, a, 0)
+	PoolAdd(b.pool, fresh)
+	waitFor(t, "the old one is gone", func() bool { return Closed(old) })
+	time.Sleep(120 * time.Millisecond)
+	if Closed(fresh) || Draining(fresh) || PoolPeek(b.pool, a.id) != fresh {
+		t.Fatal("the new one must stay")
+	}
+	c := mustPoolGet(t, a.pool, b.id)
+	if c.SC.Initiator {
+		t.Fatal("a must use the one dialed by b")
+	}
+	mustCall(t, c, b.name)
+}
+
+// A connection that only asks a question never competes, but closes with the pool (FeatureProbe).
+func TestPoolProbe(t *testing.T) {
+	a, b := twoPoolNodes(t)
+	keep := mustPoolGet(t, a.pool, b.id)
+	probe := rawDial(t, a, b, FeatureProbe)
+	mustCall(t, probe, b.name)
+	time.Sleep(120 * time.Millisecond)
+	if n := len(PoolConns(b.pool, a.id)); n != 1 {
+		t.Fatalf("%d connections in the pool", n)
+	}
+	if Draining(keep) || Closed(keep) || Draining(probe) || Closed(probe) {
+		t.Fatal("both stay")
+	}
+	CloseRPC(keep)
+	waitFor(t, "gone", func() bool { return len(PoolConns(b.pool, a.id)) == 0 })
+	if PoolPeek(b.pool, a.id) != nil {
+		t.Fatal("never preferred")
+	}
+	PoolClose(b.pool)
+	waitFor(t, "the probe closes too", func() bool { return Closed(probe) })
+}
+
 func mustPoolGet(t *testing.T, p *Pool, peer PeerID) *RPCConn {
 	t.Helper()
 	c, err := PoolGet(context.Background(), p, peer)
