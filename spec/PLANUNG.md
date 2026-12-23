@@ -5363,46 +5363,56 @@ und beide laufen im selben Netz. Wo eine API läuft, entscheidet jeder selbst.
 | **App** | Ein Programm auf den Rechnern der Benutzer, das vor allem andere aufruft (z. B. mit Electron oder Tauri). |
 | **Knoten** | Eine laufende Instanz eines Service oder einer App, mit eigener Peer-ID (Ausnahme: gemeinsamer Schlüssel in Kubernetes, unten). |
 
-**Struktur (Wunsch des Nutzers, 2026-12-23):** Ein Projekt-Ordner, darin je Service und
-App ein eigener Ordner in seiner Programmiersprache. Jedes läuft für sich und wird dorthin
-gebracht, wo man will.
+**Struktur (Wünsche des Nutzers, 2026-12-23):** Ein Projekt-Ordner; darin je Service und App ein
+eigener Ordner mit Code in seiner Programmiersprache und, getrennt davon, je Netz ein Ordner mit
+den Einstellungen. Jeder Service läuft für sich und wird dorthin gebracht, wo man will.
 
 ```text
-meinnetz/                    alligator new project meinnetz
-  project.json               gemeinsam: appKey, profile, öffentliche Root-IDs
+meinefirma/                  alligator new project meinefirma
+  project.json
   .gitignore, README.md
-  services/
+  services/                  nur Code, kein Netz und kein Schlüssel
     bilder/                  alligator new service bilder --lang rust
       Cargo.toml | package.json | go.mod
       src/main.rs | main.ts | main.go
-      node/
-        node.json, access.datalog
-        node.seed            geheim, nicht im Repository
       Dockerfile             nur ein Angebot
     splat/                   alligator new service splat --lang go
   apps/
     desktop/                 alligator new app desktop --lang ts
+  networks/
+    dev/                     zum Entwickeln, legt new project gleich mit an
+      net.json               appKey, Profil, öffentliche Root-IDs
+      bilder/
+        node.json, access.datalog
+        node.seed            geheim, entsteht beim ersten Start (PF7)
+      splat/
+    prod/                    alligator new network prod
 ```
 
-- **Jeder Service ist vollständig:** `new service` schreibt `appKey`, Profil und Roots aus
-  `project.json` in seine `node.json`. Zur Laufzeit liest niemand `project.json`; auf den Server kommt
-  nur der Ordner des Service. Er kann auch ein eigenes Repository sein.
-- **Die Dateien des Knotens** liegen in `node/`, getrennt vom Code: Der Container bekommt genau
-  diesen Ordner als `/node`, das Image enthält nie einen Schlüssel.
-- **Andere Firmen** haben ihr eigenes Projekt mit eigenem Root und demselben `appKey`; sie
-  verbinden sich mit Einladungen (2). `new service` geht darum auch ohne Projekt-Ordner, mit
-  `--invite` oder `--app-key`.
-- **Apps** haben keinen `node/`-Ordner im Projekt: Jede Installation legt beim ersten Start ihren
-  eigenen Schlüssel im Datenordner des Benutzers an und kommt mit einer Einladung ins Netz.
+- **Code und Netz getrennt:** Derselbe Service läuft in beliebig vielen Netzen, ohne den Code zu
+  verdoppeln. `new service` legt seine Einstellungen in jedem vorhandenen Netz an, `new network`
+  für jeden vorhandenen Service, mit `appKey`, Profil und Roots aus `net.json`.
+- **Auf den Server** kommen zwei Dinge: das Programm oder Image aus `services/bilder` und der
+  Ordner `networks/prod/bilder`, im Container als `/node`. Zur Laufzeit liest niemand
+  `net.json` oder `project.json`. Das Image enthält nie einen Schlüssel.
+- **Entwicklung und Betrieb getrennt:** `dev` und `prod` haben verschiedene `appKey` und Roots;
+  ein Knoten aus dem einen kann sich mit dem anderen nicht verbinden.
+- **Einzelner Service ohne Projekt:** `new service` geht auch allein; die Einstellungen liegen dann
+  in `node/` im Ordner des Service.
+- **Andere Firmen** haben ihr eigenes Projekt mit eigenem Root und demselben `appKey` in ihrem
+  `net.json`; sie verbinden sich mit Einladungen (2).
+- **Apps** haben keine Einstellungen unter `networks/`: Jede Installation legt beim ersten Start
+  ihren eigenen Schlüssel im Datenordner des Benutzers an und kommt mit einer Einladung ins Netz.
 
 **Befehle:**
 
 | Befehl | Was er tut |
 |---|---|
-| `alligator new project <name>` | Legt den Projekt-Ordner an: `project.json`, Root (außerhalb, PF1), `.gitignore`. |
+| `alligator new project <name>` | Legt den Projekt-Ordner an: `project.json`, `.gitignore` und das Netz `dev`. |
+| `alligator new network <name>` | Legt ein weiteres Netz an: `net.json` mit eigenem `appKey` und Root (außerhalb, PF1), dazu die Einstellungen für jeden Service. |
 | `alligator new service <name> [--lang ts\|rust\|go]` | Legt einen Service an: Beispielmethode mit Test, Knoten mit freiem Port und `invite.groups`, `access.datalog`, `Dockerfile`. Ohne `--lang` fragt er nach der Sprache. |
 | `alligator new app <name> [--lang ts\|rust\|go]` | Legt eine App an: Schlüssel beim ersten Start, Einladung annehmen, ein Aufruf als Beispiel. |
-| `alligator dev [name]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Projekt-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. Er lauscht nur auf `127.0.0.1` (PN6). |
+| `alligator dev [name] [--net dev]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Projekt-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. Er lauscht nur auf `127.0.0.1` (PN6). |
 | `alligator types <ticket\|einladung> --lang …` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
 
 **Autoscaling in Kubernetes** (im lokalen Cluster ausprobiert, ein Go-Service, Anzahl von Hand
@@ -5460,8 +5470,8 @@ unter Linux.
 | PN8 | **Grenzen pro IP hinter Proxy oder Kubernetes-Service:** Alle Aufrufer kommen dort oft von einer Adresse. `keyFetchesPerIp` (10 pro Minute) ließ im Test genau 10 Aufrufe zu, danach schloss der Knoten ohne Antwort (Audit `rejected`, `keyFetch`); `alligator node call` ruft den statischen Schlüssel bei jedem Aufruf neu ab und meldet nur „gescheitert: Handshake“. | Der Befehl merkt sich den Schlüssel; Anleitung: Ticket mit `--static-ek` oder höhere `limits` hinter einem Proxy; prüfen, ob der Knoten die echte Adresse erfahren kann (wie `ws.trustedProxies`). |
 | PN9 | **Herunterskalieren:** Ohne Wartezeit bekam 1 von 40 Aufrufen `421`, weil Kubernetes kurz noch an stoppende Instanzen verteilt (die Bibliotheken wiederholen `421` von selbst, der Befehl nicht); mit `preStop` und 8 s Wartezeit 0 von 40. | `preStop` in die Vorlage; der Befehl wiederholt `421` einmal wie `nodeCall`. |
 
-**Reihenfolge:** `new project` und `new service` für alle drei Sprachen, dann `dev`, `allow`,
-`new app` und `types`. Die Vorlagen stecken
+**Reihenfolge:** `new project`, `new network` und `new service` für alle drei Sprachen, dann
+`dev`, `allow`, `new app` und `types`. Die Vorlagen stecken
 im Befehl und kommen aus denselben Dateien wie „Erste Schritte“ der Website; die CI legt je
 Sprache ein Projekt an, baut es und ruft es auf. Danach die Anleitung für die Website
 (gewünscht, später). `npm install alligator` geht erst nach der ersten Veröffentlichung.
@@ -5470,13 +5480,13 @@ Sprache ein Projekt an, baut es und ruft es auf. Danach die Anleitung für die W
 
 | Nr. | Frage | Vorschlag |
 |---|---|---|
-| PF1 | Wo liegt der Root eines Projekts? | Außerhalb, im Benutzerordner. So gerät er nie in Git oder in ein Image. |
+| PF1 | Wo liegt der Root eines Netzes? | Außerhalb, im Benutzerordner. So gerät er nie in Git oder in ein Image. |
 | PF2 | Dürfen die Services eines Projekts einander aufrufen? | Nur wenn erlaubt, mit einem Befehl je Paar (z. B. `alligator allow bilder splat`): Er stellt ein Token für `bilder` aus, nur für `splat.`. Ein gehackter Service kommt so nicht an alle anderen. |
 | PF3 | Ein Repository oder je Service eins? | Eins für das ganze Projekt; jeder Service bleibt für sich lauffähig und kann herausgelöst werden. |
 | PF4 | Welcher Weg in Kubernetes ist der Normalfall? | A, ein gemeinsamer Schlüssel; B nur für Instanzen mit eigenen Daten oder besonderer Ausstattung. |
 | PF5 | Wie findet ein Service den anderen? | Beim Namen: `allow` trägt Peer-ID und Adresse des anderen beim Aufrufer ein. Braucht einen neuen Schlüssel in `node.json` (SPEC 11.4). |
-| PF6 | Was ist mit mehreren Netzen? | Ein Projekt je Netz (eigener `appKey`, eigener Root), wenn es um verschiedene Kunden oder Produkte geht. Läuft derselbe Code in mehreren Netzen (z. B. Test und Produktion), bekommt der Service je Netz einen eigenen Knoten-Ordner mit eigenem Schlüssel und läuft einmal je Netz, denn ein Knoten hat genau einen `appKey` (PN4). Derselbe Befehl wie für weitere Instanzen (PN7), z. B. `alligator new node bilder --net test`. |
-| PF7 | Muss der Schlüssel schon im Projekt liegen? | Nein: `new service` schreibt nur `node.json` und `access.datalog` (beide in Git); der Schlüssel entsteht beim ersten Start dort, wo der Service läuft, in `node/` bzw. im Volume. Nichts Geheimes im Projekt, nichts zu kopieren, und Entwicklungsrechner und Server haben nie dieselbe Peer-ID. Heute ist ein fehlender Seed ein Fehler. Der Knoten meldet einen neuen Schlüssel deutlich mit seiner Peer-ID, damit ein vergessenes Volume auffällt. Für Kubernetes (Fassung A) wird er vorher als Secret angelegt. |
+| PF6 | Was ist mit mehreren Netzen? | Je Netz ein Ordner unter `networks/` (Vorschlag des Nutzers), mit eigenem `appKey`, Root und Schlüssel je Service; ein Knoten gehört immer zu genau einem Netz (PN4). Getrennte Kunden oder Produkte mit eigenem Code sind eigene Projekte. |
+| PF7 | Muss der Schlüssel schon im Projekt liegen? | Nein: `new service` schreibt nur `node.json` und `access.datalog` (beide in Git); der Schlüssel entsteht beim ersten Start dort, wo der Service läuft, in seinem Ordner unter `networks/` bzw. im Volume. Nichts Geheimes im Projekt, nichts zu kopieren, und Entwicklungsrechner und Server haben nie dieselbe Peer-ID. Heute ist ein fehlender Seed ein Fehler. Der Knoten meldet einen neuen Schlüssel deutlich mit seiner Peer-ID, damit ein vergessenes Volume auffällt. Für Kubernetes (Fassung A) wird er vorher als Secret angelegt. |
 
 **Offen (Entscheidung des Nutzers):** ob der Plan so passt, und ob zuerst `new project` und
 `new service` gebaut werden.
