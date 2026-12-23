@@ -564,3 +564,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   mDNS-Suche. Gegen Flattern handelt er höchstens einmal je 60 s bis 30 min. Wartezeiten
   messen jetzt mit einer monotonen Uhr; ein Zurückstellen der Systemuhr verlängert sie nicht
   mehr (PLANUNG CI13). SPEC 0.109.
+- Abnahme des Verbindungsmanagers in Docker (Schritt 4f.8): `node interop/docker-nat.ts` prüft
+  46 Szenarien in gut 2 min: Finden nur mit der Peer-ID, Relay, dann direkt; symmetrisches NAT;
+  Neustart des Relays; mDNS im LAN; neue IP; dazu `idle` für 10 min Leerlauf. Dabei behoben, in
+  allen drei Sprachen: keine Verbindung nach gleichzeitigem Wählen, verdrängte Reservierungen,
+  eine tote direkte Verbindung blockierte neue, Wählen ohne Pause, unnötige Abfragen der Widerrufe
+  im Leerlauf. Die Regeln dazu kommen mit 4f.9 in die SPEC.
