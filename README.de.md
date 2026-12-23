@@ -643,4 +643,4 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Einladende ist nicht am Relay. Über ein Relay sperren falsche Codes keinen gültigen mehr. Dabei
   behoben, in allen drei Sprachen: Begann ein Stream gleich nach dem Verbinden, gingen seine ersten
   Daten verloren, solange der Knoten noch Tokens holte. Geprüft in Docker mit dem Relay in jeder
-  Sprache. SPEC 0.121.
+  Sprache. SPEC 0.125.

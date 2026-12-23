@@ -3602,7 +3602,7 @@ Befunde (Präfix AE):
 8. **Relay für Eingeladene** (AE5): Wie kommt jemand ohne Recht beim Relay zum Einladenden?
    **Entschieden vom Nutzer 2026-12-23:** ein Schalter am Relay, standardmäßig aus (68.9), umgesetzt in 4c.10.
 
-### 68.9 Schritt 4c.10: Relay für Eingeladene (umgesetzt, SPEC 0.121)
+### 68.9 Schritt 4c.10: Relay für Eingeladene (umgesetzt, SPEC 0.125)
 
 **Ziel:** Wer nur den Text einer Einladung hat, erreicht den Einladenden auch dann, wenn dieser
 nur über ein Relay erreichbar ist. Bisher braucht er dafür schon ein Recht beim Relay (AE5). Der
@@ -3635,7 +3635,7 @@ läuft dabei in allen drei Sprachen; bisher war es immer Go.
 Umgesetzt wie empfohlen: nein. A ist dann erreichbar wie ein Knoten mit öffentlicher Adresse, und davor
 schützen der geschlossene Modus und die Grenzen aus 9.2 und RF4.
 
-Festgelegt beim Bauen (alles in SPEC 0.121):
+Festgelegt beim Bauen (alles in SPEC 0.125):
 
 | Nr. | Punkt | Festlegung |
 |---|---|---|
@@ -3645,7 +3645,7 @@ Festgelegt beim Bauen (alles in SPEC 0.121):
 | RF12 | **RF5 genauer** | „Gültig“ heißt: Dieser Peer bekäme mit dem Code ein Token. Verbrauchte und abgelaufene Codes zählen als falsche. Für direkte Verbindungen bleibt die Bremse, wie sie war. |
 | RF13 | **Antwort nach 10 s** | Ein Relay ohne Gäste im geschlossenen Modus sagt einem Fremden nichts (8.10). Den Grund erfährt B darum erst nach der Frist der Zulassung, im Test nach gut 10 s. Schneller ginge es nur, wenn das Relay mehr über sich verriete. |
 
-Erledigt 4c.10 (2026-12-23, SPEC 0.121): RF1–RF8 in TS, Go und Rust (`guests.ts`, `guests.go`, `guests.rs`), mit Tests in allen drei, 179 Konfig-Vektoren, Meldungen im Befehl und in der App (fünf Sprachen) und drei neuen Schritten in der Anleitung „Einladungen“ der Website (mit `serve`, `guests`, RF7; durchgespielt auf 127.0.0.1). `node interop/docker-nat.ts invite` hat jetzt 69 Szenarien, davon 15 neue, und alle sind grün; das Relay läuft reihum in Go, Rust und TS. `refuse` ist an RF5 angepasst.
+Erledigt 4c.10 (2026-12-23, SPEC 0.125): RF1–RF8 in TS, Go und Rust (`guests.ts`, `guests.go`, `guests.rs`), mit Tests in allen drei, vier neuen Konfig-Vektoren, Meldungen im Befehl und in der App (fünf Sprachen) und drei neuen Schritten in der Anleitung „Einladungen“ der Website (mit `serve`, `guests`, RF7; durchgespielt auf 127.0.0.1). `node interop/docker-nat.ts invite` hat jetzt 69 Szenarien, davon 15 neue, und alle sind grün; das Relay läuft reihum in Go, Rust und TS. `refuse` ist an RF5 angepasst.
 
 | Kriterium | Szenario | Ergebnis |
 |---|---|---|
