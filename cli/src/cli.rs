@@ -5,6 +5,7 @@ use alligator::config::{NodeInit, config_summary, load_node_config, node_init_js
 use crate::args::{Args, flag, many, one, parse_args};
 use crate::i18n::{Lang, R, error_text, fail, msg, text};
 use crate::invite::{accept_new_node, init_from_invite, invite_command};
+use crate::new::{new_command, take_code_lang};
 use crate::node::node_command;
 use crate::roots::{MAX_DAYS, root_command};
 use crate::run::run_cmd;
@@ -13,7 +14,7 @@ use crate::{Io, p, to_hex, write_new};
 
 /// `"invite"` with the groups this node may give out itself (SPEC 11.4), for
 /// `node init --invite … --group g`.
-fn with_invite_groups(json_text: &str, groups: &[String]) -> String {
+pub(crate) fn with_invite_groups(json_text: &str, groups: &[String]) -> String {
     match json_text.strip_suffix("\n}\n") {
         Some(body) if !groups.is_empty() => format!(
             "{body},\n  \"invite\": {{\"groups\": {}, \"confirm\": false}}\n}}\n",
@@ -140,6 +141,7 @@ type Command = fn(&Args, &mut Io) -> R<()>;
 
 fn command(group: &str, cmd: &str) -> Option<Command> {
     match (group, cmd) {
+        ("new", c) => new_command(c),
         ("node", "init") => Some(node_init),
         ("node", "check") => Some(node_check),
         ("node", c) => node_command(c),
@@ -171,6 +173,7 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
         return Ok(0);
     }
     let mut a = parse_args(argv)?;
+    take_code_lang(&mut a);
     match one(&a, "lang")?.as_deref() {
         None => {}
         Some("de") => io.lang = Lang::De,

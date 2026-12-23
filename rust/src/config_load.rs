@@ -5,6 +5,7 @@ use crate::config_access::{AccessFact, parse_access};
 use crate::config_check::check_node_config;
 use crate::roots::parse_root_id_text;
 use serde_json::Value as J;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 /// Loaded and validated configuration.
@@ -17,6 +18,8 @@ pub struct LoadedNode {
     /// Scopes of restricted roots (PLANUNG BR1), with the binary root ID.
     pub scopes: Vec<(Vec<u8>, RootScope)>,
     pub access: Vec<AccessFact>,
+    /// The seed file was missing and has just been created (`run_node`, SPEC 11.4).
+    pub new_key: bool,
 }
 
 /// All findings while loading.
@@ -59,8 +62,39 @@ fn hex_decode(s: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// Creates a seed file (0600) and never overwrites one: if another start was faster, its seed
+/// counts. The seed (`None`: that file is no seed file) and whether it is new.
+fn create_seed_file(path: &Path) -> std::io::Result<(Option<[u8; 32]>, bool)> {
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed).map_err(std::io::Error::other)?;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    match o.open(path) {
+        Ok(mut f) => {
+            let hex: String = seed.iter().map(|b| format!("{b:02x}")).collect();
+            f.write_all(format!("{hex}\n").as_bytes())?;
+            Ok((Some(seed), true))
+        }
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+            Ok((parse_seed_file(&std::fs::read_to_string(path)?), false))
+        }
+        Err(e) => Err(e),
+    }
+}
+
 /// Loads `node.json` together with the seed and `access.datalog`; paths relative to the file.
 pub fn load_node_config(path: &Path) -> Result<LoadedNode, ConfigError> {
+    load_node_config_with(path, false)
+}
+
+/// [`load_node_config`]; with `create_seed` (`run_node`) a missing seed file is created once
+/// everything else is valid, and `new_key` says so.
+pub fn load_node_config_with(path: &Path, create_seed: bool) -> Result<LoadedNode, ConfigError> {
     let shown = path.display().to_string();
     let err = |issues: Vec<ConfigIssue>| ConfigError {
         path: shown.clone(),
@@ -82,19 +116,31 @@ pub fn load_node_config(path: &Path) -> Result<LoadedNode, ConfigError> {
     let config = check_node_config(&raw).map_err(err)?;
     let mut more = Vec::new();
     let mut seed = None;
-    match std::fs::read_to_string(rel(&config.seed)) {
-        Err(_) => more.push(issue(
+    let mut new_key = false;
+    let bad_seed = || {
+        issue(
             "seed",
-            "missing",
-            format!("seed file not readable: {}", rel(&config.seed).display()),
-        )),
+            "format",
+            "seed file must contain exactly 64 hex characters".into(),
+        )
+    };
+    match std::fs::read_to_string(rel(&config.seed)) {
+        Err(e) if create_seed && e.kind() == ErrorKind::NotFound => new_key = true,
+        Err(e) => {
+            let file = rel(&config.seed);
+            let text = if e.kind() == ErrorKind::NotFound {
+                format!(
+                    "seed file missing: {} (the node creates it at its first start)",
+                    file.display()
+                )
+            } else {
+                format!("seed file not readable: {}", file.display())
+            };
+            more.push(issue("seed", "missing", text));
+        }
         Ok(t) => match parse_seed_file(&t) {
             Some(s) => seed = Some(s),
-            None => more.push(issue(
-                "seed",
-                "format",
-                "seed file must contain exactly 64 hex characters".into(),
-            )),
+            None => more.push(bad_seed()),
         },
     }
     let mut access = Vec::new();
@@ -114,6 +160,21 @@ pub fn load_node_config(path: &Path) -> Result<LoadedNode, ConfigError> {
     if !more.is_empty() {
         return Err(err(more));
     }
+    if new_key {
+        let file = rel(&config.seed);
+        let made = create_seed_file(&file).map_err(|e| {
+            err(vec![issue(
+                "seed",
+                "missing",
+                format!(
+                    "seed file missing and not creatable: {} ({e})",
+                    file.display()
+                ),
+            )])
+        })?;
+        seed = Some(made.0.ok_or_else(|| err(vec![bad_seed()]))?);
+        new_key = made.1;
+    }
     let roots: Vec<Vec<u8>> = config
         .roots
         .iter()
@@ -132,5 +193,6 @@ pub fn load_node_config(path: &Path) -> Result<LoadedNode, ConfigError> {
         roots,
         scopes,
         access,
+        new_key,
     })
 }

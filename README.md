@@ -45,8 +45,9 @@ Nothing is published as a package yet.
 - **Privacy:** a pseudonymous audit log with short retention, plus export and deletion per peer
   (GDPR, Swiss DSG).
 - **Command and app:**
-  - the command `alligator` starts nodes (engine `rust`, `node` or `go`), manages them, and
-    issues roots, tokens and tickets;
+  - the command `alligator` creates projects and services in Rust, TypeScript or Go
+    (`alligator new`), starts nodes (engine `rust`, `node` or `go`), manages them, and issues
+    roots, tokens and tickets;
   - the desktop app (Tauri + React, German/English) does the same with a UI. Keys stay in its
     Rust part.
 
@@ -85,7 +86,8 @@ The state machine of a call has its own model outside the three implementations:
 `python spec/vectors/call-states.py spec/vectors/call-states.json`.
 
 Interop runs each language as client against each as server, in both profiles:
-`node interop/run.ts`. Add `--classic` or `--pq` for only one profile.
+`node interop/run.ts`. Add `--classic` or `--pq` for only one profile. `node interop/new.ts` creates,
+builds and calls a service per language with `alligator new`.
 
 Acceptance of the app (it clicks through the real app): `cd ui && npm run acceptance`.
 

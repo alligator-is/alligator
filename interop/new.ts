@@ -1,0 +1,167 @@
+/**
+ * `alligator new` as a user gets it (PLANUNG PN1): one project with a service each in Rust,
+ * TypeScript and Go, created with the library of this repository (`--lib`). Every service is
+ * formatted, built and passes its own tests; then all three run in the network `dev`, create
+ * their key at the first start, answer a local call and a call over TCP from an invited node,
+ * and stop cleanly with SIGTERM (not on Windows, which has no SIGTERM). Git would take no key.
+ *
+ *   node interop/new.ts [--only rust,ts,go]
+ *
+ * Needs `npm ci` in js/, and the npm registry or npm's cache. Listens on 127.0.0.1 only.
+ */
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const exe = process.platform === "win32" ? ".exe" : "";
+const alligatorBin = join(root, `target/debug/alligator${exe}`);
+type Lang = "rust" | "ts" | "go";
+const only = process.argv[2] === "--only" ? process.argv[3]!.split(",") : ["rust", "ts", "go"];
+const langs = (["rust", "ts", "go"] as Lang[]).filter((l) => only.includes(l));
+
+const tmp = mkdtempSync(join(tmpdir(), "alligator-new-"));
+const project = join(tmp, "my-stack");
+const service = (l: Lang) => join(project, "services", `svc-${l}`);
+const settings = (l: Lang) => join(project, "networks", "dev", `svc-${l}`);
+// one target folder for all runs: only the first build takes long
+const target = join(root, "target", "new-service");
+const env = { ...process.env, ALLIGATOR_HOME: join(tmp, "home"), ALLIGATOR_PASSPHRASE: "only-for-this-check", ALLIGATOR_LANG: "en", CARGO_TARGET_DIR: target };
+
+const running = new Set<ChildProcess>();
+process.on("exit", () => {
+	for (const c of running) c.kill();
+	rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+/** npm is a .cmd on Windows, which only cmd starts. */
+const program = (cmd: string, args: readonly string[]): [string, string[]] => (cmd === "npm" && process.platform === "win32" ? ["cmd", ["/c", cmd, ...args]] : [cmd, [...args]]);
+
+/** Runs a program to its end; its output only if it fails. */
+function sh(cwd: string, cmd: string, ...args: string[]): Promise<string> {
+	return new Promise((done, fail) => {
+		const c = spawn(...program(cmd, args), { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+		let out = "";
+		let all = "";
+		c.stdout.on("data", (b) => ((out += b), (all += b)));
+		c.stderr.on("data", (b) => (all += b));
+		c.on("error", fail);
+		c.on("close", (code) => (code === 0 ? done(out) : fail(new Error(`${cmd} ${args.join(" ")} (exit ${code}):\n${all}`))));
+	});
+}
+
+const alligator = (...args: string[]) => sh(project, alligatorBin, ...args);
+
+/** Formats, checks, tests and builds a service with the tools of its language. */
+async function build(l: Lang): Promise<void> {
+	const dir = service(l);
+	if (l === "ts") {
+		await sh(dir, "npm", "install", "--no-audit", "--no-fund");
+		await sh(dir, "npm", "run", "check");
+		await sh(dir, "npm", "test");
+	} else if (l === "go") {
+		await sh(dir, "go", "mod", "tidy");
+		const bad = await sh(dir, "gofmt", "-l", ".");
+		if (bad) throw new Error(`gofmt: ${bad}`);
+		await sh(dir, "go", "vet", ".");
+		await sh(dir, "go", "test", ".");
+		await sh(dir, "go", "build", "-o", `service${exe}`, ".");
+	} else {
+		await sh(dir, "cargo", "test", "--quiet");
+		await sh(dir, "cargo", "build", "--quiet");
+	}
+}
+
+type Started = { child: ChildProcess; peer: string; addr: string; newKey: boolean };
+
+/** Starts a service with its node.json and waits for the line with its address. */
+function start(l: Lang): Promise<Started> {
+	const node = join(settings(l), "node.json");
+	const [cmd, args]: [string, string[]] = l === "ts" ? [process.execPath, ["main.ts", node]] : [l === "go" ? join(service(l), `service${exe}`) : join(target, "debug", `svc-rust${exe}`), [node]];
+	const child = spawn(cmd, args, { cwd: service(l), env, stdio: ["ignore", "pipe", "inherit"] });
+	running.add(child);
+	child.on("exit", () => running.delete(child));
+	return new Promise((done, fail) => {
+		const s: Started = { child, peer: "", addr: "", newKey: false };
+		const timer = setTimeout(() => fail(new Error(`${l}: no start line after 20 s`)), 20_000);
+		child.on("exit", (code) => fail(new Error(`${l}: ended with ${code}`)));
+		createInterface({ input: child.stdout! }).on("line", (line) => {
+			if (line.startsWith("New key created")) s.newKey = true;
+			s.peer = /^Node (\S+) is running/.exec(line)?.[1] ?? s.peer;
+			s.addr = /^Listening on (\S+)/.exec(line)?.[1] ?? s.addr;
+			if (!s.peer || !s.addr) return;
+			clearTimeout(timer);
+			done(s);
+		});
+	});
+}
+
+/** SIGTERM as Docker, systemd and Kubernetes send it; on Windows it just ends the program. */
+function stop(s: Started): Promise<number | null> {
+	return new Promise((done) => {
+		s.child.removeAllListeners("exit");
+		s.child.on("exit", (code) => (running.delete(s.child), done(code)));
+		s.child.kill("SIGTERM");
+	});
+}
+
+function equal(what: string, got: unknown, want: unknown): void {
+	if (got !== want) throw new Error(`${what}: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`);
+}
+
+async function check(l: Lang): Promise<string> {
+	const name = `svc-${l}`;
+	const t0 = Date.now();
+	await build(l);
+	const built = Date.now() - t0;
+	// a free port instead of 4100…: other nodes may run on this computer
+	const file = join(settings(l), "node.json");
+	writeFileSync(file, readFileSync(file, "utf8").replace(/\/tcp\/\d+/, "/tcp/0"));
+	const first = await start(l);
+	equal(`${l}: new key at the first start`, first.newKey, true);
+	const node = `networks/dev/${name}`;
+	equal(`${l}: local call`, (await alligator("node", "call", `${name}.hello`, "Anna", "--node", node)).trim(), '"Hello, Anna!"');
+	equal(`${l}: stream`, (await alligator("node", "call", `${name}.count`, "3", "--node", node)).replace(/\s+/g, " ").trim(), '1 2 3 "3 counted"');
+	// over TCP: refused without a right, allowed for an invited node
+	const invite = (await alligator("invite", "create", "--node", node, "--group", "users", "--net")).split("\n")[0]!.trim();
+	await sh(project, alligatorBin, "node", "init", "--dir", join(tmp, `caller-${l}`), "--invite", invite);
+	const remote = ["--peer", first.peer, "--addr", first.addr, "--as", join(tmp, `caller-${l}`, "node.json")];
+	equal(`${l}: call over TCP`, (await alligator("node", "call", `${name}.hello`, "Ben", ...remote)).trim(), '"Hello, Ben!"');
+	const refused = await alligator("node", "call", "admin.status", ...remote).then(
+		() => "allowed",
+		(e: Error) => (/403/.test(e.message) ? "403" : e.message),
+	);
+	equal(`${l}: other methods over TCP`, refused, "403");
+	const code = await stop(first);
+	if (process.platform !== "win32") equal(`${l}: exit code after SIGTERM`, code, 0);
+	const second = await start(l);
+	equal(`${l}: new key at the second start`, second.newKey, false);
+	equal(`${l}: peer ID after a restart`, second.peer, first.peer);
+	await stop(second);
+	return `${l.padEnd(4)}  ok   built and tested in ${(built / 1000).toFixed(0)} s, in all ${((Date.now() - t0) / 1000).toFixed(0)} s`;
+}
+
+for (const [cmd, args, cwd] of [["cargo", ["build", "--quiet", "-p", "alligator-is-cli"], root], ["npm", ["run", "build", "--silent"], join(root, "js")]] as const) {
+	const r = spawnSync(...program(cmd, args), { cwd, stdio: "inherit" });
+	if (r.status !== 0) throw new Error(`build failed: ${cmd} ${args.join(" ")}`);
+}
+await sh(tmp, alligatorBin, "new", "project", "my-stack");
+for (const l of langs) await alligator("new", "service", `svc-${l}`, "--lang", l, "--lib", root);
+await alligator("new", "network", "prod");
+const results = await Promise.allSettled(langs.map(check));
+let failed = false;
+for (const [i, r] of results.entries()) {
+	if (r.status === "rejected") failed = true;
+	console.log(r.status === "fulfilled" ? r.value : `${langs[i]}  FAILED  ${(r.reason as Error).message}`);
+}
+// what Git would take
+await sh(project, "git", "init", "--quiet");
+await sh(project, "git", "add", "--all");
+const files = (await sh(project, "git", "ls-files")).split("\n");
+const secret = files.filter((f) => /\.(seed|root)$|\/(held|tokens|invites|audit|revocations)\//.test(f));
+equal("keys or data of a node in Git", secret.join(" "), "");
+console.log(`git   ok   ${files.length - 1} files, no key`);
+process.exit(failed ? 1 : 0);

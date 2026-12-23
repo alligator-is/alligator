@@ -81,6 +81,9 @@ type RunningNode struct {
 	PeerID PeerID
 	// Peer is the peer ID in text form (11.2).
 	Peer string
+	// NewKey: the seed file was missing and has just been created: a new peer ID (SPEC 11.4).
+	// Worth a line in the log, e.g. to notice a forgotten volume.
+	NewKey bool
 	// Addresses are the bound TCP addresses as host:port (port 0 in `listen` becomes the
 	// real one).
 	Addresses []string
@@ -134,7 +137,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 			}
 		}
 	}
-	loaded, err := LoadNodeConfig(path)
+	loaded, err := loadNodeConfig(path, true)
 	if err != nil {
 		return nil, err
 	}
@@ -201,6 +204,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	n := &RunningNode{
 		PeerID:     id.PeerID,
 		Peer:       PeerIDText(id.PeerID),
+		NewKey:     loaded.NewKey,
 		Addresses:  []string{},
 		WebSockets: []string{},
 		Discovery:  []string{},

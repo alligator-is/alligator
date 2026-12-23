@@ -1,0 +1,18 @@
+# keys and tokens never go into Git
+*.seed
+*.root
+*.token
+admin.target.json
+
+# what a node writes itself, next to its node.json
+node.sock
+NODE/audit/
+NODE/held/
+NODE/invites/
+NODE/revocations/
+NODE/roots/
+NODE/tokens/
+
+# build output
+target/
+node_modules/

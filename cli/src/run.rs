@@ -45,6 +45,9 @@ enum Source<'a> {
 
 fn report(io: &mut Io, s: &Started, from: Source) {
     io.out(&msg(io.lang, "running", &p!("peer" => s.peer)));
+    if s.new_key {
+        io.err(&msg(io.lang, "runNewKey", &p!()));
+    }
     for a in s.addresses.iter().chain(&s.web_sockets) {
         io.out(&msg(io.lang, "runListen", &p!("addr" => a)));
     }
@@ -151,6 +154,7 @@ fn run_rust(path: &std::path::Path, io: &mut Io) -> R<()> {
                 local: n.local.clone(),
                 discovery: n.discovery.clone(),
                 methods: 0,
+                new_key: n.new_key,
             },
             Source::Node,
         );

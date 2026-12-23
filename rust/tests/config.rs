@@ -76,3 +76,45 @@ fn load_from_the_file_system() {
     assert_eq!(e.issues[0].code, "format");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Same as in js/src/run.test.ts: a missing seed file is created at the first start, and only then.
+#[tokio::test(flavor = "multi_thread")]
+async fn run_node_creates_a_missing_seed() {
+    use alligator::run::{RunOptions, run_node, stop_node};
+    let dir = std::env::temp_dir().join(format!("alligator-newkey-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (path, seed) = (dir.join("node.json"), dir.join("node.seed"));
+    let write = |access: &str| {
+        let cfg = format!(
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "local": false{access}}}"#
+        );
+        std::fs::write(&path, cfg).unwrap();
+    };
+    // any other error: nothing is created
+    write(r#", "access": "access.datalog""#);
+    let e = run_node(&path, RunOptions::default()).await.err().unwrap();
+    assert!(e.contains("access.datalog not readable"), "{e}");
+    assert!(!seed.exists());
+    write("");
+    let first = run_node(&path, RunOptions::default()).await.unwrap();
+    stop_node(&first).await;
+    assert!(first.new_key);
+    let text = std::fs::read_to_string(&seed).unwrap();
+    assert_eq!(text.len(), 65);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&seed).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let second = run_node(&path, RunOptions::default()).await.unwrap();
+    stop_node(&second).await;
+    assert!(!second.new_key);
+    assert_eq!(second.peer, first.peer, "the same key after a restart");
+    // a broken seed file is an error and stays
+    std::fs::write(&seed, "too short").unwrap();
+    let e = run_node(&path, RunOptions::default()).await.err().unwrap();
+    assert!(e.contains("64 hex characters"), "{e}");
+    assert_eq!(std::fs::read_to_string(&seed).unwrap(), "too short");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

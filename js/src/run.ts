@@ -99,6 +99,8 @@ export type RunningNode = {
 	peerId: PeerId;
 	/** Peer-ID in text form (11.2). */
 	peer: string;
+	/** The seed file was missing and has just been created: a new peer ID (SPEC 11.4). Worth a line in the log, e.g. to notice a forgotten volume. */
+	newKey: boolean;
 	/** Bound TCP addresses as `host:port` (port 0 in `listen` becomes the real one). */
 	addresses: string[];
 	/** Bound WebSocket listeners as URL, e.g. `ws://127.0.0.1:4101/` (3.1). */
@@ -231,7 +233,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const p = NODE_PREFIXES.find((x) => m.name.startsWith(x));
 		if (p) throw alligatorError("manifest", `method ${m.name}: the prefix ${p} belongs to the node (SPEC 7.1)`);
 	}
-	const loaded = await loadNodeConfig(path);
+	const loaded = await loadNodeConfig(path, { createSeed: true });
 	const c = loaded.config;
 	const setup = await nodeFromConfig(loaded);
 	const id = setup.identity;
@@ -515,7 +517,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const r = putAddressRecord(setup.lookup.book, rec, now());
 			return r.result;
 		};
-		return { addRecord, peerId: id.peerId, peer: peerIdText(id.peerId), addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, conns };
+		return { addRecord, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, conns };
 	} catch (e) {
 		await close();
 		throw e;

@@ -4,7 +4,8 @@
 //	alligator-node [node.json]
 //
 // runs a node from its configuration (default node.json) with the admin API. The first line
-// on stdout is JSON for the caller: {"peer", "addresses", "webSockets", "local", "discovery", "methods"};
+// on stdout is JSON for the caller: {"peer", "addresses", "webSockets", "local", "discovery", "methods"},
+// with "newKey": true if the seed file was missing and has just been created;
 // errors in handlers go to stderr as "handler <method>: <text>". SIGINT/SIGTERM close
 // connections and listeners and exit with 0; start errors exit with 2.
 //
@@ -69,7 +70,8 @@ func main() {
 		Local      any      `json:"local"`
 		Discovery  []string `json:"discovery"`
 		Methods    int      `json:"methods"`
-	}{n.Peer, n.Addresses, n.WebSockets, local, n.Discovery, 0})
+		NewKey     bool     `json:"newKey,omitempty"`
+	}{n.Peer, n.Addresses, n.WebSockets, local, n.Discovery, 0, n.NewKey})
 	if err != nil {
 		fail(err.Error())
 	}

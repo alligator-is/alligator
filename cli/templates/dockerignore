@@ -1,0 +1,8 @@
+.git
+target
+node_modules
+# settings and keys of a node never go into an image
+node
+*.seed
+*.root
+*.token

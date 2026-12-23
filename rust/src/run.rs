@@ -17,7 +17,7 @@ use tokio::task::JoinHandle;
 
 use crate::admin::{ADMIN_IDS, admin_methods, create_admin, track_conn};
 use crate::admin_write::{ADMIN_WRITE_IDS, admin_write_methods};
-use crate::config::load_node_config;
+use crate::config::load_node_config_with;
 use crate::connmgr::{
     ConnectError, ConnectOptions, Manager, ManagerOptions, manager_add, manager_close,
     manager_close_wait, manager_set_dial, new_manager,
@@ -97,6 +97,9 @@ pub struct RunningNode {
     pub peer_id: PeerId,
     /// Peer-ID in text form (11.2).
     pub peer: String,
+    /// The seed file was missing and has just been created: a new peer ID (SPEC 11.4). Worth a
+    /// line in the log, e.g. to notice a forgotten volume.
+    pub new_key: bool,
     /// Bound TCP addresses as `host:port` (port 0 in `listen` becomes the real one).
     pub addresses: Vec<String>,
     /// URLs of the WebSocket listeners (`ws://host:port/path`, SPEC 3.1).
@@ -335,7 +338,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             ));
         }
     }
-    let loaded = load_node_config(path).map_err(|e| e.to_string())?;
+    let loaded = load_node_config_with(path, true).map_err(|e| e.to_string())?;
     let c = loaded.config.clone();
     let setup = Arc::new(node_from_config(&loaded, now_ms())?);
     let id = &setup.identity;
@@ -532,6 +535,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     let mut n = RunningNode {
         peer_id: id.peer_id.clone(),
         peer: peer_id_text(&id.peer_id),
+        new_key: loaded.new_key,
         addresses: Vec::new(),
         web_sockets: Vec::new(),
         local: None,

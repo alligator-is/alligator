@@ -1,6 +1,7 @@
 //! Engines that run a node (PLANUNG 10.7, `alligator run --engine`), shared by the command
 //! and the desktop app: where the Node.js engine is, and the JSON line every engine prints
-//! when it runs (`{"peer","addresses","local","discovery","methods"}`).
+//! when it runs (`{"peer","addresses","local","discovery","methods"}`, with `"newKey": true`
+//! after creating a missing seed file).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -17,6 +18,8 @@ pub struct Started {
     pub local: Option<String>,
     pub discovery: Vec<String>,
     pub methods: usize,
+    /// The node has just created its key (SPEC 11.4).
+    pub new_key: bool,
 }
 
 /// Reads the first line of an engine; `None` if it is not that JSON line.
@@ -40,6 +43,7 @@ pub fn parse_started(line: &str) -> Option<Started> {
         local: j.get("local").and_then(J::as_str).map(str::to_string),
         discovery: list("discovery"),
         methods: j.get("methods").and_then(J::as_u64).unwrap_or(0) as usize,
+        new_key: j.get("newKey").and_then(J::as_bool).unwrap_or(false),
     })
 }
 

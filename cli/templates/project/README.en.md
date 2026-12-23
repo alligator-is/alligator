@@ -1,0 +1,36 @@
+# my-stack
+
+| Folder | What is in it |
+|---|---|
+| `services/` | code for your servers, one folder per service |
+| `apps/` | code for your users' computers |
+| `networks/` | settings per network: port, rights and trusted roots of each service |
+
+The network `dev` runs only on this computer. Create one for real use with
+`alligator new network prod`.
+
+## Commands
+
+```
+alligator new service images --lang rust     # or ts, go
+alligator new network prod
+alligator node call images.hello Anna --node networks/dev/images
+```
+
+## Keys
+
+- A service creates its key `node.seed` at its first start, next to its `node.json`. Keep that
+  folder on the server (in Docker as a volume), otherwise the service gets a new peer ID.
+- The root of each network is outside this folder, in `.alligator` in your user folder. It is
+  encrypted with your passphrase; whoever has both can grant all rights. Back it up.
+- Neither belongs in Git; `.gitignore` takes care of the key files.
+
+## On a server
+
+Two things go there: the program or image from `services/<name>` and the folder
+`networks/<network>/<name>`. Example with Docker:
+
+```
+docker build -t images services/images
+docker run -p 4100:4100 -v ./networks/prod/images:/node images
+```

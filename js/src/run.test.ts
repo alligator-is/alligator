@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -83,4 +83,32 @@ test("runNode: no description of a built-in method names a PLANUNG id (BA4)", as
 		descs.filter((s) => /PLANUNG|\([A-Z]{2,3}[0-9]+/.test(s)),
 		[],
 	);
+});
+
+test("runNode: creates a missing seed file at the first start, and only then (SPEC 11.4)", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "alligator-run-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const seed = join(dir, "node.seed");
+	const cfg = { v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false };
+	const write = (c: object) => writeFileSync(join(dir, "node.json"), JSON.stringify(c));
+	// any other error: nothing is created
+	write({ ...cfg, access: "access.datalog" });
+	await assert.rejects(runNode(join(dir, "node.json")), /access\.datalog not readable/);
+	assert.equal(existsSync(seed), false);
+	write(cfg);
+	const first = await runNode(join(dir, "node.json"));
+	await first.close();
+	assert.equal(first.newKey, true);
+	const text = readFileSync(seed, "utf8");
+	assert.match(text, /^[0-9a-f]{64}\n$/);
+	if (process.platform !== "win32") assert.equal(statSync(seed).mode & 0o777, 0o600);
+	const second = await runNode(join(dir, "node.json"));
+	await second.close();
+	assert.equal(second.newKey, false);
+	assert.equal(second.peer, first.peer, "the same key after a restart");
+	assert.equal(readFileSync(seed, "utf8"), text);
+	// a broken seed file is an error and stays
+	writeFileSync(seed, "too short");
+	await assert.rejects(runNode(join(dir, "node.json")), /64 hex characters/);
+	assert.equal(readFileSync(seed, "utf8"), "too short");
 });

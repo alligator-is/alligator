@@ -220,8 +220,13 @@ pub async fn node_start(r: &Runner, input: StartInput) -> Result<String, AppErro
             &[("text", &format!("{} not found", path.display()))],
         ));
     }
-    // the same checks as the node will do, with the path of the problem
-    load_node_config(&path).map_err(|e| app_error("nodeConfig", &[("text", &e.to_string())]))?;
+    // the same checks as the node will do, with the path of the problem; only a missing seed
+    // file is no problem, the node creates it (SPEC 11.4)
+    if let Err(e) = load_node_config(&path)
+        && !matches!(e.issues.as_slice(), [x] if x.path == "seed" && x.code == "missing")
+    {
+        return Err(app_error("nodeConfig", &[("text", &e.to_string())]));
+    }
     let modules: Vec<String> = input
         .modules
         .iter()
@@ -319,6 +324,7 @@ async fn start_rust(r: &Runner, id: u32, path: &Path) -> Result<(), AppError> {
         local: n.local.clone(),
         discovery: n.discovery.clone(),
         methods: 0,
+        new_key: n.new_key,
     };
     set_state(r, id, |x| {
         x.state = "running";

@@ -1,0 +1,21 @@
+{
+  "name": "my-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "start": "node main.ts node/node.json",
+    "test": "node --test",
+    "check": "tsc"
+  },
+  "dependencies": {
+    "alligator": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.0"
+  }
+}

@@ -80,6 +80,7 @@ const OPTIONS: &[&str] = &[
     "uses",
     "valid",
     "label",
+    "lib",
     "back-group",
     "invite",
 ];

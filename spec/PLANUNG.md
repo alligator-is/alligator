@@ -5347,7 +5347,7 @@ Dabei gefunden:
 - **Aus dem Klon:** Wer das Paket vor der ersten Veröffentlichung aus dem Klon verknüpft (`npm install /pfad/zu/alligator/js`), baut einmal mit `npm run build` und nach jedem `git pull` wieder. Die Anleitungen der Website nennen das (`needs.ts`, Browser-Beispiel).
 - **CLI-Tests:** Sie lösen `alligator/bin/node` aus `js/` auf und brauchen deshalb `js/dist/`. `ci.yml` baut es im Rust-Teil.
 
-### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (Vorschlag, offen, 2026-12-23)
+### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritt 1 erledigt)
 
 **Wunsch des Nutzers:** Ein Programmierer soll eine RPC-API einfach erstellen, testen und
 betreiben können. Eine Firma schreibt ihre API in Rust, eine andere in TypeScript oder Go,
@@ -5478,16 +5478,16 @@ unter Linux.
 | PN3 | `node connect` braucht `admin.status`; wer nur eine API aufrufen darf, bekommt 403 und muss `--peer`, `--token` und `--app-key` bei jedem Aufruf angeben. | Das Ziel auch ohne `admin.status` merken und nur melden, dass der Status nicht lesbar ist. |
 | PN4 | Ein Knoten hat genau einen `appKey`. Wer in zwei Netzen aufruft, braucht zwei Identitäten. | In den Anleitungen sagen; `new` fragt nach dem Namen des Netzes oder nimmt ihn aus der Einladung. |
 | PN5 | `cargo new` kann im Unterordner ein eigenes Git-Repository anlegen; der Code landet dann nicht im äußeren. | Vorlage selbst schreiben, nicht `cargo new` aufrufen. |
-| PN6 | Im Container muss `listen` auf `0.0.0.0` stehen, auf dem eigenen Rechner reicht `127.0.0.1`; beides aus derselben `node.json` geht nicht. | `node.json` gilt für den Server (`0.0.0.0`); `alligator dev` überschreibt die Adresse beim Start mit `127.0.0.1`. Dafür braucht `runNode` in allen drei Sprachen eine Angabe von außen (Umgebungsvariable, SPEC 11.4). |
+| PN6 | Im Container muss `listen` auf `0.0.0.0` stehen, auf dem eigenen Rechner reicht `127.0.0.1`; beides aus derselben `node.json` geht nicht. | Gelöst: Jedes Netz hat seine Adresse zum Lauschen in `net.json`, `dev` 127.0.0.1, jedes andere 0.0.0.0. |
 | PN7 | **Mehrere Instanzen eines Service** auf eigenen Servern brauchen je einen eigenen Ordner `node/` mit eigenem Schlüssel; mit demselben hält ein Aufrufer, der beide direkt erreicht, sie für einen Knoten (5.2). Hinter einer gemeinsamen Adresse (Kubernetes, Fassung A oben) geht ein gemeinsamer Schlüssel. | Ein Befehl für weitere Knoten-Ordner eines Service; Vorlagen für A und B in der Anleitung. |
 | PN8 | **Grenzen pro IP hinter Proxy oder Kubernetes-Service:** Alle Aufrufer kommen dort oft von einer Adresse. `keyFetchesPerIp` (10 pro Minute) ließ im Test genau 10 Aufrufe zu, danach schloss der Knoten ohne Antwort (Audit `rejected`, `keyFetch`); `alligator node call` ruft den statischen Schlüssel bei jedem Aufruf neu ab und meldet nur „gescheitert: Handshake“. | Der Befehl merkt sich den Schlüssel; Anleitung: Ticket mit `--static-ek` oder höhere `limits` hinter einem Proxy; prüfen, ob der Knoten die echte Adresse erfahren kann (wie `ws.trustedProxies`). |
 | PN9 | **Herunterskalieren:** Ohne Wartezeit bekam 1 von 40 Aufrufen `421`, weil Kubernetes kurz noch an stoppende Instanzen verteilt (die Bibliotheken wiederholen `421` von selbst, der Befehl nicht); mit `preStop` und 8 s Wartezeit 0 von 40. | `preStop` in die Vorlage; der Befehl wiederholt `421` einmal wie `nodeCall`. |
 
 **Reihenfolge:** `new project`, `new network` und `new service` für alle drei Sprachen, dann
 `dev`, `allow`, `new app` und `types`. Die Vorlagen stecken
-im Befehl und kommen aus denselben Dateien wie „Erste Schritte“ der Website; die CI legt je
-Sprache ein Projekt an, baut es und ruft es auf. Danach die Anleitung für die Website
-(gewünscht, später). `npm install alligator` geht erst nach der ersten Veröffentlichung.
+im Befehl (`cli/templates/`); die CI legt je Sprache einen Service an, baut ihn und ruft ihn auf.
+Danach die Anleitungen für die Website („Erste Schritte“ mit `new`, mehrere Services, Docker,
+Kubernetes; Wunsch des Nutzers). `npm install alligator` geht erst nach der ersten Veröffentlichung.
 
 **Vorschläge zu den offenen Fragen** (der Nutzer kann jeden ändern):
 
@@ -5499,8 +5499,32 @@ Sprache ein Projekt an, baut es und ruft es auf. Danach die Anleitung für die W
 | PF4 | Welcher Weg in Kubernetes ist der Normalfall? | A, ein gemeinsamer Schlüssel; B nur für Instanzen mit eigenen Daten oder besonderer Ausstattung. |
 | PF5 | Wie findet ein Service den anderen? | Beim Namen: `allow` trägt Peer-ID und Adresse des anderen beim Aufrufer ein. Braucht einen neuen Schlüssel in `node.json` (SPEC 11.4). |
 | PF6 | Was ist mit mehreren Netzen? | Je Netz ein Ordner unter `networks/` (Vorschlag des Nutzers), mit eigenem `appKey`, Root und Schlüssel je Service; ein Knoten gehört immer zu genau einem Netz (PN4). Getrennte Kunden oder Produkte mit eigenem Code sind eigene Projekte. |
-| PF7 | Muss der Schlüssel schon im Projekt liegen? | Nein: `new service` schreibt nur `node.json` und `access.datalog` (beide in Git); der Schlüssel entsteht beim ersten Start dort, wo der Service läuft, in seinem Ordner unter `networks/` bzw. im Volume. Nichts Geheimes im Projekt, nichts zu kopieren, und Entwicklungsrechner und Server haben nie dieselbe Peer-ID. Heute ist ein fehlender Seed ein Fehler. Der Knoten meldet einen neuen Schlüssel deutlich mit seiner Peer-ID, damit ein vergessenes Volume auffällt. Für Kubernetes (Fassung A) wird er vorher als Secret angelegt. |
+| PF7 | Muss der Schlüssel schon im Projekt liegen? | Nein: `new service` schreibt nur `node.json` und `access.datalog` (beide in Git); der Schlüssel entsteht beim ersten Start dort, wo der Service läuft, in seinem Ordner unter `networks/` bzw. im Volume. Nichts Geheimes im Projekt, nichts zu kopieren, und Entwicklungsrechner und Server haben nie dieselbe Peer-ID. Der Knoten meldet einen neuen Schlüssel deutlich mit seiner Peer-ID, damit ein vergessenes Volume auffällt. Für Kubernetes (Fassung A) wird er vorher als Secret angelegt. |
 | PF8 | Woher kennt `allow` die Peer-ID, wenn der Schlüssel erst auf dem Server entsteht (PF2, PF7)? | Der Service zeigt sie beim ersten Start; sie wird einmal in `net.json` eingetragen, zusammen mit der Adresse (z. B. `alligator network add bilder <peer-id> --addr …`). In `dev` geschieht das von selbst, weil alles auf einem Rechner läuft. |
 
-**Offen (Entscheidung des Nutzers):** ob der Plan so passt, und ob zuerst `new project` und
-`new service` gebaut werden.
+Entschieden 2026-12-23 („machen“): Der Plan gilt mit diesen Vorschlägen; gebaut wird in der
+Reihenfolge oben.
+
+Erledigt PN1 Schritt 1 (2026-12-23, SPEC 0.110): `alligator new project`, `new network` und
+`new service` (`cli/src/new.rs`, `new_files.rs`, Vorlagen in `cli/templates/`), Schlüssel beim
+ersten Start in TS, Go und Rust (PF7). Abweichungen vom Plan und Befunde: (1) PN6 ist ohne
+Umgebungsvariable gelöst: `net.json` enthält die Adresse zum Lauschen, `127.0.0.1` in `dev` und
+`0.0.0.0` in jedem anderen Netz. (2) `--lang` wählt bei `new` die Programmiersprache; `de` und
+`en` bleiben die Sprache der Ausgabe, beides geht zusammen. (3) Methoden heißen
+`<service>.<methode>`, damit ein Recht mit Präfix genau einen Service trifft (PF2);
+`access.datalog` gibt der Gruppe `users` dieses Präfix, in der Gruppe ist zuerst niemand, und
+`invite.groups` erlaubt Einladungen in sie. (4) Ein Service behält in allen Netzen denselben Port,
+ab 4100. (5) Go verwechselt ein Modul `image` mit seiner Standardbibliothek; der Modulname ist
+darum `example.com/<name>`. (6) Ein Rust-Service hat eine eigene `[workspace]`-Tabelle, damit er
+auch in einem anderen Workspace für sich baut; jeder hat dann ein eigenes `target/` (der erste
+Bau dauert je Service Minuten, `dev` soll den Ordner teilen). (7) Die Vorlagen beenden sich auch
+mit SIGTERM sauber, `STOPSIGNAL` ist nicht mehr nötig: In Docker Go und TypeScript in rund 0,5 s
+mit Exit 0, ohne Root-Rechte, Schlüssel `0600` im Volume; ein nicht beschreibbarer Ordner ist ein
+klarer Fehler. (8) `--lib <ordner>` nimmt die Bibliothek aus einem Checkout. Bis zur ersten
+Veröffentlichung nimmt Rust das Git-Repository, und TypeScript braucht `--lib`; bei der
+Veröffentlichung `RELEASED` in `cli/src/new_files.rs` auf `true` stellen. (9) Die Vorlagen sind
+nicht dieselben Dateien wie in „Erste Schritte“: Methoden und Start stehen getrennt, mit Tests.
+Die Seite wird darauf umgestellt. (10) Die App startet einen Knoten ohne Seed-Datei jetzt auch.
+Geprüft: `cli/tests/new.rs` (5 Tests), `interop/new.ts` (je Sprache anlegen, bauen, testen,
+starten, lokal und als Eingeladener über TCP aufrufen, 403 für andere Methoden, Neustart mit
+derselben Peer-ID, nichts Geheimes in Git; in der CI).

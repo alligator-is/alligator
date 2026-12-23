@@ -14,7 +14,7 @@ who may call what. There are three native implementations (TypeScript, Go, Rust)
 | `js/` | TypeScript library, npm package `alligator`, tests as `*.test.ts` next to the code |
 | `go/` | Go module `alligator.is/go` (package `alligator`), programs in `go/cmd/` (e.g. `alligator-node`) |
 | `rust/` | Rust library, crate `alligator-is` (in code `alligator`), tests in `rust/tests/` |
-| `cli/` | command `alligator`, crate `alligator-is-cli`, de/en texts in `cli/src/messages.rs` |
+| `cli/` | command `alligator`, crate `alligator-is-cli`, de/en texts in `cli/src/messages.rs`; `cli/templates/`: what `alligator new` writes (real code with the name `my-service`) |
 | `ui/` | desktop app: React in `ui/src/`, Rust part in `ui/src-tauri/` (crate `alligator-ui`) |
 | `interop/` | checks across all three languages |
 | `examples/` | examples (node, browser) |
@@ -33,7 +33,7 @@ The Cargo workspace and `target/` are in the root folder.
 | Build the app | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | App acceptance | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); the app must not be running |
 | Website | `cd website && npm ci && npm run build` → `website/out/`; preview `npm run serve` |
-| Interop | `node interop/run.ts` (builds the drivers itself); single parts, e.g. `node interop/websocket.ts` |
+| Interop | `node interop/run.ts` (builds the drivers itself); single parts, e.g. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go]`: services from `alligator new` |
 
 - A new worktree has no npm packages: run `npm ci` in `js/` and `ui/` first, then `npm run build`
   in `js/` (the package exports `js/dist/`; the CLI tests resolve `alligator/bin/node` there).

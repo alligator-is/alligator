@@ -2,9 +2,10 @@
  * Loading a node from the file system: node.json with seed file and access.datalog, checked
  * together; an error names every finding.
  */
-import { readFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { fromHex } from "./bytes.ts";
+import { fromHex, toHex } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 import { parseRootIdText } from "./roots.ts";
 import { type NodeConfigFile, type ConfigIssue, type RootScope, rootEntryId } from "./config.ts";
@@ -26,6 +27,8 @@ export type LoadedNode = {
 	/** Scopes of restricted roots (PLANUNG BR1), in the order of `roots`. */
 	scopes: Array<{ id: Uint8Array; scope: RootScope }>;
 	access: AccessFact[];
+	/** The seed file was missing and has just been created (`runNode`, SPEC 11.4). */
+	newKey: boolean;
 };
 
 /** Error while loading; `issues` contains all findings. */
@@ -44,8 +47,24 @@ export function parseSeedFile(text: string): Uint8Array | undefined {
 	return /^[0-9a-fA-F]{64}$/.test(t) ? fromHex(t.toLowerCase()) : undefined;
 }
 
-/** Loads `node.json` together with seed and `access.datalog` and checks everything; paths relative to the file. */
-export async function loadNodeConfig(path: string): Promise<LoadedNode> {
+/** Creates a seed file (0600) and never overwrites one: if another start was faster, its seed counts. */
+async function createSeedFile(path: string): Promise<{ seed: Uint8Array | undefined; created: boolean }> {
+	const seed = new Uint8Array(randomBytes(32));
+	try {
+		await writeFile(path, `${toHex(seed)}\n`, { flag: "wx", mode: 0o600 });
+		return { seed, created: true };
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+		return { seed: parseSeedFile(await readFile(path, "utf8")), created: false };
+	}
+}
+
+/**
+ * Loads `node.json` together with seed and `access.datalog` and checks everything; paths
+ * relative to the file. `createSeed` (`runNode`): a missing seed file is created once
+ * everything else is valid; `newKey` then says so.
+ */
+export async function loadNodeConfig(path: string, opts: { createSeed?: boolean } = {}): Promise<LoadedNode> {
 	const abs = resolve(path);
 	const rel = (p: string) => (isAbsolute(p) ? p : resolve(dirname(abs), p));
 	let raw: unknown;
@@ -58,11 +77,15 @@ export async function loadNodeConfig(path: string): Promise<LoadedNode> {
 	if (!config) throw configError(path, issues);
 	const more: ConfigIssue[] = [];
 	let seed: Uint8Array | undefined;
+	let newKey = false;
+	const badSeed: ConfigIssue = { path: "seed", code: "format", message: "seed file must contain exactly 64 hex characters" };
 	try {
 		seed = parseSeedFile(await readFile(rel(config.seed), "utf8"));
-		if (!seed) more.push({ path: "seed", code: "format", message: "seed file must contain exactly 64 hex characters" });
-	} catch {
-		more.push({ path: "seed", code: "missing", message: `seed file not readable: ${rel(config.seed)}` });
+		if (!seed) more.push(badSeed);
+	} catch (e) {
+		const missing = (e as NodeJS.ErrnoException).code === "ENOENT";
+		newKey = missing && opts.createSeed === true;
+		if (!newKey) more.push({ path: "seed", code: "missing", message: missing ? `seed file missing: ${rel(config.seed)} (the node creates it at its first start)` : `seed file not readable: ${rel(config.seed)}` });
 	}
 	let access: AccessFact[] = [];
 	if (config.access !== null) {
@@ -74,7 +97,15 @@ export async function loadNodeConfig(path: string): Promise<LoadedNode> {
 		}
 	}
 	if (more.length) throw configError(path, more);
+	if (newKey) {
+		const made = await createSeedFile(rel(config.seed)).catch((e: Error) => {
+			throw configError(path, [{ path: "seed", code: "missing", message: `seed file missing and not creatable: ${rel(config.seed)} (${e.message})` }]);
+		});
+		if (!made.seed) throw configError(path, [badSeed]);
+		seed = made.seed;
+		newKey = made.created;
+	}
 	const roots = config.roots.map((e) => parseRootIdText(rootEntryId(e)));
 	const scopes = config.roots.flatMap((e, i) => (typeof e === "string" ? [] : [{ id: roots[i]!, scope: e.scope }]));
-	return { path: abs, config, seed: seed!, roots, scopes, access };
+	return { path: abs, config, seed: seed!, roots, scopes, access, newKey };
 }

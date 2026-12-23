@@ -564,3 +564,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   mDNS-Suche. Gegen Flattern handelt er höchstens einmal je 60 s bis 30 min. Wartezeiten
   messen jetzt mit einer monotonen Uhr; ein Zurückstellen der Systemuhr verlängert sie nicht
   mehr (PLANUNG CI13). SPEC 0.109.
+- Projekte anlegen (PN1, Schritt 1): `alligator new project` legt einen Ordner für Services, Apps
+  und Netze an, `new service` einen Service in Rust, TypeScript oder Go mit Beispielmethoden, Tests
+  und Dockerfile, `new network` ein weiteres Netz mit eigenem Root. Code und Einstellungen je Netz
+  liegen getrennt. Ein Knoten legt seinen Schlüssel beim ersten Start selbst an (in allen drei
+  Sprachen), im Projekt liegt nichts Geheimes. `node interop/new.ts` baut und prüft je Sprache
+  einen Service. SPEC 0.110.

@@ -211,3 +211,52 @@ func TestBuiltInDescriptionsWithoutPlanungIDs(t *testing.T) {
 		}
 	}
 }
+
+// Same as in js/src/run.test.ts: a missing seed file is created at the first start, and only then.
+func TestRunNodeCreatesSeed(t *testing.T) {
+	dir := t.TempDir()
+	path, seed := filepath.Join(dir, "node.json"), filepath.Join(dir, "node.seed")
+	write := func(access string) {
+		cfg := `{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "local": false` + access + `}`
+		if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func() *RunningNode {
+		t.Helper()
+		n, err := RunNode(path, RunOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		CloseNode(n)
+		return n
+	}
+	// any other error: nothing is created
+	write(`, "access": "access.datalog"`)
+	if _, err := RunNode(path, RunOptions{}); err == nil || !strings.Contains(err.Error(), "access.datalog not readable") {
+		t.Fatalf("%v", err)
+	}
+	if _, err := os.Stat(seed); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("seed created in spite of an error: %v", err)
+	}
+	write("")
+	first := start()
+	text, _ := os.ReadFile(seed)
+	if !first.NewKey || !regexp.MustCompile("^[0-9a-f]{64}\n$").Match(text) {
+		t.Fatalf("NewKey %v, seed file of %d bytes", first.NewKey, len(text))
+	}
+	if st, _ := os.Stat(seed); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v", st.Mode())
+	}
+	if second := start(); second.NewKey || second.Peer != first.Peer {
+		t.Fatalf("second start: NewKey %v, same peer %v", second.NewKey, second.Peer == first.Peer)
+	}
+	// a broken seed file is an error and stays
+	os.WriteFile(seed, []byte("too short"), 0o600)
+	if _, err := RunNode(path, RunOptions{}); err == nil || !strings.Contains(err.Error(), "64 hex characters") {
+		t.Fatalf("%v", err)
+	}
+	if b, _ := os.ReadFile(seed); string(b) != "too short" {
+		t.Fatal("broken seed file overwritten")
+	}
+}

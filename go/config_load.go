@@ -4,9 +4,12 @@ package alligator
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +24,8 @@ type LoadedNode struct {
 	// Scopes of restricted roots (PLANUNG BR1), keyed by the binary root ID.
 	Scopes map[string]RootScope
 	Access []AccessFact
+	// NewKey: the seed file was missing and has just been created (RunNode, SPEC 11.4).
+	NewKey bool
 }
 
 // ConfigError contains all findings when loading.
@@ -54,7 +59,29 @@ func ParseSeedFile(text []byte) ([]byte, bool) {
 }
 
 // LoadNodeConfig loads node.json together with seed and access.datalog; paths relative to the file.
-func LoadNodeConfig(path string) (*LoadedNode, error) {
+func LoadNodeConfig(path string) (*LoadedNode, error) { return loadNodeConfig(path, false) }
+
+// createSeedFile creates a seed file (0600) and never overwrites one: if another start was
+// faster, its seed counts.
+func createSeedFile(path string) (seed []byte, created bool, err error) {
+	seed = make([]byte, 32)
+	rand.Read(seed)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, fs.ErrExist) {
+		b, err := os.ReadFile(path)
+		s, _ := ParseSeedFile(b)
+		return s, false, err
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	_, err = f.WriteString(hex.EncodeToString(seed) + "\n")
+	return seed, true, errors.Join(err, f.Close())
+}
+
+// loadNodeConfig is LoadNodeConfig; with createSeed (RunNode) a missing seed file is created
+// once everything else is valid, and NewKey says so.
+func loadNodeConfig(path string, createSeed bool) (*LoadedNode, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -81,10 +108,18 @@ func LoadNodeConfig(path string) (*LoadedNode, error) {
 	}
 	var more []ConfigIssue
 	var seed []byte
+	newKey := false
+	badSeed := ConfigIssue{"seed", "format", "seed file must contain exactly 64 hex characters"}
 	if b, err := os.ReadFile(rel(cfg.Seed)); err != nil {
-		more = append(more, ConfigIssue{"seed", "missing", "seed file not readable: " + rel(cfg.Seed)})
+		missing := errors.Is(err, fs.ErrNotExist)
+		newKey = missing && createSeed
+		if !newKey && missing {
+			more = append(more, ConfigIssue{"seed", "missing", "seed file missing: " + rel(cfg.Seed) + " (the node creates it at its first start)"})
+		} else if !newKey {
+			more = append(more, ConfigIssue{"seed", "missing", "seed file not readable: " + rel(cfg.Seed)})
+		}
 	} else if s, ok := ParseSeedFile(b); !ok {
-		more = append(more, ConfigIssue{"seed", "format", "seed file must contain exactly 64 hex characters"})
+		more = append(more, badSeed)
 	} else {
 		seed = s
 	}
@@ -101,6 +136,13 @@ func LoadNodeConfig(path string) (*LoadedNode, error) {
 	if len(more) > 0 {
 		return nil, &ConfigError{path, more}
 	}
+	if newKey {
+		if seed, newKey, err = createSeedFile(rel(cfg.Seed)); err != nil {
+			return nil, &ConfigError{path, []ConfigIssue{{"seed", "missing", fmt.Sprintf("seed file missing and not creatable: %s (%v)", rel(cfg.Seed), err)}}}
+		} else if seed == nil {
+			return nil, &ConfigError{path, []ConfigIssue{badSeed}}
+		}
+	}
 	roots := make([][]byte, len(cfg.Roots))
 	scopes := map[string]RootScope{}
 	for i, r := range cfg.Roots {
@@ -109,5 +151,5 @@ func LoadNodeConfig(path string) (*LoadedNode, error) {
 			scopes[string(roots[i])] = *r.Scope
 		}
 	}
-	return &LoadedNode{Path: abs, Config: *cfg, Seed: seed, Roots: roots, Scopes: scopes, Access: access}, nil
+	return &LoadedNode{Path: abs, Config: *cfg, Seed: seed, Roots: roots, Scopes: scopes, Access: access, NewKey: newKey}, nil
 }

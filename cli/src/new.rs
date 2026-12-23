@@ -1,0 +1,707 @@
+//! `alligator new project|network|service` (PLANUNG PN1). A project keeps the code of its
+//! services (`services/<name>`) apart from their settings per network
+//! (`networks/<network>/<name>`). A node creates its key itself at its first start
+//! (SPEC 11.4); the root of each network lies outside the project, in the user's folder.
+
+use std::collections::BTreeSet;
+use std::io::{BufRead, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use alligator::config::{NODE_FILES, NodeInit, node_init_json};
+use alligator::identity::Profile;
+use serde_json::{Value as J, json};
+
+use crate::args::{Args, flag, many, one};
+use crate::cli::with_invite_groups;
+use crate::i18n::{R, fail, msg, text};
+use crate::new_files::{
+    Code, RELEASED, ServiceFiles, code_name, parse_code, write_gitignore, write_project,
+    write_service,
+};
+use crate::roots::create_root_file;
+use crate::ticket::profile_name;
+use crate::{Io, p, write_new};
+
+/// The network a new project gets, for the own computer only.
+const DEV: &str = "dev";
+/// Where `dev` listens, and where every other network does (its settings are for servers).
+const LISTEN_DEV: &str = "127.0.0.1";
+const LISTEN: &str = "0.0.0.0";
+/// The group that may call the methods of a service; nobody is in it at first.
+const GROUP: &str = "users";
+const FIRST_PORT: u16 = 4100;
+const MAX_NAME: usize = 40;
+/// Internal option: the programming language, from `--lang`.
+const CODE: &str = "code";
+
+/// Names that package managers, Go, Windows or this command use themselves.
+const RESERVED: &[&str] = &[
+    "abstract",
+    "alligator",
+    "as",
+    "async",
+    "aux",
+    "await",
+    "become",
+    "box",
+    "break",
+    "build",
+    "con",
+    "const",
+    "continue",
+    "core",
+    "crate",
+    "deps",
+    "do",
+    "dyn",
+    "else",
+    "enum",
+    "examples",
+    "extern",
+    "false",
+    "final",
+    "fn",
+    "for",
+    "gen",
+    "if",
+    "impl",
+    "in",
+    "incremental",
+    "internal",
+    "let",
+    "loop",
+    "macro",
+    "main",
+    "match",
+    "mod",
+    "move",
+    "mut",
+    "nul",
+    "override",
+    "priv",
+    "prn",
+    "pub",
+    "ref",
+    "return",
+    "self",
+    "static",
+    "std",
+    "struct",
+    "super",
+    "test",
+    "trait",
+    "true",
+    "try",
+    "type",
+    "typeof",
+    "unsafe",
+    "unsized",
+    "use",
+    "vendor",
+    "virtual",
+    "where",
+    "while",
+    "yield",
+];
+
+/// `--lang rust|ts|go` of `new` is the programming language, `--lang de|en` stays the
+/// language of the output, so both can be given.
+pub fn take_code_lang(a: &mut Args) {
+    if a.positional.first().is_none_or(|g| g != "new") {
+        return;
+    }
+    for (name, value) in &mut a.options {
+        if name == "lang" && value != "de" && value != "en" {
+            *name = CODE.into();
+        }
+    }
+}
+
+fn valid_name(s: &str) -> bool {
+    s.len() <= MAX_NAME
+        && s.starts_with(|c: char| c.is_ascii_lowercase())
+        && s.bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        && !s.ends_with('-')
+        && !s.contains("--")
+        && !RESERVED.contains(&s)
+        // com1 … lpt9: devices on Windows
+        && !(s.len() == 4 && (s.starts_with("com") || s.starts_with("lpt")) && s.ends_with(|c: char| c.is_ascii_digit()))
+}
+
+/// The nearest valid name: `Bilder Größe` → `bilder-groesse`.
+fn suggest_name(s: &str) -> Option<String> {
+    let mut out = String::new();
+    for c in s.to_lowercase().chars() {
+        match c {
+            'ä' => out.push_str("ae"),
+            'ö' => out.push_str("oe"),
+            'ü' => out.push_str("ue"),
+            'ß' => out.push_str("ss"),
+            'à' | 'á' | 'â' => out.push('a'),
+            'è' | 'é' | 'ê' | 'ë' => out.push('e'),
+            'ì' | 'í' | 'î' | 'ï' => out.push('i'),
+            'ò' | 'ó' | 'ô' => out.push('o'),
+            'ù' | 'ú' | 'û' => out.push('u'),
+            'ç' => out.push('c'),
+            'ñ' => out.push('n'),
+            c if c.is_ascii_lowercase() || c.is_ascii_digit() => out.push(c),
+            _ if !out.is_empty() && !out.ends_with('-') => out.push('-'),
+            _ => {}
+        }
+    }
+    out.truncate(MAX_NAME);
+    let mut out = out.trim_end_matches('-').to_string();
+    if RESERVED.contains(&out.as_str()) {
+        out.push_str("-service");
+    }
+    valid_name(&out).then_some(out)
+}
+
+/// The one name after `new <kind>`.
+fn name_arg(a: &Args) -> R<String> {
+    let [name] = a.positional.as_slice() else {
+        return Err(fail("newNameMissing", p!()));
+    };
+    if valid_name(name) {
+        return Ok(name.clone());
+    }
+    Err(match suggest_name(name) {
+        Some(s) => fail("newNameSuggest", p!("name" => name, "suggest" => s)),
+        None => fail("newNameInvalid", p!("name" => name)),
+    })
+}
+
+/// A network of the project (`networks/<name>/net.json`).
+struct Network {
+    name: String,
+    dir: PathBuf,
+    app_key: String,
+    profile: String,
+    roots: Vec<String>,
+    /// IP address the services listen on.
+    listen: String,
+}
+
+/// The project the working directory is in: `project.json` next to `networks/`.
+fn project_dir(io: &Io) -> Option<PathBuf> {
+    io.cwd
+        .ancestors()
+        .find(|d| d.join("project.json").is_file() && d.join("networks").is_dir())
+        .map(Path::to_path_buf)
+}
+
+fn need_project(io: &Io) -> R<PathBuf> {
+    project_dir(io).ok_or_else(|| fail("newNoProject", p!()))
+}
+
+/// The name in `project.json`; without a valid one that of the folder.
+fn project_name(dir: &Path) -> R<String> {
+    let file = dir.join("project.json");
+    let t = std::fs::read_to_string(&file).map_err(text)?;
+    serde_json::from_str::<J>(&t)
+        .ok()
+        .and_then(|j| j.get("name")?.as_str().map(str::to_string))
+        .filter(|n| valid_name(n))
+        .ok_or_else(|| fail("newFileInvalid", p!("path" => file.display())))
+}
+
+/// Names of the folders in `dir`, sorted; none if it is missing.
+fn folders(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    v.sort();
+    v
+}
+
+fn read_network(dir: &Path, name: &str) -> R<Network> {
+    let file = dir.join("net.json");
+    let parse = || -> Option<Network> {
+        let j: J = serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()?;
+        let s = |k: &str| j.get(k)?.as_str().map(str::to_string);
+        Some(Network {
+            name: name.into(),
+            dir: dir.into(),
+            app_key: s("appKey")?,
+            profile: s("profile")?,
+            roots: (j.get("roots")?.as_array()?.iter())
+                .map(|r| r.as_str().map(str::to_string))
+                .collect::<Option<_>>()?,
+            listen: s("listen")?,
+        })
+    };
+    parse().ok_or_else(|| fail("newFileInvalid", p!("path" => file.display())))
+}
+
+fn networks(project: &Path) -> R<Vec<Network>> {
+    let dir = project.join("networks");
+    let mut v = Vec::new();
+    for n in folders(&dir) {
+        v.push(read_network(&dir.join(&n), &n)?);
+    }
+    // the one for the own computer first
+    v.sort_by_key(|n| n.name != DEV);
+    Ok(v)
+}
+
+fn write_network(n: &Network) -> R<()> {
+    // by hand for a fixed order of the keys
+    let roots: Vec<String> = n
+        .roots
+        .iter()
+        .map(|r| format!("\n    {}", json!(r)))
+        .collect();
+    let t = format!(
+        "{{\n  \"v\": 1,\n  \"appKey\": {},\n  \"profile\": {},\n  \"listen\": {},\n  \"roots\": [{}\n  ]\n}}\n",
+        json!(n.app_key),
+        json!(n.profile),
+        json!(n.listen),
+        roots.join(",")
+    );
+    std::fs::create_dir_all(&n.dir).map_err(text)?;
+    write_new(&n.dir.join("net.json"), t.as_bytes(), false)
+}
+
+/// The text of a `node.json` of this network; errors name what is wrong.
+fn node_json(n: &Network, port: u16) -> R<String> {
+    let init = NodeInit {
+        app_key: Some(n.app_key.clone()),
+        profile: Some(n.profile.clone()),
+        listen: vec![format!("/ip4/{}/tcp/{port}", n.listen)],
+        roots: n.roots.clone(),
+    };
+    let t = node_init_json(&init).map_err(|issues| {
+        let t: Vec<String> = (issues.iter())
+            .map(|x| format!("{}: {}", x.path, x.message))
+            .collect();
+        text(t.join("; "))
+    })?;
+    Ok(with_invite_groups(&t, &[GROUP.into()]))
+}
+
+/// The settings of a service in a network: `node.json` and `access.datalog`, no key.
+fn write_settings(dir: &Path, n: &Network, service: &str, port: u16, io: &Io) -> R<()> {
+    let json_text = node_json(n, port)?;
+    std::fs::create_dir_all(dir).map_err(text)?;
+    write_new(&dir.join(NODE_FILES[1]), json_text.as_bytes(), false)?;
+    let access = msg(
+        io.lang,
+        "newAccess",
+        &p!("group" => GROUP, "prefix" => format!("{service}.")),
+    );
+    write_new(&dir.join(NODE_FILES[2]), access.as_bytes(), false)
+}
+
+/// The ports in the `node.json` of a service (none if it is missing or not readable).
+fn ports_of(dir: &Path) -> Vec<u16> {
+    let read = || -> Option<Vec<u16>> {
+        let t = std::fs::read_to_string(dir.join(NODE_FILES[1])).ok()?;
+        let j: J = serde_json::from_str(&t).ok()?;
+        let ports = j.get("listen")?.as_array()?.iter().filter_map(|a| {
+            let mut parts = a.as_str()?.split('/').skip_while(|x| *x != "tcp");
+            parts.nth(1)?.parse().ok()
+        });
+        Some(ports.collect())
+    };
+    read().unwrap_or_default()
+}
+
+/// The first port from 4100 no service of the project uses in any network.
+fn free_port(nets: &[Network]) -> R<u16> {
+    let used: BTreeSet<u16> = (nets.iter())
+        .flat_map(|n| {
+            folders(&n.dir)
+                .into_iter()
+                .flat_map(|s| ports_of(&n.dir.join(s)))
+        })
+        .collect();
+    (FIRST_PORT..u16::MAX)
+        .find(|p| !used.contains(p))
+        .ok_or_else(|| text("no free port"))
+}
+
+/// `~/.alligator`, or the folder in `ALLIGATOR_HOME`.
+fn user_dir() -> R<PathBuf> {
+    match std::env::var_os("ALLIGATOR_HOME").filter(|v| !v.is_empty()) {
+        Some(d) => Ok(PathBuf::from(d)),
+        None => std::env::home_dir()
+            .map(|d| d.join(".alligator"))
+            .ok_or_else(|| fail("newNoHome", p!())),
+    }
+}
+
+/// The roots of a new network: those from `--root`, otherwise a new one in the user's folder.
+/// `check` runs before a root is created.
+fn new_roots(a: &Args, project: &str, net: &mut Network, io: &mut Io) -> R<()> {
+    let given = many(a, "root");
+    for r in &given {
+        let file = io.path(r);
+        net.roots.push(if file.is_file() {
+            let t = std::fs::read_to_string(file).map_err(text)?;
+            t.trim().to_string()
+        } else {
+            r.clone()
+        });
+    }
+    // appKey, profile and roots are checked before anything is written
+    node_json(net, FIRST_PORT)?;
+    if !given.is_empty() {
+        return Ok(());
+    }
+    let dir = user_dir()?;
+    let file = dir.join(format!("{project}-{}.root", net.name));
+    if file.exists() {
+        return Err(fail(
+            "newRootExists",
+            p!("path" => file.display(), "id" => format!("{}.id", file.display())),
+        ));
+    }
+    std::fs::create_dir_all(&dir).map_err(text)?;
+    io.err(&msg(io.lang, "newRootWhy", &p!("network" => net.name)));
+    let profile = match net.profile.as_str() {
+        "classic" => Profile::Classic,
+        _ => Profile::Pq,
+    };
+    net.roots.push(create_root_file(&file, profile, io)?);
+    Ok(())
+}
+
+fn profile_arg(a: &Args) -> R<String> {
+    if flag(a, "classic") && flag(a, "pq") {
+        return Err(fail("pqOrClassic", p!()));
+    }
+    let classic = flag(a, "classic");
+    Ok(match one(a, "profile")? {
+        Some(p) => p,
+        None if classic => profile_name(Profile::Classic).into(),
+        None => profile_name(Profile::Pq).into(),
+    })
+}
+
+fn new_network_of(a: &Args, project: &str, dir: &Path, name: &str, io: &mut Io) -> R<Network> {
+    let mut net = Network {
+        name: name.into(),
+        dir: dir.join("networks").join(name),
+        app_key: one(a, "app-key")?.unwrap_or(format!("{project}-{name}")),
+        profile: profile_arg(a)?,
+        roots: Vec::new(),
+        listen: if name == DEV { LISTEN_DEV } else { LISTEN }.into(),
+    };
+    new_roots(a, project, &mut net, io)?;
+    Ok(net)
+}
+
+fn new_project(a: &Args, io: &mut Io) -> R<()> {
+    let name = name_arg(a)?;
+    if let Some(p) = project_dir(io) {
+        return Err(fail("newInProject", p!("path" => p.display())));
+    }
+    let dir = io.path(&name);
+    must_be_new(&dir)?;
+    let net = new_network_of(a, &name, &dir, DEV, io)?;
+    write_project(&dir, &name, io.lang)?;
+    write_network(&net)?;
+    io.out(&msg(io.lang, "newProject", &p!("name" => name)));
+    Ok(())
+}
+
+fn new_network(a: &Args, io: &mut Io) -> R<()> {
+    let name = name_arg(a)?;
+    let project = need_project(io)?;
+    let others = networks(&project)?;
+    must_be_new(&project.join("networks").join(&name))?;
+    let net = new_network_of(a, &project_name(&project)?, &project, &name, io)?;
+    write_network(&net)?;
+    let services = folders(&project.join("services"));
+    for s in &services {
+        // the same port as in the other networks
+        let known = others.iter().flat_map(|n| ports_of(&n.dir.join(s))).next();
+        let port = match known {
+            Some(p) => p,
+            None => free_port(&networks(&project)?)?,
+        };
+        write_settings(&net.dir.join(s), &net, s, port, io)?;
+    }
+    let list = if services.is_empty() {
+        "-".into()
+    } else {
+        services.join(", ")
+    };
+    io.out(&msg(
+        io.lang,
+        "newNetwork",
+        &p!("name" => name, "appKey" => net.app_key, "services" => list),
+    ));
+    Ok(())
+}
+
+fn must_be_new(dir: &Path) -> R<()> {
+    if dir.exists() {
+        return Err(fail("exists", p!("path" => dir.display())));
+    }
+    Ok(())
+}
+
+/// The programming language from `--lang`, otherwise a question in the terminal.
+fn code_arg(a: &Args, io: &mut Io) -> R<Code> {
+    let unknown = |s: &str| fail("newCodeUnknown", p!("lang" => s));
+    if let Some(s) = one(a, CODE)? {
+        return parse_code(&s).ok_or_else(|| unknown(&s));
+    }
+    if !std::io::stdin().is_terminal() {
+        return Err(fail("newCodeMissing", p!()));
+    }
+    eprint!("{}", msg(io.lang, "newCodeAsk", &p!()));
+    let _ = std::io::stderr().flush();
+    let mut line = String::new();
+    std::io::stdin().lock().read_line(&mut line).map_err(text)?;
+    parse_code(line.trim()).ok_or_else(|| unknown(line.trim()))
+}
+
+/// The checkout from `--lib`: it has the library of this language.
+fn lib_arg(a: &Args, code: Code, io: &Io) -> R<Option<PathBuf>> {
+    let Some(l) = one(a, "lib")? else {
+        return Ok(None);
+    };
+    let dir = io.path(&l);
+    let file = match code {
+        Code::Rust => "rust/Cargo.toml",
+        Code::Ts => "js/package.json",
+        Code::Go => "go/go.mod",
+    };
+    if !dir.join(file).is_file() {
+        return Err(fail(
+            "newLibInvalid",
+            p!("path" => dir.join(file).display()),
+        ));
+    }
+    Ok(Some(dir))
+}
+
+/// The tool of a language: program, argument for its version, oldest version.
+fn tool(c: Code) -> (&'static str, &'static str, (u32, u32)) {
+    match c {
+        Code::Rust => ("cargo", "--version", (1, 89)),
+        Code::Ts => ("node", "--version", (24, 12)),
+        Code::Go => ("go", "version", (1, 27)),
+    }
+}
+
+/// `cargo 1.96.0 (…)`, `v24.12.1`, `go version go1.27.1 …` → the first `a.b`.
+fn version_in(s: &str) -> Option<(u32, u32)> {
+    s.split(|c: char| !c.is_ascii_digit() && c != '.')
+        .find_map(|w| {
+            let mut n = w.split('.');
+            Some((n.next()?.parse().ok()?, n.next()?.parse().ok()?))
+        })
+}
+
+/// Says what is missing to build a service in this language; `None` if nothing is.
+fn tool_hint(c: Code, io: &Io) -> Option<String> {
+    let (program, arg, min) = tool(c);
+    let out = Command::new(program)
+        .arg(arg)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    let found = (out.ok())
+        .filter(|o| o.status.success())
+        .and_then(|o| version_in(&String::from_utf8_lossy(&o.stdout)));
+    if found.is_some_and(|v| v >= min) {
+        return None;
+    }
+    let key = match c {
+        Code::Rust => "newToolRust",
+        Code::Ts => "newToolTs",
+        Code::Go => "newToolGo",
+    };
+    let v = |(a, b): (u32, u32)| format!("{a}.{b}");
+    let found = found.map_or("-".into(), v);
+    Some(msg(io.lang, key, &p!("min" => v(min), "found" => found)))
+}
+
+fn new_service(a: &Args, io: &mut Io) -> R<()> {
+    let name = name_arg(a)?;
+    let project = project_dir(io);
+    let (dir, nets) = match &project {
+        Some(p) => {
+            must_be_new(&p.join("apps").join(&name))?;
+            (p.join("services").join(&name), networks(p)?)
+        }
+        None => (io.path(&name), Vec::new()),
+    };
+    must_be_new(&dir)?;
+    for n in &nets {
+        must_be_new(&n.dir.join(&name))?;
+    }
+    if project.is_some() && one(a, "app-key")?.is_some() {
+        return Err(fail("newAppKeyInNet", p!()));
+    }
+    let code = code_arg(a, io)?;
+    let lib = lib_arg(a, code, io)?;
+    let port = free_port(&nets)?;
+    // from the folder of the service
+    let node_json = match nets.first() {
+        Some(n) => format!("../../networks/{}/{name}/node.json", n.name),
+        None => "node/node.json".into(),
+    };
+    let files = ServiceFiles {
+        name: &name,
+        code,
+        port,
+        node_json: &node_json,
+        lib: lib.as_deref(),
+    };
+    if project.is_some() {
+        write_service(&dir, &files)?;
+        for n in &nets {
+            write_settings(&n.dir.join(&name), n, &name, port, io)?;
+        }
+    } else {
+        // a service on its own: its settings in node/, a network with its name
+        let net = Network {
+            name: String::new(),
+            dir: dir.clone(),
+            app_key: one(a, "app-key")?.unwrap_or(name.clone()),
+            profile: profile_arg(a)?,
+            roots: many(a, "root"),
+            listen: LISTEN.into(),
+        };
+        self::node_json(&net, port)?;
+        write_service(&dir, &files)?;
+        write_gitignore(&dir, "node")?;
+        write_settings(&dir.join("node"), &net, &name, port, io)?;
+    }
+    report_service(
+        &name,
+        code,
+        &node_json,
+        project.is_some(),
+        lib.is_some(),
+        io,
+    );
+    Ok(())
+}
+
+/// What there is now and the commands to start, call and test it.
+fn report_service(name: &str, code: Code, node_json: &str, project: bool, lib: bool, io: &mut Io) {
+    let (start, test) = match code {
+        Code::Rust => (vec![format!("cargo run -- {node_json}")], "cargo test"),
+        Code::Ts => (vec!["npm install".into(), "npm start".into()], "npm test"),
+        Code::Go => (
+            vec!["go mod tidy".into(), format!("go run . {node_json}")],
+            "go test",
+        ),
+    };
+    let (dir, node) = if project {
+        let node = node_json.trim_start_matches("../../");
+        (
+            format!("services/{name}"),
+            node.trim_end_matches("/node.json").to_string(),
+        )
+    } else {
+        (name.to_string(), format!("{name}/node"))
+    };
+    io.out(&msg(
+        io.lang,
+        "newService",
+        &p!("name" => name, "code" => code_name(code), "dir" => dir, "node" => node,
+            "start" => start.join("\n  "), "test" => test),
+    ));
+    if let Some(hint) = tool_hint(code, io) {
+        io.err(&hint);
+    }
+    if code == Code::Ts && !RELEASED && !lib {
+        io.err(&msg(io.lang, "newNotOnNpm", &p!()));
+    }
+}
+
+pub fn new_command(cmd: &str) -> Option<fn(&Args, &mut Io) -> R<()>> {
+    match cmd {
+        "project" => Some(new_project),
+        "network" => Some(new_network),
+        "service" => Some(new_service),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        for s in ["a", "images", "my-stack", "splat2", "x-1-y"] {
+            assert!(valid_name(s), "{s}");
+        }
+        for s in [
+            "",
+            "Images",
+            "bild größe",
+            "-a",
+            "a-",
+            "a--b",
+            "1a",
+            "a_b",
+            "a.b",
+            "../a",
+            "a/b",
+            "test",
+            "type",
+            "con",
+            "com1",
+            "alligator",
+            &"a".repeat(41),
+        ] {
+            assert!(!valid_name(s), "{s}");
+        }
+    }
+
+    #[test]
+    fn suggestions() {
+        for (s, want) in [
+            ("meinstäck", Some("meinstaeck")),
+            ("Bilder Größe", Some("bilder-groesse")),
+            ("a__b", Some("a-b")),
+            ("test", Some("test-service")),
+            ("../x", Some("x")),
+            ("1a", None),
+            ("???", None),
+            ("图片", None),
+        ] {
+            assert_eq!(suggest_name(s).as_deref(), want, "{s}");
+        }
+    }
+
+    #[test]
+    fn versions() {
+        for (s, want) in [
+            ("cargo 1.96.0 (abc 2026-05-01)", Some((1, 96))),
+            ("v24.12.1\n", Some((24, 12))),
+            ("go version go1.27.1 windows/amd64", Some((1, 27))),
+            ("nothing", None),
+        ] {
+            assert_eq!(version_in(s), want, "{s}");
+        }
+    }
+
+    #[test]
+    fn the_language_of_the_code_and_of_the_output() {
+        let argv = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let mut a = crate::args::parse_args(&argv("new service x --lang go --lang en")).unwrap();
+        take_code_lang(&mut a);
+        assert_eq!(one(&a, CODE).unwrap().as_deref(), Some("go"));
+        assert_eq!(one(&a, "lang").unwrap().as_deref(), Some("en"));
+        // elsewhere --lang stays what it is
+        let mut a = crate::args::parse_args(&argv("node check --lang go")).unwrap();
+        take_code_lang(&mut a);
+        assert_eq!(one(&a, "lang").unwrap().as_deref(), Some("go"));
+    }
+}

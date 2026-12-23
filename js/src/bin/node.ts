@@ -2,7 +2,8 @@
  * Node.js engine of `alligator run` (PLANUNG 10.7): `node node.ts <node.json> [--module file.ts]…`
  * runs a node from its configuration with the admin API and the functions and streams the
  * modules export as `methods`. The first line on stdout is JSON for the caller:
- * `{"peer", "addresses", "webSockets", "local", "discovery", "methods"}`; errors in handlers go to stderr.
+ * `{"peer", "addresses", "webSockets", "local", "discovery", "methods"}`, with `"newKey": true` if the
+ * seed file was missing and has just been created; errors in handlers go to stderr.
  * SIGINT/SIGTERM close connections and listeners.
  */
 import { resolve } from "node:path";
@@ -35,7 +36,7 @@ const n = await runNode(resolve(config ?? "node.json"), {
 	methods,
 	onHandlerError: (method, e) => process.stderr.write(`handler ${method}: ${(e as Error)?.message ?? String(e)}\n`),
 }).catch((e: Error) => fail(e.message));
-process.stdout.write(JSON.stringify({ peer: n.peer, addresses: n.addresses, webSockets: n.webSockets, local: n.local ?? null, discovery: n.discovery, methods: methods.length }) + "\n");
+process.stdout.write(JSON.stringify({ peer: n.peer, addresses: n.addresses, webSockets: n.webSockets, local: n.local ?? null, discovery: n.discovery, methods: methods.length, ...(n.newKey ? { newKey: true } : {}) }) + "\n");
 const stop = () => void n.close().then(() => process.exit(0));
 process.once("SIGINT", stop);
 process.once("SIGTERM", stop);

@@ -1,7 +1,7 @@
 # Checks on every push and pull request (PLANUNG CI1.1): Go, TypeScript, Rust and the app on
 # Linux, Windows and macOS, with the npm package packed and installed (BA1); on Linux also the
-# race detector, the Unix socket paths (LT8), interop across the three languages (I7) and
-# npm audit (S9). release.yml calls this workflow before it publishes anything.
+# race detector, the Unix socket paths (LT8), interop across the three languages (I7), projects
+# from `alligator new` (PN1) and npm audit (S9). release.yml calls this workflow before it publishes anything.
 #
 # Actions are pinned to a commit (PLANUNG S9); the comment names the version.
 name: CI
@@ -127,7 +127,7 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
       - name: cargo fmt
         if: runner.os == 'Linux'
-        run: cargo fmt --check
+        run: cargo fmt --check && rustfmt --check --edition 2024 cli/templates/rust/src/main.rs
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # --no-fail-fast: all failing test binaries in one run, not only the first
       - run: cargo test --workspace --no-fail-fast
@@ -183,3 +183,5 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
       # Builds the drivers itself; all parts listen on 127.0.0.1 only.
       - run: node interop/run.ts
+      # Projects as `alligator new` creates them: built, tested and called in each language (PN1).
+      - run: node interop/new.ts

@@ -1,0 +1,13 @@
+[package]
+name = "my-service"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# ALLIGATOR: the library, set by `alligator new`
+[dependencies]
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
+
+# a project of its own, also inside another Cargo workspace
+[workspace]

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.109)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.110)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2253,7 +2253,8 @@ Knoten: `alligator run [node.json] [--engine rust|node|go] [--program datei]
 `methods`; `--module` wählt `node` von selbst), `go` mit dem Programm `alligator-node`
 oder einem eigenen Programm, das die Bibliothek nutzt. Jede Engine meldet sich mit
 einer JSON-Zeile auf stdout (`peer`, `addresses`, `webSockets`, `local`, `discovery`,
-`methods`; `webSockets` seit 0.90: die URLs der WebSocket-Listener nach 3.1).
+`methods`; `webSockets` seit 0.90: die URLs der WebSocket-Listener nach 3.1; seit 0.110
+`"newKey": true`, wenn der Knoten gerade seinen Seed angelegt hat, 11.4).
 Alle übrigen Zeilen der Engine, vor und nach der Start-Zeile, gibt `alligator run`
 unverändert weiter (seit 0.106; vorher ging die Standardausgabe nach der Start-Zeile
 verloren). Ohne Start-Zeile nach 15 s sagt der Befehl, worauf er wartet, und wartet
@@ -2272,6 +2273,14 @@ Ein Ticket aus `node.json` nimmt ohne angegebene Adressen die Listen-Adressen au
 Root-Schlüssel, `node …` spricht mit laufenden Knoten. Dieser Abschnitt legt fest, was
 jede Knoten-Implementierung dafür anbieten MUSS, damit ein Admin Knoten in JS, Go und
 Rust gleich verwalten kann.
+
+`alligator new project|network|service <name>` (seit 0.110) legt Projekte an: Code je Service
+unter `services/<name>` (Rust, TypeScript oder Go), die Einstellungen je Netz getrennt davon
+unter `networks/<netz>/<service>` (`node.json` und `access.datalog` nach 11.4, ohne Seed) und
+je Netz ein `net.json` mit `appKey`, Profil, Roots und der Adresse zum Lauschen. Der Root jedes
+Netzes liegt außerhalb des Projekts, in `.alligator` im Benutzerordner (`ALLIGATOR_HOME`).
+`project.json` und `net.json` liest nur der Befehl; ein Knoten braucht zur Laufzeit nur seinen
+Ordner mit `node.json`.
 
 Die Befehlszeile erreicht einen laufenden Knoten über die Admin-API (`alligator
 node …`, informativ):
@@ -2633,6 +2642,13 @@ bleibt die Prüfung nach diesem Abschnitt.
 - **Seed-Datei**: genau 64 Hex-Zeichen, Leerraum am Ende erlaubt. Werkzeuge legen sie mit
   den Rechten `0600` an und überschreiben nie eine vorhandene. Unter Unix SOLL ein
   Knoten beim Start warnen, wenn andere Benutzer sie lesen dürfen.
+- **Schlüssel beim ersten Start** (seit 0.110): Fehlt die Seed-Datei beim Start eines Knotens und
+  ist alles andere fehlerfrei, legt er sie mit einem zufälligen Seed an (`0600`, nie über eine
+  vorhandene; ist ein zweiter Start schneller, gilt dessen Seed) und meldet das der Anwendung
+  (`newKey`), die es zeigen SOLL: Es ist eine neue Peer-ID, und bei einem Knoten, den es schon gab,
+  fehlt sein Ordner. Lässt sie sich nicht anlegen oder ist sie vorhanden, aber ungültig, bleibt es ein
+  Fehler. Werkzeuge, die `node.json` nur lesen (`node check`, Tickets), legen keine an und melden
+  `seed` `missing`.
 - **Fehler**: Ein Knoten prüft alles vor dem Start und meldet alle Fehler auf einmal,
   jeweils mit Pfad (`limits.tokenSize`, `roots[2]`) und Code (`missing`, `type`,
   `range`, `format`, `unknown`, `duplicate`, `profile`, `conflict`), sortiert nach Pfad. Mit einem
@@ -5203,6 +5219,12 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.109 → 0.110 (Projekte anlegen, PLANUNG PN1)
+
+- **11.4**: Fehlt die Seed-Datei, legt der Knoten sie beim Start selbst an und meldet `newKey`
+  (`LoadedNode` und `RunningNode` in TS, Go und Rust, Test je Sprache). Vorher war das ein Fehler.
+- **11**: `newKey` in der Start-Zeile der Engines; `alligator new project|network|service`.
 
 ### 0.108 → 0.109 (Netzwechsel, PLANUNG 4f.7)
 
