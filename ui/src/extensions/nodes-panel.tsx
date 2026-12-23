@@ -13,7 +13,7 @@ import { useAction } from "./access-panels.tsx"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import {
 	NetworkServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, SettingsServiceIdentity, ShellServiceIdentity,
-	type INetworkService, type IRunService, type ISelectionService, type ISettingsService, type RunNode, type TargetInput,
+	type INetworkService, type IRunService, type ISettingsService, type RunNode, type TargetInput,
 } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -324,13 +324,18 @@ export function NodesPanel() {
 	const pane = useStore(nodesPane)
 	useEffect(() => void run?.refresh().catch(() => {}), [run])
 	const rows = nodeRows(started, conns)
-	const isSelected = (row: NodeRow) => row.run ? row.run.id === selectedRun : row.conn?.id === selectedConn || !!row.also?.some((c) => c.id === selectedConn)
+	const waiting = useStore(selection.waiting)
+	// the row whose node the middle shows
+	const isSelected = (row: NodeRow) => waiting !== undefined ? !!row.run && samePath(row.run.path, waiting)
+		: selectedConn !== undefined ? row.conn?.id === selectedConn || !!row.also?.some((c) => c.id === selectedConn)
+			: !!row.run && row.run.id === selectedRun
 	const select = (row: NodeRow) => {
 		if (row.run) {
 			run?.selected.set(row.run.id)
 			run?.configPath.set(row.run.path)
 		}
-		selection.node.set(row.conn?.id)
+		if (row.run && !row.conn) selection.showLocal(row.run.path)
+		else selection.node.set(row.conn?.id)
 	}
 	const toggle = (p: Pane) => nodesPane.set(pane === p ? undefined : p)
 	const ended = started.some((n) => n.state !== "running" && n.state !== "starting")
@@ -374,7 +379,7 @@ const RETRIES = 5
  * such a node stops. Each started node is tried a few times (it may not take a connection right after
  * starting); only the last failure is reported, without a toast loop.
  */
-export function autoConnect(run: IRunService, network: INetworkService, selection?: ISelectionService): IDisposable {
+export function autoConnect(run: IRunService, network: INetworkService): IDisposable {
 	const tried = new Set<number>()
 	// a node that has just started may not take the first connection yet: a few more tries, quiet but the last
 	const attempts = new Map<number, number>()
@@ -392,8 +397,7 @@ export function autoConnect(run: IRunService, network: INetworkService, selectio
 				const n = (attempts.get(r.id) ?? 0) + 1
 				attempts.set(r.id, n)
 				try {
-					const node = await network.connect({ kind: "local", node: r.path }, n < RETRIES)
-					if (selection && selection.node.get() === undefined) selection.node.set(node.id)
+					await network.connect({ kind: "local", node: r.path }, n < RETRIES)
 				} catch {
 					// the last try is reported by the network service
 					if (n < RETRIES) {
@@ -424,16 +428,13 @@ export async function reconnect(network: INetworkService, settings: ISettingsSer
 export const nodesExtension = defineService({
 	friendlyName: "nodes",
 	consumes: [ShellServiceIdentity, NetworkServiceIdentity],
-	optional: [RunServiceIdentity, SelectionServiceIdentity, SettingsServiceIdentity],
-	factory: (shell, network, run, selection, settings) => {
-		if (settings) void reconnect(network, settings).then(() => {
-			const first = network.nodes.get()[0]
-			if (selection && selection.node.get() === undefined && first) selection.node.set(first.id)
-		})
+	optional: [RunServiceIdentity, SettingsServiceIdentity],
+	factory: (shell, network, run, settings) => {
+		if (settings) void reconnect(network, settings)
 		const panel = shell.addPanel({
 			key: "nodes", title: "nodes.title", icon: ServerRegular, content: NodesPanel, defaultDock: "left", order: 0, keepMounted: true, workspaces: ["network"],
 		})
-		const auto = run ? autoConnect(run, network, selection) : undefined
+		const auto = run ? autoConnect(run, network) : undefined
 		return { dispose: () => { panel.dispose(); auto?.dispose() } }
 	},
 })

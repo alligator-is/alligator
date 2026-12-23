@@ -8,13 +8,16 @@ import { Badge, Body1, Button, Caption1, makeStyles, Subtitle1, tokens } from "@
 import { ChevronDownRegular, ChevronRightRegular, DismissRegular, QrCodeRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import {
-	MetricsServiceIdentity, NetworkServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity, type MetricSample, type NodeLoad,
+	MetricsServiceIdentity, NetworkServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
+	type MetricSample, type NodeLoad, type RunNode,
 } from "../core/identities.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { createStore } from "../core/store.ts"
 import { dhtTile } from "../services/dht.ts"
 import { clock } from "../services/overview.ts"
+import { samePath } from "../services/node-rows.ts"
+import { nodeName, stateIntent } from "../services/run-forms.ts"
 import { IdText, useIdMask } from "./node-view.tsx"
 import { MethodDetail } from "./methods-panel.tsx"
 import { StatusTable } from "./status-view.tsx"
@@ -55,6 +58,27 @@ const useStyles = makeStyles({
 const NO_SAMPLES = createStore<Record<number, MetricSample[]>>({})
 const NONE: MetricSample[] = []
 const NO_LOADS = createStore<Record<number, NodeLoad>>({})
+const NO_RUN = createStore<RunNode[]>([])
+
+/** A node started here that is selected but not connected: stopped, or on its way. */
+function WaitingNode({ path }: { path: string }) {
+	const styles = useStyles()
+	const t = useText()
+	const mask = useIdMask()
+	const run = useOptionalService(RunServiceIdentity)
+	const r = useStore(run?.nodes ?? NO_RUN).find((x) => samePath(x.path, path))
+	return (
+		<div className={styles.page} data-center="waiting">
+			<div className={`${styles.head} ${styles.wide}`}>
+				<Subtitle1>{nodeName(path)}</Subtitle1>
+				{r ? <Badge appearance="tint" color={stateIntent(r.state)}>{t(`run.state.${r.state}`)}</Badge> : null}
+				<span style={{ flexGrow: 1 }} />
+				<EditorButtons path={path} />
+				<Caption1 className={styles.hint} style={{ wordBreak: "break-all", flexBasis: "100%" }}>{mask(path)}</Caption1>
+			</div>
+		</div>
+	)
+}
 
 /** Network: the selected node (tiles, live chart, status on request) and the selected method. */
 function NetworkCenter() {
@@ -65,6 +89,7 @@ function NetworkCenter() {
 	const metrics = useOptionalService(MetricsServiceIdentity)
 	const nodes = useStore(network.nodes)
 	const id = useStore(selection.node)
+	const waiting = useStore(selection.waiting)
 	const selected = useStore(selection.method)
 	const samples = useStore(metrics?.samples ?? NO_SAMPLES)
 	const loads = useStore(metrics?.loads ?? NO_LOADS)
@@ -76,6 +101,7 @@ function NetworkCenter() {
 	// a method chosen on the right comes into view at once, right under the node's head
 	const methodRef = useRef<HTMLDivElement>(null)
 	useEffect(() => { if (selected) methodRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }) }, [selected, id])
+	if (!node && waiting) return <WaitingNode path={waiting} />
 	if (!node) return <div className={styles.page}><Body1 className={styles.hint}>{t("status.none")}</Body1></div>
 	const method = node.methods?.find((m) => m.name === selected)
 	const status = node.status as Record<string, unknown>
@@ -88,7 +114,7 @@ function NetworkCenter() {
 				<IdText id={node.peer} keep={12} peer />
 				<Badge appearance="tint" color={node.problem === undefined ? "success" : "danger"}>{t(node.problem === undefined ? "overview.state.ok" : "overview.state.noAnswer")}</Badge>
 				<span style={{ flexGrow: 1 }} />
-				<EditorButtons node={node} />
+				<EditorButtons path={node.kind === "local" ? node.to : undefined} />
 				<Button size="small" icon={<QrCodeRegular />} onClick={() => ticketDialog.set(true)}>{t("center.qrTicket")}</Button>
 				<Caption1 className={styles.hint} style={{ wordBreak: "break-all", flexBasis: "100%" }}>{mask(node.to)}</Caption1>
 			</div>

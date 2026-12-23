@@ -196,6 +196,8 @@ function useOpen() {
 		},
 		run(id: number) {
 			run?.selected.set(id)
+			const r = run?.nodes.get().find((x) => x.id === id)
+			if (r) selection.showLocal(r.path)
 			shell.selectWorkspace("network")
 		},
 		/** The area "Nodes" with one of the forms below its list open. */

@@ -500,6 +500,10 @@ export const RunServiceIdentity = createIdentity<IRunService>("RunService")
 export interface ISelectionService {
 	/** The selected node (connection id). */
 	readonly node: Store<number | undefined>
+	/** Path of the selected `node.json` while that node, started here, is not connected (stopped, starting); `node` is undefined then. */
+	readonly waiting: ReadonlyStore<string | undefined>
+	/** Selects a node started here, now or once it is connected. */
+	showLocal(path: string): void
 	/** The selected method of that node. */
 	readonly method: Store<string | undefined>
 }

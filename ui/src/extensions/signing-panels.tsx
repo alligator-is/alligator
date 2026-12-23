@@ -329,10 +329,11 @@ export function useNodeJson(): string | undefined {
 	const run = useOptionalService(RunServiceIdentity)
 	const nodes = useStore(network.nodes)
 	const id = useStore(selection.node)
+	const waiting = useStore(selection.waiting)
 	const started = useStore(run?.nodes ?? NO_RUN_NODES)
 	const pathOf = (n: { kind: string, to: string, peer: string } | undefined) =>
 		n ? (n.kind === "local" ? n.to : started.find((r) => r.peer === n.peer)?.path) : undefined
-	return pathOf(nodes.find((n) => n.id === id)) ?? pathOf(nodes.find((n) => n.kind === "local")) ?? started[0]?.path
+	return pathOf(nodes.find((n) => n.id === id)) ?? waiting ?? pathOf(nodes.find((n) => n.kind === "local")) ?? started[0]?.path
 }
 const NO_RUN_NODES = createStore<RunNode[]>([])
 
