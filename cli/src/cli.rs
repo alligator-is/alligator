@@ -143,6 +143,7 @@ type Command = fn(&Args, &mut Io) -> R<()>;
 fn command(group: &str, cmd: &str) -> Option<Command> {
     match (group, cmd) {
         ("new", c) => new_command(c),
+        ("network", "add") => Some(crate::allow::network_add),
         ("node", "init") => Some(node_init),
         ("node", "check") => Some(node_check),
         ("node", c) => node_command(c),
@@ -193,6 +194,11 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
         dev_cmd(&a, io)?;
         return Ok(0);
     }
+    if group == "allow" && !flag(&a, "help") {
+        a.positional.remove(0);
+        crate::allow::allow_cmd(&a, io)?;
+        return Ok(0);
+    }
     if group == "ui" && !flag(&a, "help") {
         a.positional.remove(0);
         crate::ui::ui_cmd(&a, io)?;
@@ -207,7 +213,8 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
         }
         _ => {
             io.out(&msg(io.lang, "help", &p!("days" => MAX_DAYS)));
-            let known = f.is_some() || matches!(group.as_str(), "" | "dev" | "run" | "ui");
+            let known =
+                f.is_some() || matches!(group.as_str(), "" | "allow" | "dev" | "run" | "ui");
             Ok(if known { 0 } else { 2 })
         }
     }

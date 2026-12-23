@@ -30,7 +30,7 @@ const LISTEN_DEV: &str = "127.0.0.1";
 const LISTEN: &str = "0.0.0.0";
 /// The group that may call the methods of a service; nobody is in it at first.
 const GROUP: &str = "users";
-const FIRST_PORT: u16 = 4100;
+pub(crate) const FIRST_PORT: u16 = 4100;
 const MAX_NAME: usize = 40;
 /// Internal option: the programming language, from `--lang`.
 const CODE: &str = "code";
@@ -174,11 +174,11 @@ fn name_arg(a: &Args) -> R<String> {
 }
 
 /// A network of the project (`networks/<name>/net.json`).
-struct Network {
-    name: String,
-    dir: PathBuf,
+pub(crate) struct Network {
+    pub(crate) name: String,
+    pub(crate) dir: PathBuf,
     app_key: String,
-    profile: String,
+    pub(crate) profile: String,
     roots: Vec<String>,
     /// IP address the services listen on.
     listen: String,
@@ -192,12 +192,12 @@ pub(crate) fn project_dir(io: &Io) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-fn need_project(io: &Io) -> R<PathBuf> {
+pub(crate) fn need_project(io: &Io) -> R<PathBuf> {
     project_dir(io).ok_or_else(|| fail("newNoProject", p!()))
 }
 
 /// The name in `project.json`; without a valid one that of the folder.
-fn project_name(dir: &Path) -> R<String> {
+pub(crate) fn project_name(dir: &Path) -> R<String> {
     let file = dir.join("project.json");
     let t = std::fs::read_to_string(&file).map_err(text)?;
     serde_json::from_str::<J>(&t)
@@ -240,7 +240,7 @@ fn read_network(dir: &Path, name: &str) -> R<Network> {
     parse().ok_or_else(|| fail("newFileInvalid", p!("path" => file.display())))
 }
 
-fn networks(project: &Path) -> R<Vec<Network>> {
+pub(crate) fn networks(project: &Path) -> R<Vec<Network>> {
     let dir = project.join("networks");
     let mut v = Vec::new();
     for n in folders(&dir) {
@@ -313,22 +313,27 @@ fn ports_of(dir: &Path) -> Vec<u16> {
     read().unwrap_or_default()
 }
 
-/// The first port from 4100 no service of the project uses in any network.
-fn free_port(nets: &[Network]) -> R<u16> {
-    let used: BTreeSet<u16> = (nets.iter())
+/// The ports the services of the project use in any network.
+pub(crate) fn used_ports(nets: &[Network]) -> BTreeSet<u16> {
+    (nets.iter())
         .flat_map(|n| {
             folders(&n.dir)
                 .into_iter()
                 .flat_map(|s| ports_of(&n.dir.join(s)))
         })
-        .collect();
+        .collect()
+}
+
+/// The first port from 4100 no service of the project uses in any network.
+fn free_port(nets: &[Network]) -> R<u16> {
+    let used = used_ports(nets);
     (FIRST_PORT..u16::MAX)
         .find(|p| !used.contains(p))
         .ok_or_else(|| text("no free port"))
 }
 
 /// `~/.alligator`, or the folder in `ALLIGATOR_HOME`.
-fn user_dir() -> R<PathBuf> {
+pub(crate) fn user_dir() -> R<PathBuf> {
     match std::env::var_os("ALLIGATOR_HOME").filter(|v| !v.is_empty()) {
         Some(d) => Ok(PathBuf::from(d)),
         None => std::env::home_dir()

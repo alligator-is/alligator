@@ -1,11 +1,13 @@
 //! `alligator`: one command for nodes, roots, tokens and tickets (SPEC 11, A.5). Keys stay
 //! in this process; the output for people is German or English (`i18n`).
 
+mod allow;
 mod args;
 mod cli;
 mod dev;
 mod i18n;
 mod invite;
+mod json_edit;
 mod messages;
 mod new;
 mod new_files;
