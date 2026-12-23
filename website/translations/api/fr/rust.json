@@ -482,6 +482,7 @@
 	"71208a6fe54dbb97": "Invitation invalide, ou dépassant `MAX_INVITE_CHARS` à la création.",
 	"d35473bfdec0249a": "Forme texte d’une invitation ; les règles sont les mêmes qu’à la lecture, et le texte a au plus\n`MAX_INVITE_CHARS` caractères.",
 	"78ea61d6c79c5468": "Prend les adresses candidates dans leur ordre tant que l’invitation reste dans les limites de\n`MAX_INVITE_CHARS` ; renvoie le texte et les adresses prises. Une invitation trop\nlongue même sans adresses (par exemple à cause de net) est une erreur, jamais coupée\nen silence.",
+	"3feecdd05fa15af8": "Les adresses candidates qui ne figurent pas dans le texte `text` de l’invitation, dans leur ordre.",
 	"8bc7a8afa7794efa": "Forme lien d’une invitation pour la commande et l’application.",
 	"b7d34f8d61bf6d4e": "Lit strictement une invitation, aussi à partir d’un lien : préfixe, base32 sans padding\net avec bits de remplissage nuls, CBOR déterministe, un ticket composé exactement du peer ID et d’au plus 16\nmultiaddrs valides (pas de static-ek), un code de 16 octets, expires et flags jusqu’à 2^53 − 1,\nnet de 1 à 256 octets, au plus 1024 octets de CBOR. L’expiration n’est pas vérifiée ici.",
 	"d8e95d6dd8d51b58": "La seule forme du code que le nœud qui invite conserve :\nBLAKE2s-256(key = code, \"alligator/2 invite\").",

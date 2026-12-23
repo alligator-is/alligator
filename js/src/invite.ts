@@ -95,6 +95,12 @@ export function fitInvite(inv: Invite, candidates: Uint8Array[]): { text: string
 	return { text, addrs: cur.addrs };
 }
 
+/** The candidate addresses that are not in the invite `text`, in their order (PLANUNG RF19). */
+export function omittedAddrs(text: string, candidates: Uint8Array[]): Uint8Array[] {
+	const { addrs } = parseInvite(text);
+	return candidates.filter((c) => !addrs.some((a) => equalBytes(a, c)));
+}
+
 /** Link form of an invite for the command and the app (EL8). */
 export function inviteLink(text: string): string {
 	return INVITE_LINK_PREFIX + text;

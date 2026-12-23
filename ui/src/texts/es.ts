@@ -1085,6 +1085,13 @@ export const ES: Record<string, string> = {
 	"wizard.toSign": "Emitir un permiso",
 	// invitations ali1… (PLANUNG 68.6, step 4c.8)
 	"inv.noAddr": "La invitación no contiene ninguna dirección: el nodo no conoce ninguna pública. Entonces, el otro dispositivo solo lo encuentra en la red local (mDNS) o mediante un relay. Para nodos solo en este equipo: añade «announce» a node.json.",
+	"inv.omitted.relay": "La dirección del relay no cabe en la invitación (300 caracteres como máximo).",
+	"inv.omitted.direct": "La dirección de este nodo no cabe en la invitación (300 caracteres como máximo).",
+	"inv.omitted.router": "Si el nodo está detrás de un router, el otro dispositivo no puede alcanzarlo con esta invitación.",
+	"inv.omitted.none": "Así no contiene ninguna dirección: el otro dispositivo solo encuentra el nodo si lo descubre por sí mismo, por ejemplo en la red local (mDNS).",
+	"inv.omitted.net": "Solución: invita de nuevo sin «Incluir la clave de la app». El otro dispositivo recibe entonces la clave al crear su nodo (Nodos → «Nuevo nodo») y acepta después.",
+	"inv.omitted.device": "Los dispositivos propios todavía no se pueden añadir mediante un relay, porque la clave de la app siempre está en la invitación. Solo funciona si el dispositivo alcanza este nodo directamente, por ejemplo en la misma LAN con una dirección fija en «announce» en node.json.",
+	"inv.omitted.shorter": "Solución: una dirección más corta en node.json, por ejemplo con IPv4 en lugar de un nombre o IPv6.",
 	"nodes.inviteNew": "Con una invitación ali1…, un nodo propio obtiene derechos en la otra red. Sin nodo propio, «Unirse a una red» crea uno.",
 	"nodes.isNewInvite": "Esto es una invitación ali1…: la acepta un nodo propio.",
 	"access.manualTitle": "Firmar un permiso a mano",

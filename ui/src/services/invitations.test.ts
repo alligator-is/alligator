@@ -1,11 +1,16 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
-	acceptProblem, countdown, createArg, defaultForm, formProblem, inviteConfig, inviteLink, inviteRows, looksLikeInvite, peerArg, peerText, pendingLeft,
+	acceptProblem, countdown, createArg, defaultForm, formProblem, inviteConfig, inviteLink, inviteRows, looksLikeInvite, omittedWarning, peerArg, peerText, pendingLeft,
 	pendingNext, qrText, removable, type InviteInfo, type Pending,
 } from "./invitations.ts"
 import { peerFromHex } from "./token-view.ts"
 import { createInviteService } from "./invite-service.ts"
+import { DE } from "../texts/de.ts"
+import { EN } from "../texts/en.ts"
+import { ES } from "../texts/es.ts"
+import { FR } from "../texts/fr.ts"
+import { IT } from "../texts/it.ts"
 
 const config = { groups: ["chat", "gaeste"], confirm: true }
 
@@ -38,6 +43,29 @@ test("invitations: link, QR text and what looks like an invitation", () => {
 	assert.match(qrText("ali1abcxyz234567"), /^[0-9A-Z $%*+\-./:]+$/)
 	for (const t of ["ali1abc", "ALI1ABC", "alligator://invite/ali1abc", "https://example.org/join#ali1abc", "meinchat://invite/ali1abc"]) assert.ok(looksLikeInvite(t), t)
 	for (const t of ["", "alg1abc", "https://example.org/ali1abc", "alg1abc alt1def key:xyz", "ali1ab!"]) assert.ok(!looksLikeInvite(t), t)
+})
+
+test("invitations: a warning only if an address is missing that counts (RF19)", () => {
+	const relay = "/ip4/203.0.113.10/tcp/4100/alg-relay/bpeer"
+	const direct = "/ip4/203.0.113.5/tcp/4001"
+	const warn = (addrs: string[], omitted: string[] | undefined, o: { net?: boolean, device?: boolean } = {}) =>
+		omittedWarning(omitted, { addrs, net: !!o.net, device: !!o.device }).map((k) => k.replace("inv.omitted.", ""))
+	// nothing omitted, also from an older node that names nothing
+	for (const none of [undefined, []]) for (const addrs of [[], [direct]]) assert.deepEqual(warn(addrs, none, { net: true }), [])
+	// a relay is in it: a second one and the direct addresses may be missing
+	assert.deepEqual(warn([relay], [relay, direct]), [])
+	assert.deepEqual(warn([direct], [direct]), [])
+	assert.deepEqual(warn([direct], [relay], { net: true }), ["relay", "router", "net"])
+	assert.deepEqual(warn([], [relay, direct], { net: true }), ["relay", "none", "net"])
+	assert.deepEqual(warn([direct], [relay], { net: true, device: true }), ["relay", "router", "device"])
+	assert.deepEqual(warn([direct], [relay]), ["relay", "router", "shorter"])
+	assert.deepEqual(warn([], [direct], { net: true, device: true }), ["direct", "none", "shorter"])
+	// every part has a text that names neither the key nor the invitation as a placeholder
+	for (const k of ["relay", "direct", "router", "none", "net", "device", "shorter"])
+		for (const texts of [DE, EN, FR, IT, ES]) {
+			const text = texts[`inv.omitted.${k}`]
+			assert.ok(text && !/[{}]/.test(text), k)
+		}
 })
 
 test("invitations: countdown", () => {

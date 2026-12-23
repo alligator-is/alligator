@@ -142,11 +142,20 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 			if err != nil {
 				return nil, err
 			}
-			r, text, err := CreateInvite(dir, n.Invite, n.Identity.PeerID, n.Handshake.AppKey, s.InviteCandidates(), c, time.Now(), nil)
+			candidates := s.InviteCandidates()
+			r, text, err := CreateInvite(dir, n.Invite, n.Identity.PeerID, n.Handshake.AppKey, candidates, c, time.Now(), nil)
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"id": r.ID(), "text": text, "expires": r.Expires}, nil
+			res := map[string]any{"id": r.ID(), "text": text, "expires": r.Expires}
+			omitted, err := OmittedAddrs(text, candidates)
+			if err != nil {
+				return nil, err
+			}
+			if len(omitted) > 0 {
+				res["omitted"] = multiaddrTexts(omitted)
+			}
+			return res, nil
 		}),
 		call("admin.invites.remove", ids.Remove, 1, "[id]", func(a []any) (any, error) {
 			r, valid, err := recordArg(dir, a[0])

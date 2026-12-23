@@ -668,3 +668,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   behoben, in allen drei Sprachen: Begann ein Stream gleich nach dem Verbinden, gingen seine ersten
   Daten verloren, solange der Knoten noch Tokens holte. Geprüft in Docker mit dem Relay in jeder
   Sprache. SPEC 0.125.
+- Warnung bei fehlender Adresse (RF19): Eine Einladung hat höchstens 300 Zeichen. Im Profil `pq` ist
+  neben dem App-Key (`--net`, `--device`) meist kein Platz für die Adresse des Relays. Der Knoten nennt
+  jetzt, was er weggelassen hat, und Befehl und App sagen, was das heißt und was hilft. Eigene Geräte
+  lassen sich über ein Relay noch nicht hinzufügen. SPEC 0.127.

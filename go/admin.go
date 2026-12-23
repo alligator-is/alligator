@@ -163,15 +163,9 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 	if reach == "" {
 		reach = ReachUnknown
 	}
-	texts := []any{}
-	for _, a := range addrs {
-		if t, err := MultiaddrText(a); err == nil {
-			texts = append(texts, t)
-		}
-	}
 	st := map[string]any{
 		"reach":          reach,
-		"addresses":      texts,
+		"addresses":      multiaddrTexts(addrs),
 		"version":        AdminVersion,
 		"profile":        profileText(s.Profile),
 		"metadata-level": uint64(s.Level),
@@ -427,4 +421,15 @@ func (s *AdminState) Conns() []*RPCConn {
 		out[i] = r.Conn
 	}
 	return out
+}
+
+// multiaddrTexts are the addresses in text form for an answer of the admin API.
+func multiaddrTexts(addrs [][]byte) []any {
+	texts := []any{}
+	for _, a := range addrs {
+		if t, err := MultiaddrText(a); err == nil {
+			texts = append(texts, t)
+		}
+	}
+	return texts
 }

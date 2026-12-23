@@ -4,7 +4,7 @@ use crate::admin::AdminState;
 use crate::cbor::Value;
 use crate::config::InviteConfig;
 use crate::identity::parse_peer_id;
-use crate::invite::invite_sas_text;
+use crate::invite::{invite_sas_text, omitted_addrs};
 use crate::invite_accept::{InviteDial, accept_invite_with};
 use crate::invite_confirm::{confirm_method, pending_method};
 use crate::invite_create::{
@@ -19,6 +19,7 @@ use crate::invite_redeem::{InviteShared, invite_shared, revoke_redemptions, stor
 use crate::invite_renew::invite_renew_method;
 use crate::invites::{INVITE_DIR, bad, group_name};
 use crate::issue::Root;
+use crate::multiaddr::multiaddr_text;
 use crate::node::NodeSetup;
 use crate::rpc::CODE_UNREACHABLE;
 use crate::rpc::{
@@ -165,12 +166,23 @@ fn invites_create(x: &Ctx, c: &Call) -> Result<Value, CallError> {
         peer_id: &x.peer_id,
         app_key: &x.app_key,
     };
-    let (r, text) = create_invite(&host, &invite_candidates(&x.admin), &ic, now_s(), None)?;
-    Ok(Value::Map(vec![
+    let candidates = invite_candidates(&x.admin);
+    let (r, text) = create_invite(&host, &candidates, &ic, now_s(), None)?;
+    let mut res = vec![
         (t("id"), t(&r.id())),
         (t("text"), t(&text)),
         (t("expires"), int(r.expires)),
-    ]))
+    ];
+    let omitted: Vec<Value> = omitted_addrs(&text, &candidates)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|a| multiaddr_text(a).ok())
+        .map(|a| t(&a))
+        .collect();
+    if !omitted.is_empty() {
+        res.push((t("omitted"), Value::Array(omitted)));
+    }
+    Ok(Value::Map(res))
 }
 
 /// Reads `invites/<id>` for an admin method: 400 for a bad ID, 404 if missing; `None` for

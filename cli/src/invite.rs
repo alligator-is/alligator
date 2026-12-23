@@ -27,7 +27,7 @@ use alligator::invite::{
 };
 use alligator::invites::{InviteDial, accept_invite_with};
 use alligator::issue::{inspect_token, token_expiry};
-use alligator::multiaddr::{DialOptions, connect_addrs_with};
+use alligator::multiaddr::{DialOptions, connect_addrs_with, multiaddr_text};
 use alligator::node::{NodeSetup, held_dir, load_held, node_from_config, node_rpc_config};
 use alligator::roots::root_id_text;
 use alligator::rpc::{
@@ -179,6 +179,41 @@ async fn call(c: &RpcConn, m: &str, args: Vec<Value>) -> R<Value> {
 
 // ---------------------------------------------------------------------------- create
 
+/// The warning about addresses that did not fit into a new invitation (SPEC 11.1, PLANUNG RF19):
+/// what is missing, what that means and what helps, as message keys. None as long as the other
+/// node gets through with what is in it: over a relay, or directly if the node has no relay. An
+/// older node names no `omitted`.
+fn omitted_parts(inv: &Invite, omitted: &[String]) -> Option<[&'static str; 3]> {
+    let is_relay = |a: &str| a.contains("/alg-relay/");
+    let relay_in = inv
+        .addrs
+        .iter()
+        .any(|a| multiaddr_text(a).is_ok_and(|a| is_relay(&a)));
+    let relay = !relay_in && omitted.iter().any(|a| is_relay(a));
+    let none = inv.addrs.is_empty();
+    if omitted.is_empty() || !(relay || none) {
+        return None;
+    }
+    let device = inv.flags & INVITE_DEVICE != 0;
+    Some([
+        if relay {
+            "inviteOmittedRelay"
+        } else {
+            "inviteOmittedDirect"
+        },
+        if none {
+            "inviteOmittedNone"
+        } else {
+            "inviteOmittedRouter"
+        },
+        match (device, relay, inv.net.is_some()) {
+            (true, true, _) => "inviteOmittedDevice",
+            (false, _, true) => "inviteOmittedNet",
+            _ => "inviteOmittedShorter",
+        },
+    ])
+}
+
 fn create(a: &Args, io: &mut Io) -> R<()> {
     if a.positional.len() > 1 {
         return Err(fail("usageInvite", p!()));
@@ -229,8 +264,15 @@ fn create(a: &Args, io: &mut Io) -> R<()> {
             ),
         ));
         // accepting dials only the addresses of the invitation (SPEC 2)
-        if parse_invite(&text).is_ok_and(|i| i.addrs.is_empty()) {
-            io.err(&msg(io.lang, "inviteNoAddress", &p!()));
+        let omitted = texts_of(get(&r, "omitted"));
+        if let Ok(inv) = parse_invite(&text) {
+            if let Some([what, means, help]) = omitted_parts(&inv, &omitted) {
+                let part = |key| msg(io.lang, key, &p!());
+                let parts = p!("what" => part(what), "means" => part(means), "help" => part(help));
+                io.err(&msg(io.lang, "inviteOmitted", &parts));
+            } else if inv.addrs.is_empty() {
+                io.err(&msg(io.lang, "inviteNoAddress", &p!()));
+            }
         }
         if qr {
             print_qr(&text, a, io)?;
@@ -909,6 +951,64 @@ mod tests {
         assert_eq!(span(0), "0s");
         assert_eq!(flag_names(0), "-");
         assert_eq!(flag_names(1 | 2 | 8), "confirm,mutual");
+    }
+
+    #[test]
+    fn warns_only_when_an_address_is_missing_that_counts() {
+        const RELAY: &str = "/ip4/203.0.113.10/tcp/4100/alg-relay/bpeer";
+        const DIRECT: &str = "/ip4/203.0.113.5/tcp/4001";
+        let id = |seed| {
+            alligator::identity::create_identity(&[seed; 32], alligator::identity::Profile::Classic)
+                .unwrap()
+                .peer_id
+        };
+        let relay_in = format!(
+            "/ip4/203.0.113.10/tcp/4100/alg-relay/{}",
+            peer_id_text(&id(2))
+        );
+        let parts = |addrs: &[&str], flags: u64, net: bool, omitted: &[&str]| {
+            let inv = Invite {
+                peer_id: id(1),
+                addrs: addrs
+                    .iter()
+                    .map(|a| alligator::multiaddr::parse_multiaddr(a).unwrap())
+                    .collect(),
+                code: vec![0; 16],
+                expires: 1,
+                flags,
+                net: net.then(|| "test".to_string()),
+            };
+            let omitted: Vec<String> = omitted.iter().map(|a| a.to_string()).collect();
+            omitted_parts(&inv, &omitted)
+                .map(|p| p.map(|k| k.strip_prefix("inviteOmitted").unwrap()))
+        };
+        let device = INVITE_DEVICE | INVITE_MUTUAL;
+        // nothing omitted, also from an older node that names nothing
+        assert_eq!(parts(&[DIRECT], 0, true, &[]), None);
+        assert_eq!(parts(&[], 0, true, &[]), None);
+        // a relay is in it: a second one and the direct addresses may be missing
+        assert_eq!(parts(&[&relay_in], 0, false, &[RELAY, DIRECT]), None);
+        assert_eq!(parts(&[DIRECT], 0, false, &[DIRECT]), None);
+        assert_eq!(
+            parts(&[DIRECT], 0, true, &[RELAY]),
+            Some(["Relay", "Router", "Net"])
+        );
+        assert_eq!(
+            parts(&[], 0, true, &[RELAY, DIRECT]),
+            Some(["Relay", "None", "Net"])
+        );
+        assert_eq!(
+            parts(&[DIRECT], device, true, &[RELAY]),
+            Some(["Relay", "Router", "Device"])
+        );
+        assert_eq!(
+            parts(&[DIRECT], 0, false, &[RELAY]),
+            Some(["Relay", "Router", "Shorter"])
+        );
+        assert_eq!(
+            parts(&[], device, true, &[DIRECT]),
+            Some(["Direct", "None", "Shorter"])
+        );
     }
 
     #[test]

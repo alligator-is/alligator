@@ -1085,6 +1085,13 @@ export const DE: Record<string, string> = {
 	"wizard.toSign": "Token ausstellen",
 	// invitations ali1… (PLANUNG 68.6, step 4c.8)
 	"inv.noAddr": "Die Einladung enthält keine Adresse: Der Knoten kennt keine öffentliche. Das andere Gerät findet ihn dann nur im lokalen Netz (mDNS) oder über ein Relay. Für Knoten nur auf diesem Computer: „announce“ in node.json eintragen.",
+	"inv.omitted.relay": "Die Adresse des Relays passt nicht in die Einladung (höchstens 300 Zeichen).",
+	"inv.omitted.direct": "Die Adresse dieses Knotens passt nicht in die Einladung (höchstens 300 Zeichen).",
+	"inv.omitted.router": "Steht der Knoten hinter einem Router, erreicht ihn das andere Gerät damit nicht.",
+	"inv.omitted.none": "Damit enthält sie keine Adresse: Das andere Gerät findet den Knoten nur, wenn es ihn selbst entdeckt, zum Beispiel im lokalen Netz (mDNS).",
+	"inv.omitted.net": "Abhilfe: ohne „App-Key mitgeben“ neu einladen. Das andere Gerät bekommt den App-Key dann beim Anlegen seines Knotens (Knoten → „Neuer Knoten“) und nimmt danach an.",
+	"inv.omitted.device": "Eigene Geräte lassen sich über ein Relay noch nicht hinzufügen, weil der App-Key immer in der Einladung steht. Es geht nur, wenn das Gerät diesen Knoten direkt erreicht, zum Beispiel im selben LAN mit einer festen Adresse unter „announce“ in node.json.",
+	"inv.omitted.shorter": "Abhilfe: eine kürzere Adresse in node.json, zum Beispiel mit IPv4 statt mit einem Namen oder IPv6.",
 	"nodes.inviteNew": "Mit einer Einladung ali1… bekommt ein eigener Knoten Rechte im anderen Netz. Ohne eigenen Knoten legt „Einem Netz beitreten“ einen an.",
 	"nodes.isNewInvite": "Das ist eine Einladung ali1…: Sie nimmt ein eigener Knoten an.",
 	"access.manualTitle": "Berechtigung von Hand signieren",

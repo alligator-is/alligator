@@ -1085,6 +1085,13 @@ export const EN: Record<string, string> = {
 	"wizard.toSign": "Issue a token",
 	// invitations ali1… (PLANUNG 68.6, step 4c.8)
 	"inv.noAddr": "The invitation contains no address: the node knows no public one. The other device then finds it only in the local network (mDNS) or over a relay. For nodes only on this computer: put “announce” into node.json.",
+	"inv.omitted.relay": "The address of the relay does not fit into the invitation (at most 300 characters).",
+	"inv.omitted.direct": "The address of this node does not fit into the invitation (at most 300 characters).",
+	"inv.omitted.router": "If the node is behind a router, the other device cannot reach it with this invitation.",
+	"inv.omitted.none": "So it contains no address: the other device finds the node only if it discovers it by itself, for example in the local network (mDNS).",
+	"inv.omitted.net": "What helps: invite again without “Include the app key”. The other device then gets the app key when its node is created (Nodes → “New node”) and accepts afterwards.",
+	"inv.omitted.device": "Own devices cannot be added over a relay yet, because the app key is always in the invitation. It works only if the device reaches this node directly, for example in the same LAN with a fixed address under “announce” in node.json.",
+	"inv.omitted.shorter": "What helps: a shorter address in node.json, for example with IPv4 instead of a name or IPv6.",
 	"nodes.inviteNew": "With an invitation ali1… an own node gets rights in the other network. Without an own node, “Join a network” creates one.",
 	"nodes.isNewInvite": "This is an invitation ali1…: an own node accepts it.",
 	"access.manualTitle": "Sign a permission by hand",

@@ -72,7 +72,8 @@ export function createArg(form: InviteForm): Record<string, unknown> {
 }
 
 /** Result of `admin.invites.create`. */
-export type Created = { id: string, text: string, expires: number }
+/** `omitted`: addresses that did not fit into the text (since SPEC 0.127, older nodes name none). */
+export type Created = { id: string, text: string, expires: number, omitted?: string[] }
 
 /** The link of an invitation text (EL8). */
 export function inviteLink(text: string): string {
@@ -167,6 +168,22 @@ export type AcceptResult = { peer: string, root: string, ref: string, sas: strin
 export type InviteInspect = {
 	peer: string, profile: "pq" | "classic", addrs: string[], expires: number,
 	confirm: boolean, mutual: boolean, device: boolean, net: boolean, sas: string | null,
+}
+/**
+ * The warning about addresses that did not fit into a new invitation (SPEC 11.1, PLANUNG RF19), as
+ * text keys: what is missing, what that means, what helps. Empty as long as the other device gets
+ * through with what is in it: over a relay, or directly if the node has no relay.
+ */
+export function omittedWarning(omitted: string[] | undefined, inv: Pick<InviteInspect, "addrs" | "device" | "net">): string[] {
+	const isRelay = (a: string) => a.includes("/alg-relay/")
+	const relay = !inv.addrs.some(isRelay) && !!omitted?.some(isRelay)
+	const none = inv.addrs.length === 0
+	if (!omitted?.length || !(relay || none)) return []
+	return [
+		relay ? "inv.omitted.relay" : "inv.omitted.direct",
+		none ? "inv.omitted.none" : "inv.omitted.router",
+		inv.device ? (relay ? "inv.omitted.device" : "inv.omitted.shorter") : inv.net ? "inv.omitted.net" : "inv.omitted.shorter",
+	]
 }
 /** What the token from an invitation allows the node (Rust part, `held_info`). */
 export type HeldInfo = { root: string, groups: string[], expiresMs: number | null, anywhere: boolean }

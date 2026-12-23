@@ -401,6 +401,7 @@
 	"c914f17116be5ad2": "Contenido de una invitación: el ID de par y las direcciones del nodo que invita, el código de\nun solo uso, la caducidad, los bits de flags y opcionalmente el appKey (`net`).",
 	"656b0f9d13fba376": "Forma textual de una invitación; las reglas son las mismas que al leer, y el texto tiene como máximo MAX_INVITE_CHARS caracteres.",
 	"327833b22284fe96": "Toma las direcciones candidatas en su orden mientras la invitación no supere MAX_INVITE_CHARS;\ndevuelve el texto y las direcciones tomadas. Una invitación demasiado larga incluso sin\ndirecciones (por ejemplo a causa de net) es un error, nunca se recorta en silencio.",
+	"3feecdd05fa15af8": "Las direcciones candidatas que no están en el texto `text` de la invitación, en su orden.",
 	"8bc7a8afa7794efa": "Forma de enlace de una invitación para el comando y la app.",
 	"796e685c8232bd51": "Lee una invitación estrictamente, también desde un enlace: prefijo, base32 sin padding y con bits\nde relleno a cero, CBOR determinista, un ticket de exactamente ID de par y como máximo 16\nmultiaddrs válidas (sin static-ek), un código de 16 bytes, expires y flags hasta 2^53 − 1, net de\n1 a 256 bytes, como máximo 1024 bytes de CBOR. La caducidad no se comprueba aquí.",
 	"d3e89cf57d3d2860": "La única forma del código que conserva el nodo que invita: BLAKE2s-256(key = code, \"alligator/2 invite\").",

@@ -119,6 +119,16 @@ pub fn fit_invite(
     Ok((s, cur.addrs))
 }
 
+/// The candidate addresses that are not in the invite `text`, in their order (PLANUNG RF19).
+pub fn omitted_addrs(text: &str, candidates: &[Vec<u8>]) -> Result<Vec<Vec<u8>>, InviteError> {
+    let inv = parse_invite(text)?;
+    Ok(candidates
+        .iter()
+        .filter(|c| !inv.addrs.contains(c))
+        .cloned()
+        .collect())
+}
+
 /// Link form of an invite for the command and the app (EL8).
 pub fn invite_link(text: &str) -> String {
     format!("{INVITE_LINK_PREFIX}{text}")

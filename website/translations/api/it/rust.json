@@ -482,6 +482,7 @@
 	"71208a6fe54dbb97": "Invito non valido, oppure oltre `MAX_INVITE_CHARS` alla creazione.",
 	"d35473bfdec0249a": "Forma testuale di un invito; le regole sono le stesse della lettura, e il testo ha al massimo\n`MAX_INVITE_CHARS` caratteri.",
 	"78ea61d6c79c5468": "Prende gli indirizzi candidati nel loro ordine finché l'invito resta entro\n`MAX_INVITE_CHARS`; restituisce il testo e gli indirizzi presi. Un invito che è\ntroppo lungo anche senza indirizzi (ad esempio a causa di net) è un errore, mai troncato\nin silenzio.",
+	"3feecdd05fa15af8": "Gli indirizzi candidati che non sono nel testo `text` dell'invito, nel loro ordine.",
 	"8bc7a8afa7794efa": "Forma di link di un invito per il comando e l'app.",
 	"b7d34f8d61bf6d4e": "Legge un invito in modo rigoroso, anche da un link: prefisso, base32 senza padding\ne con bit di riempimento a zero, CBOR deterministico, un ticket formato esattamente da peer ID e al massimo 16\nmultiaddr validi (senza static-ek), un codice di 16 byte, expires e flags fino a 2^53 − 1,\nnet da 1 a 256 byte, al massimo 1024 byte di CBOR. La scadenza non viene verificata qui.",
 	"d8e95d6dd8d51b58": "L'unica forma del codice che il nodo invitante conserva:\nBLAKE2s-256(key = code, \"alligator/2 invite\").",

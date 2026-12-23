@@ -401,6 +401,7 @@
 	"c914f17116be5ad2": "Contenu d’une invitation : le peer ID et les adresses du nœud invitant, le code à usage unique,\nl’expiration, les bits de drapeaux et éventuellement l’appKey (`net`).",
 	"656b0f9d13fba376": "Forme textuelle d’une invitation ; les règles sont les mêmes que pour la lecture, et le texte compte au plus MAX_INVITE_CHARS caractères.",
 	"327833b22284fe96": "Prend les adresses candidates dans leur ordre tant que l’invitation reste dans la limite de\nMAX_INVITE_CHARS ; retourne le texte et les adresses retenues. Une invitation trop\nlongue même sans adresses (par exemple à cause de net) est une erreur, jamais tronquée en silence.",
+	"3feecdd05fa15af8": "Les adresses candidates qui ne figurent pas dans le texte `text` de l’invitation, dans leur ordre.",
 	"8bc7a8afa7794efa": "Forme de lien d’une invitation pour la commande et l’application.",
 	"796e685c8232bd51": "Lit strictement une invitation, aussi depuis un lien : préfixe, base32 sans remplissage et\navec des bits de remplissage nuls, CBOR déterministe, un ticket composé exactement d’un peer ID et d’au plus 16\nmultiaddrs valides (pas de static-ek), un code de 16 octets, expires et flags jusqu’à 2^53 − 1, net de 1 à\n256 octets, au plus 1024 octets de CBOR. L’expiration n’est pas vérifiée ici.",
 	"d3e89cf57d3d2860": "La seule forme du code que le nœud invitant conserve : BLAKE2s-256(key = code, \"alligator/2 invite\").",

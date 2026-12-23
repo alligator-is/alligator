@@ -895,6 +895,7 @@ async fn invites_at_a() {
     assert_eq!(inv.addrs.len(), 1);
     assert_eq!(invite_id(&inv.code), id);
     assert_eq!(get(&res, "expires"), &Value::Int(inv.expires as i128));
+    assert_eq!(omitted(&res), None, "every address is in it");
     // The record contains no code, only its hash
     let rec = std::fs::read(dir.0.join("invites").join(&id)).unwrap();
     assert!(!contains(&rec, &inv.code) && contains(&rec, &invite_code_hash(&inv.code)));
@@ -1033,4 +1034,105 @@ async fn invites_off() {
     assert_eq!(must(&admin, "admin.invites.ls", vec![]).await, arr(vec![]));
     assert!(!dir.0.join("invites").exists());
     n.task.abort();
+}
+
+/// The `omitted` of `admin.invites.create`, if it is there.
+fn omitted(res: &Value) -> Option<Vec<String>> {
+    let Value::Map(m) = res else { panic!() };
+    let v = m.iter().find(|(k, _)| *k == t("omitted"))?;
+    let Value::Array(a) = &v.1 else { panic!() };
+    Some(a.iter().map(|x| text_of(x).to_string()).collect())
+}
+
+fn text_of(v: &Value) -> &str {
+    match v {
+        Value::Text(s) => s,
+        _ => panic!("not a text"),
+    }
+}
+
+/// An invitation names the addresses that do not fit (RF19). The methods belong to a node of
+/// the profile; the connection to them is a plain one without access.
+#[tokio::test]
+async fn invite_names_omitted_addresses() {
+    let direct = "/ip4/203.0.113.5/tcp/4001";
+    for (name, profile) in [("classic", Profile::Classic), ("pq", Profile::Pq)] {
+        let dir = node_dir(&format!("omitted-{name}"), "", None);
+        std::fs::write(
+            dir.0.join("node.json"),
+            format!(
+                r#"{{"v": 1, "seed": "node.seed", "appKey": "alligator-test", "profile": "{name}", "invite": {{"groups": ["chat"]}}}}"#
+            ),
+        )
+        .unwrap();
+        let cfg = load_node_config(&dir.0.join("node.json")).unwrap();
+        let n = Arc::new(node_from_config(&cfg, now_ms()).unwrap());
+        let admin = create_admin(n.identity.peer_id.clone(), profile, 0, None);
+        let relay = format!(
+            "/ip4/203.0.113.10/tcp/4100/alg-relay/{}",
+            peer_id_text(&create_identity(&[8; 32], profile).unwrap().peer_id)
+        );
+        let ma = |a: &str| parse_multiaddr(a).unwrap();
+        *admin.relays.lock().unwrap() = vec![(relay.clone(), true)];
+        *admin.reach.lock().unwrap() = ("private", vec![ma(direct), ma(&relay)]);
+
+        let svc = create_service(admin_invite_methods(&n, &admin, ADMIN_INVITE_IDS, None)).unwrap();
+        let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = ln.local_addr().unwrap().to_string();
+        let hs = |seed: &'static [u8; 32], remote: Option<&'static PeerId>| HandshakeConfig {
+            profile: Profile::Classic,
+            app_key: "test",
+            seed,
+            remote,
+            ephemeral: None,
+            keys: None,
+            kem_random: None,
+        };
+        let cfg = NodeConfig {
+            handshake: hs(&S5, None),
+            accept: AcceptOptions {
+                timeout: Duration::from_secs(10),
+                failure_delay: Duration::ZERO,
+            },
+            hello: Hello::default(),
+            limits: n.limits,
+            rpc: Arc::new(RpcConfig::default),
+            on_conn: None,
+        };
+        let task = tokio::spawn(serve_listener(ln, svc.clone(), cfg));
+        let server: &'static PeerId = Box::leak(Box::new(id(&S5)));
+        let sc = connect_hello(&addr, &hs(&S1, Some(server)), &Hello::default())
+            .await
+            .unwrap();
+        let c = serve_rpc(sc, None, RpcConfig::default());
+        let made = async |option: Option<&str>| {
+            let mut arg = vec![("groups", arr(vec![t("chat")]))];
+            arg.extend(option.map(|o| (o, Value::Bool(true))));
+            let res = must(&c, "admin.invites.create", vec![map(arg)]).await;
+            let inv = parse_invite(text_of(get(&res, "text"))).unwrap();
+            let addrs: Vec<String> = inv
+                .addrs
+                .iter()
+                .map(|a| multiaddr_text(a).unwrap())
+                .collect();
+            (addrs, omitted(&res))
+        };
+        let v = |a: &[&str]| a.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        if profile == Profile::Pq {
+            // with the app key there is no room for the relay, without it only for the relay
+            assert_eq!(made(None).await, (v(&[&relay]), Some(v(&[direct]))));
+            for option in ["net", "device"] {
+                let want = (v(&[direct]), Some(v(&[&relay])));
+                assert_eq!(made(Some(option)).await, want, "{option}");
+            }
+        } else {
+            for option in [None, Some("net"), Some("device")] {
+                assert_eq!(made(option).await, (v(&[&relay, direct]), None));
+            }
+        }
+        admin.relays.lock().unwrap().clear();
+        *admin.reach.lock().unwrap() = ("public", vec![ma(direct)]);
+        assert_eq!(made(Some("net")).await, (v(&[direct]), None));
+        task.abort();
+    }
 }

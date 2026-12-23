@@ -401,6 +401,7 @@
 	"c914f17116be5ad2": "Inhalt eines Invite: Peer-ID und Adressen des einladenden Knotens, der Einmalcode, der\nAblauf, die Flag-Bits und optional der appKey (`net`).",
 	"656b0f9d13fba376": "Textform eines Invite; die Regeln sind dieselben wie beim Lesen, und der Text hat höchstens MAX_INVITE_CHARS Zeichen.",
 	"327833b22284fe96": "Nimmt die Kandidatenadressen in ihrer Reihenfolge, solange der Invite innerhalb von\nMAX_INVITE_CHARS bleibt; liefert den Text und die genommenen Adressen. Ein Invite, der auch\nohne Adressen zu lang ist (zum Beispiel wegen net), ist ein Fehler, nie stillschweigend\ngekürzt.",
+	"3feecdd05fa15af8": "Die Kandidaten-Adressen, die nicht im Einladungstext `text` stehen, in ihrer Reihenfolge.",
 	"8bc7a8afa7794efa": "Linkform eines Invite für den Befehl und die App.",
 	"796e685c8232bd51": "Liest einen Invite streng, auch aus einem Link: Präfix, base32 ohne Padding und mit\nNull-Füllbits, deterministisches CBOR, ein Ticket aus genau Peer-ID und höchstens 16\ngültigen Multiaddrs (kein static-ek), ein Code von 16 Byte, expires und flags bis 2^53 − 1,\nnet 1 bis 256 Byte, höchstens 1024 Byte CBOR. Der Ablauf wird hier nicht geprüft.",
 	"d3e89cf57d3d2860": "Die einzige Form des Codes, die der einladende Knoten behält: BLAKE2s-256(key = code, \"alligator/2 invite\").",

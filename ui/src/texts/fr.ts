@@ -1085,6 +1085,13 @@ export const FR: Record<string, string> = {
 	"wizard.toSign": "Émettre un jeton",
 	// invitations ali1… (PLANUNG 68.6, step 4c.8)
 	"inv.noAddr": "L'invitation ne contient aucune adresse : le nœud n'en connaît aucune publique. L'autre appareil ne le trouve alors que dans le réseau local (mDNS) ou via un relais. Pour les nœuds uniquement sur cet ordinateur : ajoutez « announce » dans node.json.",
+	"inv.omitted.relay": "L'adresse du relais ne tient pas dans l'invitation (300 caractères au plus).",
+	"inv.omitted.direct": "L'adresse de ce nœud ne tient pas dans l'invitation (300 caractères au plus).",
+	"inv.omitted.router": "Si le nœud est derrière un routeur, l'autre appareil ne peut pas l'atteindre avec cette invitation.",
+	"inv.omitted.none": "Elle ne contient donc aucune adresse : l'autre appareil ne trouve le nœud que s'il le découvre lui-même, par exemple dans le réseau local (mDNS).",
+	"inv.omitted.net": "Solution : invitez de nouveau sans « Inclure la clé d'application ». L'autre appareil reçoit alors la clé à la création de son nœud (Nœuds → « Nouveau nœud »), puis accepte.",
+	"inv.omitted.device": "Vos propres appareils ne peuvent pas encore être ajoutés via un relais, car la clé d'application est toujours dans l'invitation. Cela ne marche que si l'appareil atteint ce nœud directement, par exemple dans le même réseau local avec une adresse fixe sous « announce » dans node.json.",
+	"inv.omitted.shorter": "Solution : une adresse plus courte dans node.json, par exemple avec IPv4 au lieu d'un nom ou d'IPv6.",
 	"nodes.inviteNew": "Avec une invitation ali1…, un nœud à vous obtient des droits dans l'autre réseau. Sans nœud à vous, « Rejoindre un réseau » en crée un.",
 	"nodes.isNewInvite": "Ceci est une invitation ali1… : un nœud à vous l'accepte.",
 	"access.manualTitle": "Signer une autorisation à la main",
