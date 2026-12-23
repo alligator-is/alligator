@@ -59,11 +59,19 @@ pub enum ManifestError {
     Hash,
     /// A schema in the description of a method is broken (7.2): method and error.
     Schema(String),
+    /// Own methods break SPEC 7, e.g. two with the same name or ID: which and why.
+    Methods(String),
 }
 
 impl std::fmt::Display for ManifestError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            ManifestError::Invalid => write!(f, "invalid manifest"),
+            ManifestError::Hash => write!(f, "manifest-hash does not match"),
+            ManifestError::Schema(s) | ManifestError::Methods(s) => {
+                write!(f, "invalid manifest: {s}")
+            }
+        }
     }
 }
 
@@ -77,27 +85,44 @@ pub struct Method {
     pub kind: u8,
 }
 
-fn check_methods(methods: &[Method]) -> Result<(), ManifestError> {
+/// What breaks SPEC 7 in these methods, with their names; `None`: nothing.
+fn methods_fault(methods: &[Method]) -> Option<String> {
     let mut names = HashSet::new();
-    let mut ids = HashSet::new();
-    for m in methods {
-        if m.name.is_empty()
-            || m.name.starts_with('$')
-            || !(FIRST_APP_METHOD_ID..=MAX_FRAME_UINT).contains(&m.id)
-            || is_protocol_id(m.id)
-            || m.kind > KIND_NOTIFY
-            || !names.insert(m.name.as_str())
-            || !ids.insert(m.id)
-        {
-            return Err(ManifestError::Invalid);
+    let mut ids = HashMap::new();
+    for Method { name, id, kind } in methods {
+        if name.is_empty() || name.starts_with('$') {
+            return Some(format!(
+                "method name {name:?}: not empty and without $ in front"
+            ));
+        }
+        if !names.insert(name.as_str()) {
+            return Some(format!(
+                "two methods are called {name:?}; every name may be used once"
+            ));
+        }
+        if is_protocol_id(*id) || *id > MAX_FRAME_UINT {
+            return Some(format!(
+                "method {name:?}: ID {id} is not allowed; use {FIRST_APP_METHOD_ID} or higher"
+            ));
+        }
+        if let Some(other) = ids.insert(*id, name.as_str()) {
+            return Some(format!(
+                "methods {other:?} and {name:?} have the same ID {id}; every ID may be used once"
+            ));
+        }
+        if *kind > KIND_NOTIFY {
+            return Some(format!("method {name:?}: unknown kind {kind}"));
         }
     }
-    Ok(())
+    None
 }
 
-/// Checks the methods, sorts them by name (bytewise UTF-8) and encodes them canonically.
+/// Checks the methods, sorts them by name (bytewise UTF-8) and encodes them canonically; the
+/// error names the methods.
 pub fn encode_manifest(methods: &[Method]) -> Result<Vec<u8>, ManifestError> {
-    check_methods(methods)?;
+    if let Some(fault) = methods_fault(methods) {
+        return Err(ManifestError::Methods(fault));
+    }
     let mut sorted = methods.to_vec();
     sorted.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
     let v = Value::Array(
@@ -142,7 +167,9 @@ pub fn decode_manifest(b: &[u8]) -> Result<Vec<Method>, ManifestError> {
             kind: *kind as u8,
         });
     }
-    check_methods(&out)?;
+    if methods_fault(&out).is_some() {
+        return Err(ManifestError::Invalid);
+    }
     Ok(out)
 }
 

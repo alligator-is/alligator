@@ -39,26 +39,27 @@ export function compareNames(a: string, b: string): number {
 	return x.length - y.length;
 }
 
-function checkMethods(methods: Method[]): void {
+/** What breaks SPEC 7 in these methods, with their names; `undefined`: nothing. */
+function methodsFault(methods: Method[]): string | undefined {
 	const names = new Set<string>();
-	const ids = new Set<number>();
-	for (const m of methods) {
-		if (
-			typeof m.name !== "string" || m.name === "" || m.name.startsWith("$") || !m.name.isWellFormed() ||
-			!Number.isSafeInteger(m.id) || isProtocolId(m.id) ||
-			!Number.isInteger(m.kind) || m.kind < 0 || m.kind > KIND.notify ||
-			names.has(m.name) || ids.has(m.id)
-		) {
-			throw manifestError();
-		}
-		names.add(m.name);
-		ids.add(m.id);
+	const ids = new Map<number, string>();
+	for (const { name, id, kind } of methods) {
+		if (typeof name !== "string" || name === "" || name.startsWith("$") || !name.isWellFormed()) return `method name ${JSON.stringify(name)}: not empty and without $ in front`;
+		if (names.has(name)) return `two methods are called "${name}"; every name may be used once`;
+		if (!Number.isSafeInteger(id) || isProtocolId(id)) return `method "${name}": ID ${id} is not allowed; use ${FIRST_APP_METHOD_ID} or higher`;
+		const other = ids.get(id);
+		if (other !== undefined) return `methods "${other}" and "${name}" have the same ID ${id}; every ID may be used once`;
+		if (!Number.isInteger(kind) || kind < 0 || kind > KIND.notify) return `method "${name}": unknown kind ${kind}`;
+		names.add(name);
+		ids.set(id, name);
 	}
+	return undefined;
 }
 
-/** Checks the methods, sorts them by name and encodes them canonically. */
+/** Checks the methods, sorts them by name and encodes them canonically; the error names the methods. */
 export function encodeManifest(methods: Method[]): Uint8Array {
-	checkMethods(methods);
+	const fault = methodsFault(methods);
+	if (fault) throw alligatorError("manifest", `invalid manifest: ${fault}`);
 	const sorted = [...methods].sort((a, b) => compareNames(a.name, b.name));
 	return encodeValue(sorted.map((m) => [m.name, m.id, m.kind]));
 }
@@ -81,7 +82,7 @@ export function decodeManifest(b: Uint8Array): Method[] {
 		if (prev && compareNames(prev.name, name) >= 0) throw manifestError();
 		out.push({ name, id, kind });
 	}
-	checkMethods(out);
+	if (methodsFault(out)) throw manifestError();
 	return out;
 }
 

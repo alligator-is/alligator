@@ -91,7 +91,7 @@ func NewService(methods []ServiceMethod) (*Service, error) {
 		ok := ((m.Kind == KindCall || m.Kind == KindNotify) && m.Handler != nil && m.Stream == nil) ||
 			(m.Kind >= KindInput && m.Kind <= KindDuplex && m.Stream != nil && m.Handler == nil)
 		if !ok {
-			return nil, ErrManifest
+			return nil, fmt.Errorf("%w: method %s: handler does not match kind %d", ErrManifest, m.Name, m.Kind)
 		}
 		// check schemas already on creation (7.2): a broken schema would make every call fail
 		if m.Describe != nil {

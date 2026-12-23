@@ -72,6 +72,41 @@ fn manifest_vectors() {
     assert_eq!(find_method(&[], "echo"), None);
 }
 
+/// The error for own methods names them.
+#[test]
+fn faults_of_own_methods() {
+    let text = |ms: &[(&str, u64)]| {
+        let ms: Vec<Method> = (ms.iter())
+            .map(|(name, id)| Method {
+                name: (*name).into(),
+                id: *id,
+                kind: 0,
+            })
+            .collect();
+        encode_manifest(&ms).unwrap_err().to_string()
+    };
+    for (ms, want) in [
+        (
+            &[("a.x", 8), ("a.y", 8)][..],
+            r#"methods "a.x" and "a.y" have the same ID 8; every ID may be used once"#,
+        ),
+        (
+            &[("a.x", 8), ("a.x", 9)],
+            r#"two methods are called "a.x"; every name may be used once"#,
+        ),
+        (
+            &[("a.x", 3)],
+            r#"method "a.x": ID 3 is not allowed; use 8 or higher"#,
+        ),
+        (
+            &[("$x", 8)],
+            r#"method name "$x": not empty and without $ in front"#,
+        ),
+    ] {
+        assert_eq!(text(ms), format!("invalid manifest: {want}"));
+    }
+}
+
 #[test]
 fn cache_with_lru() {
     let mut c = create_manifest_cache(2);

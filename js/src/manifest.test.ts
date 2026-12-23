@@ -24,6 +24,22 @@ test("manifest vectors", () => {
 	assert.equal(findMethod([], "echo"), undefined);
 });
 
+test("the error for own methods names them", () => {
+	const text = (...m: [string, number][]) => {
+		try {
+			encodeManifest(m.map(([name, id]) => ({ name, id, kind: 0 })));
+		} catch (e) {
+			return (e as Error).message;
+		}
+		return undefined;
+	};
+	assert.equal(text(["a.x", 8], ["a.y", 8]), 'invalid manifest: methods "a.x" and "a.y" have the same ID 8; every ID may be used once');
+	assert.equal(text(["a.x", 8], ["a.x", 9]), 'invalid manifest: two methods are called "a.x"; every name may be used once');
+	assert.equal(text(["a.x", 3]), 'invalid manifest: method "a.x": ID 3 is not allowed; use 8 or higher');
+	assert.equal(text(["$x", 8]), 'invalid manifest: method name "$x": not empty and without $ in front');
+	assert.equal(text(["a.x", 8], ["b.x", 9]), undefined);
+});
+
 test("manifest cache with LRU", () => {
 	const c = createManifestCache(2);
 	const a = createIdentity(new Uint8Array(32).fill(1), "classic").peerId;

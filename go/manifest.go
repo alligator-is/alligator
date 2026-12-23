@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"sort"
 	"sync"
 	"unicode/utf8"
@@ -67,24 +68,36 @@ type Method struct {
 	Kind uint8
 }
 
-func checkMethods(methods []Method) error {
+// methodsFault says what breaks SPEC 7 in these methods, with their names; "": nothing.
+func methodsFault(methods []Method) string {
 	names := map[string]bool{}
-	ids := map[uint64]bool{}
+	ids := map[uint64]string{}
 	for _, m := range methods {
-		if m.Name == "" || m.Name[0] == '$' || !utf8.ValidString(m.Name) ||
-			IsProtocolID(m.ID) || m.ID > MaxFrameUint || m.Kind > KindNotify ||
-			names[m.Name] || ids[m.ID] {
-			return ErrManifest
+		if m.Name == "" || m.Name[0] == '$' || !utf8.ValidString(m.Name) {
+			return fmt.Sprintf("method name %q: not empty and without $ in front", m.Name)
 		}
-		names[m.Name], ids[m.ID] = true, true
+		if names[m.Name] {
+			return fmt.Sprintf("two methods are called %q; every name may be used once", m.Name)
+		}
+		if IsProtocolID(m.ID) || m.ID > MaxFrameUint {
+			return fmt.Sprintf("method %q: ID %d is not allowed; use %d or higher", m.Name, m.ID, FirstAppMethodID)
+		}
+		if other, ok := ids[m.ID]; ok {
+			return fmt.Sprintf("methods %q and %q have the same ID %d; every ID may be used once", other, m.Name, m.ID)
+		}
+		if m.Kind > KindNotify {
+			return fmt.Sprintf("method %q: unknown kind %d", m.Name, m.Kind)
+		}
+		names[m.Name], ids[m.ID] = true, m.Name
 	}
-	return nil
+	return ""
 }
 
-// EncodeManifest checks the methods, sorts them by name and encodes them canonically.
+// EncodeManifest checks the methods, sorts them by name and encodes them canonically; the
+// error names the methods.
 func EncodeManifest(methods []Method) ([]byte, error) {
-	if err := checkMethods(methods); err != nil {
-		return nil, err
+	if fault := methodsFault(methods); fault != "" {
+		return nil, fmt.Errorf("%w: %s", ErrManifest, fault)
 	}
 	sorted := append([]Method{}, methods...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name }) // Go compares bytewise
@@ -123,8 +136,8 @@ func DecodeManifest(b []byte) ([]Method, error) {
 		}
 		out = append(out, Method{name, id, uint8(kind)})
 	}
-	if err := checkMethods(out); err != nil {
-		return nil, err
+	if methodsFault(out) != "" {
+		return nil, ErrManifest
 	}
 	return out, nil
 }

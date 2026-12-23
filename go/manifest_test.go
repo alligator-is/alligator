@@ -93,6 +93,24 @@ func TestManifestVectors(t *testing.T) {
 	}
 }
 
+// The error for own methods names them.
+func TestManifestFaults(t *testing.T) {
+	for _, c := range []struct {
+		ms   []Method
+		want string
+	}{
+		{[]Method{{"a.x", 8, 0}, {"a.y", 8, 0}}, `: methods "a.x" and "a.y" have the same ID 8; every ID may be used once`},
+		{[]Method{{"a.x", 8, 0}, {"a.x", 9, 0}}, `: two methods are called "a.x"; every name may be used once`},
+		{[]Method{{"a.x", 3, 0}}, `: method "a.x": ID 3 is not allowed; use 8 or higher`},
+		{[]Method{{"$x", 8, 0}}, `: method name "$x": not empty and without $ in front`},
+	} {
+		_, err := EncodeManifest(c.ms)
+		if !errors.Is(err, ErrManifest) || err.Error() != ErrManifest.Error()+c.want {
+			t.Errorf("got %v, want %s", err, c.want)
+		}
+	}
+}
+
 func TestManifestCacheLRU(t *testing.T) {
 	c := NewManifestCache(2)
 	a, b := mustID(t, seedOf(1)).PeerID, mustID(t, seedOf(2)).PeerID

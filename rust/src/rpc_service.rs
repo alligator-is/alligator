@@ -204,7 +204,10 @@ pub fn create_service(
         if let Handler::Stream(k, _) = m.handler
             && !(KIND_INPUT..=KIND_DUPLEX).contains(&k)
         {
-            return Err(crate::manifest::ManifestError::Invalid);
+            return Err(crate::manifest::ManifestError::Methods(format!(
+                "method {:?}: handler does not match kind {k}",
+                m.name
+            )));
         }
         ms.push(Method {
             name: m.name.clone(),
