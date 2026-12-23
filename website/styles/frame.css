@@ -88,6 +88,31 @@
 		order: 1;
 		margin-left: auto;
 	}
+
+	.repo-link {
+		order: 1;
+	}
+}
+
+/* GitHub: an icon right of the language, closer to it than the bar's gap. */
+.repo-link {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 2.1rem;
+	height: 2.1rem;
+	margin-left: -0.9rem;
+	color: var(--muted);
+	border-radius: var(--radius);
+}
+
+.repo-link:hover {
+	color: var(--strong);
+	background: var(--raised-hover);
+}
+
+.repo-link svg {
+	display: block;
 }
 
 @media (max-width: 40em) {

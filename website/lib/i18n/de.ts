@@ -1,7 +1,7 @@
 import type { Dict } from "./en"
 
 export const de: Dict = {
-	nav: { start: "Erste Schritte", spec: "Spezifikation", api: "API", examples: "Beispiele", app: "App", downloads: "Downloads", main: "Hauptmenü", language: "Sprache" },
+	nav: { start: "Erste Schritte", spec: "Spezifikation", api: "API", examples: "Beispiele", app: "App", downloads: "Downloads", main: "Hauptmenü", language: "Sprache", repo: "Quellcode auf GitHub" },
 	skip: "Zum Inhalt springen",
 	preview: "Vorschau: Diese Website ist noch nicht veröffentlicht.",
 	code: { copy: "Kopieren", copied: "Kopiert" },

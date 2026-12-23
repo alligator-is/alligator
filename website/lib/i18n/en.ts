@@ -1,6 +1,6 @@
 /** English texts of the site; the other languages have the same keys (type `Dict`). */
 export const en = {
-	nav: { start: "Get started", spec: "Specification", api: "API", examples: "Examples", app: "App", downloads: "Downloads", main: "Main", language: "Language" },
+	nav: { start: "Get started", spec: "Specification", api: "API", examples: "Examples", app: "App", downloads: "Downloads", main: "Main", language: "Language", repo: "Source code on GitHub" },
 	skip: "Skip to content",
 	preview: "Preview: this site is not published yet.",
 	code: { copy: "Copy", copied: "Copied" },
