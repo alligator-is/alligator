@@ -43,8 +43,8 @@ fn run(cwd: &Path, lang: &str, args: &[&str]) -> (i32, String, String) {
     (o.status.code().unwrap_or(-1), s(&o.stdout), s(&o.stderr))
 }
 
-/// Starts a new node with these settings; returns its peer ID.
-fn start(dir: &Path, name: &str, settings: J) -> (Running, String) {
+/// Creates a node with these settings.
+fn create(dir: &Path, name: &str, settings: J) {
     let init = ["node", "init", "--app-key", "test", "--dir", name];
     let (code, _, err) = run(dir, "en", &init);
     assert_eq!(code, 0, "{err}");
@@ -55,6 +55,15 @@ fn start(dir: &Path, name: &str, settings: J) -> (Running, String) {
         j[k] = v.clone();
     }
     std::fs::write(&file, j.to_string()).unwrap();
+}
+
+/// Starts a new node with these settings; returns its peer ID.
+fn start(dir: &Path, name: &str, settings: J) -> (Running, String) {
+    create(dir, name, settings);
+    launch(dir, name)
+}
+
+fn launch(dir: &Path, name: &str) -> (Running, String) {
     let mut child = command(dir, "en", &["run", name])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -81,12 +90,27 @@ fn free_port() -> u16 {
     }
 }
 
-#[test]
-fn lookup_and_status() {
+fn temp_dir() -> Dir {
     let mut b = [0u8; 4];
     getrandom::fill(&mut b).unwrap();
     let d = Dir(std::env::temp_dir().join(format!("al-dht-{}", hex::encode(b))));
     std::fs::create_dir_all(&d.0).unwrap();
+    d
+}
+
+/// The lines about the DHT in `node status`.
+fn status(dir: &Path, lang: &str, at: &str) -> Vec<String> {
+    let (code, out, err) = run(dir, lang, &["node", "status", "--node", at]);
+    assert_eq!(code, 0, "{err}");
+    let lines = out.lines().skip_while(|l| !l.starts_with("dht "));
+    let lines = lines.take_while(|l| l.starts_with("dht ") || l.starts_with(' '));
+    let words = |l: &str| l.trim_start_matches("dht").trim().to_string();
+    lines.map(words).collect()
+}
+
+#[test]
+fn lookup_and_status() {
+    let d = temp_dir();
     let dir = d.0.as_path();
     let port = free_port();
     let listen = format!("/ip4/127.0.0.1/tcp/{port}");
@@ -116,15 +140,7 @@ fn lookup_and_status() {
     assert_eq!((code, out.as_str()), (1, ""));
     assert!(err.contains("in der DHT nicht gefunden"), "{err}");
 
-    let status = |lang, at: &str| {
-        let (code, out, err) = run(dir, lang, &["node", "status", "--node", at]);
-        assert_eq!(code, 0, "{err}");
-        let lines = out.lines().skip_while(|l| !l.starts_with("dht "));
-        let lines = lines.take_while(|l| l.starts_with("dht ") || l.starts_with(' '));
-        let words = |l: &str| l.trim_start_matches("dht").trim().to_string();
-        lines.map(words).collect::<Vec<_>>()
-    };
-    let of_b = status("en", "b");
+    let of_b = status(dir, "en", "b");
     assert_eq!(
         of_b,
         [
@@ -132,7 +148,7 @@ fn lookup_and_status() {
             "servers with the own entry: 1"
         ]
     );
-    let of_a = status("de", "a");
+    let of_a = status(dir, "de", "a");
     assert_eq!(
         of_a[..2],
         [
@@ -152,4 +168,67 @@ fn lookup_and_status() {
     let (code, _, err) = lookup("en", "c", &a);
     assert_eq!(code, 1);
     assert!(err.contains("the DHT is off on this node"), "{err}");
+}
+
+/// `"dht.verify"` with tokens as a user makes them; one node has none (SPEC 2.3).
+#[test]
+fn status_with_verify() {
+    let d = temp_dir();
+    let dir = d.0.as_path();
+    let ok = |args: &[&str]| {
+        let (code, out, err) = run(dir, "en", args);
+        assert_eq!(code, 0, "{args:?}: {err}");
+        out
+    };
+    ok(&["root", "init", "--file", "net.root"]);
+    let root = std::fs::read_to_string(dir.join("net.root.id")).unwrap();
+    let port = free_port();
+    let settings = |port: u16, bootstrap: &[String]| {
+        json!({ "listen": [format!("/ip4/127.0.0.1/tcp/{port}")], "roots": [root.trim()],
+            "limits": { "datalogTimeMs": 1000 },
+            "dht": { "mode": "server", "verify": true, "bootstrap": bootstrap } })
+    };
+    let first = [format!("/ip4/127.0.0.1/udp/{port}")];
+    create(dir, "a", settings(port, &[]));
+    create(dir, "b", settings(free_port(), &first));
+    create(dir, "c", settings(free_port(), &first));
+    for name in ["a", "b"] {
+        let node = dir.join(name).join("node.json");
+        let ticket = ok(&["ticket", "create", node.to_str().unwrap()]);
+        let file = format!("{name}.token");
+        ok(&[
+            "token",
+            "issue",
+            ticket.trim(),
+            "--prefix",
+            "node.dht.",
+            "--file",
+            "net.root",
+            "--out",
+            &file,
+        ]);
+        let text = std::fs::read_to_string(dir.join(file)).unwrap();
+        let token = alligator::parse_token_text(text.trim()).unwrap();
+        alligator::save_held(&alligator::held_dir(&node), &token).unwrap();
+    }
+    let _nodes = ["a", "b", "c"].map(|name| launch(dir, name));
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let (a, b) = (status(dir, "de", "a"), status(dir, "en", "b"));
+        if a[0] == "Server, verbunden, geprüfte Kontakte: 1"
+            && b[0] == "server, connected, verified contacts: 1"
+        {
+            break;
+        }
+        assert!(Instant::now() < end, "{a:?} {b:?}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    loop {
+        let c = status(dir, "en", "c");
+        if c[0].starts_with("server, alone: no other server answers and shows a token") {
+            break;
+        }
+        assert!(Instant::now() < end, "{c:?}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }

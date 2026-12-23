@@ -481,12 +481,17 @@ fn dht_lines(lang: crate::i18n::Lang, e: &Value) -> Vec<String> {
     };
     let server = word("mode") == "server";
     let mode = msg(lang, if server { "dhtServer" } else { "dhtClient" }, &p!());
-    let state = match word("state") {
-        "ready" => "dhtReady",
-        "alone" => "dhtAlone",
+    // with "dht.verify" the number of verified contacts, else null (2.3)
+    let verify = matches!(get(e, "verified"), Some(Value::Int(_)));
+    let state = match (word("state"), verify) {
+        ("ready", true) => "dhtReadyVerify",
+        ("ready", false) => "dhtReady",
+        ("alone", true) => "dhtAloneVerify",
+        ("alone", false) => "dhtAlone",
         _ => "dhtStarting",
     };
-    let state = msg(lang, state, &p!("contacts" => number("contacts")));
+    let n = p!("contacts" => number("contacts"), "verified" => number("verified"));
+    let state = msg(lang, state, &n);
     let mut out = vec![
         format!("{mode}, {state}"),
         msg(lang, "dhtPublished", &p!("n" => number("published"))),
