@@ -155,10 +155,14 @@ async fn eleven_nodes_find_each_other() {
     }
     lookups.join_all().await;
     assert_eq!(find(&first, 12).await, "none");
-    let s = dht_run_status(&all[10]);
+    let client = &all[10];
+    let knows = || async { dht_run_status(client).service.contacts == 8 };
+    until("a client knows all servers", knows).await;
+    let s = dht_run_status(client);
     let d = s.service;
-    let got = (d.server, d.stored, d.inbound, d.contacts, s.published);
-    assert_eq!(got, (false, 0, 0, 8, 8), "a client");
+    assert_eq!((d.server, d.stored, d.inbound), (false, 0, 0), "a client");
+    // it may have published before it knew all of them
+    assert!((1..=8).contains(&s.published), "{}", s.published);
     all.iter().for_each(|r| close_dht_run(r));
 }
 

@@ -57,9 +57,12 @@ test("servers and clients find each other only with the peer ID", async (t) => {
 	await until("all have published", () => all.every((r) => dhtRunStatus(r).state === "ready" && r.published > 0));
 	for (const [i, r] of all.entries()) for (const n of [1, ((i + 4) % 11) + 1, 11]) assert.equal(await find(r, n), `/ip4/192.0.2.${n}/tcp/4100`, `peer ${n}`);
 	assert.equal(await find(first, 12), "none");
-	const s = dhtRunStatus(more[9]!);
+	const client = more[9]!;
+	await until("a client knows all servers", () => dhtRunStatus(client).contacts === 8);
+	const s = dhtRunStatus(client);
 	assert.deepEqual([s.mode, s.stored, s.inbound], ["client", 0, 0]);
-	assert.deepEqual([s.contacts, s.published], [8, 8], "contacts and servers that took the entry");
+	// it may have published before it knew all of them
+	assert.ok(s.published >= 1 && s.published <= 8, `servers that took the entry: ${s.published}`);
 });
 
 test("one server is enough: it keeps its own entry and reads its own store", async (t) => {

@@ -109,8 +109,10 @@ func TestDHTFindEachOther(t *testing.T) {
 	}
 	wg.Wait()
 	wantEqual(t, "unknown peer", dhtFindText(t, all[0], 12), "none")
+	dhtUntil(t, "a client knows all servers", func() bool { return DHTRunStatusOf(all[10]).Contacts == 8 })
 	s := DHTRunStatusOf(all[10])
-	if s.Server || s.Stored != 0 || s.Inbound != 0 || s.Contacts != 8 || s.Published != 8 {
+	// it may have published before it knew all of them
+	if s.Server || s.Stored != 0 || s.Inbound != 0 || s.Published < 1 || s.Published > 8 {
 		t.Errorf("a client: %+v", s)
 	}
 }
