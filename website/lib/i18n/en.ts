@@ -160,6 +160,7 @@ export const en = {
 		testText: "The service comes with tests. They start it with test keys in the same process and call its methods, without a network:",
 		nextTitle: "What next?",
 		next: {
+			"several-services": "let one service call another.",
 			docker: "build the service as a container and run it on a server.",
 			kubernetes: "several instances behind one address.",
 			invitations: "allow someone else to call your service.",
@@ -170,7 +171,7 @@ export const en = {
 	},
 	examples: {
 		title: "Examples",
-		description: "Step-by-step tutorials for Alligator: first node, methods in TypeScript, Go and Rust, streams, invitations, Docker, Kubernetes, load balancing, browser.",
+		description: "Step-by-step tutorials for Alligator: first node, methods in TypeScript, Go and Rust, streams, invitations, several services, Docker, Kubernetes, load balancing, browser.",
 		lead: "Step-by-step tutorials: what to install, which files to write, how to start it and how to test that it works. Every step was run against the current code; peer IDs, tickets and tokens differ on your computer.",
 		all: "All examples",
 		need: "What you need",
@@ -415,6 +416,64 @@ export const en = {
 					{ title: "List the invitations", text: "Press Ctrl+C in Terminal 2 to end `invite confirm`. The list shows who redeemed the invitation." },
 					{ title: "Call node A as node B", text: "In Terminal 3: `--as node-b` calls with the identity of node B and the token in `node-b/held/`. The peer ID of node A is the one after `from` above." },
 					{ title: "Revoke it", text: "The token of node B stops working at once: the same call from Terminal 3 now fails." },
+				],
+			},
+			"several-services": {
+				title: "Several services in one project",
+				summary: "Let one service call another: allow it with one command, then call it by its name.",
+				intro: "The services of a project may not simply call each other. You allow each pair with one command. If someone breaks into a service, they reach only the services it was allowed to call. Here a new service `guests` asks the `greeter` from “Get started”.",
+				needs: [
+					"The command `alligator` and the project `my-stack` from “Get started” with the service `greeter`, in any language.",
+					"Node.js 24.12 or newer for the new service. The code for Go and Rust is in step 6.",
+					"Before the first release TypeScript needs the library from the repository: add `--lib` and the folder of the clone in step 1.",
+				],
+				steps: [
+					{
+						title: "Create the second service",
+						text: "`guests` gets its own folder, its own port and its own settings.",
+					},
+					{
+						title: "Allow the call",
+						text: "First the service that calls, then the one that is called. The command asks for the passphrase of the network `dev`. `guests` gets a token for all methods that start with `greeter.`, and for nothing else.",
+					},
+					{
+						title: "What has changed",
+						text: "`greeter` now stands under `peers` in the settings of `guests`, with its peer ID and address packed into one text. So the name is enough in your code. The token is in the folder `held`; it never ends up in Git.",
+					},
+					{
+						title: "Call the other service",
+						text: "`namedPeer` turns the name into the peer ID. `nodeCall` connects when needed and calls the method. Both need the running node; `main.ts` hands it over with `setNode`.",
+					},
+					{
+						title: "Start both",
+						text: "If `alligator dev` is still running, stop it with Ctrl+C first, so that it finds the new service.",
+					},
+					{
+						title: "The same in Go or Rust",
+						text: "If you created `guests` with `--lang go` or `--lang rust`, this is the code instead of step 4.",
+					},
+					{
+						title: "Renew the token",
+						text: "A token is valid for at most 90 days. The same command replaces it with a new one. Then start `guests` again: a service reads its tokens when it starts. Without a valid token a call ends after about ten seconds with the code 502.",
+					},
+					{
+						title: "On servers",
+						text: "In a network for servers every service creates its key there, so your computer does not know it. Start both services on their servers; each shows its peer ID. Enter it once, for `greeter` with the address of its server. After `allow`, copy `node.json` and the folder `held` from `networks/prod/guests` to the server of `guests` and start it again. We tried this step with both services on one computer, not with two servers.",
+					},
+				],
+				test: [
+					{
+						title: "Call it",
+						text: "In a second terminal in the folder `my-stack`: `guests` asks `greeter` and adds its own words.",
+					},
+					{
+						title: "Everything else stays forbidden",
+						text: "`--as` calls with the key and the tokens of a service. `guests` may call the methods of `greeter`, but not its administration. The peer ID is the one of `greeter` from the output of `alligator dev`.",
+					},
+					{
+						title: "Not the other way round",
+						text: "`greeter` got no right to call `guests`. The peer ID here is the one of `guests`.",
+					},
 				],
 			},
 			docker: {

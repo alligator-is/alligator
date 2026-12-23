@@ -494,6 +494,86 @@ export const EXAMPLES: Example[] = [
 		files: [],
 	},
 	{
+		slug: "several-services",
+		needs: ["cli", "ts"],
+		steps: [
+			{
+				code: [{ terminal: 1, text: lines("cd my-stack", "alligator new service guests --lang ts") }],
+				output: lines("Service guests created (TypeScript): services/guests", "settings: networks/dev/guests"),
+			},
+			{
+				code: [{ terminal: 1, text: "alligator allow guests greeter" }],
+				output: lines(
+					"guests may now call all methods of greeter (network dev).",
+					"token valid until …: networks/dev/guests/held",
+					"peer ID and address of greeter: under “peers” in networks/dev/guests/node.json",
+				),
+			},
+			{ code: [{ file: "networks/dev/guests/node.json", text: lines("{", "  …", '  "peers": {', '    "greeter": "alg1…"', "  }", "}") }] },
+			{
+				code: [
+					{ file: "services/guests/methods.ts", text: exampleFile("several-services", "methods.ts") },
+					{ file: "services/guests/main.ts", text: exampleFile("several-services", "main.ts") },
+				],
+			},
+			{
+				code: [{ terminal: 1, text: "alligator dev" }],
+				output: lines(
+					"greeter | Node <peer-id> is running. Stop it with Ctrl+C.",
+					"greeter | Listening on 127.0.0.1:4100",
+					"guests  | Node <peer-id> is running. Stop it with Ctrl+C.",
+					"guests  | Listening on 127.0.0.1:4101",
+				),
+			},
+			{
+				code: [
+					{ file: "services/guests/methods.go", text: exampleFile("several-services", "methods.go") },
+					{ file: "services/guests/main.go", text: exampleFile("several-services", "main.go") },
+					{ file: "services/guests/src/methods.rs", text: exampleFile("several-services", "methods.rs") },
+					{ file: "services/guests/src/main.rs", text: exampleFile("several-services", "main.rs") },
+				],
+			},
+			{
+				code: [{ terminal: 2, text: "alligator allow guests greeter" }],
+				output: lines("guests may keep calling greeter (network dev).", "new token valid until …: networks/dev/guests/held"),
+			},
+			{
+				code: [
+					{
+						terminal: 2,
+						text: lines(
+							"alligator new network prod",
+							"alligator network add guests <peer-id>",
+							"alligator network add greeter <peer-id> --addr /ip4/203.0.113.7/tcp/4100",
+							"alligator allow guests greeter --network prod",
+						),
+					},
+				],
+			},
+		],
+		test: [
+			{ code: [{ terminal: 2, text: "alligator node call guests.welcome Anna --node networks/dev/guests" }], output: '"Hello, Anna! Come in."' },
+			{
+				code: [
+					{
+						terminal: 2,
+						text: lines(
+							"alligator node call greeter.hello Ben --as networks/dev/guests --peer <peer-id> --addr 127.0.0.1:4100",
+							"alligator node call admin.status --as networks/dev/guests --peer <peer-id> --addr 127.0.0.1:4100",
+						),
+					},
+				],
+				output: lines('"Hello, Ben!"', "error: admin.status: 403 – not allowed: none of your tokens grants this method"),
+			},
+			{
+				code: [{ terminal: 2, text: "alligator node call guests.hello Ben --as networks/dev/greeter --peer <peer-id> --addr 127.0.0.1:4101" }],
+				output: "error: guests.hello: 403 – not allowed: none of your tokens grants this method",
+			},
+		],
+		spec: ["11", "11.4", "13.1"],
+		files: ["interop/new-allow.ts"],
+	},
+	{
 		slug: "docker",
 		needs: ["cli"],
 		steps: [
