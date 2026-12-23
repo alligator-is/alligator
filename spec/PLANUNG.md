@@ -5184,6 +5184,7 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
 - **CI8 Offen: Fehlermeldung beim lokalen Verbinden (Rust).** `local.rs` meldet jeden Fehler beim Verbinden mit dem Socket als `Handshake`, auch „Pfad zu lang“ oder „keine Datei“. Besser wäre der eigentliche Grund; dazu prüfen, wie Go und TS einen zu langen Socket-Pfad melden (beim Anlegen und beim Verbinden), und das in allen drei Sprachen gleich machen.
 - Dritter Lauf (nach CI6/CI7): Go überall grün, auch mit `-race`; CLI-Tests unter macOS grün. Ein neuer Befund, behoben:
 - **CI9 Link-Schema der App unter macOS:** `scheme_registration` erwartete eine Registrierung zur Laufzeit. Unter macOS kommt das Schema aus dem App-Paket (`Info.plist`), `register` tut dort absichtlich nichts; der Test prüft das jetzt so. Weil `cargo test` beim ersten roten Testprogramm aufhört, zeigte jeder Lauf nur einen Fehler; `ci.yml` nutzt jetzt `--no-fail-fast`.
+- **CI10 Zu langer Socket-Pfad im Go-Test von BA4 (macOS):** `TestBuiltInDescriptionsWithoutPlanungIDs` legte den Socket in `t.TempDir()` an, dessen Pfad den Namen des Tests enthält; unter macOS sind nur 104 Byte erlaubt (`bind: invalid argument`). Der Test nimmt jetzt `shortLocalPath` wie die übrigen Go-Tests mit Socket.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 

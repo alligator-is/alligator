@@ -142,12 +142,8 @@ func TestBuiltInDescriptionsWithoutPlanungIDs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "node.seed"), []byte(strings.Repeat("08", 32)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	local := filepath.Join(dir, "node.sock")
-	if runtime.GOOS == "windows" {
-		b := make([]byte, 6)
-		rand.Read(b)
-		local = LocalPipePrefix + "run-desc-" + hex.EncodeToString(b)
-	}
+	// macOS allows only 104 bytes for a socket path, and t.TempDir() contains the test's name
+	local := shortLocalPath(t)
 	cfg, _ := json.Marshal(map[string]any{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic",
 		"listen": []string{"/ip4/127.0.0.1/tcp/0"}, "mdns": false, "local": local,
 		"invite": map[string]any{"groups": []string{"g"}}})
