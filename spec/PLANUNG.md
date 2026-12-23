@@ -5872,4 +5872,14 @@ und ein Rust-Service unter Linux.
 | PN16 | **Gemerkte Schlüssel und das Ziel in Git:** `admin.keys.json` ist neu und nennt, mit wem man spricht. | Steht in der `.gitignore` neuer Projekte. |
 | PN17 | **App, „im lokalen Netz erreichbar“:** Ein Knoten ohne `listen` galt in der App als im Netz erreichbar, und das Ausschalten trug ihm eine Adresse ein. | Behoben (`ui/src/services/lan.ts`), mit Test. |
 | PN18 | **Browser-Beispiel:** Der Webserver der Anleitung lieferte den Ordner mit `node/node.seed` und dem Root mit aus. | Behoben: Der Service liegt jetzt neben dem Ordner der Seite, nicht darin. |
-| PN19 | **Die App baut keine Services:** Sie startet ein fertiges Programm, aber keinen Service-Ordner wie `alligator run <service>`. | Offen, Entscheidung des Nutzers. |
+| PN19 | **Die App baut keine Services:** Sie startet ein fertiges Programm, aber keinen Service-Ordner wie `alligator run <service>`. | Entschieden vom Nutzer 2026-12-23: vorerst nicht, später möglich (siehe unten). |
+
+**Services in der App bauen (PN19), Idee für später, ohne Zeitplan.** Vorerst nicht, weil es wenig
+bringt: Wer einen Service schreibt, hat ein Terminal offen und nimmt dort `alligator dev` oder
+`run`; verwalten kann die App den laufenden Service trotzdem. Zum Bauen müsste sie `cargo`, `go` und
+`npm` finden und Baufehler verständlich zeigen, und beim Bauen läuft fremder Code aus Paketen, in
+einer App, die auch Schlüssel verwendet. Wenn es später kommt, dann so: Die App baut nicht selbst,
+sondern startet `alligator run <service>` und zeigt dessen Ausgabe; so gibt es den Code zum Bauen nur
+einmal. Nötig sind ein Feld für den Ordner des Service, ein Zustand „baut“ ohne die Grenze von 30 s
+beim Start, die Texte in allen fünf Dateien und der Befehl `alligator` neben der App. Es lohnt sich,
+sobald Leute ohne Terminal Services aus ihrem Code starten sollen.
