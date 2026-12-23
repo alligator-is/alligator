@@ -210,9 +210,22 @@ func CheckReach(ctx context.Context, helpers []*RPCConn, observed, candidates []
 	return r
 }
 
+// reachRecheck returns the recheck of a reachability loop (network change, VM14): it makes the
+// check due at once and runs it now, or right after the one running.
+func reachRecheck() (recheck func(), signal <-chan struct{}) {
+	c := make(chan struct{}, 1)
+	return func() {
+		select {
+		case c <- struct{}{}:
+		default: // one is pending already
+		}
+	}, c
+}
+
 // reachLoop checks the reachability when it is due (E1) and keeps the own record and
-// admin.status up to date (E4, E5). With announce in node.json the record stays.
-func reachLoop(ctx context.Context, rec *ownRecord, listen []netip.AddrPort) {
+// admin.status up to date (E4, E5). With announce in node.json the record stays. A signal on
+// recheck makes the check due at once (reachRecheck).
+func reachLoop(ctx context.Context, rec *ownRecord, listen []netip.AddrPort, recheck <-chan struct{}) {
 	admin, base := rec.admin, rec.base
 	var last time.Time
 	state := ""
@@ -223,6 +236,8 @@ func reachLoop(ctx context.Context, rec *ownRecord, listen []netip.AddrPort) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-recheck:
+			state = "" // due at once and on every tick until a check has run (deadline back, E1)
 		}
 		wait := ReachEvery
 		if state == ReachUnknown {

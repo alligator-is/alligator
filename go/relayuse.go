@@ -73,22 +73,68 @@ func (r *ownRecord) setReserved(i int, on bool) {
 
 func (r *ownRecord) public() bool { return r.admin.Reach() == ReachPublic }
 
+// relayWake wakes the waiting relay loops (network change, VM14): how often so far, and a
+// channel that closes at the next wake.
+type relayWake struct {
+	mu    sync.Mutex
+	woken uint64
+	ch    chan struct{}
+}
+
+func newRelayWake() *relayWake { return &relayWake{ch: make(chan struct{})} }
+
+// wakeRelays ends the waiting of every relay loop at once, with the shortest wait again
+// (VM14); a living reservation stays.
+func wakeRelays(w *relayWake) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.woken++
+	close(w.ch)
+	w.ch = make(chan struct{})
+}
+
+// relayWoken: how often the loops were woken so far, and the channel of the next wake.
+func relayWoken(w *relayWake) (uint64, <-chan struct{}) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.woken, w.ch
+}
+
+// relaySleep waits d or until the next wake; false when ctx ended.
+func relaySleep(ctx context.Context, w *relayWake, d time.Duration) bool {
+	_, woken := relayWoken(w)
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+	case <-woken:
+	}
+	return true
+}
+
 // relayLoop holds a reservation at relay i while the node is not directly reachable (U3,
-// U4) and serves the accepted wishes like incoming connections (U5).
-func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int) {
+// U4) and serves the accepted wishes like incoming connections (U5). A wake ends its waiting
+// at once and starts again with the shortest wait (VM14).
+func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int, wake *relayWake) {
 	base, relay, ok := RelayBase(rec.relays[i])
 	if !ok {
 		return
 	}
 	random := n.mgr.random
 	wait := RelayRetryMin
+	seen, _ := relayWoken(wake)
 	for ctx.Err() == nil {
-		for rec.public() {
-			select {
-			case <-ctx.Done():
+		if woken, _ := relayWoken(wake); woken != seen {
+			seen = woken
+			wait = RelayRetryMin // a network change: waiting times back (VM14)
+		}
+		if rec.public() {
+			if !relaySleep(ctx, wake, ReachTick) {
 				return
-			case <-time.After(ReachTick):
 			}
+			continue
 		}
 		renew := false
 		// the connection to the relay from the manager, like dialing over it (VM6c)
@@ -102,10 +148,8 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int) {
 			wait = RelayRetryMin
 			continue
 		}
-		select {
-		case <-ctx.Done():
+		if !relaySleep(ctx, wake, WithJitter(wait, random)) { // 10 s to 5 min, ±20 % (VM8)
 			return
-		case <-time.After(WithJitter(wait, random)): // 10 s to 5 min, ±20 % (VM8)
 		}
 		wait = min(wait*2, RelayRetryMax)
 	}

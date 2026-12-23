@@ -4066,7 +4066,7 @@ Sonst sind die drei gleich gebaut, darum planen die Schritte unten alle drei zug
 | VM11 | Sauber schließen (`GOAWAY`) | Neue Protokoll-Methode **`$goaway`** (ID 2^20 = 1 048 576, die erste aus dem Bereich für spätere Protokoll-Methoden nach 4c EL22, denn ID 7 bekommt `$invite`; als `NOTIFY`, kind 4, `[grund: uint]`; Gründe 0 Ende des Knotens, 1 Leerlauf, 2 doppelte Verbindung (5.2), 3 Grenze, 4 Wechsel auf einen direkten Weg; unbekannte Gründe wie 0). Wer sie sendet, beginnt auf dieser Verbindung keine neuen Aufrufe mehr. Jeden `CALL`, der nach dem eigenen `$goaway` ankommt, beantwortet er mit **`ERROR 421`** (neu: „nicht angenommen, die Verbindung schließt“; der Handler lief nicht). Aufrufe, die vorher ankamen, laufen zu Ende. Wer `$goaway` empfängt, beginnt dort keine neuen Aufrufe mehr, nimmt für neue eine andere Verbindung (Manager) und schließt, sobald auf beiden Seiten nichts mehr offen ist, selbst sanft (6.6). So endet die Relay-Verbindung nach dem Hole Punching sofort (Befund 4b.6d). Ein Knoten, der `$goaway` nicht kennt, verwirft das `NOTIFY` still (6.2: ein `NOTIFY` hat nie eine Antwort); es bleibt beim heutigen Verhalten. |
 | VM12 | Wo `$goaway` gesendet wird | Vor jedem sanften Schließen (`closeRpcGracefully`, Grund 0), vor dem Schließen nach dem Idle-Timeout (Grund 1, eine kleine Nachricht am Ende des Leerlaufs, nicht im Leerlauf), beim Abbau der unterlegenen Verbindung nach 5.2 (Grund 2; sie schließt dann, sobald beide Seiten `$goaway` gesendet haben und nichts offen ist, statt erst nach 2 s ohne Verkehr), wenn eine Grenze den Knoten zum Schließen zwingt (Grund 3), und beim Wechsel vom Relay auf direkt (Grund 4). Beim Verbindungsfehler (5.1) nie: Dort schließt der Knoten weiter ohne Nachricht. |
 | VM13 | `closeBalancer` | Ein Verteiler aus einem Knoten (`nodeBalancer(n, opts)`, Go `NodeBalancer`, Rust `node_balancer`) wählt über `nodeConnect`; die Verbindungen gehören dem Manager, `closeBalancer` gibt sie nur frei (sie schließen nach dem Idle-Timeout oder bleiben, wenn andere sie nutzen). Ein Verteiler ohne Knoten mit eigenem `dial` schließt seine selbst gewählten Verbindungen jetzt **sanft**: `$goaway` (Grund 0), höchstens 2 s auf eigene offene Aufrufe warten, dann `closeRpcGracefully`. Die Lastverteilung zählt `421` wie `429` und `404`: nicht ausgeführt, woanders wiederholen, auch wenn die Methode nicht idempotent ist. |
-| VM14 | Netzwechsel | Der Knoten liest alle 30 s (im Takt der Erreichbarkeit, ohne Netzverkehr) die Adressen seiner Schnittstellen. Ändern sie sich (oder enden alle Verbindungen über TCP binnen 5 s): neuer eigener Record (`seq` neu), Erreichbarkeit sofort neu prüfen (E1, Frist zurück), pkarr neu veröffentlichen, mDNS-Antworten mit den neuen Adressen, dauerhafte Peers und Reservierungen sofort neu (Wartezeiten zurück), Sperren für Hole Punching (VM7) aufheben. Bestehende Verbindungen bleiben, solange sie leben; der Neuaufbau ersetzt sie nach 5.2 (gleicher Initiator: die neuere). |
+| VM14 | Netzwechsel | Der Knoten liest alle 30 s (im Takt der Erreichbarkeit, ohne Netzverkehr) die Adressen seiner Schnittstellen. Ändern sie sich (oder enden alle Verbindungen über TCP binnen 5 s): neuer eigener Record (`seq` neu), Erreichbarkeit sofort neu prüfen (E1, Frist zurück), pkarr neu veröffentlichen, mDNS-Antworten mit den neuen Adressen, dauerhafte Peers und Reservierungen sofort neu (Wartezeiten zurück), Sperren für Hole Punching (VM7) aufheben. Bestehende Verbindungen bleiben, solange sie leben; der Neuaufbau ersetzt sie nach 5.2 (gleicher Initiator: die neuere). Entschieden in 4f.7: Die Reihenfolge der Adressen zählt nicht (Menge, ohne Loopback). Eine neue Menge zählt erst, wenn sie beim nächsten Lesen noch gilt (kurzes Flattern löst nichts aus); „alle Verbindungen über TCP binnen 5 s“ heißt mindestens zwei direkte Verbindungen über das Netz (nicht lokal, nicht über ein Relay), verloren ohne `$goaway`, und zählt sofort. Sperrzeit: höchstens ein Netzwechsel je 60 s, verdoppelt mit jedem weiteren bis 30 min, nach weiteren 30 min ohne Wechsel wieder 60 s. Bis zur neuen Prüfung gilt die Erreichbarkeit als `unknown` (Relays reservieren). |
 | VM15 | DHT und andere Quellen | Die eigene DHT (4d) kommt als weitere Quelle nach `$lookup` hinzu (VM4); sie fragt per UDP ohne Handshake und liefert Records wie pkarr. Sonst ändert sich am Manager nichts. Tickets aus Einladungen (4c) sind Hinweise (`addrs`). Neue Transporte (WebSocket, QUIC) bekommen in VM5 eine Klasse neben ihrer Art (direkt bzw. über Relay); ohne Transport werden ihre Adressen übersprungen wie heute. Keine Mainline-DHT, keine öffentlichen pkarr-Relays (2). |
 | VM16 | Aufrufe wiederholen | `nodeCall` wiederholt **einmal** auf einer anderen bzw. neuen Verbindung, wenn sicher ist, dass der Handler nicht lief: `ERROR 421`, oder die Verbindung endete, bevor der `CALL` hinausging (er lag noch in der Warteschlange). Mit `"idempotent": true` in `$describe` (7.2) auch nach `502`. Sonst bekommt die Anwendung den Fehler (13.1). Streams: nur bis zum ersten gesendeten Item (wie L18). |
 | VM17 | Grenzen | **Gleichzeitige Verbindungsversuche** `limits.dials` (Standard 8, 1–256): Ein Versuch ist ein Wählen bis zum Ende des Handshakes, über ein Relay als einer; weitere warten in der Reihenfolge ihres Starts. Probe-Verbindungen für Rückruf und Hole Punching zählen nicht (sie haben eigene Grenzen, 9.2, P4). **Versuche pro Ziel-IP** `limits.dialsPerIp` (Standard 10 pro Minute, 1–1000; IPv6 je /64 wie bei den Verbindungen): darüber wird die Adresse ausgelassen. Hinweise der Anwendung zählen mit. Ausgehende Verbindungen zählen für `connections` und `connectionsPerPeer` (9.2); ist die Grenze erreicht, wählt der Manager nicht (Fehler `limit`). Dazu Q9: Abruf statischer Schlüssel pro IP höchstens 10 pro Minute, beim Annehmen. |
@@ -4345,7 +4345,7 @@ Wartezeit. „Ein Record mit höherer `seq` hebt sie auf“ greift darum nur, we
 anders ankommt: über `nodeAddRecord` (etwa von der Anwendung aus einem Ticket) oder wenn der
 Knoten selbst `$lookup` für andere beantwortet und dabei nachfragt. (2) Eine mDNS-Antwort und
 der Netzwechsel als Hinweise (VM8) bleiben offen: mDNS fragt nur während eines Aufbaus, und
-den Netzwechsel bringt erst VM14 (4f.7). (3) `nodeDial` wählt weiter ohne Manager und ohne die
+den Netzwechsel bringt erst VM14 (4f.7; erledigt, er beendet alle Wartezeiten). (3) `nodeDial` wählt weiter ohne Manager und ohne die
 neuen Grenzen; nur `nodeConnect`, `nodeCall` und das Wählen über Relays laufen über sie.
 (4) Die Grenze pro IP zählt Hinweise der Anwendung mit, wie VM17 es will. Eine Anwendung, die
 viele Peers hinter einer IP anwählt (z. B. Tests auf Loopback), braucht dafür einen höheren
@@ -4477,6 +4477,70 @@ behält statt `nodeCall` zu nutzen, muss also mit `$goaway` 4 rechnen; `nodeCall
 selbst die direkte. Die Knoten `a`/`a6` aus `nattest init` setzen jetzt
 `"connect": {"punch": false}`: Sie prüfen den Weg über das Relay oder punchen von Hand und
 zählen die Bytes.
+
+Erledigt 4f.7 (2026-12-23, SPEC 0.109): Netzwechsel in TS, Go und Rust (`netwatch.ts`,
+`netchange.ts`, `netwatch.go`, `netchange.go`, `connmgr_net.go`, `netwatch.rs`, `netchange.rs`,
+`connmgr_net.rs`). Der Knoten liest alle 30 s die Adressen seiner Schnittstellen, ohne
+Netzverkehr. Entschiedene Regeln (VM14):
+- Verglichen wird die Menge: sortiert, ohne Doppelte, ohne Loopback. Eine andere Reihenfolge ist
+  kein Wechsel.
+- Eine neue Menge zählt erst, wenn sie beim nächsten Lesen noch gilt; ein kurzes Flattern
+  (B, dann wieder A) löst nichts aus.
+- Verlorene Verbindungen: Enden mindestens 2 direkte Netzverbindungen (nicht lokal, nicht über
+  ein Relay) ohne `$goaway` binnen 5 s und ist danach keine mehr offen, gilt das sofort als
+  Wechsel, ohne zweites Lesen.
+- Sperrzeit: höchstens ein Wechsel je Sperrzeit. Sie beginnt bei 60 s und verdoppelt sich mit
+  jedem weiteren Wechsel bis 30 min; kommt der nächste Wechsel später als Sperrzeit + 30 min nach
+  dem letzten, beginnt sie wieder bei 60 s. Eine Liste, die alle 2,5 min wechselt, löst in 6 h
+  rund 16 Neuaufbauten aus statt 144.
+
+Bei einem Wechsel (`nodeNetChanged`, die Teile in dieser Reihenfolge): neuer eigener Record mit
+höherer `seq` (`renewOwnRecord`, `seq = max(jetzt, alte + 1)`, im Adressbuch, also auch in
+`$lookup`); Erreichbarkeit „unbekannt“ und sofort neu geprüft (ein Aufruf während einer
+laufenden Prüfung prüft gleich danach noch einmal); pkarr sofort neu veröffentlicht; mDNS fragt
+Peers ohne Antwort sofort wieder (VM22; die Antworten lesen die Schnittstellen ohnehin je
+Antwort); die Wartezeiten der Relay-Reservierungen auf das Minimum, lebende Reservierungen
+bleiben; `managerNetChanged`: alle Wartezeiten des Managers weg (Peers in `backoff` melden
+`idle`), dauerhafte Peers sofort neu, auch neben einer offenen Verbindung (5.2 behält die
+neuere; scheitert der Neuaufbau, gibt es keine Wartezeit, und `keepTick` sieht nach, ob die
+alte noch lebt), Hole Punching über jedes Relay sofort neu. Was aus ist, bleibt still. Optionen
+`interfaces`, `netTickMs` (Go `NetTick`, Rust `net_tick`) und `onNetChange` für Tests.
+Neue Tests: TS 4 (`netchange.test.ts`), Go 4 (`netchange_test.go`), Rust 5 (`tests/netchange.rs`):
+die Regeln an der reinen Funktion (Reihenfolge, Flattern, Sperrzeit, 6 h Flattern, verlorene
+Verbindungen); ein Knoten mit eingesetzter Liste und dauerhaftem Peer: gleiche Menge anders
+sortiert ändert nichts (dieselbe Verbindung, dieselbe `seq`), ein Wechsel gibt genau
+`record, reach, keep, punch`, eine neue Verbindung ersetzt die alte, `seq` steigt, ein zweiter
+Wechsel in der Sperrzeit bleibt ohne Wirkung; der Weg zum neuen Hole Punching (offen aus 4f.6):
+ein Knoten mit demselben Schlüssel braucht vorher die 3 Aufrufe von `node.nat.punch` pro Minute
+beim Ziel auf, der erste Versuch scheitert mit 429 und wartet 30 min, nach dem Wechsel puncht
+der Manager sofort wieder; ein Manager in `backoff` wählt nach dem Wechsel sofort und meldet
+`idle`, mDNS fragt wieder.
+
+Befunde: (1) Der Go-Port fand vier Fehler in TS, behoben in allen drei Sprachen: Endete die alte
+Verbindung, während der Neuaufbau eines dauerhaften Peers lief, und scheiterte der, blieb der
+Peer ohne Verbindung; ein Aufruf der Erreichbarkeit während einer laufenden Prüfung ging
+verloren; Peers blieben in `backoff` gemeldet; mDNS fragte erst nach 10 min wieder. (2) Rust
+liest die Schnittstellen ohne eigenes Paket: als die Quelladressen, die das System für das
+LAN (mDNS-Gruppe) und das Internet über IPv4 und IPv6 wählt (UDP „connect“, es geht nichts
+hinaus), wie `local_ips` für mDNS. Das erfasst neues WLAN, neue IP, Netz weg und VPN, aber
+nicht jede Schnittstelle wie TS (`os.networkInterfaces`) und Go (`net.InterfaceAddrs`). Gleich
+wäre es nur mit einem Paket (etwa `if-addrs` oder `netdev`), das A.3 nicht nennt. Offen,
+Entscheidung des Nutzers (OF8). (3) Mit temporären IPv6-Adressen (Privacy Extensions) wechselt
+die Menge etwa täglich; das ist ein Neuaufbau am Tag und erwünscht, die Sperrzeit fängt
+schnelleres Wechseln ab. (4) Der eigene Record behält bis zur neuen Prüfung der Erreichbarkeit
+die bisher angekündigten Adressen; erst die Prüfung und die Relays ändern sie. (5) Die Prüfung
+der Erreichbarkeit lässt sich ohne 3 Helfer nicht beobachten; die Tests prüfen, dass sie
+angestoßen wird. (6) Go: `node.nat.punch` fragt vor der Grenze von 3 Aufrufen pro Minute bis zu
+3 Peers nach der beobachteten Adresse (`refreshObserved`, bis 2 s); TS prüft die Grenze zuerst.
+Ein Aufruf, der 429 bekommt, erzeugt in Go also trotzdem Verkehr. Offen, klein. (7) Rust:
+Verbindungen kommen über einen Haken in `manager_add` zur Beobachtung, weil eine per Hole
+Punching entstandene Verbindung dort `adopt` nicht durchläuft; TS und Go geben sie in `adopt`
+und beim Annehmen weiter. Rust ruft `manager_net_changed` vor dem Wecken der Relays, weil ein
+geweckter Relay-Lauf sonst parallel auf eine Wartezeit treffen kann, die gleich gelöscht wird.
+(8) Ruft die Anwendung `nodeHolePunch` selbst auf, bleibt das wie in 4f.6 unabgestimmt. (9) Jeder
+Knoten liest jetzt auch in Tests alle 30 s die echten Schnittstellen; alle Läufe blieben grün.
+(10) Siehe CI13: Wartezeiten nehmen jetzt eine monotone Uhr, auch die Sperrzeit des
+Netzwechsels.
 
 ### Entschiedene Fragen
 
@@ -5074,6 +5138,7 @@ Heute braucht ein dauerhaftes, änderbares Einzelrecht eine „persönliche Grup
 | OF5 | **Von Hand ausgestellte Tokens werden nicht erneuert** (z. B. Vollzugriff für ein eigenes Gerät, `right_prefix("")`): Sie laufen nach höchstens 90 Tagen ab. Nur Einladungs-Tokens erneuern sich. | Eigene Geräte über Einladungen mit `device` verbinden (erneuern sich); für übrige Tokens in der App vor Ablauf warnen und „Verlängern“ anbieten (neues Token, altes widerrufen). |
 | OF6 | **Verbindungen in der App**: Die Liste der Peers zeigt nicht, ob eine Verbindung direkt oder über ein Relay läuft (`via` in `admin.peers`, 4f.2), und bietet kein „dauerhaft halten“ (`keep`, 4f.5). | Spalte „Weg“ (direkt, über Relay X, LAN) und Schalter „Verbindung halten“, sobald 4f.5 da ist. |
 | OF7 | **WebSocket und Proxy nur in `node.json`**: `ws.origins`, `ws.trustedProxies`, `ws.tls` und `proxy` lassen sich in der App nicht einstellen. | Abschnitt „Erreichbarkeit“ in den Knoten-Einstellungen; Zertifikat über den Dateidialog, Prüfung wie beim Start. |
+| OF8 | **Schnittstellen in Rust ohne Paket** (4f.7): Der Netzwechsel liest in Rust nur die Quelladressen, die das System für LAN (mDNS-Gruppe) und Internet über IPv4 und IPv6 wählt; TS und Go lesen alle Schnittstellen. Ein Wechsel auf einer Schnittstelle ohne Standardweg (zweite Netzkarte, Docker-Brücke) bleibt in Rust unbemerkt; mDNS-Antworten in Rust melden ebenso nur diese Adressen. | Reicht für den Netzwechsel (neues WLAN, neue IP, Netz weg, VPN). Wenn mehr gewünscht ist: `if-addrs` (klein, nur Adressen) in A.3 aufnehmen und in `netwatch.rs` und `local_ips` nutzen. Entscheidung des Nutzers. |
 
 ### SP1 Sprache der Dokumentation (entschieden 2026-12-22)
 
@@ -5239,6 +5304,7 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
 - **CI10 Zu langer Socket-Pfad im Go-Test von BA4 (macOS):** `TestBuiltInDescriptionsWithoutPlanungIDs` legte den Socket in `t.TempDir()` an, dessen Pfad den Namen des Tests enthält; unter macOS sind nur 104 Byte erlaubt (`bind: invalid argument`). Der Test nimmt jetzt `shortLocalPath` wie die übrigen Go-Tests mit Socket.
 - **CI11 Falsches 403 in Rust-Tests auf macOS:** `access.rs`, `audit.rs` und `revocations.rs` prüften Aufrufe über echte Verbindungen mit den Standardgrenzen, also 5 ms Datalog-Zeit; auf dem langsamen macOS-Rechner der CI überschritt `revocation_takes_effect_immediately` sie und bekam 403 statt der Antwort. Die drei Tests setzen jetzt 1000 ms wie die übrigen (A.5).
 - **CI12 Interop nach BA3/BA4 nicht nachgezogen:** `interop/admin.ts` erwartete bei `node peers` `seit=` als Zahl (seit BA4 ein Datum) und bei 403 nur den Code (seit BA3 mit Erklärung). Die Prüfungen erwarten jetzt die neuen Ausgaben. Vor dem Übernehmen eines Zweigs, der Ausgaben des Befehls ändert, den ganzen Interop-Lauf (`node interop/run.ts`) laufen lassen, nicht nur einzelne Teile.
+- **CI13 Dauerhafter Peer nie wieder gewählt, wenn die Uhr zurückgeht (4f.5, 4f.6):** `ts (ubuntu-latest)` für b712040 rot in `keep.test.ts` („back without anyone asking“), lokal und in Docker grün. `failed` stellte genau einen Timer auf die Wartezeit + 1 ms; fand er die Wartezeit nach der Uhr des Managers (`Date.now`) noch nicht um, etwa weil die Systemuhr zurückgestellt wurde, kehrte `keepTick` zurück und kein Timer kam mehr. Ebenso der Timer fürs Hole Punching eines dauerhaften Peers (genau die Wartezeit, ohne Reserve). Behoben in allen drei Sprachen: Wartezeiten, Grenzen pro IP und die Sperrzeit des Netzwechsels nehmen eine monotone Uhr (TS `monotonicNow`, Rust `monotonic_now`, Go misst ohnehin über den monotonen Anteil von `time.Now`); Records behalten die Systemuhr. Ein Timer, der nach der Uhr zu früh kommt, wartet den Rest ab (`punchRetryIn` fürs Hole Punching). Tests: eingesetzte Uhr 300 ms zurück, TS `Date.now` 1 h zurück mit der Standarduhr. Dass genau eine Zeitkorrektur den CI-Fehler auslöste, ist nicht bewiesen; geprüft und verworfen: Timer von Node, die vor `Date.now` feuern (Windows und Linux, 0 von 30).
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 

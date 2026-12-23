@@ -38,8 +38,10 @@ import { natMethods } from "./nat.ts";
 import { createPunch, punchConn, punchMethods, punchTake } from "./punch.ts";
 import { relayMethods } from "./relay.ts";
 import { startPortMap } from "./portmap.ts";
+import { monotonicNow } from "./clock.ts";
+import { startNetWatch } from "./netchange.ts";
 import { reachRecord, startReach } from "./reach.ts";
-import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
+import { publishRecord, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
 import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, renewHeldInvites, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
@@ -68,7 +70,10 @@ export type RunOptions = {
 	wsTimers?: WsTimers;
 	/** Reports changes of a peer's state (PLANUNG VM2): connecting, direct, relayed, closing, idle. */
 	onPeer?: (peer: PeerId, state: PeerState) => void;
-	/** Clock of the connection manager (PLANUNG VM20): waiting times, limits per IP, quiet time of mDNS; default `Date.now`. */
+	/**
+	 * Clock of the connection manager (PLANUNG VM20): waiting times, limits per IP, quiet time of
+	 * mDNS, times of records; default `Date.now`, for waiting times and limits a monotonic clock (CI13).
+	 */
 	now?: () => number;
 	/** Random numbers in [0, 1) of the connection manager (VM20), e.g. for the ±20 % of the waiting times; default `Math.random`. */
 	random?: () => number;
@@ -81,6 +86,12 @@ export type RunOptions = {
 	 * `mdnsPort`), `to` for asking, `timeoutMs` how long a question waits (default 3 s).
 	 */
 	mdnsTest?: { bind?: { host: string; port: number }; to?: { host: string; port: number }; timeoutMs?: number };
+	/** Tests only: the addresses of the own interfaces instead of the real ones (network change, PLANUNG VM14). */
+	interfaces?: () => string[];
+	/** Tests only: read the interfaces after this many ms instead of 30 s (VM14). */
+	netTickMs?: number;
+	/** Reports a network change the node acted on (VM14) with the parts reached: record, reach, pkarr, mdns, relays, keep, punch. */
+	onNetChange?: (parts: string[]) => void;
 };
 
 /** A running node: its identity, where it listens, and functions to dial, call and close it. */
@@ -267,9 +278,11 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	// all connections of the node in one pool (VM1); dial is set below
 	let find = (_peer: PeerId, _hints: Uint8Array[], _signal: AbortSignal, _search: boolean): Promise<RpcConn> => Promise.reject(new Error("not started"));
 	const now = opts.now ?? Date.now;
+	// waiting times and limits: monotonic, so that setting the system clock back stretches nothing (CI13)
+	const clock = opts.now ?? monotonicNow;
 	const mgr = createManager(id.peerId, (peer, hints, signal, search) => find(peer, hints, signal, search), {
 		...(opts.onPeer ? { onPeer: opts.onPeer } : {}),
-		now,
+		now: clock,
 		random: opts.random ?? Math.random,
 		seqOf: (peer) => getAddressRecord(setup.lookup.book, peer, now())?.record.seq,
 		// "connect": false: no search, only the application's hints (VM19)
@@ -281,7 +294,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	admin.kept = (peer) => managerKept(mgr, peer);
 	if (connect?.keep.length) admin.keep = () => managerKeepStatus(mgr).map((k) => ({ peer: peerIdText(k.peer), state: k.state, ...(k.retryInS !== undefined ? { retryInS: k.retryInS } : {}) }));
 	// own dialing: concurrent attempts and attempts per target IP (VM17)
-	const dialLimits = createDialLimits(c.limits.dials, c.limits.dialsPerIp, now);
+	const dialLimits = createDialLimits(c.limits.dials, c.limits.dialsPerIp, clock);
 	// one gate for all listeners: limits per IP count TCP and WebSocket together (9.2);
 	// own connections count for connections and connectionsPerPeer (VM17)
 	const gate = createGate(setup.limits);
@@ -290,6 +303,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const connectVia = (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => managerConnect(mgr, peer, { addrs, ...(signal ? { signal } : {}) });
 	// waiting messages of own devices go out at the next contact (PLANUNG IG10)
 	const syncSoon = () => void syncInvites(setup, admin.conns.keys()).catch(() => {});
+	// direct connections for the network watch (VM14); set once it runs
+	let netConn = (_c: RpcConn): void => {};
 	const nodeCfg = {
 		accept: { handshake: setup.handshake },
 		hello: { features: BigInt(c.metadata), tokenRefs: [] },
@@ -299,6 +314,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		onConn: (conn: RpcConn) => {
 			trackConn(admin, conn, "in");
 			managerAdd(mgr, conn);
+			netConn(conn);
 			syncSoon();
 		},
 		take: (socket: Socket) => punchTake(punch, socket),
@@ -353,20 +369,19 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// port mapping (13.2, D7): only with "portMapping"
 		const mapper = c.portMapping ? startPortMap(ports) : undefined;
 		if (mapper) stops.push(mapper.stop);
-		stops.push(
-			startReach({
-				conns: () => [...admin.conns.keys()],
-				base,
-				listen: bound,
-				extra: mapper?.mapped,
-				done: (r) => {
-					// with announce in node.json the record stays as configured (E4, U6)
-					record.direct = reachRecord(base, r);
-					admin.reach = { state: r.state, addrs: admin.reach.addrs };
-					publishRecord(record);
-				},
-			}),
-		);
+		const reachLoop = startReach({
+			conns: () => [...admin.conns.keys()],
+			base,
+			listen: bound,
+			extra: mapper?.mapped,
+			done: (r) => {
+				// with announce in node.json the record stays as configured (E4, U6)
+				record.direct = reachRecord(base, r);
+				admin.reach = { state: r.state, addrs: admin.reach.addrs };
+				publishRecord(record);
+			},
+		});
+		stops.push(reachLoop.stop);
 		// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
 		admin.relays = c.relay.use.map((address) => ({ address, reserved: false }));
 		const discovery: string[] = [];
@@ -378,11 +393,12 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			discovery.push("mdns");
 			mdnsPort = m.port;
 		}
+		let pkarrPublish: (() => Promise<unknown>) | undefined;
 		if (c.pkarr.length > 0) {
-			const publish = () => {
+			const publish = (pkarrPublish = () => {
 				const payload = createPkarr(id, netKey(c.appKey), setup.lookup.announce, Date.now() * 1000, crypto.getRandomValues(new Uint8Array(12)));
 				return Promise.all(c.pkarr.map((r) => publishPkarr(r, id.peerId, payload)));
-			};
+			});
 			await publish();
 			const t = setInterval(() => publish().catch(() => {}), PKARR_REPUBLISH_MS);
 			t.unref();
@@ -394,6 +410,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			if (conn.peer) void conn.done.then(countOwnConn(gate, conn.peer));
 			trackConn(admin, conn, "out");
 			managerAdd(mgr, conn);
+			netConn(conn);
 			// the first message at once (VM21): the other side may fetch $token, the manifest is needed anyway
 			remoteManifest(conn).catch(() => {});
 			syncSoon();
@@ -456,15 +473,16 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		};
 		// the connection to the relay from the manager (4f.5), like dialing over it (VM6c);
 		// started once `find` is set
-		if (record.relays.length)
-			stops.push(
-				startRelays({
-					record,
-					server: serveNode(service, nodeCfg),
-					connect: (b, r, s) => managerRelay(mgr, b, r, s),
-					...(opts.random ? { random: opts.random } : {}),
-				}),
-			);
+		let relayLoops: RelayLoops | undefined;
+		if (record.relays.length) {
+			relayLoops = startRelays({
+				record,
+				server: serveNode(service, nodeCfg),
+				connect: (b, r, s) => managerRelay(mgr, b, r, s),
+				...(opts.random ? { random: opts.random } : {}),
+			});
+			stops.push(relayLoops.stop);
+		}
 		// hole punching (13.4, X5): B serves its new connections like incoming ones
 		const punchServer = serveNode(service, nodeCfg);
 		punch.serve = (s) => punchServer.emit("connection", s);
@@ -481,6 +499,13 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		renewTimer.unref();
 		stops.push(() => clearInterval(renewTimer));
 		const syncNow = () => syncInvites(setup, admin.conns.keys());
+		// network change (VM14): interfaces every 30 s, without traffic; what is off stays quiet
+		const net = startNetWatch(
+			{ mgr, lookup: setup.lookup, admin, now, reach: reachLoop, ...(pkarrPublish ? { pkarr: pkarrPublish } : {}), ...(mdnsPort !== undefined ? { mdns: true } : {}), ...(c.mdns.ask ? { mdnsQuiet: quiet } : {}), ...(relayLoops ? { relays: relayLoops } : {}) },
+			{ clock, ...(opts.interfaces ? { interfaces: opts.interfaces } : {}), ...(opts.netTickMs ? { tickMs: opts.netTickMs } : {}), ...(opts.onNetChange ? { onChange: opts.onNetChange } : {}) },
+		);
+		netConn = net.conn;
+		stops.push(net.stop);
 		// kept peers (VM9): set up now and held; a ticket's addresses are hints
 		for (const k of connect?.keep ?? []) managerKeep(mgr, keepPeer(k), k.startsWith(TICKET_PREFIX) ? parseTicket(k).addrs : []);
 		const connectTo = (peer: PeerId, o?: ConnectOptions) => managerConnect(mgr, peer, o);

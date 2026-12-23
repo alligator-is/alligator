@@ -14,7 +14,7 @@
  *
  * Same in Go (`connmgr.go`) and Rust (`connmgr.rs`).
  */
-import { toHex } from "./bytes.ts";
+import { fromHex, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
 import { backoffDelay, backoffError, BACKOFF_MIN_MS, withJitter } from "./dial-limits.ts";
@@ -22,7 +22,8 @@ import { openHold, type Hold } from "./hold.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
 import type { PeerId } from "./identity.ts";
 import { createPool, poolAdd, poolAll, poolConns, poolPeek, relayedConn, type Pool } from "./pool.ts";
-import { punchAllowed, punchFailed, punchNetChanged, punchSucceeded, type PunchWait } from "./punch-wait.ts";
+import { monotonicNow } from "./clock.ts";
+import { punchFailed, punchNetChanged, punchRetryIn, punchSucceeded, type PunchWait } from "./punch-wait.ts";
 import { GOAWAY, goawayRpc, goingAway, invokeName, isCallError, remoteManifest, type RpcConn } from "./rpc.ts";
 
 /** State of a peer as `onPeer` reports it (PLANUNG, states of the connection manager). */
@@ -97,7 +98,8 @@ export function createManager(self: PeerId, dial: Manager["dial"], o: ManagerOpt
 		states: new Map(),
 		outer: new Map(),
 		backoff: new Map(),
-		now: o.now ?? Date.now,
+		// waiting times with a monotonic clock: setting the system clock back does not stretch them (CI13)
+		now: o.now ?? monotonicNow,
 		random: o.random ?? Math.random,
 		seqOf: o.seqOf ?? (() => undefined),
 		search: o.search ?? true,
@@ -124,8 +126,15 @@ function failed(m: Manager, peer: PeerId, hints: Uint8Array[]): void {
 	const delay = backoffDelay(failures, m.random);
 	const seq = m.seqOf(peer);
 	const b: Backoff = { failures, until: m.now() + delay, hints: new Set([...(old?.hints ?? []), ...hints.map(toHex)]), ...(seq !== undefined ? { seq } : {}) };
-	// report idle once the waiting time is over (without kept peers nothing else happens)
-	b.timer = setTimeout(() => report(m, peer), delay + 1);
+	// report idle once the waiting time is over (without kept peers nothing else happens); a
+	// timer that comes before it by the clock (set back, CI13) waits for the rest
+	const fire = () => {
+		const left = b.until - m.now();
+		if (left <= 0 || m.backoff.get(key) !== b) return report(m, peer);
+		b.timer = setTimeout(fire, left + 1);
+		b.timer.unref?.();
+	};
+	b.timer = setTimeout(fire, delay + 1);
 	b.timer.unref?.();
 	m.backoff.set(key, b);
 }
@@ -187,7 +196,12 @@ export function autoPunch(m: Manager, peer: PeerId): void {
 	const key = toHex(peer);
 	const best = poolPeek(m.pool, peer);
 	if (!m.punch || m.pool.closed || m.punching.has(key) || !best || !relayedConn(best) || !best.sc.initiator) return;
-	if (!punchAllowed(m.punchWaits, key, m.now())) return;
+	const left = punchRetryIn(m.punchWaits, key, m.now());
+	if (left > 0) {
+		// a kept peer tries once the waiting time is over, also after a timer that came early (CI13)
+		if (m.keep.has(key)) punchLater(m, peer, left);
+		return;
+	}
 	const punch = m.punch;
 	const ac = new AbortController();
 	m.punching.set(key, ac);
@@ -202,15 +216,7 @@ export function autoPunch(m: Manager, peer: PeerId): void {
 			if (ac.signal.aborted || m.pool.closed || best.closed) return;
 			const delay = punchFailed(m.punchWaits, key, m.now());
 			// a kept peer that stays relayed tries again by itself once the waiting time is over
-			if (m.keep.has(key)) {
-				clearTimeout(m.punchTimers.get(key));
-				const t = setTimeout(() => {
-					m.punchTimers.delete(key);
-					autoPunch(m, peer);
-				}, delay);
-				t.unref?.();
-				m.punchTimers.set(key, t);
-			}
+			if (m.keep.has(key)) punchLater(m, peer, delay);
 		} finally {
 			m.punching.delete(key);
 			report(m, peer);
@@ -218,15 +224,57 @@ export function autoPunch(m: Manager, peer: PeerId): void {
 	})();
 }
 
+/** The next hole punching of a kept peer after `ms`. */
+function punchLater(m: Manager, peer: PeerId, ms: number): void {
+	const key = toHex(peer);
+	clearTimeout(m.punchTimers.get(key));
+	const t = setTimeout(() => {
+		m.punchTimers.delete(key);
+		autoPunch(m, peer);
+	}, ms + 1);
+	t.unref?.();
+	m.punchTimers.set(key, t);
+}
+
 /**
- * The node's addresses changed (VM14): waiting times of hole punching end, relayed
- * connections try again at once.
+ * The node's network changed (VM14): every waiting time ends (VM8, VM7), kept peers are set
+ * up anew at once, also next to an open connection (5.2 keeps the newer one, the open one
+ * stays as long as it lives), and relayed connections try hole punching again. Returns the
+ * parts reached: `keep`, `punch`.
  */
-export function managerNetChanged(m: Manager): void {
+export function managerNetChanged(m: Manager): string[] {
+	if (m.pool.closed) return [];
+	const waited = [...m.backoff.keys()];
+	for (const b of m.backoff.values()) clearTimeout(b.timer);
+	m.backoff.clear();
+	// a peer reported in `backoff` is idle now (kept ones go on below)
+	for (const key of waited) if (!m.keep.has(key)) report(m, fromHex(key));
+	for (const k of m.keep.values()) keepRenew(m, k);
 	punchNetChanged(m.punchWaits);
 	for (const t of m.punchTimers.values()) clearTimeout(t);
 	m.punchTimers.clear();
 	for (const c of poolAll(m.pool)) if (c.peer && relayedConn(c)) autoPunch(m, c.peer);
+	return [...(m.keep.size > 0 ? ["keep"] : []), ...(m.punch ? ["punch"] : [])];
+}
+
+/**
+ * A kept peer after a network change: a new setup at once, without the 1 s after a loss; with
+ * an open connection next to it. A failure there is no waiting time: the open one stays.
+ */
+function keepRenew(m: Manager, k: Kept): void {
+	clearTimeout(k.retry);
+	k.retry = undefined;
+	k.lost = false;
+	const key = toHex(k.peer);
+	if (m.pool.dialing.has(key)) return;
+	if (!poolPeek(m.pool, k.peer)) return keepTick(m, k);
+	const p: Promise<RpcConn> = m.dial(k.peer, k.hints, AbortSignal.timeout(CONNECT_TIMEOUT_MS), m.search).finally(() => {
+		if (m.pool.dialing.get(key) === p) m.pool.dialing.delete(key);
+		// the open connection may have ended meanwhile: keepTick looks again
+		report(m, k.peer);
+	});
+	m.pool.dialing.set(key, p);
+	p.catch(() => {});
 }
 
 /**

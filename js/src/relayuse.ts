@@ -50,10 +50,12 @@ function setReserved(r: OwnRecord, i: number, on: boolean): void {
 	publishRecord(r);
 }
 
+/** Running reservations: `wake` ends the waiting of every relay at once, with the shortest wait again (VM14). */
+export type RelayLoops = { stop: () => void; wake: () => void };
+
 /**
  * Holds a reservation at every relay of `record.relays` while the node is not directly
- * reachable (U3, U4) and hands the accepted wishes to `server` (U5). Returns a function
- * that stops it.
+ * reachable (U3, U4) and hands the accepted wishes to `server` (U5).
  */
 export function startRelays(o: {
 	record: OwnRecord;
@@ -65,21 +67,35 @@ export function startRelays(o: {
 	connect: (base: Uint8Array, relay: PeerId, signal: AbortSignal) => Promise<{ conn: RpcConn; release: () => void }>;
 	/** Random numbers for the ±20 % of the waiting times (PLANUNG VM8, VM20); default `Math.random`. */
 	random?: () => number;
-}): () => void {
+}): RelayLoops {
 	const r = o.record;
 	let stopped = false;
 	const running = new Set<AbortController>();
 	const isPublic = (): boolean => r.admin.reach.state === "public";
+	// waiting loops; `wake` resolves them early (VM14)
+	const sleepers = new Set<() => void>();
+	let woken = 0;
 	const sleep = (ms: number): Promise<void> =>
 		new Promise((res) => {
-			const t = setTimeout(res, ms);
+			const done = () => {
+				clearTimeout(t);
+				sleepers.delete(done);
+				res();
+			};
+			const t = setTimeout(done, ms);
 			t.unref();
+			sleepers.add(done);
 		});
 	const loop = async (i: number): Promise<void> => {
 		const rb = relayBase(r.relays[i]!);
 		if (!rb) return;
 		let wait = RELAY_RETRY_MIN_MS;
+		let seen = woken;
 		while (!stopped) {
+			if (seen !== woken) {
+				seen = woken;
+				wait = RELAY_RETRY_MIN_MS; // a network change: waiting times back (VM14)
+			}
 			if (isPublic()) {
 				await sleep(REACH_TICK_MS);
 				continue;
@@ -125,8 +141,15 @@ export function startRelays(o: {
 		}
 	};
 	r.admin.relays.forEach((_, i) => void loop(i));
-	return () => {
-		stopped = true;
-		for (const ac of running) ac.abort();
+	return {
+		stop: () => {
+			stopped = true;
+			for (const ac of running) ac.abort();
+			for (const s of [...sleepers]) s();
+		},
+		wake: () => {
+			woken++;
+			for (const s of [...sleepers]) s();
+		},
 	};
 }

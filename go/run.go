@@ -43,7 +43,9 @@ type RunOptions struct {
 	// PeerRelayed, PeerClosing, PeerIdle. Calls come one at a time.
 	OnPeer func(peer PeerID, state string)
 	// Now is the clock of the connection manager (PLANUNG VM20): waiting times, limits per
-	// IP, quiet time of mDNS; nil = time.Now.
+	// IP, quiet time of mDNS, hold-off of the network watch, times of records; nil = time.Now.
+	// Waiting times and limits compare by the monotonic reading of time.Now (Sub, Before), so
+	// setting the system clock back stretches nothing; records take the wall clock (CI13).
 	Now func() time.Time
 	// Random returns random numbers in [0, 1) for the connection manager (VM20), e.g. for the
 	// ±20 % of the waiting times; nil = math/rand.
@@ -56,6 +58,14 @@ type RunOptions struct {
 	// PingAfter: tests only, $ping after this long without a message while calls are open
 	// (0 = 30 s, SPEC 4).
 	PingAfter time.Duration
+	// Interfaces: tests only, the addresses of the own interfaces instead of the real ones
+	// (network change, PLANUNG VM14).
+	Interfaces func() []string
+	// NetTick: tests only, read the interfaces after this long instead of 30 s (VM14).
+	NetTick time.Duration
+	// OnNetChange reports a network change the node acted on (VM14) with the parts reached:
+	// record, reach, pkarr, mdns, relays, keep, punch.
+	OnNetChange func(parts []string)
 }
 
 // MDNSTest is mDNS by unicast for tests: Bind for answering (the port is in
@@ -98,7 +108,8 @@ type RunningNode struct {
 	serving   sync.WaitGroup
 	mu        sync.Mutex
 	closed    bool
-	mgr       *manager // all connections of the node in one pool (VM1)
+	mgr       *manager    // all connections of the node in one pool (VM1)
+	net       *netWatcher // network change (VM14); set once it runs, under mu
 	find      nodeFinder
 	// own dialing: concurrent attempts and attempts per target IP (VM17)
 	dialLimits *DialLimits
@@ -261,10 +272,20 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 			f(ctx, ln, svc, nc)
 		}()
 	}
-	if err := startRunNode(ctx, n, loaded, serve); err != nil {
+	parts, err := startRunNode(ctx, n, loaded, serve)
+	if err != nil {
 		CloseNode(n)
 		return nil, err
 	}
+	// network change (VM14): interfaces every 30 s, without traffic; what is off stays quiet
+	w := startNetWatch(parts, netWatchOptions{interfaces: opts.Interfaces, tick: opts.NetTick, onChange: opts.OnNetChange})
+	n.mu.Lock()
+	if n.closed {
+		w.stop()
+	} else {
+		n.net = &w
+	}
+	n.mu.Unlock()
 	// kept peers (VM9): set up now and held; a ticket's addresses are hints
 	for _, k := range c.Connect.Keep {
 		peer, _ := KeepPeer(k)
@@ -359,19 +380,21 @@ func firstMessage(conn *RPCConn) {
 }
 
 // startRunNode opens the listeners and starts discovery; RunNode closes what was started if
-// it fails.
-func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve func(net.Listener, serveFunc)) error {
+// it fails. Returns what a network change reaches (VM14).
+func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve func(net.Listener, serveFunc)) (netParts, error) {
 	c := loaded.Config
 	setup := n.Setup
 	id := setup.Identity
+	// mdnsQuiet only with mdns.ask (VM22)
+	parts := netParts{mgr: n.mgr, lookup: setup.Lookup, admin: n.Admin, now: n.find.now, mdnsQuiet: n.find.mdns}
 	local, err := ConfigLocalPath(c.Local, id.PeerID, filepath.Dir(loaded.Path))
 	if err != nil {
-		return err
+		return parts, err
 	}
 	if local != "" {
 		ln, err := ListenLocal(local)
 		if err != nil {
-			return fmt.Errorf("local transport %s: %w", local, err)
+			return parts, fmt.Errorf("local transport %s: %w", local, err)
 		}
 		serve(ln, ServeLocal)
 		n.Local = local
@@ -385,7 +408,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 			ln, err = net.Listen(listenNetwork(addr), addr)
 		}
 		if err != nil {
-			return fmt.Errorf("listen %s: %w", addr, err)
+			return parts, fmt.Errorf("listen %s: %w", addr, err)
 		}
 		serve(ln, ServeListener)
 		bound := ln.Addr().(*net.TCPAddr)
@@ -400,7 +423,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		n.Addresses = append(n.Addresses, bound.String())
 	}
 	if err := listenWS(ctx, n, loaded, serve); err != nil {
-		return err
+		return parts, err
 	}
 	// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
 	var bound []netip.AddrPort
@@ -427,20 +450,27 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		n.mapper = rec.mapper
 		go portMapLoop(ctx, rec.mapper, ports)
 	}
-	go reachLoop(ctx, rec, bound)
+	recheck, rechecks := reachRecheck()
+	parts.recheck = recheck
+	go reachLoop(ctx, rec, bound, rechecks)
 	// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
 	n.Admin.SetRelays(c.Relay.Use)
+	wake := newRelayWake()
 	for i := range rec.relays {
-		go relayLoop(ctx, n, rec, i)
+		go relayLoop(ctx, n, rec, i, wake)
+	}
+	if len(rec.relays) > 0 {
+		parts.wakeRelays = func() { wakeRelays(wake) }
 	}
 	if c.MDNS.Answer && first != nil {
 		host := first.IP.String()
 		r, err := ServeMDNS(MDNSServeOptions{KNet: NetKey(c.AppKey), Peer: id.PeerID, TCPPort: uint16(first.Port),
 			IPs: func() [][]byte { return LocalIPs(host) }, Bind: n.find.mdnsBind})
 		if err != nil {
-			return fmt.Errorf("mDNS: %w", err)
+			return parts, fmt.Errorf("mDNS: %w", err)
 		}
 		n.mdns = r
+		parts.mdns = true
 		n.Discovery = append(n.Discovery, "mdns")
 		if u, ok := r.Addr().(*net.UDPAddr); ok {
 			n.MDNSPort = u.Port
@@ -466,8 +496,9 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 			return nil
 		}
 		if err := publish(); err != nil {
-			return fmt.Errorf("pkarr: %w", err)
+			return parts, fmt.Errorf("pkarr: %w", err)
 		}
+		parts.pkarr = publish
 		go func() {
 			t := time.NewTicker(PkarrRepublish)
 			defer t.Stop()
@@ -482,7 +513,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 		}()
 		n.Discovery = append(n.Discovery, "pkarr")
 	}
-	return nil
+	return parts, nil
 }
 
 // trackRunConn records an incoming connection for the admin API and in the node's pool;
@@ -492,6 +523,13 @@ func trackRunConn(n *RunningNode, conn *RPCConn) { trackRunConnDir(n, conn, "in"
 func trackRunConnDir(n *RunningNode, conn *RPCConn, direction string) {
 	TrackConn(n.Admin, conn, direction)
 	managerAdd(n.mgr, conn)
+	// direct connections for the network watch (VM14)
+	n.mu.Lock()
+	w := n.net
+	n.mu.Unlock()
+	if w != nil {
+		w.conn(conn)
+	}
 	// waiting messages of own devices go out at the next contact (PLANUNG IG10)
 	go SyncInvites(context.Background(), n.Setup, n.Admin.Conns())
 }
@@ -505,7 +543,11 @@ func CloseNode(n *RunningNode) {
 		return
 	}
 	n.closed = true
+	w := n.net
 	n.mu.Unlock()
+	if w != nil {
+		w.stop()
+	}
 	n.cancel() // ends the serve loops and the pkarr republish
 	for _, ln := range n.listeners {
 		ln.Close()

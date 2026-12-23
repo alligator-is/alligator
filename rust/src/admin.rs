@@ -90,7 +90,7 @@ pub type GroupsFn = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 /// Tells whether a peer is kept (for admin.peers).
 pub type KeptFn = Arc<dyn Fn(&PeerId) -> bool + Send + Sync>;
 /// Returns the kept peers and their state (for admin.status).
-pub type KeepFn = Arc<dyn Fn() -> Vec<crate::connmgr::KeptStatus> + Send + Sync>;
+pub type KeepFn = Arc<dyn Fn() -> Vec<crate::connmgr_keep::KeptStatus> + Send + Sync>;
 
 /// Creates the admin state for the node with its peer ID, profile, metadata level
 /// (5.3) and optional audit log; uptime counts from now. Reachability starts as
@@ -268,7 +268,7 @@ pub fn admin_status(s: &AdminState) -> Value {
 }
 
 /// A kept peer in admin.status (VM18): peer ID in text form, state, `retryInS` while waiting.
-fn kept_value(k: &crate::connmgr::KeptStatus) -> Value {
+fn kept_value(k: &crate::connmgr_keep::KeptStatus) -> Value {
     let mut m = vec![
         (
             text("peer"),

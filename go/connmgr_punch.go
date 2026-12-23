@@ -30,8 +30,17 @@ func autoPunch(m *manager, peer PeerID) {
 		return
 	}
 	m.pmu.Lock()
-	if _, running := m.punching[peer]; running || m.punchClosed || !PunchAllowed(m.punchWaits, peer, m.now()) {
+	if _, running := m.punching[peer]; running || m.punchClosed {
 		m.pmu.Unlock()
+		return
+	}
+	if left := PunchRetryIn(m.punchWaits, peer, m.now()); left > 0 {
+		m.pmu.Unlock()
+		// a kept peer tries once the waiting time is over, also after a timer that came early
+		// by the clock (CI13)
+		if managerKept(m, peer) {
+			punchLater(m, peer, left)
+		}
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -69,21 +78,36 @@ func autoPunch(m *manager, peer PeerID) {
 		delay := PunchFailed(m.punchWaits, peer, m.now())
 		// a kept peer that stays relayed tries again by itself once the waiting time is over
 		if kept {
-			if t := m.punchTimers[peer]; t != nil {
-				t.Stop()
-			}
-			var t *time.Timer
-			t = time.AfterFunc(delay, func() {
-				m.pmu.Lock()
-				if m.punchTimers[peer] == t {
-					delete(m.punchTimers, peer)
-				}
-				m.pmu.Unlock()
-				autoPunch(m, peer)
-			})
-			m.punchTimers[peer] = t
+			punchLaterLocked(m, peer, delay)
 		}
 	}()
+}
+
+// punchLater: the next hole punching of a kept peer after d.
+func punchLater(m *manager, peer PeerID, d time.Duration) {
+	m.pmu.Lock()
+	defer m.pmu.Unlock()
+	punchLaterLocked(m, peer, d)
+}
+
+// punchLaterLocked is punchLater with m.pmu locked.
+func punchLaterLocked(m *manager, peer PeerID, d time.Duration) {
+	if m.punchClosed {
+		return
+	}
+	if t := m.punchTimers[peer]; t != nil {
+		t.Stop()
+	}
+	var t *time.Timer
+	t = time.AfterFunc(d+time.Millisecond, func() {
+		m.pmu.Lock()
+		if m.punchTimers[peer] == t {
+			delete(m.punchTimers, peer)
+		}
+		m.pmu.Unlock()
+		autoPunch(m, peer)
+	})
+	m.punchTimers[peer] = t
 }
 
 // offersMethod: does the manifest list a method by this name?
@@ -94,21 +118,4 @@ func offersMethod(ms []Method, name string) bool {
 		}
 	}
 	return false
-}
-
-// managerNetChanged: the node's addresses changed (VM14); waiting times of hole punching end
-// and relayed connections try again at once.
-func managerNetChanged(m *manager) {
-	m.pmu.Lock()
-	PunchNetChanged(m.punchWaits)
-	for _, t := range m.punchTimers {
-		t.Stop()
-	}
-	clear(m.punchTimers)
-	m.pmu.Unlock()
-	for _, c := range PoolAll(m.pool) {
-		if c.Peer != "" && RelayedConn(c) {
-			autoPunch(m, c.Peer)
-		}
-	}
 }

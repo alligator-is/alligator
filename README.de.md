@@ -556,3 +556,11 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Initiator Hole Punching von selbst (neuer Zustand `punching`), abschaltbar mit
   `"connect": {"punch": false}`. Nach einem Fehlschlag wartet er je Peer 30 min, verdoppelt bis
   24 h; dauerhafte Peers versuchen es danach von selbst. SPEC 0.108.
+- Netzwechsel (Schritt 4f.7): Der Knoten liest alle 30 s die Adressen seiner Schnittstellen,
+  ohne Netzverkehr. Bei einem Wechsel (beim nächsten Lesen bestätigt, oder alle direkten
+  Verbindungen binnen 5 s verloren) veröffentlicht er einen neuen Record, prüft die
+  Erreichbarkeit sofort, veröffentlicht pkarr neu, reserviert bei Relays und baut dauerhafte
+  Peers sofort neu auf; alle Wartezeiten fallen weg, auch die des Hole Punching und der
+  mDNS-Suche. Gegen Flattern handelt er höchstens einmal je 60 s bis 30 min. Wartezeiten
+  messen jetzt mit einer monotonen Uhr; ein Zurückstellen der Systemuhr verlängert sie nicht
+  mehr (PLANUNG CI13). SPEC 0.109.

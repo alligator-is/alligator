@@ -189,6 +189,19 @@ func OwnRecord(l *Lookup, nowMs uint64) ([]byte, uint64, error) {
 	if l.own != nil && sameAddrs(l.ownAddrs, l.announce) && nowMs < l.ownSeq+l.TTL*1000*3/4 {
 		return l.own, l.ownSeq, nil
 	}
+	return newOwnRecord(l, nowMs)
+}
+
+// RenewOwnRecord makes a new own record at once, with a higher seq than the last one, also
+// when the addresses are the same (network change, PLANUNG VM14). Also returns its seq.
+func RenewOwnRecord(l *Lookup, nowMs uint64) ([]byte, uint64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return newOwnRecord(l, nowMs)
+}
+
+// newOwnRecord: seq = max(now, last seq + 1), into the record store (l.mu is locked).
+func newOwnRecord(l *Lookup, nowMs uint64) ([]byte, uint64, error) {
 	seq := max(nowMs, l.ownSeq+1)
 	rec, err := CreateAddressRecord(l.Identity, l.announce, l.TTL, seq, l.WithStaticEK)
 	if err != nil {

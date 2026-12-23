@@ -37,6 +37,14 @@ pub fn punch_allowed(waits: &PunchWaits, peer: &PeerId, now: u64) -> bool {
     waits.get(peer).is_none_or(|w| now >= w.until)
 }
 
+/// How long until the node may punch to the peer again; zero when it may now.
+pub fn punch_retry_in(waits: &PunchWaits, peer: &PeerId, now: u64) -> Duration {
+    waits
+        .get(peer)
+        .filter(|w| now < w.until)
+        .map_or(Duration::ZERO, |w| Duration::from_millis(w.until - now))
+}
+
 /// After a failed hole punching: the next waiting time, which it returns.
 pub fn punch_failed(waits: &mut PunchWaits, peer: &PeerId, now: u64) -> Duration {
     let failures = waits.get(peer).map_or(0, |w| w.failures) + 1;

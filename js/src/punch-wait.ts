@@ -25,6 +25,12 @@ export function punchAllowed(waits: Map<string, PunchWait>, key: string, now: nu
 	return !w || now >= w.until;
 }
 
+/** How long until the node may punch to the peer again; 0 when it may now. */
+export function punchRetryIn(waits: Map<string, PunchWait>, key: string, now: number): number {
+	const w = waits.get(key);
+	return w && now < w.until ? w.until - now : 0;
+}
+
 /** After a failed hole punching: the next waiting time; returns it in ms. */
 export function punchFailed(waits: Map<string, PunchWait>, key: string, now: number): number {
 	const failures = (waits.get(key)?.failures ?? 0) + 1;

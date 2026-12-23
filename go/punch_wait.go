@@ -37,6 +37,15 @@ func PunchAllowed(waits map[PeerID]PunchWait, peer PeerID, now time.Time) bool {
 	return !ok || !now.Before(w.Until)
 }
 
+// PunchRetryIn: how long until the node may punch to the peer again; 0 when it may now.
+func PunchRetryIn(waits map[PeerID]PunchWait, peer PeerID, now time.Time) time.Duration {
+	w, ok := waits[peer]
+	if !ok || !now.Before(w.Until) {
+		return 0
+	}
+	return w.Until.Sub(now)
+}
+
 // PunchFailed records a failed hole punching and returns the next waiting time.
 func PunchFailed(waits map[PeerID]PunchWait, peer PeerID, now time.Time) time.Duration {
 	failures := waits[peer].Failures + 1
