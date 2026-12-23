@@ -9,6 +9,7 @@
  * Same in Go (`netchange.go`) and Rust (`netchange.rs`).
  */
 import type { AdminState } from "./admin.ts";
+import { monotonicNow } from "./clock.ts";
 import { managerNetChanged, type Manager } from "./connmgr.ts";
 import { renewOwnRecord, type Lookup } from "./lookup.ts";
 import { createNetWatch, interfaceAddrs, NET_TICK_MS, netCheck, netLost } from "./netwatch.ts";
@@ -54,10 +55,12 @@ export function nodeNetChanged(p: NetParts): string[] {
 export type NetWatcher = { conn: (c: RpcConn) => void; stop: () => void };
 
 /**
- * Reads the interfaces every 30 s and acts on a change (`netwatch.ts`); `interfaces` and
- * `tickMs` for tests, `onChange` gets the parts reached.
+ * Reads the interfaces every 30 s and acts on a change (`netwatch.ts`); `interfaces`, `tickMs`
+ * and `clock` (the hold-off, default monotonic, CI13) for tests, `onChange` gets the parts
+ * reached.
  */
-export function startNetWatch(p: NetParts, o: { interfaces?: () => string[]; tickMs?: number; onChange?: (done: string[]) => void } = {}): NetWatcher {
+export function startNetWatch(p: NetParts, o: { interfaces?: () => string[]; tickMs?: number; clock?: () => number; onChange?: (done: string[]) => void } = {}): NetWatcher {
+	const clock = o.clock ?? monotonicNow;
 	const read = () => {
 		try {
 			return (o.interfaces ?? interfaceAddrs)();
@@ -69,7 +72,7 @@ export function startNetWatch(p: NetParts, o: { interfaces?: () => string[]; tic
 	w.last = read();
 	let stopped = false;
 	const check = () => {
-		if (stopped || !netCheck(w, read(), p.now())) return;
+		if (stopped || !netCheck(w, read(), clock())) return;
 		o.onChange?.(nodeNetChanged(p));
 	};
 	const t = setInterval(check, o.tickMs ?? NET_TICK_MS);
@@ -82,7 +85,7 @@ export function startNetWatch(p: NetParts, o: { interfaces?: () => string[]; tic
 		void c.done.then(() => {
 			open--;
 			if (stopped || c.goawayRecv !== undefined || c.goawaySent !== undefined) return;
-			if (netLost(w, p.now(), open)) check();
+			if (netLost(w, clock(), open)) check();
 		});
 	};
 	return {

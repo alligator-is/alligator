@@ -38,6 +38,7 @@ import { natMethods } from "./nat.ts";
 import { createPunch, punchConn, punchMethods, punchTake } from "./punch.ts";
 import { relayMethods } from "./relay.ts";
 import { startPortMap } from "./portmap.ts";
+import { monotonicNow } from "./clock.ts";
 import { startNetWatch } from "./netchange.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
@@ -69,7 +70,10 @@ export type RunOptions = {
 	wsTimers?: WsTimers;
 	/** Reports changes of a peer's state (PLANUNG VM2): connecting, direct, relayed, closing, idle. */
 	onPeer?: (peer: PeerId, state: PeerState) => void;
-	/** Clock of the connection manager (PLANUNG VM20): waiting times, limits per IP, quiet time of mDNS; default `Date.now`. */
+	/**
+	 * Clock of the connection manager (PLANUNG VM20): waiting times, limits per IP, quiet time of
+	 * mDNS, times of records; default `Date.now`, for waiting times and limits a monotonic clock (CI13).
+	 */
 	now?: () => number;
 	/** Random numbers in [0, 1) of the connection manager (VM20), e.g. for the ±20 % of the waiting times; default `Math.random`. */
 	random?: () => number;
@@ -274,9 +278,11 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	// all connections of the node in one pool (VM1); dial is set below
 	let find = (_peer: PeerId, _hints: Uint8Array[], _signal: AbortSignal, _search: boolean): Promise<RpcConn> => Promise.reject(new Error("not started"));
 	const now = opts.now ?? Date.now;
+	// waiting times and limits: monotonic, so that setting the system clock back stretches nothing (CI13)
+	const clock = opts.now ?? monotonicNow;
 	const mgr = createManager(id.peerId, (peer, hints, signal, search) => find(peer, hints, signal, search), {
 		...(opts.onPeer ? { onPeer: opts.onPeer } : {}),
-		now,
+		now: clock,
 		random: opts.random ?? Math.random,
 		seqOf: (peer) => getAddressRecord(setup.lookup.book, peer, now())?.record.seq,
 		// "connect": false: no search, only the application's hints (VM19)
@@ -288,7 +294,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	admin.kept = (peer) => managerKept(mgr, peer);
 	if (connect?.keep.length) admin.keep = () => managerKeepStatus(mgr).map((k) => ({ peer: peerIdText(k.peer), state: k.state, ...(k.retryInS !== undefined ? { retryInS: k.retryInS } : {}) }));
 	// own dialing: concurrent attempts and attempts per target IP (VM17)
-	const dialLimits = createDialLimits(c.limits.dials, c.limits.dialsPerIp, now);
+	const dialLimits = createDialLimits(c.limits.dials, c.limits.dialsPerIp, clock);
 	// one gate for all listeners: limits per IP count TCP and WebSocket together (9.2);
 	// own connections count for connections and connectionsPerPeer (VM17)
 	const gate = createGate(setup.limits);
@@ -496,7 +502,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// network change (VM14): interfaces every 30 s, without traffic; what is off stays quiet
 		const net = startNetWatch(
 			{ mgr, lookup: setup.lookup, admin, now, reach: reachLoop, ...(pkarrPublish ? { pkarr: pkarrPublish } : {}), ...(mdnsPort !== undefined ? { mdns: true } : {}), ...(relayLoops ? { relays: relayLoops } : {}) },
-			{ ...(opts.interfaces ? { interfaces: opts.interfaces } : {}), ...(opts.netTickMs ? { tickMs: opts.netTickMs } : {}), ...(opts.onNetChange ? { onChange: opts.onNetChange } : {}) },
+			{ clock, ...(opts.interfaces ? { interfaces: opts.interfaces } : {}), ...(opts.netTickMs ? { tickMs: opts.netTickMs } : {}), ...(opts.onNetChange ? { onChange: opts.onNetChange } : {}) },
 		);
 		netConn = net.conn;
 		stops.push(net.stop);
