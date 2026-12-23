@@ -1,11 +1,10 @@
-/** The pages in the main navigation. */
-export const NAV = [
-	{ href: "/spec/", label: "Specification", match: /^\/spec\// },
-	{ href: "/start/", label: "Get started", match: /^\/start\// },
-	{ href: "/app/", label: "App", match: /^\/([a-z]{2}\/)?app\// },
-	{ href: "/examples/", label: "Examples", match: /^\/examples\// },
-	{ href: "/downloads/", label: "Downloads", match: /^\/(downloads|go)\// },
-] as const
+/**
+ * The sections in the main navigation and on the home page, in the order a reader goes: first
+ * learning (get started, guides, the app), then looking things up (API, specification), last
+ * the downloads, next to the language and GitHub.
+ */
+export const SECTIONS = ["start", "examples", "app", "api", "spec", "downloads"] as const
+export type Section = (typeof SECTIONS)[number]
 
 /** The repository of the code, for the Go vanity import. */
 export const REPO = "https://github.com/alligator-is/alligator"

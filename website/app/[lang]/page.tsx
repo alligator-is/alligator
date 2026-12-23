@@ -3,18 +3,19 @@ import Link from "next/link"
 import { Fill } from "@/components/fill"
 import { InstallList } from "@/components/install-list"
 import { dict, fill } from "@/lib/i18n"
+import { SECTIONS, type Section } from "@/lib/site"
 import { loadSpec } from "@/lib/spec"
 
 type Props = { params: Promise<{ lang: string }> }
 
-const PAGES = [
-	{ id: "start", Icon: Rocket },
-	{ id: "spec", Icon: BookOpen },
-	{ id: "api", Icon: Braces },
-	{ id: "examples", Icon: Code },
-	{ id: "app", Icon: AppWindow },
-	{ id: "downloads", Icon: Download },
-] as const
+const ICONS: Record<Section, typeof Rocket> = {
+	start: Rocket,
+	examples: Code,
+	app: AppWindow,
+	api: Braces,
+	spec: BookOpen,
+	downloads: Download,
+}
 
 export default async function Home({ params }: Props) {
 	const { lang } = await params
@@ -44,17 +45,20 @@ export default async function Home({ params }: Props) {
 			</section>
 
 			<ul className="tiles" aria-label={t.pagesLabel}>
-				{PAGES.map(({ id, Icon }) => (
-					<li key={id}>
-						<Link href={`/${lang}/${id}/`}>
-							<span className="tile-title">
-								<Icon size="1em" aria-hidden />
-								{all.nav[id]}
-							</span>
-							<span className="tile-text">{t.pages[id]}</span>
-						</Link>
-					</li>
-				))}
+				{SECTIONS.map((id) => {
+					const Icon = ICONS[id]
+					return (
+						<li key={id}>
+							<Link href={`/${lang}/${id}/`}>
+								<span className="tile-title">
+									<Icon size="1em" aria-hidden />
+									{all.nav[id]}
+								</span>
+								<span className="tile-text">{t.pages[id]}</span>
+							</Link>
+						</li>
+					)
+				})}
 			</ul>
 
 			<h2>{t.whatTitle}</h2>
