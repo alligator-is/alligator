@@ -5475,7 +5475,7 @@ unter Linux.
 | Nr. | Befund | Vorschlag |
 |---|---|---|
 | PN2 | `node init --invite` trägt `/ip4/0.0.0.0/tcp/4100` ein, auch bei einem Knoten, der nur aufruft. | Ohne `--listen` keine Adresse eintragen. |
-| PN3 | `node connect` braucht `admin.status`; wer nur eine API aufrufen darf, bekommt 403 und muss `--peer`, `--token` und `--app-key` bei jedem Aufruf angeben. | Das Ziel auch ohne `admin.status` merken und nur melden, dass der Status nicht lesbar ist. |
+| PN3 | `node connect` braucht `admin.status`; wer nur eine API aufrufen darf, bekommt 403 und muss `--peer`, `--token` und `--app-key` bei jedem Aufruf angeben. | Erledigt 2026-12-23: `node connect` merkt sich das Ziel auch ohne dieses Recht und sagt es; danach reicht `node call <methode>`. |
 | PN4 | Ein Knoten hat genau einen `appKey`. Wer in zwei Netzen aufruft, braucht zwei Identitäten. | In den Anleitungen sagen; `new` fragt nach dem Namen des Netzes oder nimmt ihn aus der Einladung. |
 | PN5 | `cargo new` kann im Unterordner ein eigenes Git-Repository anlegen; der Code landet dann nicht im äußeren. | Vorlage selbst schreiben, nicht `cargo new` aufrufen. |
 | PN6 | Im Container muss `listen` auf `0.0.0.0` stehen, auf dem eigenen Rechner reicht `127.0.0.1`; beides aus derselben `node.json` geht nicht. | Gelöst: Jedes Netz hat seine Adresse zum Lauschen in `net.json`, `dev` 127.0.0.1, jedes andere 0.0.0.0. |

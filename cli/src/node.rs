@@ -206,7 +206,12 @@ fn connect(a: &Args, io: &mut Io) -> R<()> {
     block_on(async {
         let c = open(&t, a, io).await?;
         let r = async {
-            let status = invoke(&c, "admin.status", vec![]).await?;
+            // who may only call some methods can still save the target (PLANUNG PN3)
+            let status = match invoke_name(&c, "admin.status", vec![]).await {
+                Ok(v) => Some(v),
+                Err(e) if e.code == 403 => None,
+                Err(e) => return Err(call_failed("admin.status", e)),
+            };
             let path = io.path(&one(a, "target")?.unwrap_or(DEFAULT_TARGET.into()));
             std::fs::write(&path, target_json(&t)).map_err(text)?;
             let kind = msg(
@@ -223,7 +228,10 @@ fn connect(a: &Args, io: &mut Io) -> R<()> {
                 "connected",
                 &p!("kind" => kind, "path" => path.display()),
             ));
-            print_map(io, &status);
+            match status {
+                Some(s) => print_map(io, &s),
+                None => io.err(&msg(io.lang, "connectedNoStatus", &p!())),
+            }
             Ok(())
         }
         .await;

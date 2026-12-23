@@ -1007,6 +1007,31 @@ fn targets_tickets_and_plain_errors() {
         ),
         (Some(peer.as_str()), Some(addr.as_str()), Some("classic"))
     );
+    // without the right to read the state the target is remembered as well (PN3)
+    let hello = [
+        "token", "issue", &me, "--right", "x", "--file", "net.root", "--out", "x.token",
+    ];
+    assert_eq!(cmd(dir, "en", &hello).code, 0);
+    let to = [
+        "--target",
+        "x.json",
+        "--token",
+        "x.token",
+        "--app-key",
+        "test",
+    ];
+    let r = cmd(
+        dir,
+        "en",
+        &[&["node", "connect", "t.txt"][..], &to].concat(),
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        r.err.contains("target saved") && r.err.contains("may not read"),
+        "{}",
+        r.err
+    );
+    assert!(dir.join("x.json").is_file());
     // the remembered target comes before the node.json here
     assert!(ok(dir, "en", &["node", "status"]).contains(&peer));
     let r = cmd(dir, "en", &["node", "connect", "n", "--node", "n"]);

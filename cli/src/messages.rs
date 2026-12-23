@@ -493,6 +493,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "verbunden ({kind}), Ziel gemerkt: {path}",
         "connected ({kind}), target saved: {path}",
     ),
+    (
+        "connectedNoStatus",
+        "Den Zustand des Knotens darfst du nicht lesen (admin.status). Seine Methoden zeigt „node methods“, aufrufen mit „node call“.",
+        "You may not read the state of the node (admin.status). “node methods” shows its methods, “node call” calls them.",
+    ),
     ("kindLocal", "lokal", "local"),
     ("keepLine", "{peer} {state}{retry}", "{peer} {state}{retry}"),
     (
