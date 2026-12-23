@@ -17,7 +17,7 @@ use crate::rpc::{
     call_error, handler, open_calls, output_send, remote_addr, rpc_done, stream_handler,
 };
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio::sync::Notify;
 
 /// Protocol version reported as `version` in admin.status.
@@ -85,6 +85,8 @@ pub struct AdminState {
     pub keep: Mutex<Option<KeepFn>>,
     /// The own DHT, only with `"dht"` on, set once it runs (PLANUNG DH19).
     pub dht: OnceLock<Arc<crate::dht_run::DhtRun>>,
+    /// The connection manager of a running node, for `admin.privacy.*`.
+    pub(crate) manager: OnceLock<Weak<crate::connmgr::Manager>>,
 }
 
 /// Returns the groups of the own tokens (for admin.status).
@@ -121,7 +123,16 @@ pub fn create_admin(
         kept: Mutex::new(None),
         keep: Mutex::new(None),
         dht: OnceLock::new(),
+        manager: OnceLock::new(),
     })
+}
+
+/// Addresses in text form for an answer of the admin API.
+pub(crate) fn addr_texts(addrs: &[Vec<u8>]) -> Value {
+    let texts = addrs
+        .iter()
+        .filter_map(|a| crate::multiaddr::multiaddr_text(a).ok());
+    Value::Array(texts.map(Value::Text).collect())
 }
 
 /// `ip:port` (IPv6 in brackets), IP in the form from 9.3; port 0 (unknown behind a WebSocket
@@ -225,17 +236,7 @@ pub fn admin_status(s: &AdminState) -> Value {
             ),
             (text("connections"), Value::Int(n as i128)),
             (text("reach"), text(reach.0)),
-            (
-                text("addresses"),
-                Value::Array(
-                    reach
-                        .1
-                        .iter()
-                        .filter_map(|a| crate::multiaddr::multiaddr_text(a).ok())
-                        .map(Value::Text)
-                        .collect(),
-                ),
-            ),
+            (text("addresses"), addr_texts(&reach.1)),
         ]
         .into_iter()
         .chain((!relays.is_empty()).then(|| {

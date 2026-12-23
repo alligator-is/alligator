@@ -24,6 +24,7 @@ import { NAME_PATTERN, parseRootIdText, parseTokenText, rootIdText } from "./roo
 import { INVITE_EXPIRES_S, INVITE_VALID_S, MAX_INVITE_GROUPS, MAX_INVITE_LABEL, MAX_INVITE_USES } from "./invite.ts";
 import type { Profile } from "./identity.ts";
 import { KIND } from "./manifest.ts";
+import type { Manager } from "./connmgr.ts";
 import { multiaddrText } from "./multiaddr.ts";
 import { callError, openCalls, presentTokens, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
@@ -69,6 +70,8 @@ export type AdminState = {
 	kept?: (peer: Uint8Array) => boolean;
 	/** The own DHT, only with `"dht"` on (PLANUNG DH19). */
 	dht?: DhtRun;
+	/** The connection manager of a running node: its failed attempts per peer (14.4). */
+	manager?: Manager;
 	/** The kept peers and their state, only with `connect.keep` (VM18, in admin.status). */
 	keep?: () => Array<{ peer: string; state: string; retryInS?: number }>;
 };
@@ -107,6 +110,17 @@ export function trackConn(s: AdminState, c: RpcConn, direction: "in" | "out"): v
 	});
 }
 
+/** Multiaddrs in text form; one that cannot be read is left out. */
+export function addrTexts(addrs: Uint8Array[]): string[] {
+	return addrs.flatMap((a) => {
+		try {
+			return [multiaddrText(a)];
+		} catch {
+			return [];
+		}
+	});
+}
+
 /** Result of admin.status. */
 export function adminStatus(s: AdminState): Value {
 	const relays: { [key: string]: Value } = s.relays.length ? { relays: s.relays.map((r) => ({ address: r.address, reserved: r.reserved })) } : {};
@@ -119,13 +133,7 @@ export function adminStatus(s: AdminState): Value {
 		"uptime-s": Math.floor((s.now() - s.started) / 1000),
 		connections: s.conns.size,
 		reach: s.reach.state,
-		addresses: s.reach.addrs.flatMap((a) => {
-			try {
-				return [multiaddrText(a)];
-			} catch {
-				return [];
-			}
-		}),
+		addresses: addrTexts(s.reach.addrs),
 		...(s.groups ? { groups: s.groups() } : {}),
 		...(s.keep ? { keep: s.keep() } : {}),
 		...(s.dht ? { dht: { ...dhtRunStatus(s.dht), verified: null } } : {}),
@@ -210,6 +218,36 @@ const INVITE_CREATE: Value = {
 	desc: "invitation",
 };
 
+const listOf = (items: Value): { [key: string]: Value } => ({ t: "array", items });
+const struct = (fields: { [key: string]: Value }): Value => ({ t: "struct", fields });
+const BYTES: Value = { t: "bytes" };
+const STR: Value = { t: "str" };
+const UINT: Value = { t: "uint" };
+const orNull = (s: Value): Value => ({ t: "union", elems: [s, NULL] });
+
+/** Result of admin.privacy.export (`privacy-export`, Appendix C). */
+const PRIVACY_EXPORT = struct({
+	"peer-id": BYTES,
+	tokens: listOf(listOf(BYTES)),
+	log: listOf({ t: "array" }),
+	connections: listOf({ t: "map" }),
+	keys: listOf(BYTES),
+	invites: listOf(struct({ id: STR, label: orNull(STR), time: UINT, until: UINT, sas: STR })),
+	devices: listOf(struct({ root: BYTES, lost: { t: "bool" } })),
+	reports: listOf(struct({ to: BYTES, about: BYTES, kind: { t: "enum", enum: ["revoke", "lost", "gone"] } })),
+	from: listOf(struct({ ref: BYTES, peer: BYTES, time: UINT, devices: listOf(BYTES), lost: listOf(BYTES) })),
+	config: listOf(struct({ path: STR, value: STR })),
+	records: listOf(struct({ addresses: listOf(STR), time: UINT, until: UINT })),
+	attempts: listOf(struct({ dial: UINT, punch: UINT, addresses: listOf(STR) })),
+	revocations: UINT,
+	dht: { ...listOf(struct({ address: STR, seen: UINT })), opt: true },
+});
+/** Result of admin.privacy.delete (`privacy-delete`, Appendix C). */
+const PRIVACY_DELETE = struct({
+	deleted: struct({ tokens: UINT, keys: UINT, invites: UINT, records: UINT, attempts: UINT, dht: { t: "uint", opt: true } }),
+	retained: struct({ log: UINT, "log-until": orNull(UINT), revocations: UINT, connections: UINT, devices: UINT, reports: UINT, from: UINT, config: UINT }),
+});
+
 /**
  * Descriptions and schemas of the admin API for `$describe` (SPEC 7.2, 11.1, PLANUNG 3b.4);
  * same in Go and Rust (vectors/schema.json). The node checks `args` before the handler.
@@ -234,8 +272,8 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.tokens.put": { desc: "add an own token in text form; with root-id also of a root this node does not trust", args: tuple(strS("token-text"), bytesS("root-id", true)), result: { t: "bytes" } },
 	"admin.tokens.remove": { desc: "remove an own token", args: tuple(bytesS("token-ref")), result: NULL },
 	"admin.revocations.put": { desc: "add a revocation", args: tuple(bytesS("entry")), result: NULL },
-	"admin.privacy.export": { desc: "export: everything the node stores about this peer ID", args: tuple(bytesS("peer-id")), result: { t: "map" } },
-	"admin.privacy.delete": { desc: "deletion: what was deleted and what is retained until the end of the period", args: tuple(bytesS("peer-id")), result: { t: "map" } },
+	"admin.privacy.export": { desc: "export: everything the node stores about this peer ID", args: tuple(bytesS("peer-id")), result: PRIVACY_EXPORT },
+	"admin.privacy.delete": { desc: "deletion: what was deleted, and how much stays until the end of the period or in the operator's settings", args: tuple(bytesS("peer-id")), result: PRIVACY_DELETE },
 	"admin.config.get": { desc: "settings from node.json with defaults", args: tuple(), result: { t: "map" } },
 	"admin.dht.lookup": { desc: "look for the address record of a peer in the DHT, only there", args: tuple(bytesS("peer-id")), result: { t: "union", elems: [{ t: "bytes" }, NULL] } },
 	"admin.invites.ls": { desc: "invitations with redemptions, never the code", args: tuple(), result: { t: "array", items: { t: "map" } } },
@@ -396,7 +434,8 @@ export function updateNodeJson(path: string, f: (raw: Record<string, unknown>) =
 	return config;
 }
 
-function readConfig(path: string): NodeConfigFile {
+/** node.json as it is on disk now, checked; for admin.config.get and admin.privacy.*. */
+export function readConfig(path: string): NodeConfigFile {
 	const { config } = checkNodeConfig(JSON.parse(readFileSync(path, "utf8")));
 	if (!config) throw callError(CODE.internal, "node.json invalid");
 	return config;

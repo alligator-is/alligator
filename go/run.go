@@ -252,6 +252,9 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	}, mo)
 	managerTickets(n.mgr, c.Connect.Keep, c.Peers)
 	n.names = peerNames(c.Peers)
+	admin.mu.Lock()
+	admin.manager = n.mgr // for admin.privacy.*
+	admin.mu.Unlock()
 	// kept peers (VM18): keep in admin.peers, their state in admin.status
 	admin.Kept = func(peer PeerID) bool { return managerKept(n.mgr, peer) }
 	if len(c.Connect.Keep) > 0 {

@@ -58,6 +58,7 @@ type AdminState struct {
 
 	mu       sync.Mutex
 	dht      *DHTRun       // the own DHT, only with "dht" on (PLANUNG DH19); see adminDHT
+	manager  *manager      // the connection manager of a running node, for admin.privacy.*; see adminManager
 	reach    string        // reachability (13.2, E5); "" = unknown
 	addrs    [][]byte      // addresses of the own record
 	listen   [][]byte      // bound TCP addresses without 0.0.0.0 and ::, for invitations (BA8)
@@ -207,6 +208,13 @@ func adminDHT(s *AdminState) *DHTRun {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.dht
+}
+
+// adminManager is the connection manager of the node; nil = none.
+func adminManager(s *AdminState) *manager {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.manager
 }
 
 func dhtRoleText(server bool) string {

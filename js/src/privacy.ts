@@ -1,28 +1,40 @@
 /**
- * Access and deletion (SPEC 14.4, PLANUNG 3b.6): `admin.privacy.export` and
+ * Access and deletion (SPEC 14.4, PLANUNG 3b.6, RF26): `admin.privacy.export` and
  * `admin.privacy.delete`. Ordinary admin methods; a node stores for a peer ID:
  * tokens in the store `tokens/` (and the same ones in the authorizer), entries in the audit log (as
- * pseudonym, 14.3), the static ML-KEM key in the cache, open connections and, with the DHT on,
- * its address as contact there (2.4).
+ * pseudonym, 14.3), the static ML-KEM key in the cache, open connections, redemptions of
+ * invitations, its address record, failed setups and, with the DHT on, its address as contact
+ * there (2.4). The operator's own settings name peers too: own devices (`invites/devices`), the
+ * inviting node of own tokens (`held/<ref>.from`) and node.json. The deletion keeps those and
+ * counts them. A new store belongs into both methods (`privacy-stores.test.ts` reminds of it).
  *
  * Same in Go (`privacy.go`) and Rust (`privacy.rs`).
  */
 import { bundleValue, storeEntries, storeRemove } from "./access.ts";
-import { addressText, type AdminState, ADMIN_DESCRIBE, peerValue } from "./admin.ts";
+import { forgetAddressRecord, getAddressRecord } from "./addrrecord.ts";
+import { addressText, addrTexts, type AdminState, ADMIN_DESCRIBE, peerValue, readConfig } from "./admin.ts";
 import { AUDIT_KEEP_MS, type AuditEntry, auditEntryValue, auditPseudonym, readAudit } from "./audit.ts";
 import { removePeer, type TokenBundle } from "./authorizer.ts";
 import { tokenHolders, tokenRevocationIds } from "./biscuit.ts";
-import { equalBytes, toHex } from "./bytes.ts";
+import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
+import { keepPeer } from "./config-check.ts";
+import { dhtBootstrapTarget } from "./config-dht.ts";
+import { rootEntryId } from "./config.ts";
+import { managerAttempts, managerForget } from "./connmgr.ts";
 import { dhtForgetPeer, dhtKnownPeer } from "./dht-run.ts";
 import { ipText } from "./dht-service.ts";
-import { parsePeerId } from "./identity.ts";
+import { parsePeerId, peerIdEd25519 } from "./identity.ts";
+import { DEVICE_OP_LOST, type InviteDevice, loadInviteDevices } from "./invite-devices.ts";
 import { forgetInviteRedemptions, inviteRedemptionsOf } from "./invites.ts";
+import { parseMultiaddr, relayBase } from "./multiaddr.ts";
+import { existsSync, readdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { NodeSetup } from "./node.ts";
+import { heldDir, loadHeldFrom, type NodeSetup } from "./node.ts";
 import { forgetStaticKey, keyCacheOf } from "./pq.ts";
 import { revokedIds } from "./revocations.ts";
+import { parseRootIdText, rootIdEd25519 } from "./roots.ts";
 import { callError, type ServiceMethod } from "./rpc.ts";
 
 /** IDs of the two methods if the caller picks no others (after 40–54). */
@@ -53,6 +65,68 @@ function logOf(n: NodeSetup, peer: Uint8Array): AuditEntry[] {
 	return readAudit(log, 0).filter((e) => e.peer !== null && names.includes(toHex(e.peer)));
 }
 
+/** Known revocations of blocks of these tokens. */
+function revocationsOf(n: NodeSetup, tokens: Array<{ bundle: TokenBundle }>): number {
+	const revoked = new Set((n.rpc.revocations ? revokedIds(n.rpc.revocations) : []).map(toHex));
+	let count = 0;
+	for (const t of tokens) {
+		try {
+			count += tokenRevocationIds(t.bundle.token).filter((id) => revoked.has(toHex(id))).length;
+		} catch {
+			// broken token: no IDs
+		}
+	}
+	return count;
+}
+
+/** The peer in `invites/devices`: its entry as own device, and the waiting messages to it or about it. */
+function devicesOf(n: NodeSetup, peer: Uint8Array): { device: InviteDevice | undefined; reports: Value[] } {
+	const { devices, gone } = loadInviteDevices(dirname(n.path));
+	const all = [
+		...devices.flatMap((d) => d.todo.map((t) => ({ to: d.peer, about: t.peer, kind: t.op === DEVICE_OP_LOST ? "lost" : "revoke" }))),
+		...gone.map((g) => ({ to: g.contact, about: g.lost, kind: "gone" })),
+	];
+	return { device: devices.find((d) => equalBytes(d.peer, peer)), reports: all.filter((r) => equalBytes(r.to, peer) || equalBytes(r.about, peer)) };
+}
+
+/** Every `held/<ref>.from` that names the peer, ascending by token-ref. */
+function fromOf(n: NodeSetup, peer: Uint8Array): Value[] {
+	const dir = heldDir(n.path);
+	const names = existsSync(dir) ? readdirSync(dir).filter((f) => /^[0-9a-f]{32}\.from$/.test(f)) : [];
+	return names.sort().flatMap((name) => {
+		const ref = fromHex(name.slice(0, 32));
+		const f = loadHeldFrom(dir, ref);
+		const devices = f?.devices ?? [];
+		const lost = f?.lost ?? [];
+		if (!f || ![f.peer, ...devices, ...lost].some((p) => equalBytes(p, peer))) return [];
+		return [{ ref, peer: f.peer, time: f.at, devices, lost }];
+	});
+}
+
+/**
+ * The entries of node.json that name the peer, with their path as in 11.4: names and tickets,
+ * kept peers, relays, start contacts, and roots with its key or the invitation root of its
+ * entry as own device.
+ */
+function configOf(n: NodeSetup, peer: Uint8Array, device: InviteDevice | undefined): Value[] {
+	const c = readConfig(n.path);
+	const out: Value[] = [];
+	const add = (path: string, value: string, id: Uint8Array | undefined) => {
+		if (id && equalBytes(id, peer)) out.push({ path, value });
+	};
+	const root = (path: string, value: string) => {
+		const id = parseRootIdText(value);
+		if (equalBytes(rootIdEd25519(id), peerIdEd25519(peer)) || (device && equalBytes(id, device.rootId))) out.push({ path, value });
+	};
+	c.roots.forEach((r, i) => root(`roots[${i}]`, rootEntryId(r)));
+	c.trustGroupsFrom?.forEach((r, i) => root(`trustGroupsFrom[${i}]`, r));
+	for (const name of Object.keys(c.peers).sort()) add(`peers.${name}`, c.peers[name]!, keepPeer(c.peers[name]!));
+	if (c.connect) c.connect.keep.forEach((s, i) => add(`connect.keep[${i}]`, s, keepPeer(s)));
+	c.relay.use.forEach((s, i) => add(`relay.use[${i}]`, s, relayBase(parseMultiaddr(s))?.relay));
+	c.dht.bootstrap.forEach((s, i) => add(`dht.bootstrap[${i}]`, s, dhtBootstrapTarget(parseMultiaddr(s)).peerId));
+	return out;
+}
+
 function peerArg(args: Value[]): Uint8Array {
 	const p = args[0];
 	if (!(p instanceof Uint8Array)) throw callError(CODE.badRequest, "peer-id must be bstr");
@@ -67,55 +141,74 @@ function peerArg(args: Value[]): Uint8Array {
 /**
  * Access: `{peer-id, tokens: [* token-bundle], log: [* audit-entry],
  * connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}],
- * ? dht: [? {address, seen}]}` (Appendix C, `privacy-export`; invites since PLANUNG EL19).
+ * devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time, devices,
+ * lost}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
+ * punch, addresses}], revocations, ? dht: [? {address, seen}]}` (Appendix C, `privacy-export`;
+ * invites since PLANUNG EL19, devices to revocations since RF26).
  */
 export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
 	const ek = keyCacheOf(n.handshake).keys.get(toHex(peer))?.ek;
 	const contact = s.dht && dhtKnownPeer(s.dht, peer);
+	const tokens = tokensOf(n, peer);
+	const { device, reports } = devicesOf(n, peer);
+	const record = getAddressRecord(n.lookup.book, peer, Date.now())?.record;
+	const tried = s.manager && managerAttempts(s.manager, peer);
 	return {
 		"peer-id": peer,
-		tokens: tokensOf(n, peer).map((e) => bundleValue(e.bundle)),
+		tokens: tokens.map((e) => bundleValue(e.bundle)),
 		log: logOf(n, peer).map(auditEntryValue),
 		connections: [...s.conns.values()].filter((r) => equalBytes(r.peer, peer)).map((r) => peerValue(r)),
 		keys: ek ? [ek.slice()] : [],
 		invites: inviteRedemptionsOf(dirname(n.path), peer),
+		devices: device ? [{ root: device.rootId, lost: device.lost }] : [],
+		reports,
+		from: fromOf(n, peer),
+		config: configOf(n, peer, device),
+		records: record ? [{ addresses: addrTexts(record.addrs), time: record.seq, until: record.seq + record.ttl * 1000 }] : [],
+		attempts: tried ? [{ dial: tried.dial, punch: tried.punch, addresses: addrTexts(tried.addrs) }] : [],
+		revocations: revocationsOf(n, tokens),
 		...(s.dht ? { dht: contact ? [{ address: addressText(ipText(contact.ip), contact.port), seen: contact.seen }] : [] } : {}),
 	};
 }
 
 /**
  * Deletion: tokens (store and authorizer), the static key, the peer's redemptions of
- * invitations (after revoking their tokens, EL19) and its contact in the DHT go immediately.
- * Until the end of their retention period (14.3) the audit log entries and the revocations
- * concerning the peer's tokens remain; open connections stay open, but without tokens.
- * `{deleted: {tokens, keys, invites, ? dht}, retained: {log, log-until, revocations, connections}}`.
+ * invitations (after revoking their tokens, EL19), its address record, its failed setups and its
+ * contact in the DHT go immediately. Until the end of their retention period (14.3) the audit
+ * log entries and the revocations concerning the peer's tokens remain; open connections stay
+ * open, but without tokens. Own devices, waiting messages, `.from` of own tokens and node.json
+ * stay too and are only counted: the protection against lost devices and the operator's settings
+ * depend on them (RF26). The own address record stays as well, `$lookup` answers with it.
+ * `{deleted: {tokens, keys, invites, records, attempts, ? dht}, retained: {log, log-until,
+ * revocations, connections, devices, reports, from, config}}`.
  */
 export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
-	// first, so the revocations of their tokens count below
+	// what stays, before anything goes: an unreadable node.json fails here
+	const { device, reports } = devicesOf(n, peer);
+	const config = configOf(n, peer, device);
+	// then the redemptions, so the revocations of their tokens count below
 	const [invites] = forgetInviteRedemptions(n, peer);
 	const tokens = tokensOf(n, peer);
-	const revoked = new Set((n.rpc.revocations ? revokedIds(n.rpc.revocations) : []).map(toHex));
-	let revocations = 0;
-	for (const t of tokens) {
-		try {
-			revocations += tokenRevocationIds(t.bundle.token).filter((id) => revoked.has(toHex(id))).length;
-		} catch {
-			// broken token: no IDs
-		}
-	}
+	const revocations = revocationsOf(n, tokens);
 	let deleted = 0;
 	for (const t of tokens) if (n.rpc.access && storeRemove(n.rpc.access.store, t.ref)) deleted++;
 	removePeer(n.authorizer, peer);
 	const key = forgetStaticKey(keyCacheOf(n.handshake), peer) ? 1 : 0;
+	const records = !equalBytes(peer, n.identity.peerId) && forgetAddressRecord(n.lookup.book, peer) ? 1 : 0;
+	const attempts = s.manager && managerForget(s.manager, peer) ? 1 : 0;
 	const log = logOf(n, peer);
 	const last = log.reduce((m, e) => Math.max(m, e.time), -1);
 	return {
-		deleted: { tokens: deleted, keys: key, invites, ...(s.dht ? { dht: dhtForgetPeer(s.dht, peer) ? 1 : 0 } : {}) },
+		deleted: { tokens: deleted, keys: key, invites, records, attempts, ...(s.dht ? { dht: dhtForgetPeer(s.dht, peer) ? 1 : 0 } : {}) },
 		retained: {
 			log: log.length,
 			"log-until": last < 0 ? null : last + AUDIT_KEEP_MS,
 			revocations,
 			connections: [...s.conns.values()].filter((r) => equalBytes(r.peer, peer)).length,
+			devices: device ? 1 : 0,
+			reports: reports.length,
+			from: fromOf(n, peer).length,
+			config: config.length,
 		},
 	};
 }

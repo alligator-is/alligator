@@ -84,7 +84,7 @@ test("admin.privacy.export and .delete (14.4)", async (t) => {
 
 	// Access
 	const e = (await invokeName(adm, "admin.privacy.export", [peerOf(5)])) as { [k: string]: Value };
-	assert.deepEqual(Object.keys(e).sort(), ["connections", "invites", "keys", "log", "peer-id", "tokens"]);
+	assert.deepEqual(Object.keys(e).sort(), ["attempts", "config", "connections", "devices", "from", "invites", "keys", "log", "peer-id", "records", "reports", "revocations", "tokens"]);
 	const refs = [tx, ty].map((b) => toHex(tokenRef(b.token))).sort();
 	assert.deepEqual((e.tokens as Value[][]).map((b) => toHex(tokenRef(b[0] as Uint8Array))), refs);
 	const log = e.log as Value[][];
@@ -105,7 +105,7 @@ test("admin.privacy.export and .delete (14.4)", async (t) => {
 	await invokeName(adm, "admin.revocations.put", [signRevocation(root, 1, id, 0)]);
 	const d = (await invokeName(adm, "admin.privacy.delete", [peerOf(5)])) as { [k: string]: { [k: string]: Value } };
 	const last = Math.max(...log.map((x) => x[0] as number));
-	assert.deepEqual({ ...d.deleted }, { tokens: 2, keys: 0, invites: 0 });
+	assert.deepEqual({ ...d.deleted }, { tokens: 2, keys: 0, invites: 0, records: 0, attempts: 0 });
 	assert.equal(d.retained!.revocations, 1);
 	assert.equal(d.retained!.connections, 1);
 	assert.ok((d.retained!.log as number) >= log.length);
@@ -118,5 +118,5 @@ test("admin.privacy.export and .delete (14.4)", async (t) => {
 	assert.ok((after.log as Value[]).length >= log.length);
 	// Deleting is repeatable
 	const again = (await invokeName(adm, "admin.privacy.delete", [peerOf(5)])) as { [k: string]: { [k: string]: Value } };
-	assert.deepEqual({ ...again.deleted }, { tokens: 0, keys: 0, invites: 0 });
+	assert.deepEqual({ ...again.deleted }, { tokens: 0, keys: 0, invites: 0, records: 0, attempts: 0 });
 });

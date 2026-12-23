@@ -547,6 +547,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     // kept peers (VM18): `keep` in admin.peers, their state in admin.status
     let keep = c.connect.as_ref().map(|k| k.keep.clone());
     keep_admin(&admin, &mgr, keep.as_ref().is_some_and(|k| !k.is_empty()));
+    let _ = admin.manager.set(Arc::downgrade(&mgr)); // for admin.privacy.*
     crate::peers::manager_tickets(&mgr, keep.as_deref().unwrap_or_default(), &c.peers);
     // own dialing: concurrent attempts and attempts per target IP (VM17)
     let dial_limits = crate::dial_limits::create_dial_limits(

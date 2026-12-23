@@ -18,6 +18,40 @@ func tupleS(elems ...any) sm {
 
 var nullS = sm{"t": "null"}
 
+func structS(fields sm) sm { return sm{"t": "struct", "fields": fields} }
+func arrayS(items sm) sm   { return sm{"t": "array", "items": items} }
+
+// privacyExportS and privacyDeleteS: results of admin.privacy.* (14.4, Appendix C).
+var (
+	privacyExportS = func() sm {
+		str, uint, bytes := sm{"t": "str"}, sm{"t": "uint"}, sm{"t": "bytes"}
+		return structS(sm{
+			"peer-id":     bytes,
+			"tokens":      arrayS(arrayS(bytes)),
+			"log":         arrayS(sm{"t": "array"}),
+			"connections": arrayS(sm{"t": "map"}),
+			"keys":        arrayS(bytes),
+			"invites":     arrayS(structS(sm{"id": str, "label": sm{"t": "union", "elems": []any{str, nullS}}, "time": uint, "until": uint, "sas": str})),
+			"devices":     arrayS(structS(sm{"root": bytes, "lost": sm{"t": "bool"}})),
+			"reports":     arrayS(structS(sm{"to": bytes, "about": bytes, "kind": sm{"t": "enum", "enum": []any{"revoke", "lost", "gone"}}})),
+			"from":        arrayS(structS(sm{"ref": bytes, "peer": bytes, "time": uint, "devices": arrayS(bytes), "lost": arrayS(bytes)})),
+			"config":      arrayS(structS(sm{"path": str, "value": str})),
+			"records":     arrayS(structS(sm{"addresses": arrayS(str), "time": uint, "until": uint})),
+			"attempts":    arrayS(structS(sm{"dial": uint, "punch": uint, "addresses": arrayS(str)})),
+			"revocations": uint,
+			"dht":         sm{"t": "array", "items": structS(sm{"address": str, "seen": uint}), "opt": true},
+		})
+	}()
+	privacyDeleteS = func() sm {
+		uint := sm{"t": "uint"}
+		return structS(sm{
+			"deleted": structS(sm{"tokens": uint, "keys": uint, "invites": uint, "records": uint, "attempts": uint, "dht": sm{"t": "uint", "opt": true}}),
+			"retained": structS(sm{"log": uint, "log-until": sm{"t": "union", "elems": []any{uint, nullS}}, "revocations": uint, "connections": uint,
+				"devices": uint, "reports": uint, "from": uint, "config": uint}),
+		})
+	}()
+)
+
 // AdminDescribe: description of each admin method by name.
 var AdminDescribe = map[string]map[string]any{
 	"admin.status": {"desc": "node state", "args": tupleS(), "result": sm{"t": "map"}},
@@ -40,8 +74,8 @@ var AdminDescribe = map[string]map[string]any{
 		"args": tupleS(strS("token-text"), sm{"t": "bytes", "opt": true, "desc": "root-id"}), "result": sm{"t": "bytes"}},
 	"admin.tokens.remove":   {"desc": "remove an own token", "args": tupleS(bytesS("token-ref")), "result": nullS},
 	"admin.revocations.put": {"desc": "add a revocation", "args": tupleS(bytesS("entry")), "result": nullS},
-	"admin.privacy.export":  {"desc": "export: everything the node stores about this peer ID", "args": tupleS(bytesS("peer-id")), "result": sm{"t": "map"}},
-	"admin.privacy.delete":  {"desc": "deletion: what was deleted and what is retained until the end of the period", "args": tupleS(bytesS("peer-id")), "result": sm{"t": "map"}},
+	"admin.privacy.export":  {"desc": "export: everything the node stores about this peer ID", "args": tupleS(bytesS("peer-id")), "result": privacyExportS},
+	"admin.privacy.delete":  {"desc": "deletion: what was deleted, and how much stays until the end of the period or in the operator's settings", "args": tupleS(bytesS("peer-id")), "result": privacyDeleteS},
 	"admin.config.get":      {"desc": "settings from node.json with defaults", "args": tupleS(), "result": sm{"t": "map"}},
 	"admin.dht.lookup": {"desc": "look for the address record of a peer in the DHT, only there", "args": tupleS(bytesS("peer-id")),
 		"result": sm{"t": "union", "elems": []any{sm{"t": "bytes"}, sm{"t": "null"}}}},

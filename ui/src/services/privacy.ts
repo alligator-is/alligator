@@ -4,8 +4,8 @@
  * revocations) on request ("IDs verdecken"). Only the display: copying still gives the whole value.
  */
 
-/** IDs in text: base32 (peer and root IDs) or long hex (revocation IDs). */
-export const ID_PATTERN = /\b(?:[a-z2-7]{40,}|(?:hex:)?[0-9a-f]{48,})\b/g
+/** IDs in text: base32 (peer and root IDs, also in a ticket `alg1…`) or long hex (revocation IDs). */
+export const ID_PATTERN = /\b(?:(?:alg1)?[a-z2-7]{40,}|(?:hex:)?[0-9a-f]{48,})\b/g
 /** What stands for a hidden value. */
 export const MASK = "••••••"
 

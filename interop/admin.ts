@@ -414,6 +414,9 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 			["admin.revocations.put", [new Uint8Array([1, 2, 3])]],
 			["admin.privacy.export", [stranger]],
 			["admin.privacy.delete", [stranger]],
+			// a classic root ID has the bytes of a peer ID: the export names the root in node.json (RF26)
+			["admin.privacy.export", [rootBytes]],
+			["admin.privacy.delete", [rootBytes]],
 			["admin.config.set", [{ limits: { admissionS: 5 } }]],
 			["admin.config.get", []],
 		];
@@ -459,6 +462,8 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 		assert.ok(a.some((l) => l.startsWith("admin.groups.remove 404")));
 		assert.ok(a.some((l) => l.startsWith("admin.tokens.put 400")));
 		assert.ok(a.some((l) => l === `admin.revocations.put ok ${toHex(encodeValue(null))}`));
+		const inConfig = toHex(encodeValue("roots[0]"));
+		assert.ok(a.some((l) => l.startsWith("admin.privacy.export ok ") && l.includes(inConfig)), "the export names the entry in node.json");
 		assert.equal(a.filter((l) => l.includes(" invalid: 400 ")).length, methods.length);
 		checks++;
 		console.log(`acceptance: revocation ${revocationId.slice(0, 16)}…; ${a.length} lines the same in all three languages`);

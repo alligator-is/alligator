@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.128)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.NNN)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -4100,8 +4100,13 @@ technische Einordnung, keine Rechtsberatung.
 | Audit-Log | wer wann welche Methode aufgerufen hat | jeder Knoten (9.3) |
 | Widerrufe | indirekt einem Holder zuordenbar | alle Knoten (8.8) |
 | Adress-Records | Peer-ID, IP-Adressen, Zeitpunkte | Cache, `$lookup`, pkarr |
+| Einlösungen von Einladungen (seit 0.84) | Peer-ID, Notiz, Zeit | `invites/<id>` (2, 11.4) |
+| Eigene Geräte (seit 0.94) | Peer-ID und Root-ID der Geräte des Betreibers, ob verloren; dazu wartende Meldungen, auch an Kontakte und über sie | `invites/devices` (2, 11.4) |
+| Herkunft eigener Tokens (seit 0.86) | Peer-ID des einladenden Knotens und seiner Geräte, Zeit | `held/<token-ref>.from` (11.4) |
+| Einstellungen | Peer-IDs, Namen und Tickets mit Adressen, die der Betreiber einträgt | `node.json`: `peers`, `connect.keep`, `relay.use`, `dht.bootstrap`, `roots`, `trustGroupsFrom` (11.4) |
+| Gescheiterte Verbindungen | Peer-ID, versuchte Adressen, Zahl der Fehlschläge | Verbindungsmanager, nur im Arbeitsspeicher (13.1, 13.4) |
 | DHT: Kontakte (seit 0.128) | Peer-ID, IP-Adresse und Port der Server, die der Knoten kennt; jeder Teilnehmer des Netzes erfährt sie | Tabelle, `dht.cache` (2.2, 2.4) |
-| DHT: Einträge für andere (seit 0.128) | Adress-Records, verschlüsselt und unter täglich wechselnden Schlüsseln; lesbar nur, wer `appKey` und Peer-ID kennt | Speicher der Server (2.1, 2.2) |
+| DHT: Einträge für andere (seit 0.128) | Adress-Records, verschlüsselt und unter täglich wechselnden Schlüsseln; lesbar nur, wer `appKey` und Peer-ID kennt. Dazu die IP-Adresse, von der ein Eintrag kam, für die Grenzen je Adresse | Speicher der Server (2.1, 2.2) |
 | DHT: Anfragen (seit 0.128) | IP-Adresse des Fragenden und verdecktes Ziel; ein Server nennt dazu seine Peer-ID, ein Client nicht | jeder gefragte Server, ohne Protokoll (2.3) |
 | Relay | wer mit wem wann verbunden ist | Relay (13.3) |
 | Lastmeldungen | Auslastung und Ausstattung eines Geräts (grobe Klassen, keine Modellnamen) | `node.load.*` (13.5) |
@@ -4137,6 +4142,12 @@ konfiguriert werden:
 | Audit-Log | 30 Tage; IP-Adressen darin nach 7 Tagen gekürzt (IPv4 auf /24, IPv6 auf /48) |
 | Token-Cache | bis zum Ablauf des Tokens |
 | Adress-Records | bis zu ihrem Ablauf (2) |
+| Einlösungen von Einladungen | bis zum Ablauf ihres Tokens oder bis zum Widerruf (11.4) |
+| Eigene Geräte | ohne Frist, auch nach dem Verlust eines Geräts (2) |
+| Wartende Meldungen | bis sie zugestellt oder endgültig abgelehnt sind (2) |
+| Herkunft eigener Tokens | so lange wie das Token in `held/` |
+| Einstellungen in `node.json` | bis der Betreiber sie ändert |
+| Gescheiterte Verbindungen | bis zur nächsten gelungenen Verbindung oder zum Neustart; nur im Arbeitsspeicher |
 | DHT: Kontakte | `dht.cache` 7 Tage nach der letzten Antwort; in der Tabelle, solange sie antworten (2.2, 2.4) |
 | DHT: Einträge für andere | bis zu ihrem Ablauf, normal 1 h, höchstens 26 h; nur im Arbeitsspeicher (2.2) |
 | DHT: Anfragen | keine Protokolle; Zähler je IP-Adresse für die Grenzen höchstens 1 min (2.3) |
@@ -4172,25 +4183,53 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 | Methode | kind | Argumente | Ergebnis |
 |---|---|---|---|
 | `admin.privacy.export` | 0 | `[peer-id]` | `privacy-export` (Anhang C): alles, was der Knoten zu dieser Peer-ID speichert |
-| `admin.privacy.delete` | 0 | `[peer-id]` | `privacy-delete` (Anhang C): was gelöscht wurde und was bis zum Ende der Frist bleibt |
+| `admin.privacy.delete` | 0 | `[peer-id]` | `privacy-delete` (Anhang C): was gelöscht wurde, und wie viel bis zum Ende der Frist oder in den Einstellungen des Betreibers bleibt |
 
 - **Umfang**: Tokens mit der Peer-ID als `holder` (aufsteigend nach token-ref), Einträge
   im Audit-Log, offene Verbindungen (`peer-info`) und der statische ML-KEM-Schlüssel,
   soweit der Knoten sie hat; seit 0.84 die Einlösungen von Einladungen (`invites/`, 2:
   `id`, Notiz, Zeit, Ablauf, Vergleichszahl); seit 0.128 mit `dht` der Kontakt in Tabelle und
-  `dht.cache` (Adresse und Zeit der letzten Antwort); dazu, sobald es sie gibt, Adress-Records
-  und Reservierungen am Relay. Jeder neue Speicher mit Personendaten MUSS
-  in beide Methoden.
+  `dht.cache` (Adresse und Zeit der letzten Antwort). Eine Reservierung am Relay (13.3) lebt nur in
+  ihrem offenen Aufruf und steht mit ihrer Verbindung in der Auskunft.
+- **Weitere Teile** (seit 0.NNN):
+
+  | Teil | Inhalt |
+  |---|---|
+  | `devices` | der Eintrag des Peers als eigenes Gerät (`invites/devices`): Root-ID, ob verloren |
+  | `reports` | wartende Meldungen **an** den Peer (`to`) oder **über** ihn (`about`): sein Zugang ist zu widerrufen (`revoke`), er ist verloren, zu melden an ein eigenes Gerät (`lost`) oder an einen Kontakt (`gone`) |
+  | `from` | jedes `held/<token-ref>.from`, das den Peer nennt, als einladenden Knoten, als dessen Gerät oder als verloren: ganz, aufsteigend nach token-ref |
+  | `config` | jeder Eintrag in `node.json`, der auf den Peer zeigt, mit Pfad wie in 11.4 (`peers.anna`, `connect.keep[0]`) und Wert, in der Reihenfolge `roots`, `trustGroupsFrom`, `peers` (nach Namen), `connect.keep`, `relay.use`, `dht.bootstrap` |
+  | `records` | der Adress-Record im Cache: Adressen, Zeit (`seq`) und Ablauf in ms |
+  | `attempts` | gescheiterte Verbindungen (`dial`) und Hole Punchings (`punch`) in Folge, dazu die versuchten Adressen |
+  | `revocations` | Zahl der bekannten Widerrufe zu Blöcken der gespeicherten Tokens des Peers |
+
+  Ein Root zeigt auf den Peer, wenn er denselben Ed25519-Schlüssel hat oder der Einladungs-Root
+  seines Eintrags unter `devices` ist. `node.json` liest der Knoten bei jedem Aufruf neu; ist die
+  Datei unlesbar, scheitern beide Methoden, die Löschung, bevor sie etwas entfernt.
+- **Neue Speicher**: Jeder neue Speicher mit Personendaten MUSS in beide Methoden. Er gehört auch in
+  14.1 und 14.3. In jeder Bibliothek erinnert ein Test daran, sobald ein neuer Speicher
+  dazukommt.
 - **Log**: Der Knoten sucht die Einträge über das Pseudonym mit **jedem** vorhandenen
   log-key (14.3), also auch im vorigen Zeitraum. Die Auskunft zeigt die Einträge wie
   gespeichert, mit dem Pseudonym.
-- **Löschung**: Tokens (Speicher und Authorizer) und der statische Schlüssel gehen
-  sofort. Einlösungen von Einladungen (seit 0.84) widerruft der Knoten zuerst wie
+- **Löschung**: Tokens (Speicher und Authorizer), der statische Schlüssel, seit 0.NNN auch der
+  Adress-Record und die gescheiterten Verbindungen gehen sofort. Den eigenen Adress-Record behält
+  der Knoten, `$lookup` antwortet damit (2). Einlösungen von Einladungen (seit 0.84) widerruft er
+  zuerst wie
   `admin.invites.revoke` und entfernt sie dann aus den Datensätzen; die Widerrufe zählen
   einmal unter `retained.revocations`. Es bleiben bis zum Ende ihrer Frist (14.3) alle Einträge im Audit-Log (jede Art
   dient der Sicherheit, 9.3) und die Widerrufe; das Ergebnis nennt ihre Zahl,
-  `log-bis` (jüngster Eintrag plus 30 Tage, in ms) und die Widerrufe zu Blöcken der
+  `log-until` (jüngster Eintrag plus 30 Tage, in ms) und die Widerrufe zu Blöcken der
   gelöschten Tokens. Offene Verbindungen bleiben offen, aber ohne Tokens.
+- **Was der Betreiber selbst entfernt** (seit 0.NNN): Eigene Geräte, wartende Meldungen, `.from` und
+  Einträge in `node.json` löscht die Methode nicht, sie zählt sie unter `retained` (`devices`,
+  `reports`, `from`, `config`). Daran hängen der Schutz nach dem Verlust eines Geräts (2) und die
+  Einstellungen des Betreibers: Still entfernt, erführen Kontakte und andere Geräte nicht mehr vom
+  Verlust, und ein als verloren gemeldetes Gerät wäre über `.from` wieder zugelassen.
+  Der Betreiber entscheidet einzeln: Ein eigenes Token geht mit seinem `.from` durch
+  `admin.tokens.remove`, ein Eintrag in `node.json` in der Datei, ein Root auch durch
+  `admin.roots.remove`; ein eigenes Gerät sperrt `admin.invites.lost`, sein Eintrag bleibt.
+  Meldungen gehen weg, sobald sie zugestellt oder endgültig abgelehnt sind.
 - **DHT** (seit 0.128): Die Löschung nimmt den Kontakt aus Tabelle und `dht.cache`. Er kann
   wiederkommen, sobald sein Knoten sich meldet; wer das nicht will, schaltet dort `dht` aus. Einträge,
   die der Knoten für andere speichert, nennt die Auskunft nicht: Er weiß nicht, wem sie gehören, und
@@ -4621,6 +4660,15 @@ Im Code geprüft (Phase 3b, Schritt 3b.6, 2026-12-21):
 - `alligator-admin node privacy export|delete` gegen Knoten in JS, Go und Rust mit
   gleichen Zeilen; nach der Löschung legt der Admin sein Token wieder vor (kein
   Widerruf).
+
+Im Code geprüft (PLANUNG RF26, 2026-12-24), in allen drei Sprachen gleich
+(`privacy-stores.test.ts`, `privacy_stores_test.go`, `privacy_stores.rs`):
+- Ein Peer steht in jedem Speicher eines Knotens: Die Auskunft nennt jeden, die Löschung sagt, was
+  weg ist und was bleibt. Danach nennt keine Datei des Knotens die Peer-ID, außer den gezählten.
+- Eine gescheiterte Verbindung steht mit ihrer Adresse in der Auskunft und ist nach der Löschung weg.
+- Ein Test liest den Quelltext: Jede Stelle, die Dateien schreibt, und jede Tabelle nach Peer-ID,
+  Bytes oder Text muss mit einer Begründung in seiner Liste stehen. Er sieht nur Felder und
+  benannte Typen, keine Tabellen, die eine Funktion für sich hält.
 
 Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
 `admin/src/abnahme.test.ts`):
@@ -5914,12 +5962,25 @@ privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-e
                   "connections": [* peer-info], "keys": [* bstr],
                   "invites": [* {"id": tstr, "label": tstr / null, "time": uint,
                                  "until": uint, "sas": tstr}],     ; "invites" seit 0.84
+                  ; "devices" bis "revocations" seit 0.NNN
+                  "devices": [? {"root": root-id, "lost": bool}],   ; der Peer ist ein eigenes Gerät
+                  "reports": [* {"to": peer-id, "about": peer-id,
+                                 "kind": "revoke" / "lost" / "gone"}],
+                  "from": [* {"ref": token-ref, "peer": peer-id, "time": uint,   ; Unix-Zeit in s
+                              "devices": [* peer-id], "lost": [* peer-id]}],
+                  "config": [* {"path": tstr, "value": tstr}],
+                  "records": [? {"addresses": [* tstr], "time": uint, "until": uint}],   ; ms
+                  "attempts": [? {"dial": uint, "punch": uint, "addresses": [* tstr]}],
+                  "revocations": uint,
                   ? "dht": [? {"address": tstr, "seen": uint}]}     ; nur mit dht, seit 0.128
 token-bundle   = [token-bytes: bstr, ? seal: bstr, ? root-pq-key: bstr]   ; wie $token
 privacy-delete = {"deleted": {"tokens": uint, "keys": uint, "invites": uint,   ; "invites" seit 0.84
+                              "records": 0..1, "attempts": 0..1,    ; seit 0.NNN
                               ? "dht": 0..1},                       ; nur mit dht, seit 0.128
                   "retained": {"log": uint, "log-until": uint / null, "revocations": uint,
-                               "connections": uint}}
+                               "connections": uint,
+                               "devices": 0..1, "reports": uint,    ; seit 0.NNN, nur gezählt
+                               "from": uint, "config": uint}}
 
 ; Protokoll-Methoden (Abschnitt 7.1)
 goaway-args    = [? reason: uint]          ; $goaway (6.6), NOTIFY an 2^20; 0 Ende, 1 Leerlauf, 2 doppelt,
@@ -5964,6 +6025,20 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.128 → 0.NNN (Auskunft und Löschung vollständig, PLANUNG RF26)
+
+Auskunft und Löschung zu einer Peer-ID übergingen, was seit 0.84 an Speichern dazugekommen war.
+
+- **14.4, Anhang C**: `privacy-export` nennt auch eigene Geräte und wartende Meldungen (`devices`,
+  `reports`), die Herkunft eigener Tokens (`from`), Einträge in `node.json` (`config`), den
+  Adress-Record (`records`), gescheiterte Verbindungen (`attempts`) und die Zahl der Widerrufe
+  (`revocations`). `privacy-delete` löscht davon Adress-Record und gescheiterte Verbindungen; was am
+  Betreiber hängt, zählt sie unter `retained`.
+- **14.1, 14.3**: Diese Daten mit Ort und Frist; die IP-Adresse, von der ein DHT-Eintrag kam.
+- **11.1, Anhang B**: `$describe` beschreibt die Ergebnisse beider Methoden Feld für Feld
+  (`vectors/schema.json`).
+- **A.5**: Prüfung, dazu ein Test je Sprache, der an neue Speicher erinnert.
 
 ### 0.127 → 0.128 (Suchen, Veröffentlichen und Startkontakte in der DHT, PLANUNG 4d.4)
 

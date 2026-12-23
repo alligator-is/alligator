@@ -1880,11 +1880,211 @@
         ]
       },
       "result": {
-        "t": "map"
+        "t": "struct",
+        "fields": {
+          "peer-id": {
+            "t": "bytes"
+          },
+          "tokens": {
+            "t": "array",
+            "items": {
+              "t": "array",
+              "items": {
+                "t": "bytes"
+              }
+            }
+          },
+          "log": {
+            "t": "array",
+            "items": {
+              "t": "array"
+            }
+          },
+          "connections": {
+            "t": "array",
+            "items": {
+              "t": "map"
+            }
+          },
+          "keys": {
+            "t": "array",
+            "items": {
+              "t": "bytes"
+            }
+          },
+          "invites": {
+            "t": "array",
+            "items": {
+              "t": "struct",
+              "fields": {
+                "id": {
+                  "t": "str"
+                },
+                "label": {
+                  "t": "union",
+                  "elems": [
+                    {
+                      "t": "str"
+                    },
+                    {
+                      "t": "null"
+                    }
+                  ]
+                },
+                "time": {
+                  "t": "uint"
+                },
+                "until": {
+                  "t": "uint"
+                },
+                "sas": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "devices": {
+            "t": "array",
+            "items": {
+              "t": "struct",
+              "fields": {
+                "root": {
+                  "t": "bytes"
+                },
+                "lost": {
+                  "t": "bool"
+                }
+              }
+            }
+          },
+          "reports": {
+            "t": "array",
+            "items": {
+              "t": "struct",
+              "fields": {
+                "to": {
+                  "t": "bytes"
+                },
+                "about": {
+                  "t": "bytes"
+                },
+                "kind": {
+                  "t": "enum",
+                  "enum": [
+                    "revoke",
+                    "lost",
+                    "gone"
+                  ]
+                }
+              }
+            }
+          },
+          "from": {
+            "t": "array",
+            "items": {
+              "t": "struct",
+              "fields": {
+                "ref": {
+                  "t": "bytes"
+                },
+                "peer": {
+                  "t": "bytes"
+                },
+                "time": {
+                  "t": "uint"
+                },
+                "devices": {
+                  "t": "array",
+                  "items": {
+                    "t": "bytes"
+                  }
+                },
+                "lost": {
+                  "t": "array",
+                  "items": {
+                    "t": "bytes"
+                  }
+                }
+              }
+            }
+          },
+          "config": {
+            "t": "array",
+            "items": {
+              "t": "struct",
+              "fields": {
+                "path": {
+                  "t": "str"
+                },
+                "value": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "records": {
+            "t": "array",
+            "items": {
+              "t": "struct",
+              "fields": {
+                "addresses": {
+                  "t": "array",
+                  "items": {
+                    "t": "str"
+                  }
+                },
+                "time": {
+                  "t": "uint"
+                },
+                "until": {
+                  "t": "uint"
+                }
+              }
+            }
+          },
+          "attempts": {
+            "t": "array",
+            "items": {
+              "t": "struct",
+              "fields": {
+                "dial": {
+                  "t": "uint"
+                },
+                "punch": {
+                  "t": "uint"
+                },
+                "addresses": {
+                  "t": "array",
+                  "items": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          },
+          "revocations": {
+            "t": "uint"
+          },
+          "dht": {
+            "t": "array",
+            "items": {
+              "t": "struct",
+              "fields": {
+                "address": {
+                  "t": "str"
+                },
+                "seen": {
+                  "t": "uint"
+                }
+              }
+            },
+            "opt": true
+          }
+        }
       }
     },
     "admin.privacy.delete": {
-      "desc": "deletion: what was deleted and what is retained until the end of the period",
+      "desc": "deletion: what was deleted, and how much stays until the end of the period or in the operator's settings",
       "args": {
         "t": "tuple",
         "elems": [
@@ -1895,7 +2095,70 @@
         ]
       },
       "result": {
-        "t": "map"
+        "t": "struct",
+        "fields": {
+          "deleted": {
+            "t": "struct",
+            "fields": {
+              "tokens": {
+                "t": "uint"
+              },
+              "keys": {
+                "t": "uint"
+              },
+              "invites": {
+                "t": "uint"
+              },
+              "records": {
+                "t": "uint"
+              },
+              "attempts": {
+                "t": "uint"
+              },
+              "dht": {
+                "t": "uint",
+                "opt": true
+              }
+            }
+          },
+          "retained": {
+            "t": "struct",
+            "fields": {
+              "log": {
+                "t": "uint"
+              },
+              "log-until": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "uint"
+                  },
+                  {
+                    "t": "null"
+                  }
+                ]
+              },
+              "revocations": {
+                "t": "uint"
+              },
+              "connections": {
+                "t": "uint"
+              },
+              "devices": {
+                "t": "uint"
+              },
+              "reports": {
+                "t": "uint"
+              },
+              "from": {
+                "t": "uint"
+              },
+              "config": {
+                "t": "uint"
+              }
+            }
+          }
+        }
       }
     },
     "admin.config.get": {
