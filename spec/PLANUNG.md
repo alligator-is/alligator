@@ -3414,7 +3414,7 @@ lesen und schreiben aus Schritt 4.4 wird wiederverwendet.
 | 4c.7 Befehl | `alligator invite …` und `node init --invite` (68.6), Meldungen deutsch und englisch. | Tests im Befehl: erstellen, QR im Terminal, annehmen mit laufendem und gestopptem Knoten, widerrufen, bestätigen; Fehlermeldungen nennen alle Ursachen. |
 | 4c.8 App | Dialoge aus 68.6, Deep Link, Assistent „Einem Netz beitreten“. | Prüfung mit zwei Knoten auf einem Rechner: einladen, annehmen per Link, bestätigen mit Zahl, widerrufen; QR-Code lesbar mit einem Handy. |
 | 4c.9 Abnahme | Abnahme aus 10.7 in der Docker-Umgebung von 4b.6: A hinter NAT mit Relay lädt B hinter einem anderen NAT ein; alle drei Sprachen, beide Profile; Beispiel `examples/invite-chat` (zwei Knoten, gegenseitige Einladung, Nachrichten). | Einladung ≤ 300 Zeichen; B ruft danach nur die Methoden der Einladung; zweites Einlösen, abgelaufener und falscher Code scheitern, falsche Codes werden gebremst; gemessen: Bytes und Zeit vom Scannen bis zum ersten erlaubten Aufruf (direkt, über das Relay, `pq` mit Abruf des Schlüssels); Ergebnis in SPEC A.5. |
-| 4c.10 Relay für Eingeladene (geplant) | Schalter `relay.guests` am Relay, Grenzen für Gäste, Bremse bei A, klare Meldungen (68.9, RF1–RF8). | Siehe 68.9: Einlösen ohne Recht beim Relay, in allen drei Sprachen und beiden Profilen; ohne den Schalter wie heute, aber mit Grund. |
+| 4c.10 Relay für Eingeladene | Schalter `relay.guests` am Relay, Grenzen für Gäste, Bremse bei A, klare Meldungen (68.9, RF1–RF8). | Siehe 68.9: Einlösen ohne Recht beim Relay, in allen drei Sprachen und beiden Profilen; ohne den Schalter wie heute, aber mit Grund. |
 
 Jeder Schritt endet wie in Phase 4b mit „Festgelegt für 4c.n“ (falls Neues auftaucht),
 „Erledigt 4c.n“ und einer neuen Version der SPEC (7 und 7.1 `$invite` und Bereich ab 2^20, 8.5/8.10 Bereich und
@@ -3549,9 +3549,9 @@ Erledigt 4c.9 (2026-12-23, SPEC 0.116): Abnahme von Phase 4c, ein Befehl: `node 
 | B ruft nur die Methoden der Einladung auf | `chat.send` geht; `chat.secret`, `admin.status`, `admin.invites.ls` geben `403` | ja, über das Relay und direkt |
 | Zweites Einlösen | ein anderer Peer mit demselben Code | `403` `invite`; derselbe Peer bekommt sein Token wieder |
 | Abgelaufen, falscher Code | Einladung mit 60 s Frist nach dem Ablauf; zufälliger Code | `403` `invite`, derselbe Text |
-| Falsche Codes gebremst | nach 5 Fehlversuchen über dasselbe Relay | `429` auch für einen gültigen Code und für einen anderen Peer über dieses Relay; über die direkte Adresse geht es weiter; wer schon eingelöst hat, behält seine Rechte |
+| Falsche Codes gebremst | nach 5 Fehlversuchen über dasselbe Relay | `429` auch für einen gültigen Code und für einen anderen Peer über dieses Relay; über die direkte Adresse geht es weiter; wer schon eingelöst hat, behält seine Rechte (seit 4c.10 geht über ein Relay ein gültiger Code durch, RF5) |
 | Symmetrisches NAT | Hole Punching scheitert | alles geht weiter über das Relay |
-| Ohne Recht beim Relay | Gast ohne Token für R | `503` `inviting node unreachable` (AE5) |
+| Ohne Recht beim Relay | Gast ohne Token für R | `503` `inviting node unreachable` (AE5; seit 4c.10 mit Grund, mit `guests` gelingt es) |
 
 Gemessen vom Lesen der Einladung bis zur Antwort des ersten erlaubten Aufrufs, alle 9 Paare, mittlerer von je drei Läufen (die Werte je Paar stehen in SPEC A.5):
 
@@ -3573,7 +3573,7 @@ Befunde (Präfix AE):
 | AE2 | **Go im Profil `pq` über ein Relay nicht erreichbar**: Die Verbindung, die nur den statischen Schlüssel abruft (4.1), endete in Go hart. Über das Relay überholte der Abbruch die Antwort mit dem Schlüssel; kein neuer Peer kam durch. TCP liefert in diesem Fall trotzdem aus, darum fiel es bisher nicht auf. TS und Rust waren richtig. | behoben, Test je Sprache; SPEC 4.1 und 13.3 sagen es jetzt |
 | AE3 | **Laufende Aufrufe gingen beim Hole Punching verloren**: Gelang es, schloss der Anrufer die Verbindung über das Relay sofort; ein Aufruf, der dort noch lief, endete mit `502`. Alle drei Sprachen. SPEC 13.4 verlangt das Ende mit `$goaway` (Grund 4), sobald sie leer ist. Aufgefallen in 1 von 54 Szenarien; ein Aufruf von 1 s verlor seine Antwort in jeder Sprache. | behoben, Test je Sprache |
 | AE4 | **`403` unter Last** (wie AW9): Ein Aufruf mit gültigem Recht bekam in zwei Szenarien zugleich `403`, als die Maschine stark belastet war. Vermutlich die 5 ms Zeitgrenze für Datalog; nachstellen ließ es sich nicht, weder mit 1 ms in einem Szenario noch mit 5 ms und nur einem Prozessor für alle sechs. Die Abnahme setzt jetzt wie alle Tests `datalogTimeMs: 1000`. | Ursache nicht bewiesen; Vorschlag aus AW9 gilt weiter |
-| AE5 | **Eine Einladung bringt kein Recht beim Relay mit**: Wer noch zu keinem Netz gehört, das R vertraut, erreicht einen Einladenden nur dann, wenn er direkt erreichbar ist. Die Meldung `inviting node unreachable` nennt den Grund nicht. | Entschieden 2026-12-23: Schalter am Relay, geplant als 4c.10 (68.9) |
+| AE5 | **Eine Einladung bringt kein Recht beim Relay mit**: Wer noch zu keinem Netz gehört, das R vertraut, erreicht einen Einladenden nur dann, wenn er direkt erreichbar ist. Die Meldung `inviting node unreachable` nennt den Grund nicht. | Entschieden 2026-12-23: Schalter am Relay, umgesetzt in 4c.10 (68.9) |
 | AE6 | **Keine Funktion der Bibliothek zum Einladen**: Ein laufender Knoten kann Einladungen annehmen (`acceptInvite`), aber nur über die Admin-API erstellen. Das Beispiel ruft deshalb `admin.invites.create` über den lokalen Transport des eigenen Knotens. Vorschlag: `createInvite` / `CreateInvite` / `create_invite` für einen laufenden Knoten, mit denselben Prüfungen. | Vorschlag |
 | AE7 | **Antwort und sanftes Schließen in Go und Rust**: Ein beendeter Aufruf zählt schon nicht mehr als offen, bevor seine Antwort in der Warteschlange steht. Schließt ein anderer Thread die Verbindung genau dazwischen, ginge die Antwort verloren. Nur im Code gesehen, nie beobachtet. | offen, Vorschlag: erst einreihen, dann austragen |
 
@@ -3600,9 +3600,9 @@ Befunde (Präfix AE):
    oder braucht eine Verlustmeldung eine zweite Bestätigung (z. B. vom Haupt-Root oder von
    einem zweiten eigenen Gerät), wenn es mehr als zwei Geräte gibt?
 8. **Relay für Eingeladene** (AE5): Wie kommt jemand ohne Recht beim Relay zum Einladenden?
-   **Entschieden vom Nutzer 2026-12-23:** ein Schalter am Relay, standardmäßig aus (68.9).
+   **Entschieden vom Nutzer 2026-12-23:** ein Schalter am Relay, standardmäßig aus (68.9), umgesetzt in 4c.10.
 
-### 68.9 Schritt 4c.10: Relay für Eingeladene (geplant, noch nicht gebaut)
+### 68.9 Schritt 4c.10: Relay für Eingeladene (umgesetzt, SPEC 0.121)
 
 **Ziel:** Wer nur den Text einer Einladung hat, erreicht den Einladenden auch dann, wenn dieser
 nur über ein Relay erreichbar ist. Bisher braucht er dafür schon ein Recht beim Relay (AE5). Der
@@ -3610,7 +3610,7 @@ Betreiber des Relays schaltet das ausdrücklich ein, denn es trägt dann auch Ve
 Unbekannten. Ein Relay-Token in der Einladung wäre die Alternative; es passt nicht in die 300
 Zeichen.
 
-Die Zahlen sind Vorschläge, der Schritt prüft sie. Grundlage ist die Messung aus 4c.9: Einlösen
+Die Zahlen in dieser Tabelle waren Vorschläge; was sich beim Bauen geändert hat, steht darunter. Grundlage ist die Messung aus 4c.9: Einlösen
 und Hole Punching brauchen über das Relay höchstens 55 kB (`pq`).
 
 | Nr. | Punkt | Vorschlag |
@@ -3631,9 +3631,43 @@ gelingt das Einlösen in beiden Profilen, ohne den Schalter nennt B den Grund. D
 RF3 und RF4, und dass fünf falsche Codes eines Gastes einen gültigen Code nicht sperren (RF5). R
 läuft dabei in allen drei Sprachen; bisher war es immer Go.
 
-**Offen für den Schritt:** Soll A beim Reservieren zustimmen müssen, dass Gäste zu ihm dürfen?
-Empfehlung: nein. A ist dann erreichbar wie ein Knoten mit öffentlicher Adresse, und davor
+**Zustimmung von A:** Soll A beim Reservieren zustimmen müssen, dass Gäste zu ihm dürfen?
+Umgesetzt wie empfohlen: nein. A ist dann erreichbar wie ein Knoten mit öffentlicher Adresse, und davor
 schützen der geschlossene Modus und die Grenzen aus 9.2 und RF4.
+
+Festgelegt beim Bauen (alles in SPEC 0.121):
+
+| Nr. | Punkt | Festlegung |
+|---|---|---|
+| RF9 | **Wie ein Gast die Methode findet** | Im geschlossenen Modus zeigt das Relay einem nicht zugelassenen Peer kein Manifest, der Wählende kennt also die ID von `node.relay.connect` nicht. Ein Relay mit Gästen setzt darum `features` Bit 3 im HELLO; dann gelten die festen IDs 64 und 59. Der Rest des Manifests bleibt verdeckt. |
+| RF10 | **`node.nat.observed` auch für Gäste** | Anders als in RF2: Ohne die eigene öffentliche Adresse scheitert das Hole Punching, und gerade das soll den Gast vom Relay wegbringen (RF7). Verraten wird nur, was der Gast selbst ist. |
+| RF11 | **Andere Zahlen als in RF4** | 10 Versuche pro Minute und Quelle statt 4; gleichzeitig 4 je Quelle, 8 je Ziel (statt 4), 32 insgesamt. Im Profil `pq` braucht schon ein erstes Verbinden zwei weitergeleitete Verbindungen (Schlüssel abrufen, Handshake), und mehrere Geräte hinter einer IPv4-Adresse sind normal: Mit 4 pro Minute käme das dritte nicht durch. Die Grenze je Quelle liegt unter der je Ziel, damit eine Adresse nicht alle Plätze eines Ziels belegt. Ein Versuch zählt auch ohne Reservierung (RF8). 256 KiB und 180 s bleiben. |
+| RF12 | **RF5 genauer** | „Gültig“ heißt: Dieser Peer bekäme mit dem Code ein Token. Verbrauchte und abgelaufene Codes zählen als falsche. Für direkte Verbindungen bleibt die Bremse, wie sie war. |
+| RF13 | **Antwort nach 10 s** | Ein Relay ohne Gäste im geschlossenen Modus sagt einem Fremden nichts (8.10). Den Grund erfährt B darum erst nach der Frist der Zulassung, im Test nach gut 10 s. Schneller ginge es nur, wenn das Relay mehr über sich verriete. |
+
+Erledigt 4c.10 (2026-12-23, SPEC 0.121): RF1–RF8 in TS, Go und Rust (`guests.ts`, `guests.go`, `guests.rs`), mit Tests in allen drei, 179 Konfig-Vektoren, Meldungen im Befehl und in der App (fünf Sprachen) und drei neuen Schritten in der Anleitung „Einladungen“ der Website (mit `serve`, `guests`, RF7; durchgespielt auf 127.0.0.1). `node interop/docker-nat.ts invite` hat jetzt 69 Szenarien, davon 15 neue, und alle sind grün; das Relay läuft reihum in Go, Rust und TS. `refuse` ist an RF5 angepasst.
+
+| Kriterium | Szenario | Ergebnis |
+|---|---|---|
+| Einlösen ohne Recht beim Relay | `guest`, beide Profile × 3 Sprachen fürs Relay | gelingt; danach gehen die Methoden der Einladung, auch nach der Frist der Zulassung; mit Hole Punching direkt, auch nachdem das Relay beendet ist |
+| Ohne den Schalter der Grund | `token`, beide Profile × 3 | `503` `relay lets no guests through` nach 10,0–10,2 s |
+| Zeit einer Gast-Verbindung | `time`, `classic` × 3 | endet nach 180 s; ein neuer Aufruf verbindet wieder; ein Peer mit Recht bleibt verbunden |
+| Bytes und Zahl der Gäste | `limits`, beide Profile × 3 | Ende nach 256 KiB; über der Zahl je Quelle `relay busy`; ein Peer mit Recht kommt weiter durch |
+| Fünf falsche Codes sperren einen gültigen nicht | `refuse`, beide Profile × 3 | über das Relay geht der gültige durch, falsche bekommen `429`; direkt bleibt die Bremse |
+| Bytes beim Gast bis zum ersten Aufruf | `guest` | 4,3–4,9 kB (`classic`), 36,2–36,7 kB (`pq`); mit eigenem Recht 7,2–9,2 und 50,1–52,1 kB |
+
+Zeiten stehen hier nicht: Der Lauf war unter Last (loadavg 1,8 bis 12,5, acht Szenarien gleichzeitig, Rust ohne Optimierung). Die Werte aus 4c.9 gelten weiter; der Weg ist derselbe.
+
+Befunde:
+
+| Nr. | Befund | Stand |
+|---|---|---|
+| RF14 | **Daten eines wartenden Aufrufs gingen verloren**: Bis die Tokens geladen sind, stellt ein Knoten Aufrufe zurück (8.10). Was der Aufrufer dazu schon schickte, verwarf er als „unbekannte ID“, ebenso einen Abbruch; der Aufruf lief später trotzdem. Alle drei Sprachen. Das betraf jeden Stream, der gleich nach dem Verbinden begann, z. B. mit einem Manifest aus dem Cache. Aufgefallen ist es erst hier: Ein Peer mit Recht kam an einem Relay mit Gästen manchmal nicht durch und wartete 10 s. | behoben, Test je Sprache; SPEC 8.10 |
+| RF15 | **Rust: Die Frist ruhte nach einem abgebrochenen `$invite` weiter**, bis zu 120 s statt bis zum Ende des Aufrufs. | behoben |
+| RF16 | **B vergisst die Adresse des Einladenden**: Endet die Verbindung, scheitert der nächste Aufruf mit „keine Adresse“, wenn die Anwendung die Adressen aus der Einladung nicht selbst mitgibt (wie `examples/invite-chat`). Bei Gästen fällt das auf, weil ihre Verbindung nach 3 min endet. Auch das Erneuern (EL17) wartet nur auf eine offene Verbindung. Vorschlag: Beim Annehmen die Adressen in `held/<ref>.from` merken und als Hinweise für diesen Peer benutzen, wie die unter `peers`. | Vorschlag |
+| RF17 | **Der Grund nur beim ersten Versuch**: Wer es gleich nach einem Fehlschlag noch einmal versucht, bekommt während der Wartezeit des Verbindungsmanagers (VM8, ab 1 s) den allgemeinen Text statt des Grundes. | Vorschlag: den letzten Grund wiederholen |
+| RF18 | **Der Befehl verlor den Grund**: `invite accept` und `node init --invite` bei angehaltenem Knoten meldeten immer „nicht erreichbar“, weil der Befehl selbst wählt und den Fehler falsch in Text umwandelte. Aufgefallen beim Durchspielen der Anleitung. | behoben, Test in `cli/tests/cli.rs` |
+| RF19 | **Mit App-Key passt keine Relay-Adresse in eine `pq`-Einladung**: Peer-ID, Code und Relay-Adresse brauchen schon 291 der 300 Zeichen. Mit `--net` oder `--device` wird die Adresse übersprungen (Abschnitt 2), und niemand erfährt es; hinter einem Router ist die Einladung dann nutzlos. Die Anleitung lässt `--net` darum weg und gibt den App-Key bei `node init` an. Für `--device` gibt es über ein Relay noch keinen Weg. | Vorschlag: `admin.invites.create` nennt weggelassene Adressen, Befehl und App warnen; danach entscheiden, ob die Grenze für solche Einladungen steigt (QR Version 11) |
 
 ## 69. Phase 4d: Eigene DHT (SPEC 2, 13.1; Skizze in 20.3)
 

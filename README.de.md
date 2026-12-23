@@ -636,3 +636,11 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   verloren, die noch über das Relay liefen (alle drei Sprachen). Gemessen vom Lesen der Einladung
   bis zum ersten erlaubten Aufruf: direkt 4–65 ms (`pq` 6–116 ms), über das Relay
   9–89 ms (`pq` 13–156 ms); ohne die Laufzeit echter Netze. SPEC 0.116.
+- Relay für Eingeladene (Schritt 4c.10): Mit `"relay": {"serve": true, "guests": true}` lässt ein Relay
+  auch Peers ohne Recht kurz verbinden, höchstens 3 min und 256 KiB, mit eigenen Grenzen. Damit genügt
+  der Text einer Einladung auch dann, wenn der Einladende nur über das Relay erreichbar ist. Standard
+  ist aus. Klappt es nicht, sagen Befehl und App den Grund: keine Gäste, Relay ausgelastet, oder der
+  Einladende ist nicht am Relay. Über ein Relay sperren falsche Codes keinen gültigen mehr. Dabei
+  behoben, in allen drei Sprachen: Begann ein Stream gleich nach dem Verbinden, gingen seine ersten
+  Daten verloren, solange der Knoten noch Tokens holte. Geprüft in Docker mit dem Relay in jeder
+  Sprache. SPEC 0.121.

@@ -454,6 +454,33 @@ export const EXAMPLES: Example[] = [
 				],
 				output: lines("…", "counter-token sent to the inviting node: it may call your own groups here", "now an own device of the inviting node: the invitation roots are exchanged"),
 			},
+			{
+				code: [
+					{ terminal: 3, text: "alligator node init --app-key my-stack-dev --listen /ip4/0.0.0.0/tcp/4200 --root $HOME/.alligator/my-stack-dev.root.id --dir relay" },
+					{ file: "relay/node.json", text: lines("{", "  …", '  "relay": { "serve": true, "guests": true }', "}") },
+					{ terminal: 3, text: "alligator run relay/node.json" },
+				],
+				output: "node running: <relay-peer-id>",
+			},
+			{
+				code: [
+					{
+						terminal: 2,
+						text: lines(
+							"alligator token issue <peer-id> --prefix node.relay. --file $HOME/.alligator/my-stack-dev.root --out relay.token",
+							"alligator node tokens put relay.token",
+						),
+					},
+					{ file: "networks/dev/greeter/node.json", text: lines("{", "  …", '  "relay": { "use": ["/ip4/<public-ip>/tcp/4200/alg-relay/<relay-peer-id>"] }', "}") },
+				],
+			},
+			{
+				code: [
+					{ terminal: 2, text: "alligator invite create --group users --label tablet" },
+					{ terminal: 3, text: lines("alligator node init --app-key my-stack-dev --dir tablet", "alligator invite accept ali1… tablet/node.json") },
+				],
+				output: lines("…", "invitation accepted; the token is in held/"),
+			},
 		],
 		test: [
 			{

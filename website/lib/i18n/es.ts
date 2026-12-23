@@ -410,6 +410,18 @@ export const es: Dict = {
 						title: "Tus propios dispositivos",
 						text: "Pulsa Ctrl+C en el terminal 2 para terminar `invite confirm`. `--device` invita a un dispositivo tuyo: ambos nodos intercambian sus roots de invitaciones y pueden llamar a los grupos del otro. Por eso este recibe una dirección con `--listen`.",
 					},
+					{
+						title: "Detrás de un router: un relay",
+						text: "Si el otro dispositivo no llega a tu servicio porque está detrás de un router, ayuda un relay: un nodo en un ordenador con dirección pública a través del cual ambos se conectan. `serve` lo activa. Con `guests` también pueden conectarse por poco tiempo los dispositivos sin derecho en el relay; entonces les basta la invitación. Cada conexión de este tipo termina tras 3 minutos o 256 KiB, y el relay transporta entonces también tráfico de desconocidos. Sin `guests` cada dispositivo necesita un token en el relay; si no, al aceptar se indica que el relay no deja pasar invitados.",
+					},
+					{
+						title: "Registrar el servicio",
+						text: "El servicio necesita un derecho en el relay, de ahí el token; `tokens put` lo pone en su carpeta `held/`. Tras un reinicio mantiene una conexión con el relay. Después de aceptar, ambos lados buscan una vía directa y entonces ya no necesitan el relay. No funciona detrás de todos los routers: si un dispositivo debe trabajar de forma permanente a través del relay, dale también un token, con `--right node.relay.connect`.",
+					},
+					{
+						title: "Invitar a través del relay",
+						text: "Las invitaciones nuevas contienen ahora la dirección del relay. Omite aquí `--net` y `--device`: una invitación tiene como máximo 300 caracteres, y con la app key no queda sitio para esta dirección en el perfil `pq`. Por eso el otro dispositivo recibe la app key con `node init` y acepta después.",
+					},
 				],
 				test: [
 					{ title: "Listar las invitaciones", text: "La lista muestra quién canjeó qué invitación." },

@@ -410,6 +410,18 @@ export const fr: Dict = {
 						title: "Vos propres appareils",
 						text: "Appuyez sur Ctrl+C dans le terminal 2 pour terminer `invite confirm`. `--device` invite un de vos appareils : les deux nœuds échangent leurs roots d’invitation et peuvent appeler les groupes l’un de l’autre. Celui-ci reçoit donc une adresse avec `--listen`.",
 					},
+					{
+						title: "Derrière un routeur : un relais",
+						text: "Si l’autre appareil n’atteint pas votre service parce qu’il est derrière un routeur, un relais aide : un nœud sur un ordinateur avec une adresse publique, par lequel les deux se connectent. `serve` l’active. Avec `guests`, les appareils sans droit auprès du relais peuvent aussi se connecter brièvement ; l’invitation leur suffit alors. Chaque connexion de ce type se termine après 3 minutes ou 256 Kio, et le relais transporte alors aussi le trafic d’inconnus. Sans `guests`, chaque appareil a besoin d’un jeton auprès du relais, sinon l’acceptation indique que le relais ne laisse pas passer d’invités.",
+					},
+					{
+						title: "Inscrire le service",
+						text: "Le service a besoin d’un droit auprès du relais, d’où le jeton ; `tokens put` le place dans son dossier `held/`. Après un redémarrage, il garde une connexion au relais. Après l’acceptation, les deux côtés cherchent un chemin direct et n’ont alors plus besoin du relais. Cela ne réussit pas derrière tous les routeurs : si un appareil doit travailler durablement par le relais, donnez-lui aussi un jeton, avec `--right node.relay.connect`.",
+					},
+					{
+						title: "Inviter par le relais",
+						text: "Les nouvelles invitations contiennent maintenant l’adresse du relais. N’utilisez pas `--net` ni `--device` ici : une invitation a au plus 300 caractères, et avec la clé d’application il ne reste plus de place pour cette adresse dans le profil `pq`. L’autre appareil reçoit donc la clé d’application avec `node init` et accepte ensuite.",
+					},
 				],
 				test: [
 					{ title: "Lister les invitations", text: "La liste montre qui a utilisé quelle invitation." },

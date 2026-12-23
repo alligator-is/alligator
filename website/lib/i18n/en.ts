@@ -405,6 +405,18 @@ export const en = {
 						title: "Your own devices",
 						text: "Press Ctrl+C in Terminal 2 to end `invite confirm`. `--device` invites a device of your own: both nodes exchange their invitation roots and may call each other's groups. So this one gets an address with `--listen`.",
 					},
+					{
+						title: "Behind a router: a relay",
+						text: "If the other device cannot reach your service because it is behind a router, a relay helps: a node on a computer with a public address through which both connect. `serve` turns it on. With `guests`, devices without a right at the relay may connect for a short time too; then the invitation is all they need. Each such connection ends after 3 minutes or 256 KiB, and the relay then also carries traffic of strangers. Without `guests` every device needs a token there, otherwise accepting says that the relay lets no guests through.",
+					},
+					{
+						title: "Register the service",
+						text: "The service needs a right at the relay, hence the token; `tokens put` puts it into its folder `held/`. After a restart it keeps a connection to the relay. After accepting, both sides look for a direct way and then no longer need the relay. This does not work behind every router: if a device is to work over the relay for good, give it a token too, with `--right node.relay.connect`.",
+					},
+					{
+						title: "Invite over the relay",
+						text: "New invitations now contain the address of the relay. Leave out `--net` and `--device` here: an invitation has at most 300 characters, and with the app key there is no room left for this address in the profile `pq`. That is why the other device gets the app key with `node init` and accepts afterwards.",
+					},
 				],
 				test: [
 					{ title: "List the invitations", text: "The list shows who redeemed which invitation." },
