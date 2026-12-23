@@ -202,6 +202,11 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - Ein Empfänger MUSS die Signatur mit dem Schlüssel aus `peer-id` prüfen (Regel für
     Ed25519-Signaturen in 1) und einen Record nur übernehmen, wenn `seq` größer ist als
     beim gespeicherten Record.
+  - **Nur Ed25519, auch im Profil `pq`**: Ein gefälschter Record kann nur auf eine falsche
+    Adresse lenken (DoS). Dort scheitert der Handshake, weil dem Fälscher der private
+    ML-KEM-Schlüssel des Peers fehlt (4.1). Eine Signatur mit ML-DSA-65 bräuchte samt
+    öffentlichem Schlüssel gut 5 KB und passt nicht in einen pkarr-Eintrag (1000 Byte).
+    Siehe 9.6.
   - **Strenge Form** (MUSS, sonst ist der ganze Record ungültig): ohne Tag 18; protected
     genau `a1 01 27`; unprotected leer; Signatur 64 Byte; Record und Payload
     deterministisch codiert (neu codiert byte-gleich, eine Zahl als Gleitkommazahl ist
@@ -2275,7 +2280,7 @@ der ein solcher Rechner Schaden anrichten könnte, hybrid geschützt:
 | Authentisierung der Peers | aktiver Angreifer gibt sich als Peer aus | statische ML-KEM-768-Schlüssel (1, 4.1) |
 | Root-Schlüssel, Tokens | beliebige Tokens fälschbar | ML-DSA-65-Siegel (8.11) |
 | Widerrufe | Widerrufe fälschbar (ungültig machen fremder Tokens) | zweite Signatur mit ML-DSA-65 (8.8) |
-| Adress-Records | auf falsche Adressen lenken | bleibt Ed25519: nur DoS, weil die PQ-Authentisierung scheitert (8.11) |
+| Adress-Records und pkarr-Einträge | auf falsche Adressen lenken | bleibt Ed25519: nur DoS, weil die PQ-Authentisierung scheitert (8.11) |
 | Attenuation-Blöcke | Einschränkungen entfernen (nur mit Holder-Schlüssel nutzbar) | Restrisiko (8.11) |
 
 Alles bleibt hybrid: Ein Angreifer muss sowohl das klassische als auch das
@@ -5434,6 +5439,8 @@ Beschreibt, was der Code in TS, Go und Rust seit den Schritten 4f.1 bis 4f.7 tut
 - **13.2**: Früherer Name der Methoden berichtigt (`nat.*`, `relay.*`).
 - **1, 8.11, 13.3, A.5**: Die Codes `0x300001` bis `0x300003` aus dem Private-Use-Bereich gelten
   dauerhaft; eine Registrierung ist nicht mehr vorgesehen.
+- **2, 9.6**: Klargestellt, dass Adress-Records und pkarr-Einträge auch im Profil `pq` nur mit
+  Ed25519 signiert sind, und warum.
 - `vectors/config.json` jetzt 164 Fälle (neu: Ränder von `mdns`, `connect` und den Grenzen),
   `vectors/balance.json` 7 Abläufe für Ausfälle und 40 Antworten zum Wiederholen (`421`).
 
