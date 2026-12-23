@@ -5258,6 +5258,7 @@ Live-Daten später Datagramme (RFC 9221).
 | OF6 | **Verbindungen in der App**: Die Liste der Peers zeigt nicht, ob eine Verbindung direkt oder über ein Relay läuft (`via` in `admin.peers`, 4f.2), und bietet kein „dauerhaft halten“ (`keep`, 4f.5). | Spalte „Weg“ (direkt, über Relay X, LAN) und Schalter „Verbindung halten“, sobald 4f.5 da ist. |
 | OF7 | **WebSocket und Proxy nur in `node.json`**: `ws.origins`, `ws.trustedProxies`, `ws.tls` und `proxy` lassen sich in der App nicht einstellen. | Abschnitt „Erreichbarkeit“ in den Knoten-Einstellungen; Zertifikat über den Dateidialog, Prüfung wie beim Start. |
 | OF8 | **Schnittstellen in Rust ohne Paket** (4f.7): Der Netzwechsel liest in Rust nur die Quelladressen, die das System für LAN (mDNS-Gruppe) und Internet über IPv4 und IPv6 wählt; TS und Go lesen alle Schnittstellen. Ein Wechsel auf einer Schnittstelle ohne Standardweg (zweite Netzkarte, Docker-Brücke) bleibt in Rust unbemerkt; mDNS-Antworten in Rust melden ebenso nur diese Adressen. | Reicht für den Netzwechsel (neues WLAN, neue IP, Netz weg, VPN). Wenn mehr gewünscht ist: `if-addrs` (klein, nur Adressen) in A.3 aufnehmen und in `netwatch.rs` und `local_ips` nutzen. Entscheidung des Nutzers. |
+| OF9 | **Falsches 403 unter Last** (SPEC 9.2, A.5): Dauert die Prüfung der Rechte zweimal länger als `datalogTimeMs` (5 ms Wanduhr-Zeit), lehnt der Knoten mit `403` ab. Der Aufrufer sieht ein fehlendes Recht, wo der Rechner nur ausgelastet war, z. B. in `alligator dev`, während ein Service baut. In den Tests kam es 2026-12-23 einmal vor und ließ sich nicht wiederholen. | Statt `403` einen Code, der zum Wiederholen einlädt (`429` oder `503`), dazu ein eigener Grund im Audit-Log; das ändert SPEC 8.5 und alle drei Sprachen. Oder nur in `dev` eine größere Grenze eintragen. |
 
 ### SP1 Sprache der Dokumentation (entschieden 2026-12-22)
 
@@ -5292,6 +5293,23 @@ Entscheid des Nutzers: Die App bekommt neben Deutsch und Englisch auch Schweizer
   - Die Übersetzungen hat niemand gegengelesen, der die Sprache als Muttersprache spricht.
   - Die Fachwörter sind je Sprache verschieden gewählt, zum Beispiel „Token“: fr „jeton“, it „autorizzazione“, es „permiso“. Vor einer Veröffentlichung sollte man sie gegenlesen lassen.
   - Der Befehl `alligator` (`cli/src/messages.rs`) kann nur Deutsch und Englisch; ob er dieselben Sprachen bekommt, ist offen.
+
+### SP3 Weitere Laufzeiten und Sprachen (Ideen, 2026-12-23)
+
+Fragen des Nutzers. Nichts davon ist eingeplant.
+
+- **Bun und Deno:** sollen Node.js nicht ersetzen, höchstens daneben gehen. Die TypeScript-Bibliothek nutzt
+  vor allem Schnittstellen von Node.js, die beide nachbilden. Nicht ausprobiert. Heikel sind am ehesten mDNS
+  (`node:dgram`), die lokale Verwaltung über Named Pipes, das Zertifikat bei `/tls/ws` und das WASM-Paket für
+  Biscuit. Erster Schritt: die Tests aus `js/` unter beiden laufen lassen, danach entscheiden. Unterstützt
+  heißt dann: ein eigener Lauf in der CI.
+- **Python:** von allen weiteren Sprachen am ehesten sinnvoll, weil viele Services für KI, Daten und Bilder
+  darin geschrieben sind. **Keine vierte Umsetzung**, sondern eine dünne Hülle um die Rust-Bibliothek: Eine
+  eigene hätte Handshake, Tokens, Streams und Verbindungen noch einmal, und jede Änderung am Protokoll und
+  jede Sicherheitslücke wäre viermal zu bauen, zu testen und zu beheben. Preis der Hülle: fertige Pakete für
+  Windows, macOS und Linux, auch Linux auf ARM (Raspberry Pi). Wo keines passt, baut `pip` aus dem
+  Quellcode und braucht dort Rust. Nicht abgedeckt: sehr kleine Geräte mit MicroPython (ESP32); sie
+  bräuchten eine eigene kleine Bibliothek. Nach der ersten Veröffentlichung.
 
 ## Lizenzen (2026-12-22)
 
