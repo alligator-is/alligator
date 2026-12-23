@@ -157,6 +157,8 @@ export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; list
 	let last = 0;
 	let state: ReachState | undefined;
 	let busy = false;
+	// a recheck during a check: one more right after it (its result is from before the change)
+	let again = false;
 	const tick = async () => {
 		const wait = state === "unknown" ? REACH_RETRY_MS : REACH_EVERY_MS;
 		const conns = o.conns();
@@ -174,6 +176,11 @@ export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; list
 			state = r.state;
 		} finally {
 			busy = false;
+			if (again) {
+				again = false;
+				state = undefined;
+				void tick().catch(() => {});
+			}
 		}
 	};
 	const t = setInterval(() => void tick().catch(() => {}), REACH_TICK_MS);
@@ -183,7 +190,8 @@ export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; list
 		// due at once and on every tick until a check has run (deadline back, E1)
 		recheck: () => {
 			state = undefined;
-			void tick().catch(() => {});
+			if (busy) again = true;
+			else void tick().catch(() => {});
 		},
 	};
 }

@@ -14,7 +14,7 @@
  *
  * Same in Go (`connmgr.go`) and Rust (`connmgr.rs`).
  */
-import { toHex } from "./bytes.ts";
+import { fromHex, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
 import { backoffDelay, backoffError, BACKOFF_MIN_MS, withJitter } from "./dial-limits.ts";
@@ -244,8 +244,11 @@ function punchLater(m: Manager, peer: PeerId, ms: number): void {
  */
 export function managerNetChanged(m: Manager): string[] {
 	if (m.pool.closed) return [];
+	const waited = [...m.backoff.keys()];
 	for (const b of m.backoff.values()) clearTimeout(b.timer);
 	m.backoff.clear();
+	// a peer reported in `backoff` is idle now (kept ones go on below)
+	for (const key of waited) if (!m.keep.has(key)) report(m, fromHex(key));
 	for (const k of m.keep.values()) keepRenew(m, k);
 	punchNetChanged(m.punchWaits);
 	for (const t of m.punchTimers.values()) clearTimeout(t);
@@ -267,6 +270,8 @@ function keepRenew(m: Manager, k: Kept): void {
 	if (!poolPeek(m.pool, k.peer)) return keepTick(m, k);
 	const p: Promise<RpcConn> = m.dial(k.peer, k.hints, AbortSignal.timeout(CONNECT_TIMEOUT_MS), m.search).finally(() => {
 		if (m.pool.dialing.get(key) === p) m.pool.dialing.delete(key);
+		// the open connection may have ended meanwhile: keepTick looks again
+		report(m, k.peer);
 	});
 	m.pool.dialing.set(key, p);
 	p.catch(() => {});

@@ -5,9 +5,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { parseAddressRecord } from "./addrrecord.ts";
+import { createAddressBook, parseAddressRecord } from "./addrrecord.ts";
 import type { TokenBundle } from "./authorizer.ts";
-import type { PeerState } from "./connmgr.ts";
+import { createAdmin } from "./admin.ts";
+import { createManager, managerClose, managerConnect, type PeerState } from "./connmgr.ts";
+import { alligatorError } from "./errors.ts";
+import { createLookup, ownRecord } from "./lookup.ts";
+import { nodeNetChanged } from "./netchange.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { createNetWatch, NET_HOLD_MAX_MS, NET_HOLD_MIN_MS, netCheck, netLost, sameAddrs } from "./netwatch.ts";
@@ -88,6 +92,30 @@ test("the watch: order does not count, a flap causes nothing, the hold-off doubl
 	assert.equal(netLost(v, now + 12 * S, 0), false, "6 s apart");
 	assert.equal(netLost(v, now + 13 * S, 0), true, "two within 5 s, none open");
 	assert.equal(netCheck(v, A, now + 13 * S), true);
+});
+
+test("a network change ends every waiting time, reports the peer idle and asks mDNS again (VM8, VM14, VM22)", async () => {
+	const states: string[] = [];
+	let dials = 0;
+	const mgr = createManager(peerOf(1), async () => (dials++, Promise.reject(alligatorError("unreachable", "not there"))), { onPeer: (_p, s) => states.push(s) });
+	await assert.rejects(managerConnect(mgr, peerOf(2)));
+	await assert.rejects(managerConnect(mgr, peerOf(2)), (e: { code?: string }) => e.code === "backoff");
+	assert.equal(dials, 1, "waits without traffic");
+	const identity = createIdentity(seed(1), "classic");
+	const lookup = createLookup(identity, createAddressBook(), []);
+	const seq0 = parseAddressRecord(ownRecord(lookup, Date.now())).seq;
+	const admin = createAdmin({ peerId: identity.peerId, profile: "classic", level: 0 });
+	let rechecks = 0;
+	const quiet = new Map([["b", Date.now()]]);
+	const done = nodeNetChanged({ mgr, lookup, admin, now: Date.now, reach: { recheck: () => rechecks++ }, mdnsQuiet: quiet });
+	assert.deepEqual(done, ["record", "reach", "mdns"], "no kept peers, no punching, no pkarr, no relays");
+	assert.ok(parseAddressRecord(ownRecord(lookup, Date.now())).seq > seq0, "a higher seq");
+	assert.equal(rechecks, 1);
+	assert.equal(quiet.size, 0, "mDNS asks again at once");
+	assert.equal(states.at(-1), "idle", "no longer reported in backoff");
+	await assert.rejects(managerConnect(mgr, peerOf(2)), /not there/);
+	assert.equal(dials, 2, "dialed again at once");
+	await managerClose(mgr);
 });
 
 test("a network change: a new record with a higher seq, the reachability, kept peers anew next to the open connection; without one nothing (VM14)", async (t) => {

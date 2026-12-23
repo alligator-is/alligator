@@ -501,7 +501,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const syncNow = () => syncInvites(setup, admin.conns.keys());
 		// network change (VM14): interfaces every 30 s, without traffic; what is off stays quiet
 		const net = startNetWatch(
-			{ mgr, lookup: setup.lookup, admin, now, reach: reachLoop, ...(pkarrPublish ? { pkarr: pkarrPublish } : {}), ...(mdnsPort !== undefined ? { mdns: true } : {}), ...(relayLoops ? { relays: relayLoops } : {}) },
+			{ mgr, lookup: setup.lookup, admin, now, reach: reachLoop, ...(pkarrPublish ? { pkarr: pkarrPublish } : {}), ...(mdnsPort !== undefined ? { mdns: true } : {}), ...(c.mdns.ask ? { mdnsQuiet: quiet } : {}), ...(relayLoops ? { relays: relayLoops } : {}) },
 			{ clock, ...(opts.interfaces ? { interfaces: opts.interfaces } : {}), ...(opts.netTickMs ? { tickMs: opts.netTickMs } : {}), ...(opts.onNetChange ? { onChange: opts.onNetChange } : {}) },
 		);
 		netConn = net.conn;

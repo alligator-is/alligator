@@ -3,8 +3,9 @@
  * higher `seq`, a new check of the reachability at once (E1, its deadline back), pkarr
  * published again, the relays that wait for a reservation at once, the kept peers set up anew
  * next to their open connections (5.2 keeps the newer one), waiting times back (VM8) and hole
- * punching again (VM7). mDNS answers read the interfaces each time. What is switched off stays
- * quiet. Open connections stay as long as they live.
+ * punching again (VM7). mDNS answers read the interfaces each time; peers asked by mDNS without
+ * an answer are asked again at once (VM22). What is switched off stays quiet. Open connections
+ * stay as long as they live.
  *
  * Same in Go (`netchange.go`) and Rust (`netchange.rs`).
  */
@@ -27,6 +28,8 @@ export type NetParts = {
 	pkarr?: () => Promise<unknown>;
 	/** mDNS answers on (they read the interfaces with each answer) */
 	mdns?: boolean;
+	/** peers asked by mDNS without an answer (VM22): asked again at once after a change */
+	mdnsQuiet?: Map<string, number>;
 	/** the reservations at relays (only with `relay.use`) */
 	relays?: { wake: () => void };
 };
@@ -43,7 +46,8 @@ export function nodeNetChanged(p: NetParts): string[] {
 		void p.pkarr().catch(() => {});
 		done.push("pkarr");
 	}
-	if (p.mdns) done.push("mdns");
+	p.mdnsQuiet?.clear();
+	if (p.mdns || p.mdnsQuiet) done.push("mdns");
 	if (p.relays) {
 		p.relays.wake();
 		done.push("relays");
