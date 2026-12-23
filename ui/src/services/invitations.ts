@@ -183,7 +183,14 @@ export function acceptProblem(e: unknown): { key: string, params?: Record<string
 	if (code === "403") return { key: "accept.refused" }
 	if (code === "429") return { key: "accept.tooMany" }
 	if (code === "404") return { key: "accept.notInviting" }
-	if (code === "503") return { key: text.includes("cannot dial") ? "accept.cannotDial" : "accept.unreachable" }
+	if (code === "503") {
+		// the last three: what the relay said (SPEC 13.3)
+		const known: Record<string, string> = {
+			"node cannot dial": "accept.cannotDial", "relay lets no guests through": "accept.relayGuests",
+			"relay busy": "accept.relayBusy", "peer not at the relay": "accept.relayAbsent",
+		}
+		return { key: known[text] ?? "accept.unreachable" }
+	}
 	if (text.includes("another network")) return { key: "accept.otherNetwork" }
 	if (text.includes("invitations are off")) return { key: "accept.needsInvite" }
 	const scope = /back-groups\[(\d+)\]: scope/.exec(text)

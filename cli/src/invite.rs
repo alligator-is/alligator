@@ -135,6 +135,10 @@ fn invite_error(m: &str, e: CallError) -> Fail {
         (CODE_FORBIDDEN, "invite") => fail("inviteRefused", p!()),
         (CODE_TOO_MANY, _) => fail("inviteTooMany", p!()),
         (CODE_UNREACHABLE, "inviting node unreachable") => fail("inviteUnreachable", p!()),
+        // what the relay in the invitation said (13.3)
+        (CODE_UNREACHABLE, "relay lets no guests through") => fail("inviteRelayGuests", p!()),
+        (CODE_UNREACHABLE, "relay busy") => fail("inviteRelayBusy", p!()),
+        (CODE_UNREACHABLE, "peer not at the relay") => fail("inviteRelayAbsent", p!()),
         (CODE_UNREACHABLE, "node cannot dial") => fail("inviteCannotDial", p!()),
         (CODE_BAD_REQUEST, "invitation for another network") => fail("inviteOtherNet", p!()),
         (CODE_BAD_REQUEST, "invitations are off (no invite in node.json)") => {
@@ -735,9 +739,10 @@ fn dialer(s: Arc<NodeSetup>) -> InviteDial {
                 proxy: s.proxy.clone(),
                 ..DialOptions::default()
             };
+            // the text and not `{:?}`: the library tells by it why a relay did not connect (13.3)
             let sc = connect_addrs_with(&addrs, &cfg, &hello, &opts)
                 .await
-                .map_err(|e| format!("{e:?}"))?;
+                .map_err(|e| e.to_string())?;
             Ok(serve_rpc(sc, None, node_rpc_config(&s)))
         })
     })
@@ -923,6 +928,9 @@ mod tests {
         }
         assert!(e(503, "inviting node unreachable").contains("not running"));
         assert!(e(503, "inviting node unreachable").contains("appKey"));
+        assert!(e(503, "relay lets no guests through").contains("\"guests\": true"));
+        assert!(e(503, "relay busy").contains("minute"));
+        assert!(e(503, "peer not at the relay").contains("relay"));
         assert!(e(400, "invitation for another network").contains("appKey"));
         assert!(e(429, "too many invite attempts").contains("too many"));
         assert!(e(500, "token of the invitation rejected: holder").contains("holder"));
