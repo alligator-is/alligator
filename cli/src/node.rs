@@ -6,10 +6,12 @@
 //! `node connect` checks the target and remembers it in `admin.target.json`; the other
 //! commands take it from there if no target options are given. Keys never leave the process.
 
+use alligator::addrrecord::parse_address_record;
 use alligator::admin_client::{json_text, json_text_at, key_text, map_get, parse_arg, plain_json};
 use alligator::api::source;
 use alligator::cbor::Value;
 use alligator::identity::{create_identity, peer_id_text};
+use alligator::multiaddr::multiaddr_text;
 use alligator::rpc::{
     CallError, RpcConn, close_rpc_gracefully, describe, invoke_name, remote_manifest, stream_recv,
     stream_result,
@@ -137,6 +139,7 @@ fn print_map(io: &mut Io, v: &Value) {
                 ("addresses", Value::Array(list)) if list.is_empty() => {
                     vec![msg(lang, "noPublicAddress", &p!())]
                 }
+                ("dht", Value::Map(_)) => dht_lines(lang, x),
                 _ => vec![match plain(x, Some(&k)) {
                     J::String(s) => s,
                     _ => json_line(x, Some(&k)),
@@ -436,6 +439,65 @@ fn privacy(a: &Args, io: &mut Io) -> R<()> {
     })
 }
 
+/// `node dht lookup <peer-id>`: the addresses of a peer as this node finds them in the DHT, and
+/// only there (SPEC 2.4).
+fn dht(a: &Args, io: &mut Io) -> R<()> {
+    let (Some("lookup"), Some(peer)) = (
+        a.positional.first().map(String::as_str),
+        a.positional.get(1),
+    ) else {
+        return Err(fail("usageDht", p!()));
+    };
+    let id = crate::node_target::peer_arg(peer, io)?.id;
+    with_node(a, io, async |c, _, io| {
+        let m = "admin.dht.lookup";
+        let r = invoke_name(c, m, vec![Value::Bytes(id.0.clone())]).await;
+        let r = r.map_err(|e| match e.code {
+            404 => fail("dhtOff", p!()), // the method exists only with "dht" on
+            _ => call_failed(m, e),
+        })?;
+        let Value::Bytes(record) = r else {
+            return Err(fail("dhtNotFound", p!()));
+        };
+        let record = parse_address_record(&record).map_err(text)?;
+        for a in &record.addrs {
+            io.out(&multiaddr_text(a).map_err(text)?);
+        }
+        let time = iso_ms(record.seq as i64);
+        io.err(&msg(io.lang, "dhtFound", &p!("time" => time)));
+        Ok(())
+    })
+}
+
+/// The own DHT of admin.status in plain words (SPEC 2.4).
+fn dht_lines(lang: crate::i18n::Lang, e: &Value) -> Vec<String> {
+    let number = |k: &str| match get(e, k) {
+        Some(Value::Int(n)) => *n,
+        _ => 0,
+    };
+    let word = |k: &str| match get(e, k) {
+        Some(Value::Text(t)) => t.as_str(),
+        _ => "",
+    };
+    let server = word("mode") == "server";
+    let mode = msg(lang, if server { "dhtServer" } else { "dhtClient" }, &p!());
+    let state = match word("state") {
+        "ready" => "dhtReady",
+        "alone" => "dhtAlone",
+        _ => "dhtStarting",
+    };
+    let state = msg(lang, state, &p!("contacts" => number("contacts")));
+    let mut out = vec![
+        format!("{mode}, {state}"),
+        msg(lang, "dhtPublished", &p!("n" => number("published"))),
+    ];
+    if server {
+        let n = p!("stored" => number("stored"), "inbound" => number("inbound"));
+        out.push(msg(lang, "dhtServes", &n));
+    }
+    out
+}
+
 const KIND_NAMES: [&str; 5] = ["call", "sink", "source", "duplex", "notify"];
 /// Prefixes of the methods every node brings along (SPEC 11.1, 13).
 pub(crate) const BUILT_IN: [&str; 2] = ["admin.", "node."];
@@ -557,6 +619,7 @@ pub fn node_command(name: &str) -> Option<fn(&Args, &mut Io) -> R<()>> {
         "revocations" => revocations,
         "config" => config,
         "privacy" => privacy,
+        "dht" => dht,
         "methods" => methods,
         "call" => call_cmd,
         _ => return None,

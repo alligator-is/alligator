@@ -1,11 +1,11 @@
 //! Access request and erasure (SPEC 14.4, PLANUNG 3b.6): `admin.privacy.export` and
 //! `admin.privacy.delete`. A node stores for a peer ID: tokens in the store
 //! `tokens/` (and the same ones in the authorizer), entries in the audit log (as pseudonym, 14.3),
-//! the static ML-KEM key in the cache and open connections. Same in JS
-//! (`privacy.ts`) and Go (`privacy.go`).
+//! the static ML-KEM key in the cache, open connections and, with the DHT on, its address as
+//! contact there (2.4). Same in JS (`privacy.ts`) and Go (`privacy.go`).
 
 use crate::access::{Access, bundle_value, store_entries, store_remove};
-use crate::admin::{AdminState, peer_value};
+use crate::admin::{AdminState, address_text, peer_value};
 use crate::audit::{
     AUDIT_KEEP_MS, AuditEntry, AuditLog, audit_entry_value, audit_pseudonym, read_audit,
 };
@@ -100,7 +100,19 @@ pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Value {
     let keys = peek_static_key(x.keys, &PeerId(peer.to_vec()))
         .map(|k| vec![Value::Bytes(k)])
         .unwrap_or_default();
-    Value::Map(vec![
+    // the contact in the DHT: none or one, only with the DHT on
+    let dht = x.admin.dht.get().map(|r| {
+        let known = crate::dht_run::dht_known_peer(r, &PeerId(peer.to_vec()));
+        let contact = known.map(|c| {
+            let at = std::net::SocketAddr::new(c.ip, c.port);
+            Value::Map(vec![
+                (text("address"), Value::Text(address_text(&at))),
+                (text("seen"), int(c.seen as i64)),
+            ])
+        });
+        (text("dht"), Value::Array(contact.into_iter().collect()))
+    });
+    let mut out = vec![
         (text("peer-id"), Value::Bytes(peer.to_vec())),
         (text("tokens"), Value::Array(tokens)),
         (text("log"), Value::Array(log)),
@@ -110,10 +122,13 @@ pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Value {
             text("invites"),
             crate::invites::invite_redemptions_of(&x.invites, peer),
         ),
-    ])
+    ];
+    out.extend(dht);
+    Value::Map(out)
 }
 
-/// Erasure: tokens (store and authorizer) and the static key go immediately.
+/// Erasure: tokens (store and authorizer), the static key and the contact in the DHT go
+/// immediately.
 /// Until the end of their retention period (14.3), the audit log entries and the revocations
 /// concerning the peer's tokens remain; open connections remain, but without tokens.
 pub fn privacy_delete(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
@@ -140,20 +155,23 @@ pub fn privacy_delete(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
     };
     remove_peer(&mut x.access.authorizer.lock().unwrap(), peer);
     let key = forget_static_key(x.keys, &PeerId(peer.to_vec()));
+    let dht = x.admin.dht.get().map(|r| {
+        let known = crate::dht_run::dht_forget_peer(r, &PeerId(peer.to_vec()));
+        (text("dht"), int(known.into()))
+    });
+    let mut gone = vec![
+        (text("tokens"), int(deleted as i64)),
+        (text("keys"), int(key as i64)),
+        (text("invites"), int(invites as i64)),
+    ];
+    gone.extend(dht);
     let log = log_of(x, peer);
     let until = match log.iter().map(|e| e.time).max() {
         Some(t) => int(t + AUDIT_KEEP_MS),
         None => Value::Null,
     };
     Ok(Value::Map(vec![
-        (
-            text("deleted"),
-            Value::Map(vec![
-                (text("tokens"), int(deleted as i64)),
-                (text("keys"), int(key as i64)),
-                (text("invites"), int(invites as i64)),
-            ]),
-        ),
+        (text("deleted"), Value::Map(gone)),
         (
             text("retained"),
             Value::Map(vec![

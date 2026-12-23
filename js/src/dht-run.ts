@@ -1,0 +1,281 @@
+/**
+ * What a node does in the DHT by itself (SPEC 2.4, PLANUNG DH13, DH17, DH19): finds its first
+ * contacts, publishes its entries, asks quiet buckets, keeps `dht.cache`. One loop does one thing
+ * after the other every `DHT_TICK_MS`, or at once when it is woken. Same behaviour as
+ * go/dht_run.go and rust/src/dht_run.rs.
+ */
+import { lookup as dnsLookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import { equalBytes } from "./bytes.ts";
+import { dhtBootstrapTarget, type DhtBootstrap } from "./config-dht.ts";
+import { type DhtCached, dhtCacheMerge, loadDhtCache, saveDhtCache } from "./dht-cache.ts";
+import { createDhtEntry, dhtTarget } from "./dht-entry.ts";
+import { dhtFind } from "./dht-lookup.ts";
+import { dhtRetryMs, dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule } from "./dht-schedule.ts";
+import { dhtBucketTarget } from "./dht-search.ts";
+import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtIsServer, dhtKeep, dhtStatus, type DhtAddress, type DhtService } from "./dht-service.ts";
+import type { PeerId } from "./identity.ts";
+import { OWN_RECORD_TTL_S } from "./lookup.ts";
+import { ipBytes } from "./mdns.ts";
+import { parseMultiaddr } from "./multiaddr.ts";
+
+/** How often the loop looks whether something is due. */
+export const DHT_TICK_MS = 5_000;
+/** A bucket without a search for this long gets a request. */
+export const DHT_REFRESH_MS = 3_600_000;
+/** How often `dht.cache` is written. */
+export const DHT_CACHE_MS = 600_000;
+/** Start contacts asked at the same time; as many answers are enough. */
+export const DHT_START_CONTACTS = 8;
+/** With twice as many contacts as last time an entry goes out again, at the earliest after this. */
+export const DHT_GROWN_MS = 60_000;
+
+/** `starting`: no attempt is over yet; `ready`: has contacts; `alone`: nobody has answered. */
+export type DhtState = "starting" | "ready" | "alone";
+
+export type DhtRunOptions = {
+	/** Addresses to publish, asked at every tick; empty: nothing goes out. */
+	addrs: () => Uint8Array[];
+	/** `"bootstrap"` from node.json, multiaddr text. */
+	bootstrap?: string[];
+	/** Path of `dht.cache`; without it the contacts are lost at the end. */
+	cache?: string;
+	/** Tests: another time than `DHT_TICK_MS`. */
+	tickMs?: number;
+	/** Random numbers in [0, 1). */
+	random?: () => number;
+};
+
+/** The DHT of a running node; `closeDhtRun` ends it. */
+export type DhtRun = {
+	service: DhtService;
+	options: DhtRunOptions;
+	state: DhtState;
+	schedule: DhtSchedule;
+	/** Servers that took the last entry. */
+	published: number;
+	/** `seq` of the last own entry. */
+	seq: number;
+	/** The addresses in the last own entry. */
+	addrs: Uint8Array[];
+	/** Contacts in the table when a server last took an entry, 0 = none yet, and when that was. */
+	known: number;
+	sent: number;
+	/** Contacts from `dht.cache`. */
+	cached: DhtCached[];
+	/** Attempts in a row without a contact, and when the next one is due (clock). */
+	fails: number;
+	retry: number;
+	/** The role at the last tick. */
+	server: boolean;
+	/** When `dht.cache` was written last (clock). */
+	saved: number;
+	timer?: NodeJS.Timeout;
+	running?: Promise<void>;
+	again: boolean;
+};
+
+/** Starts the loop for a running service. */
+export function startDhtRun(service: DhtService, options: DhtRunOptions): DhtRun {
+	const r: DhtRun = {
+		service,
+		options,
+		state: "starting",
+		schedule: new Map(),
+		published: 0,
+		seq: 0,
+		addrs: [],
+		known: 0,
+		sent: 0,
+		cached: options.cache ? loadDhtCache(options.cache, service.now()) : [],
+		fails: 0,
+		retry: service.clock(),
+		server: false,
+		saved: service.clock(),
+		again: false,
+	};
+	r.timer = setInterval(() => dhtWake(r), options.tickMs ?? DHT_TICK_MS);
+	r.timer.unref();
+	dhtWake(r);
+	return r;
+}
+
+/** Ends the loop, writes `dht.cache` and closes the service. */
+export async function closeDhtRun(r: DhtRun): Promise<void> {
+	clearInterval(r.timer);
+	save(r);
+	await closeDht(r.service);
+}
+
+/** Looks now whether something is due, not only at the next tick. */
+export function dhtWake(r: DhtRun): void {
+	if (r.service.closed) return;
+	if (r.running) {
+		r.again = true;
+		return;
+	}
+	r.again = false;
+	r.running = tick(r)
+		.catch(() => {}) // the next tick tries again
+		.finally(() => {
+			r.running = undefined;
+			if (r.again) dhtWake(r);
+		});
+}
+
+/** State for `admin.status` (DH19). */
+export type DhtRunStatus = {
+	mode: "server" | "client";
+	state: DhtState;
+	contacts: number;
+	/** Entries for others. */
+	stored: number;
+	/** Servers that took the last own entry. */
+	published: number;
+	/** Unsolicited requests of the last hour. */
+	inbound: number;
+};
+
+export function dhtRunStatus(r: DhtRun): DhtRunStatus {
+	const s = dhtStatus(r.service);
+	return { mode: s.server ? "server" : "client", state: r.state, contacts: s.contacts, stored: s.stored, published: r.published, inbound: s.inbound };
+}
+
+/** Forgets the contact with this peer ID, in the table and in `dht.cache` (14.4). True if there was one. */
+export function dhtForgetPeer(r: DhtRun, peer: PeerId): boolean {
+	const cached = r.cached.some((c) => equalBytes(c.peerId, peer));
+	r.cached = r.cached.filter((c) => !equalBytes(c.peerId, peer));
+	const known = dhtForget(r.service, peer);
+	save(r);
+	return known || cached;
+}
+
+/** The address of `dht.cache` or the table for a peer (14.4). */
+export function dhtKnownPeer(r: DhtRun, peer: PeerId): { ip: Uint8Array; port: number; seen: number } | undefined {
+	const c = dhtCacheMerge(contacts(r), r.cached, r.service.now()).find((x) => equalBytes(x.peerId, peer));
+	return c && { ip: c.ip, port: c.port, seen: c.seen };
+}
+
+/** A server that a connected peer has named (`node.dht.info`): asked at once. */
+export async function dhtMeet(r: DhtRun, to: DhtAddress): Promise<void> {
+	await dhtAsk(r.service, to, { kind: "ping" }).catch(() => {});
+	if (r.state !== "ready") dhtWake(r);
+}
+
+async function tick(r: DhtRun): Promise<void> {
+	const s = r.service;
+	const server = dhtIsServer(s);
+	const turned = server && !r.server; // others learn of a new server by its requests
+	r.server = server;
+	if (dhtContactCount(s) === 0) {
+		if (r.state === "ready") {
+			r.state = "alone";
+			r.retry = s.clock();
+		}
+		if (s.clock() >= r.retry) {
+			await askStart(r);
+			r.fails++;
+			r.retry = s.clock() + dhtRetryMs(r.fails);
+		}
+	}
+	if (dhtContactCount(s) === 0) r.state = "alone";
+	else if (r.state !== "ready" || turned) {
+		await dhtFind(s, s.table.self);
+		if (r.state !== "ready") {
+			r.state = "ready";
+			r.fails = 0;
+			s.searches.buckets.clear(); // now every bucket with a contact
+			dhtScheduleChanged(r.schedule, s.now(), random(r));
+		}
+	}
+	await publish(r);
+	await refresh(r);
+	if (s.clock() - r.saved >= DHT_CACHE_MS) save(r);
+}
+
+const random = (r: DhtRun) => (r.options.random ?? Math.random)();
+
+/** The IPs of a start contact; a name may have several (one per server). */
+async function resolve(b: DhtBootstrap): Promise<string[]> {
+	if (isIP(b.host)) return [b.host];
+	const family = b.network === "udp4" ? 4 : b.network === "udp6" ? 6 : 0;
+	return (await dnsLookup(b.host, { all: true, family }).catch(() => [])).map((a) => a.address);
+}
+
+/** Asks the start contacts, first those of `dht.cache`, until enough have answered. */
+async function askStart(r: DhtRun): Promise<void> {
+	const list: DhtAddress[] = r.cached.map((c) => ({ ip: c.ip, port: c.port, peerId: c.peerId }));
+	for (const text of r.options.bootstrap ?? []) {
+		const b = dhtBootstrapTarget(parseMultiaddr(text));
+		for (const ip of await resolve(b)) list.push({ ip: ipBytes(ip)!, port: b.port, ...(b.peerId ? { peerId: b.peerId } : {}) });
+	}
+	const own = r.service.options.identity.peerId;
+	let answers = 0;
+	const worker = async () => {
+		for (let to = list.shift(); to && answers < DHT_START_CONTACTS && !r.service.closed; to = list.shift()) {
+			const a = await dhtAsk(r.service, to, { kind: "ping" }).catch(() => undefined);
+			if (a && !equalBytes(a.peerId, own)) answers++; // a name may lead to the node itself
+		}
+	};
+	await Promise.all(Array.from({ length: DHT_START_CONTACTS }, worker));
+}
+
+const sameList = (a: Uint8Array[], b: Uint8Array[]) => a.length === b.length && a.every((x, i) => equalBytes(x, b[i]!));
+
+/** Publishes the entry of one day if it is due. */
+async function publish(r: DhtRun): Promise<void> {
+	const s = r.service;
+	const addrs = r.options.addrs();
+	const contacts = dhtContactCount(s);
+	// in a network that starts all at once the first entry went to few servers, not to the nearest
+	const grown = r.known > 0 && contacts >= 2 * r.known && Math.abs(s.now() - r.sent) >= DHT_GROWN_MS;
+	if (grown || !sameList(addrs, r.addrs)) {
+		if (grown) r.known = contacts;
+		r.addrs = addrs;
+		dhtScheduleChanged(r.schedule, s.now(), random(r));
+	}
+	if (addrs.length === 0) {
+		r.published = 0;
+		return;
+	}
+	const day = dhtScheduleDue(r.schedule, s.now(), random(r));
+	if (day === undefined) return;
+	r.seq = Math.max(s.now(), r.seq + 1);
+	const entry = createDhtEntry(s.options.identity, s.options.kNet, addrs, OWN_RECORD_TTL_S, r.seq, day, crypto.getRandomValues(new Uint8Array(12)));
+	// a server keeps its own entry like one of another; it does not ask itself
+	if (dhtIsServer(s)) dhtKeep(s, entry, ipBytes("127.0.0.1")!);
+	const servers = await dhtFind(s, dhtTarget(entry.blindKey));
+	const results = await Promise.all(servers.map((n) => dhtAsk(s, n, { kind: "store", entry }).then((a) => (a.reply.kind === "store" ? a.reply.result : undefined), () => undefined)));
+	const took = results.filter((x) => x === "ok" || x === "known").length;
+	r.published = took;
+	if (took > 0) [r.known, r.sent] = [contacts, s.now()];
+	dhtScheduleDone(r.schedule, day, s.now(), took > 0);
+}
+
+/** Asks one bucket that had no search for an hour: a random target in it, at its first contact. */
+async function refresh(r: DhtRun): Promise<void> {
+	const s = r.service;
+	const at = s.searches.buckets;
+	const i = s.table.buckets.findIndex((b, i) => b.contacts.length > 0 && s.clock() - (at.get(i) ?? -Infinity) >= DHT_REFRESH_MS);
+	if (i < 0) return;
+	at.set(i, s.clock());
+	const target = dhtBucketTarget(s.table.self, i, crypto.getRandomValues(new Uint8Array(32)));
+	await dhtAsk(s, s.table.buckets[i]!.contacts[0]!.node, { kind: "find_node", target }).catch(() => {});
+	// in a new node all are due at once: one after the other, without waiting for the next tick
+	r.again = true;
+}
+
+const contacts = (r: DhtRun): DhtCached[] =>
+	r.service.table.buckets.flatMap((b) => b.contacts.map((c) => ({ peerId: c.node.peerId, ip: c.node.ip, port: c.node.port, seen: c.lastSeen })));
+
+function save(r: DhtRun): void {
+	if (r.service.closed) return;
+	r.saved = r.service.clock();
+	r.cached = dhtCacheMerge(contacts(r), r.cached, r.service.now());
+	if (!r.options.cache) return;
+	try {
+		saveDhtCache(r.options.cache, r.cached);
+	} catch {
+		// not writable: the start contacts of node.json remain
+	}
+}

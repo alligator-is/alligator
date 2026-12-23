@@ -43,7 +43,9 @@ var AdminDescribe = map[string]map[string]any{
 	"admin.privacy.export":  {"desc": "export: everything the node stores about this peer ID", "args": tupleS(bytesS("peer-id")), "result": sm{"t": "map"}},
 	"admin.privacy.delete":  {"desc": "deletion: what was deleted and what is retained until the end of the period", "args": tupleS(bytesS("peer-id")), "result": sm{"t": "map"}},
 	"admin.config.get":      {"desc": "settings from node.json with defaults", "args": tupleS(), "result": sm{"t": "map"}},
-	"admin.invites.ls":      {"desc": "invitations with redemptions, never the code", "args": tupleS(), "result": sm{"t": "array", "items": sm{"t": "map"}}},
+	"admin.dht.lookup": {"desc": "look for the address record of a peer in the DHT, only there", "args": tupleS(bytesS("peer-id")),
+		"result": sm{"t": "union", "elems": []any{sm{"t": "bytes"}, sm{"t": "null"}}}},
+	"admin.invites.ls": {"desc": "invitations with redemptions, never the code", "args": tupleS(), "result": sm{"t": "array", "items": sm{"t": "map"}}},
 	"admin.invites.create": {"desc": "create an invitation; the code is only in the text", "args": tupleS(sm{"t": "struct", "fields": sm{
 		"groups":   sm{"t": "array", "items": sm{"t": "str"}, "min": 1, "max": MaxInviteGroups},
 		"uses":     sm{"t": "uint", "min": 1, "max": MaxInviteUses, "opt": true},

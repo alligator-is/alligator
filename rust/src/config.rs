@@ -297,8 +297,8 @@ pub struct NodeConfigFile {
     pub peers: BTreeMap<String, String>,
     /// pkarr relays (SPEC 2); empty = off (default, 14.2).
     pub pkarr: Vec<String>,
-    /// The own DHT (SPEC 2.1–2.3, PLANUNG DH1), off by default. So far the node answers and checks
-    /// others; it does not search or publish yet (4d.4).
+    /// The own DHT (SPEC 2.1–2.4, PLANUNG DH1), off by default: finds peers only by their peer ID
+    /// and publishes the own addresses, encrypted.
     pub dht: crate::config_dht::DhtConfig,
     /// Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`.
     pub load: bool,

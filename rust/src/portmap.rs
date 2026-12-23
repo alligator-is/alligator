@@ -1,7 +1,8 @@
 //! Port mapping (SPEC 13.2, PLANUNG 67 step 4b.6, D7): with `"portMapping": true` the node asks
 //! the router per UPnP-IGD for a TCP forwarding of its own port (external port = own port,
-//! 1 h, renewed after 30 min, deleted at the end). The external address becomes a candidate
-//! for the reachability check (E2); it is published only after the dialbacks.
+//! 1 h, renewed after 30 min, deleted at the end), with the own DHT also for one of its UDP port
+//! (PLANUNG DU11). The external TCP address becomes a candidate for the reachability check (E2);
+//! it is published only after the dialbacks.
 
 use igd_next::aio::Gateway;
 use igd_next::aio::tokio::{Tokio, search_gateway};
@@ -23,12 +24,16 @@ pub const PORT_MAP_RETRY: Duration = Duration::from_secs(300);
 /// Deadline for discovery and one request.
 pub const PORT_MAP_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The external addresses of the forwardings (binary multiaddrs) and the gateway that holds them.
+/// A port to forward.
+type Port = (PortMappingProtocol, u16);
+
+/// The external TCP addresses of the forwardings (binary multiaddrs) and the gateway that holds
+/// them.
 #[derive(Default)]
 pub struct PortMapper {
     addrs: Mutex<Vec<Vec<u8>>>,
     /// To delete at the end: the last gateway asked and the ports it may forward.
-    held: Mutex<Option<(Gateway<Tokio>, Vec<u16>)>>,
+    held: Mutex<Option<(Gateway<Tokio>, Vec<Port>)>>,
     test: PortMapTest,
 }
 
@@ -42,7 +47,7 @@ struct PortMapTest {
 }
 
 impl PortMapper {
-    /// The external addresses of the current forwardings as binary multiaddrs; empty
+    /// The external TCP addresses of the current forwardings as binary multiaddrs; empty
     /// without a forwarding.
     pub fn mapped(&self) -> Vec<Vec<u8>> {
         self.addrs.lock().unwrap().clone()
@@ -57,8 +62,8 @@ pub async fn port_map_release(m: &PortMapper) {
         return;
     };
     let _ = timeout(deadline(m), async {
-        for p in ports {
-            let _ = g.remove_port(PortMappingProtocol::TCP, p).await;
+        for (protocol, port) in ports {
+            let _ = g.remove_port(protocol, port).await;
         }
     })
     .await;
@@ -113,7 +118,7 @@ fn external_ip(ip: IpAddr) -> Option<Ipv4Addr> {
 }
 
 /// Notes that the gateway may forward the port, or that it does not.
-fn set_held(m: &PortMapper, port: u16, on: bool) {
+fn set_held(m: &PortMapper, port: Port, on: bool) {
     if let Some((_, ports)) = m.held.lock().unwrap().as_mut() {
         ports.retain(|&p| p != port);
         if on {
@@ -122,26 +127,26 @@ fn set_held(m: &PortMapper, port: u16, on: bool) {
     }
 }
 
-/// Asks for a forwarding of each port; returns the external addresses. A port is held before
-/// the request, because the task may be aborted in the middle of it, and stays so unless the
-/// gateway refused it.
-async fn map_once(m: &PortMapper, g: &Gateway<Tokio>, ports: &[u16]) -> Vec<Vec<u8>> {
+/// Asks for a forwarding of each port; returns the external TCP addresses and whether any port
+/// was forwarded. A port is held before the request, because the task may be aborted in the
+/// middle of it, and stays so unless the gateway refused it.
+async fn map_once(m: &PortMapper, g: &Gateway<Tokio>, ports: &[Port]) -> (Vec<Vec<u8>>, bool) {
     let Some(local) = local_ip(g.addr) else {
-        return Vec::new();
+        return (Vec::new(), false);
     };
     let ext = match timeout(deadline(m), g.get_external_ip()).await {
         Ok(Ok(ip)) => external_ip(ip),
         _ => None,
     };
-    let mut out = Vec::new();
+    let (mut out, mut forwarded) = (Vec::new(), false);
     for &p in ports {
         set_held(m, p, true);
         let added = timeout(
             deadline(m),
             g.add_port(
-                PortMappingProtocol::TCP,
-                p,
-                SocketAddr::new(local, p),
+                p.0,
+                p.1,
+                SocketAddr::new(local, p.1),
                 PORT_MAP_LEASE.as_secs() as u32,
                 "alligator",
             ),
@@ -149,17 +154,24 @@ async fn map_once(m: &PortMapper, g: &Gateway<Tokio>, ports: &[u16]) -> Vec<Vec<
         .await;
         match added {
             Ok(Ok(())) => {
-                out.extend(ext.and_then(|ip| parse_multiaddr(&format!("/ip4/{ip}/tcp/{p}")).ok()))
+                forwarded |= ext.is_some();
+                if let (Some(ip), (PortMappingProtocol::TCP, port)) = (ext, p) {
+                    out.extend(parse_multiaddr(&format!("/ip4/{ip}/tcp/{port}")).ok());
+                }
             }
             Ok(Err(e)) if refused(&e) => set_held(m, p, false),
             _ => {}
         }
     }
-    out
+    (out, forwarded)
 }
 
-/// Keeps the forwardings while the task runs; `port_map_release` deletes them.
-pub async fn port_map_loop(m: Arc<PortMapper>, ports: Vec<u16>) {
+/// Keeps the forwardings of the TCP ports and, for the DHT, of the UDP ports while the task runs;
+/// `port_map_release` deletes them.
+pub async fn port_map_loop(m: Arc<PortMapper>, tcp: Vec<u16>, udp: Vec<u16>) {
+    let tcp = tcp.into_iter().map(|p| (PortMappingProtocol::TCP, p));
+    let udp = udp.into_iter().map(|p| (PortMappingProtocol::UDP, p));
+    let ports: Vec<Port> = tcp.chain(udp).collect();
     let mut gw: Option<Gateway<Tokio>> = None;
     loop {
         let mut wait = m.test.retry.unwrap_or(PORT_MAP_RETRY);
@@ -174,11 +186,11 @@ pub async fn port_map_loop(m: Arc<PortMapper>, ports: Vec<u16>) {
             }
         }
         if let Some(g) = &gw {
-            let addrs = map_once(&m, g, &ports).await;
-            if addrs.is_empty() {
-                gw = None; // look again next time
-            } else {
+            let (addrs, forwarded) = map_once(&m, g, &ports).await;
+            if forwarded {
                 wait = m.test.renew.unwrap_or(PORT_MAP_RENEW);
+            } else {
+                gw = None; // look again next time
             }
             *m.addrs.lock().unwrap() = addrs;
         }
@@ -356,8 +368,13 @@ mod tests {
     }
 
     fn start(m: PortMapper, ports: &[u16]) -> (Arc<PortMapper>, JoinHandle<()>) {
+        start_with(m, ports, &[])
+    }
+
+    fn start_with(m: PortMapper, tcp: &[u16], udp: &[u16]) -> (Arc<PortMapper>, JoinHandle<()>) {
         let m = Arc::new(m);
-        (m.clone(), tokio::spawn(port_map_loop(m, ports.to_vec())))
+        let task = port_map_loop(m.clone(), tcp.to_vec(), udp.to_vec());
+        (m, tokio::spawn(task))
     }
 
     /// Like `stop_node`: ends the task, then deletes the forwardings.
@@ -408,6 +425,36 @@ mod tests {
         assert_eq!(ports_of(&g, "DeletePortMapping"), ["4100", "4101"]);
         port_map_release(&m).await; // nothing left
         assert_eq!(ports_of(&g, "DeletePortMapping").len(), 2);
+    }
+
+    /// The UDP port of the DHT is forwarded too, but is no address of the node (DU11).
+    #[tokio::test]
+    async fn udp_port_of_the_dht() {
+        let kinds = |g: &FakeIgd, action: &str| -> Vec<String> {
+            let seen = g.seen.lock().unwrap();
+            let of = seen.iter().filter(|(a, _)| a == action);
+            let text = |b: &str| {
+                let of = |name| field(b, name);
+                format!("{} {}", of("NewProtocol"), of("NewExternalPort"))
+            };
+            of.map(|(_, body)| text(body)).collect()
+        };
+        let (g, m) = start_igd(EXTERNAL, |_, _| Answer::Done).await;
+        let (m, task) = start_with(m, &[4100], &[4100]);
+        until("mapped", || !m.mapped().is_empty()).await;
+        assert_eq!(kinds(&g, "AddPortMapping"), ["TCP 4100", "UDP 4100"]);
+        assert_eq!(texts(&m), ["/ip4/203.0.113.2/tcp/4100"]);
+        stop(&m, task).await;
+        assert_eq!(kinds(&g, "DeletePortMapping"), ["TCP 4100", "UDP 4100"]);
+
+        // only UDP: forwarded once, not again and again as after a failure
+        let (g, mut m) = start_igd(EXTERNAL, |_, _| Answer::Done).await;
+        m.test.retry = Some(Duration::from_millis(20));
+        let (m, task) = start_with(m, &[], &[4101]);
+        until("mapped", || kinds(&g, "AddPortMapping").len() == 1).await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(kinds(&g, "AddPortMapping"), ["UDP 4101"]);
+        stop(&m, task).await;
     }
 
     #[tokio::test]
@@ -494,7 +541,8 @@ mod tests {
         .await;
         task.abort();
         let held = m.held.lock().unwrap().as_ref().map(|(_, p)| p.clone());
-        assert_eq!(held, Some(vec![4100, 4101]));
+        let tcp = |p| (PortMappingProtocol::TCP, p);
+        assert_eq!(held, Some(vec![tcp(4100), tcp(4101)]));
         assert_eq!(ports_of(&g, "AddPortMapping").len(), 2);
     }
 

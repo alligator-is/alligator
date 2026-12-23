@@ -17,7 +17,7 @@ use crate::rpc::{
     call_error, handler, open_calls, output_send, remote_addr, rpc_done, stream_handler,
 };
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::Notify;
 
 /// Protocol version reported as `version` in admin.status.
@@ -83,6 +83,8 @@ pub struct AdminState {
     pub kept: Mutex<Option<KeptFn>>,
     /// The kept peers and their state, only with `connect.keep` (VM18, in admin.status).
     pub keep: Mutex<Option<KeepFn>>,
+    /// The own DHT, only with `"dht"` on, set once it runs (PLANUNG DH19).
+    pub dht: OnceLock<Arc<crate::dht_run::DhtRun>>,
 }
 
 /// Returns the groups of the own tokens (for admin.status).
@@ -118,6 +120,7 @@ pub fn create_admin(
         groups: Mutex::new(None),
         kept: Mutex::new(None),
         keep: Mutex::new(None),
+        dht: OnceLock::new(),
     })
 }
 
@@ -263,8 +266,25 @@ pub fn admin_status(s: &AdminState) -> Value {
                 Value::Array(k.iter().map(kept_value).collect()),
             )
         }))
+        .chain(s.dht.get().map(|r| (text("dht"), dht_value(r))))
         .collect(),
     )
+}
+
+/// The own DHT in admin.status (DH19).
+fn dht_value(r: &crate::dht_run::DhtRun) -> Value {
+    let d = crate::dht_run::dht_run_status(r);
+    let int = |n: usize| Value::Int(n as i128);
+    let mode = if d.service.server { "server" } else { "client" };
+    Value::Map(vec![
+        (text("mode"), text(mode)),
+        (text("state"), text(d.state)),
+        (text("contacts"), int(d.service.contacts)),
+        (text("stored"), int(d.service.stored)),
+        (text("published"), int(d.published)),
+        (text("inbound"), int(d.service.inbound)),
+        (text("verified"), Value::Null),
+    ])
 }
 
 /// A kept peer in admin.status (VM18): peer ID in text form, state, `retryInS` while waiting.

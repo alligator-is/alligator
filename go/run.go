@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -55,6 +56,8 @@ type RunOptions struct {
 	DialLoopback bool
 	// MDNSTest: tests only, mDNS by unicast instead of multicast.
 	MDNSTest *MDNSTest
+	// DHTTest: tests only, other times of the own DHT; its clock is Now.
+	DHTTest DHTTest
 	// PingAfter: tests only, $ping after this long without a message while calls are open
 	// (0 = 30 s, SPEC 4).
 	PingAfter time.Duration
@@ -105,12 +108,13 @@ type RunningNode struct {
 	// Admin is the state of the admin API (connections, audit log).
 	Admin *AdminState
 
+	ctx       context.Context // ends with CloseNode
 	cancel    context.CancelFunc
 	svc       *Service
 	nc        NodeConfig
 	listeners []net.Listener
 	mdns      *MDNSResponder
-	dht       *DHTService // with "dht" (2.3)
+	dht       *DHTRun     // with "dht" (2.3, 2.4)
 	mapper    *portMapper // with "portMapping" (D7)
 	punch     *punchCtx
 	wsTimers  WSTimers
@@ -204,6 +208,9 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	}
 	// holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
 	methods = append(methods, HoldMethods(NewHolds(int(c.Limits.Holds)), HoldID)...)
+	if c.DHT.On { // the own DHT (2.4), as soon as it runs
+		methods = append(methods, DHTMethods(func() *DHTRun { return adminDHT(admin) }, DefaultDHTIDs)...)
+	}
 	var punch *punchCtx
 	if c.Nat.Punch && len(setup.Listen) > 0 { // hole punching over a relay (13.4, P1)
 		punch = &punchCtx{calls: map[PeerID][]time.Time{}, pending: map[PeerID]punchPending{}}
@@ -224,6 +231,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		Discovery:  []string{},
 		Setup:      setup,
 		Admin:      admin,
+		ctx:        ctx,
 		cancel:     cancel,
 		punch:      punch,
 		wsTimers:   opts.WSTimers,
@@ -296,7 +304,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 			f(ctx, ln, svc, nc)
 		}()
 	}
-	parts, err := startRunNode(ctx, n, loaded, serve)
+	parts, err := startRunNode(ctx, n, loaded, opts, serve)
 	if err != nil {
 		CloseNode(n)
 		return nil, err
@@ -388,6 +396,27 @@ func NodeAddRecord(n *RunningNode, rec []byte) string {
 	return result
 }
 
+// NodeDHTLookup looks for the signed address record of peer in the own DHT (2.4) and nowhere
+// else, at most 10 s; nil: not found. It fails if "dht" is off in node.json. To connect you do
+// not need it: NodeConnect asks the DHT by itself.
+func NodeDHTLookup(ctx context.Context, n *RunningNode, peer PeerID) ([]byte, error) {
+	r := adminDHT(n.Admin)
+	if r == nil {
+		return nil, errors.New(`alligator: "dht" is off in node.json`)
+	}
+	return DHTLookup(ctx, r.Service, peer, nil), nil
+}
+
+// NodeDHTStatus returns the state of the own DHT as in admin.status (2.4); false: "dht" is off in
+// node.json.
+func NodeDHTStatus(n *RunningNode) (DHTRunStatus, bool) {
+	r := adminDHT(n.Admin)
+	if r == nil {
+		return DHTRunStatus{}, false
+	}
+	return DHTRunStatusOf(r), true
+}
+
 // firstManifest: right after the own handshake $manifest, which is needed anyway. The first
 // message has gone out with PoolAdd (VM21, 5.2).
 func firstManifest(conn *RPCConn) {
@@ -400,7 +429,7 @@ func firstManifest(conn *RPCConn) {
 
 // startRunNode opens the listeners and starts discovery; RunNode closes what was started if
 // it fails. Returns what a network change reaches (VM14).
-func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve func(net.Listener, serveFunc)) (netParts, error) {
+func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts RunOptions, serve func(net.Listener, serveFunc)) (netParts, error) {
 	c := loaded.Config
 	setup := n.Setup
 	id := setup.Identity
@@ -464,10 +493,30 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 			rec.relays = append(rec.relays, b)
 		}
 	}
-	if c.PortMapping { // forwarding at the router (13.2, D7), only on request
+	// own DHT (2.3, 2.4): with "dht": false no UDP socket
+	if n.dht, err = startNodeDHT(&c, id, bound, n.Admin.Reach, dhtNodeOptions{path: loaded.Path,
+		announce: func() [][]byte { return Announce(setup.Lookup) }, now: opts.Now, random: opts.Random, DHTTest: opts.DHTTest}); err != nil {
+		return parts, err
+	}
+	var udp []uint16
+	if n.dht != nil {
+		s := n.dht.Service
+		n.DHTPort, n.DHTPortTaken = int(s.Port), int(s.PortTaken)
+		n.Discovery = append(n.Discovery, "dht")
+		if c.DHT.Mode != "client" && (len(ports) > 0 || len(bound) == 0) {
+			udp = append(udp, s.Port)
+		}
+		n.Admin.mu.Lock()
+		n.Admin.dht = n.dht
+		n.Admin.mu.Unlock()
+		for _, conn := range n.Admin.Conns() {
+			go dhtMeetConn(ctx, n.dht, conn)
+		}
+	}
+	if c.PortMapping { // forwarding at the router (13.2, D7), only on request; for the DHT its UDP port too
 		rec.mapper = &portMapper{done: make(chan struct{})}
 		n.mapper = rec.mapper
-		go portMapLoop(ctx, rec.mapper, ports)
+		go portMapLoop(ctx, rec.mapper, ports, udp)
 	}
 	recheck, rechecks := reachRecheck()
 	parts.recheck = recheck
@@ -480,14 +529,6 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 	}
 	if len(rec.relays) > 0 {
 		parts.wakeRelays = func() { wakeRelays(wake) }
-	}
-	// own DHT (2.3): with "dht": false no UDP socket
-	if n.dht, err = startNodeDHT(&c, id, bound, n.Admin.Reach); err != nil {
-		return parts, err
-	}
-	if n.dht != nil {
-		n.DHTPort, n.DHTPortTaken = int(n.dht.Port), int(n.dht.PortTaken)
-		n.Discovery = append(n.Discovery, "dht")
 	}
 	if c.MDNS.Answer && first != nil {
 		host := first.IP.String()
@@ -557,6 +598,10 @@ func trackRunConnDir(n *RunningNode, conn *RPCConn, direction string) {
 	if w != nil {
 		w.conn(conn)
 	}
+	// a server of the DHT among the peers is a start contact (2.4)
+	if r := adminDHT(n.Admin); r != nil {
+		go dhtMeetConn(n.ctx, r, conn)
+	}
 	// waiting messages of own devices go out at the next contact (PLANUNG IG10)
 	go SyncInvites(context.Background(), n.Setup, n.Admin.Conns())
 }
@@ -583,7 +628,7 @@ func CloseNode(n *RunningNode) {
 		CloseMDNS(n.mdns)
 	}
 	if n.dht != nil {
-		CloseDHT(n.dht)
+		CloseDHTRun(n.dht)
 	}
 	n.serving.Wait()
 	managerClose(n.mgr)  // gently: $goaway, at most 2 s for open calls

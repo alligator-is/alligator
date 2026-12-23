@@ -9,7 +9,7 @@ import { test, type TestContext } from "node:test";
 import { toHex } from "./bytes.ts";
 import { createDhtEntry, dhtNodeId, dhtPacketKey, dhtTarget, type DhtEntry } from "./dht-entry.ts";
 import { createDhtAnswer, decodeDhtMessage, encodeDhtAnswer, encodeDhtRequest, openDhtPacket, sealDhtPacket, type DhtQuery, type DhtSender } from "./dht-message.ts";
-import { closeDht, dhtAsk, dhtHint, dhtListenIps, dhtStatus, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
+import { closeDht, DHT_KEEP_STORE_MS, DHT_SOLICITED_MS, dhtAsk, dhtHint, dhtListenIps, dhtStatus, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
 import { createIdentity, type Identity } from "./identity.ts";
 import { ipBytes, netKey } from "./mdns.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
@@ -92,7 +92,8 @@ test("three nodes find each other and answer every request", async (t) => {
 
 test("a client asks without a name, answers nothing and stores nothing", async (t) => {
 	let server = false;
-	const a = await start(t, 1, { server: () => server });
+	let ms = 0;
+	const a = await start(t, 1, { server: () => server, clock: () => ms });
 	const b = await start(t, 2);
 	const { entry } = entryOf(9);
 	assert.equal((await dhtAsk(a, at(b), { kind: "ping" })).reply.kind, "ping");
@@ -103,10 +104,41 @@ test("a client asks without a name, answers nothing and stores nothing", async (
 	server = true;
 	assert.deepEqual((await dhtAsk(b, at(a), { kind: "store", entry })).reply, { kind: "store", result: "ok" });
 	assert.equal(dhtStatus(a).stored, 1);
+	// a short time as client, e.g. after a network change (DU10): nothing goes out, nothing is lost
 	server = false;
-	assert.deepEqual(dhtStatus(a), { server: false, port: a.port, contacts: 1, stored: 0 });
+	assert.deepEqual(dhtStatus(a), { server: false, port: a.port, contacts: 1, stored: 1, inbound: 0 });
+	await assert.rejects(dhtAsk({ ...b, options: { ...b.options, timeoutMs: 300 } }, at(a), { kind: "find_value", target: dhtTarget(entry.blindKey) }), code("dht-timeout"));
+	ms += DHT_KEEP_STORE_MS - 1;
+	assert.equal(dhtStatus(a).stored, 1);
 	server = true;
-	assert.equal(dhtStatus(a).stored, 0, "forgotten with the role");
+	const found = (await dhtAsk(b, at(a), { kind: "find_value", target: dhtTarget(entry.blindKey) })).reply;
+	assert.ok("entry" in found, "back in time");
+	server = false;
+	assert.equal(dhtStatus(a).stored, 1);
+	ms += DHT_KEEP_STORE_MS;
+	assert.equal(dhtStatus(a).stored, 0, "forgotten as client");
+});
+
+test("counts the requests nobody expects (DH19)", async (t) => {
+	let ms = 0;
+	const [a, b] = [await start(t, 1, { clock: () => ms }), await start(t, 2, { server: () => false })];
+	const w = await wire(t);
+	const inbound = () => dhtStatus(a).inbound;
+	await dhtAsk(b, at(a), { kind: "ping" });
+	assert.equal(inbound(), 1);
+	// a packet that gets no answer does not count
+	w.socket.send(requestPacket({ kind: "ping" }, { key: netKey("other") }), a.port, "127.0.0.1");
+	// whom A has asked itself may come through a firewall
+	await assert.rejects(dhtAsk({ ...a, options: { ...a.options, timeoutMs: 50 } }, { ip: LOOP, port: b.port }, { kind: "ping" }), code("dht-timeout"));
+	await dhtAsk(b, at(a), { kind: "ping" });
+	assert.equal(inbound(), 1);
+	ms += DHT_SOLICITED_MS;
+	await dhtAsk(b, at(a), { kind: "ping" });
+	assert.equal(inbound(), 2);
+	ms = 3_600_000 - 1;
+	assert.equal(inbound(), 2);
+	ms++;
+	assert.equal(inbound(), 1, "only the last hour");
 });
 
 test("no answer to foreign, old, repeated and broken packets", async (t) => {

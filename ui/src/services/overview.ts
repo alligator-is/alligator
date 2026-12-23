@@ -12,12 +12,15 @@ export const TOKEN_SOON_MS = 7 * 24 * 3600_000
 /** A warning: a text key with its values, and what it is about (to open it). */
 export type Warning = { level: "error" | "warning", key: string, params: Record<string, string | number>, about?: { node?: number, run?: number } }
 
-/** Warnings from the state of the app: failed nodes, nodes that don't answer, roots about to lock, tokens running out. */
+/** Warnings from the state of the app: failed nodes, nodes that don't answer, a DHT on another port, roots about to lock, tokens running out. */
 export function warnings(input: { nodes: NodeEntry[], run: RunNode[], roots: RootInfo[], issued: IssuedEntry[], now: number }): Warning[] {
 	const out: Warning[] = []
 	for (const n of input.run) {
 		if (n.state === "failed") out.push({ level: "error", key: "overview.warn.runFailed", params: { path: n.path }, about: { run: n.id } })
 		else if (n.state === "ended" && n.exit !== 0) out.push({ level: "warning", key: "overview.warn.runEnded", params: { path: n.path, exit: n.exit ?? "?" }, about: { run: n.id } })
+		else if (n.state === "running" && n.dhtPort !== null && n.dhtPortTaken !== null) {
+			out.push({ level: "warning", key: "overview.warn.dhtPort", params: { path: n.path, port: n.dhtPort, taken: n.dhtPortTaken }, about: { run: n.id } })
+		}
 	}
 	for (const n of input.nodes) {
 		if (n.problem === undefined) continue

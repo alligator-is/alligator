@@ -106,7 +106,7 @@ const indexOfId = (list: DhtTableContact[], id: Uint8Array) => list.findIndex((c
 const copyNode = (n: DhtNode): DhtNode => ({ id: n.id.slice(), peerId: n.peerId.slice(), ip: dhtCanonicalIp(n.ip), port: n.port, tcpPort: n.tcpPort });
 
 /** A copy of the node if the table may hold it: another ID of the right length and an allowed address. */
-function usable(t: DhtTable, node: DhtNode): DhtNode | undefined {
+export function dhtUsable(t: DhtTable, node: DhtNode): DhtNode | undefined {
 	if (node.id.length !== t.self.length || equalBytes(node.id, t.self)) return undefined;
 	if (node.port < 1 || node.port > 65_535 || (node.ip.length !== 4 && node.ip.length !== 16)) return undefined;
 	const n = copyNode(node);
@@ -137,7 +137,7 @@ function answered(c: DhtTableContact, n: DhtNode, nowMs: number): DhtTableContac
  * hint, the table stays as it is. Returns the node if it is worth a `ping`.
  */
 export function dhtCandidate(t: DhtTable, node: DhtNode): DhtNode | undefined {
-	const n = usable(t, node);
+	const n = dhtUsable(t, node);
 	if (!n) return undefined;
 	const b = t.buckets[dhtCommonBits(t.self, n.id)]!;
 	const known = b.contacts[indexOfId(b.contacts, n.id)] ?? b.replacements[indexOfId(b.replacements, n.id)];
@@ -154,7 +154,7 @@ export function dhtCandidate(t: DhtTable, node: DhtNode): DhtNode | undefined {
  * answers from another one.
  */
 export function dhtAnswered(t: DhtTable, node: DhtNode, nowMs: number): DhtNode | undefined {
-	const n = usable(t, node);
+	const n = dhtUsable(t, node);
 	if (!n) return undefined;
 	const b = t.buckets[dhtCommonBits(t.self, n.id)]!;
 	const i = indexOfId(b.contacts, n.id);

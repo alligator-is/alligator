@@ -418,7 +418,9 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 			["admin.config.get", []],
 		];
 		// invalid arguments: one element too many or a wrong type
-		const invalid: Array<[string, Value[]]> = Object.keys(ADMIN_DESCRIBE).map((m) => {
+		// these nodes have no DHT, so not this one; the DHT tests of each language call it
+		const methods = Object.keys(ADMIN_DESCRIBE).filter((m) => m !== "admin.dht.lookup");
+		const invalid: Array<[string, Value[]]> = methods.map((m) => {
 			const elems = ((ADMIN_DESCRIBE[m]!.args as { elems: Value[] }).elems ?? []) as Value[];
 			return [m, elems.length === 0 ? [1] : [null]];
 		});
@@ -431,7 +433,7 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 				for (const [m, args, maskValue] of cases) lines.push(`${m} ${await outcome(c, m, args, maskValue)}`);
 				for (const [m, args] of invalid) {
 					const o = await outcome(c, m, args);
-					assert.match(o, /^400 args\[0\]: (type|unknown)$/, `${n.lang} ${m}`);
+					assert.match(o, /^400 args\[0\]: (type|unknown)$/, `${n.lang} ${m}: ${o}`);
 					checks++;
 					lines.push(`${m} invalid: ${o}`);
 				}
@@ -457,7 +459,7 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 		assert.ok(a.some((l) => l.startsWith("admin.groups.remove 404")));
 		assert.ok(a.some((l) => l.startsWith("admin.tokens.put 400")));
 		assert.ok(a.some((l) => l === `admin.revocations.put ok ${toHex(encodeValue(null))}`));
-		assert.equal(a.filter((l) => l.includes(" invalid: 400 ")).length, Object.keys(ADMIN_DESCRIBE).length);
+		assert.equal(a.filter((l) => l.includes(" invalid: 400 ")).length, methods.length);
 		checks++;
 		console.log(`acceptance: revocation ${revocationId.slice(0, 16)}…; ${a.length} lines the same in all three languages`);
 		return { checks, lines: a.length };

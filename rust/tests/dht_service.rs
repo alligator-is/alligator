@@ -212,9 +212,11 @@ async fn three_nodes_find_each_other_and_answer_every_request() {
 #[tokio::test]
 async fn a_client_asks_without_a_name_answers_nothing_and_stores_nothing() {
     let server = Arc::new(AtomicBool::new(false));
-    let on = server.clone();
+    let ms = Arc::new(AtomicU64::new(0));
+    let (on, clock) = (server.clone(), ms.clone());
     let a = start_dht(DhtServiceOptions {
         server: Arc::new(move || on.load(Ordering::SeqCst)),
+        clock: Some(Arc::new(move || clock.load(Ordering::SeqCst))),
         ..options(1)
     })
     .unwrap();
@@ -223,24 +225,36 @@ async fn a_client_asks_without_a_name_answers_nothing_and_stores_nothing() {
         ..options(2)
     })
     .unwrap();
+    let (entry, target) = entry_of(9);
     ask(&a, &at(&b), DhtQuery::Ping).await;
     sleep(100).await;
     assert_eq!((dht_status(&a).contacts, dht_status(&b).contacts), (1, 0));
     let r = dht_ask(&b, &at(&a), DhtQuery::Ping).await;
     assert_eq!(r, Err(DhtAskError::Timeout));
     server.store(true, Ordering::SeqCst);
-    let r = ask(&b, &at(&a), DhtQuery::Store(entry_of(9).0)).await;
+    let r = ask(&b, &at(&a), DhtQuery::Store(entry.clone())).await;
     assert_eq!((r, dht_status(&a).stored), (DhtReply::Stored("ok"), 1));
+    // a short time as client, e.g. after a network change (DU10): nothing goes out, nothing is lost
     server.store(false, Ordering::SeqCst);
     let want = DhtStatus {
         server: false,
         port: a.port,
         contacts: 1,
-        stored: 0,
+        stored: 1,
+        inbound: 0,
     };
     assert_eq!(dht_status(&a), want);
+    let r = dht_ask(&b, &at(&a), DhtQuery::FindValue(target)).await;
+    assert_eq!(r, Err(DhtAskError::Timeout));
+    ms.fetch_add(DHT_KEEP_STORE_MS - 1, Ordering::SeqCst);
+    assert_eq!(dht_status(&a).stored, 1);
     server.store(true, Ordering::SeqCst);
-    assert_eq!(dht_status(&a).stored, 0, "forgotten with the role");
+    let r = ask(&b, &at(&a), DhtQuery::FindValue(target)).await;
+    assert_eq!(r, DhtReply::Found(entry), "back in time");
+    server.store(false, Ordering::SeqCst);
+    assert_eq!(dht_status(&a).stored, 1);
+    ms.fetch_add(DHT_KEEP_STORE_MS, Ordering::SeqCst);
+    assert_eq!(dht_status(&a).stored, 0, "forgotten as client");
     [a, b].iter().for_each(|s| close_dht(s));
 }
 

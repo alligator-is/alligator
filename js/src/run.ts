@@ -37,8 +37,9 @@ import { tokenRefsOf } from "./access.ts";
 import { NAT_IDS, natMethods } from "./nat.ts";
 import { createPunch, punchConn, punchMethods, punchTake } from "./punch.ts";
 import { relayMethods } from "./relay.ts";
-import { closeDht } from "./dht-service.ts";
-import { startNodeDht } from "./dht-node.ts";
+import { closeDhtRun, dhtRunStatus, type DhtRun, type DhtRunStatus } from "./dht-run.ts";
+import { dhtLookup } from "./dht-lookup.ts";
+import { dhtMeetConn, dhtMethods, startNodeDht, type DhtTest } from "./dht-node.ts";
 import { startPortMap } from "./portmap.ts";
 import { monotonicNow } from "./clock.ts";
 import { startNetWatch } from "./netchange.ts";
@@ -88,6 +89,8 @@ export type RunOptions = {
 	 * `mdnsPort`), `to` for asking, `timeoutMs` how long a question waits (default 3 s).
 	 */
 	mdnsTest?: { bind?: { host: string; port: number }; to?: { host: string; port: number }; timeoutMs?: number };
+	/** Tests only: other times of the own DHT; its clock is `now`. */
+	dhtTest?: DhtTest;
 	/** Tests only: the addresses of the own interfaces instead of the real ones (network change, PLANUNG VM14). */
 	interfaces?: () => string[];
 	/** Tests only: read the interfaces after this many ms instead of 30 s (VM14). */
@@ -144,7 +147,25 @@ export type RunningNode = {
 	conns(peer: PeerId): RpcConn[];
 	/** Takes a signed address record into the address book; see `nodeAddRecord`. */
 	addRecord(rec: Uint8Array): string;
+	/** Looks for the address record of a peer in the DHT; see `nodeDhtLookup`. */
+	dhtLookup(peer: PeerId): Promise<Uint8Array | null>;
+	/** State of the own DHT; see `nodeDhtStatus`. */
+	dhtStatus(): DhtRunStatus | null;
 };
+
+/**
+ * Looks for the signed address record of `peer` in the own DHT (2.4) and nowhere else, at most
+ * 10 s; null: not found. Fails with the code `config` if `"dht"` is off in node.json. To connect
+ * you do not need it: `nodeConnect` asks the DHT by itself.
+ */
+export function nodeDhtLookup(n: RunningNode, peer: PeerId): Promise<Uint8Array | null> {
+	return n.dhtLookup(peer);
+}
+
+/** State of the own DHT as in `admin.status` (2.4); null: `"dht"` is off in node.json. */
+export function nodeDhtStatus(n: RunningNode): DhtRunStatus | null {
+	return n.dhtStatus();
+}
 
 /**
  * Takes a signed address record (2), e.g. one the application got from another node, into
@@ -286,6 +307,9 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const tokensFor = (peer: PeerId) => heldFor(setup, peer);
 	const features = BigInt(c.metadata) | (c.relay.guests ? FEATURE_GUESTS : 0n);
 	const hello = (peer: PeerId) => ({ features, tokenRefs: tokenRefsOf(tokensFor(peer)), manifestHash: service.manifestHash });
+	// the own DHT (2.4), as soon as it runs; servers among the connected peers are start contacts
+	let dht: DhtRun | undefined;
+	const meet = (conn: RpcConn) => void (dht && dhtMeetConn(dht, conn));
 	const punch = createPunch({ hs: setup.handshake, hello, tokens: tokensFor, conns: () => [...admin.conns.keys()] });
 	const service = createService([
 		...(opts.methods ?? []),
@@ -303,6 +327,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			.map((m) => (c.relay.guests && m.name === "node.nat.observed" ? { ...m, guests: true } : m)),
 		...(c.nat.punch && setup.listen.length > 0 ? punchMethods(punch) : []),
 		...holdMethods(holds),
+		...(c.dht.on ? dhtMethods(() => dht) : []),
 	]);
 	// all connections of the node in one pool (VM1); dial is set below
 	let find = (_peer: PeerId, _hints: Uint8Array[], _signal: AbortSignal, _how: DialHow): Promise<RpcConn> => Promise.reject(new Error("not started"));
@@ -354,6 +379,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			managerAdd(mgr, conn);
 			netConn(conn);
 			syncSoon();
+			meet(conn);
 		},
 		take: (socket: Socket) => punchTake(punch, socket),
 	};
@@ -405,8 +431,24 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		admin.listen = listenMultiaddrs(bound);
 		// port mapping only for IPv4 (PLANUNG J4)
 		const ports = [...new Set(bound.filter((a) => !a.host.includes(":")).map((a) => a.port))];
-		// port mapping (13.2, D7): only with "portMapping"
-		const mapper = c.portMapping ? startPortMap(ports) : undefined;
+		const discovery: string[] = [];
+		// own DHT (2.3, 2.4): with "dht": false no UDP socket
+		const run = (dht = await startNodeDht(c, id, bound, () => admin.reach.state, {
+			path,
+			announce: () => setup.lookup.announce,
+			...(opts.now ? { now: opts.now } : {}),
+			...(opts.random ? { random: opts.random } : {}),
+			...opts.dhtTest,
+		}));
+		if (run) {
+			stops.push(() => closeDhtRun(run));
+			admin.dht = run;
+			discovery.push("dht");
+			for (const conn of admin.conns.keys()) meet(conn);
+		}
+		// port mapping (13.2, D7): only with "portMapping"; for the DHT its UDP port too
+		const udp = run && c.dht.mode !== "client" && (ports.length > 0 || bound.length === 0) ? [run.service.port] : [];
+		const mapper = c.portMapping ? startPortMap(ports, udp) : undefined;
 		if (mapper) stops.push(mapper.stop);
 		const reachLoop = startReach({
 			conns: () => [...admin.conns.keys()],
@@ -423,13 +465,6 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		stops.push(reachLoop.stop);
 		// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
 		admin.relays = c.relay.use.map((address) => ({ address, reserved: false }));
-		const discovery: string[] = [];
-		// own DHT (2.3): with "dht": false no UDP socket
-		const dht = await startNodeDht(c, id, bound, () => admin.reach.state);
-		if (dht) {
-			stops.push(() => closeDht(dht));
-			discovery.push("dht");
-		}
 		let mdnsPort: number | undefined;
 		if (c.mdns.answer && first) {
 			const at = first;
@@ -459,6 +494,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			// the manifest is needed anyway; the first message has gone out with `managerAdd` (VM21, 5.2)
 			remoteManifest(conn).catch(() => {});
 			syncSoon();
+			meet(conn);
 			return conn;
 		};
 		const relay = (base: Uint8Array, r: PeerId, s: AbortSignal) => managerRelay(mgr, base, r, s);
@@ -494,6 +530,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 						...(c.mdns.ask ? { mdns: { kNet, quiet, ...(opts.mdnsTest?.to ? { to: opts.mdnsTest.to } : {}), ...(opts.mdnsTest?.timeoutMs ? { timeoutMs: opts.mdnsTest.timeoutMs } : {}) } } : {}),
 						...(connect?.pkarr && c.metadata !== 2 && c.pkarr.length > 0 ? { pkarr: { relays: c.pkarr, kNet } } : {}),
 						...(connect?.lookup ? { lookup: lookupConns(peer) } : {}),
+						...(run ? { dht: (p, o) => dhtLookup(run.service, p, o) } : {}),
 					})
 				: [];
 			// own connections count for connections and connectionsPerPeer: none dialed beyond (VM17)
@@ -560,7 +597,12 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const r = putAddressRecord(setup.lookup.book, rec, now());
 			return r.result;
 		};
-		return { addRecord, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(dht ? { dhtPort: dht.port } : {}), ...(dht?.portTaken !== undefined ? { dhtPortTaken: dht.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
+		const lookupDht = async (peer: PeerId) => {
+			if (!run) throw alligatorError("config", '"dht" is off in node.json');
+			return dhtLookup(run.service, peer);
+		};
+		const statusDht = () => (run ? dhtRunStatus(run) : null);
+		return { addRecord, dhtLookup: lookupDht, dhtStatus: statusDht, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(run ? { dhtPort: run.service.port } : {}), ...(run?.service.portTaken !== undefined ? { dhtPortTaken: run.service.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
 	} catch (e) {
 		await close();
 		throw e;

@@ -1,7 +1,12 @@
-//! dhttest: Rust driver for the interop of the own DHT (SPEC 2.3, `interop/dht.ts`):
+//! dhttest: Rust driver for the interop of the own DHT (SPEC 2.3, 2.4, `interop/dht.ts`):
 //!
 //!   dhttest serve <node.json>
-//!       runs the node, prints {"peer", "dhtPort"}; the end of stdin stops it
+//!       runs the node (dials loopback, looks every 100 ms what the DHT has to do), prints
+//!       {"peer", "dhtPort"} and one line for each line of stdin, whose end stops it:
+//!         lookup <peer>   the addresses found in the DHT, joined by "+", or "none"
+//!         call <peer>     node.dht.info of the peer, connected only with its peer ID
+//!         status          state, contacts, entries for others and servers with the own entry
+//!         clock <ms>      shifts the clock of the node to this many ms from the real time
 //!   dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]...
 //!       a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
 //!       address: ping, store of its own entry (address /ip4/192.0.2.<n>/tcp/4100) twice and once
@@ -11,10 +16,13 @@
 //!
 //! Same in js/src/bin/dhttest.ts and go/cmd/dhttest.
 
-use alligator::run::{RunOptions, run_node, stop_node};
+use alligator::run::{
+    RunOptions, RunningNode, node_call, node_dht_lookup, node_dht_status, run_node, stop_node,
+};
 use alligator::*;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering::SeqCst};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 type R<T> = Result<T, Box<dyn std::error::Error>>;
@@ -28,13 +36,72 @@ fn now_ms() -> u64 {
 }
 
 async fn serve(path: &str) -> R<()> {
-    let n = run_node(path.as_ref(), RunOptions::default()).await?;
+    let offset = Arc::new(AtomicI64::new(0));
+    let shift = offset.clone();
+    let opts = RunOptions {
+        now: Some(Arc::new(move || {
+            now_ms().saturating_add_signed(shift.load(SeqCst))
+        })),
+        dial_loopback: true,
+        dht_test: DhtTest {
+            tick: Some(Duration::from_millis(100)),
+            timeout: None,
+        },
+        ..RunOptions::default()
+    };
+    let n = run_node(path.as_ref(), opts).await?;
     let line = serde_json::json!({ "peer": n.peer, "dhtPort": n.dht_port.unwrap_or(0) });
     println!("{line}");
-    tokio::task::spawn_blocking(|| std::io::copy(&mut std::io::stdin(), &mut std::io::sink()))
-        .await??;
+    let (tx, mut lines) = tokio::sync::mpsc::unbounded_channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines().map_while(Result::ok) {
+            let _ = tx.send(line);
+        }
+    });
+    while let Some(line) = lines.recv().await {
+        let (name, arg) = line.split_once(' ').unwrap_or((&line, ""));
+        let out = command(&n, &offset, name, arg).await;
+        println!("{}", out.unwrap_or_else(|e| format!("error {e}")));
+    }
     stop_node(&n).await;
     Ok(())
+}
+
+async fn command(n: &RunningNode, offset: &AtomicI64, name: &str, arg: &str) -> R<String> {
+    Ok(match name {
+        "lookup" => match node_dht_lookup(n, &parse_peer_id_text(arg)?).await? {
+            Some(record) => record_text(&record)?,
+            None => "none".into(),
+        },
+        "call" => {
+            let (peer, o) = (parse_peer_id_text(arg)?, ConnectOptions::default());
+            match node_call(n, &peer, "node.dht.info", vec![], &o).await? {
+                Value::Array(v) => match v.as_slice() {
+                    [Value::Int(port), Value::Bool(server)] => format!("[{port},{server}]"),
+                    v => format!("{v:?}"),
+                },
+                v => format!("{v:?}"),
+            }
+        }
+        "clock" => {
+            offset.store(arg.parse()?, SeqCst);
+            "ok".into()
+        }
+        _ => node_dht_status(n).map_or("off".into(), |s| {
+            let (contacts, stored) = (s.service.contacts, s.service.stored);
+            let published = s.published;
+            format!(
+                "{} contacts={contacts} stored={stored} published={published}",
+                s.state
+            )
+        }),
+    })
+}
+
+fn record_text(record: &[u8]) -> R<String> {
+    let addrs = parse_address_record(record)?.addrs;
+    let texts: Result<Vec<String>, _> = addrs.iter().map(|b| multiaddr_text(b)).collect();
+    Ok(texts?.join("+"))
 }
 
 struct Asking {
@@ -65,12 +132,7 @@ async fn read(a: &Asking, peer: &PeerId) -> R<String> {
         };
         return Ok(match open_dht_entry(&e, &a.k_net, peer, day, at) {
             Err(why) => why.into(),
-            Ok(record) => {
-                let addrs = parse_address_record(&record)?.addrs;
-                let texts: Result<Vec<String>, _> =
-                    addrs.iter().map(|b| multiaddr_text(b)).collect();
-                texts?.join("+")
-            }
+            Ok(record) => record_text(&record)?,
         });
     }
     Ok("none".into())

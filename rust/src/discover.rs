@@ -79,6 +79,8 @@ pub const DIAL_CLASS_RELAY: usize = 4;
 pub const RELAY_AFTER_DIRECT: Duration = Duration::from_millis(500);
 /// Deadline of pkarr and `$lookup` per question (VM4).
 pub const SOURCE_TIMEOUT: Duration = Duration::from_secs(5);
+/// Deadline of the search in the own DHT (DH15).
+pub const DHT_SOURCE_TIMEOUT: Duration = Duration::from_secs(10);
 /// After an mDNS search without answer, no further one for the same peer this long (VM22).
 pub const MDNS_QUIET: Duration = Duration::from_secs(10 * 60);
 /// `$lookup` at most at this many connected peers (VM4).
@@ -368,9 +370,19 @@ pub struct SourceDeps {
     /// Connections for `$lookup`, in their order (relays, then the oldest); only with
     /// `connect.lookup`.
     pub lookup: Vec<RpcConn>,
+    /// Only with `"dht"` on (PLANUNG DH15).
+    pub dht: Option<DhtAsk>,
 }
 
-/// The sources after the hints (VM4): address book, mDNS, pkarr per relay, `$lookup` per peer.
+/// Searches in the own DHT; the callback gets each better record at once.
+pub type DhtAsk = Arc<
+    dyn Fn(PeerId, crate::dht_lookup::DhtFound) -> Pin<Box<dyn Future<Output = ()> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// The sources after the hints (VM4): address book, mDNS, pkarr per relay, `$lookup` per peer,
+/// own DHT.
 pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
     let mut sources: Vec<AddrSource> = Vec::new();
     {
@@ -466,6 +478,29 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
                 let r = take_lookup_result(&mut book.book.lock().unwrap(), &peer, &recs, now());
                 r.map(|r| foreign(&r.addrs)).unwrap_or_default()
             })
+        }));
+    }
+    if let Some(ask) = d.dht {
+        let (book, now, foreign) = (d.book.clone(), d.now.clone(), d.foreign.clone());
+        // the search goes on after the first record; it ends with the source, so with the race
+        let tasks: Mutex<tokio::task::JoinSet<()>> = Mutex::default();
+        sources.push(Box::new(move |peer| {
+            let (book, now, foreign) = (book.clone(), now.clone(), foreign.clone());
+            let (tx, first) = tokio::sync::oneshot::channel();
+            let (tx, of) = (Mutex::new(Some(tx)), peer.clone());
+            // the first valid record is enough to dial; later ones still go into the address book
+            let found = Arc::new(move |record: &[u8]| {
+                let recs = Value::Array(vec![Value::Bytes(record.to_vec())]);
+                let r = take_lookup_result(&mut book.book.lock().unwrap(), &of, &recs, now());
+                if let (Some(r), Some(tx)) = (r, tx.lock().unwrap().take()) {
+                    let _ = tx.send(foreign(&r.addrs));
+                }
+            });
+            let search = ask(peer.clone(), found);
+            tasks.lock().unwrap().spawn(async move {
+                let _ = tokio::time::timeout(DHT_SOURCE_TIMEOUT, search).await;
+            });
+            Box::pin(async move { first.await.unwrap_or_default() })
         }));
     }
     sources
@@ -624,6 +659,16 @@ pub(crate) async fn node_find(
             } else {
                 Vec::new()
             },
+            dht: p.admin.dht.get().map(|r| {
+                let s = r.service.clone();
+                let ask: DhtAsk = Arc::new(move |peer, found| {
+                    let s = s.clone();
+                    Box::pin(async move {
+                        crate::dht_lookup::dht_lookup(&s, &peer, Some(found)).await;
+                    })
+                });
+                ask
+            }),
         })
     } else {
         Vec::new()

@@ -11,7 +11,7 @@ package alligator
 //   - Whoever is named, by itself or by another, gets a ping first and comes into the table only
 //     with its signed answer.
 //
-// Search, publishing and start contacts are not here (step 4d.4). Same behaviour as
+// Searches are in dht_lookup.go, publishing and start contacts in dht_run.go. Same behaviour as
 // js/src/dht-service.ts and rust/src/dht_service.rs.
 
 import (
@@ -19,6 +19,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -32,6 +33,13 @@ const (
 	DHTTimeout = 2 * time.Second
 	// DHTSweep is how often a server drops expired entries.
 	DHTSweep = time.Minute
+	// DHTKeepStore: a server that becomes client keeps the entries for others this long. After a
+	// network change its reachability is unknown for a short time (13.2); back in time, it still
+	// has them.
+	DHTKeepStore = 10 * time.Minute
+	// DHTSolicited: a request from an address the node itself has asked within this time says
+	// nothing about its firewall.
+	DHTSolicited = 5 * time.Minute
 	// dhtPortTries: attempts to find one free port for all addresses.
 	dhtPortTries = 10
 	// dhtReadBuffer: larger than any packet of the DHT; what is longer is cut and dropped.
@@ -127,11 +135,18 @@ type DHTService struct {
 
 	mu     sync.Mutex // for everything below
 	table  *DHTTable
-	store  *DHTStore // entries for others; empty as client
+	store  *DHTStore // entries for others; a client loses them after DHTKeepStore
 	guard  *DHTGuard
 	open   map[string]*dhtOpen
 	pings  map[string]struct{} // nodes with an open ping
 	closed bool
+
+	clientSince int64            // since when the node is client (clock), while it still has entries; -1 = server
+	asked       map[string]int64 // addresses the node has asked, with the time (clock)
+	inbound     map[int64]int    // unsolicited requests per minute of the clock, of the last hour
+	searched    map[int]int64    // time of the last search per bucket (clock)
+
+	searches chan struct{} // one element per own search that runs
 }
 
 // DHTListenIPs returns the IPs for the DHT out of those the node listens on over TCP: each once
@@ -236,6 +251,12 @@ func StartDHT(o DHTServiceOptions) (*DHTService, error) {
 		guard:   NewDHTGuard(limits),
 		open:    map[string]*dhtOpen{},
 		pings:   map[string]struct{}{},
+
+		clientSince: -1,
+		asked:       map[string]int64{},
+		inbound:     map[int64]int{},
+		searched:    map[int]int64{},
+		searches:    make(chan struct{}, DHTSearches),
 	}
 	if o.Port != 0 && s.Port != o.Port {
 		s.PortTaken = o.Port
@@ -257,11 +278,7 @@ func StartDHT(o DHTServiceOptions) (*DHTService, error) {
 			case <-s.stop:
 				return
 			case <-t.C:
-				if dhtIsServer(s) {
-					s.mu.Lock()
-					DHTStoreSweep(s.store, dhtNowMs(s))
-					s.mu.Unlock()
-				}
+				dhtSweep(s)
 			}
 		}
 	}()
@@ -313,18 +330,39 @@ func dhtClock(s *DHTService) int64 {
 	return time.Since(s.start).Milliseconds()
 }
 
-// dhtIsServer is the role now. A client keeps nothing for others: what it had stored as server
-// is gone. Call it without holding mu.
+// dhtIsServer is the role now. A client gives nothing out; what it had stored as server is gone
+// after a while. Call it without holding mu.
 func dhtIsServer(s *DHTService) bool {
 	on := s.Options.Server()
-	if !on {
-		s.mu.Lock()
-		if len(s.store.Entries) > 0 {
-			s.store = dhtEmptyStore(s.Options)
-		}
-		s.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch now := dhtClock(s); {
+	case on || len(s.store.Entries) == 0:
+		s.clientSince = -1
+	case s.clientSince < 0:
+		s.clientSince = now
+	case now-s.clientSince >= DHTKeepStore.Milliseconds():
+		s.store = dhtEmptyStore(s.Options)
 	}
 	return on
+}
+
+func dhtSweep(s *DHTService) {
+	dhtIsServer(s)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	DHTStoreSweep(s.store, dhtNowMs(s))
+	now := dhtClock(s)
+	maps.DeleteFunc(s.asked, func(_ string, at int64) bool { return now-at >= DHTSolicited.Milliseconds() })
+	dhtDropOldInbound(s)
+}
+
+func dhtMinute(s *DHTService) int64 { return dhtClock(s) / time.Minute.Milliseconds() }
+
+// dhtDropOldInbound forgets the counters older than an hour. The caller holds mu.
+func dhtDropOldInbound(s *DHTService) {
+	now := dhtMinute(s)
+	maps.DeleteFunc(s.inbound, func(m int64, _ int) bool { return now-m >= 60 })
 }
 
 // DHTStatus is what the service is doing.
@@ -333,18 +371,31 @@ type DHTStatus struct {
 	Port     uint16 // UDP port
 	Contacts int    // in the table
 	Stored   int    // entries for others
+	// Inbound: unsolicited requests of the last hour. With a server that number stays 0 if a
+	// firewall keeps UDP out.
+	Inbound int
 }
 
-// DHTStatusOf returns role, UDP port, contacts in the table and entries for others.
+// DHTStatusOf returns role, UDP port, contacts in the table, entries for others and unsolicited
+// requests.
 func DHTStatusOf(s *DHTService) DHTStatus {
 	server := dhtIsServer(s)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := DHTStatus{Server: server, Port: s.Port, Stored: len(s.store.Entries)}
-	for _, b := range s.table.Buckets {
-		st.Contacts += len(b.Contacts)
+	dhtDropOldInbound(s)
+	st := DHTStatus{Server: server, Port: s.Port, Stored: len(s.store.Entries), Contacts: dhtContactCount(s.table)}
+	for _, n := range s.inbound {
+		st.Inbound += n
 	}
 	return st
+}
+
+func dhtContactCount(t *DHTTable) int {
+	n := 0
+	for _, b := range t.Buckets {
+		n += len(b.Contacts)
+	}
+	return n
 }
 
 // dhtSocketFor returns the socket that reaches ip: same family, and loopback only from loopback.
@@ -371,8 +422,21 @@ func dhtRandom(n int) []byte {
 	return b
 }
 
-// dhtSend sends a request and waits for its answer or the deadline; the table does not learn of it.
-func dhtSend(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery) (DHTAnswer, error) {
+func dhtAddressKey(ip net.IP, port uint16) string {
+	return string(ip) + ":" + strconv.Itoa(int(port))
+}
+
+// dhtSend sends a request and waits for its answer or the deadline; the table does not learn of
+// it. An answer that valid refuses counts as not valid; nil takes every one.
+func dhtSend(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery, valid func(DHTReply) bool) (DHTAnswer, error) {
+	a, err := dhtExchange(ctx, s, to, q)
+	if err == nil && valid != nil && !valid(a.Reply) {
+		return DHTAnswer{}, ErrDHTAnswer
+	}
+	return a, err
+}
+
+func dhtExchange(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery) (DHTAnswer, error) {
 	ip := dhtCanonicalIP(to.IP)
 	conn := dhtSocketFor(s, ip)
 	if conn == nil {
@@ -398,6 +462,7 @@ func dhtSend(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery) (DHT
 		return DHTAnswer{}, ErrDHTClosed
 	}
 	s.open[key] = o
+	s.asked[dhtAddressKey(ip, to.Port)] = dhtClock(s)
 	s.mu.Unlock()
 	addr, _ := netip.AddrFromSlice(ip)
 	conn.WriteToUDPAddrPort(packet, netip.AddrPortFrom(addr, to.Port)) // not sent counts like no answer
@@ -453,23 +518,38 @@ func dhtPing(s *DHTService, node *DHTNode) {
 	if node == nil || dhtSocketFor(s, node.IP) == nil {
 		return
 	}
-	key := string(node.ID) + string(node.IP) + ":" + strconv.Itoa(int(node.Port))
+	key := string(node.ID) + dhtAddressKey(node.IP, node.Port)
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, open := s.pings[key]; s.closed || open || !DHTAdmitPing(s.guard, dhtClock(s)) {
+	_, open := s.pings[key]
+	if s.closed || open || !DHTAdmitPing(s.guard, dhtClock(s)) {
+		s.mu.Unlock()
 		return
 	}
 	s.pings[key] = struct{}{}
-	s.running.Add(1)
-	go func() {
-		defer s.running.Done()
+	s.mu.Unlock()
+	dhtGo(s, func() {
 		to := DHTAddress{IP: node.IP, Port: node.Port, PeerID: node.PeerID}
-		a, err := dhtSend(context.Background(), s, to, DHTQuery{Kind: DHTPing})
+		a, err := dhtSend(context.Background(), s, to, DHTQuery{Kind: DHTPing}, nil)
 		s.mu.Lock()
 		delete(s.pings, key) // before the table, which may ask the same node again
 		s.mu.Unlock()
 		dhtSettle(s, to, a, err)
+	})
+}
+
+// dhtGo runs f in the background; CloseDHT waits for it. False: the service is closed.
+func dhtGo(s *DHTService, f func()) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false
+	}
+	s.running.Add(1)
+	go func() {
+		defer s.running.Done()
+		f()
 	}()
+	return true
 }
 
 // DHTHint: someone has named a server. That is only a hint: it gets a ping if the table has use
@@ -485,9 +565,29 @@ func DHTHint(s *DHTService, c DHTContact) {
 // who answers comes in, who does not counts as failed, whom the answer names gets a ping. Fails
 // with ErrDHTTimeout, ErrDHTAnswer, ErrDHTClosed, ErrDHTAddress or the error of ctx.
 func DHTAsk(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery) (DHTAnswer, error) {
-	a, err := dhtSend(ctx, s, to, q)
+	return dhtAskValid(ctx, s, to, q, nil)
+}
+
+// dhtAskValid is DHTAsk with a check of its own: an answer that valid refuses (an entry that is
+// not what it should be) counts as failed too.
+func dhtAskValid(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery, valid func(DHTReply) bool) (DHTAnswer, error) {
+	a, err := dhtSend(ctx, s, to, q, valid)
 	dhtSettle(s, to, a, err)
 	return a, err
+}
+
+// DHTForget removes the contact with this peer ID from the table (14.4); true if there was one.
+func DHTForget(s *DHTService, peer PeerID) bool {
+	id := DHTNodeID(s.Options.KNet, peer)
+	s.mu.Lock()
+	known := false
+	if b := dhtBucketOf(s.table, id); b != nil {
+		known = dhtIndexOf(b.Contacts, id) >= 0 || dhtIndexOf(b.Replacements, id) >= 0
+	}
+	next := DHTRemove(s.table, id)
+	s.mu.Unlock()
+	dhtPing(s, next)
+	return known
 }
 
 // dhtRead reads until the socket is closed. Errors belong to single packets: Windows reports
@@ -550,6 +650,9 @@ func dhtReceive(s *DHTService, at dhtBound, packet []byte, from netip.AddrPort) 
 		s.mu.Unlock()
 		return
 	}
+	if at, known := s.asked[dhtAddressKey(ip, from.Port())]; !known || dhtClock(s)-at >= DHTSolicited.Milliseconds() {
+		s.inbound[dhtMinute(s)]++
+	}
 	reply, ok := dhtReplyTo(s, r, ip, from.Port(), source)
 	s.mu.Unlock()
 	if !ok {
@@ -591,7 +694,7 @@ func dhtReceiveAnswer(s *DHTService, a DHTAnswer, ip net.IP, port uint16) {
 
 // dhtReplyTo is what a server says to an accepted request; false: nothing. The caller holds mu.
 func dhtReplyTo(s *DHTService, r DHTRequest, ip net.IP, port uint16, source string) (DHTReply, bool) {
-	q, now := r.Query, dhtNowMs(s)
+	q := r.Query
 	switch q.Kind {
 	case DHTPing:
 		return DHTReply{Kind: q.Kind, ObservedIP: ip, ObservedPort: port, TCPPort: s.Options.TCPPort}, true
@@ -599,17 +702,10 @@ func dhtReplyTo(s *DHTService, r DHTRequest, ip net.IP, port uint16, source stri
 		if !DHTAdmitStore(s.guard, source, dhtClock(s)) {
 			return DHTReply{Kind: q.Kind, Result: DHTStoreFull}, true
 		}
-		target := DHTTarget(q.Entry.BlindKey)
-		entry, err := EncodeDHTEntry(*q.Entry)
-		if err != nil {
-			return DHTReply{}, false
-		}
-		put := DHTPut{Target: target, Seq: q.Entry.Seq, Exp: q.Entry.Exp, Entry: entry, IP: ip, Closer: DHTCloserCount(s.table, target)}
-		return DHTReply{Kind: q.Kind, Result: DHTStorePut(s.store, put, func() bool { return VerifyDHTEntry(*q.Entry) }, now)}, true
+		return DHTReply{Kind: q.Kind, Result: dhtKeep(s, *q.Entry, ip)}, true
 	case DHTFindValue:
-		if b, ok := DHTStoreGet(s.store, q.Target, now); ok {
-			e, err := DecodeDHTEntry(b)
-			return DHTReply{Kind: q.Kind, Entry: &e}, err == nil
+		if e := dhtKept(s, q.Target); e != nil {
+			return DHTReply{Kind: q.Kind, Entry: e}, true
 		}
 	}
 	contacts := []DHTContact{}
@@ -617,4 +713,29 @@ func dhtReplyTo(s *DHTService, r DHTRequest, ip net.IP, port uint16, source stri
 		contacts = append(contacts, DHTContact{PeerID: n.PeerID, IP: n.IP, Port: n.Port})
 	}
 	return DHTReply{Kind: q.Kind, Contacts: contacts}, true
+}
+
+// dhtKeep puts an entry into the own store; ip is where it came from. The caller holds mu.
+func dhtKeep(s *DHTService, e DHTEntry, ip net.IP) string {
+	b, err := EncodeDHTEntry(e)
+	if err != nil {
+		return DHTStoreInvalid
+	}
+	target := DHTTarget(e.BlindKey)
+	put := DHTPut{Target: target, Seq: e.Seq, Exp: e.Exp, Entry: b, IP: ip, Closer: DHTCloserCount(s.table, target)}
+	return DHTStorePut(s.store, put, func() bool { return VerifyDHTEntry(e) }, dhtNowMs(s))
+}
+
+// dhtKept returns the entry of a target in the own store; nil = none. Only a server gives it
+// out. The caller holds mu.
+func dhtKept(s *DHTService, target []byte) *DHTEntry {
+	b, ok := DHTStoreGet(s.store, target, dhtNowMs(s))
+	if !ok {
+		return nil
+	}
+	e, err := DecodeDHTEntry(b)
+	if err != nil {
+		return nil
+	}
+	return &e
 }

@@ -1,0 +1,111 @@
+/**
+ * Searches of a node in the DHT (SPEC 2.4, PLANUNG DH7, DH15, DH16): asks one server after the
+ * other for nearer ones, in the order of `dht-search.ts`, and opens the entry of a peer. Same
+ * behaviour as go/dht_lookup.go and rust/src/dht_lookup.rs.
+ */
+import { dhtBlindKey, dhtTarget, openDhtEntry, type DhtEntry } from "./dht-entry.ts";
+import type { DhtReply } from "./dht-message.ts";
+import { dhtSearchDays } from "./dht-schedule.ts";
+import { createDhtSearch, dhtSearchAnswered, dhtSearchDone, dhtSearchFailed, dhtSearchFound, dhtSearchNext } from "./dht-search.ts";
+import { dhtAsk, dhtKept, dhtNodeAt, type DhtService } from "./dht-service.ts";
+import { DHT_BUCKET_SIZE, dhtCommonBits, dhtNearest, dhtUsable, type DhtNode } from "./dht-table.ts";
+import type { PeerId } from "./identity.ts";
+
+/** Own searches at the same time; more wait. */
+export const DHT_SEARCHES = 8;
+/** Deadline of one search, without the time it waited. */
+export const DHT_SEARCH_MS = 10_000;
+
+/** Waits for one of the `DHT_SEARCHES` places; the result gives it back. False: `signal` came first. */
+async function takePlace(s: DhtService, signal?: AbortSignal): Promise<(() => void) | undefined> {
+	const q = s.searches;
+	while (q.running >= DHT_SEARCHES) {
+		await new Promise<void>((resolve) => {
+			const go = () => {
+				signal?.removeEventListener("abort", go);
+				q.waiting = q.waiting.filter((x) => x !== go);
+				resolve();
+			};
+			q.waiting.push(go);
+			signal?.addEventListener("abort", go, { once: true });
+		});
+		if (signal?.aborted) {
+			if (q.running < DHT_SEARCHES) q.waiting[0]?.(); // the place was perhaps meant for this one
+			return undefined;
+		}
+	}
+	q.running++;
+	return () => {
+		q.running--;
+		q.waiting[0]?.();
+	};
+}
+
+/**
+ * One search: the up to 8 nearest servers to `target` that have answered, nearest first. With
+ * `take` it asks for the entry of the target: it gets every one found and says whether it is
+ * valid. An invalid one counts as no answer. The search goes on to its end, because a nearer
+ * server may have a later entry; `signal` ends it early.
+ */
+export async function dhtFind(s: DhtService, target: Uint8Array, o: { take?: (e: DhtEntry) => boolean; signal?: AbortSignal } = {}): Promise<DhtNode[]> {
+	const free = await takePlace(s, o.signal);
+	if (!free) return [];
+	const bucket = dhtCommonBits(s.table.self, target);
+	s.searches.buckets.set(bucket, s.clock());
+	const q = createDhtSearch(target, s.table.self, dhtNearest(s.table, target, DHT_BUCKET_SIZE));
+	const query = { kind: o.take ? ("find_value" as const) : ("find_node" as const), target };
+	const valid = (r: DhtReply) => !("entry" in r) || o.take!(r.entry);
+	const over = AbortSignal.any([AbortSignal.timeout(DHT_SEARCH_MS), ...(o.signal ? [o.signal] : [])]);
+	try {
+		return await new Promise<DhtNode[]>((resolve) => {
+			const end = () => {
+				over.removeEventListener("abort", end);
+				resolve(dhtSearchFound(q));
+			};
+			const step = () => {
+				if (over.aborted || s.closed || dhtSearchDone(q)) return end();
+				for (const n of dhtSearchNext(q))
+					void dhtAsk(s, n, query, valid)
+						.then(
+							(a) => dhtSearchAnswered(q, n.id, "contacts" in a.reply ? a.reply.contacts.flatMap((c) => dhtUsable(s.table, dhtNodeAt(s, c.peerId, c.ip, c.port, null)) ?? []) : []),
+							() => dhtSearchFailed(q, n.id),
+						)
+						.then(step);
+			};
+			over.addEventListener("abort", end);
+			step();
+		});
+	} finally {
+		free();
+	}
+}
+
+/**
+ * Looks for the address record of a peer in the DHT, only with its peer ID: under the key of
+ * today, in the first hour of a day (UTC) at the same time under that of yesterday. Returns the
+ * checked record with the highest `seq`, or null. `found` gets each record at once that is later
+ * than those before; whoever needs just one ends the search with `signal`. The caller filters the
+ * addresses like foreign ones (SPEC 2).
+ */
+export async function dhtLookup(s: DhtService, peer: PeerId, o: { found?: (record: Uint8Array) => void; signal?: AbortSignal } = {}): Promise<Uint8Array | null> {
+	let best: { record: Uint8Array; seq: number } | undefined;
+	let over = false; // an answer that comes after the end changes nothing
+	const search = async (day: number) => {
+		const target = dhtTarget(dhtBlindKey(s.options.kNet, peer, day));
+		const take = (e: DhtEntry): boolean => {
+			const r = openDhtEntry(e, s.options.kNet, peer, day, s.now());
+			if ("error" in r) return false;
+			if (!over && (!best || e.seq > best.seq)) {
+				best = { record: r.record, seq: e.seq };
+				if (!o.signal?.aborted) o.found?.(r.record);
+			}
+			return true;
+		};
+		const own = dhtKept(s, target); // a server does not ask itself
+		if (own) take(own);
+		await dhtFind(s, target, { take, ...(o.signal ? { signal: o.signal } : {}) });
+	};
+	await Promise.all(dhtSearchDays(s.now()).map(search));
+	over = true;
+	return best?.record ?? null;
+}

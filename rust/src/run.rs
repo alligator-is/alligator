@@ -72,6 +72,8 @@ pub struct RunOptions {
     /// Reports a network change the node acted on (VM14) with the parts reached: record,
     /// reach, pkarr, mdns, relays, keep, punch.
     pub on_net_change: Option<crate::netchange::OnNetChange>,
+    /// Tests only: other times of the own DHT; its clock is `now`.
+    pub dht_test: crate::dht_node::DhtTest,
 }
 
 /// mDNS by unicast for tests: `bind` for answering (the port is in `mdns_port`), `to` for
@@ -116,7 +118,7 @@ pub struct RunningNode {
     pub dht_port_taken: Option<u16>,
     tasks: Vec<JoinHandle<()>>,
     mdns: Option<MdnsResponder>,
-    dht: Option<Arc<crate::dht_service::DhtService>>,
+    dht: Option<Arc<crate::dht_run::DhtRun>>,
     mgr: Arc<Manager>,
     /// `peers` in node.json (11.4), for `named_peer`
     pub(crate) names: std::collections::BTreeMap<String, PeerId>,
@@ -238,6 +240,13 @@ async fn dial_parts(
     Ok(adopt(p, sc))
 }
 
+/// A server of the DHT among the connected peers is a start contact (2.4), once the own one runs.
+fn meet(admin: &crate::admin::AdminState, conn: &RpcConn) {
+    if let Some(r) = admin.dht.get() {
+        tokio::spawn(crate::dht_node::dht_meet_conn(r.clone(), conn.clone()));
+    }
+}
+
 /// A new own connection: serves the node's functions, goes into the pool and shows in
 /// `admin.peers` as `out`.
 pub(crate) fn adopt(p: &crate::punch::NodeParts, sc: crate::transport::SecureConn) -> RpcConn {
@@ -253,6 +262,7 @@ pub(crate) fn adopt(p: &crate::punch::NodeParts, sc: crate::transport::SecureCon
     }
     track_conn(&p.admin, &conn, "out");
     crate::connmgr::manager_add(&p.mgr, &conn);
+    meet(&p.admin, &conn);
     // the manifest is needed anyway; the first message has gone out with `manager_add` (VM21, 5.2)
     let c = conn.clone();
     tokio::spawn(async move {
@@ -289,6 +299,19 @@ pub async fn node_call(
     o: &ConnectOptions,
 ) -> Result<crate::cbor::Value, crate::rpc::CallError> {
     crate::connmgr::manager_call(&n.mgr, peer, name, args, o).await
+}
+
+/// Looks for the signed address record of `peer` in the own DHT (2.4) and nowhere else, at most
+/// 10 s; `None`: not found. Fails if `"dht"` is off in node.json. To connect you do not need it:
+/// `node_connect` asks the DHT by itself.
+pub async fn node_dht_lookup(n: &RunningNode, peer: &PeerId) -> Result<Option<Vec<u8>>, String> {
+    let r = n.dht.as_ref().ok_or("\"dht\" is off in node.json")?;
+    Ok(crate::dht_lookup::dht_lookup(&r.service, peer, None).await)
+}
+
+/// State of the own DHT as in `admin.status` (2.4); `None`: `"dht"` is off in node.json.
+pub fn node_dht_status(n: &RunningNode) -> Option<crate::dht_run::DhtRunStatus> {
+    n.dht.as_deref().map(crate::dht_run::dht_run_status)
 }
 
 /// Takes a signed address record (2), e.g. one the application got from another node, into
@@ -485,6 +508,11 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     // holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
     let holds = crate::hold::create_holds(crate::config::limit(&c.limits, "holds") as usize);
     methods.extend(crate::hold::hold_methods(&holds, crate::hold::HOLD_ID));
+    if c.dht.on {
+        let a = Arc::downgrade(&admin);
+        let run = Arc::new(move || a.upgrade()?.dht.get().cloned());
+        methods.extend(crate::dht_node::dht_methods(run, crate::dht_node::DHT_IDS));
+    }
     // a guest of the relay asks for its own address before it punches (RF2)
     let guests: &[u64] = match (c.relay_guests, c.nat.observe) {
         (true, true) => &[crate::relay::RELAY_CONNECT_ID, observed],
@@ -545,6 +573,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             track_conn(&admin, &conn, "in");
             manager_add(&mgr, &conn);
             sync_soon(setup.clone(), mgr.clone());
+            meet(&admin, &conn);
         }) as Arc<dyn Fn(RpcConn) + Send + Sync>
     };
     let node_cfg = || NodeConfig {
@@ -717,19 +746,38 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             mapper: c.port_mapping.then(Default::default),
             random: random.clone(),
         });
-        if let Some(m) = &record.mapper {
-            n.mapper = Some(m.clone());
-            n.tasks.push(tokio::spawn(crate::portmap::port_map_loop(
-                m.clone(),
-                ports.clone(),
-            )));
-        }
-        // own DHT (2.3): with "dht": false no UDP socket
-        let a = admin.clone();
-        n.dht = crate::dht_node::start_node_dht(&c, id, &bound, move || a.reach.lock().unwrap().0)?;
-        if let Some(d) = &n.dht {
+        // own DHT (2.3, 2.4): with "dht": false no UDP socket; weak, the admin state holds it
+        let (a, lookup) = (Arc::downgrade(&admin), setup.lookup.clone());
+        let dht = crate::dht_node::NodeDhtOptions {
+            path,
+            announce: Arc::new(move || announce(&lookup)),
+            reach: Arc::new(move || {
+                let unknown = crate::reach::REACH_UNKNOWN;
+                a.upgrade().map_or(unknown, |a| a.reach.lock().unwrap().0)
+            }),
+            now: opts.now.clone(),
+            random: random.clone(),
+            test: opts.dht_test,
+        };
+        n.dht = crate::dht_node::start_node_dht(&c, id, &bound, dht)?;
+        let mut udp = Vec::new();
+        if let Some(r) = &n.dht {
+            let d = &r.service;
             (n.dht_port, n.dht_port_taken) = (Some(d.port), d.port_taken);
             n.discovery.push("dht".into());
+            // forwarded like the TCP port (PLANUNG DU11)
+            if c.dht.mode != "client" && (!ports.is_empty() || bound.is_empty()) {
+                udp.push(d.port);
+            }
+            let _ = admin.dht.set(r.clone());
+            let conns = admin.conns.lock().unwrap();
+            conns.conns.iter().for_each(|x| meet(&admin, &x.conn));
+        }
+        if let Some(m) = &record.mapper {
+            n.mapper = Some(m.clone());
+            let ports = ports.clone();
+            let task = crate::portmap::port_map_loop(m.clone(), ports, udp);
+            n.tasks.push(tokio::spawn(task));
         }
         let recheck = Arc::new(tokio::sync::Notify::new());
         n.tasks.push(tokio::spawn(crate::run_reach::reach_loop(
@@ -829,7 +877,7 @@ fn close_node_conns(n: &RunningNode) -> Vec<RpcConn> {
         close_mdns(m);
     }
     if let Some(d) = &n.dht {
-        crate::dht_service::close_dht(d);
+        crate::dht_run::close_dht_run(d);
     }
     manager_close(&n.mgr)
 }

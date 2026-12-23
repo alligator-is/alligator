@@ -10,17 +10,17 @@
  * - Whoever is named, by itself or by another, gets a `ping` first and comes into the table
  *   only with its signed answer.
  *
- * Search, publishing and start contacts are not here (step 4d.4). Same behaviour as
- * go/dht_service.go and rust/src/dht_service.rs.
+ * Searches are in `dht-lookup.ts`, publishing and start contacts in `dht-run.ts`. Same behaviour
+ * as go/dht_service.go and rust/src/dht_service.rs.
  */
 import { createSocket, type RemoteInfo, type Socket } from "node:dgram";
 import { equalBytes, toHex } from "./bytes.ts";
 import { monotonicNow } from "./clock.ts";
 import { createDhtGuard, dhtAdmit, dhtAdmitPing, dhtAdmitStore, type DhtGuard } from "./dht-guard.ts";
-import { decodeDhtEntry, dhtNodeId, dhtPacketKey, dhtTarget, encodeDhtEntry, verifyDhtEntry } from "./dht-entry.ts";
+import { decodeDhtEntry, dhtNodeId, dhtPacketKey, dhtTarget, encodeDhtEntry, verifyDhtEntry, type DhtEntry } from "./dht-entry.ts";
 import { createDhtAnswer, decodeDhtMessage, DHT_MAX_CONTACTS, encodeDhtAnswer, encodeDhtRequest, openDhtPacket, sealDhtPacket, verifyDhtAnswer, type DhtAnswer, type DhtContact, type DhtMessage, type DhtQuery, type DhtReply, type DhtRequest } from "./dht-message.ts";
-import { createDhtStore, DHT_MAX_STORED, DHT_MAX_STORED_PER_IP, dhtStoreGet, dhtStorePut, dhtStoreSweep, type DhtStore } from "./dht-store.ts";
-import { createDhtTable, dhtAnswered, dhtCandidate, dhtCanonicalIp, dhtCloserCount, dhtFailed, dhtNearest, type DhtNode, type DhtTable } from "./dht-table.ts";
+import { createDhtStore, DHT_MAX_STORED, DHT_MAX_STORED_PER_IP, dhtStoreGet, dhtStorePut, dhtStoreSweep, type DhtStore, type DhtStoreResult } from "./dht-store.ts";
+import { createDhtTable, dhtAnswered, dhtCandidate, dhtCanonicalIp, dhtCloserCount, dhtFailed, dhtNearest, dhtRemove, type DhtNode, type DhtTable } from "./dht-table.ts";
 import { alligatorError, type AlligatorError } from "./errors.ts";
 import type { Identity, PeerId } from "./identity.ts";
 import { ipKey } from "./limits.ts";
@@ -32,6 +32,15 @@ import { ip6Text } from "./multiaddr.ts";
 export const DHT_TIMEOUT_MS = 2000;
 /** How often a server drops expired entries. */
 export const DHT_SWEEP_MS = 60_000;
+/**
+ * A server that becomes client keeps the entries for others this long. After a network change its
+ * reachability is unknown for a short time (13.2); back in time, it still has them.
+ */
+export const DHT_KEEP_STORE_MS = 600_000;
+/** A request from an address the node itself has asked within this time says nothing about its firewall. */
+export const DHT_SOLICITED_MS = 300_000;
+const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
 /** Attempts to find one free port for all addresses. */
 const PORT_TRIES = 10;
 
@@ -81,14 +90,22 @@ export type DhtService = {
 	/** The wanted port that was not available, if `port` is another one. */
 	portTaken?: number;
 	table: DhtTable;
-	/** Entries for others; empty as client. */
+	/** Entries for others; a client loses them after `DHT_KEEP_STORE_MS`. */
 	store: DhtStore;
+	/** Since when the node is client (clock), while it still has entries. */
+	clientSince?: number;
 	guard: DhtGuard;
 	kDht: Uint8Array;
 	sockets: Bound[];
 	open: Map<string, Open>;
 	/** Nodes with an open `ping`. */
 	pings: Set<string>;
+	/** Addresses the node has asked, with the time (clock). */
+	asked: Map<string, number>;
+	/** Unsolicited requests per minute of the clock, of the last hour. */
+	inbound: Map<number, number>;
+	/** Own searches: running and waiting ones, and the time of the last one per bucket (clock); see `dht-lookup.ts`. */
+	searches: { running: number; waiting: (() => void)[]; buckets: Map<number, number> };
 	sweep?: NodeJS.Timeout;
 	closed: boolean;
 	now: () => number;
@@ -98,7 +115,8 @@ export type DhtService = {
 /** Where a request goes. Without `peerId` the first valid answer counts, whoever signed it. */
 export type DhtAddress = { ip: Uint8Array; port: number; peerId?: PeerId };
 
-const ipText = (ip: Uint8Array) => (ip.length === 4 ? ip.join(".") : ip6Text(ip));
+/** An IP as text, IPv6 without brackets. */
+export const ipText = (ip: Uint8Array) => (ip.length === 4 ? ip.join(".") : ip6Text(ip));
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 const isAny = (ip: Uint8Array) => ip.every((b) => b === 0);
 
@@ -182,6 +200,9 @@ export async function startDht(o: DhtServiceOptions): Promise<DhtService> {
 		sockets,
 		open: new Map(),
 		pings: new Set(),
+		asked: new Map(),
+		inbound: new Map(),
+		searches: { running: 0, waiting: [], buckets: new Map() },
 		closed: false,
 		now: o.now ?? Date.now,
 		clock: o.clock ?? monotonicNow,
@@ -195,7 +216,7 @@ export async function startDht(o: DhtServiceOptions): Promise<DhtService> {
 			}
 		});
 	}
-	s.sweep = setInterval(() => void (isServer(s) && dhtStoreSweep(s.store, s.now())), DHT_SWEEP_MS);
+	s.sweep = setInterval(() => sweep(s), DHT_SWEEP_MS);
 	s.sweep.unref();
 	return s;
 }
@@ -211,17 +232,39 @@ export async function closeDht(s: DhtService): Promise<void> {
 
 const emptyStore = (o: DhtServiceOptions) => createDhtStore(o.limits?.entries ?? DHT_MAX_STORED, DHT_MAX_STORED_PER_IP);
 
-/** The role now. A client keeps nothing for others: what it had stored as server is gone. */
-function isServer(s: DhtService): boolean {
+/** The role now. A client gives nothing out; what it had stored as server is gone after a while. */
+export function dhtIsServer(s: DhtService): boolean {
 	const on = s.options.server();
-	if (!on && s.store.entries.size > 0) s.store = emptyStore(s.options);
+	if (on || s.store.entries.size === 0) delete s.clientSince;
+	else if (s.clock() - (s.clientSince ??= s.clock()) >= DHT_KEEP_STORE_MS) s.store = emptyStore(s.options);
 	return on;
 }
 
-/** What the service is doing: role, UDP port, contacts in the table, entries for others. */
-export function dhtStatus(s: DhtService): { server: boolean; port: number; contacts: number; stored: number } {
-	const server = isServer(s);
-	return { server, port: s.port, contacts: s.table.buckets.reduce((n, b) => n + b.contacts.length, 0), stored: s.store.entries.size };
+function sweep(s: DhtService): void {
+	dhtIsServer(s);
+	dhtStoreSweep(s.store, s.now());
+	for (const [key, at] of s.asked) if (s.clock() - at >= DHT_SOLICITED_MS) s.asked.delete(key);
+	dropOldInbound(s);
+}
+
+const minuteOf = (s: DhtService) => Math.floor(s.clock() / MINUTE_MS);
+
+function dropOldInbound(s: DhtService): void {
+	for (const m of s.inbound.keys()) if (minuteOf(s) - m >= HOUR_MS / MINUTE_MS) s.inbound.delete(m);
+}
+
+/** Contacts in the table. */
+export const dhtContactCount = (s: DhtService): number => s.table.buckets.reduce((n, b) => n + b.contacts.length, 0);
+
+/**
+ * What the service is doing: role, UDP port, contacts in the table, entries for others, and the
+ * unsolicited requests of the last hour. With a server that number stays 0 if a firewall keeps
+ * UDP out.
+ */
+export function dhtStatus(s: DhtService): { server: boolean; port: number; contacts: number; stored: number; inbound: number } {
+	const server = dhtIsServer(s);
+	dropOldInbound(s);
+	return { server, port: s.port, contacts: dhtContactCount(s), stored: s.store.entries.size, inbound: [...s.inbound.values()].reduce((a, b) => a + b, 0) };
 }
 
 /** The socket that reaches `ip`: same family, and loopback only from loopback. */
@@ -230,7 +273,8 @@ function socketFor(s: DhtService, ip: Uint8Array): Socket | undefined {
 	return s.sockets.find((b) => b.ip.length === ip.length && (isAny(b.ip) || (ipScope(b.ip) === "loopback") === loopback))?.socket;
 }
 
-const nodeOf = (s: DhtService, peerId: PeerId, ip: Uint8Array, port: number, tcpPort: number | null): DhtNode => ({
+/** The node under an address; its ID follows from its peer ID. */
+export const dhtNodeAt = (s: DhtService, peerId: PeerId, ip: Uint8Array, port: number, tcpPort: number | null): DhtNode => ({
 	id: dhtNodeId(s.options.kNet, peerId),
 	peerId,
 	ip,
@@ -238,25 +282,31 @@ const nodeOf = (s: DhtService, peerId: PeerId, ip: Uint8Array, port: number, tcp
 	tcpPort,
 });
 
-/** Sends a request and waits for its answer or the deadline; the table does not learn of it. */
-function send(s: DhtService, to: DhtAddress, query: DhtQuery): Promise<Outcome> {
+const addressKey = (ip: Uint8Array, port: number) => `${toHex(ip)} ${port}`;
+
+/**
+ * Sends a request and waits for its answer or the deadline; the table does not learn of it. An
+ * answer that `valid` refuses counts as not valid.
+ */
+function send(s: DhtService, to: DhtAddress, query: DhtQuery, valid?: (r: DhtReply) => boolean): Promise<Outcome> {
 	const ip = dhtCanonicalIp(to.ip);
 	const socket = socketFor(s, ip);
 	if (s.closed) return Promise.resolve("dht-closed");
 	if (!socket) return Promise.resolve("dht-address");
 	const txid = random(8);
 	const o = s.options;
-	const sender = isServer(s) ? { peerId: o.identity.peerId, tcpPort: o.tcpPort } : null;
+	const sender = dhtIsServer(s) ? { peerId: o.identity.peerId, tcpPort: o.tcpPort } : null;
 	const packet = sealDhtPacket(s.kDht, encodeDhtRequest({ txid, t: Math.floor(s.now() / 1000), query, sender }), random(12));
 	return new Promise((resolve) => {
 		const key = toHex(txid);
 		const done = (r: Outcome) => {
 			clearTimeout(timer);
 			s.open.delete(key);
-			resolve(r);
+			resolve(typeof r === "string" || !valid || valid(r.reply) ? r : "dht-answer");
 		};
 		const timer = setTimeout(() => done("dht-timeout"), o.timeoutMs ?? DHT_TIMEOUT_MS);
 		s.open.set(key, { ip, port: to.port, kind: query.kind, ...(to.peerId ? { peerId: to.peerId } : {}), done });
+		s.asked.set(addressKey(ip, to.port), s.clock());
 		socket.send(packet, to.port, ipText(ip), () => {}); // not sent counts like no answer
 	});
 }
@@ -264,18 +314,18 @@ function send(s: DhtService, to: DhtAddress, query: DhtQuery): Promise<Outcome> 
 /** Tells the table how a request ended and asks whom it names next. */
 function settle(s: DhtService, to: DhtAddress, r: Outcome): void {
 	if (typeof r === "string") {
-		if (to.peerId && (r === "dht-timeout" || r === "dht-answer")) ping(s, dhtFailed(s.table, nodeOf(s, to.peerId, to.ip, to.port, null)));
+		if (to.peerId && (r === "dht-timeout" || r === "dht-answer")) ping(s, dhtFailed(s.table, dhtNodeAt(s, to.peerId, to.ip, to.port, null)));
 		return;
 	}
 	const tcpPort = r.reply.kind === "ping" ? r.reply.tcpPort : null; // null keeps the known one
-	ping(s, dhtAnswered(s.table, nodeOf(s, r.peerId, to.ip, to.port, tcpPort), s.now()));
+	ping(s, dhtAnswered(s.table, dhtNodeAt(s, r.peerId, to.ip, to.port, tcpPort), s.now()));
 	if ("contacts" in r.reply) for (const c of r.reply.contacts) dhtHint(s, c);
 }
 
 /** Asks a node that the table wants to know about, if it has no open `ping` and the limit allows it. */
 function ping(s: DhtService, node: DhtNode | undefined): void {
 	if (!node || s.closed || !socketFor(s, node.ip)) return;
-	const key = `${toHex(node.id)} ${toHex(node.ip)} ${node.port}`;
+	const key = `${toHex(node.id)} ${addressKey(node.ip, node.port)}`;
 	if (s.pings.has(key) || !dhtAdmitPing(s.guard, s.clock())) return;
 	s.pings.add(key);
 	void send(s, node, { kind: "ping" }).then((r) => {
@@ -289,19 +339,28 @@ function ping(s: DhtService, node: DhtNode | undefined): void {
  * and only its signed answer brings it into the table.
  */
 export function dhtHint(s: DhtService, c: DhtContact): void {
-	ping(s, dhtCandidate(s.table, nodeOf(s, c.peerId, c.ip, c.port, null)));
+	ping(s, dhtCandidate(s.table, dhtNodeAt(s, c.peerId, c.ip, c.port, null)));
 }
 
 /**
  * Asks the node at an address and returns its signed answer. The table learns from it: who
  * answers comes in, who does not counts as failed, whom the answer names gets a `ping`.
+ * An answer that `valid` refuses (an entry that is not what it should be) counts as failed too.
  * Fails with the code `dht-timeout`, `dht-answer`, `dht-closed` or `dht-address`.
  */
-export async function dhtAsk(s: DhtService, to: DhtAddress, query: DhtQuery): Promise<DhtAnswer> {
-	const r = await send(s, to, query);
+export async function dhtAsk(s: DhtService, to: DhtAddress, query: DhtQuery, valid?: (r: DhtReply) => boolean): Promise<DhtAnswer> {
+	const r = await send(s, to, query, valid);
 	settle(s, to, r);
 	if (typeof r === "string") throw askError(r);
 	return r;
+}
+
+/** Removes the contact with this peer ID from the table (14.4); true if there was one. */
+export function dhtForget(s: DhtService, peerId: PeerId): boolean {
+	const id = dhtNodeId(s.options.kNet, peerId);
+	const known = s.table.buckets.some((b) => [...b.contacts, ...b.replacements].some((c) => equalBytes(c.node.id, id)));
+	ping(s, dhtRemove(s.table, id));
+	return known;
 }
 
 function askError(code: DhtAskError): AlligatorError {
@@ -310,7 +369,7 @@ function askError(code: DhtAskError): AlligatorError {
 }
 
 function receive(s: DhtService, at: Bound, packet: Uint8Array, from: RemoteInfo): void {
-	const server = isServer(s);
+	const server = dhtIsServer(s);
 	if (s.closed || (!server && s.open.size === 0)) return; // a client without a question: nothing to read
 	const raw = ipBytes(from.address.replace(/%.*$/, ""));
 	if (!raw || from.port === 0) return;
@@ -325,9 +384,10 @@ function receive(s: DhtService, at: Bound, packet: Uint8Array, from: RemoteInfo)
 	const r = m.request;
 	const source = ipKey(ipText(ip));
 	if (!server || dhtAdmit(s.guard, source, toHex(packet.subarray(0, 12)), r.t, Math.floor(s.now() / 1000), s.clock()) !== "ok") return;
+	if (s.clock() - (s.asked.get(addressKey(ip, from.port)) ?? -Infinity) >= DHT_SOLICITED_MS) s.inbound.set(minuteOf(s), (s.inbound.get(minuteOf(s)) ?? 0) + 1);
 	const answer = encodeDhtAnswer(createDhtAnswer(s.options.identity, r.txid, replyTo(s, r, ip, from.port, source)));
 	at.socket.send(sealDhtPacket(s.kDht, answer, random(12)), from.port, from.address, () => {});
-	if (r.sender) ping(s, dhtCandidate(s.table, nodeOf(s, r.sender.peerId, ip, from.port, r.sender.tcpPort)));
+	if (r.sender) ping(s, dhtCandidate(s.table, dhtNodeAt(s, r.sender.peerId, ip, from.port, r.sender.tcpPort)));
 }
 
 /**
@@ -347,12 +407,23 @@ function replyTo(s: DhtService, r: DhtRequest, ip: Uint8Array, port: number, sou
 	if (q.kind === "ping") return { kind: "ping", observed: { ip, port }, tcpPort: s.options.tcpPort };
 	if (q.kind === "store") {
 		if (!dhtAdmitStore(s.guard, source, s.clock())) return { kind: "store", result: "full" };
-		const target = dhtTarget(q.entry.blindKey);
-		const put = { target, seq: q.entry.seq, exp: q.entry.exp, entry: encodeDhtEntry(q.entry), ip, closer: dhtCloserCount(s.table, target) };
-		return { kind: "store", result: dhtStorePut(s.store, put, () => verifyDhtEntry(q.entry), s.now()) };
+		return { kind: "store", result: dhtKeep(s, q.entry, ip) };
 	}
-	const entry = q.kind === "find_value" ? dhtStoreGet(s.store, q.target, s.now()) : undefined;
-	if (entry) return { kind: "find_value", entry: decodeDhtEntry(entry) };
+	const entry = q.kind === "find_value" ? dhtKept(s, q.target) : undefined;
+	if (entry) return { kind: "find_value", entry };
 	const contacts = dhtNearest(s.table, q.target, DHT_MAX_CONTACTS).map((n) => ({ peerId: n.peerId, ip: n.ip, port: n.port }));
 	return { kind: q.kind, contacts };
+}
+
+/** Puts an entry into the own store; `ip` is where it came from. */
+export function dhtKeep(s: DhtService, entry: DhtEntry, ip: Uint8Array): DhtStoreResult {
+	const target = dhtTarget(entry.blindKey);
+	const put = { target, seq: entry.seq, exp: entry.exp, entry: encodeDhtEntry(entry), ip, closer: dhtCloserCount(s.table, target) };
+	return dhtStorePut(s.store, put, () => verifyDhtEntry(entry), s.now());
+}
+
+/** The entry of a target in the own store; undefined as client. */
+export function dhtKept(s: DhtService, target: Uint8Array): DhtEntry | undefined {
+	const entry = dhtIsServer(s) ? dhtStoreGet(s.store, target, s.now()) : undefined;
+	return entry && decodeDhtEntry(entry);
 }

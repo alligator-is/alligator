@@ -32,7 +32,7 @@ export function socketMultiaddr(ip: string, port: number): Uint8Array {
 }
 
 /** IP and port of the other side, undefined over the local transport. */
-function tcpRemote(c: RpcConn): { ip: string; port: number } | undefined {
+export function tcpRemote(c: RpcConn): { ip: string; port: number } | undefined {
 	const s = c.sc.socket;
 	if (s.remoteAddress === undefined || s.remotePort === undefined) return undefined;
 	return { ip: canonicalIp(s.remoteAddress) ?? s.remoteAddress, port: s.remotePort };

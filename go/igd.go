@@ -374,18 +374,24 @@ func igdExternalIP(ctx context.Context, g igdGateway) (netip.Addr, error) {
 	return netip.Addr{}, errors.New("no usable external address")
 }
 
-// igdAddPort asks for a TCP forwarding of port to the same port of the own address;
-// errIGDRefused if refused.
-func igdAddPort(ctx context.Context, g igdGateway, port uint16, lease time.Duration, description string) error {
-	p := fmt.Sprint(port)
+// igdPort is a port to forward; protocol is "TCP" or "UDP".
+type igdPort struct {
+	protocol string
+	port     uint16
+}
+
+// igdAddPort asks for a forwarding of port to the same port of the own address; errIGDRefused if
+// refused.
+func igdAddPort(ctx context.Context, g igdGateway, port igdPort, lease time.Duration, description string) error {
+	p := fmt.Sprint(port.port)
 	_, err := soapCall(ctx, g, "AddPortMapping",
-		"NewRemoteHost", "", "NewExternalPort", p, "NewProtocol", "TCP", "NewInternalPort", p, "NewInternalClient", g.local.String(),
+		"NewRemoteHost", "", "NewExternalPort", p, "NewProtocol", port.protocol, "NewInternalPort", p, "NewInternalClient", g.local.String(),
 		"NewEnabled", "1", "NewPortMappingDescription", description, "NewLeaseDuration", fmt.Sprint(int(lease/time.Second)))
 	return err
 }
 
-// igdDeletePort deletes the TCP forwarding of port.
-func igdDeletePort(ctx context.Context, g igdGateway, port uint16) error {
-	_, err := soapCall(ctx, g, "DeletePortMapping", "NewRemoteHost", "", "NewExternalPort", fmt.Sprint(port), "NewProtocol", "TCP")
+// igdDeletePort deletes the forwarding of port.
+func igdDeletePort(ctx context.Context, g igdGateway, port igdPort) error {
+	_, err := soapCall(ctx, g, "DeletePortMapping", "NewRemoteHost", "", "NewExternalPort", fmt.Sprint(port.port), "NewProtocol", port.protocol)
 	return err
 }

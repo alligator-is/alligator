@@ -9,7 +9,7 @@
 //! - Whoever is named, by itself or by another, gets a `ping` first and comes into the table
 //!   only with its signed answer.
 //!
-//! Search, publishing and start contacts are not here (step 4d.4). Same behaviour as
+//! Searches are in `dht_lookup`, publishing and start contacts in `dht_run`. Same behaviour as
 //! `js/src/dht-service.ts` and `go/dht_service.go`.
 
 use std::collections::{HashMap, HashSet};
@@ -19,17 +19,18 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::net::UdpSocket;
-use tokio::sync::oneshot;
+use tokio::sync::{Semaphore, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::dht_entry::{
-    DhtError, decode_dht_entry, dht_node_id, dht_packet_key, dht_target, encode_dht_entry,
-    verify_dht_entry,
+    DhtEntry, DhtError, decode_dht_entry, dht_node_id, dht_packet_key, dht_target,
+    encode_dht_entry, verify_dht_entry,
 };
 use crate::dht_guard::{
     DhtGuard, DhtGuardLimits, DhtVerdict, create_dht_guard, dht_admit, dht_admit_ping,
     dht_admit_store,
 };
+use crate::dht_lookup::DHT_SEARCHES;
 use crate::dht_message::{
     DHT_MAX_CONTACTS, DHT_RESULTS, DhtAnswer, DhtContact, DhtMessage, DhtQuery, DhtReply,
     DhtRequest, DhtSender, create_dht_answer, decode_dht_message, encode_dht_answer,
@@ -41,7 +42,7 @@ use crate::dht_store::{
 };
 use crate::dht_table::{
     DhtNode, DhtTable, DhtTableOptions, create_dht_table, dht_answered, dht_candidate,
-    dht_closer_count, dht_failed, dht_nearest,
+    dht_closer_count, dht_failed, dht_nearest, dht_remove,
 };
 use crate::discover::Clock;
 use crate::identity::{Identity, PeerId};
@@ -52,6 +53,12 @@ use crate::lookup::{SCOPE_LOOPBACK, ip_scope};
 pub const DHT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How often a server drops expired entries.
 pub const DHT_SWEEP: Duration = Duration::from_secs(60);
+/// A server that becomes client keeps the entries for others this long. After a network change
+/// its reachability is unknown for a short time (13.2); back in time, it still has them.
+pub const DHT_KEEP_STORE_MS: u64 = 600_000;
+/// A request from an address the node itself has asked within this time says nothing about its
+/// firewall.
+pub const DHT_SOLICITED_MS: u64 = 300_000;
 /// Attempts to find one free port for all addresses.
 const PORT_TRIES: usize = 10;
 /// Larger than any packet of the DHT; what is longer is cut or an error, and dropped.
@@ -163,17 +170,25 @@ struct Bound {
     ip: IpAddr,
 }
 
-struct State {
+pub(crate) struct State {
     sockets: Vec<Bound>,
     tasks: Vec<JoinHandle<()>>,
-    table: DhtTable,
-    /// Entries for others; empty as client.
+    pub(crate) table: DhtTable,
+    /// Entries for others; a client loses them after `DHT_KEEP_STORE_MS`.
     store: DhtStore,
+    /// Since when the node is client (clock), while it still has entries.
+    client_since: Option<u64>,
+    /// Addresses the node has asked, with the time (clock).
+    asked: HashMap<SocketAddr, u64>,
+    /// Unsolicited requests per minute of the clock, of the last hour.
+    inbound: HashMap<u64, usize>,
+    /// Time of the last search per bucket (clock).
+    pub(crate) searched: HashMap<usize, u64>,
     guard: DhtGuard,
     open: HashMap<[u8; 8], Open>,
     /// Nodes with an open `ping`.
     pings: HashSet<(Vec<u8>, SocketAddr)>,
-    closed: bool,
+    pub(crate) closed: bool,
 }
 
 /// The running service of a node; `close_dht` stops it.
@@ -185,6 +200,8 @@ pub struct DhtService {
     pub port_taken: Option<u16>,
     k_dht: [u8; 32],
     state: Mutex<State>,
+    /// Places for own searches.
+    pub(crate) searches: Semaphore,
 }
 
 /// The IPs for the DHT out of those the node listens on over TCP: each once (`::ffff:a.b.c.d` as
@@ -280,7 +297,12 @@ pub fn start_dht(o: DhtServiceOptions) -> Result<Arc<DhtService>, String> {
             open: HashMap::new(),
             pings: HashSet::new(),
             closed: false,
+            client_since: None,
+            asked: HashMap::new(),
+            inbound: HashMap::new(),
+            searched: HashMap::new(),
         }),
+        searches: Semaphore::new(DHT_SEARCHES),
         options: o,
     });
     let mut tasks: Vec<_> = read
@@ -294,6 +316,7 @@ pub fn start_dht(o: DhtServiceOptions) -> Result<Arc<DhtService>, String> {
 
 /// Closes the sockets; open requests end with `Closed`. Calling it more than once does nothing.
 pub fn close_dht(s: &DhtService) {
+    s.searches.close();
     let mut st = lock(s);
     st.closed = true;
     st.sockets.clear();
@@ -305,7 +328,7 @@ pub fn close_dht(s: &DhtService) {
     }
 }
 
-fn lock(s: &DhtService) -> MutexGuard<'_, State> {
+pub(crate) fn lock(s: &DhtService) -> MutexGuard<'_, State> {
     s.state.lock().unwrap()
 }
 
@@ -314,7 +337,7 @@ fn empty_store(o: &DhtServiceOptions) -> DhtStore {
 }
 
 /// Unix time in ms.
-fn now(s: &DhtService) -> u64 {
+pub(crate) fn now(s: &DhtService) -> u64 {
     match &s.options.now {
         Some(f) => f(),
         None => SystemTime::now()
@@ -323,27 +346,37 @@ fn now(s: &DhtService) -> u64 {
     }
 }
 
-fn clock(s: &DhtService) -> u64 {
+pub(crate) fn clock(s: &DhtService) -> u64 {
     (s.options.clock.as_ref()).map_or_else(crate::clock::monotonic_now, |f| f())
 }
 
-fn random<const N: usize>() -> [u8; N] {
+pub(crate) fn random<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
     getrandom::fill(&mut b).expect("random numbers");
     b
 }
 
-/// The role now. A client keeps nothing for others: what it had stored as server is gone. Call it
-/// without holding the lock.
-fn is_server(s: &DhtService) -> bool {
-    let on = (s.options.server)();
-    if !on {
-        let mut st = lock(s);
-        if !st.store.entries.is_empty() {
-            st.store = empty_store(&s.options);
-        }
+/// The role now. A client gives nothing out; what it had stored as server is gone after a while.
+/// Call it without holding the lock.
+pub(crate) fn is_server(s: &DhtService) -> bool {
+    let (on, at) = ((s.options.server)(), clock(s));
+    let mut st = lock(s);
+    if on || st.store.entries.is_empty() {
+        st.client_since = None;
+    } else if at.saturating_sub(*st.client_since.get_or_insert(at)) >= DHT_KEEP_STORE_MS {
+        st.store = empty_store(&s.options);
     }
     on
+}
+
+/// Forgets the counters older than an hour.
+fn drop_old_inbound(st: &mut State, clock_ms: u64) {
+    let minute = clock_ms / 60_000;
+    st.inbound.retain(|m, _| minute.saturating_sub(*m) < 60);
+}
+
+pub(crate) fn contact_count(t: &DhtTable) -> usize {
+    t.buckets.iter().map(|b| b.contacts.len()).sum()
 }
 
 /// What the service is doing.
@@ -356,17 +389,22 @@ pub struct DhtStatus {
     pub contacts: usize,
     /// Entries for others.
     pub stored: usize,
+    /// Unsolicited requests of the last hour. With a server that number stays 0 if a firewall
+    /// keeps UDP out.
+    pub inbound: usize,
 }
 
-/// Role, UDP port, contacts in the table and entries for others.
+/// Role, UDP port, contacts in the table, entries for others and unsolicited requests.
 pub fn dht_status(s: &DhtService) -> DhtStatus {
-    let server = is_server(s);
-    let st = lock(s);
+    let (server, at) = (is_server(s), clock(s));
+    let mut st = lock(s);
+    drop_old_inbound(&mut st, at);
     DhtStatus {
         server,
         port: s.port,
-        contacts: st.table.buckets.iter().map(|b| b.contacts.len()).sum(),
+        contacts: contact_count(&st.table),
         stored: st.store.entries.len(),
+        inbound: st.inbound.values().sum(),
     }
 }
 
@@ -380,7 +418,21 @@ fn socket_for(st: &State, ip: IpAddr) -> Option<&Arc<UdpSocket>> {
     st.sockets.iter().find(reaches).map(|b| &b.socket)
 }
 
-fn node_of(s: &DhtService, peer_id: &PeerId, addr: SocketAddr, tcp_port: Option<u16>) -> DhtNode {
+/// Where a request to this contact goes.
+pub(crate) fn address_of(n: &DhtNode) -> DhtAddress {
+    DhtAddress {
+        ip: n.ip,
+        port: n.port,
+        peer_id: Some(n.peer_id.clone()),
+    }
+}
+
+pub(crate) fn node_of(
+    s: &DhtService,
+    peer_id: &PeerId,
+    addr: SocketAddr,
+    tcp_port: Option<u16>,
+) -> DhtNode {
     DhtNode {
         id: dht_node_id(&s.options.k_net, peer_id).to_vec(),
         peer_id: peer_id.clone(),
@@ -436,6 +488,7 @@ async fn send(s: &DhtService, to: &DhtAddress, query: DhtQuery) -> Outcome {
         .and_then(|m| seal_dht_packet(&s.k_dht, &m, &random()))
         .map_err(DhtAskError::Request)?;
     let (done, answer) = oneshot::channel();
+    let at = clock(s);
     let socket = {
         let mut st = lock(s);
         if st.closed {
@@ -450,6 +503,7 @@ async fn send(s: &DhtService, to: &DhtAddress, query: DhtQuery) -> Outcome {
             done,
         };
         st.open.insert(txid, open);
+        st.asked.insert(addr, at);
         socket
     };
     let _waiting = Waiting(s, txid);
@@ -533,18 +587,52 @@ pub async fn dht_ask(
     to: &DhtAddress,
     query: DhtQuery,
 ) -> Result<DhtAnswer, DhtAskError> {
-    let r = send(s, to, query).await;
+    dht_ask_valid(s, to, query, |_| true).await
+}
+
+/// `dht_ask` with a check of its own: an answer that `valid` refuses (an entry that is not what it
+/// should be) counts as failed too.
+pub(crate) async fn dht_ask_valid(
+    s: &Arc<DhtService>,
+    to: &DhtAddress,
+    query: DhtQuery,
+    valid: impl FnOnce(&DhtReply) -> bool,
+) -> Result<DhtAnswer, DhtAskError> {
+    let r = match send(s, to, query).await {
+        Ok(a) if !valid(&a.reply) => Err(DhtAskError::Answer),
+        r => r,
+    };
     settle(s, to, &r);
     r
+}
+
+/// Removes the contact with this peer ID from the table (14.4); true if there was one. Inside a
+/// tokio runtime.
+pub fn dht_forget(s: &Arc<DhtService>, peer_id: &PeerId) -> bool {
+    let id = dht_node_id(&s.options.k_net, peer_id);
+    let (known, next) = {
+        let table = &mut lock(s).table;
+        let mut all = table.buckets.iter();
+        let known = all.any(|b| {
+            let mut both = b.contacts.iter().chain(&b.replacements);
+            both.any(|c| c.node.id == id)
+        });
+        (known, dht_remove(table, &id))
+    };
+    ping(s, next);
+    known
 }
 
 async fn sweep_loop(s: Arc<DhtService>) {
     loop {
         tokio::time::sleep(DHT_SWEEP).await;
-        if is_server(&s) {
-            let at = now(&s);
-            dht_store_sweep(&mut lock(&s).store, at);
-        }
+        is_server(&s);
+        let (now, at) = (now(&s), clock(&s));
+        let mut st = lock(&s);
+        dht_store_sweep(&mut st.store, now);
+        let recent = |t: &u64| at.saturating_sub(*t) < DHT_SOLICITED_MS;
+        st.asked.retain(|_, t| recent(t));
+        drop_old_inbound(&mut st, at);
     }
 }
 
@@ -598,6 +686,10 @@ fn receive(s: &DhtService, packet: &[u8], from: SocketAddr) -> Option<(Vec<u8>, 
         let verdict = dht_admit(&mut st.guard, &source, nonce, r.t, now_ms / 1000, clock_ms);
         if verdict != DhtVerdict::Ok {
             return None;
+        }
+        let asked = st.asked.get(&addr);
+        if asked.is_none_or(|t| clock_ms.saturating_sub(*t) >= DHT_SOLICITED_MS) {
+            *st.inbound.entry(clock_ms / 60_000).or_default() += 1;
         }
         reply_to(s, &mut st, &r.query, addr, &source, now_ms, clock_ms)?
     };
@@ -661,28 +753,39 @@ fn reply_to(
             tcp_port: s.options.tcp_port,
         },
         DhtQuery::FindNode(target) => DhtReply::Nodes(nearest(st, target)),
-        DhtQuery::FindValue(target) => {
-            let entry = dht_store_get(&mut st.store, target, now_ms).map(decode_dht_entry);
-            match entry {
-                Some(e) => DhtReply::Found(e.ok()?),
-                None => DhtReply::NotFound(nearest(st, target)),
-            }
-        }
+        DhtQuery::FindValue(target) => match kept_at(st, target, now_ms) {
+            Some(e) => DhtReply::Found(e),
+            None => DhtReply::NotFound(nearest(st, target)),
+        },
         DhtQuery::Store(e) => {
             if !dht_admit_store(&mut st.guard, source, clock_ms) {
                 return Some(stored(DhtStoreResult::Full));
             }
-            let target = dht_target(&e.blind_key);
-            let put = DhtPut {
-                target: &target,
-                seq: e.seq,
-                exp: e.exp,
-                entry: &encode_dht_entry(e),
-                ip: from.ip(),
-                closer: dht_closer_count(&st.table, &target),
-            };
-            let valid = || verify_dht_entry(e);
-            stored(dht_store_put(&mut st.store, &put, valid, now_ms))
+            stored(keep(st, e, from.ip(), now_ms))
         }
     })
+}
+
+/// Puts an entry into the own store; `ip` is where it came from.
+pub(crate) fn keep(st: &mut State, e: &DhtEntry, ip: IpAddr, now_ms: u64) -> DhtStoreResult {
+    let target = dht_target(&e.blind_key);
+    let put = DhtPut {
+        target: &target,
+        seq: e.seq,
+        exp: e.exp,
+        entry: &encode_dht_entry(e),
+        ip,
+        closer: dht_closer_count(&st.table, &target),
+    };
+    dht_store_put(&mut st.store, &put, || verify_dht_entry(e), now_ms)
+}
+
+fn kept_at(st: &mut State, target: &[u8], now_ms: u64) -> Option<DhtEntry> {
+    decode_dht_entry(dht_store_get(&mut st.store, target, now_ms)?).ok()
+}
+
+/// The entry of a target in the own store. Only a server gives it out.
+pub(crate) fn kept(s: &DhtService, target: &[u8]) -> Option<DhtEntry> {
+    let at = now(s);
+    kept_at(&mut lock(s), target, at)
 }

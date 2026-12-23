@@ -46,6 +46,7 @@ pub fn is_free_method(name: &str) -> bool {
                 | "node.devices.lost"
                 | "node.invite.gone"
                 | crate::hold::HOLD_NAME
+                | crate::dht_node::DHT_INFO
         )
 }
 

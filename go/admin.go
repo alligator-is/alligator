@@ -57,6 +57,7 @@ type AdminState struct {
 	Keep func() []any
 
 	mu       sync.Mutex
+	dht      *DHTRun       // the own DHT, only with "dht" on (PLANUNG DH19); see adminDHT
 	reach    string        // reachability (13.2, E5); "" = unknown
 	addrs    [][]byte      // addresses of the own record
 	listen   [][]byte      // bound TCP addresses without 0.0.0.0 and ::, for invitations (BA8)
@@ -186,7 +187,33 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 	if s.Keep != nil {
 		st["keep"] = s.Keep()
 	}
+	if r := adminDHT(s); r != nil {
+		d := DHTRunStatusOf(r)
+		st["dht"] = map[string]any{
+			"mode":      dhtRoleText(d.Server),
+			"state":     d.State,
+			"contacts":  uint64(d.Contacts),
+			"stored":    uint64(d.Stored),
+			"published": uint64(d.Published),
+			"inbound":   uint64(d.Inbound),
+			"verified":  nil,
+		}
+	}
 	return st
+}
+
+// adminDHT is the own DHT of the node; nil = off or not started yet.
+func adminDHT(s *AdminState) *DHTRun {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dht
+}
+
+func dhtRoleText(server bool) string {
+	if server {
+		return "server"
+	}
+	return "client"
 }
 
 // PeerValue is an item of admin.peers; end > 0 only in the live stream when the
