@@ -2,15 +2,18 @@
 //! `admin.target.json`, and the connection to it with the own identity (`admin.seed`).
 
 use alligator::admin_client::{
-    AdminAddr, AdminTarget, ConnectError, connect_admin_with, parse_network_addr,
+    AdminAddr, AdminTarget, ConnectError, connect_admin_with, not_running_text, parse_network_addr,
 };
 use alligator::authorizer::TokenBundle;
 use alligator::config::load_node_config;
-use alligator::identity::{Profile, create_identity, parse_peer_id_text, peer_id_text};
+use alligator::identity::{
+    PeerId, Profile, create_identity, parse_peer_id_text, peer_id_profile, peer_id_text,
+};
 use alligator::local::config_local_path;
-use alligator::multiaddr::parse_multiaddr;
+use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
 use alligator::roots::parse_token_text;
 use alligator::rpc::RpcConn;
+use alligator::ticket::{TICKET_PREFIX, parse_ticket};
 use serde_json::Value as J;
 
 use crate::args::{Args, many, one};
@@ -21,6 +24,8 @@ use crate::{Io, from_hex, to_hex};
 
 const DEFAULT_IDENTITY: &str = "admin.seed";
 pub(crate) const DEFAULT_TARGET: &str = "admin.target.json";
+/// The node in the working directory: the target when no other is given (PLANUNG BA2).
+pub(crate) const DEFAULT_NODE: &str = "node.json";
 
 /// Remembered target (admin.target.json). Paths relative to the working directory as given.
 #[derive(Clone, Debug)]
@@ -149,12 +154,44 @@ pub(crate) fn target_from_args(a: &Args, io: &Io) -> R<Option<Target>> {
     if let Some(node) = one(a, "node")? {
         return local_target(node, a, io).map(Some);
     }
-    network_target(a)
+    network_target(a, io)
 }
 
-/// Local target from a node.json (named pipe or Unix socket, without token).
+/// A peer as text (`b…`), as a ticket (`alg1…`) or a file with one of them: the peer ID and,
+/// from a ticket, its addresses as multiaddrs (PLANUNG BA2).
+pub(crate) fn peer_arg(s: &str, io: &Io) -> R<(PeerId, Vec<String>)> {
+    let p = io.path(s);
+    let v = if !s.is_empty() && p.is_file() {
+        std::fs::read_to_string(&p)
+            .map_err(text)?
+            .trim()
+            .to_string()
+    } else {
+        s.trim().to_string()
+    };
+    if v.to_ascii_lowercase().starts_with(TICKET_PREFIX) {
+        let t = parse_ticket(&v).map_err(|_| fail("ticketInvalid", p!()))?;
+        let addrs = t
+            .addrs
+            .iter()
+            .map(|m| multiaddr_text(m).map_err(text))
+            .collect::<R<_>>()?;
+        return Ok((t.peer_id, addrs));
+    }
+    parse_peer_id_text(&v)
+        .map(|id| (id, Vec::new()))
+        .map_err(|_| fail("peerUnreadable", p!("s" => s)))
+}
+
+/// Local target from a node.json (named pipe or Unix socket, without token); a folder means
+/// its node.json.
 pub(crate) fn local_target(node: String, a: &Args, io: &Io) -> R<Target> {
     {
+        let node = if io.path(&node).is_dir() {
+            format!("{}/{DEFAULT_NODE}", node.trim_end_matches(['/', '\\']))
+        } else {
+            node
+        };
         let file = io.path(&node);
         let n = load_node_config(&file).map_err(text)?;
         let profile = profile_of(&n.config.profile);
@@ -176,12 +213,15 @@ pub(crate) fn local_target(node: String, a: &Args, io: &Io) -> R<Target> {
     }
 }
 
-/// Network target from `--peer`, `--addr`, `--token` and `--app-key`; `None` without `--peer`.
-pub(crate) fn network_target(a: &Args) -> R<Option<Target>> {
-    let Some(peer) = one(a, "peer")? else {
+/// Network target from `--peer` (peer ID or ticket), `--addr` (not needed with a ticket that
+/// has addresses), `--token` and `--app-key`; `None` without `--peer`. The profile follows
+/// from the peer ID unless `--profile` is given.
+pub(crate) fn network_target(a: &Args, io: &Io) -> R<Option<Target>> {
+    let Some(given) = one(a, "peer")? else {
         return Ok(None);
     };
-    let addr = one(a, "addr")?;
+    let (id, from_ticket) = peer_arg(&given, io)?;
+    let addr = one(a, "addr")?.or_else(|| (!from_ticket.is_empty()).then(|| from_ticket.join(",")));
     let tokens = many(a, "token");
     let Some(addr) = addr.filter(|_| !tokens.is_empty()) else {
         return Err(fail("networkArgs", p!()));
@@ -194,13 +234,13 @@ pub(crate) fn network_target(a: &Args) -> R<Option<Target>> {
     }
     let app_key = one(a, "app-key")?.ok_or_else(|| fail("appKeyMissing", p!()))?;
     let profile = match one(a, "profile")?.as_deref() {
-        None | Some("pq") => Profile::Pq,
+        None => peer_id_profile(&id),
+        Some("pq") => Profile::Pq,
         Some("classic") => Profile::Classic,
         Some(_) => return Err(fail("profileArg", p!())),
     };
-    parse_peer_id_text(&peer).map_err(text)?;
     Ok(Some(Target::Network {
-        peer,
+        peer: peer_id_text(&id),
         addr,
         tokens,
         app_key,
@@ -208,13 +248,31 @@ pub(crate) fn network_target(a: &Args) -> R<Option<Target>> {
     }))
 }
 
-pub(crate) fn target(a: &Args, io: &Io) -> R<Target> {
+/// The target from the options, else the remembered one (`--target`, `admin.target.json`);
+/// `None` if neither is given.
+pub(crate) fn given_target(a: &Args, io: &Io) -> R<Option<Target>> {
     if let Some(t) = target_from_args(a, io)? {
-        return Ok(t);
+        return Ok(Some(t));
     }
-    let path = io.path(&one(a, "target")?.unwrap_or(DEFAULT_TARGET.into()));
-    let s = std::fs::read_to_string(&path).map_err(|_| fail("noTarget", p!()))?;
-    target_from_json(&s).ok_or_else(|| fail("noTarget", p!()))
+    let given = one(a, "target")?;
+    let path = io.path(given.as_deref().unwrap_or(DEFAULT_TARGET));
+    match std::fs::read_to_string(&path) {
+        Ok(s) => target_from_json(&s)
+            .map(Some)
+            .ok_or_else(|| fail("targetUnreadable", p!("path" => path.display()))),
+        Err(_) if given.is_none() => Ok(None),
+        Err(_) => Err(fail("noTarget", p!())),
+    }
+}
+
+/// The target: the given or remembered one, else the node.json in the working directory
+/// (PLANUNG BA2).
+pub(crate) fn target(a: &Args, io: &Io) -> R<Target> {
+    match given_target(a, io)? {
+        Some(t) => Ok(t),
+        None if io.path(DEFAULT_NODE).is_file() => local_target(DEFAULT_NODE.into(), a, io),
+        None => Err(fail("noTarget", p!())),
+    }
 }
 
 fn host_port(s: &str) -> R<(String, u16)> {
@@ -297,10 +355,20 @@ pub(crate) async fn open_with(
             )
         }
     };
+    let local = matches!(t, Target::Local { .. });
     connect_admin_with(&target, &seed, tokens, access)
         .await
         .map_err(|e| match e {
             ConnectError::Address(x) => text(x),
+            // nothing listens there: name it plainly (PLANUNG BA3)
+            ConnectError::Failed(x) if x == not_running_text() => fail(
+                if local {
+                    "notRunningLocal"
+                } else {
+                    "notRunningNetwork"
+                },
+                p!("to" => to),
+            ),
             ConnectError::Failed(x) => fail("connectFailed", p!("to" => to, "text" => x)),
         })
 }

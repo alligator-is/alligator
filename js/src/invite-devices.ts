@@ -377,7 +377,7 @@ export function inviteDeviceMethods(n: NodeSetup, ids = ADMIN_INVITE_IDS): Servi
 				{
 					name: "node.devices.revoke",
 					id: ids.devicesRevoke,
-					describe: { desc: "an own device revokes a contact here too (EL24)", args: { t: "tuple", elems: [{ t: "bytes", desc: "peer-id" }] }, result: { t: "uint", desc: "revocation entries" } },
+					describe: { desc: "an own device revokes a contact here too", args: { t: "tuple", elems: [{ t: "bytes", desc: "peer-id" }] }, result: { t: "uint", desc: "revocation entries" } },
 					handler: (c) => {
 						ownDeviceCaller(n, c.peer);
 						const peer = one(c.args);
@@ -388,7 +388,7 @@ export function inviteDeviceMethods(n: NodeSetup, ids = ADMIN_INVITE_IDS): Servi
 				{
 					name: "node.devices.lost",
 					id: ids.devicesLost,
-					describe: { desc: "an own device reports another own device lost (EL25)", args: { t: "tuple", elems: [{ t: "bytes", desc: "peer-id" }] }, result: { t: "null" } },
+					describe: { desc: "an own device reports another own device lost", args: { t: "tuple", elems: [{ t: "bytes", desc: "peer-id" }] }, result: { t: "null" } },
 					handler: async (c) => {
 						ownDeviceCaller(n, c.peer);
 						const peer = one(c.args);
@@ -406,7 +406,7 @@ export function inviteDeviceMethods(n: NodeSetup, ids = ADMIN_INVITE_IDS): Servi
 		{
 			name: "node.invite.gone",
 			id: ids.inviteGone,
-			describe: { desc: "a device of the inviting node reports another of them lost (EL25)", args: { t: "tuple", elems: [{ t: "bytes", desc: "peer-id" }] }, result: { t: "null" } },
+			describe: { desc: "a device of the inviting node reports another of them lost", args: { t: "tuple", elems: [{ t: "bytes", desc: "peer-id" }] }, result: { t: "null" } },
 			handler: (c) => {
 				const peer = one(c.args);
 				const caller = c.peer;

@@ -720,6 +720,11 @@ impl Running {
 
     /// The lines up to the local path: returns the peer ID.
     fn started(&self) -> String {
+        self.started_at().0
+    }
+
+    /// Like `started`, with the TCP port.
+    fn started_at(&self) -> (String, u16) {
         let first = self.line();
         let peer = first
             .strip_prefix("node running: ")
@@ -735,7 +740,7 @@ impl Running {
             local.starts_with("  local        ") && local.len() > 15,
             "{local}"
         );
-        peer.to_string()
+        (peer.to_string(), port.parse().expect("port"))
     }
 }
 
@@ -864,6 +869,163 @@ fn run_rust_engine_starts_answers_and_stops() {
         ""
     );
     drop(node);
+}
+
+/// BA2, BA3: `--version`, the node.json here or a folder as the target, a ticket instead of
+/// peer ID and address, plain messages when no node runs, codes with an explanation and
+/// addresses that Git Bash turned into paths.
+#[test]
+fn targets_tickets_and_plain_errors() {
+    let d = temp_dir("alligator-targets");
+    let dir = d.0.as_path();
+    let n = dir.join("n");
+    let v = ok(dir, "en", &["--version"]);
+    assert_eq!(v, format!("alligator {}", env!("CARGO_PKG_VERSION")));
+    let r = cmd(dir, "en", &["release", "sign", "--lang", "en", "--version"]);
+    assert_eq!(
+        (r.code, r.last_err()),
+        (1, "error: --version needs a value")
+    );
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "node",
+            "init",
+            "--app-key",
+            "x",
+            "--listen",
+            "C:/Program Files/Git/ip4/127.0.0.1/tcp/4100",
+        ],
+    );
+    assert!(r.last_err().contains("MSYS_NO_PATHCONV=1"), "{}", r.err);
+    test_node(dir);
+    // nothing runs yet: a plain message instead of a failed handshake
+    let r = cmd(&n, "en", &["node", "status"]);
+    assert!(
+        r.last_err().starts_with("error: no node running at ")
+            && r.last_err().contains("alligator run"),
+        "{}",
+        r.err
+    );
+    let r = cmd(dir, "en", &["node", "status"]);
+    assert!(r.last_err().contains("no node.json here"), "{}", r.err);
+    let node = start(dir, &["run", "n/node.json"]);
+    let (peer, port) = node.started_at();
+    // the node.json here, or a folder
+    assert!(ok(&n, "en", &["node", "status"]).contains(&peer));
+    assert!(ok(dir, "en", &["node", "status", "--node", "n"]).contains(&peer));
+    let r = cmd(&n, "en", &["node", "call", "nope"]);
+    assert!(
+        r.last_err()
+            .contains("404 nope – the node does not offer this method"),
+        "{}",
+        r.err
+    );
+    // BA4: readable values, own methods only, protocol methods by name
+    let s = ok(&n, "en", &["node", "status"]);
+    assert!(
+        s.lines().any(|l| l.starts_with("addresses")
+            && l.ends_with("– (no public one; only LAN or 127.0.0.1)")),
+        "{s}"
+    );
+    let r = cmd(&n, "en", &["node", "methods", "--own"]);
+    assert_eq!((r.code, r.out.as_str()), (0, ""), "{}", r.err);
+    assert!(r.err.contains("0 functions and streams"), "{}", r.err);
+    assert_eq!(ok(&n, "en", &["node", "call", "$ping"]), "null");
+    assert!(ok(&n, "en", &["node", "call", "$describe"]).contains("\"admin.status\""));
+    assert!(
+        !ok(&n, "en", &["node", "methods"]).contains("PLANUNG"),
+        "no PLANUNG ids in descriptions"
+    );
+    // a ticket instead of peer ID and address; the profile from the peer ID
+    let addr = format!("/ip4/127.0.0.1/tcp/{port}");
+    let ticket = ok(
+        dir,
+        "en",
+        &["ticket", "create", "n/node.json", "--addr", &addr],
+    );
+    std::fs::write(dir.join("t.txt"), &ticket).unwrap();
+    ok(
+        dir,
+        "en",
+        &["root", "init", "--classic", "--file", "net.root"],
+    );
+    ok(
+        dir,
+        "en",
+        &["node", "roots", "add", "net.root.id", "--node", "n"],
+    );
+    let me = ok(dir, "en", &["node", "whoami", "--profile", "classic"]);
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "token",
+            "issue",
+            &me,
+            "--prefix",
+            "admin.",
+            "--file",
+            "net.root",
+            "--out",
+            "adm.token",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    // a ticket where a peer ID is asked: the token names the node
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "token", "issue", "t.txt", "--right", "x", "--file", "net.root",
+        ],
+    );
+    assert!(r.err.contains(&format!("token for {peer},")), "{}", r.err);
+    let net = ["--token", "adm.token", "--app-key", "test"];
+    let s = ok(
+        dir,
+        "en",
+        &[&["node", "status", "--peer", &ticket][..], &net].concat(),
+    );
+    assert!(s.contains(&peer), "{s}");
+    let r = cmd(
+        dir,
+        "en",
+        &[&["node", "connect", "t.txt"][..], &net].concat(),
+    );
+    assert!(r.err.contains("connected (network)"), "{}", r.err);
+    let saved: J =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("admin.target.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        (
+            saved["peer"].as_str(),
+            saved["addr"].as_str(),
+            saved["profile"].as_str()
+        ),
+        (Some(peer.as_str()), Some(addr.as_str()), Some("classic"))
+    );
+    // the remembered target comes before the node.json here
+    assert!(ok(dir, "en", &["node", "status"]).contains(&peer));
+    let r = cmd(dir, "en", &["node", "connect", "n", "--node", "n"]);
+    assert!(r.last_err().contains("target given twice"), "{}", r.err);
+    let r = cmd(dir, "en", &["node", "status", "--peer", "bxyz"]);
+    assert_eq!(
+        r.last_err(),
+        "error: bxyz: neither a peer ID (b…) nor a ticket (alg1…)"
+    );
+    drop(node);
+    // stopped: nothing answers at the address
+    let r = cmd(dir, "en", &["node", "status"]);
+    assert_eq!(
+        r.last_err(),
+        format!(
+            "error: nothing answers at {addr}: the node is not running, or the address is wrong"
+        )
+    );
+    let r = cmd(dir, "en", &["token", "issue", &me, "--file", "none.root"]);
+    assert!(r.last_err().contains("--file file.root"), "{}", r.err);
 }
 
 const MODULE: &str = r#"export const methods = [
@@ -1093,11 +1255,18 @@ fn node_call_balance_over_two_nodes() {
     );
     let rows: Vec<&str> = cands.lines().collect();
     assert_eq!(rows.len(), 3, "{cands}");
-    assert!(rows[0].starts_with("peer  tier  cost"), "{cands}");
     assert!(
-        rows[1..]
-            .iter()
-            .all(|r| r.split("  ").nth(4).is_some_and(|o| o.ends_with("/64"))),
+        rows[0]
+            .split_whitespace()
+            .take(3)
+            .eq(["peer", "tier", "cost"]),
+        "{cands}"
+    );
+    assert!(
+        rows[1..].iter().all(|r| r
+            .split_whitespace()
+            .nth(4)
+            .is_some_and(|o| o.ends_with("/64"))),
         "{cands}"
     );
     // errors of the options

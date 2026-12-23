@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -133,4 +134,84 @@ func TestRunNode(t *testing.T) {
 		t.Fatal("connection still open after CloseNode")
 	}
 	CloseNode(n) // twice does nothing
+}
+
+// Same as js/src/run.test.ts: no description of a built-in method names a PLANUNG id (BA4).
+func TestBuiltInDescriptionsWithoutPlanungIDs(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "node.seed"), []byte(strings.Repeat("08", 32)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	local := filepath.Join(dir, "node.sock")
+	if runtime.GOOS == "windows" {
+		b := make([]byte, 6)
+		rand.Read(b)
+		local = LocalPipePrefix + "run-desc-" + hex.EncodeToString(b)
+	}
+	cfg, _ := json.Marshal(map[string]any{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic",
+		"listen": []string{"/ip4/127.0.0.1/tcp/0"}, "mdns": false, "local": local,
+		"invite": map[string]any{"groups": []string{"g"}}})
+	if err := os.WriteFile(filepath.Join(dir, "node.json"), cfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n, err := RunNode(filepath.Join(dir, "node.json"), RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseNode(n)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	hs := HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: bytes.Repeat([]byte{3}, 32), Remote: n.PeerID}
+	lc, err := DialHelloLocal(ctx, local, hs, Hello{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ServeRPC(lc, nil, RPCConfig{})
+	defer CloseRPC(c)
+	d, err := Describe(ctx, c)
+	if err != nil {
+		t.Fatal("$describe", err)
+	}
+	dm, _ := d.(map[any]any)
+	for _, m := range []string{"node.conn.hold", "node.invite.renew", "admin.invites.lost"} {
+		if _, ok := dm[m]; !ok {
+			t.Fatal("missing in $describe:", m)
+		}
+	}
+	var descs []string
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case map[any]any:
+			for k, y := range x {
+				if s, ok := y.(string); ok && k == "desc" {
+					descs = append(descs, s)
+					continue
+				}
+				walk(y)
+			}
+		case map[string]any:
+			for k, y := range x {
+				if s, ok := y.(string); ok && k == "desc" {
+					descs = append(descs, s)
+					continue
+				}
+				walk(y)
+			}
+		case []any:
+			for _, y := range x {
+				walk(y)
+			}
+		}
+	}
+	walk(d)
+	if len(descs) < 40 {
+		t.Fatal("descriptions", len(descs))
+	}
+	re := regexp.MustCompile(`PLANUNG|\([A-Z]{2,3}[0-9]+`)
+	for _, s := range descs {
+		if re.MatchString(s) {
+			t.Error("PLANUNG id in a description:", s)
+		}
+	}
 }

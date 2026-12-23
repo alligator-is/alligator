@@ -28,7 +28,7 @@ fn balance_targets(a: &Args, io: &Io) -> R<Vec<Target>> {
         let s = std::fs::read_to_string(io.path(&f)).map_err(|_| fail("noTarget", p!()))?;
         out.push(target_from_json(&s).ok_or_else(|| fail("noTarget", p!()))?);
     }
-    if let Some(t) = network_target(a)? {
+    if let Some(t) = network_target(a, io)? {
         out.push(t);
     }
     if out.is_empty() {
@@ -303,17 +303,61 @@ pub(crate) fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R
     })
 }
 
-/// Ranking as a table: peer, tier, cost, f, open/max, the free values and the proven groups
-/// (`?` = cannot be checked, 4e.6); then the excluded.
+/// Shortened peer ID for tables: the first and last 6 characters, like the app.
+fn short_peer(id: &[u8]) -> String {
+    let t = peer_id_text(&alligator::identity::PeerId(id.to_vec()));
+    let n = t.chars().count();
+    if n <= 13 {
+        return t;
+    }
+    let head: String = t.chars().take(6).collect();
+    let tail: String = t.chars().skip(n - 6).collect();
+    format!("{head}…{tail}")
+}
+
+/// Rows as columns, each as wide as its widest cell (by characters).
+fn aligned(rows: &[Vec<String>]) -> Vec<String> {
+    let cols = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let w: Vec<usize> = (0..cols)
+        .map(|i| {
+            rows.iter()
+                .filter_map(|r| r.get(i))
+                .map(|c| c.chars().count())
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    rows.iter()
+        .map(|r| {
+            r.iter()
+                .enumerate()
+                .map(|(i, c)| format!("{c}{}", " ".repeat(w[i] - c.chars().count())))
+                .collect::<Vec<_>>()
+                .join("  ")
+                .trim_end()
+                .to_string()
+        })
+        .collect()
+}
+
+/// Ranking as a table with aligned columns and shortened peer IDs (PLANUNG BA4): peer, tier,
+/// cost, f, open/max, the free values and the proven groups (`?` = cannot be checked, 4e.6);
+/// then the excluded with their reason.
 fn print_candidates(
     io: &mut Io,
     ranked: &[alligator::balance::Ranked],
     excluded: &[alligator::balance::Excluded],
 ) {
-    use alligator::identity::PeerId;
-    let peer = |id: &[u8]| peer_id_text(&PeerId(id.to_vec()));
+    let peer = short_peer;
     let opt = |v: Option<u64>| v.map_or("–".to_string(), |x| x.to_string());
-    io.out("peer  tier  cost  f  open/max  cpu  ram  net  groups");
+    let mut rows: Vec<Vec<String>> = vec![
+        [
+            "peer", "tier", "cost", "f", "open/max", "cpu", "ram", "net", "groups",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect(),
+    ];
     for r in ranked {
         let c = &r.candidate;
         let (open, max, cpu, ram, net) = match &c.load {
@@ -331,15 +375,45 @@ fn print_candidates(
             Some(g) if g.is_empty() => "–".to_string(),
             Some(g) => g.join(","),
         };
-        io.out(&format!(
-            "{}  {}  {:.0}  {:.2}  {open}/{max}  {cpu}  {ram}  {net}  {groups}",
+        rows.push(vec![
             peer(&c.id),
-            r.tier,
-            r.cost,
-            r.f
-        ));
+            r.tier.to_string(),
+            format!("{:.0}", r.cost),
+            format!("{:.2}", r.f),
+            format!("{open}/{max}"),
+            cpu,
+            ram,
+            net,
+            groups,
+        ]);
+    }
+    for line in aligned(&rows) {
+        io.out(&line);
     }
     for e in excluded {
         io.out(&format!("{}  –  {}", peer(&e.id), e.reason));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_ids_and_aligned_columns() {
+        let id = alligator::identity::create_identity(&[3; 32], Profile::Classic)
+            .unwrap()
+            .peer_id;
+        let full = peer_id_text(&id);
+        let s = short_peer(&id.0);
+        assert_eq!(s.chars().count(), 13);
+        assert!(full.starts_with(&s[..6]) && full.ends_with(s.split('…').nth(1).unwrap()));
+        let rows = vec![
+            vec!["peer".to_string(), "f".into(), "groups".into()],
+            vec![s.clone(), "0.50".into(), "–".into()],
+        ];
+        let out = aligned(&rows);
+        assert_eq!(out[0], format!("peer{}  f     groups", " ".repeat(9)));
+        assert_eq!(out[1], format!("{s}  0.50  –"));
     }
 }

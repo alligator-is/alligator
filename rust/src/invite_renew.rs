@@ -56,7 +56,7 @@ pub(crate) fn invite_renew_due(until: u64, valid_s: u64, now: u64) -> bool {
 
 fn renew_describe() -> Value {
     crate::schema::json_value(&serde_json::json!({
-        "desc": "renews the caller's token of an invitation in the last third of its validity (EL17)",
+        "desc": "renews the caller's token of an invitation in the last third of its validity",
         "args": {"t": "tuple", "elems": [{"t": "bytes", "opt": true, "desc": "token-ref"}]},
         "result": {"t": "tuple", "elems": [{"t": "bytes", "desc": "root-id"}, {"t": "array", "desc": "token-result"}, {"t": "array", "items": {"t": "bytes"}, "opt": true, "desc": "devices"}]}
     }))

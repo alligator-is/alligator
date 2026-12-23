@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.102)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.103)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2278,6 +2278,26 @@ node …`, informativ):
   das Audit-Log ihn wiedererkennt.
 - Das gemerkte Ziel (`admin.target.json`) enthält nur Pfade und öffentliche Angaben,
   keine Schlüssel.
+- **Ziel ohne Angabe** (seit 0.103): erst die Optionen, dann das gemerkte Ziel, dann die
+  `node.json` im Arbeitsordner; `--node` nimmt auch einen Ordner (dessen `node.json`).
+  Wo Peer-ID und Adresse verlangt sind, genügt ein Ticket (2): `--peer alg1…` (Text oder
+  Datei, `--addr` dann nur zusätzlich) und `node connect <node.json|ordner|ticket|peer-id>`;
+  das Profil folgt aus der Peer-ID. Auch `token issue` nimmt ein Ticket statt der Peer-ID.
+- **Klare Meldungen** (seit 0.103): Lauscht an der Adresse niemand (keine Pipe, kein
+  Socket, TCP abgewiesen), meldet das Werkzeug „kein Knoten läuft“ bzw. „niemand
+  antwortet“ statt eines gescheiterten Handshakes (Rust: `TransportError::Unreachable`).
+  Die Codes 403, 404, 429, 499, 502, 503 und 504 erscheinen mit einer Erklärung. Eine
+  Adresse, die Git Bash in einen Pfad verwandelt hat (`C:/Program Files/Git/ip4/…`),
+  lehnt der Befehl mit Hinweis auf `MSYS_NO_PATHCONV=1` ab. `alligator --version`
+  nennt die Version.
+- **Lesbare Ausgabe** (seit 0.103): Zeiten als Datum (`since`, `end` in `node peers`),
+  leere `addresses` als Hinweis, dass der Knoten keine öffentliche Adresse kennt, Bytes,
+  die `$describe` als Multiaddr beschreibt (z. B. `node.nat.observed`), als Text.
+  `node methods --own` zeigt nur die Methoden ohne `admin.` und `node.`. `node call`
+  ruft die Protokoll-Methoden `$manifest`, `$lookup`, `$describe` und `$ping` über ihre
+  feste ID (7.3). Die Tabelle von `--candidates` hat ausgerichtete Spalten und gekürzte
+  Peer-IDs (6 Zeichen … 6 Zeichen, wie die App). Beschreibungen eingebauter Methoden
+  (`desc` in `$describe`) nennen keine Nummern aus PLANUNG.
 - Ein still gescheiterter Handshake (9.3) sieht für das Werkzeug gleich aus, ob die
   Peer-ID oder der App-Key falsch ist oder eine Grenze griff. Ein Werkzeug SOLL ihn
   darum wenige Male mit wachsender Pause wiederholen (z. B. 250, 500, 1000 ms) und dann
@@ -5145,6 +5165,23 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.102 → 0.103 (Ziele, Meldungen und Ausgabe des Befehls, PLANUNG BA2–BA4)
+
+- **11**: Ohne Ziel nimmt `alligator node …` das gemerkte, sonst die `node.json` im
+  Arbeitsordner; `--node` auch als Ordner. Ein Ticket ersetzt Peer-ID und Adresse
+  (`--peer alg1…`, `node connect <ticket>`, `token issue <ticket>`), das Profil folgt aus
+  der Peer-ID. `alligator --version`.
+- **11**: „Kein Knoten läuft“ statt eines Handshake-Fehlers, wenn an der Adresse niemand
+  lauscht (Rust: neue Variante `TransportError::Unreachable` für fehlende Pipe oder
+  Socket und abgewiesenes TCP); Erklärungen zu den Codes 403, 404, 429, 499, 502, 503,
+  504; Hinweis auf `--file` bei fehlender Root-Datei; von Git Bash verwandelte Adressen
+  werden mit Hinweis abgelehnt.
+- **11**: Lesbare Zeiten und Adressen, `node methods --own`, Protokoll-Methoden per Name in
+  `node call`, ausgerichtete Tabelle von `--candidates` mit gekürzten Peer-IDs.
+- **7.2, Anhang C**: Die Beschreibungen von `node.conn.hold`, `node.invite.renew`,
+  `node.devices.revoke`, `node.devices.lost` und `node.invite.gone` ohne
+  Nummern aus PLANUNG, in TS, Go und Rust gleich (Test je Sprache über `$describe`).
 
 ### 0.101 → 0.102 (Dauerhafte Peers, PLANUNG 4f.5)
 

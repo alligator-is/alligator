@@ -50,6 +50,9 @@ pub enum TransportError {
     /// The HTTP proxy refused `CONNECT` with this status, or gave no valid answer (0)
     /// (SPEC 3.1).
     Proxy(u16),
+    /// Nothing listens at the address: TCP connection refused, no named pipe or Unix socket
+    /// (for a tool: the node is not running there, PLANUNG BA3).
+    Unreachable,
 }
 
 impl std::fmt::Display for TransportError {
@@ -57,6 +60,7 @@ impl std::fmt::Display for TransportError {
         match self {
             TransportError::Proxy(0) => write!(f, "proxy: no valid answer to CONNECT"),
             TransportError::Proxy(s) => write!(f, "proxy refused CONNECT with {s}"),
+            TransportError::Unreachable => write!(f, "nothing listens at the address"),
             _ => write!(f, "{self:?}"),
         }
     }
@@ -164,9 +168,13 @@ pub async fn connect<A: ToSocketAddrs>(
 async fn dial_tcp<A: ToSocketAddrs>(
     addr: A,
 ) -> Result<(BoxStream, Option<SocketAddr>), TransportError> {
-    let stream = TcpStream::connect(addr)
-        .await
-        .map_err(|_| TransportError::Handshake)?;
+    let stream = TcpStream::connect(addr).await.map_err(|e| {
+        if e.kind() == std::io::ErrorKind::ConnectionRefused {
+            TransportError::Unreachable
+        } else {
+            TransportError::Handshake
+        }
+    })?;
     tune_tcp(&stream);
     let remote = stream.peer_addr().ok();
     Ok((Box::new(stream), remote))

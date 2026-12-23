@@ -48,8 +48,15 @@ pub struct AdminTarget {
 pub enum ConnectError {
     /// The address or peer ID cannot be read.
     Address(String),
-    /// All attempts failed; the text of the last error.
+    /// All attempts failed; the text of the last error ([`not_running_text`] if nothing listens at
+    /// the address: no node running there).
     Failed(String),
+}
+
+/// Text of [`ConnectError::Failed`] when nothing listens at the address: no named pipe or
+/// Unix socket, TCP connection refused (PLANUNG BA3).
+pub fn not_running_text() -> String {
+    TransportError::Unreachable.to_string()
 }
 
 /// `host:port` (IPv6 in brackets); `None` if unreadable or port 0.
@@ -200,13 +207,7 @@ pub async fn connect_admin_with(
                 &None,
             )
             .await
-            .map_err(|e| {
-                if e == TransportError::Handshake {
-                    "Handshake".into()
-                } else {
-                    e.to_string()
-                }
-            }),
+            .map_err(|e| e.to_string()),
         };
         match r {
             Ok(sc) => {

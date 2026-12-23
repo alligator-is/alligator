@@ -152,7 +152,24 @@ fn command(group: &str, cmd: &str) -> Option<Command> {
     }
 }
 
+/// `alligator --version` (without a command; `release sign --version 1.2.3` takes a value).
+fn version_only(argv: &[String]) -> R<bool> {
+    let Some(i) = argv.iter().position(|x| x == "--version") else {
+        return Ok(false);
+    };
+    if argv.get(i + 1).is_some_and(|x| !x.starts_with("--")) {
+        return Ok(false);
+    }
+    let mut rest = argv.to_vec();
+    rest.remove(i);
+    Ok(parse_args(&rest)?.positional.is_empty())
+}
+
 fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
+    if version_only(argv)? {
+        io.out(&format!("alligator {}", env!("CARGO_PKG_VERSION")));
+        return Ok(0);
+    }
     let mut a = parse_args(argv)?;
     match one(&a, "lang")?.as_deref() {
         None => {}

@@ -516,3 +516,11 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   was nie eingecheckt werden darf, in fünf Sprachen. Jeder Schritt lief gegen den aktuellen Code;
   das Browser-Beispiel ist englisch und im Browser geprüft. Die Befunde dabei stehen in
   PLANUNG unter BA (u. a. BA1: das npm-Paket muss JavaScript statt `.ts` ausliefern).
+- Befehl, Ziele und Meldungen (BA2, BA3): `alligator node …` nimmt ohne Angabe die `node.json`
+  im Ordner, `--node` auch einen Ordner, und ein Ticket überall, wo Peer-ID und Adresse verlangt
+  sind (`--peer alg1…`, `node connect <ticket>`, `token issue <ticket>`). Läuft kein Knoten,
+  sagt der Befehl das, statt einen Handshake-Fehler zu zeigen; Codes wie 403 oder 404 kommen mit
+  Erklärung, von Git Bash verwandelte Adressen mit Hinweis. `alligator --version`. Zeiten und
+  Adressen erscheinen lesbar, `node methods --own` zeigt nur die eigenen Methoden, `node call`
+  ruft auch `$describe` per Name, und die Tabelle von `--candidates` ist ausgerichtet.
+  Beschreibungen eingebauter Methoden nennen keine Nummern aus PLANUNG mehr. SPEC 0.103.

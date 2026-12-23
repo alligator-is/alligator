@@ -30,7 +30,7 @@ const (
 )
 
 var inviteRenewDescribe = map[string]any{
-	"desc": "renews the caller's token of an invitation in the last third of its validity (EL17)",
+	"desc": "renews the caller's token of an invitation in the last third of its validity",
 	"args": map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "bytes", "opt": true, "desc": "token-ref"}}},
 	"result": map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "bytes", "desc": "root-id"}, map[string]any{"t": "array", "desc": "token-result"},
 		map[string]any{"t": "array", "items": map[string]any{"t": "bytes"}, "opt": true, "desc": "devices"}}},

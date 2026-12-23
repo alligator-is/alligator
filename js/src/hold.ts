@@ -19,7 +19,7 @@ export const HOLD_NAME = "node.conn.hold";
 export const DEFAULT_HOLDS = 256;
 
 export const HOLD_DESCRIBE = {
-	desc: "holds the connection open without traffic until one side ends the call or says $goaway (PLANUNG VM10)",
+	desc: "holds the connection open without traffic until one side ends the call or says $goaway",
 	args: { t: "tuple", elems: [] },
 	item: { t: "null" },
 	result: { t: "null" },

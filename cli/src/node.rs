@@ -9,7 +9,7 @@
 use alligator::admin_client::{json_text, json_text_at, key_text, map_get, parse_arg, plain_json};
 use alligator::api::source;
 use alligator::cbor::Value;
-use alligator::identity::{create_identity, parse_peer_id_text, peer_id_text};
+use alligator::identity::{create_identity, peer_id_text};
 use alligator::rpc::{
     CallError, RpcConn, close_rpc_gracefully, describe, invoke_name, remote_manifest, stream_recv,
     stream_result,
@@ -21,7 +21,9 @@ use crate::i18n::{Fail, R, fail, msg, text};
 use crate::node_access::{groups, revocations, roots, tokens};
 use crate::node_balance::balance_cmd;
 use crate::node_stream::{Via, kind_of, run_method, stream_input};
-use crate::node_target::{DEFAULT_TARGET, identity_seed, target_from_args, target_json};
+use crate::node_target::{
+    DEFAULT_NODE, DEFAULT_TARGET, identity_seed, target_from_args, target_json,
+};
 use crate::p;
 use crate::ticket::profile_of;
 use crate::time::{iso_ms, parse_date_ms};
@@ -49,9 +51,21 @@ pub fn parse_value(s: &str) -> R<Value> {
     parse_arg(s).map_err(text)
 }
 
+/// A failed call as `method: code message`; codes that say little by themselves get a plain
+/// explanation (PLANUNG BA3).
 pub(crate) fn call_failed(m: &str, e: CallError) -> Fail {
     let tail = e.message.map(|x| format!(" {x}")).unwrap_or_default();
-    text(format!("{m}: {}{tail}", e.code))
+    let key = match e.code {
+        403 => "code403",
+        404 => "code404",
+        429 => "code429",
+        499 => "code499",
+        502 => "code502",
+        503 => "code503",
+        504 => "code504",
+        _ => return text(format!("{m}: {}{tail}", e.code)),
+    };
+    fail(key, p!("m" => m, "code" => e.code, "tail" => tail))
 }
 
 /// Calls a method and translates errors into a message with code.
@@ -112,6 +126,10 @@ fn print_map(io: &mut Io, v: &Value) {
                 ("keep", Value::Array(list)) if !list.is_empty() => {
                     list.iter().map(|e| kept_line(lang, e)).collect()
                 }
+                // no public address known (PLANUNG BA4)
+                ("addresses", Value::Array(list)) if list.is_empty() => {
+                    vec![msg(lang, "noPublicAddress", &p!())]
+                }
                 _ => vec![match plain(x, Some(&k)) {
                     J::String(s) => s,
                     _ => json_line(x, Some(&k)),
@@ -160,9 +178,28 @@ fn whoami(a: &Args, io: &mut Io) -> R<()> {
     Ok(())
 }
 
+/// `node connect [<node.json|folder|ticket|peer-id>]`: a node.json or folder is local, a
+/// ticket or peer ID over the network (with `--token` and `--app-key`); without an argument
+/// the options, failing that the node.json here (PLANUNG BA2).
 fn connect(a: &Args, io: &mut Io) -> R<()> {
-    let Some(t) = target_from_args(a, io)? else {
-        return Err(fail("targetMissing", p!()));
+    let mut a = a.clone();
+    match a.positional.as_slice() {
+        [] => {}
+        [x] if one(&a, "node")?.is_some() || one(&a, "peer")?.is_some() => {
+            return Err(fail("targetTwice", p!("x" => x)));
+        }
+        [x] => {
+            let local = x.ends_with(".json") || io.path(x).is_dir();
+            let name = if local { "node" } else { "peer" };
+            a.options.push((name.into(), x.clone()));
+        }
+        _ => return Err(fail("targetMissing", p!())),
+    }
+    let a = &a;
+    let t = match target_from_args(a, io)? {
+        Some(t) => t,
+        None if io.path(DEFAULT_NODE).is_file() => local_target(DEFAULT_NODE.into(), a, io)?,
+        None => return Err(fail("targetMissing", p!())),
     };
     block_on(async {
         let c = open(&t, a, io).await?;
@@ -233,6 +270,14 @@ fn field(o: &J, k: &str) -> String {
     }
 }
 
+/// A time in ms as a date (PLANUNG BA4).
+fn time_field(o: &J, k: &str) -> String {
+    match o.get(k).and_then(J::as_i64) {
+        Some(ms) => iso_ms(ms),
+        None => field(o, k),
+    }
+}
+
 fn peers(a: &Args, io: &mut Io) -> R<()> {
     stream(
         a,
@@ -243,7 +288,7 @@ fn peers(a: &Args, io: &mut Io) -> R<()> {
             let o = plain(v, None);
             let end = match o.get("end") {
                 None => String::new(),
-                Some(_) => msg(io.lang, "peerEnd", &p!("end" => field(&o, "end"))),
+                Some(_) => msg(io.lang, "peerEnd", &p!("end" => time_field(&o, "end"))),
             };
             msg(
                 io.lang,
@@ -252,7 +297,7 @@ fn peers(a: &Args, io: &mut Io) -> R<()> {
                     "peer" => field(&o, "peer-id"),
                     "direction" => field(&o, "direction"),
                     "address" => field(&o, "address"),
-                    "since" => field(&o, "since"),
+                    "since" => time_field(&o, "since"),
                     "open" => field(&o, "open-calls"),
                     "end" => end
                 ),
@@ -380,7 +425,7 @@ fn privacy(a: &Args, io: &mut Io) -> R<()> {
     let (true, Some(peer)) = (cmd == "export" || cmd == "delete", a.positional.get(1)) else {
         return Err(fail("usagePrivacy", p!()));
     };
-    let id = parse_peer_id_text(peer).map_err(text)?;
+    let id = crate::node_target::peer_arg(peer, io)?.0;
     with_node(a, io, async |c, _, io| {
         let m = format!("admin.privacy.{cmd}");
         let v = invoke(c, &m, vec![Value::Bytes(id.0)]).await?;
@@ -390,16 +435,23 @@ fn privacy(a: &Args, io: &mut Io) -> R<()> {
 }
 
 const KIND_NAMES: [&str; 5] = ["call", "sink", "source", "duplex", "notify"];
+/// Prefixes of the methods every node brings along (SPEC 11.1, 13).
+const BUILT_IN: [&str; 2] = ["admin.", "node."];
 const SCHEMA_KEYS: [&str; 4] = ["args", "input", "item", "result"];
 
 /// Functions and streams of the node: name, kind and description from `$manifest` and
 /// `$describe` (SPEC 7).
 fn methods(a: &Args, io: &mut Io) -> R<()> {
     let schema = flag(a, "schema");
+    let own = flag(a, "own");
     with_node(a, io, async |c, _, io| {
         let mut list = remote_manifest(c)
             .await
             .map_err(|e| call_failed("$manifest", e))?;
+        // --own: without the built-in admin.* and node.* (PLANUNG BA4)
+        if own {
+            list.retain(|m| !BUILT_IN.iter().any(|p| m.name.starts_with(p)));
+        }
         let described = describe(c).await.map_err(|e| call_failed("$describe", e))?;
         list.sort_by(|x, y| x.name.cmp(&y.name));
         let w = list
@@ -442,11 +494,34 @@ fn call_cmd(a: &Args, io: &mut Io) -> R<()> {
     if flag(a, "balance") || flag(a, "candidates") {
         return balance_cmd(a, io, &m, args);
     }
+    // protocol methods are not in the manifest: by their fixed ID (SPEC 7.3, PLANUNG BA4)
+    if let Some(id) = protocol_method(&m) {
+        return with_node(a, io, async |c, _, io| {
+            let v = alligator::rpc::invoke(c, id, args)
+                .await
+                .map_err(|e| call_failed(&m, e))?;
+            io.out(&show(&v));
+            Ok(())
+        });
+    }
     let input = stream_input(a)?;
     let out = one(a, "out")?;
     with_node(a, io, async |c, _, io| {
         let kind = kind_of(std::slice::from_ref(c), &m).await;
         run_method(io, Via::Conn(c), &m, kind, args, input, out).await
+    })
+}
+
+/// The protocol methods `node call` can call by name: `$manifest`, `$lookup`, `$describe`,
+/// `$ping`.
+fn protocol_method(m: &str) -> Option<u64> {
+    use alligator::manifest::{METHOD_DESCRIBE, METHOD_LOOKUP, METHOD_MANIFEST, METHOD_PING};
+    Some(match m {
+        "$manifest" => METHOD_MANIFEST,
+        "$lookup" => METHOD_LOOKUP,
+        "$describe" => METHOD_DESCRIBE,
+        "$ping" => METHOD_PING,
+        _ => return None,
     })
 }
 

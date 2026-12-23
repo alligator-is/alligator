@@ -42,6 +42,7 @@ use crate::node::{
     CLOSE_WAIT, Target, block_on, call_failed, local_target, open, read_arg, target, texts,
     with_target,
 };
+use crate::node_target::{given_target, peer_arg};
 use crate::ticket::{print_qr, profile_name, profile_of};
 use crate::time::iso_s;
 use crate::{Io, p, to_hex};
@@ -119,16 +120,11 @@ fn span(s: i64) -> String {
     format!("{s}s")
 }
 
-/// The target: `[node.json]` if given, else as in `node …`, failing that `node.json` here.
+/// The target: `[node.json]` if given, else as in `node …` (which ends with `node.json` here).
 fn invite_target(a: &Args, io: &Io, file: Option<&String>) -> R<Target> {
-    if let Some(f) = file {
-        return local_target(f.clone(), a, io);
-    }
-    match target(a, io) {
-        Err(Fail::Msg(k, _)) if k == "noTarget" && io.path("node.json").is_file() => {
-            local_target("node.json".into(), a, io)
-        }
-        r => r,
+    match file {
+        Some(f) => local_target(f.clone(), a, io),
+        None => target(a, io),
     }
 }
 
@@ -321,7 +317,7 @@ fn revoke(a: &Args, io: &mut Io) -> R<()> {
     let mut args = vec![t(&id)];
     let peer = one(a, "peer")?;
     if let Some(p) = &peer {
-        args.push(Value::Bytes(parse_peer_id_text(p).map_err(text)?.0));
+        args.push(Value::Bytes(peer_arg(p, io)?.0.0));
     }
     // --peer names the redeeming peer here, not a target over the network
     let mut rest = a.clone();
@@ -522,7 +518,7 @@ fn lost(a: &Args, io: &mut Io) -> R<()> {
     let [peer] = a.positional.as_slice() else {
         return Err(fail("usageInvite", p!()));
     };
-    let id = parse_peer_id_text(peer).map_err(text)?;
+    let id = peer_arg(peer, io)?.0;
     let shown = peer_id_text(&id);
     let tgt = invite_target(a, io, None)?;
     let yes = flag(a, "yes");
@@ -811,12 +807,10 @@ fn accept(a: &Args, io: &mut Io) -> R<()> {
     // [node.json] or node.json here: running or not; otherwise the target must run
     let (file, tgt) = match file {
         Some(f) => (Some(f), None),
-        None => match target(a, io) {
-            Ok(t) => (None, Some(t)),
-            Err(Fail::Msg(k, _)) if k == "noTarget" && io.path("node.json").is_file() => {
-                (Some("node.json".to_string()), None)
-            }
-            Err(e) => return Err(e),
+        None => match given_target(a, io)? {
+            Some(t) => (None, Some(t)),
+            None if io.path("node.json").is_file() => (Some("node.json".to_string()), None),
+            None => return Err(fail("noTarget", p!())),
         },
     };
     let r = block_on(async {

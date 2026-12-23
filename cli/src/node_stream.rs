@@ -97,13 +97,18 @@ pub(crate) async fn run_method(
     };
     match kind {
         KIND_CALL => {
-            let v = match via {
-                Via::Conn(c) => invoke(c, m, args).await?,
-                Via::Balance(b, o) => alligator::distribute::balanced_call(b, m, args, o)
-                    .await
-                    .map_err(|e| call_failed(m, e))?,
+            let shown = match via {
+                Via::Conn(c) => {
+                    let v = invoke(c, m, args).await?;
+                    readable(c, m, v).await
+                }
+                Via::Balance(b, o) => show(
+                    &alligator::distribute::balanced_call(b, m, args, o)
+                        .await
+                        .map_err(|e| call_failed(m, e))?,
+                ),
             };
-            io.out(&show(&v));
+            io.out(&shown);
             return Ok(());
         }
         KIND_NOTIFY => {
@@ -174,6 +179,23 @@ pub(crate) async fn run_method(
         io.out(&show(&v));
     }
     Ok(())
+}
+
+/// A result as a line; bytes that `$describe` calls a multiaddr as its text, e.g. from
+/// `node.nat.observed` (PLANUNG BA4).
+async fn readable(c: &RpcConn, m: &str, v: Value) -> String {
+    use alligator::admin_client::map_get;
+    if let Value::Bytes(b) = &v
+        && let Ok(d) = alligator::rpc::describe(c).await
+        && let Some(Value::Text(t)) = map_get(&d, m)
+            .and_then(|x| map_get(x, "result"))
+            .and_then(|r| map_get(r, "desc"))
+        && t.starts_with("multiaddr")
+        && let Ok(s) = alligator::multiaddr::multiaddr_text(b)
+    {
+        return s;
+    }
+    show(&v)
 }
 
 /// Sends the input as items, then closes the input; stops when the call has ended.

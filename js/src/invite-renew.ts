@@ -29,7 +29,7 @@ export const INVITE_RENEW = "node.invite.renew";
  * result `[root-id, token-result, ? devices]`.
  */
 export const INVITE_RENEW_DESCRIBE: { [key: string]: Value } = {
-	desc: "renews the caller's token of an invitation in the last third of its validity (EL17)",
+	desc: "renews the caller's token of an invitation in the last third of its validity",
 	args: { t: "tuple", elems: [{ t: "bytes", opt: true, desc: "token-ref" }] },
 	result: { t: "tuple", elems: [{ t: "bytes", desc: "root-id" }, { t: "array", desc: "token-result" }, { t: "array", items: { t: "bytes" }, opt: true, desc: "devices" }] },
 };
