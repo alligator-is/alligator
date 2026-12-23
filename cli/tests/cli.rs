@@ -1157,6 +1157,79 @@ fn run_node_engine_with_a_module() {
     }
 }
 
+/// An engine program for `--program`: what it writes before and after its start line goes
+/// through, and the start text names it (PLANUNG BA5, BA9).
+#[test]
+fn run_forwards_the_engine_output() {
+    if !node_available() {
+        eprintln!("note: node is not on PATH; skipping the engine output");
+        return;
+    }
+    let d = temp_dir("alligator-run-out");
+    let dir = d.0.as_path();
+    test_node(dir);
+    let start = r#"{"peer":"bfake","addresses":["127.0.0.1:1"],"webSockets":[],"local":null,"discovery":[],"methods":2}"#;
+    std::fs::write(
+        dir.join("engine.mjs"),
+        format!(
+            "console.log('before');\nconsole.log('{start}');\nconsole.log('after');\nsetTimeout(() => console.log('later'), 200);\n"
+        ),
+    )
+    .unwrap();
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "run",
+            "n/node.json",
+            "--engine",
+            "node",
+            "--program",
+            "engine.mjs",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    let lines: Vec<&str> = r.out.lines().map(|l| l.trim_end()).collect();
+    assert_eq!(
+        lines,
+        [
+            "before",
+            "node running: bfake",
+            "  listening    127.0.0.1:1",
+            "after",
+            "later"
+        ],
+        "{}",
+        r.out
+    );
+    assert!(
+        r.err
+            .contains("functions and streams from engine.mjs: 2; stop with Ctrl+C"),
+        "{}",
+        r.err
+    );
+    // without a start line: its output still shows, then the exit code
+    std::fs::write(
+        dir.join("silent.mjs"),
+        "console.log('only this');\nprocess.exit(3);\n",
+    )
+    .unwrap();
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            "run",
+            "n/node.json",
+            "--engine",
+            "node",
+            "--program",
+            "silent.mjs",
+        ],
+    );
+    assert_eq!((r.code, r.out.trim()), (1, "only this"), "{}", r.err);
+    assert_eq!(r.last_err(), "error: node ended with code 3", "{}", r.err);
+}
+
 /// `node init` in `<dir>/<name>` with `"load": true`, only 127.0.0.1, no mDNS; a module
 /// whose `who` answers the name.
 fn balance_node(dir: &Path, name: &str) {

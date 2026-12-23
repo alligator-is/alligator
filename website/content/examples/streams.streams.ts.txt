@@ -20,7 +20,7 @@ export const methods: ServiceMethod[] = [
 		kind: KIND.notify,
 		describe: { desc: "writes a line on the node", args: { t: "tuple", elems: [str] } },
 		handler: (c) => {
-			console.error(`log: ${c.args[0]}`)
+			console.log(`log: ${c.args[0]}`)
 			return null
 		},
 	},
@@ -38,7 +38,7 @@ export const methods: ServiceMethod[] = [
 		stream: async (c, _input, output, signal) => {
 			const n = c.args[0] as number
 			const ms = (c.args[1] as number | undefined) ?? 0
-			signal.addEventListener("abort", () => console.error(`count: cancelled by the caller`))
+			signal.addEventListener("abort", () => console.log(`count: cancelled by the caller`))
 			for (let i = 1; i <= n; i++) {
 				await output(i)
 				if (ms > 0) await sleep(ms)

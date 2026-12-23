@@ -20,7 +20,7 @@ use crate::args::{Args, duration_ms, flag, one};
 use crate::i18n::{Fail, R, fail, msg, text};
 use crate::node_access::{groups, revocations, roots, tokens};
 use crate::node_balance::balance_cmd;
-use crate::node_stream::{Via, kind_of, run_method, stream_input};
+use crate::node_stream::{Via, kind_of, run_method, stream_input, until_ctrl_c};
 use crate::node_target::{
     DEFAULT_NODE, DEFAULT_TARGET, identity_seed, target_from_args, target_json,
 };
@@ -497,9 +497,12 @@ fn call_cmd(a: &Args, io: &mut Io) -> R<()> {
     // protocol methods are not in the manifest: by their fixed ID (SPEC 7.3, PLANUNG BA4)
     if let Some(id) = protocol_method(&m) {
         return with_node(a, io, async |c, _, io| {
-            let v = alligator::rpc::invoke(c, id, args)
-                .await
-                .map_err(|e| call_failed(&m, e))?;
+            let v = until_ctrl_c(&m, async {
+                alligator::rpc::invoke(c, id, args)
+                    .await
+                    .map_err(|e| call_failed(&m, e))
+            })
+            .await?;
             io.out(&show(&v));
             Ok(())
         });
@@ -508,7 +511,7 @@ fn call_cmd(a: &Args, io: &mut Io) -> R<()> {
     let out = one(a, "out")?;
     with_node(a, io, async |c, _, io| {
         let kind = kind_of(std::slice::from_ref(c), &m).await;
-        run_method(io, Via::Conn(c), &m, kind, args, input, out).await
+        until_ctrl_c(&m, run_method(io, Via::Conn(c), &m, kind, args, input, out)).await
     })
 }
 

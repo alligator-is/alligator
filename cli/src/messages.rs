@@ -275,6 +275,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "{m}: {code}{tail} – too many calls at once at the node; try again shortly",
     ),
     (
+        "callCancelled",
+        "{method}: abgebrochen mit Strg+C (CANCEL 499 gesendet)",
+        "{method}: canceled with Ctrl+C (CANCEL 499 sent)",
+    ),
+    (
         "code499",
         "{m}: {code}{tail} – abgebrochen",
         "{m}: {code}{tail} – canceled",
@@ -543,9 +548,20 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "  discovery    {what}",
     ),
     (
-        "runMethods",
-        "{n} eigene Funktionen und Streams aus Modulen; beenden mit Strg+C",
-        "{n} own functions and streams from modules; stop with Ctrl+C",
+        "runModules",
+        "Funktionen und Streams aus Modulen: {n}; beenden mit Strg+C",
+        "functions and streams from modules: {n}; stop with Ctrl+C",
+    ),
+    (
+        "runProgram",
+        "Funktionen und Streams aus {program}: {n}; beenden mit Strg+C",
+        "functions and streams from {program}: {n}; stop with Ctrl+C",
+    ),
+    ("runStop", "beenden mit Strg+C", "stop with Ctrl+C"),
+    (
+        "engineNoStart",
+        "{program} hat nach {s} s noch keine Startzeile geschrieben. Eine Engine gibt eine JSON-Zeile mit \"peer\" und \"addresses\" auf der Standardausgabe aus, sobald ihr Knoten läuft (wie alligator-node); bis dahin erscheint hier nur ihre übrige Ausgabe. Beenden mit Strg+C",
+        "{program} has not written a start line after {s} s. An engine prints one JSON line with \"peer\" and \"addresses\" on stdout once its node runs (like alligator-node); until then only its other output appears here. Stop with Ctrl+C",
     ),
     ("stopped", "Knoten beendet", "node stopped"),
     (

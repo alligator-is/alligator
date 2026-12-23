@@ -11,7 +11,7 @@ use crate::Io;
 use crate::args::{Args, flag, many, one};
 use crate::i18n::{R, fail, msg, text};
 use crate::node::{CLOSE_WAIT, block_on, call_failed, parse_value, show};
-use crate::node_stream::{Via, kind_of, run_method, stream_input};
+use crate::node_stream::{Via, kind_of, run_method, stream_input, until_ctrl_c};
 use crate::node_target::{
     Target, local_target, network_target, open_with, target, target_from_json,
 };
@@ -261,7 +261,7 @@ pub(crate) fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R
             trust_groups_from: roots.narrow.clone(),
             ..Default::default()
         });
-        let r = async {
+        let r = until_ctrl_c(m, async {
             if flag(a, "candidates") {
                 let kind = kind_of(&conns, m).await;
                 let (ranked, excluded, _) = balancer_candidates(&b, m, kind, needs.as_ref())
@@ -293,7 +293,7 @@ pub(crate) fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R
                 io.out(&show(&v));
             }
             Ok(())
-        }
+        })
         .await;
         close_balancer(&b).await;
         for c in &conns {

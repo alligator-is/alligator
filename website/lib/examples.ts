@@ -63,13 +63,14 @@ const ROOT_AND_NODE_OUT = lines(
 )
 const TS_PROJECT = (dir: string) =>
 	lines(`mkdir ${dir}`, `cd ${dir}`, "npm init -y", "npm pkg set type=module", "npm install /path/to/alligator/js   # after the first release: npm install alligator")
-const RUNNING = (own: number, ...extra: string[]) =>
+/** What `alligator run` prints; `own`: the functions and streams from modules, none without. */
+const RUNNING = (own?: number, ...extra: string[]) =>
 	lines(
 		"node running: <peer-id>",
 		"  listening    127.0.0.1:4100",
 		...extra,
 		"  local        \\\\.\\pipe\\alligator-<peer-id>",
-		`${own} own functions and streams from modules; stop with Ctrl+C`,
+		own === undefined ? "stop with Ctrl+C" : `functions and streams from modules: ${own}; stop with Ctrl+C`,
 	)
 const ADDER_CALLS: Step = {
 	code: [{ terminal: 2, text: lines("alligator node call add 2 3 --node node.json", "alligator node call div 7 2 --node node.json") }],
@@ -127,7 +128,7 @@ export const EXAMPLES: Example[] = [
 				],
 				output: "config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/127.0.0.1/tcp/4100",
 			},
-			{ code: [{ terminal: 1, text: "alligator run node.json" }], output: RUNNING(0) },
+			{ code: [{ terminal: 1, text: "alligator run node.json" }], output: RUNNING() },
 			{
 				code: [{ terminal: 2, text: lines("cd first-node", "alligator node status --node node.json", "alligator node methods --node node.json") }],
 				output: lines(
@@ -349,7 +350,7 @@ export const EXAMPLES: Example[] = [
 				],
 				output: lines('"ALLIGATOR"', '"CORE"', '"V2"', "3"),
 			},
-			{ code: [{ terminal: 2, text: "alligator node call count 100 500 --node node.json" }], output: lines("1", "2", "3", "^C") },
+			{ code: [{ terminal: 2, text: "alligator node call count 100 500 --node node.json" }], output: lines("1", "2", "3", "^C", "error: count: canceled with Ctrl+C (CANCEL 499 sent)") },
 			{
 				code: [{ terminal: 2, text: lines("alligator node call slow 500 --node node.json", "alligator node call slow 5000 --node node.json") }],
 				output: lines('"done"', "error: slow: 504"),

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.104)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.105)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2253,6 +2253,12 @@ Knoten: `alligator run [node.json] [--engine rust|node|go] [--program datei]
 oder einem eigenen Programm, das die Bibliothek nutzt. Jede Engine meldet sich mit
 einer JSON-Zeile auf stdout (`peer`, `addresses`, `webSockets`, `local`, `discovery`,
 `methods`; `webSockets` seit 0.90: die URLs der WebSocket-Listener nach 3.1).
+Alle übrigen Zeilen der Engine, vor und nach der Start-Zeile, gibt `alligator run`
+unverändert weiter (seit 0.105; vorher ging die Standardausgabe nach der Start-Zeile
+verloren). Ohne Start-Zeile nach 15 s sagt der Befehl, worauf er wartet, und wartet
+weiter. Der Starttext nennt die Herkunft der eigenen Methoden (Module oder das
+Programm). Strg+C beendet die Engine sauber (sie bekommt es selbst) und der Befehl
+meldet „Knoten beendet“; ein zweites Strg+C beendet sie sofort.
 `alligator ui` startet die Desktop-App (`alligator-ui` neben dem Befehl, Tauri, seit 0.55);
 sie kann seit 0.57 auch signieren (Root-Datei, Tokens, Widerrufe, Tickets mit QR-Code)
 und seit 0.58 Knoten starten wie `alligator run` (dieselben Engines und dieselbe
@@ -2298,6 +2304,9 @@ node …`, informativ):
   feste ID (7.3). Die Tabelle von `--candidates` hat ausgerichtete Spalten und gekürzte
   Peer-IDs (6 Zeichen … 6 Zeichen, wie die App). Beschreibungen eingebauter Methoden
   (`desc` in `$describe`) nennen keine Nummern aus PLANUNG.
+- **Abbrechen** (seit 0.105): Strg+C während `node call` (auch mit `--balance`) bricht den
+  Aufruf mit CANCEL ab (ERROR 499, 6.1), schließt die Verbindung geordnet und meldet
+  das; ein zweites Strg+C beendet den Befehl sofort.
 - Ein still gescheiterter Handshake (9.3) sieht für das Werkzeug gleich aus, ob die
   Peer-ID oder der App-Key falsch ist oder eine Grenze griff. Ein Werkzeug SOLL ihn
   darum wenige Male mit wachsender Pause wiederholen (z. B. 250, 500, 1000 ms) und dann
@@ -5168,6 +5177,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.104 → 0.105 (Engines und Abbruch im Befehl, PLANUNG BA5, BA6, BA9)
+
+- **11**: `alligator run` gibt alle Zeilen der Engine außer der Start-Zeile weiter, auch
+  `console.log` aus Modulen; ohne Start-Zeile nach 15 s ein Hinweis; Starttext je Herkunft
+  (eingebauter Knoten, Module, Programm); Strg+C meldet „Knoten beendet“, ein zweites
+  Strg+C beendet die Engine sofort.
+- **11**: Strg+C bei `node call` sendet CANCEL (499) und beendet geordnet; ein zweites
+  beendet sofort.
 
 ### 0.103 → 0.104 (Lastmeldung ohne die eigenen Abfragen, PLANUNG BA7)
 

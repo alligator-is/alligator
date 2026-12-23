@@ -527,3 +527,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Lastmeldung (BA7): `open` in `node.load.*` zählt nur noch laufende Aufrufe der Anwendung,
   nicht mehr die Lastabfrage selbst, offene Beobachtungen oder Holds. Ein meldender Knoten fällt
   in der Lastverteilung nicht mehr hinter Knoten ohne Meldung. SPEC 0.104.
+- Engines und Abbruch im Befehl (BA5, BA6, BA9): `alligator run` gibt die Ausgabe der Engine
+  weiter, auch `console.log` aus Modulen, sagt nach 15 s ohne Start-Zeile, worauf es wartet,
+  nennt im Starttext die Herkunft der Methoden und meldet „Knoten beendet“ bei Strg+C.
+  Strg+C bei `node call` sendet CANCEL (499); ein zweites beendet sofort. SPEC 0.105.

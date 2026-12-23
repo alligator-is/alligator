@@ -329,7 +329,7 @@ export const de: Dict = {
 					{ title: "Projekt, Root und Knoten anlegen", text: "Wie bei den Methoden in TypeScript." },
 					{
 						title: "Je eine Methode jeder Art schreiben",
-						text: "`kind` sagt, was fließt: ein Aufruf (Standard), Notify (keine Antwort), Source (der Knoten sendet Items), Sink (der Aufrufer sendet Items) oder Duplex (beide). `slow` hat eine Frist: `timeoutS: 2`. Das Modul schreibt mit `console.error`; das erscheint im Terminal des Knotens.",
+						text: "`kind` sagt, was fließt: ein Aufruf (Standard), Notify (keine Antwort), Source (der Knoten sendet Items), Sink (der Aufrufer sendet Items) oder Duplex (beide). `slow` hat eine Frist: `timeoutS: 2`. Das Modul schreibt mit `console.log`; das erscheint im Terminal des Knotens.",
 					},
 					{ title: "Den Knoten starten", text: "" },
 					{
@@ -344,7 +344,7 @@ export const de: Dict = {
 					{ title: "Duplex", text: "Beide senden: Jeder Text geht hinein, kommt in Großbuchstaben zurück, und das Ergebnis zählt sie." },
 					{
 						title: "Abbrechen",
-						text: "Starte eine langsame Source (500 ms zwischen den Items) und drücke Strg+C in Terminal 2. Der Knoten beendet den Handler; Terminal 1 zeigt `count: cancelled by the caller`.",
+						text: "Starte eine langsame Source (500 ms zwischen den Items) und drücke Strg+C in Terminal 2. Der Befehl sendet CANCEL (499), der Knoten beendet den Handler; Terminal 1 zeigt `count: cancelled by the caller`.",
 					},
 					{
 						title: "Zeitlimit",

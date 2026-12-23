@@ -331,7 +331,7 @@ export const es: Dict = {
 					{ title: "Crear un proyecto, un root y un nodo", text: "Como en los métodos en TypeScript." },
 					{
 						title: "Escribir un método de cada tipo",
-						text: "`kind` dice qué fluye: una llamada (por defecto), notify (sin respuesta), source (el nodo envía elementos), sink (quien llama envía elementos) o duplex (ambos). `slow` tiene un plazo: `timeoutS: 2`. El módulo escribe con `console.error`, que aparece en el terminal del nodo.",
+						text: "`kind` dice qué fluye: una llamada (por defecto), notify (sin respuesta), source (el nodo envía elementos), sink (quien llama envía elementos) o duplex (ambos). `slow` tiene un plazo: `timeoutS: 2`. El módulo escribe con `console.log`, que aparece en el terminal del nodo.",
 					},
 					{ title: "Arrancar el nodo", text: "" },
 					{
@@ -346,7 +346,7 @@ export const es: Dict = {
 					{ title: "Duplex", text: "Ambos envían: cada texto entra, vuelve en mayúsculas, y el resultado los cuenta." },
 					{
 						title: "Cancelar",
-						text: "Arranca una source lenta (500 ms entre elementos) y pulsa Ctrl+C en el terminal 2. El nodo detiene el handler; el terminal 1 muestra `count: cancelled by the caller`.",
+						text: "Arranca una source lenta (500 ms entre elementos) y pulsa Ctrl+C en el terminal 2. El comando envía CANCEL (499), el nodo detiene el handler; el terminal 1 muestra `count: cancelled by the caller`.",
 					},
 					{
 						title: "Tiempo límite",
