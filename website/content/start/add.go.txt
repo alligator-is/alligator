@@ -1,0 +1,12 @@
+		{
+			Name: "greeter.add",
+			ID:   10,
+			Describe: object{
+				"desc":   "adds two numbers",
+				"args":   object{"t": "tuple", "elems": []any{object{"t": "uint"}, object{"t": "uint"}}},
+				"result": object{"t": "uint"},
+			},
+			Handler: func(_ context.Context, r alligator.Request) (any, error) {
+				return r.Args[0].(uint64) + r.Args[1].(uint64), nil
+			},
+		},

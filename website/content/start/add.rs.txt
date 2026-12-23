@@ -1,0 +1,13 @@
+        ServiceMethod {
+            name: "greeter.add".into(),
+            id: 10,
+            describe: Some(json_to_value(&json!({
+                "desc": "adds two numbers",
+                "args": {"t": "tuple", "elems": [{"t": "uint"}, {"t": "uint"}]},
+                "result": {"t": "uint"}
+            }))),
+            handler: handler(async |c: Call| match (&c.args[0], &c.args[1]) {
+                (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a + b)),
+                _ => Err(call_error(1000, Some("numbers only"))),
+            }),
+        },

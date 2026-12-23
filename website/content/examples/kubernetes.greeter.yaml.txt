@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: greeter
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: greeter }
+  template:
+    metadata:
+      labels: { app: greeter }
+    spec:
+      securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
+      # The node writes into its folder, but a secret is read-only: copy it first.
+      initContainers:
+        - name: settings
+          image: greeter:1
+          command: ["sh", "-c", "cp /settings/* /node/ && chmod 600 /node/node.seed"]
+          volumeMounts:
+            - { name: settings, mountPath: /settings }
+            - { name: node, mountPath: /node }
+      containers:
+        - name: greeter
+          image: greeter:1
+          ports:
+            - containerPort: 4100
+          readinessProbe:
+            tcpSocket: { port: 4100 }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+          # Kubernetes may still send calls for a moment: wait before stopping.
+          lifecycle:
+            preStop:
+              sleep: { seconds: 8 }
+          volumeMounts:
+            - { name: node, mountPath: /node }
+      volumes:
+        - name: settings
+          secret: { secretName: greeter }
+        - name: node
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: greeter
+spec:
+  type: LoadBalancer
+  selector: { app: greeter }
+  ports:
+    - port: 4100

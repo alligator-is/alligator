@@ -1,0 +1,10 @@
+	{
+		name: "greeter.add",
+		id: 10,
+		describe: {
+			desc: "adds two numbers",
+			args: { t: "tuple", elems: [{ t: "uint" }, { t: "uint" }] },
+			result: { t: "uint" },
+		},
+		handler: (c) => Number(c.args[0]) + Number(c.args[1]),
+	},

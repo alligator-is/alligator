@@ -494,6 +494,150 @@ export const EXAMPLES: Example[] = [
 		files: [],
 	},
 	{
+		slug: "docker",
+		needs: ["cli"],
+		steps: [
+			{
+				code: [{ terminal: 1, text: lines("cd my-stack", "alligator new network prod") }],
+				output: lines("root created (profile pq): …/.alligator/my-stack-prod.root", "Network prod created (appKey my-stack-prod): networks/prod", "services in it: greeter"),
+			},
+			{ code: [{ terminal: 1, text: "docker build -t greeter services/greeter" }] },
+			{
+				code: [
+					{
+						terminal: 1,
+						text: lines("docker run -d --name greeter -p 4100:4100 -v ./networks/prod/greeter:/node greeter", "docker logs greeter"),
+					},
+				],
+				output: lines("New key created, this node has a new peer ID.", "Node <peer-id> is running. Stop it with Ctrl+C.", "Listening on 0.0.0.0:4100"),
+			},
+			{
+				code: [{ terminal: 2, text: lines("mkdir caller", "cd caller", "alligator node whoami") }],
+				output: lines("identity created: …/caller/admin.seed (never check it in)", "<caller-peer-id>"),
+			},
+			{
+				code: [
+					{
+						terminal: 1,
+						text: "alligator token issue <caller-peer-id> --prefix greeter. --file $HOME/.alligator/my-stack-prod.root --out greeter.token",
+					},
+				],
+				output: lines("token for <caller-peer-id>, valid until …, 316 bytes + seal", "written: greeter.token"),
+			},
+			{
+				code: [
+					{
+						terminal: 2,
+						text: "alligator node connect <peer-id> --addr 127.0.0.1:4100 --token greeter.token --app-key my-stack-prod",
+					},
+				],
+				output: lines(
+					"connected (network), target saved: …/caller/admin.target.json",
+					"You may not read the state of the node (admin.status). “node methods” shows its methods, “node call” calls them.",
+				),
+			},
+			{
+				code: [
+					{
+						file: "compose.yaml",
+						text: lines(
+							"services:",
+							"  greeter:",
+							"    build: services/greeter",
+							'    ports: ["4100:4100"]',
+							'    volumes: ["./networks/prod/greeter:/node"]',
+							"    restart: unless-stopped",
+						),
+					},
+					{ terminal: 1, text: lines("docker rm -f greeter", "docker compose up -d --build") },
+				],
+			},
+			{},
+		],
+		test: [
+			{ code: [{ terminal: 2, text: lines("alligator node call greeter.hello Anna", "alligator node call admin.status") }], output: lines('"Hello, Anna!"', "error: admin.status: 403 – not allowed: none of your tokens grants this method") },
+			{
+				code: [{ terminal: 1, text: lines("docker compose restart", "docker compose logs --tail 2") }],
+				output: lines("greeter-1  | Node <peer-id> is running. Stop it with Ctrl+C.", "greeter-1  | Listening on 0.0.0.0:4100"),
+			},
+			{ code: [{ terminal: 1, text: "docker compose down" }] },
+		],
+		spec: ["8.10", "11.4"],
+		files: ["cli/templates/go/Dockerfile", "cli/templates/rust/Dockerfile"],
+	},
+	{
+		slug: "kubernetes",
+		needs: ["cli"],
+		steps: [
+			{
+				code: [
+					{
+						file: "networks/prod/greeter/node.json",
+						text: lines("{", "  …", '  "access": "access.datalog",', '  "limits": { "connectionsPerIp": 1024, "keyFetchesPerIp": 1000, "handshakeRate": 200 },', "  …", "}"),
+					},
+				],
+			},
+			{ code: [{ terminal: 1, text: lines("cd my-stack", "docker build -t greeter:1 services/greeter") }] },
+			{ code: [{ terminal: 1, text: "kubectl create secret generic greeter --from-file=networks/prod/greeter" }], output: "secret/greeter created" },
+			{ code: [{ file: "greeter.yaml", text: exampleFile("kubernetes", "greeter.yaml") }] },
+			{
+				code: [{ terminal: 1, text: lines("kubectl apply -f greeter.yaml", "kubectl rollout status deployment/greeter", "kubectl get service greeter") }],
+				output: lines(
+					"deployment.apps/greeter created",
+					"service/greeter created",
+					'deployment "greeter" successfully rolled out',
+					"NAME      TYPE           CLUSTER-IP     EXTERNAL-IP   PORT(S)          AGE",
+					"greeter   LoadBalancer   10.96.254.76   203.0.113.7   4100:30550/TCP   4s",
+				),
+			},
+			{
+				code: [
+					{ file: "autoscale.yaml", text: exampleFile("kubernetes", "autoscale.yaml") },
+					{ terminal: 1, text: "kubectl apply -f autoscale.yaml" },
+				],
+				output: "horizontalpodautoscaler.autoscaling/greeter created",
+			},
+			{
+				code: [
+					{
+						terminal: 1,
+						text: lines("docker build -t greeter:2 services/greeter", "kubectl set image deployment/greeter greeter=greeter:2 settings=greeter:2"),
+					},
+				],
+				output: "deployment.apps/greeter image updated",
+			},
+			{},
+		],
+		test: [
+			{
+				code: [
+					{
+						terminal: 2,
+						text: lines(
+							"cd caller",
+							"alligator node connect <peer-id> --addr 203.0.113.7:4100 --token greeter.token --app-key my-stack-prod",
+							"alligator node call greeter.hello Anna",
+						),
+					},
+				],
+				output: '"Hello, Anna!"',
+			},
+			{
+				code: [{ terminal: 1, text: lines("kubectl scale deployment greeter --replicas 4", "kubectl get pods") }],
+				output: lines(
+					"NAME                       READY   STATUS    RESTARTS   AGE",
+					"greeter-5ffc5697cc-9vss2   1/1     Running   0          9s",
+					"greeter-5ffc5697cc-jjrl5   1/1     Running   0          2m",
+					"greeter-5ffc5697cc-sxzwd   1/1     Running   0          9s",
+					"greeter-5ffc5697cc-tqvw5   1/1     Running   0          2m",
+				),
+			},
+			{ code: [{ terminal: 1, text: lines("kubectl delete -f autoscale.yaml -f greeter.yaml", "kubectl delete secret greeter") }] },
+		],
+		spec: ["9.2", "11.4", "13.5"],
+		files: ["cli/templates/go/Dockerfile"],
+	},
+	{
 		slug: "load-balancing",
 		needs: ["cli", "ts"],
 		steps: [

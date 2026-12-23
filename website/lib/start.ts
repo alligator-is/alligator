@@ -1,85 +1,81 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { BEFORE_RELEASE } from "./examples"
 
 /**
- * The page "Get started" in five steps: install, create a network and a node, start it from a
- * project in TypeScript, Go or Rust, try it with the command `alligator` or the app, add a second
- * node. Every command and output here was run against the code of the repository. Code stays
- * English in every language.
+ * The page "Get started": install, create a project with one service, run it, call it, add a method,
+ * test it. The code is what `alligator new service` writes (`cli/templates/`), so page and command
+ * cannot differ; the added method is in `content/start/`. Every command and output here was run
+ * against the code of the repository. Code stays English in every language.
  */
-export type Project = {
+export type ServiceCode = {
 	id: "ts" | "go" | "rust"
 	name: string
-	/** Commands in the folder hello that make it a project of this language. */
-	setup: string
-	/** The one file of the project (`content/start/`). */
+	create: string
+	/** The file with the methods, relative to the project, and its text. */
 	file: string
 	code: string
-	run: string
-	/** The same program for the second node of step 5. */
-	runSecond: string
-	/** The tutorial of this language in the examples. */
-	example: string
+	/** The method to add, for the end of the list in that file. */
+	add: string
+	test: string
 	/** The full example with all five call kinds, in the repository. */
 	streams: string
 }
 
-const read = (name: string) => readFileSync(join(process.cwd(), "content", "start", name), "utf8")
+const SERVICE = "greeter"
 
-export function projects(): Project[] {
+const template = (path: string) => readFileSync(join(process.cwd(), "..", "cli", "templates", path), "utf8").replaceAll("my-service", SERVICE)
+const added = (name: string) => readFileSync(join(process.cwd(), "content", "start", name), "utf8")
+
+export function services(): ServiceCode[] {
+	const of = (id: ServiceCode["id"], name: string, file: string, add: string, test: string, streams: string): ServiceCode => ({
+		id,
+		name,
+		create: `alligator new service ${SERVICE} --lang ${id}`,
+		file: `services/${SERVICE}/${file}`,
+		code: template(`${id}/${file}`),
+		add: added(add),
+		test: [`cd services/${SERVICE}`, test].join("\n"),
+		streams,
+	})
 	return [
-		{
-			id: "ts",
-			name: "TypeScript",
-			setup: ["npm init -y", "npm pkg set type=module", "npm install alligator"].join("\n"),
-			file: "main.ts",
-			code: read("main.ts.txt"),
-			run: "node main.ts",
-			runSecond: "node main.ts second/node.json",
-			example: "methods-typescript",
-			streams: "js/examples/streams.ts",
-		},
-		{
-			id: "go",
-			name: "Go",
-			setup: ["go mod init example.com/hello", "go get alligator.is/go"].join("\n"),
-			file: "main.go",
-			code: read("main.go.txt"),
-			run: "go run .",
-			runSecond: "go run . second/node.json",
-			example: "methods-go",
-			streams: "go/examples/streams/main.go",
-		},
-		{
-			id: "rust",
-			name: "Rust",
-			setup: ["cargo init", "cargo add alligator-is serde_json", "cargo add tokio --features macros,rt-multi-thread,signal"].join("\n"),
-			file: "src/main.rs",
-			code: read("main.rs.txt"),
-			run: "cargo run",
-			runSecond: "cargo run -- second/node.json",
-			example: "methods-rust",
-			streams: "rust/examples/streams.rs",
-		},
+		of("ts", "TypeScript", "methods.ts", "add.ts.txt", "npm test", "js/examples/streams.ts"),
+		of("go", "Go", "methods.go", "add.go.txt", "go test", "go/examples/streams/main.go"),
+		of("rust", "Rust", "src/methods.rs", "add.rs.txt", "cargo test", "rust/examples/streams.rs"),
 	]
 }
+
+/** TypeScript before the first release: the library from the repository (PLANUNG PN1, `RELEASED`). */
+export const TS_BEFORE_RELEASE = [BEFORE_RELEASE.ts, "", "# then, in the project:", `alligator new service ${SERVICE} --lang ts --lib /path/to/alligator`].join("\n")
 
 /** Commands and outputs of the steps that are the same in every language. */
 export const STEPS = {
 	cli: "cargo install alligator-is-cli",
-	init: [
-		"mkdir hello && cd hello",
-		"alligator root init --file my-net.root",
-		"alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --root my-net.root.id",
+	cliBefore: BEFORE_RELEASE.cli!,
+	project: ["alligator new project my-stack", "cd my-stack"].join("\n"),
+	tree: [
+		"my-stack/",
+		"  services/",
+		"    greeter/              your code, tests and a Dockerfile",
+		"  networks/",
+		"    dev/                  the network on this computer",
+		"      greeter/",
+		"        node.json         settings of the service, e.g. its port",
+		"        access.datalog    who may call what",
 	].join("\n"),
-	started: "Node bqgamaa… is running. Stop it with Ctrl+C.",
-	methods: "alligator node methods",
-	methodsOutput: ["…", "count                  source  counts from 1 to n", "hello                  call    greets", "…"].join("\n"),
-	call: ["alligator node call hello world", "alligator node call count 3"].join("\n"),
-	callOutput: ['"Hello, world!"', "1", "2", "3", '"3 counted"'].join("\n"),
-	second: "alligator node init --dir second --app-key my-net --listen /ip4/127.0.0.1/tcp/4101 --root my-net.root.id",
-	balance: [
-		"alligator node call hello world --balance --node node.json --node second/node.json",
-		"alligator node call hello world --balance --node node.json --node second/node.json --candidates",
+	run: "alligator dev",
+	running: [
+		"greeter | building …",
+		"greeter | New key created, this node has a new peer ID.",
+		"greeter | Node bqgamaa… is running. Stop it with Ctrl+C.",
+		"greeter | Listening on 127.0.0.1:4100",
 	].join("\n"),
+	call: ["alligator node call greeter.hello Anna --node networks/dev/greeter", "alligator node call greeter.count 3 --node networks/dev/greeter"].join("\n"),
+	callOutput: ['"Hello, Anna!"', "1", "2", "3", '"3 counted"'].join("\n"),
+	connect: ["alligator node connect networks/dev/greeter", "alligator node call greeter.count 3"].join("\n"),
+	wrong: "alligator node call greeter.count x --node networks/dev/greeter",
+	wrongOutput: "error: greeter.count: 400 args[0]: type",
+	restarted: ["greeter | changed, building again …", "greeter | Node bqgamaa… is running. Stop it with Ctrl+C."].join("\n"),
+	callAdded: "alligator node call greeter.add 2 3 --node networks/dev/greeter",
+	callAddedOutput: "5",
 }

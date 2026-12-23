@@ -93,14 +93,14 @@ indented lines in it become code, and "SPEC 6.2" links to that section.
 
 ## Get started
 
-`/<lang>/start/` is for developers, in five steps: install the command `alligator`, create a
-root and a node with it, a project per library that starts the node from `node.json`
-(`runNode`) with a method `hello` and a stream `count`, trying it with `alligator node call` or
-the app, and a second node with `--balance`. The project files are `content/start/main.ts.txt`,
-`main.go.txt` and `main.rs.txt`; commands and outputs are in `lib/start.ts`, the app's labels in
-the texts come from `ui/src/texts/<lang>.ts`. Before changing them, run the whole flow against
-the code: a project in a scratch folder that takes the library from the repository (npm with a
-path, Go with `replace`, Cargo with `--path`), and `alligator` built from `cli/`.
+`/<lang>/start/` is for developers, in seven steps: install the command `alligator`, create a
+project and a service (`alligator new`), start it with `alligator dev`, call it with
+`alligator node call` or the app, add a method, test, and where to go next. The code of the
+service is read from `cli/templates/`, so the page shows what the command writes; the added
+method is in `content/start/add.*.txt`. Commands and outputs are in `lib/start.ts`, the app's
+labels in the texts come from `ui/src/texts/<lang>.ts`. Before changing them, run the whole flow
+against the code in a scratch folder, with `alligator` built from `cli/` (TypeScript with
+`--lib <repository>` until the first release).
 
 ## Desktop app
 
