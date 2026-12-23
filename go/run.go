@@ -43,7 +43,9 @@ type RunOptions struct {
 	// PeerRelayed, PeerClosing, PeerIdle. Calls come one at a time.
 	OnPeer func(peer PeerID, state string)
 	// Now is the clock of the connection manager (PLANUNG VM20): waiting times, limits per
-	// IP, quiet time of mDNS; nil = time.Now.
+	// IP, quiet time of mDNS, hold-off of the network watch, times of records; nil = time.Now.
+	// Waiting times and limits compare by the monotonic reading of time.Now (Sub, Before), so
+	// setting the system clock back stretches nothing; records take the wall clock (CI13).
 	Now func() time.Time
 	// Random returns random numbers in [0, 1) for the connection manager (VM20), e.g. for the
 	// ±20 % of the waiting times; nil = math/rand.

@@ -83,7 +83,8 @@ type manager struct {
 	// waiting time per peer after a failed setup (VM8); locked after mu and the pool's
 	bmu     sync.Mutex
 	backoff map[PeerID]*backoffEntry
-	// clock and random of the waiting times (VM20)
+	// clock and random of the waiting times (VM20); time.Now compares by its monotonic
+	// reading (CI13)
 	now    func() time.Time
 	random func() float64
 	// seqOf: seq of the peer's record in the address book, if any (a newer one lifts the
@@ -179,8 +180,20 @@ func failed(m *manager, peer PeerID, hints [][]byte) {
 	}
 	delay := BackoffDelay(b.failures, m.random)
 	b.until = m.now().Add(delay)
-	// report idle once the waiting time is over; a kept peer then sets up again (VM9)
-	b.timer = time.AfterFunc(delay+time.Millisecond, func() { report(m, peer) })
+	// report idle once the waiting time is over; a kept peer then sets up again (VM9). A timer
+	// that comes before it by the clock (set back, an injected clock; CI13) waits for the rest.
+	var fire func()
+	fire = func() {
+		m.bmu.Lock()
+		if left := b.until.Sub(m.now()); left > 0 && m.backoff[peer] == b {
+			b.timer = time.AfterFunc(left+time.Millisecond, fire)
+			m.bmu.Unlock()
+			return
+		}
+		m.bmu.Unlock()
+		report(m, peer)
+	}
+	b.timer = time.AfterFunc(delay+time.Millisecond, fire)
 	m.backoff[peer] = b
 }
 
