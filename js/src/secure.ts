@@ -8,7 +8,7 @@
  */
 import type { Socket } from "node:net";
 import { concatBytes } from "./bytes.ts";
-import { isAlligatorError, alligatorError } from "./errors.ts";
+import { isAlligatorError, alligatorError, RELAY_ERROR } from "./errors.ts";
 import { appliedLevel, decodeHello, encodeHello, metadataLevel, SUPPORTED_METADATA_LEVEL, type Hello } from "./hello.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
 import { kemRandom, pqFinishInitiator, pqHelloI, STATIC_KEY_FETCHED, STATIC_KEY_HASH, STATIC_KEY_WANTED, type PqInitiator } from "./pq.ts";
@@ -280,6 +280,15 @@ export async function connectHelloOnceVia(dial: Dial, cfg: HandshakeConfig, loca
 export type Attempt = (signal: AbortSignal) => Promise<SecureConn>;
 
 /**
+ * Of two failed attempts the error that explains more: a wrong peer ID, then what a relay said
+ * (PLANUNG RF6), then an address that did not answer; of equal ones the later.
+ */
+export function tellingError(before: unknown, e: unknown): unknown {
+	const says = (x: unknown) => (isAlligatorError(x, STATIC_KEY_HASH) ? 2 : isAlligatorError(x, RELAY_ERROR) ? 1 : 0);
+	return says(e) >= says(before) ? e : before;
+}
+
+/**
  * Happy Eyeballs (SPEC 2) over attempts in their order: attempt i starts `delayMs` after
  * attempt i−1 or immediately when all running ones have failed. The first complete handshake
  * wins; the remaining attempts are aborted immediately, later winners closed. `signal` aborts
@@ -313,8 +322,7 @@ export function raceAttempts(targets: Attempt[], delayMs: number, signal?: Abort
 				},
 				(e: unknown) => {
 					running--;
-					// a wrong peer ID explains more than an address that did not answer
-					if (!isAlligatorError(lastErr, STATIC_KEY_HASH)) lastErr = e;
+					lastErr = tellingError(lastErr, e);
 					if (done) return;
 					if (next < targets.length) start();
 					else if (running === 0) {

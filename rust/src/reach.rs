@@ -150,12 +150,7 @@ pub async fn observed_addrs(helpers: &[RpcConn]) -> Vec<Option<Vec<u8>>> {
     let mut out = Vec::new();
     for h in helpers {
         out.push(
-            match tokio::time::timeout(
-                REACH_CALL_TIMEOUT,
-                invoke_name(h, "node.nat.observed", vec![]),
-            )
-            .await
-            {
+            match tokio::time::timeout(REACH_CALL_TIMEOUT, crate::guests::ask_observed(h)).await {
                 Ok(Ok(Value::Bytes(b))) => Some(b),
                 _ => None,
             },

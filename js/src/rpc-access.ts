@@ -18,7 +18,8 @@ import type * as LookupFns from "./lookup.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
 import { callError, isCallError, type ServiceMethod } from "./rpc-service.ts";
 import { sendFrame } from "./rpc-calls.ts";
-import { handleCall } from "./rpc-inbound.ts";
+import { releaseBytes } from "./goaway.ts";
+import { handleCall, handleFrame } from "./rpc-inbound.ts";
 import { invoke } from "./rpc-outbound.ts";
 import { openStream, streamResult, streamCancel, items } from "./stream.ts";
 
@@ -64,6 +65,14 @@ export function inviteFrom(c: RpcConn): string | undefined {
 	const b = tail !== undefined && tail !== "" ? tail.split(":") : [];
 	const groups = tail === undefined ? a : [...a, ...Array(8 - a.length - b.length).fill("0"), ...b];
 	return groups.slice(0, 4).map((g) => parseInt(g || "0", 16).toString(16)).join(":") + "::/64";
+}
+
+/**
+ * The source whose limits a guest of this relay counts for (13.3, RF2), if the method is open to
+ * guests; same key as for the brake of `$invite`, undefined over the local transport.
+ */
+export function guestFrom(c: RpcConn, method: number): string | undefined {
+	return c.access && c.peer && c.service.handlers.get(method)?.guests ? inviteFrom(c) : undefined;
 }
 
 /** May the peer call this application method? Without access: yes. */
@@ -141,10 +150,8 @@ export function startAccess(c: RpcConn): void {
 	c.helloTokens = loadTokens(c, refs).then(() => {
 		c.helloLoading = false;
 		if (admissible(a, c.peer!)) admit(c);
-		if (c.admitted) {
-			if (c.admitTimer) clearTimeout(c.admitTimer);
-			flushPending(c);
-		}
+		if (c.admitted && c.admitTimer) clearTimeout(c.admitTimer);
+		flushPending(c);
 	});
 }
 
@@ -157,7 +164,10 @@ function refuse(c: RpcConn): void {
 	c.refused = true;
 	const pending = c.pending;
 	c.pending = [];
-	for (const p of pending) sendFrame(c, { type: "error", id: p.id, code: CODE.forbidden });
+	for (const p of pending) {
+		releaseBytes(c, p, p.held);
+		sendFrame(c, { type: "error", id: p.id, code: CODE.forbidden });
+	}
 }
 
 /** Admit: process deferred CALLs now. */
@@ -188,12 +198,18 @@ function admissible(a: Access, peer: Uint8Array): boolean {
 /** Longest rest of the admission deadline during `$invite` (EL12, confirmation by a human). */
 export const INVITE_REST_MS = 120_000;
 
-/** The admission deadline rests while `$invite` runs (EL12), at most INVITE_REST_MS. */
-function restAdmission(c: RpcConn): void {
-	if (c.invites++ > 0 || c.admitted || !c.admitExpire || c.admitDeadline === undefined) return;
-	if (c.admitTimer) clearTimeout(c.admitTimer);
-	c.admitRest = Math.max(0, c.admitDeadline - Date.now());
-	c.restTimer = setTimeout(() => resumeAdmission(c), INVITE_REST_MS);
+/** The admission deadline rests while `$invite` or the connection of a guest runs (EL12, RF2), at most `ms`; of several the longest counts. */
+function restAdmission(c: RpcConn, ms: number): void {
+	c.resting++;
+	if (c.admitted || !c.admitExpire || c.admitDeadline === undefined) return;
+	const until = Date.now() + ms;
+	if (c.admitRest === undefined) {
+		if (c.admitTimer) clearTimeout(c.admitTimer);
+		c.admitRest = Math.max(0, c.admitDeadline - Date.now());
+	} else if (c.restUntil !== undefined && until <= c.restUntil) return;
+	c.restUntil = until;
+	if (c.restTimer) clearTimeout(c.restTimer);
+	c.restTimer = setTimeout(() => resumeAdmission(c), ms);
 	c.restTimer.unref?.();
 }
 
@@ -209,10 +225,19 @@ function resumeAdmission(c: RpcConn): void {
 	c.admitTimer.unref?.();
 }
 
-/** `$invite` (ID 7, PLANUNG EL9–EL12): redeem; the token counts as presented. */
-export async function inviteAnswer(c: RpcConn, args: Value[], signal?: AbortSignal): Promise<Value> {
-	restAdmission(c);
+/** Runs `f` while the admission deadline rests, at most `ms`; then it runs on with what was left. */
+export async function whileResting<T>(c: RpcConn, ms: number, f: () => Promise<T>): Promise<T> {
+	restAdmission(c, ms);
 	try {
+		return await f();
+	} finally {
+		if (--c.resting === 0 && !c.admitted) resumeAdmission(c);
+	}
+}
+
+/** `$invite` (ID 7, PLANUNG EL9–EL12): redeem; the token counts as presented. */
+export function inviteAnswer(c: RpcConn, args: Value[], signal?: AbortSignal): Promise<Value> {
+	return whileResting(c, INVITE_REST_MS, async () => {
 		const r = await c.invite!({ peer: c.peer!, from: inviteFrom(c)!, args, signal });
 		const a = c.access;
 		if (a && !c.closed) {
@@ -221,16 +246,20 @@ export async function inviteAnswer(c: RpcConn, args: Value[], signal?: AbortSign
 			if (admissible(a, c.peer!)) admit(c);
 		}
 		return r.value;
-	} finally {
-		if (--c.invites === 0 && !c.admitted) resumeAdmission(c);
-	}
+	});
 }
 
-/** Process deferred CALLs as soon as the peer is admitted and the HELLO tokens are there. */
+/**
+ * Process deferred CALLs as soon as the peer is admitted and the HELLO tokens are there; those
+ * open to guests of a relay (RF2) also without admission. What arrived for them follows.
+ */
 function flushPending(c: RpcConn): void {
-	if (c.closed || !c.admitted || c.helloLoading) return;
-	for (const p of c.pending.splice(0)) {
-		if (!handleCall(c, p.id, p.method, p.args)) {
+	if (c.closed || c.helloLoading) return;
+	const ready = c.admitted ? c.pending : c.pending.filter((p) => guestFrom(c, p.method) !== undefined);
+	c.pending = c.admitted ? [] : c.pending.filter((p) => !ready.includes(p));
+	for (const p of ready) {
+		releaseBytes(c, p, p.held);
+		if (!handleCall(c, p.id, p.method, p.args) || !p.frames.every((f) => handleFrame(c, f))) {
 			closeRpc(c);
 			return;
 		}

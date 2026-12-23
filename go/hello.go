@@ -64,6 +64,11 @@ func MetadataLevel(features uint64) (int, error) {
 // others (5.2).
 const FeatureProbe uint64 = 4
 
+// FeatureGuests is bit 3 of features: this node is a relay with guests (13.3, PLANUNG RF2). It
+// answers node.relay.connect (ID 64) and, if it offers it, node.nat.observed (ID 59) also for
+// peers that are not admitted, under exactly these IDs.
+const FeatureGuests uint64 = 8
+
 // WithMetadataLevel sets bits 0–1 of features to level.
 func WithMetadataLevel(features uint64, level int) uint64 {
 	return features&^3 | uint64(level)

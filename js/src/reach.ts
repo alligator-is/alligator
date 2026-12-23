@@ -9,6 +9,7 @@ import { addrScope } from "./lookup.ts";
 import { findMethod } from "./manifest.ts";
 import { ip6Text, multiaddrComponents } from "./multiaddr.ts";
 import { socketMultiaddr } from "./nat.ts";
+import { askObserved } from "./guests.ts";
 import { invokeName, remoteManifest, type RpcConn } from "./rpc.ts";
 
 /** Helpers that answer per candidate; two equal answers decide (E3). */
@@ -90,7 +91,7 @@ export async function observedAddrs(helpers: RpcConn[]): Promise<(Uint8Array | u
 	const out: (Uint8Array | undefined)[] = [];
 	for (const h of helpers) {
 		try {
-			const v = await invokeName(h, "node.nat.observed", [], timeout());
+			const v = await askObserved(h, timeout());
 			out.push(v instanceof Uint8Array ? v : undefined);
 		} catch {
 			out.push(undefined); // no answer

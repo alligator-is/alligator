@@ -35,6 +35,7 @@ Nothing is published as a package yet.
   one-time code and can be:
   - confirmed with a comparison number shown on both sides;
   - mutual;
+  - redeemed over a relay without a right there, if that relay allows guests;
   - renewed automatically.
 
   Your own devices are linked: a revocation on one applies on all, and a lost device can be

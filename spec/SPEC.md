@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.124)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.125)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -823,9 +823,10 @@ Prologue : "alligator/2" ‖ 0x00 ‖ UTF-8(profil) ‖ 0x00 ‖ UTF-8(appKey)
   der Handshake; bis Stufe 2 umgesetzt ist, SOLL ein Knoten sie nicht anbieten.
   **Bit 2** (seit 0.120) gilt nur in `HELLO_I` und ohne Gegenstück in `HELLO_R`: Der Initiator
   stellt nur eine Frage (z. B. die Probe in 13.4) und schließt wieder; die Verbindung nimmt an
-  der Auswahl in 5.2 nicht teil. Wer das Bit nicht kennt, behandelt sie wie jede andere. Die Bits
-  sind verschlüsselt und kosten kein zusätzliches Byte. Weitere Bits sind nicht
-  definiert. Die Protokollversion selbst steht im Prologue: Eine andere Version
+  der Auswahl in 5.2 nicht teil. Wer das Bit nicht kennt, behandelt sie wie jede andere.
+  **Bit 3** (seit 0.125) sagt in `HELLO_I` und `HELLO_R`, ebenfalls ohne Gegenstück: Dieser Knoten
+  ist ein Relay mit Gästen (13.3). Die Bits sind verschlüsselt und kosten kein zusätzliches Byte.
+  Weitere Bits sind nicht definiert. Die Protokollversion selbst steht im Prologue: Eine andere Version
   scheitert bereits an der 1. Nachricht.
 - **Feste Größe ab Metadaten-Stufe 1**: Die Liste der `token-ref`s ist dann Pflicht,
   und am Ende steht `pad` (bstr). Seine Länge wird so gewählt, dass die codierte Payload
@@ -2074,8 +2075,8 @@ Beschreibungen ausspähen kann.
 - Mit der ersten gültigen Transport-Nachricht des Peers holt der Knoten unbekannte
   Tokens mit `$token`. Damit gilt die Sendesperre des Responders (Abschnitt 4). Sind
   alle Tokens im Cache, ist die Zulassung sofort entschieden und kostet nichts.
-- Bis zur Zulassung beantwortet der Knoten nur `$token`, `$present` und (mit `invite`, seit
-  0.84) `$invite`. Andere Aufrufe, auch `$revocations`, stellt er zurück. Ist der Peer nach der Frist
+- Bis zur Zulassung beantwortet der Knoten nur `$token`, `$present`, (mit `invite`, seit
+  0.84) `$invite` und als Relay mit Gästen die Aufrufe unten. Andere Aufrufe, auch `$revocations`, stellt er zurück. Ist der Peer nach der Frist
   (`admissionS` in 11.4, Standard 10 s) nicht zugelassen, schließt der Knoten die Verbindung (gemessen beim Knoten ab dem Ende
   des Handshakes; beim Peer kommt die Laufzeit dazu). Zum Ablauf der Frist prüft er
   noch einmal, denn ein Token kann inzwischen über eine andere Verbindung gekommen
@@ -2085,6 +2086,12 @@ Beschreibungen ausspähen kann.
   die Frist, höchstens 120 s ab dem Beginn des Aufrufs; danach läuft sie mit dem Rest
   weiter. Laufen mehrere, ruht sie bis zum Ende des letzten. Hat das Einlösen Erfolg, gilt
   das neue Token als vorgelegt, und der Peer ist zugelassen, bevor die Frist weiterläuft.
+- **Gäste eines Relays** (seit 0.125, PLANUNG RF2): Ein Relay mit `guests` (13.3) beantwortet
+  `node.relay.connect` und, falls angeboten, `node.nat.observed` auch vor der Zulassung, aber erst,
+  wenn es die Tokens aus dem HELLO geholt hat: Wer das Recht hat, ist kein Gast. Alles andere
+  stellt es weiter zurück. Solange eine Verbindung eines Gastes läuft, ruht die Frist, höchstens
+  190 s (10 s bis zur Annahme und die 180 s aus 9.2). Ruht sie aus mehreren Gründen, zählt das
+  späteste Ende.
 - Wird ein Token widerrufen (8.8), entfernt der Authorizer es sofort, für alle
   Verbindungen. Die Verbindung bleibt offen und der Peer zugelassen; jeder Aufruf, den
   nur dieses Token erlaubte, bekommt `ERROR 403`. Der Peer kann mit `$present` ein
@@ -2101,6 +2108,11 @@ Beschreibungen ausspähen kann.
   ein Token vorlegt; `$token`, `$present` und `$ping` gehen weiter. Rechte kommen dadurch
   keine dazu. Gefunden in 4b.6: Sonst trennt ein Knoten im geschlossenen Modus nach 10 s
   seine Reservierung bei einem Relay, das kein Token bei ihm hat.
+- Was der Aufrufer zu einem zurückgestellten Aufruf schon schickt (`ITEM`, `DONE`, `CREDIT`),
+  bearbeitet der Knoten nach dem Aufruf in derselben Reihenfolge (seit 0.125): Der Aufrufer darf
+  die ersten Items sofort senden (6.3) und weiß nicht, dass der Aufruf wartet. Bis dahin zählt es
+  gegen das Byte-Budget (6.5). Bricht er ab (`ERROR`), antwortet der Knoten gleich mit `ERROR 499`
+  (6.2), und der Aufruf läuft nie.
 - Zurückgestellte Aufrufe zählen gegen die offenen eingehenden Aufrufe (6.5, sonst
   `ERROR 429`) und gegen die Regel, dass eine ID nicht doppelt aktiv sein darf (5.1).
   Nach der Zulassung bearbeitet der Knoten sie in der Reihenfolge des Eingangs. Ein
@@ -2313,13 +2325,15 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | `node.nat.dialback` pro Aufrufer | 4 pro Minute, dieselbe Adresse 1 Mal | `ERROR 429` |
 | `node.nat.dialback` gleichzeitig im Knoten | 4 | `ERROR 429` |
 | `node.load.watch` pro Verbindung | 1 | `ERROR 429` |
-| `$invite`: gescheiterte Versuche (`403`) pro IPv4-Adresse, IPv6-/64 bzw. Relay-Peer (seit 0.84) | 5 in 10 min (festes Fenster ab dem ersten Fehlversuch; `400` und `429` zählen nicht) | `ERROR 429` bis zum Ende des Fensters |
-| `$invite` im Knoten (seit 0.84) | 4 zugleich, 60 Versuche pro Minute | `ERROR 429` |
+| `$invite`: gescheiterte Versuche (`403`) pro IPv4-Adresse, IPv6-/64 bzw. Relay-Peer (seit 0.84) | 5 in 10 min (festes Fenster ab dem ersten Fehlversuch; `400` und `429` zählen nicht) | `ERROR 429` bis zum Ende des Fensters; über ein Relay seit 0.125 nur für Codes, mit denen dieser Peer kein Token bekäme (falsch, abgelaufen, aufgebraucht): Sonst sperrte einer alle anderen aus, die über dasselbe Relay kommen |
+| `$invite` im Knoten (seit 0.84) | 4 zugleich, 60 Versuche pro Minute; seit 0.125 gilt das je Relay-Peer für sich und einmal für alle direkten Verbindungen zusammen | `ERROR 429` |
 | Argumente von `$invite` (seit 0.84) | 32 Byte, mit `back` 12 288 Byte (CBOR der Liste) | `ERROR 400` |
 | Relay: Reservierungen | 128 | `ERROR 429` |
 | Audit-Log: Einträge | 100 pro Sekunde (festes Fenster ab dem ersten Eintrag) | verwerfen und zählen; Eintrag `dropped` (9.3) |
 | Rückstand eines Live-Streams der Admin-API (11.1) | 1024 Items | Stream mit `ERROR 429` beenden |
-| Relay: weitergeleitete Verbindungen | 256 | `ERROR 429` |
+| Relay: weitergeleitete Verbindungen (ohne die der Gäste) | 256 | `ERROR 429` |
+| Relay: Verbindungen von Gästen (13.3, seit 0.125) | je IPv4-Adresse, IPv6-/64 bzw. Relay-Peer 10 Versuche pro Minute (auch gescheiterte; festes Fenster) und 4 zugleich; 8 zugleich je Ziel; 32 zugleich im Knoten | `ERROR 429` `guests` |
+| Relay: eine Verbindung eines Gastes (seit 0.125) | 256 KiB in beiden Richtungen zusammen, 180 s ab der Annahme durch das Ziel | beide Aufrufe mit `ERROR 429` `guest limit` beenden |
 | DHT: Kontakte je Bucket (2.2, seit 0.122) | 20, dazu 4 Ersatzkandidaten; 2 pro /24 (IPv4) bzw. /48 (IPv6) | nicht aufnehmen, nicht fragen |
 | DHT: gespeicherte Einträge (2.2, seit 0.122) | 10 000, davon 256 pro IPv4-Adresse bzw. IPv6-/64 | Ergebnis `full` |
 | Relay: Datenrate pro Verbindung | 1 MB/s | nicht mehr lesen (Gegendruck) |
@@ -2717,7 +2731,7 @@ geprüft wird die ganze `node.json` danach (11.4).
 | `admin.invites.revoke` | 0 | `[id, ? peer-id]` | `uint`: Zahl der Widerrufseinträge; widerruft die Tokens aller bzw. einer Einlösung und entfernt sie aus dem Datensatz (2, seit 0.84); unbekannt `ERROR 404` `unknown invitation`, Peer ohne Einlösung `ERROR 404` `peer did not redeem this invitation`, ungültige Peer-ID `ERROR 400` |
 | `admin.invites.pending` | 2 | `[live: bool]` | Strom von `invite-pending` (Anhang C), die wartenden Einlösungen (älteste zuerst); mit `live` folgen neue und beendete (mit `end`); Ergebnis die Anzahl (2, seit 0.85) |
 | `admin.invites.confirm` | 0 | `[id, peer-id, ok: bool]` | `null`; bestätigt bzw. lehnt eine wartende Einlösung ab; keine passende `ERROR 404` `no waiting redemption`, sonst `ERROR 400` mit Pfad (2, seit 0.85) |
-| `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name]]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); mit `back-groups` und dem Bit `mutual` mit Gegen-Token (seit 0.85; Gruppen außerhalb von `invite.groups` `ERROR 400` `back-groups[i]: scope`). Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable` bzw. `node cannot dial`, `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert; `device` sagt, ob B ein eigenes Gerät von A wurde (seit 0.94) |
+| `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name]]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); mit `back-groups` und dem Bit `mutual` mit Gegen-Token (seit 0.85; Gruppen außerhalb von `invite.groups` `ERROR 400` `back-groups[i]: scope`). Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable`, `node cannot dial` oder der Grund des Relays (13.3, seit 0.125), `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert; `device` sagt, ob B ein eigenes Gerät von A wurde (seit 0.94) |
 | `admin.invites.root` | 0 | `[]` | `[root-id, ? root-pq-key]` des Einladungs-Roots zum Eintragen bei anderen Knoten; ohne `invite` `ERROR 400` |
 | `admin.invites.lost` | 0 | `[peer-id]` | `{"revoked": uint, "waiting": uint}`: meldet ein eigenes Gerät als verloren (2, seit 0.94): Root weg, Einlösungen widerrufen, übrige Geräte und Kontakte benachrichtigt; `waiting` = noch nicht zugestellte Meldungen. Kein eigenes Gerät `ERROR 404` `unknown device`, schon verloren `ERROR 400` `device already lost` |
 | `admin.invites.devices` | 0 | `[]` | `[* invite-device-info]` (Anhang C): die eigenen Geräte mit Root-ID, verloren ja/nein und Zahl der wartenden Meldungen (2, seit 0.94) |
@@ -2933,7 +2947,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
 | `nat` | nein | `true` | NAT-Hilfe und Hole Punching (13.2, 13.4): `true` (alles), `false` (nichts) oder einzeln `{"observe", "dialback", "punch"}` mit je `true`/`false`, fehlende Einträge `true` (seit 0.78, PLANUNG Y1–Y5). `observe` bietet `node.nat.observed` an, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` und `node.nat.sync` und erlaubt Hole Punching. In der geprüften Konfiguration immer als Objekt. In `admin.config.get`, nicht in `.set` |
 | `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (13.2), nur für die IPv4-Adressen aus `listen`. In `admin.config.get`, nicht in `.set` |
-| `relay` | nein | `{"serve": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (13.3; auch über WebSocket, 2). In `admin.config.get`, nicht in `.set` |
+| `relay` | nein | `{"serve": false, "guests": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `guests` (seit 0.125, nur mit `serve`): `node.relay.connect` kurz auch für Peers ohne Recht; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (13.3; auch über WebSocket, 2). In `admin.config.get`, nicht in `.set` |
 | `ws` | nein | `{"origins": [], "trustedProxies": [], "tls": null}` | Objekt (3.1, seit 0.87); fehlende Einträge bekommen den Standard. `origins`: höchstens 64 Origins `http://` oder `https://` mit Host und optional Port, ohne Pfad, keine doppelt, oder genau `["*"]`; leer = kein Browser. `trustedProxies`: höchstens 16 IP-Adressen oder Präfixe (`a.b.c.d/n`, `ip6/n`), keine doppelt. `tls`: `null` oder `{"cert": pfad, "key": pfad}` mit PEM-Dateien, beide nicht leer. Seit 0.88 genauer: Host wie in 2 (DNS-Name, IPv4 oder `[IPv6]`), Port 1–65535 ohne führende Null, Präfixlänge 0–32 bzw. 0–128 ohne führende Null; Einträge bleiben, wie sie geschrieben sind, und „doppelt“ heißt gleicher Text (der Knoten vergleicht `Origin` ebenso als Text, 3.1). In `admin.config.get`, nicht in `.set` |
 | `proxy` | nein | `null` | HTTP-Proxy für ausgehende Verbindungen (3.1, seit 0.87): `null` = aus den Umgebungsvariablen `HTTPS_PROXY`/`HTTP_PROXY` mit `NO_PROXY`, `false` = keiner, oder `http://host:port` (sichtbares ASCII, höchstens 256 Zeichen; Host und Port wie bei `ws.origins`, seit 0.88 ausdrücklich ohne Benutzer und ohne Pfad). In `admin.config.get`, nicht in `.set` |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
@@ -3350,7 +3364,8 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
   `[0, Peer-ID des Inhabers]` bestätigt die Reservierung (seit 0.74); die conn-id 0 kommt
   sonst nie vor.
 - Hat das Ziel keine Reservierung oder nimmt es nicht innerhalb von 10 s an, endet
-  `node.relay.connect` mit `ERROR 503`; an sich selbst mit `ERROR 400`.
+  `node.relay.connect` mit `ERROR 503` und dem Text `no reservation` bzw. `not accepted`; an sich
+  selbst mit `ERROR 400`.
 - `node.relay.accept` nimmt nur einen Wunsch an die eigene Reservierung an, und nur einmal;
   sonst `ERROR 404` (verrät nicht, ob es die Nummer gibt).
 - **Weiterleiten**: Items MÜSSEN `bstr` sein, sonst `ERROR 400`. Endet eine Seite (`DONE`
@@ -3369,8 +3384,8 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
   Lebendigkeit (4) gilt innen wie außen.
 - `node.relay.*` braucht ein Recht beim Relay (z. B. `right_prefix("node.relay.")`), weil ein
   Relay Bandbreite kostet. Zum Wählen genügt `right("node.relay.connect")`. Eine Einladung (2)
-  bringt kein Recht beim Relay mit: Ohne eigenes erreicht der Eingeladene einen Knoten nicht,
-  der nur über dieses Relay erreichbar ist (PLANUNG AE5).
+  bringt kein Recht beim Relay mit: Ohne eigenes erreicht der Eingeladene einen Knoten, der nur
+  über dieses Relay erreichbar ist, nur als Gast (unten).
 - Ein Knoten verwendet nur Relays aus seiner konfigurierten Liste (14.2). Ein Relay
   speichert keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs (14.3).
 - Ein Knoten hinter NAT SOLL auf der Verbindung zum Relay TCP-Keepalives senden
@@ -3399,6 +3414,44 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
   Peer-ID des Ziels, darin die innere Verbindung. Mehrere innere Verbindungen teilen sich die
   Verbindung zum Relay; geschlossen wird sie nur, wenn sie eigens dafür geöffnet wurde (13.1).
   Für das Relay gibt der Wählende eigene Tokens mit.
+
+**Gäste** (seit 0.125, PLANUNG RF1–RF8): Mit `"relay": {"serve": true, "guests": true}` dürfen auch
+Peers ohne Recht kurz über das Relay verbinden. So erreicht den Einladenden auch, wer nur den Text
+einer Einladung hat. Der Betreiber schaltet das ausdrücklich ein (Standard `false`), denn das Relay
+trägt dann Verkehr von Unbekannten.
+
+- Ein Gast darf nur `node.relay.connect`, dazu `node.nat.observed`, wenn das Relay es anbietet: Seine
+  öffentliche Adresse braucht er für Hole Punching (13.4). `node.relay.reserve` und
+  `node.relay.accept` brauchen weiter ein Recht. Im geschlossenen Modus gilt beides vor der
+  Zulassung (8.10). Über den lokalen Transport gibt es keine Gäste.
+- **Ohne Manifest**: Ein nicht zugelassener Peer bekommt das Manifest nicht (8.10) und kann die ID
+  einer Methode nicht nachschlagen. Ein Relay mit Gästen setzt darum `features` Bit 3 (4). Das Bit
+  sichert zu: `node.relay.connect` hat die ID 64, `node.nat.observed` (falls angeboten) die ID 59.
+  Der Wählende nimmt dann diese IDs, sonst wie bisher die aus dem Manifest. Was das Relay sonst
+  anbietet, erfährt ein Gast nicht. Eine eigene Methode mit ID 59 lehnt ein solcher Knoten beim
+  Start ab.
+- **Grenzen** für Gäste stehen in 9.2. Peers mit dem Recht zählen dort nicht mit und verlieren nie
+  einen Platz an Gäste. Jeder Versuch zählt, auch einer ohne Reservierung: Ein Gast kann erkennen,
+  ob ein Peer mit bekannter Peer-ID gerade eine Reservierung hat, und das bremst solches Abfragen.
+- **Danach**: Gelingt Hole Punching, braucht der Eingeladene das Relay nicht mehr. Sonst (etwa mit
+  symmetrischem NAT) hat er nur kurze Verbindungen als Gast. Endet eine, baut der
+  Verbindungsmanager beim nächsten Aufruf eine neue auf, wenn die Anwendung die Adressen aus der
+  Einladung mitgibt (13.1). Für dauernden Verkehr braucht er ein eigenes Recht beim Relay.
+- Das Ziel stimmt nicht eigens zu: Es ist dann erreichbar wie ein Knoten mit öffentlicher Adresse,
+  geschützt durch den geschlossenen Modus und die Grenzen aus 9.2.
+
+**Gründe** (seit 0.125, auch ohne `guests`): Verbindet ein Relay nicht, sagt der Fehler des
+Wählenden, warum. Die Texte sind in allen Implementierungen gleich, und das Annehmen einer Einladung
+(2) gibt sie als `503` weiter:
+
+| Text | Wann |
+|---|---|
+| `relay lets no guests through` | `403`; oder das Relay setzt Bit 3 nicht und antwortet nicht, bis es die Verbindung nach der Frist der Zulassung schließt (8.10) oder der Handshake nach 10 s abläuft |
+| `relay busy` | `429` |
+| `peer not at the relay` | `503` mit `no reservation` oder `not accepted` |
+
+Von mehreren gescheiterten Adressen zählt zuerst ein falscher statischer Schlüssel (4.1), dann ein
+solcher Grund, dann alles andere.
 
 ### 13.4 Hole Punching
 
@@ -4025,7 +4078,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe, 4b.7 ✅ 0.80 Messung, Phase 4b abgenommen): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
    Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
-   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden, 4c.4 ✅ 0.84 Einlösen, 4c.5 ✅ 0.85 Bestätigung und Gegeneinladung, 4c.6 ✅ 0.86 Erneuern, 4c.6b ✅ 0.94 Eigene Geräte, 4c.9 ✅ 0.116 Messung, Phase 4c abgenommen): Einladungs-QR mit Ticket ohne `static-ek` und
+   Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden, 4c.4 ✅ 0.84 Einlösen, 4c.5 ✅ 0.85 Bestätigung und Gegeneinladung, 4c.6 ✅ 0.86 Erneuern, 4c.6b ✅ 0.94 Eigene Geräte, 4c.9 ✅ 0.116 Messung, Phase 4c abgenommen, 4c.10 ✅ 0.125 Gäste am Relay): Einladungs-QR mit Ticket ohne `static-ek` und
    Einmal-Code, Einlösen über die Verbindung (`$invite`), Token vom
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
@@ -4512,6 +4565,24 @@ A und B halten ihre Reservierung bei R schon; Profil `classic`; je Szenario ein 
 - Die Werte schwanken zwischen Läufen um einige Dutzend ms: Ein Probelauf vor dem Go-Fix
   ergab 23 bis 74 ms bis zum Relay und Bytes innerhalb von etwa 10 % dieser Tabelle.
 
+Im Code geprüft (Phase 4c, Schritt 4c.10, 0.125, 2026-12-23), Gäste am Relay (13.3) in derselben
+Umgebung (`node interop/docker-nat.ts invite`, jetzt 69 Szenarien, PLANUNG „Erledigt 4c.10“), in
+beiden Profilen. Das Relay läuft dabei in Go, Rust und TS:
+
+- Ohne jedes Recht beim Relay gelingt das Einlösen über ein Relay mit `guests`; danach ruft B die
+  Methoden der Einladung auf, auch länger als die Frist der Zulassung (10 s). Mit Hole Punching
+  endet B direkt und braucht das Relay nicht mehr: Aufrufe gehen weiter, nachdem es beendet ist.
+- Bytes bei B vom Lesen der Einladung bis zum ersten Aufruf: 4,3 bis 4,9 kB in `classic`, 36,2 bis
+  36,7 kB in `pq`; mit eigenem Recht 7,2 bis 9,2 und 50,1 bis 52,1 kB, weil dann Token und Manifest
+  dazukommen. Bis zum ersten direkten Aufruf über R 7,7 bis 9,2 und 39,4 bis 44,4 kB.
+- Ohne `guests` nennt B den Grund nach 10,0 bis 10,2 s (Frist der Zulassung beim Relay). Ist A nicht
+  am Relay, erfährt B das mit eigenem Recht sofort.
+- Ein fünfter Gast von derselben Adresse bekommt `relay busy`, ein Peer mit Recht kommt weiter durch,
+  auch wenn die Versuche der Gäste aufgebraucht sind. Nach 256 KiB endet die Verbindung eines
+  Gastes, nach 180 s ebenso; ein neuer Aufruf baut sie wieder auf.
+- Fünf Fehlversuche eines Gastes (verbraucht, falsch, abgelaufen) sperren über das Relay nur weitere
+  falsche Codes. Über eine direkte Adresse sperren sie auch einen gültigen.
+
 Im Code geprüft (Phase 4c, Schritt 4c.9, 0.116, 2026-12-23), Abnahme von Phase 4c in der
 Docker-Umgebung aus 4b.6 (`node interop/docker-nat.ts invite`, PLANUNG „Erledigt 4c.9“): 54
 Szenarien, alle grün, in TS, Go und Rust und beiden Profilen. A lädt ein und sitzt hinter einem
@@ -4547,8 +4618,8 @@ andern, Rust mit Optimierung.
   kommen die Umläufe dazu. Paare mit TS sind langsamer; TS lief je Szenario in einem neuen Prozess.
 - B ruft danach nur die Methoden der Gruppe auf, alles andere `403`. Verbrauchte, abgelaufene
   und falsche Codes: `403` `invite`; derselbe Peer bekommt sein Token wieder. Nach 5
-  Fehlversuchen über ein Relay `429` für alle Peers über dieses Relay, auch mit gültigem Code;
-  über die direkte Adresse geht es weiter.
+  Fehlversuchen über ein Relay `429` für alle Peers über dieses Relay, auch mit gültigem Code
+  (seit 0.125 nur noch für falsche Codes, 9.2); über die direkte Adresse geht es weiter.
 - Bei symmetrischem NAT bleibt alles beim Relay und funktioniert.
 
 Im Code geprüft (Phase 4c, Schritt 4c.6b, 0.94, 2026-12-22), in TS, Go und Rust je mit
@@ -5435,7 +5506,7 @@ Noch offen:
   vollständigem Ergebnis bzw. allen Fehlern (Pfad, Code), 14 Texte für `access.datalog`
   mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4). Seit 0.82 auch Roots
   mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect`, seit 0.112 `peers`,
-  seit 0.121 `dht` (198 Fälle für `node.json`).
+  seit 0.121 `dht`, seit 0.125 `relay.guests` (202 Fälle für `node.json`).
 - Schemas (`vectors/schema.json`, erstellt): 60 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
   23 Admin-Methoden (7.2, 9.3, 11.1).
@@ -5465,7 +5536,8 @@ token-ref      = hash16
 manifest-hash  = hash16
 
 features = uint                           ; Bits 0–1: Metadaten-Stufe 0–2 (3 ungültig); Bit 2, nur
-                                          ; in HELLO_I: stellt nur eine Frage (5.2); sonst 0
+                                          ; in HELLO_I: stellt nur eine Frage (5.2); Bit 3:
+                                          ; Relay mit Gästen (13.3); sonst 0
 pad      = bstr
 
 hello-i = hello-i-classic / hello-i-pq
@@ -5571,7 +5643,8 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                        "bootstrap": [0*16 tstr], "scope": "public" / "lan", "verify": bool,
                        "paths": 1..4, "perSubnet": 0..20},   ; seit 0.121
                "nat": {"observe": bool, "dialback": bool, "punch": bool},
-               "portMapping": bool, "relay": {"serve": bool, "use": [0*4 tstr]},   ; diese drei hier seit 0.111
+               "portMapping": bool, "relay": {"serve": bool, "guests": bool, "use": [0*4 tstr]},
+                                                          ; diese drei hier seit 0.111, guests seit 0.125
                "ws": {"origins": [* tstr], "trustedProxies": [* tstr],
                       "tls": {"cert": tstr, "key": tstr} / null},
                "proxy": tstr / false / null,
@@ -5654,6 +5727,24 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.124 → 0.125 (Gäste am Relay, PLANUNG 4c.10)
+
+- **13.3, 11.4**: Schalter `relay.guests` (Standard `false`): Ein Relay lässt auch Peers ohne Recht
+  kurz verbinden. Damit genügt der Text einer Einladung, wenn der Einladende nur über ein Relay
+  erreichbar ist.
+- **4**: `features` Bit 3: Dieser Knoten ist ein Relay mit Gästen; `node.relay.connect` hat dort die
+  ID 64, `node.nat.observed` die ID 59.
+- **8.10**: Diese beiden Aufrufe beantwortet ein solches Relay vor der Zulassung; solange die
+  Verbindung läuft, ruht die Frist.
+- **8.10**: Was zu einem zurückgestellten Aufruf schon ankommt, geht nicht mehr verloren, und ein
+  abgebrochener läuft nicht mehr. Vorher verlor ein Stream, der gleich nach dem Verbinden begann,
+  seine ersten Items, wenn der Knoten noch Tokens holte. Betraf alle drei Sprachen.
+- **9.2**: Grenzen für Gäste. Über ein Relay bremst `$invite` nur noch Codes, die nicht einzulösen
+  sind, und jedes Relay hat einen eigenen Anteil an den Grenzen des Knotens. Vorher sperrten fünf
+  falsche Codes jeden aus, der über dasselbe Relay kam.
+- **13.3, 11.1**: Der Fehler sagt, warum ein Relay nicht verbindet; `admin.invites.accept` gibt den
+  Grund weiter. Vorher hieß alles `inviting node unreachable`.
 
 ### 0.123 → 0.124 (Gleitkommazahl statt Ganzzahl, PLANUNG GK)
 

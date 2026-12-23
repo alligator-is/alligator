@@ -234,7 +234,7 @@ func TestAdminWritePersists(t *testing.T) {
 	}
 	// nat, portMapping and relay with their defaults (11.4, 4f.9)
 	if !reflect.DeepEqual(cfg["nat"], map[any]any{"observe": true, "dialback": true, "punch": true}) || cfg["portMapping"] != false ||
-		!reflect.DeepEqual(cfg["relay"], map[any]any{"serve": false, "use": []any{}}) {
+		!reflect.DeepEqual(cfg["relay"], map[any]any{"serve": false, "guests": false, "use": []any{}}) {
 		t.Fatal(cfg)
 	}
 	// invite like limits: the given keys change, the others stay (PLANUNG BA8)

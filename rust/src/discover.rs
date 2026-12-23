@@ -33,6 +33,7 @@ use crate::addrrecord::get_address_record;
 use crate::cbor::Value;
 use crate::connmgr::{ConnectError, DialHow};
 use crate::dial_limits::{acquire_dial, take_dial_ip};
+use crate::guests::tells_more;
 use crate::identity::PeerId;
 use crate::lookup::{
     Lookup, SCOPE_LOCAL, SCOPE_MULTICAST, SCOPE_PUBLIC, SCOPE_UNSPECIFIED, addr_scope,
@@ -259,7 +260,11 @@ where
                         return Poll::Ready(Ok(c));
                     }
                     Poll::Ready(Err(e)) => {
-                        last_err = Some(e);
+                        let less = matches!((&last_err, &e),
+                            (Some(DialError::Transport(a)), DialError::Transport(b)) if !tells_more(a, b));
+                        if !less {
+                            last_err = Some(e);
+                        }
                         drop(running.swap_remove(i));
                     }
                     Poll::Pending => i += 1,

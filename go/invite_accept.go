@@ -136,7 +136,11 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	sas := InviteSAS(inv.Code, inv.PeerID, n.Identity.PeerID)
 	conn, err := dial(ctx, inv.PeerID, inv.Addrs)
 	if err != nil {
-		return InviteAccepted{}, NewCallError(CodeUnreachable, "inviting node unreachable")
+		text := "inviting node unreachable"
+		if why := relayReason(err); why != nil {
+			text = why.Error() // only the relay was in the way (RF6)
+		}
+		return InviteAccepted{}, NewCallError(CodeUnreachable, text)
 	}
 	args := []any{inv.Code}
 	var back *InviteRecord

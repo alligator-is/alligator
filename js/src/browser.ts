@@ -9,6 +9,7 @@
 import { concatBytes } from "./bytes.ts";
 import { byteSocket } from "./bytesocket.ts";
 import { alligatorError } from "./errors.ts";
+import { openRelayed, relayRefusal, watchRelaying, type Relaying } from "./guests.ts";
 import type { Hello } from "./hello.ts";
 import { createIdentity, parsePeerIdText, peerIdProfile, peerIdText, type PeerId, type Profile } from "./identity.ts";
 import { isWebSocket, parseMultiaddr, relayBase, webSocketTarget, HAPPY_EYEBALLS_MS } from "./multiaddr.ts";
@@ -367,6 +368,7 @@ async function viaRelay(base: Uint8Array, relay: PeerId, cfg: HandshakeConfig, l
 	// the relay connection lives as long as the inner one or until it fails (PLANUNG U7)
 	let active = 0;
 	let finished = false;
+	let last: Relaying = {};
 	const release = () => {
 		active--;
 		if (finished && active === 0) closeRpc(rc);
@@ -375,7 +377,7 @@ async function viaRelay(base: Uint8Array, relay: PeerId, cfg: HandshakeConfig, l
 		const sc = await connectHelloVia(
 			(c, h, ms, s) => {
 				active++;
-				return connectOpener({ open: () => streamSocket(openStreamName(rc, "node.relay.connect", [target]), release) }, c, h, ms, s);
+				return connectOpener({ open: () => streamSocket(watchRelaying((last = {}), openRelayed(rc, target)), release) }, c, h, ms, s);
 			},
 			cfg,
 			local,
@@ -386,7 +388,8 @@ async function viaRelay(base: Uint8Array, relay: PeerId, cfg: HandshakeConfig, l
 		if (active === 0) closeRpc(rc);
 		return sc;
 	} catch (e) {
+		const why = relayRefusal(rc, last);
 		closeRpc(rc);
-		throw e;
+		throw why ?? e;
 	}
 }

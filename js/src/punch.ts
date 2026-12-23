@@ -11,6 +11,7 @@ import { tokenRefsOf } from "./access.ts";
 import type { TokenBundle } from "./authorizer.ts";
 import { CODE } from "./callstate.ts";
 import { alligatorError } from "./errors.ts";
+import { askObserved } from "./guests.ts";
 import { FEATURE_PROBE, type Hello } from "./hello.ts";
 import { addrScope } from "./lookup.ts";
 import { KIND } from "./manifest.ts";
@@ -236,7 +237,7 @@ async function probe(p: PunchCtx, x: number, via: RelayVia | undefined): Promise
 			const socket = await dialFrom(local, h, deadline);
 			const sc = await connectHelloOnce({ open: () => socket }, { ...p.hs, remote: h.peer }, { features: FEATURE_PROBE, tokenRefs: tokenRefsOf(tokens) }, PUNCH_PROBE_MS, false, deadline);
 			rpc = serveRpc(sc, undefined, { tokens });
-			const v = await invokeName(rpc, "node.nat.observed", [], deadline);
+			const v = await askObserved(rpc, deadline);
 			if (v instanceof Uint8Array && addrScope(v) === "public") return [dialTarget(v).address as Target];
 		} catch {
 			// the next helper
@@ -252,7 +253,7 @@ async function refreshObserved(p: PunchCtx, signal?: AbortSignal): Promise<void>
 	const ips: string[] = [];
 	for (const c of p.conns().filter((c) => !isRelayed(c.sc.socket) && c.sc.socket.remoteAddress !== undefined && !probeConn(c)).slice(0, 3)) {
 		try {
-			const v = await invokeName(c, "node.nat.observed", [], AbortSignal.any([AbortSignal.timeout(PUNCH_PROBE_MS), ...(signal ? [signal] : [])]));
+			const v = await askObserved(c, AbortSignal.any([AbortSignal.timeout(PUNCH_PROBE_MS), ...(signal ? [signal] : [])]));
 			if (v instanceof Uint8Array && addrScope(v) === "public") ips.push(ipOf((dialTarget(v).address as Target).host));
 		} catch {
 			// skipped

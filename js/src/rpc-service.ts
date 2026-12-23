@@ -25,8 +25,11 @@ export function isCallError(e: unknown, callCode?: number): e is CallError {
 	return e instanceof Error && typeof (e as CallError).callCode === "number" && (callCode === undefined || (e as CallError).callCode === callCode);
 }
 
-/** An incoming call for the handler. */
-export type Call = { peer: PeerId | undefined; method: string; args: Value[]; conn: RpcConn };
+/**
+ * An incoming call for the handler. `guest` is set for a caller without a right at a relay with
+ * guests (13.3, RF2): the source its limits count for.
+ */
+export type Call = { peer: PeerId | undefined; method: string; args: Value[]; conn: RpcConn; guest?: string };
 /** Handler for kind 0; `signal` fires on cancellation or end of the connection. */
 export type Handler = (call: Call, signal: AbortSignal) => Value | Promise<Value>;
 /**
@@ -48,6 +51,8 @@ export type ServiceMethod = {
 	describe?: { [key: string]: Value };
 	/** An open call of this method triggers no `$ping` (`node.conn.hold`, PLANUNG VM10). */
 	quiet?: boolean;
+	/** Also for peers without a right and before the admission: a relay with guests (13.3, RF2). */
+	guests?: boolean;
 };
 
 /** What a node offers: manifest, handlers and descriptions. */

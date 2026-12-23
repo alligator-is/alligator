@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"slices"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -54,18 +53,11 @@ func readLoop(c *RPCConn) {
 
 // handleFrame processes a frame; false = connection error.
 func handleFrame(c *RPCConn, f Frame) bool {
-	var ev CallEvent
 	switch f.Type {
 	case FrameCall:
-		return handleCall(c, f)
-	case FrameItem:
-		ev = CallEvent{Type: EvRecvItem, Value: f.Value}
-	case FrameDone:
-		ev = CallEvent{Type: EvRecvDone, Value: f.Value}
-	case FrameError:
-		ev = CallEvent{Type: EvRecvError, N: f.Code}
-	case FrameCredit:
-		ev = CallEvent{Type: EvRecvCredit, N: f.N}
+		c.mu.Lock()
+		return handleCall(c, f, nil)
+	case FrameItem, FrameDone, FrameError, FrameCredit:
 	case FrameNotify:
 		handleNotify(c, f)
 		return true
@@ -73,13 +65,39 @@ func handleFrame(c *RPCConn, f Frame) bool {
 		return true // PAD: ignore
 	}
 	c.mu.Lock()
-	e := c.in[f.ID] // frame of the caller for an incoming call
+	var e *callEntry
 	if ownID(c, f.ID) {
 		e = c.out[f.ID] // answer to an own call
-	}
-	if e == nil {
+	} else if w := findWaiting(c, f.ID); w != nil {
+		answer := holdFrame(c, w, f)
 		c.mu.Unlock()
-		return true // unknown or finished ID: ignore (SPEC 6.2)
+		sendAll(c, answer)
+		return true
+	} else {
+		e = c.in[f.ID] // frame of the caller for an incoming call
+	}
+	var answer []Frame
+	if e != nil { // unknown or finished ID: ignore (SPEC 6.2)
+		answer = applyFrame(c, e, f)
+	}
+	c.mu.Unlock()
+	sendAll(c, answer)
+	return true
+}
+
+// applyFrame applies ITEM, DONE, ERROR or CREDIT to a call (c.mu is locked) and returns what
+// to send after unlocking.
+func applyFrame(c *RPCConn, e *callEntry, f Frame) []Frame {
+	var ev CallEvent
+	switch f.Type {
+	case FrameItem:
+		ev = CallEvent{Type: EvRecvItem, Value: f.Value}
+	case FrameDone:
+		ev = CallEvent{Type: EvRecvDone, Value: f.Value}
+	case FrameError:
+		ev = CallEvent{Type: EvRecvError, N: f.Code}
+	default:
+		ev = CallEvent{Type: EvRecvCredit, N: f.N}
 	}
 	// Items of the input stream against input from $describe (7.2): the first violation ends
 	// the call with 400, the handler is cancelled
@@ -87,31 +105,29 @@ func handleFrame(c *RPCConn, f Frame) bool {
 		if bad := CheckSchema(e.input, f.Value); bad != nil {
 			r := stepEntry(c, e, CallEvent{Type: EvFail, N: CodeBadRequest})
 			e.cancel()
-			c.mu.Unlock()
-			for _, x := range r.Send {
-				if x.Type == FrameError {
-					x.Message, x.HasMessage = SchemaPathText("input", bad.Path)+": "+bad.Reason, true
+			for i := range r.Send {
+				if r.Send[i].Type == FrameError {
+					r.Send[i].Message, r.Send[i].HasMessage = SchemaPathText("input", bad.Path)+": "+bad.Reason, true
 				}
-				send(c, x)
 			}
-			return true
+			return r.Send
 		}
 	}
 	r := stepEntry(c, e, ev)
 	if f.Type == FrameError && r.App.Type == AppError && f.HasMessage {
 		e.final.err = NewCallError(r.App.Code, f.Message)
 	}
-	c.mu.Unlock()
-	sendAll(c, r.Send)
-	return true
+	return r.Send
 }
 
-func handleCall(c *RPCConn, f Frame) bool {
+// handleCall starts an incoming call or refuses it; c.mu is locked, it unlocks it. held is
+// what arrived for a call that had to wait: it follows before anything new for this call.
+func handleCall(c *RPCConn, f Frame, held []Frame) bool {
 	if ownID(c, f.ID) {
+		c.mu.Unlock()
 		return false // wrong parity (SPEC 5.1)
 	}
-	c.mu.Lock()
-	if _, active := c.in[f.ID]; active || slices.ContainsFunc(c.pending, func(p Frame) bool { return p.ID == f.ID }) {
+	if _, active := c.in[f.ID]; active || findWaiting(c, f.ID) != nil {
 		c.mu.Unlock()
 		return false // ID still active (SPEC 5.1)
 	}
@@ -131,13 +147,15 @@ func handleCall(c *RPCConn, f Frame) bool {
 	tokenMethod := f.Method == MethodToken || f.Method == MethodPresent || f.Method == MethodInvite
 	withArgs := tokenMethod || f.Method == MethodRevocations || f.Method == MethodLookup
 	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
-	if c.refused && !c.admitted && !tokenMethod && f.Method != MethodPing {
+	// a relay with guests answers them without admission, once their tokens are loaded (RF2)
+	guest := guestFrom(c, f.Method)
+	if c.refused && !c.admitted && !tokenMethod && f.Method != MethodPing && guest == "" {
 		c.mu.Unlock()
 		sendError(c, f.ID, CodeForbidden)
 		return true
 	}
-	if (!c.admitted || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
-		c.pending = append(c.pending, f)
+	if ((!c.admitted && guest == "") || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
+		c.pending = append(c.pending, &waitingCall{call: f})
 		c.mu.Unlock()
 		return true
 	}
@@ -174,7 +192,9 @@ func handleCall(c *RPCConn, f Frame) bool {
 		sendError(c, f.ID, CodeBadRequest) // CALL to kind 4: 400 (SPEC 6.2)
 		return true
 	}
-	if f.Method >= FirstAppMethodID && !permitted(c, m, f.Args) {
+	if f.Method < FirstAppMethodID || permitted(c, m, f.Args) {
+		guest = "" // with the right it is none
+	} else if guest == "" {
 		c.mu.Unlock()
 		auditConn(c, "forbidden", m.Name)
 		sendError(c, f.ID, CodeForbidden) // SPEC 8.5
@@ -204,12 +224,17 @@ func handleCall(c *RPCConn, f Frame) bool {
 		limit = c.cfg.HandlerTimeout
 	}
 	c.in[f.ID] = e
+	var answer []Frame
+	for _, x := range held {
+		answer = append(answer, applyFrame(c, e, x)...)
+	}
 	c.mu.Unlock()
+	sendAll(c, answer)
 	if limit > 0 && (own || m.Stream == nil) {
 		t := time.AfterFunc(limit, func() { failEntry(c, e, CodeTimeout) })
 		go func() { <-ctx.Done(); t.Stop() }()
 	}
-	go runHandler(c, e, ctx, m, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c})
+	go runHandler(c, e, ctx, m, Request{Peer: c.Peer, Method: m.Name, Args: f.Args, Conn: c, guest: guest})
 	return true
 }
 

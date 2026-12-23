@@ -31,7 +31,7 @@ use crate::lookup::announce;
 use crate::mdns::{MdnsResponder, MdnsServeOptions, close_mdns, local_ips, net_key, serve_mdns};
 use crate::node::{node_from_config, node_rpc_config};
 use crate::privacy::{ADMIN_PRIVACY_IDS, admin_privacy_methods};
-use crate::rpc::{HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, create_service};
+use crate::rpc::{HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, create_service_with};
 use crate::transport::AcceptOptions;
 
 /// What `run_node` adds to the configuration.
@@ -212,7 +212,7 @@ fn dial_partser(p: Arc<crate::punch::NodeParts>) -> crate::invites::InviteDial {
             };
             crate::connmgr::manager_connect(&p.mgr, &peer, &o)
                 .await
-                .map_err(|e| format!("{e:?}"))
+                .map_err(|e| e.to_string())
         })
     })
 }
@@ -341,6 +341,20 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     }
     let loaded = load_node_config_with(path, true).map_err(|e| e.to_string())?;
     let c = loaded.config.clone();
+    // who calls a relay with guests uses the fixed ID (RF2)
+    let observed = crate::nat::NAT_OBSERVED_ID;
+    if let Some(m) = opts.methods.iter().find(|m| m.id == observed)
+        && c.relay_guests
+    {
+        return Err(format!(
+            "method {}: ID {observed} belongs to node.nat.observed at a relay with guests (SPEC 13.3)",
+            m.name
+        ));
+    }
+    let features = match c.relay_guests {
+        true => c.metadata as u64 | crate::hello::FEATURE_GUESTS,
+        false => c.metadata as u64,
+    };
     let setup = Arc::new(node_from_config(&loaded, now_ms())?);
     let id = &setup.identity;
     if let Some(on) = opts.on_invite.clone() {
@@ -466,7 +480,13 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     // holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
     let holds = crate::hold::create_holds(crate::config::limit(&c.limits, "holds") as usize);
     methods.extend(crate::hold::hold_methods(&holds, crate::hold::HOLD_ID));
-    let svc = create_service(methods).map_err(|e| e.to_string())?;
+    // a guest of the relay asks for its own address before it punches (RF2)
+    let guests: &[u64] = match (c.relay_guests, c.nat.observe) {
+        (true, true) => &[crate::relay::RELAY_CONNECT_ID, observed],
+        (true, false) => &[crate::relay::RELAY_CONNECT_ID],
+        _ => &[],
+    };
+    let svc = create_service_with(methods, guests).map_err(|e| e.to_string())?;
 
     let random = opts
         .random
@@ -526,7 +546,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         handshake: setup.handshake,
         accept: AcceptOptions::default(),
         hello: Hello {
-            features: c.metadata as u64,
+            features,
             ..Hello::default()
         },
         limits: setup.limits,
@@ -622,7 +642,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             admin: admin.clone(),
             mgr: mgr.clone(),
             shared: tcp.clone(),
-            features: c.metadata as u64,
+            features,
             dial_limits: dial_limits.clone(),
         });
         {

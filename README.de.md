@@ -659,3 +659,11 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Gleitkommazahl statt Ganzzahl (GK): TypeScript nahm an vielen Stellen die Gleitkommazahl `-0.0` an, wo
   das Protokoll eine Ganzzahl verlangt, Go an zwei; Rust lehnte sie ab. Jetzt entscheiden alle drei
   Sprachen gleich, geprüft mit neuen gemeinsamen Vektoren in acht Dateien. SPEC 0.124.
+- Relay für Eingeladene (Schritt 4c.10): Mit `"relay": {"serve": true, "guests": true}` lässt ein Relay
+  auch Peers ohne Recht kurz verbinden, höchstens 3 min und 256 KiB, mit eigenen Grenzen. Damit genügt
+  der Text einer Einladung auch dann, wenn der Einladende nur über das Relay erreichbar ist. Standard
+  ist aus. Klappt es nicht, sagen Befehl und App den Grund: keine Gäste, Relay ausgelastet, oder der
+  Einladende ist nicht am Relay. Über ein Relay sperren falsche Codes keinen gültigen mehr. Dabei
+  behoben, in allen drei Sprachen: Begann ein Stream gleich nach dem Verbinden, gingen seine ersten
+  Daten verloren, solange der Knoten noch Tokens holte. Geprüft in Docker mit dem Relay in jeder
+  Sprache. SPEC 0.125.

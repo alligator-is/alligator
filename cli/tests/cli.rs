@@ -13,9 +13,9 @@ use alligator::cbor::{Value, decode_sequence};
 use alligator::identity::{
     Profile, create_identity, parse_peer_id_text, peer_id_profile, peer_id_text,
 };
-use alligator::invite::{invite_id, invite_sas, invite_sas_text, parse_invite};
+use alligator::invite::{invite_id, invite_sas, invite_sas_text, invite_text, parse_invite};
 use alligator::issue::decrypt_root_file;
-use alligator::multiaddr::multiaddr_text;
+use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
 use alligator::revocations::verify_revocation;
 use alligator::roots::parse_root_id_text;
 use alligator::ticket::parse_ticket;
@@ -2245,6 +2245,49 @@ fn sas_of(text: &str, b_peer: &str) -> String {
     let inv = parse_invite(text).unwrap();
     let b = parse_peer_id_text(b_peer).unwrap();
     invite_sas_text(invite_sas(&inv.code, &inv.peer_id, &b))
+}
+
+/// Accepting says why the relay in the invitation did not connect (SPEC 13.3): with a stopped
+/// node the command dials itself, with a running one the node does.
+#[test]
+fn invite_accept_names_the_reason_of_the_relay() {
+    let d = temp_dir("alligator-invite-relay");
+    let dir = d.0.as_path();
+    invite_node(dir, "a", "classic", "test", Some(false));
+    for name in ["r", "b", "c"] {
+        invite_node(dir, name, "classic", "test", None);
+    }
+    let path = dir.join("r/node.json");
+    let mut j: J = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    j["relay"] = serde_json::json!({"serve": true, "guests": true});
+    std::fs::write(&path, j.to_string()).unwrap();
+    let a = start(dir, &["run", "a/node.json"]);
+    a.started();
+    let r = start(dir, &["run", "r/node.json"]);
+    let (relay, port) = r.started_at();
+    let b = start(dir, &["run", "b/node.json"]);
+    b.started();
+
+    // an invitation of A that names only the relay, where A is not registered
+    let (text, _) = create_invite(dir, &["--group", "chat", "--node", "a/node.json"]);
+    let mut inv = parse_invite(&text).unwrap();
+    let addr = format!("/ip4/127.0.0.1/tcp/{port}/alg-relay/{relay}");
+    inv.addrs = vec![parse_multiaddr(&addr).unwrap()];
+    let text = invite_text(&inv).unwrap();
+    for args in [&["c/node.json"][..], &["--node", "b/node.json"]] {
+        let r = cmd(
+            dir,
+            "en",
+            &[&["invite", "accept", &text][..], args].concat(),
+        );
+        assert_eq!(r.code, 1, "{}", r.err);
+        assert!(
+            r.last_err()
+                .starts_with("error: the inviting node is not registered at its relay right now"),
+            "{args:?}: {}",
+            r.err
+        );
+    }
 }
 
 #[test]

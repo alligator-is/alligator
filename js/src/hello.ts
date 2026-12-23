@@ -60,6 +60,13 @@ export function withMetadataLevel(features: bigint, level: number): bigint {
  */
 export const FEATURE_PROBE = 4n;
 
+/**
+ * Bit 3 of `features`: this node is a relay with guests (13.3, PLANUNG RF2). It answers
+ * `node.relay.connect` (ID 64) and, if it offers it, `node.nat.observed` (ID 59) also for
+ * peers that are not admitted, under exactly these IDs.
+ */
+export const FEATURE_GUESTS = 8n;
+
 /** Applied metadata level: maximum of own level and the level requested by the remote side. */
 export function appliedLevel(own: bigint, remote: bigint): number {
 	return Math.max(metadataLevel(own), metadataLevel(remote));

@@ -290,7 +290,7 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 				closeLate()
 				return r.sc, nil
 			}
-			lastErr = r.err
+			lastErr = tellingError(lastErr, r.err)
 		case addrs := <-supply:
 			pending--
 			if ctx.Err() == nil && QueueAdd(q, addrs, false) > 0 {

@@ -133,7 +133,7 @@ func ObservedAddrs(ctx context.Context, helpers []*RPCConn) [][]byte {
 	out := make([][]byte, len(helpers))
 	for i, h := range helpers {
 		cctx, cancel := context.WithTimeout(ctx, ReachCallTimeout)
-		v, err := InvokeName(cctx, h, "node.nat.observed", nil)
+		v, err := AskObserved(cctx, h)
 		cancel()
 		if b, ok := v.([]byte); err == nil && ok {
 			out[i] = b

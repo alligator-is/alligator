@@ -1,0 +1,186 @@
+package alligator
+
+// Guests at a relay (SPEC 13.3, PLANUNG 68.9, RF1–RF8): with "relay": {"serve": true, "guests":
+// true} also peers without a right may call node.relay.connect for a short time, so that who has
+// nothing but an invitation reaches the inviting node. The relay says so in its HELLO; then the
+// caller uses the fixed IDs and needs no manifest, which a node in closed mode shows only to
+// admitted peers (8.10).
+//
+// Here: what a caller does with it, the reason why a relay did not connect, and the limits the
+// relay counts for guests.
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"time"
+)
+
+// TakesGuests: does the other side say that it is a relay with guests (FeatureGuests)?
+func TakesGuests(c *RPCConn) bool {
+	return c.SC.RemoteHello.Features&FeatureGuests != 0
+}
+
+// openRelayed opens node.relay.connect; at a relay with guests by its fixed ID (RF2).
+func openRelayed(ctx context.Context, relay *RPCConn, target PeerID) (*Stream, error) {
+	args := []any{[]byte(target)}
+	if TakesGuests(relay) {
+		return OpenStream(ctx, relay, RelayIDs.Connect, KindDuplex, args)
+	}
+	return OpenStreamName(ctx, relay, "node.relay.connect", args)
+}
+
+// AskObserved asks node.nat.observed; at a relay with guests by its fixed ID, so also as a guest
+// (RF2).
+func AskObserved(ctx context.Context, c *RPCConn) (any, error) {
+	if TakesGuests(c) {
+		return Invoke(ctx, c, NatIDs.Observed, nil)
+	}
+	return InvokeName(ctx, c, "node.nat.observed", nil)
+}
+
+// Why a relay did not connect (RF6), the same texts in TS, Go and Rust.
+var (
+	// ErrRelayGuests: no right there, and it lets no guests through.
+	ErrRelayGuests = errors.New("relay lets no guests through")
+	// ErrRelayBusy: one of its limits is reached (429).
+	ErrRelayBusy = errors.New("relay busy")
+	// ErrRelayAbsent: the peer holds no reservation there, or did not take the wish.
+	ErrRelayAbsent = errors.New("peer not at the relay")
+)
+
+// relayReason is the reason in err if a relay did not connect, otherwise nil.
+func relayReason(err error) error {
+	for _, e := range []error{ErrRelayGuests, ErrRelayBusy, ErrRelayAbsent} {
+		if errors.Is(err, e) {
+			return e
+		}
+	}
+	return nil
+}
+
+// relayRefusal is the reason a relay gave for not connecting (RF6), nil if it is not to blame:
+// err is what node.relay.connect ended with. In closed mode a relay without guests says nothing:
+// it holds the calls back and closes after the admission deadline (8.10).
+func relayRefusal(relay *RPCConn, err error) error {
+	if errors.Is(err, context.DeadlineExceeded) && !TakesGuests(relay) {
+		return ErrRelayGuests
+	}
+	var ce *CallError
+	if !errors.As(err, &ce) {
+		return nil
+	}
+	switch ce.Code {
+	case CodeTooMany:
+		return ErrRelayBusy
+	case CodeForbidden:
+		return ErrRelayGuests
+	case CodeUnreachable:
+		if ce.Message == relayNoReservation || ce.Message == relayNotAccepted {
+			return ErrRelayAbsent
+		}
+	case CodeConnectionLost:
+		if !TakesGuests(relay) {
+			return ErrRelayGuests
+		}
+	}
+	return nil
+}
+
+// streamError is what an own call has ended with so far; nil while it runs or if it ended well.
+func streamError(s *Stream) error {
+	s.c.mu.Lock()
+	defer s.c.mu.Unlock()
+	if s.e.final == nil {
+		return nil
+	}
+	return s.e.final.err
+}
+
+// tellingError gives of two failed attempts the error that explains more: a wrong peer ID, then
+// what a relay said (RF6), then an address that did not answer; of equal ones the later.
+func tellingError(before, err error) error {
+	says := func(e error) int {
+		switch {
+		case errors.Is(e, ErrStaticKeyHash):
+			return 2
+		case relayReason(e) != nil:
+			return 1
+		}
+		return 0
+	}
+	if says(err) >= says(before) {
+		return err
+	}
+	return before
+}
+
+// GuestLimits are the limits for the guests of a relay (SPEC 9.2, RF3, RF4). Fixed; tests set
+// lower ones.
+type GuestLimits struct {
+	// Bytes of a connection, both directions together.
+	Bytes int
+	// Time: how long a connection lasts from the moment the target took it.
+	Time time.Duration
+	// PerMinute: attempts per minute and source (IPv4 address, IPv6 /64).
+	PerMinute int
+	// PerSource, PerTarget and Total: connections at the same time per source, per target and at
+	// the relay.
+	PerSource, PerTarget, Total int
+}
+
+// DefaultGuestLimits are the GuestLimits of a relay.
+var DefaultGuestLimits = GuestLimits{Bytes: 256 * 1024, Time: 180 * time.Second, PerMinute: 10, PerSource: 4, PerTarget: 8, Total: 32}
+
+// guestBook is what a relay counts for its guests; nothing of it is stored (14.3).
+type guestBook struct {
+	limits GuestLimits
+	mu     sync.Mutex
+	start  time.Time      // of the minute
+	tries  map[string]int // per source in this minute
+	open   map[string]int
+	total  int
+}
+
+func newGuestBook(l GuestLimits) *guestBook {
+	return &guestBook{limits: l, tries: map[string]int{}, open: map[string]int{}}
+}
+
+// attempt counts an attempt of source, also one that fails (RF8); false: too many in this minute.
+func (b *guestBook) attempt(source string, now time.Time) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if now.Sub(b.start) >= time.Minute {
+		b.start = now
+		clear(b.tries)
+	}
+	if b.tries[source] >= b.limits.PerMinute {
+		return false
+	}
+	b.tries[source]++
+	return true
+}
+
+// enter takes a place for a connection of source to target; gives how to leave it, nil without a
+// free one.
+func (b *guestBook) enter(source string, target PeerID) func() {
+	from, to := "from "+source, "to "+string(target)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.total >= b.limits.Total || b.open[from] >= b.limits.PerSource || b.open[to] >= b.limits.PerTarget {
+		return nil
+	}
+	b.total++
+	b.open[from]++
+	b.open[to]++
+	return func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		b.total--
+		for _, k := range []string{from, to} {
+			if b.open[k]--; b.open[k] == 0 {
+				delete(b.open, k)
+			}
+		}
+	}
+}

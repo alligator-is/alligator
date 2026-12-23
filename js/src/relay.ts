@@ -13,14 +13,15 @@ import { Duplex } from "node:stream";
 import { CODE } from "./callstate.ts";
 import { isUint, type Value } from "./cbor.ts";
 import type { Hello } from "./hello.ts";
+import { createGuestBook, guestAttempt, guestEnter, openRelayed, RELAY_IDS, relayRefusal, watchRelaying, type GuestLimits, type Relaying } from "./guests.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { KIND } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { callError, closeRpc, openStreamName, streamCancel, streamCloseSend, streamRecv, streamResult, streamSend, type Call, type RpcConn, type ServiceMethod, type Stream } from "./rpc.ts";
+import { whileResting } from "./rpc-access.ts";
 import { connectHello, type SecureConn } from "./transport.ts";
 
-/** Default IDs (SPEC 7.1; 61 and 62 are for `node.nat.punch` and `node.nat.sync`). */
-export const RELAY_IDS = { reserve: 63, connect: 64, accept: 65 } as const;
+export { askObserved, GUEST_LIMITS, RELAY_IDS, RELAY_REFUSED, takesGuests, type GuestLimits } from "./guests.ts";
 /** Limits of a relay (SPEC 9.2). */
 export const RELAY_MAX_RESERVATIONS = 128;
 /** Most connections a relay forwards at the same time; above it `ERROR 429`. */
@@ -43,8 +44,11 @@ type Reservation = { gen: number; wish: (id: number, from: PeerId) => void; end:
 const hex = (p: Uint8Array): string => Buffer.from(p).toString("hex");
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** Passes the items of one direction on, at most `RELAY_RATE` bytes per second (R6). */
-async function pump(from: AsyncIterator<Value>, to: (v: Value) => Promise<void>): Promise<void> {
+/** What ends the connection of a guest (RF3): too many bytes or too much time. */
+const guestLimit = () => callError(CODE.tooMany, "guest limit");
+
+/** Passes the items of one direction on, at most `RELAY_RATE` bytes per second (R6); `budget`: the bytes a guest has left. */
+async function pump(from: AsyncIterator<Value>, to: (v: Value) => Promise<void>, budget?: { left: number }): Promise<void> {
 	const start = Date.now();
 	let bytes = 0;
 	for (;;) {
@@ -57,6 +61,7 @@ async function pump(from: AsyncIterator<Value>, to: (v: Value) => Promise<void>)
 		if (r.done) return;
 		if (!(r.value instanceof Uint8Array)) throw callError(CODE.badRequest, "items must be bstr");
 		bytes += r.value.length;
+		if (budget && (budget.left -= r.value.length) < 0) throw guestLimit();
 		// one second of burst, then back pressure by reading slower
 		const wait = start + (bytes / RELAY_RATE - 1) * 1000 - Date.now();
 		if (wait > 0) await sleep(wait);
@@ -68,8 +73,12 @@ async function pump(from: AsyncIterator<Value>, to: (v: Value) => Promise<void>)
 	}
 }
 
+/** Settings of {@link relayMethods}: with `guests` peers without a right may connect too (RF1); limits only for tests. */
+export type RelayOptions = { guests?: boolean; limits?: Partial<GuestLimits> };
+
 /** `node.relay.reserve`, `node.relay.connect` and `node.relay.accept` (R1) for a node with `"relay": {"serve": true}`. */
-export function relayMethods(): ServiceMethod[] {
+export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
+	const book = createGuestBook(o.limits);
 	const reservations = new Map<string, Reservation>();
 	const pending = new Map<number, Pending>();
 	let next = 0;
@@ -124,11 +133,16 @@ export function relayMethods(): ServiceMethod[] {
 		}
 		if (!c.peer) throw callError(CODE.badRequest, "no peer");
 		if (hex(t) === hex(c.peer)) throw callError(CODE.badRequest, "not to oneself");
-		if (connections >= RELAY_MAX_CONNECTIONS) throw callError(CODE.tooMany, "relayed connections");
+		// guests have their own places, so they never take one from a peer with the right (RF4);
+		// every attempt counts, so that asking who has a reservation is slow (RF8)
+		const { guest } = c;
+		if (guest === undefined ? connections >= RELAY_MAX_CONNECTIONS : !guestAttempt(book, guest, Date.now())) throw callError(CODE.tooMany, guest === undefined ? "relayed connections" : "guests");
 		const res = reservations.get(hex(t));
 		if (!res) throw callError(CODE.unreachable, "no reservation");
+		const leave = guest === undefined ? () => void connections-- : guestEnter(book, guest, hex(t));
+		if (!leave) throw callError(CODE.tooMany, "guests");
+		if (guest === undefined) connections++;
 		const id = ++next;
-		connections++;
 		let timer: NodeJS.Timeout | undefined;
 		try {
 			const h = await new Promise<Handover>((resolve, reject) => {
@@ -140,9 +154,13 @@ export function relayMethods(): ServiceMethod[] {
 			clearTimeout(timer);
 			// the end of one side ends both (R6)
 			const mine = input[Symbol.asyncIterator]();
+			const budget = guest === undefined ? undefined : { left: book.limits.bytes };
+			const until = new Promise<never>((_, reject) => {
+				if (budget) timer = setTimeout(() => reject(guestLimit()), book.limits.ms);
+			});
 			let err: unknown = undefined;
 			try {
-				await Promise.race([pump(mine, h.output), pump(h.input, out)]);
+				await Promise.race([pump(mine, h.output, budget), pump(h.input, out, budget), until]);
 			} catch (e) {
 				err = e;
 			}
@@ -152,9 +170,11 @@ export function relayMethods(): ServiceMethod[] {
 		} finally {
 			clearTimeout(timer);
 			pending.delete(id);
-			connections--;
+			leave();
 		}
 	};
+	// the admission deadline of a guest rests while its connection runs (8.10)
+	const connectAny: typeof connect = (c, input, out, signal) => (c.guest === undefined ? connect(c, input, out, signal) : whileResting(c.conn, RELAY_ACCEPT_TIMEOUT_MS + book.limits.ms, () => connect(c, input, out, signal)));
 	const accept = async (c: Call, input: AsyncIterable<Value>, out: (v: Value) => Promise<void>, signal: AbortSignal): Promise<Value> => {
 		const [id] = c.args;
 		if (c.args.length !== 1 || !isUint(id)) throw callError(CODE.badRequest, "one conn-id");
@@ -183,7 +203,8 @@ export function relayMethods(): ServiceMethod[] {
 			id: RELAY_IDS.connect,
 			kind: KIND.duplex,
 			describe: { desc: "connects to a peer with a reservation; items are the bytes of the inner connection (13.3)", args: { t: "tuple", elems: [{ t: "peer-id" }] }, input: bytes, item: { t: "bytes" }, result: { t: "null" } },
-			stream: connect,
+			stream: connectAny,
+			...(o.guests ? { guests: true } : {}),
 		},
 		{
 			name: "node.relay.accept",
@@ -262,10 +283,15 @@ export function relaySocket(opened: Promise<Stream>, onEnd?: () => void, via?: R
  * the inner connection after the handshake with HELLOs (R8). Every attempt (pq: fetching the
  * static key) is a new relayed connection.
  */
-export function relayConnect(relay: RpcConn, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, signal?: AbortSignal, via?: RelayVia): Promise<SecureConn> {
+export async function relayConnect(relay: RpcConn, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, signal?: AbortSignal, via?: RelayVia): Promise<SecureConn> {
 	const target = cfg.remote;
 	if (!target) throw callError(CODE.badRequest, "no target");
-	return connectHello({ open: () => relaySocket(openStreamName(relay, "node.relay.connect", [target]), undefined, via ?? relayViaOf(relay)) }, cfg, local, undefined, signal);
+	let last: Relaying = {};
+	try {
+		return await connectHello({ open: () => relaySocket(watchRelaying((last = {}), openRelayed(relay, target)), undefined, via ?? relayViaOf(relay)) }, cfg, local, undefined, signal);
+	} catch (e) {
+		throw relayRefusal(relay, last) ?? e;
+	}
 }
 
 /** The relay of an own connection to it: TCP address and peer ID (X2), if it has them. */
@@ -276,13 +302,14 @@ export function relayViaOf(relay: RpcConn): RelayVia | undefined {
 
 /**
  * `relayConnect` over an own connection to the relay, which is closed with the inner
- * connection or on failure (PLANUNG U7).
+ * connection or on failure (PLANUNG U7). If the relay did not connect, the error says why (RF6).
  */
 export async function relayConnectOwned(relay: RpcConn, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, signal?: AbortSignal, via?: RelayVia): Promise<SecureConn> {
 	const target = cfg.remote;
 	if (!target) throw callError(CODE.badRequest, "no target");
 	let active = 0;
 	let finished = false;
+	let last: Relaying = {};
 	const release = (): void => {
 		active--;
 		if (finished && active === 0) closeRpc(relay);
@@ -294,7 +321,7 @@ export async function relayConnectOwned(relay: RpcConn, cfg: HandshakeConfig, lo
 					active++;
 					let ended = false;
 					return relaySocket(
-						openStreamName(relay, "node.relay.connect", [target]),
+						watchRelaying((last = {}), openRelayed(relay, target)),
 						() => {
 							if (!ended) (ended = true), release();
 						},
@@ -311,8 +338,9 @@ export async function relayConnectOwned(relay: RpcConn, cfg: HandshakeConfig, lo
 		if (active === 0) closeRpc(relay);
 		return sc;
 	} catch (e) {
+		const why = relayRefusal(relay, last);
 		closeRpc(relay);
-		throw e;
+		throw why ?? e;
 	}
 }
 

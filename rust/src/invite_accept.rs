@@ -189,7 +189,16 @@ pub async fn accept_invite_with(
     let sas = invite_sas(&inv.code, &inv.peer_id, &x.peer_id);
     let mut conn = dial(inv.peer_id.clone(), inv.addrs.clone())
         .await
-        .map_err(|_| call_error(CODE_UNREACHABLE, Some("inviting node unreachable")))?;
+        .map_err(|e| {
+            // if only the relay was in the way, B learns the reason (RF6)
+            let known = crate::guests::relay_reason(&e);
+            let text = if known {
+                &e
+            } else {
+                "inviting node unreachable"
+            };
+            call_error(CODE_UNREACHABLE, Some(text))
+        })?;
     let mut args = vec![Value::Bytes(inv.code.clone())];
     let mut back = None;
     if let Some(g) = back_groups.filter(|_| inv.flags & INVITE_MUTUAL != 0) {

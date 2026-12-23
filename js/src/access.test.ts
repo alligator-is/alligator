@@ -9,9 +9,10 @@ import { createAuthorizer, peerTokenCount, revoke, tokenRef, type TokenBundle } 
 import { toHex } from "./bytes.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
+import { KIND } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRoot, inspectToken, issueToken } from "./roots.ts";
-import { closeRpc, CODE, createService, describe, invokeName, isCallError, presentTokens, serveRpc, type RpcConn } from "./rpc.ts";
+import { bufferedBytes, closeRpc, CODE, createService, describe, invokeName, isCallError, openStream, presentTokens, serveRpc, streamCancel, streamCloseSend, streamResult, streamSend, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { connectHello, type AcceptOptions } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -34,9 +35,8 @@ async function access(o: { mode?: "closed" | "open"; dir?: string; admissionMs?:
 	return createAccess(az, { mode: o.mode, store: createTokenStore(o.dir), admissionMs: o.admissionMs ?? 2000 });
 }
 
-async function start(t: T, a: Access): Promise<number> {
-	const conns: RpcConn[] = [];
-	const node = serveNode(service, { accept: acceptOpts, rpc: { access: a }, onConn: (c) => conns.push(c) });
+async function start(t: T, a: Access, conns: RpcConn[] = [], svc = service): Promise<number> {
+	const node = serveNode(svc, { accept: acceptOpts, rpc: { access: a }, onConn: (c) => conns.push(c) });
 	await new Promise<void>((r) => node.listen(0, "127.0.0.1", r));
 	t.after(() => {
 		for (const c of conns) closeRpc(c);
@@ -86,6 +86,54 @@ test("access: closed mode defers calls, $present admits", async (t) => {
 	assert.equal(done, false, "no response before admission");
 	await presentTokens(c, [await echoToken()]);
 	assert.equal(await p, "later");
+});
+
+test("access: what arrives for a deferred call is kept, a cancelled one never runs (6.2, 8.10)", async (t) => {
+	let runs = 0;
+	const join: ServiceMethod = {
+		name: "join",
+		id: 10,
+		kind: KIND.input,
+		stream: async (_c, input) => {
+			runs++;
+			let s = "";
+			for await (const v of input) s += v;
+			return s;
+		},
+	};
+	const conns: RpcConn[] = [];
+	const port = await start(t, await access(), conns, createService([join]));
+	const tok = (await issueToken(root, { holder: client, rights: ["join"], expires: EXP })) as TokenBundle;
+	const send = async (c: RpcConn, text: string) => {
+		const s = await openStream(c, 10, KIND.input);
+		for (const x of text) await streamSend(s, x);
+		return s;
+	};
+	// the node still has to fetch the token from the HELLO when the items arrive
+	const c = await dial(t, port, [tok]);
+	const s = await send(c, "abc");
+	streamCloseSend(s);
+	assert.equal(await streamResult(s), "abc");
+	closeRpc(c);
+	await new Promise((r) => setTimeout(r, 100));
+
+	// not admitted yet: a cancelled call is answered at once and its ID is free again
+	const d = await dial(t, port, []);
+	const gone = await send(d, "xyz");
+	await new Promise((r) => setTimeout(r, 100));
+	assert.ok(bufferedBytes(conns[1]!) > 0, "counts in the byte budget");
+	streamCancel(gone);
+	await new Promise((r) => setTimeout(r, 100));
+	assert.equal(d.out.size, 0, "answered");
+	assert.equal(bufferedBytes(conns[1]!), 0);
+	const again = await send(d, "de");
+	assert.equal(again.entry.id, gone.entry.id);
+	await presentTokens(d, [tok]);
+	await streamSend(again, "f");
+	streamCloseSend(again);
+	assert.equal(await streamResult(again), "def");
+	assert.equal(runs, 2);
+	assert.equal(bufferedBytes(conns[1]!), 0);
 });
 
 test("access: without a valid token the node closes after the deadline", async (t) => {

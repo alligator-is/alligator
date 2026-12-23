@@ -17,6 +17,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -60,7 +61,13 @@ type relayReservation struct {
 	ch  chan relayWish
 }
 
+const (
+	relayNoReservation = "no reservation"
+	relayNotAccepted   = "not accepted"
+)
+
 type relayState struct {
+	guests       *guestBook // limits of the guests (RF3, RF4)
 	mu           sync.Mutex
 	reservations map[PeerID]relayReservation
 	pending      map[uint64]relayPending
@@ -118,11 +125,15 @@ func (st *relayState) reserve(ctx context.Context, r Request, out func(any) erro
 	}
 }
 
-// relayPump passes the items of one direction on, at most RelayRate bytes per second (R6).
+// errGuestLimit ends the connection of a guest (RF3): too many bytes or too much time.
+var errGuestLimit = NewCallError(CodeTooMany, "guest limit")
+
+// relayPump passes the items of one direction on, at most RelayRate bytes per second (R6);
+// budget (may be nil): the bytes a guest has left.
 // It ranges over the input itself (no iter.Pull2): a stop() from the handler would wait for
 // a pump still blocked in reading, so the relayed connection would end only at the
 // peer's hard close; this way the handler returns, its context ends and the pump with it.
-func relayPump(in iter.Seq2[any, error], out func(any) error) error {
+func relayPump(in iter.Seq2[any, error], out func(any) error, budget *atomic.Int64) error {
 	start := time.Now()
 	bytes := 0
 	for v, err := range in {
@@ -134,6 +145,9 @@ func relayPump(in iter.Seq2[any, error], out func(any) error) error {
 			return relayErr(CodeBadRequest, "items must be bstr")
 		}
 		bytes += len(b)
+		if budget != nil && budget.Add(-int64(len(b))) < 0 {
+			return errGuestLimit
+		}
 		// one second of burst, then back pressure by reading slower
 		if due := start.Add(time.Duration((float64(bytes)/RelayRate - 1) * float64(time.Second))); time.Until(due) > 0 {
 			time.Sleep(time.Until(due))
@@ -160,16 +174,33 @@ func (st *relayState) connect(ctx context.Context, r Request, in iter.Seq2[any, 
 	if target == r.Peer {
 		return nil, relayErr(CodeBadRequest, "not to oneself")
 	}
+	// guests have their own places, so they never take one from a peer with the right (RF4);
+	// every attempt counts, so that asking who has a reservation is slow (RF8)
+	if r.guest != "" {
+		if !st.guests.attempt(r.guest, time.Now()) {
+			return nil, relayErr(CodeTooMany, "guests")
+		}
+		// the admission deadline of a guest rests while its connection runs (8.10)
+		restAdmission(r.Conn, RelayAcceptTimeout+st.guests.limits.Time)
+		defer restDone(r.Conn)
+	}
 	ch := make(chan relayHandover, 1)
 	st.mu.Lock()
-	if st.connections >= RelayMaxConnections {
+	if r.guest == "" && st.connections >= RelayMaxConnections {
 		st.mu.Unlock()
 		return nil, relayErr(CodeTooMany, "relayed connections")
 	}
 	res, has := st.reservations[target]
 	if !has {
 		st.mu.Unlock()
-		return nil, relayErr(CodeUnreachable, "no reservation")
+		return nil, relayErr(CodeUnreachable, relayNoReservation)
+	}
+	leave := func() {}
+	if r.guest != "" {
+		if leave = st.guests.enter(r.guest, target); leave == nil {
+			st.mu.Unlock()
+			return nil, relayErr(CodeTooMany, "guests")
+		}
 	}
 	st.next++
 	id := st.next
@@ -177,14 +208,20 @@ func (st *relayState) connect(ctx context.Context, r Request, in iter.Seq2[any, 
 	case res.ch <- relayWish{id, r.Peer}:
 	default:
 		st.mu.Unlock()
-		return nil, relayErr(CodeUnreachable, "no reservation")
+		leave()
+		return nil, relayErr(CodeUnreachable, relayNoReservation)
 	}
 	st.pending[id] = relayPending{target, ch}
-	st.connections++
+	if r.guest == "" {
+		st.connections++
+	}
 	st.mu.Unlock()
 	defer func() {
+		leave()
 		st.mu.Lock()
-		st.connections--
+		if r.guest == "" {
+			st.connections--
+		}
 		delete(st.pending, id)
 		st.mu.Unlock()
 	}()
@@ -192,17 +229,28 @@ func (st *relayState) connect(ctx context.Context, r Request, in iter.Seq2[any, 
 	select {
 	case h = <-ch:
 	case <-time.After(RelayAcceptTimeout):
-		return nil, relayErr(CodeUnreachable, "not accepted")
+		return nil, relayErr(CodeUnreachable, relayNotAccepted)
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 	// the end of one side ends both (R6)
 	first := make(chan error, 2)
-	go func() { first <- relayPump(in, h.out) }()
-	go func() { first <- relayPump(h.in, out) }()
+	var budget *atomic.Int64
+	var until <-chan time.Time
+	if r.guest != "" {
+		budget = new(atomic.Int64)
+		budget.Store(int64(st.guests.limits.Bytes))
+		t := time.NewTimer(st.guests.limits.Time)
+		defer t.Stop()
+		until = t.C
+	}
+	go func() { first <- relayPump(in, h.out, budget) }()
+	go func() { first <- relayPump(h.in, out, budget) }()
 	var res2 error
 	select {
 	case res2 = <-first:
+	case <-until:
+		res2 = errGuestLimit
 	case <-ctx.Done():
 		res2 = relayErr(CodeUnreachable, "relayed connection")
 	}
@@ -254,13 +302,28 @@ var relayDescribe = map[string]map[string]any{
 // RelayMethods: node.relay.reserve, node.relay.connect and node.relay.accept (R1) for a node
 // with "relay": {"serve": true}.
 func RelayMethods() []ServiceMethod {
-	st := &relayState{reservations: map[PeerID]relayReservation{}, pending: map[uint64]relayPending{}}
+	return RelayMethodsWith(RelayOptions{})
+}
+
+// RelayOptions are settings of RelayMethodsWith: with Guests peers without a right may connect
+// too (RF1). Limits of zero are those of DefaultGuestLimits; others only for tests.
+type RelayOptions struct {
+	Guests bool
+	Limits GuestLimits
+}
+
+// RelayMethodsWith is RelayMethods with settings.
+func RelayMethodsWith(o RelayOptions) []ServiceMethod {
+	if o.Limits == (GuestLimits{}) {
+		o.Limits = DefaultGuestLimits
+	}
+	st := &relayState{guests: newGuestBook(o.Limits), reservations: map[PeerID]relayReservation{}, pending: map[uint64]relayPending{}}
 	return []ServiceMethod{
 		{Name: "node.relay.reserve", ID: RelayIDs.Reserve, Kind: KindOutput, Describe: relayDescribe["node.relay.reserve"],
 			Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
 				return st.reserve(ctx, r, out)
 			}},
-		{Name: "node.relay.connect", ID: RelayIDs.Connect, Kind: KindDuplex, Describe: relayDescribe["node.relay.connect"], Stream: st.connect},
+		{Name: "node.relay.connect", ID: RelayIDs.Connect, Kind: KindDuplex, Describe: relayDescribe["node.relay.connect"], Stream: st.connect, Guests: o.Guests},
 		{Name: "node.relay.accept", ID: RelayIDs.Accept, Kind: KindDuplex, Describe: relayDescribe["node.relay.accept"], Stream: st.accept},
 	}
 }
@@ -487,11 +550,17 @@ func relayConnectThen(ctx context.Context, relay *RPCConn, cfg HandshakeConfig, 
 			after()
 		}
 	}
+	var last *Stream // of the last attempt; nil while it does not run
 	sc, err := dialHelloWith(ctx, func() (net.Conn, error) {
-		s, err := OpenStreamName(ctx, relay, "node.relay.connect", []any{[]byte(cfg.Remote)})
+		last = nil
+		// a relay in closed mode may stay silent until its admission deadline (8.10)
+		octx, cancel := context.WithTimeout(ctx, HandshakeTimeout)
+		defer cancel()
+		s, err := openRelayed(octx, relay, cfg.Remote)
 		if err != nil {
 			return nil, err
 		}
+		last = s
 		c := newRelayConn(s)
 		mu.Lock()
 		active++
@@ -499,6 +568,16 @@ func relayConnectThen(ctx context.Context, relay *RPCConn, cfg HandshakeConfig, 
 		c.onEnd = release
 		return c, nil
 	}, cfg, local)
+	if err != nil {
+		// if the relay did not connect, the error says why (RF6)
+		at := err
+		if last != nil {
+			at = streamError(last)
+		}
+		if why := relayRefusal(relay, at); why != nil {
+			err = why
+		}
+	}
 	mu.Lock()
 	finished = true
 	run := (err != nil || active == 0) && fire()

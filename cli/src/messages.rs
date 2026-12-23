@@ -1302,6 +1302,21 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "inviting node unreachable: it is not running, the addresses in the invitation are outdated, or it belongs to another network (other appKey); get a new invitation",
     ),
     (
+        "inviteRelayGuests",
+        "das Relay der Einladung lässt keine Gäste durch: dort \"relay\": {\"serve\": true, \"guests\": true} setzen, diesem Knoten ein Token mit dem Recht node.relay.connect geben, oder der Einladende ist direkt erreichbar",
+        "the relay of the invitation lets no guests through: set \"relay\": {\"serve\": true, \"guests\": true} there, give this node a token with the right node.relay.connect, or make the inviting node reachable directly",
+    ),
+    (
+        "inviteRelayBusy",
+        "das Relay der Einladung ist ausgelastet: in einer Minute noch einmal",
+        "the relay of the invitation is busy: try again in a minute",
+    ),
+    (
+        "inviteRelayAbsent",
+        "der Einladende ist gerade nicht an seinem Relay angemeldet: Er läuft nicht, oder das Relay lässt ihn nicht zu; später noch einmal versuchen",
+        "the inviting node is not registered at its relay right now: it is not running, or the relay does not admit it; try again later",
+    ),
+    (
         "inviteCannotDial",
         "dieser Knoten kann nicht selbst wählen (Programm ohne eigenes Wählen); mit „alligator run“ starten oder bei gestopptem Knoten annehmen",
         "this node cannot dial itself (program without own dialing); start it with “alligator run” or accept while it is stopped",

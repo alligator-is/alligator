@@ -49,6 +49,8 @@ Nach einem Neustart reden beide weiter; die Tokens liegen in `held/`, die Kontak
 Die Knoten lauschen hier nur auf `127.0.0.1`. Für zwei Rechner steht in `node.json` von Anna eine
 Adresse, die Ben erreicht (`listen`, `announce`), oder ein Relay (`"relay": {"use": […]}`, 13.3).
 Über das Relay braucht auch Ben ein Recht dort (`node.relay.connect`); die Einladung bringt es
-nicht mit. Mit echtem NAT und Relay prüft das `node interop/docker-nat.ts invite`.
+nicht mit. Ohne dieses Recht kommt er nur durch, wenn das Relay Gäste zulässt
+(`"relay": {"serve": true, "guests": true}`); eine solche Verbindung endet nach 3 Minuten oder
+256 KiB. Mit echtem NAT und Relay prüft das `node interop/docker-nat.ts invite`.
 
 `node interop/invite-chat.ts` spielt den Ablauf oben mit drei Prozessen durch.

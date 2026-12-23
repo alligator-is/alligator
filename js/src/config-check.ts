@@ -269,16 +269,17 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		else adminRemote = raw.adminRemote;
 	}
 
-	const relay = { serve: false, use: [] as string[] };
+	const relay = { serve: false, guests: false, use: [] as string[] };
 	if (raw.relay !== undefined && raw.relay !== null) {
 		if (typeof raw.relay !== "object" || Array.isArray(raw.relay)) add("relay", "type", "\"relay\" must be an object");
 		else
 			for (const [k, x] of Object.entries(raw.relay as Record<string, unknown>)) {
 				if (k === "use") relay.use = relayUse(x, add);
-				else if (k !== "serve") add(`relay.${k}`, "unknown", `unknown key "${k}"`);
-				else if (typeof x !== "boolean") add("relay.serve", "type", "\"relay.serve\" must be true or false");
-				else relay.serve = x;
+				else if (k !== "serve" && k !== "guests") add(`relay.${k}`, "unknown", `unknown key "${k}"`);
+				else if (typeof x !== "boolean") add(`relay.${k}`, "type", `"relay.${k}" must be true or false`);
+				else relay[k] = x;
 			}
+		if (relay.guests && !relay.serve) add("relay.guests", "conflict", "\"relay.guests\" needs \"serve\": true");
 	}
 	let invite: InviteConfig | null = null;
 	if (raw.invite !== undefined && raw.invite !== null) {

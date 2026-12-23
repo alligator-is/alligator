@@ -13,7 +13,9 @@
 //	                       reading the text to the answer of the first call
 //	direct <peer>          waits (at most 20 s) for a direct connection and calls chat.send:
 //	                       {"ok", "ms", "via"}; ms runs since the last accept
-//	call <peer> <method>   {"ok", "ms", "via"}
+//	call <peer> <method> [bytes]
+//	                       {"ok", "ms", "via"}; with so many bytes as argument; if a new
+//	                       connection is needed, over the addresses of the last accept
 //
 // A failed call is {"ok": false, "code", "message", "ms"}. The text of an invitation is a
 // secret and never printed. Same driver in TS (js/src/bin/invitetest.ts) and Rust
@@ -29,6 +31,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,13 +74,20 @@ func failed(err error, ms float64) map[string]any {
 	return map[string]any{"ok": false, "message": err.Error(), "ms": ms}
 }
 
-var accepted time.Time
+var (
+	accepted time.Time
+	// addresses of the last accept, for a new connection
+	addrs [][]byte
+)
 
 func command(ctx context.Context, n *alligator.RunningNode, line string) map[string]any {
-	f := append(strings.Split(line, " "), "", "")
+	f := append(strings.Split(line, " "), "", "", "")
 	t0 := time.Now()
 	if f[0] == "accept" {
 		accepted = t0
+		if inv, err := alligator.ParseInvite(f[1]); err == nil {
+			addrs = inv.Addrs
+		}
 		a, err := alligator.AcceptInvite(ctx, n, f[1], nil)
 		if err != nil {
 			return failed(err, since(t0))
@@ -106,7 +116,11 @@ func command(ctx context.Context, n *alligator.RunningNode, line string) map[str
 		}
 		return map[string]any{"ok": true, "ms": since(accepted), "via": via(n, peer)}
 	case "call":
-		if _, err := alligator.NodeCall(ctx, n, peer, f[2], []any{"x"}, alligator.ConnectOptions{}); err != nil {
+		arg := any("x")
+		if size, err := strconv.Atoi(f[3]); err == nil {
+			arg = make([]byte, size)
+		}
+		if _, err := alligator.NodeCall(ctx, n, peer, f[2], []any{arg}, alligator.ConnectOptions{Addrs: addrs}); err != nil {
 			return failed(err, since(t0))
 		}
 		return map[string]any{"ok": true, "ms": since(t0), "via": via(n, peer)}

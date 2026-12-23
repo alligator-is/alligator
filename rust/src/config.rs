@@ -302,6 +302,9 @@ pub struct NodeConfigFile {
     pub port_mapping: bool,
     /// Relay (13.3): `serve` offers `node.relay.*` to peers with the right; default off.
     pub relay_serve: bool,
+    /// With `serve`: also peers without a right may connect for a short time, so that they can
+    /// redeem an invitation (PLANUNG RF1–RF8); default off.
+    pub relay_guests: bool,
     /// Relays this node holds a reservation at (13.3, PLANUNG U1), as written.
     pub relay_use: Vec<String>,
     /// Equipment for `node.load.*` (13.5); `None` = none given.
@@ -376,7 +379,7 @@ impl NodeConfigFile {
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "trustGroupsFrom": self.trust_groups_from, "mdns": {"answer": self.mdns.answer, "ask": self.mdns.ask},
             "connect": self.connect.as_ref().map_or(J::Bool(false), ConnectConfig::to_json), "peers": self.peers, "pkarr": self.pkarr, "dht": self.dht.to_json(),
-            "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "use": self.relay_use},
+            "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "guests": self.relay_guests, "use": self.relay_use},
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h))),
             "invite": self.invite.as_ref().map_or(J::Null, InviteConfig::to_json),
             "ws": self.ws.to_json(),

@@ -26,7 +26,7 @@ import { findMdns } from "./mdns.ts";
 import { HAPPY_EYEBALLS_MS, multiaddrComponents, relayBase } from "./multiaddr.ts";
 import { fetchPkarr, openPkarr } from "./pkarr.ts";
 import { lookupPeer, type RpcConn } from "./rpc.ts";
-import { close, type SecureConn } from "./secure.ts";
+import { close, tellingError, type SecureConn } from "./secure.ts";
 
 /** A source of addresses (VM4). */
 export type AddrSource = (peer: PeerId, signal: AbortSignal) => Promise<Uint8Array[]>;
@@ -205,7 +205,7 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 				},
 				(e: unknown) => {
 					running--;
-					lastErr = e;
+					lastErr = tellingError(lastErr, e);
 					pump();
 				},
 			);

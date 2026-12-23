@@ -140,7 +140,7 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 		use[i] = x
 	}
 	nat := map[string]any{"observe": c.Nat.Observe, "dialback": c.Nat.Dialback, "punch": c.Nat.Punch}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": map[string]any{"answer": c.MDNS.Answer, "ask": c.MDNS.Ask}, "connect": connectValue(c.Connect), "peers": peers, "pkarr": pkarr, "dht": dhtValue(c.DHT), "load": c.Load, "nat": nat, "portMapping": c.PortMapping, "relay": map[string]any{"serve": c.Relay.Serve, "use": use}, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": map[string]any{"answer": c.MDNS.Answer, "ask": c.MDNS.Ask}, "connect": connectValue(c.Connect), "peers": peers, "pkarr": pkarr, "dht": dhtValue(c.DHT), "load": c.Load, "nat": nat, "portMapping": c.PortMapping, "relay": map[string]any{"serve": c.Relay.Serve, "guests": c.Relay.Guests, "use": use}, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
 }
 
 // connectValue: false when off (VM19), otherwise the object with the kept peers.

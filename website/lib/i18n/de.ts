@@ -408,6 +408,18 @@ export const de: Dict = {
 						title: "Eigene Geräte",
 						text: "Drücke Strg+C in Terminal 2, um `invite confirm` zu beenden. `--device` lädt ein eigenes Gerät ein: Beide Knoten tauschen ihre Einladungs-Roots aus und dürfen die Gruppen des anderen aufrufen. Darum bekommt dieser mit `--listen` eine Adresse.",
 					},
+					{
+						title: "Hinter einem Router: ein Relay",
+						text: "Erreicht das andere Gerät deinen Service nicht, weil er hinter einem Router steht, hilft ein Relay: ein Knoten auf einem Rechner mit öffentlicher Adresse, über den beide verbinden. `serve` schaltet es ein. Mit `guests` dürfen auch Geräte ohne Recht am Relay kurz verbinden; dann genügt ihnen die Einladung. Jede solche Verbindung endet nach 3 Minuten oder 256 KiB, und das Relay trägt dann auch Verkehr von Unbekannten. Ohne `guests` braucht jedes Gerät dort ein Token, sonst meldet das Annehmen, dass das Relay keine Gäste durchlässt.",
+					},
+					{
+						title: "Den Service anmelden",
+						text: "Der Service braucht am Relay ein Recht, darum das Token; `tokens put` legt es in seinen Ordner `held/`. Nach einem Neustart hält er die Verbindung zum Relay. Nach dem Annehmen suchen beide Seiten einen direkten Weg und brauchen das Relay dann nicht mehr. Das gelingt nicht hinter jedem Router: Soll ein Gerät dauerhaft über das Relay arbeiten, gib auch ihm ein Token, mit `--right node.relay.connect`.",
+					},
+					{
+						title: "Über das Relay einladen",
+						text: "Neue Einladungen enthalten jetzt die Adresse des Relays. Lass dabei `--net` und `--device` weg: Eine Einladung hat höchstens 300 Zeichen, und mit dem App-Key ist im Profil `pq` kein Platz mehr für diese Adresse. Das andere Gerät bekommt den App-Key darum bei `node init` und nimmt danach an.",
+					},
 				],
 				test: [
 					{ title: "Die Einladungen auflisten", text: "Die Liste zeigt, wer welche Einladung eingelöst hat." },

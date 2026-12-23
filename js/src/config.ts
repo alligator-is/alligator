@@ -123,8 +123,12 @@ export type NodeConfigFile = {
 	nat: NatConfig;
 	/** Ask the router per UPnP-IGD for a forwarding of the own port (13.2, D7); default `false`. */
 	portMapping: boolean;
-	/** Relay (13.3): `serve` offers `node.relay.*` to peers with the right; default off. */
-	relay: { serve: boolean; use: string[] };
+	/**
+	 * Relay (13.3): `serve` offers `node.relay.*` to peers with the right, `guests` also lets
+	 * peers without a right connect for a short time, so that they can redeem an invitation
+	 * (PLANUNG RF1–RF8); both default off. `use`: relays to hold a reservation at.
+	 */
+	relay: { serve: boolean; guests: boolean; use: string[] };
 	/** Equipment for `node.load.*` (13.5); `null` = none given. */
 	hw: Hw | null;
 	/** WebSocket (3.1): allowed browser origins, trusted proxies, TLS when listening. */

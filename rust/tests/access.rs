@@ -4,6 +4,7 @@
 use alligator::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
@@ -224,6 +225,68 @@ async fn closed_mode_defers_present_admits() {
         .await
         .unwrap();
     assert_eq!(call.await.unwrap(), Ok(Value::Text("later".into())));
+}
+
+/// What arrives for a deferred call is kept, a cancelled one never runs (6.2, 8.10).
+#[tokio::test]
+async fn stream_of_a_deferred_call_is_kept() {
+    let runs = Arc::new(AtomicU32::new(0));
+    let r = runs.clone();
+    let svc = create_service(vec![ServiceMethod {
+        name: "join".into(),
+        id: 10,
+        handler: stream_handler(KIND_INPUT, move |_c: Call, i: Input, _o: Output| {
+            let r = r.clone();
+            async move {
+                r.fetch_add(1, Ordering::SeqCst);
+                let mut s = String::new();
+                while let Some(v) = input_next(&i).await? {
+                    if let Value::Text(t) = v {
+                        s += &t;
+                    }
+                }
+                Ok(Value::Text(s))
+            }
+        }),
+        describe: None,
+    }])
+    .unwrap();
+    let (addr, mut conns) =
+        start_with(access(false, None, Duration::from_secs(2)), svc.clone()).await;
+    let tok = token(&id(&S1), &["join"]);
+    async fn send(c: &RpcConn, text: &str) -> Stream {
+        let s = open_stream(c, 10, KIND_INPUT, vec![]).await.unwrap();
+        for x in text.chars() {
+            stream_send(&s, Value::Text(x.to_string())).await.unwrap();
+        }
+        s
+    }
+    // the node still has to fetch the token from the HELLO when the items arrive
+    let refs = vec![token_ref(&tok.token).to_vec()];
+    let c = dial(&addr, &svc, vec![tok.clone()], refs).await;
+    let s = send(&c, "abc").await;
+    stream_close_send(&s).unwrap();
+    assert_eq!(stream_result(&s).await, Ok(Value::Text("abc".into())));
+    let _ = conns.recv().await.unwrap();
+    close_rpc(&c);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    // not admitted yet: a cancelled call is answered at once and never runs
+    let d = dial(&addr, &svc, vec![], vec![]).await;
+    let node = conns.recv().await.unwrap();
+    let gone = send(&d, "xyz").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(buffered_bytes(&node) > 0, "counts in the byte budget");
+    stream_cancel(&gone);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(buffered_bytes(&node), 0);
+    let again = send(&d, "de").await;
+    present_tokens(&d, &[tok]).await.unwrap();
+    stream_send(&again, Value::Text("f".into())).await.unwrap();
+    stream_close_send(&again).unwrap();
+    assert_eq!(stream_result(&again).await, Ok(Value::Text("def".into())));
+    assert_eq!(runs.load(Ordering::SeqCst), 2);
+    assert_eq!(buffered_bytes(&node), 0);
 }
 
 #[tokio::test]

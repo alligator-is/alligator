@@ -335,7 +335,7 @@ func (p *punchCtx) refreshObserved(ctx context.Context) {
 		}
 		asked++
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		v, err := InvokeName(cctx, c, "node.nat.observed", nil)
+		v, err := AskObserved(cctx, c)
 		cancel()
 		b, ok := v.([]byte)
 		if err != nil || !ok || AddrScope(b) != ScopePublic {

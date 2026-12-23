@@ -65,6 +65,9 @@ pub struct Call {
     pub method: String,
     pub args: Vec<Value>,
     pub conn: RpcConn,
+    /// Set for a caller without a right at a relay with guests (13.3, RF2): the source its
+    /// limits count for.
+    pub(crate) guest: Option<String>,
 }
 
 /// What a handler returns: the result or the error the call ends with.
@@ -180,6 +183,9 @@ pub struct Service {
     pub timeouts: HashMap<u64, Option<Duration>>,
     /// Methods whose open calls trigger no `$ping` (`node.conn.hold`, PLANUNG VM10).
     pub quiet: HashSet<u64>,
+    /// Methods also for peers without a right and before the admission, at a relay with guests
+    /// (13.3, PLANUNG RF2).
+    pub guests: HashSet<u64>,
 }
 
 /// Methods whose open calls hold the connection without being a sign of life: no `$ping`
@@ -189,6 +195,15 @@ pub const QUIET_METHODS: [&str; 1] = [crate::hold::HOLD_NAME];
 /// Checks the methods and builds manifest and hash (streams only with kind 1 to 3).
 pub fn create_service(
     methods: Vec<ServiceMethod>,
+) -> Result<Arc<Service>, crate::manifest::ManifestError> {
+    create_service_with(methods, &[])
+}
+
+/// `create_service` for a relay with guests: `guests` are the IDs of the methods also for peers
+/// without a right (13.3, PLANUNG RF2).
+pub fn create_service_with(
+    methods: Vec<ServiceMethod>,
+    guests: &[u64],
 ) -> Result<Arc<Service>, crate::manifest::ManifestError> {
     let mut ms = Vec::new();
     for m in &methods {
@@ -263,5 +278,6 @@ pub fn create_service(
         results,
         timeouts,
         quiet,
+        guests: guests.iter().copied().collect(),
     }))
 }

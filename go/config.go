@@ -248,7 +248,8 @@ type NodeConfigFile struct {
 	Nat NatConfig `json:"nat"`
 	// PortMapping: ask the router per UPnP-IGD for a forwarding (13.2, D7); default false.
 	PortMapping bool `json:"portMapping"`
-	// Relay (13.3): Serve offers node.relay.* to peers with the right; default off.
+	// Relay (13.3): Serve offers node.relay.* to peers with the right, Guests also lets others
+	// connect for a short time (RF1); default off.
 	Relay RelayConfig `json:"relay"`
 	// Hw: equipment for node.load.* (13.5); nil = none given.
 	Hw *Hw `json:"hw"`

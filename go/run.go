@@ -143,6 +143,11 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		return nil, err
 	}
 	c := loaded.Config
+	for _, m := range opts.Methods {
+		if c.Relay.Guests && m.ID == NatIDs.Observed { // who calls such a relay uses the fixed ID (RF2)
+			return nil, fmt.Errorf("alligator: method %s: ID %d belongs to node.nat.observed at a relay with guests (SPEC 13.3)", m.Name, m.ID)
+		}
+	}
 	setup, err := NodeFromConfig(loaded, time.Now())
 	if err != nil {
 		return nil, err
@@ -181,11 +186,13 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		methods = append(methods, LoadMethods(NewLoadMeter(c.Hw, uint64(c.Limits.InboundCalls), admin.OpenIncoming))...)
 	}
 	if c.Relay.Serve { // relay for others, only on request (13.3, 14.2)
-		methods = append(methods, RelayMethods()...)
+		methods = append(methods, RelayMethodsWith(RelayOptions{Guests: c.Relay.Guests})...)
 	}
 	// reachability help for other nodes, each part only if switched on (13.2, PLANUNG Y2)
 	for _, m := range NatMethods(setup.Handshake) {
 		if m.Name == "node.nat.observed" && c.Nat.Observe || m.Name == "node.nat.dialback" && c.Nat.Dialback {
+			// a guest of the relay asks for its own address before it punches (RF2)
+			m.Guests = c.Relay.Guests && m.Name == "node.nat.observed"
 			methods = append(methods, m)
 		}
 	}
@@ -256,9 +263,13 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		}
 		return r
 	}
+	features := uint64(c.Metadata)
+	if c.Relay.Guests {
+		features |= FeatureGuests
+	}
 	nc := NodeConfig{
 		Accept:  AcceptConfig{Handshake: setup.Handshake},
-		Hello:   Hello{Features: uint64(c.Metadata)},
+		Hello:   Hello{Features: features},
 		RPC:     rpc(),
 		RPCFunc: rpc,
 		Limits:  setup.Limits,
