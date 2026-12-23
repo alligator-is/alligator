@@ -3044,10 +3044,10 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   Ticket, dessen Adressen Hinweise sind) baut der Manager beim Start auf und hält sie. Endet
   die Verbindung und gibt es keine andere, baut er sie nach 1 s ±20 % neu auf, nur nach dem Ende
   des anderen Knotens (`$goaway`, Grund 0) sofort (seit 0.120; vorher auch nach Grund 2 und 4
-  sofort, dann wählte er ohne Pause, wenn die Gegenseite jede neue für doppelt hielt). `$goaway` wegen einer Grenze
-  (Grund 3) zählt wie ein gescheiterter Aufbau; danach baut er neu auf, sobald die Wartezeit
-  um ist. Niemand muss fragen. Relays
-  aus `relay.use` hält der Knoten, solange er bei ihnen reserviert (13.3); die Verbindung
+  sofort, dann wählte er ohne Pause, wenn die Gegenseite jede neue für doppelt hielt).
+  `$goaway` wegen einer Grenze (Grund 3) zählt wie ein gescheiterter Aufbau; danach baut er neu
+  auf, sobald die Wartezeit um ist. Niemand muss fragen. Relays aus `relay.use` hält der
+  Knoten, solange er bei ihnen reserviert (13.3); die Verbindung
   der Reservierung kommt aus dem Manager, und geht sie weg (`$goaway`, etwa als doppelte
   Verbindung nach 5.2), reserviert er sofort über die bevorzugte neu. Alle anderen
   Verbindungen entstehen bei Bedarf und schließen nach dem Idle-Timeout (9.2).
