@@ -333,7 +333,7 @@ async fn net_change_new_record_reach_and_kept_peers_anew() {
         live(&a.n, &pb).is_some() && live(&b.n, &pa).is_some()
     })
     .await;
-    let before = live(&a.n, &pb).unwrap();
+    let (before, before_b) = (live(&a.n, &pb).unwrap(), live(&b.n, &pa).unwrap());
     let seq0 = seq_of(&a.n, &b.n).await;
     // the same addresses in another order: no change, no new connection, no new record
     *ifs.lock().unwrap() = strs(&["2001:db8::1", "192.0.2.1"]);
@@ -356,6 +356,10 @@ async fn net_change_new_record_reach_and_kept_peers_anew() {
     );
     until("a new connection to B replaces the old one (5.2)", || {
         live(&a.n, &pb).is_some_and(|c| !Arc::ptr_eq(&c, &before))
+    })
+    .await;
+    until("B uses it too", || {
+        live(&b.n, &pa).is_some_and(|c| !Arc::ptr_eq(&c, &before_b))
     })
     .await;
     assert!(seq_of(&a.n, &b.n).await > seq0, "a higher seq");

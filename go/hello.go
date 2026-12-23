@@ -59,6 +59,11 @@ func MetadataLevel(features uint64) (int, error) {
 	return l, nil
 }
 
+// FeatureProbe is bit 2 of features in HELLO_I: this connection only asks a question (e.g. the
+// probe for the public address of a port, 13.4) and closes again; it never competes with
+// others (5.2).
+const FeatureProbe uint64 = 4
+
 // WithMetadataLevel sets bits 0–1 of features to level.
 func WithMetadataLevel(features uint64, level int) uint64 {
 	return features&^3 | uint64(level)

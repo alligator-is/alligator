@@ -356,7 +356,7 @@ func adoptConn(n *RunningNode, sc *SecureConn, rpc RPCConfig) *RPCConn {
 		}()
 	}
 	trackRunConnDir(n, conn, "out")
-	firstMessage(conn)
+	firstManifest(conn)
 	return conn
 }
 
@@ -369,9 +369,9 @@ func NodeAddRecord(n *RunningNode, rec []byte) string {
 	return result
 }
 
-// firstMessage: right after the own handshake $manifest (VM21), so that the node sends at
-// once and the other side may fetch $token; the manifest is needed anyway.
-func firstMessage(conn *RPCConn) {
+// firstManifest: right after the own handshake $manifest, which is needed anyway. The first
+// message has gone out with PoolAdd (VM21, 5.2).
+func firstManifest(conn *RPCConn) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), ConnectTimeout)
 		defer cancel()

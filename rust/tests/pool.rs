@@ -252,6 +252,114 @@ async fn concurrent_pool_get_dials_once() {
     pool_close(&b.pool);
 }
 
+/// A connection from `from` to `to` that nobody has added to a pool yet: a race may still drop it.
+async fn raw_dial(from: &Node, to: &Node, features: u64) -> RpcConn {
+    let hello = Hello {
+        features,
+        manifest_hash: from.svc.manifest_hash.clone(),
+        ..Hello::default()
+    };
+    let sc = connect_hello(to.addr.as_str(), &hs(from.seed, Some(&to.id)), &hello)
+        .await
+        .unwrap();
+    serve_rpc(sc, Some(from.svc.clone()), RpcConfig::default())
+}
+
+/// Two dialed at once: the acceptor waits which one the initiator keeps (SPEC 5.2, PLANUNG 4f.8).
+#[tokio::test]
+async fn acceptor_waits_which_one_the_initiator_keeps() {
+    let (a, b) = two_nodes().await;
+    let first = raw_dial(&a, &b, 0).await;
+    wait_for("b sees the first", || pool_conns(&b.pool, &a.id).len() == 1).await;
+    let in_first = pool_conns(&b.pool, &a.id).remove(0);
+    let second = raw_dial(&a, &b, 0).await;
+    wait_for("b sees both", || pool_conns(&b.pool, &a.id).len() == 2).await;
+    tokio::time::sleep(Duration::from_millis(120)).await; // longer than drain_grace
+    assert!(
+        pool_conns(&b.pool, &a.id).iter().all(|c| !rpc_draining(c)),
+        "b drops none by itself"
+    );
+    // a keeps the older one and closes the other without a word
+    pool_add(&a.pool, first.clone());
+    close_rpc(&second);
+    wait_for("one left", || pool_conns(&b.pool, &a.id).len() == 1).await;
+    // b may send too, without a call of a
+    let c = pool_get(&b.pool, &a.id).await.unwrap();
+    assert_eq!(text(call(&c, "who", vec![]).await.unwrap()), a.name);
+    assert!(Arc::ptr_eq(&c, &in_first));
+    assert!(!rpc_draining(&first) && !rpc_closed(&first));
+    assert_eq!(b.dials.load(Ordering::SeqCst), 0);
+    pool_close(&a.pool);
+    pool_close(&b.pool);
+}
+
+/// A new accepted connection replaces the old one only with its first message (SPEC 5.2).
+#[tokio::test]
+async fn new_one_counts_with_its_first_message() {
+    let (a, b) = two_nodes().await;
+    let old = pool_get(&a.pool, &b.id).await.unwrap();
+    wait_for("b counts it", || pool_peek(&b.pool, &a.id).is_some()).await;
+    let in_old = pool_peek(&b.pool, &a.id).unwrap();
+    let fresh = raw_dial(&a, &b, 0).await;
+    wait_for("b sees both", || pool_conns(&b.pool, &a.id).len() == 2).await;
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert!(Arc::ptr_eq(&pool_peek(&b.pool, &a.id).unwrap(), &in_old));
+    assert!(!rpc_draining(&old) && !rpc_closed(&old));
+    pool_add(&a.pool, fresh);
+    wait_for("the old one is gone", || rpc_closed(&old)).await;
+    wait_for("b uses the new one", || {
+        pool_conns(&b.pool, &a.id).len() == 1
+            && pool_peek(&b.pool, &a.id).is_some_and(|c| !Arc::ptr_eq(&c, &in_old))
+    })
+    .await;
+    let c = pool_get(&b.pool, &a.id).await.unwrap();
+    assert_eq!(text(call(&c, "who", vec![]).await.unwrap()), a.name);
+    pool_close(&a.pool);
+    pool_close(&b.pool);
+}
+
+/// A much newer connection replaces the old one, whoever dialed it (SPEC 5.2, PLANUNG 4f.8).
+#[tokio::test]
+async fn much_newer_one_replaces_the_old_one() {
+    let (a, b) = two_nodes().await;
+    pool_set_replace_after(&a.pool, Duration::from_millis(100));
+    pool_set_replace_after(&b.pool, Duration::from_millis(100));
+    let old = pool_get(&a.pool, &b.id).await.unwrap(); // by a, the smaller peer ID: preferred otherwise
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // b dials again, as if the old one were gone at b
+    let fresh = raw_dial(&b, &a, 0).await;
+    pool_add(&b.pool, fresh.clone());
+    wait_for("the old one is gone", || rpc_closed(&old)).await;
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert!(!rpc_closed(&fresh) && !rpc_draining(&fresh));
+    assert!(Arc::ptr_eq(&pool_peek(&b.pool, &a.id).unwrap(), &fresh));
+    let c = pool_get(&a.pool, &b.id).await.unwrap();
+    assert!(!c.initiator, "a uses the one dialed by b");
+    assert_eq!(text(call(&c, "who", vec![]).await.unwrap()), b.name);
+    pool_close(&a.pool);
+    pool_close(&b.pool);
+}
+
+/// A connection that only asks a question never competes, but closes with the pool
+/// (`FEATURE_PROBE`).
+#[tokio::test]
+async fn probe_never_competes_but_closes_with_the_pool() {
+    let (a, b) = two_nodes().await;
+    let keep = pool_get(&a.pool, &b.id).await.unwrap();
+    let probe = raw_dial(&a, &b, FEATURE_PROBE).await;
+    assert_eq!(text(call(&probe, "who", vec![]).await.unwrap()), b.name);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(pool_conns(&b.pool, &a.id).len(), 1);
+    assert!(!rpc_draining(&keep) && !rpc_closed(&keep));
+    assert!(!rpc_draining(&probe) && !rpc_closed(&probe));
+    close_rpc(&keep);
+    wait_for("gone", || pool_conns(&b.pool, &a.id).is_empty()).await;
+    assert!(pool_peek(&b.pool, &a.id).is_none(), "never preferred");
+    pool_close(&b.pool);
+    wait_for("the probe closes too", || rpc_closed(&probe)).await;
+    pool_close(&a.pool);
+}
+
 #[tokio::test]
 async fn without_offer_hash_of_empty_manifest() {
     let inbound: Arc<Mutex<Option<RpcConn>>> = Arc::default();

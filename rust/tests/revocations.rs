@@ -417,3 +417,68 @@ async fn revocation_within_one_interval() {
         Some(CODE_BAD_REQUEST)
     );
 }
+
+/// A side that does not know a root is asked again only after the interval, another one at
+/// once (8.8).
+#[tokio::test]
+async fn unknown_root_waits_per_connection() {
+    let svc = create_service(vec![]).unwrap();
+    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = ln.local_addr().unwrap().to_string();
+    let known = store(Duration::from_secs(3600));
+    let cfg = NodeConfig {
+        handshake: hs(&S2, None),
+        accept: AcceptOptions {
+            timeout: Duration::from_secs(10),
+            failure_delay: Duration::ZERO,
+        },
+        hello: Hello::default(),
+        limits: DEFAULT_LIMITS,
+        rpc: Arc::new(move || RpcConfig {
+            revocations: Some(known.clone()),
+            ..RpcConfig::default()
+        }),
+        on_conn: None,
+    };
+    tokio::spawn(serve_listener(ln, svc.clone(), cfg));
+    // looks every 400 ms whether a poll is due
+    let mut root = vec![0xed, 0x01];
+    root.extend(SigningKey::from_bytes(&[9; 32]).verifying_key().as_bytes());
+    let roots = vec![RevocationRootConfig {
+        root_id: root,
+        root_pq_key: None,
+    }];
+    let asks = Arc::new(Mutex::new(
+        create_revocation_store(roots, None, Duration::from_millis(1600), 0).unwrap(),
+    ));
+    let server: &'static PeerId = Box::leak(Box::new(id(&S2)));
+    let dial = || async {
+        let (hs, hello) = (hs(&S1, Some(server)), Hello::default());
+        let sc = connect_hello(&addr, &hs, &hello).await.unwrap();
+        let cfg = RpcConfig {
+            revocations: Some(asks.clone()),
+            ..RpcConfig::default()
+        };
+        serve_rpc(sc, Some(svc.clone()), cfg)
+    };
+    let c = dial().await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let sent = sent_stats(&c).0;
+    assert!(sent > 0, "asked at the start");
+    let other = dial().await;
+    tokio::time::sleep(Duration::from_millis(950)).await;
+    assert_eq!(
+        sent_stats(&c).0,
+        sent,
+        "not asked again within the interval"
+    );
+    assert!(sent_stats(&other).0 > 0, "the other one asked at once");
+    let t0 = std::time::Instant::now();
+    while sent_stats(&c).0 == sent {
+        assert!(
+            t0.elapsed() < Duration::from_secs(3),
+            "asked again after the interval"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}

@@ -2,10 +2,16 @@
  * Connections per peer ID (Phase 2, step 2.6; SPEC 5.2 and 9.2).
  *
  * A pool holds all connections of a node, own and accepted ones. Per peer exactly
- * one is preferred: a direct one before one over a relay (PLANUNG VM6b), then the one
+ * one is preferred: one that is more than 20 s newer (whoever dials again has lost the old one,
+ * PLANUNG 4f.8), a direct one before one over a relay (PLANUNG VM6b), then the one
  * whose initiator has the bytewise smaller peer ID (SPEC 5.2). Both sides compute this the same way without coordinating.
  * Connections over the local transport (11.1) stand outside this rule: they are never drained
- * and preferred only when there is no other (PLANUNG 4f.3, finding of 4c.8). New calls
+ * and preferred only when there is no other (PLANUNG 4f.3, finding of 4c.8). An accepted
+ * connection competes only once the first message of its initiator has arrived: the initiator
+ * may have dialed several at once and closes all but one without a word, so before that nobody
+ * knows which one it keeps (PLANUNG 4f.8). So `poolAdd` sends an empty PAD (6.1) over an own
+ * connection at once. A connection that only asks a question
+ * (`FEATURE_PROBE`) never competes and never is preferred. New calls
  * go over the preferred one; every other one is drained (`drainRpc`) and closes as soon
  * as it has no open calls left. Concurrent `poolGet` to the same peer dial
  * only once.
@@ -15,9 +21,12 @@
  *   const conn = await poolGet(pool, peerId);
  */
 import { toHex } from "./bytes.ts";
+import { FEATURE_PROBE } from "./hello.ts";
 import type { PeerId } from "./identity.ts";
 import { isRelayed } from "./relay.ts";
+import { sendFrame } from "./rpc-calls.ts";
 import { closeRpc, DEFAULT_DRAIN_GRACE_MS, drainRpc, GOAWAY, type RpcConn } from "./rpc.ts";
+import { mayInitiate } from "./secure.ts";
 
 /**
  * Connections of a node grouped by peer ID, with the dial function for missing ones and the
@@ -27,6 +36,7 @@ export type Pool = {
 	self: PeerId;
 	dial: (peer: PeerId) => Promise<RpcConn>;
 	drainGraceMs: number;
+	replaceAfterMs: number;
 	/** Connections per peer (key: peer ID hex), in the order they were added */
 	conns: Map<string, RpcConn[]>;
 	/** dials in progress, so that concurrent requests dial only once */
@@ -35,17 +45,25 @@ export type Pool = {
 };
 
 /**
- * Options of a pool: `drainGraceMs`, how long a drained connection without open calls waits
- * before it closes (default `DEFAULT_DRAIN_GRACE_MS`).
+ * A connection newer than another one to the same peer by more than this replaces it, whatever
+ * its path and initiator (5.2): two dialed at the same time differ by at most the deadline of a
+ * setup (15 s), later nobody dials next to a connection that still works.
  */
-export type PoolOptions = { drainGraceMs?: number };
+export const REPLACE_AFTER_MS = 20_000;
+
+/**
+ * Options of a pool: `drainGraceMs`, how long a drained connection without open calls waits
+ * before it closes (default `DEFAULT_DRAIN_GRACE_MS`); `replaceAfterMs` for tests (default
+ * `REPLACE_AFTER_MS`).
+ */
+export type PoolOptions = { drainGraceMs?: number; replaceAfterMs?: number };
 
 /**
  * Creates an empty pool for the node `self`; `dial` opens a connection to a peer when
  * `poolGet` finds none.
  */
 export function createPool(self: PeerId, dial: (peer: PeerId) => Promise<RpcConn>, opts: PoolOptions = {}): Pool {
-	return { self, dial, drainGraceMs: opts.drainGraceMs ?? DEFAULT_DRAIN_GRACE_MS, conns: new Map(), dialing: new Map(), closed: false };
+	return { self, dial, drainGraceMs: opts.drainGraceMs ?? DEFAULT_DRAIN_GRACE_MS, replaceAfterMs: opts.replaceAfterMs ?? REPLACE_AFTER_MS, conns: new Map(), dialing: new Map(), closed: false };
 }
 
 /** Bytewise comparison (SPEC 5.2). */
@@ -75,14 +93,22 @@ export function localConn(c: RpcConn): boolean {
 	return !isRelayed(c.sc.socket) && c.sc.socket.remoteAddress === undefined;
 }
 
+/** Did the other side dial this connection only to ask a question ({@link FEATURE_PROBE})? */
+export function probeConn(c: RpcConn): boolean {
+	return !c.sc.initiator && ((c.sc.remoteHello?.features ?? 0n) & FEATURE_PROBE) !== 0n;
+}
+
 /**
- * The preferred connection among the open ones that are not being drained: a network one
- * before one over the local transport, a direct one before one over a relay (PLANUNG
- * VM6b), then the one per SPEC 5.2; if there are several with the same initiator
+ * The preferred connection among the open ones that are not being drained: one that counts
+ * already (own, or its initiator has sent) before a new accepted one, a network one before one
+ * over the local transport, a much newer one (`REPLACE_AFTER_MS`), a direct one before one over
+ * a relay (PLANUNG VM6b), then the one per SPEC 5.2; if there are several with the same initiator
  * (reconnect), the newest.
  */
 function preferred(list: RpcConn[], pool: Pool): RpcConn | undefined {
-	const open = list.filter((c) => !c.closed && !c.draining);
+	const all = list.filter((c) => !c.closed && !c.draining && !probeConn(c));
+	const live = all.filter((c) => mayInitiate(c.sc));
+	const open = live.length ? live : all;
 	const net = open.filter((c) => !localConn(c));
 	return preferredOf(net.length ? net : open, pool);
 }
@@ -90,6 +116,10 @@ function preferred(list: RpcConn[], pool: Pool): RpcConn | undefined {
 function preferredOf(list: RpcConn[], pool: Pool): RpcConn | undefined {
 	let best: RpcConn | undefined;
 	for (const c of list) {
+		if (best && c.opened - best.opened > pool.replaceAfterMs) {
+			best = c;
+			continue;
+		}
 		if (best && relayedConn(c) !== relayedConn(best)) {
 			if (!relayedConn(c)) best = c;
 			continue;
@@ -99,7 +129,10 @@ function preferredOf(list: RpcConn[], pool: Pool): RpcConn | undefined {
 	return best;
 }
 
-/** Applies SPEC 5.2: everything except the preferred one is drained. */
+/**
+ * Applies SPEC 5.2: everything except the preferred one is drained. Accepted connections
+ * whose initiator has not sent yet stay out of it.
+ */
 function settle(pool: Pool, key: string): void {
 	const list = (pool.conns.get(key) ?? []).filter((c) => !c.closed);
 	if (list.length === 0) {
@@ -108,7 +141,7 @@ function settle(pool: Pool, key: string): void {
 	}
 	pool.conns.set(key, list);
 	// only network connections compete; local ones stay (finding of 4c.8)
-	const net = list.filter((c) => !localConn(c));
+	const net = list.filter((c) => !localConn(c) && !probeConn(c) && mayInitiate(c.sc));
 	const best = preferredOf(net.filter((c) => !c.draining), pool);
 	// over a relay against a direct one: reason 4 (VM11), otherwise 2
 	if (best) for (const c of net) if (c !== best && !c.draining) drainRpc(c, pool.drainGraceMs, relayedConn(c) && !relayedConn(best) ? GOAWAY.direct : GOAWAY.duplicate);
@@ -121,9 +154,12 @@ export function poolAdd(pool: Pool, c: RpcConn): void {
 		closeRpc(c);
 		return;
 	}
+	// the one in use: the other side may count it from now on, and send too (B7, PLANUNG VM21)
+	if (c.sc.initiator) sendFrame(c, { type: "pad", bytes: new Uint8Array(0) });
 	const key = toHex(c.peer);
 	pool.conns.set(key, [...(pool.conns.get(key) ?? []), c]);
 	settle(pool, key);
+	if (!c.sc.initiator) void c.live.then(() => settle(pool, key)); // from now on it counts
 	void c.done.then(() => settle(pool, key));
 }
 
@@ -160,12 +196,12 @@ export async function poolGet(pool: Pool, peer: PeerId): Promise<RpcConn> {
 	return poolPeek(pool, peer) ?? p; // meanwhile an accepted one may be preferred
 }
 
-/** All open connections to the peer (for tests and tools). */
+/** All open connections to the peer, without those that only ask a question ({@link probeConn}). */
 export function poolConns(pool: Pool, peer: PeerId): RpcConn[] {
-	return (pool.conns.get(toHex(peer)) ?? []).filter((c) => !c.closed);
+	return (pool.conns.get(toHex(peer)) ?? []).filter((c) => !c.closed && !probeConn(c));
 }
 
-/** All open connections of the pool. */
+/** All open connections of the pool, also those that only ask a question. */
 export function poolAll(pool: Pool): RpcConn[] {
 	return [...pool.conns.values()].flat().filter((c) => !c.closed);
 }

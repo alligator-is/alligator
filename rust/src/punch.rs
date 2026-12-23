@@ -4,7 +4,7 @@
 //! RTT/2. Both dial from the port they listen on (TCP simultaneous open). A is the Noise
 //! initiator on every new connection, B the responder.
 
-use crate::admin::{AdminState, track_conn};
+use crate::admin::AdminState;
 use crate::cbor::Value;
 use crate::limits::{NodeShared, serve_conn};
 use crate::multiaddr::{DialTarget, dial_target};
@@ -12,7 +12,6 @@ use crate::nat::{is_nat_method, socket_multiaddr};
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_TOO_MANY, Call, CallError, RpcConfig, RpcConn,
     ServiceMethod, call_error, close_rpc_gracefully, handler, notify_handler, remote_addr,
-    serve_rpc,
 };
 use crate::transport::{BoxStream, TransportError, connect_hello_with, tune_tcp};
 use crate::{HandshakeConfig, Hello, NodeSetup, Service};
@@ -371,7 +370,11 @@ pub fn punch_methods(ctx: Arc<PunchCtx>) -> Vec<ServiceMethod> {
 /// public IPs.
 pub async fn refresh_observed(ctx: &PunchCtx, conns: &[RpcConn]) {
     let mut ips = Vec::new();
-    for c in conns.iter().filter(|c| remote_addr(c).is_some()).take(3) {
+    for c in conns
+        .iter()
+        .filter(|c| remote_addr(c).is_some() && !crate::pool::probe_conn(c))
+        .take(3)
+    {
         if let Ok(Ok(Value::Bytes(b))) = tokio::time::timeout(
             Duration::from_secs(5),
             crate::rpc::invoke_name(c, "node.nat.observed", vec![]),
@@ -494,10 +497,8 @@ pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, Pu
         };
         if let Some(sc) = won {
             // later winners are closed when their task's sender is gone
-            let conn = serve_rpc(sc, Some(node.service.clone()), (node.rpc)());
-            track_conn(&node.admin, &conn, "out");
             // the pool drains the relayed one with reason 4 (VM6b)
-            crate::connmgr::manager_add(&node.mgr, &conn);
+            let conn = crate::run::adopt(node, sc);
             let relayed = relayed.clone();
             tokio::spawn(
                 async move { close_rpc_gracefully(&relayed, Duration::from_secs(5)).await },

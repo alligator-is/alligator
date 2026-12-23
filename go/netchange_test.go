@@ -210,7 +210,7 @@ func TestNetChangeRenewsRecordAndKeptPeers(t *testing.T) {
 	x := &netTest{ifs: []string{"192.0.2.1", "2001:db8::1"}}
 	a := findNode(t, 3, map[string]any{"connect": map[string]any{"keep": []string{ticketOf(t, b)}}}, `right("echo");`, netOpts(x, RunOptions{}))
 	until(t, "A keeps B", func() bool { return liveConn(a, b.PeerID) != nil && liveConn(b, a.PeerID) != nil })
-	before := liveConn(a, b.PeerID)
+	before, beforeB := liveConn(a, b.PeerID), liveConn(b, a.PeerID)
 	seqOf := func() uint64 {
 		t.Helper()
 		recs, err := LookupPeer(ctx, liveConn(b, a.PeerID), a.PeerID)
@@ -245,6 +245,10 @@ func TestNetChangeRenewsRecordAndKeptPeers(t *testing.T) {
 	until(t, "a new connection to B replaces the old one (5.2)", func() bool {
 		c := liveConn(a, b.PeerID)
 		return c != nil && c != before
+	})
+	until(t, "B uses it too", func() bool {
+		c := liveConn(b, a.PeerID)
+		return c != nil && c != beforeB
 	})
 	if seqOf() <= seq0 {
 		t.Fatal("not a higher seq")

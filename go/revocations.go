@@ -549,6 +549,9 @@ func LearnRootPQKeys(s *RevocationStore, keyOf func(rootID []byte) []byte) [][]b
 
 // PollRevocations polls the other side for new revocations, for every root whose last
 // poll (across all connections) was at least one interval ago, or immediately with force.
+// A side that does not know a root is asked for it again only after one interval, other
+// connections at once: otherwise a root nobody knows costs messages on every connection
+// every minute.
 // New entries go into the store and into the authorizer. Returns their number.
 func PollRevocations(ctx context.Context, c *RPCConn, force bool) int {
 	s := c.cfg.Revocations
@@ -580,7 +583,8 @@ func PollRevocations(ctx context.Context, c *RPCConn, force bool) int {
 	for _, root := range roots {
 		s.mu.Lock()
 		now := time.Now()
-		if root.polling || (!force && now.Sub(root.lastPoll) < s.pollMs) {
+		unknown, asked := c.unknownRoots[string(root.id)]
+		if root.polling || (!force && (now.Sub(root.lastPoll) < s.pollMs || asked && now.Sub(unknown) < s.pollMs)) {
 			s.mu.Unlock()
 			continue
 		}
@@ -589,8 +593,14 @@ func PollRevocations(ctx context.Context, c *RPCConn, force bool) int {
 		root.lastPoll = now
 		since := root.gapless // from the highest gapless seq: this way a gap gets filled
 		s.mu.Unlock()
-		again := pollRoot(ctx, c, s, root.id, since, &added)
+		again, notKnown := pollRoot(ctx, c, s, root.id, since, &added)
 		s.mu.Lock()
+		if notKnown {
+			if c.unknownRoots == nil {
+				c.unknownRoots = map[string]time.Time{}
+			}
+			c.unknownRoots[string(root.id)] = time.Now()
+		}
 		if again {
 			root.lastPoll = prev // another connection may try right away
 		}
@@ -603,20 +613,21 @@ func PollRevocations(ctx context.Context, c *RPCConn, force bool) int {
 	return len(added)
 }
 
-// pollRoot reads a stream; true if the poll does not count (error, root unknown).
-func pollRoot(ctx context.Context, c *RPCConn, s *RevocationStore, rootID []byte, since uint64, added *[][]byte) bool {
+// pollRoot reads a stream; again: the poll does not count (error, root unknown), notKnown:
+// the other side does not know the root.
+func pollRoot(ctx context.Context, c *RPCConn, s *RevocationStore, rootID []byte, since uint64, added *[][]byte) (again, notKnown bool) {
 	st, err := OpenStream(ctx, c, MethodRevocations, KindOutput, []any{rootID, since})
 	if err != nil {
-		return code404(err)
+		return code404(err), false
 	}
 	n := 0
 	for v, err := range Items(ctx, st) {
 		if err != nil {
-			return code404(err)
+			return code404(err), false
 		}
 		if n++; n > MaxRevocationsPerPoll {
 			StreamCancel(st)
-			return false
+			return false, false
 		}
 		if b, ok := v.([]byte); ok {
 			if res, r := AddRevocation(s, b, time.Now()); res == "ok" {
@@ -626,9 +637,9 @@ func pollRoot(ctx context.Context, c *RPCConn, s *RevocationStore, rootID []byte
 	}
 	res, err := StreamResult(ctx, st)
 	if err != nil {
-		return code404(err)
+		return code404(err), false
 	}
-	return res == nil
+	return res == nil, res == nil
 }
 
 // code404: 404 means "does not offer $revocations" and counts as a poll.
