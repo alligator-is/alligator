@@ -42,7 +42,7 @@ import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
 import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, renewHeldInvites, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
-import { createService, openCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { localConn, poolConns, poolPeek } from "./pool.ts";
 import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerKeep, managerKept, managerKeepStatus, managerRelay, type ConnectOptions, type PeerState } from "./connmgr.ts";
@@ -244,7 +244,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	admin.groups = () => heldGroups(setup.authorizer, id.peerId, setup.held, new Date());
 	// Load reports only on request of the node (13.5, 14.2)
 	const load = c.load
-		? loadMethods(createLoadMeter({ hw: c.hw ?? undefined, max: c.limits.inboundCalls, open: () => [...admin.conns.keys()].reduce((n, conn) => n + openCalls(conn), 0) }))
+		? loadMethods(createLoadMeter({ hw: c.hw ?? undefined, max: c.limits.inboundCalls, open: () => [...admin.conns.keys()].reduce((n, conn) => n + loadCalls(conn), 0) }))
 		: [];
 	// the own HELLO and tokens for a connection to `peer`: only those that may apply there, at
 	// most 8 (SPEC 8.7, PLANUNG EL26)

@@ -24,7 +24,12 @@ async function node(t: T, json: Record<string, unknown>) {
 	const dir = mkdtempSync(join(tmpdir(), "alligator-load-"));
 	writeFileSync(join(dir, "node.seed"), "02".repeat(32) + "\n");
 	writeFileSync(join(dir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, roots: [rootIdText(root.rootId)], limits: { datalogTimeMs: 1000 }, ...json }));
-	const n = await runNode(join(dir, "node.json"), { methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }] });
+	const n = await runNode(join(dir, "node.json"), {
+		methods: [
+			{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null },
+			{ name: "slow", id: 9, handler: () => new Promise((r) => setTimeout(() => r(null), 400)) },
+		],
+	});
 	t.after(async () => {
 		await n.close();
 		rmSync(dir, { recursive: true, force: true });
@@ -49,11 +54,11 @@ const code = (p: Promise<unknown>) =>
 
 test("node.load.get and node.load.watch: only with load true, rights as in 13.5 (PLANUNG L10)", async (t) => {
 	const n = await node(t, { load: true, hw: HW });
-	const app = await dial(t, n, 3, ["echo"]);
+	const app = await dial(t, n, 3, ["echo", "slow"]);
 	const v = (await invokeName(app, "node.load.get", [])) as { [k: string]: Value };
 	const { load, hw } = parseLoad(v);
 	assert.equal(load.max, 64, "max = limits.inboundCalls");
-	assert.ok(load.open >= 0 && load.open <= 1);
+	assert.equal(load.open, 0, "the asking call does not count (BA7)");
 	assert.deepEqual(hw, HW, "hw from node.json");
 	assert.ok(load.ram === undefined || load.ram % 64 === 0, "RAM rounded down to 64 MB");
 	assert.ok(load.net !== undefined && load.net % 1000 === 0 && load.net <= 10000, "net in steps of 10 % of hw.net.up");
@@ -71,6 +76,17 @@ test("node.load.get and node.load.watch: only with load true, rights as in 13.5 
 	const s = await openStreamName(app, "node.load.watch", []);
 	const first = await streamRecv(s);
 	assert.ok(!first.done && "hw" in (first.value as object), "first item with hw");
+	assert.equal(parseLoad(first.value as { [k: string]: Value }).load.open, 0, "the watch does not count (BA7)");
+	const during = parseLoad((await invokeName(loadOnly, "node.load.get", [])) as { [k: string]: Value });
+	assert.equal(during.load.open, 0, "nor the watch of another connection");
+	const slow = invokeName(app, "slow", []);
+	let busy = 0;
+	for (let i = 0; i < 30 && busy === 0; i++) {
+		busy = parseLoad((await invokeName(loadOnly, "node.load.get", [])) as { [k: string]: Value }).load.open;
+		if (busy === 0) await new Promise((r) => setTimeout(r, 10));
+	}
+	assert.equal(busy, 1, "a running call of the application counts");
+	await slow;
 	const s2 = await openStreamName(app, "node.load.watch", []);
 	const r2 = await streamRecv(s2).then(() => 0, (e) => (isCallError(e) ? e.callCode : -1));
 	assert.equal(r2, 429);

@@ -54,10 +54,19 @@ async fn node(name: &str, extra: &str) -> (RunningNode, PathBuf) {
             |c: Call| async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) },
         ),
     };
+    let slow = ServiceMethod {
+        name: "slow".into(),
+        id: 9,
+        describe: None,
+        handler: handler(|_c: Call| async move {
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            Ok(Value::Null)
+        }),
+    };
     let n = run_node(
         &dir.join("node.json"),
         RunOptions {
-            methods: vec![echo],
+            methods: vec![echo, slow],
             ..RunOptions::default()
         },
     )
@@ -118,11 +127,11 @@ async fn load_get_and_watch_rights() {
         r#", "load": true, "hw": {"cpu": {"cores": 8, "score": 200}, "ram": 32768, "net": {"up": 10000, "down": 50000}}"#,
     )
     .await;
-    let app = dial(&n, &S3, r#"right("echo");"#).await;
+    let app = dial(&n, &S3, r#"right("echo"); right("slow");"#).await;
     let v = invoke_name(&app, "node.load.get", vec![]).await.unwrap();
     let (l, hw) = parse_load(&v).unwrap();
     assert_eq!(l.max, 64, "max = limits.inboundCalls");
-    assert!(l.open <= 1);
+    assert_eq!(l.open, 0, "the asking call does not count (BA7)");
     let want = parse_hw(&json_value(&serde_json::json!({"cpu": {"cores": 8, "score": 200}, "ram": 32768, "net": {"up": 10000, "down": 50000}}))).unwrap();
     assert_eq!(hw, Some(want), "hw from node.json");
     assert!(
@@ -149,6 +158,36 @@ async fn load_get_and_watch_rights() {
         .unwrap();
     let first = stream_recv(&s).await.unwrap().unwrap();
     assert!(map_get(&first, "hw").is_some(), "first item with hw");
+    assert_eq!(
+        parse_load(&first).unwrap().0.open,
+        0,
+        "the watch does not count (BA7)"
+    );
+    let during = invoke_name(&load_only, "node.load.get", vec![])
+        .await
+        .unwrap();
+    assert_eq!(
+        parse_load(&during).unwrap().0.open,
+        0,
+        "nor the watch of another connection"
+    );
+    let slow = tokio::spawn({
+        let app = app.clone();
+        async move { invoke_name(&app, "slow", vec![]).await }
+    });
+    let mut busy = 0;
+    for _ in 0..30 {
+        let v = invoke_name(&load_only, "node.load.get", vec![])
+            .await
+            .unwrap();
+        busy = parse_load(&v).unwrap().0.open;
+        if busy > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(busy, 1, "a running call of the application counts");
+    slow.await.unwrap().unwrap();
     let s2 = open_stream_name(&app, "node.load.watch", vec![])
         .await
         .unwrap();

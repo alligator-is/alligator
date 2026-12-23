@@ -524,3 +524,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Adressen erscheinen lesbar, `node methods --own` zeigt nur die eigenen Methoden, `node call`
   ruft auch `$describe` per Name, und die Tabelle von `--candidates` ist ausgerichtet.
   Beschreibungen eingebauter Methoden nennen keine Nummern aus PLANUNG mehr. SPEC 0.103.
+- Lastmeldung (BA7): `open` in `node.load.*` zählt nur noch laufende Aufrufe der Anwendung,
+  nicht mehr die Lastabfrage selbst, offene Beobachtungen oder Holds. Ein meldender Knoten fällt
+  in der Lastverteilung nicht mehr hinter Knoten ohne Meldung. SPEC 0.104.

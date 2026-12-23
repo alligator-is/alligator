@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.103)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.104)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3227,7 +3227,7 @@ keinen zentralen Load-Balancer.
   load = {? "cpu": 0..100,    ; freie CPU in % (über alle Kerne, 10-%-Schritte); ohne Messung weglassen (0.63)
           ? "ram": uint,      ; freier Arbeitsspeicher in MB (auf 64 MB abgerundet); ohne Messung weglassen (0.64)
           ? "net": uint,      ; freie Bandbreite nach außen in KB/s (geschätzt); ohne hw.net weglassen (0.64)
-          "open": uint,       ; offene Aufrufe über alle Verbindungen
+          "open": uint,       ; laufende Aufrufe der Anwendung über alle Verbindungen (unten)
           "max": uint,        ; Grenze für offene Aufrufe je Verbindung (6.5, limits.inboundCalls)
           ? "gpu": 0..100,    ; freie GPU in % (10-%-Schritte), nur mit GPU
           ? "vram": uint,     ; freier VRAM in MB (auf 256 MB gerundet), nur mit GPU
@@ -3250,7 +3250,10 @@ keinen zentralen Load-Balancer.
   Anschlussleistung `hw.net.up` minus dem, was er seit der letzten Messung gesendet hat,
   nicht unter 0, abgerundet auf 10 % von `hw.net.up`. Was ein Knoten nicht messen kann,
   lässt er weg (`cpu`, `ram`; `net` ohne `hw.net`; `gpu` und `vram` misst die Referenz
-  nicht). Werte werden grob gerundet, weil sie Metadaten sind.
+  nicht). Werte werden grob gerundet, weil sie Metadaten sind. `open` zählt die laufenden
+  eingehenden Aufrufe der Anwendung über alle Verbindungen; Protokoll-Methoden (`$…`), die
+  Methoden des Knotens (`admin.…`, `node.…`, darunter die Lastabfrage selbst, offene
+  `node.load.watch` und Holds), NOTIFY und eigene ausgehende Aufrufe zählen nicht (seit 0.104).
   **Merklich** für `node.load.watch`: Das erste Item kommt sofort und mit `hw`; danach prüft der
   Knoten jede Sekunde und sendet, wenn seit dem letzten Item 5 s vergangen sind und sich
   `cpu` oder `gpu` um mindestens 10 Prozentpunkte, `ram`, `net` oder `vram` um mindestens
@@ -5165,6 +5168,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.103 → 0.104 (Lastmeldung ohne die eigenen Abfragen, PLANUNG BA7)
+
+- **13.5**: `open` in `node.load.get` und `node.load.watch` zählt nur noch laufende
+  eingehende Aufrufe der Anwendung. Vorher zählten die fragende Abfrage, jede offene
+  `node.load.watch` und Holds mit, sodass ein meldender Knoten im Modus `cost` hinter
+  Knoten ohne Meldung fiel. In TS, Go und Rust gleich, mit Test je Sprache. Die Formel
+  bleibt: Ohne Meldung gilt weiter `cpu = 50`; ein meldender Knoten mit mindestens 50 %
+  freier CPU und ohne offene Aufrufe liegt damit gleichauf oder vorn.
 
 ### 0.102 → 0.103 (Ziele, Meldungen und Ausgabe des Befehls, PLANUNG BA2–BA4)
 

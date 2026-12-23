@@ -36,6 +36,13 @@ var loadDescribe = map[string]map[string]any{
 	"node.load.watch": {"desc": "free resources whenever they change noticeably, at most every 5 s (13.5)", "args": tupleS(), "item": sm{"t": "map"}, "result": nullS},
 }
 
+// CountsAsLoad says whether an incoming call counts as open in a load report (13.5, PLANUNG
+// BA7): only calls of the application, not the protocol methods ($…) and not the node's own
+// (admin.…, node.…, among them node.load.watch itself).
+func CountsAsLoad(name string) bool {
+	return !(strings.HasPrefix(name, "$") || strings.HasPrefix(name, "admin.") || strings.HasPrefix(name, "node."))
+}
+
 // IsLoadMethod: the load methods have their own right rule (PLANUNG L10).
 func IsLoadMethod(name string) bool { return name == "node.load.get" || name == "node.load.watch" }
 

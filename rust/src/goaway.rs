@@ -58,6 +58,16 @@ pub fn open_calls(c: &RpcConn) -> usize {
     st.inbound.len() + st.out.len() + st.notes.len()
 }
 
+/// Open incoming calls of the application, for `open` in `node.load.*` (13.5, PLANUNG BA7):
+/// without protocol methods, `admin.…` and `node.…`, without own calls and notify handlers.
+pub fn load_calls(c: &RpcConn) -> usize {
+    let st = c.state.lock().unwrap();
+    st.inbound
+        .values()
+        .filter(|e| e.data.lock().unwrap().load)
+        .count()
+}
+
 /// Open calls in both directions that trigger no `$ping` (holds, PLANUNG VM10).
 pub fn quiet_calls(c: &RpcConn) -> usize {
     let st = c.state.lock().unwrap();

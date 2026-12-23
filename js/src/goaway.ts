@@ -53,6 +53,16 @@ export function bufferedBytes(c: RpcConn): number {
 	return c.buffered;
 }
 
+/**
+ * Open incoming calls of the application, for `open` in `node.load.*` (13.5, PLANUNG BA7):
+ * without protocol methods, `admin.…` and `node.…`, without own calls and NOTIFY handlers.
+ */
+export function loadCalls(c: RpcConn): number {
+	let n = 0;
+	for (const e of c.in.values()) if (e.load) n++;
+	return n;
+}
+
 /** Open calls in both directions, NOTIFY handlers included. */
 export function openCalls(c: RpcConn): number {
 	return c.in.size + c.out.size + c.notes.size;

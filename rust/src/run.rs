@@ -410,7 +410,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 .iter()
                 .map(|r| r.conn.clone())
                 .collect();
-            conns.iter().map(|x| crate::rpc::open_calls(x) as u64).sum()
+            conns.iter().map(|x| crate::rpc::load_calls(x) as u64).sum()
         };
         let meter = crate::load::LoadMeter::new(
             c.hw.clone(),

@@ -65,7 +65,8 @@ type AdminState struct {
 	nextID   int
 }
 
-// OpenIncoming sums the open calls over all connections in admin.peers (for node.load.*, 13.5).
+// OpenIncoming sums the open incoming calls of the application over all connections in
+// admin.peers (for node.load.*, 13.5, PLANUNG BA7).
 func (s *AdminState) OpenIncoming() uint64 {
 	s.mu.Lock()
 	conns := make([]*RPCConn, len(s.conns))
@@ -75,7 +76,7 @@ func (s *AdminState) OpenIncoming() uint64 {
 	s.mu.Unlock()
 	n := 0
 	for _, c := range conns {
-		n += OpenCalls(c)
+		n += LoadCalls(c)
 	}
 	return uint64(n)
 }

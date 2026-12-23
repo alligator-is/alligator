@@ -24,7 +24,7 @@ export { type CallError, callError, isCallError, type Call, type Handler, type S
 export { truncateUtf8 } from "./rpc-inbound.ts";
 export { notifyId, notifyName, invoke, remoteManifest, invokeName, describe, remoteDescription, sameValue } from "./rpc-outbound.ts";
 export { type Stream, openStream, openStreamName, streamSend, streamCloseSend, streamRecv, streamResult, checkResult, validateStream, describedSchema, streamCancel, streamEnded, items, streamBuffered } from "./stream.ts";
-export { DEFAULT_DRAIN_GRACE_MS, valueSize, bufferedBytes, openCalls, drainRpc, GOAWAY, sendGoaway, goawayRpc, goingAway } from "./goaway.ts";
+export { DEFAULT_DRAIN_GRACE_MS, valueSize, bufferedBytes, openCalls, loadCalls, drainRpc, GOAWAY, sendGoaway, goawayRpc, goingAway } from "./goaway.ts";
 export { type RpcParts, installRpcParts, admitIfTokens, INVITE_REST_MS, lookupPeer, presentTokens, MAX_REVOCATIONS_PER_POLL, pollRevocations } from "./rpc-access.ts";
 
 export { CODE, FIRST_APP_ERROR_CODE, receivedCode, sendableCode } from "./callstate.ts";
