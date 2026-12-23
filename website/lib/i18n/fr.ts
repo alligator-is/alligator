@@ -425,7 +425,7 @@ export const fr: Dict = {
 			},
 			"several-services": {
 				title: "Plusieurs services dans un projet",
-				summary: "Laisser un service en appeler un autre : l’autoriser avec une commande, puis l’appeler par son nom.",
+				summary: "Laisser un service en appeler un autre : l’autoriser avec une commande, l’appeler par son nom, retirer l’autorisation.",
 				intro: "Les services d’un projet ne peuvent pas s’appeler sans autorisation. Vous autorisez chaque paire avec une commande. Si quelqu’un s’introduit dans un service, il n’atteint ainsi que les services que celui-ci pouvait appeler. Ici, un nouveau service `guests` interroge le `greeter` de « Premiers pas ».",
 				needs: [
 					"La commande `alligator` et le projet `my-stack` de « Premiers pas » avec le service `greeter`, dans n’importe quel langage.",
@@ -462,6 +462,10 @@ export const fr: Dict = {
 						text: "Un jeton est valable 90 jours au plus. La même commande le remplace par un nouveau. Redémarrez ensuite `guests` : un service lit ses jetons au démarrage. Sans jeton valable, un appel se termine après environ dix secondes avec le code 502.",
 					},
 					{
+						title: "Voir qui peut appeler qui",
+						text: "Pour chaque réseau, la liste montre chaque autorisation et sa durée ; à partir de 14 jours avant la fin, elle compte les jours. En dessous figurent les droits des groupes. On entre dans le groupe `users` par une invitation. Aucun service n’a besoin de tourner pour cela.",
+					},
+					{
 						title: "Sur des serveurs",
 						text: "Dans un réseau pour serveurs, chaque service crée sa clé sur place ; votre ordinateur ne la connaît donc pas. Démarrez les deux services sur leurs serveurs ; chacun affiche son identifiant de pair. Inscrivez-le une fois, pour `greeter` avec l’adresse de son serveur. Après `allow`, copiez `node.json` et le dossier `held` de `networks/prod/guests` sur le serveur de `guests` et redémarrez-le. Nous avons essayé cette étape avec les deux services sur un seul ordinateur, pas avec deux serveurs.",
 					},
@@ -478,6 +482,10 @@ export const fr: Dict = {
 					{
 						title: "Pas dans l’autre sens",
 						text: "`greeter` n’a pas reçu le droit d’appeler `guests`. L’identifiant de pair est ici celui de `guests`.",
+					},
+					{
+						title: "Retirer l’autorisation",
+						text: "`deny` révoque tous les jetons que cette autorisation a eus, même renouvelés ou copiés, et retire le nom des réglages de `guests`. La méthode `guests.welcome` échoue maintenant : d’abord avec 403, puis avec 500 dès que `alligator dev` a redémarré `guests`, car il ne connaît plus le nom. Ce n’est pas une interdiction définitive : les droits venant d’autres jetons et d’invitations restent. `alligator allow guests greeter` l’autorise de nouveau. Pour des services sur des serveurs, `deny` indique quels fichiers copier et où ; d’ici là, les anciens jetons y restent valables.",
 					},
 				],
 			},

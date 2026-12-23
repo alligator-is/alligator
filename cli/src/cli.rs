@@ -210,6 +210,11 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
         types_cmd(&a, io)?;
         return Ok(0);
     }
+    if group == "deny" && !flag(&a, "help") {
+        a.positional.remove(0);
+        crate::deny::deny_cmd(&a, io)?;
+        return Ok(0);
+    }
     if group == "ui" && !flag(&a, "help") {
         a.positional.remove(0);
         crate::ui::ui_cmd(&a, io)?;
@@ -227,7 +232,7 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
             let known = f.is_some()
                 || matches!(
                     group.as_str(),
-                    "" | "allow" | "dev" | "run" | "types" | "ui"
+                    "" | "allow" | "deny" | "dev" | "run" | "types" | "ui"
                 );
             Ok(if known { 0 } else { 2 })
         }

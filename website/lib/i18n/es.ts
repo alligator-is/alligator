@@ -422,7 +422,7 @@ export const es: Dict = {
 			},
 			"several-services": {
 				title: "Varios servicios en un proyecto",
-				summary: "Permitir que un servicio llame a otro: autorizarlo con un comando y luego llamarlo por su nombre.",
+				summary: "Permitir que un servicio llame a otro: autorizarlo con un comando, llamarlo por su nombre y retirar el permiso.",
 				intro: "Los servicios de un proyecto no pueden llamarse entre sí sin permiso. Autorizas cada pareja con un comando. Si alguien entra en un servicio, solo llega así a los servicios que este podía llamar. Aquí un nuevo servicio `guests` pregunta al `greeter` de «Primeros pasos».",
 				needs: [
 					"El comando `alligator` y el proyecto `my-stack` de «Primeros pasos» con el servicio `greeter`, en cualquier lenguaje.",
@@ -459,6 +459,10 @@ export const es: Dict = {
 						text: "Un token vale como máximo 90 días. El mismo comando lo sustituye por uno nuevo. Después reinicia `guests`: un servicio lee sus tokens al iniciarse. Sin un token válido, una llamada termina tras unos diez segundos con el código 502.",
 					},
 					{
+						title: "Ver quién puede llamar a quién",
+						text: "Para cada red, la lista muestra cada permiso y cuánto dura; desde 14 días antes del final cuenta los días. Debajo están los derechos de los grupos. Al grupo `users` se entra con una invitación. Para esto no hace falta que ningún servicio esté en marcha.",
+					},
+					{
 						title: "En servidores",
 						text: "En una red para servidores, cada servicio crea allí su clave, así que tu equipo no la conoce. Inicia ambos servicios en sus servidores; cada uno muestra su Peer-ID. Anótalo una vez, en el caso de `greeter` con la dirección de su servidor. Después de `allow`, copia `node.json` y la carpeta `held` de `networks/prod/guests` al servidor de `guests` y reinícialo. Hemos probado este paso con ambos servicios en un solo equipo, no con dos servidores.",
 					},
@@ -475,6 +479,10 @@ export const es: Dict = {
 					{
 						title: "No en la otra dirección",
 						text: "`greeter` no ha recibido permiso para llamar a `guests`. Aquí el Peer-ID es el de `guests`.",
+					},
+					{
+						title: "Retirar el permiso",
+						text: "`deny` revoca todos los tokens que ha tenido este permiso, también los renovados y sus copias, y quita el nombre de los ajustes de `guests`. El método `guests.welcome` falla ahora: primero con 403 y, en cuanto `alligator dev` ha reiniciado `guests`, con 500, porque ya no conoce el nombre. No es una prohibición permanente: los derechos de otros tokens y de invitaciones se mantienen. Con `alligator allow guests greeter` lo permites de nuevo. Para servicios en servidores, `deny` indica qué archivos hay que copiar y adónde; hasta entonces, los tokens antiguos siguen valiendo allí.",
 					},
 				],
 			},

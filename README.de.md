@@ -609,3 +609,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   nicht mehr. `node init --invite` trägt ohne `--listen` keine Adresse ein, `node call` merkt sich
   den statischen Schlüssel des Knotens und wiederholt einen Aufruf nach `421` einmal. Die
   Anleitungen der Website nutzen jetzt `new`, `dev` und `run`. SPEC 0.115.
+- Erlaubnisse zurücknehmen und auflisten: `alligator deny <aufrufer> <service>` widerruft alle Tokens,
+  die `alligator allow` für das Paar ausgestellt hat, auch verlängerte und Kopien davon, und räumt beim
+  Aufrufer auf. `allow` merkt sich dafür neben dem Root Ablauf und Revocation-ID jedes Tokens, nie das
+  Token. `alligator allow ls` zeigt je Netz, wer wen aufrufen darf und bis wann, dazu die Rechte der
+  Gruppen. SPEC 0.117.

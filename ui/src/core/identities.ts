@@ -361,7 +361,7 @@ export interface ISigningService {
 	createRoot(path: string, profile: "pq" | "classic", passphrase: string): Promise<RootInfo>
 	unlock(path: string, passphrase: string): Promise<RootInfo>
 	lock(path: string): Promise<void>
-	/** Copies a root file with its `.id` and `.revocations` into `dir`; no passphrase needed. */
+	/** Copies a root file with its `.id`, `.revocations` and `.allowed` into `dir`; no passphrase needed. */
 	backup(path: string, dir: string): Promise<RootBackup>
 	refresh(): Promise<void>
 	issue(input: IssueInput): Promise<IssuedToken>

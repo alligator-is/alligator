@@ -8,7 +8,8 @@
  * ends with the exit code of the program. Git would take no key.
  * At the end `alligator dev` runs all of them together: code that does not build leaves the old
  * version running, the repaired one replaces it. Then the services call each other, each in another
- * language, after `alligator allow` and not without it (`new-allow.ts`).
+ * language, after `alligator allow` and neither without it nor after `alligator deny`
+ * (`new-allow.ts`).
  *
  *   node interop/new.ts [--only rust,ts,go]
  *

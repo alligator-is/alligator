@@ -5538,8 +5538,8 @@ my-stack/                    alligator new project my-stack
 | `alligator dev [name]… [--network dev]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Projekt-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. Das Netz `dev` lauscht nur auf `127.0.0.1` (PN6). |
 | `alligator run <service> [--network dev] [-- argumente…]` | Baut einen Service einmal und startet ihn, in allen drei Sprachen gleich und ohne Neustart bei Änderungen (PN14). `alligator run node.json` startet einen Knoten ohne eigene Methoden. |
 | `alligator allow <aufrufer> <service> [--network dev]` | Erlaubt einem Service, einen anderen aufzurufen, und trägt dessen Peer-ID und Adresse beim Aufrufer ein (PF2, PF5, PF8). |
-| `alligator deny <aufrufer> <service> [--network dev]` | Geplant (SA6): nimmt `allow` zurück. |
-| `alligator allow ls [service] [--network dev]` | Geplant (SA7): zeigt, wer wen aufrufen darf und bis wann. |
+| `alligator allow ls [service] [--network dev]` | Zeigt, wer wen aufrufen darf und bis wann, dazu die Rechte der Gruppen (SA7). |
+| `alligator deny <aufrufer> <service> [--network dev]` | Nimmt eine Erlaubnis von `allow` zurück und widerruft ihre Tokens (SA6). |
 | `alligator network add <service> <peer-id\|ticket> [--addr …]… [--network prod]` | Trägt in `net.json` ein, wer und wo ein Service auf einem Server ist (PF8). |
 | `alligator types [node.json\|ordner\|ticket] --lang … [--out datei] [--prefix p.]` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
 
@@ -5713,8 +5713,45 @@ Dabei aufgefallen, offen:
 | SA3 | Ohne gültiges Token endet ein Aufruf zwischen Services erst nach `admissionS` (10 s) und nur mit `502`: Der andere trennt die Verbindung (8.10), der Grund bleibt unklar. | Hat ein Knoten für einen Peer kein Token, soll die Meldung das sagen. |
 | SA4 | `networks/dev/<service>/node.json` liegt in Git und enthält nach `allow` die Peer-ID vom Rechner dessen, der den Befehl ausführte; auch den Root von `dev` hat nur er. Ein zweiter Entwickler kann `dev` so nicht benutzen. | Je Entwickler ein eigenes Netz für die Entwicklung, nicht in Git; vor dem ersten Release entscheiden. |
 | SA5 | Ein Name steht für genau einen Knoten. Mehrere Instanzen mit eigenem Schlüssel (Variante B, PN7) brauchen je einen Namen und ein eigenes `allow`. | Mit PN7 lösen: ein Name für mehrere Peers, verteilt nach 13.5. |
-| SA6 | **`allow` lässt sich nicht zurücknehmen** (Frage des Nutzers, 2026-12-23). Das Token gilt bis zum Ablauf, höchstens 90 Tage; wer es löschen will, muss die Datei in `held/` suchen. Beim Verlängern löscht `allow` das alte Token nur, und niemand merkt sich dessen Revocation-ID: Eine Kopie davon ließe sich später nicht mehr widerrufen. | `alligator deny <aufrufer> <service>`: löscht das Token beim Aufrufer, entfernt den Eintrag unter `peers` (nicht, wenn er schon vor `allow` da war) und widerruft mit dem Root alle noch gültigen Tokens dieses Paars. Dafür merkt sich `allow` neben dem Root je Token Aufrufer, Service, Ablauf und Revocation-ID, nie das Token selbst. Den Widerruf muss der aufgerufene Service bekommen: in `dev` von selbst, sonst nennt der Befehl `alligator node revocations put`. `deny` ist kein Verbot auf Dauer: Rechte aus anderen Tokens, Gruppen oder `access.datalog` bleiben, und der Befehl sagt das. |
-| SA7 | **Keine Übersicht, wer wen aufrufen darf** (Frage des Nutzers, 2026-12-23). `node tokens ls`, `node groups ls` und `node roots ls` zeigen nur einen Knoten, und nur wenn er läuft. | `alligator allow ls`: liest das Projekt ohne laufenden Knoten und zeigt je Netz Aufrufer, Service, erlaubte Methoden, Ablauf und Zustand (gültig, läuft bald ab, abgelaufen, widerrufen). Darunter je Service, was seine `access.datalog` Gruppen und einzelnen Peers erlaubt, und dass Rechte aus Einladungen nur der laufende Knoten kennt (`alligator invite ls`). `alligator allow` ohne Namen zeigt dieselbe Liste. Tokens nie ganz ausgeben. Zusammen mit SA6 bauen, weil beide dieselbe Liste der ausgestellten Tokens brauchen. |
+| SA6 | Eine Erlaubnis von `allow` ließ sich nicht zurücknehmen. Beim Verlängern löschte der Befehl das alte Token nur; dessen Revocation-ID kannte danach niemand mehr, eine Kopie galt bis zu 90 Tage weiter. | erledigt (0.117): `alligator deny`, siehe unten |
+| SA7 | Niemand sah auf einen Blick, wer in einem Projekt wen aufrufen darf und bis wann. | erledigt (0.117): `alligator allow ls`, siehe unten |
+| SA8 | Das `.from`, mit dem `allow` das Token an den aufgerufenen Service bindet, hat eine Nebenwirkung: Der Aufrufer lässt diesen Service zu, ohne Token (SPEC 8.10, gedacht für einladende Knoten). Rechte hat er dadurch keine, jeder Aufruf bekommt `403`; er sieht aber, welche Methoden es gibt. | So lassen: Der Aufrufer hat diesen Service selbst gewählt. In SPEC 11.4 festgehalten. |
+| SA9 | Tokens, die `allow` vor 0.117 ausgestellt und dann ersetzt hat, stehen in keiner Liste und lassen sich nicht mehr einzeln widerrufen. | Betrifft nur Projekte vom 23.12.2026 mit der Fassung 0.112; sie laufen spätestens im März 2027 ab. Sonst ein neuer Root. |
+
+Erledigt SA6 und SA7 (2026-12-23, SPEC 0.117): `alligator deny` (`cli/src/deny.rs`) und
+`alligator allow ls` (`cli/src/allow_ls.rs`), dazu die Liste der ausgestellten Tokens
+(`cli/src/allow_log.rs`). Entscheidungen:
+(1) Die Liste liegt als `<root-datei>.allowed` neben dem Root, nicht im Projekt. Widerrufen kann nur,
+wer den Root hat; die Widerrufe (`.revocations`) liegen auch dort, und beide gehören in dieselbe
+Sicherung. Im Projekt läge sie in Git auch bei Leuten, die mit ihr nichts tun können.
+(2) `allow` schreibt den Eintrag, bevor es das Token ablegt, damit nie ein Token ohne Eintrag gilt.
+Tokens in `held/`, die in keiner Liste stehen (anderer Rechner, Fassung 0.112), nimmt es beim
+Verlängern auf; `deny` und `ls` finden sie dort ebenfalls.
+(3) `deny` widerruft zuerst und räumt danach beim Aufrufer auf: Bricht es dazwischen ab, gilt die
+Erlaubnis nicht mehr, und ein zweiter Lauf bringt den Rest zu Ende. Ist alles widerrufen, braucht er
+keine Passphrase.
+(4) In `dev` bekommt ein laufender Service die Widerrufe über seine lokale Admin-API, sofort und
+ohne Neustart; kennt er den ML-DSA-Schlüssel des Roots noch nicht, bekommt er ihn dabei
+(`admin.roots.add`). Läuft er nicht, schreibt `deny` die Datei in `revocations/`, die der Knoten beim
+Start liest und prüft.
+(5) Für einen Server schreibt `deny` dieselben Dateien nach `networks/<netz>/<service>/`:
+`revocations/` und `roots/` kopieren und neu starten geht auch ohne den Befehl `alligator` auf dem
+Server und auch, wenn der Service noch nie ein Token dieses Roots sah. Dazu je Widerruf eine Datei
+`revocations/<seq>.rev` für `alligator node revocations put`, ohne Neustart. In `revocations/` stehen
+alle Widerrufe des Roots, nicht nur die des Paars, damit die Kopie auf dem Server nichts verliert.
+(6) `ls` zeigt ohne `--network` alle Netze und mit einem Namen die Paare, in denen er auf einer der
+beiden Seiten steht. Das neueste Token eines Paars zählt; ab 14 Tagen vor dem Ablauf stehen die Tage da.
+(7) `access.datalog` kennt nur Rechte von Gruppen, keine einzelnen Peers (SPEC 8.4); deshalb zeigt
+`ls` nur Gruppen. Lässt sich die Datei nicht lesen, nennt es sie mit dem Fehler. Wer in einer Gruppe
+ist, steht in den Tokens; für Einladungen verweist es auf `alligator invite ls`.
+(8) Ein Service darf nicht mehr `ls` heißen.
+(9) Hat ein Netz mehrere Roots, kann nur der ausstellende ein Token widerrufen; der Widerruf eines
+anderen gälte nirgends (SPEC 8.8). `deny` bricht dann ab, nennt den Root und verlangt `--file`.
+(10) Die Sicherung eines Roots in der App nimmt `.allowed` mit (`ui/src-tauri/src/signing.rs`).
+Geprüft: `cli/tests/allow.rs` (Kopie des ersten von zwei Tokens abgelehnt, über die offene Verbindung,
+nach einem Neustart, und wenn der Service beim Widerruf nicht lief; ohne den Widerruf gälte sie noch),
+`interop/new-allow.ts` (dasselbe mit laufenden Services in Rust, TypeScript und Go) und die Anleitung.
+Nicht ausprobiert: ein echter Server.
 
 Erledigt PN1 Schritt 5 (2026-12-23, SPEC 0.113): `alligator new app` (`cli/src/new_app.rs`, Vorlagen
 in `cli/templates/app/`), ein Programm für die Konsole ohne Fenster in Rust, TypeScript und Go. Je

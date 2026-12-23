@@ -72,6 +72,7 @@ const RESERVED: &[&str] = &[
     "internal",
     "let",
     "loop",
+    "ls",
     "macro",
     "main",
     "match",
@@ -183,7 +184,7 @@ pub(crate) struct Network {
     pub(crate) dir: PathBuf,
     app_key: String,
     pub(crate) profile: String,
-    roots: Vec<String>,
+    pub(crate) roots: Vec<String>,
     /// IP address the services listen on.
     listen: String,
 }
