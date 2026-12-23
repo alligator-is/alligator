@@ -185,3 +185,5 @@ jobs:
       - run: node interop/run.ts
       # Projects as `alligator new` creates them: built, tested and called in each language (PN1).
       - run: node interop/new.ts
+      # The example invite-chat: two nodes invite each other and send messages (4c.9).
+      - run: node interop/invite-chat.ts

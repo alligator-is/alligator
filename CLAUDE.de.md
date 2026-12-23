@@ -17,7 +17,7 @@ Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 | `cli/` | Befehl `alligator`, Crate `alligator-is-cli`, Texte de/en in `cli/src/messages.rs`; `cli/templates/`: was `alligator new` schreibt (echter Code mit dem Namen `my-service`) |
 | `ui/` | Desktop-App: React in `ui/src/`, Rust-Teil in `ui/src-tauri/` (Crate `alligator-ui`) |
 | `interop/` | Prüfungen über alle drei Sprachen |
-| `examples/` | Beispiele (Knoten, Browser) |
+| `examples/` | Beispiele (Knoten, Browser, invite-chat) |
 | `website/` | Website alligator.is: statischer Export mit Next.js, liest beim Bauen `spec/SPEC.md`, die Hilfetexte und das Icon der App und die API-Referenz aus den Kommentaren in `js/src`, `go`, `rust/src` |
 
 Cargo-Workspace und `target/` liegen im Wurzelordner.
