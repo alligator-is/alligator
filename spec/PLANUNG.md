@@ -5368,7 +5368,7 @@ eigener Ordner mit Code in seiner Programmiersprache und, getrennt davon, je Net
 den Einstellungen. Jeder Service läuft für sich und wird dorthin gebracht, wo man will.
 
 ```text
-meinstack/                   alligator new project meinstack
+my-stack/                    alligator new project my-stack
   project.json
   .gitignore, README.md
   services/                  nur Code, kein Netz und kein Schlüssel
@@ -5397,6 +5397,10 @@ meinstack/                   alligator new project meinstack
   `net.json` oder `project.json`. Das Image enthält nie einen Schlüssel.
 - **Entwicklung und Betrieb getrennt:** `dev` und `prod` haben verschiedene `appKey` und Roots;
   ein Knoten aus dem einen kann sich mit dem anderen nicht verbinden.
+- **Namen:** Befehle, Ordner und Dateien heißen in jeder Sprache gleich. Das Beispielprojekt heißt
+  in allen Anleitungen `my-stack` (entschieden 2026-12-23). Erlaubt sind kleine Buchstaben a–z,
+  Ziffern und Bindestriche, weil npm und Cargo keine Umlaute annehmen; bei anderen Zeichen nennt der
+  Befehl einen passenden Vorschlag.
 - **Einzelner Service ohne Projekt:** `new service` geht auch allein; die Einstellungen liegen dann
   in `node/` im Ordner des Service.
 - **Andere Firmen** haben ihr eigenes Projekt mit eigenem Root und demselben `appKey` in ihrem
