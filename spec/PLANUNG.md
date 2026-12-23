@@ -5346,3 +5346,72 @@ Dabei gefunden:
 - **`alligator run --module`:** Bei einer Kopie findet der Befehl die Engine unter `node_modules/alligator/dist/bin/node.js`; am Befehl war nichts zu ändern.
 - **Aus dem Klon:** Wer das Paket vor der ersten Veröffentlichung aus dem Klon verknüpft (`npm install /pfad/zu/alligator/js`), baut einmal mit `npm run build` und nach jedem `git pull` wieder. Die Anleitungen der Website nennen das (`needs.ts`, Browser-Beispiel).
 - **CLI-Tests:** Sie lösen `alligator/bin/node` aus `js/` auf und brauchen deshalb `js/dist/`. `ci.yml` baut es im Rust-Teil.
+
+### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (Vorschlag, offen, 2026-12-23)
+
+**Wunsch des Nutzers:** Ein Programmierer soll eine RPC-API einfach erstellen, testen und
+betreiben können. Eine Firma schreibt ihre API in Rust, eine andere in TypeScript oder Go,
+und beide laufen im selben Netz. Wo eine API läuft, entscheidet jeder selbst.
+
+**Struktur:** Eine API ist ein eigenes Projekt, das Netz ist keines. Jede API ist ein Ordner
+(oder ein Repository) mit allem, was dazugehört; nur Paketdatei und Code hängen von der
+Programmiersprache ab. Mehrere APIs einer Firma sind dieselben Ordner nebeneinander, auch in
+gemischten Sprachen.
+
+```text
+image-resize/
+  Cargo.toml | package.json | go.mod
+  src/main.rs | main.ts | main.go
+  node.json, access.datalog
+  node.seed          geheim, nicht im Repository
+  Dockerfile         nur ein Angebot
+  .gitignore, README.md
+```
+
+Firmen verbinden sich mit Einladungen (2); jede behält ihren eigenen Schlüssel und bestimmt
+selbst, wer ihre API aufrufen darf. Gemeinsam ist nur der `appKey`.
+
+**Befehle:**
+
+| Befehl | Was er tut |
+|---|---|
+| `alligator new <name> [--lang ts\|rust\|go]` | Legt das Projekt an: Beispielmethode mit Test, Knoten mit freiem Port und `invite.groups`, `access.datalog`, `Dockerfile`, `.gitignore`. Ohne `--lang` fragt er nach der Sprache. |
+| `alligator dev [ordner]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. In einem Ordner mit mehreren APIs startet er alle zusammen, mit dem Namen der API vor jeder Zeile. |
+| `alligator types <ticket\|einladung> --lang …` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
+
+**Abhängigkeiten:** `new` prüft, ob das Werkzeug der Sprache da und neu genug ist, und sagt
+sonst, was zu installieren ist. Er installiert nichts selbst.
+
+| Sprache | Muss installiert sein | Pakete der API |
+|---|---|---|
+| TypeScript | Node.js ab 24.12 (mit npm) | `npm install` |
+| Rust | Rust ab 1.89 mit Cargo; unter Windows dazu die C++ Build Tools von Visual Studio | holt Cargo beim Bauen |
+| Go | Go ab 1.27 | holt Go beim Bauen |
+
+Mit Docker braucht der Server keins davon, weil im Container gebaut wird. Ein fertig
+gebautes Programm in Rust oder Go braucht auf dem Server auch ohne Docker kein Werkzeug.
+
+**Nicht dabei:** Verteilen auf Server, Kubernetes, Cloud. Das hängt von der Infrastruktur ab;
+die Anleitung zeigt Docker nur als Beispiel.
+
+**Ausprobiert (von Hand, ohne neue Befehle):** Eine Firma mit einer Identität hat mit zwei
+Einladungen eine API in Go und eine in TypeScript aufgerufen, ohne gemeinsamen Root und ohne
+gemeinsames Projekt. Zwei APIs in einem Repository: TypeScript mit npm und in Docker, Rust
+und Go ohne Docker. Nicht ausprobiert: Rust über Firmengrenzen, getrennte Server, Docker mit
+Rust und Go.
+
+**Dabei aufgefallen:**
+
+| Nr. | Befund | Vorschlag |
+|---|---|---|
+| PN2 | `node init --invite` trägt `/ip4/0.0.0.0/tcp/4100` ein, auch bei einem Knoten, der nur aufruft. | Ohne `--listen` keine Adresse eintragen. |
+| PN3 | `node connect` braucht `admin.status`; wer nur eine API aufrufen darf, bekommt 403 und muss `--peer`, `--token` und `--app-key` bei jedem Aufruf angeben. | Das Ziel auch ohne `admin.status` merken und nur melden, dass der Status nicht lesbar ist. |
+| PN4 | Ein Knoten hat genau einen `appKey`. Wer in zwei Netzen aufruft, braucht zwei Identitäten. | In den Anleitungen sagen; `new` fragt nach dem Namen des Netzes oder nimmt ihn aus der Einladung. |
+| PN5 | `cargo new` kann im Unterordner ein eigenes Git-Repository anlegen; der Code landet dann nicht im äußeren. | Vorlage selbst schreiben, nicht `cargo new` aufrufen. |
+
+**Reihenfolge:** `new` für alle drei Sprachen, dann `dev`, dann `types`. Die Vorlagen stecken
+im Befehl und kommen aus denselben Dateien wie „Erste Schritte“ der Website; die CI legt je
+Sprache ein Projekt an, baut es und ruft es auf. Danach die Anleitung für die Website
+(gewünscht, später). `npm install alligator` geht erst nach der ersten Veröffentlichung.
+
+**Offen (Entscheidung des Nutzers):** ob der Plan so passt, und ob zuerst `new` gebaut wird.
