@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.108)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.109)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2589,7 +2589,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `profile` | nein | `pq` | `pq` oder `classic` |
 | `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.87 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1). Ein Eintrag mit `/tls/ws` (auch als `/wss` geschrieben) braucht `ws.tls` (sonst `conflict` an diesem Eintrag). `/ip4/0.0.0.0/…` lauscht nur über IPv4, `/ip6/::/…` nur über IPv6 (seit 0.79, PLANUNG J1); für beide Familien zwei Einträge, gern mit demselben Port |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
-| `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` mit `metadata: 2` ist ein Fehler `conflict` an `mdns`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
+| `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer, nach einem Netzwechsel, 13.1, wieder sofort); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` mit `metadata: 2` ist ein Fehler `conflict` an `mdns`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
 | `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
@@ -2875,7 +2875,8 @@ Verbindung auf, hält sie und baut sie neu auf.
   Ende einer Verbindung. Solange sie läuft, wählt der Manager diesen Peer nicht: Ein
   Bedarf bekommt sofort den Fehler `backoff` mit der Restzeit, ohne Netzverkehr. Neue
   Hinweise heben sie auf (seit 0.101): eine Adresse der Anwendung, die beim letzten
-  Versuch nicht dabei war, oder ein Record des Peers mit höherer `seq`.
+  Versuch nicht dabei war, ein Record des Peers mit höherer `seq` oder ein Netzwechsel
+  (seit 0.109).
 - **Keine automatische Wiederholung**: Offene Aufrufe einer abgebrochenen Verbindung
   enden lokal mit `502` (5.1). Der Manager DARF einen Aufruf nur dann selbst
   wiederholen, wenn die Methode in `$describe` als `"idempotent": true` markiert ist
@@ -2916,9 +2917,20 @@ Verbindung auf, hält sie und baut sie neu auf.
 - **Ausschalten** (seit 0.102): Mit `"connect": false` sucht der Manager keine Adressen:
   Er nimmt eine bestehende Verbindung oder wählt nur die Hinweise der Anwendung.
   Wartezeiten, Grenzen und `$goaway` gelten weiter.
-- **Neue eigene Adresse** (anderes Netz, neue IP): Der Knoten veröffentlicht einen neuen
-  Adress-Record, prüft seine Erreichbarkeit neu (13.2) und verbindet dauerhafte Peers
-  neu.
+- **Netzwechsel** (seit 0.109): Der Knoten liest alle 30 s die Adressen seiner
+  Schnittstellen, ohne Netzverkehr. Ein Wechsel ist eine andere Menge von Adressen (die
+  Reihenfolge zählt nicht), die beim nächsten Lesen noch gilt, oder dass alle direkten
+  Verbindungen über das Netz binnen 5 s verloren gehen (mindestens zwei, ohne `$goaway`).
+  Dann: ein neuer eigener Record mit höherer `seq`, auch bei gleichen Adressen; die
+  Erreichbarkeit sofort neu prüfen (13.2, bis dahin `unknown`); pkarr neu veröffentlichen;
+  wartende Reservierungen bei Relays sofort, mit der kürzesten Wartezeit; alle Wartezeiten
+  zurück (auch die des Hole Punching und der mDNS-Suche); dauerhafte Peers sofort neu
+  aufbauen, auch neben einer offenen Verbindung. mDNS-Antworten nennen ohnehin die aktuellen
+  Adressen. Bestehende
+  Verbindungen bleiben, solange sie leben; der Neuaufbau ersetzt sie nach 5.2. Was
+  abgeschaltet ist, bleibt still. Damit ein flatterndes Netz keine Kette von Neuaufbauten
+  auslöst, handelt der Knoten höchstens einmal je Sperrzeit: 60 s nach einem Wechsel,
+  verdoppelt mit jedem weiteren bis 30 min, nach weiteren 30 min ohne Wechsel wieder 60 s.
 - Grenzen in Abschnitt 9.2 (gleichzeitige Versuche, Versuche pro Ziel-IP).
 
 ### 13.2 Erreichbarkeit prüfen
@@ -2963,8 +2975,8 @@ veröffentlichen, die funktionieren.
    Relay-Adresse veröffentlichen) oder **unbekannt** (beides). Genau (0.72, PLANUNG E1–E5):
    - **Helfer** sind verbundene Peers, deren Manifest `node.nat.dialback` enthält, einer
      je Peer-ID. Der Knoten prüft, sobald es zum ersten Mal 3 Helfer gibt, danach alle
-     30 min, nach dem Ergebnis `unknown` schon nach 5 min. Ohne Verbindungen fragt er
-     niemanden (0 Byte).
+     30 min, nach dem Ergebnis `unknown` schon nach 5 min, nach einem Netzwechsel (13.1)
+     sofort. Ohne Verbindungen fragt er niemanden (0 Byte).
    - **Kandidaten** (höchstens 8): die öffentlichen TCP-Adressen des eigenen Records und
      jede öffentliche IP aus `node.nat.observed` mit jedem eigenen TCP-Port derselben
      Familie, auf dem der Knoten lauscht (der beobachtete Port gehört zur ausgehenden
@@ -5191,6 +5203,17 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.108 → 0.109 (Netzwechsel, PLANUNG 4f.7)
+
+- **13.1**: Netzwechsel: Schnittstellen alle 30 s ohne Netzverkehr lesen; ein Wechsel
+  (andere Menge, beim nächsten Lesen bestätigt, oder alle direkten Verbindungen binnen 5 s
+  verloren) bringt einen neuen Record mit höherer `seq`, eine neue Prüfung der
+  Erreichbarkeit, pkarr, Reservierungen und dauerhafte Peers sofort neu und setzt alle
+  Wartezeiten zurück. Sperrzeit gegen Flattern 60 s bis 30 min.
+- **13.1**: Ein Netzwechsel hebt die Wartezeit zu einem Peer auf. **13.2**: Nach einem
+  Netzwechsel prüft der Knoten seine Erreichbarkeit sofort. **11.4** (`mdns.ask`): Nach einem
+  Netzwechsel sucht mDNS sofort wieder nach Peers ohne Antwort.
 
 ### 0.107 → 0.108 (Direkt statt Relay, PLANUNG 4f.6)
 
