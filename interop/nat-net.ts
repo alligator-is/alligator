@@ -15,6 +15,7 @@
  * jobs: how many at the same time (default 8, 1 for times without load); setup: only the network
  * and the public side, for single steps (docker-nat.ts --debug).
  */
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { acctSetup, acctTake, first, kill, NODES, nsh, openWorld, prepare, publicSide, runScenarios, sh, sleep, start, work, type Engine, type Json, type Kind, type Row, type Scenario, type V6, type World } from "./nat-world.ts";
 import { findScenarios, idleScenarios, type Init } from "./nat-find.ts";
@@ -24,6 +25,12 @@ const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) 
 
 await prepare();
 const init = JSON.parse(await sh(`${work}/nattest-rust init ${NODES}`)) as Init;
+// the default of 5 ms wall-clock time for the rights is too little under load: a wrong 403 (A.5)
+for (const h of readdirSync(NODES)) {
+	const p = `${NODES}/${h}/node.json`;
+	const c = JSON.parse(readFileSync(p, "utf8")) as Json;
+	writeFileSync(p, JSON.stringify({ ...c, limits: { ...(c.limits as Json | undefined), datalogTimeMs: 1000 } }));
+}
 const P = init.peers;
 
 /** A dials B over R, echo, then hole punching by hand and echo. */

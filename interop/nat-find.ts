@@ -21,7 +21,11 @@ const after = (d: Driver, l: StateLine, want: string, ms: number) => until(d, `s
 const now = (d: Driver, peer: string) => of(d, peer).at(-1)?.state ?? "idle";
 type Conns = { at: number; conns: Array<{ via: string; addr: string | null }> };
 const conns = async (d: Driver, peer: string) => (await command(d, `conns ${peer}`)) as Conns;
-const echo = async (d: Driver, peer: string) => (await command(d, `echo ${peer}`)).echo === true;
+const echo = async (d: Driver, peer: string) => {
+	const r = await command(d, `echo ${peer}`);
+	if (r.echo !== true) console.error(`     echo ${d.name} → ${peer.slice(0, 9)}: ${JSON.stringify(r)}`);
+	return r.echo === true;
+};
 /** Polls until `get` returns something, at most `ms`. */
 async function poll<T>(what: string, ms: number, every: number, get: () => Promise<T | undefined>): Promise<T> {
 	const end = Date.now() + ms;
@@ -50,12 +54,21 @@ function node(w: World, dir: string, o: { keep?: string[]; mdns?: boolean } = {}
 	});
 }
 
-async function startPair(w: World, a: Engine, b: Engine): Promise<{ a: Driver; b: Driver }> {
+/** Starts B and A; both are connected to R, which may take longer under load. */
+async function startPair(w: World, p: Init, a: Engine, b: Engine): Promise<{ a: Driver; b: Driver }> {
 	const db = start(w, "b", b, "b", ["watch"]);
 	await first(db);
 	const da = start(w, "a", a, "a", ["watch"]);
 	await first(da);
+	await Promise.all([state(da, p.peers.r!, "direct", 20_000), state(db, p.peers.r!, "direct", 20_000)]);
 	return { a: da, b: db };
+}
+
+/** `find` of A; a failure ends the scenario with its reason. */
+async function find(d: Driver, peer: string): Promise<Json> {
+	const f = await command(d, `find ${peer}`);
+	if (f.find !== true) throw new Error(`${d.name}: find: ${f.error}`);
+	return f;
 }
 
 const ENG: Engine[] = ["go", "rust", "ts"];
@@ -72,10 +85,10 @@ function findDirect(p: Init, a: Engine, b: Engine): Scenario {
 			node(w, "a");
 			node(w, "b");
 			await publicSide(w);
-			const d = await startPair(w, a, b);
+			const d = await startPair(w, p, a, b);
 			await sleep(SETTLE_MS);
 			await acctSetup(w);
-			const f = await command(d.a, `find ${B}`);
+			const f = await find(d.a, B);
 			const t0 = Number(f.start);
 			const relayed = await state(d.a, B, "relayed", 1_000, t0);
 			const direct = await state(d.a, B, "direct", 30_000, t0);
@@ -100,10 +113,10 @@ function findSym(p: Init, a: Engine, b: Engine): Scenario {
 			node(w, "a");
 			node(w, "b");
 			await publicSide(w);
-			const d = await startPair(w, a, b);
+			const d = await startPair(w, p, a, b);
 			await sleep(SETTLE_MS);
 			await acctSetup(w);
-			const f = await command(d.a, `find ${B}`);
+			const f = await find(d.a, B);
 			const t0 = Number(f.start);
 			const relayed = await state(d.a, B, "relayed", 1_000, t0);
 			const punching = await state(d.a, B, "punching", 5_000, t0);
@@ -140,7 +153,7 @@ function keepRestart(p: Init, a: Engine, b: Engine, kind: "sym" | "eim"): Scenar
 			node(w, "a", { keep: [B, p.tickets.h1!, p.tickets.h2!] });
 			node(w, "b");
 			const pub = await publicSide(w);
-			const d = await startPair(w, a, b);
+			const d = await startPair(w, p, a, b);
 			// sym: until the 3 attempts are over
 			const t0 = d.a.states[0]?.at ?? Date.now();
 			const up = kind === "sym" ? await after(d.a, await state(d.a, B, "punching", 20_000), want, 40_000) : await state(d.a, B, want, 40_000);
@@ -206,9 +219,9 @@ function lan(p: Init, a: Engine, b: Engine, mdns: boolean): Scenario {
 			node(w, "b", { mdns });
 			await mdnsCount(w);
 			await publicSide(w);
-			const d = await startPair(w, a, b);
+			const d = await startPair(w, p, a, b);
 			await sleep(SETTLE_MS);
-			const f = await command(d.a, `find ${B}`);
+			const f = await find(d.a, B);
 			const t0 = Number(f.start);
 			const direct = await state(d.a, B, "direct", 30_000, t0);
 			const left = await single(d.a, B);
@@ -239,7 +252,7 @@ function netChange(p: Init, a: Engine, b: Engine): Scenario {
 			node(w, "a", { keep: [B, p.tickets.h1!] });
 			node(w, "b");
 			await publicSide(w);
-			const d = await startPair(w, a, b);
+			const d = await startPair(w, p, a, b);
 			await Promise.all([state(d.a, B, "direct", 40_000), state(d.a, H1, "direct", 10_000)]);
 			await Promise.all([reserved(d.a, B, 15_000), reserved(d.b, A, 15_000)]);
 			await single(d.a, B);
@@ -320,7 +333,7 @@ export function idleScenarios(p: Init, minutes: number): Scenario[] {
 			node(w, "a", { keep: [B, p.tickets.h1!, p.tickets.h2!] });
 			node(w, "b");
 			await publicSide(w);
-			const d = await startPair(w, a, b);
+			const d = await startPair(w, p, a, b);
 			await state(d.a, B, "direct", 40_000);
 			// until the first check of the reachability is over (30 s, 13.2)
 			await sleep(75_000);

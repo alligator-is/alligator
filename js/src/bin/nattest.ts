@@ -140,10 +140,10 @@ async function command(n: RunningNode, line: string): Promise<unknown> {
 	}
 	if (cmd === "echo") {
 		const echo = await nodeCall(n, peer, "echo", ["x"], { signal: AbortSignal.timeout(5_000) }).then(
-			(v) => v === "x",
-			() => false,
+			(v) => ({ echo: v === "x" }),
+			(e: unknown) => ({ echo: false, error: e instanceof Error ? e.message : String(e) }),
 		);
-		return { echo, ms: Date.now() - start };
+		return { ...echo, ms: Date.now() - start };
 	}
 	if (cmd === "status") {
 		try {

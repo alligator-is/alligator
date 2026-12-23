@@ -19,7 +19,7 @@
 //! - `find <peer>`: connects with nothing but the peer ID: `{"find", "start", "ms", "via"}`,
 //!   `via` is `direct` or `relay`
 //! - `conns <peer>`: the open connections to the peer: `{"at", "conns": [{"via", "addr"}]}`
-//! - `echo <peer>`: calls echo, at most 5 s: `{"echo", "ms"}`
+//! - `echo <peer>`: calls echo, at most 5 s: `{"echo", "ms"}`, with `"error"` when it fails
 //! - `status <peer>`: the peer's `admin.status`: `{"status", "reach", "relays", "keep"}` with
 //!   the held reservations and the state of each kept peer
 //!
@@ -183,7 +183,13 @@ async fn command(n: &RunningNode, line: &str) -> serde_json::Value {
             let x = Value::Text("x".into());
             let call = node_call(n, &peer, "echo", vec![x.clone()], &opts);
             let r = tokio::time::timeout(Duration::from_secs(5), call).await;
-            serde_json::json!({"echo": matches!(r, Ok(Ok(v)) if v == x), "ms": ms(t)})
+            match r {
+                Ok(Ok(v)) => serde_json::json!({"echo": v == x, "ms": ms(t)}),
+                Ok(Err(e)) => {
+                    serde_json::json!({"echo": false, "error": format!("{e:?}"), "ms": ms(t)})
+                }
+                Err(_) => serde_json::json!({"echo": false, "error": "timeout", "ms": ms(t)}),
+            }
         }
         "status" => match node_call(n, &peer, "admin.status", vec![], &opts).await {
             Ok(v) => {

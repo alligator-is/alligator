@@ -216,7 +216,7 @@ export async function until<T>(d: Driver, what: string, ms: number, get: () => T
 		if (v !== undefined) return v;
 		if (d.ended) throw new Error(`${d.name} ended, waiting for ${what}`);
 		const left = end - Date.now();
-		if (left <= 0) throw new Error(`${d.name}: no ${what} within ${ms / 1000} s; states ${d.states.map((s) => s.state).join(" ")}`);
+		if (left <= 0) throw new Error(`${d.name}: no ${what} within ${ms / 1000} s; states ${d.states.map((s) => `${s.peer.slice(0, 9)} ${s.state}`).join(", ")}`);
 		await new Promise<void>((r) => {
 			const f = () => (clearTimeout(t), d.wake.delete(f), r());
 			const t = setTimeout(f, left);

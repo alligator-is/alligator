@@ -8,7 +8,7 @@ package main
 //	               via is direct or relay
 //	conns <peer>   the open connections to the peer:
 //	               {"at", "conns": [{"via", "addr"}]}
-//	echo <peer>    calls echo, at most 5 s: {"echo", "ms"}
+//	echo <peer>    calls echo, at most 5 s: {"echo", "ms"}, with "error" when it fails
 //	status <peer>  the peer's admin.status: {"status", "reach", "relays", "keep"} with the
 //	               held reservations and the state of each kept peer
 
@@ -80,7 +80,10 @@ func command(ctx context.Context, n *alligator.RunningNode, line string) map[str
 		ectx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		v, err := alligator.NodeCall(ectx, n, peer, "echo", []any{"x"}, alligator.ConnectOptions{})
-		return map[string]any{"echo": err == nil && v == "x", "ms": since()}
+		if err != nil {
+			return map[string]any{"echo": false, "error": errText(err), "ms": since()}
+		}
+		return map[string]any{"echo": v == "x", "ms": since()}
 	case "status":
 		v, err := alligator.NodeCall(ctx, n, peer, "admin.status", []any{}, alligator.ConnectOptions{})
 		m, ok := v.(map[any]any)
