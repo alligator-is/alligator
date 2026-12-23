@@ -10,6 +10,9 @@ dist-browser-test/
 /examples/browser/lib/
 # früherer Ort des Knotens der Browser-Beispielseite: Seed, Root, Tokens, Audit
 /examples/browser/node/
+# Knoten des Beispiels invite-chat: Schlüssel, Tokens, Einladungen, Kontakte
+/examples/invite-chat/*/
+/examples/invite-chat/package-lock.json
 /ui/dist/
 # Bilder der Anleitungen: von der Abnahme erzeugt (ACCEPTANCE_HELP_SHOTS=1), nicht eingecheckt
 /ui/public/help/

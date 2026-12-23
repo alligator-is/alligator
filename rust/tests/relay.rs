@@ -74,10 +74,19 @@ async fn node_held(
             |c: Call| async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) },
         ),
     };
+    let slow = ServiceMethod {
+        name: "slow".into(),
+        id: 9,
+        describe: None,
+        handler: handler(|_: Call| async move {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            Ok(Value::Text("done".into()))
+        }),
+    };
     let n = run_node(
         &dir.join("node.json"),
         RunOptions {
-            methods: vec![echo],
+            methods: vec![echo, slow],
             ..RunOptions::default()
         },
     )
@@ -186,6 +195,64 @@ async fn wait_reserved(relay: &RpcConn, target: &PeerId) {
         }
     }
     panic!("no reservation");
+}
+
+/// Handshake configuration in profile pq with an empty key cache of its own.
+fn hs_pq(seed: &'static [u8; 32], remote: Option<&'static PeerId>) -> HandshakeConfig<'static> {
+    HandshakeConfig {
+        profile: Profile::Pq,
+        keys: Some(Box::leak(Box::new(create_key_cache(0)))),
+        ..hs(seed, remote)
+    }
+}
+
+/// The first connection in profile pq only fetches the static key: its end must not overtake
+/// HELLO_R with the key (4.1; found in 4c.9 in Go).
+#[tokio::test]
+async fn first_contact_in_pq_through_the_relay() {
+    static RELAY: [u8; 32] = [0x30; 32];
+    let pq_id = |seed: &[u8; 32]| leak(create_identity(seed, Profile::Pq).unwrap().peer_id);
+    let config = |seed: &'static [u8; 32]| NodeConfig {
+        handshake: hs_pq(seed, None),
+        accept: AcceptOptions {
+            timeout: Duration::from_secs(10),
+            failure_delay: Duration::ZERO,
+        },
+        hello: Hello::default(),
+        limits: DEFAULT_LIMITS,
+        rpc: Arc::new(RpcConfig::default),
+        on_conn: None,
+    };
+    // the relay, without checking rights
+    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = ln.local_addr().unwrap().to_string();
+    let methods = create_service(relay_methods()).unwrap();
+    let relay = tokio::spawn(serve_listener(ln, methods, config(&RELAY)));
+    let dial = async |seed: &'static [u8; 32]| {
+        let hs = hs_pq(seed, Some(pq_id(&RELAY)));
+        let sc = connect_hello(addr.as_str(), &hs, &Hello::default())
+            .await
+            .unwrap();
+        serve_rpc(sc, None, RpcConfig::default())
+    };
+    let reserved = Arc::new(tokio::sync::Notify::new());
+    let on_reserved = reserved.clone();
+    let listen = relay_listen(
+        dial(&SB).await,
+        start_node(create_service(vec![]).unwrap(), config(&SB)),
+        Some(Box::new(move || on_reserved.notify_one())),
+    );
+    reserved.notified().await;
+    let a_rel = dial(&SA).await;
+    for i in 0..5 {
+        // each time with an empty key cache
+        let hs = hs_pq(&SA, Some(pq_id(&SB)));
+        if let Err(e) = relay_connect(&a_rel, &hs, &Hello::default()).await {
+            panic!("first contact {i}: {e:?}");
+        }
+    }
+    listen.abort();
+    relay.abort();
 }
 
 #[tokio::test]
@@ -446,7 +513,10 @@ async fn hole_punch_gives_a_direct_connection() {
     )
     .await;
     // A is a running node itself (seed 0x32 = SA); its tokens: relay and echo at B
-    let a_tok = token(&SA, r#"right("node.relay.connect"); right("echo");"#);
+    let a_tok = token(
+        &SA,
+        r#"right("node.relay.connect"); right("echo"); right("slow");"#,
+    );
     // hole punching by hand here (node_hole_punch), not by the manager (VM7)
     let (a, adir) = node_held(
         "punch-a",
@@ -490,6 +560,12 @@ async fn hole_punch_gives_a_direct_connection() {
         .await
         .expect("B dials after node.nat.sync")
         .unwrap();
+    // a call that runs over the relay meanwhile still gets its answer (13.4; finding of 4c.9)
+    let slow = tokio::spawn({
+        let relayed = relayed.clone();
+        async move { invoke_name(&relayed, "slow", vec![]).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
     let direct = alligator::run::node_hole_punch(&a, &relayed)
         .await
         .expect("direct connection");
@@ -501,6 +577,7 @@ async fn hole_punch_gives_a_direct_connection() {
             .unwrap(),
         Value::Text("direct".into())
     );
+    assert_eq!(slow.await.unwrap().unwrap(), Value::Text("done".into()));
     // the relayed connection is closed gently (P7)
     for _ in 0..100 {
         if rpc_closed(&relayed) {

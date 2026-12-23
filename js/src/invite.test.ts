@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fromHex, toHex } from "./bytes.ts";
 import { isAlligatorError } from "./errors.ts";
-import { createIdentity, type Profile } from "./identity.ts";
+import { createIdentity, peerIdText, type Profile } from "./identity.ts";
 import { fitInvite, INVITE_CONFIRM, INVITE_MUTUAL, inviteCodeHash, inviteId, inviteSas, inviteSasText, inviteText, parseInvite, type Invite } from "./invite.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { tokenPrecheck } from "./biscuit.ts";
@@ -160,4 +160,9 @@ test("invitation addresses: record first, then the bound listen addresses withou
 	]);
 	admin.reach = { state: "public", addrs: [parseMultiaddr("/ip4/203.0.113.5/tcp/4001")] };
 	assert.deepEqual(inviteCandidates(admin).map(multiaddrText), ["/ip4/203.0.113.5/tcp/4001", "/ip4/127.0.0.1/tcp/4100", "/ip6/fe80::1/tcp/4103"]);
+	// behind a NAT the own record names the relay too (13.3): it comes only once (4c.9)
+	const relay = `/ip4/203.0.113.10/tcp/4100/alg-relay/${peerIdText(admin.peerId)}`;
+	admin.relays = [{ address: relay, reserved: true }];
+	admin.reach = { state: "private", addrs: [parseMultiaddr("/ip4/203.0.113.5/tcp/4001"), parseMultiaddr(relay)] };
+	assert.deepEqual(inviteCandidates(admin).map(multiaddrText), [relay, "/ip4/203.0.113.5/tcp/4001", "/ip4/127.0.0.1/tcp/4100", "/ip6/fe80::1/tcp/4103"]);
 });

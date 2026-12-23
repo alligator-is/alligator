@@ -119,7 +119,7 @@ Acceptance of the app (it clicks through the real app): `cd ui && npm run accept
 | 3, 3b | Biscuit rights, revocation, audit log; admin API, local transport, schemas, privacy | done |
 | 4 | multiaddrs, address records, tickets, `$lookup`, mDNS, pkarr | done |
 | 4b | NAT: observed address, reachability, relays, hole punching, port mapping, IPv6, WebSocket | done |
-| 4c | invitations: format, create, redeem, confirm, mutual, renew, own devices | protocol, command and app done; acceptance open |
+| 4c | invitations: format, create, redeem, confirm, mutual, renew, own devices | done |
 | 4d | own DHT | planned |
 | 4e | load balancing, load reports, groups and zones | done |
 | 4f | connection manager: `$goaway`, node pool, finding addresses, lasting peers | `$goaway`, node pool, finding addresses, waiting time and limits, lasting peers, direct instead of relay, network change, specification done; acceptance open |

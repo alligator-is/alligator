@@ -185,8 +185,8 @@ pub fn invite_candidates(s: &AdminState) -> Vec<Vec<u8>> {
             }
         }
     }
-    out.extend(addrs);
-    for a in s.listen.lock().unwrap().iter() {
+    // behind a NAT the record names the relays too: every address only once
+    for a in addrs.iter().chain(s.listen.lock().unwrap().iter()) {
         if !out.contains(a) {
             out.push(a.clone());
         }

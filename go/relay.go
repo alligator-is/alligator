@@ -395,6 +395,18 @@ func (c *relayConn) CloseWrite() error {
 	return err
 }
 
+// closeAfterSending ends the own direction and waits, at most max, until the other side has
+// ended too; then it closes. Close alone is a hard end (CANCEL): the relay drops what it has
+// not passed on yet, while TCP still delivers what was written before.
+func (c *relayConn) closeAfterSending(max time.Duration) {
+	timer := time.AfterFunc(max, func() { c.Close() })
+	defer timer.Stop()
+	if c.CloseWrite() == nil {
+		<-c.recvDone
+	}
+	c.Close()
+}
+
 func (c *relayConn) Close() error {
 	c.once.Do(func() {
 		close(c.closed)

@@ -389,7 +389,8 @@ func HolePunch(ctx context.Context, n *RunningNode, relayed *RPCConn) (*RPCConn,
 			return nil, ErrPunchFailed
 		}
 		if c := punchOnce(ctx, n, relayed, peer, listen, targets, rtt); c != nil {
-			go CloseRPCGracefully(relayed, 5*time.Second)
+			// calls still running over the relay finish first (5.2, 13.4)
+			GoawayRPC(relayed, GoawayDirect, 0, 0)
 			return c, nil
 		}
 		if ctx.Err() != nil {

@@ -24,12 +24,10 @@ export type Kind = "eim" | "sym";
 export type V6 = "fw" | "open" | "drop";
 export type WorldOptions = { kind: Kind; upnp?: boolean; v6?: V6; lan?: boolean };
 
-export const ENGINES = {
-	go: [`${work}/nattest-go`],
-	rust: [`${work}/nattest-rust`],
-	ts: ["node", `${work}/js/src/bin/nattest.ts`],
-} as const;
-export type Engine = keyof typeof ENGINES;
+export type Engine = "go" | "rust" | "ts";
+/** The drivers: nattest for dialing and the connection manager, invitetest for invitations (4c.9). */
+export type DriverName = "nattest" | "invitetest";
+const program = (driver: DriverName, engine: Engine) => (engine === "ts" ? ["node", `${work}/js/src/bin/${driver}.ts`] : [`${work}/${driver}-${engine}`]);
 
 /** A network of its own with its drivers. */
 export type World = WorldOptions & { id: string; dir: string; namespaces: string[]; procs: ChildProcess[]; drivers: Driver[] };
@@ -180,8 +178,8 @@ export type StateLine = { state: string; peer: string; at: number };
 export type Driver = { name: string; proc: ChildProcess; states: StateLine[]; lines: Json[]; ended: boolean; wake: Set<() => void> };
 
 /** Starts a driver in a namespace with the node folder `dir` of the world. */
-export function start(w: World, name: string, engine: Engine, dir: string, extra: string[] = []): Driver {
-	const [cmd, ...pre] = ENGINES[engine];
+export function start(w: World, name: string, engine: Engine, dir: string, extra: string[] = [], driver: DriverName = "nattest"): Driver {
+	const [cmd, ...pre] = program(driver, engine);
 	const proc = spawn("ip", ["netns", "exec", ns(w, name), cmd!, ...pre, "run", `${w.dir}/${dir}/node.json`, ...extra], { stdio: ["pipe", "pipe", "pipe"] });
 	w.procs.push(proc);
 	proc.stdin!.on("error", () => {}); // the driver ended

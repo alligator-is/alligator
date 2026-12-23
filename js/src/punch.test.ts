@@ -27,7 +27,10 @@ async function node(t: T, json: Record<string, unknown>, own: number, held: Toke
 	writeFileSync(join(dir, "node.seed"), own.toString(16).padStart(2, "0").repeat(32) + "\n");
 	for (const b of held) saveHeld(heldDir(join(dir, "node.json")), b);
 	writeFileSync(join(dir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, roots: [rootIdText(root.rootId)], limits: { datalogTimeMs: 1000 }, ...json }));
-	const n = await runNode(join(dir, "node.json"), { methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }] });
+	const n = await runNode(join(dir, "node.json"), { methods: [
+		{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null },
+		{ name: "slow", id: 9, handler: () => new Promise((res) => setTimeout(() => res("done"), 1_000)) },
+	] });
 	t.after(async () => {
 		await n.close();
 		rmSync(dir, { recursive: true, force: true });
@@ -41,7 +44,7 @@ async function overRelay(t: T): Promise<{ a: Awaited<ReturnType<typeof node>>; r
 	const relayAddr = `/ip4/127.0.0.1/tcp/${r.addresses[0]!.split(":")[1]}/alg-relay/${r.peer}`;
 	const b = await node(t, { relay: { use: [relayAddr] } }, 41, [await token(41, ["node.relay.reserve", "node.relay.accept"])]);
 	// hole punching by hand here (nodeHolePunch), not by the manager (VM7)
-	const a = await node(t, { connect: { punch: false } }, 42, [await token(42, ["node.relay.connect", "echo"])]);
+	const a = await node(t, { connect: { punch: false } }, 42, [await token(42, ["node.relay.connect", "echo", "slow"])]);
 	let relayed: RpcConn | undefined;
 	for (let i = 0; i < 100 && !relayed; i++) relayed = await nodeDial(a, b.peerId, [parseMultiaddr(relayAddr)]).catch(() => new Promise<undefined>((res) => setTimeout(() => res(undefined), 50)));
 	assert.ok(relayed, "over the relay");
@@ -53,11 +56,15 @@ test("hole punching from TS: direct connection, the relayed one closes (13.4, X1
 	const { a, relayed } = await overRelay(t);
 	assert.ok(isRelayed(relayed.sc.socket));
 	assert.equal(await invokeName(relayed, "echo", ["r"]), "r");
+	// a call that runs over the relay meanwhile still gets its answer (13.4; finding of 4c.9)
+	const slow = invokeName(relayed, "slow", []);
+	slow.catch(() => {});
 	const direct = await nodeHolePunch(a, relayed);
 	t.after(() => closeRpc(direct));
 	assert.ok(!isRelayed(direct.sc.socket), "direct");
 	assert.ok(direct.sc.initiator, "A is the Noise initiator (P6)");
 	assert.equal(await invokeName(direct, "echo", ["d"]), "d");
+	assert.equal(await slow, "done");
 	await relayed.done; // closed gracefully (P8)
 });
 

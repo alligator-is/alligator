@@ -626,3 +626,13 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   jede Verbindung zu diesem Peer, wie die unter `peers`. Bisher scheiterte ein Aufruf gleich nach
   dem Start oder nach einem Verlust der Verbindung mit „keine Adresse“. In allen drei Sprachen, mit
   Test; die Vorlagen von `alligator new app` sind damit kürzer. SPEC 0.118.
+- Abnahme der Einladungen (Schritt 4c.9), Phase 4c ist damit fertig:
+  `node interop/docker-nat.ts invite` lädt in Docker Knoten hinter verschiedenen NATs ein, in
+  allen drei Sprachen und beiden Profilen, und prüft Länge, Rechte, verbrauchte, abgelaufene und
+  falsche Codes und die Bremse; alle 54 Szenarien sind grün. Neues Beispiel
+  `examples/invite-chat`: zwei Knoten laden sich gegenseitig ein und schreiben sich. Dabei
+  behoben: Die Relay-Adresse stand doppelt in der Einladung; ein Go-Knoten war im Profil `pq`
+  über ein Relay für neue Peers nicht erreichbar; nach gelungenem Hole Punching gingen Aufrufe
+  verloren, die noch über das Relay liefen (alle drei Sprachen). Gemessen vom Lesen der Einladung
+  bis zum ersten erlaubten Aufruf: direkt 4–65 ms (`pq` 6–116 ms), über das Relay
+  9–89 ms (`pq` 13–156 ms); ohne die Laufzeit echter Netze. SPEC 0.116.

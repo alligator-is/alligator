@@ -17,7 +17,7 @@ who may call what. There are three native implementations (TypeScript, Go, Rust)
 | `cli/` | command `alligator`, crate `alligator-is-cli`, de/en texts in `cli/src/messages.rs`; `cli/templates/`: what `alligator new` writes (real code with the name `my-service`), `types/` in it: helper code of `alligator types` |
 | `ui/` | desktop app: React in `ui/src/`, Rust part in `ui/src-tauri/` (crate `alligator-ui`) |
 | `interop/` | checks across all three languages |
-| `examples/` | examples (node, browser) |
+| `examples/` | examples (node, browser, invite-chat) |
 | `website/` | website alligator.is: Next.js static export, reads `spec/SPEC.md`, the app's help texts and its icon, and the API reference from the comments in `js/src`, `go`, `rust/src` when built |
 
 The Cargo workspace and `target/` are in the root folder.
