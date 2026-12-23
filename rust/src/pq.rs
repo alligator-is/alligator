@@ -60,6 +60,12 @@ pub fn create_key_cache(max: usize) -> KeyCache {
 /// Applies to connections without their own cache in the configuration.
 static DEFAULT_KEYS: LazyLock<KeyCache> = LazyLock::new(|| create_key_cache(0));
 
+/// The cache of all connections without their own one in the configuration. A program that ends
+/// after each call can fill it with keys it remembers, which saves the fetch (SPEC 4.1).
+pub fn default_key_cache() -> &'static KeyCache {
+    &DEFAULT_KEYS
+}
+
 fn key_cache<'a>(cfg: &HandshakeConfig<'a>) -> &'a KeyCache {
     cfg.keys.unwrap_or(&DEFAULT_KEYS)
 }

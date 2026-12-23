@@ -274,7 +274,7 @@ fn node_json(n: &Network, port: u16) -> R<String> {
     let init = NodeInit {
         app_key: Some(n.app_key.clone()),
         profile: Some(n.profile.clone()),
-        listen: vec![format!("/ip4/{}/tcp/{port}", n.listen)],
+        listen: Some(vec![format!("/ip4/{}/tcp/{port}", n.listen)]),
         roots: n.roots.clone(),
     };
     let t = node_init_json(&init).map_err(|issues| {

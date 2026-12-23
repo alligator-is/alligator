@@ -51,6 +51,10 @@ pub fn parse_value(s: &str) -> R<Value> {
     parse_arg(s).map_err(text)
 }
 
+/// Message of a call that the node took no more, because it is just closing the connection: the
+/// handler surely did not run (SPEC 6.4).
+const GOING_AWAY: &str = "code421";
+
 /// A failed call as `method: code message`; codes that say little by themselves get a plain
 /// explanation (PLANUNG BA3).
 pub(crate) fn call_failed(m: &str, e: CallError) -> Fail {
@@ -60,6 +64,7 @@ pub(crate) fn call_failed(m: &str, e: CallError) -> Fail {
         503 if !tail.is_empty() => return text(format!("{m}: 503{tail}")),
         403 => "code403",
         404 => "code404",
+        421 => GOING_AWAY,
         429 => "code429",
         499 => "code499",
         502 => "code502",
@@ -435,7 +440,7 @@ fn privacy(a: &Args, io: &mut Io) -> R<()> {
     let (true, Some(peer)) = (cmd == "export" || cmd == "delete", a.positional.get(1)) else {
         return Err(fail("usagePrivacy", p!()));
     };
-    let id = crate::node_target::peer_arg(peer, io)?.0;
+    let id = crate::node_target::peer_arg(peer, io)?.id;
     with_node(a, io, async |c, _, io| {
         let m = format!("admin.privacy.{cmd}");
         let v = invoke(c, &m, vec![Value::Bytes(id.0)]).await?;
@@ -493,7 +498,18 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
     })
 }
 
+/// `node call`. A plain call is repeated once over a new connection after 421, like `nodeCall`
+/// (SPEC 13.1, PLANUNG PN9); a stream is not, its input may be read already.
 fn call_cmd(a: &Args, io: &mut Io) -> R<()> {
+    let mut again = true;
+    match call_once(a, io, &mut again) {
+        Err(Fail::Msg(GOING_AWAY, _)) if again => call_once(a, io, &mut again),
+        r => r,
+    }
+}
+
+/// One attempt of `node call`; `again` tells whether another one may follow.
+fn call_once(a: &Args, io: &mut Io, again: &mut bool) -> R<()> {
     let Some(m) = a.positional.first().cloned() else {
         return Err(fail("methodMissing", p!()));
     };
@@ -502,6 +518,7 @@ fn call_cmd(a: &Args, io: &mut Io) -> R<()> {
         .map(|s| parse_value(s))
         .collect::<R<Vec<_>>>()?;
     if flag(a, "balance") || flag(a, "candidates") {
+        *again = false; // the balancer repeats by itself
         return balance_cmd(a, io, &m, args);
     }
     // protocol methods are not in the manifest: by their fixed ID (SPEC 7.3, PLANUNG BA4)
@@ -521,6 +538,7 @@ fn call_cmd(a: &Args, io: &mut Io) -> R<()> {
     let out = one(a, "out")?;
     with_node(a, io, async |c, _, io| {
         let kind = kind_of(std::slice::from_ref(c), &m).await;
+        *again = kind == alligator::manifest::KIND_CALL;
         until_ctrl_c(&m, run_method(io, Via::Conn(c), &m, kind, args, input, out)).await
     })
 }

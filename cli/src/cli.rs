@@ -2,7 +2,7 @@
 
 use alligator::config::{NodeInit, config_summary, load_node_config, node_init_json};
 
-use crate::args::{Args, flag, many, one, parse_args};
+use crate::args::{Args, flag, many, one, parse_args, split_dashes};
 use crate::dev::dev_cmd;
 use crate::i18n::{Lang, R, error_text, fail, msg, text};
 use crate::invite::{accept_new_node, init_from_invite, invite_command};
@@ -62,10 +62,12 @@ fn node_init(a: &Args, io: &mut Io) -> R<()> {
         Some((_, _, net, profile)) => (Some(net.clone()), Some(profile.clone())),
         None => (one(a, "app-key")?, one(a, "profile")?),
     };
+    let listen = many(a, "listen");
     let init = NodeInit {
         app_key,
         profile,
-        listen: many(a, "listen"),
+        // an invited node often only calls: it listens only where it is told to (PLANUNG PN2)
+        listen: (invite.is_some() || !listen.is_empty()).then_some(listen),
         roots,
     };
     let issues_text = |issues: Vec<alligator::config::ConfigIssue>| {
@@ -157,6 +159,7 @@ fn command(group: &str, cmd: &str) -> Option<Command> {
 
 /// `alligator --version` (without a command; `release sign --version 1.2.3` takes a value).
 fn version_only(argv: &[String]) -> R<bool> {
+    let argv = split_dashes(argv).0;
     let Some(i) = argv.iter().position(|x| x == "--version") else {
         return Ok(false);
     };
@@ -182,11 +185,13 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
         Some(_) => return Err(fail("langUnknown", p!())),
     }
     let group = a.positional.first().cloned().unwrap_or_default();
+    if !a.after.is_empty() && !matches!(group.as_str(), "run" | "dev") {
+        return Err(fail("argsNoProgram", p!()));
+    }
     let cmd = a.positional.get(1).cloned().unwrap_or_default();
     if group == "run" && !flag(&a, "help") {
         a.positional.remove(0);
-        run_cmd(&a, io)?;
-        return Ok(0);
+        return run_cmd(&a, io);
     }
     if group == "dev" && !flag(&a, "help") {
         a.positional.remove(0);

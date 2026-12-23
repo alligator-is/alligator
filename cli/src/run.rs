@@ -1,18 +1,21 @@
-//! `alligator run [node.json] [--engine rust|node|go] [--program file] [--module file.ts]…`
-//! (PLANUNG 10.7): starts a node from its configuration with the admin API.
+//! `alligator run`: starts a service or a node once, until it ends (PLANUNG 10.7, PN14).
 //!
-//! - `rust` (default): the node runs in this process (`alligator::run::run_node`).
-//! - `node`: Node.js runs `alligator/bin/node` (or `--program`), with the functions and
-//!   streams of the modules (`--module` implies `node`).
-//! - `go`: the program `alligator-node` (or `--program`), e.g. an own Go program with
-//!   `RunNode`.
+//! - `run <service> [--network dev] [-- args…]`: builds the service as for a server (Rust with
+//!   `--release`) and starts its program with its settings of the network, the same way in every
+//!   language. Its output comes unchanged, its exit code becomes that of the command.
+//! - `run [node.json] [--engine rust|node|go] [--program file] [-- args…]`: a node without own
+//!   methods, with the admin API. `rust` (default) runs it in this process
+//!   (`alligator::run::run_node`), `node` with `alligator/bin/node`, `go` with `alligator-node`;
+//!   `--program` takes another program instead, which gets the arguments after `--`.
+//!
+//! Code comes first when both would fit, see [`what`].
 //!
 //! Every engine prints one JSON line `{"peer","addresses","webSockets","local","discovery","methods"}`
 //! on stdout; `alligator` shows it in the user's language and runs until the engine ends. All
 //! other lines of the engine go through unchanged, before and after the start line (PLANUNG BA5).
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -23,9 +26,13 @@ use alligator::engine::{Started, end_with_this_process, parse_started, resolve_n
 use alligator::run::{RunOptions, run_node};
 
 use crate::Io;
-use crate::args::{Args, many, one};
+use crate::args::{Args, one};
 use crate::i18n::{R, fail, msg, text};
+use crate::new::project_dir;
+use crate::new_files::code_name;
+use crate::node_target::DEFAULT_NODE;
 use crate::p;
+use crate::service::{Show, Unit, build, code_of, prepare, say, service_name, service_names, unit};
 
 /// How long `alligator` waits for the start line before it says what it waits for (PLANUNG BA9).
 const START_HINT: Duration = Duration::from_secs(15);
@@ -37,8 +44,6 @@ const TICK: Duration = Duration::from_millis(100);
 enum Source<'a> {
     /// `--engine rust`: only the node's own methods
     Node,
-    /// `--engine node` with `--module`
-    Modules,
     /// an engine program (`alligator-node`, `alligator/bin/node`, `--program`)
     Program(&'a str),
 }
@@ -58,7 +63,6 @@ fn report(io: &mut Io, s: &Started, from: Source) {
         io.out(&msg(io.lang, "runDiscovery", &p!("what" => d)));
     }
     let line = match from {
-        Source::Modules => msg(io.lang, "runModules", &p!("n" => s.methods)),
         Source::Program(prog) if s.methods > 0 => msg(
             io.lang,
             "runProgram",
@@ -71,24 +75,79 @@ fn report(io: &mut Io, s: &Started, from: Source) {
 
 /// The file name of an engine program, without its folder.
 fn program_name(program: &str) -> String {
-    std::path::Path::new(program)
+    Path::new(program)
         .file_name()
         .map_or(program.into(), |n| n.to_string_lossy().into_owned())
 }
 
-pub fn run_cmd(a: &Args, io: &mut Io) -> R<()> {
-    let path = io.path(a.positional.first().map_or("node.json", |s| s));
-    let modules: Vec<PathBuf> = many(a, "module").iter().map(|m| io.path(m)).collect();
-    let engine = match one(a, "engine")? {
-        Some(e) => e,
-        None if !modules.is_empty() => "node".into(),
-        None => "rust".into(),
+/// What `run` starts.
+enum What {
+    Service(Unit),
+    /// a node without own methods, from this node.json
+    Node(PathBuf),
+}
+
+/// What `run <arg>` means; without an argument this folder. Code comes first, so that nobody
+/// gets a node without the methods next to it: a service of the project (its name or folder) or
+/// a folder with a package file is a service, also with a `node.json` in it. Otherwise it is a
+/// node without own methods: the file `node.json` itself, or a folder with one.
+fn what(a: &Args, io: &Io) -> R<What> {
+    let arg = match a.positional.as_slice() {
+        [] => ".",
+        [x] => x.as_str(),
+        _ => return Err(fail("runOne", p!())),
     };
-    if !modules.is_empty() && engine != "node" {
-        return Err(fail("modulesNodeOnly", p!()));
+    let network = one(a, "network")?;
+    let path = io.path(arg);
+    let of_project = project_dir(io).and_then(|p| service_name(arg, &p, io));
+    if of_project.is_some() || code_of(&path).is_some() {
+        return unit(arg, network.as_deref(), io).map(What::Service);
     }
+    if network.is_some() && (path.is_file() || path.join(DEFAULT_NODE).is_file()) {
+        return Err(fail("networkNoProject", p!()));
+    }
+    let here = service_names(io);
+    if path.join(DEFAULT_NODE).is_file() || (a.positional.is_empty() && here.is_empty()) {
+        return Ok(What::Node(path.join(DEFAULT_NODE)));
+    }
+    // a missing node.json: whoever reads it says so
+    if path.is_file() || arg.ends_with(".json") {
+        return Ok(What::Node(path));
+    }
+    Err(match (a.positional.is_empty(), here.is_empty()) {
+        (true, _) => fail("runWhich", p!("services" => here.join(", "))),
+        (_, true) => fail("runNothing", p!("name" => arg)),
+        (_, false) => fail(
+            "runNoService",
+            p!("name" => arg, "services" => here.join(", ")),
+        ),
+    })
+}
+
+/// Runs what is meant until it ends; the exit code.
+pub fn run_cmd(a: &Args, io: &mut Io) -> R<i32> {
+    let engine = one(a, "engine")?;
     let program = one(a, "program")?;
-    match engine.as_str() {
+    let path = match what(a, io)? {
+        What::Service(_) if engine.is_some() || program.is_some() => {
+            return Err(fail("engineNoService", p!()));
+        }
+        What::Service(mut u) => {
+            u.args = a.after.clone();
+            return run_service(&u, io);
+        }
+        What::Node(path) => path,
+    };
+    if program.is_none() && !a.after.is_empty() {
+        return Err(fail("argsNoProgram", p!()));
+    }
+    let args = |first: Vec<String>| {
+        let mut all = first;
+        all.push(path.display().to_string());
+        all.extend(a.after.iter().cloned());
+        all
+    };
+    match engine.as_deref().unwrap_or("rust") {
         "rust" if program.is_none() => run_rust(&path, io),
         "rust" => Err(fail("programNotRust", p!())),
         "node" => {
@@ -96,34 +155,82 @@ pub fn run_cmd(a: &Args, io: &mut Io) -> R<()> {
                 Some(p) => io.path(&p),
                 None => node_engine(io)?,
             };
-            let mut args = vec![script.display().to_string(), path.display().to_string()];
-            for m in &modules {
-                args.push("--module".into());
-                args.push(m.display().to_string());
-            }
-            let from = if modules.is_empty() {
-                Source::Program(&args[0])
-            } else {
-                Source::Modules
-            };
-            run_child("node", &args, from, io)
+            let args = args(vec![script.display().to_string()]);
+            run_child("node", &args, Source::Program(&args[0]), io)
         }
         "go" => {
             let prog = program.map_or("alligator-node".into(), |p| {
                 io.path(&p).display().to_string()
             });
-            run_child(
-                &prog,
-                &[path.display().to_string()],
-                Source::Program(&prog),
-                io,
-            )
+            run_child(&prog, &args(vec![]), Source::Program(&prog), io)
         }
-        _ => Err(fail("engineUnknown", p!("engine" => engine))),
+        x => Err(fail("engineUnknown", p!("engine" => x))),
+    }?;
+    Ok(0)
+}
+
+/// Builds a service and runs its program until it ends, with this terminal: its output and its
+/// exit code are those of the command.
+///
+/// Rust is built with `--release`: what `run` starts is meant for use, as the image from the
+/// Dockerfile, and without optimization the post-quantum handshake alone takes many times as
+/// long. For quick builds while writing code there is `dev`.
+fn run_service(u: &Unit, io: &mut Io) -> R<i32> {
+    let s = Show {
+        label: None,
+        lang: io.lang,
+    };
+    say(
+        &s,
+        "runBuild",
+        p!("name" => u.name, "code" => code_name(u.code)),
+    );
+    prepare(u, &s)?;
+    // one program per network, so that the service can run in two at the same time
+    let to = match &u.network {
+        Some(n) => format!("run/{}-{n}", u.name),
+        None => format!("run/{}", u.name),
+    };
+    let mut c = build(u, &to, true, &s)?;
+    c.stdin(Stdio::inherit());
+    io.flush();
+    hand_over(c)
+}
+
+/// The program takes the place of this process: signals and the exit code are its own.
+#[cfg(unix)]
+fn hand_over(mut c: Command) -> R<i32> {
+    use std::os::unix::process::CommandExt;
+    let program = c.get_program().to_string_lossy().into_owned();
+    let e = c.exec();
+    Err(fail(
+        "devToolMissing",
+        p!("program" => program, "text" => e),
+    ))
+}
+
+/// Windows cannot replace a process: this one waits. The program gets Ctrl+C itself and stops
+/// cleanly; a second Ctrl+C ends it at once. It ends with this process, also when that is killed.
+#[cfg(not(unix))]
+fn hand_over(mut c: Command) -> R<i32> {
+    let program = c.get_program().to_string_lossy().into_owned();
+    let ctrl_c = count_ctrl_c();
+    let mut child = c
+        .spawn()
+        .map_err(|e| fail("devToolMissing", p!("program" => program, "text" => e)))?;
+    let _ = end_with_this_process(&child);
+    loop {
+        if let Some(st) = child.try_wait().map_err(text)? {
+            return Ok(st.code().unwrap_or(1));
+        }
+        if ctrl_c.load(Ordering::SeqCst) >= 2 {
+            let _ = child.kill();
+        }
+        std::thread::sleep(TICK);
     }
 }
 
-fn run_rust(path: &std::path::Path, io: &mut Io) -> R<()> {
+fn run_rust(path: &Path, io: &mut Io) -> R<()> {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -257,7 +364,7 @@ fn run_child(program: &str, args: &[String], from: Source, io: &mut Io) -> R<()>
     // the script rather than `node`
     let name = match from {
         Source::Program(p) => program_name(p),
-        _ => program_name(program),
+        Source::Node => program_name(program),
     };
     let since = Instant::now();
     let (mut started, mut hinted, mut ended) = (false, false, false);

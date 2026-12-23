@@ -1054,15 +1054,27 @@ fn targets_tickets_and_plain_errors() {
     assert!(r.last_err().contains("--file file.root"), "{}", r.err);
 }
 
-const MODULE: &str = r#"export const methods = [
-	{
-		name: "hello",
-		id: 8,
-		describe: { desc: "greets", args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },
-		handler: (c) => "hi " + c.args[0],
-	},
-];
-"#;
+const HELLO: &str = r#"[{
+	name: "hello",
+	id: 8,
+	describe: { desc: "greets", args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },
+	handler: (c) => "hi " + c.args[0],
+}]"#;
+
+/// An own program for `run node.json --engine node --program`: a node with these methods that
+/// prints the start line of an engine.
+fn own_program(methods: &str) -> String {
+    let js = repo_dir().join("js/src/main.ts").display().to_string();
+    let js = format!("file:///{}", js.replace('\\', "/").trim_start_matches('/'));
+    format!(
+        r#"import {{ runNode }} from "{js}";
+const methods = {methods};
+const n = await runNode(process.argv[2], {{ methods }});
+console.log(JSON.stringify({{ peer: n.peer, addresses: n.addresses, local: n.local, methods: methods.length }}));
+for (const s of ["SIGINT", "SIGTERM"]) process.once(s, () => void n.close().then(() => process.exit(0)));
+"#
+    )
+}
 
 fn repo_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1081,37 +1093,27 @@ fn node_available() -> bool {
 }
 
 #[test]
-fn run_node_engine_with_a_module() {
+fn run_node_engine_and_an_own_program() {
     if !node_available() {
         eprintln!("note: node is not on PATH; skipping the Node.js engine");
         return;
     }
     let d = temp_dir("alligator-run-node");
     let dir = d.0.as_path();
-    std::fs::write(dir.join("service.ts"), MODULE).unwrap();
-    std::fs::write(dir.join("empty.ts"), "export const other = 1;\n").unwrap();
+    std::fs::write(dir.join("service.ts"), own_program(HELLO)).unwrap();
     let node_json = test_node(dir);
     let js = repo_dir().join("js");
 
-    // without --program: alligator/bin/node resolved from the working directory
-    let empty = dir.join("empty.ts");
-    let bad = cmd(
-        &js,
-        "en",
-        &[
-            "run",
-            node_json.to_str().unwrap(),
-            "--module",
-            empty.to_str().unwrap(),
-        ],
-    );
+    // without --program: alligator/bin/node resolved from the working directory, without own
+    // methods
+    let path = node_json.to_str().unwrap();
+    let node = start(&js, &["run", path, "--engine", "node"]);
+    let peer = node.started();
+    assert_eq!(status_value(dir, "peer-id"), peer);
+    drop(node);
+    // a bad start: the engine ends with code 2, alligator itself with 1
+    let bad = cmd(&js, "en", &["run", "missing.json", "--engine", "node"]);
     assert_eq!(bad.code, 1);
-    assert!(
-        bad.err.contains("empty.ts exports no list \"methods\""),
-        "{}",
-        bad.err
-    );
-    // the engine ends with code 2 on a bad start; alligator itself with 1
     assert_eq!(
         bad.last_err(),
         "error: node ended with code 2",
@@ -1119,18 +1121,15 @@ fn run_node_engine_with_a_module() {
         bad.err
     );
 
-    let program = js.join("src").join("bin").join("node.ts");
-    let node = start(
-        dir,
-        &[
-            "run",
-            "n/node.json",
-            "--module",
-            "service.ts",
-            "--program",
-            program.to_str().unwrap(),
-        ],
-    );
+    let args = [
+        "run",
+        "n/node.json",
+        "--engine",
+        "node",
+        "--program",
+        "service.ts",
+    ];
+    let node = start(dir, &args);
     let peer = node.started();
     assert_eq!(status_value(dir, "peer-id"), peer);
     let target = ["--node", "n/node.json"];
@@ -1154,24 +1153,14 @@ fn run_node_engine_with_a_module() {
         "en",
         &[&["node", "call"][..], &target, &["hello", "1"]].concat(),
     );
-    assert_eq!(wrong.code, 1, "argument against the schema of the module");
+    assert_eq!(wrong.code, 1, "argument against the schema of the method");
     assert!(wrong.err.contains("400"), "{}", wrong.err);
     drop(node);
 
     // killed alligator: the engine ends with it (job object, Windows), no orphan
     #[cfg(windows)]
     {
-        let mut node = start(
-            dir,
-            &[
-                "run",
-                "n/node.json",
-                "--module",
-                "service.ts",
-                "--program",
-                program.to_str().unwrap(),
-            ],
-        );
+        let mut node = start(dir, &args);
         node.started();
         let _ = node.child.kill();
         let _ = node.child.wait();
@@ -1256,8 +1245,8 @@ fn run_forwards_the_engine_output() {
     assert_eq!(r.last_err(), "error: node ended with code 3", "{}", r.err);
 }
 
-/// `node init` in `<dir>/<name>` with `"load": true`, only 127.0.0.1, no mDNS; a module
-/// whose `who` answers the name.
+/// `node init` in `<dir>/<name>` with `"load": true`, only 127.0.0.1, no mDNS; a program
+/// `<name>.ts` whose `who` answers the name.
 fn balance_node(dir: &Path, name: &str) {
     ok(
         dir,
@@ -1282,9 +1271,9 @@ fn balance_node(dir: &Path, name: &str) {
     std::fs::write(&path, serde_json::to_string_pretty(&j).unwrap()).unwrap();
     std::fs::write(
         dir.join(format!("{name}.ts")),
-        format!(
-            "export const methods = [{{ name: \"who\", id: 8, handler: () => \"{name}\" }}];\n"
-        ),
+        own_program(&format!(
+            "[{{ name: \"who\", id: 8, handler: () => \"{name}\" }}]"
+        )),
     )
     .unwrap();
 }
@@ -1297,11 +1286,6 @@ fn node_call_balance_over_two_nodes() {
     }
     let d = temp_dir("alligator-balance");
     let dir = d.0.as_path();
-    let program = repo_dir()
-        .join("js")
-        .join("src")
-        .join("bin")
-        .join("node.ts");
     let mut running = Vec::new();
     for name in ["a", "b"] {
         balance_node(dir, name);
@@ -1310,10 +1294,10 @@ fn node_call_balance_over_two_nodes() {
             &[
                 "run",
                 &format!("{name}/node.json"),
-                "--module",
-                &format!("{name}.ts"),
+                "--engine",
+                "node",
                 "--program",
-                program.to_str().unwrap(),
+                &format!("{name}.ts"),
             ],
         );
         n.started();
@@ -1424,11 +1408,6 @@ fn node_call_balance_with_groups() {
     }
     let d = temp_dir("alligator-zones");
     let dir = d.0.as_path();
-    let program = repo_dir()
-        .join("js")
-        .join("src")
-        .join("bin")
-        .join("node.ts");
     let root_id = ok(dir, "en", &["root", "init", "--classic"]);
     let mut running = Vec::new();
     for (name, zone) in [("ch", "zone:ch"), ("us", "zone:us")] {
@@ -1442,10 +1421,10 @@ fn node_call_balance_with_groups() {
             &[
                 "run",
                 &format!("{name}/node.json"),
-                "--module",
-                &format!("{name}.ts"),
+                "--engine",
+                "node",
                 "--program",
-                program.to_str().unwrap(),
+                &format!("{name}.ts"),
             ],
         );
         n.started();
@@ -1709,18 +1688,20 @@ fn cmd_stdin(cwd: &Path, args: &[&str], input: &str) -> Out {
 }
 
 /// All kinds: a source of numbers and one of bytes, a sink that adds up, a duplex in capitals,
-/// a notify that writes a file next to the module.
-fn stream_module(name: &str) -> String {
-    format!(
-        r#"import {{ appendFileSync }} from "node:fs";
-export const methods = [
+/// a notify that writes a file next to the program.
+fn stream_program(name: &str) -> String {
+    let methods = format!(
+        r#"[
 	{{ name: "count", id: 8, kind: 2, stream: async (c, _in, out) => {{ for (let i = 1; i <= Number(c.args[0]); i++) await out(i); return null; }} }},
 	{{ name: "blob", id: 9, kind: 2, stream: async (c, _in, out) => {{ for (let i = 0; i < Number(c.args[0]); i += 1000) await out(new Uint8Array(Math.min(1000, Number(c.args[0]) - i)).fill(7)); return null; }} }},
 	{{ name: "sum", id: 10, kind: 1, stream: async (c, input) => {{ let n = 0; for await (const x of input) n += typeof x === "number" ? x : x.length; return n; }} }},
 	{{ name: "upper", id: 11, kind: 3, stream: async (c, input, out) => {{ let n = 0; for await (const x of input) {{ await out(String(x).toUpperCase() + "-{name}"); n++; }} return n; }} }},
 	{{ name: "note", id: 12, kind: 4, handler: (c) => {{ appendFileSync(new URL("notes-{name}.txt", import.meta.url), String(c.args[0]) + "\n"); return null; }} }},
-];
-"#
+]"#
+    );
+    format!(
+        "import {{ appendFileSync }} from \"node:fs\";\n{}",
+        own_program(&methods)
     )
 }
 
@@ -1732,24 +1713,19 @@ fn node_call_streams_direct_and_distributed() {
     }
     let d = temp_dir("alligator-streams");
     let dir = d.0.as_path();
-    let program = repo_dir()
-        .join("js")
-        .join("src")
-        .join("bin")
-        .join("node.ts");
     let mut running = Vec::new();
     for name in ["a", "b"] {
         balance_node(dir, name);
-        std::fs::write(dir.join(format!("{name}.ts")), stream_module(name)).unwrap();
+        std::fs::write(dir.join(format!("{name}.ts")), stream_program(name)).unwrap();
         let n = start(
             dir,
             &[
                 "run",
                 &format!("{name}/node.json"),
-                "--module",
-                &format!("{name}.ts"),
+                "--engine",
+                "node",
                 "--program",
-                program.to_str().unwrap(),
+                &format!("{name}.ts"),
             ],
         );
         n.started();
@@ -1979,17 +1955,18 @@ fn run_rejects_wrong_engine_options() {
     let d = temp_dir("alligator-run-args");
     let dir = d.0.as_path();
     test_node(dir);
-    let r = cmd(
-        dir,
-        "en",
-        &["run", "n/node.json", "--module", "x.ts", "--engine", "go"],
-    );
+    let r = cmd(dir, "en", &["run", "n/node.json", "--no-such", "x.ts"]);
     assert_eq!(
         (r.code, r.last_err()),
-        (
-            1,
-            "error: --module only works with --engine node (modules are TypeScript)"
-        )
+        (1, "error: unknown option --no-such (list with --help)")
+    );
+    let r = cmd(dir, "en", &["run", "n/node.json", "--", "x"]);
+    assert!(
+        r.code == 1
+            && r.last_err()
+                .contains("arguments after -- only go to a program"),
+        "{}",
+        r.err
     );
     let r = cmd(dir, "de", &["run", "n/node.json", "--engine", "foo"]);
     assert_eq!(
@@ -2729,6 +2706,15 @@ fn node_init_with_invite_devices_and_lost() {
     assert_eq!(accepted(&r.out, "from"), a_peer);
     assert_eq!(accepted(&r.out, "groups"), "chat");
     assert!(held_files(&dir.join("n")).contains(&accepted(&r.out, "token-ref")));
+
+    // without --listen it listens nowhere: it only calls (PLANUNG PN2)
+    let (net, _) = create_invite(dir, &["--node", "a/node.json", "--group", "chat", "--net"]);
+    let args = ["node", "init", "--invite", &net, "--dir", "caller"];
+    ok(dir, "en", &args);
+    let j: J =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("caller/node.json")).unwrap())
+            .unwrap();
+    assert_eq!(j["listen"], serde_json::json!([]));
 
     // an own device needs invite at the new node (--group)
     let (dev, _) = create_invite(

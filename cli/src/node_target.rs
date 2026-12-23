@@ -20,6 +20,7 @@ use serde_json::Value as J;
 
 use crate::args::{Args, many, one};
 use crate::i18n::{R, fail, msg, text};
+use crate::known_keys::{has_key, load_key, save_key};
 use crate::p;
 use crate::ticket::{profile_name, profile_of};
 use crate::{Io, from_hex, to_hex};
@@ -45,6 +46,8 @@ pub enum Target {
         tokens: Vec<String>,
         app_key: String,
         profile: Profile,
+        /// Static key from a ticket made with `--static-ek`; `admin.keys.json` remembers it.
+        static_ek: Option<Vec<u8>>,
     },
 }
 
@@ -71,6 +74,7 @@ pub(crate) fn target_json(t: &Target) -> String {
             tokens,
             app_key,
             profile,
+            ..
         } => vec![
             ("kind", s("network")),
             ("peer", s(peer)),
@@ -122,6 +126,7 @@ pub(crate) fn target_from_json(s: &str) -> Option<Target> {
                 .collect::<Option<_>>()?,
             app_key: g("appKey")?,
             profile,
+            static_ek: None,
         }),
         _ => None,
     }
@@ -159,9 +164,15 @@ pub(crate) fn target_from_args(a: &Args, io: &Io) -> R<Option<Target>> {
     network_target(a, io)
 }
 
-/// A peer as text (`b…`), as a ticket (`alg1…`) or a file with one of them: the peer ID and,
-/// from a ticket, its addresses as multiaddrs (PLANUNG BA2).
-pub(crate) fn peer_arg(s: &str, io: &Io) -> R<(PeerId, Vec<String>)> {
+/// What `--peer` names; addresses (as multiaddrs) and static key only from a ticket.
+pub(crate) struct PeerArg {
+    pub id: PeerId,
+    pub addrs: Vec<String>,
+    pub static_ek: Option<Vec<u8>>,
+}
+
+/// A peer as text (`b…`), as a ticket (`alg1…`) or a file with one of them (PLANUNG BA2).
+pub(crate) fn peer_arg(s: &str, io: &Io) -> R<PeerArg> {
     let p = io.path(s);
     let v = if !s.is_empty() && p.is_file() {
         std::fs::read_to_string(&p)
@@ -178,10 +189,18 @@ pub(crate) fn peer_arg(s: &str, io: &Io) -> R<(PeerId, Vec<String>)> {
             .iter()
             .map(|m| multiaddr_text(m).map_err(text))
             .collect::<R<_>>()?;
-        return Ok((t.peer_id, addrs));
+        return Ok(PeerArg {
+            id: t.peer_id,
+            addrs,
+            static_ek: t.static_ek,
+        });
     }
     parse_peer_id_text(&v)
-        .map(|id| (id, Vec::new()))
+        .map(|id| PeerArg {
+            id,
+            addrs: Vec::new(),
+            static_ek: None,
+        })
         .map_err(|_| fail("peerUnreadable", p!("s" => s)))
 }
 
@@ -222,7 +241,11 @@ pub(crate) fn network_target(a: &Args, io: &Io) -> R<Option<Target>> {
     let Some(given) = one(a, "peer")? else {
         return Ok(None);
     };
-    let (id, from_ticket) = peer_arg(&given, io)?;
+    let PeerArg {
+        id,
+        addrs: from_ticket,
+        static_ek,
+    } = peer_arg(&given, io)?;
     let addr = one(a, "addr")?.or_else(|| (!from_ticket.is_empty()).then(|| from_ticket.join(",")));
     let tokens = many(a, "token");
     let node = as_node(a, io)?;
@@ -253,6 +276,7 @@ pub(crate) fn network_target(a: &Args, io: &Io) -> R<Option<Target>> {
         tokens,
         app_key,
         profile,
+        static_ek,
     }))
 }
 
@@ -388,19 +412,36 @@ pub(crate) async fn open_with(
         }
     };
     let local = matches!(t, Target::Local { .. });
-    connect_admin_with(&target, &seed, tokens, access)
-        .await
-        .map_err(|e| match e {
-            ConnectError::Address(x) => text(x),
-            // nothing listens there: name it plainly (PLANUNG BA3)
-            ConnectError::Failed(x) if x == not_running_text() => fail(
-                if local {
-                    "notRunningLocal"
-                } else {
-                    "notRunningNetwork"
-                },
-                p!("to" => to),
-            ),
-            ConnectError::Failed(x) => fail("connectFailed", p!("to" => to, "text" => x)),
-        })
+    // over the network: with the static key remembered from before (PLANUNG PN8)
+    let remote = match t {
+        Target::Network {
+            peer, static_ek, ..
+        } => {
+            let id = parse_peer_id_text(peer).map_err(text)?;
+            load_key(io, &id, static_ek.as_deref());
+            Some(id)
+        }
+        Target::Local { .. } => None,
+    };
+    let opened = connect_admin_with(&target, &seed, tokens, access).await;
+    if let Some(id) = &remote {
+        save_key(io, id);
+    }
+    opened.map_err(|e| match e {
+        ConnectError::Address(x) => text(x),
+        // nothing listens there: name it plainly (PLANUNG BA3)
+        ConnectError::Failed(x) if x == not_running_text() => fail(
+            if local {
+                "notRunningLocal"
+            } else {
+                "notRunningNetwork"
+            },
+            p!("to" => to),
+        ),
+        // not even the static key came: the caller cannot see why, but name the causes
+        ConnectError::Failed(_) if remote.as_ref().is_some_and(|id| !has_key(id)) => {
+            fail("connectNoKey", p!("to" => to))
+        }
+        ConnectError::Failed(x) => fail("connectFailed", p!("to" => to, "text" => x)),
+    })
 }
