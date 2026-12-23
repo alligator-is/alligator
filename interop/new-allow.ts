@@ -142,9 +142,12 @@ export async function checkAllow(services: Service[], alligator: Run, dev: () =>
 		// renewed: the tokens kept are no longer in the project, only the list next to the root knows them
 		for (const x of services) await alligator("allow", x.name, next(x).name);
 		// the first service has had three, see above
-		await allStart(async () => {
-			for (const x of services) await deny(x, x === s ? 3 : 2, "already knows the revocation");
-		});
+		// one after the other: dev starts the denied service again, and the next deny is to find it running
+		for (const x of services) {
+			const from = lines.length;
+			await deny(x, x === s ? 3 : 2, "already knows the revocation");
+			await started(x, from);
+		}
 		await Promise.all(services.map((x) => refused(x, "after deny")));
 		await allStart(() => back.forEach((put) => put()));
 		await Promise.all(services.map(revoked));
