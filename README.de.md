@@ -576,3 +576,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Anleitungen für Docker und Kubernetes, in fünf Sprachen.
 - Startet derselbe Knoten ein zweites Mal, sagt er jetzt, dass er schon läuft (PN11), in allen drei
   Sprachen.
+- Verbindungsmanager in der SPEC (Schritt 4f.9): Die SPEC beschreibt jetzt, was der Code seit
+  4f.1 tut: `$goaway` und `421`, welche von mehreren Verbindungen bevorzugt wird, Ablauf,
+  Quellen, Wettlauf und Zustände des Managers. Dabei behoben: `limits.dials` gilt auch mit
+  `"connect": false`; ein pausierter Anbieter der Lastverteilung blieb nach einem abgebrochenen
+  Testaufruf für immer pausiert; `admin.config.get` zeigt auch `nat`, `portMapping` und `relay`.
+  Konfig-Vektoren jetzt 164 Fälle. Offen: Abnahme in Docker (4f.8). SPEC 0.111.

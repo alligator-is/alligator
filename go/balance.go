@@ -1039,6 +1039,7 @@ func countsAsFailure(o string) bool {
 // NoteOutcome: 3 failures in a row pause for 30 s, a failed test call again; 429 avoids for 5 s.
 func (h *Health) NoteOutcome(id []byte, outcome string, nowMs float64) {
 	if outcome == "421" {
+		h.EndProbe(id)
 		return // not run, the connection goes away: says nothing about the provider (VM11)
 	}
 	e := h.entry(id)
@@ -1081,6 +1082,15 @@ func (h *Health) State(id []byte, nowMs float64) string {
 func (h *Health) StartProbe(id []byte) {
 	if e := h.m[hex.EncodeToString(id)]; e != nil {
 		e.probing = true
+	}
+}
+
+// EndProbe says that the test call ended without telling anything about the provider (421,
+// canceled, or a NOTIFY, which has no answer): the next call is the test call. Without a
+// running one nothing changes.
+func (h *Health) EndProbe(id []byte) {
+	if e := h.m[hex.EncodeToString(id)]; e != nil {
+		e.probing = false
 	}
 }
 

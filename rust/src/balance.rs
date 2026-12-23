@@ -915,6 +915,7 @@ impl Health {
     /// 3 failures in a row pause for 30 s, a failed test call again; `429` avoids for 5 s.
     pub fn note_outcome(&mut self, id: &[u8], outcome: &str, now_ms: f64) {
         if outcome == "421" {
+            self.end_probe(id);
             return; // not run, the connection goes away: says nothing about the provider (VM11)
         }
         let e = self.m.entry(id.to_vec()).or_default();
@@ -954,6 +955,15 @@ impl Health {
     pub fn start_probe(&mut self, id: &[u8]) {
         if let Some(e) = self.m.get_mut(id) {
             e.probing = true;
+        }
+    }
+
+    /// The test call ended without telling anything about the provider (`421`, canceled, or a
+    /// NOTIFY, which has no answer): the next call is the test call. Without a running one
+    /// nothing changes.
+    pub fn end_probe(&mut self, id: &[u8]) {
+        if let Some(e) = self.m.get_mut(id) {
+            e.probing = false;
         }
     }
 }

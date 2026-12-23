@@ -128,7 +128,7 @@ func keepTick(m *manager, k *kept) {
 	}
 	k.connecting = true
 	go func() {
-		_, err := connectWith(context.Background(), m, k.peer, ConnectOptions{Addrs: k.hints}, m.search)
+		_, err := connectWith(context.Background(), m, k.peer, ConnectOptions{Addrs: k.hints}, dialHow{search: m.search, slot: true})
 		m.kmu.Lock()
 		k.connecting = false
 		// no waiting time from this failure (e.g. a limit): try again in 1 s ±20 %

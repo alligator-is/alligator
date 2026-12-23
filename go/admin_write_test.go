@@ -229,6 +229,11 @@ func TestAdminWritePersists(t *testing.T) {
 		!reflect.DeepEqual(cfg["roots"], []any{RootIDText(rootID), RootIDText(root9)}) {
 		t.Fatal(cfg)
 	}
+	// nat, portMapping and relay with their defaults (11.4, 4f.9)
+	if !reflect.DeepEqual(cfg["nat"], map[any]any{"observe": true, "dialback": true, "punch": true}) || cfg["portMapping"] != false ||
+		!reflect.DeepEqual(cfg["relay"], map[any]any{"serve": false, "use": []any{}}) {
+		t.Fatal(cfg)
+	}
 	// invite like limits: the given keys change, the others stay (PLANUNG BA8)
 	must(t, admin, "admin.config.set", map[any]any{"invite": map[any]any{"groups": []any{"friends"}}})
 	must(t, admin, "admin.config.set", map[any]any{"invite": map[any]any{"confirm": true}})

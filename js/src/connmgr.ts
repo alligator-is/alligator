@@ -43,13 +43,20 @@ export const CONNECT_TIMEOUT_MS = 15_000;
 /** How long closing the node waits for open calls (state table: end of the node). */
 export const CLOSE_NODE_WAIT_MS = 2_000;
 
+/**
+ * How the manager dials: `search` asks all sources (VM4), off with `"connect": false`
+ * (VM19); `slot`: each attempt takes a place among `limits.dials` (VM17). Dialing a relay has
+ * neither: an attempt over it already holds a place, and so do others that wait for the relay.
+ */
+export type DialHow = { search: boolean; slot: boolean };
+
 export type Manager = {
 	pool: Pool;
 	/**
-	 * Dials the hints and, with `search`, the addresses of all sources (VM4), and adds the
+	 * Dials the hints and, with `how.search`, the addresses of all sources (VM4), and adds the
 	 * connection (with `managerAdd`).
 	 */
-	dial: (peer: PeerId, hints: Uint8Array[], signal: AbortSignal, search: boolean) => Promise<RpcConn>;
+	dial: (peer: PeerId, hints: Uint8Array[], signal: AbortSignal, how: DialHow) => Promise<RpcConn>;
 	onPeer?: (peer: PeerId, state: PeerState) => void;
 	/** last reported state per peer (hex); missing = idle */
 	states: Map<string, PeerState>;
@@ -268,7 +275,7 @@ function keepRenew(m: Manager, k: Kept): void {
 	const key = toHex(k.peer);
 	if (m.pool.dialing.has(key)) return;
 	if (!poolPeek(m.pool, k.peer)) return keepTick(m, k);
-	const p: Promise<RpcConn> = m.dial(k.peer, k.hints, AbortSignal.timeout(CONNECT_TIMEOUT_MS), m.search).finally(() => {
+	const p: Promise<RpcConn> = m.dial(k.peer, k.hints, AbortSignal.timeout(CONNECT_TIMEOUT_MS), { search: m.search, slot: true }).finally(() => {
 		if (m.pool.dialing.get(key) === p) m.pool.dialing.delete(key);
 		// the open connection may have ended meanwhile: keepTick looks again
 		report(m, k.peer);
@@ -283,7 +290,7 @@ function keepRenew(m: Manager, k: Kept): void {
  * no source knows an address.
  */
 export async function managerConnect(m: Manager, peer: PeerId, o: ConnectOptions = {}): Promise<RpcConn> {
-	return connectWith(m, peer, o, m.search);
+	return connectWith(m, peer, o, { search: m.search, slot: true });
 }
 
 /**
@@ -353,14 +360,14 @@ function keepTick(m: Manager, k: Kept): void {
 		k.retry.unref?.();
 		return;
 	}
-	connectWith(m, k.peer, { addrs: k.hints }, m.search).catch(() => {
+	connectWith(m, k.peer, { addrs: k.hints }, { search: m.search, slot: true }).catch(() => {
 		// no waiting time from this failure (e.g. `limit`): try again in 1 s ±20 %
 		if (!waiting(m, key)) k.lost = true;
 		queueMicrotask(() => keepTick(m, k));
 	});
 }
 
-async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, search: boolean): Promise<RpcConn> {
+async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, how: DialHow): Promise<RpcConn> {
 	if (m.pool.closed) throw alligatorError("closed", "the node is closed");
 	const have = poolPeek(m.pool, peer);
 	if (have) return have;
@@ -373,7 +380,7 @@ async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, search: 
 		if (b && !newHints(m, peer, b, hints)) throw backoffError(b.until - m.now());
 		if (b) succeeded(m, key); // new hints: back to 1 s
 		const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? CONNECT_TIMEOUT_MS), ...(o.signal ? [o.signal] : [])]);
-		p = m.dial(peer, hints, signal, search).then(
+		p = m.dial(peer, hints, signal, how).then(
 			(c) => c,
 			(e: unknown) => {
 				// aborted by the caller: no failure of the peer
@@ -413,8 +420,8 @@ export async function managerCall(m: Manager, peer: PeerId, name: string, args: 
  */
 export async function managerRelay(m: Manager, base: Uint8Array, relay: PeerId, signal: AbortSignal): Promise<{ conn: RpcConn; release: () => void }> {
 	const had = poolPeek(m.pool, relay);
-	// the relay at its address, without searching (VM6c)
-	const conn = await connectWith(m, relay, { addrs: [base], signal }, false);
+	// the relay at its address, without searching and without a place of its own (VM6c, VM17)
+	const conn = await connectWith(m, relay, { addrs: [base], signal }, { search: false, slot: false });
 	let e = m.outer.get(conn);
 	if (!e) {
 		const entry = { inner: 0, own: had !== conn };

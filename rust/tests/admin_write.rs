@@ -426,6 +426,13 @@ async fn changes_take_effect_immediately_and_persist() {
             t(&root_id_text(&root_id(&ROOT9)))
         ])
     );
+    // nat, portMapping and relay with their defaults (11.4, 4f.9)
+    for k in ["observe", "dialback", "punch"] {
+        assert_eq!(get(get(&cfg, "nat"), k), &Value::Bool(true), "{k}");
+    }
+    assert_eq!(get(&cfg, "portMapping"), &Value::Bool(false));
+    assert_eq!(get(get(&cfg, "relay"), "serve"), &Value::Bool(false));
+    assert_eq!(get(get(&cfg, "relay"), "use"), &arr(vec![]));
     // invite like limits: the given keys change, the others stay (PLANUNG BA8)
     let friends = arr(vec![t("friends")]);
     must(

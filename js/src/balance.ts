@@ -531,7 +531,7 @@ export function createHealth(): Health {
 
 /** Notes the end of a call: 3 failures in a row pause for 30 s, a failed test call again; `429` avoids for 5 s. */
 export function noteOutcome(h: Health, id: Uint8Array, outcome: Outcome, nowMs: number): void {
-	if (outcome === "421") return; // not executed, the connection closes: says nothing about the provider ($goaway, PLANUNG VM11)
+	if (outcome === "421") return endProbe(h, id); // not executed, the connection closes: says nothing about the provider ($goaway, PLANUNG VM11)
 	const e = h.get(hex(id)) ?? { fails: 0 };
 	if (outcome === "429") {
 		e.avoidUntil = nowMs + AVOID_429_MS;
@@ -562,6 +562,16 @@ export function healthState(h: Health, id: Uint8Array, nowMs: number): HealthSta
 export function startProbe(h: Health, id: Uint8Array): void {
 	const e = h.get(hex(id));
 	if (e) e.probing = true;
+}
+
+/**
+ * The test call ended without telling anything about the provider (`421`, canceled, or a
+ * NOTIFY, which has no answer): the next call is the test call. Without a running one nothing
+ * changes.
+ */
+export function endProbe(h: Health, id: Uint8Array): void {
+	const e = h.get(hex(id));
+	if (e) e.probing = false;
 }
 
 /**

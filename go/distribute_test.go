@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -239,6 +240,41 @@ func TestBalancedCallRetryAndPause(t *testing.T) {
 		if v, err := BalancedCall(ctx, b, "work", nil, BalanceOptions{Mode: "roundRobin", Idempotent: &yes}); v != "y" {
 			t.Fatal("idempotent:", v, err)
 		}
+	}
+}
+
+// A test call that tells nothing (NOTIFY, canceled) leaves the next call to be the test call.
+func TestTestCallWithoutVerdict(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var broken atomic.Bool
+	broken.Store(true)
+	x := distNode(t, 30, "x", ``, false, func() uint64 {
+		if broken.Load() {
+			return 500
+		}
+		return 0
+	})
+	conns := []*RPCConn{distConnect(t, x, 5)}
+	now := 0.0
+	b := NewBalancer(BalancerOptions{Conns: func() []*RPCConn { return conns }, Now: func() float64 { return now }})
+	defer CloseBalancer(b)
+	for _, want := range []uint64{500, 500, 500, 503} {
+		if _, err := BalancedCall(ctx, b, "work", nil, BalanceOptions{}); callCodeOf(err) != want {
+			t.Fatal(err, "expected", want)
+		}
+	}
+	now += 31_000
+	broken.Store(false)
+	if err := BalancedNotify(ctx, b, "ping", []any{"probe"}, BalanceOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	canceled, stop := context.WithCancel(ctx)
+	if _, err := BalancedCall(canceled, b, "work", nil, BalanceOptions{OnChoose: func(PeerID) { stop() }}); err == nil || callCodeOf(err) == CodeUnreachable {
+		t.Fatal(err)
+	}
+	if v, err := BalancedCall(ctx, b, "work", nil, BalanceOptions{}); v != "x" {
+		t.Fatal(v, err)
 	}
 }
 

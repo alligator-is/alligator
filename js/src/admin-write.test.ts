@@ -8,7 +8,7 @@ import { tokenRefsOf } from "./access.ts";
 import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { tokenRef, type TokenBundle } from "./authorizer.ts";
 import type { Value } from "./cbor.ts";
-import { loadNodeConfig } from "./config.ts";
+import { checkNodeConfig, loadNodeConfig } from "./config.ts";
 import { INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, inviteCodeHash, inviteId, parseInvite } from "./invite.ts";
 import { adminInviteMethods, INVITE_DIR, INVITE_ROOT_FILE, issueInviteToken } from "./invites.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
@@ -167,6 +167,10 @@ test("changes take effect immediately and persist after restart", async (t) => {
 	assert.deepEqual(cfg.roots, [rootIdText(root.rootId), rootIdText(root9.rootId)]);
 	assert.equal(cfg.access, "access.datalog");
 	assert.equal(cfg.adminRemote, true);
+	// every key of 11.4 except v, seed or appKey, also with its default (4f.9)
+	const all = checkNodeConfig(JSON.parse(readFileSync(join(dir, "node.json"), "utf8"))).config!;
+	assert.deepEqual(Object.keys(cfg).sort(), Object.keys(all).filter((k) => !["v", "seed", "appKey"].includes(k)).sort());
+	assert.deepEqual([{ ...(cfg.nat as object) }, cfg.portMapping, { ...(cfg.relay as object) }], [{ observe: true, dialback: true, punch: true }, false, { serve: false, use: [] }]);
 	// invite like limits: the given keys change, the others stay (PLANUNG BA8)
 	assert.equal(await invokeName(admin, "admin.config.set", [{ invite: { groups: ["friends"] } }]), null);
 	assert.equal(await invokeName(admin, "admin.config.set", [{ invite: { confirm: true } }]), null);

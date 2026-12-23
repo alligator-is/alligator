@@ -7,7 +7,7 @@
 use std::sync::{Arc, Mutex};
 
 use crate::connmgr::{
-    ConnectOptions, Manager, PEER_BACKOFF, connect_with, failed, peer_state, waiting,
+    ConnectOptions, Manager, PEER_BACKOFF, connect_with, dial_how, failed, peer_state, waiting,
 };
 use crate::dial_limits::{BACKOFF_MIN, with_jitter};
 use crate::hold::{Hold, hold_end, open_hold};
@@ -180,7 +180,7 @@ pub(crate) fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
             addrs: k.hints.clone(),
             timeout: None,
         };
-        let r = connect_with(&m, &k.peer, &o, m.search).await;
+        let r = connect_with(&m, &k.peer, &o, dial_how(&m)).await;
         {
             let mut g = k.state.lock().unwrap();
             g.connecting = false;

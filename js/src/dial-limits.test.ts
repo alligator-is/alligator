@@ -115,19 +115,22 @@ test("a newer record lifts the waiting time (VM8)", async (t) => {
 	assert.notEqual(nodeAddRecord(a, createAddressRecord(createIdentity(seed(2), "classic"), [at], 3600, clock - 1)), "ok");
 });
 
-test("the ninth concurrent attempt waits (limits.dials 8, VM17)", async (t) => {
-	const a = await node(t, 3);
-	const hole = await listener(t, true);
-	const first = new AbortController();
-	const all = Array.from({ length: 9 }, (_, i) => nodeConnect(a, peerOf(40 + i), { addrs: [hole.addr], ...(i === 0 ? { signal: first.signal } : {}) }).catch(() => undefined));
-	await sleep(400);
-	assert.equal(hole.count(), 8, "eight run, the ninth waits");
-	first.abort();
-	for (let i = 0; i < 100 && hole.count() < 9; i++) await sleep(10);
-	assert.equal(hole.count(), 9, "the ninth starts once a place is free");
-	await a.close();
-	await Promise.all(all);
-});
+// also with "connect": false: without a search each attempt still takes a place (4f.9)
+for (const connect of [true, false]) {
+	test(`the ninth concurrent attempt waits (limits.dials 8, VM17), connect ${connect}`, async (t) => {
+		const a = await node(t, 3, { connect });
+		const hole = await listener(t, true);
+		const first = new AbortController();
+		const all = Array.from({ length: 9 }, (_, i) => nodeConnect(a, peerOf(40 + i), { addrs: [hole.addr], ...(i === 0 ? { signal: first.signal } : {}) }).catch(() => undefined));
+		await sleep(400);
+		assert.equal(hole.count(), 8, "eight run, the ninth waits");
+		first.abort();
+		for (let i = 0; i < 100 && hole.count() < 9; i++) await sleep(10);
+		assert.equal(hole.count(), 9, "the ninth starts once a place is free");
+		await a.close();
+		await Promise.all(all);
+	});
+}
 
 test("the eleventh attempt at the same IP within a minute is skipped (limits.dialsPerIp 10, VM17)", async (t) => {
 	let clock = Date.now();

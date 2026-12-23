@@ -418,3 +418,44 @@ async fn dialed_connection_stays_open_in_closed_mode() {
         text("late")
     );
 }
+
+#[tokio::test]
+async fn over_a_relay_one_place_is_enough() {
+    let (_r, ts, ra) = relayed_setup("place", &[0x31]).await;
+    let code = r#"right("node.relay.connect"); right("echo");"#;
+    let other = node("place-o", r#", "connect": false"#, 0x34, code, None).await;
+    dial_over_relay(&other.n, &ts[0].n, &ra).await; // the reservation holds
+    let one = r#", "connect": false, "limits": {"datalogTimeMs": 1000, "dials": 1}"#;
+    let a = node("place-a", one, 0x32, code, None).await;
+    let o = ConnectOptions {
+        addrs: vec![ra],
+        ..Default::default()
+    };
+    // dialing the relay takes no place of its own (VM17)
+    let c = node_connect(&a.n, &ts[0].n.peer_id, &o).await.unwrap();
+    assert!(rpc_relayed(&c));
+}
+
+/// `node.nat.punch` only with a TCP address to listen on (13.4, P1).
+#[tokio::test]
+async fn punch_only_with_a_listener() {
+    let code = r#"right("echo");"#;
+    let a = node("punch-a", "", 0x35, code, None).await;
+    let b = node("punch-b", r#", "listen": []"#, 0x36, code, None).await;
+    let out = node_dial(&b.n, &a.n.peer_id, &[addr_of(&a.n)])
+        .await
+        .unwrap();
+    // admitted on both sides
+    let v = invoke_name(&out, "echo", vec![text("x")]).await.unwrap();
+    assert_eq!(v, text("x"));
+    let inn = node_connect(&a.n, &b.n.peer_id, &ConnectOptions::default())
+        .await
+        .unwrap();
+    for (c, want) in [(&out, true), (&inn, false)] {
+        let m = remote_manifest(c).await.unwrap();
+        let offers = |name: &str| m.iter().any(|x| x.name == name);
+        assert!(offers("node.nat.observed"));
+        assert_eq!(offers("node.nat.punch"), want);
+        assert_eq!(offers("node.nat.sync"), want);
+    }
+}

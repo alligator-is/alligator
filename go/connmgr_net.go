@@ -99,7 +99,7 @@ func keepRenew(m *manager, k *kept) {
 	m.kmu.Unlock()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), ConnectTimeout)
-		_, err := m.dial(ctx, k.peer, k.hints, m.search)
+		_, err := m.dial(ctx, k.peer, k.hints, dialHow{search: m.search, slot: true})
 		cancel()
 		p.mu.Lock()
 		if p.dialing[key] == d {

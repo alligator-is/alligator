@@ -154,6 +154,15 @@ test("two dials over the same relay open one connection to it (VM6c)", async (t)
 	await until("the connection to the relay closes", () => nodeConns(a, r.peerId).length === 0);
 });
 
+test("over a relay one place among limits.dials is enough (VM17)", async (t) => {
+	const { ts, relayAddr } = await relayed(t, [31]);
+	const other = await node(t, 34, { connect: false }, ["node.relay.connect", "echo"]);
+	await dialRelayed(other, ts[0]!, relayAddr); // the reservation holds
+	const a = await node(t, 32, { connect: false, limits: { datalogTimeMs: 1000, dials: 1 } }, ["node.relay.connect", "echo"]);
+	const c = await nodeConnect(a, ts[0]!.peerId, { addrs: [parseMultiaddr(relayAddr)] });
+	assert.ok(relayedConn(c), "dialing the relay takes no place of its own");
+});
+
 test("a dialed connection stays open in closed mode without a further call (VM21)", async (t) => {
 	// B holds no tokens: A has nothing to fetch from it
 	const b = await node(t, 2, { limits: { datalogTimeMs: 1000, admissionS: 1 } }, []);

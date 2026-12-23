@@ -120,7 +120,7 @@ Acceptance of the app (it clicks through the real app): `cd ui && npm run accept
 | 4c | invitations: format, create, redeem, confirm, mutual, renew, own devices | protocol, command and app done; acceptance open |
 | 4d | own DHT | planned |
 | 4e | load balancing, load reports, groups and zones | done |
-| 4f | connection manager: `$goaway`, node pool, finding addresses, lasting peers | `$goaway`, node pool, finding addresses, waiting time and limits, lasting peers, direct instead of relay, network change done; rest open |
+| 4f | connection manager: `$goaway`, node pool, finding addresses, lasting peers | `$goaway`, node pool, finding addresses, waiting time and limits, lasting peers, direct instead of relay, network change, specification done; acceptance open |
 | 5 | desktop app, installer, signed updates, acceptance in the real app | done |
 
 The detailed progress log is in German, in [README.de.md](README.de.md#stand).

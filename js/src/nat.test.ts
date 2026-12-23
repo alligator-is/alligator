@@ -8,13 +8,14 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { tokenRefsOf } from "./access.ts";
 import type { TokenBundle } from "./authorizer.ts";
+import { toHex } from "./bytes.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 import { socketMultiaddr } from "./nat.ts";
 import { checkReach, helpersFor, natHelpers, observedAddrs, reachCandidates, reachRecord } from "./reach.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
-import { closeRpc, createService, invokeName, isCallError, serveRpc, type RpcConn } from "./rpc.ts";
+import { closeRpc, createService, invokeName, isCallError, remoteManifest, serveRpc, type RpcConn } from "./rpc.ts";
 import { runNode } from "./run.ts";
 import { connectHello } from "./transport.ts";
 
@@ -23,9 +24,9 @@ const seed = (b: number) => new Uint8Array(32).fill(b);
 const root = createRoot(seed(7), "classic");
 const EXP = new Date(Date.now() + 30 * 86_400_000);
 
-async function node(t: T, json: Record<string, unknown>) {
+async function node(t: T, json: Record<string, unknown>, s = 2) {
 	const dir = mkdtempSync(join(tmpdir(), "alligator-nat-"));
-	writeFileSync(join(dir, "node.seed"), "02".repeat(32) + "\n");
+	writeFileSync(join(dir, "node.seed"), toHex(seed(s)) + "\n");
 	writeFileSync(join(dir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, roots: [rootIdText(root.rootId)], limits: { datalogTimeMs: 1000 }, ...json }));
 	const n = await runNode(join(dir, "node.json"), { methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }] });
 	t.after(async () => {
@@ -91,6 +92,17 @@ test("nat false removes the methods", async (t) => {
 	assert.equal(await code(invokeName(c, "node.nat.observed", [])), 404);
 	assert.equal(await code(invokeName(c, "node.nat.dialback", [])), 404);
 	assert.equal(await code(invokeName(c, "node.nat.punch", [[]])), 404);
+});
+
+test("node.nat.punch only with a TCP address to listen on (13.4, P1)", async (t) => {
+	const a = await node(t, { mode: "open" });
+	const b = await node(t, { mode: "open", listen: [] }, 3);
+	const [host, port] = a.addresses[0]!.split(":");
+	const c = await b.dial(a.peerId, [parseMultiaddr(`/ip4/${host}/tcp/${port}`)]);
+	assert.ok((await remoteManifest(c)).some((m) => m.name === "node.nat.punch"), "a listens");
+	const names = (await remoteManifest(await a.connect(b.peerId))).map((m) => m.name);
+	assert.ok(names.includes("node.nat.observed"));
+	assert.ok(!names.includes("node.nat.punch") && !names.includes("node.nat.sync"), "b does not listen");
 });
 
 test("nat parts on their own: only observed (Y1, Y2)", async (t) => {

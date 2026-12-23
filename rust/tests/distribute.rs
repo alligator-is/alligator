@@ -364,6 +364,44 @@ async fn retry_after_429_and_pause_after_3_failures() {
     close_balancer(&b).await;
 }
 
+/// A test call that tells nothing (NOTIFY, canceled) leaves the next call to be the test call.
+#[tokio::test]
+async fn test_call_without_verdict() {
+    let fail = Arc::new(AtomicU64::new(500));
+    let x = provider(30, "x", "", fail.clone()).await;
+    let now = Arc::new(Mutex::new(0.0f64));
+    let n2 = now.clone();
+    let b = create_balancer(BalancerOptions {
+        now: Some(Arc::new(move || *n2.lock().unwrap())),
+        ..over(vec![connect(&x, &S5).await])
+    });
+    let o = BalanceOptions::default();
+    for want in [500, 500, 500, 503] {
+        let e = balanced_call(&b, "work", vec![], &o).await.unwrap_err();
+        assert_eq!(e.code, want);
+    }
+    *now.lock().unwrap() += 31_000.0;
+    fail.store(0, Ordering::SeqCst);
+    balanced_notify(&b, "ping", vec![Value::Text("probe".into())], &o)
+        .await
+        .unwrap();
+    // canceled: the future is dropped as soon as the provider is chosen
+    let chosen = Arc::new(tokio::sync::Notify::new());
+    let c2 = chosen.clone();
+    let named = BalanceOptions {
+        on_choose: Some(Arc::new(move |_: &PeerId| c2.notify_one())),
+        ..Default::default()
+    };
+    tokio::select! {
+        biased;
+        _ = chosen.notified() => {}
+        r = balanced_call(&b, "work", vec![], &named) => panic!("not canceled: {r:?}"),
+    }
+    let v = balanced_call(&b, "work", vec![], &o).await.unwrap();
+    assert_eq!(text(&v), "x");
+    close_balancer(&b).await;
+}
+
 #[tokio::test]
 async fn only_configured_providers_dialed_once() {
     let a = provider(26, "a", "", none()).await;

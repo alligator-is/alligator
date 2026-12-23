@@ -251,6 +251,21 @@ func TestTwoDialsOverOneRelayConnection(t *testing.T) {
 	eventually(t, "the connection to the relay closes", func() bool { return len(NodeConns(a, r.PeerID)) == 0 })
 }
 
+func TestOverRelayOnePlaceIsEnough(t *testing.T) {
+	_, ts, ra := relayedSetup(t, 31)
+	other := connNode(t, `, "connect": false`, 34, `right("node.relay.connect"); right("echo");`, nil)
+	dialOverRelay(t, other, ts[0], ra) // the reservation holds
+	a := connNode(t, `, "connect": false, "limits": {"datalogTimeMs": 1000, "dials": 1}`, 32, `right("node.relay.connect"); right("echo");`, nil)
+	// dialing the relay takes no place of its own (VM17)
+	c, err := NodeConnect(context.Background(), a, ts[0].PeerID, ConnectOptions{Addrs: [][]byte{ra}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !RelayedConn(c) {
+		t.Fatal("not relayed")
+	}
+}
+
 func TestDialedConnectionStaysOpenInClosedMode(t *testing.T) {
 	// B holds no tokens: A has nothing to fetch from it; without NAT help A sends nothing
 	b := connNode(t, `, "limits": {"datalogTimeMs": 1000, "admissionS": 1}`, 2, "", nil)
@@ -266,5 +281,33 @@ func TestDialedConnectionStaysOpenInClosedMode(t *testing.T) {
 	}
 	if v, err := NodeCall(context.Background(), a, b.PeerID, "echo", []any{"late"}, ConnectOptions{}); err != nil || v != "late" {
 		t.Fatal("call:", v, err)
+	}
+}
+
+// node.nat.punch only with a TCP address to listen on (13.4, P1).
+func TestPunchOnlyWithListener(t *testing.T) {
+	ctx := context.Background()
+	a := connNode(t, "", 35, `right("echo");`, nil)
+	b := connNode(t, `, "listen": []`, 36, `right("echo");`, nil)
+	out, err := NodeDial(ctx, b, a.PeerID, [][]byte{addrOfNode(t, a)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := InvokeName(ctx, out, "echo", []any{"x"}); v != "x" {
+		t.Fatal(v, err) // admitted on both sides
+	}
+	in, err := NodeConnect(ctx, a, b.PeerID, ConnectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for c, want := range map[*RPCConn]bool{out: true, in: false} {
+		m, err := RemoteManifest(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		offers := func(name string) bool { return slices.ContainsFunc(m, func(x Method) bool { return x.Name == name }) }
+		if !offers("node.nat.observed") || offers("node.nat.punch") != want || offers("node.nat.sync") != want {
+			t.Fatal(want, m)
+		}
 	}
 }

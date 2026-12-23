@@ -16,7 +16,7 @@ import (
 // dialsWithin: dials of a kept peer that can never be reached, within d; now nil = time.Now.
 func dialsWithin(d time.Duration, now func() time.Time) int {
 	var dials atomic.Int32
-	m := newManager(PeerID(peerOf(1)), func(context.Context, PeerID, [][]byte, bool) (*RPCConn, error) {
+	m := newManager(PeerID(peerOf(1)), func(context.Context, PeerID, [][]byte, dialHow) (*RPCConn, error) {
 		dials.Add(1)
 		return nil, errors.New("not there")
 	}, managerOptions{random: func() float64 { return 0.5 }, now: now})
@@ -57,7 +57,7 @@ func TestDefaultClocksAreMonotonic(t *testing.T) {
 			t.Fatal(what, "without a monotonic reading:", x)
 		}
 	}
-	m := newManager(PeerID(peerOf(1)), func(context.Context, PeerID, [][]byte, bool) (*RPCConn, error) {
+	m := newManager(PeerID(peerOf(1)), func(context.Context, PeerID, [][]byte, dialHow) (*RPCConn, error) {
 		return nil, errors.New("not there")
 	}, managerOptions{})
 	defer managerClose(m)

@@ -172,6 +172,23 @@ test("balancedCall: 429 is retried elsewhere and avoided; 500 is not retried and
 	assert.equal(await balancedCall(b, "work", [], { idempotent: true, mode: "roundRobin" }), "y");
 });
 
+test("a test call that tells nothing (NOTIFY, canceled) leaves the next call to be the test call", async (t) => {
+	let broken = true;
+	const x = await provider(t, 30, "x", { fail: () => (broken ? 500 : undefined) });
+	const conns = [await connect(t, x)];
+	let now = 0;
+	const b = createBalancer({ conns: () => conns, now: () => now });
+	t.after(() => closeBalancer(b));
+	for (let i = 0; i < 3; i++) assert.equal(await code(balancedCall(b, "work")), 500);
+	assert.equal(await code(balancedCall(b, "work")), 503, "paused");
+	now += 31_000;
+	broken = false;
+	await balancedNotify(b, "ping", ["probe"]);
+	const ac = new AbortController();
+	await assert.rejects(balancedCall(b, "work", [], { signal: ac.signal, onChoose: () => ac.abort() }), (e) => !isCallError(e, 503));
+	assert.equal(await balancedCall(b, "work"), "x");
+});
+
 test("only the configured providers, dialed when needed (PLANUNG L17)", async (t) => {
 	const a = await provider(t, 26, "a");
 	const b2 = await provider(t, 27, "b");

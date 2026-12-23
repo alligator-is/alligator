@@ -111,7 +111,7 @@ func TestNetChangeEndsWaitingTimes(t *testing.T) {
 	var states []string
 	var dials atomic.Int32
 	notThere := errors.New("not there")
-	mgr := newManager(PeerID(peerOf(1)), func(context.Context, PeerID, [][]byte, bool) (*RPCConn, error) {
+	mgr := newManager(PeerID(peerOf(1)), func(context.Context, PeerID, [][]byte, dialHow) (*RPCConn, error) {
 		dials.Add(1)
 		return nil, notThere
 	}, managerOptions{onPeer: func(_ PeerID, s string) {
