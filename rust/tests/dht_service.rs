@@ -240,6 +240,7 @@ async fn a_client_asks_without_a_name_answers_nothing_and_stores_nothing() {
         server: false,
         port: a.port,
         contacts: 1,
+        verified: None,
         stored: 1,
         inbound: 0,
     };
@@ -568,11 +569,6 @@ async fn role_and_port_from_node_json() {
         e.contains("\"dht.port\"") && e.contains("\"listen\""),
         "{e}"
     );
-    let e = run(json!({ "dht": { "verify": true } }))
-        .await
-        .err()
-        .unwrap();
-    assert!(e.contains("dht.verify"), "{e}");
     for n in [auto, lan, client] {
         stop_node(&n).await;
     }

@@ -10,13 +10,16 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
 
 type dhtSearchVectors struct {
-	Searches []struct {
+	Searches, PathSearches []struct {
 		Name, Target, Self string
+		Paths              int
 		Start, Found       []string
 		Steps              []struct {
 			Event, ID  string
@@ -54,33 +57,45 @@ func dhtSearchVector(t *testing.T) dhtSearchVectors {
 }
 
 func TestDHTSearchVectors(t *testing.T) {
+	node := func(text string) DHTNode { // "<id>" has port 4100, or "<id>@<port>"
+		id, at, other := strings.Cut(text, "@")
+		port := 4100
+		if other {
+			port, _ = strconv.Atoi(at)
+		}
+		b := unhexT(t, id)
+		return DHTNode{ID: b, PeerID: PeerID(b), IP: []byte{203, 0, 113, 1}, Port: uint16(port)}
+	}
 	nodes := func(ids []string) []DHTNode {
 		var out []DHTNode
 		for _, id := range ids {
-			b := unhexT(t, id)
-			out = append(out, DHTNode{ID: b, PeerID: PeerID(b), IP: []byte{203, 0, 113, 1}, Port: 4100})
+			out = append(out, node(id))
 		}
 		return out
 	}
 	ids := func(nodes []DHTNode) []string {
 		out := []string{}
 		for _, n := range nodes {
-			out = append(out, hex.EncodeToString(n.ID))
+			text := hex.EncodeToString(n.ID)
+			if n.Port != 4100 {
+				text += "@" + strconv.Itoa(int(n.Port))
+			}
+			out = append(out, text)
 		}
 		return out
 	}
 	v := dhtSearchVector(t)
-	if len(v.Searches) == 0 || len(v.Buckets) == 0 {
+	if len(v.Searches) == 0 || len(v.PathSearches) == 0 || len(v.Buckets) == 0 {
 		t.Fatal("no vectors")
 	}
-	for _, c := range v.Searches {
-		s := NewDHTSearch(unhexT(t, c.Target), unhexT(t, c.Self), nodes(c.Start))
+	for _, c := range append(v.Searches, v.PathSearches...) {
+		s := NewDHTSearch(unhexT(t, c.Target), unhexT(t, c.Self), nodes(c.Start), c.Paths)
 		for i, st := range c.Steps {
 			switch st.Event {
 			case "answered":
-				DHTSearchAnswered(s, unhexT(t, st.ID), nodes(st.Named))
+				DHTSearchAnswered(s, node(st.ID), nodes(st.Named))
 			case "failed":
-				DHTSearchFailed(s, unhexT(t, st.ID))
+				DHTSearchFailed(s, node(st.ID))
 			}
 			if ask, done := ids(DHTSearchNext(s)), DHTSearchDone(s); !slices.Equal(ask, st.Ask) || done != st.Done {
 				t.Errorf("%s, step %d: ask %v, done %v; want %v, %v", c.Name, i, ask, done, st.Ask, st.Done)

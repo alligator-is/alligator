@@ -1,10 +1,11 @@
 {
  "comment": [
-  "Alligator v2, search in the DHT, times of publishing and dht.cache (SPEC 2.4; PLANUNG 69: DB11, DH13, DH16, DH17). The expectations come from an independent model (dht-search.py) outside the three implementations.",
+  "Alligator v2, search in the DHT, times of publishing and dht.cache (SPEC 2.4; PLANUNG 69: DB11, DH13, DH14, DH16, DH17). The expectations come from an independent model (dht-search.py) outside the three implementations.",
   "searches: IDs are hex. The search starts with the contacts in start; after each event (start; answered: the server id has named others; failed: it has not answered) ask holds whom to ask now, in this order, and done whether the search is over. found: the result after the last event.",
   "buckets: [own ID, bucket, random bytes, target].",
   "schedules: each case starts empty. due: the day whose entry has to go out now or null, with a random number in [0, 1); done: the entry of day went out, ok = a server took it; changed: new addresses. days: the state after it, [day, due, failures in a row, out]. Times are Unix time in ms.",
   "searchDays: [time, days under whose keys a search looks].",
+  "pathSearches: like searches, with separate paths. ask names one server per path in turn; found holds the 8 nearest of each path, nearest first. A server is its ID with UDP port 4100, or <id>@<port>.",
   "caches: table and before (contacts [peer ID, ip, port, time of the last answer]) at the time now give merged; file is its form in dht.cache. badCaches: files that must be rejected."
  ],
  "searches": [
@@ -5994,5 +5995,7289 @@
    "length not shortest",
    "9800"
   ]
+ ],
+ "pathSearches": [
+  {
+   "name": "nobody known",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 3,
+   "start": [],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": []
+  },
+  {
+   "name": "fewer contacts than paths",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 4,
+   "start": [
+    "1234567d",
+    "9abcdef0",
+    "1234567d",
+    "12345671"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "1234567d",
+      "12345671"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567d",
+     "named": [
+      "9abcdef0",
+      "12345671",
+      "12345669"
+     ],
+     "ask": [
+      "12345669"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345671",
+     "named": [
+      "9abcdef0",
+      "12345671",
+      "12345669"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345669",
+     "named": [
+      "9abcdef0",
+      "12345671",
+      "12345669"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "1234567d",
+    "12345671",
+    "12345669"
+   ]
+  },
+  {
+   "name": "contacts in turn, the nearest first",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 3,
+   "start": [
+    "12345679",
+    "1234567a",
+    "1234567b",
+    "1234567c",
+    "1234567d",
+    "1234567e",
+    "1234567f",
+    "12345670",
+    "12345671",
+    "12345672",
+    "12345673",
+    "12345674",
+    "12345675",
+    "12345676",
+    "12345677",
+    "12345668",
+    "12345669",
+    "1234566a",
+    "1234566b",
+    "1234566c"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670",
+      "12345671"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679",
+     "named": [],
+     "ask": [
+      "12345672"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567a",
+     "named": [],
+     "ask": [
+      "12345673"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567b",
+     "named": [],
+     "ask": [
+      "12345674"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567c",
+     "named": [],
+     "ask": [
+      "12345675"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567d",
+     "named": [],
+     "ask": [
+      "12345676"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567e",
+     "named": [],
+     "ask": [
+      "12345677"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567f",
+     "named": [],
+     "ask": [
+      "12345668"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345670",
+     "named": [],
+     "ask": [
+      "12345669"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345671",
+     "named": [],
+     "ask": [
+      "1234566a"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345672",
+     "named": [],
+     "ask": [
+      "1234566b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345673",
+     "named": [],
+     "ask": [
+      "1234566c"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345674",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345675",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345676",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345677",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345668",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345669",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234566a",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234566b",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234566c",
+     "named": [],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "12345679",
+    "1234567a",
+    "1234567b",
+    "1234567c",
+    "1234567d",
+    "1234567e",
+    "1234567f",
+    "12345670",
+    "12345671",
+    "12345672",
+    "12345673",
+    "12345674",
+    "12345675",
+    "12345676",
+    "12345677",
+    "12345668",
+    "12345669",
+    "1234566a",
+    "1234566b",
+    "1234566c"
+   ]
+  },
+  {
+   "name": "two paths hear of the same servers",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 2,
+   "start": [
+    "12345688",
+    "12345689"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "12345688",
+      "12345689"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345688",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "12345679",
+      "1234567a",
+      "1234567b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345689",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "1234567c",
+      "1234567d",
+      "1234567e"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679",
+     "named": [],
+     "ask": [
+      "1234567f"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567a",
+     "named": [],
+     "ask": [
+      "12345670"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567b",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567c",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567d",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567e",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567f",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345670",
+     "named": [],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "12345679",
+    "1234567a",
+    "1234567b",
+    "1234567c",
+    "1234567d",
+    "1234567e",
+    "1234567f",
+    "12345670",
+    "12345688",
+    "12345689"
+   ]
+  },
+  {
+   "name": "a failed server stays with its path",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 2,
+   "start": [
+    "12345688",
+    "12345689"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "12345688",
+      "12345689"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345688",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c"
+     ],
+     "ask": [
+      "12345679",
+      "1234567a",
+      "1234567b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345689",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c"
+     ],
+     "ask": [
+      "1234567c"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "12345679",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "1234567a",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "1234567b",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "1234567c",
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "12345688",
+    "12345689"
+   ]
+  },
+  {
+   "name": "attackers near the target, 1 path",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 1,
+   "start": [
+    "1234566d",
+    "1f345678",
+    "1c345678"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "1234566d",
+      "1f345678",
+      "1c345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234566d",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "12345679"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "1234567a"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567a",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "1234567b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567b",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "1234567c"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567c",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "1234567d"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567d",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "1234567e"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567e",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "1234567f"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567f",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "12345670"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345670",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "12345679",
+    "1234567a",
+    "1234567b",
+    "1234567c",
+    "1234567d",
+    "1234567e",
+    "1234567f",
+    "12345670"
+   ]
+  },
+  {
+   "name": "attackers near the target, 3 paths",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 3,
+   "start": [
+    "1234566d",
+    "1f345678",
+    "1c345678"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "1234566d",
+      "1f345678",
+      "1c345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234566d",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "12345679",
+      "1234567a",
+      "1234567b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "1234567c"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567a",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "1234567d"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567b",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "1234567e"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567c",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "1234567f"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567d",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [
+      "12345670"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567e",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567f",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345670",
+     "named": [
+      "12345679",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1f345678",
+     "named": [
+      "1e345678",
+      "1d345678",
+      "1c345678",
+      "1b345678",
+      "1a345678",
+      "19345678",
+      "18345678",
+      "17345678"
+     ],
+     "ask": [
+      "17345678",
+      "1a345678",
+      "1b345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1c345678",
+     "named": [
+      "1d345678",
+      "1e345678",
+      "1f345678",
+      "18345678",
+      "19345678",
+      "1a345678",
+      "1b345678",
+      "14345678"
+     ],
+     "ask": [
+      "14345678",
+      "18345678",
+      "19345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "17345678",
+     "named": [
+      "16345678",
+      "15345678",
+      "14345678",
+      "13345678",
+      "11345678",
+      "10345678",
+      "1f345678",
+      "1e345678"
+     ],
+     "ask": [
+      "13345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1a345678",
+     "named": [
+      "1b345678",
+      "18345678",
+      "19345678",
+      "1e345678",
+      "1f345678",
+      "1c345678",
+      "1d345678",
+      "13345678"
+     ],
+     "ask": [
+      "10345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1b345678",
+     "named": [
+      "1a345678",
+      "19345678",
+      "18345678",
+      "1f345678",
+      "1e345678",
+      "1d345678",
+      "1c345678",
+      "13345678"
+     ],
+     "ask": [
+      "11345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "14345678",
+     "named": [
+      "15345678",
+      "16345678",
+      "17345678",
+      "10345678",
+      "11345678",
+      "13345678",
+      "1c345678",
+      "1d345678"
+     ],
+     "ask": [
+      "16345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "18345678",
+     "named": [
+      "19345678",
+      "1a345678",
+      "1b345678",
+      "1c345678",
+      "1d345678",
+      "1e345678",
+      "1f345678",
+      "10345678"
+     ],
+     "ask": [
+      "15345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "19345678",
+     "named": [
+      "18345678",
+      "1b345678",
+      "1a345678",
+      "1d345678",
+      "1c345678",
+      "1f345678",
+      "1e345678",
+      "11345678"
+     ],
+     "ask": [
+      "1e345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "13345678",
+     "named": [
+      "11345678",
+      "10345678",
+      "17345678",
+      "16345678",
+      "15345678",
+      "14345678",
+      "1b345678",
+      "1a345678"
+     ],
+     "ask": [
+      "1d345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "10345678",
+     "named": [
+      "11345678",
+      "13345678",
+      "14345678",
+      "15345678",
+      "16345678",
+      "17345678",
+      "18345678",
+      "19345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "11345678",
+     "named": [
+      "10345678",
+      "13345678",
+      "15345678",
+      "14345678",
+      "17345678",
+      "16345678",
+      "19345678",
+      "18345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "16345678",
+     "named": [
+      "17345678",
+      "14345678",
+      "15345678",
+      "13345678",
+      "10345678",
+      "11345678",
+      "1e345678",
+      "1f345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "15345678",
+     "named": [
+      "14345678",
+      "17345678",
+      "16345678",
+      "11345678",
+      "10345678",
+      "13345678",
+      "1d345678",
+      "1c345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1e345678",
+     "named": [
+      "1f345678",
+      "1c345678",
+      "1d345678",
+      "1a345678",
+      "1b345678",
+      "18345678",
+      "19345678",
+      "16345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1d345678",
+     "named": [
+      "1c345678",
+      "1f345678",
+      "1e345678",
+      "19345678",
+      "18345678",
+      "1b345678",
+      "1a345678",
+      "15345678"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "12345679",
+    "1234567a",
+    "1234567b",
+    "1234567c",
+    "1234567d",
+    "1234567e",
+    "1234567f",
+    "12345670",
+    "13345678",
+    "10345678",
+    "11345678",
+    "16345678",
+    "17345678",
+    "14345678",
+    "15345678",
+    "1a345678",
+    "1b345678",
+    "18345678",
+    "19345678",
+    "1e345678",
+    "1f345678",
+    "1c345678",
+    "1d345678"
+   ]
+  },
+  {
+   "name": "wrong addresses for honest servers, 2 paths",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 2,
+   "start": [
+    "12345679",
+    "1f345678",
+    "1c345678"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "12345679",
+      "1f345678",
+      "1c345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679",
+     "named": [
+      "13345678@9",
+      "10345678@9",
+      "11345678@9",
+      "16345678@9",
+      "17345678@9",
+      "14345678@9",
+      "15345678@9",
+      "1a345678@9"
+     ],
+     "ask": [
+      "13345678@9",
+      "10345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "13345678@9",
+     "ask": [
+      "11345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "10345678@9",
+     "ask": [
+      "16345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "11345678@9",
+     "ask": [
+      "17345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "16345678@9",
+     "ask": [
+      "14345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "17345678@9",
+     "ask": [
+      "15345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "14345678@9",
+     "ask": [
+      "1a345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "15345678@9",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "1a345678@9",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1f345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [
+      "13345678",
+      "10345678",
+      "11345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1c345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "13345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [
+      "16345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "10345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [
+      "17345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "11345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [
+      "14345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "16345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [
+      "15345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "17345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [
+      "1a345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "14345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "15345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1a345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "12345679",
+    "13345678",
+    "10345678",
+    "11345678",
+    "16345678",
+    "17345678",
+    "14345678",
+    "15345678",
+    "1a345678",
+    "1c345678"
+   ]
+  },
+  {
+   "name": "wrong addresses for honest servers, 3 paths",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 3,
+   "start": [
+    "12345679",
+    "1f345678",
+    "1c345678"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "12345679",
+      "1f345678",
+      "1c345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679",
+     "named": [
+      "13345678@9",
+      "10345678@9",
+      "11345678@9",
+      "16345678@9",
+      "17345678@9",
+      "14345678@9",
+      "15345678@9",
+      "1a345678@9"
+     ],
+     "ask": [
+      "13345678@9",
+      "10345678@9",
+      "11345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "13345678@9",
+     "ask": [
+      "16345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "10345678@9",
+     "ask": [
+      "17345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "11345678@9",
+     "ask": [
+      "14345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "16345678@9",
+     "ask": [
+      "15345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "17345678@9",
+     "ask": [
+      "1a345678@9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "14345678@9",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "15345678@9",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "1a345678@9",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1f345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [
+      "13345678",
+      "10345678",
+      "11345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1c345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [
+      "16345678",
+      "17345678",
+      "14345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "13345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [
+      "15345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "10345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [
+      "1a345678"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "11345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "16345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "17345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "14345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "15345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1a345678",
+     "named": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "16345678",
+      "17345678",
+      "14345678",
+      "15345678",
+      "1a345678"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "12345679",
+    "13345678",
+    "10345678",
+    "11345678",
+    "16345678",
+    "17345678",
+    "14345678",
+    "15345678",
+    "1a345678",
+    "1f345678",
+    "1c345678"
+   ]
+  },
+  {
+   "name": "a server with two addresses, the first answers first",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 2,
+   "start": [
+    "12345688",
+    "12345689"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "12345688",
+      "12345689"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345688",
+     "named": [
+      "12345679@4"
+     ],
+     "ask": [
+      "12345679@4"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345689",
+     "named": [
+      "12345679@6"
+     ],
+     "ask": [
+      "12345679@6"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679@4",
+     "named": [
+      "1234567a",
+      "1234567b"
+     ],
+     "ask": [
+      "1234567a",
+      "1234567b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679@6",
+     "named": [
+      "1234567a",
+      "1234567b"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567a",
+     "named": [
+      "1234567a",
+      "1234567b"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567b",
+     "named": [
+      "1234567a",
+      "1234567b"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "12345679@4",
+    "1234567a",
+    "1234567b",
+    "12345688",
+    "12345689"
+   ]
+  },
+  {
+   "name": "a server with two addresses, the second answers first",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 2,
+   "start": [
+    "12345688",
+    "12345689"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "12345688",
+      "12345689"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345688",
+     "named": [
+      "12345679@4"
+     ],
+     "ask": [
+      "12345679@4"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345689",
+     "named": [
+      "12345679@6"
+     ],
+     "ask": [
+      "12345679@6"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679@6",
+     "named": [
+      "1234567a",
+      "1234567b"
+     ],
+     "ask": [
+      "1234567a",
+      "1234567b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567b",
+     "named": [
+      "1234567a",
+      "1234567b"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567a",
+     "named": [
+      "1234567a",
+      "1234567b"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679@4",
+     "named": [
+      "1234567a",
+      "1234567b"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "12345679@6",
+    "1234567a",
+    "1234567b",
+    "12345688",
+    "12345689"
+   ]
+  },
+  {
+   "name": "a server that has answered is news for nobody",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 2,
+   "start": [
+    "12345688",
+    "12345689"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "12345688",
+      "12345689"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345688",
+     "named": [
+      "12345679@4",
+      "1234567a",
+      "1234567b",
+      "1234567c",
+      "1234567d",
+      "1234567e",
+      "1234567f",
+      "12345670",
+      "12345671"
+     ],
+     "ask": [
+      "12345679@4",
+      "1234567a",
+      "1234567b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345689",
+     "named": [
+      "12345672",
+      "12345673",
+      "12345674"
+     ],
+     "ask": [
+      "12345672",
+      "12345673",
+      "12345674"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679@4",
+     "named": [],
+     "ask": [
+      "1234567c"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345672",
+     "named": [
+      "12345679@6",
+      "12345679@4",
+      "12345679"
+     ],
+     "ask": [],
+     "done": false
+    }
+   ],
+   "found": [
+    "12345679@4",
+    "12345672",
+    "12345688",
+    "12345689"
+   ]
+  },
+  {
+   "name": "always nearer ones on one of 2 paths",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 2,
+   "start": [
+    "edcba987",
+    "13345678"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "13345678",
+      "edcba987"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "13345678",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba987",
+     "named": [
+      "edcba978",
+      "edcba887",
+      "edcba886",
+      "edcba885",
+      "edcba884",
+      "edcba883",
+      "edcba882",
+      "edcba881"
+     ],
+     "ask": [
+      "edcba881",
+      "edcba882",
+      "edcba883"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba881",
+     "named": [
+      "edcba880",
+      "edcba88f",
+      "edcba88e",
+      "edcba88d",
+      "edcba88c",
+      "edcba88b",
+      "edcba88a",
+      "edcba889"
+     ],
+     "ask": [
+      "edcba889"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba882",
+     "named": [
+      "edcba888",
+      "edcba897",
+      "edcba896",
+      "edcba895",
+      "edcba894",
+      "edcba893",
+      "edcba892",
+      "edcba891"
+     ],
+     "ask": [
+      "edcba891"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba883",
+     "named": [
+      "edcba890",
+      "edcba89f",
+      "edcba89e",
+      "edcba89d",
+      "edcba89c",
+      "edcba89b",
+      "edcba89a",
+      "edcba899"
+     ],
+     "ask": [
+      "edcba899"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba889",
+     "named": [
+      "edcba898",
+      "edcba8a7",
+      "edcba8a6",
+      "edcba8a5",
+      "edcba8a4",
+      "edcba8a3",
+      "edcba8a2",
+      "edcba8a1"
+     ],
+     "ask": [
+      "edcba8a1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba891",
+     "named": [
+      "edcba8a0",
+      "edcba8af",
+      "edcba8ae",
+      "edcba8ad",
+      "edcba8ac",
+      "edcba8ab",
+      "edcba8aa",
+      "edcba8a9"
+     ],
+     "ask": [
+      "edcba8a9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba899",
+     "named": [
+      "edcba8a8",
+      "edcba8b7",
+      "edcba8b6",
+      "edcba8b5",
+      "edcba8b4",
+      "edcba8b3",
+      "edcba8b2",
+      "edcba8b1"
+     ],
+     "ask": [
+      "edcba8b1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8a1",
+     "named": [
+      "edcba8b0",
+      "edcba8bf",
+      "edcba8be",
+      "edcba8bd",
+      "edcba8bc",
+      "edcba8bb",
+      "edcba8ba",
+      "edcba8b9"
+     ],
+     "ask": [
+      "edcba8b9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8a9",
+     "named": [
+      "edcba8b8",
+      "edcba8c7",
+      "edcba8c6",
+      "edcba8c5",
+      "edcba8c4",
+      "edcba8c3",
+      "edcba8c2",
+      "edcba8c1"
+     ],
+     "ask": [
+      "edcba8c1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8b1",
+     "named": [
+      "edcba8c0",
+      "edcba8cf",
+      "edcba8ce",
+      "edcba8cd",
+      "edcba8cc",
+      "edcba8cb",
+      "edcba8ca",
+      "edcba8c9"
+     ],
+     "ask": [
+      "edcba8c9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8b9",
+     "named": [
+      "edcba8c8",
+      "edcba8d7",
+      "edcba8d6",
+      "edcba8d5",
+      "edcba8d4",
+      "edcba8d3",
+      "edcba8d2",
+      "edcba8d1"
+     ],
+     "ask": [
+      "edcba8d1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8c1",
+     "named": [
+      "edcba8d0",
+      "edcba8df",
+      "edcba8de",
+      "edcba8dd",
+      "edcba8dc",
+      "edcba8db",
+      "edcba8da",
+      "edcba8d9"
+     ],
+     "ask": [
+      "edcba8d9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8c9",
+     "named": [
+      "edcba8d8",
+      "edcba8e7",
+      "edcba8e6",
+      "edcba8e5",
+      "edcba8e4",
+      "edcba8e3",
+      "edcba8e2",
+      "edcba8e1"
+     ],
+     "ask": [
+      "edcba8e1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8d1",
+     "named": [
+      "edcba8e0",
+      "edcba8ef",
+      "edcba8ee",
+      "edcba8ed",
+      "edcba8ec",
+      "edcba8eb",
+      "edcba8ea",
+      "edcba8e9"
+     ],
+     "ask": [
+      "edcba8e9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8d9",
+     "named": [
+      "edcba8e8",
+      "edcba8f7",
+      "edcba8f6",
+      "edcba8f5",
+      "edcba8f4",
+      "edcba8f3",
+      "edcba8f2",
+      "edcba8f1"
+     ],
+     "ask": [
+      "edcba8f1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8e1",
+     "named": [
+      "edcba8f0",
+      "edcba8ff",
+      "edcba8fe",
+      "edcba8fd",
+      "edcba8fc",
+      "edcba8fb",
+      "edcba8fa",
+      "edcba8f9"
+     ],
+     "ask": [
+      "edcba8f9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8e9",
+     "named": [
+      "edcba8f8",
+      "edcba807",
+      "edcba806",
+      "edcba805",
+      "edcba804",
+      "edcba803",
+      "edcba802",
+      "edcba801"
+     ],
+     "ask": [
+      "edcba801"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8f1",
+     "named": [
+      "edcba800",
+      "edcba80f",
+      "edcba80e",
+      "edcba80d",
+      "edcba80c",
+      "edcba80b",
+      "edcba80a",
+      "edcba809"
+     ],
+     "ask": [
+      "edcba809"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8f9",
+     "named": [
+      "edcba808",
+      "edcba817",
+      "edcba816",
+      "edcba815",
+      "edcba814",
+      "edcba813",
+      "edcba812",
+      "edcba811"
+     ],
+     "ask": [
+      "edcba811"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba801",
+     "named": [
+      "edcba810",
+      "edcba81f",
+      "edcba81e",
+      "edcba81d",
+      "edcba81c",
+      "edcba81b",
+      "edcba81a",
+      "edcba819"
+     ],
+     "ask": [
+      "edcba819"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba809",
+     "named": [
+      "edcba818",
+      "edcba827",
+      "edcba826",
+      "edcba825",
+      "edcba824",
+      "edcba823",
+      "edcba822",
+      "edcba821"
+     ],
+     "ask": [
+      "edcba821"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba811",
+     "named": [
+      "edcba820",
+      "edcba82f",
+      "edcba82e",
+      "edcba82d",
+      "edcba82c",
+      "edcba82b",
+      "edcba82a",
+      "edcba829"
+     ],
+     "ask": [
+      "edcba829"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba819",
+     "named": [
+      "edcba828",
+      "edcba837",
+      "edcba836",
+      "edcba835",
+      "edcba834",
+      "edcba833",
+      "edcba832",
+      "edcba831"
+     ],
+     "ask": [
+      "edcba831"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba821",
+     "named": [
+      "edcba830",
+      "edcba83f",
+      "edcba83e",
+      "edcba83d",
+      "edcba83c",
+      "edcba83b",
+      "edcba83a",
+      "edcba839"
+     ],
+     "ask": [
+      "edcba839"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba829",
+     "named": [
+      "edcba838",
+      "edcba847",
+      "edcba846",
+      "edcba845",
+      "edcba844",
+      "edcba843",
+      "edcba842",
+      "edcba841"
+     ],
+     "ask": [
+      "edcba841"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba831",
+     "named": [
+      "edcba840",
+      "edcba84f",
+      "edcba84e",
+      "edcba84d",
+      "edcba84c",
+      "edcba84b",
+      "edcba84a",
+      "edcba849"
+     ],
+     "ask": [
+      "edcba849"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba839",
+     "named": [
+      "edcba848",
+      "edcba857",
+      "edcba856",
+      "edcba855",
+      "edcba854",
+      "edcba853",
+      "edcba852",
+      "edcba851"
+     ],
+     "ask": [
+      "edcba851"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba841",
+     "named": [
+      "edcba850",
+      "edcba85f",
+      "edcba85e",
+      "edcba85d",
+      "edcba85c",
+      "edcba85b",
+      "edcba85a",
+      "edcba859"
+     ],
+     "ask": [
+      "edcba859"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba849",
+     "named": [
+      "edcba858",
+      "edcba867",
+      "edcba866",
+      "edcba865",
+      "edcba864",
+      "edcba863",
+      "edcba862",
+      "edcba861"
+     ],
+     "ask": [
+      "edcba861"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba851",
+     "named": [
+      "edcba860",
+      "edcba86f",
+      "edcba86e",
+      "edcba86d",
+      "edcba86c",
+      "edcba86b",
+      "edcba86a",
+      "edcba869"
+     ],
+     "ask": [
+      "edcba869"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba859",
+     "named": [
+      "edcba868",
+      "edcba877",
+      "edcba876",
+      "edcba875",
+      "edcba874",
+      "edcba873",
+      "edcba872",
+      "edcba871"
+     ],
+     "ask": [
+      "edcba871"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba861",
+     "named": [
+      "edcba870",
+      "edcba87f",
+      "edcba87e",
+      "edcba87d",
+      "edcba87c",
+      "edcba87b",
+      "edcba87a",
+      "edcba879"
+     ],
+     "ask": [
+      "edcba879"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba869",
+     "named": [
+      "edcba878",
+      "edcbab87",
+      "edcbab86",
+      "edcbab85",
+      "edcbab84",
+      "edcbab83",
+      "edcbab82",
+      "edcbab81"
+     ],
+     "ask": [
+      "edcbab81"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba871",
+     "named": [
+      "edcbab80",
+      "edcbab8f",
+      "edcbab8e",
+      "edcbab8d",
+      "edcbab8c",
+      "edcbab8b",
+      "edcbab8a",
+      "edcbab89"
+     ],
+     "ask": [
+      "edcbab89"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba879",
+     "named": [
+      "edcbab88",
+      "edcbab97",
+      "edcbab96",
+      "edcbab95",
+      "edcbab94",
+      "edcbab93",
+      "edcbab92",
+      "edcbab91"
+     ],
+     "ask": [
+      "edcbab91"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbab81",
+     "named": [
+      "edcbab90",
+      "edcbab9f",
+      "edcbab9e",
+      "edcbab9d",
+      "edcbab9c",
+      "edcbab9b",
+      "edcbab9a",
+      "edcbab99"
+     ],
+     "ask": [
+      "edcbab99"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbab89",
+     "named": [
+      "edcbab98",
+      "edcbaba7",
+      "edcbaba6",
+      "edcbaba5",
+      "edcbaba4",
+      "edcbaba3",
+      "edcbaba2",
+      "edcbaba1"
+     ],
+     "ask": [
+      "edcbaba1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbab91",
+     "named": [
+      "edcbaba0",
+      "edcbabaf",
+      "edcbabae",
+      "edcbabad",
+      "edcbabac",
+      "edcbabab",
+      "edcbabaa",
+      "edcbaba9"
+     ],
+     "ask": [
+      "edcbaba9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbab99",
+     "named": [
+      "edcbaba8",
+      "edcbabb7",
+      "edcbabb6",
+      "edcbabb5",
+      "edcbabb4",
+      "edcbabb3",
+      "edcbabb2",
+      "edcbabb1"
+     ],
+     "ask": [
+      "edcbabb1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbaba1",
+     "named": [
+      "edcbabb0",
+      "edcbabbf",
+      "edcbabbe",
+      "edcbabbd",
+      "edcbabbc",
+      "edcbabbb",
+      "edcbabba",
+      "edcbabb9"
+     ],
+     "ask": [
+      "edcbabb9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbaba9",
+     "named": [
+      "edcbabb8",
+      "edcbabc7",
+      "edcbabc6",
+      "edcbabc5",
+      "edcbabc4",
+      "edcbabc3",
+      "edcbabc2",
+      "edcbabc1"
+     ],
+     "ask": [
+      "edcbabc1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbabb1",
+     "named": [
+      "edcbabc0",
+      "edcbabcf",
+      "edcbabce",
+      "edcbabcd",
+      "edcbabcc",
+      "edcbabcb",
+      "edcbabca",
+      "edcbabc9"
+     ],
+     "ask": [
+      "edcbabc9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbabb9",
+     "named": [
+      "edcbabc8",
+      "edcbabd7",
+      "edcbabd6",
+      "edcbabd5",
+      "edcbabd4",
+      "edcbabd3",
+      "edcbabd2",
+      "edcbabd1"
+     ],
+     "ask": [
+      "edcbabd1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbabc1",
+     "named": [
+      "edcbabd0",
+      "edcbabdf",
+      "edcbabde",
+      "edcbabdd",
+      "edcbabdc",
+      "edcbabdb",
+      "edcbabda",
+      "edcbabd9"
+     ],
+     "ask": [
+      "edcbabd9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbabc9",
+     "named": [
+      "edcbabd8",
+      "edcbabe7",
+      "edcbabe6",
+      "edcbabe5",
+      "edcbabe4",
+      "edcbabe3",
+      "edcbabe2",
+      "edcbabe1"
+     ],
+     "ask": [
+      "edcbabe1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbabd1",
+     "named": [
+      "edcbabe0",
+      "edcbabef",
+      "edcbabee",
+      "edcbabed",
+      "edcbabec",
+      "edcbabeb",
+      "edcbabea",
+      "edcbabe9"
+     ],
+     "ask": [
+      "edcbabe9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbabd9",
+     "named": [
+      "edcbabe8",
+      "edcbabf7",
+      "edcbabf6",
+      "edcbabf5",
+      "edcbabf4",
+      "edcbabf3",
+      "edcbabf2",
+      "edcbabf1"
+     ],
+     "ask": [
+      "edcbabf1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbabe1",
+     "named": [
+      "edcbabf0",
+      "edcbabff",
+      "edcbabfe",
+      "edcbabfd",
+      "edcbabfc",
+      "edcbabfb",
+      "edcbabfa",
+      "edcbabf9"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbabe9",
+     "named": [
+      "edcbabf8",
+      "edcbab07",
+      "edcbab06",
+      "edcbab05",
+      "edcbab04",
+      "edcbab03",
+      "edcbab02",
+      "edcbab01"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcbabf1",
+     "named": [
+      "edcbab00",
+      "edcbab0f",
+      "edcbab0e",
+      "edcbab0d",
+      "edcbab0c",
+      "edcbab0b",
+      "edcbab0a",
+      "edcbab09"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "13345678",
+    "edcbabf1",
+    "edcbabe9",
+    "edcbabe1",
+    "edcbabd9",
+    "edcbabd1",
+    "edcbabc9",
+    "edcbabc1",
+    "edcbabb9"
+   ]
+  },
+  {
+   "name": "always nearer ones on one of 3 paths",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 3,
+   "start": [
+    "edcba987",
+    "13345678",
+    "10345678"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "13345678",
+      "10345678",
+      "edcba987"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "13345678",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "10345678",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba987",
+     "named": [
+      "edcba978",
+      "edcba887",
+      "edcba886",
+      "edcba885",
+      "edcba884",
+      "edcba883",
+      "edcba882",
+      "edcba881"
+     ],
+     "ask": [
+      "edcba881",
+      "edcba882",
+      "edcba883"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba881",
+     "named": [
+      "edcba880",
+      "edcba88f",
+      "edcba88e",
+      "edcba88d",
+      "edcba88c",
+      "edcba88b",
+      "edcba88a",
+      "edcba889"
+     ],
+     "ask": [
+      "edcba889"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba882",
+     "named": [
+      "edcba888",
+      "edcba897",
+      "edcba896",
+      "edcba895",
+      "edcba894",
+      "edcba893",
+      "edcba892",
+      "edcba891"
+     ],
+     "ask": [
+      "edcba891"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba883",
+     "named": [
+      "edcba890",
+      "edcba89f",
+      "edcba89e",
+      "edcba89d",
+      "edcba89c",
+      "edcba89b",
+      "edcba89a",
+      "edcba899"
+     ],
+     "ask": [
+      "edcba899"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba889",
+     "named": [
+      "edcba898",
+      "edcba8a7",
+      "edcba8a6",
+      "edcba8a5",
+      "edcba8a4",
+      "edcba8a3",
+      "edcba8a2",
+      "edcba8a1"
+     ],
+     "ask": [
+      "edcba8a1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba891",
+     "named": [
+      "edcba8a0",
+      "edcba8af",
+      "edcba8ae",
+      "edcba8ad",
+      "edcba8ac",
+      "edcba8ab",
+      "edcba8aa",
+      "edcba8a9"
+     ],
+     "ask": [
+      "edcba8a9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba899",
+     "named": [
+      "edcba8a8",
+      "edcba8b7",
+      "edcba8b6",
+      "edcba8b5",
+      "edcba8b4",
+      "edcba8b3",
+      "edcba8b2",
+      "edcba8b1"
+     ],
+     "ask": [
+      "edcba8b1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8a1",
+     "named": [
+      "edcba8b0",
+      "edcba8bf",
+      "edcba8be",
+      "edcba8bd",
+      "edcba8bc",
+      "edcba8bb",
+      "edcba8ba",
+      "edcba8b9"
+     ],
+     "ask": [
+      "edcba8b9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8a9",
+     "named": [
+      "edcba8b8",
+      "edcba8c7",
+      "edcba8c6",
+      "edcba8c5",
+      "edcba8c4",
+      "edcba8c3",
+      "edcba8c2",
+      "edcba8c1"
+     ],
+     "ask": [
+      "edcba8c1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8b1",
+     "named": [
+      "edcba8c0",
+      "edcba8cf",
+      "edcba8ce",
+      "edcba8cd",
+      "edcba8cc",
+      "edcba8cb",
+      "edcba8ca",
+      "edcba8c9"
+     ],
+     "ask": [
+      "edcba8c9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8b9",
+     "named": [
+      "edcba8c8",
+      "edcba8d7",
+      "edcba8d6",
+      "edcba8d5",
+      "edcba8d4",
+      "edcba8d3",
+      "edcba8d2",
+      "edcba8d1"
+     ],
+     "ask": [
+      "edcba8d1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8c1",
+     "named": [
+      "edcba8d0",
+      "edcba8df",
+      "edcba8de",
+      "edcba8dd",
+      "edcba8dc",
+      "edcba8db",
+      "edcba8da",
+      "edcba8d9"
+     ],
+     "ask": [
+      "edcba8d9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8c9",
+     "named": [
+      "edcba8d8",
+      "edcba8e7",
+      "edcba8e6",
+      "edcba8e5",
+      "edcba8e4",
+      "edcba8e3",
+      "edcba8e2",
+      "edcba8e1"
+     ],
+     "ask": [
+      "edcba8e1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8d1",
+     "named": [
+      "edcba8e0",
+      "edcba8ef",
+      "edcba8ee",
+      "edcba8ed",
+      "edcba8ec",
+      "edcba8eb",
+      "edcba8ea",
+      "edcba8e9"
+     ],
+     "ask": [
+      "edcba8e9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8d9",
+     "named": [
+      "edcba8e8",
+      "edcba8f7",
+      "edcba8f6",
+      "edcba8f5",
+      "edcba8f4",
+      "edcba8f3",
+      "edcba8f2",
+      "edcba8f1"
+     ],
+     "ask": [
+      "edcba8f1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8e1",
+     "named": [
+      "edcba8f0",
+      "edcba8ff",
+      "edcba8fe",
+      "edcba8fd",
+      "edcba8fc",
+      "edcba8fb",
+      "edcba8fa",
+      "edcba8f9"
+     ],
+     "ask": [
+      "edcba8f9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8e9",
+     "named": [
+      "edcba8f8",
+      "edcba807",
+      "edcba806",
+      "edcba805",
+      "edcba804",
+      "edcba803",
+      "edcba802",
+      "edcba801"
+     ],
+     "ask": [
+      "edcba801"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8f1",
+     "named": [
+      "edcba800",
+      "edcba80f",
+      "edcba80e",
+      "edcba80d",
+      "edcba80c",
+      "edcba80b",
+      "edcba80a",
+      "edcba809"
+     ],
+     "ask": [
+      "edcba809"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8f9",
+     "named": [
+      "edcba808",
+      "edcba817",
+      "edcba816",
+      "edcba815",
+      "edcba814",
+      "edcba813",
+      "edcba812",
+      "edcba811"
+     ],
+     "ask": [
+      "edcba811"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba801",
+     "named": [
+      "edcba810",
+      "edcba81f",
+      "edcba81e",
+      "edcba81d",
+      "edcba81c",
+      "edcba81b",
+      "edcba81a",
+      "edcba819"
+     ],
+     "ask": [
+      "edcba819"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba809",
+     "named": [
+      "edcba818",
+      "edcba827",
+      "edcba826",
+      "edcba825",
+      "edcba824",
+      "edcba823",
+      "edcba822",
+      "edcba821"
+     ],
+     "ask": [
+      "edcba821"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba811",
+     "named": [
+      "edcba820",
+      "edcba82f",
+      "edcba82e",
+      "edcba82d",
+      "edcba82c",
+      "edcba82b",
+      "edcba82a",
+      "edcba829"
+     ],
+     "ask": [
+      "edcba829"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba819",
+     "named": [
+      "edcba828",
+      "edcba837",
+      "edcba836",
+      "edcba835",
+      "edcba834",
+      "edcba833",
+      "edcba832",
+      "edcba831"
+     ],
+     "ask": [
+      "edcba831"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba821",
+     "named": [
+      "edcba830",
+      "edcba83f",
+      "edcba83e",
+      "edcba83d",
+      "edcba83c",
+      "edcba83b",
+      "edcba83a",
+      "edcba839"
+     ],
+     "ask": [
+      "edcba839"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba829",
+     "named": [
+      "edcba838",
+      "edcba847",
+      "edcba846",
+      "edcba845",
+      "edcba844",
+      "edcba843",
+      "edcba842",
+      "edcba841"
+     ],
+     "ask": [
+      "edcba841"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba831",
+     "named": [
+      "edcba840",
+      "edcba84f",
+      "edcba84e",
+      "edcba84d",
+      "edcba84c",
+      "edcba84b",
+      "edcba84a",
+      "edcba849"
+     ],
+     "ask": [
+      "edcba849"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba839",
+     "named": [
+      "edcba848",
+      "edcba857",
+      "edcba856",
+      "edcba855",
+      "edcba854",
+      "edcba853",
+      "edcba852",
+      "edcba851"
+     ],
+     "ask": [
+      "edcba851"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba841",
+     "named": [
+      "edcba850",
+      "edcba85f",
+      "edcba85e",
+      "edcba85d",
+      "edcba85c",
+      "edcba85b",
+      "edcba85a",
+      "edcba859"
+     ],
+     "ask": [
+      "edcba859"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba849",
+     "named": [
+      "edcba858",
+      "edcba867",
+      "edcba866",
+      "edcba865",
+      "edcba864",
+      "edcba863",
+      "edcba862",
+      "edcba861"
+     ],
+     "ask": [
+      "edcba861"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba851",
+     "named": [
+      "edcba860",
+      "edcba86f",
+      "edcba86e",
+      "edcba86d",
+      "edcba86c",
+      "edcba86b",
+      "edcba86a",
+      "edcba869"
+     ],
+     "ask": [
+      "edcba869"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba859",
+     "named": [
+      "edcba868",
+      "edcba877",
+      "edcba876",
+      "edcba875",
+      "edcba874",
+      "edcba873",
+      "edcba872",
+      "edcba871"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba861",
+     "named": [
+      "edcba870",
+      "edcba87f",
+      "edcba87e",
+      "edcba87d",
+      "edcba87c",
+      "edcba87b",
+      "edcba87a",
+      "edcba879"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba869",
+     "named": [
+      "edcba878",
+      "edcbab87",
+      "edcbab86",
+      "edcbab85",
+      "edcbab84",
+      "edcbab83",
+      "edcbab82",
+      "edcbab81"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "13345678",
+    "10345678",
+    "edcba869",
+    "edcba861",
+    "edcba859",
+    "edcba851",
+    "edcba849",
+    "edcba841",
+    "edcba839",
+    "edcba831"
+   ]
+  },
+  {
+   "name": "always nearer ones on one of 4 paths",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 4,
+   "start": [
+    "edcba987",
+    "13345678",
+    "10345678",
+    "11345678"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "13345678",
+      "10345678",
+      "11345678",
+      "edcba987"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "13345678",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "10345678",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "11345678",
+     "named": [],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba987",
+     "named": [
+      "edcba978",
+      "edcba887",
+      "edcba886",
+      "edcba885",
+      "edcba884",
+      "edcba883",
+      "edcba882",
+      "edcba881"
+     ],
+     "ask": [
+      "edcba881",
+      "edcba882",
+      "edcba883"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba881",
+     "named": [
+      "edcba880",
+      "edcba88f",
+      "edcba88e",
+      "edcba88d",
+      "edcba88c",
+      "edcba88b",
+      "edcba88a",
+      "edcba889"
+     ],
+     "ask": [
+      "edcba889"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba882",
+     "named": [
+      "edcba888",
+      "edcba897",
+      "edcba896",
+      "edcba895",
+      "edcba894",
+      "edcba893",
+      "edcba892",
+      "edcba891"
+     ],
+     "ask": [
+      "edcba891"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba883",
+     "named": [
+      "edcba890",
+      "edcba89f",
+      "edcba89e",
+      "edcba89d",
+      "edcba89c",
+      "edcba89b",
+      "edcba89a",
+      "edcba899"
+     ],
+     "ask": [
+      "edcba899"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba889",
+     "named": [
+      "edcba898",
+      "edcba8a7",
+      "edcba8a6",
+      "edcba8a5",
+      "edcba8a4",
+      "edcba8a3",
+      "edcba8a2",
+      "edcba8a1"
+     ],
+     "ask": [
+      "edcba8a1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba891",
+     "named": [
+      "edcba8a0",
+      "edcba8af",
+      "edcba8ae",
+      "edcba8ad",
+      "edcba8ac",
+      "edcba8ab",
+      "edcba8aa",
+      "edcba8a9"
+     ],
+     "ask": [
+      "edcba8a9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba899",
+     "named": [
+      "edcba8a8",
+      "edcba8b7",
+      "edcba8b6",
+      "edcba8b5",
+      "edcba8b4",
+      "edcba8b3",
+      "edcba8b2",
+      "edcba8b1"
+     ],
+     "ask": [
+      "edcba8b1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8a1",
+     "named": [
+      "edcba8b0",
+      "edcba8bf",
+      "edcba8be",
+      "edcba8bd",
+      "edcba8bc",
+      "edcba8bb",
+      "edcba8ba",
+      "edcba8b9"
+     ],
+     "ask": [
+      "edcba8b9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8a9",
+     "named": [
+      "edcba8b8",
+      "edcba8c7",
+      "edcba8c6",
+      "edcba8c5",
+      "edcba8c4",
+      "edcba8c3",
+      "edcba8c2",
+      "edcba8c1"
+     ],
+     "ask": [
+      "edcba8c1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8b1",
+     "named": [
+      "edcba8c0",
+      "edcba8cf",
+      "edcba8ce",
+      "edcba8cd",
+      "edcba8cc",
+      "edcba8cb",
+      "edcba8ca",
+      "edcba8c9"
+     ],
+     "ask": [
+      "edcba8c9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8b9",
+     "named": [
+      "edcba8c8",
+      "edcba8d7",
+      "edcba8d6",
+      "edcba8d5",
+      "edcba8d4",
+      "edcba8d3",
+      "edcba8d2",
+      "edcba8d1"
+     ],
+     "ask": [
+      "edcba8d1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8c1",
+     "named": [
+      "edcba8d0",
+      "edcba8df",
+      "edcba8de",
+      "edcba8dd",
+      "edcba8dc",
+      "edcba8db",
+      "edcba8da",
+      "edcba8d9"
+     ],
+     "ask": [
+      "edcba8d9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8c9",
+     "named": [
+      "edcba8d8",
+      "edcba8e7",
+      "edcba8e6",
+      "edcba8e5",
+      "edcba8e4",
+      "edcba8e3",
+      "edcba8e2",
+      "edcba8e1"
+     ],
+     "ask": [
+      "edcba8e1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8d1",
+     "named": [
+      "edcba8e0",
+      "edcba8ef",
+      "edcba8ee",
+      "edcba8ed",
+      "edcba8ec",
+      "edcba8eb",
+      "edcba8ea",
+      "edcba8e9"
+     ],
+     "ask": [
+      "edcba8e9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8d9",
+     "named": [
+      "edcba8e8",
+      "edcba8f7",
+      "edcba8f6",
+      "edcba8f5",
+      "edcba8f4",
+      "edcba8f3",
+      "edcba8f2",
+      "edcba8f1"
+     ],
+     "ask": [
+      "edcba8f1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8e1",
+     "named": [
+      "edcba8f0",
+      "edcba8ff",
+      "edcba8fe",
+      "edcba8fd",
+      "edcba8fc",
+      "edcba8fb",
+      "edcba8fa",
+      "edcba8f9"
+     ],
+     "ask": [
+      "edcba8f9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8e9",
+     "named": [
+      "edcba8f8",
+      "edcba807",
+      "edcba806",
+      "edcba805",
+      "edcba804",
+      "edcba803",
+      "edcba802",
+      "edcba801"
+     ],
+     "ask": [
+      "edcba801"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8f1",
+     "named": [
+      "edcba800",
+      "edcba80f",
+      "edcba80e",
+      "edcba80d",
+      "edcba80c",
+      "edcba80b",
+      "edcba80a",
+      "edcba809"
+     ],
+     "ask": [
+      "edcba809"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba8f9",
+     "named": [
+      "edcba808",
+      "edcba817",
+      "edcba816",
+      "edcba815",
+      "edcba814",
+      "edcba813",
+      "edcba812",
+      "edcba811"
+     ],
+     "ask": [
+      "edcba811"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba801",
+     "named": [
+      "edcba810",
+      "edcba81f",
+      "edcba81e",
+      "edcba81d",
+      "edcba81c",
+      "edcba81b",
+      "edcba81a",
+      "edcba819"
+     ],
+     "ask": [
+      "edcba819"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba809",
+     "named": [
+      "edcba818",
+      "edcba827",
+      "edcba826",
+      "edcba825",
+      "edcba824",
+      "edcba823",
+      "edcba822",
+      "edcba821"
+     ],
+     "ask": [
+      "edcba821"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba811",
+     "named": [
+      "edcba820",
+      "edcba82f",
+      "edcba82e",
+      "edcba82d",
+      "edcba82c",
+      "edcba82b",
+      "edcba82a",
+      "edcba829"
+     ],
+     "ask": [
+      "edcba829"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba819",
+     "named": [
+      "edcba828",
+      "edcba837",
+      "edcba836",
+      "edcba835",
+      "edcba834",
+      "edcba833",
+      "edcba832",
+      "edcba831"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba821",
+     "named": [
+      "edcba830",
+      "edcba83f",
+      "edcba83e",
+      "edcba83d",
+      "edcba83c",
+      "edcba83b",
+      "edcba83a",
+      "edcba839"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "edcba829",
+     "named": [
+      "edcba838",
+      "edcba847",
+      "edcba846",
+      "edcba845",
+      "edcba844",
+      "edcba843",
+      "edcba842",
+      "edcba841"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "13345678",
+    "10345678",
+    "11345678",
+    "edcba829",
+    "edcba821",
+    "edcba819",
+    "edcba811",
+    "edcba809",
+    "edcba801",
+    "edcba8f9",
+    "edcba8f1"
+   ]
+  },
+  {
+   "name": "answers that nobody waits for",
+   "target": "12345678",
+   "self": "9abcdef0",
+   "paths": 2,
+   "start": [
+    "12345679",
+    "1234567b"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "12345679",
+      "1234567b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "deadbeef",
+     "named": [
+      "12345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679@9",
+     "named": [
+      "1234567d"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "12345679@9",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679",
+     "named": [
+      "1234567a"
+     ],
+     "ask": [
+      "1234567a"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "12345679",
+     "named": [
+      "1234567c"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "12345679",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "1234567b",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567b",
+     "named": [
+      "12345678"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1234567a",
+     "named": [
+      "1234567b"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "12345679",
+    "1234567a"
+   ]
+  },
+  {
+   "name": "5 nodes, 0 % dead, 3 paths",
+   "target": "7eb4d853",
+   "self": "8ecb4158",
+   "paths": 3,
+   "start": [
+    "59035c22",
+    "3fcf84e3",
+    "03c55268",
+    "56396733"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "59035c22",
+      "56396733",
+      "3fcf84e3",
+      "03c55268"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "59035c22",
+     "named": [
+      "56396733",
+      "3fcf84e3",
+      "03c55268",
+      "8ecb4158"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "3fcf84e3",
+     "named": [
+      "59035c22",
+      "56396733",
+      "03c55268",
+      "8ecb4158"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "56396733",
+     "named": [
+      "59035c22",
+      "3fcf84e3",
+      "03c55268",
+      "8ecb4158"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "03c55268",
+     "named": [
+      "59035c22",
+      "56396733",
+      "3fcf84e3",
+      "8ecb4158"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "59035c22",
+    "56396733",
+    "3fcf84e3",
+    "03c55268"
+   ]
+  },
+  {
+   "name": "30 nodes, 0 % dead, 2 paths",
+   "target": "503a819f",
+   "self": "ce79586d",
+   "paths": 2,
+   "start": [
+    "a72202ee",
+    "d6ab2748",
+    "2ed8c6f5",
+    "8a780692",
+    "13507d11",
+    "180db8b2",
+    "8e9e6467",
+    "2f77e18e",
+    "c41f7048",
+    "f9d07ce8",
+    "1bf12830",
+    "f7ab611d",
+    "98507f7e",
+    "26ee7c30",
+    "5ab4c6e2",
+    "72b0ea2f",
+    "32d3c57e",
+    "d1fb00eb",
+    "c635c61f",
+    "a9509ebb"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "5ab4c6e2",
+      "72b0ea2f",
+      "13507d11",
+      "180db8b2",
+      "1bf12830",
+      "32d3c57e"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "32d3c57e",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830"
+     ],
+     "ask": [
+      "5d26b072"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "180db8b2",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "1bf12830",
+      "1f6a858c"
+     ],
+     "ask": [
+      "64f81265"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "5d26b072",
+     "named": [
+      "5ab4c6e2",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830",
+      "1f6a858c"
+     ],
+     "ask": [
+      "6fa5257e"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "6fa5257e",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "13507d11",
+      "180db8b2",
+      "1bf12830",
+      "1f6a858c"
+     ],
+     "ask": [
+      "1f6a858c"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "64f81265",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830",
+      "1f6a858c"
+     ],
+     "ask": [
+      "2ed8c6f5"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1f6a858c",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "2ed8c6f5",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "13507d11",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "180db8b2",
+      "1bf12830",
+      "1f6a858c"
+     ],
+     "ask": [
+      "26ee7c30"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "1bf12830",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1f6a858c"
+     ],
+     "ask": [
+      "2f77e18e"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "5ab4c6e2",
+     "named": [
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830",
+      "1f6a858c"
+     ],
+     "ask": [
+      "d6ab2748"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "d6ab2748",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830"
+     ],
+     "ask": [
+      "c635c61f"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "72b0ea2f",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830",
+      "1f6a858c"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "2f77e18e",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830"
+     ],
+     "ask": [
+      "f9d07ce8"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f9d07ce8",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "c635c61f",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "26ee7c30",
+     "named": [
+      "5ab4c6e2",
+      "5d26b072",
+      "72b0ea2f",
+      "64f81265",
+      "6fa5257e",
+      "13507d11",
+      "180db8b2",
+      "1bf12830"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "5ab4c6e2",
+    "5d26b072",
+    "72b0ea2f",
+    "64f81265",
+    "6fa5257e",
+    "13507d11",
+    "180db8b2",
+    "1bf12830",
+    "1f6a858c",
+    "32d3c57e",
+    "26ee7c30",
+    "2ed8c6f5",
+    "2f77e18e",
+    "d6ab2748",
+    "c635c61f",
+    "f9d07ce8"
+   ]
+  },
+  {
+   "name": "30 nodes, 20 % dead, 3 paths",
+   "target": "60319545",
+   "self": "e66493d2",
+   "paths": 3,
+   "start": [
+    "d780e7d2",
+    "5fe8d306",
+    "bf3edd8c",
+    "2affdd3d",
+    "f09b03c9",
+    "6aa44070",
+    "f16d8040",
+    "d640e83d",
+    "508367e7",
+    "571ded19",
+    "f153fdf1",
+    "0a5347d0",
+    "74eeeca2",
+    "3c5f6dbc",
+    "99659430",
+    "236fe25c",
+    "5f2b0509",
+    "7e18c4f2",
+    "ec76a983",
+    "9008e898"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "6aa44070",
+      "74eeeca2",
+      "7e18c4f2",
+      "508367e7",
+      "571ded19",
+      "5f2b0509",
+      "5fe8d306",
+      "236fe25c",
+      "2affdd3d"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "5fe8d306",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [
+      "68c6a412"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "7e18c4f2",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "4f90b886",
+      "508367e7",
+      "571ded19"
+     ],
+     "ask": [
+      "7ae3df55"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "5f2b0509",
+     "ask": [
+      "7e2fb122"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "6aa44070",
+     "named": [
+      "68c6a412",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7",
+      "571ded19"
+     ],
+     "ask": [
+      "4f90b886"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "571ded19",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [
+      "0a5347d0"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "508367e7",
+     "ask": [
+      "3c5f6dbc"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "74eeeca2",
+     "ask": [
+      "f16d8040"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "236fe25c",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [
+      "d780e7d2"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f16d8040",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [
+      "99659430"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "2affdd3d",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [
+      "ec76a983"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "3c5f6dbc",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [
+      "f09b03c9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "0a5347d0",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f09b03c9",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [
+      "d640e83d"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "7e2fb122",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7",
+      "571ded19"
+     ],
+     "ask": [
+      "f153fdf1"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "99659430",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f153fdf1",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [
+      "bf3edd8c"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "bf3edd8c",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "68c6a412",
+     "named": [
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7",
+      "571ded19"
+     ],
+     "ask": [
+      "9008e898"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "7ae3df55",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "9008e898",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "4f90b886",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "d640e83d",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "d780e7d2",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ec76a983",
+     "named": [
+      "68c6a412",
+      "6aa44070",
+      "74eeeca2",
+      "7ae3df55",
+      "7e2fb122",
+      "7e18c4f2",
+      "4f90b886",
+      "508367e7"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "68c6a412",
+    "6aa44070",
+    "7e2fb122",
+    "7e18c4f2",
+    "571ded19",
+    "5fe8d306",
+    "236fe25c",
+    "2affdd3d",
+    "3c5f6dbc",
+    "0a5347d0",
+    "ec76a983",
+    "f09b03c9",
+    "f16d8040",
+    "f153fdf1",
+    "d640e83d",
+    "d780e7d2",
+    "bf3edd8c"
+   ]
+  },
+  {
+   "name": "300 nodes, 0 % dead, 3 paths",
+   "target": "f2d40805",
+   "self": "c0de8276",
+   "paths": 3,
+   "start": [
+    "26b8c246",
+    "5713c73e",
+    "7a92f530",
+    "30edd482",
+    "99432ef4",
+    "89db5a65",
+    "b7d12463",
+    "9e184421",
+    "34dfb656",
+    "c550f55a",
+    "0b616eaa",
+    "33a6aaaa",
+    "190f0904",
+    "d3a84f1c",
+    "62f98247",
+    "c97239ec",
+    "201bf04e",
+    "4b8cc236",
+    "9038bef2",
+    "c8a70aa5"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "d3a84f1c",
+      "c550f55a",
+      "c8a70aa5",
+      "c97239ec",
+      "b7d12463",
+      "9038bef2",
+      "99432ef4",
+      "9e184421",
+      "89db5a65"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "9e184421",
+     "named": [
+      "fd7cf7b1",
+      "ec4bfd37",
+      "d0486834",
+      "d85c00ff",
+      "d8708915",
+      "c2ab7259",
+      "b0edc8eb",
+      "baa4a252"
+     ],
+     "ask": [
+      "fd7cf7b1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "9038bef2",
+     "named": [
+      "f0d53c01",
+      "fd7cf7b1",
+      "eb9f7139",
+      "d43f53fd",
+      "d8b5e29d",
+      "dce34e55",
+      "c2ab7259",
+      "c2742a91"
+     ],
+     "ask": [
+      "f0d53c01"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "99432ef4",
+     "named": [
+      "f0165427",
+      "fa64d28a",
+      "fe0352fc",
+      "e2686be9",
+      "ea9ed288",
+      "e96dc5a7",
+      "ec394e8c",
+      "d4b60e23"
+     ],
+     "ask": [
+      "f0165427"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "c550f55a",
+     "named": [
+      "f3db930b",
+      "f0d53c01",
+      "fa64d28a",
+      "f8220502",
+      "e0ba6b7a",
+      "ec4bfd37",
+      "d230e35d",
+      "d0c41d3d"
+     ],
+     "ask": [
+      "f3db930b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "c97239ec",
+     "named": [
+      "f3db930b",
+      "f0165427",
+      "f7c1a40e",
+      "f8220502",
+      "e0ba6b7a",
+      "eb9f7139",
+      "ee6f903b",
+      "ec4bfd37"
+     ],
+     "ask": [
+      "f7c1a40e"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f3db930b",
+     "named": [
+      "f0d53c01",
+      "f0165427",
+      "f0316b6b",
+      "f18b851a",
+      "f7c1a40e",
+      "f7e4b4d3",
+      "f7901429",
+      "f490b1db"
+     ],
+     "ask": [
+      "f0316b6b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f0316b6b",
+     "named": [
+      "f3db930b",
+      "f0d53c01",
+      "f0165427",
+      "f18b851a",
+      "f7c1a40e",
+      "f7e4b4d3",
+      "f7901429",
+      "f490b1db"
+     ],
+     "ask": [
+      "f18b851a"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f7c1a40e",
+     "named": [
+      "f3db930b",
+      "f0d53c01",
+      "f0165427",
+      "f0316b6b",
+      "f18b851a",
+      "f7e4b4d3",
+      "f7901429",
+      "f490b1db"
+     ],
+     "ask": [
+      "f7e4b4d3"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "d3a84f1c",
+     "named": [
+      "f0d53c01",
+      "f0316b6b",
+      "f490b1db",
+      "f9d15e5a",
+      "ff33a4eb",
+      "e2686be9",
+      "d2515126",
+      "d230e35d"
+     ],
+     "ask": [
+      "f7901429"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "b7d12463",
+     "named": [
+      "ff33a4eb",
+      "e5b89d17",
+      "e96dc5a7",
+      "ec4bfd37",
+      "ec394e8c",
+      "d2515126",
+      "d8b5e29d",
+      "c2ab7259"
+     ],
+     "ask": [
+      "f490b1db"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "c8a70aa5",
+     "named": [
+      "f0316b6b",
+      "f490b1db",
+      "f9d15e5a",
+      "fd806ea0",
+      "ebe0d7a1",
+      "ec4bfd37",
+      "d0c41d3d",
+      "c2ab7259"
+     ],
+     "ask": [
+      "f9d15e5a"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f0d53c01",
+     "named": [
+      "f3db930b",
+      "f0165427",
+      "f0316b6b",
+      "f18b851a",
+      "f7c1a40e",
+      "f7e4b4d3",
+      "f7901429",
+      "f490b1db"
+     ],
+     "ask": [
+      "fd806ea0"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f18b851a",
+     "named": [
+      "f3db930b",
+      "f0d53c01",
+      "f0165427",
+      "f0316b6b",
+      "f7c1a40e",
+      "f7e4b4d3",
+      "f7901429",
+      "f490b1db"
+     ],
+     "ask": [
+      "fa64d28a"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f7e4b4d3",
+     "named": [
+      "f3db930b",
+      "f0d53c01",
+      "f0165427",
+      "f0316b6b",
+      "f18b851a",
+      "f7c1a40e",
+      "f7901429",
+      "f490b1db"
+     ],
+     "ask": [
+      "f8220502"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f8220502",
+     "named": [
+      "f0316b6b",
+      "f7901429",
+      "fa64d28a",
+      "f9d15e5a",
+      "fe0352fc",
+      "ff36dfcf",
+      "ff33a4eb",
+      "fd806ea0"
+     ],
+     "ask": [
+      "fe0352fc"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f490b1db",
+     "named": [
+      "f3db930b",
+      "f0d53c01",
+      "f0165427",
+      "f0316b6b",
+      "f18b851a",
+      "f7c1a40e",
+      "f7e4b4d3",
+      "f7901429"
+     ],
+     "ask": [
+      "ff33a4eb"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f9d15e5a",
+     "named": [
+      "f18b851a",
+      "fa64d28a",
+      "f8220502",
+      "fe0352fc",
+      "ff36dfcf",
+      "ff33a4eb",
+      "fd806ea0",
+      "fd7cf7b1"
+     ],
+     "ask": [
+      "ff36dfcf"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "fe0352fc",
+     "named": [
+      "f7901429",
+      "fa64d28a",
+      "f8220502",
+      "f9d15e5a",
+      "ff36dfcf",
+      "ff33a4eb",
+      "fd806ea0",
+      "fd7cf7b1"
+     ],
+     "ask": [
+      "e2686be9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "fd7cf7b1",
+     "named": [
+      "f7c1a40e",
+      "f490b1db",
+      "fa64d28a",
+      "f8220502",
+      "f9d15e5a",
+      "fe0352fc",
+      "ff36dfcf",
+      "ff33a4eb"
+     ],
+     "ask": [
+      "e0ba6b7a"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f0165427",
+     "named": [
+      "f3db930b",
+      "f0d53c01",
+      "f0316b6b",
+      "f18b851a",
+      "f7c1a40e",
+      "f7e4b4d3",
+      "f7901429",
+      "f490b1db"
+     ],
+     "ask": [
+      "ea9ed288"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "f7901429",
+     "named": [
+      "f3db930b",
+      "f0d53c01",
+      "f0165427",
+      "f0316b6b",
+      "f18b851a",
+      "f7c1a40e",
+      "f7e4b4d3",
+      "f490b1db"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ff33a4eb",
+     "named": [
+      "f7901429",
+      "fa64d28a",
+      "f8220502",
+      "f9d15e5a",
+      "fe0352fc",
+      "ff36dfcf",
+      "fd806ea0",
+      "fd7cf7b1"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "e0ba6b7a",
+     "named": [
+      "f3db930b",
+      "f7c1a40e",
+      "fa64d28a",
+      "e2686be9",
+      "e0193b8d",
+      "e6f4ed82",
+      "e6148b84",
+      "e5b89d17"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "fa64d28a",
+     "named": [
+      "f3db930b",
+      "f18b851a",
+      "f490b1db",
+      "f8220502",
+      "f9d15e5a",
+      "fe0352fc",
+      "ff36dfcf",
+      "ff33a4eb"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ff36dfcf",
+     "named": [
+      "f7e4b4d3",
+      "f7901429",
+      "fa64d28a",
+      "f8220502",
+      "f9d15e5a",
+      "fe0352fc",
+      "ff33a4eb",
+      "fd806ea0"
+     ],
+     "ask": [
+      "ebe0d7a1"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "fd806ea0",
+     "named": [
+      "f18b851a",
+      "f7c1a40e",
+      "f490b1db",
+      "fa64d28a",
+      "f8220502",
+      "f9d15e5a",
+      "fe0352fc",
+      "ff36dfcf"
+     ],
+     "ask": [
+      "eb9f7139"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "eb9f7139",
+     "named": [
+      "f490b1db",
+      "e2686be9",
+      "e5b89d17",
+      "ea9ed288",
+      "ebc96744",
+      "ebe0d7a1",
+      "e8ae6c64",
+      "e8155982"
+     ],
+     "ask": [
+      "e5b89d17"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "89db5a65",
+     "named": [
+      "fe0352fc",
+      "e5b89d17",
+      "e8155982",
+      "e95df522",
+      "dce34e55",
+      "c2742a91",
+      "cd581790",
+      "b7d12463"
+     ],
+     "ask": [
+      "ebc96744"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "e2686be9",
+     "named": [
+      "f3db930b",
+      "f0165427",
+      "f8220502",
+      "e0ba6b7a",
+      "e0193b8d",
+      "e6f4ed82",
+      "e6148b84",
+      "e5b89d17"
+     ],
+     "ask": [
+      "e0193b8d"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ea9ed288",
+     "named": [
+      "f18b851a",
+      "f490b1db",
+      "ff36dfcf",
+      "e6f4ed82",
+      "ebc96744",
+      "ebe0d7a1",
+      "eb9f7139",
+      "e8ae6c64"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ebe0d7a1",
+     "named": [
+      "f0d53c01",
+      "f490b1db",
+      "f9d15e5a",
+      "ff33a4eb",
+      "ea9ed288",
+      "ebc96744",
+      "eb9f7139",
+      "e8ae6c64"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "e0193b8d",
+     "named": [
+      "ff33a4eb",
+      "e2686be9",
+      "e0ba6b7a",
+      "e6f4ed82",
+      "e6148b84",
+      "e5b89d17",
+      "ebc96744",
+      "e8ae6c64"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "e5b89d17",
+     "named": [
+      "e2686be9",
+      "e0ba6b7a",
+      "e0193b8d",
+      "e6f4ed82",
+      "e6148b84",
+      "eb9f7139",
+      "e8ae6c64",
+      "e81d2421"
+     ],
+     "ask": [
+      "e6f4ed82",
+      "e6148b84"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "e6f4ed82",
+     "named": [
+      "f18b851a",
+      "e2686be9",
+      "e0ba6b7a",
+      "e0193b8d",
+      "e6148b84",
+      "e5b89d17",
+      "e95df522",
+      "ee6f903b"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ebc96744",
+     "named": [
+      "f490b1db",
+      "ea9ed288",
+      "ebe0d7a1",
+      "eb9f7139",
+      "e8ae6c64",
+      "e8155982",
+      "e81d2421",
+      "e95df522"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "e6148b84",
+     "named": [
+      "f8220502",
+      "fd806ea0",
+      "e2686be9",
+      "e0ba6b7a",
+      "e0193b8d",
+      "e6f4ed82",
+      "e5b89d17",
+      "ee6f903b"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "f3db930b",
+    "f0d53c01",
+    "f0165427",
+    "f0316b6b",
+    "f18b851a",
+    "f7c1a40e",
+    "f7e4b4d3",
+    "f7901429",
+    "f490b1db",
+    "fa64d28a",
+    "f8220502",
+    "f9d15e5a",
+    "fe0352fc",
+    "ff36dfcf",
+    "ff33a4eb",
+    "fd806ea0",
+    "fd7cf7b1",
+    "e2686be9",
+    "e0ba6b7a",
+    "e0193b8d",
+    "e6f4ed82",
+    "e6148b84",
+    "e5b89d17",
+    "ebc96744"
+   ]
+  },
+  {
+   "name": "300 nodes, 30 % dead, 4 paths",
+   "target": "751315e4",
+   "self": "75ce3e4e",
+   "paths": 4,
+   "start": [
+    "f2cf0e3f",
+    "aecae4db",
+    "0af642f9",
+    "d3d9fd26",
+    "990b7239",
+    "c097627c",
+    "29b96f6c",
+    "ef36e749",
+    "58243b65",
+    "882cbc35",
+    "5779d7c4",
+    "8a572955",
+    "429ed16d",
+    "08b87979",
+    "6d972ae4",
+    "275fbdaf",
+    "c4198615",
+    "93c1db6b",
+    "5d356b37",
+    "fc8c644e"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "6d972ae4",
+      "5779d7c4",
+      "5d356b37",
+      "58243b65",
+      "429ed16d",
+      "275fbdaf",
+      "29b96f6c",
+      "08b87979",
+      "0af642f9",
+      "f2cf0e3f",
+      "fc8c644e",
+      "ef36e749"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "5d356b37",
+     "ask": [
+      "c097627c"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "275fbdaf",
+     "ask": [
+      "c4198615"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "c4198615",
+     "named": [
+      "7ffec55d",
+      "7bdf14dd",
+      "62f1bcb4",
+      "68db1060",
+      "5779d7c4",
+      "5ecddd4f",
+      "589bbb74",
+      "4486c9a3"
+     ],
+     "ask": [
+      "7ffec55d"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "29b96f6c",
+     "ask": [
+      "882cbc35"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "fc8c644e",
+     "named": [
+      "75ce3e4e",
+      "76651d69",
+      "72e952c1",
+      "7aaf53e9",
+      "5d1298ef",
+      "5ecddd4f",
+      "596efad7",
+      "451e1f22"
+     ],
+     "ask": [
+      "76651d69"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "76651d69",
+     "named": [
+      "75ce3e4e",
+      "7127891e",
+      "706f812f",
+      "70ce6270",
+      "73e2029b",
+      "723d63f8",
+      "72e952c1",
+      "7ffec55d"
+     ],
+     "ask": [
+      "7127891e"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "6d972ae4",
+     "named": [
+      "7bdf14dd",
+      "669619a6",
+      "63e31f57",
+      "6db24612",
+      "6df9ec4d",
+      "6f63f7ef",
+      "6e4f3937",
+      "6ed1cb13"
+     ],
+     "ask": [
+      "7bdf14dd"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "c097627c",
+     "ask": [
+      "706f812f"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "7bdf14dd",
+     "ask": [
+      "669619a6"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "669619a6",
+     "named": [
+      "70ce6270",
+      "7bdf14dd",
+      "63e31f57",
+      "62f1bcb4",
+      "62e7afb5",
+      "6d972ae4",
+      "6db24612",
+      "6df9ec4d"
+     ],
+     "ask": [
+      "70ce6270"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "58243b65",
+     "named": [
+      "706f812f",
+      "63e31f57",
+      "6db24612",
+      "5779d7c4",
+      "57c6ffff",
+      "53ee193c",
+      "5c656eb9",
+      "5c880c12"
+     ],
+     "ask": [
+      "63e31f57"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "ef36e749",
+     "ask": [
+      "6db24612"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "5779d7c4",
+     "ask": [
+      "62f1bcb4"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "08b87979",
+     "named": [
+      "72e952c1",
+      "6db24612",
+      "6f63f7ef",
+      "6ed1cb13",
+      "54737152",
+      "5779d7c4",
+      "58ad88d6",
+      "5ad989a4"
+     ],
+     "ask": [
+      "72e952c1"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "f2cf0e3f",
+     "ask": [
+      "68db1060"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "7ffec55d",
+     "named": [
+      "75ce3e4e",
+      "76651d69",
+      "72e952c1",
+      "7d5ecf7f",
+      "79325fd9",
+      "7bdf14dd",
+      "7bcccb15",
+      "7a724cdf"
+     ],
+     "ask": [
+      "7d5ecf7f"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "882cbc35",
+     "ask": [
+      "73e2029b"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "7d5ecf7f",
+     "ask": [
+      "79325fd9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "68db1060",
+     "named": [
+      "7ffec55d",
+      "669619a6",
+      "62f1bcb4",
+      "62e7afb5",
+      "6d972ae4",
+      "6db24612",
+      "6df9ec4d",
+      "6f63f7ef"
+     ],
+     "ask": [
+      "7bcccb15"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "70ce6270",
+     "named": [
+      "75ce3e4e",
+      "76651d69",
+      "7127891e",
+      "706f812f",
+      "73e2029b",
+      "723d63f8",
+      "72e952c1",
+      "79325fd9"
+     ],
+     "ask": [
+      "723d63f8"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "429ed16d",
+     "ask": [
+      "62e7afb5"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "723d63f8",
+     "named": [
+      "75ce3e4e",
+      "76651d69",
+      "7127891e",
+      "706f812f",
+      "70ce6270",
+      "73e2029b",
+      "72e952c1",
+      "7a724cdf"
+     ],
+     "ask": [
+      "7a724cdf"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "79325fd9",
+     "named": [
+      "7127891e",
+      "706f812f",
+      "723d63f8",
+      "7d5ecf7f",
+      "7ffec55d",
+      "7bdf14dd",
+      "7bcccb15",
+      "7a724cdf"
+     ],
+     "ask": [
+      "6df9ec4d"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "7a724cdf",
+     "ask": [
+      "6f63f7ef"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "73e2029b",
+     "ask": [
+      "7aaf53e9"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "7127891e",
+     "ask": [
+      "5d1298ef"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "6df9ec4d",
+     "ask": [
+      "5ecddd4f"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "6f63f7ef",
+     "named": [
+      "7bdf14dd",
+      "669619a6",
+      "63e31f57",
+      "6d972ae4",
+      "6db24612",
+      "6df9ec4d",
+      "6e4f3937",
+      "6ed1cb13"
+     ],
+     "ask": [
+      "6e4f3937"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "7aaf53e9",
+     "ask": [
+      "596efad7"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "5ecddd4f",
+     "named": [
+      "70ce6270",
+      "73e2029b",
+      "669619a6",
+      "62f1bcb4",
+      "6d972ae4",
+      "54737152",
+      "5d1298ef",
+      "5d356b37"
+     ],
+     "ask": [
+      "54737152"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "72e952c1",
+     "ask": [
+      "6ed1cb13"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "5d1298ef",
+     "named": [
+      "72e952c1",
+      "7a724cdf",
+      "62f1bcb4",
+      "6f63f7ef",
+      "5d356b37",
+      "5c656eb9",
+      "5c880c12",
+      "5ccb740b"
+     ],
+     "ask": [
+      "5c656eb9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "6db24612",
+     "named": [
+      "70ce6270",
+      "7d5ecf7f",
+      "79325fd9",
+      "669619a6",
+      "63e31f57",
+      "6d972ae4",
+      "6df9ec4d",
+      "6f63f7ef"
+     ],
+     "ask": [
+      "57c6ffff"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "54737152",
+     "named": [
+      "7127891e",
+      "555c0f14",
+      "54bdcdbf",
+      "5779d7c4",
+      "57c6ffff",
+      "53ee193c",
+      "525fd870",
+      "52717ee6"
+     ],
+     "ask": [
+      "555c0f14"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "5c656eb9",
+     "ask": [
+      "5c880c12"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "0af642f9",
+     "named": [
+      "76651d69",
+      "73e2029b",
+      "7d5ecf7f",
+      "7ffec55d",
+      "7bcccb15",
+      "5d1298ef",
+      "5ccb740b",
+      "5f6ae21b"
+     ],
+     "ask": [
+      "5ccb740b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "596efad7",
+     "named": [
+      "75ce3e4e",
+      "72e952c1",
+      "7bdf14dd",
+      "6f63f7ef",
+      "538a89a9",
+      "5d1298ef",
+      "5d356b37",
+      "5c656eb9"
+     ],
+     "ask": [
+      "538a89a9"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "6e4f3937",
+     "named": [
+      "79325fd9",
+      "669619a6",
+      "62e7afb5",
+      "6d972ae4",
+      "6db24612",
+      "6df9ec4d",
+      "6f63f7ef",
+      "6ed1cb13"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "62f1bcb4",
+     "named": [
+      "706f812f",
+      "79325fd9",
+      "7bdf14dd",
+      "669619a6",
+      "63e31f57",
+      "62e7afb5",
+      "6df9ec4d",
+      "6f63f7ef"
+     ],
+     "ask": [
+      "54bdcdbf"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "6ed1cb13",
+     "named": [
+      "7127891e",
+      "669619a6",
+      "62f1bcb4",
+      "6d972ae4",
+      "6db24612",
+      "6df9ec4d",
+      "6f63f7ef",
+      "6e4f3937"
+     ],
+     "ask": [
+      "53ee193c"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "62e7afb5",
+     "named": [
+      "669619a6",
+      "63e31f57",
+      "62f1bcb4",
+      "6df9ec4d",
+      "6f63f7ef",
+      "6e4f3937",
+      "6ed1cb13",
+      "68db1060"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "555c0f14",
+     "named": [
+      "63e31f57",
+      "6d972ae4",
+      "6f63f7ef",
+      "6e4f3937",
+      "54737152",
+      "54bdcdbf",
+      "5779d7c4",
+      "57c6ffff"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "54bdcdbf",
+     "ask": [
+      "525fd870"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "53ee193c",
+     "named": [
+      "72e952c1",
+      "555c0f14",
+      "54737152",
+      "54bdcdbf",
+      "5779d7c4",
+      "57c6ffff",
+      "538a89a9",
+      "525fd870"
+     ],
+     "ask": [
+      "58ad88d6"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "57c6ffff",
+     "named": [
+      "706f812f",
+      "7bdf14dd",
+      "669619a6",
+      "62f1bcb4",
+      "555c0f14",
+      "54737152",
+      "54bdcdbf",
+      "5779d7c4"
+     ],
+     "ask": [
+      "5ad989a4"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "5c880c12",
+     "named": [
+      "75ce3e4e",
+      "7bdf14dd",
+      "54737152",
+      "5d1298ef",
+      "5d356b37",
+      "5c656eb9",
+      "5ccb740b",
+      "5f6ae21b"
+     ],
+     "ask": [
+      "5f6ae21b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "525fd870",
+     "named": [
+      "75ce3e4e",
+      "7bdf14dd",
+      "6f63f7ef",
+      "6e4f3937",
+      "6ed1cb13",
+      "54737152",
+      "54bdcdbf",
+      "5779d7c4"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "58ad88d6",
+     "named": [
+      "7ffec55d",
+      "7a724cdf",
+      "7aaf53e9",
+      "54bdcdbf",
+      "5d1298ef",
+      "5c656eb9",
+      "5c880c12",
+      "5ccb740b"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "5ccb740b",
+     "named": [
+      "7127891e",
+      "54bdcdbf",
+      "5d1298ef",
+      "5d356b37",
+      "5c656eb9",
+      "5c880c12",
+      "5f6ae21b",
+      "5e641407"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "5ad989a4",
+     "named": [
+      "7d5ecf7f",
+      "79325fd9",
+      "7bcccb15",
+      "62f1bcb4",
+      "68db1060",
+      "54bdcdbf",
+      "5c880c12",
+      "5f6ae21b"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "7bcccb15",
+     "named": [
+      "75ce3e4e",
+      "73e2029b",
+      "72e952c1",
+      "7d5ecf7f",
+      "7ffec55d",
+      "79325fd9",
+      "7bdf14dd",
+      "7a724cdf"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "63e31f57",
+     "named": [
+      "72e952c1",
+      "669619a6",
+      "62f1bcb4",
+      "62e7afb5",
+      "6df9ec4d",
+      "6f63f7ef",
+      "6e4f3937",
+      "6ed1cb13"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "5f6ae21b",
+     "named": [
+      "706f812f",
+      "5d1298ef",
+      "5d356b37",
+      "5c656eb9",
+      "5c880c12",
+      "5ccb740b",
+      "5e641407",
+      "5e9cb757"
+     ],
+     "ask": [
+      "5e641407"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "538a89a9",
+     "named": [
+      "75ce3e4e",
+      "7bcccb15",
+      "7a724cdf",
+      "6d972ae4",
+      "6f63f7ef",
+      "555c0f14",
+      "54737152",
+      "54bdcdbf"
+     ],
+     "ask": [
+      "5e9cb757"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "5e9cb757",
+     "named": [
+      "76651d69",
+      "7ffec55d",
+      "6d972ae4",
+      "6ed1cb13",
+      "57c6ffff",
+      "5d1298ef",
+      "5d356b37",
+      "5c656eb9"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "706f812f",
+     "named": [
+      "75ce3e4e",
+      "76651d69",
+      "7127891e",
+      "70ce6270",
+      "73e2029b",
+      "723d63f8",
+      "72e952c1",
+      "79325fd9"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "5e641407",
+     "named": [
+      "73e2029b",
+      "63e31f57",
+      "6e4f3937",
+      "5779d7c4",
+      "52717ee6",
+      "5d1298ef",
+      "5d356b37",
+      "5c656eb9"
+     ],
+     "ask": [
+      "52717ee6"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "52717ee6",
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "76651d69",
+    "706f812f",
+    "70ce6270",
+    "723d63f8",
+    "7ffec55d",
+    "79325fd9",
+    "7bcccb15",
+    "669619a6",
+    "63e31f57",
+    "62f1bcb4",
+    "62e7afb5",
+    "6d972ae4",
+    "6db24612",
+    "6f63f7ef",
+    "6e4f3937",
+    "6ed1cb13",
+    "68db1060",
+    "555c0f14",
+    "54737152",
+    "57c6ffff",
+    "538a89a9",
+    "53ee193c",
+    "525fd870",
+    "5d1298ef",
+    "5c880c12",
+    "5ccb740b",
+    "5f6ae21b",
+    "5e641407",
+    "5e9cb757",
+    "58243b65",
+    "58ad88d6",
+    "5ad989a4"
+   ]
+  },
+  {
+   "name": "1000 nodes, 10 % dead, 3 paths",
+   "target": "aa81a181",
+   "self": "14861647",
+   "paths": 3,
+   "start": [
+    "edeadb55",
+    "be81bcab",
+    "3996c785",
+    "6b32b631",
+    "af2b977d",
+    "20e0d484",
+    "c953345b",
+    "ed7dd919",
+    "d7fb33c1",
+    "fd27fc21",
+    "b1591839",
+    "5bad85e6",
+    "c0b9af36",
+    "da63392e",
+    "17039042",
+    "2d97b096",
+    "d992a4ce",
+    "225743bd",
+    "fb9bc54e",
+    "790f5717"
+   ],
+   "steps": [
+    {
+     "event": "start",
+     "ask": [
+      "af2b977d",
+      "be81bcab",
+      "b1591839",
+      "edeadb55",
+      "ed7dd919",
+      "fb9bc54e",
+      "fd27fc21",
+      "c953345b",
+      "c0b9af36"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "af2b977d",
+     "named": [
+      "a85e7068",
+      "aec78b0e",
+      "af89834b",
+      "afacba41",
+      "afb22d42",
+      "af383bb6",
+      "af65db39",
+      "ad37dab1"
+     ],
+     "ask": [
+      "a85e7068"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "fb9bc54e",
+     "named": [
+      "ab9974c5",
+      "a8928831",
+      "b377c46c",
+      "87f7a523",
+      "85a1b7e6",
+      "9eb228c9",
+      "9e2bc3c7",
+      "932caf86"
+     ],
+     "ask": [
+      "ab9974c5"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "a85e7068",
+     "named": [
+      "aa043225",
+      "aa1c5bce",
+      "ab9974c5",
+      "ab0b9823",
+      "a8928831",
+      "a9af294d",
+      "a9c86446",
+      "a92eeb51"
+     ],
+     "ask": [
+      "aa043225"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "c953345b",
+     "named": [
+      "aa043225",
+      "bb9f675c",
+      "b7c78108",
+      "8bce2409",
+      "814a1a66",
+      "9a6930a2",
+      "9fa7e72f",
+      "93e525f1"
+     ],
+     "ask": [
+      "bb9f675c"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "b1591839",
+     "named": [
+      "ab936d4b",
+      "a85e7068",
+      "a9af294d",
+      "ac3c4005",
+      "a5c2122b",
+      "b353f61e",
+      "b377c46c",
+      "b0a71325"
+     ],
+     "ask": [
+      "ab936d4b"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "aa043225",
+     "ask": [
+      "aa1c5bce"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "bb9f675c",
+     "named": [
+      "afb22d42",
+      "ac47fcb0",
+      "baa3822a",
+      "ba3b0c15",
+      "bbca3810",
+      "bb2ed8eb",
+      "bb3cd333",
+      "b999d09f"
+     ],
+     "ask": [
+      "afb22d42"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "aa1c5bce",
+     "named": [
+      "aa043225",
+      "ab936d4b",
+      "ab9974c5",
+      "abba0415",
+      "ab0b9823",
+      "a8928831",
+      "a85e7068",
+      "a92eeb51"
+     ],
+     "ask": [
+      "abba0415"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "be81bcab",
+     "named": [
+      "ac9c2be6",
+      "be98b9fa",
+      "bedc6777",
+      "beec699c",
+      "be0f6914",
+      "be2f0f95",
+      "bcaf32ac",
+      "bcbd585d"
+     ],
+     "ask": [
+      "ac9c2be6"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "abba0415",
+     "named": [
+      "aa043225",
+      "aa1c5bce",
+      "ab936d4b",
+      "ab9974c5",
+      "ab0b9823",
+      "a9af294d",
+      "a9c86446",
+      "a92eeb51"
+     ],
+     "ask": [
+      "ab0b9823"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ab9974c5",
+     "named": [
+      "aa043225",
+      "aa1c5bce",
+      "ab936d4b",
+      "abba0415",
+      "ab0b9823",
+      "a9af294d",
+      "a9c86446",
+      "a92eeb51"
+     ],
+     "ask": [
+      "a8928831"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ab936d4b",
+     "named": [
+      "aa043225",
+      "aa1c5bce",
+      "ab9974c5",
+      "abba0415",
+      "ab0b9823",
+      "a9af294d",
+      "a9c86446",
+      "a92eeb51"
+     ],
+     "ask": [
+      "a9af294d"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "fd27fc21",
+     "ask": [
+      "a9c86446"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "a8928831",
+     "named": [
+      "aa043225",
+      "aa1c5bce",
+      "ab936d4b",
+      "ab9974c5",
+      "a85e7068",
+      "a9af294d",
+      "a9c86446",
+      "a92eeb51"
+     ],
+     "ask": [
+      "a92eeb51"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ac9c2be6",
+     "named": [
+      "aa1c5bce",
+      "ace47007",
+      "ac354b0c",
+      "ac36672d",
+      "ac391fac",
+      "ac3c4005",
+      "ac47fcb0",
+      "ac48ff81"
+     ],
+     "ask": [
+      "ace47007"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "c0b9af36",
+     "named": [
+      "bcbd585d",
+      "b3842a0a",
+      "b1591839",
+      "b655936d",
+      "b4b8af2f",
+      "829555ab",
+      "9d73761c",
+      "932caf86"
+     ],
+     "ask": [
+      "ac3c4005"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "afb22d42",
+     "named": [
+      "a8928831",
+      "aec78b0e",
+      "af89834b",
+      "afacba41",
+      "af2b977d",
+      "af383bb6",
+      "af65db39",
+      "adb8f22a"
+     ],
+     "ask": [
+      "aec78b0e"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "a9c86446",
+     "named": [
+      "ab936d4b",
+      "ab9974c5",
+      "abba0415",
+      "ab0b9823",
+      "a8928831",
+      "a85e7068",
+      "a9af294d",
+      "a92eeb51"
+     ],
+     "ask": [
+      "af89834b"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ab0b9823",
+     "named": [
+      "aa043225",
+      "aa1c5bce",
+      "ab936d4b",
+      "ab9974c5",
+      "abba0415",
+      "a9af294d",
+      "a9c86446",
+      "a92eeb51"
+     ],
+     "ask": [
+      "afacba41"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "a9af294d",
+     "named": [
+      "ab936d4b",
+      "ab9974c5",
+      "abba0415",
+      "ab0b9823",
+      "a8928831",
+      "a85e7068",
+      "a9c86446",
+      "a92eeb51"
+     ],
+     "ask": [
+      "a5c2122b"
+     ],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "aec78b0e",
+     "ask": [
+      "af383bb6"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ace47007",
+     "named": [
+      "ac9c2be6",
+      "ac354b0c",
+      "ac36672d",
+      "ac391fac",
+      "ac3c4005",
+      "ac47fcb0",
+      "ac48ff81",
+      "ac481e6b"
+     ],
+     "ask": [
+      "af65db39"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ed7dd919",
+     "named": [
+      "a3134ab0",
+      "bb2ed8eb",
+      "be81bcab",
+      "bc45cc06",
+      "bdc0a8ff",
+      "b353f61e",
+      "b41ac31a",
+      "81f887c4"
+     ],
+     "ask": [
+      "ac354b0c"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "af65db39",
+     "named": [
+      "aec78b0e",
+      "af89834b",
+      "afacba41",
+      "afb22d42",
+      "af2b977d",
+      "af383bb6",
+      "ad37dab1",
+      "ad50818a"
+     ],
+     "ask": [
+      "ac36672d"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "af89834b",
+     "named": [
+      "a9af294d",
+      "aec78b0e",
+      "afacba41",
+      "afb22d42",
+      "af2b977d",
+      "af383bb6",
+      "af65db39",
+      "adb8f22a"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "edeadb55",
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "failed",
+     "id": "a5c2122b",
+     "ask": [
+      "bcbd585d"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "af383bb6",
+     "named": [
+      "aec78b0e",
+      "af89834b",
+      "afacba41",
+      "afb22d42",
+      "af2b977d",
+      "af65db39",
+      "ad37dab1",
+      "ad50818a"
+     ],
+     "ask": [
+      "ac391fac"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "a92eeb51",
+     "named": [
+      "ab936d4b",
+      "ab9974c5",
+      "abba0415",
+      "ab0b9823",
+      "a8928831",
+      "a85e7068",
+      "a9af294d",
+      "a9c86446"
+     ],
+     "ask": [
+      "b3842a0a"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "bcbd585d",
+     "named": [
+      "ac48ff81",
+      "bcaf32ac",
+      "bcdeb107",
+      "bc03a082",
+      "bc0a6a5b",
+      "bc45cc06",
+      "bdaf5faa",
+      "bdc0a8ff"
+     ],
+     "ask": [
+      "ac48ff81"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ac36672d",
+     "named": [
+      "aa043225",
+      "a8928831",
+      "ac9c2be6",
+      "ace47007",
+      "ac354b0c",
+      "ac391fac",
+      "ac3c4005",
+      "ac47fcb0"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ac3c4005",
+     "named": [
+      "afb22d42",
+      "ac9c2be6",
+      "ace47007",
+      "ac354b0c",
+      "ac36672d",
+      "ac391fac",
+      "ac47fcb0",
+      "ac48ff81"
+     ],
+     "ask": [
+      "ac47fcb0"
+     ],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ac391fac",
+     "named": [
+      "ac9c2be6",
+      "ace47007",
+      "ac354b0c",
+      "ac36672d",
+      "ac3c4005",
+      "ac47fcb0",
+      "ac48ff81",
+      "ac481e6b"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ac47fcb0",
+     "named": [
+      "a9c86446",
+      "afacba41",
+      "ac9c2be6",
+      "ace47007",
+      "ac354b0c",
+      "ac36672d",
+      "ac391fac",
+      "ac3c4005"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ac48ff81",
+     "named": [
+      "ac9c2be6",
+      "ace47007",
+      "ac354b0c",
+      "ac36672d",
+      "ac391fac",
+      "ac3c4005",
+      "ac47fcb0",
+      "ac481e6b"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "afacba41",
+     "named": [
+      "ab9974c5",
+      "aec78b0e",
+      "af89834b",
+      "afb22d42",
+      "af2b977d",
+      "af383bb6",
+      "af65db39",
+      "adb8f22a"
+     ],
+     "ask": [],
+     "done": false
+    },
+    {
+     "event": "answered",
+     "id": "ac354b0c",
+     "named": [
+      "af65db39",
+      "ac9c2be6",
+      "ace47007",
+      "ac36672d",
+      "ac391fac",
+      "ac3c4005",
+      "ac47fcb0",
+      "ac48ff81"
+     ],
+     "ask": [],
+     "done": true
+    }
+   ],
+   "found": [
+    "aa1c5bce",
+    "ab936d4b",
+    "ab9974c5",
+    "abba0415",
+    "ab0b9823",
+    "a8928831",
+    "a85e7068",
+    "a9af294d",
+    "a9c86446",
+    "a92eeb51",
+    "af89834b",
+    "afacba41",
+    "afb22d42",
+    "af2b977d",
+    "af383bb6",
+    "af65db39",
+    "ac9c2be6",
+    "ace47007",
+    "ac354b0c",
+    "ac36672d",
+    "ac391fac",
+    "ac3c4005",
+    "ac47fcb0",
+    "ac48ff81"
+   ]
+  }
  ]
 }

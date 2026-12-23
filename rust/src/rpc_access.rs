@@ -22,7 +22,7 @@ use crate::rpc_inbound::handle_call;
 use crate::rpc_outbound::invoke;
 use crate::rpc_service::{CallError, Output, call_error, handler_kind, output_send};
 use crate::stream::{open_stream, stream_cancel, stream_recv, stream_result};
-use crate::waiting::take_waiting;
+use crate::waiting::take_all_waiting;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -277,16 +277,7 @@ fn refuse(c: &RpcConn) {
             return;
         }
         st.refused = true;
-        let ids: Vec<u64> = st
-            .pending
-            .iter()
-            .filter(|w| !w.started)
-            .map(|w| w.id)
-            .collect();
-        for id in &ids {
-            take_waiting(c, &mut st, *id);
-        }
-        ids
+        take_all_waiting(c, &mut st)
     };
     for id in pending {
         send_error(c, id, CODE_FORBIDDEN);

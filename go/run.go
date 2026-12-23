@@ -115,6 +115,7 @@ type RunningNode struct {
 	listeners []net.Listener
 	mdns      *MDNSResponder
 	dht       *DHTRun     // with "dht" (2.3, 2.4)
+	join      *DHTJoin    // node.dht.join, with "verify" (2.3)
 	mapper    *portMapper // with "portMapping" (D7)
 	punch     *punchCtx
 	wsTimers  WSTimers
@@ -211,6 +212,11 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	if c.DHT.On { // the own DHT (2.4), as soon as it runs
 		methods = append(methods, DHTMethods(func() *DHTRun { return adminDHT(admin) }, DefaultDHTIDs)...)
 	}
+	// "verify": the contacts of the DHT show each other a token (2.3)
+	join := newNodeDHTJoin(func() *RunningNode { return self }, setup, func() *DHTRun { return adminDHT(admin) }, int(c.Limits.DialsPerIP))
+	if c.DHT.On && c.DHT.Verify {
+		methods = append(methods, DHTJoinMethod(join, DefaultDHTIDs.Join))
+	}
 	var punch *punchCtx
 	if c.Nat.Punch && len(setup.Listen) > 0 { // hole punching over a relay (13.4, P1)
 		punch = &punchCtx{calls: map[PeerID][]time.Time{}, pending: map[PeerID]punchPending{}}
@@ -235,6 +241,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		cancel:     cancel,
 		punch:      punch,
 		wsTimers:   opts.WSTimers,
+		join:       join,
 		find:       newNodeFinder(c, opts),
 	}
 	self = n
@@ -495,7 +502,11 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	}
 	// own DHT (2.3, 2.4): with "dht": false no UDP socket
 	if n.dht, err = startNodeDHT(&c, id, bound, n.Admin.Reach, dhtNodeOptions{path: loaded.Path,
-		announce: func() [][]byte { return Announce(setup.Lookup) }, now: opts.Now, random: opts.Random, DHTTest: opts.DHTTest}); err != nil {
+		announce: func() [][]byte { return Announce(setup.Lookup) },
+		verify: DHTVerifyOptions{
+			Join:    func(ctx context.Context, node DHTNode) (bool, error) { return dhtJoin(ctx, n.join, node) },
+			Version: func() uint64 { return AuthorizerVersion(setup.Authorizer) },
+		}, now: opts.Now, random: opts.Random, DHTTest: opts.DHTTest}); err != nil {
 		return parts, err
 	}
 	var udp []uint16

@@ -3,8 +3,11 @@
 use crate::cbor::Value;
 use crate::frames::Frame;
 use crate::manifest::METHOD_GOAWAY;
-use crate::rpc::{EntryData, RpcConn, close_rpc_gracefully, send_frame};
+use crate::rpc::{
+    CODE_GOING_AWAY, EntryData, RpcConn, State, close_rpc_gracefully, send_error, send_frame,
+};
 use crate::rpc_outbound::wait_live;
+use crate::waiting::take_all_waiting;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -52,10 +55,14 @@ pub fn buffered_bytes(c: &RpcConn) -> usize {
 /// Grace period before a draining connection without open calls closes (SPEC 5.2).
 pub const DEFAULT_DRAIN_GRACE: Duration = Duration::from_secs(2);
 
-/// Open calls in both directions, NOTIFY handlers included.
+/// Open calls in both directions, NOTIFY handlers and calls that wait for the admission (8.10)
+/// included.
 pub fn open_calls(c: &RpcConn) -> usize {
-    let st = c.state.lock().unwrap();
-    st.inbound.len() + st.out.len() + st.notes.len()
+    open_in(&c.state.lock().unwrap())
+}
+
+fn open_in(st: &State) -> usize {
+    st.inbound.len() + st.out.len() + st.notes.len() + st.pending.len()
 }
 
 /// Open incoming calls of the application, for `open` in `node.load.*` (13.5, PLANUNG BA7):
@@ -107,20 +114,26 @@ pub const GOAWAY_LIMIT: u64 = 3;
 /// Switch from a relay to a direct connection.
 pub const GOAWAY_DIRECT: u64 = 4;
 
-/// Sends `$goaway` once (NOTIFY to ID 2^20): from now on CALLs of the other side get 421 and no
-/// new own calls start. The responder sends it only once the initiator is live (B7).
+/// Sends `$goaway` once (NOTIFY to ID 2^20): from now on CALLs of the other side get 421, also
+/// those that wait for the admission, and no new own calls start. The responder sends it only once the initiator is live (B7).
 pub fn send_goaway(c: &RpcConn, reason: u64) {
-    {
+    let waiting = {
         let mut st = c.state.lock().unwrap();
         if st.closed || st.goaway_sent {
             return;
         }
         st.goaway_sent = true;
         st.goaway_sent_reason = Some(reason);
-        if st.goaway_recv.is_none() {
-            drop(st);
+        let first = st.goaway_recv.is_none();
+        let waiting = take_all_waiting(c, &mut st);
+        drop(st);
+        if first {
             going_away_hook(c);
         }
+        waiting
+    };
+    for id in waiting {
+        send_error(c, id, CODE_GOING_AWAY); // did not run: may go elsewhere (VM11)
     }
     let f = Frame::Notify {
         method: METHOD_GOAWAY,
@@ -228,11 +241,7 @@ fn start_closing(c: &RpcConn, grace: Duration, max_wait: Option<Duration>) {
         }
         if st.watching && max_wait.is_none() {
             // already watched: after $goaway on both sides with nothing open, at once
-            let now = st.goaway_sent
-                && st.goaway_recv.is_some()
-                && st.inbound.is_empty()
-                && st.out.is_empty()
-                && st.notes.is_empty();
+            let now = st.goaway_sent && st.goaway_recv.is_some() && open_in(&st) == 0;
             drop(st);
             if now {
                 let c = c.clone();
@@ -255,10 +264,8 @@ fn start_closing(c: &RpcConn, grace: Duration, max_wait: Option<Duration>) {
                 if st.closed {
                     return;
                 }
-                let quiet = st.inbound.is_empty()
-                    && st.out.is_empty()
-                    && st.notes.is_empty()
-                    && (st.goaway_recv.is_some() || st.last.elapsed() >= grace);
+                let quiet =
+                    open_in(&st) == 0 && (st.goaway_recv.is_some() || st.last.elapsed() >= grace);
                 quiet || max_wait.is_some_and(|m| start.elapsed() >= m)
             };
             if close {

@@ -189,6 +189,9 @@ type Authorizer struct {
 	cache      map[string]decisionEntry
 	// groupCache: groups per peer, 60 s like decisions (PLANUNG GZ5).
 	groupCache map[string]groupCacheEntry
+	// version counts the changes of roots, scopes, group rights and revocations: a TokenGrant from
+	// before is to be looked at again.
+	version uint64
 }
 
 // AuthorizerOptions: profile, own peer ID, trusted roots (the own one is
@@ -598,6 +601,7 @@ func (az *Authorizer) clearPeerCache(p string) {
 }
 
 func (az *Authorizer) clearCaches() {
+	az.version++
 	clear(az.cache)
 	clear(az.groupCache)
 }
@@ -781,37 +785,13 @@ func Authorize(az *Authorizer, c CallFacts) Decision {
 	}
 	list := az.peers[p]
 	allow, limited := false, false
-	local, takeover := az.local, IsTakeoverMethod(c.Method)
-	if takeover {
-		local = az.strict
-	}
-	if text, ok := CallFactsText(az, c); ok && (!takeover || az.adminRemote) {
-		if facts, err := parser.FromStringBlock(text); err == nil {
-			for _, t := range list {
-				// PLANUNG ZB1: a restricted root grants direct rights only within its prefixes and
-				// group rights only outside admin.*; never the takeover methods.
-				l := local
-				if s := t.root.scope; s != nil {
-					direct, groups := ScopeRules(*s, c.Method)
-					switch {
-					case direct && groups:
-						l = t.root.scoped[2]
-					case groups:
-						l = t.root.scoped[1]
-					case direct:
-						l = t.root.scoped[0]
-					default:
-						continue
-					}
-				}
-				o := az.run(t, facts, l, 0)
-				if o == "allow" {
-					allow = true
-					break
-				}
-				limited = limited || o == "limit"
-			}
+	for _, t := range list {
+		o := az.evaluate(t, c)
+		if o == "allow" {
+			allow = true
+			break
 		}
+		limited = limited || o == "limit"
 	}
 	// Do not cache: tokens with arg (8.5) and rejections due to a run limit.
 	if !slices.ContainsFunc(list, func(t *storedToken) bool { return t.usesArg }) && (allow || !limited) {

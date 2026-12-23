@@ -8,7 +8,7 @@
  * - A server signs its answers, names itself in its requests and stores entries. A client only
  *   asks: it answers nothing, names nothing and stores nothing.
  * - Whoever is named, by itself or by another, gets a `ping` first and comes into the table
- *   only with its signed answer.
+ *   only with its signed answer; with `verify` it must also be verified (`dht-verify.ts`).
  *
  * Searches are in `dht-lookup.ts`, publishing and start contacts in `dht-run.ts`. Same behaviour
  * as go/dht_service.go and rust/src/dht_service.rs.
@@ -21,6 +21,7 @@ import { decodeDhtEntry, dhtNodeId, dhtPacketKey, dhtTarget, encodeDhtEntry, ver
 import { createDhtAnswer, decodeDhtMessage, DHT_MAX_CONTACTS, encodeDhtAnswer, encodeDhtRequest, openDhtPacket, sealDhtPacket, verifyDhtAnswer, type DhtAnswer, type DhtContact, type DhtMessage, type DhtQuery, type DhtReply, type DhtRequest } from "./dht-message.ts";
 import { createDhtStore, DHT_MAX_STORED, DHT_MAX_STORED_PER_IP, dhtStoreGet, dhtStorePut, dhtStoreSweep, type DhtStore, type DhtStoreResult } from "./dht-store.ts";
 import { createDhtTable, dhtAnswered, dhtCandidate, dhtCanonicalIp, dhtCloserCount, dhtFailed, dhtNearest, dhtRemove, type DhtNode, type DhtTable } from "./dht-table.ts";
+import { closeDhtVerify, createDhtVerify, dhtCheck, dhtPaused, dhtPrune, dhtVerified, dhtVerifiedCount, type DhtVerify, dhtVerifyForget, type DhtVerifyOptions } from "./dht-verify.ts";
 import { alligatorError, type AlligatorError } from "./errors.ts";
 import type { Identity, PeerId } from "./identity.ts";
 import { ipKey } from "./limits.ts";
@@ -63,6 +64,10 @@ export type DhtServiceOptions = {
 	scope: "public" | "lan";
 	/** Public contacts per /24 or /48 and bucket; 0: no limit. */
 	perSubnet: number;
+	/** Separate paths of every search, 1 to 4 (`dht-search.ts`); missing: 1. */
+	paths?: number;
+	/** `"verify"`: take only contacts that have shown a token (`dht-verify.ts`). */
+	verify?: DhtVerifyOptions;
 	/** Requests per IP and second, `store` per IP and minute, entries in total. */
 	limits?: { requestsPerIp?: number; storesPerIp?: number; entries?: number };
 	/** Tests: Unix time in ms. */
@@ -106,6 +111,8 @@ export type DhtService = {
 	inbound: Map<number, number>;
 	/** Own searches: running and waiting ones, and the time of the last one per bucket (clock); see `dht-lookup.ts`. */
 	searches: { running: number; waiting: (() => void)[]; buckets: Map<number, number> };
+	/** Who has shown a token, only with `verify`. */
+	verify?: DhtVerify;
 	sweep?: NodeJS.Timeout;
 	closed: boolean;
 	now: () => number;
@@ -203,6 +210,7 @@ export async function startDht(o: DhtServiceOptions): Promise<DhtService> {
 		asked: new Map(),
 		inbound: new Map(),
 		searches: { running: 0, waiting: [], buckets: new Map() },
+		...(o.verify ? { verify: createDhtVerify(o.verify) } : {}),
 		closed: false,
 		now: o.now ?? Date.now,
 		clock: o.clock ?? monotonicNow,
@@ -226,6 +234,7 @@ export async function closeDht(s: DhtService): Promise<void> {
 	if (s.closed) return;
 	s.closed = true;
 	clearInterval(s.sweep);
+	if (s.verify) closeDhtVerify(s.verify);
 	for (const o of [...s.open.values()]) o.done("dht-closed");
 	await Promise.all(s.sockets.map((b) => new Promise<void>((r) => b.socket.close(() => r()))));
 }
@@ -257,14 +266,15 @@ function dropOldInbound(s: DhtService): void {
 export const dhtContactCount = (s: DhtService): number => s.table.buckets.reduce((n, b) => n + b.contacts.length, 0);
 
 /**
- * What the service is doing: role, UDP port, contacts in the table, entries for others, and the
- * unsolicited requests of the last hour. With a server that number stays 0 if a firewall keeps
- * UDP out.
+ * What the service is doing: role, UDP port, contacts in the table, how many of them are verified
+ * (null without `verify`), entries for others, and the unsolicited requests of the last hour. With
+ * a server that number stays 0 if a firewall keeps UDP out.
  */
-export function dhtStatus(s: DhtService): { server: boolean; port: number; contacts: number; stored: number; inbound: number } {
+export function dhtStatus(s: DhtService): { server: boolean; port: number; contacts: number; verified: number | null; stored: number; inbound: number } {
 	const server = dhtIsServer(s);
 	dropOldInbound(s);
-	return { server, port: s.port, contacts: dhtContactCount(s), stored: s.store.entries.size, inbound: [...s.inbound.values()].reduce((a, b) => a + b, 0) };
+	const verified = dhtVerifiedCount(s);
+	return { server, port: s.port, contacts: dhtContactCount(s), verified, stored: s.store.entries.size, inbound: [...s.inbound.values()].reduce((a, b) => a + b, 0) };
 }
 
 /** The socket that reaches `ip`: same family, and loopback only from loopback. */
@@ -314,17 +324,22 @@ function send(s: DhtService, to: DhtAddress, query: DhtQuery, valid?: (r: DhtRep
 /** Tells the table how a request ended and asks whom it names next. */
 function settle(s: DhtService, to: DhtAddress, r: Outcome): void {
 	if (typeof r === "string") {
-		if (to.peerId && (r === "dht-timeout" || r === "dht-answer")) ping(s, dhtFailed(s.table, dhtNodeAt(s, to.peerId, to.ip, to.port, null)));
+		if (to.peerId && (r === "dht-timeout" || r === "dht-answer")) dhtPing(s, dhtFailed(s.table, dhtNodeAt(s, to.peerId, to.ip, to.port, null)));
 		return;
 	}
-	const tcpPort = r.reply.kind === "ping" ? r.reply.tcpPort : null; // null keeps the known one
-	ping(s, dhtAnswered(s.table, dhtNodeAt(s, r.peerId, to.ip, to.port, tcpPort), s.now()));
+	const node = dhtNodeAt(s, r.peerId, to.ip, to.port, r.reply.kind === "ping" ? r.reply.tcpPort : null); // null keeps the known one
+	if (!dhtVerified(s, r.peerId)) {
+		// it does not count, nor does whom it names; if the table has use for it, it is checked
+		if (r.reply.kind === "ping" && dhtCandidate(s.table, node)) void dhtCheck(s, node, { urgent: false });
+		return;
+	}
+	dhtPing(s, dhtAnswered(s.table, node, s.now()));
 	if ("contacts" in r.reply) for (const c of r.reply.contacts) dhtHint(s, c);
 }
 
 /** Asks a node that the table wants to know about, if it has no open `ping` and the limit allows it. */
-function ping(s: DhtService, node: DhtNode | undefined): void {
-	if (!node || s.closed || !socketFor(s, node.ip)) return;
+export function dhtPing(s: DhtService, node: DhtNode | undefined): void {
+	if (!node || s.closed || !socketFor(s, node.ip) || dhtPaused(s, node)) return;
 	const key = `${toHex(node.id)} ${addressKey(node.ip, node.port)}`;
 	if (s.pings.has(key) || !dhtAdmitPing(s.guard, s.clock())) return;
 	s.pings.add(key);
@@ -339,7 +354,19 @@ function ping(s: DhtService, node: DhtNode | undefined): void {
  * and only its signed answer brings it into the table.
  */
 export function dhtHint(s: DhtService, c: DhtContact): void {
-	ping(s, dhtCandidate(s.table, dhtNodeAt(s, c.peerId, c.ip, c.port, null)));
+	dhtPing(s, dhtCandidate(s.table, dhtNodeAt(s, c.peerId, c.ip, c.port, null)));
+}
+
+/**
+ * Asks a node that someone waits for (a start contact, a server that a search has heard of) with
+ * `ping` and, with `verify`, checks it. The peer ID if it may be a contact.
+ */
+export async function dhtReach(s: DhtService, to: DhtAddress): Promise<PeerId | undefined> {
+	if (to.peerId && dhtPaused(s, dhtNodeAt(s, to.peerId, dhtCanonicalIp(to.ip), to.port, null))) return undefined;
+	const a = await dhtAsk(s, to, { kind: "ping" }).catch(() => undefined);
+	if (a?.reply.kind !== "ping") return undefined;
+	const node = dhtNodeAt(s, a.peerId, to.ip, to.port, a.reply.tcpPort);
+	return (await dhtCheck(s, node, { urgent: true })) ? a.peerId : undefined;
 }
 
 /**
@@ -359,7 +386,8 @@ export async function dhtAsk(s: DhtService, to: DhtAddress, query: DhtQuery, val
 export function dhtForget(s: DhtService, peerId: PeerId): boolean {
 	const id = dhtNodeId(s.options.kNet, peerId);
 	const known = s.table.buckets.some((b) => [...b.contacts, ...b.replacements].some((c) => equalBytes(c.node.id, id)));
-	ping(s, dhtRemove(s.table, id));
+	dhtVerifyForget(s, peerId);
+	dhtPing(s, dhtRemove(s.table, id));
 	return known;
 }
 
@@ -387,7 +415,7 @@ function receive(s: DhtService, at: Bound, packet: Uint8Array, from: RemoteInfo)
 	if (s.clock() - (s.asked.get(addressKey(ip, from.port)) ?? -Infinity) >= DHT_SOLICITED_MS) s.inbound.set(minuteOf(s), (s.inbound.get(minuteOf(s)) ?? 0) + 1);
 	const answer = encodeDhtAnswer(createDhtAnswer(s.options.identity, r.txid, replyTo(s, r, ip, from.port, source)));
 	at.socket.send(sealDhtPacket(s.kDht, answer, random(12)), from.port, from.address, () => {});
-	if (r.sender) ping(s, dhtCandidate(s.table, dhtNodeAt(s, r.sender.peerId, ip, from.port, r.sender.tcpPort)));
+	if (r.sender) dhtPing(s, dhtCandidate(s.table, dhtNodeAt(s, r.sender.peerId, ip, from.port, r.sender.tcpPort)));
 }
 
 /**
@@ -411,6 +439,7 @@ function replyTo(s: DhtService, r: DhtRequest, ip: Uint8Array, port: number, sou
 	}
 	const entry = q.kind === "find_value" ? dhtKept(s, q.target) : undefined;
 	if (entry) return { kind: "find_value", entry };
+	dhtPrune(s);
 	const contacts = dhtNearest(s.table, q.target, DHT_MAX_CONTACTS).map((n) => ({ peerId: n.peerId, ip: n.ip, port: n.port }));
 	return { kind: q.kind, contacts };
 }

@@ -165,7 +165,7 @@ func DHTKnownPeer(r *DHTRun, peer PeerID) (DHTCached, bool) {
 
 // DHTMeet: a connected peer has named itself as server (node.dht.info): it is asked at once.
 func DHTMeet(ctx context.Context, r *DHTRun, to DHTAddress) {
-	DHTAsk(ctx, r.Service, to, DHTQuery{Kind: DHTPing})
+	dhtReach(ctx, r.Service, to)
 	r.mu.Lock()
 	ready := r.state == DHTReady
 	r.mu.Unlock()
@@ -178,6 +178,7 @@ func DHTMeet(ctx context.Context, r *DHTRun, to DHTAddress) {
 func dhtTick(ctx context.Context, r *DHTRun) bool {
 	s := r.Service
 	server := dhtIsServer(s)
+	dhtPrune(s)
 	r.mu.Lock()
 	turned := server && !r.server // others learn of a new server by its requests
 	r.server = server
@@ -215,8 +216,9 @@ func dhtTick(ctx context.Context, r *DHTRun) bool {
 	}
 	dhtPublish(ctx, r)
 	again := dhtRefresh(ctx, r)
+	dhtRenew(s)
 	r.mu.Lock()
-	if dhtClock(s)-r.saved >= DHTCacheEvery.Milliseconds() {
+	if dhtDropEnded(r) || dhtClock(s)-r.saved >= DHTCacheEvery.Milliseconds() {
 		dhtSave(r)
 	}
 	r.mu.Unlock()
@@ -286,8 +288,8 @@ func dhtAskStart(ctx context.Context, r *DHTRun) {
 	for range DHTStartContacts {
 		workers.Go(func() {
 			for to, ok := next(); ok; to, ok = next() {
-				a, err := DHTAsk(ctx, r.Service, to, DHTQuery{Kind: DHTPing})
-				if err == nil && a.PeerID != r.Service.Options.Identity.PeerID { // a name may lead to the node itself
+				peer, ok := dhtReach(ctx, r.Service, to)
+				if ok && peer != r.Service.Options.Identity.PeerID { // a name may lead to the node itself
 					mu.Lock()
 					answers++
 					mu.Unlock()
@@ -402,10 +404,26 @@ func dhtContacts(r *DHTRun) []DHTCached {
 	return out
 }
 
+// dhtDropEnded: with "verify" whoever has no right any more is no start contact either. True:
+// dht.cache had one of them. The caller holds r.mu.
+func dhtDropEnded(r *DHTRun) bool {
+	s := r.Service
+	if s.verify == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := len(r.cached)
+	r.cached = slices.DeleteFunc(r.cached, func(c DHTCached) bool { return s.verify.ended[c.PeerID] })
+	clear(s.verify.ended)
+	return len(r.cached) < n
+}
+
 // dhtSave writes dht.cache. If it is not writable, the start contacts of node.json remain. The
 // caller holds r.mu.
 func dhtSave(r *DHTRun) {
 	r.saved = dhtClock(r.Service)
+	dhtDropEnded(r)
 	r.cached = DHTCacheMerge(dhtContacts(r), r.cached, dhtNowMs(r.Service))
 	if r.Options.Cache != "" {
 		SaveDHTCache(r.Options.Cache, r.cached)

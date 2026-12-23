@@ -46,6 +46,15 @@ func holdFrame(c *RPCConn, w *waitingCall, f Frame) []Frame {
 	return nil
 }
 
+// takeWaiting takes all calls off the waiting ones and frees their bytes (c.mu is locked).
+func takeWaiting(c *RPCConn) []*waitingCall {
+	waiting := c.pending
+	for _, w := range waiting {
+		dropWaiting(c, w)
+	}
+	return waiting
+}
+
 // dropWaiting takes a call off the waiting ones and frees its bytes in the budget (c.mu is
 // locked).
 func dropWaiting(c *RPCConn, w *waitingCall) {

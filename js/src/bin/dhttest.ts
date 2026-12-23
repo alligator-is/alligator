@@ -6,7 +6,10 @@
  *         {"peer", "dhtPort"} and one line for each line of stdin, whose end stops it:
  *           lookup <peer>   the addresses found in the DHT, joined by "+", or "none"
  *           call <peer>     node.dht.info of the peer, connected only with its peer ID
- *           status          state, contacts, entries for others and servers with the own entry
+ *           status          state, contacts, entries for others and servers with the own entry,
+ *                           with "verify" also the verified contacts
+ *           revoke <peer> <hex>
+ *                           passes a signed revocation on to the peer (admin.revocations.put)
  *           clock <ms>      shifts the clock of the node to this many ms from the real time
  *     dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]…
  *         a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
@@ -15,13 +18,18 @@
  *         into its table, then find_value and opening of the entry of each further peer. Prints
  *         one line, the same in all languages.
  *
+ *     dhttest find <appKey> <paths> <peer> <ip>:<port> [<ip>:<port>]…
+ *         a client of the DHT that knows only the servers at these addresses and searches on so many
+ *         separate paths; prints the addresses in the entry of the peer, or "none"
+ *
  * Same in go/cmd/dhttest and rust/src/bin/dhttest.rs.
  */
 import { createInterface } from "node:readline";
 import { parseAddressRecord } from "../addrrecord.ts";
-import { equalBytes } from "../bytes.ts";
+import { equalBytes, fromHex } from "../bytes.ts";
 import { createDhtEntry, dhtBlindKey, dhtNodeId, dhtTarget, openDhtEntry, type DhtEntry } from "../dht-entry.ts";
 import { dhtAsk, dhtStatus, startDht, closeDht } from "../dht-service.ts";
+import { dhtLookup } from "../dht-lookup.ts";
 import type { DhtQuery, DhtReply } from "../dht-message.ts";
 import { createIdentity, parsePeerIdText, type PeerId } from "../identity.ts";
 import { ipBytes, netKey } from "../mdns.ts";
@@ -32,12 +40,13 @@ async function serve(path: string): Promise<void> {
 	let offset = 0;
 	const n = await runNode(path, { now: () => Date.now() + offset, dialLoopback: true, dhtTest: { tickMs: 100 } });
 	const print = (line: string) => process.stdout.write(line + "\n");
-	const command = async ([name, arg = ""]: string[]): Promise<string> => {
+	const command = async ([name, arg = "", hex = ""]: string[]): Promise<string> => {
 		if (name === "lookup") return recordText(await nodeDhtLookup(n, parsePeerIdText(arg)));
 		if (name === "call") return JSON.stringify(await nodeCall(n, parsePeerIdText(arg), "node.dht.info"));
+		if (name === "revoke") return await nodeCall(n, parsePeerIdText(arg), "admin.revocations.put", [fromHex(hex)]), "ok";
 		if (name === "clock") return (offset = Number(arg)), "ok";
 		const s = nodeDhtStatus(n);
-		return s ? `${s.state} contacts=${s.contacts} stored=${s.stored} published=${s.published}` : "off";
+		return s ? `${s.state} contacts=${s.contacts} stored=${s.stored} published=${s.published}${s.verified === null ? "" : ` verified=${s.verified}`}` : "off";
 	};
 	print(JSON.stringify({ peer: n.peer, dhtPort: n.dhtPort ?? 0 }));
 	for await (const line of createInterface({ input: process.stdin })) print(await command(line.split(" ")).catch((e: Error) => `error ${e.message}`));
@@ -50,7 +59,7 @@ async function ask(appKey: string, n: number, addr: string, peer: string, peers:
 	const kNet = netKey(appKey);
 	const identity = createIdentity(new Uint8Array(32).fill(n), "classic");
 	const s = await startDht({ identity, kNet, ips: ["127.0.0.1"], port: 0, server: () => true, tcpPort: null, scope: "public", perSubnet: 2 });
-	const [ip, port] = [ipBytes(addr.slice(0, addr.lastIndexOf(":")))!, Number(addr.slice(addr.lastIndexOf(":") + 1))];
+	const { ip, port } = addressOf(addr);
 	const call = async (q: DhtQuery): Promise<DhtReply> => (await dhtAsk(s, { ip, port, peerId: parsePeerIdText(peer) }, q)).reply;
 	const out: string[] = [];
 
@@ -101,10 +110,22 @@ async function ask(appKey: string, n: number, addr: string, peer: string, peers:
 	return out.join(" ");
 }
 
+const addressOf = (addr: string) => ({ ip: ipBytes(addr.slice(0, addr.lastIndexOf(":")))!, port: Number(addr.slice(addr.lastIndexOf(":") + 1)) });
+
+async function find(appKey: string, paths: number, peer: string, servers: string[]): Promise<string> {
+	const identity = createIdentity(crypto.getRandomValues(new Uint8Array(32)), "classic");
+	const s = await startDht({ identity, kNet: netKey(appKey), ips: ["127.0.0.1"], port: 0, server: () => false, tcpPort: null, scope: "public", perSubnet: 2, paths });
+	for (const addr of servers) await dhtAsk(s, addressOf(addr), { kind: "ping" });
+	const record = await dhtLookup(s, parsePeerIdText(peer));
+	await closeDht(s);
+	return recordText(record);
+}
+
 const [mode, ...args] = process.argv.slice(2);
 if (mode === "serve" && args.length === 1) await serve(args[0]!);
 else if (mode === "ask" && args.length >= 4) process.stdout.write((await ask(args[0]!, Number(args[1]), args[2]!, args[3]!, args.slice(4))) + "\n");
+else if (mode === "find" && args.length >= 4) process.stdout.write((await find(args[0]!, Number(args[1]), args[2]!, args.slice(3))) + "\n");
 else {
-	process.stderr.write("usage: dhttest serve <node.json> | ask <appKey> <n> <ip>:<port> <peer> [<peer>]…\n");
+	process.stderr.write("usage: dhttest serve <node.json> | ask <appKey> <n> <ip>:<port> <peer> [<peer>]… | find <appKey> <paths> <peer> <ip>:<port> [<ip>:<port>]…\n");
 	process.exit(2);
 }

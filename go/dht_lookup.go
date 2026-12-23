@@ -6,6 +6,7 @@ package alligator
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 )
@@ -17,7 +18,10 @@ const (
 	DHTSearchTime = 10 * time.Second
 )
 
-// DHTFind is one search: the up to 8 nearest servers to target that have answered, nearest first.
+var errDHTNotVerified = errors.New("alligator: DHT: the server is not verified")
+
+// DHTFind is one search: the nearest servers to target that have answered, up to 8 per path,
+// nearest first.
 // With take it asks for the entry of the target: take gets every one found and says whether it is
 // valid; an invalid one counts as no answer. The search goes on to its end, because a nearer
 // server may have a later entry; ctx ends it early.
@@ -32,20 +36,32 @@ func DHTFind(ctx context.Context, s *DHTService, target []byte, take func(DHTEnt
 	}
 	ctx, cancel := context.WithTimeout(ctx, DHTSearchTime)
 	defer cancel()
+	dhtPrune(s)
 	s.mu.Lock()
 	if i := DHTCommonBits(s.table.Self, target); i < len(s.table.Buckets) {
 		s.searched[i] = dhtClock(s)
 	}
-	q := NewDHTSearch(target, s.table.Self, DHTNearest(s.table, target, DHTBucketSize))
+	q := NewDHTSearch(target, s.table.Self, DHTNearest(s.table, target, DHTBucketSize), s.Options.Paths)
 	s.mu.Unlock()
 	query := DHTQuery{Kind: DHTFindNode, Target: target}
-	var valid func(DHTReply) bool
+	valid := func(DHTReply) bool { return true }
 	if take != nil {
 		query.Kind = DHTFindValue
 		valid = func(r DHTReply) bool { return r.Entry == nil || take(*r.Entry) }
 	}
+	// with "verify" only the answers of verified servers count
+	ask := func(n DHTNode) (DHTReply, error) {
+		to := DHTAddress{IP: n.IP, Port: n.Port, PeerID: n.PeerID}
+		if !dhtVerifiedNow(s, n.PeerID) {
+			if _, ok := dhtReach(context.Background(), s, to); !ok {
+				return DHTReply{}, errDHTNotVerified
+			}
+		}
+		a, err := dhtAskValid(context.Background(), s, to, query, func(r DHTReply) bool { return dhtVerifiedNow(s, n.PeerID) && valid(r) })
+		return a.Reply, err
+	}
 	type result struct {
-		id    []byte
+		node  DHTNode
 		reply DHTReply
 		err   error
 	}
@@ -54,9 +70,8 @@ func DHTFind(ctx context.Context, s *DHTService, target []byte, take func(DHTEnt
 	for !DHTSearchDone(q) {
 		for _, n := range DHTSearchNext(q) {
 			if !dhtGo(s, func() {
-				to := DHTAddress{IP: n.IP, Port: n.Port, PeerID: n.PeerID}
-				a, err := dhtAskValid(context.Background(), s, to, query, valid)
-				results <- result{n.ID, a.Reply, err}
+				reply, err := ask(n)
+				results <- result{n, reply, err}
 			}) {
 				return DHTSearchFound(q)
 			}
@@ -66,7 +81,7 @@ func DHTFind(ctx context.Context, s *DHTService, target []byte, take func(DHTEnt
 			return DHTSearchFound(q)
 		case r := <-results:
 			if r.err != nil {
-				DHTSearchFailed(q, r.id)
+				DHTSearchFailed(q, r.node)
 				continue
 			}
 			var named []DHTNode
@@ -75,7 +90,7 @@ func DHTFind(ctx context.Context, s *DHTService, target []byte, take func(DHTEnt
 					named = append(named, n)
 				}
 			}
-			DHTSearchAnswered(q, r.id, named)
+			DHTSearchAnswered(q, r.node, named)
 		}
 	}
 	return DHTSearchFound(q)

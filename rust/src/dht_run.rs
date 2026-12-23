@@ -23,8 +23,9 @@ use crate::dht_schedule::{
 use crate::dht_search::dht_bucket_target;
 use crate::dht_service::{
     DhtAddress, DhtService, DhtStatus, address_of, clock, close_dht, contact_count, dht_ask,
-    dht_forget, dht_status, is_server, keep, lock as lock_service, now, random,
+    dht_forget, dht_reach, dht_status, is_server, keep, lock as lock_service, now, random,
 };
+use crate::dht_verify::{dht_prune, dht_renew};
 use crate::dial_limits::{Random, system_random};
 use crate::identity::PeerId;
 use crate::lookup::OWN_RECORD_TTL;
@@ -209,7 +210,7 @@ pub fn dht_known_peer(r: &DhtRun, peer: &PeerId) -> Option<DhtCached> {
 
 /// A connected peer has named itself as server (`node.dht.info`): it is asked at once.
 pub async fn dht_meet(r: &DhtRun, to: &DhtAddress) {
-    let _ = dht_ask(&r.service, to, DhtQuery::Ping).await;
+    dht_reach(&r.service, to).await;
     if lock(r).state != DHT_READY {
         dht_wake(r);
     }
@@ -227,6 +228,7 @@ fn dice(r: &DhtRun) -> f64 {
 async fn tick(r: &DhtRun) -> bool {
     let s = &r.service;
     let server = is_server(s);
+    dht_prune(s);
     let (turned, start) = {
         let mut st = lock(r);
         let turned = server && !st.server; // others learn of a new server by its requests
@@ -263,8 +265,9 @@ async fn tick(r: &DhtRun) -> bool {
     }
     publish(r).await;
     let again = refresh(r).await;
+    dht_renew(s);
     let mut st = lock(r);
-    if clock(s).saturating_sub(st.saved) >= DHT_CACHE_EVERY_MS {
+    if drop_ended(r, &mut st) || clock(s).saturating_sub(st.saved) >= DHT_CACHE_EVERY_MS {
         save(r, &mut st);
     }
     again
@@ -316,9 +319,9 @@ async fn ask_start(r: &DhtRun) {
             let Some(to) = list.pop_front() else { break };
             let s = r.service.clone();
             asks.spawn(async move {
-                let a = dht_ask(&s, &to, DhtQuery::Ping).await;
+                let peer = dht_reach(&s, &to).await;
                 // a name may lead to the node itself
-                a.is_ok_and(|a| a.peer_id != s.options.identity.peer_id)
+                peer.is_some_and(|p| p != s.options.identity.peer_id)
             });
         }
         let Some(answered) = asks.join_next().await else {
@@ -430,9 +433,22 @@ fn contacts(r: &DhtRun) -> Vec<DhtCached> {
     .collect()
 }
 
+/// With `verify`: whoever has no right any more is no start contact either. True: `dht.cache` had
+/// one of them.
+fn drop_ended(r: &DhtRun, st: &mut RunState) -> bool {
+    let mut s = lock_service(&r.service);
+    let ended = s.verify.as_mut().map(|v| std::mem::take(&mut v.ended));
+    let before = st.cached.len();
+    if let Some(ended) = ended.filter(|e| !e.is_empty()) {
+        st.cached.retain(|c| !ended.contains(&c.peer_id));
+    }
+    st.cached.len() < before
+}
+
 /// Writes `dht.cache`. If it is not writable, the start contacts of node.json remain.
 fn save(r: &DhtRun, st: &mut RunState) {
     st.saved = clock(&r.service);
+    drop_ended(r, st);
     st.cached = dht_cache_merge(&contacts(r), &st.cached, now(&r.service));
     if let Some(f) = &r.options.cache {
         let _ = save_dht_cache(f, &st.cached);

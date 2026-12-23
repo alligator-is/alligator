@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { addOwnRoot, addToken, authorize, callFacts, createAuthorizer, forgetRevoked, peerGroups, type TokenBundle, revoke, setRootScope } from "./authorizer.ts";
+import { addOwnRoot, addToken, authorize, callFacts, createAuthorizer, forgetRevoked, peerGroups, type TokenBundle, removePeer, revoke, setRootScope, tokenGrant } from "./authorizer.ts";
 import { tokenGroups } from "./biscuit.ts";
-import { inspectToken } from "./roots.ts";
+import { attenuateToken, createRoot, inspectToken, issueToken } from "./roots.ts";
 import { fromHex, toHex } from "./bytes.ts";
 import { decodeValue, type Value } from "./cbor.ts";
 import { parseAccess, type RootScope } from "./config.ts";
@@ -86,4 +86,39 @@ test("revocation forgotten after until (8.8)", async () => {
 	forgetRevoked(az, ids);
 	assert.equal(az.revoked.size, 0);
 	assert.equal(addToken(az, p1, bundle("basis")), "ok");
+});
+
+test("a right that outlives the connection: until its last token ends, or it is taken away (2.3)", async () => {
+	const root = createRoot(new Uint8Array(32).fill(3), "classic");
+	const p1 = fromHex(v.peers.P1!);
+	const now = new Date("2027-01-01T00:00:00.400Z");
+	const at = (s: number) => new Date(Date.parse("2027-01-01T00:00:00Z") + s * 1000);
+	const make = async (prefix: string, s: number) => (await issueToken(root, { holder: p1, rights: ["echo"], prefixes: [prefix], expires: at(s) })) as TokenBundle;
+	const fresh = async (...tokens: TokenBundle[]) => {
+		const az = await createAuthorizer({ profile: "classic", node: fromHex(v.node), roots: [root.rootId], limits: { ...v.limits, timeMs: 1000, tokensPerPeer: 8 } });
+		for (const t of tokens) assert.equal(addToken(az, p1, t), "ok");
+		return az;
+	};
+	const [short, long, other] = [await make("node.", 100), await make("node.dht.", 5000), await make("admin.", 9000)];
+	const grant = (az: Awaited<ReturnType<typeof fresh>>, maxS = 90_000) => tokenGrant(az, p1, "node.dht.join", now, maxS);
+	assert.equal(grant(await fresh()), undefined);
+	assert.equal(grant(await fresh(other)), undefined);
+	assert.equal(grant(await fresh(short))!.until, at(100).getTime());
+	const az = await fresh(short, long, other);
+	const g = grant(az)!;
+	assert.equal(g.until, at(5000).getTime());
+	assert.equal(grant(az, 60)!.until, at(60).getTime(), "not further than asked for");
+	// an added block may end it earlier
+	const cut = { token: await attenuateToken(long.token, root.rootId, { expires: at(700) }) };
+	assert.equal(grant(await fresh(cut))!.until, at(700).getTime());
+	// it does not need the connection, but follows the rules
+	const before = az.version;
+	removePeer(az, p1);
+	assert.deepEqual([grant(az), az.version, g.holds(at(4999)), g.holds(at(5000))], [undefined, before, true, false]);
+	assert.ok(setRootScope(az, root.rootId, { prefixes: ["admin."], groups: [] }));
+	assert.deepEqual([az.version > before, g.holds(now)], [true, false]);
+	setRootScope(az, root.rootId, null);
+	assert.equal(g.holds(now), true);
+	revoke(az, [(await inspectToken(long.token, root.rootId)).blocks[0]!.revocationId]);
+	assert.deepEqual([g.holds(at(99)), g.holds(at(100))], [true, false], "the other token still gives it");
 });

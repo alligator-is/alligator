@@ -5,7 +5,10 @@
 //!       {"peer", "dhtPort"} and one line for each line of stdin, whose end stops it:
 //!         lookup <peer>   the addresses found in the DHT, joined by "+", or "none"
 //!         call <peer>     node.dht.info of the peer, connected only with its peer ID
-//!         status          state, contacts, entries for others and servers with the own entry
+//!         status          state, contacts, entries for others and servers with the own entry,
+//!                         with "verify" also the verified contacts
+//!         revoke <peer> <hex>
+//!                         passes a signed revocation on to the peer (admin.revocations.put)
 //!         clock <ms>      shifts the clock of the node to this many ms from the real time
 //!   dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]...
 //!       a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
@@ -13,6 +16,9 @@
 //!       with a changed seq, find_value of it, find_node of itself until the node has taken it
 //!       into its table, then find_value and opening of the entry of each further peer. Prints
 //!       one line, the same in all languages.
+//!   dhttest find <appKey> <paths> <peer> <ip>:<port> [<ip>:<port>]...
+//!       a client of the DHT that knows only the servers at these addresses and searches on so
+//!       many separate paths; prints the addresses in the entry of the peer, or "none"
 //!
 //! Same in js/src/bin/dhttest.ts and go/cmd/dhttest.
 
@@ -83,19 +89,33 @@ async fn command(n: &RunningNode, offset: &AtomicI64, name: &str, arg: &str) -> 
                 v => format!("{v:?}"),
             }
         }
+        "revoke" => {
+            let (peer, entry) = arg.split_once(' ').ok_or("no entry")?;
+            let args = vec![Value::Bytes(hex_decode(entry)?)];
+            let (peer, o) = (parse_peer_id_text(peer)?, ConnectOptions::default());
+            node_call(n, &peer, "admin.revocations.put", args, &o).await?;
+            "ok".into()
+        }
         "clock" => {
             offset.store(arg.parse()?, SeqCst);
             "ok".into()
         }
         _ => node_dht_status(n).map_or("off".into(), |s| {
             let (contacts, stored) = (s.service.contacts, s.service.stored);
-            let published = s.published;
+            let (published, verified) = (s.published, s.service.verified);
+            let verified = verified.map_or(String::new(), |n| format!(" verified={n}"));
             format!(
-                "{} contacts={contacts} stored={stored} published={published}",
+                "{} contacts={contacts} stored={stored} published={published}{verified}",
                 s.state
             )
         }),
     })
+}
+
+fn hex_decode(s: &str) -> R<Vec<u8>> {
+    let pairs = (0..s.len()).step_by(2).map(|i| s.get(i..i + 2));
+    let bytes = pairs.map(|p| Ok(u8::from_str_radix(p.ok_or("hex")?, 16)?));
+    bytes.collect()
 }
 
 fn record_text(record: &[u8]) -> R<String> {
@@ -136,6 +156,29 @@ async fn read(a: &Asking, peer: &PeerId) -> R<String> {
         });
     }
     Ok("none".into())
+}
+
+async fn find_entry(app_key: &str, paths: usize, peer: &str, servers: &[String]) -> R<String> {
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed)?;
+    let s = start_dht(DhtServiceOptions {
+        ips: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
+        server: Arc::new(|| false),
+        paths,
+        ..dht_service_options(create_identity(&seed, Profile::Classic)?, net_key(app_key))
+    })?;
+    for addr in servers {
+        let at: SocketAddr = addr.parse()?;
+        let to = DhtAddress {
+            ip: at.ip(),
+            port: at.port(),
+            peer_id: None,
+        };
+        dht_ask(&s, &to, DhtQuery::Ping).await?;
+    }
+    let record = dht_lookup(&s, &parse_peer_id_text(peer)?, None).await;
+    close_dht(&s);
+    record.map_or(Ok("none".into()), |r| record_text(&r))
 }
 
 async fn ask(app_key: &str, n: u8, addr: &str, peer: &str, peers: &[String]) -> R<String> {
@@ -224,9 +267,14 @@ async fn main() -> R<()> {
             println!("{}", ask(app_key, n.parse()?, addr, peer, peers).await?);
             Ok(())
         }
+        [mode, app_key, paths, peer, servers @ ..] if mode == "find" => {
+            let found = find_entry(app_key, paths.parse()?, peer, servers).await?;
+            println!("{found}");
+            Ok(())
+        }
         _ => {
             eprintln!(
-                "usage: dhttest serve <node.json> | ask <appKey> <n> <ip>:<port> <peer> [<peer>]..."
+                "usage: dhttest serve <node.json> | ask <appKey> <n> <ip>:<port> <peer> [<peer>]... | find <appKey> <paths> <peer> <ip>:<port> [<ip>:<port>]..."
             );
             std::process::exit(2)
         }

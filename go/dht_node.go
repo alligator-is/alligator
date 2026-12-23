@@ -2,8 +2,8 @@ package alligator
 
 // The own DHT of a running node (SPEC 2.3, 2.4, 11.4, PLANUNG DH2, DH3, DH17, DH19): what "dht" in
 // node.json means for the UDP service in dht_service.go (role, addresses, port, limits) and for
-// the loop in dht_run.go, and the methods node.dht.info and admin.dht.lookup. Part of run.go.
-// Same rules as js/src/dht-node.ts and rust/src/dht_node.rs.
+// the loop in dht_run.go, and the methods node.dht.info and admin.dht.lookup; node.dht.join is in
+// dht_join.go. Part of run.go. Same rules as js/src/dht-node.ts and rust/src/dht_node.rs.
 
 import (
 	"bytes"
@@ -16,11 +16,11 @@ import (
 	"time"
 )
 
-// DHTMethodIDs are the method IDs of the DHT; 91 is node.dht.join (PLANUNG DH14).
-type DHTMethodIDs struct{ Info, Lookup uint64 }
+// DHTMethodIDs are the method IDs of the DHT; Join only with "verify".
+type DHTMethodIDs struct{ Info, Join, Lookup uint64 }
 
 // DefaultDHTIDs are the IDs in a node from node.json.
-var DefaultDHTIDs = DHTMethodIDs{Info: 90, Lookup: 92}
+var DefaultDHTIDs = DHTMethodIDs{Info: 90, Join: 91, Lookup: 92}
 
 const (
 	DHTInfoName = "node.dht.info"
@@ -44,6 +44,7 @@ type DHTTest struct {
 type dhtNodeOptions struct {
 	path     string // of node.json
 	announce func() [][]byte
+	verify   DHTVerifyOptions
 	now      func() time.Time
 	random   func() float64
 	DHTTest
@@ -57,13 +58,11 @@ type dhtNodeOptions struct {
 //     that one is not available for UDP, any (PortTaken).
 //   - auto is server while the node is reachable from outside, with "scope": "lan" always. It
 //     keeps its port in both roles. Without a port it stays client.
+//   - o.verify counts only with "verify": true.
 func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, reach func() string, o dhtNodeOptions) (*DHTRun, error) {
 	d := c.DHT
 	if !d.On {
 		return nil, nil
-	}
-	if d.Verify {
-		return nil, errors.New(`DHT: "dht.verify" is not available yet; without it the node would take contacts that have shown no token`)
 	}
 	var tcpPort uint16
 	var ips []string
@@ -85,6 +84,10 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, reach 
 	}
 	always := d.Mode == "server" || d.Scope == "lan"
 	entries := int(c.Limits.DHTEntries)
+	var verify *DHTVerifyOptions
+	if d.Verify {
+		verify = &o.verify
+	}
 	s, err := StartDHT(DHTServiceOptions{
 		Identity:      id,
 		KNet:          NetKey(c.AppKey),
@@ -95,6 +98,8 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, reach 
 		TCPPort:       tcpPort,
 		LAN:           d.Scope == "lan",
 		PerSubnet:     d.PerSubnet,
+		Paths:         d.Paths,
+		Verify:        verify,
 		RequestsPerIP: int(c.Limits.DHTRequestsPerIP),
 		StoresPerIP:   int(c.Limits.DHTStoresPerIP),
 		Entries:       &entries,

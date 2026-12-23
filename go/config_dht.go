@@ -1,8 +1,7 @@
 package alligator
 
 // "dht" in node.json (SPEC 11.4, PLANUNG DH1): the settings of the own DHT and its start
-// contacts. Part of config.go. dht_node.go starts the DHT with them; verify and paths have no
-// effect yet (4d.5).
+// contacts. Part of config.go. dht_node.go starts the DHT with them.
 
 import (
 	"encoding/binary"

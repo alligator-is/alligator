@@ -12,15 +12,19 @@ import { createDhtSearch, dhtBucketTarget, dhtSearchAnswered, dhtSearchDone, dht
 import { dhtCommonBits, type DhtNode } from "./dht-table.ts";
 
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/dht-search.json", import.meta.url), "utf8"));
-const node = (id: string): DhtNode => ({ id: fromHex(id), peerId: fromHex(id), ip: fromHex("cb007101"), port: 4100, tcpPort: null });
-const ids = (nodes: DhtNode[]) => nodes.map((n) => toHex(n.id));
+/** `<id>` has port 4100, or `<id>@<port>`. */
+function node(text: string): DhtNode {
+	const [id, port = "4100"] = text.split("@");
+	return { id: fromHex(id!), peerId: fromHex(id!), ip: fromHex("cb007101"), port: Number(port), tcpPort: null };
+}
+const ids = (nodes: DhtNode[]) => nodes.map((n) => toHex(n.id) + (n.port === 4100 ? "" : `@${n.port}`));
 
-test("order and end of a search (vectors)", () => {
-	for (const c of v.searches) {
-		const s = createDhtSearch(fromHex(c.target), fromHex(c.self), c.start.map(node));
+test("order and end of a search, also on separate paths (vectors)", () => {
+	for (const c of [...v.searches, ...v.pathSearches]) {
+		const s = createDhtSearch(fromHex(c.target), fromHex(c.self), c.start.map(node), c.paths);
 		c.steps.forEach((st: any, i: number) => {
-			if (st.event === "answered") dhtSearchAnswered(s, fromHex(st.id), st.named.map(node));
-			if (st.event === "failed") dhtSearchFailed(s, fromHex(st.id));
+			if (st.event === "answered") dhtSearchAnswered(s, node(st.id), st.named.map(node));
+			if (st.event === "failed") dhtSearchFailed(s, node(st.id));
 			assert.deepEqual({ ask: ids(dhtSearchNext(s)), done: dhtSearchDone(s) }, { ask: st.ask, done: st.done }, `${c.name}, step ${i}`);
 		});
 		assert.deepEqual(ids(dhtSearchFound(s)), c.found, c.name);

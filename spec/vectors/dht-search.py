@@ -1,5 +1,5 @@
 """Independent model of the search in the DHT, the times of publishing and dht.cache (SPEC 2.4,
-PLANUNG 69: DH13, DH16, DH17, DB11), separate from Go, TS and Rust. Generates
+PLANUNG 69: DH13, DH14, DH16, DH17, DB11), separate from Go, TS and Rust. Generates
 vectors/dht-search.json: python vectors/dht-search.py vectors/dht-search.json"""
 import json, random, sys
 
@@ -131,6 +131,165 @@ def buckets():
             rest = r & ((1 << (bits - bucket - 1)) - 1)
             target = (((keep << 1) | flip) << (bits - bucket - 1)) | rest
             out.append([me.to_bytes(size).hex(), bucket, r.to_bytes(size).hex(), target.to_bytes(size).hex()])
+    return out
+
+
+# --- separate paths: one map for all of them says which path has asked a server at an address --------
+#
+# A server is (ID, address). The address is a UDP port here; as text "<id>" with port 4100, else
+# "<id>@<port>".
+
+PORT = 4100
+
+
+def at(i, port=PORT):
+    return (i, port)
+
+
+def text(n):
+    return hx(n[0]) + (f"@{n[1]}" if n[1] != PORT else "")
+
+
+class Paths:
+    def __init__(self, target, me, start, n):
+        self.target, self.me, self.n = target, me, n
+        self.owner, self.state = {}, {}  # (ID, address) -> path that has asked it, and how that went
+        self.known = [{} for _ in range(n)]  # per path: ID -> the address it heard first
+        first = {}
+        for i, a in start:
+            if i != me:
+                first.setdefault(i, a)
+        for k, i in enumerate(sorted(first, key=lambda i: i ^ target)):
+            self.known[k % n][i] = first[i]
+
+    def proven(self, i):
+        return any(s == "answered" for (j, _), s in self.state.items() if j == i)
+
+    def hear(self, p, nodes):
+        for i, a in nodes:
+            if i != self.me and i not in self.known[p] and not self.proven(i) and (i, a) not in self.owner:
+                self.known[p][i] = a
+
+    def front(self, p):
+        mine = [n for n in self.known[p].items() if self.state.get(n) != "failed"]
+        return sorted(mine, key=lambda n: n[0] ^ self.target)[:WIDTH]
+
+    def open(self, p=None):
+        return [n for n, s in self.state.items() if s == "asked" and p in (None, self.owner[n])]
+
+    def left(self, p):
+        return MAX_REQUESTS // self.n - sum(q == p for q in self.owner.values())
+
+    def next(self):
+        out, idle, p = [], 0, 0
+        while idle < self.n:  # until each path in turn has nobody to ask
+            new = [n for n in self.front(p) if n not in self.owner]
+            if new and len(self.open(p)) < ALPHA and self.left(p) > 0:
+                self.owner[new[0]], self.state[new[0]] = p, "asked"
+                for q in range(self.n):  # the others forget it at this address
+                    if q != p and self.known[q].get(new[0][0]) == new[0][1]:
+                        del self.known[q][new[0][0]]
+                out.append(new[0])
+                idle = 0
+            else:
+                idle += 1
+            p = (p + 1) % self.n
+        return out
+
+    def done(self):
+        over = lambda p: all(self.state.get(n) == "answered" for n in self.front(p)) or (self.left(p) == 0 and not self.open(p))
+        return all(over(p) for p in range(self.n))
+
+    def answered(self, n, named):
+        if self.state.get(n) != "asked":
+            return
+        if self.proven(n[0]):  # has answered another path from another address
+            self.state[n] = "failed"
+            return
+        self.state[n] = "answered"
+        for q in range(self.n):
+            a = self.known[q].get(n[0])
+            if q != self.owner[n] and a is not None and (n[0], a) not in self.owner:
+                del self.known[q][n[0]]
+        self.hear(self.owner[n], named)
+
+    def failed(self, n):
+        if self.state.get(n) == "asked":
+            self.state[n] = "failed"
+
+    def found(self):
+        near = lambda n: n[0] ^ self.target
+        best = [sorted((n for n, s in self.state.items() if s == "answered" and self.owner[n] == p), key=near)[:WIDTH] for p in range(self.n)]
+        return sorted(sum(best, []), key=near)
+
+
+def play_paths(name, target, me, start, n, script):
+    """`script(search, open)` as in play."""
+    s, steps = Paths(target, me, start, n), []
+
+    def note(event, **more):
+        ask = s.next()
+        steps.append({"event": event, **more, "ask": [text(i) for i in ask], "done": s.done()})
+
+    note("start")
+    while (e := script(s, s.open())) is not None:
+        if e[0] == "answered":
+            s.answered(e[1], e[2])
+            note("answered", id=text(e[1]), named=[text(i) for i in e[2]])
+        else:
+            s.failed(e[1])
+            note("failed", id=text(e[1]))
+    return {"name": name, "target": hx(target), "self": hx(me), "paths": n, "start": [text(i) for i in start], "steps": steps, "found": [text(i) for i in s.found()]}
+
+
+def path_searches():
+    out = []
+    t, me = 0x12345678, 0x9ABCDEF0
+    ends = lambda script: lambda s, o: None if s.done() else script(s, o)
+    near = lambda n: at(t ^ n)
+    dist = lambda n: n[0] ^ t
+    out.append(play_paths("nobody known", t, me, [], 3, lambda s, o: None))
+    out.append(play_paths("fewer contacts than paths", t, me, [near(5), at(me), near(5), near(9)], 4, ends(lambda s, o: ("answered", o[0], [at(me), near(9), near(17)]))))
+    out.append(play_paths("contacts in turn, the nearest first", t, me, [near(i + 1) for i in range(20)], 3, ends(lambda s, o: ("answered", o[0], []))))
+    # both name the same servers: whoever asks first has them alone, the other goes on behind them
+    out.append(play_paths("two paths hear of the same servers", t, me, [near(0xF0), near(0xF1)], 2, ends(lambda s, o: ("answered", o[0], [near(i + 1) for i in range(8)] if dist(o[0]) >= 0xF0 else []))))
+    out.append(play_paths("a failed server stays with its path", t, me, [near(0xF0), near(0xF1)], 2, ends(lambda s, o: ("answered", o[0], [near(i + 1) for i in range(4)]) if dist(o[0]) >= 0xF0 else ("failed", o[0]))))
+    # attackers on one path name only each other, all nearer than anyone else
+    evil = [near(i + 1) for i in range(40)]
+    good = [near(0x01000000 * (i + 1)) for i in range(30)]
+    liar = lambda s, n: ("answered", n, evil[:8] if n in evil else sorted(good, key=lambda m: m[0] ^ n[0])[1:9])
+    for n in (1, 3):
+        out.append(play_paths(f"attackers near the target, {n} path{'s' * (n > 1)}", t, me, [evil[20]] + good[12:14], n, ends(lambda s, o: liar(s, next((i for i in o if i in evil), o[0])))))
+    # an attacker names honest servers at wrong addresses: the other paths still ask the right ones
+    wrong = [at(i, 9) for i, _ in good[:8]]
+    spoil = lambda s, n: ("failed", n) if n[1] == 9 else ("answered", n, wrong if n == evil[0] else good[:8])
+    first = lambda s, o: next((n for n in o if n == evil[0]), next((n for n in o if n[1] == 9), o[0]))
+    for n in (2, 3):
+        out.append(play_paths(f"wrong addresses for honest servers, {n} paths", t, me, [evil[0]] + good[12:14], n, ends(lambda s, o: spoil(s, first(s, o)))))
+    # a server with two addresses belongs to the path it answers first
+    two = [at(t ^ 1, 4), at(t ^ 1, 6)]
+    twice = lambda last: lambda s, o: ("answered", o[0], [two[o[0] == near(0xF1)]]) if dist(o[0]) >= 0xF0 else ("answered", o[-1 if last else 0], [near(2), near(3)])
+    out.append(play_paths("a server with two addresses, the first answers first", t, me, [near(0xF0), near(0xF1)], 2, ends(twice(False))))
+    out.append(play_paths("a server with two addresses, the second answers first", t, me, [near(0xF0), near(0xF1)], 2, ends(twice(True))))
+    steps = iter([("answered", near(0xF0), [two[0]] + [near(i) for i in range(2, 10)]), ("answered", near(0xF1), [near(i) for i in range(10, 13)]), ("answered", two[0], []), ("answered", near(10), [two[1], two[0], near(1)])])
+    out.append(play_paths("a server that has answered is news for nobody", t, me, [near(0xF0), near(0xF1)], 2, lambda s, o: next(steps, None)))
+    # each answer names nearer ones without end: each path stops at its share, the others go on
+    for n in (2, 3, 4):
+        step = iter(range(10_000))
+        lead = [near(0xFFFFFFFF)] + [near(0x01000000 * (i + 1)) for i in range(n - 1)]
+        endless = lambda s, o, step=step: ("answered", o[0], [near(0xFFFFFF00 - 8 * k - j) for k in [next(step)] for j in range(8)] if dist(o[0]) >= 0x80000000 else [])
+        out.append(play_paths(f"always nearer ones on one of {n} paths", t, me, lead, n, ends(endless)))
+    # answers that were not asked for, come twice or from elsewhere change nothing
+    odd = iter([("answered", at(0xDEADBEEF), [at(t)]), ("answered", at(t ^ 1, 9), [near(5)]), ("failed", at(t ^ 1, 9)), ("answered", near(1), [near(2)]), ("answered", near(1), [near(4)]), ("failed", near(1)), ("failed", near(3)), ("answered", near(3), [at(t)]), ("answered", near(2), [near(3)])])
+    out.append(play_paths("answers that nobody waits for", t, me, [near(1), near(3)], 2, lambda s, o: next(odd, None)))
+    for size, dead, n in [(5, 0, 3), (30, 0, 2), (30, 0.2, 3), (300, 0, 3), (300, 0.3, 4), (1000, 0.1, 3)]:
+        ids, script = network(size, dead)
+
+        def with_address(s, o, script=script):
+            e = script(s, [i for i, _ in o])
+            return e and (e[0], at(e[1]), *[[at(i) for i in named] for named in e[2:]])
+
+        out.append(play_paths(f"{size} nodes, {int(dead * 100)} % dead, {n} paths", rnd.getrandbits(32), ids[0], [at(i) for i in rnd.sample(ids[1:], min(20, size - 1))], n, with_address))
     return out
 
 
@@ -276,11 +435,12 @@ def bad_files():
 
 out = {
     "comment": [
-        "Alligator v2, search in the DHT, times of publishing and dht.cache (SPEC 2.4; PLANUNG 69: DB11, DH13, DH16, DH17). The expectations come from an independent model (dht-search.py) outside the three implementations.",
+        "Alligator v2, search in the DHT, times of publishing and dht.cache (SPEC 2.4; PLANUNG 69: DB11, DH13, DH14, DH16, DH17). The expectations come from an independent model (dht-search.py) outside the three implementations.",
         "searches: IDs are hex. The search starts with the contacts in start; after each event (start; answered: the server id has named others; failed: it has not answered) ask holds whom to ask now, in this order, and done whether the search is over. found: the result after the last event.",
         "buckets: [own ID, bucket, random bytes, target].",
         "schedules: each case starts empty. due: the day whose entry has to go out now or null, with a random number in [0, 1); done: the entry of day went out, ok = a server took it; changed: new addresses. days: the state after it, [day, due, failures in a row, out]. Times are Unix time in ms.",
         "searchDays: [time, days under whose keys a search looks].",
+        "pathSearches: like searches, with separate paths. ask names one server per path in turn; found holds the 8 nearest of each path, nearest first. A server is its ID with UDP port 4100, or <id>@<port>.",
         "caches: table and before (contacts [peer ID, ip, port, time of the last answer]) at the time now give merged; file is its form in dht.cache. badCaches: files that must be rejected.",
     ],
     "searches": searches(),
@@ -289,6 +449,7 @@ out = {
     "searchDays": days(),
     "caches": caches(),
     "badCaches": bad_files(),
+    "pathSearches": path_searches(),
 }
 with open(sys.argv[1], "w", encoding="utf8", newline="\n") as f:
     json.dump(out, f, indent=1, ensure_ascii=False)

@@ -1,7 +1,7 @@
 //! The own DHT of a running node (SPEC 2.3, 2.4, 11.4, PLANUNG DH2, DH3, DH17, DH19): what
 //! `"dht"` in node.json means for the UDP service in `dht_service` (role, addresses, port,
 //! limits) and for the loop in `dht_run`, and the methods `node.dht.info` and
-//! `admin.dht.lookup`. Part of `run`. Same rules as `js/src/dht-node.ts` and `go/dht_node.go`.
+//! `admin.dht.lookup`; `node.dht.join` is in `dht_join`. Part of `run`. Same rules as `js/src/dht-node.ts` and `go/dht_node.go`.
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
@@ -18,6 +18,7 @@ use crate::dht_service::{
     lock, start_dht,
 };
 use crate::dht_table::DHT_BUCKET_SIZE;
+use crate::dht_verify::DhtVerifyOptions;
 use crate::dial_limits::Random;
 use crate::discover::Clock;
 use crate::identity::{Identity, create_identity, parse_peer_id};
@@ -31,16 +32,17 @@ use crate::rpc::{
     handler, invoke_name, remote_addr, remote_manifest,
 };
 
-/// IDs of `node.dht.info` and `admin.dht.lookup`.
+/// IDs of `node.dht.info`, `node.dht.join` and `admin.dht.lookup`; `join` only with `"verify"`.
 #[derive(Clone, Copy)]
 pub struct DhtIds {
     pub info: u64,
+    pub join: u64,
     pub lookup: u64,
 }
 
-/// 91 is `node.dht.join` (PLANUNG DH14).
 pub const DHT_IDS: DhtIds = DhtIds {
     info: 90,
+    join: 91,
     lookup: 92,
 };
 pub const DHT_INFO: &str = "node.dht.info";
@@ -64,6 +66,8 @@ pub(crate) struct NodeDhtOptions<'a> {
     pub announce: Arc<dyn Fn() -> Vec<Vec<u8>> + Send + Sync>,
     /// Reachability of the node (13.2).
     pub reach: Arc<dyn Fn() -> &'static str + Send + Sync>,
+    /// How contacts are checked; counts only with `"verify": true`.
+    pub verify: DhtVerifyOptions,
     pub now: Option<Clock>,
     pub random: Random,
     pub test: DhtTest,
@@ -85,9 +89,6 @@ pub(crate) fn start_node_dht(
     let d = &c.dht;
     if !d.on {
         return Ok(None);
-    }
-    if d.verify {
-        return Err("DHT: \"dht.verify\" is not available yet; without it the node would take contacts that have shown no token".into());
     }
     let tcp_port = bound.first().map(SocketAddr::port);
     let port = match d.mode.as_str() {
@@ -113,6 +114,8 @@ pub(crate) fn start_node_dht(
         tcp_port,
         lan,
         per_subnet: d.per_subnet.into(),
+        paths: d.paths.into(),
+        verify: d.verify.then_some(o.verify),
         limits: DhtGuardLimits {
             requests_per_ip: of("dhtRequestsPerIp"),
             stores_per_ip: of("dhtStoresPerIp"),

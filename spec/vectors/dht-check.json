@@ -1,0 +1,9010 @@
+{
+	"comment": "Checks with node.dht.join (SPEC 2.3, PLANUNG 69: DH14, DH16): whom to check next. Expected values from an independent model (dht-check.py).",
+	"fields": {
+		"want": "someone wants a contact to be checked; wanted, and dropped: another one that has lost its place",
+		"next": "start: whom to check now",
+		"done": "a check is over",
+		"forget": "the contact is verified without its own check",
+		"paused": "does it still pause after a failed check?",
+		"renewals": "verified from, until, now (ms), due"
+	},
+	"cases": [
+		{
+			"name": "nothing to do",
+			"steps": [
+				{
+					"event": "next",
+					"clock": 0,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": true,
+					"clock": 0
+				},
+				{
+					"event": "forget",
+					"key": "a"
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 0,
+					"paused": false
+				}
+			]
+		},
+		{
+			"name": "three at once, the fourth place is for those that someone waits for",
+			"steps": [
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "c",
+					"source": "c",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "d",
+					"source": "d",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "e",
+					"source": "e",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"a",
+						"b",
+						"c"
+					]
+				},
+				{
+					"event": "want",
+					"key": "f",
+					"source": "f",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"f"
+					]
+				},
+				{
+					"event": "want",
+					"key": "g",
+					"source": "g",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": true,
+					"clock": 0
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"g"
+					]
+				},
+				{
+					"event": "done",
+					"key": "f",
+					"ok": true,
+					"clock": 0
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"d"
+					]
+				}
+			]
+		},
+		{
+			"name": "someone starts to wait for one that waits or runs already",
+			"steps": [
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "c",
+					"source": "c",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "d",
+					"source": "d",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "e",
+					"source": "e",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"a",
+						"b",
+						"c"
+					]
+				},
+				{
+					"event": "want",
+					"key": "e",
+					"source": "e",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"e"
+					]
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "e",
+					"ok": true,
+					"clock": 0
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"d"
+					]
+				}
+			]
+		},
+		{
+			"name": "one at a time for a source",
+			"steps": [
+				{
+					"event": "want",
+					"key": "a1",
+					"source": "a",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a2",
+					"source": "a",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a3",
+					"source": "a",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b1",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"a1",
+						"b1"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a1",
+					"ok": true,
+					"clock": 0
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"a2"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a2",
+					"ok": false,
+					"clock": 0
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"a3"
+					]
+				}
+			]
+		},
+		{
+			"name": "a source with failed checks comes last, for an hour",
+			"steps": [
+				{
+					"event": "want",
+					"key": "a1",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"a1"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a1",
+					"ok": false,
+					"clock": 1000
+				},
+				{
+					"event": "want",
+					"key": "a2",
+					"source": "a",
+					"urgent": false,
+					"clock": 2000,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b2",
+					"source": "b",
+					"urgent": false,
+					"clock": 2000,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "c2",
+					"source": "c",
+					"urgent": false,
+					"clock": 2000,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "d2",
+					"source": "d",
+					"urgent": false,
+					"clock": 2000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3600999,
+					"start": [
+						"b2",
+						"c2",
+						"d2"
+					]
+				},
+				{
+					"event": "done",
+					"key": "b2",
+					"ok": true,
+					"clock": 3600000
+				},
+				{
+					"event": "done",
+					"key": "c2",
+					"ok": true,
+					"clock": 3600000
+				},
+				{
+					"event": "done",
+					"key": "d2",
+					"ok": true,
+					"clock": 3600000
+				},
+				{
+					"event": "want",
+					"key": "a3",
+					"source": "a",
+					"urgent": false,
+					"clock": 3601000,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b3",
+					"source": "b",
+					"urgent": false,
+					"clock": 3601000,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "c3",
+					"source": "c",
+					"urgent": false,
+					"clock": 3601000,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a2",
+					"source": "a",
+					"urgent": false,
+					"clock": 3601000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3601000,
+					"start": [
+						"a2",
+						"b3",
+						"c3"
+					]
+				}
+			]
+		},
+		{
+			"name": "a contact pauses longer after each failed check",
+			"steps": [
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"a"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": false,
+					"clock": 0
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 59999,
+					"paused": true
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 59999,
+					"wanted": false
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 60000,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 60000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 60000,
+					"start": [
+						"a"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": false,
+					"clock": 60000
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 179999,
+					"paused": true
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 179999,
+					"wanted": false
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 180000,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 180000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 180000,
+					"start": [
+						"a"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": false,
+					"clock": 180000
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 419999,
+					"paused": true
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 419999,
+					"wanted": false
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 420000,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 420000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 420000,
+					"start": [
+						"a"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": false,
+					"clock": 420000
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 899999,
+					"paused": true
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 899999,
+					"wanted": false
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 900000,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 900000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 900000,
+					"start": [
+						"a"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": false,
+					"clock": 900000
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 1859999,
+					"paused": true
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 1859999,
+					"wanted": false
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 1860000,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 1860000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1860000,
+					"start": [
+						"a"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": false,
+					"clock": 1860000
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 3779999,
+					"paused": true
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 3779999,
+					"wanted": false
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 3780000,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 3780000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3780000,
+					"start": [
+						"a"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": false,
+					"clock": 3780000
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 7379999,
+					"paused": true
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 7379999,
+					"wanted": false
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 7380000,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 7380000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7380000,
+					"start": [
+						"a"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": false,
+					"clock": 7380000
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 10979999,
+					"paused": true
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 10979999,
+					"wanted": false
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 10980000,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 10980000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 10980000,
+					"start": [
+						"a"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": false,
+					"clock": 10980000
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 14579999,
+					"paused": true
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 14579999,
+					"wanted": false
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 14580000,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 14580000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 14580000,
+					"start": [
+						"a"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": true,
+					"clock": 14580000
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 14580000,
+					"paused": false
+				}
+			]
+		},
+		{
+			"name": "verified by the other side: no pause and no check",
+			"steps": [
+				{
+					"event": "want",
+					"key": "a",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"a",
+						"b"
+					]
+				},
+				{
+					"event": "done",
+					"key": "a",
+					"ok": false,
+					"clock": 0
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 1,
+					"paused": true
+				},
+				{
+					"event": "forget",
+					"key": "a"
+				},
+				{
+					"event": "paused",
+					"key": "a",
+					"clock": 1,
+					"paused": false
+				},
+				{
+					"event": "forget",
+					"key": "b"
+				},
+				{
+					"event": "done",
+					"key": "b",
+					"ok": true,
+					"clock": 0
+				},
+				{
+					"event": "want",
+					"key": "c",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "c"
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"b"
+					]
+				}
+			]
+		},
+		{
+			"name": "too many wait: the source with the most loses its last one",
+			"steps": [
+				{
+					"event": "want",
+					"key": "a0",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a1",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a2",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a3",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a4",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a5",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a6",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a7",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a8",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a9",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a10",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a11",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a12",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a13",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a14",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a15",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a16",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a17",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a18",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a19",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a20",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a21",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a22",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a23",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a24",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a25",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a26",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a27",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a28",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a29",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a30",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a31",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a32",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a33",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a34",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a35",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a36",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a37",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a38",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a39",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a40",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a41",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a42",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a43",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a44",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a45",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a46",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a47",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a48",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a49",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a50",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a51",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a52",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a53",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a54",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a55",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a56",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a57",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a58",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a59",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b0",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b1",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b2",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b3",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "c0",
+					"source": "c",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a59"
+				},
+				{
+					"event": "want",
+					"key": "a60",
+					"source": "a",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b4",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a58"
+				},
+				{
+					"event": "want",
+					"key": "b5",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a57"
+				},
+				{
+					"event": "want",
+					"key": "b6",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a56"
+				},
+				{
+					"event": "want",
+					"key": "b7",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a55"
+				},
+				{
+					"event": "want",
+					"key": "b8",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a54"
+				},
+				{
+					"event": "want",
+					"key": "b9",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a53"
+				},
+				{
+					"event": "want",
+					"key": "b10",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a52"
+				},
+				{
+					"event": "want",
+					"key": "b11",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a51"
+				},
+				{
+					"event": "want",
+					"key": "b12",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a50"
+				},
+				{
+					"event": "want",
+					"key": "b13",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a49"
+				},
+				{
+					"event": "want",
+					"key": "b14",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a48"
+				},
+				{
+					"event": "want",
+					"key": "b15",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a47"
+				},
+				{
+					"event": "want",
+					"key": "b16",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a46"
+				},
+				{
+					"event": "want",
+					"key": "b17",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a45"
+				},
+				{
+					"event": "want",
+					"key": "b18",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a44"
+				},
+				{
+					"event": "want",
+					"key": "b19",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a43"
+				},
+				{
+					"event": "want",
+					"key": "b20",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a42"
+				},
+				{
+					"event": "want",
+					"key": "b21",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a41"
+				},
+				{
+					"event": "want",
+					"key": "b22",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a40"
+				},
+				{
+					"event": "want",
+					"key": "b23",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a39"
+				},
+				{
+					"event": "want",
+					"key": "b24",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a38"
+				},
+				{
+					"event": "want",
+					"key": "b25",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a37"
+				},
+				{
+					"event": "want",
+					"key": "b26",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a36"
+				},
+				{
+					"event": "want",
+					"key": "b27",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a35"
+				},
+				{
+					"event": "want",
+					"key": "b28",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a34"
+				},
+				{
+					"event": "want",
+					"key": "b29",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a33"
+				},
+				{
+					"event": "want",
+					"key": "b30",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a32"
+				},
+				{
+					"event": "want",
+					"key": "b31",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b32",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b33",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b34",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b35",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b36",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b37",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b38",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b39",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b40",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b41",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b42",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "b43",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "d0",
+					"source": "d",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a31"
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"d0",
+						"a0",
+						"b0",
+						"c0"
+					]
+				}
+			]
+		},
+		{
+			"name": "too many wait: those that someone waits for go last",
+			"steps": [
+				{
+					"event": "want",
+					"key": "a0",
+					"source": "s0",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a1",
+					"source": "s1",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a2",
+					"source": "s2",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a3",
+					"source": "s3",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a4",
+					"source": "s4",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a5",
+					"source": "s5",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a6",
+					"source": "s6",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a7",
+					"source": "s7",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a8",
+					"source": "s8",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a9",
+					"source": "s9",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a10",
+					"source": "s10",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a11",
+					"source": "s11",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a12",
+					"source": "s12",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a13",
+					"source": "s13",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a14",
+					"source": "s14",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a15",
+					"source": "s15",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a16",
+					"source": "s16",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a17",
+					"source": "s17",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a18",
+					"source": "s18",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a19",
+					"source": "s19",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a20",
+					"source": "s20",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a21",
+					"source": "s21",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a22",
+					"source": "s22",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a23",
+					"source": "s23",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a24",
+					"source": "s24",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a25",
+					"source": "s25",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a26",
+					"source": "s26",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a27",
+					"source": "s27",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a28",
+					"source": "s28",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a29",
+					"source": "s29",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a30",
+					"source": "s30",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a31",
+					"source": "s31",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a32",
+					"source": "s32",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a33",
+					"source": "s33",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a34",
+					"source": "s34",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a35",
+					"source": "s35",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a36",
+					"source": "s36",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a37",
+					"source": "s37",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a38",
+					"source": "s38",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a39",
+					"source": "s39",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a40",
+					"source": "s40",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a41",
+					"source": "s41",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a42",
+					"source": "s42",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a43",
+					"source": "s43",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a44",
+					"source": "s44",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a45",
+					"source": "s45",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a46",
+					"source": "s46",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a47",
+					"source": "s47",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a48",
+					"source": "s48",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a49",
+					"source": "s49",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a50",
+					"source": "s50",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a51",
+					"source": "s51",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a52",
+					"source": "s52",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a53",
+					"source": "s53",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a54",
+					"source": "s54",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a55",
+					"source": "s55",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a56",
+					"source": "s56",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a57",
+					"source": "s57",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a58",
+					"source": "s58",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a59",
+					"source": "s59",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a60",
+					"source": "s60",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "a61",
+					"source": "s61",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b0",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b1",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "b2",
+					"source": "b",
+					"urgent": false,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "a62",
+					"source": "s0",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "b1"
+				},
+				{
+					"event": "want",
+					"key": "a63",
+					"source": "s0",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "b0"
+				},
+				{
+					"event": "want",
+					"key": "a64",
+					"source": "s0",
+					"urgent": true,
+					"clock": 0,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "a65",
+					"source": "t",
+					"urgent": true,
+					"clock": 0,
+					"wanted": true,
+					"dropped": "a63"
+				},
+				{
+					"event": "next",
+					"clock": 0,
+					"start": [
+						"a0",
+						"a1",
+						"a2",
+						"a3"
+					]
+				}
+			]
+		},
+		{
+			"name": "random 0",
+			"steps": [
+				{
+					"event": "forget",
+					"key": "k0"
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 60000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 90000,
+					"start": [
+						"k5"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": true,
+					"clock": 90000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 91000,
+					"start": [
+						"k2"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 391000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 391010,
+					"start": [
+						"k4"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 691010,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k2",
+					"ok": false,
+					"clock": 991010
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 1021010,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": true,
+					"clock": 1051010,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 1081010,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1381010,
+					"start": [
+						"k8"
+					]
+				},
+				{
+					"event": "next",
+					"clock": 1681010,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": true,
+					"clock": 1711010,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k7"
+				},
+				{
+					"event": "next",
+					"clock": 2311010,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 2312010,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 2312020,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 2313020,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": true,
+					"clock": 2313030,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k3"
+				},
+				{
+					"event": "done",
+					"key": "k8",
+					"ok": true,
+					"clock": 2343030
+				},
+				{
+					"event": "next",
+					"clock": 2343030,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 2343040,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 2343040,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 2344040,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k4",
+					"ok": false,
+					"clock": 2344050
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 2344050,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k5",
+					"ok": true,
+					"clock": 2345050
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 2345060,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k10"
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 2645060,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 2646060,
+					"start": [
+						"k0",
+						"k1",
+						"k3",
+						"k2"
+					]
+				},
+				{
+					"event": "done",
+					"key": "k1",
+					"ok": false,
+					"clock": 2646060
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 2646070,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k0",
+					"ok": false,
+					"clock": 2946070
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 2946080,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k3",
+					"ok": false,
+					"clock": 2976080
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 3276080,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": true,
+					"clock": 3276080,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3306080,
+					"start": [
+						"k5",
+						"k8"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": true,
+					"clock": 3306080,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": true,
+					"clock": 3306090,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 3307090,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 3307100,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 3607100,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3607100,
+					"start": [
+						"k1"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": true,
+					"clock": 3607110,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3608110,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k8",
+					"ok": false,
+					"clock": 3638110
+				},
+				{
+					"event": "done",
+					"key": "k1",
+					"ok": true,
+					"clock": 3668110
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": true,
+					"clock": 3668120,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": true,
+					"clock": 3669120,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k5",
+					"clock": 3669120,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 3670120,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 3700120,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 3700120,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k2",
+					"ok": false,
+					"clock": 3701120
+				},
+				{
+					"event": "next",
+					"clock": 3701130,
+					"start": [
+						"k4",
+						"k11",
+						"k7"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 4001130,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k5",
+					"ok": true,
+					"clock": 4001140
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": true,
+					"clock": 4001140,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 4301140,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k4",
+					"ok": true,
+					"clock": 4301140
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": true,
+					"clock": 4302140,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 4302150,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 4602150,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 4602160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 4632160,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k11",
+					"ok": true,
+					"clock": 4632160
+				},
+				{
+					"event": "forget",
+					"key": "k0"
+				},
+				{
+					"event": "done",
+					"key": "k7",
+					"ok": true,
+					"clock": 4933160
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 4934160,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k0",
+					"clock": 5234160,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 5235160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 5236160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": true,
+					"clock": 5237160,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k1"
+				},
+				{
+					"event": "forget",
+					"key": "k1"
+				},
+				{
+					"event": "forget",
+					"key": "k1"
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 5538180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 5838180,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 5839180,
+					"start": [
+						"k8",
+						"k10",
+						"k2",
+						"k6"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 5840180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 6140180,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 6140190,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k10",
+					"ok": false,
+					"clock": 6140190
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 6140200,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": true,
+					"clock": 6440200,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 6440200,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 6440200,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 6440200,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 6441200,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 6441200,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k2",
+					"ok": false,
+					"clock": 6441200
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 6441200,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k8",
+					"ok": true,
+					"clock": 6441210
+				},
+				{
+					"event": "forget",
+					"key": "k4"
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 6501210,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 6531210,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 6531210,
+					"start": [
+						"k5",
+						"k3",
+						"k7"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 6561210,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k5",
+					"ok": true,
+					"clock": 6561210
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 6562210,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 6563210,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 6564210,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 6564220,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 6864220,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 6864230,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 6864230,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 7164230,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k3",
+					"ok": false,
+					"clock": 7164230
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 7164240,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7165240,
+					"start": [
+						"k10"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 7195240,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 7195240,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7195240,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 7225240,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7255240,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 7255240,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 7555240,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": true,
+					"clock": 7556240,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k10",
+					"ok": false,
+					"clock": 7556250
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": true,
+					"clock": 7556260,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 7557260,
+					"wanted": false
+				},
+				{
+					"event": "next",
+					"clock": 7557260,
+					"start": [
+						"k3",
+						"k4"
+					]
+				},
+				{
+					"event": "paused",
+					"key": "k10",
+					"clock": 7587260,
+					"paused": true
+				},
+				{
+					"event": "done",
+					"key": "k3",
+					"ok": false,
+					"clock": 7587260
+				},
+				{
+					"event": "next",
+					"clock": 7617260,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 7647260,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 7647270,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": true,
+					"clock": 7647280,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7648280,
+					"start": [
+						"k8"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 7678280,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": true,
+					"clock": 7679280,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k7",
+					"ok": true,
+					"clock": 7709280
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 7709280,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k4",
+					"ok": false,
+					"clock": 7739280
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 7740280,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7741280,
+					"start": [
+						"k2",
+						"k5"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": true,
+					"clock": 7741280,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k6",
+					"ok": true,
+					"clock": 7741280
+				},
+				{
+					"event": "next",
+					"clock": 7771280,
+					"start": [
+						"k1"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 7771280,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k5",
+					"ok": false,
+					"clock": 7772280
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": true,
+					"clock": 8072280,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 8102280,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 8402280,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k2",
+					"ok": true,
+					"clock": 8403280
+				}
+			]
+		},
+		{
+			"name": "random 1",
+			"steps": [
+				{
+					"event": "forget",
+					"key": "k147"
+				},
+				{
+					"event": "next",
+					"clock": 31000,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k19",
+					"source": "s19",
+					"urgent": false,
+					"clock": 61000,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k195"
+				},
+				{
+					"event": "next",
+					"clock": 62010,
+					"start": [
+						"k19"
+					]
+				},
+				{
+					"event": "done",
+					"key": "k19",
+					"ok": false,
+					"clock": 92010
+				},
+				{
+					"event": "want",
+					"key": "k33",
+					"source": "s10",
+					"urgent": false,
+					"clock": 392010,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k17",
+					"source": "s17",
+					"urgent": false,
+					"clock": 392010,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 392020,
+					"start": [
+						"k33",
+						"k17"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k108",
+					"source": "s16",
+					"urgent": true,
+					"clock": 692020,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k50",
+					"source": "s4",
+					"urgent": false,
+					"clock": 722020,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 722030,
+					"start": [
+						"k108",
+						"k50"
+					]
+				},
+				{
+					"event": "done",
+					"key": "k50",
+					"ok": true,
+					"clock": 722030
+				},
+				{
+					"event": "want",
+					"key": "k19",
+					"source": "s19",
+					"urgent": true,
+					"clock": 722040,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 722040,
+					"start": [
+						"k19"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k179",
+					"source": "s18",
+					"urgent": false,
+					"clock": 752040,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k33",
+					"ok": false,
+					"clock": 1052040
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s10",
+					"urgent": false,
+					"clock": 1352040,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k19",
+					"ok": false,
+					"clock": 1353040
+				},
+				{
+					"event": "next",
+					"clock": 1354040,
+					"start": [
+						"k179",
+						"k10"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k42",
+					"source": "s19",
+					"urgent": true,
+					"clock": 1354050,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1354060,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 1355060,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k116",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1655060,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k91",
+					"source": "s22",
+					"urgent": false,
+					"clock": 1656060,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1656070,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k60",
+					"source": "s14",
+					"urgent": true,
+					"clock": 1656070,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k16"
+				},
+				{
+					"event": "want",
+					"key": "k176",
+					"source": "s15",
+					"urgent": false,
+					"clock": 1956080,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k120",
+					"source": "s5",
+					"urgent": false,
+					"clock": 1956080,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k102",
+					"source": "s10",
+					"urgent": false,
+					"clock": 1956090,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k88",
+					"source": "s19",
+					"urgent": false,
+					"clock": 1986090,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1986090,
+					"start": []
+				},
+				{
+					"event": "forget",
+					"key": "k27"
+				},
+				{
+					"event": "done",
+					"key": "k179",
+					"ok": false,
+					"clock": 1987100
+				},
+				{
+					"event": "done",
+					"key": "k108",
+					"ok": false,
+					"clock": 1987100
+				},
+				{
+					"event": "want",
+					"key": "k35",
+					"source": "s12",
+					"urgent": true,
+					"clock": 1987110,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k10",
+					"ok": false,
+					"clock": 1987110
+				},
+				{
+					"event": "next",
+					"clock": 1988110,
+					"start": [
+						"k60",
+						"k35",
+						"k42"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k113",
+					"source": "s21",
+					"urgent": false,
+					"clock": 2018110,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k131",
+					"source": "s16",
+					"urgent": false,
+					"clock": 2019110,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k42",
+					"ok": false,
+					"clock": 2019110
+				},
+				{
+					"event": "want",
+					"key": "k60",
+					"source": "s14",
+					"urgent": false,
+					"clock": 2020110,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 2021110,
+					"start": [
+						"k116"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k79",
+					"source": "s10",
+					"urgent": false,
+					"clock": 2021120,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k17",
+					"ok": true,
+					"clock": 2051120
+				},
+				{
+					"event": "want",
+					"key": "k87",
+					"source": "s18",
+					"urgent": true,
+					"clock": 2081120,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k187",
+					"source": "s3",
+					"urgent": false,
+					"clock": 2081130,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k70",
+					"source": "s1",
+					"urgent": true,
+					"clock": 2081140,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 2381140,
+					"start": [
+						"k87"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k124",
+					"source": "s9",
+					"urgent": false,
+					"clock": 2411140,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k77",
+					"source": "s8",
+					"urgent": false,
+					"clock": 2412140,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k169",
+					"source": "s8",
+					"urgent": false,
+					"clock": 2712140,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k105",
+					"source": "s13",
+					"urgent": false,
+					"clock": 3012140,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k87",
+					"ok": false,
+					"clock": 3012150
+				},
+				{
+					"event": "paused",
+					"key": "k198",
+					"clock": 3013150,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k156",
+					"source": "s18",
+					"urgent": false,
+					"clock": 3013150,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3043150,
+					"start": [
+						"k91"
+					]
+				},
+				{
+					"event": "next",
+					"clock": 3043160,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k101",
+					"source": "s9",
+					"urgent": true,
+					"clock": 3044160,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k35",
+					"ok": true,
+					"clock": 3044160
+				},
+				{
+					"event": "want",
+					"key": "k68",
+					"source": "s22",
+					"urgent": false,
+					"clock": 3074160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k97",
+					"source": "s5",
+					"urgent": false,
+					"clock": 3104160,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k114"
+				},
+				{
+					"event": "want",
+					"key": "k184",
+					"source": "s0",
+					"urgent": false,
+					"clock": 3434160,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3434160,
+					"start": [
+						"k101"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k142",
+					"source": "s4",
+					"urgent": false,
+					"clock": 3464160,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3764160,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k125",
+					"source": "s10",
+					"urgent": true,
+					"clock": 3765160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k12",
+					"source": "s12",
+					"urgent": true,
+					"clock": 3765170,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k60",
+					"ok": false,
+					"clock": 3795170
+				},
+				{
+					"event": "forget",
+					"key": "k111"
+				},
+				{
+					"event": "want",
+					"key": "k71",
+					"source": "s2",
+					"urgent": false,
+					"clock": 4395170,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k127",
+					"source": "s12",
+					"urgent": false,
+					"clock": 4695170,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k110",
+					"source": "s18",
+					"urgent": false,
+					"clock": 4725170,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4726170,
+					"start": [
+						"k12"
+					]
+				},
+				{
+					"event": "paused",
+					"key": "k31",
+					"clock": 4727170,
+					"paused": false
+				},
+				{
+					"event": "paused",
+					"key": "k85",
+					"clock": 4757170,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k152",
+					"source": "s14",
+					"urgent": false,
+					"clock": 4757170,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4758170,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k82",
+					"source": "s13",
+					"urgent": false,
+					"clock": 4759170,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k27",
+					"source": "s4",
+					"urgent": false,
+					"clock": 4759180,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4759180,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 4759190,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k91",
+					"ok": true,
+					"clock": 4759190
+				},
+				{
+					"event": "want",
+					"key": "k28",
+					"source": "s5",
+					"urgent": true,
+					"clock": 4789190,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4789190,
+					"start": [
+						"k28"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k199",
+					"source": "s15",
+					"urgent": false,
+					"clock": 4819190,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k101",
+					"source": "s9",
+					"urgent": false,
+					"clock": 4849190,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4850190,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k12",
+					"ok": true,
+					"clock": 4880190
+				},
+				{
+					"event": "done",
+					"key": "k116",
+					"ok": true,
+					"clock": 4910190
+				},
+				{
+					"event": "next",
+					"clock": 4910190,
+					"start": [
+						"k70",
+						"k125"
+					]
+				},
+				{
+					"event": "done",
+					"key": "k70",
+					"ok": false,
+					"clock": 4911190
+				},
+				{
+					"event": "done",
+					"key": "k28",
+					"ok": true,
+					"clock": 4911190
+				},
+				{
+					"event": "want",
+					"key": "k62",
+					"source": "s16",
+					"urgent": false,
+					"clock": 4941190,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4971190,
+					"start": [
+						"k176",
+						"k120"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k141",
+					"source": "s3",
+					"urgent": false,
+					"clock": 5001190,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k176",
+					"ok": false,
+					"clock": 5001190
+				},
+				{
+					"event": "next",
+					"clock": 5301190,
+					"start": [
+						"k113"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k94",
+					"source": "s2",
+					"urgent": true,
+					"clock": 5302190,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k72",
+					"source": "s3",
+					"urgent": true,
+					"clock": 5602190,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 5632190,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k125",
+					"ok": false,
+					"clock": 5662190
+				},
+				{
+					"event": "want",
+					"key": "k149",
+					"source": "s11",
+					"urgent": false,
+					"clock": 5692190,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s10",
+					"urgent": false,
+					"clock": 5992190,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k172",
+					"source": "s11",
+					"urgent": false,
+					"clock": 5992190,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 5992190,
+					"start": [
+						"k94"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k121",
+					"source": "s6",
+					"urgent": true,
+					"clock": 5992200,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k94",
+					"ok": false,
+					"clock": 6292200
+				},
+				{
+					"event": "done",
+					"key": "k120",
+					"ok": true,
+					"clock": 6322200
+				},
+				{
+					"event": "next",
+					"clock": 6622200,
+					"start": [
+						"k72",
+						"k121"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k136",
+					"source": "s21",
+					"urgent": false,
+					"clock": 6922200,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 6922200,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 6922210,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k143",
+					"source": "s5",
+					"urgent": false,
+					"clock": 7222210,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k189",
+					"source": "s5",
+					"urgent": false,
+					"clock": 7223210,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7224210,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 7224210,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k175",
+					"source": "s14",
+					"urgent": false,
+					"clock": 7224220,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k116",
+					"source": "s1",
+					"urgent": false,
+					"clock": 7254220,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7554220,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 7854220,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k107",
+					"source": "s15",
+					"urgent": true,
+					"clock": 7855220,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7855230,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k108",
+					"source": "s16",
+					"urgent": false,
+					"clock": 8155230,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k43",
+					"source": "s20",
+					"urgent": false,
+					"clock": 8156230,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k17",
+					"source": "s17",
+					"urgent": true,
+					"clock": 8156230,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k147",
+					"source": "s9",
+					"urgent": false,
+					"clock": 8156230,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k72",
+					"source": "s3",
+					"urgent": false,
+					"clock": 8186230,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k72",
+					"ok": true,
+					"clock": 8486230
+				},
+				{
+					"event": "done",
+					"key": "k121",
+					"ok": false,
+					"clock": 8486230
+				},
+				{
+					"event": "forget",
+					"key": "k58"
+				},
+				{
+					"event": "want",
+					"key": "k175",
+					"source": "s14",
+					"urgent": false,
+					"clock": 8546230,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k113",
+					"ok": true,
+					"clock": 8546240
+				},
+				{
+					"event": "done",
+					"key": "k101",
+					"ok": false,
+					"clock": 8547240
+				},
+				{
+					"event": "want",
+					"key": "k162",
+					"source": "s1",
+					"urgent": false,
+					"clock": 8547240,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 8847240,
+					"start": [
+						"k107",
+						"k17",
+						"k88",
+						"k131"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 8847240,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k131",
+					"ok": false,
+					"clock": 8847240
+				},
+				{
+					"event": "done",
+					"key": "k107",
+					"ok": false,
+					"clock": 8848240
+				},
+				{
+					"event": "want",
+					"key": "k59",
+					"source": "s13",
+					"urgent": false,
+					"clock": 8848240,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k16",
+					"source": "s16",
+					"urgent": false,
+					"clock": 8848250,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k88",
+					"ok": true,
+					"clock": 8848250
+				},
+				{
+					"event": "paused",
+					"key": "k128",
+					"clock": 8848250,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k165",
+					"source": "s4",
+					"urgent": false,
+					"clock": 8848250,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 8848250,
+					"start": [
+						"k187",
+						"k77",
+						"k105"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k189",
+					"source": "s5",
+					"urgent": true,
+					"clock": 8849250,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k111",
+					"source": "s19",
+					"urgent": false,
+					"clock": 8849260,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 8879260,
+					"start": []
+				}
+			]
+		},
+		{
+			"name": "random 2",
+			"steps": [
+				{
+					"event": "forget",
+					"key": "k7"
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 300010,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 300010,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 301010,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 301020,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 301030,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 331030,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": true,
+					"clock": 332030,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": true,
+					"clock": 332040,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k10"
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 332060,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 362060,
+					"start": [
+						"k5",
+						"k1",
+						"k9"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 362070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 392070,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k10",
+					"clock": 393070,
+					"paused": false
+				},
+				{
+					"event": "next",
+					"clock": 393070,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": true,
+					"clock": 393070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": true,
+					"clock": 394070,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 694070,
+					"start": [
+						"k7"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": true,
+					"clock": 694070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": true,
+					"clock": 994070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 994070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1024070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 1024070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 1024080,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1024090,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 1024100,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 1024110,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 1024120,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k7",
+					"ok": false,
+					"clock": 1324120
+				},
+				{
+					"event": "done",
+					"key": "k9",
+					"ok": true,
+					"clock": 1325120
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 1355120,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 1356120,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1356120,
+					"start": [
+						"k3",
+						"k4"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 1356130,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1356130,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 1356140,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k5",
+					"ok": false,
+					"clock": 1357140
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1357150,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1358150,
+					"start": [
+						"k0"
+					]
+				},
+				{
+					"event": "next",
+					"clock": 1359150,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 1360150,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 1390150,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k0",
+					"ok": true,
+					"clock": 1420150
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 1420160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 1420160,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k6"
+				},
+				{
+					"event": "done",
+					"key": "k1",
+					"ok": false,
+					"clock": 1720160
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1720170,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1720180,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k1",
+					"clock": 1720180,
+					"paused": true
+				},
+				{
+					"event": "done",
+					"key": "k4",
+					"ok": false,
+					"clock": 1750180
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": true,
+					"clock": 2050180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 2050180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 2080180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": true,
+					"clock": 2080190,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 2380190,
+					"start": [
+						"k10",
+						"k11"
+					]
+				},
+				{
+					"event": "paused",
+					"key": "k3",
+					"clock": 2410190,
+					"paused": false
+				},
+				{
+					"event": "next",
+					"clock": 2410190,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 2440190,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 2740190,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k3",
+					"ok": false,
+					"clock": 2740200
+				},
+				{
+					"event": "next",
+					"clock": 2740200,
+					"start": [
+						"k8",
+						"k4"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 3040200,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k8",
+					"ok": true,
+					"clock": 3340200
+				},
+				{
+					"event": "next",
+					"clock": 3640200,
+					"start": [
+						"k2"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 3641200,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3641210,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 3641220,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3642220,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k2",
+					"ok": false,
+					"clock": 3672220
+				},
+				{
+					"event": "done",
+					"key": "k11",
+					"ok": true,
+					"clock": 3672230
+				},
+				{
+					"event": "done",
+					"key": "k4",
+					"ok": false,
+					"clock": 3672240
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 3672250,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 3673250,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 3703250,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 4003250,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k10",
+					"ok": true,
+					"clock": 4004250
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 4005250,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": true,
+					"clock": 4006250,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4006250,
+					"start": [
+						"k2",
+						"k6",
+						"k0",
+						"k9"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 4006250,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": true,
+					"clock": 4007250,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k2",
+					"clock": 4008250,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 4008260,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 4008260,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 4008270,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k2",
+					"ok": true,
+					"clock": 4038270
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 4039270,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 4040270,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 4041270,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": true,
+					"clock": 4042270,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 4042270,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 4072270,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k9",
+					"ok": false,
+					"clock": 4372270
+				},
+				{
+					"event": "next",
+					"clock": 4672270,
+					"start": [
+						"k4",
+						"k7"
+					]
+				},
+				{
+					"event": "next",
+					"clock": 4672280,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 4972280,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k4"
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 4972300,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": true,
+					"clock": 4973300,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4974300,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": true,
+					"clock": 4974300,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 4975300,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 4975300,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 4975310,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": true,
+					"clock": 5275310,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 5305310,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 5305310,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k6",
+					"ok": false,
+					"clock": 5305320
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 5306320,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": true,
+					"clock": 5336320,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k7",
+					"ok": false,
+					"clock": 5336320
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 5336330,
+					"wanted": false
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 5366330,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k0",
+					"ok": false,
+					"clock": 5666330
+				},
+				{
+					"event": "next",
+					"clock": 5696330,
+					"start": [
+						"k8",
+						"k5",
+						"k1"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 5996330,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 6026330,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 6056330,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 6056340,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 6056350,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 6056350,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 6057350,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 6057360,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 6057370,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 6057370,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 6058370,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 6088370,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 6089370,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": true,
+					"clock": 6089370,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 6089380,
+					"start": []
+				},
+				{
+					"event": "paused",
+					"key": "k0",
+					"clock": 6089390,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 6089400,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k1",
+					"ok": false,
+					"clock": 6089400
+				},
+				{
+					"event": "done",
+					"key": "k8",
+					"ok": true,
+					"clock": 6389400
+				},
+				{
+					"event": "next",
+					"clock": 6390400,
+					"start": [
+						"k3",
+						"k2"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 6690400,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k5",
+					"ok": false,
+					"clock": 6690410
+				},
+				{
+					"event": "done",
+					"key": "k4",
+					"ok": false,
+					"clock": 6720410
+				},
+				{
+					"event": "done",
+					"key": "k3",
+					"ok": true,
+					"clock": 6750410
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 6780410,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7080410,
+					"start": [
+						"k10",
+						"k11",
+						"k9"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 7080420,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 7081420,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 7081420,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k2",
+					"ok": false,
+					"clock": 7081430
+				},
+				{
+					"event": "next",
+					"clock": 7081430,
+					"start": [
+						"k3"
+					]
+				},
+				{
+					"event": "paused",
+					"key": "k2",
+					"clock": 7082430,
+					"paused": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 7112430,
+					"wanted": true
+				}
+			]
+		},
+		{
+			"name": "random 3",
+			"steps": [
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": true,
+					"clock": 300000,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k3"
+				},
+				{
+					"event": "want",
+					"key": "k37",
+					"source": "s14",
+					"urgent": false,
+					"clock": 600010,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k29",
+					"source": "s6",
+					"urgent": false,
+					"clock": 600020,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 601020,
+					"start": [
+						"k4",
+						"k37",
+						"k29"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k161",
+					"source": "s0",
+					"urgent": false,
+					"clock": 631020,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k63"
+				},
+				{
+					"event": "next",
+					"clock": 931020,
+					"start": [
+						"k161"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k192",
+					"source": "s8",
+					"urgent": false,
+					"clock": 931020,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k173",
+					"source": "s12",
+					"urgent": false,
+					"clock": 932020,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k183",
+					"source": "s22",
+					"urgent": false,
+					"clock": 933020,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1233020,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k79",
+					"source": "s10",
+					"urgent": true,
+					"clock": 1233020,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1233030,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 1233030,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k37",
+					"ok": false,
+					"clock": 1233040
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s7",
+					"urgent": true,
+					"clock": 1234040,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k111",
+					"source": "s19",
+					"urgent": false,
+					"clock": 1234050,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k35",
+					"source": "s12",
+					"urgent": false,
+					"clock": 1264050,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k80",
+					"source": "s11",
+					"urgent": false,
+					"clock": 1564050,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1565050,
+					"start": [
+						"k79"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k48",
+					"source": "s2",
+					"urgent": false,
+					"clock": 1595050,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k192",
+					"source": "s8",
+					"urgent": false,
+					"clock": 1595050,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k29",
+					"ok": false,
+					"clock": 1595050
+				},
+				{
+					"event": "want",
+					"key": "k15",
+					"source": "s15",
+					"urgent": false,
+					"clock": 1595050,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1596050,
+					"start": [
+						"k7"
+					]
+				},
+				{
+					"event": "done",
+					"key": "k7",
+					"ok": false,
+					"clock": 1597050
+				},
+				{
+					"event": "next",
+					"clock": 1597060,
+					"start": [
+						"k192"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k134",
+					"source": "s19",
+					"urgent": false,
+					"clock": 1598060,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k123",
+					"source": "s8",
+					"urgent": false,
+					"clock": 1598070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k49",
+					"source": "s3",
+					"urgent": true,
+					"clock": 1599070,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k199",
+					"clock": 1899070,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k76",
+					"source": "s7",
+					"urgent": true,
+					"clock": 1900070,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k192",
+					"ok": true,
+					"clock": 2200070
+				},
+				{
+					"event": "paused",
+					"key": "k1",
+					"clock": 2200070,
+					"paused": false
+				},
+				{
+					"event": "next",
+					"clock": 2500070,
+					"start": [
+						"k49"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k175",
+					"source": "s14",
+					"urgent": false,
+					"clock": 2800070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k86",
+					"source": "s17",
+					"urgent": true,
+					"clock": 2800080,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 2801080,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 2801080,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k145",
+					"source": "s7",
+					"urgent": true,
+					"clock": 2801090,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k86",
+					"source": "s17",
+					"urgent": true,
+					"clock": 3101090,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k4",
+					"ok": false,
+					"clock": 3101090
+				},
+				{
+					"event": "want",
+					"key": "k108",
+					"source": "s16",
+					"urgent": false,
+					"clock": 3102090,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k45",
+					"source": "s22",
+					"urgent": false,
+					"clock": 3402090,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3403090,
+					"start": [
+						"k86"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k159",
+					"source": "s21",
+					"urgent": false,
+					"clock": 3404090,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s11",
+					"urgent": false,
+					"clock": 3404100,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k30",
+					"source": "s7",
+					"urgent": false,
+					"clock": 3405100,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k79",
+					"ok": false,
+					"clock": 3406100
+				},
+				{
+					"event": "want",
+					"key": "k187",
+					"source": "s3",
+					"urgent": true,
+					"clock": 3406100,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k86",
+					"ok": false,
+					"clock": 3706100
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s6",
+					"urgent": false,
+					"clock": 3706110,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k67",
+					"source": "s21",
+					"urgent": false,
+					"clock": 4006110,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4007110,
+					"start": [
+						"k76",
+						"k173"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k98",
+					"source": "s6",
+					"urgent": false,
+					"clock": 4007110,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4037110,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 4037110,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k176",
+					"source": "s15",
+					"urgent": false,
+					"clock": 4037110,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k32",
+					"clock": 4337110,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k33",
+					"source": "s10",
+					"urgent": false,
+					"clock": 4337110,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4637110,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k94",
+					"source": "s2",
+					"urgent": true,
+					"clock": 4667110,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k87",
+					"source": "s18",
+					"urgent": false,
+					"clock": 4667110,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k87",
+					"source": "s18",
+					"urgent": false,
+					"clock": 4967110,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k118",
+					"source": "s3",
+					"urgent": false,
+					"clock": 4997110,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k161",
+					"ok": false,
+					"clock": 4998110
+				},
+				{
+					"event": "want",
+					"key": "k40",
+					"source": "s17",
+					"urgent": true,
+					"clock": 5028110,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k183",
+					"source": "s22",
+					"urgent": false,
+					"clock": 5058110,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k195",
+					"source": "s11",
+					"urgent": false,
+					"clock": 5058120,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k173",
+					"ok": true,
+					"clock": 5058130
+				},
+				{
+					"event": "want",
+					"key": "k58",
+					"source": "s12",
+					"urgent": true,
+					"clock": 5358130,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k49",
+					"ok": false,
+					"clock": 5359130
+				},
+				{
+					"event": "next",
+					"clock": 5359140,
+					"start": [
+						"k94",
+						"k58",
+						"k187"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k123",
+					"source": "s8",
+					"urgent": true,
+					"clock": 5389140,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 5689140,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k187",
+					"ok": false,
+					"clock": 5689150
+				},
+				{
+					"event": "done",
+					"key": "k76",
+					"ok": false,
+					"clock": 5689150
+				},
+				{
+					"event": "done",
+					"key": "k94",
+					"ok": false,
+					"clock": 5690150
+				},
+				{
+					"event": "next",
+					"clock": 5720150,
+					"start": [
+						"k123",
+						"k145",
+						"k40"
+					]
+				},
+				{
+					"event": "done",
+					"key": "k123",
+					"ok": true,
+					"clock": 5720150
+				},
+				{
+					"event": "want",
+					"key": "k17",
+					"source": "s17",
+					"urgent": false,
+					"clock": 5721150,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 5721150,
+					"start": [
+						"k183"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k116",
+					"source": "s1",
+					"urgent": false,
+					"clock": 5751150,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k15",
+					"source": "s15",
+					"urgent": false,
+					"clock": 5751160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k75",
+					"source": "s6",
+					"urgent": false,
+					"clock": 5751160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k48",
+					"source": "s2",
+					"urgent": false,
+					"clock": 5781160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k14",
+					"source": "s14",
+					"urgent": false,
+					"clock": 6081160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k133",
+					"source": "s18",
+					"urgent": false,
+					"clock": 6082160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k39",
+					"source": "s16",
+					"urgent": true,
+					"clock": 6382160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k147",
+					"source": "s9",
+					"urgent": false,
+					"clock": 6382170,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k122",
+					"source": "s7",
+					"urgent": false,
+					"clock": 6382180,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k112",
+					"clock": 6682180,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k160",
+					"source": "s22",
+					"urgent": false,
+					"clock": 6682180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k56",
+					"source": "s10",
+					"urgent": true,
+					"clock": 6683180,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k58",
+					"ok": true,
+					"clock": 6684180
+				},
+				{
+					"event": "done",
+					"key": "k40",
+					"ok": false,
+					"clock": 6684190
+				},
+				{
+					"event": "next",
+					"clock": 6685190,
+					"start": [
+						"k39",
+						"k56"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k148",
+					"source": "s10",
+					"urgent": false,
+					"clock": 6685200,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k183",
+					"ok": false,
+					"clock": 6715200
+				},
+				{
+					"event": "paused",
+					"key": "k72",
+					"clock": 6745200,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k88",
+					"source": "s19",
+					"urgent": false,
+					"clock": 6746200,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k183",
+					"source": "s22",
+					"urgent": true,
+					"clock": 6776200,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k78",
+					"source": "s9",
+					"urgent": false,
+					"clock": 6777200,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k39",
+					"ok": true,
+					"clock": 6778200
+				},
+				{
+					"event": "want",
+					"key": "k35",
+					"source": "s12",
+					"urgent": false,
+					"clock": 6779200,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7079200,
+					"start": [
+						"k183",
+						"k111"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k124",
+					"source": "s9",
+					"urgent": false,
+					"clock": 7109200,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k145",
+					"ok": false,
+					"clock": 7109210
+				},
+				{
+					"event": "done",
+					"key": "k183",
+					"ok": true,
+					"clock": 7409210
+				},
+				{
+					"event": "next",
+					"clock": 7709210,
+					"start": [
+						"k35",
+						"k80"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k62",
+					"source": "s16",
+					"urgent": false,
+					"clock": 7709210,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7710210,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 7710210,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 7710220,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k136",
+					"source": "s21",
+					"urgent": false,
+					"clock": 7710220,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k84",
+					"source": "s15",
+					"urgent": false,
+					"clock": 8010220,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k152",
+					"source": "s14",
+					"urgent": false,
+					"clock": 8010230,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 8010230,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k96",
+					"source": "s4",
+					"urgent": false,
+					"clock": 8040230,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k126",
+					"source": "s11",
+					"urgent": false,
+					"clock": 8340230,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 8340230,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k12",
+					"source": "s12",
+					"urgent": false,
+					"clock": 8340230,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 8370230,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k56",
+					"ok": true,
+					"clock": 8370230
+				},
+				{
+					"event": "want",
+					"key": "k127",
+					"source": "s12",
+					"urgent": false,
+					"clock": 8400230,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 8430230,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k47",
+					"source": "s1",
+					"urgent": false,
+					"clock": 8431230,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k188",
+					"source": "s4",
+					"urgent": false,
+					"clock": 8432230,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k71",
+					"source": "s2",
+					"urgent": false,
+					"clock": 8432230,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k97",
+					"source": "s5",
+					"urgent": false,
+					"clock": 8732230,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k80",
+					"ok": false,
+					"clock": 8732240
+				},
+				{
+					"event": "want",
+					"key": "k28",
+					"source": "s5",
+					"urgent": false,
+					"clock": 9032240,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 9032250,
+					"start": [
+						"k15"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k12",
+					"source": "s12",
+					"urgent": false,
+					"clock": 9332250,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k81",
+					"source": "s12",
+					"urgent": false,
+					"clock": 9632250,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k142",
+					"source": "s4",
+					"urgent": false,
+					"clock": 9632260,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k155",
+					"source": "s17",
+					"urgent": false,
+					"clock": 9632270,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k152",
+					"source": "s14",
+					"urgent": false,
+					"clock": 9662270,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k140",
+					"source": "s2",
+					"urgent": false,
+					"clock": 9663270,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k35",
+					"source": "s12",
+					"urgent": false,
+					"clock": 9664270,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k139",
+					"source": "s1",
+					"urgent": false,
+					"clock": 9664280,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k35",
+					"ok": true,
+					"clock": 9664290
+				},
+				{
+					"event": "want",
+					"key": "k49",
+					"source": "s3",
+					"urgent": false,
+					"clock": 9964290,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k64",
+					"source": "s18",
+					"urgent": false,
+					"clock": 9964300,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k15",
+					"ok": true,
+					"clock": 9964310
+				},
+				{
+					"event": "want",
+					"key": "k39",
+					"source": "s16",
+					"urgent": false,
+					"clock": 9964310,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k65",
+					"source": "s19",
+					"urgent": false,
+					"clock": 9964320,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k148",
+					"source": "s10",
+					"urgent": false,
+					"clock": 9994320,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k148",
+					"source": "s10",
+					"urgent": false,
+					"clock": 9994330,
+					"wanted": true
+				}
+			]
+		},
+		{
+			"name": "random 4",
+			"steps": [
+				{
+					"event": "forget",
+					"key": "k7"
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 330000,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 330000,
+					"start": [
+						"k4"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 330010,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 331010,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 631010,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 661010,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k4",
+					"ok": true,
+					"clock": 661020
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 662020,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 663020,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k8"
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": true,
+					"clock": 693030,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 993030,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 993040,
+					"start": [
+						"k3",
+						"k9",
+						"k10",
+						"k2"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 1023040,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k9",
+					"ok": false,
+					"clock": 1053040
+				},
+				{
+					"event": "next",
+					"clock": 1054040,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 1054040,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 1054050,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1055050,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1055050,
+					"start": [
+						"k6"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 1355050,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k2",
+					"ok": true,
+					"clock": 1356050
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": true,
+					"clock": 1356050,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 1357050,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1357060,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1357060,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1357070,
+					"start": [
+						"k7"
+					]
+				},
+				{
+					"event": "done",
+					"key": "k10",
+					"ok": false,
+					"clock": 1357070
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1357080,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k6",
+					"ok": true,
+					"clock": 1357080
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1358080,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1359080,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1360080,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 1390080,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 1690080,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k3",
+					"ok": false,
+					"clock": 1990080
+				},
+				{
+					"event": "done",
+					"key": "k7",
+					"ok": false,
+					"clock": 1990080
+				},
+				{
+					"event": "paused",
+					"key": "k6",
+					"clock": 1990090,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 1990090,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1990090,
+					"start": [
+						"k8",
+						"k1",
+						"k0",
+						"k9"
+					]
+				},
+				{
+					"event": "next",
+					"clock": 1990100,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": true,
+					"clock": 2020100,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k3",
+					"clock": 2021100,
+					"paused": true
+				},
+				{
+					"event": "next",
+					"clock": 2051100,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k1",
+					"ok": true,
+					"clock": 2081100
+				},
+				{
+					"event": "done",
+					"key": "k0",
+					"ok": false,
+					"clock": 2381100
+				},
+				{
+					"event": "forget",
+					"key": "k8"
+				},
+				{
+					"event": "done",
+					"key": "k8",
+					"ok": false,
+					"clock": 2681110
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 2981110,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 2981120,
+					"start": [
+						"k10",
+						"k11"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 3011120,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 3012120,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3042120,
+					"start": [
+						"k8"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 3072120,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k6",
+					"clock": 3102120,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": true,
+					"clock": 3402120,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k5",
+					"source": "s0",
+					"urgent": false,
+					"clock": 3402130,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 3432130,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k8"
+				},
+				{
+					"event": "next",
+					"clock": 3434130,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 3435130,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3465130,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 3495130,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 3525130,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 3525140,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 3825140,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k9",
+					"ok": false,
+					"clock": 4125140
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": true,
+					"clock": 4425140,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k11",
+					"ok": false,
+					"clock": 4425150
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 4426150,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 4426150,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 4726150,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4727150,
+					"start": [
+						"k6",
+						"k7"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 4727160,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k6",
+					"ok": false,
+					"clock": 4757160
+				},
+				{
+					"event": "done",
+					"key": "k7",
+					"ok": false,
+					"clock": 4757160
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 4757170,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 4758170,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k8",
+					"ok": false,
+					"clock": 4759170
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 4759170,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 5059170,
+					"start": [
+						"k4",
+						"k1",
+						"k2"
+					]
+				},
+				{
+					"event": "next",
+					"clock": 5060170,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 5360170,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k11"
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 5661170,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 5662170,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 5962170,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": true,
+					"clock": 5962180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 6262180,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 6263180,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 6563180,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": true,
+					"clock": 6564180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 6864180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 6864180,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k2",
+					"ok": false,
+					"clock": 6864190
+				},
+				{
+					"event": "next",
+					"clock": 6864200,
+					"start": [
+						"k3"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 6864210,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k11",
+					"source": "s1",
+					"urgent": false,
+					"clock": 6865210,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 6895210,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k1",
+					"ok": false,
+					"clock": 6896210
+				},
+				{
+					"event": "done",
+					"key": "k3",
+					"ok": false,
+					"clock": 6896220
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 6896230,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7196230,
+					"start": [
+						"k11"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 7196230,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": true,
+					"clock": 7496230,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 7526230,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 7556230,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k4",
+					"ok": true,
+					"clock": 7557230
+				},
+				{
+					"event": "next",
+					"clock": 7587230,
+					"start": [
+						"k9",
+						"k7"
+					]
+				},
+				{
+					"event": "done",
+					"key": "k11",
+					"ok": false,
+					"clock": 7587230
+				},
+				{
+					"event": "next",
+					"clock": 7587230,
+					"start": [
+						"k6"
+					]
+				},
+				{
+					"event": "done",
+					"key": "k10",
+					"ok": true,
+					"clock": 7587230
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": false,
+					"clock": 7588230,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k10",
+					"clock": 7588240,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 7888240,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7888240,
+					"start": [
+						"k0"
+					]
+				},
+				{
+					"event": "done",
+					"key": "k9",
+					"ok": false,
+					"clock": 7888240
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 7889240,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k4",
+					"source": "s4",
+					"urgent": false,
+					"clock": 7889250,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k10",
+					"source": "s0",
+					"urgent": false,
+					"clock": 7919250,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 7919260,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7919260,
+					"start": [
+						"k4"
+					]
+				},
+				{
+					"event": "next",
+					"clock": 8219260,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k0",
+					"ok": false,
+					"clock": 8219260
+				},
+				{
+					"event": "next",
+					"clock": 8219270,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k4",
+					"ok": true,
+					"clock": 8219280
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 8519280,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 8819280,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k6",
+					"ok": false,
+					"clock": 8820280
+				},
+				{
+					"event": "next",
+					"clock": 8820290,
+					"start": [
+						"k5",
+						"k3"
+					]
+				},
+				{
+					"event": "next",
+					"clock": 9120290,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k5",
+					"ok": false,
+					"clock": 9120290
+				},
+				{
+					"event": "want",
+					"key": "k3",
+					"source": "s3",
+					"urgent": false,
+					"clock": 9420290,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 9450290,
+					"start": [
+						"k10"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 9451290,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 9481290,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 9511290,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k2",
+					"source": "s2",
+					"urgent": false,
+					"clock": 9511300,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 9511310,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 9511310,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k7",
+					"source": "s2",
+					"urgent": false,
+					"clock": 9512310,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k3",
+					"ok": false,
+					"clock": 9512310
+				},
+				{
+					"event": "done",
+					"key": "k10",
+					"ok": false,
+					"clock": 9812310
+				},
+				{
+					"event": "want",
+					"key": "k6",
+					"source": "s1",
+					"urgent": false,
+					"clock": 9813310,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": false,
+					"clock": 9813320,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 10113320,
+					"start": [
+						"k0",
+						"k1"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k9",
+					"source": "s4",
+					"urgent": true,
+					"clock": 10413320,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s3",
+					"urgent": false,
+					"clock": 10413330,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k9",
+					"clock": 10413340,
+					"paused": false
+				}
+			]
+		},
+		{
+			"name": "random 5",
+			"steps": [
+				{
+					"event": "next",
+					"clock": 10,
+					"start": []
+				},
+				{
+					"event": "forget",
+					"key": "k154"
+				},
+				{
+					"event": "paused",
+					"key": "k186",
+					"clock": 300020,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k137",
+					"source": "s22",
+					"urgent": false,
+					"clock": 300020,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k91"
+				},
+				{
+					"event": "next",
+					"clock": 302020,
+					"start": [
+						"k137"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k24",
+					"source": "s1",
+					"urgent": false,
+					"clock": 332020,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 332020,
+					"start": [
+						"k24"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k110",
+					"source": "s18",
+					"urgent": true,
+					"clock": 332030,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k75",
+					"source": "s6",
+					"urgent": false,
+					"clock": 632030,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 632040,
+					"start": [
+						"k110",
+						"k75"
+					]
+				},
+				{
+					"event": "paused",
+					"key": "k82",
+					"clock": 662040,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k44",
+					"source": "s21",
+					"urgent": false,
+					"clock": 663040,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k24",
+					"ok": true,
+					"clock": 693040
+				},
+				{
+					"event": "want",
+					"key": "k48",
+					"source": "s2",
+					"urgent": false,
+					"clock": 693040,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": true,
+					"clock": 993040,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k75",
+					"ok": false,
+					"clock": 994040
+				},
+				{
+					"event": "want",
+					"key": "k43",
+					"source": "s20",
+					"urgent": false,
+					"clock": 994040,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k137",
+					"ok": false,
+					"clock": 995040
+				},
+				{
+					"event": "done",
+					"key": "k110",
+					"ok": true,
+					"clock": 995040
+				},
+				{
+					"event": "paused",
+					"key": "k9",
+					"clock": 1025040,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k120",
+					"source": "s5",
+					"urgent": false,
+					"clock": 1026040,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k178",
+					"source": "s17",
+					"urgent": false,
+					"clock": 1026050,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k117"
+				},
+				{
+					"event": "want",
+					"key": "k56",
+					"source": "s10",
+					"urgent": true,
+					"clock": 1056060,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1057060,
+					"start": [
+						"k1",
+						"k56",
+						"k44",
+						"k48"
+					]
+				},
+				{
+					"event": "next",
+					"clock": 1058060,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k27",
+					"source": "s4",
+					"urgent": true,
+					"clock": 1058070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k35",
+					"source": "s12",
+					"urgent": false,
+					"clock": 1059070,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1089070,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k119",
+					"source": "s4",
+					"urgent": false,
+					"clock": 1090070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k123",
+					"source": "s8",
+					"urgent": false,
+					"clock": 1090070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k23",
+					"source": "s0",
+					"urgent": false,
+					"clock": 1120070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k68",
+					"source": "s22",
+					"urgent": false,
+					"clock": 1150070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k177",
+					"source": "s16",
+					"urgent": false,
+					"clock": 1180070,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1210070,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k158",
+					"source": "s20",
+					"urgent": false,
+					"clock": 1211070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k132",
+					"source": "s17",
+					"urgent": false,
+					"clock": 1212070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k177",
+					"source": "s16",
+					"urgent": false,
+					"clock": 1212070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k87",
+					"source": "s18",
+					"urgent": false,
+					"clock": 1242070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k147",
+					"source": "s9",
+					"urgent": false,
+					"clock": 1272070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k64",
+					"source": "s18",
+					"urgent": false,
+					"clock": 1272070,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k137",
+					"source": "s22",
+					"urgent": false,
+					"clock": 1302070,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1302070,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 1302080,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k181",
+					"source": "s20",
+					"urgent": false,
+					"clock": 1602080,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k148",
+					"source": "s10",
+					"urgent": false,
+					"clock": 1603080,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k151",
+					"source": "s13",
+					"urgent": false,
+					"clock": 1603090,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 1633090,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k1",
+					"ok": false,
+					"clock": 1933090
+				},
+				{
+					"event": "want",
+					"key": "k71",
+					"source": "s2",
+					"urgent": false,
+					"clock": 1963090,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k56",
+					"ok": true,
+					"clock": 1963100
+				},
+				{
+					"event": "paused",
+					"key": "k13",
+					"clock": 2263100,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k164",
+					"source": "s3",
+					"urgent": false,
+					"clock": 2293100,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k48",
+					"source": "s2",
+					"urgent": false,
+					"clock": 2294100,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k25",
+					"source": "s2",
+					"urgent": false,
+					"clock": 2294100,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k44",
+					"source": "s21",
+					"urgent": true,
+					"clock": 2594100,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k102",
+					"source": "s10",
+					"urgent": false,
+					"clock": 2624100,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k28",
+					"source": "s5",
+					"urgent": false,
+					"clock": 2624110,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k38",
+					"source": "s15",
+					"urgent": false,
+					"clock": 2654110,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k193",
+					"source": "s9",
+					"urgent": false,
+					"clock": 2954110,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k32",
+					"source": "s9",
+					"urgent": false,
+					"clock": 2984110,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k16"
+				},
+				{
+					"event": "done",
+					"key": "k48",
+					"ok": false,
+					"clock": 3014110
+				},
+				{
+					"event": "want",
+					"key": "k101",
+					"source": "s9",
+					"urgent": false,
+					"clock": 3015110,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k44",
+					"ok": false,
+					"clock": 3016110
+				},
+				{
+					"event": "want",
+					"key": "k85",
+					"source": "s16",
+					"urgent": true,
+					"clock": 3316110,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3316120,
+					"start": [
+						"k27",
+						"k85",
+						"k43",
+						"k120"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k83",
+					"source": "s14",
+					"urgent": false,
+					"clock": 3317120,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k93",
+					"source": "s1",
+					"urgent": false,
+					"clock": 3317130,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k184",
+					"source": "s0",
+					"urgent": false,
+					"clock": 3347130,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 3377130,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 3677130,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k187",
+					"source": "s3",
+					"urgent": false,
+					"clock": 3678130,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k43",
+					"ok": false,
+					"clock": 3978130
+				},
+				{
+					"event": "next",
+					"clock": 3979130,
+					"start": [
+						"k178"
+					]
+				},
+				{
+					"event": "paused",
+					"key": "k46",
+					"clock": 3979140,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k174",
+					"source": "s13",
+					"urgent": false,
+					"clock": 4009140,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k85",
+					"ok": false,
+					"clock": 4039140
+				},
+				{
+					"event": "want",
+					"key": "k66",
+					"source": "s20",
+					"urgent": false,
+					"clock": 4040140,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k36",
+					"source": "s13",
+					"urgent": false,
+					"clock": 4070140,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k21",
+					"source": "s21",
+					"urgent": false,
+					"clock": 4070140,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k20",
+					"clock": 4070140,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k135",
+					"source": "s20",
+					"urgent": true,
+					"clock": 4370140,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k23",
+					"clock": 4371140,
+					"paused": false
+				},
+				{
+					"event": "done",
+					"key": "k178",
+					"ok": false,
+					"clock": 4371150
+				},
+				{
+					"event": "want",
+					"key": "k137",
+					"source": "s22",
+					"urgent": false,
+					"clock": 4371160,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k80",
+					"source": "s11",
+					"urgent": false,
+					"clock": 4372160,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k27",
+					"ok": true,
+					"clock": 4402160
+				},
+				{
+					"event": "done",
+					"key": "k120",
+					"ok": false,
+					"clock": 4402160
+				},
+				{
+					"event": "forget",
+					"key": "k11"
+				},
+				{
+					"event": "forget",
+					"key": "k83"
+				},
+				{
+					"event": "want",
+					"key": "k96",
+					"source": "s4",
+					"urgent": true,
+					"clock": 4703170,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 4703170,
+					"start": [
+						"k96",
+						"k135",
+						"k35",
+						"k123"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k38",
+					"source": "s15",
+					"urgent": false,
+					"clock": 4703170,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k123",
+					"source": "s8",
+					"urgent": false,
+					"clock": 4733170,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k39",
+					"source": "s16",
+					"urgent": false,
+					"clock": 4734170,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k123",
+					"ok": true,
+					"clock": 4734170
+				},
+				{
+					"event": "want",
+					"key": "k181",
+					"source": "s20",
+					"urgent": true,
+					"clock": 4734180,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k164",
+					"clock": 4764180,
+					"paused": false
+				},
+				{
+					"event": "want",
+					"key": "k35",
+					"source": "s12",
+					"urgent": false,
+					"clock": 5064180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k117",
+					"source": "s2",
+					"urgent": false,
+					"clock": 5094180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k67",
+					"source": "s21",
+					"urgent": false,
+					"clock": 5094180,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 5394180,
+					"start": [
+						"k23"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k178",
+					"source": "s17",
+					"urgent": false,
+					"clock": 5424180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k0",
+					"source": "s0",
+					"urgent": true,
+					"clock": 5424180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k8",
+					"source": "s8",
+					"urgent": true,
+					"clock": 5724180,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 5725180,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k119",
+					"source": "s4",
+					"urgent": false,
+					"clock": 5755180,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k96",
+					"ok": false,
+					"clock": 5755180
+				},
+				{
+					"event": "want",
+					"key": "k43",
+					"source": "s20",
+					"urgent": true,
+					"clock": 5785180,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k193",
+					"clock": 5815180,
+					"paused": false
+				},
+				{
+					"event": "done",
+					"key": "k35",
+					"ok": true,
+					"clock": 6115180
+				},
+				{
+					"event": "next",
+					"clock": 6145180,
+					"start": [
+						"k8",
+						"k68"
+					]
+				},
+				{
+					"event": "want",
+					"key": "k92",
+					"source": "s0",
+					"urgent": false,
+					"clock": 6146180,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k8",
+					"ok": false,
+					"clock": 6446180
+				},
+				{
+					"event": "want",
+					"key": "k167",
+					"source": "s6",
+					"urgent": false,
+					"clock": 6746180,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k43",
+					"source": "s20",
+					"urgent": false,
+					"clock": 6746190,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k23",
+					"ok": false,
+					"clock": 7046190
+				},
+				{
+					"event": "want",
+					"key": "k92",
+					"source": "s0",
+					"urgent": true,
+					"clock": 7046190,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k180",
+					"source": "s19",
+					"urgent": false,
+					"clock": 7076190,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k31",
+					"source": "s8",
+					"urgent": true,
+					"clock": 7077190,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 7078190,
+					"start": [
+						"k0",
+						"k31"
+					]
+				},
+				{
+					"event": "done",
+					"key": "k68",
+					"ok": false,
+					"clock": 7078190
+				},
+				{
+					"event": "want",
+					"key": "k60",
+					"source": "s14",
+					"urgent": false,
+					"clock": 7079190,
+					"wanted": true
+				},
+				{
+					"event": "paused",
+					"key": "k112",
+					"clock": 7379190,
+					"paused": false
+				},
+				{
+					"event": "next",
+					"clock": 7409190,
+					"start": [
+						"k87"
+					]
+				},
+				{
+					"event": "next",
+					"clock": 7709190,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k0",
+					"ok": true,
+					"clock": 7739190
+				},
+				{
+					"event": "want",
+					"key": "k94",
+					"source": "s2",
+					"urgent": false,
+					"clock": 8039190,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k105",
+					"source": "s13",
+					"urgent": false,
+					"clock": 8039200,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 8069200,
+					"start": [
+						"k92"
+					]
+				},
+				{
+					"event": "next",
+					"clock": 8069210,
+					"start": []
+				},
+				{
+					"event": "next",
+					"clock": 8070210,
+					"start": []
+				},
+				{
+					"event": "want",
+					"key": "k1",
+					"source": "s1",
+					"urgent": false,
+					"clock": 8370210,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k129",
+					"source": "s14",
+					"urgent": false,
+					"clock": 8371210,
+					"wanted": true
+				},
+				{
+					"event": "next",
+					"clock": 8671210,
+					"start": []
+				},
+				{
+					"event": "done",
+					"key": "k92",
+					"ok": true,
+					"clock": 8701210
+				},
+				{
+					"event": "done",
+					"key": "k31",
+					"ok": false,
+					"clock": 8701220
+				},
+				{
+					"event": "done",
+					"key": "k87",
+					"ok": true,
+					"clock": 8701230
+				},
+				{
+					"event": "want",
+					"key": "k65",
+					"source": "s19",
+					"urgent": false,
+					"clock": 8701240,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k68"
+				},
+				{
+					"event": "want",
+					"key": "k26",
+					"source": "s3",
+					"urgent": false,
+					"clock": 8701260,
+					"wanted": true
+				},
+				{
+					"event": "done",
+					"key": "k135",
+					"ok": false,
+					"clock": 9001260
+				},
+				{
+					"event": "forget",
+					"key": "k113"
+				},
+				{
+					"event": "want",
+					"key": "k17",
+					"source": "s17",
+					"urgent": false,
+					"clock": 9001280,
+					"wanted": true
+				},
+				{
+					"event": "forget",
+					"key": "k8"
+				},
+				{
+					"event": "forget",
+					"key": "k62"
+				},
+				{
+					"event": "want",
+					"key": "k66",
+					"source": "s20",
+					"urgent": false,
+					"clock": 9302290,
+					"wanted": true
+				},
+				{
+					"event": "want",
+					"key": "k21",
+					"source": "s21",
+					"urgent": false,
+					"clock": 9302300,
+					"wanted": true
+				}
+			]
+		}
+	],
+	"renewals": [
+		[
+			1000,
+			86401000,
+			1000,
+			false
+		],
+		[
+			1000,
+			86401000,
+			82800999,
+			false
+		],
+		[
+			1000,
+			86401000,
+			82801000,
+			true
+		],
+		[
+			1000,
+			86401000,
+			82801001,
+			true
+		],
+		[
+			1000,
+			86401000,
+			86401000,
+			true
+		],
+		[
+			0,
+			7200000,
+			0,
+			false
+		],
+		[
+			0,
+			7200000,
+			3599999,
+			false
+		],
+		[
+			0,
+			7200000,
+			3600000,
+			true
+		],
+		[
+			0,
+			7200000,
+			3600001,
+			true
+		],
+		[
+			0,
+			7200000,
+			7200000,
+			true
+		],
+		[
+			5,
+			3600005,
+			5,
+			false
+		],
+		[
+			5,
+			3600005,
+			1800004,
+			false
+		],
+		[
+			5,
+			3600005,
+			1800005,
+			true
+		],
+		[
+			5,
+			3600005,
+			1800006,
+			true
+		],
+		[
+			5,
+			3600005,
+			3600005,
+			true
+		],
+		[
+			0,
+			600000,
+			0,
+			false
+		],
+		[
+			0,
+			600000,
+			299999,
+			false
+		],
+		[
+			0,
+			600000,
+			300000,
+			true
+		],
+		[
+			0,
+			600000,
+			300001,
+			true
+		],
+		[
+			0,
+			600000,
+			600000,
+			true
+		],
+		[
+			0,
+			120000,
+			0,
+			false
+		],
+		[
+			0,
+			120000,
+			59999,
+			false
+		],
+		[
+			0,
+			120000,
+			60000,
+			true
+		],
+		[
+			0,
+			120000,
+			60001,
+			true
+		],
+		[
+			0,
+			120000,
+			120000,
+			true
+		],
+		[
+			0,
+			60000,
+			0,
+			false
+		],
+		[
+			0,
+			60000,
+			59999,
+			false
+		],
+		[
+			0,
+			60000,
+			60000,
+			true
+		],
+		[
+			0,
+			60000,
+			60001,
+			true
+		],
+		[
+			0,
+			30000,
+			0,
+			false
+		],
+		[
+			0,
+			30000,
+			30000,
+			false
+		],
+		[
+			0,
+			30000,
+			59999,
+			false
+		],
+		[
+			0,
+			30000,
+			60000,
+			true
+		],
+		[
+			0,
+			30000,
+			60001,
+			true
+		]
+	]
+}

@@ -275,6 +275,7 @@ pub fn admin_status(s: &AdminState) -> Value {
 fn dht_value(r: &crate::dht_run::DhtRun) -> Value {
     let d = crate::dht_run::dht_run_status(r);
     let int = |n: usize| Value::Int(n as i128);
+    let verified = d.service.verified.map_or(Value::Null, int);
     let mode = if d.service.server { "server" } else { "client" };
     Value::Map(vec![
         (text("mode"), text(mode)),
@@ -283,7 +284,7 @@ fn dht_value(r: &crate::dht_run::DhtRun) -> Value {
         (text("stored"), int(d.service.stored)),
         (text("published"), int(d.published)),
         (text("inbound"), int(d.service.inbound)),
-        (text("verified"), Value::Null),
+        (text("verified"), verified),
     ])
 }
 

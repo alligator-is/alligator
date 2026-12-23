@@ -5,14 +5,15 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createAccess, createTokenStore, storeGet, storePut, tokenRefsOf, type Access } from "./access.ts";
-import { createAuthorizer, peerTokenCount, revoke, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { addToken, createAuthorizer, peerTokenCount, revoke, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { toHex } from "./bytes.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { KIND } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRoot, inspectToken, issueToken } from "./roots.ts";
-import { bufferedBytes, closeRpc, CODE, createService, describe, invokeName, isCallError, openStream, presentTokens, serveRpc, streamCancel, streamCloseSend, streamResult, streamSend, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { admitIfTokens } from "./rpc-access.ts";
+import { bufferedBytes, closeRpc, CODE, createService, describe, GOAWAY, goawayRpc, invoke, invokeName, openCalls, isCallError, openStream, presentTokens, serveRpc, streamCancel, streamCloseSend, streamResult, streamSend, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { connectHello, type AcceptOptions } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -86,6 +87,34 @@ test("access: closed mode defers calls, $present admits", async (t) => {
 	assert.equal(done, false, "no response before admission");
 	await presentTokens(c, [await echoToken()]);
 	assert.equal(await p, "later");
+});
+
+test("access: $goaway loses no deferred call (6.6, 8.10)", async (t) => {
+	const a = await access();
+	const conns: RpcConn[] = [];
+	const port = await start(t, a, conns);
+	const until = async (cond: () => boolean) => {
+		for (const end = Date.now() + 3000; !cond(); ) {
+			assert.ok(Date.now() < end, "not in time");
+			await new Promise((r) => setTimeout(r, 5));
+		}
+	};
+	// the own $goaway: the call did not run and may be repeated elsewhere
+	const c = await dial(t, port, []);
+	const refused = assert.rejects(invoke(c, 8, ["a"]), (e) => codeOf(e) === CODE.goingAway);
+	await until(() => conns.length === 1 && openCalls(conns[0]!) === 1);
+	await goawayRpc(conns[0]!, GOAWAY.duplicate);
+	await refused;
+	// the $goaway of the caller: its call still runs
+	const c2 = await dial(t, port, []);
+	const answer = invoke(c2, 8, ["b"]);
+	await until(() => conns.length === 2 && openCalls(conns[1]!) === 1);
+	const done = goawayRpc(c2, GOAWAY.duplicate);
+	await until(() => conns[1]!.goawayRecv !== undefined);
+	assert.equal(addToken(a.authorizer, client, await echoToken()), "ok");
+	admitIfTokens(conns[1]!);
+	assert.equal(await answer, "b");
+	await done;
 });
 
 test("access: what arrives for a deferred call is kept, a cancelled one never runs (6.2, 8.10)", async (t) => {

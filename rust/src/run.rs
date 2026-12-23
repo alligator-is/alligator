@@ -250,7 +250,18 @@ fn meet(admin: &crate::admin::AdminState, conn: &RpcConn) {
 /// A new own connection: serves the node's functions, goes into the pool and shows in
 /// `admin.peers` as `out`.
 pub(crate) fn adopt(p: &crate::punch::NodeParts, sc: crate::transport::SecureConn) -> RpcConn {
-    let conn = crate::rpc::serve_rpc(sc, Some(p.service.clone()), (p.rpc)());
+    adopt_idle(p, sc, None)
+}
+
+/// `adopt` with another time without use after which the connection closes.
+pub(crate) fn adopt_idle(
+    p: &crate::punch::NodeParts,
+    sc: crate::transport::SecureConn,
+    idle: Option<std::time::Duration>,
+) -> RpcConn {
+    let mut cfg = (p.rpc)();
+    cfg.idle_timeout = idle.or(cfg.idle_timeout);
+    let conn = crate::rpc::serve_rpc(sc, Some(p.service.clone()), cfg);
     if let Some(peer) = &conn.peer {
         // own connections count for connections and connectionsPerPeer until they end (VM17)
         let release = crate::limits::count_own_conn(&p.shared.gate, peer);
@@ -508,10 +519,23 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     // holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
     let holds = crate::hold::create_holds(crate::config::limit(&c.limits, "holds") as usize);
     methods.extend(crate::hold::hold_methods(&holds, crate::hold::HOLD_ID));
+    let a = Arc::downgrade(&admin);
+    let run: crate::dht_node::DhtOf = Arc::new(move || a.upgrade()?.dht.get().cloned());
+    // "verify": the contacts of the DHT show each other a token (2.3)
+    let join_parts = Arc::new(std::sync::OnceLock::new());
+    let dials_per_ip = crate::config::limit(&c.limits, "dialsPerIp") as usize;
+    let join = crate::dht_join::node_dht_join(
+        setup.access.clone(),
+        run.clone(),
+        join_parts.clone(),
+        dials_per_ip,
+    );
     if c.dht.on {
-        let a = Arc::downgrade(&admin);
-        let run = Arc::new(move || a.upgrade()?.dht.get().cloned());
-        methods.extend(crate::dht_node::dht_methods(run, crate::dht_node::DHT_IDS));
+        let ids = crate::dht_node::DHT_IDS;
+        methods.extend(crate::dht_node::dht_methods(run, ids));
+        if c.dht.verify {
+            methods.push(crate::dht_join::dht_join_method(join.clone(), ids.join));
+        }
     }
     // a guest of the relay asks for its own address before it punches (RF2)
     let guests: &[u64] = match (c.relay_guests, c.nat.observe) {
@@ -551,7 +575,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     // own dialing: concurrent attempts and attempts per target IP (VM17)
     let dial_limits = crate::dial_limits::create_dial_limits(
         crate::config::limit(&c.limits, "dials") as usize,
-        crate::config::limit(&c.limits, "dialsPerIp") as usize,
+        dials_per_ip,
         clock,
     );
     let rpc = {
@@ -702,6 +726,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             let _ = p.node.set(parts.clone());
         }
         let _ = parts_cell.set(parts.clone());
+        let _ = join_parts.set(Arc::downgrade(&parts));
         n.parts = Some(parts.clone());
         // renew tokens of invitations (EL17)
         let attempts = n.renew_attempts.clone();
@@ -755,6 +780,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 let unknown = crate::reach::REACH_UNKNOWN;
                 a.upgrade().map_or(unknown, |a| a.reach.lock().unwrap().0)
             }),
+            verify: crate::dht_join::dht_verify_options(&join),
             now: opts.now.clone(),
             random: random.clone(),
             test: opts.dht_test,

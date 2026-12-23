@@ -218,7 +218,7 @@ func TestDHTClient(t *testing.T) {
 	}
 	// a short time as client, e.g. after a network change (DU10): nothing goes out, nothing is lost
 	server.Store(false)
-	if st := DHTStatusOf(a); st != (DHTStatus{Port: a.Port, Contacts: 1, Stored: 1}) {
+	if st := DHTStatusOf(a); st != (DHTStatus{Port: a.Port, Contacts: 1, Verified: -1, Stored: 1}) {
 		t.Errorf("%+v", st)
 	}
 	get := DHTQuery{Kind: DHTFindValue, Target: target}
@@ -575,9 +575,6 @@ func TestDHTNode(t *testing.T) {
 	}
 	if _, err := dhtRun(t, map[string]any{"listen": []string{}, "dht": map[string]any{"mode": "server"}}); err == nil || !strings.Contains(err.Error(), `"dht.port"`) || !strings.Contains(err.Error(), `"listen"`) {
 		t.Errorf("server without a port: %v", err)
-	}
-	if _, err := dhtRun(t, map[string]any{"dht": map[string]any{"verify": true}}); err == nil || !strings.Contains(err.Error(), "dht.verify") {
-		t.Errorf("verify: %v", err)
 	}
 }
 

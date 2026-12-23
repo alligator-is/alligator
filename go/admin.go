@@ -198,6 +198,9 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 			"inbound":   uint64(d.Inbound),
 			"verified":  nil,
 		}
+		if d.Verified >= 0 {
+			st["dht"].(map[string]any)["verified"] = uint64(d.Verified)
+		}
 	}
 	return st
 }

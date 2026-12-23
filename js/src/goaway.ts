@@ -2,6 +2,7 @@
  * Byte budget, draining and `$goaway` (SPEC 5.2, 6.5, PLANUNG VM11–VM13): buffered bytes and
  * open calls of a connection, and its clean end.
  */
+import { CODE } from "./callstate.ts";
 import type { Frame } from "./frames.ts";
 import { isInt, type Value } from "./cbor.ts";
 import { METHOD } from "./manifest.ts";
@@ -48,6 +49,16 @@ export function releaseBytes(c: RpcConn, e: { held: number }, n: number): void {
 	}
 }
 
+/** Answers every call that waits for the admission (8.10) with an error; none of them ran. */
+export function refuseWaiting(c: RpcConn, code: number): void {
+	const waiting = c.pending;
+	c.pending = [];
+	for (const w of waiting) {
+		releaseBytes(c, w, w.held);
+		sendFrame(c, { type: "error", id: w.id, code });
+	}
+}
+
 /** Bytes of ITEMs not yet taken on the connection (SPEC 6.5). */
 export function bufferedBytes(c: RpcConn): number {
 	return c.buffered;
@@ -63,9 +74,9 @@ export function loadCalls(c: RpcConn): number {
 	return n;
 }
 
-/** Open calls in both directions, NOTIFY handlers included. */
+/** Open calls in both directions, NOTIFY handlers and calls that wait for the admission (8.10) included. */
 export function openCalls(c: RpcConn): number {
-	return c.in.size + c.out.size + c.notes.size;
+	return c.in.size + c.out.size + c.notes.size + c.pending.length;
 }
 
 /**
@@ -82,7 +93,10 @@ export function drainRpc(c: RpcConn, graceMs = DEFAULT_DRAIN_GRACE_MS, reason: n
 /** Reasons of `$goaway` (PLANUNG VM11); unknown ones count like `end`. */
 export const GOAWAY = { end: 0, idle: 1, duplicate: 2, limit: 3, direct: 4 } as const;
 
-/** Sends `$goaway` once (NOTIFY to ID 2^20): from now on CALLs of the other side get `421`. */
+/**
+ * Sends `$goaway` once (NOTIFY to ID 2^20): from now on CALLs of the other side get `421`, also
+ * those that wait for the admission.
+ */
 export function sendGoaway(c: RpcConn, reason: number): void {
 	if (c.closed || c.ended || c.goawaySent !== undefined) return;
 	const first = c.goawayRecv === undefined;
@@ -91,6 +105,7 @@ export function sendGoaway(c: RpcConn, reason: number): void {
 		c.setAway();
 		c.onGoingAway?.();
 	}
+	refuseWaiting(c, CODE.goingAway);
 	const f: Frame = { type: "notify", method: METHOD.goaway, args: [reason] };
 	// the responder sends nothing of its own before the initiator is live (B7)
 	if (mayInitiate(c.sc)) sendFrame(c, f);

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.128)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.129)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -748,8 +748,52 @@ als der Puffer war (10040); beides betrifft nur dieses Paket. Der Puffer MUSS gr
 sein. Grenzen und Fristen laufen nach einer Uhr, die nie zurückspringt; `t` und die Zeiten der
 Einträge nach der Systemuhr.
 
-`"verify": true` ist bis Schritt 4d.5 ein Fehler beim Start, denn ohne die Prüfung nähme der Knoten
-auch Kontakte ohne Token. `paths` hat bis dahin keine Wirkung.
+**Nur geprüfte Kontakte** (`"verify": true`, seit 0.129). Standard ist `false`: Kontakt werden kann
+dann jeder, der den `appKey` hat. Mit `true` nimmt der Knoten nur Kontakte, die ihm über eine direkte
+Verbindung ein Token mit dem Recht auf `node.dht.join` gezeigt haben, empfohlen
+`right_prefix("node.dht.")`. Geprüft ist die Peer-ID, nicht eine Adresse.
+- **Wirkung**: Nur Geprüfte kommen in die Tabelle, in `dht.cache` und in Antworten an andere. Bei einer
+  Suche (2.4) fragt der Knoten nur sie; einen Server, den ein anderer nennt, prüft er vorher.
+  Antworten Ungeprüfter zählen nicht, auch nicht, wen sie nennen.
+- **Weiter offen** ist das Fragen und `store`: Einträge sind signiert (2.1), und Clients stehen in
+  keiner Tabelle.
+- **Voraussetzung**: Jeder Knoten mit `verify`, auch ein Client, braucht ein Token mit dem Recht, von
+  einem Root, dem die anderen vertrauen. `verify` gehört in alle Server eines Netzes: Wer es nicht
+  eingeschaltet hat, bietet die Methode nicht an und wird von den anderen nicht aufgenommen. Er kann
+  weiter suchen und veröffentlichen.
+- **Ablauf einer Prüfung**: Hat ein Kandidat auf `ping` gültig geantwortet, ruft der Knoten bei ihm
+  `node.dht.join` auf, über eine offene direkte Verbindung oder eine neue zur IP der Antwort und zum
+  TCP-Port darin, mit der eigenen Identität und den eigenen Tokens (13.1). So geht eine Verbindung nur
+  an eine IP, die dem Knoten selbst geantwortet hat und nach 2 für fremde Adressen erlaubt ist. Ein
+  Server ohne TCP-Port lässt sich nicht prüfen. Eine Verbindung nur für die Prüfung schließt nach
+  10 s ohne Nutzung.
+- **Dauer**: Geprüft gilt, bis das letzte Token abläuft, das dem Peer dieses Recht gibt, höchstens
+  24 h. Ändern sich Widerrufe, Roots, ihre Bereiche oder die Rechte der Gruppen, sieht der Knoten vor
+  der nächsten Benutzung nach; wessen Recht dann fehlt, ist sofort draußen, auch aus `dht.cache`. Es
+  hängt nicht an der Verbindung: Die Tokens dafür behält der Knoten im Arbeitsspeicher. In der letzten
+  Stunde (bei weniger als 2 h: in der zweiten Hälfte) prüft er einen Kontakt der Tabelle neu; bis dahin
+  bleibt er.
+- **Reihenfolge und Grenzen** (genau in `vectors/dht-check.json`), damit niemand mit erfundenen
+  Kontakten eine Flut von Verbindungen auslöst: 4 Prüfungen zugleich, davon 3 für Kontakte, auf die
+  keine Suche und kein Start wartet, und nie zwei für dieselbe Quelle (IPv4-Adresse bzw. IPv6-/64);
+  10 s je Prüfung. Zuerst kommen die, auf die jemand wartet, dann die mit den wenigsten gescheiterten
+  Prüfungen ihrer Quelle in der letzten Stunde. 64 warten; darüber fällt der letzte der Quelle weg,
+  die die meisten hat. Nach einer gescheiterten Prüfung pausiert ein Kontakt (Peer-ID mit Adresse) 1,
+  2, 4 … höchstens 60 min und bekommt so lange auch keinen `ping`; zeigt er in der Zeit selbst sein
+  Token, endet die Pause. Je IP zählen diese Verbindungen für sich, höchstens `dialsPerIp` pro Minute.
+
+**`node.dht.join`** (ID 91, kind 0, `[]` → `null`, nur mit `verify`): Zwei Knoten zeigen einander ihr
+Recht, mit einem Aufruf in jede Richtung auf derselben Verbindung.
+1. Der Aufgerufene prüft den Aufrufer wie bei jeder Methode (8.5). Ohne das Recht kommt `403`, ebenso
+   über den lokalen Transport und über ein Relay. Argumente geben `400`, `503` kommt, solange die DHT
+   noch startet, und ohne `verify` fehlt die Methode (`404`).
+2. Damit gilt ihm der Aufrufer als geprüft.
+3. Er ruft vor seiner Antwort auf derselben Verbindung selbst `node.dht.join` auf und wartet darauf
+   höchstens 5 s. Was dabei herauskommt, ändert seine Antwort nicht. Hat er auf dieser Verbindung schon
+   einen eigenen Aufruf offen, lässt er das weg: So entsteht keine Schleife, und zwei, die sich zugleich
+   prüfen, warten nicht aufeinander.
+4. Er antwortet `null`. Der Aufrufer hat bis dahin den Aufruf der Gegenseite gesehen; sonst wartet er
+   noch 1 s.
 
 ### 2.4 DHT: Suchen, Veröffentlichen, Startkontakte (seit 0.128)
 
@@ -766,6 +810,20 @@ Suche, die Zeiten zum Veröffentlichen und die Form von `dht.cache` sind reine F
 - Jeder Server wird höchstens einmal gefragt, unter der Adresse, die die Suche zuerst gehört hat, und
   nie der Knoten selbst. Nach 100 Anfragen oder 10 s ist Schluss; dann gilt, was bis dahin da ist.
 - Höchstens 8 eigene Suchen laufen zugleich, weitere warten. Die 10 s zählen ab dem Beginn der Suche.
+
+**Getrennte Pfade** (`"paths"`, 1 bis 4, Standard 1; seit 0.129). Mit mehr als einem Pfad läuft jede
+Suche mehrfach nebeneinander, und kein Server wird von zwei Pfaden gefragt. Ein Angreifer, den ein Pfad
+trifft, lenkt so nicht die ganze Suche um:
+- Die Kontakte vom Anfang gehen reihum an die Pfade, der nächste zuerst. Danach kennt jeder Pfad nur,
+  wen seine eigenen Server nennen. Nennt ein Pfad einen Server, den ein anderer schon gefragt hat,
+  übergeht er ihn. Derselbe Server ist er nur mit derselben ID **und** Adresse; sonst könnte ein
+  Angreifer einen fremden Server unter falscher Adresse nennen und ihn so den anderen Pfaden wegnehmen.
+- Jeder Pfad hat seine eigenen 8 nächsten Server, seine 3 offenen Anfragen und sein Ende. Die 100
+  Anfragen teilen sich gleich auf (100, 50, 33, 25 je Pfad), damit ein endloser Pfad den anderen nichts
+  wegnimmt. Die 10 s gelten für die ganze Suche, und sie zählt als eine der 8.
+- Das Ergebnis sind die Funde aller Pfade zusammen. Beim Suchen gilt der Eintrag mit der höchsten
+  `seq`; beim Veröffentlichen geht `store` an alle 8 jedes Pfads, also an bis zu 32 Server.
+- Das hilft gegen einzelne böswillige Server auf dem Weg. Gegen viele nahe am Ziel hilft nur `verify`.
 
 **Einen Peer suchen**:
 - Der Knoten sucht mit `find_value` unter dem Ziel von heute (UTC), in der ersten Stunde des Tages
@@ -1600,14 +1658,15 @@ unterwegs ist. Es ist ein `NOTIFY` mit einem Grund, höchstens eines je Richtung
 - **Nach dem eigenen `$goaway`** beantwortet eine Seite jeden neuen `CALL` mit `ERROR 421`,
   auch `$ping`, und startet keinen Handler. Das prüft sie vor der Grenze für offene Aufrufe
   (6.5) und vor der Zulassung (8.10). Neue `NOTIFY`s verwirft sie. Laufende Aufrufe beider
-  Richtungen gehen normal zu Ende.
+  Richtungen gehen normal zu Ende. Zurückgestellte Aufrufe (8.7, 8.10) liefen noch nicht: Sie
+  bekommen mit dem eigenen `$goaway` sofort `ERROR 421` (seit 0.129).
 - **Nach dem `$goaway` der Gegenseite** bedient sie deren Aufrufe weiter, bis sie selbst
   `$goaway` sagt.
 - In beiden Fällen beginnt sie auf dieser Verbindung nichts Neues: Eigene neue Aufrufe enden
   lokal mit `421`, auch solche, die noch auf einen freien Platz warten (6.5). Nur der eigene
   `$ping` (5) geht weiter.
-- **Schließen**: Ist nichts mehr offen (Aufrufe beider Richtungen und laufende
-  `NOTIFY`-Handler) und ist das `$goaway` der Gegenseite da, schließt die Seite sofort sanft
+- **Schließen**: Ist nichts mehr offen (Aufrufe beider Richtungen, auch zurückgestellte, und
+  laufende `NOTIFY`-Handler) und ist das `$goaway` der Gegenseite da, schließt die Seite sofort sanft
   wie oben. Fehlt es, weil die Gegenseite `$goaway` nicht kennt, schließt sie nach 2 s ohne
   offene Aufrufe und ohne Verkehr. Eine Gegenseite ohne `$goaway` verwirft das `NOTIFY` (6.2).
 - Ein Responder sendet sein `$goaway` wie jeden eigenen Frame erst nach der ersten
@@ -1723,7 +1782,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   gehören dem Knoten selbst: `admin.` für die Verwaltung (11.1), `node.` für Funktionen
   des Knotens, die berechtigte Peers nutzen (`node.load.*`, 13.5; `node.nat.*` und
   `node.relay.*`, 13.2–13.4; `node.conn.hold`, 13.1, seit 0.102, ID 82; `node.dht.info`, 2.4,
-  seit 0.128, ID 90; `node.invite.renew`, 2, seit 0.86, ID 66; `node.devices.revoke`, `node.devices.lost` und `node.invite.gone`, 2, seit 0.94, IDs 75–77). Eigene Methoden einer
+  seit 0.128, ID 90; `node.dht.join`, 2.3, seit 0.129, ID 91; `node.invite.renew`, 2, seit 0.86, ID 66; `node.devices.revoke`, `node.devices.lost` und `node.invite.gone`, 2, seit 0.94, IDs 75–77). Eigene Methoden einer
   Anwendung DÜRFEN nicht so beginnen; die Bibliotheken lehnen sie beim Start des Knotens
   ab. Alle anderen Namen, z. B. `load`, `load.datei` oder `nodes.liste`, sind frei.
   Ein **Gateway**, das Methoden anderer Knoten weiterreicht, gibt deren
@@ -2431,6 +2490,7 @@ Die Spezifikation soll gegen folgende Angreifer schützen:
 | Dieb eines Tokens | hat die Token-Bytes, aber nicht den Schlüssel | `holder`-Bindung an die per Noise geprüfte Peer-ID |
 | Dieb eines Knoten- oder Root-Schlüssels | gibt sich als Knoten aus bzw. stellt Tokens aus | Widerruf, kurze Laufzeiten, Ablauf im Ernstfall (9.4) |
 | Böswilliger Teilnehmer an Discovery | liefert falsche, alte oder zu große Records | Signatur, `seq`, Grenzen, Regeln zum Wählen (2) |
+| Böswilliger Teilnehmer an der eigenen DHT | will Suchen umlenken, Tabellen füllen oder Verbindungen auslösen | signierte Antworten und Einträge, Grenzen je Netz (2.2) und Suche; auf Wunsch nur Kontakte mit Token und getrennte Pfade (`verify` 2.3, `paths` 2.4) |
 | Angriff auf die Lieferkette | manipulierte Abhängigkeit | Vorgaben für Implementierungen (9.3) |
 
 **Nicht-Ziele** (Restrisiken):
@@ -2493,7 +2553,9 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | DHT: Nonces gegen Wiederholung (2.3, seit 0.126) | 100 000 | neue Anfragen verwerfen, ohne Antwort |
 | DHT: eigene `ping` (2.3, seit 0.126) | 20 pro Sekunde, je Knoten einer offen | `ping` auslassen |
 | DHT: eigene Suchen (2.4, seit 0.128) | 8 zugleich | warten |
-| DHT: eine Suche (2.4, seit 0.128) | 3 offene Anfragen, 100 insgesamt, 10 s | Suche beenden, es gilt, was da ist |
+| DHT: eine Suche (2.4, seit 0.128) | 3 offene Anfragen je Pfad, 100 Anfragen insgesamt (gleich auf die Pfade verteilt, seit 0.129), 10 s | Suche beenden, es gilt, was da ist |
+| DHT: Prüfungen mit `node.dht.join` (2.3, seit 0.129) | 4 zugleich, davon 3 für Kontakte, auf die niemand wartet, und eine je IPv4-Adresse bzw. IPv6-/64; 10 s je Prüfung | warten, höchstens 64; darüber fällt einer der Quelle mit den meisten weg |
+| DHT: nach einer gescheiterten Prüfung (2.3, seit 0.129) | Pause 1, 2, 4 … höchstens 60 min je Kontakt; höchstens 10 000 gemerkt | nicht prüfen, kein `ping`; darüber alle vergessen |
 | DHT: `dht.cache` (2.4, seit 0.128) | 64 Kontakte, 7 Tage | die ältesten weglassen |
 | Relay: Datenrate pro Verbindung | 1 MB/s | nicht mehr lesen (Gegendruck) |
 | Relay: Dauer einer Reservierung | 1 h, dann erneuern | Aufruf mit `DONE` beenden |
@@ -2797,7 +2859,8 @@ node …`, informativ):
   `node methods --own` zeigt nur die Methoden ohne `admin.` und `node.`. `node call`
   ruft die Protokoll-Methoden `$manifest`, `$lookup`, `$describe` und `$ping` über ihre
   feste ID (7.3). `node status` zeigt die DHT in Worten (seit 0.128): Rolle, Zustand, Kontakte, bei
-  wie vielen Servern der eigene Eintrag liegt. Die Tabelle von `--candidates` hat ausgerichtete Spalten und gekürzte
+  wie vielen Servern der eigene Eintrag liegt; mit `verify` sagt es, dass die Kontakte geprüft sind
+  (seit 0.129). Die Tabelle von `--candidates` hat ausgerichtete Spalten und gekürzte
   Peer-IDs (6 Zeichen … 6 Zeichen, wie die App). Beschreibungen eingebauter Methoden
   (`desc` in `$describe`) nennen keine Nummern aus PLANUNG.
 - **Als ein Knoten aufrufen** (seit 0.107): `--as <node.json|ordner>` nimmt über das Netz
@@ -2862,7 +2925,7 @@ der Authorizer prüft sie nach Abschnitt 8. Ein Admin bekommt Zugriff z. B. mit
 `admin.privacy.*`), dazu `admin.privacy.export` 55 und `admin.privacy.delete` 56,
 `admin.roots.info` 83 und `admin.roots.scope` 84 (0.96; 57–65 sind für `node.load.*`,
 `node.nat.*` und `node.relay.*` vergeben, 66–81 für Einladungen und eigene Geräte, 82 für
-`node.conn.hold`, 90–92 für die DHT: `node.dht.info` 90, `admin.dht.lookup` 92); eine Anwendung DARF
+`node.conn.hold`, 90–92 für die DHT: `node.dht.info` 90, `node.dht.join` 91, `admin.dht.lookup` 92); eine Anwendung DARF
 andere wählen. `$describe` liefert für jede
 Admin-Methode `desc`, `args`, bei Streams `item`, und `result` (7.2); die Schemas stehen
 in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben Bytes.
@@ -3101,7 +3164,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, dessen Adressen Hinweise für jede Verbindung zu diesem Peer sind (seit 0.118), keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
 | `peers` | nein | `{}` | Andere Knoten beim Namen (seit 0.112, PLANUNG PF5): Objekt von einem Namen auf eine Peer-ID in Textform oder ein Ticket `alg1…` (2), höchstens 64 Einträge. Ein Name hat 1 bis 64 Zeichen aus `A–Z a–z 0–9 - _ .`; zwei Namen dürfen denselben Peer meinen. Die Bibliothek liefert die Peer-ID zu einem Namen (13.1, `namedPeer`); die Adressen eines Tickets sind Hinweise für jede Verbindung zu diesem Peer. Ein Eintrag gibt keine Rechte. Fehler: `peers` kein Objekt `type`, mehr als 64 `range`; `peers.<name>` ungültiger Name `format`, kein Text `type`, weder Peer-ID noch Ticket `format`; die eigene Peer-ID beim Start. In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
-| `dht` | nein | `false` | Eigene DHT (2.1–2.4, seit 0.121). Der Knoten öffnet damit einen UDP-Port (seit 0.126), veröffentlicht seine Adressen und findet andere nur mit der Peer-ID (seit 0.128). Noch ohne Wirkung ist `paths`, und `"verify": true` ist ein Fehler beim Start (beides bis 4d.5). `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `mode` (`auto`, `server` oder `client`, Standard `auto`: Server, solange der Knoten von außen erreichbar ist), `port` (UDP-Port eines Servers, 1–65535, oder `null` = die Nummer der ersten TCP-Adresse aus `listen`, Standard; Regeln in 2.3), `bootstrap` (höchstens 16 Startkontakte `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optional mit `/alg-dht/<peer-id>`, Port nicht 0, keiner doppelt; Standard `[]`), `scope` (`public`, Standard, oder `lan` für Netze, die ganz privat sind), `verify` (nur Kontakte mit Token, Standard `false`), `paths` (getrennte Wege je Suche, 1–4, Standard 1) und `perSubnet` (Kontakte je /24 bzw. /48 und Bucket, 0–20, 0 = ohne Grenze, Standard 2). Fehler: `dht` `type` (auch bei `null`); `dht.<k>` `unknown`, `type`, `range`, bei `mode` und `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. Eingeschaltet mit `metadata: 2` ein Fehler `conflict` an `dht`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`; in `node.json` gibt es `on` nicht. Nicht in `.set` |
+| `dht` | nein | `false` | Eigene DHT (2.1–2.4, seit 0.121). Der Knoten öffnet damit einen UDP-Port (seit 0.126), veröffentlicht seine Adressen und findet andere nur mit der Peer-ID (seit 0.128). `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `mode` (`auto`, `server` oder `client`, Standard `auto`: Server, solange der Knoten von außen erreichbar ist), `port` (UDP-Port eines Servers, 1–65535, oder `null` = die Nummer der ersten TCP-Adresse aus `listen`, Standard; Regeln in 2.3), `bootstrap` (höchstens 16 Startkontakte `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optional mit `/alg-dht/<peer-id>`, Port nicht 0, keiner doppelt; Standard `[]`), `scope` (`public`, Standard, oder `lan` für Netze, die ganz privat sind), `verify` (nur Kontakte, die ein Token mit dem Recht auf `node.dht.join` zeigen, Standard `false`; 2.3, wirkt seit 0.129), `paths` (getrennte Pfade je Suche, 1–4, Standard 1; 2.4, wirkt seit 0.129) und `perSubnet` (Kontakte je /24 bzw. /48 und Bucket, 0–20, 0 = ohne Grenze, Standard 2). Fehler: `dht` `type` (auch bei `null`); `dht.<k>` `unknown`, `type`, `range`, bei `mode` und `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. Eingeschaltet mit `metadata: 2` ein Fehler `conflict` an `dht`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`; in `node.json` gibt es `on` nicht. Nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
 | `metadata` | nein | `1` | Metadaten-Stufe 0–2 (5.3); Bits 0–1 der Features im HELLO |
@@ -4140,6 +4203,7 @@ konfiguriert werden:
 | DHT: Kontakte | `dht.cache` 7 Tage nach der letzten Antwort; in der Tabelle, solange sie antworten (2.2, 2.4) |
 | DHT: Einträge für andere | bis zu ihrem Ablauf, normal 1 h, höchstens 26 h; nur im Arbeitsspeicher (2.2) |
 | DHT: Anfragen | keine Protokolle; Zähler je IP-Adresse für die Grenzen höchstens 1 min (2.3) |
+| DHT: geprüfte Peers mit `verify` (seit 0.129) | Peer-ID und Tokens höchstens 24 h, gescheiterte Prüfungen (Peer-ID, Adresse) bis zur nächsten gelungenen, höchstens 10 000; nur im Arbeitsspeicher (2.3) |
 | Cache statischer ML-KEM-Schlüssel | 90 Tage nach der letzten Verbindung |
 | Widerrufe | bis zum Feld `until` des Eintrags (8.8) |
 | Relay | keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs |
@@ -4191,8 +4255,8 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
   dient der Sicherheit, 9.3) und die Widerrufe; das Ergebnis nennt ihre Zahl,
   `log-bis` (jüngster Eintrag plus 30 Tage, in ms) und die Widerrufe zu Blöcken der
   gelöschten Tokens. Offene Verbindungen bleiben offen, aber ohne Tokens.
-- **DHT** (seit 0.128): Die Löschung nimmt den Kontakt aus Tabelle und `dht.cache`. Er kann
-  wiederkommen, sobald sein Knoten sich meldet; wer das nicht will, schaltet dort `dht` aus. Einträge,
+- **DHT** (seit 0.128): Die Löschung nimmt den Kontakt aus Tabelle und `dht.cache` und vergisst, dass
+  er geprüft ist, mit seinen Tokens dafür (2.3, seit 0.129). Er kann wiederkommen, sobald sein Knoten sich meldet; wer das nicht will, schaltet dort `dht` aus. Einträge,
   die der Knoten für andere speichert, nennt die Auskunft nicht: Er weiß nicht, wem sie gehören, und
   kann sie nicht lesen. Sie laufen von selbst ab (14.3).
 - **Löschen ist kein Widerruf**: Wer ein Token noch hat, legt es bei der nächsten
@@ -4280,8 +4344,9 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
    verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 20.3 und 69;
    4d.0 und 4d.1 ✅ 0.121 Schlüssel und Formate; 4d.2 ✅ 0.122 Tabelle und Speicher;
-   4d.3 ✅ 0.126 UDP-Dienst; 4d.4 ✅ 0.128 Suche, Veröffentlichen, Startkontakte; es fehlen der
-   Schutz mit Tokens, die Abnahme in Docker und Kubernetes und die Mainline-DHT, 4d.5–4d.8).
+   4d.3 ✅ 0.126 UDP-Dienst; 4d.4 ✅ 0.128 Suche, Veröffentlichen, Startkontakte; 4d.5 ✅ 0.129
+   Schutz mit Tokens und getrennte Pfade; es fehlen die Abnahme in Docker und Kubernetes und die
+   Mainline-DHT, 4d.6–4d.8).
    Unabhängig davon **Phase 4f, Verbindungsmanager** (13.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
    `421`, 4f.2 ✅ Pool im Knoten, 4f.3 ✅ 0.100 Adressen finden, 4f.4 ✅ 0.101 Wartezeit und
    Grenzen, 4f.5 ✅ 0.102 Dauerhafte Peers, 4f.6 ✅ 0.108 Direkt statt Relay, 4f.7 ✅ 0.109
@@ -5637,12 +5702,24 @@ Windows 11:
   mit `dht` startet in keiner Sprache.
 - Nicht geprüft: Linux und macOS, zwei Rechner, echte Router, ein Netz mit mehr als 12 Knoten.
 
+Im Code geprüft (Phase 4d, Schritt 4d.5, 0.129, 2026-12-23; PLANUNG 69), nur auf `127.0.0.1` unter
+Windows 11:
+- Pfade und Reihenfolge der Prüfungen in allen drei Sprachen gegen `vectors/dht-search.json` und
+  `vectors/dht-check.json`; je Sprache Dienste und ganze Knoten mit Tokens: zwei, die sich zugleich
+  prüfen, Ablauf, Widerruf, Pause, neue Prüfung vor dem Ablauf, Löschung.
+- `interop/dht.ts` mit 12 Servern (je 4 in TypeScript, Go und Rust), davon 3 ohne das Recht: Die 9 mit
+  Token kennen und nennen nur einander, auch wenn man sie nach den nächsten zu den anderen fragt; suchen
+  und veröffentlichen können alle. Drei widerrufene Tokens wirken sofort, drei abgelaufene zum
+  Zeitpunkt im Token (gestellte Uhr); keiner kommt wieder.
+- Ebenda: 12 Angreifer mit den nächsten IDs zum Ziel nennen nur einander. Mit einem Pfad endet die Suche
+  bei ihnen, mit drei Pfaden findet sie den Eintrag, in jeder Sprache.
+- Nicht geprüft: Linux und macOS, zwei Rechner, Prüfungen durch einen NAT, viele Angreifer mit echten
+  Adressen (4d.6).
+
 Noch offen:
 - Verbindungsmanager: die Reihenfolge der Klassen und Hole Punching im echten Internet.
 - `$goaway` mit Grund 3 verstehen alle Bibliotheken, aber noch keine sendet ihn: Über einer
   Grenze schließt ein Knoten die neue Verbindung noch ohne `$goaway` (9.2).
-- Ein `CALL`, den ein Knoten bis zur Zulassung zurückstellt (8.10), zählt beim Abbau noch nicht
-  als offen. Schließt die Verbindung genau dann, endet er beim Aufrufer mit `502` statt `421`.
 - Ein Verteiler, der Verbindungen über den Verbindungsmanager bekommt, statt selbst zu wählen
   (PLANUNG VM13).
 - QR-Code einmal mit einer Handy-Kamera lesen (kein QR-Leser auf dem Testrechner).
@@ -5704,7 +5781,12 @@ Noch offen:
 - Suchen und Veröffentlichen in der DHT (`vectors/dht-search.json`, erstellt, seit 0.128): 12 Suchen
   Schritt für Schritt (wer wird gefragt, Ende, Ergebnis), 20 Ziele in einem Bucket, 8 Zeitpläne zum
   Veröffentlichen, 6 Zeiten mit den Tagen einer Suche, 6 Inhalte von `dht.cache` und 12 kaputte (2.4,
-  11.4). Die Erwartungen berechnet ein eigenes Modell (`vectors/dht-search.py`).
+  11.4); seit 0.129 dazu 22 Suchen auf getrennten Pfaden. Die Erwartungen berechnet ein eigenes Modell
+  (`vectors/dht-search.py`).
+- Prüfungen von Kontakten der DHT (`vectors/dht-check.json`, erstellt, seit 0.129): 15 Folgen mit 1203
+  Ereignissen (gewünscht, an der Reihe, zu Ende, vergessen, Pause), wer als Nächstes geprüft wird, wer
+  wegfällt und wer pausiert, dazu 34 Zeiten für eine neue Prüfung (2.3). Die Erwartungen berechnet ein
+  eigenes Modell (`vectors/dht-check.py`).
 - Profil `pq` (`vectors/noise-ik-pq.json`, erstellt): vollständiger Handshake mit festen
   Ephemeral-Keys und festem ML-KEM-Zufall, mit HELLOs, `h`, `k1`, `k2`, `ss-e`, `ss-r`,
   `ss-i`, `k1'` und `k2'`, für fünf Fälle: beide Schlüssel bekannt, erster Kontakt mit
@@ -5853,7 +5935,7 @@ admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 
                 ? "dht": {"mode": "server" / "client", "state": "starting" / "ready" / "alone",
                           "contacts": uint, "verified": uint / null, "stored": uint,
                           "published": uint, "inbound": uint}}   ; 2.4, nur mit dht, seit 0.128;
-                                               ; verified null, solange es verify nicht gibt (4d.5)
+                                               ; verified: geprüfte Kontakte (2.3), null ohne "verify"
 peer-state   = "idle" / "connecting" / "direct" / "relayed" / "punching" / "backoff" / "closing"   ; 13.1
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
                 "open-calls": uint, ? "end": uint,     ; Zeiten in ms; "end" nur mit live
@@ -5964,6 +6046,22 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.128 → 0.129 (Schutz der DHT: geprüfte Kontakte und getrennte Pfade, PLANUNG 4d.5)
+
+Beides ist standardmäßig aus. Ohne `verify` und mit einem Pfad ändert sich nichts.
+
+- **2.3**: `"verify": true` wirkt: Nur Kontakte, die ein Token mit dem Recht auf `node.dht.join` zeigen,
+  kommen in Tabelle, `dht.cache` und Antworten. Neue Methode `node.dht.join` (ID 91), Dauer, Ende beim
+  Widerruf, Grenzen der Prüfungen. Der Fehler beim Start ist weg.
+- **2.4**: `"paths"` 1 bis 4 wirkt: getrennte Pfade bei jeder Suche.
+- **9.1, 9.2**: böswillige Teilnehmer an der DHT; Grenzen für Prüfungen; die 100 Anfragen einer Suche
+  gelten für alle Pfade zusammen.
+- **7.1, 11.1, 11.4, Anhang C**: `node.dht.join`; `verified` in `admin.status` ist mit `verify` eine Zahl.
+- **14.3, 14.4**: Fristen für geprüfte Peers; die Löschung vergisst sie.
+- **6.6**: Aufrufe, die noch auf Tokens oder die Zulassung warten, gehen beim Abbau einer Verbindung
+  nicht mehr verloren: Sie bekommen `421` oder halten die Verbindung offen. Vorher `502`.
+- **A.2, A.5, Anhang B**: Schritt 4d.5, Prüfung, `vectors/dht-check.json`, 22 Suchen mit Pfaden.
 
 ### 0.127 → 0.128 (Suchen, Veröffentlichen und Startkontakte in der DHT, PLANUNG 4d.4)
 

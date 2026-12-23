@@ -106,7 +106,7 @@ test("a client asks without a name, answers nothing and stores nothing", async (
 	assert.equal(dhtStatus(a).stored, 1);
 	// a short time as client, e.g. after a network change (DU10): nothing goes out, nothing is lost
 	server = false;
-	assert.deepEqual(dhtStatus(a), { server: false, port: a.port, contacts: 1, stored: 1, inbound: 0 });
+	assert.deepEqual(dhtStatus(a), { server: false, port: a.port, contacts: 1, verified: null, stored: 1, inbound: 0 });
 	await assert.rejects(dhtAsk({ ...b, options: { ...b.options, timeoutMs: 300 } }, at(a), { kind: "find_value", target: dhtTarget(entry.blindKey) }), code("dht-timeout"));
 	ms += DHT_KEEP_STORE_MS - 1;
 	assert.equal(dhtStatus(a).stored, 1);
@@ -341,7 +341,6 @@ test("role and port from node.json", async (t) => {
 	assert.notEqual(client.dhtPort, 65535, "a client takes any port");
 	assert.equal(await ask(client), "dht-timeout");
 	await assert.rejects(run(t, { listen: [], dht: { mode: "server" } }), /"dht.port".*"listen"/);
-	await assert.rejects(run(t, { dht: { verify: true } }), /dht\.verify/);
 });
 
 test("a port that is not available", async (t) => {

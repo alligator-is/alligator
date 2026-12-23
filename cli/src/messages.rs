@@ -938,9 +938,19 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "connected, contacts: {contacts}",
     ),
     (
+        "dhtReadyVerify",
+        "verbunden, geprüfte Kontakte: {verified}",
+        "connected, verified contacts: {verified}",
+    ),
+    (
         "dhtAlone",
         "allein: kein anderer Server antwortet",
         "alone: no other server answers",
+    ),
+    (
+        "dhtAloneVerify",
+        "allein: kein anderer Server antwortet und zeigt ein Token mit dem Recht node.dht.join („dht.verify“ ist ein)",
+        "alone: no other server answers and shows a token with the right to node.dht.join (\"dht.verify\" is on)",
     ),
     (
         "dhtPublished",
