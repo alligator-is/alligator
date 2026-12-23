@@ -238,6 +238,7 @@ fn service_without_a_project() {
         &[
             "node/node.seed",
             "node/held/a",
+            "node/dht.cache",
             "node/tls.key",
             ".env",
             "bin/x",
@@ -282,6 +283,7 @@ fn gitignore_of_a_project() {
             "networks/dev/greeter/node.seed",
             "networks/dev/greeter/audit/1.log",
             "networks/dev/greeter/held/a",
+            "networks/dev/greeter/dht.cache",
             "networks/prod/greeter/tls/server.key",
             "admin.target.json",
             "greeter.token",

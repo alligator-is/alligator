@@ -43,6 +43,7 @@ export * from "./dht-entry.ts";
 export * from "./dht-guard.ts";
 export * from "./dht-lookup.ts";
 export * from "./dht-message.ts";
+export { DHT_CACHE_FILE, DHT_IDS, DHT_INFO, DHT_INFO_DESCRIBE, dhtMethods, type DhtTest } from "./dht-node.ts";
 export * from "./dht-run.ts";
 export * from "./dht-schedule.ts";
 export * from "./dht-search.ts";

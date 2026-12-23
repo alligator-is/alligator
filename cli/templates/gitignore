@@ -11,6 +11,7 @@ SETTINGS/**/*.key
 
 # what a node writes itself; node.json, access.datalog and net.json do go into Git
 node.sock
+dht.cache
 NODE/audit/
 NODE/held/
 NODE/invites/
