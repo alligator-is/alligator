@@ -588,3 +588,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   kommt aus dem Eintrag. Derselbe Befehl verlängert das Token. Für Services auf Servern merkt sich
   `alligator network add` Peer-ID und Adresse in `net.json`. Neue Anleitung „Mehrere Services in
   einem Projekt“ auf der Website. Konfig-Vektoren jetzt 175 Fälle. SPEC 0.112.
+- Erlaubnisse zurücknehmen und auflisten: `alligator deny <aufrufer> <service>` widerruft alle Tokens,
+  die `alligator allow` für das Paar ausgestellt hat, auch verlängerte und Kopien davon, und räumt beim
+  Aufrufer auf. `allow` merkt sich dafür neben dem Root Ablauf und Revocation-ID jedes Tokens, nie das
+  Token. `alligator allow ls` zeigt je Netz, wer wen aufrufen darf und bis wann, dazu die Rechte der
+  Gruppen. SPEC 0.117.

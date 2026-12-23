@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.112)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.117)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2362,6 +2362,17 @@ Adresse aus dem Projekt (ein fehlender Seed entsteht wie beim ersten Start; ein 
 Port bekommt einen). In anderen Netzen stehen sie unter `peers` in `net.json`, einmal eingetragen mit
 `alligator network add <service> <peer-id|ticket> [--addr …]`.
 
+`alligator deny <aufrufer> <service> [--network dev]` (seit 0.117) nimmt das zurück: Es widerruft
+mit dem Root des Netzes (8.8) alle noch gültigen Tokens, die `allow` je für dieses Paar ausgestellt
+hat, auch verlängerte, von denen es im Projekt nur noch Kopien geben kann (11.3), löscht das Token
+beim Aufrufer und den Eintrag unter `peers`, wenn `allow` ihn geschrieben hat und er seither gleich
+blieb. Ein laufender Service in `dev` bekommt die Widerrufe sofort (`admin.revocations.put`), sonst
+liegen sie in seinem `revocations/` (11.4); für einen Server sagt der Befehl, welche Dateien
+dorthin gehören. Ein Verbot auf Dauer ist das nicht: Rechte aus anderen Tokens, Gruppen und
+Einladungen bleiben. `alligator allow ls [service] [--network …]` (seit 0.117) zeigt je Netz, wer
+wen aufrufen darf und bis wann, dazu die Rechte der Gruppen aus `access.datalog`; es liest nur
+Dateien, braucht keine Passphrase und keinen laufenden Knoten.
+
 Die Befehlszeile erreicht einen laufenden Knoten über die Admin-API (`alligator
 node …`, informativ):
 - **Ziel lokal**: `node.json` genügt; daraus folgen Peer-ID, App-Key, Profil und die
@@ -2638,6 +2649,14 @@ geheim     = [? seed: bstr .size 32, ? mldsa-xi: bstr .size 32]
   zurückgespielt, MUSS es zuerst die Einträge aus dem Netz holen (`$revocations`), damit
   `seq` nicht doppelt vergeben wird. Die Datei ist öffentlich, gehört aber zur
   Sicherung des Roots.
+- **Erlaubnisse von `alligator allow`** (seit 0.117): Daneben liegt `<datei>.allowed` (JSON). Je
+  Paar stehen dort Aufrufer, Service, der von `allow` geschriebene Eintrag unter `peers` und je
+  Token Ablauf und Revocation-ID, nie ein Token. So kann `alligator deny` auch ein Token
+  widerrufen, das es im Projekt nicht mehr gibt. Die Datei ist nicht geheim, gehört aber zur
+  Sicherung des Roots. Ein abgelaufenes Token fällt beim nächsten Schreiben heraus, außer es ist
+  das neueste seines Paars und nicht widerrufen:
+  `{"v": 1, "pairs": [{"caller", "service", ? "peers", "tokens": [{"expires": unix-s,
+  "revocationId": hex}]}]}`, je Paar das älteste Token zuerst.
 - Liegt der Ed25519-Teil auf einem YubiKey, fehlt `seed`, und die Datei enthält nur
   `mldsa-xi`. YubiKeys können kein ML-DSA.
 - Roots SOLLEN auf einem Rechner ohne Netz signieren. Tokens, Siegel und Widerrufe
@@ -2774,7 +2793,8 @@ bleibt die Prüfung nach diesem Abschnitt.
   in Textform und wann das Token kam (seit 0.86, 2, PLANUNG IR5). Danach erneuert der
   Knoten es; ohne `.from` (z. B. nach `admin.tokens.put`) nicht. `.from` ohne `.root` (seit
   0.112, so legt es `alligator allow` ab, 11) bindet ein Token eines beliebigen Roots an einen
-  Knoten: Es wird nur ihm vorgelegt (8.7) und nicht erneuert. Seit 0.94 folgen
+  Knoten: Es wird nur ihm vorgelegt (8.7) und nicht erneuert. Der Knoten lässt den genannten Peer
+  damit auch zu (8.10), ohne Rechte. Seit 0.94 folgen
   wahlweise die Zeilen `devices <peer-id> …` (die übrigen Geräte des einladenden Knotens)
   und `lost <peer-id> …` (von ihnen als verloren gemeldete), je durch ein Leerzeichen
   getrennt (2, PLANUNG IG3, IG8).
@@ -5418,6 +5438,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.116 → 0.117 (Erlaubnisse zurücknehmen und auflisten, PLANUNG SA6, SA7)
+
+- **11**: `alligator deny` und `alligator allow ls`.
+- **11.3**: `<datei>.allowed` neben der Schlüsseldatei des Roots: was `alligator allow` ausgestellt
+  hat, mit Ablauf und Revocation-ID, ohne Tokens.
+- **11.4**: `held/<token-ref>.from` ohne `.root`: Der Knoten lässt den genannten Peer auch zu, ohne
+  Rechte. Der Code tat das schon.
+- Am Protokoll ändert sich nichts.
 
 ### 0.111 → 0.112 (Services rufen einander auf, PLANUNG PN1 Schritt 4)
 
