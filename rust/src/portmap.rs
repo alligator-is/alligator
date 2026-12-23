@@ -5,10 +5,14 @@
 
 use igd_next::aio::Gateway;
 use igd_next::aio::tokio::{Tokio, search_gateway};
-use igd_next::{PortMappingProtocol, SearchOptions};
-use std::net::{IpAddr, SocketAddr};
+use igd_next::{AddPortError, PortMappingProtocol, RequestError, SearchOptions};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::time::timeout;
+
+use crate::lookup::{SCOPE_LAN, SCOPE_PUBLIC, addr_scope};
+use crate::multiaddr::parse_multiaddr;
 
 /// Lifetime of a forwarding (D7).
 pub const PORT_MAP_LEASE: Duration = Duration::from_secs(3600);
@@ -23,7 +27,18 @@ pub const PORT_MAP_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub struct PortMapper {
     addrs: Mutex<Vec<Vec<u8>>>,
+    /// To delete at the end: the last gateway asked and the ports it may forward.
     held: Mutex<Option<(Gateway<Tokio>, Vec<u16>)>>,
+    test: PortMapTest,
+}
+
+/// For tests: another place to search (a gateway on loopback) and shorter times.
+#[derive(Default)]
+struct PortMapTest {
+    search: Option<SocketAddr>,
+    renew: Option<Duration>,
+    retry: Option<Duration>,
+    deadline: Option<Duration>,
 }
 
 impl PortMapper {
@@ -34,17 +49,23 @@ impl PortMapper {
     }
 }
 
-/// Deletes the forwardings (at the end of the node, D7); at most `PORT_MAP_TIMEOUT` per port.
+/// Deletes the forwardings (at the end of the node, D7); at most `PORT_MAP_TIMEOUT` in all.
 pub async fn port_map_release(m: &PortMapper) {
     let held = m.held.lock().unwrap().take();
     m.addrs.lock().unwrap().clear();
-    if let Some((g, ports)) = held {
+    let Some((g, ports)) = held else {
+        return;
+    };
+    let _ = timeout(deadline(m), async {
         for p in ports {
-            let _ =
-                tokio::time::timeout(PORT_MAP_TIMEOUT, g.remove_port(PortMappingProtocol::TCP, p))
-                    .await;
+            let _ = g.remove_port(PortMappingProtocol::TCP, p).await;
         }
-    }
+    })
+    .await;
+}
+
+fn deadline(m: &PortMapper) -> Duration {
+    m.test.deadline.unwrap_or(PORT_MAP_TIMEOUT)
 }
 
 /// Own IP towards the gateway: a UDP socket "connected" to it sends nothing.
@@ -54,26 +75,69 @@ fn local_ip(gw: SocketAddr) -> Option<IpAddr> {
     Some(s.local_addr().ok()?.ip())
 }
 
-async fn find_gateway() -> Option<Gateway<Tokio>> {
+async fn find_gateway(m: &PortMapper) -> Option<Gateway<Tokio>> {
     let mut opts = SearchOptions::default();
-    opts.timeout = Some(PORT_MAP_TIMEOUT);
-    opts.single_search_timeout = Some(PORT_MAP_TIMEOUT);
+    opts.timeout = Some(deadline(m));
+    opts.single_search_timeout = Some(deadline(m));
+    if let Some(at) = m.test.search {
+        opts.bind_addr = SocketAddr::new(at.ip(), 0);
+        opts.broadcast_address = at;
+        opts.allowed_gateway_ips = vec![at.ip()];
+    }
     search_gateway(opts).await.ok()
 }
 
-/// Asks for a forwarding of each port; returns the external addresses.
-async fn map_once(g: &Gateway<Tokio>, ports: &[u16]) -> Vec<Vec<u8>> {
+/// The gateway answered, but did not make the forwarding: the port may belong to another
+/// machine. Without a readable answer it may have made it.
+fn refused(e: &AddPortError) -> bool {
+    match e {
+        AddPortError::RequestError(RequestError::InvalidResponse(text)) => text.contains("Fault"), // an error without a description
+        AddPortError::RequestError(e) => matches!(
+            e,
+            RequestError::ErrorCode(..) | RequestError::UnsupportedAction(_)
+        ),
+        _ => true,
+    }
+}
+
+/// The external address, if it can be one: not `0.0.0.0` (no connection), loopback, multicast or
+/// IPv6, which no forwarding of IPv4 has.
+fn external_ip(ip: IpAddr) -> Option<Ipv4Addr> {
+    let IpAddr::V4(ip) = ip.to_canonical() else {
+        return None;
+    };
+    let a = parse_multiaddr(&format!("/ip4/{ip}")).ok()?;
+    [SCOPE_PUBLIC, SCOPE_LAN]
+        .contains(&addr_scope(&a))
+        .then_some(ip)
+}
+
+/// Notes that the gateway may forward the port, or that it does not.
+fn set_held(m: &PortMapper, port: u16, on: bool) {
+    if let Some((_, ports)) = m.held.lock().unwrap().as_mut() {
+        ports.retain(|&p| p != port);
+        if on {
+            ports.push(port);
+        }
+    }
+}
+
+/// Asks for a forwarding of each port; returns the external addresses. A port is held before
+/// the request, because the task may be aborted in the middle of it, and stays so unless the
+/// gateway refused it.
+async fn map_once(m: &PortMapper, g: &Gateway<Tokio>, ports: &[u16]) -> Vec<Vec<u8>> {
     let Some(local) = local_ip(g.addr) else {
         return Vec::new();
     };
-    let ext = tokio::time::timeout(PORT_MAP_TIMEOUT, g.get_external_ip())
-        .await
-        .ok()
-        .and_then(|r| r.ok());
+    let ext = match timeout(deadline(m), g.get_external_ip()).await {
+        Ok(Ok(ip)) => external_ip(ip),
+        _ => None,
+    };
     let mut out = Vec::new();
     for &p in ports {
-        let added = tokio::time::timeout(
-            PORT_MAP_TIMEOUT,
+        set_held(m, p, true);
+        let added = timeout(
+            deadline(m),
             g.add_port(
                 PortMappingProtocol::TCP,
                 p,
@@ -83,18 +147,12 @@ async fn map_once(g: &Gateway<Tokio>, ports: &[u16]) -> Vec<Vec<u8>> {
             ),
         )
         .await;
-        if !matches!(added, Ok(Ok(()))) {
-            continue;
-        }
-        if let Some(ip) = ext {
-            let ip = match ip {
-                IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
-                v4 => v4,
-            };
-            let proto = if ip.is_ipv4() { "ip4" } else { "ip6" };
-            if let Ok(a) = crate::multiaddr::parse_multiaddr(&format!("/{proto}/{ip}/tcp/{p}")) {
-                out.push(a);
+        match added {
+            Ok(Ok(())) => {
+                out.extend(ext.and_then(|ip| parse_multiaddr(&format!("/ip4/{ip}/tcp/{p}")).ok()))
             }
+            Ok(Err(e)) if refused(&e) => set_held(m, p, false),
+            _ => {}
         }
     }
     out
@@ -104,21 +162,381 @@ async fn map_once(g: &Gateway<Tokio>, ports: &[u16]) -> Vec<Vec<u8>> {
 pub async fn port_map_loop(m: Arc<PortMapper>, ports: Vec<u16>) {
     let mut gw: Option<Gateway<Tokio>> = None;
     loop {
-        let mut wait = PORT_MAP_RETRY;
+        let mut wait = m.test.retry.unwrap_or(PORT_MAP_RETRY);
         if gw.is_none() {
-            gw = find_gateway().await;
-        }
-        if let Some(g) = &gw {
-            let addrs = map_once(g, &ports).await;
-            let ok = !addrs.is_empty();
-            *m.addrs.lock().unwrap() = addrs;
-            if ok {
-                *m.held.lock().unwrap() = Some((g.clone(), ports.clone()));
-                wait = PORT_MAP_RENEW;
-            } else {
-                gw = None; // look again next time
+            gw = find_gateway(&m).await;
+            if let Some(g) = &gw {
+                // found again: what it forwards stays; another gateway: the old one lets it run out
+                let mut held = m.held.lock().unwrap();
+                if held.as_ref().is_none_or(|(old, _)| old != g) {
+                    *held = Some((g.clone(), Vec::new()));
+                }
             }
         }
+        if let Some(g) = &gw {
+            let addrs = map_once(&m, g, &ports).await;
+            if addrs.is_empty() {
+                gw = None; // look again next time
+            } else {
+                wait = m.test.renew.unwrap_or(PORT_MAP_RENEW);
+            }
+            *m.addrs.lock().unwrap() = addrs;
+        }
         tokio::time::sleep(wait).await;
+    }
+}
+
+// Same cases as in js/src/portmap.test.ts and go/portmap_test.go, except what igd-next checks
+// itself: a fake gateway on 127.0.0.1; the search goes there instead of to the multicast group,
+// so the router of this machine is never asked.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream, UdpSocket};
+    use tokio::task::JoinHandle;
+
+    const SERVICE: &str = "urn:schemas-upnp-org:service:WANIPConnection:1";
+    const EXTERNAL: &str = "203.0.113.2";
+
+    /// What the gateway answers to an action for a port.
+    enum Answer {
+        Done,
+        Body(u16, String),
+        Silent,
+    }
+
+    type AnswerFn = dyn Fn(&str, u16) -> Answer + Send + Sync;
+
+    struct FakeIgd {
+        external: &'static str,
+        answer: Box<AnswerFn>,
+        /// Requests in order: action and body, for the description `GET`.
+        seen: Mutex<Vec<(String, String)>>,
+    }
+
+    fn field(body: &str, name: &str) -> String {
+        let rest = body.split_once(&format!("<{name}>")).map_or("", |x| x.1);
+        rest.split('<').next().unwrap_or("").to_string()
+    }
+
+    /// The ports of the requests of one kind.
+    fn ports_of(g: &FakeIgd, action: &str) -> Vec<String> {
+        let seen = g.seen.lock().unwrap();
+        let of = seen.iter().filter(|(a, _)| a == action);
+        of.map(|(_, body)| field(body, "NewExternalPort")).collect()
+    }
+
+    fn envelope(body: &str) -> String {
+        format!(
+            r#"<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>{body}</s:Body></s:Envelope>"#
+        )
+    }
+
+    fn fault(code: u16, more: &str) -> String {
+        envelope(&format!(
+            "<s:Fault><faultcode>s:Client</faultcode><detail><UPnPError><errorCode>{code}</errorCode>{more}</UPnPError></detail></s:Fault>"
+        ))
+    }
+
+    fn description() -> String {
+        format!(
+            r#"<root xmlns="urn:schemas-upnp-org:device-1-0"><device><deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType><serviceList><service><serviceType>{SERVICE}</serviceType><SCPDURL>/scpd.xml</SCPDURL><controlURL>/ctl</controlURL></service></serviceList></device></root>"#
+        )
+    }
+
+    fn scpd() -> String {
+        let action = |name: &str, args: &[&str]| {
+            let arg = |a: &&str| {
+                format!("<argument><name>{a}</name><direction>in</direction></argument>")
+            };
+            let args: String = args.iter().map(arg).collect();
+            format!("<action><name>{name}</name><argumentList>{args}</argumentList></action>")
+        };
+        let key = ["NewRemoteHost", "NewExternalPort", "NewProtocol"];
+        let rest = [
+            "NewInternalPort",
+            "NewInternalClient",
+            "NewEnabled",
+            "NewPortMappingDescription",
+            "NewLeaseDuration",
+        ];
+        format!(
+            r#"<scpd xmlns="urn:schemas-upnp-org:service-1-0"><actionList>{}{}</actionList></scpd>"#,
+            action("AddPortMapping", &[&key[..], &rest[..]].concat()),
+            action("DeletePortMapping", &key)
+        )
+    }
+
+    async fn serve(g: Arc<FakeIgd>, mut c: TcpStream) {
+        let mut buf = Vec::new();
+        let (head, body) = loop {
+            if c.read_buf(&mut buf).await.unwrap_or(0) == 0 {
+                return;
+            }
+            let text = String::from_utf8_lossy(&buf).to_string();
+            let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                continue;
+            };
+            let head = head.to_ascii_lowercase();
+            let len = head.split("content-length: ").nth(1);
+            let len = len.map_or(0, |l| l.lines().next().unwrap().parse().unwrap());
+            if body.len() >= len {
+                break (text.clone(), body.to_string());
+            }
+        };
+        let (status, text) = if head.starts_with("GET /scpd.xml") {
+            (200, scpd())
+        } else if head.starts_with("GET") {
+            g.seen.lock().unwrap().push(("GET".into(), String::new()));
+            (200, description())
+        } else {
+            let action = head.split_once(&format!("{SERVICE}#")).unwrap().1;
+            let action = action.split('"').next().unwrap().to_string();
+            let port = field(&body, "NewExternalPort").parse().unwrap_or(0);
+            g.seen.lock().unwrap().push((action.clone(), body));
+            match (g.answer)(&action, port) {
+                Answer::Silent => return std::future::pending().await,
+                Answer::Body(status, text) => (status, text),
+                Answer::Done => {
+                    let ip = format!(
+                        "<NewExternalIPAddress>{}</NewExternalIPAddress>",
+                        g.external
+                    );
+                    (
+                        200,
+                        envelope(&format!(
+                            r#"<u:{action}Response xmlns:u="{SERVICE}">{ip}</u:{action}Response>"#
+                        )),
+                    )
+                }
+            }
+        };
+        let head = format!(
+            "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            text.len()
+        );
+        let _ = c.write_all((head + &text).as_bytes()).await;
+    }
+
+    /// A fake gateway and a mapper that searches there.
+    async fn start_igd(
+        external: &'static str,
+        answer: impl Fn(&str, u16) -> Answer + Send + Sync + 'static,
+    ) -> (Arc<FakeIgd>, PortMapper) {
+        let g = Arc::new(FakeIgd {
+            external,
+            answer: Box::new(answer),
+            seen: Mutex::default(),
+        });
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let at = tcp.local_addr().unwrap();
+        let mut m = PortMapper::default();
+        m.test.search = Some(udp.local_addr().unwrap());
+        let served = g.clone();
+        tokio::spawn(async move {
+            while let Ok((c, _)) = tcp.accept().await {
+                tokio::spawn(serve(served.clone(), c));
+            }
+        });
+        tokio::spawn(async move {
+            let mut buf = [0; 2048];
+            loop {
+                // under Windows an answer to a closed search is an error here
+                if let Ok((_, from)) = udp.recv_from(&mut buf).await {
+                    let found =
+                        format!("HTTP/1.1 200 OK\r\nLOCATION: http://{at}/desc.xml\r\n\r\n");
+                    let _ = udp.send_to(found.as_bytes(), from).await;
+                }
+            }
+        });
+        (g, m)
+    }
+
+    fn start(m: PortMapper, ports: &[u16]) -> (Arc<PortMapper>, JoinHandle<()>) {
+        let m = Arc::new(m);
+        (m.clone(), tokio::spawn(port_map_loop(m, ports.to_vec())))
+    }
+
+    /// Like `stop_node`: ends the task, then deletes the forwardings.
+    async fn stop(m: &PortMapper, task: JoinHandle<()>) {
+        task.abort();
+        port_map_release(m).await;
+    }
+
+    async fn until(what: &str, ok: impl Fn() -> bool) {
+        let t0 = Instant::now();
+        while !ok() {
+            assert!(
+                t0.elapsed() < Duration::from_secs(10),
+                "not in time: {what}"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    fn texts(m: &PortMapper) -> Vec<String> {
+        let mapped = m.mapped();
+        let text = |a: &Vec<u8>| crate::multiaddr::multiaddr_text(a).unwrap();
+        mapped.iter().map(text).collect()
+    }
+
+    #[tokio::test]
+    async fn maps_and_deletes() {
+        let (g, m) = start_igd(EXTERNAL, |_, _| Answer::Done).await;
+        let (m, task) = start(m, &[4100, 4101]);
+        until("mapped", || m.mapped().len() == 2).await;
+        assert_eq!(
+            texts(&m),
+            ["/ip4/203.0.113.2/tcp/4100", "/ip4/203.0.113.2/tcp/4101"]
+        );
+        assert_eq!(ports_of(&g, "AddPortMapping"), ["4100", "4101"]);
+        let body = g.seen.lock().unwrap()[2].1.clone();
+        for (name, value) in [
+            ("NewProtocol", "TCP"),
+            ("NewInternalPort", "4100"),
+            ("NewInternalClient", "127.0.0.1"),
+            ("NewLeaseDuration", "3600"),
+        ] {
+            assert_eq!(field(&body, name), value, "{name}");
+        }
+        assert!(ports_of(&g, "DeletePortMapping").is_empty());
+        stop(&m, task).await;
+        assert!(m.mapped().is_empty());
+        assert_eq!(ports_of(&g, "DeletePortMapping"), ["4100", "4101"]);
+        port_map_release(&m).await; // nothing left
+        assert_eq!(ports_of(&g, "DeletePortMapping").len(), 2);
+    }
+
+    #[tokio::test]
+    async fn renews_without_a_new_search() {
+        let (g, mut m) = start_igd("::ffff:203.0.113.9", |_, _| Answer::Done).await;
+        m.test.renew = Some(Duration::from_millis(20));
+        let (m, task) = start(m, &[4100]);
+        until("three rounds", || ports_of(&g, "AddPortMapping").len() >= 3).await;
+        assert_eq!(texts(&m), ["/ip4/203.0.113.9/tcp/4100"]);
+        assert_eq!(ports_of(&g, "GET").len(), 1);
+        stop(&m, task).await;
+        assert_eq!(ports_of(&g, "DeletePortMapping"), ["4100"]);
+    }
+
+    /// 4100 belongs to another machine: deleting it would take its forwarding away.
+    #[tokio::test]
+    async fn refused_ports_are_not_deleted() {
+        let told = "<errorDescription>No</errorDescription>";
+        for (status, body) in [
+            (500, fault(718, told)),
+            (500, fault(501, told)),
+            (200, fault(718, told)),
+            (500, fault(718, "")),
+        ] {
+            let answer = body.clone();
+            let (g, m) = start_igd(EXTERNAL, move |action, port| match (action, port) {
+                ("AddPortMapping", 4100) => Answer::Body(status, answer.clone()),
+                _ => Answer::Done,
+            })
+            .await;
+            let (m, task) = start(m, &[4100, 4101]);
+            until("one of two", || m.mapped().len() == 1).await;
+            assert_eq!(texts(&m), ["/ip4/203.0.113.2/tcp/4101"], "{body}");
+            stop(&m, task).await;
+            assert_eq!(ports_of(&g, "DeletePortMapping"), ["4101"], "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn without_external_address_still_deleted() {
+        for external in [
+            "0.0.0.0",
+            "127.0.0.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::ffff:0.0.0.0",
+            "2001:db8::1",
+            "router.example",
+            "",
+        ] {
+            let (g, mut m) = start_igd(external, |_, _| Answer::Done).await;
+            m.test.retry = Some(Duration::from_millis(20));
+            let (m, task) = start(m, &[4100]);
+            // it looks for a gateway again and finds the same one
+            until("second round", || {
+                ports_of(&g, "AddPortMapping").len() >= 2 && ports_of(&g, "GET").len() >= 2
+            })
+            .await;
+            assert!(m.mapped().is_empty(), "{external}");
+            stop(&m, task).await;
+            assert_eq!(ports_of(&g, "DeletePortMapping"), ["4100"], "{external}");
+        }
+    }
+
+    /// Found again, it is still known what the gateway forwards, also before it is asked again.
+    #[tokio::test]
+    async fn found_again_still_deleted() {
+        let asked = Mutex::new(0);
+        let (g, mut m) = start_igd("0.0.0.0", move |action, _| {
+            let mut n = asked.lock().unwrap();
+            *n += u32::from(action == "GetExternalIPAddress");
+            if *n == 2 {
+                Answer::Silent
+            } else {
+                Answer::Done
+            }
+        })
+        .await;
+        m.test.retry = Some(Duration::from_millis(20));
+        let (m, task) = start(m, &[4100, 4101]);
+        until("asked again", || {
+            ports_of(&g, "GetExternalIPAddress").len() == 2
+        })
+        .await;
+        task.abort();
+        let held = m.held.lock().unwrap().as_ref().map(|(_, p)| p.clone());
+        assert_eq!(held, Some(vec![4100, 4101]));
+        assert_eq!(ports_of(&g, "AddPortMapping").len(), 2);
+    }
+
+    #[tokio::test]
+    async fn unanswered_ports_are_deleted() {
+        let silent = |action: &str, _| match action {
+            "AddPortMapping" => Answer::Silent,
+            _ => Answer::Done,
+        };
+        let (g, mut m) = start_igd(EXTERNAL, silent).await;
+        m.test.deadline = Some(Duration::from_millis(700));
+        let (m, task) = start(m, &[4100, 4101]);
+        until("both asked", || ports_of(&g, "AddPortMapping").len() == 2).await;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        assert!(m.mapped().is_empty());
+        stop(&m, task).await;
+        assert_eq!(ports_of(&g, "DeletePortMapping"), ["4100", "4101"]);
+
+        // the same when the end comes in the middle of the request; the next port was not asked for
+        let (g, m) = start_igd(EXTERNAL, silent).await;
+        let (m, task) = start(m, &[4100, 4101]);
+        until("asked", || ports_of(&g, "AddPortMapping").len() == 1).await;
+        stop(&m, task).await;
+        assert_eq!(ports_of(&g, "DeletePortMapping"), ["4100"]);
+    }
+
+    #[tokio::test]
+    async fn one_deadline_for_all_deletions() {
+        let (_, mut m) = start_igd(EXTERNAL, |action, _| match action {
+            "DeletePortMapping" => Answer::Silent,
+            _ => Answer::Done,
+        })
+        .await;
+        m.test.deadline = Some(Duration::from_secs(1));
+        let (m, task) = start(m, &[4100, 4101, 4102]);
+        until("mapped", || m.mapped().len() == 3).await;
+        let t0 = Instant::now();
+        stop(&m, task).await;
+        assert!(
+            t0.elapsed() < Duration::from_millis(1900),
+            "{:?}",
+            t0.elapsed()
+        );
     }
 }

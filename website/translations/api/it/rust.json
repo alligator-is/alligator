@@ -857,7 +857,7 @@
 	"8645f8474ea5d04f": "Scadenza per la ricerca e per una richiesta.",
 	"30b8a54c5afc5c0a": "Gli indirizzi esterni degli inoltri (multiaddr binari) e il gateway che li mantiene.",
 	"a34b71e486fbacb8": "Gli indirizzi esterni degli inoltri correnti come multiaddr binari; vuoto\nsenza un inoltro.",
-	"9c0b30a79560b33e": "Elimina gli inoltri (alla fine del nodo); al massimo `PORT_MAP_TIMEOUT` per porta.",
+	"ed59f7681ab339e6": "Elimina gli inoltri (alla fine del nodo); al massimo `PORT_MAP_TIMEOUT` in tutto.",
 	"0f6b1fe14f303bf2": "Mantiene gli inoltri finché il task è in esecuzione; `port_map_release` li elimina.",
 	"1590e8e86ff79078": "Profilo pq (SPEC 4.1): tre scambi ML-KEM-768 nei payload HELLO e nuove\nchiavi di trasporto. Più la cache delle chiavi statiche verificate.",
 	"12a191a09b715e48": "Limite della cache delle chiavi statiche (SPEC 9.2).",

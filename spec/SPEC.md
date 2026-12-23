@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.124)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.123)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3107,7 +3107,9 @@ veröffentlichen, die funktionieren.
    Frist 5 s je Anfrage. Die externe Adresse ist ein Kandidat der Prüfung (E2) und kommt
    erst nach den Rückrufen in den Record. Beim Beenden löscht der Knoten die
    Weiterleitungen (`stop_node` in Rust, `CloseNode` in Go, `close` in TS; `alligator run`
-   bei Strg+C). NAT-PMP und PCP später: In A.3 fehlt dafür eine Rust-Bibliothek, und die
+   bei Strg+C), zusammen höchstens 5 s lang: auch solche, zu denen der Router nicht
+   geantwortet oder keine brauchbare externe Adresse genannt hat, aber keinen Port, den er
+   abgelehnt hat (seit 0.123, PLANUNG PM6), weil dieser einem anderen Rechner gehören kann. NAT-PMP und PCP später: In A.3 fehlt dafür eine Rust-Bibliothek, und die
    Adresse des Routers liefern die Standardbibliotheken nicht. Port-Mapping gilt nur für
    IPv4 (seit 0.79, PLANUNG J4): Für IPv6 bittet der Knoten den Router nicht um eine
    Freigabe (kein PCP-Pinhole, kein UPnP-IGD `AddPinhole`), weil sie den Port für das ganze
@@ -3922,7 +3924,7 @@ Verwendet (mit „später“: nur vorgesehen):
 | ML-KEM (pq) | `crypto/mlkem` (Standardbibliothek ab Go 1.24; `mlkemtest` für Vektoren ab 1.26; `NewDecapsulationKey768(seed)` für die Ableitung aus `d ‖ z`) | `ml-kem` | `@noble/post-quantum` (`ml_kem768.keygen(seed)`) |
 | ML-DSA-65 (Roots) | `crypto/mldsa` (Standardbibliothek) | `ml-dsa` 0.1.3 (RustCrypto, ohne Standard-Features, mit `alloc`; `ExpandedSigningKey::from_seed(ξ)`, `sign_deterministic`, `verify_with_context`) | `@noble/post-quantum` (`ml_dsa65`; Kontext und deterministisches Signieren geprüft) |
 | Argon2id, XChaCha20 (Root-Datei) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
-| Port-Mapping (UPnP, NAT-PMP) | **eigene Teilmenge** (UPnP-IGD) über `net`, `net/http` (seit 0.124), `github.com/jackpal/go-nat-pmp` (später) | `igd-next` (seit 0.76) | **eigene Teilmenge** (UPnP-IGD) über `node:dgram`, `node:http` (seit 0.123) |
+| Port-Mapping (UPnP, NAT-PMP) | **eigene Teilmenge** (UPnP-IGD) über `net`, `net/http` (seit 0.123), `github.com/jackpal/go-nat-pmp` (später) | `igd-next` (seit 0.76) | **eigene Teilmenge** (UPnP-IGD) über `node:dgram`, `node:http` (seit 0.123) |
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` |
 | WebSocket (3.1, seit 0.87) | **eigene Teilmenge** über `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **eigene Teilmenge** auf `tokio`; `sha1` 0.11 (RustCrypto, Familie von `sha2`), Base64 eigen | **eigene Teilmenge** über `node:http`/`node:net`, `node:crypto`; im Browser das eingebaute `WebSocket` |
 | TLS für `/tls/ws` (3.1, seit 0.87) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | `rustls` 0.23 (ohne Standard-Features, `ring`, `std`, `tls12`) mit `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (seit 0.91, PLANUNG WS.7); `ring` kommt über `rustls`. `rustls` markiert den Anbieter `ring` seit 0.23.48 als veraltet, weil er im TLS keinen Post-Quanten-Schlüsseltausch hat; der Noise-Handshake darin hat ihn im Profil `pq` | `node:tls`; im Browser der Browser |
@@ -5457,18 +5459,16 @@ present-args    = [[* token-ref]]
 
 ## Anhang D: Änderungen
 
-### 0.123 → 0.124 (Port-Mapping in Go ohne Paket, PLANUNG PM)
+### 0.122 → 0.123 (Port-Mapping in TS und Go ohne Paket, PLANUNG PM)
 
-- **A.3**: Port-Mapping in Go ist eine eigene Teilmenge von UPnP-IGD über `net` und `net/http`, wie in TS.
-- **13.2** gilt unverändert. Go hält jetzt die Frist von 5 s je Anfrage ein (vorher 5 s für alle Ports
-  zusammen) und löscht am Ende nur, was der Router nicht abgelehnt hat.
-
-### 0.122 → 0.123 (Port-Mapping in TS ohne Paket, PLANUNG PM)
-
-- **A.3**: Port-Mapping in TS ist eine eigene Teilmenge von UPnP-IGD über `node:dgram` und
-  `node:http`.
-- **13.2** gilt unverändert. TS findet jetzt wie Go und Rust auch Router mit IGD v1 und
-  `WANPPPConnection` und verlangt immer den eigenen Port als externen Port.
+- **A.3**: Port-Mapping in TS und Go ist eine eigene Teilmenge von UPnP-IGD, in TS über `node:dgram` und
+  `node:http`, in Go über `net` und `net/http`.
+- **13.2**: Beim Beenden löscht der Knoten in allen drei Sprachen jede Weiterleitung, die der Router nicht
+  abgelehnt hat, und keine abgelehnte, zusammen höchstens 5 s lang.
+- **13.2** gilt sonst unverändert. TS findet jetzt wie Go und Rust auch Router mit IGD v1 und
+  `WANPPPConnection` und verlangt immer den eigenen Port als externen Port. Go hält jetzt die Frist von
+  5 s je Anfrage ein (vorher 5 s für alle Ports zusammen). Rust nimmt als externe Adresse nur noch eine
+  IPv4-Adresse, die eine sein kann, wie Go und TS.
 
 ### 0.119 → 0.120 (Abnahme des Verbindungsmanagers in Docker, PLANUNG 4f.8)
 

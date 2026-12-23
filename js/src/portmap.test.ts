@@ -200,6 +200,15 @@ test("no answer to a request: deadline, and stop deletes the forwarding that may
 	assert.deepEqual(g.of("DeletePortMapping").map((c) => c.args.NewExternalPort), ["4100", "4102"]);
 });
 
+test("found again, it is still known what the gateway forwards, also before it is asked again", async (t) => {
+	const g = await fakeGateway(t, { external: "0.0.0.0", soap: (c) => (c.action === "GetExternalIPAddress" && g.of(c.action).length === 2 ? null : undefined) });
+	const m = start(t, [4100, 4101], { ...g.test, retryMs: 20 });
+	await until("asked again", () => g.of("GetExternalIPAddress").length === 2);
+	await m.stop();
+	assert.equal(g.of("AddPortMapping").length, 2);
+	assert.deepEqual(g.of("DeletePortMapping").map((c) => c.args.NewExternalPort), ["4100", "4101"]);
+});
+
 test("a gateway that does not answer the deletion holds up stop only until the deadline", async (t) => {
 	const g = await fakeGateway(t, { soap: (c) => (c.action === "DeletePortMapping" ? null : undefined) });
 	const m = start(t, [4100, 4101, 4102], { ...g.test, timeoutMs: 500 });
