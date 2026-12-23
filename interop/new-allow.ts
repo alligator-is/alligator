@@ -3,9 +3,12 @@
  * every service gets a method `ask` that passes its argument on to `hello` of the next one, under
  * its name from `peers` in node.json. Without `allow` the call fails; with it the services call
  * each other over TCP, across the languages; without the token the other side refuses.
+ * `alligator deny` takes it back (PLANUNG SA6): refused in every language, also with a copy of a
+ * token that was renewed since, whether the called service runs during `deny` or not.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -59,9 +62,17 @@ export async function checkAllow(services: Service[], alligator: Run, dev: () =>
 	const t0 = Date.now();
 	const next = (s: Service) => services[(services.indexOf(s) + 1) % services.length]!;
 	for (const s of services) addAsk(s, next(s).name);
-	const child = dev();
 	const lines: string[] = [];
-	createInterface({ input: child.stdout! }).on("line", (l) => lines.push(l));
+	const startDev = () => {
+		const c = dev();
+		createInterface({ input: c.stdout! }).on("line", (l) => lines.push(l));
+		return c;
+	};
+	const end = async (c: ChildProcess) => {
+		c.kill();
+		await new Promise((r) => c.once("exit", r));
+	};
+	let child = startDev();
 	const until = async (what: string, ready: () => boolean | Promise<boolean>) => {
 		for (const end = Date.now() + 90_000; !(await ready()); await new Promise((r) => setTimeout(r, 100))) if (Date.now() > end) throw new Error(`allow: ${what}\n${lines.slice(-30).join("\n")}`);
 	};
@@ -95,7 +106,66 @@ export async function checkAllow(services: Service[], alligator: Run, dev: () =>
 	if (!out.includes("valid until")) throw new Error(`allow: ${out}`);
 	await restart();
 	await answers(s);
-	child.kill();
-	await new Promise((r) => child.once("exit", r));
-	return `allow ok   ${services.map((x) => `${x.lang} → ${next(x).lang}`).join(", ")}; refused without it; in ${((Date.now() - t0) / 1000).toFixed(0)} s`;
+
+	// deny, first while all of them run
+	const copies = mkdtempSync(join(tmpdir(), "alligator-allow-"));
+	try {
+		/** Keeps the present token and node.json of a service, then puts them back after `deny`. */
+		const keep = (x: Service) => {
+			const node = readFileSync(join(x.settings, "node.json"), "utf8");
+			rmSync(join(copies, x.name), { recursive: true, force: true });
+			cpSync(join(x.settings, "held"), join(copies, x.name), { recursive: true });
+			return () => {
+				cpSync(join(copies, x.name), join(x.settings, "held"), { recursive: true });
+				writeFileSync(join(x.settings, "node.json"), node);
+			};
+		};
+		/**
+		 * The other service answers and refuses a call with the key and the tokens of this one: not
+		 * admitted, or 403 if it calls this one itself (then it admits it, without rights, SPEC 8.10).
+		 */
+		const revoked = async (x: Service) => {
+			const to = JSON.parse(readFileSync(join(x.settings, "node.json"), "utf8")).peers[next(x).name];
+			const got = await alligator("node", "call", `${next(x).name}.hello`, "Anna", "--as", x.settings, "--peer", to).catch((e: Error) => e.message);
+			if (!/not admitted|403 – not allowed/.test(got)) throw new Error(`allow: ${x.name} after deny, with a copy of its token: ${got}`);
+		};
+		const deny = async (x: Service, tokens: number, how: string) => {
+			const got = await alligator("deny", x.name, next(x).name);
+			if (!got.includes(`revoked tokens: ${tokens}.`) || !got.includes(how)) throw new Error(`deny: ${got}`);
+		};
+		const allStart = async (change: () => Promise<void> | void) => {
+			const from = lines.length;
+			await change();
+			await Promise.all(services.map((x) => started(x, from)));
+		};
+		const back = services.map(keep);
+		// renewed: the tokens kept are no longer in the project, only the list next to the root knows them
+		for (const x of services) await alligator("allow", x.name, next(x).name);
+		// the first service has had three, see above
+		await allStart(async () => {
+			for (const x of services) await deny(x, x === s ? 3 : 2, "already knows the revocation");
+		});
+		await Promise.all(services.map((x) => refused(x, "after deny")));
+		await allStart(() => back.forEach((put) => put()));
+		await Promise.all(services.map(revoked));
+
+		// allowed again; then deny while none of them runs: they read it when they start
+		await allStart(async () => {
+			for (const x of services) {
+				await alligator("allow", x.name, next(x).name);
+				writeFileSync(join(x.settings, "node.json"), `${readFileSync(join(x.settings, "node.json"), "utf8")}\n`);
+			}
+		});
+		await Promise.all(services.map(answers));
+		const again = services.map(keep);
+		await end(child);
+		for (const x of services) await deny(x, x === s ? 4 : 3, "reads the revocation when it starts");
+		again.forEach((put) => put());
+		await allStart(() => void (child = startDev()));
+		await Promise.all(services.map(revoked));
+	} finally {
+		rmSync(copies, { recursive: true, force: true });
+	}
+	await end(child);
+	return `allow ok   ${services.map((x) => `${x.lang} → ${next(x).lang}`).join(", ")}; refused without it and after deny; in ${((Date.now() - t0) / 1000).toFixed(0)} s`;
 }
