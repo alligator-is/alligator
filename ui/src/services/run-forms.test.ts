@@ -71,7 +71,7 @@ test("run service: start selects the node, tray texts follow the language", asyn
 })
 
 test("node rows: started nodes joined with their local connection, others after; auto connect and disconnect", async () => {
-	const { nodeRows, toConnect, toDisconnect } = await import("./node-rows.ts")
+	const { newestRuns, nodeRows, toConnect, toDisconnect } = await import("./node-rows.ts")
 	const r = (id: number, path: string, state: RunNode["state"], local: string | null = "pipe"): RunNode => ({
 		id, path, engine: "rust", program: null, state, peer: null, addresses: [], local, discovery: [], methods: 0, exit: null, error: null, sinceMs: 0, dhtPort: null, dhtPortTaken: null, lines: 0,
 	})
@@ -92,6 +92,8 @@ test("node rows: started nodes joined with their local connection, others after;
 	const started = nodeRows([{ ...r(3, "C:\\f\\node.json", "running"), peer: "px" }], [{ ...c(11, "network", "/ip4/9.9.9.9/tcp/1"), peer: "px" }])
 	assert.deepEqual(started.map((x) => [x.key, x.conn?.id, x.also?.map((y) => y.id)]), [["run:3", undefined, [11]]])
 	// started again: only the newest start of a node.json is a row
+	// the overview counts a restarted node once, too (PLANUNG RF27)
+	assert.deepEqual(newestRuns([r(6, "C:\\h\\node.json", "stopped"), r(5, "C:\\g\\node.json", "running"), r(4, "c:/G/node.json", "stopped")]).map((x) => x.id), [6, 5])
 	assert.deepEqual(nodeRows([r(5, "C:\\g\\node.json", "running"), r(4, "c:/G/node.json", "stopped")], []).map((x) => x.key), ["run:5"])
 })
 

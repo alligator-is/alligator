@@ -185,16 +185,73 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 
 	// 3. managing locally: the node's details in the middle
 	for (const n of nodes) {
-		await step(`Knoten ${n.lang} lokal verwalten: Hauptschlüssel sichtbar, Einstellung ändern`, async () => {
+		await step(`Knoten ${n.lang} lokal verwalten: Hauptschlüssel sichtbar`, async () => {
 			await select(n, "here")
 			await page(`A.details(${q(t("details.roots"))})`)
 			await page(`A.until(() => document.querySelector(${q(`[data-details=roots] [data-id="${rootId}"]`)}) || [...document.querySelectorAll("[data-details=roots]")].some((d) => d.innerText.includes(${q(rootId.slice(0, 10))})), "root of the node")`)
-			await page(`A.details(${q(t("details.config"))})`)
-			await page(`A.set(${q(t("config.changes"))}, "limits.admissionS=7")`)
-			await act(`A.click(${q(t("config.save"))})`, t("config.saved"))
-			await page(`A.until(() => /limits\\.admissionS\\s*7/.test(A.text()), "new value in the table")`)
 		})
 	}
+
+	// 3a. settings with number fields, sliders and as text; they work after a restart
+	const setting = (name: string) => `document.querySelector(${q(`[data-config] [data-limit=${name}]`)})`
+	const setInput = (el: string, value: string) => page(`(() => {
+		const el = ${el}
+		Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${q(value)})
+		el.dispatchEvent(new Event("input", { bubbles: true }))
+	})()`)
+	const inBar = (button: string) => `A.click(${q(t(button))}, document.querySelector("[data-config-bar]"))`
+	for (const n of nodes) {
+		await step(`Knoten ${n.lang}: Einstellungen mit Regler, Zahl und als Text ändern, mit Neustart`, async () => {
+			await select(n, "here")
+			await page(`A.details(${q(t("details.config"))})`)
+			await page(`A.until(() => ${setting("inboundCalls")}, "settings as a form")`)
+			assert.equal(await page<boolean>(`!!document.querySelector("[data-config-bar]")`), false, "nothing changed yet")
+			// the slider jumps to its right end: the largest value
+			await setInput(`${setting("inboundCalls")}.querySelector("input[type=range]")`, await page<string>(`${setting("inboundCalls")}.querySelector("input[type=range]").max`))
+			await page(`A.until(() => ${setting("inboundCalls")}.querySelector("input:not([type=range])").value === "4096", "the number follows the slider")`)
+			await page(`document.querySelector("[data-config-more]").click()`)
+			await page(`A.until(() => ${setting("admissionS")}, "more settings")`)
+			// a number out of range cannot be saved
+			const number = `${setting("admissionS")}.querySelector("input:not([type=range])")`
+			await setInput(number, "99")
+			await page(`A.until(() => [...document.querySelectorAll("[data-config-bar] button")].find((b) => A.norm(b.innerText) === ${q(t("config.save"))})?.disabled, "99 s is refused")`)
+			await setInput(number, "7")
+			await page(`A.set(${q(t("config.changes"))}, "limits.dials=9")`)
+			// ACCEPTANCE_SHOTS=<folder>: pictures of the form with changes, for the docs
+			if (process.env.ACCEPTANCE_SHOTS && n.lang === "ts") {
+				for (const [i, part] of ["[data-config]", "[data-config-more]", "[data-config-group=tokens]", "[data-config-group=text]"].entries()) {
+					await page(`(document.querySelector(${q(part)}).scrollIntoView(), 1)`)
+					await sleep(300)
+					const r = await send("Page.captureScreenshot", { format: "png" })
+					writeFileSync(join(process.env.ACCEPTANCE_SHOTS, `settings-${profile}-${i + 1}.png`), Buffer.from(r.result.data, "base64"))
+				}
+			}
+			if (n.lang === "ts") {
+				await act(inBar("config.save"), t("config.saved"))
+				await act(inBar("config.restart"), t("config.restarted"))
+			} else await act(inBar("config.saveRestart"), t("config.restarted"))
+			await select(n, "here")
+			await page(`A.until(() => ${setting("inboundCalls")}?.querySelector("input:not([type=range])").value === "4096", "the restarted node has the new values", 60000)`)
+			await page(`(async () => { if (!${setting("dials")}) document.querySelector("[data-config-more]").click(); await A.until(() => ${setting("dials")}, "more settings") })()`)
+			for (const [name, value] of [["admissionS", "7"], ["dials", "9"]] as const) {
+				assert.equal(await page<string>(`${setting(name)}.querySelector("input:not([type=range])").value`), value, name)
+			}
+		})
+	}
+
+	await step("Knoten ts: Auskunft zu einer Peer-ID zeigen und als Datei speichern", async () => {
+		const n = nodes.find((x) => x.lang === "ts")!
+		const file = join(dir, "export.json")
+		await select(n, "here")
+		await page(`A.details(${q(t("details.privacy"))})`)
+		const box = `document.querySelector("[data-details=privacy]")`
+		await setInput(`${box}.querySelector("input")`, n.peer)
+		await page(`A.click(${q(t("privacy.export"))}, ${box})`)
+		await page(`A.until(() => document.querySelector("[data-privacy-save]"), "export with saving")`)
+		await setInput(`document.querySelector("[data-privacy-save] input")`, file)
+		await act(`A.click(${q(t("bytes.save"))}, document.querySelector("[data-privacy-save]"))`, file)
+		assert.equal((JSON.parse(readFileSync(file, "utf8")) as { "peer-id": string })["peer-id"], n.peer)
+	})
 
 	// 3b. files over streams (a value is at most ~64 KB): upload a file, download into a file
 	const ts = nodes.find((n) => n.lang === "ts")!
@@ -396,6 +453,9 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		assert.equal(points, 3, "one point per node")
 		const tile = await page<string>(`document.querySelector(${q(`[data-tile="${t("overview.tile.connected")}"]`)}).innerText`)
 		assert.ok(/\b6\b/.test(tile), `connected tile: ${tile}`)
+		// the restarts for the settings do not count as further nodes
+		const runs = await page<string>(`document.querySelector(${q(`[data-tile="${t("overview.tile.running")}"]`)}).innerText`)
+		assert.ok(runs.includes("3/3"), `started tile: ${runs}`)
 		const rows = await page<number>(`document.querySelectorAll("[data-node-row]").length`)
 		assert.equal(rows, 6, "one line per connection")
 		const bar = await page<string>(`document.querySelector("[data-status=nodes]").innerText`)

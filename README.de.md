@@ -690,3 +690,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Erledigt: Die App erklärt, wofür ein Knoten ohne eigene Methoden gut ist und wie eigene dazukommen (neue
   Anleitung in der Hilfe), und öffnet den Code eines Service in VS Code oder
   Claude, wenn sie installiert sind (PN22).
+- Erledigt: Die Einstellungen eines Knotens sind in der App ein Formular mit Schaltern und Schiebereglern
+  statt einer Textliste, mit Neustart auf Wunsch (RF24). Die Auskunft über ein Gerät lässt sich als Datei
+  speichern (RF25); was ihr noch fehlt, steht in RF26.

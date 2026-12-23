@@ -1,73 +1,17 @@
 /**
- * Configuration and privacy of the selected node (PLANUNG 61, step 5.2), shown as fold-out sections in the node view:
- * `admin.config.get|set` with lines `key=value` like `alligator node config set`, and export or
+ * Privacy of the selected node (PLANUNG 61, step 5.2), shown as a fold-out section in the node view: export or
  * deletion of what the node keeps about a peer (`admin.privacy.*`, SPEC 14.4).
  */
 import { useState } from "react"
-import { Button, Caption1, Field, Textarea, tokens, Tooltip } from "@fluentui/react-components"
-import { ArrowClockwiseRegular, DeleteRegular, SaveRegular } from "@fluentui/react-icons"
-import { NotificationServiceIdentity } from "../core/identities.ts"
-import { configArgs, flatten } from "../services/admin-forms.ts"
-import { useOptionalService } from "../shell/use-store.ts"
+import { Button, Caption1, Field } from "@fluentui/react-components"
+import { DeleteRegular, SaveRegular } from "@fluentui/react-icons"
+import { ConnectionServiceIdentity, I18nServiceIdentity, NotificationServiceIdentity } from "../core/identities.ts"
+import { bytesToHex, sizeText } from "../services/bytes.ts"
+import { errorText } from "../services/network-service.ts"
+import { useOptionalService, useService } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
-import { ConfirmButton, IdInput, NoNode, useIdMask, useNodeData, useSelectedNode, useViewStyles, LoadError } from "./node-view.tsx"
-
-/** Panel "Configuration": the node's settings, and changes as `key=value` lines. */
-export function ConfigPanel() {
-	const styles = useViewStyles()
-	const t = useText()
-	const { id, network } = useSelectedNode()
-	const notifications = useOptionalService(NotificationServiceIdentity)
-	const config = useNodeData(id, (n) => network.call(n, "admin.config.get", []))
-	const [changes, setChanges] = useState("")
-	const [busy, setBusy] = useState(false)
-	if (id === undefined) return <NoNode />
-	const parsed = configArgs(changes)
-	const save = async () => {
-		if (!parsed || Object.keys(parsed).length === 0) return
-		setBusy(true)
-		try {
-			await network.call(id, "admin.config.set", [parsed])
-			notifications?.notify({ intent: "success", title: t("config.saved") })
-			setChanges("")
-			await config.reload()
-		} catch {
-			// reported by the network service
-		} finally {
-			setBusy(false)
-		}
-	}
-	return (
-		<div className={styles.root}>
-			<div className={styles.row}>
-				<Caption1 className={`${styles.hint} ${styles.grow}`}>{t("config.hint")}</Caption1>
-				<Tooltip content={t("view.reload")} relationship="label">
-					<Button size="small" appearance="subtle" icon={<ArrowClockwiseRegular />} disabled={config.busy} onClick={() => void config.reload()} />
-				</Tooltip>
-			</div>
-			<LoadError error={config.error} />
-			<table className={styles.table}>
-				<tbody>
-					{config.data !== undefined ? flatten(config.data).map(([k, v]) => (
-						<tr key={k} style={{ cursor: "pointer" }} onClick={() => setChanges((c) => (c.trim() ? c.trimEnd() + "\n" : "") + `${k}=${v}`)}>
-							<td className={styles.td} style={{ color: tokens.colorNeutralForeground3 }}>{k}</td>
-							<td className={styles.tdWrap}>{v}</td>
-						</tr>
-					)) : null}
-				</tbody>
-			</table>
-			<div className={styles.section}>
-				<Field label={t("config.changes")} hint={t("config.changesHint")} validationMessage={parsed ? undefined : t("config.invalid")}>
-					<Textarea value={changes} resize="vertical" placeholder={"mode=open\nlimits.admissionS=5"} onChange={(_, d) => setChanges(d.value)}
-						textarea={{ style: { fontFamily: tokens.fontFamilyMonospace } }} />
-				</Field>
-				<Button appearance="primary" icon={<SaveRegular />} disabled={!parsed || Object.keys(parsed).length === 0 || busy} onClick={() => void save()}>
-					{t("config.save")}
-				</Button>
-			</div>
-		</div>
-	)
-}
+import { ConfirmButton, IdInput, NoNode, useIdMask, useSelectedNode, useViewStyles } from "./node-view.tsx"
+import { PathInput } from "./path-input.tsx"
 
 /** Panel "Privacy": what the node keeps about a peer – export, or delete (SPEC 14.4). */
 export function PrivacyPanel() {
@@ -79,12 +23,27 @@ export function PrivacyPanel() {
 	const [peer, setPeer] = useState("")
 	const [result, setResult] = useState<string | undefined>()
 	const [busy, setBusy] = useState(false)
+	/** The export to save as a file, and where. */
+	const [exported, setExported] = useState(false)
+	const [path, setPath] = useState("")
+	const connection = useService(ConnectionServiceIdentity)
+	const i18n = useOptionalService(I18nServiceIdentity)
 	if (id === undefined) return <NoNode />
+	const save = async () => {
+		try {
+			// complete, also when IDs are hidden on the screen
+			const size = await connection.saveBytes(path.trim(), bytesToHex(new TextEncoder().encode(result + "\n")))
+			notifications?.notify({ intent: "success", title: t("bytes.saved", { size: sizeText(size), path: path.trim() }) })
+		} catch (e) {
+			notifications?.notify({ intent: "error", title: t("bytes.saveFailed"), body: errorText(e, i18n) })
+		}
+	}
 	const run = async (op: "privacy.export" | "privacy.delete") => {
 		setBusy(true)
 		try {
 			const r = await network.admin(id, op, [peer])
 			setResult(JSON.stringify(r, null, 2))
+			setExported(op === "privacy.export")
 			if (op === "privacy.delete") notifications?.notify({ intent: "success", title: t("privacy.deleted") })
 		} catch {
 			setResult(undefined)
@@ -101,6 +60,14 @@ export function PrivacyPanel() {
 				<ConfirmButton icon={<DeleteRegular />} disabled={!peer.trim() || busy} onConfirm={() => void run("privacy.delete")}>{t("privacy.delete")}</ConfirmButton>
 			</div>
 			{result !== undefined ? <pre className={styles.pre}>{mask(result)}</pre> : null}
+			{result !== undefined && exported ? (
+				<div className={styles.row} data-privacy-save="">
+					<Field className={styles.grow} label={t("bytes.saveAs")}>
+						<PathInput kind="save" size="small" value={path} placeholder="C:\…\auskunft.json" onChange={(_, d) => setPath(d.value)} onPick={setPath} />
+					</Field>
+					<Button size="small" icon={<SaveRegular />} disabled={!path.trim()} onClick={() => void save()}>{t("bytes.save")}</Button>
+				</div>
+			) : null}
 		</div>
 	)
 }

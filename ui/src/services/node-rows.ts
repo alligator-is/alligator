@@ -12,12 +12,13 @@ export type NodeRow = { key: string, name: string, here: boolean, run?: RunNode,
 /** Paths compared without case and with one kind of slash (Windows). */
 export const samePath = (a: string, b: string) => a.trim().replaceAll("\\", "/").toLowerCase() === b.trim().replaceAll("\\", "/").toLowerCase()
 
+/** One entry per node, its newest start (`run` lists the newest first): a node started again, e.g. with another engine, is one node. */
+export const newestRuns = (run: RunNode[]): RunNode[] => run.filter((r, i) => !run.slice(0, i).some((x) => samePath(x.path, r.path)))
+
 /** Started nodes first (newest first, as `run` lists them), then the other connections. */
 export function nodeRows(run: RunNode[], conns: NodeEntry[]): NodeRow[] {
 	const used = new Set<number>()
-	// a node started again (e.g. with another engine) is one row: the newest start
-	const newest = run.filter((r, i) => !run.slice(0, i).some((x) => samePath(x.path, r.path)))
-	const here = newest.map((r): NodeRow => {
+	const here = newestRuns(run).map((r): NodeRow => {
 		const conn = conns.find((c) => c.kind === "local" && !used.has(c.id) && samePath(c.to, r.path))
 		if (conn) used.add(conn.id)
 		return { key: `run:${r.id}`, name: nodeName(r.path), here: true, run: r, conn }

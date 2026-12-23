@@ -26,7 +26,8 @@ import { LiveChart, nodeSeries, Tile, Tiles, useOpenCalls } from "./overview.tsx
 import { NodeLoadView } from "./candidates.tsx"
 import { Details } from "./details.tsx"
 import { RevocationsPanel, RootsPanel, TokensPanel } from "./access-panels.tsx"
-import { ConfigPanel, PrivacyPanel } from "./settings-panels.tsx"
+import { ConfigPanel } from "./config-panel.tsx"
+import { PrivacyPanel } from "./settings-panels.tsx"
 import { SelectedTicket, TicketDialog, ticketDialog } from "./signing-panels.tsx"
 
 /** What else there is about the selected node, each folded until needed. */

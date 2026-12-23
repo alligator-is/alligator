@@ -615,7 +615,8 @@ async fn streams_and_admin_ops() {
             .unwrap(),
     )
     .unwrap();
-    assert!(export.is_object());
+    // the peer ID as it was typed, not as hex
+    assert_eq!(export["peer-id"], serde_json::Value::String(n.peer.clone()));
     assert_eq!(
         admin_op(&c, id, "privacy.export", &["x".into()])
             .await

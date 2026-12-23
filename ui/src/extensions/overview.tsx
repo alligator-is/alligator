@@ -24,7 +24,7 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { IdText, PeerSymbol, shortId, symbolCells, timeText, useHideIds, useIdMask, useLive, useNickname } from "./node-view.tsx"
 import { MASK } from "../services/privacy.ts"
-import { samePath } from "../services/node-rows.ts"
+import { newestRuns, samePath } from "../services/node-rows.ts"
 import { ticketDialog, useOwnPeers } from "./signing-panels.tsx"
 import { GroupBadges, LEVEL_COLOR } from "./candidates.tsx"
 import { levelOf, usageOf, usedParts, type Part } from "../services/load.ts"
@@ -719,7 +719,8 @@ export function OverviewView() {
 	const open = useOpen()
 	const wizard = useFirstNetwork()
 	const nodes = useStore(network.nodes)
-	const started = useStore(run?.nodes ?? EMPTY)
+	const runs = useStore(run?.nodes ?? EMPTY)
+	const started = useMemo(() => newestRuns(runs), [runs])
 	const roots = useStore(signing?.roots ?? EMPTY)
 	const issued = useStore(signing?.issued ?? EMPTY)
 	const samples = useStore(metrics?.samples ?? NO_SAMPLES)
