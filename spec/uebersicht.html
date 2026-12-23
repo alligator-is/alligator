@@ -189,7 +189,7 @@ footer{color:var(--mute);font-size:14px}
 <div style="width:6%;background:#5d6170">2</div>
 <div style="width:94%;background:var(--acc)">Ed25519-Schlüssel 32</div>
 </div>
-<p style="font-size:14.5px;color:var(--mute);margin-top:12px">Der Hash bindet den ML-KEM-Schlüssel an die ID: Wer einen statischen Schlüssel erhält, prüft ihn dagegen. Die Präfixe <code>0x300001</code> (Peer) und <code>0x300002</code> (Root) sind vorläufige Multicodec-Codes aus dem Private-Use-Bereich.</p>
+<p style="font-size:14.5px;color:var(--mute);margin-top:12px">Der Hash bindet den ML-KEM-Schlüssel an die ID: Wer einen statischen Schlüssel erhält, prüft ihn dagegen. Die Präfixe <code>0x300001</code> (Peer) und <code>0x300002</code> (Root) sind Multicodec-Codes aus dem Private-Use-Bereich und gelten dauerhaft.</p>
 </div>
 </div>
 </div></section>
@@ -616,7 +616,6 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <ul>
 <li>Entscheidungen: ob Workflows kommen (dann Phase 3c); später ein Repository auf GitHub. Entschieden sind TypeScript ohne Build-Schritt (das npm-Paket wird beim Packen übersetzt), Go und Rust (installiert) und das lokale Git-Repository.</li>
 <li>Zu prüfen: deterministische ML-KEM-Schlüssel in Rust, ML-DSA-65-Bibliothek für Go, <code>biscuit-wasm</code> in Node, Token-Größen. Geprüft: <code>flynn/noise</code> und <code>snow</code> geben Split-Schlüssel und Handshake-Hash heraus.</li>
-<li>Multicodec-Codes registrieren lassen.</li>
 </ul>
 </div></section>
 
