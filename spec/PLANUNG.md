@@ -5216,6 +5216,17 @@ Aufruf auf) wäre weg.
   experimentell), Padding (SPEC 5.3) ohne Noise-Rahmen, und ob die Zertifikate etwas über den
   Knoten verraten (Wegwerf-Schlüssel, kein Name).
 
+Andere Protokolle über UDP (Fragen des Nutzers, 2026-12-23; nach Kenntnisstand, nicht gemessen):
+
+| Protokoll | Bewertung |
+|---|---|
+| UDX (Holepunch) | Mehrere Streams, ohne eigene Verschlüsselung, also mit Noise nur einmal verschlüsselt. Aber kein Standard, nicht im Browser, Bibliothek vor allem in C mit Anbindung für Node.js; für Go und Rust fehlt etwas Erprobtes. |
+| µTP | Für Downloads im Hintergrund gebaut, weicht anderem Verkehr aus; ein Stream je Verbindung, keine Verschlüsselung. |
+| KCP | Wenig Verzögerung: schickt Verlorenes sehr früh noch einmal und braucht dafür mehr Bandbreite. Ein Stream, in der Grundform weder Verschlüsselung noch Verbindungsaufbau, nicht im Browser. Höchstens für Spiele oder Live-Steuerung. |
+| SCTP über DTLS (WebRTC) | Browser können damit direkt miteinander sprechen. Aufwendiger Aufbau (ICE, SDP), wieder doppelt verschlüsselt. Nur erwägen, wenn Browser zu Browser gefragt ist. |
+
+Es bleibt bei QUIC: Standard, für Go und Rust erprobt, und WebTransport im Browser baut darauf auf.
+
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
 | Nr. | Punkt | Vorschlag |
