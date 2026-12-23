@@ -2362,7 +2362,13 @@ Hash seines Manifests; derselbe Knoten ergibt dieselbe Datei. Unbekannte Formen 
 werden zum allgemeinen Wert. Namen und Beschreibungen sind Daten eines fremden Knotens: Ein
 Werkzeug, das daraus Code erzeugt, MUSS dafür sorgen, dass sie weder einen Kommentar noch ein
 Zeichenketten-Literal beenden, und SOLL empfangene Werte gegen das Schema prüfen, bevor sie den
-erzeugten Typ bekommen.
+erzeugten Typ bekommen. Die Datei kann älter sein als der Knoten. Beim Lesen eines Ergebnisses
+oder Items übergeht der erzeugte Code deshalb auf jeder Ebene die Felder eines `struct` und die
+Elemente am Ende eines `tuple`, die sein Schema nicht kennt; sie stehen nicht im gelesenen Wert.
+In einer `union` nimmt er die passende Form, bei der er am wenigsten übergeht, bei Gleichstand die
+erste: Eine Form, die genau passt, geht also immer vor. Alles andere bleibt ein Fehler, der die
+Stelle nennt (`result.width: missing`). Das gilt nur für den Aufrufer: Argumente und Items des
+Eingabe-Streams prüft der Knoten streng nach 7.2.
 
 Die Befehlszeile erreicht einen laufenden Knoten über die Admin-API (`alligator
 node …`, informativ):
@@ -5422,7 +5428,9 @@ Am Protokoll ändert sich nichts.
 
 - **11**: `alligator types` erzeugt aus `$manifest` und `$describe` Typen und Aufrufe für
   TypeScript, Go und Rust. Neue Regel für alle Werkzeuge, die aus Beschreibungen eines Knotens
-  Code erzeugen: Namen und Texte sind fremde Daten und dürfen nicht zu Code werden.
+  Code erzeugen: Namen und Texte sind fremde Daten und dürfen nicht zu Code werden. Der erzeugte
+  Code übergeht in Antworten, was sein Schema nicht kennt, damit ältere Programme weiterlaufen,
+  wenn ein Service Felder ergänzt; die Prüfung des Knotens (7.2) bleibt streng.
 
 ### 0.110 → 0.111 (Verbindungsmanager in der Spezifikation, PLANUNG 4f.9)
 
