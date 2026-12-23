@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.111, git blob 618f2971af47e0640426c57cb6291e5449f7b64b. The German original applies. To see what changed in it since: git diff 618f2971af47e0640426c57cb6291e5449f7b64b HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.111, git blob f80ca9ee009965701bb8334512b1015d12e1cc82. The German original applies. To see what changed in it since: git diff f80ca9ee009965701bb8334512b1015d12e1cc82 HEAD:spec/SPEC.md -->
 # Alligator v2 – Protocol Specification (Draft 0.111)
 
 Goal: secure peer-to-peer RPC with **minimal traffic**, natively implementable in
@@ -204,6 +204,10 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
   - A receiver MUST verify the signature with the key from `peer-id` (rule for
     Ed25519 signatures in 1) and accept a record only if `seq` is greater than that
     of the stored record.
+  - **Only Ed25519, also in profile `pq`**: A forged record can only steer to a false address
+    (DoS). There the handshake fails, because the forger lacks the private ML-KEM key of the
+    peer (4.1). A signature with ML-DSA-65 would need, together with the public key, a good
+    5 KB and does not fit into a pkarr entry (1000 bytes). See 9.6.
   - **Strict form** (MUST, otherwise the whole record is invalid): without tag 18; protected
     exactly `a1 01 27`; unprotected empty; signature 64 bytes; record and payload
     deterministically encoded (byte-identical when re-encoded, a number as a floating-point
@@ -2278,7 +2282,7 @@ computer could do damage is protected in a hybrid way:
 | Authentication of peers | active attacker impersonates a peer | static ML-KEM-768 keys (1, 4.1) |
 | Root keys, tokens | arbitrary tokens forgeable | ML-DSA-65 seal (8.11) |
 | Revocations | revocations forgeable (invalidating other people's tokens) | second signature with ML-DSA-65 (8.8) |
-| Address records | steering to false addresses | stays Ed25519: only DoS, because PQ authentication fails (8.11) |
+| Address records and pkarr entries | steering to false addresses | stays Ed25519: only DoS, because PQ authentication fails (8.11) |
 | Attenuation blocks | removing restrictions (usable only with the holder key) | residual risk (8.11) |
 
 Everything stays hybrid: An attacker has to break both the classical and the post-quantum
@@ -5434,6 +5438,8 @@ Describes what the code in TS, Go and Rust has done since steps 4f.1 to 4f.7:
 - **13.2**: Earlier name of the methods corrected (`nat.*`, `relay.*`).
 - **1, 8.11, 13.3, A.5**: The codes `0x300001` to `0x300003` from the private-use area apply
   permanently; a registration is no longer planned.
+- **2, 9.6**: Clarified that address records and pkarr entries are signed with Ed25519 only,
+  also in profile `pq`, and why.
 - `vectors/config.json` now has 164 cases (new: edges of `mdns`, `connect` and the limits),
   `vectors/balance.json` 7 sequences for failures and 40 answers on retrying (`421`).
 

@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.111, git blob 618f2971af47e0640426c57cb6291e5449f7b64b. The German original applies. To see what changed in it since: git diff 618f2971af47e0640426c57cb6291e5449f7b64b HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.111, git blob f80ca9ee009965701bb8334512b1015d12e1cc82. The German original applies. To see what changed in it since: git diff f80ca9ee009965701bb8334512b1015d12e1cc82 HEAD:spec/SPEC.md -->
 # Alligator v2 – Specifica del protocollo (bozza 0.111)
 
 Obiettivo: RPC peer-to-peer sicuro con **traffico minimo**, implementabile nativamente in
@@ -207,6 +207,10 @@ La compatibilità con le chiavi e gli indirizzi di Alligator precedenti **non** 
   - Un destinatario DEVE verificare la firma con la chiave ricavata da `peer-id` (regola per le
     firme Ed25519 in 1) e accettare un record solo se `seq` è maggiore di quello
     del record memorizzato.
+  - **Solo Ed25519, anche nel profilo `pq`**: un record falsificato può soltanto dirottare verso
+    un indirizzo falso (DoS). Lì l'handshake fallisce, perché al falsario manca la chiave ML-KEM
+    privata del peer (4.1). Una firma con ML-DSA-65 richiederebbe, chiave pubblica compresa,
+    poco più di 5 KB e non entra in una voce pkarr (1000 byte). Vedi 9.6.
   - **Forma stretta** (DEVE, altrimenti l'intero record non è valido): senza tag 18; protected
     esattamente `a1 01 27`; unprotected vuoto; firma di 64 byte; record e payload
     codificati deterministicamente (identici byte per byte se ricodificati, un numero in
@@ -2325,7 +2329,7 @@ computer potrebbe fare danni è protetto in modo ibrido:
 | Autenticazione dei peer | un attaccante attivo si spaccia per un peer | chiavi ML-KEM-768 statiche (1, 4.1) |
 | Chiavi di root, token | token arbitrari falsificabili | sigillo ML-DSA-65 (8.11) |
 | Revoche | revoche falsificabili (invalidare token altrui) | seconda firma con ML-DSA-65 (8.8) |
-| Record di indirizzi | dirottare verso indirizzi falsi | resta Ed25519: solo DoS, perché l'autenticazione PQ fallisce (8.11) |
+| Record di indirizzi e voci pkarr | dirottare verso indirizzi falsi | resta Ed25519: solo DoS, perché l'autenticazione PQ fallisce (8.11) |
 | Blocchi di attenuazione | rimuovere restrizioni (utilizzabile solo con la chiave dell'holder) | rischio residuo (8.11) |
 
 Tutto resta ibrido: un attaccante deve rompere sia lo schema classico sia quello
@@ -5549,6 +5553,8 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 - **13.2**: Corretto il nome precedente dei metodi (`nat.*`, `relay.*`).
 - **1, 8.11, 13.3, A.5**: I codici da `0x300001` a `0x300003` dell'area private-use valgono in
   modo permanente; una registrazione non è più prevista.
+- **2, 9.6**: Chiarito che i record di indirizzo e le voci pkarr sono firmati solo con Ed25519,
+  anche nel profilo `pq`, e perché.
 - `vectors/config.json` ora 164 casi (nuovi: estremi di `mdns`, di `connect` e dei limiti),
   `vectors/balance.json` 7 sequenze per i guasti e 40 risposte per la ripetizione (`421`).
 

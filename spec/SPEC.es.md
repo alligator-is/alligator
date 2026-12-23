@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.111, git blob 618f2971af47e0640426c57cb6291e5449f7b64b. The German original applies. To see what changed in it since: git diff 618f2971af47e0640426c57cb6291e5449f7b64b HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.111, git blob f80ca9ee009965701bb8334512b1015d12e1cc82. The German original applies. To see what changed in it since: git diff f80ca9ee009965701bb8334512b1015d12e1cc82 HEAD:spec/SPEC.md -->
 # Alligator v2 – Especificación del protocolo (borrador 0.111)
 
 Objetivo: RPC seguro entre pares (peer-to-peer) con **tráfico mínimo**, implementable de forma
@@ -208,6 +208,10 @@ La compatibilidad con las claves y direcciones anteriores de Alligator **no** es
   - Un receptor DEBE verificar la firma con la clave de `peer-id` (regla para las
     firmas Ed25519 en 1) y aceptar un registro únicamente si `seq` es mayor que la del
     registro almacenado.
+  - **Solo Ed25519, también en el perfil `pq`**: un registro falsificado solo puede desviar hacia
+    una dirección falsa (DoS). Allí falla el handshake, porque al falsificador le falta la clave
+    ML-KEM privada del par (4.1). Una firma con ML-DSA-65 necesitaría, junto con la clave
+    pública, algo más de 5 KB y no cabe en una entrada pkarr (1000 bytes). Véase 9.6.
   - **Forma estricta** (DEBE, de lo contrario todo el registro es inválido): sin la etiqueta 18;
     protected exactamente `a1 01 27`; unprotected vacío; firma de 64 bytes; registro y payload
     codificados de forma determinista (idénticos byte a byte al volver a codificarlos; un número
@@ -2315,7 +2319,7 @@ que un ordenador así podría causar daño está protegido de forma híbrida:
 | Autenticación de los pares | un atacante activo se hace pasar por un par | claves ML-KEM-768 estáticas (1, 4.1) |
 | Claves de Root, tokens | se puede falsificar cualquier token | sello ML-DSA-65 (8.11) |
 | Revocaciones | revocaciones falsificables (invalidar tokens ajenos) | segunda firma con ML-DSA-65 (8.8) |
-| Records de direcciones | desviar hacia direcciones falsas | sigue siendo Ed25519: solo DoS, porque falla la autenticación PQ (8.11) |
+| Records de direcciones y entradas pkarr | desviar hacia direcciones falsas | sigue siendo Ed25519: solo DoS, porque falla la autenticación PQ (8.11) |
 | Bloques de atenuación | eliminar restricciones (solo aprovechable con la clave del holder) | riesgo residual (8.11) |
 
 Todo sigue siendo híbrido: un atacante tiene que romper tanto el procedimiento clásico como el
@@ -5564,6 +5568,8 @@ Describe lo que hace el código en TS, Go y Rust desde los pasos 4f.1 a 4f.7:
 - **13.2**: Corregido el nombre anterior de los métodos (`nat.*`, `relay.*`).
 - **1, 8.11, 13.3, A.5**: Los códigos `0x300001` a `0x300003` del área de uso privado rigen de
   forma permanente; ya no está previsto registrarlos.
+- **2, 9.6**: Aclarado que los registros de direcciones y las entradas pkarr se firman solo con
+  Ed25519, también en el perfil `pq`, y por qué.
 - `vectors/config.json` tiene ahora 164 casos (nuevos: casos límite de `mdns`, de `connect` y
   de los límites); `vectors/balance.json`, 7 secuencias para fallos y 40 respuestas sobre el
   reintento (`421`).
