@@ -192,6 +192,46 @@ func TestRaceWithSupply(t *testing.T) {
 	}
 }
 
+// A direct attempt that succeeds after a relay path won is taken late (VM6a).
+func TestRaceLateDirectAfterRelay(t *testing.T) {
+	direct := mustMA(t, "/ip4/203.0.113.1/tcp/1")
+	relay := relayAddrOf(t, "/ip4/198.51.100.1/tcp/1", 22)
+	viaRelay, late := &SecureConn{}, &SecureConn{}
+	got := make(chan *SecureConn, 1)
+	// the caller cancels its context once RaceFound returned: the direct one runs on anyway
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	sc, err := RaceFound(ctx, PeerID(peerOf(9)), FindOptions{
+		Hints: [][]byte{direct, relay},
+		// the direct one needs 400 ms, the relay starts 100 ms after it and wins at once
+		Attempt: func(ctx context.Context, a []byte) (*SecureConn, error) {
+			if string(a) != string(direct) {
+				return viaRelay, nil
+			}
+			select {
+			case <-time.After(400 * time.Millisecond):
+				return late, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+		Delay:      50 * time.Millisecond,
+		RelayDelay: 100 * time.Millisecond,
+		Late:       func(x *SecureConn) { got <- x },
+	})
+	cancel()
+	if err != nil || sc != viaRelay {
+		t.Fatal("the relay path wins first:", err)
+	}
+	select {
+	case x := <-got:
+		if x != late {
+			t.Fatal("another connection handed over")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the direct one did not come")
+	}
+}
+
 func TestWithoutMDNSNeitherAnswerNorAsk(t *testing.T) {
 	to, count := quietMDNS(t)
 	a := findNode(t, 3, map[string]any{"mdns": nil}, `right("echo");`, RunOptions{MDNSTest: &MDNSTest{To: to, Timeout: 200 * time.Millisecond}})

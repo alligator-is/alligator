@@ -135,6 +135,8 @@ func nodeFind(ctx context.Context, n *RunningNode, peer PeerID, hints [][]byte, 
 			return at(ctx)
 		},
 		OpenRelay: func(r PeerID) bool { return PoolPeek(n.mgr.pool, r) != nil },
+		// a direct attempt that succeeds after a relay path won is taken as well (VM6a)
+		Late: func(sc *SecureConn) { adoptConn(n, sc, dl.rpc) },
 	})
 	if err != nil {
 		return nil, err

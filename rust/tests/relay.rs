@@ -447,7 +447,14 @@ async fn hole_punch_gives_a_direct_connection() {
     .await;
     // A is a running node itself (seed 0x32 = SA); its tokens: relay and echo at B
     let a_tok = token(&SA, r#"right("node.relay.connect"); right("echo");"#);
-    let (a, adir) = node_held("punch-a", "", 0x32, &[a_tok]).await;
+    // hole punching by hand here (node_hole_punch), not by the manager (VM7)
+    let (a, adir) = node_held(
+        "punch-a",
+        r#", "connect": {"punch": false}"#,
+        0x32,
+        &[a_tok],
+    )
+    .await;
     // A dials as a node, with its own tokens from held/ (D4)
     let addrs = vec![parse_multiaddr(&relay_addr).unwrap()];
     let mut relayed = None;

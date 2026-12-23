@@ -190,7 +190,8 @@ func TestDirectWinsOverRelayed(t *testing.T) {
 	ctx := context.Background()
 	_, ts, ra := relayedSetup(t, 31)
 	b := ts[0]
-	a := connNode(t, "", 32, `right("node.relay.connect"); right("echo");`, nil)
+	// without hole punching by itself (VM7): the direct one comes from NodeDial here
+	a := connNode(t, `, "connect": {"punch": false}`, 32, `right("node.relay.connect"); right("echo");`, nil)
 	viaRelay := dialOverRelay(t, a, b, ra)
 	if !RelayedConn(viaRelay) {
 		t.Fatal("not relayed")
@@ -229,7 +230,8 @@ func TestDirectWinsOverRelayed(t *testing.T) {
 func TestTwoDialsOverOneRelayConnection(t *testing.T) {
 	ctx := context.Background()
 	r, ts, ra := relayedSetup(t, 31, 33)
-	a := connNode(t, "", 32, `right("node.relay.connect"); right("echo");`, nil)
+	// without hole punching by itself (VM7): the connections stay relayed
+	a := connNode(t, `, "connect": {"punch": false}`, 32, `right("node.relay.connect"); right("echo");`, nil)
 	c1 := dialOverRelay(t, a, ts[0], ra)
 	c2 := dialOverRelay(t, a, ts[1], ra)
 	for i, x := range ts {

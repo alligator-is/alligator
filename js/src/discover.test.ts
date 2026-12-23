@@ -139,6 +139,26 @@ test("race with supply: a late source joins, a relay waits 500 ms after the firs
 	await assert.rejects(raceFound(peerOf(9), { hints: [], sources: [async () => []], attempt: async () => fake }), /no address known/);
 });
 
+test("a direct attempt that succeeds after a relay path won is taken late (VM6a)", async () => {
+	const direct = ma("/ip4/203.0.113.1/tcp/1");
+	const relayAddr = relayOf("/ip4/198.51.100.1/tcp/1", 22);
+	const viaRelay = { relay: true } as unknown as SecureConn;
+	const late = { direct: true } as unknown as SecureConn;
+	let got: SecureConn | undefined;
+	const sc = await raceFound(peerOf(9), {
+		hints: [direct, relayAddr],
+		sources: [],
+		// the direct one needs 400 ms, the relay starts 100 ms after it and wins at once
+		attempt: async (a) => (a === direct ? (await sleep(400), late) : viaRelay),
+		delayMs: 50,
+		relayDelayMs: 100,
+		late: (x) => (got = x),
+	});
+	assert.equal(sc, viaRelay, "the relay path wins first");
+	await sleep(500);
+	assert.equal(got, late, "the direct one still came and was handed over");
+});
+
 test("without mdns a node neither answers nor asks (VM22)", async (t) => {
 	const counter = await quietMdns(t);
 	const a = await node(t, 3, { mdns: undefined }, ["echo"], { mdnsTest: { to: counter.to, timeoutMs: 200 } });

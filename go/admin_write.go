@@ -143,7 +143,7 @@ func connectValue(c ConnectConfig) any {
 	for i, x := range c.Keep {
 		keep[i] = x
 	}
-	return map[string]any{"pkarr": c.Pkarr, "lookup": c.Lookup, "keep": keep}
+	return map[string]any{"pkarr": c.Pkarr, "lookup": c.Lookup, "punch": c.Punch, "keep": keep}
 }
 
 func wsValue(w WSConfig) map[string]any {

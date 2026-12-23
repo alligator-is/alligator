@@ -281,6 +281,7 @@ async fn race_with_supply_late_source_joins_relay_waits() {
         delay: Some(Duration::from_millis(50)),
         relay_delay: None,
         on_start: None,
+        late: None,
     };
     assert_eq!(race_found(&peer_of(9), o).await.unwrap(), "fake");
     assert_eq!(
@@ -299,11 +300,50 @@ async fn race_with_supply_late_source_joins_relay_waits() {
         delay: None,
         relay_delay: None,
         on_start: None,
+        late: None,
     };
     assert!(matches!(
         race_found(&peer_of(9), o).await,
         Err(ConnectError::NoAddress)
     ));
+}
+
+#[tokio::test]
+async fn direct_attempt_after_relay_winner_is_taken_late() {
+    // VM6a: the direct one needs 400 ms, the relay starts 100 ms after it and wins at once
+    let direct = ma("/ip4/203.0.113.1/tcp/1");
+    let relay = relay_of("/ip4/198.51.100.1/tcp/1", 22);
+    let got: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let d2 = direct.clone();
+    let attempt = move |a: Vec<u8>| {
+        let is_direct = a == d2;
+        async move {
+            if is_direct {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                Ok("late")
+            } else {
+                Ok("via relay")
+            }
+        }
+    };
+    let g2 = got.clone();
+    let o = FindOptions {
+        hints: vec![direct, relay],
+        sources: vec![],
+        attempt,
+        open_relay: None,
+        delay: Some(Duration::from_millis(50)),
+        relay_delay: Some(Duration::from_millis(100)),
+        on_start: None,
+        late: Some(Arc::new(move |x| g2.lock().unwrap().push(x))),
+    };
+    assert_eq!(race_found(&peer_of(9), o).await.unwrap(), "via relay");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        *got.lock().unwrap(),
+        ["late"],
+        "the direct one still came and was handed over"
+    );
 }
 
 #[tokio::test]

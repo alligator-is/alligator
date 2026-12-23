@@ -273,7 +273,8 @@ export type NatConfig = { observe: boolean; dialback: boolean; punch: boolean };
 export type MdnsConfig = { answer: boolean; ask: boolean };
 
 /**
- * `"connect"` (PLANUNG 71, configuration): sources of the connection manager and the kept
- * peers (VM9), each a peer ID in text form (11.2) or a ticket `alg1…` (2).
+ * `"connect"` (PLANUNG 71, configuration): sources of the connection manager, automatic
+ * hole punching (`punch`, VM7; only with `"nat": {"punch": true}`) and the kept peers (VM9),
+ * each a peer ID in text form (11.2) or a ticket `alg1…` (2).
  */
-export type ConnectConfig = { pkarr: boolean; lookup: boolean; keep: string[] };
+export type ConnectConfig = { pkarr: boolean; lookup: boolean; punch: boolean; keep: string[] };

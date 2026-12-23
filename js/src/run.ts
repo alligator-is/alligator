@@ -274,6 +274,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		seqOf: (peer) => getAddressRecord(setup.lookup.book, peer, now())?.record.seq,
 		// "connect": false: no search, only the application's hints (VM19)
 		search: connect !== undefined,
+		// hole punching by itself over a relay (VM7): "nat" and "connect" both allow it
+		...(c.nat.punch && connect?.punch ? { punch: (r: RpcConn, s: AbortSignal) => punchConn(punch, r, s) } : {}),
 	});
 	// kept peers (VM18): `keep` in admin.peers, their state in admin.status
 	admin.kept = (peer) => managerKept(mgr, peer);
@@ -448,7 +450,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 					release();
 				}
 			};
-			const sc = await raceFound(peer, { hints, sources, attempt, openRelay: (r) => poolPeek(mgr.pool, r) !== undefined, signal });
+			// a direct attempt that succeeds after a relay path won is taken as well (VM6a)
+			const sc = await raceFound(peer, { hints, sources, attempt, openRelay: (r) => poolPeek(mgr.pool, r) !== undefined, signal, late: (x) => void adopt(x) });
 			return adopt(sc);
 		};
 		// the connection to the relay from the manager (4f.5), like dialing over it (VM6c);

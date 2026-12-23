@@ -201,6 +201,7 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
                 Value::Map(vec![
                     (text("pkarr"), Value::Bool(k.pkarr)),
                     (text("lookup"), Value::Bool(k.lookup)),
+                    (text("punch"), Value::Bool(k.punch)),
                     (
                         text("keep"),
                         Value::Array(k.keep.iter().map(|x| text(x)).collect()),

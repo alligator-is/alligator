@@ -13,7 +13,9 @@
 //! IPv6 first, then IPv4 and IPv6 in turn (RFC 8305). Attempt i starts 250 ms after attempt
 //! i−1, or at once when none is running; an attempt over a relay starts at the earliest 500 ms
 //! after the first direct one. The first complete handshake wins; dropping the race aborts
-//! all attempts and sources.
+//! all attempts and sources. When a path over a relay wins, the direct attempts already
+//! started may run on to their handshake deadline: one that succeeds then is handed over
+//! (`late`, PLANUNG VM6a), and the pool prefers it to the relayed one.
 //!
 //! Same in TS (`discover.ts`) and Go (`discover.go`).
 
@@ -55,6 +57,8 @@ pub type AddrSource = Box<dyn Fn(&PeerId) -> SourceFuture + Send + Sync>;
 pub type OpenRelay = Arc<dyn Fn(&PeerId) -> bool + Send + Sync>;
 /// Reports a started address (tests).
 pub type OnStart = Box<dyn Fn(&[u8]) + Send + Sync>;
+/// Takes a direct connection that came after a relay path won (VM6a).
+pub type Late<T> = Arc<dyn Fn(T) + Send + Sync>;
 /// Clock in milliseconds since 1970 (PLANUNG VM20).
 pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 /// Filter for addresses from foreign records (SPEC 2).
@@ -188,7 +192,7 @@ pub fn queue_take(q: &mut DialQueue) -> Option<Vec<u8>> {
 }
 
 /// Settings of `race_found`; `attempt` dials one address up to the complete handshake.
-pub struct FindOptions<A> {
+pub struct FindOptions<A, T> {
     /// Hints of the application, not filtered.
     pub hints: Vec<Vec<u8>>,
     /// Further sources, their addresses already filtered.
@@ -201,22 +205,29 @@ pub struct FindOptions<A> {
     pub relay_delay: Option<Duration>,
     /// Reports each started address (tests).
     pub on_start: Option<OnStart>,
+    /// A direct attempt that succeeds after a relay path has won (PLANUNG VM6a). With it,
+    /// the direct attempts already started run on up to their handshake deadline instead of
+    /// being aborted; without it a late winner is closed (SPEC 2).
+    pub late: Option<Late<T>>,
 }
 
 /// Collects addresses from all sources and dials them in the race with supply (VM3–VM5).
 /// Fails with `NoAddress` when nothing was found, otherwise with the last error, once all
-/// sources have answered and no attempt runs. Dropping the future aborts everything.
-pub async fn race_found<T, F, A>(peer: &PeerId, o: FindOptions<A>) -> Result<T, ConnectError>
+/// sources have answered and no attempt runs. Dropping the future aborts everything that
+/// has not been handed to `late`. Needs a Tokio runtime.
+pub async fn race_found<T, F, A>(peer: &PeerId, o: FindOptions<A, T>) -> Result<T, ConnectError>
 where
     A: Fn(Vec<u8>) -> F,
-    F: Future<Output = Result<T, DialError>>,
+    F: Future<Output = Result<T, DialError>> + Send + 'static,
+    T: Send + 'static,
 {
     let delay = o.delay.unwrap_or(HAPPY_EYEBALLS_DELAY);
     let relay_delay = o.relay_delay.unwrap_or(RELAY_AFTER_DIRECT);
     let mut q = create_dial_queue(o.open_relay.clone());
     let mut found = queue_add(&mut q, &o.hints, true) > 0;
     let mut sources: Vec<SourceFuture> = o.sources.iter().map(|s| s(peer)).collect();
-    let mut running: Vec<Pin<Box<F>>> = Vec::new();
+    // each with whether it goes over a relay
+    let mut running: Vec<(Pin<Box<F>>, bool)> = Vec::new();
     let mut last_start: Option<Instant> = None;
     let mut first_direct: Option<Instant> = None;
     let mut last_err: Option<DialError> = None;
@@ -237,9 +248,16 @@ where
             }
             let mut i = 0;
             while i < running.len() {
-                match running[i].as_mut().poll(cx) {
-                    // the others are dropped: aborted, a finished one closed (SPEC 2)
-                    Poll::Ready(Ok(c)) => return Poll::Ready(Ok(c)),
+                match running[i].0.as_mut().poll(cx) {
+                    Poll::Ready(Ok(c)) => {
+                        // after a relay winner the direct ones run on (VM6a); the others are
+                        // dropped: aborted, a finished one closed (SPEC 2)
+                        if let (true, Some(late)) = (running[i].1, &o.late) {
+                            let direct = std::mem::take(&mut running);
+                            run_late(direct.into_iter().filter(|r| !r.1).map(|r| r.0), late);
+                        }
+                        return Poll::Ready(Ok(c));
+                    }
                     Poll::Ready(Err(e)) => {
                         last_err = Some(e);
                         drop(running.swap_remove(i));
@@ -281,10 +299,39 @@ where
             if let Some(f) = &o.on_start {
                 f(&a);
             }
-            running.push(Box::pin((o.attempt)(a)));
+            running.push((Box::pin((o.attempt)(a)), relay));
         }
     })
     .await
+}
+
+/// Lets direct attempts run on after a relay path won and hands each one that succeeds to
+/// `late` (VM6a).
+fn run_late<T, F>(rest: impl Iterator<Item = Pin<Box<F>>>, late: &Late<T>)
+where
+    F: Future<Output = Result<T, DialError>> + Send + 'static,
+    T: Send + 'static,
+{
+    let mut rest: Vec<Pin<Box<F>>> = rest.collect();
+    if rest.is_empty() {
+        return;
+    }
+    let late = late.clone();
+    tokio::spawn(std::future::poll_fn(move |cx| {
+        rest.retain_mut(|f| match f.as_mut().poll(cx) {
+            Poll::Ready(Ok(c)) => {
+                late(c);
+                false
+            }
+            Poll::Ready(Err(_)) => false,
+            Poll::Pending => true,
+        });
+        if rest.is_empty() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    }));
 }
 
 /// mDNS questions (VM22); `quiet`: peer → no question until (ms of the clock).
@@ -527,9 +574,10 @@ fn lookup_conns(p: &NodeParts, peer: &PeerId, relays: &[PeerId]) -> Vec<RpcConn>
 /// Finds `peer` for the connection manager (VM3–VM5): the hints and, with `search`, the
 /// sources of node.json, dialed in the race with supply. Own connections count for
 /// `connections` and `connectionsPerPeer`; with `search` each attempt takes a place among
-/// `limits.dials`, and each direct one counts for `limits.dialsPerIp` (VM17).
+/// `limits.dials`, and each direct one counts for `limits.dialsPerIp` (VM17). A direct
+/// connection that comes after a relay path won goes into the node as well (VM6a).
 pub(crate) async fn node_find(
-    p: &NodeParts,
+    p: &Arc<NodeParts>,
     f: &NodeFind,
     peer: PeerId,
     hints: Vec<Vec<u8>>,
@@ -575,16 +623,15 @@ pub(crate) async fn node_find(
     } else {
         Vec::new()
     };
-    let cfg = crate::HandshakeConfig {
-        remote: Some(&peer),
-        ..p.setup.handshake
-    };
-    let hello = crate::punch::own_hello(p, &peer);
-    let opts = node_dial_options(p);
+    let hello = Arc::new(crate::punch::own_hello(p, &peer));
+    let opts = Arc::new(node_dial_options(p));
     let pool = p.mgr.pool.clone();
     let limits = p.dial_limits.clone();
-    let attempt = |a: Vec<u8>| {
-        let t = dial_attempt(&a, &cfg, &hello, &opts);
+    // attempts own what they need: direct ones may outlive the race (VM6a)
+    let (setup, target) = (p.setup.clone(), peer.clone());
+    let attempt = move |a: Vec<u8>| {
+        let (setup, target, hello, opts) =
+            (setup.clone(), target.clone(), hello.clone(), opts.clone());
         let limits = limits.clone();
         async move {
             // a relay attempt counts once (its dial to the relay comes without search)
@@ -598,12 +645,23 @@ pub(crate) async fn node_find(
                     "too many attempts to this IP in the last minute",
                 ));
             }
-            match t {
+            let cfg = crate::HandshakeConfig {
+                remote: Some(&target),
+                ..setup.handshake
+            };
+            match dial_attempt(&a, &cfg, &hello, &opts) {
                 Ok(t) => t.await.map_err(DialError::Transport),
                 Err(e) => Err(DialError::Multiaddr(e)),
             }
         }
     };
+    let weak = Arc::downgrade(p);
+    let late: Late<SecureConn> = Arc::new(move |sc| {
+        // a closed node closes it (its pool is closed); without the node it is dropped
+        if let Some(p) = weak.upgrade() {
+            crate::run::adopt(&p, sc);
+        }
+    });
     let o = FindOptions {
         hints,
         sources,
@@ -612,6 +670,7 @@ pub(crate) async fn node_find(
         delay: None,
         relay_delay: None,
         on_start: None,
+        late: Some(late),
     };
     race_found(&peer, o).await
 }

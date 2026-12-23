@@ -160,11 +160,17 @@ type FindOptions struct {
 	RelayDelay time.Duration
 	// OnStart reports each started address (tests).
 	OnStart func(addr []byte)
+	// Late takes a direct attempt that succeeds after a relay path has won (PLANUNG VM6a).
+	// With it, the direct attempts already started run on up to their handshake deadline
+	// instead of being cancelled; without it a late winner is closed (SPEC 2).
+	Late func(sc *SecureConn)
 }
 
 // RaceFound collects addresses from all sources and dials them in the race with supply
 // (VM3–VM5). It fails with ErrNoAddress when nothing was found, otherwise with the last
-// error, once all sources have answered and no attempt runs; ctx cancels.
+// error, once all sources have answered and no attempt runs; ctx cancels. After a relay
+// winner with o.Late, the direct attempts already started keep only ctx's deadline
+// (ConnectTimeout without one): cancelling ctx after RaceFound returned does not end them.
 func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, error) {
 	delay := o.Delay
 	if delay == 0 {
@@ -174,8 +180,23 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 	if relayDelay == 0 {
 		relayDelay = RelayAfterDirect
 	}
+	// direct attempts may outlive a relay winner (VM6a): their own context, cancelled with
+	// ctx while the race runs
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(ConnectTimeout)
+	}
+	directCtx, directCancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
+	stopDirect := context.AfterFunc(ctx, directCancel)
+	keepDirect := false
+	defer func() {
+		stopDirect()
+		if !keepDirect {
+			directCancel()
+		}
+	}()
 	ctx, cancel := context.WithCancel(ctx)
-	defer cancel() // cancels running attempts and sources
+	defer cancel() // cancels running relay attempts and sources
 	q := NewDialQueue(o.OpenRelay)
 	found := QueueAdd(q, o.Hints, true) > 0
 	pending := len(o.Sources)
@@ -184,16 +205,25 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 		go func() { supply <- s(ctx, peer) }()
 	}
 	type result struct {
-		sc  *SecureConn
-		err error
+		sc    *SecureConn
+		err   error
+		relay bool
 	}
 	results := make(chan result)
 	running := 0
-	// a later winner is closed (SPEC 2)
+	// a direct one after a relay winner is handed to Late (VM6a); other late winners are
+	// closed (SPEC 2)
 	closeLate := func() {
+		keep := keepDirect
 		go func(n int) {
+			defer directCancel()
 			for range n {
-				if r := <-results; r.err == nil {
+				r := <-results
+				switch {
+				case r.err != nil:
+				case keep && !r.relay:
+					o.Late(r.sc)
+				default:
 					r.sc.Conn.Close()
 				}
 			}
@@ -239,8 +269,12 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 				o.OnStart(a)
 			}
 			go func() {
-				sc, err := o.Attempt(ctx, a)
-				results <- result{sc, err}
+				actx := ctx
+				if !relay {
+					actx = directCtx
+				}
+				sc, err := o.Attempt(actx, a)
+				results <- result{sc, err, relay}
 			}()
 		}
 		var tick <-chan time.Time
@@ -251,6 +285,7 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 		case r := <-results:
 			running--
 			if r.err == nil {
+				keepDirect = r.relay && o.Late != nil
 				cancel()
 				closeLate()
 				return r.sc, nil

@@ -1,5 +1,5 @@
-//! `"connect"` in `node.json` (PLANUNG 71, VM4, VM9, VM19): the sources of the connection
-//! manager and the kept peers. Same in TS (`config-check.ts`) and Go.
+//! `"connect"` in `node.json` (PLANUNG 71, VM4, VM7, VM9, VM19): the sources of the connection
+//! manager, hole punching by itself and the kept peers. Same in TS (`config-check.ts`) and Go.
 
 use std::collections::HashSet;
 
@@ -8,8 +8,8 @@ use crate::identity::{PeerId, parse_peer_id_text};
 use crate::ticket::{TICKET_PREFIX, parse_ticket};
 use serde_json::Value as J;
 
-/// The parts of `"connect"` handled so far (PLANUNG 71; `punch` follows in 4f.6).
-pub const CONNECT_KEYS: [&str; 3] = ["pkarr", "lookup", "keep"];
+/// The parts of `"connect"` (PLANUNG 71).
+pub const CONNECT_KEYS: [&str; 4] = ["pkarr", "lookup", "punch", "keep"];
 /// At most this many kept peers (PLANUNG VM9).
 pub const MAX_KEEP: usize = 16;
 
@@ -37,6 +37,7 @@ pub(crate) fn connect_config(v: Option<&J>, add: &mut AddIssue) -> Option<Connec
     let mut on = ConnectConfig {
         pkarr: true,
         lookup: true,
+        punch: true,
         keep: Vec::new(),
     };
     let m = match v {
@@ -62,10 +63,10 @@ pub(crate) fn connect_config(v: Option<&J>, add: &mut AddIssue) -> Option<Connec
         } else if k == "keep" {
             on.keep = keep_list(x, add);
         } else if let J::Bool(b) = x {
-            if k == "pkarr" {
-                on.pkarr = *b;
-            } else {
-                on.lookup = *b;
+            match k.as_str() {
+                "pkarr" => on.pkarr = *b,
+                "lookup" => on.lookup = *b,
+                _ => on.punch = *b,
             }
         } else {
             add(

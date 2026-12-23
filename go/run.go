@@ -202,12 +202,17 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	}
 	self = n
 	now := n.find.now
-	n.mgr = newManager(id.PeerID, func(ctx context.Context, peer PeerID, hints [][]byte, search bool) (*RPCConn, error) {
-		return nodeFind(ctx, n, peer, hints, search)
-	}, managerOptions{onPeer: opts.OnPeer, now: now, random: opts.Random, seqOf: func(peer PeerID) (uint64, bool) {
+	mo := managerOptions{onPeer: opts.OnPeer, now: now, random: opts.Random, seqOf: func(peer PeerID) (uint64, bool) {
 		_, r, ok := GetAddressRecord(setup.Lookup.Book, peer, uint64(now().UnixMilli()))
 		return r.Seq, ok
-	}, noSearch: c.Connect.Off}) // "connect": false: no search, only the application's hints (VM19)
+	}, noSearch: c.Connect.Off} // "connect": false: no search, only the application's hints (VM19)
+	// hole punching by itself over a relay (VM7): "nat" and "connect" both allow it
+	if punch != nil && c.Connect.Punch {
+		mo.punch = func(ctx context.Context, relayed *RPCConn) (*RPCConn, error) { return HolePunch(ctx, n, relayed) }
+	}
+	n.mgr = newManager(id.PeerID, func(ctx context.Context, peer PeerID, hints [][]byte, search bool) (*RPCConn, error) {
+		return nodeFind(ctx, n, peer, hints, search)
+	}, mo)
 	// kept peers (VM18): keep in admin.peers, their state in admin.status
 	admin.Kept = func(peer PeerID) bool { return managerKept(n.mgr, peer) }
 	if len(c.Connect.Keep) > 0 {

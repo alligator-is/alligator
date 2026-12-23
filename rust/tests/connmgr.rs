@@ -335,9 +335,10 @@ async fn direct_wins_over_relayed() {
 #[tokio::test]
 async fn two_dials_over_one_relay_connection() {
     let (r, ts, ra) = relayed_setup("two", &[0x31, 0x33]).await;
+    // without hole punching by itself (VM7): the connections stay relayed
     let a = node(
         "two-a",
-        "",
+        r#", "connect": {"punch": false}"#,
         0x32,
         r#"right("node.relay.connect"); right("echo");"#,
         None,

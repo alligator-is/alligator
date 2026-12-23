@@ -126,6 +126,12 @@ export type FindOptions = {
 	signal?: AbortSignal;
 	/** Reports each started address (tests). */
 	onStart?: (addr: Uint8Array) => void;
+	/**
+	 * A direct attempt that succeeds after a relay path has won (PLANUNG VM6a). With it, the
+	 * direct attempts already started run on up to their handshake deadline instead of being
+	 * aborted; without it a late winner is closed (SPEC 2).
+	 */
+	late?: (sc: SecureConn) => void;
 };
 
 /**
@@ -141,6 +147,11 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 	if (o.signal?.aborted) ac.abort();
 	o.signal?.addEventListener("abort", onAbort, { once: true });
 	const q = createDialQueue(o.openRelay);
+	// direct attempts may outlive a relay winner (VM6a); the caller's signal still ends them
+	const direct = new AbortController();
+	let keepDirect = false;
+	ac.signal.addEventListener("abort", () => !keepDirect && direct.abort(), { once: true });
+	o.signal?.addEventListener("abort", () => direct.abort(), { once: true });
 	return new Promise<SecureConn>((resolve, reject) => {
 		let running = 0;
 		let pending = o.sources.length;
@@ -150,10 +161,11 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 		let done = false;
 		let lastErr: unknown;
 		let timer: ReturnType<typeof setTimeout> | undefined;
-		const finish = () => {
+		const finish = (relayWon = false) => {
 			done = true;
 			clearTimeout(timer);
-			ac.abort(); // aborts running attempts and sources
+			keepDirect = relayWon && o.late !== undefined;
+			ac.abort(); // aborts sources and running attempts (direct ones not after a relay winner)
 		};
 		const add = (addrs: Uint8Array[], hint: boolean) => {
 			if (queueAdd(q, addrs, hint) > 0) found = true;
@@ -183,11 +195,12 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 			lastStart = now;
 			if (!relay) firstDirect ??= now;
 			o.onStart?.(a);
-			o.attempt(a, ac.signal).then(
+			o.attempt(a, relay ? ac.signal : direct.signal).then(
 				(sc) => {
 					running--;
-					if (done) return close(sc); // a later winner is closed (SPEC 2)
-					finish();
+					// a direct one after a relay winner is preferred (VM6a); other late ones close (SPEC 2)
+					if (done) return keepDirect && !relay ? o.late!(sc) : close(sc);
+					finish(relay);
 					resolve(sc);
 				},
 				(e: unknown) => {

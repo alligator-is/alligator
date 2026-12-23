@@ -64,7 +64,11 @@ fn init(dir: &Path) {
         .unwrap();
         let extra = match name {
             "r" => r#", "relay": {"serve": true}"#.to_string(),
-            "a" | "b" | "a6" | "b6" => format!(r#", "relay": {{"use": ["{relay}"]}}"#),
+            // A punches by hand (dial … punch) and counts the bytes: not the manager (VM7)
+            "a" | "a6" => {
+                format!(r#", "relay": {{"use": ["{relay}"]}}, "connect": {{"punch": false}}"#)
+            }
+            "b" | "b6" => format!(r#", "relay": {{"use": ["{relay}"]}}"#),
             "b-pm" => r#", "portMapping": true"#.to_string(),
             _ => String::new(),
         };

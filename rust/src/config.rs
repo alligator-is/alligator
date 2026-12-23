@@ -75,22 +75,24 @@ pub struct MdnsConfig {
     pub ask: bool,
 }
 
-/// `"connect"` (PLANUNG 71, VM4, VM9): where the connection manager looks for a peer's
+/// `"connect"` (PLANUNG 71, VM4, VM7, VM9): where the connection manager looks for a peer's
 /// addresses, `pkarr` at the relays in `pkarr`, `lookup` with `$lookup` at connected peers,
-/// and the peers it keeps connected all the time, each a peer ID in text form (11.2) or a
+/// whether it starts hole punching by itself over a relay (`punch`, only with `"nat":
+/// {"punch": true}`), and the peers it keeps connected all the time, each a peer ID in text form (11.2) or a
 /// ticket `alg1…` (2). In `node.json` `true`, `false` or an object; missing entries have
 /// their default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectConfig {
     pub pkarr: bool,
     pub lookup: bool,
+    pub punch: bool,
     pub keep: Vec<String>,
 }
 
 impl ConnectConfig {
     /// As JSON, as in `vectors/config.json`.
     pub fn to_json(&self) -> J {
-        json!({"pkarr": self.pkarr, "lookup": self.lookup, "keep": self.keep})
+        json!({"pkarr": self.pkarr, "lookup": self.lookup, "punch": self.punch, "keep": self.keep})
     }
 }
 

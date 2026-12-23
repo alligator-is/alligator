@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.107)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.108)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -180,7 +180,10 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     erste vollständige Handshake mit HELLO. Eine Adresse, an der ein anderer Peer
     antwortet, ist ein Fehlschlag (Noise IK prüft den statischen Schlüssel). Die übrigen
     Versuche SOLLEN abgebrochen werden; eine Verbindung, die danach noch zustande
-    kommt, MUSS geschlossen werden.
+    kommt, MUSS geschlossen werden. Ausnahme (seit 0.108): Gewinnt ein Weg über ein Relay,
+    DÜRFEN schon gestartete direkte Versuche bis zu ihrer Handshake-Frist weiterlaufen.
+    Gelingt einer, wird er nach 5.2 bevorzugt und die Verbindung über das Relay abgebaut
+    (13.1).
   - Implementierungen brauchen dafür keine Multiaddr-Bibliothek. Die Codes stammen aus
     der Multicodec-Tabelle (`alg-relay` aus dem Bereich für private Nutzung); `unix`
     ist mit `go-multiaddr` verträglich. Die Vektoren stehen in `vectors/multiaddr.json`.
@@ -2593,7 +2596,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.87 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1). Ein Eintrag mit `/tls/ws` (auch als `/wss` geschrieben) braucht `ws.tls` (sonst `conflict` an diesem Eintrag). `/ip4/0.0.0.0/…` lauscht nur über IPv4, `/ip6/::/…` nur über IPv6 (seit 0.79, PLANUNG J1); für beide Familien zwei Einträge, gern mit demselben Port |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` mit `metadata: 2` ist ein Fehler `conflict` an `mdns`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
-| `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
+| `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
@@ -2903,6 +2906,19 @@ Verbindung auf, hält sie und baut sie neu auf.
   nach der Zulassung (8.10). Höchstens einer je Verbindung und `limits.holds` (Standard 256)
   im Knoten, sonst `ERROR 429`; dann hält der Manager ohne ihn und baut nach dem Leerlauf
   neu auf.
+- **Direkt statt Relay** (seit 0.108): Gewinnt beim Aufbau ein Weg über ein Relay, laufen die
+  schon gestarteten direkten Versuche bis zu ihrer Handshake-Frist weiter; gelingt einer, wird
+  er bevorzugt, und die Verbindung über das Relay endet mit `$goaway` (Grund 4). Ist die
+  bevorzugte Verbindung zu einem Peer eine über ein Relay, ist der Knoten auf ihr der
+  Initiator und bietet die Gegenseite `node.nat.punch` an, startet der Manager von selbst
+  Hole Punching (13.4), sofern `"nat": {"punch": true}` und `"connect": {"punch": true}`
+  gelten. Nur der Initiator löst aus, damit nicht beide zugleich punchen. Scheitert es (3
+  Versuche), wartet der Knoten bei diesem Peer 30 min, nach jedem weiteren Fehlschlag doppelt
+  so lang bis höchstens 24 h, ohne Zufall. Ein dauerhafter Peer, der über das Relay verbunden
+  bleibt, versucht es nach Ablauf von selbst, andere bei ihrer nächsten Verbindung über ein
+  Relay. Ein Netzwechsel und ein Erfolg mit dem Peer setzen die Wartezeit zurück. Eine
+  Erkennung der NAT-Art gibt es nicht: Hinter symmetrischem NAT versucht ein Knoten es nach
+  dem ersten Tag etwa einmal täglich je Peer.
 - **Ausschalten** (seit 0.102): Mit `"connect": false` sucht der Manager keine Adressen:
   Er nimmt eine bestehende Verbindung oder wählt nur die Hinweise der Anwendung.
   Wartezeiten, Grenzen und `$goaway` gelten weiter.
@@ -3056,7 +3072,8 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
 ### 13.4 Hole Punching
 
 Sind beide Peers hinter NAT, verbinden sie sich zuerst über ein Relay. Über die innere
-Verbindung versuchen sie dann eine direkte:
+Verbindung versuchen sie dann eine direkte; der Verbindungsmanager startet das von selbst
+(13.1, seit 0.108):
 
 1. A ruft bei B `node.nat.punch` auf (ID 61, kind 0, `[[* multiaddr]]` → `[* multiaddr]`):
    A sendet seine Kandidaten, B antwortet mit seinen. A misst dabei die Laufzeit `RTT`.
@@ -5186,6 +5203,18 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.107 → 0.108 (Direkt statt Relay, PLANUNG 4f.6)
+
+- **2, 13.1**: Gewinnt ein Weg über ein Relay, laufen schon gestartete direkte Versuche bis zu
+  ihrer Handshake-Frist weiter; ein später Erfolg wird bevorzugt, die Verbindung über das
+  Relay endet mit `$goaway` (Grund 4).
+- **13.1, 13.4**: Der Manager startet Hole Punching von selbst, wenn die bevorzugte Verbindung
+  über ein Relay läuft und der Knoten ihr Initiator ist. Nach einem Fehlschlag 30 min Pause,
+  verdoppelt bis 24 h; dauerhafte Peers versuchen es danach von selbst; Netzwechsel und Erfolg
+  setzen zurück.
+- **11.4**: `connect.punch` (Standard `true`; wirkt nur mit `"nat": {"punch": true}`).
+  `vectors/config.json` jetzt 152 Fälle.
 
 ### 0.106 → 0.107 (Einladungen im Befehl, PLANUNG BA8)
 

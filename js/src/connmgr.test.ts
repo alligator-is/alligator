@@ -140,7 +140,8 @@ test("a direct connection wins over one through a relay on both sides (VM6b)", a
 
 test("two dials over the same relay open one connection to it (VM6c)", async (t) => {
 	const { r, ts, relayAddr } = await relayed(t, [31, 33]);
-	const a = await node(t, 32, {}, ["node.relay.connect", "echo"]);
+	// without hole punching by itself (VM7): the connections stay relayed
+	const a = await node(t, 32, { connect: { punch: false } }, ["node.relay.connect", "echo"]);
 	const c1 = await dialRelayed(a, ts[0]!, relayAddr);
 	const c2 = await dialRelayed(a, ts[1]!, relayAddr);
 	assert.equal(await nodeCall(a, ts[0]!.peerId, "echo", [1]), 1);
