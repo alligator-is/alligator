@@ -398,7 +398,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 	if local != "" {
 		ln, err := ListenLocal(local)
 		if err != nil {
-			return parts, fmt.Errorf("local transport %s: %w", local, err)
+			return parts, localFault(local, err)
 		}
 		serve(ln, ServeLocal)
 		n.Local = local

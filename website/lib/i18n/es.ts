@@ -516,7 +516,7 @@ export const es: Dict = {
 					},
 					{
 						title: "Conviene saber",
-						text: "Una conexión se queda en su instancia; solo se reparte la siguiente. Las invitaciones y los cambios con `alligator node …` valen solo en la instancia que los recibe: usa aquí tokens del root y cambia los archivos. Si cada instancia necesita sus propios datos, usa un StatefulSet con un volumen por instancia; cada una tiene entonces su propia clave y su propio Peer-ID.",
+						text: "Una conexión se queda en su instancia; solo se reparte la siguiente. Las invitaciones y los cambios con `alligator node …` valen solo en la instancia que los recibe: usa aquí tokens del root y cambia los archivos. Si cada instancia necesita sus propios datos, usa un StatefulSet con un volumen por instancia; cada una tiene entonces su propia clave y su propio Peer-ID. Lo mismo vale si tu servicio llama a otros nodos: dos clientes con la misma clave se desplazan allí mutuamente y hay llamadas que fallan.",
 					},
 				],
 				test: [

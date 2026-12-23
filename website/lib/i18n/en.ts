@@ -514,7 +514,7 @@ export const en = {
 					},
 					{
 						title: "Good to know",
-						text: "A connection stays with its instance; only the next one is distributed. Invitations and changes through `alligator node …` apply only in the instance that receives them: use tokens from the root here and change the files. If every instance needs its own data, use a StatefulSet with one volume per instance; each then has its own key and its own peer ID.",
+						text: "A connection stays with its instance; only the next one is distributed. Invitations and changes through `alligator node …` apply only in the instance that receives them: use tokens from the root here and change the files. If every instance needs its own data, use a StatefulSet with one volume per instance; each then has its own key and its own peer ID. The same applies if your service calls other nodes itself: two callers with the same key push each other out there, and calls fail.",
 					},
 				],
 				test: [

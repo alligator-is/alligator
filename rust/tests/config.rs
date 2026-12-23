@@ -77,6 +77,32 @@ fn load_from_the_file_system() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Same as in js/src/run.test.ts: a second process with the same key (SPEC 11.1).
+#[tokio::test(flavor = "multi_thread")]
+async fn run_node_twice_says_why() {
+    use alligator::run::{RunOptions, run_node, stop_node};
+    let dir = std::env::temp_dir().join(format!("alligator-twice-{}", std::process::id()));
+    let write = |name: &str, local: &str| {
+        let d = dir.join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("node.seed"), format!("{}\n", "07".repeat(32))).unwrap();
+        let cfg = format!(
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "twice-rust", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false{local}}}"#
+        );
+        std::fs::write(d.join("node.json"), cfg).unwrap();
+        d.join("node.json")
+    };
+    let (a, b) = (write("a", ""), write("b", r#", "local": false"#));
+    let first = run_node(&a, RunOptions::default()).await.unwrap();
+    let e = run_node(&a, RunOptions::default()).await.err().unwrap();
+    assert!(e.contains("Is this node already running?"), "{e}");
+    let second = run_node(&b, RunOptions::default()).await.unwrap();
+    assert_eq!(second.peer, first.peer);
+    stop_node(&second).await;
+    stop_node(&first).await;
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Same as in js/src/run.test.ts: a missing seed file is created at the first start, and only then.
 #[tokio::test(flavor = "multi_thread")]
 async fn run_node_creates_a_missing_seed() {

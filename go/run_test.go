@@ -260,3 +260,35 @@ func TestRunNodeCreatesSeed(t *testing.T) {
 		t.Fatal("broken seed file overwritten")
 	}
 }
+
+// Same as in js/src/run.test.ts: a second process with the same key (SPEC 11.1).
+func TestRunNodeTwiceSaysWhy(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, local string) string {
+		d := filepath.Join(dir, name)
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		cfg := `{"v": 1, "seed": "node.seed", "appKey": "twice-go", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false` + local + "}"
+		os.WriteFile(filepath.Join(d, "node.seed"), []byte(strings.Repeat("08", 32)+"\n"), 0o600)
+		os.WriteFile(filepath.Join(d, "node.json"), []byte(cfg), 0o600)
+		return filepath.Join(d, "node.json")
+	}
+	a, b := write("a", ""), write("b", `, "local": false`)
+	first, err := RunNode(a, RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseNode(first)
+	if _, err := RunNode(a, RunOptions{}); err == nil || !strings.Contains(err.Error(), "Is this node already running?") {
+		t.Fatalf("%v", err)
+	}
+	second, err := RunNode(b, RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseNode(second)
+	if second.Peer != first.Peer {
+		t.Fatal("different peers")
+	}
+}

@@ -5483,6 +5483,8 @@ unter Linux.
 | PN8 | **Grenzen pro IP hinter Proxy oder Kubernetes-Service:** Alle Aufrufer kommen dort oft von einer Adresse. `keyFetchesPerIp` (10 pro Minute) ließ im Test genau 10 Aufrufe zu, danach schloss der Knoten ohne Antwort (Audit `rejected`, `keyFetch`); `alligator node call` ruft den statischen Schlüssel bei jedem Aufruf neu ab und meldet nur „gescheitert: Handshake“. | Der Befehl merkt sich den Schlüssel; Anleitung: Ticket mit `--static-ek` oder höhere `limits` hinter einem Proxy; prüfen, ob der Knoten die echte Adresse erfahren kann (wie `ws.trustedProxies`). |
 | PN9 | **Herunterskalieren:** Ohne Wartezeit bekam 1 von 40 Aufrufen `421`, weil Kubernetes kurz noch an stoppende Instanzen verteilt (die Bibliotheken wiederholen `421` von selbst, der Befehl nicht); mit `preStop` und 8 s Wartezeit 0 von 40. | `preStop` in die Vorlage; der Befehl wiederholt `421` einmal wie `nodeCall`. |
 | PN10 | **Doppelter Name oder doppelte Nummer:** Zwei Methoden eines Service mit gleichem Namen oder gleicher ID lehnten alle drei Sprachen beim Start ab, aber nur mit „invalid manifest“ (Rust: `Invalid`). Zwischen Services ist beides unabhängig. | Erledigt 2026-12-23: Die Meldung nennt beide Methoden und die Nummer, in TS, Go und Rust mit demselben Text; ebenso bei einer reservierten ID oder einem Namen mit `$`. |
+| PN11 | **Zweimal derselbe Knoten auf einem Rechner:** Der zweite Start scheitert am lokalen Transport (11.1, „Doppelstart“), unter Windows auch aus einem eigenen Ordner, meldete aber nur „Zugriff verweigert“. | Erledigt 2026-12-23: Alle drei Sprachen melden, dass der Knoten schon läuft und was ein zweiter Prozess mit demselben Schlüssel braucht (eigener Ordner und `"local": false`); Tests in allen drei, auch unter Linux gelaufen (TypeScript, Go). |
+| PN12 | **Zwei Aufrufer mit demselben Schlüssel:** Rufen zwei Prozesse mit derselben Peer-ID abwechselnd denselben Knoten auf, baut dieser immer die ältere Verbindung ab (5.2). Gemessen am 2026-12-23 in TypeScript, je 30 Aufrufe: mit eigenen Schlüsseln 30 und 30 gelungen, mit demselben Schlüssel 9 und 30; der Rest scheiterte an Wartezeit und `dialsPerIp`-Grenze. | Der gemeinsame Schlüssel (Variante A) nur für Services, die selbst nichts aufrufen; sonst Variante B mit eigenem Schlüssel je Instanz. Steht seit 2026-12-23 in der Kubernetes-Anleitung. |
 
 **Reihenfolge:** `new project`, `new network` und `new service` für alle drei Sprachen, dann
 `dev`, `allow`, `new app` und `types`. Die Vorlagen stecken
@@ -5543,3 +5545,13 @@ kein SIGTERM), bei Strg+C sauber. (6) `npm install` und `go mod tidy` laufen bei
 selbst, `npm install` auch nach einer Änderung der `package.json`. (7) TypeScript wird nicht
 geprüft, weil Node.js die Typen nur entfernt; dafür bleibt `npm run check`. Geprüft:
 `cli/tests/dev.rs` und `interop/new.ts` (alle drei zusammen, kaputter Code, reparierter Code).
+
+Erledigt PN1 Schritt 3 (2026-12-23): Website. „Erste Schritte“ zeigt jetzt den Weg eines
+Programmierers in sieben Schritten: installieren, Projekt, Service, starten, aufrufen, eigene
+Methode, testen. Der gezeigte Code kommt aus `cli/templates/`. Neu sind die Anleitungen „Ein
+Service in Docker“ und „Mehrere Instanzen in Kubernetes“, alles in fünf Sprachen. Jeder Befehl lief
+wirklich, mit dem Go-Service: Container, Token, Aufruf über TCP, Compose; im lokalen Cluster zwei bis
+vier Instanzen, 30 von 30 Aufrufen bei vier Instanzen, 40 von 40 beim Herunterskalieren, 40 von 40
+beim Ausrollen einer neuen Version. Den Autoscaler hat nur der Cluster geprüft
+(`--dry-run=server`), unter Last lief er nicht. TypeScript in Docker geht erst mit dem Paket auf npm;
+Rust in Docker ist mit der neuen Vorlage nicht gebaut.

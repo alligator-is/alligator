@@ -7,6 +7,7 @@ package alligator
 
 import (
 	"context"
+	"fmt"
 	"net"
 )
 
@@ -33,4 +34,13 @@ func ServeLocal(ctx context.Context, ln net.Listener, svc *Service, cfg NodeConf
 		}
 	}
 	return ServeListener(ctx, ln, svc, cfg)
+}
+
+// localFault says why listening on the local transport failed; a taken address in plain
+// words (11.1).
+func localFault(path string, err error) error {
+	if localTaken(err) {
+		return fmt.Errorf("local transport %s: already in use. Is this node already running? A second process with the same key needs its own folder and \"local\": false", path)
+	}
+	return fmt.Errorf("local transport %s: %w", path, err)
 }

@@ -53,6 +53,16 @@ pub fn config_local_path(
     }
 }
 
+/// Why listening on the local transport failed; a taken address in plain words (11.1).
+/// Windows reports a named pipe that exists already as "access denied".
+pub(crate) fn local_fault(e: &std::io::Error) -> String {
+    use std::io::ErrorKind::{AddrInUse, PermissionDenied};
+    if e.kind() == AddrInUse || (cfg!(windows) && e.kind() == PermissionDenied) {
+        return "already in use. Is this node already running? A second process with the same key needs its own folder and \"local\": false".into();
+    }
+    e.to_string()
+}
+
 /// Listens on the local transport, like `serve_listener`, but without access: every call
 /// is allowed (11.1). If the address is taken, it fails immediately; otherwise accepting
 /// runs in the returned task until it is aborted.

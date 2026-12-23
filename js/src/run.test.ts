@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -83,6 +83,28 @@ test("runNode: no description of a built-in method names a PLANUNG id (BA4)", as
 		descs.filter((s) => /PLANUNG|\([A-Z]{2,3}[0-9]+/.test(s)),
 		[],
 	);
+});
+
+test("runNode: a second process with the same key says why it does not start (SPEC 11.1)", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "alligator-twice-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const write = (name: string, local: object) => {
+		mkdirSync(join(dir, name));
+		writeFileSync(join(dir, name, "node.seed"), "09".repeat(32) + "\n");
+		const cfg = { v: 1, seed: "node.seed", appKey: "twice-js", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, ...local };
+		writeFileSync(join(dir, name, "node.json"), JSON.stringify(cfg));
+		return join(dir, name, "node.json");
+	};
+	const [a, b] = [write("a", {}), write("b", { local: false })];
+	const first = await runNode(a);
+	try {
+		await assert.rejects(runNode(a), /Is this node already running\?/);
+		const second = await runNode(b);
+		await second.close();
+		assert.equal(second.peer, first.peer);
+	} finally {
+		await first.close();
+	}
 });
 
 test("runNode: creates a missing seed file at the first start, and only then (SPEC 11.4)", async (t) => {

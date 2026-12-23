@@ -514,7 +514,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Gut zu wissen",
-						text: "Eine Verbindung bleibt bei ihrer Instanz; verteilt wird erst bei der nächsten. Einladungen und Änderungen über `alligator node …` gelten nur in der Instanz, die sie bekommt: Nimm hier Tokens vom Root und ändere die Dateien. Braucht jede Instanz eigene Daten, dann nimm ein StatefulSet mit einem Volume je Instanz; jede hat dann einen eigenen Schlüssel und eine eigene Peer-ID.",
+						text: "Eine Verbindung bleibt bei ihrer Instanz; verteilt wird erst bei der nächsten. Einladungen und Änderungen über `alligator node …` gelten nur in der Instanz, die sie bekommt: Nimm hier Tokens vom Root und ändere die Dateien. Braucht jede Instanz eigene Daten, dann nimm ein StatefulSet mit einem Volume je Instanz; jede hat dann einen eigenen Schlüssel und eine eigene Peer-ID. Das gilt auch, wenn dein Service selbst andere Knoten aufruft: Zwei Aufrufer mit demselben Schlüssel verdrängen sich dort gegenseitig, und Aufrufe scheitern.",
 					},
 				],
 				test: [

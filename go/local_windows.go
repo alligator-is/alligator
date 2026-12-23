@@ -231,6 +231,11 @@ func ListenLocal(path string) (net.Listener, error) {
 	return &pipeListener{name: path, sa: sa, next: h}, nil
 }
 
+// localTaken: another process already holds the first instance of the pipe.
+func localTaken(err error) bool {
+	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_PIPE_BUSY)
+}
+
 func (l *pipeListener) Accept() (net.Conn, error) {
 	l.mu.Lock()
 	if l.closed {

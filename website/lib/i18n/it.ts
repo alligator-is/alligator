@@ -516,7 +516,7 @@ export const it: Dict = {
 					},
 					{
 						title: "Buono a sapersi",
-						text: "Una connessione resta con la sua istanza; solo la successiva viene distribuita. Inviti e modifiche tramite `alligator node …` valgono solo nell’istanza che li riceve: qui usa token del root e modifica i file. Se ogni istanza ha bisogno di dati propri, usa uno StatefulSet con un volume per istanza; ognuna ha allora una chiave e un Peer ID propri.",
+						text: "Una connessione resta con la sua istanza; solo la successiva viene distribuita. Inviti e modifiche tramite `alligator node …` valgono solo nell’istanza che li riceve: qui usa token del root e modifica i file. Se ogni istanza ha bisogno di dati propri, usa uno StatefulSet con un volume per istanza; ognuna ha allora una chiave e un Peer ID propri. Lo stesso vale se il tuo servizio chiama a sua volta altri nodi: due chiamanti con la stessa chiave lì si scalzano a vicenda e alcune chiamate falliscono.",
 					},
 				],
 				test: [

@@ -26,7 +26,7 @@ use crate::connmgr_keep::{keep_admin, manager_keep_all};
 use crate::hello::Hello;
 use crate::identity::{PeerId, peer_id_text};
 use crate::limits::{NodeConfig, serve_listener_shared, start_node};
-use crate::local::{config_local_path, serve_local};
+use crate::local::{config_local_path, local_fault, serve_local};
 use crate::lookup::announce;
 use crate::mdns::{MdnsResponder, MdnsServeOptions, close_mdns, local_ips, net_key, serve_mdns};
 use crate::node::{node_from_config, node_rpc_config};
@@ -556,7 +556,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         if let Some(p) = config_local_path(&c.local, &id.peer_id, dir)? {
             n.tasks.push(
                 serve_local(&p, svc.clone(), node_cfg())
-                    .map_err(|e| format!("local transport {p}: {e}"))?,
+                    .map_err(|e| format!("local transport {p}: {}", local_fault(&e)))?,
             );
             n.local = Some(p);
         }

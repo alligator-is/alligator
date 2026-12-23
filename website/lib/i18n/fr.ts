@@ -516,7 +516,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Bon à savoir",
-						text: "Une connexion reste sur son instance ; seule la suivante est répartie. Les invitations et les modifications par `alligator node …` ne valent que dans l’instance qui les reçoit : utilisez ici des tokens du root et modifiez les fichiers. Si chaque instance a besoin de ses propres données, prenez un StatefulSet avec un volume par instance ; chacune a alors sa propre clé et son propre identifiant de pair.",
+						text: "Une connexion reste sur son instance ; seule la suivante est répartie. Les invitations et les modifications par `alligator node …` ne valent que dans l’instance qui les reçoit : utilisez ici des tokens du root et modifiez les fichiers. Si chaque instance a besoin de ses propres données, prenez un StatefulSet avec un volume par instance ; chacune a alors sa propre clé et son propre identifiant de pair. C’est aussi le cas si votre service appelle lui-même d’autres nœuds : deux appelants avec la même clé s’y évincent mutuellement, et des appels échouent.",
 					},
 				],
 				test: [

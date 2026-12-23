@@ -23,7 +23,7 @@ import { countOwnConn, createGate, ownConnAllowed, serveNode } from "./limits.ts
 import { acquireDial, createDialLimits, takeDialIp } from "./dial-limits.ts";
 import { getAddressRecord, putAddressRecord } from "./addrrecord.ts";
 import { serveWs, type WsTimers } from "./websocket.ts";
-import { configLocalPath, serveLocal } from "./local.ts";
+import { configLocalPath, localFault, serveLocal } from "./local.ts";
 import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "./pkarr.ts";
@@ -332,7 +332,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	};
 	try {
 		const local = configLocalPath(c.local, id.peerId, dirname(path));
-		if (local) servers.push(await serveLocal(service, nodeCfg, local));
+		if (local) servers.push(await serveLocal(service, nodeCfg, local).catch((e: Error) => { throw localFault(local, e); }));
 		const addresses: string[] = [];
 		let first: AddressInfo | undefined; // last TCP listener, for mDNS
 		for (const { host, port } of setup.listen) {

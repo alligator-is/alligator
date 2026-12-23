@@ -29,6 +29,12 @@ export function localPath(peerId: PeerId, dir: string): string {
 /** Prefix of every named pipe on Windows. */
 const PIPE_ROOT = "\\\\.\\pipe\\";
 
+/** Why listening on the local transport failed; a taken address in plain words (11.1). */
+export function localFault(path: string, e: Error & { code?: string }): Error {
+	const why = e.code === "EADDRINUSE" ? 'already in use. Is this node already running? A second process with the same key needs its own folder and "local": false' : e.message;
+	return new Error(`local transport ${path}: ${why}`);
+}
+
 /**
  * Address of the local transport per `local` in node.json (11.4): `null` = default address,
  * `false` = disabled (`undefined`), otherwise the path, relative to the folder of node.json.

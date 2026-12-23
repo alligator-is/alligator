@@ -572,3 +572,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   einen Service. SPEC 0.110.
 - `alligator dev` (PN1, Schritt 2) baut und startet alle Services eines Projekts zusammen und nach
   jeder Änderung neu; baut einer nicht, läuft seine vorige Fassung weiter.
+- Website (PN1, Schritt 3): „Erste Schritte“ neu mit `alligator new` und `alligator dev`, dazu
+  Anleitungen für Docker und Kubernetes, in fünf Sprachen.
+- Startet derselbe Knoten ein zweites Mal, sagt er jetzt, dass er schon läuft (PN11), in allen drei
+  Sprachen.

@@ -7,9 +7,11 @@ package alligator
 
 import (
 	"context"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -54,6 +56,9 @@ func ListenLocal(path string) (net.Listener, error) {
 	}
 	return ln, nil
 }
+
+// localTaken: another process already listens there.
+func localTaken(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
 
 // DialLocal connects to the local transport of a node.
 func DialLocal(ctx context.Context, path string) (net.Conn, error) {
