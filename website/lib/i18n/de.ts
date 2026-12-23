@@ -1,7 +1,7 @@
 import type { Dict } from "./en"
 
 export const de: Dict = {
-	nav: { start: "Erste Schritte", spec: "Spezifikation", api: "API", examples: "Beispiele", app: "App", downloads: "Downloads", main: "Hauptmenü", language: "Sprache", repo: "Quellcode auf GitHub" },
+	nav: { start: "Erste Schritte", spec: "Spezifikation", api: "API", examples: "Anleitungen", app: "App", downloads: "Downloads", main: "Hauptmenü", language: "Sprache", repo: "Quellcode auf GitHub" },
 	skip: "Zum Inhalt springen",
 	preview: "Vorschau: Diese Website ist noch nicht veröffentlicht.",
 	code: { copy: "Kopieren", copied: "Kopiert" },
@@ -169,10 +169,10 @@ export const de: Dict = {
 		apiRef: "API-Referenz",
 	},
 	examples: {
-		title: "Beispiele",
+		title: "Anleitungen",
 		description: "Anleitungen Schritt für Schritt: erster Knoten, Methoden in TypeScript, Go und Rust, Streams, Einladungen, Docker, Kubernetes, Lastverteilung, Browser.",
 		lead: "Anleitungen Schritt für Schritt: was du installierst, welche Dateien du schreibst, wie du es startest und wie du prüfst, dass es läuft. Jeder Schritt wurde mit dem aktuellen Code ausgeführt; Peer-IDs, Tickets und Tokens sind auf deinem Rechner andere.",
-		all: "Alle Beispiele",
+		all: "Alle Anleitungen",
 		need: "Was du brauchst",
 		needs: {
 			cli: "Den Befehl `alligator`. Vor der ersten Veröffentlichung baust du ihn aus dem Repository (braucht Rust und dauert ein paar Minuten):",

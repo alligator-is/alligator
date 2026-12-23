@@ -1,7 +1,7 @@
 import type { Dict } from "./en"
 
 export const es: Dict = {
-	nav: { start: "Primeros pasos", spec: "Especificación", api: "API", examples: "Ejemplos", app: "App", downloads: "Descargas", main: "Menú principal", language: "Idioma", repo: "Código fuente en GitHub" },
+	nav: { start: "Primeros pasos", spec: "Especificación", api: "API", examples: "Guías", app: "App", downloads: "Descargas", main: "Menú principal", language: "Idioma", repo: "Código fuente en GitHub" },
 	skip: "Ir al contenido",
 	preview: "Vista previa: este sitio aún no está publicado.",
 	code: { copy: "Copiar", copied: "Copiado" },
@@ -171,10 +171,10 @@ export const es: Dict = {
 		apiRef: "Referencia de la API",
 	},
 	examples: {
-		title: "Ejemplos",
+		title: "Guías",
 		description: "Tutoriales paso a paso de Alligator: primer nodo, métodos en TypeScript, Go y Rust, streams, invitaciones, Docker, Kubernetes, balanceo de carga, navegador.",
 		lead: "Tutoriales paso a paso: qué instalar, qué archivos escribir, cómo arrancarlo y cómo comprobar que funciona. Cada paso se ejecutó con el código actual; en tu equipo los ID de par, tickets y tokens serán otros.",
-		all: "Todos los ejemplos",
+		all: "Todas las guías",
 		need: "Qué necesitas",
 		needs: {
 			cli: "El comando `alligator`. Antes de la primera versión lo compilas desde el repositorio (necesita Rust; tarda varios minutos):",

@@ -1,6 +1,6 @@
 /** English texts of the site; the other languages have the same keys (type `Dict`). */
 export const en = {
-	nav: { start: "Get started", spec: "Specification", api: "API", examples: "Examples", app: "App", downloads: "Downloads", main: "Main", language: "Language", repo: "Source code on GitHub" },
+	nav: { start: "Get started", spec: "Specification", api: "API", examples: "Guides", app: "App", downloads: "Downloads", main: "Main", language: "Language", repo: "Source code on GitHub" },
 	skip: "Skip to content",
 	preview: "Preview: this site is not published yet.",
 	code: { copy: "Copy", copied: "Copied" },
@@ -169,10 +169,10 @@ export const en = {
 		apiRef: "API reference",
 	},
 	examples: {
-		title: "Examples",
+		title: "Guides",
 		description: "Step-by-step tutorials for Alligator: first node, methods in TypeScript, Go and Rust, streams, invitations, Docker, Kubernetes, load balancing, browser.",
 		lead: "Step-by-step tutorials: what to install, which files to write, how to start it and how to test that it works. Every step was run against the current code; peer IDs, tickets and tokens differ on your computer.",
-		all: "All examples",
+		all: "All guides",
 		need: "What you need",
 		needs: {
 			cli: "The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):",
