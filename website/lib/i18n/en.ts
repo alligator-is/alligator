@@ -176,7 +176,7 @@ export const en = {
 		need: "What you need",
 		needs: {
 			cli: "The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):",
-			ts: "Node.js 24.12 or newer and the TypeScript library. Before the first release, clone the repository once and build the library (`npm run build`, again after each `git pull`); in your project, `npm install /path/to/alligator/js` then links it (`/path/to/alligator` is the folder of the clone):",
+			ts: "Node.js 24.12 or newer. Before the first release, `alligator new service --lang ts` takes the library from the repository: clone it once, build it (`npm run build`, again after each `git pull`) and give the folder of the clone with `--lib`, for example `--lib /path/to/alligator`:",
 			go: "Go 1.27 or newer. `go get alligator.is/go` already works: it takes the module from the repository.",
 			rust: "Rust 1.89 or newer. Before the first release, `cargo add` takes the crate from the repository.",
 		},
@@ -243,20 +243,25 @@ export const en = {
 			"methods-typescript": {
 				title: "Methods in TypeScript",
 				summary: "Write methods and a stream in TypeScript, let a node offer them, call and test them.",
-				intro: "Methods are plain functions with a name, a number and a description of their arguments. A node started with `--module` loads them from a TypeScript file; no build step is needed.",
+				intro: "Methods are plain functions with a name, a number and a description of their arguments. `alligator new service` writes a program that starts a node with your methods; Node.js runs the TypeScript files as they are, no build step is needed.",
 				needs: ["The command `alligator`.", "Node.js 24.12 or newer and the TypeScript library."],
 				steps: [
 					{
-						title: "Create a project",
-						text: "The node loads your module with the library from this folder, so it needs a `package.json` with `type: module`.",
+						title: "Create a service",
+						text: "The folder `my-node` now holds the program (`main.ts`), its methods (`methods.ts`), a test, and in `node/` the settings of the node: port and rights.",
 					},
-					{ title: "Create a root and a node", text: "The same as in the first node: a root, and a node that trusts it." },
 					{
 						title: "Write the methods",
-						text: "`echo` is a call: one answer per call. `count` is a source: it sends items, then a result. IDs 0 to 7 belong to the protocol. `describe` tells callers the arguments and results; the node checks every call against it before your handler runs.",
+						text: "Replace the content of `methods.ts`. `echo` is a call: one answer per call. `count` is a source: it sends items, then a result. IDs 0 to 7 belong to the protocol. `describe` tells callers the arguments and results; the node checks every call against it before your handler runs.",
 					},
-					{ title: "Start the node with the module", text: "The node now offers two methods of its own." },
-					{ title: "Look at the methods", text: "In a second terminal in the same folder. `--schema` also shows the arguments and results." },
+					{
+						title: "Start the service",
+						text: "`alligator dev` fetches the packages, starts the service and starts it again after each change. The node now offers two methods of its own.",
+					},
+					{
+						title: "Look at the methods",
+						text: "In a second terminal in the same folder. `node connect` remembers the node for this folder. `--schema` also shows the arguments and results.",
+					},
 					{
 						title: "Call them",
 						text: "Arguments are JSON where they can be, otherwise text. A source prints its items one per line, then its result. Other peers call the same way over the network with a token: see the first node.",
@@ -269,7 +274,7 @@ export const en = {
 					},
 					{
 						title: "An automated test",
-						text: "The test starts a node with your methods and a caller in one process, with fixed test keys, and calls them over 127.0.0.1.",
+						text: "Replace the content of `methods.test.ts` too. The test starts a node with your methods and a caller in one process, with fixed test keys, and calls them over 127.0.0.1.",
 					},
 				],
 			},
@@ -338,16 +343,13 @@ export const en = {
 						title: "Run the example of the repository",
 						text: "One program with a provider and a caller that uses all five kinds. The same example exists in Go (`go run ./examples/streams` in `go`) and Rust (`cargo run --example streams`).",
 					},
-					{ title: "Create a project, a root and a node", text: "As for methods in TypeScript." },
+					{ title: "Create a service", text: "As for methods in TypeScript." },
 					{
 						title: "Write one method of each kind",
-						text: "`kind` says what flows: a call (default), notify (no answer), source (the node sends items), sink (the caller sends items) or duplex (both). `slow` has a deadline: `timeoutS: 2`. The module writes with `console.log`, which shows in the node's terminal.",
+						text: "Replace the content of `methods.ts`; the test in `methods.test.ts` belongs to the old methods, delete it. `kind` says what flows: a call (default), notify (no answer), source (the node sends items), sink (the caller sends items) or duplex (both). `slow` has a deadline: `timeoutS: 2`. What a method writes with `console.log` shows in the terminal of the service.",
 					},
-					{ title: "Start the node", text: "" },
-					{
-						title: "Call and notify",
-						text: "A notify gets no answer; its line appears in Terminal 1: `log: hello without reply`.",
-					},
+					{ title: "Start the service", text: "`alligator run` starts it once, without watching for changes." },
+					{ title: "Call and notify", text: "In a second terminal. A notify gets no answer; its line appears in Terminal 1: `log: hello without reply`." },
 					{ title: "Source", text: "The node sends the items; the command prints each on a line, then the result." },
 					{
 						title: "Sink",
@@ -378,43 +380,38 @@ export const en = {
 				title: "Invitations",
 				summary: "Give another device rights with an invitation instead of copying tokens, confirm it with a number, and revoke it.",
 				intro: "An invitation (`ali1…`, also as QR code or `alligator://invite/…` link) holds a one-time code. The device that redeems it gets the rights of the chosen groups; with `--confirm` both sides show a number to compare.",
-				needs: ["The command `alligator`.", "Node.js 24.12 or newer and the TypeScript library: the group needs a method to call."],
+				needs: ["The command `alligator`.", "The project `my-stack` from “Get started” with the service `greeter`, in any of the three languages."],
 				steps: [
 					{
-						title: "Set up node A",
-						text: "Node A needs no root of yours: it creates its own invitation root for the tokens it gives.",
+						title: "See what is prepared",
+						text: "`alligator new service` has already written both: an invitation may give the group `users`, and members of `users` may call every method that starts with `greeter.`. At first nobody is in the group. The service needs no root of yours for this: it creates its own for the tokens it gives.",
 					},
-					{
-						title: "Switch on invitations",
-						text: "Edit `node-a/node.json`: `invite.groups` lists the groups an invitation may give. The invitation carries the listen address; `announce` is needed only if others reach the node under another address. On a running node: `alligator node config set invite.groups='[\"friends\"]'`, then restart it.",
-					},
-					{
-						title: "A method and the group's right",
-						text: "Groups get rights in `access.datalog`: members of `friends` may call `echo`.",
-					},
-					{ title: "Start node A", text: "" },
+					{ title: "Start the service", text: "`alligator run` builds the service and starts it once; `alligator dev` works too." },
 					{
 						title: "Create an invitation",
-						text: "In a second terminal, inside `node-a`. `--confirm` lets you check each redemption, `--net` puts the app key into the invitation. It can be redeemed once within 24 hours; the code is only in this text.",
+						text: "In a second terminal. `node connect` remembers the service, so the next commands need no `--node`. `--confirm` lets you check each redemption, `--net` puts the app key into the invitation. It can be redeemed once within 24 hours; the code is only in this text.",
 					},
 					{ title: "Wait for the redemption", text: "`invite confirm` shows each redemption that needs your answer." },
 					{
 						title: "Accept it on the other device",
-						text: "In a third terminal: `node init --invite` creates node B with the app key from the invitation and redeems it. It shows a comparison number.",
+						text: "In a third terminal, in the folder above `my-stack`. On a real second computer it works the same, once the service listens on an address that computer can reach instead of 127.0.0.1. `node init --invite` creates a node with the app key from the invitation and redeems it. It shows a comparison number. Without `--listen` this node only calls others and cannot be reached itself.",
 					},
 					{
 						title: "Compare the numbers",
-						text: "Terminal 2 shows the same number. If it matches, answer `y`. Node B now holds a token for the group `friends` in `node-b/held/`; programs on node B use it when they call node A.",
+						text: "Terminal 2 shows the same number. If it matches, answer `y`. The laptop now holds a token for the group `users` in `laptop/held/`; programs with this node use it when they call the service.",
 					},
 					{
 						title: "Your own devices",
-						text: "`--device` invites a device of your own: both nodes exchange their invitation roots and may call each other's groups.",
+						text: "Press Ctrl+C in Terminal 2 to end `invite confirm`. `--device` invites a device of your own: both nodes exchange their invitation roots and may call each other's groups. So this one gets an address with `--listen`.",
 					},
 				],
 				test: [
-					{ title: "List the invitations", text: "Press Ctrl+C in Terminal 2 to end `invite confirm`. The list shows who redeemed the invitation." },
-					{ title: "Call node A as node B", text: "In Terminal 3: `--as node-b` calls with the identity of node B and the token in `node-b/held/`. The peer ID of node A is the one after `from` above." },
-					{ title: "Revoke it", text: "The token of node B stops working at once: the same call from Terminal 3 now fails." },
+					{ title: "List the invitations", text: "The list shows who redeemed which invitation." },
+					{
+						title: "Call the service from the laptop",
+						text: "In Terminal 3: `--as laptop` calls with the identity of the laptop and the token in `laptop/held/`. The peer ID of the service is the one after `from` above.",
+					},
+					{ title: "Revoke it", text: "The token of the laptop stops working at once: the same call from Terminal 3 now fails." },
 				],
 			},
 			docker: {
@@ -538,14 +535,23 @@ export const en = {
 				intro: "Nodes can report their load. A distributed call picks a provider by load and by what the call needs (must, should, important), and can be limited to groups and zones such as `zone:ch`.",
 				needs: ["The command `alligator`.", "Node.js 24.12 or newer and the TypeScript library."],
 				steps: [
-					{ title: "Create a project and a root", text: "" },
+					{
+						title: "Create a service and a root",
+						text: "The program that `alligator new service` writes starts one node. Here it runs three times, each time with other settings; the prepared folder `node` stays unused.",
+					},
 					{ title: "Create three nodes", text: "Same root, same app key, one folder and port each." },
 					{
 						title: "Switch on load reports",
 						text: "Add `\"load\": true` to `a/node.json`, `b/node.json` and `c/node.json`. Without it a node reports nothing.",
 					},
-					{ title: "Write the method", text: "The same method on every node; it answers with the name of the node's folder." },
-					{ title: "Start the three nodes", text: "One terminal each, all in the folder `lb`." },
+					{
+						title: "Write the method",
+						text: "Replace the content of `methods.ts`. The method is the same on every node; it answers with the name of the node's folder.",
+					},
+					{
+						title: "Start the three nodes",
+						text: "One terminal each, all in the folder `lb`. `alligator run` starts a service with the one folder that holds its settings. For several nodes, start the program yourself and give it the path of each `node.json`.",
+					},
 					{
 						title: "See the ranking",
 						text: "In a fourth terminal. `--candidates` shows the order in which the nodes would be chosen, and why: cost, free share, open calls, CPU, RAM, bandwidth, groups. Peer IDs are shortened to their first and last six characters; open calls count only running calls of the application, not this query.",
@@ -581,12 +587,12 @@ export const en = {
 						text: "The library becomes plain JavaScript without a bundler; the page is the example of the repository.",
 					},
 					{
-						title: "Set up the node",
-						text: "In its own folder, so that the web server never serves `node.seed` or the root. `/ws` is the WebSocket address.",
+						title: "Create the node",
+						text: "A service in its own folder, so that the web server never serves `node.seed` or the root. The methods come from the example of the repository.",
 					},
 					{
-						title: "Allow the page's origin",
-						text: "Add `ws.origins` to `node/node.json`; without it the node refuses every browser.",
+						title: "Set root, addresses and origin",
+						text: "In `web-node/node/node.json`: `roots` gets the ID that `root init` has just printed. `listen` gets two addresses, the one with `/ws` is for browsers. `ws.origins` allows the page; without it the node refuses every browser.",
 					},
 					{ title: "Start the node", text: "" },
 					{ title: "Serve the page", text: "In a second terminal. Only on 127.0.0.1." },

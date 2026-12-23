@@ -1,4 +1,4 @@
-// The methods of this node: alligator run node.json --module methods.ts
+// The methods of this service; main.ts starts a node with them.
 import { KIND, type ServiceMethod } from "alligator"
 
 export const methods: ServiceMethod[] = [

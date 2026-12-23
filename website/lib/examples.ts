@@ -49,7 +49,7 @@ export const BEFORE_RELEASE: Partial<Record<Need, string>> = {
 }
 
 /** What a tutorial folder must never check in: keys, tokens and what a node keeps next to node.json. */
-export const GITIGNORE = lines("*.seed", "*.root", "*.token", "audit/", "held/", "revocations/", "roots/", "tokens/", "node_modules/")
+export const GITIGNORE = lines("*.seed", "*.root", "*.token", "audit/", "held/", "revocations/", "roots/", "tokens/", "node_modules/", "target/")
 
 const ROOT_AND_NODE = lines(
 	"alligator root init --file my-net.root",
@@ -61,17 +61,12 @@ const ROOT_AND_NODE_OUT = lines(
 	"node created in … (never check in node.seed)",
 	"config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/127.0.0.1/tcp/4100",
 )
-const TS_PROJECT = (dir: string) =>
-	lines(`mkdir ${dir}`, `cd ${dir}`, "npm init -y", "npm pkg set type=module", "npm install /path/to/alligator/js   # after the first release: npm install alligator")
-/** What `alligator run` prints; `own`: the functions and streams from modules, none without. */
-const RUNNING = (own?: number, ...extra: string[]) =>
-	lines(
-		"node running: <peer-id>",
-		"  listening    127.0.0.1:4100",
-		...extra,
-		"  local        \\\\.\\pipe\\alligator-<peer-id>",
-		own === undefined ? "stop with Ctrl+C" : `functions and streams from modules: ${own}; stop with Ctrl+C`,
-	)
+/** A TypeScript service on its own; its settings are in `node/`. */
+const TS_SERVICE = (name: string) => `alligator new service ${name} --lang ts   # before the first release also: --lib /path/to/alligator`
+const TS_SERVICE_OUT = (name: string) =>
+	lines(`Service ${name} created (TypeScript): ${name}`, `settings: ${name}/node`, "", "Build and start, again after each change:", `  alligator dev ${name}`, "…")
+/** The lines of the program from `alligator new service`. */
+const NODE_RUNS = ["New key created, this node has a new peer ID.", "Node <peer-id> is running. Stop it with Ctrl+C."]
 const ADDER_CALLS: Step = {
 	code: [{ terminal: 2, text: lines("alligator node call add 2 3", "alligator node call div 7 2") }],
 	output: lines("5", "3"),
@@ -128,7 +123,10 @@ export const EXAMPLES: Example[] = [
 				],
 				output: "config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/127.0.0.1/tcp/4100",
 			},
-			{ code: [{ terminal: 1, text: "alligator run node.json" }], output: RUNNING() },
+			{
+				code: [{ terminal: 1, text: "alligator run node.json" }],
+				output: lines("node running: <peer-id>", "  listening    127.0.0.1:4100", "  local        \\\\.\\pipe\\alligator-<peer-id>", "stop with Ctrl+C"),
+			},
 			{
 				code: [{ terminal: 2, text: lines("cd first-node", "alligator node status", "alligator node methods") }],
 				output: lines(
@@ -183,18 +181,24 @@ export const EXAMPLES: Example[] = [
 		slug: "methods-typescript",
 		needs: ["cli", "ts"],
 		steps: [
-			{ code: [{ terminal: 1, text: TS_PROJECT("my-node") }], output: "added 1 package, and audited 3 packages" },
-			{ code: [{ terminal: 1, text: ROOT_AND_NODE }], output: ROOT_AND_NODE_OUT },
-			{ code: [{ file: "methods.ts", text: exampleFile("methods-typescript", "methods.ts") }] },
-			{ code: [{ terminal: 1, text: "alligator run node.json --module methods.ts" }], output: RUNNING(2) },
+			{ code: [{ terminal: 1, text: TS_SERVICE("my-node") }], output: TS_SERVICE_OUT("my-node") },
+			{ code: [{ file: "my-node/methods.ts", text: exampleFile("methods-typescript", "methods.ts") }] },
 			{
-				code: [{ terminal: 2, text: lines("cd my-node", "alligator node methods") }],
+				code: [{ terminal: 1, text: lines("cd my-node", "alligator dev") }],
 				output: lines(
+					"1 service(s): building and starting, again after each change. Stop with Ctrl+C.",
+					...["building (TypeScript) …", "npm install …", ...NODE_RUNS, "Listening on 0.0.0.0:4100"].map((l) => `my-node | ${l}`),
+				),
+			},
+			{
+				code: [{ terminal: 2, text: lines("cd my-node", "alligator node connect node", "alligator node methods") }],
+				output: lines(
+					"connected (local), target saved: …/my-node/admin.target.json",
 					"…",
 					"count                  source  counts from 1 to n, one item every 200 ms",
 					"echo                   call    returns the text it gets",
 					"…",
-					"37 functions and streams (whether you may call them is decided by the node)",
+					"40 functions and streams (whether you may call them is decided by the node)",
 				),
 			},
 			{
@@ -209,8 +213,8 @@ export const EXAMPLES: Example[] = [
 			},
 			{
 				code: [
-					{ file: "methods.test.ts", text: exampleFile("methods-typescript", "methods.test.ts") },
-					{ terminal: 2, text: lines('npm pkg set "scripts.test=node --test"', "npm test") },
+					{ file: "my-node/methods.test.ts", text: exampleFile("methods-typescript", "methods.test.ts") },
+					{ terminal: 2, text: "npm test" },
 				],
 				output: lines(
 					"✔ echo returns its argument",
@@ -223,7 +227,7 @@ export const EXAMPLES: Example[] = [
 			},
 		],
 		spec: ["6", "7.2"],
-		files: ["js/examples/streams.ts"],
+		files: ["cli/templates/ts/main.ts", "js/examples/streams.ts"],
 	},
 	{
 		slug: "methods-go",
@@ -328,12 +332,12 @@ export const EXAMPLES: Example[] = [
 					"wrong kind: call ended with 400: count is source, not call",
 				),
 			},
-			{ code: [{ terminal: 1, text: lines(TS_PROJECT("streams"), ROOT_AND_NODE) }], output: ROOT_AND_NODE_OUT },
-			{ code: [{ file: "streams.ts", text: exampleFile("streams", "streams.ts") }] },
-			{ code: [{ terminal: 1, text: "alligator run node.json --module streams.ts" }], output: RUNNING(6) },
+			{ code: [{ terminal: 1, text: TS_SERVICE("streams") }], output: TS_SERVICE_OUT("streams") },
+			{ code: [{ file: "streams/methods.ts", text: exampleFile("streams", "methods.ts") }] },
+			{ code: [{ terminal: 1, text: lines("cd streams", "alligator run") }], output: lines("building streams (TypeScript) …", "npm install …", ...NODE_RUNS, "Listening on 0.0.0.0:4100") },
 			{
-				code: [{ terminal: 2, text: lines("cd streams", "alligator node call add 2 3", 'alligator node call log "hello without reply"') }],
-				output: "5",
+				code: [{ terminal: 2, text: lines("cd streams", "alligator node connect node", "alligator node call add 2 3", 'alligator node call log "hello without reply"') }],
+				output: lines("connected (local), target saved: …/streams/admin.target.json", "…", "5"),
 			},
 			{ code: [{ terminal: 2, text: "alligator node call count 5" }], output: lines("1", "2", "3", "4", "5", '"5 counted"') },
 			{
@@ -357,7 +361,7 @@ export const EXAMPLES: Example[] = [
 			},
 			{
 				code: [
-					{ file: "credits.ts", text: exampleFile("streams", "credits.ts") },
+					{ file: "streams/credits.ts", text: exampleFile("streams", "credits.ts") },
 					{ terminal: 2, text: "node credits.ts" },
 				],
 				output: lines(
@@ -393,45 +397,28 @@ export const EXAMPLES: Example[] = [
 	},
 	{
 		slug: "invitations",
-		needs: ["cli", "ts"],
+		needs: ["cli"],
 		steps: [
 			{
-				code: [{ terminal: 1, text: lines(TS_PROJECT("invite-demo"), "alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --dir node-a") }],
-				output: lines(
-					"node created in …/invite-demo/node-a (never check in node.seed)",
-					"config ok: profile=pq mode=closed roots=0 facts=0 listen=/ip4/127.0.0.1/tcp/4100",
-				),
+				code: [
+					{ file: "networks/dev/greeter/node.json", text: lines("{", "  …", '  "invite": { "groups": ["users"] }', "}") },
+					{ file: "networks/dev/greeter/access.datalog", text: lines("…", 'group_prefix("users", "greeter.");') },
+				],
+			},
+			{
+				code: [{ terminal: 1, text: lines("cd my-stack", "alligator run greeter") }],
+				output: lines("building greeter (Go) …", NODE_RUNS[1]!, "Listening on 127.0.0.1:4100"),
 			},
 			{
 				code: [
 					{
-						file: "node-a/node.json",
-						text: lines(
-							"{",
-							'  "v": 1,',
-							'  "seed": "node.seed",',
-							'  "appKey": "my-net",',
-							'  "profile": "pq",',
-							'  "listen": ["/ip4/127.0.0.1/tcp/4100"],',
-							'  "roots": [],',
-							'  "mode": "closed",',
-							'  "access": "access.datalog",',
-							'  "invite": { "groups": ["friends"] }',
-							"}",
-						),
+						terminal: 2,
+						text: lines("cd my-stack", "alligator node connect networks/dev/greeter", "alligator invite create --group users --confirm --net --label laptop"),
 					},
 				],
-			},
-			{
-				code: [
-					{ file: "methods.ts", text: exampleFile("invitations", "methods.ts") },
-					{ file: "node-a/access.datalog", text: 'group_right("friends", "echo");' },
-				],
-			},
-			{ code: [{ terminal: 1, text: "alligator run node-a/node.json --module methods.ts" }], output: RUNNING(1) },
-			{
-				code: [{ terminal: 2, text: lines("cd invite-demo/node-a", "alligator invite create --group friends --confirm --net --label laptop") }],
 				output: lines(
+					"connected (local), target saved: …/my-stack/admin.target.json",
+					"…",
 					"ali1…",
 					"alligator://invite/ali1…",
 					"invitation 8dc2…, redeemable until …; the code is only in this text, it cannot be fetched again",
@@ -442,28 +429,28 @@ export const EXAMPLES: Example[] = [
 				output: "Waiting for redemptions that need a confirmation; stop with Ctrl+C or end of input",
 			},
 			{
-				code: [{ terminal: 3, text: lines("cd invite-demo", "alligator node init --invite ali1… --listen /ip4/127.0.0.1/tcp/4101 --dir node-b") }],
+				code: [{ terminal: 3, text: "alligator node init --invite ali1… --dir laptop" }],
 				output: lines(
-					"node created in …/invite-demo/node-b (never check in node.seed)",
+					"node created in …/laptop (never check in node.seed)",
 					"…",
 					"The inviting node confirms each redemption: comparison number 178 482, it must be the same there (at most 2 minutes)",
 					"invitation accepted; the token is in held/",
-					"from            <peer-id-a>",
-					"groups          friends",
+					"from            <peer-id>",
+					"groups          users",
 					"comparison      178 482",
 				),
 			},
 			{
 				output: lines(
-					"peer <peer-id-b> wants to redeem the invitation “laptop”: groups friends, comparison number 178 482 (must be the same at the peer)",
+					"peer <laptop-peer-id> wants to redeem the invitation “laptop”: groups users, comparison number 178 482 (must be the same at the peer)",
 					"Accept? [y/n] y",
-					"8dc2…: <peer-id-b> accepted",
+					"8dc2…: <laptop-peer-id> accepted",
 				),
 			},
 			{
 				code: [
-					{ terminal: 2, text: "alligator invite create --device --group friends --label phone" },
-					{ terminal: 3, text: "alligator node init --invite ali1… --group friends --listen /ip4/127.0.0.1/tcp/4102 --dir node-c" },
+					{ terminal: 2, text: "alligator invite create --device --group users --label phone" },
+					{ terminal: 3, text: "alligator node init --invite ali1… --group users --listen /ip4/127.0.0.1/tcp/4101 --dir phone" },
 				],
 				output: lines("…", "counter-token sent to the inviting node: it may call your own groups here", "now an own device of the inviting node: the invitation roots are exchanged"),
 			},
@@ -472,21 +459,22 @@ export const EXAMPLES: Example[] = [
 			{
 				code: [{ terminal: 2, text: "alligator invite ls" }],
 				output: lines(
-					"8dc2…  groups=friends left=0 until=… valid=90d flags=confirm anywhere=no label=laptop",
-					"  redeemed by <peer-id-b> at …, token until …, comparison number 178 482",
 					"…",
+					"8dc2…  groups=users left=0 until=… valid=90d flags=confirm anywhere=no label=laptop",
+					"  redeemed by <laptop-peer-id> at …, token until …, comparison number 178 482",
+					"2 entries",
 				),
 			},
-			{ code: [{ terminal: 3, text: "alligator node call echo hello --peer <peer-id-a> --addr 127.0.0.1:4100 --as node-b" }], output: '"hello"' },
+			{ code: [{ terminal: 3, text: "alligator node call greeter.hello Anna --peer <peer-id> --addr 127.0.0.1:4100 --as laptop" }], output: '"Hello, Anna!"' },
 			{
 				code: [
 					{ terminal: 2, text: lines("alligator invite revoke 8dc2…", "alligator invite ls") },
-					{ terminal: 3, text: "alligator node call echo hello --peer <peer-id-a> --addr 127.0.0.1:4100 --as node-b" },
+					{ terminal: 3, text: "alligator node call greeter.hello Anna --peer <peer-id> --addr 127.0.0.1:4100 --as laptop" },
 				],
 				output: lines(
 					"invitation 8dc2…: 1 revocation entries, effective at once",
 					"…",
-					"error: echo: 502 – connection lost; at the first call usually: not admitted (no valid token for your peer ID, token expired or revoked, root unknown to the node, or a limit of the node)",
+					"error: greeter.hello: 502 – connection lost; at the first call usually: not admitted (no valid token for your peer ID, token expired or revoked, root unknown to the node, or a limit of the node)",
 				),
 			},
 		],
@@ -641,7 +629,7 @@ export const EXAMPLES: Example[] = [
 		slug: "load-balancing",
 		needs: ["cli", "ts"],
 		steps: [
-			{ code: [{ terminal: 1, text: lines(TS_PROJECT("lb"), "alligator root init --file my-net.root") }] },
+			{ code: [{ terminal: 1, text: lines(TS_SERVICE("lb"), "cd lb", "npm install", "alligator root init --file my-net.root") }] },
 			{
 				code: [
 					{
@@ -655,13 +643,14 @@ export const EXAMPLES: Example[] = [
 				],
 			},
 			{ code: [{ file: "a/node.json", text: lines("{", "  …", '  "access": "access.datalog",', '  "load": true', "}") }] },
-			{ code: [{ file: "work.ts", text: exampleFile("load-balancing", "work.ts") }] },
+			{ code: [{ file: "methods.ts", text: exampleFile("load-balancing", "methods.ts") }] },
 			{
 				code: [
-					{ terminal: 1, text: "alligator run a/node.json --module work.ts" },
-					{ terminal: 2, text: lines("cd lb", "alligator run b/node.json --module work.ts") },
-					{ terminal: 3, text: lines("cd lb", "alligator run c/node.json --module work.ts") },
+					{ terminal: 1, text: "node main.ts a/node.json" },
+					{ terminal: 2, text: lines("cd lb", "node main.ts b/node.json") },
+					{ terminal: 3, text: lines("cd lb", "node main.ts c/node.json") },
 				],
+				output: lines(...NODE_RUNS, "Listening on 127.0.0.1:4101"),
 			},
 			{
 				code: [{ terminal: 4, text: lines("cd lb", `${BALANCE} --candidates`) }],
@@ -753,39 +742,37 @@ export const EXAMPLES: Example[] = [
 					{
 						terminal: 1,
 						text: lines(
-							"mkdir node",
-							"cd node",
-							"npm init -y",
-							"npm pkg set type=module",
-							"npm install ../alligator/js",
-							"cp ../alligator/examples/browser/methods.ts .",
+							"alligator new service web-node --lang ts --lib alligator --app-key my-net",
+							"cp alligator/examples/browser/methods.ts web-node/",
+							"cd web-node",
 							"alligator root init --file my-net.root",
-							"alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --listen /ip4/127.0.0.1/tcp/4101/ws --root my-net.root.id",
 						),
 					},
 				],
+				output: lines("…", "root created (profile pq): …/browser-demo/web-node/my-net.root", "bq…"),
 			},
 			{
 				code: [
 					{
-						file: "node/node.json",
+						file: "web-node/node/node.json",
 						text: lines(
 							"{",
 							"  …",
 							'  "listen": ["/ip4/127.0.0.1/tcp/4100", "/ip4/127.0.0.1/tcp/4101/ws"],',
+							'  "ws": { "origins": ["http://localhost:8080"] },',
+							'  "roots": ["bq…"],',
 							"  …",
-							'  "ws": { "origins": ["http://localhost:8080"] }',
 							"}",
 						),
 					},
 				],
 			},
-			{ code: [{ terminal: 1, text: "alligator run node.json --module methods.ts" }], output: RUNNING(2, "  listening    ws://127.0.0.1:4101/") },
+			{ code: [{ terminal: 1, text: "alligator run" }], output: lines("building web-node (TypeScript) …", "npm install …", ...NODE_RUNS, "Listening on 127.0.0.1:4100") },
 			{
 				code: [{ terminal: 2, text: lines("cd browser-demo/page", "python -m http.server 8080 --bind 127.0.0.1") }],
 				output: "Serving HTTP on 127.0.0.1 port 8080 (http://127.0.0.1:8080/) ...",
 			},
-			{ code: [{ terminal: 3, text: lines("cd browser-demo/node", "alligator ticket create node.json --addr /ip4/127.0.0.1/tcp/4101/ws") }], output: "alg1…" },
+			{ code: [{ terminal: 3, text: lines("cd browser-demo/web-node", "alligator ticket create node/node.json --addr /ip4/127.0.0.1/tcp/4101/ws") }], output: "alg1…" },
 			{
 				code: [{ terminal: 3, text: "alligator token issue <page-peer-id> --right echo --right count --expires 1d --file my-net.root" }],
 				output: lines("alt1…", "token for <page-peer-id>, valid until …, 315 bytes + seal"),

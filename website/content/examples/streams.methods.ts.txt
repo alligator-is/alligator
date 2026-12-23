@@ -1,4 +1,4 @@
-// One method of each call kind, loaded by: alligator run node.json --module streams.ts
+// One method of each kind; main.ts starts a node with them.
 import { callError, KIND, type ServiceMethod } from "alligator"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))

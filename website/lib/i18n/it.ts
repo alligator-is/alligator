@@ -178,7 +178,7 @@ export const it: Dict = {
 		need: "Cosa ti serve",
 		needs: {
 			cli: "Il comando `alligator`. Prima della prima versione lo compili dal repository (serve Rust; ci vogliono alcuni minuti):",
-			ts: "Node.js 24.12 o più recente e la libreria TypeScript. Prima della prima versione cloni il repository una volta e compili la libreria (`npm run build`, di nuovo dopo ogni `git pull`); nel tuo progetto `npm install /path/to/alligator/js` la collega (`/path/to/alligator` è la cartella del clone):",
+			ts: "Node.js 24.12 o più recente. Prima della prima versione, `alligator new service --lang ts` prende la libreria dal repository: clonalo una volta, compilala (`npm run build`, di nuovo dopo ogni `git pull`) e indica la cartella del clone con `--lib`, per esempio `--lib /path/to/alligator`:",
 			go: "Go 1.27 o più recente. `go get alligator.is/go` funziona già: prende il modulo dal repository.",
 			rust: "Rust 1.89 o più recente. Prima della prima versione `cargo add` prende il crate dal repository.",
 		},
@@ -245,20 +245,25 @@ export const it: Dict = {
 			"methods-typescript": {
 				title: "Metodi in TypeScript",
 				summary: "Scrivere metodi e uno stream in TypeScript, farli offrire da un nodo, chiamarli e testarli.",
-				intro: "I metodi sono semplici funzioni con un nome, un numero e una descrizione dei loro argomenti. Un nodo avviato con `--module` li carica da un file TypeScript; non serve nessun passo di build.",
+				intro: "I metodi sono semplici funzioni con un nome, un numero e una descrizione dei loro argomenti. `alligator new service` scrive un programma che avvia un nodo con i tuoi metodi; Node.js esegue i file TypeScript così come sono, non serve nessun passo di build.",
 				needs: ["Il comando `alligator`.", "Node.js 24.12 o più recente e la libreria TypeScript."],
 				steps: [
 					{
-						title: "Creare un progetto",
-						text: "Il nodo carica il tuo modulo con la libreria di questa cartella, quindi gli serve un `package.json` con `type: module`.",
+						title: "Creare un servizio",
+						text: "La cartella `my-node` contiene ora il programma (`main.ts`), i suoi metodi (`methods.ts`), un test e, in `node/`, le impostazioni del nodo: porta e diritti.",
 					},
-					{ title: "Creare un root e un nodo", text: "Come per il primo nodo: un root e un nodo che si fida di lui." },
 					{
 						title: "Scrivere i metodi",
-						text: "`echo` è una chiamata: una risposta per chiamata. `count` è una source: invia elementi, poi un risultato. Gli ID da 0 a 7 appartengono al protocollo. `describe` dice ai chiamanti argomenti e risultato; il nodo controlla ogni chiamata prima che il tuo handler giri.",
+						text: "Sostituisci il contenuto di `methods.ts`. `echo` è una chiamata: una risposta per chiamata. `count` è una source: invia elementi, poi un risultato. Gli ID da 0 a 7 appartengono al protocollo. `describe` dice ai chiamanti argomenti e risultato; il nodo controlla ogni chiamata prima che il tuo handler giri.",
 					},
-					{ title: "Avviare il nodo con il modulo", text: "Il nodo ora offre due metodi propri." },
-					{ title: "Guardare i metodi", text: "In un secondo terminale nella stessa cartella. `--schema` mostra anche argomenti e risultati." },
+					{
+						title: "Avviare il servizio",
+						text: "`alligator dev` scarica i pacchetti, avvia il servizio e lo riavvia dopo ogni modifica. Il nodo ora offre due metodi propri.",
+					},
+					{
+						title: "Guardare i metodi",
+						text: "In un secondo terminale nella stessa cartella. `node connect` ricorda il nodo per questa cartella. `--schema` mostra anche argomenti e risultati.",
+					},
 					{
 						title: "Chiamarli",
 						text: "Gli argomenti sono JSON dove possibile, altrimenti testo. Una source stampa i suoi elementi uno per riga, poi il risultato. Gli altri peer chiamano allo stesso modo attraverso la rete con un token: vedi il primo nodo.",
@@ -271,7 +276,7 @@ export const it: Dict = {
 					},
 					{
 						title: "Un test automatico",
-						text: "Il test avvia un nodo con i tuoi metodi e un chiamante in un solo processo, con chiavi di test fisse, e li chiama su 127.0.0.1.",
+						text: "Sostituisci anche il contenuto di `methods.test.ts`. Il test avvia un nodo con i tuoi metodi e un chiamante in un solo processo, con chiavi di test fisse, e li chiama su 127.0.0.1.",
 					},
 				],
 			},
@@ -340,15 +345,15 @@ export const it: Dict = {
 						title: "Eseguire l’esempio del repository",
 						text: "Un programma con un fornitore e un chiamante che usa tutti e cinque i tipi. Lo stesso esempio esiste in Go (`go run ./examples/streams` in `go`) e in Rust (`cargo run --example streams`).",
 					},
-					{ title: "Creare un progetto, un root e un nodo", text: "Come per i metodi in TypeScript." },
+					{ title: "Creare un servizio", text: "Come per i metodi in TypeScript." },
 					{
 						title: "Scrivere un metodo per tipo",
-						text: "`kind` dice cosa scorre: una chiamata (predefinita), notify (nessuna risposta), source (il nodo invia elementi), sink (il chiamante invia elementi) o duplex (entrambi). `slow` ha una scadenza: `timeoutS: 2`. Il modulo scrive con `console.log`, che appare nel terminale del nodo.",
+						text: "Sostituisci il contenuto di `methods.ts`; il test in `methods.test.ts` riguarda i vecchi metodi, eliminalo. `kind` dice cosa scorre: una chiamata (predefinita), notify (nessuna risposta), source (il nodo invia elementi), sink (il chiamante invia elementi) o duplex (entrambi). `slow` ha una scadenza: `timeoutS: 2`. Ciò che un metodo scrive con `console.log` appare nel terminale del servizio.",
 					},
-					{ title: "Avviare il nodo", text: "" },
+					{ title: "Avviare il servizio", text: "`alligator run` lo avvia una volta, senza badare alle modifiche." },
 					{
 						title: "Chiamata e notify",
-						text: "Un notify non riceve risposta; la sua riga appare nel terminale 1: `log: hello without reply`.",
+						text: "In un secondo terminale. Un notify non riceve risposta; la sua riga appare nel terminale 1: `log: hello without reply`.",
 					},
 					{ title: "Source", text: "Il nodo invia gli elementi; il comando ne stampa uno per riga, poi il risultato." },
 					{
@@ -380,43 +385,38 @@ export const it: Dict = {
 				title: "Inviti",
 				summary: "Dare diritti a un altro dispositivo con un invito invece di copiare token, confermarlo con un numero e revocarlo.",
 				intro: "Un invito (`ali1…`, anche come QR code o link `alligator://invite/…`) contiene un codice monouso. Il dispositivo che lo riscatta riceve i diritti dei gruppi scelti; con `--confirm` entrambe le parti mostrano un numero da confrontare.",
-				needs: ["Il comando `alligator`.", "Node.js 24.12 o più recente e la libreria TypeScript: il gruppo ha bisogno di un metodo da chiamare."],
+				needs: ["Il comando `alligator`.", "Il progetto `my-stack` di «Primi passi» con il servizio `greeter`, in uno dei tre linguaggi."],
 				steps: [
 					{
-						title: "Creare il nodo A",
-						text: "Il nodo A non ha bisogno di un tuo root: crea il proprio root di invito per i token che dà.",
+						title: "Vedere cosa è già pronto",
+						text: "`alligator new service` ha già scritto entrambi: un invito può dare il gruppo `users`, e i membri di `users` possono chiamare ogni metodo che inizia con `greeter.`. All’inizio nel gruppo non c’è nessuno. Il servizio non ha bisogno di un tuo root: crea il proprio per i token che dà.",
 					},
-					{
-						title: "Attivare gli inviti",
-						text: "Modifica `node-a/node.json`: `invite.groups` elenca i gruppi che un invito può dare. L’invito contiene l’indirizzo di ascolto; `announce` serve solo se altri raggiungono il nodo con un altro indirizzo. Su un nodo in esecuzione: `alligator node config set invite.groups='[\"friends\"]'`, poi riavvialo.",
-					},
-					{
-						title: "Un metodo e il diritto del gruppo",
-						text: "I gruppi ricevono i loro diritti in `access.datalog`: i membri di `friends` possono chiamare `echo`.",
-					},
-					{ title: "Avviare il nodo A", text: "" },
+					{ title: "Avviare il servizio", text: "`alligator run` compila il servizio e lo avvia una volta; va bene anche `alligator dev`." },
 					{
 						title: "Creare un invito",
-						text: "In un secondo terminale, dentro `node-a`. `--confirm` ti fa controllare ogni riscatto, `--net` mette l’app key nell’invito. Si può riscattare una volta entro 24 ore; il codice esiste solo in questo testo.",
+						text: "In un secondo terminale. `node connect` ricorda il servizio, così i comandi seguenti non hanno bisogno di `--node`. `--confirm` ti fa controllare ogni riscatto, `--net` mette l’app key nell’invito. Si può riscattare una volta entro 24 ore; il codice esiste solo in questo testo.",
 					},
 					{ title: "Attendere il riscatto", text: "`invite confirm` mostra ogni riscatto che aspetta la tua risposta." },
 					{
 						title: "Accettarlo sull’altro dispositivo",
-						text: "In un terzo terminale: `node init --invite` crea il nodo B con l’app key dell’invito e lo riscatta. Mostra un numero di confronto.",
+						text: "In un terzo terminale, nella cartella sopra `my-stack`. Su un vero secondo computer funziona allo stesso modo, appena il servizio ascolta su un indirizzo raggiungibile da lì invece che su 127.0.0.1. `node init --invite` crea un nodo con l’app key dell’invito e lo riscatta. Mostra un numero di confronto. Senza `--listen` questo nodo chiama solo gli altri e non è raggiungibile.",
 					},
 					{
 						title: "Confrontare i numeri",
-						text: "Il terminale 2 mostra lo stesso numero. Se corrisponde, rispondi `y`. Il nodo B ora tiene in `node-b/held/` un token per il gruppo `friends`; i programmi sul nodo B lo usano quando chiamano il nodo A.",
+						text: "Il terminale 2 mostra lo stesso numero. Se corrisponde, rispondi `y`. Il portatile ora tiene in `laptop/held/` un token per il gruppo `users`; i programmi con questo nodo lo usano quando chiamano il servizio.",
 					},
 					{
 						title: "I tuoi dispositivi",
-						text: "`--device` invita un tuo dispositivo: i due nodi si scambiano i root di invito e possono chiamare i gruppi l’uno dell’altro.",
+						text: "Premi Ctrl+C nel terminale 2 per terminare `invite confirm`. `--device` invita un tuo dispositivo: i due nodi si scambiano i root di invito e possono chiamare i gruppi l’uno dell’altro. Perciò questo riceve un indirizzo con `--listen`.",
 					},
 				],
 				test: [
-					{ title: "Elencare gli inviti", text: "Premi Ctrl+C nel terminale 2 per terminare `invite confirm`. L’elenco mostra chi ha riscattato l’invito." },
-					{ title: "Chiamare il nodo A come nodo B", text: "Nel terminale 3: `--as node-b` chiama con l’identità del nodo B e il token in `node-b/held/`. L’ID peer del nodo A è quello dopo `from` più sopra." },
-					{ title: "Revocarlo", text: "Il token del nodo B smette subito di funzionare: la stessa chiamata dal terminale 3 ora fallisce." },
+					{ title: "Elencare gli inviti", text: "L’elenco mostra chi ha riscattato quale invito." },
+					{
+						title: "Chiamare il servizio dal portatile",
+						text: "Nel terminale 3: `--as laptop` chiama con l’identità del portatile e il token in `laptop/held/`. L’ID peer del servizio è quello dopo `from` più sopra.",
+					},
+					{ title: "Revocarlo", text: "Il token del portatile smette subito di funzionare: la stessa chiamata dal terminale 3 ora fallisce." },
 				],
 			},
 			docker: {
@@ -540,14 +540,23 @@ export const it: Dict = {
 				intro: "I nodi possono comunicare il loro carico. Una chiamata distribuita sceglie un fornitore in base al carico e a ciò che la chiamata richiede (must, should, important), e si può limitare a gruppi e zone come `zone:ch`.",
 				needs: ["Il comando `alligator`.", "Node.js 24.12 o più recente e la libreria TypeScript."],
 				steps: [
-					{ title: "Creare un progetto e un root", text: "" },
+					{
+						title: "Creare un servizio e un root",
+						text: "Il programma scritto da `alligator new service` avvia un nodo. Qui gira tre volte, ogni volta con altre impostazioni; la cartella preparata `node` resta inutilizzata.",
+					},
 					{ title: "Creare tre nodi", text: "Stesso root, stessa app key, una cartella e una porta ciascuno." },
 					{
 						title: "Attivare i rapporti di carico",
 						text: "Aggiungi `\"load\": true` in `a/node.json`, `b/node.json` e `c/node.json`. Senza, un nodo non comunica nulla.",
 					},
-					{ title: "Scrivere il metodo", text: "Lo stesso metodo su ogni nodo; risponde con il nome della cartella del suo nodo." },
-					{ title: "Avviare i tre nodi", text: "Un terminale ciascuno, tutti nella cartella `lb`." },
+					{
+						title: "Scrivere il metodo",
+						text: "Sostituisci il contenuto di `methods.ts`. Il metodo è lo stesso su ogni nodo; risponde con il nome della cartella del suo nodo.",
+					},
+					{
+						title: "Avviare i tre nodi",
+						text: "Un terminale ciascuno, tutti nella cartella `lb`. `alligator run` avvia un servizio con l’unica cartella che contiene le sue impostazioni. Per più nodi avvia tu il programma e dagli il percorso di ogni `node.json`.",
+					},
 					{
 						title: "Vedere la classifica",
 						text: "In un quarto terminale. `--candidates` mostra in che ordine i nodi verrebbero scelti, e perché: costo, quota libera, chiamate aperte, CPU, RAM, banda, gruppi. Gli ID peer sono accorciati ai primi e agli ultimi sei caratteri; le chiamate aperte contano solo le chiamate dell’applicazione in corso, non questa richiesta.",
@@ -584,11 +593,11 @@ export const it: Dict = {
 					},
 					{
 						title: "Creare il nodo",
-						text: "In una cartella sua, così il server web non serve mai `node.seed` né il root. `/ws` è l’indirizzo WebSocket.",
+						text: "Un servizio in una cartella sua, così il server web non serve mai `node.seed` né il root. I metodi vengono dall’esempio del repository.",
 					},
 					{
-						title: "Consentire l’origine della pagina",
-						text: "Aggiungi `ws.origins` in `node/node.json`; senza, il nodo rifiuta ogni browser.",
+						title: "Inserire root, indirizzi e origine",
+						text: "In `web-node/node/node.json`: `roots` riceve l’ID appena mostrato da `root init`. `listen` riceve due indirizzi, quello con `/ws` è per i browser. `ws.origins` consente la pagina; senza, il nodo rifiuta ogni browser.",
 					},
 					{ title: "Avviare il nodo", text: "" },
 					{ title: "Servire la pagina", text: "In un secondo terminale. Solo su 127.0.0.1." },
