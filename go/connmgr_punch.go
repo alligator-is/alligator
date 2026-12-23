@@ -95,20 +95,3 @@ func offersMethod(ms []Method, name string) bool {
 	}
 	return false
 }
-
-// managerNetChanged: the node's addresses changed (VM14); waiting times of hole punching end
-// and relayed connections try again at once.
-func managerNetChanged(m *manager) {
-	m.pmu.Lock()
-	PunchNetChanged(m.punchWaits)
-	for _, t := range m.punchTimers {
-		t.Stop()
-	}
-	clear(m.punchTimers)
-	m.pmu.Unlock()
-	for _, c := range PoolAll(m.pool) {
-		if c.Peer != "" && RelayedConn(c) {
-			autoPunch(m, c.Peer)
-		}
-	}
-}

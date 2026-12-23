@@ -12,7 +12,8 @@ package alligator
 // with node.conn.hold and set up again after a loss: after 1 s ±20 %, after $goaway at once,
 // after a failure when the waiting time is over. Over a relay the initiator starts hole
 // punching by itself (4f.6, VM7; connmgr_punch.go); after a failure it waits 30 min, doubled
-// up to 24 h (punch_wait.go).
+// up to 24 h (punch_wait.go). A network change ends every waiting time and sets kept peers up
+// anew (4f.7, VM14; connmgr_net.go).
 //
 // Same in TS (connmgr.ts) and Rust (connmgr.rs).
 
