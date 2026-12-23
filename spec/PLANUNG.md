@@ -1095,6 +1095,15 @@ gemeinsames Paket für die Shell lohnt sich erst, wenn beide sich bewährt haben
 Flow-System sinnvoll ist, ist noch nicht entschieden. Es blockiert nichts: Workflows
 ändern das Wire-Format nicht.
 
+**Wofür es sich lohnen könnte** (Frage des Nutzers, 2026-12-23): vor allem für viele Geräte (IoT), die
+oft offline sind. Beispiel: ein Firmware-Update auf 200 Geräte verteilen, auf jedes warten, prüfen, bei
+Fehlern zurückrollen. Der Ablauf liefe auf einem Service, nicht auf den Geräten. Für Messwerte, einen
+Schaltbefehl oder einen Service, der den nächsten aufruft, reichen Aufrufe und Streams.
+**Der Entwurf kann genau das noch nicht:** Ein Lauf endet mit dem Aufruf, höchstens 60 s, und übersteht
+keinen Neustart („Nicht in der ersten Version“, unten). Für IoT müsste ein gespeicherter Zustand in die
+erste Version, dazu Warten auf ein Gerät, bis es wieder verbunden ist, und Wiederholen je Gerät. Ohne
+das bringt ein Flow gegenüber etwas Code im Service wenig. Offen, bis es so einen Ablauf wirklich gibt.
+
 **Geht das? Ja, und ohne Änderung am Wire-Protokoll.** Ein Workflow („Flow“) ist für
 seine Aufrufer eine ganz normale Methode. Ein Knoten mit Flow-Engine (der **Flow-Host**)
 führt sie aus, indem er selbst die Methoden anderer Knoten aufruft.

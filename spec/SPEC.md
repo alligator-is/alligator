@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.117)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.119)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -20,7 +20,6 @@ Bausteine:
 | Verwaltung    | Admin-API, Token-Textformat, Schlüsseldatei des Roots (Abschnitt 11) |
 | Verbindungen  | Verbindungsmanager, Erreichbarkeit, Relay, Hole Punching, Lastverteilung (Abschnitt 13) |
 | Datenschutz   | Voreinstellungen, Speicherfristen, pseudonyme Logs, Auskunft und Löschung (Abschnitt 14) |
-| Workflows     | optional, noch offen: Funktionen als Graph verbinden und als neue Methode anbieten (Abschnitt 12) |
 | Sicherheit    | Bedrohungsmodell, Grenzen und Post-Quanten-Schutz in Abschnitt 9 |
 
 Die Schlüsselwörter MUSS, SOLL, KANN sind wie MUST/SHOULD/MAY in RFC 2119 zu lesen.
@@ -1494,7 +1493,7 @@ medientyp = tstr   ; RFC 6838 in Kleinbuchstaben, Untertyp darf "*" sein: "image
   und `result`; `args` MUSS ein Tupel sein. Meldung wie 9.3 mit dem Schlüssel als Wurzel,
   z. B. `args.elems[1]: opt`.
 - Dasselbe Schema prüft der Knoten vor dem Handler (Abschnitt 9.3). Werkzeuge wie der
-  Admin erzeugen daraus Formulare und prüfen Verbindungen in Workflows (Abschnitt 12).
+  Admin erzeugen daraus Formulare.
 
 ## 8. Berechtigungen: Biscuit-Tokens
 
@@ -2087,7 +2086,6 @@ Die Spezifikation soll gegen folgende Angreifer schützen:
 | Peer mit Admin-Rechten über das Netz | will einen Knoten übernehmen | Root-Liste und Einstellungen standardmäßig nur lokal (11.1); kein Vollzugriff ohne Token (8.1) |
 | Missbrauch von `node.nat.dialback` | will fremde Rechner anwählen lassen | nur die IP des Aufrufers, 4 Tests pro Minute, dieselbe Adresse 1 Mal (13.2) |
 | Nutzer eines Relays | will Bandbreite verbrauchen oder mitlesen | Recht nötig, Grenzen; innen Ende-zu-Ende verschlüsselt (13.3) |
-| Aufrufer eines Workflows | will über den Flow mehr erreichen, als er selbst darf | Flow-Token nur mit den Rechten des Flows, auf Zielknoten beschränkt; keine `admin.`-, `$`- oder `flow.`-Aufrufe aus Flows (12.2, 12.3) |
 | Aktiver Angreifer im Netz | ändert, wiederholt oder verwirft Pakete | Authentisierte Schlüssel, AEAD, Sendesperre des Responders (4) |
 | Fremder ohne `appKey` | erreicht die Ports | Nachricht 1 scheitert; Grenzen (9.2) |
 | Teilnehmer ohne Rechte | schließt Handshakes ab, erzeugt beliebig viele Peer-IDs | geschlossener Modus (8.10), Grenzen (9.2) |
@@ -2150,9 +2148,6 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Relay: weitergeleitete Verbindungen | 256 | `ERROR 429` |
 | Relay: Datenrate pro Verbindung | 1 MB/s | nicht mehr lesen (Gegendruck) |
 | Relay: Dauer einer Reservierung | 1 h, dann erneuern | Aufruf mit `DONE` beenden |
-| Workflow-Lauf | 100 Schritte, 60 s, 16 parallele Teilaufrufe, 8 MB, 10 000 CEL-Kosteneinheiten | `ERROR 500` (12.4) |
-| Workflows pro Flow-Host | 1000 | `admin.flows.put` mit `ERROR 429` ablehnen |
-| gleichzeitige Workflow-Läufe pro Host | 256 | `ERROR 429` |
 | Verbindungsversuche des Verbindungsmanagers pro Ziel-IP (IPv6 je /64, ein DNS-Name für sich; Hinweise der Anwendung mitgezählt; über ein Relay zählt die IP des Relays, wenn er es dafür erst wählt) | 10 pro Minute | Versuch auslassen |
 | offene `node.conn.hold` (13.1) | 1 pro Verbindung, 256 im Knoten | `ERROR 429` |
 
@@ -2316,7 +2311,6 @@ deshalb nur eine Übergangsoption.
 | Metadaten                 | Größen und Peer-IDs sichtbar                  | Padding als Standard, Deck-Traffic wählbar, verdeckte IDs |
 | Verwaltung                | Admin-App, Identitäten und Gruppen per Replikation | einheitliche Admin-API, Tokens offline signierbar |
 | Erreichbarkeit            | nicht Teil von Alligator 1.x                  | automatischer Aufbau, Relay, Hole Punching, Lastverteilung |
-| Workflows                 | nein                                          | Funktionen als Graph verbinden, als neue Methode anbieten |
 | Schutz vor Überlastung    | keiner                                        | Grenzen für Verbindungen, Aufrufe, Bytes, Tokens |
 
 ## 11. Verwaltung
@@ -2553,8 +2547,6 @@ geprüft wird die ganze `node.json` danach (11.4).
 | `admin.invites.devices` | 0 | `[]` | `[* invite-device-info]` (Anhang C): die eigenen Geräte mit Root-ID, verloren ja/nein und Zahl der wartenden Meldungen (2, seit 0.94) |
 | `admin.config.get` | 0 | `[]` | `node-config` (Anhang C): die Werte aus `node.json` mit allen Standardwerten |
 | `admin.config.set` | 0 | `[{* tstr => any}]` | `null` |
-| `admin.flows.ls` / `.put` / `.remove` | 0 | `[]` / `[flow]` / `[name]` | Workflows (Abschnitt 12), nur auf Flow-Hosts |
-| `admin.flows.runs` | 2 | `[name / null, live: bool]` | Items: Läufe mit Dauer, Ergebnis bzw. Fehler und Schritt; nur auf Flow-Hosts |
 
 - **Lesende Methoden**: `admin.status` meldet als `version` die Protokollversion
   `"alligator/2"` (nicht die der Bibliothek), damit alle Implementierungen gleich
@@ -2929,99 +2921,9 @@ eigener Root sein, nicht der Root eines Netzes.
   (`node`, `go`), enden mit ihnen, auch nach einem Absturz (Windows: Job-Objekt mit
   `KILL_ON_JOB_CLOSE`; Linux und macOS folgen).
 
-## 12. Workflows (optional, noch nicht entschieden)
+## 12. (entfallen)
 
-> **Status:** Dieser Abschnitt ist ein Entwurf. Ob ein Flow-System sinnvoll ist, ist
-> noch offen. Workflows setzen nur auf dem Protokoll auf und ändern nichts am
-> Wire-Format; eine Implementierung von Alligator v2 MUSS sie nicht anbieten. Wird ein
-> Flow-System gebaut, gilt dieser Abschnitt.
-
-Ein **Workflow** („Flow“) verbindet Methoden, die es im Netz schon gibt, zu einer neuen
-Methode. Für seine Aufrufer ist er eine gewöhnliche Methode. Ein Knoten mit
-Flow-Engine, der **Flow-Host**, führt ihn aus, indem er selbst die Methoden anderer
-Knoten aufruft. Das Wire-Protokoll bleibt dafür unverändert.
-
-```
-Aufrufer ──CALL flow.bestellung──▶ Flow-Host ──CALL lager.reservieren──▶ Knoten A
-                                       │     ──CALL preis.berechnen───▶ Knoten B
-         ◀──────DONE (Ergebnis)────────┘
-```
-
-### 12.1 Flow-Dokument
-
-```
-flow = {"name": tstr,                    ; Methode heißt dann flow.<name>
-        "kind": 0..3,
-        ? "desc": tstr,
-        "args": schema, "result": schema, ; wie in 7.2
-        ? "item": schema, ? "input": schema,
-        "steps": {+ step-id => step},
-        "result-expr": cel,               ; Ergebnis des Flows
-        ? "layout": any}                  ; Positionen im Editor, gehört nicht zum Hash
-step = {"call": [[+ peer-id], methode: tstr],
-        "args": cel,                       ; muss ein Array ergeben
-        ? "if": cel,                       ; Schritt nur ausführen, wenn wahr
-        ? "each": cel,                     ; für jedes Element einer Liste bzw. des Eingabe-Streams
-        ? "out": bool,                     ; Ergebnisse werden Items des Ausgabe-Streams
-        ? "timeout-ms": uint, ? "retry": 0..5,
-        ? "fallback": cel}                 ; Ersatzwert, wenn der Schritt scheitert
-step-id = tstr                             ; Buchstaben, Ziffern, _
-cel     = tstr                             ; Ausdruck in CEL
-```
-
-- Der Flow wird deterministisch codiert (5.4); `flow-hash =
-  BLAKE2s-256(Bytes ohne "layout")[0..16]` ist seine Version.
-- **Ausdrücke** sind in **CEL** (Common Expression Language) geschrieben. CEL ist nicht
-  Turing-vollständig, läuft abgeschottet und hat eine Kostengrenze. Verfügbar sind:
-  `args` (Argumente des Flows), `steps.<id>.result`, `steps.<id>.items` (Items eines
-  Ausgabe-Streams, als Liste), `item` (innerhalb von `each`), `input` (Eingabe-Stream,
-  nur in `each`) und `caller` (Peer-ID des Aufrufers als Bytes).
-- **Reihenfolge**: Ein Schritt hängt von allen Schritten ab, die seine Ausdrücke über
-  `steps.<id>` verwenden. Zyklen sind ein Fehler. Unabhängige Schritte laufen parallel.
-- **Ziel**: Die Peer-IDs in `call` werden der Reihe nach versucht. Der nächste kommt
-  dran, wenn die Verbindung scheitert oder der Aufruf mit 404, 429, 500 oder 502
-  endet.
-- Ein Flow mit kind 2 hat höchstens einen Schritt mit `"out": true`.
-
-### 12.2 Bereitstellen
-
-- Der Admin sendet den Flow mit `admin.flows.put` an den Flow-Host. Der Host MUSS ihn
-  vor dem Speichern prüfen: Schema, Zyklen, CEL-Ausdrücke kompilierbar, Grenzen (12.4).
-- Der Host bietet ihn danach als Methode `flow.<name>` an. Sie bekommt eine neue ID
-  (hinten angehängt, 7), das Manifest einen neuen Hash, `$describe` die Schemas des
-  Flows. Wird ein Flow ersetzt, behält er seine ID.
-- Ein Flow DARF keine `$`-Methoden, keine `admin.`-Methoden und keine `flow.`-Methoden
-  aufrufen. Das verhindert Schleifen über mehrere Hosts und den Missbrauch eines Flows
-  zur Verwaltung. Verschachtelte Flows sind für eine spätere Version vorgesehen.
-
-### 12.3 Rechte
-
-- **Den Flow aufrufen** braucht ein gewöhnliches Recht beim Host, z. B.
-  `right("flow.bestellung")`.
-- **Der Flow** ruft die Methoden mit der Identität des Hosts auf. Der Host braucht dafür
-  ein Token mit genau diesen Rechten (**Flow-Token**). Der Admin leitet sie beim
-  Bereitstellen aus dem Flow ab und lässt das Token vom Root ausstellen, mit
-  `right(...)` für jede aufgerufene Methode und einer Einschränkung auf die Zielknoten:
-  `check if node($n), {hex:…, hex:…}.contains($n);`.
-- Wer den Flow aufrufen darf, löst damit die Methoden dahinter aus, aber nur so, wie
-  der Flow es vorgibt (wie eine gespeicherte Prozedur). Werkzeuge MÜSSEN beim
-  Bereitstellen anzeigen, welche Rechte ein Flow auf diese Weise weitergibt.
-- Im Namen des ursprünglichen Aufrufers weiterzurufen, ginge nur mit
-  Third-Party-Blöcken (Datalog v3.2). Diese sind in v2.0 nicht erlaubt (8.2). Der Host
-  MUSS stattdessen jeden Lauf mit dem Aufrufer im Audit-Log festhalten.
-
-### 12.4 Ausführung und Grenzen
-
-- Bricht ein Schritt ab und hat er keinen `fallback`, endet der Flow mit `ERROR`: Code
-  des Schritts bei 4xx, sonst 500; die Meldung nennt die `step-id`.
-- Bricht der Aufrufer ab (499), MUSS der Host alle laufenden Teilaufrufe mit 499
-  abbrechen.
-- Grenzen pro Lauf (Empfehlungen, Abschnitt 9.2): 100 Schritte, 60 s Laufzeit,
-  16 gleichzeitige Teilaufrufe, 8 MB Zwischendaten, 10 000 Kosteneinheiten pro
-  CEL-Ausdruck. Wird eine überschritten, endet der Lauf mit `ERROR 500`.
-- Ein Lauf lebt nur so lange wie der Aufruf. Langlaufende Workflows mit gespeichertem
-  Zustand, Auslöser per Zeitplan und eigener Code in Schritten sind für spätere
-  Versionen vorgesehen.
+Entfallen seit 0.119. Die Nummer bleibt frei, damit Verweise auf die Abschnitte danach stimmen.
 
 ## 13. Verbindungsaufbau, NAT-Traversal und Lastverteilung
 
@@ -3774,7 +3676,6 @@ technische Einordnung, keine Rechtsberatung.
 | Adress-Records | Peer-ID, IP-Adressen, Zeitpunkte | Cache, `$lookup`, pkarr |
 | Relay | wer mit wem wann verbunden ist | Relay (13.3) |
 | Lastmeldungen | Auslastung und Ausstattung eines Geräts (grobe Klassen, keine Modellnamen) | `node.load.*` (13.5) |
-| Workflow-Läufe | Aufrufer und Zeitpunkt | Flow-Host (12) |
 | Inhalte der Aufrufe | beliebig, Sache der Anwendung | unterwegs immer verschlüsselt |
 
 ### 14.2 Voreinstellungen
@@ -3804,7 +3705,6 @@ konfiguriert werden:
 | Gespeichert | Frist |
 |---|---|
 | Audit-Log | 30 Tage; IP-Adressen darin nach 7 Tagen gekürzt (IPv4 auf /24, IPv6 auf /48) |
-| Workflow-Läufe | 30 Tage |
 | Token-Cache | bis zum Ablauf des Tokens |
 | Adress-Records | bis zu ihrem Ablauf (2) |
 | Cache statischer ML-KEM-Schlüssel | 90 Tage nach der letzten Verbindung |
@@ -3844,8 +3744,8 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 - **Umfang**: Tokens mit der Peer-ID als `holder` (aufsteigend nach token-ref), Einträge
   im Audit-Log, offene Verbindungen (`peer-info`) und der statische ML-KEM-Schlüssel,
   soweit der Knoten sie hat; seit 0.84 die Einlösungen von Einladungen (`invites/`, 2:
-  `id`, Notiz, Zeit, Ablauf, Vergleichszahl); dazu, sobald es sie gibt, Adress-Records,
-  Workflow-Läufe und Reservierungen am Relay. Jeder neue Speicher mit Personendaten MUSS
+  `id`, Notiz, Zeit, Ablauf, Vergleichszahl); dazu, sobald es sie gibt, Adress-Records
+  und Reservierungen am Relay. Jeder neue Speicher mit Personendaten MUSS
   in beide Methoden.
 - **Log**: Der Knoten sucht die Einträge über das Pseudonym mit **jedem** vorhandenen
   log-key (14.3), also auch im vorigen Zeitraum. Die Auskunft zeigt die Einträge wie
@@ -3899,7 +3799,6 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 | PQ-Authentisierung, hybride Roots | **entschieden (0.5):** jetzt statt in v3 (4.1, 8.11) |
 | Metadaten-Stufe | **entschieden (0.5):** Stufe 1 als Standard (5.3) |
 | Verwaltung | **entschieden (0.6, 0.53):** `alligator` als Befehlszeile in Rust (vorher TypeScript); Oberfläche als Desktop-App mit Tauri und React, die die Rust-Bibliothek direkt nutzt; Admin-API (11) |
-| Workflows | **offen:** ob ein Flow-System sinnvoll ist; Entwurf in Abschnitt 12 |
 
 ### A.2 Phasen
 
@@ -3922,8 +3821,6 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Danach **Phase 3b**: Admin-API (11.1) samt lokalem Transport in allen drei
    Implementierungen, Schemas in `$describe` (7.2), Befehle `alligator node …`;
    Auskunft und Löschung (14.4), `alligator privacy …` (14.5).
-   **Phase 3c (offen, nur wenn Workflows beschlossen werden)**: Flow-Engine in JS (12),
-   `admin.flows.*`, Bereitstellen per Befehlszeile.
 4. **Adressen**: Peer-ID-Textform, Multiaddr, Adress-Records (mit `static-ek`), Tickets,
    `$lookup`, mDNS mit verdeckter ID, verschlüsselte pkarr-Einträge;
    Verbindungsmanager (13.1) und Lastverteilung (13.5).
@@ -3958,7 +3855,6 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    macOS `.app`/`.dmg`, Linux `.deb`/`.rpm`/AppImage) mit App-Icon, Eintrag im Startmenü
    bzw. unter Programme, auf Wunsch Desktop-Symbol, Symbol im Infobereich (Status, Knoten
    starten/stoppen) und signierten Updates.
-   Graph-Editor (React Flow) nur, wenn Workflows beschlossen werden.
    Dazu der **WebSocket-Transport** für reine Browser-Apps ohne Tauri und Netze, die nur
    HTTP(S) durchlassen, auch als Tarnung über TLS auf Port 443 (festgelegt in 0.87: 2 und
    3.1; Schritte WS.1–WS.9 in PLANUNG, Abschnitt „WebSocket-Transport“). Später, zusammen mit QUIC (Phase 7), **WebTransport** (HTTP/3)
@@ -3977,7 +3873,7 @@ Geprüft:
 - JS `@noble/hashes` (`blake2s`, `hmac`) und `@noble/ciphers` (`chacha20poly1305`)
   genügen für eine eigene Noise-Implementierung.
 
-Verwendet (mit „später“ und für Workflows: nur vorgesehen):
+Verwendet (mit „später“: nur vorgesehen):
 
 | Zweck | Go | Rust | JS |
 |---|---|---|---|
@@ -3992,7 +3888,6 @@ Verwendet (mit „später“ und für Workflows: nur vorgesehen):
 | Biscuit | `github.com/eclipse-biscuit/biscuit-go/v2` v2.2.3 (nur Datalog v3.0) | `biscuit-auth` 7.0.0 | `@biscuit-auth/biscuit-wasm` 0.7.0 (WASM) |
 | ML-KEM (pq) | `crypto/mlkem` (Standardbibliothek ab Go 1.24; `mlkemtest` für Vektoren ab 1.26; `NewDecapsulationKey768(seed)` für die Ableitung aus `d ‖ z`) | `ml-kem` | `@noble/post-quantum` (`ml_kem768.keygen(seed)`) |
 | ML-DSA-65 (Roots) | `crypto/mldsa` (Standardbibliothek) | `ml-dsa` 0.1.3 (RustCrypto, ohne Standard-Features, mit `alloc`; `ExpandedSigningKey::from_seed(ξ)`, `sign_deterministic`, `verify_with_context`) | `@noble/post-quantum` (`ml_dsa65`; Kontext und deterministisches Signieren geprüft) |
-| CEL (Workflows) | `github.com/google/cel-go` | `cel-interpreter` | `cel-js` o. ä. (zu wählen) |
 | Argon2id, XChaCha20 (Root-Datei) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
 | Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp` (seit 0.76), `github.com/jackpal/go-nat-pmp` (später) | `igd-next` (seit 0.76) | `@achingbrain/nat-port-mapper` (seit 0.76) |
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` |
@@ -4002,7 +3897,6 @@ Verwendet (mit „später“ und für Workflows: nur vorgesehen):
 | Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13, Feature `tray-icon` für das Symbol im Infobereich; `@tauri-apps/api`, `@tauri-apps/cli`; `tauri-plugin-dialog` 2.9 für die Auswahl von Ordnern und Dateien, nur aus dem Rust-Teil aufgerufen); Installer mit NSIS 3.13 über den Tauri-Bundler (lädt NSIS beim ersten Bauen); Updates, Autostart und Job-Objekt eigene Umsetzung ohne weitere Kisten | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
 | Bedienelemente der Oberfläche | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |
 | Editor (Datalog, `node.json`, Argumente) | – | – | Monaco (`monaco-editor` 0.58.0), erst beim Öffnen geladen, nur Editor und JSON; im Installer lokal, ohne Netz. `dompurify` per `overrides` auf 3.5.2 (die mitgelieferte 3.4.17 hat GHSA-qm7q-q8h9-jg8q) |
-| Graph-Editor (Oberfläche) | – | – | React Flow (`@xyflow/react`), nur wenn Workflows beschlossen werden |
 
 ### A.4 Messmethode
 
@@ -5226,8 +5120,6 @@ Noch offen:
   geschrieben (kein Linux-Ziel installiert); gelaufen ist nur die Named Pipe. In CI unter
   Linux laufen lassen.
 - Rate-Limit für `$revocations` (8.8, KANN) zusammen mit den übrigen Rate-Limits.
-- CEL: Bibliotheken in allen drei Sprachen vergleichen (gleiche Ergebnisse, Kostengrenze,
-  Umgang mit Bytes und CBOR-Werten). Für die Engine in JS zuerst.
 - Graph-Editor: Drawflow, Rete.js, LiteGraph.js ohne Build-Schritt ausprobieren.
 - Hole Punching: Erfolgsquote mit TCP außerhalb der Testumgebung (echte Router,
   Mobilfunk), auch für den reinen Wähl-Modus in TS (seit 0.77).
@@ -5296,8 +5188,6 @@ Noch offen:
 - Lastverteilung: Auswahl nach Rendezvous-Hashing für feste Schlüssel und Anbieterlisten
   (gleiche Wahl in allen drei Sprachen); Filter nach `must` und Wert `f` für Beispiele
   aus `load`, `hw` und `needs`.
-- Workflows: Flow-Dokument mit `flow-hash`; Reihenfolge der Schritte; CEL-Ausdrücke mit
-  erwarteten Ergebnissen in allen drei Sprachen.
 - Zustandsautomat (Anhang E): Folgen von Ereignissen mit erwarteten Zuständen und Frames.
 
 ## Anhang C: CDDL
@@ -5478,16 +5368,16 @@ hw             = {? "cpu" => {"cores" => uint, "score" => uint}, ? "ram" => uint
                   ? "net" => {"up" => uint, "down" => uint}}
 ; Relay-Adresse: <multiaddr des Relays>/alg-relay/<peer-id des Relays>, Code 0x300003
 
-; Workflows (Abschnitt 12, optional)
-flow = {"name" => tstr, "kind" => 0..3, ? "desc" => tstr,
-        "args" => schema, "result" => schema, ? "item" => schema, ? "input" => schema,
-        "steps" => {+ tstr => step}, "result-expr" => tstr, ? "layout" => any}
-step = {"call" => [[+ peer-id], tstr], "args" => tstr, ? "if" => tstr, ? "each" => tstr,
-        ? "out" => bool, ? "timeout-ms" => uint, ? "retry" => 0..5, ? "fallback" => tstr}
 present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.118 → 0.119 (keine Workflows, Entscheidung des Nutzers)
+
+- **12**: Der Entwurf für Workflows entfällt, dazu `admin.flows.*` (11.1), die Grenzen dafür (9.2),
+  Phase 3c (A.2), CEL und der Graph-Editor (A.3) und die Typen in Anhang C. Umgesetzt war davon
+  nichts. Die Nummer 12 bleibt frei. Gründe: PLANUNG 9.5.
 
 ### 0.116 → 0.117 (Erlaubnisse zurücknehmen und auflisten, PLANUNG SA6, SA7)
 
