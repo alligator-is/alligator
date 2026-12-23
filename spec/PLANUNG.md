@@ -5362,11 +5362,15 @@ gemischten Sprachen.
 image-resize/
   Cargo.toml | package.json | go.mod
   src/main.rs | main.ts | main.go
-  node.json, access.datalog
-  node.seed          geheim, nicht im Repository
+  node/
+    node.json, access.datalog
+    node.seed        geheim, nicht im Repository
   Dockerfile         nur ein Angebot
   .gitignore, README.md
 ```
+
+Die Dateien des Knotens liegen in `node/`, getrennt vom Code: Der Container bekommt genau
+diesen Ordner als `/node`, das Image enthält nie einen Schlüssel.
 
 Firmen verbinden sich mit Einladungen (2); jede behält ihren eigenen Schlüssel und bestimmt
 selbst, wer ihre API aufrufen darf. Gemeinsam ist nur der `appKey`.
@@ -5396,9 +5400,13 @@ die Anleitung zeigt Docker nur als Beispiel.
 
 **Ausprobiert (von Hand, ohne neue Befehle):** Eine Firma mit einer Identität hat mit zwei
 Einladungen eine API in Go und eine in TypeScript aufgerufen, ohne gemeinsamen Root und ohne
-gemeinsames Projekt. Zwei APIs in einem Repository: TypeScript mit npm und in Docker, Rust
-und Go ohne Docker. Nicht ausprobiert: Rust über Firmengrenzen, getrennte Server, Docker mit
-Rust und Go.
+gemeinsames Projekt. Zwei APIs in einem Repository in allen drei Sprachen. Eine API je Sprache
+in Docker, aufgerufen und mit `docker stop` in unter 1 s sauber beendet: Rust (36 MB) und Go
+(40 MB) in zwei Stufen, erst bauen, dann nur das Programm auf `alpine`; TypeScript (286 MB) auf
+`node:24-alpine`. Alle ohne Root-Rechte und mit `STOPSIGNAL SIGINT`, weil die Programme aus
+„Erste Schritte“ nur auf Strg+C hören. Das Rust-Image baut mit 2 Aufträgen gut 4 Minuten.
+Nicht ausprobiert: Rust über Firmengrenzen, getrennte Server, Rechte des Ordners `node/`
+unter Linux.
 
 **Dabei aufgefallen:**
 
@@ -5408,6 +5416,7 @@ Rust und Go.
 | PN3 | `node connect` braucht `admin.status`; wer nur eine API aufrufen darf, bekommt 403 und muss `--peer`, `--token` und `--app-key` bei jedem Aufruf angeben. | Das Ziel auch ohne `admin.status` merken und nur melden, dass der Status nicht lesbar ist. |
 | PN4 | Ein Knoten hat genau einen `appKey`. Wer in zwei Netzen aufruft, braucht zwei Identitäten. | In den Anleitungen sagen; `new` fragt nach dem Namen des Netzes oder nimmt ihn aus der Einladung. |
 | PN5 | `cargo new` kann im Unterordner ein eigenes Git-Repository anlegen; der Code landet dann nicht im äußeren. | Vorlage selbst schreiben, nicht `cargo new` aufrufen. |
+| PN6 | Im Container muss `listen` auf `0.0.0.0` stehen, auf dem eigenen Rechner reicht `127.0.0.1`; beides aus derselben `node.json` geht nicht. | Vor `new` entscheiden: `new` schreibt `127.0.0.1` und das Dockerfile überschreibt die Adresse, oder eine zweite `node.json` für den Server. |
 
 **Reihenfolge:** `new` für alle drei Sprachen, dann `dev`, dann `types`. Die Vorlagen stecken
 im Befehl und kommen aus denselben Dateien wie „Erste Schritte“ der Website; die CI legt je
