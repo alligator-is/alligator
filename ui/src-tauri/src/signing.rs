@@ -189,10 +189,11 @@ pub fn root_unlock(keys: &Keys, path: &str, passphrase: &str) -> Result<String, 
     Ok(info.to_string())
 }
 
-/// Files next to a root file that belong to it: `<file>.id` and `<file>.revocations`.
-const ROOT_EXTRA: [&str; 2] = [".id", ".revocations"];
+/// Files next to a root file that belong to it: `<file>.id`, `<file>.revocations` and
+/// `<file>.allowed` (what `alligator allow` issued, SPEC 11.3).
+const ROOT_EXTRA: [&str; 3] = [".id", ".revocations", ".allowed"];
 
-/// Copies a root file with its `.id` and `.revocations` into `dir` (created if missing) without a
+/// Copies a root file with the files that belong to it into `dir` (created if missing) without a
 /// passphrase: the file stays encrypted. Refuses to overwrite; reads every copy back and compares
 /// it. Returns the folder and the names of the copied files.
 pub fn root_backup(path: &str, dir: &str) -> Result<String, AppError> {
@@ -579,6 +580,7 @@ mod tests {
         let root = src.join("r.root");
         std::fs::write(&root, b"encrypted").unwrap();
         std::fs::write(src.join("r.root.id"), b"id\n").unwrap();
+        std::fs::write(src.join("r.root.allowed"), b"{}\n").unwrap();
         let to = src
             .parent()
             .unwrap()
@@ -588,7 +590,10 @@ mod tests {
             &root_backup(root.to_str().unwrap(), to.to_str().unwrap()).unwrap(),
         )
         .unwrap();
-        assert_eq!(out["files"], json!(["r.root", "r.root.id"]));
+        assert_eq!(
+            out["files"],
+            json!(["r.root", "r.root.id", "r.root.allowed"])
+        );
         assert_eq!(std::fs::read(to.join("r.root")).unwrap(), b"encrypted");
         let again = root_backup(root.to_str().unwrap(), to.to_str().unwrap()).unwrap_err();
         assert_eq!(again.code, "exists");
