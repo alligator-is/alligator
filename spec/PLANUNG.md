@@ -5618,7 +5618,11 @@ fragt sie ihn selbst über den lokalen Transport, denn ein Programm schreibt kei
 (7) Website: Die Anleitungen Methoden in TypeScript, Streams, Einladungen, Lastverteilung und
 Browser gehen jetzt mit `alligator new service`, `dev` und `run`; jeder Befehl lief wirklich, auf
 `127.0.0.1`. (8) PN2, PN8 und PN9 sind im Befehl erledigt, mit Tests (`cli/tests/cli.rs`,
-`remote_call.rs`, `run.rs`).
+`remote_call.rs`, `run.rs`). Geprüft: `interop/new.ts` startet jeden Service auch mit `run`, in
+allen drei Sprachen; unter Windows Strg+C und Exit-Code von Hand; unter Linux (Container, Go und
+TypeScript) SIGTERM mit Exit-Code 0, 1 bei einem gescheiterten Programm, Argumente nach `--` und kein
+Prozess, der übrig bleibt; die Abnahme der App im Profil `pq` (33 Schritte). Nicht geprüft: macOS
+und ein Rust-Service unter Linux.
 
 | Nr. | Befund aus Schritt 7 | Stand |
 |---|---|---|
