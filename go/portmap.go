@@ -7,12 +7,10 @@ package alligator
 
 import (
 	"context"
-	"net/netip"
-	"strconv"
+	"errors"
+	"slices"
 	"sync"
 	"time"
-
-	"github.com/huin/goupnp/dcps/internetgateway2"
 )
 
 const (
@@ -26,32 +24,10 @@ const (
 	PortMapTimeout = 5 * time.Second
 )
 
-// igdClient is what the three WAN connection services of UPnP-IGD have in common.
-type igdClient interface {
-	AddPortMappingCtx(ctx context.Context, remoteHost string, extPort uint16, proto string, intPort uint16, intClient string, enabled bool, desc string, lease uint32) error
-	DeletePortMappingCtx(ctx context.Context, remoteHost string, extPort uint16, proto string) error
-	GetExternalIPAddressCtx(ctx context.Context) (string, error)
-}
-
-type igdGateway struct {
-	c     igdClient
-	local string // own IP towards the gateway
-}
-
-// findGateway searches a gateway per SSDP (D7).
-func findGateway(ctx context.Context) (igdGateway, bool) {
-	ctx, cancel := context.WithTimeout(ctx, PortMapTimeout)
-	defer cancel()
-	if cs, _, err := internetgateway2.NewWANIPConnection2ClientsCtx(ctx); err == nil && len(cs) > 0 {
-		return igdGateway{cs[0], cs[0].LocalAddr().String()}, true
-	}
-	if cs, _, err := internetgateway2.NewWANIPConnection1ClientsCtx(ctx); err == nil && len(cs) > 0 {
-		return igdGateway{cs[0], cs[0].LocalAddr().String()}, true
-	}
-	if cs, _, err := internetgateway2.NewWANPPPConnection1ClientsCtx(ctx); err == nil && len(cs) > 0 {
-		return igdGateway{cs[0], cs[0].LocalAddr().String()}, true
-	}
-	return igdGateway{}, false
+// portMapTest: testing only, another place to search and shorter times.
+type portMapTest struct {
+	search                 igdSearch
+	renew, retry, deadline time.Duration
 }
 
 // portMapper holds the external addresses of the forwardings.
@@ -59,6 +35,7 @@ type portMapper struct {
 	mu    sync.Mutex
 	addrs [][]byte
 	done  chan struct{} // closed when the loop has ended and deleted the forwardings
+	test  portMapTest
 }
 
 func (m *portMapper) mapped() [][]byte {
@@ -67,25 +44,41 @@ func (m *portMapper) mapped() [][]byte {
 	return m.addrs
 }
 
-// mapOnce asks for a forwarding of each port; it returns the external addresses.
-func mapOnce(ctx context.Context, g igdGateway, ports []uint16) [][]byte {
+func (m *portMapper) set(addrs [][]byte) {
+	m.mu.Lock()
+	m.addrs = addrs
+	m.mu.Unlock()
+}
+
+// portMapHeld are the forwardings to delete at the end: the last gateway asked and the ports it
+// may forward.
+type portMapHeld struct {
+	g     igdGateway
+	ports []uint16
+}
+
+// mapOnce asks for a forwarding of each port; it returns the external addresses. A port stays in
+// h unless the gateway refused it: without an answer it may still have made the forwarding.
+func mapOnce(ctx context.Context, h *portMapHeld, ports []uint16, deadline time.Duration) [][]byte {
+	rctx, cancel := context.WithTimeout(ctx, deadline)
+	ip, err := igdExternalIP(rctx, h.g)
+	cancel()
 	var out [][]byte
-	rctx, cancel := context.WithTimeout(ctx, PortMapTimeout)
-	defer cancel()
-	ext, err := g.c.GetExternalIPAddressCtx(rctx)
-	ip, perr := netip.ParseAddr(ext)
 	for _, p := range ports {
-		if g.c.AddPortMappingCtx(rctx, "", p, "TCP", p, g.local, true, "alligator", uint32(PortMapLease/time.Second)) != nil {
-			continue
+		if ctx.Err() != nil {
+			break
 		}
-		if err == nil && perr == nil {
-			proto := "ip4"
-			if ip.Unmap().Is6() {
-				proto = "ip6"
-			}
-			if a, err := ParseMultiaddr("/" + proto + "/" + ip.Unmap().String() + "/tcp/" + strconv.Itoa(int(p))); err == nil {
-				out = append(out, a)
-			}
+		if !slices.Contains(h.ports, p) {
+			h.ports = append(h.ports, p)
+		}
+		rctx, cancel := context.WithTimeout(ctx, deadline)
+		added := igdAddPort(rctx, h.g, p, PortMapLease, "alligator")
+		cancel()
+		if errors.Is(added, errIGDRefused) {
+			h.ports = slices.DeleteFunc(h.ports, func(q uint16) bool { return q == p })
+		}
+		if added == nil && err == nil {
+			out = append(out, IPTCPMultiaddr(ip.AsSlice(), p))
 		}
 	}
 	return out
@@ -93,30 +86,44 @@ func mapOnce(ctx context.Context, g igdGateway, ports []uint16) [][]byte {
 
 // portMapLoop keeps the forwardings until ctx ends, then deletes them.
 func portMapLoop(ctx context.Context, m *portMapper, ports []uint16) {
-	var g igdGateway
+	or := func(d, standard time.Duration) time.Duration {
+		if d == 0 {
+			return standard
+		}
+		return d
+	}
+	deadline := or(m.test.deadline, PortMapTimeout)
+	var h portMapHeld
 	found := false
 	defer close(m.done)
 	defer func() {
-		if found {
-			dctx, cancel := context.WithTimeout(context.Background(), PortMapTimeout)
-			for _, p := range ports {
-				g.c.DeletePortMappingCtx(dctx, "", p, "TCP")
-			}
-			cancel()
+		m.set(nil)
+		dctx, cancel := context.WithTimeout(context.Background(), deadline)
+		defer cancel()
+		for _, p := range h.ports {
+			igdDeletePort(dctx, h.g, p)
 		}
 	}()
 	for ctx.Err() == nil {
-		wait := PortMapRetry
+		wait := or(m.test.retry, PortMapRetry)
 		if !found {
-			g, found = findGateway(ctx)
+			sctx, cancel := context.WithTimeout(ctx, deadline)
+			var g igdGateway
+			g, found = findIGD(sctx, m.test.search)
+			cancel()
+			if found {
+				// found again: what it forwards stays; another gateway: the old one lets it run out
+				if h.g.control == nil || h.g.control.String() != g.control.String() {
+					h.ports = nil
+				}
+				h.g = g
+			}
 		}
 		if found {
-			addrs := mapOnce(ctx, g, ports)
-			m.mu.Lock()
-			m.addrs = addrs
-			m.mu.Unlock()
+			addrs := mapOnce(ctx, &h, ports, deadline)
+			m.set(addrs)
 			if len(addrs) > 0 {
-				wait = PortMapRenew
+				wait = or(m.test.renew, PortMapRenew)
 			} else {
 				found = false // look again next time
 			}
