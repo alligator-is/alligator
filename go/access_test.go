@@ -6,7 +6,9 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"fmt"
+	"iter"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -150,6 +152,88 @@ func TestAccessClosedModeDefersCalls(t *testing.T) {
 	}
 	if v := <-res; v != "later" {
 		t.Fatal(v)
+	}
+}
+
+// What arrives for a deferred call is kept, a cancelled one never runs (6.2, 8.10).
+func TestAccessDeferredStream(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var runs atomic.Int32
+	svc, err := NewService([]ServiceMethod{{Name: "join", ID: 10, Kind: KindInput, Stream: func(_ context.Context, _ Request, in iter.Seq2[any, error], _ func(any) error) (any, error) {
+		runs.Add(1)
+		s := ""
+		for v, err := range in {
+			if err != nil {
+				return nil, err
+			}
+			s += v.(string)
+		}
+		return s, nil
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := startNode(t, svc, RPCConfig{Access: newAccess(t, false, "", 2*time.Second)}, Limits{})
+	tok := accessToken(t, clientID(t), "join")
+	send := func(c *RPCConn, text string) *Stream {
+		t.Helper()
+		s, err := OpenStream(ctx, c, 10, KindInput, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range text {
+			if err := StreamSend(ctx, s, string(x)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return s
+	}
+	result := func(s *Stream, want string) {
+		t.Helper()
+		if err := StreamCloseSend(s); err != nil {
+			t.Fatal(err)
+		}
+		if v, err := StreamResult(ctx, s); err != nil || v != want {
+			t.Fatal(v, err)
+		}
+	}
+	// the node still has to fetch the token from the HELLO when the items arrive
+	c := dialAccess(t, n, svc, []TokenBundle{tok}, [][]byte{TokenRef(tok.Token)})
+	<-n.conns
+	result(send(c, "abc"), "abc")
+	CloseRPC(c)
+	time.Sleep(100 * time.Millisecond)
+
+	// not admitted yet: a cancelled call is answered at once and its ID is free again
+	d := dialAccess(t, n, svc, nil, nil)
+	node := <-n.conns
+	gone := send(d, "xyz")
+	time.Sleep(100 * time.Millisecond)
+	if BufferedBytes(node) == 0 {
+		t.Fatal("does not count in the byte budget")
+	}
+	StreamCancel(gone)
+	time.Sleep(100 * time.Millisecond)
+	d.mu.Lock()
+	open := len(d.out)
+	d.mu.Unlock()
+	if open != 0 || BufferedBytes(node) != 0 {
+		t.Fatal("not answered", open, BufferedBytes(node))
+	}
+	again := send(d, "de")
+	if again.e.id != gone.e.id {
+		t.Fatal(again.e.id, gone.e.id)
+	}
+	if err := PresentTokens(ctx, d, []TokenBundle{tok}); err != nil {
+		t.Fatal(err)
+	}
+	if err := StreamSend(ctx, again, "f"); err != nil {
+		t.Fatal(err)
+	}
+	result(again, "def")
+	if runs.Load() != 2 || BufferedBytes(node) != 0 {
+		t.Fatal(runs.Load(), BufferedBytes(node))
 	}
 }
 

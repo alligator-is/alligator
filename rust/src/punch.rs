@@ -376,11 +376,8 @@ pub async fn refresh_observed(ctx: &PunchCtx, conns: &[RpcConn]) {
         .filter(|c| remote_addr(c).is_some() && !crate::pool::probe_conn(c))
         .take(3)
     {
-        if let Ok(Ok(Value::Bytes(b))) = tokio::time::timeout(
-            Duration::from_secs(5),
-            crate::rpc::invoke_name(c, "node.nat.observed", vec![]),
-        )
-        .await
+        if let Ok(Ok(Value::Bytes(b))) =
+            tokio::time::timeout(Duration::from_secs(5), crate::guests::ask_observed(c)).await
             && let Ok(DialTarget::Tcp { host, .. }) = dial_target(&b)
             && let Ok(ip) = host.parse::<IpAddr>()
             && crate::lookup::addr_scope(&b) == crate::lookup::SCOPE_PUBLIC

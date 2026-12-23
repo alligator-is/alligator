@@ -14,7 +14,8 @@ import { callError, isCallError, type Call, type ServiceMethod } from "./rpc-ser
 import { type CallEntry, stepEntry, sendFrame } from "./rpc-calls.ts";
 import { type Stream, streamSend, items } from "./stream.ts";
 import { onGoaway } from "./goaway.ts";
-import { inviteFrom, allowed, countsAsLoad, isLoadName, isFreeName, loadAllowed, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditConn } from "./rpc-access.ts";
+import { holdFrame } from "./waiting.ts";
+import { inviteFrom, guestFrom, allowed, countsAsLoad, isLoadName, isFreeName, loadAllowed, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditConn } from "./rpc-access.ts";
 
 const MESSAGE_MAX = 1024;
 
@@ -53,7 +54,7 @@ export async function readLoop(c: RpcConn): Promise<void> {
 }
 
 /** false = connection error. */
-function handleFrame(c: RpcConn, f: Frame): boolean {
+export function handleFrame(c: RpcConn, f: Frame): boolean {
 	let ev: CallEvent;
 	switch (f.type) {
 		case "call":
@@ -76,7 +77,9 @@ function handleFrame(c: RpcConn, f: Frame): boolean {
 		default:
 			return true; // PAD: ignore
 	}
-	const e = ownId(c, f.id) ? c.out.get(f.id) : c.in.get(f.id);
+	const own = ownId(c, f.id);
+	if (!own && holdFrame(c, f)) return true;
+	const e = own ? c.out.get(f.id) : c.in.get(f.id);
 	// Items of the input stream against `input` from $describe (7.2): the first violation ends
 	// the call with 400, the handler is cancelled
 	if (e && f.type === "item" && e.input !== undefined && callActive(e.st)) {
@@ -105,12 +108,14 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 	// CALLs wait until the tokens from the HELLO are loaded (8.7).
 	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
 	const early = method === METHOD.token || method === METHOD.present || method === METHOD.ping || method === METHOD.invite;
-	if (c.refused && !c.admitted && !early) {
+	// a relay with guests answers them without admission, once their tokens are loaded (RF2)
+	const guest = guestFrom(c, method);
+	if (c.refused && !c.admitted && !early && guest === undefined) {
 		sendFrame(c, { type: "error", id, code: CODE.forbidden });
 		return true;
 	}
-	if ((!c.admitted || c.helloLoading) && !early) {
-		c.pending.push({ id, method, args });
+	if (((!c.admitted && guest === undefined) || c.helloLoading) && !early) {
+		c.pending.push({ id, method, args, frames: [], held: 0 });
 		return true;
 	}
 	let m: ServiceMethod | undefined;
@@ -131,7 +136,8 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 		sendFrame(c, { type: "error", id, code: CODE.badRequest }); // CALL to kind 4: 400 (SPEC 6.2)
 		return true;
 	}
-	if (method >= FIRST_APP_METHOD_ID && !(isLoadName(m.name) ? loadAllowed(c, m) : isFreeName(m.name) || allowed(c, m, args))) {
+	const right = method < FIRST_APP_METHOD_ID || (isLoadName(m.name) ? loadAllowed(c, m) : isFreeName(m.name) || allowed(c, m, args));
+	if (!right && guest === undefined) {
 		auditConn(c, "forbidden", m.name);
 		sendFrame(c, { type: "error", id, code: CODE.forbidden }); // SPEC 8.5
 		return true;
@@ -151,6 +157,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 	// Maximum duration (LB3): timeoutS of the method, otherwise the default of the node for
 	// calls; streams may run long (watch, terminal). Blocked sending (LB4): only with
 	// timeoutS of the method, since a reader may pause (video, download).
+	const call: Call = { peer: c.peer, method: m.name, args, conn: c, ...(right ? {} : { guest }) };
 	const own = timeoutOf(m);
 	const limit = own ?? c.handlerTimeoutMs;
 	e.sendTimeoutMs = own ?? 0;
@@ -162,8 +169,8 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 		}, limit);
 		t.unref?.();
 		e.ac!.signal.addEventListener("abort", () => clearTimeout(t), { once: true });
-		void runHandler(c, e, m, { peer: c.peer, method: m.name, args, conn: c }).finally(() => clearTimeout(t));
-	} else void runHandler(c, e, m, { peer: c.peer, method: m.name, args, conn: c });
+		void runHandler(c, e, m, call).finally(() => clearTimeout(t));
+	} else void runHandler(c, e, m, call);
 	return true;
 }
 

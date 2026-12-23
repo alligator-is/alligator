@@ -13,6 +13,7 @@ import type { SecureConn } from "./transport.ts";
 import { dirname, resolve } from "node:path";
 import { ADMIN_WRITE_IDS, adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { heldGroups } from "./authorizer.ts";
+import { FEATURE_GUESTS } from "./hello.ts";
 import { loadNodeConfig } from "./config.ts";
 import { keepHints, keepPeer } from "./config-check.ts";
 import { createHolds, holdMethods } from "./hold.ts";
@@ -33,7 +34,7 @@ import { addrSources, raceFound } from "./discover.ts";
 import { addrScope, dialableForeignAddrs } from "./lookup.ts";
 import { toHex } from "./bytes.ts";
 import { tokenRefsOf } from "./access.ts";
-import { natMethods } from "./nat.ts";
+import { NAT_IDS, natMethods } from "./nat.ts";
 import { createPunch, punchConn, punchMethods, punchTake } from "./punch.ts";
 import { relayMethods } from "./relay.ts";
 import { startPortMap } from "./portmap.ts";
@@ -247,6 +248,9 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	}
 	const loaded = await loadNodeConfig(path, { createSeed: true });
 	const c = loaded.config;
+	// who calls a relay with guests uses the fixed ID of node.nat.observed (RF2)
+	const taken = c.relay.guests ? (opts.methods ?? []).find((m) => m.id === NAT_IDS.observed) : undefined;
+	if (taken) throw alligatorError("manifest", `method ${taken.name}: ID ${taken.id} belongs to node.nat.observed at a relay with guests (SPEC 13.3)`);
 	const setup = await nodeFromConfig(loaded);
 	const id = setup.identity;
 	const onInvite = opts.onInvite;
@@ -274,7 +278,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	// the own HELLO and tokens for a connection to `peer`: only those that may apply there, at
 	// most 8 (SPEC 8.7, PLANUNG EL26)
 	const tokensFor = (peer: PeerId) => heldFor(setup, peer);
-	const hello = (peer: PeerId) => ({ features: BigInt(c.metadata), tokenRefs: tokenRefsOf(tokensFor(peer)), manifestHash: service.manifestHash });
+	const features = BigInt(c.metadata) | (c.relay.guests ? FEATURE_GUESTS : 0n);
+	const hello = (peer: PeerId) => ({ features, tokenRefs: tokenRefsOf(tokensFor(peer)), manifestHash: service.manifestHash });
 	const punch = createPunch({ hs: setup.handshake, hello, tokens: tokensFor, conns: () => [...admin.conns.keys()] });
 	const service = createService([
 		...(opts.methods ?? []),
@@ -283,10 +288,13 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...adminPrivacyMethods(setup, admin),
 		...adminInviteMethods(setup, admin, ADMIN_INVITE_IDS, (p, a, s) => connectVia(p, a, s)),
 		...load,
-		...(c.relay.serve ? relayMethods() : []),
+		...(c.relay.serve ? relayMethods({ guests: c.relay.guests }) : []),
 		// reachability help and hole punching, each only if switched on (13.2, 13.4, Y2);
 		// punching also needs a TCP address to listen on (P1)
-		...natMethods(setup.handshake).filter((m) => (m.name === "node.nat.observed" ? c.nat.observe : c.nat.dialback)),
+		// a guest of the relay asks for its own address before it punches (RF2)
+		...natMethods(setup.handshake)
+			.filter((m) => (m.name === "node.nat.observed" ? c.nat.observe : c.nat.dialback))
+			.map((m) => (c.relay.guests && m.name === "node.nat.observed" ? { ...m, guests: true } : m)),
 		...(c.nat.punch && setup.listen.length > 0 ? punchMethods(punch) : []),
 		...holdMethods(holds),
 	]);
@@ -331,7 +339,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	let netConn = (_c: RpcConn): void => {};
 	const nodeCfg = {
 		accept: { handshake: setup.handshake },
-		hello: { features: BigInt(c.metadata), tokenRefs: [] },
+		hello: { features, tokenRefs: [] },
 		rpc: { ...setup.rpc, onHandlerError: opts.onHandlerError, checkOutput: opts.checkOutput, ...(opts.pingAfterMs !== undefined ? { pingAfterMs: opts.pingAfterMs } : {}) },
 		limits: setup.limits,
 		gate,

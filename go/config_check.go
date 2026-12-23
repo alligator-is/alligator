@@ -156,11 +156,20 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 					} else {
 						add("relay.serve", "type", "\"relay.serve\" must be true or false")
 					}
+				case "guests":
+					if b, ok := x.(bool); ok {
+						relay.Guests = b
+					} else {
+						add("relay.guests", "type", "\"relay.guests\" must be true or false")
+					}
 				case "use":
 					relay.Use = parseRelayUse(x, add)
 				default:
 					add("relay."+k, "unknown", "unknown key \""+k+"\"")
 				}
+			}
+			if relay.Guests && !relay.Serve {
+				add("relay.guests", "conflict", "\"relay.guests\" needs \"serve\": true")
 			}
 		}
 	}
@@ -558,6 +567,9 @@ func parseNat(v any, present bool, add func(path, code, msg string)) NatConfig {
 // (default off), Use lists the relays to hold a reservation at.
 type RelayConfig struct {
 	Serve bool `json:"serve"`
+	// Guests: also peers without a right may connect for a short time, so that they can redeem
+	// an invitation (PLANUNG RF1–RF8); default off.
+	Guests bool `json:"guests"`
 	// Use: relays to hold a reservation at, as written (PLANUNG U1).
 	Use []string `json:"use"`
 }

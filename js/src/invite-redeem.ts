@@ -28,13 +28,13 @@ import { ownDevices, addDevice } from "./invite-devices.ts";
 
 /** Brakes of `$invite` (EL11, SPEC 9.2): fixed, not in `limits`. */
 export const INVITE_LIMITS = {
-	/** failed attempts per IPv4 address, IPv6 /64 or relay peer … */
+	/** failed attempts per IPv4 address, IPv6 /64 or relay peer (there a valid code still goes through, RF5) … */
 	failures: 5,
 	/** … within this window (ms), then 429 until it ends */
 	windowMs: 600_000,
-	/** redemptions at the same time in the node */
+	/** redemptions at the same time in the node, and at each relay on its own */
 	concurrent: 4,
-	/** attempts per minute in the node */
+	/** attempts per minute in the node, and at each relay on its own */
 	perMinute: 60,
 	/** CBOR size of the arguments without `back` */
 	args: 32,
@@ -47,7 +47,10 @@ export const INVITE_REFUSED = "invite";
 /** Text of 429 (EL11). */
 export const INVITE_TOO_MANY = "too many invite attempts";
 
-type Brake = { fails: Map<string, { start: number; n: number }>; running: number; minute: { start: number; n: number } };
+/** Redemptions running and attempts in this minute. */
+type Share = { running: number; minute: { start: number; n: number } };
+/** Failed attempts per source; the share of the node and one of its own per relay (RF5). */
+type Brake = { fails: Map<string, { start: number; n: number }>; shares: Map<string, Share> };
 
 /** The counter-token of `back` (EL15, PLANUNG IC1): root ID of B's invitation root and token. */
 export type InviteBack = { rootId: Uint8Array; bundle: TokenBundle };
@@ -68,6 +71,26 @@ export function inviteArgs(args: Value[]): { code: Uint8Array; back?: InviteBack
 	return { code, back: { rootId: (b as Value[])[0] as Uint8Array, bundle } };
 }
 
+/** The record of an invitation by its code hash; undefined if there is none. */
+function recordOf(dir: string, id: string, hash: Uint8Array): InviteRecord | undefined {
+	try {
+		const r = decodeInviteRecord(new Uint8Array(readFileSync(join(dir, INVITE_DIR, id))));
+		return timingSafeEqual(r.codeHash, hash) ? r : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** What `peer` got for this invitation, as long as it is valid. */
+const redeemedBy = (r: InviteRecord, peer: PeerId, nowS: number) => r.redeemed.find((x) => equalBytes(x.peer, peer) && x.until > nowS && x.tokens.length > 0);
+
+/** Would `peer` get a token for this code now, confirmation aside (RF5)? A used or expired one counts as wrong. */
+function redeemable(dir: string, id: string, hash: Uint8Array, peer: PeerId, now: number): boolean {
+	const r = recordOf(dir, id, hash);
+	const nowS = Math.floor(now / 1000);
+	return !!r && ((r.expires > nowS && r.uses > 0) || !!redeemedBy(r, peer, nowS));
+}
+
 /** Options of the `$invite` handler; tests shorten the wait. */
 export type InviteHookOptions = { now?: () => number; confirmMs?: number };
 
@@ -82,7 +105,7 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 	const now = o.now ?? Date.now;
 	const confirmMs = o.confirmMs ?? INVITE_CONFIRM_MS;
 	const dir = dirname(n.path);
-	const brake: Brake = { fails: new Map(), running: 0, minute: { start: 0, n: 0 } };
+	const brake: Brake = { fails: new Map(), shares: new Map() };
 	const locked = <T>(id: string, f: () => Promise<T>): Promise<T> => inviteLocked(n.inviteWaiting, id, f);
 	const log = (peer: PeerId, detail: string) => {
 		if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail });
@@ -96,11 +119,18 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 		const t = now();
 		const f = brake.fails.get(from);
 		if (f && t - f.start >= INVITE_LIMITS.windowMs) brake.fails.delete(from);
-		if ((brake.fails.get(from)?.n ?? 0) >= INVITE_LIMITS.failures) throw tooMany(peer);
-		if (brake.running >= INVITE_LIMITS.concurrent) throw tooMany(peer);
-		if (t - brake.minute.start >= 60_000) brake.minute = { start: t, n: 0 };
-		if (brake.minute.n >= INVITE_LIMITS.perMinute) throw tooMany(peer);
-		brake.minute.n++;
+		const hash = inviteCodeHash(code);
+		const id = toHex(hash.subarray(0, 8));
+		// everyone who comes over a relay is one source: there the wrong codes of one must not
+		// lock out the valid code of another (RF5)
+		const relayed = from.startsWith("relay:");
+		if ((brake.fails.get(from)?.n ?? 0) >= INVITE_LIMITS.failures && !(relayed && redeemable(dir, id, hash, peer, t))) throw tooMany(peer);
+		const share = brake.shares.get(relayed ? from : "") ?? { running: 0, minute: { start: 0, n: 0 } };
+		brake.shares.set(relayed ? from : "", share);
+		if (share.running >= INVITE_LIMITS.concurrent) throw tooMany(peer);
+		if (t - share.minute.start >= 60_000) share.minute = { start: t, n: 0 };
+		if (share.minute.n >= INVITE_LIMITS.perMinute) throw tooMany(peer);
+		share.minute.n++;
 		const refuse = (reason: string) => {
 			const e = brake.fails.get(from);
 			if (e) e.n++;
@@ -108,8 +138,6 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 			log(peer, reason);
 			return callError(CODE.forbidden, INVITE_REFUSED);
 		};
-		const hash = inviteCodeHash(code);
-		const id = toHex(hash.subarray(0, 8));
 		const root = n.inviteRoot!;
 		const result = (tok: { token: Uint8Array; seal?: Uint8Array }) => {
 			const bundle: TokenBundle = { token: tok.token, ...(tok.seal ? { seal: tok.seal, rootPqKey: root.mldsa!.publicKey } : {}) };
@@ -122,18 +150,13 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 		// checks under the lock of the invitation; `confirmed` after a human said yes
 		const step = (confirmed: boolean) =>
 			locked(id, async (): Promise<Step> => {
-				let r: InviteRecord;
-				try {
-					r = decodeInviteRecord(new Uint8Array(readFileSync(join(dir, INVITE_DIR, id))));
-				} catch {
-					throw refuse("unknown");
-				}
-				if (!timingSafeEqual(r.codeHash, hash)) throw refuse("unknown");
+				const r = recordOf(dir, id, hash);
+				if (!r) throw refuse("unknown");
 				const nowS = Math.floor(now() / 1000);
 				// without the bit mutual, back is ignored (EL15)
 				const b = (r.flags & INVITE_MUTUAL) !== 0 ? back : undefined;
 				const device = (r.flags & INVITE_DEVICE) !== 0 ? b : undefined;
-				const again = r.redeemed.find((x) => equalBytes(x.peer, peer) && x.until > nowS && x.tokens.length > 0);
+				const again = redeemedBy(r, peer, nowS);
 				if (again) {
 					if (b) keepBack(n, b);
 					log(peer, `ok ${id}`);
@@ -159,7 +182,7 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 			if (s.device) await addDevice(n, peer, s.device.rootId, s.device.bundle.rootPqKey);
 			return s.done;
 		};
-		brake.running++;
+		share.running++;
 		try {
 			const first = await step(false);
 			if ("done" in first) return await finish(first);
@@ -170,7 +193,7 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 			if ("done" in second) return await finish(second);
 			throw refuse(`declined ${id}`);
 		} finally {
-			brake.running--;
+			share.running--;
 		}
 	};
 }

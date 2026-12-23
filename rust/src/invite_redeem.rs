@@ -134,9 +134,17 @@ pub fn invite_shared(n: &NodeSetup) -> InviteShared {
     }
 }
 
+/// Failed attempts per source; the share of the node (key "") and one of its own per relay
+/// (RF5).
 #[derive(Default)]
 struct Brake {
     fails: HashMap<String, (Instant, u32)>,
+    shares: HashMap<String, Share>,
+}
+
+/// Redemptions running and attempts in this minute.
+#[derive(Default)]
+struct Share {
     running: usize,
     minute: Option<Instant>,
     count: u32,
@@ -165,12 +173,39 @@ pub fn create_invite_hook_with(n: &NodeSetup, wait: std::time::Duration) -> Invi
     })
 }
 
+/// The record of an invitation by its code hash.
+fn record_of(x: &InviteShared, id: &str, hash: &[u8]) -> Option<InviteRecord> {
+    std::fs::read(x.dir.join(INVITE_DIR).join(id))
+        .ok()
+        .and_then(|b| decode_invite_record(&b))
+        .filter(|r| ct_eq(&r.code_hash, hash))
+}
+
+/// What `peer` got for this invitation, as long as it is valid.
+fn redeemed_by<'a>(r: &'a InviteRecord, peer: &PeerId, now: u64) -> Option<&'a InviteRedemption> {
+    r.redeemed
+        .iter()
+        .find(|d| d.peer == peer.0 && d.until > now && !d.tokens.is_empty())
+}
+
+/// Would `peer` get a token for this code now, confirmation aside (RF5)? A used or expired one
+/// counts as wrong.
+fn redeemable(x: &InviteShared, code: &[u8], peer: &PeerId) -> bool {
+    let hash = invite_code_hash(code);
+    let _g = x.lock.lock().unwrap();
+    let now = now_s();
+    record_of(x, &hex(&hash[..8]), &hash)
+        .is_some_and(|r| r.expires > now && r.uses > 0 || redeemed_by(&r, peer, now).is_some())
+}
+
 /// Ends a running redemption in the brake, also when the call is aborted.
-struct Running<'a>(&'a Mutex<Brake>);
+struct Running<'a>(&'a Mutex<Brake>, String);
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
-        self.0.lock().unwrap().running -= 1;
+        if let Some(s) = self.0.lock().unwrap().shares.get_mut(&self.1) {
+            s.running -= 1;
+        }
     }
 }
 
@@ -197,6 +232,15 @@ async fn redeem(
         );
     };
     let t = Instant::now();
+    // everyone who comes over a relay is one source: there the wrong codes of one must not lock
+    // out the valid code of another (RF5)
+    let relayed = q.from.starts_with("relay:");
+    let valid = relayed && redeemable(x, &code, &q.peer);
+    let key = if relayed {
+        q.from.clone()
+    } else {
+        String::new()
+    };
     {
         let mut b = brake.lock().unwrap();
         if b.fails
@@ -205,25 +249,26 @@ async fn redeem(
         {
             b.fails.remove(&q.from);
         }
-        if b.minute
+        let failed = b.fails.get(&q.from).map_or(0, |f| f.1);
+        let s = b.shares.entry(key.clone()).or_default();
+        if s.minute
             .is_none_or(|m| t.duration_since(m) >= std::time::Duration::from_secs(60))
         {
-            b.minute = Some(t);
-            b.count = 0;
+            s.minute = Some(t);
+            s.count = 0;
         }
-        let failed = b.fails.get(&q.from).map_or(0, |f| f.1);
-        if failed >= INVITE_FAILURES
-            || b.running >= INVITE_CONCURRENT
-            || b.count >= INVITE_PER_MINUTE
+        if (failed >= INVITE_FAILURES && !valid)
+            || s.running >= INVITE_CONCURRENT
+            || s.count >= INVITE_PER_MINUTE
         {
             drop(b);
             log("rate");
             return Err(call_error(CODE_TOO_MANY, Some(INVITE_TOO_MANY)));
         }
-        b.count += 1;
-        b.running += 1;
+        s.count += 1;
+        s.running += 1;
     }
-    let _running = Running(brake);
+    let _running = Running(brake, key);
     let refuse = |reason: String| {
         let mut b = brake.lock().unwrap();
         b.fails.entry(q.from.clone()).or_insert((t, 0)).1 += 1;
@@ -280,11 +325,7 @@ fn redeem_record(
     let hash = invite_code_hash(code);
     let id = hex(&hash[..8]);
     let _g = x.lock.lock().unwrap();
-    let rec = std::fs::read(x.dir.join(INVITE_DIR).join(&id))
-        .ok()
-        .and_then(|b| decode_invite_record(&b))
-        .filter(|r| ct_eq(&r.code_hash, &hash));
-    let Some(mut r) = rec else {
+    let Some(mut r) = record_of(x, &id, &hash) else {
         return Err(refuse("unknown".into()));
     };
     let Some(root) = &x.root else {
@@ -321,11 +362,7 @@ fn redeem_record(
         }
         Ok::<(), CallError>(())
     };
-    if let Some(d) = r
-        .redeemed
-        .iter()
-        .find(|d| d.peer == q.peer.0 && d.until > now && !d.tokens.is_empty())
-    {
+    if let Some(d) = redeemed_by(&r, &q.peer, now) {
         if let Some(b) = back {
             keep(b)?;
         }

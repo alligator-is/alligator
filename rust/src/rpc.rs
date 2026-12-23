@@ -17,6 +17,7 @@ use crate::revocations::RevocationStore;
 use crate::rpc_inbound::read_loop;
 use crate::transport::BoxStream;
 use crate::transport::{MAX_PLAINTEXT, SecureConn, write_frame};
+use crate::waiting::WaitingCall;
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
@@ -252,15 +253,16 @@ pub(crate) struct State {
     pub(crate) admitted: bool,
     /// own outgoing connection after the deadline without admission: CALLs get 403 (8.10)
     pub(crate) refused: bool,
-    /// CALLs held back before admission or during `hello_load`
-    pub(crate) pending: Vec<(u64, u64, Vec<Value>)>,
+    /// CALLs held back before admission or during `hello_load`, with what arrived for them
+    pub(crate) pending: Vec<WaitingCall>,
     /// tokens from the HELLO are still being loaded (8.7); CALLs wait, at most until the deadline
     pub(crate) hello_load: bool,
     /// end of the admission deadline (8.10)
     pub(crate) admit_deadline: Option<Instant>,
     /// running `$invite` calls; meanwhile the deadline rests with what was left, at most
     /// until the second instant (EL12)
-    pub(crate) invites: u32,
+    /// calls during which the admission deadline rests ($invite, guests of a relay; EL12, RF2)
+    pub(crate) rest_calls: u32,
     pub(crate) resting: Option<(Duration, Instant)>,
 }
 
@@ -390,7 +392,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             pending: Vec::new(),
             hello_load: false,
             admit_deadline: None,
-            invites: 0,
+            rest_calls: 0,
             resting: None,
         }),
         live: watch::Sender::new(conn.live),
@@ -506,53 +508,69 @@ pub(crate) fn step_entry(
     message: Option<String>,
 ) -> CallStep {
     let fail = matches!(ev, CallEvent::Fail(_));
-    let r = {
-        let mut st = c.state.lock().unwrap();
-        let mut d = e.data.lock().unwrap();
-        let (next, r) = step_call(d.st.clone(), ev);
-        d.st = next;
-        match &r.app {
-            Some(AppEvent::Item(v)) => {
-                let n = value_size(v);
-                d.items.push_back(v.clone());
-                d.sizes.push_back(n);
-                d.held += n;
-                c.buffered.fetch_add(n, Ordering::SeqCst);
-            }
-            Some(AppEvent::Result(v)) => d.result = Some(Ok(v.clone().unwrap_or(Value::Null))),
-            Some(AppEvent::Error(code)) => {
-                d.result = Some(Err(CallError {
-                    code: *code,
-                    message: if fail { None } else { message.clone() },
-                }))
-            }
-            Some(AppEvent::Cancel) => {
-                if let Some(t) = &d.task {
-                    t.abort();
-                }
-            }
-            Some(AppEvent::InputDone) => d.in_done = true,
-            None => {}
+    let r = step_locked(c, &mut c.state.lock().unwrap(), e, ev, &message);
+    step_done(c, e, &r, if fail { message } else { None });
+    r
+}
+
+/// First half of `step_entry`, with the state of the connection locked; `step_done` follows
+/// after unlocking.
+pub(crate) fn step_locked(
+    c: &RpcConn,
+    st: &mut State,
+    e: &EntryRef,
+    ev: CallEvent,
+    message: &Option<String>,
+) -> CallStep {
+    let fail = matches!(ev, CallEvent::Fail(_));
+    let mut d = e.data.lock().unwrap();
+    let (next, r) = step_call(d.st.clone(), ev);
+    d.st = next;
+    match &r.app {
+        Some(AppEvent::Item(v)) => {
+            let n = value_size(v);
+            d.items.push_back(v.clone());
+            d.sizes.push_back(n);
+            d.held += n;
+            c.buffered.fetch_add(n, Ordering::SeqCst);
         }
-        if d.st.phase == CallPhase::Closed {
-            // What the application can still pick up now belongs to it, not to the connection.
-            let held = d.held;
-            release_bytes(c, &mut d, held);
-            let map = if e.callee {
-                &mut st.inbound // no longer counts as open (SPEC 6.5)
-            } else {
-                &mut st.out // ID free
-            };
-            if map.get(&e.id).is_some_and(|x| Arc::ptr_eq(x, e)) {
-                map.remove(&e.id);
-            }
-            d.slot = None;
+        Some(AppEvent::Result(v)) => d.result = Some(Ok(v.clone().unwrap_or(Value::Null))),
+        Some(AppEvent::Error(code)) => {
+            d.result = Some(Err(CallError {
+                code: *code,
+                message: if fail { None } else { message.clone() },
+            }))
         }
-        r
-    };
+        Some(AppEvent::Cancel) => {
+            if let Some(t) = &d.task {
+                t.abort();
+            }
+        }
+        Some(AppEvent::InputDone) => d.in_done = true,
+        None => {}
+    }
+    if d.st.phase == CallPhase::Closed {
+        // What the application can still pick up now belongs to it, not to the connection.
+        let held = d.held;
+        release_bytes(c, &mut d, held);
+        let map = if e.callee {
+            &mut st.inbound // no longer counts as open (SPEC 6.5)
+        } else {
+            &mut st.out // ID free
+        };
+        if map.get(&e.id).is_some_and(|x| Arc::ptr_eq(x, e)) {
+            map.remove(&e.id);
+        }
+        d.slot = None;
+    }
+    r
+}
+
+/// Sends the frames of a step and wakes who waits for the call; `message`: text of a sent ERROR.
+pub(crate) fn step_done(c: &RpcConn, e: &EntryRef, r: &CallStep, message: Option<String>) {
     for f in &r.send {
-        match (f, fail, &message) {
-            (Frame::Error { id, code, .. }, true, Some(m)) => send_frame(
+        match (f, &message) {
+            (Frame::Error { id, code, .. }, Some(m)) => send_frame(
                 c,
                 &Frame::Error {
                     id: *id,
@@ -566,7 +584,6 @@ pub(crate) fn step_entry(
     if r.local.is_none() {
         e.changed.send_modify(|v| *v += 1);
     }
-    r
 }
 
 /// How many Noise messages and frames were sent.

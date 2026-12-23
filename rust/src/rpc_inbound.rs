@@ -15,10 +15,10 @@ use crate::noise::decrypt;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_INTERNAL,
     CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, MESSAGE_MAX, RpcConn,
-    close_rpc, own_id, rpc_closed, send_error, send_frame, step_entry,
+    close_rpc, own_id, rpc_closed, send_frame, step_done, step_entry, step_locked,
 };
 use crate::rpc_access::{
-    allowed, audit_conn, invite_answer, load_allowed, lookup_handler, present_answer,
+    allowed, audit_conn, guest_from, invite_answer, load_allowed, lookup_handler, present_answer,
     revocations_answer, token_answer,
 };
 use crate::rpc_service::{
@@ -28,6 +28,7 @@ use crate::rpc_service::{
 use crate::stream::{Stream, check_result};
 use crate::transport::BoxStream;
 use crate::transport::{MAX_PLAINTEXT, TransportError, read_frame};
+use crate::waiting::{WaitingCall, hold_frame, take_waiting};
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -75,47 +76,76 @@ pub(crate) async fn read_loop(c: RpcConn, mut read: ReadHalf<BoxStream>) {
 
 /// false = connection error.
 fn handle_frame(c: &RpcConn, f: Frame) -> bool {
-    let (id, ev, message) = match f {
-        Frame::Call { id, method, args } => return handle_call(c, id, method, args),
-        Frame::Item { id, value } => (id, CallEvent::RecvItem(value), None),
-        Frame::Done { id, result } => (id, CallEvent::RecvDone(result), None),
-        Frame::Error { id, code, message } => (id, CallEvent::RecvError(code), message),
-        Frame::Credit { id, n } => (id, CallEvent::RecvCredit(n), None),
+    let id = match f {
+        Frame::Call { id, method, args } => return handle_call(c, id, method, args, false),
         Frame::Notify { method, args } => {
             handle_notify(c, method, args);
             return true;
         }
         Frame::Pad(_) => return true,
+        Frame::Item { id, .. }
+        | Frame::Done { id, .. }
+        | Frame::Error { id, .. }
+        | Frame::Credit { id, .. } => id,
     };
-    let e = {
-        let st = c.state.lock().unwrap();
+    let found = {
+        let mut st = c.state.lock().unwrap();
         if own_id(c, id) {
-            st.out.get(&id).cloned()
+            Ok((st.out.get(&id).cloned(), f))
         } else {
-            st.inbound.get(&id).cloned()
+            match hold_frame(c, &mut st, id, f) {
+                Ok(answer) => Err(answer),
+                Err(f) => Ok((st.inbound.get(&id).cloned(), f)),
+            }
         }
     };
-    if let Some(e) = e {
-        // Items of the input stream against `input` from $describe (7.2): the first violation
-        // ends the call with 400, the handler is aborted
-        if let (CallEvent::RecvItem(v), Some(schema)) = (&ev, &e.input)
-            && call_active(&e.data.lock().unwrap().st)
-            && let Some(bad) = crate::schema::check_schema(schema, v)
-        {
-            let msg = format!(
-                "{}: {}",
-                crate::schema::schema_path_text("input", &bad.path),
-                bad.reason
-            );
-            step_entry(c, &e, CallEvent::Fail(CODE_BAD_REQUEST), Some(msg));
-            if let Some(t) = &e.data.lock().unwrap().task {
-                t.abort();
+    match found {
+        Ok((Some(e), f)) => {
+            let (ev, message) = frame_event(&e, f);
+            let failed = matches!(ev, CallEvent::Fail(_));
+            step_entry(c, &e, ev, message);
+            if failed {
+                abort_handler(&e);
             }
-            return true;
         }
-        step_entry(c, &e, ev, message); // unknown ID: ignore (SPEC 6.2)
+        Ok((None, _)) => {} // unknown ID: ignore (SPEC 6.2)
+        Err(answer) => answer.iter().for_each(|f| send_frame(c, f)),
     }
     true
+}
+
+/// What ITEM, DONE, ERROR or CREDIT of the peer means for a call. Items of the input stream
+/// are checked against `input` from $describe (7.2): the first violation ends the call with
+/// 400, then the handler is to be aborted.
+fn frame_event(e: &EntryRef, f: Frame) -> (CallEvent, Option<String>) {
+    match f {
+        Frame::Item { value, .. } => {
+            if let Some(schema) = &e.input
+                && call_active(&e.data.lock().unwrap().st)
+                && let Some(bad) = crate::schema::check_schema(schema, &value)
+            {
+                let msg = format!(
+                    "{}: {}",
+                    crate::schema::schema_path_text("input", &bad.path),
+                    bad.reason
+                );
+                return (CallEvent::Fail(CODE_BAD_REQUEST), Some(msg));
+            }
+            (CallEvent::RecvItem(value), None)
+        }
+        Frame::Done { result, .. } => (CallEvent::RecvDone(result), None),
+        Frame::Error { code, message, .. } => (CallEvent::RecvError(code), message),
+        Frame::Credit { n, .. } => (CallEvent::RecvCredit(n), None),
+        Frame::Call { .. } | Frame::Notify { .. } | Frame::Pad(_) => {
+            (CallEvent::RecvCredit(0), None)
+        }
+    }
+}
+
+fn abort_handler(e: &EntryRef) {
+    if let Some(t) = &e.data.lock().unwrap().task {
+        t.abort();
+    }
 }
 
 pub(crate) fn new_entry(
@@ -149,37 +179,62 @@ pub(crate) fn new_entry(
     })
 }
 
-pub(crate) fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -> bool {
+/// Starts an incoming call or refuses it. `waited`: it was held back until now and is still
+/// among the waiting ones; what arrived for it follows before anything new for this call.
+pub(crate) fn handle_call(
+    c: &RpcConn,
+    id: u64,
+    method: u64,
+    args: Vec<Value>,
+    waited: bool,
+) -> bool {
+    let refused = |code: u64, message: Option<String>| {
+        if waited {
+            take_waiting(c, &mut c.state.lock().unwrap(), id);
+        }
+        send_frame(c, &Frame::Error { id, code, message });
+        true
+    };
     let reject = {
         let mut st = c.state.lock().unwrap();
-        if own_id(c, id) || st.inbound.contains_key(&id) || st.pending.iter().any(|p| p.0 == id) {
+        if own_id(c, id)
+            || st.inbound.contains_key(&id)
+            || (!waited && st.pending.iter().any(|w| w.id == id))
+        {
             return false; // wrong parity or ID active (SPEC 5.1)
         }
         if st.goaway_sent {
             drop(st);
-            send_error(c, id, CODE_GOING_AWAY); // not run: may go elsewhere (VM11)
-            return true;
+            return refused(CODE_GOING_AWAY, None); // not run: may go elsewhere (VM11)
         }
-        let full = st.inbound.len() + st.notes.len() + st.pending.len() >= c.max_inbound;
+        let waiting = st.pending.len() - usize::from(waited);
+        let full = st.inbound.len() + st.notes.len() + waiting >= c.max_inbound;
         let open_method = method == METHOD_TOKEN
             || method == METHOD_PRESENT
             || method == METHOD_PING
             || method == METHOD_INVITE;
-        if !full && st.refused && !st.admitted && !open_method {
+        // a relay with guests answers them without admission, once their tokens are loaded (RF2)
+        let guest = guest_from(c, method).is_some();
+        if !full && st.refused && !st.admitted && !open_method && !guest {
             drop(st);
-            send_error(c, id, CODE_FORBIDDEN);
-            return true;
+            return refused(CODE_FORBIDDEN, None);
         }
         // Closed mode (8.10): until admission only $token and $present.
-        if !full && (!st.admitted || st.hello_load) && !open_method {
-            st.pending.push((id, method, args));
+        if !waited && !full && ((!st.admitted && !guest) || st.hello_load) && !open_method {
+            st.pending.push(WaitingCall {
+                id,
+                method,
+                args,
+                frames: Vec::new(),
+                held: 0,
+                started: false,
+            });
             return true;
         }
         full
     };
     if reject {
-        send_error(c, id, CODE_TOO_MANY);
-        return true;
+        return refused(CODE_TOO_MANY, None);
     }
     let token_method =
         method == METHOD_TOKEN || method == METHOD_PRESENT || method == METHOD_INVITE;
@@ -231,8 +286,7 @@ pub(crate) fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -
         _ => c.service.handlers.get(&method).cloned(),
     };
     let Some((name, h)) = found else {
-        send_error(c, id, CODE_NOT_FOUND);
-        return true;
+        return refused(CODE_NOT_FOUND, None);
     };
     if (method < FIRST_APP_METHOD_ID
         && !token_method
@@ -241,8 +295,7 @@ pub(crate) fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -
         && !args.is_empty())
         || matches!(h, Handler::Notify(_))
     {
-        send_error(c, id, CODE_BAD_REQUEST); // CALL to kind 4: 400 (SPEC 6.2)
-        return true;
+        return refused(CODE_BAD_REQUEST, None); // CALL to kind 4: 400 (SPEC 6.2)
     }
     let permitted = || {
         if crate::load::is_load_method(&name) {
@@ -253,23 +306,19 @@ pub(crate) fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -
             allowed(c, &name, handler_kind(&h), &args)
         }
     };
-    if method >= FIRST_APP_METHOD_ID && !permitted() {
+    // with the right it is no guest
+    let guest = if method < FIRST_APP_METHOD_ID || permitted() {
+        None
+    } else if let Some(from) = guest_from(c, method) {
+        Some(from)
+    } else {
         audit_conn(c, "forbidden", &name);
-        send_error(c, id, CODE_FORBIDDEN); // SPEC 8.5
-        return true;
-    }
+        return refused(CODE_FORBIDDEN, None); // SPEC 8.5
+    };
     // Arguments against the schema from $describe (7.2, 9.3), only after the authorization
     let (args, bad) = check_args(c, method, args);
     if let Some(e) = bad {
-        send_frame(
-            c,
-            &Frame::Error {
-                id,
-                code: CODE_BAD_REQUEST,
-                message: Some(crate::schema::schema_message(&e)),
-            },
-        );
-        return true;
+        return refused(CODE_BAD_REQUEST, Some(crate::schema::schema_message(&e)));
     }
     let name2 = name.clone();
     let call = Call {
@@ -277,6 +326,7 @@ pub(crate) fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -
         method: name,
         args,
         conn: c.clone(),
+        guest,
     };
     let e = new_entry(
         id,
@@ -325,7 +375,22 @@ pub(crate) fn handle_call(c: &RpcConn, id: u64, method: u64, args: Vec<Value>) -
     let inner = tokio::spawn(fut);
     e.data.lock().unwrap().task = Some(inner.abort_handle());
     st.inbound.insert(id, e.clone());
+    let mut steps = Vec::new();
+    if waited {
+        for f in take_waiting(c, &mut st, id) {
+            let (ev, message) = frame_event(&e, f);
+            let failed = matches!(ev, CallEvent::Fail(_));
+            let r = step_locked(c, &mut st, &e, ev, &message);
+            if failed {
+                abort_handler(&e);
+            }
+            steps.push((r, if failed { message } else { None }));
+        }
+    }
     drop(st);
+    for (r, message) in steps {
+        step_done(c, &e, &r, message);
+    }
     let c2 = c.clone();
     tokio::spawn(async move {
         let mut inner = inner;
@@ -468,6 +533,7 @@ fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
         method: name.clone(),
         args,
         conn: c.clone(),
+        guest: None,
     });
     let task = tokio::spawn(fut);
     st.notes.insert(n, task.abort_handle());

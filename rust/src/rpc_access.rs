@@ -22,6 +22,7 @@ use crate::rpc_inbound::handle_call;
 use crate::rpc_outbound::invoke;
 use crate::rpc_service::{CallError, Output, call_error, handler_kind, output_send};
 use crate::stream::{open_stream, stream_cancel, stream_recv, stream_result};
+use crate::waiting::take_waiting;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -117,7 +118,8 @@ pub(crate) fn start_access(c: &RpcConn) {
         c.state.lock().unwrap().admit_deadline = Some(Instant::now() + a.admission);
         tokio::spawn(async move {
             let mut done = c2.done.subscribe();
-            // the deadline may rest during $invite and run on later (EL12)
+            // the deadline may rest during $invite or the connection of a guest and run on
+            // later (EL12, RF2)
             loop {
                 let (at, resting) = {
                     let st = c2.state.lock().unwrap();
@@ -129,7 +131,10 @@ pub(crate) fn start_access(c: &RpcConn) {
                 tokio::select! {
                     _ = tokio::time::sleep_until(tokio::time::Instant::from_std(at)) => {
                         if resting {
-                            resume_admission(&c2); // rested too long
+                            let end = c2.state.lock().unwrap().resting.map(|r| r.1);
+                            if end.is_some_and(|e| e <= Instant::now()) {
+                                resume_admission(&c2); // rested too long
+                            }
                             continue;
                         }
                         let st = c2.state.lock().unwrap();
@@ -179,18 +184,51 @@ pub(crate) fn start_access(c: &RpcConn) {
     });
 }
 
-/// The admission deadline rests while `$invite` runs (EL12), at most `INVITE_REST_MAX`.
-fn rest_admission(c: &RpcConn) {
-    let mut st = c.state.lock().unwrap();
-    st.invites += 1;
-    if st.invites > 1 || st.admitted || st.resting.is_some() {
-        return;
+/// The source whose limits a guest of this relay counts for (13.3, RF2), if the method is open to
+/// guests; same key as for the brake of `$invite`, `None` over the local transport.
+pub(crate) fn guest_from(c: &RpcConn, method: u64) -> Option<String> {
+    if c.access.is_none() || c.peer.is_none() || !c.service.guests.contains(&method) {
+        return None;
     }
-    let Some(d) = st.admit_deadline else { return };
+    c.invite_from.clone()
+}
+
+/// The rest of the admission deadline ends when this is dropped, also with an aborted call.
+pub(crate) struct Rest(RpcConn);
+
+impl Drop for Rest {
+    fn drop(&mut self) {
+        let last = {
+            let mut st = self.0.state.lock().unwrap();
+            st.rest_calls -= 1;
+            st.rest_calls == 0
+        };
+        if last {
+            resume_admission(&self.0);
+        }
+    }
+}
+
+/// The admission deadline rests while `$invite` or the connection of a guest runs (EL12, RF2), at
+/// most `limit`; of several the longest counts.
+pub(crate) fn rest_admission(c: &RpcConn, limit: Duration) -> Rest {
+    let mut st = c.state.lock().unwrap();
+    st.rest_calls += 1;
     let now = Instant::now();
-    st.resting = Some((d.saturating_duration_since(now), now + INVITE_REST_MAX));
+    let end = now + limit;
+    let left = match (st.resting, st.admit_deadline) {
+        (Some((left, e)), _) if end > e => Some(left),
+        (None, Some(d)) if !st.admitted => Some(d.saturating_duration_since(now)),
+        _ => None,
+    };
+    if let Some(left) = left {
+        st.resting = Some((left, end));
+    }
     drop(st);
-    c.admit_wake.notify_one();
+    if left.is_some() {
+        c.admit_wake.notify_one();
+    }
+    Rest(c.clone())
 }
 
 /// The deadline runs on with what was left.
@@ -206,7 +244,7 @@ fn resume_admission(c: &RpcConn) {
 
 /// `$invite` (ID 7, PLANUNG EL9–EL12): redeem; the token counts as presented.
 pub(crate) async fn invite_answer(c: &RpcConn, args: Vec<Value>) -> Result<Value, CallError> {
-    rest_admission(c);
+    let _rest = rest_admission(c, INVITE_REST_MAX);
     let (Some(hook), Some(from), Some(peer)) = (&c.invite, &c.invite_from, &c.peer) else {
         return Err(call_error(CODE_NOT_FOUND, None));
     };
@@ -227,14 +265,6 @@ pub(crate) async fn invite_answer(c: &RpcConn, args: Vec<Value>) -> Result<Value
             admit(c);
         }
     }
-    let last = {
-        let mut st = c.state.lock().unwrap();
-        st.invites -= 1;
-        st.invites == 0
-    };
-    if last {
-        resume_admission(c);
-    }
     r.map(|(v, _)| v)
 }
 
@@ -247,9 +277,18 @@ fn refuse(c: &RpcConn) {
             return;
         }
         st.refused = true;
-        std::mem::take(&mut st.pending)
+        let ids: Vec<u64> = st
+            .pending
+            .iter()
+            .filter(|w| !w.started)
+            .map(|w| w.id)
+            .collect();
+        for id in &ids {
+            take_waiting(c, &mut st, *id);
+        }
+        ids
     };
-    for (id, _, _) in pending {
+    for id in pending {
         send_error(c, id, CODE_FORBIDDEN);
     }
 }
@@ -275,17 +314,27 @@ fn admit(c: &RpcConn) {
 }
 
 /// Process held-back CALLs as soon as the peer is admitted and the tokens from the
-/// HELLO are loaded.
+/// HELLO are loaded; those open to guests of a relay (RF2) also without admission. What
+/// arrived for them follows.
 fn flush_pending(c: &RpcConn) {
-    let pending = {
-        let mut st = c.state.lock().unwrap();
-        if !st.admitted || st.hello_load || st.closed {
-            return;
-        }
-        std::mem::take(&mut st.pending)
-    };
-    for (id, method, args) in pending {
-        if !handle_call(c, id, method, args) {
+    loop {
+        let (id, method, args) = {
+            let mut st = c.state.lock().unwrap();
+            if st.hello_load || st.closed {
+                return;
+            }
+            let admitted = st.admitted;
+            let Some(w) = st
+                .pending
+                .iter_mut()
+                .find(|w| !w.started && (admitted || guest_from(c, w.method).is_some()))
+            else {
+                return;
+            };
+            w.started = true;
+            (w.id, w.method, std::mem::take(&mut w.args))
+        };
+        if !handle_call(c, id, method, args, true) {
             close_rpc(c);
             return;
         }

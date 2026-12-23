@@ -187,15 +187,17 @@ type RPCConn struct {
 	own        map[string]TokenBundle // own tokens by token-ref; under mu
 	admitted   bool                   // closed mode: peer admitted (8.10); under mu
 	refused    bool                   // own connection after the deadline, not admitted: CALLs get 403; under mu
-	pending    []Frame                // CALLs deferred before admission or during helloLoad; under mu
+	pending    []*waitingCall         // CALLs deferred before admission or during helloLoad, with what arrived for them; under mu
 	helloLoad  bool                   // tokens from the HELLO are still being loaded (8.7); under mu
 	helloToks  chan struct{}          // closed once the tokens from the HELLO are loaded (or failed)
 	admitTimer *time.Timer
-	// admission deadline and its rest during $invite (EL12); under mu
+	// admission deadline and its rest while calls run ($invite, guests of a relay; EL12, RF2);
+	// under mu
 	admitDeadline time.Time
-	invites       int
+	restCalls     int
 	resting       bool
 	admitRest     time.Duration
+	restUntil     time.Time
 	restTimer     *time.Timer
 	described     any // answer of the other side's $describe (for WithValidate); nil = not yet; under mu
 }

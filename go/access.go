@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -355,10 +356,12 @@ func refuse(c *RPCConn) {
 	}
 	c.refused = true
 	pending := c.pending
-	c.pending = nil
+	for _, w := range pending {
+		dropWaiting(c, w)
+	}
 	c.mu.Unlock()
-	for _, f := range pending {
-		sendError(c, f.ID, CodeForbidden)
+	for _, w := range pending {
+		sendError(c, w.call.ID, CodeForbidden)
 	}
 }
 
@@ -392,18 +395,22 @@ func (c *RPCConn) helloLoadNow() bool {
 }
 
 // flushPending processes deferred CALLs as soon as the peer is admitted and the
-// tokens from the HELLO are loaded.
+// tokens from the HELLO are loaded; those open to guests of a relay (RF2) also without
+// admission. What arrived for them follows.
 func flushPending(c *RPCConn) {
-	c.mu.Lock()
-	if !c.admitted || c.helloLoad || Closed(c) {
-		c.mu.Unlock()
-		return
-	}
-	pending := c.pending
-	c.pending = nil
-	c.mu.Unlock()
-	for _, f := range pending {
-		if !handleCall(c, f) {
+	for {
+		c.mu.Lock()
+		i := -1
+		if !c.helloLoad && !Closed(c) {
+			i = slices.IndexFunc(c.pending, func(w *waitingCall) bool { return c.admitted || guestFrom(c, w.call.Method) != "" })
+		}
+		if i < 0 {
+			c.mu.Unlock()
+			return
+		}
+		w := c.pending[i]
+		dropWaiting(c, w)
+		if !handleCall(c, w.call, w.frames) {
 			shutdown(c)
 			return
 		}
@@ -595,17 +602,47 @@ func inviteFrom(c *RPCConn) string {
 	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
-// restAdmission: the admission deadline rests while $invite runs (EL12), at most InviteRestMax.
-func restAdmission(c *RPCConn) {
+// guestFrom is the source whose limits a guest of this relay counts for (13.3, RF2), if the
+// method is open to guests; same key as for the brake of $invite, "" over the local transport.
+func guestFrom(c *RPCConn, method uint64) string {
+	if c.cfg.Access == nil || c.Peer == "" || c.svc == nil || !c.svc.handlers[method].Guests {
+		return ""
+	}
+	return inviteFrom(c)
+}
+
+// restAdmission: the admission deadline rests while $invite or the connection of a guest runs
+// (EL12, RF2), at most limit; of several the longest counts.
+func restAdmission(c *RPCConn, limit time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.invites++
-	if c.invites > 1 || c.admitted || c.resting || c.admitTimer == nil || !c.admitTimer.Stop() {
+	c.restCalls++
+	until := time.Now().Add(limit)
+	if c.resting {
+		if until.After(c.restUntil) && c.restTimer.Stop() {
+			c.restUntil = until
+			c.restTimer.Reset(limit)
+		}
+		return
+	}
+	if c.admitted || c.admitTimer == nil || !c.admitTimer.Stop() {
 		return
 	}
 	c.resting = true
 	c.admitRest = max(0, time.Until(c.admitDeadline))
-	c.restTimer = time.AfterFunc(InviteRestMax, func() { resumeAdmission(c) })
+	c.restUntil = until
+	c.restTimer = time.AfterFunc(limit, func() { resumeAdmission(c) })
+}
+
+// restDone: the call is over; after the last one the deadline runs on.
+func restDone(c *RPCConn) {
+	c.mu.Lock()
+	c.restCalls--
+	last := c.restCalls == 0
+	c.mu.Unlock()
+	if last {
+		resumeAdmission(c)
+	}
 }
 
 // resumeAdmission: the deadline runs on with what was left.
@@ -626,16 +663,8 @@ func resumeAdmission(c *RPCConn) {
 
 // inviteAnswer is $invite (ID 7, PLANUNG EL9–EL12): redeem; the token counts as presented.
 func inviteAnswer(ctx context.Context, c *RPCConn, args []any) (any, error) {
-	restAdmission(c)
-	defer func() {
-		c.mu.Lock()
-		c.invites--
-		last := c.invites == 0
-		c.mu.Unlock()
-		if last {
-			resumeAdmission(c)
-		}
-	}()
+	restAdmission(c, InviteRestMax)
+	defer restDone(c)
 	v, b, err := c.cfg.Invite(ctx, InviteQuery{Peer: c.Peer, From: inviteFrom(c), Args: args})
 	if err != nil {
 		return nil, err

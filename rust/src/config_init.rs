@@ -113,6 +113,7 @@ pub fn node_config_schema() -> J {
         "portMapping": {"type": "boolean", "default": false, "description": "ask the router per UPnP-IGD for a forwarding of the own port; the external address is checked like any candidate (13.2)"},
         "relay": {"type": ["object", "null"], "additionalProperties": false, "description": "relay for peers that cannot reach each other directly (13.3)",
             "properties": {"serve": {"type": "boolean", "default": false, "description": "offer node.relay.reserve, node.relay.connect and node.relay.accept to peers with the right"},
+                "guests": {"type": "boolean", "default": false, "description": "with serve: peers without a right may use node.relay.connect for a short time, to redeem an invitation"},
                 "use": {"type": "array", "items": {"type": "string", "pattern": "/alg-relay/"}, "maxItems": MAX_RELAY_USE, "default": [], "description": "relays to hold a reservation at while not directly reachable: …/tcp/<port>/alg-relay/<peer-id>"}}},
         "hw": {"type": ["object", "null"], "additionalProperties": false, "description": "equipment for node.load.*; scores are 25 times a power of two, 100 = reference",
             "properties": {

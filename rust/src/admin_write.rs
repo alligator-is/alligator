@@ -231,6 +231,7 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
             text("relay"),
             Value::Map(vec![
                 (text("serve"), Value::Bool(c.relay_serve)),
+                (text("guests"), Value::Bool(c.relay_guests)),
                 (
                     text("use"),
                     Value::Array(c.relay_use.iter().map(|x| text(x)).collect()),

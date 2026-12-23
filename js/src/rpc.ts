@@ -21,6 +21,7 @@ import { readLoop } from "./rpc-inbound.ts";
 import { finalOf, invoke } from "./rpc-outbound.ts";
 import { GOAWAY, sendGoaway, goawayRpc } from "./goaway.ts";
 import { part, startAccess, startRevocationPoll } from "./rpc-access.ts";
+import type { WaitingCall } from "./waiting.ts";
 export { type CallError, callError, isCallError, type Call, type Handler, type StreamHandler, type ServiceMethod, type Service, createService } from "./rpc-service.ts";
 export { truncateUtf8 } from "./rpc-inbound.ts";
 export { notifyId, notifyName, invoke, remoteManifest, invokeName, describe, remoteDescription, sameValue } from "./rpc-outbound.ts";
@@ -200,8 +201,8 @@ export type RpcConn = {
 	helloLoading: boolean;
 	/** Settles once the tokens from the remote HELLO are loaded (or failed); e.g. groups (4e.6). */
 	helloTokens?: Promise<void>;
-	/** CALLs deferred before admission or during helloLoading */
-	pending: Array<{ id: number; method: number; args: Value[] }>;
+	/** CALLs deferred before admission or during helloLoading, with what arrived for them */
+	pending: WaitingCall[];
 	admitTimer?: ReturnType<typeof setTimeout>;
 	/** own outgoing connection after the deadline without admission: CALLs get 403 (8.10) */
 	refused?: boolean;
@@ -211,12 +212,13 @@ export type RpcConn = {
 	lookup?: Lookup;
 	lookupConn?: LookupConn;
 	invite?: InviteHook;
-	/** running `$invite` calls: the admission deadline rests meanwhile (EL12) */
-	invites: number;
+	/** running calls (`$invite`, guests of a relay) during which the admission deadline rests (EL12, RF2) */
+	resting: number;
 	/** end of the admission deadline (ms) and what happens then; for the pause (EL12) */
 	admitDeadline?: number;
 	admitExpire?: () => void;
 	admitRest?: number;
+	restUntil?: number;
 	restTimer?: ReturnType<typeof setTimeout>;
 };
 
@@ -276,7 +278,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		audit: cfg.audit,
 		lookup: cfg.lookup,
 		invite: cfg.invite,
-		invites: 0,
+		resting: 0,
 	};
 	if (mayInitiate(sc)) c.setLive();
 	if (c.lookup && c.peer) {

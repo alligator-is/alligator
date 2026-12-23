@@ -72,6 +72,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -191,6 +192,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -275,6 +277,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -356,6 +359,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -428,6 +432,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -505,6 +510,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -588,6 +594,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -831,6 +838,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -908,6 +916,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -1207,6 +1216,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -1294,6 +1304,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -1376,6 +1387,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -1628,6 +1640,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -1763,6 +1776,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -1915,6 +1929,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -2003,6 +2018,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -2099,6 +2115,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -2192,6 +2209,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -2288,6 +2306,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -2620,6 +2639,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -2697,6 +2717,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -2774,6 +2795,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -2860,6 +2882,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3000,6 +3023,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3077,6 +3101,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3156,6 +3181,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3235,6 +3261,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3315,6 +3342,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3468,6 +3496,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3545,6 +3574,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3632,6 +3662,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3709,6 +3740,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3788,6 +3820,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3868,6 +3901,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -3982,6 +4016,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -4094,6 +4129,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -4179,6 +4215,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -4258,6 +4295,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -4354,6 +4392,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -4594,6 +4633,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -4697,6 +4737,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -4774,6 +4815,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -4961,6 +5003,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -5044,6 +5087,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -5119,6 +5163,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -5407,6 +5452,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -5486,6 +5532,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -5582,6 +5629,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -5817,6 +5865,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -5894,6 +5943,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -6016,6 +6066,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -6093,6 +6144,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -6236,6 +6288,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": {
@@ -6334,6 +6387,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -6426,6 +6480,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -6520,6 +6575,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -6601,6 +6657,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -6717,6 +6774,7 @@
         "portMapping": true,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -6811,6 +6869,7 @@
         "portMapping": false,
         "relay": {
           "serve": true,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -6837,6 +6896,202 @@
       "issues": [
         [
           "relay.serve",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "relay guests (RF1)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "relay": {
+          "serve": true,
+          "guests": true
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": true,
+          "guests": true,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "relay guests off without serve",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "relay": {
+          "guests": false
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "relay guests without serve",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "relay": {
+          "guests": true
+        }
+      },
+      "issues": [
+        [
+          "relay.guests",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "name": "relay guests wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "relay": {
+          "serve": true,
+          "guests": 1
+        }
+      },
+      "issues": [
+        [
+          "relay.guests",
           "type"
         ]
       ]
@@ -6912,6 +7167,7 @@
         "portMapping": false,
         "relay": {
           "serve": true,
+          "guests": false,
           "use": [
             "/dns4/relay.example.org/tcp/443/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
             "/ip4/192.0.2.7/tcp/4100/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
@@ -7205,6 +7461,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -7362,6 +7619,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -7456,6 +7714,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -7535,6 +7794,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -7612,6 +7872,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -8080,6 +8341,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -8157,6 +8419,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -8234,6 +8497,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -8311,6 +8575,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": []
         },
         "hw": null,
@@ -8468,6 +8733,7 @@
         "portMapping": false,
         "relay": {
           "serve": false,
+          "guests": false,
           "use": [
             "/dns/relay.example.org/tcp/443/tls/ws/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
             "/ip4/192.0.2.7/tcp/80/ws/http-path/relay/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"

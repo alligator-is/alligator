@@ -95,6 +95,11 @@ pub fn metadata_level(features: u64) -> Result<u8, HelloError> {
 /// public address of a port, 13.4) and closes again; it never competes with others (5.2).
 pub const FEATURE_PROBE: u64 = 4;
 
+/// Bit 3 of features: this node is a relay with guests (13.3, PLANUNG RF2). It answers
+/// `node.relay.connect` (ID 64) and, if it offers it, `node.nat.observed` (ID 59) also for peers
+/// that are not admitted, under exactly these IDs.
+pub const FEATURE_GUESTS: u64 = 8;
+
 /// Sets bits 0–1 of features to `level`.
 pub fn with_metadata_level(features: u64, level: u8) -> u64 {
     features & !3 | level as u64

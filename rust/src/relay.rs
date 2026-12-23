@@ -9,6 +9,10 @@
 
 use crate::Hello;
 use crate::cbor::Value;
+use crate::guests::{
+    GUEST_LIMITS, GuestBook, GuestLimits, NO_RESERVATION, NOT_ACCEPTED, Relaying, guest_attempt,
+    guest_book, guest_enter, guest_leave, open_relayed, relay_refusal,
+};
 use crate::identity::{PeerId, parse_peer_id};
 use crate::limits::{NodeShared, serve_conn_relayed};
 use crate::manifest::{KIND_DUPLEX, KIND_OUTPUT};
@@ -18,9 +22,11 @@ use crate::rpc::{
     Output, RpcConn, ServiceMethod, Stream, call_error, close_rpc, input_next, open_stream_name,
     output_send, stream_close_send, stream_handler, stream_recv, stream_send,
 };
+use crate::rpc_access::rest_admission;
 use crate::schema::json_value;
 use crate::transport::{BoxStream, SecureConn, TransportError, connect_hello_with};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -53,20 +59,21 @@ pub const RECORD_MAX_ADDRS: usize = 16;
 pub const RELAY_CHUNK: usize = 16 * 1024;
 
 /// The accepting side hands its input and output over and waits for the end.
-type Handover = (Input, Output, oneshot::Sender<Result<(), u64>>);
+type Handover = (Input, Output, oneshot::Sender<Result<(), CallError>>);
 
 struct Pending {
     target: PeerId,
     tx: oneshot::Sender<Handover>,
 }
 
-#[derive(Default)]
 struct RelayState {
     /// per target: generation and the channel to its `node.relay.reserve`
     reservations: HashMap<PeerId, (u64, mpsc::UnboundedSender<(u64, PeerId)>)>,
     pending: HashMap<u64, Pending>,
     next: u64,
+    /// without those of guests
     connections: usize,
+    guests: GuestBook,
 }
 
 type Shared = Arc<Mutex<RelayState>>;
@@ -85,12 +92,16 @@ impl Drop for ReservationGuard {
     }
 }
 
-/// Frees the place of a relayed connection and a pending wish.
-struct ConnGuard(Shared, u64);
+/// Frees the place of a relayed connection, for a guest that of its source and target, and a
+/// pending wish.
+struct ConnGuard(Shared, u64, Option<(String, PeerId)>);
 impl Drop for ConnGuard {
     fn drop(&mut self) {
         let mut s = self.0.lock().unwrap();
-        s.connections -= 1;
+        match &self.2 {
+            Some((from, to)) => guest_leave(&mut s.guests, from, to),
+            None => s.connections -= 1,
+        }
         s.pending.remove(&self.1);
     }
 }
@@ -137,8 +148,15 @@ async fn reserve(state: Shared, call: Call, o: Output) -> Result<Value, CallErro
     }
 }
 
-/// Passes the items of one direction on, at most `RELAY_RATE` bytes per second (R6).
-async fn pump(from: &Input, to: &Output) -> Result<(), u64> {
+/// The connection of a guest has used up its bytes or its time (RF3).
+fn guest_limit() -> CallError {
+    err(CODE_TOO_MANY, "guest limit")
+}
+
+/// Passes the items of one direction on, at most `RELAY_RATE` bytes per second (R6); `budget`:
+/// the bytes a guest has left.
+async fn pump(from: &Input, to: &Output, budget: Option<&AtomicI64>) -> Result<(), CallError> {
+    let ended = |code| err(code, "relayed connection");
     let start = Instant::now();
     let mut bytes = 0f64;
     loop {
@@ -146,15 +164,19 @@ async fn pump(from: &Input, to: &Output) -> Result<(), u64> {
             Ok(None) => return Ok(()),
             Ok(Some(Value::Bytes(b))) => {
                 bytes += b.len() as f64;
+                let n = b.len() as i64;
+                if budget.is_some_and(|l| l.fetch_sub(n, Ordering::Relaxed) < n) {
+                    return Err(guest_limit());
+                }
                 // one second of burst, then back pressure by reading slower
                 let due = start + Duration::from_secs_f64((bytes / RELAY_RATE - 1.0).max(0.0));
                 tokio::time::sleep_until(due.into()).await;
                 output_send(to, Value::Bytes(b))
                     .await
-                    .map_err(|_| CODE_UNREACHABLE)?;
+                    .map_err(|_| ended(CODE_UNREACHABLE))?;
             }
-            Ok(Some(_)) => return Err(CODE_BAD_REQUEST),
-            Err(_) => return Err(CODE_UNREACHABLE),
+            Ok(Some(_)) => return Err(ended(CODE_BAD_REQUEST)),
+            Err(_) => return Err(ended(CODE_UNREACHABLE)),
         }
     }
 }
@@ -176,41 +198,68 @@ async fn connect(
     if target == from {
         return Err(err(CODE_BAD_REQUEST, "not to oneself"));
     }
-    let (tx, rx) = oneshot::channel();
-    let id = {
+    // guests have their own places, so they never take one from a peer with the right (RF4);
+    // every attempt counts, so that asking who has a reservation is slow (RF8)
+    let guest = call.guest.clone();
+    let mut limits = None;
+    if let Some(source) = &guest {
         let mut s = state.lock().unwrap();
-        if s.connections >= RELAY_MAX_CONNECTIONS {
+        if !guest_attempt(&mut s.guests, source, Instant::now()) {
+            return Err(err(CODE_TOO_MANY, "guests"));
+        }
+        limits = Some(s.guests.limits);
+    }
+    // the admission deadline of a guest rests while its connection runs (8.10)
+    let _rest = limits.map(|l| rest_admission(&call.conn, RELAY_ACCEPT_TIMEOUT + l.time));
+    let (tx, rx) = oneshot::channel();
+    let _guard = {
+        let mut s = state.lock().unwrap();
+        if guest.is_none() && s.connections >= RELAY_MAX_CONNECTIONS {
             return Err(err(CODE_TOO_MANY, "relayed connections"));
         }
         let Some((_, reservation)) = s.reservations.get(&target) else {
-            return Err(err(CODE_UNREACHABLE, "no reservation"));
+            return Err(err(CODE_UNREACHABLE, NO_RESERVATION));
         };
         let reservation = reservation.clone();
+        if let Some(source) = &guest
+            && !guest_enter(&mut s.guests, source, &target)
+        {
+            return Err(err(CODE_TOO_MANY, "guests"));
+        }
         s.next += 1;
         let id = s.next;
-        if reservation.send((id, from)).is_err() {
-            return Err(err(CODE_UNREACHABLE, "no reservation"));
+        if guest.is_none() {
+            s.connections += 1;
         }
+        let place = guest.map(|source| (source, target.clone()));
         s.pending.insert(id, Pending { target, tx });
-        s.connections += 1;
-        id
+        drop(s);
+        let guard = ConnGuard(state, id, place);
+        if reservation.send((id, from)).is_err() {
+            return Err(err(CODE_UNREACHABLE, NO_RESERVATION));
+        }
+        guard
     };
-    let _guard = ConnGuard(state, id);
     let (b_in, b_out, done) = match tokio::time::timeout(RELAY_ACCEPT_TIMEOUT, rx).await {
         Ok(Ok(h)) => h,
-        _ => return Err(err(CODE_UNREACHABLE, "not accepted")),
+        _ => return Err(err(CODE_UNREACHABLE, NOT_ACCEPTED)),
+    };
+    let budget = limits.map(|l| AtomicI64::new(l.bytes as i64));
+    let time_up = async {
+        match limits {
+            Some(l) => tokio::time::sleep(l.time).await,
+            None => std::future::pending().await,
+        }
     };
     // the end of one side ends both (R6)
     let r = tokio::select! {
-        r = pump(&input, &b_out) => r,
-        r = pump(&b_in, &output) => r,
+        r = pump(&input, &b_out, budget.as_ref()) => r,
+        r = pump(&b_in, &output, budget.as_ref()) => r,
+        _ = time_up => Err(guest_limit()),
     };
     drop((b_in, b_out));
-    let _ = done.send(r);
-    match r {
-        Ok(()) => Ok(Value::Null),
-        Err(code) => Err(err(code, "relayed connection")),
-    }
+    let _ = done.send(r.clone());
+    r.map(|_| Value::Null)
 }
 
 async fn accept(
@@ -239,7 +288,7 @@ async fn accept(
     }
     match done_rx.await {
         Ok(Ok(())) => Ok(Value::Null),
-        Ok(Err(code)) => Err(err(code, "relayed connection")),
+        Ok(Err(e)) => Err(e),
         Err(_) => Err(err(CODE_UNREACHABLE, "caller gone")),
     }
 }
@@ -265,7 +314,19 @@ fn describe(name: &str) -> Value {
 /// `node.relay.reserve`, `node.relay.connect` and `node.relay.accept` (R1) for a node with
 /// `"relay": {"serve": true}`.
 pub fn relay_methods() -> Vec<ServiceMethod> {
-    let state: Shared = Arc::default();
+    relay_methods_with(GUEST_LIMITS)
+}
+
+/// `relay_methods` with other limits for guests (tests); guests come in only with
+/// [`create_service_with`](crate::rpc::create_service_with) and [`RELAY_CONNECT_ID`] (RF1).
+pub fn relay_methods_with(guests: GuestLimits) -> Vec<ServiceMethod> {
+    let state: Shared = Arc::new(Mutex::new(RelayState {
+        reservations: HashMap::new(),
+        pending: HashMap::new(),
+        next: 0,
+        connections: 0,
+        guests: guest_book(guests),
+    }));
     let (s1, s2, s3) = (state.clone(), state.clone(), state);
     vec![
         ServiceMethod {
@@ -343,10 +404,6 @@ pub fn relay_stream(s: Stream) -> BoxStream {
     Box::new(app)
 }
 
-fn peer_bytes(p: &PeerId) -> Value {
-    Value::Bytes(p.0.clone())
-}
-
 /// Connects through a relay to `cfg.remote` (which must have a reservation there) and
 /// returns the inner connection after the handshake with HELLOs (R8).
 pub async fn relay_connect(
@@ -380,15 +437,25 @@ pub async fn relay_connect_then(
     after: Option<Box<dyn FnOnce() + Send>>,
 ) -> Result<SecureConn, TransportError> {
     let target = cfg.remote.ok_or(TransportError::Handshake)?.clone();
+    // of the last attempt: how opening went, and its end
+    let open = Arc::new(Mutex::new(Relaying::Opening));
     let last: Arc<Mutex<Option<EndFuture>>> = Arc::default();
     let r = connect_hello_with(
         || {
-            let (relay, target, last) = (relay.clone(), target.clone(), last.clone());
+            let (relay, target) = (relay.clone(), target.clone());
+            let (open, last) = (open.clone(), last.clone());
             async move {
+                *open.lock().unwrap() = Relaying::Opening;
+                *last.lock().unwrap() = None;
                 // every attempt (pq: fetching the static key) is a new relayed connection
-                let s = open_stream_name(&relay, "node.relay.connect", vec![peer_bytes(&target)])
-                    .await
-                    .map_err(|_| TransportError::Connection)?;
+                let s = match open_relayed(&relay, &target).await {
+                    Ok(s) => s,
+                    Err(e) => {
+                        *open.lock().unwrap() = Relaying::Failed(e);
+                        return Err(TransportError::Connection);
+                    }
+                };
+                *open.lock().unwrap() = Relaying::Open;
                 *last.lock().unwrap() = Some(Box::pin(crate::rpc::stream_end(&s)));
                 Ok((relay_stream(s), None))
             }
@@ -397,8 +464,27 @@ pub async fn relay_connect_then(
         hello,
     )
     .await;
+    let mut end = last.lock().unwrap().take();
+    let r = match r {
+        Ok(sc) => Ok(sc),
+        Err(e) => {
+            // if the relay did not connect, the error says why (RF6)
+            if let Some(end) = end.as_mut()
+                && let Some(Err(e)) = std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(match end.as_mut().poll(cx) {
+                        std::task::Poll::Ready(r) => Some(r),
+                        std::task::Poll::Pending => None,
+                    })
+                })
+                .await
+            {
+                *open.lock().unwrap() = Relaying::Failed(e);
+            }
+            let why = relay_refusal(relay, &open.lock().unwrap());
+            Err(why.map_or(e, TransportError::Relay))
+        }
+    };
     if let Some(after) = after {
-        let end = last.lock().unwrap().take();
         match (&r, end) {
             (Ok(_), Some(end)) => {
                 tokio::spawn(async move {

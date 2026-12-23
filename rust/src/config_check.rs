@@ -362,6 +362,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         }
     };
     let mut relay_use = Vec::new();
+    let mut relay_guests = false;
     let relay_serve = match obj.get("relay") {
         None | Some(J::Null) => false,
         Some(J::Object(r)) => {
@@ -407,7 +408,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
             }
             for k in r
                 .keys()
-                .filter(|k| k.as_str() != "serve" && k.as_str() != "use")
+                .filter(|k| !matches!(k.as_str(), "serve" | "guests" | "use"))
             {
                 add(
                     &format!("relay.{k}"),
@@ -415,18 +416,28 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
                     format!("unknown key \"{k}\""),
                 );
             }
-            match r.get("serve") {
+            let mut flag = |name: &str| match r.get(name) {
                 None => false,
                 Some(J::Bool(b)) => *b,
                 Some(_) => {
                     add(
-                        "relay.serve",
+                        &format!("relay.{name}"),
                         "type",
-                        "\"relay.serve\" must be true or false".into(),
+                        format!("\"relay.{name}\" must be true or false"),
                     );
                     false
                 }
+            };
+            let serve = flag("serve");
+            relay_guests = flag("guests");
+            if relay_guests && !serve {
+                add(
+                    "relay.guests",
+                    "conflict",
+                    "\"relay.guests\" needs \"serve\": true".into(),
+                );
             }
+            serve
         }
         Some(_) => {
             add("relay", "type", "\"relay\" must be an object".into());
@@ -775,6 +786,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         nat,
         port_mapping,
         relay_serve,
+        relay_guests,
         relay_use,
         hw,
         invite,

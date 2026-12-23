@@ -170,7 +170,7 @@ test("changes take effect immediately and persist after restart", async (t) => {
 	// every key of 11.4 except v, seed or appKey, also with its default (4f.9)
 	const all = checkNodeConfig(JSON.parse(readFileSync(join(dir, "node.json"), "utf8"))).config!;
 	assert.deepEqual(Object.keys(cfg).sort(), Object.keys(all).filter((k) => !["v", "seed", "appKey"].includes(k)).sort());
-	assert.deepEqual([{ ...(cfg.nat as object) }, cfg.portMapping, { ...(cfg.relay as object) }], [{ observe: true, dialback: true, punch: true }, false, { serve: false, use: [] }]);
+	assert.deepEqual([{ ...(cfg.nat as object) }, cfg.portMapping, { ...(cfg.relay as object) }], [{ observe: true, dialback: true, punch: true }, false, { serve: false, guests: false, use: [] }]);
 	// invite like limits: the given keys change, the others stay (PLANUNG BA8)
 	assert.equal(await invokeName(admin, "admin.config.set", [{ invite: { groups: ["friends"] } }]), null);
 	assert.equal(await invokeName(admin, "admin.config.set", [{ invite: { confirm: true } }]), null);

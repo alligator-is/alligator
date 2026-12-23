@@ -1,0 +1,123 @@
+/**
+ * Guests at a relay (SPEC 13.3, PLANUNG 68.9, RF1–RF8): with `"relay": {"serve": true,
+ * "guests": true}` also peers without a right may call `node.relay.connect` for a short time,
+ * so that who has nothing but an invitation reaches the inviting node. The relay says so in
+ * its HELLO; then the caller uses the fixed IDs and needs no manifest, which a node in closed
+ * mode shows only to admitted peers (8.10).
+ *
+ * Here: the bit and what a caller does with it, the reason why a relay did not connect, and
+ * the limits the relay counts for guests. Nothing from Node, the browser uses it too.
+ */
+import type { Value } from "./cbor.ts";
+import { alligatorError, RELAY_ERROR, type AlligatorError } from "./errors.ts";
+import { FEATURE_GUESTS } from "./hello.ts";
+import type { PeerId } from "./identity.ts";
+import { KIND } from "./manifest.ts";
+import { CODE, invoke, invokeName, isCallError, openStream, openStreamName, type RpcConn, type Stream } from "./rpc.ts";
+
+/** Default IDs (SPEC 7.1; 61 and 62 are for `node.nat.punch` and `node.nat.sync`). */
+export const RELAY_IDS = { reserve: 63, connect: 64, accept: 65 } as const;
+/** ID of `node.nat.observed` (13.2); fixed at a relay with guests, like that of `node.relay.connect`. */
+export const OBSERVED_ID = 59;
+
+/** Does the other side say that it is a relay with guests ({@link FEATURE_GUESTS})? */
+export function takesGuests(c: RpcConn): boolean {
+	return ((c.sc.remoteHello?.features ?? 0n) & FEATURE_GUESTS) !== 0n;
+}
+
+/** Opens `node.relay.connect`; at a relay with guests by its fixed ID (RF2). */
+export function openRelayed(relay: RpcConn, target: PeerId): Promise<Stream> {
+	return takesGuests(relay) ? openStream(relay, RELAY_IDS.connect, KIND.duplex, [target]) : openStreamName(relay, "node.relay.connect", [target]);
+}
+
+/** Asks `node.nat.observed`; at a relay with guests by its fixed ID, so also as a guest (RF2). */
+export function askObserved(c: RpcConn, signal?: AbortSignal): Promise<Value> {
+	return takesGuests(c) ? invoke(c, OBSERVED_ID, [], signal) : invokeName(c, "node.nat.observed", [], signal);
+}
+
+/** Why a relay did not connect (RF6), text of an error with {@link RELAY_ERROR}; the same in TS, Go and Rust. */
+export const RELAY_REFUSED = {
+	/** no right there, and it lets no guests through */
+	guests: "relay lets no guests through",
+	/** one of its limits is reached (`429`) */
+	busy: "relay busy",
+	/** the peer holds no reservation there, or did not take the wish */
+	absent: "peer not at the relay",
+} as const;
+
+/** How an own `node.relay.connect` went so far: the call once it is open, or why it did not open. */
+export type Relaying = { stream?: Stream; error?: unknown };
+
+/** Notes in `r` what becomes of `opened`. */
+export function watchRelaying(r: Relaying, opened: Promise<Stream>): Promise<Stream> {
+	opened.then(
+		(s) => (r.stream = s),
+		(e: unknown) => (r.error = e),
+	);
+	return opened;
+}
+
+/**
+ * The reason a relay gave for not connecting (RF6), `undefined` if it is not to blame. In
+ * closed mode a relay without guests says nothing: it holds the calls back and closes after
+ * the admission deadline (8.10).
+ */
+export function relayRefusal(relay: RpcConn, r: Relaying): AlligatorError | undefined {
+	const because = (text: string) => alligatorError(RELAY_ERROR, text);
+	const e = r.error ?? r.stream?.entry.final?.error;
+	if (isCallError(e, CODE.tooMany)) return because(RELAY_REFUSED.busy);
+	if (isCallError(e, CODE.forbidden)) return because(RELAY_REFUSED.guests);
+	if (isCallError(e, CODE.unreachable)) return e.callMessage === "no reservation" || e.callMessage === "not accepted" ? because(RELAY_REFUSED.absent) : undefined;
+	const silent = e === undefined ? !r.stream : isCallError(e, CODE.connectionLost);
+	return silent && !takesGuests(relay) ? because(RELAY_REFUSED.guests) : undefined;
+}
+
+/** Limits for the guests of a relay (SPEC 9.2, RF3, RF4). Fixed; tests set lower ones. */
+export type GuestLimits = {
+	/** bytes of a connection, both directions together */
+	bytes: number;
+	/** how long a connection lasts from the moment the target took it, in ms */
+	ms: number;
+	/** attempts per minute and source (IPv4 address, IPv6 /64) */
+	perMinute: number;
+	/** connections at the same time per source, per target and at the relay */
+	perSource: number;
+	perTarget: number;
+	total: number;
+};
+
+/** The {@link GuestLimits} of a relay. */
+export const GUEST_LIMITS: GuestLimits = { bytes: 256 * 1024, ms: 180_000, perMinute: 10, perSource: 4, perTarget: 8, total: 32 };
+
+/** What a relay counts for its guests; nothing of it is stored (14.3). */
+export type GuestBook = { limits: GuestLimits; minute: { start: number; n: Map<string, number> }; open: Map<string, number>; total: number };
+
+/** An empty {@link GuestBook}. */
+export function createGuestBook(limits: Partial<GuestLimits> = {}): GuestBook {
+	return { limits: { ...GUEST_LIMITS, ...limits }, minute: { start: 0, n: new Map() }, open: new Map(), total: 0 };
+}
+
+/** Counts an attempt of `source`, also one that fails (RF8); false: too many in this minute. */
+export function guestAttempt(b: GuestBook, source: string, now: number): boolean {
+	if (now - b.minute.start >= 60_000) b.minute = { start: now, n: new Map() };
+	const n = b.minute.n.get(source) ?? 0;
+	if (n >= b.limits.perMinute) return false;
+	b.minute.n.set(source, n + 1);
+	return true;
+}
+
+/** Takes a place for a connection of `source` to `target`; gives how to leave it, `undefined` without a free one. */
+export function guestEnter(b: GuestBook, source: string, target: string): (() => void) | undefined {
+	const [from, to] = [`from ${source}`, `to ${target}`];
+	const n = (k: string) => b.open.get(k) ?? 0;
+	if (b.total >= b.limits.total || n(from) >= b.limits.perSource || n(to) >= b.limits.perTarget) return undefined;
+	const add = (d: 1 | -1) => {
+		b.total += d;
+		for (const k of [from, to]) {
+			if (n(k) + d > 0) b.open.set(k, n(k) + d);
+			else b.open.delete(k);
+		}
+	};
+	add(1);
+	return () => add(-1);
+}

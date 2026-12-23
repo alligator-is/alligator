@@ -56,6 +56,8 @@ pub enum TransportError {
     /// Nothing listens at the address: TCP connection refused, no named pipe or Unix socket
     /// (for a tool: the node is not running there, PLANUNG BA3).
     Unreachable,
+    /// The relay did not connect to the peer (13.3, PLANUNG RF6).
+    Relay(crate::guests::RelayRefusal),
 }
 
 impl std::fmt::Display for TransportError {
@@ -64,6 +66,7 @@ impl std::fmt::Display for TransportError {
             TransportError::Proxy(0) => write!(f, "proxy: no valid answer to CONNECT"),
             TransportError::Proxy(s) => write!(f, "proxy refused CONNECT with {s}"),
             TransportError::Unreachable => write!(f, "nothing listens at the address"),
+            TransportError::Relay(r) => write!(f, "{r}"),
             TransportError::StaticKeyHash => {
                 write!(f, "static ML-KEM key does not match the peer ID")
             }

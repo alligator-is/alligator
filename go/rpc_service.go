@@ -50,6 +50,9 @@ type Request struct {
 	Args   []any
 	// Conn is the connection over which the call came (e.g. for callbacks).
 	Conn *RPCConn
+	// guest is set for a caller without a right at a relay with guests (13.3, RF2): the source
+	// its limits count for.
+	guest string
 }
 
 // Handler handles a call with kind 0. The context ends on cancellation or
@@ -72,6 +75,9 @@ type ServiceMethod struct {
 	Describe map[string]any // for $describe (SPEC 7.2), optional
 	// Quiet: an open call of this method triggers no $ping (node.conn.hold, PLANUNG VM10).
 	Quiet bool
+	// Guests: also for peers without a right and before the admission, at a relay with guests
+	// (13.3, RF2).
+	Guests bool
 }
 
 // Service is what a node offers: manifest, handlers and descriptions.

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -69,9 +70,16 @@ func InviteArgs(args []any) (code []byte, back *InviteBack, err error) {
 	return nil, nil, badRequest("back must be [root-id, token-result]")
 }
 
+// inviteBrake: failed attempts per source; the share of the node and one of its own per relay
+// (RF5).
 type inviteBrake struct {
-	mu      sync.Mutex
-	fails   map[string]*inviteFails
+	mu     sync.Mutex
+	fails  map[string]*inviteFails
+	shares map[string]*inviteShare
+}
+
+// inviteShare: redemptions running and attempts in this minute.
+type inviteShare struct {
 	running int
 	minute  time.Time
 	count   int
@@ -80,6 +88,36 @@ type inviteBrake struct {
 type inviteFails struct {
 	start time.Time
 	n     int
+}
+
+// inviteRecordOf is the record of an invitation by its code hash; false if there is none.
+func inviteRecordOf(dir, id string, hash []byte) (InviteRecord, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, InviteDir, id))
+	if err != nil {
+		return InviteRecord{}, false
+	}
+	r, err := DecodeInviteRecord(raw)
+	return r, err == nil && subtle.ConstantTimeCompare(r.CodeHash, hash) == 1
+}
+
+// redeemedBy is what peer got for this invitation, as long as it is valid; otherwise nil.
+func redeemedBy(r InviteRecord, peer PeerID, nowS uint64) *InviteRedemption {
+	for i, x := range r.Redeemed {
+		if bytes.Equal(x.Peer, []byte(peer)) && x.Until > nowS && len(x.Tokens) > 0 {
+			return &r.Redeemed[i]
+		}
+	}
+	return nil
+}
+
+// redeemable: would peer get a token for this code now, confirmation aside (RF5)? A used or
+// expired one counts as wrong.
+func redeemable(n *NodeSetup, id string, hash []byte, peer PeerID, now time.Time) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	r, ok := inviteRecordOf(filepath.Dir(n.Path), id, hash)
+	nowS := uint64(now.Unix())
+	return ok && (r.Expires > nowS && r.Uses > 0 || redeemedBy(r, peer, nowS) != nil)
 }
 
 // NewInviteHook is the handler of $invite for a node with invite (EL9–EL11, EL13–EL15, EL19):
@@ -93,7 +131,7 @@ func NewInviteHook(n *NodeSetup, now func() time.Time) InviteHook {
 
 func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration) InviteHook {
 	dir := filepath.Dir(n.Path)
-	br := &inviteBrake{fails: map[string]*inviteFails{}}
+	br := &inviteBrake{fails: map[string]*inviteFails{}, shares: map[string]*inviteShare{}}
 	log := func(peer PeerID, detail string) {
 		if n.RPC.Audit != nil {
 			Audit(n.RPC.Audit, "invite", []byte(peer), "", detail, now())
@@ -105,25 +143,40 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 			return nil, TokenBundle{}, err
 		}
 		t := now()
+		hash := InviteCodeHash(code)
+		id := hex.EncodeToString(hash[:8])
+		// everyone who comes over a relay is one source: there the wrong codes of one must not
+		// lock out the valid code of another (RF5)
+		relayed := strings.HasPrefix(q.From, "relay:")
+		valid := relayed && redeemable(n, id, hash, q.Peer, t)
+		key := ""
+		if relayed {
+			key = q.From
+		}
 		br.mu.Lock()
 		if f := br.fails[q.From]; f != nil && t.Sub(f.start) >= InviteWindow {
 			delete(br.fails, q.From)
 		}
-		if t.Sub(br.minute) >= time.Minute {
-			br.minute, br.count = t, 0
+		share := br.shares[key]
+		if share == nil {
+			share = &inviteShare{}
+			br.shares[key] = share
+		}
+		if t.Sub(share.minute) >= time.Minute {
+			share.minute, share.count = t, 0
 		}
 		f := br.fails[q.From]
-		if (f != nil && f.n >= InviteFailures) || br.running >= InviteConcurrent || br.count >= InvitePerMinute {
+		if (f != nil && f.n >= InviteFailures && !valid) || share.running >= InviteConcurrent || share.count >= InvitePerMinute {
 			br.mu.Unlock()
 			log(q.Peer, "rate")
 			return nil, TokenBundle{}, NewCallError(CodeTooMany, InviteTooMany)
 		}
-		br.count++
-		br.running++
+		share.count++
+		share.running++
 		br.mu.Unlock()
 		defer func() {
 			br.mu.Lock()
-			br.running--
+			share.running--
 			br.mu.Unlock()
 		}()
 		refuse := func(reason string) (any, TokenBundle, error) {
@@ -137,8 +190,6 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 			log(q.Peer, reason)
 			return nil, TokenBundle{}, NewCallError(CodeForbidden, InviteRefused)
 		}
-		hash := InviteCodeHash(code)
-		id := hex.EncodeToString(hash[:8])
 		root := n.InviteRoot
 		// with the other own devices, so that B reaches them and takes their reports (EL23)
 		result := func(b TokenBundle) (any, TokenBundle, error) {
@@ -154,13 +205,8 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 		step := func(confirmed bool) (v any, tok TokenBundle, wait *InviteRecord, err error) {
 			n.mu.Lock()
 			defer n.mu.Unlock()
-			raw, err := os.ReadFile(filepath.Join(dir, InviteDir, id))
-			if err != nil {
-				v, tok, err = refuse("unknown")
-				return
-			}
-			r, err := DecodeInviteRecord(raw)
-			if err != nil || subtle.ConstantTimeCompare(r.CodeHash, hash) != 1 {
+			r, ok := inviteRecordOf(dir, id, hash)
+			if !ok {
 				v, tok, err = refuse("unknown")
 				return
 			}
@@ -184,15 +230,13 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 				}
 				return nil
 			}
-			for _, x := range r.Redeemed {
-				if bytes.Equal(x.Peer, []byte(q.Peer)) && x.Until > nowS && len(x.Tokens) > 0 {
-					if err = keep(); err != nil {
-						return
-					}
-					log(q.Peer, "ok "+id)
-					v, tok, err = result(x.Tokens[len(x.Tokens)-1])
+			if x := redeemedBy(r, q.Peer, nowS); x != nil {
+				if err = keep(); err != nil {
 					return
 				}
+				log(q.Peer, "ok "+id)
+				v, tok, err = result(x.Tokens[len(x.Tokens)-1])
+				return
 			}
 			switch {
 			case r.Expires <= nowS:

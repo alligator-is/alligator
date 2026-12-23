@@ -36,7 +36,7 @@ export function valueSize(v: Value): number {
 }
 
 /** Releases bytes of a call in the budget and wakes the read loop. */
-export function releaseBytes(c: RpcConn, e: CallEntry, n: number): void {
+export function releaseBytes(c: RpcConn, e: { held: number }, n: number): void {
 	const d = Math.min(n, e.held);
 	if (d <= 0) return;
 	e.held -= d;

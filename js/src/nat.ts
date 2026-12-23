@@ -5,13 +5,14 @@
  */
 import { canonicalIp } from "./audit.ts";
 import { CODE } from "./callstate.ts";
+import { OBSERVED_ID } from "./guests.ts";
 import { dialTarget, multiaddrComponents, parseMultiaddr } from "./multiaddr.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { callError, type Call, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { connectHello } from "./transport.ts";
 
 /** Default IDs (SPEC 7.1: the caller takes them from the manifest). */
-export const NAT_IDS = { observed: 59, dialback: 60 } as const;
+export const NAT_IDS = { observed: OBSERVED_ID, dialback: 60 } as const;
 /** Window for the dialbacks of a caller (SPEC 9.2, E6). */
 export const DIALBACK_GAP_MS = 60_000;
 /** At most this many per caller and minute, each address at most once (E6). */
