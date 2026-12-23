@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.120)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.123)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3922,7 +3922,7 @@ Verwendet (mit „später“: nur vorgesehen):
 | ML-KEM (pq) | `crypto/mlkem` (Standardbibliothek ab Go 1.24; `mlkemtest` für Vektoren ab 1.26; `NewDecapsulationKey768(seed)` für die Ableitung aus `d ‖ z`) | `ml-kem` | `@noble/post-quantum` (`ml_kem768.keygen(seed)`) |
 | ML-DSA-65 (Roots) | `crypto/mldsa` (Standardbibliothek) | `ml-dsa` 0.1.3 (RustCrypto, ohne Standard-Features, mit `alloc`; `ExpandedSigningKey::from_seed(ξ)`, `sign_deterministic`, `verify_with_context`) | `@noble/post-quantum` (`ml_dsa65`; Kontext und deterministisches Signieren geprüft) |
 | Argon2id, XChaCha20 (Root-Datei) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
-| Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp` (seit 0.76), `github.com/jackpal/go-nat-pmp` (später) | `igd-next` (seit 0.76) | `@achingbrain/nat-port-mapper` (seit 0.76) |
+| Port-Mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp` (seit 0.76), `github.com/jackpal/go-nat-pmp` (später) | `igd-next` (seit 0.76) | **eigene Teilmenge** (UPnP-IGD) über `node:dgram`, `node:http` (seit 0.123) |
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` |
 | WebSocket (3.1, seit 0.87) | **eigene Teilmenge** über `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **eigene Teilmenge** auf `tokio`; `sha1` 0.11 (RustCrypto, Familie von `sha2`), Base64 eigen | **eigene Teilmenge** über `node:http`/`node:net`, `node:crypto`; im Browser das eingebaute `WebSocket` |
 | TLS für `/tls/ws` (3.1, seit 0.87) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | `rustls` 0.23 (ohne Standard-Features, `ring`, `std`, `tls12`) mit `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (seit 0.91, PLANUNG WS.7); `ring` kommt über `rustls`. `rustls` markiert den Anbieter `ring` seit 0.23.48 als veraltet, weil er im TLS keinen Post-Quanten-Schlüsseltausch hat; der Noise-Handshake darin hat ihn im Profil `pq` | `node:tls`; im Browser der Browser |
@@ -5456,6 +5456,13 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.122 → 0.123 (Port-Mapping in TS ohne Paket, PLANUNG PM)
+
+- **A.3**: Port-Mapping in TS ist eine eigene Teilmenge von UPnP-IGD über `node:dgram` und
+  `node:http`.
+- **13.2** gilt unverändert. TS findet jetzt wie Go und Rust auch Router mit IGD v1 und
+  `WANPPPConnection` und verlangt immer den eigenen Port als externen Port.
 
 ### 0.119 → 0.120 (Abnahme des Verbindungsmanagers in Docker, PLANUNG 4f.8)
 

@@ -1517,7 +1517,7 @@ await callAny(node, 'customers.read', [id], { balance: { key: id } })
 
 **Bibliotheken für Port-Mapping** (zu prüfen): Go `github.com/huin/goupnp` und
 `github.com/jackpal/go-nat-pmp`, Rust `igd-next`, JS `@achingbrain/nat-port-mapper`
-(eigenständiges Paket, nicht Teil von libp2p).
+(eigenständiges Paket, nicht Teil von libp2p; seit SPEC 0.123 durch eine eigene Teilmenge ersetzt, PM).
 
 ---
 
@@ -5450,6 +5450,49 @@ Live-Daten später Datagramme (RFC 9221).
 | OF8 | **Schnittstellen in Rust ohne Paket** (4f.7): Der Netzwechsel liest in Rust nur die Quelladressen, die das System für LAN (mDNS-Gruppe) und Internet über IPv4 und IPv6 wählt; TS und Go lesen alle Schnittstellen. Ein Wechsel auf einer Schnittstelle ohne Standardweg (zweite Netzkarte, Docker-Brücke) bleibt in Rust unbemerkt; mDNS-Antworten in Rust melden ebenso nur diese Adressen. | Reicht für den Netzwechsel (neues WLAN, neue IP, Netz weg, VPN). Wenn mehr gewünscht ist: `if-addrs` (klein, nur Adressen) in A.3 aufnehmen und in `netwatch.rs` und `local_ips` nutzen. Entscheidung des Nutzers. |
 | OF9 | **Falsches 403 unter Last** (SPEC 9.2, A.5): Dauert die Prüfung der Rechte zweimal länger als `datalogTimeMs` (5 ms Wanduhr-Zeit), lehnt der Knoten mit `403` ab. Der Aufrufer sieht ein fehlendes Recht, wo der Rechner nur ausgelastet war, z. B. in `alligator dev`, während ein Service baut. In den Tests kam es 2026-12-23 einmal vor und ließ sich nicht wiederholen; 4f.8 sah es auch einmal und maß mit gedrosselter CPU 85 ms statt höchstens 1 ms (4f.8, Befund 15). | Statt `403` einen Code, der zum Wiederholen einlädt (`429` oder `503`), dazu ein eigener Grund im Audit-Log; das ändert SPEC 8.5 und alle drei Sprachen. Oder nur in `dev` eine größere Grenze eintragen. |
 
+### PM Port-Mapping in TS ohne Paket (erledigt 2026-12-23, SPEC 0.123)
+
+Anlass: eine Bestandsaufnahme aller Abhängigkeiten (2026-12-23). Keine bekannte Lücke, aber 36 der 43
+npm-Pakete, die ein Benutzer der Bibliothek installiert, kamen nur über `@achingbrain/nat-port-mapper`:
+ein Betreuer, letzte Version vom Oktober 2025, darunter Pakete von libp2p, ein XML-Parser und ein
+Nightly von `ms`. Unser Lockfile gilt beim Benutzer nicht, er bekommt also die Versionen, die an dem
+Tag passen. Port-Mapping ist standardmäßig aus, geladen wurde das Paket trotzdem bei jedem Start.
+
+**Erledigt:** `js/src/igd.ts` spricht den nötigen Teil von UPnP-IGD selbst, nur mit `node:dgram` und
+`node:http`; `js/src/portmap.ts` hält die Weiterleitungen wie bisher (`startPortMap` und die
+Konstanten unverändert). Installierte Laufzeitpakete: **vorher 43, jetzt 7** (`@noble/*` und
+`biscuit-wasm`); mit den Paketen zum Entwickeln vorher 67, jetzt 31. App, Website und Beispiele
+brauchten das Paket nicht.
+
+- **Suche:** M-SEARCH an 239.255.255.250:1900 von jeder privaten IPv4-Adresse des Rechners, dreimal im
+  Abstand von 1 s, nach IGD v1 und v2 und den Diensten `WANIPConnection:2`, `:1` und
+  `WANPPPConnection:1` (in dieser Reihenfolge bevorzugt, wie in Go).
+- **Antworten gelten als nicht vertrauenswürdig:** Antwort der Suche höchstens 2048 Byte, HTTP-Antwort
+  höchstens 64 KiB, 5 s Frist für die Suche und je Anfrage, höchstens 16 Beschreibungen je Suche und 4 je
+  Absender. Die URL der Beschreibung und die Control-URL müssen `http` sein und genau die private oder
+  Link-Local-Adresse nennen, die geantwortet hat. Umleitungen folgt der Knoten nicht. Kein
+  XML-Parser: Gelesen werden nur `serviceType`, `controlURL`, `URLBase`, die externe Adresse und das Element
+  der Antwort; Entitäten aus einer DTD kennt er nicht. Schlechte Antworten zählen wie keine.
+- **Geprüft:** `js/src/portmap.test.ts` gegen ein falsches Gateway auf `127.0.0.1` (zuordnen, erneuern,
+  löschen, abgelehnt, kein Gateway, keine Antwort, zu lange und kaputte Antworten, fremder Host in den
+  URLs). In Docker mit echtem NAT und `miniupnpd` (`node interop/docker-nat.ts only upnp`): B in TS, Go
+  und Rust bekommt die Weiterleitung, A erreicht B direkt, beim Beenden ist sie gelöscht. Nicht
+  geprüft: echte Heimrouter (wie D9).
+
+| Nr. | Befund | Stand |
+|---|---|---|
+| PM1 | **Das Paket konnte weniger als Go und Rust:** Es suchte nur IGD v2 und nur `WANIPConnection:2`. Hinter einem Router mit IGD v1 oder `WANPPPConnection` (viele DSL-Router) fand ein TS-Knoten nie ein Gateway. | Behoben. |
+| PM2 | **Anderer externer Port:** Das Paket rief `AddAnyPortMapping` auf; damit darf der Router einen anderen Port wählen als verlangt. SPEC 13.2 sagt „externer Port = eigener Port“, Go und Rust halten das ein. | Behoben: `AddPortMapping`. Ist der Port vergeben, ist das ein Fehler, nach 5 min neu, wie in Go und Rust. |
+| PM3 | **Eigene Adresse:** Das Paket trug der Reihe nach jede IPv4-Adresse des Rechners als Ziel ein, auch die von VPN, WSL oder Docker, und nahm die erste, die der Router annahm. | Behoben: die Adresse, auf der die Antwort des Gateways ankam (Go ebenso; Rust fragt das System nach der Adresse zum Gateway). Auch die Anfragen gehen von ihr aus. |
+| PM4 | **IPv6:** Das Paket suchte auch über IPv6 und rief dann `AddPinhole` am falschen Dienst auf (`WANIPConnection` statt `WANIPv6FirewallControl`), das konnte nie gelingen. | Entfällt: Port-Mapping gilt nur für IPv4, ohne Freigabe in der IPv6-Firewall (13.2, J4). |
+| PM5 | **`::ffff:`:** `portmap.ts` entfernte das Präfix von der externen Adresse und nahm auch IPv6-Adressen an. | Das Präfix fällt weiter weg, wie in Go und Rust. Eine reine IPv6-Adresse zählt nicht mehr: Zu einer Weiterleitung von IPv4 gehört keine. Ebenso wenig zählen `0.0.0.0` (Router ohne Verbindung), Loopback, Multicast und Text, der keine Adresse ist. |
+| PM6 | **Löschen am Ende, Unterschied zu Go und Rust:** TS löscht beim Beenden jede Weiterleitung, die der Router angenommen oder nicht beantwortet hat, auch wenn er keine brauchbare externe Adresse nannte, und keine, die er abgelehnt hat (sie gehört womöglich einem anderen Rechner). Go und Rust löschen alle Ports, auch abgelehnte. Nannte der Router keine brauchbare externe Adresse, löschen sie die Weiterleitung nicht; sie bleibt dann bis zum Ablauf nach höchstens 1 h. | TS erledigt; **offen** für Go und Rust, klein. |
+| PM7 | **Go prüft die Antworten der Suche nicht:** `goupnp` ruft jede URL aus `LOCATION` ab, auch auf fremden Hosts, folgt Umleitungen und begrenzt die Länge der Beschreibung nicht (nur 3 s Frist). Ein Gerät im LAN kann einen Go-Knoten mit `"portMapping": true` so eine beliebige Adresse abrufen lassen. `igd-next` (Rust) verlangt die Adresse des Absenders und höchstens 1 MiB. | **Offen**: in Go ebenso eine eigene Teilmenge nach dem Muster von `igd.ts`, oder vor `goupnp` prüfen. |
+
+**Verworfen:** Weiterleitungen ohne Ablauf für Router, die nur solche können (UPnP-Fehler 725): Nach einem
+Absturz bliebe der Port für immer offen; Go und Rust tun das auch nicht. Ein vollständiger
+XML-Parser oder ein anderes npm-Paket: für fünf Felder zu viel fremder Code.
+
 ### SP1 Sprache der Dokumentation (entschieden 2026-12-22)
 
 Entscheid des Nutzers, ersetzt für die README die Festlegung aus Abschnitt 55 („Doku bleibt deutsch“):
@@ -5515,7 +5558,7 @@ und den Lizenzdateien im Go-Modulcache; alle Plattformen, ohne neues Werkzeug):
 |---|---|---|---|
 | Rust `rust/`, `cli/` | 226 bzw. 227 | MIT, Apache-2.0 (meist beide wahlweise), BSD-3-Clause (curve25519-dalek, ed25519-dalek, subtle), ISC (rustls-webpki, untrusted), Apache-2.0 AND ISC (ring), Unicode-3.0 (ICU über `url`), CDLA-Permissive-2.0 (webpki-root-certs, Daten), Zlib, Unlicense OR MIT | freizügig ✅; r-efi `MIT OR Apache-2.0 OR LGPL-2.1-or-later`: MIT gewählt |
 | Rust `ui/src-tauri` | 476 | wie oben, dazu Tauri und GTK-Bindungen (MIT, Apache-2.0), brotli (BSD-3-Clause AND MIT) | **MPL-2.0** (LZ1): cssparser, cssparser-macros, dtoa-short, selectors (über dom_query), option-ext (über dirs-sys) |
-| npm `js/` | 67 mit dev | MIT, Apache-2.0, Apache-2.0 OR MIT, BlueOak-1.0.0 (sax über xml2js über nat-port-mapper) | freizügig ✅ |
+| npm `js/` | 67 mit dev (seit SPEC 0.123: 31, davon 7 zur Laufzeit) | MIT, Apache-2.0, Apache-2.0 OR MIT, BlueOak-1.0.0 (sax über xml2js über nat-port-mapper; seit SPEC 0.123 nicht mehr dabei) | freizügig ✅ |
 | npm `ui/` | 178 mit dev | MIT, Apache-2.0, Apache-2.0 OR MIT, ISC, BSD-3-Clause, 0BSD | dompurify `MPL-2.0 OR Apache-2.0`: Apache-2.0 gewählt; **MPL-2.0** lightningcss nur im Build (vite), nicht im Ergebnis |
 | Go `go/` | 11 Module (2 nur Tests) | BSD-3-Clause (x/crypto, x/sys, x/sync, protobuf, edwards25519, flynn/noise), BSD-2-Clause (goupnp), MIT (participle; cbor, float16 nur Tests), Apache-2.0 (biscuit-go) | freizügig ✅ |
 
